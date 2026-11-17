@@ -666,6 +666,7 @@
     for (let i = 0; i < headquarters.mattresses.length; i++) hideNodeIfCut(headquarters.mattresses[i].node);
     for (let i = 0; i < headquarters.roomSigns.length; i++) hideNodeIfCut(headquarters.roomSigns[i].node);
     hideNodeIfCut(headquarters.firepit);
+    for (let i = 0; i < headquarters.den.nodes.length; i++) hideNodeIfCut(headquarters.den.nodes[i]);
     for (let i = 0; i < crew.list.length; i++) {
       const drops = crew.list[i].stunGear.drops;
       for (let j = 0; j < drops.length; j++) if (drops[j].active && drops[j].node) hideNodeIfCut(drops[j].node);
@@ -1030,7 +1031,18 @@
     vine: ["Vines", "leaf", ["The vines swing.", "Rustle rustle."]],
     boards: ["Boarded up · coming soon", "dust", ["Boarded up. Coming soon.", "Ooga peeks through a gap. Dark."]],
     abacus: ["Abacus", "dust", ["Clack clack. Ooga counts to banana.", "The beads slide. Every banana counted."]],
-    ledger: ["Ledger · keep receipts", "dust", ["Every banana in, every banana out.", "Ooga signs the receipt with a thumb."]]
+    ledger: ["Ledger · keep receipts", "dust", ["Every banana in, every banana out.", "Ooga signs the receipt with a thumb."]],
+    denDesk: ["Desk · three screens, two laptops", "spark", ["Green sky on every screen.", "Ooga types with two fingers. Very fast."]],
+    denFruit: ["Fruit bowl", "leaf", ["Bananas, mangoes, avocados. Ooga takes a banana.", "The spotty bananas are the sweet ones."]],
+    denCandy: ["Candy bowl", "spark", ["Every colour of the sea.", "Ooga takes one of each."]],
+    denTank: ["Turtle tank · empty, as usual", "dust", ["Nobody home. Again.", "Clean water, warm rock. No turtle."]],
+    denTurtle: ["Turtle · not in his tank", "leaf", ["The turtle ignores Ooga.", "Slow and steady. He likes it out here."]],
+    denFamily: ["Family picture", "spark", ["Flower crowns all round.", "The best day at the festival."]],
+    denSkull: ["Skeleton painting", "dust", ["The skeleton dances. Ooga dances too.", "Marigolds and maracas."]],
+    denPlush: ["Wrestling buddy", "dust", ["Ooga body-slams the buddy. The buddy wins.", "Soft muscles. Very huggable."]],
+    denMiner: ["Lottery miner · hashing away", "spark", ["Whirr. No block yet. Maybe the next one.", "One tiny miner against the whole world."]],
+    denGuitar: ["Coconut guitar · husk body, bamboo neck", "leaf", ["Twang. The whole coconut hums.", "Ooga knows one chord. It is a good chord."]],
+    denCurtain: ["Marigold curtain", "leaf", ["Pom-poms everywhere.", "Swish. Ooga walks right through."]]
   };
   const PIECE_BURST = { spark: SPARK, dust: DUST, chip: CHIP, leaf: LEAF };
   const pokePiece = (o) => {
@@ -2579,6 +2591,134 @@
     }
     return rim;
   };
+  // Basement room 6 (door sign 3D3C7381), dressed from `headquarters-den.js` in the room's own frame, fitted to its
+  // walls and corridor and turned so its +z faces the window: a desk of screens, an empty turtle tank with the turtle out walking, two pictures, a plush on the bed,
+  // a marigold curtain in the doorway and a poster over a view-only tunnel where a tiny miner hashes. Only the
+  // curtain's strands, the poster, the turtle and the miner's fan, light and screen move, and the light blinks through
+  // a hole worn in the poster.
+  const buildDen = (room) => {
+    const D = BL.headquartersDen;
+    D.fit(room);
+    const baked = D.build(), yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
+    const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 } });
+    const nodes = [];
+    const part = (geometry, at, opts = {}) => {
+      const node = createNode({ geometry, position: { x: at ? at.x || 0 : 0, y: at ? at.y || 0 : 0, z: at ? at.z || 0 : 0 }, ...opts });
+      addChild(group, node);
+      nodes.push(node);
+      return node;
+    };
+    // The room's tiled walls, cornice, pilasters, arch, window and ceiling are its architecture: the cutaway slices
+    // them like the rock they line, so they stay out of `nodes`, which it hides whole.
+    const shell = BL.headquartersDenShell.build(), architecture = [];
+    for (const wall of [...shell.walls, shell.ceiling]) {
+      const node = createNode({ geometry: wall.geometry, rotation: wall.rotation, sightHidden: true });
+      addChild(group, node);
+      architecture.push(node);
+    }
+    const trim = createNode({ geometry: shell.trim, sightHidden: true });
+    addChild(group, trim);
+    architecture.push(trim);
+    part(shell.lantern, null, { sightHidden: true });
+    const solid = part(baked.solid);
+    part(baked.deco, null, { sightHidden: true });
+    part(baked.glow, null, { sightHidden: true });
+    part(baked.glass, null, { sightHidden: true });
+    const turtle = part(D.turtle(), null, { sightHidden: true });
+    const head = createNode({ geometry: D.turtleHead(), position: { x: 0, y: 0, z: 0.13 }, sightHidden: true });
+    addChild(turtle, head);
+    const poster = part(D.poster(), D.AT.poster);
+    const fan = part(D.fan(), D.AT.fan, { sightHidden: true }), led = part(D.led(), D.AT.led, { sightHidden: true });
+    const glint = part(D.glint(), D.AT.glint, { sightHidden: true, visible: false }), glintBright = part(D.glintBright(), D.AT.glint, { sightHidden: true, visible: false });
+    const screen = part(D.screen(), D.AT.screen, { sightHidden: true }), found = part(D.found(), D.AT.screen, { sightHidden: true, visible: false });
+    const strands = D.AT.curtain.xs.map((x, i) => ({ x, velocity: 0, node: part(D.strands[i % 2](), { x, y: D.AT.curtain.top, z: D.AT.curtain.z }, { sightHidden: true }) }));
+    addChild(root, group);
+    placed.push(group);
+    BL.scene.updateWorld(group);
+    solids.add(solid);
+    const toWorld = (x, y, z) => ({ x: room.x + c * x + s * z, y: room.floor + y, z: room.z - s * x + c * z });
+    addPieceTargets(D.PICKS, toWorld);
+    const turtleTarget = { kind: "piece", piece: "denTurtle", variant: 0, node: turtle, x: room.x, y: room.floor, z: room.z, next: 0, weaponType: "none" };
+    addTarget(turtle, turtleTarget, { radius: 0.3 });
+    const den = { room, group, nodes, architecture, c, s, turtle, head, turtleTarget, pose: { x: 0, z: 0, yaw: 0, hide: false, step: 0 }, poster, posterAngle: 0, posterVelocity: 0, posterOpenUntil: 0,
+      fan, led, glint, glintBright, screen, found, foundUntil: 0, miner: toWorld(D.AT.fan.x, D.AT.fan.y, D.AT.fan.z), strands };
+    addTarget(poster, { kind: "den-poster", den });
+    return den;
+  };
+  const DEN_POSTER_HOLD = 7;
+  const openDenPoster = (den) => {
+    if (now >= den.posterOpenUntil) den.posterVelocity = Math.max(den.posterVelocity, 5);
+    den.posterOpenUntil = now + DEN_POSTER_HOLD;
+  };
+  // Bodies on the room's floor push the curtain's strands the way they walk and lift the poster as they brush it.
+  const moveDen = (cave, x, y, z) => {
+    const den = headquarters.den, room = den.room, p = cave.root.position;
+    if (Math.abs(p.y - cave.baseY - room.floor) > 1) return;
+    const dx = p.x - room.x, dz = p.z - room.z, lx = den.c * dx - den.s * dz, lz = den.s * dx + den.c * dz;
+    const pz = den.s * (x - room.x) + den.c * (z - room.z), curtain = BL.headquartersDen.AT.curtain.z;
+    if (Math.abs(lz - curtain) < 0.3 && Math.abs(lz - pz) > 1e-5) {
+      const push = lz > pz ? -1 : 1;
+      for (const strand of den.strands) if (Math.abs(lx - strand.x) < 0.32) {
+        strand.node.rotation.x = clamp(strand.node.rotation.x + push * 0.07, -0.9, 0.9);
+        strand.velocity = push * 1.2;
+      }
+    }
+    const D = BL.headquartersDen;
+    if (D.SWAP * (lx - D.AT.bump) < 0 && Math.abs(lz - D.AT.poster.z) < 0.65) openDenPoster(den);
+  };
+  // Nothing in the den is worth moving while the camera is far from it and the curtain and poster are at rest; the
+  // turtle's walk is read from the clock, so he is where he should be when someone comes back.
+  const DEN_AWAKE = 30;
+  const updateDen = (dt) => {
+    const den = headquarters.den, D = BL.headquartersDen;
+    if (!den.posterVelocity && !den.posterAngle && Math.hypot(camera.position.x - den.room.x, camera.position.y - den.room.floor, camera.position.z - den.room.z) > DEN_AWAKE) {
+      let resting = true;
+      for (const strand of den.strands) if (strand.velocity || strand.node.rotation.x) { resting = false; break; }
+      if (resting) return;
+    }
+    const pose = D.turtleAt(Date.now() / 1000, den.pose), turtle = den.turtle;
+    turtle.position.x = pose.x;
+    turtle.position.z = pose.z;
+    turtle.rotation.y = pose.yaw;
+    turtle.position.y = pose.hide ? 0 : Math.abs(Math.sin(pose.step * 9)) * 0.006;
+    turtle.rotation.z = pose.hide ? 0 : Math.sin(pose.step * 9) * 0.05;
+    den.head.position.z = pose.hide ? (Math.sin(now * 0.4) > 0.7 ? 0.11 : 0.075) : 0.13 + Math.sin(pose.step * 4.5) * 0.008;
+    const target = den.turtleTarget;
+    target.x = den.room.x + den.c * pose.x + den.s * pose.z;
+    target.z = den.room.z - den.s * pose.x + den.c * pose.z;
+    target.y = den.room.floor + 0.08;
+    den.fan.rotation.x = (den.fan.rotation.x + dt * 40) % (Math.PI * 2);
+    const lucky = now < den.foundUntil;
+    den.led.visible = lucky ? now * 8 % 1 < 0.5 : now % 1.3 < 0.18;
+    // The light shows through the poster's worn hole while it hangs down, brighter for a block.
+    const glow = den.led.visible && den.posterAngle < 0.05;
+    den.glint.visible = glow && !lucky;
+    den.glintBright.visible = glow && lucky;
+    den.found.visible = lucky;
+    den.screen.visible = !lucky;
+    // The poster swings out from its wall into the room: about +z on the right wall, -z on the left.
+    const open = now < den.posterOpenUntil ? D.POSTER.open : 0;
+    if (den.posterVelocity || den.posterAngle !== open) {
+      let remaining = Math.min(dt, 0.1);
+      while (remaining > 1e-7) {
+        const step = Math.min(remaining, 1 / 120);
+        den.posterVelocity += (-14 * (den.posterAngle - open) - 5 * den.posterVelocity) * step;
+        den.posterAngle += den.posterVelocity * step;
+        if (den.posterAngle < 0) { den.posterAngle = 0; den.posterVelocity *= -0.25; }
+        remaining -= step;
+      }
+      if (Math.abs(den.posterVelocity) < 0.001 && Math.abs(den.posterAngle - open) < 0.001) { den.posterVelocity = 0; den.posterAngle = open; }
+      den.poster.rotation.z = D.SWAP * den.posterAngle;
+    }
+    for (const strand of den.strands) {
+      const r = strand.node.rotation;
+      if (!strand.velocity && !r.x) continue;
+      const step = Math.min(dt, 0.05);
+      strand.velocity += (-16 * r.x - 3 * strand.velocity) * step;
+      r.x += strand.velocity * step;
+      if (Math.abs(strand.velocity) < 0.001 && Math.abs(r.x) < 0.001) strand.velocity = r.x = 0;
+    }
+  };
   const buildHeadquarters = () => {
     const floor = island.headquarters.floor, basement = island.headquarters.basement;
     const room = createNode({ position: { x: 0, y: floor, z: 0 }, geometry: headquartersModels.room() });
@@ -2627,6 +2767,7 @@
       });
       if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
     }
+    const spot = BL.headquartersDen.SPOT, den = buildDen((spot.basement ? basement : island.headquarters).rooms.find((cave) => cave.index === spot.index));
     for (const ramp of basement.ramps) {
       const p = ramp.entrance;
       // Scale so the model's inner opening, including the voxel edge, clears the tunnel.
@@ -2687,7 +2828,7 @@
     // The hearth is the only shared HQ point light.
     // Windows and ramp torches stay physical/emissive; no camera-proximity light spills into an unclaimed room.
     const sources = [hearth];
-    return { node: room, entrances, mattresses, roomSigns, rampMarkers, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, den, entrances, mattresses, roomSigns, rampMarkers, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -4989,6 +5130,7 @@
     // Passive NPCs swing no room signs and catch no fire; driven bodies keep both.
     if (cave.nonInteractive) return;
     moveRoomSigns(cave, x, y, z, dt);
+    moveDen(cave, x, y, z);
     if (cave.camp.burning || cave.camp.rolling || cave.camp.cooldown > 0) return;
     const p = cave.root.position, dx = p.x - x, dz = p.z - z, distance = dx * dx + dz * dz;
     for (const hazard of fireHazards) {
@@ -5912,6 +6054,12 @@
       // A cube takes nothing with it: the backlog says what is left. Camera viewers see the same live event.
       if (poolEffectsActive || poolCameraActive) mempoolIsland.water.block(event.height);
       hud.toast(`Block ${event.height} mined${event.txCount ? ` · ${event.txCount} transactions` : ""}`);
+      // The den's lottery miner celebrates every block as if it were its own.
+      if (headquarters) {
+        const den = headquarters.den;
+        den.foundUntil = now + 10;
+        if (Math.hypot(camera.position.x - den.miner.x, camera.position.z - den.miner.z) < 12) fx.burst(den.miner.x, den.miner.y, den.miner.z, 12, COIL_SPARKS, 0.8);
+      }
     }
   };
   // The chain board's four readings, set in the jumbotron's 5x7 font and run-length merged into quads,
@@ -6204,6 +6352,8 @@
         return bifrostIsle ? "₿IFRÖST · Bifröst starts here" : `${caves.gate.name} · leads nowhere yet`;
       case "room-sign":
         return "Room sign · tap to copy hash";
+      case "den-poster":
+        return "Poster · ONE MILLION SATS B.C. · tap to lift it";
       case "sphere-key":
         return o.key === "back" ? "Back · return to room choice" : o.key === "enter" ? "Enter · open selected room" : timechainIsland.gate.askingPin ? `${o.key} · PIN digit` : o.dim ? `Room ${o.key} · empty` : `Room ${o.key} · select`;
       case "sphere-directory":
@@ -6328,7 +6478,7 @@
   };
   const reticleTarget = (hit) => {
     const o = hit.owner;
-    if (hit.node === mirrorCave.node || o.kind === "repo-totem" && onMergeRock() || o.kind === "cave-sign" || o.kind === "room-sign" || o.kind === "sphere-key" || o.kind === "sphere-directory"
+    if (hit.node === mirrorCave.node || o.kind === "repo-totem" && onMergeRock() || o.kind === "cave-sign" || o.kind === "room-sign" || o.kind === "den-poster" || o.kind === "sphere-key" || o.kind === "sphere-directory"
       || o.kind === "lab-link" || o.kind === "piece" || o.kind === "book") return "object";
     if (o.kind === "cave") return o.slot.status === "open" && !walkedInto(o.slot) ? "object" : "none";
     if (o.kind === "prop" && RETICLE_PROPS.has(o.prop)) return "object";
@@ -7061,6 +7211,10 @@
         break;
       case "room-sign":
         tapRoomSign(o.roomSign);
+        break;
+      case "den-poster":
+        openDenPoster(o.den);
+        hud.toast("Behind the poster: a tunnel out to the sky, and a tiny miner hashing away.");
         break;
       case "sphere-key": {
         // Engaged at the keypad, the click is a press there; from the bridge's half nearer the sphere it chooses without
@@ -8664,6 +8818,7 @@
       }
     }
     updateRoomSigns(dt);
+    updateDen(dt);
     updateLazyBedding();
     pile.update(dt);
     const player = pilot.player;
