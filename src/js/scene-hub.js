@@ -2611,7 +2611,7 @@
     // The room's tiled walls, cornice, pilasters, arch, window and ceiling are its architecture: the cutaway slices
     // them like the rock they line, so they stay out of `nodes`, which it hides whole.
     const shell = BL.headquartersDenShell.build(), architecture = [];
-    for (const wall of [...shell.walls, shell.ceiling]) {
+    for (const wall of [...shell.walls, shell.ceiling, shell.floor]) {
       const node = createNode({ geometry: wall.geometry, rotation: wall.rotation, sightHidden: true });
       addChild(group, node);
       architecture.push(node);
@@ -2622,8 +2622,10 @@
     part(shell.lantern, null, { sightHidden: true });
     const solid = part(baked.solid);
     part(baked.deco, null, { sightHidden: true });
+    const fine = part(baked.fine, null, { sightHidden: true });
     part(baked.glow, null, { sightHidden: true });
     part(baked.glass, null, { sightHidden: true });
+    part(D.bunting(), { z: D.AT.curtain.z + 0.075 }, { sightHidden: true });
     const turtle = part(D.turtle(), null, { sightHidden: true });
     const head = createNode({ geometry: D.turtleHead(), position: { x: 0, y: 0, z: 0.13 }, sightHidden: true });
     addChild(turtle, head);
@@ -2640,7 +2642,7 @@
     addPieceTargets(D.PICKS, toWorld);
     const turtleTarget = { kind: "piece", piece: "denTurtle", variant: 0, node: turtle, x: room.x, y: room.floor, z: room.z, next: 0, weaponType: "none" };
     addTarget(turtle, turtleTarget, { radius: 0.3 });
-    const den = { room, group, nodes, architecture, c, s, turtle, head, turtleTarget, pose: { x: 0, z: 0, yaw: 0, hide: false, step: 0 }, poster, posterAngle: 0, posterVelocity: 0, posterOpenUntil: 0,
+    const den = { room, group, nodes, architecture, fine, c, s, turtle, head, turtleTarget, pose: { x: 0, z: 0, yaw: 0, hide: false, step: 0 }, poster, posterAngle: 0, posterVelocity: 0, posterOpenUntil: 0,
       fan, led, glint, glintBright, screen, found, foundUntil: 0, miner: toWorld(D.AT.fan.x, D.AT.fan.y, D.AT.fan.z), strands };
     addTarget(poster, { kind: "den-poster", den });
     return den;
@@ -2668,10 +2670,13 @@
   };
   // Nothing in the den is worth moving while the camera is far from it and the curtain and poster are at rest; the
   // turtle's walk is read from the clock, so he is where he should be when someone comes back.
-  const DEN_AWAKE = 30;
+  // The small things on the desk and in the tank are drawn only from in or just outside the room.
+  const DEN_AWAKE = 30, DEN_FINE = 9;
   const updateDen = (dt) => {
     const den = headquarters.den, D = BL.headquartersDen;
-    if (!den.posterVelocity && !den.posterAngle && Math.hypot(camera.position.x - den.room.x, camera.position.y - den.room.floor, camera.position.z - den.room.z) > DEN_AWAKE) {
+    const away = Math.hypot(camera.position.x - den.room.x, camera.position.y - den.room.floor, camera.position.z - den.room.z);
+    den.fine.visible = away < DEN_FINE;
+    if (!den.posterVelocity && !den.posterAngle && away > DEN_AWAKE) {
       let resting = true;
       for (const strand of den.strands) if (strand.velocity || strand.node.rotation.x) { resting = false; break; }
       if (resting) return;

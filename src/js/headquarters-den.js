@@ -3,18 +3,23 @@
 // in), so the scene turns it by `PI - room.angle`. `fit(room)` comes first: it reads the room's width and corridor,
 // so the set stands against the walls of any 5 or 5.5 m room and the curtain fills its corridor. `SWAP` -1 puts the
 // poster, its tunnel and miner on the bed's wall and the tank and skeleton painting on the right (+1 the reverse);
-// the desk and the family picture keep their sides, since the bed is always rear-left. `build()` returns the merged
-// `solid` (desk, stools, tank stand, the rock round the poster's tunnel; `collisionGeometry` is its plain boxes),
-// `deco` (every picture, frame, laptop, bowl and the plush, no collision), `glow` (the screens and the tunnel's sky),
-// `glass` (the tank's panes and water), the moving parts' geometry (`turtle`, `turtleHead`, `poster`, `fan`, `led`,
-// `screen`, `found`, `strands`), their anchors in `AT` and the poke spheres in `PICKS` (kind, variant, x, y, z,
-// radius). `turtleAt(t, pose)` writes where the turtle is at clock `t` seconds along its route round the room: the
-// same on every page. Pictures are pixel art painted in code; none copies a photograph or anyone's artwork.
+// the desk and the family picture keep their sides, since the bed is always rear-left. Round things are turned on a
+// lathe or drawn along a path and shaded smooth (`turned`, `ball`, the shared `tube` and `torus`); flat ones keep
+// their facets. `build()` returns the merged `solid` (desk, stools, tank stand, the rock round the poster's tunnel;
+// `collisionGeometry` is its plain boxes), `deco` (frames, screens' cases, laptops, the plush, the guitar, no
+// collision), `fine` (the small things a room away cannot show: fruit, candy, keys, pebbles, strings, the miner's
+// parts), `glow` (the screens and the tunnel's sky) and `glass` (both bowls, the tank's panes and water, and the
+// light the bowls throw on the desk). The moving parts have their own geometry (`turtle`, `turtleHead`, `poster`,
+// `fan`, `led`, `screen`, `found`, `strands`), `bunting()` is the cut-paper flags on one clear canvas, their anchors
+// are in `AT` and the poke spheres in `PICKS` (kind, variant, x, y, z, radius). `turtleAt(t, pose)` writes where the
+// turtle is at clock `t` seconds along its route round the room: the same on every page. Pictures are pixel art
+// painted in code; none copies a photograph or anyone's artwork.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const { box, merge, cached, noShadow } = BL.models;
+  const { geometry, pushVert, face, box, bevelBox, tube, torus, prism, merge, moved, turnedX, turnedY, turnedZ, shaded, cached, noShadow } = BL.models;
   const { mulberry32, hexToRgb } = BL.math;
+  const TAU = Math.PI * 2;
   const SPOT = { basement: true, index: 6 };
   const SWAP = -1;
   // Authored for a 5 m room; `out` moves anything more than 0.9 m off the centre line out by the room's extra
@@ -327,194 +332,321 @@
     return pic;
   };
 
-  // A box from its two corners, in the room's frame.
+  // ---------- forms ----------
+  const rgb = (c) => typeof c === "string" ? hexToRgb(c) : c;
+  // A colour `k` of the way from one to another, as a face takes it.
+  const tint = (a, b, k) => { const p = rgb(a), q = rgb(b); return [Math.round(p[0] + (q[0] - p[0]) * k), Math.round(p[1] + (q[1] - p[1]) * k), Math.round(p[2] + (q[2] - p[2]) * k)]; };
+  // The same odd number for the same two whole numbers, 0 to 1: a fleck's shade, a pebble's lean.
+  const speck = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  // A part turned about y from a profile of [radius, height], read up its outside and down its inside. `ink(t, a)`
+  // colours the band `t` of the way along the profile at angle `a` round it, so a fruit can blush on one side;
+  // `warp(a, t)` scales the radius there, for what is not quite round (a husk, a rock, a marigold).
+  const turned = (profile, segments, ink, { emissive = 0, warp = null } = {}) => {
+    const geo = geometry(), n = profile.length - 1;
+    const rings = profile.map(([r, y], p) => {
+      const ring = [];
+      for (let s = 0; s < segments; s++) {
+        const a = s / segments * TAU, rr = warp ? r * warp(a, p / n) : r;
+        ring.push(pushVert(geo, Math.cos(a) * rr, y, Math.sin(a) * rr));
+      }
+      return ring;
+    });
+    for (let p = 0; p < n; p++) for (let s = 0; s < segments; s++) {
+      const s2 = (s + 1) % segments;
+      face(geo, [rings[p][s], rings[p + 1][s], rings[p + 1][s2], rings[p][s2]], rgb(typeof ink === "function" ? ink((p + 0.5) / n, (s + 0.5) / segments * TAU) : ink), { emissive });
+    }
+    return geo;
+  };
+  // A ball, `squash` its height against its width.
+  const ball = (r, ink, segments = 8, bands = 4, squash = 1, opts) =>
+    turned(Array.from({ length: bands + 1 }, (_, k) => [Math.sin(k / bands * Math.PI) * r, -Math.cos(k / bands * Math.PI) * r * squash]), segments, ink, opts);
+  const stretched = (geo, sx, sy, sz) => {
+    const v = geo.verts;
+    for (let i = 0; i < v.length; i += 3) { v[i] *= sx; v[i + 1] *= sy; v[i + 2] *= sz; }
+    return geo;
+  };
+  // A part built round its own origin, tipped (`pitch` leans its top toward +z, `roll` toward -x), turned and stood
+  // in the room.
+  const set = (geo, x, y, z, yaw = 0, pitch = 0, roll = 0) => {
+    if (pitch) turnedX(geo, pitch);
+    if (roll) turnedZ(geo, roll);
+    if (yaw) turnedY(geo, yaw);
+    return moved(geo, out(x), y, z);
+  };
+  // A box from its two corners, in the room's frame; `slab` the same with its edges chamfered, like planed timber.
   const block = (x0, y0, z0, x1, y1, z1, color, emissive = 0) => box({ w: x1 - x0, h: y1 - y0, d: z1 - z0, color, emissive, offset: { x: out((x0 + x1) / 2), y: (y0 + y1) / 2, z: (z0 + z1) / 2 } });
+  const slab = (x0, y0, z0, x1, y1, z1, color, bevel) => bevelBox({ w: x1 - x0, h: y1 - y0, d: z1 - z0, color, bevel, offset: { x: out((x0 + x1) / 2), y: (y0 + y1) / 2, z: (z0 + z1) / 2 } });
   const swap = (x0, y0, z0, x1, y1, z1, color, emissive = 0) => block(Math.min(SWAP * x0, SWAP * x1), y0, z0, Math.max(SWAP * x0, SWAP * x1), y1, z1, color, emissive);
+  const swapSlab = (x0, y0, z0, x1, y1, z1, color, bevel) => slab(Math.min(SWAP * x0, SWAP * x1), y0, z0, Math.max(SWAP * x0, SWAP * x1), y1, z1, color, bevel);
   // A moving part's own geometry, mirrored to face the room from the poster's wall (+x on the right wall).
   const facing = (x0, y0, z0, x1, y1, z1, color, emissive = 0) => box({ w: x1 - x0, h: y1 - y0, d: z1 - z0, color, emissive, offset: { x: SWAP * (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 } });
-  const WOOD = "#8a5a32", WOOD_LIGHT = "#a8703e", WOOD_DARK = "#5c3a1e", WALNUT = "#6b4a2b", IRON = "#2c2e33", PLASTIC = "#1c1d21";
+  // The lantern lights the room when the sun does not: every face keeps at least this much of its own colour in
+  // the dark.
+  const LAMP = 0.24;
+  const lamplit = (geo) => {
+    for (const f of geo.faces) if (f.emissive < LAMP) f.emissive = LAMP;
+    return geo;
+  };
+  // What the room's builders fill: `solid` (collides, casts), `deco` and `fine` (the small things, shown only from
+  // near), each with `round` parts shaded smooth and `flat` ones that keep their facets; `glow`, lit pictures; `glass`.
+  const groups = () => ({ solid: { round: [], flat: [] }, deco: { round: [], flat: [] }, fine: { round: [], flat: [] }, glow: [], glass: { round: [], flat: [] } });
+  const WOOD = "#8a5a32", WOOD_LIGHT = "#a8703e", WOOD_DARK = "#5c3a1e", WALNUT = "#6b4a2b", IRON = "#2c2e33", PLASTIC = "#1c1d21", BRASS = "#c79a3e";
   // The carved walls step on the island's quarter-metre grid: the left wall's face lies 2.39 to 2.64 out, the right
   // wall's 2.38 to 2.65, so what hangs on them stands on the nearest face and what stands against them clears it.
   const WALL_LEFT = 2.33;
   const DESK = { x0: -2.4, x1: -1.65, z0: 0.1, z1: 1.9, top: 0.74 };
   const MONITORS = [0.42, 1.0, 1.58];
   const LAPTOPS = [0.5, 1.5];
+  const STOOLS = [0.5, 1.5];
+  const FRUIT = { x: -1.88, z: 1.0 }, CANDY = { x: -1.86, z: 0.2 };
   const TANK = { x0: 1.45, x1: 2.25, z0: -1.95, z1: -1.45, stand: 0.55, tank: 0.42 };
   const HOLE = { z0: -1.35, z1: -0.65, y0: 0.925, y1: 1.775, front: -2.05, back: -2.37 };
   const SURROUND = { z0: -1.58, z1: -0.42, y0: 0, y1: 2.18 };
 
-  const deskParts = () => {
-    const solid = [], deco = [], glow = [];
-    solid.push(block(DESK.x0, DESK.top - 0.06, DESK.z0, DESK.x1, DESK.top, DESK.z1, WALNUT));
-    for (const x of [DESK.x0 + 0.04, DESK.x1 - 0.04]) for (const z of [DESK.z0 + 0.06, DESK.z1 - 0.06]) solid.push(block(x - 0.035, 0, z - 0.035, x + 0.035, DESK.top - 0.06, z + 0.035, WOOD_DARK));
-    solid.push(block(DESK.x0 + 0.02, 0.18, DESK.z0 + 0.06, DESK.x0 + 0.05, DESK.top - 0.06, DESK.z1 - 0.06, WOOD));
-    const wide = auroraPicture(156, 31, 0, 1);
+  // The desk: a top of five walnut planks on turned legs, a drawer with brass pulls, three screens on round feet (the
+  // outer two toed in), two open laptops, a mug, and two round stools on splayed legs.
+  const desk = (G) => {
+    const { x0, x1, z0, z1, top } = DESK, planks = 5, wide = (x1 - x0) / planks, under = top - 0.045;
+    for (let k = 0; k < planks; k++) G.solid.flat.push(slab(x0 + k * wide, under, z0, x0 + (k + 1) * wide, top, z1, k % 2 ? WALNUT : "#775334", 0.007));
+    G.solid.flat.push(block(x0 + 0.05, top - 0.125, z0 + 0.05, x1 - 0.05, under, z0 + 0.075, WOOD_DARK), block(x0 + 0.05, top - 0.125, z1 - 0.075, x1 - 0.05, under, z1 - 0.05, WOOD_DARK),
+      block(x0 + 0.05, top - 0.125, z0 + 0.075, x0 + 0.075, under, z1 - 0.075, WOOD_DARK), block(x1 - 0.075, top - 0.125, z0 + 0.075, x1 - 0.05, under, z1 - 0.075, WOOD_DARK),
+      slab(x1 - 0.054, top - 0.118, 0.62, x1 - 0.04, top - 0.052, 1.38, WOOD, 0.004));
+    for (const z of [0.84, 1.16]) G.deco.round.push(set(ball(0.012, BRASS), x1 - 0.034, top - 0.085, z));
+    const LEG = [[0.017, 0], [0.021, 0.015], [0.019, 0.05], [0.024, 0.3], [0.031, 0.5], [0.029, 0.55], [0.036, 0.57], [0.036, 0.6], [0.03, 0.615], [0.034, under]];
+    for (const x of [x0 + 0.065, x1 - 0.065]) for (const z of [z0 + 0.065, z1 - 0.065]) G.solid.round.push(set(turned(LEG, 8, (t) => t > 0.55 && t < 0.8 ? WOOD : WOOD_DARK), x, 0, z));
+    const sky = auroraPicture(156, 31, 0, 1);
     MONITORS.forEach((z, k) => {
-      deco.push(block(-2.29, DESK.top, z - 0.09, -2.17, DESK.top + 0.015, z + 0.09, PLASTIC));
-      deco.push(block(-2.26, DESK.top, z - 0.025, -2.23, 0.98, z + 0.025, IRON));
-      deco.push(block(-2.27, 0.96, z - 0.28, -2.235, 1.31, z + 0.28, PLASTIC));
+      const at = (geo) => set(geo, -2.25 + Math.abs(k - 1) * 0.04, 1.135, z, (k - 1) * 0.2);
+      G.deco.flat.push(at(bevelBox({ w: 0.028, h: 0.35, d: 0.56, color: PLASTIC, bevel: 0.006 })), at(bevelBox({ w: 0.03, h: 0.2, d: 0.3, color: "#26282e", bevel: 0.01, offset: { x: -0.026 } })),
+        at(box({ w: 0.03, h: 0.05, d: 0.05, color: IRON, offset: { x: -0.05, y: -0.06 } })));
+      G.deco.round.push(at(moved(turned([[0.013, -0.395], [0.013, -0.05]], 8, IRON), -0.058, 0, 0)),
+        at(moved(turned([[0, -0.395], [0.085, -0.395], [0.09, -0.391], [0.086, -0.386], [0.03, -0.379], [0.013, -0.375]], 14, (t) => t > 0.4 ? "#3a3d44" : IRON), -0.058, 0, 0)));
       const slice = picture(52, 31);
-      for (let y = 0; y < 31; y++) for (let x = 0; x < 52; x++) slice.px[y * 52 + x] = wide.px[y * 156 + (2 - k) * 52 + x];
-      slice.inks.push(...wide.inks.slice(1));
-      glow.push(onRightWall(slice, -2.2345, 1.29, z + 0.26, 0.01, 1));
+      for (let y = 0; y < 31; y++) for (let x = 0; x < 52; x++) slice.px[y * 52 + x] = sky.px[y * 156 + (2 - k) * 52 + x];
+      slice.inks.push(...sky.inks.slice(1));
+      G.glow.push(at(paint(slice, [0.0145, 0.155, 0.26], [0, 0, -0.01], [0, -0.01, 0], 1)), at(box({ w: 0.002, h: 0.005, d: 0.012, color: "#5dff9e", emissive: 1, offset: { x: 0.0145, y: -0.166, z: -0.245 } })));
     });
+    // The keys of a laptop, and its pad: dark on the bare metal.
+    const keys = picture(38, 26);
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 12; c++) if (r < 4 || c < 3 || c > 8) keys.rect(1 + c * 3, 2 + r * 2, 2 + c * 3, 2 + r * 2, "#2a2c31");
+    keys.rect(10, 10, 26, 10, "#2a2c31");
+    keys.rect(13, 14, 24, 22, "#9a9fa8");
     LAPTOPS.forEach((z, k) => {
-      deco.push(block(-2.05, DESK.top, z - 0.16, -1.83, DESK.top + 0.02, z + 0.16, "#3a3d44"));
-      deco.push(block(-2.04, DESK.top + 0.02, z - 0.13, -1.93, DESK.top + 0.024, z + 0.13, "#24262b"));
-      deco.push(block(-2.07, DESK.top + 0.02, z - 0.16, -2.05, DESK.top + 0.22, z + 0.16, "#3a3d44"));
-      glow.push(onRightWall(auroraPicture(30, 19, 0.6 - k * 0.35, 0.82 - k * 0.35), -2.0495, DESK.top + 0.205, z + 0.15, 0.01, 1));
+      const at = (geo) => set(geo, -2.045, top, z, k ? -0.14 : 0.12), lid = (geo) => at(moved(turnedZ(geo, 0.24), 0, 0.012, 0));
+      G.deco.flat.push(at(bevelBox({ w: 0.215, h: 0.012, d: 0.32, color: "#b4b9c2", bevel: 0.003, offset: { x: 0.1075, y: 0.006 } })),
+        lid(bevelBox({ w: 0.008, h: 0.205, d: 0.32, color: "#b4b9c2", bevel: 0.003, offset: { y: 0.1025 } })), lid(box({ w: 0.001, h: 0.2, d: 0.314, color: "#101114", offset: { x: 0.0042, y: 0.103 } })));
+      G.fine.flat.push(at(paint(keys, [0.004, 0.0125, 0.152], [0, 0, -0.008], [0.008, 0, 0])));
+      G.glow.push(lid(paint(auroraPicture(30, 19, 0.6 - k * 0.35, 0.82 - k * 0.35), [0.005, 0.198, 0.15], [0, 0, -0.01], [0, -0.01, 0], 1)));
     });
-    for (const z of [0.5, 1.5]) {
-      solid.push(block(-1.48, 0.43, z - 0.18, -1.12, 0.47, z + 0.18, WOOD_LIGHT));
-      for (const dx of [-0.14, 0.14]) for (const dz of [-0.14, 0.14]) solid.push(block(-1.3 + dx - 0.025, 0, z + dz - 0.025, -1.3 + dx + 0.025, 0.43, z + dz + 0.025, WOOD_DARK));
+    // A glazed mug of coffee by the far laptop, its handle to the room.
+    const MUG = [[0, 0], [0.033, 0], [0.037, 0.004], [0.04, 0.03], [0.04, 0.046], [0.04, 0.088], [0.038, 0.092], [0.0345, 0.088], [0.0335, 0.074], [0, 0.074]];
+    G.fine.round.push(set(turned(MUG, 12, (t) => t > 0.89 ? "#3a2416" : t > 0.6 ? "#f3ead2" : t > 0.34 && t < 0.44 ? "#f28a1e" : "#167a6b"), -1.76, top, 1.76),
+      set(tube({ path: (t) => ({ x: 0.04 + 0.024 * Math.cos((t - 0.5) * Math.PI), y: 0.047 + 0.027 * Math.sin((t - 0.5) * Math.PI), z: 0 }), radius: () => 0.006, rings: 6, segments: 5, colorFn: () => "#167a6b" }), -1.76, top, 1.76, 0.5));
+    const SEAT = [[0, 0.43], [0.15, 0.43], [0.178, 0.438], [0.186, 0.455], [0.18, 0.47], [0.15, 0.48], [0, 0.484]];
+    for (const z of STOOLS) {
+      G.solid.round.push(set(turned(SEAT, 14, (t) => t < 0.3 ? WOOD_DARK : t < 0.72 ? "#b8621e" : "#d98a2e"), -1.3, 0, z), set(torus(0.142, 0.007, WOOD_DARK, 0, 12, 4), -1.3, 0.17, z));
+      for (let k = 0; k < 3; k++) {
+        const a = k * TAU / 3 + z;
+        G.solid.round.push(set(turned([[0.013, -0.435], [0.016, -0.41], [0.021, 0]], 6, WOOD_LIGHT), -1.3 + 0.09 * Math.cos(a), 0.435, z - 0.09 * Math.sin(a), a, 0, 0.2));
+      }
     }
-    return { solid, deco, glow };
   };
-  // Bowls: a wooden one of spotted bananas, mangoes and avocados, a glass one heaped with sea-glass candies.
-  const bowls = () => {
-    const deco = [], rand = mulberry32(433);
-    const bowl = (x, z, r, color, rim) => {
-      deco.push(block(x - r * 0.6, DESK.top, z - r * 0.6, x + r * 0.6, DESK.top + 0.03, z + r * 0.6, color));
-      deco.push(block(x - r, DESK.top + 0.03, z - r, x + r, DESK.top + 0.09, z + r, color));
-      deco.push(block(x - r - 0.01, DESK.top + 0.09, z - r - 0.01, x + r + 0.01, DESK.top + 0.1, z + r + 0.01, rim));
+  // The bowls, both blown glass: a wide one heaped with bananas, mangoes and avocados (one cut open on its stone),
+  // and a footed dish of sea-glass candy. Glass has no bend to it here, so what it would do is drawn: a bright
+  // rolled rim and foot, the candy's colours pooled in the dish's foot, and a patch of light thrown on the desk.
+  const bowls = (G) => {
+    const top = DESK.top, rand = mulberry32(433);
+    const WIDE = [[0, 0], [0.06, 0], [0.066, 0.004], [0.064, 0.012], [0.052, 0.017], [0.082, 0.032], [0.12, 0.056], [0.143, 0.079], [0.15, 0.092], [0.147, 0.096],
+      [0.142, 0.091], [0.133, 0.077], [0.108, 0.055], [0.072, 0.035], [0.038, 0.025], [0, 0.023]];
+    G.glass.round.push(set(turned(WIDE, 24, (t) => t < 0.3 ? "#9fd8c8" : "#c8efe2"), FRUIT.x, top, FRUIT.z));
+    G.fine.round.push(set(torus(0.1485, 0.003, "#e9fbf4", 0.5, 24, 4), FRUIT.x, top + 0.0945, FRUIT.z), set(torus(0.063, 0.003, "#d6f3ea", 0.4, 20, 4), FRUIT.x, top + 0.006, FRUIT.z));
+    const fruit = (round, flat, dx, y, dz, yaw, pitch = Math.PI / 2, roll = 0) => {
+      for (const g of round) G.fine.round.push(set(g, FRUIT.x + dx, top + y, FRUIT.z + dz, yaw, pitch, roll));
+      for (const g of flat) G.fine.flat.push(set(g, FRUIT.x + dx, top + y, FRUIT.z + dz, yaw, pitch, roll));
     };
-    bowl(-1.88, 1.0, 0.12, WOOD, WOOD_LIGHT);
-    const top = DESK.top + 0.1;
-    for (const [dx, dz, c] of [[-0.05, -0.05, "#e8452e"], [0.04, -0.06, "#f2a531"], [-0.05, 0.05, "#2e3b1e"], [0.05, 0.04, "#5f8f2a"], [0, 0, "#f0b23a"]]) {
-      deco.push(block(-1.88 + dx - 0.04, top - 0.01, 1.0 + dz - 0.04, -1.88 + dx + 0.04, top + 0.06, 1.0 + dz + 0.04, c));
-      deco.push(block(-1.88 + dx - 0.02, top + 0.06, 1.0 + dz - 0.02, -1.88 + dx + 0.02, top + 0.07, 1.0 + dz + 0.02, c === "#2e3b1e" || c === "#5f8f2a" ? "#24301a" : "#e8452e"));
-    }
+    // A mango, flattened a little, blushing red on the side `turn` and green at its stem.
+    const MANGO = [[0, -0.052], [0.018, -0.046], [0.031, -0.03], [0.037, -0.008], [0.036, 0.014], [0.029, 0.034], [0.017, 0.047], [0, 0.052]];
+    const mango = (turn) => [stretched(turned(MANGO, 10, (t, a) => tint(tint("#f6b23a", "#e8432e", Math.max(0, Math.min(1, 0.45 + 0.75 * Math.cos(a - turn))) * (0.3 + 0.7 * t)), "#93b03c", t > 0.8 ? 0.5 : 0)), 1, 1, 0.84),
+      moved(ball(0.005, "#4a3216", 6, 3), 0, 0.052, 0)];
+    const PEAR = [[0, -0.05], [0.02, -0.045], [0.034, -0.03], [0.039, -0.012], [0.036, 0.008], [0.027, 0.026], [0.019, 0.04], [0.012, 0.049], [0, 0.052]];
+    const avocado = () => [turned(PEAR, 10, (t, a) => tint("#27351c", "#465c2c", speck(Math.round(a * 3), Math.round(t * 9))))];
+    // Half an avocado: the turned pear with its near side drawn in to the axis, so the cut is flat, and the stone.
+    const cut = () => turned(PEAR, 12, (t, a) => Math.cos(a) > 0.01 ? tint("#eef0a8", "#b4cc62", Math.min(1, Math.abs(t - 0.4) * 2)) : "#2f3f22", { warp: (a) => Math.cos(a) > 0.01 ? 0 : 1 });
+    fruit(mango(0.5), [], -0.058, 0.066, -0.04, 0.5);
+    fruit(mango(2.6), [], 0.05, 0.068, -0.058, -0.7);
+    fruit(mango(4), [], 0.01, 0.066, 0.068, 1.5);
+    fruit(avocado(), [], -0.08, 0.076, 0.045, 2.3);
+    fruit(avocado(), [], 0.088, 0.08, 0.03, 0.2);
+    fruit([moved(ball(0.017, (t) => tint("#6b3f1c", "#a06a34", t), 8, 4), 0.003, -0.012, 0)], [cut()], 0.07, 0.108, -0.005, 0, Math.PI / 2, 0.9);
+    // A hand of four bananas over the top, green at the crown, a dark tip and a few brown flecks each.
     for (let k = 0; k < 4; k++) {
-      const z = 0.93 + k * 0.045;
-      deco.push(block(-1.86, top + 0.06, z, -1.74, top + 0.09, z + 0.035, "#f5d142"));
-      deco.push(block(-1.73, top + 0.07, z + 0.01, -1.71, top + 0.1, z + 0.025, "#5a3a1a"));
-      deco.push(block(-1.82 + rand() * 0.06, top + 0.09, z + 0.01, -1.81 + rand() * 0.06, top + 0.091, z + 0.02, "#4a3216"));
+      const L = 0.172 + (k % 2) * 0.012, at = (t) => ({ x: L * t, y: 0.036 * Math.sin(Math.PI * t), z: 0.012 * Math.sin(Math.PI * t) * (k - 1.5) });
+      const thick = (t) => 0.0165 * Math.max(0.3, Math.min(1, t / 0.14, (1 - t) / 0.1) ** 0.6), end = at(1), flecks = [];
+      for (const t of [0.34, 0.52, 0.7]) { const p = at(t + speck(k, t * 10) * 0.08); flecks.push(box({ w: 0.007, h: 0.001, d: 0.005, color: "#5a3a1a", offset: { x: p.x, y: p.y + thick(t) * 0.99, z: p.z + (speck(t * 10, k) - 0.5) * 0.008 } })); }
+      fruit([tube({ path: at, radius: thick, rings: 8, segments: 6, colorFn: (t) => t < 0.1 ? "#9fb04a" : t > 0.9 ? "#5a3a1a" : (Math.floor(t * 8) + k) % 3 ? "#f3cf3c" : "#eec132" }), moved(ball(0.006, "#3a2612", 6, 3), end.x, end.y, end.z)],
+        flecks, -0.02, 0.118, -0.098, -Math.PI / 2 + (k - 1.5) * 0.21, 0, -0.16);
     }
-    bowl(-1.86, 0.2, 0.08, "#cfe8ec", "#e8f6f8");
-    const CANDY = ["#2fc6c9", "#2a5fd6", "#ff6f61", "#9be04a", "#ffb83a", "#ff7fb6", "#9b6bd8", "#ffe14d", "#e8342e", "#5dd39e"];
-    for (let k = 0; k < 18; k++) {
-      const a = k * 2.4, r = 0.015 + (k % 6) * 0.01, y = top + (k < 6 ? 0 : k < 13 ? 0.025 : 0.045);
-      const x = -1.86 + Math.cos(a) * r * (k < 13 ? 1 : 0.5), z = 0.2 + Math.sin(a) * r * (k < 13 ? 1 : 0.5);
-      deco.push(block(x - 0.017, y - 0.012, z - 0.014, x + 0.017, y + 0.014, z + 0.014, CANDY[k % CANDY.length]));
+    fruit([ball(0.014, "#6b4a22", 6, 3), moved(turned([[0.006, 0], [0.008, 0.02], [0, 0.022]], 6, "#4a3216"), 0, 0.008, 0)], [], -0.02, 0.118, -0.1, 0, -0.5);
+
+    const DISH = [[0, 0], [0.044, 0], [0.048, 0.004], [0.046, 0.009], [0.02, 0.014], [0.011, 0.022], [0.01, 0.036], [0.016, 0.046], [0.034, 0.054], [0.062, 0.068], [0.079, 0.09], [0.085, 0.114], [0.083, 0.118],
+      [0.0795, 0.113], [0.073, 0.091], [0.056, 0.073], [0.03, 0.062], [0, 0.06]];
+    G.glass.round.push(set(turned(DISH, 20, (t) => t < 0.45 ? "#a9dfe6" : "#d2f1f1"), CANDY.x, top, CANDY.z));
+    G.fine.round.push(set(torus(0.084, 0.0026, "#effcfb", 0.5, 20, 4), CANDY.x, top + 0.117, CANDY.z), set(torus(0.046, 0.0026, "#dff6f5", 0.4, 16, 4), CANDY.x, top + 0.006, CANDY.z),
+      set(ball(0.007, "#f4fffd", 6, 3, 1.6, { emissive: 0.5 }), CANDY.x, top + 0.03, CANDY.z));
+    const SEA = ["#9fe3d6", "#6fc7d9", "#3f8fd0", "#bfe8c4", "#f4f1e4", "#e9b872", "#7fd0b0", "#c9b6e6", "#f2a6b8", "#5fb6a0"];
+    const candy = (k, x, y, z) => G.fine.round.push(set(stretched(ball(0.0105 + rand() * 0.004, (t) => tint(SEA[k % SEA.length], "#ffffff", t > 0.5 ? 0.38 : 0.08), 8, 4, 0.62, { emissive: 0.2 }), 1.25, 1, 1),
+      x, y, z, rand() * TAU, (rand() - 0.5) * 0.9, (rand() - 0.5) * 0.9));
+    for (let k = 0; k < 30; k++) {
+      const layer = k < 8 ? 0 : k < 18 ? 1 : k < 26 ? 2 : 3, reach = [0.036, 0.054, 0.05, 0.022][layer] * Math.sqrt(0.12 + 0.88 * rand()), a = k * 2.399;
+      candy(k, CANDY.x + Math.cos(a) * reach, top + [0.068, 0.08, 0.093, 0.105][layer], CANDY.z + Math.sin(a) * reach);
     }
-    return deco;
+    candy(2, CANDY.x + 0.115, top + 0.007, CANDY.z + 0.06); candy(5, CANDY.x + 0.13, top + 0.007, CANDY.z + 0.005); candy(8, CANDY.x + 0.095, top + 0.007, CANDY.z - 0.055);
+    // The candy's colours, pooled and pale in the dish's foot, and the light both bowls throw on the desk.
+    G.fine.round.push(set(turned([[0.043, 0.0012], [0, 0.0012]], 16, (t, a) => tint(SEA[Math.floor(a / TAU * 16) % SEA.length], "#ffffff", 0.55), { emissive: 0.3 }), CANDY.x, top, CANDY.z));
+    for (const [c, r, dx, dz] of [[CANDY, 0.04, 0.07, 0.03], [FRUIT, 0.06, 0.1, 0.04]])
+      G.glass.round.push(set(stretched(turned([[r, 0.0015], [r * 0.5, 0.0015], [0, 0.0015]], 12, (t) => t > 0.5 ? "#f0d49a" : "#d8b878", { emissive: 0.5 }), 1, 1, 0.55), c.x + dx, top, c.z + dz, 0.4));
   };
-  // The tank, empty: dark frame, gravel, a plant, a basking rock, water under glass. The turtle lives elsewhere.
-  const tank = () => {
-    const solid = [], deco = [], glass = [], { x0, x1, z0, z1, stand, tank: h } = TANK;
-    solid.push(swap(x0, 0, z0, x1, stand, z1, WOOD_DARK));
-    deco.push(swap(x0 - 0.01, stand - 0.03, z0 - 0.01, x1 + 0.01, stand, z1 + 0.01, WOOD_LIGHT));
-    deco.push(swap(x0 + 0.04, 0.06, z0 - 0.002, (x0 + x1) / 2 - 0.01, stand - 0.06, z0 + 0.01, WOOD));
-    deco.push(swap((x0 + x1) / 2 + 0.01, 0.06, z0 - 0.002, x1 - 0.04, stand - 0.06, z0 + 0.01, WOOD));
-    const b = stand, ix0 = x0 + 0.02, ix1 = x1 - 0.02, iz0 = z0 + 0.02, iz1 = z1 - 0.02;
-    for (const [ax, az] of [[ix0, iz0], [ix1, iz0], [ix0, iz1], [ix1, iz1]]) deco.push(swap(ax - 0.015, b, az - 0.015, ax + 0.015, b + h, az + 0.015, PLASTIC));
-    deco.push(swap(ix0 - 0.015, b, iz0 - 0.015, ix1 + 0.015, b + 0.03, iz1 + 0.015, PLASTIC));
-    for (const y of [b + h - 0.02]) {
-      deco.push(swap(ix0 - 0.015, y, iz0 - 0.015, ix1 + 0.015, y + 0.02, iz0 + 0.015, PLASTIC));
-      deco.push(swap(ix0 - 0.015, y, iz1 - 0.015, ix1 + 0.015, y + 0.02, iz1 + 0.015, PLASTIC));
-      deco.push(swap(ix0 - 0.015, y, iz0 - 0.015, ix0 + 0.015, y + 0.02, iz1 + 0.015, PLASTIC));
-      deco.push(swap(ix1 - 0.015, y, iz0 - 0.015, ix1 + 0.015, y + 0.02, iz1 + 0.015, PLASTIC));
+  // The tank, empty: a cabinet with two doors, a rimmed glass box of shallow water over sand and pebbles, a basking
+  // rock under a clamp lamp, and water grass. The turtle lives elsewhere.
+  const tank = (G) => {
+    const { x0, x1, z0, z1, stand, tank: h } = TANK, cz = (z0 + z1) / 2, b = stand, rand = mulberry32(73);
+    G.solid.flat.push(swap(x0 + 0.03, 0, z0 + 0.03, x1 - 0.03, 0.04, z1 - 0.03, "#2a1a0e"), swapSlab(x0, 0.04, z0, x1, stand - 0.03, z1, WOOD_DARK, 0.008), swapSlab(x0 - 0.015, stand - 0.03, z0 - 0.015, x1 + 0.015, stand, z1 + 0.015, WOOD_LIGHT, 0.008));
+    const mid = (x0 + x1) / 2;
+    for (const [xa, xb] of [[x0 + 0.03, mid - 0.008], [mid + 0.008, x1 - 0.03]]) G.deco.flat.push(swapSlab(xa, 0.09, z1 - 0.004, xb, stand - 0.07, z1 + 0.008, WOOD, 0.005));
+    for (const x of [mid - 0.035, mid + 0.035]) G.deco.round.push(set(ball(0.011, BRASS), SWAP * x, 0.3, z1 + 0.014));
+    const ix0 = x0 + 0.02, ix1 = x1 - 0.02, iz0 = z0 + 0.02, iz1 = z1 - 0.02, R = 0.011;
+    for (const [y0, y1] of [[b, b + 0.028], [b + h - 0.018, b + h]])
+      G.deco.flat.push(swap(ix0 - R, y0, iz0 - R, ix1 + R, y1, iz0 + R, PLASTIC), swap(ix0 - R, y0, iz1 - R, ix1 + R, y1, iz1 + R, PLASTIC), swap(ix0 - R, y0, iz0 + R, ix0 + R, y1, iz1 - R, PLASTIC), swap(ix1 - R, y0, iz0 + R, ix1 + R, y1, iz1 - R, PLASTIC));
+    G.deco.flat.push(swap(ix0 + R, b, iz0 + R, ix1 - R, b + 0.045, iz1 - R, "#d8c79c"));
+    const GRAVEL = ["#c9b48a", "#a8936a", "#e9dcb8", "#8a7a5a", "#b9a47c"];
+    for (let k = 0; k < 22; k++) {
+      const x = ix0 + 0.04 + rand() * (ix1 - ix0 - 0.34), z = iz0 + 0.04 + rand() * (iz1 - iz0 - 0.08);
+      G.fine.round.push(set(ball(0.014 + rand() * 0.012, GRAVEL[k % GRAVEL.length], 6, 3, 0.6), SWAP * x, b + 0.047, z, rand() * TAU));
     }
-    const rand = mulberry32(73), GRAVEL = ["#c9b48a", "#a8936a", "#e0d2ae", "#8a7a5a"];
-    for (let gx = 0; gx < 7; gx++) for (let gz = 0; gz < 4; gz++) {
-      const x = ix0 + 0.03 + gx * 0.1, z = iz0 + 0.03 + gz * 0.1;
-      deco.push(swap(x, b + 0.03, z, x + 0.1, b + 0.06 + rand() * 0.02, z + 0.1, GRAVEL[(gx + gz * 3) % GRAVEL.length]));
-    }
-    deco.push(swap(ix1 - 0.3, b + 0.06, iz0 + 0.05, ix1 - 0.05, b + 0.2, iz1 - 0.05, "#6d6a66"), swap(ix1 - 0.27, b + 0.2, iz0 + 0.08, ix1 - 0.09, b + 0.25, iz1 - 0.12, "#85817b"));
-    for (const [px, pz, ph] of [[ix0 + 0.1, iz1 - 0.1, 0.3], [ix0 + 0.17, iz1 - 0.14, 0.22], [ix0 + 0.06, iz1 - 0.18, 0.18]]) {
-      deco.push(swap(px - 0.012, b + 0.06, pz - 0.012, px + 0.012, b + 0.06 + ph, pz + 0.012, "#3a8a2c"));
-      deco.push(swap(px - 0.04, b + ph - 0.02, pz - 0.01, px + 0.04, b + ph + 0.02, pz + 0.01, "#4fae3a"));
-    }
-    // A clamp lamp over the rock for basking nobody does.
-    deco.push(swap(ix1 - 0.2, b + h, iz0 + 0.12, ix1 - 0.17, b + h + 0.22, iz0 + 0.15, IRON), swap(ix1 - 0.27, b + h + 0.14, iz0 + 0.07, ix1 - 0.1, b + h + 0.24, iz0 + 0.2, "#c79a3e"));
-    glass.push(swap(ix0, b + 0.03, iz0, ix1, b + h - 0.02, iz1, "#d5ece8"));
-    glass.push(swap(ix0 + 0.01, b + 0.06, iz0 + 0.01, ix1 - 0.01, b + h - 0.09, iz1 - 0.01, "#7fc4d8"));
-    return { solid, deco, glass };
+    // The rock stands out of the water at the wall's end, its top warm from the lamp.
+    const ROCK = [[0.13, 0], [0.128, 0.07], [0.105, 0.14], [0.065, 0.19], [0, 0.205]];
+    G.deco.round.push(set(stretched(turned(ROCK, 9, (t, a) => tint(tint("#5f5c58", "#98938a", t), "#e6d2a2", t > 0.6 ? 0.3 : 0.05 * speck(Math.round(a * 2), 3)), { warp: (a) => 0.84 + 0.28 * speck(Math.round(a * 1.432), 7) }), 1, 1, 0.78),
+      SWAP * (ix1 - 0.17), b + 0.04, cz));
+    for (const [px, pz, ph, lean] of [[ix0 + 0.09, iz0 + 0.08, 0.3, 0.05], [ix0 + 0.13, iz0 + 0.11, 0.24, -0.06], [ix0 + 0.06, iz0 + 0.13, 0.2, 0.08], [ix0 + 0.16, iz0 + 0.07, 0.17, -0.04], [ix0 + 0.2, iz1 - 0.08, 0.22, 0.06]])
+      G.fine.round.push(set(tube({ path: (t) => ({ x: lean * t * t, y: ph * t, z: 0 }), radius: (t) => 0.008 * (1 - 0.8 * t), rings: 5, segments: 4, colorFn: (t) => t > 0.5 ? "#5fbf4a" : "#2f7a2a" }), SWAP * px, b + 0.045, pz, ph * 17));
+    // The lamp: a gooseneck clamped to the back rim, its brass shade over the rock.
+    const lamp = (geo) => set(geo, SWAP * (ix1 - 0.17), b + h, iz0, -Math.PI / 2);
+    G.deco.flat.push(lamp(box({ w: 0.03, h: 0.04, d: 0.03, color: IRON, offset: { y: -0.01 } })));
+    G.deco.round.push(lamp(tube({ path: (t) => ({ x: t * t * 0.12, y: 2 * (1 - t) * t * 0.3 + t * t * 0.23, z: 0 }), radius: () => 0.006, rings: 8, segments: 5, colorFn: () => IRON })),
+      lamp(moved(turnedZ(turned([[0.064, -0.075], [0.061, -0.048], [0.046, -0.02], [0.02, -0.005], [0, 0]], 12, (t) => t < 0.2 ? "#e0b85a" : BRASS), 0.35), 0.125, 0.235, 0)),
+      lamp(moved(turnedZ(merge(turned([[0, -0.066], [0.06, -0.066]], 12, "#ffdf9a", { emissive: 1 }), moved(ball(0.02, "#fff6d0", 8, 4, 1, { emissive: 1 }), 0, -0.05, 0)), 0.35), 0.125, 0.235, 0)));
+    G.glass.flat.push(swap(ix0, b + 0.028, iz0, ix1, b + h - 0.018, iz1, "#d5ece8"), swap(ix0 + 0.006, b + 0.03, iz0 + 0.006, ix1 - 0.006, b + 0.17, iz1 - 0.006, "#69bcd6"));
   };
   // Two framed pictures: the family at the festival over the bed, the dancing skeleton on the tank's wall by the door.
-  // `side` +1 hangs one on the bed's wall, -1 on the right.
-  const pictures = () => {
-    const deco = [];
-    const frame = (pic, top, zCenter, color, mat, side) => {
-      const w = pic.w * PIXEL, h = pic.h * PIXEL, zr = zCenter + w / 2, zl = zCenter - w / 2, x = side * WALL_LEFT;
-      const slab = (depth, y0, z0, y1, z1, c) => deco.push(block(Math.min(x, x - side * depth), y0, z0, Math.max(x, x - side * depth), y1, z1, c));
-      slab(0.035, top - h - 0.05, zl - 0.05, top + 0.05, zl, color); slab(0.035, top - h - 0.05, zr, top + 0.05, zr + 0.05, color);
-      slab(0.035, top, zl, top + 0.05, zr, color); slab(0.035, top - h - 0.05, zl, top - h, zr, color);
-      slab(0.012, top - h, zl, top, zr, mat);
-      deco.push(side > 0 ? onLeftWall(pic, x - 0.013, top, zl) : onRightWall(pic, x + 0.013, top, zr));
+  // `side` +1 hangs one on the bed's wall, -1 on the right. Each frame is four chamfered bars round a dark slip.
+  const HUNG = { family: { top: 2.3, z: 0.78 }, skull: { top: 2.45, z: -1.3 } };
+  const pictures = (G) => {
+    const frame = (pic, top, zCenter, color, slip, side) => {
+      const w = pic.w * PIXEL, h = pic.h * PIXEL, zr = zCenter + w / 2, zl = zCenter - w / 2, x = side * WALL_LEFT, B = 0.06;
+      const bar = (depth, y0, z0, y1, z1, c) => G.deco.flat.push(slab(Math.min(x, x - side * depth), y0, z0, Math.max(x, x - side * depth), y1, z1, c, 0.012));
+      bar(0.04, top - h - B, zl - B, top + B, zl, color); bar(0.04, top - h - B, zr, top + B, zr + B, color);
+      bar(0.04, top, zl, top + B, zr, color); bar(0.04, top - h - B, zl, top - h, zr, color);
+      G.deco.flat.push(block(Math.min(x, x - side * 0.012), top - h, zl, Math.max(x, x - side * 0.012), top, zr, slip));
+      G.deco.flat.push(side > 0 ? onLeftWall(pic, x - 0.013, top, zl) : onRightWall(pic, x + 0.013, top, zr));
     };
-    frame(familyPicture(), 2.3, 0.78, "#c79a3e", "#3a2a1a", 1);
-    frame(skullPainting(), 2.45, -1.3, "#2b2b30", "#1a1218", SWAP);
-    return deco;
+    frame(familyPicture(), HUNG.family.top, HUNG.family.z, BRASS, "#3a2a1a", 1);
+    frame(skullPainting(), HUNG.skull.top, HUNG.skull.z, "#2b2b30", "#1a1218", SWAP);
   };
-  // The wrestling buddy: a soft, muscly Ooga toy sat at the foot of the bed, bald, bearded, purple and teal.
-  const plush = () => {
-    const deco = [], cx = 1.66, cz = -0.38, y = 0.25, S = "#d9a47a", SUIT = "#7b3fbf", TRIM = "#1fbfae";
-    deco.push(block(cx - 0.09, y, cz - 0.07, cx + 0.09, y + 0.05, cz + 0.07, SUIT));
+  // The wrestling buddy: a soft, muscly Ooga toy sat at the foot of the bed facing the door, bald, bearded, in a
+  // purple singlet with a teal belt and boots. Every part of it is a stuffed ball.
+  const plush = (G) => {
+    const cx = 1.66, cz = -0.38, y = 0.25, S = "#d9a47a", SUIT = "#7b3fbf", TRIM = "#1fbfae";
+    const puff = (r, color, dx, dy, dz, sx = 1, sy = 1, sz = 1) => G.deco.round.push(set(stretched(ball(r, color, r > 0.06 ? 12 : 8, r > 0.06 ? 6 : 4), sx, sy, sz), cx + dx, y + dy, cz + dz));
+    puff(0.1, SUIT, 0, 0.14, 0, 1, 1.15, 0.8);
+    G.deco.round.push(set(stretched(torus(0.093, 0.013, TRIM, 0, 12, 4), 1, 1, 0.82), cx, y + 0.085, cz));
+    puff(0.018, BRASS, 0, 0.085, -0.082, 1.2, 1, 0.5);
     for (const s of [-1, 1]) {
-      deco.push(block(cx + s * 0.03 - 0.035, y, cz - 0.16, cx + s * 0.03 + 0.035, y + 0.05, cz - 0.05, S));
-      deco.push(block(cx + s * 0.03 - 0.04, y, cz - 0.2, cx + s * 0.03 + 0.04, y + 0.06, cz - 0.15, TRIM));
+      puff(0.046, S, s * 0.045, 0.046, -0.09, 1, 1, 1.6);
+      puff(0.047, TRIM, s * 0.045, 0.05, -0.18, 1, 1.05, 1.2);
+      puff(0.052, S, s * 0.108, 0.205, 0);
+      puff(0.047, S, s * 0.145, 0.14, -0.012, 1, 1.15, 1);
+      puff(0.04, S, s * 0.152, 0.075, -0.045, 1, 1, 1.2);
+      puff(0.036, S, s * 0.14, 0.04, -0.085);
+      puff(0.043, "#3fd06a", s * 0.15, 0.088, -0.04, 1, 0.35, 1.2);
+      puff(0.036, S, s * 0.04, 0.2, -0.062, 1.1, 0.9, 0.6);
+      puff(0.008, "#1d1b1a", s * 0.028, 0.325, -0.07);
     }
-    deco.push(block(cx - 0.1, y + 0.05, cz - 0.06, cx + 0.1, y + 0.22, cz + 0.07, SUIT));
-    deco.push(block(cx - 0.101, y + 0.17, cz - 0.061, cx + 0.101, y + 0.19, cz + 0.071, TRIM));
-    deco.push(block(cx - 0.06, y + 0.2, cz - 0.062, cx + 0.06, y + 0.24, cz + 0.05, S));
-    for (const s of [-1, 1]) {
-      deco.push(block(cx + s * 0.1, y + 0.1, cz - 0.04, cx + s * 0.17, y + 0.23, cz + 0.05, S));
-      deco.push(block(cx + s * 0.105, y + 0.05, cz - 0.05, cx + s * 0.175, y + 0.1, cz + 0.06, S));
-      deco.push(block(cx + s * 0.1, y + 0.12, cz - 0.045, cx + s * 0.175, y + 0.14, cz + 0.055, "#3fd06a"));
-    }
-    deco.push(block(cx - 0.075, y + 0.24, cz - 0.07, cx + 0.075, y + 0.39, cz + 0.07, S));
-    deco.push(block(cx - 0.065, y + 0.24, cz - 0.075, cx + 0.065, y + 0.29, cz - 0.07, "#3a2416"));
-    deco.push(block(cx - 0.06, y + 0.33, cz - 0.075, cx + 0.06, y + 0.34, cz - 0.07, "#6b4a30"));
-    for (const s of [-1, 1]) deco.push(block(cx + s * 0.03 - 0.012, y + 0.31, cz - 0.076, cx + s * 0.03 + 0.012, y + 0.325, cz - 0.07, "#1d1b1a"));
-    return deco;
+    puff(0.076, S, 0, 0.305, -0.004);
+    puff(0.066, "#3a2416", 0, 0.277, -0.026, 1, 0.75, 0.9);
+    puff(0.013, SKIN_DARK, 0, 0.305, -0.078);
+    G.deco.flat.push(block(cx - 0.05, y + 0.338, cz - 0.074, cx + 0.05, y + 0.346, cz - 0.066, "#6b4a30"));
   };
-  // The coconut electric guitar, hung neck up on the right wall between the skeleton painting and the desk: a body of
-  // two coconut-husk halves (the split showing a line of white meat), a palm-leaf pickguard, two pickups, a bamboo
-  // neck, a half-shell headstock with coir-twine pegs, coir strings, on an iron peg.
+  // The coconut electric guitar, hung neck up on the right wall between the skeleton painting and the desk: a body
+  // of coconut, its sides rough husk and its face the cut (the dark shell's edge, a line of white meat, then a
+  // polished top, split across the waist where the two halves meet), a palm-frond pickguard, two pickups, a bamboo
+  // neck, a half-shell headstock with coir-twine pegs and strings, on an iron peg. Built facing +x from the wall.
   const GUITAR = { z: -0.4 };
-  const guitar = () => {
-    const deco = [], X = -WALL_LEFT + 0.008, Z = GUITAR.z, HUSK = "#7a4a24", HUSK_DARK = "#4e2e14", FIBRE = "#a8783e", MEAT = "#f3efe4";
-    const slab = (d0, d1, y0, y1, z0, z1, c) => deco.push(block(X + d0, y0, Z + z0, X + d1, y1, Z + z1, c));
-    const bout = (cy, ry, rz, depth) => {
-      slab(0, 0.012, cy - ry * 0.9, cy + ry * 0.9, -rz * 0.92, rz * 0.92, HUSK_DARK);
-      for (let k = -3; k <= 3; k++) {
-        const y = cy + k * ry / 3.5, half = rz * Math.sqrt(Math.max(0.08, 1 - (k / 3.7) ** 2));
-        slab(0.012, depth, y - ry / 7 - 0.002, y + ry / 7 + 0.002, -half, half, HUSK);
-      }
-      slab(depth, depth + 0.02, cy - ry * 0.6, cy + ry * 0.6, -rz * 0.62, rz * 0.62, HUSK);
-      for (const fz of [-0.45, -0.12, 0.2, 0.5]) slab(depth + 0.02, depth + 0.023, cy - ry * 0.55, cy + ry * 0.5, rz * fz - 0.004, rz * fz + 0.004, FIBRE);
-    };
-    bout(1.08, 0.16, 0.18, 0.07);
-    bout(1.33, 0.11, 0.14, 0.065);
-    slab(0.07, 0.078, 1.218, 1.232, -0.1, 0.1, MEAT);
-    // The palm-leaf pickguard, sweeping up from the lower edge, a dark midrib and lighter frond tips.
-    for (let i = 0; i < 6; i++) {
-      const y = 0.96 + i * 0.032, z = 0.13 - i * 0.032, len = 0.06 * (1 - i / 7.5);
-      slab(0.09, 0.094, y - 0.016, y + 0.016, z - len, z + len, "#3f9a3a");
-      slab(0.094, 0.097, y - 0.004, y + 0.004, z - len * 0.9, z + len * 0.9, "#2c6e2a");
-      if (i % 2 === 0) slab(0.09, 0.094, y + 0.012, y + 0.022, z + len, z + len + 0.02, "#5fbf4a");
+  // The body's outline, a half-width at each height: the lower bout, the waist, the upper bout.
+  const BODY = [[0.88, 0], [0.9, 0.09], [0.94, 0.155], [1.0, 0.186], [1.06, 0.19], [1.12, 0.176], [1.17, 0.152], [1.21, 0.137], [1.25, 0.142], [1.29, 0.152], [1.33, 0.146], [1.36, 0.122], [1.385, 0.07], [1.39, 0]];
+  const guitar = (G) => {
+    const X = -WALL_LEFT + 0.008, Z = GUITAR.z, HUSK = "#7a4a24", HUSK_DARK = "#4e2e14", MEAT = "#f3efe4", D = 0.072;
+    const on = (geo, d, y, dz = 0) => moved(geo, out(X) + d, y, Z + dz);
+    // A point of the body: `u` to the right as it is looked at, `d` out of the wall.
+    const husk = geometry(), top = geometry(), pt = (g, u, y, d) => pushVert(g, out(X) + d, y, Z - u);
+    const loop = [...BODY.map(([y, w]) => [w, y]), ...BODY.slice(1, -1).reverse().map(([y, w]) => [-w, y])];
+    const rings = [[0.8, 0], [1, D * 0.45], [0.985, D]].map(([k, d]) => loop.map(([u, y]) => pt(husk, u * k, y, d)));
+    for (let b = 0; b + 1 < rings.length; b++) for (let i = 0; i < loop.length; i++) {
+      const j = (i + 1) % loop.length;
+      face(husk, [rings[b][i], rings[b][j], rings[b + 1][j], rings[b + 1][i]], tint(HUSK, speck(i, b) > 0.5 ? "#a8783e" : HUSK_DARK, 0.15 + 0.45 * speck(i, 7)));
     }
-    // Pickups, bridge and two coconut knobs.
-    for (const y of [1.12, 1.2]) slab(0.09, 0.1, y - 0.014, y + 0.014, -0.06, 0.06, "#1d1b1a");
-    slab(0.09, 0.105, 0.99, 1.01, -0.05, 0.05, WOOD_DARK);
-    slab(0.07, 0.092, 0.95, 0.975, -0.135, -0.11, "#5a3a1a"); slab(0.07, 0.092, 1.0, 1.025, -0.16, -0.135, "#5a3a1a");
-    // The bamboo neck with its node rings, the half-shell headstock and its pegs, the strings and the wall peg.
-    slab(0.065, 0.095, 1.25, 2.02, -0.024, 0.024, "#cbb36a");
-    for (let y = 1.5; y < 2.0; y += 0.15) slab(0.063, 0.098, y - 0.008, y + 0.008, -0.027, 0.027, "#9a8440");
-    slab(0.03, 0.085, 2.02, 2.17, -0.05, 0.05, "#5c3a1e"); slab(0.03, 0.08, 2.17, 2.2, -0.035, 0.035, "#5c3a1e");
-    slab(0.085, 0.09, 2.15, 2.17, -0.045, 0.045, MEAT);
-    for (const y of [2.06, 2.12]) for (const s of [-1, 1]) slab(0.045, 0.07, y - 0.012, y + 0.012, s * 0.05, s * 0.07, "#b08a50");
-    for (const z of [-0.015, -0.005, 0.005, 0.015]) slab(0.1, 0.102, 1.0, 2.04, z - 0.001, z + 0.001, "#e8d9b0");
-    slab(-0.01, 0.03, 2.0, 2.025, -0.015, 0.015, IRON);
-    return deco;
+    // The face, in strips up the body: from `e0` in from the edge to `e1` in (or to the middle).
+    const lay = (e0, e1, ink) => {
+      const inset = (w, e) => Math.max(0, w * 0.985 - e);
+      for (let i = 0; i + 1 < BODY.length; i++) for (const s of [-1, 1]) {
+        const [y0, w0] = BODY[i], [y1, w1] = BODY[i + 1], a0 = inset(w0, e0), a1 = inset(w1, e0), b0 = e1 === null ? 0 : inset(w0, e1), b1 = e1 === null ? 0 : inset(w1, e1);
+        if (a0 + a1 - b0 - b1 < 1e-6) continue;
+        const q = [pt(top, s * b0, y0, D), pt(top, s * a0, y0, D), pt(top, s * a1, y1, D), pt(top, s * b1, y1, D)];
+        face(top, s > 0 ? q : q.reverse(), rgb(ink(i, s)));
+      }
+    };
+    lay(0, 0.01, () => HUSK_DARK);
+    lay(0.01, 0.022, () => MEAT);
+    lay(0.022, null, (i, s) => tint("#8a5a32", "#a8703e", speck(i, s)));
+    G.deco.round.push(husk);
+    G.deco.flat.push(top);
+    // Half a coconut `r` wide and `deep`, turned about the line out of the wall, for the headstock.
+    const half = (r, deep, segments) => turnedZ(turned([[r * 0.34, 0], [r * 0.74, deep * 0.16], [r * 0.94, deep * 0.46], [r, deep * 0.8], [r * 0.985, deep], [r * 0.93, deep * 1.04],
+      [r * 0.82, deep * 1.05], [r * 0.7, deep * 1.05], [r * 0.68, deep * 1.02], [0, deep * 1.02]], segments,
+    (t, a) => t < 0.5 ? tint(HUSK, speck(Math.round(a * 9), 1) > 0.5 ? "#a8783e" : HUSK_DARK, 0.2 + 0.5 * speck(Math.round(a * 9), 2)) : t < 0.6 ? HUSK_DARK : t < 0.8 ? MEAT : tint("#8a5a32", "#b07a44", speck(Math.round(a * 4), 5))), -Math.PI / 2);
+    G.deco.round.push(on(half(0.062, 0.05, 12), 0.012, 2.1));
+    // The neck: bamboo, a ring at every node, flattened to the fingerboard.
+    const NECK = [[0.02, 0]];
+    for (let y = 0.11; y < 0.66; y += 0.155) NECK.push([0.019, y - 0.008], [0.0235, y], [0.019, y + 0.008]);
+    NECK.push([0.02, 0.7]);
+    G.deco.round.push(on(stretched(turned(NECK, 8, (t) => Math.floor(t * (NECK.length - 1)) % 3 ? "#9a8440" : "#cbb36a"), 0.8, 1, 1), 0.058, 1.36));
+    const bar = (d0, d1, y0, y1, z0, z1, c, bucket = G.fine.flat) => bucket.push(block(X + d0, y0, Z + z0, X + d1, y1, Z + z1, c));
+    bar(0.074, 0.081, 1.27, 2.05, -0.013, 0.013, "#3a2416", G.deco.flat);
+    bar(D, D + 0.002, 1.207, 1.213, -0.105, 0.105, MEAT);
+    for (let k = 0; k < 10; k++) bar(0.081, 0.083, 1.3 + k * 0.074 - 0.002, 1.3 + k * 0.074 + 0.002, -0.013, 0.013, "#d9c9a0");
+    for (const z of [-0.009, -0.003, 0.003, 0.009]) bar(0.086, 0.0875, 0.975, 2.06, z - 0.0009, z + 0.0009, "#e8d9b0");
+    bar(D, 0.09, 0.962, 0.98, -0.05, 0.05, "#cbb36a"); bar(0.083, 0.09, 2.045, 2.055, -0.019, 0.019, MEAT);
+    for (const y of [1.07, 1.155]) {
+      G.deco.flat.push(bevelBox({ w: 0.012, h: 0.03, d: 0.09, color: "#1d1b1a", bevel: 0.004, offset: { x: out(X) + D + 0.006, y, z: Z } }));
+      for (let k = 0; k < 4; k++) bar(D + 0.012, D + 0.013, y - 0.003, y + 0.003, -0.015 + k * 0.008, -0.009 + k * 0.008, "#b9bec6");
+    }
+    for (const [y, dz] of [[0.95, 0.105], [1.0, 0.14]]) G.fine.round.push(on(turnedZ(turned([[0.014, 0], [0.013, 0.01], [0.008, 0.014], [0, 0.015]], 8, HUSK_DARK), -Math.PI / 2), D, y, dz));
+    for (const y of [2.075, 2.125]) for (const s of [-1, 1])
+      G.fine.round.push(on(turnedX(turned([[0.005, 0], [0.005, 0.016], [0.011, 0.02], [0.011, 0.03], [0, 0.032]], 6, "#b08a50"), s * Math.PI / 2), 0.04, y, s * 0.055));
+    // The frond: a midrib up the lower bout's side and a leaflet either side of it at every step.
+    for (let k = 0; k < 6; k++) {
+      const t = k / 5, u = 0.125 - t * 0.05 - t * t * 0.03, y = 0.955 + t * 0.17, slope = Math.atan2(0.17, -0.05 - 0.06 * t), len = 0.056 * (1 - t * 0.45);
+      for (const s of [-1, 1]) G.fine.flat.push(on(turnedY(turnedZ(prism([[0, 0], [len * 0.45, -0.009], [len, 0], [len * 0.45, 0.009]], 0.003, (k + (s > 0)) % 2 ? "#3f9a3a" : "#5fbf4a"), slope + s * 0.95), Math.PI / 2), D + 0.0015, y, -u));
+    }
+    G.fine.flat.push(on(turnedY(turnedZ(prism([[0, -0.003], [0.2, -0.0015], [0.2, 0.0015], [0, 0.003]], 0.004, "#2c6e2a"), Math.atan2(0.17, -0.08)), Math.PI / 2), D + 0.002, 0.945, -0.129));
+    bar(-0.01, 0.05, 2.0, 2.022, -0.012, 0.012, IRON, G.deco.flat); bar(0.04, 0.05, 2.022, 2.045, -0.012, 0.012, IRON, G.deco.flat);
   };
   // The poster's secret: rough rock built out round a hole, rings stepping in to a patch of blue sky, the miner inside.
-  const tunnel = () => {
-    const solid = [], deco = [], glow = [], rand = mulberry32(2140), ROCK = ["#7d6f61", "#6a5e52", "#5e5449", "#877869"];
+  const tunnel = (G) => {
+    const rand = mulberry32(2140), ROCK = ["#7d6f61", "#6a5e52", "#5e5449", "#877869"];
     const { z0, z1, y0, y1, front } = HOLE;
-    const s = SURROUND;
-    const rough = (bx0, by0, bz0, bx1, by1, bz1, k) => solid.push(swap(bx0, by0, bz0, bx1 - rand() * 0.03, by1, bz1, ROCK[k % ROCK.length]));
+    // The rock stands a finger inside the tiled faces the shell lays over its sides.
+    const s = { z0: SURROUND.z0 + 0.006, z1: SURROUND.z1 - 0.006, y0: SURROUND.y0, y1: SURROUND.y1 };
+    const rough = (bx0, by0, bz0, bx1, by1, bz1, k) => G.solid.flat.push(swap(bx0, by0, bz0, bx1 - rand() * 0.03, by1, bz1, ROCK[k % ROCK.length]));
     let k = 0;
     for (let y = s.y0; y < s.y1 - 0.01; y += 0.27) {
       const top = Math.min(s.y1, y + 0.27);
@@ -530,72 +662,114 @@
     for (let i = 0; i < n; i++) {
       const xa = front - i * depth, xb = xa - depth, oz = w * (1 - i * STEP) / 2, iz = w * (1 - (i + 1) * STEP) / 2;
       const outer = y0 + h * (1 - i * STEP), inner = y0 + h * (1 - (i + 1) * STEP);
-      deco.push(swap(xb, inner, cz - oz, xa, outer, cz + oz, RINGS[i]));
-      deco.push(swap(xb, y0, cz - oz, xa, inner, cz - iz, RINGS[i]), swap(xb, y0, cz + iz, xa, inner, cz + oz, RINGS[i]));
-      deco.push(swap(xb, y0 - 0.02, cz - iz, xa, y0, cz + iz, RINGS[Math.min(n - 1, i + 1)]));
+      G.deco.flat.push(swap(xb, inner, cz - oz, xa, outer, cz + oz, RINGS[i]));
+      G.deco.flat.push(swap(xb, y0, cz - oz, xa, inner, cz - iz, RINGS[i]), swap(xb, y0, cz + iz, xa, inner, cz + oz, RINGS[i]));
+      G.deco.flat.push(swap(xb, y0 - 0.02, cz - iz, xa, y0, cz + iz, RINGS[Math.min(n - 1, i + 1)]));
     }
     const sz = w * (1 - n * STEP) / 2, top = y0 + h * (1 - n * STEP);
-    glow.push(swap(HOLE.back - 0.005, y0, cz - sz, HOLE.back, top, cz + sz, "#6fc4ff", 1));
-    glow.push(swap(HOLE.back + 0.001, y0 + (top - y0) * 0.55, cz - sz * 0.7, HOLE.back + 0.002, y0 + (top - y0) * 0.75, cz + sz * 0.1, "#f2fbff", 1));
-    glow.push(swap(HOLE.back + 0.001, y0 + (top - y0) * 0.68, cz - sz * 0.45, HOLE.back + 0.002, y0 + (top - y0) * 0.85, cz - sz * 0.05, "#f2fbff", 1));
-    // The lottery miner: a little board on the tunnel's floor, its fan, light and screen their own nodes.
-    const lip = y0;
-    deco.push(swap(-2.22, lip, -1.13, -2.08, lip + 0.012, -0.85, "#1f6f3a"));
-    deco.push(swap(-2.2, lip + 0.012, -1.1, -2.16, lip + 0.08, -1.0, "#2c2e33"));
-    deco.push(swap(-2.125, lip + 0.012, -0.98, -2.11, lip + 0.075, -0.84, "#2c2e33"));
-    for (let c = 0; c < 4; c++) deco.push(swap(-2.15, lip + 0.012, -0.99 + c * 0.03, -2.14, lip + 0.02, -0.98 + c * 0.03, "#c79a3e"));
+    G.glow.push(swap(HOLE.back - 0.005, y0, cz - sz, HOLE.back, top, cz + sz, "#6fc4ff", 1));
+    G.glow.push(swap(HOLE.back + 0.001, y0 + (top - y0) * 0.55, cz - sz * 0.7, HOLE.back + 0.002, y0 + (top - y0) * 0.75, cz + sz * 0.1, "#f2fbff", 1));
+    G.glow.push(swap(HOLE.back + 0.001, y0 + (top - y0) * 0.68, cz - sz * 0.45, HOLE.back + 0.002, y0 + (top - y0) * 0.85, cz - sz * 0.05, "#f2fbff", 1));
+    // The lottery miner on the tunnel's floor: a board with gold pins, a finned heat sink behind a round fan shroud,
+    // three capacitors, a screen module with an aerial, and a cable off into the dark. Its fan, light and screen are
+    // their own nodes.
+    const lip = y0, small = G.fine;
+    small.flat.push(swap(-2.22, lip, -1.13, -2.08, lip + 0.008, -0.85, "#1f6f3a"), swap(-2.21, lip + 0.008, -1.1, -2.165, lip + 0.084, -1.0, "#2c2e33"),
+      swapSlab(-2.128, lip + 0.008, -0.985, -2.108, lip + 0.078, -0.835, "#2c2e33", 0.004));
+    for (let c = 0; c < 6; c++) small.flat.push(swap(-2.2 + c * 0.006, lip + 0.084, -1.095, -2.197 + c * 0.006, lip + 0.096, -1.005, "#9aa0a8"));
+    for (let c = 0; c < 8; c++) small.flat.push(swap(-2.085, lip + 0.008, -1.12 + c * 0.034, -2.08, lip + 0.011, -1.105 + c * 0.034, BRASS));
+    small.round.push(set(turnedZ(torus(0.034, 0.004, "#3d3d44", 0, 14, 4), -Math.PI / 2), SWAP * -2.162, lip + 0.046, -1.05));
+    for (let c = 0; c < 3; c++) small.round.push(set(turned([[0.006, 0], [0.006, 0.013], [0.004, 0.015], [0, 0.015]], 6, (t) => t > 0.5 ? "#c8ccd4" : "#2a5fd6"), SWAP * -2.1, lip + 0.008, -1.09 + c * 0.02));
+    small.round.push(set(turned([[0.0018, 0], [0.0018, 0.085]], 5, "#9aa0a8"), SWAP * -2.118, lip + 0.078, -0.845), set(ball(0.005, BRASS, 6, 3), SWAP * -2.118, lip + 0.165, -0.845),
+      tube({ path: (t) => ({ x: out(SWAP * (-2.2 - 0.16 * t)), y: lip + 0.012 - 0.008 * t + 0.02 * Math.sin(t * Math.PI), z: -1.115 - 0.12 * t * t }), radius: () => 0.004, rings: 6, segments: 5, colorFn: () => "#d9d9d9" }));
     // A peg for the poster's hinge.
-    deco.push(swap(-2.6, 2.27, -1.05, -2.02, 2.31, -0.95, IRON));
-    return { solid, deco, glow };
+    G.deco.flat.push(swap(-2.6, 2.27, -1.05, -2.02, 2.31, -0.95, IRON));
   };
-  // Marigold pom-poms on a string, the curtain's one strand (variant flips the colour order), hung from its top.
+  // Marigold pom-poms on a string, the curtain's one strand (variant flips the colour order), hung from its top: each
+  // a ruffled ball, darker in the folds and underneath, a leaf by some.
   const strand = (v) => {
-    const parts = [], length = AT.curtain.top - 0.45;
-    parts.push(block(-0.004, -length, -0.004, 0.004, 0, 0.004, "#2f5a22"));
-    for (let i = 0, y = -0.08; y > -length; i++, y -= 0.165) {
+    const length = AT.curtain.top - 0.45, round = [], flat = [block(-0.003, -length, -0.003, 0.003, 0, 0.003, "#2f5a22")];
+    for (let i = 0, y = -0.09; y > -length; i++, y -= 0.2) {
       const c = (i + v) % 3 === 0 ? "#ffb52e" : (i + v) % 7 === 3 ? "#e8402a" : "#f2861e";
-      parts.push(block(-0.05, y - 0.04, -0.05, 0.05, y + 0.04, 0.05, c), block(-0.04, y - 0.05, -0.04, 0.04, y + 0.05, 0.04, c));
-      if ((i + v) % 4 === 1) parts.push(block(0.03, y + 0.05, -0.012, 0.075, y + 0.065, 0.012, "#4fa04a"));
+      round.push(moved(ball(0.056, (t, a) => tint(c, "#7a2f0a", (Math.floor(a / TAU * 8) & 1 ? 0.14 : 0) + (t < 0.3 ? 0.22 : 0)), 8, 4, 0.86, { warp: (a, t) => 1 + 0.1 * Math.cos(a * 4 + i) * Math.sin(t * Math.PI) }), 0, y, 0));
+      if ((i + v) % 4 === 1) flat.push(moved(turnedZ(prism([[0, 0], [0.03, -0.012], [0.06, 0], [0.03, 0.012]], 0.004, "#4fa04a"), 0.5), 0.03, y + 0.03, 0));
     }
-    return noShadow(merge(...parts));
+    return lamplit(noShadow(shaded(round, flat)));
   };
   const strands = [cached(() => strand(0)), cached(() => strand(1))];
-  // The rod over the doorway and its papel-picado bunting: cut-paper flags with their holes.
-  const curtainRod = () => {
-    const deco = [], z = AT.curtain.z, top = AT.curtain.top;
-    const half = FIT.corridor / 2, flags = Math.floor((half * 2 - 0.12) / 0.26);
-    deco.push(block(-half - 0.14, top, z - 0.02, half + 0.14, top + 0.04, z + 0.02, WOOD_DARK));
-    const FLAGS = ["#ff4f9a", "#c56bff", "#3fd6a0", "#58a8ff", "#ffd23a", "#ff8a2a"];
-    for (let k = 0; k < flags; k++) {
-      const pic = picture(12, 14), x = -(flags * 0.26) / 2 + 0.04 + k * 0.26;
-      pic.rect(0, 0, 11, 11, FLAGS[k % FLAGS.length]);
-      for (let c = 0; c < 12; c += 2) pic.set(c, 12, FLAGS[k % FLAGS.length]);
-      for (const [hx, hy] of [[2, 3], [5, 2], [9, 3], [3, 7], [6, 6], [8, 8], [5, 9]]) pic.px[hy * 12 + hx] = 0;
-      deco.push(paint(pic, [x + 12 * 0.015, top + 0.005, z - 0.025], [-0.015, 0, 0], [0, -0.015, 0]));
-      deco.push(paint(pic, [x, top + 0.005, z + 0.025], [0.015, 0, 0], [0, -0.015, 0]));
+  // The pole over the doorway, a ball at each end, on two iron brackets.
+  const curtainRod = (G) => {
+    const z = AT.curtain.z, y = AT.curtain.top + 0.02, half = FIT.corridor / 2 + 0.14;
+    G.deco.round.push(moved(turnedZ(turned([[0.022, -half], [0.022, half]], 8, WOOD_DARK), -Math.PI / 2), 0, y, z));
+    for (const s of [-1, 1]) {
+      G.deco.round.push(moved(ball(0.042, WOOD), s * half, y, z));
+      G.deco.flat.push(box({ w: 0.02, h: 0.07, d: 0.05, color: IRON, offset: { x: s * (half - 0.12), y: y + 0.03, z } }));
     }
-    return deco;
   };
-  // The turtle: a red-eared slider's high shell in two greens with yellow belly edges, olive legs; the head is its own node.
-  const turtle = cached(() => {
-    const parts = [], SHELL = "#3f6b2a", SHELL_LIGHT = "#5f8f3a", RIM = "#c9b04a", LEG = "#6b7a3a";
-    for (const [x, z] of [[-0.09, -0.09], [0.09, -0.09], [-0.09, 0.08], [0.09, 0.08]]) parts.push(block(x - 0.03, 0, z - 0.03, x + 0.03, 0.04, z + 0.03, LEG));
-    parts.push(block(-0.012, 0.015, -0.17, 0.012, 0.035, -0.13, LEG));
-    parts.push(block(-0.11, 0.025, -0.14, 0.11, 0.05, 0.14, RIM));
-    parts.push(block(-0.12, 0.05, -0.15, 0.12, 0.08, 0.15, SHELL));
-    parts.push(block(-0.09, 0.08, -0.115, 0.09, 0.11, 0.115, SHELL));
-    parts.push(block(-0.055, 0.11, -0.07, 0.055, 0.13, 0.07, SHELL));
-    for (const [x, z] of [[0, -0.05], [0, 0.05], [-0.06, 0], [0.06, 0]]) parts.push(block(x - 0.022, 0.111, z - 0.022, x + 0.022, 0.116, z + 0.022, SHELL_LIGHT));
-    parts.push(block(-0.02, 0.131, -0.02, 0.02, 0.135, 0.02, SHELL_LIGHT));
-    return noShadow(merge(...parts));
+  // The papel-picado bunting under the pole, on its own node at the curtain: cut-paper flags drawn once on a clear
+  // canvas (flowers, suns and birds cut through them, a scalloped hem), one plane seen from both sides.
+  const BUNTING = { drop: 0.3, px: 220 };
+  const bunting = cached(() => {
+    const half = FIT.corridor / 2, top = AT.curtain.top, px = BUNTING.px, canvas = document.createElement("canvas");
+    canvas.width = Math.round(half * 2 * px); canvas.height = Math.round(BUNTING.drop * px);
+    const ctx = canvas.getContext("2d"), FLAGS = ["#ff4f9a", "#c56bff", "#3fd6a0", "#58a8ff", "#ffd23a", "#ff8a2a"];
+    const count = Math.max(1, Math.floor((half * 2 - 0.1) / 0.27)), w = 0.23 * px, h = 0.26 * px, gap = (canvas.width - count * w) / (count + 1);
+    ctx.fillStyle = "#e8e2c8";
+    ctx.fillRect(0, 0, canvas.width, 3);
+    for (let k = 0; k < count; k++) {
+      const x = gap + k * (w + gap);
+      ctx.fillStyle = FLAGS[k % FLAGS.length];
+      ctx.fillRect(x, 2, w, h * 0.86);
+      for (let c = 0; c < 6; c++) { ctx.beginPath(); ctx.arc(x + (c + 0.5) * w / 6, 2 + h * 0.86, w / 12, 0, Math.PI); ctx.fill(); }
+      // What is cut out of the paper: a row of slots, the flag's own motif, diamonds below, and pinholes in the hem.
+      ctx.globalCompositeOperation = "destination-out";
+      for (let c = 0; c < 5; c++) ctx.fillRect(x + w * (0.1 + c * 0.17), 2 + h * 0.07, w * 0.12, h * 0.035);
+      const mx = x + w / 2, my = 2 + h * 0.4, r = w * 0.25;
+      if (k % 3 === 0) {
+        for (let p = 0; p < 8; p++) { ctx.beginPath(); ctx.ellipse(mx + Math.cos(p * Math.PI / 4) * r * 0.62, my + Math.sin(p * Math.PI / 4) * r * 0.62, r * 0.36, r * 0.15, p * Math.PI / 4, 0, TAU); ctx.fill(); }
+        ctx.beginPath(); ctx.arc(mx, my, r * 0.17, 0, TAU); ctx.fill();
+      } else if (k % 3 === 1) {
+        ctx.beginPath(); ctx.arc(mx, my, r * 0.42, 0, TAU); ctx.fill();
+        for (let p = 0; p < 12; p++) { ctx.beginPath(); ctx.moveTo(mx + Math.cos(p * Math.PI / 6 - 0.1) * r * 0.56, my + Math.sin(p * Math.PI / 6 - 0.1) * r * 0.56); ctx.lineTo(mx + Math.cos(p * Math.PI / 6) * r, my + Math.sin(p * Math.PI / 6) * r); ctx.lineTo(mx + Math.cos(p * Math.PI / 6 + 0.1) * r * 0.56, my + Math.sin(p * Math.PI / 6 + 0.1) * r * 0.56); ctx.fill(); }
+      } else {
+        ctx.beginPath(); ctx.ellipse(mx - r * 0.1, my + r * 0.1, r * 0.55, r * 0.3, -0.2, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(mx + r * 0.5, my - r * 0.22, r * 0.2, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(mx + r * 0.68, my - r * 0.26); ctx.lineTo(mx + r * 0.98, my - r * 0.18); ctx.lineTo(mx + r * 0.66, my - r * 0.1); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(mx - r * 0.5, my + r * 0.05); ctx.lineTo(mx - r * 1.05, my - r * 0.3); ctx.lineTo(mx - r * 0.95, my + r * 0.35); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(mx - r * 0.05, my - r * 0.28, r * 0.42, r * 0.13, -0.5, 0, TAU); ctx.fill();
+      }
+      for (let c = 0; c < 4; c++) { const dx = x + w * (0.2 + c * 0.2), dy = 2 + h * 0.72; ctx.beginPath(); ctx.moveTo(dx, dy - h * 0.05); ctx.lineTo(dx + w * 0.05, dy); ctx.lineTo(dx, dy + h * 0.05); ctx.lineTo(dx - w * 0.05, dy); ctx.fill(); }
+      for (let c = 0; c < 6; c++) { ctx.beginPath(); ctx.arc(x + (c + 0.5) * w / 6, 2 + h * 0.88, w / 40, 0, TAU); ctx.fill(); }
+      ctx.globalCompositeOperation = "source-over";
+    }
+    const geo = geometry(), y0 = top - BUNTING.drop + 0.005, y1 = top + 0.005;
+    for (const [z, order] of [[0.004, [0, 1, 2, 3]], [-0.004, [1, 0, 3, 2]]]) {
+      const i = geo.verts.length / 3, corners = [[-half, y0], [half, y0], [half, y1], [-half, y1]];
+      for (const c of order) geo.verts.push(corners[c][0], corners[c][1], z);
+      face(geo, [i, i + 1, i + 2, i + 3], [255, 255, 255], { emissive: LAMP });
+    }
+    geo.imageSurface = { canvas, version: 1, rect: [-half, y0, half * 2, BUNTING.drop], background: null, tessellated: false };
+    return noShadow(geo);
   });
-  const turtleHead = cached(() => noShadow(merge(
-    block(-0.03, 0.02, 0, 0.03, 0.075, 0.075, "#6b7a3a"),
-    block(-0.031, 0.045, 0.03, -0.029, 0.058, 0.055, "#d9342b"), block(0.029, 0.045, 0.03, 0.031, 0.058, 0.055, "#d9342b"),
-    block(-0.032, 0.055, 0.055, -0.028, 0.065, 0.065, "#111010"), block(0.028, 0.055, 0.055, 0.032, 0.065, 0.065, "#111010"),
-    block(-0.02, 0.025, 0.074, 0.02, 0.03, 0.076, "#4a5a2a")
-  )));
+  // The turtle: a red-eared slider, a domed shell of scutes in two greens over a yellow rim and belly, four olive
+  // paddles and a tail; the head and neck are their own node, drawn in under the shell when he hides.
+  const turtle = cached(() => {
+    const SHELL = "#3f6b2a", LIGHT = "#5f8f3a", RIM = "#c9b04a", LEG = "#6b7a3a", wide = (geo) => stretched(geo, 0.92, 1, 1.18);
+    const round = [wide(turned([[0.105, 0.03], [0.125, 0.04], [0.128, 0.052], [0.118, 0.075], [0.09, 0.105], [0.05, 0.126], [0, 0.134]], 12,
+      (t, a) => t < 0.3 ? (Math.floor(a / TAU * 12) & 1 ? RIM : "#a8943c") : t > 0.85 ? LIGHT : (Math.floor(a / TAU * 12) + Math.floor(t * 6)) & 1 ? SHELL : LIGHT)),
+    wide(turned([[0, 0.022], [0.1, 0.022], [0.105, 0.03]], 12, "#d9c46a")), moved(turnedX(turned([[0.012, 0], [0, 0.05]], 6, LEG), -Math.PI / 2), 0, 0.03, -0.145)];
+    for (const [x, z] of [[-0.098, -0.1], [0.098, -0.1], [-0.1, 0.095], [0.1, 0.095]])
+      round.push(moved(turnedY(stretched(ball(0.034, (t, a) => Math.floor(a / TAU * 8) % 4 === 1 ? "#b9b24a" : LEG), 1.35, 0.55, 0.9), Math.atan2(-z, x)), x, 0.02, z));
+    return lamplit(noShadow(shaded(round)));
+  });
+  const turtleHead = cached(() => lamplit(noShadow(shaded([
+    moved(turnedX(turned([[0.016, -0.03], [0.018, 0.02], [0.022, 0.04]], 8, "#6b7a3a"), Math.PI / 2), 0, 0.045, 0),
+    moved(stretched(ball(0.026, (t, a) => Math.floor(a / TAU * 8) % 2 ? "#6b7a3a" : "#8a9a4a", 8, 5), 1, 0.85, 1.35), 0, 0.05, 0.05),
+    moved(stretched(ball(0.009, "#d9342b", 6, 3), 0.4, 0.8, 1.3), -0.024, 0.056, 0.042), moved(stretched(ball(0.009, "#d9342b", 6, 3), 0.4, 0.8, 1.3), 0.024, 0.056, 0.042),
+    moved(ball(0.0052, "#111010", 6, 3), -0.018, 0.062, 0.068), moved(ball(0.0052, "#111010", 6, 3), 0.018, 0.062, 0.068)
+  ]))));
   // The poster hangs from its top edge: the hinge is the origin, the art faces into the room (+x from the right wall).
+  // It is held between two wooden slats.
   const poster = cached(() => {
     const art = posterArt(), w = POSTER.width, h = POSTER.height;
     // The backing has the hole's box cut out of it, so the light behind shows through.
@@ -604,15 +778,16 @@
     const back = merge(facing(-0.006, -h, -w / 2, 0, y0, w / 2, PAPER), facing(-0.006, y1, -w / 2, 0, 0, w / 2, PAPER),
       facing(-0.006, y0, -w / 2, 0, y1, z0, PAPER), facing(-0.006, y0, z1, 0, y1, w / 2, PAPER));
     const front = paint(art, [SWAP * 0.001, 0, SWAP * w / 2], [0, 0, -SWAP * w / art.w], [0, -h / art.h, 0]);
-    const tape = [facing(0, -0.04, -w / 2 + 0.03, 0.004, -0.005, -w / 2 + 0.09, "#e8e2c8"), facing(0, -0.04, w / 2 - 0.09, 0.004, -0.005, w / 2 - 0.03, "#e8e2c8")];
-    return noShadow(merge(back, front, ...tape));
+    const slat = (y) => bevelBox({ w: 0.022, h: 0.034, d: w + 0.05, color: WOOD_LIGHT, bevel: 0.006, offset: { x: SWAP * 0.002, y } });
+    return lamplit(noShadow(merge(back, front, slat(-0.004), slat(-h + 0.004))));
   });
-  const fan = cached(() => noShadow(merge(
-    facing(-0.004, -0.032, -0.032, 0, 0.032, 0.032, "#3d3d44"),
-    facing(0, -0.028, -0.006, 0.004, 0.028, 0.006, "#9aa0a8"), facing(0, -0.006, -0.028, 0.004, 0.006, 0.028, "#9aa0a8"),
-    facing(0.004, -0.008, -0.008, 0.007, 0.008, 0.008, "#c79a3e")
-  )));
-  const led = cached(() => noShadow(facing(0, -0.006, -0.006, 0.006, 0.006, 0.006, "#46ff72", 1)));
+  // The miner's fan: a brass hub and five pitched blades, spun about the line out of the wall.
+  const fan = cached(() => {
+    const parts = [facing(0, -0.008, -0.008, 0.007, 0.008, 0.008, BRASS)];
+    for (let k = 0; k < 5; k++) parts.push(turnedX(moved(turnedY(box({ w: 0.0015, h: 0.022, d: 0.012, color: "#9aa0a8", offset: { y: 0.018 } }), 0.45), SWAP * 0.003, 0, 0), k * TAU / 5));
+    return noShadow(merge(...parts));
+  });
+  const led = cached(() => noShadow(shaded([moved(ball(0.006, "#46ff72", 6, 3, 1, { emissive: 1 }), SWAP * 0.003, 0, 0)])));
   // The light through the poster's hole: a soft green patch just behind it, and a brighter, wider one for a block.
   // Each fills the hole from behind; the poster hides the rest of it.
   const glint = cached(() => noShadow(merge(facing(-0.002, -0.055, -0.055, 0, 0.055, 0.055, "#1f7a3a", 1), facing(-0.001, -0.022, -0.022, 0.001, 0.022, 0.022, "#46ff72", 1))));
@@ -623,10 +798,13 @@
   };
   const screen = cached(screenOf("12 TH"));
   const found = cached(screenOf("FOUND!"));
+  // `build()`: the furniture's solid shell (round parts shaded smooth, its collision plain boxes), the room's `deco`,
+  // the `fine` things only worth drawing from near (fruit, candy, keys, pebbles, strings), the lit `glow`, and the
+  // `glass` (bowls, tank and the light they throw), drawn see-through with a brighter edge.
   const build = cached(() => {
-    const d = deskParts(), t = tank(), tn = tunnel();
-    const solidParts = [...d.solid, ...t.solid, ...tn.solid];
-    const solid = merge(...solidParts);
+    const G = groups();
+    desk(G); bowls(G); tank(G); pictures(G); plush(G); guitar(G); tunnel(G); curtainRod(G);
+    const solid = lamplit(shaded(G.solid.round, G.solid.flat));
     solid.collisionGeometry = merge(
       block(DESK.x0, 0, DESK.z0, DESK.x1, DESK.top, DESK.z1, WOOD),
       block(-1.48, 0, 0.32, -1.12, 0.47, 0.68, WOOD), block(-1.48, 0, 1.32, -1.12, 0.47, 1.68, WOOD),
@@ -634,12 +812,20 @@
       swap(-2.6, 0, SURROUND.z0, HOLE.front, SURROUND.y1, SURROUND.z1, WOOD)
     );
     // Underground, out of the sun's reach: only the furniture's solid shell casts.
-    const deco = noShadow(merge(...d.deco, ...bowls(), ...t.deco, ...pictures(), ...plush(), ...guitar(), ...tn.deco, ...curtainRod()));
-    const glow = noShadow(merge(...d.glow, ...tn.glow));
-    const glass = merge(...t.glass);
-    glass.glassOpacity = 0.18;
-    glass.castShadow = false;
-    return { solid, deco, glow, glass };
+    const deco = lamplit(noShadow(shaded(G.deco.round, G.deco.flat))), fine = lamplit(noShadow(shaded(G.fine.round, G.fine.flat)));
+    const glow = noShadow(merge(...G.glow));
+    const glass = noShadow(shaded(G.glass.round, G.glass.flat));
+    glass.glass = 0.2;
+    return { solid, deco, fine, glow, glass };
+  });
+  // What stands at the walls and on the floor, for the shell to shade behind and under: `shade` [the wall's side
+  // (+1 the bed's), z0, y0, z1, y1], `glow` [side, z, y, reach, "r,g,b"] and `floor` [x0, z0, x1, z1].
+  const lights = () => ({
+    shade: [[-1, DESK.z0, 0, DESK.z1, DESK.top], [SWAP, TANK.z0, 0, TANK.z1, TANK.stand + TANK.tank], [-1, GUITAR.z - 0.18, 0.89, GUITAR.z + 0.18, 1.38], [-1, GUITAR.z - 0.03, 1.38, GUITAR.z + 0.03, 2.16],
+      [1, HUNG.family.z - 0.685, HUNG.family.top - 0.935, HUNG.family.z + 0.685, HUNG.family.top + 0.06], [SWAP, HUNG.skull.z - 0.435, HUNG.skull.top - 1.06, HUNG.skull.z + 0.435, HUNG.skull.top + 0.06]],
+    glow: [[-1, 1.0, 1.15, 1.5, "90,255,180"]],
+    floor: [[out(DESK.x0), DESK.z0, out(DESK.x1), DESK.z1], ...STOOLS.map((z) => [out(-1.47), z - 0.17, out(-1.13), z + 0.17]),
+      [out(Math.min(SWAP * TANK.x0, SWAP * TANK.x1)), TANK.z0, out(Math.max(SWAP * TANK.x0, SWAP * TANK.x1)), TANK.z1]]
   });
   // Poke spheres, in the room's frame: kind, variant, x, y, z, radius; `fit` fills it.
   const PICKS = [];
@@ -704,5 +890,5 @@
     }
     return pose;
   };
-  BL.headquartersDen = { SPOT, SWAP, FIT, AT, POSTER, HOLE, SURROUND, PICKS, fit, build, turtle, turtleHead, poster, fan, led, glint, glintBright, screen, found, strands, turtleAt };
+  BL.headquartersDen = { SPOT, SWAP, FIT, AT, POSTER, HOLE, SURROUND, PICKS, LAMP, lamplit, fit, build, lights, bunting, turtle, turtleHead, poster, fan, led, glint, glintBright, screen, found, strands, turtleAt };
 })();

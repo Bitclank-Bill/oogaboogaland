@@ -1,22 +1,27 @@
 // The den's room itself, in the manner of a modernista entry hall: walls of square glazed tiles floor to cornice
 // (a teal ground with round flowers, marigold in the dado and cream above), a coral stepped cornice, diagonal coral
-// pilasters over the rock's rounded corners, a coral coffered ceiling of scalloped shells between ribbed beams, the
-// doorway's stepped arch with corbels and a pair of studded wooden doors folded back in the corridor, the window's
-// pale stone sill, stepped head and wrought-iron grille, and an iron lantern. All original, drawn in code.
+// pilasters over the rock's rounded corners, a coral coffered ceiling of scalloped shells between ribbed beams, a
+// floor of pale octagons and teal dots in a terracotta border, the doorway's stepped arch with corbels and a pair of
+// studded wooden doors folded back in the corridor, the window's pale stone sill, stepped head and wrought-iron
+// grille, and a six-sided iron lantern on a chain. All original, drawn in code.
 //
 // Same frame as `headquarters-den.js` (read after its `fit`). The tiles are four flat panels, one a wall direction,
-// each built in its own plane (local x along the wall, y up, facing local +z) and drawn from one small canvas painted
-// once from a 24-pixel tile: the panel's other faces in that direction (the poster pilaster's front and sides, the
-// cornice's tier fronts, the window grille) share the plane's canvas, so a direction is one draw. `build()` returns
-// `walls` (four `{ geometry, rotation }`, turned into place by a node's yaw), `ceiling` (one, pitched to face down),
-// `trim` (every coral, stone, wood and iron part, merged, no collision) and `lantern` (its own node).
+// each built in its own plane (local x along the wall, y up, facing local +z) and drawn from one canvas laid tile by
+// tile from a 36-pixel glazed tile: the panel's other faces in that direction (the poster pilaster's front and
+// sides, the cornice's tier fronts, the window grille) share the plane's canvas, so a direction is one draw. The
+// scene gives the room no lamp, so its light is painted on the canvases: dim along the floor, into the corners and
+// under the cornice, warm round the lantern, daylight in from the window, and a soft shadow behind and under what
+// the den's `lights()` lists. `build()` returns `walls` (four `{ geometry, rotation }`, turned into place by a
+// node's yaw), `ceiling` and `floor` (one each, pitched to face down and up), `trim` (every coral, stone, wood and
+// iron part, merged, no collision) and `lantern` (its own node).
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const { box, merge, cached, noShadow, turnedY, moved } = BL.models;
-  const { hexToRgb } = BL.math;
-  // Pixels a metre on the walls (24 a quarter-metre tile) and on the ceiling.
-  const PX = 96, CEIL_PX = 50;
+  const { box, lathe, torus, merge, shaded, cached, noShadow, turnedX, turnedY, moved } = BL.models;
+  const { hexToRgb, mulberry32 } = BL.math;
+  // Pixels a metre on the walls (36 a quarter-metre tile), the ceiling and the floor. The walls' trims are sized in
+  // `U`, a 96th of a metre.
+  const PX = 144, U = PX / 96, CEIL_PX = 100, FLOOR_PX = 100;
   const HEIGHT = 4.25, TILE = 0.25;
   // The zones by height: marigold dado to the sill, a coral border, cream flowers to the cornice's fringe, then the
   // cornice's three rounded tiers and the fascia over them to the ceiling.
@@ -34,73 +39,112 @@
     canvas.width = w; canvas.height = h;
     return canvas;
   };
-  // One tile: a round flower of eight rounded petals in a thin ring, dark teal diamonds where four tiles meet, grout
-  // along its top and left edge so the tiles grid up when repeated.
+  // One tile, glazed: a round flower of eight rounded petals in a thin ring, dark teal diamonds where four tiles meet,
+  // grout along its top and left edge so the tiles grid up when repeated. Every pixel is the mean of nine points of
+  // the pattern, so the curves are round, under the glaze's own light: paler toward the top left, a sheen across the
+  // middle, a lit and a shaded edge.
   const tile = (ink) => {
-    const n = 24, canvas = canvasOf(n, n), ctx = canvas.getContext("2d"), image = ctx.createImageData(n, n);
-    const rgb = (hex) => hexToRgb(hex);
-    const C = { teal: rgb(TEAL), dark: rgb(TEAL_DARK), grout: rgb(GROUT), petal: rgb(ink.petal), edge: rgb(ink.edge), heart: rgb(ink.heart), seed: rgb(ink.seed) };
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const dx = x - 11.5, dy = y - 11.5, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    const n = PX / 4, canvas = canvasOf(n, n), ctx = canvas.getContext("2d"), image = ctx.createImageData(n, n), k = 24 / n;
+    const C = { teal: hexToRgb(TEAL), dark: hexToRgb(TEAL_DARK), grout: hexToRgb(GROUT), petal: hexToRgb(ink.petal), edge: hexToRgb(ink.edge), heart: hexToRgb(ink.heart), seed: hexToRgb(ink.seed) };
+    // The pattern at a point, in 24ths of the tile, and how lit it is there.
+    const at = (x, y, out) => {
+      const dx = x - 12, dy = y - 12, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
       const lobe = Math.abs(Math.cos(4 * a)), petals = 8.6 * (0.74 + 0.26 * lobe);
-      const corner = Math.min(x + y, n - 1 - x + y, x + n - 1 - y, 2 * n - 2 - x - y);
-      let c = C.teal;
-      if (x === 0 || y === 0) c = C.grout;
-      else if (corner < 3) c = C.grout;
-      else if (corner < 6) c = C.dark;
+      const corner = Math.min(x + y, 24 - x + y, x + 24 - y, 48 - x - y);
+      let c = C.teal, light = 1.07 - 0.14 * (x + y) / 48 + 0.1 * Math.exp(-(((x + y - 15) / 4) ** 2));
+      if (x < 1 || y < 1 || corner < 3.5) { c = C.grout; light = 1; }
+      else if (corner < 6.5) c = C.dark;
       else if (d > 10 && d < 10.9) c = C.dark;
       else if (d < petals) {
         if (d < 2.4) c = Math.abs(dx) < 1 && Math.abs(dy) < 1 ? C.seed : C.heart;
         else if (d < 3.4) c = (Math.round(a * 4 / Math.PI) & 1) ? C.seed : C.heart;
         else if (d > petals - 1.3 || lobe < 0.16) c = C.edge;
-        else c = C.petal;
+        else { c = C.petal; light *= 1.06 - 0.2 * (d / petals) ** 2; }
       }
-      const at = (y * n + x) * 4;
-      image.data[at] = c[0]; image.data[at + 1] = c[1]; image.data[at + 2] = c[2]; image.data[at + 3] = 255;
+      if (c !== C.grout) light *= x < 2 || y < 2 ? 1.14 : x > 23 || y > 23 ? 0.78 : 1;
+      out[0] += c[0] * light; out[1] += c[1] * light; out[2] += c[2] * light;
+    };
+    const sum = [0, 0, 0];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      sum[0] = sum[1] = sum[2] = 0;
+      for (let sy = 0; sy < 3; sy++) for (let sx = 0; sx < 3; sx++) at((x + (sx + 0.5) / 3) * k, (y + (sy + 0.5) / 3) * k, sum);
+      const i = (y * n + x) * 4;
+      image.data[i] = Math.min(255, sum[0] / 9); image.data[i + 1] = Math.min(255, sum[1] / 9); image.data[i + 2] = Math.min(255, sum[2] / 9); image.data[i + 3] = 255;
     }
     ctx.putImageData(image, 0, 0);
     return canvas;
   };
   const tiles = cached(() => ({ cream: tile(CREAM), marigold: tile(MARIGOLD) }));
+  // A soft-edged shape: `draw` fills it off the canvas and only its blurred shadow lands, in `color`.
+  const soft = (ctx, blur, color, draw) => {
+    ctx.save();
+    ctx.shadowColor = color; ctx.shadowBlur = blur; ctx.shadowOffsetX = 8000;
+    ctx.translate(-8000, 0);
+    draw();
+    ctx.restore();
+  };
+  const fall = (ctx, x0, y0, x1, y1, from, to) => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, from); g.addColorStop(1, to);
+    return g;
+  };
+  const DIM = "rgba(8,12,18,", WARM = "rgba(255,196,120,";
+  const LAMP = BL.headquartersDen.LAMP;
 
-  // A wall's canvas, `width` metres along it: every zone painted by height, then `extra(paint)` for what is the
-  // wall's own (the arch's and the tunnel's trim, the grille). `paint.rect` takes metres along the wall from its
-  // middle and up from the floor.
-  const wallCanvas = (width, extra) => {
+  // A wall's canvas, `width` metres along it: every tile laid by height, each a shade its own way as fired tiles
+  // are, then the border, fringe and cornice, then `extra(paint)` for what is the wall's own (the arch's and the
+  // tunnel's trim, the grille). `paint.rect` takes metres along the wall from its middle and up from the floor. The
+  // room's light is painted on last, over whatever is there: dim along the floor, under the cornice and into the
+  // corners at `span` each side, warm round the lantern's height, then `lit(paint)` for what stands at this wall.
+  let laid = 0;
+  const wallCanvas = (width, span, extra, lit) => {
     const w = Math.round(width * PX), h = Math.round(HEIGHT * PX), canvas = canvasOf(w, h), ctx = canvas.getContext("2d");
     const row = (y) => Math.round((HEIGHT - y) * PX), col = (x) => Math.round((x + width / 2) * PX);
     const band = (y0, y1, fill) => { ctx.fillStyle = fill; ctx.fillRect(0, row(y1), w, row(y0) - row(y1)); };
-    const { cream, marigold } = tiles();
-    band(0, ZONE.dado, ctx.createPattern(marigold, "repeat"));
-    band(ZONE.dado, ZONE.cornice, ctx.createPattern(cream, "repeat"));
+    const { cream, marigold } = tiles(), n = PX / 4, rand = mulberry32(4801 + laid++);
+    for (let ty = 0; ty * n < h; ty++) for (let tx = 0; tx * n < w; tx++) {
+      ctx.drawImage(HEIGHT - ty * TILE < ZONE.dado + 0.01 ? marigold : cream, tx * n, ty * n);
+      const v = rand();
+      ctx.fillStyle = v < 0.5 ? `rgba(0,0,0,${(0.5 - v) * 0.16})` : `rgba(255,255,255,${(v - 0.5) * 0.1})`;
+      ctx.fillRect(tx * n + U, ty * n + U, n - U, n - U);
+    }
     // The border over the dado: coral with cream studs every half tile.
     band(ZONE.dado, ZONE.border, CORAL);
     ctx.fillStyle = GROUT;
-    for (let x = 6; x < w; x += 12) ctx.fillRect(x - 1, row(ZONE.border) + 2, 2, 2);
+    for (let x = 6 * U; x < w; x += 12 * U) ctx.fillRect(x - U, row(ZONE.border) + 2 * U, 2 * U, 2 * U);
     // The fringe under the cornice: coral scallops hanging off its lowest tier.
     ctx.fillStyle = CORAL;
-    for (let x = 0; x < w; x += 12) { ctx.beginPath(); ctx.arc(x + 6, row(ZONE.cornice), 6, 0, Math.PI); ctx.fill(); }
+    for (let x = 0; x < w; x += 12 * U) { ctx.beginPath(); ctx.arc(x + 6 * U, row(ZONE.cornice), 6 * U, 0, Math.PI); ctx.fill(); }
     // Each tier's front: a row of rounded tile ends, light on top, a dark joint between them.
     TIERS.forEach(([y0, y1], k) => {
       band(y0, y1, k === 1 ? CORAL_LIGHT : CORAL);
-      const top = row(y1), bottom = row(y0), step = k === 1 ? 12 : 16, shift = k === 1 ? 6 : 0;
+      const top = row(y1), bottom = row(y0), step = (k === 1 ? 12 : 16) * U, shift = k === 1 ? 6 * U : 0;
       for (let x = shift; x < w; x += step) {
-        ctx.fillStyle = CORAL_SHADOW; ctx.fillRect(x, top, 1, bottom - top);
-        ctx.fillStyle = k === 1 ? "#f08a6a" : CORAL_LIGHT; ctx.fillRect(x + 2, top + 1, step - 4, 2);
-        ctx.fillStyle = CORAL_DARK; ctx.fillRect(x + 1, bottom - 2, step - 2, 2);
+        ctx.fillStyle = CORAL_SHADOW; ctx.fillRect(x, top, U, bottom - top);
+        ctx.fillStyle = k === 1 ? "#f08a6a" : CORAL_LIGHT; ctx.fillRect(x + 2 * U, top + U, step - 4 * U, 2 * U);
+        ctx.fillStyle = CORAL_DARK; ctx.fillRect(x + U, bottom - 2 * U, step - 2 * U, 2 * U);
       }
     });
     // The fascia over the cornice: dark coral, a row of small teal diamonds.
     band(ZONE.fascia, HEIGHT, CORAL_DARK);
     ctx.fillStyle = TEAL;
-    const mid = Math.round((row(ZONE.fascia) + row(HEIGHT)) / 2);
-    for (let x = 12; x < w; x += 24) for (let k = 0; k < 4; k++) ctx.fillRect(x - k, mid - 3 + k, 2 * k + 1, 1), ctx.fillRect(x - k, mid + 3 - k, 2 * k + 1, 1);
+    const mid = (row(ZONE.fascia) + row(HEIGHT)) / 2;
+    for (let x = 12 * U; x < w; x += 24 * U) { ctx.beginPath(); ctx.moveTo(x, mid - 4 * U); ctx.lineTo(x + 4 * U, mid); ctx.lineTo(x, mid + 4 * U); ctx.lineTo(x - 4 * U, mid); ctx.fill(); }
     const paint = {
       ctx, col, row,
       rect: (x0, y0, x1, y1, fill) => { ctx.fillStyle = fill; ctx.fillRect(col(x0), row(y1), col(x1) - col(x0), row(y0) - row(y1)); },
       clear: (x0, y0, x1, y1) => ctx.clearRect(col(x0), row(y1), col(x1) - col(x0), row(y0) - row(y1))
     };
     if (extra) extra(paint);
+    ctx.globalCompositeOperation = "source-atop";
+    ctx.fillStyle = fall(ctx, 0, row(0), 0, row(0.6), DIM + "0.44)", DIM + "0)"); ctx.fillRect(0, row(0.6), w, row(0) - row(0.6));
+    ctx.fillStyle = fall(ctx, 0, row(ZONE.cornice), 0, row(ZONE.cornice - 0.45), DIM + "0.36)", DIM + "0)"); ctx.fillRect(0, row(ZONE.cornice), w, row(ZONE.cornice - 0.45) - row(ZONE.cornice));
+    for (const s of [-1, 1]) { ctx.fillStyle = fall(ctx, col(s * span), 0, col(s * (span - 0.4)), 0, DIM + "0.34)", DIM + "0)"); ctx.fillRect(Math.min(col(s * span), col(s * (span - 0.4))), 0, 0.4 * PX, h); }
+    const glow = ctx.createRadialGradient(w / 2, row(3.3), 0, w / 2, row(3.3), 2.4 * PX);
+    glow.addColorStop(0, WARM + "0.22)"); glow.addColorStop(1, WARM + "0)");
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
+    if (lit) lit(paint);
+    ctx.globalCompositeOperation = "source-over";
     return canvas;
   };
   // A trim's coral frame painted round an opening, `wide` metres, with a light inner edge.
@@ -114,16 +158,16 @@
   };
 
   // A panel in its plane: quads facing local +z, `d` metres out from the wall's plane at `-p`.
-  const plane = (p, width, extra) => {
+  const plane = (p, width, span, extra, lit) => {
     const geo = { verts: [], faces: [], lines: [], castShadow: false };
     const quad = (x0, y0, x1, y1, d = 0) => {
       if (x1 <= x0 || y1 <= y0) return;
       const i = geo.verts.length / 3, z = -p + d;
       geo.verts.push(x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z);
-      geo.faces.push({ i: [i, i + 1, i + 2, i + 3], color: [255, 255, 255], emissive: 0 });
+      geo.faces.push({ i: [i, i + 1, i + 2, i + 3], color: [255, 255, 255], emissive: LAMP });
     };
     return { geo, quad, finish: () => {
-      geo.imageSurface = { canvas: wallCanvas(width, extra), version: 1, rect: [-width / 2, 0, width, HEIGHT], background: null, tessellated: false };
+      geo.imageSurface = { canvas: wallCanvas(width, span, extra, lit), version: 1, rect: [-width / 2, 0, width, HEIGHT], background: null, tessellated: false, smooth: true };
       return geo;
     } };
   };
@@ -137,7 +181,7 @@
     const WINDOW = { x: 1.72, sill: 0.97, head: 3.05, grille: 1.7 };
     // The doorway's stepped arch: half-width and the opening's top in steps from the shoulder to the apex.
     const ARCH = [[half, 2.85], [1.0, 3.0], [0.75, 3.15], [0.5, 3.3], [0.25, 3.42]];
-    const surroundSide = -SWAP, front = 2.045 + dw;
+    const surroundSide = -SWAP, front = 2.045 + dw, lights = D.lights();
 
     // The tunnel's mouth through the pilaster, in its wall's own along-the-wall metres.
     const mouth = surroundSide > 0 ? [HOLE.z0, HOLE.z1] : [-HOLE.z1, -HOLE.z0];
@@ -150,7 +194,19 @@
     // One side wall: the tiles between the pilasters, the cornice's tier fronts, and on the poster's side the
     // pilaster's tiled front with the mouth cut out and its stepped corners.
     const sideWall = (sign) => {
-      const hasMouth = sign === surroundSide, p = plane(SIDE, 5, hasMouth ? mouthTrim : null);
+      const hasMouth = sign === surroundSide, p = plane(SIDE, 5, sideSpan, hasMouth ? mouthTrim : null, (paint) => {
+        // What stands at this wall: a soft shadow behind each thing, down and to one side, and the screens' green.
+        const { ctx, col, row } = paint, along = (z0, z1) => sign > 0 ? [z0, z1] : [-z1, -z0];
+        for (const [side, z0, y0, z1, y1] of lights.shade) if (side === sign) {
+          const [x0, x1] = along(z0, z1);
+          soft(ctx, 0.1 * PX, DIM + "0.6)", () => ctx.fillRect(col(x0) + 0.03 * PX, row(y1) + 0.04 * PX, col(x1) - col(x0), row(y0) - row(y1)));
+        }
+        for (const [side, z, y, reach, tone] of lights.glow) if (side === sign) {
+          const x = col(along(z, z)[0]), g = ctx.createRadialGradient(x, row(y), 0, x, row(y), reach * PX);
+          g.addColorStop(0, `rgba(${tone},0.3)`); g.addColorStop(1, `rgba(${tone},0)`);
+          ctx.fillStyle = g; ctx.fillRect(x - reach * PX, row(y) - reach * PX, 2 * reach * PX, 2 * reach * PX);
+        }
+      });
       p.quad(-sideSpan, 0, sideSpan, HEIGHT);
       for (const [y0, y1, d] of TIERS) p.quad(-2.0, y0, 2.0, y1, d);
       if (hasMouth) {
@@ -164,7 +220,7 @@
     };
     // The back wall: tiles under the sill and over the head, the cornice, the window's grille in its recess.
     const backWall = () => {
-      const width = 2 * (dw + 2.5), p = plane(BACK, width, (paint) => {
+      const width = 2 * (dw + 2.5), p = plane(BACK, width, endSpan, (paint) => {
         paint.clear(-WINDOW.x, WINDOW.sill, WINDOW.x, WINDOW.head);
         frameRound(paint, -WINDOW.x, WINDOW.sill, WINDOW.x, WINDOW.head, 0.07, true);
         paint.clear(-WINDOW.x, WINDOW.sill, WINDOW.x, WINDOW.head);
@@ -182,7 +238,7 @@
     };
     // The door's wall: tiles either side of the doorway and over its stepped arch, coral trim round the opening.
     const frontWall = () => {
-      const width = 2 * (dw + 2.5), p = plane(FRONT, width, (paint) => {
+      const width = 2 * (dw + 2.5), p = plane(FRONT, width, endSpan, (paint) => {
         for (let k = 0; k < ARCH.length; k++) {
           const [x, y] = ARCH[k], inner = k + 1 < ARCH.length ? ARCH[k + 1][0] : 0;
           paint.rect(-x, y, -inner, y + 0.07, CORAL); paint.rect(inner, y, x, y + 0.07, CORAL);
@@ -208,7 +264,7 @@
       paint.rect(x0, y1 - 0.035, x1, y1, IRON); paint.rect(x0, y0, x1, y0 + 0.035, IRON);
       const bays = 10, step = (x1 - x0) / bays;
       for (let k = 0; k <= bays; k++) paint.rect(x0 + k * step - 0.012, y0, x0 + k * step + 0.012, y1, IRON);
-      ctx.strokeStyle = IRON; ctx.lineWidth = 2.5; ctx.lineCap = "round";
+      ctx.strokeStyle = IRON; ctx.lineWidth = 2.5 * U; ctx.lineCap = "round";
       const curl = (cx, cy, r, turn) => {
         ctx.beginPath();
         for (let t = 0; t <= 1.0001; t += 0.04) {
@@ -236,32 +292,75 @@
       { geometry: door, rotation: { x: 0, y: 0, z: 0 } }
     ];
 
-    // The coffered ceiling: six bays across each way, a scalloped shell in each, drawn on one canvas.
+    // The coffered ceiling: six bays across each way, a scalloped shell in each, drawn on one canvas. Each shell is
+    // twelve rounded ribs round a cream boss, lit from its middle and shaded to its rim; the panel behind darkens
+    // toward the beams, and the lantern warms the bays round it.
     const cx = 2.4 + dw, cz = 2.4;
     const ceilingGeometry = (() => {
       const w = Math.round(2 * cx * CEIL_PX), h = Math.round(2 * cz * CEIL_PX), canvas = canvasOf(w, h), ctx = canvas.getContext("2d");
       const image = ctx.createImageData(w, h), ink = (hex) => hexToRgb(hex);
       const C = { dark: ink(CORAL_DARK), base: ink(CORAL), light: ink(CORAL_LIGHT), shadow: ink(CORAL_SHADOW), boss: ink("#f0d9a8"), gold: ink("#e8b04a") };
-      const bw = w / 6, bh = h / 6;
+      const bw = w / 6, bh = h / 6, R = Math.min(bw, bh) * 0.42;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const bx = (x % bw) - bw / 2 + 0.5, by = (y % bh) - bh / 2 + 0.5, R = Math.min(bw, bh) * 0.42;
+        const bx = (x % bw) - bw / 2 + 0.5, by = (y % bh) - bh / 2 + 0.5;
         const d = Math.hypot(bx, by), a = Math.atan2(by, bx), edge = R * (0.86 + 0.14 * Math.abs(Math.cos(6 * a)));
-        let c = C.dark;
-        if (d < 2.6) c = C.boss;
-        else if (d < 4) c = C.gold;
-        else if (d < edge - 1) c = Math.abs(Math.sin(6 * a)) < 0.16 ? C.base : (d % 5 < 1 ? C.base : C.light);
-        else if (d < edge + 0.6) c = C.shadow;
+        let c = C.dark, light = 0.72 + 0.28 * Math.min(1, (Math.min(bw / 2 - Math.abs(bx), bh / 2 - Math.abs(by))) / (bw * 0.16));
+        if (d < R * 0.09) { c = C.boss; light = 1.08 - 0.4 * (d / (R * 0.09)) ** 2; }
+        else if (d < R * 0.14) { c = C.gold; light = 0.95; }
+        else if (d < edge - 1.5) { c = d % (R * 0.2) < 1.2 ? C.base : C.light; light = (0.7 + 0.42 * Math.abs(Math.sin(6 * a))) * (1.12 - 0.34 * d / R); }
+        else if (d < edge + 1) { c = C.shadow; light = 1; }
+        else if (d < edge + 5) light *= 0.72 + 0.28 * (d - edge - 1) / 4;
+        const warm = 0.34 * Math.exp(-(((x - w / 2) ** 2 + (y - h / 2) ** 2) / (1.25 * CEIL_PX) ** 2));
         const at = (y * w + x) * 4;
-        image.data[at] = c[0]; image.data[at + 1] = c[1]; image.data[at + 2] = c[2]; image.data[at + 3] = 255;
+        image.data[at] = Math.min(255, c[0] * light + 255 * warm); image.data[at + 1] = Math.min(255, c[1] * light + 190 * warm); image.data[at + 2] = Math.min(255, c[2] * light + 110 * warm); image.data[at + 3] = 255;
       }
       ctx.putImageData(image, 0, 0);
       const geo = { verts: [-cx, -cz, -(HEIGHT - 0.005), cx, -cz, -(HEIGHT - 0.005), cx, cz, -(HEIGHT - 0.005), -cx, cz, -(HEIGHT - 0.005)],
-        faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0 }], lines: [], castShadow: false };
-      geo.imageSurface = { canvas, version: 1, rect: [-cx, -cz, 2 * cx, 2 * cz], background: null, tessellated: false };
+        faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.5 }], lines: [], castShadow: false };
+      geo.imageSurface = { canvas, version: 1, rect: [-cx, -cz, 2 * cx, 2 * cz], background: null, tessellated: false, smooth: true };
       return geo;
     })();
     // Pitched a quarter turn about x, the plane faces down: its local y runs to the window (+z), local z down.
     const ceiling = { geometry: ceilingGeometry, rotation: { x: Math.PI / 2, y: 0, z: 0 } };
+
+    // The floor, a finger over the rock: pale octagons with a teal dot where four meet, inside a terracotta border,
+    // on one canvas pitched to face up (its local y runs to the door). The room's light is painted on it: dim along
+    // the walls, a warm pool under the lantern, daylight in from the window, and a soft shadow under the furniture.
+    const floorGeometry = (() => {
+      const w = Math.round(2 * cx * FLOOR_PX), h = Math.round(2 * cz * FLOOR_PX), canvas = canvasOf(w, h), ctx = canvas.getContext("2d");
+      const T = 0.3 * FLOOR_PX, rand = mulberry32(6113), col = (x) => (x + cx) * FLOOR_PX, row = (z) => (cz + z) * FLOOR_PX;
+      for (let ty = 0; ty * T < h; ty++) for (let tx = 0; tx * T < w; tx++) {
+        const rim = tx === 0 || ty === 0 || (tx + 1) * T >= w - 1 || (ty + 1) * T >= h - 1, v = rand();
+        ctx.fillStyle = rim ? "#a9502f" : "#dcc296";
+        ctx.fillRect(tx * T, ty * T, T, T);
+        ctx.fillStyle = v < 0.5 ? `rgba(0,0,0,${(0.5 - v) * 0.2})` : `rgba(255,255,255,${(v - 0.5) * 0.14})`;
+        ctx.fillRect(tx * T, ty * T, T, T);
+        ctx.fillStyle = "rgba(60,40,24,0.55)";
+        ctx.fillRect(tx * T, ty * T, T, 1); ctx.fillRect(tx * T, ty * T, 1, T);
+      }
+      for (let ty = 2; ty * T < h - T; ty++) for (let tx = 2; tx * T < w - T; tx++) {
+        const x = tx * T, y = ty * T, r = T * 0.2;
+        ctx.fillStyle = "#3c2818"; ctx.beginPath(); ctx.moveTo(x, y - r - 1); ctx.lineTo(x + r + 1, y); ctx.lineTo(x, y + r + 1); ctx.lineTo(x - r - 1, y); ctx.fill();
+        ctx.fillStyle = (tx + ty) & 1 ? TEAL : "#1f8f7d"; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.fill();
+      }
+      ctx.fillStyle = "#f0dcae"; ctx.fillRect(T - 2, T - 2, w - 2 * T + 4, 2); ctx.fillRect(T - 2, h - T, w - 2 * T + 4, 2); ctx.fillRect(T - 2, T - 2, 2, h - 2 * T + 4); ctx.fillRect(w - T, T - 2, 2, h - 2 * T + 4);
+      const reach = 0.55 * FLOOR_PX;
+      ctx.fillStyle = fall(ctx, 0, 0, 0, reach, DIM + "0.46)", DIM + "0)"); ctx.fillRect(0, 0, w, reach);
+      ctx.fillStyle = fall(ctx, 0, h, 0, h - reach, DIM + "0.46)", DIM + "0)"); ctx.fillRect(0, h - reach, w, reach);
+      ctx.fillStyle = fall(ctx, 0, 0, reach, 0, DIM + "0.46)", DIM + "0)"); ctx.fillRect(0, 0, reach, h);
+      ctx.fillStyle = fall(ctx, w, 0, w - reach, 0, DIM + "0.46)", DIM + "0)"); ctx.fillRect(w - reach, 0, reach, h);
+      for (const [x0, z0, x1, z1] of lights.floor) soft(ctx, 0.14 * FLOOR_PX, DIM + "0.62)", () => ctx.fillRect(col(x0), row(z0), col(x1) - col(x0), row(z1) - row(z0)));
+      // Daylight through the window, widening as it comes in and fading before the room's middle.
+      soft(ctx, 0.2 * FLOOR_PX, "rgba(214,236,255,0.34)", () => { ctx.beginPath(); ctx.moveTo(col(-WINDOW.x + 0.2), h); ctx.lineTo(col(WINDOW.x - 0.2), h); ctx.lineTo(col(WINDOW.x + 0.1), row(0.5)); ctx.lineTo(col(-WINDOW.x - 0.1), row(0.5)); ctx.fill(); });
+      const pool = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, 2.1 * FLOOR_PX);
+      pool.addColorStop(0, WARM + "0.26)"); pool.addColorStop(1, WARM + "0)");
+      ctx.fillStyle = pool; ctx.fillRect(0, 0, w, h);
+      const geo = { verts: [-cx, -cz, 0.008, cx, -cz, 0.008, cx, cz, 0.008, -cx, cz, 0.008], faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: LAMP }], lines: [], castShadow: false };
+      geo.imageSurface = { canvas, version: 1, rect: [-cx, -cz, 2 * cx, 2 * cz], background: null, tessellated: false, smooth: true };
+      return geo;
+    })();
+    // Pitched a quarter turn the other way, the plane faces up: its local y runs to the door (-z), local z up.
+    const floor = { geometry: floorGeometry, rotation: { x: -Math.PI / 2, y: 0, z: 0 } };
 
     // Everything else in the room's frame. `room` is a box from two corners.
     const parts = [];
@@ -332,7 +431,7 @@
     room(-WINDOW.x - 0.16, WINDOW.sill - 0.1, BACK - 0.14, WINDOW.x + 0.16, WINDOW.sill, BACK + 0.4, STONE);
     room(-WINDOW.x - 0.18, WINDOW.sill - 0.13, BACK - 0.17, WINDOW.x + 0.18, WINDOW.sill - 0.08, BACK - 0.12, STONE_SHADE);
     // The poster pilaster's coral cap.
-    const capX0 = surroundSide > 0 ? front - 0.02 : -SIDE, capX1 = surroundSide > 0 ? SIDE : -front + 0.02;
+    const capX0 = surroundSide > 0 ? front : -SIDE, capX1 = surroundSide > 0 ? SIDE : -front;
     room(capX0, SURROUND.y1, SURROUND.z0 - 0.02, capX1, SURROUND.y1 + 0.06, SURROUND.z1 + 0.02, CORAL);
     // The ceiling's ribbed beams over the bay lines: a deep middle, a stepped rib each side.
     for (let k = 1; k < 6; k++) {
@@ -342,27 +441,24 @@
       room(-cx, HEIGHT - 0.24, z - 0.06, cx, HEIGHT, z + 0.06, CORAL);
       room(-cx, HEIGHT - 0.12, z - 0.1, cx, HEIGHT, z + 0.1, CORAL_DARK);
     }
-    const trim = noShadow(merge(...parts));
+    const trim = BL.headquartersDen.lamplit(noShadow(merge(...parts)));
 
-    // The lantern, under the middle beams' crossing: a chain, an iron cage with curled arms and amber panes.
-    const lit = [], L = { y: 3.3, h: 0.36, w: 0.13 };
-    const iron = (x0, y0, z0, x1, y1, z1) => lit.push(box({ w: x1 - x0, h: y1 - y0, d: z1 - z0, color: IRON, offset: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 } }));
-    for (let y = HEIGHT - 0.24; y > L.y + L.h + 0.06; y -= 0.07) iron(-0.012, y - 0.05, -0.006, 0.012, y, 0.006), iron(-0.006, y - 0.085, -0.012, 0.006, y - 0.035, 0.012);
-    iron(-L.w - 0.02, L.y + L.h, -L.w - 0.02, L.w + 0.02, L.y + L.h + 0.03, L.w + 0.02);
-    iron(-L.w * 0.6, L.y + L.h + 0.03, -L.w * 0.6, L.w * 0.6, L.y + L.h + 0.07, L.w * 0.6);
-    iron(-L.w - 0.015, L.y - 0.02, -L.w - 0.015, L.w + 0.015, L.y + 0.01, L.w + 0.015);
-    iron(-0.03, L.y - 0.09, -0.03, 0.03, L.y - 0.02, 0.03);
-    for (const x of [-L.w, L.w]) for (const z of [-L.w, L.w]) iron(x - 0.012, L.y, z - 0.012, x + 0.012, L.y + L.h, z + 0.012);
-    for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const ex = ax * (L.w + 0.09), ez = az * (L.w + 0.09);
-      iron(Math.min(ax * L.w, ex) - 0.008, L.y + L.h - 0.02, Math.min(az * L.w, ez) - 0.008, Math.max(ax * L.w, ex) + 0.008, L.y + L.h - 0.004, Math.max(az * L.w, ez) + 0.008);
-      iron(ex - 0.02, L.y + L.h - 0.07, ez - 0.02, ex + 0.02, L.y + L.h - 0.02, ez + 0.02);
-      iron(ex - ax * 0.04 - 0.008, L.y + L.h - 0.09, ez - az * 0.04 - 0.008, ex - ax * 0.04 + 0.008, L.y + L.h - 0.06, ez - az * 0.04 + 0.008);
-    }
-    lit.push(box({ w: 2 * L.w - 0.01, h: L.h - 0.02, d: 2 * L.w - 0.01, color: "#ffc867", emissive: 1, offset: { x: 0, y: L.y + L.h / 2, z: 0 } }));
-    lit.push(box({ w: 0.05, h: 0.09, d: 0.05, color: "#fff2c0", emissive: 1, offset: { x: 0, y: L.y + 0.12, z: 0 } }));
-    const lantern = noShadow(merge(...lit));
-    return { walls, ceiling, trim, lantern };
+    // The lantern, under the middle beams' crossing: a chain of links from a ceiling rose, a six-sided iron roof and
+    // base, a bar down each corner, amber panes lit from a pale flame, and a turned drop under it.
+    const L = { y: 3.22, h: 0.42, r: 0.17 }, top = L.y + L.h, round = [], flat = [];
+    const turn = (profile, segments, color, emissive = 0) => lathe({ profile, segments, color, emissive });
+    for (let y = HEIGHT - 0.25, k = 0; y > top + 0.17; y -= 0.03, k++) round.push(moved(turnedY(turnedX(torus(0.017, 0.0045, IRON, 0, 8, 3), Math.PI / 2), k & 1 ? Math.PI / 2 : 0), 0, y, 0));
+    round.push(moved(turn([[0, -0.04], [0.02, -0.035], [0.05, -0.02], [0.06, 0]], 10, IRON), 0, HEIGHT - 0.2, 0),
+      moved(turn([[0.012, 0], [0.02, 0.02], [0.012, 0.045], [0, 0.05]], 8, IRON), 0, top + 0.135, 0),
+      moved(turn([[0, -0.06], [0.01, -0.052], [0.02, -0.03], [0.008, -0.012], [0.016, 0]], 8, IRON), 0, L.y - 0.012, 0),
+      moved(turn([[0, -0.08], [0.034, -0.055], [0.042, 0], [0.026, 0.07], [0, 0.1]], 8, "#fff2c0", 1), 0, L.y + 0.17, 0));
+    flat.push(moved(turn([[0.235, 0], [0.22, 0.018], [0.07, 0.11], [0.03, 0.135], [0, 0.135]], 6, IRON), 0, top, 0), moved(turn([[0, 0], [0.235, 0]], 6, IRON), 0, top, 0),
+      moved(turn([[L.r - 0.004, -0.012], [L.r + 0.03, -0.012], [L.r + 0.03, 0.012], [L.r - 0.004, 0.012], [L.r - 0.004, -0.012]], 6, IRON), 0, L.y, 0),
+      moved(turn([[0, 0], [L.r, 0]], 6, "#ffd27a", 1), 0, L.y - 0.004, 0),
+      moved(turn([[L.r - 0.012, 0], [L.r - 0.012, L.h * 0.3], [L.r - 0.012, L.h * 0.7], [L.r - 0.012, L.h]], 6, (t) => t > 0.33 && t < 0.67 ? "#ffd98a" : "#f7a83e", 1), 0, L.y, 0));
+    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; flat.push(box({ w: 0.016, h: L.h, d: 0.016, color: IRON, offset: { x: Math.cos(a) * L.r, y: L.y + L.h / 2, z: Math.sin(a) * L.r } })); }
+    const lantern = noShadow(shaded(round, flat));
+    return { walls, ceiling, floor, trim, lantern };    return { walls, ceiling, trim, lantern };
   });
   BL.headquartersDenShell = { build, ZONE, TIERS };
 })();
