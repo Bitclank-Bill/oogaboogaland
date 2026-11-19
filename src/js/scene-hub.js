@@ -1037,7 +1037,6 @@
     denCandy: ["Candy bowl", "spark", ["Every colour of the sea.", "Ooga takes one of each."]],
     denTank: ["Turtle tank · empty, as usual", "dust", ["Nobody home. Again.", "Clean water, warm rock. No turtle."]],
     denTurtle: ["Turtle · not in his tank", "leaf", ["The turtle ignores Ooga.", "Slow and steady. He likes it out here."]],
-    denFamily: ["Family picture", "spark", ["Flower crowns all round.", "The best day at the festival."]],
     denSkull: ["Skeleton painting", "dust", ["The skeleton dances. Ooga dances too.", "Marigolds and maracas."]],
     denPlush: ["Wrestling buddy", "dust", ["Ooga body-slams the buddy. The buddy wins.", "Soft muscles. Very huggable."]],
     denMiner: ["Lottery miner · hashing away", "spark", ["Whirr. No block yet. Maybe the next one.", "One tiny miner against the whole world."]],
@@ -2592,10 +2591,10 @@
     return rim;
   };
   // Basement room 6 (door sign 3D3C7381), dressed from `headquarters-den.js` in the room's own frame, fitted to its
-  // walls and corridor and turned so its +z faces the window: a desk of screens, an empty turtle tank with the turtle out walking, two pictures, a plush on the bed,
+  // walls and corridor and turned so its +z faces the window: a desk of screens, an empty turtle tank with the turtle out walking, a skeleton painting, a plush on the bed,
   // a marigold curtain in the doorway and a poster over a view-only tunnel where a tiny miner hashes. Only the
-  // curtain's strands, the poster, the turtle and the miner's fan, light and screen move, and the light blinks through
-  // a hole worn in the poster.
+  // curtain's strands, the poster, the turtle and the miner's fan, light and screen move, the light blinks through
+  // a hole worn in the poster, and the desk's middle screen shows the live Cloud Hopper boards while someone is near.
   const buildDen = (room) => {
     const D = BL.headquartersDen;
     D.fit(room);
@@ -2625,11 +2624,17 @@
     const fine = part(baked.fine, null, { sightHidden: true });
     part(baked.glow, null, { sightHidden: true });
     part(baked.glass, null, { sightHidden: true });
+    // The painted pictures and screens, each on its own canvas plane: turned to its wall, a laptop's leant back.
+    for (const pic of baked.canvases) {
+      const holder = part(null, pic.at, { rotation: { x: 0, y: pic.yaw, z: 0 }, sightHidden: true });
+      addChild(holder, createNode({ geometry: pic.geometry, rotation: { x: -(pic.tilt || 0), y: 0, z: 0 }, sightHidden: true }));
+    }
     part(D.bunting(), { z: D.AT.curtain.z + 0.075 }, { sightHidden: true });
     const turtle = part(D.turtle(), null, { sightHidden: true });
     const head = createNode({ geometry: D.turtleHead(), position: { x: 0, y: 0, z: 0.13 }, sightHidden: true });
     addChild(turtle, head);
-    const poster = part(D.poster(), D.AT.poster);
+    const poster = part(D.poster(), D.AT.poster), art = D.posterArtPlane();
+    addChild(poster, createNode({ geometry: art.geometry, position: { x: art.x, y: 0, z: 0 }, rotation: { x: 0, y: art.yaw, z: 0 } }));
     const fan = part(D.fan(), D.AT.fan, { sightHidden: true }), led = part(D.led(), D.AT.led, { sightHidden: true });
     const glint = part(D.glint(), D.AT.glint, { sightHidden: true, visible: false }), glintBright = part(D.glintBright(), D.AT.glint, { sightHidden: true, visible: false });
     const screen = part(D.screen(), D.AT.screen, { sightHidden: true }), found = part(D.found(), D.AT.screen, { sightHidden: true, visible: false });
@@ -2676,6 +2681,7 @@
     const den = headquarters.den, D = BL.headquartersDen;
     const away = Math.hypot(camera.position.x - den.room.x, camera.position.y - den.room.floor, camera.position.z - den.room.z);
     den.fine.visible = away < DEN_FINE;
+    D.liveBoard(away < DEN_AWAKE);
     if (!den.posterVelocity && !den.posterAngle && away > DEN_AWAKE) {
       let resting = true;
       for (const strand of den.strands) if (strand.velocity || strand.node.rotation.x) { resting = false; break; }
@@ -13182,6 +13188,7 @@
     // A walk handed over to the Factory ends here: the island may be kept for the way back, so its Ooga gets its head back.
     if (factoryWalk.eyes) factoryWalk.eyes.reset();
     cloudHopper?.cancel();
+    if (headquarters?.den) BL.headquartersDen.liveBoard(false);
     rememberCharacterLocations();
     stopLazyBedding();
     // What was readied behind the shield goes with the visit: the hall's own visit now holds its meshes, and a later
