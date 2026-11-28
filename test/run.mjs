@@ -37262,7 +37262,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // Hands the music marked before this step (the Quick seat wait above played one at the visitor's table) are not this step's.
     const handsBefore = P.audio.stats.hands;
     const suit = BL.pokerModels.geometry();
-    const count = P.room.tables.length, seats = P.room.tables.every(t => t.chairs.length === 9), dealers = P.room.tables.every(t =>
+    // (a dealer drawn as the new clanker body wears the jacket painted on: clanker-dress.js's "poker" outfit)
+    const count = P.room.tables.length, seats = P.room.tables.every(t => t.chairs.length === 9), dealers = P.room.tables.every(t => t.agent.body ? t.agent.body.rig.look === "ape:poker" :
       t.agent.parts.torso.children.some(n => n.geometry === suit.jacket)
       && [t.agent.parts.armL, t.agent.parts.armR].every(arm => [suit.sleeve, suit.cuff].every(g => arm.children.some(n => n.geometry === g))));
     P.select(0); click("join");

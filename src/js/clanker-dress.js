@@ -125,7 +125,8 @@
     const normal = (t) => { const e1 = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], e2 = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]], n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(...n) || 1; return n.map((v) => v / l); };
     // the outermost crossing of a horizontal ray from (0, y, cz) toward (dx, dz), with the outward normal flattened
     const side = (y, cz, dx, dz, withLegs = false) => { y = Math.max(y0 + 0.005, Math.min(y1 - 0.005, y)); const l = Math.hypot(dx, dz) || 1, d = [dx / l, 0, dz / l], o = [0, y, cz]; let best = null;
-      for (const t of (bins.get(Math.floor(y / BIN)) || []).concat(withLegs ? legBins.get(Math.floor(y / BIN)) || [] : [])) { const k = rayHit(o, d, t); if (k > 0 && (!best || k > best.t)) best = { t: k, tri: t }; }
+      const scan = (list) => { if (list) for (const t of list) { const k = rayHit(o, d, t); if (k > 0 && (!best || k > best.t)) best = { t: k, tri: t }; } };
+      scan(bins.get(Math.floor(y / BIN))); if (withLegs) scan(legBins.get(Math.floor(y / BIN)));
       if (!best) return null; let n = normal(best.tri); n = [n[0], 0, n[2]]; const nl = Math.hypot(n[0], n[2]) || 1; n = [n[0] / nl, 0, n[2] / nl]; if (n[0] * d[0] + n[2] * d[2] < 0) n = [-n[0], 0, -n[2]];
       return { y, p: [d[0] * best.t, y, cz + d[2] * best.t], n }; };
     // the topmost crossing straight down at (x, z), the upper arms included
@@ -136,11 +137,11 @@
       s = f && b && x ? { hx: x.p[0], hz: (f.p[2] - b.p[2]) / 2, cz: (f.p[2] + b.p[2]) / 2 } : { hx: 0.3, hz: 0.3, cz: 0.1 }; slices.set(key, s); return s; };
     return surfaces[form] = { side, top, slice, y0, y1 }; };
   // a ray (o, d) against a triangle: its distance, or -1
-  const rayHit = (o, d, t) => { const e1 = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], e2 = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
-    const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2]; if (Math.abs(det) < 1e-12) return -1;
-    const s0 = [o[0] - t[0][0], o[1] - t[0][1], o[2] - t[0][2]], u = (s0[0] * p[0] + s0[1] * p[1] + s0[2] * p[2]) / det; if (u < 0 || u > 1) return -1;
-    const q = [s0[1] * e1[2] - s0[2] * e1[1], s0[2] * e1[0] - s0[0] * e1[2], s0[0] * e1[1] - s0[1] * e1[0]], v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det; if (v < 0 || u + v > 1) return -1;
-    return (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det; };
+  const rayHit = (o, d, t) => { const a = t[0], b = t[1], c = t[2], e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2], e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x, det = e1x * px + e1y * py + e1z * pz; if (Math.abs(det) < 1e-12) return -1;
+    const sx = o[0] - a[0], sy = o[1] - a[1], sz = o[2] - a[2], u = (sx * px + sy * py + sz * pz) / det; if (u < 0 || u > 1) return -1;
+    const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = (d[0] * qx + d[1] * qy + d[2] * qz) / det; if (v < 0 || u + v > 1) return -1;
+    return (e2x * qx + e2y * qy + e2z * qz) / det; };
 
   // ---- Vests and pieces wrapped onto the torso ----
   // A geometry's faces split until no edge is longer than `edge` (shared vertices kept shared), so a flat piece bends.
@@ -168,7 +169,9 @@
   // it (unless `drape` is false). `rigid(x, y, z)` marks pieces kept whole (placed by their middle, scaled the same every
   // way, so a circle stays a circle), `drop(x, y, z, colour)` pieces left off (the painted body stands for them),
   // `panels` the old surface as the dropped panels' outsides, `under(x, y, z)` a piece worn under the rest (an apron's
-  // skirt), lying on the body with only its own layers' depths. Cached by geometry and form.
+  // skirt), lying on the body with only its own layers' depths. Its faces are split until no edge is longer than `edge`
+  // (0.1 m: a vest's broad panels then follow the body in about a fifth of the faces the catalog's 3.5 cm made; the
+  // lab's and the suits' small pieces take 3.5 cm). Cached by geometry and form.
   const wraps = new WeakMap();
   const wrap = (form, geometry, opts = {}) => { let per = wraps.get(geometry); if (!per) wraps.set(geometry, per = new Map()); if (per.has(form)) return per.get(form);
     const W = surface(form), hip = -0.207, armY = 0.711, ky = (armY - hip) / OLD.arm, hug = opts.hug == null ? 0.55 : opts.hug, gap = opts.gap == null ? 0.008 : opts.gap;
@@ -176,7 +179,7 @@
       geometry = { ...geometry, faces: geometry.faces.filter((f) => !all(f, opts.drop) || (opts.rigid && all(f, opts.rigid))) }; }
     const mark0 = []; if (opts.rigid) for (const f of geometry.faces) { const G = geometry.verts, g0 = opts.rigid(G[f.i[0] * 3], G[f.i[0] * 3 + 1], G[f.i[0] * 3 + 2]);
       if (g0 && f.i.every((k) => opts.rigid(G[k * 3], G[k * 3 + 1], G[k * 3 + 2]) === g0)) for (const k of f.i) mark0[k] = g0; }
-    const g = subdivide(geometry, opts.edge || 0.035, opts.rigid ? mark0 : null), V = g.verts, out = new Array(V.length), onArm = new Set(), rigid = [];
+    const g = subdivide(geometry, opts.edge || 0.1, opts.rigid ? mark0 : null), V = g.verts, out = new Array(V.length), onArm = new Set(), rigid = [];
     const under = opts.under; let z0 = 0; if (under) { z0 = Infinity; const G = geometry.verts; for (let n = 0; n < G.length; n += 3) if (under(G[n], G[n + 1], G[n + 2])) z0 = Math.min(z0, G[n + 2]); }
     const P = opts.panels, oldX = (y) => P && y > P.y0 && y < P.y1 ? P.side : OLD.hx(y), oldZ = (y, z) => P && z < 0 && y > P.y0 && y < P.y1 ? P.back : OLD.hz;
     const place = (x, y, z) => { const hx = oldX(y), hz = oldZ(y, z), sideOut = Math.max(Math.abs(x) - hx, Math.abs(z) - hz), topOut = y - OLD.top;
@@ -247,7 +250,7 @@
     for (let y = end + 0.012, k = 0; y < top - 0.012; y += 0.022, k++) parts.push(b(0.03, 0.014, 0.008, "#8e959a", (k % 2 ? 1 : -1) * 0.008, y, F + 0.006));
     parts.push(b(0.07, 0.075, 0.018, "#7c8388", 0, top - 0.24, F + 0.012), b(0.04, 0.1, 0.008, "#b7bdc0", 0, top - 0.32, F + 0.024));
     return M().merge(...parts); })());
-  const LABKIT = { rigid: (x, y, z) => z > 0.3 && Math.abs(y - 0.66) < 0.4 ? 1 : 0, rigidScale: 1, rigidLift: 0.004 };
+  const FINE = 0.035, LABKIT = { edge: FINE, rigid: (x, y, z) => z > 0.3 && Math.abs(y - 0.66) < 0.4 ? 1 : 0, rigidScale: 1, rigidLift: 0.004 };
   // The clean-room hood's visor, in the head's frame: a clear shield curving round the face, in the game's glass, framed
   // in white along its top and bottom. Built once; the glass is two-sided.
   let visorGeo = null;
@@ -310,9 +313,9 @@
   // A look's key: its form, an outfit painted over it (":lab"), and a side of a veil it is clipped to ("~coat-out").
   // The outfit's own pieces go on with it: the lab's visor, zipper and badge, a suit's front and tie.
   const PIECES = {
-    lab: (r, form, add) => { const v = visor(); add(r.head, v.glass); add(r.head, v.frame); add(r.abdomen, wrap(form, zipper(), { drape: false })); add(r.abdomen, wrap(form, labKit(), LABKIT)); }
+    lab: (r, form, add) => { const v = visor(); add(r.head, v.glass); add(r.head, v.frame); add(r.abdomen, wrap(form, zipper(), { drape: false, edge: FINE })); add(r.abdomen, wrap(form, labKit(), LABKIT)); }
   };
-  SUITS.forEach((P, k) => { PIECES["suit" + k] = (r, form, add) => { add(r.abdomen, wrap(form, front(k))); add(r.abdomen, wrap(form, tie(k))); }; });
+  SUITS.forEach((P, k) => { PIECES["suit" + k] = (r, form, add) => { add(r.abdomen, wrap(form, front(k), { edge: FINE })); add(r.abdomen, wrap(form, tie(k), { edge: FINE })); }; });
   PIECES.staff = (r, form, add) => add(r.abdomen, belt(form, { y: 0.03, back: 0.03, h: 0.035, off: 0.006, color: "#f2b63e", buckle: false }));
   const parse = (key) => { const t = key.indexOf("~"), base = t < 0 ? key : key.slice(0, t), c = base.indexOf(":");
     return { form: c < 0 ? base : base.slice(0, c), outfit: c < 0 ? "" : base.slice(c + 1), side: t < 0 ? "" : key.slice(t + 1) }; };
@@ -331,7 +334,7 @@
     o[0] = aw * bx + ax * bw + ay * bz - az * by; o[1] = aw * by - ax * bz + ay * bw + az * bx; o[2] = aw * bz + ax * by - ay * bx + az * bw; o[3] = aw * bw - ax * bx - ay * by - az * bz; return o; };
   const qrot = (o, q, x, y, z) => { const qx = q[0], qy = q[1], qz = q[2], qw = q[3], tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
     o[0] = x + qw * tx + qy * tz - qz * ty; o[1] = y + qw * ty + qz * tx - qx * tz; o[2] = z + qw * tz + qx * ty - qy * tx; return o; };
-  const ID = [0, 0, 0, 1];
+  const ID = [0, 0, 0, 1], FORES = ["foreR", "foreL"];
   // A bone's turn in its rig's frame (below the rig's root), into `out`.
   const turnOf = (bone, r, out, chain) => { out[0] = out[1] = out[2] = 0; out[3] = 1; chain.length = 0;
     for (let n = bone; n && n !== r.root; n = n.parent) chain.push(n);
@@ -343,8 +346,17 @@
     return out; };
   // `host`: the body's state, its clips ({ coat, suit }: agent.js's labCoatClip and suitClip) and suit colour, its scale,
   // and the lab item it holds (`item()`, the node; `grip()`, how far up it is gripped; null without one).
+  // The veils' outfits made ready a few seconds after the first gorilla that crosses one is dressed, a piece a slice
+  // (BL.buildTasks), so the first to walk into the lab or the office does not stall a frame fitting them.
+  let warmed = false;
+  const warm = () => { if (warmed || !BL.buildTasks || typeof setTimeout === "undefined") return; warmed = true;
+    const steps = function* () { const pause = BL.buildTasks.pause, slice = { until: 0, budget: 8, work: 0 };
+      for (const make of [() => surface("ape"), visor, () => wrap("ape", zipper(), { drape: false, edge: FINE }), () => wrap("ape", labKit(), LABKIT),
+        ...SUITS.flatMap((P, k) => [() => wrap("ape", front(k), { edge: FINE }), () => wrap("ape", tie(k), { edge: FINE })])]) { make(); yield* pause(slice); } };
+    setTimeout(() => BL.buildTasks.run(steps(), null).catch(() => {}), 6000); };
   const attach = (host) => {
     const { state, clips: veils, suitColor = 0 } = host;
+    if (veils.coat || veils.suit) warm();
     const suitKey = "ape:suit" + (suitColor % SUITS.length), KEYS = { coatOut: "ape~coat-out", coatIn: "ape:lab~coat-in", suitOut: "ape~suit-out", suitIn: suitKey + "~suit-in" };
     let outfit = "", outfitKey = "ape", second = null;
     const plane = (side) => { const v = side.startsWith("coat") ? veils.coat : veils.suit; return side.endsWith("-in") ? v.inside : v.outside; };
@@ -370,7 +382,7 @@
       itemK += (carrying - itemK) * Math.min(1, dt * 6);
       bent.foreL = bends.foreL - 1.15 * itemK; bent.foreR = bends.foreR;
       if (r.armL && (bent.foreL || bent.foreR)) { const axes = elbowAxes(form);
-        for (const fore in bent) { const a = bent[fore]; if (!a) continue; const k = axes[fore], s = Math.sin(a / 2); qa[0] = k[0] * s; qa[1] = k[1] * s; qa[2] = k[2] * s; qa[3] = Math.cos(a / 2); const q = r[fore].quaternion; qmul(q, qa, q); } }
+        for (let i = 0; i < 2; i++) { const fore = FORES[i], a = bent[fore]; if (!a) continue; const k = axes[fore], s = Math.sin(a / 2); qa[0] = k[0] * s; qa[1] = k[1] * s; qa[2] = k[2] * s; qa[3] = Math.cos(a / 2); const q = r[fore].quaternion; qmul(q, qa, q); } }
       // the second rig (the outfit's side of a veil) in the same pose
       const r2 = second && rigs[second] ? rigs[second].r : null;
       if (r2) { const A = e.nodes, B = rigs[second].nodes;
