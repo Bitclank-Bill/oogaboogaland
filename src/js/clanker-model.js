@@ -1258,6 +1258,29 @@
   const qz = (deg) => { const a = (deg * Math.PI) / 360; return [0, 0, Math.sin(a), Math.cos(a)]; };
   const qy = (deg) => { const a = (deg * Math.PI) / 360; return [0, Math.sin(a), 0, Math.cos(a)]; };
   const BOBMEAN = new Map();
+  // Lying (act.lay, act.layPose an index here, act.layTop the side that lies uppermost, "R" or "L"): each pose a record.
+  // A side pose's under and top limbs follow the side it lies on, so the left side is the right mirrored, never the body
+  // rolled over. Every record lies with its head toward -z. Fields:
+  //   body: [roll about the front axis onto the under side, tilt about the side axis, yaw about the vertical toward the
+  //     top side] in degrees; sink: the under arm (and with sinkFore its forearm) is no support, its shoulder sinking;
+  //   under, top: { arm: [swing, elbow, roll in, twist], leg: [swing, knee, roll in, twist] } (negative swings forward;
+  //     an elbow folds negative, a knee positive; a roll turns the forearm or shin with its upper part, b161);
+  //   head: roll toward the under side; nod: the head's swing (positive down); spine: [belly, chest] swings (positive
+  //     curls forward); shin, shfwd: the under shoulder in toward the middle and forward (blocks); tshin: the top shoulder
+  //     in; hipdrop: the top hip toward the middle.
+  // 0 is the collab's tuned pose (b186), on its side; 1 on its back. BL.clankerModel.layPoses is this list, which the catalog's lying tool edits to
+  // search and show candidates.
+  const LAYPOSES = [
+    { name: "A", body: [84, 0, 90], sink: true, sinkFore: true,
+      under: { arm: [-120, -60, -12, 0], leg: [0, 0, 15, 0] },
+      top: { arm: [30, -30, 15, 0], leg: [0, 0, 15, 0] },
+      head: 0, nod: 0, spine: [0, 0], shin: 3, shfwd: 3, tshin: 0, hipdrop: 0 },
+    // 1, on its back (the driver's "back"): tipped back 90 degrees about its side axis so its head lies toward -z, legs
+    // straight, both hands folded on the belly with the elbows on the ground at its sides, the feet relaxed 35 degrees;
+    // found by scripts/clanker/catalog/lying.mjs (solve E) against the tuned pose's bars
+    { name: "back", body: [0, -90, 0], sink: false, sinkFore: false,
+      under: { arm: [21, -76, 27, 31], leg: [0, 0, 0, 0] }, top: { arm: [21, -76, 27, 31], leg: [0, 0, 0, 0] },
+      head: 0, nod: 0, spine: [0, 0], shin: 0, shfwd: 0, tshin: 0, hipdrop: 0, toe: 35 }];
   // b75: act, optional: { air (0-1, the tuck while airborne), land (0-1, the crouch just after landing), climb (0-1),
   // climbPhase (radians) }. Each adds to the limbs' turns (degrees about x: an upper part's own swing, and its lower
   // part's bend relative to it); in the air and on a wall the body holds its stance height and the limbs move under it
@@ -1265,6 +1288,7 @@
   const pose = (r, t, g, act) => {
     if (typeof t !== "number") t = 0;
     const swing = {}, bend = {}, roll = {}, yaw = {}, heel = {}, heelSw = {};
+    const LP = act && act.lay ? LAYPOSES[act.layPose | 0] || LAYPOSES[0] : null, TOP = act && act.layTop === "L" ? "L" : "R", UNDER = TOP === "R" ? "L" : "R", TS = TOP === "R" ? 1 : -1;
     // the torso is always one piece (b133): the welded back in every pose, climbing too, its live sleeve following the
     // chest and belly wherever they turn
     const welded = !!r.weldGeos, weldK = welded ? Math.round(Math.max(0, Math.min(1, t)) * (r.weldGeos.length - 1)) : -1, weldF = welded && t < 0.5, weldS = welded && t >= 0.5;
@@ -1340,33 +1364,26 @@
       // arms hanging with the hands low in front. Lying: pose() rolls the whole body over (LAYROLL, about its front axis)
       // and here it curls: thighs up, knees bent, the lower arm forward under the head and the upper one over the body
       { const sit = act.sit || 0, lay = act.lay || 0;
-        // (the arms lying, by act.layArms: [bottom arm's swing, its elbow, its roll, top arm's swing, its elbow, its roll].
-        // 0 the bottom forearm under the head as a pillow and the top arm across the body; 1 the bottom arm reaching out
-        // along the ground and the top one lying along the side, its hand on the hip; 2 both forearms folded in front of
-        // the chest, curled up; 3 the top arm thrown up over the head and the bottom hand in front of the face;
-        // 4 to 6 lying on its back, below)
-        const LA = [[-120, -60, -12, 30, -30, 15],
-          [-85, -10, -12, 8, -8, 0], [-55, -95, -10, -35, -85, 12], [-70, -70, -12, -150, -45, 8],
-          // (on its back, the body turning the side pose over: 4 both arms resting on the ground at its sides, 5 both hands
-          // behind its head, 6 one hand behind its head and the other at its side. A forward reach would point at the sky.)
-          [0, -10, -20, 0, -10, -20], [-165, -110, -25, -165, -110, -25], [-165, -110, -25, 0, -10, -20]][Math.min(6, Math.max(0, act.layArms | 0))];
         if (sit || lay) for (const s of ["R", "L"]) {
           // (b129: sitting, the legs straight out in front (thighs SITTHIGH -86, knees straight) and the arms down at the
           // sides, turned out ARMSITROLL from the body, a little forward, the knuckles on the ground beside the hips)
-          // (b158: the arm underneath is the side the roll puts down, the other one to LAYSIDE's: LAYSIDE R rolls the left side
+          // (b158: the arm underneath is the side the roll puts down, the other one to the top side (TOP, act.layTop): R rolls the left side
           // down. Lying, the bottom arm reaches up overhead (LAYUARM) with its elbow folded (LAYUFORE) so the forearm lies under
           // the head, a pillow; the top arm lies forward across the body (LAYTARM, turned in LAYTROLL, elbow LAYTFORE), its
           // hand down in front of the chest; the legs turned in toward each other (LAYLEGIN))
-          const under = s !== "R", inS = s === "R" ? 1 : -1;
+          const under = s !== TOP, inS = s === "R" ? 1 : -1, L = LP ? (under ? LP.under : LP.top) : null;
           // (b160: the bottom leg straighter (LAYTHIGHB, LAYKNEEB), the top one bent with its knee forward (LAYTHIGH, LAYKNEE),
           // as someone lies on their side)
-          add("leg" + s, "shin" + s, sit * -86 + lay * (under ? 0 : 0), sit * 0 + lay * (under ? 0 : 0));
-          add("arm" + s, "fore" + s, sit * 0 + lay * (under ? LA[0] : LA[3]), sit * -15 + lay * (under ? LA[1] : LA[4]));
-          if (lay && s === "R") roll.head = (roll.head || 0) + lay * 0 * ("R" === "R" ? 1 : -1);
+          add("leg" + s, "shin" + s, sit * -86 + (L ? lay * L.leg[0] : 0), sit * 0 + (L ? lay * L.leg[1] : 0));
+          add("arm" + s, "fore" + s, sit * 0 + (L ? lay * L.arm[0] : 0), sit * -15 + (L ? lay * L.arm[1] : 0));
+          if (L && s === "R") { roll.head = (roll.head || 0) + lay * LP.head * TS; swing.head = (swing.head || 0) + lay * LP.nod;
+            swing.abdomen = (swing.abdomen || 0) + lay * LP.spine[0]; swing.chest = (swing.chest || 0) + lay * LP.spine[1]; }
           // (b161: the forearm takes the same roll as its upper arm, so the elbow stays a hinge: rolled on its own it was
           // turned off the hinge, the elbow seeming to bend backwards)
-          if (lay) { const ar = lay * inS * (under ? LA[2] : LA[5]); roll["arm" + s] = (roll["arm" + s] || 0) + ar; roll["fore" + s] = (roll["fore" + s] || 0) + ar;
-            roll["leg" + s] = (roll["leg" + s] || 0) + lay * inS * (under ? 15 : 15); }
+          if (L) { const ar = lay * inS * L.arm[2], lr = lay * inS * L.leg[2], ay = lay * inS * L.arm[3], ly = lay * inS * L.leg[3];
+            roll["arm" + s] = (roll["arm" + s] || 0) + ar; roll["fore" + s] = (roll["fore" + s] || 0) + ar; roll["leg" + s] = (roll["leg" + s] || 0) + lr;
+            if (ay) { yaw["arm" + s] = (yaw["arm" + s] || 0) + ay; yaw["fore" + s] = (yaw["fore" + s] || 0) + ay; }
+            if (ly) { yaw["leg" + s] = (yaw["leg" + s] || 0) + ly; yaw["shin" + s] = (yaw["shin" + s] || 0) + ly; } }
           if (sit) roll["arm" + s] = (roll["arm" + s] || 0) + sit * (s === "R" ? 1 : -1) * 0; }
         if (sit) { swing.abdomen = (swing.abdomen || 0) - sit * 6; swing.head = (swing.head || 0) + sit * 4; } }
       // airborne: on all fours the arms reach forward and the legs tuck in under the body; upright the knees come up
@@ -1465,7 +1482,8 @@
     const base = { hips: [0, 0, 0, 1] }, world = { hips: g || (act && (act.climb || 0) > 0) ? r.hips.quaternion : [0, 0, 0, 1] }, at = { hips: [0, 14, 3] }, joint = { hips: [0, 14, 3] };
     // (b120: lying, every part's world turn rolled over by LR, the hips' too, so the body turns about the hip as one)
     // (b179: and tilted about its own length, LAYTILT degrees toward its front, so both legs can lie on the ground)
-    const LR = act && act.lay ? qmul(qx(act.lay * 0), qz(act.lay * 84 * ("R" === "R" ? -1 : 1))) : null;
+    // (a record's yaw then turns it so its head lies toward -z whichever side is up)
+    const LR = LP ? qmul(qy(act.lay * LP.body[2] * TS), qmul(qx(act.lay * LP.body[1]), qz(act.lay * LP.body[0] * -TS))) : null;
     if (LR) world.hips = qmul(LR, world.hips);
     // (b132: climbing, the whole body tipped CLIMBTILT about the hips, its top out from the rock and its legs in toward it)
     // (b193: and leaned in by act.climbLean degrees (its top toward the rock), where the rock it climbs is set further back
@@ -1528,12 +1546,12 @@
       if ((id === "armR" || id === "armL") && 2) { off[2] += 2; at[id] = qrot(pw, off).map((v, i) => v + at[S.parent][i]); }
       // (b160: lying, the bottom shoulder rolls in under the body and forward, LAYSHIN and LAYSHFWD blocks, as a person's does
       // on their side, so the torso lies on it instead of being held up on the broad shoulder)
-      if ((id === "armR" || id === "armL") && act && act.lay && id !== "armR") { off[0] += (id === "armR" ? 1 : -1) * act.lay * 3; off[2] += act.lay * 3; at[id] = qrot(pw, off).map((v, i) => v + at[S.parent][i]); }
+      if (LP && id === "arm" + UNDER && (LP.shin || LP.shfwd)) { off[0] += (id === "armR" ? 1 : -1) * act.lay * LP.shin; off[2] += act.lay * LP.shfwd; at[id] = qrot(pw, off).map((v, i) => v + at[S.parent][i]); }
       // (b179: lying, the top shoulder sunk LAYTSHIN blocks into the body, toward its middle, so the arm lies along the side)
-      if (id === "armR" && act && act.lay) { const k = 0; if (k) { off[0] += (id === "armR" ? 1 : -1) * act.lay * k; at[id] = qrot(pw, off).map((v, i) => v + at[S.parent][i]); } }
+      if (LP && id === "arm" + TOP) { const k = LP.tshin; if (k) { off[0] += (id === "armR" ? 1 : -1) * act.lay * k; at[id] = qrot(pw, off).map((v, i) => v + at[S.parent][i]); } }
       // (b163: lying, the top leg's hip dropped LAYHIPDROP blocks toward the body's middle (toward the ground), so its glute
       // doesn't stand up over the body)
-      if (id === "legR" && act && act.lay && 0) { off[0] += (id === "legR" ? 1 : -1) * act.lay * 0; at[id] = qrot(pw, off).map((v, i) => v + at[S.parent][i]); }
+      if (LP && id === "leg" + TOP && LP.hipdrop) { off[0] += (id === "legR" ? 1 : -1) * act.lay * LP.hipdrop; at[id] = qrot(pw, off).map((v, i) => v + at[S.parent][i]); }
       // (b140: climbing, the shoulders come forward CLIMBSHOULDER blocks, nearer the chest than the back)
       if ((id === "armR" || id === "armL") && act && (act.climb || 0) > 0) { off[2] += 2 * act.climb; at[id] = qrot(pw, off).map((v, i) => v + at[S.parent][i]); }
       // (b140: each arm turns about the middle of its shoulder ball, SHOULDERPIV blocks in from the bone's own joint (in its
@@ -1577,14 +1595,15 @@
     const sitFree = act && (act.sit || 0) > 0 && !((act.lay || 0) > 0) && true;
     // (b182: lying, the bottom arm and forearm are no support in any of the ground's three finds either (the forearm is one
     // of FEET): the body had rested on the sunk forearm, 3-4 blocks over the ground)
-    const layUnder = act && (act.lay || 0) > 0 && true ? ("R" === "R" ? "L" : "R") : null, noSup = (id) => (sitFree && /^fore/.test(id)) || (layUnder && (id === "arm" + layUnder || id === "fore" + layUnder));
+    const layUnder = LP && LP.sink ? UNDER : null, noSup = (id) => (sitFree && /^fore/.test(id)) || (layUnder && (id === "arm" + layUnder || id === "fore" + layUnder));
     for (const [id] of FEET) { if (noSup(id)) continue; for (const p of BOXES[id] || []) low = Math.min(low, qrot(world[id], p)[1] + at[id][1]); }
     // the feet level (their world turn the hips' alone), and counted for the ground too
     for (const sh of ["shinR", "shinL"]) { const f = r[sh + "Foot"]; if (!f) continue;
       // (b189: in the air the toes point down, the foot turned AIRTOE degrees heel up, eased with the jump)
       // (b131: sitting, the foot turns with its shin, keeping the angle it has standing, so with the legs out flat it
       // sticks up from the leg; otherwise level with the hips as before)
-      const toe = act && act.air ? act.air * 35 : 0, lev = qmul(qinv(world[sh]), heel[sh] || toe ? qmul(qx((heel[sh] || 0) + toe), world.hips) : world.hips), sk = act ? Math.min(1, act.sit || 0) : 0, loc = sk ? slerp(lev, FOOTSTAND[sh] || [0, 0, 0, 1], sk) : lev;
+      // (lying, a record's toe: the feet relaxed that many degrees heel up from square to the legs)
+      const toe = (act && act.air ? act.air * 35 : 0) + (LP ? act.lay * (LP.toe || 0) : 0), lev = qmul(qinv(world[sh]), heel[sh] || toe ? qmul(qx((heel[sh] || 0) + toe), world.hips) : world.hips), sk = act ? Math.min(1, act.sit || 0) : 0, loc = sk ? slerp(lev, FOOTSTAND[sh] || [0, 0, 0, 1], sk) : lev;
       if (t >= 0.999 && !g && !(act && (act.sit || act.lay || act.climb || act.air))) FOOTSTAND[sh] = lev;
       f.quaternion = loc; const wq = qmul(world[sh], loc); footW[sh] = wq;
       const A = qrot(world[sh], FOOTAT[sh]).map((v, i) => v + at[sh][i]);
@@ -1608,8 +1627,8 @@
     if (act && ((act.sit || 0) > 0 || (act.lay || 0) > 0)) { let m = 1e9;
       // (b178: lying, the bottom arm is not support (nor its forearm, LAYSINKFORE): its shoulder sinks into the ground and
       // the body lies flat, the torso and legs on the ground)
-      const under = act.lay > 0 && true ? "arm" + ("R" === "R" ? "L" : "R") : null;
-      const underF = under && true ? under.replace("arm", "fore") : null;
+      const under = LP && LP.sink ? "arm" + UNDER : null;
+      const underF = under && LP.sinkFore ? under.replace("arm", "fore") : null;
       // (b179: sitting, the arms hang straight from the shoulders and their fists rest on the ground rather than propping
       // the body up: they are not support (SITSINK), so the seat and legs rest on the ground)
       const sitArms = (act.sit || 0) > 0 && !(act.lay > 0) && true;
@@ -1672,5 +1691,5 @@
     const r = BUILDERS[form] || (BUILDERS[form] = bare(sets.B, form)); if (!r.abdomenFour) return;
     for (let k = 0; k < (first ? 1 : WELDS); k++) { const key = form + ":" + k; if (MERGED.has(key)) continue; MERGED.set(key, buildMerged(r, form, k / (WELDS - 1))); yield* pause(slice); } };
   const ready = (form) => !!SETS[form] && MERGED.has(form + ":" + (WELDS - 1));
-  BL.clankerModel = { sets, rig, pose, prepareSteps, ready, weld: weldAt, parts: OUT, groups: [["head", ["head"]], ["torso", ["chest", "abdomen"]], ["upper-arms", ["armR", "armL"]], ["forearms-hands", ["foreR", "foreL"]], ["thighs", ["legR", "legL"]], ["shins-feet", ["shinR", "shinL"]]] };
+  BL.clankerModel = { sets, rig, pose, layPoses: LAYPOSES, prepareSteps, ready, weld: weldAt, parts: OUT, groups: [["head", ["head"]], ["torso", ["chest", "abdomen"]], ["upper-arms", ["armR", "armL"]], ["forearms-hands", ["foreR", "foreL"]], ["thighs", ["legR", "legL"]], ["shins-feet", ["shinR", "shinL"]]] };
 })();
