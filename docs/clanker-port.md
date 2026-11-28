@@ -20,14 +20,16 @@ The clanker gorillas are being rebuilt on a new rig, worked out in `untracked/cl
 `src/js/clanker-body.js` (`BL.clankerBody`) puts the new rig on every gorilla without changing what the gorillas do:
 
 - **The driver.** `BL.agent.create` still builds and runs the old rig, off the scene. Its behaviour, collision envelope, previews and compact profiles stay as they were, and so do the poses scenes write on `parts.*`. The hub's movement planning and the suite's checks keep their meaning.
-- **The body.** The scene gets `root`, a node that shares the driver root's position, rotation and scale, holding the new rig scaled to the old height (0.956). A hook in `BL.scene.updateWorld` (`beforeWorld`) brings it up to date just before anything reads world matrices.
+- **The body.** The scene gets `root`, a node that shares the driver root's position, rotation and scale, holding the new rig scaled to the old height (0.956), its hips moved forward over the root as the driver's stand (the new rig's own stand 0.56 m back of it). A hook in `BL.scene.updateWorld` (`beforeWorld`) brings it up to date just before anything reads world matrices.
 - **Native poses.** Standing up, walking, galloping, jumping, landing, climbing, sitting and lying come from the new rig's own `pose`:
   - its stance comes from the driver's chest pitch, and its gait phase and stride from the driver's;
   - `pose` is far too slow to run per gorilla per frame (250 to 350 µs, allocating), so poses are sampled once on a rig of their own, on a grid (stance in 20 steps, phase in 24, the rest in quarters);
   - each frame blends the samples either side, which allocates nothing.
-- **Retargeted head and limbs.** When the driver does something the new rig has no pose for, or a scene has turned its parts, the head and limbs take the driver's bones, eased over a fifth of a second. That covers a pound, a chest beat, a drag, lab or desk work, grooming, a roll, a swim and eating. The torso stays native, with the stance from the pitch, so the welded belly and live sleeve stay whole.
+- **Native moves.** The driver's own moves are the new rig's poses too (`act` fields in `pose`, b201 in rig.mjs, each unchanged at zero): the ground pound (`pound`: fists overhead; `slam`: struck down onto the ground ahead), the worker's shorter pound, the chest beat (`beat`), the drag and throw (`drag`, `throw`, a straight left arm where the driver holds the Ooga), the swim (`swim`, a dog paddle held at the stance's height), grooming (`groom`), seated rest fidgets (`rest`), eating (`eat`), the B.C.A. desk seat (`seat`, on the chair's seat over its swivel; `type`, `tap`, `abacus`), lab bench work (`reach`, `touch`, `carry`, the left arm at the driver's angle) and the roll (`roll`, tucked). The body reads the driver's state into a move, its hand or work, and an amount; periodic moves take the phase grid in place of the gait's. The amount is sampled on a grid of 12 and blended with stance and phase (8 samples while it is between steps), a change of move eases from the last pose shown over a fifth of a second, and the head takes the driver's own look while seated or at a desk. A smash runs one path through its amount: rising to a third, the strike to two thirds, the recovery to 1. The sample cache holds 1,600 poses a form and drops its older half when full; the hub with every Ooga working fills about 600.
+- **Retargeted head and limbs.** When the driver leans back on its hands (the `lean-*` lounges), which the new rig still has no pose for, or a scene has turned its parts, the head and limbs take the driver's bones, eased over a fifth of a second. The torso stays native, with the stance from the pitch, so the welded belly and live sleeve stay whole. The body's easing follows the time the driver posed through (`notePosed(dt)`), not the wall clock.
 - **Whole-body turns.** The driver's hips (rolling, the slope underfoot) tilt the whole body; lying and sitting are the new rig's own poses.
-- **Sockets.** `agent.socket(name)` gives a node that follows a driver part, for what a scene hangs on the gorilla. Anything still hung on a driver part is moved onto its socket. The lab item is held in the new left fist (clanker-dress.js).
+- **Sockets.** `agent.socket(name)` gives a node that follows a driver part, for what a scene hangs on the gorilla. Anything still hung on a driver part is moved onto its socket. `socket("handR")` and `socket("handL")` follow the drawn fists instead: the driver arm's frame carried so its hand (where the hub measured its grip, 8 cm over the arm's bottom) lands in the fist's middle, turning with the forearm. Held things hang there: the service bay's driver and, without the dresser, the lab item, the Arcade staff's props, the Ember Den crowd's drinks and the terrace server's shaker. With the dresser (clanker-dress.js) the lab item, the staff's props, the waiter's tray and drinks and the shaker are held on the new fists themselves, as the catalog fitted them.
+- **Reading the drawn body.** `agent.drawn(name)` is the drawn part a driver part stands for and `agent.grip(side, out)` the drawn fist's middle in the world; the body gives its nodes by driver part (`body.region(name)`, `body.regionOf(node)`) and tells `body.onRig` of each rig it makes (the glyph form's comes later). The driven gorilla's eye, first-person head and shoulder height, the hub's grip and Block Frenzy's dragged Ooga, portraits and the hockey bot's nameplate read the drawn body.
 - **Outlines.** The outline registry (`object-guides.js`) reads a geometry's `outline` stand-in where it has one: each new mesh's surface in 10 cm blocks, merged. The torso welds share one stand-in and the live sleeve has none.
 - **Preparing a form.** The hub prepares the fur form in its slices (`prepareSteps`) and the glyph form at idle once the page is playable.
 - **Outfits.** `src/js/clanker-dress.js` (`BL.clankerDress`) dresses the body: see "In the game" under Outfits below.
@@ -38,7 +40,7 @@ Status of this design (next steps below):
 - **Boot time:**
   - **Ordinary boot:** the hub is ready about 0.75 s later than with the old body (3.8 s against 3.1 s). Building the fur form's parts and 41 torso welds moved into the hub's slices, but its cost is still on the way to ready.
   - **Every Ooga working** (`status=clankin`): ready at 14.7 s against 11.5 s. That cost is the perception pass asking whether each gorilla is concealed from the camera (`concealed`, then `cameraPropFaceBlocked`), patch by patch. The stand-ins (solid, in 15 cm blocks, 856 faces a gorilla against the old body's 1,931) brought it down from 23 s. What remains is mostly the new rig's 14 meshes against the old one's 8.
-- **Retargeted limbs** keep the old rig's straight arm (the forearm stays at its rest bend), and held things sit where the old hand was. Those are the next refinements, with the new moves themselves.
+- **Retargeted limbs:** each arm reaches the driver's hand: the elbow bends (in the rest bend's plane) until the fist is as far from the shoulder as the hand, then the arm swings onto it. The old arm reaches about 12 cm further than the new one straight, so a fully outstretched old arm leaves the fist that much short. The stance comes from the driver's chest as it stands, so a scene that leans the chest (the hangar's operators, the service bay mechanic) leans the drawn body. Legs and the head still take the driver's turns as they are.
 - **The hub's browser checks** (`node test/run.mjs --browser-only hub`): after the fixes, every check that failed with the body passes except these:
   - **"gorilla traversal":** stepping off a crate the visible body must move less than 0.3 m a step. The controller's support offset now carries onto the body; whether that is enough is not yet confirmed.
   - **"live nameplates":** a gorilla's live nameplate must stand where its NPC name tooltip does. The nameplate now measures the drawn head (`agent.visualHead`); whether the tooltip measures the same is not yet confirmed.
@@ -64,7 +66,32 @@ Status of this design (next steps below):
   - walking off an edge climbs down, and running off jumps;
   - it grabs a wall from a jump or a fall.
 
-  All of that lives in `viewer.html` now. It has to move into `clanker-play.js` and `clankers.js`.
+  The driven gorilla now climbs by these rules in the game (`clankers.js`, the driven gorilla alone; see "Climbing in the game" below).
+
+## Climbing in the game
+
+The driven gorilla keeps the game's wall rectangles and every sweep they make (`climbClear`, `wallBodyClear`, `climbPoseClear`); the studio's rules choose when they start and which way they go:
+
+- **Large walls only** (`largeWallAhead`, `WALL_*` in `clankers.js`):
+  - from the ground it takes hold only of rock rising `WALL_RISE` (2.5 m) over its feet within `WALL_SPAN` (2 m) of where it first stands taller than a step, out of a jump's reach; a low ledge is jumped onto, and a hill it can walk it walks (it only ever takes hold where its walking step fails);
+  - from the air, rock rising `WALL_AIR_RISE` (2 m) over its feet the same way;
+  - walking off a top it climbs down only over a drop of 2.5 m within 2 m past the edge (`beginEdgeClimb`), and walks off any other.
+  - The studio's measure is sheerer (the 2.5 m within 0.12 m of the first riser). On the hub's voxel cliffs that turns their stepped faces, about 50 degrees in half-metre terraces, into hills: the "gorilla wall handoff" check runs back at such a face (beside the c1 mouth, 4 m from the ground to the cave roof) and must take hold of it, so the span is 2 m.
+- **Grabbing from the air:** a jump at a large wall takes hold of it, and so does a fall past one with the keys let go, unless the keys point away from it.
+- **Running off an edge** jumps from it, the run carrying it out (`beginDrivenJump`); walking off a large wall climbs down.
+- **The approach:** walking at a large wall it rises into the climb from 1.2 m out of its hold distance (`climbPresentation`'s `climbApproach`). It is shown only: the studio also slows the walk to 30% at the rock, but slowing the driver held a gorilla sliding along a cave wall to a crawl (the "gorilla stone core" check), so its pace is unchanged.
+- **The haul over a top goes by W and S both ways:**
+  - up the wall, W carries it over (the rectangle's crest handoff), S takes it back the way it came onto the wall, and no key holds it where it is;
+  - walking off a top, the walk takes it down over the edge until it is let go; then S goes on down, W takes it back up to stand on the top, and no key holds it.
+- **Shown only, on the new body** (`climbPresentation` writes `motion.climbApproach`, `climbLean`, `haul`, `haulTop`; `agent.js` keeps them, with `climbMove`, on its state; `clanker-body.js` poses them):
+  - the lean into rock set back at the hands' height, as above a lip (at most 30 degrees), turned about the hips;
+  - the hands working as hard as it moves (`climbMove`, eased from its travel on the rock);
+  - the haul in the studio's three parts, every part a function of how far over it is (0 hanging to 1 standing): hanging on (to 0.4) the arms come down onto the top, over (to 0.78) it goes forward onto all fours with its legs swung back down the wall (35 degrees), up (to the end) its feet come over and it takes its walking stance;
+  - and through the haul the body held with its higher fist on the top, the root never above it (eased in and out at the ends, at most 0.6 m).
+
+NPC gorillas keep the old rules and their planned routes (bed paths, cliffs, the mirror cave's entry), since their routes are planned against them; they show the climbing as before but for the stance and the hands' stroke.
+
+Not yet: the studio's fists pulled over the edge (the body brought forward so the further fist is 0.12 m past it), and its legs fitted to keep the feet on the wall while it comes over (a fixed swing stands in).
 
 ## Outfits (all made by `BL.agent.create`, agent.js:501)
 
@@ -159,21 +186,14 @@ A survey of every `BL.agent` call site and every movement the old rig's `poseMan
   - a throw: a wind-up and release that `throwProgress` drives.
 
 ### Actions and poses the new rig has no form for yet
-- **Ground pound:** a charge, a slam and the triple-tap combo (`pound`, `poundCharge`, `BL.agent.POUND`, `TRIPLE`).
-- **Other moves:** chest beat (`beat`), the rage smash (`smash`, `cancelSmash`) and the poke reaction (`poke`).
-- **Eating:** feeding with the mouth opening (`feed`, `mouth`, `openingSettle`).
-- **Grooming** (`groom`, `groomPhase`, `groomSide`) and **rolling** (`roll`, `rollAngle`, `rollSide`).
+- **Done natively** (see Native moves): the pound, charge and smash (`pound`, `poundCharge`, `smash`), the chest beat (`beat`, and the lab Agent's `poke`), eating (`feed`, without a jaw yet), grooming and seated rest (`groom`, `groomPhase`, `groomSide`, `sitLook`), the roll's tuck (`roll`; its spin is still the driver's whole-body turn), the swim, the B.C.A. desk seat, typing, the abacus and looking about (the head takes `officeLook`), and lab typing, touch and carry. Still to do: the triple-tap combo's own look, `sitShift`'s lean, the abacus hand following the beads (`officeHands`), the lab item and dragged Ooga in the new fist, and the `lean-*` lounges.
 - **Jumping:** take-off and landing phases (`takeoff`, `landing`).
-- **Swimming:** the dog paddle (`swim`).
-- **Sitting and lying:**
-  - sitting with a look and a shift (`sitLook`, `sitShift`), and the B.C.A. desk seat with its swivel chair;
-  - lying in the 20 HQ and basement beds, and the sleep beam's landing check against a bed's pose.
-- **Lab work:** bench reach, squeeze, die roll, run-in, the touch screen (`labWork`, `labReach`, `labSqueeze`, `labRoll`, `labRunIn`, `labTouchArm`) and `workExit`.
-- **Office work:** typing, the abacus and looking about (`officeWork`, `officeHands`, `officeLook`, `officePhase`).
+- **Lying** in the 20 HQ and basement beds, and the sleep beam's landing check against a bed's pose.
+- **Lab work** still on the driver: squeeze, the die roll's own look, run-in (`labSqueeze`, `labRoll`, `labRunIn`, `labTouchArm`) and `workExit`.
 - **Gaits:** the knuckle, upright and run gaits mapped onto `pose`'s gait (`walkGait`, `walkPhase`, `BL.agent.GAITS`), and `supportOffset`.
 
 ### Scenes that pose the old parts directly
-These write rotations on `chest` and `parts.*` themselves, so each needs rewriting for the new rig's quaternions and extra parts:
+These write rotations on `chest` and `parts.*` themselves. They now show on the drawn body by the retarget: the stance from the chest as the scene leans it, the head and legs from the driver, each arm reaching the driver's hand, and what they hold in the hand sockets. Compared in play against `?clanker=0` (the hidden driver drawn in the same frame): the Arcade staff and the service bay mechanic, the Factory and Hangar crews, the room-fire operator carrying the extinguisher, the Ember Den dealers, and the Orbit cameo. Hats, vests, sleeves and jackets still hang on the driver's head and torso sockets, so they sit off the drawn head and chest (for the outfit pass). The list as it was:
 - **Ooga Arcade:**
   - the staff's job poses (sweep, stock, claw, scoop, hand, dust, fan, rail and others, scene-arcade.js);
   - the Rally repair mechanic;
@@ -197,15 +217,19 @@ These write rotations on `chest` and `parts.*` themselves, so each needs rewriti
   - The new climbing (grab, lean past a lip, the haul over a top) and dragging or throwing need fields there.
   - That is a protocol change, so the Worker has to deploy first, and the change must stay readable by older pages.
 - **npc-sync:** the host's frames carry the gorillas' plan and hit events (`npc-sync.js`), and followers replay them on their own rigs.
-- **island-world:** the island-world server GameHost is planned to run the gorillas next; its collision sizes have to match the new body.
+- **Climbing and dragging on the wire (`pose.gx`):** a page drawing the new body sends, with `g`, five whole numbers: the rise into a climb walking up to a wall, the lean into the rock, the haul over a top and the top over its feet, and 1 plus the throw's wind-up while dragging an Ooga (`GORILLA_EXTRA` in `worker/src/protocol.js`; the contract is in `docs/auth-and-presence.md`). The room relays it in its own `gxs` runs, so `g` and `gs` are unchanged and either side may deploy first: an older room drops `gx`, an older page ignores `gxs`, and a gorilla without it is drawn from `g` as before. `remote-players.js` hands it to the remote rig's motion, and the new body poses it as it poses the visitor's own.
+- **island-world:** the server's world (`worker/src/games/island.js`, `island-sim.js`) runs only the NPC Oogas today. It sends each working Ooga's gorilla the cave it goes ahead to (`clankers.plan`), and nothing else of the gorillas; each page walks, climbs and collides them itself, so nothing on the server depends on the old body. When it hosts gorillas it will need:
+  - their bodies' sizes from the new body, not the old rig: `BL.agent.footprint`, `bodyRadius`, `bodyHeight`, `bodyMinY`, the walking and climbing envelopes (`WALK_RADIUS`, `CLIMB_RADIUS`, `CLIMB_HEIGHT` in `clankers.js`) measured on the new rig scaled by 0.956;
+  - the climbing rules above (large walls, the haul both ways), and the sweeps they need on the server's own terrain;
+  - its rows to carry what `gx` carries for a driven gorilla (the climb, the lean, the haul), so every page poses them alike.
 
 ### Looks and effects layered on the rig
-- **Ghost look:** the NPC ghost look's tinted twins, one per source geometry (`npc-ghosts.js`). The new rig swaps meshes: 41 welds, the live sleeve, glyph-rain layers. Each needs a twin, or a material path.
-- **Tints and highlight:** burn tints, the hover highlight and breathing (`chest.scale.y`, which the chest's weld swap affects).
-- **Beams:** sleep and status beams measure the posed body (sleep-beam.js, npc-status-beams.js); the rage glyph look too.
-- **Reflections:** lower-tier reflections keep only `characterPart` geometry, so every new mesh, worn piece and wrapped outfit must be marked.
+- **Ghost look:** done for the welds and the sleeve: a twin carries `restyle`, so the body's weld and chest swaps take the twin of the next mesh, and a painted live sleeve copies its shape each pose. The glyph form's rain layers still swap to unpainted frames.
+- **Tints and highlight:** done. Burns are laid on the drawn region of each driver part (and on what hangs on its socket), with sparks off the drawn part; the hover highlight walks the drawn meshes (the glyph rig's are added as it is made); the driver's breathing scales the drawn chest.
+- **Beams:** sleep and status beams already measure `root`, the drawn body (its posed locals as of the last pose); the rage and beam glyph looks set the form and `matrixNative` on the drawn root.
+- **Reflections:** every mesh of both forms is `characterPart`, the welds and rain frames too; worn pieces and wrapped outfits still must be.
 - **Visibility:** the outline through walls and the camera-cover outline of a hidden walker need the driven gorilla's meshes. In first person the head hides, with the near fade.
-- **Picking and targets:** hovering, tooltips and shots use the gorilla's parts as targets (`bodyTarget`, the head as the eye, the left hand as a grip).
+- **Picking and targets:** the hub's hover regions (the drawn head is `head`), the lab Agent's taps and the ghost brutes' targets are the drawn meshes. Hit sweeps for a gorilla's own blows (the pound's fists against the mirror and targets) and collision stay on the driver.
 - **Companion styles:** the hub gives each Ooga's companion its style (remote-players.js:115, clankers.js:2152). Check what that sets on the old rig.
 - **Sounds:** sounds timed to the old animation (the pound's impact and others) must follow the new rig's timings.
 

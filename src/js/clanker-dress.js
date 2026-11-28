@@ -374,11 +374,13 @@
     worn.push({ bone: "foreL", node: holder, kind: "item" });
     const qa = [0, 0, 0, 1], qb = [0, 0, 0, 1], qc = [0, 0, 0, 1], pa = [0, 0, 0], pb = [0, 0, 0], chain = [];
     let itemK = 0;
-    // After each pose of the rig on show (`e`, the body's entry: { r, nodes }), with the body's rigs by key and the
-    // frame's step: the elbows bent, the second rig in the same pose, and each worn piece where it goes.
-    const after = (e, rigs, dt) => { const r = e.r, form = formOf(r.look || "ape");
-      // a held lab item bends the left elbow so the fist's hole stands upright (a die hangs from the straight arm)
-      const item = host.item(), geo = item && item.geometry, die = geo && (geo.labKind === "die" || state.labDie), carrying = item && !die ? 1 : 0;
+    // After each pose of the rig on show (`e`, the body's entry: { r, nodes }), with the body's rigs by key, the frame's
+    // step, whether the chest shows its weld and which torso weld shows: the elbows bent, the second rig in the same pose
+    // (its meshes swapped through the body's `swap`, which keeps a look painted over them), and each worn piece.
+    const after = (e, rigs, dt, welded, weld) => { const r = e.r, form = formOf(r.look || "ape");
+      // a held lab item bends the left elbow so the fist's hole stands upright (a die hangs from the straight arm; at the
+      // bench the body's own lab move has the arm)
+      const item = host.item(), geo = item && item.geometry, die = geo && (geo.labKind === "die" || state.labDie), carrying = item && !die && !state.labWork ? 1 : 0;
       itemK += (carrying - itemK) * Math.min(1, dt * 6);
       bent.foreL = bends.foreL - 1.15 * itemK; bent.foreR = bends.foreR;
       if (r.armL && (bent.foreL || bent.foreR)) { const axes = elbowAxes(form);
@@ -390,8 +392,8 @@
           if (qa2) { qb2[0] = qa2[0]; qb2[1] = qa2[1]; qb2[2] = qa2[2]; qb2[3] = qa2[3]; }
           b.position.x = a.position.x; b.position.y = a.position.y; b.position.z = a.position.z; b.scale.x = a.scale.x; b.scale.y = a.scale.y; b.scale.z = a.scale.z; b.visible = a.visible; }
         r2.root.visible = true;
-        if (r.chestWeld) r2.chest.geometry = r.chest.geometry === r.chestWeld ? r2.chestWeld : r.chest.geometry === r.chestGeo ? r2.chestGeo : null;
-        if (r.weldGeos) r2.weldNode.geometry = CM().weld(r2, r.weldGeos.indexOf(r.weldNode.geometry));
+        if (r2.chestWeld) host.swap(r2.chest, welded ? r2.chestWeld : r2.chestGeo);
+        if (r2.weldGeos) host.swap(r2.weldNode, CM().weld(r2, weld));
         if (r.sleeveLive && r2.sleeveLive) { const V = r.sleeveLive.g.verts, U = r2.sleeveLive.g.verts; for (let i = 0; i < V.length; i++) U[i] = V[i]; r2.sleeveLive.g.revision = (r2.sleeveLive.g.revision || 0) + 1; } }
       // worn pieces onto the rig on show
       if (on !== r) { on = r; for (const w of worn) { if (w.node.parent) removeChild(w.node.parent, w.node); addChild(w.bone === "root" ? r.root : r[w.bone], w.node); } }

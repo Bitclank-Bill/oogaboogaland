@@ -567,6 +567,7 @@
       poundCharge: 0, takeoff: 0, landing: 0, crouch: 0, roll: 0, rollBlend: 0, rollAngle: 0, rollTarget: 0, rollSide: 0,
       smash: false, dragging: false, throwProgress: 0, hipOffsetZ: 0, sideAngle: 0, swim: 0, swimBlend: 0,
       climb: 0, climbBlend: 0, climbPose: NaN, climbStride: 0, climbDirection: 0, climbSide: 0,
+      climbMove: 0, climbLean: 0, climbApproach: 0, haul: NaN, haulTop: 0,
       groom: 0, groomBlend: 0, groomSide: 1, groomTime: 0, sitLook: 0, sitShift: 0,
       lab: false, labRunIn: false, coatSplit: false, labWork: "", labPhase: 0, labSide: 1, labReach: 0, labReachGrip: geos.labFlask.labGripY, labPreviewItem: false, labSqueeze: false, labDie: false, labRoll: 0,
       labPalmLift: 0, labBench: null, labTouchArm: false, labTouchSide: 1,
@@ -1077,7 +1078,7 @@
         else state.idleFor = 2;
       }
       pose(dt);
-      if (newBody) newBody.notePosed();
+      if (newBody) newBody.notePosed(dt);
       const ground = groundAt(root.position.x, root.position.z);
       if (state.air) {
         state.vy -= GRAVITY * dt;
@@ -1284,6 +1285,15 @@
       state.climbStride = motion ? motion.climbStride || 0 : 0;
       state.climbDirection = motion ? clamp(motion.climbDirection || 0, -1, 1) : 0;
       state.climbSide = motion ? clamp(motion.climbSide || 0, -1, 1) : 0;
+      // For the new body (clanker-body.js), which poses these itself: how hard the hands are moving on the rock (eased
+      // toward the travel asked for), the lean into rock set back at the hands' height (degrees), the rise into the
+      // climb while walking up to a wall, and the haul over a top (0 hanging on the wall to 1 standing on the top, NaN
+      // when none) with the top's height in the world.
+      state.climbMove = damp(state.climbMove, state.climb > 0 ? Math.min(1, Math.hypot(state.climbDirection, state.climbSide)) : 0, 9, dt);
+      state.climbLean = motion ? clamp(motion.climbLean || 0, 0, 30) : 0;
+      state.climbApproach = motion && !airborne ? clamp(motion.climbApproach || 0, 0, 1) : 0;
+      state.haul = motion && Number.isFinite(motion.haul) ? clamp(motion.haul, 0, 1) : NaN;
+      state.haulTop = motion && Number.isFinite(motion.haulTop) ? motion.haulTop : py;
       state.groom = motion && lounge === "sit" && state.speed <= 0.1 && !airborne && !state.roll && !state.climb ? clamp(motion.groom || 0, 0, 1) : 0;
       state.sitLook = motion && lounge === "sit" ? clamp(motion.sitLook || 0, -1, 1) : 0;
       state.sitShift = motion && lounge === "sit" ? clamp(motion.sitShift || 0, -1, 1) : 0;
@@ -1321,7 +1331,7 @@
       if (state.supportOffset) {
         hips.position.y += state.supportOffset / scale; measureBody(false);
       }
-      if (newBody) newBody.notePosed();
+      if (newBody) newBody.notePosed(Math.max(0, dt));
     };
     const pointToWorld = (matrix, x, y, z, out) => {
       const px = (matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12]) * scale;
@@ -1694,9 +1704,7 @@
       return out;
     };
     if (managed) measureBody();
-    // The new clanker's body (clanker-body.js): this rig becomes its driver, off the scene, and `root` the body's. The
-    // lab item is held on the left arm's socket, which follows that arm.
-    // What it wears (clanker-dress.js) knows the veils it crosses, its suit and the lab item it holds, which its
+    // The new clanker's body (clanker-body.js): this rig becomes its driver, off the scene, and `root` the body's. What it wears (clanker-dress.js) knows the veils it crosses, its suit and the lab item it holds, which its
     // dresser's holder on the new left fist takes in place of the socket.
     const newBody = BL.clankerBody && BL.clankerBody.on && BL.clankerModel ? BL.clankerBody.attach({ root, hips, chest, torso, parts, state, managed,
       clips: { coat: coatClip, suit: suitClip }, suitColor, item: () => labFlask === labPlaceholder ? null : labFlask }) : null;
@@ -1777,11 +1785,20 @@
       set onIdle(fn) { onIdle = fn; },
       get walking() { return !!state.route; },
       // the new body: a socket that follows a driver part (`hips`, `chest`, `torso`, `head`, `jaw`, `armR`, `armL`,
-      // `legR`, `legL`), for what a scene hangs on it, and the new rig itself; without the body, the part itself
-      socket: (name) => newBody ? newBody.socket(name) : name === "hips" ? hips : name === "chest" ? chest : parts[name],
+      // `legR`, `legL`), for what a scene hangs on it, or a hand (`handR`, `handL`: the driver's arm's frame carried so
+      // its hand is in the drawn fist), for what it holds; and the new rig itself; without the body, the part itself
+      socket: (name) => newBody ? newBody.socket(name) : name === "hips" ? hips : name === "chest" ? chest : parts[name === "handR" ? "armR" : name === "handL" ? "armL" : name],
       get body() { return newBody; },
       // the head as drawn: the new rig's (whose vertices a nameplate stands over), or without the body the part itself
       get visualHead() { return newBody ? newBody.rig.head : parts.head; },
+      // any part as drawn (`head`, `chest`, `armR`…), and the middle of the drawn fist in the world (`armR` or `armL`,
+      // once the world is up to date); without the body, the part itself and its hand
+      drawn: (name) => newBody ? newBody.drawn(name) : name === "hips" ? hips : name === "chest" ? chest : parts[name],
+      grip: (side, out) => {
+        if (newBody) return newBody.grip(side, out);
+        const arm = parts[side], b = BL.scene.boundsOf(arm.geometry);
+        return BL.math.mat4.transformPoint(out, arm.world, b.center[0], b.min[1] + 0.08, b.center[2]);
+      },
       debug: {
         get form() { return state.form; },
         get gait() { return state.gait; },
@@ -1924,6 +1941,6 @@
     };
     return { start, stop, update, get active() { return !!agent; }, get agent() { return agent; }, get startedAt() { return startedAt; } };
   };
-  BL.agent = { create, createPlay, labCoatClip, suitClip, SUIT_COLORS: SUITS.length, GAITS, TRIPLE_MS, QUAD, HUNCH, BODY, POUND_TIME, MANAGED_BEAT_TIME, MANAGED_MOTION_RADIUS, MANAGED_MOTION_HEIGHT, MANAGED_SMASH_RADIUS, LAB_RADIUS, LAB_HEIGHT, LAB_CENTERS, LAB_IDLE_RADIUS, LAB_WALK_RADIUS, LAB_SQUEEZE_RADIUS, footprint, torso,
+  BL.agent = { create, createPlay, labCoatClip, suitClip, SUIT_COLORS: SUITS.length, GAITS, TRIPLE_MS, QUAD, HUNCH, BODY, POUND_TIME, MANAGED_BEAT_TIME, BEAT_TIME, CHEW_TIME, SWIM, MANAGED_MOTION_RADIUS, MANAGED_MOTION_HEIGHT, MANAGED_SMASH_RADIUS, LAB_RADIUS, LAB_HEIGHT, LAB_CENTERS, LAB_IDLE_RADIUS, LAB_WALK_RADIUS, LAB_SQUEEZE_RADIUS, footprint, torso,
     labFlaskGeometry: (variant) => variant === undefined ? geometries().labFlask : labFlaskVariants(variant) };
 })();
