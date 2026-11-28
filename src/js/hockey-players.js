@@ -137,7 +137,7 @@
             if (b) b.rig.dispose();
             const rig = BL.agent.create({ managed: true, groundAt: () => 0, scale: SCALE });
             rig.root.sightHidden = true;
-            addChild(rig.parts.head, createNode({ geometry: BL.arcadeModels.staffHat(0) }));
+            rig.wear.hat(BL.arcadeModels.staffHat(0));
             addChild(root, rig.root);
             b = bots[i] = { rig, session: t.s, start: t.start || now };
           }

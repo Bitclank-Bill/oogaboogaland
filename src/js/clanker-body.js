@@ -235,7 +235,7 @@
       const s = sampler(dress ? dress.formOf(key) : key), e = rigs[key] = { r, nodes: walk(r), s, buf: new Float32Array(s.size) };
       if (dress) dress.dressUp(r); addChild(scaled, r.root); return e; };
     // a painted outfit for good drops the plain rig shown so far
-    const outfit = (name) => { dress.outfit(name); for (const k in rigs) { removeChild(scaled, rigs[k].r.root); delete rigs[k]; } rig = null; };
+    const outfit = (name) => { dress.outfit(name); for (const k in rigs) { removeChild(scaled, rigs[k].r.root); delete rigs[k]; } rig = null; show(dress.key()); };
     show(dress ? dress.key() : state.form || "ape"); TIME.attach += now() - t0;
     return { root, sync, socket, notePosed, liveGeometry, dispose, dress, outfit, get rig() { return rig && rig.r; }, get retarget() { return retargetK; } };
   };

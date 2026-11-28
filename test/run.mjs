@@ -5193,6 +5193,13 @@ const characterChecks = async () => {
     collect(rig.root);
     for (const geo of [rig.chestGeo, rig.chestWeld, M.weld(rig, 0), M.weld(rig, rig.weldGeos.length - 1)]) if (geo) mirrorGeometries.add(geo);
   }
+  // and dressed (clanker-dress.js): each outfit's painted meshes and the pieces worn with it
+  runInNewContext(await readFile(join(root, "src/js/clanker-dress.js"), "utf8"), context);
+  for (const outfit of Object.keys(BL.clankerDress.OUTFITS)) {
+    const M = BL.clankerModel, rig = BL.clankerDress.look("ape:" + outfit, () => {});
+    collect(rig.root);
+    for (const geo of [rig.chestGeo, rig.chestWeld, M.weld(rig, 0), M.weld(rig, rig.weldGeos.length - 1)]) if (geo) mirrorGeometries.add(geo);
+  }
   for (const variant of [undefined, 0, 1]) {
     const flask = BL.agent.labFlaskGeometry(variant);
     mirrorGeometries.add(flask).add(flask.glassShell);

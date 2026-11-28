@@ -291,6 +291,11 @@
     let s = SNUG, k = 0; while (encloses(geometry, headGeo, posOf(s), s) && k++ < 30) s *= 1.03;
     fit = { s, pos: posOf(s) }; per.set(headGeo, fit); return fit; };
 
+  // What sat on the old head's face (the Ember Den's sunglasses and earpiece), on the new one's: the old eye line
+  // (y 0.39) at the new one (0.33, under the brow), the old brow's front (z 0.395) at the new face's (0.53), narrowed to the new head's
+  // depth and height but kept wide enough that what reached round its sides still does.
+  const FACE = { position: { x: 0, y: 0.05, z: 0.246 }, scale: { x: 0.9, y: 0.72, z: 0.72 } };
+
   // ---- Held things ----
   // The new fist, in the forearm's frame: its middle, its bottom and top; its hole runs along x, which hanging points
   // ahead on the right forearm and behind on the left.
@@ -424,13 +429,15 @@
         if (kind === "tray") return wear("root", geometry, "tray");
         if (kind === "level") { const holderNode = wear(fore, null, "level", { position: { x: 0, y: FIST.y, z: FIST.z } }, fore), n = createNode({ geometry, position: { x: -(at ? at.x : 0), y: -(at ? at.y : 0), z: -(at ? at.z : 0) } }); addChild(holderNode, n); return n; }
         throw new Error(`clanker-dress: no hold ${kind}`); },
-      // a rigid piece on a bone, at its place there
-      piece: (bone, geometry, place) => wear(bone, geometry, "", place),
+      // a rigid piece on a bone, at its place there (or `place(box)`, from the bone's box in its own frame)
+      piece: (bone, geometry, place) => wear(bone, geometry, "", typeof place === "function" ? place(box(form(), bone)) : place),
       // an elbow bent by `angle` (radians, negative bringing the forearm up ahead) over whatever the body's pose has
       bend: (hand, angle) => { bends[hand === "R" ? "foreR" : "foreL"] = angle; },
       liveGeometry: (set) => { for (const w of worn) { if (w.node.geometry) set.add(w.node.geometry); for (const c of w.node.children) if (c.geometry) set.add(c.geometry); } } };
   };
   // The new head's and forearm's boxes, for pieces placed against them by hand.
   const box = (form, bone) => boundsOf(ref(form)[bone].geometry);
-  BL.clankerDress = { attach, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
+  // An unclipped look's rig with its pieces on, off any body (the suite's reflection check).
+  const look = (key, outlines) => { const r = rig(key, outlines, () => null); dressUp(r, () => null); return r; };
+  BL.clankerDress = { attach, look, FACE, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
 })();
