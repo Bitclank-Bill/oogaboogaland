@@ -409,7 +409,10 @@
       const door=DOORS[0], dz=eye.z-door[3], outside=id<=0 && shelf.opened && dz>.001;
       // The room and its glass have different sight lines. An orbit camera can still be
       // in the casino after the Ooga crosses the sill. Texture loads affect only the children.
-      const r=ROOMS[0],inside=Math.abs(eye.x-r.x)<=r.w/2 && Math.abs(eye.z-r.z)<=r.d/2 && eye.y>=r.y && eye.y<=r.y+r.h;
+      const r=ROOMS[0],x=Math.abs(eye.x-r.x),y=eye.y-r.y,front=r.z+r.d/2;
+      const nave=x<=r.w/2 && eye.z>=r.z-r.d/2 && eye.z<=front && y<=r.h;
+      const passage=eye.z>front && eye.z<=door[3] && x<=BL.pokerLoungeDoor.half && y<=BL.pokerLoungeDoor.crown(x);
+      const inside=y>=0 && (nave || passage);
       if(canvasInterior && !outside)canvasInterior.visible=true;
       windowLight.visible=id===0 && inside;
       if(windowLight.visible)heirlooms?.view(eye);

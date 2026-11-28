@@ -37866,6 +37866,13 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     D.pilot.navigate({position:{x:entry.x,y:0,z:entry.z-4},yaw:0,pitch:.17,dist:2});
     D.pilot.action();__ooga.advance(1.2,1/30);
     const reopened=shelf.ready && P.salons.entry.gap>2;
+    // The follow camera can trail a chapel player between the two thresholds.
+    const passageZ=(entry.z+r.z+r.d/2)/2;
+    const atPassage=P.salons.portalView({x:entry.x,y:2,z:passageZ},P.salon) && drawnGlass();
+    const besidePassage=!P.salons.portalView({x:entry.x+BL.pokerLoungeDoor.half+.2,y:2,z:passageZ},P.salon) && !drawnGlass();
+    const atSill=P.salons.portalView({x:entry.x,y:2,z:entry.z},P.salon) && drawnGlass();
+    const beyondSill=!P.salons.portalView({x:entry.x,y:2,z:entry.z+.01},P.salon) && !drawnGlass();
+    P.salons.portalView(D.camera.position,P.salon);
     railsHidden &&= exteriorVisible(false);
     walk("s","KeyS",4);route.push(P.salon);
     __ooga.advance(1.2,1/30);
@@ -37913,7 +37920,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     __ooga.advance(.15,1/30);
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
-    return { route, rides, closedInside, reopened, closedOutside, railsHidden, railsOutside, hiddenFromCasino, glassInside, cameraOutside, hallLamps, sky, reveal, dodged, reached, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
+    return { route, rides, closedInside, reopened, closedOutside, atPassage, besidePassage, atSill, beyondSill, railsHidden, railsOutside, hiddenFromCasino, glassInside, cameraOutside, hallLamps, sky, reveal, dodged, reached, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   const obstructed=await b.evaluate(`(()=>{
     const d=BL.pokerSalons.DOORS[0],shelf=BL.pokerSpeakeasy.shelf(true,d[2],d[3]),r=.48;
@@ -37939,6 +37946,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
   record("poker lounge: the fireside sectional lets the seated player select the turntable",route.seatedPick,JSON.stringify(route.pickInfo));
   record("poker bookcase: the waterfront walkway and terrace railings stay outside the chapel and return on exit",route.railsHidden && route.railsOutside,JSON.stringify(route));
   record("poker bookcase: stained glass stays out of the casino view throughout the swing and appears inside the chapel",route.hiddenFromCasino && route.glassInside && route.cameraOutside,JSON.stringify(route));
+  record("poker bookcase: chapel glass is visible from the entrance passage up to the sill and stays hidden beside and beyond it",
+    route.atPassage && route.besidePassage && route.atSill && route.beyondSill,JSON.stringify(route));
   record("poker bookcase: both leaves close after entry, reopen from inside and close after exit", route.closedInside && route.reopened && route.closedOutside, JSON.stringify(route));
   record("poker lounge: walking back to the hall puts the bar, cage, fountain and colonnade lamps back", route.hallLamps);
   record("poker bookcase: a blocked dodge holds the moving leaf clear and the swing resumes once there is room",obstructed);
