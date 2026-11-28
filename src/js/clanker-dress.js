@@ -285,8 +285,22 @@
   // A hat on the new head: its lowest edge just above the brow (BROW, the top of the eyes being 0.45 in the head's frame),
   // its crown (the hat's upper half, so a cap's peak is left out) centred over the head there front to back, and the
   // smallest size from SNUG up, 3% at a time, that encloses the head. Cached by hat and head.
+  // The fits of every hat the game puts on a gorilla, baked by scripts/clanker/hats.mjs (run it again when a hat or the
+  // head changes): each keyed by the hat's and head's geometry `print`, [scale, x, y, z]. A hat not in it (a new or
+  // changed one) is fitted as before.
+  // HATS-BEGIN
+  const HATS = {
+    "1572:1892.2708:386.2677|9624:9759.9776:336.2238": [0.9689637095071122,0,-0.08975066119018194,0.0960921774295733],
+    "2424:3434.2404:349.0868|9624:9759.9776:336.2238": [0.9133412286804714,0,0.005851671496948874,0.06559727912248557],
+    "2820:3966.5643:428.6844|9624:9759.9776:336.2238": [0.9407414655408856,0,-0.016751575215354253,0.05952003972867406],
+    "768:706.1088:132.4177|9624:9759.9776:336.2238": [0.8114918520100001,0,0.03367948139449989,0.10554048887940004],
+    "348:61.1200:3.6874|9624:9759.9776:336.2238": [0.9407414655408856,0,0.49881482931081766,0.10484107305910355]
+  };
+  // HATS-END
+  const print = (geo) => { const V = geo.verts; let a = 0, b = 0; for (let i = 0; i < V.length; i += 3) { a += V[i] + V[i + 1] * 3 + V[i + 2] * 7; b += V[i + 1] * V[i + 1]; } return V.length + ":" + a.toFixed(4) + ":" + b.toFixed(4); };
   const BROW = 0.48, SNUG = 0.7, hatFits = new WeakMap();
   const hatFit = (headGeo, geometry) => { let per = hatFits.get(geometry); if (!per) hatFits.set(geometry, per = new WeakMap()); let fit = per.get(headGeo); if (fit) return fit;
+    const baked = HATS[print(geometry) + "|" + print(headGeo)]; if (baked) { fit = { s: baked[0], pos: [baked[1], baked[2], baked[3]] }; per.set(headGeo, fit); return fit; }
     const hb = boundsOf(geometry), V = geometry.verts, mid = (hb.min[1] + hb.max[1]) / 2; let cz0 = 1e9, cz1 = -1e9;
     for (let i = 0; i < V.length; i += 3) if (V[i + 1] > mid) { cz0 = Math.min(cz0, V[i + 2]); cz1 = Math.max(cz1, V[i + 2]); }
     const crownZ = (cz0 + cz1) / 2, H = headGeo.verts; let z0 = 1e9, z1 = -1e9; for (let i = 0; i < H.length; i += 3) if (H[i + 1] >= BROW) { z0 = Math.min(z0, H[i + 2]); z1 = Math.max(z1, H[i + 2]); }
@@ -453,5 +467,5 @@
   const box = (form, bone) => boundsOf(ref(form)[bone].geometry);
   // An unclipped look's rig with its pieces on, off any body (the suite's reflection check).
   const look = (key, outlines) => { const r = rig(key, outlines, () => null); dressUp(r, () => null); return r; };
-  BL.clankerDress = { attach, look, FACE, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
+  BL.clankerDress = { attach, look, print, FACE, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
 })();
