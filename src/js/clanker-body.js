@@ -200,11 +200,7 @@
     // A change of move eases from the pose last shown (`from`) over a fifth of a second.
     let move = -1, fade = 1;
     const show = (next) => { if (form === next && rig) return; form = next;
-      let e = rigs[next]; if (!e) { const tr = now(), M = BL.clankerModel, r = M.rig(M.sets.B, next); outlines(r); TIME.rig += now() - tr; const s = sampler(next), N = walk(r);
-        e = rigs[next] = { r, nodes: N, s, buf: new Float32Array(s.size), from: new Float32Array(s.size), headAt: N.indexOf(r.head) * FIELDS, ...regionsOf(r) }; addChild(scaled, r.root);
-        // the new rig's hips stand back of its root; the driver's stand over its root, and so does the body
-        scaled.position.z = -r.hips.position.z * K;
-        if (onRig) onRig(r.root); }
+      let e = rigs[next]; if (!e) e = make(next);
       for (const f in rigs) rigs[f].r.root.visible = f === next;
       rig = e; nodes = e.nodes; pose = e.buf; sleeveAt = nodes.length * FIELDS + 2; fade = 1; };
     // Scratch, reused every sync.
@@ -260,7 +256,8 @@
     const sync = (parentWorld) => {
       if (!on) return; const ts = now(); TIME.syncs++;
       const tnow = ts || clock + 16, dtSync = Math.min(0.1, Math.max(0, (tnow - clock) / 1000)); clock = tnow;
-      show(state.form || "ape");
+      show(dress ? dress.key() : state.form || "ape");
+      if (dress && dress.second && !rigs[dress.second]) make(dress.second);
       const r = rig.r;
       // The driver's parts relative to its root (for the retarget and the sockets), then in the world (for scenes that read them).
       updateWorld(dhips, IDENT);
@@ -368,6 +365,9 @@
           if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lower + "Local"], retargetK); }
         // and each fist brought to where the driver's hand is, the elbow bending to reach it
         updateWorld(tilt, IDENT); reach(r.armR, r.foreR, dparts.armR, retargetK); reach(r.armL, r.foreL, dparts.armL, retargetK); }
+      // What it wears (clanker-dress.js): the elbows a held thing bends, the outfit's side of a veil in the same pose, and
+      // each worn piece where it goes.
+      if (dress) dress.after(rig, rigs, dtSync, pose[nodes.length * FIELDS] > 0.5, pose[nodes.length * FIELDS + 1] | 0);
       // Anything a scene hung on a driver part goes to its socket, and the sockets follow their driver parts; the hands'
       // (`handR`, `handL`) follow the drawn fists instead, carrying the driver's hand onto the fist's middle.
       for (const name of SOCKETS) { const p = dparts[name]; if (!p) continue; const C = p.children;
@@ -390,17 +390,29 @@
       for (let n = node; n && n !== r.root; n = n.parent) chain.push(n);
       for (let i = chain.length - 1; i >= 0; i--) { const q = chain[i].quaternion; if (q) qmul(out, out, q); }
       return out; };
-    const liveGeometry = (set) => { for (const f in rigs) { const r = rigs[f].r;
+    const liveGeometry = (set) => { if (dress) dress.liveGeometry(set); for (const f in rigs) { const r = rigs[f].r;
         (function w(n) { if (n.geometry) set.add(n.geometry); for (const c of n.children) w(c); })(r.root);
         if (r.chestGeo) set.add(r.chestGeo); if (r.chestWeld) set.add(r.chestWeld); if (r.weldGeos) for (const g of r.weldGeos) if (g) set.add(g); } };
     const dispose = () => { if (root.parent) removeChild(root.parent, root); root.beforeWorld = null; };
-    show(state.form || "ape"); TIME.attach += now() - t0;
+    // ---- What it wears (clanker-dress.js) ----
+    // A look's rig: the plain form, or (with the dresser) the form in an outfit, or one side of a veil; the outfit's own
+    // pieces put on once its posed nodes are listed (they are not posed with it), before its regions are.
+    const dress = BL.clankerDress ? BL.clankerDress.attach({ state, clips: d.clips || {}, suitColor: d.suitColor || 0, K, swap, scale: () => droot.scale.x || 1, item: d.item || (() => null) }) : null;
+    const make = (key) => { const tr = now(), M = BL.clankerModel, r = dress ? dress.rig(key, outlines) : M.rig(M.sets.B, key); if (!dress) outlines(r); TIME.rig += now() - tr;
+      const s = sampler(dress ? dress.formOf(key) : key), N = walk(r); if (dress) dress.dressUp(r);
+      const e = rigs[key] = { r, nodes: N, s, buf: new Float32Array(s.size), from: new Float32Array(s.size), headAt: N.indexOf(r.head) * FIELDS, ...regionsOf(r) }; addChild(scaled, r.root);
+      // the new rig's hips stand back of its root; the driver's stand over its root, and so does the body
+      scaled.position.z = -r.hips.position.z * K;
+      if (onRig) onRig(r.root); return e; };
+    // a painted outfit for good drops the plain rig shown so far
+    const outfit = (name) => { dress.outfit(name); for (const k in rigs) { removeChild(scaled, rigs[k].r.root); delete rigs[k]; } rig = null; show(dress.key()); };
+    show(dress ? dress.key() : state.form || "ape"); TIME.attach += now() - t0;
     // The drawn part a driver part stands for (`drawn("head")` is the head a nameplate or an eye is measured on), the
     // fist's middle in the world (`grip("armL", out)`, once the world is up to date), a rig's nodes by driver part, the
     // driver part a drawn node stands for, and `onRig(root)`, told of each rig as it is made (the glyph form's later).
     const drawn = (name) => rig.r[DRAWN[name] || name] || null;
     const grip = (side, out) => BL.math.mat4.transformPoint(out, side === "armR" ? rig.r.foreR.world : rig.r.foreL.world, FIST[0], FIST[1], FIST[2]);
-    return { root, sync, socket, notePosed, liveGeometry, dispose, drawn, grip, get rig() { return rig && rig.r; }, get retarget() { return retargetK; },
+    return { root, sync, socket, notePosed, liveGeometry, dispose, drawn, grip, dress, outfit, get rig() { return rig && rig.r; }, get retarget() { return retargetK; },
       get rigs() { return Object.values(rigs).map((e) => e.r.root); },
       region: (name) => rig.regions[name] || null, regionOf: (node) => { for (const f in rigs) { const reg = rigs[f].regionOf.get(node); if (reg) return reg; } return null; },
       regionsOf: (root) => { for (const f in rigs) if (rigs[f].r.root === root) return rigs[f].regions; return null; },

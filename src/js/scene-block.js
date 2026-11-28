@@ -2720,8 +2720,9 @@
       add(rig.root);
       // Clanktown's Clankrillas: the same rig with a chrome forearm, a red visor band and an antenna added on.
       if (A.id === "clank") {
-        addChild(rig.parts.armR, createNode({ geometry: BM.clankArm(9) }));
-        addChild(rig.parts.head, createNode({ geometry: BM.clankVisor(9) }));
+        // (on the new body the arm's sleeve sits round the forearm just above the fist, the visor across the brow)
+        rig.wear.piece("foreR", BM.clankArm(9), (b) => ({ position: { x: 0, y: (b.min[1] + b.max[1]) / 2 + 0.71, z: 0 }, scale: { x: 1.05, y: 1, z: 1.05 } }), "armR");
+        rig.wear.piece("head", BM.clankVisor(9), (b) => ({ position: { x: 0, y: 0.03, z: b.max[2] - 0.53 } }), "head");
       }
       return rig;
     });

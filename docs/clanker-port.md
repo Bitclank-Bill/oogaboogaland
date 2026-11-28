@@ -28,10 +28,11 @@ The clanker gorillas are being rebuilt on a new rig, worked out in `untracked/cl
 - **Native moves.** The driver's own moves are the new rig's poses too (`act` fields in `pose`, b201 in rig.mjs, each unchanged at zero): the ground pound (`pound`: fists overhead; `slam`: struck down onto the ground ahead), the worker's shorter pound, the chest beat (`beat`), the drag and throw (`drag`, `throw`, a straight left arm where the driver holds the Ooga), the swim (`swim`, a dog paddle held at the stance's height), grooming (`groom`), seated rest fidgets (`rest`), eating (`eat`), the B.C.A. desk seat (`seat`, on the chair's seat over its swivel; `type`, `tap`, `abacus`), lab bench work (`reach`, `touch`, `carry`, the left arm at the driver's angle) and the roll (`roll`, tucked). The body reads the driver's state into a move, its hand or work, and an amount; periodic moves take the phase grid in place of the gait's. The amount is sampled on a grid of 12 and blended with stance and phase (8 samples while it is between steps), a change of move eases from the last pose shown over a fifth of a second, and the head takes the driver's own look while seated or at a desk. A smash runs one path through its amount: rising to a third, the strike to two thirds, the recovery to 1. The sample cache holds 1,600 poses a form and drops its older half when full; the hub with every Ooga working fills about 600.
 - **Retargeted head and limbs.** When the driver leans back on its hands (the `lean-*` lounges), which the new rig still has no pose for, or a scene has turned its parts, the head and limbs take the driver's bones, eased over a fifth of a second. The torso stays native, with the stance from the pitch, so the welded belly and live sleeve stay whole. The body's easing follows the time the driver posed through (`notePosed(dt)`), not the wall clock.
 - **Whole-body turns.** The driver's hips (rolling, the slope underfoot) tilt the whole body; lying and sitting are the new rig's own poses.
-- **Sockets.** `agent.socket(name)` gives a node that follows a driver part, for what a scene hangs on the gorilla. Anything still hung on a driver part is moved onto its socket. `socket("handR")` and `socket("handL")` follow the drawn fists instead: the driver arm's frame carried so its hand (where the hub measured its grip, 8 cm over the arm's bottom) lands in the fist's middle, turning with the forearm. Held things hang there: the lab item, the Arcade staff's props (the level ones undo the hand's turn) and the service bay's driver, the Ember Den crowd's drinks and the terrace server's shaker.
+- **Sockets.** `agent.socket(name)` gives a node that follows a driver part, for what a scene hangs on the gorilla. Anything still hung on a driver part is moved onto its socket. `socket("handR")` and `socket("handL")` follow the drawn fists instead: the driver arm's frame carried so its hand (where the hub measured its grip, 8 cm over the arm's bottom) lands in the fist's middle, turning with the forearm. Held things hang there: the service bay's driver and, without the dresser, the lab item, the Arcade staff's props, the Ember Den crowd's drinks and the terrace server's shaker. With the dresser (clanker-dress.js) the lab item, the staff's props, the waiter's tray and drinks and the shaker are held on the new fists themselves, as the catalog fitted them.
 - **Reading the drawn body.** `agent.drawn(name)` is the drawn part a driver part stands for and `agent.grip(side, out)` the drawn fist's middle in the world; the body gives its nodes by driver part (`body.region(name)`, `body.regionOf(node)`) and tells `body.onRig` of each rig it makes (the glyph form's comes later). The driven gorilla's eye, first-person head and shoulder height, the hub's grip and Block Frenzy's dragged Ooga, portraits and the hockey bot's nameplate read the drawn body.
 - **Outlines.** The outline registry (`object-guides.js`) reads a geometry's `outline` stand-in where it has one: each new mesh's surface in 10 cm blocks, merged. The torso welds share one stand-in and the live sleeve has none.
 - **Preparing a form.** The hub prepares the fur form in its slices (`prepareSteps`) and the glyph form at idle once the page is playable.
+- **Outfits.** `src/js/clanker-dress.js` (`BL.clankerDress`) dresses the body: see "In the game" under Outfits below.
 - `?clanker=0` keeps the old body, for comparison.
 
 Status of this design (next steps below):
@@ -122,7 +123,28 @@ The new versions are fitted in `dress.js`:
 
 Close-ups for checking them: `node scripts/clanker/catalog/hands.mjs [hand|head|torso] [names...]` writes `hands.png`, `heads.png` or `torsos.png`, old and new from the side and the front.
 
-Still to do: the seated suit legs, and every hat, prop and vest in each pose its scene uses (the vests are wrapped on the standing torso, and the chest moves on the belly).
+### In the game
+
+`src/js/clanker-dress.js` moved pass 1 into the game, fitted to the new body when first asked for and cached; nothing allocates as a gorilla poses.
+
+- **Looks.** A gorilla shows one rig a look, each made once (clanker-body.js `make`): the plain form, or the form painted in an outfit (`ape:lab`, `ape:suit1`, `ape:staff`). The outfit's own pieces go on with it. The glyph form is never painted.
+- **The veils.** At the lab mouth (`state.coatSplit`) and the B.C.A. veil (`state.suitSplit`) two rigs show in the same pose: the plain one clipped to the island's side (`ape~coat-out`) and the outfit's to the cave's (`ape:lab~coat-in`). The clip planes are agent.js's (`labCoatClip`, `suitClip`, now returning `inside` and `outside`). Every mesh is clipped, the welds as they are made (`onWeld`) and the live sleeve in place. The second rig copies the first's nodes, chest mesh, weld and sleeve after each pose. Inside, the outfit rig alone shows.
+- **What scenes put on** goes through `agent.wear` (`outfit`, `hat`, `vest`, `hold`, `piece`, `bend`, `fitted`), which without the new body hangs it on the driver's parts as before:
+
+  | Where | Worn |
+  |---|---|
+  | Ooga Arcade staff, Rally mechanic | `staff` outfit with its gold hem, hat seated, vest wrapped (back, panels and yokes dropped, token kept round, the apron under the rest), the gamemaster's and mechanic's wrench and the duster through the fist, the clerk's roll in the grip, the runner's tray level between the fists with both elbows bent (`bend`) |
+  | Air hockey bot | the ringmaster's hat seated |
+  | Lightning Factory crew | hard hat seated |
+  | Lightning Jet Hangar crew | hard hat seated, `hivis` painted |
+  | Ember Den | dealers and croupiers `poker`; crowd staff `pitBoss`, `security`, `waiter`, their sunglasses and earpiece moved from the old face to the new (`FACE`), the waiter's tray and drinks held level in the right fist; the terrace server `waiter` with its apron wrapped and the shaker in the fist |
+  | Clanktown | the clank arm round the forearm above the fist, the visor across the brow |
+  | EntropyLab | the flask carried by its neck and the beaker by its rim in the left fist, upright, the elbow bent; the die under the hanging fist (`labKind` on the hub bench's geometries) |
+
+- **The lab item** is drawn on a holder on the new left fist whose transform takes the item's own (the driver's placing, which its collision envelope reads) to where the fist holds it.
+- **Cost.** A vest wraps at 10 cm edges (about 16,000 faces for the gamemaster's, against 100,000 at the catalog's 3.5 cm), the lab's and the suits' small pieces at 3.5 cm. Fitting the Arcade's five vests and four hats takes about a second as the Arcade is entered. The veils' pieces are fitted at idle a few seconds after the first gorilla that crosses one is dressed.
+
+Still to do: the seated suit legs; splitting each wrapped vest between the chest and the belly, so it follows the chest's pose (the vests are wrapped on the standing torso; on all fours the chest moves on the belly); and every hat, prop and vest looked over in each pose its scene uses.
 
 ## Places (one `create` each; scale)
 
@@ -143,8 +165,8 @@ Still to do: the seated suit legs, and every hat, prop and vest in each pose its
   - **Setup:** the coat is set by a plane at the lab mouth, 0.5 m in, the depth of the veil (`labCoatClip`).
   - **Crossing:** the plain torso and arms are clipped to the island's side and coat overlays to the cave's (`clipPlane`; the shader discards `dot(clip, world) > 0`). The coat appears exactly where the gorilla has crossed (`coatSplit`, agent.js:1219).
   - **Inside:** the full coat is swapped in and the gorilla goes upright (`state.lab`).
-  - **New rig:** it needs the same clipped plain and outfit copies of each part. Its welded belly pieces and live sleeve count as parts.
-- **B.C.A. suit:** the same at the office veil, over the legs too. It rises upright over 1.4 m past the veil (`officeRise`), with seated legs at a desk.
+  - **New rig:** done (clanker-dress.js): a plain rig clipped to the island's side beside the lab outfit's clipped to the cave's, the welded belly pieces and live sleeve included.
+- **B.C.A. suit:** the same at the office veil, over the legs too (done on the new rig as for the coat). It rises upright over 1.4 m past the veil (`officeRise`), with seated legs at a desk.
 - **Sleep beam:**
   - **Look:** it flips to the glyph form and `matrixNative` for the beam, then back (`sleepBeamLook`, clankers.js:6560).
   - **Streams:** the glyph streams measure the posed body (sleep-beam.js).
@@ -260,12 +282,12 @@ The new rig has more parts (forearm, shin and foot apart from the upper arm and 
    - managed and unmanaged rigs;
    - collision shapes and body sizes from the new body;
    - the old gaits mapped onto `pose`.
-3. **Outfits:** move pass 1 into the game, as painted outfit sets and refitted pieces. Then:
+3. **Outfits:** pass 1 is in the game (clanker-dress.js, "In the game" above). Then:
    - split each wrapped vest at the waist between the chest and the belly, so it follows the chest's pose;
    - make the seated suit legs;
    - look over every hat, prop and visor in every pose its scene uses.
 4. **Transitions:**
-   - clipped copies for the lab coat and the suits, with the welded torso and sleeve included;
+   - clipped copies for the lab coat and the suits, with the welded torso and sleeve included: done;
    - the sleep and status beams, rage, reveal and the swim pose.
 5. **Climbing and movement:** move the viewer's climbing, haul and grab logic into `clanker-play.js` and `clankers.js`, as clankers' behaviour.
 6. **Every place:** switch each of the places above to the new rig and check each in play:
