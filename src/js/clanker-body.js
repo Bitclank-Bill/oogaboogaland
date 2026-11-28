@@ -146,7 +146,7 @@
     const rigs = {};
     let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0;
     const show = (next) => { if (form === next && rig) return; form = next;
-      let e = rigs[next]; if (!e) { const tr = now(), M = BL.clankerModel, r = M.rig(M.sets.B, next); outlines(r); TIME.rig += now() - tr; const s = sampler(next); e = rigs[next] = { r, nodes: walk(r), s, buf: new Float32Array(s.size) }; addChild(scaled, r.root); }
+      let e = rigs[next]; if (!e) e = make(next);
       for (const f in rigs) rigs[f].r.root.visible = f === next;
       rig = e; nodes = e.nodes; pose = e.buf; sleeveAt = nodes.length * FIELDS + 2; };
     // Scratch, reused every sync.
@@ -166,7 +166,8 @@
     let clock = typeof performance !== "undefined" ? performance.now() : 0;
     const sync = (parentWorld) => {
       if (!on) return; const ts = now(); TIME.syncs++;
-      show(state.form || "ape");
+      show(dress ? dress.key() : state.form || "ape");
+      if (dress && dress.second && !rigs[dress.second]) make(dress.second);
       const r = rig.r;
       // The driver's parts relative to its root (for the retarget and the sockets), then in the world (for scenes that read them).
       updateWorld(dhips, IDENT);
@@ -207,6 +208,7 @@
           worldOf(bone.parent, r, qp); qinv(qc, qp); qmul(qa, qc, qb);
           qlerp(bone.quaternion, bone.quaternion, qa, retargetK);
           if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lower + "Local"], retargetK); } }
+      if (dress) dress.after(rig, rigs, dt);
       // Anything a scene hung on a driver part goes to its socket, and the sockets follow their driver parts.
       for (const name of SOCKETS) { const p = dparts[name]; if (!p) continue; const C = p.children;
         for (let i = C.length - 1; i >= 0; i--) { const c = C[i]; if (own.has(c)) continue; removeChild(p, c); addChild(socket(name), c); } }
@@ -221,12 +223,21 @@
       for (let n = node; n && n !== r.root; n = n.parent) chain.push(n);
       for (let i = chain.length - 1; i >= 0; i--) { const q = chain[i].quaternion; if (q) qmul(out, out, q); }
       return out; };
-    const liveGeometry = (set) => { for (const f in rigs) { const r = rigs[f].r;
+    const liveGeometry = (set) => { if (dress) dress.liveGeometry(set); for (const f in rigs) { const r = rigs[f].r;
         (function w(n) { if (n.geometry) set.add(n.geometry); for (const c of n.children) w(c); })(r.root);
         if (r.chestGeo) set.add(r.chestGeo); if (r.chestWeld) set.add(r.chestWeld); if (r.weldGeos) for (const g of r.weldGeos) if (g) set.add(g); } };
     const dispose = () => { if (root.parent) removeChild(root.parent, root); root.beforeWorld = null; };
-    show(state.form || "ape"); TIME.attach += now() - t0;
-    return { root, sync, socket, notePosed, liveGeometry, dispose, get rig() { return rig && rig.r; }, get retarget() { return retargetK; } };
+    // ---- What it wears (clanker-dress.js) ----
+    // A look's rig: the plain form, or (with the dresser) the form in an outfit, or one side of a veil; the outfit's own
+    // pieces put on once its nodes are listed, so they are not posed with it.
+    const dress = BL.clankerDress ? BL.clankerDress.attach({ state, clips: d.clips || {}, suitColor: d.suitColor || 0, K, scale: () => droot.scale.x || 1, item: d.item || (() => null) }) : null;
+    const make = (key) => { const tr = now(), M = BL.clankerModel, r = dress ? dress.rig(key, outlines) : M.rig(M.sets.B, key); if (!dress) outlines(r); TIME.rig += now() - tr;
+      const s = sampler(dress ? dress.formOf(key) : key), e = rigs[key] = { r, nodes: walk(r), s, buf: new Float32Array(s.size) };
+      if (dress) dress.dressUp(r); addChild(scaled, r.root); return e; };
+    // a painted outfit for good drops the plain rig shown so far
+    const outfit = (name) => { dress.outfit(name); for (const k in rigs) { removeChild(scaled, rigs[k].r.root); delete rigs[k]; } rig = null; };
+    show(dress ? dress.key() : state.form || "ape"); TIME.attach += now() - t0;
+    return { root, sync, socket, notePosed, liveGeometry, dispose, dress, outfit, get rig() { return rig && rig.r; }, get retarget() { return retargetK; } };
   };
   const CHAIN = [];
   // A rig's rest for the retarget, once a form: each driven bone's turn in the rig at the standing pose (when the driver's

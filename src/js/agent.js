@@ -437,7 +437,7 @@
     const clipped = (geometry, plane, overlay = false) => ({ ...geometry, clipPlane: plane,
       collisionGeometry: overlay ? EMPTY_COLLISION : geometry.collisionGeometry });
     const plain = (part) => ({ ape: clipped(part.ape, outside), code: clipped(part.code, outside) });
-    return { mouth, sr, cr, reach: 4, torso: plain(geos.torso), armR: plain(geos.armR), armL: plain(geos.armL),
+    return { mouth, sr, cr, reach: 4, inside, outside, torso: plain(geos.torso), armR: plain(geos.armR), armL: plain(geos.armL),
       labTorso: clipped(geos.labTorso, inside, true), labArm: clipped(geos.labArm, inside, true) };
   };
   const suitVoxels = cached(() => ({
@@ -464,7 +464,7 @@
       const s = suitGeometries(k);
       return { torso: clipped(s.torso, inside, true), arm: clipped(s.arm, inside, true), leg: clipped(s.leg, inside, true) };
     });
-    return { mouth, sr, cr, plane, reach: 4, torso: plain(geos.torso), armR: plain(geos.armR), armL: plain(geos.armL),
+    return { mouth, sr, cr, plane, reach: 4, inside, outside, torso: plain(geos.torso), armR: plain(geos.armR), armL: plain(geos.armL),
       legR: plain(geos.legR), legL: plain(geos.legL), suits };
   };
   const SUIT_PART = { torso: "torso", armR: "arm", armL: "arm", legR: "leg", legL: "leg" };
@@ -1696,8 +1696,11 @@
     if (managed) measureBody();
     // The new clanker's body (clanker-body.js): this rig becomes its driver, off the scene, and `root` the body's. The
     // lab item is held on the left arm's socket, which follows that arm.
-    const newBody = BL.clankerBody && BL.clankerBody.on && BL.clankerModel ? BL.clankerBody.attach({ root, hips, chest, torso, parts, state, managed }) : null;
-    armLHost = newBody ? newBody.socket("armL") : parts.armL;
+    // What it wears (clanker-dress.js) knows the veils it crosses, its suit and the lab item it holds, which its
+    // dresser's holder on the new left fist takes in place of the socket.
+    const newBody = BL.clankerBody && BL.clankerBody.on && BL.clankerModel ? BL.clankerBody.attach({ root, hips, chest, torso, parts, state, managed,
+      clips: { coat: coatClip, suit: suitClip }, suitColor, item: () => labFlask === labPlaceholder ? null : labFlask }) : null;
+    armLHost = newBody ? newBody.dress ? newBody.dress.holder : newBody.socket("armL") : parts.armL;
     if (newBody && labPlaceholder) { removeChild(parts.armL, labPlaceholder); addChild(armLHost, labPlaceholder); }
     if (newBody) newBody.notePosed();
     // Only the form on show: the other set is released, so no scene keeps another
@@ -1715,10 +1718,32 @@
       state.pace = null;
       onIdle = null;
     };
+    // What a scene dresses it in: fitted to the new body by its dresser (clanker-dress.js), or without it hung on the
+    // driver's parts where the scene's old placing (`old`: { position, rotation, scale } on that part) puts it. Each
+    // returns the node worn, for the scene to show or hide.
+    const oldOn = (part, geometry, old) => { const n = createNode({ geometry, ...old }); addChild(part, n); return n; };
+    const fitted = newBody && newBody.dress;
+    const wear = {
+      // a painted outfit (clanker-dress.js OUTFITS: "staff", "hivis", "poker", "pitBoss", "security", "waiter")
+      outfit: (name) => { if (fitted) newBody.outfit(name); },
+      // a hat on the head; `old` its place on the old head
+      hat: (geometry, old) => fitted ? fitted.hat(geometry) : oldOn(parts.head, geometry, old),
+      // a vest modelled on the old box torso (its options clanker-dress.js's wrap's)
+      vest: (geometry, opts) => fitted ? fitted.vest(geometry, opts) : oldOn(parts.torso, geometry),
+      // a belt round the hips (the new body's alone: the old one's vests carry their own)
+      belt: (opts) => fitted ? fitted.belt(opts) : null,
+      // something held in a fist, "R" or "L" ("tool", "roll", "level" at `at`, "tray" between both fists)
+      hold: (hand, geometry, kind, old, at) => fitted ? fitted.hold(hand, geometry, kind, at) : oldOn(parts[hand === "R" ? "armR" : "armL"], geometry, old),
+      // a rigid piece on a new bone at `place`, on the old `oldPart` at `old`
+      piece: (bone, geometry, place, oldPart, old) => fitted ? fitted.piece(bone, geometry, place) : oldOn(parts[oldPart], geometry, old),
+      // an elbow bent over the pose (the new body's alone)
+      bend: (hand, angle) => { if (fitted) fitted.bend(hand, angle); },
+      get fitted() { return !!fitted; }
+    };
     const agent = {
       root: newBody ? newBody.root : root, parts, hips, chest, update, setForm, setGait, walk, pace, place, poke, jump, reveal, setDriven, drive, toggleStyle, liveGeometry, dispose,
       managed, poseManaged, climbPoseClear, climbCenter, bodyHull, walkPoseClear, walkSupportAt, labPoseClear, mouth, bodyTarget, envelope, feed, pound, cancelSmash, beat, holdLabItem, releaseLabItem,
-      get labFlask() { return labFlask; },
+      wear, get labFlask() { return labFlask; },
       get labItem() { return labFlask === labPlaceholder ? null : labFlask; },
       get labPickupBench() { return state.labBench; },
       get bodyRadius() { return body.radius; },
