@@ -37737,6 +37737,36 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
 } }] });
+scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
+  const result=await b.evaluate(`(()=>{
+    document.querySelector('[data-intro="poker"] .game-intro-go').click();
+    const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,door=P.salons.targets[0].position;
+    D.pilot.navigate({position:{x:door.x,y:0,z:door.z+1.1},yaw:0,pitch:.17,dist:3});
+    B.advance(1/60,1/60);
+    const closed=B.renderer.stats.info.calls;
+    const ctx=document.getElementById("scene").getContext("2d"),draw=ctx.drawImage;
+    let images=0,peak=0;
+    ctx.drawImage=function(...args){images++;return draw.apply(this,args);};
+    try{
+      D.pilot.action();B.advance(1/60,1/60);
+      const first=B.renderer.stats.info.calls,shut=P.salons.entry.gap===0;
+      const chair=P.salons.chairs[0];
+      const chairDrawn=()=>{let drawn=false;BL.scene.traverseVisible(P.salons.root,n=>{if(n===chair)drawn=true;});return drawn;};
+      const occluded=!chairDrawn();
+      peak=images;
+      for(let i=0;i<24 && !P.salons.shelf.ready;i++){
+        images=0;B.advance(.1,.1);peak=Math.max(peak,images);
+      }
+      return {kind:B.renderer.kind,closed,first,shut,occluded,open:P.salons.shelf.ready && chairDrawn(),peak};
+    }finally{delete ctx.drawImage;}
+  })()`);
+  record("poker Canvas: the first opening frame draws the passage while the chapel doors still touch",
+    result.kind==="canvas2d" && result.shut && result.occluded && result.closed>0 && result.first<3*result.closed,JSON.stringify(result));
+  // Count texture draws to the scene canvas, independent of CPU speed. The old
+  // fallback made millions in a single doorway frame at this fixed window size.
+  record("poker Canvas: the fully revealed chapel stays within its texture draw budget",
+    result.open && result.peak>0 && result.peak<50000,JSON.stringify(result));
+} }] });
 scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
   await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go').click()`);
   const route = await b.evaluate(`(() => {
