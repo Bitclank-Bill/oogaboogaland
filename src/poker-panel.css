@@ -203,7 +203,8 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
 }
 @media (max-height:520px) and (orientation:landscape) {
  #poker:not([data-chair-view]) .poker-focus { padding:10px 12px; }
- #poker:not([data-chair-view]) .poker-table-head { height:44px;padding-bottom:0;align-items:flex-start; }
+ /* A themed top border must not offset the 44px controls inside their 44px row. */
+ #poker:not([data-chair-view]) .poker-table-head { height:44px;padding-bottom:0;border-top-width:0;align-items:flex-start; }
  #poker:not([data-chair-view]) :is(.poker-crest,.poker-table-head .poker-kicker,.poker-table-head [data-poker="status"]) { display:none; }
  /* The title owns the 128px before the status strip, including its mode badge.
     Inline wrapping keeps every table name readable within the fixed header. */
