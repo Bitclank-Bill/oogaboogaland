@@ -40537,8 +40537,9 @@ const pokerMarbleHallChecks = (BL) => {
         } finally { for (const tb of dealerRoom.tables) tb.agent.dispose(); }
         const ratio = { tall, seat: seat / tall, crest: crest / tall, rail: rail / tall, counter: counter / tall, dealer: dealer / tall, card: Math.max(...cardSize) / tall, chip: Math.max(...chipSize) / tall };
         const shinRise = cave.modelled && !tr.slim ? (BL.heroBody.SHIN ?? 0) * tr.height / 16 : 0;
-        record("regression: Banana Club's chair, table rail and bar counter are sized for an Ooga, each chair's front is at the rail (under its edge when pushed in, empty), and the dealer is no taller than 1.25 Oogas",
-          tall > 1.6 + shinRise && tall < 1.65 + shinRise && ratio.dealer <= 1.25 && ratio.dealer >= 0.9 && ratio.seat >= 0.25 && ratio.seat <= 0.35 && ratio.crest >= 0.55 && ratio.crest <= 0.75 && ratio.rail >= 0.5 && ratio.rail <= 0.62 &&
+        // (the dealer full-sized since #955, as tall as an island clanker: about one and a half Oogas)
+        record("regression: Banana Club's chair, table rail and bar counter are sized for an Ooga, each chair's front is at the rail (under its edge when pushed in, empty), and the dealer stands full-sized",
+          tall > 1.6 + shinRise && tall < 1.65 + shinRise && ratio.dealer <= 1.6 && ratio.dealer >= 1.3 && ratio.seat >= 0.25 && ratio.seat <= 0.35 && ratio.crest >= 0.55 && ratio.crest <= 0.75 && ratio.rail >= 0.5 && ratio.rail <= 0.62 &&
           ratio.counter >= 0.52 && ratio.counter <= 0.64 && Math.abs(rail - P.RAIL_TOP) < 1e-9 && Math.abs(seat - P.SEAT_TOP) < 1e-9 && gaps.every(d => d > 0 && d <= 0.3) && tucked.every(d => d < 0 && d >= -0.1),
           JSON.stringify({ ratio: Object.fromEntries(Object.entries(ratio).map(([k, v]) => [k, +v.toFixed(3)])), seat, crest, rail, counter, dealer, gaps: gaps.map(d => +d.toFixed(3)), tucked: tucked.map(d => +d.toFixed(3)) }));
         // Regression (the owner's second walk): with the Oogas at the game's scale the tables were still built in plan for
@@ -40646,7 +40647,7 @@ const pokerMarbleHallChecks = (BL) => {
             // Regression guard (the owner's two walks of the room, which found the poker furniture at giant scale): the
             // roulette table's rail top and the craps table's outer rail 0.5 to 0.62 of a middle-height Ooga's standing
             // height, as the poker tables' rail is, measured from their built meshes (the roulette rail away from the wheel's
-            // bowl, the craps rail along its long sides between the gold corner mounts); the croupiers no taller than 1.25 Oogas.
+            // bowl, the craps rail along its long sides between the gold corner mounts); the croupiers full-sized (#955).
             const R = Gm.ROULETTE, C = Gm.CRAPS, C1 = BL.compactGeometry, faceAt = (geo, n) => C1?.storageOf(geo) ? C1.copyFace(geo, n) : geo.faces[n];
             // The highest point of the faces whose middles lie where `keep` says, on a body's mesh.
             const topOf = (geo, keep) => {
@@ -40664,8 +40665,8 @@ const pokerMarbleHallChecks = (BL) => {
             S.updateWorld(groom.root, null);
             for (const t of T) { let top = -Infinity; S.traverseVisible(t.agent.root, n => { const v = n.geometry && vertsOf(n.geometry); if (!v) return; const m = n.world; for (let i = 0; i < v.length; i += 3) top = Math.max(top, m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]); }); staff = Math.max(staff, top / tall); }
             const gr = { roulette: rRail / tall, craps: cRail / tall, staff };
-            record("regression: the gaming tables stand at an Ooga's scale: the roulette rail and the craps rail 0.5 to 0.62 of a middle-height Ooga's height, their staff no taller than 1.25 Oogas",
-              gr.roulette >= 0.5 && gr.roulette <= 0.62 && gr.craps >= 0.5 && gr.craps <= 0.62 && Math.abs(rRail - R.RAIL_TOP) < 1e-6 && Math.abs(cRail - C.RAIL_TOP) < 1e-6 && staff >= 0.9 && staff <= 1.25,
+            record("regression: the gaming tables stand at an Ooga's scale: the roulette rail and the craps rail 0.5 to 0.62 of a middle-height Ooga's height, their staff full-sized",
+              gr.roulette >= 0.5 && gr.roulette <= 0.62 && gr.craps >= 0.5 && gr.craps <= 0.62 && Math.abs(rRail - R.RAIL_TOP) < 1e-6 && Math.abs(cRail - C.RAIL_TOP) < 1e-6 && staff >= 1.3 && staff <= 1.6,
               JSON.stringify({ rRail, cRail, ratio: Object.fromEntries(Object.entries(gr).map(([k, v]) => [k, +v.toFixed(3)])) }));
             // A stand-in crowd with one guest at every table, which takes every cue and counts what each table cued.
             const log = [];
@@ -40749,7 +40750,11 @@ const pokerMarbleHallChecks = (BL) => {
                 BL.models = new Proxy(stub, { get: (t, k) => t[k] || geo });
                 BL.pokerMarble = { GOLD: "#c8a45f", WHITE: "#ece8e1", SHADE: "#cbc4b8" }; BL.pokerThemes = { club: { felt: "#317459" } };
                 BL.hubModels = { SIGN_GLYPHS: new Proxy({}, { get: () => ["000", "000", "000", "000", "000"] }) }; BL.poolModels = { carve: () => ({ geometry: geo(), width: 0.1 }) };
-                BL.agent = { create: () => ({ root: S.createNode(), parts: { torso: S.createNode(), armR: S.createNode(), armL: S.createNode() }, poseManaged() {}, liveGeometry() {}, dispose() {} }) };
+                // (the driver's hips, chest and arms as agent.js stands them, which the croupiers' arm aim reads)
+                BL.agent = { create: () => { const root = S.createNode(), hips = S.createNode({ position: { x: 0, y: 0.688, z: 0 } }), chest = S.createNode({ rotation: { x: 0.16, y: 0, z: 0 } });
+                  const armR = S.createNode({ position: { x: -0.516, y: 0.946, z: 0.043 } }), armL = S.createNode({ position: { x: 0.516, y: 0.946, z: 0.043 } });
+                  S.addChild(root, hips); S.addChild(hips, chest); S.addChild(chest, armR, armL);
+                  return { root, hips, chest, parts: { torso: S.createNode(), armR, armL }, poseManaged() {}, liveGeometry() {}, dispose() {} }; } };
               })()`, fresh);
               runInNewContext(read("poker-games.js"), fresh);
               const FRAMES = 54000, own = fresh.window.BL.pokerGames.build(P.GAMES, {});
@@ -52229,6 +52234,166 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
 };
+// The Ember Den's dealer (poker-deal.js, #955): its deal order against the rules' own, the cards' count, the landings and
+// the dealer's hands, measured through the modules' own functions.
+const pokerDealChecks = (BL) => {
+  const P = BL.pokerModels, D = BL.pokerDeal, R = BL.pokerRules, S = BL.scene, K = D.KIND;
+  const room = P.build();
+  try {
+    const view = room.tables[0], deal = view.deal;
+    // A sealed table (its deck the positions 0 to 51, which `plan` gives back as the cursor order the rules dealt in) of
+    // five, the button on seat 2, seat 6 short: the first to act folds, the next goes all in, seat 6 calls all in, the rest
+    // fold, so the hand runs out to the river.
+    const seats = new Array(R.SEATS).fill(null);
+    for (const [j, stack] of [[0, 1000], [1, 1000], [3, 1000], [4, 1000], [6, 300]]) seats[j] = { id: "p" + j, name: "P" + j, stack };
+    const table = R.createSealed({ seats, dealer: 2, hand: 0, version: 0 });
+    let was = null;
+    const feed = () => { const s = table.snapshot(); deal.sync(s, was, false); was = s; return s; };
+    feed();
+    table.start();
+    let s = feed(), acted = 0, caller = -1;
+    while (["preflop", "flop", "turn", "river"].includes(s.phase) && s.turn >= 0) {
+      const p = s.seats[s.turn], l = table.snapshot(p.id).legal;
+      if (acted === 1) table.act(p.id, "raise", l.max);
+      else if (acted >= 2 && caller < 0 && l.call > 0) { caller = s.turn; table.act(p.id, "call"); }
+      else table.act(p.id, l.check ? "check" : "fold");
+      acted++; s = feed();
+    }
+    const plan = table.plan();
+    if (plan.reveal) { const open = []; for (const h of plan.holes) if (h && !h.folded) for (const c of h.positions) open.push([c, c]); for (const c of plan.board) open.push([c, c]); table.open(open); table.resolve(); s = feed(); }
+    // The engine's order: each cursor position dealt to a seat, the board, or burnt between them.
+    const want = [];
+    const top = Math.max(...plan.board, ...plan.holes.filter(Boolean).flatMap(h => h.positions));
+    for (let c = 0; c <= top; c++) {
+      const j = plan.holes.findIndex(h => h && h.positions.includes(c)), b = plan.board.indexOf(c);
+      want.push(j >= 0 ? `hole ${j}.${plan.holes[j].positions.indexOf(c)}` : b >= 0 ? `board ${b}` : "burn");
+    }
+    const events = deal.events(), name = e => e.kind === K.HOLE ? `hole ${e.a}.${e.b}` : e.kind === K.BOARD ? `board ${e.a}` : e.kind === K.BURN ? "burn" : e.kind === K.FOLD ? `fold ${e.a}` : e.kind === K.REVEAL ? `reveal ${e.a}` : ["", "", "", "", "", "", "hold", "collect", "shuffle", "gesture"][e.kind];
+    const drawn = events.filter(e => e.kind === K.HOLE || e.kind === K.BOARD || e.kind === K.BURN).map(name);
+    const folded = s.seats.map((p, j) => p && p.folded ? j : -1).filter(j => j >= 0), folds = events.filter(e => e.kind === K.FOLD).map(e => e.a);
+    const tail = events.slice(-3).map(name).join();
+    const order = drawn.join() === want.join() && want.filter(w => w === "burn").length === 3 && plan.board.length === 5 && folds.slice().sort().join() === folded.join() && folded.length === 3 && tail === "hold,collect,shuffle" && !!s.result;
+    record("poker deal (#955): the dealer deals from its deck in the rules' own order, hole cards one at a time from left of the button round twice, a burn before the flop, turn and river of an all-in runout, each fold to the burn pile, then holds, collects and shuffles",
+      order, JSON.stringify({ drawn: drawn.join(" "), want: want.join(" "), folds, folded, tail }));
+    // Played out at 60 frames a second: the cards always make 52 (deck, felt, flight and pile, never one twice), the pile
+    // stays in its zone with each card over the ones it lies on, and only once collected and shuffled is the table ready.
+    let bad = 0, readyEarly = false, maxPile = 0, frames = 0;
+    const pileOk = [];
+    const inBurn = n => { const b = P.ZONES.burn, c = Math.abs(Math.cos(n.rotation.y)), sn = Math.abs(Math.sin(n.rotation.y)); const hx = c * P.CARD_W / 2 + sn * P.CARD_L / 2, hz = sn * P.CARD_W / 2 + c * P.CARD_L / 2; return Math.abs(n.position.x - b.x) + hx <= b.hw + 1e-6 && Math.abs(n.position.z - b.z) + hz <= b.hd + 1e-6; };
+    while (frames < 60 * 30 && (deal.events().length || !deal.ready)) {
+      deal.update(1 / 60, false); frames++;
+      const t = deal.tally();
+      if (t.total !== 52) bad++;
+      if (deal.ready && deal.events().length) readyEarly = true;
+      if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + 0.01 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
+    }
+    const end = deal.tally();
+    record("poker deal (#955): through the hand the cards on the felt, in flight, on the burn pile and in the deck always make 52, the pile's every card lies in its zone, and the table is ready only after the collect and the shuffle, with the whole deck back",
+      bad === 0 && !readyEarly && deal.ready && end.deck === 52 && end.felt === 0 && end.pile === 0 && maxPile === 9 && pileOk.every(Boolean) && frames < 60 * 30,
+      JSON.stringify({ bad, readyEarly, end, maxPile, pileOk, seconds: frames / 60 }));
+    // Every card lands where the felt's own card is drawn, so nothing pops: a practice hand dealt and played at 240 frames
+    // a second, each seat's hole card and each board card, as it appears, standing where the pool card flying to it was
+    // drawn the frame before (to 2 mm and its angle), and a hand turned over at showdown likewise.
+    const t2 = room.tables[1], d2 = t2.deal, live = R.create();
+    for (const j of [0, 2, 5, 7]) live.join("b" + j, "B" + j, true, j);
+    let w2 = null;
+    const feed2 = () => { const s2 = live.snapshot(); d2.sync(s2, w2, false); w2 = s2; return s2; };
+    feed2(); live.start(); feed2();
+    const last = d2.nodes.map(() => [0, 0, 0, 0, false]), worst = { hole: 0, board: 0, yaw: 0, landed: 0 };
+    const seen = new Set(), wp = new Float64Array(3);
+    const at = n => { S.updateWorld(room.root, null); return [n.world[12], n.world[13], n.world[14]]; };
+    const showing = () => { const out = []; t2.backs.forEach((g, j) => g.children.forEach((c, k) => { if (g.visible && c.visible) out.push({ key: "h" + j + k, n: c, yaw: g.rotation.y }); })); t2.board.forEach((b, k) => { if (b.visible) out.push({ key: "b" + k, n: b, yaw: b.rotation.y }); }); return out; };
+    let steps = 0;
+    for (; steps < 240 * 40; steps++) {
+      S.updateWorld(room.root, null);
+      d2.nodes.forEach((n, i) => { last[i][0] = n.world[12]; last[i][1] = n.world[13]; last[i][2] = n.world[14]; last[i][3] = n.rotation.y; last[i][4] = n.visible; });
+      const before = new Set(showing().map(o => o.key));
+      d2.update(1 / 240, false);
+      // Between deals the bots act once the cards have landed, as the scene's beat lets them.
+      const s2 = w2;
+      if (s2.turn >= 0 && !d2.dealing && steps % 60 === 0) { R.botAction(live, s2.seats[s2.turn].id); if (live.version !== s2.version) feed2(); }
+      for (const o of showing()) {
+        if (before.has(o.key)) continue;
+        const p = at(o.n);
+        let best = Infinity, yaw = 0;
+        d2.nodes.forEach((n, i) => { if (last[i][4] && !n.visible) { const dd = Math.hypot(last[i][0] - p[0], last[i][1] - p[1], last[i][2] - p[2]); if (dd < best) { best = dd; yaw = Math.abs(Math.atan2(Math.sin(last[i][3] - o.yaw), Math.cos(last[i][3] - o.yaw))); } } });
+        worst[o.key[0] === "h" ? "hole" : "board"] = Math.max(worst[o.key[0] === "h" ? "hole" : "board"], best); worst.yaw = Math.max(worst.yaw, yaw); worst.landed++; seen.add(o.key);
+      }
+      if (w2.result && d2.ready) break;
+    }
+    record("poker deal (#955): every hole card and board card dealt lands exactly where the felt's card is drawn, at its resting angle, with no pop",
+      worst.landed >= 8 && worst.hole < 0.002 && worst.board < 0.002 && worst.yaw < 0.01 && seen.size >= 8 && !!w2.result && d2.ready,
+      JSON.stringify({ worst, seen: seen.size, result: !!w2.result, seconds: steps / 240 }));
+    // The dealer at full size leans over its rail, its belly clear of the rail's outer edge and its feet on the floor, the
+    // deck in its left hand wholly over its zone of the felt, the fist under the deck's near edge, and the right fist
+    // resting on the rail (the new body's clock run by hand, so its arms settle as they do over a second of frames).
+    const perf = globalThis.performance, now0 = perf.now;
+    let clock = now0.call(perf);
+    perf.now = () => clock;
+    try {
+      const t3 = room.tables[3], ag = t3.agent, base = P.TABLES[3], g = new Float32Array(3), vertsOf = geo => geo.verts || BL.compactGeometry?.storageOf(geo)?.verts;
+      for (let f = 0; f < 90; f++) { t3.deal.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); }
+      ag.grip("armL", g); const left = Math.hypot(g[0] - base.x - D.GRIP.x, g[1] - D.GRIP.y, g[2] - base.z - D.GRIP.z);
+      ag.grip("armR", g); const right = Math.hypot(g[0] - base.x - D.REST_R.x, g[1] - D.REST_R.y, g[2] - base.z - D.REST_R.z);
+      let low = Infinity, belly = -Infinity;
+      for (const reg of ["torso", "head", "legR", "legL"]) for (const n of ag.body ? ag.body.region(reg) : []) { const v = n.geometry && vertsOf(n.geometry); if (!v || !n.visible) continue; const m = n.world; for (let i = 0; i < v.length; i += 3) { const y = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13], z = m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14] - base.z; low = Math.min(low, y); if (y > 0.7 && y < P.RAIL_TOP) belly = Math.max(belly, z); } }
+      const dk = t3.deal.deck, zd = P.ZONES.deck, c = Math.abs(Math.cos(dk.rotation.y)), sn = Math.abs(Math.sin(dk.rotation.y));
+      const deckIn = dk.visible && Math.abs(dk.position.x - zd.x) + c * P.CARD_W / 2 + sn * P.CARD_L / 2 <= zd.hw + 1e-9 && Math.abs(dk.position.z - zd.z) + sn * P.CARD_W / 2 + c * P.CARD_L / 2 <= zd.hd + 1e-9 && dk.position.y > P.FELT_Y + 0.1;
+      const full = ag.hips.parent.scale.x === 1 && room.games.tables.every(t => t.agent.hips.parent.scale.x === 1) && P.DEALER_SCALE === 1;
+      record("poker deal (#955): the full-sized dealer leans over its rail clear of it, the deck held out over its zone of the felt in its left fist and its right fist resting on the rail",
+        !!ag.body && full && left < 0.01 && right < 0.01 && belly < -P.EDGE_B && Math.abs(low) < 0.03 && deckIn && D.GRIP.z < dk.position.z - P.CARD_W / 2,
+        JSON.stringify({ full, left: +left.toFixed(4), right: +right.toFixed(4), belly: +belly.toFixed(3), edge: -P.EDGE_B, low: +low.toFixed(3), deckIn }));
+    } finally { perf.now = now0; }
+  } finally { for (const t of room.tables) t.agent.dispose(); room.games.dispose(); }
+  // Rule: a table's deal grows no heap a frame. One deal made in a context of its own (math.js, scene.js, poker-games.js
+  // and poker-deal.js over stand-in models and a stand-in dealer rig, the way the gaming tables' check runs) plays ninety
+  // practice hands' snapshots, made beforehand, as the scene feeds them: a new hand once the table is ready, a turn once
+  // no card is in the air. In the quietest window it adds under 8 bytes a frame to new space (a fraction boxed each frame
+  // would add 16 or more): only the deals' own launches, a card at a time.
+  {
+    const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
+    runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
+    own.window.BL.pokerRules = { SEATS: R.SEATS };
+    own.PM = {}; for (const k of ["ZONES", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
+    runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
+      const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
+        pushVert: (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; }, face: (g, i, color) => g.faces.push({ i, color }), cached: f => { let v; return () => v || (v = f()); } };
+      BL.models = new Proxy(stub, { get: (t, k) => t[k] || geo });
+      BL.pokerMarble = { GOLD: "#c8a45f", WHITE: "#ece8e1", SHADE: "#cbc4b8" }; BL.pokerThemes = { club: { felt: "#317459" } };
+      BL.hubModels = { SIGN_GLYPHS: new Proxy({}, { get: () => ["000", "000", "000", "000", "000"] }) }; BL.poolModels = { carve: () => ({ geometry: geo(), width: 0.1 }) };
+      const back = geo(), faces = Array.from({ length: 52 }, geo);
+      BL.pokerModels = Object.assign({ geometry: () => ({ back }), card: c => faces[c] }, PM);
+    })()`, own);
+    runInNewContext(read("poker-games.js"), own); runInNewContext(read("poker-deal.js"), own);
+    const stand = runInNewContext(`(() => { const S = window.BL.scene, root = S.createNode(), droot = S.createNode({ position: { x: 0, y: 0, z: PM.DEALER_Z } });
+      const hips = S.createNode({ position: { x: 0, y: 0.688, z: 0 } }), chest = S.createNode({ rotation: { x: 0.16, y: 0, z: 0 } });
+      const armR = S.createNode({ position: { x: -0.516, y: 0.946, z: 0.043 } }), armL = S.createNode({ position: { x: 0.516, y: 0.946, z: 0.043 } });
+      S.addChild(droot, hips); S.addChild(hips, chest); S.addChild(chest, armR, armL); S.addChild(root, droot);
+      const backs = [], board = [];
+      for (let j = 0; j < 9; j++) { const g = S.createNode(); S.addChild(g, S.createNode(), S.createNode()); backs.push(g); S.addChild(root, g); }
+      for (let k = 0; k < 5; k++) { const b = S.createNode(); board.push(b); S.addChild(root, b); }
+      return { index: 5, root, backs, board, agent: { root: droot, hips, chest, parts: { armR, armL } } };
+    })()`, own);
+    const deal = own.window.BL.pokerDeal.create(stand), t = R.create();
+    for (const j of [0, 2, 4, 6, 8]) t.join("b" + j, "B" + j, true, j);
+    const snaps = [t.snapshot()];
+    for (let h = 0; h < 90; h++) {
+      for (const p of t.snapshot().seats) if (p && p.stack === 0) t.refill(p.id);
+      t.start(); snaps.push(t.snapshot());
+      while (t.playing) { const st = t.snapshot(); R.botAction(t, st.seats[st.turn].id); snaps.push(t.snapshot()); }
+    }
+    let k = 1, was = snaps[0];
+    deal.sync(was, null, false);
+    const DT = 1 / 60, frame = () => { if (k < snaps.length) { const st = snaps[k]; if (st.hand !== was.hand ? deal.ready : !deal.dealing) { deal.sync(st, was, false); was = st; k++; } } deal.update(DT, false); };
+    const newSpace = () => { for (const sp of v8.getHeapSpaceStatistics()) if (sp.space_name === "new_space") return sp.space_used_size; return NaN; };
+    for (let f = 0; f < 20000; f++) frame();
+    const windows = [];
+    for (let w = 0; w < 5; w++) { const profiler = new v8.GCProfiler(), before = newSpace(); profiler.start(); for (let f = 0; f < 6000; f++) frame(); windows.push({ gcs: profiler.stop().statistics.length, bytes: newSpace() - before }); }
+    const quiet = windows.filter(w => w.gcs === 0).map(w => w.bytes), least = quiet.length ? Math.min(...quiet) : NaN;
+    record("poker deal (#955): a table's deal, its cards, deck, shuffle and the dealer's hands, adds under 8 bytes a frame to new space through ninety hands",
+      least < 8 * 6000 && k > snaps.length / 2, JSON.stringify({ least, perFrame: +(least / 6000).toFixed(2), windows, played: k, of: snaps.length }));
+  }
+};
 const pokerUnitChecks = async BL => {
   pokerChecks(BL);
   await pokerSmokeChecks(BL);
@@ -52251,6 +52416,7 @@ const pokerUnitChecks = async BL => {
   pokerEmoteChecks();
   pokerCarryChecks(BL);
   pokerSeatingChecks(BL);
+  pokerDealChecks(BL);
   pokerTellChecks();
   pokerAudioChecks(BL);
   await pokerPlaylistChecks(BL);
