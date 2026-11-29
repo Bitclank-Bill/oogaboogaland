@@ -44,6 +44,9 @@ On portrait phones the action dock sits below the table. In phone landscape the 
 The 2D panel fills the viewport with an opaque table palette. Walk the floor,
 Table tools, connection recovery, hand timing and emotes remain available.
 The physical room and optional chair view retain their existing controls.
+The artwork's dark surround extends across the full horizontal section. The
+image has no rounded crop, and keeps the same table dimensions and seat anchors;
+only the matching background layer expands to fill the screen.
 
 - **Stable geometry:** each viewport reserves fixed table, plaque, turn/help
   and action-dock boxes. Dealing, betting, folding and settlement never resize
@@ -61,7 +64,7 @@ The physical room and optional chair view retain their existing controls.
   union of used board cards. Unrevealed wins do not invent a winning five;
   folded cards always stay face-down. Folded plaques and portraits also mute.
 - **Amounts:** all numbers, including 2D card ranks, use system-ui with tabular
-  digits. Mobile ranks are centered above suits. The pot label, amount and
+  digits. Mobile ranks are centered above suits in portrait and short landscape views. The pot label, amount and
   banana-chip label form one centered group between the upper felt and board.
 - **Betting:** Min, one-third pot, half pot and All in select legal round totals.
   Each round bet sits on the felt side of its owner. Lower-corner bets follow
