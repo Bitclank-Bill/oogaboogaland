@@ -762,7 +762,7 @@
   // A seated Ooga's hip on its chair as the chair stands (poker-models.js `chairHip`), written into HIP.
   const HIP = { x: 0, z: 0 };
   const sit = index => {
-    const p = BL.pokerModels.TABLES[selected], s = BL.pokerModels.SEATS[index], hip = BL.pokerModels.chairHip(index, room.tables[selected].chairAt[index], HIP);
+    const p = BL.pokerModels.TABLES[selected], s = BL.pokerModels.SEATS[index], hip = BL.pokerModels.chairHip(index, room.tables[selected].chairAt[index], BL.pokerModels.seatFwd(avatar), HIP);
     avatar.root.position.x = p.x + hip.x; avatar.root.position.z = p.z + hip.z;
     avatar.root.position.y = BL.pokerModels.sitY(avatar.traits.height); avatar.root.rotation.y = s.yaw;
     pilot.controls.reset(); pilot.setActive(false); seated = true; heroChair = index >= 0 ? selected * 9 + index : -1;
@@ -830,7 +830,8 @@
         resetChair(i * 9 + j);
         const actor = BL.models.caveman(traits);
         // At the game's scale 1, as every Ooga, its hip over the seat as the visitor's sits, on its chair where it stands.
-        const hip = BL.pokerModels.chairHip(j, view.chairAt[j], HIP);
+        BL.pokerModels.sitPose(actor);
+        const hip = BL.pokerModels.chairHip(j, view.chairAt[j], BL.pokerModels.seatFwd(actor), HIP);
         actor.root.position.x = hip.x; actor.root.position.z = hip.z; actor.root.position.y = BL.pokerModels.sitY(traits.height);
         actor.root.rotation.y = slot.yaw;
         // A cast member's item stays in hand (its dress hides the club when it carries none).
@@ -838,7 +839,6 @@
         // Held a little up in the hand, clear of the seat it would rest in.
         else if (actor.parts.club?.visible) actor.parts.club.position.y += 0.11;
         if (actor.parts.gun) actor.parts.gun.visible = false;
-        BL.pokerModels.sitPose(actor);
         view.actors[j] = actor; S.addChild(view.root, actor.root);
       }
     }
@@ -849,9 +849,9 @@
     const view = room.tables[i], t = BL.pokerModels.TABLES[i];
     for (let j = 0; j < 9; j++) {
       if (!(moving & (1 << j))) continue;
-      const hip = BL.pokerModels.chairHip(j, view.chairAt[j], HIP);
-      if (view.actors[j]) { view.actors[j].root.position.x = hip.x; view.actors[j].root.position.z = hip.z; }
-      if (seated && heroChair === i * 9 + j) { avatar.root.position.x = t.x + hip.x; avatar.root.position.z = t.z + hip.z; }
+      const a = view.actors[j], d = view.chairAt[j];
+      if (a) { const hip = BL.pokerModels.chairHip(j, d, BL.pokerModels.seatFwd(a), HIP); a.root.position.x = hip.x; a.root.position.z = hip.z; }
+      if (seated && heroChair === i * 9 + j) { const hip = BL.pokerModels.chairHip(j, d, BL.pokerModels.seatFwd(avatar), HIP); avatar.root.position.x = t.x + hip.x; avatar.root.position.z = t.z + hip.z; }
     }
   };
   // The panel's face at each seat of the selected table, from one record a seat reused every update: the visitor's
@@ -1517,7 +1517,7 @@
         BL.pokerModels.sitPose(cave);
         const k = BL.pokerPresence.seatAt(BL.pokerModels.TABLES, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
         if (k >= 0) {
-          const t=Math.floor(k/9), table=BL.pokerModels.TABLES[t], hip=BL.pokerModels.chairHip(k%9,room.tables[t].chairAt[k%9],HIP);
+          const t=Math.floor(k/9), table=BL.pokerModels.TABLES[t], hip=BL.pokerModels.chairHip(k%9,room.tables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
           cave.root.position.x=table.x+hip.x; cave.root.position.z=table.z+hip.z;
           seatPose(cave,k,rec);
         }

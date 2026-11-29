@@ -43,12 +43,39 @@
   // Each chair stands square to the rail's outer edge (EDGE_A by EDGE_B) at its seat's angle, its centre CHAIR_TUCK,
   // CHAIR_SEATED or CHAIR_OUT out from that edge along the edge's normal (the seat's front piping is 0.27 m ahead of the
   // centre). An empty chair is pushed fully in, the seat's front 5 cm under the rail's edge. A seated Ooga's chair stands
-  // where the roster's tallest and widest Oogas, seated, clear the rail, the stone top and the pedestal, their knees and
-  // shins in under the table's edge (the unit tier measures every roster Ooga at every seat). A chair is drawn out to
-  // CHAIR_OUT for an Ooga to sit down or stand up. A seated Ooga's hip is HIP_FWD ahead of the chair's centre: back on
-  // the cushion, its back to the chair's back.
+  // where every roster Ooga, seated on it as far back as its own legs allow (`seatFwd`), clears the rail, the stone top
+  // and the pedestal, its knees and shins in under the table's edge (the unit tier measures every roster Ooga at every
+  // seat; the widest, timechainb, sets it). A chair is drawn out to CHAIR_OUT for an Ooga to sit down or stand up.
+  // HIP_FWD is a middle-height Ooga's `seatFwd`, for what is laid out once (the seats' `hipX`, the sweat beads).
   const EDGE_A = RAIL_A + 0.11, EDGE_B = RAIL_B + 0.11;
-  const CHAIR_TUCK = 0.22, CHAIR_SEATED = 0.42, CHAIR_OUT = 0.7, HIP_FWD = 0.02;
+  const CHAIR_TUCK = 0.22, CHAIR_SEATED = 0.52, CHAIR_OUT = 0.7, HIP_FWD = 0.1;
+  // A seated Ooga sits back on the cushion, its hip as near the chair's back as lets its shins hang clear of the seat's
+  // front (SEAT_FRONT ahead of the chair's centre, SEAT_HALF either side), with 1 cm to spare: the short-legged sit
+  // forward, the long-legged back. Measured once a figure, sitting, from its own legs.
+  const SEAT_FRONT = 0.27, SEAT_HALF = 0.39;
+  const seatFwd = cave => {
+    if (cave.seatFwd !== undefined) return cave.seatFwd;
+    // Measured in the sitting pose at the origin, whatever the figure is doing, and put back as it was.
+    const r = cave.root, p = cave.parts, x = r.position.x, y = r.position.y, z = r.position.z, yaw = r.rotation.y, q = r.quaternion;
+    const legs = [p.legL, p.legR].filter(Boolean), limbs = [p.legL, p.legR, p.armL, p.armR].filter(Boolean), held = limbs.map(l => [l.geometry, l.rotation.x]);
+    sitPose(cave);
+    r.position.x = r.position.z = 0; r.position.y = sitY(cave.traits.height); r.rotation.y = 0; r.quaternion = null;
+    S.updateWorld(r, null);
+    let back = Infinity;
+    for (const leg of legs) S.traverseVisible(leg, n => {
+      const v = n.geometry && (n.geometry.verts || BL.compactGeometry?.storageOf(n.geometry)?.verts);
+      if (!v) return;
+      const m = n.world;
+      for (let i = 0; i < v.length; i += 3) {
+        const lx = m[0] * v[i] + m[4] * v[i + 1] + m[8] * v[i + 2] + m[12], ly = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13];
+        if (ly < SEAT_TOP - 1e-3 && Math.abs(lx) <= SEAT_HALF) back = Math.min(back, m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14]);
+      }
+    });
+    r.position.x = x; r.position.y = y; r.position.z = z; r.rotation.y = yaw; r.quaternion = q;
+    limbs.forEach((l, k) => { l.geometry = held[k][0]; l.rotation.x = held[k][1]; });
+    S.updateWorld(r, null);
+    return cave.seatFwd = Math.min(0.2, Math.max(0.02, SEAT_FRONT - back + 0.01));
+  };
   // A seat's chair: `x`, `z` and the hip `hipX`, `hipZ` where it stands seated, `tuckX`, `tuckZ` pushed in, `outX`,
   // `outZ` drawn out, `edgeX`, `edgeZ` the rail's edge it moves square to and `nx`, `nz` its outward normal there.
   const SEATS = seatAngles.map(a => {
@@ -642,10 +669,11 @@
     }
     return moved;
   };
-  /** Writes into `out` (table-local) the hip of an Ooga seated in chair j standing `d` out from the rail's edge. */
-  const chairHip = (j, d, out) => {
+  /** Writes into `out` (table-local) the hip of an Ooga seated `fwd` ahead of chair j's centre (its `seatFwd`), the
+   *  chair standing `d` out from the rail's edge. */
+  const chairHip = (j, d, fwd, out) => {
     const s = SEATS[j];
-    out.x = s.edgeX + s.nx * (d - HIP_FWD); out.z = s.edgeZ + s.nz * (d - HIP_FWD);
+    out.x = s.edgeX + s.nx * (d - fwd); out.z = s.edgeZ + s.nz * (d - fwd);
     return out;
   };
   const build = () => {
@@ -1033,5 +1061,5 @@
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, ROW_GAP, GAMES, SEATS,
     SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, build, walkable, planWalkable, crosses, setLite, nearestClear,
-    chairOut, seatChair, stepChairs, chairHip, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
+    chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
 })();
