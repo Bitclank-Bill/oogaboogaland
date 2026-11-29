@@ -228,7 +228,7 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-pot span,#poker:not([data-chair-view]) .poker-pot small { font-size:8px; }
  #poker:not([data-chair-view]) .poker-board { width:161px;gap:4px; }
  #poker:not([data-chair-view]) .poker-felt-foot { display:none; }
- #poker:not([data-chair-view]) .poker-dock { position:absolute;right:12px;top:58px;bottom:auto;width:270px;height:max(272px,calc(100dvh - 58px - max(10px,env(safe-area-inset-bottom))));margin:0;padding:10px; }
+ #poker:not([data-chair-view]) .poker-dock { position:absolute;right:max(12px,env(safe-area-inset-right));top:66px;bottom:auto;width:270px;height:max(272px,calc(100dvh - 66px - max(12px,env(safe-area-inset-bottom))));margin:0;padding:10px; }
  #poker:not([data-chair-view]) .poker-decision { grid-template-columns:1fr;grid-template-rows:40px 28px minmax(0,1fr);grid-template-areas:"turn" "slot" "act";gap:4px; }
  #poker:not([data-chair-view]) .poker-turn { height:40px;font-size:13px; }
  #poker:not([data-chair-view]) .poker-decision > [data-poker="controls"] { grid-template-rows:minmax(100px,1fr) 52px 18px; }
