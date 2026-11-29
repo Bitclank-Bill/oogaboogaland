@@ -32,7 +32,7 @@
 #poker:not([data-chair-view]) .poker-felt-foot { position:absolute;top:calc(var(--board-y) + var(--board-card) * 1.4 + 20px);left:27%;right:27%;height:38px;display:block;text-align:center; }
 #poker:not([data-chair-view]) .poker-street { display:none; }
 #poker .poker-result-summary { box-sizing:border-box;max-width:100%;height:36px;overflow:hidden;padding:7px 10px;border:1px solid var(--pk-line);border-radius:8px;background:var(--pk-deep);color:var(--pk-bright);font:600 13px/20px system-ui; }
-#poker:not([data-chair-view]) .poker-seat { --card-w:76px;--plaque:56px;width:172px;container:none; }
+#poker:not([data-chair-view]) .poker-seat { --card-w:76px;--card-tuck:35px;--plaque:56px;width:172px;container:none; }
 #poker:not([data-chair-view]) .poker-seat-button { display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:20px 22px;align-content:center;justify-items:start;box-sizing:border-box;height:var(--plaque);min-height:var(--plaque);padding:4px 10px 4px 55px;border:1px solid var(--pk-line);border-radius:10px;background:var(--pk-deep);text-align:left;opacity:1; }
 #poker:not([data-chair-view]) .poker-seat-button > * { grid-column:1; }
 #poker:not([data-chair-view]) .poker-seat .poker-seat-button { border-radius:10px; }
@@ -154,7 +154,7 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-status-strip button { padding:2px;font-size:9px; }
  #poker:not([data-chair-view]) .poker-arena { --board-y:48%;--board-card:30px;width:100%;height:max(320px,calc(100dvh - 470px));margin:46px auto 66px; }
  #poker:not([data-chair-view]) .poker-felt { border-radius:44% / 28%; }
- #poker:not([data-chair-view]) .poker-seat { --plaque:44px;--card-w:40px;width:92px; }
+ #poker:not([data-chair-view]) .poker-seat { --plaque:44px;--card-w:40px;--card-tuck:28px;width:92px; }
  #poker:not([data-chair-view]) .poker-seat-button { grid-template-rows:17px 19px;padding:2px 3px 2px 39px;border-radius:8px; }
  #poker:not([data-chair-view]) .poker-face { left:-8px; }
  #poker:not([data-chair-view]) .poker-player { font-size:11px;line-height:17px; }
@@ -205,7 +205,7 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-status-strip { position:absolute;top:58px;right:12px;width:270px; }
  #poker:not([data-chair-view]) .poker-play { width:calc(100% - 290px); }
  #poker:not([data-chair-view]) .poker-arena { --board-y:50%;--board-card:29px;width:calc(100% - 70px);height:max(200px,calc(100dvh - 156px));margin:50px auto 12px; }
- #poker:not([data-chair-view]) .poker-seat { --plaque:44px;--card-w:37px;width:84px; }
+ #poker:not([data-chair-view]) .poker-seat { --plaque:44px;--card-w:37px;--card-tuck:30px;width:84px; }
  #poker:not([data-chair-view]) .poker-seat-button { grid-template-rows:17px 19px;padding:2px 3px 2px 38px; }
  #poker:not([data-chair-view]) .poker-face { left:-9px; }
  #poker:not([data-chair-view]) .poker-player { font:500 11px/17px system-ui; }
@@ -229,6 +229,12 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-actions button { height:52px;min-height:52px;font-size:12px; }
  #poker:not([data-chair-view]) .poker-setup .poker-buttons { display:grid;grid-template-columns:1fr 1fr; }
  #poker:not([data-chair-view])[data-hand-complete="true"] .poker-result { grid-area:slot / 1 / act / 2;align-self:start;height:78px; }
+}
+/* Compact bets touch the inward card's outer corner by a few pixels. The
+   overlap identifies the owner while leaving the card's rank and suit clear. */
+@media (max-width:1050px), (max-height:520px) and (orientation:landscape) {
+ #poker:not([data-chair-view]) .poker-seat[data-position] .poker-bet { left:calc(50% + var(--card-w) - 4px);right:auto;top:auto;bottom:calc(100% + var(--card-w) * 1.4 - var(--card-tuck) - 8px);transform:none;z-index:3; }
+ #poker:not([data-chair-view]) .poker-seat:is([data-position="5"],[data-position="6"],[data-position="7"],[data-position="8"]) .poker-bet { left:auto;right:calc(50% + var(--card-w) - 4px); }
 }
 @media (prefers-reduced-motion:reduce) {
  #poker:not([data-chair-view]) .poker-card { transition:none; }

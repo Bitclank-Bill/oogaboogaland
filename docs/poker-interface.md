@@ -67,6 +67,8 @@ The physical room and optional chair view retain their existing controls.
   Each round bet sits on the felt side of its owner. Lower-corner bets follow
   the inward diagonal beside their cards; they stay inward of the side-seat
   bets, preserving left-to-right seat order without overlapping the cards.
+  In compact views each bet instead overlaps a few pixels of its inward card's
+  outer corner, making ownership explicit without covering the rank or suit.
   The slider and input share that total, and Bet or Raise to displays it before
   submission. The existing legal bounds, short all-ins, raise reopening and
   pending-command lock remain authoritative. Help states additional chips and
