@@ -29,7 +29,6 @@
   // The sleeve's end and the cuff's are on the forearm's rings (every ~0.04 along it): the cuff the last ring before the
   // thumb leaves the wrist.
   const WRIST = -0.44, CUFF = -0.485, WAIST = -0.15, WAIST_BACK = 0.05, HEM = -0.24;
-  const opening = (x, y, z, w0, w1, top) => z > 0.12 && Math.abs(x) < w0 + (w1 - w0) * Math.max(0, Math.min(1, y / top));
   const OUTFITS = {
     // the clean-room suit: the coat closed all the way down the front, white trousers, and a hood over the head, open
     // at the face (its front third, under the brow)
@@ -55,18 +54,25 @@
       if (part === "foot") return shoe;
       return null; }; });
   // The Ember Den's jackets (poker-models.js, poker-crowd-models.js): the jacket, its shirt front and tie in a V down
-  // the chest, sleeves and cuffs. The dealers' with a gold tie; the pit boss's, security's and the waiter's (a short
-  // black mess jacket over white shirt sleeves) as their old boxes were coloured.
-  const jacketed = (jacket, shirt, tie, sleeve = jacket, cuff = shirt, belly = true) => (part, x, y, z) => {
-    if (part === "chest") return opening(x, y, z, 0.04, 0.12, 0.5) ? (tie && Math.abs(x) < 0.03 ? tie : shirt) : jacket;
-    if (part === "belly") return !belly || y < 0.0 ? null : jacket;
+  // the chest, sleeves and cuffs, and trousers in the jacket's colour from the waist down the legs. The dealers' with a
+  // gold tie; the pit boss's, security's and the waiter's (a black waistcoat over white shirt sleeves) as their old boxes
+  // were coloured.
+  // The V-neck is the suits' own: the shirt panel and notched lapels (`front`) and the tie (`tie`) in each jacket's colours
+  // (JACKETS, in SUITS' order: jacket, its shade, shirt, tie, trousers, shoe, belt, brass, knot), worn as its pieces.
+  const jacketed = (jacket, shirt, tie, sleeve = jacket, cuff = shirt) => (part, x, y, z) => {
+    if (part === "chest" || part === "belly" || part === "leg" || part === "shin") return jacket;
     if (part === "arm") return sleeve;
     if (part === "fore") return y > WRIST ? sleeve : y > CUFF ? cuff : null;
     return null; };
+  const JACKETS = {
+    poker: ["#292f33", "#1c2023", "#e6e1ce", "#c9a24a", "#292f33", "#1a1512", "#1f1a17", "#b8913a", "#9a7a32"],
+    pitBoss: ["#202327", "#16181b", "#e6e1ce", "#6e1f2a", "#202327", "#1a1512", "#1f1a17", "#b8913a", "#4e141d"],
+    security: ["#0d0d10", "#060608", "#e6e1ce", "#0b0b0c", "#0d0d10", "#1a1512", "#1f1a17", "#b8913a", "#050506"],
+    waiter: ["#1d1a1c", "#141213", "#e6e1ce", null, "#1d1a1c", "#1a1512", "#1f1a17", "#b8913a", null] };
   OUTFITS.poker = jacketed(C("#292f33"), C("#e6e1ce"), C("#c9a24a"));
   OUTFITS.pitBoss = jacketed(C("#202327"), C("#e6e1ce"), C("#6e1f2a"));
   OUTFITS.security = jacketed(C("#0d0d10"), C("#e6e1ce"), C("#0b0b0c"));
-  OUTFITS.waiter = jacketed(C("#1d1a1c"), C("#e6e1ce"), null, C("#e6e1ce"), C("#dcd6c4"), false);
+  OUTFITS.waiter = jacketed(C("#1d1a1c"), C("#e6e1ce"), null, C("#e6e1ce"), C("#dcd6c4"));
   // The Arcade staff's short sleeves: the uniform's red down the upper arm to one of its rings (square to its length
   // every 0.025, so the cut runs cleanly across it), finished with gold piping; and the coat itself, one piece all
   // round the upper body down to the vest's hem, with trousers to match.
@@ -220,14 +226,15 @@
     made.outline = NO_OUTLINE; made.characterPart = true; belts.set(key, made); return made; };
   // A suit's tie, modelled on the old box torso's front (its knot at the collar, its blade ending in a point at the
   // bottom of the chest) and wrapped on like a vest. Cached by suit.
-  const ties = [];
-  const tie = (k) => ties[k] || (ties[k] = (() => { const P = SUITS[k], z = 0.312, d = 0.012, at = (g) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
+  // (`k` a B.C.A. suit's number, or the name of one of the Ember Den's JACKETS)
+  const ties = {}, palette = (k) => typeof k === "number" ? SUITS[k] : JACKETS[k];
+  const tie = (k) => ties[k] || (ties[k] = (() => { const P = palette(k), z = 0.312, d = 0.012, at = (g) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
     return M().merge(at(M().prism([[-0.04, 1.0], [0.04, 1.0], [0.06, 1.065], [-0.06, 1.065]], d * 1.4, P[8])), at(M().prism([[0, 0.66], [0.066, 0.72], [0.038, 1.0], [-0.038, 1.0], [-0.066, 0.72]], d, P[3]))); })());
   // A suit's front, as a sports jacket's: the shirt in the V from the collar down to the button, a notched lapel each
   // side faced a shade lighter than the jacket (crossing a little over the middle where they meet at the button), and
   // the button; modelled on the old box torso's front and wrapped on. Cached by suit.
-  const fronts = [];
-  const front = (k) => fronts[k] || (fronts[k] = (() => { const P = SUITS[k], at = (g, z) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
+  const fronts = {};
+  const front = (k) => fronts[k] || (fronts[k] = (() => { const P = palette(k), at = (g, z) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
     const side = (pts, s) => s > 0 ? pts : pts.map(([x, y]) => [-x, y]).reverse(), parts = [at(M().prism([[0, 0.62], [0.19, 1.1], [-0.19, 1.1]], 0.006, P[2]), 0.303)];
     const facing = "#" + [1, 3, 5].map((n) => Math.round(parseInt(P[0].slice(n, n + 2), 16) * 0.86 + 255 * 0.14).toString(16).padStart(2, "0")).join("");
     for (const s of [1, -1]) parts.push(at(M().prism(side([[-0.02, 0.6], [0.09, 0.6], [0.3, 0.93], [0.235, 0.965], [0.16, 1.02]], s), 0.012, facing), s > 0 ? 0.318 : 0.322),
@@ -330,6 +337,7 @@
     lab: (r, form, add) => { const v = visor(); add(r.head, v.glass); add(r.head, v.frame); add(r.abdomen, wrap(form, zipper(), { drape: false, edge: FINE })); add(r.abdomen, wrap(form, labKit(), LABKIT)); }
   };
   SUITS.forEach((P, k) => { PIECES["suit" + k] = (r, form, add) => { add(r.abdomen, wrap(form, front(k), { edge: FINE })); add(r.abdomen, wrap(form, tie(k), { edge: FINE })); }; });
+  for (const k of Object.keys(JACKETS)) PIECES[k] = (r, form, add) => { add(r.abdomen, wrap(form, front(k), { edge: FINE })); if (JACKETS[k][3]) add(r.abdomen, wrap(form, tie(k), { edge: FINE })); };
   PIECES.staff = (r, form, add) => add(r.abdomen, belt(form, { y: 0.03, back: 0.03, h: 0.035, off: 0.006, color: "#f2b63e", buckle: false }));
   const parse = (key) => { const t = key.indexOf("~"), base = t < 0 ? key : key.slice(0, t), c = base.indexOf(":");
     return { form: c < 0 ? base : base.slice(0, c), outfit: c < 0 ? "" : base.slice(c + 1), side: t < 0 ? "" : key.slice(t + 1) }; };
