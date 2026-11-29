@@ -12443,15 +12443,15 @@ body[data-raid-mirror] #overlay {
 .poker-emote-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 290px; padding: 8px; box-sizing: border-box; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); box-shadow: 0 12px 34px #0009; }
 #poker .poker-emote-menu button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 9px; font-size: 11px; text-align: left; background: var(--pk-surface); }
 .poker-emote-glyph { font-size: 20px; line-height: 1; }
-/* The status strip is one row of fixed places at a fixed height, so nothing coming, going or growing in it moves what
-   is under it: the chair view's button, the connection line (which may wrap to two lines), Reconnect, the phone's Emote
+/* The status strip is one row of fixed places at a fixed height (the row never grows round its words: a connection
+   line too long for its place scrolls there), so nothing coming, going or growing in it moves what is under it: the chair view's button, the connection line (which may wrap to two lines), Reconnect, the phone's Emote
    button, then the timer last, at the right edge, sized for its longest text and kept in place while it has none. */
-.poker-status-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto var(--pk-timer, 14em); align-items: center; gap: 0 12px; height: 44px; box-sizing: border-box; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); padding: 10px 12px; margin-top: 16px; color: var(--pk-muted); font-size: 11px; }
+.poker-status-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto var(--pk-timer, 14em); grid-template-rows: minmax(0, 1fr); align-items: center; gap: 0 12px; height: 44px; box-sizing: border-box; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); padding: 10px 12px; margin-top: 16px; color: var(--pk-muted); font-size: 11px; }
 /* All in the one row: Reconnect and Emote come after the timer in the markup but stand before it, and auto-placement
    would start a second row for them. */
 .poker-status-strip > * { grid-row: 1; }
 .poker-status-strip [data-poker="chair-view"] { grid-column: 1; }
-.poker-status-strip .poker-connection { grid-column: 2; overflow-wrap: anywhere; line-height: 1.25; }
+.poker-status-strip .poker-connection { grid-column: 2; max-height: 100%; overflow-y: auto; overflow-wrap: anywhere; line-height: 1.25; }
 .poker-status-strip [data-poker="reconnect"] { grid-column: 3; }
 .poker-status-strip .poker-emote-button { grid-column: 4; }
 .poker-connection::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--pk-accent); margin-right: 7px; }
@@ -12468,7 +12468,7 @@ body[data-raid-mirror] #overlay {
    result under it. */
 .poker-center { position: absolute; left: 23%; right: 23%; top: 17%; bottom: 17%; display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr); justify-items: center; pointer-events: none; z-index: 1; }
 .poker-pot-area { align-self: end; display: flex; flex-direction: column; align-items: center; }
-.poker-felt-foot { align-self: stretch; justify-self: stretch; min-height: 0; display: flex; flex-direction: column; align-items: center; }
+.poker-felt-foot { align-self: start; justify-self: stretch; display: flex; flex-direction: column; align-items: center; }
 /* The dealer stands above the table at the far rail, between the two far seats, its bust a few pixels behind the rail;
    the bust is the arena's middle, and the label hangs to its right where there is room for it. */
 .poker-dealer { --bust: 40px; --face: 48px; position: absolute; left: 50%; bottom: calc(100% - 8px); z-index: 1; margin-left: calc(var(--bust) / -2); display: flex; align-items: center; gap: 7px; color: var(--pk-bright); font-size: 8px; letter-spacing: 0.15em; }
@@ -12573,11 +12573,8 @@ body[data-raid-mirror] #overlay {
 .poker-seat[data-position="0"] .poker-bet, .poker-seat[data-position="1"] .poker-bet, .poker-seat[data-position="8"] .poker-bet { top: auto; bottom: calc(100% + 6px); }
 .poker-seat[data-position="2"] .poker-bet { left: calc(100% + 5px); top: 22px; transform: none; }
 .poker-seat[data-position="7"] .poker-bet { left: auto; right: calc(100% + 5px); top: 22px; transform: none; }
-/* The hand's result stands on the felt under the street, in the row the board leaves free, so it pushes nothing. It
-   never runs past that row: a long result (a split among many seats, side pots, long names, enlarged text) scrolls
-   inside it, by wheel, touch or keyboard, and takes the pointer the centre otherwise lets through to the seats. */
-.poker-result { flex: 0 1 auto; min-height: 0; max-width: 100%; box-sizing: border-box; padding: 5px 10px; margin: 6px 0 0; border: 1px solid var(--pk-line); border-radius: 9px; background: linear-gradient(var(--pk-soft), var(--pk-soft)), var(--pk-deepGlass); color: var(--pk-bright); font-size: 12px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; scrollbar-width: thin; }
-.poker-result:focus-visible { outline: 2px solid var(--pk-accent); outline-offset: 1px; }
+/* The hand's result stands on the felt under the street, in the row the board leaves free, so it pushes nothing. */
+.poker-result { max-width: 100%; box-sizing: border-box; padding: 5px 10px; margin: 6px 0 0; border: 1px solid var(--pk-line); border-radius: 9px; background: linear-gradient(var(--pk-soft), var(--pk-soft)), var(--pk-deepGlass); color: var(--pk-bright); font-size: 12px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
 /* The dock keeps one height: beside the private hand, the decision column is three fixed rows, the turn line, a slot
    shared by the turn's help and any notice, and the action row, where the betting buttons and the table setup take
    turns in the same place. */
@@ -12592,9 +12589,9 @@ body[data-raid-mirror] #overlay {
 .poker-private p { margin: 8px 0 3px; font-size: 13px; color: var(--pk-bright); }
 .poker-private small { display: block; color: var(--pk-muted); font-size: 11px; line-height: 1.4; }
 .poker-decision { min-width: 0; display: grid; grid-template-areas: "turn" "slot" "act"; grid-template-rows: auto var(--pk-slot) var(--pk-act); row-gap: 6px; }
-/* The turn line keeps two lines' room whatever it says, its words at the foot over the help: a long name wraps inside
-   it, and anything longer still (enlarged text) scrolls there rather than moving the rows under it. */
-.poker-turn { grid-area: turn; display: flex; align-items: safe flex-end; height: calc(2em * 1.3); box-sizing: border-box; overflow-y: auto; overflow-wrap: anywhere; margin: 0; font-size: 17px; line-height: 1.3; font-weight: 650; color: var(--pk-text); }
+/* The turn line keeps two lines' room whatever it says: a long name wraps inside it, and anything longer still
+   (enlarged text) scrolls there rather than moving the rows under it. */
+.poker-turn { grid-area: turn; height: calc(2em * 1.3); box-sizing: border-box; overflow-y: auto; overflow-wrap: anywhere; margin: 0; font-size: 17px; line-height: 1.3; font-weight: 650; color: var(--pk-text); }
 .poker-turn.is-yours { color: var(--pk-bright); }
 .poker-turn-help { grid-area: slot; margin: 0; color: var(--pk-muted); font-size: 11px; line-height: 1.5; }
 .poker-decision > [data-poker="controls"], .poker-decision > .poker-setup { grid-area: act; align-self: center; min-width: 0; }
@@ -15658,9 +15655,6 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
   .poker-seat .poker-seat-emote { left:calc(50% - 13px);top:0; }
   .poker-seat-clock { left:-3px;top:-8px;padding:2px 4px;font-size:8.5px; }
   .poker-seat .poker-stack { font-size:10px; }
-  /* A name keeps a fixed two-line box at a smaller size, so a plaque's height never depends on its name: a long one
-     wraps inside it and, if it still does not fit, scrolls there (the seat's label carries it whole). */
-  .poker-seat .poker-player { font-size:8.5px;line-height:1.2;height:2.4em;min-height:0;overflow-y:auto;overflow-wrap:anywhere;scrollbar-width:none; }
   .poker-center { left:18%;right:18%; }
   .poker-arena .poker-dealer { --bust:21px;--face:24px;bottom:calc(100% - 4px); }
   .poker-pot { margin:2px 0; }
@@ -15687,7 +15681,7 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
      private hand fills its row rather than growing round its words. */
   .poker-private { align-self:stretch;min-height:0; }
   .poker-private small { min-height:2.8em; }
-  .poker-dock .poker-turn { font-size:13px;margin:0;height:auto;align-self:stretch;align-items:safe center;justify-content:flex-end;text-align:end; }
+  .poker-dock .poker-turn { font-size:13px;margin:0;height:auto;align-self:stretch;text-align:end; }
   .poker-dock .poker-sizing,.poker-dock .poker-bet-help,.poker-dock [data-poker="raise"],.poker-focus .poker-rail { display:none; }
   .poker-phone-tools { display:flex;gap:4px; }
   #poker .poker-phone-tools button { flex:1;min-width:0;font-size:11px;padding:4px; }
@@ -15722,13 +15716,7 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
   .poker-table-head { grid-column: 1 / -1; }
   .poker-status-strip { grid-area: 2 / 2; }
   .poker-table-layout, .poker-play { display: contents; }
-  /* The margins keep only what the dealer above and the near seat below reach past the felt, so the table takes the
-     rest of the height; its middle sits between the far seats' feet and the near seats' heads, the pot at its top and
-     the board under it, so the felt's foot gets what is left for the hand's result. */
-  .poker-arena { grid-area: 2 / 1 / 4 / 2; height: clamp(150px, calc(100dvh - 160px), 230px); margin: 28px 0 22px; }
-  .poker-center { top: 17%; bottom: 25%; grid-template-rows: auto auto minmax(0,1fr); }
-  .poker-felt-foot { position: relative; }
-  .poker-felt-foot .poker-result { position: absolute; top: 0; left: 0; right: 0; max-height: 100%; width: fit-content; margin: 0 auto; padding: 2px 6px; }
+  .poker-arena { grid-area: 2 / 1 / 4 / 2; height: clamp(150px, calc(100dvh - 210px), 230px); margin: 46px 0; }
   .poker-dock { grid-area: 3 / 2; align-self: start; position: static; margin-top: 6px; }
   .poker-seat .poker-face { width: 22px; height: 22px; }
   .poker-seat .poker-player { font-size: 9px; }
