@@ -1013,7 +1013,7 @@
         if (!table.playing) {
           const occupied = table.snapshot().seats.filter(Boolean).length;
           BL.pokerCarry.addBots(table, selected, Math.max(0, 4 - occupied));
-          for (const p of table.snapshot().seats) if (p?.bot && p.stack === 0) table.refill(p.id);
+          BL.pokerCarry.refillBots(table);
           table.refill(HERO); table.start();
         }
         sit(table.snapshot().seats.findIndex(p => p?.id === HERO)); setView(true);
@@ -1898,7 +1898,7 @@
             const hero = s.seats.find(p => p?.id === HERO);
             if (hero && hero.stack === 0 && !pendingStand) session.autoDeal[i] = false;
             else {
-              for (const p of s.seats) if (p?.bot && p.stack === 0) t.refill(p.id);
+              BL.pokerCarry.refillBots(t);
               if (t.snapshot().seats.filter(p => p && p.stack > 0).length >= 2) t.start();
               // Too few at a table of computer opponents (a guest asked to move): it waits for players, dealing on.
               else if (!humanAt[i]) nextHand[i] = 5;

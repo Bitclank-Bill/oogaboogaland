@@ -425,6 +425,24 @@
     for (let s = 0; s < SEAT_COUNT; s++) sit(s);
     return added;
   };
+  // Every busted computer opponent refilled, between hands. A table too near pokerRules.TABLE_MAX for a full refill
+  // first has its richest computer opponent cash out: it stands and sits straight back down with a fresh buy-in, so a
+  // table of them deals on for good and a player's winnings stay whole.
+  const refillBots = table => {
+    const R = BL.pokerRules;
+    for (const p of table.snapshot().seats) {
+      if (!p || !p.bot || p.stack > 0) continue;
+      const seats = table.snapshot().seats;
+      let total = 0, rich = -1;
+      for (let s = 0; s < seats.length; s++) {
+        const q = seats[s]; if (!q) continue;
+        total += q.stack;
+        if (q.bot && q.stack > R.BUY_IN && (rich < 0 || q.stack > seats[rich].stack)) rich = s;
+      }
+      if (R.TABLE_MAX - total < R.BUY_IN && rich >= 0) { const r = seats[rich]; table.leave(r.id); table.join(r.id, r.name, true, rich, r.style); }
+      table.refill(p.id);
+    }
+  };
   // Ask Ooga To Move at a practice table: whether the request can wait for the seat (a bot sits there), and whether
   // it has to wait for the hand to end first (the rules empty no seat during a hand).
   const isBot = (table, seat) => { const p = table.snapshot().seats[seat]; return !!p && p.bot; };
@@ -438,7 +456,7 @@
   };
 
   BL.pokerCarry = Object.freeze({
-    NPC_MAX, NPC_COUNTS, npcSeats, botId, preseat, addBots, isBot, mustWait, freeSeat,
+    NPC_MAX, NPC_COUNTS, npcSeats, botId, preseat, addBots, refillBots, isBot, mustWait, freeSeat,
     LIFT_TIME, GRIP_AT, HOIST_FROM, WIND_TIME, RELEASE_TIME, RELEASE_AT, LEG_SHARE, HANDS, LIE_DEPTH, MIDDLE,
     STAND_ARMS, SIT_ARMS, SIT_LEGS, HOLD_HEAD, CARRIED_ARMS, CARRIED_LEGS, CARRIED_HEAD, CARRY_SPEED, CARRY_SPEED_SHARE, BOB,
     FIXED, MAX_SUBSTEPS, GRAVITY, SPEED_MIN, SPEED_MAX, MAX_THROW, REMOVE_DIST, TUMBLE, BODY_CLEAR,

@@ -41987,7 +41987,8 @@ const pokerChecks = (BL) => {
   record("poker privacy: spectator and other-seat snapshots hide hole cards and snapshot mutation cannot alter play", publicView.seats.every(s => s.cards.every(c => c === null)) && table.snapshot("p0").seats[0].cards.every(c => Number.isInteger(c) && c >= 0) && own.seats.slice(1).every(s => s.cards.every(c => c === null)) && table.snapshot().seats[0].stack > 1 && !("deck" in publicView));
   let conservation = true, hiddenFolded = true, bounded = true, finished = 0;
   for (let h = 0; h < 300; h++) {
-    if (h) { for (let i = 0; i < Q.SEATS; i++) table.refill("p" + i); table.start(); }
+    // Busted computer seats refill as the room does, inside the table's limit (pokerRules.TABLE_MAX).
+    if (h) { BL.pokerCarry.refillBots(table); table.start(); }
     let s = table.snapshot(), total = s.pot + s.seats.reduce((n, p) => n + p.stack, 0), steps = 0;
     while (table.playing && steps++ < 1000) {
       const id = s.seats[s.turn].id, l = table.snapshot(id).legal;
@@ -52247,9 +52248,10 @@ const pokerChipChecks = (BL) => {
       fn(v, comp); if (valueOf(comp) !== v || comp.some(n => n < 0 || !Number.isInteger(n))) exact = false;
       if (v <= C.TOTAL) { const low = comp[0] + comp[1] + comp[2] + comp[3]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
     }
-    const cap = (SEATS + C.POTS) * spreadLow + SEATS * greedyLow + C.TOTAL / 500 + 48;
-    record("poker chips: every amount composes exactly in 1, 5, 25, 100 and 500, and the pool's cap is worked out from them and 9,000 chips",
-      exact && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.CAP === cap && C.MAX_TOTAL > 100000, JSON.stringify({ exact, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL }));
+    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + C.TOTAL / 500, C.BUCKETS * greedyLow + R.TABLE_MAX / 500) + 48;
+    const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0";
+    record("poker chips: every amount composes exactly in 1, 5, 25, 100 and 500 (ivory, red, green, charcoal, purple), and the pool's cap is worked out from them and the rules' table limit",
+      exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.CAP === cap && C.MAX_TOTAL >= R.TABLE_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.TABLE_MAX }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });
@@ -52362,10 +52364,13 @@ const pokerChipChecks = (BL) => {
     chips.dispose();
   }
   // Rule: every stacking style at every seat keeps every chip inside its zone and wholly on the felt, clear of the rail,
-  // up to all 9,000 chips at the table in one stack, one bet, one pot of eight piles or one winnings pile; nothing
-  // overlaps without lying over it; the higher values stand nearer the middle or on top.
+  // up to a table's limit in one stack and all 9,000 chips in one bet, one pot of eight piles or one winnings pile;
+  // nothing overlaps without lying over it; the higher values stand nearer the middle or on top; each style's columns
+  // are #957's (five stacks, 1/5/25 nearest the player and 100/500 toward the middle; towers of 1+5 and 25+100+500; one
+  // tower), every neighbouring two touching edge to edge, spots included.
   {
-    const bad = [], order = [], amounts = [1, 4, 9, 37, 130, 999, 1000, 1234, 4321, 8999, 9000];
+    const bad = [], order = [], shape = [], amounts = [1, 4, 9, 37, 130, 999, 1000, 1234, 4321, 8999, 9000, 1111, R.TABLE_MAX];
+    const columnsOf = { 0: [[0], [1], [2], [3], [4]], 1: [[0, 1], [2, 3, 4]], 2: [[0, 1, 2, 3, 4]] };
     const { chips } = make(), tb = chips.tables[0];
     for (let style = 0; style < R.STYLES; style++) for (let j = 0; j < SEATS; j++) for (const v of amounts) {
       const s = table([]); s.seats[j] = seat("S" + j, v, { style }); chips.sync(0, s, null, true); tb.settle();
@@ -52374,7 +52379,23 @@ const pokerChipChecks = (BL) => {
       const q = zones.seats[j].stack, fwd = ch => (ch.x - q.x) * Math.sin(q.yaw) + (ch.z - q.z) * Math.cos(q.yaw);
       for (const a of got.list) for (const b of got.list) if (a.den < b.den && !(fwd(b) >= fwd(a) - 1e-6 || b.y > a.y)) { order.push({ style, j, v }); break; }
       if (tb.value(j) !== v) bad.push({ style, j, v, value: tb.value(j) });
+      // The columns: chips of the colours that share one stand on one spot, and every two spots touch or stand apart.
+      if (v === 1111 || v === 9000) {
+        const spot = {}, side = ch => (ch.x - q.x) * Math.cos(q.yaw) - (ch.z - q.z) * Math.sin(q.yaw);
+        for (const ch of got.list) if (ch.sorted) (spot[ch.den] ||= new Set()).add(side(ch).toFixed(4) + "," + fwd(ch).toFixed(4));
+        const groups = columnsOf[style].map(g => g.filter(d => spot[d]));
+        const at = groups.filter(g => g.length).map(g => { const k = [...new Set(g.flatMap(d => [...spot[d]]))]; return k.length === 1 ? k[0].split(",").map(Number) : null; });
+        if (at.some(a => !a)) shape.push({ style, j, v, spot: Object.fromEntries(Object.entries(spot).map(([d, k]) => [d, [...k]])) });
+        else for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length; b++) {
+          const gap = Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]) - 2 * C.OUTER_R;
+          if (gap < -1e-4) shape.push({ style, j, v, gap });
+        }
+        // Five stacks: 1, 5 and 25 in the row by the player, 100 and 500 nested in front of them, all touching.
+        if (style === 0 && at.length === 5 && !(Math.abs(at[0][1] - at[2][1]) < 1e-3 && at[3][1] > at[0][1] + 0.05 && [[0, 1], [1, 2], [0, 3], [1, 3], [1, 4], [2, 4], [3, 4]].every(([a, b]) => Math.abs(Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]) - 2 * C.OUTER_R) < 1e-3))) shape.push({ style, j, v, at });
+        if (style === 1 && at.length === 2 && Math.abs(Math.hypot(at[0][0] - at[1][0], at[0][1] - at[1][1]) - 2 * C.OUTER_R) > 1e-3) shape.push({ style, j, v, at });
+      }
     }
+    for (let style = 0; style < R.STYLES; style++) for (let j = 0; j < SEATS; j++) if (C.FOOTPRINTS[style].hw > zones.seats[j].stack.hw + 1e-9 || C.FOOTPRINTS[style].hd > zones.seats[j].stack.hd + 1e-9) shape.push({ footprint: style, j });
     // The biggest bet, pot and winnings pile at every seat.
     for (let j = 0; j < SEATS; j++) {
       const s = table([]); s.seats[j] = seat("S" + j, 0, { roundBet: 9000, totalBet: 9000 }); chips.sync(0, s, null, true); tb.settle();
@@ -52395,8 +52416,8 @@ const pokerChipChecks = (BL) => {
       const got = placed(tb); if (got.bad.length || tb.potN < 7) bad.push({ pots: tb.potN, bad: got.bad.slice(0, 3) });
       if (audit(tb, s)) bad.push({ pots: audit(tb, s) });
     }
-    record("poker chips: in every stacking style at every seat, up to all 9,000 chips, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, and higher values stand nearer the middle or on top",
-      !bad.length && !order.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4) }));
+    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, higher values stand nearer the middle or on top, and each style's columns are #957's, touching edge to edge",
+      !bad.length && !order.length && !shape.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4), shape: shape.slice(0, 4) }));
     chips.dispose();
   }
   // Rule: hands played by the rules, with all-ins, refills, folds and a stacking style changed mid-hand, never let the
@@ -52412,7 +52433,7 @@ const pokerChipChecks = (BL) => {
     let roll = 7;
     const dice = k => { roll = (roll * 1103515245 + 12345) & 0x7fffffff; return roll % k; };
     for (let hand = 0; hand < 60 && steps.length < 3; hand++) {
-      for (const p of t.snapshot().seats) if (p && p.stack === 0) t.refill(p.id);
+      BL.pokerCarry.refillBots(t);
       // Past the 9,000 the pool was sized for: refills on top of a big winner's stack.
       if (hand === 30) for (const p of t.snapshot().seats) if (p && p.stack < 1000) t.refill(p.id);
       try { t.start(); } catch { continue; }
@@ -52436,14 +52457,75 @@ const pokerChipChecks = (BL) => {
       !steps.length && hands > 40 && peak <= C.CAP && kept && sortedThrough, JSON.stringify({ steps: steps.slice(0, 3), hands, peak, cap: C.CAP, kept, dense, sortedThrough }));
     chips.dispose();
   }
+  // Regression: a seat left or refilled during the hand's end's hold (SETTLE_HOLD) ends the hold on the newest
+  // snapshot's stacks, never its old stack put back; the chips add up throughout.
+  {
+    const { chips } = make(), tb = chips.tables[0], steps = [];
+    let was = null;
+    const go = (next, frames) => { chips.sync(0, next, was, false); was = next; const e = audit(tb, next); if (e) steps.push(e); for (let f = 0; f < frames; f++) { chips.update(1 / 30); const e2 = audit(tb, next); if (e2) steps.push(e2); } };
+    const s0 = table([seat("A", 900, { roundBet: 100, totalBet: 100 }), seat("B", 900, { roundBet: 100, totalBet: 100 }), seat("C", 0, { inHand: false })], { phase: "river", hand: 3 });
+    go(s0, 30);
+    const end = JSON.parse(JSON.stringify(s0)); end.phase = "showdown";
+    end.result = { revealed: true, names: [], awards: [200, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 200, winners: [0], refund: false }] };
+    end.seats[0].stack = 1100; for (const p of end.seats) if (p) p.roundBet = p.totalBet = 0;
+    go(end, 3);
+    const held = tb.stagePending;
+    // During the hold: the winner leaves with the pot, B refills nothing (it is funded) and C refills to a buy-in.
+    const later = JSON.parse(JSON.stringify(end)); later.version = 9; later.seats[0] = null; later.seats[2].stack = 1000;
+    go(later, 90);
+    const after = !tb.stagePending && tb.value(0) === 0 && tb.value(1) === 900 && tb.value(2) === 1000 && tb.value(C.POT) === 0;
+    record("poker chips: a seat left or refilled while a hand's end is held ends the hold on the newest snapshot's stacks, and the chips add up throughout",
+      held && after && !steps.length, JSON.stringify({ held, after, values: [0, 1, 2, C.POT].map(b => tb.value(b)), steps: steps.slice(0, 3) }));
+    chips.dispose();
+  }
+  // Regression: a practice table's busted computer opponents refill hand after hand without the table ever passing the
+  // rules' TABLE_MAX (the richest cashes out and sits back down fresh when a refill would not fit), the table keeps
+  // dealing, nothing a refill or join adds goes past the limit, a checkpoint past it is refused, and the chips never
+  // throw and always add up.
+  {
+    const { chips } = make(), tb = chips.tables[0], steps = [];
+    const t = R.create();
+    for (let j = 0; j < SEATS; j++) t.join("B" + j, "Bot " + j, true, j);
+    let was = null, busts = 0, hands = 0, peak = 0, thrown = "", stalled = 0;
+    const totalNow = () => t.snapshot().seats.reduce((n, p) => n + (p ? p.stack + p.totalBet : 0), 0);
+    let roll = 11;
+    const dice = k => { roll = (roll * 1103515245 + 12345) & 0x7fffffff; return roll % k; };
+    try {
+      for (let hand = 0; hand < 500 && steps.length < 3; hand++) {
+        for (const p of t.snapshot().seats) if (p && p.bot && p.stack === 0) busts++;
+        BL.pokerCarry.refillBots(t);
+        peak = Math.max(peak, totalNow());
+        if (t.snapshot().seats.filter(p => p && p.stack > 0).length < 2) { stalled++; continue; }
+        t.start(); hands++;
+        const look = () => { const s = t.snapshot(); chips.sync(0, s, was, true); was = s; const e = audit(tb, s); if (e) steps.push(e); peak = Math.max(peak, totalNow()); };
+        look();
+        while (t.playing) {
+          const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal;
+          // Mostly all in, so seats bust often.
+          if (l.canRaise && dice(3)) t.act(p.id, "raise", l.max); else t.act(p.id, l.check ? "check" : "call");
+          look();
+        }
+        chips.update(1 / 30);
+      }
+    } catch (error) { thrown = error.message; }
+    // A human winner far ahead: nothing refills past the limit, a join adds only the room left, a checkpoint past it fails.
+    const u = R.createSealed({ seats: [{ id: "h", name: "H", stack: R.TABLE_MAX - 300 }, { id: "b", name: "B", stack: 0 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 });
+    u.refill("b"); const refilled = u.snapshot().seats[1].stack; u.join("c", "C", true, 2); const joined = u.snapshot().seats[2].stack;
+    let refused = false;
+    try { R.createSealed({ seats: [{ id: "h", name: "H", stack: R.TABLE_MAX }, { id: "b", name: "B", stack: 1 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 }); } catch { refused = true; }
+    record("poker chips: hundreds of busts at a practice table refill without passing the table limit, it keeps dealing, the chips never throw and always add up, and joins, refills and checkpoints keep within the limit",
+      !thrown && !steps.length && busts > 300 && hands === 500 && !stalled && peak <= R.TABLE_MAX && refilled === 300 && joined === 0 && refused,
+      JSON.stringify({ thrown, steps: steps.slice(0, 3), busts, hands, stalled, peak, limit: R.TABLE_MAX, refilled, joined, refused }));
+    chips.dispose();
+  }
   // Rule: a seat's stacking style is a validated seat field: kept from the join, changed by `restyle`, carried in the
   // snapshot and the checkpoint, and anything that is not a style takes the seat's hashed style.
   {
-    const t = R.create(); t.join("a", "Ann", false, 0, 2); t.join("b", "Bot 2", true, 1); t.join("c", "Cy", false, 2, 9);
-    const s = t.snapshot(); t.restyle("a", 3); const after = t.snapshot().seats[0].style;
+    const t = R.create(); t.join("a", "Ann", false, 0, 2); t.join("b", "Bot 2", true, 1); t.join("c", "Cy", false, 2, 3);
+    const s = t.snapshot(); t.restyle("a", 1); t.restyle("a", 3); const after = t.snapshot().seats[0].style;
     const sealed = R.createSealed({ seats: [{ id: "a", name: "Ann", style: 1, stack: 500 }, { id: "b", name: "Bo", style: "x", stack: 500 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 });
     const cp = sealed.checkpoint();
-    const ok = s.seats[0].style === 2 && s.seats[1].style === R.chipStyle(undefined, "b", "Bot 2") && s.seats[2].style === R.chipStyle(9, "c", "Cy") && after === 3 &&
+    const ok = R.STYLES === 3 && s.seats[0].style === 2 && s.seats[1].style === R.chipStyle(undefined, "b", "Bot 2") && s.seats[2].style === R.chipStyle(undefined, "c", "Cy") && after === 1 &&
       [0, 1, 2].every(j => Number.isInteger(s.seats[j].style) && s.seats[j].style >= 0 && s.seats[j].style < R.STYLES) &&
       cp.seats[0].style === 1 && cp.seats[1].style === R.chipStyle(undefined, "b", "Bo") && R.chipStyle(-1, "x", "y") === R.chipStyle(null, "x", "y");
     // The table panel's picker offers every style, by name, in order.

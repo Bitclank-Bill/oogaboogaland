@@ -13,17 +13,21 @@
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene, P = BL.pokerModels, R = BL.pokerRules;
-  // White 1, red 5, green 25, black 100, purple 500: each a body in its colour with six edge spots and a raised inlay.
+  // The mockup's chips (#957): ivory 1, red 5, green 25, charcoal 100, purple 500, each a body in its colour with six
+  // edge spots and a raised inlay.
   const DENOMS = Object.freeze([1, 5, 25, 100, 500]), N = DENOMS.length, TOP = DENOMS[N - 1];
-  const COLORS = ["#ece6d8", "#b3302c", "#2f7a49", "#232121", "#5d3b8f"], SPOTS = ["#3a5ea8", "#f1eadc", "#f1eadc", "#e3bd52", "#f1eadc"];
+  const COLORS = Object.freeze(["#e7dfca", "#b83939", "#278d68", "#252b32", "#7547a0"]), SPOTS = ["#3a5ea8", "#f1eadc", "#f1eadc", "#e3bd52", "#f1eadc"];
   const INLAY = ["#d9d1bf", "#e9dfcb", "#e9dfcb", "#cfc6b3", "#e9dfcb"];
   // A chip is CHIP_R round and CHIP_H thick (the room's chip at CARD_K). Every chip lies GAP over whatever it rests on
   // (the felt, or the chip under it), so no two faces share a plane and nothing flickers (#956).
   const CHIP_R = P.CHIP_R, CHIP_H = 0.055 * P.CARD_K, GAP = 0.0008, FELT = P.FELT_Y + 0.0015, STEP = CHIP_H + GAP;
+  // The edge spots stand SPOT_OUT proud of the rim and SPOT_D deep, so a chip drawn is OUTER_R round: neighbouring
+  // columns stand 2 * OUTER_R apart, touching, spot to spot, whichever way they are turned, and never into each other.
+  const SPOT_OUT = 0.0012, SPOT_D = 0.003, OUTER_R = CHIP_R + SPOT_OUT + SPOT_D / 2;
   const SEATS = R.SEATS, POTS = SEATS - 1, BET = SEATS, POT = SEATS * 2, BUCKETS = POT + POTS;
-  // The table total the pool is sized for: nine buy-ins. Stacks and pots look generous (`spread`: a few of each colour,
-  // the rest in the top chip); a bet is the fewest chips (`greedy`). Past TOTAL a table goes `dense` (every bucket the
-  // fewest chips), which the same pool holds up to MAX_TOTAL.
+  // Up to TOTAL (nine buy-ins) stacks and pots look generous (`spread`: a few of each colour, the rest in the top
+  // chip); a bet is the fewest chips (`greedy`). Past TOTAL a table goes `dense` (every bucket the fewest chips), which
+  // the pool holds up to MAX_TOTAL, at least the rules' TABLE_MAX, the most chips a table can hold.
   const TOTAL = R.SEATS * R.BUY_IN, SPREAD = [0, 8, 8, 6];
   const spread = (v, out) => {
     let r = v;
@@ -45,28 +49,33 @@
   // The most chips below the top colour either composition ever gives, worked out once over every amount to TOTAL.
   const lowMax = fn => { const c = new Int32Array(N); let most = 0; for (let v = 0; v <= TOTAL; v++) { fn(v, c); let n = 0; for (let d = 0; d < N - 1; d++) n += c[d]; if (n > most) most = n; } return most; };
   const SPREAD_LOW = lowMax(spread), GREEDY_LOW = lowMax(greedy);
-  // The pool: nine stacks and eight pots spread, nine bets greedy, every top chip at the table, and SPARE for chips
-  // still shrinking away. Dense, every bucket greedy, the same chips hold MAX_TOTAL.
+  // The pool, the larger of two cases, each with SPARE for chips still shrinking away: up to TOTAL, nine stacks and
+  // eight pots spread, nine bets greedy and every top chip at the table; dense, every bucket greedy and the top chips of
+  // TABLE_MAX. MAX_TOTAL is what the pool holds dense.
   const SPARE = 48;
-  const CAP = SEATS * SPREAD_LOW + POTS * SPREAD_LOW + SEATS * GREEDY_LOW + TOTAL / TOP + SPARE;
+  const CAP = Math.max(SEATS * SPREAD_LOW + POTS * SPREAD_LOW + SEATS * GREEDY_LOW + TOTAL / TOP, BUCKETS * GREEDY_LOW + Math.ceil(R.TABLE_MAX / TOP)) + SPARE;
   const MAX_TOTAL = (CAP - SPARE - BUCKETS * GREEDY_LOW) * TOP;
+  if (MAX_TOTAL < R.TABLE_MAX) throw new Error("Poker chips: the pool must hold a table's most chips");
   const compose = (b, v, dense, out) => (b >= BET && b < POT || dense ? greedy : spread)(v, out);
 
-  // Stacking styles (pokerRules.STYLES of them), each keeping the value order: higher values nearer the table's middle,
-  // or on top in one stack. The stack zone (0.4 by 0.34 m) holds five columns at most, in a quincunx, so a row of every
-  // colour does not fit: Two rows (a 2 by 2 grid, the 1s under the 5s when all five colours are there), Spread (the
-  // quincunx, a diagonal line of three for three colours), Pyramid (a tight 2 by 2 base with the top colour standing on
-  // it) and Tower (one column, sorted).
-  const STYLE_NAMES = Object.freeze(["Two rows", "Spread", "Pyramid", "Tower"]);
+  // Stacking styles (pokerRules.STYLES of them, #957), every column of one colour, each touching its neighbours (2 *
+  // OUTER_R apart) and the group centred in the seat's stack zone (u along the rail, v toward the middle):
+  // Five stacks (1, 5 and 25 in the row nearest the player, 100 and 500 in the row toward the middle, nested in its
+  // gaps), Two towers (1 under 5, and 25 under 100 under 500, side by side) and One tower (every colour, the lowest at
+  // the bottom). COLUMN[style][d] is colour d's column, TOWER[style][d] the column's lower colours under it.
+  const STYLE_NAMES = Object.freeze(["Five stacks", "Two towers", "One tower"]);
   if (STYLE_NAMES.length !== R.STYLES) throw new Error("Every stacking style needs a name");
-  const Z = P.ZONES;
-  const SU = Z.seats[0].stack.hw - CHIP_R, SV = Z.seats[0].stack.hd - CHIP_R, TIGHT = CHIP_R + 0.0005;
-  // Column spots, in the zone's frame (u along the rail, v toward the middle), by how many colours stand: ROWS[n] and
-  // QUINCUNX[n] list n spots in the order the colours fill them, lowest value first.
-  const spots = list => list.map(row => row.map(([u, v]) => Object.freeze([u * SU, v * SV])));
-  const ROWS = spots([[], [[0, 0]], [[0, -1], [0, 1]], [[-1, -1], [1, -1], [0, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]]]);
-  const QUINCUNX = spots([[], [[0, 0]], [[0, -1], [0, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]]]);
-  const BASE = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => Object.freeze([u * TIGHT, v * TIGHT]));
+  const Z = P.ZONES, OD = 2 * OUTER_R, ROW = Math.sqrt(3) * OUTER_R;
+  const COLUMN = Object.freeze([
+    [[-OD, -ROW / 2], [0, -ROW / 2], [OD, -ROW / 2], [-OUTER_R, ROW / 2], [OUTER_R, ROW / 2]],
+    [[-OUTER_R, 0], [-OUTER_R, 0], [OUTER_R, 0], [OUTER_R, 0], [OUTER_R, 0]],
+    [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+  ].map(style => Object.freeze(style.map(at => Object.freeze(at)))));
+  const TOWER = Object.freeze([
+    [[], [], [], [], []], [[], [0], [], [2], [2, 3]], [[], [0], [0, 1], [0, 1, 2], [0, 1, 2, 3]]
+  ].map(style => Object.freeze(style.map(below => Object.freeze(below)))));
+  // Each style's footprint, half its width along the rail and half its depth: what a seat's stack zone must hold.
+  const FOOTPRINTS = Object.freeze([[3 * OUTER_R, OUTER_R + ROW / 2], [OD, OUTER_R], [OUTER_R, OUTER_R]].map(([hw, hd]) => Object.freeze({ hw, hd })));
 
   // Chip geometry: one cached mesh per colour, so each colour is one draw call. Built at room size; lite (Canvas 2D)
   // drops the spots and uses fewer sides.
@@ -77,7 +86,7 @@
         M.lathe({ segments, profile: [[inR, h], [inR, h + lip], [0, h + lip]], color: INLAY[d] })];
       if (!lite) for (let k = 0; k < 6; k++) {
         const a = k / 6 * Math.PI * 2;
-        parts.push(M.turnedY(M.box({ w: r * 0.26, h: h * 0.8, d: 0.003, color: SPOTS[d], offset: { x: 0, y: h * 0.5, z: r + 0.0012 } }), a));
+        parts.push(M.turnedY(M.box({ w: r * 0.26, h: h * 0.8, d: SPOT_D, color: SPOTS[d], offset: { x: 0, y: h * 0.5, z: r + SPOT_OUT } }), a));
       }
       const geo = M.merge(...parts); geo.castShadow = false;
       return geo;
@@ -192,9 +201,10 @@
     const style = new Uint8Array(SEATS), loose = new Int32Array(SEATS), sortAt = new Float64Array(SEATS), sortGap = new Float32Array(SEATS), sortLast = new Float64Array(SEATS).fill(-1e9);
     const flows = new Int32Array(3 * 96), comp = new Int32Array(N), gotLoose = new Uint8Array(SEATS), pile = new Int16Array(CAP);
     const stageAmount = new Int32Array(BUCKETS), stageAward = new Int32Array(POTS * SEATS), amounts = new Int32Array(BUCKETS);
-    const colCount = new Int32Array(N), colBase = new Int32Array(N), colSeen = new Int32Array(N), colU = new Float32Array(N), colV = new Float32Array(N);
+    const colCount = new Int32Array(N), colSeen = new Int32Array(N);
     let clock = 0, seq = 0, rng = (index + 1) * 0x9e3779b1 >>> 0, potN = 0, dense = false, busy = 0, flowN = 0, used = 0, snapping = false, sweeping = false;
     let stagePending = false, stageAt = 0, stageHand = -1, stagePiles = 0;
+    const stageIds = new Array(SEATS).fill(null);
     // The table's own dice for where a chip lands in a pile: seeded by the table, never Math.random.
     const random = () => { rng = rng + 0x6d2b79f5 >>> 0; let t = rng; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     const count = (b, d) => cnt[b * N + d];
@@ -315,32 +325,18 @@
       qx[c] = x; qy[c] = y; qz[c] = z; qw[c] = w; qa[c] = a; qk[c] = k;
       if (moved && mode[c] === REST && !snapping) fly(c, 0, 0.22, 0);
     };
-    // Seat j's stack: each colour's column at its style's spot, the column's chips by arrival; then its winnings pile.
+    // Seat j's stack: each colour's column at its style's spot, standing on the lower colours sharing its tower, the
+    // column's chips by arrival; then its winnings pile.
     const stackLayout = j => {
-      const q = Z.seats[j].stack, st = style[j], a = first[j], n = size[j];
-      colCount.fill(0); colSeen.fill(0); colBase.fill(0); colU.fill(0); colV.fill(0);
+      const q = Z.seats[j].stack, at = COLUMN[style[j]], under = TOWER[style[j]], a = first[j], n = size[j];
+      colCount.fill(0); colSeen.fill(0);
       for (let i = a; i < a + n; i++) if (sorted[list[i]]) colCount[den[list[i]]]++;
-      let present = 0, high = -1;
-      for (let d = 0; d < N; d++) if (colCount[d]) { present++; high = d; }
-      let slot = 0, below = 0, baseTop = 0;
-      for (let d = 0; d < N; d++) {
-        if (!colCount[d]) continue;
-        if (st === 0) {
-          // Two rows: with all five colours the 1s stand under the 5s.
-          const shared = present > 4, at = shared && slot ? slot - 1 : slot;
-          colU[d] = ROWS[shared ? 4 : present][at][0]; colV[d] = ROWS[shared ? 4 : present][at][1];
-          if (shared && slot === 1) colBase[d] = colCount[0];
-        } else if (st === 1) { colU[d] = QUINCUNX[present][slot][0]; colV[d] = QUINCUNX[present][slot][1]; }
-        else if (st === 2) {
-          if (present > 1 && d !== high) { colU[d] = BASE[slot][0]; colV[d] = BASE[slot][1]; if (colCount[d] > baseTop) baseTop = colCount[d]; }
-        } else colBase[d] = below;
-        below += colCount[d]; slot++;
-      }
-      if (st === 2 && present > 1) colBase[high] = baseTop;
       for (let i = a; i < a + n; i++) {
         const c = list[i]; if (!sorted[c]) continue;
-        const d = den[c], level = colBase[d] + colSeen[d]++;
-        target(c, toX(q, colU[d], colV[d]), FELT + level * STEP, toZ(q, colU[d], colV[d]), pw[c], 0, 0);
+        const d = den[c], below = under[d];
+        let level = colSeen[d]++;
+        for (let k = 0; k < below.length; k++) level += colCount[below[k]];
+        target(c, toX(q, at[d][0], at[d][1]), FELT + level * STEP, toZ(q, at[d][0], at[d][1]), pw[c], 0, 0);
       }
       messy(j, Z.seats[j].sort, 1, 0);
     };
@@ -448,13 +444,25 @@
       if (stagePending && (s.hand !== stageHand || !s.result)) runStage(calm);
       let restyled = false;
       for (let j = 0; j < SEATS; j++) { const st = s.seats[j] ? s.seats[j].style : 0; if (st !== style[j]) { style[j] = st; restyled = true; } }
-      if (stagePending) { if (restyled) layout(); return; }
+      if (stagePending) {
+        // A newer snapshot of the same hand's end: the stage ends on its numbers, and no pile is pushed to a seat whose
+        // player is gone. A seat left, taken or refilled during the hold changes what the felt must add up to, so the
+        // stage runs at once.
+        targets(s, stageAmount);
+        let changed = false, was = 0, now = 0;
+        for (let j = 0; j < SEATS; j++) if ((s.seats[j] ? s.seats[j].id : null) !== stageIds[j]) { changed = true; for (let k = 0; k < POTS; k++) stageAward[k * SEATS + j] = 0; }
+        for (let b = 0; b < BUCKETS; b++) { was += amount[b]; now += stageAmount[b]; }
+        if (changed || was !== now) runStage(calm);
+        else if (restyled) layout();
+        return;
+      }
       const snap = calm || !was;
       if (s.result && !snap && was.hand === s.hand && !was.result) {
         // The hand's end in two beats: the bets swept into the result's pots, then each pot pushed to its winners.
         stagePiles = settleInto(s, amount, amounts, stageAward);
         reconcile(amounts, stagePiles, false);
         targets(s, stageAmount);
+        for (let j = 0; j < SEATS; j++) stageIds[j] = s.seats[j] ? s.seats[j].id : null;
         stagePending = true; stageAt = clock + SETTLE_HOLD; stageHand = s.hand;
         return;
       }
@@ -556,6 +564,6 @@
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
   };
-  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, SPREAD_LOW, GREEDY_LOW, STYLE_NAMES,
+  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, OUTER_R, FOOTPRINTS, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, SPREAD_LOW, GREEDY_LOW, STYLE_NAMES,
     spread, greedy, compose, targets, settleInto, geometry, create });
 })();

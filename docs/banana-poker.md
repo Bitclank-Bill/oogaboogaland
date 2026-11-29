@@ -658,7 +658,10 @@ leaving the room stops it.
   additional amount. A short raise is allowed only when all in. A short all-in
   does not reopen a player's raise rights unless cumulative action faced reaches
   a full raise. No betting into an uncontested dry side pot.
-- Refills are free between hands when below 1,000. Auto deal refills busted bots;
+- Refills are free between hands when below 1,000. A table holds at most 20,000
+  chips (`TABLE_MAX`): a join or refill adds only the room left under it, and
+  winnings are never cut. Auto deal refills busted bots, first cashing out the
+  richest bot (it sits straight back down with 1,000) when a refill would not fit;
   a busted human must choose a refill. Play a practice hand refills the visitor for free.
 - These bananas are disposable play points, separate from the world's donation
   bananas. No purchase, cash value, player transfers, prizes or redemption.
@@ -686,9 +689,9 @@ statistical tests cannot prove a particular hand was honestly shuffled.
 
 | Method | Meaning |
 | --- | --- |
-| `join(id, name, bot, seatIndex)` | Take a free seat between hands; default index selects the first free seat. |
+| `join(id, name, bot, seatIndex)` | Take a free seat between hands with 1,000, or the room left under `TABLE_MAX`; default index selects the first free seat. |
 | `leave(id)` | Stand between hands; rejects mid-hand removal. |
-| `refill(id)` | Free refill below 1,000 between hands. |
+| `refill(id)` | Free refill below 1,000 between hands, within the room left under `TABLE_MAX`. |
 | `start()` | Deal with at least two funded seats; reject overlapping hands. |
 | `act(id, action, amount)` | `fold`, `check`, `call`, or `raise` to a total integer amount. |
 | `snapshot(viewerId)` | Copied public state plus that viewer's cards and legal action. |

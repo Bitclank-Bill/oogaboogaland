@@ -121,7 +121,7 @@
       };
       // The rail's row: the hole cards and the stacks. In front of them: the bet before the cards, the sorting pile before
       // the stacks, and the button in front of both.
-      const cards = at(0.2, -0.22, 0.26, 0.2), stack = at(0.17, 0.3, 0.2, 0.17);
+      const cards = at(0.2, -0.22, 0.26, 0.2), stack = at(0.17, 0.3, 0.24, 0.17);
       const depth = z => (z.x - ex) * nx + (z.z - ez) * nz;
       const front = Math.max(depth(cards) + cards.hd, depth(stack) + stack.hd) + 0.04;
       const bet = at(front + 0.1, -0.16, 0.14, 0.1), sort = at(front + 0.14, 0.2, 0.19, 0.14);

@@ -25,7 +25,9 @@
     out[2] = pot > 0 ? Math.min(8, Math.floor(pot / 1600)) : 0;
     return out;
   };
-  const CHIP_KEY = "ooga-poker-chips";
+  // The chip stacking style's key: the four styles before #957's three were kept under OLD_CHIP_KEY, dropped unread, so
+  // an old choice falls back to the default.
+  const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
   const resultText = s => {
     if (!s.result) return "";
@@ -62,7 +64,7 @@
     // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
     const chipPicks = Array.from(el.querySelectorAll("[data-poker-chips]"));
     let chipStyle = 0;
-    try { const saved = Number(localStorage.getItem(CHIP_KEY)); if (Number.isInteger(saved) && saved >= 0 && saved < R.STYLES) chipStyle = saved; } catch {}
+    try { localStorage.removeItem(OLD_CHIP_KEY); const saved = Number(localStorage.getItem(CHIP_KEY)); if (Number.isInteger(saved) && saved >= 0 && saved < R.STYLES) chipStyle = saved; } catch {}
     const showChips = () => { for (const b of chipPicks) b.setAttribute("aria-pressed", String(Number(b.dataset.pokerChips) === chipStyle)); };
     showChips();
     const history = Array.from({ length: BL.pokerRules.TABLES }, () => []), recorded = new Int32Array(BL.pokerRules.TABLES);
