@@ -38203,6 +38203,34 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     return { notes, looks:new Set(styles).size, pictures:surfaces.size, history,options,seat };
   })()`);
   record("poker HUD: all ten table themes offer Hand history and Options and return to play without placing a wager",!looks.notes.length && looks.looks===10 && looks.pictures===10 && looks.history && looks.options && looks.seat,JSON.stringify(looks));
+  // Watchtower: long table titles ran under the absolutely positioned landscape status strip. Check real names,
+  // including the mode badge, with both an empty practice strip and the longest connection/recovery controls.
+  for (const [width, height] of [[667,375],[844,390],[932,430]]) {
+    await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
+    const header = await b.evaluate(`(() => {
+      const P=BL.scenes.poker.debug.poker, el=document.getElementById("poker"), q=s=>el.querySelector(s), failures=[];
+      const strip=q('.poker-status-strip'), conn=q('[data-poker="connection"]'), timer=q('[data-poker="countdown"]'), reconnect=q('[data-poker="reconnect"]'), emote=strip.querySelector('[data-poker="emote"]');
+      const saved={connection:el.dataset.connection,conn:conn.textContent,timer:timer.textContent,idle:timer.classList.contains('idle'),reconnect:reconnect.hidden,emote:emote.hidden};
+      let cases=0;
+      const inside=(r,b)=>r.left>=b.left-1 && r.right<=b.right+1 && r.top>=b.top-1 && r.bottom<=b.bottom+1;
+      try {
+        for(let i=0;i<10;i++) for(const live of [false,true]) {
+          P.select(i); el.dataset.connection=live?'failed':'practice'; conn.textContent=live?'Connection stopped':'Practice · on your device';
+          reconnect.hidden=!live; emote.hidden=!live; timer.classList.toggle('idle',!live); timer.textContent=live?'Waiting for table update':'';
+          const title=q('.poker-table-title'), name=q('[data-poker="title"]'), badge=q('.poker-mode-badge'), head=q('.poker-table-head').getBoundingClientRect(), titleBox=title.getBoundingClientRect(), statusBox=strip.getBoundingClientRect(), tools=q('.poker-table-tools').getBoundingClientRect();
+          const range=document.createRange(); range.selectNodeContents(name); const text=[...range.getClientRects()];
+          const readable=text.length>0 && text.every(r=>inside(r,titleBox) && inside(r,head)) && inside(badge.getBoundingClientRect(),titleBox) && inside(badge.getBoundingClientRect(),head);
+          const separate=titleBox.right+8<=statusBox.left && statusBox.right+8<=tools.left && inside(statusBox,head) && inside(tools,head);
+          const buttons=[...q('.poker-table-tools').querySelectorAll(':scope > button')].filter(n=>getComputedStyle(n).visibility!=='hidden' && n.getClientRects().length);
+          const reachable=buttons.every(n=>{const r=n.getBoundingClientRect(), hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.height>=44 && (hit===n || n.contains(hit));});
+          if(!readable || !separate || !reachable) failures.push({name:name.textContent,live,readable,separate,reachable,title:[titleBox.left,titleBox.right,titleBox.top,titleBox.bottom],status:[statusBox.left,statusBox.right],tools:[tools.left,tools.right],head:[head.top,head.bottom]});
+          cases++;
+        }
+      } finally { el.dataset.connection=saved.connection; conn.textContent=saved.conn; timer.textContent=saved.timer; timer.classList.toggle('idle',saved.idle); reconnect.hidden=saved.reconnect; emote.hidden=saved.emote; }
+      return {cases,failures};
+    })()`);
+    record("poker HUD: every landscape table title and mode badge stays readable and separate from status and tools at "+width+"×"+height,header.cases===20 && !header.failures.length,JSON.stringify(header));
+  }
   await b.send("Emulation.setDeviceMetricsOverride",{width:844,height:390,deviceScaleFactor:1,mobile:true});
   const bet=await b.evaluate(`(() => {
     const P=BL.scenes.poker.debug.poker, t=P.session.tables[2], el=document.getElementById("poker"), sheet=el.querySelector(".poker-sheet");

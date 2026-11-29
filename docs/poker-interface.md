@@ -54,7 +54,8 @@ only the matching background layer expands to fill the screen.
   right side to a dock extending from directly below the header to the bottom
   safe margin, with matching 12px gaps below the header and at the right and
   bottom edges (larger where device safe areas require it). Connection status
-  and timing share the header; the result area
+  and timing share the header. The landscape table name and mode badge wrap
+  within their own fixed area, clear of connection text and controls; the result area
   fills the dock above its next-hand controls instead of staying at a fixed
   small height. The dock keeps the same dimensions during and after a hand.
 - **Seats:** the visitor stays at the bottom. Horizontal opaque plaques match
