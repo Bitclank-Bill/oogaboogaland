@@ -924,7 +924,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     for (const [key, L] of src.lanes) rainLit(key, f, (k, a, T) => { const c = L.get(k); if (!c) return;
       const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "${process.env.RAINHEAD || "#e4ffe0"}" : rainHex("${process.env.RAINBODY || "#7dff66"}", "${process.env.RAINTAIL || "#3fb83a"}", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
       for (const pts of c) BL.heroBody.poly(g, pts, col, null, e); });
-    g.characterPart = true; return src.frames[f] = g; };
+    // (one of a looping set: a look painted over it, the NPC ghost's, is kept while it may come round again)
+    g.characterPart = true; g.cycles = true; return src.frames[f] = g; };
   const torsoShellSteps = function* (P, form, pal, o, id, bellyTop = ${+(process.env.BELLYTOP || 0.7)}, join = null, slice = null) {
     const has = new Map(); let y0 = 1e9, y1 = -1e9;
     for (const [x, y, z, k] of P.cells) { has.set(x + "," + y + "," + z, k); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -2111,7 +2112,9 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       for (const k of ["chestGeo", "chestWeld"]) if (r[k]) { const src = rainSplit(r[k]); if (src) r[k] = src.main; }
       r.rainHosts = hosts; }
     r.rain = (time) => { if (!r.rainHosts) return; const f = Math.floor(Math.max(0, time) * RFPS) % RN;
-      for (const [n, L] of r.rainHosts) { const src = n.visible && rainSrcOf.get(n.geometry); L.geometry = src ? rainFrame(src, f) : null; } };
+      // (a host painted over, as the NPC ghost's twin is, names the mesh it restyles; its rain takes the same look)
+      for (const [n, L] of r.rainHosts) { const g = n.geometry, base = g && g.restyled || g, src = n.visible && rainSrcOf.get(base), frame = src ? rainFrame(src, f) : null;
+        L.geometry = frame && base !== g ? g.restyle(frame) : frame; } };
     pose(r, 1); pose(r, 0); return r;
   };
   // A rig's weld for step k, made the first time it is asked for on a rig of the form's own (making one poses its rig), and
