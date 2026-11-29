@@ -280,10 +280,13 @@
   // from a fixed pool (`STREAK`: cos, sin, speed, phase; a plain hold under reduced motion) and the Factory's code is
   // readied (`factoryReady`, door-ready.js, as the hub readies Cold Storage's), then the same Ooga goes to the Factory's
   // conduit. Code that fails to come, or a wait past the hub's, says so once and hands the card and the Ooga back.
-  const COIN_REACH = 2.9, BOLT_TIME = 1.5, STREAKS = 14, WRONG_PREIMAGE = "Wrong preimage · look at Satoshi's plinth";
+  const COIN_REACH = 2.9, BOLT_TIME = 1.5, STREAKS = 14, WRONG_PREIMAGE = "Wrong preimage · look at Satoshi's plinth", NO_HASH = "This browser cannot check a hash here";
   const COIN_AT = { x: 0, y: 0, z: 0 }, STREAK = new Float32Array(STREAKS * 4);
   const STREAK_GOLD = "#ffd84a", STREAK_ICE = "#9fe4ff";
   let htlcHud = null, factoryReady = null, bolt = -1, iceGeo = null;
+  // What a switch `go` accepted was for (`"bolt"`, `"floor"` out through the mirror), for `stay` when the director
+  // abandons it; `exitHeld` keeps a refused walk out of the mirror from asking again until the Ooga steps back out of it.
+  let departing = null, exitHeld = false;
   // The shards' two looks, made once a page as the reticle's are.
   const iceShards = () => iceGeo || (iceGeo = [
     BL.models.box({ w: 0.07, h: 0.05, d: 0.035, color: "#d8f1ff", emissive: 0.7 }),
@@ -299,10 +302,15 @@
   };
   const htlcClosed = () => { if (bolt < 0 && pilot) { pilot.controls.reset(); pilot.setActive(true); } };
   // The padlock's check, the same for Unlock and the debug handle: true once the words open it.
+  // A browser without its hashing (`crypto.subtle`, as poker-crypto.js `ready` asks) says so in the dialog, once a try.
   const submitHtlc = async text => {
-    const v = visit, digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text).trim().toUpperCase())));
+    const v = visit;
     let hex = "";
-    for (const b of digest) hex += b.toString(16).padStart(2, "0");
+    try {
+      if (!globalThis.crypto?.subtle) throw new Error("No hashing here");
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text).trim().toUpperCase())));
+      for (const b of digest) hex += b.toString(16).padStart(2, "0");
+    } catch { if (v === visit && htlcHud.lockOpen) htlcHud.refuse(NO_HASH); return false; }
     if (v !== visit || !htlcHud.lockOpen) return false;
     if (hex !== BL.pokerIce.HTLC.hash) { htlcHud.refuse(WRONG_PREIMAGE); return false; }
     world.htlc.solved = true; salons.frozen.coinIce.visible = false;
@@ -335,7 +343,7 @@
     if (factoryReady.failed || bolt > G.wait) boltFailed();
     else if (bolt >= BOLT_TIME && factoryReady.ready) {
       world.pilot = pilot.player.traits.name;
-      if (go("factory", "conduit", true)) leaving = true; else boltFailed();
+      if (go("factory", "conduit", true)) { leaving = true; departing = "bolt"; } else { world.pilot = null; boltFailed(); }
     }
   };
   // The channel lines: each streak runs in along its own heading to the coin on the overlay, faster as the glow rises.
@@ -817,7 +825,7 @@
     camera.target.x += p.x - x; camera.target.y += p.y - y; camera.target.z += p.z - z;
   };
   const activeTable = () => session.tables[selected];
-  const leaveFloor = () => { if (leaving) return; if (session.live && seatTable >= 0) { panel.notice("Stand between hands before leaving. You can walk the floor while connected."); return; } if (go("bifrost", null, true)) leaving = true; };
+  const leaveFloor = () => { if (leaving) return; if (session.live && seatTable >= 0) { panel.notice("Stand between hands before leaving. You can walk the floor while connected."); return; } if (go("bifrost", null, true)) { leaving = true; departing = "floor"; } };
   const setView = focused => {
     pilot.controls.reset(); pilot.setActive(!focused);
     panel.setFocused(focused);
@@ -1654,7 +1662,7 @@
     scene.root = root; scene.camera = camera; scene.input = input;
     scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { session, room, salons, terrace, get salon() { return salon; }, get tubeRise() { return tubeRise; },
       // The frozen coin's controls, the same paths as Action, Unlock and Pay: `open()` within reach, `submit(text)` a promise.
-      htlc: { open: openHtlc, submit: submitHtlc, pay: payHtlc, get solved() { return !!world?.htlc?.solved; }, get paying() { return bolt >= 0; }, get shown() { return !!htlcHud?.shown; } }, action, select, snapshots, renderOpts, crowd, audio, cosmos, games: room.games, react: onReaction, get selected() { return selected; }, get carry() { return carry; }, get flyer() { return flyer; }, get walker() { return walker; }, get returns() { return returns; }, get reticle() { return reticle; }, get musicPlaque() { return musicPlaque; }, openCredits, npcAt,
+      htlc: { open: openHtlc, submit: submitHtlc, pay: payHtlc, get solved() { return !!world?.htlc?.solved; }, get paying() { return bolt >= 0; }, get shown() { return !!htlcHud?.shown; }, get pilot() { return world ? world.pilot : null; } }, action, select, snapshots, renderOpts, crowd, audio, cosmos, games: room.games, react: onReaction, get selected() { return selected; }, get carry() { return carry; }, get flyer() { return flyer; }, get walker() { return walker; }, get returns() { return returns; }, get reticle() { return reticle; }, get musicPlaque() { return musicPlaque; }, openCredits, npcAt,
       // The tells' state by chair and their public views by table, read only; `calm` stands in for the reduced-motion wish.
       get tells() { return tells; }, get tellViews() { return tellViews; }, get calm() { return calm; }, set calm(on) { calm = !!on; } } };
     if (new URLSearchParams(location.search).get("pokerLive") === "1") action("connect");
@@ -1841,8 +1849,9 @@
     crowdTimer += dt;
     if (crowdTimer >= 1) { crowdTimer = 0; crowd.setCap(crowdCap()); }
     mirror.phase.update(dt, elapsed); mirror.body.update(dt); mirror.body.time = mirror.phase.ripples.time;
-    if (!promenade && !liftRide && salon<0 && avatar.root.position.y-avatar.baseY<1 && pilot.player && (seatTable < 0 || pendingStand) && Math.abs(avatar.root.position.x) < BL.bifrostModels.WINDOW.halfW
-      && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z && !leaving) leaveFloor();
+    const inExit = !promenade && !liftRide && salon<0 && avatar.root.position.y-avatar.baseY<1 && pilot.player && (seatTable < 0 || pendingStand) && Math.abs(avatar.root.position.x) < BL.bifrostModels.WINDOW.halfW
+      && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z;
+    if (!inExit) exitHeld = false; else if (!leaving && !exitHeld) leaveFloor();
     // All ten table lights fit the lowest renderer tier; selected table goes first.
     const near = selected, lights = renderOpts.lights;
     if (room.root.visible) {
@@ -1892,7 +1901,7 @@
       if (ice) salons.glyph.rotation.y = (salons.glyph.rotation.y + dt * 0.6) % (Math.PI * 2);
       // The coin's bolts flicker within reach; paying, the coin's glow rises and its bolts burn.
       if (bolt >= 0) stepBolt(dt);
-      else { const f = salons.frozen, lit = ice && nearCoin(); f.bolts.visible = lit; if (lit) f.bolts.glow = calm ? 1 : 0.7 + 6 * BL.blaze.flare(elapsed, 2.1); }
+      else { const f = salons.frozen, lit = ice && nearCoin(); f.bolts.visible = lit; if (lit) f.bolts.glow = calm ? 1 : Math.max(0, 0.7 + 6 * BL.blaze.flare(elapsed, 2.1)); }
       for (let k = 0; k < 2; k++) {
         const off = k * 8;
         lights[off] = r.x + (k ? 3 : -3); lights[off + 1] = r.y + 2.8; lights[off + 2] = r.z + (k ? 1 : -2);
@@ -2010,6 +2019,15 @@
     if(act||actPrompt)showLoungeAct(act);
     S.stepTweens(dt); fx.update(dt, elapsed);
   };
+  // The director abandoned a switch `go` had accepted (its scene could not be prepared) and has said so once: the
+  // visitor stays here. The bolt puts the coin and card back as its own failure does, without a second toast, and lets
+  // go of the Ooga it named for the Factory; a refused walk out through the mirror waits for the Ooga to step back.
+  const stay = () => {
+    const was = departing;
+    departing = null; leaving = false;
+    if (was === "bolt") { world.pilot = null; bolt = -1; salons.frozen.coin.glow = 1; htlcHud.openPay(); }
+    else if (was === "floor") exitHeld = true;
+  };
   const extra = (c, project) => { remotes.drawNames(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };
   const onKey = e => {
     if (offeredTable >= 0 && e.key.toLowerCase() === "y" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -2030,7 +2048,7 @@
     market.dispose();market=null;weather=null;
     unlistenBlock(); unlistenBlock = null; blockLight = compactFloor = null;
     motionPreference.removeEventListener("change",motionChanged);
-    htlcHud.dispose(); htlcHud = null; factoryReady.reset(); factoryReady = null; bolt = -1;
+    htlcHud.dispose(); htlcHud = null; factoryReady.reset(); factoryReady = null; bolt = -1; departing = null; exitHeld = false;
     finishBridgePose();salons.dispose();
     hud.closeBoard(); room.hall.dispose(); room.statues.dispose(); room.floor.dispose(); cosmos.dispose();
     BL.pokerModels.setLite(false);
@@ -2066,7 +2084,7 @@
     if (cosmos) cosmos.liveGeometry(set); };
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };
   // Voice zone: the Ember Den, a portal of its own off the Bifrost chamber.
-  const scene = BL.deferred.scene("poker", { id: "poker", voiceZone: "emberden", micKey: true, enter, update, overlay: dt => { photo.afterDraw(); if(!exterior)fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts,
+  const scene = BL.deferred.scene("poker", { id: "poker", voiceZone: "emberden", micKey: true, enter, update, stay, overlay: dt => { photo.afterDraw(); if(!exterior)fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts,
     onDonation(donation, counted = null) {
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));

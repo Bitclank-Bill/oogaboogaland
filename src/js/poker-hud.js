@@ -582,8 +582,10 @@
     lock.addEventListener("close", onClose); card.addEventListener("close", onClose);
     hud.dismissOutside(lock, () => lock.close()); hud.dismissOutside(card, () => card.close());
     const openLock = () => { held = false; wrong.hidden = true; input.value = ""; lock.showModal(); input.focus(); };
-    // The card opens before the padlock closes, so the padlock's close never reads as the visitor walking away.
-    const openPay = () => { held = false; card.showModal(); if (lock.open) lock.close(); payButton.focus(); };
+    // The card opens before the padlock closes, so the padlock's close never reads as the visitor walking away. It takes
+    // the focus itself, not Pay's: an Enter held through Unlock, or a Space held from the act, would repeat onto the
+    // button and pay at once. Tab reaches Pay.
+    const openPay = () => { held = false; card.showModal(); if (lock.open) lock.close(); card.focus(); };
     const refuse = line => { wrong.textContent = line; wrong.hidden = false; input.select(); };
     const hold = () => { held = true; input.blur(); if (lock.open) lock.close(); if (card.open) card.close(); };
     const dispose = () => {
