@@ -847,7 +847,8 @@
       // On a live table a seat no human holds may keep a seated guest (`liveFigure`): a figure only, no rule seat,
       // gone the moment a player sits there.
       const bot = !!p && p.bot, figure = !p && !!session.live && liveFigure(i, j);
-      BL.pokerModels.seatChair(view, j, !!p || figure, snap);
+      // A remote honoured at this chair (`owner`, `pokerPresence.resolve`) holds it too, where this page has the seat empty.
+      BL.pokerModels.seatChair(view, j, !!p || figure || !!owner[i * 9 + j], snap);
       const visibleActor = bot || figure || !!p && !!session.live && p.id !== HERO && !owner[i * 9 + j];
       // A computer opponent sits as its seat's cast member, a live player as the hashed stand-in, never a real
       // contributor; when the seat changes hands, empties or is the visitor's, the old figure leaves the table.

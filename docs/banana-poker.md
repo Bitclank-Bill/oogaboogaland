@@ -313,7 +313,7 @@ The furniture, the fountain and the statues' plinths collide with walkers. The l
 still spends its eight point lights on the eight tables; the room's three lights
 follow, then the bar's two and the cage's, and the fountain's soft warm light;
 the statues' eight lights come last, then the lounges' two lamps, used on the
-top WebGL tier only (27 lights there, 17 on every other tier), so no tier lights some statues and
+top WebGL tier only with the four gaming tables' after them (29 lights there, 15 on every other tier), so no tier lights some statues and
 not their neighbours.
 
 ### The fountain
