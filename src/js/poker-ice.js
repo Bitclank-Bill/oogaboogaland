@@ -298,11 +298,11 @@
       random = BL.math.mulberry32(5617);
     const ribs = lite ? 12 : 24,
       cuts = lite ? 13 : 23,
-      rows = [];
+      rows = [], spots = [];
     // Successive unequal cross sections form a continuous inward-facing shell; folded strata run along it.
     for (let j = 0; j <= cuts; j++) {
       const z = (j / cuts - 0.5) * (r.d + 2.6),
-        row = [];
+        row = [], spot = [];
       for (let i = 0; i <= ribs; i++) {
         const a = (Math.PI * i) / ribs,
           wave = Math.sin(z * 1.17 + 2.3 * a),
@@ -310,18 +310,44 @@
         const x = -Math.cos(a) * (r.w / 2 - 0.28 + 0.2 * wave + 0.23 * bend);
         const y = -0.16 + Math.sin(a) * (r.h - 0.1 + 0.33 * wave + 0.29 * bend);
         row.push(M.pushVert(g, dent(alcoves, x, y, z), y, z));
+        spot.push([x, y, z]);
       }
       rows.push(row);
+      spots.push(spot);
     }
     const facet = (ids, t) => M.face(g, ids, rgb(palette[t]), { emissive: 0.32 + t * 0.035 });
+    // Canvas 2D sorts whole faces, so under `lite` a shell triangle reaching into a dent is cut `SPLIT` ways a side
+    // before denting: no long facet from the dent's back out to the plain wall then sorts over an alcove's arch. Every
+    // cut triangle uses the same count and the dent is nil on the edges they share with uncut ones, so nothing cracks.
+    const SPLIT = 4;
+    const inDent = (p, q, s) => lite && alcoves.some(al => [p, q, s].some(v => Math.sign(v[0]) === Math.sign(al.x)) &&
+      Math.min(p[1], q[1], s[1]) < 3.1 && Math.min(p[2], q[2], s[2]) < al.z + reach + 0.5 && Math.max(p[2], q[2], s[2]) > al.z - reach - 0.5);
+    const cut = (p, q, s, t) => {
+      const ids = [];
+      for (let u = 0; u <= SPLIT; u++)
+        for (let v = 0; v <= SPLIT - u; v++) {
+          const at = k => p[k] + ((q[k] - p[k]) * u + (s[k] - p[k]) * v) / SPLIT, y = at(1), z = at(2);
+          ids.push(M.pushVert(g, dent(alcoves, at(0), y, z), y, z));
+        }
+      const id = (u, v) => ids[u * (SPLIT + 1) - (u * (u - 1)) / 2 + v];
+      for (let u = 0; u < SPLIT; u++)
+        for (let v = 0; v < SPLIT - u; v++) {
+          facet([id(u, v), id(u + 1, v), id(u, v + 1)], t);
+          if (u + v < SPLIT - 1) facet([id(u + 1, v), id(u + 1, v + 1), id(u, v + 1)], t);
+        }
+    };
     for (let j = 0; j < cuts; j++)
       for (let i = 0; i < ribs; i++) {
         const a = rows[j],
           b = rows[j + 1],
+          A = spots[j],
+          B = spots[j + 1],
           fold = Math.sin(i * 1.12 + 0.75 * Math.sin(j * 0.46) + Math.cos(i * 0.36 - j * 0.21));
-        const c = fold > 0.78 ? 4 : fold > 0.1 ? 3 : fold > -0.65 ? 2 : 1;
-        facet([a[i], a[i + 1], b[i]], c);
-        facet([a[i + 1], b[i + 1], b[i]], random() > 0.82 ? Math.min(5, c + 1) : c);
+        const c = fold > 0.78 ? 4 : fold > 0.1 ? 3 : fold > -0.65 ? 2 : 1, d = random() > 0.82 ? Math.min(5, c + 1) : c;
+        if (inDent(A[i], A[i + 1], B[i])) cut(A[i], A[i + 1], B[i], c);
+        else facet([a[i], a[i + 1], b[i]], c);
+        if (inDent(A[i + 1], B[i + 1], B[i])) cut(A[i + 1], B[i + 1], B[i], d);
+        else facet([a[i + 1], b[i + 1], b[i]], d);
       }
     // Broken shelves fold across the ends of the chamber. A deep cleft sits just left of the plinth.
     for (const side of [-1, 1]) {
