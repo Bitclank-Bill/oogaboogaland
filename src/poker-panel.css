@@ -237,16 +237,18 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-card[data-face] { position:relative;overflow:hidden;background:#fffdf6; }
  #poker:not([data-chair-view]) .poker-card[data-face] svg { visibility:hidden; }
  #poker:not([data-chair-view]) .poker-card[data-face]::before { content:attr(data-rank);position:absolute;top:3px;left:0;right:0;text-align:center;font:700 16px/1 var(--poker-number-font);color:#202c36; }
- #poker:not([data-chair-view]) .poker-card[data-face]::after { display:block;content:attr(data-suit);position:absolute;top:20px;left:0;right:0;bottom:auto;text-align:center;font:700 20px/1 Georgia;color:#202c36; }
- #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face]::before { top:1px;font-size:13px; }
- #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face]::after { top:14px;font-size:13px; }
+ #poker:not([data-chair-view]) .poker-card[data-face]::after { display:block;content:attr(data-suit);position:absolute;top:18px;left:0;right:0;bottom:auto;text-align:center;font:700 20px/1 Georgia;color:#202c36; }
+ #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face]::before { content:attr(data-rank) " " attr(data-suit);top:2px;font-size:13px;line-height:18px;letter-spacing:0; }
+ #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face]::after { display:none; }
  #poker:not([data-chair-view]) .poker-card[data-red="true"]::before,#poker:not([data-chair-view]) .poker-card[data-red="true"]::after { color:#b72e3c; }
 }
-/* Compact bets touch the inward card's outer corner by a few pixels. The
-   overlap identifies the owner while leaving the card's rank and suit clear. */
+/* Compact bets overlap the panel edge facing the center of the table. These
+   anchors follow the rotated display seats, independent of card size or reveal. */
 @media (max-width:1050px), (max-height:520px) and (orientation:landscape) {
- #poker:not([data-chair-view]) .poker-seat[data-position] .poker-bet { left:calc(50% + var(--card-w) - 4px);right:auto;top:auto;bottom:calc(100% + var(--card-w) * 1.4 - var(--card-tuck) - 8px);transform:none;z-index:3; }
- #poker:not([data-chair-view]) .poker-seat:is([data-position="5"],[data-position="6"],[data-position="7"],[data-position="8"]) .poker-bet { left:auto;right:calc(50% + var(--card-w) - 4px); }
+ #poker:not([data-chair-view]) .poker-seat[data-position] .poker-bet { left:50%;right:auto;top:auto;bottom:calc(100% - 5px);transform:translateX(-50%);z-index:5;background:var(--pk-deep);border:1px solid var(--pk-line);pointer-events:none; }
+ #poker:not([data-chair-view]) .poker-seat:is([data-position="1"],[data-position="2"],[data-position="3"],[data-position="4"]) .poker-bet { left:calc(100% - 5px);transform:none; }
+ #poker:not([data-chair-view]) .poker-seat:is([data-position="5"],[data-position="6"],[data-position="7"],[data-position="8"]) .poker-bet { left:auto;right:calc(100% - 5px);transform:none; }
+ #poker:not([data-chair-view]) .poker-seat:is([data-position="3"],[data-position="4"],[data-position="5"],[data-position="6"]) .poker-bet { top:calc(100% - 5px);bottom:auto; }
 }
 @media (prefers-reduced-motion:reduce) {
  #poker:not([data-chair-view]) .poker-card { transition:none; }

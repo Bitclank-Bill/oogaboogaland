@@ -64,14 +64,17 @@ only the matching background layer expands to fill the screen.
   union of used board cards. Unrevealed wins do not invent a winning five;
   folded cards always stay face-down. Folded plaques and portraits also mute.
 - **Amounts:** all numbers, including 2D card ranks, use system-ui with tabular
-  digits. Mobile ranks are centered above suits in portrait and short landscape views. The pot label, amount and
+  digits. In portrait and short landscape views, community ranks sit closely
+  above their centered suits; player cards show rank and suit side by side.
+  The pot label, amount and
   banana-chip label form one centered group between the upper felt and board.
 - **Betting:** Min, one-third pot, half pot and All in select legal round totals.
   Each round bet sits on the felt side of its owner. Lower-corner bets follow
   the inward diagonal beside their cards; they stay inward of the side-seat
   bets, preserving left-to-right seat order without overlapping the cards.
-  In compact views each bet instead overlaps a few pixels of its inward card's
-  outer corner, making ownership explicit without covering the rank or suit.
+  In compact views each bet instead overlaps the edge or corner of its player's
+  panel facing the table center. The anchor follows the display seat rather
+  than the cards, keeping ownership clear as cards extend or retract.
   The slider and input share that total, and Bet or Raise to displays it before
   submission. The existing legal bounds, short all-ins, raise reopening and
   pending-command lock remain authoritative. Help states additional chips and
