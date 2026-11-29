@@ -1,23 +1,10 @@
-// Ten tables in two banks, with a central promenade and circulation outside every seat.
+// Eight tables in two banks of four, with a central promenade and circulation outside every seat.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const REAR_WALL_Z = 36.5;
   const PORTAL_Z = REAR_WALL_Z - BL.bifrostModels.MIRROR_Z - 0.05;
   const EXIT_Z = PORTAL_Z + BL.bifrostModels.MIRROR_Z;
-  const TABLES = Array.from({ length: 10 }, (_, i) => ({ x: i % 2 ? 11 : -11, z: 24 - Math.floor(i / 2) * 12 }));
-  // The gaming floor's set dressing (poker-games.js): two roulette and two craps tables, one in each bank's cross aisle
-  // either side of the middle row, midway between it and its neighbour (z +-6) on the bank's line, the kinds alternating
-  // corner to corner. The aisles at z +-18 stay open, since the row-aisle walk crosses them straight; at z +-6 a 7 m gap
-  // between the chairs leaves 2.3 m and more each side of a table. Each roulette wheel and each craps table's far wall
-  // faces the promenade; the shooter's end is toward the side aisle.
-  const GAMES = Object.freeze([[2, 4, "roulette"], [3, 5, "craps"], [4, 6, "craps"], [5, 7, "roulette"]].map(([a, b, kind]) => {
-    const x = TABLES[a].x, inward = x < 0;
-    const yaw = (kind === "roulette") === inward ? Math.PI : 0;
-    const kit = BL.pokerGames, extra = -kit.STAFF[kind].z + kit.STAFF_DEPTH - kit.FOOT[kind].hz;
-    // Centre the felt and the dealer together in the aisle between poker rows.
-    return Object.freeze({ kind, x, z: (TABLES[a].z + TABLES[b].z + Math.cos(yaw)*extra) / 2, yaw });
-  }));
   // Every figure in the room is drawn at the game's scale 1: an Ooga of the roster's middle height (1.04) stands 1.625 m,
   // its hip (the leg's pivot, the root) 0.455 m up, the shin folding when the thigh swings forward to sit. The tables and
   // chairs are built for that body: the felt at FELT_Y and the padded rail's top at RAIL_TOP, the chair's seat at
@@ -25,22 +12,27 @@
   // the sitting pose's -1.35 just clear the cushion back to the seat's front edge, so they overhang it like lower legs.
   const FELT_Y = 0.78, RAIL_TOP = 0.915, SEAT_TOP = 0.47, SIT_HIP = 0.155, DEALER_SCALE = 0.7;
   const sitY = height => SEAT_TOP + SIT_HIP * height;
-  // Each table drawn at Ooga scale in plan as well: every radius of the old table (felt 4.38 by 2.8, the rail's inner
-  // edge 4.55 by 2.95, inlay 4.02 by 2.44, the pedestal, the cards, chips and board) times TABLE_K. The padded rail's
-  // tube (0.22 across) and the overhangs past it stay their own size, an Ooga's forearm: the rail's middle 0.11 m out
-  // from its inner edge, the stone top reaching 0.09 m past that middle and the walk block 0.19 m, as they did. TABLE_K is chosen from the seating: nine chairs round the felt at a
-  // 1.38 to 1.43 m pitch, shoulder room for an Ooga a metre wide with its arms, and 2.75 m left for the dealer.
-  const TABLE_K = 0.45;
+  // The cards, chips and dealer button are drawn at CARD_K of their built size, sized for an Ooga's hands: a card
+  // CARD_W by CARD_L (0.27 by 0.378 m), a chip CHIP_R round (0.153 m across). The board's five cards lie BOARD_GAP (a
+  // centimetre) apart, the way a dealer lays them, so they read as five but run only 1.39 m end to end.
+  const CARD_K = 0.45, CARD_W = 0.6 * CARD_K, CARD_L = 0.84 * CARD_K, CHIP_R = 0.17 * CARD_K, BOARD_GAP = 0.01, BOARD_PITCH = CARD_W + BOARD_GAP;
+  // Each table drawn at Ooga scale in plan: every radius of the old table (felt 4.38 by 2.8, the rail's inner edge 4.55
+  // by 2.95, inlay 4.02 by 2.44, the pedestal) times TABLE_K. The padded rail's tube (0.22 across) and the overhangs past
+  // it stay their own size, an Ooga's forearm: the rail's middle 0.11 m out from its inner edge, the stone top reaching
+  // 0.09 m past that middle and the walk block 0.19 m. TABLE_K is sized from the felt's zones (ZONES, below): the
+  // smallest table, in steps of 0.005, whose felt holds every seat's hole cards, stacks, bet and sorting pile and the
+  // middle's board, pot and side pots and the dealer's deck and burn pile, every zone ZONE_EDGE inside the felt's edge
+  // and ZONE_GAP from every other zone (the unit tier holds the room to that).
+  const TABLE_K = 0.62;
   const FELT_A = 4.38 * TABLE_K, FELT_B = 2.8 * TABLE_K, RAIL_A = 4.55 * TABLE_K + 0.11, RAIL_B = 2.95 * TABLE_K + 0.11;
   const TOP_A = RAIL_A + 0.09, TOP_B = RAIL_B + 0.09, WALK_A = RAIL_A + 0.19, WALK_B = RAIL_B + 0.19;
-  // The chairs on a ring 0.42 m outside the rail's outer edge, so each chair's front edge stands about 0.15 m from the
-  // rail and a seated Ooga is at the table, spread evenly by distance round the ring (not by angle, which crowds the
-  // ends) over the arc the old layout gave them, the 1.1 radians left over the dealer's. The cards, chips and dealer
-  // button are laid from `PLACES`: the old layout's 6 by 4.2 ring times TABLE_K, at each chair's own angle.
-  const SEAT_A = RAIL_A + 0.11 + 0.42, SEAT_B = RAIL_B + 0.11 + 0.42, SEAT_SPAN = Math.PI * 2 - 1.1;
+  // Nine seats, spread evenly by distance round ZONE_RING (1 m inside the felt's edge, the middle of a seat's zones) over
+  // the arc the old layout gave them, the 1.1 radians left over the dealer's, so every seat's zones have the same room on
+  // the felt however the ellipse curves (spread round the chairs' ring instead, the zones at the table's ends crowd).
+  const ZONE_RING = 1, SEAT_SPAN = Math.PI * 2 - 1.1;
   const seatAngles = (() => {
-    const N = 2048, a0 = -Math.PI / 2 + 0.55, cum = new Float64Array(N + 1), out = [];
-    for (let i = 1; i <= N; i++) { const t0 = a0 + SEAT_SPAN * (i - 1) / N, t1 = a0 + SEAT_SPAN * i / N; cum[i] = cum[i - 1] + Math.hypot(SEAT_A * (Math.cos(t1) - Math.cos(t0)), SEAT_B * (Math.sin(t1) - Math.sin(t0))); }
+    const A = FELT_A - ZONE_RING, B = FELT_B - ZONE_RING, N = 2048, a0 = -Math.PI / 2 + 0.55, cum = new Float64Array(N + 1), out = [];
+    for (let i = 1; i <= N; i++) { const t0 = a0 + SEAT_SPAN * (i - 1) / N, t1 = a0 + SEAT_SPAN * i / N; cum[i] = cum[i - 1] + Math.hypot(A * (Math.cos(t1) - Math.cos(t0)), B * (Math.sin(t1) - Math.sin(t0))); }
     for (let j = 0, i = 0; j < 9; j++) {
       const want = cum[N] * j / 8;
       while (i < N - 1 && cum[i + 1] < want) i++;
@@ -48,26 +40,108 @@
     }
     return out;
   })();
+  // Each chair stands square to the rail's outer edge (EDGE_A by EDGE_B) at its seat's angle, its centre CHAIR_TUCK,
+  // CHAIR_SEATED or CHAIR_OUT out from that edge along the edge's normal (the seat's front piping is 0.27 m ahead of the
+  // centre). An empty chair is pushed fully in, the seat's front 5 cm under the rail's edge. A seated Ooga's chair stands
+  // where the roster's tallest and widest Oogas, seated, clear the rail, the stone top and the pedestal, their knees and
+  // shins in under the table's edge (the unit tier measures every roster Ooga at every seat). A chair is drawn out to
+  // CHAIR_OUT for an Ooga to sit down or stand up. A seated Ooga's hip is HIP_FWD ahead of the chair's centre: back on
+  // the cushion, its back to the chair's back.
+  const EDGE_A = RAIL_A + 0.11, EDGE_B = RAIL_B + 0.11;
+  const CHAIR_TUCK = 0.22, CHAIR_SEATED = 0.42, CHAIR_OUT = 0.7, HIP_FWD = 0.02;
+  // A seat's chair: `x`, `z` and the hip `hipX`, `hipZ` where it stands seated, `tuckX`, `tuckZ` pushed in, `outX`,
+  // `outZ` drawn out, `edgeX`, `edgeZ` the rail's edge it moves square to and `nx`, `nz` its outward normal there.
   const SEATS = seatAngles.map(a => {
-    const x = Math.cos(a) * SEAT_A, z = Math.sin(a) * SEAT_B;
-    const yaw=Math.atan2(-x,-z);
-    // Seat centres anchor furniture and presence; hips sit forward so shins clear the piping.
-    return { x, z, yaw, hipX:x+.17*Math.sin(yaw), hipZ:z+.17*Math.cos(yaw) };
+    let nx = Math.cos(a) / EDGE_A, nz = Math.sin(a) / EDGE_B;
+    const l = Math.hypot(nx, nz), edgeX = EDGE_A * Math.cos(a), edgeZ = EDGE_B * Math.sin(a);
+    nx /= l; nz /= l;
+    const x = edgeX + nx * CHAIR_SEATED, z = edgeZ + nz * CHAIR_SEATED;
+    return { x, z, yaw: Math.atan2(-nx, -nz), hipX: x - nx * HIP_FWD, hipZ: z - nz * HIP_FWD,
+      tuckX: edgeX + nx * CHAIR_TUCK, tuckZ: edgeZ + nz * CHAIR_TUCK, outX: edgeX + nx * CHAIR_OUT, outZ: edgeZ + nz * CHAIR_OUT, edgeX, edgeZ, nx, nz };
   });
-  // Enclose the full chair ring and rail before testing the swept body against either.
+  // Enclose the full chair ring, every chair drawn out, and the rail before testing the swept body against either.
   const CHAIR_RADIUS = 0.53;
-  const TABLE_HX = Math.max(WALK_A, SEAT_A + CHAIR_RADIUS), TABLE_HZ = Math.max(WALK_B, SEAT_B + CHAIR_RADIUS);
-  const SIGN_X=3.15, SIGN_Z=-1.52, SIGN_YAW=-.76;
-  const PLACES = Object.freeze(seatAngles.map(a => Object.freeze({ x: Math.cos(a) * 6 * TABLE_K, z: Math.sin(a) * 4.2 * TABLE_K })));
-  // The dealer stands 0.43 m behind the rail's outer edge on the gap the chairs leave.
+  const TABLE_HX = Math.max(WALK_A, ...SEATS.map(s => Math.abs(s.outX) + CHAIR_RADIUS)), TABLE_HZ = Math.max(WALK_B, ...SEATS.map(s => Math.abs(s.outZ) + CHAIR_RADIUS));
+  // The felt's zones, in the table's frame, each `{ x, z, yaw, hw, hd }`: a rectangle hw either side along its side axis
+  // (cos yaw, -sin yaw) and hd either way along its forward axis (sin yaw, cos yaw), which for a seat's zones points from
+  // the rail toward the middle. What lies in a zone stays in it, however messy or high it piles: cards and chips scatter
+  // only inside their zone and pile higher rather than spread past its edge, and a pot pushed to a winner crosses into
+  // that one seat's zones only as it is pushed. Each is sized for its worst case. A seat's (`ZONES.seats[j]`), square
+  // to the felt's edge at its seat: `cards` (its two hole cards, at `hole[0]` and `hole[1]`, the second lifted over the
+  // first), `stack` (every chip it holds, up to all 9,000 chips at the table, in any stacking style), `bet` (its bet in
+  // front of it), `sort` (a pot pushed to it, while it sorts it onto its stacks) and `button` (where the dealer button
+  // lies when the seat deals). The middle's: `board` (its five `slots`, BOARD_GAP apart), `pot` (the pot and every side
+  // pot: every chip at the table), `deck` (the dealer's deck in hand, over the felt at its rail) and `burn` (every burn
+  // and every folded hand in one pile).
+  const ZONE_EDGE = 0.03, ZONE_GAP = 0.03, BOARD_Z = -0.1;
+  const ZONES = (() => {
+    const corners = (x, z, yaw, hw, hd, f) => {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) if (!f(x + c * a * hw + s * b * hd, z - s * a * hw + c * b * hd)) return false;
+      return true;
+    };
+    const onFeltEdge = (x, z) => (x / (FELT_A - ZONE_EDGE)) ** 2 + (z / (FELT_B - ZONE_EDGE)) ** 2 <= 1;
+    const zone = (x, z, yaw, hw, hd) => Object.freeze({ x, z, yaw, hw, hd });
+    const seats = seatAngles.map(a => {
+      const ex = FELT_A * Math.cos(a), ez = FELT_B * Math.sin(a);
+      let nx = -Math.cos(a) / FELT_A, nz = -Math.sin(a) / FELT_B;
+      const l = Math.hypot(nx, nz); nx /= l; nz /= l;
+      const yaw = Math.atan2(nx, nz), sx = nz, sz = -nx;
+      // A zone u in from the felt's edge and v along it, moved in until its corners clear the edge's margin.
+      const at = (u, v, hw, hd) => {
+        while (!corners(ex + nx * u + sx * v, ez + nz * u + sz * v, yaw, hw, hd, onFeltEdge)) u += 0.005;
+        return zone(ex + nx * u + sx * v, ez + nz * u + sz * v, yaw, hw, hd);
+      };
+      // The rail's row: the hole cards and the stacks. In front of them: the bet before the cards, the sorting pile before
+      // the stacks, and the button in front of both.
+      const cards = at(0.2, -0.22, 0.26, 0.2), stack = at(0.17, 0.3, 0.2, 0.17);
+      const depth = z => (z.x - ex) * nx + (z.z - ez) * nz;
+      const front = Math.max(depth(cards) + cards.hd, depth(stack) + stack.hd) + 0.04;
+      const bet = at(front + 0.1, -0.16, 0.14, 0.1), sort = at(front + 0.14, 0.2, 0.19, 0.14);
+      const button = at(front + 0.28 + 0.03 + 0.08, 0.02, 0.08, 0.08);
+      const hole = Object.freeze([-1, 1].map(k => Object.freeze({ x: cards.x + sx * k * 0.26 * CARD_K, z: cards.z + sz * k * 0.26 * CARD_K })));
+      return Object.freeze({ cards, stack, bet, sort, button, hole });
+    });
+    const middle = (x, z, hw, hd) => { while (!corners(x, z, 0, hw, hd, onFeltEdge)) z += 0.005; return zone(x, z, 0, hw, hd); };
+    const slots = Object.freeze(Array.from({ length: 5 }, (_, j) => Object.freeze({ x: (2 - j) * BOARD_PITCH, z: BOARD_Z })));
+    return Object.freeze({ seats: Object.freeze(seats), board: zone(0, BOARD_Z, 0, 2 * BOARD_PITCH + CARD_W / 2, CARD_L / 2), slots,
+      pot: zone(0, BOARD_Z + CARD_L / 2 + 0.04 + 0.3, 0, 0.65, 0.3),
+      deck: middle(0.2, -FELT_B + ZONE_EDGE + 0.18, 0.2, 0.18), burn: middle(-0.44, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
+      edge: ZONE_EDGE, gap: ZONE_GAP });
+  })();
+  // Two banks at x +-11 of four rows ROW_GAP apart about the room's middle: 15 m, so each cross aisle between rows is
+  // 15 m less two TABLE_HZ (8.4 m) wide, and holds a gaming table with 2.3 m and more each side.
+  const ROW_GAP = 15;
+  const TABLES = Array.from({ length: BL.pokerRules.TABLES }, (_, i) => ({ x: i % 2 ? 11 : -11, z: (BL.pokerRules.TABLES / 2 - 1) / 2 * ROW_GAP - Math.floor(i / 2) * ROW_GAP }));
+  // The gaming floor's set dressing (poker-games.js): two roulette and two craps tables, one in each bank's outer cross
+  // aisles, midway between the first two rows and between the last two, on the bank's line, the kinds alternating corner
+  // to corner. The middle aisle (z 0) is left to the fountain and the walk round it, and a straight walk across the room
+  // stays open between each outer aisle's gaming tables and the row beyond them (z +-18). Each roulette wheel and each
+  // craps table's far wall faces the promenade; the shooter's end is toward the side aisle.
+  const GAMES = Object.freeze([[0, 2, "roulette"], [1, 3, "craps"], [4, 6, "craps"], [5, 7, "roulette"]].map(([a, b, kind]) => {
+    const x = TABLES[a].x, inward = x < 0;
+    const yaw = (kind === "roulette") === inward ? Math.PI : 0;
+    const kit = BL.pokerGames, extra = -kit.STAFF[kind].z + kit.STAFF_DEPTH - kit.FOOT[kind].hz;
+    // Centre the felt and the dealer together in the aisle between poker rows.
+    return Object.freeze({ kind, x, z: (TABLES[a].z + TABLES[b].z + Math.cos(yaw)*extra) / 2, yaw });
+  }));
+  // Each table's sign stands at its dealer-side corner beyond the chairs (SIGN_X, SIGN_Z, turned SIGN_YAW), and beside it,
+  // STAND_OFF along the sign's line, the small side table its theme piece stands on (the era's object, off the felt):
+  // both clear of every chair drawn out and of the walk block, and inside the table's band of the room (the unit tier
+  // checks it). The founder's chair at Satoshi's table stands at the other dealer-side corner (FOUNDER, its box's middle).
+  const SIGN_X = 3, SIGN_Z = -2.95, SIGN_YAW = -0.6, STAND_OFF = 1.3, STAND_Y = 0.86;
+  const STAND_X = SIGN_X + STAND_OFF * Math.cos(SIGN_YAW), STAND_Z = SIGN_Z - STAND_OFF * Math.sin(SIGN_YAW);
+  const FOUNDER = Object.freeze({ x: -3.6, z: -3 });
+  // The dealer stands 0.43 m behind the rail's outer edge on the gap the chairs leave, which leaves room for a dealer at
+  // scale 1 between the two chairs either side.
   const DEALER_Z = -(RAIL_B + 0.11 + 0.43);
-  // The dealt card runs from DEAL_FROM toward the table's far side over DEAL_RUN (the old 2.4 and 2.1 m, times TABLE_K).
-  const DEAL_FROM = -2.4 * TABLE_K, DEAL_RUN = 2.1 * TABLE_K;
+  // The dealt card runs from the dealer's deck (DEAL_FROM) toward the board over DEAL_RUN.
+  const DEAL_FROM = ZONES.deck.z, DEAL_RUN = BOARD_Z - ZONES.deck.z;
   const box = (w, h, d, color, x = 0, y = 0, z = 0) => M.bevelBox({ w, h, d, color, offset: { x, y, z } });
   const disk = (radius, bottom, top, color, segments = 48) => M.lathe({ segments, profile: [[0, bottom], [radius, bottom], [radius, top], [0, top]], color });
   const node = (geo, x = 0, y = 0, z = 0) => S.createNode({ geometry: geo, position: { x, y, z } });
-  // A card, chip or button laid on the felt: at TABLE_K of its size every way, as the table is in plan.
-  const onFelt = (geo, x = 0, y = 0, z = 0) => { const n = node(geo, x, y, z); n.scale.x = n.scale.y = n.scale.z = TABLE_K; return n; };
+  // A card, chip or button laid on the felt: at CARD_K of its size every way.
+  const onFelt = (geo, x = 0, y = 0, z = 0) => { const n = node(geo, x, y, z); n.scale.x = n.scale.y = n.scale.z = CARD_K; return n; };
   // Banana Club is a white marble hall built from the marble kit, in the colours of its one preset (poker-themes.js).
   const K = BL.pokerMarble, GOLD = K.GOLD, T = BL.pokerThemes.club;
   // Banana Club's fittings, each drawn inside its FURNITURE box: one-offs bake into the shell, and pieces repeated
@@ -303,9 +377,9 @@
     return M.merge(M.lathe({ segments, profile: [[1, y], [0.985, y]], color: GOLD, emissive: 0.2 }),
       M.lathe({ segments, profile: [[0.958, y], [0.952, y]], color: GOLD, emissive: 0.2 }));
   };
-  // The stone top under the felt, its underside bevelled up toward the edge (0.52 in the middle, 0.66 at the rim) so a
-  // seated Ooga's feet, reaching just under the rail, pass below it.
-  const stoneTop = (color=T.stone[5],innerCap=0) => M.lathe({ segments: 48, profile: [[0, 0.52], [0.88, 0.52], [1, 0.66], [1, FELT_Y - 0.06], [innerCap, FELT_Y - 0.06]], color });
+  // The stone top under the felt, 0.52 thick in the middle; its underside bevels up from 0.8 of its radius to a thin lip
+  // at 0.7 from 0.9 out, so a seated Ooga's knees and shins, in under the table's edge, pass below it.
+  const stoneTop = (color=T.stone[5],innerCap=0) => M.lathe({ segments: 48, profile: [[0, 0.52], [0.8, 0.52], [0.9, 0.7], [1, 0.7], [1, FELT_Y - 0.06], [innerCap, FELT_Y - 0.06]], color });
   // A walnut chair with turned legs, an oxblood cushion, a stepped crest and brass finials.
   // Its back stands at -z and the front piping runs 0.27 m forward of the furniture centre.
   const ornateChair = () => {
@@ -318,6 +392,19 @@
       block(0.56, 0.42, 0.06, OXBLOOD, 0, 0.72, -0.21), flat(0.6, 0.04, 0.07, T.wood, 0, 0.5, -0.25),
       block(0.76, 0.06, 0.1, T.wood, 0, 0.94, -0.25), flat(0.44, 0.05, 0.09, T.wood, 0, 0.995, -0.25), flat(0.2, 0.04, 0.08, T.wood, 0, 1.04, -0.25),
       flat(0.4, 0.02, 0.02, GOLD, 0, 0.995, -0.198), finial(-0.34), finial(0.34));
+  };
+  // The side table a theme piece stands on, beside its table's sign: an oval marble top 0.9 by 0.55 at STAND_Y, a gold
+  // band under its edge, on a turned marble pedestal and a dark foot, about its own origin with its long side along x.
+  const sideTable = () => {
+    const segments = lite ? 10 : 24, g = M.shaded([
+      M.lathe({ segments, color: K.SHADE, profile: [[0, 0], [0.24, 0], [0.24, 0.05], [0.18, 0.08]] }),
+      M.lathe({ segments, color: K.WHITE, profile: [[0.18, 0.08], [0.1, 0.2], [0.075, 0.45], [0.1, STAND_Y - 0.16], [0.2, STAND_Y - 0.08]] }),
+      M.lathe({ segments, color: GOLD, profile: [[0.2, STAND_Y - 0.08], [0.215, STAND_Y - 0.065], [0.2, STAND_Y - 0.05]] }),
+      M.lathe({ segments, color: K.WHITE, profile: [[0.2, STAND_Y - 0.05], [1, STAND_Y - 0.05], [1, STAND_Y], [0, STAND_Y]] })
+    ]);
+    // The top's oval (its edge at radius 1 in the lathe) to 0.45 by 0.275; the pedestal keeps its round section.
+    for (let i = 0; i < g.verts.length; i += 3) if (g.verts[i + 1] > STAND_Y - 0.051 && Math.hypot(g.verts[i], g.verts[i + 2]) > 0.21) { g.verts[i] *= 0.45; g.verts[i + 2] *= 0.275; }
+    return g;
   };
   const cache = BL.models.scopedMap(), scoped = M.track(() => cache.clear());
   const geometry = () => {
@@ -369,18 +456,17 @@
     };
     built.eras = [];
     built.instruments = BL.pokerEraTables.instrumentKit();
+    // Each era's felt and rail leather, by table. Its theme piece stands on the side table by its sign (`stand`), off
+    // the felt; Satoshi's table also keeps its stitched rail and its founder's chair (`art`).
+    built.stand = sideTable();
     for (const [key, felt, leather] of [
       [0,"#315442","#833639"],[1,"#343933","#574538"],[2,"#173b5d","#29344b"],[3,"#484037","#42342d"],
-      [4,"#394b33",OXBLOOD],[5,"#5e3635","#5b3532"],[6,"#23484b","#574537"],
-      [7,"#292d39","#201e28"],[8,"#1f5043","#3f4b38"],[9,"#324049","#353038"]
+      [4,"#394b33",OXBLOOD],[5,"#5e3635","#5b3532"],[6,"#292d39","#201e28"],[7,"#324049","#353038"]
     ]) {
-      let art=BL.pokerEraTables.decoration(key,lite,built.chair), sign=BL.pokerEraTables.sign(key);
-      if(key===0){
-        art=M.merge(art,BL.pokerSatoshi.table(seatAngles,RAIL_A,RAIL_B,lite));
-        sign=M.merge(sign,BL.pokerSatoshi.signTrim());
-      }
+      let art=key===0 ? M.merge(BL.pokerEraTables.founder(built.chair,FOUNDER.x+0.28,FOUNDER.z),BL.pokerSatoshi.table(RAIL_A,RAIL_B,lite)) : null, sign=BL.pokerEraTables.sign(key);
+      if(key===0) sign=M.merge(sign,BL.pokerSatoshi.signTrim());
       built.eras[key] = { felt:disk(1,FELT_Y-.02,FELT_Y,felt), rim:leather===OXBLOOD?built.rim:rail(leather),
-        art:K.staticMesh(art), sign:K.staticMesh(sign) };
+        art:art && K.staticMesh(art), sign:K.staticMesh(sign), piece:K.staticMesh(BL.pokerEraTables.piece(key,lite)) };
     }
     const founder=built.eras[0];
     founder.felt=BL.pokerSatoshi.felt(founder.felt,lite,FELT_Y,"#315442");
@@ -396,8 +482,8 @@
   const card = c => BL.pokerCards.geometry(c);
   // The tells' sweat (poker-tells.js): a pale drop on the brow, then a second running down beside it, two meshes shared
   // by every table, built about a seat's bead node with +z toward the table. The node stands at a seated
-  // Ooga's brow for the roster's middle height (1.04): 0.895 m over its seated hip and 0.3 m in front of the chair's centre.
-  const BEAD_Y = sitY(1.04) + 0.895, BEAD_OUT = 0.3, NOOP = () => {};
+  // Ooga's brow for the roster's middle height (1.04): 0.895 m over its seated hip and 0.13 m in front of it.
+  const BEAD_Y = sitY(1.04) + 0.895, BEAD_OUT = HIP_FWD + 0.13, NOOP = () => {};
   const beadGeometry = M.cached(() => {
     const drop = (x, y) => M.moved(M.lathe({ segments: 6, profile: [[0, 0.075], [0.016, 0.05], [0.03, 0.02], [0.026, 0.004], [0, 0]], color: "#bfe8ff", emissive: 0.35 }), x, y, 0);
     const one = drop(0.09, 0), two = M.merge(drop(0.09, 0), drop(-0.06, -0.07));
@@ -419,12 +505,12 @@
     const tossNode = () => {
       if (t.toss) return t.toss;
       const toss = S.createNode();
-      S.addChild(toss, onFelt(g.back, -0.26 * TABLE_K), onFelt(g.back, 0.26 * TABLE_K, 0.015 * TABLE_K)); toss.visible = false; S.addChild(t.root, toss);
+      S.addChild(toss, onFelt(g.back, -0.26 * CARD_K), onFelt(g.back, 0.26 * CARD_K, 0.015 * CARD_K)); toss.visible = false; S.addChild(t.root, toss);
       return t.toss = toss;
     };
     const pushNode = () => {
       if (t.push) return t.push;
-      const push = onFelt(g.chip); push.scale.y = 5 * TABLE_K; push.visible = false; S.addChild(t.root, push);
+      const push = onFelt(g.chip); push.scale.y = 5 * CARD_K; push.visible = false; S.addChild(t.root, push);
       return t.push = push;
     };
     return {
@@ -486,12 +572,12 @@
         let n=stacks[j];
         if(!n){
           if(!visible)continue;
-          n=stacks[j]=onFelt(geo.chip,0,FELT_Y+.02,.42);
+          n=stacks[j]=onFelt(geo.chip,ZONES.pot.x,FELT_Y+.02,ZONES.pot.z);
           S.addChild(table.root,n);
         }
         n.visible=visible;
-        n.scale.y=TABLE_K*Math.min(9,1+Math.log2(Math.max(1,amount)));
-        if(push<0){n.position.x=0;n.position.z=.42;}
+        n.scale.y=CARD_K*Math.min(9,1+Math.log2(Math.max(1,amount)));
+        if(push<0){n.position.x=ZONES.pot.x;n.position.z=ZONES.pot.z;}
       }
     };
     const step=(dt,s)=>{
@@ -517,18 +603,56 @@
       const u=Math.min(1,push/.88), k=u*u*(3-2*u);
       for(let j=0;j<stacks.length;j++)if(won[j]>0){
         const n=stacks[j],dest=table.chips[j].position;
-        n.position.x=dest.x*k;n.position.z=.42*(1-k)+dest.z*k;
+        n.position.x=ZONES.pot.x*(1-k)+dest.x*k;n.position.z=ZONES.pot.z*(1-k)+dest.z*k;
         n.visible=push<1.12;
       }
       if(push>=1.12)push=-1;
     };
     return {sync,step};
   };
+  // Where each chair stands, table i's chair j at i * 9 + j, as its centre's distance out from the rail's edge (CHAIR_TUCK
+  // to CHAIR_OUT): written by `stepChairs` for the room the scene shows, read by `walkable`.
+  const chairOut = new Float32Array(BL.pokerRules.TABLES * 9).fill(CHAIR_TUCK);
+  // A chair follows its seat in the table's snapshot, empty or taken, so every page shows the same: when an Ooga comes to
+  // sit, its chair is drawn out (at once: the figure sits as it arrives), held there CHAIR_HOLD and slid in to
+  // CHAIR_SEATED with the Ooga on it; when the seat empties, the chair slides out, is held and slides fully in.
+  // `snap` puts it where it belongs at once (the visit's first look, reduced motion).
+  const CHAIR_SPEED = 0.9, CHAIR_HOLD = 0.45;
+  const seatChair = (t, j, taken, snap) => {
+    const was = t.chairTaken[j] === 1;
+    t.chairTaken[j] = taken ? 1 : 0;
+    if (snap) { t.chairHold[j] = 0; t.chairAt[j] = taken ? CHAIR_SEATED : CHAIR_TUCK; }
+    else if (taken !== was) { t.chairHold[j] = CHAIR_HOLD; if (taken) t.chairAt[j] = CHAIR_OUT; }
+    placeChair(t, j);
+  };
+  const placeChair = (t, j) => {
+    const s = SEATS[j], d = t.chairAt[j], c = t.chairs[j];
+    c.position.x = s.edgeX + s.nx * d; c.position.z = s.edgeZ + s.nz * d;
+    chairOut[t.index * SEATS.length + j] = d;
+  };
+  /** Moves table t's chairs on by dt; returns a mask of the chairs that moved (bit j for chair j). Allocates nothing. */
+  const stepChairs = (t, dt) => {
+    let moved = 0;
+    for (let j = 0; j < SEATS.length; j++) {
+      const d = t.chairAt[j], goal = t.chairHold[j] > 0 ? CHAIR_OUT : t.chairTaken[j] ? CHAIR_SEATED : CHAIR_TUCK;
+      if (d === goal) { if (t.chairHold[j] > 0) t.chairHold[j] = Math.max(0, t.chairHold[j] - dt); continue; }
+      const step = CHAIR_SPEED * dt;
+      t.chairAt[j] = goal > d ? Math.min(goal, d + step) : Math.max(goal, d - step);
+      placeChair(t, j); moved |= 1 << j;
+    }
+    return moved;
+  };
+  /** Writes into `out` (table-local) the hip of an Ooga seated in chair j standing `d` out from the rail's edge. */
+  const chairHip = (j, d, out) => {
+    const s = SEATS[j];
+    out.x = s.edgeX + s.nx * (d - HIP_FWD); out.z = s.edgeZ + s.nz * (d - HIP_FWD);
+    return out;
+  };
   const build = () => {
     const geo = geometry(), root = S.createNode(), environment = S.createNode(), tables = [];
     const fixtures = S.createNode();
     S.addChild(root, environment, fixtures);
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < TABLES.length; i++) {
       const p = TABLES[i], group = S.createNode({ position: { x: p.x, y: 0, z: p.z } });
       const era = geo.eras[i];
       const top = node(era.top || geo.stone); top.scale.x = TOP_A; top.scale.z = TOP_B;
@@ -538,20 +662,25 @@
       const pinstripe = node(i === HIGH_ROLLER ? geo.pinstripeGold : geo.pinstripe); pinstripe.scale.x = 4.02 * TABLE_K; pinstripe.scale.z = 2.44 * TABLE_K;
       const base = node(geo.base);
       S.addChild(group, base, top, rim, felt, pinstripe);
+      // Every chair starts pushed in; `seatChair` and `stepChairs` move it with its seat.
       const chairs = [], chips = [], backs = [];
       for (let j = 0; j < SEATS.length; j++) {
-        const s = SEATS[j], pl = PLACES[j], chair = node(geo.chair, s.x, 0, s.z); chair.rotation.y = s.yaw; chairs.push(chair); S.addChild(group, chair);
-        const pile = onFelt(geo.chip, pl.x * 0.65, FELT_Y + 0.01, pl.z * 0.59); pile.visible = false; chips.push(pile); S.addChild(group, pile);
-        const cards = S.createNode({ position: { x: pl.x * 0.57, y: FELT_Y + 0.02, z: pl.z * 0.57 }, rotation: { x: 0, y: s.yaw, z: 0 } });
-        S.addChild(cards, onFelt(geo.back, -0.26 * TABLE_K), onFelt(geo.back, 0.26 * TABLE_K, 0.015 * TABLE_K)); cards.visible = false; backs.push(cards); S.addChild(group, cards);
+        const s = SEATS[j], z = ZONES.seats[j], chair = node(geo.chair, s.tuckX, 0, s.tuckZ); chair.rotation.y = s.yaw; chairs.push(chair); S.addChild(group, chair);
+        const pile = onFelt(geo.chip, z.stack.x, FELT_Y + 0.01, z.stack.z); pile.visible = false; chips.push(pile); S.addChild(group, pile);
+        const cards = S.createNode({ position: { x: z.cards.x, y: FELT_Y + 0.02, z: z.cards.z }, rotation: { x: 0, y: z.cards.yaw, z: 0 } });
+        S.addChild(cards, onFelt(geo.back, -0.26 * CARD_K), onFelt(geo.back, 0.26 * CARD_K, 0.015 * CARD_K)); cards.visible = false; backs.push(cards); S.addChild(group, cards);
       }
       // Deal left to right and print upright as seen from the gorilla's side of the table.
-      const board = Array.from({ length: 5 }, (_, j) => { const n = onFelt(geo.back, (2 - j) * 0.72 * TABLE_K, FELT_Y + 0.03); n.rotation.y = Math.PI; n.visible = false; S.addChild(group, n); return n; });
+      const board = ZONES.slots.map(slot => { const n = onFelt(geo.back, slot.x, FELT_Y + 0.03, slot.z); n.rotation.y = Math.PI; n.visible = false; S.addChild(group, n); return n; });
       const button = onFelt(geo.button); S.addChild(group, button); button.visible = false;
       const label = node(era.sign,SIGN_X,0,SIGN_Z);
       label.rotation.y = SIGN_YAW;
-      S.addChild(base,node(era.art));
-      S.addChild(group,label);
+      // The theme piece on its side table, turned to face out from the table toward the aisle.
+      const stand = node(geo.stand, STAND_X, 0, STAND_Z);
+      stand.rotation.y = SIGN_YAW + Math.PI;
+      const piece = node(era.piece, 0, STAND_Y, 0); S.addChild(stand, piece);
+      if (era.art) S.addChild(base,node(era.art));
+      S.addChild(group,label,stand);
       // The dealer, a gorilla at DEALER_SCALE: as tall as a standing Ooga guest, so it reads as staff beside the table, not over it.
       const agent = BL.agent.create({ groundAt: () => 0, x: 0, z: DEALER_Z, managed: true, scale: DEALER_SCALE });
       agent.poseManaged(1, 0, 0, DEALER_Z, 0, 0, false, true);
@@ -561,8 +690,10 @@
       S.addChild(group, agent.root);
       const dealCard = onFelt(geo.back, 0, FELT_Y + 0.12, DEAL_FROM); dealCard.visible = false; S.addChild(group, dealCard);
       S.addChild(root, group);
-      const table = { root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, agent, dealCard,
+      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, stand, piece, agent, dealCard,
+        chairAt: new Float32Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float32Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
         beads: SEATS.map(() => null), toss: null, push: null, actors: new Array(SEATS.length).fill(null), version: -1, pulse: 0 };
+      chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);
       if(i===LIGHTNING)table.chairPlay=chairTable(table,geo);
       tables.push(Object.assign(table, lite ? LITE_PROPS : tellProps(table, geo)));
     }
@@ -625,16 +756,19 @@
     return { root, updateInstruments, tables, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from
-  // the same table. `solid` ones stop walkers, while the high-roller corner is only a mark round table 9.
-  // Beside the tables on the side aisles' side (x 17) and the promenade's (x 5.5), 2.4 m and more clear of the chairs,
-  // off the cross aisles, the fountain's ring and the high-roller's ropes.
-  const CONVERSATION_SPOTS = [...[-17, 17].flatMap(x => [24, 12, 0, -12].map(z => [x, z])), ...[-5.5, 5.5].flatMap(x => [24, 12, -12].map(z => [x, z])), [-5.5, -24]];
+  // the same table. `solid` ones stop walkers, while the high-roller corner is only a mark round the high-roller table.
+  // Beside the tables on the side aisles' side (x 17) and the promenade's (x 5.5), clear of the chairs, the cross aisles'
+  // gaming tables, the fountain's ring and the high-roller's ropes.
+  const CONVERSATION_SPOTS = [...[-17, 17].flatMap(x => [22.5, 7.5, 0, -7.5].map(z => [x, z])), ...[-5.5, 5.5].flatMap(x => [22.5, 7.5, -7.5].map(z => [x, z])), [-5.5, -22.5]];
+  // The high-roller table (MT. GOX, gold pinstripe) at the east bank's back row.
+  const HIGH_ROLLER = 7;
   const FURNITURE = Object.freeze([
     BL.pokerBandstand.floor,
     { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
     { kind: "bar", x: -10, z: -34.55, hx: 8, hz: 1.65, solid: true }, { kind: "bar", x: 10, z: -34.55, hx: 8, hz: 1.65, solid: true },
-    ...Object.keys(BL.pokerEraTables.names).map(key=>({kind:"eraSign",x:TABLES[key].x+SIGN_X,z:TABLES[key].z+SIGN_Z,hx:.78,hz:.75,solid:true})),
-    {kind:"founderChair",x:TABLES[0].x-3.08,z:TABLES[0].z-2.76,hx:1.04,hz:.81,solid:true},
+    // Each table's sign and its theme piece's side table, boxed round as turned (SIGN_YAW).
+    ...TABLES.flatMap(t=>[{kind:"eraSign",x:t.x+SIGN_X,z:t.z+SIGN_Z,hx:.85,hz:.65,solid:true},{kind:"eraStand",x:t.x+STAND_X,z:t.z+STAND_Z,hx:.53,hz:.48,solid:true}]),
+    {kind:"founderChair",x:TABLES[0].x+FOUNDER.x,z:TABLES[0].z+FOUNDER.z,hx:1.04,hz:.81,solid:true},
     { kind: "cage", x: 22.4, z: 31, hx: 1.0, hz: 2.5, solid: true },
     // Keep the west corner beside the Bitcoin book open. Its party sits at the arrival end of the wall.
     ...[-1, 1].flatMap(side => {
@@ -649,9 +783,10 @@
         { kind: "armchair", x: side * 20.6, z: z + 2.35, hx: .48, hz: .45, yaw: Math.PI, solid: true }
       ];
     }),
-    ...[-27.1,-25.1,-22.9,-20.9].map(z=>({kind:"ropePost", x:7.08, z, hx:.2,hz:.2,solid:true})),
-    ...[-26.1,-21.9].map(z=>({kind:"rope", x:7.08,z,hx:.1,hz:1,solid:true})),
-    { kind: "highRoller", x: 11, z: -24, hx: 4, hz: 4, solid: false },
+    // The high-roller table's ropes on its promenade side, outside its chairs, and its inlay round it.
+    ...[-3.1,-1.1,1.1,3.1].map(dz=>({kind:"ropePost", x:TABLES[HIGH_ROLLER].x-4.4, z:TABLES[HIGH_ROLLER].z+dz, hx:.2,hz:.2,solid:true})),
+    ...[-2.1,2.1].map(dz=>({kind:"rope", x:TABLES[HIGH_ROLLER].x-4.4,z:TABLES[HIGH_ROLLER].z+dz,hx:.1,hz:1,solid:true})),
+    { kind: "highRoller", x: TABLES[HIGH_ROLLER].x, z: TABLES[HIGH_ROLLER].z, hx: 4, hz: 4, solid: false },
     { kind: "hourglass", x: BL.pokerHourglass.X, z: BL.pokerHourglass.Z, hx: BL.pokerHourglass.RADIUS, hz: BL.pokerHourglass.RADIUS, solid: true },
     // The gaming tables (turned only by half turns, so their boxes keep their own half-extents).
     ...GAMES.map((g, game) => ({ kind: "game", game, x: g.x, z: g.z, hx: BL.pokerGames.FOOT[g.kind].hx, hz: BL.pokerGames.FOOT[g.kind].hz, solid: true })),
@@ -662,7 +797,6 @@
       return { kind: "plinth", x: s.x + out * (P.w / 2 - hx), z: s.z, hx, hz: Math.max(P.w / 2, P.side), solid: true };
     })
   ].map(f => Object.freeze(f)));
-  const HIGH_ROLLER = 9;
   const solids = FURNITURE.filter(f => f.solid).concat(GAMES.map(g => {
     const p = BL.pokerGames.STAFF[g.kind], c = Math.cos(g.yaw), s = Math.sin(g.yaw);
     return { x: g.x + c*p.x + s*p.z, z: g.z - s*p.x + c*p.z, hx: .30, hz: BL.pokerGames.STAFF_DEPTH };
@@ -691,7 +825,9 @@
     const p = (z0 - az) / dz, q = (z1 - az) / dz;
     return Math.max(lo, Math.min(p, q)) < Math.min(hi, Math.max(p, q));
   };
-  const walkable = (ax, az, bx, bz, y, height, actor) => {
+  // `live` tests each chair where it stands (`chairOut`); otherwise every chair is taken as drawn out, for what is laid
+  // once and must hold whatever the tables do: the crowd's lattice, its places round the room.
+  const walkableAt = (ax, az, bx, bz, actor, live) => {
     const r = actor?.bodyRadius || 0.4;
     // Leave room to reach the glass, but never continue through the wall behind it.
     const rear = Math.abs(bx) < BL.bifrostModels.WINDOW.halfW - r ? REAR_WALL_Z - 0.01 : 35.5 - r;
@@ -708,8 +844,8 @@
       const u = d ? Math.max(0, Math.min(1, -(x * dx + z * dz) / d)) : 0;
       if ((x + u * dx) ** 2 + (z + u * dz) ** 2 < 1) return false;
       for (let j = 0; j < SEATS.length; j++) {
-        const s = SEATS[j];
-        const sx = t.x + s.x, sz = t.z + s.z;
+        const s = SEATS[j], at = live ? chairOut[i * SEATS.length + j] : CHAIR_OUT;
+        const sx = t.x + s.edgeX + s.nx * at, sz = t.z + s.edgeZ + s.nz * at;
         const k = dd ? Math.max(0, Math.min(1, ((sx - ax) * vx + (sz - az) * vz) / dd)) : 0;
         if ((ax + k * vx - sx) ** 2 + (az + k * vz - sz) ** 2 < chairRadius2) return false;
       }
@@ -724,8 +860,12 @@
     const k = dd ? Math.max(0, Math.min(1, ((F.X - ax) * vx + (F.Z - az) * vz) / dd)) : 0;
     return (ax + k * vx - F.X) ** 2 + (az + k * vz - F.Z) ** 2 >= (F.RADIUS + r) ** 2;
   };
-  /** Writes into `out` the nearest point, on rings 0.5 m apart out to 4 m in sixteen directions, where a body may stand. */
-  const nearestClear = (x, z, actor, out) => {
+  const walkable = (ax, az, bx, bz, y, height, actor) => walkableAt(ax, az, bx, bz, actor, true), walkableNow = walkable;
+  const planWalkable = (ax, az, bx, bz, y, height, actor) => walkableAt(ax, az, bx, bz, actor, false);
+  /** Writes into `out` the nearest point, on rings 0.5 m apart out to 4 m in sixteen directions, where a body may stand
+   *  (`plan`: whatever the chairs do). */
+  const nearestClear = (x, z, actor, out, plan = false) => {
+    const walkable = plan ? planWalkable : walkableNow;
     out.x = x; out.z = z;
     if (walkable(x, z, x, z, 0, 2, actor)) return out;
     for (let ring = 1; ring <= 8; ring++) {
@@ -746,17 +886,17 @@
   // seats stand inside their furniture, being sat on (a lounge seat where the resident's hip rests on its cushion); a standing spot inside something is moved out (a rail spot along
   // its own line from the table, dropped past 1.5 m). Laid once a page.
   let spotList = null;
-  const STAND = { bodyRadius: 0.5 }, STROLL_Z = [30, 18, 6, -6, -18, -30], STROLL_MID = [24, 12, 0, -12, -24];
-  const OUT_OF_LOUNGE = { [-30]: -21, [-24]: -15 };
-  const GROUPS = [[-14, 31.2, 4], [-6, 30.6, 3], [6, 30.6, 4], [14, 31, 3], [0, 4.9, 3], [0, -4.9, 4], [0, 18, 3], [0, -18, 3]], GROUP_R = 0.85;
+  const STAND = { bodyRadius: 0.5 }, STROLL_Z = [30, 15, 0, -15, -30], STROLL_MID = [22.5, 11.25, 7.5, -7.5, -11.25, -22.5];
+  const OUT_OF_LOUNGE = { [-30]: -21, [-22.5]: -15 };
+  const GROUPS = [[-14, 31.2, 4], [-6, 30.6, 3], [6, 30.6, 4], [14, 31, 3], [0, 4.9, 3], [0, -4.9, 4], [0, 15, 3], [0, -15, 3]], GROUP_R = 0.85;
   const GLASS_Z = [22, 12.5, 3, -12.5, -23], GLASS_X = 22.1;
   const spots = () => {
     if (spotList) return spotList;
     const list = [], clear = { x: 0, z: 0 };
     const add = (kind, x, z, yaw, table = -1) => list.push(Object.freeze({ kind, x, z, yaw, table }));
-    const stand = (kind, x, z, yaw) => { nearestClear(x, z, STAND, clear); add(kind, clear.x, clear.z, yaw); };
+    const stand = (kind, x, z, yaw) => { nearestClear(x, z, STAND, clear, true); add(kind, clear.x, clear.z, yaw); };
     TABLES.forEach((t, i) => {
-      // Four lines out from the table's corners (the old layout's, times TABLE_K), a watcher at the first clear place on
+      // Four lines out from the table's corners (the old layout's 3.4 by 5.3, times TABLE_K), a watcher at the first clear place on
       // each and a second ring a step further back behind the first.
       // At Satoshi's table the two rear-left spectators stand between the dealer and the founder's chair.
       const rearLeft = i === 0 ? -1.0 : -3.4;
@@ -765,7 +905,7 @@
         let from = 0;
         for (let ring = 0; ring < 2; ring++) for (let d = from; d <= from + 1.5; d += 0.25) {
           const x = t.x + ox + ux * d, z = t.z + oz + uz * d;
-          if (walkable(x, z, x, z, 0, 2, STAND)) { add("rail", x, z, Math.atan2(-ux, -uz), i); from = d + 1.1; break; }
+          if (planWalkable(x, z, x, z, 0, 2, STAND)) { add("rail", x, z, Math.atan2(-ux, -uz), i); from = d + 1.1; break; }
         }
       }
     });
@@ -782,12 +922,12 @@
     // Three guests face each other in the open aisles.
     for (const [gx, gz] of CONVERSATION_SPOTS) for (let k = 0; k < 3; k++) {
       const a = (k + 0.5) * 2 * Math.PI / 3 + gz * 0.1;
-      nearestClear(gx + Math.sin(a) * 0.95, gz + Math.cos(a) * 0.95, STAND, clear);
+      nearestClear(gx + Math.sin(a) * 0.95, gz + Math.cos(a) * 0.95, STAND, clear, true);
       add("group", clear.x, clear.z, Math.atan2(gx - clear.x, gz - clear.z));
     }
     for (const [gx, gz, n] of GROUPS) for (let k = 0; k < n; k++) {
       const a = (k + 0.5) * 2 * Math.PI / n + gx * 0.1;
-      nearestClear(gx + Math.sin(a) * GROUP_R, gz + Math.cos(a) * GROUP_R, STAND, clear);
+      nearestClear(gx + Math.sin(a) * GROUP_R, gz + Math.cos(a) * GROUP_R, STAND, clear, true);
       add("group", clear.x, clear.z, Math.atan2(gx - clear.x, gz - clear.z));
     }
     for (const side of [-1, 1]) for (const z of GLASS_Z) for (const dz of [-0.6, 0.6]) stand("glass", side * GLASS_X, z + dz, side * Math.PI / 2);
@@ -808,7 +948,7 @@
     return spotList;
   };
   // The bar wings', the cage's and the fountain's soft warm lights, eight floats each (x, y, z, range, r, g, b, 0), after
-  // the room's thirteen.
+  // the room's HALL_SLOTS (eleven).
   const CLUB_LIGHTS = Float32Array.from([-10, 3, -35.6, 9, 1, 0.7, 0.4, 0, 10, 3, -35.6, 9, 1, 0.7, 0.4, 0, 20.6, 2.4, 31, 7, 1, 0.85, 0.55, 0,
     BL.pokerFountain.X, 3.6, BL.pokerFountain.Z, 6, 0.8, 0.72, 0.56, 0]);
   // The colonnade: a warm light low before each statue's plinth, where its uplight cups stand, so the figures
@@ -819,7 +959,7 @@
   // so the women on the sofas and in the armchairs read lit, not dark against the night.
   const LOUNGE_LIGHTS = Float32Array.from(FURNITURE.filter(f => f.kind === "lowTable").flatMap(f => [f.x, 1.3, f.z, 6.5, 1.9, 1.35, 0.8, 0]));
   // One warm light a gaming table, from its lamp, after the lounges' and counted on the top WebGL tier alone with them:
-  // the four fit the tier's 32 after the 27 before them.
+  // the four fit the tier's 32 after the 25 before them.
   const GAME_LIGHTS = Float32Array.from(GAMES.flatMap(g => [g.x, 3.6, g.z, 7, 1.6, 1.2, 0.75, 0]));
   // The one sitting pose for a caveman at a table, the same for every figure: the legs forward over the chair and both
   // arms brought forward to the rail. Standing restores the original leg meshes and the crew's resting rotations.
@@ -887,5 +1027,11 @@
     if (p.legL) p.legL.rotation.x = 0; if (p.legR) p.legR.rotation.x = 0;
     if (p.armL) p.armL.rotation.x = STAND_ARMS; if (p.armR) p.armR.rotation.x = STAND_ARMS;
   };
-  BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, TABLE_K, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, PLACES, BEAD_Y, TABLES, GAMES, SEATS, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, build, walkable, crosses, setLite, nearestClear, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
+  // The point lights the hall changes every frame: one a table, the selected table's first, then the three chandeliers'
+  // (from CHANDELIER_SLOT); the fixed lamps follow from HALL_SLOTS.
+  const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
+  BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
+    CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, ROW_GAP, GAMES, SEATS,
+    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, build, walkable, planWalkable, crosses, setLite, nearestClear,
+    chairOut, seatChair, stepChairs, chairHip, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
 })();
