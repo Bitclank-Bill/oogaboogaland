@@ -2603,12 +2603,12 @@
   // Its code is a deferred group (`hq-den`) a hosted page fetches only as a visitor nears the room: once the driven
   // body (or, driving none, the view's focus) is down in the HQ, under its ceiling, and within DEN_NEAR m of the room
   // (3D; DEN_FAR to let go), so no one walking the island over it asks, it is asked for, then built DEN_SLICE ms a
-  // frame and put up hidden, its meshes uploaded a slice at a time (door-ready.js), so it is ready before anyone
-  // reaches the door. Stepping into the room or its corridor asks for real (a retry after a
-  // failure) and builds DEN_HURRY ms a frame. Until it is ready, or if its code never arrives, the room is the plain
-  // one it was, and stays usable throughout.
+  // frame (or DEN_SHARE of a longer frame) and put up hidden, its meshes uploaded a slice at a time (door-ready.js),
+  // so it is ready before anyone reaches the door. Stepping into the room or its corridor asks for real (a retry after
+  // a failure) and builds DEN_HURRY ms a frame, or twice the share. Until it is ready, or if its code never arrives,
+  // the room is the plain one it was, and stays usable throughout.
   const DEN_ROOM = { basement: true, index: 6 };
-  const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12;
+  const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12, DEN_SHARE = 0.15;
   const createDenSite = (level) => {
     const site = { room: level.rooms.find((room) => room.index === DEN_ROOM.index), ceiling: island.headquarters.ceiling, ready: null, den: null, near: false, inside: false, warming: false, foundUntil: 0 };
     site.ready = BL.doorReady.create({ code: "hq-den", scope: "hub", steps: (slice) => denSteps(site, slice) });
@@ -2760,7 +2760,9 @@
       site.inside = inside;
       site.ready.approach();
       const working = site.ready.working;
-      site.ready.step(inside ? DEN_HURRY : DEN_SLICE);
+      // A slow device's frames are long: the room takes a share of each (DEN_SHARE) where that is more than the slice,
+      // so it is ready in about the same walk on a phone.
+      site.ready.step(Math.max(inside ? DEN_HURRY : DEN_SLICE, dt * 1000 * (inside ? 2 : 1) * DEN_SHARE));
       site.warming = site.warming || working || site.ready.working;
       return;
     }
