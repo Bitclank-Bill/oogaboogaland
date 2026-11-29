@@ -284,7 +284,7 @@
     highLightCount = offset / 8;
   };
   let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, updateWall = null, shownWins = null, nextMorningCheck = 0;
-  let tablePrompt, tableQuestion, tableSit, tableOpenKey, offeredTable = -1, passedTable = -1;
+  let tablePrompt, tableQuestion, tableSit, tableOpenKey, offeredTable = -1, passedTable = -1, roomLeave = null, roomFocus = null, roomCanvas = null;
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
   const roofLevel = () => salon===2;
   const highTerrace = (x,y) => salon<0 && x>=BL.pokerVault.WALL_X && y>=BL.pokerVault.FOOT-.02;
@@ -727,16 +727,22 @@
     if(salon===0 && Math.abs(p.x-r.x)+margin>salons.entry.gap)p.z=Math.min(p.z,front-margin);
     p.y=clamp(p.y,.55,(p.z>front-margin?BL.pokerLoungeDoor.crown(Math.abs(p.x-r.x)+margin):r.h)-margin);return true;
   };
-  const clampTarget = p => { if(promenade){p.y=Math.max(.5,p.y);return;} if(upperView()){clampUpper(p);return;} if(byBookcase(p,.20))return; if (salon > 0 || salon===0 && p.z < -34) { salonClamp(p, currentSalon(), 0.6); return; } p.x = clamp(p.x, -22, eastLimit(p, 22)); p.z = clamp(p.z, -34, 34); p.y = clamp(p.y, 0.5, onTerrace(p.x,p.z)?Infinity:7); };
+  // The walkway and the terrace are one outdoors to the camera: while the Ooga stands on either, only the floor holds the
+  // camera and its target, so stepping from one to the other moves neither (a camera trailing over the walkway was pulled
+  // inside the terrace's end in a frame).
+  const outdoors = () => promenade || !!avatar && onTerrace(avatar.root.position.x, avatar.root.position.z);
+  const clampTarget = p => { if(promenade){p.y=Math.max(.5,p.y);return;} if(upperView()){clampUpper(p);return;} if(outdoors()){p.y=Math.max(.5,p.y);return;} if(byBookcase(p,.20))return; if (salon > 0 || salon===0 && p.z < -34) { salonClamp(p, currentSalon(), 0.6); return; } p.x = clamp(p.x, -22, eastLimit(p, 22)); p.z = clamp(p.z, -34, 34); p.y = clamp(p.y, 0.5, onTerrace(p.x,p.z)?Infinity:7); };
   const clampCamera = p => {
     const x = p.x, y = p.y, z = p.z;
     if(promenade){p.y=Math.max(.35,y);return p.y!==y;}
     if(upperView()){clampUpper(p);return p.y!==y;}
+    if(outdoors()){p.y=Math.max(.35,y);return p.y!==y;}
     // Stay inside the wall finishes and columns, with clearance for the camera's near plane.
     if(byBookcase(p,.16))return p.x!==x || p.y!==y || p.z!==z;
     if (salon > 0 || salon===0 && p.z < -34) { salonClamp(p, currentSalon(), 0.24); return p.x !== x || p.y !== y || p.z !== z; }
     p.x = clamp(x, -23, eastLimit(p, 23)); const edge = p.x > 25 ? BL.pokerTerrace.halfSpan - .2 : 35.7;
-    p.z = clamp(z, -edge, edge); p.y = clamp(y, 0.8, onTerrace(p.x,p.z)?Infinity:8.5);
+    // Over the terrace, as the Ooga walks in through the bay, the camera keeps the terrace's floor.
+    p.z = clamp(z, -edge, edge); p.y = onTerrace(p.x,p.z) ? Math.max(.35, y) : clamp(y, 0.8, 8.5);
     return p.x !== x || p.y !== y || p.z !== z;
   };
   // At the final lounge zoom stop render the exterior with its own camera. The walk,
@@ -815,10 +821,12 @@
     const k = i * 9 + j;
     if (e === lifted[k]) return;
     lifted[k] = e;
-    const group = room.tables[i].backs[j], a = CARD_LIFT * e, half = BL.pokerModels.CARD_L / 2;
+    // The pair's group stands at the table's card rise (`riseCards`, its y scale), which the lift is measured outside of;
+    // the second card keeps its stacking offset over the first.
+    const group = room.tables[i].backs[j], a = CARD_LIFT * e, half = BL.pokerModels.CARD_L / 2, rise = group.scale.y || 1;
     for (let c = 0; c < 2; c++) {
       const n = group.children[c];
-      n.rotation.x = a; n.position.y = (c ? 0.015 * BL.pokerModels.CARD_K : 0) + half * Math.sin(a); n.position.z = half * (1 - Math.cos(a));
+      n.rotation.x = a; n.position.y = (c ? BL.pokerCards.STACK * BL.pokerModels.CARD_K : 0) + half * Math.sin(a) / rise; n.position.z = half * (1 - Math.cos(a));
     }
   };
   // A table leaving the view's reach: its figures sit plainly, its beads and props go, its tells' state runs on.
@@ -834,6 +842,28 @@
     if (!shown || !s) return;
     const own = s.seats.findIndex(p => p?.id === HERO), me = s.seats[own];
     seatedUi.update(s, own, selected, { autoDeal: session.autoDeal[selected], live: !!session.live, labels: true });
+  };
+  // Escape with nothing else to let go of asks first, as the table's own leave dialog does: Stay (focused) or Leave.
+  // Stay, Escape or a press outside keeps the visitor here; the HUD's Leave and the arrival mirror stay direct, and
+  // leaveFloor's refusal (seated at a live table) comes before any asking. Open, it holds the pilot and takes the keys;
+  // closed, focus goes back where it was.
+  const askLeave = () => {
+    if (leaving || roomLeave.open) return;
+    if (session.live && seatTable >= 0) { leaveFloor(); return; }
+    roomFocus = document.activeElement;
+    pilot.controls.reset(); pilot.setMenuOpen(true, false);
+    roomLeave.showModal(); roomLeave.querySelector('[data-poker="room-stay"]').focus();
+  };
+  const onRoomLeave = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    roomLeave.close();
+    if (b.dataset.poker === "room-confirm") leaveFloor();
+  };
+  const roomLeaveClosed = () => {
+    pilot.setMenuOpen(false, false);
+    const back = roomFocus?.isConnected && roomFocus !== document.body ? roomFocus : roomCanvas;
+    roomFocus = null; back.focus({ preventScroll: true });
   };
   const setView = focused => {
     const three = focused && atOwnTable() && seatView !== "2d";
@@ -860,9 +890,12 @@
     const p = avatar.root.position, facing = avatar.root.rotation.y, h = avatar.traits.height;
     camera.up = null; camera.orthoMix = 0;
     if (seatView === "first") {
-      const aim = facing - seatYaw, pitch = seatPitch + (-0.62 - seatPitch) * 0.6 * peekK;
       camera.position.x = p.x + 0.24 * Math.sin(facing); camera.position.z = p.z + 0.24 * Math.cos(facing);
       camera.position.y = p.y + 0.85 * h;
+      // A peek tips the view down to the pair between the Ooga's hands (the seat's hand-relative `cards` zone).
+      const T = BL.pokerModels.TABLES[seatTable], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards;
+      const down = Math.atan2(BL.pokerModels.FELT_Y - camera.position.y, Math.hypot(T.x + z.x - camera.position.x, T.z + z.z - camera.position.z));
+      const aim = facing - seatYaw * (1 - peekK), pitch = seatPitch + (down - seatPitch) * 0.85 * peekK;
       camera.target.x = camera.position.x + Math.sin(aim); camera.target.z = camera.position.z + Math.cos(aim);
       camera.target.y = camera.position.y + Math.tan(pitch);
       camera.fov = Math.max(1.08, pilot.eyeFov());
@@ -1011,7 +1044,8 @@
       // On a live table a seat no human holds may keep a seated guest (`liveFigure`): a figure only, no rule seat,
       // gone the moment a player sits there.
       const bot = !!p && p.bot, figure = !p && !!session.live && liveFigure(i, j);
-      BL.pokerModels.seatChair(view, j, !!p || figure, snap);
+      // A remote honoured at this chair (`owner`, `pokerPresence.resolve`) holds it too, where this page has the seat empty.
+      BL.pokerModels.seatChair(view, j, !!p || figure || !!owner[i * 9 + j], snap);
       const visibleActor = bot || figure || !!p && !!session.live && p.id !== HERO && !owner[i * 9 + j];
       // A computer opponent sits as its seat's cast member, a live player as the hashed stand-in, never a real
       // contributor; when the seat changes hands, empties or is the visitor's, the old figure leaves the table.
@@ -1552,7 +1586,6 @@
     game = ctx.game; world = ctx.world; go = ctx.go; renderer = ctx.renderer; crowdTimer = 0; leaving = false; timer = 0; HERO = "local-player"; connecting = false;
     if (ctx.from === "bifrost" || !game.state.emberDen.visits) game.recordDen("visit");
     const loungeStart = ctx.from === null && new URLSearchParams(location.search).get("room") === "lounge";
-    if (ctx.from === "bifrost" || loungeStart) document.querySelector('[data-intro="poker"]').hidden = true;
     session = world.poker || (world.poker = { tables: Array.from({ length: TABLE_N }, () => BL.pokerRules.create()), selected: 0, pendingStand: false });
     if (!session.autoDeal) session.autoDeal = new Array(TABLE_N).fill(true);
     // The practice tables' clock (poker-rules.js `tick`), seconds that stand still while practice is paused or away.
@@ -1788,6 +1821,9 @@
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAt); panel.setDealer(room.tables[0].agent);
     seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), canvas: ctx.canvas, hud });
+    roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
+    roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
+    hud.dismissOutside(roomLeave, () => roomLeave.close());
     Themes.light(renderOpts, renderer.kind);
     if (salon===0) Object.assign(renderOpts,loungeFill);
     installHallLamps();
@@ -2010,6 +2046,8 @@
       const v = room.tables[i]; v.pulse = Math.max(0, v.pulse - dt);
       const moving = BL.pokerModels.stepChairs(v, dt);
       if (moving) followChairs(i, moving);
+      // Far tables' cards stand taller, so their print layers keep apart in the depth buffer (poker-models.js).
+      BL.pokerModels.riseCards(v, BL.pokerModels.cardRise(Math.hypot(p.x - camera.position.x, camera.position.y - BL.pokerModels.FELT_Y, p.z - camera.position.z), camera.near));
       // The table signs clear the overhead view with the fixtures.
       v.label.visible = room.fixtures.visible;
       v.agent.parts.armR.rotation.x = -0.45;
@@ -2183,7 +2221,7 @@
       if (look) { e.preventDefault(); if (look === 5) { seatYaw = 0; seatPitch = seatView === "first" ? -0.32 : 0; } else if (look < 3) seatYaw = clamp(seatYaw + (look === 1 ? -0.12 : 0.12), -2.4, 2.4); else seatPitch = clamp(seatPitch + (look === 3 ? 0.08 : -0.08), -0.95, 0.52); return true; }
       if (seatedUi.key(e)) { e.preventDefault(); return true; }
     }
-    if(liftRide)return true; if(exterior){exitExterior();if(e.key==="Escape")return true;} if(salons?.heirlooms?.modal)return true; if(photo.active){if(e.key==="Escape")photo.close();return true;} if (telescope.active) { if (e.key === "Escape") telescope.close(); return true; } if (BL.controls.matches(e,"jetpack") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && toggleTerracePack()) {e.preventDefault();return true;} if (BL.controls.matches(e, "view") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && modeAction("mode-toggle")) { e.preventDefault(); return true; } if (BL.controls.matches(e, "escape")) { if (panel.closeEmoteMenu()) return true; if (carry.phase >= LIFT) { if (carry.npc) putDown(); return true; } if (carry.phase === WALK) { dropRequest(); return true; } if (panel.focused) panel.requestWalk(); else if (seatTable >= 0 && !pendingStand) action("stand"); else if (!pilot.escape()) leaveFloor(); return true; } if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) return pilot.resetCamera(); return false; };
+    if(liftRide)return true; if(exterior){exitExterior();if(e.key==="Escape")return true;} if(salons?.heirlooms?.modal)return true; if(photo.active){if(e.key==="Escape")photo.close();return true;} if (telescope.active) { if (e.key === "Escape") telescope.close(); return true; } if (BL.controls.matches(e,"jetpack") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && toggleTerracePack()) {e.preventDefault();return true;} if (BL.controls.matches(e, "view") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && modeAction("mode-toggle")) { e.preventDefault(); return true; } if (BL.controls.matches(e, "escape")) { if (panel.closeEmoteMenu()) return true; if (carry.phase >= LIFT) { if (carry.npc) putDown(); return true; } if (carry.phase === WALK) { dropRequest(); return true; } if (panel.focused) panel.requestWalk(); else if (seatTable >= 0 && !pendingStand) action("stand"); else if (!pilot.escape()) { e.preventDefault(); askLeave(); } return true; } if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) return pilot.resetCamera(); return false; };
   const leave = () => {
     exitExterior();
     visit++; pendingLive?.dispose(); pendingLive = null;
@@ -2208,6 +2246,9 @@
     audio.dispose(); audio = null; cheers = false;
     photo.dispose();photo=null;terraceScope=updateWall=shownWins=null;
     telescope.dispose(); telescope = null; byScope = false;
+    roomLeave.removeEventListener("close", roomLeaveClosed); roomLeave.removeEventListener("click", onRoomLeave);
+    if (roomLeave.open) roomLeave.close();
+    roomLeave = roomFocus = roomCanvas = null;
     people.dispose(); fx.dispose(); pilot.dispose();
     for (const n of targets) input.remove(n); targets.length = 0;
     mirror.phase.dispose(); mirror.body.dispose(); mirror.glass.mirrorRipples = null;
@@ -2240,12 +2281,16 @@
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));
     }, root: null, camera: null, input: null, debug: null,
     agent: null, agentView: null, agentControls: null, agentHandoff: null, get inMotion() { return !!room; } });
+  // The room's few tips, where the title card had them: sitting down or opening a table at a chair, and what is played
+  // here. Seated in 3D the table's own keys instead.
   scene.controlsHelp = touch => {
     if (seatedUi && seatedUi.shown) return { title: "The Ember Den · Seated at the table", rows: BL.pokerSeated.help(BL.controlsHelp, touch) };
-    const help = pilot.controlsHelp(touch,["jetpack"]), H = BL.controlsHelp;
-    help.title = "The Ember Den · " + help.title;
+    const H = BL.controlsHelp, help = pilot.controlsHelp(touch,["jetpack"]);
     if (pilot.player) help.rows.push(H.row(touch ? [] : ["y"], "Sit down in the empty chair you face · open the table you stand at", touch ? "Action button at a chair" : ""));
-    return help;
+    help.rows.push(H.row([], "Hold’em: two private cards each and five community cards"),
+      H.row([], "Free banana chips: no money, purchases or rake"),
+      H.row([], "Practice against computer opponents, or play live when the poker service is connected"));
+    help.title = "The Ember Den · " + help.title; return help;
   };
   scene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
 })();
