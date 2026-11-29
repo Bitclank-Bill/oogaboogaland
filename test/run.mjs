@@ -37158,6 +37158,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const until = (test, seconds, dt = 1 / 30) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
     // Lifts the next opponent at table two, pressed mid-hand when a hand can be dealt (Deal hand, the panel's own
     // button), then the hand played out in coarse steps and the walk and lift in frames. \`at\` stops at that phase.
+    // The bots take real think times (#959 part 12), each decision at most the action clock and a tank's dip into the
+    // bank, so a hand of up to 30 decisions is waited out in table time (\`HAND_MAX\`), at little real cost.
+    const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
     const liftNext = (at = 4) => {
       P.select(T); B.advance(1 / 30, 1 / 30);
       const deal = document.querySelector('[data-poker-action="start"]');
@@ -37165,8 +37168,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const seat = table.snapshot().seats.findIndex(p => p?.bot), mid = table.playing;
       seatNode(seat).querySelector("button").click(); B.advance(1 / 30, 1 / 30);
       const queued = { mid, phase: P.carry.phase, label: label(seat), bot: !!table.snapshot().seats[seat]?.bot };
-      until(() => P.carry.phase >= 2, 60, 0.2);
+      until(() => P.carry.phase >= 2, HAND_MAX, 0.5);
       const held = until(() => P.carry.phase === at, 30, 1 / 30);
+      if (!P.carry.npc) throw new Error("poker: no guest lifted at table two " + JSON.stringify({ queued, phase: P.carry.phase, hand: table.snapshot().phase, waited: HAND_MAX }));
       return { seat, queued, held, npc: P.carry.npc };
     };
     const empty = table.snapshot().seats.findIndex(p => !p);
@@ -37279,10 +37283,12 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const all = tables.every(t => t.playing), at = P.selected;
     document.querySelector('[data-poker-action="quick"]').click();
     const kept = { notice: document.querySelector('[data-poker="notice"]').textContent, view: document.body.hasAttribute("data-poker-table-view"), seated: tables[at].snapshot().seats.some(p => p?.id === "local-player") };
-    let k = 0; for (; k < 300 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.2, 0.2);
+    // The hand plays at the bots' think times (#959 part 12): up to 30 decisions, each inside the action clock and a dip.
+    const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
+    let k = 0; for (; k < HAND_MAX / 0.5 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.5, 0.5);
     const sat = tables[at].snapshot().seats.some(p => p?.id === "local-player");
     if (sat) document.querySelector('[data-poker-action="stand"]').click();
-    return { all, at, kept, sat, after: +(k * 0.2).toFixed(1) };
+    return { all, at, kept, sat, after: +(k * 0.5).toFixed(1) };
   })()`);
   record("rule: Quick seat with every table mid-hand keeps a seat at the table shown and sits the visitor there when its hand ends",
     waited.all && /mid-hand/.test(waited.kept.notice) && waited.kept.view && !waited.kept.seated && waited.sat, JSON.stringify(waited));
@@ -37369,7 +37375,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // The deal re-renders the panel at once (the action's refresh), so the dealer's gesture shows with no frame between.
     click("start"); const dealtAt = performance.now(), dealing = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
     const t = P.session.tables[0], privateCards = t.snapshot().seats.every(s => !s || s.cards.every(c => c === null));
-    let guard = 0; while (t.playing && guard++ < 500) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 1 / 30); }
+    // The bots think at a human pace (#959 part 12), so the hand is played out in coarse frames: one call a beat.
+    let guard = 0; while (t.playing && guard++ < 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX) / 0.81) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 0.27); }
     const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), shown = document.querySelector('[data-poker="street"]').textContent, hands = P.audio.stats.hands - handsBefore;
     // The gesture's timeout runs on real time (advance drives the scene's clock, never a timeout): wait out what is left of
     // 750 ms since the deal, and never under 20 ms, since a zero-delay timer can run ahead of an overdue delayed one. The
