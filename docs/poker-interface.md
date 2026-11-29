@@ -72,11 +72,10 @@ only the matching background layer expands to fill the screen.
   Each round bet sits on the felt side of its owner. Lower-corner bets follow
   the inward diagonal beside their cards; they stay inward of the side-seat
   bets, preserving left-to-right seat order without overlapping the cards.
-  In compact views each bet instead overlaps the edge or corner of its player's
-  panel facing the table center. Lower players' bets sit on the top edge and
-  upper players' bets sit on the bottom edge, inset toward the table center
-  rather than hanging off the panel corners. The anchor follows the display seat rather
-  than the cards, keeping ownership clear as cards extend or retract.
+  In compact views opponents' bets are centered over the exposed portion of
+  their card pairs. The visitor's own bet is centered just above their cards,
+  with a small gap to keep the rank and suit readable. The local-player class
+  selects this treatment, so a spectator's bottom opponent still uses the overlay.
   The slider and input share that total, and Bet or Raise to displays it before
   submission. The existing legal bounds, short all-ins, raise reopening and
   pending-command lock remain authoritative. Help states additional chips and

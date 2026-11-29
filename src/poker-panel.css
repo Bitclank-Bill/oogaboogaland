@@ -242,15 +242,11 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face]::after { display:none; }
  #poker:not([data-chair-view]) .poker-card[data-red="true"]::before,#poker:not([data-chair-view]) .poker-card[data-red="true"]::after { color:#b72e3c; }
 }
-/* Compact bets overlap the panel edge facing the center of the table. These
-   anchors follow the rotated display seats, independent of card size or reveal. */
+/* Opponents' compact bets overlay the exposed middle of their card pair.
+   The local player's bet clears the top of their cards so their indices stay legible. */
 @media (max-width:1050px), (max-height:520px) and (orientation:landscape) {
- #poker:not([data-chair-view]) .poker-seat[data-position] .poker-bet { left:50%;right:auto;top:auto;bottom:calc(100% - 5px);transform:translateX(-50%);z-index:5;background:var(--pk-deep);border:1px solid var(--pk-line);pointer-events:none; }
- #poker:not([data-chair-view]) .poker-seat:is([data-position="1"],[data-position="2"],[data-position="3"],[data-position="4"]) .poker-bet { left:calc(100% - 5px);transform:none; }
- #poker:not([data-chair-view]) .poker-seat:is([data-position="5"],[data-position="6"],[data-position="7"],[data-position="8"]) .poker-bet { left:auto;right:calc(100% - 5px);transform:none; }
- #poker:not([data-chair-view]) .poker-seat:is([data-position="3"],[data-position="4"],[data-position="5"],[data-position="6"]) .poker-bet { top:calc(100% - 5px);bottom:auto; }
- #poker:not([data-chair-view]) .poker-seat:is([data-position="1"],[data-position="3"],[data-position="4"]) .poker-bet { left:auto;right:8px;transform:none; }
- #poker:not([data-chair-view]) .poker-seat:is([data-position="5"],[data-position="6"],[data-position="8"]) .poker-bet { left:8px;right:auto;transform:none; }
+ #poker:not([data-chair-view]) .poker-seat[data-position] .poker-bet { left:50%;right:auto;top:auto;bottom:calc(100% + var(--card-w) * .7 - var(--card-tuck) * .5);transform:translate(-50%,50%);z-index:5;background:var(--pk-deep);border:1px solid var(--pk-line);pointer-events:none; }
+ #poker:not([data-chair-view]) .poker-seat.yours[data-position] .poker-bet { bottom:calc(100% + var(--card-w) * 1.4 - var(--card-tuck) + 4px);transform:translateX(-50%); }
 }
 @media (prefers-reduced-motion:reduce) {
  #poker:not([data-chair-view]) .poker-card { transition:none; }
