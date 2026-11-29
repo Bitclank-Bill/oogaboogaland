@@ -34,7 +34,7 @@
   const BL = window.BL = window.BL || {};
   const { models, math } = BL;
   const { createNode, addChild } = BL.scene;
-  const { cached, variants, geometry, box, bevelBox, merge, moved, turnedX, turnedY, noShadow, makeVox, voxelGeometry } = models;
+  const { cached, variants, geometry, box, bevelBox, merge, moved, turnedX, turnedY, noShadow, makeVox, voxelGeometry, lathe, torus, along } = models;
   const { mulberry32 } = math;
   const BG = BL.bifrostGate, HM = BL.hubModels, BM = BL.bifrostModels;
   const { GATE } = BG, INK = BG.PALETTE;
@@ -96,6 +96,11 @@
   // The view, as the concept's bridge picture looks: from over the pass's end `back` inland of the head, pitched down
   // `pitch`, at a point `ahead` onto the islet from its front edge, `up` above the deck.
   const VIEW = { back: 0.9, ahead: 1, pitch: 0.22, up: 3.6 };
+  // The secret way under the islet's back, away from the bridge and the island: a glowing ring `radius` to its tube's
+  // middle, `tube` thick, round a disc, in the nook where the rock's face at `bearing` stands `drop` below the top, under
+  // the overhang. It faces out and `tilt` degrees down from level, stood `out` off that face along its facing so its
+  // lower edge clears the rock, and it pulses `swing` either side of `glow` at `rate` a second.
+  const SECRET = { bearing: 180, drop: 8, tilt: 35, out: 1.1, radius: 1.3, tube: 0.1, glow: 0.85, swing: 0.25, rate: 0.35 };
 
   // The islet's dressing in its frame (x across the axis; +z back toward the bridge), each thing standing on whatever
   // level is under it: the braziers on their pedestals; the banners on their gallows at the front corners; Heimdall's
@@ -438,6 +443,33 @@
     delete geo.voxel;
     geo.collisionGeometry = merge(geo, ...dress().shell);
     return geo;
+  });
+
+  // Where the secret way stands in the islet's frame, the middle of its disc and its facing, memoised; it throws if any of
+  // the ring or disc lies in the rock, or the rock stands within 2 m of its middle along its facing.
+  const secretSpot = cached(() => {
+    const P = plan(), S = SECRET, u = ROCK.unit, f = P.faceAt(S.bearing * DEG, S.drop), e = S.tilt * DEG;
+    const nx = f.dx * Math.cos(e), ny = -Math.sin(e), nz = f.dz * Math.cos(e), hx = -f.dz, hz = f.dx;
+    const bx = ny * hz, by = nz * hx - nx * hz, bz = -ny * hx;
+    const x = f.x + nx * S.out, y = f.y + ny * S.out, z = f.z + nz * S.out;
+    const solid = (px, py, pz) => py < 0 && Math.ceil(-py / u) <= P.cellDepth(Math.floor(px / u), Math.floor(pz / u));
+    for (let r = 0; r <= S.radius + S.tube + 1e-9; r += 0.1) for (let k = 0; k < 32; k++) for (let h = -1; h <= 1; h++) {
+      const c = Math.cos(k / 32 * TAU) * r, s = Math.sin(k / 32 * TAU) * r, t = h * S.tube;
+      if (solid(x + hx * c + bx * s + nx * t, y + by * s + ny * t, z + hz * c + bz * s + nz * t)) throw new Error("₿IFRÖST's secret way stands in its rock");
+    }
+    for (let t = 0; t <= 2; t += 0.05) if (solid(x + nx * t, y + ny * t, z + nz * t)) throw new Error("₿IFRÖST's secret way has rock within 2 m before it");
+    return { x, y, z, nx, ny, nz };
+  });
+  // The secret way's ring and disc, emissive, built round +y and turned onto its facing where it stands; fewer facets on
+  // Canvas 2D (variant 1). It casts no shadow and collides with nothing.
+  const secretPortal = variants((canvas) => {
+    const S = SECRET, q = secretSpot(), n = canvas ? 12 : 32;
+    const geo = noShadow(merge(
+      torus(S.radius, S.tube, "#f7931a", 1, n, canvas ? 4 : 6),
+      lathe({ profile: [[S.radius - S.tube, 0], [0, 0]], segments: n, color: "#b98cff", emissive: 1 }),
+      lathe({ profile: [[S.radius * 0.45, 0.015], [0, 0.015]], segments: canvas ? 8 : 20, color: "#efe2ff", emissive: 1 })
+    ));
+    return along(geo, q.x, q.y, q.z, q.nx, q.ny, q.nz);
   });
 
   // Moss hanging over the rim in curtains of quarter-metre cells, a curtain on most outer sides of the rim's blocks, each
@@ -829,10 +861,11 @@
   // from the gate's, Heimdall on the landing, where an Ooga stands out of the chamber (on the landing, facing out), the
   // view down the bridge, the islet and bridge extents, the ground the scatter must give up, and `groundAt`, the walking height
   // on the islet's top (the gate's flight, landing and passage by its own `floorAt`, every other level by the plan's),
-  // the deck and the head, or -Infinity off them. The deck's warmth (`heat`, a tile each) and the walker's frame and lift (`walk`) are the
+  // the deck and the head, or -Infinity off them; `secret`, the secret way's disc (its middle, facing and radius) and its
+  // node `secretNode`, drawn with fewer facets on Canvas 2D (`canvas`). The deck's warmth (`heat`, a tile each) and the walker's frame and lift (`walk`) are the
   // visit's, for `update`.
-  const site = (s) => {
-    const P = plan(), D = dress(), B = bridgeOf(s), G = BG.build(), h = s.head, falls = [], drips = [];
+  const site = (s, canvas = false) => {
+    const P = plan(), D = dress(), B = bridgeOf(s), G = BG.build(), h = s.head, q = secretSpot(), falls = [], drips = [];
     const sr = Math.sin(s.ry), cr = Math.cos(s.ry), wx = (x, z) => s.x + x * cr + z * sr, wz = (x, z) => s.z - x * sr + z * cr;
     const hidden = (geometry, extra = {}) => createNode({ geometry, sightHidden: true, ...extra });
     const atGate = () => ({ position: { x: 0, y: GATE_Y, z: Z_GATE } });
@@ -846,6 +879,7 @@
       hidden(B.trims), hidden(B.panes), hidden(B.paving), ...D.foliage.map(plant)
     ];
     const lamps = [hidden(G.glow, atGate()), hidden(D.glass), hidden(D.fire), hidden(B.glass), hidden(B.lights)];
+    const secretNode = hidden(secretPortal(canvas ? 1 : 0), { glow: SECRET.glow });
     const lanes = B.tiles.map((t) => ({ node: hidden(tile(t.tone), { position: { x: t.x, y: 0, z: t.z } }), x: t.x, z: t.z, phase: t.phase, seed: t.seed }));
     const sparkles = B.sparkles.map((p) => ({
       node: hidden(sparkle(), { position: { x: p.x, y: SPARK.y, z: p.z }, rotation: { x: 0, y: p.ry, z: 0 }, scale: { x: p.k, y: 1, z: p.k } }),
@@ -860,7 +894,7 @@
         drips.push({ node: hidden(drip(), { position: { x: f.x + f.dz * o + f.dx * 0.12, y: -f.len, z: f.z - f.dx * o + f.dz * 0.12 } }), top: -f.len - 0.12, seed: (w * 3 + d) * 0.29 % 1, speed: 0.55 + d * 0.17 });
       }
     });
-    addChild(node, islet, gatehouse, bridge, ...decor, ...lamps, ...lanes.map((t) => t.node), ...sparkles.map((p) => p.node), ...falls.map((f) => f.node), ...drips.map((d) => d.node));
+    addChild(node, islet, gatehouse, bridge, ...decor, ...lamps, secretNode, ...lanes.map((t) => t.node), ...sparkles.map((p) => p.node), ...falls.map((f) => f.node), ...drips.map((d) => d.node));
     const portal = {
       x: wx(0, Z_GATE), z: wz(0, Z_GATE), ry: s.ry, floorY: s.y + GATE_Y, fieldZ: GATE.fieldZ, halfW: GATE.halfW, spring: GATE.spring,
       room: { ...GATE.room }, opening: { minX: -GATE.halfW, maxX: GATE.halfW, floorY: 0, ceilingY: GATE.spring + GATE.halfW }
@@ -884,7 +918,8 @@
     return {
       node, islet, bridge, gatehouse, roots: [node], solids: [islet, gatehouse, bridge], claims,
       lanes, sparkles, heat: new Float32Array(lanes.length), walk: { x: s.x, y: s.y, z: s.z, sr, cr, from: B.zEnd - 0.3, to: h.zIn, lift: 0 },
-      falls, drips, lamps, decor, portal,
+      falls, drips, lamps, decor, portal, secretNode,
+      secret: { x: wx(q.x, q.z), y: s.y + q.y, z: wz(q.x, q.z), nx: q.nx * cr + q.nz * sr, ny: q.ny, nz: q.nz * cr - q.nx * sr, radius: SECRET.radius },
       heimdall: { x: wx(HEIMDALL.x, HEIMDALL.z), y: s.y + LAND, z: wz(HEIMDALL.x, HEIMDALL.z), heading: s.ry + HEIMDALL.turn },
       arrival: { x: wx(ARRIVAL.x, ARRIVAL.z), y: s.y, z: wz(ARRIVAL.x, ARRIVAL.z), yaw: s.ry },
       view,
@@ -897,7 +932,7 @@
   // the played Ooga's feet (px, py, pz) are over the bridge and near the deck, the tiles round them warm quickly and
   // cool slowly, leaving a fading trail, and the whole deck lifts a little, easing in and out; px is NaN when nobody is
   // played. The sparkles twinkle, brighter where the deck is warm; bands of brightness flow down the falls, and the
-  // drips fall from their ends and fade. The lamps are the hub's to ramp.
+  // drips fall from their ends and fade, and the secret way under the back pulses. The lamps are the hub's to ramp.
   const update = (site, dt, elapsed, px, py, pz) => {
     const lanes = site.lanes, heat = site.heat, sparkles = site.sparkles, falls = site.falls, drips = site.drips, w = site.walk;
     let on = false, lx = 0, lz = 0;
@@ -931,6 +966,7 @@
       d.node.position.y = d.top - t * t * 2.6;
       d.node.glow = 1 - t * 0.75;
     }
+    site.secretNode.glow = SECRET.glow + SECRET.swing * Math.sin(TAU * SECRET.rate * elapsed);
   };
 
   // The islet's shared meshes, a piece a task, ahead of `site` (a released hub's return builds them behind the fade).
