@@ -699,6 +699,7 @@
   // (`pokerReady`, door-ready.js), `wait` seconds at most as at the Factory's shield, then goes to Cold Storage; while it
   // is sealed it says so once (`sealed`) until the Ooga next stands on ground.
   const secretWay = { cave: null, x: 0, feet: 0, z: 0, wait: 0, sealed: false };
+  // Never warmed with `approach()`: the poker room has no warm steps today, so nearing the disc only prefetches its code.
   let pokerReady = null;
   // Tess, the island's guide, for the visit (`hub-guide.js`).
   let islandGuide = null;
@@ -6876,7 +6877,8 @@
     cave.hopV = cave.leap.vx = cave.leap.vz = 0;
     pokerReady.step(G.hurry);
     s.wait += dt;
-    if (pokerReady.ready) {
+    if (pokerReady.ready && !game.coldStorageOpen()) secretLetGo(false);
+    else if (pokerReady.ready) {
       s.cave = null;
       bifrostDeparting = true;
       if (!go("poker", "cold-storage", true)) secretLetGo(false);

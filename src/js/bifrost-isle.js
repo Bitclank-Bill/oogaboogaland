@@ -98,9 +98,10 @@
   const VIEW = { back: 0.9, ahead: 1, pitch: 0.22, up: 3.6 };
   // The secret way under the islet's back, away from the bridge and the island: a glowing ring `radius` to its tube's
   // middle, `tube` thick, round a disc, in the nook where the rock's face at `bearing` stands `drop` below the top, under
-  // the overhang. It faces out and `tilt` degrees down from level, stood `out` off that face along its facing so its
-  // lower edge clears the rock, and it pulses `swing` either side of `glow` at `rate` a second.
-  const SECRET = { bearing: 180, drop: 8, tilt: 35, out: 1.1, radius: 1.3, tube: 0.1, glow: 0.85, swing: 0.25, rate: 0.35 };
+  // the overhang, off the fan of falls straight out behind and clear of the vines. It faces out and `tilt` degrees down
+  // from level, stood `out` off that face along its facing so its lower edge clears the rock, keeps the falls and the
+  // vines out of the `clear` metres before it, and pulses `swing` either side of `glow` at `rate` a second.
+  const SECRET = { bearing: -135, drop: 7, tilt: 35, out: 1.4, radius: 1.3, tube: 0.1, clear: 6, glow: 0.85, swing: 0.25, rate: 0.35 };
 
   // The islet's dressing in its frame (x across the axis; +z back toward the bridge), each thing standing on whatever
   // level is under it: the braziers on their pedestals; the banners on their gallows at the front corners; Heimdall's
@@ -446,7 +447,9 @@
   });
 
   // Where the secret way stands in the islet's frame, the middle of its disc and its facing, memoised; it throws if any of
-  // the ring or disc lies in the rock, or the rock stands within 2 m of its middle along its facing.
+  // the ring or disc lies in the rock, the rock stands within 2 m of its middle along its facing, or a fall (its sheet a
+  // metre across and under half a metre out from its block, down past its drips) or a vine (its strand with its leaves)
+  // hangs in the ring's shape out to `clear`.
   const secretSpot = cached(() => {
     const P = plan(), S = SECRET, u = ROCK.unit, f = P.faceAt(S.bearing * DEG, S.drop), e = S.tilt * DEG;
     const nx = f.dx * Math.cos(e), ny = -Math.sin(e), nz = f.dz * Math.cos(e), hx = -f.dz, hz = f.dx;
@@ -458,6 +461,15 @@
       if (solid(x + hx * c + bx * s + nx * t, y + by * s + ny * t, z + hz * c + bz * s + nz * t)) throw new Error("₿IFRÖST's secret way stands in its rock");
     }
     for (let t = 0; t <= 2; t += 0.05) if (solid(x + nx * t, y + ny * t, z + nz * t)) throw new Error("₿IFRÖST's secret way has rock within 2 m before it");
+    const fall = (px, py, pz) => P.falls.some((w) => {
+      const across = w.dx ? pz - w.z : px - w.x, out = w.dx ? (px - w.x) * w.dx : (pz - w.z) * w.dz;
+      return Math.abs(across) <= 0.5 && out >= -0.05 && out <= 0.45 && py <= 0.1 && py >= -w.len - 2.8;
+    });
+    const strands = vines().strands, vine = (px, py, pz) => strands.some((v) => Math.hypot(px - v.x, pz - v.z) < 0.45 && py <= v.top + 0.05 && py >= v.top - v.len - 0.3);
+    for (let t = -S.tube; t <= S.clear; t += 0.1) for (let r = 0; r <= S.radius + S.tube + 1e-9; r += 0.1) for (let k = 0; k < 32; k++) {
+      const c = Math.cos(k / 32 * TAU) * r, s = Math.sin(k / 32 * TAU) * r, px = x + hx * c + bx * s + nx * t, py = y + by * s + ny * t, pz = z + hz * c + bz * s + nz * t;
+      if (fall(px, py, pz) || vine(px, py, pz)) throw new Error("₿IFRÖST's secret way stands behind a fall or a vine");
+    }
     return { x, y, z, nx, ny, nz };
   });
   // The secret way's ring and disc, emissive, built round +y and turned onto its facing where it stands; fewer facets on
@@ -505,15 +517,17 @@
   });
 
   // Yellow-green vines dangling under the rock from the undersides of its blocks, stepping a little as they fall, leaves
-  // on alternate sides; about half end in a small glowing tip (`tips`), the rest in a leaf.
+  // on alternate sides; about half end in a small glowing tip (`tips`), the rest in a leaf. `strands` is where each hangs
+  // from and how far, for the secret way to keep clear of.
   const vines = cached(() => {
-    const P = plan(), rand = mulberry32(6464), parts = [], tips = [];
+    const P = plan(), rand = mulberry32(6464), parts = [], tips = [], strands = [];
     for (let k = 0; k < VINES; k++) {
       let a = (k + rand() * 0.7) / VINES * TAU - Math.PI;
       if (P.falls.some((f) => { const b = Math.atan2(f.x, f.z); return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.22; })) a += 0.34;
       const r = (0.6 + rand() * 0.33) * P.edgeAt(a), x0 = Math.sin(a) * r, z0 = Math.cos(a) * r, d = P.cellDepth(Math.floor(x0 / ROCK.unit), Math.floor(z0 / ROCK.unit));
       if (!d) continue;
       const top = -d * ROCK.unit, len = 2.4 + rand() * 4, glow = rand() < 0.55, seg = 0.45;
+      strands.push({ x: x0, z: z0, top, len });
       let x = x0, z = z0, i = 0;
       for (let y = top; y > top - len + 1e-6; y -= seg, i++) {
         const h = Math.min(seg, y - (top - len));
@@ -524,7 +538,7 @@
       }
       (glow ? tips : parts).push(box({ w: 0.13, h: 0.16, d: 0.13, color: glow ? (k % 3 ? "#e4ff7a" : "#9ff3ff") : VINE[3], emissive: glow ? 1 : 0, offset: { x, y: top - len - 0.08, z } }));
     }
-    return { vines: noShadow(merge(...parts)), tips: noShadow(merge(...tips)) };
+    return { vines: noShadow(merge(...parts)), tips: noShadow(merge(...tips)), strands };
   });
 
   // A waterfall's parts in its own frame, its rock face at z 0 with +z out and x along the face, pouring from y 0 down:
