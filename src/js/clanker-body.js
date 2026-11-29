@@ -132,7 +132,7 @@
 
   // Driver parts the new rig takes bones from, and the new bones they drive: [driver part, new bone, its lower part,
   // the lowest part (a foot) kept level]
-  const LIMBS = [["head", "head", null], ["armR", "armR", "foreR"], ["armL", "armL", "foreL"], ["legR", "legR", "shinR"], ["legL", "legL", "shinL"]];
+  const LIMBS = [["head", "head", null, null], ["armR", "armR", "foreR", "foreRLocal"], ["armL", "armL", "foreL", "foreLLocal"], ["legR", "legR", "shinR", "shinRLocal"], ["legL", "legL", "shinL", "shinLLocal"]];
   // Sockets: whatever a scene hangs on these driver parts.
   const SOCKETS = ["hips", "chest", "torso", "head", "jaw", "armR", "armL", "legR", "legL"];
   // The new fist's middle in its forearm's frame (its hole runs along x), and how far over the bottom of the driver's
@@ -223,7 +223,7 @@
     // (and, as the driver poses, the controller's support offset, which eases the body up or down a step, as agent.js adds
     // it to the hips: set here, not at sync, so a body stepped without drawing has it too)
     // (and the time the driver has posed through since the last sync, which the body's own easing follows)
-    let supportY = 0, posedDt = 0, posedSince = true, synced = null;
+    let supportY = 0, posedDt = 0, posedSince = true, synced = null, unposed = 0;
     const notePosed = (dt) => { posedDt += dt || 0; posedSince = true; supportY = tilt.position.y = managed ? (state.supportOffset || 0) / (droot.scale.y || 1) : 0; let k = 0; for (const name of SOCKETS) { const p = dparts[name]; posed[k++] = p ? p.rotation.x : 0; posed[k++] = p ? p.rotation.y : 0; posed[k++] = p ? p.rotation.z : 0; } };
     const overridden = () => { let k = 0; for (const name of SOCKETS) { const p = dparts[name]; if (p && (Math.abs(posed[k] - p.rotation.x) > 1e-6 || Math.abs(posed[k + 1] - p.rotation.y) > 1e-6 || Math.abs(posed[k + 2] - p.rotation.z) > 1e-6)) return true; k += 3; } return false; };
     // What the driver is doing that the new rig has no pose for.
@@ -285,7 +285,7 @@
       // (a scene that writes the driver's parts itself, between poses, moves one: then it syncs as ever)
       const moved = driverMoved();
       if (!posedSince && !moved && synced === rig && fade >= 1) { if (r.rain) r.rain((typeof performance !== "undefined" ? performance.now() : 0) / 1000); return; }
-      posedSince = false; synced = rig;
+      unposed = posedSince ? 0 : unposed + dtSync; posedSince = false; synced = rig;
       // The driver's parts relative to its root (for the retarget and the sockets), then in the world (for scenes that read them).
       updateWorld(dhips, IDENT);
       for (const name of SOCKETS) { const p = dparts[name]; if (p) qmat(dq[name], p.world); }
@@ -380,16 +380,19 @@
       fistLift += (fistWant - fistLift) * Math.min(1, dtSync * 12);
       if (Math.abs(fistLift) > 1e-4) tilt.position.y += fistLift / (droot.scale.y || 1);
       // Retargeted head and limbs, eased in and out over a fifth of a second.
+      // (a body nothing has posed for half a second, a scene's fixed figure such as the Rally mechanic whose parts the
+      // scene turns itself, eases by the sync's own step instead; the hub re-poses its farthest gorillas several times a
+      // second, well inside that)
       const want = acting() || overridden() ? 1 : 0;
-      retargetK += (want - retargetK) * Math.min(1, dt * 10);
+      retargetK += (want - retargetK) * Math.min(1, (unposed > 0.5 ? dtSync : dt) * 10);
       if (retargetK > 0.002) { const rest = restOf(rig.s);
-        for (const [dn, nn, lower] of LIMBS) { const dpart = dparts[dn], bone = r[nn]; if (!dpart || !bone) continue;
+        for (const [dn, nn, lower, lowerLocal] of LIMBS) { const dpart = dparts[dn], bone = r[nn]; if (!dpart || !bone) continue;
           // the driver bone's turn in the body (relative to its hips) over the new bone's rest in the rig
           qinv(qh, dq.hips); qmul(qa, qh, dq[dn]); qmul(qb, qa, rest[nn]);
           // as a local turn under the new bone's parent, from the rig's root down
           worldOf(bone.parent, r, qp); qinv(qc, qp); qmul(qa, qc, qb);
           qlerp(bone.quaternion, bone.quaternion, qa, retargetK);
-          if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lower + "Local"], retargetK); }
+          if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lowerLocal], retargetK); }
         // and each fist brought to where the driver's hand is, the elbow bending to reach it
         updateWorld(tilt, IDENT); reach(r.armR, r.foreR, dparts.armR, retargetK); reach(r.armL, r.foreL, dparts.armL, retargetK); }
       // What it wears (clanker-dress.js): the elbows a held thing bends, the outfit's side of a veil in the same pose, and
@@ -509,7 +512,7 @@
     const local = (node) => { const i = s.nodes.indexOf(node), k = i * FIELDS; return [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]]; };
     const world = (node) => { const out = [0, 0, 0, 1]; const chain = []; for (let n = node; n && n !== r.root; n = n.parent) chain.push(n);
       for (let i = chain.length - 1; i >= 0; i--) qmul(out, out, local(chain[i])); return out; };
-    for (const [, nn, lower] of LIMBS) { if (r[nn]) rest[nn] = world(r[nn]); if (lower && r[lower]) { rest[lower + "Local"] = local(r[lower]); rest[lower + "WorldInv"] = qinv([0, 0, 0, 1], world(r[lower])); } }
+    for (const [, nn, lower, lowerLocal] of LIMBS) { if (r[nn]) rest[nn] = world(r[nn]); if (lower && r[lower]) { rest[lowerLocal] = local(r[lower]); rest[lower + "WorldInv"] = qinv([0, 0, 0, 1], world(r[lower])); } }
     return s.rest = rest; };
   BL.clankerBody = { on, attach, K, prepareNow, stats: () => ({ time: { ...TIME }, forms: Object.fromEntries(Object.entries(samplers).map(([f, s]) => [f, { samples: s.cache.size, made: s.made, bytes: s.cache.size * s.size * 4 }])) }) };
 })();

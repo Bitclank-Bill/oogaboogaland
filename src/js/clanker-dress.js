@@ -89,9 +89,10 @@
     const out = { ...geo, faces }; per.set(key, out); return out; };
   const REGION = { chest: "chest", armR: "arm", armL: "arm", foreR: "fore", foreL: "fore", legR: "leg", legL: "leg", shinR: "shin", shinL: "shin", shinRFoot: "foot", shinLFoot: "foot", head: "head" };
   // A geometry clipped to one side of a plane (`clipPlane`, [nx, ny, nz, d]: the renderer drops what lies where
-  // n·p + d > 0); cached by geometry and plane.
+  // n·p + d > 0); cached by geometry and plane, both weakly: a hub rebuilt makes new veil planes, and the clipped copies
+  // of the old ones go with them.
   const clips = new WeakMap();
-  const clipped = (geo, plane) => { if (!geo || !geo.faces) return geo; let per = clips.get(geo); if (!per) clips.set(geo, per = new Map());
+  const clipped = (geo, plane) => { if (!geo || !geo.faces) return geo; let per = clips.get(geo); if (!per) clips.set(geo, per = new WeakMap());
     let out = per.get(plane); if (!out) per.set(plane, out = { ...geo, clipPlane: plane }); return out; };
   // Every mesh of a rig through `fn(geometry, region)`: its parts, the chest's two meshes, the belly's pieces and the
   // torso welds, those made already and those made later (the rig's onWeld, chained after the body's own).
@@ -341,7 +342,9 @@
   PIECES.staff = (r, form, add) => add(r.abdomen, belt(form, { y: 0.03, back: 0.03, h: 0.035, off: 0.006, color: "#f2b63e", buckle: false }));
   const parse = (key) => { const t = key.indexOf("~"), base = t < 0 ? key : key.slice(0, t), c = base.indexOf(":");
     return { form: c < 0 ? base : base.slice(0, c), outfit: c < 0 ? "" : base.slice(c + 1), side: t < 0 ? "" : key.slice(t + 1) }; };
-  const formOf = (key) => parse(key).form;
+  // a look's form, kept by key so the pose path reads it without making a string (the looks are a few fixed keys)
+  const FORMS = new Map();
+  const formOf = (key) => { let f = FORMS.get(key); if (f === undefined) FORMS.set(key, f = parse(key).form); return f; };
   // A rig of a look, made off the scene: `outlines(r)` (the body's stand-ins) before it is painted, so its painted and
   // clipped copies keep them; `plane(side)` the clip plane a side names.
   const rig = (key, outlines, plane) => { const { form, outfit, side } = parse(key), r = CM().rig(CM().sets.B, form); outlines(r);
