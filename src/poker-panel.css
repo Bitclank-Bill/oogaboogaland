@@ -219,7 +219,7 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-face { left:-9px; }
  #poker:not([data-chair-view]) .poker-player { font:500 11px/17px system-ui; }
  #poker:not([data-chair-view]) .poker-stack { font:700 13px/19px system-ui; }
- #poker:not([data-chair-view]) .poker-seat:not(.yours) .poker-seat-hand-name { top:calc(100% + 4px);font-size:9px;line-height:12px; }
+ #poker:not([data-chair-view]) .poker-seat:not(.yours) .poker-seat-hand-name { top:calc(100% + 4px); }
  #poker:not([data-chair-view]) .poker-seat-cards { bottom:calc(100% - 24px); }
  #poker:not([data-chair-view]) .poker-seat:is([data-position="2"],[data-position="7"]) .poker-bet { top:50%;transform:translateY(-50%); }
  #poker:not([data-chair-view]) .poker-pot { height:48px;gap:2px; }

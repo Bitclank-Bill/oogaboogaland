@@ -65,7 +65,9 @@ only the matching background layer expands to fill the screen.
   union of used board cards. Unrevealed wins do not invent a winning five;
   folded cards always stay face-down. Folded plaques and portraits also mute.
   Each nonfolded player with a revealed hand gets their hand type below their
-  plaque at showdown, including losing hands. Hidden hands get no public label.
+  plaque at showdown, including losing hands. All hand-type labels use the
+  visitor's same font, size, weight and color at each screen size. Hidden hands
+  get no public label.
 - **Amounts:** all numbers, including 2D card ranks, use system-ui with tabular
   digits. In portrait and short landscape views, community ranks sit closely
   above their centered suits; player cards show rank and suit side by side,
