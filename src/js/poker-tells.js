@@ -13,7 +13,7 @@
   "use strict";
   const BL = window.BL;
   const TELL = Object.freeze({ NONE: 0, GULP: 1, TOSS: 2, PUSH: 3, CHEER: 4, SLUMP: 5 });
-  const FIDGET = Object.freeze({ NONE: 0, RIFFLE: 1, DRUM: 2, LOOK: 3 });
+  const FIDGET = Object.freeze({ NONE: 0, RIFFLE: 1, DRUM: 2, LOOK: 3, PEEK: 4 });
   const SWEAT_AT = 5, SWEAT_MORE = 10, BIG_BET = 0.5, BOT_HOLD = 1.0;
   const GULP_TIME = 0.9, TOSS_TIME = 0.7, PUSH_TIME = 1.0, CHEER_TIME = 1.6, SLUMP_TIME = 2.4, FIDGET_TIME = 1.2;
   const FIDGET_GAP_MIN = 4, FIDGET_GAP_MAX = 11;
@@ -158,7 +158,7 @@
       else if (turn >= 0 && seat.inHand) {
         if (state.gap[k] < 0) state.gap[k] = FIDGET_GAP_MIN + rand() * (FIDGET_GAP_MAX - FIDGET_GAP_MIN);
         else if ((state.gap[k] -= dt) <= 0) {
-          state.fidget[k] = seat.folded ? FIDGET.LOOK : 1 + Math.min(2, Math.floor(rand() * 3));
+          state.fidget[k] = seat.folded ? FIDGET.LOOK : 1 + Math.min(3, Math.floor(rand() * 4));
           state.fidgetT[k] = 0;
           state.gap[k] = FIDGET_GAP_MIN + rand() * (FIDGET_GAP_MAX - FIDGET_GAP_MIN);
         }
@@ -171,6 +171,23 @@
   // The sitting pose's arms and a level head; +x on the head bows it, -x on an arm brings it forward and up, +y turns
   // the right arm (at -x) toward the middle and -y the left, and +y on the head turns it to the figure's left.
   const SIT_ARMS = -0.9, TAU = Math.PI * 2, LOOK_MAX = 1.0;
+  const PEEK_REACH = 0.62, PEEK_CUP = 0.3, PEEK_BOW = 0.45;
+  // The same peek held at `e` (0 to 1) over the sitting pose: the visitor's own Ooga while they peek, and another
+  // player's Ooga on this page while its pose carries the peek flag. Writes only the arms' x and y and the head's x.
+  const peek = (cave, e) => {
+    const p = cave.parts, x = SIT_ARMS - PEEK_REACH * e, y = PEEK_CUP * e;
+    if (p.armL) { p.armL.rotation.x = x; p.armL.rotation.y = -y; }
+    if (p.armR) { p.armR.rotation.x = x; p.armR.rotation.y = y; }
+    if (p.head) p.head.rotation.x = PEEK_BOW * e;
+  };
+  // How far a chair's running peek fidget has its pair lifted (0 when it runs no peek), on the pose's own curve.
+  const peekLift = (state, chair) => {
+    if (state.fidget[chair] !== FIDGET.PEEK || state.kind[chair]) return 0;
+    const t = state.fidgetT[chair];
+    if (!(t > 0 && t < 1)) return 0;
+    const u = t < 0.2 ? t / 0.2 : t > 0.8 ? (1 - t) / 0.2 : 1;
+    return u * u * (3 - 2 * u);
+  };
   const turnPart = (part, x, y) => { if (part) { part.rotation.x = x; part.rotation.y = y; } };
   const settle = cave => { const p = cave.parts; turnPart(p.armL, SIT_ARMS, 0); turnPart(p.armR, SIT_ARMS, 0); turnPart(p.head, 0, 0); };
   // A running tell wins over a fidget; the scene leaves a chair to its chosen emote's gesture instead of calling this.
@@ -209,6 +226,9 @@
       lx = SIT_ARMS - e * 0.12 * (0.5 - 0.5 * Math.cos(TAU * 5 * t)); ly = -0.1 * e;
     } else if (fidget === FIDGET.LOOK) {
       hy = e * (lookYaw > LOOK_MAX ? LOOK_MAX : lookYaw < -LOOK_MAX ? -LOOK_MAX : lookYaw);
+    } else if (fidget === FIDGET.PEEK) {
+      // A peek at its own hand (#959): both hands reach in and cup the pair, the head tipped down to look.
+      rx = lx = SIT_ARMS - PEEK_REACH * e; ry = PEEK_CUP * e; ly = -ry; hx = PEEK_BOW * e;
     }
     const p = cave.parts;
     if (p.armL) { p.armL.rotation.x = lx; p.armL.rotation.y = ly; }
@@ -217,6 +237,6 @@
   };
   BL.pokerTells = Object.freeze({
     TELL, FIDGET, SWEAT_AT, SWEAT_MORE, BIG_BET, GULP_TIME, TOSS_TIME, PUSH_TIME, CHEER_TIME, SLUMP_TIME, FIDGET_TIME,
-    FIDGET_GAP_MIN, FIDGET_GAP_MAX, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget
+    FIDGET_GAP_MIN, FIDGET_GAP_MAX, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget, peek, peekLift
   });
 })();
