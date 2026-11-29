@@ -1184,7 +1184,7 @@ const cutawayBoundsProof = async () => {
 
 const visibilityStorageProof = async ({ compact = false, deferred = false } = {}) => {
   const context = { window: {}, performance };
-  for (const name of ["math", "scene", "models", "object-guides", "sight-guides"]) {
+  for (const name of ["math", "scene", "models", "character-visibility", "object-guides", "sight-guides"]) {
     let source = await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8");
     if (name === "object-guides") source = source.replace("return { collect, clear,", "return { contourScratchClear: () => !contoursPending && contourActor === null && contourRetained === null && contourRetainedCount === 0, ownerRecords: () => ownerGroups, geometryRecords: () => geometries, entryRecords: () => registered, collect, clear,");
     runInNewContext(source, context);
@@ -1216,13 +1216,16 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
       lazyContours &&= guides.contourScratchClear();
     }
     guides.ownerBoundaryAt(owner, 0, 0.2, 8, 1, 0, 0);
-    let values = 0, exact = true, tightBacking = true, bytes = 0, count = 0;
+    let values = 0, exact = true, tightBacking = true, bytes = 0, count = 0, sharedIdentity = true;
     for (const [source, geometry] of guides.geometryRecords()) {
+      const shared = B.characterVisibility.meshOf?.(source);
+      sharedIdentity &&= !!shared && geometry.indices === shared.order && geometry.triangleIndices === shared.indices;
       const v = source.verts, expected = [];
+      // The shared fan retains zero-area faces, which the exact ray predicate rejects;
+      // edge and sample construction above still applies its original degenerate-face filter.
       for (const face of source.faces) {
-        const a = face.i[0] * 3, b = face.i[1] * 3, c = face.i[2] * 3;
-        const ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2], vx = v[c] - v[a], vy = v[c + 1] - v[a + 1], vz = v[c + 2] - v[a + 2];
-        if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-6) continue;
+        if (face.visibility === false) continue;
+        const a = face.i[0] * 3;
         for (let j = 1; j < face.i.length - 1; j++) {
           const b = face.i[j] * 3, c = face.i[j + 1] * 3;
           expected.push(v[a], v[a + 1], v[a + 2], v[b] - v[a], v[b + 1] - v[a + 1], v[b + 2] - v[a + 2], v[c] - v[a], v[c + 1] - v[a + 1], v[c + 2] - v[a + 2]);
@@ -1245,7 +1248,14 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
     const bounded = guides.entryRecords().length === 3 && guides.stats.boundaryBuilds > 0 && guides.entryRecords().filter(entry => entry.visible).every(entry => entry.boundaryNodes.length >= entry.geometry.counts.length * 4);
     const storage = ${compact} ? bytes === count * 12 && guides.stats.triangleBytes === bytes : true;
     const demand = ${deferred} ? initiallyUnbaked && guides.stats.triangles > 0 : true;
-    guides.dispose();
+    const coverGeometry = { verts: [0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 2, 1, 0, 3, 1, 0, 3, 0, 0], faces: [
+      { i: [0, 1, 2], color: [1, 1, 1] }, { i: [0, 1, 3], color: [1, 1, 1] }, { i: [3, 4, 5, 6], color: [1, 1, 1] }
+    ], lines: [] }, coverRoot = S.createNode({ geometry: coverGeometry });
+    const coverGuides = B.objectGuides.create({ roots: [coverRoot], crew: { cavemen: new Map() } }), coverDescriptor = coverGuides.geometryRecords().get(coverGeometry);
+    const laterCover = coverDescriptor.coverFaces.indexOf(2), aligned = coverDescriptor.triangleCoverFaces;
+    const coverAlignment = aligned.length === 4 && laterCover >= 0 && aligned[0] === coverDescriptor.coverFaces.indexOf(0)
+      && aligned[1] === -1 && aligned[2] === laterCover && aligned[3] === laterCover;
+    coverGuides.dispose(); guides.dispose();
     // Registries share immutable CPU bakes, but refresh and disposal own only their scene entries.
     const shared = M.box({ w: 1, h: 1, d: 1, color: "#fff" }), firstRoot = S.createNode(), secondRoot = S.createNode();
     const firstNode = S.createNode({ geometry: shared, position: { x: 0, y: 0, z: 8 } }), removed = S.createNode({ geometry: shared, position: { x: 2, y: 0, z: 8 } }), secondNode = S.createNode({ geometry: shared, position: { x: 0, y: 0, z: 8 } });
@@ -1264,11 +1274,15 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
     const entry = first.entryRecords()[0], replacement = !first.geometryRecords().has(shared) && first.geometryRecords().has(larger)
       && entry.geometry === first.geometryRecords().get(larger) && entry.boundsGeometry === entry.geometry
       && entry.boundaryReserve >= 96 && entry.boundaryTriangles.length >= 960 && entry.boundaryNodes.length >= entry.geometry.counts.length * 4;
-    let nearBounds = true, nearCases = 0, boundaryHits = 0, gridQueries = 0;
+    for (const x of [3, 5, 7, 9, 11, 13, 15]) S.addChild(firstRoot, S.createNode({ geometry: shared, position: { x, y: 0, z: 8 } }));
+    first.refresh();
+    const deferred = B.objectGuides.create({ roots: [firstRoot], crew: { cavemen: new Map() } });
+    let nearBounds = true, nearCases = 0, boundaryHits = 0, gridQueries = 0, deferredExact = true, deferredGrids = true, eagerBoundaryBuilds = 0, deferredBoundaryBuilds = 0, deferredRepeatBoundaryBuilds = 0;
     for (const depth of [-1, 0.05, 0.1, 0.3, 1, 8]) {
       firstNode.position.z = depth;
       Object.assign(firstNode.rotation, { x: 0.17, y: 0.31, z: 0.23 });
       Object.assign(firstNode.scale, { x: 1.3, y: 0.7, z: 1.1 });
+      const eagerBefore = first.stats.boundaryBuilds;
       query(first, firstRoot);
       const points = [];
       for (const face of larger.faces) for (let n = 0; n < face.i.length; n++) for (const t of [0, 0.0001, 0.25, 0.2501, 0.5, 0.5001, 0.75, 0.7501, 0.9999, 1]) {
@@ -1288,6 +1302,19 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
       const coherent = points.map(p => first.ownerBoundaryAt(firstRoot, ...p));
       const reversed = points.slice().reverse().map(p => first.ownerBoundaryAt(firstRoot, ...p)).reverse();
       gridQueries += first.stats.boundaryGridQueries - beforeGrid;
+      if (depth === 8) {
+        const eagerBuilds = first.stats.boundaryBuilds - eagerBefore;
+        for (let i = 0; i < points.length; i++) {
+          // Isolate one exact query and its coherent repeat, so a miss elsewhere cannot hide deferred parts.
+          S.updateWorld(firstRoot); deferred.collect(actor, 0, 0, 8, camera, 1.6, null, 0, ${deferred}); if (${deferred}) deferred.result.ensureContours();
+          const before = deferred.stats.boundaryBuilds, firstHit = deferred.ownerBoundaryAt(firstRoot, ...points[i], true);
+          const repeatBefore = deferred.stats.boundaryBuilds, coherentHit = deferred.ownerBoundaryAt(firstRoot, ...points[i], true);
+          deferredExact &&= coherent[i] === firstHit && coherent[i] === coherentHit;
+          deferredGrids &&= first.ownerRecords()[0].boundaryGrid.active && deferred.ownerRecords()[0].boundaryGrid.active;
+          eagerBoundaryBuilds += eagerBuilds; deferredBoundaryBuilds += deferred.stats.boundaryBuilds - before;
+          deferredRepeatBoundaryBuilds += deferred.stats.boundaryBuilds - repeatBefore;
+        }
+      }
       // Use the same exact triangle predicate as the oracle, with every screen bound open.
       for (const e of first.entryRecords()) {
         for (const boxes of [e.boundaryBounds, e.boundaryBoxes, e.boundaryNodes]) for (let i = 0; i < boxes.length; i += 4) {
@@ -1303,7 +1330,8 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
       }
     }
     nearBounds &&= gridQueries > 0;
-    first.dispose(); query(second, secondRoot);
+    const deferredFewer = deferredBoundaryBuilds < eagerBoundaryBuilds;
+    first.dispose(); deferred.dispose(); query(second, secondRoot);
     const survivor = second.stats.registered === 1 && second.stats.triangles === 12 && second.entryRecords()[0].visible
       && second.geometryRecords().get(shared).triangleIndices.every((value, i) => value === sharedIndices[i]);
     const released = first.entryRecords().length === 0 && first.geometryRecords().size === 0 && first.stats.triangleBytes === 0;
@@ -1382,13 +1410,13 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
       delayed.refresh(); lazyContours &&= delayed.contourScratchClear();
       eager.dispose(); delayed.dispose(); a.dispose(); b.dispose();
     }
-    return { lazyContours, exact, unchanged, bounded, tightBacking, storage, demand, nearBounds, nearCases, boundaryHits, gridQueries, values, count, bytes, lifecycle: sharedBake && removal && replacement && survivor && released && second.geometryRecords().size === 0 && hiddenTransitions, sharedBake, removal, replacement, survivor, released, hiddenTransitions, hiddenCases, disposed: guides.stats.registered === 0 };
+    return { lazyContours, exact, unchanged, bounded, tightBacking, storage, demand, sharedIdentity, coverAlignment, nearBounds, nearCases, boundaryHits, gridQueries, deferredExact, deferredGrids, deferredFewer, eagerBoundaryBuilds, deferredBoundaryBuilds, deferredRepeatBoundaryBuilds, values, count, bytes, lifecycle: sharedBake && removal && replacement && survivor && released && second.geometryRecords().size === 0 && hiddenTransitions, sharedBake, removal, replacement, survivor, released, hiddenTransitions, hiddenCases, disposed: guides.stats.registered === 0 };
   })()`, context);
 };
 // Count descriptor users rather than timings, so the first-demand cost scales with actual users.
 const visibilityDemandUsersProof = async () => {
   const context = { window: { demandVisits: 0 }, performance };
-  for (const name of ["math", "scene", "models", "object-guides"]) {
+  for (const name of ["math", "scene", "models", "character-visibility", "object-guides"]) {
     let source = await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8");
     if (name === "object-guides") source = source
       .replace("return { collect, clear,", "return { geometryRecords: () => geometries, entryRecords: () => registered, descriptorUsers: () => descriptorUsers, collect, clear,")
@@ -1432,7 +1460,7 @@ const visibilityDemandUsersProof = async () => {
 // states, its sightHidden effects left out, forgotten while still in the scene, and nothing left over take after take.
 const separateBodyRegistryProof = async () => {
   const context = { window: {}, performance };
-  for (const name of ["math", "scene", "models", "object-guides"]) {
+  for (const name of ["math", "scene", "models", "character-visibility", "object-guides"]) {
     let source = await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8");
     if (name === "object-guides") source = source.replace("return { collect, clear,", "return { geometryRecords: () => geometries, entryRecords: () => registered, ownerRecords: () => ownerGroups, descriptorUsers: () => descriptorUsers, collect, clear,");
     runInNewContext(source, context);
@@ -19858,6 +19886,19 @@ const adaptiveQualityChecks = async () => {
   record("adaptive quality: warmup, transitions, a scene readying the next, background frames and isolated spikes do not lower quality", r.warmup && r.ignoresPauses && r.ignoresSpikes && r.fallback, JSON.stringify(r));
   record("adaptive quality: steps one tier at a time and stops at the lowest", r.bounded, JSON.stringify(r));
   record("adaptive quality: boot cost seeds the opening tier, only ever downward", r.bootFast && r.bootMedium && r.bootLow && r.bootOneWay && r.bootKeepsCoarse && r.bootMemory && r.memoryBoot, JSON.stringify(r));
+  const context = { window: { BL: { models: { particleGeometry: () => ({}) }, scene: {} } } };
+  runInNewContext(await readFile(join(root, "src/js/fx.js"), "utf8"), context);
+  const BL = context.window.BL;
+  const check = (ok, message) => record(`overlay: ${message}`, ok);
+  const capped = BL.fx.overlayDpr(3840, 2160, 2, 1.5);
+  check(Math.abs(3840 * 2160 * capped * capped - 2.6e6) < 1, "Overlay exceeds the pixel budget");
+  check(BL.fx.overlayDpr(390, 844, 3, 1.25) === 1.25, "Overlay ignores the tier DPR");
+  check(BL.fx.overlayDpr(390, 844, 3, 1.5) === 1.5, "Overlay ignores the device DPR");
+  const reviewerCase = BL.fx.overlaySize(1920, 1200, 2, 1.5);
+  check(reviewerCase[0] === 2039 && reviewerCase[1] === 1274 && reviewerCase[0] * reviewerCase[1] <= 2.6e6, "Overlay allocation rounds above the pixel budget");
+  const allocations = [[3840, 2160], [2160, 3840], [3440, 1440], [1440, 3440], [390, 844]]
+    .map(([w, h]) => BL.fx.overlaySize(w, h, 2, 1.5));
+  check(allocations.every(([w, h]) => w * h <= 2.6e6), "Overlay allocation exceeds the pixel budget at other aspect ratios");
 };
 // ---- Scenes ----
 // A scene is the unit of testing: one Chrome session running that scene's steps, side by side with the
@@ -37710,6 +37751,36 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
 } }] });
+scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
+  const result=await b.evaluate(`(()=>{
+    document.querySelector('[data-intro="poker"] .game-intro-go').click();
+    const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,door=P.salons.targets[0].position;
+    D.pilot.navigate({position:{x:door.x,y:0,z:door.z+1.1},yaw:0,pitch:.17,dist:3});
+    B.advance(1/60,1/60);
+    const closed=B.renderer.stats.info.calls;
+    const ctx=document.getElementById("scene").getContext("2d"),draw=ctx.drawImage;
+    let images=0,peak=0;
+    ctx.drawImage=function(...args){images++;return draw.apply(this,args);};
+    try{
+      D.pilot.action();B.advance(1/60,1/60);
+      const first=B.renderer.stats.info.calls,shut=P.salons.entry.gap===0;
+      const chair=P.salons.chairs[0];
+      const chairDrawn=()=>{let drawn=false;BL.scene.traverseVisible(P.salons.root,n=>{if(n===chair)drawn=true;});return drawn;};
+      const occluded=!chairDrawn();
+      peak=images;
+      for(let i=0;i<24 && !P.salons.shelf.ready;i++){
+        images=0;B.advance(.1,.1);peak=Math.max(peak,images);
+      }
+      return {kind:B.renderer.kind,closed,first,shut,occluded,open:P.salons.shelf.ready && chairDrawn(),peak};
+    }finally{delete ctx.drawImage;}
+  })()`);
+  record("poker Canvas: the first opening frame draws the passage while the chapel doors still touch",
+    result.kind==="canvas2d" && result.shut && result.occluded && result.closed>0 && result.first<3*result.closed,JSON.stringify(result));
+  // Count texture draws to the scene canvas, independent of CPU speed. The old
+  // fallback made millions in a single doorway frame at this fixed window size.
+  record("poker Canvas: the fully revealed chapel stays within its texture draw budget",
+    result.open && result.peak>0 && result.peak<50000,JSON.stringify(result));
+} }] });
 scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
   await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go').click()`);
   const route = await b.evaluate(`(() => {
@@ -37738,10 +37809,22 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     const approached=Math.hypot(feet.x-book.x,feet.z-book.z)<2.1;
     const shelf=P.salons.shelf,startZ=feet.z;
     D.pilot.action();route.push(P.salon);
-    let turning=false,separated=true;
+    const rose=BL.pokerCathedral.roseGlass(), pane=P.salons.landscapes[0].node;
+    const drawnGlass=()=>{
+      let seen=false;
+      BL.scene.traverseVisible(P.salons.root,n=>{
+        if(n===pane || n.geometry===rose || n.geometry?.imageSurface?.glazing)seen=true;
+      });
+      return seen;
+    };
+    const exterior=[P.room.glazing.walkway,P.terrace.root];
+    const exteriorVisible=on=>exterior.every(group=>group.children.length>0 && group.visible===on);
+    let railsOutside=exteriorVisible(true);
+    let turning=false,separated=true,hiddenFromCasino=!drawnGlass();
     for(let i=0;i<120 && !shelf.ready;i++){
       __ooga.advance(1/60,1/60);
       turning ||= shelf.hinge.rotation.y>0 && !shelf.ready && P.salon===-1;
+      hiddenFromCasino &&= !drawnGlass();
       separated &&= shelf.clear(feet.x,feet.z,feet.x,feet.z,D.pilot.player.bodyRadius);
     }
     const dodged=separated && feet.z>startZ+.20;
@@ -37788,13 +37871,28 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     const collected=visiblePass && !P.salons.targets[6].visible;
     __ooga.advance(1.1,1/30);
     const shut=()=>!shelf.opened && shelf.hinge.rotation.y===0 && P.salons.entry.gap===0;
-    const closedInside=shut();
+    const closedInside=shut(), glassInside=drawnGlass();
+    let railsHidden=exteriorVisible(false);
+    // Even after the body crosses, an orbit camera on the bar side cannot see the painted panels.
+    P.salons.portalView({x:entry.x,y:2,z:entry.z+1},P.salon);
+    const cameraOutside=!drawnGlass();
+    P.salons.portalView(D.camera.position,P.salon);
     D.pilot.navigate({position:{x:entry.x,y:0,z:entry.z-4},yaw:0,pitch:.17,dist:2});
     D.pilot.action();__ooga.advance(1.2,1/30);
     const reopened=shelf.ready && P.salons.entry.gap>2;
+    // The follow camera can trail a chapel player between the two thresholds.
+    const passageZ=(entry.z+r.z+r.d/2)/2;
+    const atPassage=P.salons.portalView({x:entry.x,y:2,z:passageZ},P.salon) && drawnGlass();
+    const besidePassage=!P.salons.portalView({x:entry.x+BL.pokerLoungeDoor.half+.2,y:2,z:passageZ},P.salon) && !drawnGlass();
+    const atSill=P.salons.portalView({x:entry.x,y:2,z:entry.z},P.salon) && drawnGlass();
+    const beyondSill=!P.salons.portalView({x:entry.x,y:2,z:entry.z+.01},P.salon) && !drawnGlass();
+    P.salons.portalView(D.camera.position,P.salon);
+    railsHidden &&= exteriorVisible(false);
     walk("s","KeyS",4);route.push(P.salon);
     __ooga.advance(1.2,1/30);
     const closedOutside=shut();
+    railsOutside &&= exteriorVisible(true);
+    hiddenFromCasino &&= !drawnGlass();
     // Back in the hall, the fixed lamps from slot 13 on are the hall's again, not the lounge's shrine lights.
     const M=BL.pokerModels,fixed=[...M.CLUB_LIGHTS,...M.COLONNADE,...M.LOUNGE_LIGHTS,...M.GAME_LIGHTS],L=BL.scenes.poker.renderOpts.lights;
     const hallLamps=P.salon===-1 && fixed.every((v,i)=>Math.abs(L[13*8+i]-v)<1e-4);
@@ -37836,7 +37934,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     __ooga.advance(.15,1/30);
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
-    return { route, rides, closedInside, reopened, closedOutside, hallLamps, sky, reveal, dodged, reached, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
+    return { route, rides, closedInside, reopened, closedOutside, atPassage, besidePassage, atSill, beyondSill, railsHidden, railsOutside, hiddenFromCasino, glassInside, cameraOutside, hallLamps, sky, reveal, dodged, reached, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   const obstructed=await b.evaluate(`(()=>{
     const d=BL.pokerSalons.DOORS[0],shelf=BL.pokerSpeakeasy.shelf(true,d[2],d[3]),r=.48;
@@ -37860,6 +37958,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
   })()`);
   record("poker lounge: recline from the left seat or the right chaise foot, stand by action or movement",route.leftChaise && route.rightChaise && route.stood && route.leftByWalking);
   record("poker lounge: the fireside sectional lets the seated player select the turntable",route.seatedPick,JSON.stringify(route.pickInfo));
+  record("poker bookcase: the waterfront walkway and terrace railings stay outside the chapel and return on exit",route.railsHidden && route.railsOutside,JSON.stringify(route));
+  record("poker bookcase: stained glass stays out of the casino view throughout the swing and appears inside the chapel",route.hiddenFromCasino && route.glassInside && route.cameraOutside,JSON.stringify(route));
+  record("poker bookcase: chapel glass is visible from the entrance passage up to the sill and stays hidden beside and beyond it",
+    route.atPassage && route.besidePassage && route.atSill && route.beyondSill,JSON.stringify(route));
   record("poker bookcase: both leaves close after entry, reopen from inside and close after exit", route.closedInside && route.reopened && route.closedOutside, JSON.stringify(route));
   record("poker lounge: walking back to the hall puts the bar, cage, fountain and colonnade lamps back", route.hallLamps);
   record("poker bookcase: a blocked dodge holds the moving leaf clear and the swing resumes once there is room",obstructed);
@@ -47492,6 +47594,7 @@ const cloudPanelChecks = async BL => {
     removeAttribute(k) { delete this.attrs[k]; if (k === "src") { this.src = undefined; this.cleared++; } },
     append(...xs) { for (const x of xs) { if (x.parent) x.remove(); x.parent = this; this.children.push(x); } },
     insertBefore(x, ref) { if (x.parent) x.remove(); x.parent = this; const at = ref ? this.children.indexOf(ref) : -1; this.children.splice(at < 0 ? this.children.length : at, 0, x); return x; },
+    after(node) { if (this.parent) this.parent.insertBefore(node, this.parent.children[this.parent.children.indexOf(this) + 1]); },
     focus() {},
     prepend(x) { x.parent = this; this.children.unshift(x); },
     replaceChildren(...xs) { this.replaced++; for (const c of this.children) c.parent = null; this.children = []; this.append(...xs); },
@@ -47508,17 +47611,20 @@ const cloudPanelChecks = async BL => {
   const stats = { enabled: false, joining: false, returning: false, publishing: false, muted: false }, local = new Set();
   let gate = null, visible = true;
   const observers = [];
+  // Keep the real voice-state helper; only icon creation needs the simplified DOM below.
+  const icons = { window: {} };
+  runInNewContext(readFileSync(join(root, "src/js/native-icons.js"), "utf8"), icons);
   const window = { BL: { audience: BL.audience, reactionPolicy: BL.reactionPolicy,
     net: { state, subscribe: sub("net"), subscribeAudience: sub("audience"), subscribeReactions: sub("reactions"), subscribeChatMembers: sub("chatMembers"), sendAudience: (type, fields) => { sent.push({ type, ...fields }); return true; }, logout() {} },
     voice: { stats, support: () => ({ secure: true, webrtc: true, mic: true }), subscribe: sub("voice"), subscribeLevels: () => () => {}, level: () => 0, ownLevel: () => 0, mutedLocally: login => local.has(login), muteLocal: (login, on) => on ? local.add(login) : local.delete(login), setMuted() {}, toggle() {}, leave() {}, speaking: () => false, inEarshot: () => true },
     hud: { voiceIcon: el("svg"), voiceWords: (look, self) => `${look}${self ? " (you)" : ""}`, renderFaceIcon() {}, showAccount() {} },
     models: { caveman: () => ({}) }, contributors: { traitsFor: () => ({}) }, characters: { get: name => name === "ooga" ? {} : null },
-    nativeIcons: { svg: () => el("svg"), voice: () => el("svg"), label: (button, text) => { button.textContent = text; } }, sheet: { visible: () => visible, watchViews() {}, attending: () => false, setBadge() {} },
+    nativeIcons: { ...icons.window.BL.nativeIcons, svg: () => el("svg"), voice: () => el("svg"), label: (button, text) => { button.textContent = text; } }, sheet: { visible: () => visible, watchViews() {}, attending: () => false, setBadge() {} },
     // Hosted chats off (no call-v1): the panel keeps Main Island's roster.
     chatCall: { available: () => false, room: null, subscribe: () => () => {}, hear: () => () => {}, identity: () => null },
     reactions: { mount: (host, options) => { gate = options.handAllowed; }, refresh: () => refreshes.push(gate()) } } };
   const document = { getElementById: $, createElement: el, querySelector: () => el("svg"), addEventListener() {}, removeEventListener() {} };
-  runInNewContext(["src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
+  runInNewContext(["src/js/microphone-picker.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
   const P = window.BL.cloudPanel, hear = msg => { for (const fn of subs.audience) fn(msg); }, tick = () => { for (const fn of subs.net) fn(state); };
   const row = (id, role, extra = {}) => ({ id, login: id, provider: "github", role, ...(role === "speaker" ? { source: "world" } : {}), ...extra });
   const asked = sent.map(x => `${x.type}:${x.zone}`).join();
@@ -48648,7 +48754,7 @@ const visibilitySourceBakeProof = () => {
   const math = readFileSync(new URL("../src/js/math.js", import.meta.url), "utf8");
   const source = readFileSync(new URL("../src/js/character-visibility.js", import.meta.url), "utf8");
   const compact = readFileSync(new URL("../src/js/compact-geometry.js", import.meta.url), "utf8");
-  const expose = source.replace("BL.characterVisibility = { create };", "BL.characterVisibility = { create }; window.__meshProof={meshOf,meshes,startMesh,builds};");
+  const expose = source.replace("BL.characterVisibility = { create, meshOf };", "BL.characterVisibility = { create, meshOf }; window.__meshProof={meshOf,meshes,startMesh,builds};");
   return runInNewContext(math + "\n" + compact + "\n" + expose + `
 (() => {
     const {meshOf,meshes,startMesh,builds}=window.__meshProof;
@@ -48780,12 +48886,23 @@ const visibilitySourceBakeProof = () => {
     globalThis.requestIdleCallback = fn => { idle.set(++nextIdle, fn); return nextIdle; };
     globalThis.cancelIdleCallback = id => idle.delete(id);
     globalThis.performance = { now: () => clock++ };
-    const warmRoot = { children: [{ geometry: warmGeometry, children: [] }] };
+    const warmRoot = { visible: true, children: [
+      { geometry: warmGeometry, visible: true, children: [] },
+      { geometry: warmGeometry, visible: true, children: [] }
+    ] };
+    const ineligible = [
+      { visible: false },
+      { cameraHidden: true },
+      { geometry: { surfaceOverlay: true } },
+      { smokeOpacity: 0.5 }
+    ].map((props, i) => ({ geometry: { ...warmGeometry, surfaceOverlay: i === 2 }, visible: true, children: [], ...props }));
+    for (const node of ineligible) warmRoot.children.push(node);
     const visibility = window.BL.characterVisibility.create({ root: warmRoot, renderer: {}, camera: {} });
     visibility.warm();
     while (idle.size && warmSlices < 1000) {
       const [id, fn] = idle.entries().next().value; idle.delete(id); fn({ timeRemaining: () => 10 }); warmSlices++;
     }
+    check(ineligible.every(node => !meshes.has(node.geometry)), "Idle warmer baked a node the exact query cannot use");
     const warmed = meshes.get(warmGeometry);
     check(warmSlices > 1 && warmSlices < 1000 && warmed && !builds.has(warmGeometry), "Large idle bake was skipped, did not yield or did not finish");
     check(JSON.stringify(warmed.nodes) === JSON.stringify(warmExpected.nodes) && warmed.indices.every((v, i) => v === warmExpected.indices[i]), "Idle and synchronous bakes differ");
@@ -49712,7 +49829,7 @@ const studioVoiceLifecycleProof = async () => {
       constructor(config){this.config=config;if(++peerAttempts===1&&failFirstPeer)throw Error("probe construction failed");peers.push(this);this.connectionState=stunDead&&config.iceServers.some(s=>s.urls.startsWith("stun:"))?"new":"connected";this.iceGatheringState=gathering;this.localDescription=null;this.handlers=new Map();}
       addEventListener(k,fn){this.handlers.set(k,fn);}
       removeEventListener(k){this.handlers.delete(k);}
-      addTransceiver(track){this.track=track;return {mid:"0"};}
+      addTransceiver(track){this.track=track;return {mid:"0",sender:{replaceTrack:async next=>{if(this.replaceError)throw Error("device switch failed");this.track=next;}}};}
       createOffer(){return Promise.resolve({type:"offer",sdp:candidate?"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n":"v=0"});}
       setLocalDescription(d){this.localDescription=d;return Promise.resolve();}
       setRemoteDescription(){return Promise.resolve();}
@@ -49726,7 +49843,7 @@ const studioVoiceLifecycleProof = async () => {
     const context={window:win,Date:{now:()=>clock.at??Date.now()},document:{createElement:()=>({})},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},AbortController,RTCPeerConnection:Peer,Audio:Sound,MediaStream:class {constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}},navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:"audioinput",deviceId:"synthetic-mic",label:"Synthetic mic"},{kind:"videoinput",deviceId:"camera",label:"Camera"}],getUserMedia:constraints=>{gum++;calls.push({op:"capture",constraints});return permission||Promise.resolve(makeStream());}}},
       fetch:async(url,options)=>{const op=url.split("/").at(-1);calls.push({op,body:JSON.parse(options.body)});if(failing.get(op)>0){failing.set(op,failing.get(op)-1);return {ok:false,status:502,json:async()=>({error:"synthetic failure"})};}if(deferred?.op===op)return deferred.promise;if(op==="publish"&&publishResponse)return publishResponse;if(op==="pull")return {ok:true,json:async()=>({tracks:JSON.parse(options.body).ids.map(id=>({id,mid:String(id)}))})};return {ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})};}};
     runInNewContext(source,context);
-    return {net:win.BL.net,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=()=>resolve({ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})});});}};
+    return {net:win.BL.net,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=()=>resolve({ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})});});}};
   };
   const drain=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
   // A gather timeout is inconclusive; only a completed empty gather may refuse the listener.
@@ -49761,6 +49878,46 @@ const studioVoiceLifecycleProof = async () => {
   const publishCancelled=reachedPublish&&!stale.voice.stats.publishing&&!stale.calls.some(c=>c.op==="live")&&stale.streams[0].track.stops===1;stale.voice.dispose();await drain();
   const stopped=fixture();stopped.deferPublish();const stoppedPublish=stopped.voice.enable();await drain();stopped.voice.stop();stopped.resolvePublish();await stoppedPublish;await drain();
   const stopCancelled=!stopped.voice.stats.publishing&&!stopped.voice.stats.enabled&&!stopped.calls.some(c=>c.op==="live")&&stopped.streams[0].track.stops===1;stopped.voice.dispose();await drain();
+  // Device selection replaces the track, not the call, and never revives a microphone after leaving.
+  {
+  const switching=fixture();await switching.voice.enable();switching.voice.setPeers([71]);await drain();
+  switching.voice.setMuted(true);
+  const publisher=switching.peers.find(p=>p.track===switching.streams[0].track),apiBefore=switching.calls.filter(c=>c.op!=="capture").length;
+  const changed=await switching.voice.selectDevice("synthetic-mic");
+  const kept=changed&&switching.voice.stats.publishing&&switching.voice.stats.muted&&publisher.track===switching.streams[1].track
+    &&switching.streams[0].track.stops===1&&!switching.streams[1].track.enabled&&switching.calls.filter(c=>c.op!=="capture").length===apiBefore;
+  publisher.replaceError=true;
+  const failed=!(await switching.voice.selectDevice("missing"))&&switching.streams[1].track.stops===0&&switching.streams[2].track.stops===1
+    &&publisher.track===switching.streams[1].track&&!!switching.voice.microphone().error;
+  publisher.replaceError=false;switching.voice.setMuted(false);switching.deferPermission();
+  const moving=switching.voice.selectDevice("another"),candidate=switching.makeStream();
+  switching.voice.setMuted(true);switching.resolvePermission(candidate);await moving;
+  const muteDuring=switching.voice.stats.muted&&!candidate.track.enabled&&publisher.track===candidate.track;
+  switching.deferPermission();const pendingSwitch=switching.voice.selectDevice("late"),lateMic=switching.makeStream();
+  switching.voice.stop();switching.resolvePermission(lateMic);
+  const cancelled=!(await pendingSwitch)&&lateMic.track.stops===1&&!switching.voice.stats.publishing;
+  switching.voice.dispose();await drain();
+  record("OBL microphone picker: same publication and mute, failed replacement retains capture, mute during acquisition, leave cancels late capture",
+    kept&&failed&&muteDuring&&cancelled,JSON.stringify({kept,failed,muteDuring,cancelled}));
+  }
+  // Once a chosen input is released, unplugging it cannot trap a later Join voice or returning Unmute.
+  const releasedDevices=[];
+  for(const release of ["stop","dropMic","cancelPreflight","hold"]){
+    const f=fixture();
+    if(release==="cancelPreflight")await f.voice.preflight();else await f.voice.enable();
+    await f.voice.selectDevice("usb");
+    const capture=f.media.getUserMedia;
+    f.media.getUserMedia=constraints=>constraints.audio.deviceId?.exact==="usb"
+      ?Promise.reject(Object.assign(Error("unplugged"),{name:"OverconstrainedError"})):capture(constraints);
+    if(release==="hold"){
+      f.net.state.room="connecting";await f.voice.restart();await drain();f.fire(120000);
+      f.net.state.room="live";await f.voice.restart(true);await drain();f.voice.toggle();await drain();
+    }else{f.voice[release]();await f.voice.enable();}
+    releasedDevices.push({release,publishing:f.voice.stats.publishing,defaultInput:!f.calls.filter(c=>c.op==="capture").at(-1).constraints.audio.deviceId});
+    f.voice.dispose();await drain();
+  }
+  record("OBL microphone picker: unplugging a released selection cannot block rejoin, revocation recovery, a cancelled preview or returning Unmute",
+    releasedDevices.every(r=>r.publishing&&r.defaultInput),JSON.stringify(releasedDevices));
   const preview=fixture();const deviceList=await preview.voice.devices();await preview.voice.selectDevice("synthetic-mic");
   const localPreview=preview.voice.stats.preflight&&preview.voice.stats.permission==="granted"&&!preview.voice.stats.publishing&&preview.calls.filter(c=>c.op!=="capture").length===0&&preview.calls[0].constraints.audio.deviceId.exact==="synthetic-mic"&&deviceList.length===1;
   preview.voice.cancelPreflight();const previewReleased=preview.streams[0].track.stops===1&&!preview.voice.stats.preflight;
@@ -50022,15 +50179,19 @@ const listenOnlyMicStatusProof = async () => {
   const back=quiet({});
   // A returning listener's failed ICE probe must say why it failed instead of offering an unexplained Unmute.
   const accountStart=source.indexOf("  const ROOM_WORDS"),accountEnd=source.indexOf("\n  // The microphone's note",accountStart);
-  const nodes=new Map(),element=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},getAttribute(){return "";},setAttribute(){}});return nodes.get(id);};
+  const nodes=new Map(),makeElement=()=>({dataset:{},getAttribute(){return "";},setAttribute(){},addEventListener(){},after(node){this.picker=node;}}),element=id=>{if(!nodes.has(id))nodes.set(id,makeElement());return nodes.get(id);};
   const voice={stats:{returning:true,muted:true,enabled:false,joining:false,micError:"",error:"WebRTC blocked"},ICE_BLOCKED:"WebRTC blocked",support:()=>({secure:true,webrtc:true,mic:true})};
-  const account={BL:{voice,nativeIcons:{label:(button,text)=>{button.textContent=text;}}},document:{querySelectorAll:()=>[]},$:element};
+  const account={BL:{voice,nativeIcons:{label:(button,text)=>{button.textContent=text;}}},document:{querySelectorAll:()=>[],createElement:makeElement},$:element};
+  runInNewContext(await readFile(join(root,"src/js/microphone-picker.js"),"utf8"),{window:{BL:account.BL},document:account.document});
   runInNewContext(source.slice(accountStart,accountEnd)+";globalThis.showAccount=showAccount;",account);
   const live={backend:true,me:{display:"Listener"},room:"live",online:1};account.showAccount(live);
   const blockedReturn=element("account-mute").textContent==="Voice: WebRTC blocked"&&!element("account-mute").disabled&&!!element("account-mute").title;
   voice.stats.error="";account.showAccount(live);
   const clearedReturn=element("account-mute").textContent==="Unmute"&&element("account-mute").title==="";
-  return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,blockedReturn,clearedReturn};
+  const picker=element("account-mute").picker,listenerPickerHidden=picker.hidden;
+  voice.microphone=()=>({active:true,available:true,label:"USB microphone"});account.showAccount(live);
+  const pickerShown=!picker.hidden&&!picker.disabled&&picker.title==="Microphone: USB microphone";
+  return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,blockedReturn,clearedReturn,listenerPickerHidden,pickerShown};
 };
 
 // terrain-cache.js under an in-memory IndexedDB and a stand-in Worker: a boot miss must not wait on the Worker (it starts
@@ -51066,12 +51227,56 @@ const oogaChatChecks = async () => {
       let requestId = 0;
       const c = M.create({ broker: () => broker, rtc, target, memory, timers, allowed: () => allowed, stall: () => { stalls++; }, request: (type, fields) => { asked.push({ type, ...fields, id: ++requestId }); return requestId; } });
       const answer = (ok, you, error) => c.heard({ type: "result", requestId: asked.at(-1).id, ok, you, ...(error ? { error: { code: error, retryable: false } } : {}) });
-      return { c, log, asked, tracks, pcs, elements, listeners, answer, get captures() { return captures; }, get stalls() { return stalls; }, hold: (op) => { let go; delay = { op, until: new Promise((r) => { go = r; }) }; return () => { delay = null; go(); }; },
+      return { c, rtc, log, asked, tracks, pcs, elements, listeners, answer, get captures() { return captures; }, get stalls() { return stalls; }, hold: (op) => { let go; delay = { op, until: new Promise((r) => { go = r; }) }; return () => { delay = null; go(); }; },
         play: (held) => { playHeld = held; }, failNext: (op) => { failing = op; },
         fire: (ms) => { const i = waits.findIndex((w) => w && w.ms === ms); if (i < 0) return false; const { fn } = waits[i]; waits[i] = null; fn(); return true; } };
     };
     const snap = (r, connection, speak, zone = "main") => r.c.heard({ type: "snapshot", zone, epoch: 1, revision: 1, participants: [], connection, you: { id: "gh:1", speak } });
     const out = {};
+    // The same media controller serves the standalone app and hosted chats on the island.
+    {
+    const switching = rig(); switching.c.zone("main"); snap(switching, "mic", "eligible"); await flush();
+    const entering = switching.c.join(); await flush(); switching.answer(true, { id: "gh:1", speak: "pending", lease: 9 }); await entering;
+    const publisher = switching.pcs[1], signaling = switching.log.length, received = switching.pcs[0];
+    const changed = await switching.c.selectDevice("usb");
+    const kept = changed && switching.c.state.muted && switching.c.state.role === "speaker" && !received.closed && !publisher.closed
+      && switching.log.length === signaling && publisher.tx[0].track === switching.tracks[1] && !switching.tracks[1].enabled && switching.tracks[0].stops === 1;
+    const sender = publisher.tx[0].sender, replace = sender.replaceTrack;
+    sender.replaceTrack = async () => { throw Error("device switch failed"); };
+    const rejected = !(await switching.c.selectDevice("busy")) && switching.tracks[1].stops === 0 && switching.tracks[2].stops === 1
+      && publisher.tx[0].track === switching.tracks[1] && !!switching.c.microphone().error;
+    sender.replaceTrack = replace;
+    await switching.c.mute();
+    const capture = switching.rtc.getUserMedia;
+    let releaseCapture;
+    switching.rtc.getUserMedia = async (...args) => { await new Promise(resolve => { releaseCapture = resolve; }); return capture(...args); };
+    const changing = switching.c.selectDevice("headset");
+    await switching.c.mute(); releaseCapture(); await changing;
+    const muteDuring = switching.c.state.muted && !switching.tracks.at(-1).enabled;
+    const late = switching.c.selectDevice("late"); await switching.c.leave(); releaseCapture();
+    const cancelled = !(await late) && switching.tracks.at(-1).stops === 1 && !switching.c.stats.capturing && publisher.closed;
+    switching.c.dispose();
+    record("Ooga Chat microphone picker: same publication and receive connection, failed replacement retains capture, mute during acquisition, leave cancels late capture",
+      kept && rejected && muteDuring && cancelled, JSON.stringify({ kept, rejected, muteDuring, cancelled }));
+    }
+    const releasedDevices = [];
+    for (const release of ["leave", "hold"]) {
+      const f = rig(); f.c.zone("main"); snap(f, "devices", "eligible"); await flush();
+      const first = f.c.join(); await flush(); f.answer(true, { id: "gh:1", speak: "pending", lease: 19 }); await first;
+      await f.c.selectDevice("usb");
+      const capture = f.rtc.getUserMedia, constraintsSeen = [];
+      f.rtc.getUserMedia = constraints => {
+        constraintsSeen.push(constraints);
+        return constraints.audio.deviceId?.exact === "usb" ? Promise.reject(Object.assign(Error("unplugged"), { name: "NotFoundError" })) : capture(constraints);
+      };
+      if (release === "hold") { f.c.status("reconnecting"); f.fire(120000); snap(f, "devices-back", "eligible"); }
+      else { await f.c.leave(); f.c.heard({ type: "you", zone: "main", you: { id: "gh:1", speak: "eligible" } }); }
+      const again = f.c.join(); await flush(); f.answer(true, { id: "gh:1", speak: "pending", lease: 20 }); await again; await flush();
+      releasedDevices.push({ release, speaker: f.c.state.role === "speaker", defaultInput: constraintsSeen.length === 1 && !constraintsSeen[0].audio.deviceId });
+      f.c.dispose();
+    }
+    record("Ooga Chat microphone picker: unplugging a released selection cannot block rejoin or recovery after the hold expires",
+      releasedDevices.every(r => r.speaker && r.defaultInput), JSON.stringify(releasedDevices));
     // A listener: hears the zone, never captures, can't join.
     let r = rig({ allowed: false });
     r.c.zone("main"); snap(r, "c1", "none"); await flush();
@@ -52021,6 +52226,9 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   record("camera hiding: a head held by two owners stays hidden until both let go, in either order, and shows as it was before", heads.join() === "true,false,true,false,false,true", heads.join());
   const storage = await visibilityStorageProof({ compact: true, deferred: true });
   record("visibility storage: exact source doubles and signed zero survive queries, demand and bounded screen BVHs", storage.lazyContours && storage.exact && storage.unchanged && storage.bounded && storage.tightBacking && storage.storage && storage.demand && storage.nearBounds && storage.nearCases > 100 && storage.boundaryHits > 0 && storage.disposed && storage.values > 600, JSON.stringify(storage));
+  record("visibility shared BVH: object-guide columns reuse the character mesh's exact typed arrays", storage.sharedIdentity, JSON.stringify(storage));
+  record("visibility cover faces: degenerate fans keep placeholders and later valid triangles retain their cover mapping", storage.coverAlignment, JSON.stringify(storage));
+  record("visibility deferred boundaries: coherent queries retain owner grids and match the eager oracle with less preparation", storage.deferredExact && storage.deferredGrids && storage.deferredFewer && storage.deferredRepeatBoundaryBuilds === 0, JSON.stringify(storage));
   record("visibility lifecycle: shared bakes survive removal and replacement; hidden transforms, clips and geometry restore exact queries", storage.lifecycle, JSON.stringify(storage));
   const demandUsers = await visibilityDemandUsersProof();
   record("visibility demand: first demand visits only descriptor users and releases replaced, removed and disposed entries", demandUsers.rows.every(row => row.visits === row.count && row.released && row.resolved) && demandUsers.boundsTracked && demandUsers.replacementReleased && demandUsers.bothResolved && demandUsers.disposed, JSON.stringify(demandUsers));
