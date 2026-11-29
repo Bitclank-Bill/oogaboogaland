@@ -477,9 +477,9 @@
   const secretPortal = variants((canvas) => {
     const S = SECRET, q = secretSpot(), n = canvas ? 12 : 32;
     const geo = noShadow(merge(
-      torus(S.radius, S.tube, "#f7931a", 1, n, canvas ? 4 : 6),
-      lathe({ profile: [[S.radius - S.tube, 0], [0, 0]], segments: n, color: "#b98cff", emissive: 1 }),
-      lathe({ profile: [[S.radius * 0.45, 0.015], [0, 0.015]], segments: canvas ? 8 : 20, color: "#efe2ff", emissive: 1 })
+      torus(S.radius, S.tube, "#8fe4ff", 1, n, canvas ? 4 : 6),
+      lathe({ profile: [[S.radius - S.tube, 0], [0, 0]], segments: n, color: "#1f5fe0", emissive: 1 }),
+      lathe({ profile: [[S.radius * 0.45, 0.015], [0, 0.015]], segments: canvas ? 8 : 20, color: "#e2f5ff", emissive: 1 })
     ));
     return along(geo, q.x, q.y, q.z, q.nx, q.ny, q.nz);
   });
