@@ -36927,15 +36927,19 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         if (P.session.paused) P.action("pause");
         P.calm = true;
         P.select(I); P.action("auto", false); P.action("bots"); P.action("bots"); P.action("start"); sync();
-        // The fold: the folder's arms move and the tossed pair leaves its card backs, every other figure as it was; done by 0.75 s.
+        // The fold, once the hole cards have landed: the folder's arms move and its own two cards (the dealer's pool,
+        // poker-deal.js) leave its seat for the burn pile, no other seat's with them and no tossed copy shown, every other
+        // figure as it was; done by 0.75 s.
+        for (let g = 0; g < 600 && view.deal.dealing; g++) B.advance(1 / 30, 1 / 30);
         const base = view.actors.map(a => a && JSON.stringify(look(a)));
         const j1 = turn();
         t.act(t.snapshot().seats[j1].id, "fold"); sync(); B.advance(0.1, 1 / 30);
-        const foldMid = { kind: P.tells.kind[I * 9 + j1], arms: look(actor(j1)), toss: !!view.toss && view.toss.visible, from: view.toss ? nearest(view.toss, view.backs) : -1,
+        const foldMid = { kind: P.tells.kind[I * 9 + j1], arms: look(actor(j1)), from: view.deal.foldSeat, cards: view.deal.foldCards, left: view.backs[j1].visible, toss: !!view.toss && view.toss.visible,
           others: view.actors.every((a, j) => !a || j === j1 || JSON.stringify(look(a)) === base[j]) };
         B.advance(0.65, 1 / 30);
-        const foldEnd = { arms: look(actor(j1)), toss: !!view.toss && view.toss.visible };
-        out.fold = { j1, foldMid, foldEnd, ok: foldMid.kind === TELL.TOSS && !sitting(foldMid.arms) && foldMid.toss && foldMid.from === j1 && foldMid.others && sitting(foldEnd.arms) && !foldEnd.toss };
+        const foldEnd = { arms: look(actor(j1)), flying: view.deal.foldCards, left: view.backs[j1].visible, toss: !!view.toss && view.toss.visible };
+        out.fold = { j1, foldMid, foldEnd, ok: foldMid.kind === TELL.TOSS && !sitting(foldMid.arms) && foldMid.from === j1 && foldMid.cards === 2 && !foldMid.left && !foldMid.toss && foldMid.others
+          && sitting(foldEnd.arms) && foldEnd.flying === 0 && !foldEnd.left && !foldEnd.toss };
         // The all in: both arms sweep and the stack leaves its chip pile; done by 1.1 s (the beat restarted at 0.6 s).
         sync();
         const j2 = turn(), id2 = t.snapshot().seats[j2].id;
@@ -36978,7 +36982,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
       return out;
     })()`);
-    record("rule: a bot's fold moves its arms and tosses its cards from its own seat alone, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
+    record("rule: a bot's fold moves its arms and sends its own two cards from its seat alone to the burn pile, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
     record("rule: a bot's all in sweeps its arms and pushes a stack from its own chip pile, and it settles to sitting", events.push.ok, JSON.stringify(events.push));
     record("rule: a hand's winner cheers and the seat it busts slumps, each once for the one result, each ending seated plainly", events.result.ok, JSON.stringify(events.result));
     // The visitor: sweat on turn, the bot hold measured on the scene's clock, an emote over a running tell, and standing
@@ -37034,16 +37038,18 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         }
         out.hold = { quiet, big, ok: !!quiet && !!big && Math.abs(quiet.gap - 0.8) < 0.1 && Math.abs(big.gap - quiet.gap - T.BOT_HOLD) < 0.1 };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
-        // after both it sits plainly.
+        // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
+        // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
+          for (let g = 0; g < 600 && view.deal.dealing; g++) B.advance(1 / 30, 1 / 30);
           P.action("fold"); B.advance(0.15, 1 / 30);
-          const tossing = { kind: P.tells.kind[k], arms: look(cave), toss: !!view.toss && view.toss.visible, from: view.toss ? nearest(view.toss, view.backs) : -1 };
+          const tossing = { kind: P.tells.kind[k], arms: look(cave), from: view.deal.foldSeat, cards: view.deal.foldCards };
           P.react(0, "👏"); B.advance(0.2, 1 / 30);
           const clapping = { kind: P.tells.kind[k], arms: look(cave) };
           B.advance(BL.pokerEmotes.GESTURE_TIME + 0.2, 1 / 30);
           const after = look(cave);
-          out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.toss && tossing.from === seat
+          out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.from === seat && tossing.cards === 2
             && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && sitting(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
@@ -37076,7 +37082,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     record("rule: an emote chosen mid-tell poses the Ooga instead of the tell, and after both it sits plainly", visitor.emote.ok, JSON.stringify(visitor.emote));
     record("rule: standing up mid-tell leaves no arm turned and no tossed pair, and choosing another table after keeps it so", visitor.stood.ok && visitor.clean, JSON.stringify({ stood: visitor.stood, clean: visitor.clean }));
     // Reduced motion, as the scene passes it on: with `calm` on, 12 s of play at every playing table shows no fidget at any
-    // of the 90 chairs (a fold still tossed under it, above); with it off the same play fidgets within 12 s (a seat's gap
+    // of the 90 chairs (a fold's tell and its cards' flight to the burn pile still play under it, above); with it off the same play fidgets within 12 s (a seat's gap
     // is at most FIDGET_GAP_MAX, 11 s), so the 12 s could have shown one. The minute's rule itself is the unit tier's.
     // Coarse 0.2 s steps: a fidget runs 1.2 s, so no sample misses one.
     const calmRun = await b.evaluate(`(() => {
@@ -37092,7 +37098,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
       return { calmMax, at, ok: calmMax === 0 && at > 0 };
     })()`);
-    record("rule: with reduced motion the scene's play shows no fidget while a fold still tosses; without it the same play fidgets", calmRun.ok && events.fold.ok, JSON.stringify({ calmRun, fold: events.fold.ok }));
+    record("rule: with reduced motion the scene's play shows no fidget while a fold still moves the folder and its cards; without it the same play fidgets", calmRun.ok && events.fold.ok, JSON.stringify({ calmRun, fold: events.fold.ok }));
   } finally {
     await b.evaluate(`(() => {
       const D = BL.scenes.poker.debug, P = D.poker;

@@ -26,8 +26,8 @@
 // Every node is made once in `create`: `POOL` (52) pool cards on the card backs' and faces' shared geometries, and three
 // stacks on one cached deck geometry (the deck in hand, and the two halves while shuffling), drawn on both renderers.
 // `update` allocates nothing. A queue running behind its snapshots plays faster (`rate`), and one more than `LAG`
-// seconds behind, or a first look, a session switch or reduced motion (`sync`'s `snap`), puts every card where it
-// belongs at once, replaying nothing.
+// seconds behind, or a first look or a session switch (`sync`'s `snap`), puts every card where it belongs at once,
+// replaying nothing. Reduced motion plays the deal as ever: a card dealt or a hand folded is the game itself.
 //
 // The dealer: a full-sized gorilla (`pokerModels.DEALER_SCALE`, 1) leaning over its rail (`LEAN`) with both hands at the
 // table's edge: the left holding the deck well out over the felt in a dealer's grip, its fist under the deck's near
@@ -347,7 +347,7 @@
     /**
      * Queues what snapshot `s` shows that the queue has not: a new hand's deal (after collecting and shuffling the last),
      * folds, burns and board cards, and the result's reveal, hold, collect and shuffle. `snap` (a first look, a session
-     * switch, reduced motion) puts everything where `s` has it at once. `was` is the table's previous snapshot.
+     * switch) puts everything where `s` has it at once. `was` is the table's previous snapshot.
      */
     const sync = (s, was, snap) => {
       last = s;
@@ -424,7 +424,7 @@
           cardOf[n] = -1; holePose(a, k, from, n * 5); from[n * 5 + 4] = Math.PI;
           pileSpot(pileN + toPile); to[n * 5] = spot[0]; to[n * 5 + 1] = spot[1]; to[n * 5 + 2] = spot[2]; to[n * 5 + 3] = spot[3]; to[n * 5 + 4] = Math.PI;
           seatOn[a] &= ~(1 << k);
-          fd[n] = SLIDE; arc[n] = 0.04; fly(n, L_PILE, 0, 0);
+          fd[n] = SLIDE; arc[n] = 0.04; fly(n, L_PILE, a, 0);
         }
         showSeat(a);
       } else if (kind === REVEAL) {
@@ -459,7 +459,7 @@
       deckTop(deckN + 1, from, n * 5); from[n * 5 + 4] = Math.PI;
       const o = n * 5;
       if (kind === HOLE) { cardOf[n] = -1; holePose(a, b, to, o); to[o + 4] = Math.PI; arc[n] = 0.1; timeFlight(n); fly(n, L_HOLE, a, b); }
-      else if (kind === BURN) { cardOf[n] = -1; to[o] = dest[0]; to[o + 1] = dest[1]; to[o + 2] = dest[2]; to[o + 3] = dest[3]; to[o + 4] = Math.PI; arc[n] = 0.08; timeFlight(n); fly(n, L_PILE, 0, 0); }
+      else if (kind === BURN) { cardOf[n] = -1; to[o] = dest[0]; to[o + 1] = dest[1]; to[o + 2] = dest[2]; to[o + 3] = dest[3]; to[o + 4] = Math.PI; arc[n] = 0.08; timeFlight(n); fly(n, L_PILE, -1, 0); }
       else { cardOf[n] = boardCard[a]; boardPose(a, to, o); to[o + 4] = boardCard[a] >= 0 ? 0 : Math.PI; arc[n] = 0.12; timeFlight(n); fly(n, L_BOARD, a, 0); }
     };
     // The collect's next card leaving the felt for the deck's top, the cards already on their way under it.
@@ -474,7 +474,7 @@
       }
       // Into the deck: its top flush with the deck's top as it lands (the cards already on their way under it).
       deckTop(deckN + toDeck + 1, to, n * 5); to[n * 5 + 1] -= 2 * HALF; to[n * 5 + 4] = Math.PI;
-      fd[n] = BACK; arc[n] = 0.1; fly(n, L_DECK, 0, 0);
+      fd[n] = BACK; arc[n] = 0.1; fly(n, L_DECK, -1, 0);
     };
     const finish = () => {
       const kind = qKind[head];
@@ -591,7 +591,11 @@
       get dealing() { for (let k = 0; k < count; k++) if (deckDraw(qKind[(head + k) % Q])) return true; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] !== L_DECK && land[n] !== L_PILE) return true; return false; },
       /** Seconds until the queue has played at its present rate. */
       restTime: () => { pending(count); return F[PEND] / F[RATE]; },
-      get rate() { return F[RATE]; }, get action() { return action; }, get pileCount() { return pileN; }
+      get rate() { return F[RATE]; }, get action() { return action; }, get pileCount() { return pileN; },
+      /** The seat whose folded cards are on their way to the burn pile (a burn's landA is -1), -1 for none, -2 for more than one. */
+      get foldSeat() { let seat = -1; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] === L_PILE && landA[n] >= 0) seat = seat === -1 || seat === landA[n] ? landA[n] : -2; return seat; },
+      /** How many folded cards are on their way to the burn pile. */
+      get foldCards() { let k = 0; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] === L_PILE && landA[n] >= 0) k++; return k; }
     };
   };
   /** Queues a reach of table `table`'s dealer's free hand ("sweep" or "push", to or from (x, z) in the table's frame). */

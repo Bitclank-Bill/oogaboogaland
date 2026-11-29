@@ -771,8 +771,9 @@
   const syncTable = i => {
     const t = session.tables[i], view = room.tables[i], s = t.snapshot(i === seatTable && !pendingStand ? HERO : null), was = snapshots[i];
     snapshots[i] = s; view.version = t.version;
-    // The dealer plays the snapshot's deals, burns, folds and result back from its deck (poker-deal.js).
-    view.deal.sync(s, was, !was || calm);
+    // The dealer plays the snapshot's deals, burns, folds and result back from its deck (poker-deal.js), with reduced
+    // motion too: a card dealt or a hand folded is the game, not a flourish (a first look puts everything in place).
+    view.deal.sync(s, was, !was);
     let human = 0;
     for (let j = 0; j < s.seats.length; j++) if (s.seats[j] && !s.seats[j].bot) human = 1;
     humanAt[i] = human;
