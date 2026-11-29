@@ -64,10 +64,10 @@
   const ARRIVAL = { yaw: 0, pitch: 0, dist: FOLLOW.max, position: { x: 0, y: LAYOUT.entrance.y, z: LAYOUT.entrance.z + 1 } };
   // In by the bolt from the poker room's ice cave (place "conduit"): out at the foot of Channel C's conduit, on its
   // deck CONDUIT_OUT into the hall from the capacitor the conduit rises from (CONDUIT_CAP in from the bay's station, as
-  // factory-models.js seats the conduit; the widest Ooga clear there), facing the
+  // factory-models.js seats the conduit; the widest Ooga clear there, with 1.2 m free every way it can walk), facing the
   // hall, with a hop of CONDUIT_HOP seconds that the crew's own jump settles onto the deck. It stands CONDUIT_ASIDE
   // toward the deck's front, so the view over its shoulder clears the capacitor behind it.
-  const CONDUIT_BAY = LAYOUT.bays[2], CONDUIT_SIDE = Math.sign(CONDUIT_BAY.x), CONDUIT_CAP = 1.2, CONDUIT_OUT = 2.1, CONDUIT_ASIDE = 1.6, CONDUIT_HOP = 0.4;
+  const CONDUIT_BAY = LAYOUT.bays[2], CONDUIT_SIDE = Math.sign(CONDUIT_BAY.x), CONDUIT_CAP = 1.2, CONDUIT_OUT = 2, CONDUIT_ASIDE = 1.35, CONDUIT_HOP = 0.4;
   const CONDUIT_ARRIVAL = { yaw: -CONDUIT_SIDE * Math.PI / 2 - Math.PI, pitch: ARRIVAL.pitch, dist: ARRIVAL.dist,
     position: { x: FM.stationX(CONDUIT_BAY) - CONDUIT_SIDE * (CONDUIT_CAP + CONDUIT_OUT), y: CONDUIT_BAY.y, z: FM.stationZ(CONDUIT_BAY) + CONDUIT_ASIDE } };
   // The Lightning Jet Hangar's door, while the hangar is open (`FM.hangarEntry`): its shield's opening in the door's
