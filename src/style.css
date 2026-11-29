@@ -12423,7 +12423,7 @@ body[data-raid-mirror] #overlay {
 @media (pointer: coarse) { .poker-open-key { display: none; } }
 .poker-carry-hint { margin: 0; font-size: 14px; font-weight: 750; color: var(--pk-bright); }
 .poker-carry-keys { margin: 4px 0 8px; font-size: 9.5px; color: var(--pk-muted); }
-.poker-carry-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.poker-carry-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 @media (pointer: coarse) { #poker .poker-carry { bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); } }
 /* The lounge playlist's "now playing" line: a small pill under the header for a few seconds; a tap opens the credits. */
 #poker .poker-now { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 6; max-width: calc(100vw - 32px); min-height: 36px; padding: 5px 14px; font-size: 11px; color: var(--pk-bright); background: var(--pk-deepGlass); border: 1px solid var(--pk-line); border-radius: 16px; pointer-events: auto; overflow-wrap: anywhere; animation: poker-now-in 0.4s ease-out both; }
@@ -12594,6 +12594,22 @@ body[data-raid-mirror] #overlay {
 #poker .poker-actions button:first-child { color: var(--pk-muted); background: transparent; }
 #poker .poker-actions button:nth-child(2) { border-color: var(--pk-accent); }
 .poker-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The decision clock along the acting seat's plaque: green, yellow, red, then the time bank in its own blue, with the
+   seconds in a pill at the plaque's corner for the clock's last five and the whole bank. */
+.poker-clock { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 4px; border-radius: 2px; background: #0009; z-index: 3; pointer-events: none; }
+.poker-clock i { display: block; height: 100%; border-radius: inherit; transform-origin: left center; background: #63c97e; transition: transform 0.15s linear; }
+.poker-clock[data-stage="yellow"] i { background: #f0c64b; }
+.poker-clock[data-stage="red"] i { background: #e5533d; }
+.poker-clock[data-stage="bank"] i { background: #78a6ff; }
+.poker-clock b { position: absolute; right: -6px; bottom: 6px; min-width: 18px; padding: 1px 4px; border-radius: 9px; font-size: 11px; line-height: 14px; text-align: center; color: #fff; background: #e5533d; font-variant-numeric: tabular-nums; }
+.poker-clock[data-stage="bank"] b { background: #3f6fd8; }
+.poker-clock b:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .poker-clock i { transition: none; } }
+.poker-pre { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
+#poker .poker-pre button { min-height: 40px; font-size: 12px; padding: 6px 4px; }
+#poker .poker-pre button[aria-pressed="true"], #poker .poker-seat-plan button[aria-pressed="true"] { border-color: var(--pk-bright); color: var(--pk-ink); background: var(--pk-bright); }
+.poker-seat-plan { margin: 6px 0; }
+.poker-plan-note { margin: 0 0 6px; font-size: 10px; color: var(--pk-muted); }
 .poker-buttons button { flex: 1 1 105px; font-size: 12px; padding: 8px; }
 .poker-rail { align-self: start; min-width: 0; padding: 16px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); }
 .poker-rail-title { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--pk-muted); }

@@ -37,7 +37,9 @@
           const p = m.packet; departing = !!p.departing; fairness = p.fairness; connection = "live"; deadline = p.deadline;
           if (pendingRequest && p.acknowledged >= pendingRequest) pendingRequest = 0;
           if (transientNotice) { transientNotice = false; notice(""); }
-          for (let i = 0; i < TABLES; i++) { snapshots[i] = { ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase; }
+          // A host that keeps no per-seat clock or seat states yet sends neither: no clock, and every seat reads as
+          // playing (the panel reads a seat's missing `state` as "playing").
+          for (let i = 0; i < TABLES; i++) { snapshots[i] = { clock: null, ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase; }
           revision++; changed();
         }
         if (m.type === "record") {
