@@ -64,9 +64,12 @@ only the matching background layer expands to fill the screen.
   mute their colors without becoming transparent. Split winners contribute a
   union of used board cards. Unrevealed wins do not invent a winning five;
   folded cards always stay face-down. Folded plaques and portraits also mute.
+  Each nonfolded player with a revealed hand gets their hand type below their
+  plaque at showdown, including losing hands. Hidden hands get no public label.
 - **Amounts:** all numbers, including 2D card ranks, use system-ui with tabular
   digits. In portrait and short landscape views, community ranks sit closely
-  above their centered suits; player cards show rank and suit side by side.
+  above their centered suits; player cards show rank and suit side by side,
+  except raised, highlighted winning cards, which center the rank above the suit.
   The pot label, amount and
   banana-chip label form one centered group between the upper felt and board.
 - **Betting:** Min, one-third pot, half pot and All in select legal round totals.

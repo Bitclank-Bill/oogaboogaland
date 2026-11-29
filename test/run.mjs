@@ -38202,18 +38202,16 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     P.action("start");
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}
     P.action("auto",false);
-    const version=t.version, open=el.querySelector('[data-sheet="bet"]');
-    const r=open.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-    if(target!==open || r.width<44 || r.height<44)return {unreachable:true,rect:r.toJSON()};
-    open.click(); if(!sheet.open || !sheet.contains(el.querySelector('[data-poker="raise"]')))return {opened:false};
-    sheet.querySelector('[data-poker-size="half"]').click();
-    const amount=Number(sheet.querySelector('[data-poker="amount"]').value);
-    sheet.querySelector('[data-poker="close-sheet"]').click(); const cancelled=!sheet.open && t.version===version;
-    open.click();
-    const sizing = sheet.querySelector(".poker-sizing"), rect = sheet.getBoundingClientRect();
-    sheet.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,clientX:rect.left-1,clientY:rect.top-1}));
-    const restored = !sheet.open && !sheet.contains(sizing) && el.contains(sizing) && t.version === version;
-    open.click();sheet.querySelector('[data-poker="raise"]').click();
+    const version=t.version, raise=el.querySelector('[data-poker="raise"]'), half=el.querySelector('[data-poker-size="half"]');
+    for (const n of [raise,half]) {
+      const r=n.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      if(!(target===n || n.contains(target)) || r.width<44 || r.height<44)return {unreachable:true,rect:r.toJSON()};
+    }
+    half.click(); const amount=Number(el.querySelector('[data-poker="amount"]').value);
+    const selectedOnly=t.version===version;
+    el.querySelector('[data-poker-size="min"]').click(); const cancelled=selectedOnly && t.version===version;
+    half.click(); const restored=Number(el.querySelector('[data-poker="amount"]').value)===amount && t.version===version;
+    raise.click();
     return {cancelled,restored,paid:t.snapshot("local-player").seats.find(p=>p?.id==="local-player").roundBet,amount,closed:!sheet.open};
   })()`);
   record("poker HUD: a mobile half-pot wager can be cancelled, then submitted for exactly the displayed amount",bet.cancelled && bet.restored && bet.closed && bet.amount>0 && bet.paid===bet.amount,JSON.stringify(bet));
@@ -38277,9 +38275,12 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { card: '[data-intro="
     const uncovered = n => { const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === n || n.contains(hit)); };
     const fit = () => {
       const panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
-      const dock = [...document.querySelectorAll('.poker-hand .poker-card, .poker-actions button')].filter(n => n.getClientRects().length);
+      const cards = [...document.querySelectorAll('.poker-seat.yours .poker-seat-cards .poker-card')];
+      const dock = [...document.querySelectorAll('.poker-actions button')].filter(n => n.getClientRects().length);
+      // Tucked cards are intentionally covered by the plaque below their indices.
+      const cardsOk = cards.length === 2 && cards.every(n => { const r=n.getBoundingClientRect(), hit=document.elementFromPoint(r.left+r.width/2,r.top+12); return inside(r) && !!hit && (hit===n || n.contains(hit)); });
       return { fits: !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1, seats: document.querySelectorAll(".poker-seats button").length, cards: document.querySelectorAll(".poker-hand .poker-card").length,
-        dock: dock.length, dockOk: dock.length > 0 && dock.every(n => inside(n.getBoundingClientRect()) && uncovered(n)) };
+        dock: dock.length, dockOk: cardsOk && dock.every(n => inside(n.getBoundingClientRect()) && uncovered(n)) };
     };
     try {
       N.state.reactions = true; N.state.room = "live"; __ooga.advance(1 / 30, 1 / 30);
@@ -38364,6 +38365,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     look("waiting", false);
     // The deal re-renders the panel at once (the action's refresh), so it is read before any frame lets an opponent act.
     click("start"); look("deal", true);
+    const privateLabels = [...seatNodes].every(n => n.classList.contains("yours") || !n.querySelector(".poker-seat-hand-name").textContent);
     // Every state below needs the visitor in the hand: a hand they sit out says so and stops here.
     const dealt = t.snapshot(HERO), dealtIn = !!dealt.seats.find(p => p?.id === HERO)?.inHand;
     if (!dealtIn) return { moved, missing: ["dealt in"], broke, hero: dealt.seats.find(p => p?.id === HERO), phase: dealt.phase, notice: q('[data-poker="notice"]').textContent };
@@ -38386,7 +38388,12 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       if (t.playing && s.seats[s.turn]?.id === HERO) click("call");
       else if (t.playing) B.advance(0.2, 1 / 30);
     }
-    frame(); const result = !!t.snapshot().result; if (result) look("result", true);
+    // Direct table actions above must reach the scene's panel before reading it.
+    P.action("auto", false); frame(); const result = !!t.snapshot().result; if (result) look("result", true);
+    const shown = t.snapshot(HERO), handLabels = shown.seats.map((p, i) => ({
+      expected: p?.inHand && !p.folded ? BL.pokerRules.evaluate(p.cards.concat(shown.board)).name : "",
+      actual: seatNodes[i].querySelector(".poker-seat-hand-name").textContent
+    }));
     const resultNode=q('[data-poker="result"]'), savedResult=resultNode.textContent;
     resultNode.textContent=Array.from({length:9},(_,i)=>"LongWinnerNameWithThirtyTwoChars"+i+" collects 9,999 chips · Straight flush").join(" / ");
     look("many winners",true);
@@ -38419,7 +38426,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       el.dataset.connection = was.connection; conn.textContent = was.conn; rec.hidden = true; cd.textContent = was.cd; cd.classList.toggle("idle", was.idle); turn.textContent = was.turn; help.textContent = was.help;
     }
     const need = ["waiting", "deal", "preflop", "flop", "turn", "river", "notice", "result", "countdown", "paused", "emote", "stopped", "reconnecting"];
-    return { moved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, readable, parts: Object.keys(base).length + Object.keys(chips).length };
+    return { moved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, readable, privateLabels, handLabels, parts: Object.keys(base).length + Object.keys(chips).length };
   })()`;
   const sizes = [{ name: "a phone upright", w: 390, h: 844, mobile: true }, { name: "a phone on its side", w: 844, h: 390, mobile: true }, { name: "desktop", w: 1440, h: 900, mobile: false }, { name: "a short desktop", w: 1024, h: 700, mobile: false }, { name:"a narrow desktop", w:721, h:900, mobile:false }];
   try {
@@ -38430,6 +38437,8 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       const r = await b.evaluate(hand);
       record(`rule: the Ember Den's table panel holds still through a whole hand on ${size.name} (${size.w}×${size.h}): no core part moves or resizes`,
         !r.moved.length && !r.missing.length && r.readable && r.folds >= 2 && r.shoved && /^Next hand in \d+s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
+      record(`rule: every revealed finisher has a hand type on ${size.name}, with no opponent labels before showdown or folded-hand labels`,
+        r.privateLabels && r.handLabels?.filter(p => p.expected).length >= 2 && r.handLabels.every(p => p.actual === p.expected), JSON.stringify(r.handLabels));
     }
   } finally {
     await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });

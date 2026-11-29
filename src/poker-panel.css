@@ -124,7 +124,7 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
 #poker:not([data-chair-view]) .poker-setup { grid-area:act;align-self:end; }
 #poker:not([data-chair-view]) .poker-setup .poker-buttons { flex-wrap:wrap;gap:6px; }
 #poker:not([data-chair-view]) .poker-setup .poker-buttons button { flex:1 1 30%;min-height:44px;border-radius:8px;font-weight:700; }
-#poker:not([data-chair-view]) .poker-result { grid-area:slot;margin:0;padding:4px 6px;height:100%;max-height:100%;width:100%;overflow:auto;overscroll-behavior:contain;pointer-events:auto;text-align:left;font:12px/1.5 var(--poker-number-font); }
+#poker:not([data-chair-view]) .poker-result { grid-area:slot;margin:0;padding:4px 6px;height:100%;min-height:0;max-height:100%;width:100%;overflow:auto;overscroll-behavior:contain;pointer-events:auto;text-align:left;font:12px/1.5 var(--poker-number-font); }
 #poker:not([data-chair-view])[data-hand-complete="true"] .poker-turn-help { visibility:hidden; }
 #poker:not([data-chair-view]) .poker-decision:has(.poker-notice:not(:empty)) .poker-result { visibility:hidden; }
 
@@ -204,7 +204,9 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-table-head { height:44px; }
  #poker:not([data-chair-view]) :is(.poker-crest,.poker-table-head .poker-kicker,.poker-table-head [data-poker="status"]) { display:none; }
  #poker:not([data-chair-view]) .poker-table-head h3 { font-size:22px; }
- #poker:not([data-chair-view]) .poker-status-strip { position:absolute;top:58px;right:12px;width:270px; }
+ #poker:not([data-chair-view]) .poker-status-strip { position:absolute;top:58px;right:12px;width:270px;grid-template-columns:36px minmax(0,1fr) 60px 44px 79px;grid-template-rows:44px;gap:2px;font-size:9px; }
+ #poker:not([data-chair-view]) .poker-status-strip button { padding:2px;font-size:9px; }
+ #poker:not([data-chair-view]) .poker-connection { max-height:44px;overflow:auto; }
  #poker:not([data-chair-view]) .poker-play { width:calc(100% - 290px); }
  #poker:not([data-chair-view]) .poker-arena { --board-y:50%;--board-card:29px;width:calc(100% - 70px);height:max(200px,calc(100dvh - 156px));margin:50px auto 12px; }
  #poker:not([data-chair-view]) .poker-seat { --plaque:44px;--card-w:37px;--card-tuck:24px;width:84px; }
@@ -217,6 +219,7 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-face { left:-9px; }
  #poker:not([data-chair-view]) .poker-player { font:500 11px/17px system-ui; }
  #poker:not([data-chair-view]) .poker-stack { font:700 13px/19px system-ui; }
+ #poker:not([data-chair-view]) .poker-seat:not(.yours) .poker-seat-hand-name { top:calc(100% + 4px);font-size:9px;line-height:12px; }
  #poker:not([data-chair-view]) .poker-seat-cards { bottom:calc(100% - 24px); }
  #poker:not([data-chair-view]) .poker-seat:is([data-position="2"],[data-position="7"]) .poker-bet { top:50%;transform:translateY(-50%); }
  #poker:not([data-chair-view]) .poker-pot { height:48px;gap:2px; }
@@ -245,6 +248,8 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-card[data-face]::after { display:block;content:attr(data-suit);position:absolute;top:18px;left:0;right:0;bottom:auto;text-align:center;font:700 20px/1 Georgia;color:#202c36; }
  #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face]::before { content:attr(data-rank) " " attr(data-suit);top:2px;font-size:13px;line-height:18px;letter-spacing:0; }
  #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face]::after { display:none; }
+ #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face].used::before { content:attr(data-rank);top:3px;font-size:16px;line-height:1; }
+ #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face].used::after { display:block; }
  #poker:not([data-chair-view]) .poker-card[data-red="true"]::before,#poker:not([data-chair-view]) .poker-card[data-red="true"]::after { color:#b72e3c; }
 }
 /* Compact bets meet the top edge of every card pair. Only the card border is
