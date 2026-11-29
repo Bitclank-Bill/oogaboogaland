@@ -41656,6 +41656,102 @@ const pokerEveningChecks = (BL) => {
 // The tells' pooled props on each poker table (poker-models.js): sweat beads a seat, one tossed card pair and one pushed
 // chip stack a table, each made on first use. Takes the unit tier's `BL` (every module src/index.html lists loaded) and
 // `record(name, ok, detail)`.
+// Regression (#956): a card's print stood in 15 µm steps, far under what a 24-bit depth buffer tells apart, so the
+// shapes fought over their pixels and flickered as the view moved; on Canvas 2D a small shape sorted behind the big
+// one it was printed on. Measured through the cards' own geometry and the room's own placing.
+const pokerCardLayerChecks = (BL) => {
+  const C = BL.pokerCards, P = BL.pokerModels, K = P.TABLE_K, ULP = 2 ** -24, NEAR = 0.2;
+  // Two convex outlines in plan share area (a separating axis test; touching edges share none).
+  const overlapXZ = (a, b) => {
+    for (const poly of [a, b]) for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length], nx = q[1] - p[1], ny = p[0] - q[0], l = Math.hypot(nx, ny);
+      if (l < 1e-12) continue;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const x of a) { const d = (x[0] * nx + x[1] * ny) / l; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+      for (const x of b) { const d = (x[0] * nx + x[1] * ny) / l; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+      if (Math.min(a1, b1) - Math.max(a0, b0) < 1e-7) return false;
+    }
+    return true;
+  };
+  const rows = [];
+  let worst = 0, height = 0, ordered = true, tagged = true;
+  for (let c = -1; c < 52; c++) {
+    const g = C.geometry(c < 0 ? null : c), v = g.verts, up = [];
+    for (let n = 0; n < g.faces.length; n++) {
+      const f = g.faces[n], ys = f.i.map(i => v[i * 3 + 1]);
+      tagged &&= Number.isInteger(f.layer) && f.layer >= 0 && f.layer <= C.LEVELS;
+      worst = Math.max(worst, f.layer);
+      // Faces looking up, flat on the card: the paper's top and the print.
+      if (ys.every(y => Math.abs(y - ys[0]) < 1e-12) && f.layer > 0 || n === 0) up.push({ n, y: ys[0], color: String(f.color), pts: f.i.map(i => [v[i * 3], v[i * 3 + 2]]) });
+    }
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 1; i < v.length; i += 3) { lo = Math.min(lo, v[i]); hi = Math.max(hi, v[i]); }
+    height = Math.max(height, hi - lo);
+    // Every later shape of another colour over an earlier one stands at least a layer higher, in the paint order.
+    for (let j = 1; j < up.length && ordered; j++) for (let i = 0; i < j; i++) {
+      if (up[i].color === up[j].color || !overlapXZ(up[i].pts, up[j].pts)) continue;
+      if (up[j].y - up[i].y < C.STEP * (1 - 1e-6)) { ordered = false; rows.push({ card: c, under: up[i].n, over: up[j].n, gap: up[j].y - up[i].y }); break; }
+    }
+  }
+  // The poker camera's own projection (near 0.2 m, far 2100 m) looking straight down on a table's farthest card, a felt
+  // out from the table's middle: its layers, as the room raises them, land at least two 24-bit depth steps apart, from
+  // the table view's distance out past the hall's far corner, and a near table's cards keep their own height.
+  const proj = BL.math.mat4.perspective(new Float32Array(16), 55 * Math.PI / 180, 16 / 9, NEAR, 2100);
+  const depth = z => 0.5 * (proj[10] * -z + proj[14]) / z + 0.5;
+  const view = 7.1 * K, steps = d => { const z = d + P.FELT_A; return (depth(z) - depth(z - C.STEP * K * P.cardRise(d, NEAR))) / ULP; };
+  const reach = [view, 10, 25, 40, 70, 150].every(d => steps(d) >= 2) && P.cardRise(view, NEAR) === 1 && P.cardRise(25, NEAR) === 1;
+  record("poker cards: a card's overlapping print shapes stand a whole layer apart in their paint order, within LEVELS, every face tagged with its layer for Canvas 2D, and the card under a centimetre thick at the table",
+    ordered && tagged && worst <= C.LEVELS && height * K < 0.01, JSON.stringify({ worst, height: +(height * K).toFixed(4), tagged, rows: rows.slice(0, 3) }));
+  record("poker cards: the print's layers stay two depth steps apart from the table view out past the hall's far corner, and near cards are drawn at their own height",
+    reach, JSON.stringify([view, 10, 25, 40, 70, 150].map(d => [+d.toFixed(2), +P.cardRise(d, NEAR).toFixed(3), +steps(d).toFixed(2)])));
+  // Each table's felt, pinstripe and era dressing on the felt, as the table places them: no two faces looking up, of
+  // different colours, overlap less than 3.5 mm apart (two depth steps head-on from the hall's far corner, 70 m off).
+  const g = P.geometry(), close = [];
+  const lying = (geo, sx, sz, out) => {
+    const v = geo.verts, n = geo.faces.length;
+    for (let k = 0; k < n; k++) {
+      const f = geo.faces[k], ys = f.i.map(i => v[i * 3 + 1]), y = ys[0];
+      if (!ys.every(h => Math.abs(h - y) < 1e-9) || y < P.FELT_Y - 1e-9 || y > P.FELT_Y + 0.17) continue;
+      const pts = f.i.map(i => [v[i * 3] * sx, v[i * 3 + 2] * sz]);
+      let area = 0;
+      for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
+      // Counter-clockwise seen from above (x right, z down the page) is a face looking up.
+      if (area < -1e-12) out.push({ y, color: String(f.color), pts });
+    }
+    return out;
+  };
+  for (let k = 0; k < 10; k++) {
+    const e = g.eras[k], faces = lying(e.art.geometry || e.art, 1, 1, lying(g.pinstripe, 4.02 * K, 2.44 * K, lying(e.felt, P.FELT_A, P.FELT_B, [])));
+    for (const f of faces) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of f.pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } f.box = [x0, x1, z0, z1]; }
+    for (let i = 0; i < faces.length; i++) for (let j = i + 1; j < faces.length; j++) {
+      const a = faces[i], b = faces[j];
+      if (a.color === b.color || Math.abs(a.y - b.y) >= 0.0035 || a.box[1] <= b.box[0] || b.box[1] <= a.box[0] || a.box[3] <= b.box[2] || b.box[3] <= a.box[2]) continue;
+      if (overlapXZ(a.pts, b.pts)) close.push({ table: k, y: [+a.y.toFixed(4), +b.y.toFixed(4)], colors: [a.color, b.color] });
+    }
+  }
+  record("poker tables: the felt, the pinstripe and the era dressing on the felt keep 3.5 mm between faces of different colours that overlap",
+    !close.length, JSON.stringify({ close: close.length, first: close.slice(0, 3) }));
+  // A hole card or tossed card lying on its pair clears the lower card's print, sorts after it on Canvas 2D, and keeps
+  // clear when the room raises a far table's cards; every card stands clear of the felt.
+  const rooms = [];
+  try {
+    const room = P.build(); rooms.push(room);
+    const top = Math.max(...C.geometry(null).verts.filter((_, i) => i % 3 === 1)), bottom = Math.min(...C.geometry(null).verts.filter((_, i) => i % 3 === 1));
+    let stacked = true, felt = true;
+    for (const t of room.tables) for (const k of [1, P.cardRise(70, NEAR)]) {
+      P.riseCards(t, k); t.placeToss(0, 0);
+      for (const pair of [...t.backs, t.toss]) {
+        const [low, high] = pair.children, s = pair.scale.y;
+        stacked &&= (high.position.y + bottom * K - low.position.y - top * K) * s >= C.STEP * K * s * (1 - 1e-6) && high.layerAnchor === low && high.layerBase > C.LEVELS;
+      }
+      for (const pair of t.backs) felt &&= pair.position.y + bottom * K * pair.scale.y > P.FELT_Y + 0.005;
+      for (const n of t.board) felt &&= n.position.y + bottom * n.scale.y > P.FELT_Y + 0.005;
+      t.hideToss();
+    }
+    record("poker cards: a card lying on another clears its print and sorts after it on Canvas 2D, near and far, and every card stands clear of the felt",
+      stacked && felt, JSON.stringify({ stacked, felt }));
+  } finally { for (const r of rooms) for (const tb of r.tables) tb.agent.dispose(); }
+};
 const pokerTellPropChecks = (BL) => {
   const P = BL.pokerModels, S = BL.scene;
   const count = n => 1 + n.children.reduce((k, c) => k + count(c), 0);
@@ -52172,6 +52268,7 @@ const pokerUnitChecks = async BL => {
       samples.every((value, i) => value === [0, .5, 1, 1, .5, 0, 0][i]), JSON.stringify(samples));
   }
   pokerEveningChecks(BL);
+  pokerCardLayerChecks(BL);
   pokerTellPropChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();

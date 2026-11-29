@@ -1763,6 +1763,8 @@
       lights[o + 4] = theme.tableLight[0] + 0.85 * ease + .61 * jubilee;
       lights[o + 5] = theme.tableLight[1] - 0.14 * ease + .27 * jubilee; lights[o + 6] = theme.tableLight[2] - 0.2 * ease;
       const v = room.tables[i]; v.pulse = Math.max(0, v.pulse - dt);
+      // Far tables' cards stand taller, so their print layers keep apart in the depth buffer (poker-models.js).
+      BL.pokerModels.riseCards(v, BL.pokerModels.cardRise(Math.hypot(p.x - camera.position.x, camera.position.y - BL.pokerModels.FELT_Y, p.z - camera.position.z), camera.near));
       // The table signs clear the overhead view with the fixtures.
       v.label.visible = room.fixtures.visible;
       v.agent.parts.armR.rotation.x = -0.45;
