@@ -10545,6 +10545,19 @@ const gameRulesChecks = async () => {
     }
     record("jackpot wheel: a spin pays back 75 to 90% of its cost on average, the jackpot is ten spins' worth, and every wedge stops under the clapper wherever the spin aims in it", V.length === 20 && ev >= cost * 0.75 && ev <= cost * 0.9 && jackpot >= cost * 10 && missed.length === 0, JSON.stringify({ ev, cost, jackpot, missed: missed.slice(0, 4) }));
   }
+  {
+    // rule: Cold Storage opens by the founder's pass, a qualifying pot or 21 visits, and by nothing else.
+    // Each game starts from an empty store; a game keeps its own state after the store is cleared for the next.
+    const fresh = (...keys) => { store.clear(); const g = BL.game.create(); for (const k of keys) g.recordDen(k); return g; };
+    const lock = g => typeof g.coldStorageOpen === "function" ? g.coldStorageOpen() : "missing";
+    store.clear(); store.set("oogaboogaland.v1", JSON.stringify({ emberDen: { pass: "yes", bigWin: 1, visits: "21", lounge: true } }));
+    const malformed = lock(BL.game.create());
+    const r = { fresh: lock(fresh()), pass: lock(fresh("pass")), pot: lock(fresh("bigWin")), visits: lock(fresh(...Array(21).fill("visit"))),
+      twenty: lock(fresh(...Array(20).fill("visit"))), lounge: lock(fresh("lounge")), malformed };
+    store.clear();
+    record("cold storage lock: shut on a fresh game, the lounge key, 20 visits or a malformed save; open after the founder's pass, a qualifying pot or 21 visits",
+      r.fresh === false && r.pass === true && r.pot === true && r.visits === true && r.twenty === false && r.lounge === false && r.malformed === false, JSON.stringify(r));
+  }
 };
 // Ooga Raid's save rules, through the game module as a page loads it (the record, the loop flag, the cap, and
 // Shaman's Secrets settling no best and paying nothing).
