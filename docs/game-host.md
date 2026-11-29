@@ -38,10 +38,11 @@ A kind, in `games.js`:
 | `limits` | `sockets` an instance takes, `chars` a message may be |
 | `buckets`, `bucketOf(t)` | each message type's token bucket (`rate` a second, `burst`) |
 | `parse(message)` | a page's message as the kind reads it: false closes the socket, null ignores the message |
-| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `accountWrites()`, `forget(id, now)`, `summary(now)` and `inspect()` (below) |
+| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `accountWrites()`, `forget(id, now)`, `summary(now)`, `wakeAt(now)` (a moment the game must reach while nobody follows it, or 0; the host's alarm wakes it then to `step`) and `inspect()` (below) |
 | `watchers` | optional: a page with no session may follow, as a watcher (below) |
 | `accounts` | optional: the host keeps a record per account for the game (below) |
 | `lobby` | optional: the Worker serves every venue's `summary` at `/api/games/<kind>` (below) |
+| `durable` | optional: the host writes the game's record and the accounts' records together in one put, confirmed before the state that follows goes out (below) |
 
 ## The route
 
@@ -79,6 +80,13 @@ A kind, in `games.js`:
   restarts every object and drops every socket) picks the game up if the record is under 10 minutes old, and deletes
   it otherwise. A game that has run down deletes its record, and an alarm set with the first save deletes one left
   older than that.
+- **Durable kinds.** For a kind with `durable` (the poker tables) the game's record goes in one storage put with the
+  accounts' records the game hands over, without `allowUnconfirmed`, and before the state that follows is sent, so the
+  output gate holds that state until storage has it; a write that fails resets the object to its last record. Such a
+  kind saves on every change, every join and leave, and when a record is handed over.
+- **Waking with nobody there.** A kind with `wakeAt` names a moment it must reach while no page follows it; the host
+  sets the alarm for it as the last page leaves (and as a restarted object finds nobody), steps the game when it fires,
+  writes its record and sets the next, until `wakeAt` gives 0. The ghost hunt and the island's world have none.
 - **Private state.** A kind with `stateFor(p, now)` gives each socket its own state instead of one `state()` for
   every page, at the welcome, on a change and every `stateEvery` ticks alike.
 - **Watchers.** A watcher's socket gets a negative id of its own (never an account's) and no replacing. Watchers have
@@ -206,16 +214,21 @@ lands, and the venues follow that one list), so each table is one object. It run
 (`src/js/poker-rules.js`) and seats the practice tables' NPCs where a practice table seats them.
 
 **The server deals.** The rules shuffle with `crypto.getRandomValues` and deal in their own order (two rounds from the
-dealer's left, a burn before the flop, the turn and the river); the deck never leaves their closure. The
-encrypted-deck protocol is not used here.
+dealer's left, a burn before the flop, the turn and the river); the deck is kept only in the table's own storage, for
+recovery (below), and never sent to a page. The encrypted-deck protocol is not used here.
 
 **Who sees what.** Every socket gets its own state (`stateFor`): `{ v, table, game, clock, nextHandAt, watching,
 you }`, where `game` is the rules' snapshot as that socket's seat sees it. A player gets their own hole cards and
 nobody else's; a watcher, or a signed-in page not seated, gets every hole card face down. Cards turn up only when the
 rules make them public: the board as it is dealt, the contenders' hands at a showdown. `clock` names the open turn's
 seat, when it opened, when its action clock runs out and when its time bank does; for an NPC only the action clock,
-never when it will act, which would hint at what it decided. Nothing logs, saves or reports a card: the Inspector
-gets the hand number, the phase and who is seated and watching (`inspect`), the lobby the public summary.
+never when it will act, which would hint at what it decided. Nothing logs or reports a card: the Inspector gets the
+hand number, the phase and who is seated and watching (`inspect`), the lobby the public summary.
+
+**Names and ids.** The rules know a person only by their seat's label, "Player 3", and that is all a watcher and the
+public lobby see. A signed-in page gets the players' display names laid over the labels (seats, history, result), as
+the site shows names only to signed-in viewers. No page gets another person's account id: a person's own seat carries
+`u<id>`, every other person's `seat-<n>`.
 
 **Messages.** All in one token bucket, `poker` (4 a second, a burst of 8), and only from a signed-in page:
 
@@ -224,7 +237,7 @@ gets the hand number, the phase and who is seated and watching (`inspect`), the 
 | `sit { seat }` | takes the seat (an NPC's chair is given up when asked for or when none is free); during a hand it is taken at the next hand's start; seated, it takes back a stand asked for in this hand |
 | `stand` | stands at once between hands; during one, its remaining turns are checked or folded at once and it stands at the next hand's start |
 | `refill` | back to the buy-in between hands, free |
-| `act { a, n, h }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`; ignored unless it is that seat's turn in that hand |
+| `act { a, n, h, v }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`, chosen at the table's version `v` (the snapshot's `version`); refused unless it is that seat's turn in that hand at that version, so a repeated tap or a late message never plays a later turn. Either way the page gets the state back with `you.ack` set to `v`; `createHosted` holds the buttons (`busy`) until the version moves or that ack comes |
 
 **Clocks** (#959 part 12). Every turn has a 15 s action clock and, behind it, a 30 s time bank that carries between
 hands and gets 5 s back every five hands, drawn on only if the player's page is connected when the action clock runs
@@ -234,17 +247,35 @@ think time drawn for the spot: 1 to 3 s for a fold or a check, 2 to 5 s for a ca
 or a river call, now and then a tank of up to 14.5 s; never past its clock. Hands come 6 s apart.
 
 **Running only while followed.** `running` is true while any page follows the table, seated or watching; the table then
-plays on, NPC hands included. With nobody connected, nothing is due: the host keeps no timer, no alarm is set (the
-kind keeps no game record, so the host's sweep never arms), and the object sleeps, the hand standing where it was. When
-someone comes back, the clocks carry on from where they stood. The tick is the host's own, asked for as each clock or
-the next deal comes due (`nextTickIn`, at most a second apart).
+plays on, NPC hands included. The tick is the host's own, asked for as each clock or the next deal comes due
+(`nextTickIn`, at most a second apart). With nobody connected the host keeps no timer, and:
+
+- **A hand only NPCs are dealt into** sleeps where it stood. No alarm, no record (a table with nobody seated keeps
+  none), and when someone comes back its clocks carry on from where they stood.
+- **A hand a person is dealt into** keeps its absolute deadlines. The host sets an alarm for the next one (`wakeAt`);
+  at each wake the disconnected people's clocks check or fold for them (no time bank without a page), the NPCs act, the
+  record is written and the alarm is set for the next, until the hand ends. No new hand is dealt with nobody there, so
+  the wakes stop with the hand: a handful of wakes, never an idle timer. A page coming back finds the clocks where they
+  would have been, not moved on by its absence.
 
 **Chips.** Free, kept per account in each table's own storage (`accounts`: `account:<id>` holds `{ stack, at }`), so an
 account has a separate stack at every table it has sat at. Written when a player sits, stands or refills and at every
 hand's end; one untouched for 30 days goes back to the buy-in. A reload keeps the seat (the newer socket replaces the older); a player whose page
-has been gone 30 s stands at the next hand's start, their stack kept. A restart (every deploy) drops the seats and any
-hand under way, which is void for its players: their records still hold their stacks from before it, and they sit
-again with them. DELETE /api/me drops the account's seat and record at every table. Watchers are at most 24 a table; a signed-in
+has been gone 30 s stands at the next hand's start, their stack kept. DELETE /api/me drops the account's seat and record
+at every table.
+
+**Recovery and settlement.** While a person is seated the table keeps a game record (`save`): the rules' whole state
+(`dump`: deck, position in it, board, bets, who has acted, the history), the people (seat, stack, time bank, standing,
+pending sit, their last `ack`), the open turn's clock with an NPC's decision and think time, and the next deal. A
+restarted object (every deploy) restores it (`restore`) and carries on the same hand: the clocks keep their deadlines,
+an NPC acts as it had decided, and an act already taken moved the version on, so its message replayed is refused. The
+kind is `durable`: the host writes the record and the accounts' records the game hands over in one storage put,
+confirmed (no `allowUnconfirmed`), and before the state that follows goes out. A hand's settlement (the stacks at its
+end) therefore lands whole with the table's record or not at all; the output gate holds the state until storage has it,
+and a failed write resets the object to its last record, from which the hand plays to its end again and settles. Stacks
+are absolute, so a settlement written twice is the same settlement. **Abort policy:** a record older than 10 minutes
+(`RESUME_MS`) when the object starts is deleted rather than restored, and the hand it held is void: no chip moves, and
+each player's account record holds their stack from before that hand. The wakes above end a hand well inside that. Watchers are at most 24 a table; a signed-in
 player arriving at a full table takes a watcher's place.
 
 **The lobby.** `/api/games/poker` gives every table's public summary (`{ table, hand, phase, pot, board, seats: [{ name,
@@ -275,6 +306,8 @@ past its last save, even if nobody comes back to wake the object.
 
 Each Ember Den table's object keeps, for every account that has sat there, one record: `account:<numeric id>` holding
 `{ stack, at }`, a count of free, unredeemable chips and when it was last written or its account last joined. No login,
-name or card is stored. DELETE /api/me asks every table to drop it (a table that fails is asked again), and the
-table's own alarm deletes any record 30 days past its stamp, so one a deletion never reached goes within 30 days. A
-table's seats, its hand and its players' names live only in memory while the object is awake.
+name or card is in it. DELETE /api/me asks every table to drop it (a table that fails is asked again), and the
+table's own alarm deletes any record 30 days past its stamp, so one a deletion never reached goes within 30 days. While a
+person is seated the table also keeps its game record: its seats and hand (cards included) and, for each signed-in
+person there, their numeric account id and display name. It is deleted once nobody is seated, or by the alarm 10 minutes
+after its last save. Watchers and the public lobby get seat labels, never a name or an account id.

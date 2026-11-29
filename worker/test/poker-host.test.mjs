@@ -20,8 +20,8 @@ const KINDS = new Map([[poker.id, poker], [ghostHunt.id, ghostHunt]]);
 const TABLE = "poker:table-1:v1";
 
 // The host in a context of its own, as game-host.test.mjs builds it, with storage, timers and sockets stood in for.
-const harness = ({ stored = new Map() } = {}) => {
-  const clock = { now: 1.7e12 };
+const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now = 1.7e12 } = {}) => {
+  const clock = { now };
   const timers = [], accepted = [];
   const socket = () => ({
     sent: [], closed: null, store: null,
@@ -47,8 +47,15 @@ const harness = ({ stored = new Map() } = {}) => {
   runInNewContext(source, context);
   let ready = null;
   const alarm = { at: null };
-  const storage = { list: async ({ prefix }) => new Map([...stored].filter(([k]) => k.startsWith(prefix))), get: async (k) => structuredClone(stored.get(k)), put: async (k, v) => { stored.set(k, structuredClone(v)); },
-    delete: async (k) => { stored.delete(k); }, getAlarm: async () => alarm.at, setAlarm: async (at) => { alarm.at = at; } };
+  // A put of several keys lands whole or (with `failing.put`) not at all, as Durable Object storage's does; `puts` records each.
+  const storage = { list: async ({ prefix }) => new Map([...stored].filter(([k]) => k.startsWith(prefix))), get: async (k) => structuredClone(stored.get(k)),
+    put: async (k, v) => {
+      const entries = typeof k === "string" ? { [k]: v } : k;
+      puts.push(Object.keys(entries));
+      if (failing.put) throw new Error("storage write failed");
+      for (const [key, value] of Object.entries(entries)) stored.set(key, structuredClone(value));
+    },
+    delete: async (k) => { for (const key of [].concat(k)) stored.delete(key); }, getAlarm: async () => alarm.at, setAlarm: async (at) => { alarm.at = at; } };
   const ctx = { setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed && ws.store), storage };
   const host = new context.GameHost(ctx, {});
@@ -58,10 +65,11 @@ const harness = ({ stored = new Map() } = {}) => {
     const res = await host.fetch({ headers: new Headers({ upgrade: "websocket", "x-game-name": TABLE, ...headers }) });
     return { res, ws: accepted[before] };
   };
-  const player = (id, name = TABLE) => connect({ "x-player-id": String(id), "x-player-login": `p${id}`, "x-player-display": `Player ${id}`, "x-player-contributor": "1", "x-game-name": name });
+  const player = (id, name = TABLE) => connect({ "x-player-id": String(id), "x-player-login": `p${id}`, "x-player-display": `Name${id}`, "x-player-contributor": "1", "x-game-name": name });
   const watcher = (name = TABLE) => connect({ "x-game-watcher": "1", "x-game-name": name });
   const send = (ws, m) => host.webSocketMessage(ws, JSON.stringify(m));
-  // Runs every timer due by `ms` from now, in order, the clock moving to each; `each` after every one.
+  // Runs every timer due by `ms` from now, in order, the clock moving to each; `each` after every one, stopping there
+  // (the clock where that timer ran) if it returns true.
   const run = (ms, each = null) => {
     const until = clock.now + ms;
     for (;;) {
@@ -70,12 +78,23 @@ const harness = ({ stored = new Map() } = {}) => {
       const t = timers.shift();
       clock.now = t.at;
       t.fn();
-      if (each) each();
+      if (each && each() === true) return;
     }
     clock.now = until;
   };
   const settle = () => new Promise((resolve) => setImmediate(resolve));
-  return { host, player, watcher, send, run, timers, stored, clock, alarm, settle, ready: () => ready };
+  // The alarm as the runtime fires it: at its time, cleared as it runs, until `ms` from now.
+  const alarms = async (ms) => {
+    const until = clock.now + ms;
+    while (alarm.at !== null && alarm.at <= until) {
+      clock.now = Math.max(clock.now, alarm.at);
+      alarm.at = null;
+      await host.alarm();
+      await settle();
+    }
+    clock.now = until;
+  };
+  return { host, player, watcher, send, run, timers, stored, puts, failing, clock, alarm, alarms, settle, ready: () => ready };
 };
 const states = (ws) => ws.sent.filter((m) => m.t === "state").map((m) => m.s);
 const last = (ws) => states(ws).at(-1);
@@ -85,7 +104,7 @@ const autoplay = (h, sockets) => () => {
     const s = last(ws);
     if (s && s.you && s.you.seat >= 0 && s.game.turn === s.you.seat && s.game.legal && ws.played !== `${s.game.hand}:${s.game.version}`) {
       ws.played = `${s.game.hand}:${s.game.version}`;
-      h.send(ws, { t: "act", a: s.game.legal.check ? "check" : "call", h: s.game.hand });
+      h.send(ws, { t: "act", a: s.game.legal.check ? "check" : "call", h: s.game.hand, v: s.game.version });
     }
   }
 };
@@ -171,7 +190,7 @@ test("the deal follows poker-rules.js: two rounds from the dealer's left, then a
     for (let guard = 0; guard < 200 && rules.playing; guard++) {
       for (const p of [p1, p2]) {
         const s = g.stateFor(p).game;
-        if (s.legal) g.message(p, { t: "act", a: s.legal.check ? "check" : "call", h: s.hand }, now);
+        if (s.legal) g.message(p, { t: "act", a: s.legal.check ? "check" : "call", h: s.hand, v: s.version }, now);
       }
       now += 1000;
       g.step(now);
@@ -402,9 +421,10 @@ test("a page's messages are read strictly and spend the POKER bucket", () => {
   assert.deepEqual(poker.parse({ t: "sit", seat: 4 }), { t: "sit", seat: 4 });
   assert.deepEqual(poker.parse({ t: "sit", seat: 99 }), { t: "sit", seat: -1 });
   assert.equal(poker.parse({ t: "act", a: "shove", h: 1 }), null);
-  assert.equal(poker.parse({ t: "act", a: "raise", h: 1 }), null, "a raise names its amount");
-  assert.deepEqual(poker.parse({ t: "act", a: "raise", n: 40, h: 3, extra: "x" }), { t: "act", a: "raise", n: 40, h: 3 });
-  assert.deepEqual(poker.parse({ t: "act", a: "fold", n: 40, h: 3 }), { t: "act", a: "fold", n: 0, h: 3 });
+  assert.equal(poker.parse({ t: "act", a: "raise", h: 1, v: 2 }), null, "a raise names its amount");
+  assert.equal(poker.parse({ t: "act", a: "fold", h: 1 }), null, "an act names the version it was chosen at");
+  assert.deepEqual(poker.parse({ t: "act", a: "raise", n: 40, h: 3, v: 7, extra: "x" }), { t: "act", a: "raise", n: 40, h: 3, v: 7 });
+  assert.deepEqual(poker.parse({ t: "act", a: "fold", n: 40, h: 3, v: 7 }), { t: "act", a: "fold", n: 0, h: 3, v: 7 });
   for (const t of ["sit", "stand", "refill", "act"]) assert.equal(poker.bucketOf(t), "poker");
   assert.ok(poker.buckets.poker.rate > 0 && poker.buckets.poker.burst > 0);
 });
@@ -472,4 +492,154 @@ test("deleting an account reaches every table that keeps chips", async () => {
   const response = await worker.fetch(new Request(`${SITE}/api/me`, { method: "DELETE", headers: { origin: SITE, cookie: "__Host-obl_session=held" } }), { SITE_ORIGIN: SITE, DB: database("new-ooga"), GAMES });
   assert.equal(response.status, 204);
   assert.equal(forgotten.length, TABLE_COUNT, "DELETE /api/me asked every table");
+});
+
+// ---------- review findings (#967) ----------
+// Runs the table until `until(state)` holds for the page's latest state, its seat calling or checking meanwhile unless
+// `until` holds first. Returns that state.
+const playUntil = (h, ws, until, ms = 10 * 60000) => {
+  let hit = null;
+  const play = autoplay(h, [ws]);
+  h.run(ms, () => {
+    const s = last(ws);
+    if (s && until(s)) { hit = s; return true; }
+    play();
+    if (until(last(ws))) { hit = last(ws); return true; }
+  });
+  return hit;
+};
+const myTurn = (s) => s.you && s.you.seat >= 0 && s.game.turn === s.you.seat && !!s.game.legal;
+
+test("a repeated or late act is refused once the table has moved on, even when its seat holds the next turn in the same hand", async () => {
+  // NPCs check or call (every draw answers 99), so the same hand comes round to the player again on a later street.
+  globalThis.crypto.getRandomValues = (a) => { a[0] = 99; return a; };
+  try {
+    const g = poker.create(1.7e12, {}, TABLE), p = { id: 1, login: "p1", display: "One" };
+    let now = 1.7e12;
+    g.join(p, now);
+    g.message(p, { t: "sit", seat: 3 }, now);
+    const until = (test) => { for (let guard = 0; guard < 2000 && !test(g.stateFor(p)); guard++) { now += 250; g.step(now); } return g.stateFor(p); };
+    const first = until(myTurn);
+    const tap = { t: "act", a: first.game.legal.check ? "check" : "call", h: first.game.hand, v: first.game.version };
+    assert.equal(g.message(p, tap, now), true);
+    const street = first.game.phase;
+    const again = until((s) => myTurn(s) && s.game.phase !== street);
+    assert.equal(again.game.hand, first.game.hand, "the same hand, the player's turn on a later street");
+    // The second tap (or the first delivered twice) arrives now: refused, and the page hears so.
+    const before = g.debug.rules.version;
+    assert.equal(g.message(p, tap, now), true, "the page is answered");
+    assert.equal(g.debug.rules.version, before, "nothing played");
+    assert.equal(g.stateFor(p).you.ack, tap.v, "the refusal names the version it refused");
+    assert.ok(g.stateFor(p).game.legal, "and the turn is still the player's to choose");
+    // Chosen at the version now, it plays.
+    assert.equal(g.message(p, { ...tap, a: again.game.legal.check ? "check" : "call", v: again.game.version }, now), true);
+    assert.notEqual(g.debug.rules.version, before);
+  } finally {
+    delete globalThis.crypto.getRandomValues;
+  }
+});
+
+test("a host recreated mid-flop resumes the same hand: the same cards, pot and clocks, and no decision replayed or lost", async () => {
+  const stored = new Map();
+  const h = harness({ stored });
+  const a = (await h.player(1)).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  const flop = playUntil(h, a, (s) => s.game.phase === "flop" && myTurn(s));
+  assert.ok(flop && flop.game.pot > 0, "the player's turn on the flop, chips in the pot");
+  await h.settle();
+  const saved = stored.get("game");
+  assert.ok(saved && saved.data, "the hand is in storage");
+  assert.equal(JSON.stringify(saved).includes("Name1") ? "kept" : "", "kept", "the record is the table's own (it is never sent)");
+  // A deploy: a fresh object over the same storage, a moment later, and the page comes back.
+  const again = harness({ stored, now: h.clock.now + 2000 });
+  const b = (await again.player(1)).ws;
+  const back = last(b);
+  for (const k of ["hand", "phase", "version", "pot", "turn", "dealer"]) assert.deepEqual(back.game[k], flop.game[k], k);
+  assert.deepEqual(back.game.board, flop.game.board, "the same flop");
+  assert.deepEqual(back.game.seats[3].cards, flop.game.seats[3].cards, "the same hole cards");
+  assert.deepEqual(back.clock, flop.clock, "the turn's clock where it stood");
+  assert.equal(back.you.seat, 3);
+  // The preflop decisions were taken once: replaying a preflop act is refused.
+  const preflop = states(a).find((s) => s.game.hand === flop.game.hand && s.game.phase === "preflop" && myTurn(s));
+  await again.send(b, { t: "act", a: "call", h: flop.game.hand, v: preflop.game.version });
+  assert.equal(last(b).game.version, flop.game.version, "a stale act replays nothing");
+  // And the hand plays on to its end on the new object, its chips all there.
+  const chips = totalChips(flop.game);
+  const end = playUntil(again, b, (s) => s.game.hand === flop.game.hand && s.game.phase === "showdown");
+  assert.ok(end, "the same hand reached its showdown");
+  assert.equal(totalChips(end.game), chips, "no chip made or lost across the restart");
+});
+
+test("a hand's settlement is written whole with the table's record, and a failed write leaves the hand to be settled again", async () => {
+  const stored = new Map(), puts = [], failing = { put: false };
+  const h = harness({ stored, puts, failing });
+  const a = (await h.player(1)).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  await h.settle();
+  const before = stored.get("account:1").stack;
+  const river = playUntil(h, a, (s) => s.game.hand === 1 && s.game.phase === "river" && myTurn(s));
+  assert.ok(river, "hand 1 at the player's river turn");
+  await h.settle();
+  const mid = structuredClone(stored.get("game"));
+  // Storage fails as the hand settles: nothing of it lands, neither the stacks nor the table's record.
+  failing.put = true;
+  const end = playUntil(h, a, (s) => s.game.hand === 1 && s.game.phase === "showdown");
+  assert.ok(end);
+  await h.settle();
+  assert.equal(stored.get("account:1").stack, before, "the failed settlement wrote no stack");
+  assert.deepEqual(stored.get("game").data.rules.version, mid.data.rules.version, "nor the table past the last write");
+  // The runtime resets an object whose confirmed write failed: the next comes up on the last record and settles it.
+  failing.put = false;
+  puts.length = 0;
+  const again = harness({ stored, puts, now: h.clock.now + 1000 });
+  const b = (await again.player(1)).ws;
+  assert.equal(last(b).game.hand, 1);
+  assert.equal(last(b).game.phase, "river", "the hand stands where storage last had it");
+  const settled = playUntil(again, b, (s) => s.game.hand === 1 && s.game.phase === "showdown");
+  await again.settle();
+  assert.equal(stored.get("account:1").stack, settled.game.seats[3].stack, "settled once storage takes it");
+  assert.ok(puts.some((keys) => keys.includes("account:1") && keys.includes("game")), "the stack and the table's record in one write");
+});
+
+test("everyone gone mid-hand: the clocks keep their absolute deadlines, an alarm plays the hand out, and nothing moves forward", async () => {
+  const h = harness();
+  const a = (await h.player(1)).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  const mine = playUntil(h, a, myTurn);
+  assert.ok(mine);
+  // Gone for ten seconds, inside the action clock: back, the deadlines are where they were.
+  h.host.webSocketClose(a, 1000, "", true);
+  assert.ok(h.alarm.at !== null && h.alarm.at <= mine.clock.actionAt, "an alarm for the turn's deadline");
+  h.clock.now += 10000;
+  let b = (await h.player(1)).ws;
+  assert.deepEqual(last(b).clock, mine.clock, "neither the action clock nor the bank moved forward");
+  // Gone for two minutes: the alarm checks or folds for them as the clock runs out, the NPCs act, and the hand ends.
+  h.host.webSocketClose(b, 1000, "", true);
+  await h.alarms(120000);
+  b = (await h.player(1)).ws;
+  const s = last(b);
+  assert.ok(s.game.hand > mine.game.hand || s.game.phase === "showdown", "the hand played out while nobody was there");
+  assert.ok(["Check", "Fold"].includes(s.game.seats[3].lastAction) || s.game.phase === "showdown", "the player's clock checked or folded");
+  assert.ok(!s.clock || s.clock.startAt <= h.clock.now, "no clock pushed into the future");
+});
+
+test("watchers and the lobby see seat labels, never a signed-in player's name or account id", async () => {
+  const h = harness();
+  const a = (await h.player(1)).ws, b = (await h.player(2)).ws, w = (await h.watcher()).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  await h.send(b, { t: "sit", seat: 6 });
+  playUntil(h, a, (s) => s.game.phase === "showdown", 3 * 60000);
+  const leaks = (text) => /Name[12]|\bu[12]\b|"p[12]"/.test(text);
+  for (const msg of w.sent) assert.ok(!leaks(JSON.stringify(msg)), `a watcher heard no name or id: ${JSON.stringify(msg).slice(0, 120)}`);
+  const seen = last(w).game.seats;
+  assert.equal(seen[3].name, "Player 4");
+  assert.equal(seen[3].id, "seat-3");
+  const summary = JSON.stringify(await h.host.summary(TABLE));
+  assert.ok(!leaks(summary), "nor does the lobby");
+  // A signed-in page sees the names, and only its own account id.
+  const theirs = last(b).game.seats;
+  assert.equal(theirs[3].name, "Name1");
+  assert.equal(theirs[3].id, "seat-3");
+  assert.equal(theirs[6].id, "u2");
+  assert.ok(last(b).game.history.some((line) => line.includes("Name1")), "the history names them too");
 });

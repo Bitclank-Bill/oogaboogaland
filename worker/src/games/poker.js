@@ -2,29 +2,45 @@
 // ("table-1" on), so each table is a Durable Object of its own. It runs the page's own Hold'em rules
 // (src/js/poker-rules.js) and seats the practice tables' NPCs where a practice table seats them (src/js/poker-carry.js
 // `preseat`), so a page that walks up to a table and goes live sees the same chairs filled. The server deals: the rules
-// shuffle with crypto.getRandomValues (`shuffledDeck`), and the deck never leaves their closure.
+// shuffle with crypto.getRandomValues (`shuffledDeck`); the deck is kept only in this object's own storage (`save`), never
+// sent to a page.
 //
 // Who sees what: every page gets its own state (`stateFor`), the rules' snapshot as its seat sees it. A player gets their
 // own hole cards and nobody else's; a watcher (signed out, or signed in and standing) gets every hole card face down.
+// Names: the rules know a person only by a seat label ("Player 3", `label`), which is all a signed-out watcher and the
+// public lobby ever see; a signed-in page has the players' display names laid over the labels (`named`). No page gets
+// another person's account id: a person's seat id (`u<id>`) goes only to that person, everyone else gets `seat-<n>`.
 // Cards turn up only when the rules make them public: the board as it is dealt, the contenders' hands at a showdown.
-// Nothing here logs, saves or reports a card, and an NPC's think time (which would hint at its decision) is never sent.
+// Nothing here logs or reports a card (only the table's own record in storage holds them, `save`), and an NPC's think
+// time (which would hint at its decision) is never sent.
 //
 // A page sends `sit { seat }` (signed in only; between hands, or taken at the next hand's start), `stand` (at once
 // between hands, else at the next hand's start, its remaining turns checked or folded at once, until a `sit` takes it
-// back), `refill` (back to BUY_IN between hands) and `act { a, n, h }` (fold, check, call, or raise to `n`, in hand `h`).
-// One token bucket, POKER.
+// back), `refill` (back to BUY_IN between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
+// `h`, chosen at the table's version `v`). An act whose version is not the table's now is refused, so a repeated tap or a
+// late message never plays a later turn (the seat that closes a street often opens the next); the page hears a refusal
+// as the state again with `you.ack` set to that version, and holds its buttons until then. One token bucket, POKER.
 //
 // Time (#959 part 12): every turn has an action clock (ACTION_MS) and, behind it, the player's time bank (BANK_MS,
 // carried between hands, BANK_REFILL_MS back every BANK_EVERY hands), drawn on only if their page is connected when the
 // action clock runs out. A clock that runs out checks if it may, else folds. An NPC decides at its turn's start with the rules' `botAction`, which reads only its own seat's view, and
 // acts after a think time drawn for the spot, always inside its action clock. Hands come HAND_GAP_MS apart. All of it
-// runs only while a page follows the table (`running`): with nobody connected the host keeps no timer and the object
-// sleeps, the hand standing where it was; the clocks carry on from where they stood when someone comes back.
+// runs only while a page follows the table (`running`). With nobody connected the host keeps no timer. A hand with
+// nobody but NPCs dealt in sleeps where it stood, and its clocks carry on from there when someone comes back. A hand a
+// person is dealt into keeps its absolute deadlines: the host wakes on an alarm as each comes due (`wakeAt`), the
+// disconnected people's clocks check or fold for them and the NPCs act, until the hand ends; then nothing is due and no
+// alarm is set. A page that comes back finds the clocks where they would have been.
 //
 // Chips: free, kept per account in this object's storage (game-host.js `accounts`: `account:<id>`, `{ stack }`), written
-// when a player sits, stands or refills and at every hand's end, so a reload or a deploy keeps them. A hand an instance
-// restart cuts off is void for its players, whose records still hold their stacks from before it. The kind keeps no
-// other record (`save` is null): seats are not kept across a restart. `forget` drops an account's seat and its record
+// when a player sits, stands or refills and at every hand's end, so a reload or a deploy keeps them. While a person is
+// seated the table keeps its record (`save`): the rules' whole state (deck, position in it, board, bets, accepted
+// actions), the people (seat, stack, bank, standing, pending) and the open turn's clock with an NPC's decision, so a
+// restarted object carries on with the same hand, neither replaying nor losing a decision. The kind is `durable`: the
+// host writes the record and the accounts' records in one storage put, confirmed before the state goes out, so a hand's
+// settlement lands whole or not at all (a failed write resets the object to its last record, from which the hand goes
+// on). A hand is lost only when its record is older than the host's RESUME_MS when the object starts again, which the
+// wakes above make unlikely; it is then void, its players' records holding their stacks from before it. An NPC-only
+// table keeps no record. `forget` drops an account's seat and its record
 // (DELETE /api/me); the host sweeps a record nobody has written or joined with for 30 days. Stacks are a table's own:
 // an account has one at each table it has sat at. A player whose page has gone stands at a hand's start once it has been gone AWAY_MS.
 import "../../../src/js/math.js";
@@ -51,9 +67,9 @@ const parse = (m) => {
   if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY };
   if (m.t === "stand" || m.t === "refill") return { t: m.t };
   if (m.t === "act") {
-    if (!ACTIONS.has(m.a) || !Number.isSafeInteger(m.h) || m.h < 1) return null;
+    if (!ACTIONS.has(m.a) || !Number.isSafeInteger(m.h) || m.h < 1 || !Number.isSafeInteger(m.v) || m.v < 0) return null;
     if (m.a === "raise" && !(Number.isSafeInteger(m.n) && m.n > 0 && m.n <= MAX_STACK)) return null;
-    return { t: "act", a: m.a, n: m.a === "raise" ? m.n : 0, h: m.h };
+    return { t: "act", a: m.a, n: m.a === "raise" ? m.n : 0, h: m.h, v: m.v };
   }
   return null;
 };
@@ -61,6 +77,9 @@ const parse = (m) => {
 /** The stack an account's record keeps, or BUY_IN for none (or one this code did not write). */
 const keptStack = (kept) => kept && Number.isSafeInteger(kept.stack) && kept.stack >= 0 && kept.stack <= MAX_STACK ? kept.stack : BUY_IN;
 const draw = (range) => range[0] + Math.random() * (range[1] - range[0]);
+/** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
+const label = (at) => `Player ${at + 1}`;
+const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -93,7 +112,7 @@ const create = (now, env, name = "") => {
     if (at < 0) { const bot = seats.findIndex((s) => s && s.bot); if (bot >= 0 && CARRY.freeSeat(rules, bot)) at = bot; }
     if (at < 0) return false;
     const stack = q.stack > 0 ? q.stack : BUY_IN;
-    rules.join(q.seatId, q.name, false, at, stack);
+    rules.join(q.seatId, label(at), false, at, stack);
     q.stack = stack; q.pending = NONE; q.standing = false;
     keep(q, stack);
     return true;
@@ -167,30 +186,45 @@ const create = (now, env, name = "") => {
     passive(turn.id);
     return true;
   };
+  // A person is dealt into the hand under way: its deadlines are absolute and never shifted.
+  const peopleInHand = () => rules.playing && rules.snapshot(null).seats.some((s) => s && !s.bot && s.inHand);
   const shift = (d) => {
     if (nextHandAt) nextHandAt += d;
     if (turn.seat >= 0) { turn.startAt += d; turn.actionAt += d; turn.bankAt += d; turn.dueAt += d; }
   };
 
+  // A signed-in page's view of the labels: each seated person's display name in their place.
+  const named = (game) => {
+    const names = new Map();
+    for (const s of game.seats) { const q = s && !s.bot ? personAt(s.id) : null; if (q) names.set(s.name, q.name); }
+    if (!names.size) return;
+    const swap = (text) => text.replace(/Player [1-9]/g, (m) => names.get(m) ?? m);
+    for (const s of game.seats) if (s && names.has(s.name)) s.name = names.get(s.name);
+    game.history = game.history.map(swap);
+    if (game.result) game.result.names = game.result.names.map((n) => n && names.has(n) ? names.get(n) : n);
+  };
   const stateFor = (p) => {
     const q = p && !p.watcher ? people.get(p.id) || null : null;
     const game = rules.snapshot(q ? q.seatId : null), seat = q ? game.seats.findIndex((s) => s && s.id === q.seatId) : -1;
+    if (p && !p.watcher) named(game);
+    // No account id but the viewer's own leaves the table.
+    game.seats.forEach((s, k) => { if (s && !s.bot && (!q || s.id !== q.seatId)) s.id = `seat-${k}`; });
     return {
       v: 1, table: index, game, watching: connected, nextHandAt: rules.playing ? 0 : nextHandAt,
       // The open turn's clocks; for an NPC only its action clock, never when it will act.
       clock: turn.seat >= 0 ? { seat: turn.seat, startAt: turn.startAt, actionAt: turn.actionAt, bankAt: turn.npc ? turn.actionAt : turn.bankAt } : null,
-      you: q ? { seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing } : null
+      you: q ? { seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing, ack: q.ack } : null
     };
   };
 
   return {
     join(p, at, kept = null) {
-      if (connected++ === 0 && pausedAt) { shift(at - pausedAt); pausedAt = 0; }
+      if (connected++ === 0 && pausedAt) { if (!peopleInHand()) shift(at - pausedAt); pausedAt = 0; }
       if (!rules.playing && !nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
       if (p.watcher) return;
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
-        stack: keptStack(kept), bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE });
+        stack: keptStack(kept), bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1 });
       q.connected = true; q.awayAt = 0;
     },
     leave(p, at) {
@@ -234,8 +268,11 @@ const create = (now, env, name = "") => {
         keep(q, stackOf(q));
         return true;
       }
-      if (!seated || m.h !== rules.snapshot(null).hand || turn.id !== q.seatId || q.standing) return false;
-      try { rules.act(q.seatId, m.a, m.n); } catch { return false; }
+      if (!seated) return false;
+      // Read: the page hears the state again (`you.ack`), whether the act was taken or refused.
+      q.ack = m.v;
+      if (m.v !== rules.version || m.h !== rules.snapshot(null).hand || turn.id !== q.seatId || q.standing) return true;
+      try { rules.act(q.seatId, m.a, m.n); } catch { return true; }
       if (at > turn.actionAt) q.bank = Math.max(0, q.bank - (at - turn.actionAt));
       afterChange(at);
       return true;
@@ -245,6 +282,8 @@ const create = (now, env, name = "") => {
       let changed = false;
       for (let guard = 0; guard < 64; guard++) {
         if (!rules.playing) {
+          // Woken with nobody here (`wakeAt`): the hand is over, and no other is dealt.
+          if (!connected) break;
           if (!nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
           if (at < nextHandAt) break;
           startHand(at);
@@ -268,8 +307,31 @@ const create = (now, env, name = "") => {
     stateFor,
     state: () => stateFor(null),
     motion: () => false,
-    save: () => null,
-    restore() {},
+    /** When a hand a person is dealt into next comes due while nobody follows the table (the host's alarm), else 0. */
+    wakeAt(at) {
+      if (connected || !peopleInHand()) return 0;
+      syncTurn(at);
+      return turn.seat >= 0 ? Math.max(turn.dueAt, 1) : at;
+    },
+    /** The table's record while a person is seated (null otherwise): enough to carry on the same hand after a restart. */
+    save() {
+      if (![...people.values()].some((q) => seatOf(q) >= 0)) return null;
+      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt };
+    },
+    restore(data, at) {
+      if (!data || data.v !== 1) return;
+      rules.load(data.rules);
+      people.clear();
+      for (const row of data.people) {
+        const q = Object.fromEntries(PERSON.map((k, i) => [k, row[i]]));
+        // Every socket went with the old object: whoever was here is away from now, until their page joins again.
+        if (q.connected) q.awayAt = at;
+        q.connected = false;
+        people.set(q.id, q);
+      }
+      Object.assign(turn, data.turn);
+      nextHandAt = data.nextHandAt; live = data.live; pausedAt = data.pausedAt || at;
+    },
     /** The accounts' records changed since the last call, as [account id, record] pairs (game-host.js writes them). */
     accountWrites() {
       const out = [...writes];
@@ -312,7 +374,8 @@ export const poker = {
   id: "poker", code: 3, version: 1, venues: VENUES, tickMs: TICK_MS, stateEvery: 40,
   // Anyone may watch (a signed-out page follows as a watcher); the host keeps a record for each account (`accounts`);
   // the Worker serves the tables' summaries for the lobby (`lobby`, game-summaries.js).
-  watchers: true, accounts: true, lobby: true,
+  // `durable`: the host writes the game's record and the accounts' records together, confirmed before the state goes out.
+  watchers: true, accounts: true, lobby: true, durable: true,
   // At most 24 watchers a table; the other sockets are signed-in players', and a player takes a watcher's place.
   limits: { sockets: 48, watchers: 24, chars: 96 },
   buckets: { poker: { rate: 4, burst: 8 } },

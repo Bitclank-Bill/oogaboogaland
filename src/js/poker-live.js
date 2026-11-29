@@ -28,13 +28,15 @@
     const count = BL.pokerCarry.npcSeats.length;
     const snapshots = Array.from({ length: count }, () => ({ ...blank(), fairPhase: "idle" })), revisions = new Array(count).fill(0);
     const tables = snapshots.map((_, i) => ({ snapshot: () => snapshots[i], get version() { return revisions[i]; }, get playing() { return !["waiting", "showdown"].includes(snapshots[i].phase); } }));
-    let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0;
+    // The table version a move was sent at, until the server's state answers it (moved on, or `you.ack` refusing it).
+    let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0, pending = -1;
     const follow = i => {
       if (link) link.close();
-      selected = i; last = null;
+      selected = i; last = null; pending = -1;
       link = BL.gameNet.open("poker", `table-${i + 1}`, { state: msg => {
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
+        if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
         last = s; snapshots[i] = { ...s.game, fairPhase: fairOf(s.game.phase) }; revisions[i]++; changed();
       } });
       changed();
@@ -48,6 +50,13 @@
     };
     const send = m => { if (failed || !link || !link.send(m)) throw new Error("Wait for the live table to reconnect"); };
     const hand = () => snapshots[selected].hand;
+    // A move carries the version it was chosen at; the server refuses it once the table has moved on.
+    const act = (a, expectedVersion, n) => {
+      if (pending >= 0) throw new Error("Your previous move is still being confirmed");
+      const v = Number.isSafeInteger(expectedVersion) ? expectedVersion : snapshots[selected].version;
+      send(a === "raise" ? { t: "act", a, n, h: hand(), v } : { t: "act", a, h: hand(), v });
+      pending = v; changed();
+    };
     return { tables,
       async connect(table) {
         account = BL.net.state.me ? String(BL.net.state.me.id) : null;
@@ -55,15 +64,15 @@
         readSummaries();
         summaryTimer = setInterval(() => { if (!document.hidden) readSummaries(); }, SUMMARY_MS);
       },
-      action(name, value) {
+      action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
         if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1 });
         else if (name === "join" || name === "quick") send({ t: "sit" });
         else if (name === "depart" || name === "stand") send({ t: "stand" });
         else if (name === "refill") send({ t: "refill" });
-        else if (name === "fold") send({ t: "act", a: "fold", h: hand() });
-        else if (name === "call") { const l = snapshots[selected].legal; send({ t: "act", a: l && l.check ? "check" : "call", h: hand() }); }
-        else if (name === "raise") send({ t: "act", a: "raise", n: value, h: hand() });
+        else if (name === "fold") act("fold", expectedVersion);
+        else if (name === "call") { const l = snapshots[selected].legal; act(l && l.check ? "check" : "call", expectedVersion); }
+        else if (name === "raise") act("raise", expectedVersion, value);
         else throw new Error("The server deals at these tables; there is nothing to " + name);
       },
       get identity() { return link && link.id > 0 ? `u${link.id}` : ""; },
@@ -71,7 +80,8 @@
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
       get fairness() { return { phase: last ? fairOf(last.game.phase) : "idle" }; },
       get connection() { return failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
-      get busy() { return false; },
+      // A move in flight; a dropped link lets it go, since the state after the reconnect answers for the table.
+      get busy() { if (pending >= 0 && (!link || link.state !== "live")) pending = -1; return pending >= 0; },
       get deadline() { return last && last.clock ? last.clock.bankAt : null; },
       get connected() { return !!link && link.state === "live" && !failed; },
       disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },

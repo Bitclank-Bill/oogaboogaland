@@ -26,7 +26,11 @@
 // (`join(p, now, kept)`), written as the game hands them over (`accountWrites()`), deleted with the account
 // (`forgetAccount`, DELETE /api/me), and swept by the alarm `ACCOUNT_KEEP_MS` after it was last written or its
 // account last joined, so none outlives its account for long even if the deletion never reached it; `summary(now)` is
-// a short public read for the Worker (`summary`), which wakes the object but starts nothing.
+// a short public read for the Worker (`summary`), which wakes the object but starts nothing; `durable` writes the game's
+// record and the accounts' records in one put, confirmed (no `allowUnconfirmed`) before the state that follows goes out,
+// so a page never hears of a change storage lost (a failed write resets the object to its last record); `wakeAt(now)`
+// names a moment the game must reach with nobody connected (a poker hand a person is dealt into), and the alarm wakes
+// the object then to `step` it, and again for the next, until nothing is due.
 import { DurableObject } from "cloudflare:workers";
 import { CLOSE_KICK, CLOSE_PROTOCOL, inspectReporter, playerFromHeaders, takeToken } from "./protocol.js";
 import { kindOf } from "./games.js";
@@ -77,6 +81,7 @@ export class GameHost extends DurableObject {
         this.game.join(p, Date.now(), kept);
       }
       this.schedule();
+      this.wake();
       this.inspect.woke(this.sockets.size);
     });
   }
@@ -87,10 +92,17 @@ export class GameHost extends DurableObject {
     this.sweeping = false;
     const now = Date.now();
     let next = Infinity;
+    // A game due to move with nobody connected moves now, and its record (and any settlement) is written first.
+    if (this.game && this.game.wakeAt && !this.game.running(now)) {
+      const due = this.game.wakeAt(now);
+      if (due && due <= now && this.game.step(now)) await this.save(now);
+      const again = this.game.wakeAt(now);
+      if (again) next = again;
+    }
     const saved = await this.ctx.storage.get("game");
     if (saved) {
       if (now - saved.at >= RESUME_MS) await this.ctx.storage.delete("game");
-      else next = saved.at + RESUME_MS;
+      else next = Math.min(next, saved.at + RESUME_MS);
     }
     for (const [key, kept] of await this.ctx.storage.list({ prefix: ACCOUNT })) {
       const at = kept && Number.isFinite(kept.at) ? kept.at : 0;
@@ -177,11 +189,11 @@ export class GameHost extends DurableObject {
     const now = Date.now(), name = this.kind.bucketOf(msg.t), b = this.kind.buckets[name];
     const bucket = p.buckets[name] || (p.buckets[name] = { tokens: b.burst, at: now });
     if (!takeToken(bucket, b.rate, now, b.burst)) return;
-    if (this.game.message(p, msg, now)) {
-      this.broadcastState(now);
-      this.save(now);
-    }
+    // Saved before the state goes out, so a durable kind's page hears only what storage holds.
+    const changed = this.game.message(p, msg, now);
+    if (changed) this.save(now);
     this.flush();
+    if (changed) this.broadcastState(now);
     this.schedule();
   }
 
@@ -206,8 +218,18 @@ export class GameHost extends DurableObject {
     if (this.sockets.get(p.id) !== p) return;
     this.inspect.event("leave", p, { reason, ...detail });
     this.sockets.delete(p.id);
-    this.game.leave(p, Date.now());
-    this.flush();
+    const now = Date.now();
+    this.game.leave(p, now);
+    if (this.kind.durable) this.save(now);
+    else this.flush();
+    this.wake();
+  }
+
+  // The alarm set for the game's next due moment while nobody follows it (`wakeAt`).
+  wake() {
+    if (!this.game || !this.game.wakeAt || this.game.running(Date.now())) return;
+    const at = this.game.wakeAt(Date.now());
+    if (at) this.sweep(at);
   }
 
   close(p, reason) {
@@ -264,8 +286,10 @@ export class GameHost extends DurableObject {
   // The accounts' records the game has changed, written (or deleted, for null) in order. Not waited on, as `save`.
   flush() {
     if (!this.game || !this.game.accountWrites) return;
-    const now = Date.now();
-    for (const [id, data] of this.game.accountWrites()) {
+    const now = Date.now(), writes = this.game.accountWrites();
+    // A durable kind's go with its record, in one write.
+    if (this.kind.durable) { if (writes.length) this.save(now, writes); return; }
+    for (const [id, data] of writes) {
       if (data === null) Promise.resolve(this.ctx.storage.delete(ACCOUNT + id)).catch(() => {});
       else this.keepAccount(id, data, now);
     }
@@ -278,7 +302,8 @@ export class GameHost extends DurableObject {
     const p = this.sockets.get(id);
     if (p) this.evict(p, "deleted");
     const now = Date.now(), changed = this.game.forget ? this.game.forget(id, now) : false;
-    this.flush();
+    if (this.kind.durable) this.save(now);
+    else this.flush();
     await this.ctx.storage.delete(ACCOUNT + id);
     if (changed) this.broadcastState(now);
     this.schedule();
@@ -305,12 +330,12 @@ export class GameHost extends DurableObject {
     this.ticks++;
     this.inspect.count("ticks");
     this.inspect.peak("late", now - this.tickDue);
+    if (changed || now - this.savedAt >= SAVE_MS) this.save(now);
+    this.flush();
     if (this.sockets.size) {
       if (this.game.motion(this.frame, now)) this.broadcast(this.bytes.slice(0, WIRE.encode(this.frame, this.bytes)));
       if (changed || this.ticks % this.kind.stateEvery === 0) this.broadcastState(now);
     }
-    if (changed || now - this.savedAt >= SAVE_MS) this.save(now);
-    this.flush();
     this.schedule();
     this.inspect.tick();
   }
@@ -327,15 +352,26 @@ export class GameHost extends DurableObject {
   }
 
   // The kind's record while its game runs, deleted once it has run down. Not waited on: a lost save costs only a
-  // restart's resume, and holding the frames back for it would cost every player.
-  save(now) {
+  // restart's resume, and holding the frames back for it would cost every player. A durable kind's goes in one put with
+  // the accounts' records the game hands over (or `writes`, already taken), confirmed: the output gate holds whatever
+  // the object sends after it until storage has it, and a write that fails resets the object to its last record, so
+  // nothing is reported done that storage lost. The returned promise is for the alarm, which waits on it.
+  save(now, writes = this.kind.durable && this.game.accountWrites ? this.game.accountWrites() : []) {
     this.savedAt = now;
-    const data = this.game.save();
-    // A game that keeps no record (the island's world) writes nothing.
-    if (data === null && !this.stored) return;
+    const data = this.game.save(), put = {}, gone = [];
+    for (const [id, kept] of writes) {
+      if (kept === null) gone.push(ACCOUNT + id);
+      else { put[ACCOUNT + id] = { ...kept, at: now }; this.sweep(now + ACCOUNT_KEEP_MS); }
+    }
+    if (data !== null) put.game = { name: this.name, at: now, data };
+    else if (this.stored) gone.push("game");
     this.stored = data !== null;
-    const done = data === null ? this.ctx.storage.delete("game") : this.ctx.storage.put("game", { name: this.name, at: now, data }, { allowUnconfirmed: true });
-    Promise.resolve(done).catch(() => {});
+    const jobs = [];
+    if (this.kind.durable) { if (Object.keys(put).length) jobs.push(this.ctx.storage.put(put)); }
+    else if (data !== null) jobs.push(this.ctx.storage.put("game", put.game, { allowUnconfirmed: true }));
+    if (gone.length) jobs.push(this.ctx.storage.delete(gone.length === 1 ? gone[0] : gone));
     if (data !== null) this.sweep(now + RESUME_MS);
+    // A failed confirmed write resets the object itself; the catch only keeps the rejection from going unhandled.
+    return Promise.all(jobs).catch(() => {});
   }
 }

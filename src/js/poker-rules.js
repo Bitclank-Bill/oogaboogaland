@@ -206,6 +206,16 @@
       legal: legal(viewer)
     });
     const api = { join, leave, refill, start, act, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
+    // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
+    if (!sealed) Object.assign(api, {
+      dump: () => JSON.parse(JSON.stringify({ seats, deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind })),
+      load: d => {
+        const c = JSON.parse(JSON.stringify(d));
+        for (let i = 0; i < SEATS; i++) seats[i] = c.seats[i] || null;
+        ({ deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind } = c);
+      }
+    });
     if (sealed) Object.assign(api, {
       checkpoint: () => ({ seats: seats.map(s => s && ({ id: s.id, name: s.name, stack: s.stack })), dealer, hand, version }),
       plan: () => ({ holes: seats.map(s => s?.inHand ? { id: s.id, positions: s.cards.slice(), folded: s.folded } : null), board: board.slice(), reveal: phase === "reveal" }),
