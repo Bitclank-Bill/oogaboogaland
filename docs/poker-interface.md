@@ -37,7 +37,7 @@ banana chips.
 
 The selected table sets the artwork, title, crest, rail, seat and control palette in practice and live play. Each surface follows its matching floor table. The hosted site fetches the selected picture when the table opens. The single-file build embeds all ten.
 
-On portrait phones the action dock sits below the table. In phone landscape it sits beside the board. Tap a seat to inspect its stack and last action. The seat sheet offers the applicable seating or move action. Bet or Raise opens the sizing sheet, where the player chooses an amount and submits it. Table tools opens on Hand history. Open Options to manage preferences. Choose another table from the casino floor. A changed turn or connection closes an outstanding bet before it can be submitted.
+On portrait phones the action dock sits below the table. In phone landscape the status strip and the action dock sit beside the table. Tap a seat to inspect its stack and last action. The seat sheet offers the applicable seating or move action. Bet or Raise opens the sizing sheet, where the player chooses an amount and submits it. Table tools opens on Hand history. Open Options to manage preferences. Choose another table from the casino floor. A changed turn or connection closes an outstanding bet before it can be submitted.
 
 ## The table view
 
@@ -52,17 +52,29 @@ over it:
 - **Faces at the seats:** every occupied seat shows its character's face: the
   visitor's own Ooga, a computer opponent's cast member, a live player's own
   Ooga when they sit in that chair as themselves, or else their hashed
-  stand-in (see Players at the tables in [banana-poker.md](banana-poker.md)). By default it is a 22px round badge on the seat's edge, on
-  the side away from that seat's cards and bet, so it covers no text; a seat
+  stand-in (see Players at the tables in [banana-poker.md](banana-poker.md)). By default it is a 22px round badge half over the seat's
+  left edge, level with its middle, clear of that seat's cards and bet, so it covers no text; a seat
   112px or wider shows two columns with a 48px face beside the name. The acting
   seat's face ring glows and a folded seat's face dims. A face is painted only
   when the character at that seat changes, and an emptied seat loses it.
   Occupied seats are drawn solid; only folded and open seats are dimmed.
-- **The dealer:** the dealer shows the room's own gorilla's face over the
-  suited bust (48px, 40px on phones and short desktops). On each new hand at
+- **The dealer:** the dealer stands above the table at the far rail, between
+  the two far seats, and shows the room's own gorilla's face over the
+  suited bust (48px, 40px on short desktops, 24px on phones). On each new hand at
   the table shown, the dealer dips and a card swings out for 700 ms. Nothing
   moves under reduced motion, and switching tables or joining or leaving live
   play does not trigger it.
+- **A table that holds still:** within a screen size nothing at the table moves
+  or resizes during a hand. The board sits on the felt's centre line with the pot
+  just above it and the street and the hand's result under it. Each seat's two
+  cards are tucked half behind its plaque on the side away from the felt's middle,
+  so the half that shows carries the card's corner index; a plaque keeps two lines
+  for the name and one for the last action, and a corner for a decision clock.
+  The status strip is one row of fixed places, its timer at the right edge kept in
+  place when it has nothing to say. The dock keeps one height: the turn line, a
+  slot the turn's help shares with any notice, and an action row where the betting
+  buttons and the table setup take turns. The `poker steady panel` check measures
+  all of it through a whole hand on phones both ways up and on desktops.
 - **The room behind the table:** on desktop the backdrop is a see-through veil
   in the panel's colours, so the room shows dimly round the table. The table
   head, status strip, action dock and result banner each sit on a

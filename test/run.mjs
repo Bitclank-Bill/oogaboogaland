@@ -38299,6 +38299,130 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { card: '[data-intro="
   record("rule: the Emote button and its open menu are on screen, and the table still fits", em.ok, JSON.stringify(em));
   if (process.env.POKER_SHOTS) await b.screenshot(join(process.env.POKER_SHOTS, "poker-phone.png"));
 } }] });
+// The Ember Den's table panel holds still through a hand (#960): at each screen size a whole practice hand is played at
+// table four, and every core part's box (the table and its felt, the dealer, the pot and its chips, the street, the
+// board's five slots, the status strip and its timer, each occupied seat's plaque, its tucked cards and its clock's
+// corner, the dealer and blind chips from the deal on, the private hand and the action dock) is read at every state
+// against its first reading at that size. The opponents are acted for here, before any frame lets them choose, so the
+// hand always holds a fold, an all in on the river and a showdown.
+const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a screen size no core part of the table panel moves or resizes through a whole hand (waiting, the deal, each street, a fold, an all in, showdown, the result, the countdown, a notice, paused, the Emote button, a stopped and a reconnecting connection), so nothing jumps under a player's eye or finger", run: async b => {
+  await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go')?.click()`);
+  const T = 3;
+  // Table four plays this step's hands alone: its own players finish their hand and stand, and it stops dealing itself.
+  const ready = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, t = P.session.tables[${T}];
+    P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2);
+    for (const p of t.snapshot().seats) if (p) t.leave(p.id);
+    B.advance(0.9, 1 / 30);
+    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); document.querySelector('[data-poker-action="bots"]').click(); B.advance(1 / 30, 1 / 30);
+    const s = t.snapshot(); return { playing: t.playing, seated: s.seats.filter(Boolean).length, hero: s.seats.some(p => p?.id === "local-player"), view: !document.querySelector('[data-poker="focus"]').hidden }; })()`);
+  if (ready.playing || ready.seated !== 4 || !ready.hero || !ready.view) throw new Error("poker: table four did not seat the visitor and three bots for the steady panel check " + JSON.stringify(ready));
+  const hand = `(() => {
+    const B = __ooga, P = BL.scenes.poker.debug.poker, N = BL.net, T = ${T}, t = P.session.tables[T], HERO = "local-player";
+    const el = document.getElementById("poker"), panel = el.querySelector('[data-poker="focus"]'), q = sel => el.querySelector(sel);
+    const frame = () => B.advance(1 / 30, 1 / 30), click = a => q('[data-poker-action="' + a + '"]').click();
+    // A box as laid out: running CSS animations (a card's deal, the dealer's dip) are finished first, and the box is read
+    // against the panel's own scrolled content, in whole pixels.
+    const box = n => { if (!n || !n.getClientRects().length) return null; const r = n.getBoundingClientRect(), p = panel.getBoundingClientRect(); return [r.left - p.left + panel.scrollLeft, r.top - p.top + panel.scrollTop, r.width, r.height].map(v => Math.round(v)); };
+    const seatsAt = t.snapshot().seats.map((p, j) => p ? j : -1).filter(j => j >= 0), seatNodes = el.querySelectorAll(".poker-seat");
+    const parts = dealt => {
+      for (const a of document.getAnimations()) try { a.finish(); } catch {}
+      const out = {}, put = (k, n) => { out[k] = box(n); };
+      put("table", q(".poker-arena")); put("felt", q(".poker-felt")); put("dealer", q(".poker-dealer"));
+      put("pot", q(".poker-pot")); put("pot chips", q(".poker-pot-chips")); put("street", q(".poker-street")); put("board", q(".poker-board"));
+      q(".poker-board").querySelectorAll(".poker-card").forEach((n, i) => put("board slot " + (i + 1), n));
+      put("status strip", q(".poker-status-strip")); put("countdown", q('[data-poker="countdown"]'));
+      put("hand", q(".poker-hand")); q(".poker-hand").querySelectorAll(".poker-card").forEach((n, i) => put("hand card " + (i + 1), n));
+      put("dock", q(".poker-dock")); put("private hand", q(".poker-private"));
+      for (const j of seatsAt) {
+        const s = seatNodes[j], k = "seat " + (j + 1);
+        put(k, s.querySelector(".poker-seat-button")); put(k + " cards", s.querySelector(".poker-seat-cards")); put(k + " clock", s.querySelector(".poker-seat-clock"));
+        // The dealer and blind chips move only between hands, so they count from the deal on.
+        if (dealt) put(k + " chip", s.querySelector(".poker-position"));
+      }
+      return out;
+    };
+    const base = {}, chips = {}, moved = [], seen = new Set();
+    const look = (label, dealt) => {
+      const now = parts(dealt);
+      for (const k in now) {
+        const ref = k.endsWith(" chip") ? chips : base;
+        if (!(k in ref)) { ref[k] = now[k]; continue; }
+        const a = ref[k], c = now[k], same = a === c || !!a && !!c && a.every((v, i) => Math.abs(v - c[i]) <= 1);
+        // Each part that moves is named once, at the first state it moved in, so one part cannot crowd out another.
+        if (!same && moved.length < 24 && !moved.some(m => m.part === k)) moved.push({ at: label, part: k, was: a, now: c });
+      }
+      seen.add(label.split(" ")[0]);
+    };
+    for (const p of t.snapshot().seats) if (p?.bot && p.stack === 0) t.refill(p.id);
+    frame(); const broke = t.snapshot().seats.find(p => p?.id === HERO).stack === 0;
+    if (broke) { click("refill"); frame(); }
+    look("waiting", false);
+    // The deal re-renders the panel at once (the action's refresh), so it is read before any frame lets an opponent act.
+    click("start"); look("deal", true);
+    // Every state below needs the visitor in the hand: a hand they sit out says so and stops here.
+    const dealt = t.snapshot(HERO), dealtIn = !!dealt.seats.find(p => p?.id === HERO)?.inHand;
+    if (!dealtIn) return { moved, missing: ["dealt in"], broke, hero: dealt.seats.find(p => p?.id === HERO), phase: dealt.phase, notice: q('[data-poker="notice"]').textContent };
+    let folds = 0, shoved = false, noticed = false, guard = 0;
+    while (t.playing && guard++ < 400) {
+      let s = t.snapshot();
+      // The computer opponents: the first to act folds, the first on the river that can raise goes all in, the rest
+      // call, or fold to the all in. A frame runs only on the visitor's turn, so the scene's own bots never choose.
+      while (t.playing && s.turn >= 0 && s.seats[s.turn]?.bot) {
+        const p = s.seats[s.turn], l = t.snapshot(p.id).legal;
+        if (!folds || shoved) { t.act(p.id, "fold"); folds++; }
+        else if (s.phase === "river" && l.canRaise) { t.act(p.id, "raise", l.max); shoved = true; }
+        else t.act(p.id, l.check ? "check" : "call");
+        s = t.snapshot();
+      }
+      frame(); s = t.snapshot();
+      look(s.phase + (s.seats[s.turn]?.id === HERO ? " your turn" : ""), true);
+      // A notice mid-hand: switching tables while seated is refused in words.
+      if (s.phase === "flop" && !noticed) { noticed = true; P.select((T + 1) % 10); frame(); look("notice", true); }
+      if (t.playing && s.seats[s.turn]?.id === HERO) click("call");
+      else if (t.playing) B.advance(0.2, 1 / 30);
+    }
+    frame(); const result = !!t.snapshot().result; if (result) look("result", true);
+    P.action("auto", true); frame(); look("countdown", true);
+    B.advance(1, 1 / 30); look("countdown later", true);
+    const counting = q('[data-poker="countdown"]').textContent;
+    P.action("pause"); frame(); look("paused", true);
+    const pausedText = q('[data-poker="countdown"]').textContent;
+    P.action("pause"); P.action("auto", false); frame();
+    // The Emote buttons, shown as the room's reactions show them, the room faked only as far as the panel reads it.
+    const saved = { reactions: N.state.reactions, room: N.state.room };
+    try { N.state.reactions = true; N.state.room = "live"; frame(); look("emote", true); }
+    finally { N.state.reactions = saved.reactions; N.state.room = saved.room; frame(); }
+    // A live table's stopped and reconnecting states, written as setLive and the timer write them: practice has no
+    // connection to lose, so their words are put in place by hand and taken back after.
+    const conn = q('[data-poker="connection"]'), rec = q('[data-poker="reconnect"]'), cd = q('[data-poker="countdown"]'), turn = q('[data-poker="turn"]'), help = q('[data-poker="turn-help"]');
+    const was = { connection: el.dataset.connection, conn: conn.textContent, cd: cd.textContent, idle: cd.classList.contains("idle"), turn: turn.textContent, help: help.textContent };
+    try {
+      el.dataset.connection = "failed"; conn.textContent = "Connection stopped"; rec.hidden = false; cd.textContent = "Waiting for table update"; cd.classList.remove("idle");
+      turn.textContent = "Connection stopped"; help.textContent = "Reconnect to recover your seat on this device."; look("stopped", true);
+      el.dataset.connection = "reconnecting"; conn.textContent = "Reconnecting · waiting for table"; rec.hidden = true; cd.textContent = "Table timer · 1:30";
+      turn.textContent = "Reconnecting to your table…"; help.textContent = "Your next action unlocks when the table confirms this one."; look("reconnecting", true);
+    } finally {
+      el.dataset.connection = was.connection; conn.textContent = was.conn; rec.hidden = true; cd.textContent = was.cd; cd.classList.toggle("idle", was.idle); turn.textContent = was.turn; help.textContent = was.help;
+    }
+    const need = ["waiting", "deal", "preflop", "flop", "turn", "river", "notice", "result", "countdown", "paused", "emote", "stopped", "reconnecting"];
+    return { moved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, parts: Object.keys(base).length + Object.keys(chips).length };
+  })()`;
+  const sizes = [{ name: "a phone upright", w: 390, h: 844, mobile: true }, { name: "a phone on its side", w: 844, h: 390, mobile: true }, { name: "desktop", w: 1440, h: 900, mobile: false }, { name: "a short desktop", w: 1024, h: 700, mobile: false }];
+  try {
+    for (const size of sizes) {
+      await b.send("Emulation.setTouchEmulationEnabled", size.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+      await b.send("Emulation.setDeviceMetricsOverride", { width: size.w, height: size.h, deviceScaleFactor: size.mobile ? 2 : 1, mobile: size.mobile });
+      await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+      const r = await b.evaluate(hand);
+      record(`rule: the Ember Den's table panel holds still through a whole hand on ${size.name} (${size.w}×${size.h}): no core part moves or resizes`,
+        !r.moved.length && !r.missing.length && r.folds >= 2 && r.shoved && /^Next hand in \d+s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
+    }
+  } finally {
+    await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
+    await b.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  }
+} };
+scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [pokerSteadyPanel] });
 // The island world (island-world.js) decides an NPC's state where it runs, over the `override`s this check sets by hand to
 // test the gorillas' beds; off, the crew's own state decides, as the gorillas read it either way.
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", exclusive: true, opts: { motion: true }, steps: [hubGorillaPopulation] });

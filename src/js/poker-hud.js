@@ -124,10 +124,12 @@
       const badge = make("span", "poker-position", b), name = make("strong", "poker-player", b), stack = make("span", "poker-stack", b), last = make("small", "poker-last-action", b);
       // On a computer opponent's seat the card asks it to move: this line says so.
       const ask = make("small", "poker-ask", b); ask.hidden = true;
+      // The seat's decision clock keeps a fixed corner of the plaque, empty (and unseen) until a clock is written there.
+      const clock = make("span", "poker-seat-clock", b); clock.setAttribute("aria-hidden", "true");
       const cards = make("div", "poker-seat-cards", wrapper), bet = make("span", "poker-bet", wrapper);
       // An emote the seat's player sent, over the face; the scene times it and clears it.
       const emoteNode = make("span", "poker-seat-emote", wrapper); emoteNode.setAttribute("aria-hidden", "true"); emoteNode.hidden = true;
-      seats.push({ wrapper, b, face, faceKey: "", badge, name, stack, last, ask, npc: 0, cards, bet, emote: emoteNode, emoji: "" });
+      seats.push({ wrapper, b, face, faceKey: "", badge, name, stack, last, ask, clock, npc: 0, cards, bet, emote: emoteNode, emoji: "" });
     }
     // The emote menu is static markup, so its ten buttons are built on the page's first visit and kept.
     const emoteButtons = Array.from(el.querySelectorAll('[data-poker="emote"]')), emoteMenu = by("emote-menu");
@@ -386,7 +388,7 @@
         if ((f ? f.key : "") !== node.faceKey) { node.faceKey = f ? f.key : ""; node.face.hidden = !f; if (f) f.paint(node.face); }
         node.name.textContent = p ? `${p.name}${p.bot && !/^Bot \d+$/.test(p.name) ? " · Bot" : ""}` : `Seat ${i + 1}`;
         node.stack.textContent = p ? chips(p.stack) : idle && !viewer ? "Sit here" : "Open";
-        node.last.textContent = !p ? "" : winner ? `+${chips(s.result.awards[i])} collected` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
+        node.last.textContent = !p ? "" : winner ? `Won ${chips(s.result.awards[i])}` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
         node.badge.textContent = p && s.hand ? [i === s.dealer ? "D" : "", i === s.smallBlind ? "SB" : "", i === s.bigBlind ? "BB" : ""].filter(Boolean).join(" · ") : "";
         node.badge.hidden = !node.badge.textContent;
         const npc = npcAt ? npcAt(index, i) : 0;
@@ -459,7 +461,8 @@
         by("sheet-clock").textContent = live && text ? " · " + text : "";
         lastClock = text;
       }
-      by("countdown").hidden = !text;
+      // The timer keeps its place and size with nothing to say, so the status strip never reflows around it.
+      by("countdown").classList.toggle("idle", !text);
       by("countdown").classList.toggle("urgent", !!live && seconds >= 0 && seconds <= 15);
     };
     const setLive = value => {

@@ -2011,7 +2011,7 @@
           <div><p class="poker-kicker">THE EMBER DEN <span aria-hidden="true">/</span> <span data-poker="edition">Banana Club</span></p><div class="poker-table-title"><h3 data-poker="title" tabindex="-1">Table 01</h3><span class="poker-mode-badge" data-poker="mode-badge">PRACTICE</span></div><p data-poker="status">No-limit Hold’em · blinds 5 / 10</p></div>
           <div class="poker-table-tools"><button type="button" data-poker="tools" aria-haspopup="dialog">Table tools</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button><button type="button" data-poker-action="walk">Walk the floor</button><div class="poker-emote-menu" data-poker="emote-menu" role="group" aria-label="Emotes" hidden></div></div>
         </header>
-        <div class="poker-status-strip"><button type="button" data-poker="chair-view" aria-pressed="false" hidden>Chair view</button><span class="poker-connection" data-poker="connection">Practice · on your device</span><span class="poker-timer" data-poker="countdown" aria-label="Hand timing"></span><button type="button" data-poker="reconnect" data-poker-action="reconnect" hidden>Reconnect</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button></div>
+        <div class="poker-status-strip"><button type="button" data-poker="chair-view" aria-pressed="false" hidden>Chair view</button><span class="poker-connection" data-poker="connection">Practice · on your device</span><span class="poker-timer idle" data-poker="countdown" aria-label="Hand timing"></span><button type="button" data-poker="reconnect" data-poker-action="reconnect" hidden>Reconnect</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button></div>
         <div class="poker-chair-look" data-poker="chair-look" role="group" tabindex="0" aria-label="Look around the table. Drag or use the arrow keys. Home faces the board." hidden>
           <output data-poker="chair-player" hidden></output>
           <span aria-hidden="true">Drag to look<span class="poker-look-keys"> · arrow keys</span></span>
@@ -2020,16 +2020,15 @@
           <div class="poker-play">
             <div class="poker-arena" aria-label="Nine-seat poker table">
               <img class="poker-felt" alt="" aria-hidden="true">
+              <div class="poker-dealer" aria-label="Suited gorilla dealer"><canvas class="poker-dealer-face" data-poker="dealer-face" width="144" height="144" aria-hidden="true"></canvas><svg viewBox="0 0 80 80" aria-hidden="true"><path fill="#161f20" d="M6 78V62Q9 49 29 49H51Q71 49 74 62V78Z"/><path fill="#faf0d1" d="M28 49H52L44 78H36Z"/><path fill="#cda75d" d="M35 53L40 57L45 53L43 50H37ZM38 58H42L45 70L40 75L35 70Z"/><path fill="#394542" d="M27 49L15 60L26 62L23 67L36 78ZM53 49L65 60L54 62L57 67L44 78Z"/></svg><span>THE HOUSE GORILLA</span></div>
               <div class="poker-center">
-                <div class="poker-dealer" aria-label="Suited gorilla dealer"><canvas class="poker-dealer-face" data-poker="dealer-face" width="144" height="144" aria-hidden="true"></canvas><svg viewBox="0 0 80 80" aria-hidden="true"><path fill="#161f20" d="M6 78V62Q9 49 29 49H51Q71 49 74 62V78Z"/><path fill="#faf0d1" d="M28 49H52L44 78H36Z"/><path fill="#cda75d" d="M35 53L40 57L45 53L43 50H37ZM38 58H42L45 70L40 75L35 70Z"/><path fill="#394542" d="M27 49L15 60L26 62L23 67L36 78ZM53 49L65 60L54 62L57 67L44 78Z"/></svg><span>THE HOUSE GORILLA</span></div>
-                <p class="poker-pot"><span data-poker="pot-label">TOTAL POT</span><strong data-poker="pot">0</strong><small>banana chips</small></p>
-                <div class="poker-pot-chips" data-poker="pot-chips" aria-hidden="true"></div>
+                <div class="poker-pot-area"><p class="poker-pot"><span data-poker="pot-label">TOTAL POT</span><strong data-poker="pot">0</strong><small>banana chips</small></p>
+                <div class="poker-pot-chips" data-poker="pot-chips" aria-hidden="true"></div></div>
                 <div class="poker-board" data-poker="board" aria-label="Community cards"></div>
-                <p class="poker-street" data-poker="street"></p>
+                <div class="poker-felt-foot"><p class="poker-street" data-poker="street"></p><div class="poker-result" data-poker="result" role="status" hidden></div></div>
               </div>
               <div class="poker-seats" aria-label="Player seats"></div>
             </div>
-            <div class="poker-result" data-poker="result" role="status" hidden></div>
             <div class="poker-dock">
               <div class="poker-private"><span class="poker-private-label" data-poker="private-label">YOUR HAND</span><div class="poker-hand" data-poker="hand" aria-label="Your private cards"></div><p data-poker="balance"></p><small data-poker="hand-name"></small></div>
               <div class="poker-decision">
