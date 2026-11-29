@@ -25,6 +25,7 @@
     out[2] = pot > 0 ? Math.min(8, Math.floor(pot / 1600)) : 0;
     return out;
   };
+  const CHIP_KEY = "ooga-poker-chips";
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
   const resultText = s => {
     if (!s.result) return "";
@@ -58,6 +59,11 @@
     const amount = by("amount"), slider = by("slider"), controls = by("controls"), raiseButton = by("raise");
     const presets = Array.from(el.querySelectorAll("[data-poker-size]"));
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
+    // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
+    const chipPick = el.querySelector('[data-poker-option="chips"]');
+    let chipStyle = 0;
+    try { const saved = Number(localStorage.getItem(CHIP_KEY)); if (Number.isInteger(saved) && saved >= 0 && saved < R.STYLES) chipStyle = saved; } catch {}
+    chipPick.value = String(chipStyle);
     const history = Array.from({ length: BL.pokerRules.TABLES }, () => []), recorded = new Int32Array(BL.pokerRules.TABLES);
     const soundChannel = BL.sound.channel("poker");
     let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, lastClock = null, lastHistory = "";
@@ -308,6 +314,11 @@
         if (file.size > 12 * 1024 * 1024) { noticeText("This record is too large."); return; }
         file.text().then(text => action("verify-file", JSON.parse(text))).catch(() => noticeText("That file is not a valid hand record."));
       } else if (e.target === amount) setAmount(amount.value);
+      else if (e.target === chipPick) {
+        chipStyle = Number(chipPick.value);
+        try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
+        chipPick.blur(); action("chips", chipStyle);
+      }
       else if (e.target === auto) action("auto", auto.checked);
       else if (e.target === sound && sound.checked) {
         try {
@@ -502,7 +513,7 @@
     const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
-    return { showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);

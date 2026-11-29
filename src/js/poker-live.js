@@ -37,7 +37,11 @@
           const p = m.packet; departing = !!p.departing; fairness = p.fairness; connection = "live"; deadline = p.deadline;
           if (pendingRequest && p.acknowledged >= pendingRequest) pendingRequest = 0;
           if (transientNotice) { transientNotice = false; notice(""); }
-          for (let i = 0; i < TABLES; i++) { snapshots[i] = { ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase; }
+          for (let i = 0; i < TABLES; i++) {
+            snapshots[i] = { ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase;
+            // A seat's stacking style crosses here from the host: one that is not a style takes the seat's hashed one.
+            for (const seat of snapshots[i].seats) if (seat) seat.style = BL.pokerRules.chipStyle(seat.style, seat.id, seat.name);
+          }
           revision++; changed();
         }
         if (m.type === "record") {

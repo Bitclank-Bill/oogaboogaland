@@ -541,12 +541,10 @@
   };
   // Canvas 2D's lite set never builds the props; its methods do nothing and `beadAt` gives null.
   const LITE_PROPS = Object.freeze({ beadAt: () => null, setBeads: NOOP, placeToss: NOOP, hideToss: NOOP, placePush: NOOP, hidePush: NOOP });
-  // The Lightning table uses its public board and awards for the dealer's pitch and pot push.
+  // The Lightning table uses its public board for the dealer's pitch (its chips, as every table's, are poker-chips.js's).
   const LIGHTNING = 2;
   const chairTable = (table, geo) => {
-    const stacks = new Array(SEATS.length).fill(null);
-    let pitch=-1, first=0, last=0, push=-1, hole=-1;
-    const won=new Array(SEATS.length).fill(0);
+    let pitch=-1, first=0, last=0, hole=-1;
     const knownBoard=s=>{
       let n=0;
       while(n<s.board.length && Number.isInteger(s.board[n]))n++;
@@ -554,31 +552,12 @@
     };
     const sync=(s,was,calm)=>{
       if(!was || was.hand!==s.hand){
-        pitch=push=hole=-1;
-        won.fill(0);
+        pitch=hole=-1;
         if(was && s.phase==="preflop" && !calm)hole=s.smallBlind;
       }else if(!calm && knownBoard(s)>knownBoard(was)){
         hole=-1;first=knownBoard(was);last=knownBoard(s);pitch=0;
       }
-      if(s.result && was && was.hand===s.hand && !was.result){
-        for(let j=0;j<won.length;j++)won[j]=s.result.awards[j];
-        for(const pot of s.result.pots)if(pot.refund)won[pot.winners[0]]-=pot.amount;
-        push=calm?-1:0;
-      }
       if(hole>=0 && pitch<0)pitch=0;
-      for(let j=0;j<stacks.length;j++){
-        const amount=s.result?won[j]:j===0?s.pot:0;
-        const visible=amount>0 && (!s.result || push>=0);
-        let n=stacks[j];
-        if(!n){
-          if(!visible)continue;
-          n=stacks[j]=onFelt(geo.chip,ZONES.pot.x,FELT_Y+.02,ZONES.pot.z);
-          S.addChild(table.root,n);
-        }
-        n.visible=visible;
-        n.scale.y=CARD_K*Math.min(9,1+Math.log2(Math.max(1,amount)));
-        if(push<0){n.position.x=ZONES.pot.x;n.position.z=ZONES.pot.z;}
-      }
     };
     const step=(dt,s)=>{
       const card=table.dealCard;
@@ -598,15 +577,6 @@
           table.agent.parts.armL.rotation.x=-.48-.71*Math.sin(Math.PI*u);
         }
       }
-      if(push<0)return;
-      push+=dt;
-      const u=Math.min(1,push/.88), k=u*u*(3-2*u);
-      for(let j=0;j<stacks.length;j++)if(won[j]>0){
-        const n=stacks[j],dest=table.chips[j].position;
-        n.position.x=ZONES.pot.x*(1-k)+dest.x*k;n.position.z=ZONES.pot.z*(1-k)+dest.z*k;
-        n.visible=push<1.12;
-      }
-      if(push>=1.12)push=-1;
     };
     return {sync,step};
   };
