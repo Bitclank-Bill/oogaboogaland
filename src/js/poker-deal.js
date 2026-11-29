@@ -42,10 +42,14 @@
   const BL = window.BL, S = BL.scene, M = BL.models, P = BL.pokerModels, Z = P.ZONES;
   const SEATS = BL.pokerRules.SEATS, PLAY = BL.pokerRules.PLAY, TAU = Math.PI * 2;
   const K = P.CARD_K, CARD_W = P.CARD_W, CARD_L = P.CARD_L, FELT_Y = P.FELT_Y;
-  // A card node's half thickness (the paper's 0.009 at CARD_K), and where the felt's cards stand (scene's backs and
-  // board): a seat's first hole card at HOLE_Y, its second HOLE_UP over it, a board card at BOARD_Y; the burn pile's
-  // lowest card at PILE_Y, each card GAP over every card it overlaps.
-  const HALF = 0.009 * K, HOLE_Y = FELT_Y + 0.02, HOLE_UP = 0.015 * K, BOARD_Y = FELT_Y + 0.03, PILE_Y = FELT_Y + 0.02, GAP = 0.006;
+  // A card's paper's half thickness (poker-cards.js's 0.004 at CARD_K), and where the felt's cards stand (the table's
+  // backs and board, poker-models.js): a seat's first hole card at HOLE_Y, its second a card's STACK over it, a board
+  // card at BOARD_Y; the burn pile's lowest card at PILE_Y, each card GAP (a STACK) over every card it overlaps. Like
+  // the felt's own, each card's height and every STACK are raised by the table's `rise` (poker-models.js `cardRise`),
+  // so no print layer flickers at any distance; on Canvas 2D the burn pile sorts as one stack (`layerAnchor`, its
+  // cards' `layerBase` by height), as the hole pairs do.
+  const HALF = 0.004 * K, STACK = BL.pokerCards.STACK, LEVELS = BL.pokerCards.LEVELS, GAP = STACK * K;
+  const HOLE_Y = FELT_Y + 0.02, BOARD_Y = FELT_Y + 0.03, PILE_Y = FELT_Y + 0.02;
   const POOL = 52, Q = 128;
   // The deck in hand: its bottom's middle at DECK, long side across the table (DECK_YAW), PER of height a card (a deck
   // drawn as a block, far thinner than 52 of the felt's cards laid on each other), wholly inside ZONES.deck.
@@ -207,6 +211,9 @@
     const ft = new Float32Array(POOL), fd = new Float32Array(POOL), land = new Uint8Array(POOL), landA = new Int8Array(POOL), landB = new Int8Array(POOL), cardOf = new Int8Array(POOL);
     // The hand each flying pool card was dealt in (a board card's face learnt later goes only to its own hand's card).
     const flyHand = new Float64Array(POOL).fill(-1);
+    // Each burn pile card's height in the pile (the cards it lies over, resting or on their way), its y PILE_Y + GAP
+    // a level, times the table's rise.
+    const pileLvl = new Uint8Array(POOL);
     const L_HOLE = 1, L_BOARD = 2, L_PILE = 3, L_DECK = 4, L_FACE = 5;
     // What the felt shows: each seat's cards landed (bit k for hole card k) and in flight to it, whether they show
     // their faces and which; each board slot's card (-1 unknown) and whether it has landed; the pile's cards in order
@@ -225,8 +232,8 @@
     let head = 0, count = 0, fresh = 0, playing = false, launched = 0, evSource = 0;
     // The frame's fractions kept in a typed array, so none is boxed into a new heap number as it changes: the event's
     // time and length, the queue's rate, the shuffle's time (-1 while none), pending's answer; and a pose handed over a call.
-    const F = new Float64Array(5), EVT = 0, EVDUR = 1, RATE = 2, SHUFT = 3, PEND = 4, POSE = new Float64Array(5);
-    F[RATE] = 1; F[SHUFT] = -1;
+    const F = new Float64Array(6), EVT = 0, EVDUR = 1, RATE = 2, SHUFT = 3, PEND = 4, RISE = 5, POSE = new Float64Array(5);
+    F[RATE] = 1; F[SHUFT] = -1; F[RISE] = 1;
     // The hands: where each fist is now and where it is going, the free hand's action, and a gesture's path.
     const hand = new Float32Array(6), want = new Float32Array(6), dest = new Float32Array(4);
     let action = ACTION.rest, posedRest = false;
@@ -236,30 +243,31 @@
 
     // -- poses --
     // A seat's hole card k, a board slot's card, the deck's top card: into `out` at `o` as x y z yaw.
-    const holePose = (j, k, out, o) => { const h = Z.seats[j].hole[k]; out[o] = h.x; out[o + 1] = HOLE_Y + k * HOLE_UP; out[o + 2] = h.z; out[o + 3] = Z.seats[j].cards.yaw; };
+    const holeY = k => HOLE_Y + k * GAP * F[RISE], pileY = level => PILE_Y + level * GAP * F[RISE];
+    const holePose = (j, k, out, o) => { const h = Z.seats[j].hole[k]; out[o] = h.x; out[o + 1] = holeY(k); out[o + 2] = h.z; out[o + 3] = Z.seats[j].cards.yaw; };
     const boardPose = (k, out, o) => { out[o] = Z.slots[k].x; out[o + 1] = BOARD_Y; out[o + 2] = Z.slots[k].z; out[o + 3] = Math.PI; };
     const deckTop = (n, out, o) => { out[o] = DECK.x; out[o + 1] = DECK.y + n * PER + HALF; out[o + 2] = DECK.z; out[o + 3] = DECK_YAW; };
-    // The burn pile's next spot, into `spot` (x y z yaw): hashed from the table, the hand and its place in the pile,
-    // its rotated card wholly inside ZONES.burn, GAP over the highest pile card (resting or on its way) it overlaps.
+    // The burn pile's next spot, into `spot` (x level z yaw): hashed from the table, the hand and its place in the pile,
+    // its rotated card wholly inside ZONES.burn, a level over the highest pile card (resting or on its way) it overlaps.
     const pileSpot = place => {
       const seed = (index * 7919 + Math.max(0, feltHand) * 104729 + place * 31) | 0, b = Z.burn;
       const yaw = Math.PI / 2 + (hash(seed) - 0.5) * 0.36, c = Math.abs(Math.cos(yaw)), sn = Math.abs(Math.sin(yaw));
       const hx = c * CARD_W / 2 + sn * CARD_L / 2, hz = sn * CARD_W / 2 + c * CARD_L / 2;
       const x = b.x + (hash(seed + 1) * 2 - 1) * (b.hw - hx), z = b.z + (hash(seed + 2) * 2 - 1) * (b.hd - hz);
-      let y = PILE_Y;
+      let level = 0;
       for (let n = 0; n < POOL; n++) {
         const under = state[n] === RESTING || state[n] === FLYING && land[n] === L_PILE;
         if (!under) continue;
-        const o = n * 5, px = state[n] === RESTING ? nodes[n].position.x : to[o], pz = state[n] === RESTING ? nodes[n].position.z : to[o + 2], py = state[n] === RESTING ? nodes[n].position.y : to[o + 1];
-        if (Math.abs(px - x) < hx + CARD_L / 2 && Math.abs(pz - z) < hz + CARD_L / 2 && py + GAP > y) y = py + GAP;
+        const o = n * 5, px = state[n] === RESTING ? nodes[n].position.x : to[o], pz = state[n] === RESTING ? nodes[n].position.z : to[o + 2];
+        if (Math.abs(px - x) < hx + CARD_L / 2 && Math.abs(pz - z) < hz + CARD_L / 2 && pileLvl[n] + 1 > level) level = pileLvl[n] + 1;
       }
-      spot[0] = x; spot[1] = y; spot[2] = z; spot[3] = yaw;
+      spot[0] = x; spot[1] = level; spot[2] = z; spot[3] = yaw;
     };
     // A pool card drawn: its flip (0 face up, pi face down) as the face's geometry turned by it, or past the edge-on
     // half the back's turned by the rest, so it never shows a face's blank underside.
     // (its pose in POSE: x y z yaw flip)
     const drawCard = n => {
-      const c = nodes[n], flip = POSE[4]; c.position.x = POSE[0]; c.position.y = POSE[1]; c.position.z = POSE[2]; c.rotation.y = POSE[3];
+      const c = nodes[n], flip = POSE[4]; c.position.x = POSE[0]; c.position.y = POSE[1]; c.position.z = POSE[2]; c.rotation.y = POSE[3]; c.scale.y = K * F[RISE];
       if (flip < Math.PI / 2 && cardOf[n] >= 0) { c.geometry = P.card(cardOf[n]); c.rotation.z = flip; }
       else { c.geometry = back; c.rotation.z = flip - Math.PI; }
       c.visible = true;
@@ -284,10 +292,14 @@
       deck.position.x = DECK.x; deck.position.y = DECK.y; deck.position.z = DECK.z; deck.rotation.y = DECK_YAW; deck.rotation.z = 0;
       deck.scale.y = Math.max(deckN, 1) * PER;
     };
+    // A card coming to rest on the burn pile: on Canvas 2D sorted as one stack with the pile's first card, after every
+    // card lower in the pile.
+    const restPile = n => { const c = nodes[n]; c.layerAnchor = pileN ? nodes[pile[0]] : null; c.layerBase = pileLvl[n] * (LEVELS + 1); pile[pileN++] = n; };
+    const unPile = n => { const c = nodes[n]; c.layerAnchor = null; c.layerBase = 0; };
     // A card arriving where it rests.
     const arrive = n => {
       const kind = land[n], a = landA[n], b = landB[n], o = n * 5;
-      if (kind === L_PILE) { state[n] = RESTING; toPile--; poseOf(to, o, Math.PI); drawCard(n); pile[pileN++] = n; return; }
+      if (kind === L_PILE) { state[n] = RESTING; toPile--; to[o + 1] = pileY(pileLvl[n]); poseOf(to, o, Math.PI); drawCard(n); restPile(n); return; }
       const card = cardOf[n];
       state[n] = FREE; nodes[n].visible = false; cardOf[n] = -1; flyHand[n] = -1;
       if (kind === L_HOLE) { seatFly[a]--; seatOn[a] |= 1 << b; showSeat(a); }
@@ -318,7 +330,7 @@
     // Clears the felt and the queue at once: every card back in the deck, squared and shuffled.
     const clearAll = () => {
       head = count = fresh = 0; playing = false; F[EVT] = F[EVDUR] = 0; F[SHUFT] = -1;
-      for (let n = 0; n < POOL; n++) { state[n] = FREE; nodes[n].visible = false; cardOf[n] = -1; flyHand[n] = -1; }
+      for (let n = 0; n < POOL; n++) { state[n] = FREE; nodes[n].visible = false; cardOf[n] = -1; flyHand[n] = -1; unPile(n); }
       feltHand = -1; seatOn.fill(0); seatFly.fill(0); seatFace.fill(0); seatCard.fill(-1); boardOn.fill(0); boardCard.fill(-1);
       pileN = 0; toDeck = toPile = 0; deckN = 52; halfA.visible = halfB.visible = false;
       for (let j = 0; j < SEATS; j++) showSeat(j);
@@ -326,7 +338,7 @@
       showDeck();
     };
     // A pile card laid at once (a snap).
-    const layPile = () => { const n = take(); if (n < 0) return; pileSpot(pileN); state[n] = RESTING; cardOf[n] = -1; poseOf(spot, 0, Math.PI); drawCard(n); pile[pileN++] = n; deckN--; };
+    const layPile = () => { const n = take(); if (n < 0) return; pileSpot(pileN); pileLvl[n] = spot[1]; spot[1] = pileY(pileLvl[n]); state[n] = RESTING; cardOf[n] = -1; poseOf(spot, 0, Math.PI); drawCard(n); restPile(n); deckN--; };
     // Puts every card where snapshot `s` has it, at once.
     // A late arrival, a reconnect or a queue too far behind starts here: the snapshot is the checkpoint, its sequence so
     // far counted as seen (no expired deal replayed, no old result held again).
@@ -422,7 +434,7 @@
           if (!(seatOn[a] & (1 << k))) continue;
           const n = take(); if (n < 0) continue;
           cardOf[n] = -1; holePose(a, k, from, n * 5); from[n * 5 + 4] = Math.PI;
-          pileSpot(pileN + toPile); to[n * 5] = spot[0]; to[n * 5 + 1] = spot[1]; to[n * 5 + 2] = spot[2]; to[n * 5 + 3] = spot[3]; to[n * 5 + 4] = Math.PI;
+          pileSpot(pileN + toPile); pileLvl[n] = spot[1]; to[n * 5] = spot[0]; to[n * 5 + 1] = pileY(spot[1]); to[n * 5 + 2] = spot[2]; to[n * 5 + 3] = spot[3]; to[n * 5 + 4] = Math.PI;
           seatOn[a] &= ~(1 << k);
           fd[n] = SLIDE; arc[n] = 0.04; fly(n, L_PILE, a, 0);
         }
@@ -460,14 +472,14 @@
       deckTop(deckN + 1, from, n * 5); from[n * 5 + 4] = Math.PI; flyHand[n] = qH[head];
       const o = n * 5;
       if (kind === HOLE) { cardOf[n] = -1; holePose(a, b, to, o); to[o + 4] = Math.PI; arc[n] = 0.1; timeFlight(n); fly(n, L_HOLE, a, b); }
-      else if (kind === BURN) { cardOf[n] = -1; to[o] = dest[0]; to[o + 1] = dest[1]; to[o + 2] = dest[2]; to[o + 3] = dest[3]; to[o + 4] = Math.PI; arc[n] = 0.08; timeFlight(n); fly(n, L_PILE, -1, 0); }
+      else if (kind === BURN) { cardOf[n] = -1; pileLvl[n] = dest[1]; to[o] = dest[0]; to[o + 1] = pileY(dest[1]); to[o + 2] = dest[2]; to[o + 3] = dest[3]; to[o + 4] = Math.PI; arc[n] = 0.08; timeFlight(n); fly(n, L_PILE, -1, 0); }
       else { cardOf[n] = b; boardPose(a, to, o); to[o + 4] = b >= 0 ? 0 : Math.PI; arc[n] = 0.12; timeFlight(n); fly(n, L_BOARD, a, 0); }
     };
     // The collect's next card leaving the felt for the deck's top, the cards already on their way under it.
     const gather = () => {
       const kind = srcKind[evSource], arg = srcArg[evSource++];
       let n;
-      if (kind === L_PILE) { n = pile[arg]; state[n] = FREE; from[n * 5] = nodes[n].position.x; from[n * 5 + 1] = nodes[n].position.y; from[n * 5 + 2] = nodes[n].position.z; from[n * 5 + 3] = nodes[n].rotation.y; from[n * 5 + 4] = Math.PI; }
+      if (kind === L_PILE) { n = pile[arg]; state[n] = FREE; unPile(n); from[n * 5] = nodes[n].position.x; from[n * 5 + 1] = nodes[n].position.y; from[n * 5 + 2] = nodes[n].position.z; from[n * 5 + 3] = nodes[n].rotation.y; from[n * 5 + 4] = Math.PI; }
       else {
         n = take(); if (n < 0) return;
         if (kind === L_BOARD) { cardOf[n] = boardCard[arg]; boardPose(arg, from, n * 5); from[n * 5 + 4] = boardCard[arg] >= 0 ? 0 : Math.PI; boardOn[arg] = 0; showBoard(arg); }
@@ -516,6 +528,8 @@
         ft[n] += step;
         if (ft[n] >= fd[n]) { arrive(n); continue; }
         const o = n * 5, u = ft[n] / fd[n], e = 1 - (1 - u) * (1 - u);
+        // (a pile or a seat's second card lands at its height for the table's rise this frame)
+        if (land[n] === L_PILE) to[o + 1] = pileY(pileLvl[n]); else if (land[n] === L_HOLE || land[n] === L_FACE) to[o + 1] = holeY(landB[n]);
         // (eased out, its arc too, so it settles onto its place with no last drop)
         POSE[0] = from[o] + (to[o] - from[o]) * e; POSE[1] = from[o + 1] + (to[o + 1] - from[o + 1]) * e + arc[n] * Math.sin(Math.PI * e); POSE[2] = from[o + 2] + (to[o + 2] - from[o + 2]) * e;
         POSE[3] = from[o + 3] + (to[o + 3] - from[o + 3]) * e; POSE[4] = from[o + 4] + (to[o + 4] - from[o + 4]) * u * u * (3 - 2 * u);
@@ -571,6 +585,12 @@
       aim(agent, "armL", hand, 0);
       aim(agent, "armR", hand, 3);
     };
+    /** Raises every card's height and the burn pile's levels by `k` (poker-models.js `riseCards`, every frame). */
+    const rise = k => {
+      F[RISE] = k;
+      for (let n = 0; n < POOL; n++) nodes[n].scale.y = K * k;
+      for (let i = 0; i < pileN; i++) { const n = pile[i]; nodes[n].position.y = pileY(pileLvl[n]); }
+    };
     // The hands start where they rest, the deck whole in the left.
     hand[0] = GRIP.x; hand[1] = GRIP.y; hand[2] = GRIP.z; hand[3] = REST_R.x; hand[4] = REST_R.y; hand[5] = REST_R.z;
     clearAll(); aim(agent, "armL", hand, 0); aim(agent, "armR", hand, 3);
@@ -585,7 +605,7 @@
     // The queue as events, oldest first (for the unit tier).
     const events = () => { const out = []; for (let k = 0; k < count; k++) { const i = (head + k) % Q; out.push({ kind: qKind[i], a: qA[i], b: qB[i], c: qC[i], t: qT[i], hand: qH[i] }); } return out; };
     return {
-      root, deck, sync, update, gesture, events, tally, nodes,
+      root, deck, sync, update, gesture, rise, events, tally, nodes,
       /** Whether the felt is clear, the deck whole and shuffled and nothing queued: the next hand may be dealt. */
       get ready() { return !count && !playing && deckN === 52; },
       /** Whether a card is being dealt or is queued to be (bots wait for it before acting). */
