@@ -2572,7 +2572,11 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     // (the builder shared with weldAt, its pose put back as the weld resumes; a weld made meanwhile is the one kept)
     const r = BUILDERS[form] || (BUILDERS[form] = bare(sets.B, form)); if (!r.abdomenFour) return; yield* pause(slice);
     for (let k = 0; k < (first ? 1 : WELDS); k++) { const key = form + ":" + k; if (MERGED.has(key)) continue; const g = yield* buildMergedSteps(r, form, k / (WELDS - 1), slice); if (!MERGED.has(key)) MERGED.set(key, g); yield* pause(slice); } };
-  const ready = (form) => !!SETS[form] && MERGED.has(form + ":" + (WELDS - 1));
+  // every weld of the form made (any one of them may be made first: a gorilla standing upright makes the last)
+  const READY = new Set();
+  const ready = (form) => { if (READY.has(form)) return true; if (!SETS[form]) return false;
+    for (let k = 0; k < WELDS; k++) if (!MERGED.has(form + ":" + k)) return false;
+    READY.add(form); return true; };
   BL.clankerModel = { sets, rig, pose, layPoses: LAYPOSES, prepareSteps, ready, weld: weldAt, parts: OUT, groups: [["head", ["head"]], ["torso", ["chest", "abdomen"]], ["upper-arms", ["armR", "armL"]], ["forearms-hands", ["foreR", "foreL"]], ["thighs", ["legR", "legL"]], ["shins-feet", ["shinR", "shinL"]]] };
 })();
 `);

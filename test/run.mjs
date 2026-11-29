@@ -40056,6 +40056,10 @@ scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repos
   })()`);
   // A legendary tip two seconds before each departure, so every visit leaves with cubes or bananas in the air.
   const tip = (id) => b.evaluate(`(() => { const B = window.__ooga; window.BL.scenes.factory.onDonation({ id: "${id}", sats: 120000, handle: "soak", message: "", at: Date.now() }); B.advance(2, 1 / 30); const c = B.stats().cooker; return c.cubes + c.bananas + c.queued; })()`);
+  // The new body's idle-time preparation (both forms' welds, the outfits' pieces) runs on real-time timers this soak's
+  // simulated time does not wait for; made before the warming visit, whose departure records the workers' body pool the
+  // later visits are held to, so neither the pool nor the heap counts it as retained by a visit.
+  await b.evaluate("BL.clankerBody && BL.clankerBody.prepareNow()");
   // Warm both scenes and the cooker's show, so the counts below start from a visit made after the instrumenting.
   await travel("factory"); await tip("soak-warm"); await travel("lab"); await travel("hub"); await settled(); await rendered(2);
   // Hold Merge Rock rotation steady and finish its required detail preloads before accounting.
@@ -40063,9 +40067,6 @@ scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repos
   if (!await until("(() => { const s = window.BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   // Each visit's tip grows the shared pile, whose wider footprint culls scenery off the ring (a target fewer): the
   // closing count is taken at the opening pile, set back through the hub's own pile.
-  // The new body's idle-time preparation (both forms' welds, the outfits' pieces) runs on real-time timers this soak's
-  // simulated time does not wait for; made now, so it is not counted as retained by a visit.
-  await b.evaluate("BL.clankerBody && BL.clankerBody.prepareNow()");
   const startLevel = await b.evaluate("__ooga.level");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot(), visits = [];
   let previous = before;
