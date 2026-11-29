@@ -488,7 +488,7 @@
   // The Temple's statue (satoshi-figure.js: its replica of Valentina Picozzi's statue in Lugano, made with her
   // permission) baked again in ice from the same shape, coarsely and in the Temple's own manner: upright plates across
   // the figure's width, each row of a plate one slab per run of body, facing -z with its seat on y 0 at life size.
-  // About 3,000 faces, a third of that under `lite`; clear pale ice that glows a little and casts nothing.
+  // About 1,900 faces, about 500 under `lite`; clear pale ice that glows a little and casts nothing.
   const FIGURE = { full: { plates: 16, row: 0.03, dz: 0.02 }, lite: { plates: 9, row: 0.06, dz: 0.04 } };
   const figure = lite => {
     const { inside, near } = BL.satoshiFigure, { plates, row, dz } = lite ? FIGURE.lite : FIGURE.full;
