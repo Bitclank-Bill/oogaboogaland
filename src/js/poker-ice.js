@@ -435,11 +435,16 @@
       }
     facet(pedestal[pedestal.length - 1].slice().reverse(), 4);
     // The top of the glacial floor uses the same fracture field. The flat collision floor is immediately beneath.
-    // Under `lite` it stops at the alcoves' mouths, a strip on beneath each, so Canvas 2D's sort keeps it under them.
+    // Under `lite` it stops at the alcoves' mouths, a strip on beneath each, so Canvas 2D's sort keeps it under them;
+    // each strip is cut short either side of its alcove, or seen from close by its long run sorts over the alcove.
     const edges = lite && alcoves.length ? [-r.w / 2, Math.min(...alcoves.map(al => -Math.abs(al.x))), Math.max(...alcoves.map(al => Math.abs(al.x))), r.w / 2] : [-r.w / 2, r.w / 2];
     for (let k = 1; k < edges.length; k++) {
-      const floor = [[edges[k - 1], 0.003, r.d / 2 + 0.9], [edges[k], 0.003, r.d / 2 + 0.9], [edges[k], 0.003, -r.d / 2 - 0.9], [edges[k - 1], 0.003, -r.d / 2 - 0.9]];
-      M.face(g, floor.map(p => M.pushVert(g, ...p)), rgb("#43586b"), { emissive: 0.28 });
+      const x0 = edges[k - 1], x1 = edges[k], al = lite && alcoves.find(al => Math.sign(al.x) === Math.sign(x0 + x1));
+      const zs = al ? [r.d / 2 + 0.9, al.z + reach, al.z - reach, -r.d / 2 - 0.9] : [r.d / 2 + 0.9, -r.d / 2 - 0.9];
+      for (let j = 1; j < zs.length; j++) {
+        const floor = [[x0, 0.003, zs[j - 1]], [x1, 0.003, zs[j - 1]], [x1, 0.003, zs[j]], [x0, 0.003, zs[j]]];
+        M.face(g, floor.map(p => M.pushVert(g, ...p)), rgb("#43586b"), { emissive: 0.28 });
+      }
     }
     return ice(M.merge(...parts), lite);
   };
@@ -547,19 +552,39 @@
     }
     return noCast(g);
   };
+  // Canvas 2D sorts whole faces by their middles: cut each upright quad of `g` (two corners level at its foot, two at
+  // its head) at every whole `step` of height, so a tall jamb sorts a band at a time against the rime laid over it.
+  // The cuts are at the same heights on every piece, so where a jamb and a side wall share a plane the same one wins
+  // all the way up.
+  const bands = (g, step) => {
+    const v = g.verts, out = [], level = (y, at) => Math.abs(y - at) < 1e-6;
+    for (const f of g.faces) {
+      const ys = f.i.map(i => v[i * 3 + 1]), lo = Math.min(...ys), hi = Math.max(...ys), cuts = [];
+      for (let y = (Math.floor(lo / step) + 1) * step; y < hi - 0.05; y += step) if (y > lo + 0.05) cuts.push((y - lo) / (hi - lo));
+      const k = ys.findIndex((y, j) => level(y, lo) && level(ys[(j + 1) % ys.length], lo));
+      if (f.i.length !== 4 || !cuts.length || k < 0 || !ys.every(y => level(y, lo) || level(y, hi))) { out.push(f); continue; }
+      const [a, b, c, d] = [0, 1, 2, 3].map(j => f.i[(k + j) % 4]), at = (p, q, t) => M.pushVert(g, ...[0, 1, 2].map(x => v[p * 3 + x] + (v[q * 3 + x] - v[p * 3 + x]) * t));
+      let A = a, B = b;
+      for (const t of cuts) { const C = at(b, c, t), D = at(a, d, t); out.push({ ...f, i: [A, B, C, D] }); A = D; B = C; }
+      out.push({ ...f, i: [A, B, c, d] });
+    }
+    g.faces = out;
+    return g;
+  };
   // An alcove's shell, front at z 0 and open toward +z, `DEPTH` deep: its back, sides, roof and floor, and a rime
   // surround with icicles over the mouth. Cold Storage's walls are dented back behind it (`cavern`).
+  // Under `lite` its rime goes into `front` instead (the alcove functions' `front`, below).
   const NICHE = { half: 0.78, depth: 0.9, h: 2.4 };
-  const niche = (lite, seed) => {
-    const { half, depth, h } = NICHE, parts = [], random = BL.math.mulberry32(seed);
-    parts.push(chip(2 * half, h, 0.1, 0, h / 2, -depth - 0.05, palette[0], 0.04, 0.24), chip(2 * half + 0.24, 0.14, depth + 0.1, 0, h + 0.07, -depth / 2 - 0.05, palette[1], 0.05),
+  const niche = (lite, seed, front) => {
+    const { half, depth, h } = NICHE, parts = [], random = BL.math.mulberry32(seed), upright = g => lite ? bands(g, 0.5) : g;
+    parts.push(upright(chip(2 * half, h, 0.1, 0, h / 2, -depth - 0.05, palette[0], 0.04, 0.24)), chip(2 * half + 0.24, 0.14, depth + 0.1, 0, h + 0.07, -depth / 2 - 0.05, palette[1], 0.05),
       chip(2 * half, 0.06, depth, 0, 0.03, -depth / 2, palette[2], 0.02, 0.3));
-    for (const side of [-1, 1]) parts.push(chip(0.12, h, depth + 0.1, side * (half + 0.06), h / 2, -depth / 2 - 0.05, palette[1], 0.03), chip(0.24, h + 0.1, 0.2, side * (half + 0.12), (h + 0.1) / 2, -0.1, palette[4], 0.07, 0.34));
+    for (const side of [-1, 1]) parts.push(upright(chip(0.12, h, depth + 0.1, side * (half + 0.06), h / 2, -depth / 2 - 0.05, palette[1], 0.03)), upright(chip(0.24, h + 0.1, 0.2, side * (half + 0.12), (h + 0.1) / 2, -0.1, palette[4], 0.07, 0.34)));
     const path = [];
     for (let i = 0; i < 5; i++) path.push([-half - 0.12, 0.1 + i * 0.52, -0.02]);
     for (let i = 0, n = lite ? 6 : 12; i <= n; i++) { const a = Math.PI * (1 - i / n); path.push([(half + 0.12) * Math.cos(a), h + 0.04 + 0.22 * Math.sin(a), -0.02]); }
     for (let i = 4; i >= 0; i--) path.push([half + 0.12, 0.1 + i * 0.52, -0.02]);
-    rimeSeam(parts, path, 0.1, random);
+    rimeSeam(lite ? front : parts, path, 0.1, random);
     for (let i = 0, n = lite ? 4 : 9; i < n; i++) {
       const x = (2 * (i + 0.5) / n - 1) * half, length = 0.1 + random() * 0.32;
       spray(parts, x, h + 0.01, -0.06, Math.PI + (random() - 0.5) * 0.3, length, 0.04 + 0.1 * length, random);
@@ -567,12 +592,17 @@
     return M.merge(...parts);
   };
   // The Satoshi alcove: the shell, a carved ice plinth whose foot carries the word, and the figure's place on its top.
-  const PLINTH = { top: 0.84, z: -0.5 };
+  // Canvas 2D sorts whole faces by their middles: the foot's front face, centred behind the word, sorted over its far
+  // letters from either oblique, and the jambs' tall faces over the rime laid on them. So under `lite` the walls and jambs
+  // come in bands (`niche`) and the word and the rime come back apart as `front`, for the scene to sort `FRONT_BIAS` nearer;
+  // elsewhere `front` is null.
+  const PLINTH = { top: 0.84, z: -0.5 }, FRONT_BIAS = 0.2;
   const satoshiAlcove = lite => {
     const { z } = PLINTH;
-    const word = M.moved(small(PREIMAGE, 0.012, "#e8f7fb", 0.62, 0.012), 0, 0.075, z + 0.4);
-    return M.merge(niche(lite, 6203), chip(1.12, 0.15, 0.8, 0, 0.075, z, palette[2], 0.04), chip(0.94, 0.63, 0.66, 0, 0.465, z, palette[3], 0.07),
-      chip(1.02, 0.07, 0.74, 0, 0.805, z, palette[5], 0.03, 0.36), word);
+    const word = M.moved(small(PREIMAGE, 0.012, "#e8f7fb", 0.62, 0.012), 0, 0.075, z + 0.4), front = [];
+    const shell = M.merge(niche(lite, 6203, front), chip(1.12, 0.15, 0.8, 0, 0.075, z, palette[2], 0.04), chip(0.94, 0.63, 0.66, 0, 0.465, z, palette[3], 0.07),
+      chip(1.02, 0.07, 0.74, 0, 0.805, z, palette[5], 0.03, 0.36), ...(lite ? [] : [word]));
+    return { shell, front: lite ? M.merge(...front, word) : null };
   };
   // The figure on the plinth, about its middle (0.21 m behind its origin): turned to face the room (+z), and `TURN` on
   // toward -x, the Satoshi alcove's way to the room's front, so its plates close into a figure from where most look.
@@ -583,8 +613,8 @@
   // hash's first 8 hex, and lightning round the block (hidden until the scene lets it crackle).
   const COIN = { y: 1.25, z: -0.48, block: [0.62, 0.6, 0.46] };
   const coinAlcove = lite => {
-    const { z } = COIN, n = lite ? 14 : 32;
-    const shell = M.merge(niche(lite, 7351), chip(0.8, 0.14, 0.8, 0, 0.07, z, palette[2], 0.04), chip(0.6, 0.74, 0.6, 0, 0.51, z, palette[3], 0.06), chip(0.74, 0.08, 0.74, 0, 0.92, z, palette[5], 0.03, 0.36));
+    const { z } = COIN, n = lite ? 14 : 32, front = [];
+    const shell = M.merge(niche(lite, 7351, front), chip(0.8, 0.14, 0.8, 0, 0.07, z, palette[2], 0.04), chip(0.6, 0.74, 0.6, 0, 0.51, z, palette[3], 0.06), chip(0.74, 0.08, 0.74, 0, 0.92, z, palette[5], 0.03, 0.36));
     const disc = M.turnedX(M.lathe({ profile: [[0, -0.036], [0.188, -0.036], [0.2, -0.024], [0.2, 0.024], [0.188, 0.036], [0, 0.036]], color: "#f7931a", segments: n, emissive: 0.5 }), Math.PI / 2);
     const rim = M.turnedX(M.lathe({ profile: [[0.16, 0.034], [0.172, 0.044], [0.184, 0.034]], color: "#ffb347", segments: n, emissive: 0.6 }), Math.PI / 2);
     const mark = () => M.moved(BL.factoryModels.smoothBitcoin(0.2, 0.016, "#ffcf7a", 0.68), 0, 0, 0.036);
@@ -611,7 +641,7 @@
     }
     const bolts = noCast(M.merge(...strokes));
     for (const f of bolts.faces) f.emissive = 1;
-    return { shell, coin, coinIce: block, padlock, bolts };
+    return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ door, sign, line, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC });
+  BL.pokerIce = Object.freeze({ door, sign, line, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

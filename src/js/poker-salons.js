@@ -88,8 +88,12 @@
     };
     // Canvas 2D sorts whole faces, so in Cold Storage the floor stops at the alcoves' mouths and a strip carries it on
     // beneath each: one slab across the room would sort nearer than, and paint over, the foot of everything in them.
-    if (ice && lite) for (const [x, w] of [[0, r.w - 2], [0.5 - a, 1], [a - 0.5, 1]]) slab(x, -0.14, 0, w, 0.28, r.d, "#315267");
-    else slab(0, -0.14, 0, r.w, 0.28, r.d, ice ? "#315267" : open ? "#2b2520" : "#354c32");
+    // Each strip is cut short either side of its alcove too, or seen from close by its long run sorts over the alcove.
+    if (ice && lite) {
+      slab(0, -0.14, 0, r.w - 2, 0.28, r.d, "#315267");
+      for (const al of [ALCOVES.satoshi, ALCOVES.coin])
+        for (const [z0, z1] of [[-b, al.z - 1.2], [al.z - 1.2, al.z + 1.2], [al.z + 1.2, b]]) slab(Math.sign(al.x) * (a - 0.5), -0.14, (z0 + z1) / 2, 1, 0.28, z1 - z0, "#315267");
+    } else slab(0, -0.14, 0, r.w, 0.28, r.d, ice ? "#315267" : open ? "#2b2520" : "#354c32");
     if (open) for (let k = -1; k <= 1; k += 2) {
       slab(k * (a - 0.32), 0.008, 0, 0.045, 0.012, r.d - 0.6, trim);
       slab(0, 0.008, k * (b - 0.32), r.w - 0.6, 0.012, 0.045, trim);
@@ -191,10 +195,16 @@
       built.cavern = BL.pokerMarble.staticMesh(BL.pokerIce.cavern(r, lite, [ALCOVES.satoshi, ALCOVES.coin]));
       // The two alcoves' shells, plinth and pedestal in one static mesh in the room's frame; the figure and the coin's
       // pieces stay apart for the scene.
-      const placed = (g, a) => M.moved(M.turnedY(g, a.yaw), a.x, 0, a.z), coin = BL.pokerIce.coinAlcove(lite);
-      const shells = M.merge(placed(BL.pokerIce.satoshiAlcove(lite), ALCOVES.satoshi), placed(coin.shell, ALCOVES.coin));
+      const placed = (g, a) => M.moved(M.turnedY(g, a.yaw), a.x, 0, a.z), coin = BL.pokerIce.coinAlcove(lite), satoshi = BL.pokerIce.satoshiAlcove(lite);
+      const shells = M.merge(placed(satoshi.shell, ALCOVES.satoshi), placed(coin.shell, ALCOVES.coin));
       shells.castShadow = false;
       built.alcoves = BL.pokerMarble.staticMesh(shells);
+      // Canvas 2D only: the word and the rime, sorted nearer than the faces behind them (`pokerIce.FRONT_BIAS`).
+      if (satoshi.front) {
+        const front = M.merge(placed(satoshi.front, ALCOVES.satoshi), placed(coin.front, ALCOVES.coin));
+        front.castShadow = false;
+        built.alcoveFront = BL.pokerMarble.staticMesh(front);
+      }
       built.figure = BL.pokerIce.satoshiFigure(lite);
       built.coin = coin;
       built.glyph = BL.pokerIce.glyph(lite);
@@ -326,6 +336,7 @@
         add(room, g.tube, TUBE.x, 0, TUBE.z);
         glyph = add(room, g.glyph, 0, 2.22, 0);
         add(room, g.alcoves);
+        if (g.alcoveFront) add(room, g.alcoveFront).depthBias = -BL.pokerIce.FRONT_BIAS;
         const s = ALCOVES.satoshi, c = ALCOVES.coin, anchor = add(room, null, c.x, 0, c.z), C = BL.pokerIce.COIN;
         figure = add(room, g.figure, s.x, 0, s.z); figure.rotation.y = s.yaw; anchor.rotation.y = c.yaw;
         frozen = { coin: add(anchor, g.coin.coin, 0, C.y, C.z), coinIce: add(anchor, g.coin.coinIce, 0, C.y, C.z),
