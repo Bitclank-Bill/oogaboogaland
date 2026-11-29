@@ -60,17 +60,6 @@
       const t=i*tau/samples,end=t+tau/samples*.53;
       face(g,[seam(t,pitch-.048),seam(t,pitch+.050),seam(end,pitch+.092),seam(end,pitch-.006)],"#d69f77",.25);
     }
-    // The oval maker's plate faces inward from the west arm, on the rail between two seats.
-    const badge=[block(0,0,0,.66,.141,.029,brass,.35),block(0,0,.019,.634,.122,.018,ink,.32)];
-    const stamp=BL.poolModels.carve("SATOSHI",{joined:true,cell:.017,color:polish,emissive:.6}).geometry;
-    const bounds=BL.scene.boundsOf(stamp);
-    for(let i=2;i<stamp.verts.length;i+=3)stamp.verts[i]=(stamp.verts[i]-bounds.min[2])*.14;
-    badge.push(M.moved(stamp,-bounds.center[0],-bounds.center[1],.031));
-    for(const x of [-.279,.279]){
-      const screw=M.turnedX(M.lathe({segments:8,profile:[[.018,0],[.021,.005],[.017,.010],[0,.010]],color:polish,emissive:.4}),Math.PI/2);
-      badge.push(M.moved(screw,x,0,.027),M.moved(M.turnedZ(block(0,0,0,.024,.005,.002,bronze),.51),x,0,.038));
-    }
-    p.push(M.moved(M.turnedY(M.turnedX(M.merge(...badge),-.53),1.35),-A+.046,.952,-.27));
     // Stepped walnut apron and two fine brass beads beneath the cushion, kept above the stone top's lip (0.7) so a
     // seated Ooga's knees pass under it.
     const n=lite?32:72,sections=[[.70,1.00,.72,1.026,bronze],[.72,1.026,.735,1.036,brass],
