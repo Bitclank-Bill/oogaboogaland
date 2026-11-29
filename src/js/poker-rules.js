@@ -2,7 +2,9 @@
 // variant deals public encrypted-deck positions and never receives a whole deck.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
+  // Also the Worker's hosted tables' rules (worker/src/games/poker.js), where there is no window.
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL = scope.BL || {};
   const SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
   const LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
@@ -133,12 +135,14 @@
       turn = next(from, s => s.inHand && !s.folded && s.stack > 0 && (!s.acted || s.roundBet < currentBet));
       if (turn < 0) { street(); if (playing() && phase !== "reveal") advance(dealer); }
     };
-    const join = (id, name, bot = false, index = -1) => {
+    // `stack` lets a hosted table seat a player with the chips their account kept; a practice seat takes BUY_IN.
+    const join = (id, name, bot = false, index = -1, stack = BUY_IN) => {
       if (playing()) throw new Error("Take a seat between hands");
       if (typeof id !== "string" || !id.length || seats.some(s => s && s.id === id)) throw new Error("Player already seated or invalid");
+      if (!Number.isSafeInteger(stack) || stack < 0 || stack > 1000000000) throw new Error("Invalid stack");
       if (index === -1) index = seats.indexOf(null);
       if (!Number.isInteger(index) || index < 0 || index >= SEATS || seats[index]) throw new Error("No free seat");
-      seats[index] = { id, name: String(name).slice(0, 32), bot: !!bot, stack: BUY_IN, cards: [], inHand: false, folded: false, roundBet: 0, totalBet: 0, acted: false, lastActedBet: 0, lastAction: "" };
+      seats[index] = { id, name: String(name).slice(0, 32), bot: !!bot, stack, cards: [], inHand: false, folded: false, roundBet: 0, totalBet: 0, acted: false, lastActedBet: 0, lastAction: "" };
       log(`${seats[index].name} takes seat ${index + 1}`); return index;
     };
     const leave = id => {

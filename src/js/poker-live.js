@@ -1,7 +1,83 @@
+// The Ember Den's live tables: `create` follows the external play-chip service over poker-worker.js (the encrypted-deck
+// protocol), unless the page asks for the tables the Worker hosts itself (`hosted`), when it follows those instead
+// (`createHosted`). Both give scene-poker.js the same face: `tables`, `connect`, `action` and the getters below.
 (() => {
   "use strict";
   const BL = window.BL;
-  const create = (changed, notice) => {
+  // The hosted tables (worker/src/games/poker.js, #962): only where the Worker offers the kind (/api/me's `games`) and
+  // the page asks for it with ?pokerHosted=1, so practice and the external path stay as they were until they go live.
+  const hosted = () => !!BL.net && BL.net.state.games.includes("poker") && new URLSearchParams(location.search).get("pokerHosted") === "1";
+  const SUMMARY_MS = 20000;
+  const blank = () => BL.pokerRules.create().snapshot();
+  const fairOf = phase => phase === "waiting" ? "idle" : phase === "showdown" ? "complete" : "betting";
+  // A table the page does not follow, from the lobby's public summary (/api/games/poker): who sits where with what, the
+  // pot, the phase and the board; every hand in play face down.
+  const fromSummary = (s, i) => {
+    const snap = blank();
+    if (!s || !Array.isArray(s.seats) || s.seats.length !== snap.seats.length) return { ...snap, fairPhase: "idle" };
+    snap.phase = typeof s.phase === "string" ? s.phase : "waiting"; snap.hand = Number(s.hand) || 0; snap.pot = Number(s.pot) || 0;
+    snap.board = Array.isArray(s.board) ? s.board.slice(0, 5) : [];
+    snap.seats = s.seats.map((x, k) => x ? { id: x.bot ? BL.pokerCarry.botId(i, k) : `seat-${k}`, name: String(x.name), bot: !!x.bot, stack: Number(x.stack) || 0,
+      inHand: !!x.inHand, folded: !!x.folded, roundBet: 0, totalBet: 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
+    return { ...snap, fairPhase: fairOf(snap.phase) };
+  };
+  // One table followed at a time over its game-net.js socket (the one the visitor watches or sits at; `watch` moves it),
+  // the rest from the lobby's summaries every SUMMARY_MS while shown. The server deals and keeps the clocks, so there is
+  // no shuffle to check, no record to export and nothing to start.
+  const createHosted = (changed, notice) => {
+    const count = BL.pokerCarry.npcSeats.length;
+    const snapshots = Array.from({ length: count }, () => ({ ...blank(), fairPhase: "idle" })), revisions = new Array(count).fill(0);
+    const tables = snapshots.map((_, i) => ({ snapshot: () => snapshots[i], get version() { return revisions[i]; }, get playing() { return !["waiting", "showdown"].includes(snapshots[i].phase); } }));
+    let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0;
+    const follow = i => {
+      if (link) link.close();
+      selected = i; last = null;
+      link = BL.gameNet.open("poker", `table-${i + 1}`, { state: msg => {
+        const s = msg.s;
+        if (!s || s.v !== 1 || s.table !== i) return;
+        last = s; snapshots[i] = { ...s.game, fairPhase: fairOf(s.game.phase) }; revisions[i]++; changed();
+      } });
+      changed();
+    };
+    const readSummaries = async () => {
+      const r = await fetch("/api/games/poker").catch(() => null);
+      const body = r && r.ok ? await r.json().catch(() => null) : null;
+      if (!body || !body.venues || !link) return;
+      for (let i = 0; i < count; i++) if (i !== selected) { snapshots[i] = fromSummary(body.venues[`table-${i + 1}`], i); revisions[i]++; }
+      changed();
+    };
+    const send = m => { if (failed || !link || !link.send(m)) throw new Error("Wait for the live table to reconnect"); };
+    const hand = () => snapshots[selected].hand;
+    return { tables,
+      async connect(table) {
+        account = BL.net.state.me ? String(BL.net.state.me.id) : null;
+        follow(table);
+        readSummaries();
+        summaryTimer = setInterval(() => { if (!document.hidden) readSummaries(); }, SUMMARY_MS);
+      },
+      action(name, value) {
+        if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
+        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1 });
+        else if (name === "join" || name === "quick") send({ t: "sit" });
+        else if (name === "depart" || name === "stand") send({ t: "stand" });
+        else if (name === "refill") send({ t: "refill" });
+        else if (name === "fold") send({ t: "act", a: "fold", h: hand() });
+        else if (name === "call") { const l = snapshots[selected].legal; send({ t: "act", a: l && l.check ? "check" : "call", h: hand() }); }
+        else if (name === "raise") send({ t: "act", a: "raise", n: value, h: hand() });
+        else throw new Error("The server deals at these tables; there is nothing to " + name);
+      },
+      get identity() { return link && link.id > 0 ? `u${link.id}` : ""; },
+      get table() { return selected; }, get account() { return account; },
+      get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
+      get fairness() { return { phase: last ? fairOf(last.game.phase) : "idle" }; },
+      get connection() { return failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
+      get busy() { return false; },
+      get deadline() { return last && last.clock ? last.clock.bankAt : null; },
+      get connected() { return !!link && link.state === "live" && !failed; },
+      disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },
+      dispose() { clearInterval(summaryTimer); if (link) link.close(); link = null; } };
+  };
+  const external = (changed, notice) => {
     let worker = null, identity = "", revision = 0, fairness = null, connected = false, failed = false;
     let selected = 0, account = null, departing = false;
     let connection = "connecting", deadline = null, nextRequest = 0, pendingRequest = 0, transientNotice = false;
@@ -50,5 +126,6 @@
       disconnect(message) { worker?.terminate(); connected = false; failed = true; connection = "failed"; fairness = { ...fairness, phase: "failed" }; changed(); notice(message); },
       dispose() { lifetime.abort(); worker?.terminate(); worker = null; connected = false; } };
   };
-  BL.pokerLive = { create };
+  const create = (changed, notice) => hosted() ? createHosted(changed, notice) : external(changed, notice);
+  BL.pokerLive = { create, createHosted, hosted };
 })();

@@ -38,7 +38,10 @@ A kind, in `games.js`:
 | `limits` | `sockets` an instance takes, `chars` a message may be |
 | `buckets`, `bucketOf(t)` | each message type's token bucket (`rate` a second, `burst`) |
 | `parse(message)` | a page's message as the kind reads it: false closes the socket, null ignores the message |
-| `create(now, env)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks) |
+| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `accountWrites()`, `forget(id, now)`, `summary(now)` and `inspect()` (below) |
+| `watchers` | optional: a page with no session may follow, as a watcher (below) |
+| `accounts` | optional: the host keeps a record per account for the game (below) |
+| `lobby` | optional: the Worker serves every venue's `summary` at `/api/games/<kind>` (below) |
 
 ## The route
 
@@ -47,7 +50,10 @@ A kind, in `games.js`:
 - **Checks.** It requires a WebSocket upgrade from the site's own origin, a name the registry lists (404 otherwise,
   before any session lookup), and a session whose account owns an Ooga.
 - **Limit.** `GAME_LIMITER` allows 20 connections a minute per account.
-- **Identity.** It strips any `x-player-*` and `x-game-name` a client sent and sets its own, as the room's route does.
+- **Identity.** It strips any `x-player-*` and `x-game-*` a client sent and sets its own, as the room's route does.
+- **Watchers.** For a kind with `watchers`, a page with no session (or one whose account owns no Ooga) is passed on
+  as a watcher (`asWatcher`: `x-game-watcher: 1` and the game's name, no identity at all), `GAME_LIMITER` keyed by its
+  address (`ip:<address>`). Every other kind still answers 401.
 
 `/api/me`'s `games` lists the kinds the Worker hosts when the `GAMES` binding exists. The page reads it into
 `net.state.games` and follows only what is listed.
@@ -73,6 +79,25 @@ A kind, in `games.js`:
   restarts every object and drops every socket) picks the game up if the record is under 10 minutes old, and deletes
   it otherwise. A game that has run down deletes its record, and an alarm set with the first save deletes one left
   older than that.
+- **Private state.** A kind with `stateFor(p, now)` gives each socket its own state instead of one `state()` for
+  every page, at the welcome, on a change and every `stateEvery` ticks alike.
+- **Watchers.** A watcher's socket gets a negative id of its own (never an account's) and no replacing. Watchers have
+  their own cap, `limits.watchers`, inside `limits.sockets`; the rest is kept for signed-in players, and a player who
+  arrives at a full instance takes the oldest watcher's place (that watcher is kicked `full`), so watchers never lock
+  a player out. The kind sees `p.watcher` and lets it only watch.
+- **Accounts.** For a kind with `accounts`, each account's record lives at `account:<id>` in the object's storage,
+  apart from the game's record and stamped (`at`) each time it is written and each time its account joins. It is read
+  as the player's socket joins (`join(p, now, kept)`), written whenever the game hands records over
+  (`accountWrites()`, after every join, leave, message and tick; null deletes), and deleted by
+  `forgetAccount(name, id)`, which DELETE /api/me calls on every venue of every such kind (game-summaries.js
+  `forgetGameAccounts`, which asks a venue that fails twice more): the account's socket is kicked `deleted`, the game
+  lets go of it (`forget`), and its record goes. The alarm also sweeps any record 30 days past its stamp
+  (`ACCOUNT_KEEP_MS`), so a record a deletion never reached is gone within 30 days: nothing can refresh it once the
+  account is gone.
+- **Summaries.** `summary(name)` (an RPC) answers the game's `summary(now)`. It binds and wakes the object but starts
+  nothing, since a kind runs only while a page follows it. The Worker serves every venue's at `/api/games/<kind>` for a
+  kind with `lobby`, cached at the edge for 15 s (game-summaries.js).
+- **Inspector.** A game's `inspect()`, if it has one, rides the host's state to the Inspector.
 - **Debug.** `GAME_DEBUG_IDS` (account ids, comma-separated, for staging) marks accounts the kind may let pause a game
   or start it past its first round.
 
@@ -173,6 +198,68 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   ±160 m bound on a position, so each pose is sent from the middle of the area it is in, under that area's zone
   (zone-map.js `FRAME_SETS`).
 
+## Ember Den's tables (poker)
+
+`worker/src/games/poker.js` (#962) hosts the Ember Den's live poker: kind `poker`, one venue a table (`table-1` on,
+as many as `poker-carry.js` `npcSeats` lists, the practice tables' NPC seat patterns; ten today, eight once #958
+lands, and the venues follow that one list), so each table is one object. It runs the page's own rules
+(`src/js/poker-rules.js`) and seats the practice tables' NPCs where a practice table seats them.
+
+**The server deals.** The rules shuffle with `crypto.getRandomValues` and deal in their own order (two rounds from the
+dealer's left, a burn before the flop, the turn and the river); the deck never leaves their closure. The
+encrypted-deck protocol is not used here.
+
+**Who sees what.** Every socket gets its own state (`stateFor`): `{ v, table, game, clock, nextHandAt, watching,
+you }`, where `game` is the rules' snapshot as that socket's seat sees it. A player gets their own hole cards and
+nobody else's; a watcher, or a signed-in page not seated, gets every hole card face down. Cards turn up only when the
+rules make them public: the board as it is dealt, the contenders' hands at a showdown. `clock` names the open turn's
+seat, when it opened, when its action clock runs out and when its time bank does; for an NPC only the action clock,
+never when it will act, which would hint at what it decided. Nothing logs, saves or reports a card: the Inspector
+gets the hand number, the phase and who is seated and watching (`inspect`), the lobby the public summary.
+
+**Messages.** All in one token bucket, `poker` (4 a second, a burst of 8), and only from a signed-in page:
+
+| Message | What it does |
+|---|---|
+| `sit { seat }` | takes the seat (an NPC's chair is given up when asked for or when none is free); during a hand it is taken at the next hand's start; seated, it takes back a stand asked for in this hand |
+| `stand` | stands at once between hands; during one, its remaining turns are checked or folded at once and it stands at the next hand's start |
+| `refill` | back to the buy-in between hands, free |
+| `act { a, n, h }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`; ignored unless it is that seat's turn in that hand |
+
+**Clocks** (#959 part 12). Every turn has a 15 s action clock and, behind it, a 30 s time bank that carries between
+hands and gets 5 s back every five hands, drawn on only if the player's page is connected when the action clock runs
+out (one that goes while drawing on it is played at once). A clock that runs out checks if it may, else folds. An
+NPC decides at its turn's start with the rules' `botAction` (which reads only its own seat's view) and acts after a
+think time drawn for the spot: 1 to 3 s for a fold or a check, 2 to 5 s for a call, 4 to 10 s for a raise, an all in
+or a river call, now and then a tank of up to 14.5 s; never past its clock. Hands come 6 s apart.
+
+**Running only while followed.** `running` is true while any page follows the table, seated or watching; the table then
+plays on, NPC hands included. With nobody connected, nothing is due: the host keeps no timer, no alarm is set (the
+kind keeps no game record, so the host's sweep never arms), and the object sleeps, the hand standing where it was. When
+someone comes back, the clocks carry on from where they stood. The tick is the host's own, asked for as each clock or
+the next deal comes due (`nextTickIn`, at most a second apart).
+
+**Chips.** Free, kept per account in each table's own storage (`accounts`: `account:<id>` holds `{ stack, at }`), so an
+account has a separate stack at every table it has sat at. Written when a player sits, stands or refills and at every
+hand's end; one untouched for 30 days goes back to the buy-in. A reload keeps the seat (the newer socket replaces the older); a player whose page
+has been gone 30 s stands at the next hand's start, their stack kept. A restart (every deploy) drops the seats and any
+hand under way, which is void for its players: their records still hold their stacks from before it, and they sit
+again with them. DELETE /api/me drops the account's seat and record at every table. Watchers are at most 24 a table; a signed-in
+player arriving at a full table takes a watcher's place.
+
+**The lobby.** `/api/games/poker` gives every table's public summary (`{ table, hand, phase, pot, board, seats: [{ name,
+bot, stack, inHand, folded }], people, free, watching, at }`), cached at the edge for 15 s.
+
+**The page.** `src/js/poker-live.js` follows a hosted table (`createHosted`) when the Worker offers `poker` and the page
+asks for it with `?pokerHosted=1`; otherwise it keeps to the external service as before, and practice tables are
+untouched. It holds one socket at a time, to the table the visitor watches or sits at (scene-poker.js's `watch`
+moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows.
+
+**Not yet.** The practice game standing in for an NPC-only table nobody is near, with the switch to the live hand as
+the visitor walks up; following the table the Ooga is near (with hysteresis) rather than the one selected; the HUD's
+wording for a hosted table (it still speaks of checked shuffles); retiring the encrypted-deck code and the `/poker/*`
+gateway once hosted tables are live.
+
 ## Cost
 
 Measured in Node, a four-player hunt's rules take 0.03 ms a tick, about 0.5 ms of CPU a second. Durable Object CPU is
@@ -185,3 +272,9 @@ longer relays the hunt.
 While a hunt runs, its object's storage holds the hunt as the rules snapshot it, which includes its players' numeric
 account ids. The record is deleted when the hunt ends. An alarm set with its first save deletes one left 10 minutes
 past its last save, even if nobody comes back to wake the object.
+
+Each Ember Den table's object keeps, for every account that has sat there, one record: `account:<numeric id>` holding
+`{ stack, at }`, a count of free, unredeemable chips and when it was last written or its account last joined. No login,
+name or card is stored. DELETE /api/me asks every table to drop it (a table that fails is asked again), and the
+table's own alarm deletes any record 30 days past its stamp, so one a deletion never reached goes within 30 days. A
+table's seats, its hand and its players' names live only in memory while the object is awake.
