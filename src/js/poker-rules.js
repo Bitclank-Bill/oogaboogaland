@@ -8,7 +8,7 @@
 //   "postBB"     posts a live big blind and plays the next hand, wherever it sits (a seat that would be the big blind
 //                just posts its blind). The card-room button rule: a new seat between the button and the small blind
 //                waits until the button has passed it;
-//   "sittingOut" not dealt in until `back(id)` (two timeouts in a row sit a player out).
+//   "sittingOut" not dealt in until `back(id)` (two timeouts in a row sit a player out, as `sitOut(id)` does by choice).
 // and `plan` ("post" | "wait"), the choice a waiting seat takes when its hand ends (`choose(id, plan)` changes it).
 // `join(id, name, bot, index, plan)` seats anyone at any time but a bot mid-hand; while the table has no button yet or
 // fewer than two funded players are playing, a new seat plays the next hand with no post. Computer opponents always
@@ -210,6 +210,14 @@
       s.timeouts = 0; s.state = playing() && s.inHand && !s.folded ? "playing" : planned(s);
       log(`${s.name} is back`);
     };
+    // Sitting out by choice: not dealt in from the next hand; a hand the seat is in plays on, its turns checked or folded
+    // at once, as a seat sat out by its timeouts.
+    const sitOut = id => {
+      const s = seats.find(s => s && s.id === id);
+      if (!s || s.bot || s.state === "sittingOut") return;
+      s.state = "sittingOut"; log(`${s.name} sits out`);
+      if (turn >= 0 && seats[turn] === s) stamp();
+    };
     const refill = id => {
       if (playing()) throw new Error("Refill between hands");
       const s = seats.find(s => s && s.id === id);
@@ -301,7 +309,7 @@
         cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
       legal: legal(viewer)
     });
-    const api = { join, leave, choose, back, refill, start, act, tick, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, choose, back, sitOut, refill, start, act, tick, snapshot, get version() { return version; }, get playing() { return playing(); } };
     if (sealed) Object.assign(api, {
       checkpoint: () => ({ seats: seats.map(s => s && ({ id: s.id, name: s.name, stack: s.stack })), dealer, hand, version }),
       plan: () => ({ holes: seats.map(s => s?.inHand ? { id: s.id, positions: s.cards.slice(), folded: s.folded } : null), board: board.slice(), reveal: phase === "reveal" }),

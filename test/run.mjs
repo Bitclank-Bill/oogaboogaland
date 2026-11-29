@@ -37113,7 +37113,8 @@ const pokerTiming = async (b, label) => {
   console.log(`TIMING ${label} ${JSON.stringify(t)}`);
 };
 scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor and play", why: "playthrough: a visitor walks the floor, fills a table, plays to settlement and stands without exposing hidden cards", run: async b => {
-  await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go').click()`);
+  // This step plays through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d"); document.querySelector('[data-intro="poker"] .game-intro-go').click()`);
   // Every AudioContext the page makes from here on, so the round trip can see the visit's own closed after it leaves.
   await b.evaluate(`(() => { const A = window.AudioContext; window.__pokerContexts = []; window.AudioContext = class extends A { constructor(...a) { super(...a); window.__pokerContexts.push(this); } }; })()`);
   const silent = await b.evaluate(`({ ...BL.scenes.poker.debug.poker.audio.stats })`);
@@ -38178,12 +38179,107 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   })()`);
   record("rule: on Canvas 2D a fold runs its toss through the scene's prop calls", lite.ok, JSON.stringify(lite));
 } }] });
+// Seated in 3D (#959 parts 9 and 14): a first sit opens the Ooga's own first-person view in the chair, not the 2D panel;
+// a held Space peeks (the hands reach, the cards lift, the faces show on this page only and the pose carries the
+// flag), the arrows look round without acting, C acts on the visitor's turn, the third person frames the chair from
+// behind with the hand's inset, the table panel opens from the 3D HUD and Back to 3D returns to the view left, and
+// Stand up leaves through the panel's own confirmation. The other seats' cards stay backs throughout, and a turn
+// marker floats over the acting seat.
+const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor sits into the 3D view and plays a hand in first and third person, peeking, then opens and closes the 2D panel and stands", run: async b => {
+  await b.evaluate(`localStorage.removeItem("ooga-poker-seat-view"); document.querySelector('[data-intro="poker"] .game-intro-go').click()`);
+  const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, Q = P.seated, t = P.session.tables[0], HERO = "local-player";
+    const own = () => t.snapshot(HERO).seats.findIndex(p => p?.id === HERO);
+    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal; };
+    const until = (test, seconds, dt = 0.2) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
+    const back = P.room.tables[0].backs, backGeo = P.room.tables[1].backs[0].children[0].geometry;
+    const othersBacks = () => back.every((g, j) => j === own() || g.children.every(c => c.geometry === backGeo));`;
+  const sat = await b.evaluate(`(() => { ${kit}
+    P.select(0); B.advance(1 / 30, 1 / 30);
+    P.action("auto", false);
+    let guard = 0; while (t.playing && guard++ < 300) B.advance(0.4, 0.2);
+    P.action("join"); B.advance(0.5, 1 / 30);
+    const cam = D.camera.position, head = D.pilot.player.root.position;
+    return { view: Q.view, shown: Q.ui.shown, panel: document.querySelector('[data-poker="focus"]').hidden, body: document.body.hasAttribute("data-poker-seated-3d"),
+      eye: +Math.hypot(cam.x - head.x, cam.z - head.z).toFixed(2), seat: own() };
+  })()`);
+  record("poker seated: a first sit opens the first-person view in the chair, not the 2D panel", sat.view === "first" && sat.shown && sat.panel && sat.body && sat.eye < 0.5 && sat.seat >= 0, JSON.stringify(sat));
+  const turn = await b.evaluate(`(() => { ${kit}
+    if (t.snapshot().seats.filter(Boolean).length < 3) P.action("bots");
+    P.action("start");
+    const reached = until(mine, 40); B.advance(1 / 30, 1 / 30);
+    const s = t.snapshot(), m = P.seated.markers[0], M = BL.pokerModels, h = D.pilot.player.traits.height;
+    const off = Math.hypot(m.position.x - (M.TABLES[0].x + M.SEATS[s.turn].hipX), m.position.z - (M.TABLES[0].z + M.SEATS[s.turn].hipZ));
+    return { reached, actions: !document.querySelector('[data-seated="actions"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
+  })()`);
+  record("poker seated: the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
+  // A held Space peeks; looking round with the arrows changes the view and never the table.
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
+  const peek = await b.evaluate(`(() => { ${kit}
+    B.advance(0.6, 1 / 30);
+    const j = own(), cave = D.pilot.player, faces = back[j].children.map(c => c.geometry !== backGeo);
+    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: cave.parts.armR.rotation.x < -1.2, others: othersBacks() };
+  })()`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
+  const looked = await b.evaluate(`(() => { ${kit}
+    B.advance(0.4, 1 / 30);
+    const j = own(), v = t.version, yaw = Q.yaw;
+    return { k: Q.peek, flat: P.seated.lifted[j] === 0, backs: back[j].children.every(c => c.geometry === backGeo), flag: (D.pilot.player.visualData[3] & 64) !== 0, v, yaw };
+  })()`);
+  await b.key("ArrowLeft");
+  const lookOk = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); return { yaw: Q.yaw, version: t.version }; })()`);
+  record("poker seated: a held peek lifts the cards face up on this page and flags the pose; letting go lays them flat as backs; looking round never acts",
+    peek.k === 1 && peek.faces.every(Boolean) && peek.lifted === 1 && peek.flag && peek.reach && peek.others && looked.k === 0 && looked.flat && looked.backs && !looked.flag && lookOk.yaw !== looked.yaw && lookOk.version === looked.v,
+    JSON.stringify({ peek, looked, lookOk }));
+  await tapKey(b, "c");
+  const acted = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); const p = t.snapshot().seats[own()]; return { last: p.lastAction, mine: mine() }; })()`);
+  record("poker seated: C checks or calls from the first-person view", /^(Check|Call|All in)$/.test(acted.last) && !acted.mine, JSON.stringify(acted));
+  const third = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-view="third"]').click(); B.advance(1 / 30, 1 / 30);
+    const cam = D.camera.position, me = D.pilot.player.root.position, fwd = D.pilot.player.root.rotation.y;
+    const behind = (cam.x - me.x) * Math.sin(fwd) + (cam.z - me.z) * Math.cos(fwd);
+    const inset = document.querySelectorAll('[data-seated="hand"] .poker-seated-card').length;
+    // The rest of the hand from third person: fold or check whenever the turn comes, until it settles (the bots take
+    // their think times, so up to five minutes of table time).
+    let turns = 0, others = true;
+    for (let k = 0; k < 1500 && t.playing; k++) { if (mine()) { turns++; document.querySelector('[data-seated-act="' + (t.snapshot(HERO).legal.check ? "call" : "fold") + '"]').click(); } B.advance(0.2, 0.2); if (t.playing) others = others && othersBacks(); }
+    return { view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view"), behind: +behind.toFixed(2), up: +(cam.y - me.y).toFixed(2), inset, settled: !t.playing, result: !!t.snapshot().result, others };
+  })()`);
+  record("poker seated: third person frames the chair from behind with the hand's inset, is remembered, and plays the hand to its end",
+    third.view === "third" && third.saved === "third" && third.behind < -0.8 && third.up > 1 && third.inset === 2 && third.settled && third.result && third.others, JSON.stringify(third));
+  const panel = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-view="2d"]').click(); B.advance(1 / 30, 1 / 30);
+    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: !document.querySelector('[data-poker-action="seat-3d"]').hidden };
+    document.querySelector('[data-poker-action="seat-3d"]').click(); B.advance(1 / 30, 1 / 30);
+    const closed = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view") };
+    return { open, closed };
+  })()`);
+  record("poker seated: the table panel opens from the 3D HUD and Back to 3D returns to the view left",
+    panel.open.focus && !panel.open.hud && panel.open.saved === "2d" && panel.open.back && !panel.closed.focus && panel.closed.hud && panel.closed.view === "third" && panel.closed.saved === "third", JSON.stringify(panel));
+  // Sit out and back from the 3D HUD, by the rules' own seat states (#959 part 10).
+  const out = await b.evaluate(`(() => { ${kit}
+    const state = () => t.snapshot(HERO).seats[own()].state;
+    document.querySelector('[data-seated-act="sitout"]').click(); B.advance(1 / 30, 1 / 30);
+    const sat = { state: state(), back: !document.querySelector('[data-seated-act="back"]').hidden, pressed: document.querySelector('[data-seated-act="sitout"]').getAttribute("aria-pressed") };
+    document.querySelector('[data-seated-act="back"]').click(); B.advance(1 / 30, 1 / 30);
+    return { sat, after: state(), plan: document.querySelector('[data-seated="plan"]').hidden || !document.querySelector('[data-seated-act="back"]').hidden === false };
+  })()`);
+  record("poker seated: Sit out from the 3D HUD sits the seat out with I'm back offered, and I'm back returns it", out.sat.state === "sittingOut" && out.sat.back && out.sat.pressed === "true" && out.after !== "sittingOut", JSON.stringify(out));
+  const stood = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-act="stand"]').click();
+    const asked = document.querySelector(".poker-leave").open;
+    document.querySelector('[data-poker="confirm-leave"]').click(); B.advance(1 / 30, 1 / 30);
+    return { asked, seat: own(), hud: Q.ui.shown, seated: document.body.hasAttribute("data-poker-seated"), walking: !!D.pilot.player };
+  })()`);
+  record("poker seated: Stand up asks first, then leaves the chair and the 3D HUD", stood.asked && stood.seat < 0 && !stood.hud && !stood.seated && stood.walking, JSON.stringify(stood));
+} };
+scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {
   const looks = await b.evaluate(`(async () => {
     const P=BL.scenes.poker.debug.poker, el=document.getElementById("poker"), optionsPane=el.querySelector('[data-table-pane="options"]');
     const click=selector=>el.querySelector(selector).click(), sheet=el.querySelector(".poker-sheet"), art=el.querySelector(".poker-felt");
     const close=()=>click('[data-poker="close-sheet"]'), notes=[], styles=[], surfaces=new Set();
     const tools=kind=>{if(!sheet.open)click('[data-poker="tools"]');click('[data-sheet="'+kind+'"]');};
+    localStorage.setItem("ooga-poker-seat-view","2d");
     el.querySelector(".game-intro-go").click();
     for(let i=0;i<BL.pokerModels.TABLES.length;i++){
       if(i)click('[data-poker-action="walk"]');
@@ -38266,6 +38362,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
 } };
 scene("poker", { opts: PHONE_SIZE, steps: [pokerEraHudStep] });
 scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { card: '[data-intro="poker"]', required: ["#joy-move", "#joy-look"] }), { name: "poker phone actions", why: "rule: seated touch players can read private cards and access legal actions without horizontal overflow", run: async b => {
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
     await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
@@ -52419,6 +52516,46 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
 };
+// Seated in 3D (#959 part 14): the one rule for which hole cards a page draws face up (`pokerSeated.faceCards`), run
+// over real practice hands from a spectator's snapshot and from another player's: before showdown neither shows any
+// card at any seat, peeking or not; the visitor's own show only while they peek; at showdown only revealed hands in
+// play show, never a folded one.
+const pokerSeatedChecks = () => {
+  const context = { window: { BL: {} }, crypto: webcrypto };
+  for (const file of ["poker-rules.js", "poker-seated.js"]) runInNewContext(readFileSync(join(root, "src/js", file), "utf8"), context);
+  const R = context.window.BL.pokerRules, F = context.window.BL.pokerSeated.faceCards, table = R.create();
+  for (let i = 0; i < 4; i++) table.join("p" + i, "Player " + i, true);
+  let leaks = 0, ownWhilePeeking = 0, ownHidden = 0, decisions = 0, showdowns = 0, showdownOk = true;
+  for (let h = 0; h < 40; h++) {
+    if (h) for (let i = 0; i < 4; i++) table.refill("p" + i);
+    table.start();
+    for (let g = 0; g < 200 && table.playing; g++) {
+      const spectator = table.snapshot(), other = table.snapshot("p1");
+      if (spectator.phase !== "showdown") {
+        decisions++;
+        for (let j = 0; j < R.SEATS; j++) {
+          if (F(spectator, j, -1, true) || F(spectator, j, j, true) && spectator.seats[j]) leaks++;
+          if (j !== 1 && (F(other, j, 1, true) || F(other, j, -1, true))) leaks++;
+        }
+        if (other.seats[1]?.inHand) { if (F(other, 1, 1, true)?.every(Number.isInteger)) ownWhilePeeking++; if (!F(other, 1, 1, false)) ownHidden++; }
+      }
+      const s = table.snapshot(), id = s.seats[s.turn]?.id;
+      if (!id) break;
+      R.botAction(table, id);
+    }
+    const end = table.snapshot();
+    if (end.phase === "showdown" && end.result) {
+      showdowns++;
+      for (let j = 0; j < R.SEATS; j++) {
+        const p = end.seats[j], shown = F(end, j, -1, false);
+        if (shown && (!p.inHand || p.folded || !end.result.revealed)) showdownOk = false;
+        if (end.result.revealed && p?.inHand && !p.folded && !shown) showdownOk = false;
+      }
+    }
+  }
+  record("poker seated: a spectator's and another player's snapshot draw no hole card face up before showdown; the visitor's own only while peeking; showdown shows revealed hands in play only",
+    leaks === 0 && decisions > 100 && ownWhilePeeking > 0 && ownHidden === ownWhilePeeking && showdowns > 0 && showdownOk, JSON.stringify({ leaks, decisions, ownWhilePeeking, ownHidden, showdowns, showdownOk }));
+};
 const pokerUnitChecks = async BL => {
   pokerChecks(BL);
   await pokerSmokeChecks(BL);
@@ -52443,6 +52580,7 @@ const pokerUnitChecks = async BL => {
   pokerSeatingChecks(BL);
   pokerClockChecks(BL);
   pokerTellChecks();
+  pokerSeatedChecks();
   pokerAudioChecks(BL);
   await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
