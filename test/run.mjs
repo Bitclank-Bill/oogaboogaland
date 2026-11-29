@@ -4196,15 +4196,13 @@ const UNLOCKED = process.env.UNLOCK === "1";
 const POOLED = process.env.POOL === "1";
 let realTimeTask = false;
 const retried = [];
-// A session's deadline: 120 s, or a scene's own `opts.sessionMs` (a long soak that runs alone, such as the Factory's
-// lifecycle, whose two heap snapshots alone take over a minute).
 const SESSION_MS = 120000;
 const failure = (err) => String(err.message || err).slice(0, 1600);
 // Blocks sharing a page run one after another in one Chrome, each with its own name, error and console check.
 // Records are held until the session ends, so a session that could not run can be dropped and rerun.
 const session = (url, steps, opts, final) => output.run({ lines: [], results: [], retry: null }, async () => {
   const run = output.getStore(), { lines } = run;
-  const t0 = Date.now(), LIMIT = opts.sessionMs || SESSION_MS;
+  const t0 = Date.now();
   let b = null, started = t0, ready = t0, watchdog = null, overran = false;
   try {
     // Fresh Chrome per session; reuse is opt-in (POOL=1) because it measured slower and flakier than launching.
@@ -4215,7 +4213,7 @@ const session = (url, steps, opts, final) => output.run({ lines: [], results: []
     // One absolute deadline, including launch, readiness and screenshot/evidence capture.
     // Force destruction even in POOL mode: a timed-out Chrome must never return to the pool.
     const browser = b;
-    watchdog = setTimeout(() => { overran = true; browser.close(true); }, Math.max(0, LIMIT-(Date.now()-t0)));
+    watchdog = setTimeout(() => { overran = true; browser.close(true); }, Math.max(0, SESSION_MS-(Date.now()-t0)));
     // These resource checks compare repeated room visits, not the first upload of a roaming dog's fixed pool.
     // Observe the rescue's own nodes at construction; never infer ownership from a scene-child index.
     if (steps.some(([name]) => name === "dsb interior checkpoint" || name === "dsb studio checkpoint")) await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
@@ -4323,13 +4321,13 @@ const session = (url, steps, opts, final) => output.run({ lines: [], results: []
           writeFileSync(join(root, "untracked", "covered-suite.cpuprofile"), JSON.stringify(profile));
           writeFileSync(join(root, "untracked", "covered-suite-stats.json"), JSON.stringify(await b.evaluate("__ooga.headquarters.objectGuides.stats")));
         }
-        if (Date.now()-t0>=LIMIT) { overran=true; b.close(true); throw driverError("session deadline"); }
+        if (Date.now()-t0>=SESSION_MS) { overran=true; b.close(true); throw driverError("session deadline"); }
         const observed=b.logs.slice(from),notices=b.shorelineHealthy&&b.shorelineSoftware?observed.filter(readbackPerformanceNotice):[];
         if(notices.length)lines.push(`INFO software WebGL: ${notices.length} driver ReadPixels performance notices; healthy state/GL checks passed (no application readback required).`);
         const noise = observed.filter((l) => !l.includes("WebGL2 renderer failed")&&!notices.includes(l));
         record(`${name}: clean console`, noise.length === 0, `${((Date.now() - started) / 1000).toFixed(1)}s ${noise.join(" | ").slice(0, 1600)}`);
       } catch (err) {
-        if (overran) err = driverError(`the session passed ${LIMIT / 1000} s and its Chrome was killed`);
+        if (overran) err = driverError(`the session passed ${SESSION_MS / 1000} s and its Chrome was killed`);
         if (err.driver && !overran && !final && run.results.every((r) => r.ok)) {
           run.retry = `${name} · ${failure(err)}`;
           break;
@@ -4339,7 +4337,7 @@ const session = (url, steps, opts, final) => output.run({ lines: [], results: []
       }
     }
   } catch (err) {
-    if (overran) err = driverError(`the session passed ${LIMIT / 1000} s and its Chrome was killed`);
+    if (overran) err = driverError(`the session passed ${SESSION_MS / 1000} s and its Chrome was killed`);
     if (err.driver && !overran && !final && run.results.every((r) => r.ok)) run.retry = `${steps[0][0]} · ${failure(err)}`;
     else record(steps[0][0], false, failure(err));
   } finally {
@@ -40030,7 +40028,7 @@ scene("dsb", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
 } }] });
 
-scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=0"), opts: { sessionMs: 180000 }, steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
+scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=0"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
   const { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { geometry: true, factory: true });
   // Keep resource comparisons at one tier, as in the other lifecycle soaks.
   await b.evaluate('__ooga.renderer.setQuality("low")');
