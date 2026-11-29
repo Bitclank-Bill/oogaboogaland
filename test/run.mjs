@@ -21416,13 +21416,96 @@ const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: 
       && payment.text === "Your on-chain tip confirmed · 1,000 sats" && payment.shown && payment.separate && heads >= 1 && heads <= 2 && probes >= 1,
     JSON.stringify({ offered, toast, payment, heads, probes, fetched: site.fetched }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
+// ₿IFRÖST's secret way, shared by its checks (`secretColdStorage` beside the bifrost poker round trip, and the hosted one
+// here). Space goes down the real key path.
+const SECRET_LINES = { SEALED: "Cold Storage is still sealed", FAILED: "Cold Storage could not be opened · try again" };
+const secretSpace = (b) => (down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: " ", code: "Space", text: " " } : { type: "keyUp", key: " ", code: "Space" });
+const secretToastWatch = `(() => { window.__secretToasts = []; new MutationObserver((rows) => { for (const r of rows) for (const n of r.addedNodes) if (n.nodeType === 3) window.__secretToasts.push(n.data); }).observe(document.getElementById("toast"), { childList: true }); })()`;
+const secretToasts = (b) => (text) => b.evaluate(`(async () => { await 0; return window.__secretToasts.filter((t) => t === ${JSON.stringify(text)}).length; })()`);
+// Under the ring's middle, 1.7 m below it, hanging over the abyss; thrust carries the body's middle up through it. A
+// debug go back to the island drives nobody, so the visitor takes portlandhodl again first; J puts its jetpack on once
+// it hangs out there, since the body may come back under ground, where the hub refuses jetpacks.
+const secretUnder = `(() => { const B = __ooga, q = B.secretPortal.site, c = B.cavemen.get("portlandhodl"); if (B.crew.player !== c && B.crew.player?.npc !== c) B.pilot.possess(c);
+    const a = B.crew.player, feet = q.y - 1.7 - a.bodyHeight / 2;
+    B.pilot.navigate({ position: { x: q.x, y: feet, z: q.z }, yaw: 0, pitch: 0.3, dist: 6 });
+    a.root.position.y = feet + a.baseY; a.hop = feet + 120; a.hopV = 0;
+    if (!a.jet) for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "j", code: "KeyJ", bubbles: true }));
+    return { ooga: a.traits.name, jet: !!a.jet, open: B.game.coldStorageOpen() }; })()`;
+const secretArrive = `(async () => { const B = __ooga, t0 = performance.now(); while ((B.transitioning || B.scene !== "poker") && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30);
+    if (B.scene !== "poker") return { scene: B.scene };
+    const S = BL.scenes.poker, a = S.debug.pilot.player, p = a.root.position, r = BL.pokerSalons.ROOMS[1], t = BL.pokerSalons.TUBE, cx = r.x - p.x, cz = r.z - p.z, fx = Math.sin(a.root.rotation.y), fz = Math.cos(a.root.rotation.y);
+    return { scene: B.scene, ooga: a.traits.name, salon: S.debug.poker.salon, rise: S.debug.poker.tubeRise, fromTube: +Math.hypot(p.x - r.x - t.x, p.z - r.z - t.z).toFixed(2),
+      facing: +Math.abs(Math.atan2(fx * cz - fz * cx, fx * cx + fz * cz)).toFixed(3), intro: !document.querySelector('[data-intro="poker"]').hidden }; })()`;
+// On a hosted page the poker room's code is a download. Space held, the Ooga is caught at the ring and held while it
+// comes (a step a frame, real time between, so the download can land); `end` says how the hold ended: "released" when
+// the Ooga moves again on the island, "left" when the scene switches. The hold's length is in frames of 1/60 s.
+const secretHold = `(async () => { const B = __ooga, a = B.crew.player, feet = () => a.root.position.y - a.baseY, t0 = performance.now(); let last = feet(), held = -1, heldAt = 0, frames = 0, end = null;
+    for (let i = 0; i < 3000 && performance.now() - t0 < 30000; i++) {
+      B.advance(1 / 60, 1 / 60);
+      if (B.scene !== "hub" || B.transitioning) { end = "left"; break; }
+      const f = feet(), still = Math.abs(f - last) < 1e-6; last = f;
+      if (held < 0 && still) { held = i; heldAt = performance.now(); } else if (held >= 0 && !still) { end = "released"; break; }
+      if (held >= 0) frames++;
+      await new Promise(r => setTimeout(r, 16));
+    }
+    return { end, frames, seconds: +(frames / 60).toFixed(2), wall: held >= 0 ? Math.round(performance.now() - heldAt) : null, scene: B.scene, failed: B.scene === "hub" ? B.secretPortal.ready.failed : null }; })()`;
+const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/js/poker-scene-", query: "jetpack=1", why: "rule: on a hosted page a refused Cold Storage download lets the Ooga held at the ring go at once, with one line and its controls back, and once the code comes it carries the same Ooga to the tube", run: async (b, site) => {
+  const { FAILED } = SECRET_LINES, space = secretSpace(b), toasts = secretToasts(b);
+  if (!await untilPage(b, 'B.scene === "hub" && !B.transitioning && !!B.secretPortal?.site', 15000)) throw new Error("No secret ring on the hosted island");
+  await b.evaluate(secretToastWatch);
+  await b.evaluate(`__ooga.game.recordDen("pass")`);
+  const asked = () => site.fetched.filter(chunkOf("poker-scene")).length;
+  // Refused: caught at the ring (its first still frame, else the frame the line comes), held while the download fails,
+  // and let go on the failure with one line (frames counted to the line), well inside the 15 s wait. Space stays held
+  // half a second past it, as a visitor's thumb would, and must not catch the Ooga again; the let-go resets the
+  // controls, so a fresh press of Space must lift it again (its climb rate rises against the fall).
+  const at = await b.evaluate(secretUnder);
+  let hold, lift;
+  await space(true);
+  try {
+    hold = await b.evaluate(`(async () => { const B = __ooga, R = B.secretPortal.ready, a = B.crew.player, F = ${JSON.stringify(FAILED)}, count = () => window.__secretToasts.filter((t) => t === F).length, n0 = count(), t0 = performance.now();
+      let last = a.root.position.y, caught = -1, said = -1, left = -1;
+      for (let i = 0; i < 1200 && said < 0 && performance.now() - t0 < 20000; i++) {
+        B.advance(1 / 60, 1 / 60);
+        const y = a.root.position.y; if (caught < 0 && Math.abs(y - last) < 1e-6) caught = i; last = y;
+        if (left < 0 && R.phase !== "idle") left = i;
+        await new Promise(r => setTimeout(r, 16));
+        if (count() > n0) said = i;
+      }
+      for (let i = 0; i < 30; i++) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 16)); }
+      const from = caught >= 0 && caught <= said ? caught : said;
+      return { caught, left, said, frames: said >= 0 ? said - from : null, seconds: said >= 0 ? +((said - from) / 60).toFixed(2) : null, phase: R.phase, scene: B.scene, transitioning: B.transitioning, lines: count() - n0 }; })()`);
+  } finally { await space(false); }
+  await b.evaluate(`__ooga.advance(1 / 60, 1 / 60)`);
+  await space(true);
+  try {
+    lift = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player, v0 = a.hopV; B.advance(0.4, 1 / 60); return { ooga: a.traits.name, driving: !!B.pilot.player, scene: B.scene, thrust: !!(a.jet && a.jet.thrust), v0: +v0.toFixed(2), v1: +a.hopV.toFixed(2) }; })()`);
+  } finally { await space(false); }
+  const refused = { at, hold, lift, said: await toasts(FAILED), asked: asked() };
+  record("secret cold storage hosted: a refused poker download lets the Ooga held at the ring go on the failure, well before the wait runs out, with one line, on the island, as the same Ooga a fresh Space press lifts",
+    at.open && at.jet && hold.said >= 0 && hold.seconds < 5 && hold.phase === "failed" && hold.scene === "hub" && !hold.transitioning && hold.lines === 1
+      && lift.ooga === "portlandhodl" && lift.driving && lift.scene === "hub" && lift.thrust && lift.v1 > lift.v0 && refused.said === 1 && refused.asked >= 1, JSON.stringify(refused));
+  // The code allowed again: the same flight is held while it downloads (from this local server it lands within a frame
+  // or two; `opened.frames` records how long), then lands at the tube.
+  site.refused.length = 0;
+  dropRefusals(b);
+  for (let i = b.logs.length - 1; i >= 0; i--) if (/poker-scene-[0-9a-f]+\.js was preloaded using link preload but not used/.test(b.logs[i])) b.logs.splice(i, 1);
+  const again = await b.evaluate(secretUnder);
+  let opened;
+  await space(true);
+  try { opened = await b.evaluate(secretHold); } finally { await space(false); }
+  const there = await b.evaluate(secretArrive);
+  record("secret cold storage hosted: with the code allowed, the Ooga is held at the ring while it downloads, then arrives as the same Ooga at the tube in Cold Storage, facing the room",
+    again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === 1 && there.fromTube <= 0.5 && there.facing <= 0.3,
+    JSON.stringify({ again, opened, there, asked: asked() }));
+} };
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
   tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}`, scene: id, perf: false, run: async () => {
     const site = await hostedSite();
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
-    try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&hour=12&day=80&character=portlandhodl`, [[step.name, (b) => step.run(b, site)]]); }
+    try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&hour=12&day=80&character=portlandhodl${step.query ? "&" + step.query : ""}`, [[step.name, (b) => step.run(b, site)]]); }
     finally { await site.close(); }
   } });
 }
@@ -28920,29 +29003,13 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
 } };
 // ₿IFRÖST's secret way, the ring under the islet's back (bifrost-isle.js `secret`): an Ooga jetting up into it on a
 // locked save is told once that Cold Storage is sealed and falls on; the address's place alone never opens it; once the
-// room is open, a room that never readies (its door-ready step held back, as the Factory's check holds its own) gives the
+// room is open, a room that never readies (its door-ready step held back, as the Factory's warm-up check holds its own) gives the
 // Ooga back where it hangs, and flying in again takes the same Ooga up the tube into Cold Storage, twice under the leave
 // contract. Space goes down the real key path; every motion is a fixed step.
 const secretColdStorage = { name: "secret cold storage way", why: "rule: the portal under the isle takes an Ooga into Cold Storage only once the room is unlocked, as the same Ooga, and a locked visitor falls on", run: async (b) => {
-  const SEALED = "Cold Storage is still sealed", FAILED = "Cold Storage could not be opened · try again";
-  const space = (down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: " ", code: "Space", text: " " } : { type: "keyUp", key: " ", code: "Space" });
-  // Under the ring's middle, 1.7 m below it, hanging over the abyss; thrust carries the body's middle up through it. A
-  // debug go back to the island drives nobody, so the visitor takes portlandhodl again first; J puts its jetpack on once
-  // it hangs out there, since the body may come back under ground, where the hub refuses jetpacks.
-  const under = `(() => { const B = __ooga, q = B.secretPortal.site, c = B.cavemen.get("portlandhodl"); if (B.crew.player !== c && B.crew.player?.npc !== c) B.pilot.possess(c);
-    const a = B.crew.player, feet = q.y - 1.7 - a.bodyHeight / 2;
-    B.pilot.navigate({ position: { x: q.x, y: feet, z: q.z }, yaw: 0, pitch: 0.3, dist: 6 });
-    a.root.position.y = feet + a.baseY; a.hop = feet + 120; a.hopV = 0;
-    if (!a.jet) for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "j", code: "KeyJ", bubbles: true }));
-    return { ooga: a.traits.name, jet: !!a.jet, open: B.game.coldStorageOpen() }; })()`;
+  const { SEALED, FAILED } = SECRET_LINES, space = secretSpace(b), toasts = secretToasts(b), under = secretUnder, arrive = secretArrive;
   const flyIn = `(() => { const B = __ooga; let i = 0; for (; i < 150 && B.scene === "hub" && !B.transitioning; i++) B.advance(1 / 60, 1 / 60); return { steps: i }; })()`;
-  const arrive = `(async () => { const B = __ooga, t0 = performance.now(); while ((B.transitioning || B.scene !== "poker") && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30);
-    if (B.scene !== "poker") return { scene: B.scene };
-    const S = BL.scenes.poker, a = S.debug.pilot.player, p = a.root.position, r = BL.pokerSalons.ROOMS[1], t = BL.pokerSalons.TUBE, cx = r.x - p.x, cz = r.z - p.z, fx = Math.sin(a.root.rotation.y), fz = Math.cos(a.root.rotation.y);
-    return { scene: B.scene, ooga: a.traits.name, salon: S.debug.poker.salon, rise: S.debug.poker.tubeRise, fromTube: +Math.hypot(p.x - r.x - t.x, p.z - r.z - t.z).toFixed(2),
-      facing: +Math.abs(Math.atan2(fx * cz - fz * cx, fx * cx + fz * cz)).toFixed(3), intro: !document.querySelector('[data-intro="poker"]').hidden }; })()`;
-  const toasts = (text) => b.evaluate(`(async () => { await 0; return window.__secretToasts.filter((t) => t === ${JSON.stringify(text)}).length; })()`);
-  await b.evaluate(`(() => { window.__secretToasts = []; new MutationObserver((rows) => { for (const r of rows) for (const n of r.addedNodes) if (n.nodeType === 3) window.__secretToasts.push(n.data); }).observe(document.getElementById("toast"), { childList: true }); })()`);
+  await b.evaluate(secretToastWatch);
   // (a) Locked: up through the ring, on a little past it, then a fall (it coasts up first, so two seconds) and a second
   // climb through it in the same flight.
   const lockedAt = await b.evaluate(under);
@@ -28953,13 +29020,20 @@ const secretColdStorage = { name: "secret cold storage way", why: "rule: the por
   // Back under the ring without touching ground (the line's latch holds until it does) and up through it again.
   await b.evaluate(under);
   await space(true);
-  await b.evaluate(`__ooga.advance(1, 1 / 60)`);
-  await space(false);
+  let second;
+  try {
+    // The body's middle, signed along the ring's normal (positive below it): it must cross to the other side within the radius.
+    second = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player, q = B.secretPortal.site; let min = Infinity, last = null, axis = null;
+      for (let i = 0; i < 60; i++) { B.advance(1 / 60, 1 / 60); const p = a.root.position, dx = p.x - q.x, dy = p.y - a.baseY + a.bodyHeight / 2 - q.y, dz = p.z - q.z, along = dx * q.nx + dy * q.ny + dz * q.nz;
+        if (axis === null && last !== null && last > 0 && along <= 0) axis = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along));
+        min = Math.min(min, along); last = along; }
+      return { minAlong: +min.toFixed(2), axisAtCross: axis === null ? null : +axis.toFixed(2), radius: q.radius }; })()`);
+  } finally { await space(false); }
   const locked = await b.evaluate(`(() => { const B = __ooga; B.advance(0.5, 1 / 60); return { scene: B.scene, transitioning: B.transitioning }; })()`);
   locked.sealed = await toasts(SEALED);
   record("secret cold storage way: on a locked save a jetpack climb into the ring under the isle says Cold Storage is still sealed once, through it and again, stays on the island and falls on",
     lockedAt.open === false && lockedAt.jet && climb.said >= 0 && climb.scene === "hub" && fall.scene === "hub" && !fall.transitioning && fall.ooga === "portlandhodl" && fall.fell > 2
-      && locked.scene === "hub" && !locked.transitioning && locked.sealed === 1, JSON.stringify({ lockedAt, climb, fall, locked }));
+      && second.minAlong < 0 && second.axisAtCross !== null && second.axisAtCross <= second.radius && locked.scene === "hub" && !locked.transitioning && locked.sealed === 1, JSON.stringify({ lockedAt, climb, fall, second, locked }));
   // (c) The address's place alone, still locked: the room's own front door.
   await b.evaluate(`__ooga.go("poker", "cold-storage")`);
   const front = await b.evaluate(arrive);
@@ -28972,9 +29046,10 @@ const secretColdStorage = { name: "secret cold storage way", why: "rule: the por
   try {
     const openAt = await b.evaluate(under);
     await space(true);
-    caught = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player, p = a.root.position; B.advance(0.5, 1 / 60); const x = p.x, y = p.y, z = p.z; B.advance(1, 1 / 60); return { scene: B.scene, drift: +Math.hypot(p.x - x, p.y - y, p.z - z).toFixed(4) }; })()`);
+    try {
+      caught = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player, p = a.root.position; B.advance(0.5, 1 / 60); const x = p.x, y = p.y, z = p.z; B.advance(1, 1 / 60); return { scene: B.scene, drift: +Math.hypot(p.x - x, p.y - y, p.z - z).toFixed(4) }; })()`);
+    } finally { await space(false); }
     caught.open = openAt.open; caught.jet = openAt.jet;
-    await space(false);
     const before = await toasts(FAILED);
     fresh = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player; B.advance(14, 1 / 15); const f0 = a.root.position.y - a.baseY; B.advance(0.5, 1 / 60); return { scene: B.scene, transitioning: B.transitioning, ooga: a.traits.name, fell: +(f0 - (a.root.position.y - a.baseY)).toFixed(2) }; })()`);
     fresh.said = (await toasts(FAILED)) - before;
@@ -28990,8 +29065,8 @@ const secretColdStorage = { name: "secret cold storage way", why: "rule: the por
     if (lap) await tourGo(b, "hub");
     const at = await b.evaluate(under);
     await space(true);
-    const flight = await b.evaluate(flyIn);
-    await space(false);
+    let flight;
+    try { flight = await b.evaluate(flyIn); } finally { await space(false); }
     visits.push({ at, flight, there: await b.evaluate(arrive) });
   }
   record("secret cold storage way: once open, flying into the ring takes the same Ooga into Cold Storage, standing at the tube and facing the room, and does it again after a trip back to the island",
