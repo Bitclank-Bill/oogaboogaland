@@ -54,7 +54,8 @@ only the matching background layer expands to fill the screen.
   right side to a dock extending to the bottom safe margin.
 - **Seats:** the visitor stays at the bottom. Horizontal opaque plaques match
   the portrait's height. Empty seats show a centered plus, with accessible
-  seating labels. Long names truncate visually and remain available in the
+  seating labels. Landscape phones use a smaller 32px vacancy circle and 14px
+  plus while retaining the full tap target. Long names truncate visually and remain available in the
   seat's accessible name, tooltip and details dialog. The dealer button follows
   its real seat; there is no fixed gorilla dealer in the 2D panel.
 - **Cards:** hole cards tuck above and behind each plaque during play. Revealed
