@@ -38316,6 +38316,7 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
 // corner, the dealer and blind chips from the deal on, the private hand and the action dock) is read at every state
 // against its first reading at that size. The opponents are acted for here, before any frame lets them choose, so the
 // hand always holds a fold, an all in on the river and a showdown.
+const POKER_LONG_NAMES = ["Maximiliana Wolfgang Worthington", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Bartholomew Fitzgerald-Ashcombes"];
 const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a screen size no core part of the table panel moves or resizes through a whole hand (waiting, the deal, each street, a fold, an all in, showdown, the result, the countdown, a notice, paused, the Emote button, a stopped and a reconnecting connection), so nothing jumps under a player's eye or finger", run: async b => {
   await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go')?.click()`);
   const T = 3;
@@ -38325,8 +38326,13 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     for (const p of t.snapshot().seats) if (p) t.leave(p.id);
     B.advance(0.9, 1 / 30);
     P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); document.querySelector('[data-poker-action="bots"]').click(); B.advance(1 / 30, 1 / 30);
-    const s = t.snapshot(); return { playing: t.playing, seated: s.seats.filter(Boolean).length, hero: s.seats.some(p => p?.id === "local-player"), view: !document.querySelector('[data-poker="focus"]').hidden }; })()`);
-  if (ready.playing || ready.seated !== 4 || !ready.hero || !ready.view) throw new Error("poker: table four did not seat the visitor and three bots for the steady panel check " + JSON.stringify(ready));
+    // The bots take the longest names a seat holds (32 characters), one with no break in it, so every label, plaque and
+    // result names them at full length.
+    const LONG = ${JSON.stringify(POKER_LONG_NAMES)};
+    t.snapshot().seats.forEach((p, j) => { if (p?.bot) { const name = LONG.shift(); t.leave(p.id); t.join(p.id, name, true, j); } });
+    P.select(${T}); B.advance(1 / 30, 1 / 30);
+    const s = t.snapshot(); return { playing: t.playing, seated: s.seats.filter(Boolean).length, hero: s.seats.some(p => p?.id === "local-player"), view: !document.querySelector('[data-poker="focus"]').hidden, long: s.seats.filter(p => p?.bot && p.name.length === 32).length }; })()`);
+  if (ready.playing || ready.seated !== 4 || !ready.hero || !ready.view || ready.long !== 3) throw new Error("poker: table four did not seat the visitor and three bots for the steady panel check " + JSON.stringify(ready));
   const hand = `(() => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, N = BL.net, T = ${T}, t = P.session.tables[T], HERO = "local-player";
     const el = document.getElementById("poker"), panel = el.querySelector('[data-poker="focus"]'), q = sel => el.querySelector(sel);
@@ -38344,6 +38350,9 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       put("status strip", q(".poker-status-strip")); put("countdown", q('[data-poker="countdown"]'));
       put("hand", q(".poker-hand")); q(".poker-hand").querySelectorAll(".poker-card").forEach((n, i) => put("hand card " + (i + 1), n));
       put("dock", q(".poker-dock")); put("private hand", q(".poker-private"));
+      // The decision column's rows: the turn line, the help's slot and the action row (the betting buttons or the table
+      // setup, whichever shows; the other has no box).
+      put("turn", q('[data-poker="turn"]')); put("turn help", q('[data-poker="turn-help"]')); put("actions", q('[data-poker="controls"]')); put("setup", q(".poker-setup"));
       for (const j of seatsAt) {
         const s = seatNodes[j], k = "seat " + (j + 1);
         put(k, s.querySelector(".poker-seat-button")); put(k + " cards", s.querySelector(".poker-seat-cards")); put(k + " clock", s.querySelector(".poker-seat-clock"));
@@ -38352,11 +38361,13 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       }
       return out;
     };
-    const base = {}, chips = {}, moved = [], seen = new Set();
+    const base = {}, chips = {}, moved = [], seen = new Set(), zoomMoved = [];
     const look = (label, dealt) => {
       const now = parts(dealt);
       for (const k in now) {
         const ref = k.endsWith(" chip") ? chips : base;
+        // The action row's two occupants take turns: each is held to its own first reading while it shows.
+        if ((k === "actions" || k === "setup") && !now[k]) continue;
         if (!(k in ref)) { ref[k] = now[k]; continue; }
         const a = ref[k], c = now[k], same = a === c || !!a && !!c && a.every((v, i) => Math.abs(v - c[i]) <= 1);
         // Each part that moves is named once, at the first state it moved in, so one part cannot crowd out another.
@@ -38412,13 +38423,45 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       turn.textContent = "Connection stopped"; help.textContent = "Reconnect to recover your seat on this device."; look("stopped", true);
       el.dataset.connection = "reconnecting"; conn.textContent = "Reconnecting · waiting for table"; rec.hidden = true; cd.textContent = "Table timer · 1:30";
       turn.textContent = "Reconnecting to your table…"; help.textContent = "Your next action unlocks when the table confirms this one."; look("reconnecting", true);
+      el.dataset.connection = was.connection; conn.textContent = was.conn; cd.textContent = was.cd; cd.classList.toggle("idle", was.idle); help.textContent = was.help;
+      // Another player's turn, as the panel words it, for each long name, then with the text enlarged to twice its size.
+      for (const p of t.snapshot().seats) if (p?.bot) { turn.textContent = p.name + " to act"; look("long name " + p.name, true); }
+      // With the turn line's text at twice its size its reserved room grows with it, so those rows are held to each other.
+      turn.style.fontSize = "200%"; const rows = () => JSON.stringify(['[data-poker="turn"]', '[data-poker="turn-help"]', ".poker-dock"].map(sel => box(q(sel))));
+      turn.textContent = "Your turn · check for free or bet"; const zoomBase = rows();
+      for (const p of t.snapshot().seats) if (p?.bot) { turn.textContent = p.name + " to act"; const now = rows(); if (now !== zoomBase) zoomMoved.push({ name: p.name, was: zoomBase, now }); }
+      seen.add("long");
     } finally {
+      turn.style.fontSize = "";
       el.dataset.connection = was.connection; conn.textContent = was.conn; rec.hidden = true; cd.textContent = was.cd; cd.classList.toggle("idle", was.idle); turn.textContent = was.turn; help.textContent = was.help;
     }
-    const need = ["waiting", "deal", "preflop", "flop", "turn", "river", "notice", "result", "countdown", "paused", "emote", "stopped", "reconnecting"];
-    return { moved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, parts: Object.keys(base).length + Object.keys(chips).length };
+    const need = ["waiting", "deal", "preflop", "flop", "turn", "river", "notice", "result", "countdown", "paused", "emote", "stopped", "reconnecting", "long"];
+    return { moved, zoomMoved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, parts: Object.keys(base).length + Object.keys(chips).length };
   })()`;
-  const sizes = [{ name: "a phone upright", w: 390, h: 844, mobile: true }, { name: "a phone on its side", w: 844, h: 390, mobile: true }, { name: "desktop", w: 1440, h: 900, mobile: false }, { name: "a short desktop", w: 1024, h: 700, mobile: false }];
+  // A long result, written by the panel's own formatter: every one of nine seats paid from a main pot and two side pots,
+  // each under a 32-character name. It must stay inside the felt's centre, uncovered, scroll by the device's own input
+  // to its last line, and leave the dock's rows where they were, at normal size and with its text at twice the size.
+  const result = (mode, zoom) => `(() => {
+    const el = document.getElementById("poker"), r = el.querySelector('[data-poker="result"]'), c = el.querySelector(".poker-center");
+    const rows = () => ['[data-poker="turn"]', '[data-poker="turn-help"]', '[data-poker="controls"]', ".poker-setup", ".poker-dock"].map(sel => { const n = el.querySelector(sel); if (!n || !n.getClientRects().length) return null; const b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); });
+    // Practice is paused while the result is read, or the other tables' play would have the panel rewrite it meanwhile.
+    const P = BL.scenes.poker.debug.poker;
+    if (${JSON.stringify(mode)} === "write") {
+      if (!P.session.paused) P.action("pause");
+      const before = rows(), LONG = ${JSON.stringify(POKER_LONG_NAMES)}, names = [], seats = [], awards = [];
+      for (let i = 0; i < 9; i++) { names.push((LONG[i % 3] + i).slice(-32)); seats.push({ name: names[i], cards: [] }); awards.push(1000 + i * 37); }
+      const text = BL.pokerHud.resultText({ seats, board: [], result: { revealed: false, names, awards, pots: [{ refund: false, winners: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { refund: false, winners: [3, 4, 5] }, { refund: true, winners: [8] }] } });
+      r.hidden = false; r.textContent = text; r.style.fontSize = ${zoom ? '"200%"' : '""'}; r.scrollTop = 0;
+      const b = r.getBoundingClientRect(), cb = c.getBoundingClientRect(), x = b.left + b.width / 2;
+      const covered = [b.top + 3, b.top + b.height / 2, b.bottom - 3].filter(y => { const hit = document.elementFromPoint(x, y); return !hit || !r.contains(hit); }).length;
+      const after = rows();
+      return { text: text.length, inside: b.top >= cb.top - 1 && b.bottom <= cb.bottom + 1 && b.left >= cb.left - 1 && b.right <= cb.right + 1, covered, scrolls: r.scrollHeight > r.clientHeight + 4, still: JSON.stringify(before) === JSON.stringify(after), x: Math.round(x), y: Math.round(b.top + b.height / 2), top: Math.round(b.top), bottom: Math.round(b.bottom), box: [b.top, b.bottom, cb.top, cb.bottom].map(Math.round) };
+    }
+    const end = r.scrollHeight - r.clientHeight, read = { scrolled: r.scrollTop, end, mine: r.textContent.includes(${JSON.stringify(POKER_LONG_NAMES[0].slice(-10))}) && r.getClientRects().length > 0, hidden: r.hidden, focus: el.querySelector('[data-poker="focus"]').hidden, scene: document.body.dataset.activeScene };
+    r.style.fontSize = ""; r.scrollTop = 0; if (P.session.paused) P.action("pause"); P.select(${T});
+    return read;
+  })()`;
+  const sizes = [{ name: "a phone upright", w: 390, h: 844, mobile: true }, { name: "a phone on its side", w: 844, h: 390, mobile: true }, { name: "desktop", w: 1440, h: 900, mobile: false }, { name: "a short desktop", w: 1024, h: 700, mobile: false }, { name: "a narrow desktop", w: 721, h: 800, mobile: false }];
   try {
     for (const size of sizes) {
       await b.send("Emulation.setTouchEmulationEnabled", size.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
@@ -38426,7 +38469,21 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
       const r = await b.evaluate(hand);
       record(`rule: the Ember Den's table panel holds still through a whole hand on ${size.name} (${size.w}×${size.h}): no core part moves or resizes`,
-        !r.moved.length && !r.missing.length && r.folds >= 2 && r.shoved && /^Next hand in \d+s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
+        !r.moved.length && !r.zoomMoved.length && !r.missing.length && r.folds >= 2 && r.shoved && /^Next hand in \d+s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
+      for (const zoom of [false, true]) {
+        const w = await b.evaluate(result("write", zoom));
+        // The device's own scrolling over the result: a finger's drag upward on a phone, the mouse wheel on a desktop.
+        if (size.mobile) {
+          const from = { x: w.x, y: w.bottom - 3 }, to = { x: w.x, y: w.top - 40 };
+          await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+          for (let i = 1; i <= 6; i++) await b.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: w.x, y: from.y + (to.y - from.y) * i / 6 }] });
+          await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } else await b.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: w.x, y: w.y, deltaX: 0, deltaY: 400 });
+        await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,150))))");
+        const s = await b.evaluate(result("read", zoom));
+        record(`rule: a long nine-seat split result on ${size.name} (${size.w}×${size.h})${zoom ? " with its text at 200%" : ""} stays inside the felt's centre, uncovered, scrolls by ${size.mobile ? "touch" : "wheel"}, and moves none of the dock's rows`,
+          w.inside && !w.covered && w.scrolls && w.still && s.mine && s.scrolled > 0, JSON.stringify({ w, s }));
+      }
     }
   } finally {
     await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
