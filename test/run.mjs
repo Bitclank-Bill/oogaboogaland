@@ -10558,6 +10558,14 @@ const gameRulesChecks = async () => {
     record("cold storage lock: shut on a fresh game, the lounge key, 20 visits or a malformed save; open after the founder's pass, a qualifying pot or 21 visits",
       r.fresh === false && r.pass === true && r.pot === true && r.visits === true && r.twenty === false && r.lounge === false && r.malformed === false, JSON.stringify(r));
   }
+  {
+    // rule: the frozen coin's hash is the SHA-256 of the word carved on the Satoshi plinth, so the word opens it.
+    // poker-ice.js needs the room's atlas to load, so its two constants are read from the source.
+    const src = readFileSync(new URL("../src/js/poker-ice.js", import.meta.url), "utf8");
+    const word = /PREIMAGE = "([^"]+)"/.exec(src)?.[1], hash = /HASH = "([0-9a-f]{64})"/.exec(src)?.[1];
+    record("cold storage coin: the lock's hash is the SHA-256 of the preimage carved on the Satoshi plinth",
+      !!word && !!hash && createHash("sha256").update(word).digest("hex") === hash, JSON.stringify({ word, hash }));
+  }
 };
 // Ooga Raid's save rules, through the game module as a page loads it (the record, the loop flag, the cap, and
 // Shaman's Secrets settling no best and paying nothing).
