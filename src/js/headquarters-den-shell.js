@@ -308,12 +308,14 @@
     // twelve rounded ribs round a cream boss, lit from its middle and shaded to its rim; the panel behind darkens
     // toward the beams, and the lantern warms the bays round it.
     const cx = 2.4 + dw, cz = 2.4;
-    const ceilingGeometry = (() => {
+    const ceilingGeometry = yield* (function* () {
       const w = Math.round(2 * cx * CEIL_PX), h = Math.round(2 * cz * CEIL_PX), canvas = canvasOf(w, h), ctx = canvas.getContext("2d");
       const image = ctx.createImageData(w, h), ink = (hex) => hexToRgb(hex);
       const C = { dark: ink(CORAL_DARK), base: ink(CORAL), light: ink(CORAL_LIGHT), shadow: ink(CORAL_SHADOW), boss: ink("#f0d9a8"), gold: ink("#e8b04a") };
       const bw = w / 6, bh = h / 6, R = Math.min(bw, bh) * 0.42;
+      // Every pixel is worked out on its own: a row at a time between pauses.
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (x === 0 && y) yield* pause(slice);
         const bx = (x % bw) - bw / 2 + 0.5, by = (y % bh) - bh / 2 + 0.5;
         const d = Math.hypot(bx, by), a = Math.atan2(by, bx), edge = R * (0.86 + 0.14 * Math.abs(Math.cos(6 * a)));
         let c = C.dark, light = 0.72 + 0.28 * Math.min(1, (Math.min(bw / 2 - Math.abs(bx), bh / 2 - Math.abs(by))) / (bw * 0.16));
