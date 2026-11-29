@@ -52334,6 +52334,35 @@ const pokerDealChecks = (BL) => {
     record("poker deal (#955): every hole card and board card dealt lands exactly where the felt's card is drawn, at its resting angle, with no pop",
       worst.landed >= 8 && worst.hole < 0.002 && worst.board < 0.002 && worst.yaw < 0.01 && seen.size >= 8 && !!w2.result && d2.ready,
       JSON.stringify({ worst, seen: seen.size, result: !!w2.result, seconds: steps / 240 }));
+    // Regression (#973 review): each queued hand keeps its own faces. A practice hand N is played to a contested
+    // showdown in one snapshot; while its hold is still playing (its collect and shuffle queued), one snapshot of hand
+    // N+1 already at its showdown arrives, as after a reconnect. N's board must keep N's faces until it is collected,
+    // and N+1's board cards and revealed hands must land as N+1's own faces, never N's and never backs.
+    {
+      const t4 = room.tables[4], d4 = t4.deal, g4 = R.create(), back = P.geometry().back;
+      for (const j of [1, 4, 7]) g4.join("r" + j, "R" + j, true, j);
+      const playOut = () => { while (g4.playing) { const st = g4.snapshot(), id = st.seats[st.turn].id, l = g4.snapshot(id).legal; g4.act(id, l.check ? "check" : "call"); } return g4.snapshot(); };
+      let w4 = g4.snapshot(); d4.sync(w4, null, false);
+      g4.start(); let s4 = g4.snapshot(); d4.sync(s4, w4, false); w4 = s4;
+      s4 = playOut(); d4.sync(s4, w4, false); w4 = s4;
+      const boardN = s4.board.slice();
+      for (let f = 0; f < 60 * 30 && d4.events()[0]?.kind !== K.HOLD; f++) d4.update(1 / 60, false);
+      d4.update(1 / 60, false);
+      g4.start(); const s5 = playOut(); d4.sync(s5, w4, false);
+      const keptN = boardN.every((c, k) => t4.board[k].visible && t4.board[k].geometry === P.card(c));
+      let cleared = false, boardSeen = 0, boardBad = 0, faceSeen = 0, faceBad = 0, f = 0;
+      const vis = [false, false, false, false, false];
+      for (; f < 60 * 40 && !(cleared && d4.ready); f++) {
+        d4.update(1 / 60, false);
+        if (!cleared && t4.board.every(b => !b.visible) && t4.backs.every(gr => !gr.visible)) cleared = true;
+        if (!cleared) continue;
+        t4.board.forEach((b, k) => { if (b.visible && !vis[k]) { boardSeen++; if (b.geometry !== P.card(s5.board[k])) boardBad++; } vis[k] = b.visible; });
+        t4.backs.forEach((gr, j) => gr.children.forEach((c, k) => { if (gr.visible && c.visible && c.geometry !== back) { faceSeen++; if (c.geometry !== P.card(s5.seats[j].cards[k])) faceBad++; } }));
+      }
+      record("poker deal (#955): a snapshot of the next hand past its flop arriving while the last hand's collect is queued leaves the last board's faces alone, and the next hand's board and revealed hands land as its own faces",
+        keptN && s5.result?.revealed && boardSeen === 5 && boardBad === 0 && faceSeen > 0 && faceBad === 0 && d4.ready,
+        JSON.stringify({ keptN, revealed: s5.result?.revealed, boardSeen, boardBad, faceSeen, faceBad, ready: d4.ready, seconds: f / 60 }));
+    }
     // The dealer at full size leans over its rail, its belly clear of the rail's outer edge and its feet on the floor, the
     // deck in its left hand wholly over its zone of the felt, the fist under the deck's near edge, and the right fist
     // resting on the rail (the new body's clock run by hand, so its arms settle as they do over a second of frames).
@@ -52363,7 +52392,7 @@ const pokerDealChecks = (BL) => {
   {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
-    own.window.BL.pokerRules = { SEATS: R.SEATS };
+    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY };
     own.PM = {}; for (const k of ["ZONES", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
