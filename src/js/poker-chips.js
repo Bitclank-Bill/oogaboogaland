@@ -21,9 +21,9 @@
   // A chip is CHIP_R round and CHIP_H thick (the room's chip at CARD_K). Every chip lies GAP over whatever it rests on
   // (the felt, or the chip under it), so no two faces share a plane and nothing flickers (#956).
   const CHIP_R = P.CHIP_R, CHIP_H = 0.055 * P.CARD_K, GAP = 0.0008, FELT = P.FELT_Y + 0.0015, STEP = CHIP_H + GAP;
-  // The edge spots stand SPOT_OUT proud of the rim and SPOT_D deep, so a chip drawn is OUTER_R round: neighbouring
-  // columns stand 2 * OUTER_R apart, touching, spot to spot, whichever way they are turned, and never into each other.
-  const SPOT_OUT = 0.0012, SPOT_D = 0.003, OUTER_R = CHIP_R + SPOT_OUT + SPOT_D / 2;
+  // The edge spots are SPOT_D deep and set into the rim, their outer corners at CHIP_R, so a chip drawn is CHIP_R round
+  // and columns ZONES.styles stands 2 * CHIP_R apart touch, whichever way they are turned, and never cut into each other.
+  const SPOT_D = 0.003;
   const SEATS = R.SEATS, POTS = SEATS - 1, BET = SEATS, POT = SEATS * 2, BUCKETS = POT + POTS;
   // Up to TOTAL (nine buy-ins) stacks and pots look generous (`spread`: a few of each colour, the rest in the top
   // chip); a bet is the fewest chips (`greedy`). Past TOTAL a table goes `dense` (every bucket the fewest chips), which
@@ -58,35 +58,35 @@
   if (MAX_TOTAL < R.TABLE_MAX) throw new Error("Poker chips: the pool must hold a table's most chips");
   const compose = (b, v, dense, out) => (b >= BET && b < POT || dense ? greedy : spread)(v, out);
 
-  // Stacking styles (pokerRules.STYLES of them, #957), every column of one colour, each touching its neighbours (2 *
-  // OUTER_R apart) and the group centred in the seat's stack zone (u along the rail, v toward the middle):
-  // Five stacks (1, 5 and 25 in the row nearest the player, 100 and 500 in the row toward the middle, nested in its
-  // gaps), Two towers (1 under 5, and 25 under 100 under 500, side by side) and One tower (every colour, the lowest at
-  // the bottom). COLUMN[style][d] is colour d's column, TOWER[style][d] the column's lower colours under it.
-  const STYLE_NAMES = Object.freeze(["Five stacks", "Two towers", "One tower"]);
-  if (STYLE_NAMES.length !== R.STYLES) throw new Error("Every stacking style needs a name");
-  const Z = P.ZONES, OD = 2 * OUTER_R, ROW = Math.sqrt(3) * OUTER_R;
-  const COLUMN = Object.freeze([
-    [[-OD, -ROW / 2], [0, -ROW / 2], [OD, -ROW / 2], [-OUTER_R, ROW / 2], [OUTER_R, ROW / 2]],
-    [[-OUTER_R, 0], [-OUTER_R, 0], [OUTER_R, 0], [OUTER_R, 0], [OUTER_R, 0]],
-    [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
-  ].map(style => Object.freeze(style.map(at => Object.freeze(at)))));
-  const TOWER = Object.freeze([
-    [[], [], [], [], []], [[], [0], [], [2], [2, 3]], [[], [0], [0, 1], [0, 1, 2], [0, 1, 2, 3]]
-  ].map(style => Object.freeze(style.map(below => Object.freeze(below)))));
-  // Each style's footprint, half its width along the rail and half its depth: what a seat's stack zone must hold.
-  const FOOTPRINTS = Object.freeze([[3 * OUTER_R, OUTER_R + ROW / 2], [OD, OUTER_R], [OUTER_R, OUTER_R]].map(([hw, hd]) => Object.freeze({ hw, hd })));
+  // Stacking styles (pokerRules.STYLES of them, #957), laid out by pokerModels.ZONES.styles, by key in style order:
+  // Five stacks (`rows`), Two towers (`towers`) and One tower (`tower`). Each colour stands in one column of its style
+  // at the column's place in the seat's stack zone (u along the side axis, v toward the middle), over the lower colours
+  // sharing it. COLUMN[style][d] is colour d's place, TOWER[style][d] the colours under it in its column.
+  const STYLE_KEYS = Object.freeze(["rows", "towers", "tower"]), STYLE_NAMES = Object.freeze(["Five stacks", "Two towers", "One tower"]);
+  if (STYLE_KEYS.length !== R.STYLES || STYLE_NAMES.length !== R.STYLES) throw new Error("Every stacking style needs a name and a layout");
+  const Z = P.ZONES, COLUMN = [], TOWER = [];
+  for (const key of STYLE_KEYS) {
+    const at = new Array(N).fill(null), under = new Array(N).fill(null);
+    for (const col of Z.styles[key].columns) col.values.forEach((value, k) => {
+      const d = DENOMS.indexOf(value);
+      if (d < 0 || at[d]) throw new Error("Poker chips: style " + key + " places " + value + " twice or not as a chip");
+      at[d] = Object.freeze([col.side, col.fwd]); under[d] = Object.freeze(col.values.slice(0, k).map(v => DENOMS.indexOf(v)));
+    });
+    if (at.some(p => !p)) throw new Error("Poker chips: style " + key + " leaves a colour out");
+    COLUMN.push(Object.freeze(at)); TOWER.push(Object.freeze(under));
+  }
 
   // Chip geometry: one cached mesh per colour, so each colour is one draw call. Built at room size; lite (Canvas 2D)
   // drops the spots and uses fewer sides.
   const geometry = M.cached(() => {
     const make = lite => DENOMS.map((_, d) => {
       const segments = lite ? 10 : 20, r = CHIP_R, h = CHIP_H, inR = r * 0.62, lip = h * 0.06;
-      const parts = [M.lathe({ segments, profile: [[0, 0], [r, 0], [r, h], [inR, h]], color: COLORS[d] }),
-        M.lathe({ segments, profile: [[inR, h], [inR, h + lip], [0, h + lip]], color: INLAY[d] })];
+      // The inlay stands lip proud of the body but within CHIP_H, so a chip GAP over it never cuts into it.
+      const parts = [M.lathe({ segments, profile: [[0, 0], [r, 0], [r, h - lip], [inR, h - lip]], color: COLORS[d] }),
+        M.lathe({ segments, profile: [[inR, h - lip], [inR, h], [0, h]], color: INLAY[d] })];
       if (!lite) for (let k = 0; k < 6; k++) {
         const a = k / 6 * Math.PI * 2;
-        parts.push(M.turnedY(M.box({ w: r * 0.26, h: h * 0.8, d: SPOT_D, color: SPOTS[d], offset: { x: 0, y: h * 0.5, z: r + SPOT_OUT } }), a));
+        parts.push(M.turnedY(M.box({ w: r * 0.26, h: h * 0.8, d: SPOT_D, color: SPOTS[d], offset: { x: 0, y: h * 0.5, z: r * Math.sqrt(1 - 0.13 * 0.13) - SPOT_D / 2 } }), a));
       }
       const geo = M.merge(...parts); geo.castShadow = false;
       return geo;
@@ -564,6 +564,6 @@
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
   };
-  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, OUTER_R, FOOTPRINTS, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, SPREAD_LOW, GREEDY_LOW, STYLE_NAMES,
+  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, SPREAD_LOW, GREEDY_LOW, STYLE_NAMES, STYLE_KEYS,
     spread, greedy, compose, targets, settleInto, geometry, create });
 })();
