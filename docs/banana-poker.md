@@ -454,6 +454,11 @@ ends, traditional numbered pip layouts, original double-ended Jack/Queen/King
 portraits and identical navy-and-gold banana backs. `poker-cards.js` supplies
 one cached vector design to both the tabletop meshes and inline HUD SVGs.
 There are no card textures, remote fonts, external images or extra requests.
+The print stands on the paper in at most seven layers, 0.585 mm apart at the
+tables' scale (a shape over one of another colour takes the next layer up), and
+a table past 26 m from the eye draws its cards taller, so the depth buffer keeps
+every layer apart from anywhere in the hall; on Canvas 2D each card sorts as one
+stack in layer order, a card lying on its pair after it.
 Only public community cards use face-up meshes; private tabletop cards remain
 backs. The hand display has larger cards and accessible full card names.
 
