@@ -242,11 +242,13 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-seat-cards .poker-card[data-face]::after { display:none; }
  #poker:not([data-chair-view]) .poker-card[data-red="true"]::before,#poker:not([data-chair-view]) .poker-card[data-red="true"]::after { color:#b72e3c; }
 }
-/* Opponents' compact bets overlay the exposed middle of their card pair.
-   The local player's bet clears the top of their cards so their indices stay legible. */
+/* Compact bets overlay their owner's card pair. The local hand exposes enough
+   blank paper below its indices to hold the bet without covering either card. */
 @media (max-width:1050px), (max-height:520px) and (orientation:landscape) {
  #poker:not([data-chair-view]) .poker-seat[data-position] .poker-bet { left:50%;right:auto;top:auto;bottom:calc(100% + var(--card-w) * .7 - var(--card-tuck) * .5);transform:translate(-50%,50%);z-index:5;background:var(--pk-deep);border:1px solid var(--pk-line);pointer-events:none; }
- #poker:not([data-chair-view]) .poker-seat.yours[data-position] .poker-bet { bottom:calc(100% + var(--card-w) * 1.4 - var(--card-tuck) + 4px);transform:translateX(-50%); }
+ #poker:not([data-chair-view]) .poker-seat.yours { --card-tuck:12px; }
+ #poker:not([data-chair-view]) .poker-seat.yours .poker-seat-cards { bottom:calc(100% - var(--card-tuck)); }
+ #poker:not([data-chair-view]) .poker-seat.yours[data-position] .poker-bet { bottom:calc(100% + 3px);transform:translateX(-50%); }
 }
 @media (prefers-reduced-motion:reduce) {
  #poker:not([data-chair-view]) .poker-card { transition:none; }
