@@ -371,11 +371,15 @@
   // The veils' outfits made ready a few seconds after the first gorilla that crosses one is dressed, a piece a slice
   // (BL.buildTasks), so the first to walk into the lab or the office does not stall a frame fitting them.
   let warmed = false;
-  const warm = () => { if (warmed || !BL.buildTasks || typeof setTimeout === "undefined") return; warmed = true;
-    const steps = function* () { const pause = BL.buildTasks.pause, slice = { until: 0, budget: 8, work: 0 };
+  const warmSteps = function* (slice) { const pause = BL.buildTasks ? BL.buildTasks.pause : function* () {};
       for (const make of [() => surface("ape"), visor, () => wrap("ape", zipper(), { drape: false, edge: FINE }), () => wrap("ape", labKit(), LABKIT),
         ...SUITS.flatMap((P, k) => [() => wrap("ape", front(k), { edge: FINE }), () => wrap("ape", tie(k), { edge: FINE })])]) { make(); yield* pause(slice); } };
-    setTimeout(() => BL.buildTasks.run(steps(), null).catch(() => {}), 6000); };
+  const warm = () => { if (warmed || !BL.buildTasks || typeof setTimeout === "undefined") return; warmed = true;
+    setTimeout(() => BL.buildTasks.run(warmSteps({ until: 0, budget: 8, work: 0 }), null).catch(() => {}), 6000); };
+  // The same, at once (the body's prepareNow, for the suite's warm-ups), and as a build's steps a piece a slice (the
+  // hub's, behind its curtain: each piece runs longer than a frame, so it is never fitted between frames).
+  const prepareNow = () => { warmed = true; for (const _ of warmSteps(null)); };
+  const prepareSteps = function* (slice) { warmed = true; yield* warmSteps(slice); };
   // How far either side of a veil's plane a body reaches (m): at a run its arms 1.64 ahead of its root, its legs 0.44
   // behind, with a margin.
   const STRADDLE = 1.8;
@@ -481,5 +485,5 @@
   const box = (form, bone) => boundsOf(ref(form)[bone].geometry);
   // An unclipped look's rig with its pieces on, off any body (the suite's reflection check).
   const look = (key, outlines) => { const r = rig(key, outlines, () => null); dressUp(r, () => null); return r; };
-  BL.clankerDress = { attach, look, print, FACE, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
+  BL.clankerDress = { attach, look, print, prepareNow, prepareSteps, FACE, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
 })();

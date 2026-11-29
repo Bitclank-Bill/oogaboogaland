@@ -11684,7 +11684,11 @@
     if (BL.scenes.bifrost) yield* BL.bifrostIsle.prepareSteps();
     // The gorillas' new body (clanker-body.js): its parts and first torso weld, a slice at a time, so making the companions
     // builds only nodes; the other welds and the glyph form follow once the island is playable.
-    if (BL.clankerBody && BL.clankerBody.on) yield* BL.clankerModel.prepareSteps("ape", slice, true);
+    // (and the code form's parts and first weld too, whose single steps run longer than a frame: built here, behind the
+    // curtain, the rest of both forms' welds then make ready in idle time in short slices)
+    if (BL.clankerBody && BL.clankerBody.on) { yield* BL.clankerModel.prepareSteps("ape", slice, true); yield* BL.clankerModel.prepareSteps("code", slice, true);
+      // (and the lab's and B.C.A.'s outfit pieces, fitted as gorillas cross their veils: each longer than a frame)
+      if (BL.clankerDress) yield* BL.clankerDress.prepareSteps(slice); }
     // Repo Island's rock, then its walked shells' collision trees, a task each.
     yield* BL.repoIslandModels.rockSteps.steps(slice);
     for (const geometry of [BL.repoIslandModels.rockSteps().soil, BL.repoIslandModels.bridge().stone]) {

@@ -174,9 +174,20 @@
   // The rest of the fur form's torso welds, then the glyph form, made ready in slices a few seconds after the first body
   // shows (the sleep beam and the ghost hunt show the glyph form), so their first use does not stall a frame building them.
   let glyphs = false;
-  const prepareGlyphs = () => { if (glyphs || !BL.buildTasks || typeof setTimeout === "undefined") return; glyphs = true;
-    const M = BL.clankerModel, steps = function* () { const slice = { until: 0, budget: 8, work: 0 }; yield* M.prepareSteps("ape", slice); yield* M.prepareSteps("code", slice); };
-    setTimeout(() => { if (!M.ready("ape") || !M.ready("code")) BL.buildTasks.run(steps(), null).catch(() => {}); }, 5000); };
+  const glyphSteps = function* (slice) { const M = BL.clankerModel; yield* M.prepareSteps("ape", slice); yield* M.prepareSteps("code", slice); };
+  // The rest of both forms' welds, in idle time alone: a step (the build pauses every millisecond or two) only while the
+  // frame has IDLE_MS of it left, so a frame is never held up by them; when the page is never idle, one step a second.
+  const IDLE_MS = 4;
+  const prepareGlyphs = () => { if (glyphs || typeof requestIdleCallback === "undefined") return; glyphs = true; const M = BL.clankerModel;
+    let steps = null; const slice = { until: 0, budget: 0, work: 0 };
+    const tick = (deadline) => { if (!steps) { if (M.ready("ape") && M.ready("code")) return; steps = glyphSteps(slice); }
+      if (deadline.didTimeout) { if (steps.next().done) return; }
+      else while (deadline.timeRemaining() > IDLE_MS) if (steps.next().done) return;
+      requestIdleCallback(tick, { timeout: 1000 }); };
+    setTimeout(() => requestIdleCallback(tick, { timeout: 1000 }), 5000); };
+  // Everything the bodies otherwise make ready in idle time (both forms' welds, the outfits' pieces), made now: for the
+  // suite's warm-ups, which then measure what a visit itself keeps.
+  const prepareNow = () => { glyphs = true; for (const _ of glyphSteps(null)); if (BL.clankerDress) BL.clankerDress.prepareNow(); };
   const attach = (d) => { const t0 = now(); prepareGlyphs();
     const { root: droot, hips: dhips, state, managed } = d;
     // The scene's root shares the driver root's transform objects, so whatever moves one moves the other.
@@ -392,7 +403,10 @@
       return out; };
     const liveGeometry = (set) => { if (dress) dress.liveGeometry(set); for (const f in rigs) { const r = rigs[f].r;
         (function w(n) { if (n.geometry) set.add(n.geometry); for (const c of n.children) w(c); })(r.root);
-        if (r.chestGeo) set.add(r.chestGeo); if (r.chestWeld) set.add(r.chestWeld); if (r.weldGeos) for (const g of r.weldGeos) if (g) set.add(g); } };
+        // (once its form's welds are all made, every weld step of its look, so what is kept does not depend on the stances it
+        // has happened to reach and none uploads mid-move; until then the ones it has, never making one here)
+        if (r.chestGeo) set.add(r.chestGeo); if (r.chestWeld) set.add(r.chestWeld);
+        if (r.weldGeos) { const all = BL.clankerModel.ready(f.split(":")[0].split("~")[0]); for (let k = 0; k < r.weldGeos.length; k++) { const g = all ? BL.clankerModel.weld(r, k) : r.weldGeos[k]; if (g) set.add(g); } } } };
     const dispose = () => { if (root.parent) removeChild(root.parent, root); root.beforeWorld = null; };
     // ---- What it wears (clanker-dress.js) ----
     // A look's rig: the plain form, or (with the dresser) the form in an outfit, or one side of a veil; the outfit's own
@@ -481,5 +495,5 @@
       for (let i = chain.length - 1; i >= 0; i--) qmul(out, out, local(chain[i])); return out; };
     for (const [, nn, lower] of LIMBS) { if (r[nn]) rest[nn] = world(r[nn]); if (lower && r[lower]) { rest[lower + "Local"] = local(r[lower]); rest[lower + "WorldInv"] = qinv([0, 0, 0, 1], world(r[lower])); } }
     return s.rest = rest; };
-  BL.clankerBody = { on, attach, K, stats: () => ({ time: { ...TIME }, forms: Object.fromEntries(Object.entries(samplers).map(([f, s]) => [f, { samples: s.cache.size, made: s.made }])) }) };
+  BL.clankerBody = { on, attach, K, prepareNow, stats: () => ({ time: { ...TIME }, forms: Object.fromEntries(Object.entries(samplers).map(([f, s]) => [f, { samples: s.cache.size, made: s.made, bytes: s.cache.size * s.size * 4 }])) }) };
 })();

@@ -13,7 +13,13 @@
   // colour there. The outlines are eased round each ring and along the body, and the ends closed by a ring drawn in
   // and a point; each facet is the mean colour of its corners' blocks, stepped by the limbs' fur variation.
   const TSIDES = 36;
-  const hexRgb = (h) => [1, 3, 5].map((n) => parseInt(h.slice(n, n + 2), 16));
+  // (each colour read once and kept, frozen so nothing changes a shared one: the welds read the same few hundred over and
+  // over, and parsing them again was a fifth of a weld's time)
+  const HEXRGB = new Map(), hexRgb = (h) => { let v = HEXRGB.get(h); if (!v) HEXRGB.set(h, v = Object.freeze([1, 3, 5].map((n) => parseInt(h.slice(n, n + 2), 16)))); return v; };
+  // A build that can pause: PAUSE hands back to the frame where its slice (BL.buildTasks) is spent, and drain runs one
+  // straight through (no slice), so the welds are made in slices in idle time and at once where one is needed now.
+  const PAUSE = function* (slice) { if (slice && BL.buildTasks) yield* BL.buildTasks.pause(slice); };
+  const drain = (g) => { let r = g.next(); while (!r.done) r = g.next(); return r.value; };
   // b107: the welded torso's back runs from the weld round to FRONTSN (the sine of the facet's angle toward the front);
   // past it the front is the pieces' own. backK eases the weld's colour changes out toward that line
   // (b109: standing, the pieces meet cleanly at the sides, so the weld's edge moves back as the pose rises, from FRONTSN on
@@ -55,7 +61,7 @@
       const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "#e4ffe0" : rainHex("#7dff66", "#3fb83a", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
       for (const pts of c) BL.heroBody.poly(g, pts, col, null, e); });
     g.characterPart = true; return src.frames[f] = g; };
-  const torsoShell = (P, form, pal, o, id, bellyTop = 0.7, join = null) => {
+  const torsoShellSteps = function* (P, form, pal, o, id, bellyTop = 0.7, join = null, slice = null) {
     const has = new Map(); let y0 = 1e9, y1 = -1e9;
     for (const [x, y, z, k] of P.cells) { has.set(x + "," + y + "," + z, k); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     const rows = [];
@@ -193,6 +199,7 @@
         const win = []; for (let d = -2; d <= 2; d++) win.push(src[Math.max(0, Math.min(rows.length - 1, k + d))][a]);
         win.sort((p, q) => lumOf(p) - lumOf(q)); rows[k].col[a] = win[2]; } }
     // (the rows handed out for the chest's edge and the join are taken here, after the belly's own top is filled and faded)
+    yield* PAUSE(slice);
     if (join === "rows") return rows;
     // b126: the neck dark: the chest's top NECKDARKROWS rows, on the back (and sides), shaded to the dark fur (palette 2)
     // toward the top, so the back of the neck runs dark into the head's dark base instead of silver
@@ -253,7 +260,9 @@
           const x = Math.max(0, Math.min(1, (b - t) / 0.3 + 0.5)), keep = x * x * (3 - 2 * x), w = (1 - keep) * lw;
           rows[k].col[a] = "#" + [0, 1, 2].map((m) => Math.round(v[m] + (dark[m] - v[m]) * w).toString(16).padStart(2, "0")).join(""); rows[k].glow[a] *= 1 - w * 0.7; } } }
     // (b110: join.probe hands back the finished rows, for the weld to find where the belly goes into the chest)
+    yield* PAUSE(slice);
     if (join && join.probe) return rows;
+    yield* PAUSE(slice);
     const geo = BL.models.geometry(), C = CELL;
     const pt = (r, a, y, k = 1) => { const th = ((a + 0.5) / TSIDES) * Math.PI * 2; return [(r.cx + Math.cos(th) * r.rad[a % TSIDES] * k + o[0]) * C, (y + o[1]) * C, (r.cz + Math.sin(th) * r.rad[a % TSIDES] * k + o[2]) * C]; };
     // (b107: mixed before use, so neighbouring rows and columns land apart: unmixed, the product hash came out in whole rows
@@ -365,7 +374,7 @@
       for (let k = 0; k < rows.length; k++) { const r = rows[k], c0 = r.col.slice(); for (let a = 0; a < TSIDES; a++) { const l = c0[(a + TSIDES - 1) % TSIDES], rr = c0[(a + 1) % TSIDES], ml = (lum(l) + lum(rr)) / 2;
         if (Math.min(lum(l), lum(rr)) < LL || lum(c0[a]) >= K * ml) continue; const up = rows[k + 1], dn = rows[k - 1]; if ((up && lum(up.col[a]) < LL) || (dn && lum(dn.col[a]) < LL)) continue;
         const x = hexRgb(l), y = hexRgb(rr); r.col[a] = "#" + [0, 1, 2].map((n) => Math.round((x[n] + y[n]) / 2).toString(16).padStart(2, "0")).join(""); } } }
-    for (let i = 0; i + 1 < rows.length; i++) { const A = rows[i], B = rows[i + 1], ya = A.y + 0.5, yb = B.y + 0.5;
+    for (let i = 0; i + 1 < rows.length; i++) { yield* PAUSE(slice); const A = rows[i], B = rows[i + 1], ya = A.y + 0.5, yb = B.y + 0.5;
       for (let a = 0; a < TSIDES; a++) { const n = (a + 1) % TSIDES, th = ((a + 1) / TSIDES) * Math.PI * 2;
         if (cutH) { const bel = id === "abdomen", lo = (c) => bel ? Math.min(ya, cutH[c]) : Math.max(ya, cutH[c]), hi = (c) => bel ? Math.min(yb, cutH[c]) : Math.max(yb, cutH[c]);
           if (!join.keepAll && (bel ? ya >= cutH[a] && ya >= cutH[n] : yb <= cutH[a] && yb <= cutH[n])) continue;
@@ -411,6 +420,7 @@
         facet([pt(r, a, inner ? yr : y, 0.6), pt(r, n, inner ? yr : y, 0.6), mid], [r.col[a], r.col[n]], [r.glow[a], r.glow[n]], [0, dir, 0], dir > 0 ? 902 : 903, a); } }
     return geo;
   };
+  const torsoShell = (P, form, pal, o, id, bellyTop, join) => drain(torsoShellSteps(P, form, pal, o, id, bellyTop, join, null));
   const JOINS = new Map();
   // b106: the chest and belly as one shell on all fours. The renderer has no skinning, so one mesh cannot bend across two
   // bones; but on all fours the waist's bend is fixed, so a single mesh is built for that pose in the belly's frame: the
@@ -418,7 +428,7 @@
   // and a sleeve between their open ends, each point running on a cubic curve that leaves each end along its own spine,
   // so the surface turns the bend in one piece. pose() shows it while t <= MERGET and the separate pieces otherwise.
   const MERGED = new Map();
-  const buildMerged = (r, form, tk) => {
+  const buildMergedSteps = function* (r, form, tk, slice = null) {
     // b110 (WELDSTEADY, on): every weld of the stand-up the same back and stomach: one belly shape (the all-fours one,
     // FOURTOP), one seam (the all-fours FRONTSN and ease), so the welds differ only by the pose; and their colours are
     // the first weld's, face for face (the same faces in the same order, since nothing but the pose changes)
@@ -428,6 +438,9 @@
     // (b114: how much of the all-fours belly a step has: all of it on all fours, none from FOURSPAN of the way up)
     const fourK = (() => { const x = Math.max(0, Math.min(1, tk / 0.45)); return 1 - x * x * (3 - 2 * x); })();
     const M = BL.math.mat4, pal = form === "code" ? { palette: CODE, emissive: GLOW } : { palette: APE }, G = 3.5, L1 = 9.509808250796338;
+    // (the builder posed again whenever the build resumes: a weld made at once for a body that needs it, in between,
+    // poses the same builder)
+    const posed = function* (g) { const v = yield* g; if (slice) { pose(r, tk); BL.scene.updateWorld(r.root); } return v; };
     pose(r, tk); BL.scene.updateWorld(r.root);
     const inv = M.invert(new Float32Array(16), r.abdomen.world), rel = (n) => M.multiply(new Float32Array(16), inv, n.world);
     const Mb = rel(tk < 0.35 ? r.abdomenFour : r.abdomenMesh), Mc = rel(r.chest), top = steady ? 0.7 + (0.7 - 0.7) * fourK : four ? 3 : 0.7;
@@ -441,7 +454,7 @@
     // b110: on the front the belly stops where it goes into the chest (searching up its column, in this pose), not at its
     // own top: standing, the all-fours belly's fuller top came out through the pecs. Every face is kept (keepAll), the
     // ones past a cut drawn flat on it, so each weld has the same faces and can take the first one's colours
-    if (steady) { const pr = torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }), cr = torsoShell(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true });
+    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
       const ob = OUT.abdomen.origin || [0, 0, 0], oc = OUT.chest.origin || [0, 0, 0], iC = M.invert(new Float32Array(16), Mc), C = CELL;
       const radAt = (rr, th) => { const u = (((th / (Math.PI * 2)) * TSIDES - 0.5) % TSIDES + TSIDES) % TSIDES, a = Math.floor(u), f = u - a; return rr.rad[a % TSIDES] * (1 - f) + rr.rad[(a + 1) % TSIDES] * f; };
       const inChest = (p) => { const q = tf(iC, tf(Mb, p)), y = q[1] / C - oc[1]; if (y < cr[0].y + 0.5 || y > cr[cr.length - 1].y + 0.5) return false;
@@ -457,9 +470,9 @@
       jc.cutHs = Array.from({ length: TSIDES }, (_, a) => { const w = wF(Math.sin(((a + 0.5) / TSIDES) * Math.PI * 2)); return G + (endC - G) * w; });
       jb.keepAll = jc.keepAll = true; }
     const split = false, bt = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", 0.7, "rows") : null;
-    const gc = torsoShell(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc);
+    const gc = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
     jb.toward = jc.edge;
-    const gb = torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, jb);
+    const gb = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, jb, slice)); yield* posed(PAUSE(slice));
     // (b107: the front as the pieces are shown apart: the belly and the chest whole, built as build() builds them)
     const fb = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, null) : null;
     const fc = split ? torsoShell(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, true ? { belly: bt[bt.length - 1] } : null) : null;
@@ -573,6 +586,7 @@
       return { belly: bellyG, chest: piece(gcL, nb, nb + nc, vb), sleeve: piece(weld.verts, nb + nc, all.faces.length, vb + vc), live }; }
     return characterGeometry(false ? merge(pick(all, (f) => f.sleeve || facetSn(f.ang ?? 0) < FRONTSN), pick(merge(fb, fc), (f) => facetSn(f.ang ?? 0) >= FRONTSN)) : all);
   };
+  const buildMerged = (r, form, tk) => drain(buildMergedSteps(r, form, tk, null));
   // a form's parts, one part a slice (build drains it at once)
   const buildSteps = function* (form, slice) {
     const geos = {};
@@ -1688,8 +1702,9 @@
   // (first: only the parts and the first weld, what a rig needs to be made; the rest are made as poses ask for them)
   const prepareSteps = function* (form, slice, first = false) { const pause = BL.buildTasks.pause;
     if (!SETS[form]) { const geos = yield* buildSteps(form, slice); if (!SETS[form]) SETS[form] = geos; yield* pause(slice); }
-    const r = BUILDERS[form] || (BUILDERS[form] = bare(sets.B, form)); if (!r.abdomenFour) return;
-    for (let k = 0; k < (first ? 1 : WELDS); k++) { const key = form + ":" + k; if (MERGED.has(key)) continue; MERGED.set(key, buildMerged(r, form, k / (WELDS - 1))); yield* pause(slice); } };
+    // (the builder shared with weldAt, its pose put back as the weld resumes; a weld made meanwhile is the one kept)
+    const r = BUILDERS[form] || (BUILDERS[form] = bare(sets.B, form)); if (!r.abdomenFour) return; yield* pause(slice);
+    for (let k = 0; k < (first ? 1 : WELDS); k++) { const key = form + ":" + k; if (MERGED.has(key)) continue; const g = yield* buildMergedSteps(r, form, k / (WELDS - 1), slice); if (!MERGED.has(key)) MERGED.set(key, g); yield* pause(slice); } };
   const ready = (form) => !!SETS[form] && MERGED.has(form + ":" + (WELDS - 1));
   BL.clankerModel = { sets, rig, pose, layPoses: LAYPOSES, prepareSteps, ready, weld: weldAt, parts: OUT, groups: [["head", ["head"]], ["torso", ["chest", "abdomen"]], ["upper-arms", ["armR", "armL"]], ["forearms-hands", ["foreR", "foreL"]], ["thighs", ["legR", "legL"]], ["shins-feet", ["shinR", "shinL"]]] };
 })();
