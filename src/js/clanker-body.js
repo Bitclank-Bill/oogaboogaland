@@ -223,8 +223,8 @@
     // (and, as the driver poses, the controller's support offset, which eases the body up or down a step, as agent.js adds
     // it to the hips: set here, not at sync, so a body stepped without drawing has it too)
     // (and the time the driver has posed through since the last sync, which the body's own easing follows)
-    let supportY = 0, posedDt = 0;
-    const notePosed = (dt) => { posedDt += dt || 0; supportY = tilt.position.y = managed ? (state.supportOffset || 0) / (droot.scale.y || 1) : 0; let k = 0; for (const name of SOCKETS) { const p = dparts[name]; posed[k++] = p ? p.rotation.x : 0; posed[k++] = p ? p.rotation.y : 0; posed[k++] = p ? p.rotation.z : 0; } };
+    let supportY = 0, posedDt = 0, posedSince = true, synced = null;
+    const notePosed = (dt) => { posedDt += dt || 0; posedSince = true; supportY = tilt.position.y = managed ? (state.supportOffset || 0) / (droot.scale.y || 1) : 0; let k = 0; for (const name of SOCKETS) { const p = dparts[name]; posed[k++] = p ? p.rotation.x : 0; posed[k++] = p ? p.rotation.y : 0; posed[k++] = p ? p.rotation.z : 0; } };
     const overridden = () => { let k = 0; for (const name of SOCKETS) { const p = dparts[name]; if (p && (Math.abs(posed[k] - p.rotation.x) > 1e-6 || Math.abs(posed[k + 1] - p.rotation.y) > 1e-6 || Math.abs(posed[k + 2] - p.rotation.z) > 1e-6)) return true; k += 3; } return false; };
     // What the driver is doing that the new rig has no pose for.
     const acting = () => managed && (state.lounge === "lean-left" || state.lounge === "lean-right" || state.lounge === "lean-back");
@@ -264,12 +264,28 @@
       qmul(qa, qh, qp); qc[0] = pose[k]; qc[1] = pose[k + 1]; qc[2] = pose[k + 2]; qc[3] = pose[k + 3]; qmul(qb, qa, qc);
       pose[k] = qb[0]; pose[k + 1] = qb[1]; pose[k + 2] = qb[2]; pose[k + 3] = qb[3]; };
     let clock = typeof performance !== "undefined" ? performance.now() : 0;
+    // The driver's parts as last synced (each one's rotation, position and scale), to tell whether anything moved them.
+    const DPARTS = Object.values(dparts).filter(Boolean), LAST = new Float64Array(DPARTS.length * 13).fill(NaN);
+    const driverMoved = () => { let moved = false;
+      for (let i = 0, k = 0; i < DPARTS.length; i++, k += 13) { const n = DPARTS[i], ro = n.rotation, po = n.position, sc = n.scale, q = n.quaternion;
+        const v0 = ro.x, v1 = ro.y, v2 = ro.z, v3 = po.x, v4 = po.y, v5 = po.z, v6 = sc.x, v7 = sc.y, v8 = sc.z, v9 = q ? q[0] : 0, v10 = q ? q[1] : 0, v11 = q ? q[2] : 0, v12 = q ? q[3] : 1;
+        if (LAST[k] !== v0 || LAST[k + 1] !== v1 || LAST[k + 2] !== v2 || LAST[k + 3] !== v3 || LAST[k + 4] !== v4 || LAST[k + 5] !== v5 || LAST[k + 6] !== v6 || LAST[k + 7] !== v7 || LAST[k + 8] !== v8
+          || LAST[k + 9] !== v9 || LAST[k + 10] !== v10 || LAST[k + 11] !== v11 || LAST[k + 12] !== v12) {
+          moved = true; LAST[k] = v0; LAST[k + 1] = v1; LAST[k + 2] = v2; LAST[k + 3] = v3; LAST[k + 4] = v4; LAST[k + 5] = v5; LAST[k + 6] = v6; LAST[k + 7] = v7; LAST[k + 8] = v8; LAST[k + 9] = v9; LAST[k + 10] = v10; LAST[k + 11] = v11; LAST[k + 12] = v12; } }
+      return moved; };
     const sync = (parentWorld) => {
       if (!on) return; const ts = now(); TIME.syncs++;
       const tnow = ts || clock + 16, dtSync = Math.min(0.1, Math.max(0, (tnow - clock) / 1000)); clock = tnow;
       show(dress ? dress.key() : state.form || "ape");
       if (dress && dress.second && !rigs[dress.second]) make(dress.second);
       const r = rig.r;
+      // Nothing posed since the last sync (the hub re-poses a settled body only a few times a second) in the same look
+      // and not easing between moves: the rig keeps the pose it has (no blend, no bones, no sleeve upload); only the code
+      // rain moves on.
+      // (a scene that writes the driver's parts itself, between poses, moves one: then it syncs as ever)
+      const moved = driverMoved();
+      if (!posedSince && !moved && synced === rig && fade >= 1) { if (r.rain) r.rain((typeof performance !== "undefined" ? performance.now() : 0) / 1000); return; }
+      posedSince = false; synced = rig;
       // The driver's parts relative to its root (for the retarget and the sockets), then in the world (for scenes that read them).
       updateWorld(dhips, IDENT);
       for (const name of SOCKETS) { const p = dparts[name]; if (p) qmat(dq[name], p.world); }
