@@ -2637,7 +2637,8 @@
   const DEN_MOUTH = 9;
   const denViewed = (room) => {
     const e = camera.position, t = camera.target;
-    if (denHolds(room, t.x, t.y, t.z, 0)) return true;
+    // The focus counts only in the room itself: one out in the corridor may be looked at from behind, facing away.
+    if (denHolds(room, t.x, t.y, t.z, 0) && DEN_AT.z >= -room.depth / 2) return true;
     if (!denHolds(room, e.x, e.y, e.z, DEN_MOUTH)) return false;
     return DEN_AT.z >= -room.depth / 2 || (t.x - e.x) * (room.x - e.x) + (t.z - e.z) * (room.z - e.z) > 0;
   };
