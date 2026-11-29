@@ -51,10 +51,16 @@ only the matching background layer expands to fill the screen.
 - **Stable geometry:** each viewport reserves fixed table, plaque, turn/help
   and action-dock boxes. Dealing, betting, folding and settlement never resize
   these boxes. Landscape phones devote the left side to a taller table and the
-  right side to a dock extending to the bottom safe margin.
+  right side to a dock extending from directly below the header to the bottom
+  safe margin, with matching 12px gaps below the header and at the right and
+  bottom edges (larger where device safe areas require it). Connection status
+  and timing share the header; the result area
+  fills the dock above its next-hand controls instead of staying at a fixed
+  small height. The dock keeps the same dimensions during and after a hand.
 - **Seats:** the visitor stays at the bottom. Horizontal opaque plaques match
   the portrait's height. Empty seats show a centered plus, with accessible
-  seating labels. Long names truncate visually and remain available in the
+  seating labels. Landscape phones use a smaller 32px vacancy circle and 14px
+  plus while retaining the full tap target. Long names truncate visually and remain available in the
   seat's accessible name, tooltip and details dialog. The dealer button follows
   its real seat; there is no fixed gorilla dealer in the 2D panel.
 - **Cards:** hole cards tuck above and behind each plaque during play. Revealed
@@ -63,19 +69,24 @@ only the matching background layer expands to fill the screen.
   mute their colors without becoming transparent. Split winners contribute a
   union of used board cards. Unrevealed wins do not invent a winning five;
   folded cards always stay face-down. Folded plaques and portraits also mute.
+  Each nonfolded player with a revealed hand gets their hand type below their
+  plaque at showdown, including losing hands. All hand-type labels use the
+  visitor's same font, size, weight and color at each screen size. Hidden hands
+  get no public label.
 - **Amounts:** all numbers, including 2D card ranks, use system-ui with tabular
   digits. In portrait and short landscape views, community ranks sit closely
-  above their centered suits; player cards show rank and suit side by side.
+  above their centered suits; player cards show rank and suit side by side,
+  except raised, highlighted winning cards, which center the rank above the suit.
   The pot label, amount and
   banana-chip label form one centered group between the upper felt and board.
 - **Betting:** Min, one-third pot, half pot and All in select legal round totals.
   Each round bet sits on the felt side of its owner. Lower-corner bets follow
   the inward diagonal beside their cards; they stay inward of the side-seat
   bets, preserving left-to-right seat order without overlapping the cards.
-  In compact views all bets are centered over their owners' card pairs.
-  The visitor's own cards expose a little more paper so their bet can overlay
-  the lower portion while leaving both ranks and suits readable. This card
-  height stays fixed throughout betting, even when the visitor has no bet.
+  In compact views all bets are centered at the top edge of their owners'
+  card pairs, overlapping only two pixels of the card border. Ranks and suits
+  remain clear underneath. The visitor's cards use the same tucked height as
+  the opponents', with no extra exposure to accommodate a bet.
   The slider and input share that total, and Bet or Raise to displays it before
   submission. The existing legal bounds, short all-ins, raise reopening and
   pending-command lock remain authoritative. Help states additional chips and
