@@ -1310,9 +1310,7 @@
     game = ctx.game; world = ctx.world; go = ctx.go; renderer = ctx.renderer; crowdTimer = 0; leaving = false; timer = 0; HERO = "local-player"; connecting = false;
     // The secret way's tube comes up in Cold Storage only while its lock is open; otherwise the visitor walks in as ever.
     const tubeStart = ctx.place === "cold-storage" && game.coldStorageOpen();
-    if (!tubeStart && (ctx.from === "bifrost" || !game.state.emberDen.visits)) game.recordDen("visit");
     const loungeStart = ctx.from === null && new URLSearchParams(location.search).get("room") === "lounge";
-    if (ctx.from === "bifrost" || loungeStart || tubeStart) document.querySelector('[data-intro="poker"]').hidden = true;
     session = world.poker || (world.poker = { tables: Array.from({ length: 10 }, () => BL.pokerRules.create()), selected: 0, pendingStand: false });
     if (!session.autoDeal) session.autoDeal = new Array(10).fill(true);
     session.paused = !!session.paused; nextHand.fill(5); completed.fill(0); shownCountdown = null; humanAt.fill(0); quickWait = -1;
@@ -1334,6 +1332,10 @@
     selected = session.selected; pendingStand = session.pendingStand;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (seatTable >= 0) selected = seatTable;
+    // A seat kept at a table wins over the tube, as the arrival below has it: only an Ooga coming up the tube skips both.
+    const tubeArrival = tubeStart && seatTable < 0;
+    if (!tubeArrival && (ctx.from === "bifrost" || !game.state.emberDen.visits)) game.recordDen("visit");
+    if (ctx.from === "bifrost" || loungeStart || tubeArrival) document.querySelector('[data-intro="poker"]').hidden = true;
     root = S.createNode(); camera = S.createCamera({ fov: 55, near: 0.2, far: FAR });
     hud = BL.hud.create({ signal: ctx.signal, roster: BL.contributors.activeRoster });
     tablePrompt=document.querySelector('[data-poker="approach"]');tablePrompt.hidden=true;
@@ -1469,7 +1471,7 @@
     promenade=!!stood && !loungeStart && Math.abs(stood.y-BL.pokerGlazing.TERRACE.top)<.005 &&
       !onTerrace(stood.x,stood.z) && BL.pokerTerrace.promenadeClear(stood.x,stood.z,stood.x,stood.z,avatar.bodyRadius);
     entranceView = false;
-    if (tubeStart && seatTable < 0) {
+    if (tubeArrival) {
       // As `arrive(1)` does, without the door's toast: the Ooga comes up out of the tube facing the carving.
       salon = 1; salons.show(salon); const r = currentSalon(), t = BL.pokerSalons.TUBE;
       room.root.visible = terraceScope.root.visible = cosmos.root.visible = mirror.glass.parent.visible = false;

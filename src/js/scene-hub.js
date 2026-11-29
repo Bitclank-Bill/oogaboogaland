@@ -6885,7 +6885,7 @@
     } else if (pokerReady.failed || s.wait > G.wait) secretLetGo(!BL.deferred.stale);
   };
   const secretLetGo = (say) => {
-    secretWay.cave = null; secretWay.wait = 0;
+    secretWay.cave = null; secretWay.wait = 0; world.pilot = null;
     entering = bifrostDeparting = false;
     pilot.controls.reset(); input.reset(); pilot.setActive(true);
     if (say) hud.toast("Cold Storage could not be opened · try again");

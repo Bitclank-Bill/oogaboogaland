@@ -983,9 +983,9 @@
     site.secretNode.glow = SECRET.glow + SECRET.swing * Math.sin(TAU * SECRET.rate * elapsed);
   };
 
-  // The islet's shared meshes, a piece a task, ahead of `site` (a released hub's return builds them behind the fade).
+  // The islet's shared meshes and the secret way's checked spot, a piece a task, ahead of `site` (a released hub's return builds them behind the fade).
   const prepareSteps = function* () {
-    for (const build of [plan, dress, rock, curtains, vines, BG.build]) { build(); yield; }
+    for (const build of [plan, dress, rock, curtains, vines, BG.build, secretSpot]) { build(); yield; }
   };
   BL.bifrostIsle = { AXIS, HEAD, ROCK, COURT, TERRACE, BRIDGE, Z_GATE, GATE_Y, spot, site, update, prepareSteps };
 })();
