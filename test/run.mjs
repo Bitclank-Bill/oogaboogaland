@@ -39600,14 +39600,23 @@ const factoryGeometryAudit = (scenes, renderer, state) => {
   const audit = { generation: 0, current: null, hub: [], hubSeen: false };
   const collect = factory.allGeometry, hall = factory.hallGeometry, island = hub.islandGeometry;
   if ([collect, hall, island].some(fn => typeof fn !== "function")) throw new Error("Missing Factory ownership collectors");
-  let alternatives = null;
+  let alternatives = null, bodies = null;
   factory.hallGeometry = set => {
     const add = set.add, descriptor = Object.getOwnPropertyDescriptor(set, "add");
-    set.add = function (geometry) { if (alternatives) alternatives.push(id(geometry)); return add.call(this, geometry); };
+    // What a worker's body declares (clanker-body.js: its rig, every weld step of its form, its outfit's pieces) is
+    // its own pool, shared by every worker of a form, apart from the hall's fixed slots.
+    let body = false;
+    const agents = (factory.debug?.factory?.scene?.crew || []).map(g => {
+      const agent = g.agent, own = Object.getOwnPropertyDescriptor(agent, "liveGeometry"), fn = agent.liveGeometry;
+      agent.liveGeometry = s => { body = true; try { return fn.call(agent, s); } finally { body = false; } };
+      return [agent, own];
+    });
+    set.add = function (geometry) { if (alternatives) (body ? bodies : alternatives).push(id(geometry)); return add.call(this, geometry); };
     try { return hall(set); }
     finally {
       if (descriptor) Object.defineProperty(set, "add", descriptor);
       else delete set.add;
+      for (const [agent, own] of agents) { if (own) Object.defineProperty(agent, "liveGeometry", own); else delete agent.liveGeometry; }
     }
   };
   factory.allGeometry = set => {
@@ -39616,19 +39625,19 @@ const factoryGeometryAudit = (scenes, renderer, state) => {
       for (const child of node.children) walk(child);
     };
     walk(factory.root);
-    const empty = set.size === 0, borrowed = [], slots = [], remove = set.delete, descriptor = Object.getOwnPropertyDescriptor(set, "delete");
+    const empty = set.size === 0, borrowed = [], slots = [], pool = [], remove = set.delete, descriptor = Object.getOwnPropertyDescriptor(set, "delete");
     set.delete = function (geometry) { borrowed.push(id(geometry)); return remove.call(this, geometry); };
     let result;
-    alternatives = slots;
+    alternatives = slots; bodies = pool;
     try { result = collect(set); }
     finally {
-      alternatives = null;
+      alternatives = bodies = null;
       if (descriptor) Object.defineProperty(set, "delete", descriptor);
       else delete set.delete;
     }
     const stats = factory.stats();
     audit.current = { generation: ++audit.generation, expected: ids(result), empty: empty && result === set,
-      graph: [...graph], alternatives: slots, borrowed, avatars: factory.debug.crew ? 1 : 0, hangar: factory.debug.factory.scene.hangar ? 1 : 0,
+      graph: [...graph], alternatives: slots, bodies: pool, borrowed, avatars: factory.debug.crew ? 1 : 0, hangar: factory.debug.factory.scene.hangar ? 1 : 0,
       structural: stats.allNodes - stats.particles - stats.pool, particles: stats.particles + stats.pool,
       workers: factory.debug.factory.scene.crew.length, remotes: stats.reservedPlayers, quality: renderer.quality };
     return result;
@@ -39663,22 +39672,22 @@ const factoryGeometryBound = (baseline, previous, current, { sameVisit = false }
     if (!(f && f.kind === "webgl2" && f.empty && f.hubSeen && f.quality === "low"
       && Array.isArray(rows) && rows.length > 0 && rows.length === snapshot.stats?.gl?.records && list(rows.map(row => row?.id))
       && list(f.keep) && list(f.expected) && f.expected.length > 0 && list(f.hub) && f.hub.length > 0
-      && list(f.graph) && list(f.borrowed) && ids(f.alternatives) && (f.avatars === 0 || f.avatars === 1) && (f.hangar === 0 || f.hangar === 1)
-      && f.alternatives.length === 125 + f.avatars * 2 + f.hangar
+      && list(f.graph) && list(f.borrowed) && ids(f.alternatives) && ids(f.bodies) && f.bodies.length > 0 && (f.avatars === 0 || f.avatars === 1) && (f.hangar === 0 || f.hangar === 1)
+      && f.alternatives.length === 59 + f.avatars * 2 + f.hangar
       && Number.isSafeInteger(f.generation) && f.generation > 0
       && Number.isSafeInteger(f.structural) && f.structural >= 0
       && Number.isSafeInteger(f.particles) && f.particles >= 0 && f.particles <= 240 && f.workers === 11 && f.remotes === 0
       && f.graph.length <= f.structural + f.particles
       && f.keep.length === f.expected.length && f.keep.every(id => f.expected.includes(id)))) return false;
     // This inventory is anchored independently of the outer collector's result: current graph plus
-    // the fixed declared alternate slots, minus the existing borrowed-island deletions.
-    const owned = new Set([...f.graph, ...f.alternatives]);
+    // the fixed declared alternate slots and the workers' body pool, minus the existing borrowed-island deletions.
+    const owned = new Set([...f.graph, ...f.alternatives, ...f.bodies]);
     for (const id of f.borrowed) owned.delete(id);
     return owned.size === f.expected.length && f.expected.every(id => owned.has(id));
   };
   if (![baseline, previous, current].every(complete)) return { ok: false, complete: false, captures: [baseline, previous, current].map(s => ({
     records: s?.stats?.gl?.records, rows: s?.geometry?.length, keep: s?.factory?.keep?.length, collected: s?.factory?.expected?.length,
-    graph: s?.factory?.graph?.length, slots: s?.factory?.alternatives?.length, structural: s?.factory?.structural,
+    graph: s?.factory?.graph?.length, slots: s?.factory?.alternatives?.length, bodies: s?.factory?.bodies?.length, pool: new Set(s?.factory?.bodies).size, structural: s?.factory?.structural,
     particles: s?.factory?.particles, workers: s?.factory?.workers, avatars: s?.factory?.avatars, hangar: s?.factory?.hangar, remotes: s?.factory?.remotes,
     kind: s?.factory?.kind, quality: s?.factory?.quality, empty: s?.factory?.empty, hubSeen: s?.factory?.hubSeen
   })) };
@@ -39687,12 +39696,14 @@ const factoryGeometryBound = (baseline, previous, current, { sameVisit = false }
   const outside = snapshot => snapshot.geometry.reduce((n, row) => n + (!snapshot.factory.keep.includes(row.id) || snapshot.factory.hub.includes(row.id)), 0);
   const from = outside(baseline), to = outside(current);
   const retired = p.keep.filter(id => !keep.has(id) && !hub.has(id) && resident.has(id));
-  // One node per FX slot (fx.js, 240 max). Off graph: 37 fixed variants, 11x6 worker parts,
-  // gate 1, the hangar's door 1 while the hangar is open, low Tess 13, Kortik 8 and up to two avatar heads. Remotes
-  // are absent in this fixture.
+  // One node per FX slot (fx.js, 240 max). Off graph: 37 fixed variants, gate 1, the hangar's door 1 while the hangar
+  // is open, low Tess 13, Kortik 8, up to two avatar heads, and the workers' body pool. Remotes are absent in this
+  // fixture. Every form's welds and outfit pieces are made before the baseline (`prepareNow`), so the pool is whole
+  // there and never grows past it.
   // This is independent of observed keep sizes; exact membership above rejects extra owners below this ceiling too.
-  const capacity = a.structural + 240 + 127 + a.hangar;
-  const structure = p.structural === a.structural && z.structural === a.structural && z.avatars === a.avatars && z.hangar === a.hangar && z.keep.length <= capacity;
+  const pool = f => new Set(f.bodies).size, capacity = a.structural + 240 + 61 + pool(a) + a.hangar;
+  const structure = p.structural === a.structural && z.structural === a.structural && z.avatars === a.avatars && z.hangar === a.hangar
+    && pool(p) <= pool(a) && pool(z) <= pool(a) && z.keep.length <= capacity;
   const generation = z.generation === p.generation + (sameVisit ? 0 : 1);
   return { ok: structure && generation && retired.length === 0 && Math.abs(to - from) <= 3,
     complete: true, structure, generation, capacity, keep: z.keep.length, outside: [from, to], retired };
@@ -39799,7 +39810,7 @@ const gpuGeometryDiagnosticChecks = async () => {
     const sample = audit.snapshot(), idOf = g => identities.ids.get(g);
     observation = calls === 1 && islandCalls === 1 && !Object.hasOwn(destination, "add") && !Object.hasOwn(fakeFactory.retainedGeometry, "delete")
       && sample.empty && sample.generation === 1 && sample.structural === 7 && sample.particles === 3
-      && sample.alternatives.length === 125 && sample.graph.length === 3 && sample.borrowed.includes(idOf(borrowed))
+      && sample.alternatives.length === 59 && sample.bodies.length === 66 && sample.graph.length === 3 && sample.borrowed.includes(idOf(borrowed))
       && sample.keep.includes(idOf(oldOnly)) && !sample.expected.includes(idOf(oldOnly))
       && sample.hub.includes(idOf(sharedPart)) && sample.hub.includes(idOf(alternate)) && sample.hub.includes(idOf(borrowed))
       && !sample.hub.includes(idOf(currentPart));
@@ -39815,7 +39826,7 @@ const gpuGeometryDiagnosticChecks = async () => {
   const makeFactorySnapshot = (keep, residents, generation, extra = {}) => ({
     stats: { gl: { records: residents.length } }, geometry: residents.map(id => ({ id, owners: [], references: 24, omittedOwners: 16 })),
     factory: { kind: "webgl2", empty: true, hubSeen: true, quality: "low", structural: 100, particles: 20, workers: 11, remotes: 0,
-      expected: [...keep], keep: [...keep], graph: [...keep], alternatives: Array(125).fill(10), borrowed: [], avatars: 0, hangar: 0,
+      expected: [...keep], keep: [...keep], graph: [...keep], alternatives: Array(59).fill(10), bodies: Array(66).fill(10), borrowed: [], avatars: 0, hangar: 0,
       hub: [1, 2, 3], generation, ...extra }
   });
   const initial = makeFactorySnapshot(firstKeep, [1, 2, 3, 10, ...range(20).slice(0, 5)], 1);
@@ -39834,11 +39845,14 @@ const gpuGeometryDiagnosticChecks = async () => {
     nonresidentInside: !accepts(altered({ keep: [...nextKeep, 999] })),
     sameSizeSubstitution: !accepts(altered({ keep: [...nextKeep.slice(0, -1), 20] })),
     collectorUnion: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20] })),
-    historicalAlternate: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], alternatives: [...Array(125).fill(10), 20] })),
+    historicalAlternate: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], alternatives: [...Array(59).fill(10), 20] })),
+    // A worker's body may declare only what its pool held at the baseline.
+    growingBodyPool: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], bodies: [...Array(65).fill(10), 20] })),
+    bodyPoolReuse: accepts(altered({ bodies: Array(30).fill(10) })),
     // Reusing a geometry in an existing declared slot is current bounded ownership, not appended history.
-    declaredSlotReuse: accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], alternatives: [...Array(124).fill(10), 20] })),
+    declaredSlotReuse: accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], alternatives: [...Array(58).fill(10), 20] })),
     // While the hangar is open its door's shield is one more declared slot, in every capture alike.
-    hangarDoor: accepts(altered({ hangar: 1, alternatives: Array(126).fill(10) }), makeFactorySnapshot(firstKeep, initial.geometry.map(row => row.id), 1, { hangar: 1, alternatives: Array(126).fill(10) })),
+    hangarDoor: accepts(altered({ hangar: 1, alternatives: Array(60).fill(10) }), makeFactorySnapshot(firstKeep, initial.geometry.map(row => row.id), 1, { hangar: 1, alternatives: Array(60).fill(10) })),
     growingGraph: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], graph: [...nextKeep, 20], structural: 101 })),
     fxCeiling: !accepts(altered({ particles: 241 })),
     duplicateKeep: !accepts(altered({ keep: [...nextKeep, 10], expected: [...nextKeep, 10] })),
