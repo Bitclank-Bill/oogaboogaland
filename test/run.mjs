@@ -21323,7 +21323,10 @@ const hubDenReady = { name: "hq den readied on approach", why: "rule: the dresse
   const before = await b.evaluate(`({ state: __den.state(), structure: __den.structure() })`);
   // An Ooga walking at 7.75 m/s from DEN_NEAR (30 m) reaches the room's curtain (3.9 m from its middle) in 200 frames at
   // 60 fps, building only DEN_SLICE ms a frame on the way: the room must be up and uploaded by then.
-  const readied = await b.evaluate(`(() => { __den.stand(${DEN_AWAY}, false); let frames = 0; while (!__ooga.headquarters.denSite.den && frames < 600) { __ooga.advance(1 / 60, 1 / 60); frames++; }
+  // On a hosted page its code is fetched first, while the visitor is still out here.
+  await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
+  for (let i = 0; i < 200 && !(await b.evaluate(`BL.deferred.present("hq-den")`)); i++) { await b.evaluate(`__ooga.advance(0.02, 1 / 60)`); await b.sleep(25); }
+  const readied = await b.evaluate(`(() => { let frames = 0; while (!__ooga.headquarters.denSite.den && frames < 600) { __ooga.advance(1 / 60, 1 / 60); frames++; }
     const d = __ooga.headquarters.denSite.den, records = new Set(__ooga.renderer.geometryRecords()), meshes = []; const stack = d ? [d.group] : [];
     while (stack.length) { const n = stack.pop(); if (n.geometry) meshes.push(n.geometry); stack.push(...n.children); }
     return { frames, state: __den.state(), meshes: meshes.length, uploaded: meshes.filter((g) => records.has(g)).length }; })()`);
@@ -21337,7 +21340,8 @@ const hubDenView = { name: "hq den in view only", why: "rule: proximity alone ke
   const r = await b.evaluate(`(() => {
     const look = () => { const f = __den.state().fan; __ooga.advance(1, 1 / 60); const s = __den.state(); return { ...s, moved: s.fan !== f }; };
     __den.stand(${DEN_AWAY}, false); const away = look();
-    __den.stand(0, -6, false); const corridorOut = look();
+    // Far enough down the corridor that the view behind the Ooga stays out past the curtain.
+    __den.stand(0, -8.5, false); const corridorOut = look();
     __den.stand(0, 0.5, true); const inside = look();
     __den.stand(0, -6, true); const corridorIn = look();
     __den.stand(${DEN_AWAY}, false); const left = look();
@@ -21357,13 +21361,20 @@ const hubDenBlock = { name: "hq den new block", why: "rule: the decorative miner
   record("hq den: a block on the island's feed turns the miner's screen from its hash rate to NEW BLOCK for ten seconds, then back",
     r.quiet.idle && !r.quiet.block && r.block.block && !r.block.idle && r.block.words === "NEW BLOCK" && r.after.idle && !r.after.block, JSON.stringify(r));
 } };
+// The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
+const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
+  for (const step of [hubDenReady, hubDenView, hubDenBlock, trip("hub")]) await step.run(b);
+  record("hub hosted den room: the room's code is fetched once, as it was neared", site.fetched.filter(chunkOf("hq-den")).length === 1, JSON.stringify(site.fetched));
+} };
 // The dressed room's code refused from the first request, as offline or mid-deploy.
 const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den-", why: "rule: the island's first load carries none of the dressed room, nearing it asks for its code before the visitor arrives, and a refused download leaves the plain room walkable until walking in asks again and dresses it", run: async (b, site) => {
   await b.evaluate(DEN_PAGE);
   const asked = () => site.fetched.filter(chunkOf("hq-den")).length;
   const cold = { ...await b.evaluate(`__den.state()`), asked: asked() };
   await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
-  for (let i = 0; i < 100 && !(await b.evaluate(`__ooga.headquarters.denSite.ready.failed`)); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
+  // Nearing only prefetches: a refusal backs it off, so two more seconds near the room ask nothing more.
+  for (let i = 0; i < 100 && !asked(); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
+  for (let i = 0; i < 40; i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
   const refused = { ...await b.evaluate(`__den.state()`), asked: asked() };
   // The plain room is walked into from its corridor as ever.
   await b.evaluate(`__den.stand(0, -6, true)`);
@@ -21376,7 +21387,7 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
   for (let i = 0; i < 200 && !(await b.evaluate(`__den.state().shown`)); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(25); }
   const dressed = { ...await b.evaluate(`__den.state()`), asked: asked() };
   record("hub hosted: the first load fetches nothing of the dressed room, nearing it asks once before arrival, a refusal leaves the plain room walkable, asking again only once each time the visitor walks in, and once it answers the room is dressed",
-    !cold.loaded && !cold.built && cold.asked === 0 && refused.asked === 1 && refused.phase === "failed" && !refused.built
+    !cold.loaded && !cold.built && cold.asked === 0 && refused.asked === 1 && refused.phase === "idle" && !refused.built
       && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
     JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
 } };
@@ -21506,7 +21517,7 @@ const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: 
       && payment.text === "Your on-chain tip confirmed · 1,000 sats" && payment.shown && payment.separate && heads >= 1 && heads <= 2 && probes >= 1,
     JSON.stringify({ offered, toast, payment, heads, probes, fetched: site.fetched }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
   tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
     const site = await hostedSite();
@@ -31469,7 +31480,6 @@ scene("hub", { label: "room sign", query: "pos=0", steps: [{ name: "room sign co
   const state = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], meta = sign.node.geometry.roomLifehashSign; B.advance(0.08, 1 / 60); return { expected: meta.lines[0], copied: window.__roomHash || "", angle: sign.node.rotation.x, velocity: sign.velocity, hits: sign.hits, before: window.__roomSignBefore, toast: document.getElementById("toast").textContent, code: meta.lines[0] }; })()`);
   record("room sign: a pointer tap drives the hanging spring, copies its displayed eight-character code, and confirms it in the toast", state.copied === state.expected && state.expected.length === 8 && state.hits === state.before + 1 && Math.abs(state.angle) > 0.01 && Math.abs(state.velocity) > 0.01 && state.toast === `Room hash ${state.code} copied to clipboard`, JSON.stringify(state));
 } }] });
-scene("hub", { label: "hq den", query: "character=portlandhodl&pos=0&net=0", steps: [hubDenReady, hubDenView, hubDenBlock, trip("hub")] });
 // Contract fixtures cover all six public API shapes without live network dependencies.
 const TIMECHAIN_FIXTURES = [
   [{ blockheight: 968330, tag: "Individuals", total: 15 }, { blockheight: 968330, tag: "CEXs", total: 5 }, { blockheight: 968330, tag: "To Be Mined", total: 10 }],
