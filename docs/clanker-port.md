@@ -4,7 +4,7 @@ The clanker gorillas are being rebuilt on a new rig, worked out in `untracked/cl
 
 ## What is here so far
 
-- `scripts/clanker/rig.mjs` writes `src/js/clanker-model.js` (`BL.clankerModel`: `sets`, `rig(set, form)`, `pose(r, t, gait, act)`). It is the collab's `blocks/rig2.mjs` as of its round b200, unchanged apart from its paths and export name, and it writes the same model byte for byte. Its sources sit beside it:
+- `scripts/clanker/rig.mjs` writes `src/js/clanker-model.js` (`BL.clankerModel`: `sets`, `rig(set, form)`, `pose(r, t, gait, act)`). It began as the collab's `blocks/rig2.mjs` at its round b200 and has since taken this PR's own changes (the driver's moves, b201; the lying records; welds built in pauses; the code rain under a ghost; `ready` counting every weld), so it is now the rig's source and the collab's copy no longer matches. Its sources sit beside it:
   - the posed parts, `blocks/*.txt`, one character a block on the six-view sheet's grid;
   - `palette.mjs`, `finish.mjs` and `pec-map.json`.
 
@@ -13,7 +13,7 @@ The clanker gorillas are being rebuilt on a new rig, worked out in `untracked/cl
   - `render.mjs` writes to the gitignored `untracked/clanker-outfits/`;
   - `outfits.mjs` is the catalog;
   - `dress.js` is the first pass at dressing the new body.
-- `src/js/clanker-model.js` is not loaded by the page yet. Nothing in the game changes until the steps below land.
+- The page loads `clanker-model.js`, `clanker-body.js` and `clanker-dress.js` right after `agent.js`, and every gorilla in the game is drawn as the new body (below).
 
 ## How the game shows it: the driver and the body
 
@@ -31,20 +31,22 @@ The clanker gorillas are being rebuilt on a new rig, worked out in `untracked/cl
 - **Sockets.** `agent.socket(name)` gives a node that follows a driver part, for what a scene hangs on the gorilla. Anything still hung on a driver part is moved onto its socket. `socket("handR")` and `socket("handL")` follow the drawn fists instead: the driver arm's frame carried so its hand (where the hub measured its grip, 8 cm over the arm's bottom) lands in the fist's middle, turning with the forearm. Held things hang there: the service bay's driver and, without the dresser, the lab item, the Arcade staff's props, the Ember Den crowd's drinks and the terrace server's shaker. With the dresser (clanker-dress.js) the lab item, the staff's props, the waiter's tray and drinks and the shaker are held on the new fists themselves, as the catalog fitted them.
 - **Reading the drawn body.** `agent.drawn(name)` is the drawn part a driver part stands for and `agent.grip(side, out)` the drawn fist's middle in the world; the body gives its nodes by driver part (`body.region(name)`, `body.regionOf(node)`) and tells `body.onRig` of each rig it makes (the glyph form's comes later). The driven gorilla's eye, first-person head and shoulder height, the hub's grip and Block Frenzy's dragged Ooga, portraits and the hockey bot's nameplate read the drawn body.
 - **Outlines.** The outline registry (`object-guides.js`) reads a geometry's `outline` stand-in where it has one: each new mesh's surface in 10 cm blocks, merged. The torso welds share one stand-in and the live sleeve has none.
-- **Preparing a form.** The hub prepares the fur form in its slices (`prepareSteps`) and the glyph form at idle once the page is playable.
+- **Preparing a form.** Behind its loading curtain the hub builds both forms' parts and first torso weld and the veils' outfit pieces (`prepareHubSteps`, about 0.36 s). The rest of both forms' 41 welds build in idle time, only while a frame has 4 ms left, each weld pausing every millisecond or two. A weld a gorilla needs before then is built when it is needed (about 20 ms). A body declares every weld of its look as live only once its form has them all (`ready`), and `prepareNow()` makes them all at once for the suite.
 - **Outfits.** `src/js/clanker-dress.js` (`BL.clankerDress`) dresses the body: see "In the game" under Outfits below.
 - `?clanker=0` keeps the old body, for comparison.
 
-Status of this design (next steps below):
+## Status
 
-- **Boot time:**
-  - **Ordinary boot:** the hub is ready about 0.75 s later than with the old body (3.8 s against 3.1 s). Building the fur form's parts and 41 torso welds moved into the hub's slices, but its cost is still on the way to ready.
-  - **Every Ooga working** (`status=clankin`): ready at 14.7 s against 11.5 s. That cost is the perception pass asking whether each gorilla is concealed from the camera (`concealed`, then `cameraPropFaceBlocked`), patch by patch. The stand-ins (solid, in 15 cm blocks, 856 faces a gorilla against the old body's 1,931) brought it down from 23 s. What remains is mostly the new rig's 14 meshes against the old one's 8.
+Measured 2026-11-29 against `rock` at the same merge, on an M4 Max:
+
+- **Every gorilla is drawn as the new body:** the hub's companions, the lab and B.C.A. veils, the Factory and Hangar crews, the Arcade staff, mechanic and hockey bot, the ghost hunt, Block Frenzy, Ember Den, and the glyph-form cameos in Orbit, Drop and Rally. `?clanker=0` draws the old one.
+- **Boot:** the hub is ready in 3.1 s against 2.6 s; the body's preparation behind the curtain is 0.36 s of it. With every Ooga working (`status=clankin`) it is ready in 14.8 s against 11.3 s, nearly all of the difference in the outline system's check of what the camera can see (`cameraPropFaceBlocked`), which runs per mesh, and the new body has more meshes.
+- **Frame rate** (`npm run test:perf`): walking holds 58.6 to 59.0 FPS with 95% of frames within 16.8 ms, as `rock` does. Behind the walls during a donation it holds 49.2 to 51.2 FPS against `rock`'s 52.2 to 52.4.
+- **Memory:** a form's sample table holds at most 1,600 poses, about 17 MB full. The Factory lifecycle soak passes: heap within 10%, GPU records bounded, the workers' bodies counted as their own pool.
+- **The island world** (on by default): each gorilla takes its cave from the world and walks there on the new body as on `rock` (all 63 working, no errors). The Worker's protocol, room and game host tests pass.
+- **Lying:** on either side and on its back, from pose records. Both poses reach a little past the space the game checks before a gorilla lies down (0.12 m on the side, 0.29 m on the back), and neither has been looked at in a real bed.
 - **Retargeted limbs:** each arm reaches the driver's hand: the elbow bends (in the rest bend's plane) until the fist is as far from the shoulder as the hand, then the arm swings onto it. The old arm reaches about 12 cm further than the new one straight, so a fully outstretched old arm leaves the fist that much short. The stance comes from the driver's chest as it stands, so a scene that leans the chest (the hangar's operators, the service bay mechanic) leans the drawn body. Legs and the head still take the driver's turns as they are.
-- **The hub's browser checks** (`node test/run.mjs --browser-only hub`): after the fixes, every check that failed with the body passes except these:
-  - **"gorilla traversal":** stepping off a crate the visible body must move less than 0.3 m a step. The controller's support offset now carries onto the body; whether that is enough is not yet confirmed.
-  - **"live nameplates":** a gorilla's live nameplate must stand where its NPC name tooltip does. The nameplate now measures the drawn head (`agent.visualHead`); whether the tooltip measures the same is not yet confirmed.
-  - **"hub game-only combat":** the runner said STOP on it, so it is for the maintainer. It found no driven Ooga after possessing one, and the same session's "hub ak", "hub melee" and "hub jetpack" pass now.
+- **Checks:** the hub's gorilla, bed, sleep, lab, traversal, nameplate and game-only combat checks, the Arcade's maintenance, Ember Den's floor, air hockey, the Factory lifecycle and the unit tier pass.
 
 ## The new rig, against the current one
 
@@ -128,7 +130,7 @@ Close-ups for checking them: `node scripts/clanker/catalog/hands.mjs [hand|head|
 `src/js/clanker-dress.js` moved pass 1 into the game, fitted to the new body when first asked for and cached; nothing allocates as a gorilla poses.
 
 - **Looks.** A gorilla shows one rig a look, each made once (clanker-body.js `make`): the plain form, or the form painted in an outfit (`ape:lab`, `ape:suit1`, `ape:staff`). The outfit's own pieces go on with it. The glyph form is never painted.
-- **The veils.** At the lab mouth (`state.coatSplit`) and the B.C.A. veil (`state.suitSplit`) two rigs show in the same pose: the plain one clipped to the island's side (`ape~coat-out`) and the outfit's to the cave's (`ape:lab~coat-in`). The clip planes are agent.js's (`labCoatClip`, `suitClip`, now returning `inside` and `outside`). Every mesh is clipped, the welds as they are made (`onWeld`) and the live sleeve in place. The second rig copies the first's nodes, chest mesh, weld and sleeve after each pose. Inside, the outfit rig alone shows.
+- **The veils.** At the lab mouth (`state.coatSplit`) and the B.C.A. veil (`state.suitSplit`) two rigs show in the same pose: the plain one clipped to the island's side (`ape~coat-out`) and the outfit's to the cave's (`ape:lab~coat-in`). The clip planes are agent.js's (`labCoatClip`, `suitClip`, now returning `inside` and `outside`). Every mesh is clipped, the welds as they are made (`onWeld`) and the live sleeve in place. The second rig copies the first's nodes, chest mesh, weld and sleeve after each pose. Inside, the outfit rig alone shows. The pair shows only within 1.8 m of a veil's plane (`STRADDLE`, a running body's reach either side of its root, from agent.js's `coatAlong` and `suitAlong`); nearer than the old rig's 4 m but clear of the plane, the whole look of its side shows alone.
 - **What scenes put on** goes through `agent.wear` (`outfit`, `hat`, `vest`, `hold`, `piece`, `bend`, `fitted`), which without the new body hangs it on the driver's parts as before:
 
   | Where | Worn |
@@ -142,7 +144,8 @@ Close-ups for checking them: `node scripts/clanker/catalog/hands.mjs [hand|head|
   | EntropyLab | the flask carried by its neck and the beaker by its rim in the left fist, upright, the elbow bent; the die under the hanging fist (`labKind` on the hub bench's geometries) |
 
 - **The lab item** is drawn on a holder on the new left fist whose transform takes the item's own (the driver's placing, which its collision envelope reads) to where the fist holds it.
-- **Cost.** A vest wraps at 10 cm edges (about 16,000 faces for the gamemaster's, against 100,000 at the catalog's 3.5 cm), the lab's and the suits' small pieces at 3.5 cm. Fitting the Arcade's five vests and four hats takes about a second as the Arcade is entered. The veils' pieces are fitted at idle a few seconds after the first gorilla that crosses one is dressed.
+- **Ember Den's jackets** (`JACKETS`: poker, pit boss, security, waiter) wear the suits' lapels and tie in their own colours (the waiter without a tie), with trousers in the jacket's colour; the waiter's waistcoat covers the belly down to them.
+- **Cost.** A vest wraps at 10 cm edges (about 16,000 faces for the gamemaster's, against 100,000 at the catalog's 3.5 cm), the lab's and the suits' small pieces at 3.5 cm. The hats' fits are baked (`HATS` in clanker-dress.js, written by `scripts/clanker/hats.mjs`, keyed by the hat's and head's geometry print), so the Arcade's first entry spends about 0.33 s dressing its staff, against 0.46 s fitting the hats then. The veils' pieces are built behind the hub's loading curtain.
 
 Still to do: the seated suit legs; splitting each wrapped vest between the chest and the belly, so it follows the chest's pose (the vests are wrapped on the standing torso; on all fours the chest moves on the belly); and every hat, prop and vest looked over in each pose its scene uses.
 
@@ -174,7 +177,7 @@ Still to do: the seated suit legs; splitting each wrapped vest between the chest
 
 ## Coverage: everything the current gorillas do
 
-A survey of every `BL.agent` call site and every movement the old rig's `poseManaged` takes (`motion.*`). Each item needs a counterpart on the new rig before this is ready for review. Items the steps below already name are left out.
+A survey of every `BL.agent` call site and every movement the old rig's `poseManaged` takes (`motion.*`), made before the port. It is kept as the record of what had to carry over; what is still open after this PR is gathered under "Still open" at the end.
 
 ### Grabbing, dragging and throwing an Ooga
 - **The driven gorilla** (`clanker-play.js`: hold the grab key near an Ooga, drag it, release to drop, the throw meter; `grabOoga`, `releaseOoga`, `motion.dragging`, `motion.throwProgress`).
@@ -188,7 +191,7 @@ A survey of every `BL.agent` call site and every movement the old rig's `poseMan
 ### Actions and poses the new rig has no form for yet
 - **Done natively** (see Native moves): the pound, charge and smash (`pound`, `poundCharge`, `smash`), the chest beat (`beat`, and the lab Agent's `poke`), eating (`feed`, without a jaw yet), grooming and seated rest (`groom`, `groomPhase`, `groomSide`, `sitLook`), the roll's tuck (`roll`; its spin is still the driver's whole-body turn), the swim, the B.C.A. desk seat, typing, the abacus and looking about (the head takes `officeLook`), and lab typing, touch and carry. Still to do: the triple-tap combo's own look, `sitShift`'s lean, the abacus hand following the beads (`officeHands`), the lab item and dragged Ooga in the new fist, and the `lean-*` lounges.
 - **Jumping:** take-off and landing phases (`takeoff`, `landing`).
-- **Lying** in the 20 HQ and basement beds, and the sleep beam's landing check against a bed's pose.
+- **Lying:** done as pose records (either side, and on its back); not yet looked at in a real bed, and both reach a little past the space the sleep beam's landing check clears (see Status).
 - **Lab work** still on the driver: squeeze, the die roll's own look, run-in (`labSqueeze`, `labRoll`, `labRunIn`, `labTouchArm`) and `workExit`.
 - **Gaits:** the knuckle, upright and run gaits mapped onto `pose`'s gait (`walkGait`, `walkPhase`, `BL.agent.GAITS`), and `supportOffset`.
 
@@ -224,10 +227,10 @@ These write rotations on `chest` and `parts.*` themselves. They now show on the 
   - its rows to carry what `gx` carries for a driven gorilla (the climb, the lean, the haul), so every page poses them alike.
 
 ### Looks and effects layered on the rig
-- **Ghost look:** done for the welds and the sleeve: a twin carries `restyle`, so the body's weld and chest swaps take the twin of the next mesh, and a painted live sleeve copies its shape each pose. The glyph form's rain layers still swap to unpainted frames.
+- **Ghost look:** done for the welds and the sleeve: a twin carries `restyle`, so the body's weld and chest swaps take the twin of the next mesh, and a painted live sleeve copies its shape each pose. The glyph form's code rain too: a twin names the mesh it restyles (`restyled`), so the rain finds its cells under it and shows each frame restyled; the rain frames are a looping set (`cycles`), whose twins stay while anyone is a ghost.
 - **Tints and highlight:** done. Burns are laid on the drawn region of each driver part (and on what hangs on its socket), with sparks off the drawn part; the hover highlight walks the drawn meshes (the glyph rig's are added as it is made); the driver's breathing scales the drawn chest.
 - **Beams:** sleep and status beams already measure `root`, the drawn body (its posed locals as of the last pose); the rage and beam glyph looks set the form and `matrixNative` on the drawn root.
-- **Reflections:** every mesh of both forms is `characterPart`, the welds and rain frames too; worn pieces and wrapped outfits still must be.
+- **Reflections:** every mesh of both forms is `characterPart`, the welds and rain frames too, and so are the outfits' painted meshes and worn pieces; "mirror character ownership" checks every one of them against the reduced capture, all 780 rain frames included.
 - **Visibility:** the outline through walls and the camera-cover outline of a hidden walker need the driven gorilla's meshes. In first person the head hides, with the near fade.
 - **Picking and targets:** the hub's hover regions (the drawn head is `head`), the lab Agent's taps and the ghost brutes' targets are the drawn meshes. Hit sweeps for a gorilla's own blows (the pound's fists against the mirror and targets) and collision stay on the driver.
 - **Companion styles:** the hub gives each Ooga's companion its style (remote-players.js:115, clankers.js:2152). Check what that sets on the old rig.
@@ -241,14 +244,14 @@ These write rotations on `chest` and `parts.*` themselves. They now show on the 
   - The lab coat and suit clips at the veils must cover the welded torso, the live sleeve and the wrapped pieces.
 
 ### Performance
-- **Pose:** 250 to 350 µs a call, allocating. It needs to be allocation-free and about ten times faster, and must work with the hub's settled-pose rate (`animationInterval`).
+- **Pose:** still 250 to 350 µs a call and allocating, but only ever sampled: a form's table fills once and every frame blends samples, allocating nothing. A body nothing posed since its last sync, whose driver parts did not move, keeps its pose, so the hub's settled-pose rate (`animationInterval`) saves the body's work too.
 - **Faces:** 8,848 visible faces a gorilla. Distance detail levels are needed for the hub's twenty or so, and the Canvas 2D fallback has to cope.
-- **Glyph form:** the code rain re-picks a frame each tick.
-- **Build slices:** the first build of a form has a 79 ms slice (one body part) to split.
+- **Glyph form:** the code rain's 60 frames a part are made once and kept; each sync only points each part at the frame lit now.
+- **Build slices:** the welds pause every millisecond or two; each form's parts and first weld, single steps longer than a frame, are built behind the hub's curtain.
 
 ### Tests and docs
-- **The suite:** about 600 suite lines touch gorillas: bed landings, passive support, the mirror clanker, lab flask pickup, gorilla controls. They must pass on the new rig without loosening any check.
-- **AGENTS.md:** update every row that describes the old rig (agent.js, clankers.js, clanker-play.js, sleep-beam.js, npc-status-beams.js, npc-ghosts.js and the scenes above).
+- **The suite:** the checks about behaviour still hold, since the driver keeps it; those about drawn meshes now read the new body ("gorilla lab stance", "mirror character ownership"), none loosened.
+- **AGENTS.md:** the rows for agent.js (now the driver), clanker-model.js, clanker-body.js, clanker-dress.js and npc-ghosts.js are current, and the testing table names the clanker files; the behaviour rows (clankers.js, clanker-play.js, sleep-beam.js, npc-status-beams.js) still hold.
 
 ## The interface the rest of the game uses
 
@@ -273,27 +276,21 @@ The new rig has more parts (forearm, shin and foot apart from the upper arm and 
 
 ## Steps
 
-1. **Load it:**
-   - **Script tag:** done; it loads right after `agent.js`.
-   - **Load cost:** done. Nothing is built at load (3 ms to evaluate, no heap), and the page boots with a clean console. A form's parts and its 41 torso welds are built the first time they are asked for. `prepareSteps(form, slice)` builds them for `BL.buildTasks` in 16 slices. Its worst slice is 79 ms, one body part, so that part still wants splitting. A rig of a prepared form takes 2 ms; an unprepared one takes about 700 ms.
-   - **Pose:** make `pose` allocate nothing per frame and cost far less. It allocates arrays now and takes 250 µs standing, 350 µs walking. The hub poses about twenty gorillas a frame, so this matters most.
-   - **Page weight:** 251 KB of source, 72 KB gzipped, against `agent.js`'s 121 KB and 33 KB. Removing `agent.js` brings the net to about 39 KB gzipped.
-2. **A rig adapter:** give the new rig the interface above, under `BL.agent` or behind it, so the call sites keep working:
-   - managed and unmanaged rigs;
-   - collision shapes and body sizes from the new body;
-   - the old gaits mapped onto `pose`.
-3. **Outfits:** pass 1 is in the game (clanker-dress.js, "In the game" above). Then:
-   - split each wrapped vest at the waist between the chest and the belly, so it follows the chest's pose;
-   - make the seated suit legs;
-   - look over every hat, prop and visor in every pose its scene uses.
-4. **Transitions:**
-   - clipped copies for the lab coat and the suits, with the welded torso and sleeve included: done;
-   - the sleep and status beams, rage, reveal and the swim pose.
-5. **Climbing and movement:** move the viewer's climbing, haul and grab logic into `clanker-play.js` and `clankers.js`, as clankers' behaviour.
-6. **Every place:** switch each of the places above to the new rig and check each in play:
-   - the hub, lab mouth and B.C.A. veil;
-   - the Factory and Hangar crews;
-   - the Arcade staff, mechanic and hockey bot;
-   - the ghost hunt, Block Frenzy and Ember Den;
-   - Orbit, Drop and Rally.
-7. **Remove** the old rig's code, update `AGENTS.md`, and run the suite.
+1. **Load it:** done. Nothing is built at load (3 ms to evaluate); the forms prepare as under Preparing a form. Page weight: 251 KB of source, 72 KB gzipped, beside `agent.js`, which stays as the driver.
+2. **A rig adapter:** done as the driver and the body: `agent.js` keeps the interface above and every caller, `clanker-body.js` draws.
+3. **Outfits:** pass 1 is in the game, with the hats baked and Ember Den's jackets; see Still open.
+4. **Transitions:** done: the veils' clipped pairs, the sleep and status beams, rage, the lab Agent's reveal and the swim.
+5. **Climbing and movement:** done for the driven gorilla ("Climbing in the game"); NPC gorillas keep the old rules and their planned routes.
+6. **Every place:** done (see Status).
+7. **The old rig** stays as the driver; its drawn meshes are never put on the scene but with `?clanker=0`. AGENTS.md is updated.
+
+## Still open
+
+Follow-ups after this PR:
+
+- **Outfits:** the seated suit legs; each wrapped vest split between the chest and the belly, so it follows the chest's pose on all fours; every hat, prop and vest looked over in each pose its scene uses; the Rally mechanic's own pose.
+- **Lying:** both poses looked at in a real bed, and either brought inside the space the game checks or the check widened.
+- **Climbing:** the studio's fists pulled over the edge in the haul and the legs kept on the wall; NPC gorillas on the new rules, which changes their planned routes.
+- **Moves still on the driver** (shown by the retarget): the triple-tap combo's look, `sitShift`'s lean, the abacus hand following the beads, lab squeeze, the die roll and run-in, and the `lean-*` lounges.
+- **Cost:** distance detail levels for the body (8,848 visible faces a gorilla); the busy boot's outline check (Status).
+- **The island world hosting gorillas:** it would need the body's sizes and envelopes and the climbing rules on the server (see Other players and the network).
