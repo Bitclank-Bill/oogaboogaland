@@ -8,6 +8,8 @@
     { name: "Cold Storage", x: 1, z: -43, y: 0, w: 13, d: 11, h: 5 },
     { name: "21 Club", x: 10, z: -28, y: 17, w: 18, d: 15, h: 6 }
   ];
+  // Where the secret way's tube comes up in Cold Storage, local to ROOMS[1]: near the front wall, clear of the plinth.
+  const TUBE = Object.freeze({ x: -4.3, z: 3.2 });
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
   const east = club.x+club.w/2, front = club.z+club.d/2;
   const stairX = club.x-5.5, stairHalf = 1.24, tread = .37, steps = 9;
@@ -181,6 +183,7 @@
     if (ice) {
       built.cavern = BL.pokerMarble.staticMesh(BL.pokerIce.cavern(r, lite));
       built.glyph = BL.pokerIce.glyph(lite);
+      built.tube = BL.pokerIce.tube(lite);
     }
     if (id === 2) {
       // Every other marble row repeats exactly. Bake each of the two patterns once.
@@ -305,6 +308,7 @@
 
       if (g.cavern) {
         add(room, g.cavern);
+        add(room, g.tube, TUBE.x, 0, TUBE.z);
         glyph = add(room, g.glyph, 0, 2.22, 0);
       }
     });
@@ -484,5 +488,5 @@
     return Math.min(az,bz)>=front || clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
       bz>front?ax+slope*(front-az):bx,Math.min(front,bz),radius);
   };
-  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, build, clear, loungeWalk, roofHeight, onDeck, onBridge, onStair, stairX, stairHalf });
+  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, TUBE, build, clear, loungeWalk, roofHeight, onDeck, onBridge, onStair, stairX, stairHalf });
 })();
