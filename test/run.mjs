@@ -52447,8 +52447,8 @@ const pokerChipChecks = (BL) => {
       [0, 1, 2].every(j => Number.isInteger(s.seats[j].style) && s.seats[j].style >= 0 && s.seats[j].style < R.STYLES) &&
       cp.seats[0].style === 1 && cp.seats[1].style === R.chipStyle(undefined, "b", "Bo") && R.chipStyle(-1, "x", "y") === R.chipStyle(null, "x", "y");
     // The table panel's picker offers every style, by name, in order.
-    const picker = readFileSync(join(root, "src/index.html"), "utf8").match(/<select data-poker-option="chips"[^>]*>(.*?)<\/select>/);
-    const offered = picker ? [...picker[1].matchAll(/<option value="(\d+)">([^<]+)<\/option>/g)].map(m => +m[1] + ":" + m[2]) : [];
+    const picker = readFileSync(join(root, "src/index.html"), "utf8").match(/<div class="poker-chip-styles"[^>]*>(.*?)<\/div>/);
+    const offered = picker ? [...picker[1].matchAll(/<button type="button" data-poker-chips="(\d+)"[^>]*>([^<]+)<\/button>/g)].map(m => +m[1] + ":" + m[2]) : [];
     const named = offered.join() === C.STYLE_NAMES.map((n, i) => i + ":" + n).join() && C.STYLE_NAMES.length === R.STYLES;
     record("poker chips: the stacking style is a validated seat field kept from the join, changed by restyle and carried in the snapshot and checkpoint, and the panel offers every style", ok && named,
       JSON.stringify({ styles: s.seats.slice(0, 3).map(p => p.style), after, cp: cp.seats.slice(0, 2).map(p => p.style), offered }));

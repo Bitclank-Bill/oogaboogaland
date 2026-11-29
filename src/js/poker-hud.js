@@ -60,10 +60,11 @@
     const presets = Array.from(el.querySelectorAll("[data-poker-size]"));
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
     // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
-    const chipPick = el.querySelector('[data-poker-option="chips"]');
+    const chipPicks = Array.from(el.querySelectorAll("[data-poker-chips]"));
     let chipStyle = 0;
     try { const saved = Number(localStorage.getItem(CHIP_KEY)); if (Number.isInteger(saved) && saved >= 0 && saved < R.STYLES) chipStyle = saved; } catch {}
-    chipPick.value = String(chipStyle);
+    const showChips = () => { for (const b of chipPicks) b.setAttribute("aria-pressed", String(Number(b.dataset.pokerChips) === chipStyle)); };
+    showChips();
     const history = Array.from({ length: BL.pokerRules.TABLES }, () => []), recorded = new Int32Array(BL.pokerRules.TABLES);
     const soundChannel = BL.sound.channel("poker");
     let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, lastClock = null, lastHistory = "";
@@ -288,7 +289,12 @@
     };
     const onClick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b)) return;
-      if (b.dataset.poker === "stay") leaveDialog.close();
+      if (b.dataset.pokerChips) {
+        chipStyle = Number(b.dataset.pokerChips); showChips();
+        try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
+        b.blur(); action("chips", chipStyle);
+      }
+      else if (b.dataset.poker === "stay") leaveDialog.close();
       else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
         leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("depart");
       } else if (b.dataset.pokerAction === "walk") requestWalk();
@@ -314,11 +320,6 @@
         if (file.size > 12 * 1024 * 1024) { noticeText("This record is too large."); return; }
         file.text().then(text => action("verify-file", JSON.parse(text))).catch(() => noticeText("That file is not a valid hand record."));
       } else if (e.target === amount) setAmount(amount.value);
-      else if (e.target === chipPick) {
-        chipStyle = Number(chipPick.value);
-        try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
-        chipPick.blur(); action("chips", chipStyle);
-      }
       else if (e.target === auto) action("auto", auto.checked);
       else if (e.target === sound && sound.checked) {
         try {
