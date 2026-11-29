@@ -1475,11 +1475,15 @@
       // As `arrive(1)` does, without the door's toast: the Ooga comes up out of the tube facing the carving.
       salon = 1; salons.show(salon); const r = currentSalon(), t = BL.pokerSalons.TUBE;
       room.root.visible = terraceScope.root.visible = cosmos.root.visible = mirror.glass.parent.visible = false;
-      pilot.navigate({ position: { x: r.x + t.x, y: r.y, z: r.z + t.z }, yaw: Math.atan2(t.x, t.z), pitch: 0.2, dist: 3 });
+      // Straight behind it the arch's low side fold pins the camera at the Ooga's back, over the carving; swung 0.8 rad
+      // toward the front wall, over its right shoulder, the camera clears the fold and sees the carving past it. The boom
+      // is the close camera's trailing length, so the pitch holds instead of flattening to level. `tubeHold` turns the
+      // Ooga, which `navigate` faced along the view, back to the carving.
+      pilot.navigate({ position: { x: r.x + t.x, y: r.y, z: r.z + t.z }, yaw: Math.atan2(t.x, t.z) + 0.8, pitch: 0.12, dist: 4 });
       hud.setAreaLabel(r.name);
       // A painter's sort cannot hide an Ooga under the floor, so Canvas 2D, like reduced motion, skips the rise.
       tubeRise = calm || renderer.kind === "canvas2d" ? 0 : TUBE_RISE; tubeFx = true;
-      if (tubeRise) tubeHold(TUBE_DEPTH);
+      tubeHold(tubeRise ? TUBE_DEPTH : 0);
     } else if (loungeStart && BL.offlineLoungePack) {
       const door=BL.pokerSalons.DOORS[0];
       pilot.navigate({position:{x:door[2],y:0,z:door[3]+2},yaw:0,pitch:.18,dist:3});
