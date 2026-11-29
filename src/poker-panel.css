@@ -249,6 +249,8 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
  #poker:not([data-chair-view]) .poker-seat:is([data-position="1"],[data-position="2"],[data-position="3"],[data-position="4"]) .poker-bet { left:calc(100% - 5px);transform:none; }
  #poker:not([data-chair-view]) .poker-seat:is([data-position="5"],[data-position="6"],[data-position="7"],[data-position="8"]) .poker-bet { left:auto;right:calc(100% - 5px);transform:none; }
  #poker:not([data-chair-view]) .poker-seat:is([data-position="3"],[data-position="4"],[data-position="5"],[data-position="6"]) .poker-bet { top:calc(100% - 5px);bottom:auto; }
+ #poker:not([data-chair-view]) .poker-seat:is([data-position="1"],[data-position="3"],[data-position="4"]) .poker-bet { left:auto;right:8px;transform:none; }
+ #poker:not([data-chair-view]) .poker-seat:is([data-position="5"],[data-position="6"],[data-position="8"]) .poker-bet { left:8px;right:auto;transform:none; }
 }
 @media (prefers-reduced-motion:reduce) {
  #poker:not([data-chair-view]) .poker-card { transition:none; }

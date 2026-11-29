@@ -73,7 +73,9 @@ only the matching background layer expands to fill the screen.
   the inward diagonal beside their cards; they stay inward of the side-seat
   bets, preserving left-to-right seat order without overlapping the cards.
   In compact views each bet instead overlaps the edge or corner of its player's
-  panel facing the table center. The anchor follows the display seat rather
+  panel facing the table center. Lower players' bets sit on the top edge and
+  upper players' bets sit on the bottom edge, inset toward the table center
+  rather than hanging off the panel corners. The anchor follows the display seat rather
   than the cards, keeping ownership clear as cards extend or retract.
   The slider and input share that total, and Bet or Raise to displays it before
   submission. The existing legal bounds, short all-ins, raise reopening and
