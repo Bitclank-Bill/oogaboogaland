@@ -5,13 +5,14 @@
 // poster, its tunnel and miner on the bed's wall and the tank and skeleton painting on the right (+1 the reverse);
 // the desk keeps its side, since the bed is always rear-left. Round things are turned on a
 // lathe or drawn along a path and shaded smooth (`turned`, `ball`, the shared `tube` and `torus`); flat ones keep
-// their facets. `build()` returns the merged `solid` (desk, stools, tank stand, the rock round the poster's tunnel;
-// `collisionGeometry` is its plain boxes), `deco` (frames, screens' cases, laptops, the plush, the guitar, no
-// collision), `fine` (the small things a room away cannot show: fruit, candy, keys, pebbles, strings, the miner's
-// parts), `glow` (the screens' lights and the tunnel's sky), `glass` (both bowls, the tank's panes and water, and the
-// light the bowls throw on the desk) and `canvases` (painted planes, each the scene's own node: the skeleton
-// painting, the three desk screens and the two laptops). The middle screen is a live Cloud Hopper board
-// (`liveBoard(near)`). The moving parts have their own geometry (`turtle`, `turtleHead`, `poster`,
+// their facets. `build()` (or `build.steps(slice)`, a builder at a time) returns `room`, every still part that is
+// neither glass nor small merged into one mesh (desk, stools, tank stand, the rock round the poster's tunnel, frames,
+// screens' cases, laptops, the plush, the guitar, the screens' lights and the tunnel's sky), `fine` (the small things
+// a room away cannot show: fruit, candy, keys, pebbles, strings, the miner's parts), `glass` (both bowls, the tank's
+// panes and water, and the light the bowls throw on the desk) and `canvases` (painted planes, each the scene's own
+// node: the skeleton painting, the three desk screens and the two laptops). None of it collides or casts: the room
+// keeps the collision, routes and bed it had before it was dressed. The middle screen is a live Cloud Hopper board
+// (`liveBoard(viewed)`). The moving parts have their own geometry (`turtle`, `turtleHead`, `poster`,
 // `fan`, `led`, `screen`, `found`, `strands`; `posterArtPlane` is the poster's art), `bunting()` is the cut-paper flags on one clear canvas, their anchors
 // are in `AT` and the poke spheres in `PICKS` (kind, variant, x, y, z, radius). `turtleAt(t, pose)` writes where the
 // turtle is at clock `t` seconds along its route round the room: the same on every page. Every picture and screen
@@ -22,7 +23,6 @@
   const { geometry, pushVert, face, box, bevelBox, tube, torus, prism, merge, moved, turnedX, turnedY, turnedZ, shaded, cached, noShadow } = BL.models;
   const { mulberry32, hexToRgb } = BL.math;
   const TAU = Math.PI * 2;
-  const SPOT = { basement: true, index: 6 };
   const SWAP = -1;
   // Authored for a 5 m room; `out` moves anything more than 0.9 m off the centre line out by the room's extra
   // half-width, and `swap` mirrors the poster's and the tank's pieces to their side before that.
@@ -386,9 +386,9 @@
       [[T, "  ."], [F, "map"], [T, "((n) => "], [S, "`cloud-hopper-l${n}`"], [T, ");"]],
       [[F, "watchScores"], [T, "(boards, "], [F, "repaint"], [T, ");"]],
       [],
-      [[C, "// the poster swings up; the miner blinks FOUND!"]],
+      [[C, "// the poster swings up; the miner blinks NEW BLOCK"]],
       [[T, "poster.rotation.z = open ? -"], [N, "1.9"], [T, " : "], [N, "0"], [T, ";"]],
-      [[K, "if "], [T, "(block) miner."], [F, "show"], [T, "("], [S, "\"FOUND!\""], [T, ");"]],
+      [[K, "if "], [T, "(block) miner."], [F, "show"], [T, "("], [S, "\"NEW BLOCK\""], [T, ");"]],
     ];
     ctx.font = "9.5px monospace";
     lines.forEach((parts, i) => { const y = 30 + i * 15; ctx.fillStyle = "#4b5263"; ctx.textAlign = "right"; ctx.fillText(String(i + 41), 21, y); ctx.textAlign = "left"; let x = 32; for (const [col, t] of parts) { ctx.fillStyle = col; ctx.fillText(t, x, y); x += ctx.measureText(t).width; } });
@@ -400,8 +400,8 @@
 
 
   // The middle screen's live board: the four Cloud Hopper boards (`cloud-hopper-l1`..`l4`) through the page's own
-  // `BL.highscores` (its same-origin GET and live pushes), watched only while someone is in or near the room
-  // (`liveBoard(near)`, called by the scene each frame, and with false when the island is left). The canvas is
+  // `BL.highscores` (its same-origin GET and live pushes), watched only while the room is in view (`liveBoard(viewed)`,
+  // called by the scene each frame, and with false when the island is left; `watching` says whether it is). The canvas is
   // repainted only when what it shows changes; offline it keeps the last good board and greys its tag.
   const BOARD = { canvas: null, surface: null, rows: [null, null, null, null], status: ["loading", "loading", "loading", "loading"], shown: "", off: [] };
   // `rows[k]` is level k+1's fastest runs ([{ username, score }], score in ms) or null before the first read; `live`
@@ -441,12 +441,12 @@
     paintBoard(BOARD.canvas, BOARD.rows, live);
     BOARD.surface.version++;
   };
-  const liveBoard = (near) => {
-    if (near && !BOARD.off.length && BOARD.surface && BL.highscores) {
+  const liveBoard = (viewed) => {
+    if (viewed && !BOARD.off.length && BOARD.surface && BL.highscores) {
       for (let k = 0; k < 4; k++) BOARD.off.push(BL.highscores.watch(`cloud-hopper-l${k + 1}`,
         (data) => { if (data) { BOARD.rows[k] = topRuns(data); repaintBoard(); } },
         (status) => { BOARD.status[k] = status; repaintBoard(); }));
-    } else if (!near && BOARD.off.length) for (const off of BOARD.off.splice(0)) off();
+    } else if (!viewed && BOARD.off.length) for (const off of BOARD.off.splice(0)) off();
   };
   const textPicture = (words, w, h, ink, back) => {
     const pic = picture(w, h);
@@ -530,7 +530,7 @@
 
   // The desk: a top of five walnut planks on turned legs, a drawer with brass pulls, three screens on round feet (the
   // outer two toed in), two open laptops, a mug, and two round stools on splayed legs.
-  const desk = (G) => {
+  const desk = (G, art) => {
     const { x0, x1, z0, z1, top } = DESK, planks = 5, wide = (x1 - x0) / planks, under = top - 0.045;
     for (let k = 0; k < planks; k++) G.solid.flat.push(slab(x0 + k * wide, under, z0, x0 + (k + 1) * wide, top, z1, k % 2 ? WALNUT : "#775334", 0.007));
     G.solid.flat.push(block(x0 + 0.05, top - 0.125, z0 + 0.05, x1 - 0.05, under, z0 + 0.075, WOOD_DARK), block(x0 + 0.05, top - 0.125, z1 - 0.075, x1 - 0.05, under, z1 - 0.05, WOOD_DARK),
@@ -541,8 +541,7 @@
     for (const x of [x0 + 0.065, x1 - 0.065]) for (const z of [z0 + 0.065, z1 - 0.065]) G.solid.round.push(set(turned(LEG, 8, (t) => t > 0.55 && t < 0.8 ? WOOD : WOOD_DARK), x, 0, z));
     // One picture a screen, as Billy asked: Block Frenzy on the left, the live Cloud Hopper board in the middle, the
     // Genesis Museum on the right (sat at the desk, the left is +z).
-    BOARD.canvas = canvas(480, 270); paintBoard(BOARD.canvas, BOARD.rows, true);
-    const shows = [museumScreen(), BOARD.canvas, blockFrenzyScreen()];
+    const shows = [art.museum, BOARD.canvas, art.frenzy];
     MONITORS.forEach((z, k) => {
       const at = (geo) => set(geo, -2.25 + Math.abs(k - 1) * 0.04, 1.135, z, (k - 1) * 0.2);
       G.deco.flat.push(at(bevelBox({ w: 0.028, h: 0.35, d: 0.56, color: PLASTIC, bevel: 0.006 })), at(bevelBox({ w: 0.03, h: 0.2, d: 0.3, color: "#26282e", bevel: 0.01, offset: { x: -0.026 } })),
@@ -565,7 +564,7 @@
         lid(bevelBox({ w: 0.008, h: 0.205, d: 0.32, color: "#b4b9c2", bevel: 0.003, offset: { y: 0.1025 } })), lid(box({ w: 0.001, h: 0.2, d: 0.314, color: "#101114", offset: { x: 0.0042, y: 0.103 } })));
       G.fine.flat.push(at(paint(keys, [0.004, 0.0125, 0.152], [0, 0, -0.008], [0.008, 0, 0])));
       // Cloud Hopper in play on the left laptop (+z), a code editor on the den's own builder on the right.
-      const lit = canvasPlane(k ? cloudHopperPlay() : codeEditor(), 0.3, 0.19, { y0: 0.008, glow: 1 });
+      const lit = canvasPlane(k ? art.play : art.code, 0.3, 0.19, { y0: 0.008, glow: 1 });
       lit.verts.forEach((v, i) => { if (i % 3 === 2) lit.verts[i] = 0.0052; });
       G.canvases.push({ geometry: lit, at: { x: out(-2.045), y: top + 0.012, z }, yaw: Math.PI / 2 + (k ? -0.14 : 0.12), tilt: 0.24 });
     });
@@ -972,31 +971,39 @@
   // Each fills the hole from behind; the poster hides the rest of it.
   const glint = cached(() => noShadow(merge(facing(-0.002, -0.055, -0.055, 0, 0.055, 0.055, "#1f7a3a", 1), facing(-0.001, -0.022, -0.022, 0.001, 0.022, 0.022, "#46ff72", 1))));
   const glintBright = cached(() => noShadow(merge(facing(-0.002, -0.055, -0.055, 0, 0.055, 0.055, "#7dffa0", 1), facing(-0.001, -0.03, -0.03, 0.001, 0.03, 0.03, "#f4fff6", 1))));
+  // The miner's little screen, 0.135 by 0.047 m: its hash rate, and NEW BLOCK when the network finds one (the miner
+  // only watches; it found nothing itself). Longer words take smaller pixels, centred on the same screen.
+  const SCREEN = { idle: "12 TH", block: "NEW BLOCK" };
   const screenOf = (words) => () => {
-    const pic = textPicture(words, 26, 9, "#7dff96", "#0b1a12");
-    return paint(pic, [0, 0.0234, SWAP * 0.0676], [0, 0, -SWAP * 0.0052], [0, -0.0052, 0], 1);
+    const pic = textPicture(words, Math.max(26, picture(1, 1).textWidth(words) + 4), 9, "#7dff96", "#0b1a12"), px = Math.min(0.135 / pic.w, 0.047 / pic.h);
+    const geo = paint(pic, [0, pic.h * px / 2, SWAP * pic.w * px / 2], [0, 0, -SWAP * px], [0, -px, 0], 1);
+    geo.words = words;
+    return geo;
   };
-  const screen = cached(screenOf("12 TH"));
-  const found = cached(screenOf("FOUND!"));
-  // `build()`: the furniture's solid shell (round parts shaded smooth, its collision plain boxes), the room's `deco`,
-  // the `fine` things only worth drawing from near (fruit, candy, keys, pebbles, strings), the lit `glow`, and the
-  // `glass` (bowls, tank and the light they throw), drawn see-through with a brighter edge.
-  const build = cached(() => {
-    const G = groups();
-    desk(G); bowls(G); tank(G); pictures(G); plush(G); guitar(G); tunnel(G); curtainRod(G);
-    const solid = lamplit(shaded(G.solid.round, G.solid.flat));
-    solid.collisionGeometry = merge(
-      block(DESK.x0, 0, DESK.z0, DESK.x1, DESK.top, DESK.z1, WOOD),
-      block(-1.48, 0, 0.32, -1.12, 0.47, 0.68, WOOD), block(-1.48, 0, 1.32, -1.12, 0.47, 1.68, WOOD),
-      swap(TANK.x0, 0, TANK.z0, TANK.x1, TANK.stand + TANK.tank, TANK.z1, WOOD),
-      swap(-2.6, 0, SURROUND.z0, HOLE.front, SURROUND.y1, SURROUND.z1, WOOD)
-    );
-    // Underground, out of the sun's reach: only the furniture's solid shell casts.
-    const deco = lamplit(noShadow(shaded(G.deco.round, G.deco.flat))), fine = lamplit(noShadow(shaded(G.fine.round, G.fine.flat)));
-    const glow = noShadow(merge(...G.glow));
+  const screen = cached(screenOf(SCREEN.idle));
+  const found = cached(screenOf(SCREEN.block));
+  // `build()`: the room's still parts in one mesh (the furniture's shell and the `deco`, round parts shaded smooth, and
+  // the lit `glow`), the `fine` things only worth drawing from near (fruit, candy, keys, pebbles, strings), and the
+  // `glass` (bowls, tank and the light they throw), drawn see-through with a brighter edge. Underground, out of the
+  // sun's reach, nothing casts. `build.steps(slice)` is the same a builder at a time, for a scene readying the room
+  // while its visitor is still on the way (BL.buildTasks).
+  const pause = function* (slice) { if (slice) yield* BL.buildTasks.pause(slice); };
+  const build = BL.models.cachedSteps(function* (slice = null) {
+    const G = groups(), art = {};
+    // The desk's screens are painted first, a canvas a step.
+    BOARD.canvas = canvas(480, 270);
+    for (const [key, painter] of [["board", () => paintBoard(BOARD.canvas, BOARD.rows, true)], ["museum", museumScreen], ["frenzy", blockFrenzyScreen], ["play", cloudHopperPlay], ["code", codeEditor]]) {
+      art[key] = painter();
+      yield* pause(slice);
+    }
+    for (const part of [desk, bowls, tank, pictures, plush, guitar, tunnel, curtainRod]) { part(G, art); yield* pause(slice); }
+    const room = lamplit(noShadow(shaded([...G.solid.round, ...G.deco.round], [...G.solid.flat, ...G.deco.flat, ...G.glow])));
+    yield* pause(slice);
+    const fine = lamplit(noShadow(shaded(G.fine.round, G.fine.flat)));
+    yield* pause(slice);
     const glass = noShadow(shaded(G.glass.round, G.glass.flat));
     glass.glass = 0.2;
-    return { solid, deco, fine, glow, glass, canvases: G.canvases };
+    return { room, fine, glass, canvases: G.canvases };
   });
   // What stands at the walls and on the floor, for the shell to shade behind and under: `shade` [the wall's side
   // (+1 the bed's), z0, y0, z1, y1], `glow` [side, z, y, reach, "r,g,b"] and `floor` [x0, z0, x1, z1].
@@ -1069,5 +1076,6 @@
     }
     return pose;
   };
-  BL.headquartersDen = { SPOT, SWAP, FIT, AT, POSTER, HOLE, SURROUND, PICKS, LAMP, lamplit, fit, build, lights, bunting, turtle, turtleHead, poster, posterArtPlane, liveBoard, fan, led, glint, glintBright, screen, found, strands, turtleAt };
+  BL.headquartersDen = { SWAP, FIT, AT, POSTER, HOLE, SURROUND, PICKS, LAMP, SCREEN, lamplit, fit, build, lights, bunting, turtle, turtleHead, poster, posterArtPlane, liveBoard, fan, led, glint, glintBright, screen, found, strands, turtleAt,
+    get watching() { return BOARD.off.length > 0; } };
 })();

@@ -13,7 +13,7 @@
 // under the cornice, warm round the lantern, daylight in from the window, and a soft shadow behind and under what
 // the den's `lights()` lists. `build()` returns `walls` (four `{ geometry, rotation }`, turned into place by a
 // node's yaw), `ceiling` and `floor` (one each, pitched to face down and up), `trim` (every coral, stone, wood and
-// iron part, merged, no collision) and `lantern` (its own node).
+// iron part, merged, no collision) and `lantern` (its own node). `build.steps(slice)` is the same a canvas at a time.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -172,7 +172,10 @@
     } };
   };
 
-  const build = cached(() => {
+  const pause = function* (slice) { if (slice) yield* BL.buildTasks.pause(slice); };
+  const build = BL.models.cachedSteps(function* (slice = null) {
+    // Every build lays the same tiles, a rebuild after the island was released included.
+    laid = 0;
     const D = BL.headquartersDen, { FIT, SWAP, HOLE, SURROUND } = D, dw = FIT.dw, half = FIT.corridor / 2 - 0.05;
     // Where the panels stand, measured off the carved rock: the side walls' nearest faces, the back and the door's.
     const SIDE = 2.375 + dw, BACK = 2.4, FRONT = 2.395;
@@ -282,7 +285,16 @@
       }
     };
 
-    const left = sideWall(1).finish(), right = sideWall(-1).finish(), back = backWall().finish(), door = frontWall().finish();
+    tiles();
+    yield* pause(slice);
+    const left = sideWall(1).finish();
+    yield* pause(slice);
+    const right = sideWall(-1).finish();
+    yield* pause(slice);
+    const back = backWall().finish();
+    yield* pause(slice);
+    const door = frontWall().finish();
+    yield* pause(slice);
     // A plane's local +z faces into the room once the node yaws it: the bed's wall turns -90 degrees, the right +90,
     // the window's 180.
     const walls = [
@@ -322,11 +334,12 @@
     })();
     // Pitched a quarter turn about x, the plane faces down: its local y runs to the window (+z), local z down.
     const ceiling = { geometry: ceilingGeometry, rotation: { x: Math.PI / 2, y: 0, z: 0 } };
+    yield* pause(slice);
 
     // The floor, a finger over the rock: pale octagons with a teal dot where four meet, inside a terracotta border,
     // on one canvas pitched to face up (its local y runs to the door). The room's light is painted on it: dim along
     // the walls, a warm pool under the lantern, daylight in from the window, and a soft shadow under the furniture.
-    const floorGeometry = (() => {
+    const floorGeometry = yield* (function* () {
       const w = Math.round(2 * cx * FLOOR_PX), h = Math.round(2 * cz * FLOOR_PX), canvas = canvasOf(w, h), ctx = canvas.getContext("2d");
       const T = 0.3 * FLOOR_PX, rand = mulberry32(6113), col = (x) => (x + cx) * FLOOR_PX, row = (z) => (cz + z) * FLOOR_PX;
       for (let ty = 0; ty * T < h; ty++) for (let tx = 0; tx * T < w; tx++) {
@@ -343,13 +356,19 @@
         ctx.fillStyle = "#3c2818"; ctx.beginPath(); ctx.moveTo(x, y - r - 1); ctx.lineTo(x + r + 1, y); ctx.lineTo(x, y + r + 1); ctx.lineTo(x - r - 1, y); ctx.fill();
         ctx.fillStyle = (tx + ty) & 1 ? TEAL : "#1f8f7d"; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.fill();
       }
+      yield* pause(slice);
       ctx.fillStyle = "#f0dcae"; ctx.fillRect(T - 2, T - 2, w - 2 * T + 4, 2); ctx.fillRect(T - 2, h - T, w - 2 * T + 4, 2); ctx.fillRect(T - 2, T - 2, 2, h - 2 * T + 4); ctx.fillRect(w - T, T - 2, 2, h - 2 * T + 4);
       const reach = 0.55 * FLOOR_PX;
       ctx.fillStyle = fall(ctx, 0, 0, 0, reach, DIM + "0.46)", DIM + "0)"); ctx.fillRect(0, 0, w, reach);
       ctx.fillStyle = fall(ctx, 0, h, 0, h - reach, DIM + "0.46)", DIM + "0)"); ctx.fillRect(0, h - reach, w, reach);
       ctx.fillStyle = fall(ctx, 0, 0, reach, 0, DIM + "0.46)", DIM + "0)"); ctx.fillRect(0, 0, reach, h);
       ctx.fillStyle = fall(ctx, w, 0, w - reach, 0, DIM + "0.46)", DIM + "0)"); ctx.fillRect(w - reach, 0, reach, h);
-      for (const [x0, z0, x1, z1] of lights.floor) soft(ctx, 0.14 * FLOOR_PX, DIM + "0.62)", () => ctx.fillRect(col(x0), row(z0), col(x1) - col(x0), row(z1) - row(z0)));
+      // Each soft shadow is a blur, a step of its own.
+      for (const [x0, z0, x1, z1] of lights.floor) {
+        soft(ctx, 0.14 * FLOOR_PX, DIM + "0.62)", () => ctx.fillRect(col(x0), row(z0), col(x1) - col(x0), row(z1) - row(z0)));
+        yield* pause(slice);
+      }
+      yield* pause(slice);
       // Daylight through the window, widening as it comes in and fading before the room's middle.
       soft(ctx, 0.2 * FLOOR_PX, "rgba(214,236,255,0.34)", () => { ctx.beginPath(); ctx.moveTo(col(-WINDOW.x + 0.2), h); ctx.lineTo(col(WINDOW.x - 0.2), h); ctx.lineTo(col(WINDOW.x + 0.1), row(0.5)); ctx.lineTo(col(-WINDOW.x - 0.1), row(0.5)); ctx.fill(); });
       const pool = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, 2.1 * FLOOR_PX);
@@ -361,6 +380,7 @@
     })();
     // Pitched a quarter turn the other way, the plane faces up: its local y runs to the door (-z), local z up.
     const floor = { geometry: floorGeometry, rotation: { x: -Math.PI / 2, y: 0, z: 0 } };
+    yield* pause(slice);
 
     // Everything else in the room's frame. `room` is a box from two corners.
     const parts = [];
@@ -442,6 +462,7 @@
       room(-cx, HEIGHT - 0.12, z - 0.1, cx, HEIGHT, z + 0.1, CORAL_DARK);
     }
     const trim = BL.headquartersDen.lamplit(noShadow(merge(...parts)));
+    yield* pause(slice);
 
     // The lantern, under the middle beams' crossing: a chain of links from a ceiling rose, a six-sided iron roof and
     // base, a bar down each corner, amber panes lit from a pale flame, and a turned drop under it.
@@ -458,7 +479,7 @@
       moved(turn([[L.r - 0.012, 0], [L.r - 0.012, L.h * 0.3], [L.r - 0.012, L.h * 0.7], [L.r - 0.012, L.h]], 6, (t) => t > 0.33 && t < 0.67 ? "#ffd98a" : "#f7a83e", 1), 0, L.y, 0));
     for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; flat.push(box({ w: 0.016, h: L.h, d: 0.016, color: IRON, offset: { x: Math.cos(a) * L.r, y: L.y + L.h / 2, z: Math.sin(a) * L.r } })); }
     const lantern = noShadow(shaded(round, flat));
-    return { walls, ceiling, floor, trim, lantern };    return { walls, ceiling, trim, lantern };
+    return { walls, ceiling, floor, trim, lantern };
   });
   BL.headquartersDenShell = { build, ZONE, TIERS };
 })();

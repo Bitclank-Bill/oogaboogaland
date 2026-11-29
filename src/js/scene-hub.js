@@ -666,7 +666,8 @@
     for (let i = 0; i < headquarters.mattresses.length; i++) hideNodeIfCut(headquarters.mattresses[i].node);
     for (let i = 0; i < headquarters.roomSigns.length; i++) hideNodeIfCut(headquarters.roomSigns[i].node);
     hideNodeIfCut(headquarters.firepit);
-    for (let i = 0; i < headquarters.den.nodes.length; i++) hideNodeIfCut(headquarters.den.nodes[i]);
+    const den = headquarters.denSite.den;
+    if (den && den.shown) for (let i = 0; i < den.nodes.length; i++) hideNodeIfCut(den.nodes[i]);
     for (let i = 0; i < crew.list.length; i++) {
       const drops = crew.list[i].stunGear.drops;
       for (let j = 0; j < drops.length; j++) if (drops[j].active && drops[j].node) hideNodeIfCut(drops[j].node);
@@ -2591,64 +2592,122 @@
     return rim;
   };
   // Basement room 6 (door sign 3D3C7381), dressed from `headquarters-den.js` in the room's own frame, fitted to its
-  // walls and corridor and turned so its +z faces the window: a desk of screens, an empty turtle tank with the turtle out walking, a skeleton painting, a plush on the bed,
-  // a marigold curtain in the doorway and a poster over a view-only tunnel where a tiny miner hashes. Only the
-  // curtain's strands, the poster, the turtle and the miner's fan, light and screen move, the light blinks through
-  // a hole worn in the poster, and the desk's middle screen shows the live Cloud Hopper boards while someone is near.
-  const buildDen = (room) => {
-    const D = BL.headquartersDen;
-    D.fit(room);
-    const baked = D.build(), yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
-    const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 } });
+  // walls and corridor and turned so its +z faces the window: a desk of screens, an empty turtle tank with the turtle
+  // out walking, a skeleton painting, a plush on the bed, a marigold curtain in the doorway and a poster over a
+  // view-only tunnel where a tiny miner hashes. Only the curtain's strands, the poster, the turtle and the miner's
+  // fan, light and screen move, the light blinks through a hole worn in the poster, and the desk's middle screen shows
+  // the live Cloud Hopper boards. The room is the HQ layout's own (`DEN_ROOM` names its slot) and everything stands in
+  // its frame, so a room moved or resized by the layout takes the dressing with it. It adds no solid, no light and no
+  // sleep route: the room keeps its size, door, bed and collision, and the crew sleeps in it as before.
+  //
+  // Its code is a deferred group (`hq-den`) a hosted page fetches only as a visitor nears the room: once the driven
+  // body (or, driving none, the view's focus) is down in the HQ, under its ceiling, and within DEN_NEAR m of the room
+  // (3D; DEN_FAR to let go), so no one walking the island over it asks, it is asked for, then built DEN_SLICE ms a
+  // frame and put up hidden, its meshes uploaded a slice at a time (door-ready.js), so it is ready before anyone
+  // reaches the door. Stepping into the room or its corridor asks for real (a retry after a
+  // failure) and builds DEN_HURRY ms a frame. Until it is ready, or if its code never arrives, the room is the plain
+  // one it was, and stays usable throughout.
+  const DEN_ROOM = { basement: true, index: 6 };
+  const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12;
+  const createDenSite = (level) => {
+    const site = { room: level.rooms.find((room) => room.index === DEN_ROOM.index), ceiling: island.headquarters.ceiling, ready: null, den: null, near: false, inside: false, warming: false, foundUntil: 0 };
+    site.ready = BL.doorReady.create({ code: "hq-den", scope: "hub", steps: (slice) => denSteps(site, slice) });
+    return site;
+  };
+  // Where a point stands in the room's frame (`DEN_AT`: x across, z toward the window), and whether it is inside the
+  // room, or in its corridor or as far as `mouth` m out before the corridor's mouth, in a widening wedge from which its
+  // doorway shows.
+  const DEN_AT = { x: 0, z: 0 };
+  const denLocal = (room, x, z) => {
+    const yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw), dx = x - room.x, dz = z - room.z;
+    DEN_AT.x = c * dx - s * dz;
+    DEN_AT.z = s * dx + c * dz;
+    return DEN_AT;
+  };
+  const denHolds = (room, x, y, z, mouth) => {
+    if (y < room.floor - 0.5 || y > room.floor + room.height + 0.5) return false;
+    const at = denLocal(room, x, z), across = Math.abs(at.x);
+    if (at.z >= -room.depth / 2) return at.z <= room.depth / 2 + 0.5 && across <= room.width / 2 + 0.5;
+    const approach = (room.approach.x - room.x) * Math.sin(room.angle) - (room.approach.z - room.z) * Math.cos(room.angle);
+    return at.z >= approach - mouth && across <= (room.corridorWidth ?? room.width - 1.3) / 2 + 0.5 + Math.max(0, approach - at.z);
+  };
+  // The room is in view when the eye is in it, or in its corridor or before its doorway (DEN_MOUTH m out) looking in,
+  // or when the view's focus is in it (an orbit or a bird's-eye cutaway round a body in the room). Nothing else can
+  // see it: rock surrounds it. Only then is it drawn, its live board watched and its things moved.
+  const DEN_MOUTH = 9;
+  const denViewed = (room) => {
+    const e = camera.position, t = camera.target;
+    if (denHolds(room, t.x, t.y, t.z, 0)) return true;
+    if (!denHolds(room, e.x, e.y, e.z, DEN_MOUTH)) return false;
+    return DEN_AT.z >= -room.depth / 2 || (t.x - e.x) * (room.x - e.x) + (t.z - e.z) * (room.z - e.z) > 0;
+  };
+  // The room's construction, run by its door-ready a slice at a time once its code is here: the set's and the shell's
+  // pure builders, the moving parts' meshes, the nodes (hidden), then each mesh's upload.
+  const denSteps = function* (site, slice) {
+    const D = BL.headquartersDen, { pause } = BL.buildTasks;
+    D.fit(site.room);
+    const baked = yield* D.build.steps(slice), shell = yield* BL.headquartersDenShell.build.steps(slice);
+    for (const read of [D.bunting, D.turtle, D.turtleHead, D.poster, D.posterArtPlane, D.fan, D.led, D.glint, D.glintBright, D.screen, D.found, ...D.strands]) {
+      read();
+      yield* pause(slice);
+    }
+    const den = assembleDen(site.room, baked, shell), meshes = new Set(), stack = [den.group];
+    while (stack.length) {
+      const node = stack.pop();
+      if (node.geometry) meshes.add(node.geometry);
+      for (const child of node.children) stack.push(child);
+    }
+    for (const geometry of meshes) {
+      renderer.prepareGeometry(geometry);
+      yield* pause(slice);
+    }
+    site.den = den;
+    return null;
+  };
+  const assembleDen = (room, baked, shell) => {
+    const D = BL.headquartersDen, yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
+    const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 }, visible: false });
     const nodes = [];
+    // Nothing in the den guides the view or blocks it: every node is `sightHidden`, so no guide is rebuilt for it.
     const part = (geometry, at, opts = {}) => {
-      const node = createNode({ geometry, position: { x: at ? at.x || 0 : 0, y: at ? at.y || 0 : 0, z: at ? at.z || 0 : 0 }, ...opts });
+      const node = createNode({ geometry, position: { x: at ? at.x || 0 : 0, y: at ? at.y || 0 : 0, z: at ? at.z || 0 : 0 }, sightHidden: true, ...opts });
       addChild(group, node);
       nodes.push(node);
       return node;
     };
     // The room's tiled walls, cornice, pilasters, arch, window and ceiling are its architecture: the cutaway slices
     // them like the rock they line, so they stay out of `nodes`, which it hides whole.
-    const shell = BL.headquartersDenShell.build(), architecture = [];
-    for (const wall of [...shell.walls, shell.ceiling, shell.floor]) {
-      const node = createNode({ geometry: wall.geometry, rotation: wall.rotation, sightHidden: true });
-      addChild(group, node);
-      architecture.push(node);
+    for (const wall of [...shell.walls, shell.ceiling, shell.floor, { geometry: shell.trim, rotation: null }]) {
+      addChild(group, createNode({ geometry: wall.geometry, rotation: wall.rotation || { x: 0, y: 0, z: 0 }, sightHidden: true }));
     }
-    const trim = createNode({ geometry: shell.trim, sightHidden: true });
-    addChild(group, trim);
-    architecture.push(trim);
-    part(shell.lantern, null, { sightHidden: true });
-    const solid = part(baked.solid);
-    part(baked.deco, null, { sightHidden: true });
-    const fine = part(baked.fine, null, { sightHidden: true });
-    part(baked.glow, null, { sightHidden: true });
-    part(baked.glass, null, { sightHidden: true });
+    part(shell.lantern);
+    part(baked.room);
+    const fine = part(baked.fine);
+    part(baked.glass);
     // The painted pictures and screens, each on its own canvas plane: turned to its wall, a laptop's leant back.
     for (const pic of baked.canvases) {
-      const holder = part(null, pic.at, { rotation: { x: 0, y: pic.yaw, z: 0 }, sightHidden: true });
+      const holder = part(null, pic.at, { rotation: { x: 0, y: pic.yaw, z: 0 } });
       addChild(holder, createNode({ geometry: pic.geometry, rotation: { x: -(pic.tilt || 0), y: 0, z: 0 }, sightHidden: true }));
     }
-    part(D.bunting(), { z: D.AT.curtain.z + 0.075 }, { sightHidden: true });
-    const turtle = part(D.turtle(), null, { sightHidden: true });
+    part(D.bunting(), { z: D.AT.curtain.z + 0.075 });
+    const turtle = part(D.turtle());
     const head = createNode({ geometry: D.turtleHead(), position: { x: 0, y: 0, z: 0.13 }, sightHidden: true });
     addChild(turtle, head);
     const poster = part(D.poster(), D.AT.poster), art = D.posterArtPlane();
-    addChild(poster, createNode({ geometry: art.geometry, position: { x: art.x, y: 0, z: 0 }, rotation: { x: 0, y: art.yaw, z: 0 } }));
-    const fan = part(D.fan(), D.AT.fan, { sightHidden: true }), led = part(D.led(), D.AT.led, { sightHidden: true });
-    const glint = part(D.glint(), D.AT.glint, { sightHidden: true, visible: false }), glintBright = part(D.glintBright(), D.AT.glint, { sightHidden: true, visible: false });
-    const screen = part(D.screen(), D.AT.screen, { sightHidden: true }), found = part(D.found(), D.AT.screen, { sightHidden: true, visible: false });
-    const strands = D.AT.curtain.xs.map((x, i) => ({ x, velocity: 0, node: part(D.strands[i % 2](), { x, y: D.AT.curtain.top, z: D.AT.curtain.z }, { sightHidden: true }) }));
+    addChild(poster, createNode({ geometry: art.geometry, position: { x: art.x, y: 0, z: 0 }, rotation: { x: 0, y: art.yaw, z: 0 }, sightHidden: true }));
+    const fan = part(D.fan(), D.AT.fan), led = part(D.led(), D.AT.led);
+    const glint = part(D.glint(), D.AT.glint, { visible: false }), glintBright = part(D.glintBright(), D.AT.glint, { visible: false });
+    const screen = part(D.screen(), D.AT.screen), found = part(D.found(), D.AT.screen, { visible: false });
+    const strands = D.AT.curtain.xs.map((x, i) => ({ x, velocity: 0, node: part(D.strands[i % 2](), { x, y: D.AT.curtain.top, z: D.AT.curtain.z }) }));
     addChild(root, group);
     placed.push(group);
     BL.scene.updateWorld(group);
-    solids.add(solid);
     const toWorld = (x, y, z) => ({ x: room.x + c * x + s * z, y: room.floor + y, z: room.z - s * x + c * z });
     addPieceTargets(D.PICKS, toWorld);
     const turtleTarget = { kind: "piece", piece: "denTurtle", variant: 0, node: turtle, x: room.x, y: room.floor, z: room.z, next: 0, weaponType: "none" };
     addTarget(turtle, turtleTarget, { radius: 0.3 });
-    const den = { room, group, nodes, architecture, fine, c, s, turtle, head, turtleTarget, pose: { x: 0, z: 0, yaw: 0, hide: false, step: 0 }, poster, posterAngle: 0, posterVelocity: 0, posterOpenUntil: 0,
-      fan, led, glint, glintBright, screen, found, foundUntil: 0, miner: toWorld(D.AT.fan.x, D.AT.fan.y, D.AT.fan.z), strands };
+    const den = { room, group, nodes, fine, c, s, turtle, head, turtleTarget, pose: { x: 0, z: 0, yaw: 0, hide: false, step: 0 }, poster, posterAngle: 0, posterVelocity: 0, posterOpenUntil: 0,
+      fan, led, glint, glintBright, screen, found, miner: toWorld(D.AT.fan.x, D.AT.fan.y, D.AT.fan.z), strands, shown: false, everShown: false };
     addTarget(poster, { kind: "den-poster", den });
     return den;
   };
@@ -2657,9 +2716,12 @@
     if (now >= den.posterOpenUntil) den.posterVelocity = Math.max(den.posterVelocity, 5);
     den.posterOpenUntil = now + DEN_POSTER_HOLD;
   };
-  // Bodies on the room's floor push the curtain's strands the way they walk and lift the poster as they brush it.
+  // Bodies on the room's floor push the curtain's strands the way they walk and lift the poster as they brush it,
+  // while the room is in view.
   const moveDen = (cave, x, y, z) => {
-    const den = headquarters.den, room = den.room, p = cave.root.position;
+    const den = headquarters.denSite.den;
+    if (!den || !den.shown) return;
+    const room = den.room, p = cave.root.position;
     if (Math.abs(p.y - cave.baseY - room.floor) > 1) return;
     const dx = p.x - room.x, dz = p.z - room.z, lx = den.c * dx - den.s * dz, lz = den.s * dx + den.c * dz;
     const pz = den.s * (x - room.x) + den.c * (z - room.z), curtain = BL.headquartersDen.AT.curtain.z;
@@ -2673,20 +2735,37 @@
     const D = BL.headquartersDen;
     if (D.SWAP * (lx - D.AT.bump) < 0 && Math.abs(lz - D.AT.poster.z) < 0.65) openDenPoster(den);
   };
-  // Nothing in the den is worth moving while the camera is far from it and the curtain and poster are at rest; the
-  // turtle's walk is read from the clock, so he is where he should be when someone comes back.
-  // The small things on the desk and in the tank are drawn only from in or just outside the room.
-  const DEN_AWAKE = 30, DEN_FINE = 9;
+  // Far from the room this is one distance check a frame. Near it, the room is readied until it is up; once up it is
+  // drawn, its board watched and its things moved only while it is in view. The turtle's walk is read from the clock,
+  // so he is where he should be whenever he is seen again, and the small things on the desk and in the tank are drawn
+  // only from in or just outside the room.
+  const DEN_FINE = 9;
   const updateDen = (dt) => {
-    const den = headquarters.den, D = BL.headquartersDen;
-    const away = Math.hypot(camera.position.x - den.room.x, camera.position.y - den.room.floor, camera.position.z - den.room.z);
-    den.fine.visible = away < DEN_FINE;
-    D.liveBoard(away < DEN_AWAKE);
-    if (!den.posterVelocity && !den.posterAngle && away > DEN_AWAKE) {
-      let resting = true;
-      for (const strand of den.strands) if (strand.velocity || strand.node.rotation.x) { resting = false; break; }
-      if (resting) return;
+    const site = headquarters.denSite, room = site.room, D = BL.headquartersDen;
+    site.warming = false;
+    const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
+    const reach = site.near ? DEN_FAR : DEN_NEAR;
+    site.near = p.y - feet < site.ceiling && (p.x - room.x) ** 2 + (p.y - feet - room.floor) ** 2 + (p.z - room.z) ** 2 <= reach * reach;
+    const den = site.den, viewed = !!den && site.near && denViewed(room);
+    if (den && den.shown !== viewed) {
+      den.shown = den.group.visible = viewed;
+      D.liveBoard(viewed);
+      // Its first frame in view puts its canvases on the GPU: not a frame to judge the device by.
+      if (viewed && !den.everShown) { den.everShown = true; site.warming = true; }
     }
+    if (!site.near) return;
+    if (!den) {
+      const inside = denHolds(room, p.x, p.y - feet + 1, p.z, 0);
+      if (inside && !site.inside) site.ready.commit();
+      site.inside = inside;
+      site.ready.approach();
+      const working = site.ready.working;
+      site.ready.step(inside ? DEN_HURRY : DEN_SLICE);
+      site.warming = site.warming || working || site.ready.working;
+      return;
+    }
+    if (!viewed) return;
+    den.fine.visible = Math.hypot(camera.position.x - room.x, camera.position.y - room.floor, camera.position.z - room.z) < DEN_FINE;
     const pose = D.turtleAt(Date.now() / 1000, den.pose), turtle = den.turtle;
     turtle.position.x = pose.x;
     turtle.position.z = pose.z;
@@ -2695,18 +2774,18 @@
     turtle.rotation.z = pose.hide ? 0 : Math.sin(pose.step * 9) * 0.05;
     den.head.position.z = pose.hide ? (Math.sin(now * 0.4) > 0.7 ? 0.11 : 0.075) : 0.13 + Math.sin(pose.step * 4.5) * 0.008;
     const target = den.turtleTarget;
-    target.x = den.room.x + den.c * pose.x + den.s * pose.z;
-    target.z = den.room.z - den.s * pose.x + den.c * pose.z;
-    target.y = den.room.floor + 0.08;
+    target.x = room.x + den.c * pose.x + den.s * pose.z;
+    target.z = room.z - den.s * pose.x + den.c * pose.z;
+    target.y = room.floor + 0.08;
     den.fan.rotation.x = (den.fan.rotation.x + dt * 40) % (Math.PI * 2);
-    const lucky = now < den.foundUntil;
-    den.led.visible = lucky ? now * 8 % 1 < 0.5 : now % 1.3 < 0.18;
+    const block = now < site.foundUntil;
+    den.led.visible = block ? now * 8 % 1 < 0.5 : now % 1.3 < 0.18;
     // The light shows through the poster's worn hole while it hangs down, brighter for a block.
     const glow = den.led.visible && den.posterAngle < 0.05;
-    den.glint.visible = glow && !lucky;
-    den.glintBright.visible = glow && lucky;
-    den.found.visible = lucky;
-    den.screen.visible = !lucky;
+    den.glint.visible = glow && !block;
+    den.glintBright.visible = glow && block;
+    den.found.visible = block;
+    den.screen.visible = !block;
     // The poster swings out from its wall into the room: about +z on the right wall, -z on the left.
     const open = now < den.posterOpenUntil ? D.POSTER.open : 0;
     if (den.posterVelocity || den.posterAngle !== open) {
@@ -2778,7 +2857,7 @@
       });
       if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
     }
-    const spot = BL.headquartersDen.SPOT, den = buildDen((spot.basement ? basement : island.headquarters).rooms.find((cave) => cave.index === spot.index));
+    const denSite = createDenSite(DEN_ROOM.basement ? basement : island.headquarters);
     for (const ramp of basement.ramps) {
       const p = ramp.entrance;
       // Scale so the model's inner opening, including the voxel edge, clears the tunnel.
@@ -2839,7 +2918,7 @@
     // The hearth is the only shared HQ point light.
     // Windows and ramp torches stay physical/emissive; no camera-proximity light spills into an unclaimed room.
     const sources = [hearth];
-    return { node: room, den, entrances, mattresses, roomSigns, rampMarkers, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, denSite, entrances, mattresses, roomSigns, rampMarkers, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -6065,11 +6144,12 @@
       // A cube takes nothing with it: the backlog says what is left. Camera viewers see the same live event.
       if (poolEffectsActive || poolCameraActive) mempoolIsland.water.block(event.height);
       hud.toast(`Block ${event.height} mined${event.txCount ? ` · ${event.txCount} transactions` : ""}`);
-      // The den's lottery miner celebrates every block as if it were its own.
+      // The den's lottery miner shows NEW BLOCK for every block the network finds (it found none itself), with a
+      // shower of sparks when its room is in view.
       if (headquarters) {
-        const den = headquarters.den;
-        den.foundUntil = now + 10;
-        if (Math.hypot(camera.position.x - den.miner.x, camera.position.z - den.miner.z) < 12) fx.burst(den.miner.x, den.miner.y, den.miner.z, 12, COIL_SPARKS, 0.8);
+        const site = headquarters.denSite, den = site.den;
+        site.foundUntil = now + 10;
+        if (den && den.shown) fx.burst(den.miner.x, den.miner.y, den.miner.z, 12, COIL_SPARKS, 0.8);
       }
     }
   };
@@ -13188,7 +13268,10 @@
     // A walk handed over to the Factory ends here: the island may be kept for the way back, so its Ooga gets its head back.
     if (factoryWalk.eyes) factoryWalk.eyes.reset();
     cloudHopper?.cancel();
-    if (headquarters?.den) BL.headquartersDen.liveBoard(false);
+    if (headquarters?.denSite.den) {
+      BL.headquartersDen.liveBoard(false);
+      headquarters.denSite.den.shown = headquarters.denSite.den.group.visible = false;
+    }
     rememberCharacterLocations();
     stopLazyBedding();
     // What was readied behind the shield goes with the visit: the hall's own visit now holds its meshes, and a later
@@ -13196,6 +13279,8 @@
     if (factoryReady) factoryReady.reset();
     factoryWarm.clear();
     if (reuseHub && !destroy) return suspendHub();
+    // A den half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
+    headquarters?.denSite.ready.reset();
     if (hammock) removeHammock();
     heldHub = false; heldDebug = null;
     cloudHopper?.dispose(); cloudIsland?.dispose();
@@ -13470,7 +13555,7 @@
     // that route's place, so a reload of the new address stands them where they were.
     routed(place) { spotPlace = spotPlaceOf(place); },
     // Readying the hall takes a slice of frames that are otherwise the island's; the tier does not judge them.
-    get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming; },
+    get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSite.warming; },
     // The wall build a WebGL2 boot leaves for after its first paint, as a share of the boot CPU measured without it.
     get bootDeferred() { return rockGuidesSteps ? ROCK_GUIDES_BOOT_SHARE : 0; },
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
