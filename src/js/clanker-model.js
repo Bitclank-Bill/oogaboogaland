@@ -40,7 +40,8 @@
   const rainTag = (geo, n0, key, k) => { for (let f = n0; f < geo.faces.length; f++) { geo.faces[f].dash = true; geo.faces[f].rain = key; geo.faces[f].rainK = k; } };
   // the lanes picked round a part's columns: never two side by side
   const rainPick = (prefix, n, keep) => { const set = new Set(); for (let j = 0; j < n; j++) { if (set.has(j - 1) || (j === n - 1 && set.has(0))) continue; if (rmix(rstr(prefix + j), 1) < keep) set.add(j); } return set; };
-  const RAINEXT = new Map(), rainSrcOf = new Map(), GLOWN = new Set();
+  // (rainSrcOf and GLOWN are only asked about a mesh, so neither keeps a disposed rig's own meshes)
+  const RAINEXT = new Map(), rainSrcOf = new WeakMap(), GLOWN = new WeakSet();
   // a mesh split into its main faces and its rain cells (kept once per mesh; the cells' extents pooled per lane, so a
   // lane split over several meshes, the belly's and the chest's, falls as one)
   const rainSplit = (geo) => { if (!geo || !geo.faces) return null; if (rainSrcOf.has(geo)) return rainSrcOf.get(geo);
