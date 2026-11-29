@@ -38274,8 +38274,22 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     record("poker floor: entry has no table list and the look stick is draggable at "+width+"×"+height,pad.clear && looking,JSON.stringify({pad,looking}));
   }
-  const r = await b.evaluate(`(() => { const P = BL.scenes.poker.debug.poker; P.select(0); document.querySelector('[data-poker="tools"]').click(); document.querySelector('[data-sheet="options"]').click(); document.querySelector('[data-poker-action="quick"]').click(); const panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect(); return { fits: !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1, seats: document.querySelectorAll(".poker-seats button").length, cards: document.querySelectorAll(".poker-hand .poker-card").length }; })()`);
-  record("poker phone: nine seat choices and two private cards fit the panel", r.fits && r.seats === 9 && r.cards === 2, JSON.stringify(r));
+  const r = await b.evaluate(`(() => {
+    const P = BL.scenes.poker.debug.poker, t = P.session.tables[0], HERO = "local-player";
+    // Quick Play queues a seat when every table is mid-hand. This visibility check needs a dealt-in visitor,
+    // so finish this table's current hand first, without depending on the crowd's random dealing times.
+    P.session.autoDeal[0] = false;
+    for (let g = 0; t.playing && g < 200; g++) { const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal; t.act(p.id, l.check ? "check" : "call"); }
+    if (t.playing) throw new Error("poker phone: fixture table did not finish its hand");
+    P.select(0); document.querySelector('[data-poker="tools"]').click(); document.querySelector('[data-sheet="options"]').click(); document.querySelector('[data-poker-action="quick"]').click();
+    for (let g = 0; t.playing && !t.snapshot(HERO).legal && g < 30; g++) { const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal; t.act(p.id, l.check ? "check" : "call"); }
+    P.action("auto", false);
+    const s = t.snapshot(HERO), own = s.seats.find(p => p?.id === HERO), panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
+    return { fits: !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1,
+      seats: document.querySelectorAll(".poker-seats button").length, cards: document.querySelectorAll(".poker-seat.yours .poker-seat-cards .poker-card[data-face]").length,
+      dealt: !!own?.inHand && !own.folded && own.cards.every(Number.isInteger), acting: !!s.legal };
+  })()`);
+  record("poker phone: nine seat choices and two private cards fit the panel", r.fits && r.seats === 9 && r.cards === 2 && r.dealt && r.acting, JSON.stringify(r));
   // The room faked only as far as the scene reads it for the Emote button (`reactions`, `room`), restored after. Open,
   // the menu lies inside the screen and its first and last emotes are uncovered; Escape closes it and leaves the table
   // view open, and a press outside closes it again; closed, the table still fits as above,
@@ -38288,10 +38302,15 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
       const panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
       const cards = [...document.querySelectorAll('.poker-seat.yours .poker-seat-cards .poker-card')];
       const dock = [...document.querySelectorAll('.poker-actions button')].filter(n => n.getClientRects().length);
-      // Tucked cards are intentionally covered by the plaque below their indices.
-      const cardsOk = cards.length === 2 && cards.every(n => { const r=n.getBoundingClientRect(), hit=document.elementFromPoint(r.left+r.width/2,r.top+12); return inside(r) && !!hit && (hit===n || n.contains(hit)); });
+      // Tucked cards are intentionally covered by the plaque below their indices. Their print also ignores pointer
+      // input; enable hit testing only for this measurement, without changing paint order, then restore it exactly.
+      const cardsOk = cards.length === 2 && cards.every(n => {
+        const r = n.getBoundingClientRect(), pointer = n.style.pointerEvents;
+        try { n.style.pointerEvents = "auto"; const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 12); return inside(r) && !!hit && (hit === n || n.contains(hit)); }
+        finally { if (pointer) n.style.pointerEvents = pointer; else n.style.removeProperty("pointer-events"); }
+      });
       return { fits: !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1, seats: document.querySelectorAll(".poker-seats button").length, cards: document.querySelectorAll(".poker-hand .poker-card").length,
-        dock: dock.length, dockOk: cardsOk && dock.every(n => inside(n.getBoundingClientRect()) && uncovered(n)) };
+        dock: dock.length, dockOk: cardsOk && dock.length === 3 && dock.every(n => inside(n.getBoundingClientRect()) && uncovered(n)) };
     };
     try {
       N.state.reactions = true; N.state.room = "live"; __ooga.advance(1 / 30, 1 / 30);
