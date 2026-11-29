@@ -5216,11 +5216,17 @@ const characterChecks = async () => {
   for (const name of ["convex", "agent"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   // A gorilla is drawn as the new clanker body (clanker-body.js); the old rig's voxel parts, coat and suits only drive it
   // off the scene and are never drawn. Its meshes in both forms: every part, the chest's two, the first and the standing
-  // torso weld, and the live sleeve.
+  // torso weld, the live sleeve, and the glyph form's code rain, every frame of its loop (r.rain shows one a twelfth of a
+  // second, as a child of the part it falls down, made the first time it shows).
   runInNewContext(await readFile(join(root, "src/js/clanker-model.js"), "utf8"), context);
+  const rainFrames = new Set();
   for (const form of ["ape", "code"]) {
     const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
     collect(rig.root);
+    if (rig.rainHosts) for (let f = 0; f < 60; f++) {
+      rig.rain((f + 0.5) / 12);
+      for (const [, layer] of rig.rainHosts) if (layer.geometry) { rainFrames.add(layer.geometry); mirrorGeometries.add(layer.geometry); }
+    }
     for (const geo of [rig.chestGeo, rig.chestWeld, M.weld(rig, 0), M.weld(rig, rig.weldGeos.length - 1)]) if (geo) mirrorGeometries.add(geo);
   }
   // and dressed (clanker-dress.js): each outfit's painted meshes and the pieces worn with it
@@ -5266,7 +5272,8 @@ const characterChecks = async () => {
   const characters = kortikHeads.every(key => kortik[key].characterPart === true)
     && kortik.parts.katana.geometry.characterPart === true && kortik.parts.sword.geometry.characterPart === true
     && tessGeometries.size === 37 && [...tessGeometries].every(geo => geo.characterPart === true)
-    && BL.factoryModels.forgeWave().gold.characterPart !== true;
+    && BL.factoryModels.forgeWave().gold.characterPart !== true
+    && rainFrames.size > 60 && [...rainFrames].every(geo => geo.characterPart === true);
   // Exercise the renderer's real reduced-capture decision on actual builder output, in both storage paths.
   const source = await readFile(join(root, "src/js/gl-renderer.js"), "utf8"), start = source.indexOf("    const captureInstanceVisible ="), end = source.indexOf("    const drawCaptureRuns =", start);
   if (start < 0 || end < 0) throw new Error("Reduced mirror capture predicate not found");
@@ -5290,7 +5297,7 @@ const characterChecks = async () => {
   check(BL.models.box({ w: 0.1, h: 0.1, d: 0.1, color: "#ffffff" }), false);
   const jetpack = worn.every(geo => geo.characterPart === true && BL.scene.boundsOf(geo).radius < 1.25);
   const magazine = spare.node.geometry.characterPart === true;
-  record("mirror character ownership: reduced captures keep Ooga, gorilla, Tess and Kortik bodies, detail and head swaps, worn gear and effects, while still culling small scenery and out-of-frustum parts", failures === 0 && small > 0 && jetpack && magazine && characters, JSON.stringify({ geometries: mirrorGeometries.size, small, failures, jetpack, magazine, characters }));
+  record("mirror character ownership: reduced captures keep Ooga, gorilla, Tess and Kortik bodies, detail and head swaps, worn gear and effects, while still culling small scenery and out-of-frustum parts", failures === 0 && small > 0 && jetpack && magazine && characters, JSON.stringify({ geometries: mirrorGeometries.size, rain: rainFrames.size, small, failures, jetpack, magazine, characters }));
 };
 // The mempool.space feed parser in Node: message shapes as the socket sends them, no socket.
 const mempoolFeedChecks = async () => {
