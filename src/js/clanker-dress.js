@@ -376,16 +376,22 @@
       for (const make of [() => surface("ape"), visor, () => wrap("ape", zipper(), { drape: false, edge: FINE }), () => wrap("ape", labKit(), LABKIT),
         ...SUITS.flatMap((P, k) => [() => wrap("ape", front(k), { edge: FINE }), () => wrap("ape", tie(k), { edge: FINE })])]) { make(); yield* pause(slice); } };
     setTimeout(() => BL.buildTasks.run(steps(), null).catch(() => {}), 6000); };
+  // How far either side of a veil's plane a body reaches (m): at a run its arms 1.64 ahead of its root, its legs 0.44
+  // behind, with a margin.
+  const STRADDLE = 1.8;
   const attach = (host) => {
     const { state, clips: veils, suitColor = 0 } = host;
     if (veils.coat || veils.suit) warm();
     const suitKey = "ape:suit" + (suitColor % SUITS.length), KEYS = { coatOut: "ape~coat-out", coatIn: "ape:lab~coat-in", suitOut: "ape~suit-out", suitIn: suitKey + "~suit-in" };
     let outfit = "", outfitKey = "ape", second = null;
     const plane = (side) => { const v = side.startsWith("coat") ? veils.coat : veils.suit; return side.endsWith("-in") ? v.inside : v.outside; };
-    // The look on show, and the second one with it at a veil.
+    // The look on show, and the second one with it at a veil: the pair cut at the veil's plane only while the body
+    // straddles it (within STRADDLE of it), so the body is drawn twice only crossing; nearer than the old rig's split
+    // reach but clear of the plane, the whole look of the side it is on (the pair's side alone, so nothing changes as
+    // the pair comes or goes).
     const key = () => { const form = state.form || "ape"; second = null; if (form !== "ape") return form;
-      if (state.coatSplit && veils.coat) { second = KEYS.coatIn; return KEYS.coatOut; }
-      if (state.suitSplit && veils.suit) { second = KEYS.suitIn; return KEYS.suitOut; }
+      if (state.coatSplit && veils.coat) { if (Math.abs(state.coatAlong) < STRADDLE) { second = KEYS.coatIn; return KEYS.coatOut; } return state.coatAlong < 0 ? "ape:lab" : "ape"; }
+      if (state.suitSplit && veils.suit) { if (Math.abs(state.suitAlong) < STRADDLE) { second = KEYS.suitIn; return KEYS.suitOut; } return state.suitAlong < 0 ? suitKey : "ape"; }
       return state.lab ? "ape:lab" : state.suit ? suitKey : outfitKey; };
     // What it wears and holds: { bone, node, kind, hand }, put on whichever rig shows (moved across as the look changes).
     const worn = [];

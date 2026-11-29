@@ -569,10 +569,10 @@
       climb: 0, climbBlend: 0, climbPose: NaN, climbStride: 0, climbDirection: 0, climbSide: 0,
       climbMove: 0, climbLean: 0, climbApproach: 0, haul: NaN, haulTop: 0,
       groom: 0, groomBlend: 0, groomSide: 1, groomTime: 0, sitLook: 0, sitShift: 0,
-      lab: false, labRunIn: false, coatSplit: false, labWork: "", labPhase: 0, labSide: 1, labReach: 0, labReachGrip: geos.labFlask.labGripY, labPreviewItem: false, labSqueeze: false, labDie: false, labRoll: 0,
+      lab: false, labRunIn: false, coatSplit: false, coatAlong: 0, labWork: "", labPhase: 0, labSide: 1, labReach: 0, labReachGrip: geos.labFlask.labGripY, labPreviewItem: false, labSqueeze: false, labDie: false, labRoll: 0,
       labPalmLift: 0, labBench: null, labTouchArm: false, labTouchSide: 1,
       labArmOffsetX: 0, labArmOffsetY: 0, labArmOffsetZ: 0,
-      suit: false, suitSplit: false, seatLegs: false, officeRise: 0, officeSeat: 0, officeWork: "", officePhase: 0, officeLook: 0, officeSide: 1,
+      suit: false, suitSplit: false, suitAlong: 0, seatLegs: false, officeRise: 0, officeSeat: 0, officeWork: "", officePhase: 0, officeLook: 0, officeSide: 1,
       shrugRX: 0, shrugRY: 0, shrugRZ: 0, shrugLX: 0, shrugLY: 0, shrugLZ: 0, supportOffset: 0
     };
     const positionLabItem = () => {
@@ -1225,6 +1225,8 @@
         const dx = px - coatClip.mouth.x, dz = pz - coatClip.mouth.z;
         const along = dx * coatClip.sr + dz * coatClip.cr - 0.5;
         const across = dx * coatClip.cr - dz * coatClip.sr;
+        // (its distance out from the coat's plane, the island's side positive, for the new body's dresser)
+        state.coatAlong = along;
         coatSplit = !(motion && (motion.rage || motion.climb > 0 || motion.openingSettle > 0))
           && Math.abs(along) < coatClip.reach && Math.abs(across) < 2.5
           && py > coatClip.mouth.floorY - 0.5 && py < coatClip.mouth.floorY + 1.5;
@@ -1236,6 +1238,7 @@
         const along = dx * suitClip.sr + dz * suitClip.cr - suitClip.plane;
         const across = dx * suitClip.cr - dz * suitClip.sr;
         const plain = !!(motion && (motion.rage || motion.climb > 0 || motion.openingSettle > 0));
+        state.suitAlong = along;
         suitSplit = !plain && Math.abs(along) < suitClip.reach && Math.abs(across) < 2.5
           && py > suitClip.mouth.floorY - 0.5 && py < suitClip.mouth.floorY + 1.5;
         suit = !plain && !!(motion && motion.office);
