@@ -5486,7 +5486,8 @@ const cloudHopperFailureChecks = async engine => {
   let ghostPlayed = null, ghostTime = -1, ghostBegins = 0, ghostFinishes = 0, ghostHidden = true;
   let ghostUsername = "", shownScores = [], shownLatest = null;
   let ghostPosition = null, ghostHeading = 0, platformRadius = 0;
-  let viewFrames = 0, islandFramed = false, frameReleased = false;
+  let viewFrames = 0, islandFramed = false, frameReleased = false, pilotFrame = null, ghostSamples = 0, ghostUnseen = 0;
+  const settleHooks = [];
   let audioStage = "", audioTicks = 0, audioStops = 0, audioDisposed = false, featherSounds = 0, liftGusts = 0;
   let audioLevel = 0, audioFade = 0, audioUnlocks = 0, inputResets = 0, audioSong = -1;
   const storage = new Map(), guideKey = "ooga-cloud-hopper-guide-v1", visibilityListeners = new Set();
@@ -5526,7 +5527,7 @@ const cloudHopperFailureChecks = async engine => {
     },
     releaseFrame() { frameReleased = true; },
     setActive(on) { active = on; if (!on && actor.jet) actor.jet.thrust = false; },
-    syncHeadVisibility(cave) { if (cave === actor) headChecks++; },
+    syncHeadVisibility(cave) { if (cave === actor) headChecks++; }, setViewFrame(m) { pilotFrame = m; }, onSettle(fn) { settleHooks.push(fn); },
     transformView(matrix) {
       for (const p of [camera.position, camera.target]) {
         const x = p.x, y = p.y, z = p.z;
@@ -5552,7 +5553,8 @@ const cloudHopperFailureChecks = async engine => {
       level(value, seconds = 0.12) { audioLevel = value; audioFade = seconds; },
       stop() { audioStage = ""; audioLevel = 0; audioStops++; }, dispose() { audioDisposed = true; } }) },
     cloudHopperGhost: { create: () => ({
-      begin(cave, username) { if (cave === actor) { ghostBegins++; ghostUsername = username; } }, record: noop,
+      begin(cave, username) { if (cave === actor) { ghostBegins++; ghostUsername = username; } },
+      record(_time, cave) { if (cave === actor) { ghostSamples++; if (!cave.root.visible) ghostUnseen++; } },
       finish(duration, cave) { return cave === actor ? { duration, username: ghostUsername, marker: ++ghostFinishes, count: 2, samples: new Float32Array(2) } : null; },
       play(recording, position, heading) {
         ghostPlayed = recording; ghostHidden = !recording; if (recording) ghostTime = 0;
@@ -6283,6 +6285,13 @@ const cloudHopperFailureChecks = async engine => {
     const renderer = { size: { width: 800, height: 600 }, project: () => null, prepareGeometry(geometry) { prepared.add(geometry); return true; },
       ray(px, py, cam, out) { out.ox = cam.position.x; out.oy = cam.position.y; out.oz = cam.position.z; out.dx = drawn.f.x; out.dy = drawn.f.y; out.dz = drawn.f.z; return out; } };
     let flipper = BL.cloudHopper.create({ ...hopperOptions, renderer });
+    // One of the island's batches (its road, the pile's shell): to the renderer its matrices are the world's own, so
+    // the root's turn never reaches them by itself. One instance at (5, 2, -3) and an empty slot after it.
+    const islandBatch = S.createNode({ instanceData: new Float32Array(40), instanceCount: 2, instanceVersion: 0 });
+    { const d = islandBatch.instanceData; d[0] = d[5] = d[10] = d[15] = 1; d[12] = 5; d[13] = 2; d[14] = -3; }
+    S.addChild(rootNode, islandBatch);
+    const batchAsLaid = () => { const d = islandBatch.instanceData; return d[0] === 1 && d[5] === 1 && d[10] === 1 && d[12] === 5 && d[13] === 2 && d[14] === -3 && d.subarray(20).every(v => v === 0); };
+    let batchTurned = -1;
     const turnSeconds = 2.2, up = { x: 0, y: 1, z: 0 };
     // The view from behind the rider toward a point, as the pilot would set it.
     const look = (at) => { const p = actor.root.position, d = unit({ x: at.x - p.x, y: 0, z: at.z - p.z });
@@ -6462,11 +6471,15 @@ const cloudHopperFailureChecks = async engine => {
           ready &&= !!again && !flipper.warping;
           Object.assign(actor.root.position, { x: portal.x, y: portal.top - 0.5 + actor.baseY, z: portal.z }); actor.hop = 1; actor.hopV = 0;
           actor.leap.vx = d.x * speed; actor.leap.vz = d.z * speed;
+          // The ghost keeps on through the warp, a sample and its clock each frame, the Ooga recorded unseen.
+          const samples = ghostSamples, unseen = ghostUnseen;
+          let frames = 1;
           step(1 / 60);
           const went = flipper.warping && !flipper.turning && actor.root.visible === false;
-          let glide = true, last = outAt(actor.root.position);
+          let glide = true, last = outAt(actor.root.position), ghostOn = ghostTime === flipper.time;
           // The view never cuts: the unseen Ooga goes down the course a little each frame, and nothing turns meanwhile.
-          for (let f = 0; f < 40 && flipper.warping; f++) { step(1 / 60); const now = outAt(actor.root.position); glide &&= last - now > -0.5 && last - now < 4 && !flipper.turning; last = now; }
+          for (let f = 0; f < 40 && flipper.warping; f++) { step(1 / 60); frames++; ghostOn &&= ghostTime === flipper.time; const now = outAt(actor.root.position); glide &&= last - now > -0.5 && last - now < 4 && !flipper.turning; last = now; }
+          rows.ghostWarps = (rows.ghostWarps ?? true) && ghostOn && ghostSamples - samples === frames && ghostUnseen - unseen === frames - 1;
           const p = actor.root.position, to = order.find(l => Math.hypot(l.x - p.x, l.z - p.z) < Math.max(l.rx, l.rz) + 0.5 && Math.abs(l.top + actor.baseY - p.y) < 0.5), v = Math.hypot(actor.leap.vx, actor.leap.vz);
           // The warp goes to the landing found as the rider came.
           ready &&= to === again && flipper.readied === null;
@@ -6495,8 +6508,12 @@ const cloudHopperFailureChecks = async engine => {
           const run = [-9.6, 4.2], own = [1.5, -0.5], rise = 3;
           let t = 0, steered = true, sunk = true, lost = 0, low = before.y;
           actor.leap.vx = own[0]; actor.leap.vz = own[1];
+          let ghostFell = true;
           for (let f = 0; f < 90 && flipper.lowering; f++) {
+            const samples = ghostSamples;
             actor.hopV = rise; fly(run[0], run[1]); t += 1 / 60; lost = t;
+            // The ghost keeps on through the fall too: a sample each frame and its clock the race's.
+            ghostFell &&= ghostSamples === samples + 1 && ghostTime === flipper.time && flipper.time > 0;
             steered &&= Math.abs(p.x - (before.x + run[0] * t)) < 1e-9 && Math.abs(p.z - (before.z + run[1] * t)) < 1e-9;
             // (Only while it falls: the frame the gust catches it, the gust gives it its rising speed.)
             if (flipper.lowering) sunk &&= actor.hopV === rise && p.y === before.y && flipper.supportAt(p.x, p.z, p.y - actor.baseY, 0.6) === -Infinity && flipper.turning && camera.up !== up;
@@ -6514,6 +6531,7 @@ const cloudHopperFailureChecks = async engine => {
           for (let f = 0; f < 3; f++) { actor.hopV = rise; fly(run[0], run[1]); t += 1 / 60; left.push(actor.hopV === rise
             && Math.abs(p.x - (before.x + run[0] * t)) < 1e-9 && Math.abs(p.z - (before.z + run[1] * t)) < 1e-9 && p.y === let_go.y); }
           lostFor.push(lost);
+          rows[`ghost fall ${flips + 1}`] = ghostFell;
           rows[`control ${flips + 1}`] = lost >= 0.45 - 1e-9 && lost <= 0.45 + 1 / 60 + 1e-9 && lost < turnSeconds / 2 && left.every(Boolean) && flipper.turning && !flipper.lowering && flipper.climbing
             && flipper.turn % Math.PI > 0.2 && inputResets === resets;
           actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0;
@@ -6530,11 +6548,27 @@ const cloudHopperFailureChecks = async engine => {
             // The pilot and the run see the view as it was before the roll.
             const rolled = { ...camera.position }; flipper.preUpdate(0);
             rows.trueView = camera.up === up && (camera.position.x !== rolled.x || camera.position.y !== rolled.y);
-            flipper.postUpdate(); flipper.turnView();
+            // Until the view is turned the pilot is handed the root's turn back, which takes the view it sets to the
+            // one drawn, so it judges the rider's head (hidden in first person) where it is drawn; none once turned.
+            const framed = pilotFrame, at = new Float64Array(3), aim = new Float64Array(3);
+            if (framed) { BL.math.mat4.transformPoint(at, framed, camera.position.x, camera.position.y, camera.position.z);
+              BL.math.mat4.transformPoint(aim, framed, camera.target.x, camera.target.y, camera.target.z); }
+            flipper.postUpdate(); flipper.turnView(); S.updateWorld(rootNode);
+            rows.headFrame = !!framed && pilotFrame === null && Math.hypot(at[0] - camera.position.x, at[1] - camera.position.y, at[2] - camera.position.z) < 1e-3
+              && Math.hypot(aim[0] - camera.target.x, aim[1] - camera.target.y, aim[2] - camera.target.z) < 1e-3 && framed.every((v, k) => Math.abs(v - rootNode.world[k]) < 1e-5);
+            // As the view is settled, the island's batch is turned with the root, drawn where the root would draw it
+            // (the empty slot left empty) and handed to the renderer anew; the next frame it is the world's own again.
+            const laid = batchAsLaid(), version = islandBatch.instanceVersion, b = islandBatch.instanceData, want = new Float64Array(3);
+            for (const settled of settleHooks) settled();
+            BL.math.mat4.transformPoint(want, rootNode.world, 5, 2, -3);
+            rows.batches = laid && islandBatch.instanceVersion > version && Math.hypot(b[12] - want[0], b[13] - want[1], b[14] - want[2]) < 1e-3
+              && [0, 1, 2, 4, 5, 6, 8, 9, 10].every(k => Math.abs(b[k] - rootNode.world[k]) < 1e-5) && b.subarray(20).every(v => v === 0);
+            batchTurned = islandBatch.instanceVersion;
             // A fall from the lift, thrown wide of the course by the speed it carried, goes back under where the
             // roll began and is lifted again from rest; fuel it holds is its own, untouched.
             actor.jetFuel = 0.1; Object.assign(actor.root.position, let_go); actor.root.position.x += 40; actor.root.position.z -= 25; actor.root.position.y -= 60;
             actor.hop = 5; actor.hopV = -20; actor.leap.vx = 28; actor.leap.vz = -9; step(1 / 60);
+            rows.batches &&= batchAsLaid() && islandBatch.instanceVersion === batchTurned;
             rows.checkpoint = flipper.climbing && flipper.phase === "running" && actor.root.position.x === before.x && actor.root.position.z === before.z && Math.abs(actor.root.position.y - (before.y - 8)) < 1e-6 && actor.root.position.y === flipper.checkpoint.y
               && actor.hopV > 0 && !!flipper.liftAim && actor.jetFuel === 0.1;
           }
@@ -6564,6 +6598,9 @@ const cloudHopperFailureChecks = async engine => {
       for (const [name, ok] of Object.entries(rows)) if (!ok) all[`${seed} ${take.join("+") || "none"} ${name}`] = false;
       all[`${seed} ${take.join("+") || "none"}`] = Object.values(rows).every(Boolean);
     }
+    // Upright again (the run over), the island's batch goes back to the renderer as its owner left it.
+    all.batchesBack = batchTurned >= 0 && batchAsLaid() && islandBatch.instanceVersion > batchTurned;
+    S.removeChild(rootNode, islandBatch);
     // No attempt turns where another did: each draws its course's seed afresh, and with it its one place. Twenty-four
     // attempts running, 24 different places; and a draw that repeats the last attempt's seed is not taken.
     { const draw = BL.math.mulberry32(20261116), firsts = new Set();
@@ -7040,7 +7077,7 @@ const cloudHopperFailureChecks = async engine => {
       flipper.dispose(); }
     all.disposed = rootNode.children.length === 1;
     cloudSave.unlocked = 1;
-    record("Cloud Hopper Flipside runs: under three seeds and with neither portal, either or both, a rider goes down the whole course to the pile; the world turns over once by itself wherever its place falls round the halfway mark and stays so to the pile (the scene's root drawn turned back with the run, so the island is the right way up to the rider and the run is won on it with the world still over), never during a warp nor on a rider fallen far under the course, letting the rider fall by itself for 0.45 s (the clouds round it no longer holding it, nothing of it the run's) and then catching it in a burst of updraft wind that lifts it, with no jetpack lent and fuel it holds untouched (under four seeds, flown on by the crew's own rules with hands off, it comes down inside the footprint of the nearest landing ahead within the lift's reach, where its swing has it then, its arc peaking no more than 1.6 m over that top, or 1.2 m over where the gust caught it if that is higher: never further on), and the lift comes back onto the same course; through the roll the rider goes on over the course as it was going, its place, its flight's own speed and the controls held never touched, and comes out as fast as it went in; nothing of it is the roll's, the gust coming 0.45 s in and at most a frame more (no pack lent, before or after), while the world is still turning; a fall from the climb before its first landing, however wide that speed threw it, goes back under where the roll began and is lifted again from rest, the once: a second fall from it, and any fall after that landing, is lost upside down by the rules it is upright (after the same grace with no way back, and at the sea), under four seeds, and never put back up; every showing landing holds the rider upright or turned over; no two attempts turn at the same place (24 running give 24 different places, and a draw repeating the last attempt's seed is not taken), and the seed in a won run's recording lays that run's flip and portals again exactly; every mesh a warp or a flip shows is readied as the course is laid, a rider flying at a portal has its landing found before the touch (dropped if it turns away, the course and the run's nodes untouched) and one coming to a flip's place has the roll's meshes readied; a portal throws it on in a glide with its speed and controls kept, safe on a landing; every cloud rolls over with the world where it is, keeping the world's way up, so that turned over its underside is up at the height its top had and is what the rider stands on, with a boost cloud's arrows on whichever side is up and on neither as it rolls; gravity and landing, jetpack thrust, the controls, gusts, tornadoes, fading, the grappling hook (aimed through the crosshair, its rope running from the rider's chest to its head where it bites, both drawn where they are, and its pull toward the bite) and a bounce or boost cloud's launch all show and work turned over as they do upright; with the game's own tornadoes and wind, under five seeds, each of the three tornadoes shows whenever there is any of it and is drawn (its batches' matrices read as the renderer reads them, as the world's own) where its axis and side stand in the run all the way down its funnel, upright, upside down, on every frame of the roll and in the moments after it, its lightning by it and the wind's streaks along its push; through a tornado's outer band, upright and upside down, a rider at 4 to 16 m off its side is only pushed (never moved by the run), harder the nearer and the same size both ways up, and past its reach not at all; a rider flying on under the falling course after a roll is never put back for being far under where it was let go; a pack the rider holds, worn or put away, is left as it was with its fuel through the lift and at the first landing, and a rider with none has none; Flipside's wind pushes six tenths as hard as Aurora Heights' and each of its two gusts blows two seconds for three; its last jump is one plain jump (from the final landing's edge a rider at a walk, jumping once with no air jump, pack or hook, comes in 5 m and more over the island's rim, and over it with no jump at all); its hook is for clouds alone (thrown at the island from past the final landing it bites nothing and the rider goes into the sea, as on Thunderhead, and the run never asks its host about the land); a portal holds no rider and throws whoever touches it at once, to its own landing; no tornado ever stands by a portal's throw (under 200 seeds with the game's own tornadoes and riders at three paces none's hold reaches a portal, its landing or the way between at any second, nor in the runs upright or upside down, nor a grappling hook the rider has yet to reach, and every tornado still comes); the rider and its pet stay in the crew's own node throughout; and leaving part way puts the scene's root, the clouds and the view back as they were",
+    record("Cloud Hopper Flipside runs: under three seeds and with neither portal, either or both, a rider goes down the whole course to the pile; the world turns over once by itself wherever its place falls round the halfway mark and stays so to the pile (the scene's root drawn turned back with the run, so the island is the right way up to the rider and the run is won on it with the world still over), never during a warp nor on a rider fallen far under the course, letting the rider fall by itself for 0.45 s (the clouds round it no longer holding it, nothing of it the run's) and then catching it in a burst of updraft wind that lifts it, with no jetpack lent and fuel it holds untouched (under four seeds, flown on by the crew's own rules with hands off, it comes down inside the footprint of the nearest landing ahead within the lift's reach, where its swing has it then, its arc peaking no more than 1.6 m over that top, or 1.2 m over where the gust caught it if that is higher: never further on), and the lift comes back onto the same course; through the roll the rider goes on over the course as it was going, its place, its flight's own speed and the controls held never touched, and comes out as fast as it went in; nothing of it is the roll's, the gust coming 0.45 s in and at most a frame more (no pack lent, before or after), while the world is still turning; a fall from the climb before its first landing, however wide that speed threw it, goes back under where the roll began and is lifted again from rest, the once: a second fall from it, and any fall after that landing, is lost upside down by the rules it is upright (after the same grace with no way back, and at the sea), under four seeds, and never put back up; every showing landing holds the rider upright or turned over; no two attempts turn at the same place (24 running give 24 different places, and a draw repeating the last attempt's seed is not taken), and the seed in a won run's recording lays that run's flip and portals again exactly; every mesh a warp or a flip shows is readied as the course is laid, a rider flying at a portal has its landing found before the touch (dropped if it turns away, the course and the run's nodes untouched) and one coming to a flip's place has the roll's meshes readied; a portal throws it on in a glide with its speed and controls kept, safe on a landing; every cloud rolls over with the world where it is, keeping the world's way up, so that turned over its underside is up at the height its top had and is what the rider stands on, with a boost cloud's arrows on whichever side is up and on neither as it rolls; gravity and landing, jetpack thrust, the controls, gusts, tornadoes, fading, the grappling hook (aimed through the crosshair, its rope running from the rider's chest to its head where it bites, both drawn where they are, and its pull toward the bite) and a bounce or boost cloud's launch all show and work turned over as they do upright; with the game's own tornadoes and wind, under five seeds, each of the three tornadoes shows whenever there is any of it and is drawn (its batches' matrices read as the renderer reads them, as the world's own) where its axis and side stand in the run all the way down its funnel, upright, upside down, on every frame of the roll and in the moments after it, its lightning by it and the wind's streaks along its push; through a tornado's outer band, upright and upside down, a rider at 4 to 16 m off its side is only pushed (never moved by the run), harder the nearer and the same size both ways up, and past its reach not at all; a rider flying on under the falling course after a roll is never put back for being far under where it was let go; a pack the rider holds, worn or put away, is left as it was with its fuel through the lift and at the first landing, and a rider with none has none; Flipside's wind pushes six tenths as hard as Aurora Heights' and each of its two gusts blows two seconds for three; its last jump is one plain jump (from the final landing's edge a rider at a walk, jumping once with no air jump, pack or hook, comes in 5 m and more over the island's rim, and over it with no jump at all); its hook is for clouds alone (thrown at the island from past the final landing it bites nothing and the rider goes into the sea, as on Thunderhead, and the run never asks its host about the land); a portal holds no rider and throws whoever touches it at once, to its own landing; no tornado ever stands by a portal's throw (under 200 seeds with the game's own tornadoes and riders at three paces none's hold reaches a portal, its landing or the way between at any second, nor in the runs upright or upside down, nor a grappling hook the rider has yet to reach, and every tornado still comes); the rider and its pet stay in the crew's own node throughout; the ghost is recorded and kept on every frame of the flip's fall and of each warp, the Ooga recorded unseen through the warp; until the view is turned the pilot is handed the root's turn back, which takes its view to the one drawn, so a first-person rider's head is judged where it is drawn; the island's batches (its road, the pile's shell) are turned with the root for each frame drawn turned and are the world's own again the next, and handed back upright; and leaving part way puts the scene's root, the clouds and the view back as they were",
       Object.values(all).every(Boolean) && lostFor.length === 12, JSON.stringify(all) + " falling s before the gust " + JSON.stringify([Math.min(...lostFor), Math.max(...lostFor)]) + " lost after s (upright, over, second fall) " + JSON.stringify(lostAfter) + " lift (m from the middle, radius, peak over the top m, s) " + JSON.stringify(granted) + " tornado checks a seed by state (" + STATES.join(", ") + ") " + JSON.stringify(shownAt) + " each tornado by state " + JSON.stringify(covered) + " band push by distance (size, lift) upright " + JSON.stringify(bands.upright) + " over " + JSON.stringify(bands.over) + " wind streaks (upright, over) " + JSON.stringify(windAt) + " bolts " + JSON.stringify(boltsAt) + " worst gap m " + worstGap.toFixed(2) + " nearest a tornado's reach came to a portal's throw m (200 seeds, the runs upright, over) and tornadoes that came of 600, and the nearest to a hook not yet reached m " + JSON.stringify(calmLeast));
   }
   // Reload within the same session, then start a fresh session while the old
