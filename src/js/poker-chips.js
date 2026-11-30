@@ -529,12 +529,13 @@
       if (stagePending) {
         // A newer snapshot of the same hand's end: the stage ends on its numbers, and no pile is pushed to a seat whose
         // player is gone. A seat left, taken or refilled during the hold changes what the felt must add up to, so the
-        // stage runs at once.
+        // stage runs at once, unless the dealer has still to show the result: then it waits for that as `update` does,
+        // ending on the newest numbers.
         targets(s, stageAmount);
         let changed = false, was = 0, now = 0;
         for (let j = 0; j < SEATS; j++) if ((s.seats[j] ? s.seats[j].id : null) !== stageIds[j]) { changed = true; for (let k = 0; k < POTS; k++) stageAward[k * SEATS + j] = 0; }
         for (let b = 0; b < BUCKETS; b++) { was += amount[b]; now += stageAmount[b]; }
-        if (changed || was !== now) runStage(calm);
+        if ((changed || was !== now) && (calm || !(deal && deal.beforeResult))) runStage(calm);
         else if (restyled) layout();
         return;
       }

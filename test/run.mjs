@@ -53491,6 +53491,8 @@ const pokerDealChecks = (BL) => {
     const inBurn = n => { const b = P.ZONES.burn, c = Math.abs(Math.cos(n.rotation.y)), sn = Math.abs(Math.sin(n.rotation.y)); const hx = c * P.CARD_W / 2 + sn * P.CARD_L / 2, hz = sn * P.CARD_W / 2 + c * P.CARD_L / 2; return Math.abs(n.position.x - b.x) + hx <= b.hw + 1e-6 && Math.abs(n.position.z - b.z) + hz <= b.hd + 1e-6; };
     while (frames < 60 * 30 && (deal.events().length || !deal.ready)) {
       deal.update(1 / 60, false); chips.update(1 / 60); frames++;
+      // A seat's stack changed during the hold (a refill, say): the award still waits for the dealer's result.
+      if (frames === 30) { const r = structuredClone(was); r.seats[0].stack += 1000; r.version++; chips.sync(0, r, was, false); was = r; }
       if (shownAt < 0 && !deal.beforeResult) shownAt = frames;
       if (awardAt < 0 && !tb.stagePending) awardAt = frames;
       const t = deal.tally();
@@ -53503,9 +53505,10 @@ const pokerDealChecks = (BL) => {
       bad === 0 && !readyEarly && deal.ready && end.deck === 52 && end.felt === 0 && end.pile === 0 && maxPile === 9 && pileOk.every(Boolean) && frames < 60 * 30,
       JSON.stringify({ bad, readyEarly, end, maxPile, pileOk, seconds: frames / 60 }));
     // Regression: an all-in runout reaches the chips in one snapshot, and the pot was pushed at the chips' own 1.25 s,
-    // before the dealer had dealt the turn and the river. The award waits for the dealer's result.
+    // before the dealer had dealt the turn and the river, and a seat refilled during the hold pushed it at once. The
+    // award waits for the dealer's result either way.
     const allPushed = [0, 1, 3, 4, 6].every(j => tb.value(j) === was.seats[j].stack) && tb.value(BL.pokerChips.POT) === 0;
-    record("poker chips with the dealer (#957, #955): an all-in runout's pot is pushed only once the dealer has dealt the board and turned the hands over, then lands on its winners",
+    record("poker chips with the dealer (#957, #955): an all-in runout's pot is pushed only once the dealer has dealt the board and turned the hands over, even after a seat's stack changes during the hold, then lands on its winners",
       staged && heldAtFirst && shownAt > 0 && awardAt >= shownAt && allPushed, JSON.stringify({ staged, heldAtFirst, shownAt, awardAt, allPushed }));
     chips.dispose();
     // Every card lands where the felt's own card is drawn, so nothing pops: a practice hand dealt and played at 240 frames
