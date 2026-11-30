@@ -154,7 +154,8 @@ const create = (now, env, name = "") => {
   };
   const handEnded = (now) => {
     live = false;
-    nextHandAt = now + HAND_GAP_MS;
+    // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
+    nextHandAt = now + HAND_GAP_MS + shown.paused;
     for (const q of people.values()) {
       if (seatOf(q) < 0) continue;
       if (++q.hands % BANK_EVERY === 0) q.bank = Math.min(BANK_MS, q.bank + BANK_REFILL_MS);

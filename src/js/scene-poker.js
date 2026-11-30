@@ -1073,8 +1073,11 @@
   const syncTable = i => {
     const t = session.tables[i], view = room.tables[i], s = t.snapshot(i === seatTable && !pendingStand ? HERO : null), was = snapshots[i];
     snapshots[i] = s; view.version = t.version;
-    // (the log's length while the hand was still open: what the presented hand shows of it until the result is)
-    if (!s.result) histLen[i] = s.history.length;
+    // What the presented hand keeps from before its result (`presented`): the log as it stood while the hand was open
+    // (the log is a rolling dozen lines, so its length would not do), and who sat where as the result came in, since on
+    // a hosted table a chair can change hands while the dealer still presents it.
+    if (!s.result) histWas[i] = s.history;
+    else if (!was || !was.result || was.hand !== s.hand) resultIds[i] = s.seats.map(p => p ? p.id : null);
     // How long what this table shows has still to play (`end`, for the hand and as far into its sequence as was last
     // seen) outlives the visit and a switch to the live tables, so a first look takes it up where it stands.
     const show = session.show || (session.show = { hand: new Int32Array(TABLE_N).fill(-1), seen: new Int32Array(TABLE_N), end: new Float64Array(TABLE_N) });
@@ -1191,7 +1194,7 @@
   // visitor's own, nobody to act and no result. Made again only when another board card lands or the table changes (`stagedKey`); everything
   // that plays the game (the bots, the pre-action, the next deal) reads the real snapshot.
   const STREET = ["preflop", "preflop", "preflop", "flop", "turn", "river"];
-  let staged = null, stagedKey = null, shownList = null, histLen = null, shownStage = 0;
+  let staged = null, stagedKey = null, shownList = null, histWas = null, resultIds = null, shownStage = 0;
   const boardShown = i => { let n = 0; const b = room.tables[i].board; for (let k = 0; k < 5; k++) if (b[k].visible) n++; return n; };
   const stageOf = i => { const s = snapshots[i]; return room && s && s.result && room.tables[i].deal.beforeResult ? 1 + Math.min(boardShown(i), s.board.length) : 0; };
   const presented = i => {
@@ -1201,8 +1204,8 @@
     const n = stage - 1, key = s.version * 16 + n;
     if (stagedKey[i] !== key) {
       stagedKey[i] = key;
-      staged[i] = { ...s, phase: STREET[n], board: s.board.slice(0, n), result: null, turn: -1, legal: null, clock: null, pot: s.lastPot, history: s.history.slice(0, Math.min(s.history.length, histLen[i])),
-        seats: s.seats.map((p, j) => p && { ...p, stack: p.stack - (s.result.awards[j] || 0), cards: p.id === HERO ? p.cards : p.cards.map(() => null) }) };
+      staged[i] = { ...s, phase: STREET[n], board: s.board.slice(0, n), result: null, turn: -1, legal: null, clock: null, pot: s.lastPot, history: histWas[i] || [],
+        seats: s.seats.map((p, j) => p && { ...p, stack: p.stack - (resultIds[i] && resultIds[i][j] === p.id ? s.result.awards[j] || 0 : 0), cards: p.id === HERO ? p.cards : p.cards.map(() => null) }) };
     }
     return staged[i];
   };
@@ -1685,7 +1688,7 @@
       TABLE_N = BL.pokerRules.TABLES; CHAIRS = TABLE_N * BL.pokerRules.SEATS; snapshots = new Array(TABLE_N);
       botUntil = new Float64Array(TABLE_N); botFor = new Float64Array(TABLE_N); botPot = new Float64Array(TABLE_N); botPlan = new Array(TABLE_N).fill(null);
       nextHand = new Float64Array(TABLE_N); completed = new Int32Array(TABLE_N); humanAt = new Uint8Array(TABLE_N);
-      staged = new Array(TABLE_N).fill(null); stagedKey = new Float64Array(TABLE_N).fill(-1); shownList = new Array(TABLE_N).fill(null); histLen = new Int32Array(TABLE_N); shownStage = 0;
+      staged = new Array(TABLE_N).fill(null); stagedKey = new Float64Array(TABLE_N).fill(-1); shownList = new Array(TABLE_N).fill(null); histWas = new Array(TABLE_N).fill(null); resultIds = new Array(TABLE_N).fill(null); shownStage = 0;
     }
     owner = new Array(CHAIRS).fill(null); lastOwner = new Array(CHAIRS).fill(null); lastBody = new Array(CHAIRS).fill(null);
     presenceInput = { tables: BL.pokerModels.TABLES, seats: BL.pokerModels.SEATS, remotes: BL.net.remotes, zone: null, live: false, heroId: null, seatOf };

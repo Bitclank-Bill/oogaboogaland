@@ -46617,7 +46617,7 @@ const pokerTellChecks = () => {
     const sweating = state.sweat[k] === 1;
     v.turn = -1; v.ended = true; v.phase = "showdown"; v.seats[3].won = true; run(state, v, 0.2);
     const cheering = state.kind[k] === TELL.CHEER && state.t[k] > 0;
-    state.fidget[k] = FIDGET.DRUM; state.sweat[k] = 1;
+    state.fidget[k] = FIDGET.RIFFLE; state.sweat[k] = 1;
     v.seats[3].seated = false; run(state, v, DT);
     record("poker tells: a seat that empties mid-cheer reads no tell, fidget or sweat", sweating && cheering && state.kind[k] === 0 && state.fidget[k] === 0 && state.sweat[k] === 0,
       JSON.stringify({ sweating, cheering, kind: state.kind[k], fidget: state.fidget[k], sweat: state.sweat[k] }));

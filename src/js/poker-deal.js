@@ -83,8 +83,9 @@
   // Event kinds.
   const HOLE = 1, BURN = 2, BOARD = 3, FOLD = 4, REVEAL = 5, HOLD = 6, COLLECT = 7, SHUFFLE = 8, GESTURE = 9, PAUSE = 10;
   const KIND = Object.freeze({ HOLE, BURN, BOARD, FOLD, REVEAL, HOLD, COLLECT, SHUFFLE, GESTURE, PAUSE });
-  // The wait before each further street of a runout (s).
-  const RUNOUT = 1.6;
+  // The wait before each further street of a runout (s), the rules' own (`DEAL.RUNOUT`), which a hosted table's server
+  // times its next hand by too (worker/src/games/poker-play.js).
+  const RUNOUT = BL.pokerRules.DEAL.RUNOUT;
   // Timings (s, at rate 1): the dealer's pace the server times its clocks by too (poker-rules.js `DEAL`), and the page's
   // own a fold's slide and a hand turned over. The shuffle's stages are each the end of its time: gather into both hands,
   // then twice split, riffle, bridge and square, then a cut (lift the top half aside, set the rest on it, back to the

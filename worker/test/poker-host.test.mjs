@@ -810,8 +810,14 @@ test("an all-in runout, its showdown, collect and shuffle are one ordered timeli
   assert.ok(ev.every((e, i) => !i || e[5] >= ev[i - 1][6]), "in order, none overlapping");
   assert.deepEqual(t.g.stateFor(w).play, ev, "the spectator's is the same");
   assert.equal(tail.at(-1)[6] - tail.at(-1)[5], 3630, "poker-deal.js's shuffle");
-  // The deal is announced at the gap; its cards, and so its first clock, wait for the shuffle.
+  // The dealer waits before the turn and the river and, half as long, before the hands are turned over: the reveals
+  // start that much after the eight cards' own beats, and the next hand waits that much longer than the gap.
+  const waits = 2.5 * globalThis.BL.pokerRules.DEAL.RUNOUT * 1000, cards = 3 * CARD_MS[BURN] + 5 * CARD_MS[BOARD];
+  assert.equal(tail.find((e) => e[2] === REVEAL)[5] - tail[0][5], cards + waits, "the runout's streets each get their wait");
   t.g.step(ended + HAND_GAP_MS);
+  assert.equal(t.state().game.hand, 1, "the gap alone would deal before the result is shown");
+  // The deal is announced at the gap past those waits; its cards, and so its first clock, wait for the shuffle.
+  t.g.step(ended + HAND_GAP_MS + waits);
   const next = t.state();
   assert.equal(next.game.hand, 2);
   const holes = next.play.filter((e) => e[0] === 2 && e[2] === PLAY.HOLE), shuffle = next.play.find((e) => e[0] === 1 && e[2] === SHUFFLE);
