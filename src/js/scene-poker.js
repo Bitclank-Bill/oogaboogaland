@@ -935,16 +935,9 @@
     seatView = mode; BL.pokerSeated.saveView(mode);
     setView(true);
   };
-  // Which way the visitor's seated Ooga faces. Every chair stands square to the rail, which at all but the one
-  // opposite the dealer is some 15 degrees off the table's middle; in first person the Ooga turns in its chair to face
-  // the middle of the board, so the table lies square before it. A peek turns it back square to its own cards, and the
-  // third person and the table panel keep it square to its chair.
-  const seatFacing = () => {
-    const i = (heroChair / 9) | 0, s = BL.pokerModels.SEATS[heroChair - i * 9];
-    if (seatView !== "first") return s.yaw;
-    const T = BL.pokerModels.TABLES[i], p = avatar.root.position, turn = Math.atan2(T.x - p.x, T.z + BL.pokerModels.ZONES.board.z - p.z) - s.yaw;
-    return s.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - smooth(peekK));
-  };
+  // Which way the visitor's seated Ooga faces: square to its chair, which stands square to the rail where it meets the
+  // table, following the table's curve rather than turning to its middle, in every view, as every other seated figure sits.
+  const seatFacing = () => BL.pokerModels.SEATS[heroChair % 9].yaw;
   // The view from the chair, after the pilot: first person at the Ooga's eyes, or third over its shoulder framing its
   // cards, the board and the dealer, kept inside the room.
   const poseSeat = () => {
