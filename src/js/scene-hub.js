@@ -2769,7 +2769,7 @@
     }
     if (!viewed) return;
     den.fine.visible = Math.hypot(camera.position.x - room.x, camera.position.y - room.floor, camera.position.z - room.z) < DEN_FINE;
-    const pose = D.turtleAt(Date.now() / 1000, den.pose), turtle = den.turtle;
+    const pose = D.turtleAt((BL.net && BL.net.serverNow ? BL.net.serverNow() : Date.now()) / 1000, den.pose), turtle = den.turtle;
     turtle.position.x = pose.x;
     turtle.position.z = pose.z;
     turtle.rotation.y = pose.yaw;
