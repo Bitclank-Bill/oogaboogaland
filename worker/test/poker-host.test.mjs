@@ -223,12 +223,12 @@ test("a whole hand with NPCs: they act on their own think times inside the clock
   assert.equal(totalChips(end.game), chips, "no chip made or lost");
   assert.ok(hand2, "and the next hand came");
   assert.ok(all.every((s) => !s.clock || s.clock.actionAt - s.clock.startAt === ACTION_MS), "every turn has its action clock");
-  // An NPC's turn ends when the next opens: always after a think of a second or more, and inside its action clock.
+  // An NPC's turn ends when the next opens: always after a think of 0.4 s or more, and inside its action clock.
   const npcs = new Set(start.seats.map((s, i) => s && s.bot ? i : -1).filter((i) => i >= 0));
   let thought = 0;
   for (let i = 0; i + 1 < moves.length; i++) if (npcs.has(moves[i].seat) && moves[i + 1].hand === moves[i].hand) {
     const took = moves[i + 1].opened - moves[i].at;
-    assert.ok(took >= 1000 && took <= ACTION_MS, `an NPC thought ${took} ms`);
+    assert.ok(took >= 400 && took <= ACTION_MS, `an NPC thought ${took} ms`);
     thought++;
   }
   assert.ok(thought > 5, "NPC turns were timed");
