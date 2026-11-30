@@ -245,10 +245,10 @@ island's Ooga Chat panel. Physical projectiles between 3D characters, and any pa
   in from the bottom then, as late as the distance makes it: there is no shortcut, no stand-in for the sender and no
   edge marker for them, and nothing scrolls. Each flight reads both pictures' places every frame, so a scroll mid-flight
   carries it with them, and each viewer sees the part their own scroll shows. A recipient out of sight gets a brief
-  marker at the roster's edge with the item and an arrow toward them; the view never scrolls to them. Only a flight
-  longer than 8 s (a sender thousands of pixels down a crowd) is sped up to that.
+  marker at the roster's edge with the item and an arrow toward them; the view never scrolls to them. However far down
+  the sender, the flight keeps its speed. A sender with no tile on this viewer's roster gets the reduced-motion blip.
 - **Reduced motion.** No flight: the item shows briefly on the sender's picture, then on the recipient's.
-- **Cooldown and limits.** After a throw the menu's throwables wait 3 s, saying "Ready again in N s" under them, and come
+- **Cooldown and limits.** After a throw the chat accepted, the menu's throwables wait 3 s, saying "Ready again in N s" under them, and come
   back by themselves while the menu is open. The server holds the same wait for each account across its tabs
   (`THROW_GAP_MS`), at most 3 at one person refilled one every 2 s (`THROW_TARGET_BURST`, `THROW_TARGET_HZ`), and 6 in
   the chat refilled 2 a second (`THROW_CHAT_BURST`, `THROW_CHAT_HZ`). These are a first release's choice, to review, not
@@ -256,7 +256,7 @@ island's Ooga Chat panel. Physical projectiles between 3D characters, and any pa
 - **Settings.** A host or co-host pauses throwables for the chat with the switch in the Requests pop-up (`throws`; the
   chat's word carries `throws`, and the throwables show disabled with "A host paused throwables"). Anyone turns off
   being thrown at with the switch in their own tile's menu ("Let people throw things at me"), kept in this browser
-  (localStorage `ooga-chat-catching`) and told to each chat as it is joined; the chat keeps it by account until it ends.
+  (localStorage `ooga-chat-catching`) and told to each chat, on or off, as it is joined; the chat keeps it by account until it ends.
   A voice muted here keeps its sender's throws off this viewer's screen. Removal still keeps a removed person out.
 - **Wire.** `{ type: "throw", requestId, item: "poop" | "rocket", to }`: the chat checks, as it stands now, that the
   chat runs and throwables are on, that the target is someone else in the chat and on its stage (a host, co-host or

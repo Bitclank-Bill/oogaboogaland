@@ -21,9 +21,10 @@
     poop: { glyph: "💩", verb: "lobbed poop at", label: "Lob poop" },
     rocket: { glyph: "🚀", verb: "launched a rocket at", label: "Launch rocket" }
   });
-  // Pixels a second: poop is lobbed, the rocket goes faster as it goes. A flight longer than LONGEST_MS (a sender
-  // thousands of pixels down a crowd) is the one case that speeds up, so nothing waits on screen past it.
-  const POOP_SPEED = 900, ROCKET_SPEED = 1300, SHORTEST_MS = 650, LONGEST_MS = 8000;
+  // Pixels a second: poop is lobbed, the rocket goes faster as it goes. However far the sender, a flight keeps its
+  // speed (the maintainer's word on #730: the hidden part is never shortened); only a very short one is held to
+  // SHORTEST_MS so it can be seen.
+  const POOP_SPEED = 900, ROCKET_SPEED = 1300, SHORTEST_MS = 650;
   const SPLAT_MS = 900, BURST_MS = 600, EDGE_MS = 1400, CALM_MS = 900, FLIGHTS = 8, SEEN = 64, TRAIL = 5, SPARKS = 8;
   const CALM = window.matchMedia("(prefers-reduced-motion: reduce)");
   const make = (className, text = "") => {
@@ -163,15 +164,16 @@
       const body = make(`hc-throw hc-throw-${event.item}`, ITEMS[event.item].glyph), now = performance.now();
       const f = { item: event.item, from: event.from, to: event.to, at: now, now, landed: now, until: now, ms: 0, phase: "air", body, nodes: [body], trail: [], sparks: [], splat: null, lastX: from.x, lastY: from.y };
       layer.append(body);
-      if (CALM.matches) f.phase = "calm";
+      // Reduced motion, or a sender with no tile here to fly from: the brief blip on each picture.
+      if (CALM.matches || !a) f.phase = "calm";
       else {
         const distance = Math.hypot(to.x - from.x, to.y - from.y);
-        f.ms = Math.min(LONGEST_MS, Math.max(SHORTEST_MS, distance / (event.item === "poop" ? POOP_SPEED : ROCKET_SPEED) * 1000));
+        f.ms = Math.max(SHORTEST_MS, distance / (event.item === "poop" ? POOP_SPEED : ROCKET_SPEED) * 1000);
         if (event.item === "rocket") for (let i = 0; i < TRAIL; i++) { const t = make("hc-throw-trail"); t.style.opacity = "0"; f.trail.push(t); f.nodes.push(t); layer.insertBefore(t, body); }
       }
       // Placed before the first frame, so nothing shows at the layer's corner.
       body.style.transform = `translate(${from.x}px, ${from.y}px) translate(-50%, -50%)`;
-      if (CALM.matches) body.style.opacity = "0";
+      if (f.phase === "calm") body.style.opacity = "0";
       flights.push(f);
       if (!frame) frame = requestAnimationFrame(step);
       return true;

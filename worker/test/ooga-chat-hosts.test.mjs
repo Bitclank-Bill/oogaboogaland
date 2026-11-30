@@ -1257,6 +1257,10 @@ test("throwables: anyone in a chat throws at its stage, everyone there sees it o
   const room = [];
   for (let i = 0; i <= THROW_CHAT_BURST; i++) { const r = await ask(crowd[i], { type: "throw", item: "poop", to: ["gh:1", "gh:3", "gh:4"][i % 3] }); room.push(r.ok || r.error.code); }
   assert.deepEqual(room, [...Array(THROW_CHAT_BURST).fill(true), "rate_limited"], "co-hosts are thrown at too; the chat holds the room's rate");
+  // The throw the chat's limit refused cost its target nothing: their bucket stands where the accepted ones left it.
+  const target = ["gh:1", "gh:3", "gh:4"][THROW_CHAT_BURST % 3], held = a.throwTargets.get(target).tokens;
+  assert.equal((await ask(crowd[THROW_CHAT_BURST + 1], { type: "throw", item: "poop", to: target })).error.code, "rate_limited");
+  assert.equal(a.throwTargets.get(target).tokens, held, "a refused throw spends none of the target's burst");
   // The target's own word: off, refused, kept over a wake; back on, thrown at again.
   now += 60 * 1000;
   assert.equal((await ask(amy, { type: "catching", on: false })).ok, true);

@@ -802,7 +802,16 @@
           const item = BL.chatThrows.ITEMS[kind];
           items.push({ label: `${item.label} ${item.glyph}`, name: `${item.label} at ${row.display}`, className: "hc-throw-go", disabled: paused || wait > 0,
             reason: paused ? "A host paused throwables" : `Ready again in ${Math.ceil(wait / 1000)} s`,
-            run: () => { closePop(); if (send("throw", { item: kind, to: id }, null, THROW_WORDS)) thrownAt = Date.now(); } });
+            // Held at once, so a second press can't go before the answer; a refusal that took no wait gives it back, and the
+            // server's own wait (`cooldown`) is the one shown.
+            run: () => {
+              closePop();
+              const at = Date.now(), sent = send("throw", { item: kind, to: id }, (msg) => {
+                if (msg.ok || thrownAt !== at) return;
+                thrownAt = msg.error?.code === "cooldown" ? Date.now() + (msg.error.retryAfter || 0) * 1000 - THROW_GAP_MS : -Infinity;
+              }, THROW_WORDS);
+              if (sent) thrownAt = at;
+            } });
         }
         // Its wait over, an open menu offers them again where it stands.
         if (!paused && wait > 0) throwTimer = setTimeout(() => { if (popKind === `menu:${id}` && anchor === tile) menu(id, tile, pop.contains(document.activeElement)); }, wait + 50);
@@ -1055,8 +1064,9 @@
       me = next.session?.identity.participant || null;
       rank = room?.you?.rank || "";
       people = next.audience.list;
-      // Throws kept off by this visitor: the chat is told once, as its roster comes in.
-      if (room && !catching && catchSent !== room.id && next.audience.status === "live" && chats.request("catching", { on: false })) catchSent = room.id;
+      // This visitor's word on being thrown at, as this browser keeps it: the chat is told once, as its roster comes in,
+      // on or off, so a choice made on another device never stands here unseen.
+      if (room && catchSent !== room.id && next.audience.status === "live" && chats.request("catching", { on: catching })) catchSent = room.id;
       // Rejoined the chat it was speaking in within the hold: voice comes back by itself, as it was.
       if (room && room !== was && !returning) {
         const k = keptBack();

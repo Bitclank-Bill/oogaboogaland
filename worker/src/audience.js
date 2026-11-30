@@ -603,7 +603,8 @@ export class Audience extends DurableObject {
     const now = Date.now(), gap = this.throwLast.get(c.id) || 0;
     if (now - gap < THROW_GAP_MS) return { ok: false, code: "cooldown", retryable: true, retryAfter: Math.ceil((gap + THROW_GAP_MS - now) / 1000) };
     if (!this.bucket(this.throwTargets, to, THROW_TARGET_HZ, THROW_TARGET_BURST, now)) return { ok: false, code: "target_busy", retryable: true };
-    if (!this.bucket(this.throwChat, "chat", THROW_CHAT_HZ, THROW_CHAT_BURST, now)) { this.inspect.count("throwsLimited"); return { ok: false, code: "rate_limited", retryable: true }; }
+    // Refused by the chat's limit, the target's token is given back: a throw that never went costs nobody.
+    if (!this.bucket(this.throwChat, "chat", THROW_CHAT_HZ, THROW_CHAT_BURST, now)) { this.throwTargets.get(to).tokens += 1; this.inspect.count("throwsLimited"); return { ok: false, code: "rate_limited", retryable: true }; }
     for (const [k, at] of this.throwLast) if (now - at >= THROW_GAP_MS) this.throwLast.delete(k);
     this.throwLast.set(c.id, now);
     this.inspect.count("throws");
