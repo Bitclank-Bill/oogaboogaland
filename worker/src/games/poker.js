@@ -54,8 +54,8 @@ import "../../../src/js/poker-carry.js";
 import { createPlay } from "./poker-play.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
-/** The floor's tables, from the one list the practice tables are seated from (poker-carry.js `npcSeats`, a row a table). */
-export const TABLE_COUNT = CARRY.npcSeats.length;
+/** The floor's tables: the rules' one count of them (poker-rules.js `TABLES`). */
+export const TABLE_COUNT = RULES.TABLES;
 export const VENUES = Object.freeze(Array.from({ length: TABLE_COUNT }, (_, i) => `table-${i + 1}`));
 const SEATS = RULES.SEATS, BUY_IN = RULES.BUY_IN, MAX_STACK = 1000000000;
 export const TICK_MS = 500, ACTION_MS = 15000, BANK_MS = 30000, BANK_REFILL_MS = 5000, BANK_EVERY = 5;
