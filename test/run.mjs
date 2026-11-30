@@ -53042,6 +53042,17 @@ const pokerChipChecks = (BL) => {
       n.seats[0].stack = 1040; for (const p of n.seats) if (p) p.roundBet = p.totalBet = 0; sync(n);
       r = play(4);
       out.fold = r.told.map(k => k.kind + k.seat).join() === "sweep-1,push0" && aim(r.told[1], zones.seats[0].sort) && r.told[1].t >= r.told[0].t + r.told[0].seconds && tb.value(0) === 1040;
+      // Regression: an award of small chips no stack of the winner's is short of still flies to it, under a push.
+      const small = [];
+      for (const pot of [10, 15, 20, 30, 80]) for (const stack of [990, 1005, 1385]) {
+        const s0 = table([seat("A", stack, { roundBet: pot / 2, totalBet: pot / 2 }), seat("B", 960, { roundBet: pot / 2, totalBet: pot / 2 })].map(p => ({ ...p, roundBet: Math.ceil(pot / 2 / 5) * 5, totalBet: Math.ceil(pot / 2 / 5) * 5 })), { hand: 20 });
+        const paid = s0.seats[0].totalBet * 2; reset(s0);
+        const s1 = clone(s0); s1.phase = "showdown"; s1.seats[1].folded = true; s1.result = { revealed: false, names: [], awards: [paid, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: paid, winners: [0], refund: false }] };
+        s1.seats[0].stack += paid; for (const p of s1.seats) if (p) p.roundBet = p.totalBet = 0; sync(s1);
+        r = play(4); const pushes = r.told.filter(k => k.kind === "push");
+        if (pushes.length !== 1 || pushes[0].seat !== 0 || !r.moves.some(m => m.bucket === 0 && m.was >= 0) || tb.value(0) !== s1.seats[0].stack) small.push([pot, stack, pushes.length, tb.value(0)]);
+      }
+      out.small = small.length === 0; if (!out.small) out.smallWas = small;
       // A split pot and a side pot: a push an award, one after another, each award's chips within its own seconds.
       const pays = (id, s0, board, cards, want) => {
         reset(s0); const m = settleHand(s0, board, cards); sync(m); r = play(7);
@@ -53073,7 +53084,7 @@ const pokerChipChecks = (BL) => {
       chips.sync(2, n, was, true); was = n; play(3); out.calm = calls.length === 0;
     } catch (error) { out.error = error.stack; } finally { if (real === undefined) delete BL.pokerDeal; else BL.pokerDeal = real; }
     record("poker chips: the dealer is told of each sweep and push as its chips start and for as long as they move (a round's end, a fold win, split and side pots), an all in moves its own chips with its sitter's arms and no others, and nothing differs without a dealer",
-      !out.error && !steps.length && ["allIn", "sweep", "callIn", "fold", "split", "side", "absent", "calm"].every(k => out[k] === true), JSON.stringify({ ...out, steps: steps.slice(0, 3) }).slice(0, 3000));
+      !out.error && !steps.length && ["allIn", "sweep", "callIn", "fold", "small", "split", "side", "absent", "calm"].every(k => out[k] === true), JSON.stringify({ ...out, steps: steps.slice(0, 3) }).slice(0, 3000));
     chips.dispose();
   }
   // Regression: a seat left or refilled during the hand's end's hold (SETTLE_HOLD) ends the hold on the newest

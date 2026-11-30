@@ -306,13 +306,14 @@
       }
     };
     // One flow of value v from src to dst: first the chips src has too many of and dst too few, then any chip of a
-    // colour dst lacks; what value is left is made up by change in place.
+    // colour dst lacks; what value is left is made up by change in place. An award (`at` 0 or more) carries the rest of its
+    // chips too, so every pot is seen to go to its winner, and they change as they get there.
     const flow = (src, dst, v, snap, at) => {
       const r = routeOf(src, dst);
       movedN = 0;
       let n = 0;
-      for (let pass = 0; pass < 2 && v > 0; pass++) for (let d = N - 1; d >= 0 && v > 0; d--) {
-        while (DENOMS[d] <= v && count(dst, d) < want[dst * N + d] && count(src, d) > (pass ? 0 : want[src * N + d])) {
+      for (let pass = 0; pass < (at >= 0 ? 3 : 2) && v > 0; pass++) for (let d = N - 1; d >= 0 && v > 0; d--) {
+        while (DENOMS[d] <= v && (pass > 1 || count(dst, d) < want[dst * N + d]) && count(src, d) > (pass ? 0 : want[src * N + d])) {
           const c = pick(src, d, src < BET);
           move(c, dst, r, n++, snap); v -= DENOMS[d];
         }
