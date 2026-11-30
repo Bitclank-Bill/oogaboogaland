@@ -35997,7 +35997,7 @@ const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga
       lock: C.lock.phase, inK: +C.lock.inK.toFixed(2), outK: +C.lock.outK.toFixed(2),
       pet: pet && { feet: +pet.feet.toFixed(2), held: !!pet.hold, shown: pet.node.visible, away: +Math.hypot(pet.x - p.x, pet.z - p.z).toFixed(1) } }; })()`);
   const stand = async (x, y, z, seconds) => { await b.evaluate(`(() => { const B = __ooga; B.pilot.navigate({ position: { x: ${x}, y: ${y}, z: ${z} }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(${seconds}, 1 / 30); })()`); return read(); };
-  const L = await b.evaluate(`(() => { const L = BL.cleanroomModels.LAYOUT; return { deck: L.DECK.y, arch: L.LOCK.arch.z, bench: L.LOCK.bench.z, in: L.LOCK.shower.z1, out: L.LOCK.shower.z0, lobby: L.HALL.z1 - 4 }; })()`);
+  const L = await b.evaluate(`(() => { const L = BL.cleanroomModels.LAYOUT; return { deck: L.DECK.y, arch: L.LOCK.arch.z, bench: L.LOCK.bench.z, in: L.LOCK.shower.z1, out: L.LOCK.shower.z0, lobby: L.HALL.z1 - 4, stair: (L.STAIR.z0 + L.STAIR.z1) / 2 }; })()`);
   // Its pet may be anywhere round the deck from the step before: it is given time to come round.
   const deck = await stand(0, L.deck, L.lobby, 14);
   record("cleanroom airlock: on the viewing deck the Ooga wears its own clothes, and its pet heels beside it", deck.level === 0 && deck.painted === 0 && deck.stripped === 0 && deck.worn > 0 && !!deck.pet && !deck.pet.held && Math.abs(deck.pet.feet - L.deck) < 0.05 && deck.pet.away < 2.5, JSON.stringify(deck));
@@ -36012,7 +36012,11 @@ const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga
   record("cleanroom airlock: the air shower opens to the suited Ooga, shuts both doors round it while it blows, and then lets it out onto the lab floor",
     open.inK > 0.9 && (blown.lock === "closing" || blown.lock === "blowing") && blown.outK === 0 && through.lock === "release" && through.outK > 0.9 && through.inK === 0, JSON.stringify({ open, blown, through }));
   const floor = await stand(-12, 0, -20, 14);
-  record("cleanroom airlock: on the lab floor the Ooga stays suited and its pet has gone round the deck to stand over it", floor.level === 1 && floor.painted === 9 && floor.pet.held && floor.pet.shown && Math.abs(floor.pet.feet - L.deck) < 0.05 && floor.pet.away < 10, JSON.stringify(floor));
+  // (the lab floor runs on either side of the staircase too, outside its walls: the suit once came off there)
+  const besideA = await stand(3, 0, L.stair, 1), besideB = await stand(-3, 0, L.stair, 1);
+  record("cleanroom airlock: on the lab floor the Ooga stays suited, on the floor either side of the staircase too, and its pet has gone round the deck to stand over it",
+    floor.level === 1 && floor.painted === 9 && floor.pet.held && floor.pet.shown && Math.abs(floor.pet.feet - L.deck) < 0.05 && floor.pet.away < 10 && besideA.feet === 0 && besideA.level === 1 && besideA.painted === 9 && besideB.feet === 0 && besideB.level === 1 && besideB.painted === 9,
+    JSON.stringify({ floor, besideA, besideB }));
   const back = await stand(0, 0, L.bench + 3, 1), up = await stand(0, L.deck, L.lobby, 14);
   record("cleanroom airlock: back over the bench the suit is off and the Ooga's own clothes are on again, and up on the deck its pet comes round to heel",
     back.level === 0 && back.painted === 0 && back.stripped === 0 && back.worn === deck.worn && up.level === 0 && !up.pet.held && up.pet.away < 2.5, JSON.stringify({ back, up }));

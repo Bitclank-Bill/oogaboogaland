@@ -745,7 +745,9 @@
     return true;
   };
   // The clean side of the airlock: the lab floor and the gowning room past the bench, where everyone wears the suit.
-  const cleanSide = (x, z, feet) => feet < DECK.y - 1 && !(z > LOCK.bench.z && Math.abs(x) < LOCK.half + 0.3);
+  // What is not is the ante-room between the bench and the stair's foot, and the stair itself between its own walls:
+  // the floor either side of the stair, outside those walls, is the lab's.
+  const cleanSide = (x, z, feet) => feet < DECK.y - 1 && !(z > LOCK.bench.z && Math.abs(x) < (z > LOCK.z1 ? STAIR.half + 0.02 : LOCK.half + 0.3));
 
   BL.cleanroomModels = { LAYOUT, INK, FONT, SERIF, STEP, GATES, setGate, furnish, floorOf, supportAt, clearAt, walkable, cleanSide, RING, ringNear, ringSide, ringAt, BLINDS, sight, totemAt, TOTEM,
     shell, deck, stair, airlock, lockDoor, lockLamp, archRing, copyRoom, meadow, lobby, floorMarks, MARK, AISLES, hatch, totem, totemFace, slab, flat, up, down, faceX, faceZ, quad };
