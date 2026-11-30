@@ -647,6 +647,8 @@
     blind(H.x0, -STAIR.half, 0, under, K.lobby, H.z1); blind(STAIR.half, H.x1, 0, under, K.lobby, H.z1); blind(-STAIR.half, STAIR.half, 0, K.y, STAIR.z1 + 0.6, H.z1);
     blind(-S.half - S.wall, S.half + S.wall, S.h, L.h, S.z0, S.z1);
     for (const s of [-1, 1]) { blind(s * (L.half - 0.75), s * L.half, 0, 2.2, B.z + 0.95, L.z1 - 0.45); blind(s * (L.half - 0.75), s * L.half, 0, 2.2, S.z1 + 0.25, B.z - 0.85); }
+    // The front wall round the doors to the island, so a view on one side of it sees the other only through them.
+    for (const [x0, x1, y0] of [[H.x0, -D.half, K.y - 1], [D.half, H.x1, K.y - 1], [-D.half, D.half, K.y + D.top]]) blind(x0, x1, y0, H.h, H.z1 - 0.1, DOOR_Z + 0.3);
     return new Float32Array(out);
   })();
   const sight = (ax, ay, az, bx, by, bz) => {
