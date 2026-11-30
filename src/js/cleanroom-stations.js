@@ -9,9 +9,9 @@
 // and draw pictures, and say so, and what a machine says is the app's own words and numbers.
 //
 // A bay is laid out in its own frame, +z toward the aisle its visitors come by and x across it (`frameOf`): the wing
-// bays 8.2 m across and 13.3 m deep, the middle ones 10 m across. Its console stands `CONSOLE_IN` inside its front
-// line with an operator's mat before it, its big screen hangs from the roof over the equipment where one would
-// stand before it (`display`), and whatever is on wheels has its place marked. `build()` makes every bay's meshes
+// bays 8.2 m across and 13.3 m deep, the middle ones 10 m across. Its console stands `CONSOLE_IN` inside the yellow
+// line at its front (`edge`), the same in every bay, with an operator's mat before it; its big screen hangs from the
+// roof over the equipment where one would stand before it (`display`); and whatever is on wheels has its place marked. `build()` makes every bay's meshes
 // once a page, and throws if a bay stands anything outside its own outline or in one of the floor's marked aisles;
 // `create({ hud, steam, puff, sound, sit, onWhole })` is a visit's stations: `nodes` for the scene's root (`floors`
 // the ones that are paint on the floor), `blocks` for its floor, `spots` to stand at and press, `items` (every other
@@ -20,15 +20,20 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { models, math } = BL, { cached, box, merge, moved, turnedX, noShadow } = models, { createNode, addChild } = BL.scene;
-  const CM = BL.cleanroomModels, { LAYOUT, INK } = CM, { BAYS, DECK } = LAYOUT, { K, TONE, bag, sub, piece, close } = BL.cleanroomKit;
+  const CM = BL.cleanroomModels, { LAYOUT, INK, MARK } = CM, { BAYS, DECK, WING } = LAYOUT, { K, TONE, bag, sub, piece, close } = BL.cleanroomKit;
   const MONO = 'ui-monospace, "Cascadia Code", Menlo, Consolas, monospace', SANS = '"Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif', SERIF = '"Iowan Old Style", Palatino, Georgia, serif';
   const UI = { bg: "#06090d", panel: "#111820", fg: "#eeeeee", muted: "#9aa4ad", faint: "#4a545e", orange: "#ff9900", accent: "#d8892b", green: "#26b54c", red: "#ff4438", blue: "#3b9eff" };
   // A bay's frame: its origin `deep` back from its front edge (so what a station places from its front keeps its place
   // wherever the bay's back stands), which way its front faces (the middle bays toward the airlock, the wings toward
   // the middle of the hall), its half-width, and how far it goes back from the origin (`hd`) and forward (`front`).
+  // `edge` is where the yellow line its visitors cross lies, forward of the origin (the line's own edge on the bay's
+  // side): a middle bay's is its front itself; a wing's is the main aisle's outer line, which runs `WING_LINE` inside
+  // the wing's own front. What stands at a bay's front (its console, its safety station) is placed from that line,
+  // so it stands the same way in every bay.
+  const WING_LINE = MARK.in + MARK.aisle + MARK.line - WING.front;
   const frameOf = (b) => b.x === 0
-    ? { x: 0, z: b.z + b.hd - b.deep, turn: 0, hw: b.hw, hd: 2 * b.hd - b.deep, front: b.deep }
-    : { x: b.x - Math.sign(b.x) * (b.hw - b.deep), z: b.z, turn: b.x > 0 ? -Math.PI / 2 : Math.PI / 2, hw: b.hd, hd: 2 * b.hw - b.deep, front: b.deep };
+    ? { x: 0, z: b.z + b.hd - b.deep, turn: 0, hw: b.hw, hd: 2 * b.hd - b.deep, front: b.deep, edge: b.deep }
+    : { x: b.x - Math.sign(b.x) * (b.hw - b.deep), z: b.z, turn: b.x > 0 ? -Math.PI / 2 : Math.PI / 2, hw: b.hd, hd: 2 * b.hw - b.deep, front: b.deep, edge: b.deep - WING_LINE };
 
   // A screen: a canvas on a quad `w` by `h`, which a station paints when what it shows changes.
   const screen = (w, h, px) => {
@@ -68,17 +73,18 @@
   // The console every station has, and the things most bays keep about them.
   // Where a console's screen hangs: on the face of its housing, which leans back 0.42 rad, 3 mm proud of it.
   const SCREEN_AT = [0, 1.28 + 0.048 * Math.sin(0.42), 0.048 * Math.cos(0.42)];
-  // (every bay's console stands this far inside its front line, in the middle of its width)
-  const CONSOLE_IN = 1.4;
+  // (every bay's console stands this far inside the yellow line at its front, in the middle of its width, its mat
+  // ending just short of the line)
+  const CONSOLE_IN = 0.95;
   const consoleAt = (B, x, z) => { const P = piece(B, x, z, 0); K.console(P); K.mat(P, 0, 0.66); P.block(0.3, 0.28, 1.5); return P; };
   const dress = (B, F, seed) => {
     const rand = math.mulberry32(seed);
     // The service drops hang from the roof to 2.5 m up, over the back corners: nothing of them stands on the floor.
     for (const sx of [-1, 1]) K.drop(piece(B, sx * (F.hw - 0.5), -F.hd + 0.6, 0));
-    const P = piece(B, (rand() < 0.5 ? -1 : 1) * (F.hw - 0.9), F.front - 2.2, 0);
+    const P = piece(B, (rand() < 0.5 ? -1 : 1) * (F.hw - 0.9), F.edge - 1.75, 0);
     K.drum(P, 0, 0, INK.yellow); K.drum(P, 0.56, 0.1, INK.blue); K.park(P, 0.66, 0.42, 0.28, 0.05); P.block(0.6, 0.35, 1, 0.28, 0);
     // The bay's safety station in its front corner, across from its totem, turned to face the bay.
-    const side = B.turn < 0 ? -1 : 1, S = piece(B, side * (F.hw - 0.55), F.front - 0.95, -side * Math.PI / 2);
+    const side = B.turn < 0 ? -1 : 1, S = piece(B, side * (F.hw - 0.55), F.edge - 0.5, -side * Math.PI / 2);
     K.safety(S); S.block(0.3, 0.3, 2.3);
   };
 
@@ -184,10 +190,11 @@
     right.box(0.24, 0.012, 0.32, "#c9a26b", 1.15, 0.93, 0).box(0.21, 0.004, 0.27, INK.paper, 1.15, 0.942, -0.01).box(0.08, 0.02, 0.03, TONE.steel, 1.15, 0.946, -0.15);
     for (let i = 0; i < 5; i++) right.box(0.15, 0.002, 0.008, TONE.dark, 1.15, 0.946, -0.08 + i * 0.04);
     right.item("note", { at: [1.15, 0.95, 0.18], chase: [1.15, 0.93, 0.2], step: 0, count: 1, flat: true, order: 5, use: "note", say: ["WRITE", "write the roll down", "Roll log", "tick", "Written down, in order. The page forgets at End Session; your paper does not."] });
-    const cart = piece(sub(B), 3.0, 2.3, -0.5); K.cart(cart); cart.block(0.5, 0.4, 1.1);
+    // (the dice cart on the side away from the bay's drums, with open floor to either hand of it)
+    const cart = piece(sub(B), -2.9, 3.0, 0.5); K.cart(cart); cart.block(0.5, 0.4, 1.1);
     for (let i = 0; i < 6; i++) cart.box(0.12, 0.12, 0.12, i % 2 ? "#f4f4ee" : INK.orange, -0.28 + (i % 3) * 0.2, 0.88, -0.1 + (i > 2 ? 0.2 : 0));
     K.stool(piece(B, -1.1, 1.85), 0, 0); K.stool(piece(B, 1.2, 1.9), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 11);
   };
 
@@ -247,7 +254,7 @@
       read: (on) => on ? "Open: the steel backup. The passphrase is not on it: that is kept somewhere else." : "Shut and locked. A backup is only as safe as the place it is kept.",
       parts: [{ g: PART.safeDoor(), at: [-0.4, 0.2, 0.455], swing: ["y", -1.75] }] });
     K.stool(piece(B, 2.4, -0.5), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 22);
   };
 
@@ -288,7 +295,7 @@
     K.bare.cabinet(watch, { w: 1.6 }); watch.item("note", { at: [0, 1.3, 0.4], led: [0.5, 1.99, 0.4365], order: 9, use: "door", say: ["VIEW", "look at the watch-only exports", "Watch-only exports", "pass", "Watch-only: xpubs and addresses. They can watch and receive, and never spend."] }); watch.block(0.85, 0.45, 2.4).box(1.6, 0.08, 0.02, INK.green, 0, 2.24, 0.425, 0.6);
     A.watch = watch.point(0, 2.02, 0.44, {});
     K.stool(piece(B, -2.3, 4.6), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 44);
   };
 
@@ -334,7 +341,7 @@
     bench.item("note", { at: [-0.6, 1.1, 0.23], led: [-0.42, 1.075, 0.2365], order: 8, use: "feed", say: ["PRINT", "print the policy sheet", "Policy sheet printer", "tick", "Policy sheet: 2 of 3, with every co-signer's public key. The wallet cannot be restored without it."] });
     for (let i = 0; i < 3; i++) bench.box(0.3, 0.02, 0.4, i === 1 ? "#c9a26b" : INK.paper, 0.45 + i * 0.04, 0.93 + i * 0.022, 0.02 - i * 0.02);
     bench.item("note", { at: [0.5, 1.0, 0.24], chase: [0.5, 0.93, 0.27], step: 0, count: 1, flat: true, use: "note", say: ["READ", "read the descriptor", "Wallet descriptor", "tick", "wsh(sortedmulti(2, …)): the wallet's recipe. It cannot spend. Keep a copy with every seed backup."] });
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 55);
   };
 
@@ -390,7 +397,7 @@
       read: ["Shredded. A key written on paper is still a key.", "Shredded: the draft, the misprint, the photocopy. One backup, kept on purpose.", "Shredded. If you would not post it, do not leave it in the bin."],
       parts: [{ g: PART.paper(), at: [0, 1.2, 0.05], lift: -0.3, show: true }, { g: PART.strips(), at: [0, 0.54, 0.27], lift: -0.2, show: true, late: 0.4 }], led: [0.26, 0.86, 0.2565] });
     K.stool(piece(B, 2.2, 0.2), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 33);
   };
 
@@ -425,7 +432,7 @@
       read: ["Locked out. The inspector never signs: signing happens on your own device, after you have read every line.", "Still locked. Reading a transaction and signing it are two jobs, kept apart on purpose."],
       parts: [{ g: PART.ram("0.5"), at: [0, 1.62, 0.02], lift: -0.06 }], lamp: [0.33, 2.09, 0.136] });
     K.stool(piece(B, -2.6, -2.4), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 66);
   };
 
@@ -443,9 +450,9 @@
     // The networks an invoice's first letters name: a bin for each, Bitcoin's in orange.
     [INK.orange, TONE.cip, TONE.wfi, TONE.gas].forEach((color, i) => bench.bev(0.11, 0.16, 0.2, TONE.shade, 1.8 + i * 0.14, 0.93, -0.14, 0.012).box(0.08, 0.03, 0.012, color, 1.8 + i * 0.14, 1.03, -0.034, 0.7));
     bench.item("note", { at: [2.0, 1.0, 0.1], chase: [1.8, 0.93, 0.02], step: 0.14, count: 4, flat: true, order: 2.5, use: "pick", say: ["NETWORK", "sort the sample by network", "Network sorter", "tick", "The start of an invoice names its network: lnbc is Bitcoin, real coins; lntb Testnet; lntbs Signet; lnbcrt Regtest."] });
-    A.wall = display(B, 0, -F.hd + 0.5, 3.5, 0, 2.3, true);
+    A.wall = display(B, 0, -2.2, 3.5, 0, 2.3, true);
     // Lightning itself, the bay's left hand: a coil that throws a spark across its gap, over head height.
-    const gap = piece(B, -3.5, 0.2, 0.5);
+    const gap = piece(B, -3.5, 0.9, 0.5);
     stand(gap, 1.2, 0.6, 0.9, 0, 0, TONE.graphite);
     for (const sx of [-1, 1]) {
       gap.cyl(0.06, 1.75, TONE.steel, sx * 0.42, 0.6, 0, 8).lathe([[0, -0.16], [0.11, -0.115], [0.16, 0], [0.11, 0.115], [0, 0.16]], TONE.light, sx * 0.42, 2.5, 0, 12);
@@ -456,7 +463,7 @@
       read: ["A spark across the gap. Decode an invoice before you pay it: who you would pay, how much, and until when.", "It jumps, or it does not. This station never pays, creates or sends anything."],
       parts: [{ g: PART.arc("a"), at: [0, 2.5, 0], spin: ["x", 46], show: true }, { g: PART.arc("b"), at: [0, 2.5, 0], spin: ["x", -31], show: true }], led: [0.32, 0.37, 0.4565], tone: "amber" });
     // A node, the bay's right hand: the seed formats it can be made from, and the one public key other nodes know it by.
-    const node1 = piece(B, 3.5, 0.2, -0.5);
+    const node1 = piece(B, 3.5, 0.9, -0.5);
     stand(node1, 0.9, 2.3, 0.7, 0, 0, TONE.graphite);
     node1.geo("round", moved(turnedX(disc(0.21, 0.012, "#101820", 20), Math.PI / 2), 0, 1.85, 0.35)).geo("round", moved(turnedX(torus(0.24, 0.03, TONE.steel, 0, 20, 6), Math.PI / 2), 0, 1.85, 0.37))
       .box(0.62, 0.3, 0.006, "#0c1117", 0, 1.0, 0.353).box(0.7, 0.04, 0.24, TONE.steel, 0, 0.7, 0.45).block(0.52, 0.6, 2.4, 0, 0.1);
@@ -468,14 +475,14 @@
     bench.box(0.05, 0.6, 0.05, TONE.steel, -2.05, 0.93, -0.25).box(0.05, 0.05, 0.36, TONE.steel, -2.05, 1.5, -0.1).bev(0.16, 0.1, 0.16, TONE.graphite, -2.05, 1.4, 0.06, 0.02).box(0.04, 0.02, 0.04, INK.light, -2.05, 1.39, 0.06, 1).box(0.26, 0.004, 0.26, INK.paper, -2.05, 0.93, 0.07);
     for (const [qx, qz] of [[-0.08, -0.01], [0.08, -0.01], [-0.08, 0.15], [0, 0.07], [0.07, 0.14]]) bench.box(0.05, 0.004, 0.05, TONE.dark, -2.05 + qx, 0.932, qz);
     bench.item("note", { at: [-2.05, 1.1, 0.2], led: [-2.05, 1.45, 0.1465], order: 0.5, use: "place", say: ["SCAN", "scan an invoice or offer", "Invoice scanner", "beep", "Scanned: a BOLT11 invoice or a BOLT12 offer. An offer's signature is not checked here, so it is never marked verified."] });
-    const glass = piece(B, 2.6, 3.0, -0.4);
+    const glass = piece(B, 2.6, 3.3, -0.4);
     stand(glass, 0.5, 0.95, 0.5, 0, 0, TONE.white);
     glass.box(0.3, 0.05, 0.012, INK.orange, 0, 0.6, 0.256, 0.7).box(0.03, 0.34, 0.03, TONE.steel, 0, 0.95, -0.18).box(0.03, 0.34, 0.03, TONE.steel, 0, 0.95, 0.18).rod(0, 1.24, -0.18, 0, 1.24, 0.18, 0.012, TONE.dark, 6).block(0.32, 0.32, 1.5);
     glass.item("gear", { at: [0, 1.2, 0.26], order: 5, use: "turn", say: ["TURN", "turn the expiry glass", "Expiry glass"], cue: "tick", mode: "toggle",
       read: () => "Turned. An invoice expires: this one in 1 hour. After that it is no use to anyone, and you ask for a new one.",
       parts: [{ g: PART.hourglass(), at: [0, 1.24, 0], swing: ["z", Math.PI] }] });
     K.stool(piece(B, 1.0, -0.2), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 77);
   };
 
@@ -511,7 +518,7 @@
     rack.item("gear", { at: [0, 1.2, 0.37], order: 5, use: "gauge", tone: "red", say: ["PLUG", "try the network cable", "Unplugged rack"], cue: "tick", secs: 2.4, ramp: 1.1,
       read: ["No node here: the cable stays out. This check needs no network, and gets none.", "Still out. Everything it checks is in the file in front of it."],
       parts: [{ g: PART.plug(), at: [0.3, 1.6, 0.39], swing: ["z", 0.5] }], led: [-0.2, 1.75, 0.3625] });
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 88);
   };
 
@@ -547,7 +554,7 @@
       read: (n) => ["Application 39: the child is a BIP39 phrase.", "Application 2: the child is a WIF key.", "Application 32: the child is an XPRV.", "Application 128169: the child is HEX.", "Application 707764: the child is a Base64 password."][n % 5],
       parts: [{ g: PART.dial(), at: [0, 0.62, 0.25], index: ["z", -Math.PI * 2 / 5] }], led: [0.2, 0.97, 0.2265] });
     K.stool(piece(B, 1.9, 0.6), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 99);
   };
 
@@ -581,7 +588,7 @@
     bench.item("note", { at: [-0.55, 1.0, 0.24], chase: [-0.55, 0.93, 0.27], step: 0, count: 1, flat: true, order: 5, use: "note", say: ["READ", "read the payment code", "Payment code book", "tick", "BIP-47: two wallets exchange payment codes once, then share a fresh address for every payment. The first is announced by a notification transaction, which leaves a link on chain."] });
     A.from = piece(B, -2.3, 2.2, 0).point(0, 1.2, 0, {});
     K.stool(piece(B, 2.4, 3.2), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 110);
   };
 
@@ -609,7 +616,7 @@
       read: (on) => on ? "Fans on. Grinding is only heat and patience: it makes no new entropy, and no new key." : "Fans off.",
       parts: [{ g: PART.fan(), at: [0, 1.66, 0.345], spin: ["z", 22] }], led: [0.3, 0.96, 0.3125] });
     K.stool(piece(B, 2.3, 3.0), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 121);
   };
 
@@ -640,7 +647,7 @@ desk.item("note", { at: [0.5, 1.1, 0.2], led: [0.68, 1.1, 0.2065], order: 2, use
       parts: [{ g: PART.scribble(), at: [0, 1.5, 0.033], hide: true }, { g: PART.wiper(), at: [-0.95, 1.5, 0.07], slide: [1.9, 0] }] });
     const bins = piece(B, 2.8, 3.6, 0); K.drum(bins, 0, 0, INK.red); K.drum(bins, 0.56, 0.1, INK.red); K.park(bins, 0.66, 0.42, 0.28, 0.05); bins.block(0.6, 0.35, 1, 0.28, 0);
     K.stool(piece(B, -2.6, 1.4), 0, 0);
-    A.console = consoleAt(B, 0, F.front - CONSOLE_IN).point(...SCREEN_AT, {});
+    A.console = consoleAt(B, 0, F.edge - CONSOLE_IN).point(...SCREEN_AT, {});
     dress(B, F, 132);
   };
 

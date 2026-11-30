@@ -58,19 +58,25 @@
   // shower; the rest run in order round the hall, so the numbers along an aisle never double back: 02 to 06 down the
   // right wing from the front wall, 07 across the far end, 08 to 12 back up the left. Every bay stands inside the
   // deck's columns: a wing's from its main aisle back to `WING.back`, short of the side columns, and the last ones
-  // down the hall no farther than `WING.far`, short of the far deck's.
+  // down the hall no farther than `WING.far`, short of the far deck's. The two middle bays reach the yellow lines
+  // of the aisles they stand between (`AISLE`: an aisle's width, its lines' and how far before the air shower's door
+  // the first cross aisle runs), so a middle bay's front edge is the line its visitors cross, as a wing's is: the
+  // first from the cross aisle before the air shower back to the one between the two (about `mid`), the last from
+  // that one to the lot's far end.
   const WING = { front: 6, back: HALL.x1 - DECK.w - 0.3, near: DECK.lobby - 0.4, far: HALL.z0 + DECK.w + 0.2, gap: 1.4, deep: 7.6 };
+  const AISLE = { w: 1.2, line: 0.1, deep: 1.6 };
   const BAYS = (() => {
     const W = WING, hw = (W.back - W.front) / 2, x = (W.back + W.front) / 2, hd = (W.near - W.far - 4 * W.gap) / 10, at = (i) => W.near - hd - i * (2 * hd + W.gap);
-    const wing = (side, i) => [side * x, at(i), hw, hd, W.deep], far = -24.9;
+    const wing = (side, i) => [side * x, at(i), hw, hd, W.deep];
+    const mid = -22.7, front = LOCK.z0 - AISLE.deep - AISLE.w - AISLE.line, back = mid + AISLE.w / 2 + AISLE.line, far = mid - AISLE.w / 2 - AISLE.line;
     return [
-      ["entropy", "01", "BRING YOUR OWN ENTROPY", "Dice rolls · Cards · Number bases", 0, -15, 5, 5.5, 5.5],
+      ["entropy", "01", "BRING YOUR OWN ENTROPY", "Dice rolls · Cards · Number bases", 0, (front + back) / 2, 5, (front - back) / 2, front + 15],
       ["seed", "02", "SEED PHRASE", "Seed phrase · Passphrase · Fingerprint", ...wing(1, 0)],
       ["privkey", "03", "PRIVATE KEY", "Private key · Secure entry · Scan QR", ...wing(1, 1)],
       ["keys", "04", "KEY STATION", "Create. Derive. Verify.", ...wing(1, 2)],
       ["multisig", "05", "MS STATION", "Build a watch-only multisig", ...wing(1, 3)],
       ["psbt", "06", "PSBT STATIONS", "Inspector · Editor · Nonce Inspector", ...wing(1, 4)],
-      ["lightning", "07", "LIGHTNING", "Decode an invoice · Derive a node key", 0, (far + W.far) / 2, 5, (far - W.far) / 2, 4.6],
+      ["lightning", "07", "LIGHTNING", "Decode an invoice · Derive a node key", 0, (far + W.far) / 2, 5, (far - W.far) / 2, 5.4],
       ["core", "08", "BITCOIN CORE", "Check a Bitcoin Core wallet", ...wing(-1, 4)],
       ["bip85", "09", "BIP-85 STATION", "Child seeds from a parent key", ...wing(-1, 3)],
       ["privacy", "10", "PRIVACY STATIONS", "Silent Payments · BIP-47 payment codes", ...wing(-1, 2)],
@@ -475,7 +481,7 @@
   // out, the floor round its mat is hatched red and white (keep clear), `keep` either side and `deep` out from the
   // wall. Each bay's number is stencilled in the aisle before it. `AISLES` are the clear floors ([x0, x1, z0, z1],
   // the keep-clear box last), which cleanroom-stations.js holds its equipment out of as it builds.
-  const MARK = { line: 0.1, aisle: 1.2, in: 5.15, out: WING.back, near: WING.near, far: WING.far, keep: 1.4, deep: 1.6, y: 0.006, digit: 0.8 };
+  const MARK = { line: AISLE.line, aisle: AISLE.w, in: 5.15, out: WING.back, near: WING.near, far: WING.far, keep: 1.4, deep: AISLE.deep, y: 0.006, digit: 0.8 };
   const PLAN = (() => {
     const M = MARK, wing = BAYS.filter((b) => b.x > 0).sort((a, b) => b.z - a.z), first = BAYS.find((b) => b.x === 0), last = BAYS.filter((b) => b.x === 0).pop();
     // Where the wings' cross aisles run (the middle of each gap between two bays), and the middle's two: [z0, z1].
@@ -487,6 +493,9 @@
       for (const zc of cross) aisles.push([Math.min(s * outer, s * M.out), Math.max(s * outer, s * M.out), zc - M.aisle / 2, zc + M.aisle / 2]);
     }
     aisles.push([-M.in, M.in, door[0], door[1]], [-M.in, M.in, between[0], between[1]], [-M.keep, M.keep, door[1], LOCK.z0]);
+    // A middle bay's own edges are the lines of the aisles it stands between.
+    const off = (a, b) => Math.abs(a - b) > 1e-6;
+    if (off(first.z + first.hd, door[0] - M.line) || off(first.z - first.hd, between[1] + M.line) || off(last.z + last.hd, between[0] - M.line)) throw new Error("cleanroom-models: a middle bay does not meet its aisle's line");
     return { cross, door, between, aisles, outer, first, last };
   })();
   const AISLES = PLAN.aisles;
@@ -686,7 +695,7 @@
     return best;
   };
   // Where a bay's totem stands and the way it faces: at the edge nearest the walkway its visitors come by.
-  const totemAt = (b) => b.x === 0 ? { x: b.x - b.hw + 1.1, z: b.z + b.hd - 0.5, turn: 0 } : { x: b.x - Math.sign(b.x) * (b.hw - 0.85), z: b.z + b.hd - 1.1, turn: -Math.sign(b.x) * Math.PI / 2 };
+  const totemAt = (b) => b.x === 0 ? { x: b.x - b.hw + 1.1, z: b.z + b.hd - 0.4, turn: 0 } : { x: b.x - Math.sign(b.x) * (b.hw - 0.85), z: b.z + b.hd - 1.1, turn: -Math.sign(b.x) * Math.PI / 2 };
   // What else stands in walkers' way: the stations' equipment (cleanroom-stations.js), [x0, x1, z0, z1, from, to] each.
   let FURNITURE = [];
   const furnish = (boxes) => { FURNITURE = boxes; FLOOR = null; };
