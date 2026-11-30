@@ -17,12 +17,15 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { models, math } = BL, { cached, box, merge, moved, turnedX, noShadow } = models, { createNode, addChild } = BL.scene;
-  const CM = BL.cleanroomModels, { LAYOUT, INK } = CM, { BAYS, DECK } = LAYOUT, { K, TONE, bag, piece, close } = BL.cleanroomKit;
+  const CM = BL.cleanroomModels, { LAYOUT, INK } = CM, { BAYS, DECK } = LAYOUT, { K, TONE, bag, sub, piece, close } = BL.cleanroomKit;
   const MONO = 'ui-monospace, "Cascadia Code", Menlo, Consolas, monospace', SANS = '"Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif', SERIF = '"Iowan Old Style", Palatino, Georgia, serif';
   const UI = { bg: "#06090d", panel: "#111820", fg: "#eeeeee", muted: "#9aa4ad", faint: "#4a545e", orange: "#ff9900", accent: "#d8892b", green: "#26b54c", red: "#ff4438", blue: "#3b9eff" };
-  // A bay's frame: where its middle is and which way its front faces (the middle bays toward the airlock, the wings
-  // toward the middle of the hall), and its half-width and half-depth in that frame.
-  const frameOf = (b) => b.x === 0 ? { x: b.x, z: b.z, turn: 0, hw: b.hw, hd: b.hd } : { x: b.x, z: b.z, turn: b.x > 0 ? -Math.PI / 2 : Math.PI / 2, hw: b.hd, hd: b.hw };
+  // A bay's frame: its origin `deep` back from its front edge (so what a station places from its front keeps its place
+  // wherever the bay's back stands), which way its front faces (the middle bays toward the airlock, the wings toward
+  // the middle of the hall), its half-width, and how far it goes back from the origin (`hd`) and forward (`front`).
+  const frameOf = (b) => b.x === 0
+    ? { x: 0, z: b.z + b.hd - b.deep, turn: 0, hw: b.hw, hd: 2 * b.hd - b.deep, front: b.deep }
+    : { x: b.x - Math.sign(b.x) * (b.hw - b.deep), z: b.z, turn: b.x > 0 ? -Math.PI / 2 : Math.PI / 2, hw: b.hd, hd: 2 * b.hw - b.deep, front: b.deep };
 
   // A screen: a canvas on a quad `w` by `h`, which a station paints when what it shows changes.
   const screen = (w, h, px) => {
@@ -37,19 +40,39 @@
     g.fillStyle = UI.bg; g.fillRect(0, 0, W, H);
     g.fillStyle = UI.orange; g.fillRect(0, 0, W, Math.max(3, H * 0.014));
     g.textBaseline = "alphabetic"; g.textAlign = "left";
-    g.fillStyle = UI.accent; g.font = `700 ${H * 0.058}px ${SANS}`; g.fillText(kicker, W * 0.05, H * 0.115);
-    g.fillStyle = UI.fg; g.font = `${H * 0.105}px ${SERIF}`; g.fillText(title, W * 0.05, H * 0.24);
+    g.fillStyle = UI.accent; fit(g, kicker, H * 0.058, SANS, W * 0.9, "700"); g.fillText(kicker, W * 0.05, H * 0.115);
+    g.fillStyle = UI.fg; fit(g, title, H * 0.105, SERIF, W * 0.9, ""); g.fillText(title, W * 0.05, H * 0.24);
   };
-  const line = (s, text, y, size = 0.07, color = UI.fg, font = MONO, align = "left") => { const { g, W, H } = s; g.textAlign = align; g.fillStyle = color; g.font = `600 ${H * size}px ${font}`; g.fillText(text, align === "left" ? W * 0.05 : align === "right" ? W * 0.95 : W / 2, H * y); };
+  // Words set at `px`, or as much smaller as it takes for them to fit `room`: nothing on a screen is cut off.
+  const fit = (g, text, px, font, room, weight = "600") => {
+    g.font = `${weight} ${px}px ${font}`;
+    const wide = g.measureText(text).width;
+    if (wide > room) g.font = `${weight} ${px * room / wide}px ${font}`;
+  };
+  // Words broken into rows no wider than `room`, at the font set.
+  const rowsOf = (g, text, room) => {
+    const out = [];
+    let row = "";
+    for (const word of text.split(" ")) { const next = row ? `${row} ${word}` : word; if (row && g.measureText(next).width > room) { out.push(row); row = word; } else row = next; }
+    if (row) out.push(row);
+    return out;
+  };
+  const line = (s, text, y, size = 0.07, color = UI.fg, font = MONO, align = "left") => { const { g, W, H } = s; g.textAlign = align; g.fillStyle = color; fit(g, text, H * size, font, W * 0.9); g.fillText(text, align === "left" ? W * 0.05 : align === "right" ? W * 0.95 : W / 2, H * y); };
   const bar = (s, y, share, color = UI.orange, hgt = 0.05) => { const { g, W, H } = s; g.fillStyle = UI.faint; g.fillRect(W * 0.05, H * y, W * 0.9, H * hgt); g.fillStyle = color; g.fillRect(W * 0.05, H * y, W * 0.9 * Math.max(0, Math.min(1, share)), H * hgt); };
 
   // The console every station has, and the things most bays keep about them.
+  // Where a console's screen hangs: on the face of its housing, which leans back 0.42 rad, 3 mm proud of it.
+  const SCREEN_AT = [0, 1.28 + 0.048 * Math.sin(0.42), 0.048 * Math.cos(0.42)];
   const consoleAt = (B, x, z) => { const P = piece(B, x, z, 0); K.console(P); K.mat(P, 0, 0.66); P.block(0.3, 0.28, 1.5); return P; };
   const dress = (B, F, seed) => {
     const rand = math.mulberry32(seed);
-    for (const sx of [-1, 1]) { const P = piece(B, sx * (F.hw - 0.5), -F.hd + (F.hd > 6 ? 2.3 : 0.6), 0); K.drop(P); P.block(0.2, 0.2, 4); }
-    const P = piece(B, (rand() < 0.5 ? -1 : 1) * (F.hw - 0.9), F.hd - 2.2, 0);
+    // The service drops hang from the roof to 2.5 m up, over the back corners: nothing of them stands on the floor.
+    for (const sx of [-1, 1]) K.drop(piece(B, sx * (F.hw - 0.5), -F.hd + 0.6, 0));
+    const P = piece(B, (rand() < 0.5 ? -1 : 1) * (F.hw - 0.9), F.front - 2.2, 0);
     K.drum(P, 0, 0, INK.yellow); K.drum(P, 0.56, 0.1, INK.blue); K.park(P, 0.66, 0.42, 0.28, 0.05); P.block(0.6, 0.35, 1, 0.28, 0);
+    // The bay's safety station in its front corner, across from its totem, turned to face the bay.
+    const side = B.turn < 0 ? -1 : 1, S = piece(B, side * (F.hw - 0.55), F.front - 0.95, -side * Math.PI / 2);
+    K.safety(S); S.block(0.3, 0.3, 2.3);
   };
 
   // ---- 01 Bring your own entropy: a glove box to roll dice in, and the count of what was rolled -------------------
@@ -73,7 +96,7 @@
     K.isolator(iso, { w: 3 });
     iso.block(1.62, 0.52, 2.4).box(1.3, 0.025, 0.46, TONE.graphite, -0.2, 0.92, 0.02);
     // A dealt hand of cards and a stack of the deck beside the tray, and two dice at rest in it.
-    for (let i = 0; i < 5; i++) iso.box(0.11, 0.004, 0.16, i % 2 ? "#f4f4ee" : "#ef7468", 0.72 + i * 0.07, 0.925 + i * 0.004, 0.04 - i * 0.012);
+    for (let i = 0; i < 5; i++) iso.box(0.11, 0.004, 0.16, i % 2 ? "#f4f4ee" : "#ef7468", 0.72 + i * 0.07, 0.942 + i * 0.004, 0.04 - i * 0.012);
     iso.box(0.12, 0.05, 0.17, "#f4f4ee", 1.2, 0.92, -0.1);
     A.die = iso.point(-0.2, 1.03, 0.02, {});
     // The count behind it, on a frame.
@@ -83,15 +106,18 @@
     const left = piece(B, -F.hw + 0.75, -0.9, Math.PI / 2), right = piece(B, F.hw - 0.75, -0.9, -Math.PI / 2);
     K.bench(left, { w: 3 }); left.block(1.5, 0.42, 1.9);
     // An orbital shaker of flasks: shuffling, the lab's way.
-    left.bev(0.9, 0.16, 0.56, TONE.white, -0.7, 0.93, 0, 0.03).box(0.84, 0.03, 0.5, TONE.steel, -0.7, 1.09, 0);
-    for (let i = 0; i < 6; i++) K.flask(left, -1.0 + (i % 3) * 0.3, -0.12 + (i > 2 ? 0.24 : 0), 1.12, 0.8);
+    left.bev(0.9, 0.16, 0.56, TONE.white, -0.7, 0.93, 0, 0.03);
+    const tray = piece(sub(B), -F.hw + 0.75, -0.9, Math.PI / 2);
+    tray.box(0.84, 0.03, 0.5, TONE.steel, -0.7, 1.09, 0);
+    for (let i = 0; i < 6; i++) K.bare.flask(tray, -1.0 + (i % 3) * 0.3, -0.12 + (i > 2 ? 0.24 : 0), 1.12, 0.8);
+    tray.item("shaker", { at: [-0.7, 1.12, 0.28], led: [-0.36, 1.01, 0.2865] });
     K.bottles(left, 0.3, -0.1, 5); K.tubes(left, 0.9, 0.12);
     K.bench(right, { w: 3, sink: true }); right.block(1.5, 0.42, 1.9);
     K.balance(right, -0.9, 0); K.scope(right, -0.2, 0.02); K.tubes(right, 0.5, 0.1); K.bottles(right, -1.3, -0.22, 3);
-    const cart = piece(B, 3.0, 2.3, -0.5); K.cart(cart); cart.block(0.5, 0.4, 1.1);
+    const cart = piece(sub(B), 3.0, 2.3, -0.5); K.cart(cart); cart.block(0.5, 0.4, 1.1);
     for (let i = 0; i < 6; i++) cart.box(0.12, 0.12, 0.12, i % 2 ? "#f4f4ee" : INK.orange, -0.28 + (i % 3) * 0.2, 0.88, -0.1 + (i > 2 ? 0.2 : 0));
     K.stool(piece(B, -1.1, 0.75), 0, 0); K.stool(piece(B, 1.2, 0.8), 0, 0);
-    A.console = consoleAt(B, 0, 2.7).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 2.7).point(...SCREEN_AT, {});
     dress(B, F, 11);
   };
 
@@ -116,6 +142,7 @@
     back.bev(7.4, 0.5, 0.8, TONE.light, 0, 0, 0, 0.04).box(7.4, 2.3, 0.1, TONE.graphite, 0, 0.5, -0.3).box(7.4, 0.36, 0.8, TONE.white, 0, 2.8, 0).glass(7.2, 2.26, 0.03, 0, 0.52, 0.34).block(3.7, 0.42, 3.4);
     for (let i = 0; i <= 4; i++) back.box(0.06, 2.3, 0.08, TONE.steel, -3.6 + i * 1.8, 0.5, 0.34);
     A.bank = back.point(0, 1.65, -0.22, {});
+    back.item("note", { at: [0, 1.4, 0.36], lamp: [3.2, 2.98, 0.416], say: ["COUNT", "look over the word bank", "BIP39 word bank", "tick", "2,048 words, 11 bits each. Twenty-four make a phrase, and the last one carries the checksum."] });
     A.plate = back.point(0, 2.98, 0.405, {});
     // The carousel a phrase is picked into: twenty-four vials, the last one the checksum's.
     const tower = piece(B, 0, -2.4, 0);
@@ -131,13 +158,16 @@
     // The sequencers that read a phrase back, and a bench of racks.
     const right = piece(B, F.hw - 0.75, -1.2, -Math.PI / 2), left = piece(B, -F.hw + 0.75, -3.4, Math.PI / 2);
     K.bench(right, { w: 3.6 }); right.block(1.8, 0.42, 1.9);
-    for (const x of [-1.1, 0.2]) right.bev(0.8, 0.5, 0.56, TONE.white, x, 0.93, 0, 0.04).box(0.4, 0.2, 0.012, TONE.screen, x - 0.1, 1.12, 0.282).box(0.3, 0.12, 0.012, INK.teal, x - 0.1, 1.16, 0.29, 0.8).box(0.1, 0.04, 0.012, INK.green, x + 0.25, 1.3, 0.29, 1);
+    for (const x of [-1.1, 0.2]) {
+      right.bev(0.8, 0.5, 0.56, TONE.white, x, 0.93, 0, 0.04).box(0.4, 0.2, 0.012, TONE.screen, x - 0.1, 1.12, 0.282).box(0.3, 0.12, 0.012, INK.teal, x - 0.1, 1.16, 0.29, 0.8).box(0.1, 0.04, 0.012, INK.green, x + 0.25, 1.3, 0.29, 1);
+      right.item("note", { at: [x, 1.15, 0.28], led: [x + 0.25, 1.2, 0.2865], say: ["READ", "run the sequencer", "Sequencer", "beep", "Sequencer: it reads a phrase back a word at a time. One wrong word and the checksum fails."] });
+    }
     K.tubes(right, 1.2, 0.1, 0.93, 12); K.tubes(right, 1.2, -0.14, 0.93, 12);
     K.bench(left, { w: 2.6 }); left.block(1.3, 0.42, 1.9);
     K.bottles(left, -0.9, -0.1, 4); K.balance(left, 0.6, 0);
     K.stool(piece(B, 2.5, -0.6), 0, 0);
     const cold = piece(B, 2.9, 3.6, -Math.PI / 2); K.freezer(cold); K.freezer(cold, { ox: 0.96 }); cold.block(0.95, 0.46, 2.2, 0.48, 0);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 22);
   };
 
@@ -150,29 +180,30 @@
     const r1 = piece(B, -2.2, 2.2, 0.5), r2 = piece(B, -0.3, 0.4, 0.3);
     K.bioreactor(r1, { r: 0.34, h: 0.8, level: 0.7 }); r1.block(0.5, 0.5, 2, 0.25, 0);
     K.bioreactor(r2, { r: 0.52, h: 1.2, level: 0.62 }); r2.block(0.66, 0.66, 2.4, 0.3, 0);
-    const t1 = piece(B, 1.7, -1.7, 0), t2 = piece(B, -1.5, -3.9, 0);
+    const t1 = piece(B, 1.7, -1.7, 0), t2 = piece(B, -0.6, -2.9, 0);
     K.tank(t1, { r: 0.78, h: 1.7, legs: 0.7, level: 0.55 }); t1.block(0.86, 0.86, 4);
     K.tank(t2, { r: 1.18, h: 2.5, legs: 0.85, level: 0.7 }); t2.block(1.26, 1.26, 5);
     // The transfer lines overhead, and a platform's worth of rail at the big tank.
     const run = piece(B, 0, 0, 0);
     K.pipe(run, [[-2.2, 1.6, 2.2], [-2.2, 3.3, 2.2], [-0.3, 3.3, 2.2], [-0.3, 3.3, 0.4], [-0.3, 2.1, 0.4]], 0.035, TONE.wfi);
     K.pipe(run, [[0.25, 2.0, 0.4], [0.25, 3.5, 0.4], [1.7, 3.5, 0.4], [1.7, 3.5, -1.7], [1.7, 3.2, -1.7]], 0.045, TONE.cip);
-    K.pipe(run, [[1.7, 0.5, -2.6], [1.7, 0.5, -3.9], [-0.2, 0.5, -3.9]], 0.06, TONE.steam);
-    K.pipe(run, [[-1.5, 4.4, -3.9], [-1.5, 5.4, -3.9], [3.3, 5.4, -3.9], [3.3, 5.4, 2.6], [3.3, 1.6, 2.6]], 0.06, TONE.wfi);
+    K.pipe(run, [[1.7, 0.5, -2.6], [1.7, 0.5, -2.9], [0.7, 0.5, -2.9]], 0.06, TONE.steam);
+    K.pipe(run, [[-0.6, 4.4, -2.9], [-0.6, 5.4, -2.9], [3.3, 5.4, -2.9], [3.3, 5.4, 2.6], [3.3, 1.6, 2.6]], 0.06, TONE.wfi);
     // The filling line down the bay's side: twenty vials, ten to receive and ten for change.
     const fill = piece(B, 3.3, 0.2, Math.PI / 2);
     K.conveyor(fill, { len: 6.4 }); fill.block(3.3, 0.36, 1.8);
-    fill.bev(0.5, 0.7, 0.5, TONE.white, -2.9, 1.0, 0, 0.04).cyl(0.03, 0.2, TONE.steel, -2.9, 0.86, 0, 6);
+    fill.bev(0.5, 0.7, 0.5, TONE.white, -2.9, 1.0, 0, 0.04).cyl(0.03, 0.08, TONE.steel, -2.9, 0.935, 0, 6);
     A.vials = [];
     for (let i = 0; i < 20; i++) A.vials.push(fill.point(2.7 - i * 0.215 - (i > 9 ? 0.35 : 0), 0.93, 0, {}));
     // The recovery material's safe (private) and the watch-only window (public), under the deck.
-    const safe = piece(B, -2.6, -F.hd + 0.6, 0), watch = piece(B, 1.6, -F.hd + 0.6, 0);
+    const safe = piece(B, -3.2, -F.hd + 0.6, 0), watch = piece(B, 3.2, -F.hd + 0.6, 0);
     safe.bev(1.3, 1.9, 0.9, TONE.graphite, 0, 0.08, 0, 0.05).box(1.3, 0.1, 0.02, INK.red, 0, 1.7, 0.455, 0.6).cyl(0.16, 0.05, TONE.steel, 0, 1.0, 0.45, 12).box(0.5, 0.05, 0.05, TONE.steel, 0, 0.99, 0.5).block(0.7, 0.5, 2.2);
     A.safe = safe.point(0, 1.42, 0.458, {});
-    K.cabinet(watch, { w: 1.6 }); watch.block(0.85, 0.45, 2.4).box(1.6, 0.08, 0.02, INK.green, 0, 2.24, 0.425, 0.6);
+    safe.item("note", { at: [0, 1.0, 0.45], led: [0.45, 1.3, 0.4565], tone: "red", say: ["TRY", "try the safe", "Recovery material safe", "warn", "Locked. Recovery material stays private: the seed, an xprv, a WIF key."] });
+    K.bare.cabinet(watch, { w: 1.6 }); watch.item("note", { at: [0, 1.3, 0.4], led: [0.5, 1.99, 0.4365], say: ["VIEW", "look at the watch-only exports", "Watch-only exports", "pass", "Watch-only: xpubs and addresses. They can watch and receive, and never spend."] }); watch.block(0.85, 0.45, 2.4).box(1.6, 0.08, 0.02, INK.green, 0, 2.24, 0.425, 0.6);
     A.watch = watch.point(0, 2.02, 0.44, {});
     K.stool(piece(B, -2.6, 3.6), 0, 0);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 44);
   };
 
@@ -195,31 +226,32 @@
     run.bev(0.5, 0.4, 0.4, TONE.dark, 0, 0.22, -2.75, 0.04).cyl(0.05, 0.3, TONE.steel, 0, 0.6, -2.75, 8);
     A.valve = run.point(0, 0.93, -2.75, {});
     const vault = piece(B, 0, -4.4, 0);
-    K.tank(vault, { r: 1.05, h: 2.2, legs: 0.8, level: 0 }); vault.block(1.12, 1.12, 5);
+    K.tank(vault, { r: 1.05, h: 2.2, legs: 0.8, level: 0, demo: true }); vault.block(1.12, 1.12, 5);
     A.level = vault.point(0, 0.8 + 2.2 * 0.21, 1.085, {});
     A.vaultLamp = vault.point(-0.7, 3.9, 0, {});
     // The policy sheet's printer on a bench, and each co-signer's backup in a cabinet.
     const bench = piece(B, F.hw - 0.75, -3.6, -Math.PI / 2);
     K.bench(bench, { w: 2.8 }); bench.block(1.4, 0.42, 1.9);
     bench.bev(0.6, 0.3, 0.46, TONE.white, -0.7, 0.93, 0, 0.03).box(0.42, 0.01, 0.3, INK.paper, -0.7, 1.24, 0.1).box(0.2, 0.05, 0.012, INK.teal, -0.8, 1.05, 0.232, 0.8);
+    bench.item("note", { at: [-0.7, 1.1, 0.23], led: [-0.52, 1.075, 0.2365], say: ["PRINT", "print the policy sheet", "Policy sheet printer", "tick", "Policy sheet: 2 of 3, with every co-signer's public key. The wallet cannot be restored without it."] });
     K.balance(bench, 0.3, 0); K.tubes(bench, 0.95, 0.1);
     const store = piece(B, -F.hw + 0.7, -3.4, Math.PI / 2);
     K.freezer(store); K.freezer(store, { ox: 0.96 }); K.freezer(store, { ox: -0.96 }); store.block(1.42, 0.46, 2.2);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 55);
   };
 
   // A screen on two posts, `w` across: where its picture hangs.
   const display = (B, x, z, w = 3.5, turnBy = 0, y = 1.2) => {
     const P = piece(B, x, z, turnBy), h = w * 0.55;
-    P.box(0.14, y + h + 0.3, 0.14, TONE.steel, -w / 2 - 0.15, 0, 0).box(0.14, y + h + 0.3, 0.14, TONE.steel, w / 2 + 0.15, 0, 0).bev(w + 0.4, h + 0.3, 0.12, TONE.graphite, 0, y, 0, 0.03).box(w + 0.7, 0.08, 0.5, TONE.dark, 0, 0, 0).block(w / 2 + 0.3, 0.3, 4);
+    P.box(0.14, y + h + 0.32, 0.14, TONE.steel, -w / 2 - 0.15, 0, 0).box(0.14, y + h + 0.32, 0.14, TONE.steel, w / 2 + 0.15, 0, 0).bev(w + 0.4, h + 0.3, 0.12, TONE.graphite, 0, y, 0, 0.03).box(w + 0.7, 0.08, 0.5, TONE.dark, 0, 0, 0).block(w / 2 + 0.3, 0.3, 4);
     return P.point(0, y + (h + 0.3) / 2, 0.066, {});
   };
 
   // ---- 03 Private key: one key under glass, the brain wallet behind its warning, and a scanner --------------------
   const privkey = (B, F, A) => {
     const hood = piece(B, 0.6, -2.4, 0);
-    K.cabinet(hood, { w: 1.9 }); hood.block(1.0, 0.45, 2.4);
+    K.cabinet(hood, { w: 1.9, demo: true }); hood.block(1.0, 0.45, 2.4);
     hood.cyl(0.14, 0.04, TONE.graphite, 0, 0.93, 0.02, 12).cyl(0.02, 0.2, TONE.steel, 0, 0.97, 0.02, 6).geo("round", moved(turnedX(models.torus(0.07, 0.018, "#e8c15a", 0, 14, 6), Math.PI / 2), 0, 1.3, 0.02))
       .box(0.03, 0.16, 0.02, "#e8c15a", 0, 1.08, 0.02).box(0.06, 0.03, 0.02, "#e8c15a", 0.04, 1.1, 0.02).box(0.05, 0.03, 0.02, "#e8c15a", 0.035, 1.15, 0.02);
     // The brain wallet: under a bell jar on a red-topped plinth, its warning on a post behind.
@@ -227,33 +259,35 @@
     jar.bev(1.0, 0.95, 0.9, TONE.white, 0, 0, 0, 0.04).box(1.0, 0.07, 0.9, INK.red, 0, 0.95, 0).glassCyl(0.34, 0.6, 0, 1.02, 0, 14).cyl(0.36, 0.03, TONE.steel, 0, 1.02, 0, 14)
       .lathe([[0, 0], [0.16, 0.04], [0.21, 0.14], [0.19, 0.25], [0.1, 0.32], [0, 0.33]], "#e59aa6", 0, 1.08, 0, 10).box(0.06, 1.25, 0.06, TONE.steel, 0, 1.02, -0.4).block(0.55, 0.5, 2.6);
     A.warn = jar.point(0, 2.08, -0.36, {});
+    jar.item("note", { at: [0, 1.2, 0.45], led: [0.38, 0.8, 0.4565], tone: "red", say: ["READ", "read the brain wallet's warning", "Brain wallet", "warn", "Brain wallet: a key from a phrase somebody made up. People are poor at random. Read the warning first."] });
     // The scanner: a camera on an arm over a card, a microscope beside it.
     const scan = piece(B, F.hw - 0.75, 0.2, -Math.PI / 2);
     K.bench(scan, { w: 2.6, shelf: false }); scan.block(1.3, 0.42, 1.6);
     scan.box(0.05, 0.6, 0.05, TONE.steel, -0.5, 0.93, -0.25).box(0.05, 0.05, 0.36, TONE.steel, -0.5, 1.5, -0.1).bev(0.16, 0.1, 0.16, TONE.graphite, -0.5, 1.4, 0.06, 0.02).box(0.04, 0.02, 0.04, INK.light, -0.5, 1.39, 0.06, 1);
     A.card = scan.point(-0.5, 0.936, 0.06, {});
+    scan.item("note", { at: [-0.5, 1.1, 0.2], led: [-0.5, 1.45, 0.1465], say: ["SCAN", "scan the card", "QR scanner", "beep", "Scanned: a QR code comes in through the camera, never over a network."] });
     K.scope(scan, 0.5, 0); K.tubes(scan, 1.0, 0.1);
     const cold = piece(B, -1.4, -F.hd + 0.6, 0); K.freezer(cold); K.freezer(cold, { ox: 0.96 }); cold.block(0.95, 0.46, 2.2, 0.48, 0);
     const gas = piece(B, 1.6, -F.hd + 0.5, 0); K.gases(gas, { n: 3 }); gas.block(0.5, 0.22, 1.7);
     K.stool(piece(B, 2.2, 0.2), 0, 0);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 33);
   };
 
   // ---- 06 PSBT stations: a line that carries a transaction past the inspector, and the microscope for its nonces --
   const psbt = (B, F, A) => {
     const belt = piece(B, 0, 0.6, 0);
-    K.conveyor(belt, { len: 6.6 }); belt.block(3.4, 0.36, 1.8);
-    A.belt = [belt.point(-3.0, 0.93, 0, {}), belt.point(3.0, 0.93, 0, {})];
-    A.wall = display(B, 0, -3.2, 3.6);
+    K.conveyor(belt, { len: 5.2 }); belt.block(2.7, 0.36, 1.8);
+    A.belt = [belt.point(-2.3, 0.93, 0, {}), belt.point(2.3, 0.93, 0, {})];
+    A.wall = display(B, 0, -F.hd + 0.7, 3.6);
     const bench = piece(B, -F.hw + 0.75, -3.4, Math.PI / 2);
     K.bench(bench, { w: 2.8 }); bench.block(1.4, 0.42, 1.9);
     K.scope(bench, -0.6, 0); K.scope(bench, 0.1, 0.02); K.tubes(bench, 0.8, 0.1);
-    const cart = piece(B, 3.0, 3.4, 0.4); K.cart(cart); cart.block(0.5, 0.4, 1.1);
+    const cart = piece(sub(B), 3.0, 3.4, 0.4); K.cart(cart); cart.block(0.5, 0.4, 1.1);
     for (let i = 0; i < 4; i++) cart.bev(0.3, 0.06, 0.2, i % 2 ? INK.paper : TONE.shade, -0.2 + (i % 2) * 0.36, 0.88 + (i >> 1) * 0.065, 0, 0.01);
-    const cold = piece(B, 2.2, -F.hd + 0.6, 0); K.freezer(cold); K.freezer(cold, { ox: 0.96 }); cold.block(0.95, 0.46, 2.2, 0.48, 0);
+    const cold = piece(B, F.hw - 0.6, -3.4, -Math.PI / 2); K.freezer(cold); K.freezer(cold, { ox: 0.96 }); cold.block(0.95, 0.46, 2.2, 0.48, 0);
     K.stool(piece(B, -2.6, -2.4), 0, 0);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 66);
   };
 
@@ -265,25 +299,27 @@
     K.bottles(bench, -1.72, 0, 3, 1.77);
     bench.bev(1.5, 0.75, 0.62, TONE.white, 0.2, 0.93, 0, 0.05).box(0.5, 0.3, 0.012, TONE.screen, 0.55, 1.2, 0.312).box(0.4, 0.2, 0.012, INK.orange, 0.55, 1.25, 0.318, 0.8).cyl(0.09, 0.5, TONE.steel, -0.35, 1.68, 0, 10);
     K.pipe(bench, [[-1.24, 1.3, 0.1], [-0.56, 1.3, 0.1]], 0.02, TONE.gas);
+    bench.item("note", { at: [0.2, 1.3, 0.31], demo: true, say: ["DECODE", "decode an example invoice", "Analyser"] });
+    bench.item("note", { at: [-1.5, 1.3, 0.26], led: [-1.33, 1.03, 0.2665], say: ["CHECK", "check the modules", "Instrument stack", "tick", "Modules ready: pump, column, lamp and tray. The sample comes apart a part at a time."] });
     K.tubes(bench, 1.5, 0.12, 0.93, 10); K.balance(bench, 1.95, -0.05);
     A.wall = display(B, 0, -F.hd + 0.7, 3.5);
     const cold = piece(B, -F.hw + 0.9, 0.3, 0); K.dewar(cold); K.dewar(cold, { ox: 0.8, oz: 0.3, r: 0.28, h: 0.8 }); K.park(cold, 0.92, 0.58, 0.4, 0.1); cold.block(0.85, 0.5, 1.4, 0.4, 0.1);
     const side = piece(B, F.hw - 0.75, -0.6, -Math.PI / 2); K.bench(side, { w: 2.4 }); side.block(1.2, 0.42, 1.9); K.bottles(side, -0.8, -0.1, 5); K.scope(side, 0.5, 0);
     K.stool(piece(B, 1.0, -0.2), 0, 0);
-    A.console = consoleAt(B, 0, 2.7).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 2.7).point(...SCREEN_AT, {});
     dress(B, F, 77);
   };
 
   // ---- 08 Bitcoin Core: a wallet file's records in cold storage, each checked against the rest --------------------
   const core = (B, F, A) => {
     A.lamps = [];
-    const row = (z, xs) => xs.forEach((x, i) => { const P = piece(B, x, z, 0); K.freezer(P, { tone: i % 2 ? TONE.white : TONE.shade }); P.block(0.47, 0.45, 2.2); A.lamps.push(P.point(0.3, 1.9, 0.447, {})); });
-    row(-F.hd + 0.6, [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5]);
-    row(-1.4, [-1.5, -0.5, 0.5, 1.5]);
+    const unit = (x, z, turnBy, i) => { const P = piece(B, x, z, turnBy); K.freezer(P, { tone: i % 2 ? TONE.white : TONE.shade, demo: true }); P.block(0.47, 0.45, 2.2); A.lamps.push(P.point(0.3, 1.9, 0.447, {})); };
+    [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5].forEach((x, i) => unit(x, -F.hd + 0.6, 0, i));
+    [-2.9, -1.9, -0.9, 0.1].forEach((z, i) => unit(F.hw - 0.6, z, -Math.PI / 2, i));
     const cold = piece(B, 3.0, 2.2, 0); K.dewar(cold); K.dewar(cold, { ox: -0.8, oz: 0.2 }); K.dewar(cold, { ox: -0.3, oz: 0.8, r: 0.28, h: 0.8 }); K.park(cold, 0.98, 0.84, -0.35, 0.3); cold.block(0.9, 0.75, 1.5, -0.35, 0.3);
     const bench = piece(B, -F.hw + 0.75, 1.6, Math.PI / 2); K.bench(bench, { w: 2.8 }); bench.block(1.4, 0.42, 1.9); K.balance(bench, -0.7, 0); K.tubes(bench, 0.1, 0.1, 0.93, 10); K.bottles(bench, 0.8, -0.1, 3);
-    const cart = piece(B, 2.6, -3.6, 0.3); K.cart(cart); cart.block(0.5, 0.4, 1.1);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    const cart = piece(sub(B), -2.6, -2.6, 0.3); K.cart(cart); cart.block(0.5, 0.4, 1.1);
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 88);
   };
 
@@ -291,7 +327,7 @@
   const bip85 = (B, F, A) => {
     const deck = piece(B, 0, -1.2, 0);
     K.handler(deck, { w: 3.4 }); deck.block(1.75, 0.5, 2.2);
-    K.flask(deck, -1.45, 0.3, 0.9, 1.5);
+    K.bare.flask(deck, -1.45, 0.3, 0.9, 1.5);
     deck.box(2.3, 0.03, 0.14, TONE.graphite, 0.25, 0.9, 0.36);
     A.wells = [];
     for (let i = 0; i < 10; i++) A.wells.push(deck.point(-0.78 + i * 0.23, 0.93, 0.36, {}));
@@ -302,7 +338,7 @@
     const bench = piece(B, F.hw - 0.75, 1.2, -Math.PI / 2); K.bench(bench, { w: 3 }); bench.block(1.5, 0.42, 1.9); K.bottles(bench, -1.0, -0.1, 5); K.tubes(bench, 0.2, 0.1, 0.93, 12); K.flask(bench, 0.9, 0, 0.93, 1.1);
     A.print = display(B, -2.7, 1.8, 2.1, 0.45);
     K.stool(piece(B, 1.9, 0.6), 0, 0);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 99);
   };
 
@@ -316,14 +352,16 @@
     for (const y of [0.5, 1.2, 1.9]) shelf.box(5.6, 0.05, 0.6, TONE.steel, 0, y, 0);
     for (const x of [-2.8, -0.93, 0.93, 2.8]) shelf.box(0.06, 2.0, 0.6, TONE.steel, x, 0, 0);
     shelf.block(2.85, 0.34, 2.2);
+    shelf.item("note", { at: [0, 1.3, 0.3], demo: true, say: ["SEND", "send a payment to the one address", "Tote shelf"] });
     A.totes = [];
     for (let i = 0; i < 12; i++) A.totes.push(shelf.point(-2.3 + (i % 6) * 0.92, i < 6 ? 1.25 : 0.55, 0, {}));
     const bench = piece(B, F.hw - 0.75, 3.2, -Math.PI / 2); K.bench(bench, { w: 2.6 }); bench.block(1.3, 0.42, 1.9); K.balance(bench, -0.6, 0); K.tubes(bench, 0.3, 0.1);
     bench.bev(0.5, 0.26, 0.4, TONE.white, 0.95, 0.93, 0, 0.03);
+    bench.item("note", { at: [0.95, 1.1, 0.2], led: [1.1, 1.06, 0.2065], say: ["PRINT", "print a label", "Label printer", "tick", "A fresh label for every payment. No two parcels carry the same one."] });
     A.from = piece(B, -2.3, 2.2, 0).point(0, 1.2, 0, {});
     const cold = piece(B, 2.9, -F.hd + 0.6, 0); K.freezer(cold); cold.block(0.47, 0.46, 2.2);
     K.stool(piece(B, 2.4, 3.2), 0, 0);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 110);
   };
 
@@ -331,12 +369,12 @@
   const vanity = (B, F, A) => {
     A.rotors = [];
     for (const z of [-0.4, -2.8]) for (const x of [-3, -1, 1, 3]) { const P = piece(B, x, z, 0); K.centrifuge(P); P.block(0.42, 0.44, 1.2); A.rotors.push(P.point(0, 1.012, -0.04, {})); }
-    A.wall = display(B, 0, -5.0, 3.5);
+    A.wall = display(B, 0, -5.0, 3.0);
     const bench = piece(B, F.hw - 0.75, 3.0, -Math.PI / 2); K.bench(bench, { w: 2.6 }); bench.block(1.3, 0.42, 1.9); K.tubes(bench, -0.6, 0.1, 0.93, 12); K.tubes(bench, -0.6, -0.14, 0.93, 12); K.balance(bench, 0.5, 0);
-    const cart = piece(B, -3.0, 3.0, 0.2); K.cart(cart); cart.block(0.5, 0.4, 1.1);
-    const cold = piece(B, -2.6, -F.hd + 0.6, 0); K.freezer(cold); K.freezer(cold, { ox: 0.96 }); cold.block(0.95, 0.46, 2.2, 0.48, 0);
-    const gas = piece(B, 2.2, -F.hd + 0.5, 0); K.gases(gas, { n: 4 }); gas.block(0.65, 0.22, 1.7);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    const cart = piece(sub(B), -3.0, 3.0, 0.2); K.cart(cart); cart.block(0.5, 0.4, 1.1);
+    const cold = piece(B, -3.3, -F.hd + 0.6, 0); K.freezer(cold); K.freezer(cold, { ox: 0.96 }); cold.block(0.95, 0.46, 2.2, 0.48, 0);
+    const gas = piece(B, 2.75, -F.hd + 0.5, 0); K.gases(gas, { n: 4 }); gas.block(0.65, 0.22, 1.7);
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 121);
   };
 
@@ -349,27 +387,36 @@
     desk.box(0.34, 0.02, 0.44, INK.paper, -0.7, 0.93, 0.02).box(0.34, 0.02, 0.44, INK.paper, -0.34, 0.93, 0.02).box(0.02, 0.025, 0.44, TONE.graphite, -0.52, 0.93, 0.02);
     for (let i = 0; i < 6; i++) desk.box(0.26, 0.004, 0.012, TONE.dark, -0.7, 0.951, -0.14 + i * 0.06);
     desk.bev(0.5, 0.24, 0.4, TONE.white, 0.5, 0.93, 0, 0.03).box(0.3, 0.01, 0.14, INK.paper, 0.5, 1.0, 0.22);
+    desk.item("note", { at: [-0.52, 1.0, 0.24], chase: [-0.52, 0.93, 0.28], step: 0, count: 1, flat: true, say: ["WRITE", "write in the journal", "Lab notebook", "tick", "Journal: what was rolled, how many bits, and when. It lives in the page's memory until End Session."] });
+    desk.item("note", { at: [0.5, 1.1, 0.2], led: [0.68, 1.1, 0.2065], say: ["PRINT", "print a backup sheet", "Sheet printer", "tick", "Printed. A paper copy is offline by nature: keep it somewhere dry, and out of sight."] });
     K.tubes(desk, 1.2, 0.1);
     const files = piece(B, F.hw - 0.6, 0.6, -Math.PI / 2); K.freezer(files, { tone: TONE.shade, h: 1.6 }); K.freezer(files, { ox: 0.96, tone: TONE.shade, h: 1.6 }); files.block(0.95, 0.46, 1.9, 0.48, 0);
     const bins = piece(B, 2.8, 3.6, 0); K.drum(bins, 0, 0, INK.red); K.drum(bins, 0.56, 0.1, INK.red); K.park(bins, 0.66, 0.42, 0.28, 0.05); bins.block(0.6, 0.35, 1, 0.28, 0);
     K.stool(piece(B, -2.6, 1.4), 0, 0);
-    A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
+    A.console = consoleAt(B, 0, 6.2).point(...SCREEN_AT, {});
     dress(B, F, 132);
   };
 
   const BUILD = { entropy, seed, privkey, keys, multisig, psbt, lightning, core, bip85, privacy, vanity, journal };
   /** Every furnished bay's meshes and anchors, made once a page. */
   const build = cached(() => {
-    const out = {};
+    const out = {}, strays = [];
     for (const b of BAYS) {
       const make = BUILD[b.id];
       if (!make) continue;
       const F = frameOf(b), B = bag(F.x, F.z, F.turn), A = {};
       make(B, F, A);
-      // Nothing a station builds stands in one of the floor's marked aisles.
-      for (const k of B.blocks) for (const a of CM.AISLES) if (k[0] < a[1] - 1e-6 && k[1] > a[0] + 1e-6 && k[2] < a[3] - 1e-6 && k[3] > a[2] + 1e-6) throw new Error(`cleanroom-stations: ${b.id} stands something in an aisle`);
+      // Everything a station builds stands inside its own bay's outline, and so out of the floor's marked aisles and
+      // in front of the deck's columns.
+      const r = (v) => Math.round(v * 100) / 100;
+      for (const k of B.blocks) {
+        const out = k[0] < b.x - b.hw - 1e-6 || k[1] > b.x + b.hw + 1e-6 || k[2] < b.z - b.hd - 1e-6 || k[3] > b.z + b.hd + 1e-6;
+        const aisle = CM.AISLES.some((a) => k[0] < a[1] - 1e-6 && k[1] > a[0] + 1e-6 && k[2] < a[3] - 1e-6 && k[3] > a[2] + 1e-6);
+        if (out || aisle) strays.push(`${b.id} [${r(k[0])}, ${r(k[1])}] x [${r(k[2])}, ${r(k[3])}] ${aisle ? "in an aisle" : "outside its bay"}`);
+      }
       out[b.id] = { ...close(B), A, F };
     }
+    if (strays.length) throw new Error(`cleanroom-stations: ${strays.length} thing(s) stand outside their bays: ${strays.join("; ")}`);
     return out;
   });
   // Lamps a station lights: one small mesh in each colour, shared.
@@ -383,7 +430,7 @@
   // head, a parcel and the tote it ends in, and a card with the app's address as a QR for the scanner.
   const TRAY = cached(() => merge(models.bevelBox({ w: 0.34, h: 0.05, d: 0.22, color: TONE.graphite, bevel: 0.01, offset: { x: 0, y: 0.025, z: 0 } }), ...[-0.1, 0, 0.1].map((x) => box({ w: 0.06, h: 0.16, d: 0.06, color: "#dfe7ec", offset: { x, y: 0.13, z: 0 } })),
     ...[-0.1, 0, 0.1].map((x) => box({ w: 0.07, h: 0.04, d: 0.07, color: INK.orange, emissive: 0.7, offset: { x, y: 0.23, z: 0 } }))));
-  const ROTOR = cached(() => merge(models.turn([[0, 0], [0.24, 0], [0.24, 0.035], [0, 0.035]], 14, TONE.steel), box({ w: 0.4, h: 0.012, d: 0.05, color: INK.orange, emissive: 0.6, offset: { x: 0, y: 0.041, z: 0 } }), box({ w: 0.05, h: 0.012, d: 0.4, color: TONE.dark, offset: { x: 0, y: 0.041, z: 0 } })));
+  const ROTOR = cached(() => merge(models.turn([[0, 0], [0.24, 0], [0.24, 0.035], [0, 0.035]], 14, TONE.steel), box({ w: 0.4, h: 0.012, d: 0.05, color: INK.orange, emissive: 0.6, offset: { x: 0, y: 0.041, z: 0 } }), box({ w: 0.05, h: 0.012, d: 0.4, color: TONE.dark, offset: { x: 0, y: 0.044, z: 0 } })));
   const HEAD = cached(() => merge(models.bevelBox({ w: 0.3, h: 0.22, d: 0.2, color: TONE.white, bevel: 0.02 }), ...[-0.09, -0.03, 0.03, 0.09].map((x) => box({ w: 0.018, h: 0.2, d: 0.018, color: TONE.steel, offset: { x, y: -0.2, z: 0 } })),
     box({ w: 0.12, h: 0.03, d: 0.012, color: INK.teal, emissive: 0.9, offset: { x: 0, y: 0.04, z: 0.106 } })));
   const PARCEL = cached(() => merge(models.bevelBox({ w: 0.34, h: 0.22, d: 0.26, color: INK.orange, bevel: 0.02 }), box({ w: 0.2, h: 0.1, d: 0.012, color: INK.paper, offset: { x: 0, y: 0, z: 0.136 } })));
@@ -397,24 +444,58 @@
   }, 0.9));
   const PLATE = models.variants((key) => BL.labDoors.picture(...{ bank: [5.2, 0.24], safe: [1.1, 0.16], watch: [1.3, 0.16], warn: [1.7, 0.26], sp: [2.5, 0.2] }[key], 300, (g, W, H) => {
     g.fillStyle = "#0f151c"; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillStyle = key === "safe" || key === "warn" ? "#ff4438" : key === "watch" ? "#26b54c" : "#eef6f8"; g.font = `700 ${H * 0.52}px ${SANS}`;
-    g.fillText({ bank: "BIP39 WORD BANK  ·  2,048 WORDS  ·  11 BITS EACH", safe: "RECOVERY MATERIAL · PRIVATE", watch: "WATCH-ONLY EXPORTS · PUBLIC", warn: "BRAIN WALLET WARNING · READ BEFORE USE", sp: "ONE ADDRESS, PUBLISHED ONCE · sp1q…" }[key], W / 2, H * 0.54, W * 0.94);
+    g.fillStyle = key === "safe" || key === "warn" ? "#ff4438" : key === "watch" ? "#26b54c" : "#eef6f8";
+    const words = { bank: "BIP39 WORD BANK  ·  2,048 WORDS  ·  11 BITS EACH", safe: "RECOVERY MATERIAL · PRIVATE", watch: "WATCH-ONLY EXPORTS · PUBLIC", warn: "BRAIN WALLET WARNING · READ BEFORE USE", sp: "ONE ADDRESS, PUBLISHED ONCE · sp1q…" }[key];
+    g.font = `700 ${H * 0.52}px ${SANS}`;
+    const rows = g.measureText(words).width > W * 0.94 * 1.3 ? words.split(" · ") : [words];
+    rows.forEach((row, i) => { fit(g, row, H * (rows.length > 1 ? 0.36 : 0.52), SANS, W * 0.92, "700"); g.fillText(row, W / 2, H * (rows.length > 1 ? 0.31 + i * 0.42 : 0.54)); });
   }, 0.9));
 
+  // What the other pieces work with, each made once: a tank's hand wheel on its stem, a bioreactor's drive, a drum's
+  // lid in its colour, a dewar's plug, a balance's weight, and the small lights (a lamp on a face, a tile on a bench).
+  const WHEELV = cached(() => merge(models.turnedX(WHEEL(), Math.PI / 2), moved(models.turnedX(models.turn([[0, 0], [0.035, 0], [0.035, 0.16], [0, 0.16]], 8, TONE.steel), Math.PI / 2), 0, 0, -0.16)));
+  const SPINNER = cached(() => merge(models.turn([[0, 0], [0.05, 0], [0.05, 0.1], [0, 0.1]], 10, TONE.dark), box({ w: 0.3, h: 0.06, d: 0.022, color: INK.orange, offset: { x: 0, y: 0.06, z: 0 } }), box({ w: 0.022, h: 0.05, d: 0.3, color: TONE.steel, offset: { x: 0, y: 0.06, z: 0 } })));
+  const LID = models.variants((key) => { const [r, color] = key.split("|"); return merge(models.turn([[0, 0], [+r, 0], [+r, 0.06], [0, 0.06]], 12, color), box({ w: 0.14, h: 0.03, d: 0.04, color: TONE.dark, offset: { x: 0, y: 0.075, z: 0 } })); });
+  const PLUG = models.variants((r) => merge(models.turn([[0, 0], [+r, 0], [+r, 0.07], [0, 0.07]], 12, TONE.dark), models.turn([[0, 0.07], [0.03, 0.07], [0.03, 0.16], [0, 0.16]], 8, TONE.steel)));
+  const WEIGHT = cached(() => merge(models.turn([[0, 0], [0.03, 0], [0.03, 0.04], [0.012, 0.045], [0.012, 0.06], [0, 0.06]], 10, "#e8c15a")));
+  const TONES = { off: "#39414a", green: INK.green, amber: INK.amber, red: INK.red };
+  const LED = models.variants((key) => noShadow(box({ w: 0.022, h: 0.022, d: 0.012, color: TONES[key], emissive: key === "off" ? 0 : 1 })));
+  const TILE = models.variants((key) => noShadow(box({ w: 0.026, h: 0.012, d: 0.026, color: TONES[key], emissive: key === "off" ? 0 : 1, offset: { x: 0, y: 0.003, z: 0 } })));
+  // A speck no eye finds: what a pointer picks a big machine by, where it has no working part of its own to pick.
+  const SPECK = cached(() => noShadow({ verts: [0, 0, 0, 0.001, 0, 0, 0, 0, 0.001], faces: [{ i: [0, 2, 1], color: [20, 24, 28], emissive: 0 }], lines: [] }));
+  // What working each kind of piece is called on the act button, what the hint says of it, and its name.
+  const WORK = {
+    tank: ["VALVE", "turn the tank's valve", "Process tank"], bioreactor: ["STIR", "start the bioreactor's agitator", "Bioreactor"], bottles: ["CHECK", "check the media bottles", "Media bottles"],
+    tubes: ["SCAN", "scan the tube rack", "Tube rack"], flask: ["CHECK", "check the culture flask", "Culture flask"], balance: ["WEIGH", "weigh on the balance", "Balance"], scope: ["LOOK", "look down the microscope", "Microscope"],
+    cabinet: ["AIRFLOW", "start the cabinet's airflow", "Biosafety cabinet"], freezer: ["CHECK", "check the freezer", "Freezer"], dewar: ["OPEN", "open the dewar", "Nitrogen dewar"],
+    incubator: ["CHECK", "check the incubator", "Incubator"], cart: ["PUSH", "push the cart", "Lab cart"], drum: ["OPEN", "open the drum", "Waste drum"], stool: ["SIT", "sit down", "Lab stool"],
+    gases: ["GAUGE", "read the gas gauge", "Gas cylinders"], safety: ["TEST", "test the eyewash", "Safety station"], shaker: ["SHAKE", "run the orbital shaker", "Orbital shaker"], isolator: ["USE", "work the glove box", "Glove-box isolator"], centrifuge: ["RUN", "run the grinders", "Grinder"],
+    handler: ["RUN", "run the liquid handler", "Liquid handler"], conveyor: ["RUN", "run the line", "Inspection line"], autoclave: ["RUN", "run the autoclave", "Autoclave"], hatch: ["PASS", "use the pass-through", "Pass-through hatch"],
+    store: ["PICK", "work the vial carousel", "Vial carousel"]
+  };
+
   /** A visit's stations. */
-  const create = ({ hud, steam = null, sound = null }) => {
-    const made = build(), nodes = [], floors = [], blocks = [], spots = [], picks = [], screens = [], ticks = [], resets = [], peeks = {};
+  const create = ({ hud, steam = null, puff = null, sound = null, sit = null }) => {
+    const made = build(), nodes = [], floors = [], blocks = [], spots = [], picks = [], screens = [], ticks = [], resets = [], peeks = {}, items = [], mains = {};
     const node = (geometry, at, turnBy = 0, tilt = 0) => { const n = createNode({ geometry, position: { x: at.x, y: at.y, z: at.z }, rotation: { x: tilt, y: at.turn + turnBy, z: 0 }, sightHidden: true }); nodes.push(n); return n; };
     // A station's screen: painted when `dirty`, one screen a frame.
     const show = (id, at, w, h, px, paint, tilt = 0) => { const s = screen(w, h, px); s.paint = paint; s.dirty = true; s.node = node(s.geo, at, 0, tilt); picks.push({ node: s.node, id, radius: Math.max(w, h) * 0.6 }); screens.push(s); return s; };
     // A place to stand and press: the act button's word for it, what the press does (`tip`, for the hint), and the press.
-    const spot = (id, at, reach, label, tip, press) => spots.push({ id, x: at.x, z: at.z, reach, label, tip, press });
+    const spot = (id, at, reach, label, tip, press, learn = false) => { const s = { id, x: at.x, y: 1.25, z: at.z, face: at.face === undefined ? at.turn + Math.PI : at.face, reach, label, tip, press, learn }; spots.push(s); (mains[id] = mains[id] || []).push(s); };
+    // Each bay's meshes, and a group for each of its moving parts, which a piece slides or shakes as one.
+    const groups = {};
     for (const id in made) {
       const m = made[id];
       for (const key of ["body", "glow", "liquid", "glass", "floor"]) if (m[key]) { const n = createNode({ geometry: m[key], sightHidden: key !== "body" }); nodes.push(n); if (key === "floor") floors.push(n); }
       for (const b of m.blocks) blocks.push(b);
+      groups[id] = m.subs.map((part) => {
+        const g = createNode({});
+        for (const key of ["body", "glow", "liquid", "glass"]) if (part[key]) addChild(g, createNode({ geometry: part[key], sightHidden: key !== "body" }));
+        nodes.push(g);
+        return g;
+      });
     }
-    const front = (at, out = 0.85) => ({ x: at.x + Math.sin(at.turn) * out, z: at.z + Math.cos(at.turn) * out });
+    const front = (at, out = 0.85) => ({ x: at.x + Math.sin(at.turn) * out, z: at.z + Math.cos(at.turn) * out, face: at.turn + Math.PI });
     // A station's sound, where it happens (cleanroom-audio.js's cues).
     const say = (name, at, loud = 1) => { if (sound) sound(name, at.x, at.y === undefined ? 1 : at.y, at.z, loud); };
     let grindOf = null, grindAt = { x: 0, z: 0 };
@@ -443,11 +524,11 @@
         const pct = n ? Math.max(0, erf(Math.sqrt(chi / 2)) - Math.sqrt(2 / Math.PI) * Math.exp(-chi / 2) * (Math.sqrt(chi) + Math.pow(chi, 1.5) / 3)) * 100 : 0;
         const tone = n < 30 ? UI.muted : pct < 80 ? UI.green : pct < 90 ? "#c9a44a" : UI.red;
         S.faces.forEach((f, i) => {
-          const hgt = H * 0.42 * f / most, x = x0 + i * bw + bw * 0.16;
-          g.fillStyle = UI.panel; g.fillRect(x, H * 0.32, bw * 0.68, H * 0.42); g.fillStyle = n < 30 ? UI.accent : tone; g.fillRect(x, H * 0.74 - hgt, bw * 0.68, hgt);
-          g.fillStyle = UI.fg; g.font = `600 ${H * 0.055}px ${MONO}`; g.textAlign = "center"; g.fillText(`${i + 1}`, x + bw * 0.34, H * 0.82); g.fillStyle = UI.muted; g.fillText(`${f}`, x + bw * 0.34, H * 0.3);
+          const hgt = H * 0.37 * f / most, x = x0 + i * bw + bw * 0.16;
+          g.fillStyle = UI.panel; g.fillRect(x, H * 0.375, bw * 0.68, H * 0.37); g.fillStyle = n < 30 ? UI.accent : tone; g.fillRect(x, H * 0.745 - hgt, bw * 0.68, hgt);
+          g.fillStyle = UI.fg; g.font = `600 ${H * 0.055}px ${MONO}`; g.textAlign = "center"; g.fillText(`${i + 1}`, x + bw * 0.34, H * 0.82); g.fillStyle = UI.muted; g.fillText(`${f}`, x + bw * 0.34, H * 0.355);
         });
-        if (n) { g.fillStyle = UI.fg; g.fillRect(x0, H * 0.74 - H * 0.42 * expect / most, W * 0.88, 2); }
+        if (n) { g.fillStyle = UI.fg; g.fillRect(x0, H * 0.745 - H * 0.37 * expect / most, W * 0.88, 2); }
         line(s, n < 30 ? `Needs 30 rolls to judge · ${n} so far` : pct < 80 ? "No frequency warning" : pct < 90 ? "Borderline frequency result" : "Frequency imbalance warning", 0.91, 0.05, tone, SANS);
         line(s, "Checks face counts only.", 0.97, 0.04, UI.muted, SANS);
       });
@@ -559,7 +640,7 @@
         if (n === 2 && S.signed[i]) hud.toast("Two of three have signed: the wallet can spend. Any two would do.");
         return true;
       }));
-      spot("multisig", front(A.console), 1.25, "LEARN", "open the lesson", () => false);
+      spot("multisig", front(A.console), 1.25, "LEARN", "open the lesson", () => false, true);
       ticks.push((dt) => {
         const want = count() >= 2 ? 1 : 0;
         S.open += (want - S.open) * Math.min(1, dt * 3);
@@ -602,16 +683,23 @@
       }, -0.42);
       const wall = show("psbt", A.wall, 3.6, 1.98, 290, (s) => {
         head(s, "PSBT INSPECTOR", "See what's in a transaction");
-        const { g, W, H } = s, card = (x, y, label, value, tone) => { g.fillStyle = UI.panel; g.fillRect(x, y, W * 0.24, H * 0.13); g.fillStyle = tone; g.fillRect(x, y, W * 0.008, H * 0.13); g.textAlign = "left"; g.fillStyle = UI.muted; g.font = `${H * 0.04}px ${SANS}`; g.fillText(label, x + W * 0.02, y + H * 0.05); g.fillStyle = UI.fg; g.font = `600 ${H * 0.052}px ${MONO}`; g.fillText(value, x + W * 0.02, y + H * 0.11); };
+        const { g, W, H } = s, card = (x, y, label, value, tone) => {
+          g.fillStyle = UI.panel; g.fillRect(x, y, W * 0.26, H * 0.17); g.fillStyle = tone; g.fillRect(x, y, W * 0.008, H * 0.17);
+          g.textAlign = "left"; g.fillStyle = UI.muted; fit(g, label, H * 0.045, SANS, W * 0.225, ""); g.fillText(label, x + W * 0.022, y + H * 0.062);
+          g.fillStyle = UI.fg; g.font = `600 ${H * 0.068}px ${MONO}`; g.fillText(value, x + W * 0.022, y + H * 0.14);
+        };
         if (S.n) {
-          card(W * 0.05, H * 0.34, "input 0", "0.5000", UI.faint); card(W * 0.05, H * 0.5, "input 1", "0.2500", UI.faint);
-          card(W * 0.4, H * 0.34, "payment", "0.6000", UI.accent); card(W * 0.4, H * 0.5, S.bad ? "change · not yours" : "change · yours", "0.1495", done() < 4 ? UI.faint : S.bad ? UI.red : UI.green);
+          card(W * 0.05, H * 0.33, "input 0", "0.5000", UI.faint); card(W * 0.05, H * 0.53, "input 1", "0.2500", UI.faint);
+          card(W * 0.38, H * 0.33, "payment", "0.6000", UI.accent); card(W * 0.38, H * 0.53, S.bad ? "change · not yours" : "change · yours", "0.1495", done() < 4 ? UI.faint : S.bad ? UI.red : UI.green);
           g.strokeStyle = UI.faint; g.lineWidth = 3;
-          for (const y0 of [0.405, 0.565]) for (const y1 of [0.405, 0.565]) { g.beginPath(); g.moveTo(W * 0.29, H * y0); g.bezierCurveTo(W * 0.35, H * y0, W * 0.34, H * y1, W * 0.4, H * y1); g.stroke(); }
-          line(s, "fee 0.0005", 0.73, 0.05, UI.muted);
+          for (const y0 of [0.415, 0.615]) for (const y1 of [0.415, 0.615]) { g.beginPath(); g.moveTo(W * 0.31, H * y0); g.bezierCurveTo(W * 0.35, H * y0, W * 0.34, H * y1, W * 0.38, H * y1); g.stroke(); }
+          line(s, "fee 0.0005", 0.8, 0.05, UI.muted);
           const over = S.t < 0 || done() === 4;
-          if (over) { g.fillStyle = S.bad ? UI.red : UI.green; g.fillRect(W * 0.68, H * 0.34, W * 0.27, H * 0.2); g.fillStyle = UI.bg; g.font = `700 ${H * 0.055}px ${SANS}`; g.textAlign = "center"; const words = S.bad ? ["ISSUES", "FOUND"] : ["LISTED CHECKS", "COMPLETE"]; words.forEach((w, i) => g.fillText(w, W * 0.815, H * (0.43 + i * 0.07))); }
-          line(s, over ? S.bad ? "If you expected change, do not sign." : "Completed means only that the named check ran." : "Amounts are the PSBT's own claims.", 0.9, 0.05, over && S.bad ? UI.red : UI.muted, SANS);
+          if (over) {
+            g.fillStyle = S.bad ? UI.red : UI.green; g.fillRect(W * 0.69, H * 0.33, W * 0.26, H * 0.37); g.fillStyle = UI.bg; g.textAlign = "center";
+            (S.bad ? ["ISSUES", "FOUND"] : ["LISTED CHECKS", "COMPLETE"]).forEach((w, i) => { fit(g, w, H * 0.066, SANS, W * 0.23, "700"); g.fillText(w, W * 0.82, H * (0.5 + i * 0.09)); });
+          }
+          line(s, over ? S.bad ? "If you expected change, do not sign." : "Completed means only that the named check ran." : "Amounts are the PSBT's own claims.", 0.92, 0.05, over && S.bad ? UI.red : UI.muted, SANS);
         } else line(s, "Press Inspect at the console to send a transaction down the line.", 0.55, 0.055, UI.muted, SANS);
       });
       spot("psbt", front(A.console), 1.25, "INSPECT", "inspect a transaction", () => { if (S.t >= 0) return true; S.t = 0; S.n++; S.bad = S.n % 2 === 0; S.step = 0; tray.visible = true; con.dirty = wall.dirty = true; say("beep", A.console); return true; });
@@ -643,14 +731,14 @@
       }, -0.42);
       const wall = show("lightning", A.wall, 3.5, 1.925, 290, (s) => {
         head(s, "DECODE", "What is in an invoice");
-        const { g, W, H } = s, n = shown(), base = H * 0.8;
+        const { g, W, H } = s, n = shown(), base = H * 0.76;
         g.strokeStyle = UI.faint; g.lineWidth = 2; g.beginPath(); g.moveTo(W * 0.05, base); g.lineTo(W * 0.95, base); g.stroke();
         FIELDS.forEach(([label, value], i) => {
           if (i >= n) return;
           const x = W * (0.12 + i * 0.152), hgt = H * (0.2 + ((i * 37) % 23) / 100);
           g.fillStyle = UI.orange; g.beginPath(); g.moveTo(x - W * 0.035, base); g.quadraticCurveTo(x, base - hgt * 2, x + W * 0.035, base); g.fill();
-          g.textAlign = "center"; g.fillStyle = UI.fg; g.font = `700 ${H * 0.038}px ${SANS}`; g.fillText(label.toUpperCase(), x, base + H * 0.06);
-          g.fillStyle = UI.muted; g.font = `${H * 0.034}px ${SANS}`; g.fillText(value, x, base + H * 0.115, W * 0.15);
+          g.textAlign = "center"; g.fillStyle = UI.fg; g.font = `700 ${H * 0.032}px ${SANS}`; g.fillText(label.toUpperCase(), x, base + H * 0.055);
+          g.fillStyle = UI.muted; g.font = `${H * 0.032}px ${SANS}`; rowsOf(g, value, W * 0.135).forEach((row, k) => g.fillText(row, x, base + H * (0.103 + k * 0.042)));
         });
         if (!n) line(s, "Press Decode at the console.", 0.55, 0.055, UI.muted, SANS);
       });
@@ -810,6 +898,172 @@
       peeks.journal = () => ({ ended: S.ended });
     }
 
+    // ---- every other piece of a station: what a visitor or a member of staff can work ---------------------------
+    // Each answers with a part of its own (a valve wheel and the level it moves, a drive that spins, a lid, a tray
+    // that shakes, a cart that rolls, a row of lights), a sound where it is, and a reading for the visitor who worked
+    // it (`press(quiet)` leaves the reading out and plays the sound low, for the staff). A piece its bay runs as its
+    // demonstration runs that. `sx, sz` is where to stand to work it, clear of everything for a body's breadth out
+    // along its front, and `face` the way to face it from there; `pick` the node a pointer finds it by.
+    const BODY = 0.5, tell = (text) => hud.toast(text), near1 = { x: 0, z: 0 };
+    const bayOf = {};
+    for (const b of BAYS) bayOf[b.id] = b;
+    // Clear floor for a body `r` round: on the lab floor and touching nothing (come from nowhere, so a place inside
+    // something is never taken for one already stood in).
+    const clear = (x, z, r = BODY) => CM.supportAt(x, z, 0) === 0 && CM.clearAt(x, z, 0, r, 1e6, 1e6);
+    const FRONT = [0];
+    const standAt = (id, at, dirs, out) => {
+      const b = bayOf[id];
+      for (const dir of dirs) {
+        const a = at.turn + dir, dx = Math.sin(a), dz = Math.cos(a);
+        for (let d = 0.3; d <= 1.9; d += 0.05) {
+          const x = at.x + dx * d, z = at.z + dz * d;
+          if (Math.abs(x - b.x) > b.hw - 0.1 || Math.abs(z - b.z) > b.hd - 0.1) break;
+          if (clear(x, z)) { out.x = x + dx * 0.05; out.z = z + dz * 0.05; return true; }
+        }
+      }
+      return false;
+    };
+    // The nearest of a bay's own consoles and posts that does something (a console that only opens the lesson last).
+    const mainOf = (id, x, z) => {
+      const list = mains[id];
+      if (!list) return null;
+      let best = null, most = Infinity;
+      for (let i = 0; i < list.length; i++) { const s = list[i], d = Math.hypot(s.x - x, s.z - z) + (s.learn ? 100 : 0); if (d < most) { most = d; best = s; } }
+      return best;
+    };
+    // A row of lights: at rest only its middle one is in the graph, dark; run, they all show and light in turn.
+    const chaseOf = (it, on) => {
+      const out = [], geo = it.flat ? TILE : LED, c = Math.cos(it.chase.turn), sn = Math.sin(it.chase.turn), mid = it.count >> 1;
+      for (let i = 0; i < it.count; i++) { const n = node(geo("off"), { x: it.chase.x + c * i * it.step, y: it.chase.y, z: it.chase.z - sn * i * it.step, turn: it.chase.turn }); n.visible = i === mid; out.push(n); }
+      return { pick: out[mid], light: (n) => { for (let i = 0; i < out.length; i++) { out[i].geometry = geo(i < n ? on : "off"); out[i].visible = n > 0 || i === mid; } } };
+    };
+    const equip = (id, it) => {
+      const W = it.say || WORK[it.kind];
+      if (!W) return;
+      const at = it.at, S = { t: -1, for: 0 }, stood = standAt(id, at, it.dirs || FRONT, near1);
+      const item = { id, kind: it.kind, label: W[0], tip: W[1], name: W[2], x: at.x, y: at.y, z: at.z, sx: stood ? near1.x : at.x, sz: stood ? near1.z : at.z, stand: stood, reach: stood ? 0.9 : 1.35,
+        face: 0, demo: !!it.demo, seat: null, pick: null, press: null, busy: () => S.t >= 0 };
+      item.face = Math.atan2(at.x - item.sx, at.z - item.sz);
+      if (!stood) item.face = at.turn + Math.PI;
+      const begin = (seconds, cue, quiet, loud = 0.8) => { if (S.t >= 0) return false; S.t = 0; S.for = seconds; say(cue, at, quiet ? loud * 0.35 : loud); return true; };
+      const ends = (fn) => { resets.push(() => { S.t = -1; fn(); }); };
+      const mist = (p, n, vy, spread = 0.12) => { if (puff) for (let i = 0; i < n; i++) puff(p.x + (Math.random() - 0.5) * spread, p.y, p.z + (Math.random() - 0.5) * spread, (Math.random() - 0.5) * 0.3, vy * (0.6 + Math.random() * 0.8), (Math.random() - 0.5) * 0.3, 0.9 + Math.random() * 0.5); };
+      if (it.demo) {
+        item.press = (quiet) => { const main = mainOf(id, item.x, item.z); return quiet || !main ? true : main.press(); };
+      } else if (it.kind === "tank") {
+        // A hand wheel on the tank's front: a turn of it fills the tank or draws it down, and the sight glass follows.
+        const wheel = node(WHEELV(), it.wheel), level = node(LEVEL(), it.level);
+        wheel.scale.x = wheel.scale.y = wheel.scale.z = 0.65;
+        S.fill = S.to = it.fill; level.scale.y = Math.max(0.001, it.span * S.fill); item.pick = wheel;
+        item.press = (quiet) => {
+          if (!begin(2.6, "valve", quiet, 1)) return true;
+          S.to = S.to > 0.5 ? 0.2 + Math.random() * 0.14 : 0.62 + Math.random() * 0.26;
+          if (!quiet) tell(`Valve open: ${S.to > S.fill ? "filling" : "drawing down"} to ${Math.round(S.to * 100)}%.`);
+          return true;
+        };
+        ticks.push((dt) => {
+          if (S.t < 0) return;
+          S.t += dt;
+          wheel.rotation.z += dt * 6 * Math.sin(Math.min(1, S.t / S.for) * Math.PI) * (S.to > S.fill ? 1 : -1);
+          S.fill += (S.to - S.fill) * Math.min(1, dt * 1.6); level.scale.y = Math.max(0.001, it.span * S.fill);
+          if (S.t >= S.for) S.t = -1;
+        });
+        ends(() => { S.fill = S.to = it.fill; level.scale.y = Math.max(0.001, it.span * S.fill); });
+      } else if (it.kind === "bioreactor") {
+        // Its agitator's drive on top spins up and winds down, and its exhaust filter breathes.
+        const fan = node(SPINNER(), it.spinner);
+        item.pick = fan;
+        item.press = (quiet) => { if (!begin(5.5, "servo", quiet, 1)) return true; if (!quiet) tell(`Agitator on: ${90 + Math.floor(Math.random() * 60)} rpm, 37.0 °C, pH 7.1.`); return true; };
+        ticks.push((dt) => { if (S.t < 0) return; S.t += dt; const k = Math.sin(Math.min(1, S.t / S.for) * Math.PI); fan.rotation.y += dt * 18 * k; if (Math.random() < dt * 5 * k) mist(it.vent, 1, 0.5, 0.2); if (S.t >= S.for) S.t = -1; });
+        ends(() => {});
+      } else if (it.kind === "dewar" || it.kind === "drum") {
+        // The lid lifts and tips back, and is set down again; a dewar breathes cold air while it is open.
+        const drum = it.kind === "drum", lid = node(drum ? LID(`${Math.round(it.size * 1000) / 1000}|${it.color}`) : PLUG(String(Math.round(it.size * 1000) / 1000)), it.lid), y0 = lid.position.y;
+        const says = drum ? it.color === INK.red ? "Red drum: anything that touched a secret. It is destroyed, never binned." : it.color === INK.yellow ? "Yellow drum: chemical waste, sealed and logged." : "Blue drum: gloves, wipes and wrappers."
+          : "Liquid nitrogen at −196 °C. The cloud is only cold air.";
+        item.pick = lid;
+        item.press = (quiet) => { if (!begin(drum ? 1.9 : 2.8, drum ? "drop" : "steam", quiet, drum ? 0.8 : 0.5)) return true; if (!quiet) tell(says); return true; };
+        ticks.push((dt) => {
+          if (S.t < 0) return;
+          S.t += dt;
+          const k = Math.min(1, S.t / 0.4) * Math.min(1, Math.max(0, (S.for - S.t) / 0.4)), e = k * k * (3 - 2 * k);
+          lid.position.y = y0 + e * (drum ? 0.14 : 0.24); lid.rotation.x = -e * (drum ? 0.9 : 0.5);
+          if (!drum && Math.random() < dt * 14 * e) mist(it.fog, 1, -0.25, 0.3);
+          if (S.t >= S.for) { S.t = -1; lid.position.y = y0; lid.rotation.x = 0; }
+        });
+        ends(() => { lid.position.y = y0; lid.rotation.x = 0; });
+      } else if (it.kind === "cart") {
+        // It rolls out along its own length and back onto its marks.
+        // (away from whoever pushes it)
+        const g = groups[id][it.sub], ax = Math.cos(at.turn), az = -Math.sin(at.turn), from = (item.sx - at.x) * ax + (item.sz - at.z) * az < -0.2 ? 1 : -1, dx = ax * from, dz = az * from;
+        const tag = node(SPECK(), at);
+        item.pick = tag;
+        item.press = (quiet) => { if (!g || !begin(2.4, "roll", quiet, 0.7)) return true; if (!quiet) tell("Rolled out, and back onto its marks."); return true; };
+        ticks.push((dt) => { if (S.t < 0 || !g) return; S.t += dt; const k = Math.sin(Math.min(1, S.t / S.for) * Math.PI), e = k * k * (3 - 2 * k) * it.slide; g.position.x = dx * e; g.position.z = dz * e; if (S.t >= S.for) { S.t = -1; g.position.x = g.position.z = 0; } });
+        ends(() => { if (g) g.position.x = g.position.z = 0; });
+      } else if (it.kind === "shaker") {
+        // Its tray, and the flasks on it, go round in a small circle.
+        const g = groups[id][it.sub], lamp = node(LED("off"), it.led);
+        item.pick = lamp;
+        item.press = (quiet) => { if (!g || !begin(4.5, "servo", quiet, 0.7)) return true; lamp.geometry = LED("green"); if (!quiet) tell("Orbital shaker: 120 turns a minute. Shuffling, the lab's way."); return true; };
+        ticks.push((dt) => { if (S.t < 0 || !g) return; S.t += dt; const k = Math.sin(Math.min(1, S.t / S.for) * Math.PI) * 0.014; g.position.x = Math.cos(S.t * 13) * k; g.position.z = Math.sin(S.t * 13) * k; if (S.t >= S.for) { S.t = -1; g.position.x = g.position.z = 0; lamp.geometry = LED("off"); } });
+        ends(() => { if (g) g.position.x = g.position.z = 0; lamp.geometry = LED("off"); });
+      } else if (it.kind === "safety") {
+        // The eyewash runs from both nozzles for a moment.
+        item.press = (quiet) => { if (!begin(1.9, "valve", quiet, 0.7)) return true; if (!quiet) tell("Eyewash tested: both nozzles run clear. It is tested every week, and never blocked."); return true; };
+        ticks.push((dt) => {
+          if (S.t < 0) return;
+          S.t += dt;
+          if (puff && S.t < 1.5 && Math.random() < dt * 40) { const s = Math.random() < 0.5 ? -1 : 1, c = Math.cos(at.turn), sn = Math.sin(at.turn); puff(it.spray.x + s * 0.07 * c, it.spray.y, it.spray.z - s * 0.07 * sn, -s * 0.25 * c, 1.1 + Math.random() * 0.4, s * 0.25 * sn, 0.45); }
+          if (S.t >= S.for) S.t = -1;
+        });
+        ends(() => {});
+      } else if (it.kind === "stool") {
+        // A place to sit: the scene's crew seats the visitor's Ooga on it, and Space gets it up again. Which way it
+        // faces, and where it gets up to, are settled once every piece of its bay is known.
+        const seat = { x: it.seat.x, y: it.seat.y, z: it.seat.z, ry: at.turn, walkAt: { x: item.sx, z: item.sz }, floor: 0, sitter: null };
+        item.seat = seat; item.pick = node(SPECK(), { x: at.x, y: at.y - 0.03, z: at.z, turn: at.turn }); item.sx = at.x; item.sz = at.z; item.reach = 0.8;
+        item.press = (quiet) => { if (quiet || !sit) return true; if (sit(seat)) say("tick", at, 0.5); else tell("No room to sit down here."); return true; };
+      } else {
+        // The pieces that answer with their own small light, or a row of them lit one after another, and a reading.
+        const chase = it.chase ? chaseOf(it, "green") : null, tone = it.tone || (it.kind === "scope" || it.kind === "cabinet" ? "amber" : "green");
+        const lamp = it.lamp ? node(LAMP("off"), it.lamp) : it.led ? node(LED("off"), it.led) : null, lit = (on) => { if (lamp) lamp.geometry = (it.lamp ? LAMP : LED)(on ? tone : "off"); };
+        const weight = it.weight ? node(WEIGHT(), it.weight) : null;
+        if (weight) weight.visible = false;
+        item.pick = lamp || (chase ? chase.pick : null);
+        const n = it.count || 0, READ = it.say ? [W[3], () => W[4]] : {
+          bottles: ["tick", () => `Media bottles: ${n} of ${n} labelled, capped and in date.`], tubes: ["tick", () => `Rack scanned: ${n * 2} tubes, each in its numbered place.`],
+          flask: ["tick", () => "Culture flask: clear and even. Nothing growing that should not be."], balance: ["beep", () => `Balance: ${(8 + Math.random() * 40).toFixed(3)} g, tared with the shield down.`],
+          scope: ["beep", () => "In focus. Look before you trust."], cabinet: ["valve", () => "Airflow on. The cabinet's air curtain keeps the work clean."],
+          freezer: ["seal", () => `Freezer: −${(79.4 + Math.random() * 1.2).toFixed(1)} °C, door sealed.`], incubator: ["beep", () => `Incubator: ${(36.9 + Math.random() * 0.2).toFixed(1)} °C, 5.0% CO2.`],
+          gases: ["valve", () => `Regulator: ${Math.round(120 + Math.random() * 60)} bar left in the cylinder.`]
+        }[it.kind];
+        const seconds = chase && n > 1 ? 0.5 + n * 0.16 : 2.6;
+        item.press = (quiet) => { if (!begin(seconds, READ[0], quiet)) return true; lit(true); if (weight) weight.visible = true; if (!quiet) tell(READ[1]()); return true; };
+        ticks.push((dt) => {
+          if (S.t < 0) return;
+          S.t += dt;
+          if (chase) chase.light(n > 1 ? Math.floor(S.t / 0.16) + 1 : 1);
+          if (it.fog && S.t < 1.3 && Math.random() < dt * 9) mist(it.fog, 1, 0.15, 0.6);
+          if (it.air && Math.random() < dt * 12) mist(it.air, 1, -0.9, 0.9);
+          if (S.t >= S.for) { S.t = -1; lit(false); if (chase) chase.light(0); if (weight) weight.visible = false; }
+        });
+        ends(() => { lit(false); if (chase) chase.light(0); if (weight) weight.visible = false; });
+      }
+      if (!item.pick) item.pick = node(SPECK(), { x: at.x - Math.sin(at.turn) * 0.2, y: at.y, z: at.z - Math.cos(at.turn) * 0.2, turn: at.turn });
+      items.push(item);
+    };
+    for (const id in made) for (const it of made[id].items) equip(id, it);
+    // A stool faces what it stands at, the nearest other piece of its bay, and its sitter gets up behind it or to
+    // whichever side is clear.
+    for (const it of items) {
+      if (!it.seat) continue;
+      let ry = it.seat.ry, most = 2.4;
+      for (const o of items) { if (o.seat || o.id !== it.id) continue; const d = Math.hypot(o.x - it.x, o.z - it.z); if (d < most) { most = d; ry = Math.atan2(o.x - it.x, o.z - it.z); } }
+      it.seat.ry = ry;
+      for (const a of [Math.PI, Math.PI / 2, -Math.PI / 2, 0]) { const x = it.x + Math.sin(ry + a) * 0.62, z = it.z + Math.cos(ry + a) * 0.62; if (clear(x, z, 0.45)) { it.seat.walkAt.x = x; it.seat.walkAt.z = z; break; } }
+    }
+
     // One screen is painted a frame, when what it shows has changed.
     let turnAt = 0;
     const update = (dt) => {
@@ -822,18 +1076,23 @@
         break;
       }
     };
-    // The spot a walker at (x, z) with its feet on the lab floor can press, if it stands at one.
+    // What a walker at (x, z) with its feet on the lab floor can work: the nearest console, post or piece within its
+    // reach; and anywhere else inside a bay's lines that bay's own demonstration, so Space works wherever a visitor
+    // stands in a station.
     const near = (x, z, feet) => {
       if (feet > 0.4) return null;
       let best = null, most = Infinity;
       for (let i = 0; i < spots.length; i++) { const s = spots[i], d = Math.hypot(s.x - x, s.z - z); if (d < s.reach && d < most) { most = d; best = s; } }
-      return best;
+      for (let i = 0; i < items.length; i++) { const s = items[i], d = Math.hypot(s.sx - x, s.sz - z); if (d < s.reach && d < most) { most = d; best = s; } }
+      if (best) return best;
+      for (let i = 0; i < BAYS.length; i++) { const b = BAYS[i]; if (Math.abs(x - b.x) < b.hw && Math.abs(z - b.z) < b.hd) return mainOf(b.id, x, z); }
+      return null;
     };
     const reset = () => { for (const fn of resets) fn(); };
-    const liveGeometry = (set) => { for (const key of ["green", "red", "amber", "off"]) set.add(LAMP(key)); for (const key of ["off", "receive", "change"]) set.add(CAP(key)); for (const key of ["off", "on"]) set.add(TOTE(key)); };
+    const liveGeometry = (set) => { for (const key of ["green", "red", "amber", "off"]) { set.add(LAMP(key)); set.add(LED(key)); set.add(TILE(key)); } for (const key of ["off", "receive", "change"]) set.add(CAP(key)); for (const key of ["off", "on"]) set.add(TOTE(key)); };
     // What each station's demonstration stands at, for a check.
     const state = () => { const out = {}; for (const id in peeks) out[id] = peeks[id](); return out; };
-    return { nodes, floors, blocks, spots, picks, near, update, reset, state, liveGeometry, furnished: Object.keys(made), grindAt, get grind() { return grindOf ? grindOf() : 0; } };
+    return { nodes, floors, blocks, spots, picks, items, near, mainOf, clear, update, reset, state, liveGeometry, furnished: Object.keys(made), grindAt, get grind() { return grindOf ? grindOf() : 0; } };
   };
   /** Every station's boxes for the floor: what its equipment keeps walkers off. */
   const blocks = () => { const out = [], made = build(); for (const id in made) for (const b of made[id].blocks) out.push(b); return out; };

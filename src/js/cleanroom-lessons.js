@@ -265,8 +265,11 @@
     const [tone, words] = page.note, [color, label] = TONE[tone], ny = 646, nh = 106;
     g.fillStyle = INK.raised; g.fillRect(pad, ny, W - pad * 2, nh); g.fillStyle = color; g.fillRect(pad, ny, 7, nh);
     g.textAlign = "left"; g.fillStyle = color; g.font = `700 15px ${SANS}`; g.fillText(label.toUpperCase(), pad + 28, ny + 32);
-    g.fillStyle = INK.fg; g.font = `23px ${SANS}`;
-    wrap(g, words, W - pad * 2 - 56).slice(0, 2).forEach((row, i) => g.fillText(row, pad + 28, ny + 64 + i * 30));
+    // The note's words in two rows, set smaller where they would not fit, so none of them is dropped.
+    g.fillStyle = INK.fg;
+    let size = 23, rows = [];
+    for (; size >= 15; size--) { g.font = `${size}px ${SANS}`; rows = wrap(g, words, W - pad * 2 - 56); if (rows.length <= 2) break; }
+    rows.forEach((row, i) => g.fillText(row, pad + 28, ny + 64 + i * (rows.length > 2 ? 21 : 30) - (rows.length > 2 ? 8 : 0)));
   };
 
   // One canvas for every lesson, painted for the page shown; made the first time a board opens.
@@ -283,7 +286,7 @@
       made.version++;
     };
     made = {
-      title: `${lesson.number} ${lesson.name}`, help: "Arrow keys turn the pages. The links open EntropyLab in a new tab.", count: lesson.pages.length, index: 0, version: 0, wide: true, links: SITE,
+      title: `${lesson.number} ${lesson.name}`, help: "Arrow keys turn the pages.", count: lesson.pages.length, index: 0, version: 0, expanded: true, plain: true, links: SITE,
       get canvas() { if (!canvas) show(); return canvas; },
       get caption() { return `${TABS[made.index]} · page ${made.index + 1} of ${lesson.pages.length}`; },
       get note() { return lesson.pages[made.index].note[1]; },
