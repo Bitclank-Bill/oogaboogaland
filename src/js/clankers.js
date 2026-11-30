@@ -465,8 +465,15 @@
       r.viaCount = r.viaIndex = 0; r.viaGoalX = NaN; r.viaSince = Infinity;
       setGoal(e, r.finalX, r.finalY, r.finalZ);
       // The resting place was proved for the bearing of a straight walk to it, which a lane's last leg is not:
-      // the arrival turns to that bearing before it settles.
-      if (!Number.isFinite(e.loungeHeading) && Number.isFinite(r.restHeading)) e.loungeHeading = r.restHeading;
+      // the arrival turns before it settles, to that bearing or the nearest to it that its rest fits (a spot by a
+      // roof's edge or a tree takes the body only some ways round), sitting if its own pose fits none.
+      if (!Number.isFinite(e.loungeHeading) && Number.isFinite(r.restHeading)) {
+        e.loungeHeading = r.restHeading;
+        for (let n = 0; n < 16; n++) {
+          const heading = r.restHeading + ((n & 7) + 1 >> 1) * (n & 1 ? -1 : 1) * Math.PI / 4;
+          if (restSpace(e, n < 8 && r.pose ? r.pose : "sit", r.finalX, r.finalY, r.finalZ, heading)) { e.loungeHeading = heading; break; }
+        }
+      }
     };
     // The beam up a wall that is not climbed: out at the lane's foot, then in at its top, the body in its code
     // form meanwhile as a sleeper's is. The top is checked as the body leaves; one that is taken gives the outing up.
@@ -6960,6 +6967,10 @@
       s.beamTime = 0;
     };
     const cancelSleepBeams = () => {
+      // A roof beam ends here too (updates may stop for a while, as through a Cloud Hopper run, and its glyphs
+      // would stand frozen): one that has reached the top has arrived, and one still at the foot beams again later.
+      for (const e of list) if (e.roam.beam) { const arrived = e.roam.beam === 2; endRoofBeam(e); if (arrived) finishVia(e); }
+      if (roofBeam) roofBeam.clear();
       for (const e of list) if (e.sleep.beamForm || e.sleep.stage === "beamOut" || e.sleep.stage === "beamIn") cancelSleepBeam(e);
       if (sleepBeam) sleepBeam.clear();
     };
