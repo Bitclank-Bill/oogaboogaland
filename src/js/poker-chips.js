@@ -305,6 +305,29 @@
         landed[seat] = start + time;
       }
     };
+    // Breaks one chip of colour d in bucket b into chips of the next colour down, stacked where it is and carrying on as
+    // it was; false, and nothing done, when the pool has no room to spare for them.
+    const split = (b, d) => {
+      const n = DENOMS[d] / DENOMS[d - 1], c = pick(b, d, false);
+      if (freeN < SPARE + n) return false;
+      if (mode[c] === FLIP || mode[c] === GROW) { mode[c] = REST; busy--; arrive(c); }
+      den[c] = d - 1; nodes[c].geometry = geos[d - 1];
+      cnt[b * N + d]--; cnt[b * N + d - 1] += n;
+      for (let i = 1; i < n; i++) {
+        const e = take(), y = i * STEP;
+        den[e] = d - 1; bucket[e] = b; sorted[e] = sorted[c]; ord[e] = ++seq; place[e] = -1; mode[e] = mode[c];
+        px[e] = px[c]; py[e] = py[c] + y; pz[e] = pz[c]; pw[e] = pw[c]; pa[e] = pa[c]; pk[e] = pk[c];
+        qx[e] = qx[c]; qy[e] = qy[c] + y; qz[e] = qz[c]; qw[e] = qw[c]; qa[e] = qa[c]; qk[e] = qk[c];
+        if (mode[c] === MOVE) {
+          busy++;
+          sx[e] = sx[c]; sy[e] = sy[c] + y; sz[e] = sz[c]; sw[e] = sw[c]; sa[e] = sa[c]; sk[e] = sk[c];
+          vx[e] = vx[c]; vy[e] = vy[c]; vz[e] = vz[c];
+          t0[e] = t0[c]; d1[e] = d1[c]; hold[e] = hold[c]; d2[e] = d2[c]; arc[e] = arc[c]; via[e] = via[c];
+        }
+        nodes[e].geometry = geos[d - 1]; nodes[e].visible = true; write(e, 1, 1);
+      }
+      return true;
+    };
     // One flow of value v from src to dst: first the chips src has too many of and dst too few, then any chip of a
     // colour dst lacks; what value is left is made up by change in place. An award (`at` 0 or more) carries the rest of its
     // chips too, so every pot is seen to go to its winner, and they change as they get there.
@@ -317,6 +340,15 @@
           const c = pick(src, d, src < BET);
           move(c, dst, r, n++, snap); v -= DENOMS[d];
         }
+      }
+      // A share smaller than every chip its pile has left: one is broken into the next colour down, as often as it takes.
+      while (at >= 0 && !snap && v > 0) {
+        let d = 0;
+        while (d < N && !count(src, d)) d++;
+        if (d === N) break;
+        if (DENOMS[d] > v) { if (!split(src, d)) break; continue; }
+        for (d = N - 1; DENOMS[d] > v || !count(src, d); d--);
+        move(pick(src, d, false), dst, r, n++, snap); v -= DENOMS[d];
       }
       if (movedN) timing(src, r, at);
     };
