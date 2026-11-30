@@ -561,6 +561,8 @@ test("a host recreated mid-flop resumes the same hand: the same cards, pot and c
   assert.deepEqual(back.game.seats[3].cards, flop.game.seats[3].cards, "the same hole cards");
   assert.deepEqual(back.clock, flop.clock, "the turn's clock where it stood");
   assert.equal(back.you.seat, 3);
+  assert.ok(flop.game.sequence.length > 0, "the hand's presentation sequence has events");
+  assert.deepEqual(back.game.sequence, flop.game.sequence, "the same presentation sequence, so a page following it misses no event");
   // The preflop decisions were taken once: replaying a preflop act is refused.
   const preflop = states(a).find((s) => s.game.hand === flop.game.hand && s.game.phase === "preflop" && myTurn(s));
   await again.send(b, { t: "act", a: "call", h: flop.game.hand, v: preflop.game.version });
@@ -837,4 +839,37 @@ test("a durable write storage refuses is surfaced: the object resets, the alarm 
   } finally {
     delete globalThis.crypto.getRandomValues;
   }
+});
+
+test("a table record kept before the presentation sequence loads with an empty one", () => {
+  const rules = RULES.create();
+  for (let i = 0; i < 3; i++) rules.join(`u${i}`, `Name${i}`, i * 2);
+  rules.start();
+  const old = rules.dump();
+  assert.ok(old.sequence.length > 0, "a dealt hand's record carries its sequence");
+  delete old.sequence;
+  const again = RULES.create();
+  again.load(old);
+  assert.deepEqual(again.snapshot().sequence, [], "an old record reads as a sequence with no events");
+});
+
+test("a table the page does not follow comes from its summary with no sequence, so the dealer places what it shows", async () => {
+  const venue = { phase: "flop", hand: 4, pot: 60, board: [null, null, null],
+    seats: Array.from({ length: 9 }, (_, k) => k === 2 || k === 5 ? { name: `Player ${k + 1}`, bot: false, stack: 970, inHand: true, folded: false } : null) };
+  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: null } },
+    gameNet: { open: () => ({ id: 0, state: "live", send: () => true, close() {} }) } } };
+  runInNewContext(readFileSync(new URL("../../src/js/poker-live.js", import.meta.url), "utf8"), {
+    window, URLSearchParams, setInterval, clearInterval, location: { search: "?pokerHosted=1" },
+    fetch: async () => ({ ok: true, json: async () => ({ venues: { "table-2": venue } }) }),
+  });
+  let changes = 0;
+  const live = window.BL.pokerLive.create(() => changes++, () => {});
+  try {
+    await live.connect(0);
+    await new Promise((r) => setImmediate(r));
+    const shown = live.tables[1].snapshot();
+    assert.equal(shown.phase, "flop", "the summary was read");
+    assert.equal(shown.seats[2].cards.length, 2, "its hands in play, face down");
+    assert.equal("sequence" in shown, false, "no empty sequence for the dealer to play");
+  } finally { live.dispose(); }
 });

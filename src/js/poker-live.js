@@ -11,9 +11,11 @@
   const blank = () => BL.pokerRules.create().snapshot();
   const fairOf = phase => phase === "waiting" ? "idle" : phase === "showdown" ? "complete" : "betting";
   // A table the page does not follow, from the lobby's public summary (/api/games/poker): who sits where with what, the
-  // pot, the phase and the board; every hand in play face down.
+  // pot, the phase and the board; every hand in play face down. It carries no presentation sequence, so the dealer puts it
+  // in place from what it shows (`poker-deal.js` `snapOld`) rather than from an empty list of events.
   const fromSummary = (s, i) => {
     const snap = blank();
+    delete snap.sequence;
     if (!s || !Array.isArray(s.seats) || s.seats.length !== snap.seats.length) return { ...snap, fairPhase: "idle" };
     snap.phase = typeof s.phase === "string" ? s.phase : "waiting"; snap.hand = Number(s.hand) || 0; snap.pot = Number(s.pot) || 0;
     snap.board = Array.isArray(s.board) ? s.board.slice(0, 5) : [];

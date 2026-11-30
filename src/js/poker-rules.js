@@ -222,11 +222,12 @@
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {
-      dump: () => JSON.parse(JSON.stringify({ seats, deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind })),
+      dump: () => JSON.parse(JSON.stringify({ seats, deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind, sequence })),
       load: d => {
         const c = JSON.parse(JSON.stringify(d));
         for (let i = 0; i < SEATS; i++) seats[i] = c.seats[i] || null;
         ({ deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind } = c);
+        sequence = Array.isArray(c.sequence) ? c.sequence : [];
       }
     });
     if (sealed) Object.assign(api, {
