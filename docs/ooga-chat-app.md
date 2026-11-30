@@ -42,6 +42,7 @@ is unchanged and never stages the app.
 | `src/ooga-chat/ooga-chat-views.js` | `BL.oogaChatViews`: the Ooga Chat tab (sign-in, or the island's Ooga Chat panel: the zones, the roster and its footer), the stand-in for a tab whose chunk is on its way (`deferred`), the stand-in for a panel not built yet, and the kit the chunks' views build with. Every view is the island's own panel in its markup (#656) |
 | `src/ooga-chat/ooga-chat-bananas.js` | in the `bananas` chunk: the Bananas tab's view |
 | `src/ooga-chat/ooga-chat-panels.js` | in the `panels` chunk: Contributing Oogas, Online Oogas and The Commons, with the island's account row at their foot |
+| `src/js/chat-hosts.js`, `src/chat-hosts.css`, `src/ooga-chat/ooga-chat-hosts.js` | the `hosts` chunk, with its own stylesheet: hosted chats ([ooga-chat-hosts.md](ooga-chat-hosts.md)) where the bootstrap lists `features.chats`. The views and their look are shared with the island's cloud tab (`chat-hosts.js`, `chat-hosts.css`): the Chats list, the Start a chat dialog, and in a chat its bar, Requests bell and queue, invite card, tile menu, the footer's Request to speak, End chat and Leave, and one polite notice line. `ooga-chat-hosts.js` hands them the app's chats, voice and face sheet and links the stylesheet |
 | `src/ooga-chat/ooga-chat-http.js` | `BL.oogaChatHttp`: the production adapter |
 | `src/ooga-chat/ooga-chat-media.js` | `BL.oogaChatMedia`: voice (#654), one controller apart from the views: hearing the zone through the server's media operations and speaking from it (Voice, below) |
 | `src/ooga-chat/ooga-chat-faces.js` | `BL.oogaChatFaces`: the bundled fallback index for `art/ooga-faces.png`, by handle, with a default face. Generated with the sheet by `npm run ooga-chat:faces` (`scripts/ooga-chat-faces.mjs`, the island's own renderer in the suite's Chrome), never edited |
@@ -66,7 +67,7 @@ Shared with the island, one copy each:
 | `src/js/format-large.js`, `src/js/roster-panel.js`, `src/js/contributor-identities.js`, `src/js/activity-repos.js` | Contributing Oogas (#656): the island's own panel over `/api/chat/public/contributors` (#664), its contribution states and ages, Oogatron's reading normalized as the island normalizes it, and lazy faces supplied by `ooga-chat-portraits.js`: a revision-matched catalog atlas or bundled `art/ooga-faces.png` fallback, outside the first-load budget. Open stats strips repaint when the atlas changes. A contributor in The Commons sees whose Ooga is on the island now; a stale or unreadable reading says so under the list |
 | `src/js/emoji-data.js`, `src/js/reaction-bar.js` | The island's own emoji panel (#655), in the Ooga Chat panel's footer: the ten reactions, the raised hand and the picker over every emoji, its skin tones and heart colours, from this browser's own choices (`ooga-reactions*`). `ooga-chat-app.js` hands it the audience socket as its connection: a tap is a `reaction` request, the hand a `hand` request an active speaker alone may make, and every reaction the server sends the zone pops over that participant's circle |
 | `src/js/voice-handoff.js` | The voice switch prompt's card, the island's and Ooga Chat's alike (Voice on another device, below): Switch here inside its click, Not now, and no focus taken by itself |
-| `src/js/chat-policy.js`, `src/js/reaction-policy.js`, `src/js/zone-map.js`, `src/js/commons-log.js` | The Commons and Online Oogas for an eligible contributor (#670): the island's chat rules, the raised hand in each tone, the zones as the island's Online Oogas groups them, and the conversation's log and composer, run over the app's own `/api/chat/commons` socket (`ooga-chat-http.js` `commons`), with the island's name field at the Commons' top, saved as the island's display name (`commonsName`, `POST /api/chat/commons/name`). Their look is placed by `ooga-chat.css`; no distance or crosshair, which are the island's alone. Online Oogas shows the island's voice links on its players' rows (`links` on the Commons socket, the click a `link` frame) and Main Island's Ooga Chat listeners after its players in gray |
+| `src/js/chat-policy.js`, `src/js/reaction-policy.js`, `src/js/zone-map.js`, `src/js/commons-log.js` | The Commons and Online Oogas for an eligible contributor (#670): the island's chat rules, the raised hand in each tone, the zones as the island's Online Oogas groups them, and the conversation's log and composer, run over the app's own `/api/chat/commons` socket (`ooga-chat-http.js` `commons`), with the island's name field at the Commons' top, saved as the island's display name (`commonsName`, `POST /api/chat/commons/name`). Their look is placed by `ooga-chat.css`; no distance or crosshair, which are the island's alone. Online Oogas shows no voice links (a chat's voice is the only voice here, and no link reaches it) and, while the public conversation runs, Main Island's Ooga Chat listeners after its players in gray |
 | `src/js/qr.js`, `src/js/banana-icon.js`, `src/js/jumbotron-font.js`, `src/js/factory-kiosk-core.js`, `src/js/factory-kiosk.js`, `src/js/donation-popup.js` | Feed the Oogas: the island's donation dialog and its kiosk screen, with the QR codes, the banana and the 5x7 letters they draw. The app opens it from its Bananas tab while the feed is live (the fixture entry's demo aside), real over its own `/donations` relay, with `ooga-chat-donor.js` as its `game`; its frame is placed by `ooga-chat.css` |
 | `src/js/native-icons.js` | `BL.nativeIcons`: the panel tabs' pixel icons (`bananas`, `roster`, `players`, `chat`), Ooga Chat's mark `cloud` (the tab icon on both, and the app's favicons and icons), DSB Land's destination mark `dsb` (the island's `dsb-island-icon` paths, held equal by the suite) and `voice()`, the roster's voice mark. `hud.js` fills the island's tab slots (`data-native-icon`) from it and draws its roster's voice mark with it |
 
@@ -83,10 +84,13 @@ module reads nothing at load but `window.BL` and the document.
 `ooga-chat-http.js`, `ooga-chat-media.js`, `ooga-chat-donor.js`, `ooga-chat-commons.js`, `ooga-chat-faces.js`, `ooga-chat-portraits.js`, `ooga-chat-bananas.js`, `ooga-chat-panels.js`, then (fixture entry only) `ooga-chat-fixtures.js`, then `ooga-chat-app.js`. The build checks that
 `fixture.html` loads exactly `index.html`'s files plus the fixtures, just before the app, each in the same group.
 
-**Chunks.** A script tagged `data-defer="bananas"`, `data-defer="panels"` or `data-defer="emoji"` in both entries
+**Chunks.** A script tagged `data-defer="bananas"`, `data-defer="panels"`, `data-defer="emoji"` or `data-defer="hosts"` in both entries
 leaves the first load in a staged build. `bananas` is `donations.js`, `banana-panel.js`, Feed the Oogas (`qr.js` through `donation-popup.js`),
 `ooga-chat-donor.js` and `ooga-chat-bananas.js`; `panels` is `zone-map.js`, `commons-log.js`, `format-large.js`,
 `roster-panel.js`, `contributor-identities.js`, `activity-repos.js` and `ooga-chat-panels.js`; `emoji` is
+`chat-hosts.js` and `ooga-chat-hosts.js` are `hosts`, hosted chats, asked for once a signed-in account's service offers them; a stylesheet
+tagged the same way (`../chat-hosts.css`) is staged as that group's own `css/ooga-chat-<group>-<hash>.css`, named in
+`BL.oogaChatScripts` as `<group>.css`, and linked by the group's code as it runs. `emoji` is
 `emoji-data.js` and `reaction-bar.js`, the emoji bar and its picker over the whole list, which only a signed-in visitor
 sees, so the app asks for it as soon as an account is signed in (until then a view's bar waits, its slot hidden, and a
 reaction heard is let go; `reaction-policy.js` stays and reads the list only when first asked). Each runs after the whole
@@ -119,7 +123,9 @@ panel, under its own carved title (the page's `h1` is for assistive technology o
 the island's drawer is: the frame takes the page's height (up to 900px), the panel the frame's, and the panel's slab
 whatever its fixed parts leave, scrolling its own overflow. The account controls sit where the island keeps them: the
 Ooga Chat panel's footer while signed in, and the island's account row at the foot of Contributing Oogas, Online Oogas
-and The Commons (while signed out, the sign-in screen's own Continue with GitHub). Bananas has none.
+and The Commons (while signed out, the sign-in screen's own Continue with GitHub). Bananas has none. With hosted chats
+on and no chat joined, those three tabs' emoji bars stand down (`outOfChat`, `data-chat="none"`): a reaction belongs to
+a chat.
 
 ## The bootstrap contract (v1)
 
@@ -147,6 +153,9 @@ this address (#662, #663); the path is a proposal for the owner to confirm.
   fixture adapter alone may answer `"demo"`, which production rejects, so an outage never becomes a simulated payment.
 - `paths` are same-origin absolute paths (no `//host`, no scheme, no `..`). The page never holds a secret, token or
   SFU credential; OAuth runs entirely on the server, reached by a top-level navigation to the login path.
+- `island`, only with `features.chats`: the island's https origin (the edge's `ISLAND_ORIGIN`, nothing else in it),
+  which a Main Island chat's Go there opens ([ooga-chat-hosts.md](ooga-chat-hosts.md), The island view). The one
+  address the page names off its own origin; anything not a bare https origin is dropped and Go there stays off.
 - `build`, if it names a deployment other than the page's own (`<meta name="ooga-chat-build">`), adds "A newer Ooga
   Chat is out" with Reload.
 
@@ -202,7 +211,7 @@ server checks the capability again at every privileged operation.
 
 **Account lifecycle** (`BL.oogaChatAuth.create({ adapter, media, now, timers, onChange })`). `auth` is:
 
-| `auth` | When | Join Voice | Contributor tabs |
+| `auth` | When | Join voice | Contributor tabs |
 |---|---|---|---|
 | `checking` | before the first answer | no | no |
 | `signed-out` | no session | (Continue with GitHub) | no |
@@ -212,6 +221,8 @@ server checks the capability again at every privileged operation.
 | `signing-out` | sign-out sent | (Sign out says Signing out) | no |
 | `error` | the session could not be checked | off, saying why | as last answered |
 
+**Microphone selection (#448).** The standalone app and hosted chats use the same **Mic ▾** picker beside Mute/Unmute as OBL (`microphone-picker.js`). It appears only while this page holds a microphone, names the current input and lists the devices the browser permits. Selecting an input calls `oogaChatMedia.selectDevice`, replacing the outgoing sender track without changing the speaker lease or receive connection. The latest mute state is applied only after replacement succeeds; failed or cancelled switches release the candidate capture and retain the previous input where still available. The existing meter follows the new capture. Device choice lasts while capture is held; releasing it restores the browser default for the next join, including after a reconnect hold expires. The dialog supports keyboard focus, Escape, native mobile selection and live device-list changes.
+
 Every sign-in lands as a listener, microphone closed: no choice panel, no automatic capture. The session is checked
 before any control shows, then again at its nearest deadline (expiry, or the end of an eligible answer's stale
 window: one timer, clamped to 5 s – 1 h), when the page becomes visible or the network returns (at most every 30 s),
@@ -220,10 +231,10 @@ reads "can't check your sign-in" with Try again, so an expired login and an outa
 working through both.
 
 **The voice seam** is the voice controller (`ooga-chat-media.js`, Voice below). `available` is whether this deployment
-lets contributors speak (the bootstrap's `speak` and an audience path) in a browser that can; without it Join Voice
+lets contributors speak (the bootstrap's `speak` and an audience path) in a browser that can; without it Join voice
 stays off ("Voice opens here soon", or that the browser can't). The account controller calls `release` first whenever
 the account stops being the one that may speak: sign-out (before the logout request), another principal, an expired
-session, a capability lost or gone stale, a failed check. Join Voice asks `gates` again at the click.
+session, a capability lost or gone stale, a failed check. Join voice asks `gates` again at the click.
 
 **Signing out** stops capture, clears the session from the page and returns to Ooga Chat's sign-in at once, then posts
 `paths.logout`. If the server does not confirm, the page stays signed out and says so with Try again; the server ends
@@ -316,15 +327,19 @@ above them where not, as the design has it: the ten reactions any signed-in acco
 live, the hand only an active speaker raises (disabled, never hidden, for a listener), the picker on a long press. Then
 the island's Ooga Chat panel's account controls, the name over the buttons: the name (a purple dot
 only while speaking from Ooga Chat), the microphone (always first, 84px wide whatever it says: a disabled Unmute for a
-listener, explaining voice must be joined first; Mute or Unmute for a speaker), Join Voice for a listener the server
-allows to speak (Leave Voice for a speaker), and Sign out. A disabled button says why on itself. The voice controller's state says who is a speaker: only the
+listener, explaining voice must be joined first; Mute or Unmute for a speaker), Join voice for a listener the server
+allows to speak (Leave voice for a speaker), and Sign out. A disabled button says why on itself. The voice controller's state says who is a speaker: only the
 server's acknowledged lease makes one. While joining the button reads Joining… and while leaving Leaving…, both off.
 
 **Account row.** The island's (`hud.js` `showAccount`), at the foot of Contributing Oogas, Online Oogas and The
 Commons: while signed out (and GitHub sign-in is on), the sign-in screen's own Continue with GitHub, the design's sign-in
-button in place of the island's amber Contributor sign-in; else the name, with a green dot
-and how many are on the island while The Commons is live, Join voice (Mute or Unmute for a speaker), Leave voice for
-a speaker, and Sign out.
+button in place of the island's amber Contributor sign-in; else the name, always with a purple dot (the member is
+online here, in Ooga Chat), how many are online while The Commons is live (the island's players, everyone in hosted
+chats through Ooga Chat, and the member while in no chat and not on the island), Join voice (Mute or Unmute for a
+speaker), Leave voice for a speaker, and Sign out. With hosted chats on, voice is a chat's, as in the Ooga Chat tab:
+outside a chat, or in one that has not given the member leave to speak, the row has neither Unmute nor Join voice; a
+chat's host keeps Mute but never Leave voice, since a host steps down only by handing the chat to a co-host or ending
+it ([ooga-chat-hosts.md](ooga-chat-hosts.md)).
 
 ## Voice (#654)
 
@@ -343,14 +358,14 @@ element of its own. A browser that holds playback until a gesture sets `blocked`
 hear this zone.", and the next tap or key plays every voice. A receiver that fails opens again, backing off from 1 s to
 30 s six times, then the space says it can't hear the zone with Try again. A listener never asks for a microphone.
 
-**Speaking.** Join Voice, for an account `you.speak` says is `eligible`, asks for the microphone first, inside the
+**Speaking.** Join voice, for an account `you.speak` says is `eligible`, asks for the microphone first, inside the
 click, and turns its track off before anything can carry it; then asks the feed for a lease (`setRole: speaker`, whose
 `result` names the lease's generation, `you.lease`); then `publish/open`, `publish/offer` (one sendonly audio track)
 and, once connected, `publish/ready`. Only that acknowledgement makes a speaker, muted. A denied, missing or busy
 microphone, a refusal (`speaker_capacity`, `source_in_use`, `capability_required`) or a failed connection returns to
 listening with nothing held, the lease given back with `publish/close`, and says why in the space's status line.
 Mute and Unmute (the footer, the visitor's own circle, M) flip the track at once and tell the server (`setMic`).
-Leave Voice stops and releases the microphone, then `publish/close`, and keeps listening. A `you` that no longer says
+Leave voice stops and releases the microphone, then `publish/close`, and keeps listening. A `you` that no longer says
 `pending` or `active` (an expiry, a revocation, the island's own voice taking the identity) stops capture at once.
 
 **Changes.** Another zone ends speaking (capture stops before the join, which ends the lease at the server) and drops
@@ -365,7 +380,7 @@ relay. A credentials request that failed is asked again by the next connection (
 minute), and every voice call's body is read inside the call's 12 s bound. WebKit on an IPv6-only mobile network
 reaches only the first IPv4 address a connection sends to, the STUN server when one is listed
 ([WebKit 330921](https://bugs.webkit.org/show_bug.cgi?id=330921)), so a connection that never comes up is tried next
-without the STUN server, as on the island (Voice in `docs/auth-and-presence.md`): Join Voice makes its publish once
+without the STUN server, as on the island (Voice in `docs/auth-and-presence.md`): Join voice makes its publish once
 more that way on the same microphone and lease, a receive connection on its next try, and the way that last worked is
 kept in localStorage (`voice-bare` under the app's prefix). `media.stats` says which (`bare`) and whether a relay is in
 hand (`relay`).
@@ -391,8 +406,8 @@ that goes to another app, a network change, a microphone another app takes.
   it. The same account in the same zone, no more than 60 s (`RETURN_MS`) after it was left, speaks again as after a
   dropped socket: it asks for the microphone, `setRole` with `replaces`, and lands as it left, the microphone open
   again if the word says it was open (`open`), muted otherwise, with the same words. A microphone the browser no
-  longer allows, or a refusal, listens: "Voice reconnected. Join Voice to speak again."
-  Leave Voice, a lease the server ended, signing out, another tab and a later return leave no word and stay listeners.
+  longer allows, or a refusal, listens: "Voice reconnected. Join voice to speak again."
+  Leave voice, a lease the server ended, signing out, another tab and a later return leave no word and stay listeners.
 - *A dead socket.* A socket the page was away from can read open long after it died. When the page is shown again or
   back online (`feed.wake`), or after 75 s of silence, the feed asks for a pong, and with no frame in 4 s closes the
   socket itself and opens another at once.
@@ -407,7 +422,7 @@ that goes to another app, a network change, a microphone another app takes.
   after a failed try ends with the connection it failed under.
 - *A failed publishing connection.* The lease is given back and asked for again the same way.
 - *An unsure answer.* A session check the server itself answers `unknown` (the island could not be asked for a while)
-  closes Join Voice and leaves a lease already held, as a stale window or a failed check does.
+  closes Join voice and leaves a lease already held, as a stale window or a failed check does.
 - *A microphone the browser takes away* (another app, a call: the track's `ended`). The visitor stays a speaker, muted,
   with nothing captured: "Your microphone was interrupted. Unmute to speak again." Unmute, a click, captures it again
   onto the same publication (`replaceTrack`).
@@ -422,7 +437,7 @@ while it is not here: `island` (the island's voice) or `app` (another Ooga Chat 
 audience connection finds it asks once (`voice-handoff.js`, the island's own card): "Voice is on another device", with
 Switch here and Not now. Switch here, inside its click, joins with `setRole`'s `takeover`: the other page's lease ends
 (its `you` carries `reason: "moved"`, and it says "Voice moved to your other device."), or the island's page leaves
-voice. Not now changes nothing, and the visitor goes on listening. Join Voice pressed while the voice is elsewhere asks
+voice. Not now changes nothing, and the visitor goes on listening. Join voice pressed while the voice is elsewhere asks
 the same question. A voice that goes elsewhere later, while this page is open, asks nothing.
 
 **Not yet.** A peer's voice mark does not yet mute that voice for this visitor alone; a follow-up. iOS routes playback
@@ -476,8 +491,8 @@ for a fresh snapshot after a gap.
   path (the island's panel leaves it out: the room names Ooga Chat's own paths, which only its edge serves);
   `contributions` a count for ordering only, never proof of anything; `self` marks the visitor. A row that breaks any
   of this is dropped, not guessed at.
-- **You.** `you.speak` is the room's word on the visitor: `eligible` (may Join Voice), `pending`, `denied`, `active`
-  or `none`. Only `eligible` enables Join Voice; pending or denied never briefly enables publishing.
+- **You.** `you.speak` is the room's word on the visitor: `eligible` (may Join voice), `pending`, `denied`, `active`
+  or `none`. Only `eligible` enables Join voice; pending or denied never briefly enables publishing.
 - **Reactions.** `react` is a transient emoji for one row, shown in that row's column for its own lifetime over any
   hand. It changes no revision.
 
@@ -488,7 +503,7 @@ and hand changes never reorder.
 **The island's panel.** The cloud tab is last, after The Commons. A Main Island tag in the title's corner (the panel
 shows that zone alone for now, wherever the visitor's Ooga stands), one
 scrolling roster of circles, speakers then listeners (`audience-tiles.js`, the app's own), the emoji bar, and a footer of the visitor's name, a fixed-width Mute or Unmute,
-Join or Leave Voice and Sign out, all through the island's existing voice session. A speaker's portrait is ringed
+Join or Leave voice and Sign out, all through the island's existing voice session. A speaker's portrait is ringed
 green (`#22c55e`) from the island or purple (`#b18aff`) from Ooga Chat; listeners have no ring. Listeners appear only in this panel, never as characters in the world. Bridging the outdoor voice and the
 app speakers' playback is #661. Cloud speakers in the world (#659): with the island's and the edge's `cloud` on, the
 room sends every page the `clouds` list (`{ id, character, zone, seat, lease, mic, hand, login, display }`, net.js
@@ -499,8 +514,8 @@ with no weapon in hand, with a purple glow on the cloud round them, their NPC a 
 and their reactions and raised hand over them (remote-players.js); Online Oogas lists them with purple dots and a
 crosshair to their cloud (players.js), and Contributing Oogas gives their rows the same purple dot (roster-panel.js,
 `online(row)` answering `"cloud"`). The app's two panels do the same from its own audience list: an Ooga Chat speaker
-is purple in Contributing Oogas and has a purple row with the main island's players in Online Oogas, the member's own
-included while they speak; the emoji bar sits under the list in both, on the island's Contributing Oogas too. `?debug=1&clouds=a,b,c` seats sample speakers for review. `?debug=1&audience=fixture` shows a generated
+is purple in Contributing Oogas and has a purple row with the main island's players in Online Oogas, and the member's
+own row is purple in both whether or not they speak, since they are online through Ooga Chat; the emoji bar sits under the list in both, on the island's Contributing Oogas too. `?debug=1&clouds=a,b,c` seats sample speakers for review. `?debug=1&audience=fixture` shows a generated
 roster of named samples for review and sends nothing.
 
 ## Fixtures
@@ -516,11 +531,17 @@ total and a source mute, listeners with a duplicate and a long name, then a join
 resync over and a leave, one every 4 s), `empty`, `crowd` (300 listeners), `reconnecting` (drops after 6 s and comes
 back in a new epoch), `full` and `none` (no audience address).
 `&voice=` picks how voice answers, through a fake broker and fake WebRTC that never open a microphone or play
-anything: `ok` (the default: every speaker of the zone pulled, and Join Voice lands a muted speaker), `denied` (the
+anything: `ok` (the default: every speaker of the zone pulled, and Join voice lands a muted speaker), `denied` (the
 microphone refused), `blocked` (playback held until a gesture), `refused` (the zone's speakers full), `off` (a
 deployment that doesn't let anyone speak) and `elsewhere` (the account's voice is on the island, on another device,
 until the visitor takes it with the prompt's Switch here). `BL.oogaChatFixtures.rtc.stats` counts captures, live tracks and playing
 elements for the checks.
+`&chats=on` offers hosted chats ([ooga-chat-hosts.md](ooga-chat-hosts.md)) from an in-memory directory: two sample
+chats (one with a host, a co-host, a muted speaker, two requests and an invite out; the other with an open stage), their
+previews from the same state, the roles' rules on a chat's feed (the host's open stage and Allow back among them),
+and sample hosts that answer as a host would: a request is approved 1.5 s after it is made, and a microphone opened
+there is muted by its host 2.5 s later. A chat the visitor starts fills with two samples who ask to speak; one invited
+takes the stage a second later; End chat ends it.
 The accounts are named samples with no picture, never real people. Fixtures are isolated three ways:
 
 - a separate entry: `index.html` never loads `ooga-chat-fixtures.js`, and the build refuses one that does or that
@@ -578,7 +599,7 @@ to 176.6 KB (`index.html` 0.6 KB, script 85.7 KB, stylesheet 12.6 KB, sign-in pi
 42.1 KB on most phones and 1x screens, Artwork below), and the budget down to 180 KB, just above it, so a tab's code cannot slip back into the first load unnoticed. The emoji bar and its picker
 with the whole emoji list (`emoji`, 24.4 KB), wanted only signed in, followed once `reaction-policy.js` read the list
 when first asked rather than at load (the island and the Worker load it first anyway): the first load came to 153.3 KB
-(script 62.4 KB), 154.1 KB with the voice links and listeners in Online Oogas (#861), and the budget is 156 KB. A chunk that cannot be fetched offers Try again; one gone after a deploy (a 404
+(script 62.4 KB), 154.1 KB with the voice links and listeners in Online Oogas (#861), about 155.9 KB with hosted chats' glue (their views in the `hosts` chunk), and the budget is 256 KB, raised by the maintainer on 2026-11-23. A chunk that cannot be fetched offers Try again; one gone after a deploy (a 404
 to a HEAD, on a page the service worker does not keep) offers Reload.
 
 ## Artwork
@@ -626,7 +647,7 @@ any shell file cannot be kept, leaving the previous version in place. It holds n
 cached for another account to see, and sign-out has no cache to clear. Each version's cache is
 `ooga-chat-<build>`; taking over deletes every older one, and nothing else.
 
-**Offline** shows the shell with "You're offline. Ooga Chat reconnects when you're back.", sign-in and Join Voice
+**Offline** shows the shell with "You're offline. Ooga Chat reconnects when you're back.", sign-in and Join voice
 off, and the list marked reconnecting rather than live: no saved state claims a current list, a speaker seat, a raised
 hand, live audio or a valid session. Back online, the session and capabilities are checked again, the audience feed
 rejoins and sends a fresh snapshot, and voice returns only through the voice client's own lifecycle, never unmuted by
@@ -637,8 +658,8 @@ Reload, which hands over to the new worker and reloads once; while the visitor s
 voice. Nothing reloads by itself, so an open page keeps its own compatible files until it reloads, and the bootstrap's
 protocol list keeps an old page from speaking to a server that has moved on (it goes stale instead).
 
-**The M key** mutes or unmutes a speaker's own microphone, and does nothing while typing in a field or editable
-text, composing with an IME, holding a modifier or repeating.
+**The M key** (Shift+M too, as on the island) mutes or unmutes a speaker's own microphone, and does nothing while
+typing in a field or editable text, composing with an IME, holding Ctrl, Meta or Alt or repeating.
 
 **Background and interruptions.** Mobile browsers and installed web apps may suspend JavaScript, playback and capture
 when the screen locks, the app goes to the background, a call comes in or the audio device changes. Ooga Chat does not

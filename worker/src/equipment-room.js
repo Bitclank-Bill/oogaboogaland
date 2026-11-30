@@ -2,6 +2,7 @@
 // queue orders HTTP saves; revision checks also guard reads finishing after a newer write.
 import { equipmentCommand, equipmentEnabled, equipmentFitSize, equipmentRecord } from "./equipment-model.js";
 import { readEquipment, writeEquipment } from "./equipment-store.js";
+import { copyRoom } from "./room-copy.js";
 
 const queue = (room, step) => {
   if ((room.equipmentPending || 0) >= 64) return Promise.reject(new Error("Equipment queue full"));
@@ -10,13 +11,15 @@ const queue = (room, step) => {
   room.equipmentQueue = operation.catch(() => {});
   return operation.finally(() => { room.equipmentPending--; });
 };
-const row = p => ({ id: p.id, revision: p.equipment.revision, selection: p.equipment.selection, size: p.equipment.size });
+const row = p => ({ id: p.id, revision: p.equipment.revision, selection: p.equipment.selection, size: p.equipment.size, wardrobe: p.equipment.wardrobe || null });
 const own = (room, p) => { if (p.equipment) room.send(p.ws, { t: "equipment", ...row(p), equipment: p.equipment }); };
 const publish = (room, p) => {
   if (!p.equipment || !p.equipmentReady) return;
   const message = { t: "equipment", ...row(p) };
   for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other.zone, p.zone)) room.send(other.ws, message);
   own(room, p);
+  // A chat's copy tells its island view (room-copy.js `looked`).
+  if (room.copy) copyRoom.looked(room);
 };
 const apply = (room, p, record, tell = true) => {
   if (room.players.get(p.id) !== p || !record || (p.equipment && record.revision < p.equipment.revision)) return;
@@ -34,9 +37,9 @@ export const equipmentRoom = {
   saved(room, value, login, id) {
     if (!equipmentEnabled(room.env) || !value) return null;
     try {
-      if (value.revision === 0 && value.selection === null && value.declined === null && (value.size === undefined || value.size === 100)) return equipmentRecord(null);
+      if (value.revision === 0 && value.selection === null && value.declined === null && (value.size === undefined || value.size === 100) && !value.wardrobe) return equipmentRecord(null);
       const record = equipmentRecord({ item: value.selection?.item ?? null, version: value.selection?.version ?? null,
-        size: value.size, revision: value.revision, declined: value.declined });
+        size: value.size, revision: value.revision, declined: value.declined, wardrobe: value.wardrobe ? JSON.stringify(value.wardrobe) : null });
       // The apple helmet is the only restricted fit. Pins safe even for that wearer do not
       // need catalog authority while a hibernated Room is still restoring its index.
       if (equipmentFitSize("w-s-bitcoin", record.selection, record.size) === record.size) return record;

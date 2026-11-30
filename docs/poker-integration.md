@@ -1,6 +1,6 @@
 # Signed-in Ember Den: integration review
 
-This change connects the existing ten-table, nine-seat poker floor to Ooga's
+This change connects the existing eight-table, nine-seat poker floor to Ooga's
 GitHub login and room voice. It adds browser recovery to the existing encrypted
 deck protocol and a redesigned lobby, table view and action dock. The shuffle
 protocol is unchanged. Banana chips remain free, disposable and unredeemable.
@@ -91,7 +91,7 @@ can still lose a checkpoint; IndexedDB completion is not a backup guarantee.
 Watching a table selects that table's voice channel for players and spectators.
 **Walk the floor** selects the floor channel. Voice still uses Ooga's existing
 opt-in microphone, mute controls, authenticated room and driven-avatar rules.
-All avatars keep the `ember-den` visibility zone and can walk around each other;
+All avatars keep the `emberden` visibility zone and can walk around each other;
 voice selection does not split the visual scene. The room persists the channel
 through hibernation, restores it after a socket reconnect, rechecks it on track
 pulls, and clears it on departure. These are public conversations that spectators

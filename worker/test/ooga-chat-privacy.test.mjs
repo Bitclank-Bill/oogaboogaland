@@ -26,7 +26,7 @@ test("the registry: only the named outdoor zones are public; every level, room, 
   const rooms = Object.values(JSON.parse(dsb));
   assert.ok(rooms.length >= 10);
   for (const zone of rooms) assert.equal(body(zone).scope, null, zone);
-  for (const zone of ["sphere-0", "sphere-1", "sphere-9", "bifrost.chamber", "lab.hall", "factory.hall", "factory.hangar", "arcade.hall", "ghost-arena", "ember-den",
+  for (const zone of ["sphere-0", "sphere-1", "sphere-9", "bifrost.chamber", "lab.hall", "factory.hall", "factory.hangar", "arcade.hall", "ghost-arena", "emberden",
     "block-frenzy", "hq", "hq-basement", "rainforest-under", "none", "outside.room", "outsidex", "dsb", "dsb-outside.x", "", undefined])
     assert.equal(body(zone).scope, null, String(zone));
   assert.deepEqual(scopeOf({ body: null, zone: "outside" }), { scope: null, reason: "no-body" });
@@ -124,6 +124,13 @@ test("the Room admits a scope only where its own view agrees, and refuses everyt
   assert.ok(!c.sent.find((m) => m.t === "welcome").features.includes("outdoor-voice-v1"));
   await off.outdoor(c, { op: "enter", epoch: 1, scope: "main" });
   assert.deepEqual(off.frames(c).at(-1), { op: "refused", epoch: 1, reason: "unavailable" });
+  // With the switch off and no grant left to close, nothing the island does reaches the public conversation: hosted
+  // chats never ask for its word.
+  await off.join(4, "b");
+  await off.send(c, { t: "hand", on: true });
+  await off.send(c, { t: "mute", on: true });
+  await off.settle();
+  assert.equal(off.audience.calls.length, 0, "no call to the unused public conversation");
 });
 
 test("the transition gap: a page that keeps saying `main` after its body went indoors is closed by the Room's own view", async () => {

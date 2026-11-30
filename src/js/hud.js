@@ -72,6 +72,35 @@
     $("message-stack").append(box);
     box.classList.add("show");
   };
+  // A newer version live (deferred.js `stale`): besides the reload above, a line at the foot of every side-panel tab, as
+  // Ooga Chat's own (its device line), which moves with its panel between the sheet's windows. Its × hides every copy
+  // until the page reloads; the reload above stays.
+  let updateOffered = false;
+  const offerUpdate = () => {
+    offerReload();
+    if (updateOffered) return;
+    updateOffered = true;
+    const lines = [];
+    // By id, wherever each panel stands: a tab dragged into a window of its own lives beside #sheet, not in it.
+    for (const panel of document.querySelectorAll("#bananas-panel, #roster-panel, #players-panel, #chat-panel, #cloud-panel")) {
+      const line = document.createElement("p"), words = document.createElement("span"), take = document.createElement("button"), hide = document.createElement("button");
+      line.className = "reload-line";
+      line.setAttribute("role", "status");
+      words.textContent = "A newer Ooga Booga Land is ready.";
+      take.type = hide.type = "button";
+      take.className = "link";
+      take.textContent = "Reload";
+      take.addEventListener("click", () => location.reload(), { once: true });
+      hide.className = "reload-line-close";
+      hide.textContent = "×";
+      hide.title = "Hide this until the page reloads";
+      hide.setAttribute("aria-label", hide.title);
+      hide.addEventListener("click", () => { for (const el of lines) el.remove(); }, { once: true });
+      line.append(words, take, hide);
+      lines.push(line);
+      panel.append(line);
+    }
+  };
   const BOARD_STATE_KEY = "oogaboogaland.oogatron.windows.v1";
   const MAX_FLOATING_BOARDS = 12;
   const readBoardState = () => {
@@ -113,8 +142,6 @@
   const { lettering: signLettering, letter: letterSign } = BL.signGlyphs;
   for (const el of document.querySelectorAll("[data-sign]")) letterSign(el);
   BL.nativeIcons.fill(document);
-  // The roster's voice mark, a 9x9 pixel speaker shared with Ooga Chat; the stylesheet shows the parts each state needs.
-  const voiceIcon = BL.nativeIcons.voice();
   // Icons are rasterized once into an offscreen canvas.
   const ICON_PX = 48;
   const renderIcon = (item) => {
@@ -165,7 +192,7 @@
   };
   const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false) => {
     const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
-    const source = gorilla ? gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
+    const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
     const root = createNode(), head = copyPortraitNode(source, source, geometry);
     const bounds = boundsOf(geometry), fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
     head.position.x = head.position.y = head.position.z = 0;
@@ -207,7 +234,7 @@
     signal = signal || lifetime.signal;
     // The Bananas panel's markup (banana-panel.js, shared with the Ooga Chat app): built and lettered on the first visit,
     // then kept for the page life, before the panel's actions are gathered.
-    if (!$("bananas-panel").firstChild) for (const sign of BL.bananaPanel.build($("bananas-panel"), { ids: true }).querySelectorAll("[data-sign]")) letterSign(sign);
+    if (!$("bananas-panel").querySelector(".banana-slab")) for (const sign of BL.bananaPanel.build($("bananas-panel"), { ids: true }).querySelectorAll("[data-sign]")) letterSign(sign);
     // So too the title, Sorted by and list of Contributing Oogas (roster-panel.js), before the sheet's bells join the titles.
     if (!$("roster-panel").querySelector("[data-roster]")) for (const sign of BL.rosterPanel.build($("roster-panel"), { ids: true }).querySelectorAll("[data-sign]:not([aria-label])")) letterSign(sign);
     const el = {
@@ -592,7 +619,7 @@
       if (el.mode.hidden === showMode) el.mode.hidden = !showMode;
       const showDestinations = visible && destinationNames.length > 0;
       if (el.modeDestination.hidden === showDestinations) el.modeDestination.hidden = !showDestinations;
-      const geometry = selected ? (gorilla ? gorilla.parts.head.geometry : cave.parts.head.geometry) : null;
+      const geometry = selected ? (gorilla ? (gorilla.visualHead || gorilla.parts.head).geometry : cave.parts.head.geometry) : null;
       if (selected && (identityChanged || geometry !== modeGeometry)) {
         renderFaceIcon(el.modeFace, cave, gorilla);
         el.mode.dataset.portrait = "face-crop";
@@ -1747,8 +1774,14 @@
       else if (b === el.modeDestination) BL.destinationMap.open();
       else if (b === el.mode) pressMode();
       else if (b.dataset.action === "account-login") BL.net.login();
-      else if (b.dataset.action === "account-logout") BL.net.logout();
+      else if (b.dataset.action === "account-logout") BL.cloudPanel?.signOutFrom ? BL.cloudPanel.signOutFrom(b, () => BL.net.logout()) : BL.net.logout();
       else if (b.dataset.action === "account-rejoin") BL.net.rejoin();
+      // In a hosted chat the row is the chat's footer (`showAccount`): its microphone, its stage and its way out.
+      else if (BL.chatCall?.room && b.dataset.action === "account-mute") BL.chatCall.media.mute();
+      else if (BL.chatCall?.room && b.dataset.action === "account-voice") BL.chatCall.media.join();
+      else if (BL.chatCall?.room && b.dataset.action === "account-voice-leave") BL.chatCall.media.leave();
+      else if (b.dataset.action === "account-chat-end") BL.cloudPanel?.endChat(b);
+      else if (b.dataset.action === "account-chat-leave") BL.cloudPanel?.leaveChat(b);
       else if (b.dataset.action === "account-voice" || b.dataset.action === "account-mute") BL.voice.toggle();
       else if (b.dataset.action === "account-voice-leave") BL.voice.leave();
       else actionHandler && actionHandler(b.dataset.action);
@@ -2030,6 +2063,7 @@
     slot.replaceWith(copy);
     accountPrefixes.push(prefix);
   }
+  let accountPickers = null;
   const accountFields = new Map();
   const fieldsFor = (id) => {
     if (!accountFields.has(id)) accountFields.set(id, accountPrefixes.map((prefix) => $(prefix + id)));
@@ -2053,8 +2087,14 @@
     if (!recipe.open) recipe.showModal();
   };
   const showAccount = (state) => {
-    const { backend, me, room } = state, online = BL.cloudPanel ? BL.cloudPanel.online(state) : state.online;
-    const live = !!me && room === "live", words = live ? `${online} online` : ROOM_WORDS[room] || "";
+    if (!accountPickers) accountPickers = accountPrefixes.map((prefix) => {
+      const picker = BL.microphonePicker.create();
+      $(prefix + "account-mute").after(picker.button);
+      return picker;
+    });
+    // The name carries no count of who is online (the Online Oogas tab's title says it): only the room's own trouble.
+    const { backend, me, room } = state;
+    const live = !!me && room === "live", words = live ? "" : ROOM_WORDS[room] || "";
     const top = accountTop(), topTip = me ? `Signed in as ${me.display} · Sign out` : "Sign in with GitHub · needs your own Ooga";
     if (top.hidden !== !backend) top.hidden = !backend;
     if (top.title !== topTip) {
@@ -2071,6 +2111,35 @@
     writeAccount("account-room", "textContent", words);
     writeAccount("account-room", "hidden", !me || !words);
     writeAccount("account-rejoin", "hidden", !me || !ROOM_WORDS[room]);
+    // In a hosted chat every tab's buttons are the chat's, as Ooga Chat's tabs have them (ooga-chat-panels.js): the
+    // chat's microphone, Join voice or Leave voice on its stage, then End chat for its host or Leave chat for anyone
+    // else; the name and Sign out stay under them.
+    const calls = BL.chatCall, chat = me && calls && calls.room || null;
+    for (const picker of accountPickers) picker.update(chat ? calls.media : BL.voice, !!me && (chat || live && !state.copy));
+    writeAccount("account-chat-end", "hidden", !chat || chat.you?.rank !== "host");
+    writeAccount("account-chat-leave", "hidden", !chat || chat.you?.rank === "host");
+    for (const row of fieldsFor("account")) if (row.dataset.chat !== String(!!chat)) row.dataset.chat = String(!!chat);
+    if (chat) {
+      const v = calls.state.voice, you = chat.you || {}, speaker = v.role === "speaker", host = you.rank === "host";
+      const may = speaker || v.busy || you.speak === "eligible" || !!v.elsewhere;
+      writeAccount("account-mute", "hidden", !may);
+      writeAccount("account-mute", "disabled", !speaker || v.busy);
+      writeAccount("account-mute", "title", "");
+      for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, speaker && !v.muted ? "Mute" : "Unmute");
+      const mic = speaker && !v.busy ? v.muted ? "muted" : "live" : "", pressed = String(speaker && v.muted);
+      for (const button of fieldsFor("account-mute")) {
+        if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
+        if (button.dataset.mic !== mic) button.dataset.mic = mic;
+      }
+      writeAccount("account-voice", "hidden", speaker || !may);
+      writeAccount("account-voice", "textContent", v.busy ? "Joining…" : "Join voice");
+      writeAccount("account-voice", "disabled", v.busy);
+      writeAccount("account-voice", "title", "");
+      // A host stays on the stage while hosting (chat-hosts.js): Mute, never Leave voice.
+      writeAccount("account-voice-leave", "hidden", !speaker || host);
+      for (const row of fieldsFor("account")) if (row.dataset.live !== String(live)) row.dataset.live = String(live);
+      return;
+    }
     const voice = BL.voice.stats;
     const iceBlocked = voice.error === BL.voice.ICE_BLOCKED;
     const voiceFailure = iceBlocked ? voice.error : voice.returning ? voice.micError : voice.enabled ? "" : voice.error || voice.micError;
@@ -2081,10 +2150,13 @@
     // returning visitor's voice failed rather than offering an unexplained Unmute.
     const inVoice = voice.enabled || voice.returning || voice.reconnecting, micOn = inVoice && !reason;
     const failed = micOn && !voice.reconnecting && voiceFailure, asMic = micOn && !voice.reconnecting && !voiceFailure;
-    writeAccount("account-mute", "hidden", !live);
+    // On a chat's island (chat-copy.js) the island's voice waits paused: its controls step aside for the chat's.
+    const copy = !!state.copy;
+    writeAccount("account-mute", "hidden", !live || copy);
     writeAccount("account-mute", "disabled", !micOn);
-    writeAccount("account-mute", "textContent", micOn && voice.reconnecting ? "Reconnecting voice" : failed ? `Voice: ${voiceFailure}` : asMic && !voice.muted ? "Mute" : "Unmute");
-    writeAccount("account-voice", "hidden", !live || inVoice);
+    const muteWords = micOn && voice.reconnecting ? "Reconnecting voice" : failed ? `Voice: ${voiceFailure}` : asMic && !voice.muted ? "Mute" : "Unmute";
+    for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, muteWords);
+    writeAccount("account-voice", "hidden", !live || inVoice || copy);
     writeAccount("account-voice", "textContent", reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
     writeAccount("account-voice", "disabled", !!reason);
     // A blocked WebRTC explains itself in a tooltip, and only while it is the reason: a VPN's leak protection is what
@@ -2094,7 +2166,7 @@
       : "";
     writeAccount("account-voice", "title", inVoice ? "" : voiceTip);
     writeAccount("account-mute", "title", failed ? voiceTip : "");
-    writeAccount("account-voice-leave", "hidden", !live || !inVoice);
+    writeAccount("account-voice-leave", "hidden", !live || !inVoice || copy);
     const pressed = String(asMic && voice.muted), onlineDot = String(live);
     for (const row of fieldsFor("account")) if (row.dataset.live !== onlineDot) row.dataset.live = onlineDot;
     const mic = asMic ? voice.muted ? "muted" : "live" : "";
@@ -2161,7 +2233,7 @@
       row.self = row.nextSelf;
       const button = row.voice;
       button.hidden = !row.look;
-      button.dataset.voice = row.look;
+      BL.nativeIcons.setVoiceLook(button, row.look);
       button.dataset.login = row.login;
       button.dataset.self = String(row.self);
       button.disabled = !row.login && !row.self;
@@ -2186,6 +2258,7 @@
     for (const row of liveRows.values()) {
       row.nextLook = row.nextLogin = "";
       row.nextHost = row.nextOnline = row.nextSelf = false;
+      row.voiceId = 0;
     }
     const net = BL.net.state, voice = BL.voice.stats;
     const signedIn = !!net.me, accountChanged = signedIn !== liveSignedIn;
@@ -2198,6 +2271,7 @@
         if (voice.enabled || voice.returning) {
           self.nextLook = voice.muted ? "muted" : voice.speaking ? "speaking" : "on";
           self.nextSelf = true;
+          self.voiceId = -1;
         }
         if (net.hostId === net.selfId) self.nextHost = true;
       }
@@ -2207,6 +2281,7 @@
         if (rec.voice) {
           row.nextLook = rec.muted ? "muted" : BL.voice.speaking(rec.id) ? "speaking" : "on";
           row.nextLogin = rec.login;
+          row.voiceId = rec.id;
         }
         if (rec.id === net.hostId) row.nextHost = true;
       }
@@ -2216,6 +2291,16 @@
       if (row.netOnline === row.nextOnline && !accountChanged) continue;
       row.netOnline = row.nextOnline;
       liveOnline(row);
+    }
+  };
+  // A speaking mark fills with its voice's level on each meter read (voice.js `subscribeLevels`, which the director
+  // hands this; style.css `--lv`): the visitor's own (`voiceId` -1) from their microphone, anyone else's from their voice.
+  const showLevels = () => {
+    if (!liveRows) return;
+    for (const row of liveRows.values()) {
+      if (!row.voiceId) continue;
+      const v = Math.round((row.voiceId < 0 ? BL.voice.ownLevel() : BL.voice.level(row.voiceId)) * 20) / 20;
+      if (row.lv !== v) { row.lv = v; row.voice.style.setProperty("--lv", String(v)); }
     }
   };
   // A game's Ooga list (`rows`, name to button, each button in its own <li>) held to one Ooga, a signed-in
@@ -2289,5 +2374,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, setDonationStats, donationValueText, toast, offerReload, holdRow, leaveTo, STATE_LABELS, statusFor, voiceIcon, voiceWords };
+  BL.hud = { create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

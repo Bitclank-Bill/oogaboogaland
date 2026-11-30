@@ -11,6 +11,8 @@ import { fromSite, getSessionForRemoval, getSessionFromRequest, json, text } fro
 import { turnConfigured } from "./sfu.js";
 import { GAME_KINDS } from "./games.js";
 import { equipmentEnabled } from "./equipment-model.js";
+import { revokeChats } from "./chat-revoke.js";
+import { announceRename } from "./renames.js";
 
 const BODY_MAX = 1024;
 
@@ -37,6 +39,8 @@ const me = async (request, env) => {
     const display = sanitizeDisplay(body && body.display);
     if (!display) return json({ error: "display must be 3-24 letters, digits or simple punctuation" }, 400);
     await updateDisplay(env.DB, found.player.id, display);
+    // Every live page and Ooga Chat connection showing this account takes the new name now (renames.js).
+    await announceRename(env, found.player.id, display);
     return json({ player: publicPlayer(await getPlayer(env.DB, found.player.id)) });
   }
 
@@ -44,6 +48,8 @@ const me = async (request, env) => {
     await deletePlayer(env.DB, found.player.id);
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.
     await Promise.resolve().then(() => env.ROOM.getByName("island").forgetVoiceLinks(found.player.id)).catch(() => {});
+    // Its hosted chat sockets from the island close; one that cannot be reached now must not undo the deletion.
+    await revokeChats(env, { id: `ob_${found.player.id}` }, "deleted").catch(() => 0);
     if (equipmentEnabled(env)) await Promise.resolve().then(() => env.ROOM.getByName("island").forgetEquipment(found.player.id)).catch(() => {});
     const clear = serializeCookie(cookieNames(env.SITE_ORIGIN).session, "", { maxAge: 0, secure: isSecureOrigin(env.SITE_ORIGIN) });
     return new Response(null, { status: 204, headers: { "set-cookie": clear, "cache-control": "no-store" } });
