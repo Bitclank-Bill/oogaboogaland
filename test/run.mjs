@@ -37135,6 +37135,11 @@ const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk t
   const ooga = await walkKeys(b, CLEAN_OOGA, 9, -5, [0, 2.2], 0.5);
   record("cleanroom walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the lab floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
   record("cleanroom walking: the clean room leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
+  // The hall's sound: started by those keys with no cue to start it, and one made with the sound off starts as it comes back on.
+  const sound = await b.evaluate(`(() => { const A = __ooga.cleanroom.audio, was = BL.sound.muted;
+    BL.sound.setMuted(true); const made = BL.cleanroomAudio.create(), off = made.open; BL.sound.setMuted(false); const on = made.open; made.dispose(); BL.sound.setMuted(was);
+    return { keys: A.open, off, on, can: typeof AudioContext !== "undefined" && (!navigator.userActivation || navigator.userActivation.hasBeenActive) }; })()`);
+  record("cleanroom walking: the hall's sound bed has started by the visitor's first keys with no cue to start it, and one made with the sound off starts as the sound is turned back on", sound.can && sound.keys && !sound.off && sound.on, JSON.stringify(sound));
 } };
 const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga comes down from the viewing deck, suits up under the gowning arch, is let through the air shower onto the lab floor and takes the suit off on its way back up, its pet keeping to the deck throughout", run: async (b) => {
   // Where the Ooga stands and what it wears: its suit, what the suit has taken out of sight, the air shower and its pet.
