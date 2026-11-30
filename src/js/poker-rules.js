@@ -178,12 +178,13 @@
       else stamp();
     };
     const join = (id, name, bot = false, index = -1, plan = "post") => {
-      if (bot && playing()) throw new Error("Take a seat between hands");
+      if ((bot || sealed) && playing()) throw new Error("Take a seat between hands");
       if (typeof id !== "string" || !id.length || seats.some(s => s && s.id === id)) throw new Error("Player already seated or invalid");
       if (!PLANS.includes(plan)) throw new Error("Choose to post or wait for the big blind");
       if (index === -1) index = seats.indexOf(null);
       if (!Number.isInteger(index) || index < 0 || index >= SEATS || seats[index]) throw new Error("No free seat");
-      const state = bot ? "playing" : playing() ? "waiting" : dealer < 0 || playingFunded() < 2 ? "playing" : plan === "wait" ? "waitBB" : "postBB";
+      // A sealed table's checkpoint keeps no seat states, so there everyone plays the next hand.
+      const state = bot || sealed ? "playing" : playing() ? "waiting" : dealer < 0 || playingFunded() < 2 ? "playing" : plan === "wait" ? "waitBB" : "postBB";
       seats[index] = seatOf(id, String(name).slice(0, 32), !!bot, BUY_IN, state, plan);
       log(`${seats[index].name} takes seat ${index + 1}`); return index;
     };
@@ -214,7 +215,7 @@
     // at once, as a seat sat out by its timeouts.
     const sitOut = id => {
       const s = seats.find(s => s && s.id === id);
-      if (!s || s.bot || s.state === "sittingOut") return;
+      if (!s || s.bot || sealed || s.state === "sittingOut") return;
       s.state = "sittingOut"; log(`${s.name} sits out`);
       if (turn >= 0 && seats[turn] === s) stamp();
     };

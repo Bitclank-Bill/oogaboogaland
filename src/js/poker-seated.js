@@ -67,7 +67,7 @@
     // The visitor's own cards on screen, for a press that peeks: middle and radius in CSS pixels (r 0 when off screen).
     const cardsAt = { x: 0, y: 0, r: 0 };
     for (const e of BL.pokerEmotes.EMOTES) {
-      const b = document.createElement("button"); b.type = "button"; b.dataset.seatedEmote = e.id; b.textContent = e.emoji; b.setAttribute("aria-label", e.label); emotes.appendChild(b);
+      const b = document.createElement("button"); b.type = "button"; b.dataset.seatedEmote = e.id; b.textContent = e.emoji; b.setAttribute("aria-label", e.name); emotes.appendChild(b);
     }
     const closeEmotes = () => { if (emotes.hidden) return false; emotes.hidden = true; emoteB.setAttribute("aria-expanded", "false"); return true; };
     if (hud) hud.dismissOutside(emotes, () => { if (!pressOnEmote) closeEmotes(); pressOnEmote = false; });
@@ -167,7 +167,7 @@
       if (mine) {
         write(foldB, "fold", "Fold (F)");
         write(callB, "callB", (l.check ? "Check" : "Call " + chips(Math.min(l.call, me.stack))) + " (C)");
-        raiseB.disabled = !l.canRaise || l.max < l.min;
+        raiseB.disabled = !l.canRaise;
         slider.disabled = raiseB.disabled; for (const b of sizeBs) b.disabled = raiseB.disabled;
         slider.min = String(Math.min(l.min, l.max)); slider.max = String(l.max); slider.step = "1";
         if (!(Number(slider.value) >= l.min && Number(slider.value) <= l.max)) slider.value = String(Math.min(l.min, l.max));

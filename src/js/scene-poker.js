@@ -877,6 +877,8 @@
     BL.net.setPokerVoice(focused ? selected : null); audio.setSeated(focused);
   };
   // The visitor picks a view from the 3D HUD or the panel's Back to 3D: remembered for their next sit.
+  // Whether table i, still waiting for its first hand, deals itself.
+  const dealsWaiting = i => !humanAt[i] || i === seatTable && seatView !== "2d";
   const setSeatView = mode => {
     if (!atOwnTable() || !BL.pokerSeated.VIEWS.includes(mode)) return;
     if (mode !== "2d") lastThree = mode;
@@ -2154,7 +2156,8 @@
       timer += dt;
       // A table of computer opponents alone counts down from waiting too; a table the visitor's Ooga is walking to for
       // Ask Ooga To Move holds its next hand until the guest is lifted.
-      for (let i = 0; i < TABLE_N; i++) if (session.autoDeal[i] && (snapshots[i].result || !humanAt[i] && snapshots[i].phase === "waiting") && !(carry.phase === WALK && carry.table === i) && dealReady(i)) nextHand[i] = Math.max(0, nextHand[i] - dt);
+      // So does the one the visitor sits at in 3D, whose HUD has no Deal button.
+      for (let i = 0; i < TABLE_N; i++) if (session.autoDeal[i] && (snapshots[i].result || dealsWaiting(i) && snapshots[i].phase === "waiting") && !(carry.phase === WALK && carry.table === i) && dealReady(i)) nextHand[i] = Math.max(0, nextHand[i] - dt);
       // The table clock: a turn past its time bank checks or folds; then each bot on turn thinks, then acts.
       const clockNow = session.clock += dt;
       let moved = false;
@@ -2170,7 +2173,7 @@
     if (preAction) {
       const s = seatTable >= 0 && !pendingStand ? snapshots[seatTable] : null, take = s ? BL.pokerHud.preDecision(preAction, s) : "void";
       if (take === "void") { preAction = null; updatePanel(); }
-      else if (take !== "keep" && !session.paused && !(session.live && session.live.busy)) { preAction = null; action(take); }
+      else if (take !== "keep" && !session.paused && !(session.live && session.live.busy)) { preAction = null; action(take, undefined, s.version); }
     }
     if (!session.live && timer >= 0.8) {
       timer %= 0.8;
@@ -2178,14 +2181,14 @@
       for (let i = 0; i < TABLE_N; i++) {
         const t = session.tables[i], s = snapshots[i], player = s.seats[s.turn];
         try {
-          if ((s.result || !humanAt[i] && s.phase === "waiting") && session.autoDeal[i] && nextHand[i] === 0) {
+          if ((s.result || dealsWaiting(i) && s.phase === "waiting") && session.autoDeal[i] && nextHand[i] === 0) {
             const hero = s.seats.find(p => p?.id === HERO);
             if (hero && hero.stack === 0 && !pendingStand) session.autoDeal[i] = false;
             else {
               for (const p of s.seats) if (p?.bot && p.stack === 0) t.refill(p.id);
               if (t.snapshot().seats.filter(p => p && p.stack > 0 && p.state !== "sittingOut").length >= 2) t.start();
               // Too few at a table of computer opponents (a guest asked to move): it waits for players, dealing on.
-              else if (!humanAt[i]) nextHand[i] = 5;
+              else if (dealsWaiting(i)) nextHand[i] = 5;
               else session.autoDeal[i] = false;
             }
             changed = true;

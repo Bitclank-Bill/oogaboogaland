@@ -38232,6 +38232,21 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     return { reached, actions: !document.querySelector('[data-seated="actions"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
   })()`);
   record("poker seated: the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
+  // Regressions: a short all-in raise the rules accept is offered; the emotes are named; a pre-action at a live table
+  // carries the version it was taken at, which the live table asks for.
+  const offered = await b.evaluate(`(() => { ${kit}
+    const s = t.snapshot(HERO), raise = document.querySelector('[data-seated-act="raise"]'), opts = { autoDeal: false, live: false, labels: false };
+    Q.ui.update({ ...s, legal: { ...s.legal, canRaise: true, min: 200, max: 150 } }, own(), 0, opts);
+    const short = !raise.disabled && /150/.test(raise.textContent);
+    Q.ui.update({ ...s, legal: { ...s.legal, canRaise: false, min: 200, max: 150 } }, own(), 0, opts);
+    const none = raise.disabled; Q.ui.update(s, own(), 0, opts);
+    const names = Array.from(document.querySelectorAll("[data-seated-emote]"), n => n.getAttribute("aria-label")), wanted = BL.pokerEmotes.EMOTES.map(e => e.name);
+    const calls = [], was = P.session.live, version = s.version;
+    try { P.session.live = { connection: "live", busy: false, deadline: null, fairness: null, action: (...a) => calls.push(a) }; P.action("pre", "checkFold"); B.advance(1 / 30, 1 / 30); }
+    finally { P.session.live = was; B.advance(1 / 30, 1 / 30); }
+    return { short, none, names, named: names.join() === wanted.join() && names.length === 10, calls, sent: calls.length === 1 && calls[0][2] === version };
+  })()`);
+  record("poker seated: a short all-in raise is offered, every emote is named and a live pre-action carries the table's version", offered.short && offered.none && offered.named && offered.sent, JSON.stringify(offered));
   // A held Space peeks; looking round with the arrows changes the view and never the table.
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
   const peek = await b.evaluate(`(() => { ${kit}
@@ -38291,6 +38306,15 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     return { asked, seat: own(), hud: Q.ui.shown, seated: document.body.hasAttribute("data-poker-seated"), walking: !!D.pilot.player };
   })()`);
   record("poker seated: Stand up asks first, then leaves the chair and the 3D HUD", stood.asked && stood.seat < 0 && !stood.hud && !stood.seated && stood.walking, JSON.stringify(stood));
+  // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
+  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create();
+    P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
+    const view = P.seated.view, shown = P.seated.ui.shown; B.advance(8, 0.2);
+    const alone = { hand: n.snapshot().hand, auto: P.session.autoDeal[I] };
+    n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(8, 0.2);
+    return { view, shown, alone, hand: n.snapshot().hand };
+  })()`);
+  record("poker seated: a table that has not dealt yet waits for players and then deals to a visitor seated in 3D", dealt.view !== "2d" && dealt.shown && dealt.alone.hand === 0 && dealt.alone.auto && dealt.hand >= 1, JSON.stringify(dealt));
 } };
 scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {
@@ -44833,6 +44857,17 @@ const pokerClockChecks = (BL) => {
     t.start(); playOut(t); t.leave("b"); t.leave("c"); t.join("d", "D", false, -1, "wait");
     const restart = seat(t, "d").state;
     record("poker seats: at a new table, or with fewer than two playing, a new seat plays the next hand with no post", fresh && restart === "playing", JSON.stringify({ fresh, restart }));
+  }
+  {
+    // Regression: a sealed table's checkpoint keeps no seat plans, so a newcomer between hands plays the next hand as
+    // everyone does, and a mirror made from the checkpoint deals the same hand.
+    const t = R.createSealed({ seats: [{ id: "a", name: "A", stack: 1000 }, { id: "b", name: "B", stack: 1000 }, ...new Array(7).fill(null)], dealer: 0, hand: 1, version: 5 });
+    t.join("c", "C", false, 4, "wait"); t.choose("c", "wait"); t.sitOut("c");
+    const mirror = R.createSealed(t.checkpoint()); t.start(); mirror.start();
+    const of = x => { const v = x.snapshot(); return JSON.stringify([v.dealer, v.turn, v.smallBlind, v.bigBlind, v.pot, x.plan().holes, v.seats.map(p => p && [p.stack, p.roundBet, p.inHand])]); };
+    let midHand = ""; try { t.join("d", "D"); midHand = "seated"; } catch { midHand = "refused"; }
+    record("poker seats: a sealed table's newcomer is dealt in with no post or wait, as the mirror of its checkpoint deals it, and none sits mid-hand",
+      of(t) === of(mirror) && t.snapshot().seats[4].inHand && midHand === "refused", JSON.stringify({ table: of(t), mirror: of(mirror), midHand }));
   }
   {
     // The clock: a turn's action clock and bank, a decision in the bank drawing it down, a timeout checking when it can
