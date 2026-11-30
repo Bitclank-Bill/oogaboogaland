@@ -24,8 +24,8 @@
   // Members, metres: post (along the wall, then into it), mullion, transom height and depth.
   const POST = { w: 0.12, d: 0.16 }, MULLION = { w: 0.055, d: 0.1 }, TRANSOM = { h: 0.07, d: 0.12 }, LIGHT = 2.4;
   const COLUMN_X = 23.8, COLUMN_Z = Object.freeze(Array.from({ length: 9 }, (_, k) => -34 + k * 8.5)), SCONCE_Y = 3.2;
-  // Seat the stage pier on the outer half of the marble sill, behind the halving board.
-  const columnX = (side, z) => side < 0 && z === 0 ? -(SILL.inner + SILL.outer) / 2 - .08 : side * COLUMN_X;
+  // Every column stands in line at x +-COLUMN_X, the west one at z 0 too: the bandstand stands in front of it.
+  const columnX = side => side * COLUMN_X;
   const GOLD = K.GOLD, PALE_GOLD = "#e0c27e", WHITE = K.WHITE, SHADE = K.SHADE, FLAME = "#ffd27a", WAX = "#f4ead6", GLOW = "#ffe2a8";
   // The terrace, its podium and the balustrade stand outside under the moon alone, where no lamp reaches: their faces
   // keep a little of their own colour (MOONLIT, an emissive share), so they read as a pale edge against the night; so
@@ -188,9 +188,10 @@
       box(T.podiumIn * 2, T.under - T.podium, pd, SHADE, 0, (T.under + T.podium) / 2, T.podiumEnd - pd / 2),
       box(T.podiumIn * 2, 0.05, pd + 0.06, GOLD, 0, T.under - 0.12, T.podiumEnd - pd / 2 + 0.03)];
     if(bookcase){
-      run(parts,lite,false,RAIL.z,-RAIL.x,-15.83,3,false);
-      run(parts,lite,false,RAIL.z,10.6,BOOK_X-BOOK_HALF,2,false);
-      run(parts,lite,false,RAIL.z,BOOK_X+BOOK_HALF,RAIL.x,1,false);
+      // Unbroken but for the bookcase's passage, whose rail line lies inside the lounge's doorway, a newel either side.
+      const bay=2*RAIL.x/RAIL.endSegments;
+      for(const [from,to] of [[-RAIL.x,BOOK_X-BOOK_HALF],[BOOK_X+BOOK_HALF,RAIL.x]]) run(parts,lite,false,RAIL.z,from,to,Math.max(1,Math.round((to-from)/bay)),false);
+      for(const x of [BOOK_X-BOOK_HALF,BOOK_X+BOOK_HALF]) parts.push(...newel(x,T.top,RAIL.z));
     }else run(parts, lite, false, RAIL.z, -RAIL.x, RAIL.x, RAIL.endSegments, false);
     return noShadow(moonlit(M.merge(...parts)));
   });
