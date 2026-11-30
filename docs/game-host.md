@@ -209,19 +209,19 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
 ## Ember Den's tables (poker)
 
 `worker/src/games/poker.js` (#962) hosts the Ember Den's live poker: kind `poker`, one venue a table (`table-1` on,
-as many as `poker-carry.js` `npcSeats` lists, the practice tables' NPC seat patterns; ten today, eight once #958
-lands, and the venues follow that one list), so each table is one object. It runs the page's own rules
+as many as `poker-carry.js` `npcSeats` lists, the practice tables' NPC seat patterns, one a table of
+`pokerRules.TABLES`, eight), so each table is one object. It runs the page's own rules
 (`src/js/poker-rules.js`) and seats the practice tables' NPCs where a practice table seats them.
 
 **The server deals.** The rules shuffle with `crypto.getRandomValues` and deal in their own order (two rounds from the
 dealer's left, a burn before the flop, the turn and the river); the deck is kept only in the table's own storage, for
 recovery (below), and never sent to a page. The encrypted-deck protocol is not used here.
 
-**Who sees what.** Every socket gets its own state (`stateFor`): `{ v, table, game, clock, nextHandAt, watching,
+**Who sees what.** Every socket gets its own state (`stateFor`): `{ v, table, game, clock, play, nextHandAt, watching,
 you }`, where `game` is the rules' snapshot as that socket's seat sees it. A player gets their own hole cards and
 nobody else's; a watcher, or a signed-in page not seated, gets every hole card face down. Cards turn up only when the
 rules make them public: the board as it is dealt, the contenders' hands at a showdown. `clock` names the open turn's
-seat, when it opened, when its action clock runs out and when its time bank does; for an NPC only the action clock,
+seat, when it opens, when its action clock runs out and when its time bank does; for an NPC only the action clock,
 never when it will act, which would hint at what it decided. Nothing logs or reports a card: the Inspector gets the
 hand number, the phase and who is seated and watching (`inspect`), the lobby the public summary.
 
@@ -238,6 +238,16 @@ the site shows names only to signed-in viewers. No page gets another person's ac
 | `stand` | stands at once between hands; during one, its remaining turns are checked or folded at once and it stands at the next hand's start |
 | `refill` | back to the buy-in between hands, free |
 | `act { a, n, h, v }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`, chosen at the table's version `v` (the snapshot's `version`); refused unless it is that seat's turn in that hand at that version, so a repeated tap or a late message never plays a later turn. Either way the page gets the state back with `you.ack` set to `v`; `createHosted` holds the buttons (`busy`) until the version moves or that ack comes |
+
+**Presentation** (`worker/src/games/poker-play.js`, #955). `play` is the hand's public timeline: `[hand, n, kind, a, b,
+at, until]` an event, its id the hand and its place `n`, its times the server's. The kinds are hole cards, burns, board
+cards, folds, reveals, the result, the collect and the shuffle, in the order the rules did them, queued one behind
+another at the dealer's own timings (`poker-deal.js`); none carries a card. A turn's clock opens (`clock.startAt`) when
+the last card dealt lies on the felt, so it may be later than the state naming it; an NPC's think time counts from there
+too. A move made sooner is taken. The timeline and the clocks are absolute and kept with the hand, so a page that joins,
+reconnects or finds the table restarted gets the ones it would have had and starts at the event playing now. A hand dealt
+while the last one's shuffle still plays queues behind it. No chip sweep or award has an event of its own yet: they
+fall within the result's.
 
 **Clocks** (#959 part 12). Every turn has a 15 s action clock and, behind it, a 30 s time bank that carries between
 hands and gets 5 s back every five hands, drawn on only if the player's page is connected when the action clock runs
@@ -256,7 +266,7 @@ plays on, NPC hands included. The tick is the host's own, asked for as each cloc
   at each wake the disconnected people's clocks check or fold for them (no time bank without a page), the NPCs act, the
   record is written and the alarm is set for the next, until the hand ends. No new hand is dealt with nobody there, so
   the wakes stop with the hand: a handful of wakes, never an idle timer. A page coming back finds the clocks where they
-  would have been, not moved on by its absence.
+  would have been, not moved on by its absence, and the next deal `HAND_GAP_MS` after it returns.
 
 **Chips.** Free, kept per account in each table's own storage (`accounts`: `account:<id>` holds `{ stack, at }`), so an
 account has a separate stack at every table it has sat at. Written when a player sits, stands or refills and at every
@@ -272,7 +282,7 @@ an NPC acts as it had decided, and an act already taken moved the version on, so
 kind is `durable`: the host writes the record and the accounts' records the game hands over in one storage put,
 confirmed (no `allowUnconfirmed`), and before the state that follows goes out. A hand's settlement (the stacks at its
 end) therefore lands whole with the table's record or not at all; the output gate holds the state until storage has it,
-and a failed write resets the object to its last record, from which the hand plays to its end again and settles. Stacks
+and a failed write resets the object to its last record (`ctx.abort`, with a line in the Inspector; the alarm fails so it is tried again, an account's deletion answers false so the Worker asks again), from which the hand plays to its end again and settles. Stacks
 are absolute, so a settlement written twice is the same settlement. **Abort policy:** a record older than 10 minutes
 (`RESUME_MS`) when the object starts is deleted rather than restored, and the hand it held is void: no chip moves, and
 each player's account record holds their stack from before that hand. The wakes above end a hand well inside that. Watchers are at most 24 a table; a signed-in
@@ -286,7 +296,8 @@ asks for it with `?pokerHosted=1`; otherwise it keeps to the external service as
 untouched. It holds one socket at a time, to the table the visitor watches or sits at (scene-poker.js's `watch`
 moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows.
 
-**Not yet.** The practice game standing in for an NPC-only table nobody is near, with the switch to the live hand as
+**Not yet.** #962's verifiable dealing (the per-position commitments, player seeds, card openings and hand record);
+the page playing `play` back (its dealer, #955); the practice game standing in for an NPC-only table nobody is near, with the switch to the live hand as
 the visitor walks up; following the table the Ooga is near (with hysteresis) rather than the one selected; the HUD's
 wording for a hosted table (it still speaks of checked shuffles); retiring the encrypted-deck code and the `/poker/*`
 gateway once hosted tables are live.

@@ -21,6 +21,11 @@
 // late message never plays a later turn (the seat that closes a street often opens the next); the page hears a refusal
 // as the state again with `you.ack` set to that version, and holds its buttons until then. One token bucket, POKER.
 //
+// Presentation (poker-play.js): each state carries `play`, the hand's public events (deal, burns, board, folds, reveals,
+// result, collect, shuffle) with their ids and the server times they start and end at, the page's own timings. A turn's
+// clock opens only once the cards dealt for it are down, so nobody spends decision time on the dealer's; the timeline is
+// kept with the hand, so a page that comes late, or back after a restart, gets the same one.
+//
 // Time (#959 part 12): every turn has an action clock (ACTION_MS) and, behind it, the player's time bank (BANK_MS,
 // carried between hands, BANK_REFILL_MS back every BANK_EVERY hands), drawn on only if their page is connected when the
 // action clock runs out. A clock that runs out checks if it may, else folds. An NPC decides at its turn's start with the rules' `botAction`, which reads only its own seat's view, and
@@ -46,6 +51,7 @@
 import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
+import { createPlay } from "./poker-play.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
 /** The floor's tables, from the one list the practice tables are seated from (poker-carry.js `npcSeats`, a row a table). */
@@ -91,9 +97,11 @@ const create = (now, env, name = "") => {
   const writes = new Map();
   let connected = 0, pausedAt = 0, nextHandAt = 0, live = false;
   // The turn on the clock: the table's version it began at, its seat and seat id, whether an NPC holds it, when its
-  // action clock and bank run out, and when it is played (an NPC's decision `act`/`amount` after its think time, or a
+  // clock opens (its cards down, `shown.down`), when its action clock and bank run out, and when it is played (an NPC's decision `act`/`amount` after its think time, or a
   // person's clock running out).
   const turn = { version: -1, seat: -1, id: "", npc: false, startAt: 0, actionAt: 0, bankAt: 0, dueAt: 0, act: "", amount: 0 };
+  // What every page's dealer shows, on this clock (poker-play.js).
+  const shown = createPlay();
   // An NPC's decision: the rules' own botAction against a table that only records what it would do.
   const decision = { a: "", n: 0 };
   const proxy = { snapshot: (viewer) => rules.snapshot(viewer), act: (_id, a, n) => { decision.a = a; decision.n = n || 0; } };
@@ -146,13 +154,14 @@ const create = (now, env, name = "") => {
     }
   };
 
-  // The clock for the turn now open, started when the table's version moves on to a new turn.
+  // The clock for the turn now open, set when the table's version moves on to a new turn: it opens once the cards dealt
+  // for it are on the felt. Absolute, so nothing that comes later (a reconnect, a restart) moves it.
   const syncTurn = (now) => {
     if (!rules.playing) { turn.version = -1; turn.seat = -1; turn.id = ""; return; }
     if (rules.version === turn.version) return;
     const s = rules.snapshot(null), who = s.seats[s.turn];
     turn.version = rules.version; turn.seat = s.turn; turn.id = who ? who.id : ""; turn.npc = !!who && who.bot;
-    turn.startAt = now; turn.actionAt = now + ACTION_MS; turn.bankAt = turn.actionAt;
+    turn.startAt = Math.max(now, shown.down); turn.actionAt = turn.startAt + ACTION_MS; turn.bankAt = turn.actionAt;
     if (!who) return;
     if (who.bot) {
       decision.a = "";
@@ -160,7 +169,7 @@ const create = (now, env, name = "") => {
       const view = rules.snapshot(who.id), l = view.legal, own = view.seats[view.turn];
       const big = decision.a === "raise" || decision.a === "call" && (l.call >= own.stack || view.board.length === 5);
       const range = decision.a === "fold" || decision.a === "check" ? THINK_EASY : big ? Math.random() < TANK_CHANCE ? TANK : THINK_BIG : THINK_CALL;
-      turn.act = decision.a; turn.amount = decision.n; turn.dueAt = now + draw(range);
+      turn.act = decision.a; turn.amount = decision.n; turn.dueAt = turn.startAt + draw(range);
       return;
     }
     const q = personAt(who.id);
@@ -168,6 +177,7 @@ const create = (now, env, name = "") => {
     turn.dueAt = !q || q.standing || q.forgotten ? now : turn.actionAt;
   };
   const afterChange = (now) => {
+    shown.read(rules.snapshot(null), now);
     if (live && !rules.playing) handEnded(now);
     syncTurn(now);
   };
@@ -190,6 +200,8 @@ const create = (now, env, name = "") => {
   const peopleInHand = () => rules.playing && rules.snapshot(null).seats.some((s) => s && !s.bot && s.inHand);
   const shift = (d) => {
     if (nextHandAt) nextHandAt += d;
+    // A hand that is over stays shown when it was: nobody who comes back sees its payout again.
+    if (rules.playing) shown.shift(d);
     if (turn.seat >= 0) { turn.startAt += d; turn.actionAt += d; turn.bankAt += d; turn.dueAt += d; }
   };
 
@@ -213,6 +225,8 @@ const create = (now, env, name = "") => {
       v: 1, table: index, game, watching: connected, nextHandAt: rules.playing ? 0 : nextHandAt,
       // The open turn's clocks; for an NPC only its action clock, never when it will act.
       clock: turn.seat >= 0 ? { seat: turn.seat, startAt: turn.startAt, actionAt: turn.actionAt, bankAt: turn.npc ? turn.actionAt : turn.bankAt } : null,
+      // The presentation's events with their ids and times (poker-play.js), so a page starts at the moment shown now.
+      play: shown.events,
       you: q ? { seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing, ack: q.ack } : null
     };
   };
@@ -297,6 +311,8 @@ const create = (now, env, name = "") => {
         changed = true;
         afterChange(at);
       }
+      // Moved with nobody here (an alarm): the pause a return shifts by is from now, not from when the last page left.
+      if (changed && !connected) pausedAt = at;
       return changed;
     },
     running: () => connected > 0,
@@ -316,7 +332,7 @@ const create = (now, env, name = "") => {
     /** The table's record while a person is seated (null otherwise): enough to carry on the same hand after a restart. */
     save() {
       if (![...people.values()].some((q) => seatOf(q) >= 0)) return null;
-      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt };
+      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump() };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
@@ -330,6 +346,7 @@ const create = (now, env, name = "") => {
         people.set(q.id, q);
       }
       Object.assign(turn, data.turn);
+      if (data.shown) shown.load(data.shown);
       nextHandAt = data.nextHandAt; live = data.live; pausedAt = data.pausedAt || at;
     },
     /** The accounts' records changed since the last call, as [account id, record] pairs (game-host.js writes them). */

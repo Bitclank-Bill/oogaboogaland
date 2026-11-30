@@ -95,7 +95,7 @@ export class GameHost extends DurableObject {
     // A game due to move with nobody connected moves now, and its record (and any settlement) is written first.
     if (this.game && this.game.wakeAt && !this.game.running(now)) {
       const due = this.game.wakeAt(now);
-      if (due && due <= now && this.game.step(now)) await this.save(now);
+      if (due && due <= now && this.game.step(now) && !await this.save(now)) throw new Error("The game's record was not saved");
       const again = this.game.wakeAt(now);
       if (again) next = again;
     }
@@ -302,8 +302,8 @@ export class GameHost extends DurableObject {
     const p = this.sockets.get(id);
     if (p) this.evict(p, "deleted");
     const now = Date.now(), changed = this.game.forget ? this.game.forget(id, now) : false;
-    if (this.kind.durable) this.save(now);
-    else this.flush();
+    if (!this.kind.durable) this.flush();
+    else if (!await this.save(now)) return false;
     await this.ctx.storage.delete(ACCOUNT + id);
     if (changed) this.broadcastState(now);
     this.schedule();
@@ -355,7 +355,9 @@ export class GameHost extends DurableObject {
   // restart's resume, and holding the frames back for it would cost every player. A durable kind's goes in one put with
   // the accounts' records the game hands over (or `writes`, already taken), confirmed: the output gate holds whatever
   // the object sends after it until storage has it, and a write that fails resets the object to its last record, so
-  // nothing is reported done that storage lost. The returned promise is for the alarm, which waits on it.
+  // nothing is reported done that storage lost. Any rejection at all (a value storage will not take rejects without
+  // breaking the gate) is reported and resets the object the same way. The returned promise says whether storage has
+  // it, for the alarm (which fails, so the runtime tries it again) and an account's deletion (which the Worker retries).
   save(now, writes = this.kind.durable && this.game.accountWrites ? this.game.accountWrites() : []) {
     this.savedAt = now;
     const data = this.game.save(), put = {}, gone = [];
@@ -371,7 +373,11 @@ export class GameHost extends DurableObject {
     else if (data !== null) jobs.push(this.ctx.storage.put("game", put.game, { allowUnconfirmed: true }));
     if (gone.length) jobs.push(this.ctx.storage.delete(gone.length === 1 ? gone[0] : gone));
     if (data !== null) this.sweep(now + RESUME_MS);
-    // A failed confirmed write resets the object itself; the catch only keeps the rejection from going unhandled.
-    return Promise.all(jobs).catch(() => {});
+    return Promise.all(jobs).then(() => true, (error) => {
+      if (!this.kind.durable) return false;
+      this.inspect.event("save failed", null, { error: String((error && error.message) || error || "") });
+      this.ctx.abort("The game's record was not saved");
+      return false;
+    });
   }
 }

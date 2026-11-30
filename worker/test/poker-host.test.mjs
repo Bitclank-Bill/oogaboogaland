@@ -13,6 +13,7 @@ import { ghostHunt } from "../src/games/ghost-hunt.js";
 import { gameName } from "../src/games.js";
 import { createGameSummaries, forgetGameAccounts } from "../src/game-summaries.js";
 import { routeFixture } from "./routes.mjs";
+import { PLAY, CARD_MS, LAND_MS } from "../src/games/poker-play.js";
 import "../../src/js/game-wire.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
@@ -56,7 +57,8 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
       for (const [key, value] of Object.entries(entries)) stored.set(key, structuredClone(value));
     },
     delete: async (k) => { for (const key of [].concat(k)) stored.delete(key); }, getAlarm: async () => alarm.at, setAlarm: async (at) => { alarm.at = at; } };
-  const ctx = { setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
+  const aborts = [];
+  const ctx = { abort: (reason) => aborts.push(reason), setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed && ws.store), storage };
   const host = new context.GameHost(ctx, {});
   const connect = async (headers) => {
@@ -94,7 +96,7 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
     }
     clock.now = until;
   };
-  return { host, player, watcher, send, run, timers, stored, puts, failing, clock, alarm, alarms, settle, ready: () => ready };
+  return { host, player, watcher, send, run, timers, stored, puts, failing, aborts, clock, alarm, alarms, settle, ready: () => ready };
 };
 const states = (ws) => ws.sent.filter((m) => m.t === "state").map((m) => m.s);
 const last = (ws) => states(ws).at(-1);
@@ -213,7 +215,7 @@ test("a whole hand with NPCs: they act on their own think times inside the clock
   h.run(10 * 60000, () => {
     autoplay(h, [a])();
     const s = last(w);
-    if (s.clock && `${s.game.hand}:${s.clock.startAt}` !== seen) { seen = `${s.game.hand}:${s.clock.startAt}`; moves.push({ seat: s.clock.seat, at: s.clock.startAt, until: s.clock.actionAt, hand: s.game.hand }); }
+    if (s.clock && `${s.game.hand}:${s.game.version}` !== seen) { seen = `${s.game.hand}:${s.game.version}`; moves.push({ seat: s.clock.seat, opened: h.clock.now, at: s.clock.startAt, until: s.clock.actionAt, hand: s.game.hand }); }
   });
   const all = states(w), hand1 = all.filter((s) => s.game.hand === 1), hand2 = all.find((s) => s.game.hand === 2);
   assert.ok(hand1.some((s) => s.game.phase === "showdown"), "hand 1 reached its end");
@@ -225,7 +227,7 @@ test("a whole hand with NPCs: they act on their own think times inside the clock
   const npcs = new Set(start.seats.map((s, i) => s && s.bot ? i : -1).filter((i) => i >= 0));
   let thought = 0;
   for (let i = 0; i + 1 < moves.length; i++) if (npcs.has(moves[i].seat) && moves[i + 1].hand === moves[i].hand) {
-    const took = moves[i + 1].at - moves[i].at;
+    const took = moves[i + 1].opened - moves[i].at;
     assert.ok(took >= 1000 && took <= ACTION_MS, `an NPC thought ${took} ms`);
     thought++;
   }
@@ -642,4 +644,197 @@ test("watchers and the lobby see seat labels, never a signed-in player's name or
   assert.equal(theirs[3].id, "seat-3");
   assert.equal(theirs[6].id, "u2");
   assert.ok(last(b).game.history.some((line) => line.includes("Name1")), "the history names them too");
+});
+
+// A table played directly, one person in seat 3 among table 1's NPCs, every draw 99 (the NPCs check or call): stepped to
+// the person's turn on `phase`.
+const atTurn = (phase) => {
+  const t = { g: poker.create(1.7e12, {}, TABLE), p: { id: 1, login: "p1", display: "One" }, now: 1.7e12 };
+  t.state = () => t.g.stateFor(t.p);
+  t.g.join(t.p, t.now);
+  t.g.message(t.p, { t: "sit", seat: 3 }, t.now);
+  for (let guard = 0; guard < 4000; guard++) {
+    const s = t.state();
+    if (myTurn(s)) {
+      if (s.game.phase === phase) return t;
+      t.g.message(t.p, { t: "act", a: s.game.legal.check ? "check" : "call", h: s.game.hand, v: s.game.version }, t.now);
+    }
+    t.now += 250;
+    t.g.step(t.now);
+  }
+  throw new Error(`no turn on the ${phase}`);
+};
+// The alarm's part: wakes the game as each moment comes due, `late` ms after it, until `until()` or nothing is due.
+const wakes = (g, now, late = 0, until = () => false) => {
+  for (let at = g.wakeAt(now), guard = 0; at && guard < 500 && !until(); at = g.wakeAt(now), guard++) { now = Math.max(now, at) + late; g.step(now); }
+  return now;
+};
+const fixedDraws = (body) => () => {
+  globalThis.crypto.getRandomValues = (a) => { a[0] = 99; return a; };
+  try { body(); } finally { delete globalThis.crypto.getRandomValues; }
+};
+const restarted = (data, at) => { const g = poker.create(at, {}, TABLE); g.restore(JSON.parse(JSON.stringify(data)), at); return g; };
+
+test("a return after a hand played out unwatched for 90 s deals HAND_GAP_MS later, not the hand's length later", fixedDraws(() => {
+  const t = atTurn("flop"), left = t.now;
+  t.g.leave(t.p, left);
+  const end = wakes(t.g, left, 12000);
+  assert.ok(end - left >= 90000, `the hand took ${end - left} ms to finish`);
+  assert.equal(t.state().game.phase, "showdown");
+  for (const away of [0, 5000, 600000]) {
+    const g = restarted(t.g.save(), end);
+    g.join(t.p, end + away);
+    assert.equal(g.stateFor(t.p).nextHandAt, end + away + HAND_GAP_MS, `back ${away} ms after its end`);
+  }
+  t.g.join(t.p, end + 1000);
+  assert.equal(t.state().nextHandAt, end + 1000 + HAND_GAP_MS, "and on the object that never slept");
+  t.g.step(end + 999 + HAND_GAP_MS);
+  assert.equal(t.state().game.hand, 1);
+  t.g.step(end + 1000 + HAND_GAP_MS);
+  assert.equal(t.state().game.hand, 2, "dealt then");
+}));
+
+test("a return to a restored table deals HAND_GAP_MS later, whether it was restarted with its pages there or after they left", fixedDraws(() => {
+  for (const leaves of [false, true]) {
+    const t = atTurn("flop");
+    if (leaves) t.g.leave(t.p, t.now);
+    const g = restarted(t.g.save(), t.now + 2000), end = wakes(g, t.now + 2000, 12000);
+    assert.ok(end - t.now >= 90000);
+    g.join(t.p, end + 4000);
+    assert.equal(g.stateFor(t.p).game.phase, "showdown");
+    assert.equal(g.stateFor(t.p).nextHandAt, end + 4000 + HAND_GAP_MS, leaves ? "left, then restarted" : "restarted with a page there");
+  }
+}));
+
+test("an NPC-only remainder after the seat folds on its clock keeps its deadlines, and one that slept moves on only by its sleep", fixedDraws(() => {
+  const t = atTurn("preflop"), left = t.now;
+  t.g.leave(t.p, left);
+  const folded = () => t.g.debug.rules.snapshot(null).seats[3].folded;
+  let now = wakes(t.g, left, 0, folded);
+  assert.ok(folded() && t.g.debug.rules.playing, "folded by the clock, the NPCs play on");
+  const before = t.g.stateFor(null).clock;
+  // Back mid-remainder (this object's, or a restored one's): the NPC's clock is where it was.
+  for (const g of [restarted(t.g.save(), now + 500), t.g]) {
+    g.join(t.p, now + 800);
+    assert.deepEqual(g.stateFor(t.p).clock, before);
+  }
+  t.g.leave(t.p, now + 900);
+  now = wakes(t.g, now + 900, 9000);
+  t.g.join(t.p, now + 2000);
+  assert.equal(t.state().nextHandAt, now + 2000 + HAND_GAP_MS, "and the next deal is the gap after the return");
+  // A hand nobody seated is dealt into sleeps: it wakes with what its clock had left when it went to sleep, restored too.
+  const u = atTurn("preflop"), data = u.g.save();
+  Object.assign(data.rules.seats[3], { inHand: false, folded: false, cards: [], stack: 0 });
+  Object.assign(data, { pausedAt: u.now });
+  const g = restarted(data, u.now + 30000);
+  assert.equal(g.wakeAt(u.now + 30000), 0, "nothing due while it sleeps");
+  g.join(u.p, u.now + 50000);
+  const c = g.stateFor(u.p).clock, was = u.state().clock;
+  assert.deepEqual([c.startAt, c.actionAt], [was.startAt + 50000, was.actionAt + 50000]);
+}));
+
+// ---------- presentation timing (#955, #962) ----------
+test("a decision's clock opens once its deal or street is on the felt, at the page's own timings, and gets its whole ACTION_MS", fixedDraws(() => {
+  const t = atTurn("flop"), s = t.state(), ev = s.play;
+  assert.ok(ev.every((e, i) => e[0] === 1 && e[1] === i), "each event's id is its hand and its place in it");
+  const holes = ev.filter((e) => e[2] === PLAY.HOLE), dealt = s.game.seats.filter((x) => x && x.inHand).length;
+  assert.equal(holes.length, 2 * dealt);
+  holes.forEach((e, i) => assert.equal(e[5] - holes[0][5], i * CARD_MS[PLAY.HOLE], "0.24 s a hole card"));
+  assert.deepEqual([CARD_MS[PLAY.HOLE], CARD_MS[PLAY.BURN], CARD_MS[PLAY.BOARD]], [240, 340, 280], "poker-deal.js's beats");
+  const flop = ev.filter((e) => e[2] === PLAY.BURN || e[2] === PLAY.BOARD);
+  assert.deepEqual(flop.map((e) => e[2]), [PLAY.BURN, PLAY.BOARD, PLAY.BOARD, PLAY.BOARD]);
+  assert.deepEqual(flop.slice(1).map((e) => e[3]), [0, 1, 2]);
+  // Every turn from a fresh table: open no sooner than the cards before it are down, whole, and no NPC acts before it.
+  const g = poker.create(1.7e12, {}, TABLE), p = t.p;
+  let now = 1.7e12, seen = 0, streets = new Set();
+  g.join(p, now);
+  g.message(p, { t: "sit", seat: 3 }, now);
+  for (let guard = 0; guard < 4000 && seen < 12; guard++) {
+    const version = g.debug.rules.version, opened = g.debug.turn.startAt;
+    now += 250;
+    g.step(now);
+    if (g.debug.rules.version !== version && opened) assert.ok(now >= opened, "nobody's clock played a turn before it opened");
+    const st = g.stateFor(p);
+    if (!st.clock || g.debug.rules.version === version) continue;
+    seen++;
+    const last = st.play.filter((e) => e[2] <= PLAY.BOARD).at(-1);
+    assert.equal(st.clock.startAt, Math.max(now, last[5] + LAND_MS));
+    assert.equal(st.clock.actionAt - st.clock.startAt, ACTION_MS);
+    if (st.clock.startAt > now) streets.add(st.game.phase);
+    if (st.clock.seat === 3) assert.equal(st.clock.bankAt - st.clock.actionAt, st.you.bank);
+  }
+  assert.ok(streets.has("preflop") && streets.has("flop"), `clocks waited for cards on ${[...streets]}`);
+}));
+
+test("a page that joins, reconnects or comes back to a restarted table mid-deal gets the same timeline and deadlines", async () => {
+  const stored = new Map(), h = harness({ stored });
+  const a = (await h.player(1)).ws, b = (await h.player(2)).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  await h.send(b, { t: "sit", seat: 6 });
+  let dealt = null;
+  h.run(60000, () => { const s = last(a); if (s.game.hand === 1) { dealt = s; return true; } });
+  h.clock.now += 700;
+  assert.ok(dealt.clock.startAt > h.clock.now, "the deal is still under way");
+  const w = (await h.watcher()).ws, again = (await h.player(1)).ws;
+  for (const ws of [w, again, b]) {
+    assert.deepEqual(last(ws).play, dealt.play, "one timeline for players, a spectator and a page back");
+    assert.deepEqual(last(ws).clock, dealt.clock, "the clock neither restarts nor extends");
+  }
+  const welcomed = w.sent.find((m) => m.t === "state"), now = welcomed.now;
+  assert.equal(welcomed.s.play.filter((e) => e[5] <= now && now < e[6]).length, 1, "the late page knows the one event playing now");
+  await h.settle();
+  const later = harness({ stored, now: h.clock.now + 300 }), back = (await later.player(1)).ws;
+  assert.deepEqual(last(back).play, dealt.play, "restored with the hand");
+  assert.deepEqual(last(back).clock, dealt.clock);
+  // Everyone gone while the cards were still coming down: the absolute deadline holds.
+  later.host.webSocketClose(back, 1000, "", true);
+  later.clock.now += 400;
+  assert.deepEqual(last((await later.player(1)).ws).clock, dealt.clock);
+});
+
+test("an all-in runout, its showdown, collect and shuffle are one ordered timeline every page shares, and the next deal queues behind it", fixedDraws(() => {
+  const t = atTurn("preflop"), w = { id: -1, watcher: true }, all = t.state();
+  t.g.join(w, t.now);
+  // Everyone left calls the all in: one decision deals the whole board.
+  t.g.message(t.p, { t: "act", a: "raise", n: all.game.legal.max, h: 1, v: all.game.version }, t.now);
+  for (let guard = 0; guard < 600 && t.state().game.phase !== "showdown"; guard++) { t.now += 250; t.g.step(t.now); }
+  const ended = t.now, s = t.state(), ev = s.play, tail = ev.slice(ev.findIndex((e) => e[2] === PLAY.BURN));
+  const { BURN, BOARD, REVEAL, RESULT, COLLECT, SHUFFLE } = PLAY, live = s.game.seats.filter((x) => x && x.inHand && !x.folded).length;
+  assert.deepEqual(tail.map((e) => e[2]), [BURN, BOARD, BOARD, BOARD, BURN, BOARD, BURN, BOARD, ...Array(live).fill(REVEAL), RESULT, COLLECT, SHUFFLE]);
+  assert.ok(ev.every((e, i) => !i || e[5] >= ev[i - 1][6]), "in order, none overlapping");
+  assert.deepEqual(t.g.stateFor(w).play, ev, "the spectator's is the same");
+  assert.equal(tail.at(-1)[6] - tail.at(-1)[5], 3630, "poker-deal.js's shuffle");
+  // The deal is announced at the gap; its cards, and so its first clock, wait for the shuffle.
+  t.g.step(ended + HAND_GAP_MS);
+  const next = t.state();
+  assert.equal(next.game.hand, 2);
+  const holes = next.play.filter((e) => e[0] === 2 && e[2] === PLAY.HOLE), shuffle = next.play.find((e) => e[0] === 1 && e[2] === SHUFFLE);
+  assert.ok(shuffle, "the hand still clearing stays in the timeline");
+  assert.equal(holes[0][5], shuffle[6]);
+  assert.equal(next.clock.startAt, holes.at(-1)[5] + LAND_MS);
+}));
+
+// ---------- storage failures ----------
+test("a durable write storage refuses is surfaced: the object resets, the alarm fails to be tried again, a deletion is not confirmed", async () => {
+  // Every draw 99: the NPCs check or call, so the hand is still under way when the player's clock folds them.
+  globalThis.crypto.getRandomValues = (x) => { x[0] = 99; return x; };
+  try {
+    const stored = new Map(), puts = [], failing = { put: false }, h = harness({ stored, puts, failing });
+    const a = (await h.player(1)).ws;
+    await h.send(a, { t: "sit", seat: 3 });
+    assert.ok(playUntil(h, a, myTurn));
+    await h.settle();
+    assert.equal(h.aborts.length, 0);
+    h.host.webSocketClose(a, 1000, "", true);
+    await h.settle();
+    const before = structuredClone(stored.get("game"));
+    failing.put = true;
+    h.clock.now = h.alarm.at;
+    await assert.rejects(() => h.host.alarm(), /not saved/);
+    assert.ok(h.aborts.length > 0, "the object was reset to its last record");
+    assert.deepEqual(stored.get("game"), before);
+    assert.equal(await h.host.forgetAccount(TABLE, 1), false, "a deletion storage did not take is asked again");
+  } finally {
+    delete globalThis.crypto.getRandomValues;
+  }
 });

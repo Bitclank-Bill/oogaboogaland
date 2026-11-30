@@ -83,6 +83,8 @@
       // A move in flight; a dropped link lets it go, since the state after the reconnect answers for the table.
       get busy() { if (pending >= 0 && (!link || link.state !== "live")) pending = -1; return pending >= 0; },
       get deadline() { return last && last.clock ? last.clock.bankAt : null; },
+      // The open turn's clocks and the hand's timed events (worker/src/games/poker-play.js), on the server's clock.
+      get clock() { return last ? last.clock : null; }, get play() { return last ? last.play || [] : []; },
       get connected() { return !!link && link.state === "live" && !failed; },
       disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },
       dispose() { clearInterval(summaryTimer); if (link) link.close(); link = null; } };
