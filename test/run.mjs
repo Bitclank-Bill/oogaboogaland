@@ -36058,7 +36058,7 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
       bip85: (one1("bip85", "DERIVE", 1, 1.4), one1("bip85", "DERIVE", 1, 1.4)), privacy: (one1("privacy", "SEND", 1, 2.2), one1("privacy", "SEND", 1, 2.2)), vanity: one1("vanity", "GRIND", 1, 12) };
     // End Session, at the journal's console: every station is wiped.
     const ended = one1("journal", "END SESSION");
-    return { stand, acts, used, one, grounded, lessons, more, ended, after: S.state(), furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id) }; })()`);
+    return { stand, acts, used, one, grounded, lessons, more, ended, after: S.state(), furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id), heard: { ...B.cleanroom.audio.heard } }; })()`);
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   record("cleanroom stations: every spot to press is a place to stand, and at the entropy bay's console the act button says ROLL", r.stand.length > 0 && r.stand.every(Boolean) && r.acts.entropy === "ROLL", JSON.stringify({ stand: r.stand, acts: r.acts }));
   record("cleanroom stations: twelve presses roll twelve dice, a press sets the passphrase, a press derives the next script type's twenty addresses, and the second co-signer's key opens the valve the first could not",
@@ -36071,6 +36071,21 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
   record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with four pages, and End Session at the journal's console wipes every station",
     r.bays.every((id) => r.lessons[id] === 4) && r.lessons.offline === 4 && r.lessons.verify === 4 && r.ended.ended === 1 && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
     && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false, JSON.stringify({ lessons: r.lessons, ended: r.ended, after: r.after }));
+  record("cleanroom stations: each demonstration is heard where it happens: dice rattle, keys turn, the valve opens, the inspector passes one and warns of the next, the robot's servo runs, parcels land and the autoclave lets off steam",
+    r.heard.roll === 12 && r.heard.key === 2 && r.heard.valve === 1 && r.heard.warn === 1 && r.heard.pass >= 6 && r.heard.servo === 2 && r.heard.drop >= 4 && r.heard.steam === 1 && r.heard.beep >= 8, JSON.stringify(r.heard));
+} };
+const cleanroomStaff = { name: "cleanroom staff", why: "rule: the lab's staff pace their own posts in the suit, never through equipment or out of their bays, each a body the visitor's Ooga meets where it stands", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, C = B.cleanroom, CM = BL.cleanroomModels, staff = C.scene.staff, actors = C.scene.staffActors, out = { n: staff.length, moved: 0, strayed: 0, inside: 0, off: 0, suited: 0 };
+    B.pilot.navigate({ position: { x: 0, y: CM.LAYOUT.DECK.y, z: CM.LAYOUT.HALL.z1 - 4 }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30);
+    const from = staff.map((a) => ({ x: a.root.position.x, z: a.root.position.z }));
+    for (let t = 0; t < 24; t += 0.5) { B.advance(0.5, 1 / 30);
+      staff.forEach((a, i) => { const p = a.root.position, post = actors[i].post; if (Math.hypot(p.x - post.x, p.z - post.z) > post.reach + 0.45) out.strayed++; if (!CM.clearAt(p.x, p.z, 0, 0.3)) out.inside++; if (Math.abs(p.y) > 0.6 || CM.supportAt(p.x, p.z, 0) !== 0) out.off++; }); }
+    staff.forEach((a, i) => { if (Math.hypot(a.root.position.x - from[i].x, a.root.position.z - from[i].z) > 0.3) out.moved++; if (a.wear && a.wear.fitted) out.suited++; });
+    // Each is a body for the driven Ooga to meet, where it stands now.
+    out.actors = actors.every((x, i) => x.radius > 0 && x.height > 1 && Math.hypot(x.x - staff[i].root.position.x, x.z - staff[i].root.position.z) < 0.01);
+    return out; })()`);
+  record("cleanroom staff: eight suited gorillas pace their posts for twenty-four seconds, each keeping to its own bay's post, on the lab floor and out of the equipment",
+    r.n === 8 && r.moved >= 6 && r.strayed === 0 && r.inside === 0 && r.off === 0 && r.suited === r.n && r.actors, JSON.stringify(r));
 } };
 const cleanroomDoors = { name: "cleanroom doors", why: "playthrough: the island lab's sliding doors walk the same Ooga through into the clean room's lobby, and the clean room's walk it back out into the lab", run: async (b) => {
   const asked = await b.evaluate(`(() => { const B = __ooga, d = BL.scenes.hub.debug.labDoor, m = B.island.mouths.find((q) => q.id === "c11"), sr = Math.sin(m.ry), cr = Math.cos(m.ry), along = d.doorZ + 2.2;
@@ -36100,7 +36115,7 @@ const cleanroomCanvas = { name: "cleanroom canvas2d", why: "contract: the Canvas
     return { kind: B.renderer.kind, scene: B.scene, colours: seen.size, suit: B.cleanroom.suitLevel, painted: B.cleanroom.suit.stats().painted }; })()`);
   record("cleanroom canvas2d: with WebGL2 unavailable the clean room still boots and paints, the Ooga suited on its floor", r.kind === "canvas2d" && r.scene === "cleanroom" && r.colours >= 4 && r.suit === 1 && r.painted === 9, JSON.stringify(r));
 } };
-scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, trip("cleanroom")] });
+scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, cleanroomStaff, trip("cleanroom")] });
 scene("cleanroom", { label: "doors", url: hubPage(src, `wip=1&solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });

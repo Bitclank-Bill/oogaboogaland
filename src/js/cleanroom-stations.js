@@ -397,7 +397,7 @@
   }, 0.9));
 
   /** A visit's stations. */
-  const create = ({ hud, steam = null }) => {
+  const create = ({ hud, steam = null, sound = null }) => {
     const made = build(), nodes = [], blocks = [], spots = [], picks = [], screens = [], ticks = [], resets = [], peeks = {};
     const node = (geometry, at, turnBy = 0, tilt = 0) => { const n = createNode({ geometry, position: { x: at.x, y: at.y, z: at.z }, rotation: { x: tilt, y: at.turn + turnBy, z: 0 }, sightHidden: true }); nodes.push(n); return n; };
     // A station's screen: painted when `dirty`, one screen a frame.
@@ -410,6 +410,9 @@
       for (const b of m.blocks) blocks.push(b);
     }
     const front = (at, out = 0.85) => ({ x: at.x + Math.sin(at.turn) * out, z: at.z + Math.cos(at.turn) * out });
+    // A station's sound, where it happens (cleanroom-audio.js's cues).
+    const say = (name, at, loud = 1) => { if (sound) sound(name, at.x, at.y === undefined ? 1 : at.y, at.z, loud); };
+    let grindOf = null, grindAt = { x: 0, z: 0 };
 
     // 01: every press rolls a die. The console counts the rolls and their bits; the wall shows how the faces fell.
     if (made.entropy) {
@@ -445,7 +448,7 @@
       });
       spot("entropy", front(A.console), 1.25, "ROLL", "roll a die", () => {
         const face = BL.math.randomInt ? BL.math.randomInt(6) + 1 : 1 + Math.floor(Math.random() * 6);
-        S.rolls++; S.faces[face - 1]++; S.last = face; S.t = 0.6; con.dirty = wall.dirty = true;
+        S.rolls++; S.faces[face - 1]++; S.last = face; S.t = 0.6; con.dirty = wall.dirty = true; say("roll", A.die);
         if (S.rolls === 50 || S.rolls === 100) hud.toast(S.rolls === 50 ? "50 rolls: about 129 bits, enough for 12 words." : "100 rolls: about 258 bits, enough for 24 words.");
         return true;
       });
@@ -493,7 +496,7 @@
         line(s, "Base seed", 0.95, 0.052, S.pass ? UI.muted : UI.fg, SANS);
         line(s, "With passphrase", 0.95, 0.052, S.pass ? UI.fg : UI.faint, SANS, "right");
       });
-      spot("seed", front(A.console), 1.25, "PASSPHRASE", "add or clear a passphrase", () => { S.pass = !S.pass; con.dirty = print.dirty = true; hud.toast(S.pass ? "A passphrase makes a different wallet: the fingerprint changed." : "Passphrase cleared: the base seed's fingerprint is back."); return true; });
+      spot("seed", front(A.console), 1.25, "PASSPHRASE", "add or clear a passphrase", () => { S.pass = !S.pass; con.dirty = print.dirty = true; say("beep", A.console); say("pass", A.print, 0.8); hud.toast(S.pass ? "A passphrase makes a different wallet: the fingerprint changed." : "Passphrase cleared: the base seed's fingerprint is back."); return true; });
       ticks.push((dt) => { ring.rotation.y += dt * 0.25; });
       resets.push(() => { S.pass = false; con.dirty = print.dirty = true; });
       peeks.seed = () => ({ pass: S.pass });
@@ -516,12 +519,12 @@
         line(s, S.lit < 20 ? "Deriving…" : "Press Derive Key for the next script type", 0.9, 0.05, UI.muted, SANS);
       }, -0.42);
       light();
-      spot("keys", front(A.console), 1.25, "DERIVE", "derive the next script type", () => { if (S.lit < 20) return true; S.type = (S.type + 1) % TYPES.length; S.lit = 0; S.t = 0; light(); con.dirty = true; return true; });
+      spot("keys", front(A.console), 1.25, "DERIVE", "derive the next script type", () => { if (S.lit < 20) return true; S.type = (S.type + 1) % TYPES.length; S.lit = 0; S.t = 0; light(); con.dirty = true; say("beep", A.console); return true; });
       ticks.push((dt) => {
         if (S.lit >= 20) return;
         S.t += dt;
         const to = Math.min(20, Math.floor(S.t / 0.11));
-        if (to !== S.lit) { S.lit = to; light(); con.dirty = true; if (to === 20) hud.toast(`${TYPES[S.type][0]}: 10 receive and 10 change addresses from one seed.`); }
+        if (to !== S.lit) { S.lit = to; light(); con.dirty = true; say(to === 20 ? "pass" : "tick", A.vials[Math.min(19, to)]); if (to === 20) hud.toast(`${TYPES[S.type][0]}: 10 receive and 10 change addresses from one seed.`); }
       });
       resets.push(() => { S.type = 0; S.lit = 20; light(); con.dirty = true; });
       peeks.keys = () => ({ type: TYPES[S.type][1], lit: S.lit });
@@ -547,6 +550,7 @@
         lamps[i].geometry = LAMP(S.signed[i] ? "green" : "red"); keysN[i].rotation.z = S.signed[i] ? Math.PI / 2 : 0; con.dirty = true;
         const n = count();
         vault.geometry = LAMP(n >= 2 ? "green" : "red");
+        say("key", p.key); if (n === 2 && S.signed[i]) say("valve", A.valve);
         if (n === 2 && S.signed[i]) hud.toast("Two of three have signed: the wallet can spend. Any two would do.");
         return true;
       }));
@@ -574,7 +578,7 @@
         line(s, "Secrets still exist in memory.", 0.82, 0.052, UI.muted, SANS);
         line(s, "Off on every load. Never saved.", 0.94, 0.045, UI.faint, SANS);
       }, -0.42);
-      spot("privkey", front(A.console), 1.25, "SECURE", "turn Secure entry on or off", () => { S.secure = !S.secure; con.dirty = true; return true; });
+      spot("privkey", front(A.console), 1.25, "SECURE", "turn Secure entry on or off", () => { S.secure = !S.secure; con.dirty = true; say("beep", A.console); return true; });
       resets.push(() => { S.secure = false; con.dirty = true; });
       peeks.privkey = () => ({ secure: S.secure });
     }
@@ -605,15 +609,15 @@
           line(s, over ? S.bad ? "If you expected change, do not sign." : "Completed means only that the named check ran." : "Amounts are the PSBT's own claims.", 0.9, 0.05, over && S.bad ? UI.red : UI.muted, SANS);
         } else line(s, "Press Inspect at the console to send a transaction down the line.", 0.55, 0.055, UI.muted, SANS);
       });
-      spot("psbt", front(A.console), 1.25, "INSPECT", "inspect a transaction", () => { if (S.t >= 0) return true; S.t = 0; S.n++; S.bad = S.n % 2 === 0; S.step = 0; tray.visible = true; con.dirty = wall.dirty = true; return true; });
+      spot("psbt", front(A.console), 1.25, "INSPECT", "inspect a transaction", () => { if (S.t >= 0) return true; S.t = 0; S.n++; S.bad = S.n % 2 === 0; S.step = 0; tray.visible = true; con.dirty = wall.dirty = true; say("beep", A.console); return true; });
       ticks.push((dt) => {
         if (S.t < 0) return;
         S.t += dt;
         const k = Math.min(1, S.t / 3.4);
         tray.position.x = A.belt[0].x + (A.belt[1].x - A.belt[0].x) * k; tray.position.z = A.belt[0].z + (A.belt[1].z - A.belt[0].z) * k;
-        if (done() !== S.step) { S.step = done(); con.dirty = wall.dirty = true; }
+        if (done() !== S.step) { S.step = done(); con.dirty = wall.dirty = true; say("tick", A.wall); }
         if (S.t < 3.6) return;
-        S.t = -1; tray.visible = false; con.dirty = wall.dirty = true;
+        S.t = -1; tray.visible = false; con.dirty = wall.dirty = true; say(S.bad ? "warn" : "pass", A.wall);
         hud.toast(S.bad ? "ISSUES FOUND: the change goes to an address that is not yours. Do not sign." : "LISTED CHECKS COMPLETE. That means only that each check ran.");
       });
       resets.push(() => { S.t = -1; S.n = 0; S.bad = false; tray.visible = false; con.dirty = wall.dirty = true; });
@@ -645,12 +649,12 @@
         });
         if (!n) line(s, "Press Decode at the console.", 0.55, 0.055, UI.muted, SANS);
       });
-      spot("lightning", front(A.console), 1.25, "DECODE", "decode an example invoice", () => { if (S.t >= 0) return true; S.t = 0; S.n++; S.step = 0; con.dirty = wall.dirty = true; return true; });
+      spot("lightning", front(A.console), 1.25, "DECODE", "decode an example invoice", () => { if (S.t >= 0) return true; S.t = 0; S.n++; S.step = 0; con.dirty = wall.dirty = true; say("beep", A.console); return true; });
       ticks.push((dt) => {
         if (S.t < 0) return;
         S.t += dt;
-        if (shown() !== S.step) { S.step = shown(); con.dirty = wall.dirty = true; }
-        if (S.t >= 3.2) { S.t = -1; con.dirty = wall.dirty = true; hud.toast("Decoded: who you would pay, how much, and until when. Nothing was paid."); }
+        if (shown() !== S.step) { S.step = shown(); con.dirty = wall.dirty = true; say("tick", A.wall); }
+        if (S.t >= 3.2) { S.t = -1; con.dirty = wall.dirty = true; say("pass", A.wall); hud.toast("Decoded: who you would pay, how much, and until when. Nothing was paid."); }
       });
       resets.push(() => { S.t = -1; S.n = 0; con.dirty = wall.dirty = true; });
       peeks.lightning = () => ({ runs: S.n, busy: S.t >= 0 });
@@ -666,13 +670,13 @@
         CHECKS.forEach((c, i) => { line(s, c, 0.38 + i * 0.082, 0.045, i < n ? UI.fg : UI.faint, SANS); line(s, i < n ? "pass" : "…", 0.38 + i * 0.082, 0.045, i < n ? UI.green : UI.faint, SANS, "right"); });
         line(s, "Passed means the records agree with each other.", 0.95, 0.04, UI.muted, SANS);
       }, -0.42);
-      spot("core", front(A.console), 1.25, "CHECK", "check the wallet file", () => { if (S.t >= 0) return true; S.t = 0; S.at = -1; S.n++; light(); con.dirty = true; return true; });
+      spot("core", front(A.console), 1.25, "CHECK", "check the wallet file", () => { if (S.t >= 0) return true; S.t = 0; S.at = -1; S.n++; light(); con.dirty = true; say("beep", A.console); return true; });
       ticks.push((dt) => {
         if (S.t < 0) return;
         S.t += dt;
         const at = Math.min(lamps.length, Math.floor(S.t / 0.28));
-        if (at !== S.at) { S.at = at; light(); con.dirty = true; }
-        if (at >= lamps.length) { S.t = -1; light(); con.dirty = true; hud.toast("ALL CHECKS PASSED. Passed means only that the file's records agree with each other."); }
+        if (at !== S.at) { S.at = at; light(); con.dirty = true; if (at < lamps.length) say("tick", A.lamps[at]); }
+        if (at >= lamps.length) { S.t = -1; light(); con.dirty = true; say("pass", A.console); hud.toast("ALL CHECKS PASSED. Passed means only that the file's records agree with each other."); }
       });
       resets.push(() => { S.t = -1; S.n = 0; S.at = -1; light(); con.dirty = true; });
       peeks.core = () => ({ runs: S.n, busy: S.t >= 0 });
@@ -699,13 +703,13 @@
         s.g.fillStyle = S.index < 0 ? UI.faint : UI.orange; s.g.font = `700 ${H * 0.16}px ${MONO}`; s.g.textAlign = "center"; s.g.fillText("→", W / 2, H * 0.66);
         line(s, "Parent", 0.95, 0.052, UI.fg, SANS); line(s, S.index < 0 ? "Child" : `Index ${S.index}`, 0.95, 0.052, S.index < 0 ? UI.faint : UI.fg, SANS, "right");
       });
-      spot("bip85", front(A.console), 1.25, "DERIVE", "derive the next child", () => { if (S.t < 1) return true; S.index = (S.index + 1) % 10; S.t = 0; S.made++; con.dirty = print.dirty = true; if (S.made === 11) hud.toast("Child 0 again: the same parent and index always give the same child."); return true; });
+      spot("bip85", front(A.console), 1.25, "DERIVE", "derive the next child", () => { if (S.t < 1) return true; S.index = (S.index + 1) % 10; S.t = 0; S.made++; con.dirty = print.dirty = true; say("beep", A.console); say("servo", A.head); if (S.made === 11) hud.toast("Child 0 again: the same parent and index always give the same child."); return true; });
       ticks.push((dt) => {
         if (S.t >= 1) return;
         S.t = Math.min(1, S.t + dt / 1.1);
         const to = A.wells[S.index], k = Math.min(1, S.t / 0.55), dip = S.t > 0.55 ? Math.sin((S.t - 0.55) / 0.45 * Math.PI) : 0;
         headN.position.x += (to.x - headN.position.x) * Math.min(1, k * 0.35 + 0.05); headN.position.z += (to.z - headN.position.z) * Math.min(1, k * 0.35 + 0.05); headN.position.y = A.head.y - dip * 0.34;
-        if (S.t >= 0.8) wells[S.index].geometry = CAP("receive");
+        if (S.t >= 0.8 && wells[S.index].geometry !== CAP("receive")) { wells[S.index].geometry = CAP("receive"); say("drop", A.wells[S.index]); }
       });
       resets.push(() => { S.index = -1; S.t = 1; S.made = 0; wells.forEach((n) => { n.geometry = CAP("off"); }); headN.position.x = A.head.x; headN.position.z = A.head.z; headN.position.y = A.head.y; con.dirty = print.dirty = true; });
       peeks.bip85 = () => ({ index: S.index, made: S.made });
@@ -723,14 +727,14 @@
         line(s, `${Math.min(S.n, 12)} different address${S.n === 1 ? "" : "es"} on chain`, 0.7, 0.075, UI.orange);
         line(s, "No chain. No network.", 0.9, 0.05, UI.muted, SANS);
       }, -0.42);
-      spot("privacy", front(A.console), 1.25, "SEND", "send a payment to the one address", () => { if (S.t >= 0) return true; S.t = 0; parcel.visible = true; return true; });
+      spot("privacy", front(A.console), 1.25, "SEND", "send a payment to the one address", () => { if (S.t >= 0) return true; S.t = 0; parcel.visible = true; say("beep", A.console); say("door", A.hatch, 0.6); return true; });
       ticks.push((dt) => {
         if (S.t < 0) return;
         S.t += dt;
         const to = A.totes[S.n % 12], k = Math.min(1, S.t / 0.8), j = Math.max(0, Math.min(1, (S.t - 0.8) / 0.9)), mx = A.from.x + (A.hatch.x - A.from.x) * k, mz = A.from.z + (A.hatch.z - A.from.z) * k;
         parcel.position.x = mx + (to.x - mx) * j; parcel.position.z = mz + (to.z - mz) * j; parcel.position.y = A.from.y + (A.hatch.y - A.from.y) * k + (to.y + 0.5 - A.hatch.y) * j;
         if (S.t < 1.7) return;
-        totes[S.n % 12].geometry = TOTE("on"); S.n++; S.t = -1; parcel.visible = false; con.dirty = true;
+        say("drop", to); totes[S.n % 12].geometry = TOTE("on"); S.n++; S.t = -1; parcel.visible = false; con.dirty = true;
         if (S.n === 1) hud.toast("It landed on an address of its own. Send another: the address published is the same, the one on chain is new.");
       });
       resets.push(() => { S.n = 0; S.t = -1; parcel.visible = false; totes.forEach((n) => { n.geometry = TOTE("off"); }); con.dirty = true; });
@@ -763,7 +767,7 @@
         if (S.on) return true;
         S.chars = S.chars === 2 ? 3 : 2; S.tries = S.found = S.shown = 0;
         S.need = Math.max(1, Math.min(Math.pow(32, S.chars) * 4, Math.ceil(-Math.log(1 - Math.random()) * Math.pow(32, S.chars))));
-        S.on = true; con.dirty = wall.dirty = true;
+        S.on = true; con.dirty = wall.dirty = true; say("beep", A.console);
         return true;
       });
       ticks.push((dt) => {
@@ -773,11 +777,12 @@
         S.tries += dt * (S.chars === 2 ? 420 : 11000);
         if (S.tries - S.shown > (S.chars === 2 ? 40 : 1000)) { S.shown = S.tries; con.dirty = wall.dirty = true; }
         if (S.tries < S.need) return;
-        S.on = false; S.found = S.need; con.dirty = wall.dirty = true;
+        S.on = false; S.found = S.need; con.dirty = wall.dirty = true; say("pass", A.wall);
         hud.toast(`A match after ${fmt(S.need)} tries. Each extra character multiplies the work by about 32.`);
       });
       resets.push(() => { S.on = false; S.tries = S.found = 0; S.chars = 3; con.dirty = wall.dirty = true; });
       peeks.vanity = () => ({ on: S.on, tries: S.tries, found: S.found, chars: S.chars, need: S.need });
+      grindOf = () => S.spin; grindAt = { x: made.vanity.F.x, z: made.vanity.F.z };
     }
 
     // 12: End Session. A press wipes every station in the lab back to how it began, and the autoclave lets off steam.
@@ -792,7 +797,7 @@
         line(s, "Here it wipes every station in the lab.", 0.95, 0.042, UI.faint, SANS);
       }, -0.42);
       spot("journal", front(A.console), 1.25, "END SESSION", "end the session and wipe every station", () => {
-        reset(); S.ended++; S.t = 1.4; con.dirty = true;
+        reset(); S.ended++; S.t = 1.4; con.dirty = true; say("seal", A.steam); say("steam", A.steam);
         hud.toast("End Session: every station in the lab is wiped. Nothing was saved.");
         return true;
       });
@@ -823,7 +828,7 @@
     const liveGeometry = (set) => { for (const key of ["green", "red", "amber", "off"]) set.add(LAMP(key)); for (const key of ["off", "receive", "change"]) set.add(CAP(key)); for (const key of ["off", "on"]) set.add(TOTE(key)); };
     // What each station's demonstration stands at, for a check.
     const state = () => { const out = {}; for (const id in peeks) out[id] = peeks[id](); return out; };
-    return { nodes, blocks, spots, picks, near, update, reset, state, liveGeometry, furnished: Object.keys(made) };
+    return { nodes, blocks, spots, picks, near, update, reset, state, liveGeometry, furnished: Object.keys(made), grindAt, get grind() { return grindOf ? grindOf() : 0; } };
   };
   /** Every station's boxes for the floor: what its equipment keeps walkers off. */
   const blocks = () => { const out = [], made = build(); for (const id in made) for (const b of made[id].blocks) out.push(b); return out; };
