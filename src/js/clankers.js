@@ -312,7 +312,7 @@
     // a hop onto one is refused, and one already standing there may only go level or down. A roof's lanes are the
     // lines up the flat middle of that wall, read once a visit from the terrain: `foot` on the meadow in front of
     // it, `top` on the roof behind its edge, and the bearing into the rock between them.
-    const LANE_STEP = 0.5, LANE_REACH = 4, LANE_SIDE = 2, LANE_OUT = 2.4, LANE_IN = 1.4, LANE_MARCH = 0.25;
+    const LANE_STEP = 0.5, LANE_REACH = 4, LANE_SIDE = 2, LANE_OUT = 2.4, LANE_IN = 1.4, LANE_RUN = 3.6, LANE_MARCH = 0.25;
     const MOUND_REACH = 14, ROOF_BAND = 1.6, SLOPE_FLOOR = 0.8;
     const roofList = ctx.climbRoofs || ctx.loungeRoofs || [];
     const roofFloor = (roof) => Number.isFinite(roof.floor) ? roof.floor : 0;
@@ -340,7 +340,7 @@
       const reach = Math.round(LANE_SIDE / LANE_STEP);
       // Flat for a body's width either side; and square to the wall those stretches make, which need not face the
       // island's middle: the least-squares line through their feet.
-      let faced = false, flats = 0, sumS = 0, sumE = 0, sumSS = 0, sumSE = 0;
+      let faced = false, sheer = false, flats = 0, sumS = 0, sumE = 0, sumSS = 0, sumSE = 0;
       for (let i = reach; i < count - reach; i++) {
         let flat = Number.isFinite(laneEdges[i]);
         for (let n = -reach; flat && n <= reach; n++) flat = Math.abs(laneEdges[i + n] - laneEdges[i]) <= 0.75;
@@ -372,8 +372,16 @@
         if (!(Math.abs(fy - floor) <= 0.6) || !(ty >= roof.y - 1) || !landing(fx, fy, fz) || !chillCaveClear(fx, fy, fz)) continue;
         const solid = laneSolid[i] === 1;
         if (solid && !faced) { lanes.length = 0; faced = true; }
-        if (solid === faced) lanes.push({ fx, fy, fz, tx, ty, tz, heading: Math.atan2(-nx, -nz), fails: 0, until: 0 });
+        if (solid !== faced) continue;
+        // Where a run at the edge starts from: farther in than `top`, while the roof is that deep.
+        let rx = wx - nx * (depth - LANE_IN + LANE_RUN), rz = wz - nz * (depth - LANE_IN + LANE_RUN), ry = groundAt(rx, rz, roof.y + 0.5);
+        if (!(Math.abs(ry - ty) <= 0.6)) { rx = tx; ry = ty; rz = tz; }
+        if (solid && laneEdges[i] - laneTops[i] <= 1) sheer = true;
+        lanes.push({ fx, fy, fz, tx, ty, tz, rx, ry, rz, heading: Math.atan2(-nx, -nz), fails: 0, until: 0 });
       }
+      // A wall that is not sheer rock from top to foot (a battered bluff, a nook's front) is climbed up but never
+      // down: its companions leave at a run and jump off it.
+      roof.leap = lanes.length > 0 && !sheer;
       return lanes;
     };
     // The mound whose top a point stands on (its roof's index), or -1: the meadow, or a slope.
@@ -431,11 +439,15 @@
       }
       return best;
     };
-    const viaGoal = (e) => {
-      const r = e.roam, lane = roofList[r.viaRoof].lanes[r.viaLane];
-      if ((r.viaIndex === 0) === r.viaUp) setGoal(e, lane.fx, lane.fy, lane.fz);
-      else setGoal(e, lane.tx, lane.ty, lane.tz);
+    // The leg's end: the lane's foot, or its top, or on the way down a wall that is leapt from, the start of the run.
+    const VIA = { x: 0, y: 0, z: 0 };
+    const viaPoint = (r) => {
+      const roof = roofList[r.viaRoof], lane = roof.lanes[r.viaLane], top = (r.viaIndex === 0) !== r.viaUp, run = top && !r.viaUp && roof.leap;
+      VIA.x = !top ? lane.fx : run ? lane.rx : lane.tx; VIA.y = !top ? lane.fy : run ? lane.ry : lane.ty; VIA.z = !top ? lane.fz : run ? lane.rz : lane.tz;
+      return top;
     };
+    const viaGoal = (e) => { viaPoint(e.roam); setGoal(e, VIA.x, VIA.y, VIA.z); };
+    const viaLeap = (e) => e.roam.viaCount > 0 && e.roam.viaIndex === 1 && !e.roam.viaUp && roofList[e.roam.viaRoof].leap;
     const endVia = (e, failed) => {
       const r = e.roam;
       if (!r.viaCount) return;
@@ -461,14 +473,14 @@
         viaGoal(e);
         return;
       }
-      const roof = roofList[r.viaRoof], lane = roof.lanes[r.viaLane], top = (r.viaIndex === 0) !== r.viaUp;
+      const roof = roofList[r.viaRoof], lane = roof.lanes[r.viaLane], top = viaPoint(r);
       // Any other goal ends the trip where it stands: a new outing, or a stroll given up.
-      if (e.goalX !== (top ? lane.tx : lane.fx) || e.goalZ !== (top ? lane.tz : lane.fz) || !autonomousChill(e)) { r.viaCount = r.viaIndex = 0; return; }
+      if (e.goalX !== VIA.x || e.goalZ !== VIA.z || !autonomousChill(e)) { r.viaCount = r.viaIndex = 0; return; }
       const near = Math.hypot(e.goalX - p.x, e.goalZ - p.z);
       // The near end is walked up to; the far end is reached once the wall is behind: standing on the roof, or on
       // the meadow, for a moment, so a climb that turns back at the top has not arrived.
       if (r.viaIndex === 0 ? near > 0.35 || Math.abs(e.goalY - p.y) > 0.6
-        : top ? moundTop(p.x, p.y, p.z) !== r.viaRoof : p.y > roofFloor(roof) + SLOPE_FLOOR || near > 5) { r.viaSince = Infinity; return; }
+        : top ? moundTop(p.x, p.y, p.z) !== r.viaRoof : p.y > roofFloor(roof) + SLOPE_FLOOR || near > (roof.leap ? 12 : 5)) { r.viaSince = Infinity; return; }
       if (r.viaIndex) {
         if (!(r.viaSince <= elapsed)) r.viaSince = elapsed;
         if (elapsed - r.viaSince < 0.4) return;
@@ -5346,6 +5358,13 @@
       if (r.targetX !== e.goalX || r.targetY !== e.goalY || r.targetZ !== e.goalZ) {
         r.targetX = e.goalX; r.targetY = e.goalY; r.targetZ = e.goalZ;
         r.progressDistance = Infinity; r.progressTime = 0; r.detour = false;
+      }
+      if (viaLeap(e)) {
+        // Off a wall that is not climbed down: straight out along its lane at a run, and over the edge.
+        runDownhill(e, dt, roofList[r.viaRoof].lanes[r.viaLane].heading + Math.PI);
+        r.progressTime = e.drive.airborne || Math.abs(e.speed) > 0.3 ? 0 : r.progressTime + dt;
+        if (r.progressTime > 4) abandonRoam(e);
+        return;
       }
       const roofTrip = !e.debugMove.active && e.mode === "chilling" && e.loungeRoof
         && e.goalY > p.y + 0.8 && caveAt(p.x, p.y, p.z) < 0;
