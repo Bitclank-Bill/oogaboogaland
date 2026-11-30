@@ -8,7 +8,7 @@ Implemented against OogaBoogaX/oogaboogaland `rock`, inspected source snapshot
 This build includes local practice and an **experimental encrypted-deck
 multiplayer service**, private dealing, signed public hand records and an
 independent verifier. It is not an audited or production-certified release.
-The ten-table floor has one look, Banana Club. Read
+The eight-table floor has one look, Banana Club. Read
 [poker-protocol.md](poker-protocol.md) for the protocol, service commands,
 security assumptions and hosting requirements.
 
@@ -61,8 +61,12 @@ For a direct file preview, append `?scene=poker` to the file URL.
 In the island, possess an Ooga and enter ₿IFRÖST. Walk through The Ember Den's
 window beside the DSB Land window: its arch glows in the room's felt colour and
 it shows a picture of the room. The same Ooga appears directly in the room,
-without a title card or transition animation. The return mirror brings them
-back to ₿IFRÖST, in front of that window.
+without a title card or transition animation. Opening the room's address
+directly puts the player straight into the room too; the room has no title card,
+and its tips are in the Controls dialog. The return mirror brings them
+back to ₿IFRÖST, in front of that window, as does the HUD's Leave. Escape on foot,
+with nothing else to close, asks first: **Stay** (the default) keeps the player in
+the room, as do Escape and a press outside the question; **Leave** goes.
 
 On the gaming floor, walk up to a chair to see its table number and name. Choose **Open table** (Y on a keyboard) to watch, then **Take a seat** when you want to play. **Keep walking** dismisses the offer until you approach again. Jump and Act let you move past tables.
 
@@ -253,7 +257,7 @@ sky where it is darkest, over the nero diamonds and the runner's frame. Canvas
 
 The light is an evening's: the room's fill comes down and the lamps do the
 work, warm pools under the chandeliers and over each table, darker floor
-between, more bloom on the crystal, bottles and signs. Each of the ten tables
+between, more bloom on the crystal, bottles and signs. Each of the eight tables
 still sits in its own pool of light: over its felt its own lamp reaches further
 than any other light. At the edges, where the marble walls' warm wash was, each
 statue stands lit warm from a light low before its plinth, glowing against the
@@ -275,7 +279,7 @@ glint, each ring on its own beat. A two-wing bar with a marble front and a nero
 marble top stands backlit on the far wall, a brass cashier cage with marble
 counters stands on the side wall near the mirror end, and the two far corners
 are lounges with oxblood leather sofas, marble-topped low tables and palms.
-Table 10 is the high-roller table: it stands on a red rosso marble inlay edged
+Table 8 (MT. GOX) is the high-roller table: it stands on a marble inlay edged
 in gold and keeps its glowing gold pinstripe. A short velvet rope between two
 brass posts stands on the aisle side at each end of the table, not all round
 it, and the stretch by the chairs is left open.
@@ -308,10 +312,10 @@ the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,
 on a stool or in a lounge, rests the hip about 0.16 m over the seat.
 
 The furniture, the fountain and the statues' plinths collide with walkers. The lowest renderer tier
-still spends its ten point lights on the ten tables; the room's three lights
+still spends its eight point lights on the eight tables; the room's three lights
 follow, then the bar's two and the cage's, and the fountain's soft warm light;
 the statues' eight lights come last, then the lounges' two lamps, used on the
-top WebGL tier only (27 lights there, 17 on every other tier), so no tier lights some statues and
+top WebGL tier only with the four gaming tables' after them (29 lights there, 15 on every other tier), so no tier lights some statues and
 not their neighbours.
 
 ### The fountain
@@ -456,6 +460,11 @@ ends, traditional numbered pip layouts, original double-ended Jack/Queen/King
 portraits and identical navy-and-gold banana backs. `poker-cards.js` supplies
 one cached vector design to both the tabletop meshes and inline HUD SVGs.
 There are no card textures, remote fonts, external images or extra requests.
+The print stands on the paper in at most seven layers, 0.585 mm apart at the
+tables' scale (a shape over one of another colour takes the next layer up), and
+a table past 26 m from the eye draws its cards taller, so the depth buffer keeps
+every layer apart from anywhere in the hall; on Canvas 2D each card sorts as one
+stack in layer order, a card lying on its pair after it.
 Only public community cards use face-up meshes; private tabletop cards remain
 backs. The hand display has larger cards and accessible full card names.
 
@@ -527,7 +536,8 @@ conversation groups in the arrival band, by the fountain and down the
 promenade, places at the side glass looking out at the planets, the cashier
 cage and the ropes. They sit by a short slide, watch, talk and move on. The
 waiters collect a Pizza Day Negroni and a HODL Old Fashioned at Whale Watch, deliver
-them at two rails, and visit a third table before returning. The pit boss keeps the middle
+them at free rail places at two tables, and go straight back for more; a table they cannot
+reach is passed over, and while every place at the bar is taken they wait a step from it. The pit boss keeps the middle
 of the floor, and security stands at the doors and ropes.
 
 The crowd reads only what every player sees of a table: its pot, phase, hand
