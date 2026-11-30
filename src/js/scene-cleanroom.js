@@ -287,6 +287,8 @@
   // `lead` metres ahead round the ring at a time, straight to a spot within `reach` when the way is clear, let go
   // within `home` of its heel, and changes sides of the ring only for one nearer by `slack`.
   const PET = { below: 0.25, lead: 3.2, reach: 6, home: 0.35, slack: 3 };
+  // A hold goes with its Ooga: another player's body the pool has dropped is out of the graph, and its hold is let go.
+  const letGo = (hold, cave) => { if (!cave.root.parent) holds.delete(cave); };
   const SPOT = { x: 0, z: 0 }, holds = new Map();
   let petTold = false, stations = null, actPrompt = false, atSpot = null, audio = null, doorsWere = 0;
   // What the sound's bed follows: the air shower's blast and the grinders' spin, and where each is.
@@ -631,6 +633,7 @@
     for (let i = 0; i < scene.staff.length; i++) { scene.staff[i].update(dt); const p = scene.staff[i].root.position, a = scene.staffActors[i]; a.x = p.x; a.z = p.z; }
     remotes.update(dt);
     suit.paint();
+    holds.forEach(letGo);
     footsteps.update(drivenHere);
     // The island's room past the doors keeps its screens scrolling.
     scene.furniture.updateScreens(dt, 15);
@@ -693,7 +696,7 @@
     let nodes = 0;
     traverseVisible(root, () => nodes++);
     const all = (n) => 1 + n.children.reduce((sum, c) => sum + all(c), 0);
-    return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, ...fx.stats(), ...(remotes ? remotes.stats() : {}) };
+    return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, suited: suit.stats().worn, petHolds: holds.size, ...fx.stats(), ...(remotes ? remotes.stats() : {}) };
   };
   // The hall's meshes, built a piece a slice behind the island's shut doors or the fade.
   const buildSteps = function* () {

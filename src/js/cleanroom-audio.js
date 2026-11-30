@@ -5,7 +5,8 @@
 // is. `cue(name, x, y, z, loud)` plays an event's own sound where it happens, panned to its side: the doors, the suit
 // going on, a console's press and its answer, a die's rattle, a key turned, the valve, a servo, steam. An unknown cue
 // throws. `listen(x, y, z, fx, fz)` says where the visitor hears from once a frame, `update(dt, room)` levels the bed
-// ten times a second. Nothing is fetched: every sound is made here.
+// ten times a second. The bed starts with the visitor's first press or key in the hall, or as the sound is turned back
+// on, without waiting for a cue. Nothing is fetched: every sound is made here.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -29,11 +30,11 @@
     tick: [["n", 4200, 3600, 0.02, 0.35, 0]]
   };
   const create = () => {
-    let ctx = null, out = null, muted = BL.sound.muted, since = 0;
+    let ctx = null, out = null, muted = BL.sound.muted, since = 0, disposed = false;
     const channel = BL.sound.channel("lab"), ear = { x: 0, y: 0, z: 0, fx: 0, fz: -1 }, heard = {}, bed = {}, noises = [], tones = [];
     let nextNoise = 0, nextTone = 0;
     const open = () => {
-      if (ctx || typeof AudioContext === "undefined" || navigator.userActivation && !navigator.userActivation.hasBeenActive) return false;
+      if (ctx || disposed || typeof AudioContext === "undefined" || navigator.userActivation && !navigator.userActivation.hasBeenActive) return false;
       ctx = new AudioContext();
       out = ctx.createGain(); out.gain.value = muted ? 0 : MASTER; out.connect(channel.node(ctx));
       const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buffer.getChannelData(0);
@@ -55,6 +56,15 @@
       noise.start();
       return true;
     };
+    // The bed does not wait for a cue: it starts with a gesture the browser has already counted (so nothing warns in
+    // the console), which also wakes a context the browser left suspended, and as the sound is turned back on.
+    const activate = () => {
+      if (disposed) return;
+      if (ctx) { if (ctx.state === "suspended") ctx.resume().catch(() => {}); return; }
+      if (!muted) open();
+    };
+    window.addEventListener("pointerdown", activate, true);
+    window.addEventListener("keydown", activate, true);
     // How loud and to which side a place is heard.
     const place = (x, y, z, o) => {
       const dx = x - ear.x, dy = y - ear.y, dz = z - ear.z, d = Math.hypot(dx, dy, dz);
@@ -93,9 +103,12 @@
       bed.whine.g.gain.setTargetAtTime(room.grind * 0.1 * AT.level, now, 0.1);
       bed.whine.o.frequency.setTargetAtTime(140 + room.grind * 300, now, 0.25);
     };
-    const offSound = BL.sound.subscribe((on) => { muted = on; if (out) out.gain.setTargetAtTime(on ? 0 : MASTER, ctx.currentTime, 0.015); });
+    const offSound = BL.sound.subscribe((on) => { muted = on; if (out) out.gain.setTargetAtTime(on ? 0 : MASTER, ctx.currentTime, 0.015); else if (!on) activate(); });
     const dispose = () => {
       offSound(); channel.release();
+      disposed = true;
+      window.removeEventListener("pointerdown", activate, true);
+      window.removeEventListener("keydown", activate, true);
       if (ctx) ctx.close().catch(() => {});
       ctx = out = null; noises.length = tones.length = 0;
     };
