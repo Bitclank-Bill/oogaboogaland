@@ -125,7 +125,7 @@
     return {
       // Lit from within, the wall casts no shadow: a post's would only streak the leaf sliding behind it.
       frame: noShadow(merge(...frame)), trim: noShadow(merge(...trim)), leaf: noShadow(merge(...leaf)), logo, signY, plateX, plateZ: D.depth / 2 + 0.032,
-      plates: [picture(plateW, signH, 220, plate("ENTROPYLAB", "FULLY OFFLINE · AIR-GAPPED")), picture(plateW, signH, 220, plate("CLEAN ROOM", "SUIT UP BEFORE THE LAB FLOOR"))],
+      plates: [picture(plateW, signH, 220, plate("ENTROPYLAB", "FULLY OFFLINE · AIR-GAPPED")), picture(plateW, signH, 220, plate("LAB FLOOR", "SUIT UP BEFORE YOU GO DOWN"))],
       lamps: [lamp(INK.led), lamp(INK.amber), lamp(INK.red)],
       backdrop: picture(D.half * 2, D.top, 96, glimpse, 0.85)
     };
@@ -249,14 +249,14 @@
       return !open() ? actions.closed : walk.state.failed ? actions.retry : walk.state.busy ? actions.loading : actions.enter;
     };
     // Asked while the clean room is still loading, the walk starts as soon as it is ready.
-    const use = (action) => { if (action.state !== "closed") walk.ask(); else visit.hud.toast("The clean room is not open yet."); };
+    const use = (action) => { if (action.state !== "closed") walk.ask(); else visit.hud.toast("These doors are not open yet."); };
     const prompt = (action, hud, coarse) => {
-      if (action.state === "loading") { hud.hint("Opening the clean room…"); hud.setAct("WAIT"); }
+      if (action.state === "loading") { hud.hint("Opening the doors…"); hud.setAct("WAIT"); }
       else if (action.state === "retry") { hud.hint(coarse ? "The doors stuck. Tap RETRY" : "The doors stuck. Press Space to try again"); hud.setAct("RETRY"); }
-      else if (action.state === "closed") { hud.hint("The clean room is not open yet"); hud.setAct("CLOSED"); }
-      else { hud.hint(coarse ? "Tap ENTER LAB to go in" : "Press Space to enter the clean room"); hud.setAct("ENTER LAB"); }
+      else if (action.state === "closed") { hud.hint("These doors are not open yet"); hud.setAct("CLOSED"); }
+      else { hud.hint(coarse ? "Tap ENTER LAB to go in" : "Press Space to go through the doors"); hud.setAct("ENTER LAB"); }
     };
-    const tip = () => "EntropyLab clean room · walk up to its doors";
+    const tip = () => "EntropyLab · walk up to its doors";
     // A way back that was cancelled: the doors are walkable again.
     const stay = () => { if (walk && walk.holding) walk.reset(); };
     // Coming back out through the doors: the Ooga and the view as they stood when the clean room let go, both past
