@@ -47,7 +47,7 @@
     const hand = by("hand"), result = by("result"), actions = by("actions"), slider = by("slider"), amount = by("amount"), emotes = by("emotes");
     const foldB = el.querySelector('[data-seated-act="fold"]'), callB = el.querySelector('[data-seated-act="call"]'), raiseB = el.querySelector('[data-seated-act="raise"]');
     const peekB = el.querySelector('[data-seated-act="peek"]'), autoB = el.querySelector('[data-seated-act="auto"]'), sitB = el.querySelector('[data-seated-act="sitout"]');
-    const plan = by("plan"), planNote = by("plan-note"), postB = el.querySelector('[data-seated-act="post"]'), waitB = el.querySelector('[data-seated-act="wait"]'), backB = el.querySelector('[data-seated-act="back"]');
+    const plan = by("plan"), planNote = by("plan-note"), postB = el.querySelector('[data-seated-act="post"]'), waitB = el.querySelector('[data-seated-act="wait"]'), backB = el.querySelector('[data-seated-act="back"]'), refillB = el.querySelector('[data-seated-act="refill"]');
     const emoteB = el.querySelector('[data-seated-act="emote"]'), viewBs = Array.from(el.querySelectorAll("[data-seated-view]"));
     const sizeBs = Array.from(el.querySelectorAll("[data-seated-size]"));
     const lines = Object.create(null);
@@ -65,13 +65,13 @@
     // shows the result (never ahead of it) until the next hand. The lines are made on a table change; the scene says
     // each frame whether the card is up and the seconds left (-1 unknown), and the DOM is written only when those change.
     const betweenEl = by("between"), betweenTitle = by("between-title"), betweenSub = by("between-sub"), betweenNext = by("between-next"), betweenCards = by("between-cards");
-    let betweenOn = false, betweenIn = -2, titleText = "", subText = "", cardsKey = "";
+    let betweenOn = false, betweenIn = -2, titleText = "", subText = "", cardsKey = "", broke = false;
     const between = (on, seconds) => {
       if (on === betweenOn && seconds === betweenIn) return;
       betweenOn = on; betweenIn = seconds; betweenEl.hidden = !on;
       if (!on) return;
       write(betweenTitle, "betweenTitle", titleText); write(betweenSub, "betweenSub", subText);
-      write(betweenNext, "betweenNext", seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
+      write(betweenNext, "betweenNext", broke ? "Refill your chips to play the next hand" : seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
     };
     // The winning five, from the winner's two cards and the board: grouped as poker reads them (the pairs, trips or
     // quads first, then by rank), each marked whether it came from the winner's own hand.
@@ -320,11 +320,13 @@
       autoB.setAttribute("aria-pressed", String(!!opts.autoDeal)); autoB.hidden = !!opts.live;
       // How a new seat joins the next hand (post or wait for the big blind), or the way back from sitting out: the
       // seat's own state from the rules (#959 part 10).
+      // Out of chips between hands: the free refill, which the next hand waits for.
       const state = me ? me.state || "playing" : "playing", planning = state === "waiting" || state === "postBB" || state === "waitBB";
-      plan.hidden = !(planning || state === "sittingOut");
+      broke = !!me && me.stack === 0 && (!!s.result || s.phase === "waiting");
+      plan.hidden = !(planning || state === "sittingOut" || broke);
       if (!plan.hidden) {
-        write(planNote, "plan", state === "sittingOut" ? "Sitting out: you are not dealt in" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you");
-        postB.hidden = waitB.hidden = !planning; backB.hidden = state !== "sittingOut";
+        write(planNote, "plan", broke ? "Out of chips: your refill is free" : state === "sittingOut" ? "Sitting out: you are not dealt in" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you");
+        postB.hidden = waitB.hidden = !planning || broke; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }
       sitB.setAttribute("aria-pressed", String(state === "sittingOut")); sitB.hidden = !!opts.live || !me;

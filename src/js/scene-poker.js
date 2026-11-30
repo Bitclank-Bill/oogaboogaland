@@ -1397,7 +1397,11 @@
         if (!BL.pokerCarry.addBots(table, selected, 3) && !table.playing) throw new Error("Five computer opponents is the most a table seats, so four seats stay open for players.");
       }
       else if (name === "start") { BL.pokerCarry.refillBots(table); table.start(); }
-      else if (name === "refill") table.refill(HERO);
+      else if (name === "refill") {
+        table.refill(HERO);
+        // Dealing that stopped only because the visitor was out of chips goes on, the next hand a short count away.
+        if (session.bustStop[selected]) { session.bustStop[selected] = 0; session.autoDeal[selected] = true; nextHand[selected] = 3; }
+      }
       else if (name === "stand") {
         if (seatTable >= 0 && !pendingStand) {
           // A seat not dealt into the hand in play stands at once; one in it leaves when the hand ends.
@@ -1408,7 +1412,7 @@
         setView(false);
       } else if (name === "call") { const l = table.snapshot(HERO).legal; table.act(HERO, l?.check ? "check" : "call"); }
       else if (name === "fold" || name === "raise") table.act(HERO, name, value);
-      else if (name === "auto") { session.autoDeal[selected] = !!value; if (value) nextHand[selected] = 5; }
+      else if (name === "auto") { session.autoDeal[selected] = !!value; session.bustStop[selected] = 0; if (value) nextHand[selected] = 5; }
       else if (name === "pause") session.paused = !session.paused;
       else if (name === "exit") { leaveFloor(); return; }
       timer = 0; refresh(name === "stand" || name === "walk");
@@ -1719,6 +1723,8 @@
     const loungeStart = ctx.from === null && new URLSearchParams(location.search).get("room") === "lounge";
     session = world.poker || (world.poker = { tables: Array.from({ length: TABLE_N }, () => BL.pokerRules.create({ racks: true })), selected: 0, pendingStand: false });
     if (!session.autoDeal) session.autoDeal = new Array(TABLE_N).fill(true);
+    // The practice tables whose dealing stopped because the visitor ran out of chips: a refill there deals on.
+    if (!session.bustStop) session.bustStop = new Uint8Array(TABLE_N);
     // The practice tables' clock (poker-rules.js `tick`), seconds that stand still while practice is paused or away.
     if (!(session.clock >= 0)) session.clock = 0;
     session.paused = !!session.paused; nextHand.fill(5); completed.fill(0); shownCountdown = null; humanAt.fill(0); quickWait = -1;
@@ -2313,7 +2319,7 @@
           // (a hand is dealt only once the dealer has the whole deck back and shuffled)
           if ((s.result || dealsWaiting(i) && s.phase === "waiting") && session.autoDeal[i] && nextHand[i] === 0 && room.tables[i].deal.ready) {
             const hero = s.seats.find(p => p?.id === HERO);
-            if (hero && hero.stack === 0 && !pendingStand) session.autoDeal[i] = false;
+            if (hero && hero.stack === 0 && !pendingStand) { session.autoDeal[i] = false; session.bustStop[i] = 1; }
             else {
               BL.pokerCarry.refillBots(t);
               if (t.snapshot().seats.filter(p => p && p.stack > 0 && p.state !== "sittingOut").length >= 2) t.start();
