@@ -120,7 +120,8 @@ const create = (now, env, name = "") => {
     if (at < 0) { const bot = seats.findIndex((s) => s && s.bot); if (bot >= 0 && CARRY.freeSeat(rules, bot)) at = bot; }
     if (at < 0) return false;
     const stack = q.stack > 0 ? q.stack : BUY_IN;
-    rules.join(q.seatId, label(at), false, at, stack);
+    // A table already holding nearly TABLE_MAX in other players' chips has no room for these: the seat waits.
+    try { rules.join(q.seatId, label(at), false, at, undefined, stack); } catch { return false; }
     q.stack = stack; q.pending = NONE; q.standing = false;
     keep(q, stack);
     return true;

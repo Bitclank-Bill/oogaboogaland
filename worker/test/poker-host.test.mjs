@@ -873,3 +873,20 @@ test("a table the page does not follow comes from its summary with no sequence, 
     assert.equal("sequence" in shown, false, "no empty sequence for the dealer to play");
   } finally { live.dispose(); }
 });
+
+test("an account's kept chips are seated whole: computer opponents cash out to make room, and a seat they still would not fit is refused", () => {
+  const MAX = RULES.TABLE_MAX, BUY = RULES.BUY_IN;
+  const t = RULES.create();
+  t.join("b0", "Bot 1", true, 0, undefined, MAX / 2);
+  t.join("u1", "One", false, 1, undefined, MAX / 4);
+  t.join("u2", "Two", false, 2, undefined, MAX / 2 - MAX / 4 - BUY);
+  t.join("u3", "Three", false, 3, undefined, MAX / 4 + BUY);
+  const seats = t.snapshot(null).seats;
+  assert.equal(seats[3].stack, MAX / 4 + BUY, "the kept stack whole, not cut to the room left");
+  assert.equal(seats[0].stack, BUY, "the computer opponent cashed out to a buy-in to make that room");
+  const total = seats.reduce((n, s) => n + (s ? s.stack : 0), 0);
+  assert.ok(total <= MAX, "the table's total stays within TABLE_MAX");
+  assert.throws(() => t.join("u4", "Four", false, 4, undefined, MAX / 2), /No room/, "chips that cannot fit are refused, never cut");
+  assert.equal(t.snapshot(null).seats[4], null, "and the seat stays empty");
+  assert.equal(t.snapshot(null).seats[1].stack, MAX / 4, "no player's chips moved");
+});
