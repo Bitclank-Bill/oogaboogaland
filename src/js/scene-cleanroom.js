@@ -200,7 +200,7 @@
 
   // The hall's nodes, from its cached meshes: the shell, the deck and its glass, the stair, the airlock with its two
   // doors, lamps and the arch's ring, the copy of the island's room past the doors with the island's own furniture and
-  // its picture in the mouth, the lobby's plates, and each bay's marks and totem.
+  // its picture in the mouth, the lobby's plates, the floor's markings and each bay's totem.
   const build = () => {
     const s = { glass: [], bays: [], staff: [], staffActors: [] }, canvas2d = renderer.kind !== "webgl2";
     const add = (geometry, opts) => { const n = createNode({ geometry, ...opts }); addChild(root, n); return n; };
@@ -235,8 +235,8 @@
     const plate = (geometry, x, y, kind) => { const n = add(geometry, { position: { x, y, z: HALL.z1 - 0.05 }, rotation: { x: 0, y: Math.PI, z: 0 }, sightHidden: true }); input.add(n, { kind }); targets.push(n); return n; };
     plate(lobby.exit, 0, DECK.y + room.h + 0.5, "exit");
     plate(lobby.name, -8.4, DECK.y + 2.7, "name"); plate(lobby.rule, 8.4, DECK.y + 2.7, "rule");
-    // The bays: their marks on the floor, and a totem each with its plate.
-    add(CM.bayMarks(), far);
+    // The floor's markings (its aisles, the keep-clear box and the bays' numbers), and a totem for each bay with its plate.
+    add(CM.floorMarks(), far);
     const totem = CM.totem();
     BAYS.forEach((b, i) => {
       const t = CM.totemAt(b), n = createNode({ position: { x: t.x, y: 0, z: t.z }, rotation: { x: 0, y: t.turn, z: 0 }, geometry: totem.flat });
@@ -250,6 +250,7 @@
     // The stations' equipment, consoles and screens; a tap on a screen opens its station's lesson.
     stations = BL.cleanroomStations.create({ hud, sound: (name, x, y, z, loud) => audio.cue(name, x, y, z, loud), steam: (x, y, z) => { if (Math.random() < 0.5) fx.spawnParticle(mist, x + (Math.random() - 0.5) * 0.5, y + Math.random() * 0.3, z, (Math.random() - 0.5) * 0.5, 0.9 + Math.random() * 0.8, 0.3 + Math.random() * 0.4, 0.9, 4, 0.5); } });
     for (const n of stations.nodes) addChild(root, n);
+    if (far) for (const n of stations.floors) n.depthBias = far.depthBias;
     for (const p of stations.picks) { input.add(p.node, { kind: "lesson", id: p.id }, { radius: p.radius }); targets.push(p.node); }
     hireStaff(s);
     // The lobby's two lecterns carry the lessons that belong to no bay: why the lab runs offline, and Verify.
@@ -697,7 +698,7 @@
     CM.shell(); yield;
     CM.deck(); yield;
     CM.stair(); CM.airlock(); CM.lockDoor(); CM.archRing(); yield;
-    CM.lobby(); CM.bayMarks(); CM.totem(); yield;
+    CM.lobby(); CM.floorMarks(); CM.totem(); yield;
     BL.cleanroomStations.build(); yield;
     for (let i = 0; i < BAYS.length; i++) { CM.totemFace(i); if (i % 4 === 3) yield; }
   };

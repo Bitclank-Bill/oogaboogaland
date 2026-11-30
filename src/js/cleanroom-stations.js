@@ -7,9 +7,12 @@
 // light lamps and draw pictures, and say so.
 //
 // A bay is laid out in its own frame, +z toward the aisle its visitors come by and x across it (`frameOf`): the wing
-// bays 8.4 m across and 15.2 m deep, their last 1.6 m under the deck; the middle ones 10 m by 9.2 m. `build()` makes
-// every bay's meshes once a page; `create({ hud, fx })` is a visit's stations: `nodes` for the scene's root, `blocks`
-// for its floor, `spots` to stand at and press, `picks` to tap, `update(dt)`, `reset()` and `dispose()`.
+// bays 8.4 m across and 15.2 m deep, their last 1.6 m under the deck; the middle ones 10 m by 9.2 m. Its console
+// stands at its front with an operator's mat before it, just inside the aisle's line, and whatever is on wheels has
+// its place marked. `build()` makes every bay's meshes once a page, and throws if a bay stands anything in one of the
+// floor's marked aisles; `create({ hud, steam, sound })` is a visit's stations: `nodes` for the scene's root (`floors`
+// the ones that are paint on the floor), `blocks` for its floor, `spots` to stand at and press, `picks` to tap,
+// `update(dt)` and `reset()`.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -41,12 +44,12 @@
   const bar = (s, y, share, color = UI.orange, hgt = 0.05) => { const { g, W, H } = s; g.fillStyle = UI.faint; g.fillRect(W * 0.05, H * y, W * 0.9, H * hgt); g.fillStyle = color; g.fillRect(W * 0.05, H * y, W * 0.9 * Math.max(0, Math.min(1, share)), H * hgt); };
 
   // The console every station has, and the things most bays keep about them.
-  const consoleAt = (B, x, z) => { const P = piece(B, x, z, 0); K.console(P); P.block(0.3, 0.28, 1.5); return P; };
+  const consoleAt = (B, x, z) => { const P = piece(B, x, z, 0); K.console(P); K.mat(P, 0, 0.66); P.block(0.3, 0.28, 1.5); return P; };
   const dress = (B, F, seed) => {
     const rand = math.mulberry32(seed);
     for (const sx of [-1, 1]) { const P = piece(B, sx * (F.hw - 0.5), -F.hd + (F.hd > 6 ? 2.3 : 0.6), 0); K.drop(P); P.block(0.2, 0.2, 4); }
     const P = piece(B, (rand() < 0.5 ? -1 : 1) * (F.hw - 0.9), F.hd - 2.2, 0);
-    K.drum(P, 0, 0, INK.yellow); K.drum(P, 0.56, 0.1, INK.blue); P.block(0.6, 0.35, 1, 0.28, 0);
+    K.drum(P, 0, 0, INK.yellow); K.drum(P, 0.56, 0.1, INK.blue); K.park(P, 0.66, 0.42, 0.28, 0.05); P.block(0.6, 0.35, 1, 0.28, 0);
   };
 
   // ---- 01 Bring your own entropy: a glove box to roll dice in, and the count of what was rolled -------------------
@@ -264,7 +267,7 @@
     K.pipe(bench, [[-1.24, 1.3, 0.1], [-0.56, 1.3, 0.1]], 0.02, TONE.gas);
     K.tubes(bench, 1.5, 0.12, 0.93, 10); K.balance(bench, 1.95, -0.05);
     A.wall = display(B, 0, -F.hd + 0.7, 3.5);
-    const cold = piece(B, -F.hw + 0.9, 0.3, 0); K.dewar(cold); K.dewar(cold, { ox: 0.8, oz: 0.3, r: 0.28, h: 0.8 }); cold.block(0.85, 0.5, 1.4, 0.4, 0.1);
+    const cold = piece(B, -F.hw + 0.9, 0.3, 0); K.dewar(cold); K.dewar(cold, { ox: 0.8, oz: 0.3, r: 0.28, h: 0.8 }); K.park(cold, 0.92, 0.58, 0.4, 0.1); cold.block(0.85, 0.5, 1.4, 0.4, 0.1);
     const side = piece(B, F.hw - 0.75, -0.6, -Math.PI / 2); K.bench(side, { w: 2.4 }); side.block(1.2, 0.42, 1.9); K.bottles(side, -0.8, -0.1, 5); K.scope(side, 0.5, 0);
     K.stool(piece(B, 1.0, -0.2), 0, 0);
     A.console = consoleAt(B, 0, 2.7).point(0, 1.28, 0.05, {});
@@ -277,7 +280,7 @@
     const row = (z, xs) => xs.forEach((x, i) => { const P = piece(B, x, z, 0); K.freezer(P, { tone: i % 2 ? TONE.white : TONE.shade }); P.block(0.47, 0.45, 2.2); A.lamps.push(P.point(0.3, 1.9, 0.447, {})); });
     row(-F.hd + 0.6, [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5]);
     row(-1.4, [-1.5, -0.5, 0.5, 1.5]);
-    const cold = piece(B, 3.0, 2.2, 0); K.dewar(cold); K.dewar(cold, { ox: -0.8, oz: 0.2 }); K.dewar(cold, { ox: -0.3, oz: 0.8, r: 0.28, h: 0.8 }); cold.block(0.9, 0.75, 1.5, -0.35, 0.3);
+    const cold = piece(B, 3.0, 2.2, 0); K.dewar(cold); K.dewar(cold, { ox: -0.8, oz: 0.2 }); K.dewar(cold, { ox: -0.3, oz: 0.8, r: 0.28, h: 0.8 }); K.park(cold, 0.98, 0.84, -0.35, 0.3); cold.block(0.9, 0.75, 1.5, -0.35, 0.3);
     const bench = piece(B, -F.hw + 0.75, 1.6, Math.PI / 2); K.bench(bench, { w: 2.8 }); bench.block(1.4, 0.42, 1.9); K.balance(bench, -0.7, 0); K.tubes(bench, 0.1, 0.1, 0.93, 10); K.bottles(bench, 0.8, -0.1, 3);
     const cart = piece(B, 2.6, -3.6, 0.3); K.cart(cart); cart.block(0.5, 0.4, 1.1);
     A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
@@ -348,7 +351,7 @@
     desk.bev(0.5, 0.24, 0.4, TONE.white, 0.5, 0.93, 0, 0.03).box(0.3, 0.01, 0.14, INK.paper, 0.5, 1.0, 0.22);
     K.tubes(desk, 1.2, 0.1);
     const files = piece(B, F.hw - 0.6, 0.6, -Math.PI / 2); K.freezer(files, { tone: TONE.shade, h: 1.6 }); K.freezer(files, { ox: 0.96, tone: TONE.shade, h: 1.6 }); files.block(0.95, 0.46, 1.9, 0.48, 0);
-    const bins = piece(B, 2.8, 3.6, 0); K.drum(bins, 0, 0, INK.red); K.drum(bins, 0.56, 0.1, INK.red); bins.block(0.6, 0.35, 1, 0.28, 0);
+    const bins = piece(B, 2.8, 3.6, 0); K.drum(bins, 0, 0, INK.red); K.drum(bins, 0.56, 0.1, INK.red); K.park(bins, 0.66, 0.42, 0.28, 0.05); bins.block(0.6, 0.35, 1, 0.28, 0);
     K.stool(piece(B, -2.6, 1.4), 0, 0);
     A.console = consoleAt(B, 0, 6.2).point(0, 1.28, 0.05, {});
     dress(B, F, 132);
@@ -363,6 +366,8 @@
       if (!make) continue;
       const F = frameOf(b), B = bag(F.x, F.z, F.turn), A = {};
       make(B, F, A);
+      // Nothing a station builds stands in one of the floor's marked aisles.
+      for (const k of B.blocks) for (const a of CM.AISLES) if (k[0] < a[1] - 1e-6 && k[1] > a[0] + 1e-6 && k[2] < a[3] - 1e-6 && k[3] > a[2] + 1e-6) throw new Error(`cleanroom-stations: ${b.id} stands something in an aisle`);
       out[b.id] = { ...close(B), A, F };
     }
     return out;
@@ -398,7 +403,7 @@
 
   /** A visit's stations. */
   const create = ({ hud, steam = null, sound = null }) => {
-    const made = build(), nodes = [], blocks = [], spots = [], picks = [], screens = [], ticks = [], resets = [], peeks = {};
+    const made = build(), nodes = [], floors = [], blocks = [], spots = [], picks = [], screens = [], ticks = [], resets = [], peeks = {};
     const node = (geometry, at, turnBy = 0, tilt = 0) => { const n = createNode({ geometry, position: { x: at.x, y: at.y, z: at.z }, rotation: { x: tilt, y: at.turn + turnBy, z: 0 }, sightHidden: true }); nodes.push(n); return n; };
     // A station's screen: painted when `dirty`, one screen a frame.
     const show = (id, at, w, h, px, paint, tilt = 0) => { const s = screen(w, h, px); s.paint = paint; s.dirty = true; s.node = node(s.geo, at, 0, tilt); picks.push({ node: s.node, id, radius: Math.max(w, h) * 0.6 }); screens.push(s); return s; };
@@ -406,7 +411,7 @@
     const spot = (id, at, reach, label, tip, press) => spots.push({ id, x: at.x, z: at.z, reach, label, tip, press });
     for (const id in made) {
       const m = made[id];
-      for (const key of ["body", "glow", "liquid", "glass"]) if (m[key]) nodes.push(createNode({ geometry: m[key], sightHidden: key !== "body" }));
+      for (const key of ["body", "glow", "liquid", "glass", "floor"]) if (m[key]) { const n = createNode({ geometry: m[key], sightHidden: key !== "body" }); nodes.push(n); if (key === "floor") floors.push(n); }
       for (const b of m.blocks) blocks.push(b);
     }
     const front = (at, out = 0.85) => ({ x: at.x + Math.sin(at.turn) * out, z: at.z + Math.cos(at.turn) * out });
@@ -828,7 +833,7 @@
     const liveGeometry = (set) => { for (const key of ["green", "red", "amber", "off"]) set.add(LAMP(key)); for (const key of ["off", "receive", "change"]) set.add(CAP(key)); for (const key of ["off", "on"]) set.add(TOTE(key)); };
     // What each station's demonstration stands at, for a check.
     const state = () => { const out = {}; for (const id in peeks) out[id] = peeks[id](); return out; };
-    return { nodes, blocks, spots, picks, near, update, reset, state, liveGeometry, furnished: Object.keys(made), grindAt, get grind() { return grindOf ? grindOf() : 0; } };
+    return { nodes, floors, blocks, spots, picks, near, update, reset, state, liveGeometry, furnished: Object.keys(made), grindAt, get grind() { return grindOf ? grindOf() : 0; } };
   };
   /** Every station's boxes for the floor: what its equipment keeps walkers off. */
   const blocks = () => { const out = [], made = build(); for (const id in made) for (const b of made[id].blocks) out.push(b); return out; };
