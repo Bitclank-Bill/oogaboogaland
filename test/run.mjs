@@ -53079,6 +53079,27 @@ const pokerChipChecks = (BL) => {
         const heard = calls.slice(told).filter(k => k.kind === "sweep"), paid = ins.reduce((t, v) => t + v, 0);
         if (!tb.dense || heard.length !== 1 || !bets.length || bets.some(k => !k.swept || !k.kept) || tb.value(C.POT) !== paid || tb.busy) sweeps.push([ins, heard.length, bets.filter(k => !k.swept).length, bets.filter(k => !k.kept).length, tb.busy]);
       }
+      // Regression: an award chip its winner's stack has no use for (a 1 that makes 11,999 into 24 of 500) still flies
+      // under its push, and is changed there.
+      const spare = [];
+      for (const [pay, rich] of [[[2, 2, 1], 2], [[2, 1, 2], 1], [[1, 2, 2], 0]]) {
+        const s0 = table([0, 1, 2, 3, 4].map(j => seat("P" + j, j === rich ? 11999 : 600, { roundBet: 1, totalBet: 1 })), { hand: 23, phase: "river" }); reset(s0);
+        const awards = new Array(R.SEATS).fill(0); pay.forEach((v, j) => { awards[j] = v; });
+        const s1 = clone(s0); s1.phase = "showdown"; s1.result = { revealed: true, names: [], awards, pots: [{ amount: 5, winners: [0, 1, 2].sort((a, b) => pay[b] - pay[a] || a - b), refund: false }] };
+        s1.seats.forEach((p, j) => { if (p) { p.stack += awards[j]; p.roundBet = p.totalBet = 0; } }); const told = calls.length; sync(s1);
+        // For each push, the chips lying by the pot as it starts that are well on their way to its seat before it ends.
+        const flown = new Map(), from = new Map();
+        for (let f = 0; f < 600; f++) {
+          now += dt; chips.update(dt); const e = audit(tb, s1); if (e) steps.push(e);
+          for (const v of calls.slice(told).filter(v => v.kind === "push" && now < v.t + v.seconds)) {
+            if (!from.has(v.seat)) { from.set(v.seat, new Set(nodes.map((_, c) => c).filter(c => nodes[c].visible && Math.hypot(at(c)[0] - zones.pot.x, at(c)[1] - zones.pot.z) < 0.25))); flown.set(v.seat, 0); }
+            const q = zones.seats[v.seat].sort, half = Math.hypot(q.x - zones.pot.x, q.z - zones.pot.z) / 2;
+            flown.set(v.seat, Math.max(flown.get(v.seat), [...from.get(v.seat)].filter(c => nodes[c].visible && nodes[c].scale.x > 0.99 && Math.hypot(at(c)[0] - q.x, at(c)[1] - q.z) < half).length));
+          }
+        }
+        if (!tb.dense || [0, 1, 2].some(j => !(flown.get(j) >= 1)) || flown.size !== 3 || tb.busy || s1.seats.some((p, j) => p && tb.value(j) !== p.stack)) spare.push([pay, rich, [...flown], tb.busy]);
+      }
+      out.spare = spare.length === 0; if (!out.spare) out.spareWas = spare;
       out.sweeps = sweeps.length === 0; if (!out.sweeps) out.sweepsWas = sweeps;
       // A split pot and a side pot: a push an award, one after another, each award's chips within its own seconds.
       const pays = (id, s0, board, cards, want) => {
@@ -53111,7 +53132,7 @@ const pokerChipChecks = (BL) => {
       chips.sync(2, n, was, true); was = n; play(3); out.calm = calls.length === 0;
     } catch (error) { out.error = error.stack; } finally { if (real === undefined) delete BL.pokerDeal; else BL.pokerDeal = real; }
     record("poker chips: the dealer is told of each sweep and push as its chips start and for as long as they move (a round's end, a fold win, split and side pots), an all in moves its own chips with its sitter's arms and no others, and nothing differs without a dealer",
-      !out.error && !steps.length && ["allIn", "sweep", "callIn", "fold", "small", "tight", "sweeps", "split", "side", "absent", "calm"].every(k => out[k] === true), JSON.stringify({ ...out, steps: steps.slice(0, 3) }).slice(0, 3000));
+      !out.error && !steps.length && ["allIn", "sweep", "callIn", "fold", "small", "tight", "sweeps", "spare", "split", "side", "absent", "calm"].every(k => out[k] === true), JSON.stringify({ ...out, steps: steps.slice(0, 3) }).slice(0, 3000));
     chips.dispose();
   }
   // Regression: a seat left or refilled during the hand's end's hold (SETTLE_HOLD) ends the hold on the newest
