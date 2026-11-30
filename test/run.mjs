@@ -38486,6 +38486,8 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
 // hand always holds a fold, an all in on the river and a showdown.
 const POKER_LONG_NAMES = ["Maximiliana Wolfgang Worthington", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Bartholomew Fitzgerald-Ashcombes"];
 const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a screen size no core part of the table panel moves or resizes through a whole hand (waiting, the deal, each street, a fold, an all in, showdown, the result, the countdown, a notice, paused, the Emote button, a stopped and a reconnecting connection), so nothing jumps under a player's eye or finger", run: async b => {
+  // Played through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go')?.click()`);
   const T = 3;
   // Table four plays this step's hands alone: its own players finish their hand and stand, and it stops dealing itself.
