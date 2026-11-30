@@ -799,9 +799,15 @@
   const syncTable = i => {
     const t = session.tables[i], view = room.tables[i], s = t.snapshot(i === seatTable && !pendingStand ? HERO : null), was = snapshots[i];
     snapshots[i] = s; view.version = t.version;
+    // How long what this table shows has still to play (`end`, for the hand and as far into its sequence as was last
+    // seen) outlives the visit and a switch to the live tables, so a first look takes it up where it stands.
+    const show = session.show || (session.show = { hand: new Int32Array(TABLE_N).fill(-1), seen: new Int32Array(TABLE_N), end: new Float64Array(TABLE_N) });
+    const seen = s.sequence ? s.sequence.length : 0, at = performance.now() / 1000;
+    const left = show.hand[i] === s.hand && show.seen[i] === seen ? Math.max(0, show.end[i] - at) : -1;
     // The dealer plays the snapshot's deals, burns, folds and result back from its deck (poker-deal.js), with reduced
     // motion too: a card dealt or a hand folded is the game, not a flourish (a first look puts everything in place).
-    view.deal.sync(s, was, !was);
+    view.deal.sync(s, was, !was, left);
+    show.hand[i] = s.hand; show.seen[i] = seen; show.end[i] = at + view.deal.restTime();
     let human = 0;
     for (let j = 0; j < s.seats.length; j++) if (s.seats[j] && !s.seats[j].bot) human = 1;
     humanAt[i] = human;
@@ -1956,7 +1962,7 @@
     BL.net.setPokerVoice(null);
     world.pilot = pilot.player ? pilot.player.traits.name : null;
     unsubscribeAccount(); unsubscribeAccount = null; unsubscribeReactions(); unsubscribeReactions = null; BL.net.setBody(null);
-    for (const t of room.tables) t.agent.dispose();
+    for (const t of room.tables) { t.agent.dispose(); t.deal.dispose(); }
     room.games.dispose(); gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
     market.dispose();market=null;weather=null;
     unlistenBlock(); unlistenBlock = null; blockLight = compactFloor = null;

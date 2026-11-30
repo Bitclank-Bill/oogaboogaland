@@ -52888,6 +52888,81 @@ const pokerDealChecks = (BL) => {
         keptN && s5.result?.revealed && boardSeen === 5 && boardBad === 0 && faceSeen > 0 && faceBad === 0 && d4.ready,
         JSON.stringify({ keptN, revealed: s5.result?.revealed, boardSeen, boardBad, faceSeen, faceBad, ready: d4.ready, seconds: f / 60 }));
     }
+    // Regression (#973 review): a first look, a reconnect or a late viewer takes the table up at its current phase. A hand
+    // is played by a table that saw all of it; whoever looks late must find the same phase and play only what is left.
+    {
+      const back = P.geometry().back, t5 = room.tables[5], t6 = room.tables[6], vet = t5.deal, late = t6.deal;
+      const tail = d => d.events().map(e => e.kind).join(), ends = [K.HOLD, K.COLLECT, K.SHUFFLE].join();
+      const shown = t => ({ board: t.board.map(b => b.visible ? b.geometry : null), hands: t.backs.map(gr => gr.children.map(c => gr.visible && c.visible ? c.geometry : null)) });
+      const game = seats => { const g = R.create(); for (const j of seats) g.join("v" + j, "V" + j, true, j); return g; };
+      const act = (g, pick) => { const st = g.snapshot(), id = st.seats[st.turn].id; pick(g, id, g.snapshot(id).legal); };
+      const call = (g, id, l) => g.act(id, l.check ? "check" : "call"), fold = (g, id) => g.act(id, "fold"), shove = (g, id, l) => l.canRaise ? g.act(id, "raise", l.max) : call(g, id, l);
+      // A showdown's first look with no timing: the public showdown, held, then collected and shuffled, nothing again.
+      const g5 = game([0, 3, 6]); g5.start(); while (g5.playing) act(g5, call);
+      const s5 = g5.snapshot(); late.sync(s5, null, true);
+      const look = shown(t6), tl = late.tally();
+      const held = look.board.every((b, k) => b === P.card(s5.board[k])) && [0, 3, 6].every(j => look.hands[j].every((h, k) => h === P.card(s5.seats[j].cards[k]))) &&
+        tl.total === 52 && tl.felt === 11 && tl.pile === 3 && tail(late) === ends;
+      for (let f = 0; f < 60 * 12 && !late.ready; f++) late.update(1 / 60, false);
+      const won = game([0, 3, 6]); won.start(); while (won.playing) act(won, fold);
+      const sw = won.snapshot(); late.sync(sw, null, true);
+      const hid = shown(t6), th = late.tally(), quiet = tail(late) === ends && hid.hands.flat().every(h => !h || h === back) && th.felt === 2 && th.pile === 4 && th.total === 52;
+      record("poker deal (#955): a first look or a reconnect at a hand's end shows its public showdown while it is held, then its collect and shuffle, and turns no hand over, deals no card and opens no folded hand again",
+        held && late.ready === false && quiet, JSON.stringify({ held, quiet, tl, th, tail: tail(late) }));
+      // An all-in runout in one snapshot, looked at late every tenth of a second, the time left known: the same phase.
+      const g6 = game([1, 4, 7]); let w5 = g6.snapshot(); vet.sync(w5, null, true); g6.start();
+      while (g6.playing) act(g6, shove);
+      const s6 = g6.snapshot(); vet.sync(s6, w5, false);
+      const kinds = new Set(), wrong = []; let looks = 0;
+      for (let f = 0; f < 60 * 40; f++) {
+        const left = vet.restTime();
+        if (f % 6 === 0) {
+          late.sync(s6, null, true, left); late.update(0, false); vet.update(0, false); looks++;
+          const a = vet.events(), b = late.events(), at = vet.tally(), bt = late.tally(), va = shown(t5), vb = shown(t6);
+          if (a.length) kinds.add(a[0].kind);
+          // (a card still in the air where it was all seen has landed here, except one being gathered)
+          const gone = a[0]?.kind === K.COLLECT, cards = va.board.every((c, k) => !c || c === vb.board[k]) && va.hands.every((h, j) => h.every((c, k) => !c || c === vb.hands[j][k])) && vb.board.every((c, k) => !c || va.board[k] === c || at.flying > 0 && !gone);
+          const same = JSON.stringify(a) === JSON.stringify(b) && Math.abs(left - late.restTime()) < 0.02 && bt.total === 52 && cards && (!gone || at.flying === bt.flying && at.deck === bt.deck) &&
+            (a[0]?.kind !== K.SHUFFLE || Math.abs(vet.deck.position.x - late.deck.position.x) + Math.abs(vet.deck.position.y - late.deck.position.y) < 0.02);
+          if (!same) wrong.push({ f, a: a.map(e => e.kind).join(), b: b.map(e => e.kind).join(), left, got: late.restTime(), at, bt, cards });
+        }
+        if (vet.ready) break;
+        vet.update(1 / 60, false);
+      }
+      late.sync(s6, null, true, vet.restTime());
+      const done = late.ready && vet.ready, phases = [K.HOLE, K.BURN, K.BOARD, K.REVEAL, K.HOLD, K.COLLECT, K.SHUFFLE].every(k => kinds.has(k));
+      record("poker deal (#955): a viewer late to an all-in runout, its showdown's hold, its collect or its shuffle starts at the phase the table is in, with what has run out of time in place and never played again",
+        done && phases && looks > 100 && !wrong.length, JSON.stringify({ done, kinds: [...kinds], looks, wrong: wrong.length, first: wrong[0] }));
+      // Two players and a spectator are given the same events, no player's own cards in them.
+      const g7 = game([1, 4]), views = ["v1", "v4", null]; g7.start(); act(g7, call); while (g7.playing) act(g7, call);
+      const seenBy = views.map(v => { late.sync(g7.snapshot(v), null, true, 60); return JSON.stringify(late.events()); });
+      const g8 = game([1, 4]); g8.start();
+      const before = views.map(v => { late.sync(g8.snapshot(v), null, true); const l = shown(t6); return JSON.stringify(late.events()) + late.tally().felt + l.hands.flat().every(h => !h || h === back); });
+      // Snapshots held up: a table given two whole hands at once, over LAG behind, is put at the second's showdown.
+      const g9 = game([0, 2, 5]); let w9 = g9.snapshot(); late.sync(w9, null, true);
+      for (let h = 0; h < 2; h++) { for (const p of g9.snapshot().seats) if (p && p.stack === 0) g9.refill(p.id); g9.start(); while (g9.playing) act(g9, call); const s9 = g9.snapshot(); late.sync(s9, w9, false); w9 = s9; }
+      const over = shown(t6), snapped = tail(late) === ends && late.events().every(e => e.hand === w9.hand) && over.board.every((b, k) => b === P.card(w9.board[k]));
+      record("poker deal (#955): two players and a spectator are shown the same events, and a table whose snapshots came too late is put at the newest hand's current phase instead of playing the expired ones",
+        new Set(seenBy).size === 1 && seenBy[0].length > 2 && new Set(before).size === 1 && before[0] === "[]4true" && snapped, JSON.stringify({ seen: new Set(seenBy).size, before, snapped, tail: tail(late) }));
+      // Rule (#957): the dealer's hand goes with the chips as they move, whatever its cards are doing, and the cards' own
+      // time is none the longer for it.
+      const g10 = game([1, 4, 7]), w10 = g10.snapshot(); late.sync(w10, null, true); g10.start(); late.sync(g10.snapshot(), w10, false); late.update(0.05, false);
+      const perf = globalThis.performance, now1 = perf.now; let clock = now1.call(perf); perf.now = () => clock;
+      let push = Infinity, sweep = Infinity, went = false, over1 = false, time = 0, bad = null;
+      try {
+        S.updateWorld(room.root, null);
+        const base = P.TABLES[6], g = new Float32Array(3), to = { x: -0.3, z: -1.65 }, rest = late.restTime(), n = late.events().length, go = () => { late.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); };
+        went = D.chipGesture(6, "push", 4, base.x + to.x, base.z + to.z, 0.85) && late.restTime() === rest && late.events().length === n && late.action !== 3; go(); went &&= late.action === 3;
+        const from = () => { t6.agent.grip("armR", g); return Math.hypot(g[0] - base.x - to.x, g[2] - base.z - to.z); };
+        for (let f = 1; f < 51; f++) { push = Math.min(push, from()); go(); }
+        go(); over1 = late.action !== 3; time = rest - late.restTime();
+        D.chipGesture(6, "sweep", -1, base.x + to.x, base.z + to.z, 0.85); for (let f = 0; f < 45; f++) { go(); sweep = Math.min(sweep, from()); }
+        bad = [D.chipGesture(99, "push", 0, 0, 0, 1), D.chipGesture(-1, "push", 0, 0, 0, 1), D.chipGesture(6, "wave", 0, 0, 0, 1), D.chipGesture(6, "push", 0, 0, 0, 0)];
+        late.dispose(); bad.push(D.chipGesture(6, "push", 4, 0, 0, 1));
+      } finally { perf.now = now1; }
+      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot or a push to a seat, for the chips' own time, over its cards' work and adding nothing to it, and does nothing at a table with no deal",
+        went && over1 && push < 0.08 && sweep < 0.08 && Math.abs(time - 52 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ went, over1, push, sweep, time, bad }));
+    }
     // The dealer at full size leans over its rail, its belly clear of the rail's outer edge and its feet on the floor, the
     // deck in its left hand wholly over its zone of the felt, the fist under the deck's near edge, and the right fist
     // resting on the rail (the new body's clock run by hand, so its arms settle as they do over a second of frames).
