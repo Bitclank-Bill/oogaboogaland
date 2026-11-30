@@ -5486,8 +5486,9 @@ const cloudHopperFailureChecks = async engine => {
   let ghostPlayed = null, ghostTime = -1, ghostBegins = 0, ghostFinishes = 0, ghostHidden = true;
   let ghostUsername = "", shownScores = [], shownLatest = null;
   let ghostPosition = null, ghostHeading = 0, platformRadius = 0;
-  let viewFrames = 0, islandFramed = false, frameReleased = false;
-  let audioStage = "", audioTicks = 0, audioStops = 0, audioDisposed = false;
+  let viewFrames = 0, islandFramed = false, frameReleased = false, pilotFrame = null, ghostSamples = 0, ghostUnseen = 0;
+  const settleHooks = [];
+  let audioStage = "", audioTicks = 0, audioStops = 0, audioDisposed = false, featherSounds = 0, liftGusts = 0;
   let audioLevel = 0, audioFade = 0, audioUnlocks = 0, inputResets = 0, audioSong = -1;
   const storage = new Map(), guideKey = "ooga-cloud-hopper-guide-v1", visibilityListeners = new Set();
   const noop = () => {};
@@ -5526,7 +5527,7 @@ const cloudHopperFailureChecks = async engine => {
     },
     releaseFrame() { frameReleased = true; },
     setActive(on) { active = on; if (!on && actor.jet) actor.jet.thrust = false; },
-    syncHeadVisibility(cave) { if (cave === actor) headChecks++; },
+    syncHeadVisibility(cave) { if (cave === actor) headChecks++; }, setViewFrame(m) { pilotFrame = m; }, onSettle(fn) { settleHooks.push(fn); },
     transformView(matrix) {
       for (const p of [camera.position, camera.target]) {
         const x = p.x, y = p.y, z = p.z;
@@ -5541,16 +5542,19 @@ const cloudHopperFailureChecks = async engine => {
     cloudHopperSky: { create: () => ({ build: () => 0, update: noop, clear: noop, dispose: noop, flash: 0 }) },
     cloudHopperTornado: { SPOTS: [0.5], create: () => ({ start: noop, update: noop, clear: noop, axisAt: noop, radiusAt: () => 0, dispose: noop, liveGeometry: noop, active: false, down: false, strength: 0, forming: 0, flash: 0 }) },
     cloudHopperGust: { WARN: 2.5, create: () => ({ start: noop, update: noop, clear: noop, dispose: noop, liveGeometry: noop, state: "calm", active: false, strength: 0, warning: 0, pushX: 0, pushZ: 0 }) },
-    cloudHopperModels: { cloud(radius) { platformRadius ||= radius; return S.createNode(); }, cloudMesh: () => null, boostSurface: () => S.createNode(), updateBoostSurface: noop,
+    cloudHopperModels: { cloud(radius, _rz, _depth, _kind, yaw = 0) { platformRadius ||= radius; const node = S.createNode(); node.position.x = 0.3; node.position.z = -0.2; node.rotation.y = yaw; return node; },
+      cloudMesh: () => null, boostSurface: (cloud, _body, under) => Object.assign(S.createNode(), { arrowsOf: cloud, under: !!under, geometry: under ? {} : null }), updateBoostSurface: noop,
+      relight: noop, alternates(node, each) { each(node.day ||= {}); each(node.night ||= {}); }, sparkle: () => null, wornGoggles: () => S.createNode(),
       bounceMarker: () => S.createNode(), updateBounceMarker: noop, pickup: () => S.createNode(), updateJetpackPickup: noop,
       rope: () => null, hookHead: () => null, leaf: () => null, cabinet: () => S.createNode(), updateCabinet: noop },
     cloudHopperAudio: { create: () => ({ unlock() { audioUnlocks++; }, song(index) { audioSong = index; }, jump: noop, fade: noop, warn: noop, jet: noop,
-      power: noop, xrayEnding: noop, updraft: noop, hookThrow: noop, hookHit: noop, hookRelease: noop, hookLost: noop, thunder: noop, rain: noop, tornado: noop, tornadoForm: noop, gust: noop, gustWarn: noop,
+      power: noop, xrayEnding: noop, updraft() { featherSounds++; }, liftGust() { liftGusts++; }, hookThrow: noop, hookHit: noop, hookRelease: noop, hookLost: noop, thunder: noop, rain: noop, tornado: noop, tornadoForm: noop, gust: noop, gustWarn: noop, turnOver: noop, turned: noop, warp: noop,
       stage(name) { audioStage = name; }, tick() { audioTicks++; },
       level(value, seconds = 0.12) { audioLevel = value; audioFade = seconds; },
       stop() { audioStage = ""; audioLevel = 0; audioStops++; }, dispose() { audioDisposed = true; } }) },
     cloudHopperGhost: { create: () => ({
-      begin(cave, username) { if (cave === actor) { ghostBegins++; ghostUsername = username; } }, record: noop,
+      begin(cave, username) { if (cave === actor) { ghostBegins++; ghostUsername = username; } },
+      record(_time, cave) { if (cave === actor) { ghostSamples++; if (!cave.root.visible) ghostUnseen++; } },
       finish(duration, cave) { return cave === actor ? { duration, username: ghostUsername, marker: ++ghostFinishes, count: 2, samples: new Float32Array(2) } : null; },
       play(recording, position, heading) {
         ghostPlayed = recording; ghostHidden = !recording; if (recording) ghostTime = 0;
@@ -5597,7 +5601,7 @@ const cloudHopperFailureChecks = async engine => {
   const beforeDockOffTicks = audioTicks, beforeDockOffStops = audioStops;
   actor.root.position.x = dock.position.x; tick(0);
   const dockEdgeMusic = audioStage === "" && audioLevel === 0 && audioTicks === beforeDockOffTicks && audioStops === beforeDockOffStops + 1;
-  // Regression: saves accepted levels 5–8 although only four dock songs exist.
+  // Regression: saves accepted levels 5–8 although only four dock songs existed; now levels 6–8 have none.
   // Load real saves, then walk onto the dock through the controller's music path.
   let savedCloud = null;
   const saveContext = { window: {}, URLSearchParams, location: { search: "" },
@@ -5606,11 +5610,11 @@ const cloudHopperFailureChecks = async engine => {
     runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), saveContext);
   const savedLevels = [];
   for (const [last, unlocked, expectedLast, expectedUnlocked] of [
-    [0, 1, 0, 1], [1, 1, 1, 1], [2, 2, 2, 2], [3, 3, 3, 3], [4, 4, 4, 4],
-    [5, 5, 4, 4], [6, 6, 4, 4], [7, 7, 4, 4], [8, 8, 4, 4],
+    [0, 1, 0, 1], [1, 1, 1, 1], [2, 2, 2, 2], [3, 3, 3, 3], [4, 4, 4, 4], [5, 5, 5, 5],
+    [6, 6, 5, 5], [7, 7, 5, 5], [8, 8, 5, 5],
     [99, 40, 0, 1], [-1, -1, 0, 1], [1.5, 1.5, 0, 1], ["5", "5", 0, 1]
   ]) {
-    savedCloud = { last, unlocked, players: [{ login: "record-holder", best: [60000, 61000, 62000, 63000, 64000] }] };
+    savedCloud = { last, unlocked, players: [{ login: "record-holder", best: [0, 0, 0, 0, 0, 0, 0, 67000] }] };
     const loaded = saveContext.window.BL.game.create().state.cloudHopper;
     cloudSave.last = loaded.last; cloudSave.unlocked = loaded.unlocked;
     actor.root.position.x = dock.position.x + 2; tick(0);
@@ -5621,6 +5625,13 @@ const cloudHopperFailureChecks = async engine => {
     actor.root.position.x = dock.position.x; tick(0);
   }
   record("Cloud Hopper saves: unavailable levels clamp to the playable range before dock music, preserving personal bests", savedLevels.every(row => row.valid), JSON.stringify(savedLevels));
+  // A save from before Level 5 that finished Level 4, its last level then, opens Level 5; one that has not stays.
+  const opensNext = [[4, [1, 2, 3, 4000], 5], [4, [1, 2, 3, 0], 4], [3, [0, 0, 5000], 4], [5, [1, 2, 3, 4, 5], 5]].map(([unlocked, best, expected]) => {
+    savedCloud = { last: 1, unlocked, players: [{ login: "", best: [0] }, { login: "record-holder", best }] };
+    const loaded = saveContext.window.BL.game.create().state.cloudHopper;
+    return loaded.unlocked === expected && JSON.stringify(loaded.players) === JSON.stringify(savedCloud.players);
+  });
+  record("Cloud Hopper saves: a finished highest open level opens the next, bests untouched", opensNext.every(Boolean), JSON.stringify(opensNext));
   cloudSave.last = 1; cloudSave.unlocked = 2;
   Object.assign(actor.root.position, hopper.platform.position); actor.root.position.y += actor.baseY;
   tick(0);
@@ -5785,11 +5796,12 @@ const cloudHopperFailureChecks = async engine => {
       }
     }
   }
-  // Each level's route is the spec's: D, 21% under the old 430.5 m, then 1.42 D, 2.0164 D and 2.863288 D,
-  // measured from its start to its final cloud; each fits the cloud cap and keeps the same promises.
-  const { LEVELS } = BL.cloudHopperLevels, spec = [1, 1.42, 2.0164, 2.863288].map(k => 430.5 * 0.79 * k);
-  let levelRoutes = LEVELS.length === 4;
+  // Each level's route is the spec's: D, 21% under the old 430.5 m, then 1.42 D, 2.0164 D, 2.863288 D and
+  // 4.06586896 D, measured from its start to its final cloud; each fits the cloud cap and keeps the same promises.
+  const { LEVELS } = BL.cloudHopperLevels, spec = [1, 1.42, 2.0164, 2.863288, 4.06586896].map(k => 430.5 * 0.79 * k);
+  let levelRoutes = LEVELS.length === 5;
   for (const level of LEVELS) {
+    // (A level's start stands its route out from its final landing, which a set last jump puts further off the coast.)
     const radius = 42 + level.route, options = { start: { x: radius, y: 20 + level.slope * level.route, z: 0 },
       finish: { x: 0, y: 2, z: 0 }, mainlandRadius: 30, seed: level.id, layout: level.layout, timing: level.timing };
     const course = BL.cloudHopperCourse.create(options), main = course.clouds.filter(c => c.main), last = main[main.length - 1];
@@ -5799,8 +5811,9 @@ const cloudHopperFailureChecks = async engine => {
     levelRoutes &&= Math.abs(radius - Math.hypot(last.baseX, last.baseZ) - spec[level.id - 1]) < 0.5
       && course.clouds.length <= BL.cloudHopperCourse.MAX_CLOUDS;
     firmEnds &&= [0, 1, main.length - 2, main.length - 1].every(k => main[k].life === PERMANENT);
-    const ends = [0, 1, main.length - 2, main.length - 1].map(k => main[k]), white = course.clouds.filter(c => c.kind === "normal" && !ends.includes(c));
-    whiteOnly &&= course.clouds.every(c => c.kind === "normal" || c.life === ORDINARY);
+    // A portal and the ground round it (Flipside) never fade and stand apart from the blend.
+    const ends = [0, 1, main.length - 2, main.length - 1].map(k => main[k]), white = course.clouds.filter(c => c.kind === "normal" && !ends.includes(c) && !c.firm);
+    whiteOnly &&= course.clouds.every(c => c.kind === "normal" || c.kind === "portal" || c.life === ORDINARY);
     bounceFromTwo &&= course.clouds.some(c => c.kind === "bounce") === level.id > 1;
     blended &&= Math.abs(white.filter(c => c.life === PERMANENT).length / white.length - course.timing.permanent) <= 0.05;
     for (const c of course.clouds) {
@@ -6136,6 +6149,941 @@ const cloudHopperFailureChecks = async engine => {
     leavingMusic, leftMusic, reentryMusic, gradualAscent, audioDisposed };
   record("Cloud Hopper music: the dock fades a light bed, the full climb gradually raises it, results and replay retain it, and leaving the dock or scene stops it",
     Object.values(musicRows).every(Boolean), JSON.stringify(musicRows));
+  // Flipside's course is one path that never depends on a flip or a portal: its clouds are the very same with or
+  // without them, a flip is only a place along the way, and every cloud that shows can be landed on at any time. Its
+  // two flips sit at places seeded with the course, clear of its ends and apart. Its two portal clouds are gold, far
+  // faster than any other cloud and on a far shorter clock, no check counts on them, and each throws a rider to a
+  // landing about 50 m on that stands. Levels 1 to 4 have neither.
+  {
+    const C = BL.cloudHopperCourse, five = LEVELS[4], radius = 42 + five.route;
+    const make = (seed, layout = five.layout) => C.create({ start: { x: radius, y: 20 + five.slope * five.route, z: 0 }, finish: { x: 0, y: 2, z: 0 }, mainlandRadius: 30, seed, layout, timing: five.timing });
+    const base = (course) => JSON.stringify([course.clouds.filter(c => c.kind !== "portal").map(c => [c.baseX, c.y, c.baseZ, c.rx, c.rz, c.kind, c.life, c.t0, c.slotSeconds, c.yaw, c.moveRange, c.moveSpeed]),
+      course.pickups.filter(p => p.kind !== "hook").map(p => [p.kind, p.cloud.baseX, p.cloud.y])]);
+    const rows = { noneBefore: LEVELS.slice(0, 4).every(l => !(l.layout.flips?.length) && !l.layout.portals), onePath: true, placed: true, seeded: true, due: true, landable: true,
+      portals: true, fast: true, brief: true, uncounted: true, always: true, warps: true, safe: true, fair: true, unlearnable: false, lastJump: false };
+    // No two attempts turn at the same place: an attempt's course seed is drawn afresh, and under 150 seeds the one
+    // place is 150 different ones, spread over nearly the whole of its stretch round the halfway mark (no place can
+    // be learned), always inside it, and the same again from the same seed.
+    { const firsts = new Set(), span = [1, 0], window = five.layout.flips[0];
+      let inside = true, same = true;
+      for (let seed = 1; seed <= 150; seed++) {
+        const flips = make(seed * 2654435761 >>> 0).flips, share = (radius - flips[0].line) / five.route;
+        firsts.add(flips[0].line); span[0] = Math.min(span[0], share); span[1] = Math.max(span[1], share);
+        inside &&= flips.length === 1 && share >= window[0] - 1e-9 && share <= window[1] + 1e-9;
+        if (seed <= 20) same &&= make(seed * 2654435761 >>> 0).flips[0].line === flips[0].line;
+      }
+      rows.unlearnable = firsts.size === 150 && inside && same && span[1] - span[0] > 0.95 * (window[1] - window[0])
+        && five.layout.flips.length === 1 && window[0] === 0.4 && window[1] === 0.6;
+    }
+    // The last jump is one plain jump, as on Levels 1 to 4. Under twelve seeds the final landing never fades and is
+    // plain, and from its shoreward edge to the coast is a jump a rider makes at a walk with no air jump with 5 m and
+    // more to spare, and at a run twice over; every level's is.
+    { const g = 9.8, dt = 1 / 60;
+      // How far one jump off the edge carries at `speed` before the feet are under the coast, `fall` under it.
+      const carry = (fall, speed) => { let y = fall, vy = 4.8, x = 0; for (let f = 0; f < 4000; f++) { vy -= g * dt; if (y + vy * dt < 0) return x; y += vy * dt; x += speed * dt; } return x; };
+      let ok = true;
+      for (const level of LEVELS) for (let seed = 1; seed <= (level.id === 5 ? 12 : 2); seed++) {
+        const course = C.create({ start: { x: 42 + level.route, y: 20 + level.slope * level.route, z: 0 }, finish: { x: 0, y: 2, z: 0 }, mainlandRadius: 30, seed: seed * 7919, layout: level.layout, timing: level.timing });
+        const last = course.landings.at(-1), edge = Math.hypot((last.rx + 0.3) * last.cosYaw, (last.rz + 0.3) * last.sinYaw), gap = Math.hypot(last.baseX, last.baseZ) - edge - 30;
+        ok &&= last.life === PERMANENT && last.kind === "normal" && last.main && gap > 0 && gap < 12 && last.y - 2 === 18
+          && carry(18, 7.75) >= gap + 5 && carry(18, 11.625) >= 2 * gap && carry(18 - 5.25, 7.75) >= gap + 5;
+      }
+      rows.lastJump = ok && !("lastGap" in five.layout) && !("landHook" in five.layout);
+    }
+    const places = new Set();
+    for (const seed of [5, 11, 23, 99, 1234]) {
+      const course = make(seed), plain = make(seed, { ...five.layout, flips: [], portals: 0 }), order = course.landings, out = (x, z) => radius - x;
+      // The same clouds, kinds, lives and pickups whether or not the world ever turns or a portal stands, but for the
+      // hooks, which are laid round them: three, the first two before the flip and the third after it, each 40 m and
+      // more from its place, on a plain landing off every portal's jump and the landings up to the one it throws to,
+      // and listed for the tornadoes to keep clear.
+      const hooks = course.pickups.filter(e => e.kind === "hook"), at = hooks.map(e => order.indexOf(e.cloud));
+      rows.hooks = (rows.hooks ?? true) && hooks.length === 3 && five.layout.hook === 3 && course.keepClear.length === 3 && course.keepClear.every((e, k) => e === hooks[k])
+        && hooks.every((e, k) => e.cloud.main && e.cloud.kind === "normal" && (out(e.cloud.baseX, e.cloud.baseZ) < radius - course.flips[0].line) === (k < 2)
+          && Math.abs(radius - out(e.cloud.baseX, e.cloud.baseZ) - course.flips[0].line) >= 40)
+        && course.portals.every(q => at.every(i => i < q.gap - 1 || i > order.indexOf(q.to))) && plain.pickups.filter(e => e.kind === "hook").length === 3;
+      rows.onePath &&= base(course) === base(plain) && plain.flips.length === 0 && plain.portals.length === 0
+        && base(make(seed, { ...five.layout, flips: [[0.3, 0.3], [0.5, 0.5], [0.7, 0.7]] })) === base(plain) && course.clouds.length <= C.MAX_CLOUDS;
+      // The one flip in its stretch round the halfway mark, clear of the start and the finish.
+      const way = course.flips.map(f => (radius - f.line) / five.route);
+      rows.placed &&= course.flips.length === 1 && way.every((share, k) => share >= five.layout.flips[k][0] - 1e-9 && share <= five.layout.flips[k][1] + 1e-9);
+      const again = make(seed);
+      rows.seeded &&= course.flips.every((f, k) => again.flips[k].line === f.line) && course.portals.every((q, k) => again.portals[k].baseX === q.baseX && again.portals[k].seed === q.seed);
+      places.add(way.map(share => share.toFixed(3)).join("/"));
+      // The world turns as a rider reaches the place and not before, and never again once it has.
+      const [first] = course.flips;
+      rows.due &&= !course.due(order[0].x, order[0].z, 0) && !course.due(first.line + 1, 0, 0) && course.due(first.line - 1, 0, 0) && !course.due(first.line - 1, 0, 1)
+        && !course.due(0, 0, 1);
+      // The portals: gold clouds over the jump between two landings, no main landing, special or pickup of the
+      // course's, far faster than every other cloud and on a clock far shorter than any fading cloud's.
+      const others = course.clouds.filter(c => c.kind !== "portal");
+      rows.portals &&= course.portals.length === 2 && course.portals.every(q => q.kind === "portal" && !q.main && q.life === ORDINARY && !course.pickups.some(p => p.cloud === q)
+        && order.some((c, i) => order[i + 1] && Math.abs(q.baseX - (c.baseX + order[i + 1].baseX) / 2) < 1e-9 && q.y > c.y && i >= 3 && i <= order.length - 9))
+        && course.portals[0].baseX > course.portals[1].baseX + C.WARP;
+      rows.fast &&= course.portals.every(q => q.moveSpeed > 2 * Math.max(...others.map(c => c.moveSpeed)));
+      rows.brief &&= course.portals.every(q => q.slotSeconds < Math.min(...others.filter(c => c.life === ORDINARY).map(c => c.slotSeconds)) && q.slotSeconds >= C.PORTAL.cycle[0]);
+      rows.uncounted &&= course.portals.every(q => course.clouds.every(c => !course.linked(c.index, q.index) && !course.linked(q.index, c.index)));
+      // At any time through a run every cloud that shows holds a rider on its top but a portal, which holds none
+      // (it is touched, never stood on), and a portal's throw is always to its one landing: a white main landing that
+      // never fades, 38 to 66 m on, solid all through and never one of the last two. No tornado is brewed within 90 m
+      // along the course of the portal, that landing or the way between (`calm`).
+      course.update(1); course.start();
+      const own = course.portals.map(q => course.warpTo(q));
+      let thrown = 0;
+      for (let t = 0.5; t < 400; t += 2.3) {
+        course.update(2.3, t);
+        rows.landable &&= course.clouds.every(c => c.active === (c.opacity > 0) && (!c.active || (c.kind === "portal"
+          ? course.supportAt(c.x, c.z, c.top, 0.1) < c.top && course.contactAt(c.x, c.z, c.top) !== c : course.supportAt(c.x, c.z, c.top, 0.1) >= c.top)));
+        course.portals.forEach((q, k) => {
+          const to = course.warpTo(q), on = to ? q.baseX - to.baseX : 0;
+          rows.always &&= !!to && to === own[k] && to === q.to;
+          if (!to) return;
+          thrown++;
+          rows.warps &&= to.main && to.kind === "normal" && to.life === PERMANENT && to.active && to.phase === C.SOLID && on >= 38 && on <= 66
+            && to !== order[order.length - 1] && to !== order[order.length - 2];
+          rows.safe &&= course.calm[k][0] === Math.hypot(to.baseX, to.baseZ) - C.CALM && course.calm[k][1] === Math.hypot(q.baseX, q.baseZ) + C.CALM && C.CALM === 90;
+        });
+      }
+      rows.warps &&= thrown > 100 && course.calm.length === 2;
+      // Both portals taken still leaves a run over 25% longer than Level 4's route, and none under 50%.
+      rows.fair &&= (five.route - 2 * 66) / LEVELS[3].route > 1.25 && five.route / LEVELS[3].route < 1.5;
+      rows.noneBefore &&= LEVELS.slice(0, 4).map(l => C.create({ start: { x: 42 + l.route, y: 20 + l.slope * l.route, z: 0 }, finish: { x: 0, y: 2, z: 0 }, mainlandRadius: 30, seed, layout: l.layout, timing: l.timing })).every(c => c.calm.length === 0 && c.keepClear.length === 0);
+    }
+    rows.seeded &&= places.size > 3;
+    // Under many more seeds a portal always has a white landing that never fades to throw a rider to.
+    for (let seed = 300; seed < 340; seed++) {
+      const course = make(seed); course.update(1);
+      rows.always &&= course.portals.length === 2 && course.portals.every((q) => { const to = course.warpTo(q); return !!to && to.kind === "normal"; })
+        && course.portals.every(q => course.landings.some(c => c.life === C.PERMANENT && c.kind === "normal" && q.baseX - c.baseX >= 38 && q.baseX - c.baseX <= 66));
+    }
+    record("Cloud Hopper Flipside course: one path whose clouds are the same with or without its flip and portals, every showing cloud but a portal landable at any time; one flip at a place seeded with the course, between 40% and 60% of the way down, which under 150 seeds is 150 different places spread over nearly the whole of that stretch, so none can be learned; its last jump is one plain jump as every level's is (the final landing permanent and plain, its edge a jump a rider makes at a walk with no air jump with 5 m and more to spare); two gold portal clouds, faster and briefer than any other cloud, counted on by no check and holding no rider, each with its own white landing that never fades about 50 m on to throw to, the same all through a run, and a calm stretch 90 m either side of its throw that no tornado is brewed in; three grappling hooks, the only pickups laid round the flip and the portals, one early and one before the flip and one after it, 40 m and more from its place, never on a portal's throw, which the tornadoes keep clear of; Levels 1 to 4 have none of these, nor any calm stretch",
+      Object.values(rows).every(Boolean), JSON.stringify({ ...rows, places: [...places] }));
+  }
+  // Flipside's runs. A rider goes down the whole course landing by landing to the pile under several seeds, taking
+  // neither portal, the first, the second or both: the world turns over twice by itself, wherever its places fall,
+  // each time lowering the rider under the clouds as the view starts to roll (its speed over the course and the
+  // controls held kept all through, its height its own again within a second) and letting it go with a jetpack and
+  // fuel to climb back to the same course; every landing that shows holds it, upright or turned over; a portal throws
+  // it on with its speed and controls kept; and the run ends won with the world upright. One run also checks the
+  // checkpoint, that nothing turns during a climb or a warp or on a rider fallen far under the course, that leaving
+  // part way restores the rider, the view and the clouds, that every cloud rolls over with the world where it is
+  // (its underside up at the height its top had, so the rider lands and stands on that),
+  // and that each mechanic shows and works turned over as it does upright.
+  {
+    runInNewContext(controllerSource, context);
+    cloudSave.unlocked = 5;
+    const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+    const unit = (v) => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
+    const basis = () => { const f = unit({ x: camera.target.x - camera.position.x, y: camera.target.y - camera.position.y, z: camera.target.z - camera.position.z });
+      const r = unit(cross(f, camera.up || { x: 0, y: 1, z: 0 })); return { eye: { ...camera.position }, f, r, u: cross(r, f) }; };
+    const inView = (view, x, y, z) => { const d = { x: x - view.eye.x, y: y - view.eye.y, z: z - view.eye.z };
+      return [d.x * view.r.x + d.y * view.r.y + d.z * view.r.z, d.x * view.u.x + d.y * view.u.y + d.z * view.u.z, d.x * view.f.x + d.y * view.f.y + d.z * view.f.z]; };
+    let drawn = null, truth = null, aimed = null;
+    // The renderer casts the crosshair through the view it last drew, as the real one does.
+    // What the run hands the renderer to ready ahead of a warp or a flip.
+    const prepared = new Set();
+    const renderer = { size: { width: 800, height: 600 }, project: () => null, prepareGeometry(geometry) { prepared.add(geometry); return true; },
+      ray(px, py, cam, out) { out.ox = cam.position.x; out.oy = cam.position.y; out.oz = cam.position.z; out.dx = drawn.f.x; out.dy = drawn.f.y; out.dz = drawn.f.z; return out; } };
+    let flipper = BL.cloudHopper.create({ ...hopperOptions, renderer });
+    // One of the island's batches (its road, the pile's shell): to the renderer its matrices are the world's own, so
+    // the root's turn never reaches them by itself. One instance at (5, 2, -3) and an empty slot after it.
+    const islandBatch = S.createNode({ instanceData: new Float32Array(40), instanceCount: 2, instanceVersion: 0 });
+    { const d = islandBatch.instanceData; d[0] = d[5] = d[10] = d[15] = 1; d[12] = 5; d[13] = 2; d[14] = -3; }
+    S.addChild(rootNode, islandBatch);
+    const batchAsLaid = () => { const d = islandBatch.instanceData; return d[0] === 1 && d[5] === 1 && d[10] === 1 && d[12] === 5 && d[13] === 2 && d[14] === -3 && d.subarray(20).every(v => v === 0); };
+    let batchTurned = -1;
+    const turnSeconds = 2.2, up = { x: 0, y: 1, z: 0 };
+    // The view from behind the rider toward a point, as the pilot would set it.
+    const look = (at) => { const p = actor.root.position, d = unit({ x: at.x - p.x, y: 0, z: at.z - p.z });
+      Object.assign(camera.position, { x: p.x - d.x * 6, y: p.y + 3, z: p.z - d.z * 6 }); Object.assign(camera.target, { x: at.x, y: at.top ?? at.y, z: at.z }); };
+    // A frame: the run works in the true view, the pilot sets it, then the roll turns it and the frame is drawn.
+    const step = (dt) => { now += dt * 1000; flipper.preUpdate(dt); flipper.postUpdate(); if (aimed) look(aimed); truth = basis(); flipper.turnView(); drawn = basis(); S.updateWorld(rootNode); };
+    const begin = (seed, id = 5) => { BL.math.randomInt = () => seed; flipper.launch(); callbacks.onSelect(id); callbacks.onStart(); flipper.preUpdate(BL.cloudHopper.LIFT_SECONDS); flipper.postUpdate();
+      if (flipper.phase === "briefing") callbacks.onGuideDone();
+      camera.up = up; actor.jet = null; actor.jetpackOwned = false; actor.jetFuel = 0;
+      actor.hop = 0.1; actor.hopV = 1; actor.root.position.y += 0.1; step(1 / 60); };
+    const onto = (c) => { Object.assign(actor.root.position, { x: c.x, y: c.top + actor.baseY, z: c.z }); actor.hop = actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0; };
+    // The walk takes whatever the course carries, X-ray goggles among it, which sit on the Ooga's face.
+    actor.parts = { face: S.createNode() };
+    const home = actor.root.parent, point = new Float64Array(3);
+    // Its pet, which the crew keeps beside it in the same node as the rider, not on the rider.
+    actor.pet = { node: S.createNode() }; S.addChild(home, actor.pet.node);
+    // What the run's holder draws at a point of the run, and whether it shows where the true view has it (to a
+    // centimetre: the nodes' matrices are single precision).
+    const seen = (x, y, z) => { BL.math.mat4.transformPoint(point, flipper.gameRoot.world, x, y, z); return inView(drawn, point[0], point[1], point[2]); };
+    const same = (points) => points.every(([x, y, z]) => { const a = seen(x, y, z), b = inView(truth, x, y, z); return a.every((v, i) => Math.abs(v - b[i]) < 0.01); });
+    // The clouds turned over with the world. `upright` notes, for each cloud of the course as it is built, its node,
+    // the way the node is turned, and where in the node's own mesh the middle of its top and of its underside are.
+    // A cloud's body shows at `y + lift` whatever its fade (a fading cloud's `top`, what holds a rider, sinks under it).
+    const turnOf = (m) => [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
+    const turnBy = (r, v) => [r[0] * v[0] + r[3] * v[1] + r[6] * v[2], r[1] * v[0] + r[4] * v[1] + r[7] * v[2], r[2] * v[0] + r[5] * v[1] + r[8] * v[2]];
+    const turnBack = (r, v) => [r[0] * v[0] + r[1] * v[1] + r[2] * v[2], r[3] * v[0] + r[4] * v[1] + r[5] * v[2], r[6] * v[0] + r[7] * v[1] + r[8] * v[2]];
+    const routeNodes = () => flipper.gameRoot.children.find(n => n !== flipper.platform && n.children.some(k => k.rest)).children;
+    // A hidden node's matrix is not kept up, so a faded cloud's is worked out with it shown for the moment.
+    const matrices = () => { const nodes = routeNodes().filter(k => k.rest), hidden = nodes.filter(n => !n.visible);
+      for (const n of hidden) n.visible = true;
+      S.updateWorld(rootNode);
+      for (const n of hidden) n.visible = false;
+      return nodes; };
+    const upright = () => { const nodes = matrices();
+      return flipper.course.clouds.map((c, i) => { const n = nodes[i], r = turnOf(n.local), t = n.position;
+        return { c, n, r, top: turnBack(r, [c.x - t.x, c.y + c.lift - t.y, c.z - t.z]), under: turnBack(r, [c.x - t.x, c.y + c.lift - c.depth - t.y, c.z - t.z]) }; }); };
+    // Whether every cloud shows as the world has it, where the course has it. Always: it keeps the world's way up
+    // (its own turn and the scene root's turn back cancel) and its middle stays put. `over` true: its underside's middle
+    // is at its top's height, facing up, and its top's a cloud's depth under. `over` false: as it was built.
+    // `over` null (part way through a roll) checks only the first two.
+    // The run's holder without the turned-over sky's further tilt (round the level axis across the course), which
+    // turns the sky and the run alike and so leaves every cloud as it shows against the run.
+    const untilt = (r) => { const a = flipper.tilt, kx = -flipper.turnAxis.z, kz = flipper.turnAxis.x, c = Math.cos(a), n = Math.sin(a);
+      return [0, 3, 6].flatMap(o => { const x = r[o], y = r[o + 1], z = r[o + 2], along = (kx * x + kz * z) * (1 - c);
+        return [x * c - kz * y * n + kx * along, y * c + (kz * x - kx * z) * n, z * c + kx * y * n + kz * along]; }); };
+    const cloudsShow = (clouds, over) => { matrices(); const holder = untilt(turnOf(flipper.gameRoot.world));
+      return clouds.length === flipper.course.clouds.length && clouds.every(({ c, n, r, top, under }) => {
+        const now = turnOf(n.local), t = n.position, at = (q) => { const v = turnBy(now, q); return [v[0] + t.x, v[1] + t.y, v[2] + t.z]; }, high = c.y + c.lift;
+        const near = (a, x, y, z) => Math.abs(a[0] - x) < 1e-3 && Math.abs(a[1] - y) < 1e-3 && Math.abs(a[2] - z) < 1e-3;
+        const world = [0, 1, 2].flatMap(i => turnBy(holder, now.slice(i * 3, i * 3 + 3)));
+        if (!world.every((v, i) => Math.abs(v - r[i]) < 1e-4) || !near(at(top.map((v, i) => (v + under[i]) / 2)), c.x, high - c.depth / 2, c.z)) return false;
+        if (over === null) return true;
+        return near(at(over ? under : top), c.x, high, c.z) && near(at(over ? top : under), c.x, high - c.depth, c.z)
+          && Math.abs(turnBy(now, [0, 1, 0])[1] - (over ? -1 : 1)) < 1e-5 && !!n.quaternion === over;
+      }); };
+    // A boost cloud's arrows: on its top upright, on its underside turned over, on neither while it rolls (`over` null).
+    const arrowsShow = (over) => { const arrows = routeNodes().filter(n => n.arrowsOf);
+      return arrows.length === 2 * flipper.course.clouds.filter(c => c.kind === "boost").length && arrows.length > 0
+        && arrows.every(n => n.visible === (over !== null && n.under === over && n.arrowsOf.active)); };
+    let built = null;
+    const launched = {};
+    // Each mechanic, from landing `k` of the course: the same checks upright and with the world turned over.
+    const mechanics = (tag, rows, from) => {
+      const course = flipper.course, order = course.landings, C = BL.cloudHopperCourse;
+      // Two plain white landings in a row with nothing on them, so nothing launches the rider or is picked up.
+      const plain = (c) => c && c.kind === "normal" && !course.pickups.some(each => each.cloud === c);
+      const k = order.findIndex((c, i) => i >= from && plain(c) && plain(order[i + 1])), landing = order[k], target = order[k + 1];
+      // At the landing's near edge to the next one, so the crosshair's ray clears the cloud the rider stands on.
+      const edge = () => { onto(landing); const q = actor.root.position, d = unit({ x: target.x - q.x, y: 0, z: target.z - q.z }), r = Math.min(landing.rx, landing.rz) - 0.4; q.x += d.x * r; q.z += d.z * r; };
+      edge(); aimed = target; step(1 / 60); step(1 / 60);
+      const p = { ...actor.root.position }, feet = p.y - actor.baseY, out = {};
+      // Gravity, jumping and landing: the cloud under the rider holds it, and it, the rider and the top of a jump are
+      // drawn where they are, the cloud below the rider on the screen.
+      out.gravity = flipper.supportAt(p.x, p.z, feet, 0.1) === landing.top && same([[landing.x, landing.top, landing.z], [target.x, target.top, target.z], [p.x, p.y, p.z], [p.x, p.y + 3, p.z]])
+        && seen(p.x, p.y + 3, p.z)[1] > seen(landing.x, landing.top, landing.z)[1];
+      // Jetpack thrust: the way it lifts, straight up in the run, is up the screen.
+      out.jetpack = seen(p.x, p.y + 5, p.z)[1] - seen(p.x, p.y, p.z)[1] > 4;
+      // Movement and the view: the pilot is handed the true view, and the rider's right is the screen's right.
+      out.controls = truth.u.y > 0.8 && same([[p.x + truth.r.x * 3, p.y, p.z + truth.r.z * 3]]) && seen(p.x + truth.r.x * 3, p.y, p.z + truth.r.z * 3)[0] - seen(p.x, p.y, p.z)[0] > 2.9;
+      // Gusts and tornadoes: a push across shows across, and a funnel is drawn where its whirl is.
+      out.gust = same([[p.x, p.y, p.z], [p.x + 4, p.y, p.z - 3]]);
+      out.tornado = same([[target.x, target.top + 20, target.z], [target.x + 8, target.top - 40, target.z + 8]]);
+      // Fading and landing checks: every fading cloud's every warning still has a steady cloud in reach.
+      out.fading = course.clouds.filter(c => c.life === C.ORDINARY && c.kind === "normal").every((c) => {
+        for (let slot = 0; course.windowAt(c, slot) <= course.presence(c); slot++) {
+          const at = course.windowAt(c, slot);
+          if (at + course.timing.warn + course.timing.fade >= c.arrival * course.timing.presence[0] && !course.escapes(c.index, at)) return false;
+        }
+        return true;
+      });
+      // The grappling hook: thrown through the crosshair at the next landing it bites that cloud and pulls the rider to it.
+      course.pickups.push({ index: course.pickups.length, kind: "hook", cloud: landing, x: landing.x, y: landing.top + 0.7, z: landing.z, vy: 0, active: true, collected: false, falling: false });
+      onto(landing); step(1 / 60); step(1 / 60);
+      const held = flipper.powers.hook === "hand";
+      edge(); step(1 / 60);
+      flipper.hookAction(true);
+      const aimedAt = flipper.hooked;
+      for (let i = 0; i < 30 && flipper.powers.hook === "out"; i++) step(1 / 60);
+      const bit = flipper.powers.hook === "bit" && flipper.hooked === target;
+      // Its rope runs from the rider's chest to the hook's head, which bites the target's top, and both ends are drawn
+      // where the true view has them.
+      const kids = routeNodes(), rope = kids.find(n => n.geometry === BL.cloudHopperModels.rope()), head = kids.find(n => n !== rope && n.geometry === BL.cloudHopperModels.hookHead());
+      const ropeEnd = rope && [rope.position.x + Math.sin(rope.rotation.y) * Math.cos(rope.rotation.x) * rope.scale.z, rope.position.y - Math.sin(rope.rotation.x) * rope.scale.z,
+        rope.position.z + Math.cos(rope.rotation.y) * Math.cos(rope.rotation.x) * rope.scale.z];
+      const roped = !!(rope && head && rope.visible && head.visible) && Math.hypot(ropeEnd[0] - head.position.x, ropeEnd[1] - head.position.y, ropeEnd[2] - head.position.z) < 0.01
+        && Math.abs(head.position.y - target.top) < 0.6 && Math.hypot(head.position.x - target.x, head.position.z - target.z) < Math.max(target.rx, target.rz) + 0.5
+        && same([[rope.position.x, rope.position.y, rope.position.z], ropeEnd]);
+      step(1 / 60); step(1 / 60);
+      const q = actor.root.position, to = unit({ x: target.x - q.x, y: target.top - (q.y - actor.baseY), z: target.z - q.z }), pull = unit({ x: actor.leap.vx, y: actor.hopV, z: actor.leap.vz });
+      out.hook = held && aimedAt === target && bit && roped && pull.x * to.x + pull.y * to.y + pull.z * to.z > 0.8;
+      flipper.hookAction(false); actor.leap.vx = actor.leap.vz = actor.hopV = 0;
+      for (let i = 0; i < 40 && flipper.powers.hook !== "hand"; i++) step(1 / 60);
+      aimed = null;
+      // The clouds themselves: upright they show as built; turned over, each shows its underside upward at the height
+      // its top had, so that is what the rider lands and stands on, and a boost cloud's arrows are on the side that is up.
+      const over = tag !== "upright";
+      onto(landing); step(1 / 60);
+      out.underside = cloudsShow(built, over) && arrowsShow(over) && flipper.supportAt(landing.x, landing.z, landing.top, 0.1) === landing.top && landing.top === landing.y + landing.lift
+        && actor.root.position.y - actor.baseY === landing.top;
+      // Bounce and boost clouds: a touch launches the rider as hard and the same way whichever way up the world is.
+      for (const kind of ["bounce", "boost"]) {
+        const c = course.clouds.find(each => each.kind === kind && each.active && each.phase === C.SOLID && !course.due(each.x, each.z, flipper.turns));
+        if (!c) { out[kind] = false; continue; }
+        onto(c); step(1 / 60);
+        const speed = Math.hypot(actor.leap.vx, actor.leap.vz), now = { rise: actor.hopV, speed, along: kind === "boost" ? (actor.leap.vx * c.boostX + actor.leap.vz * c.boostZ) / (speed || 1) : 1 };
+        launched[kind] ||= now;
+        const was = launched[kind];
+        out[kind] = now.rise > 3 && (kind === "boost" ? now.speed > 5 && now.along > 0.999 : now.speed === 0) && !flipper.turning && flipper.phase === "running"
+          && Math.abs(now.rise - was.rise) < 1e-9 && Math.abs(now.speed - was.speed) < 1e-9;
+        onto(landing); step(1 / 60);
+      }
+      for (const [name, ok] of Object.entries(out)) rows[`${name} ${tag}`] = ok;
+      return k + 1;
+    };
+    // A whole run: `take` says which portals to touch, `extras` adds the one-off checks.
+    // A frame in which the rider flies (dx, dz) metres a second, as the crew would carry it between the run's updates.
+    const fly = (dx, dz, dt = 1 / 60) => { now += dt * 1000; flipper.preUpdate(dt); actor.root.position.x += dx * dt; actor.root.position.z += dz * dt; flipper.postUpdate(); truth = basis(); flipper.turnView(); drawn = basis(); S.updateWorld(rootNode); };
+    const nodesOf = (node) => 1 + (node.children || []).reduce((n, child) => n + nodesOf(child), 0);
+    // The seconds each roll kept the rider's height from it.
+    const lostFor = [];
+    const run = (seed, take, extras = false) => {
+      prepared.clear();
+      begin(seed);
+      const course = flipper.course, order = course.landings, rows = { began: flipper.level.id === 5 && flipper.phase === "running" }, C = BL.cloudHopperCourse;
+      // Every mesh a warp or a flip shows is with the renderer before the run asks for one: both fills of every
+      // cloud, the jetpack and its flame.
+      rows.warmed = flipper.warmed && prepared.size >= 2 * course.clouds.length + 2 && routeNodes().filter(n => n.under).every(n => prepared.has(n.geometry));
+      // The clouds as built, upright.
+      built = upright();
+      rows.built = cloudsShow(built, false) && routeNodes().filter(n => n.arrowsOf).every(n => n.visible === !n.under);
+      const shape = () => JSON.stringify(course.clouds.map(c => [c.baseX, c.y, c.baseZ, c.kind, c.life, c.t0, c.slotSeconds]));
+      let ready = true;
+      const out = (c) => Math.hypot(c.baseX, c.baseZ), outAt = (p) => Math.hypot(p.x, p.z);
+      let held = true, warps = 0, flips = 0, kept = true, checked = 0;
+      const mechanicsAt = extras ? [-1, -1] : null;
+      for (let i = 0; i < order.length; i++) {
+        const c = order[i];
+        // A portal over the jump from this landing, if it is one to take: wait on the landing until it shows and has
+        // somewhere to throw to, then go into it in the air with some speed and the controls held.
+        const gate = course.portals.findIndex(q => out(q) < out(c) && order[i + 1] && out(q) > out(order[i + 1]));
+        if (gate >= 0 && take.includes(gate)) {
+          const portal = course.portals[gate];
+          for (let wait = 0; wait < 200 && !(portal.active && course.warpTo(portal)); wait++) { onto(c); step(0.25); }
+          const d = unit({ x: order[i + 1].x - c.x, y: 0, z: order[i + 1].z - c.z }), speed = extras ? 30 : 6, resets = inputResets, at = flipper.time;
+          // Flying at the portal, well under a second off: the landing it will throw to is found before the touch.
+          // Turning away drops it, leaving the course and the run's nodes as they were; coming again finds it again.
+          const was = shape(), nodes = nodesOf(flipper.gameRoot);
+          const approach = () => { const a = unit({ x: portal.x - c.x, y: 0, z: portal.z - c.z });
+            Object.assign(actor.root.position, { x: portal.x - a.x * 7, y: portal.top - 0.5 + actor.baseY, z: portal.z - a.z * 7 }); actor.hop = 1; actor.hopV = 0; fly(a.x * 14, a.z * 14); };
+          approach();
+          const found = flipper.readied;
+          ready &&= !!found && !flipper.warping && found.kind === "normal" && found.main;
+          onto(c); step(1 / 60);
+          ready &&= flipper.readied === null && shape() === was && nodesOf(flipper.gameRoot) === nodes;
+          approach();
+          const again = flipper.readied;
+          ready &&= !!again && !flipper.warping;
+          Object.assign(actor.root.position, { x: portal.x, y: portal.top - 0.5 + actor.baseY, z: portal.z }); actor.hop = 1; actor.hopV = 0;
+          actor.leap.vx = d.x * speed; actor.leap.vz = d.z * speed;
+          // The ghost keeps on through the warp, a sample and its clock each frame, the Ooga recorded unseen.
+          const samples = ghostSamples, unseen = ghostUnseen;
+          let frames = 1;
+          step(1 / 60);
+          const went = flipper.warping && !flipper.turning && actor.root.visible === false;
+          let glide = true, last = outAt(actor.root.position), ghostOn = ghostTime === flipper.time;
+          // The view never cuts: the unseen Ooga goes down the course a little each frame, and nothing turns meanwhile.
+          for (let f = 0; f < 40 && flipper.warping; f++) { step(1 / 60); frames++; ghostOn &&= ghostTime === flipper.time; const now = outAt(actor.root.position); glide &&= last - now > -0.5 && last - now < 4 && !flipper.turning; last = now; }
+          rows.ghostWarps = (rows.ghostWarps ?? true) && ghostOn && ghostSamples - samples === frames && ghostUnseen - unseen === frames - 1;
+          const p = actor.root.position, to = order.find(l => Math.hypot(l.x - p.x, l.z - p.z) < Math.max(l.rx, l.rz) + 0.5 && Math.abs(l.top + actor.baseY - p.y) < 0.5), v = Math.hypot(actor.leap.vx, actor.leap.vz);
+          // The warp goes to the landing found as the rider came.
+          ready &&= to === again && flipper.readied === null;
+          const on = to ? out(portal) - out(to) : 0, lands = to && course.supportAt(p.x + actor.leap.vx * 0.18, p.z + actor.leap.vz * 0.18, p.y - actor.baseY, 0.3) === to.top;
+          kept &&= went && glide && !!to && on >= 36 && on <= 68 && actor.root.visible !== false && flipper.phase === "running" && flipper.time > at && inputResets === resets
+            && v > 0.1 && Math.abs(actor.leap.vx / v - d.x) < 1e-6 && Math.abs(actor.leap.vz / v - d.z) < 1e-6 && (extras ? v < speed && v > 5 : Math.abs(v - speed) < 1e-6) && lands && actor.hop > 0;
+          warps++;
+          i = order.indexOf(to) - 1;
+          continue;
+        }
+        const resets = inputResets;
+        onto(c); step(0.3);
+        // Whatever shows holds a rider, whichever way up the world is.
+        // (Not right round a rider falling into the flip, which the clouds let drop.)
+        if (c.active && !flipper.lowering) { checked++; held &&= flipper.supportAt(c.x, c.z, c.top, 0.1) === c.top; }
+        if (flipper.turning) {
+          const p = actor.root.position, before = { ...p };
+          // No pack is lent: whatever the rider holds (a pack picked up on the way, worn or not, or none) stays as it
+          // was, from the roll's start to its end.
+          const packOf = () => [!!actor.jet, actor.jetpackOwned, actor.jetFuel].join(), pack0 = packOf();
+          rows[`flip ${flips + 1}`] = flipper.lowering && !flipper.climbing && actor.root.parent === home;
+          // The rider goes on over the course as the crew moves it, at a run with some speed of its flight's own and
+          // Space held (a rising speed the crew gives it each frame), and falls as the crew lets it: the clouds right
+          // round it hold it no more, and nothing of it (its height, its rising speed, its place, that speed or the
+          // controls held) is the run's.
+          const run = [-9.6, 4.2], own = [1.5, -0.5], rise = 3;
+          let t = 0, steered = true, sunk = true, lost = 0, low = before.y;
+          actor.leap.vx = own[0]; actor.leap.vz = own[1];
+          let ghostFell = true;
+          for (let f = 0; f < 90 && flipper.lowering; f++) {
+            const samples = ghostSamples;
+            actor.hopV = rise; fly(run[0], run[1]); t += 1 / 60; lost = t;
+            // The ghost keeps on through the fall too: a sample each frame and its clock the race's.
+            ghostFell &&= ghostSamples === samples + 1 && ghostTime === flipper.time && flipper.time > 0;
+            steered &&= Math.abs(p.x - (before.x + run[0] * t)) < 1e-9 && Math.abs(p.z - (before.z + run[1] * t)) < 1e-9;
+            // (Only while it falls: the frame the gust catches it, the gust gives it its rising speed.)
+            if (flipper.lowering) sunk &&= actor.hopV === rise && p.y === before.y && flipper.supportAt(p.x, p.z, p.y - actor.baseY, 0.6) === -Infinity && flipper.turning && camera.up !== up;
+            if (flipper.lowering) { steered &&= actor.leap.vx === own[0] && actor.leap.vz === own[1]; low = p.y; }
+          }
+          // Let go under the clouds part way through the roll where the crew has moved it, nothing held let go of (the
+          // roll resets no input), and lifted by the wind.
+          const let_go = { ...p };
+          // Let go, the wind lifts it: up, and on toward the nearest landing ahead at a steady speed, never over 14 m/s.
+          const aim = flipper.liftAim, carry = aim?.t || 1;
+          rows[`carried ${flips + 1}`] = steered && sunk && inputResets === resets && !!aim && actor.hopV > 0 && Math.abs(actor.hopV - aim.vy) < 1e-9
+            && Math.abs(actor.leap.vx - (aim.x - p.x) / carry) < 1e-6 && Math.abs(actor.leap.vz - (aim.z - p.z) / carry) < 1e-6 && Math.hypot(actor.leap.vx, actor.leap.vz) <= 14 + 1e-9 && actor.leap.thrown && packOf() === pack0;
+          // How long until the gust catches it: the 0.45 s fall and no more than a frame over, well inside the roll.
+          const left = [];
+          for (let f = 0; f < 3; f++) { actor.hopV = rise; fly(run[0], run[1]); t += 1 / 60; left.push(actor.hopV === rise
+            && Math.abs(p.x - (before.x + run[0] * t)) < 1e-9 && Math.abs(p.z - (before.z + run[1] * t)) < 1e-9 && p.y === let_go.y); }
+          lostFor.push(lost);
+          rows[`ghost fall ${flips + 1}`] = ghostFell;
+          rows[`control ${flips + 1}`] = lost >= 0.45 - 1e-9 && lost <= 0.45 + 1 / 60 + 1e-9 && lost < turnSeconds / 2 && left.every(Boolean) && flipper.turning && !flipper.lowering && flipper.climbing
+            && flipper.turn % Math.PI > 0.2 && inputResets === resets;
+          actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0;
+          // Part way through the roll every cloud is rolling over with the world where it is, its arrows put away.
+          rows[`flip ${flips + 1}`] &&= flipper.turns === flips && cloudsShow(built, null) && arrowsShow(null);
+          step(turnSeconds);
+          flips++;
+          const over = flips % 2 === 1;
+          rows[`flip ${flips}`] &&= !flipper.turning && flipper.turns === flips && Math.abs(flipper.turn - (over ? Math.PI : 0)) < 1e-9 && flipper.climbing && packOf() === pack0
+            && let_go.y === before.y && actor.root.parent === home && actor.pet.node.parent === home && (over ? camera.up.y < -0.98 && !!rootNode.quaternion && Math.abs(rootNode.quaternion[3]) < 1e-9 : !rootNode.quaternion) && flipper.phase === "running";
+          // After it every cloud is over: its underside up at the height its top had the first time, as built the second.
+          rows[`flip ${flips}`] &&= cloudsShow(built, over);
+          if (extras && flips === 1) {
+            // The pilot and the run see the view as it was before the roll.
+            const rolled = { ...camera.position }; flipper.preUpdate(0);
+            rows.trueView = camera.up === up && (camera.position.x !== rolled.x || camera.position.y !== rolled.y);
+            // Until the view is turned the pilot is handed the root's turn back, which takes the view it sets to the
+            // one drawn, so it judges the rider's head (hidden in first person) where it is drawn; none once turned.
+            const framed = pilotFrame, at = new Float64Array(3), aim = new Float64Array(3);
+            if (framed) { BL.math.mat4.transformPoint(at, framed, camera.position.x, camera.position.y, camera.position.z);
+              BL.math.mat4.transformPoint(aim, framed, camera.target.x, camera.target.y, camera.target.z); }
+            flipper.postUpdate(); flipper.turnView(); S.updateWorld(rootNode);
+            rows.headFrame = !!framed && pilotFrame === null && Math.hypot(at[0] - camera.position.x, at[1] - camera.position.y, at[2] - camera.position.z) < 1e-3
+              && Math.hypot(aim[0] - camera.target.x, aim[1] - camera.target.y, aim[2] - camera.target.z) < 1e-3 && framed.every((v, k) => Math.abs(v - rootNode.world[k]) < 1e-5);
+            // As the view is settled, the island's batch is turned with the root, drawn where the root would draw it
+            // (the empty slot left empty) and handed to the renderer anew; the next frame it is the world's own again.
+            const laid = batchAsLaid(), version = islandBatch.instanceVersion, b = islandBatch.instanceData, want = new Float64Array(3);
+            for (const settled of settleHooks) settled();
+            BL.math.mat4.transformPoint(want, rootNode.world, 5, 2, -3);
+            rows.batches = laid && islandBatch.instanceVersion > version && Math.hypot(b[12] - want[0], b[13] - want[1], b[14] - want[2]) < 1e-3
+              && [0, 1, 2, 4, 5, 6, 8, 9, 10].every(k => Math.abs(b[k] - rootNode.world[k]) < 1e-5) && b.subarray(20).every(v => v === 0);
+            // A panel open (Controls, the pad's settings) holds the scene's update but not the draws: the view settled
+            // again and again turns the batch no further, and the next frame still hands it back as it was laid.
+            for (let k = 0; k < 3; k++) for (const settled of settleHooks) settled();
+            rows.batches &&= Math.hypot(b[12] - want[0], b[13] - want[1], b[14] - want[2]) < 1e-3 && [0, 1, 2, 4, 5, 6, 8, 9, 10].every(k => Math.abs(b[k] - rootNode.world[k]) < 1e-5);
+            batchTurned = islandBatch.instanceVersion;
+            // A fall from the lift, thrown wide of the course by the speed it carried, goes back under where the
+            // roll began and is lifted again from rest; fuel it holds is its own, untouched.
+            actor.jetFuel = 0.1; Object.assign(actor.root.position, let_go); actor.root.position.x += 40; actor.root.position.z -= 25; actor.root.position.y -= 60;
+            actor.hop = 5; actor.hopV = -20; actor.leap.vx = 28; actor.leap.vz = -9; step(1 / 60);
+            rows.batches &&= batchAsLaid() && islandBatch.instanceVersion === batchTurned;
+            rows.checkpoint = flipper.climbing && flipper.phase === "running" && actor.root.position.x === before.x && actor.root.position.z === before.z && Math.abs(actor.root.position.y - (before.y - 8)) < 1e-6 && actor.root.position.y === flipper.checkpoint.y
+              && actor.hopV > 0 && !!flipper.liftAim && actor.jetFuel === 0.1;
+          }
+          // The climb comes back onto the same course: the landing it was on, or the next one that shows.
+          while (!order[i].active && i < order.length - 1) i++;
+          onto(order[i]); step(1 / 60);
+          rows[`climb ${flips}`] = !flipper.climbing && flipper.phase === "running" && !flipper.turning;
+        }
+        if (mechanicsAt && mechanicsAt[0] < 0 && i >= 6 && flips === 0) { mechanicsAt[0] = i; i = mechanics("upright", rows, i + 1); }
+        else if (mechanicsAt && mechanicsAt[1] < 0 && flips === 1) { mechanicsAt[1] = i; i = mechanics("turned over", rows, i + 1); }
+      }
+      // Onto the pile.
+      Object.assign(actor.root.position, { x: 0, y: 2 + actor.baseY, z: 0 }); actor.hop = actor.hopV = 0; step(1 / 60);
+      rows.held = held && checked > 60; rows.flips = flips === 1 && flipper.turns === 1; rows.warps = warps === take.length && kept; rows.ready = ready;
+      // Won with the world still turned over: the island's root drawn turned back with the run, to the end.
+      rows.won = flipper.phase === "won" && Math.abs(flipper.turn - Math.PI) < 1e-9 && actor.root.parent === home && !!rootNode.quaternion && camera.up.y < -0.98;
+      return rows;
+    };
+    const all = {};
+    let first = true, won = null;
+    for (const seed of [5150, 77, 4242]) for (const take of [[], [0], [1], [0, 1]]) {
+      const taken = captures.length, rows = run(seed, take, first);
+      // The first run's recording, as it was handed to the scores, and where its world turned and its portals stood.
+      if (first) won = { recorded: captures.length === taken + 1 && captures.at(-1).seed, flips: flipper.course.flips.map(f => f.line), portals: flipper.course.portals.map(q => [q.baseX, q.seed]) };
+      first = false;
+      callbacks.onExit();
+      for (const [name, ok] of Object.entries(rows)) if (!ok) all[`${seed} ${take.join("+") || "none"} ${name}`] = false;
+      all[`${seed} ${take.join("+") || "none"}`] = Object.values(rows).every(Boolean);
+    }
+    // Upright again (the run over), the island's batch goes back to the renderer as its owner left it.
+    all.batchesBack = batchTurned >= 0 && batchAsLaid() && islandBatch.instanceVersion > batchTurned;
+    S.removeChild(rootNode, islandBatch);
+    // No attempt turns where another did: each draws its course's seed afresh, and with it its one place. Twenty-four
+    // attempts running, 24 different places; and a draw that repeats the last attempt's seed is not taken.
+    { const draw = BL.math.mulberry32(20261116), firsts = new Set();
+      let one = true;
+      for (let n = 0; n < 24; n++) { begin(Math.floor(draw() * 4294967296)); const flips = flipper.course.flips;
+        one &&= flips.length === 1; firsts.add(flips[0].line); callbacks.onExit(); }
+      begin(777); const once = flipper.course.flips.map(f => f.line).join(); callbacks.onExit();
+      begin(777); const twice = flipper.course.flips.map(f => f.line).join(); callbacks.onExit();
+      all.attemptsDiffer = one && firsts.size === 24 && once !== twice;
+      // A replay gives its own flip back: the seed in the won run's recording lays the same place, and the same
+      // portals, as that run had.
+      begin(won.recorded);
+      all.replayFlips = Number.isInteger(won.recorded) && won.flips.length === 1 && flipper.course.flips.every((f, k) => f.line === won.flips[k])
+        && JSON.stringify(flipper.course.portals.map(q => [q.baseX, q.seed])) === JSON.stringify(won.portals);
+      callbacks.onExit(); }
+    // Flipside's wind is lighter than Aurora Heights': as many gusts, each blowing two seconds for its three, and
+    // a rider in the air pushed six tenths as hard by the same gust. Thunderhead has none.
+    { const gained = [3, 5].map(id => { begin(4000 + id, id); const gust = flipper.gust, p = actor.root.position;
+        Object.assign(gust, { strength: 1, pushX: 0, pushZ: 1, state: "blowing" });
+        actor.hop = 5; actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0; p.y += 5; step(1 / 60);
+        const got = actor.leap.vz; Object.assign(gust, { strength: 0, pushX: 0, pushZ: 0, state: "calm" }); callbacks.onExit(); return got; });
+      const L = BL.cloudHopperLevels.LEVELS.map(l => l.layout);
+      all.lighterWind = Math.abs(gained[0] - 22 / 60) < 1e-9 && Math.abs(gained[1] - 0.6 * gained[0]) < 1e-9
+        && L[2].gusts === 2 && L[2].gustBlow === undefined && L[2].gustPush === undefined && !L[3].gusts && L[4].gusts === 2 && L[4].gustBlow === 2 && L[4].gustPush === 0.6; }
+    // Out part way through the upside-down stretch: the rider and the view come back as they were.
+    // First, a rider that has fallen far under the course past the first place is left to its fall; nearer under
+    // it, the world turns and lets it go no further under the course than the climb's fuel reaches.
+    begin(9001);
+    {
+      const course = flipper.course, c = course.landings.find(l => course.due(l.x, l.z, 0)), p = actor.root.position;
+      // Coming to the place the world turns over at: what the roll and the climb show is readied once the rider is
+      // within about a second of it, not before, and nothing turns yet.
+      const line = course.flips[0].line, near = course.landings.find(l => l.x < line + 30);
+      Object.assign(p, { x: line + 30, y: near.top + actor.baseY + 2, z: 0 }); actor.hop = 2; actor.hopV = 0; step(1 / 60);
+      all.flipNotYet = flipper.readiedFlip === -1 && !flipper.turning;
+      prepared.clear();
+      Object.assign(p, { x: line + 5, y: near.top + actor.baseY + 2, z: 0 }); step(1 / 60);
+      all.flipReadied = flipper.readiedFlip === 0 && !flipper.turning && flipper.turns === 0 && prepared.size >= 2 * course.clouds.length + 2;
+      Object.assign(p, { x: c.x, y: c.top + actor.baseY - 20, z: c.z }); actor.hop = 5; actor.hopV = 0; step(1 / 60);
+      all.fallen = !flipper.turning && flipper.turns === 0 && flipper.phase === "running";
+      Object.assign(p, { x: c.x, y: c.top + actor.baseY - 5, z: c.z }); step(1 / 60);
+      all.fallen &&= flipper.turning && flipper.lowering;
+      step(turnSeconds + 0.05);
+      all.reach = flipper.climbing && flipper.turns === 1 && Math.abs(p.y - (c.top + actor.baseY - 5)) < 1e-6 && actor.jet === null && actor.jetFuel === 0 && actor.hopV > 0;
+    }
+    const launchCloud = flipper.platform.children.find(k => k.rest);
+    const turned = flipper.turn > 3 && actor.root.parent === home && !!rootNode.quaternion && camera.up !== up && !!launchCloud.quaternion && Math.abs(launchCloud.position.y + 2.5) < 1e-9;
+    callbacks.onExit();
+    all.restored = turned && flipper.turn === 0 && flipper.turns === 0 && actor.root.parent === home && actor.pet.node.parent === home && !rootNode.quaternion
+      && rootNode.position.x === 0 && rootNode.position.y === 0 && rootNode.position.z === 0 && camera.up === up && flipper.phase === "idle"
+      && !launchCloud.quaternion && Math.abs(launchCloud.position.x - 0.3) < 1e-9 && Math.abs(launchCloud.position.y) < 1e-9 && Math.abs(launchCloud.position.z + 0.2) < 1e-9;
+    // Losing the run upside down, as upright. With no pack and no jump left, falling fast far under a landing, the
+    // run is lost after the same grace whichever way up the world is; so is one that reaches the sea, pack or no.
+    // The climb's rescue is the one fall before the first landing after a roll: it goes back under where the roll
+    // began, and a second fall from that climb, like any fall after that landing, is never put back up.
+    const lostAfter = [];
+    for (const seed of [5150, 77, 4242, 9001]) {
+      const p = actor.root.position, row = {};
+      const bare = () => { actor.jet = null; actor.jetpackOwned = false; actor.jetFuel = 0; actor.jumps = 2; actor.leap.vx = actor.leap.vz = 0; };
+      const plain = (c) => c.kind === "normal" && c.active && !flipper.course.pickups.some(e => e.cloud === c);
+      // Falls at 25 m/s from `deep` metres under a landing: the seconds until the run is lost, and whether the rider
+      // was ever put back up meanwhile.
+      const fall = (c, deep) => { Object.assign(p, { x: c.x, y: c.top + actor.baseY - deep, z: c.z });
+        let t = 0, low = p.y, up = false;
+        while (flipper.phase === "running" && t < 6) { actor.hop = 5; actor.hopV = -25; p.y -= 25 / 60; const was = p.y; step(1 / 60); t += 1 / 60; up ||= p.y > was + 1e-9 || flipper.climbing; low = Math.min(low, p.y); }
+        return { lost: flipper.phase === "dq", t, up }; };
+      const flipped = (setup = null) => { begin(seed); if (setup) setup(); const order = flipper.course.landings, i = order.findIndex(l => flipper.course.due(l.x, l.z, 0));
+        // In the air beside the first landing past the place (clear of anything to pick up), the world turns; then the whole roll.
+        Object.assign(p, { x: order[i].x, y: order[i].top + actor.baseY + 1.5, z: order[i].z + 9 }); actor.hop = 1.5; actor.hopV = 0; step(1 / 60);
+        const began = { ...p }; step(2.3);
+        return { order, i, began }; };
+      // Upright, on the way to the first place.
+      begin(seed);
+      { const order = flipper.course.landings, c = order.filter(l => !flipper.course.due(l.x, l.z, 0) && plain(l)).at(-1);
+        bare(); row.upright = fall(c, 45); }
+      callbacks.onExit();
+      // Upside down, landed after the roll: the same fall is lost after the same grace, never put back.
+      { const { order, i } = flipped(); let k = i; while (!plain(order[k])) k++;
+        onto(order[k]); step(1 / 60);
+        row.landed = flipper.turn > 3 && !flipper.turning && !flipper.climbing && flipper.phase === "running";
+        // No pack was lent, so at that landing Space is still the rider's jump and air jump.
+        row.packOff = actor.jet === null && !actor.jetpackOwned && actor.jetFuel === 0;
+        bare(); row.over = fall(order[k], 45); }
+      callbacks.onExit();
+      // Upside down, landed, with a full pack: the sea ends the run as it does upright.
+      { const { order, i } = flipped(); let k = i; while (!plain(order[k])) k++;
+        onto(order[k]); step(1 / 60); actor.jetFuel = 1;
+        Object.assign(p, { x: order[k].x, y: seaY + actor.baseY + 0.2, z: order[k].z }); actor.hop = 5; actor.hopV = -3; step(1 / 60);
+        const dry = flipper.phase === "running"; p.y = seaY + actor.baseY - 0.1; step(1 / 60);
+        row.sea = dry && flipper.phase === "dq" && flipper.turn > 3; }
+      callbacks.onExit();
+      // Upside down and never landed: the first fall goes back under where the roll began, the second does not.
+      { const { began } = flipped();
+        const let_go = { ...p }; row.letGo = flipper.climbing && !flipper.rescued && p.x === began.x && p.z === began.z;
+        Object.assign(p, { x: began.x - 35, y: let_go.y - 60, z: began.z + 20 }); actor.hop = 5; actor.hopV = -25; step(1 / 60);
+        row.lifts = flipper.lifts;
+        row.once = flipper.climbing && flipper.rescued && p.x === began.x && p.z === began.z && p.y === flipper.checkpoint.y && Math.abs(began.y - 8 - p.y) < 1e-6 && actor.jetFuel === 0 && actor.jet === null && actor.hopV > 0 && flipper.phase === "running";
+        p.y = let_go.y - 60; actor.hop = 5; actor.hopV = -25; step(1 / 60);
+        row.twice = !flipper.climbing && flipper.phase === "running" && p.y < let_go.y - 30 && flipper.lifts === 2 && row.lifts === 2;
+        bare(); row.after = fall({ x: p.x, z: p.z, top: p.y - actor.baseY + 45 }, 45); }
+      callbacks.onExit();
+      // A pack the rider holds, worn or not, is left as it was all through the lift, its fuel untouched.
+      for (const worn of [false, true]) { const { order, i } = flipped(() => { actor.jetpackOwned = true; actor.jet = worn ? pack() : null; actor.jetFuel = 0.5; });
+        let k = i; while (!plain(order[k])) k++;
+        const on = flipper.climbing && !!actor.jet === worn && actor.jetpackOwned && actor.jetFuel === 0.5; onto(order[k]); step(1 / 60);
+        row[worn ? "packWorn" : "packAway"] = on && !flipper.climbing && actor.jetpackOwned && actor.jetFuel === 0.5 && !!actor.jet === worn;
+        callbacks.onExit(); }
+      // A rider flying on under the course after a roll, 8 m under it all the way for 160 m, is far under where it
+      // was let go (the course falls a third of a metre a metre) and has not fallen: it is never put back.
+      { const { order, i } = flipped(), from = p.y; let flown = flipper.climbing, far = 0;
+        for (let j = i; j < order.length - 2 && order[i].x - order[j].x < 160 && !flipper.course.due(order[j].x, order[j].z, 1); j++) {
+          Object.assign(p, { x: order[j].x, y: order[j].top + actor.baseY - 8, z: order[j].z + 9 }); actor.hop = 5; actor.hopV = 0;
+          const at = { ...p }; step(1 / 60); far = from - p.y;
+          flown &&= p.x === at.x && p.y === at.y && p.z === at.z && flipper.climbing && !flipper.rescued && flipper.phase === "running"; }
+        row.flown = flown && far > 35; }
+      callbacks.onExit();
+      // A portal met on the flip's lift (regression: the lift's steering took the warp's jump for the rider's own move
+      // and threw it on at hundreds of metres a second): the warp ends the climb and sets the rider down on its own
+      // landing no faster than the lift ever throws (14 m/s), and it stays so on the frames after.
+      { const { order } = flipped(), portal = flipper.course.portals.find(q => order.some(l => l.x < q.x && flipper.course.due(l.x, l.z, 0)));
+        let row2 = { portal: !!portal };
+        if (portal) {
+          for (let wait = 0; wait < 200 && !(portal.active && flipper.course.warpTo(portal)); wait++) step(0.25);
+          const inLift = flipper.climbing;
+          Object.assign(p, { x: portal.x, y: portal.top - 0.5 + actor.baseY, z: portal.z }); actor.hop = 1; actor.hopV = 0;
+          step(1 / 60); const warped = flipper.warping;
+          for (let f = 0; f < 60 && flipper.warping; f++) step(1 / 60);
+          let fastest = 0; for (let f = 0; f < 6; f++) { step(1 / 60); fastest = Math.max(fastest, Math.hypot(actor.leap.vx, actor.leap.vz)); }
+          row2 = { inLift, warped, climbing: flipper.climbing, fastest: +fastest.toFixed(2), phase: flipper.phase };
+          row.portalLift = inLift && warped && !flipper.climbing && fastest <= 14 + 1e-6 && flipper.phase === "running";
+        } else row.portalLift = true;
+        if (!row.portalLift) all[`${seed} portal in the lift: ${JSON.stringify(row2)}`] = false;
+        callbacks.onExit(); }
+      lostAfter.push([row.upright.t, row.over.t, row.after.t].map(t => +t.toFixed(3)));
+      const frame = 1 / 60 + 1e-9;
+      all[`${seed} lost`] = row.upright.lost && !row.upright.up && row.landed && row.over.lost && !row.over.up && Math.abs(row.over.t - row.upright.t) <= frame && row.upright.t >= 0.75 && row.upright.t <= 0.75 + 2 * frame
+        && row.sea && row.letGo && row.once && row.twice && row.after.lost && !row.after.up && Math.abs(row.after.t - row.upright.t) <= frame
+        && row.packOff && row.packAway && row.packWorn && row.flown;
+      if (!all[`${seed} lost`]) all[`${seed} lost: ${JSON.stringify(row)}`] = false;
+    }
+    // The wind lift puts a rider with its hands off within landing reach of a cloud, and no further. Under four
+    // seeds, at both the place itself and from rest after a fall, the rider let go is flown on by the crew's own
+    // rules a frame at a time (gravity on its rising speed, its thrown speed across held) with no
+    // input: it comes down on the landing aimed at, inside its footprint where the cloud's swing has it then, a
+    // landing that is the nearest showing in plan not behind the rider down the course, within the lift's reach;
+    // its arc peaks no more than 1.6 m over that top. A rider holding fuel keeps exactly what it held.
+    const granted = [];
+    { const g = BL.pilot.WALK.gravity;
+      const fliesOn = (aim, from) => { const c = aim.cloud, dt = 1 / 60; let x = from.x, z = from.z, y = from.y - actor.baseY, vy = actor.hopV, vx = actor.leap.vx, vz = actor.leap.vz, t = 0, peak = y;
+        while (t < 8) { vy -= g * dt; const ny = y + vy * dt; x += vx * dt; z += vz * dt; t += dt; peak = Math.max(peak, ny);
+          if (vy < 0 && ny <= c.top) break; y = ny; }
+        const off = flipper.course.offsetAt(c, flipper.time + t), cx = c.baseX + c.moveX * off, cz = c.baseZ + c.moveZ * off;
+        return { inside: Math.hypot(x - cx, z - cz) <= Math.min(c.rx, c.rz) * 0.75, from: +Math.hypot(x - cx, z - cz).toFixed(2), r: +Math.min(c.rx, c.rz).toFixed(2), peak: peak - c.top, t }; };
+      for (const seed of [5150, 77, 4242, 9001]) {
+        begin(seed);
+        const course = flipper.course, order = course.landings, p = actor.root.position, end = order.at(-1);
+        const c = order.find(l => course.due(l.x, l.z, 0));
+        actor.jet = null; actor.jetpackOwned = false; actor.jetFuel = 0;
+        Object.assign(p, { x: c.x, y: c.top + actor.baseY + 1.5, z: c.z + 9 }); actor.hop = 1.5; actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0; step(1 / 60);
+        // To the moment it is let go and lifted: one gust, nothing of the feather's.
+        const feather0 = featherSounds, gusts0 = liftGusts;
+        for (let f = 0; f < 60 && flipper.lowering; f++) step(1 / 60);
+        const once = flipper.lifts === 1 && liftGusts === gusts0 + 1 && featherSounds === feather0, lifting = flipper.climbing;
+        const aim = flipper.liftAim, at = { ...p }, out = Math.hypot(at.x - end.x, at.z - end.z);
+        const ahead = order.filter(l => l.active && Math.hypot(l.x - at.x, l.z - at.z) <= 36 && Math.hypot(l.x - end.x, l.z - end.z) <= out + Math.max(l.rx, l.rz));
+        const nearest = ahead.length && aim && ahead.every(l => Math.hypot(l.x - at.x, l.z - at.z) >= Math.hypot(aim.cloud.x - at.x, aim.cloud.z - at.z) - 1e-9 || !course.steadyAt(l, flipper.time + aim.t));
+        const flown = aim ? fliesOn(aim, at) : null;
+        granted.push(flown && [flown.from, flown.r, +flown.peak.toFixed(2), +flown.t.toFixed(2)]);
+        // Landed and standing on through the rest of the roll and a few seconds more, it is never lifted again.
+        const on = order.filter(l => l.active && course.due(l.x, l.z, 0))[1] || order.at(-2);
+        for (let f = 0; f < 240; f++) { onto(on); step(1 / 60); }
+        const still = flipper.lifts === 1 && liftGusts === gusts0 + 1 && featherSounds === feather0;
+        all[`${seed} lift once, no feather`] = once && still;
+        all[`${seed} lift`] = !!aim && lifting && actor.jet === null && actor.jetFuel === 0 && !!nearest && flown.inside && flown.peak <= Math.max(1.6, at.y - actor.baseY + 1.2 - aim.cloud.top) + 0.05 && flown.peak > 0;
+        callbacks.onExit();
+      }
+      // Holding fuel, worn or not: kept exactly as it was.
+      { const own = [];
+        for (const [seed, held] of [[5150, 0.9], [77, 0.05]]) { begin(seed); const course = flipper.course, p = actor.root.position, c = course.landings.find(l => course.due(l.x, l.z, 0));
+          actor.jetFuel = held;
+          Object.assign(p, { x: c.x, y: c.top + actor.baseY + 1.5, z: c.z + 9 }); actor.hop = 1.5; actor.hopV = 0; step(1 / 60); step(2.3); own.push(actor.jetFuel);
+          callbacks.onExit(); }
+        all.fuelKept = own[0] === 0.9 && own[1] === 0.05; }
+    }
+    // Every tornado, the wind and the lightning are drawn where they act, at every point of a run: upright, upside
+    // down, on every frame of the roll and in the moments after it. A tornado's slabs and spray and the wind's
+    // streaks are batches, and the renderer takes a batch's matrices as the world's own, whatever node it hangs
+    // from; so what it draws is read here as it reads it, through the view drawn, against where the run has each
+    // tornado's side (the axis and radius its hold on a rider is worked from, all the way down the funnel) and the
+    // wind's push, through the run's own view. A bolt is a node, drawn by its own matrix. Under five seeds the rider
+    // waits short of each tornado ahead while it comes down, upright before the place and upside down after it,
+    // and crosses the place with tornadoes down.
+    // The runs above have no tornado and no wind (stubs); these have the game's own, on a controller of their own.
+    const stubbed = [BL.cloudHopperTornado, BL.cloudHopperGust, BL.models, BL.cloudHopperSky.bolt];
+    { const memo = (build) => { const made = new Map(); return (key = 0) => { if (!made.has(key)) made.set(key, build(key)); return made.get(key); }; };
+      BL.models = { variants: memo, cached: memo, makeVox: () => ({ set: noop }), voxelGeometry: () => ({}), box: () => ({}), noShadow: (g) => g };
+      BL.cloudHopperSky.bolt = () => ({}); }
+    for (const name of ["cloud-hopper-tornado", "cloud-hopper-gust"]) runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
+    flipper.dispose();
+    flipper = BL.cloudHopper.create({ ...hopperOptions, renderer });
+    const bands = { upright: [], over: [] }; let bandOk = true, calmLeast = null;
+    const shownAt = [], STATES = ["upright", "roll 1", "after 1", "over"], covered = [0, 1, 2].map(() => STATES.map(() => 0)), windAt = [0, 0], boltsAt = [0, 0];
+    let worstGap = 0;
+    // How far a point is from a portal's throw: the portal, its landing and the way between, as they stand now.
+    const offThrow = (at, q) => { const bx = q.to.x - q.x, bz = q.to.z - q.z, k = Math.max(0, Math.min(1, ((at.x - q.x) * bx + (at.z - q.z) * bz) / (bx * bx + bz * bz)));
+      return Math.hypot(at.x - q.x - bx * k, at.z - q.z - bz * k); };
+    const standOff = [Infinity, Infinity];
+    for (const seed of [5150, 77, 4242, 9001, 31337]) {
+      begin(seed);
+      const course = flipper.course, order = course.landings, p = actor.root.position, R0 = 8;
+      const plain = (c) => c.kind === "normal" && c.active && !course.pickups.some(e => e.cloud === c);
+      const batches = []; (function find(node) { if (node.instanceData) batches.push(node); for (const k of node.children || []) find(k); })(flipper.gameRoot);
+      const wind = batches[21], kids = batches[0].parent.children, axis = { x: 0, z: 0 }, counts = STATES.map(() => 0);
+      const part = (view, v) => [v[0] * view.r.x + v[1] * view.r.y + v[2] * view.r.z, v[0] * view.u.x + v[1] * view.u.y + v[2] * view.u.z, v[0] * view.f.x + v[1] * view.f.y + v[2] * view.f.z];
+      let ok = batches.length === 22 && flipper.tornadoes.length === 3;
+      const why = new Set();
+      // The view from behind the rider down the course, never inside a funnel (which cuts its slabs away round the eye).
+      aimed = order[order.length - 1];
+      const check = (state, still = true) => { const over = flipper.turn !== 0 ? 1 : 0;
+        // (The first tornado is also brought down by hand below, wherever the band's pass wants it; the other two are the run's own.)
+        flipper.tornadoes.forEach((t, i) => { if (i && t.active) for (const q of course.portals) { t.axisAt(q.top, axis); standOff[over] = Math.min(standOff[over], offThrow(axis, q) - t.radiusAt(q.top)); } });
+        flipper.tornadoes.forEach((t, i) => {
+          const own = batches.slice(i * 7, i * 7 + 7), first = kids.indexOf(own[0]);
+          // Whatever of it there is shows: the level has no haze to hide one.
+          if (t.active && !own.every(b => b.visible)) { ok = false; why.add(`hidden ${i} ${state} state ${t.state}`); }
+          // All the way down it, wherever its funnel has come whole (8 m further down): a slab of its own is drawn
+          // where its axis stands in the run, as wide as its side there. A cap still gathering is left to gather.
+          // (Not round the eye's own height where the eye is at its side or in it: the funnel cuts its slabs away
+          // there by design, so the view never looks out through solid tornado.)
+          t.axisAt(truth.eye.y, axis);
+          const cut = truth.eye.y <= t.top && t.radiusAt(truth.eye.y) > 0 && Math.hypot(truth.eye.x - axis.x, truth.eye.z - axis.z) < t.radiusAt(truth.eye.y) + 3.5;
+          if (t.active && !(t.state === 1 && t.forming < 1)) for (let y = t.top - 2; y > t.top - 120; y -= 8) { const r = t.radiusAt(y); if (r <= 0 || t.radiusAt(y - 8) <= 0) continue;
+            if (cut && Math.abs(y - truth.eye.y) < 0.13 * 122) continue;
+            t.axisAt(y, axis); const want = inView(truth, axis.x, y, axis.z); let near = Infinity, wide = 0;
+            for (const b of own.slice(0, 6)) { const d = b.instanceData;
+              for (let o = 0; o < b.instanceCount * 20; o += 20) { if (Math.hypot(d[o + 4], d[o + 5], d[o + 6]) < 1.5) continue;
+                const at = inView(drawn, d[o + 12], d[o + 13], d[o + 14]), gap = Math.hypot(at[0] - want[0], at[1] - want[1], at[2] - want[2]);
+                if (gap < near) { near = gap; wide = Math.hypot(d[o], d[o + 1], d[o + 2]) * R0; } } }
+            counts[STATES.indexOf(state)]++; covered[i][STATES.indexOf(state)]++; worstGap = Math.max(worstGap, near); if (!(near < 2.7 && Math.abs(wide - r) < 0.15 * r + 0.4)) { ok = false; why.add(`slab ${i} ${state} gap ${near.toFixed(1)} wide ${wide.toFixed(1)} r ${r.toFixed(1)} y ${(t.top - y).toFixed(0)} state ${t.state}`); } }
+          // Its lightning: each bolt showing is drawn where the run has it, by its tornado.
+          for (const b of [kids[first + 7], kids[first + 8]]) { if (!b.visible) continue;
+            const at = inView(drawn, b.world[12], b.world[13], b.world[14]), want = inView(truth, b.position.x, b.position.y, b.position.z); t.axisAt(t.top, axis);
+            boltsAt[over]++; if (!(Math.hypot(at[0] - want[0], at[1] - want[1], at[2] - want[2]) < 0.05 && Math.hypot(b.position.x - axis.x, b.position.z - axis.z) < 27)) { ok = false; why.add(`bolt ${i} ${state} ${Math.hypot(at[0] - want[0], at[1] - want[1], at[2] - want[2]).toFixed(2)} ${Math.hypot(b.position.x - axis.x, b.position.z - axis.z).toFixed(1)}`); } }
+        });
+        // The wind: its streaks lie along its push as the run has it, round the eye that is drawn from (they are
+        // laid round the eye as the frame begins, so not on a frame this test has just moved the rider and its view).
+        if (still && wind.visible && flipper.gust.strength > 0) { const d = wind.instanceData, push = part(truth, [flipper.gust.pushX, 0, flipper.gust.pushZ]);
+          for (let o = 0; o < wind.instanceCount * 20; o += 20) { const len = Math.hypot(d[o], d[o + 1], d[o + 2]); if (!len) continue;
+            const along = part(drawn, [d[o] / len, d[o + 1] / len, d[o + 2] / len]), at = inView(drawn, d[o + 12], d[o + 13], d[o + 14]);
+            windAt[over]++; if (!(Math.hypot(along[0] - push[0], along[1] - push[1], along[2] - push[2]) < 1e-4 && Math.hypot(at[0], at[1], at[2]) < 60)) { ok = false; why.add(`wind ${state}`); } } } };
+      // Waits on the furthest landing that is short of the next place (or of the course's end) and 60 m short of
+      // every tornado ahead, so each ahead comes down with the rider out of its reach.
+      const wait = (state, done) => { let last = null; for (let f = 0; f < 150 && flipper.phase === "running"; f++) {
+        // (Past the last place if one such is clear; else back before it, the world as it is.)
+        let stand = null, back = null;
+        for (let j = 1; j < order.length - 3 && !(done < 1 && course.due(order[j].x, order[j].z, done)); j++) {
+          if (!plain(order[j])) continue;
+          let clear = true;
+          for (const t of flipper.tornadoes) { if (!t.active) continue; t.axisAt(order[j].top, axis); if (axis.x > order[j].x - 60 && Math.hypot(axis.x - order[j].x, axis.z - order[j].z) < 260) clear = false; }
+          if (!clear) continue;
+          if (done > 0 && !course.due(order[j].x, order[j].z, done - 1)) back = order[j]; else stand = order[j];
+        }
+        stand ||= back;
+        if (!stand) break;
+        onto(stand); step(0.25); check(state, stand === last); last = stand;
+      } };
+      // Across a place, in the air just past it and out of every tornado's reach (to one side of the course if one
+      // stands by it there, so none takes the rider and ends the run): every frame of the roll, then the moments after.
+      const cross = (which) => { const c = order.find(l => course.due(l.x, l.z, which)); let z = c.z + 9, room = -1;
+        for (const side of [9, -9, 80, -80, 150, -150]) { let least = Infinity;
+          for (const t of flipper.tornadoes) { if (!t.active) continue; t.axisAt(c.top, axis); least = Math.min(least, Math.hypot(axis.x - c.x, axis.z - (c.z + side))); }
+          if (room < 70 && least > room) { room = least; z = c.z + side; } }
+        let level = c;
+        for (const l of order) if ((l.x - c.x) ** 2 + (l.z - z) ** 2 < (level.x - c.x) ** 2 + (level.z - z) ** 2) level = l;
+        Object.assign(p, { x: c.x, y: level.top + actor.baseY + 1.5, z }); actor.hop = 1.5; actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0; step(1 / 60);
+        if (!flipper.turning) { ok = false; why.add(`no roll ${which + 1}`); } check(`roll ${which + 1}`, false);
+        for (let f = 0; f < 150 && flipper.turning; f++) { step(1 / 60); check(`roll ${which + 1}`); }
+        if (!(!flipper.turning && flipper.turns === which + 1 && (which ? flipper.turn === 0 : flipper.turn > 3))) { ok = false; why.add(`roll ${which + 1} not over`); }
+        for (let f = 0; f < 12; f++) { step(1 / 60); check(`after ${which + 1}`); }
+        for (let f = 0; f < 8; f++) { step(0.25); check(`after ${which + 1}`); } };
+      // Through a tornado's outer band, upright and upside down alike: a rider in the air at rest, at 4 to 16 m off
+      // its side on either hand of it, is pushed for a third of a second of the crew's steps. Only its speed changes (the
+      // run never moves it, so nothing snaps it anywhere), the run goes on, and with what the tornado's own drift
+      // adds taken out (the mean of the two hands) the push is the same size both ways up. Past its reach, nothing of the tornado's (a gust of the wind may be blowing).
+      const band = (state) => { const t = flipper.tornadoes.find(each => each.state === 3 && each.strength > 0.99); if (!t) return;
+        // (Not where the tornado stands past the next place the world turns over at: the roll would take the rider's height.)
+        t.axisAt(t.top - 75, axis); if (course.due(axis.x, axis.z, flipper.turns)) return;
+        // (A warp the wait ended in is let finish first, and the clouds the tornado whirls round itself are plain
+        // meanwhile, so none launches or warps the rider: this is the tornado's push alone.)
+        for (let f = 0; f < 90 && flipper.warping; f++) step(1 / 60);
+        const kinds = course.clouds.map(c => c.kind); for (const c of course.clouds) c.kind = "normal";
+        const pass = (d, hand) => { const y = t.top - 75; t.axisAt(y, axis); const r = t.radiusAt(y) + d;
+          Object.assign(p, { x: axis.x, y: y + actor.baseY, z: axis.z + hand * r }); actor.hop = 5; actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0;
+          let snap = 0, took = false;
+          for (let f = 0; f < 20; f++) { now += 1000 / 60; flipper.preUpdate(1 / 60); p.x += actor.leap.vx / 60; p.y += actor.hopV / 60; p.z += actor.leap.vz / 60;
+            const at = { ...p }; flipper.postUpdate(); snap = Math.max(snap, Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z)); took ||= flipper.whirled; }
+          return { v: [actor.leap.vx, actor.hopV, actor.leap.vz], snap, took, on: flipper.phase === "running" && flipper.swept < 0 }; };
+        const row = [];
+        for (const d of [4, 8, 12, 16, 32]) { const east = pass(d, 1), west = pass(d, -1), size = Math.hypot(east.v[0] - west.v[0], east.v[2] - west.v[2]) / 2;
+          bandOk &&= east.snap < 1e-9 && west.snap < 1e-9 && east.on && west.on && (d > 20 ? !east.took && !west.took && size < 0.6 && east.v[1] === 0 : east.took && west.took && size > 0.2 && east.v[1] > 0);
+          row.push(+size.toFixed(3), +((east.v[1] + west.v[1]) / 2).toFixed(3));
+          if (!(east.snap < 1e-9 && west.snap < 1e-9 && east.on && west.on)) why.add(`band ${state} d${d} took ${east.took}/${west.took} snap ${east.snap.toFixed(2)}/${west.snap.toFixed(2)} on ${east.on}/${west.on}`); }
+        actor.leap.vx = actor.leap.vz = actor.hopV = 0; course.clouds.forEach((c, k) => { c.kind = kinds[k]; });
+        bands[state].push(row); };
+      wait("upright", 0);
+      // One more is brought down by the course on each side of the place, for a pass through its outer band both ways up.
+      { const spot = order.filter(l => !course.due(l.x, l.z, 0)).at(-6); flipper.tornadoes[0].spawn(spot.x, spot.top, spot.z + 14, 0, 1); wait("upright", 0); band("upright"); }
+      cross(0); wait("over", 1);
+      // (Over the landing in the course's last fifth that stands furthest from the run's own two, so the pass meets this
+      // one alone; no further up the course, or the rider would wait past it and it would leave.)
+      { let spot = null, room = -1;
+        for (const l of order.slice(Math.floor(order.length * 0.8), Math.floor(order.length * 0.92))) { let least = Infinity;
+          for (const t of flipper.tornadoes.slice(1)) { if (!t.active) continue; t.axisAt(l.top, axis); least = Math.min(least, Math.hypot(axis.x - l.x, axis.z - l.z)); }
+          if (least > room) { room = least; spot = l; } }
+        flipper.tornadoes[0].spawn(spot.x, spot.top, spot.z + 14, 0, 1); wait("over", 1); band("over"); }
+      if (!(flipper.phase === "running" && flipper.turn > 3 && flipper.turns === 1)) { ok = false; why.add(`ended ${flipper.phase} ${flipper.turns}`); }
+      callbacks.onExit(); aimed = null;
+      shownAt.push(counts);
+      all[`${seed} tornadoes shown`] = ok && counts.every(n => n > 0);
+      if (why.size) all[`${seed} tornadoes ${[...why].slice(0, 14).join("; ")}`] = false;
+    }
+    // Between the seeds each of the three tornadoes was checked (the first upright, the last upside down), one at
+    // least through the roll, and the wind and the lightning both ways up.
+    all.tornadoesCovered = covered.every(row => row[0] + row[3] > 0) && [0, 1, 3].every(state => covered.some(row => row[state] > 0)) && worstGap < 2.7;
+    all.windCovered = windAt[0] > 0 && windAt[1] > 0; all.boltsCovered = boltsAt[0] > 0 && boltsAt[1] > 0;
+    // No tornado ever stands by a portal's throw. In the runs above, upright and upside down, none of the run's own
+    // came within its reach (its side there and 28 m more) of a portal, its landing or the way between. And under
+    // 200 seeds, by the game's own tornado code on Flipside's course, with a rider coming down it at 0.6, 1 and
+    // 1.7 times the expected pace: at every second of every run no tornado that is up stands within that reach
+    // of any portal's throw (the nearest ever is given), each portal's landing is its one white landing that never
+    // fades, and nearly every tornado still comes (one whose spot fell in a calm stretch brews at the nearest landing
+    // outside it).
+    { const C = BL.cloudHopperCourse, five = LEVELS[4], T = [0, 1, 2].map(which => BL.cloudHopperTornado.create({ root: S.createNode(), renderer, which }));
+      const at = { x: 0, z: 0 }, whirl = {}, eye = { x: 0, y: 0, z: 0 }, finish = { x: 0, y: 2, z: 0 }, radius = 42 + five.route, expected = 378;
+      let least = Infinity, leastHook = Infinity, came = 0, fixed = true;
+      for (let n = 1; n <= 200; n++) {
+        const seed = n * 2654435761 >>> 0, course = C.create({ start: { x: radius, y: 20 + five.slope * five.route, z: 0 }, finish, mainlandRadius: 30, seed, layout: five.layout, timing: five.timing });
+        fixed &&= course.portals.length === 2 && course.calm.length === 2 && course.portals.every(q => q.to && q.to === course.warpTo(q) && q.to.life === C.PERMANENT && q.to.kind === "normal" && q.to.main);
+        course.update(1); course.start();
+        T.forEach((t, which) => t.start(seed, course, finish, which));
+        const speed = five.route / expected * [0.6, 1, 1.7][n % 3], up = [false, false, false];
+        for (let t = 0, x = radius; x > 30; t += 1, x -= speed) {
+          course.update(1, t);
+          T.forEach((tornado, which) => { tornado.update(1, x, 0, finish, whirl, eye);
+            if (!tornado.active) return;
+            up[which] = true;
+            for (const q of course.portals) { tornado.axisAt(q.top, at); least = Math.min(least, offThrow(at, q) - tornado.radiusAt(q.top)); }
+            // Nor by a hook the rider has yet to reach.
+            for (const e of course.keepClear) if (x > e.x) { tornado.axisAt(e.y, at); leastHook = Math.min(leastHook, Math.hypot(at.x - e.x, at.z - e.z) - tornado.radiusAt(e.y)); } });
+        }
+        came += up.filter(Boolean).length;
+        T.forEach(t => t.clear());
+      }
+      T.forEach(t => t.dispose());
+      all.portalsCalm = fixed && least > 28 && leastHook > 28 && standOff[0] > 28 && standOff[1] > 28 && Number.isFinite(standOff[0]) && Number.isFinite(standOff[1]) && came >= 0.9 * 600;
+      if (!all.portalsCalm) all[`portals calm: nearest ${least.toFixed(1)}, in the runs ${standOff.map(d => d.toFixed(1))}, tornadoes that came ${came} of 600, ${fixed}`] = false;
+      calmLeast = [+least.toFixed(1), ...standOff.map(d => +d.toFixed(1)), came, +leastHook.toFixed(1)]; }
+    // The band's push, nearer is harder, and upside down as upright (each distance's size and lift within about a seventh: the tornado wanders meanwhile).
+    all.tornadoBand = bandOk && bands.upright.length >= 4 && bands.over.length >= 4
+      && bands.upright.concat(bands.over).every(row => row[0] > row[2] && row[2] > row[4] && row[4] > row[6] && row[6] > 0 && row[8] < 0.6)
+      && bands.upright[0].every((size, k) => Math.abs(size - bands.over[0][k]) <= 0.15 * Math.abs(size) + 0.25);
+    // The wind's own clock: two gusts a run, each blowing two seconds where the level asks, three otherwise.
+    { const blown = [2, undefined].map(seconds => { const G = BL.cloudHopperGust.create({ root: S.createNode(), renderer }), eye = { x: 0, y: 0, z: 0 };
+        G.start(77, { clouds: [{ main: true, x: 1000, z: 0 }] }, { x: 0, z: 0 }, 2, seconds);
+        let gusts = 0, blowing = 0, was = "calm";
+        for (let x = 1000; x > 0; x -= 0.25) { G.update(0.05, x, 0, eye, eye); if (G.state === "blowing") blowing += 0.05; if (was === "calm" && G.state === "warning") gusts++; was = G.state; }
+        G.dispose(); return [gusts, blowing / gusts]; });
+      all.gustBlow = blown[0][0] === 2 && blown[1][0] === 2 && Math.abs(blown[0][1] - 2) < 0.06 && Math.abs(blown[1][1] - 3) < 0.06 && BL.cloudHopperGust.BLOW === 3; }
+    flipper.dispose();
+    [BL.cloudHopperTornado, BL.cloudHopperGust, BL.models, BL.cloudHopperSky.bolt] = stubbed;
+    S.removeChild(home, actor.pet.node); delete actor.pet;
+    // The hook is for clouds alone, on Flipside as on every level. Under three seeds a rider past the final
+    // landing with a hook in hand, 12 m off the coast and coming down short of it, aiming at the island's rim (6.5 m
+    // high here), has nothing under the crosshair; thrown, the hook bites nothing, the rider is pulled nowhere and
+    // goes into the sea, the run lost, never over the land. The same on Thunderhead. And the run asks its host
+    // nothing about the land: one that offers `landHit` and `coastY` is never called.
+    { let asked = 0;
+      const landHit = () => { asked++; return false; }, coastY = () => { asked++; return 6.5; };
+      flipper = BL.cloudHopper.create({ ...hopperOptions, renderer, landHit, coastY });
+      const p = actor.root.position;
+      // The crew's steps for a rider in the air: its flight's speed, and gravity on its rising speed.
+      const fall = (frames, until) => { for (let f = 0; f < frames && flipper.phase === "running" && !until(); f++) { now += 1000 / 60; flipper.preUpdate(1 / 60);
+        actor.hopV -= 9.8 / 60; p.x += actor.leap.vx / 60; p.y += actor.hopV / 60; p.z += actor.leap.vz / 60; actor.hop = 5;
+        flipper.postUpdate(); if (aimed) look(aimed); truth = basis(); flipper.turnView(); drawn = basis(); S.updateWorld(rootNode); } };
+      // The place crossed and landed after, the world upside down from there on, with or without a hook picked up first.
+      const toEnd = (seed, hook) => { begin(seed); const course = flipper.course, order = course.landings;
+        if (hook) { const pick = course.pickups.find(e => e.kind === "hook" && e.active); onto(pick.cloud); step(1 / 60); }
+        const c = order.find(l => course.due(l.x, l.z, 0));
+        Object.assign(p, { x: c.x, y: c.top + actor.baseY + 1.5, z: c.z + 9 }); actor.hop = 1.5; actor.hopV = 0; step(1 / 60); step(2.3);
+        onto(order.filter(l => course.due(l.x, l.z, 0) && l.kind === "normal" && l.active && !course.pickups.some(e => e.cloud === l && e.active))[0]); step(2);
+        return { course, order, last: order.at(-1), ok: flipper.turns === 1 && flipper.turn > 3 && !flipper.climbing && flipper.phase === "running" && (flipper.powers.hook === "hand") === hook }; };
+      // A jump off the last landing falling short: 12 m off the coast, 4 m over its rim, coming on at 9 m/s and down at 6.
+      const short = (last) => { Object.assign(p, { x: 42, y: 6.5 + actor.baseY + 4, z: last.z }); actor.hop = 5; actor.hopV = -6; actor.leap.vx = -9; actor.leap.vz = 0;
+        aimed = { x: 28, y: 6.5, z: last.z }; step(1 / 60); };
+      const noBite = () => { const blind = flipper.aimed === null; flipper.hookAction(true);
+        let bit = false, over = false; fall(900, () => { bit ||= flipper.powers.hook === "bit" || !!flipper.hooked; over ||= Math.hypot(p.x, p.z) <= 30.6 && p.y - actor.baseY >= 6.4; return false; });
+        const lost = flipper.phase === "dq" && !bit && !over;
+        flipper.hookAction(false); aimed = null; callbacks.onExit();
+        return [blind, !bit, !over, lost]; };
+      for (const seed of [5150, 77, 4242]) {
+        const held = toEnd(seed, true); short(held.last);
+        const row = [held.ok, ...noBite()];
+        all[`${seed} no hook onto the island`] = row.every(Boolean);
+        if (!row.every(Boolean)) all[`${seed} no hook onto the island ${row}`] = false;
+      }
+      begin(808, 4); actor.jumps = 2;
+      { const pick = flipper.course.pickups.find(e => e.kind === "hook" && e.active); onto(pick.cloud); step(1 / 60);
+        const hand = flipper.level.id === 4 && flipper.powers.hook === "hand"; short({ z: 0 });
+        all.noHookOntoTheIslandFour = hand && noBite().every(Boolean); }
+      all.landNeverAsked = asked === 0;
+      // The last jump is one plain jump. Under three seeds, with the world still turned over, by the crew's own steps
+      // over the run's own support: a rider at a walk (no run), jumping once from the final landing's shoreward edge
+      // with no air jump, no pack and no hook, reaches the coast 5 m and more over a rim 6.5 m high, the run going
+      // on; even walking off the edge with no jump at all it comes in over that rim.
+      for (const seed of [5150, 77, 4242]) {
+        const { order, last, ok } = toEnd(seed, false);
+        const press = () => { if (actor.jet) return false;
+          actor.jumps = actor.hop === 0 && actor.hopV <= 0 ? 0 : Math.max(1, actor.jumps);
+          if (actor.jumps >= 2) return flipper.updraft(actor);
+          actor.jumps++; actor.hopV = 4.8; flipper.onJump(actor); return true; };
+        const frame = (speed) => { now += 1000 / 60; flipper.preUpdate(1 / 60);
+          const feet = p.y - actor.baseY; p.x -= speed / 60;
+          if (actor.hop === 0 && actor.hopV <= 0) { const top = flipper.supportAt(p.x, p.z, feet, 0.3); if (top < feet - 0.3) actor.hop = 5; else p.y = top + actor.baseY; }
+          if (actor.hop > 0 || actor.hopV > 0) { actor.hopV -= 9.8 / 60; const next = feet + actor.hopV / 60, top = actor.hopV <= 0 ? flipper.supportAt(p.x, p.z, feet, 0) : -Infinity;
+            if (top >= next) { p.y = top + actor.baseY; actor.hop = actor.hopV = actor.jumps = 0; } else { p.y = next + actor.baseY; actor.hop = 5; } }
+          flipper.postUpdate(); };
+        // To the coast at a walk from standing on the landing, jumping at its edge or not at all: how high over the rim it comes in.
+        const cross = (jump) => { onto(last); actor.jumps = 0; actor.jet = null; actor.jetpackOwned = false; actor.jetFuel = 0; frame(0);
+          const stood = actor.hop === 0 && flipper.powers.hook === "" && flipper.phase === "running";
+          for (let f = 0; f < 300 && actor.hop === 0 && flipper.supportAt(p.x - 0.4, p.z, p.y - actor.baseY, 0.3) >= p.y - actor.baseY - 0.3; f++) frame(7.75);
+          const pressed = jump ? press() && actor.jumps === 1 : true;
+          for (let f = 0; f < 600 && flipper.phase === "running" && Math.hypot(p.x, p.z) > 30; f++) frame(7.75);
+          return { ok: stood && pressed && flipper.phase === "running" && actor.jumps <= 1 && flipper.turn > 3, over: p.y - actor.baseY - 6.5 }; };
+        const once = cross(true), none = cross(false);
+        all[`${seed} last jump`] = ok && once.ok && once.over >= 5 && none.ok && none.over > 0 && last.life === BL.cloudHopperCourse.PERMANENT;
+        if (!all[`${seed} last jump`]) all[`${seed} last jump ${[ok, once.ok, once.over.toFixed(2), none.ok, none.over.toFixed(2)]}`] = false;
+        callbacks.onExit();
+      }
+      // A portal throws a rider however it is touched, at once, to its own landing, and holds none: nothing stands
+      // or walks on one. Three seeds. (A frame that comes late moves the view no further than a thirtieth of a second
+      // of the warp does.)
+      { const t = flipper.tornadoes[0], calm = [t.axisAt, t.radiusAt], SOLID = BL.cloudHopperCourse.SOLID;
+        const shows = (course, q) => q.active && q.phase === SOLID && course.solidLeft(q) > 3 && course.warpTo(q);
+        const lands = (course) => course.landings.find(l => Math.hypot(l.x - p.x, l.z - p.z) < Math.max(l.rx, l.rz) + 0.5 && Math.abs(l.top + actor.baseY - p.y) < 0.5);
+        let sound = true;
+        let touches = 0, smooth = true;
+        for (let seed = 211; touches < 3 && seed < 320; seed++) {
+          begin(seed); const course = flipper.course, gate = course.portals[0];
+          for (let wait = 0; wait < 200 && !shows(course, gate); wait++) { onto(course.landings[1]); step(0.25); }
+          if (!course.warpTo(gate) || course.toFlip(gate.x, gate.z, 0) < 30) { callbacks.onExit(); continue; }
+          touches++;
+          // It holds no rider: nothing to stand on at its top, and no contact with it there.
+          sound &&= course.supportAt(gate.x, gate.z, gate.top + 0.5, 0.6) < gate.top && course.contactAt(gate.x, gate.z, gate.top) !== gate
+            && flipper.supportAt(gate.x, gate.z, gate.top + 0.5, 0.6) < gate.top;
+          // Whatever stood by every landing under it (nothing does: see the tornadoes' own test), walked into at its
+          // side the rider is thrown on that frame, to the portal's own landing.
+          t.down = true; t.axisAt = (y, out) => { out.x = gate.x - 50; out.y = y; out.z = gate.z; }; t.radiusAt = (y) => y < gate.top - 4 ? 1e4 : 0;
+          Object.assign(p, { x: gate.x + gate.rx + 2, y: gate.top - 0.5 + actor.baseY, z: gate.z }); actor.hop = 1; actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0; step(1 / 60);
+          const clear = !flipper.warping;
+          Object.assign(p, { x: gate.x, y: gate.top - 0.5 + actor.baseY, z: gate.z }); step(1 / 60);
+          const thrown = clear && flipper.warping;
+          // A frame that comes a tenth of a second late moves the unseen rider, and the view with it, no further than
+          // a thirtieth of a second of the warp does (it was 5 m in one frame as the warp began, and up to 15 m mid-way).
+          const at = { ...p }; step(0.1); const late = Math.hypot(p.x - at.x, p.z - at.z);
+          smooth &&= flipper.warping && late < 2;
+          for (let f = 0; f < 90 && flipper.warping; f++) step(1 / 60);
+          const out = lands(course), came = out === gate.to && flipper.phase === "running";
+          [t.axisAt, t.radiusAt] = calm; t.down = false;
+          callbacks.onExit();
+          sound &&= thrown && came;
+          if (!(thrown && came)) all[`${seed} portal touched ${[clear, thrown, !!out, out ? (gate.x - out.x).toFixed(1) : "", came]}`] = false;
+        }
+        all.portalTouched = touches === 3 && sound; all.warpSmooth = smooth; }
+      flipper.dispose(); }
+    all.disposed = rootNode.children.length === 1;
+    cloudSave.unlocked = 1;
+    record("Cloud Hopper Flipside runs: under three seeds and with neither portal, either or both, a rider goes down the whole course to the pile; the world turns over once by itself wherever its place falls round the halfway mark and stays so to the pile (the scene's root drawn turned back with the run, so the island is the right way up to the rider and the run is won on it with the world still over), never during a warp nor on a rider fallen far under the course, letting the rider fall by itself for 0.45 s (the clouds round it no longer holding it, nothing of it the run's) and then catching it in a burst of updraft wind that lifts it, with no jetpack lent and fuel it holds untouched (under four seeds, flown on by the crew's own rules with hands off, it comes down inside the footprint of the nearest landing ahead within the lift's reach, where its swing has it then, its arc peaking no more than 1.6 m over that top, or 1.2 m over where the gust caught it if that is higher: never further on), and the lift comes back onto the same course; through the roll the rider goes on over the course as it was going, its place, its flight's own speed and the controls held never touched, and comes out as fast as it went in; nothing of it is the roll's, the gust coming 0.45 s in and at most a frame more (no pack lent, before or after), while the world is still turning; a fall from the climb before its first landing, however wide that speed threw it, goes back under where the roll began and is lifted again from rest, the once: a second fall from it, and any fall after that landing, is lost upside down by the rules it is upright (after the same grace with no way back, and at the sea), under four seeds, and never put back up; every showing landing holds the rider upright or turned over; no two attempts turn at the same place (24 running give 24 different places, and a draw repeating the last attempt's seed is not taken), and the seed in a won run's recording lays that run's flip and portals again exactly; every mesh a warp or a flip shows is readied as the course is laid, a rider flying at a portal has its landing found before the touch (dropped if it turns away, the course and the run's nodes untouched) and one coming to a flip's place has the roll's meshes readied; a portal throws it on in a glide with its speed and controls kept, safe on a landing; every cloud rolls over with the world where it is, keeping the world's way up, so that turned over its underside is up at the height its top had and is what the rider stands on, with a boost cloud's arrows on whichever side is up and on neither as it rolls; gravity and landing, jetpack thrust, the controls, gusts, tornadoes, fading, the grappling hook (aimed through the crosshair, its rope running from the rider's chest to its head where it bites, both drawn where they are, and its pull toward the bite) and a bounce or boost cloud's launch all show and work turned over as they do upright; with the game's own tornadoes and wind, under five seeds, each of the three tornadoes shows whenever there is any of it and is drawn (its batches' matrices read as the renderer reads them, as the world's own) where its axis and side stand in the run all the way down its funnel, upright, upside down, on every frame of the roll and in the moments after it, its lightning by it and the wind's streaks along its push; through a tornado's outer band, upright and upside down, a rider at 4 to 16 m off its side is only pushed (never moved by the run), harder the nearer and the same size both ways up, and past its reach not at all; a rider flying on under the falling course after a roll is never put back for being far under where it was let go; a pack the rider holds, worn or put away, is left as it was with its fuel through the lift and at the first landing, and a rider with none has none; Flipside's wind pushes six tenths as hard as Aurora Heights' and each of its two gusts blows two seconds for three; its last jump is one plain jump (from the final landing's edge a rider at a walk, jumping once with no air jump, pack or hook, comes in 5 m and more over the island's rim, and over it with no jump at all); its hook is for clouds alone (thrown at the island from past the final landing it bites nothing and the rider goes into the sea, as on Thunderhead, and the run never asks its host about the land); a portal holds no rider and throws whoever touches it at once, to its own landing; no tornado ever stands by a portal's throw (under 200 seeds with the game's own tornadoes and riders at three paces none's hold reaches a portal, its landing or the way between at any second, nor in the runs upright or upside down, nor a grappling hook the rider has yet to reach, and every tornado still comes); the rider and its pet stay in the crew's own node throughout; the ghost is recorded and kept on every frame of the flip's fall and of each warp, the Ooga recorded unseen through the warp; until the view is turned the pilot is handed the root's turn back, which takes its view to the one drawn, so a first-person rider's head is judged where it is drawn; the island's batches (its road, the pile's shell) are turned with the root for each frame drawn turned, only once however often the view is settled while a panel holds the update, and are the world's own again the next, and handed back upright; and leaving part way puts the scene's root, the clouds and the view back as they were",
+      Object.values(all).every(Boolean) && lostFor.length === 12, JSON.stringify(all) + " falling s before the gust " + JSON.stringify([Math.min(...lostFor), Math.max(...lostFor)]) + " lost after s (upright, over, second fall) " + JSON.stringify(lostAfter) + " lift (m from the middle, radius, peak over the top m, s) " + JSON.stringify(granted) + " tornado checks a seed by state (" + STATES.join(", ") + ") " + JSON.stringify(shownAt) + " each tornado by state " + JSON.stringify(covered) + " band push by distance (size, lift) upright " + JSON.stringify(bands.upright) + " over " + JSON.stringify(bands.over) + " wind streaks (upright, over) " + JSON.stringify(windAt) + " bolts " + JSON.stringify(boltsAt) + " worst gap m " + worstGap.toFixed(2) + " nearest a tornado's reach came to a portal's throw m (200 seeds, the runs upright, over) and tornadoes that came of 600, and the nearest to a hook not yet reached m " + JSON.stringify(calmLeast));
+  }
   // Reload within the same session, then start a fresh session while the old
   // localStorage marker still exists. Leaving the fresh guide is not completion.
   BL.math.randomInt = () => 9381;
@@ -8884,29 +9832,31 @@ const gameRulesChecks = async () => {
     record("block live: the watch-deck entry opens the game on the deck, and with no round a page sends nothing", wentTo[0] === "block" && wentTo[1] === W.WATCH_DECK_PLACE && idle.live.role === "none" && idle.sent.length === 0 && idle.bins.length === 0);
     idle.live.dispose();
     {
-      const viewerCtx = { window: { BL: { models: { box: () => ({}) } } } };
+      const viewerCtx = { window: { BL: {} } };
       runInNewContext(await readFile(new URL("../src/js/block-viewer.js", import.meta.url), "utf8"), viewerCtx);
-      const V = viewerCtx.window.BL.blockViewer, node = (o = {}) => ({ position: { x: 0, y: 0, z: 0 }, ...o, kids: [] }), arena = { L: 20 }, kids = [], cam = { position: {}, target: {} };
+      const V = viewerCtx.window.BL.blockViewer, arena = S.ARENAS.town, cam = { position: {}, target: {} };
       const set = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; };
-      const chairs = V.buildChairs(node, (p, ...c) => { p.kids.push(...c); kids.push(...c); }, node(), arena);
       V.look(cam, arena, 0, 0, set);
       const opts = {}; for (const k of ["clear", "horizon", "zenith", "sky"]) opts[k] = new Float32Array(3); V.white(opts);
-      record("block live: the viewing chairs are a row of plain chairs above the field, on a white backdrop", kids.length === 11 && chairs.position.y > 5 && cam.position.y > cam.target.y && [...opts.sky].every(v => v === 1) && opts.clouds === 0 && opts.bloomStrength === 0 && opts.sea === null);
-      // The default view holds every map's whole island; measured by projecting its rim through the camera.
-      const fits = (A, aspect) => {
-        const f = {}; V.frame(A, f);
-        const dx = 0, dy = -Math.sin(f.down), dz = -Math.cos(f.down), ux = 0, uy = Math.cos(f.down), uz = -Math.sin(f.down);
-        const tanV = Math.tan(V.FOV / 2), tanH = tanV * aspect;
-        for (let i = 0; i < 64; i++) {
-          const a = i / 64 * Math.PI * 2, x = A.W * Math.cos(a), y = -f.y, z = A.L * Math.sin(a) - f.z;
-          const depth = dx * x + dy * y + dz * z, up = ux * x + uy * y + uz * z, side = x;
-          if (depth <= 0 || Math.abs(up / depth) > tanV * 1.02 || Math.abs(side / depth) > tanH) return false;
-        }
-        return true;
+      record("block live: the viewing spot has no chairs and looks at the field from above it, on a white backdrop", V.buildChairs === undefined && V.place === undefined && cam.position.y > 5 && cam.position.y > cam.target.y && [...opts.sky].every(v => v === 1) && opts.clouds === 0 && opts.bloomStrength === 0 && opts.sea === null);
+      // The default view looks across the field from its long side: a point projected through the camera `look` places,
+      // as [right, up] in units of the view's half width and half height (beyond 1 is off screen), or null behind it.
+      const shot = (A, aspect) => {
+        const c = { position: {}, target: {} }; V.look(c, A, 0, 0, set, 1, aspect);
+        const p = c.position, fx0 = c.target.x - p.x, fy0 = c.target.y - p.y, fz0 = c.target.z - p.z, n = Math.hypot(fx0, fy0, fz0), fx = fx0 / n, fy = fy0 / n, fz = fz0 / n;
+        const rl = Math.hypot(fz, fx), rx = -fz / rl, rz = fx / rl, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+        const tanV = Math.tan(c.fov / 2), tanH = tanV * aspect;
+        return (x, y, z) => { const dx = x - p.x, dy = y - p.y, dz = z - p.z, depth = dx * fx + dy * fy + dz * fz; return depth <= 0 ? null : [(dx * rx + dz * rz) / depth / tanH, (dx * ux + dy * uy + dz * uz) / depth / tanV]; };
       };
-      const all = Object.keys(S.ARENAS).every(k => fits(S.ARENAS[k], 16 / 9));
-      const seats = Object.keys(S.ARENAS).every(k => { const f = V.frame(S.ARENAS[k], {}); return f.y < 46 && f.y > 0; });
-      record("block live: the chairs sit closer and still hold the whole field at the default view", all && seats);
+      const on = (q, k = 1) => !!q && Math.abs(q[0]) <= k && Math.abs(q[1]) <= k;
+      // Wide: every map's whole field (its four corners, and its forts' stands) is in view, blue's end on the left and red's on the right.
+      const wide = Object.keys(S.ARENAS).every(k => { const A = S.ARENAS[k], see = shot(A, 16 / 9), blue = see(A.stands.blue.x, 0, A.stands.blue.z), red = see(A.stands.red.x, 0, A.stands.red.z);
+        return [[1, 1], [1, -1], [-1, 1], [-1, -1]].every(([a, b]) => on(see(a * A.fieldW, 0, b * A.fieldL))) && on(blue) && on(red) && blue[0] < -0.4 && red[0] > 0.4; });
+      // A tall phone: both forts' stands in view and spread across most of the width, so the field isn't a thin strip.
+      const tall = Object.keys(S.ARENAS).every(k => { const A = S.ARENAS[k], see = shot(A, 390 / 844), blue = see(A.stands.blue.x, 0, A.stands.blue.z), red = see(A.stands.red.x, 0, A.stands.red.z);
+        return on(blue) && on(red) && blue[0] < -0.7 && red[0] > 0.7; });
+      const seats = Object.keys(S.ARENAS).every(k => [16 / 9, 390 / 844].every(a => { const f = V.frame(S.ARENAS[k], {}, a); return f.y < 60 && f.y > 0 && f.x > S.ARENAS[k].fieldW; }));
+      record("block live: the viewing spot looks across the field from its side, blue's fort left and red's right, the whole field in view on a wide screen and the forts spread across a tall phone", wide && tall && seats, JSON.stringify({ wide, tall, seats }));
       record("block live: viewer zoom stops at the default view and a maximum, eases, and is direct under Calm", V.zoomBy(1, 0.5) === 1 && V.zoomBy(3, 9) === V.ZOOM_MAX && V.clampZoom(2) === 2 && V.easeZoom(1, 2, 0.05, false) > 1 && V.easeZoom(1, 2, 0.05, false) < 2 && V.easeZoom(1, 2, 0.05, true) === 2);
       const seen = { total: -1 }, capSim = { score: { blue: 1, red: 2 } };
       const onSit = V.newCaptures(capSim, seen), none = V.newCaptures(capSim, seen);
@@ -10467,6 +11417,28 @@ const gameRulesChecks = async () => {
     // and each tool's gun is one cached mesh a team, kept modest.
     let modelsLoad = "";
     try { runInNewContext(await readFile(new URL("../src/js/block-models.js", import.meta.url), "utf8"), context); } catch (e) { modelsLoad = String(e); }
+    // Ooga Town (Block Frenzy's first map) has no z-fighting: no two up-facing faces of different colours lie in one plane
+    // over the same ground, unless a face just above (within 10 cm) covers where they meet. The saloon's and store's
+    // cream caps once sat level with their walls' tops and flickered red and teal through the cream.
+    if (BL.blockModels && BL.blockSim) {
+      const S = BL.blockSim, g = BL.blockModels.arena(S.MAPS.indexOf("town")), v = g.verts, ups = [];
+      for (const f of g.faces) {
+        const P = f.i.map((k) => [v[k * 3], v[k * 3 + 1], v[k * 3 + 2]]);
+        if (P.length < 3 || P.some((p) => Math.abs(p[1] - P[0][1]) > 1e-6)) continue;
+        if ((P[1][2] - P[0][2]) * (P[2][0] - P[0][0]) - (P[1][0] - P[0][0]) * (P[2][2] - P[0][2]) <= 0) continue;
+        ups.push({ y: P[0][1], c: f.color.join(), x0: Math.min(...P.map((p) => p[0])), x1: Math.max(...P.map((p) => p[0])), z0: Math.min(...P.map((p) => p[2])), z1: Math.max(...P.map((p) => p[2])) });
+      }
+      const fights = [];
+      for (let i = 0; i < ups.length; i++) for (let j = i + 1; j < ups.length; j++) {
+        const a = ups[i], b = ups[j];
+        if (a.c === b.c || Math.abs(a.y - b.y) > 1e-3) continue;
+        const x0 = Math.max(a.x0, b.x0), x1 = Math.min(a.x1, b.x1), z0 = Math.max(a.z0, b.z0), z1 = Math.min(a.z1, b.z1);
+        if (x1 - x0 < 1e-3 || z1 - z0 < 1e-3) continue;
+        if (ups.some((u) => u.y > a.y + 1e-3 && u.y <= a.y + 0.1 && u.x0 <= x0 + 1e-6 && u.x1 >= x1 - 1e-6 && u.z0 <= z0 + 1e-6 && u.z1 >= z1 - 1e-6)) continue;
+        fights.push({ y: +a.y.toFixed(3), colours: [a.c, b.c], at: [+x0.toFixed(2), +z0.toFixed(2)] });
+      }
+      record("block town: no two different-coloured top faces share a plane where they show (no z-fighting on the wall caps)", ups.length > 300 && fights.length === 0, JSON.stringify({ ups: ups.length, fights: fights.slice(0, 8) }));
+    }
     {
       const BM = BL.blockModels || {}, sources = ["scene-block.js", "arcade-scene-models.js"].map(f => readFileSync(new URL(`../src/js/${f}`, import.meta.url), "utf8")).join("\n");
       const placed = [...new Set([...sources.matchAll(/\bBM\.(\w+)/g)].map(m => m[1]))], absent = placed.filter(n => BM[n] === undefined);
@@ -10505,7 +11477,7 @@ const gameRulesChecks = async () => {
       const tags = [...page.matchAll(/<script src="js\/([\w.-]+\.js)"(?: data-defer="([\w-]+)")?><\/script>/g)], groupOf = new Map(tags.map(([, f, g]) => [f, g || ""])), owners = new Map();
       for (const [f, g] of groupOf) if (g) for (const [, name] of source(f).matchAll(/BL\.(\w+)\s*=(?!=)/g)) if (!owners.has(name)) owners.set(name, g);
       for (const [f, g] of groupOf) if (!g && !f.endsWith(".gen.js")) for (const [, name] of source(f).matchAll(/BL\.(\w+)\s*=(?!=)/g)) owners.delete(name);
-      // Each of these is read only on a path that has loaded its group: the viewing chairs, and a line laid in DSB Land.
+      // Each of these is read only on a path that has loaded its group: the viewing spot, and a line laid in DSB Land.
       const loaded = { "scene-block.js": ["blockViewer"], "zipline.js": ["dsbCoast"] };
       const stray = [...groupOf.keys()].filter(f => /^(block-|scene-block|zipline|arcade-scene-models)/.test(f)).flatMap(f => [...new Set([...source(f).matchAll(/BL\.(\w+)/g)].map(m => m[1]))]
         .filter(n => owners.has(n) && owners.get(n) !== groupOf.get(f) && !(loaded[f] || []).includes(n)).map(n => f + ": " + n));
@@ -18528,7 +19500,7 @@ const cloudHopperRecordChecks = async () => {
     await b.open(pathToFileURL(page).href + "?debug=1&nosim=1&hour=12&day=80");
     for (let i = 0; i < 40 && !await b.evaluate("!!window.BL?.cloudHopperHud"); i++) await b.sleep(25);
     const state = await b.evaluate(`(() => {
-      BL.net = { state: { me: null } }; BL.cloudHopperArt = { levels: Array(4).fill("../../src/art/cloud-hopper-intro.webp") };
+      BL.net = { state: { me: null } }; BL.cloudHopperArt = { levels: Array(5).fill("../../src/art/cloud-hopper-intro.webp") };
       let toggles = 0;
       const H = window.recordHud = BL.cloudHopperHud.create({ onGhost: () => toggles++ });
       H.setLevels({ selected: 2, unlocked: 2, bests: [0, 9500, 0, 0] }); H.show("ready");
@@ -18543,8 +19515,8 @@ const cloudHopperRecordChecks = async () => {
       const running = line.getBoundingClientRect().height > 0 && !document.querySelector('dialog').open
         && !document.querySelector('.cloud-hopper-live-scores') && document.querySelector('.cloud-hopper-hud output').textContent === '00:03.00';
       let isolated = true;
-      for (let level = 1; level <= 4; level++) {
-        H.setLevels({ selected: level, unlocked: 4, bests: [9500, 9500, 9500, 9500] });
+      for (let level = 1; level <= 5; level++) {
+        H.setLevels({ selected: level, unlocked: 5, bests: [9500, 9500, 9500, 9500, 9500] });
         isolated &&= text().includes('Loading global best') && button.hidden;
         H.setHighscores({ highscores: { ['winner-' + level]: 21000 + level * 1000 }, achieved: {} });
         isolated &&= text().includes('winner-' + level) && button.disabled;
@@ -18582,7 +19554,7 @@ const cloudHopperRecordChecks = async () => {
       H.setHighscoreStatus('stale'); H.show('ready');
       return { loading, unavailable, leader, refreshing, stale, running, isolated, locked, empty, signed, repeated, optimistic, failedUpload, uploadIsolated, off, busy, on, retry, missing };
     })()`);
-    record("cloud hopper record: global leader/ties, four levels, guest/account reads, no local fallback, empty/error/stale states and disabled replay", Object.values(state).every(Boolean), JSON.stringify(state));
+    record("cloud hopper record: global leader/ties, five levels, guest/account reads, no local fallback, empty/error/stale states and disabled replay", Object.values(state).every(Boolean), JSON.stringify(state));
     for (const [w, h] of [[1440, 900], [390, 844], [844, 390], [320, 568]]) {
       await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w < 900 });
       for (const phase of ["ready", "running"]) {
@@ -18606,6 +19578,52 @@ const cloudHopperRecordChecks = async () => {
       return { result, hidden, disposed: !document.querySelector('.cloud-hopper-record, .cloud-hopper-panel, .cloud-hopper-hud') };
     })()`);
     record("cloud hopper record: results, hide and disposal release the timer UI", Object.values(lifecycle).every(Boolean), JSON.stringify(lifecycle));
+    // The level cards with five levels: one row at the size four always had, scrolling sideways to the rest; the
+    // keys, a controller's focus and a touch swipe each reach Level 5, its ring never clipped by the row.
+    // pad-focus.js hands its layer test to the gamepad as it loads; the fixture has no gamepad, so it gets a stand-in.
+    await b.evaluate(`new Promise(done => { BL.gamepad = { setMenu: () => {} }; const s = document.createElement("script"); s.src = "../../src/js/pad-focus.js"; s.onload = () => done(true); document.head.append(s); })`);
+    const cardsIn = () => b.evaluate(`(() => {
+      const L = document.querySelector('.cloud-hopper-levels'), r = L.getBoundingClientRect(), cards = [...L.children], a = document.activeElement;
+      const ring = a && cards.includes(a) ? a.getBoundingClientRect() : null;
+      return { shown: cards.map(c => { const q = c.getBoundingClientRect(); return q.left >= r.left - 0.5 && q.right <= r.right + 0.5 && q.height > 0; }),
+        width: cards[0].getBoundingClientRect().width, inner: L.clientWidth - parseFloat(getComputedStyle(L).paddingLeft) - parseFloat(getComputedStyle(L).paddingRight),
+        gap: parseFloat(getComputedStyle(L).columnGap), scrollLeft: L.scrollLeft, focused: cards.indexOf(a), padRing: !!a && a.classList.contains('pad-focus'),
+        selected: cards.findIndex(c => c.classList.contains('selected')), x: r.left + r.width / 2, y: r.top + r.height / 2,
+        ringInside: !ring || ring.left - 4 >= r.left && ring.right + 4 <= r.right && ring.top - 4 >= r.top && ring.bottom + 4 <= r.bottom };
+    })()`);
+    const press = async (key, code) => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: { ArrowRight: 39, ArrowLeft: 37 }[key] }); };
+    for (const [w, h, seen] of [[1440, 900, 4], [1280, 720, 4], [390, 844, 2], [844, 390, 4]]) {
+      const touch = w < 900;
+      await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: touch });
+      await b.send("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
+      await b.evaluate(`(() => { window.menuHud?.dispose();
+        const H = window.menuHud = BL.cloudHopperHud.create({ onSelect: id => H.setLevels({ selected: id, unlocked: 5, bests: [9500, 9500, 9500, 9500, 0] }) });
+        H.setLevels({ selected: 1, unlocked: 5, bests: [9500, 9500, 9500, 9500, 0] }); H.show('intro');
+        document.querySelector('.cloud-hopper-level').focus(); return true; })()`);
+      const first = await cardsIn();
+      const row = first.shown.filter(Boolean).length === seen && first.shown.slice(0, seen).every(Boolean) && !first.shown[4]
+        && Math.abs(first.width - (first.inner - (seen - 1) * first.gap) / seen) < 1.5;
+      for (let i = 0; i < 4; i++) await press("ArrowRight", "ArrowRight");
+      const keys = await cardsIn();
+      const keyed = keys.selected === 4 && keys.focused === 4 && keys.shown[4] && keys.ringInside;
+      // A controller: back to the first card, then its d-pad right card by card (focus only, as the pad moves it).
+      await b.evaluate(`(() => { const L = document.querySelector('.cloud-hopper-levels'); L.scrollLeft = 0; L.children[0].focus({ preventScroll: true }); for (let i = 0; i < 4; i++) BL.padFocus.verb('right'); return true; })()`);
+      const pad = await cardsIn();
+      const padded = pad.focused === 4 && pad.padRing && pad.shown[4] && pad.ringInside;
+      let swiped = true;
+      if (touch) {
+        // A finger drags the row back toward the first card.
+        const from = await cardsIn(), touchAt = (type, x) => b.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: from.y, id: 1 }] });
+        await touchAt("touchStart", from.x - 100);
+        for (let k = 1; k <= 10; k++) { await touchAt("touchMove", from.x - 100 + k * 20); await b.sleep(16); }
+        await touchAt("touchEnd"); await b.sleep(400);
+        swiped = (await cardsIn()).scrollLeft < from.scrollLeft - 100;
+      }
+      const menu = { row, keyed, padded, swiped };
+      record(`cloud hopper level menu ${w}x${h}: ${seen} cards at their size, scrolling to Level 5 by keys, controller${touch ? " and touch" : ""} with focus in view`, Object.values(menu).every(Boolean), JSON.stringify({ menu, first, keys, pad }));
+      await b.screenshot(join(dir, `levels-${w}x${h}.png`));
+    }
+    await b.evaluate(`window.menuHud.dispose(), true`);
     record("cloud hopper record: browser console stays clean", b.logs.length === 0, JSON.stringify(b.logs));
   } finally { await b.close(); }
 };
@@ -32801,7 +33819,7 @@ const timechainTrip = { name: "timechain round trip", why: "contract: a room lef
     laps.every(l => l.scene === "timechain" && l.room === 0 && l.timers === 0 && l.requests === 0) && grew.length === 0 && donated.scene === "timechain" && donated.donations === 1 && donated.sats === 2100 && donated.bananas === 1.25,
     JSON.stringify({ grew, donated, first: laps[0], second: laps[1] }));
 } };
-// A block's arrival in the Genesis Museum, forced: NEW BLOCK turns round the middle first with its sound (once), then
+// A block's arrival in the Genesis Museum, forced: BLOCK FOUND turns round the middle first with its sound (once), then
 // the orange bloom under the whitepaper while the block still waits, then the block falls, and its height stays up in
 // stars until the next block, which fades it for its own; the history road's burst time leaves the bloom dark.
 const timechainMined = { name: "timechain block mined", why: "rule: the Genesis Museum announces a block in order (words and sound, bloom, the fall) and holds its height until the next block", run: async (b) => {
@@ -32825,7 +33843,7 @@ const timechainMined = { name: "timechain block mined", why: "rule: the Genesis 
     const faded = stars(); at(1); const next = stars();
     return { road, lead: +lead.toFixed(2), words, glow, falling, five, thirty, fading, faded, next };
   })()`);
-  record("timechain block mined: a forced block shows NEW BLOCK first with its sound once, then the orange bloom before the block falls, then the fall, its height still up five and thirty minutes on until the next block fades it out for its own, and the history road's burst time leaves the bloom dark",
+  record("timechain block mined: a forced block shows BLOCK FOUND first with its sound once, then the orange bloom before the block falls, then the fall, its height still up five and thirty minutes on until the next block fades it out for its own, and the history road's burst time leaves the bloom dark",
     r.road.bloom <= 0.001 && r.lead < -2 && r.words.words > 0.5 && r.words.bloom <= 0.001 && r.words.block <= 0.001 && r.words.sounds === 1
       && r.glow.td < 0 && r.glow.bloom > 1.5 && r.glow.block <= 0.001 && r.falling.block === 1 && r.falling.sounds === 1 && r.five > 20 && r.thirty > 20 && r.fading > 20 && r.faded === 0 && r.next > 20, JSON.stringify(r));
 } };
@@ -36996,7 +38014,7 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
 // of scene time, inside which a bot is made to act through its table. `calm` (the reduced-motion stand-in) is on for the
 // event checks, so no fidget turns a limb under them; a fold under it is the reduced-motion check's "a fold still tosses".
 // The selected table, the pause and the placard the floor step leaves open for the round trip are put back after.
-const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure shows the hand's tells from public table state, a chosen emote wins over them, nothing is left turned, and a practice bot facing a big bet holds a second", run: async b => {
+const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure shows the hand's tells from public table state, a chosen emote wins over them, nothing is left turned, and a practice bot takes its time to decide, longer facing a big bet, always inside its clock", run: async b => {
   const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, T = BL.pokerTells, TELL = T.TELL;
     const sync = () => { P.action("pause"); P.action("pause"); };
     const look = c => { const p = c.parts; return { rx: p.armR.rotation.x, ry: p.armR.rotation.y, lx: p.armL.rotation.x, ly: p.armL.rotation.y, hx: p.head.rotation.x, hy: p.head.rotation.y }; };
@@ -37094,7 +38112,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       const mine = () => t.snapshot("local-player").legal, heroSeat = () => t.snapshot().seats.findIndex(p => p?.id === "local-player");
       const deal = () => { for (const p of t.snapshot().seats) if (p?.bot && p.stack === 0) t.refill(p.id); P.action("refill"); P.action("start"); };
       // Until the visitor's turn, dealing the next hand by hand when one ends first.
-      const toMyTurn = () => { for (let g = 0; g < 600; g++) { if (mine()) return true; if (!t.playing) deal(); B.advance(0.1, 1 / 30); } return false; };
+      const toMyTurn = () => { for (let g = 0; g < 1500; g++) { if (mine()) return true; if (!t.playing) deal(); B.advance(0.1, 1 / 30); } return false; };
       const bead = j => view.beads[j];
       try {
         P.calm = true;
@@ -37107,7 +38125,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           const s = t.snapshot(), next = s.turn >= 0 ? s.seats[s.turn] : null, r = { hold: T.botHold(P.tellViews[I]), bot: !!next && next.bot && !view.deal.dealing }, after = t.version;
           let gap = 1 / 60; B.advance(1 / 60, 1 / 60);
           r.sweat = P.tells.sweat[k]; r.shown = !!bead(seat) && bead(seat).visible;
-          while (t.version === after && gap < 4) { B.advance(1 / 60, 1 / 60); gap += 1 / 60; }
+          while (t.version === after && gap < 20) { B.advance(1 / 30, 1 / 30); gap += 1 / 30; }
           r.gap = gap; return r;
         };
         // Sweat: one bead from 5 s on turn and two from 10 s, at the Ooga's brow; gone the frame after it acts.
@@ -37128,8 +38146,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           const back = { level: P.tells.sweat[k], turnFor: P.tells.turnFor[k], shown: !!bead(seat) && bead(seat).visible, seated: document.body.hasAttribute("data-poker-seated") };
           out.walked = { away, back, ok: away.held && !away.seated && !away.shown && back.seated && back.level === 0 && back.turnFor < 0.5 && !back.shown };
         }
-        // The hold: after a call a bot facing no big bet acts on the beat (0.8 s after the action restarts it); after a
-        // raise of three pots a bot facing it acts BOT_HOLD later. Turns that are not one of the two cases are played on.
+        // Thinking: after a call the next bot takes a think time of its own, inside its action clock; after a raise of
+        // three pots a bot facing it thinks over a big spot (4 to 10 s at its tempo, or a tank dipping a little into its
+        // bank). Turns that are not one of the two cases are played on.
         let quiet = first.hold === 0 && first.bot ? first : null, big = null;
         for (let g = 0; g < 12 && !(quiet && big); g++) {
           if (!toMyTurn()) break;
@@ -37137,7 +38156,8 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           if (!big && l.canRaise) { const r = act("raise", Math.min(l.max, Math.max(l.min, s.currentBet + 3 * s.pot))); if (r.hold === T.BOT_HOLD && r.bot) big = r; }
           else { const r = act("call"); if (!quiet && r.hold === 0 && r.bot) quiet = r; }
         }
-        out.hold = { quiet, big, ok: !!quiet && !!big && Math.abs(quiet.gap - 0.8) < 0.1 && Math.abs(big.gap - quiet.gap - T.BOT_HOLD) < 0.1 };
+        const R = BL.pokerRules;
+        out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.7 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 4 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
         // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
         // seat to the burn pile.
@@ -37180,7 +38200,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     })()`);
     record("rule: the visitor on turn sweats one bead at 5 s and two at 10 s at its brow, gone when it acts", visitor.sweat?.ok === true, JSON.stringify(visitor.sweat));
     record("rule: walking the floor while holding a seat on turn hangs no sweat bead over the empty chair, and sitting back restarts its turn clock", visitor.walked?.ok === true, JSON.stringify(visitor.walked));
-    record("rule: a practice bot facing a big bet acts a second later than one facing none", visitor.hold?.ok === true, JSON.stringify(visitor.hold));
+    record("rule: a practice bot takes a think time of its own inside its clock, and four seconds or more facing a big bet", visitor.hold?.ok === true, JSON.stringify(visitor.hold));
     record("rule: an emote chosen mid-tell poses the Ooga instead of the tell, and after both it sits plainly", visitor.emote.ok, JSON.stringify(visitor.emote));
     record("rule: standing up mid-tell leaves no arm turned and no tossed pair, and choosing another table after keeps it so", visitor.stood.ok && visitor.clean, JSON.stringify({ stood: visitor.stood, clean: visitor.clean }));
     // Reduced motion, as the scene passes it on: with `calm` on, 12 s of play at every playing table shows no fidget at any
@@ -37219,6 +38239,8 @@ const pokerTiming = async (b, label) => {
   console.log(`TIMING ${label} ${JSON.stringify(t)}`);
 };
 scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor and play", why: "playthrough: a visitor walks the floor, fills a table, plays to settlement and stands without exposing hidden cards", run: async b => {
+  // This step plays through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   // Every AudioContext the page makes from here on, so the round trip can see the visit's own closed after it leaves.
   await b.evaluate(`(() => { const A = window.AudioContext; window.__pokerContexts = []; window.AudioContext = class extends A { constructor(...a) { super(...a); window.__pokerContexts.push(this); } }; })()`);
   const silent = await b.evaluate(`({ ...BL.scenes.poker.debug.poker.audio.stats })`);
@@ -37262,6 +38284,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const until = (test, seconds, dt = 1 / 30) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
     // Lifts the next opponent at table two, pressed mid-hand when a hand can be dealt (Deal hand, the panel's own
     // button), then the hand played out in coarse steps and the walk and lift in frames. \`at\` stops at that phase.
+    // The bots take real think times (#959 part 12), each decision at most the action clock and a tank's dip into the
+    // bank, so a hand of up to 30 decisions is waited out in table time (\`HAND_MAX\`), at little real cost.
+    const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
     const liftNext = (at = 4) => {
       P.select(T); B.advance(1 / 30, 1 / 30);
       const deal = document.querySelector('[data-poker-action="start"]');
@@ -37269,8 +38294,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const seat = table.snapshot().seats.findIndex(p => p?.bot), mid = table.playing;
       seatNode(seat).querySelector("button").click(); B.advance(1 / 30, 1 / 30);
       const queued = { mid, phase: P.carry.phase, label: label(seat), bot: !!table.snapshot().seats[seat]?.bot };
-      until(() => P.carry.phase >= 2, 60, 0.2);
+      until(() => P.carry.phase >= 2, HAND_MAX, 0.5);
       const held = until(() => P.carry.phase === at, 30, 1 / 30);
+      if (!P.carry.npc) throw new Error("poker: no guest lifted at table two " + JSON.stringify({ queued, phase: P.carry.phase, hand: table.snapshot().phase, waited: HAND_MAX }));
       return { seat, queued, held, npc: P.carry.npc };
     };
     const empty = table.snapshot().seats.findIndex(p => !p);
@@ -37381,10 +38407,12 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const all = tables.every(t => t.playing), at = P.selected;
     document.querySelector('[data-poker-action="quick"]').click();
     const kept = { notice: document.querySelector('[data-poker="notice"]').textContent, view: document.body.hasAttribute("data-poker-table-view"), seated: tables[at].snapshot().seats.some(p => p?.id === "local-player") };
-    let k = 0; for (; k < 300 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.2, 0.2);
+    // The hand plays at the bots' think times (#959 part 12): up to 30 decisions, each inside the action clock and a dip.
+    const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
+    let k = 0; for (; k < HAND_MAX / 0.5 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.5, 0.5);
     const sat = tables[at].snapshot().seats.some(p => p?.id === "local-player");
     if (sat) document.querySelector('[data-poker-action="stand"]').click();
-    return { all, at, kept, sat, after: +(k * 0.2).toFixed(1) };
+    return { all, at, kept, sat, after: +(k * 0.5).toFixed(1) };
   })()`);
   record("rule: Quick seat with every table mid-hand keeps a seat at the table shown and sits the visitor there when its hand ends",
     waited.all && /mid-hand/.test(waited.kept.notice) && waited.kept.view && !waited.kept.seated && waited.sat, JSON.stringify(waited));
@@ -37471,7 +38499,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // The deal re-renders the panel at once (the action's refresh), so the dealer's gesture shows with no frame between.
     click("start"); const dealtAt = performance.now(), dealing = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
     const t = P.session.tables[0], privateCards = t.snapshot().seats.every(s => !s || s.cards.every(c => c === null));
-    let guard = 0; while (t.playing && guard++ < 500) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 1 / 30); }
+    // The bots think at a human pace (#959 part 12), so the hand is played out in coarse frames: one call a beat.
+    let guard = 0; while (t.playing && guard++ < 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX) / 0.81) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 0.27); }
     const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), shown = document.querySelector('[data-poker="street"]').textContent, hands = P.audio.stats.hands - handsBefore;
     // The gesture's timeout runs on real time (advance drives the scene's clock, never a timeout): wait out what is left of
     // 750 ms since the deal, and never under 20 ms, since a zero-delay timer can run ahead of an overdue delayed one. The
@@ -37827,6 +38856,25 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
   }
 } }, pokerTellsStep, pokerTrip, pokerGloss] });
+// Y at the empty chair the visitor faces, at a table mid-hand: the Ooga sits in exactly that chair and waits out the
+// hand, the panel offering Post or Wait for the big blind.
+const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the empty chair the visitor faces sits the Ooga in exactly that chair, mid-hand too, where the seat waits out the hand", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, el = document.getElementById("poker"), i = 3, t = P.session.tables[i];
+    for (let g = 0; g < 200 && !t.playing; g++) B.advance(0.2, 0.2);
+    const j = t.snapshot().seats.findIndex(p => !p), T = M.TABLES[i], c = M.SEATS[j], cave = D.pilot.player, d = cave.bodyRadius + 0.45;
+    cave.root.position.x = T.x + c.x + c.nx * d; cave.root.position.z = T.z + c.z + c.nz * d; cave.root.position.y = cave.baseY; cave.root.rotation.y = c.yaw;
+    B.advance(1 / 30, 1 / 30);
+    const sit = el.querySelector('[data-poker-action="sit-chair"]'), prompt = { shown: !el.querySelector('[data-poker="approach"]').hidden && !sit.hidden, text: document.getElementById("poker-approach-title").textContent };
+    const playing = t.playing;
+    BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true }));
+    B.advance(1 / 30, 1 / 30);
+    const s = t.snapshot(), me = s.seats[j];
+    return { j, prompt, playing, at: me ? me.id : null, state: me ? me.state : null, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), plan: !el.querySelector('[data-poker="seat-plan"]').hidden };
+  })()`);
+  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair, mid-hand too, waiting out the hand with Post or Wait offered",
+    r.j >= 0 && r.prompt.shown && /^Y · Sit down/.test(r.prompt.text) && r.at === "local-player" && r.selected === 3 && r.seated && (!r.playing || r.state === "waiting" && r.plan), JSON.stringify(r));
+} };
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
   const show = await b.evaluate(`(() => {
     const p = BL.scenes.poker.debug.poker, room = p.room, originalNow = Date.now, originalCalm = p.calm;
@@ -37852,7 +38900,7 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   })()`);
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
-} }] });
+} }, pokerSitStep] });
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
   const result=await b.evaluate(`(()=>{
     const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,door=P.salons.targets[0].position;
@@ -38277,12 +39325,131 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   })()`);
   record("rule: on Canvas 2D a fold runs its toss through the scene's prop calls", lite.ok, JSON.stringify(lite));
 } }] });
+// Seated in 3D (#959 parts 9 and 14): a first sit opens the Ooga's own first-person view in the chair, not the 2D panel;
+// a held Space peeks (the hands reach, the cards lift, the faces show on this page only and the pose carries the
+// flag), the arrows look round without acting, C acts on the visitor's turn, the third person frames the chair from
+// behind with the hand's inset, the table panel opens from the 3D HUD and Back to 3D returns to the view left, and
+// Stand up leaves through the panel's own confirmation. The other seats' cards stay backs throughout, and a turn
+// marker floats over the acting seat.
+const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor sits into the 3D view and plays a hand in first and third person, peeking, then opens and closes the 2D panel and stands", run: async b => {
+  await b.evaluate(`localStorage.removeItem("ooga-poker-seat-view")`);
+  const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, Q = P.seated, t = P.session.tables[0], HERO = "local-player";
+    const own = () => t.snapshot(HERO).seats.findIndex(p => p?.id === HERO);
+    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal; };
+    const until = (test, seconds, dt = 0.2) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
+    const back = P.room.tables[0].backs, backGeo = P.room.tables[1].backs[0].children[0].geometry;
+    const othersBacks = () => back.every((g, j) => j === own() || g.children.every(c => c.geometry === backGeo));`;
+  const sat = await b.evaluate(`(() => { ${kit}
+    P.select(0); B.advance(1 / 30, 1 / 30);
+    P.action("auto", false);
+    let guard = 0; while (t.playing && guard++ < 300) B.advance(0.4, 0.2);
+    P.action("join"); B.advance(0.5, 1 / 30);
+    const cam = D.camera.position, head = D.pilot.player.root.position;
+    return { view: Q.view, shown: Q.ui.shown, panel: document.querySelector('[data-poker="focus"]').hidden, body: document.body.hasAttribute("data-poker-seated-3d"),
+      eye: +Math.hypot(cam.x - head.x, cam.z - head.z).toFixed(2), seat: own() };
+  })()`);
+  record("poker seated: a first sit opens the first-person view in the chair, not the 2D panel", sat.view === "first" && sat.shown && sat.panel && sat.body && sat.eye < 0.5 && sat.seat >= 0, JSON.stringify(sat));
+  const turn = await b.evaluate(`(() => { ${kit}
+    if (t.snapshot().seats.filter(Boolean).length < 3) P.action("bots");
+    P.action("start");
+    const reached = until(mine, 40); B.advance(1 / 30, 1 / 30);
+    const s = t.snapshot(), m = P.seated.markers[0], M = BL.pokerModels, h = D.pilot.player.traits.height;
+    const off = Math.hypot(m.position.x - (M.TABLES[0].x + M.SEATS[s.turn].hipX), m.position.z - (M.TABLES[0].z + M.SEATS[s.turn].hipZ));
+    return { reached, actions: !document.querySelector('[data-seated="actions"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
+  })()`);
+  record("poker seated: the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
+  // Regressions: a short all-in raise the rules accept is offered; the emotes are named; a pre-action at a live table
+  // carries the version it was taken at, which the live table asks for.
+  const offered = await b.evaluate(`(() => { ${kit}
+    const s = t.snapshot(HERO), raise = document.querySelector('[data-seated-act="raise"]'), opts = { autoDeal: false, live: false, labels: false };
+    Q.ui.update({ ...s, legal: { ...s.legal, canRaise: true, min: 200, max: 150 } }, own(), 0, opts);
+    const short = !raise.disabled && /150/.test(raise.textContent);
+    Q.ui.update({ ...s, legal: { ...s.legal, canRaise: false, min: 200, max: 150 } }, own(), 0, opts);
+    const none = raise.disabled; Q.ui.update(s, own(), 0, opts);
+    const names = Array.from(document.querySelectorAll("[data-seated-emote]"), n => n.getAttribute("aria-label")), wanted = BL.pokerEmotes.EMOTES.map(e => e.name);
+    const calls = [], was = P.session.live, version = s.version;
+    try { P.session.live = { connection: "live", busy: false, deadline: null, fairness: null, action: (...a) => calls.push(a) }; P.action("pre", "checkFold"); B.advance(1 / 30, 1 / 30); }
+    finally { P.session.live = was; B.advance(1 / 30, 1 / 30); }
+    return { short, none, names, named: names.join() === wanted.join() && names.length === 10, calls, sent: calls.length === 1 && calls[0][2] === version };
+  })()`);
+  record("poker seated: a short all-in raise is offered, every emote is named and a live pre-action carries the table's version", offered.short && offered.none && offered.named && offered.sent, JSON.stringify(offered));
+  // A held Space peeks; looking round with the arrows changes the view and never the table.
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
+  const peek = await b.evaluate(`(() => { ${kit}
+    B.advance(0.6, 1 / 30);
+    const j = own(), cave = D.pilot.player, faces = back[j].children.map(c => c.geometry !== backGeo);
+    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: cave.parts.armR.rotation.x < -1.2, others: othersBacks() };
+  })()`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
+  const looked = await b.evaluate(`(() => { ${kit}
+    B.advance(0.4, 1 / 30);
+    const j = own(), v = t.version, yaw = Q.yaw;
+    return { k: Q.peek, flat: P.seated.lifted[j] === 0, backs: back[j].children.every(c => c.geometry === backGeo), flag: (D.pilot.player.visualData[3] & 64) !== 0, v, yaw };
+  })()`);
+  await b.key("ArrowLeft");
+  const lookOk = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); return { yaw: Q.yaw, version: t.version }; })()`);
+  record("poker seated: a held peek lifts the cards face up on this page and flags the pose; letting go lays them flat as backs; looking round never acts",
+    peek.k === 1 && peek.faces.every(Boolean) && peek.lifted === 1 && peek.flag && peek.reach && peek.others && looked.k === 0 && looked.flat && looked.backs && !looked.flag && lookOk.yaw !== looked.yaw && lookOk.version === looked.v,
+    JSON.stringify({ peek, looked, lookOk }));
+  await tapKey(b, "c");
+  const acted = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); const p = t.snapshot().seats[own()]; return { last: p.lastAction, mine: mine() }; })()`);
+  record("poker seated: C checks or calls from the first-person view", /^(Check|Call|All in)$/.test(acted.last) && !acted.mine, JSON.stringify(acted));
+  const third = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-view="third"]').click(); B.advance(1 / 30, 1 / 30);
+    const cam = D.camera.position, me = D.pilot.player.root.position, fwd = D.pilot.player.root.rotation.y;
+    const behind = (cam.x - me.x) * Math.sin(fwd) + (cam.z - me.z) * Math.cos(fwd);
+    const inset = document.querySelectorAll('[data-seated="hand"] .poker-seated-card').length;
+    // The rest of the hand from third person: fold or check whenever the turn comes, until it settles (the bots take
+    // their think times, so up to five minutes of table time).
+    let turns = 0, others = true;
+    for (let k = 0; k < 1500 && t.playing; k++) { if (mine()) { turns++; document.querySelector('[data-seated-act="' + (t.snapshot(HERO).legal.check ? "call" : "fold") + '"]').click(); } B.advance(0.2, 0.2); if (t.playing) others = others && othersBacks(); }
+    return { view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view"), behind: +behind.toFixed(2), up: +(cam.y - me.y).toFixed(2), inset, settled: !t.playing, result: !!t.snapshot().result, others };
+  })()`);
+  record("poker seated: third person frames the chair from behind with the hand's inset, is remembered, and plays the hand to its end",
+    third.view === "third" && third.saved === "third" && third.behind < -0.8 && third.up > 1 && third.inset === 2 && third.settled && third.result && third.others, JSON.stringify(third));
+  const panel = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-view="2d"]').click(); B.advance(1 / 30, 1 / 30);
+    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: !document.querySelector('[data-poker-action="seat-3d"]').hidden };
+    document.querySelector('[data-poker-action="seat-3d"]').click(); B.advance(1 / 30, 1 / 30);
+    const closed = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view") };
+    return { open, closed };
+  })()`);
+  record("poker seated: the table panel opens from the 3D HUD and Back to 3D returns to the view left",
+    panel.open.focus && !panel.open.hud && panel.open.saved === "2d" && panel.open.back && !panel.closed.focus && panel.closed.hud && panel.closed.view === "third" && panel.closed.saved === "third", JSON.stringify(panel));
+  // Sit out and back from the 3D HUD, by the rules' own seat states (#959 part 10).
+  const out = await b.evaluate(`(() => { ${kit}
+    const state = () => t.snapshot(HERO).seats[own()].state;
+    document.querySelector('[data-seated-act="sitout"]').click(); B.advance(1 / 30, 1 / 30);
+    const sat = { state: state(), back: !document.querySelector('[data-seated-act="back"]').hidden, pressed: document.querySelector('[data-seated-act="sitout"]').getAttribute("aria-pressed") };
+    document.querySelector('[data-seated-act="back"]').click(); B.advance(1 / 30, 1 / 30);
+    return { sat, after: state(), plan: document.querySelector('[data-seated="plan"]').hidden || !document.querySelector('[data-seated-act="back"]').hidden === false };
+  })()`);
+  record("poker seated: Sit out from the 3D HUD sits the seat out with I'm back offered, and I'm back returns it", out.sat.state === "sittingOut" && out.sat.back && out.sat.pressed === "true" && out.after !== "sittingOut", JSON.stringify(out));
+  const stood = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-act="stand"]').click();
+    const asked = document.querySelector(".poker-leave").open;
+    document.querySelector('[data-poker="confirm-leave"]').click(); B.advance(1 / 30, 1 / 30);
+    return { asked, seat: own(), hud: Q.ui.shown, seated: document.body.hasAttribute("data-poker-seated"), walking: !!D.pilot.player };
+  })()`);
+  record("poker seated: Stand up asks first, then leaves the chair and the 3D HUD", stood.asked && stood.seat < 0 && !stood.hud && !stood.seated && stood.walking, JSON.stringify(stood));
+  // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
+  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create();
+    P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
+    const view = P.seated.view, shown = P.seated.ui.shown; B.advance(8, 0.2);
+    const alone = { hand: n.snapshot().hand, auto: P.session.autoDeal[I] };
+    n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(8, 0.2);
+    return { view, shown, alone, hand: n.snapshot().hand };
+  })()`);
+  record("poker seated: a table that has not dealt yet waits for players and then deals to a visitor seated in 3D", dealt.view !== "2d" && dealt.shown && dealt.alone.hand === 0 && dealt.alone.auto && dealt.hand >= 1, JSON.stringify(dealt));
+} };
+scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {
   const looks = await b.evaluate(`(async () => {
     const P=BL.scenes.poker.debug.poker, el=document.getElementById("poker"), optionsPane=el.querySelector('[data-table-pane="options"]');
     const click=selector=>el.querySelector(selector).click(), sheet=el.querySelector(".poker-sheet"), art=el.querySelector(".poker-felt");
     const close=()=>click('[data-poker="close-sheet"]'), notes=[], styles=[], surfaces=new Set();
     const tools=kind=>{if(!sheet.open)click('[data-poker="tools"]');click('[data-sheet="'+kind+'"]');};
+    localStorage.setItem("ooga-poker-seat-view","2d");
     for(let i=0;i<BL.pokerModels.TABLES.length;i++){
       if(i)click('[data-poker-action="walk"]');
       const pilot=BL.scenes.poker.debug.pilot, M=BL.pokerModels, tableAt=M.TABLES[i];
@@ -38339,7 +39506,8 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     while(t.playing)call();
     P.select(2); P.action("join");
     if(t.snapshot().seats.filter(Boolean).length<3)P.action("bots");
-    P.action("start");
+    // A seat posting in between the button and the small blind waits for the button to pass (poker-rules.js).
+    for(let h=0;h<3;h++){P.action("start");if(t.snapshot().seats.find(p=>p?.id==="local-player").inHand)break;while(t.playing)call();}
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}
     P.action("auto",false);
     const version=t.version, raise=el.querySelector('[data-poker="raise"]'), half=el.querySelector('[data-poker-size="half"]');
@@ -38389,6 +39557,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
 } };
 scene("poker", { opts: PHONE_SIZE, steps: [pokerEraHudStep] });
 scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-move", "#joy-look"] }), { name: "poker phone actions", why: "rule: seated touch players can read private cards and access legal actions without horizontal overflow", run: async b => {
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
     await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
@@ -38467,6 +39636,8 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
 // hand always holds a fold, an all in on the river and a showdown.
 const POKER_LONG_NAMES = ["Maximiliana Wolfgang Worthington", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Bartholomew Fitzgerald-Ashcombes"];
 const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a screen size no core part of the table panel moves or resizes through a whole hand (waiting, the deal, each street, a fold, an all in, showdown, the result, the countdown, a notice, paused, the Emote button, a stopped and a reconnecting connection), so nothing jumps under a player's eye or finger", run: async b => {
+  // Played through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go')?.click()`);
   const T = 3;
   // Table four plays this step's hands alone: its own players finish their hand and stand, and it stops dealing itself.
@@ -44744,6 +45915,181 @@ const pokerCarryChecks = (BL) => {
 // The practice tables' computer opponents and Ask Ooga To Move's seat rules (grand hall wave 3, Task B2):
 // poker-carry.js's `preseat`, `addBots`, `isBot`, `mustWait` and `freeSeat` against real rules tables
 // (`pokerRules.create`), and against tables whose seats' private cards throw when read.
+// The Ember Den's seats and decision clock (poker-rules.js) on a seeded deck: sitting down mid-hand, posting or waiting
+// for the big blind and the button rule; the action clock, time bank, timeouts, sitting out and the refill; the
+// visitor's pre-actions (poker-hud.js `preDecision`); and computer opponents' think times (poker-tells.js), played on
+// the rules' own clock so none ever times out.
+const pokerClockChecks = (BL) => {
+  let seed = 4242;
+  const context = { window: {}, crypto: { getRandomValues(a) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; a[0] = seed >>> 0; return a; } } };
+  runInNewContext(readFileSync(join(root, "src/js/poker-rules.js"), "utf8"), context);
+  runInNewContext(readFileSync(join(root, "src/js/poker-tells.js"), "utf8"), context);
+  const R = context.window.BL.pokerRules, T = context.window.BL.pokerTells;
+  // Plays the hand in play to its end through the rules' own bot for everyone, the clock standing still.
+  const playOut = t => { let guard = 0; while (t.playing && guard++ < 400) { const s = t.snapshot(); R.botAction(t, s.seats[s.turn].id); } return !t.playing; };
+  const seat = (t, id) => t.snapshot().seats.find(p => p?.id === id);
+  {
+    // Mid-hand: a person sits and waits, not dealt in, may stand again, and turns to their plan when the hand ends; a
+    // computer opponent may not sit mid-hand.
+    const t = R.create(); for (const [id, j] of [["a", 0], ["b", 1], ["c", 2]]) t.join(id, id, false, j);
+    t.start();
+    const at = t.join("v", "V", false, 5, undefined, null, "post"), during = seat(t, "v"), cards = t.snapshot("v").seats[5].cards.length;
+    let botRefused = false; try { t.join("bot", "Bot", true, 6); } catch (e) { botRefused = /between hands/.test(e.message); }
+    t.leave("v"); const stood = !seat(t, "v"); t.join("v", "V", false, 5, undefined, null, "wait");
+    const ended = playOut(t), after = seat(t, "v");
+    record("poker seats: a player sits down mid-hand, waits out the hand undealt (and may stand), and turns to waiting for the big blind by their plan when it ends; a bot may not sit mid-hand",
+      at === 5 && during.state === "waiting" && !during.inHand && cards === 0 && botRefused && stood && ended && after.state === "waitBB" && after.plan === "wait", JSON.stringify({ during: during.state, cards, botRefused, stood, after: after.state }));
+  }
+  {
+    // Posting: seats 0, 2, 4 played a hand (button 0); the next has the button on 2, blinds on 4 and 0, and a post from
+    // seat 1, out of the blinds, is a live big blind: in the pot, and the option to check while no one has raised.
+    const t = R.create(); for (const [id, j] of [["a", 0], ["b", 2], ["c", 4]]) t.join(id, id, false, j);
+    t.start(); playOut(t);
+    t.join("v", "V", false, 1, undefined, null, "post"); const before = seat(t, "v").state;
+    t.start();
+    const s = t.snapshot(), v = s.seats[1];
+    let option = null;
+    for (let g = 0; g < 10 && t.playing && option === null; g++) { const n = t.snapshot(); if (n.seats[n.turn].id === "v") option = t.snapshot("v").legal; else t.act(n.seats[n.turn].id, "call"); }
+    record("poker seats: Post the big blind deals the new seat into the next hand with a live big blind, checking its option when no one raises",
+      before === "postBB" && s.dealer === 2 && s.smallBlind === 4 && s.bigBlind === 0 && v.inHand && v.state === "playing" && v.roundBet === R.BIG && v.lastAction === "Big blind" && s.pot === R.SMALL + 2 * R.BIG && !!option && option.check && option.canRaise,
+      JSON.stringify({ before, dealer: s.dealer, sb: s.smallBlind, bb: s.bigBlind, v: { inHand: v.inHand, bet: v.roundBet }, pot: s.pot, option }));
+  }
+  {
+    // Waiting: the seat sits out each hand until the big blind falls to it, then plays that hand for the blind alone.
+    const t = R.create(); for (const [id, j] of [["a", 0], ["b", 3], ["c", 6]]) t.join(id, id, false, j);
+    t.start(); playOut(t); t.join("v", "V", false, 1, undefined, null, "wait");
+    const hands = [];
+    for (let h = 0; h < 4; h++) { t.start(); const s = t.snapshot(), v = s.seats[1]; hands.push({ bb: s.bigBlind, dealt: v.inHand, bet: v.totalBet }); playOut(t); }
+    const first = hands.findIndex(h => h.dealt);
+    record("poker seats: Wait for the big blind keeps the seat out until the big blind reaches it, then deals it in for the blind alone",
+      first > 0 && hands.slice(0, first).every(h => !h.dealt && h.bb !== 1) && hands[first].bb === 1 && hands[first].bet === R.BIG && hands.slice(first).every(h => h.dealt), JSON.stringify(hands));
+  }
+  {
+    // The button rule: seats 0, 3, 6, button on 0. Next hand the button is on 3 and the small blind on 6: a post from
+    // seat 4, between them, waits that hand and is dealt the one after, once the button has passed it.
+    const t = R.create(); for (const [id, j] of [["a", 0], ["b", 3], ["c", 6]]) t.join(id, id, false, j);
+    t.start(); playOut(t); t.join("v", "V", false, 4, undefined, null, "post");
+    t.start(); const one = t.snapshot(), waited = { dealer: one.dealer, sb: one.smallBlind, dealt: one.seats[4].inHand, state: one.seats[4].state }; playOut(t);
+    t.start(); const two = t.snapshot(), next = { dealer: two.dealer, dealt: two.seats[4].inHand, bet: two.seats[4].roundBet, bb: two.bigBlind };
+    record("poker seats: a new seat between the button and the small blind waits until the button passes, then posts in",
+      waited.dealer === 3 && waited.sb === 6 && !waited.dealt && waited.state === "postBB" && next.dealer === 6 && next.dealt && next.bet === R.BIG && next.bb !== 4, JSON.stringify({ waited, next }));
+  }
+  {
+    // A first table, and one with fewer than two playing: whoever sits plays the next hand with no post.
+    const t = R.create(); t.join("a", "A"); t.join("b", "B"); t.join("c", "C", false, -1, undefined, null, "wait");
+    const fresh = t.snapshot().seats.filter(Boolean).every(p => p.state === "playing");
+    t.start(); playOut(t); t.leave("b"); t.leave("c"); t.join("d", "D", false, -1, undefined, null, "wait");
+    const restart = seat(t, "d").state;
+    record("poker seats: at a new table, or with fewer than two playing, a new seat plays the next hand with no post", fresh && restart === "playing", JSON.stringify({ fresh, restart }));
+  }
+  {
+    // Regression: a sealed table's checkpoint keeps no seat plans, so a newcomer between hands plays the next hand as
+    // everyone does, and a mirror made from the checkpoint deals the same hand.
+    const t = R.createSealed({ seats: [{ id: "a", name: "A", stack: 1000 }, { id: "b", name: "B", stack: 1000 }, ...new Array(7).fill(null)], dealer: 0, hand: 1, version: 5 });
+    t.join("c", "C", false, 4, undefined, null, "wait"); t.choose("c", "wait"); t.sitOut("c");
+    const mirror = R.createSealed(t.checkpoint()); t.start(); mirror.start();
+    const of = x => { const v = x.snapshot(); return JSON.stringify([v.dealer, v.turn, v.smallBlind, v.bigBlind, v.pot, x.plan().holes, v.seats.map(p => p && [p.stack, p.roundBet, p.inHand])]); };
+    let midHand = ""; try { t.join("d", "D"); midHand = "seated"; } catch { midHand = "refused"; }
+    record("poker seats: a sealed table's newcomer is dealt in with no post or wait, as the mirror of its checkpoint deals it, and none sits mid-hand",
+      of(t) === of(mirror) && t.snapshot().seats[4].inHand && midHand === "refused", JSON.stringify({ table: of(t), mirror: of(mirror), midHand }));
+  }
+  {
+    // The clock: a turn's action clock and bank, a decision in the bank drawing it down, a timeout checking when it can
+    // and folding when it cannot, two in a row sitting out (not dealt the next hand) until back.
+    const t = R.create(); t.join("a", "A"); t.join("b", "B"); t.join("c", "C");
+    t.tick(100); t.start();
+    const c0 = t.snapshot().clock, first = t.snapshot().seats[c0.seat].id;
+    const quiet = t.tick(114) === false && t.snapshot().clock.actEnd === 115;
+    t.tick(120); t.act(first, "call");
+    const bank = []; // the bank first's next turn starts with
+    let guard = 0; while (t.playing && guard++ < 20) { const s = t.snapshot(); if (s.seats[s.turn].id === first) { bank.push(s.clock.bankLeft); break; } t.act(s.seats[s.turn].id, "call"); }
+    playOut(t);
+    // Timeouts: every turn of A's runs its clock out while the others call: facing a bet A folds, free to act A checks,
+    // and the second timeout in a row sits A out.
+    const u = R.create(); u.join("a", "A"); u.join("b", "B"); u.join("c", "C");
+    let now = 0, out = false; u.tick(now);
+    const outcomes = [];
+    for (let h = 0; h < 4 && !out; h++) {
+      u.start(); guard = 0;
+      while (u.playing && guard++ < 60) {
+        const s = u.snapshot();
+        if (s.seats[s.turn].id !== "a") { u.act(s.seats[s.turn].id, "call"); continue; }
+        const free = u.snapshot("a").legal.check; now = s.clock.bankEnd; u.tick(now);
+        outcomes.push({ free, did: u.snapshot().history.slice().reverse().find(line => /^A (checks|folds)/.test(line)) });
+      }
+      out = seat(u, "a").state === "sittingOut";
+    }
+    const timedOut = outcomes.some(o => o.free) && outcomes.some(o => !o.free) && outcomes.every(o => o.did === (o.free ? "A checks" : "A folds"));
+    u.start(); const skipped = !u.snapshot().seats[0].inHand; playOut(u); u.back("a"); const back = seat(u, "a").state;
+    record("poker clock: each turn has a 15 s action clock and a 30 s bank; a decision in the bank draws it down; running out checks if it can, else folds; two timeouts in a row sit the player out until back",
+      c0.actEnd === 115 && c0.bankEnd === 145 && c0.bankLeft === R.BANK_MAX && quiet && bank[0] === R.BANK_MAX - 5 && timedOut && out && skipped && back === "postBB",
+      JSON.stringify({ c0, quiet, bank, outcomes, out, skipped, back }));
+  }
+  {
+    // The refill: a bank spent to nothing gains BANK_REFILL seconds every REFILL_HANDS hands dealt, up to BANK_MAX.
+    const t = R.create(); t.join("a", "A"); t.join("b", "B");
+    t.tick(0); t.start();
+    let s = t.snapshot(); const id = s.seats[s.turn].id; t.tick(s.clock.bankEnd - 0.01); t.act(id, "fold");
+    const banks = [];
+    for (let h = 0; h < 2 * R.REFILL_HANDS; h++) {
+      for (const x of ["a", "b"]) t.refill(x);
+      t.start();
+      let g = 0;
+      while (t.playing && g++ < 50) { s = t.snapshot(); if (s.seats[s.turn].id === id) { banks.push(s.clock.bankLeft); t.act(id, "fold"); } else t.act(s.seats[s.turn].id, "call"); }
+    }
+    const low = banks[0];
+    record("poker clock: the time bank carries between hands and refills a few seconds every so many hands, never past its most",
+      low < 0.05 && banks.slice(0, R.REFILL_HANDS - 2).every(b => b === low) && banks.some(b => Math.abs(b - (low + R.BANK_REFILL)) < 1e-6) && banks.some(b => Math.abs(b - (low + 2 * R.BANK_REFILL)) < 1e-6) && banks.every(b => b <= R.BANK_MAX),
+      JSON.stringify({ banks: banks.map(b => +b.toFixed(2)) }));
+  }
+  {
+    // Pre-actions: Check/Fold folds into a bet and survives one; Check and Call Any are voided by a changed bet; all of
+    // them by a new street or hand; and each waits for the turn.
+    const P = BL.pokerHud.preDecision, at = (bet, legal, phase = "flop", hand = 3) => ({ hand, phase, currentBet: bet, legal });
+    const pre = kind => ({ kind, hand: 3, phase: "flop", bet: 0 });
+    const free = { check: true, call: 0 }, owe = { check: false, call: 20 };
+    const rows = {
+      keep: P(pre("check"), at(0, null)), checkFree: P(pre("checkFold"), at(0, free)), checkFolds: P(pre("checkFold"), at(20, owe)),
+      checkVoid: P(pre("check"), at(20, null)), callAnyVoid: P(pre("callAny"), at(20, null)), callAny: P(pre("callAny"), at(0, free)),
+      street: P(pre("checkFold"), at(0, free, "turn")), hand: P(pre("callAny"), at(0, free, "flop", 4)), checkFacing: P({ kind: "check", hand: 3, phase: "flop", bet: 20 }, at(20, owe))
+    };
+    record("poker pre-actions: Check/Fold checks or folds into a bet, Check and Call Any are voided when the bet changes, a new street or hand voids all, and none acts before the turn",
+      rows.keep === "keep" && rows.checkFree === "call" && rows.checkFolds === "fold" && rows.checkVoid === "void" && rows.callAnyVoid === "void" && rows.callAny === "call" && rows.street === "void" && rows.hand === "void" && rows.checkFacing === "void", JSON.stringify(rows));
+  }
+  {
+    // Think times: each spot's range at the edges, the tempo hashed from the name and the same each time, and a tank
+    // dipping at most DIP_MAX into the bank; then 60 hands of five computer opponents on the rules' clock, every
+    // decision drawn by the page's own sum and taken when its think time is up: no turn ever times out.
+    const K = T.THINK, near = (a, b) => Math.abs(a - b) < 1e-9;
+    const tempo = T.tempo("portlandhodl"), ranges = [K.EASY, K.CALL, K.BIG].map(k => [T.think(k, "x", 0, 1, 0, 99, 0) / T.tempo("x"), T.think(k, "x", 1 - 1e-12, 1, 0, 99, 0) / T.tempo("x")]);
+    const tempos = ["Bot 1", "Bot 2", "satoshi", "portlandhodl", "w-s-bitcoin"].map(T.tempo);
+    const capped = T.think(K.BIG, "x", 1 - 1e-12, 1, 0, 5, 30) <= 5 - T.THINK_MARGIN + 1e-9 && T.think(K.BIG, "x", 0, 0, 1, 15, 30) <= 15 + T.DIP_MAX && T.think(K.BIG, "x", 0, 0, 1, 15, 30) > 15 - T.THINK_MARGIN;
+    const spots = near(ranges[0][0], 1) && near(ranges[0][1], 3) && near(ranges[1][0], 2) && near(ranges[1][1], 5) && near(ranges[2][0], 4) && near(ranges[2][1], 10);
+    const t = R.create(), names = ["Bot 1", "Bot 3", "Bot 5", "Bot 7", "Bot 9"];
+    names.forEach((n, j) => t.join("bot-" + j, n, true, j * 2));
+    let now = 0, timeouts = 0, decisions = 0, longest = 0, dipped = 0, rolls = 1;
+    const roll = () => { rolls = (rolls * 16807) % 2147483647; return rolls / 2147483647; };
+    const view = T.makeView(R.SEATS);
+    for (let h = 0; h < 60; h++) {
+      for (const n of names) { const p = t.snapshot().seats.find(s => s?.name === n); if (p.stack === 0) t.refill(p.id); }
+      t.start();
+      let guard = 0;
+      while (t.playing && guard++ < 200) {
+        const s = t.snapshot(), c = s.clock, p = s.seats[c.seat], d = R.botDecide(t, p.id);
+        T.view(s, view);
+        const allIn = d.action === "raise" ? d.amount === p.roundBet + p.stack : d.action === "call" && s.currentBet - p.roundBet >= p.stack;
+        const wait = T.think(T.thinkKind(view, d.action, allIn), p.name, roll(), roll(), roll(), c.actEnd - now, c.bankEnd - c.actEnd);
+        now += wait; longest = Math.max(longest, wait); if (now > c.actEnd) dipped++;
+        if (t.tick(now)) { timeouts++; continue; }
+        t.act(p.id, d.action, d.amount); decisions++;
+      }
+      now += 6; t.tick(now);
+    }
+    record("poker think times: easy 1 to 3 s, call 2 to 5, big 4 to 10, a tempo of its own hashed from each name, a tank dipping only a little into the bank, and computer opponents on the clock never time out",
+      spots && tempos.every(x => x >= 0.75 && x <= 1.3) && new Set(tempos).size === tempos.length && tempo === T.tempo("portlandhodl") && capped && timeouts === 0 && decisions > 150 && longest > 4 && t.snapshot().history.every(line => !/time runs out/.test(line)),
+      JSON.stringify({ ranges, tempos, capped, timeouts, decisions, longest: +longest.toFixed(2), dipped }));
+  }
+};
 const pokerSeatingChecks = (BL) => {
   const C = BL.pokerCarry, R = BL.pokerRules, N = R.SEATS;
   const botsOf = t => t.snapshot().seats.filter(p => p?.bot).length;
@@ -52864,6 +54210,46 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
 };
+// Seated in 3D (#959 part 14): the one rule for which hole cards a page draws face up (`pokerSeated.faceCards`), run
+// over real practice hands from a spectator's snapshot and from another player's: before showdown neither shows any
+// card at any seat, peeking or not; the visitor's own show only while they peek; at showdown only revealed hands in
+// play show, never a folded one.
+const pokerSeatedChecks = () => {
+  const context = { window: { BL: {} }, crypto: webcrypto };
+  for (const file of ["poker-rules.js", "poker-seated.js"]) runInNewContext(readFileSync(join(root, "src/js", file), "utf8"), context);
+  const R = context.window.BL.pokerRules, F = context.window.BL.pokerSeated.faceCards, table = R.create();
+  for (let i = 0; i < 4; i++) table.join("p" + i, "Player " + i, true);
+  let leaks = 0, ownWhilePeeking = 0, ownHidden = 0, decisions = 0, showdowns = 0, showdownOk = true;
+  for (let h = 0; h < 40; h++) {
+    if (h) for (let i = 0; i < 4; i++) table.refill("p" + i);
+    table.start();
+    for (let g = 0; g < 200 && table.playing; g++) {
+      const spectator = table.snapshot(), other = table.snapshot("p1");
+      if (spectator.phase !== "showdown") {
+        decisions++;
+        for (let j = 0; j < R.SEATS; j++) {
+          if (F(spectator, j, -1, true) || F(spectator, j, j, true) && spectator.seats[j]) leaks++;
+          if (j !== 1 && (F(other, j, 1, true) || F(other, j, -1, true))) leaks++;
+        }
+        if (other.seats[1]?.inHand) { if (F(other, 1, 1, true)?.every(Number.isInteger)) ownWhilePeeking++; if (!F(other, 1, 1, false)) ownHidden++; }
+      }
+      const s = table.snapshot(), id = s.seats[s.turn]?.id;
+      if (!id) break;
+      R.botAction(table, id);
+    }
+    const end = table.snapshot();
+    if (end.phase === "showdown" && end.result) {
+      showdowns++;
+      for (let j = 0; j < R.SEATS; j++) {
+        const p = end.seats[j], shown = F(end, j, -1, false);
+        if (shown && (!p.inHand || p.folded || !end.result.revealed)) showdownOk = false;
+        if (end.result.revealed && p?.inHand && !p.folded && !shown) showdownOk = false;
+      }
+    }
+  }
+  record("poker seated: a spectator's and another player's snapshot draw no hole card face up before showdown; the visitor's own only while peeking; showdown shows revealed hands in play only",
+    leaks === 0 && decisions > 100 && ownWhilePeeking > 0 && ownHidden === ownWhilePeeking && showdowns > 0 && showdownOk, JSON.stringify({ leaks, decisions, ownWhilePeeking, ownHidden, showdowns, showdownOk }));
+};
 // The Ember Den's chips (poker-chips.js, #957), on the unit tier's `BL`: every stack, bet and pot in denominations that
 // add up to the rules' numbers through whole hands, every chip inside its zone and on the felt in every stacking style at
 // every seat, piles that never share a plane, and a pool whose cap holds.
@@ -53744,8 +55130,10 @@ const pokerUnitChecks = async BL => {
   pokerEmoteChecks();
   pokerCarryChecks(BL);
   pokerSeatingChecks(BL);
+  pokerClockChecks(BL);
   pokerDealChecks(BL);
   pokerTellChecks();
+  pokerSeatedChecks();
   pokerAudioChecks(BL);
   await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
