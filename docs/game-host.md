@@ -239,10 +239,12 @@ the site shows names only to signed-in viewers. No page gets another person's ac
 | `refill` | back to the buy-in between hands, free |
 | `act { a, n, h, v }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`, chosen at the table's version `v` (the snapshot's `version`); refused unless it is that seat's turn in that hand at that version, so a repeated tap or a late message never plays a later turn. Either way the page gets the state back with `you.ack` set to `v`; `createHosted` holds the buttons (`busy`) until the version moves or that ack comes |
 
-**Presentation** (`worker/src/games/poker-play.js`, #955). `play` is the hand's public timeline: `[hand, n, kind, a, b,
-at, until]` an event, its id the hand and its place `n`, its times the server's. The kinds are hole cards, burns, board
-cards, folds, reveals, the result, the collect and the shuffle, in the order the rules did them, queued one behind
-another at the dealer's own timings (`poker-deal.js`); none carries a card. A turn's clock opens (`clock.startAt`) when
+**Presentation** (`worker/src/games/poker-play.js`, #955). `play` is the hand's public timeline: the rules' own
+presentation `sequence` (the list every page's dealer plays), timed on the server's clock. An event is `[hand, n, kind,
+a, b, at, until]`, its id the hand and its place `n` (its place in `sequence`), `kind, a, b` that entry's, its times the
+server's. The kinds are hole cards, burns, board cards, folds, reveals and the result, then the dealer's collect and
+shuffle after it, queued one behind another at the dealer's pace (`poker-rules.js` `DEAL`, which `poker-deal.js` plays
+at too); none carries a card. A turn's clock opens (`clock.startAt`) when
 the last card dealt lies on the felt, so it may be later than the state naming it; an NPC's think time counts from there
 too. A move made sooner is taken. The timeline and the clocks are absolute and kept with the hand, so a page that joins,
 reconnects or finds the table restarted gets the ones it would have had and starts at the event playing now. A hand dealt

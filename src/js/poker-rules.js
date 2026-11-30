@@ -16,6 +16,15 @@
   // revealed (1 at a contested showdown, 0 for a win by folds); CANCEL, a sealed hand refunded. No event carries a
   // card: a face comes from the snapshot's own public `board` and showdown `cards`, so every viewer gets the same list.
   const PLAY = Object.freeze({ HOLE: 1, BURN: 2, BOARD: 3, FOLD: 4, REVEAL: 5, RESULT: 6, CANCEL: 7 });
+  // The dealer's pace, s: the page's dealer plays the sequence at these (poker-deal.js) and a hosted table's server times
+  // its clocks by them (worker/src/games/poker-play.js), so the two never drift. The free hand's reach to the deck before a
+  // card leaves it (TAKE), the beat from one card to the next after it leaves (BEAT_*), a flight's time (FLY + FLY_M a
+  // metre), the fold's and a hand turned over's beats, the showdown's hold (SHOW, after a fold win FOLD_WIN), the
+  // collect's beat between cards and its flight (PICK, BACK), and the shuffle's stages, each its own time: gather into
+  // both hands, then twice split, riffle, bridge and square, then a cut, then the deck back to the left hand.
+  const DEAL = Object.freeze({ TAKE: 0.12, BEAT_HOLE: 0.12, BEAT_BURN: 0.22, BEAT_BOARD: 0.16, FLY: 0.2, FLY_M: 0.1, BEAT_FOLD: 0.12,
+    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, PICK: 0.045, BACK: 0.4,
+    GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.45, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
   const LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
   const randomInt = (bound) => {
@@ -263,5 +272,5 @@
     else if (l.call && !strong && roll < (l.call > own.stack / 3 ? 65 : 18)) table.act(id, "fold");
     else table.act(id, l.check ? "check" : "call");
   };
-  BL.pokerRules = { TABLES, SEATS, PLAY, BUY_IN, SMALL, BIG, randomInt, shuffledDeck, evaluate, settle, create: () => create(), createSealed: initial => create(true, initial), botAction, cardName };
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, SMALL, BIG, randomInt, shuffledDeck, evaluate, settle, create: () => create(), createSealed: initial => create(true, initial), botAction, cardName };
 })();
