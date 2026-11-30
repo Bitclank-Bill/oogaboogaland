@@ -419,7 +419,7 @@
       cards(board, community, true, fresh); cards(hand, own?.cards.length ? own.cards : [null, null], !own?.cards.length, fresh);
       emphasize(board, highlights?.board || 0, !!highlights?.board);
       by("street").textContent = streetName[s.phase];
-      by("balance").textContent = own ? `${chips(own.stack)} chips` : "You’re spectating";
+      by("balance").textContent = own ? `${chips(own.stack)} chips${own.rack ? ` · ${chips(own.rack)} racked` : ""}` : "You’re spectating";
       by("hand-name").textContent = own?.cards.length === 2 && own.cards.every(Number.isInteger) && s.board.length >= 3 && s.board.every(Number.isInteger) ? `${own.folded ? "Folded · " : ""}${R.evaluate(own.cards.concat(s.board)).name}` : own ? "Your private cards" : "Take a seat to play";
       for (let i = 0; i < R.SEATS; i++) {
         const p = s.seats[i], node = seats[i], winner = !!p?.inHand && !!s.result?.pots.some(pot => !pot.refund && pot.winners.includes(i));
@@ -457,10 +457,10 @@
       by("join").hidden = !!viewer; by("join").disabled = !idle || s.seats.every(Boolean) || paused || blocked;
       by("bots").disabled = !idle || s.seats.every(Boolean) || s.seats.filter(p => p?.bot).length >= BL.pokerCarry.NPC_MAX || paused || blocked;
       by("start").hidden = !own && !!live;
-      by("start").disabled = !idle || s.seats.filter(p => p && p.stack > 0).length < 2 || paused || blocked || !!live && !own;
+      by("start").disabled = !idle || s.seats.filter(p => p && (p.stack > 0 || p.bot && !live)).length < 2 || paused || blocked || !!live && !own;
       by("start").textContent = s.hand ? "Deal next hand" : "Deal hand";
       by("refill").hidden = !own || !idle || own.stack >= R.BUY_IN; by("refill").disabled = paused || blocked;
-      by("refill").textContent = own ? `Refill to ${chips(R.BUY_IN)} · free` : "Free refill";
+      by("refill").textContent = own ? `Refill to ${chips(R.BUY_IN)} · ${own.rack ? "your rack" : "free"}` : "Free refill";
       by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !idle;
       by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
       by("setup").hidden = !idle;

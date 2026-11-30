@@ -570,9 +570,9 @@
     one.castShadow = two.castShadow = false;
     return { one, two };
   });
-  // A table's three tell props, made on first use rather than with the room, so a fresh room's node tree is exactly the
-  // one it had before them: a bead node a seat, the tossed card pair (the card backs' geometry) and the pushed stack (the
-  // chip piles' geometry). At most seats + 2 nodes a table, each made once on a tell's event and reused for the room's
+  // A table's two tell props, made on first use rather than with the room, so a fresh room's node tree is exactly the
+  // one it had before them: a bead node a seat and the tossed card pair (the card backs' geometry; an all in's push moves
+  // poker-chips.js's own chips). At most seats + 1 of them a table, each made once on a tell's event and reused for the room's
   // life; level 0 and the hides never make one. Once made, placing writes transforms only.
   const tellProps = (t, g) => {
     const geos = beadGeometry();
@@ -587,11 +587,6 @@
       const toss = S.createNode();
       S.addChild(toss, ...pairOnFelt(g.back)); toss.visible = false; S.addChild(t.root, toss);
       return t.toss = toss;
-    };
-    const pushNode = () => {
-      if (t.push) return t.push;
-      const push = onFelt(g.chip); push.scale.y = 5 * CARD_K; push.visible = false; S.addChild(t.root, push);
-      return t.push = push;
     };
     return {
       beadAt,
@@ -608,19 +603,11 @@
         toss.scale.x = toss.scale.z = u; toss.scale.y = u * t.rise;
         toss.visible = k < 1;
       },
-      hideToss: () => { if (t.toss) t.toss.visible = false; },
-      // From seat j's chip pile (k 0) to the table's middle (k 1), riding up over the board.
-      placePush: (j, k) => {
-        k = k > 0 ? (k < 1 ? k : 1) : 0;
-        const push = pushNode(), from = t.chips[j].position, u = 1 - k;
-        push.position.x = from.x * u; push.position.y = from.y + 0.04 * k; push.position.z = from.z * u;
-        push.visible = true;
-      },
-      hidePush: () => { if (t.push) t.push.visible = false; }
+      hideToss: () => { if (t.toss) t.toss.visible = false; }
     };
   };
   // Canvas 2D's lite set never builds the props; its methods do nothing and `beadAt` gives null.
-  const LITE_PROPS = Object.freeze({ beadAt: () => null, setBeads: NOOP, placeToss: NOOP, hideToss: NOOP, placePush: NOOP, hidePush: NOOP });
+  const LITE_PROPS = Object.freeze({ beadAt: () => null, setBeads: NOOP, placeToss: NOOP, hideToss: NOOP });
   // The Lightning table uses its public board for the dealer's pitch (its chips, as every table's, are poker-chips.js's).
   const LIGHTNING = 2;
   const chairTable = (table, geo) => {
@@ -744,7 +731,7 @@
       S.addChild(root, group);
       const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, stand, piece, agent, dealCard,
         chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
-        beads: SEATS.map(() => null), toss: null, push: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1, pulse: 0 };
+        beads: SEATS.map(() => null), toss: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1, pulse: 0 };
       chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);
       if(i===LIGHTNING)table.chairPlay=chairTable(table,geo);
       tables.push(Object.assign(table, lite ? LITE_PROPS : tellProps(table, geo)));

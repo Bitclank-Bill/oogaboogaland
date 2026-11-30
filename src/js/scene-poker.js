@@ -86,18 +86,16 @@
     if (gestureKind[k]) { if (tells.posed[k]) BL.pokerTells.settle(cave); BL.pokerEmotes.gesture(cave, gestureKind[k], gestureT[k]); }
     else BL.pokerTells.pose(cave, tells, k, lookFor(k));
   };
-  // Table i's one tossed pair and one pushed stack, each placed for the seat whose toss or push started last (every toss,
-  // and every push, runs the same time, so the smallest `t`), else hidden.
+  // Table i's one tossed pair, placed for the seat whose toss started last (every toss runs the same time, so the
+  // smallest `t`), else hidden. An all in's push moves the table's own chips (poker-chips.js).
   const placeProps = i => {
     const T = BL.pokerTells, view = room.tables[i];
-    let toss = -1, tossT = 2, push = -1, pushT = 2;
+    let toss = -1, tossT = 2;
     for (let j = 0; j < 9; j++) {
-      const k = i * 9 + j, kind = tells.kind[k];
-      if (kind === T.TELL.TOSS && tells.t[k] < tossT) { toss = j; tossT = tells.t[k]; }
-      else if (kind === T.TELL.PUSH && tells.t[k] < pushT) { push = j; pushT = tells.t[k]; }
+      const k = i * 9 + j;
+      if (tells.kind[k] === T.TELL.TOSS && tells.t[k] < tossT) { toss = j; tossT = tells.t[k]; }
     }
     if (toss >= 0) view.placeToss(toss, tossT); else view.hideToss();
-    if (push >= 0) view.placePush(push, pushT); else view.hidePush();
   };
   // A chair's tell cleared at once, its bead and any prop it showed with it, so nothing lingers while the table is not
   // stepped (a paused practice game).
@@ -116,7 +114,7 @@
   const forgetTable = i => {
     const view = room.tables[i];
     for (let j = 0; j < 9; j++) { if (tells.posed[i * 9 + j]) { const f = figureAt(i, j); if (f) BL.pokerTells.settle(f); } view.setBeads(j, 0); }
-    view.hideToss(); view.hidePush(); BL.pokerTells.forget(tells, i); tellFresh[i] = 0; botWait[i] = 0; botFor[i] = -1; botPot[i] = -1;
+    view.hideToss(); BL.pokerTells.forget(tells, i); tellFresh[i] = 0; botWait[i] = 0; botFor[i] = -1; botPot[i] = -1;
   };
   // A seated figure sorting a won pot reaches for its winnings pile a pick at a time (`chips.reach`), only while no tell,
   // fidget or emote has its arms; when it stops, its arms go back to the sitting pose.
@@ -1053,7 +1051,7 @@
       } else if (name === "bots") {
         if (!BL.pokerCarry.addBots(table, selected, 3) && !table.playing) throw new Error("Five computer opponents is the most a table seats, so four seats stay open for players.");
       }
-      else if (name === "start") table.start();
+      else if (name === "start") { BL.pokerCarry.refillBots(table); table.start(); }
       else if (name === "refill") table.refill(HERO);
       else if (name === "stand") {
         if (seatTable >= 0 && !pendingStand) {
@@ -1370,7 +1368,7 @@
     game = ctx.game; world = ctx.world; go = ctx.go; renderer = ctx.renderer; crowdTimer = 0; leaving = false; timer = 0; HERO = "local-player"; connecting = false;
     if (ctx.from === "bifrost" || !game.state.emberDen.visits) game.recordDen("visit");
     const loungeStart = ctx.from === null && new URLSearchParams(location.search).get("room") === "lounge";
-    session = world.poker || (world.poker = { tables: Array.from({ length: TABLE_N }, () => BL.pokerRules.create()), selected: 0, pendingStand: false });
+    session = world.poker || (world.poker = { tables: Array.from({ length: TABLE_N }, () => BL.pokerRules.create({ racks: true })), selected: 0, pendingStand: false });
     if (!session.autoDeal) session.autoDeal = new Array(TABLE_N).fill(true);
     session.paused = !!session.paused; nextHand.fill(5); completed.fill(0); shownCountdown = null; humanAt.fill(0); quickWait = -1;
     // Every table nobody plays at is pre-seated with its computer opponents, between hands (a paused practice is left

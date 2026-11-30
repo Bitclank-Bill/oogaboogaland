@@ -169,14 +169,18 @@
   };
 
   // A flight's route: delay, its stagger a chip, the time it takes and its arc. A chip committed straight from a stack to
-  // the pot stops in front of its seat first, as a bet does, then is swept with the rest.
+  // the pot stops in front of its seat first, as a bet does, then is swept with the rest. A sweep's chips all start
+  // within SWEEP_SPREAD s. An all in is pushed by its sitter's arms (pokerTells' PUSH), its chips moving from PUSH_IN to
+  // PUSH_OUT of that tell, and a sweep it sets off waits for it. Awards go one after another, AWARD_FROM after the hold,
+  // each for AWARD_TIME, all within AWARD_ALL, so one dealer can push each in its turn.
   const PUSH = 0, SWEEP = 1, SPLIT = 2, AWARD = 3, BACK = 4, OTHER = 5;
   const ROUTE = [[0, 0.03, 0.38, 0.02], [0.55, 0.012, 0.55, 0.04], [0.2, 0.004, 0.45, 0.03], [0.1, 0.008, 0.85, 0.05], [0.2, 0.03, 0.45, 0.03], [0.1, 0.01, 0.5, 0.04]];
-  const SETTLE_HOLD = 1.25, SORT_LIFT = 0.08;
+  const SETTLE_HOLD = 1.25, SORT_LIFT = 0.08, SWEEP_SPREAD = 0.25, PUSH_IN = 0.15, PUSH_OUT = 0.85, AWARD_FROM = 0.1, AWARD_TIME = 0.85, AWARD_ALL = 3;
   const REST = 1, MOVE = 2, SHRINK = 3, GROW = 4, FLIP = 5;
-  // The one place the dealer's own gesture would start (poker-deal.js, #955): its sweep of the bets into the pot and its
-  // push of a pot to a winner. Nothing happens without it; the chips move by themselves either way.
-  const dealerGesture = (table, kind, seat) => { const deal = BL.pokerDeal; if (deal && typeof deal.chipGesture === "function") deal.chipGesture(table, kind, seat); };
+  // The one place the dealer's own gesture starts (poker-deal.js, #955), as the chips it moves do and for as long as they
+  // move: "sweep" of the bets into the pot (seat -1, the pot's middle) or "push" of an award to seat `seat` (its winnings
+  // pile), at (x, z) in the world. Nothing happens without it; the chips move by themselves either way.
+  const dealerGesture = (table, kind, seat, x, z, seconds) => { BL.pokerDeal?.chipGesture?.(table, kind, seat, x, z, seconds); };
 
   // One table's chips. `root` is the table group the pool hangs from (table-local positions).
   const createTable = (index, root, geos) => {
@@ -202,9 +206,19 @@
     const flows = new Int32Array(3 * 96), comp = new Int32Array(N), gotLoose = new Uint8Array(SEATS), pile = new Int16Array(CAP);
     const stageAmount = new Int32Array(BUCKETS), stageAward = new Int32Array(POTS * SEATS), amounts = new Int32Array(BUCKETS);
     const colCount = new Int32Array(N), colSeen = new Int32Array(N);
-    let clock = 0, seq = 0, rng = (index + 1) * 0x9e3779b1 >>> 0, potN = 0, dense = false, busy = 0, flowN = 0, used = 0, snapping = false, sweeping = false;
+    let clock = 0, seq = 0, rng = (index + 1) * 0x9e3779b1 >>> 0, potN = 0, dense = false, busy = 0, flowN = 0, used = 0, snapping = false;
     let stagePending = false, stageAt = 0, stageHand = -1, stagePiles = 0;
     const stageIds = new Array(SEATS).fill(null);
+    // The dealer's moves still to come, on the table's clock: the sweep's start and end (`sweepAt`, 0 for none), the
+    // awards' starts, times and seats (`pushN` of them, `pushed` already given), each seat's last award landing, and the
+    // movedN chips the flow being laid moves. `allIn[j]`: seat j's all in came with this snapshot; `anyIn`: any did.
+    const sweepAt = new Float64Array(2), pushAt = new Float64Array(96), pushTime = new Float64Array(96), pushSeat = new Int8Array(96), landed = new Float64Array(SEATS), allIn = new Uint8Array(SEATS), moved = new Int16Array(CAP);
+    let pushN = 0, pushed = 0, anyIn = false, movedN = 0;
+    const point = (kind, seat, q, seconds) => {
+      const m = root.world;
+      dealerGesture(index, kind, seat, m[0] * q.x + m[8] * q.z + m[12], m[2] * q.x + m[10] * q.z + m[14], seconds);
+    };
+    const dropGestures = () => { sweepAt[0] = 0; pushN = pushed = 0; };
     // The table's own dice for where a chip lands in a pile: seeded by the table, never Math.random.
     const random = () => { rng = rng + 0x6d2b79f5 >>> 0; let t = rng; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     const count = (b, d) => cnt[b * N + d];
@@ -258,16 +272,44 @@
       if (snap) return;
       const k = ROUTE[r];
       fly(c, k[0] + k[1] * n, k[2], k[3]);
-      // Committed straight from a stack to the pot: by way of the seat's bet spot, then swept with the rest.
-      if (r === SWEEP && src < BET) {
-        const q = Z.seats[src].bet;
-        via[c] = 1; vx[c] = q.x; vz[c] = q.z; vy[c] = FELT; t0[c] = clock + 0.04 * n; d1[c] = 0.36; hold[c] = k[0] - 0.2;
+      moved[movedN++] = c;
+    };
+    // Times the movedN chips a flow along route r from bucket src just moved, where an arm or the dealer moves them. `at`
+    // is an award's flow (-1 for none): each award starts as the one before it ends.
+    const timing = (src, r, at) => {
+      const tell = BL.pokerTells ? BL.pokerTells.PUSH_TIME : 1, k = ROUTE[r], mine = src < BET && allIn[src];
+      const from = PUSH_IN * tell, most = (PUSH_OUT - PUSH_IN) * tell, last = movedN > 1 ? movedN - 1 : 1;
+      if (r === PUSH && mine) {
+        const step = Math.min(k[1], most * 0.3 / last);
+        for (let i = 0; i < movedN; i++) { const c = moved[i]; t0[c] = clock + from + step * i; d2[c] = most - step * (movedN - 1); }
+      } else if (r === SWEEP) {
+        const start = anyIn ? PUSH_OUT * tell + 0.05 : k[0], step = Math.min(k[1], SWEEP_SPREAD / last);
+        for (let i = 0; i < movedN; i++) {
+          const c = moved[i], leave = start + step * i;
+          t0[c] = clock + leave;
+          if (src >= BET) continue;
+          // Committed straight from a stack to the pot: by way of the seat's bet spot, then swept with the rest.
+          const q = Z.seats[src].bet, spread = Math.min(0.04, (mine ? most * 0.3 : 0.15) / last);
+          via[c] = 1; vx[c] = q.x; vz[c] = q.z; vy[c] = FELT;
+          const lead = (mine ? from : 0) + spread * i;
+          d1[c] = mine ? most - spread * (movedN - 1) : 0.36;
+          t0[c] = clock + lead; hold[c] = leave - lead - d1[c];
+        }
+        if (!sweepAt[0]) { sweepAt[0] = clock + start; sweepAt[1] = 0; }
+        const end = clock + start + step * (movedN - 1) + k[2];
+        if (end > sweepAt[1]) sweepAt[1] = end;
+      } else if (r === AWARD && at >= 0) {
+        const time = Math.min(AWARD_TIME, AWARD_ALL / flowN), start = clock + AWARD_FROM + time * pushN, step = Math.min(k[1], time * 0.25 / last), seat = flows[at * 3 + 1];
+        for (let i = 0; i < movedN; i++) { const c = moved[i]; t0[c] = start + step * i; d2[c] = time - step * (movedN - 1); }
+        pushAt[pushN] = start; pushTime[pushN] = time; pushSeat[pushN++] = seat;
+        landed[seat] = start + time;
       }
     };
     // One flow of value v from src to dst: first the chips src has too many of and dst too few, then any chip of a
     // colour dst lacks; what value is left is made up by change in place.
-    const flow = (src, dst, v, snap) => {
+    const flow = (src, dst, v, snap, at) => {
       const r = routeOf(src, dst);
+      movedN = 0;
       let n = 0;
       for (let pass = 0; pass < 2 && v > 0; pass++) for (let d = N - 1; d >= 0 && v > 0; d--) {
         while (DENOMS[d] <= v && count(dst, d) < want[dst * N + d] && count(src, d) > (pass ? 0 : want[src * N + d])) {
@@ -275,7 +317,7 @@
           move(c, dst, r, n++, snap); v -= DENOMS[d];
         }
       }
-      if (n && (r === SWEEP || r === SPLIT)) sweeping = true;
+      if (movedN) timing(src, r, at);
     };
     // Change in place: in each bucket a surplus chip turns over into a colour the bucket lacks, the rest of the surplus
     // shrinks away, and only then does what is still missing grow.
@@ -386,9 +428,9 @@
       let total = 0;
       for (let b = 0; b < BUCKETS; b++) total += to[b];
       if (total > MAX_TOTAL) throw new Error("Poker chips: a table of " + total + " is past the most the pool shows exactly (" + MAX_TOTAL + ")");
-      dense = total > TOTAL; potN = piles; sweeping = false; gotLoose.fill(0);
+      dense = total > TOTAL; potN = piles; gotLoose.fill(0);
       for (let b = 0; b < BUCKETS; b++) { compose(b, to[b], dense, comp); for (let d = 0; d < N; d++) want[b * N + d] = comp[d]; delta[b] = to[b] - valueOf(b); amount[b] = to[b]; }
-      for (let f = 0; f < flowN; f++) { const a = flows[f * 3], b = flows[f * 3 + 1], v = flows[f * 3 + 2]; flow(a, b, v, snap); delta[a] += v; delta[b] -= v; }
+      for (let f = 0; f < flowN; f++) { const a = flows[f * 3], b = flows[f * 3 + 1], v = flows[f * 3 + 2]; flow(a, b, v, snap, f); delta[a] += v; delta[b] -= v; }
       flowN = 0;
       // The flows the change implies, in order: pushes from stacks to bets, uncalled bets back, the sweep, chips
       // committed straight from a stack, pots to stacks, pots into each other, then anything left over.
@@ -401,13 +443,12 @@
       snapping = false;
       if (snap) for (let c = 0; c < CAP; c++) if (mode[c] === REST) arrive(c);
       for (let j = 0; j < SEATS; j++) if (gotLoose[j]) startSort(j, snap);
-      if (sweeping && !snap) dealerGesture(index, "sweep", -1);
     };
     const pair = (a0, a1, b0, b1, same, snap) => {
       for (let a = a0; a < a1; a++) for (let b = b0; b < b1; b++) {
         if (same && a - a0 !== b - b0 || delta[a] >= 0 || delta[b] <= 0) continue;
         const v = -delta[a] < delta[b] ? -delta[a] : delta[b];
-        flow(a, b, v, snap); delta[a] += v; delta[b] -= v;
+        flow(a, b, v, snap, -1); delta[a] += v; delta[b] -= v;
       }
     };
     // Seat j sorts its winnings once they have landed, a pick every `sortGap`: a big pot takes longer.
@@ -421,7 +462,7 @@
       }
       const n = loose[j], total = Math.min(12, Math.max(2, 1.4 + 0.16 * n));
       sortGap[j] = total / Math.ceil(n / 3);
-      if (!sortAt[j]) sortAt[j] = clock + ROUTE[AWARD][0] + ROUTE[AWARD][2] + 0.5;
+      if (!sortAt[j]) sortAt[j] = Math.max(clock + ROUTE[AWARD][0] + ROUTE[AWARD][2], landed[j]) + 0.5;
     };
     // One pick: up to three chips of one colour off the top of seat j's pile onto their column.
     const sortStep = j => {
@@ -457,26 +498,32 @@
         return;
       }
       const snap = calm || !was;
+      // A new hand's chips are not the last hand's awards: a push still to come is dropped with it.
+      if (snap || was.hand !== s.hand) dropGestures();
+      anyIn = false;
+      for (let j = 0; j < SEATS; j++) {
+        const p = s.seats[j], o = was ? was.seats[j] : null;
+        allIn[j] = !snap && p && p.lastAction === "All in" && !(o && was.hand === s.hand && o.lastAction === "All in") ? 1 : 0;
+        if (allIn[j]) anyIn = true;
+      }
       if (s.result && !snap && was.hand === s.hand && !was.result) {
         // The hand's end in two beats: the bets swept into the result's pots, then each pot pushed to its winners.
         stagePiles = settleInto(s, amount, amounts, stageAward);
         reconcile(amounts, stagePiles, false);
         targets(s, stageAmount);
         for (let j = 0; j < SEATS; j++) stageIds[j] = s.seats[j] ? s.seats[j].id : null;
-        stagePending = true; stageAt = clock + SETTLE_HOLD; stageHand = s.hand;
+        stagePending = true; stageAt = Math.max(clock + SETTLE_HOLD, sweepAt[0] ? sweepAt[1] : 0); stageHand = s.hand;
         return;
       }
       reconcile(amounts, targets(s, amounts), snap);
     };
     const runStage = calm => {
       stagePending = false; flowN = 0;
-      let to = -1;
+      dropGestures();
       for (let k = 0; k < stagePiles; k++) for (let j = 0; j < SEATS; j++) {
         const v = stageAward[k * SEATS + j]; if (v <= 0) continue;
         flows[flowN * 3] = POT + k; flows[flowN * 3 + 1] = j; flows[flowN * 3 + 2] = v; flowN++;
-        if (to < 0) to = j;
       }
-      if (to >= 0 && !calm) dealerGesture(index, "push", to);
       reconcile(stageAmount, 0, calm);
     };
 
@@ -484,6 +531,9 @@
     const update = dt => {
       clock += dt;
       if (stagePending && clock >= stageAt) runStage(false);
+      if (sweepAt[0] && clock >= sweepAt[0]) { point("sweep", -1, Z.pot, sweepAt[1] - sweepAt[0]); sweepAt[0] = 0; }
+      for (; pushed < pushN && clock >= pushAt[pushed]; pushed++) point("push", pushSeat[pushed], Z.seats[pushSeat[pushed]].sort, pushTime[pushed]);
+      if (pushed === pushN) pushed = pushN = 0;
       for (let j = 0; j < SEATS; j++) if (sortAt[j] && clock >= sortAt[j]) { if (loose[j]) sortStep(j); else sortAt[j] = 0; }
       if (!busy) return;
       for (let c = 0; c < CAP; c++) {
@@ -531,6 +581,7 @@
     // Every chip where it is going, at once: the hand's end run through, winnings sorted (reduced motion, or a check).
     const settle = () => {
       if (stagePending) runStage(true);
+      dropGestures();
       for (let j = 0; j < SEATS; j++) if (loose[j]) startSort(j, true);
       for (let c = 0; c < CAP; c++) {
         if (mode[c] === SHRINK) { release(c); continue; }

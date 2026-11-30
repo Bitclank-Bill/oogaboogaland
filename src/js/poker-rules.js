@@ -11,7 +11,8 @@
   const TABLES = 8, SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
   // The most chips one table holds, its seats' stacks and bets together (20 buy-ins). Winnings are never cut: only a
   // join or a refill adds chips to a table, and each gives no more than the room left under TABLE_MAX, so a table's
-  // total never passes it (poker-chips.js sizes its pool from it). A checkpoint past it is refused.
+  // total never passes it (poker-chips.js sizes its pool from it). A checkpoint past it is refused. A practice table
+  // makes that room first (`makeRoom`), so there a join or refill is always whole.
   const TABLE_MAX = 20 * BUY_IN;
   const LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
@@ -93,7 +94,7 @@
     }
     return { awards, pots };
   };
-  const create = (sealed = false, initial = null) => {
+  const create = (sealed = false, initial = null, racks = false) => {
     const seats = new Array(SEATS).fill(null);
     let deck = [], cursor = 0, board = [], phase = "waiting", turn = -1, dealer = -1;
     let currentBet = 0, lastRaise = BIG, hand = 0, version = 0, lastPot = 0, result = null, history = [], smallBlind = -1, bigBlind = -1;
@@ -155,13 +156,31 @@
       if (turn < 0) { street(); if (playing() && phase !== "reveal") advance(dealer); }
     };
     // The chips a join or refill may add: the room left under TABLE_MAX.
+    // A table made with `racks` (the practice ones) gives each player a rack: chips of their own put by off the felt,
+    // outside the table's total. Any other (a hosted table keeps only stacks) never moves a person's chips.
     const room = () => TABLE_MAX - seats.reduce((n, s) => n + (s ? s.stack + s.totalBet : 0), 0);
+    // A practice table short of room for `need` chips (at most a buy-in) makes it, between hands: its richest computer
+    // opponent cashes out down to a buy-in, until none holds more; then, with racks, its richest player racks what is still short,
+    // never below a buy-in. A player's chips are never taken: stack and rack together stay what they were.
+    const makeRoom = need => {
+      if (sealed) return;
+      let short;
+      while ((short = need - room()) > 0) {
+        let rich = null;
+        for (const s of seats) if (s && (s.bot || racks) && s.stack > BUY_IN && (!rich || s.bot && !rich.bot || s.bot === rich.bot && s.stack > rich.stack)) rich = s;
+        if (!rich) return;
+        if (rich.bot) { rich.stack = BUY_IN; log(`${rich.name} cashes out to ${BUY_IN}`); continue; }
+        const put = Math.min(short, rich.stack - BUY_IN);
+        rich.stack -= put; rich.rack += put; log(`${rich.name} racks ${put} · still theirs`);
+      }
+    };
     const join = (id, name, bot = false, index = -1, style) => {
       if (playing()) throw new Error("Take a seat between hands");
       if (typeof id !== "string" || !id.length || seats.some(s => s && s.id === id)) throw new Error("Player already seated or invalid");
       if (index === -1) index = seats.indexOf(null);
       if (!Number.isInteger(index) || index < 0 || index >= SEATS || seats[index]) throw new Error("No free seat");
-      seats[index] = { id, name: String(name).slice(0, 32), bot: !!bot, style: 0, stack: Math.min(BUY_IN, room()), cards: [], inHand: false, folded: false, roundBet: 0, totalBet: 0, acted: false, lastActedBet: 0, lastAction: "" };
+      makeRoom(BUY_IN);
+      seats[index] = { id, name: String(name).slice(0, 32), bot: !!bot, style: 0, rack: 0, stack: Math.min(BUY_IN, room()), cards: [], inHand: false, folded: false, roundBet: 0, totalBet: 0, acted: false, lastActedBet: 0, lastAction: "" };
       seats[index].style = chipStyle(style, id, seats[index].name);
       log(`${seats[index].name} takes seat ${index + 1}`); return index;
     };
@@ -180,9 +199,14 @@
     const refill = id => {
       if (playing()) throw new Error("Refill between hands");
       const s = seats.find(s => s && s.id === id);
-      const add = s ? Math.min(BUY_IN - s.stack, room()) : 0;
+      if (!s || s.stack >= BUY_IN) return;
+      makeRoom(BUY_IN - s.stack);
+      const add = Math.min(BUY_IN - s.stack, room());
       if (add <= 0) return;
-      s.stack += add; log(`${s.name} refills free play chips`);
+      // Their own racked chips first (the sealed table has no racks), then free ones.
+      const own = sealed ? 0 : Math.min(add, s.rack);
+      if (own) s.rack -= own;
+      s.stack += add; log(`${s.name} refills ${own === add ? "from their rack" : "free play chips"}`);
     };
     const start = () => {
       if (playing()) throw new Error("A hand is already running");
@@ -229,7 +253,7 @@
       phase, turn, dealer, smallBlind, bigBlind, currentBet, hand, version, pot: pot(), lastPot, board: sealed ? board.map(c => known.get(c) ?? null) : board.slice(), history: history.slice(),
       result: result ? { revealed: result.revealed, names: result.names.slice(), awards: result.awards.slice(), pots: result.pots.map(p => ({ ...p, winners: p.winners.slice() })) } : null,
       seats: seats.map(s => s ? { id: s.id, name: s.name, bot: s.bot, style: s.style, stack: s.stack, inHand: s.inHand, folded: s.folded, roundBet: s.roundBet, totalBet: s.totalBet, lastAction: s.lastAction,
-        cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
+        ...(racks ? { rack: s.rack } : null), cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
       legal: legal(viewer)
     });
     const api = { join, leave, refill, restyle, start, act, snapshot, get version() { return version; }, get playing() { return playing(); } };
@@ -266,5 +290,5 @@
     else if (l.call && !strong && roll < (l.call > own.stack / 3 ? 65 : 18)) table.act(id, "fold");
     else table.act(id, l.check ? "check" : "call");
   };
-  BL.pokerRules = { TABLES, SEATS, BUY_IN, TABLE_MAX, SMALL, BIG, STYLES, chipStyle, randomInt, shuffledDeck, evaluate, settle, create: () => create(), createSealed: initial => create(true, initial), botAction, cardName };
+  BL.pokerRules = { TABLES, SEATS, BUY_IN, TABLE_MAX, SMALL, BIG, STYLES, chipStyle, randomInt, shuffledDeck, evaluate, settle, create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botAction, cardName };
 })();
