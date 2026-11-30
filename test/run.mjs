@@ -21290,6 +21290,107 @@ if (!ONLY || onlyMatches(signedInArrival.name)) tasks.push({ name: "hub signed-i
       [[signedInRouted.name, signedInRouted.run]], { initScript: `(${signedInArrivalWire.toString()})("sleeping", false)` });
   } finally { await new Promise(resolve => server.close(resolve)); }
 } });
+// The dressed HQ room (#801, basement room 6, door 3D3C7381): readied as its visitor nears it, drawn, moved and
+// watched only while in view, over the room's own unchanged bed, collision and sleep routes. `__den` reads the page:
+// `stand(x, z, inward)` puts portlandhodl at (x, z) in the room's frame (z toward its window) facing in or out.
+const DEN_PAGE = `(() => {
+  const B = __ooga, H = B.headquarters, site = H.denSite, room = site.room, yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
+  const at = (x, z) => ({ x: room.x + c * x + s * z, z: room.z - s * x + c * z });
+  window.__den = {
+    state: () => { const d = site.den; return { phase: site.ready.phase, near: site.near, built: !!d, shown: !!d && d.shown, visible: !!d && d.group.visible, watching: !!BL.headquartersDen && BL.headquartersDen.watching, fan: d ? d.fan.rotation.x : 0, block: !!d && d.found.visible, idle: !!d && d.screen.visible, words: d ? d.found.geometry.words : "", loaded: !!BL.headquartersDen }; },
+    // The pilot's \`yaw\` here looks out of the room; half a turn more looks in.
+    stand: (x, z, inward) => { const a = B.cavemen.get("portlandhodl"), p = at(x, z); if (B.crew.player !== a) B.pilot.possess(a); B.pilot.navigate({ position: { x: p.x, y: room.floor, z: p.z }, yaw: inward ? yaw + Math.PI : yaw, pitch: 0.25, dist: 4 }); B.advance(0.1, 1 / 60); },
+    where: () => { const p = B.pilot.player.root.position, dx = p.x - room.x, dz = p.z - room.z; return { x: c * dx - s * dz, z: s * dx + c * dz, feet: p.y - B.pilot.player.baseY - room.floor }; },
+    // Everything the room is that a body meets: its bed, collision and support across its floor, corridor and door,
+    // and the crew's route to its bed and back out.
+    structure: () => {
+      const bed = H.mattresses.find((m) => m.basement === !!room.basement && m.roomIndex === room.index), S = H.solids, cells = [];
+      for (let z = -10; z <= 2.5; z += 0.5) for (let x = -3; x <= 3; x += 0.5) {
+        const p = at(x, z), q = at(x + 0.5, z + 0.5);
+        cells.push(+S.props.segmentClear(p.x, room.floor + 0.05, p.z, q.x, room.floor + 0.05, q.z, 0.3, 1.5), S.props.supportAt(p.x, p.z, room.floor + 1), +B.island.clearAt(p.x, room.floor + 0.3, p.z, 0.3, 1.2), B.island.supportAt(p.x, p.z, room.floor + 1, 0.3));
+      }
+      const ramp = B.island.headquarters.ramps[0], apron = B.island.mouths.find((m) => m.id === ramp.id).apron;
+      const to = H.sleepNavigation.route(apron.x, 0, apron.z, bed, true, apron.x, apron.z), back = H.sleepNavigation.route(bed.walkAt.x, room.floor, bed.walkAt.z, bed, false, apron.x, apron.z);
+      return { bed: [bed.x, bed.y, bed.z, bed.walkAt.x, bed.walkAt.z, ...bed.collisionBoxes], cells: cells.join(","), to: JSON.stringify(to), back: JSON.stringify(back), solids: S.props.stats.nodes };
+    }
+  };
+})()`;
+// From the basement's middle, 16 m out before the room's corridor and looking away, as a visitor coming down: near
+// enough to ready it, too far round to see into it.
+const DEN_AWAY = [0, -16];
+const hubDenReady = { name: "hq den readied on approach", why: "rule: the dressed room is readied in slices as its visitor nears it, so walking in builds nothing, and the bed, collision and crew routes it stands over do not change", run: async (b) => {
+  await b.evaluate(DEN_PAGE);
+  const before = await b.evaluate(`({ state: __den.state(), structure: __den.structure() })`);
+  // An Ooga walking at 7.75 m/s from DEN_NEAR (30 m) reaches the room's curtain (3.9 m from its middle) in 200 frames at
+  // 60 fps, building only DEN_SLICE ms a frame on the way: the room must be up and uploaded by then.
+  // On a hosted page its code is fetched first, while the visitor is still out here.
+  await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
+  for (let i = 0; i < 200 && !(await b.evaluate(`BL.deferred.present("hq-den")`)); i++) { await b.evaluate(`__ooga.advance(0.02, 1 / 60)`); await b.sleep(25); }
+  const readied = await b.evaluate(`(() => { let frames = 0; while (!__ooga.headquarters.denSite.den && frames < 600) { __ooga.advance(1 / 60, 1 / 60); frames++; }
+    const d = __ooga.headquarters.denSite.den, records = new Set(__ooga.renderer.geometryRecords()), meshes = []; const stack = d ? [d.group] : [];
+    while (stack.length) { const n = stack.pop(); if (n.geometry) meshes.push(n.geometry); stack.push(...n.children); }
+    return { frames, state: __den.state(), meshes: meshes.length, uploaded: meshes.filter((g) => records.has(g)).length }; })()`);
+  const after = await b.evaluate(`__den.structure()`);
+  record("hq den: away from the room nothing of it is built; down in the HQ near it the room is built and uploaded, still hidden, in slices before a walking visitor could reach its door", !before.state.built && before.state.phase === "idle" && !before.state.near
+    && readied.state.built && readied.state.phase === "ready" && !readied.state.shown && !readied.state.visible && readied.frames <= 200 && readied.meshes > 20 && readied.uploaded === readied.meshes, JSON.stringify({ before: before.state, readied }));
+  record("hq den: the dressed room keeps the plain room's bed slot, collision and support across its floor, corridor and door, solid count and the crew's sleep routes to and from its bed", before.structure.bed.join() === after.bed.join() && before.structure.cells === after.cells && before.structure.to === after.to && before.structure.back === after.back && before.structure.solids === after.solids && before.structure.to !== "null",
+    JSON.stringify({ bed: [before.structure.bed, after.bed], solids: [before.structure.solids, after.solids], routes: [before.structure.to.length, after.to.length] }));
+} };
+const hubDenView = { name: "hq den in view only", why: "rule: proximity alone keeps no hidden work running: the room is drawn, animated and its live board watched only while it is in view", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const look = () => { const f = __den.state().fan; __ooga.advance(1, 1 / 60); const s = __den.state(); return { ...s, moved: s.fan !== f }; };
+    __den.stand(${DEN_AWAY}, false); const away = look();
+    // Far enough down the corridor that the view behind the Ooga stays out past the curtain.
+    __den.stand(0, -8.5, false); const corridorOut = look();
+    __den.stand(0, 0.5, true); const inside = look();
+    __den.stand(0, -6, true); const corridorIn = look();
+    __den.stand(${DEN_AWAY}, false); const left = look();
+    return { away, corridorOut, inside, corridorIn, left };
+  })()`);
+  const idle = (s) => s.built && !s.shown && !s.visible && !s.watching && !s.moved, live = (s) => s.shown && s.visible && s.watching && s.moved;
+  record("hq den: near but out of view (before the corridor or in it looking out) the room is not drawn, moves nothing and watches no board; in it, or looking in down its corridor, it is drawn, moves and watches; leaving stops it again",
+    idle(r.away) && idle(r.corridorOut) && live(r.inside) && live(r.corridorIn) && idle(r.left), JSON.stringify(r));
+} };
+const hubDenBlock = { name: "hq den new block", why: "rule: the decorative miner names a block the network found as NEW BLOCK, never as one it found itself, from the island's own block event", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    __den.stand(0, 0.5, true); __ooga.advance(0.2, 1 / 60); const quiet = __den.state();
+    BL.mempool.emit({ type: "block", height: 900801 }); __ooga.advance(0.2, 1 / 60); const block = __den.state();
+    __ooga.advance(10.5, 1 / 30); const after = __den.state();
+    return { quiet, block, after, idleWords: BL.headquartersDen.SCREEN.idle };
+  })()`);
+  record("hq den: a block on the island's feed turns the miner's screen from its hash rate to NEW BLOCK for ten seconds, then back",
+    r.quiet.idle && !r.quiet.block && r.block.block && !r.block.idle && r.block.words === "NEW BLOCK" && r.after.idle && !r.after.block, JSON.stringify(r));
+} };
+// The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
+const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
+  for (const step of [hubDenReady, hubDenView, hubDenBlock, trip("hub")]) await step.run(b);
+  record("hub hosted den room: the room's code is fetched once, as it was neared", site.fetched.filter(chunkOf("hq-den")).length === 1, JSON.stringify(site.fetched));
+} };
+// The dressed room's code refused from the first request, as offline or mid-deploy.
+const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den-", why: "rule: the island's first load carries none of the dressed room, nearing it asks for its code before the visitor arrives, and a refused download leaves the plain room walkable until walking in asks again and dresses it", run: async (b, site) => {
+  await b.evaluate(DEN_PAGE);
+  const asked = () => site.fetched.filter(chunkOf("hq-den")).length;
+  const cold = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
+  // Nearing only prefetches: a refusal backs it off, so two more seconds near the room ask nothing more.
+  for (let i = 0; i < 100 && !asked(); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
+  for (let i = 0; i < 40; i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
+  const refused = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  // The plain room is walked into from its corridor as ever.
+  await b.evaluate(`__den.stand(0, -6, true)`);
+  await walkToward(b, ...await b.evaluate(`(() => { const r = __ooga.headquarters.denSite.room; return [Math.sin(r.angle), -Math.cos(r.angle)]; })()`), 1.2);
+  const walked = { ...await b.evaluate(`({ ...__den.where(), ...__den.state() })`), asked: asked() };
+  site.refused.length = 0;
+  dropRefusals(b);
+  await b.evaluate(`__den.stand(0, -12, true)`);
+  await b.evaluate(`__den.stand(0, 0.5, true)`);
+  for (let i = 0; i < 200 && !(await b.evaluate(`__den.state().shown`)); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(25); }
+  const dressed = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  record("hub hosted: the first load fetches nothing of the dressed room, nearing it asks once before arrival, a refusal leaves the plain room walkable, asking again only once each time the visitor walks in, and once it answers the room is dressed",
+    !cold.loaded && !cold.built && cold.asked === 0 && refused.asked === 1 && refused.phase === "idle" && !refused.built
+      && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
+    JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
+} };
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
@@ -21416,9 +21517,9 @@ const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: 
       && payment.text === "Your on-chain tip confirmed · 1,000 sats" && payment.shown && payment.separate && heads >= 1 && heads <= 2 && probes >= 1,
     JSON.stringify({ offered, toast, payment, heads, probes, fetched: site.fetched }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
-  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}`, scene: id, perf: false, run: async () => {
+  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
     const site = await hostedSite();
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
