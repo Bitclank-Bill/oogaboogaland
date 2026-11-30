@@ -172,8 +172,10 @@
   const flask = (P, ox, oz, y = 0.93, s = 1) => P.geo("glass", moved(lathe({ profile: [[0.11 * s, 0], [0.12 * s, 0.02 * s], [0.035 * s, 0.2 * s], [0.035 * s, 0.28 * s]], segments: 10, color: TONE.glass }), ox, y, oz)).liquid([[0, 0], [0.1 * s, 0.005 * s], [0.07 * s, 0.09 * s], [0, 0.09 * s]], ox, y + 0.004, oz, TONE.media, 10);
   const balance = (P, ox, oz, y = 0.93) => P.bev(0.26, 0.07, 0.32, TONE.white, ox, y, oz, 0.015).cyl(0.09, 0.012, TONE.steel, ox, y + 0.075, oz - 0.03, 12).box(0.16, 0.04, 0.01, INK.teal, ox, y + 0.02, oz + 0.161, 0.7).glass(0.24, 0.2, 0.2, ox, y + 0.07, oz - 0.03);
   const scope = (P, ox, oz, y = 0.93) => P.bev(0.2, 0.04, 0.3, TONE.graphite, ox, y, oz, 0.01).box(0.06, 0.34, 0.08, TONE.white, ox, y + 0.04, oz - 0.1).rod(ox, y + 0.34, oz - 0.08, ox, y + 0.44, oz + 0.07, 0.03, TONE.dark, 8).cyl(0.035, 0.12, TONE.dark, ox, y + 0.16, oz + 0.02, 8).box(0.14, 0.01, 0.14, TONE.steel, ox, y + 0.14, oz + 0.02).box(0.03, 0.01, 0.03, INK.light, ox, y + 0.045, oz + 0.02, 1);
-  // A glove-box isolator: a steel base, a glazed chamber with a sloped front and four glove ports, a transfer hatch
-  // at one end and a filter housing over it.
+  // Where an isolator `w` wide has its glove ports, across it: one about every 0.62 m, evenly spread.
+  const gloves = (w = 2.6, ox = 0) => { const n = Math.max(2, Math.round(w / 0.62)), out = []; for (let i = 0; i < n; i++) out.push(ox - w / 2 + (i + 0.5) * w / n); return out; };
+  // A glove-box isolator: a steel base, a glazed chamber with a sloped front and its glove ports (`gloves`: four at
+  // this width), a transfer hatch at one end and a filter housing over it.
   const isolator = (P, { w = 2.6, ox = 0, oz = 0 } = {}) => {
     const d = 0.9, y0 = 0.92, h = 0.95;
     P.bev(w + 0.1, 0.84, d, TONE.light, ox, 0.08, oz, 0.04).box(w + 0.16, 0.06, d + 0.06, TONE.steel, ox, y0 - 0.04, oz);
@@ -183,9 +185,8 @@
     P.geo("glass", moved(turnedX(box({ w: w - 0.08, h: h + 0.06, d: 0.02, color: TONE.glass }), -0.2), ox, y0 + h / 2, oz + d / 2 - 0.1));
     P.box(w + 0.1, 0.26, d + 0.04, TONE.white, ox, y0 + h, oz).box(w - 0.5, 0.02, d - 0.3, INK.light, ox, y0 + h - 0.02, oz, 1).box(0.5, 0.2, 0.012, TONE.dark, ox, y0 + h + 0.03, oz + d / 2 + 0.02);
     for (let i = 0; i < 6; i++) P.box(0.06, 0.012, 0.012, TONE.steel, ox - 0.2 + i * 0.08, y0 + h + 0.06 + (i % 2) * 0.07, oz + d / 2 + 0.03);
-    const ports = Math.max(2, Math.round(w / 0.62));
-    for (let i = 0; i < ports; i++) {
-      const x = ox - w / 2 + (i + 0.5) * w / ports, py = y0 + 0.4, pz = oz + d / 2 - 0.045;
+    for (const x of gloves(w, ox)) {
+      const py = y0 + 0.4, pz = oz + d / 2 - 0.045;
       P.geo("round", moved(turnedX(torus(0.13, 0.025, TONE.steel, 0, 14, 6), Math.PI / 2 - 0.2), x, py, pz));
       P.geo("round", moved(turnedX(turn([[0.11, 0], [0.07, 0.24], [0.05, 0.3], [0, 0.31]], 10, TONE.rubber), -Math.PI / 2 - 0.2), x, py, pz - 0.02));
     }
@@ -394,5 +395,5 @@
     P.item(name, spec);
     return out;
   };
-  BL.cleanroomKit = { TONE, bag, sub, piece, close, world, K };
+  BL.cleanroomKit = { TONE, bag, sub, piece, close, world, K, gloves };
 })();

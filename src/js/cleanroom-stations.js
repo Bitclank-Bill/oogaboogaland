@@ -23,7 +23,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { models, math } = BL, { cached, box, merge, moved, turnedX, noShadow } = models, { createNode, addChild } = BL.scene;
-  const CM = BL.cleanroomModels, { LAYOUT, INK, MARK } = CM, { BAYS, DECK, WING } = LAYOUT, { K, TONE, bag, sub, piece, close } = BL.cleanroomKit;
+  const CM = BL.cleanroomModels, { LAYOUT, INK, MARK } = CM, { BAYS, DECK, WING } = LAYOUT, { K, TONE, bag, sub, piece, close, gloves } = BL.cleanroomKit;
   const MONO = 'ui-monospace, "Cascadia Code", Menlo, Consolas, monospace', SANS = '"Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif', SERIF = '"Iowan Old Style", Palatino, Georgia, serif';
   const UI = { bg: "#06090d", panel: "#111820", fg: "#eeeeee", muted: "#9aa4ad", faint: "#4a545e", orange: "#ff9900", accent: "#d8892b", green: "#26b54c", red: "#ff4438", blue: "#3b9eff" };
   // A bay's frame: its origin `deep` back from its front edge (so what a station places from its front keeps its place
@@ -160,16 +160,22 @@
 
   // ---- 01 Bring your own entropy: dice in a glove box, cards, coins and numbered balls, and the count of it all ----
   // The island lab's own die (models.js), a hand wide; `models.dieRotationFor` is the turn that brings a face up.
-  const DIE = cached(() => models.die({ size: 0.16 }));
+  // At this size its pips stand under a millimetre off their faces, so they are set 2.2 mm proud here, as everything
+  // laid on a face in this hall is: the depth test never flickers between a pip and the face under it.
+  const DIE = cached(() => {
+    const size = 0.16, at = size * 0.506, proud = size / 2 + 0.0022, g = models.die({ size }), v = g.verts;
+    for (let i = 0; i < v.length; i++) if (Math.abs(Math.abs(v[i]) - at) < 1e-6) v[i] = Math.sign(v[i]) * proud;
+    return g;
+  });
   const entropy = (B, F, A) => {
-    const iso = piece(B, 0, 0.6, 0);
-    K.isolator(iso, { w: 3, order: 1, use: "pick" });
-    iso.block(1.62, 0.52, 2.4).box(1.3, 0.025, 0.46, TONE.graphite, -0.2, 0.92, 0.02);
-    // A dealt hand of cards and a stack of the deck beside the tray, and two dice at rest in it.
-    for (let i = 0; i < 5; i++) iso.box(0.11, 0.004, 0.16, i % 2 ? "#f4f4ee" : "#ef7468", 0.72 + i * 0.07, 0.942 + i * 0.004, 0.04 - i * 0.012);
-    iso.box(0.12, 0.05, 0.17, "#f4f4ee", 1.2, 0.92, -0.1);
-    // (five dice in the tray: a handful a roll)
-    A.dice = [-0.44, -0.22, 0, 0.22, 0.44].map((dx, i) => iso.point(-0.2 + dx, 1.03, 0.02 + (i % 2 ? 0.07 : -0.07), {}));
+    const WIDE = 3, iso = piece(B, 0, 0.6, 0);
+    K.isolator(iso, { w: WIDE, order: 1, use: "pick" });
+    // Nothing is in the glove box but its dice, on a dark liner: one behind each glove port, far enough past the
+    // glove's reach to be seen over it from the aisle, so every glove has a die of its own and a roll is a die a
+    // hand. (The cards are the card table's.)
+    iso.block(1.62, 0.52, 2.4).box(WIDE - 0.3, 0.025, 0.56, TONE.graphite, 0, 0.92, -0.1);
+    A.dice = gloves(WIDE).map((x) => iso.point(x, 1.03, -0.2, {}));
+    if (A.dice.length !== 5) throw new Error(`cleanroom-stations: the entropy bay rolls five dice, one a glove port, and its box has ${A.dice.length}`);
     A.die = A.dice[2];
     // The count, hung from the roof over the glove box so nothing stands before it.
     A.wall = display(B, 0, -1.2, 3.5, 0, 2.75, true);
