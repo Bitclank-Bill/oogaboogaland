@@ -305,7 +305,14 @@ seated Ooga's shoulder. Each chair's front is about 0.15 m from the rail, so a
 seated Ooga is at the table. The table lamps hang 0.6 m lower than before, as
 the tables came down 0.6 m, and closer together over the smaller felt. Guests gather in threes with their drinks in the open aisles, and each
 table has two rings of watchers' places. The dealer
-gorilla stands about as tall as a standing guest. Bar stools are 0.62 m at a
+gorilla stands full-sized, as every clanker in the room does (the island's
+size), leaning over its rail with its hands at the table's edge: the deck held
+out over the felt in its left hand, the right taking each card off it. Every
+card is dealt in the rules' own order and flies to where it rests (the hole
+cards one at a time from left of the button, a burn before each street, the
+folded hands and burns to a messy pile by the dealer), and between hands the
+dealer collects every card face down and shuffles before the next deal
+(`poker-deal.js`). Bar stools are 0.62 m at a
 0.95 m counter whose marble is set back under the top; the cashier's counter is
 0.95 m; the lounges' sofas and armchairs seat at 0.40 m with backs at 0.85 m;
 the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,
@@ -588,7 +595,7 @@ flat-colour layout: pass lines, field, come box, the place numbers and a
 proposition box. Its dice are 0.08 m cubes (real dice are about 0.016 m; at that
 size they vanish from standing height), the shared die mesh with pips.
 
-Each table is run by a gorilla in the dealers' jacket, at the dealers' scale:
+Each table is run by a full-sized gorilla in the dealers' jacket:
 the croupier stands behind the roulette wheel, the stickman at the middle of the
 craps table's far long side with his curved stick. Guests are the room's own
 crowd: six places round each roulette layout and seven along the craps rails
@@ -670,8 +677,15 @@ leaving the room stops it.
   additional amount. A short raise is allowed only when all in. A short all-in
   does not reopen a player's raise rights unless cumulative action faced reaches
   a full raise. No betting into an uncontested dry side pot.
-- Refills are free between hands when below 1,000. Auto deal refills busted bots;
-  a busted human must choose a refill. Play a practice hand refills the visitor for free.
+- Refills are free between hands when below 1,000. A table holds at most 20,000
+  chips (`TABLE_MAX`): a join or refill adds only the room left under it, and
+  winnings are never cut. A practice table (and a hosted one, with an account's kept chips) makes the room first, so a refill or a
+  seat there is always a whole 1,000: the richest bot cashes out down to 1,000
+  until none holds more, then the visitor, if they hold the rest, racks just what
+  is still short. Racked chips stay theirs (shown beside their balance, outside
+  the table's 20,000), and their own refill draws on them before anything free; like
+  the stack, they go when they leave the seat. Auto deal and Deal refill busted
+  bots; a busted human must choose a refill. Play a practice hand refills the visitor for free.
 - These bananas are disposable play points, separate from the world's donation
   bananas. No purchase, cash value, player transfers, prizes or redemption.
 - No Spark, wallet, payment processing, cash conversion, or outside-settlement
@@ -698,9 +712,9 @@ statistical tests cannot prove a particular hand was honestly shuffled.
 
 | Method | Meaning |
 | --- | --- |
-| `join(id, name, bot, seatIndex)` | Take a free seat between hands; default index selects the first free seat. |
+| `join(id, name, bot, seatIndex, style, stack)` | Take a free seat between hands with 1,000 (a sealed table: at most the room left under `TABLE_MAX`); default index selects the first free seat. `style` is the seat's chip style. `stack` seats a player with chips of their own instead (a hosted table's kept chips), never cut: with racks, what does not fit under `TABLE_MAX` goes on their rack; without, the join is refused unless it fits. |
 | `leave(id)` | Stand between hands; rejects mid-hand removal. |
-| `refill(id)` | Free refill below 1,000 between hands. |
+| `refill(id)` | Refill to 1,000 between hands, from the player's own rack first, then free (a sealed table: within the room left under `TABLE_MAX`, and no racks). |
 | `start()` | Deal with at least two funded seats; reject overlapping hands. |
 | `act(id, action, amount)` | `fold`, `check`, `call`, or `raise` to a total integer amount. |
 | `snapshot(viewerId)` | Copied public state plus that viewer's cards and legal action. |
@@ -764,6 +778,37 @@ services; a full table of nine real players; a player sitting down from the
 aisle (their Ooga eases into the chair already in the sitting pose); cast
 members' held items against the rail now that seated arms reach forward; and
 the sitting pose by eye.
+
+## Playing from the seat
+
+Walk up to an empty chair and press Y (the Action button on a touch screen) to
+sit. A seat taken during a hand is not dealt in. When that hand ends it either
+posts a live big blind and plays the next hand, or waits for the big blind to
+reach it: **Post the big blind** or **Wait for the big blind**, remembered on
+this device. A new seat between the button and the small blind waits until the
+button has passed it. While the table has no button yet, or fewer than two
+funded players, a new seat plays the next hand with no post. Computer
+opponents always play. **Sit out** (O) keeps the seat out of the next hands
+until **I'm back**, and two timeouts in a row sit a player out too (`sitOut`,
+`back` and `choose` in `poker-rules.js`).
+
+Every decision has a 15 s action clock and, behind it, a time bank that starts
+at 30 s, carries between hands and gets 5 s back every 10 hands the seat is
+dealt, up to 30 s. A decision past the action clock draws the bank down; when
+both run out the player checks if they can, else folds. The acting seat's
+plaque shows the clock: a bar draining green, then yellow, then red, then the
+bank's colour, with the seconds shown for the last five of the action clock and
+all through the bank. Check/Fold, Check and Call Any can be picked ahead of the
+turn (`pokerHud.preDecision`). These clocks run at practice tables only; a
+hosted table keeps its own (#967).
+
+Seated, the visitor plays from their Ooga's own view (`poker-seated.js`):
+first person from the chair or third person over its shoulder (V), with Peek to
+look at the hole cards, the betting actions (F, C, R) on their turn, and a
+turn marker over the acting seat at the tables near the view. **Table panel**
+(T) opens the 2D panel, and **Back to 3D** returns from it. The view chosen
+last is used at the next sit (`ooga-poker-seat-view`). Anyone can watch a
+table from the floor without sitting.
 
 ## Table emotes
 
@@ -834,7 +879,7 @@ hand without anyone choosing it (`poker-tells.js`):
 | Sweat | the seat has been on its turn 5 seconds; two beads at 10 | a bead on the brow, then two, gone when the turn moves or the seat acts |
 | Gulp | the turn reaches a seat facing a bet of half the pot or more | a short head dip and shoulder hunch |
 | Fold toss | the seat's last action becomes Fold | the right hand flicks; its two card backs slide to the middle, shrinking away |
-| All-in push | the seat's last action becomes All in | both arms sweep forward; a chip stack slides from its pile to the middle |
+| All-in push | the seat's last action becomes All in | both arms sweep forward, pushing the seat's own chips to its bet (no extra chips) |
 | Cheer | the hand's result names the seat a winner | both arms up |
 | Slump | the hand's result shows the seat in the hand with no chips left | head down, arms dropped |
 
@@ -855,7 +900,7 @@ cheer and slump come first, then the gulp, then fidgets. Sweat is a mark, not a
 pose, so it shows alongside any of them. Every tell and fidget starts and ends
 on the sitting pose, and one cut short by an emote, by the player standing or
 by the chair changing hands leaves no arm turned and no head bowed. On Canvas
-2D the poses stay and the beads, cards and chips do not show.
+2D the poses stay and the beads and cards do not show.
 
 On a practice table a computer opponent facing a big bet waits one second
 longer before acting, so its gulp can play. Pausing a practice game holds every
