@@ -53065,6 +53065,21 @@ const pokerChipChecks = (BL) => {
         if (push.map(k => k.seat).join() !== winners.join() || !push.every(k => r.moves.some(m => m.bucket === k.seat && (m.was >= C.POT || m.was < 0) && m.first <= k.t + 0.3 && m.last > k.t + 0.3)) || s1.seats.some((p, j) => p && tb.value(j) !== p.stack)) tight.push([ins, push.map(k => k.seat).join(), r.moves.length]);
       }
       out.tight = tight.length === 0; if (!out.tight) out.tightWas = tight;
+      // Regression: at such a table a bet the pot has no use for as it is (fives into a 25) is still swept: every bet's
+      // chips keep their colour to the pot's side of the felt, under one sweep, and are changed there.
+      const sweeps = [];
+      for (const ins of [[5, 5, 5, 5, 5], [50, 50], [250, 250], [1, 1, 1, 1, 1], [60, 60, 60, 60, 60]]) {
+        const s0 = table(ins.map((v, j) => seat("P" + j, j ? 600 : 12000, { roundBet: v, totalBet: v })), { hand: 22 }); reset(s0);
+        const bets = []; for (let c = 0; c < C.CAP; c++) { const ch = tb.chip(c); if (ch && ch.bucket >= C.BET && ch.bucket < C.POT) bets.push({ c, geo: nodes[c].geometry, far: Math.hypot(at(c)[0] - zones.pot.x, at(c)[1] - zones.pot.z), swept: false, kept: true }); }
+        const s1 = clone(s0); s1.phase = "flop"; for (const p of s1.seats) if (p) p.roundBet = 0; const told = calls.length; sync(s1);
+        for (let f = 0; f < 240; f++) {
+          now += dt; chips.update(dt); const e = audit(tb, s1); if (e) steps.push(e);
+          for (const k of bets) { const n = nodes[k.c], d = Math.hypot(n.position.x - zones.pot.x, n.position.z - zones.pot.z); if (!k.swept && n.visible && n.scale.x > 0.99 && d < k.far * 0.5) { k.swept = true; k.kept = n.geometry === k.geo; } }
+        }
+        const heard = calls.slice(told).filter(k => k.kind === "sweep"), paid = ins.reduce((t, v) => t + v, 0);
+        if (!tb.dense || heard.length !== 1 || !bets.length || bets.some(k => !k.swept || !k.kept) || tb.value(C.POT) !== paid || tb.busy) sweeps.push([ins, heard.length, bets.filter(k => !k.swept).length, bets.filter(k => !k.kept).length, tb.busy]);
+      }
+      out.sweeps = sweeps.length === 0; if (!out.sweeps) out.sweepsWas = sweeps;
       // A split pot and a side pot: a push an award, one after another, each award's chips within its own seconds.
       const pays = (id, s0, board, cards, want) => {
         reset(s0); const m = settleHand(s0, board, cards); sync(m); r = play(7);
@@ -53096,7 +53111,7 @@ const pokerChipChecks = (BL) => {
       chips.sync(2, n, was, true); was = n; play(3); out.calm = calls.length === 0;
     } catch (error) { out.error = error.stack; } finally { if (real === undefined) delete BL.pokerDeal; else BL.pokerDeal = real; }
     record("poker chips: the dealer is told of each sweep and push as its chips start and for as long as they move (a round's end, a fold win, split and side pots), an all in moves its own chips with its sitter's arms and no others, and nothing differs without a dealer",
-      !out.error && !steps.length && ["allIn", "sweep", "callIn", "fold", "small", "tight", "split", "side", "absent", "calm"].every(k => out[k] === true), JSON.stringify({ ...out, steps: steps.slice(0, 3) }).slice(0, 3000));
+      !out.error && !steps.length && ["allIn", "sweep", "callIn", "fold", "small", "tight", "sweeps", "split", "side", "absent", "calm"].every(k => out[k] === true), JSON.stringify({ ...out, steps: steps.slice(0, 3) }).slice(0, 3000));
     chips.dispose();
   }
   // Regression: a seat left or refilled during the hand's end's hold (SETTLE_HOLD) ends the hold on the newest

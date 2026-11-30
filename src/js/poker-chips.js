@@ -228,8 +228,8 @@
       mode[c] = 0; bucket[c] = -1; nodes[c].visible = false; free[freeN++] = c; used--;
     };
     const take = () => {
-      // Chips still shrinking give their nodes up at once before the pool runs dry.
-      if (!freeN) for (let c = 0; c < CAP; c++) if (mode[c] === SHRINK) release(c);
+      // Chips still on their way out give their nodes up at once before the pool runs dry.
+      if (!freeN) for (let c = 0; c < CAP; c++) if (bucket[c] === -2) release(c);
       if (!freeN) throw new Error("Poker chips: the pool of " + CAP + " is spent");
       used++;
       return free[--freeN];
@@ -240,7 +240,7 @@
       n.rotation.y = pw[c]; n.rotation.x = pa[c]; n.rotation.z = pk[c];
       n.scale.x = n.scale.z = k; n.scale.y = ky;
     };
-    const arrive = c => { px[c] = qx[c]; py[c] = qy[c]; pz[c] = qz[c]; pw[c] = qw[c]; pa[c] = qa[c]; pk[c] = qk[c]; write(c, 1, 1); };
+    const arrive = c => { px[c] = qx[c]; py[c] = qy[c]; pz[c] = qz[c]; pw[c] = qw[c]; pa[c] = qa[c]; pk[c] = qk[c]; nodes[c].geometry = geos[den[c]]; write(c, 1, 1); };
     // Starts chip c from where it is toward its target after `delay`, taking `dur`, arcing `lift` over the felt.
     const fly = (c, delay, dur, lift) => {
       if (mode[c] === FLIP) nodes[c].geometry = geos[den[c]];
@@ -329,20 +329,21 @@
       return true;
     };
     // One flow of value v from src to dst: first the chips src has too many of and dst too few, then any chip of a
-    // colour dst lacks; what value is left is made up by change in place. An award (`at` 0 or more) carries the rest of its
-    // chips too, so every pot is seen to go to its winner, and they change as they get there.
+    // colour dst lacks; what value is left is made up by change in place. An award (`at` 0 or more)
+    // and a sweep carry the rest of their chips too, so every pot and every bet is seen to go where it goes, and they
+    // change as they get there.
     const flow = (src, dst, v, snap, at) => {
-      const r = routeOf(src, dst);
+      const r = routeOf(src, dst), all = at >= 0 || r === SWEEP;
       movedN = 0;
       let n = 0;
-      for (let pass = 0; pass < (at >= 0 ? 3 : 2) && v > 0; pass++) for (let d = N - 1; d >= 0 && v > 0; d--) {
+      for (let pass = 0; pass < (all ? 3 : 2) && v > 0; pass++) for (let d = N - 1; d >= 0 && v > 0; d--) {
         while (DENOMS[d] <= v && (pass > 1 || count(dst, d) < want[dst * N + d]) && count(src, d) > (pass ? 0 : want[src * N + d])) {
           const c = pick(src, d, src < BET);
           move(c, dst, r, n++, snap); v -= DENOMS[d];
         }
       }
       // A share smaller than every chip its pile has left: one is broken into the next colour down, as often as it takes.
-      while (at >= 0 && !snap && v > 0) {
+      while (all && !snap && v > 0) {
         let d = 0;
         while (d < N && !count(src, d)) d++;
         if (d === N) break;
@@ -351,6 +352,11 @@
         move(pick(src, d, false), dst, r, n++, snap); v -= DENOMS[d];
       }
       if (movedN) timing(src, r, at);
+    };
+    // A surplus chip still flying to bucket b finishes its flight, over the middle of where it was going, and shrinks there.
+    const leave = (c, b) => {
+      const q = b >= POT ? Z.pot : b >= BET ? Z.seats[b - BET].bet : sorted[c] ? Z.seats[b].stack : Z.seats[b].sort;
+      bucket[c] = -2; qx[c] = q.x; qy[c] = FELT + c % 8 * STEP; qz[c] = q.z; qw[c] = pw[c]; qa[c] = qk[c] = 0;
     };
     // Change in place: in each bucket a surplus chip turns over into a colour the bucket lacks, the rest of the surplus
     // shrinks away, and only then does what is still missing grow.
@@ -363,9 +369,10 @@
           cnt[b * N + d]--;
           if (e >= 0) {
             cnt[b * N + e]++; den[c] = e;
-            if (snap || mode[c] === MOVE || mode[c] === GROW) nodes[c].geometry = geos[e];
+            if (snap || mode[c] === GROW) nodes[c].geometry = geos[e];
             else if (mode[c] === REST) { busy++; mode[c] = FLIP; t0[c] = clock; d2[c] = 0.28; }
           } else if (snap) release(c);
+          else if (mode[c] === MOVE) leave(c, b);
           else { if (mode[c] === REST) busy++; mode[c] = SHRINK; bucket[c] = -2; t0[c] = clock; d2[c] = 0.25; }
         }
       }
@@ -598,7 +605,11 @@
           if (t < leg + wait) { write(c, 1, 1); continue; }
         }
         const raw = (t - leg - wait) / d2[c];
-        if (raw >= 1) { mode[c] = REST; busy--; arrive(c); continue; }
+        if (raw >= 1) {
+          arrive(c);
+          if (bucket[c] === -2) { mode[c] = SHRINK; t0[c] = clock; d2[c] = 0.25; } else { mode[c] = REST; busy--; }
+          continue;
+        }
         const u = smooth(raw);
         px[c] = fx + (qx[c] - fx) * u; py[c] = fy + (qy[c] - fy) * u + arc[c] * Math.sin(Math.PI * raw); pz[c] = fz + (qz[c] - fz) * u;
         pw[c] = sw[c] + (qw[c] - sw[c]) * u; pa[c] = sa[c] + (qa[c] - sa[c]) * u; pk[c] = sk[c] + (qk[c] - sk[c]) * u;
@@ -617,7 +628,7 @@
       dropGestures();
       for (let j = 0; j < SEATS; j++) if (loose[j]) startSort(j, true);
       for (let c = 0; c < CAP; c++) {
-        if (mode[c] === SHRINK) { release(c); continue; }
+        if (bucket[c] === -2) { release(c); continue; }
         if (mode[c] === FLIP) nodes[c].geometry = geos[den[c]];
         if (mode[c] > REST) { mode[c] = REST; busy--; }
         if (mode[c] === REST) arrive(c);
