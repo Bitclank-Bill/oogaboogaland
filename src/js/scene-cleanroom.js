@@ -229,7 +229,7 @@
   // within `home` of its heel, and changes sides of the ring only for one nearer by `slack`.
   const PET = { below: 0.25, lead: 3.2, reach: 6, home: 0.35, slack: 3 };
   const SPOT = { x: 0, z: 0 }, holds = new Map();
-  let petTold = false, stations = null, staff = null, actPrompt = false, atSpot = null, audio = null, doorsWere = 0;
+  let petTold = false, stations = null, staff = null, actPrompt = false, atSpot = null, atTip = null, audio = null, doorsWere = 0;
   // What the sound's bed follows: the air shower's blast and the grinders' spin, and where each is.
   const ROOM = { shower: 0, grind: 0, showerAt: { x: 0, z: (LOCK.shower.z0 + LOCK.shower.z1) / 2 }, grindAt: { x: 0, z: 0 } };
   const petLife = (cave, feet) => {
@@ -571,7 +571,9 @@
     const ear = drivenHere ? drivenHere.root.position : camera.target;
     audio.listen(ear.x, ear.y, ear.z, camera.target.x - camera.position.x, camera.target.z - camera.position.z);
     audio.update(dt, ROOM);
-    if (at !== atSpot) { atSpot = at; if (at) hud.hint(COARSE ? `Tap ${at.label} to ${at.tip}` : `Press Space to ${at.tip}`); }
+    // (the hint again when the same place's next press has become another thing: a station's procedure moving on)
+    const tip = at ? at.tip : null;
+    if (at !== atSpot || tip !== atTip) { atSpot = at; atTip = tip; if (at) hud.hint(COARSE ? `Tap ${at.label} to ${tip}` : `Press Space to ${tip}`); }
     pilot.update(dt);
     if (doorWalk) doorWalk.view(dt);
     // The Ooga driven here goes to the room with where it stands and its health; other players here are shown.
@@ -619,7 +621,7 @@
     footsteps.dispose();
     footsteps = null;
     suit.dispose();
-    holds.clear(); petTold = false; stations = null; actPrompt = false; atSpot = null;
+    holds.clear(); petTold = false; stations = null; actPrompt = false; atSpot = null; atTip = null;
     audio.dispose(); audio = null;
     suit = null;
     if (avatar) people.unparkWeapons(avatar);

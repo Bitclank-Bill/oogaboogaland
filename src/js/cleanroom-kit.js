@@ -388,8 +388,9 @@
   const K = { park, mat, bare: KIT };
   for (const name in KIT) K[name] = !ITEMS[name] ? KIT[name] : (P, ...rest) => {
     const out = KIT[name](P, ...rest), spec = ITEMS[name](...rest), o = rest[0];
-    // (a station may say a piece is its demonstration's, where it comes in its workflow, and how its staff use it)
-    if (o && typeof o === "object") { if (o.demo !== undefined) spec.demo = !!o.demo; if (o.order !== undefined) spec.order = o.order; if (o.use) spec.use = o.use; }
+    // (a station may say a piece is its demonstration's, where it comes in its workflow, how its staff use it, and
+    // what it reads to a visitor who works it there: what the piece stands for in that station)
+    if (o && typeof o === "object") { if (o.demo !== undefined) spec.demo = !!o.demo; if (o.order !== undefined) spec.order = o.order; if (o.use) spec.use = o.use; if (o.read) spec.read = o.read; }
     P.item(name, spec);
     return out;
   };
