@@ -372,19 +372,24 @@
       if (inDoorway(p)) { p.x = clamp(p.x, -copy.w / 2 + 0.5, copy.w / 2 - 0.5); p.z = Math.min(p.z, copy.wide - 0.6); return; }
       p.x = clamp(p.x, HALL.x0 + 1, HALL.x1 - 1); p.z = clamp(p.z, HALL.z0 + 1, HALL.z1 - 0.8);
     };
-    // Inside the hall's walls. Only with its target past the doors does the eye stand in the island's room, and then it
-    // keeps to that room.
+    // Inside the hall's walls, or past its doors in the copy of the island's room, whichever the eye is in: it goes
+    // from one to the other only through the doorway, as whoever it follows does, so a view kept behind an Ooga
+    // walking out trails it through the doors. And only with something to take it out there: the doors open, a walk
+    // through them under way, or what it follows already in the doorway. With the doors shut it is held inside the
+    // hall however it is turned, since their leaves are no part of `CM.sight`'s blinds and a view behind them would
+    // show the doors and not the Ooga.
     const clampCamera = (p) => {
       p.y = clamp(p.y, 0.6, HALL.h - 0.6);
-      const t = pilot && pilot.orbit.target;
-      if (t && t.z > HALL.z1 - 0.2) {
+      const t = pilot && pilot.orbit.target, out = !!doors && doors.k > 0 || !!doorWalk && doorWalk.holding || !!t && t.z > HALL.z1 - 0.2;
+      if (out && p.z > DOOR_Z + 0.3) {
         p.x = clamp(p.x, -copy.w / 2 + 0.4, copy.w / 2 - 0.4); p.y = clamp(p.y, DECK.y + 0.5, DECK.y + copy.h - 0.4);
-        p.z = clamp(p.z, DOOR_Z + 0.5, copy.view - 1);
-        return;
+        p.z = Math.min(p.z, copy.view - 1);
+      } else {
+        p.x = clamp(p.x, HALL.x0 + 0.8, HALL.x1 - 0.8); p.z = Math.max(p.z, HALL.z0 + 0.8);
+        if (p.z > HALL.z1 - 0.6 && !(out && Math.abs(p.x) < D.half - 0.3 && p.y > DECK.y + 0.3 && p.y < DECK.y + D.top - 0.25)) p.z = HALL.z1 - 0.6;
       }
-      p.x = clamp(p.x, HALL.x0 + 0.8, HALL.x1 - 0.8); p.z = clamp(p.z, HALL.z0 + 0.8, HALL.z1 - 0.6);
       // And where it can see what it follows: in front of any solid thing between them (a deck's slab, the air
-      // shower's fan units, a bank of lockers), never behind it.
+      // shower's fan units, a bank of lockers, the front wall round the doors), never behind it.
       if (!t) return;
       const k = CM.sight(t.x, t.y, t.z, p.x, p.y, p.z);
       if (k >= 1) return;
@@ -480,7 +485,7 @@
       people.parkWeapons(avatar);
       pilot.refreshCombat();
       doorWalk = BL.arcadeDoors.walk({ door: doors, frame: { x: 0, z: 0, sr: 0, cr: 1, ry: 0, plane: DOOR_Z, floor: DECK.y }, sign: 1, pilot, crew: people, camera,
-        prepare: readyIsland(ctx), onThrough: throughDoors, followMin: FOLLOW.min, half: D.half });
+        prepare: readyIsland(ctx), onThrough: throughDoors, followMin: FOLLOW.min, half: D.half, keepView: true });
       if (crossing) {
         // On in through the doors as far to their side and as far short of them as the Ooga stood on the island.
         const x = clamp(crossing.across, -D.half + 0.5, D.half - 0.5), z = DOOR_Z - crossing.past;
@@ -710,8 +715,6 @@
     // Voice zone: the EntropyLab group, which its cave on the island shares (`lab`).
     voiceZone: "lab.cleanroom",
     micKey: true,
-    // Still being built (director.js `wip`): `?wip=cleanroom` opens it.
-    wip: true,
     controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]); help.title = "EntropyLab · " + help.title; return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "cleanroom", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
