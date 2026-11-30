@@ -229,7 +229,10 @@
       const m = turnFrame;
       for (let i = 0; i < islandBatches.length; i++) {
         const e = islandBatches[i], node = e.node, d = node.instanceData, n = node.instanceCount * 20;
-        if (!node.visible || !d || !n) continue;
+        // Already turned and not yet put back: a panel open (Controls, the pad's settings) holds the scene's update, so
+        // `untilIsland` waits while the view is settled for every draw; turning it again would turn it twice and keep
+        // the turned matrices as the ones to put back.
+        if (e.data || !node.visible || !d || !n) continue;
         if (e.raw.length < n) e.raw = new Float32Array(d.length);
         const raw = e.raw;
         for (let o = 0; o < n; o += 20) {
