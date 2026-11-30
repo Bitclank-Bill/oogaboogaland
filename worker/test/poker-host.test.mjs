@@ -951,7 +951,9 @@ test("a newcomer at a hosted table that is dealing waits for the big blind when 
   assert.ok(seat.state === "waitBB" && !seat.inHand || g.bigBlind === 1, "waiting for the big blind, not dealt in, unless it is the big blind");
   if (seat.state === "waitBB") {
     await h.send(b, { t: "plan", plan: "post" });
-    assert.equal(last(b).game.seats[1].state, "postBB", "a change of mind reaches the host");
+    assert.equal(last(b).game.seats[1].state, "waitBB", "a change of mind during a hand waits for it to end");
+    assert.ok(playUntil(h, a, (s) => s.game.hand > g.hand && s.game.phase !== "waiting"), "the next hand is dealt");
+    assert.equal(last(b).game.seats[1].inHand, true, "and the seat, now posting, is dealt into it");
   }
   assert.equal(await h.send(b, { t: "plan", plan: "maybe" }), undefined);
 });
@@ -975,4 +977,21 @@ test("a hosted table's page draws the server's clock, never the rules' own, and 
     live.action("seat", { seat: 2, plan: "wait" }); live.action("join", { plan: "post" }); live.action("wait");
     assert.equal(JSON.stringify(sent.slice(-3)), JSON.stringify([{ t: "sit", seat: 2, plan: "wait" }, { t: "sit", plan: "post" }, { t: "plan", plan: "wait" }]));
   } finally { live.dispose(); }
+});
+
+test("a post or wait sent during a hand leaves the turn and its clock alone, and is applied before the next deal", async () => {
+  const h = harness();
+  const a = (await h.player(1)).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  const turn = playUntil(h, a, (s) => myTurn(s));
+  assert.ok(turn, "the player's turn");
+  for (const plan of ["wait", "post", "wait"]) await h.send(a, { t: "plan", plan });
+  const now = last(a);
+  assert.equal(now.game.version, turn.game.version, "the table's version does not move");
+  assert.deepEqual(now.clock, turn.clock, "nor does the turn's clock");
+  const acted = { t: "act", a: turn.game.legal.check ? "check" : "call", h: turn.game.hand, v: turn.game.version };
+  await h.send(a, acted);
+  assert.ok(last(a).game.version > turn.game.version, "the act chosen before the change is still taken");
+  assert.ok(playUntil(h, a, (s) => s.game.hand > turn.game.hand && s.game.phase !== "waiting"), "the next hand is dealt");
+  assert.equal(last(a).game.seats[3].plan, "wait", "with the last choice applied");
 });

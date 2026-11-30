@@ -146,6 +146,8 @@ const create = (now, env, name = "") => {
       else if (!seated && q.pending !== NONE && q.connected) sitDown(q, q.pending);
       if ((q.forgotten || !q.connected) && seatOf(q) < 0) people.delete(q.id);
     }
+    // A post or wait chosen during the last hand, applied before this one is dealt.
+    for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
     CARRY.preseat(rules, index);
     for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id);
     try { rules.start(); live = true; } catch { nextHandAt = now + HAND_GAP_MS; }
@@ -275,12 +277,14 @@ const create = (now, env, name = "") => {
         if (rules.playing) { q.pending = m.seat; return true; }
         return sitDown(q, m.seat);
       }
-      // Post or wait for the big blind: kept for the next sit, and a seat still waiting to come in takes it at once.
+      // Post or wait for the big blind: kept with the person and applied between hands (here, or as the next hand
+      // starts), never during one, where a change to the rules' version would restart the turn's clock.
       if (m.t === "plan") {
         const changed = q.plan !== m.plan;
         q.plan = m.plan;
-        if (seated) try { rules.choose(q.seatId, m.plan); } catch { return changed; }
-        return changed || seated;
+        if (!seated || rules.playing) return changed;
+        rules.choose(q.seatId, m.plan);
+        return true;
       }
       if (m.t === "stand") {
         if (!seated) { const asked = q.pending !== NONE; q.pending = NONE; return asked; }
