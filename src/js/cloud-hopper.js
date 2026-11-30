@@ -201,8 +201,68 @@
         view(d[o + 12], d[o + 13], d[o + 14], t, drawnTurn, spun); d[o + 12] = spun.x; d[o + 13] = spun.y; d[o + 14] = spun.z;
       }
     };
+    // The island's own batches (its road, the banana pile's shell, its lawn: every batch under the scene's root but
+    // outside the run's two holders) are drawn by their matrices alone too, so the root's turn back never reaches them
+    // either. Each frame the world is drawn turned they are turned with it once the view is final (`turnIsland`, as the
+    // pilot settles it), their own matrices kept, and put back as the next frame begins (`untilIsland`), so whatever
+    // writes them only ever reads and writes the world's own. Upright again, each is handed back to the renderer as
+    // its owner left it. They are gathered ahead of the roll (`gatherIsland`), each copy kept for the next run.
+    const islandBatches = [], batchCopies = new Map();
+    let gathered = 0;
+    const gatherBatches = (node) => {
+      if (node === gameRoot || node === skyRoot) return;
+      if (node.instanceData) {
+        let e = batchCopies.get(node);
+        if (!e) batchCopies.set(node, e = { node, data: null, raw: new Float32Array(node.instanceData.length), n: 0, turn: 0, version: -1, run: 0 });
+        e.run = gathered; islandBatches.push(e);
+      }
+      for (let i = 0; i < node.children.length; i++) gatherBatches(node.children[i]);
+    };
+    const gatherIsland = () => {
+      if (islandBatches.length && turn !== 0) return;
+      untilIsland(true); islandBatches.length = 0; gathered++;
+      gatherBatches(root);
+      for (const [node, e] of batchCopies) if (e.run !== gathered) batchCopies.delete(node);
+    };
+    const turnIsland = () => {
+      if (!viewTurned || turn === 0) return;
+      const m = turnFrame;
+      for (let i = 0; i < islandBatches.length; i++) {
+        const e = islandBatches[i], node = e.node, d = node.instanceData, n = node.instanceCount * 20;
+        if (!node.visible || !d || !n) continue;
+        if (e.raw.length < n) e.raw = new Float32Array(d.length);
+        const raw = e.raw;
+        for (let o = 0; o < n; o += 20) {
+          for (let c = o; c < o + 16; c++) raw[c] = d[c];
+          // (An empty slot stays empty.)
+          if (d[o] === 0 && d[o + 1] === 0 && d[o + 2] === 0 && d[o + 5] === 0) continue;
+          for (let c = o; c < o + 16; c += 4) {
+            const x = d[c], y = d[c + 1], z = d[c + 2], w = d[c + 3];
+            d[c] = m[0] * x + m[4] * y + m[8] * z + m[12] * w;
+            d[c + 1] = m[1] * x + m[5] * y + m[9] * z + m[13] * w;
+            d[c + 2] = m[2] * x + m[6] * y + m[10] * z + m[14] * w;
+          }
+        }
+        e.data = d; e.n = n;
+        // The renderer keeps what it last took while nothing changes: a new turn, or a write of the owner's, goes up.
+        if (e.turn !== turn || e.version !== node.instanceVersion) node.instanceVersion++;
+        e.turn = turn; e.version = node.instanceVersion;
+      }
+    };
+    const untilIsland = (upright) => {
+      for (let i = 0; i < islandBatches.length; i++) {
+        const e = islandBatches[i];
+        if (e.data) { const d = e.data, raw = e.raw; for (let o = 0; o < e.n; o += 20) for (let c = o; c < o + 16; c++) d[c] = raw[c]; e.data = null; }
+        if (upright && e.turn !== 0) { e.node.instanceVersion++; e.turn = 0; }
+      }
+    };
+    pilot.onSettle(turnIsland);
     // The scene's root turned back by the world's roll, so the island and the run show where the view had them
     // before the roll, and the storm's scenery held against it. Upright, the root is as the scene made it.
+    // The root's turn back as one matrix (`turnFrame`): what takes the view the pilot sets into the world as drawn,
+    // so the pilot judges the rider's head (first person hides it) where it is drawn until `turnView` turns the view.
+    const turnFrame = BL.math.mat4.create(), UNIT = { x: 1, y: 1, z: 1 };
+    const frameView = () => pilot.setViewFrame(turn !== 0 && !viewTurned ? turnFrame : null);
     const holdGame = () => {
       // The roll's turn back (round the course's axis) and then the tilt's (round the level axis across it), as one.
       const rs = Math.sin(-turn / 2), rc = Math.cos(turn / 2), ts = Math.sin(-tiltOf(turn) / 2), tc = Math.cos(tiltOf(turn) / 2);
@@ -214,7 +274,9 @@
         q[0] = qx; q[1] = qy; q[2] = qz; q[3] = qw;
         view(0, 0, 0, turn, turnAbout, spun);
         root.position.x = spun.x; root.position.y = spun.y; root.position.z = spun.z;
+        BL.math.mat4.fromTQS(turnFrame, root.position, q, UNIT);
       }
+      frameView();
       const s = skyRoot.quaternion;
       s[0] = -qx; s[1] = -qy; s[2] = -qz; s[3] = qw;
       unview(0, 0, 0, turn, turnAbout, spun);
@@ -259,11 +321,11 @@
     const restoreView = () => {
       if (!viewTurned) return;
       Object.assign(camera.position, trueEye); Object.assign(camera.target, trueTarget); camera.up = trueUp;
-      viewTurned = false;
+      viewTurned = false; frameView();
     };
     // The world upright, the rider back where the crew keeps it and seen, the sparkles put away.
     const resetTurn = () => {
-      restoreView();
+      untilIsland(true); restoreView();
       if (warping >= 0 && actor) actor.root.visible = true;
       if (turn !== 0 && cloudNodes.length) relight(false);
       turn = turns = 0; turning = -1; lowering = climbing = rescued = gustWait = false; warping = puffing = flashed = -1; warpTo = null; safeUntil = 0;
@@ -279,6 +341,7 @@
       view(trueEye.x, trueEye.y, trueEye.z, turn, turnAbout, camera.position);
       view(trueTarget.x, trueTarget.y, trueTarget.z, turn, turnAbout, camera.target);
       camera.up = view(trueUp?.x || 0, trueUp ? trueUp.y : 1, trueUp?.z || 0, turn, ORIGIN, turnedUp);
+      frameView();
     };
     // The view the run itself works in, whether or not the roll has turned the camera yet this frame.
     const eye = () => viewTurned ? trueEye : camera.position;
@@ -311,7 +374,7 @@
       hookDown = false;
       // Whatever the way in (a rider set down near it never passed the warm-up), everything the roll and the gust
       // show is readied now, FALL_SECONDS before the gust, not as it comes.
-      if (readyFlip !== turns) { readyFlip = turns; warmRun(); }
+      if (readyFlip !== turns) { readyFlip = turns; warmRun(); gatherIsland(); }
       audio.turnOver(); audio.turned(turn === 0);
     };
     // The landing the wind lift aims at, from the rider's feet `feet` at (x, z), never the one it is over: the nearest
@@ -473,7 +536,7 @@
       }
       const left = course.toFlip(p.x, p.z, turns);
       if (readyFlip !== turns && left <= Math.max((course.toFlip(beforeStep.x, beforeStep.z, turns) - left) / dt, WARM_PACE) * WARM_SECONDS) {
-        readyFlip = turns; warmRun();
+        readyFlip = turns; warmRun(); gatherIsland();
       }
     };
     // The trail and the puff: a handful of violet sparkles, each with its own fixed scatter, written in place.
@@ -1125,8 +1188,9 @@
       return true;
     };
     const preUpdate = (dt) => {
-      // The pilot and the run work in the view as it was before the world's roll turned it.
-      restoreView();
+      // The pilot and the run work in the view as it was before the world's roll turned it, and the island's batches
+      // are the world's own again for whatever writes them.
+      untilIsland(false); restoreView();
       displayTime += dt;
       if (cabinet.visible) BL.cloudHopperModels.updateCabinet(cabinet, displayTime);
       if (!active()) { if (!ctx.arcade) updateDockMusic(); return; }
@@ -1448,12 +1512,15 @@
         bl.p.scale.x = bl.p.scale.y = bl.p.scale.z = Math.max(SPOT.pool, len * SPOT.spread * 2.2) * (bl.k === 0 ? 1.8 : 1) * lit;
       }
     };
+    const keepGhost = () => { ghost.record(seconds, actor); ghost.update(seconds); };
     const postUpdate = () => {
       // Swept up by a tornado, the Ooga spins round over its top behind the DQ card too, until a replay or exit.
       if (level.id === 5) { buildFinishLights(); updateFinishLights(); }
       if (swept >= 0) { sweepStep(); return; }
-      if (turning >= 0 && phase === "running" && turnStep()) return;
-      if (warping >= 0 && phase === "running") { warpStep(); return; }
+      // The rider's ghost (the recording and the one shown) keeps on through the flip's fall and every warp, which the
+      // run's other work waits out: the race clock runs on, and a warp's unseen Ooga is recorded unseen.
+      if (turning >= 0 && phase === "running" && turnStep()) { keepGhost(); return; }
+      if (warping >= 0 && phase === "running") { warpStep(); keepGhost(); return; }
       if (course && !warmedRun && (course.flips.length || course.portals.length)) warmedRun = warmRun();
       if (phase !== "ready" && phase !== "running") return;
       const p = actor.root.position, feet = p.y - actor.baseY;
@@ -1475,7 +1542,7 @@
         // one is left to its fall; the world turns once it is back.
         if (turning < 0 && !climbing && seconds >= safeUntil && course.due(p.x, p.z, turns)) {
           const level = courseTop(p.x, p.z);
-          if (feet >= level - TURN_DROP) { beginTurn(level); return; }
+          if (feet >= level - TURN_DROP) { beginTurn(level); keepGhost(); return; }
         }
         // The climb after it ends on a landing. A fall from it starts it again, the once; a second is a fall like
         // any other, lost by the rules every fall is, as is every fall after that first landing.
@@ -1490,8 +1557,8 @@
         }
         if (course.flips.length || course.portals.length) readyAhead();
         launchFromCloud();
+        keepGhost();
         if (warping >= 0) return;
-        ghost.record(seconds, actor); ghost.update(seconds);
       }
       // Refill before retiring an empty pack, preserving its equipped state
       // even when the pickup arrives on the frame its last fuel was spent.
@@ -1904,7 +1971,7 @@
       cancel(); overlay.dispose(); ghost.dispose(); clearRoute(); scenery.dispose(); for (const t of tornadoes) t.dispose(); gust.dispose();
       audio.dispose();
       document.removeEventListener("visibilitychange", onVisibility);
-      turn = 0; holdGame();
+      turn = 0; holdGame(); untilIsland(true); islandBatches.length = 0; batchCopies.clear();
       removeChild(root, gameRoot); removeChild(root, skyRoot);
       phase = "idle"; actor = null;
     };
