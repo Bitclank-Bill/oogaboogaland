@@ -37162,6 +37162,16 @@ const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga
   const back = await stand(0, 0, L.bench + 3, 1), up = await stand(0, L.deck, L.lobby, 14);
   record("cleanroom airlock: back over the bench the suit is off and the Ooga's own clothes are on again, and up on the deck its pet comes round to heel",
     back.level === 0 && back.painted === 0 && back.stripped === 0 && back.worn === deck.worn && up.level === 0 && !up.pet.held && up.pet.away < 2.5, JSON.stringify({ back, up }));
+  // Another player down on the lab floor, who then leaves: what was kept for their body goes with it.
+  const peer = await b.evaluate(`(() => { const B = __ooga, N = BL.net, id = 990137, S = BL.scenes.cleanroom;
+    const read = () => { const s = S.stats(); return { suited: s.suited, holds: s.petHolds, body: !!BL.remotePlayers.body(id) }; };
+    const before = read();
+    N.remotes.set(id, { id, login: "lab-peer", display: "Lab peer", body: "timechainb", bodyKind: "ooga", bodyName: "timechainb", zone: N.state.zone, poseZone: N.state.zone, x: -12, y: 0, z: -20, yaw: 0 });
+    B.advance(1, 1 / 30); const there = read();
+    N.remotes.delete(id); B.advance(0.2, 1 / 30); const gone = read();
+    return { before, there, gone }; })()`);
+  record("cleanroom airlock: another player on the lab floor is suited with their pet held up on the deck, and once they leave neither their suit nor their pet's hold is kept",
+    !peer.before.body && peer.there.body && peer.there.suited === peer.before.suited + 1 && peer.there.holds === peer.before.holds + 1 && !peer.gone.body && peer.gone.suited === peer.before.suited && peer.gone.holds === peer.before.holds, JSON.stringify(peer));
 } };
 const cleanroomSealed = { name: "cleanroom sealed", why: "rule: the lab floor is reached only through the gowning room: with the air shower shut nothing walks from the viewing deck to the floor, and with it open the floor opens", run: async (b) => {
   const r = await b.evaluate(`(() => { const CM = BL.cleanroomModels, G = CM.GATES, L = CM.LAYOUT;
