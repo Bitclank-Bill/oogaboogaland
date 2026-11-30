@@ -97,7 +97,8 @@
   const PART = {
     card: cached(() => merge(box({ w: 0.11, h: 0.004, d: 0.16, color: "#f4f4ee" }), turnedY(box({ w: 0.04, h: 0.008, d: 0.04, color: "#e0463c" }), Math.PI / 4))),
     roller: cached(() => moved(turnedZ(disc(0.028, 0.3, TONE.rubber, 8), Math.PI / 2), 0.15, 0, 0)),
-    coin: cached(() => merge(disc(0.07, 0.012, "#e8c15a", 14), moved(disc(0.045, 0.002, "#b98f2c", 10), 0, 0.012, 0))),
+    // (about its own middle, so turned over it lies where it lay: heads is the face with the boss, tails the plain one)
+    coin: cached(() => moved(merge(disc(0.07, 0.012, "#e8c15a", 14), moved(disc(0.045, 0.002, "#b98f2c", 10), 0, 0.012, 0)), 0, -0.006, 0)),
     cage: cached(() => merge(torus(0.2, 0.012, TONE.steel, 0, 16, 5), turnedX(torus(0.2, 0.012, TONE.steel, 0, 16, 5), Math.PI / 2), turnedZ(torus(0.2, 0.012, TONE.steel, 0, 16, 5), Math.PI / 2),
       ...[[0.08, -0.1, 0.04, INK.orange], [-0.07, -0.12, -0.05, INK.blue], [0.02, -0.14, -0.08, INK.green], [-0.03, -0.13, 0.08, INK.red], [0.1, -0.08, -0.06, INK.paper]].map(([x, y, z, color]) => moved(lathed([[0, -0.035], [0.03, -0.018], [0.035, 0], [0.03, 0.018], [0, 0.035]], 8, color), x, y, z)))),
     ball: cached(() => lathed([[0, -0.035], [0.03, -0.018], [0.035, 0], [0.03, 0.018], [0, 0.035]], 8, INK.orange, 0.5)),
@@ -189,7 +190,7 @@
     right.bev(0.34, 0.05, 0.34, TONE.graphite, -0.85, 0.93, 0, 0.02).box(0.3, 0.012, 0.3, "#27313b", -0.85, 0.98, 0);
     right.item("gear", { at: [-0.85, 1.0, 0.18], order: 3, use: "flip", say: ["FLIP", "flip the coin", "Coin flipper"], cue: "key", secs: 1.3, ramp: 0.62,
       read: "Flipped.",
-      parts: [{ g: PART.coin(), at: [-0.85, 0.995, 0], lift: 0.55, spin: ["x", 40] }] });
+      parts: [{ g: PART.coin(), at: [-0.85, 1.003, 0], lift: 0.55, flip: ["x", 5] }] });
     right.box(0.05, 0.32, 0.05, TONE.steel, 0.1, 0.97, 0).box(0.05, 0.32, 0.05, TONE.steel, 0.6, 0.97, 0).bev(0.62, 0.04, 0.3, TONE.graphite, 0.35, 0.93, 0, 0.01).bev(0.2, 0.05, 0.14, TONE.white, 0.35, 0.97, 0.2, 0.01);
     right.item("gear", { at: [0.35, 1.2, 0.2], order: 4, use: "crank", say: ["DRAW", "draw a numbered ball", "Number cage"], cue: "roll", mode: "step", count: 64, secs: 2.2,
       read: "Drawn.",
@@ -984,7 +985,7 @@
           if (S.deck >= 52) { S.shuffled = false; return `All 52 dealt: about ${S.cardBits.toFixed(1)} bits in all. Not quite 24 words: shuffle again and deal 6 more.`; }
           return `Card ${S.deck} of 52: ${b.toFixed(1)} bits, ${S.cardBits.toFixed(1)} in all. Each card is worth a little less than the last.`;
         }
-        if (item.name === "Coin flipper") { const f = rnd(2); S.flips++; S.heads += f; S.note = `flip ${S.flips}: a ${f}`; logged(`01 Number bases · ${S.flips} flips entered`); return `${f ? "Heads: a 1" : "Tails: a 0"}. ${S.flips} flip${S.flips === 1 ? "" : "s"}, ${S.heads} of them heads, ${S.flips} bit${S.flips === 1 ? "" : "s"}: 256 flips make 24 words.`; }
+        if (item.name === "Coin flipper") { const f = rnd(2); item.land(f ? 0 : 1); S.flips++; S.heads += f; S.note = `flip ${S.flips}: a ${f}`; logged(`01 Number bases · ${S.flips} flips entered`); return `${f ? "Heads: a 1" : "Tails: a 0"}. ${S.flips} flip${S.flips === 1 ? "" : "s"}, ${S.heads} of them heads, ${S.flips} bit${S.flips === 1 ? "" : "s"}: 256 flips make 24 words.`; }
         if (item.name === "Number cage") { const ball = rnd(64); S.draws++; S.note = `ball ${ball}`; logged(`01 Number bases · ${S.draws} base-64 digits`); return `Ball ${ball}, of 0 to 63: six bits, ${ball.toString(2).padStart(6, "0")}. ${S.draws} drawn, ${S.draws * 6} bits: 43 draws make 24 words, each ball put back first.`; }
         if (item.name === "Roll log") return S.note ? `Written down: ${S.note}. The page forgets at End Session; your paper does not.` : "Nothing to write yet: roll, deal, flip or draw first.";
         return null;
@@ -1809,7 +1810,10 @@
         // A station's own machine: its parts move as its spec says (`lift`, `slide` in the piece's own frame, `swing`
         // and `spin` about an axis, there only while it runs (`show`) or gone once it has (`hide`), late in the run
         // or early), once out and back, as a switch that stays where it is put (`toggle`), or a step at a time
-        // through `count` of them (`step`, a part with `index` standing turned to the step reached).
+        // through `count` of them (`step`, a part with `index` standing turned to the step reached). A part that
+        // must come to rest a set way up does not `spin` but `flip`: [axis, n] turns it over n whole times in a run
+        // and half a turn more or less, so it lands flat on the face the run was given (`item.land`: 0 as built,
+        // 1 turned over; a run nobody gave one lands on either).
         const cs = Math.cos(at.turn), sn = Math.sin(at.turn), mode = it.mode || "once", ramp = it.ramp || 0.35;
         const parts = it.parts.map((p) => { const n = node(p.g, p.at, p.turn || 0, p.tilt || 0); if (p.show) n.visible = false; return { p, n, x: n.position.x, y: n.position.y, z: n.position.z, rx: n.rotation.x, ry: n.rotation.y, rz: n.rotation.z }; });
         const lamp = it.led ? node(LED("off"), it.led) : it.lamp ? node(LAMP("off"), it.lamp) : null, lit = (on) => { if (lamp) lamp.geometry = (it.led ? LED : LAMP)(on ? it.tone || "green" : "off"); };
@@ -1826,11 +1830,14 @@
             }
             if (p.swing) q.n.rotation[p.swing[0]] = q["r" + p.swing[0]] + p.swing[1] * k;
             if (p.spin) q.n.rotation[p.spin[0]] += turn * p.spin[1];
+            if (p.flip) q.n.rotation[p.flip[0]] = q["r" + p.flip[0]] + Math.PI * (S.from + (2 * p.flip[1] + S.face - S.from) * done * done * (3 - 2 * done));
             if (p.show) q.n.visible = k > 0.02;
             if (p.hide) q.n.visible = k < 0.5;
           }
         };
-        S.n = 0; S.on = 0; S.e = 0; S.said = 0;
+        S.n = 0; S.on = 0; S.e = 0; S.said = 0; S.face = S.from = 0;
+        const flips = it.parts.some((p) => p.flip);
+        item.land = (face) => { S.face = face ? 1 : 0; };
         item.pick = lamp || (parts.find((q) => !q.p.show && !q.p.hide) || parts.find((q) => !q.p.show) || { n: null }).n; item.use = it.use || "note";
         // (a member of staff works it again and again while it stands at it, unless it is a switch)
         item.repeat = mode !== "toggle"; item.secs = it.secs || 1.6;
@@ -1844,6 +1851,7 @@
           if (!begin(it.secs || 1.6, it.cue || "tick", quiet)) return true;
           S.adv = mode === "step" && !quiet;
           if (S.adv) S.n = S.n % it.count + 1;
+          if (flips) { S.from = S.face; S.face = Math.random() < 0.5 ? 1 : 0; }
           lit(true); says(quiet);
           return true;
         };
@@ -1861,7 +1869,7 @@
           if (it.mist && Math.random() < dt * 10) mist(it.mist, 1, it.mistV || 0.3, 0.25);
           if (S.t >= S.for) { S.t = -1; pose(0, 0); lit(false); }
         });
-        ends(() => { S.n = S.on = S.e = S.said = 0; S.adv = false; pose(0, 0); lit(false); });
+        ends(() => { S.n = S.on = S.e = S.said = S.face = S.from = 0; S.adv = false; pose(0, 0); lit(false); });
       } else if (it.kind === "tank") {
         // A hand wheel on the tank's front: a turn of it fills the tank or draws it down, and the sight glass follows.
         const wheel = node(WHEELV(), it.wheel), level = node(LEVEL(), it.level);

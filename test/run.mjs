@@ -37276,6 +37276,11 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     for (let k = 0; k < 12 && S.state().seed.stage !== 4; k++) { seedCon.press(); S.update(0.2); }
     seedCon.press(); S.update(0.3); seedCon.press(); S.update(3);
     pieces.safe = { stage: S.state().seed.stage, open: safe.step() };
+    // The coin flipper: six flips by the visitor and one by a member of staff, each played through a frame at a time.
+    const coin = named("entropy", "Coin flipper"), flips = [], play = () => { for (let i = 0; i < 60; i++) S.update(1 / 30); }; play(); const lay = coin.pick.position.y;
+    for (let k = 0; k < 6; k++) { coin.press(); const said = toast(); play(); flips.push({ says: /^Heads/.test(said) ? "heads" : /^Tails/.test(said) ? "tails" : said.slice(0, 24), up: +Math.cos(coin.pick.rotation.x).toFixed(3), off: +(coin.pick.position.y - lay).toFixed(4) }); }
+    coin.press(true); play();
+    pieces.coin = { flips, staff: +Math.cos(coin.pick.rotation.x).toFixed(3) };
     for (const g of staff) g.dur = 0;
     return { stand, acts, used, picked, deriving, one, grounded, lessons, more, logged, wiping, ended, after, furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id), heard, pieces }; })()`);
   const sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -37301,9 +37306,10 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
   record("cleanroom stations: every other piece of equipment can be worked: each has somewhere to stand, Space at a tank turns its valve, Space anywhere else in the Key Station's lines derives the next script type, and a stool seats the Ooga until Space stands it up",
     p.n >= 150 && p.own >= 100 && p.lost === 0 && p.bays === r.bays.length && p.kinds >= 18 && p.tank.act === "VALVE" && !p.tank.before && p.tank.busy && p.tank.valve === 1 && !!p.open && p.open.act === "DERIVE" && p.open.from === 84 && p.open.to === 86
     && p.stool.act === "SIT" && p.stool.sat && p.stool.up === "STAND" && p.stool.stood, JSON.stringify(p));
-  record("cleanroom stations: a station's pieces answer to its own state: an unshuffled deck is not dealt and says why, a shuffled one deals a card worth log2 of 52 bits, the application's selector changes which child is derived, a vial a member of staff has lifted goes back on the line when DERIVE takes it over, and the backup safe stays shut when CLEAR follows BACK UP before it has opened",
+  record("cleanroom stations: a station's pieces answer to its own state: an unshuffled deck is not dealt and says why, a shuffled one deals a card worth log2 of 52 bits, the application's selector changes which child is derived, a vial a member of staff has lifted goes back on the line when DERIVE takes it over, the backup safe stays shut when CLEAR follows BACK UP before it has opened, and the coin flipper's coin lands flat on its tray on the face its reading names, a member of staff's flip flat too",
     p.deck.refused === 0 && /Shuffle first/.test(p.deck.why) && p.deck.dealt.cards === 1 && p.deck.dealt.shuffled === true && Math.abs(p.deck.dealt.bits - Math.log2(52)) < 1e-9 && p.app === 1
-    && p.vial.up === 1 && p.vial.after === 0 && p.safe.stage === 0 && !p.safe.open, JSON.stringify({ deck: p.deck, app: p.app, vial: p.vial, safe: p.safe }));
+    && p.vial.up === 1 && p.vial.after === 0 && p.safe.stage === 0 && !p.safe.open
+    && p.coin.flips.length === 6 && p.coin.flips.every((f) => f.off === 0 && (f.says === "heads" ? f.up > 0.999 : f.says === "tails" && f.up < -0.999)) && Math.abs(p.coin.staff) > 0.999, JSON.stringify({ deck: p.deck, app: p.app, vial: p.vial, safe: p.safe, coin: p.coin }));
 } };
 const cleanroomStaff = { name: "cleanroom staff", why: "rule: the lab's staff work their bays' equipment in the suit: each walks to a piece, stands where it is worked from and works it, never through equipment or out of its bay, and the visitor's Ooga walks through them", run: async (b) => {
   const r = await b.evaluate(`(() => { const B = __ooga, C = B.cleanroom, S = C.stations, CM = BL.cleanroomModels, list = C.staff.list, out = { n: list.length, strayed: 0, inside: 0, off: 0, far: 0 };
