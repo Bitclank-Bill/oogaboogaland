@@ -420,8 +420,11 @@ test("a page's messages are read strictly and spend the POKER bucket", () => {
   assert.equal(poker.parse(null), false);
   assert.equal(poker.parse({ t: 1 }), false);
   assert.equal(poker.parse({ t: "dance" }), null);
-  assert.deepEqual(poker.parse({ t: "sit", seat: 4 }), { t: "sit", seat: 4 });
-  assert.deepEqual(poker.parse({ t: "sit", seat: 99 }), { t: "sit", seat: -1 });
+  assert.deepEqual(poker.parse({ t: "sit", seat: 4 }), { t: "sit", seat: 4, plan: "post" });
+  assert.deepEqual(poker.parse({ t: "sit", seat: 99, plan: "wait" }), { t: "sit", seat: -1, plan: "wait" });
+  assert.deepEqual(poker.parse({ t: "sit", plan: "later" }), { t: "sit", seat: -1, plan: "post" });
+  assert.deepEqual(poker.parse({ t: "plan", plan: "wait" }), { t: "plan", plan: "wait" });
+  assert.equal(poker.parse({ t: "plan", plan: "later" }), null);
   assert.equal(poker.parse({ t: "act", a: "shove", h: 1 }), null);
   assert.equal(poker.parse({ t: "act", a: "raise", h: 1, v: 2 }), null, "a raise names its amount");
   assert.equal(poker.parse({ t: "act", a: "fold", h: 1 }), null, "an act names the version it was chosen at");
@@ -933,4 +936,43 @@ test("a table the page does not follow shows its bets and pot from the summary",
   const seats = (await h.host.summary(TABLE)).seats;
   const bets = seats.reduce((n, x) => n + (x ? x.totalBet : 0), 0);
   assert.equal(bets, mid.game.pot, "the summary's bets add up to the pot");
+});
+
+test("a newcomer at a hosted table that is dealing waits for the big blind when they ask to, and can change their mind", async () => {
+  const h = harness();
+  const a = (await h.player(1)).ws, b = (await h.player(2)).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  const playing = playUntil(h, a, (s) => s.game.hand >= 1 && s.game.phase !== "waiting");
+  assert.ok(playing, "a hand under way");
+  await h.send(b, { t: "sit", seat: 1, plan: "wait" });
+  assert.ok(playUntil(h, a, (s) => s.game.hand > playing.game.hand), "the next hand comes");
+  const g = last(b).game, seat = g.seats[1];
+  assert.ok(seat, "seated at the next hand");
+  assert.ok(seat.state === "waitBB" && !seat.inHand || g.bigBlind === 1, "waiting for the big blind, not dealt in, unless it is the big blind");
+  if (seat.state === "waitBB") {
+    await h.send(b, { t: "plan", plan: "post" });
+    assert.equal(last(b).game.seats[1].state, "postBB", "a change of mind reaches the host");
+  }
+  assert.equal(await h.send(b, { t: "plan", plan: "maybe" }), undefined);
+});
+
+test("a hosted table's page draws the server's clock, never the rules' own, and sends post or wait to the host", async () => {
+  const sent = [];
+  let state = null;
+  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: null } },
+    gameNet: { open: (kind, venue, opts) => { state = opts.state; return { id: 1, state: "live", send: (m) => { sent.push(m); return true; }, close() {} }; } } } };
+  runInNewContext(readFileSync(new URL("../../src/js/poker-live.js", import.meta.url), "utf8"), {
+    window, URLSearchParams, setInterval, clearInterval, location: { search: "?pokerHosted=1" },
+    fetch: async () => ({ ok: true, json: async () => ({ venues: {} }) }),
+  });
+  const live = window.BL.pokerLive.create(() => {}, () => {});
+  try {
+    await live.connect(0);
+    const game = { ...RULES.create().snapshot(), table: 0, clock: { seat: 0, actEnd: 15, bankEnd: 45, bankLeft: 30 } };
+    state({ s: { v: 1, table: 0, game, you: null } });
+    assert.equal(live.tables[0].snapshot().clock, null, "the rules' clock, which the host never ticks, is left out");
+    assert.equal(live.plans, true);
+    live.action("seat", { seat: 2, plan: "wait" }); live.action("join", { plan: "post" }); live.action("wait");
+    assert.equal(JSON.stringify(sent.slice(-3)), JSON.stringify([{ t: "sit", seat: 2, plan: "wait" }, { t: "sit", plan: "post" }, { t: "plan", plan: "wait" }]));
+  } finally { live.dispose(); }
 });

@@ -1238,6 +1238,7 @@
       if (name === "post" || name === "wait") {
         rememberPlan(name);
         if (!session.live && seatTable >= 0) { table.choose(HERO, name); refresh(); }
+        else if (session.live && session.live.plans) { try { session.live.action(name); } catch (e) { panel.notice(e.message); } }
         return;
       }
       if (name === "back") { if (!session.live && seatTable >= 0) { table.back(HERO); refresh(); } return; }
@@ -1254,7 +1255,7 @@
         if (name === "exit") { leaveFloor(); return; }
         if (name === "verify" || name === "export" || name === "verify-file") { session.live.action(name === "verify-file" ? "verify" : name, name === "verify-file" ? value : null); return; }
         const nickname = document.querySelector('[data-poker="nickname"]').value.trim() || "Ooga";
-        session.live.action(name, name === "seat" ? { name: nickname, seat: value, style: panel.chipStyle } : name === "join" ? { name: nickname, style: panel.chipStyle } : value, expectedVersion); return;
+        session.live.action(name, name === "seat" ? { name: nickname, seat: value, style: panel.chipStyle, plan: seatPlan() } : name === "join" ? { name: nickname, style: panel.chipStyle, plan: seatPlan() } : value, expectedVersion); return;
       }
       if (name === "fold" || name === "call" || name === "raise") {
         if (session.paused || pendingStand) throw new Error("Resume your game before acting");
