@@ -879,12 +879,12 @@ Computer opponents and live players' stand-ins do not emote. On a practice table
 the visitor's emote shows at their own seat on their own page only, since that
 table exists only there.
 
-The button shows only while the page has a live room connection that takes
-reactions and the visitor is driving an Ooga, which is when the room would
-accept one; with no backend, or signed out, it never appears, and if the
-connection drops it goes, taking an open menu with it. When the room refuses a
-send (the page's own limit, or the connection just dropped) the button reads
-"Not sent" until the menu next opens. The menu closes on a choice, on a press
+The button shows whenever the visitor is driving an Ooga. With a live room
+connection that takes reactions the emote goes to the room; with none (no
+backend, signed out, or the connection dropped) it plays at the visitor's own
+seat on this page alone, as a practice table's does. When the room refuses a
+send (the page's own limit) the button reads "Not sent" until the menu next
+opens. The menu closes on a choice, on a press
 outside it, when the table view closes, and on Escape; Escape closes the menu
 first and leaves the table view only on the next press.
 

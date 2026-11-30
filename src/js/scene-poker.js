@@ -65,7 +65,15 @@
     // A gesture cut short by a newer one is settled first, so a bowed head or a turned arm the new one never writes is not left so.
     if (e && e.gesture) { if (gestureKind[k]) settleAt(k); gestureKind[k] = e.gesture; gestureT[k] = 0; }
   };
-  const emote = id => { const e = BL.pokerEmotes.EMOTES.find(x => x.id === id); return !!e && BL.net.sendReaction(e.emoji); };
+  // An emote goes to the room where it relays them, and comes back here as the page's own (id 0); with no live room
+  // (signed out, a practice table, no backend) it plays at the visitor's own chair on this page alone.
+  const roomEmotes = () => !!BL.net.state.reactions && BL.net.state.room === "live";
+  const emote = id => {
+    const e = BL.pokerEmotes.EMOTES.find(x => x.id === id);
+    if (!e) return false;
+    if (roomEmotes()) return BL.net.sendReaction(e.emoji);
+    onReaction(0, e.emoji); return true;
+  };
   // Tells and fidgets (poker-tells.js), made in `enter`: one tell state a chair, and one public view a table, refreshed
   // in `syncTable` and the only thing the tells are ever handed (never a snapshot, a seat or a card); whether a table's
   // view changed since it was last stepped; whether the tells run (not while a live table is down); the visitor's
@@ -2122,7 +2130,7 @@
       const k = selected * 9 + i, want = emoteTime[k] > 0 && snapshots[selected]?.seats[i] ? k : -1, count = want < 0 ? 0 : emoteCount[k];
       if (want !== shownChair[i] || count !== shownCount[i]) { shownChair[i] = want; shownCount[i] = count; panel.showEmote(i, want < 0 ? "" : emoteEmoji[k]); }
     }
-    panel.setEmoteAvailable(BL.net.state.reactions && BL.net.state.room === "live" && !!people.player);
+    panel.setEmoteAvailable(!!people.player);
     const atScope = !!drivenHere && nearScope();
     if (atScope && !byScope && !telescope.active) hud.toast("Telescope · tap the brass tube or use Act to look through it.");
     byScope = atScope;
