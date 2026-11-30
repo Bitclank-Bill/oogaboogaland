@@ -157,7 +157,7 @@
         if (bead) bead.position.y = f.root.position.y + f.root.scale.y * BROW * f.traits.height + 0.02;
       } else view.setBeads(j, 0);
       const actor = view.actors[j];
-      if (actor) { T.pose(actor, tells, k, lookFor(k)); const e = T.peekLift(tells, k); if (e > 0) reachPair(actor, i, j, e); }
+      if (actor) { T.pose(actor, tells, k, lookFor(k)); const e = T.peekLift(tells, k); if (e > 0) reachPair(actor, i, j, e, true); }
     }
     placeProps(i);
   };
@@ -847,13 +847,14 @@
   // felt just behind the bent half, so the hands hold the pair down and screen it from the table without covering the
   // faces from their own player. Found in the figure's own frame from where it sits: REACH_BACK toward it from the
   // pair's middle (less than 0 is toward the table's), the fists' middles REACH_UP of its height over the felt and
-  // REACH_SIDE of it outside the pair's edges.
+  // REACH_SIDE of it outside the pair's edges. A computer opponent's or stand-in's figure hangs under its table's own
+  // node, its place the table's (`atTable`); the visitor's and a signed-in player's stand in the room.
   const REACH_BACK = -0.03, REACH_UP = 0.075, REACH_SIDE = 0.12;
   const PEEK_AHEAD = 0.28, PEEK_EYE = 0.4, PEEK_AIM = 0.13, PEEK_AT = 0.07;
-  const reachPair = (cave, i, j, e) => {
+  const reachPair = (cave, i, j, e, atTable = false) => {
     const T = BL.pokerModels.TABLES[i], z = BL.pokerModels.ZONES.seats[j].cards, r = cave.root, h = cave.traits.height;
     const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), k = r.scale.y || 1;
-    const x = T.x + z.x - Math.sin(z.yaw) * REACH_BACK - r.position.x, wz = T.z + z.z - Math.cos(z.yaw) * REACH_BACK - r.position.z;
+    const x = (atTable ? 0 : T.x) + z.x - Math.sin(z.yaw) * REACH_BACK - r.position.x, wz = (atTable ? 0 : T.z) + z.z - Math.cos(z.yaw) * REACH_BACK - r.position.z;
     BL.pokerTells.peek(cave, e, (x * c - wz * sn) / k, (BL.pokerModels.FELT_Y + REACH_UP * h - r.position.y) / k, (x * sn + wz * c) / k, (z.hw + REACH_SIDE * h) / k);
   };
   // A table leaving the view's reach: its figures sit plainly, its beads and props go, its tells' state runs on.
@@ -1075,7 +1076,8 @@
     snapshots[i] = s; view.version = t.version;
     // What the presented hand keeps from before its result (`presented`): the log as it stood while the hand was open
     // (the log is a rolling dozen lines, so its length would not do), and who sat where as the result came in, since on
-    // a hosted table a chair can change hands while the dealer still presents it.
+    // a hosted table a chair can change hands while the dealer still presents it. There every other player's id is
+    // its chair's, so a newcomer is told from the winner by not being in the hand.
     if (!s.result) histWas[i] = s.history;
     else if (!was || !was.result || was.hand !== s.hand) resultIds[i] = s.seats.map(p => p ? p.id : null);
     // How long what this table shows has still to play (`end`, for the hand and as far into its sequence as was last
@@ -1205,7 +1207,7 @@
     if (stagedKey[i] !== key) {
       stagedKey[i] = key;
       staged[i] = { ...s, phase: STREET[n], board: s.board.slice(0, n), result: null, turn: -1, legal: null, clock: null, pot: s.lastPot, history: histWas[i] || [],
-        seats: s.seats.map((p, j) => p && { ...p, stack: p.stack - (resultIds[i] && resultIds[i][j] === p.id ? s.result.awards[j] || 0 : 0), cards: p.id === HERO ? p.cards : p.cards.map(() => null) }) };
+        seats: s.seats.map((p, j) => p && { ...p, stack: p.stack - (p.inHand && resultIds[i] && resultIds[i][j] === p.id ? s.result.awards[j] || 0 : 0), cards: p.id === HERO ? p.cards : p.cards.map(() => null) }) };
     }
     return staged[i];
   };
