@@ -21290,6 +21290,107 @@ if (!ONLY || onlyMatches(signedInArrival.name)) tasks.push({ name: "hub signed-i
       [[signedInRouted.name, signedInRouted.run]], { initScript: `(${signedInArrivalWire.toString()})("sleeping", false)` });
   } finally { await new Promise(resolve => server.close(resolve)); }
 } });
+// The dressed HQ room (#801, basement room 6, door 3D3C7381): readied as its visitor nears it, drawn, moved and
+// watched only while in view, over the room's own unchanged bed, collision and sleep routes. `__den` reads the page:
+// `stand(x, z, inward)` puts portlandhodl at (x, z) in the room's frame (z toward its window) facing in or out.
+const DEN_PAGE = `(() => {
+  const B = __ooga, H = B.headquarters, site = H.denSite, room = site.room, yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
+  const at = (x, z) => ({ x: room.x + c * x + s * z, z: room.z - s * x + c * z });
+  window.__den = {
+    state: () => { const d = site.den; return { phase: site.ready.phase, near: site.near, built: !!d, shown: !!d && d.shown, visible: !!d && d.group.visible, watching: !!BL.headquartersDen && BL.headquartersDen.watching, fan: d ? d.fan.rotation.x : 0, block: !!d && d.found.visible, idle: !!d && d.screen.visible, words: d ? d.found.geometry.words : "", loaded: !!BL.headquartersDen }; },
+    // The pilot's \`yaw\` here looks out of the room; half a turn more looks in.
+    stand: (x, z, inward) => { const a = B.cavemen.get("portlandhodl"), p = at(x, z); if (B.crew.player !== a) B.pilot.possess(a); B.pilot.navigate({ position: { x: p.x, y: room.floor, z: p.z }, yaw: inward ? yaw + Math.PI : yaw, pitch: 0.25, dist: 4 }); B.advance(0.1, 1 / 60); },
+    where: () => { const p = B.pilot.player.root.position, dx = p.x - room.x, dz = p.z - room.z; return { x: c * dx - s * dz, z: s * dx + c * dz, feet: p.y - B.pilot.player.baseY - room.floor }; },
+    // Everything the room is that a body meets: its bed, collision and support across its floor, corridor and door,
+    // and the crew's route to its bed and back out.
+    structure: () => {
+      const bed = H.mattresses.find((m) => m.basement === !!room.basement && m.roomIndex === room.index), S = H.solids, cells = [];
+      for (let z = -10; z <= 2.5; z += 0.5) for (let x = -3; x <= 3; x += 0.5) {
+        const p = at(x, z), q = at(x + 0.5, z + 0.5);
+        cells.push(+S.props.segmentClear(p.x, room.floor + 0.05, p.z, q.x, room.floor + 0.05, q.z, 0.3, 1.5), S.props.supportAt(p.x, p.z, room.floor + 1), +B.island.clearAt(p.x, room.floor + 0.3, p.z, 0.3, 1.2), B.island.supportAt(p.x, p.z, room.floor + 1, 0.3));
+      }
+      const ramp = B.island.headquarters.ramps[0], apron = B.island.mouths.find((m) => m.id === ramp.id).apron;
+      const to = H.sleepNavigation.route(apron.x, 0, apron.z, bed, true, apron.x, apron.z), back = H.sleepNavigation.route(bed.walkAt.x, room.floor, bed.walkAt.z, bed, false, apron.x, apron.z);
+      return { bed: [bed.x, bed.y, bed.z, bed.walkAt.x, bed.walkAt.z, ...bed.collisionBoxes], cells: cells.join(","), to: JSON.stringify(to), back: JSON.stringify(back), solids: S.props.stats.nodes };
+    }
+  };
+})()`;
+// From the basement's middle, 16 m out before the room's corridor and looking away, as a visitor coming down: near
+// enough to ready it, too far round to see into it.
+const DEN_AWAY = [0, -16];
+const hubDenReady = { name: "hq den readied on approach", why: "rule: the dressed room is readied in slices as its visitor nears it, so walking in builds nothing, and the bed, collision and crew routes it stands over do not change", run: async (b) => {
+  await b.evaluate(DEN_PAGE);
+  const before = await b.evaluate(`({ state: __den.state(), structure: __den.structure() })`);
+  // An Ooga walking at 7.75 m/s from DEN_NEAR (30 m) reaches the room's curtain (3.9 m from its middle) in 200 frames at
+  // 60 fps, building only DEN_SLICE ms a frame on the way: the room must be up and uploaded by then.
+  // On a hosted page its code is fetched first, while the visitor is still out here.
+  await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
+  for (let i = 0; i < 200 && !(await b.evaluate(`BL.deferred.present("hq-den")`)); i++) { await b.evaluate(`__ooga.advance(0.02, 1 / 60)`); await b.sleep(25); }
+  const readied = await b.evaluate(`(() => { let frames = 0; while (!__ooga.headquarters.denSite.den && frames < 600) { __ooga.advance(1 / 60, 1 / 60); frames++; }
+    const d = __ooga.headquarters.denSite.den, records = new Set(__ooga.renderer.geometryRecords()), meshes = []; const stack = d ? [d.group] : [];
+    while (stack.length) { const n = stack.pop(); if (n.geometry) meshes.push(n.geometry); stack.push(...n.children); }
+    return { frames, state: __den.state(), meshes: meshes.length, uploaded: meshes.filter((g) => records.has(g)).length }; })()`);
+  const after = await b.evaluate(`__den.structure()`);
+  record("hq den: away from the room nothing of it is built; down in the HQ near it the room is built and uploaded, still hidden, in slices before a walking visitor could reach its door", !before.state.built && before.state.phase === "idle" && !before.state.near
+    && readied.state.built && readied.state.phase === "ready" && !readied.state.shown && !readied.state.visible && readied.frames <= 200 && readied.meshes > 20 && readied.uploaded === readied.meshes, JSON.stringify({ before: before.state, readied }));
+  record("hq den: the dressed room keeps the plain room's bed slot, collision and support across its floor, corridor and door, solid count and the crew's sleep routes to and from its bed", before.structure.bed.join() === after.bed.join() && before.structure.cells === after.cells && before.structure.to === after.to && before.structure.back === after.back && before.structure.solids === after.solids && before.structure.to !== "null",
+    JSON.stringify({ bed: [before.structure.bed, after.bed], solids: [before.structure.solids, after.solids], routes: [before.structure.to.length, after.to.length] }));
+} };
+const hubDenView = { name: "hq den in view only", why: "rule: proximity alone keeps no hidden work running: the room is drawn, animated and its live board watched only while it is in view", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const look = () => { const f = __den.state().fan; __ooga.advance(1, 1 / 60); const s = __den.state(); return { ...s, moved: s.fan !== f }; };
+    __den.stand(${DEN_AWAY}, false); const away = look();
+    // Far enough down the corridor that the view behind the Ooga stays out past the curtain.
+    __den.stand(0, -8.5, false); const corridorOut = look();
+    __den.stand(0, 0.5, true); const inside = look();
+    __den.stand(0, -6, true); const corridorIn = look();
+    __den.stand(${DEN_AWAY}, false); const left = look();
+    return { away, corridorOut, inside, corridorIn, left };
+  })()`);
+  const idle = (s) => s.built && !s.shown && !s.visible && !s.watching && !s.moved, live = (s) => s.shown && s.visible && s.watching && s.moved;
+  record("hq den: near but out of view (before the corridor or in it looking out) the room is not drawn, moves nothing and watches no board; in it, or looking in down its corridor, it is drawn, moves and watches; leaving stops it again",
+    idle(r.away) && idle(r.corridorOut) && live(r.inside) && live(r.corridorIn) && idle(r.left), JSON.stringify(r));
+} };
+const hubDenBlock = { name: "hq den new block", why: "rule: the decorative miner names a block the network found as NEW BLOCK, never as one it found itself, from the island's own block event", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    __den.stand(0, 0.5, true); __ooga.advance(0.2, 1 / 60); const quiet = __den.state();
+    BL.mempool.emit({ type: "block", height: 900801 }); __ooga.advance(0.2, 1 / 60); const block = __den.state();
+    __ooga.advance(10.5, 1 / 30); const after = __den.state();
+    return { quiet, block, after, idleWords: BL.headquartersDen.SCREEN.idle };
+  })()`);
+  record("hq den: a block on the island's feed turns the miner's screen from its hash rate to NEW BLOCK for ten seconds, then back",
+    r.quiet.idle && !r.quiet.block && r.block.block && !r.block.idle && r.block.words === "NEW BLOCK" && r.after.idle && !r.after.block, JSON.stringify(r));
+} };
+// The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
+const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
+  for (const step of [hubDenReady, hubDenView, hubDenBlock, trip("hub")]) await step.run(b);
+  record("hub hosted den room: the room's code is fetched once, as it was neared", site.fetched.filter(chunkOf("hq-den")).length === 1, JSON.stringify(site.fetched));
+} };
+// The dressed room's code refused from the first request, as offline or mid-deploy.
+const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den-", why: "rule: the island's first load carries none of the dressed room, nearing it asks for its code before the visitor arrives, and a refused download leaves the plain room walkable until walking in asks again and dresses it", run: async (b, site) => {
+  await b.evaluate(DEN_PAGE);
+  const asked = () => site.fetched.filter(chunkOf("hq-den")).length;
+  const cold = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
+  // Nearing only prefetches: a refusal backs it off, so two more seconds near the room ask nothing more.
+  for (let i = 0; i < 100 && !asked(); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
+  for (let i = 0; i < 40; i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
+  const refused = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  // The plain room is walked into from its corridor as ever.
+  await b.evaluate(`__den.stand(0, -6, true)`);
+  await walkToward(b, ...await b.evaluate(`(() => { const r = __ooga.headquarters.denSite.room; return [Math.sin(r.angle), -Math.cos(r.angle)]; })()`), 1.2);
+  const walked = { ...await b.evaluate(`({ ...__den.where(), ...__den.state() })`), asked: asked() };
+  site.refused.length = 0;
+  dropRefusals(b);
+  await b.evaluate(`__den.stand(0, -12, true)`);
+  await b.evaluate(`__den.stand(0, 0.5, true)`);
+  for (let i = 0; i < 200 && !(await b.evaluate(`__den.state().shown`)); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(25); }
+  const dressed = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  record("hub hosted: the first load fetches nothing of the dressed room, nearing it asks once before arrival, a refusal leaves the plain room walkable, asking again only once each time the visitor walks in, and once it answers the room is dressed",
+    !cold.loaded && !cold.built && cold.asked === 0 && refused.asked === 1 && refused.phase === "idle" && !refused.built
+      && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
+    JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
+} };
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
@@ -21416,9 +21517,9 @@ const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: 
       && payment.text === "Your on-chain tip confirmed · 1,000 sats" && payment.shown && payment.separate && heads >= 1 && heads <= 2 && probes >= 1,
     JSON.stringify({ offered, toast, payment, heads, probes, fetched: site.fetched }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
-  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}`, scene: id, perf: false, run: async () => {
+  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
     const site = await hostedSite();
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
@@ -36895,7 +36996,7 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
 // of scene time, inside which a bot is made to act through its table. `calm` (the reduced-motion stand-in) is on for the
 // event checks, so no fidget turns a limb under them; a fold under it is the reduced-motion check's "a fold still tosses".
 // The selected table, the pause and the placard the floor step leaves open for the round trip are put back after.
-const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure shows the hand's tells from public table state, a chosen emote wins over them, nothing is left turned, and a practice bot facing a big bet holds a second", run: async b => {
+const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure shows the hand's tells from public table state, a chosen emote wins over them, nothing is left turned, and a practice bot takes its time to decide, longer facing a big bet, always inside its clock", run: async b => {
   const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, T = BL.pokerTells, TELL = T.TELL;
     const sync = () => { P.action("pause"); P.action("pause"); };
     const look = c => { const p = c.parts; return { rx: p.armR.rotation.x, ry: p.armR.rotation.y, lx: p.armL.rotation.x, ly: p.armL.rotation.y, hx: p.head.rotation.x, hy: p.head.rotation.y }; };
@@ -36927,23 +37028,27 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         if (P.session.paused) P.action("pause");
         P.calm = true;
         P.select(I); P.action("auto", false); P.action("bots"); P.action("bots"); P.action("start"); sync();
-        // The fold: the folder's arms move and the tossed pair leaves its card backs, every other figure as it was; done by 0.75 s.
+        // The fold, once the hole cards have landed: the folder's arms move and its own two cards (the dealer's pool,
+        // poker-deal.js) leave its seat for the burn pile, no other seat's with them and no tossed copy shown, every other
+        // figure as it was; done by 0.75 s.
+        for (let g = 0; g < 600 && view.deal.dealing; g++) B.advance(1 / 30, 1 / 30);
         const base = view.actors.map(a => a && JSON.stringify(look(a)));
         const j1 = turn();
         t.act(t.snapshot().seats[j1].id, "fold"); sync(); B.advance(0.1, 1 / 30);
-        const foldMid = { kind: P.tells.kind[I * 9 + j1], arms: look(actor(j1)), toss: !!view.toss && view.toss.visible, from: view.toss ? nearest(view.toss, view.backs) : -1,
+        const foldMid = { kind: P.tells.kind[I * 9 + j1], arms: look(actor(j1)), from: view.deal.foldSeat, cards: view.deal.foldCards, left: view.backs[j1].visible, toss: !!view.toss && view.toss.visible,
           others: view.actors.every((a, j) => !a || j === j1 || JSON.stringify(look(a)) === base[j]) };
         B.advance(0.65, 1 / 30);
-        const foldEnd = { arms: look(actor(j1)), toss: !!view.toss && view.toss.visible };
-        out.fold = { j1, foldMid, foldEnd, ok: foldMid.kind === TELL.TOSS && !sitting(foldMid.arms) && foldMid.toss && foldMid.from === j1 && foldMid.others && sitting(foldEnd.arms) && !foldEnd.toss };
-        // The all in: both arms sweep and the stack leaves its chip pile; done by 1.1 s (the beat restarted at 0.6 s).
+        const foldEnd = { arms: look(actor(j1)), flying: view.deal.foldCards, left: view.backs[j1].visible, toss: !!view.toss && view.toss.visible };
+        out.fold = { j1, foldMid, foldEnd, ok: foldMid.kind === TELL.TOSS && !sitting(foldMid.arms) && foldMid.from === j1 && foldMid.cards === 2 && !foldMid.left && !foldMid.toss && foldMid.others
+          && sitting(foldEnd.arms) && foldEnd.flying === 0 && !foldEnd.left && !foldEnd.toss };
+        // The all in: both arms sweep, with no chips but the table's own; done by 1.1 s (the beat restarted at 0.6 s).
         sync();
         const j2 = turn(), id2 = t.snapshot().seats[j2].id;
         t.act(id2, "raise", t.snapshot(id2).legal.max); sync(); B.advance(0.1, 1 / 30);
-        const pushMid = { action: t.snapshot().seats[j2].lastAction, kind: P.tells.kind[I * 9 + j2], arms: look(actor(j2)), push: !!view.push && view.push.visible, from: view.push ? nearest(view.push, view.chips) : -1 };
+        const pushMid = { action: t.snapshot().seats[j2].lastAction, kind: P.tells.kind[I * 9 + j2], arms: look(actor(j2)), extra: !!view.push || typeof view.placePush === "function" };
         B.advance(0.5, 1 / 30); sync(); B.advance(0.5, 1 / 30);
-        const pushEnd = { arms: look(actor(j2)), push: !!view.push && view.push.visible };
-        out.push = { j2, pushMid, pushEnd, ok: pushMid.action === "All in" && pushMid.kind === TELL.PUSH && !sitting(pushMid.arms) && pushMid.push && pushMid.from === j2 && sitting(pushEnd.arms) && !pushEnd.push };
+        const pushEnd = { arms: look(actor(j2)) };
+        out.push = { j2, pushMid, pushEnd, ok: pushMid.action === "All in" && pushMid.kind === TELL.PUSH && !sitting(pushMid.arms) && !pushMid.extra && sitting(pushEnd.arms) };
         // The result: the next bot calls the all in (equal stacks, so one of the two busts), the rest fold, and the hand
         // runs out. A split pot busts nobody: deal again with an all in and try once more, at most four hands.
         let hand = null;
@@ -36978,7 +37083,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
       return out;
     })()`);
-    record("rule: a bot's fold moves its arms and tosses its cards from its own seat alone, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
+    record("rule: a bot's fold moves its arms and sends its own two cards from its seat alone to the burn pile, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
     record("rule: a bot's all in sweeps its arms and pushes a stack from its own chip pile, and it settles to sitting", events.push.ok, JSON.stringify(events.push));
     record("rule: a hand's winner cheers and the seat it busts slumps, each once for the one result, each ending seated plainly", events.result.ok, JSON.stringify(events.result));
     // The visitor: sweat on turn, the bot hold measured on the scene's clock, an emote over a running tell, and standing
@@ -36989,20 +37094,20 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       const mine = () => t.snapshot("local-player").legal, heroSeat = () => t.snapshot().seats.findIndex(p => p?.id === "local-player");
       const deal = () => { for (const p of t.snapshot().seats) if (p?.bot && p.stack === 0) t.refill(p.id); P.action("refill"); P.action("start"); };
       // Until the visitor's turn, dealing the next hand by hand when one ends first.
-      const toMyTurn = () => { for (let g = 0; g < 600; g++) { if (mine()) return true; if (!t.playing) deal(); B.advance(0.1, 1 / 30); } return false; };
+      const toMyTurn = () => { for (let g = 0; g < 1500; g++) { if (mine()) return true; if (!t.playing) deal(); B.advance(0.1, 1 / 30); } return false; };
       const bead = j => view.beads[j];
       try {
         P.calm = true;
         P.select(I); P.action("join"); P.action("auto", false); P.action("bots"); P.action("start");
         const seat = heroSeat(), k = I * 9 + seat;
         // An action by the visitor through the panel: the hold the next seat's bot would take (from the public view the
-        // tells hold), whether that seat is a bot, the sweat a frame later, and the scene time until the table changes.
+        // tells hold), whether that seat is a bot (free to act: one waits while the dealer deals a street), the sweat a frame later, and the scene time until the table changes.
         const act = (name, value) => {
           P.action(name, value);
-          const s = t.snapshot(), next = s.turn >= 0 ? s.seats[s.turn] : null, r = { hold: T.botHold(P.tellViews[I]), bot: !!next && next.bot }, after = t.version;
+          const s = t.snapshot(), next = s.turn >= 0 ? s.seats[s.turn] : null, r = { hold: T.botHold(P.tellViews[I]), bot: !!next && next.bot && !view.deal.dealing }, after = t.version;
           let gap = 1 / 60; B.advance(1 / 60, 1 / 60);
           r.sweat = P.tells.sweat[k]; r.shown = !!bead(seat) && bead(seat).visible;
-          while (t.version === after && gap < 4) { B.advance(1 / 60, 1 / 60); gap += 1 / 60; }
+          while (t.version === after && gap < 20) { B.advance(1 / 30, 1 / 30); gap += 1 / 30; }
           r.gap = gap; return r;
         };
         // Sweat: one bead from 5 s on turn and two from 10 s, at the Ooga's brow; gone the frame after it acts.
@@ -37023,8 +37128,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           const back = { level: P.tells.sweat[k], turnFor: P.tells.turnFor[k], shown: !!bead(seat) && bead(seat).visible, seated: document.body.hasAttribute("data-poker-seated") };
           out.walked = { away, back, ok: away.held && !away.seated && !away.shown && back.seated && back.level === 0 && back.turnFor < 0.5 && !back.shown };
         }
-        // The hold: after a call a bot facing no big bet acts on the beat (0.8 s after the action restarts it); after a
-        // raise of three pots a bot facing it acts BOT_HOLD later. Turns that are not one of the two cases are played on.
+        // Thinking: after a call the next bot takes a think time of its own, inside its action clock; after a raise of
+        // three pots a bot facing it thinks over a big spot (4 to 10 s at its tempo, or a tank dipping a little into its
+        // bank). Turns that are not one of the two cases are played on.
         let quiet = first.hold === 0 && first.bot ? first : null, big = null;
         for (let g = 0; g < 12 && !(quiet && big); g++) {
           if (!toMyTurn()) break;
@@ -37032,18 +37138,22 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           if (!big && l.canRaise) { const r = act("raise", Math.min(l.max, Math.max(l.min, s.currentBet + 3 * s.pot))); if (r.hold === T.BOT_HOLD && r.bot) big = r; }
           else { const r = act("call"); if (!quiet && r.hold === 0 && r.bot) quiet = r; }
         }
-        out.hold = { quiet, big, ok: !!quiet && !!big && Math.abs(quiet.gap - 0.8) < 0.1 && Math.abs(big.gap - quiet.gap - T.BOT_HOLD) < 0.1 };
+        const R = BL.pokerRules;
+        out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.7 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 4 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
-        // after both it sits plainly.
+        // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
+        // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
+          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's.
+          for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
           P.action("fold"); B.advance(0.15, 1 / 30);
-          const tossing = { kind: P.tells.kind[k], arms: look(cave), toss: !!view.toss && view.toss.visible, from: view.toss ? nearest(view.toss, view.backs) : -1 };
+          const tossing = { kind: P.tells.kind[k], arms: look(cave), from: view.deal.foldSeat, cards: view.deal.foldCards };
           P.react(0, "👏"); B.advance(0.2, 1 / 30);
           const clapping = { kind: P.tells.kind[k], arms: look(cave) };
           B.advance(BL.pokerEmotes.GESTURE_TIME + 0.2, 1 / 30);
           const after = look(cave);
-          out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.toss && tossing.from === seat
+          out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.from === seat && tossing.cards === 2
             && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && sitting(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
@@ -37072,11 +37182,11 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     })()`);
     record("rule: the visitor on turn sweats one bead at 5 s and two at 10 s at its brow, gone when it acts", visitor.sweat?.ok === true, JSON.stringify(visitor.sweat));
     record("rule: walking the floor while holding a seat on turn hangs no sweat bead over the empty chair, and sitting back restarts its turn clock", visitor.walked?.ok === true, JSON.stringify(visitor.walked));
-    record("rule: a practice bot facing a big bet acts a second later than one facing none", visitor.hold?.ok === true, JSON.stringify(visitor.hold));
+    record("rule: a practice bot takes a think time of its own inside its clock, and four seconds or more facing a big bet", visitor.hold?.ok === true, JSON.stringify(visitor.hold));
     record("rule: an emote chosen mid-tell poses the Ooga instead of the tell, and after both it sits plainly", visitor.emote.ok, JSON.stringify(visitor.emote));
     record("rule: standing up mid-tell leaves no arm turned and no tossed pair, and choosing another table after keeps it so", visitor.stood.ok && visitor.clean, JSON.stringify({ stood: visitor.stood, clean: visitor.clean }));
     // Reduced motion, as the scene passes it on: with `calm` on, 12 s of play at every playing table shows no fidget at any
-    // of the 90 chairs (a fold still tossed under it, above); with it off the same play fidgets within 12 s (a seat's gap
+    // of the 90 chairs (a fold's tell and its cards' flight to the burn pile still play under it, above); with it off the same play fidgets within 12 s (a seat's gap
     // is at most FIDGET_GAP_MAX, 11 s), so the 12 s could have shown one. The minute's rule itself is the unit tier's.
     // Coarse 0.2 s steps: a fidget runs 1.2 s, so no sample misses one.
     const calmRun = await b.evaluate(`(() => {
@@ -37092,7 +37202,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
       return { calmMax, at, ok: calmMax === 0 && at > 0 };
     })()`);
-    record("rule: with reduced motion the scene's play shows no fidget while a fold still tosses; without it the same play fidgets", calmRun.ok && events.fold.ok, JSON.stringify({ calmRun, fold: events.fold.ok }));
+    record("rule: with reduced motion the scene's play shows no fidget while a fold still moves the folder and its cards; without it the same play fidgets", calmRun.ok && events.fold.ok, JSON.stringify({ calmRun, fold: events.fold.ok }));
   } finally {
     await b.evaluate(`(() => {
       const D = BL.scenes.poker.debug, P = D.poker;
@@ -37111,6 +37221,8 @@ const pokerTiming = async (b, label) => {
   console.log(`TIMING ${label} ${JSON.stringify(t)}`);
 };
 scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor and play", why: "playthrough: a visitor walks the floor, fills a table, plays to settlement and stands without exposing hidden cards", run: async b => {
+  // This step plays through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   // Every AudioContext the page makes from here on, so the round trip can see the visit's own closed after it leaves.
   await b.evaluate(`(() => { const A = window.AudioContext; window.__pokerContexts = []; window.AudioContext = class extends A { constructor(...a) { super(...a); window.__pokerContexts.push(this); } }; })()`);
   const silent = await b.evaluate(`({ ...BL.scenes.poker.debug.poker.audio.stats })`);
@@ -37154,6 +37266,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const until = (test, seconds, dt = 1 / 30) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
     // Lifts the next opponent at table two, pressed mid-hand when a hand can be dealt (Deal hand, the panel's own
     // button), then the hand played out in coarse steps and the walk and lift in frames. \`at\` stops at that phase.
+    // The bots take real think times (#959 part 12), each decision at most the action clock and a tank's dip into the
+    // bank, so a hand of up to 30 decisions is waited out in table time (\`HAND_MAX\`), at little real cost.
+    const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
     const liftNext = (at = 4) => {
       P.select(T); B.advance(1 / 30, 1 / 30);
       const deal = document.querySelector('[data-poker-action="start"]');
@@ -37161,8 +37276,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const seat = table.snapshot().seats.findIndex(p => p?.bot), mid = table.playing;
       seatNode(seat).querySelector("button").click(); B.advance(1 / 30, 1 / 30);
       const queued = { mid, phase: P.carry.phase, label: label(seat), bot: !!table.snapshot().seats[seat]?.bot };
-      until(() => P.carry.phase >= 2, 60, 0.2);
+      until(() => P.carry.phase >= 2, HAND_MAX, 0.5);
       const held = until(() => P.carry.phase === at, 30, 1 / 30);
+      if (!P.carry.npc) throw new Error("poker: no guest lifted at table two " + JSON.stringify({ queued, phase: P.carry.phase, hand: table.snapshot().phase, waited: HAND_MAX }));
       return { seat, queued, held, npc: P.carry.npc };
     };
     const empty = table.snapshot().seats.findIndex(p => !p);
@@ -37273,10 +37389,12 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const all = tables.every(t => t.playing), at = P.selected;
     document.querySelector('[data-poker-action="quick"]').click();
     const kept = { notice: document.querySelector('[data-poker="notice"]').textContent, view: document.body.hasAttribute("data-poker-table-view"), seated: tables[at].snapshot().seats.some(p => p?.id === "local-player") };
-    let k = 0; for (; k < 300 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.2, 0.2);
+    // The hand plays at the bots' think times (#959 part 12): up to 30 decisions, each inside the action clock and a dip.
+    const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
+    let k = 0; for (; k < HAND_MAX / 0.5 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.5, 0.5);
     const sat = tables[at].snapshot().seats.some(p => p?.id === "local-player");
     if (sat) document.querySelector('[data-poker-action="stand"]').click();
-    return { all, at, kept, sat, after: +(k * 0.2).toFixed(1) };
+    return { all, at, kept, sat, after: +(k * 0.5).toFixed(1) };
   })()`);
   record("rule: Quick seat with every table mid-hand keeps a seat at the table shown and sits the visitor there when its hand ends",
     waited.all && /mid-hand/.test(waited.kept.notice) && waited.kept.view && !waited.kept.seated && waited.sat, JSON.stringify(waited));
@@ -37363,7 +37481,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // The deal re-renders the panel at once (the action's refresh), so the dealer's gesture shows with no frame between.
     click("start"); const dealtAt = performance.now(), dealing = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
     const t = P.session.tables[0], privateCards = t.snapshot().seats.every(s => !s || s.cards.every(c => c === null));
-    let guard = 0; while (t.playing && guard++ < 500) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 1 / 30); }
+    // The bots think at a human pace (#959 part 12), so the hand is played out in coarse frames: one call a beat.
+    let guard = 0; while (t.playing && guard++ < 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX) / 0.81) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 0.27); }
     const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), shown = document.querySelector('[data-poker="street"]').textContent, hands = P.audio.stats.hands - handsBefore;
     // The gesture's timeout runs on real time (advance drives the scene's clock, never a timeout): wait out what is left of
     // 750 ms since the deal, and never under 20 ms, since a zero-delay timer can run ahead of an overdue delayed one. The
@@ -37719,6 +37838,25 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
   }
 } }, pokerTellsStep, pokerTrip, pokerGloss] });
+// Y at the empty chair the visitor faces, at a table mid-hand: the Ooga sits in exactly that chair and waits out the
+// hand, the panel offering Post or Wait for the big blind.
+const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the empty chair the visitor faces sits the Ooga in exactly that chair, mid-hand too, where the seat waits out the hand", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, el = document.getElementById("poker"), i = 3, t = P.session.tables[i];
+    for (let g = 0; g < 200 && !t.playing; g++) B.advance(0.2, 0.2);
+    const j = t.snapshot().seats.findIndex(p => !p), T = M.TABLES[i], c = M.SEATS[j], cave = D.pilot.player, d = cave.bodyRadius + 0.45;
+    cave.root.position.x = T.x + c.x + c.nx * d; cave.root.position.z = T.z + c.z + c.nz * d; cave.root.position.y = cave.baseY; cave.root.rotation.y = c.yaw;
+    B.advance(1 / 30, 1 / 30);
+    const sit = el.querySelector('[data-poker-action="sit-chair"]'), prompt = { shown: !el.querySelector('[data-poker="approach"]').hidden && !sit.hidden, text: document.getElementById("poker-approach-title").textContent };
+    const playing = t.playing;
+    BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true }));
+    B.advance(1 / 30, 1 / 30);
+    const s = t.snapshot(), me = s.seats[j];
+    return { j, prompt, playing, at: me ? me.id : null, state: me ? me.state : null, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), plan: !el.querySelector('[data-poker="seat-plan"]').hidden };
+  })()`);
+  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair, mid-hand too, waiting out the hand with Post or Wait offered",
+    r.j >= 0 && r.prompt.shown && /^Y · Sit down/.test(r.prompt.text) && r.at === "local-player" && r.selected === 3 && r.seated && (!r.playing || r.state === "waiting" && r.plan), JSON.stringify(r));
+} };
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
   const show = await b.evaluate(`(() => {
     const p = BL.scenes.poker.debug.poker, room = p.room, originalNow = Date.now, originalCalm = p.calm;
@@ -37744,7 +37882,7 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   })()`);
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
-} }] });
+} }, pokerSitStep] });
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
   const result=await b.evaluate(`(()=>{
     const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,door=P.salons.targets[0].position;
@@ -38169,12 +38307,131 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   })()`);
   record("rule: on Canvas 2D a fold runs its toss through the scene's prop calls", lite.ok, JSON.stringify(lite));
 } }] });
+// Seated in 3D (#959 parts 9 and 14): a first sit opens the Ooga's own first-person view in the chair, not the 2D panel;
+// a held Space peeks (the hands reach, the cards lift, the faces show on this page only and the pose carries the
+// flag), the arrows look round without acting, C acts on the visitor's turn, the third person frames the chair from
+// behind with the hand's inset, the table panel opens from the 3D HUD and Back to 3D returns to the view left, and
+// Stand up leaves through the panel's own confirmation. The other seats' cards stay backs throughout, and a turn
+// marker floats over the acting seat.
+const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor sits into the 3D view and plays a hand in first and third person, peeking, then opens and closes the 2D panel and stands", run: async b => {
+  await b.evaluate(`localStorage.removeItem("ooga-poker-seat-view")`);
+  const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, Q = P.seated, t = P.session.tables[0], HERO = "local-player";
+    const own = () => t.snapshot(HERO).seats.findIndex(p => p?.id === HERO);
+    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal; };
+    const until = (test, seconds, dt = 0.2) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
+    const back = P.room.tables[0].backs, backGeo = P.room.tables[1].backs[0].children[0].geometry;
+    const othersBacks = () => back.every((g, j) => j === own() || g.children.every(c => c.geometry === backGeo));`;
+  const sat = await b.evaluate(`(() => { ${kit}
+    P.select(0); B.advance(1 / 30, 1 / 30);
+    P.action("auto", false);
+    let guard = 0; while (t.playing && guard++ < 300) B.advance(0.4, 0.2);
+    P.action("join"); B.advance(0.5, 1 / 30);
+    const cam = D.camera.position, head = D.pilot.player.root.position;
+    return { view: Q.view, shown: Q.ui.shown, panel: document.querySelector('[data-poker="focus"]').hidden, body: document.body.hasAttribute("data-poker-seated-3d"),
+      eye: +Math.hypot(cam.x - head.x, cam.z - head.z).toFixed(2), seat: own() };
+  })()`);
+  record("poker seated: a first sit opens the first-person view in the chair, not the 2D panel", sat.view === "first" && sat.shown && sat.panel && sat.body && sat.eye < 0.5 && sat.seat >= 0, JSON.stringify(sat));
+  const turn = await b.evaluate(`(() => { ${kit}
+    if (t.snapshot().seats.filter(Boolean).length < 3) P.action("bots");
+    P.action("start");
+    const reached = until(mine, 40); B.advance(1 / 30, 1 / 30);
+    const s = t.snapshot(), m = P.seated.markers[0], M = BL.pokerModels, h = D.pilot.player.traits.height;
+    const off = Math.hypot(m.position.x - (M.TABLES[0].x + M.SEATS[s.turn].hipX), m.position.z - (M.TABLES[0].z + M.SEATS[s.turn].hipZ));
+    return { reached, actions: !document.querySelector('[data-seated="actions"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
+  })()`);
+  record("poker seated: the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
+  // Regressions: a short all-in raise the rules accept is offered; the emotes are named; a pre-action at a live table
+  // carries the version it was taken at, which the live table asks for.
+  const offered = await b.evaluate(`(() => { ${kit}
+    const s = t.snapshot(HERO), raise = document.querySelector('[data-seated-act="raise"]'), opts = { autoDeal: false, live: false, labels: false };
+    Q.ui.update({ ...s, legal: { ...s.legal, canRaise: true, min: 200, max: 150 } }, own(), 0, opts);
+    const short = !raise.disabled && /150/.test(raise.textContent);
+    Q.ui.update({ ...s, legal: { ...s.legal, canRaise: false, min: 200, max: 150 } }, own(), 0, opts);
+    const none = raise.disabled; Q.ui.update(s, own(), 0, opts);
+    const names = Array.from(document.querySelectorAll("[data-seated-emote]"), n => n.getAttribute("aria-label")), wanted = BL.pokerEmotes.EMOTES.map(e => e.name);
+    const calls = [], was = P.session.live, version = s.version;
+    try { P.session.live = { connection: "live", busy: false, deadline: null, fairness: null, action: (...a) => calls.push(a) }; P.action("pre", "checkFold"); B.advance(1 / 30, 1 / 30); }
+    finally { P.session.live = was; B.advance(1 / 30, 1 / 30); }
+    return { short, none, names, named: names.join() === wanted.join() && names.length === 10, calls, sent: calls.length === 1 && calls[0][2] === version };
+  })()`);
+  record("poker seated: a short all-in raise is offered, every emote is named and a live pre-action carries the table's version", offered.short && offered.none && offered.named && offered.sent, JSON.stringify(offered));
+  // A held Space peeks; looking round with the arrows changes the view and never the table.
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
+  const peek = await b.evaluate(`(() => { ${kit}
+    B.advance(0.6, 1 / 30);
+    const j = own(), cave = D.pilot.player, faces = back[j].children.map(c => c.geometry !== backGeo);
+    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: cave.parts.armR.rotation.x < -1.2, others: othersBacks() };
+  })()`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
+  const looked = await b.evaluate(`(() => { ${kit}
+    B.advance(0.4, 1 / 30);
+    const j = own(), v = t.version, yaw = Q.yaw;
+    return { k: Q.peek, flat: P.seated.lifted[j] === 0, backs: back[j].children.every(c => c.geometry === backGeo), flag: (D.pilot.player.visualData[3] & 64) !== 0, v, yaw };
+  })()`);
+  await b.key("ArrowLeft");
+  const lookOk = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); return { yaw: Q.yaw, version: t.version }; })()`);
+  record("poker seated: a held peek lifts the cards face up on this page and flags the pose; letting go lays them flat as backs; looking round never acts",
+    peek.k === 1 && peek.faces.every(Boolean) && peek.lifted === 1 && peek.flag && peek.reach && peek.others && looked.k === 0 && looked.flat && looked.backs && !looked.flag && lookOk.yaw !== looked.yaw && lookOk.version === looked.v,
+    JSON.stringify({ peek, looked, lookOk }));
+  await tapKey(b, "c");
+  const acted = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); const p = t.snapshot().seats[own()]; return { last: p.lastAction, mine: mine() }; })()`);
+  record("poker seated: C checks or calls from the first-person view", /^(Check|Call|All in)$/.test(acted.last) && !acted.mine, JSON.stringify(acted));
+  const third = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-view="third"]').click(); B.advance(1 / 30, 1 / 30);
+    const cam = D.camera.position, me = D.pilot.player.root.position, fwd = D.pilot.player.root.rotation.y;
+    const behind = (cam.x - me.x) * Math.sin(fwd) + (cam.z - me.z) * Math.cos(fwd);
+    const inset = document.querySelectorAll('[data-seated="hand"] .poker-seated-card').length;
+    // The rest of the hand from third person: fold or check whenever the turn comes, until it settles (the bots take
+    // their think times, so up to five minutes of table time).
+    let turns = 0, others = true;
+    for (let k = 0; k < 1500 && t.playing; k++) { if (mine()) { turns++; document.querySelector('[data-seated-act="' + (t.snapshot(HERO).legal.check ? "call" : "fold") + '"]').click(); } B.advance(0.2, 0.2); if (t.playing) others = others && othersBacks(); }
+    return { view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view"), behind: +behind.toFixed(2), up: +(cam.y - me.y).toFixed(2), inset, settled: !t.playing, result: !!t.snapshot().result, others };
+  })()`);
+  record("poker seated: third person frames the chair from behind with the hand's inset, is remembered, and plays the hand to its end",
+    third.view === "third" && third.saved === "third" && third.behind < -0.8 && third.up > 1 && third.inset === 2 && third.settled && third.result && third.others, JSON.stringify(third));
+  const panel = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-view="2d"]').click(); B.advance(1 / 30, 1 / 30);
+    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: !document.querySelector('[data-poker-action="seat-3d"]').hidden };
+    document.querySelector('[data-poker-action="seat-3d"]').click(); B.advance(1 / 30, 1 / 30);
+    const closed = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view") };
+    return { open, closed };
+  })()`);
+  record("poker seated: the table panel opens from the 3D HUD and Back to 3D returns to the view left",
+    panel.open.focus && !panel.open.hud && panel.open.saved === "2d" && panel.open.back && !panel.closed.focus && panel.closed.hud && panel.closed.view === "third" && panel.closed.saved === "third", JSON.stringify(panel));
+  // Sit out and back from the 3D HUD, by the rules' own seat states (#959 part 10).
+  const out = await b.evaluate(`(() => { ${kit}
+    const state = () => t.snapshot(HERO).seats[own()].state;
+    document.querySelector('[data-seated-act="sitout"]').click(); B.advance(1 / 30, 1 / 30);
+    const sat = { state: state(), back: !document.querySelector('[data-seated-act="back"]').hidden, pressed: document.querySelector('[data-seated-act="sitout"]').getAttribute("aria-pressed") };
+    document.querySelector('[data-seated-act="back"]').click(); B.advance(1 / 30, 1 / 30);
+    return { sat, after: state(), plan: document.querySelector('[data-seated="plan"]').hidden || !document.querySelector('[data-seated-act="back"]').hidden === false };
+  })()`);
+  record("poker seated: Sit out from the 3D HUD sits the seat out with I'm back offered, and I'm back returns it", out.sat.state === "sittingOut" && out.sat.back && out.sat.pressed === "true" && out.after !== "sittingOut", JSON.stringify(out));
+  const stood = await b.evaluate(`(() => { ${kit}
+    document.querySelector('[data-seated-act="stand"]').click();
+    const asked = document.querySelector(".poker-leave").open;
+    document.querySelector('[data-poker="confirm-leave"]').click(); B.advance(1 / 30, 1 / 30);
+    return { asked, seat: own(), hud: Q.ui.shown, seated: document.body.hasAttribute("data-poker-seated"), walking: !!D.pilot.player };
+  })()`);
+  record("poker seated: Stand up asks first, then leaves the chair and the 3D HUD", stood.asked && stood.seat < 0 && !stood.hud && !stood.seated && stood.walking, JSON.stringify(stood));
+  // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
+  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create();
+    P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
+    const view = P.seated.view, shown = P.seated.ui.shown; B.advance(8, 0.2);
+    const alone = { hand: n.snapshot().hand, auto: P.session.autoDeal[I] };
+    n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(8, 0.2);
+    return { view, shown, alone, hand: n.snapshot().hand };
+  })()`);
+  record("poker seated: a table that has not dealt yet waits for players and then deals to a visitor seated in 3D", dealt.view !== "2d" && dealt.shown && dealt.alone.hand === 0 && dealt.alone.auto && dealt.hand >= 1, JSON.stringify(dealt));
+} };
+scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {
   const looks = await b.evaluate(`(async () => {
     const P=BL.scenes.poker.debug.poker, el=document.getElementById("poker"), optionsPane=el.querySelector('[data-table-pane="options"]');
     const click=selector=>el.querySelector(selector).click(), sheet=el.querySelector(".poker-sheet"), art=el.querySelector(".poker-felt");
     const close=()=>click('[data-poker="close-sheet"]'), notes=[], styles=[], surfaces=new Set();
     const tools=kind=>{if(!sheet.open)click('[data-poker="tools"]');click('[data-sheet="'+kind+'"]');};
+    localStorage.setItem("ooga-poker-seat-view","2d");
     for(let i=0;i<BL.pokerModels.TABLES.length;i++){
       if(i)click('[data-poker-action="walk"]');
       const pilot=BL.scenes.poker.debug.pilot, M=BL.pokerModels, tableAt=M.TABLES[i];
@@ -38231,7 +38488,8 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     while(t.playing)call();
     P.select(2); P.action("join");
     if(t.snapshot().seats.filter(Boolean).length<3)P.action("bots");
-    P.action("start");
+    // A seat posting in between the button and the small blind waits for the button to pass (poker-rules.js).
+    for(let h=0;h<3;h++){P.action("start");if(t.snapshot().seats.find(p=>p?.id==="local-player").inHand)break;while(t.playing)call();}
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}
     P.action("auto",false);
     const version=t.version, raise=el.querySelector('[data-poker="raise"]'), half=el.querySelector('[data-poker-size="half"]');
@@ -38281,6 +38539,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
 } };
 scene("poker", { opts: PHONE_SIZE, steps: [pokerEraHudStep] });
 scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-move", "#joy-look"] }), { name: "poker phone actions", why: "rule: seated touch players can read private cards and access legal actions without horizontal overflow", run: async b => {
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
     await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
@@ -38359,6 +38618,8 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
 // hand always holds a fold, an all in on the river and a showdown.
 const POKER_LONG_NAMES = ["Maximiliana Wolfgang Worthington", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Bartholomew Fitzgerald-Ashcombes"];
 const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a screen size no core part of the table panel moves or resizes through a whole hand (waiting, the deal, each street, a fold, an all in, showdown, the result, the countdown, a notice, paused, the Emote button, a stopped and a reconnecting connection), so nothing jumps under a player's eye or finger", run: async b => {
+  // Played through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
+  await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go')?.click()`);
   const T = 3;
   // Table four plays this step's hands alone: its own players finish their hand and stand, and it stops dealing itself.
@@ -40917,8 +41178,9 @@ const pokerMarbleHallChecks = (BL) => {
         } finally { for (const tb of dealerRoom.tables) tb.agent.dispose(); }
         const ratio = { tall, seat: seat / tall, crest: crest / tall, rail: rail / tall, counter: counter / tall, dealer: dealer / tall, card: Math.max(...cardSize) / tall, chip: Math.max(...chipSize) / tall };
         const shinRise = cave.modelled && !tr.slim ? (BL.heroBody.SHIN ?? 0) * tr.height / 16 : 0;
-        record("regression: Banana Club's chair, table rail and bar counter are sized for an Ooga, each chair's front is at the rail (under its edge when pushed in, empty), and the dealer is no taller than 1.25 Oogas",
-          tall > 1.6 + shinRise && tall < 1.65 + shinRise && ratio.dealer <= 1.25 && ratio.dealer >= 0.9 && ratio.seat >= 0.25 && ratio.seat <= 0.35 && ratio.crest >= 0.55 && ratio.crest <= 0.75 && ratio.rail >= 0.5 && ratio.rail <= 0.62 &&
+        // (the dealer full-sized since #955, as tall as an island clanker: about one and a half Oogas)
+        record("regression: Banana Club's chair, table rail and bar counter are sized for an Ooga, each chair's front is at the rail (under its edge when pushed in, empty), and the dealer stands full-sized",
+          tall > 1.6 + shinRise && tall < 1.65 + shinRise && ratio.dealer <= 1.6 && ratio.dealer >= 1.3 && ratio.seat >= 0.25 && ratio.seat <= 0.35 && ratio.crest >= 0.55 && ratio.crest <= 0.75 && ratio.rail >= 0.5 && ratio.rail <= 0.62 &&
           ratio.counter >= 0.52 && ratio.counter <= 0.64 && Math.abs(rail - P.RAIL_TOP) < 1e-9 && Math.abs(seat - P.SEAT_TOP) < 1e-9 && gaps.every(d => d > 0 && d <= 0.3) && tucked.every(d => d < 0 && d >= -0.1),
           JSON.stringify({ ratio: Object.fromEntries(Object.entries(ratio).map(([k, v]) => [k, +v.toFixed(3)])), seat, crest, rail, counter, dealer, gaps: gaps.map(d => +d.toFixed(3)), tucked: tucked.map(d => +d.toFixed(3)) }));
         // Regression (the owner's second walk): with the Oogas at the game's scale the tables were still built in plan for
@@ -41029,7 +41291,7 @@ const pokerMarbleHallChecks = (BL) => {
             // Regression guard (the owner's two walks of the room, which found the poker furniture at giant scale): the
             // roulette table's rail top and the craps table's outer rail 0.5 to 0.62 of a middle-height Ooga's standing
             // height, as the poker tables' rail is, measured from their built meshes (the roulette rail away from the wheel's
-            // bowl, the craps rail along its long sides between the gold corner mounts); the croupiers no taller than 1.25 Oogas.
+            // bowl, the craps rail along its long sides between the gold corner mounts); the croupiers full-sized (#955).
             const R = Gm.ROULETTE, C = Gm.CRAPS, C1 = BL.compactGeometry, faceAt = (geo, n) => C1?.storageOf(geo) ? C1.copyFace(geo, n) : geo.faces[n];
             // The highest point of the faces whose middles lie where `keep` says, on a body's mesh.
             const topOf = (geo, keep) => {
@@ -41047,8 +41309,8 @@ const pokerMarbleHallChecks = (BL) => {
             S.updateWorld(groom.root, null);
             for (const t of T) { let top = -Infinity; S.traverseVisible(t.agent.root, n => { const v = n.geometry && vertsOf(n.geometry); if (!v) return; const m = n.world; for (let i = 0; i < v.length; i += 3) top = Math.max(top, m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]); }); staff = Math.max(staff, top / tall); }
             const gr = { roulette: rRail / tall, craps: cRail / tall, staff };
-            record("regression: the gaming tables stand at an Ooga's scale: the roulette rail and the craps rail 0.5 to 0.62 of a middle-height Ooga's height, their staff no taller than 1.25 Oogas",
-              gr.roulette >= 0.5 && gr.roulette <= 0.62 && gr.craps >= 0.5 && gr.craps <= 0.62 && Math.abs(rRail - R.RAIL_TOP) < 1e-6 && Math.abs(cRail - C.RAIL_TOP) < 1e-6 && staff >= 0.9 && staff <= 1.25,
+            record("regression: the gaming tables stand at an Ooga's scale: the roulette rail and the craps rail 0.5 to 0.62 of a middle-height Ooga's height, their staff full-sized",
+              gr.roulette >= 0.5 && gr.roulette <= 0.62 && gr.craps >= 0.5 && gr.craps <= 0.62 && Math.abs(rRail - R.RAIL_TOP) < 1e-6 && Math.abs(cRail - C.RAIL_TOP) < 1e-6 && staff >= 1.3 && staff <= 1.6,
               JSON.stringify({ rRail, cRail, ratio: Object.fromEntries(Object.entries(gr).map(([k, v]) => [k, +v.toFixed(3)])) }));
             // A stand-in crowd with one guest at every table, which takes every cue and counts what each table cued.
             const log = [];
@@ -41132,7 +41394,11 @@ const pokerMarbleHallChecks = (BL) => {
                 BL.models = new Proxy(stub, { get: (t, k) => t[k] || geo });
                 BL.pokerMarble = { GOLD: "#c8a45f", WHITE: "#ece8e1", SHADE: "#cbc4b8" }; BL.pokerThemes = { club: { felt: "#317459" } };
                 BL.hubModels = { SIGN_GLYPHS: new Proxy({}, { get: () => ["000", "000", "000", "000", "000"] }) }; BL.poolModels = { carve: () => ({ geometry: geo(), width: 0.1 }) };
-                BL.agent = { create: () => ({ root: S.createNode(), parts: { torso: S.createNode(), armR: S.createNode(), armL: S.createNode() }, poseManaged() {}, liveGeometry() {}, dispose() {} }) };
+                // (the driver's hips, chest and arms as agent.js stands them, which the croupiers' arm aim reads)
+                BL.agent = { create: () => { const root = S.createNode(), hips = S.createNode({ position: { x: 0, y: 0.688, z: 0 } }), chest = S.createNode({ rotation: { x: 0.16, y: 0, z: 0 } });
+                  const armR = S.createNode({ position: { x: -0.516, y: 0.946, z: 0.043 } }), armL = S.createNode({ position: { x: 0.516, y: 0.946, z: 0.043 } });
+                  S.addChild(root, hips); S.addChild(hips, chest); S.addChild(chest, armR, armL);
+                  return { root, hips, chest, parts: { torso: S.createNode(), armR, armL }, poseManaged() {}, liveGeometry() {}, dispose() {} }; } };
               })()`, fresh);
               runInNewContext(read("poker-games.js"), fresh);
               const FRAMES = 54000, own = fresh.window.BL.pokerGames.build(P.GAMES, {});
@@ -42252,7 +42518,7 @@ const pokerTellPropChecks = (BL) => {
   const P = BL.pokerModels, S = BL.scene;
   const count = n => 1 + n.children.reduce((k, c) => k + count(c), 0);
   const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
-  const METHODS = ["beadAt", "setBeads", "placeToss", "hideToss", "placePush", "hidePush"];
+  const METHODS = ["beadAt", "setBeads", "placeToss", "hideToss"];
   // A table group's children before the props: base, top, rim, felt, pinstripe; a chair, chip pile and card backs a
   // seat; five board cards, the button, the label, the theme piece's side table, the dealer and the dealt card.
   const BEFORE_CHILDREN = 5 + 3 * P.SEATS.length + 5 + 5;
@@ -42264,10 +42530,12 @@ const pokerTellPropChecks = (BL) => {
     // the hides make nothing either.
     const fresh = count(room.root);
     const methods = room.tables.every(t => METHODS.every(m => typeof t[m] === "function"));
-    const none = room.tables.every(t => Array.isArray(t.beads) && t.beads.length === seats && t.beads.every(b => b === null) && t.toss === null && t.push === null && t.root.children.length === BEFORE_CHILDREN);
-    if (methods) for (const t of room.tables) { for (let j = 0; j < seats; j++) t.setBeads(j, 0); t.hideToss(); t.hidePush(); }
-    const still = count(room.root) === fresh && room.tables.every(t => t.beads.every(b => b === null) && t.toss === null && t.push === null);
-    record("poker tell props: a fresh room builds no bead, toss or push, and level 0 and the hides build none", methods && none && still, JSON.stringify({ methods, none, still, children: room.tables[0].root.children.length }));
+    const none = room.tables.every(t => Array.isArray(t.beads) && t.beads.length === seats && t.beads.every(b => b === null) && t.toss === null && t.root.children.length === BEFORE_CHILDREN);
+    // An all in's push shows no chips but the table's accounted ones (poker-chips.js): the room has no prop for it.
+    const noPush = room.tables.every(t => !("push" in t) && !("placePush" in t) && !("hidePush" in t));
+    if (methods) for (const t of room.tables) { for (let j = 0; j < seats; j++) t.setBeads(j, 0); t.hideToss(); }
+    const still = count(room.root) === fresh && room.tables.every(t => t.beads.every(b => b === null) && t.toss === null);
+    record("poker tell props: a fresh room builds no bead or toss, level 0 and the hide build none, and there is no pushed stack to build", methods && none && still && noPush, JSON.stringify({ methods, none, still, noPush, children: room.tables[0].root.children.length }));
     if (!methods) return;
 
     // Rule: first use makes exactly one node (hidden for beadAt), and every later use reuses it.
@@ -42282,25 +42550,21 @@ const pokerTellPropChecks = (BL) => {
     const toss = t.toss, madeToss = toss && count(room.root) === base + 3 && toss.children.length === 2 && t.root.children.includes(toss);
     t.placeToss(3, 0.5); t.hideToss(); t.placeToss(5, 1);
     const keptToss = t.toss === toss && count(room.root) === base + 3;
-    base = count(room.root); t.placePush(1, 0);
-    const push = t.push, madePush = push && count(room.root) === base + 1 && t.root.children.includes(push);
-    t.placePush(2, 0.5); t.hidePush(); t.placePush(7, 1);
-    const keptPush = t.push === push && count(room.root) === base + 1;
-    record("poker tell props: first use makes exactly one node and later uses make none", madeBead && keptBead && madeBySet && madeToss && keptToss && madePush && keptPush,
-      JSON.stringify({ madeBead, keptBead, madeBySet, madeToss, keptToss, madePush, keptPush }));
-    t.setBeads(4, 0); t.hideToss(); t.hidePush();
+    record("poker tell props: first use makes exactly one node and later uses make none", madeBead && keptBead && madeBySet && madeToss && keptToss,
+      JSON.stringify({ madeBead, keptBead, madeBySet, madeToss, keptToss }));
+    t.setBeads(4, 0); t.hideToss();
 
-    // Rule: the props cost one geometry each across every table and room: two bead meshes in all, and the card backs' and
-    // the chips' own.
+    // Rule: the props cost one geometry each across every table and room: two bead meshes in all, and the card backs'
+    // own.
     const t0 = room.tables[0];
     t0.setBeads(0, 1); const one = t0.beads[0].geometry; t0.setBeads(0, 2); const two = t0.beads[0].geometry; t0.setBeads(0, 0);
-    for (const x of room.tables) { x.setBeads(3, 1); x.placeToss(0, 0); x.placePush(0, 0); x.hideToss(); x.hidePush(); x.setBeads(3, 0); }
+    for (const x of room.tables) { x.setBeads(3, 1); x.placeToss(0, 0); x.hideToss(); x.setBeads(3, 0); }
     const second = P.build(); rooms.push(second);
-    second.tables[3].setBeads(5, 2); second.tables[3].placePush(0, 0);
+    second.tables[3].setBeads(5, 2); second.tables[3].placeToss(0, 0);
     const shared = one && two && one !== two &&
-      room.tables.every(x => x.beads[3].geometry === one && x.toss.children.every(c => c.geometry === g.back) && x.push.geometry === x.chips[0].geometry && x.push.geometry === t0.push.geometry) &&
-      second.tables[3].beads[5].geometry === two && second.tables[3].push.geometry === t0.push.geometry;
-    record("poker tell props: geometry is shared by every table and room, two bead meshes and the existing card back and chip", !!shared);
+      room.tables.every(x => x.beads[3].geometry === one && x.toss.children.every(c => c.geometry === g.back)) &&
+      second.tables[3].beads[5].geometry === two && second.tables[3].toss.children.every(c => c.geometry === g.back);
+    record("poker tell props: geometry is shared by every table and room, two bead meshes and the existing card back", !!shared);
 
     // Rule: setBeads shows one bead, two, then none, at that seat alone.
     t.setBeads(4, 1); const a = t.beads[4].visible && t.beads[4].geometry === one;
@@ -42330,11 +42594,11 @@ const pokerTellPropChecks = (BL) => {
     record("poker tell props: each bead sits at brow height just in front of its seat, facing the table, outside the table", brow,
       JSON.stringify(t.beads.slice(0, 3).map(n => [n.position.x, n.position.y, n.position.z].map(v => +v.toFixed(3)))));
 
-    // Rule: the toss runs from the seat's card backs (k 0) to the table's middle (k 1), shrinking to nothing; the push
-    // from the seat's chip pile to the middle; both hide again.
-    let tossOk = true, pushOk = true;
+    // Rule: the toss runs from the seat's card backs (k 0) to the table's middle (k 1), shrinking to
+    // nothing, and hides again.
+    let tossOk = true;
     for (let j = 0; j < seats; j++) {
-      const back = t.backs[j].position, chip = t.chips[j].position, n = t.toss, c = t.push;
+      const back = t.backs[j].position, n = t.toss;
       t.placeToss(j, 0);
       tossOk &&= n.visible && near(n.position.x, back.x) && near(n.position.z, back.z) && near(n.position.y, back.y) && near(n.scale.x, 1) && near(n.scale.y, 1) && near(n.scale.z, 1);
       t.placeToss(j, 0.5);
@@ -42342,25 +42606,19 @@ const pokerTellPropChecks = (BL) => {
       t.placeToss(j, 1);
       tossOk &&= near(n.position.x, 0) && near(n.position.z, 0) && (!n.visible || n.scale.x === 0);
       t.placeToss(j, 0.3); t.hideToss(); tossOk &&= !n.visible;
-      t.placePush(j, 0);
-      pushOk &&= c.visible && near(c.position.x, chip.x) && near(c.position.z, chip.z) && near(c.position.y, chip.y);
-      t.placePush(j, 1);
-      pushOk &&= c.visible && near(c.position.x, 0) && near(c.position.z, 0);
-      t.hidePush(); pushOk &&= !c.visible;
     }
     record("poker tell props: the toss slides from a seat's card backs to the middle, shrinking to nothing, and hides", tossOk);
     // Rule: k outside 0..1 lands on its end, and NaN on the start, never a node at a NaN spot.
     const pose = n => [n.visible, n.position.x, n.position.y, n.position.z, n.scale.x, n.scale.y, n.rotation.y].join();
     let clamped = true;
-    for (const [place, n] of [[t.placeToss, () => t.toss], [t.placePush, () => t.push]]) for (let j = 0; j < seats; j++) {
+    for (const [place, n] of [[t.placeToss, () => t.toss]]) for (let j = 0; j < seats; j++) {
       place(j, 0); const start = pose(n()); place(j, 1); const end = pose(n());
       place(j, -1); clamped &&= pose(n()) === start;
       place(j, 2); clamped &&= pose(n()) === end;
       place(j, NaN); clamped &&= pose(n()) === start && !pose(n()).includes("NaN");
     }
-    t.hideToss(); t.hidePush();
-    record("poker tell props: the toss and push clamp k below 0 and above 1 to their ends, and NaN to the start", clamped);
-    record("poker tell props: the push slides from a seat's chip pile to the middle and hides", pushOk);
+    t.hideToss();
+    record("poker tell props: the toss clamps k below 0 and above 1 to their ends, and NaN to the start", clamped);
 
     // Rule: the sliding props stay above the felt and inside the padded rail's inner edge (4.55 by 2.95 m).
     const onFelt = [];
@@ -42368,8 +42626,8 @@ const pokerTellPropChecks = (BL) => {
       const felt = P.geometry().felt;
       let top = -Infinity; for (let i = 1; i < felt.verts.length; i += 3) top = Math.max(top, felt.verts[i]);
       for (let j = 0; j < seats; j++) for (let k = 0; k <= 1; k += 0.125) {
-        t.placeToss(j, k); t.placePush(j, k);
-        for (const [what, n] of [["toss", t.toss], ["push", t.push]]) {
+        t.placeToss(j, k);
+        for (const [what, n] of [["toss", t.toss]]) {
           if (!n.visible) continue;
           // Each prop is world-updated as its own root, so its points come out in its table's frame.
           S.updateWorld(n, null);
@@ -42386,24 +42644,24 @@ const pokerTellPropChecks = (BL) => {
           }
         }
       }
-      t.hideToss(); t.hidePush();
+      t.hideToss();
     }
-    record("poker tell props: the toss and push stay above the felt and inside the rail", onFelt.length === 0, JSON.stringify(onFelt.slice(0, 5)));
+    record("poker tell props: the toss stays above the felt and inside the rail", onFelt.length === 0, JSON.stringify(onFelt.slice(0, 5)));
 
     // Rule: once made, placing builds nothing, every made node stays on its table with its geometry and its shown or
     // hidden state, and a table never used makes none.
     for (const x of room.tables) for (let j = 0; j < seats; j++) x.beadAt(j);
-    t.setBeads(2, 2); t.placeToss(3, 0.25); t.placePush(4, 0.5);
-    const before = count(room.root), keep = room.tables.map(x => [x.toss, x.push, ...x.beads]), ids = new Map(), id = geo => { if (!ids.has(geo)) ids.set(geo, ids.size); return ids.get(geo); };
+    t.setBeads(2, 2); t.placeToss(3, 0.25);
+    const before = count(room.root), keep = room.tables.map(x => [x.toss, ...x.beads]), ids = new Map(), id = geo => { if (!ids.has(geo)) ids.set(geo, ids.size); return ids.get(geo); };
     // A shown node's transform and geometry; a hidden one is only hidden (where it was last placed does not show).
     const look = n => n.visible ? [id(n.geometry), n.position.x, n.position.z, n.scale.x, n.rotation.y].join() : "hidden", looks = keep.map(list => list.map(look));
     const unmade = second.tables[0];
-    for (let i = 0; i < 1000; i++) { const x = room.tables[i % room.tables.length], j = i % seats; x.placeToss(j, (i % 17) / 16); x.placePush(j, (i % 13) / 12); x.setBeads(j, i % 3); }
+    for (let i = 0; i < 1000; i++) { const x = room.tables[i % room.tables.length], j = i % seats; x.placeToss(j, (i % 17) / 16); x.setBeads(j, i % 3); }
     const placing = count(room.root) === before;
-    for (const x of room.tables) { for (let j = 0; j < seats; j++) { x.setBeads(j, 1); x.setBeads(j, 0); } x.hideToss(); x.hidePush(); }
-    t.setBeads(2, 2); t.placeToss(3, 0.25); t.placePush(4, 0.5);
-    const switched = count(room.root) === before && room.tables.every((x, i) => [x.toss, x.push, ...x.beads].every((n, k) => n === keep[i][k] && x.root.children.includes(n) && look(n) === looks[i][k])) &&
-      unmade.toss === null && unmade.push === null && unmade.beads.every(n => n === null);
+    for (const x of room.tables) { for (let j = 0; j < seats; j++) { x.setBeads(j, 1); x.setBeads(j, 0); } x.hideToss(); }
+    t.setBeads(2, 2); t.placeToss(3, 0.25);
+    const switched = count(room.root) === before && room.tables.every((x, i) => [x.toss, ...x.beads].every((n, k) => n === keep[i][k] && x.root.children.includes(n) && look(n) === looks[i][k])) &&
+      unmade.toss === null && unmade.beads.every(n => n === null);
     record("poker tell props: placing builds no node once made, each made node stays as it was, and an unused table makes none", placing && switched, JSON.stringify({ placing, switched }));
 
     // Rule: Canvas 2D's lite set never builds the three, whatever is called, and beadAt gives null.
@@ -42411,10 +42669,10 @@ const pokerTellPropChecks = (BL) => {
     const lite = P.build(); rooms.push(lite);
     P.setLite(false);
     let calm = true, nulls = true;
-    try { for (const x of lite.tables) { nulls &&= x.beadAt(3) === null; x.setBeads(0, 2); x.placeToss(1, 0.5); x.hideToss(); x.placePush(2, 0.5); x.hidePush(); } } catch { calm = false; }
-    const bare = lite.tables.every(x => x.beads.length === seats && x.beads.every(n => n === null) && x.toss === null && x.push === null &&
+    try { for (const x of lite.tables) { nulls &&= x.beadAt(3) === null; x.setBeads(0, 2); x.placeToss(1, 0.5); x.hideToss(); } } catch { calm = false; }
+    const bare = lite.tables.every(x => x.beads.length === seats && x.beads.every(n => n === null) && x.toss === null && !("push" in x) &&
       METHODS.every(m => typeof x[m] === "function") && x.root.children.length === BEFORE_CHILDREN);
-    record("poker tell props: the lite set builds no bead, toss or push, its methods do nothing and beadAt gives null", calm && nulls && bare, JSON.stringify({ calm, nulls, bare }));
+    record("poker tell props: the lite set builds no bead or toss, its methods do nothing and beadAt gives null", calm && nulls && bare, JSON.stringify({ calm, nulls, bare }));
   } finally { P.setLite(false); for (const r of rooms) for (const tb of r.tables) tb.agent.dispose(); }
 };
 const pokerChecks = (BL) => {
@@ -42473,7 +42731,8 @@ const pokerChecks = (BL) => {
   record("poker privacy: spectator and other-seat snapshots hide hole cards and snapshot mutation cannot alter play", publicView.seats.every(s => s.cards.every(c => c === null)) && table.snapshot("p0").seats[0].cards.every(c => Number.isInteger(c) && c >= 0) && own.seats.slice(1).every(s => s.cards.every(c => c === null)) && table.snapshot().seats[0].stack > 1 && !("deck" in publicView));
   let conservation = true, hiddenFolded = true, bounded = true, finished = 0;
   for (let h = 0; h < 300; h++) {
-    if (h) { for (let i = 0; i < Q.SEATS; i++) table.refill("p" + i); table.start(); }
+    // Busted computer seats refill as the room does, inside the table's limit (pokerRules.TABLE_MAX).
+    if (h) { BL.pokerCarry.refillBots(table); table.start(); }
     let s = table.snapshot(), total = s.pot + s.seats.reduce((n, p) => n + p.stack, 0), steps = 0;
     while (table.playing && steps++ < 1000) {
       const id = s.seats[s.turn].id, l = table.snapshot(id).legal;
@@ -44638,6 +44897,181 @@ const pokerCarryChecks = (BL) => {
 // The practice tables' computer opponents and Ask Ooga To Move's seat rules (grand hall wave 3, Task B2):
 // poker-carry.js's `preseat`, `addBots`, `isBot`, `mustWait` and `freeSeat` against real rules tables
 // (`pokerRules.create`), and against tables whose seats' private cards throw when read.
+// The Ember Den's seats and decision clock (poker-rules.js) on a seeded deck: sitting down mid-hand, posting or waiting
+// for the big blind and the button rule; the action clock, time bank, timeouts, sitting out and the refill; the
+// visitor's pre-actions (poker-hud.js `preDecision`); and computer opponents' think times (poker-tells.js), played on
+// the rules' own clock so none ever times out.
+const pokerClockChecks = (BL) => {
+  let seed = 4242;
+  const context = { window: {}, crypto: { getRandomValues(a) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; a[0] = seed >>> 0; return a; } } };
+  runInNewContext(readFileSync(join(root, "src/js/poker-rules.js"), "utf8"), context);
+  runInNewContext(readFileSync(join(root, "src/js/poker-tells.js"), "utf8"), context);
+  const R = context.window.BL.pokerRules, T = context.window.BL.pokerTells;
+  // Plays the hand in play to its end through the rules' own bot for everyone, the clock standing still.
+  const playOut = t => { let guard = 0; while (t.playing && guard++ < 400) { const s = t.snapshot(); R.botAction(t, s.seats[s.turn].id); } return !t.playing; };
+  const seat = (t, id) => t.snapshot().seats.find(p => p?.id === id);
+  {
+    // Mid-hand: a person sits and waits, not dealt in, may stand again, and turns to their plan when the hand ends; a
+    // computer opponent may not sit mid-hand.
+    const t = R.create(); for (const [id, j] of [["a", 0], ["b", 1], ["c", 2]]) t.join(id, id, false, j);
+    t.start();
+    const at = t.join("v", "V", false, 5, undefined, null, "post"), during = seat(t, "v"), cards = t.snapshot("v").seats[5].cards.length;
+    let botRefused = false; try { t.join("bot", "Bot", true, 6); } catch (e) { botRefused = /between hands/.test(e.message); }
+    t.leave("v"); const stood = !seat(t, "v"); t.join("v", "V", false, 5, undefined, null, "wait");
+    const ended = playOut(t), after = seat(t, "v");
+    record("poker seats: a player sits down mid-hand, waits out the hand undealt (and may stand), and turns to waiting for the big blind by their plan when it ends; a bot may not sit mid-hand",
+      at === 5 && during.state === "waiting" && !during.inHand && cards === 0 && botRefused && stood && ended && after.state === "waitBB" && after.plan === "wait", JSON.stringify({ during: during.state, cards, botRefused, stood, after: after.state }));
+  }
+  {
+    // Posting: seats 0, 2, 4 played a hand (button 0); the next has the button on 2, blinds on 4 and 0, and a post from
+    // seat 1, out of the blinds, is a live big blind: in the pot, and the option to check while no one has raised.
+    const t = R.create(); for (const [id, j] of [["a", 0], ["b", 2], ["c", 4]]) t.join(id, id, false, j);
+    t.start(); playOut(t);
+    t.join("v", "V", false, 1, undefined, null, "post"); const before = seat(t, "v").state;
+    t.start();
+    const s = t.snapshot(), v = s.seats[1];
+    let option = null;
+    for (let g = 0; g < 10 && t.playing && option === null; g++) { const n = t.snapshot(); if (n.seats[n.turn].id === "v") option = t.snapshot("v").legal; else t.act(n.seats[n.turn].id, "call"); }
+    record("poker seats: Post the big blind deals the new seat into the next hand with a live big blind, checking its option when no one raises",
+      before === "postBB" && s.dealer === 2 && s.smallBlind === 4 && s.bigBlind === 0 && v.inHand && v.state === "playing" && v.roundBet === R.BIG && v.lastAction === "Big blind" && s.pot === R.SMALL + 2 * R.BIG && !!option && option.check && option.canRaise,
+      JSON.stringify({ before, dealer: s.dealer, sb: s.smallBlind, bb: s.bigBlind, v: { inHand: v.inHand, bet: v.roundBet }, pot: s.pot, option }));
+  }
+  {
+    // Waiting: the seat sits out each hand until the big blind falls to it, then plays that hand for the blind alone.
+    const t = R.create(); for (const [id, j] of [["a", 0], ["b", 3], ["c", 6]]) t.join(id, id, false, j);
+    t.start(); playOut(t); t.join("v", "V", false, 1, undefined, null, "wait");
+    const hands = [];
+    for (let h = 0; h < 4; h++) { t.start(); const s = t.snapshot(), v = s.seats[1]; hands.push({ bb: s.bigBlind, dealt: v.inHand, bet: v.totalBet }); playOut(t); }
+    const first = hands.findIndex(h => h.dealt);
+    record("poker seats: Wait for the big blind keeps the seat out until the big blind reaches it, then deals it in for the blind alone",
+      first > 0 && hands.slice(0, first).every(h => !h.dealt && h.bb !== 1) && hands[first].bb === 1 && hands[first].bet === R.BIG && hands.slice(first).every(h => h.dealt), JSON.stringify(hands));
+  }
+  {
+    // The button rule: seats 0, 3, 6, button on 0. Next hand the button is on 3 and the small blind on 6: a post from
+    // seat 4, between them, waits that hand and is dealt the one after, once the button has passed it.
+    const t = R.create(); for (const [id, j] of [["a", 0], ["b", 3], ["c", 6]]) t.join(id, id, false, j);
+    t.start(); playOut(t); t.join("v", "V", false, 4, undefined, null, "post");
+    t.start(); const one = t.snapshot(), waited = { dealer: one.dealer, sb: one.smallBlind, dealt: one.seats[4].inHand, state: one.seats[4].state }; playOut(t);
+    t.start(); const two = t.snapshot(), next = { dealer: two.dealer, dealt: two.seats[4].inHand, bet: two.seats[4].roundBet, bb: two.bigBlind };
+    record("poker seats: a new seat between the button and the small blind waits until the button passes, then posts in",
+      waited.dealer === 3 && waited.sb === 6 && !waited.dealt && waited.state === "postBB" && next.dealer === 6 && next.dealt && next.bet === R.BIG && next.bb !== 4, JSON.stringify({ waited, next }));
+  }
+  {
+    // A first table, and one with fewer than two playing: whoever sits plays the next hand with no post.
+    const t = R.create(); t.join("a", "A"); t.join("b", "B"); t.join("c", "C", false, -1, undefined, null, "wait");
+    const fresh = t.snapshot().seats.filter(Boolean).every(p => p.state === "playing");
+    t.start(); playOut(t); t.leave("b"); t.leave("c"); t.join("d", "D", false, -1, undefined, null, "wait");
+    const restart = seat(t, "d").state;
+    record("poker seats: at a new table, or with fewer than two playing, a new seat plays the next hand with no post", fresh && restart === "playing", JSON.stringify({ fresh, restart }));
+  }
+  {
+    // Regression: a sealed table's checkpoint keeps no seat plans, so a newcomer between hands plays the next hand as
+    // everyone does, and a mirror made from the checkpoint deals the same hand.
+    const t = R.createSealed({ seats: [{ id: "a", name: "A", stack: 1000 }, { id: "b", name: "B", stack: 1000 }, ...new Array(7).fill(null)], dealer: 0, hand: 1, version: 5 });
+    t.join("c", "C", false, 4, undefined, null, "wait"); t.choose("c", "wait"); t.sitOut("c");
+    const mirror = R.createSealed(t.checkpoint()); t.start(); mirror.start();
+    const of = x => { const v = x.snapshot(); return JSON.stringify([v.dealer, v.turn, v.smallBlind, v.bigBlind, v.pot, x.plan().holes, v.seats.map(p => p && [p.stack, p.roundBet, p.inHand])]); };
+    let midHand = ""; try { t.join("d", "D"); midHand = "seated"; } catch { midHand = "refused"; }
+    record("poker seats: a sealed table's newcomer is dealt in with no post or wait, as the mirror of its checkpoint deals it, and none sits mid-hand",
+      of(t) === of(mirror) && t.snapshot().seats[4].inHand && midHand === "refused", JSON.stringify({ table: of(t), mirror: of(mirror), midHand }));
+  }
+  {
+    // The clock: a turn's action clock and bank, a decision in the bank drawing it down, a timeout checking when it can
+    // and folding when it cannot, two in a row sitting out (not dealt the next hand) until back.
+    const t = R.create(); t.join("a", "A"); t.join("b", "B"); t.join("c", "C");
+    t.tick(100); t.start();
+    const c0 = t.snapshot().clock, first = t.snapshot().seats[c0.seat].id;
+    const quiet = t.tick(114) === false && t.snapshot().clock.actEnd === 115;
+    t.tick(120); t.act(first, "call");
+    const bank = []; // the bank first's next turn starts with
+    let guard = 0; while (t.playing && guard++ < 20) { const s = t.snapshot(); if (s.seats[s.turn].id === first) { bank.push(s.clock.bankLeft); break; } t.act(s.seats[s.turn].id, "call"); }
+    playOut(t);
+    // Timeouts: every turn of A's runs its clock out while the others call: facing a bet A folds, free to act A checks,
+    // and the second timeout in a row sits A out.
+    const u = R.create(); u.join("a", "A"); u.join("b", "B"); u.join("c", "C");
+    let now = 0, out = false; u.tick(now);
+    const outcomes = [];
+    for (let h = 0; h < 4 && !out; h++) {
+      u.start(); guard = 0;
+      while (u.playing && guard++ < 60) {
+        const s = u.snapshot();
+        if (s.seats[s.turn].id !== "a") { u.act(s.seats[s.turn].id, "call"); continue; }
+        const free = u.snapshot("a").legal.check; now = s.clock.bankEnd; u.tick(now);
+        outcomes.push({ free, did: u.snapshot().history.slice().reverse().find(line => /^A (checks|folds)/.test(line)) });
+      }
+      out = seat(u, "a").state === "sittingOut";
+    }
+    const timedOut = outcomes.some(o => o.free) && outcomes.some(o => !o.free) && outcomes.every(o => o.did === (o.free ? "A checks" : "A folds"));
+    u.start(); const skipped = !u.snapshot().seats[0].inHand; playOut(u); u.back("a"); const back = seat(u, "a").state;
+    record("poker clock: each turn has a 15 s action clock and a 30 s bank; a decision in the bank draws it down; running out checks if it can, else folds; two timeouts in a row sit the player out until back",
+      c0.actEnd === 115 && c0.bankEnd === 145 && c0.bankLeft === R.BANK_MAX && quiet && bank[0] === R.BANK_MAX - 5 && timedOut && out && skipped && back === "postBB",
+      JSON.stringify({ c0, quiet, bank, outcomes, out, skipped, back }));
+  }
+  {
+    // The refill: a bank spent to nothing gains BANK_REFILL seconds every REFILL_HANDS hands dealt, up to BANK_MAX.
+    const t = R.create(); t.join("a", "A"); t.join("b", "B");
+    t.tick(0); t.start();
+    let s = t.snapshot(); const id = s.seats[s.turn].id; t.tick(s.clock.bankEnd - 0.01); t.act(id, "fold");
+    const banks = [];
+    for (let h = 0; h < 2 * R.REFILL_HANDS; h++) {
+      for (const x of ["a", "b"]) t.refill(x);
+      t.start();
+      let g = 0;
+      while (t.playing && g++ < 50) { s = t.snapshot(); if (s.seats[s.turn].id === id) { banks.push(s.clock.bankLeft); t.act(id, "fold"); } else t.act(s.seats[s.turn].id, "call"); }
+    }
+    const low = banks[0];
+    record("poker clock: the time bank carries between hands and refills a few seconds every so many hands, never past its most",
+      low < 0.05 && banks.slice(0, R.REFILL_HANDS - 2).every(b => b === low) && banks.some(b => Math.abs(b - (low + R.BANK_REFILL)) < 1e-6) && banks.some(b => Math.abs(b - (low + 2 * R.BANK_REFILL)) < 1e-6) && banks.every(b => b <= R.BANK_MAX),
+      JSON.stringify({ banks: banks.map(b => +b.toFixed(2)) }));
+  }
+  {
+    // Pre-actions: Check/Fold folds into a bet and survives one; Check and Call Any are voided by a changed bet; all of
+    // them by a new street or hand; and each waits for the turn.
+    const P = BL.pokerHud.preDecision, at = (bet, legal, phase = "flop", hand = 3) => ({ hand, phase, currentBet: bet, legal });
+    const pre = kind => ({ kind, hand: 3, phase: "flop", bet: 0 });
+    const free = { check: true, call: 0 }, owe = { check: false, call: 20 };
+    const rows = {
+      keep: P(pre("check"), at(0, null)), checkFree: P(pre("checkFold"), at(0, free)), checkFolds: P(pre("checkFold"), at(20, owe)),
+      checkVoid: P(pre("check"), at(20, null)), callAnyVoid: P(pre("callAny"), at(20, null)), callAny: P(pre("callAny"), at(0, free)),
+      street: P(pre("checkFold"), at(0, free, "turn")), hand: P(pre("callAny"), at(0, free, "flop", 4)), checkFacing: P({ kind: "check", hand: 3, phase: "flop", bet: 20 }, at(20, owe))
+    };
+    record("poker pre-actions: Check/Fold checks or folds into a bet, Check and Call Any are voided when the bet changes, a new street or hand voids all, and none acts before the turn",
+      rows.keep === "keep" && rows.checkFree === "call" && rows.checkFolds === "fold" && rows.checkVoid === "void" && rows.callAnyVoid === "void" && rows.callAny === "call" && rows.street === "void" && rows.hand === "void" && rows.checkFacing === "void", JSON.stringify(rows));
+  }
+  {
+    // Think times: each spot's range at the edges, the tempo hashed from the name and the same each time, and a tank
+    // dipping at most DIP_MAX into the bank; then 60 hands of five computer opponents on the rules' clock, every
+    // decision drawn by the page's own sum and taken when its think time is up: no turn ever times out.
+    const K = T.THINK, near = (a, b) => Math.abs(a - b) < 1e-9;
+    const tempo = T.tempo("portlandhodl"), ranges = [K.EASY, K.CALL, K.BIG].map(k => [T.think(k, "x", 0, 1, 0, 99, 0) / T.tempo("x"), T.think(k, "x", 1 - 1e-12, 1, 0, 99, 0) / T.tempo("x")]);
+    const tempos = ["Bot 1", "Bot 2", "satoshi", "portlandhodl", "w-s-bitcoin"].map(T.tempo);
+    const capped = T.think(K.BIG, "x", 1 - 1e-12, 1, 0, 5, 30) <= 5 - T.THINK_MARGIN + 1e-9 && T.think(K.BIG, "x", 0, 0, 1, 15, 30) <= 15 + T.DIP_MAX && T.think(K.BIG, "x", 0, 0, 1, 15, 30) > 15 - T.THINK_MARGIN;
+    const spots = near(ranges[0][0], 1) && near(ranges[0][1], 3) && near(ranges[1][0], 2) && near(ranges[1][1], 5) && near(ranges[2][0], 4) && near(ranges[2][1], 10);
+    const t = R.create(), names = ["Bot 1", "Bot 3", "Bot 5", "Bot 7", "Bot 9"];
+    names.forEach((n, j) => t.join("bot-" + j, n, true, j * 2));
+    let now = 0, timeouts = 0, decisions = 0, longest = 0, dipped = 0, rolls = 1;
+    const roll = () => { rolls = (rolls * 16807) % 2147483647; return rolls / 2147483647; };
+    const view = T.makeView(R.SEATS);
+    for (let h = 0; h < 60; h++) {
+      for (const n of names) { const p = t.snapshot().seats.find(s => s?.name === n); if (p.stack === 0) t.refill(p.id); }
+      t.start();
+      let guard = 0;
+      while (t.playing && guard++ < 200) {
+        const s = t.snapshot(), c = s.clock, p = s.seats[c.seat], d = R.botDecide(t, p.id);
+        T.view(s, view);
+        const allIn = d.action === "raise" ? d.amount === p.roundBet + p.stack : d.action === "call" && s.currentBet - p.roundBet >= p.stack;
+        const wait = T.think(T.thinkKind(view, d.action, allIn), p.name, roll(), roll(), roll(), c.actEnd - now, c.bankEnd - c.actEnd);
+        now += wait; longest = Math.max(longest, wait); if (now > c.actEnd) dipped++;
+        if (t.tick(now)) { timeouts++; continue; }
+        t.act(p.id, d.action, d.amount); decisions++;
+      }
+      now += 6; t.tick(now);
+    }
+    record("poker think times: easy 1 to 3 s, call 2 to 5, big 4 to 10, a tempo of its own hashed from each name, a tank dipping only a little into the bank, and computer opponents on the clock never time out",
+      spots && tempos.every(x => x >= 0.75 && x <= 1.3) && new Set(tempos).size === tempos.length && tempo === T.tempo("portlandhodl") && capped && timeouts === 0 && decisions > 150 && longest > 4 && t.snapshot().history.every(line => !/time runs out/.test(line)),
+      JSON.stringify({ ranges, tempos, capped, timeouts, decisions, longest: +longest.toFixed(2), dipped }));
+  }
+};
 const pokerSeatingChecks = (BL) => {
   const C = BL.pokerCarry, R = BL.pokerRules, N = R.SEATS;
   const botsOf = t => t.snapshot().seats.filter(p => p?.bot).length;
@@ -52758,6 +53192,902 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
 };
+// Seated in 3D (#959 part 14): the one rule for which hole cards a page draws face up (`pokerSeated.faceCards`), run
+// over real practice hands from a spectator's snapshot and from another player's: before showdown neither shows any
+// card at any seat, peeking or not; the visitor's own show only while they peek; at showdown only revealed hands in
+// play show, never a folded one.
+const pokerSeatedChecks = () => {
+  const context = { window: { BL: {} }, crypto: webcrypto };
+  for (const file of ["poker-rules.js", "poker-seated.js"]) runInNewContext(readFileSync(join(root, "src/js", file), "utf8"), context);
+  const R = context.window.BL.pokerRules, F = context.window.BL.pokerSeated.faceCards, table = R.create();
+  for (let i = 0; i < 4; i++) table.join("p" + i, "Player " + i, true);
+  let leaks = 0, ownWhilePeeking = 0, ownHidden = 0, decisions = 0, showdowns = 0, showdownOk = true;
+  for (let h = 0; h < 40; h++) {
+    if (h) for (let i = 0; i < 4; i++) table.refill("p" + i);
+    table.start();
+    for (let g = 0; g < 200 && table.playing; g++) {
+      const spectator = table.snapshot(), other = table.snapshot("p1");
+      if (spectator.phase !== "showdown") {
+        decisions++;
+        for (let j = 0; j < R.SEATS; j++) {
+          if (F(spectator, j, -1, true) || F(spectator, j, j, true) && spectator.seats[j]) leaks++;
+          if (j !== 1 && (F(other, j, 1, true) || F(other, j, -1, true))) leaks++;
+        }
+        if (other.seats[1]?.inHand) { if (F(other, 1, 1, true)?.every(Number.isInteger)) ownWhilePeeking++; if (!F(other, 1, 1, false)) ownHidden++; }
+      }
+      const s = table.snapshot(), id = s.seats[s.turn]?.id;
+      if (!id) break;
+      R.botAction(table, id);
+    }
+    const end = table.snapshot();
+    if (end.phase === "showdown" && end.result) {
+      showdowns++;
+      for (let j = 0; j < R.SEATS; j++) {
+        const p = end.seats[j], shown = F(end, j, -1, false);
+        if (shown && (!p.inHand || p.folded || !end.result.revealed)) showdownOk = false;
+        if (end.result.revealed && p?.inHand && !p.folded && !shown) showdownOk = false;
+      }
+    }
+  }
+  record("poker seated: a spectator's and another player's snapshot draw no hole card face up before showdown; the visitor's own only while peeking; showdown shows revealed hands in play only",
+    leaks === 0 && decisions > 100 && ownWhilePeeking > 0 && ownHidden === ownWhilePeeking && showdowns > 0 && showdownOk, JSON.stringify({ leaks, decisions, ownWhilePeeking, ownHidden, showdowns, showdownOk }));
+};
+// The Ember Den's chips (poker-chips.js, #957), on the unit tier's `BL`: every stack, bet and pot in denominations that
+// add up to the rules' numbers through whole hands, every chip inside its zone and on the felt in every stacking style at
+// every seat, piles that never share a plane, and a pool whose cap holds.
+const pokerChipChecks = (BL) => {
+  const C = BL.pokerChips, P = BL.pokerModels, R = BL.pokerRules, S = BL.scene, D = C.DENOMS, SEATS = R.SEATS;
+  const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
+  const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(5);
+  // Rule: every amount to the pool's total composes exactly, both ways, and the cap is the sum of what the buckets hold.
+  {
+    let exact = true, spreadLow = 0, greedyLow = 0;
+    for (let v = 0; v <= 20000; v++) for (const fn of [C.spread, C.greedy]) {
+      fn(v, comp); if (valueOf(comp) !== v || comp.some(n => n < 0 || !Number.isInteger(n))) exact = false;
+      if (v <= C.TOTAL) { const low = comp[0] + comp[1] + comp[2] + comp[3]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
+    }
+    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + C.TOTAL / 500, C.BUCKETS * greedyLow + R.TABLE_MAX / 500) + 48;
+    const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0";
+    record("poker chips: every amount composes exactly in 1, 5, 25, 100 and 500 (ivory, red, green, charcoal, purple), and the pool's cap is worked out from them and the rules' table limit",
+      exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.CAP === cap && C.MAX_TOTAL >= R.TABLE_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.TABLE_MAX }));
+  }
+  // A seat and a table as the rules snapshot them.
+  const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });
+  const table = (list, extra = {}) => ({ phase: "preflop", hand: 1, version: 0, dealer: 0, result: null, board: [], seats: Array.from({ length: SEATS }, (_, j) => list[j] || null), ...extra });
+  const totalOf = s => s.seats.reduce((n, p) => n + (p ? p.stack + p.totalBet : 0), 0);
+  const want = new Int32Array(C.BUCKETS);
+  // The chips' totals against the rules: every bucket its amount (unless the hand's end is between its two beats), the
+  // table's chips the table's total, and the pool within its cap.
+  const audit = (tb, s) => {
+    let sum = 0; for (let b = 0; b < C.BUCKETS; b++) sum += tb.value(b);
+    if (sum !== totalOf(s) || tb.used > C.CAP) return "total " + sum + " of " + totalOf(s) + " used " + tb.used;
+    if (tb.stagePending) return "";
+    C.targets(s, want);
+    for (let b = 0; b < C.BUCKETS; b++) if (tb.value(b) !== want[b]) return "bucket " + b + " " + tb.value(b) + " not " + want[b];
+    return "";
+  };
+  // Every chip at rest inside its zone (and so on the felt, inside the rail's inner edge by ZONES.edge), and every two
+  // chips that overlap from above apart in height.
+  const zones = P.ZONES;
+  const zoneFor = (ch, potN) => {
+    if (ch.bucket < SEATS) return ch.sorted ? zones.seats[ch.bucket].stack : zones.seats[ch.bucket].sort;
+    if (ch.bucket < C.POT) return zones.seats[ch.bucket - SEATS].bet;
+    const k = ch.bucket - C.POT, n = Math.max(1, potN), w = zones.pot.hw * 2 / n;
+    return { x: zones.pot.x - zones.pot.hw + (Math.min(k, n - 1) + 0.5) * w, z: zones.pot.z, yaw: 0, hw: w / 2, hd: zones.pot.hd };
+  };
+  const placed = tb => {
+    const bad = [], list = [];
+    for (let c = 0; c < C.CAP; c++) {
+      const ch = tb.chip(c); if (!ch) continue;
+      list.push(ch);
+      const q = zoneFor(ch, tb.potN), co = Math.cos(q.yaw), si = Math.sin(q.yaw), dx = ch.x - q.x, dz = ch.z - q.z, r = P.CHIP_R;
+      if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
+      for (let a = 0; a < 16; a++) { const x = ch.x + r * Math.cos(a * Math.PI / 8), z = ch.z + r * Math.sin(a * Math.PI / 8); if ((x / (P.FELT_A - zones.edge)) ** 2 + (z / (P.FELT_B - zones.edge)) ** 2 > 1 + 1e-9) { bad.push("felt " + ch.bucket); break; } }
+      if (ch.y - ch.tilt < P.FELT_Y) bad.push("under " + ch.bucket);
+    }
+    for (let i = 0; i < list.length; i++) for (let k = i + 1; k < list.length; k++) {
+      const a = list[i], b = list[k];
+      // Touching columns (2 * CHIP_R apart, as ZONES.styles stands them) meet at a line; float32 places keep 1e-5 m.
+      if (Math.hypot(a.x - b.x, a.z - b.z) >= 2 * P.CHIP_R - 1e-5) continue;
+      const lo = Math.max(a.y - a.tilt, b.y - b.tilt), hi = Math.min(a.y + C.CHIP_H + a.tilt, b.y + C.CHIP_H + b.tilt);
+      if (hi > lo - 0.0004) bad.push("overlap " + a.bucket + "/" + b.bucket);
+    }
+    return { bad, list };
+  };
+  // Rule: through a hand with a side pot and a split pot (odd chips left of the button) the chips add up at every step,
+  // the side pot stands as its own pile, the result's piles match `settle`'s pots, and the winners sort their shares.
+  {
+    const { root, chips } = make(), tb = chips.tables[0], steps = [];
+    let s = table([seat("A", 301), seat("B", 601), seat("C", 1000), seat("D", 1000)], { phase: "waiting", hand: 0 }), was = null;
+    const go = next => { chips.sync(0, next, was, false); was = next; s = next; const e = audit(tb, s); if (e) steps.push(e); for (let f = 0; f < 6; f++) chips.update(1 / 30); const e2 = audit(tb, s); if (e2) steps.push(e2); };
+    const clone = () => JSON.parse(JSON.stringify(s));
+    const pay = (n, j, v) => { n.seats[j].stack -= v; n.seats[j].roundBet += v; n.seats[j].totalBet += v; };
+    go(s);
+    let n = clone(); n.phase = "preflop"; n.hand = 1; pay(n, 1, 5); pay(n, 2, 10); go(n);
+    n = clone(); pay(n, 3, 10); go(n);                       // D calls the blind
+    n = clone(); pay(n, 0, 301); go(n);                      // A all in
+    n = clone(); pay(n, 1, 596); go(n);                      // B all in
+    n = clone(); n.seats[3].folded = true; pay(n, 2, 591); go(n); // D folds, C calls
+    n = clone(); n.phase = "flop"; for (const p of n.seats) if (p) p.roundBet = 0; go(n);
+    const pilesShown = [tb.potN, tb.value(C.POT), tb.value(C.POT + 1)];
+    // The board plays for everyone: every pot splits.
+    const board = [12, 11, 10, 9, 8].map(r => 39 + r), cards = [[0, 1], [2, 3], [4, 5], [6, 7]];
+    const ruled = n.seats.map((p, j) => p && { ...p, cards: cards[j] });
+    const { awards, pots } = R.settle(ruled, board, 0);
+    n = clone(); n.phase = "showdown"; n.board = board;
+    for (let j = 0; j < 4; j++) { n.seats[j].stack += awards[j]; n.seats[j].roundBet = n.seats[j].totalBet = 0; }
+    n.result = { revealed: true, names: [], awards, pots }; go(n);
+    const amounts = new Int32Array(C.BUCKETS), award = new Int32Array(C.POTS * SEATS), cur = new Int32Array(C.BUCKETS);
+    const piles = C.settleInto(n, cur, amounts, award), stageA = { pending: tb.stagePending, piles: tb.potN, values: [0, 1, 2].map(k => tb.value(C.POT + k)) };
+    for (let f = 0; f < 60; f++) { chips.update(1 / 30); const e = audit(tb, s); if (e) steps.push(e); }
+    const pushed = !tb.stagePending && [0, 1, 2, 3].every(j => tb.value(j) === n.seats[j].stack) && tb.value(C.POT) === 0;
+    const sorting = tb.loose[0] + tb.loose[1] + tb.loose[2];
+    for (let f = 0; f < 30 * 14; f++) chips.update(1 / 30);
+    const sorted = tb.loose.every(k => k === 0) && tb.busy === 0;
+    const { bad } = placed(tb);
+    // The 40 in dead money and the blinds split three ways: the odd chip to B, first left of the button.
+    const odd = pots[0].amount === 40 && pots[0].winners.join() === "1,2,0" && award[1] === 305 && award[2] === 304 && award[0] === 304 && award[SEATS + 1] === 300 && award[SEATS + 2] === 300;
+    record("poker chips: through a hand with a side pot and a split pot the chips always add up, the side pot is its own pile, the pots go to their winners (odd chips left of the button) and are sorted",
+      !steps.length && pilesShown.join() === "2,913,600" && piles === 2 && stageA.pending && stageA.values.join() === "913,600,0" && pushed && sorting > 0 && sorted && !bad.length && odd,
+      JSON.stringify({ steps: steps.slice(0, 4), pilesShown, piles, stageA, pushed, sorting, sorted, bad: bad.slice(0, 4), pots: pots.map(p => p.amount), awards }));
+    chips.dispose(); void root;
+  }
+  // Rule: an uncalled bet stays its owner's and goes straight back; a fold win is pushed to the last player in.
+  {
+    const { chips } = make(), tb = chips.tables[0], steps = [];
+    let was = null, s;
+    const go = next => { chips.sync(0, next, was, false); was = s = next; const e = audit(tb, s); if (e) steps.push(e); for (let f = 0; f < 90; f++) chips.update(1 / 30); const e2 = audit(tb, s); if (e2) steps.push(e2); };
+    s = table([seat("A", 200), seat("B", 1000)]); go(s);
+    let n = JSON.parse(JSON.stringify(s)); n.seats[0].stack = 0; n.seats[0].roundBet = n.seats[0].totalBet = 200; n.seats[1].stack = 500; n.seats[1].roundBet = n.seats[1].totalBet = 500; go(n);
+    // The round over: B's 300 nobody can match stays in front of B, the matched 400 is swept.
+    n = JSON.parse(JSON.stringify(n)); n.phase = "flop"; n.seats[0].roundBet = n.seats[1].roundBet = 0; go(n);
+    const uncalled = tb.value(C.BET + 1) === 300 && tb.value(C.POT) === 400;
+    // B folds to nothing (a fold win for A would be the same shape): A wins 400 at showdown, B's 300 comes back.
+    const ruled = [{ ...n.seats[0], cards: [0, 13] }, { ...n.seats[1], cards: [5, 20] }];
+    const { awards, pots } = R.settle(ruled.concat(new Array(7).fill(null)), [1, 14, 27, 40, 50], 0);
+    const m = JSON.parse(JSON.stringify(n)); m.phase = "showdown"; m.result = { revealed: true, names: [], awards, pots };
+    for (let j = 0; j < 2; j++) { m.seats[j].stack += awards[j]; m.seats[j].roundBet = m.seats[j].totalBet = 0; }
+    go(m);
+    for (let f = 0; f < 30 * 14; f++) chips.update(1 / 30);
+    const back = tb.value(0) === m.seats[0].stack && tb.value(1) === m.seats[1].stack && pots.some(p => p.refund && p.amount === 300);
+    // A fold win: everything to the last player in.
+    const f0 = table([seat("A", 990, { roundBet: 10, totalBet: 10 }), seat("B", 995, { roundBet: 5, totalBet: 5 })], { hand: 2 });
+    go(f0);
+    const f1 = JSON.parse(JSON.stringify(f0)); f1.phase = "showdown"; f1.seats[1].folded = true;
+    f1.result = { revealed: false, names: [], awards: [15, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 15, winners: [0], refund: false }] };
+    f1.seats[0].stack = 1005; for (const p of f1.seats) if (p) p.roundBet = p.totalBet = 0;
+    go(f1); for (let f = 0; f < 30 * 14; f++) chips.update(1 / 30);
+    const fold = tb.value(0) === 1005 && tb.value(1) === 995 && tb.value(C.POT) === 0 && tb.value(C.BET) === 0;
+    record("poker chips: an uncalled bet stays in front of its owner and goes back to it, and a fold win goes to the last player in",
+      !steps.length && uncalled && back && fold, JSON.stringify({ steps: steps.slice(0, 4), uncalled, back, fold }));
+    chips.dispose();
+  }
+  // Rule: every stacking style at every seat keeps every chip inside its zone and wholly on the felt, clear of the rail,
+  // up to a table's limit in one stack and all 9,000 chips in one bet, one pot of eight piles or one winnings pile;
+  // nothing overlaps without lying over it; the higher values stand nearer the middle or on top; each style's columns
+  // are #957's (five stacks, 1/5/25 nearest the player and 100/500 toward the middle; towers of 1+5 and 25+100+500; one
+  // tower), every neighbouring two touching edge to edge, spots included.
+  {
+    const bad = [], order = [], shape = [], amounts = [1, 4, 9, 37, 130, 999, 1000, 1234, 4321, 8999, 9000, 1111, R.TABLE_MAX];
+    const columnsOf = { 0: [[0], [1], [2], [3], [4]], 1: [[0, 1], [2, 3, 4]], 2: [[0, 1, 2, 3, 4]] };
+    const { chips } = make(), tb = chips.tables[0];
+    for (let style = 0; style < R.STYLES; style++) for (let j = 0; j < SEATS; j++) for (const v of amounts) {
+      const s = table([]); s.seats[j] = seat("S" + j, v, { style }); chips.sync(0, s, null, true); tb.settle();
+      const got = placed(tb); if (got.bad.length) bad.push({ style, j, v, bad: got.bad.slice(0, 3) });
+      // The value order, in the zone's frame: a higher colour is nearer the middle, or wholly above the lower.
+      const q = zones.seats[j].stack, fwd = ch => (ch.x - q.x) * Math.sin(q.yaw) + (ch.z - q.z) * Math.cos(q.yaw);
+      for (const a of got.list) for (const b of got.list) if (a.den < b.den && !(fwd(b) >= fwd(a) - 1e-6 || b.y > a.y)) { order.push({ style, j, v }); break; }
+      if (tb.value(j) !== v) bad.push({ style, j, v, value: tb.value(j) });
+      // The columns: chips of the colours that share one stand on one spot, and every two spots touch or stand apart.
+      if (v === 1111 || v === 9000) {
+        const spot = {}, side = ch => (ch.x - q.x) * Math.cos(q.yaw) - (ch.z - q.z) * Math.sin(q.yaw);
+        for (const ch of got.list) if (ch.sorted) (spot[ch.den] ||= new Set()).add(side(ch).toFixed(4) + "," + fwd(ch).toFixed(4));
+        const groups = columnsOf[style].map(g => g.filter(d => spot[d]));
+        const at = groups.filter(g => g.length).map(g => { const k = [...new Set(g.flatMap(d => [...spot[d]]))]; return k.length === 1 ? k[0].split(",").map(Number) : null; });
+        if (at.some(a => !a)) shape.push({ style, j, v, spot: Object.fromEntries(Object.entries(spot).map(([d, k]) => [d, [...k]])) });
+        else for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length; b++) {
+          const gap = Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]) - 2 * P.CHIP_R;
+          if (gap < -1e-4) shape.push({ style, j, v, gap });
+        }
+        // Five stacks: 1, 5 and 25 in the row by the player, 100 and 500 nested in front of them, all touching.
+        if (style === 0 && at.length === 5 && !(Math.abs(at[0][1] - at[2][1]) < 1e-3 && at[3][1] > at[0][1] + 0.05 && [[0, 1], [1, 2], [0, 3], [1, 3], [1, 4], [2, 4], [3, 4]].every(([a, b]) => Math.abs(Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]) - 2 * P.CHIP_R) < 1e-3))) shape.push({ style, j, v, at });
+        if (style === 1 && at.length === 2 && Math.abs(Math.hypot(at[0][0] - at[1][0], at[0][1] - at[1][1]) - 2 * P.CHIP_R) > 1e-3) shape.push({ style, j, v, at });
+      }
+    }
+    for (let style = 0; style < R.STYLES; style++) for (let j = 0; j < SEATS; j++) if (zones.styles[C.STYLE_KEYS[style]].hw > zones.seats[j].stack.hw + 1e-9 || zones.styles[C.STYLE_KEYS[style]].hd > zones.seats[j].stack.hd + 1e-9) shape.push({ footprint: style, j });
+    // The biggest bet, pot and winnings pile at every seat.
+    for (let j = 0; j < SEATS; j++) {
+      const s = table([]); s.seats[j] = seat("S" + j, 0, { roundBet: 9000, totalBet: 9000 }); chips.sync(0, s, null, true); tb.settle();
+      let got = placed(tb); if (got.bad.length) bad.push({ bet: j, bad: got.bad.slice(0, 3) });
+      const k = (j + 1) % SEATS, w = table([]); w.seats[j] = seat("S" + j, 0, { totalBet: 4500, inHand: true }); w.seats[k] = seat("S" + k, 0, { totalBet: 4500, inHand: true }); chips.sync(0, w, null, true);
+      const r = JSON.parse(JSON.stringify(w)); r.phase = "showdown"; r.seats[j].stack = 9000; r.seats[j].totalBet = r.seats[k].totalBet = 0;
+      r.result = { revealed: true, names: [], awards: r.seats.map((p, i) => i === j ? 9000 : 0), pots: [{ amount: 9000, winners: [j], refund: false }] };
+      chips.sync(0, r, w, false); for (let f = 0; f < 60; f++) chips.update(1 / 30);
+      got = placed(tb); if (got.bad.length || !tb.loose[j]) bad.push({ sort: j, loose: tb.loose[j], bad: got.bad.slice(0, 3) });
+      for (let f = 0; f < 30 * 14; f++) chips.update(1 / 30);
+    }
+    {
+      // Eight side pots: nine seats all in for different amounts adding up to 9,000.
+      const list = [], commits = [200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800];
+      commits.forEach((v, j) => list.push(seat("S" + j, 0, { totalBet: v, inHand: true })));
+      list[8].totalBet = 1600; list[7].totalBet = 1800;
+      const s = table(list, { phase: "turn" }); chips.sync(0, s, null, true); tb.settle();
+      const got = placed(tb); if (got.bad.length || tb.potN < 7) bad.push({ pots: tb.potN, bad: got.bad.slice(0, 3) });
+      if (audit(tb, s)) bad.push({ pots: audit(tb, s) });
+    }
+    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, higher values stand nearer the middle or on top, and each style's columns are #957's, touching edge to edge",
+      !bad.length && !order.length && !shape.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4), shape: shape.slice(0, 4) }));
+    chips.dispose();
+  }
+  // Rule: hands played by the rules, with all-ins, refills, folds and a stacking style changed mid-hand, never let the
+  // chips drift from the rules' numbers, a new hand dealt while a winner still sorts included; the pool never grows past
+  // its cap and builds no node after it is made, and a table past 9,000 still shows its chips exactly.
+  {
+    const { chips } = make(), tb = chips.tables[0], steps = [];
+    const nodes = tb.holder.children.length;
+    const t = R.create();
+    for (let j = 0; j < 7; j++) t.join("P" + j, "Player " + j, true, j);
+    let was = null, peak = 0, hands = 0, dense = false, sortedThrough = false;
+    const look = () => { const s = t.snapshot(); chips.sync(0, s, was, false); was = s; const e = audit(tb, s); if (e) steps.push(e); peak = Math.max(peak, tb.used); };
+    let roll = 7;
+    const dice = k => { roll = (roll * 1103515245 + 12345) & 0x7fffffff; return roll % k; };
+    for (let hand = 0; hand < 60 && steps.length < 3; hand++) {
+      BL.pokerCarry.refillBots(t);
+      // Past the 9,000 the pool was sized for: refills on top of a big winner's stack.
+      if (hand === 30) for (const p of t.snapshot().seats) if (p && p.stack < 1000) t.refill(p.id);
+      try { t.start(); } catch { continue; }
+      if (tb.loose.some(n => n > 0)) sortedThrough = true;
+      look(); hands++;
+      while (t.playing) {
+        const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal, r = dice(10);
+        if (r === 0) t.restyle(p.id, dice(R.STYLES));
+        if (r < 2 && l.canRaise) t.act(p.id, "raise", l.max);
+        else if (r < 4 && l.canRaise && l.min <= l.max) t.act(p.id, "raise", Math.min(l.max, l.min + 10 * dice(9)));
+        else if (r < 5 && l.call) t.act(p.id, "fold");
+        else t.act(p.id, l.check ? "check" : "call");
+        look();
+        for (let f = 0, k = dice(20); f < k; f++) { chips.update(1 / 30); const e = audit(tb, was); if (e) steps.push(e); }
+      }
+      dense ||= tb.dense;
+      for (let f = 0, k = dice(90); f < k; f++) chips.update(1 / 30);
+    }
+    const kept = tb.holder.children.length === nodes && nodes === C.CAP;
+    record("poker chips: hands played by the rules (all-ins, refills, folds, a style changed mid-hand, a deal while a winner sorts) never drift from the rules' numbers, and the pool holds within its cap and builds nothing",
+      !steps.length && hands > 40 && peak <= C.CAP && kept && sortedThrough, JSON.stringify({ steps: steps.slice(0, 3), hands, peak, cap: C.CAP, kept, dense, sortedThrough }));
+    chips.dispose();
+  }
+  // Rule: every chip move the dealer makes is told to the dealer (`BL.pokerDeal.chipGesture`, #955) in the frame its
+  // chips start, with the table's own index, the kind, the seat, a target in the world and the seconds they move: one
+  // sweep as a round ends, one push an award, each after the last and within its own seconds. An all in moves the
+  // seat's own chips while its arms push (pokerTells) and shows no others. Without pokerDeal nothing differs.
+  {
+    const real = BL.pokerDeal, calls = [], T = BL.pokerTells, dt = 1 / 120;
+    const roots = [0, 1, 2].map(() => S.createNode());
+    roots[2].position.x = 7; roots[2].position.z = -3; roots[2].rotation.y = 0.6; for (const n of roots) S.updateWorld(n, null);
+    const chips = C.create(roots.map(root => ({ root }))), tb = chips.tables[2], steps = [], nodes = tb.holder.children;
+    let now = 0, was = null;
+    const world = q => [roots[2].world[0] * q.x + roots[2].world[8] * q.z + roots[2].world[12], roots[2].world[2] * q.x + roots[2].world[10] * q.z + roots[2].world[14]];
+    const at = c => { const n = nodes[c]; return [n.position.x, n.position.z]; };
+    // Plays `seconds`, keeping when each chip flies (one growing in place as change does not) and what the dealer is told.
+    const play = seconds => {
+      const moves = new Map(), from = now, told = calls.length, began = Array.from({ length: C.CAP }, (_, c) => tb.chip(c)?.bucket ?? -1);
+      let last = Array.from({ length: C.CAP }, (_, c) => at(c));
+      for (let f = 0; f < Math.round(seconds / dt); f++) {
+        now += dt; chips.update(dt);
+        const e = was ? audit(tb, was) : ""; if (e) steps.push(e);
+        for (let c = 0; c < C.CAP; c++) {
+          const p = at(c), moved = Math.abs(p[0] - last[c][0]) + Math.abs(p[1] - last[c][1]) > 1e-9 && nodes[c].scale.x === 1, ch = tb.chip(c);
+          if (moved && ch) { const key = c + ":" + ch.bucket; if (!moves.has(key)) moves.set(key, { c, bucket: ch.bucket, was: began[c], first: now - from, last: 0 }); moves.get(key).last = now - from; }
+          last[c] = p;
+        }
+      }
+      return { moves: [...moves.values()], told: calls.slice(told).map(k => ({ ...k, t: k.t - from })) };
+    };
+    const sync = s => { chips.sync(2, s, was, false); was = s; const e = audit(tb, s); if (e) steps.push(e); };
+    const clone = s => JSON.parse(JSON.stringify(s)), near = (a, b, e = 0.02) => Math.abs(a - b) <= e;
+    const aim = (k, q) => { const w = world(q); return near(k.x, w[0], 1e-4) && near(k.z, w[1], 1e-4); };
+    // The chips a call moves start with it and end with it (a frame or two of rounding either side).
+    const fits = (k, list) => list.length > 0 && near(Math.min(...list.map(m => m.first)), k.t) && near(Math.max(...list.map(m => m.last)), k.t + k.seconds) && list.every(m => m.first >= k.t - 0.02 && m.last <= k.t + k.seconds + 0.02);
+    const out = {};
+    const listen = () => { BL.pokerDeal = { chipGesture: (...a) => { calls.push({ table: a[0], kind: a[1], seat: a[2], x: a[3], z: a[4], seconds: a[5], n: a.length, t: now }); } }; };
+    try {
+      listen();
+      const reset = s => { chips.sync(2, s, null, false); tb.settle(); was = s; calls.length = 0; };
+      const settleHand = (s, board, cards) => {
+        const ruled = s.seats.map((p, j) => p && { ...p, cards: cards[j] || [0, 1] }), { awards, pots } = R.settle(ruled, board, 0), m = clone(s);
+        m.phase = "showdown"; m.result = { revealed: true, names: [], awards, pots };
+        for (let j = 0; j < SEATS; j++) if (m.seats[j]) { m.seats[j].stack += awards[j]; m.seats[j].roundBet = m.seats[j].totalBet = 0; }
+        return m;
+      };
+      // An all in: its chips alone, over the arms' push, and no gesture of the dealer's.
+      let s = table([seat("A", 990, { roundBet: 10, totalBet: 10 }), seat("B", 995, { roundBet: 5, totalBet: 5 })], { hand: 5 }); reset(s);
+      let n = clone(s); n.seats[0].stack = 0; n.seats[0].roundBet = n.seats[0].totalBet = 1000; n.seats[0].lastAction = "All in"; sync(n);
+      let r = play(1.2), mine = r.moves.filter(m => m.bucket === C.BET), total = 0;
+      for (let b = 0; b < C.BUCKETS; b++) total += tb.value(b);
+      out.allIn = mine.length > 0 && Math.min(...mine.map(m => m.first)) >= 0.1 * T.PUSH_TIME && Math.max(...mine.map(m => m.last)) <= 0.9 * T.PUSH_TIME && Math.max(...mine.map(m => m.last)) > 0.7 * T.PUSH_TIME &&
+        tb.value(C.BET) === 1000 && tb.value(0) === 0 && total === 2000 && nodes.length === C.CAP && r.told.length === 0 && roots[2].children.length === 1;
+      // The round's end: one sweep to the pot's middle, its chips starting and ending with it.
+      s = table([seat("A", 900, { roundBet: 100, totalBet: 100 }), seat("B", 900, { roundBet: 100, totalBet: 100 }), seat("C", 887, { roundBet: 113, totalBet: 113, folded: true, inHand: false })], { hand: 6 });
+      reset(s); n = clone(s); n.phase = "flop"; for (const p of n.seats) if (p) p.roundBet = 0; sync(n);
+      r = play(2); let swept = r.moves.filter(m => m.bucket >= C.POT);
+      out.sweep = r.told.length === 1 && r.told[0].table === 2 && r.told[0].kind === "sweep" && r.told[0].seat === -1 && r.told[0].n === 6 && aim(r.told[0], zones.pot) && fits(r.told[0], swept);
+      if (!out.sweep) out.sweepWas = { told: r.told, first: Math.min(...swept.map(m => m.first)), last: Math.max(...swept.map(m => m.last)) };
+      // The call that ends the round goes by way of its bet spot and is swept with the rest, an all in after its push.
+      s = table([seat("A", 0, { inHand: true, roundBet: 500, totalBet: 500, lastAction: "All in" }), seat("B", 400, { roundBet: 100, totalBet: 100 })], { hand: 7 }); reset(s);
+      n = clone(s); n.phase = "river"; n.seats[1].stack = 0; n.seats[1].totalBet = 500; n.seats[1].lastAction = "All in"; for (const p of n.seats) if (p) p.roundBet = 0; sync(n);
+      r = play(3); swept = r.moves.filter(m => m.bucket >= C.POT);
+      out.callIn = r.told.length === 1 && r.told[0].kind === "sweep" && r.told[0].t >= T.PUSH_TIME * 0.85 && near(Math.max(...swept.map(m => m.last)), r.told[0].t + r.told[0].seconds) && tb.value(C.POT) === 1000;
+      // A fold win: the sweep, then one push to the last player in.
+      s = table([seat("A", 900, { roundBet: 100, totalBet: 100 }), seat("B", 960, { roundBet: 40, totalBet: 40 })], { hand: 8 }); reset(s);
+      n = clone(s); n.phase = "showdown"; n.seats[1].folded = true; n.result = { revealed: false, names: [], awards: [140, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 140, winners: [0], refund: false }] };
+      n.seats[0].stack = 1040; for (const p of n.seats) if (p) p.roundBet = p.totalBet = 0; sync(n);
+      r = play(4);
+      out.fold = r.told.map(k => k.kind + k.seat).join() === "sweep-1,push0" && aim(r.told[1], zones.seats[0].sort) && r.told[1].t >= r.told[0].t + r.told[0].seconds && tb.value(0) === 1040;
+      // Regression: an award of small chips no stack of the winner's is short of still flies to it, under a push.
+      const small = [];
+      for (const pot of [10, 15, 20, 30, 80]) for (const stack of [990, 1005, 1385]) {
+        const s0 = table([seat("A", stack, { roundBet: pot / 2, totalBet: pot / 2 }), seat("B", 960, { roundBet: pot / 2, totalBet: pot / 2 })].map(p => ({ ...p, roundBet: Math.ceil(pot / 2 / 5) * 5, totalBet: Math.ceil(pot / 2 / 5) * 5 })), { hand: 20 });
+        const paid = s0.seats[0].totalBet * 2; reset(s0);
+        const s1 = clone(s0); s1.phase = "showdown"; s1.seats[1].folded = true; s1.result = { revealed: false, names: [], awards: [paid, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: paid, winners: [0], refund: false }] };
+        s1.seats[0].stack += paid; for (const p of s1.seats) if (p) p.roundBet = p.totalBet = 0; sync(s1);
+        r = play(4); const pushes = r.told.filter(k => k.kind === "push");
+        if (pushes.length !== 1 || pushes[0].seat !== 0 || !r.moves.some(m => m.bucket === 0 && m.was >= 0) || tb.value(0) !== s1.seats[0].stack) small.push([pot, stack, pushes.length, tb.value(0)]);
+      }
+      out.small = small.length === 0; if (!out.small) out.smallWas = small;
+      // Regression: past TOTAL a pot is the fewest chips, and a split share smaller than every chip in it still flies.
+      const tight = [];
+      for (const [ins, winners] of [[[50, 50], [0, 1]], [[5, 5, 5, 5, 5], [0, 1, 2]], [[250, 250], [0, 1]], [[1, 1, 1, 1, 1], [0, 1, 2]], [[60, 60, 60, 60, 60], [0, 1, 2, 3]]]) {
+        const people = ins.map((v, j) => seat("P" + j, j ? 600 : 12000, { roundBet: v, totalBet: v })), paid = ins.reduce((t, v) => t + v, 0), s0 = table(people, { hand: 21, phase: "river" }); reset(s0);
+        const awards = new Array(R.SEATS).fill(0); let odd = paid % winners.length;
+        for (const j of winners) awards[j] = Math.floor(paid / winners.length) + (odd-- > 0 ? 1 : 0);
+        const s1 = clone(s0); s1.phase = "showdown"; s1.result = { revealed: true, names: [], awards, pots: [{ amount: paid, winners, refund: false }] };
+        for (let j = 0; j < R.SEATS; j++) { const p = s1.seats[j]; if (p) { p.stack += awards[j]; p.roundBet = p.totalBet = 0; } } sync(s1);
+        r = play(5); const push = r.told.filter(k => k.kind === "push");
+        if (push.map(k => k.seat).join() !== winners.join() || !push.every(k => r.moves.some(m => m.bucket === k.seat && (m.was >= C.POT || m.was < 0) && m.first <= k.t + 0.3 && m.last > k.t + 0.3)) || s1.seats.some((p, j) => p && tb.value(j) !== p.stack)) tight.push([ins, push.map(k => k.seat).join(), r.moves.length]);
+      }
+      out.tight = tight.length === 0; if (!out.tight) out.tightWas = tight;
+      // Regression: at such a table a bet the pot has no use for as it is (fives into a 25) is still swept: every bet's
+      // chips keep their colour to the pot's side of the felt, under one sweep, and are changed there.
+      const sweeps = [];
+      for (const ins of [[5, 5, 5, 5, 5], [50, 50], [250, 250], [1, 1, 1, 1, 1], [60, 60, 60, 60, 60]]) {
+        const s0 = table(ins.map((v, j) => seat("P" + j, j ? 600 : 12000, { roundBet: v, totalBet: v })), { hand: 22 }); reset(s0);
+        const bets = []; for (let c = 0; c < C.CAP; c++) { const ch = tb.chip(c); if (ch && ch.bucket >= C.BET && ch.bucket < C.POT) bets.push({ c, geo: nodes[c].geometry, far: Math.hypot(at(c)[0] - zones.pot.x, at(c)[1] - zones.pot.z), swept: false, kept: true }); }
+        const s1 = clone(s0); s1.phase = "flop"; for (const p of s1.seats) if (p) p.roundBet = 0; const told = calls.length; sync(s1);
+        for (let f = 0; f < 240; f++) {
+          now += dt; chips.update(dt); const e = audit(tb, s1); if (e) steps.push(e);
+          for (const k of bets) { const n = nodes[k.c], d = Math.hypot(n.position.x - zones.pot.x, n.position.z - zones.pot.z); if (!k.swept && n.visible && n.scale.x > 0.99 && d < k.far * 0.5) { k.swept = true; k.kept = n.geometry === k.geo; } }
+        }
+        const heard = calls.slice(told).filter(k => k.kind === "sweep"), paid = ins.reduce((t, v) => t + v, 0);
+        if (!tb.dense || heard.length !== 1 || !bets.length || bets.some(k => !k.swept || !k.kept) || tb.value(C.POT) !== paid || tb.busy) sweeps.push([ins, heard.length, bets.filter(k => !k.swept).length, bets.filter(k => !k.kept).length, tb.busy]);
+      }
+      // Regression: an award chip its winner's stack has no use for (a 1 that makes 11,999 into 24 of 500) still flies
+      // under its push, and is changed there.
+      const spare = [];
+      for (const [pay, rich] of [[[2, 2, 1], 2], [[2, 1, 2], 1], [[1, 2, 2], 0]]) {
+        const s0 = table([0, 1, 2, 3, 4].map(j => seat("P" + j, j === rich ? 11999 : 600, { roundBet: 1, totalBet: 1 })), { hand: 23, phase: "river" }); reset(s0);
+        const awards = new Array(R.SEATS).fill(0); pay.forEach((v, j) => { awards[j] = v; });
+        const s1 = clone(s0); s1.phase = "showdown"; s1.result = { revealed: true, names: [], awards, pots: [{ amount: 5, winners: [0, 1, 2].sort((a, b) => pay[b] - pay[a] || a - b), refund: false }] };
+        s1.seats.forEach((p, j) => { if (p) { p.stack += awards[j]; p.roundBet = p.totalBet = 0; } }); const told = calls.length; sync(s1);
+        // For each push, the chips lying by the pot as it starts that are well on their way to its seat before it ends.
+        const flown = new Map(), from = new Map();
+        for (let f = 0; f < 600; f++) {
+          now += dt; chips.update(dt); const e = audit(tb, s1); if (e) steps.push(e);
+          for (const v of calls.slice(told).filter(v => v.kind === "push" && now < v.t + v.seconds)) {
+            if (!from.has(v.seat)) { from.set(v.seat, new Set(nodes.map((_, c) => c).filter(c => nodes[c].visible && Math.hypot(at(c)[0] - zones.pot.x, at(c)[1] - zones.pot.z) < 0.25))); flown.set(v.seat, 0); }
+            const q = zones.seats[v.seat].sort, half = Math.hypot(q.x - zones.pot.x, q.z - zones.pot.z) / 2;
+            flown.set(v.seat, Math.max(flown.get(v.seat), [...from.get(v.seat)].filter(c => nodes[c].visible && nodes[c].scale.x > 0.99 && Math.hypot(at(c)[0] - q.x, at(c)[1] - q.z) < half).length));
+          }
+        }
+        if (!tb.dense || [0, 1, 2].some(j => !(flown.get(j) >= 1)) || flown.size !== 3 || tb.busy || s1.seats.some((p, j) => p && tb.value(j) !== p.stack)) spare.push([pay, rich, [...flown], tb.busy]);
+      }
+      out.spare = spare.length === 0; if (!out.spare) out.spareWas = spare;
+      out.sweeps = sweeps.length === 0; if (!out.sweeps) out.sweepsWas = sweeps;
+      // A split pot and a side pot: a push an award, one after another, each award's chips within its own seconds.
+      const pays = (id, s0, board, cards, want) => {
+        reset(s0); const m = settleHand(s0, board, cards); sync(m); r = play(7);
+        const push = r.told.filter(k => k.kind === "push"), sweep = r.told.filter(k => k.kind === "sweep");
+        let ordered = true, timed = true; const bySeat = new Set(push.map(k => k.seat));
+        for (let i = 0; i < push.length; i++) ordered &&= near(push[i].seconds, push[0].seconds, 1e-6) && (i ? near(push[i].t, push[i - 1].t + push[i - 1].seconds) : push[i].t >= (sweep.length ? sweep[0].t + sweep[0].seconds - 0.01 : 0));
+        for (const j of bySeat) {
+          const mineP = push.filter(k => k.seat === j), got = r.moves.filter(v => v.bucket === j && v.was >= C.POT);
+          timed &&= got.some(v => near(v.first, mineP[0].t, 0.02)) && got.every(v => mineP.some(k => v.first >= k.t - 0.02 && v.first < k.t + k.seconds));
+        }
+        out[id] = push.map(k => k.seat).join() === want && push.every(k => k.table === 2 && aim(k, zones.seats[k.seat].sort)) && ordered && timed && sweep.length === 1 && m.seats.every((p, j) => !p || tb.value(j) === p.stack);
+        if (!out[id]) out[id + "Was"] = { told: r.told, ordered, timed, values: m.seats.map((p, j) => p && [p.stack, tb.value(j)]) };
+      };
+      pays("split", table([seat("A", 0, { inHand: true, roundBet: 1000, totalBet: 1000 }), seat("B", 0, { inHand: true, roundBet: 1000, totalBet: 1000 })], { hand: 9, phase: "river" }), [12, 11, 10, 9, 8].map(v => 39 + v), [[0, 1], [2, 3]], "0,1");
+      pays("side", table([seat("A", 0, { inHand: true, roundBet: 300, totalBet: 300 }), seat("B", 0, { inHand: true, roundBet: 1000, totalBet: 1000 }), seat("C", 0, { inHand: true, roundBet: 1000, totalBet: 1000 })], { hand: 10, phase: "river" }), [12 + 13, 11, 7, 18, 29], [[12, 38], [24, 37], [0, 14]], "0,1");
+      // Without pokerDeal, or with one that has no such method, the same chips move the same way.
+      const trace = deal => {
+        BL.pokerDeal = deal; const c2 = C.create(roots.map(root => ({ root }))), s0 = table([seat("A", 900, { roundBet: 100, totalBet: 100 }), seat("B", 960, { roundBet: 40, totalBet: 40 })], { hand: 8 });
+        c2.sync(2, s0, null, false); c2.sync(2, n, s0, false);
+        const path = []; for (let f = 0; f < 240; f++) { c2.update(1 / 60); path.push(c2.tables[2].holder.children.map(v => v.position.x).join()); }
+        c2.dispose(); return path.join("|");
+      };
+      let heard = 0;
+      n = clone(table([seat("A", 1040), seat("B", 960, { folded: true })], { hand: 8, phase: "showdown" }));
+      n.result = { revealed: false, names: [], awards: [140, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 140, winners: [0], refund: false }] };
+      const withIt = trace({ chipGesture: () => { heard++; } }); out.absent = heard === 2 && trace(undefined) === withIt && trace({}) === withIt;
+      // Reduced motion moves every chip at once, so the dealer is told nothing.
+      listen(); reset(table([seat("A", 900, { roundBet: 100, totalBet: 100 }), seat("B", 960, { roundBet: 40, totalBet: 40 })], { hand: 8 }));
+      chips.sync(2, n, was, true); was = n; play(3); out.calm = calls.length === 0;
+    } catch (error) { out.error = error.stack; } finally { if (real === undefined) delete BL.pokerDeal; else BL.pokerDeal = real; }
+    record("poker chips: the dealer is told of each sweep and push as its chips start and for as long as they move (a round's end, a fold win, split and side pots), an all in moves its own chips with its sitter's arms and no others, and nothing differs without a dealer",
+      !out.error && !steps.length && ["allIn", "sweep", "callIn", "fold", "small", "tight", "sweeps", "spare", "split", "side", "absent", "calm"].every(k => out[k] === true), JSON.stringify({ ...out, steps: steps.slice(0, 3) }).slice(0, 3000));
+    chips.dispose();
+  }
+  // Regression: a seat left or refilled during the hand's end's hold (SETTLE_HOLD) ends the hold on the newest
+  // snapshot's stacks, never its old stack put back; the chips add up throughout.
+  {
+    const { chips } = make(), tb = chips.tables[0], steps = [];
+    let was = null;
+    const go = (next, frames) => { chips.sync(0, next, was, false); was = next; const e = audit(tb, next); if (e) steps.push(e); for (let f = 0; f < frames; f++) { chips.update(1 / 30); const e2 = audit(tb, next); if (e2) steps.push(e2); } };
+    const s0 = table([seat("A", 900, { roundBet: 100, totalBet: 100 }), seat("B", 900, { roundBet: 100, totalBet: 100 }), seat("C", 0, { inHand: false })], { phase: "river", hand: 3 });
+    go(s0, 30);
+    const end = JSON.parse(JSON.stringify(s0)); end.phase = "showdown";
+    end.result = { revealed: true, names: [], awards: [200, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 200, winners: [0], refund: false }] };
+    end.seats[0].stack = 1100; for (const p of end.seats) if (p) p.roundBet = p.totalBet = 0;
+    go(end, 3);
+    const held = tb.stagePending;
+    // During the hold: the winner leaves with the pot, B refills nothing (it is funded) and C refills to a buy-in.
+    const later = JSON.parse(JSON.stringify(end)); later.version = 9; later.seats[0] = null; later.seats[2].stack = 1000;
+    go(later, 90);
+    const after = !tb.stagePending && tb.value(0) === 0 && tb.value(1) === 900 && tb.value(2) === 1000 && tb.value(C.POT) === 0;
+    record("poker chips: a seat left or refilled while a hand's end is held ends the hold on the newest snapshot's stacks, and the chips add up throughout",
+      held && after && !steps.length, JSON.stringify({ held, after, values: [0, 1, 2, C.POT].map(b => tb.value(b)), steps: steps.slice(0, 3) }));
+    chips.dispose();
+  }
+  // Regression: a practice table's busted computer opponents refill hand after hand without the table ever passing the
+  // rules' TABLE_MAX (the richest cashes out and sits back down fresh when a refill would not fit), the table keeps
+  // dealing, nothing a refill or join adds goes past the limit, a checkpoint past it is refused, and the chips never
+  // throw and always add up.
+  {
+    const { chips } = make(), tb = chips.tables[0], steps = [];
+    const t = R.create();
+    for (let j = 0; j < SEATS; j++) t.join("B" + j, "Bot " + j, true, j);
+    let was = null, busts = 0, hands = 0, peak = 0, thrown = "", stalled = 0;
+    const totalNow = () => t.snapshot().seats.reduce((n, p) => n + (p ? p.stack + p.totalBet : 0), 0);
+    let roll = 11;
+    const dice = k => { roll = (roll * 1103515245 + 12345) & 0x7fffffff; return roll % k; };
+    try {
+      for (let hand = 0; hand < 500 && steps.length < 3; hand++) {
+        for (const p of t.snapshot().seats) if (p && p.bot && p.stack === 0) busts++;
+        BL.pokerCarry.refillBots(t);
+        peak = Math.max(peak, totalNow());
+        if (t.snapshot().seats.filter(p => p && p.stack > 0).length < 2) { stalled++; continue; }
+        t.start(); hands++;
+        const look = () => { const s = t.snapshot(); chips.sync(0, s, was, true); was = s; const e = audit(tb, s); if (e) steps.push(e); peak = Math.max(peak, totalNow()); };
+        look();
+        while (t.playing) {
+          const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal;
+          // Mostly all in, so seats bust often.
+          if (l.canRaise && dice(3)) t.act(p.id, "raise", l.max); else t.act(p.id, l.check ? "check" : "call");
+          look();
+        }
+        chips.update(1 / 30);
+      }
+    } catch (error) { thrown = error.message; }
+    // A human winner far ahead: nothing refills past the limit, a join adds only the room left, a checkpoint past it fails.
+    const u = R.createSealed({ seats: [{ id: "h", name: "H", stack: R.TABLE_MAX - 300 }, { id: "b", name: "B", stack: 0 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 });
+    u.refill("b"); const refilled = u.snapshot().seats[1].stack; u.join("c", "C", true, 2); const joined = u.snapshot().seats[2].stack;
+    let refused = false;
+    try { R.createSealed({ seats: [{ id: "h", name: "H", stack: R.TABLE_MAX }, { id: "b", name: "B", stack: 1 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 }); } catch { refused = true; }
+    record("poker chips: hundreds of busts at a practice table refill without passing the table limit, it keeps dealing, the chips never throw and always add up, and joins, refills and checkpoints keep within the limit",
+      !thrown && !steps.length && busts > 300 && hands === 500 && !stalled && peak <= R.TABLE_MAX && refilled === 300 && joined === 0 && refused,
+      JSON.stringify({ thrown, steps: steps.slice(0, 3), busts, hands, stalled, peak, limit: R.TABLE_MAX, refilled, joined, refused }));
+    chips.dispose();
+  }
+  // Regression: a practice table at TABLE_MAX never strands the visitor. With the computer opponents holding every chip a
+  // busted visitor's refill, and a new visitor's join, give the whole buy-in (the richest bot cashes out down to its
+  // own); with the visitor holding every chip the bots still refill and the table still deals, the chips past what fits
+  // racked off the felt, the visitor's own still, and drawn on first by a later refill. Nothing is lost or goes past
+  // the limit, through hundreds of hands, and the sealed table racks nothing.
+  {
+    const sumOf = t => t.snapshot().seats.reduce((n, p) => n + (p ? p.stack + p.totalBet : 0), 0), at = (t, id) => t.snapshot().seats.find(p => p && p.id === id);
+    const rackOf = t => at(t, "you")?.rack || 0, out = {};
+    // Everyone all in, hand after hand, every bust refilled, until `done`: real hands take the table to its limit.
+    let roll = 5;
+    const dice = k => { roll = (roll * 1103515245 + 12345) & 0x7fffffff; return (roll >>> 8) % k; };
+    const hand = (t, keep) => {
+      t.start();
+      while (t.playing) {
+        const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal;
+        if (p.id === keep) t.act(p.id, l.check ? "check" : "fold");
+        else if (l.canRaise && dice(3)) t.act(p.id, "raise", l.max); else t.act(p.id, l.check ? "check" : "call");
+      }
+    };
+    const errors = [];
+    try {
+      // (1) The bots hold every chip but less than a refill, and the visitor has none.
+      const t = R.create({ racks: true }); t.join("you", "You", false, 0); for (let j = 1; j < 6; j++) t.join("B" + j, "Bot " + j, true, j);
+      let full = 0, n = 0;
+      for (; n < 3000 && !(at(t, "you").stack === 0 && R.TABLE_MAX - sumOf(t) < R.BUY_IN); n++) {
+        for (const p of t.snapshot().seats) if (p && p.bot && p.stack === 0) t.refill(p.id);
+        hand(t);
+        if (at(t, "you").stack === 0 && R.TABLE_MAX - sumOf(t) >= R.BUY_IN) { t.refill("you"); full++; }
+      }
+      out.reached = n < 3000; out.room = R.TABLE_MAX - sumOf(t);
+      const rows = t.snapshot().seats, rich = rows.reduce((b, p, j) => p && p.bot && p.stack > (rows[b]?.stack || 0) ? j : b, 1);
+      t.refill("you"); const after = t.snapshot();
+      out.refill = after.seats[0].stack; out.richTo = after.seats[rich].stack;
+      out.othersKept = after.seats.every((p, j) => !p || j === 0 || j === rich || p.stack === rows[j].stack);
+      out.shown = !!after.result && after.seats[rich].inHand === rows[rich].inHand && after.seats[rich].cards.join() === rows[rich].cards.join();
+      // A visitor who stood up instead sits back down with a whole buy-in too.
+      t.leave("you");
+      for (let k = 0; k < 3000 && R.TABLE_MAX - sumOf(t) > 0; k++) { for (const p of t.snapshot().seats) if (p && p.bot && p.stack === 0) t.refill(p.id); hand(t); if (R.TABLE_MAX - sumOf(t) < R.BUY_IN) break; }
+      out.full = R.TABLE_MAX - sumOf(t) < R.BUY_IN; t.join("you", "You", false, 0); out.join = at(t, "you").stack; out.max1 = sumOf(t) <= R.TABLE_MAX;
+    } catch (error) { errors.push("bots: " + error.message); }
+    // (2) A visitor who shoves every hand against bots that refill, hundreds of hands.
+    const { chips } = make(), tb = chips.tables[0];
+    try {
+      const t = R.create({ racks: true }); t.join("you", "You", false, 0); for (let j = 1; j < 6; j++) t.join("B" + j, "Bot " + j, true, j);
+      let was = null, dealt = 0, racked = 0, hands = 0, stuck = 0, lost = 0, gifts = 0, over = 0;
+      const steps = [], look = () => { const s = t.snapshot(); chips.sync(0, s, was, true); was = s; const e = audit(tb, s); if (e) steps.push(e); if (sumOf(t) > R.TABLE_MAX) over++; };
+      look();
+      for (; hands < 400; hands++) {
+        for (const p of t.snapshot().seats) if (p && p.bot && p.stack === 0) {
+          const before = at(t, "you"), total = sumOf(t) + rackOf(t), own = before.stack + (before.rack || 0);
+          const botsWere = t.snapshot().seats;
+          t.refill(p.id);
+          if (at(t, p.id).stack !== R.BUY_IN) stuck++;
+          const now = at(t, "you"); if (now.stack + (now.rack || 0) !== own) lost++;
+          if (now.rack !== before.rack) racked++;
+          // Every chip accounted for: the buy-in given, less what a bot that cashed out (to exactly a buy-in) took away.
+          let out = 0; t.snapshot().seats.forEach((q, j) => { if (q && q.bot && q.id !== p.id && q.stack !== botsWere[j].stack) { out += botsWere[j].stack - q.stack; if (q.stack !== R.BUY_IN) gifts++; } });
+          if (sumOf(t) + rackOf(t) !== total + R.BUY_IN - out) gifts++;
+        }
+        look();
+        if (t.snapshot().seats.filter(p => p && p.stack > 0).length < 2) { stuck++; break; }
+        const total = sumOf(t) + rackOf(t); t.start(); dealt++; look();
+        while (t.playing) {
+          const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal;
+          if (p.id === "you") t.act("you", l.canRaise ? "raise" : l.check ? "check" : "call", l.canRaise ? l.max : undefined);
+          else if (hands % 3 === 0) t.act(p.id, "fold"); else t.act(p.id, l.check ? "check" : "call");
+          look();
+        }
+        if (sumOf(t) + rackOf(t) !== total) gifts++;
+        if (at(t, "you").stack === 0) {
+          // The visitor's refill draws on their rack before anything free.
+          const have = rackOf(t), need = R.BUY_IN; t.refill("you");
+          if (at(t, "you").stack !== need || rackOf(t) !== Math.max(0, have - need)) lost++;
+          look();
+        }
+      }
+      Object.assign(out, { hands, dealt, stuck, lost, gifts, over, steps: steps.slice(0, 2), racked });
+      // Holding every chip at the table, exactly: every bot all in and lost, until the visitor has the whole limit.
+      const u = R.create({ racks: true }); u.join("you", "You", false, 0); u.join("b", "Bot 1", true, 1);
+      let whole = false;
+      for (let k = 0; k < 20000 && !whole; k++) {
+        if (at(u, "you").stack === 0) { u.leave("you"); u.join("you", "You", false, 0); }
+        if (at(u, "b").stack > R.BUY_IN) { u.leave("b"); u.join("b", "Bot 1", true, 1); }
+        if (at(u, "b").stack === 0) { if (sumOf(u) === R.TABLE_MAX) { whole = true; break; } u.refill("b"); }
+        // The visitor raises all in when ahead; the bot always calls.
+        hand(u);
+      }
+      out.whole = whole;
+      if (whole) {
+        u.refill("b"); const y = at(u, "you");
+        out.kept = y.stack + y.rack; out.bot = at(u, "b").stack; u.join("c", "Bot 2", true, 2); out.next = at(u, "c").stack;
+        const z = at(u, "you"); out.keptAgain = z.stack + z.rack; out.sum = sumOf(u); u.start(); out.dealing = u.playing;
+      }
+    } catch (error) { errors.push("visitor: " + error.message); }
+    chips.dispose();
+    // A table that did not ask for racks (a hosted one keeps stacks alone) never moves a person's chips off the felt.
+    const plain = R.create(); plain.join("you", "You", false, 0); plain.join("b", "Bot 1", true, 1);
+    for (let k = 0; k < 20000 && sumOf(plain) < R.TABLE_MAX; k++) {
+      if (at(plain, "you").stack === 0) { plain.leave("you"); plain.join("you", "You", false, 0); }
+      if (at(plain, "b").stack > R.BUY_IN) { plain.leave("b"); plain.join("b", "Bot 1", true, 1); }
+      if (at(plain, "b").stack === 0) plain.refill("b");
+      if (sumOf(plain) < R.TABLE_MAX) hand(plain);
+    }
+    const plainOwn = at(plain, "you").stack; plain.refill("b");
+    try { plain.join("c", "Bot 2", true, 2); } catch (error) { errors.push("plain: " + error.message); }
+    out.plain = sumOf(plain) === R.TABLE_MAX && at(plain, "you").stack === plainOwn && plain.snapshot().seats.every(p => !p || !("rack" in p));
+    const sealed = R.createSealed({ seats: [{ id: "h", name: "H", stack: R.TABLE_MAX }, { id: "b", name: "B", stack: 0 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 });
+    sealed.refill("b"); const ss = sealed.snapshot().seats; out.sealed = ss[0].stack === R.TABLE_MAX && ss[1].stack === 0 && !("rack" in ss[0]);
+    record("poker chips: a practice table at its limit never strands the visitor: their refill and join give the whole buy-in, and one holding every chip keeps them all, some racked off the felt, while the bots refill and the table deals on",
+      !errors.length && out.reached && out.refill === R.BUY_IN && out.richTo === R.BUY_IN && out.othersKept && out.shown && out.full && out.join === R.BUY_IN && out.max1 &&
+        out.hands === 400 && out.dealt === 400 && !out.stuck && !out.lost && !out.gifts && !out.over && !out.steps.length && out.whole && out.kept === R.TABLE_MAX && out.bot === R.BUY_IN && out.next === R.BUY_IN && out.keptAgain === R.TABLE_MAX && out.sum === R.TABLE_MAX && out.dealing && out.sealed && out.plain,
+      JSON.stringify({ errors, ...out }));
+  }
+  // Rule: a seat's stacking style is a validated seat field: kept from the join, changed by `restyle`, carried in the
+  // snapshot and the checkpoint, and anything that is not a style takes the seat's hashed style.
+  {
+    const t = R.create(); t.join("a", "Ann", false, 0, 2); t.join("b", "Bot 2", true, 1); t.join("c", "Cy", false, 2, 3);
+    const s = t.snapshot(); t.restyle("a", 1); t.restyle("a", 3); const after = t.snapshot().seats[0].style;
+    const sealed = R.createSealed({ seats: [{ id: "a", name: "Ann", style: 1, stack: 500 }, { id: "b", name: "Bo", style: "x", stack: 500 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 });
+    const cp = sealed.checkpoint();
+    const ok = R.STYLES === 3 && s.seats[0].style === 2 && s.seats[1].style === R.chipStyle(undefined, "b", "Bot 2") && s.seats[2].style === R.chipStyle(undefined, "c", "Cy") && after === 1 &&
+      [0, 1, 2].every(j => Number.isInteger(s.seats[j].style) && s.seats[j].style >= 0 && s.seats[j].style < R.STYLES) &&
+      cp.seats[0].style === 1 && cp.seats[1].style === R.chipStyle(undefined, "b", "Bo") && R.chipStyle(-1, "x", "y") === R.chipStyle(null, "x", "y");
+    // The table panel's picker offers every style, by name, in order.
+    const picker = readFileSync(join(root, "src/index.html"), "utf8").match(/<div class="poker-chip-styles"[^>]*>(.*?)<\/div>/);
+    const offered = picker ? [...picker[1].matchAll(/<button type="button" data-poker-chips="(\d+)"[^>]*>([^<]+)<\/button>/g)].map(m => +m[1] + ":" + m[2]) : [];
+    const named = offered.join() === C.STYLE_NAMES.map((n, i) => i + ":" + n).join() && C.STYLE_NAMES.length === R.STYLES;
+    record("poker chips: the stacking style is a validated seat field kept from the join, changed by restyle and carried in the snapshot and checkpoint, and the panel offers every style", ok && named,
+      JSON.stringify({ styles: s.seats.slice(0, 3).map(p => p.style), after, cp: cp.seats.slice(0, 2).map(p => p.style), offered }));
+  }
+};
+// The Ember Den's dealer (poker-deal.js, #955): its deal order against the rules' own, the cards' count, the landings and
+// the dealer's hands, measured through the modules' own functions.
+const pokerDealChecks = (BL) => {
+  const P = BL.pokerModels, D = BL.pokerDeal, R = BL.pokerRules, S = BL.scene, K = D.KIND;
+  const room = P.build();
+  try {
+    const view = room.tables[0], deal = view.deal;
+    // A sealed table (its deck the positions 0 to 51, which `plan` gives back as the cursor order the rules dealt in) of
+    // five, the button on seat 2, seat 6 short: the first to act folds, the next goes all in, seat 6 calls all in, the rest
+    // fold, so the hand runs out to the river.
+    const seats = new Array(R.SEATS).fill(null);
+    for (const [j, stack] of [[0, 1000], [1, 1000], [3, 1000], [4, 1000], [6, 300]]) seats[j] = { id: "p" + j, name: "P" + j, stack };
+    const table = R.createSealed({ seats, dealer: 2, hand: 0, version: 0 });
+    // The table's chips (poker-chips.js) played beside its dealer, as the room does: the deal synced first, then the chips.
+    const chips = BL.pokerChips.create([view]), tb = chips.tables[0];
+    let was = null;
+    const feed = () => { const s = table.snapshot(); deal.sync(s, was, false); chips.sync(0, s, was, false); was = s; return s; };
+    feed();
+    table.start();
+    let s = feed(), acted = 0, caller = -1;
+    while (["preflop", "flop", "turn", "river"].includes(s.phase) && s.turn >= 0) {
+      const p = s.seats[s.turn], l = table.snapshot(p.id).legal;
+      if (acted === 1) table.act(p.id, "raise", l.max);
+      else if (acted >= 2 && caller < 0 && l.call > 0) { caller = s.turn; table.act(p.id, "call"); }
+      else table.act(p.id, l.check ? "check" : "fold");
+      acted++; s = feed();
+    }
+    const plan = table.plan();
+    if (plan.reveal) { const open = []; for (const h of plan.holes) if (h && !h.folded) for (const c of h.positions) open.push([c, c]); for (const c of plan.board) open.push([c, c]); table.open(open); table.resolve(); s = feed(); }
+    // The engine's order: each cursor position dealt to a seat, the board, or burnt between them.
+    const want = [];
+    const top = Math.max(...plan.board, ...plan.holes.filter(Boolean).flatMap(h => h.positions));
+    for (let c = 0; c <= top; c++) {
+      const j = plan.holes.findIndex(h => h && h.positions.includes(c)), b = plan.board.indexOf(c);
+      want.push(j >= 0 ? `hole ${j}.${plan.holes[j].positions.indexOf(c)}` : b >= 0 ? `board ${b}` : "burn");
+    }
+    const events = deal.events(), name = e => e.kind === K.HOLE ? `hole ${e.a}.${e.b}` : e.kind === K.BOARD ? `board ${e.a}` : e.kind === K.BURN ? "burn" : e.kind === K.FOLD ? `fold ${e.a}` : e.kind === K.REVEAL ? `reveal ${e.a}` : ["", "", "", "", "", "", "hold", "collect", "shuffle", "gesture"][e.kind];
+    const drawn = events.filter(e => e.kind === K.HOLE || e.kind === K.BOARD || e.kind === K.BURN).map(name);
+    const folded = s.seats.map((p, j) => p && p.folded ? j : -1).filter(j => j >= 0), folds = events.filter(e => e.kind === K.FOLD).map(e => e.a);
+    const tail = events.slice(-3).map(name).join();
+    const order = drawn.join() === want.join() && want.filter(w => w === "burn").length === 3 && plan.board.length === 5 && folds.slice().sort().join() === folded.join() && folded.length === 3 && tail === "hold,collect,shuffle" && !!s.result;
+    record("poker deal (#955): the dealer deals from its deck in the rules' own order, hole cards one at a time from left of the button round twice, a burn before the flop, turn and river of an all-in runout, each fold to the burn pile, then holds, collects and shuffles",
+      order, JSON.stringify({ drawn: drawn.join(" "), want: want.join(" "), folds, folded, tail }));
+    // Played out at 60 frames a second: the cards always make 52 (deck, felt, flight and pile, never one twice), the pile
+    // stays in its zone with each card over the ones it lies on, and only once collected and shuffled is the table ready.
+    let bad = 0, readyEarly = false, maxPile = 0, frames = 0, shownAt = -1, awardAt = -1;
+    const staged = tb.stagePending, heldAtFirst = deal.beforeResult;
+    const pileOk = [];
+    const inBurn = n => { const b = P.ZONES.burn, c = Math.abs(Math.cos(n.rotation.y)), sn = Math.abs(Math.sin(n.rotation.y)); const hx = c * P.CARD_W / 2 + sn * P.CARD_L / 2, hz = sn * P.CARD_W / 2 + c * P.CARD_L / 2; return Math.abs(n.position.x - b.x) + hx <= b.hw + 1e-6 && Math.abs(n.position.z - b.z) + hz <= b.hd + 1e-6; };
+    while (frames < 60 * 30 && (deal.events().length || !deal.ready)) {
+      deal.update(1 / 60, false); chips.update(1 / 60); frames++;
+      // A seat's stack changed during the hold (a refill, say): the award still waits for the dealer's result.
+      if (frames === 30) { const r = structuredClone(was); r.seats[0].stack += 1000; r.version++; chips.sync(0, r, was, false); was = r; }
+      if (shownAt < 0 && !deal.beforeResult) shownAt = frames;
+      if (awardAt < 0 && !tb.stagePending) awardAt = frames;
+      const t = deal.tally();
+      if (t.total !== 52) bad++;
+      if (deal.ready && deal.events().length) readyEarly = true;
+      if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + 0.01 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
+    }
+    const end = deal.tally();
+    record("poker deal (#955): through the hand the cards on the felt, in flight, on the burn pile and in the deck always make 52, the pile's every card lies in its zone, and the table is ready only after the collect and the shuffle, with the whole deck back",
+      bad === 0 && !readyEarly && deal.ready && end.deck === 52 && end.felt === 0 && end.pile === 0 && maxPile === 9 && pileOk.every(Boolean) && frames < 60 * 30,
+      JSON.stringify({ bad, readyEarly, end, maxPile, pileOk, seconds: frames / 60 }));
+    // Regression: an all-in runout reaches the chips in one snapshot, and the pot was pushed at the chips' own 1.25 s,
+    // before the dealer had dealt the turn and the river, and a seat refilled during the hold pushed it at once. The
+    // award waits for the dealer's result either way.
+    const allPushed = [0, 1, 3, 4, 6].every(j => tb.value(j) === was.seats[j].stack) && tb.value(BL.pokerChips.POT) === 0;
+    record("poker chips with the dealer (#957, #955): an all-in runout's pot is pushed only once the dealer has dealt the board and turned the hands over, even after a seat's stack changes during the hold, then lands on its winners",
+      staged && heldAtFirst && shownAt > 0 && awardAt >= shownAt && allPushed, JSON.stringify({ staged, heldAtFirst, shownAt, awardAt, allPushed }));
+    chips.dispose();
+    // Every card lands where the felt's own card is drawn, so nothing pops: a practice hand dealt and played at 240 frames
+    // a second, each seat's hole card and each board card, as it appears, standing where the pool card flying to it was
+    // drawn the frame before (to 2 mm and its angle), and a hand turned over at showdown likewise.
+    const t2 = room.tables[1], d2 = t2.deal, live = R.create();
+    for (const j of [0, 2, 5, 7]) live.join("b" + j, "B" + j, true, j);
+    let w2 = null;
+    const feed2 = () => { const s2 = live.snapshot(); d2.sync(s2, w2, false); w2 = s2; return s2; };
+    feed2(); live.start(); feed2();
+    const last = d2.nodes.map(() => [0, 0, 0, 0, false]), worst = { hole: 0, board: 0, yaw: 0, landed: 0 };
+    const seen = new Set(), wp = new Float64Array(3);
+    const at = n => { S.updateWorld(room.root, null); return [n.world[12], n.world[13], n.world[14]]; };
+    const showing = () => { const out = []; t2.backs.forEach((g, j) => g.children.forEach((c, k) => { if (g.visible && c.visible) out.push({ key: "h" + j + k, n: c, yaw: g.rotation.y }); })); t2.board.forEach((b, k) => { if (b.visible) out.push({ key: "b" + k, n: b, yaw: b.rotation.y }); }); return out; };
+    let steps = 0;
+    for (; steps < 240 * 40; steps++) {
+      S.updateWorld(room.root, null);
+      d2.nodes.forEach((n, i) => { last[i][0] = n.world[12]; last[i][1] = n.world[13]; last[i][2] = n.world[14]; last[i][3] = n.rotation.y; last[i][4] = n.visible; });
+      const before = new Set(showing().map(o => o.key));
+      d2.update(1 / 240, false);
+      // Between deals the bots act once the cards have landed, as the scene's beat lets them.
+      const s2 = w2;
+      if (s2.turn >= 0 && !d2.dealing && steps % 60 === 0) { R.botAction(live, s2.seats[s2.turn].id); if (live.version !== s2.version) feed2(); }
+      for (const o of showing()) {
+        if (before.has(o.key)) continue;
+        const p = at(o.n);
+        let best = Infinity, yaw = 0;
+        d2.nodes.forEach((n, i) => { if (last[i][4] && !n.visible) { const dd = Math.hypot(last[i][0] - p[0], last[i][1] - p[1], last[i][2] - p[2]); if (dd < best) { best = dd; yaw = Math.abs(Math.atan2(Math.sin(last[i][3] - o.yaw), Math.cos(last[i][3] - o.yaw))); } } });
+        worst[o.key[0] === "h" ? "hole" : "board"] = Math.max(worst[o.key[0] === "h" ? "hole" : "board"], best); worst.yaw = Math.max(worst.yaw, yaw); worst.landed++; seen.add(o.key);
+      }
+      if (w2.result && d2.ready) break;
+    }
+    record("poker deal (#955): every hole card and board card dealt lands exactly where the felt's card is drawn, at its resting angle, with no pop",
+      worst.landed >= 8 && worst.hole < 0.002 && worst.board < 0.002 && worst.yaw < 0.01 && seen.size >= 8 && !!w2.result && d2.ready,
+      JSON.stringify({ worst, seen: seen.size, result: !!w2.result, seconds: steps / 240 }));
+    // Regression (#973 review): each queued hand keeps its own faces. A practice hand N is played to a contested
+    // showdown in one snapshot; while its hold is still playing (its collect and shuffle queued), one snapshot of hand
+    // N+1 already at its showdown arrives, as after a reconnect. N's board must keep N's faces until it is collected,
+    // and N+1's board cards and revealed hands must land as N+1's own faces, never N's and never backs.
+    {
+      const t4 = room.tables[4], d4 = t4.deal, g4 = R.create(), back = P.geometry().back;
+      for (const j of [1, 4, 7]) g4.join("r" + j, "R" + j, true, j);
+      const playOut = () => { while (g4.playing) { const st = g4.snapshot(), id = st.seats[st.turn].id, l = g4.snapshot(id).legal; g4.act(id, l.check ? "check" : "call"); } return g4.snapshot(); };
+      let w4 = g4.snapshot(); d4.sync(w4, null, false);
+      g4.start(); let s4 = g4.snapshot(); d4.sync(s4, w4, false); w4 = s4;
+      s4 = playOut(); d4.sync(s4, w4, false); w4 = s4;
+      const boardN = s4.board.slice();
+      for (let f = 0; f < 60 * 30 && d4.events()[0]?.kind !== K.HOLD; f++) d4.update(1 / 60, false);
+      d4.update(1 / 60, false);
+      g4.start(); const s5 = playOut(); d4.sync(s5, w4, false);
+      const keptN = boardN.every((c, k) => t4.board[k].visible && t4.board[k].geometry === P.card(c));
+      let cleared = false, boardSeen = 0, boardBad = 0, faceSeen = 0, faceBad = 0, f = 0;
+      const vis = [false, false, false, false, false];
+      for (; f < 60 * 40 && !(cleared && d4.ready); f++) {
+        d4.update(1 / 60, false);
+        if (!cleared && t4.board.every(b => !b.visible) && t4.backs.every(gr => !gr.visible)) cleared = true;
+        if (!cleared) continue;
+        t4.board.forEach((b, k) => { if (b.visible && !vis[k]) { boardSeen++; if (b.geometry !== P.card(s5.board[k])) boardBad++; } vis[k] = b.visible; });
+        t4.backs.forEach((gr, j) => gr.children.forEach((c, k) => { if (gr.visible && c.visible && c.geometry !== back) { faceSeen++; if (c.geometry !== P.card(s5.seats[j].cards[k])) faceBad++; } }));
+      }
+      record("poker deal (#955): a snapshot of the next hand past its flop arriving while the last hand's collect is queued leaves the last board's faces alone, and the next hand's board and revealed hands land as its own faces",
+        keptN && s5.result?.revealed && boardSeen === 5 && boardBad === 0 && faceSeen > 0 && faceBad === 0 && d4.ready,
+        JSON.stringify({ keptN, revealed: s5.result?.revealed, boardSeen, boardBad, faceSeen, faceBad, ready: d4.ready, seconds: f / 60 }));
+    }
+    // Regression (#973 review): a first look, a reconnect or a late viewer takes the table up at its current phase. A hand
+    // is played by a table that saw all of it; whoever looks late must find the same phase and play only what is left.
+    {
+      const back = P.geometry().back, t5 = room.tables[5], t6 = room.tables[6], vet = t5.deal, late = t6.deal;
+      const tail = d => d.events().map(e => e.kind).join(), ends = [K.HOLD, K.COLLECT, K.SHUFFLE].join();
+      const shown = t => ({ board: t.board.map(b => b.visible ? b.geometry : null), hands: t.backs.map(gr => gr.children.map(c => gr.visible && c.visible ? c.geometry : null)) });
+      const game = seats => { const g = R.create(); for (const j of seats) g.join("v" + j, "V" + j, true, j); return g; };
+      const act = (g, pick) => { const st = g.snapshot(), id = st.seats[st.turn].id; pick(g, id, g.snapshot(id).legal); };
+      const call = (g, id, l) => g.act(id, l.check ? "check" : "call"), fold = (g, id) => g.act(id, "fold"), shove = (g, id, l) => l.canRaise ? g.act(id, "raise", l.max) : call(g, id, l);
+      // A showdown's first look with no timing: the public showdown, held, then collected and shuffled, nothing again.
+      const g5 = game([0, 3, 6]); g5.start(); while (g5.playing) act(g5, call);
+      const s5 = g5.snapshot(); late.sync(s5, null, true);
+      const look = shown(t6), tl = late.tally();
+      const held = look.board.every((b, k) => b === P.card(s5.board[k])) && [0, 3, 6].every(j => look.hands[j].every((h, k) => h === P.card(s5.seats[j].cards[k]))) &&
+        tl.total === 52 && tl.felt === 11 && tl.pile === 3 && tail(late) === ends;
+      for (let f = 0; f < 60 * 12 && !late.ready; f++) late.update(1 / 60, false);
+      const won = game([0, 3, 6]); won.start(); while (won.playing) act(won, fold);
+      const sw = won.snapshot(); late.sync(sw, null, true);
+      const hid = shown(t6), th = late.tally(), quiet = tail(late) === ends && hid.hands.flat().every(h => !h || h === back) && th.felt === 2 && th.pile === 4 && th.total === 52;
+      record("poker deal (#955): a first look or a reconnect at a hand's end shows its public showdown while it is held, then its collect and shuffle, and turns no hand over, deals no card and opens no folded hand again",
+        held && late.ready === false && quiet, JSON.stringify({ held, quiet, tl, th, tail: tail(late) }));
+      // An all-in runout in one snapshot, looked at late every tenth of a second, the time left known: the same phase.
+      const g6 = game([1, 4, 7]); let w5 = g6.snapshot(); vet.sync(w5, null, true); g6.start();
+      while (g6.playing) act(g6, shove);
+      const s6 = g6.snapshot(); vet.sync(s6, w5, false);
+      const kinds = new Set(), wrong = []; let looks = 0;
+      for (let f = 0; f < 60 * 40; f++) {
+        const left = vet.restTime();
+        if (f % 6 === 0) {
+          late.sync(s6, null, true, left); late.update(0, false); vet.update(0, false); looks++;
+          const a = vet.events(), b = late.events(), at = vet.tally(), bt = late.tally(), va = shown(t5), vb = shown(t6);
+          if (a.length) kinds.add(a[0].kind);
+          // (a card still in the air where it was all seen has landed here, except one being gathered)
+          const gone = a[0]?.kind === K.COLLECT, cards = va.board.every((c, k) => !c || c === vb.board[k]) && va.hands.every((h, j) => h.every((c, k) => !c || c === vb.hands[j][k])) && vb.board.every((c, k) => !c || va.board[k] === c || at.flying > 0 && !gone);
+          const same = JSON.stringify(a) === JSON.stringify(b) && Math.abs(left - late.restTime()) < 0.02 && bt.total === 52 && cards && (!gone || at.flying === bt.flying && at.deck === bt.deck) &&
+            (a[0]?.kind !== K.SHUFFLE || Math.abs(vet.deck.position.x - late.deck.position.x) + Math.abs(vet.deck.position.y - late.deck.position.y) < 0.02);
+          if (!same) wrong.push({ f, a: a.map(e => e.kind).join(), b: b.map(e => e.kind).join(), left, got: late.restTime(), at, bt, cards });
+        }
+        if (vet.ready) break;
+        vet.update(1 / 60, false);
+      }
+      late.sync(s6, null, true, vet.restTime());
+      const done = late.ready && vet.ready, phases = [K.HOLE, K.BURN, K.BOARD, K.REVEAL, K.HOLD, K.COLLECT, K.SHUFFLE].every(k => kinds.has(k));
+      record("poker deal (#955): a viewer late to an all-in runout, its showdown's hold, its collect or its shuffle starts at the phase the table is in, with what has run out of time in place and never played again",
+        done && phases && looks > 100 && !wrong.length, JSON.stringify({ done, kinds: [...kinds], looks, wrong: wrong.length, first: wrong[0] }));
+      // Two players and a spectator are given the same events, no player's own cards in them.
+      const g7 = game([1, 4]), views = ["v1", "v4", null]; g7.start(); act(g7, call); while (g7.playing) act(g7, call);
+      const seenBy = views.map(v => { late.sync(g7.snapshot(v), null, true, 60); return JSON.stringify(late.events()); });
+      const g8 = game([1, 4]); g8.start();
+      const before = views.map(v => { late.sync(g8.snapshot(v), null, true); const l = shown(t6); return JSON.stringify(late.events()) + late.tally().felt + l.hands.flat().every(h => !h || h === back); });
+      // Snapshots held up: a table given two whole hands at once, over LAG behind, is put at the second's showdown.
+      const g9 = game([0, 2, 5]); let w9 = g9.snapshot(); late.sync(w9, null, true);
+      for (let h = 0; h < 2; h++) { for (const p of g9.snapshot().seats) if (p && p.stack === 0) g9.refill(p.id); g9.start(); while (g9.playing) act(g9, call); const s9 = g9.snapshot(); late.sync(s9, w9, false); w9 = s9; }
+      const over = shown(t6), snapped = tail(late) === ends && late.events().every(e => e.hand === w9.hand) && over.board.every((b, k) => b === P.card(w9.board[k]));
+      record("poker deal (#955): two players and a spectator are shown the same events, and a table whose snapshots came too late is put at the newest hand's current phase instead of playing the expired ones",
+        new Set(seenBy).size === 1 && seenBy[0].length > 2 && new Set(before).size === 1 && before[0] === "[]4true" && snapped, JSON.stringify({ seen: new Set(seenBy).size, before, snapped, tail: tail(late) }));
+      // Rule (#957): the dealer's hand goes with the chips as they move, whatever its cards are doing, and the cards' own
+      // time is none the longer for it.
+      const g10 = game([1, 4, 7]), w10 = g10.snapshot(); late.sync(w10, null, true); g10.start(); late.sync(g10.snapshot(), w10, false); late.update(0.05, false);
+      const perf = globalThis.performance, now1 = perf.now; let clock = now1.call(perf); perf.now = () => clock;
+      let push = Infinity, sweep = Infinity, idle = false, went = false, over1 = false, time = 0, bad = null;
+      try {
+        S.updateWorld(room.root, null);
+        const base = P.TABLES[6], g = new Float32Array(3), to = { x: -0.3, z: -1.65 }, rest = late.restTime(), n = late.events().length, go = () => { late.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); };
+        // Regression: a room only built (₿IFRÖST's picture of it) holds no live deal; the scene that plays it registers them.
+        idle = room.tables.every((t, i) => D.chipGesture(i, "push", 4, base.x + to.x, base.z + to.z, 0.85) === false); late.register?.();
+        went = D.chipGesture(6, "push", 4, base.x + to.x, base.z + to.z, 0.85) && late.restTime() === rest && late.events().length === n && late.action !== 3; go(); went &&= late.action === 3;
+        const from = () => { t6.agent.grip("armR", g); return Math.hypot(g[0] - base.x - to.x, g[2] - base.z - to.z); };
+        for (let f = 1; f < 51; f++) { push = Math.min(push, from()); go(); }
+        go(); over1 = late.action !== 3; time = rest - late.restTime();
+        D.chipGesture(6, "sweep", -1, base.x + to.x, base.z + to.z, 0.85); for (let f = 0; f < 45; f++) { go(); sweep = Math.min(sweep, from()); }
+        bad = [D.chipGesture(99, "push", 0, 0, 0, 1), D.chipGesture(-1, "push", 0, 0, 0, 1), D.chipGesture(6, "wave", 0, 0, 0, 1), D.chipGesture(6, "push", 0, 0, 0, 0)];
+        late.dispose(); bad.push(D.chipGesture(6, "push", 4, 0, 0, 1));
+      } finally { perf.now = now1; }
+      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot or a push to a seat, for the chips' own time, over its cards' work and adding nothing to it, and does nothing at a table with no deal or a room no scene plays",
+        idle && went && over1 && push < 0.08 && sweep < 0.08 && Math.abs(time - 52 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ idle, went, over1, push, sweep, time, bad }));
+    }
+    // The dealer at full size leans over its rail, its belly clear of the rail's outer edge and its feet on the floor, the
+    // deck in its left hand wholly over its zone of the felt, the fist under the deck's near edge, and the right fist
+    // resting on the rail (the new body's clock run by hand, so its arms settle as they do over a second of frames).
+    const perf = globalThis.performance, now0 = perf.now;
+    let clock = now0.call(perf);
+    perf.now = () => clock;
+    try {
+      const t3 = room.tables[3], ag = t3.agent, base = P.TABLES[3], g = new Float32Array(3), vertsOf = geo => geo.verts || BL.compactGeometry?.storageOf(geo)?.verts;
+      for (let f = 0; f < 90; f++) { t3.deal.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); }
+      ag.grip("armL", g); const left = Math.hypot(g[0] - base.x - D.GRIP.x, g[1] - D.GRIP.y, g[2] - base.z - D.GRIP.z);
+      ag.grip("armR", g); const right = Math.hypot(g[0] - base.x - D.REST_R.x, g[1] - D.REST_R.y, g[2] - base.z - D.REST_R.z);
+      let low = Infinity, belly = -Infinity;
+      for (const reg of ["torso", "head", "legR", "legL"]) for (const n of ag.body ? ag.body.region(reg) : []) { const v = n.geometry && vertsOf(n.geometry); if (!v || !n.visible) continue; const m = n.world; for (let i = 0; i < v.length; i += 3) { const y = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13], z = m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14] - base.z; low = Math.min(low, y); if (y > 0.7 && y < P.RAIL_TOP) belly = Math.max(belly, z); } }
+      const dk = t3.deal.deck, zd = P.ZONES.deck, c = Math.abs(Math.cos(dk.rotation.y)), sn = Math.abs(Math.sin(dk.rotation.y));
+      const deckIn = dk.visible && Math.abs(dk.position.x - zd.x) + c * P.CARD_W / 2 + sn * P.CARD_L / 2 <= zd.hw + 1e-9 && Math.abs(dk.position.z - zd.z) + sn * P.CARD_W / 2 + c * P.CARD_L / 2 <= zd.hd + 1e-9 && dk.position.y > P.FELT_Y + 0.1;
+      const full = ag.hips.parent.scale.x === 1 && room.games.tables.every(t => t.agent.hips.parent.scale.x === 1) && P.DEALER_SCALE === 1;
+      record("poker deal (#955): the full-sized dealer leans over its rail clear of it, the deck held out over its zone of the felt in its left fist and its right fist resting on the rail",
+        !!ag.body && full && left < 0.01 && right < 0.01 && belly < -P.EDGE_B && Math.abs(low) < 0.03 && deckIn && D.GRIP.z < dk.position.z - P.CARD_W / 2,
+        JSON.stringify({ full, left: +left.toFixed(4), right: +right.toFixed(4), belly: +belly.toFixed(3), edge: -P.EDGE_B, low: +low.toFixed(3), deckIn }));
+    } finally { perf.now = now0; }
+  } finally { for (const t of room.tables) t.agent.dispose(); room.games.dispose(); }
+  // Rule: a table's deal grows no heap a frame. One deal made in a context of its own (math.js, scene.js, poker-games.js
+  // and poker-deal.js over stand-in models and a stand-in dealer rig, the way the gaming tables' check runs) plays ninety
+  // practice hands' snapshots, made beforehand, as the scene feeds them: a new hand once the table is ready, a turn once
+  // no card is in the air. In the quietest window it adds under 8 bytes a frame to new space (a fraction boxed each frame
+  // would add 16 or more): only the deals' own launches, a card at a time.
+  {
+    const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
+    runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
+    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = { STACK: BL.pokerCards.STACK, LEVELS: BL.pokerCards.LEVELS };
+    own.PM = {}; for (const k of ["ZONES", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
+    runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
+      const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
+        pushVert: (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; }, face: (g, i, color) => g.faces.push({ i, color }), cached: f => { let v; return () => v || (v = f()); } };
+      BL.models = new Proxy(stub, { get: (t, k) => t[k] || geo });
+      BL.pokerMarble = { GOLD: "#c8a45f", WHITE: "#ece8e1", SHADE: "#cbc4b8" }; BL.pokerThemes = { club: { felt: "#317459" } };
+      BL.hubModels = { SIGN_GLYPHS: new Proxy({}, { get: () => ["000", "000", "000", "000", "000"] }) }; BL.poolModels = { carve: () => ({ geometry: geo(), width: 0.1 }) };
+      const back = geo(), faces = Array.from({ length: 52 }, geo);
+      BL.pokerModels = Object.assign({ geometry: () => ({ back }), card: c => faces[c] }, PM);
+    })()`, own);
+    runInNewContext(read("poker-games.js"), own); runInNewContext(read("poker-deal.js"), own);
+    const stand = runInNewContext(`(() => { const S = window.BL.scene, root = S.createNode(), droot = S.createNode({ position: { x: 0, y: 0, z: PM.DEALER_Z } });
+      const hips = S.createNode({ position: { x: 0, y: 0.688, z: 0 } }), chest = S.createNode({ rotation: { x: 0.16, y: 0, z: 0 } });
+      const armR = S.createNode({ position: { x: -0.516, y: 0.946, z: 0.043 } }), armL = S.createNode({ position: { x: 0.516, y: 0.946, z: 0.043 } });
+      S.addChild(droot, hips); S.addChild(hips, chest); S.addChild(chest, armR, armL); S.addChild(root, droot);
+      const backs = [], board = [];
+      for (let j = 0; j < 9; j++) { const g = S.createNode(); S.addChild(g, S.createNode(), S.createNode()); backs.push(g); S.addChild(root, g); }
+      for (let k = 0; k < 5; k++) { const b = S.createNode(); board.push(b); S.addChild(root, b); }
+      return { index: 5, root, backs, board, agent: { root: droot, hips, chest, parts: { armR, armL } } };
+    })()`, own);
+    const deal = own.window.BL.pokerDeal.create(stand), t = R.create();
+    for (const j of [0, 2, 4, 6, 8]) t.join("b" + j, "B" + j, true, j);
+    const snaps = [t.snapshot()];
+    for (let h = 0; h < 90; h++) {
+      for (const p of t.snapshot().seats) if (p && p.stack === 0) t.refill(p.id);
+      t.start(); snaps.push(t.snapshot());
+      while (t.playing) { const st = t.snapshot(); R.botAction(t, st.seats[st.turn].id); snaps.push(t.snapshot()); }
+    }
+    let k = 1, was = snaps[0];
+    deal.sync(was, null, false);
+    const DT = 1 / 60, frame = () => { if (k < snaps.length) { const st = snaps[k]; if (st.hand !== was.hand ? deal.ready : !deal.dealing) { deal.sync(st, was, false); was = st; k++; } } deal.update(DT, false); };
+    const newSpace = () => { for (const sp of v8.getHeapSpaceStatistics()) if (sp.space_name === "new_space") return sp.space_used_size; return NaN; };
+    for (let f = 0; f < 20000; f++) frame();
+    const windows = [];
+    for (let w = 0; w < 5; w++) { const profiler = new v8.GCProfiler(), before = newSpace(); profiler.start(); for (let f = 0; f < 6000; f++) frame(); windows.push({ gcs: profiler.stop().statistics.length, bytes: newSpace() - before }); }
+    const quiet = windows.filter(w => w.gcs === 0).map(w => w.bytes), least = quiet.length ? Math.min(...quiet) : NaN;
+    record("poker deal (#955): a table's deal, its cards, deck, shuffle and the dealer's hands, adds under 8 bytes a frame to new space through ninety hands",
+      least < 8 * 6000 && k > snaps.length / 2, JSON.stringify({ least, perFrame: +(least / 6000).toFixed(2), windows, played: k, of: snaps.length }));
+  }
+};
 const pokerUnitChecks = async BL => {
   pokerChecks(BL);
   await pokerSmokeChecks(BL);
@@ -52777,11 +54107,15 @@ const pokerUnitChecks = async BL => {
   pokerEveningChecks(BL);
   pokerCardLayerChecks(BL);
   pokerTellPropChecks(BL);
+  pokerChipChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();
   pokerCarryChecks(BL);
   pokerSeatingChecks(BL);
+  pokerClockChecks(BL);
+  pokerDealChecks(BL);
   pokerTellChecks();
+  pokerSeatedChecks();
   pokerAudioChecks(BL);
   await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
