@@ -4446,7 +4446,7 @@ const orbitFlow = async (b) => {
 // perf floor; `perf` runs the perf floor alone; `unit` (or nothing) runs only the global tier.
 // Two lanes limit concurrent WebGL boot pressure; four produced long startups
 // and a GPU context loss during the full suite.
-const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "bifrost", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
+const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const LANES = Number(process.env.LANES) || 2;
 const ARGS = process.argv.slice(2);
 for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
@@ -35252,10 +35252,10 @@ scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0"
       duplicate ||= claims > 1;
     }
     for (let i = 0; i < lab.stations.length; i++) lab.stations[i].enabled = enabled[i];
-    const workers = C.list.slice(0, 7), regular = lab.stations.map((station, i) => station.overflow ? -1 : i).filter(i => i >= 0);
-    const middle = lab.stations.findIndex(station => station.overflow), display = lab.displays.find(display => display.station === middle);
+    const workers = C.list.slice(0, 7), regular = lab.stations.map((station, i) => i);
+    const display = lab.displays.find(display => display.station === desk);
     prepare(workers.slice(0, 6));
-    const used = new Set(); let shared = false, premature = false, allClaimed = false, beakerWorked = false, dieRolled = false;
+    const used = new Set(); let shared = false, allClaimed = false, beakerWorked = false, dieRolled = false;
     const step = (seconds) => { for (let frame = 0; frame < seconds * 30; frame++) {
       C.update(1 / 30);
       const claims = new Set();
@@ -35264,28 +35264,24 @@ scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0"
         if (e.motion.labWork && e.lab.arrived) used.add(e.lab.station);
       }
       allClaimed ||= regular.every(i => claims.has(i));
-      premature ||= !workers[6].active && claims.has(middle);
       beakerWorked ||= lab.equipment.some(item => item.kind === "beaker" && item.holder?.lab.stage === "inspect");
       dieRolled ||= lab.equipment.some(item => item.kind === "die" && item.rolling);
     } };
     step(40);
-    const six = { used: regular.every(i => used.has(i)), allClaimed, premature };
+    const six = { used: regular.every(i => used.has(i)), allClaimed };
+    // A seventh finds every station taken: it comes in and takes its turn inside the room, sharing no station.
     prepare(workers.slice(6));
     step(30);
-    // Exercise the scene's real ownership-to-display update after the isolated
-    // companion simulation; the screens must switch without rebuilding text.
-    B.advance(1 / 60, 1 / 60);
-    const code = !display.node.visible && display.work.node.visible;
-    const before = display.work.strips[0].position.y;
-    lab.updateScreens(0.25, 1 << middle, 1 << middle);
-    const scroll = display.work.strips[0].position.y !== before;
-    const seventh = workers.find(e => e.lab.station === middle);
+    const seventh = workers[6], seventhIn = seventh.active && seventh.motion.lab && seventh.phase === "work";
+    // A worked computer's code scrolls without rebuilding its text.
+    const before = display.strips[0].position.y;
+    lab.updateScreens(0.25, 1 << desk);
+    const scroll = display.strips[0].position.y !== before;
     // Let the crew perform the sleep transition and claim its bed; assigning
     // the settled state directly leaves a sleeping Ooga with no bedroll.
-    if (seventh) seventh.owner.override = "sleeping";
+    seventh.owner.override = "sleeping";
     B.crew.refreshStates();
     C.update(1 / 30); B.advance(1 / 60, 1 / 60);
-    const restored = display.node.visible && !display.work.node.visible;
     const next = C.sites.findIndex((value, i) => i !== site && value.mirrorRoom);
     // The seventh's Ooga sleeps: its gorilla walks out to bed by itself, and is not one of the coworkers leaving.
     const departing = workers.filter(e => e.active && e.site === site && e.mode !== "sleeping");
@@ -35339,14 +35335,14 @@ scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0"
     }
     const bunchRecoveries = bunch.reduce((sum, e) => sum + e.stuck.recoveries, 0) - recoveries;
     return { actors: group.length, seconds, strokes: high.map((value, i) => value - low[i]), outside, duplicate,
-      regular: regular.length, used: [...used], six, shared, overflowWorked: used.has(middle), code, scroll, restored,
+      regular: regular.length, used: [...used], six, shared, seventhIn, scroll,
       released, searched, departures: departing.length, left: left.size, beakerWorked, dieRolled,
       turnedAt, soloLeft, bunchLeft: cleared.size, bunchRecoveries };
   })()`);
-  record("lab work: exclusive regular and overflow jobs animate correctly, and passive coworkers walk straight out together, without a route search or a doorway stall",
+  record("lab work: exclusive jobs animate correctly, a seventh takes its turn inside, and passive coworkers walk straight out together, without a route search or a doorway stall",
     state.actors === 2 && state.seconds.every(value => value > 2) && state.strokes.every(value => value > 0.03)
-    && !state.outside && !state.duplicate && state.regular === 6 && state.six.used && state.six.allClaimed && !state.six.premature
-    && !state.shared && state.overflowWorked && state.code && state.scroll && state.restored
+    && !state.outside && !state.duplicate && state.regular === 6 && state.six.used && state.six.allClaimed
+    && !state.shared && state.seventhIn && state.scroll
     && state.released && !state.searched && state.departures === 6 && state.left === state.departures
     && state.beakerWorked && state.dieRolled && state.turnedAt < 0.75 && state.soloLeft
     && state.bunchLeft === 3 && !state.bunchRecoveries, JSON.stringify(state));
@@ -37300,6 +37296,170 @@ const hangarShuffleSafety = { name: "hangar shuffle safety", why: "rule: the Jet
       && r.held.kind === null && r.held.rest && r.rider.kind === null && r.rider.rest, JSON.stringify(r));
 } };
 scene("hangar", { query: "character=portlandhodl", opts: { motion: true }, steps: [hangarWalking, hangarDoor, hangarFire, hangarAnomalies, hangarShuffleSafety, trip("hangar")] });
+// EntropyLab's hall (the scene `cleanroom`), behind the island lab's sliding doors. Bitcoin-Bill wears a hat and a
+// belt and keeps a pet, which is everything the suit and the deck have rules for.
+const CLEAN_OOGA = "Bitcoin-Bill", CLEAN_QUERY = `character=${CLEAN_OOGA}`;
+const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
+  const ooga = await walkKeys(b, CLEAN_OOGA, 9, -5, [0, 2.2], 0.5);
+  record("cleanroom walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the lab floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
+  record("cleanroom walking: the clean room leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
+  // The hall's sound: started by those keys with no cue to start it, and one made with the sound off starts as it comes back on.
+  const sound = await b.evaluate(`(() => { const A = __ooga.cleanroom.audio, was = BL.sound.muted;
+    BL.sound.setMuted(true); const made = BL.cleanroomAudio.create(), off = made.open; BL.sound.setMuted(false); const on = made.open; made.dispose(); BL.sound.setMuted(was);
+    return { keys: A.open, off, on, can: typeof AudioContext !== "undefined" && (!navigator.userActivation || navigator.userActivation.hasBeenActive) }; })()`);
+  record("cleanroom walking: the hall's sound bed has started by the visitor's first keys with no cue to start it, and one made with the sound off starts as the sound is turned back on", sound.can && sound.keys && !sound.off && sound.on, JSON.stringify(sound));
+} };
+const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga comes down from the viewing deck, suits up under the gowning arch, is let through the air shower onto the lab floor and takes the suit off on its way back up, its pet keeping to the deck throughout", run: async (b) => {
+  // Where the Ooga stands and what it wears: its suit, what the suit has taken out of sight, the air shower and its pet.
+  const read = () => b.evaluate(`(() => { const B = __ooga, C = B.cleanroom, a = B.pilot.player, p = a.root.position, pet = a.pet, s = C.suit.stats();
+    return { feet: +(p.y - a.baseY).toFixed(2), level: +C.suitLevel.toFixed(2), painted: s.painted, stripped: s.stripped, worn: a.parts.head.children.filter((n) => n.geometry && n.visible).length,
+      lock: C.lock.phase, inK: +C.lock.inK.toFixed(2), outK: +C.lock.outK.toFixed(2),
+      pet: pet && { feet: +pet.feet.toFixed(2), held: !!pet.hold, shown: pet.node.visible, away: +Math.hypot(pet.x - p.x, pet.z - p.z).toFixed(1) } }; })()`);
+  const stand = async (x, y, z, seconds) => { await b.evaluate(`(() => { const B = __ooga; B.pilot.navigate({ position: { x: ${x}, y: ${y}, z: ${z} }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(${seconds}, 1 / 30); })()`); return read(); };
+  const L = await b.evaluate(`(() => { const L = BL.cleanroomModels.LAYOUT; return { deck: L.DECK.y, arch: L.LOCK.arch.z, bench: L.LOCK.bench.z, in: L.LOCK.shower.z1, out: L.LOCK.shower.z0, lobby: L.HALL.z1 - 4 }; })()`);
+  // Its pet may be anywhere round the deck from the step before: it is given time to come round.
+  const deck = await stand(0, L.deck, L.lobby, 14);
+  record("cleanroom airlock: on the viewing deck the Ooga wears its own clothes, and its pet heels beside it", deck.level === 0 && deck.painted === 0 && deck.stripped === 0 && deck.worn > 0 && !!deck.pet && !deck.pet.held && Math.abs(deck.pet.feet - L.deck) < 0.05 && deck.pet.away < 2.5, JSON.stringify(deck));
+  // In the lobby with the doors shut, the view turned to trail the Ooga toward them: it stays this side of them.
+  const view = await b.evaluate(`(() => { const B = __ooga, L = BL.cleanroomModels.LAYOUT; B.pilot.navigate({ position: { x: 0.2, y: L.DECK.y, z: L.DOOR_Z - 2.65 }, yaw: 0, pitch: 0.2, dist: 4 }); B.advance(0.6, 1 / 60);
+    const eye = B.camera.position, a = B.pilot.player.root.position; return { eye: +eye.z.toFixed(2), ooga: +a.z.toFixed(2), doors: B.cleanroom.doors.k, doorZ: L.DOOR_Z, wall: L.HALL.z1 }; })()`);
+  record("cleanroom airlock: with the doors shut the view never stands behind them: turned to trail an Ooga in the lobby toward the doors, it is held inside the hall", view.doors === 0 && view.ooga < view.wall && view.eye < view.wall && view.eye > view.ooga, JSON.stringify(view));
+  const ante = await stand(0, 0, L.bench + 3, 1);
+  const shut = await stand(0, 0, L.in + 0.5, 1.2);
+  record("cleanroom airlock: down the stair nothing is put on before the bench, the pet stays up on the deck, and the air shower stays shut to an Ooga without a suit",
+    ante.level === 0 && ante.stripped === 0 && ante.pet.held && Math.abs(ante.pet.feet - L.deck) < 0.05 && shut.level === 0 && shut.inK === 0, JSON.stringify({ ante, shut }));
+  const half = await stand(0, 0, L.arch, 1.4), full = await stand(0, 0, L.arch, 2.4);
+  record("cleanroom airlock: under the gowning arch the suit goes on a piece at a time, and once it is on nothing else is worn: the hat and the belt are out of sight",
+    half.level > 0.2 && half.level < 1 && half.painted > 0 && half.painted < 9 && full.level === 1 && full.painted === 9 && full.stripped >= 2 && full.worn === 2, JSON.stringify({ half, full }));
+  const open = await stand(0, 0, L.in + 0.5, 1.2), blown = await stand(0, 0, (L.in + L.out) / 2, 1.2), through = await stand(0, 0, (L.in + L.out) / 2, 5);
+  record("cleanroom airlock: the air shower opens to the suited Ooga, shuts both doors round it while it blows, and then lets it out onto the lab floor",
+    open.inK > 0.9 && (blown.lock === "closing" || blown.lock === "blowing") && blown.outK === 0 && through.lock === "release" && through.outK > 0.9 && through.inK === 0, JSON.stringify({ open, blown, through }));
+  const floor = await stand(-12, 0, -20, 14);
+  record("cleanroom airlock: on the lab floor the Ooga stays suited and its pet has gone round the deck to stand over it", floor.level === 1 && floor.painted === 9 && floor.pet.held && floor.pet.shown && Math.abs(floor.pet.feet - L.deck) < 0.05 && floor.pet.away < 10, JSON.stringify(floor));
+  const back = await stand(0, 0, L.bench + 3, 1), up = await stand(0, L.deck, L.lobby, 14);
+  record("cleanroom airlock: back over the bench the suit is off and the Ooga's own clothes are on again, and up on the deck its pet comes round to heel",
+    back.level === 0 && back.painted === 0 && back.stripped === 0 && back.worn === deck.worn && up.level === 0 && !up.pet.held && up.pet.away < 2.5, JSON.stringify({ back, up }));
+  // Another player down on the lab floor, who then leaves: what was kept for their body goes with it.
+  const peer = await b.evaluate(`(() => { const B = __ooga, N = BL.net, id = 990137, S = BL.scenes.cleanroom;
+    const read = () => { const s = S.stats(); return { suited: s.suited, holds: s.petHolds, body: !!BL.remotePlayers.body(id) }; };
+    const before = read();
+    N.remotes.set(id, { id, login: "lab-peer", display: "Lab peer", body: "timechainb", bodyKind: "ooga", bodyName: "timechainb", zone: N.state.zone, poseZone: N.state.zone, x: -12, y: 0, z: -20, yaw: 0 });
+    B.advance(1, 1 / 30); const there = read();
+    N.remotes.delete(id); B.advance(0.2, 1 / 30); const gone = read();
+    return { before, there, gone }; })()`);
+  record("cleanroom airlock: another player on the lab floor is suited with their pet held up on the deck, and once they leave neither their suit nor their pet's hold is kept",
+    !peer.before.body && peer.there.body && peer.there.suited === peer.before.suited + 1 && peer.there.holds === peer.before.holds + 1 && !peer.gone.body && peer.gone.suited === peer.before.suited && peer.gone.holds === peer.before.holds, JSON.stringify(peer));
+} };
+const cleanroomSealed = { name: "cleanroom sealed", why: "rule: the lab floor is reached only through the gowning room: with the air shower shut nothing walks from the viewing deck to the floor, and with it open the floor opens", run: async (b) => {
+  const r = await b.evaluate(`(() => { const CM = BL.cleanroomModels, G = CM.GATES, L = CM.LAYOUT;
+    // Every place a body can walk to from the lobby, half a metre at a time, and how many of them are lab floor.
+    const flood = () => { const seen = new Set(), queue = [[0, L.HALL.z1 - 4, L.DECK.y]], key = (x, z, y) => Math.round(x * 2) + "," + Math.round(z * 2) + "," + Math.round(y * 4); let floor = 0;
+      seen.add(key(...queue[0]));
+      while (queue.length) { const [x, z, y] = queue.pop();
+        if (y < 0.3 && (Math.abs(x) > L.LOCK.half + 0.6 || z < L.LOCK.z0 - 0.6)) floor++;
+        for (const [dx, dz] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) { const nx = x + dx, nz = z + dz;
+          if (!CM.walkable(x, z, nx, nz, y, 0.3)) continue;
+          const ny = CM.supportAt(nx, nz, y), k = key(nx, nz, ny);
+          if (!(ny > -50) || Math.abs(ny - y) > CM.STEP || seen.has(k)) continue;
+          seen.add(k); queue.push([nx, nz, ny]); } }
+      return { cells: seen.size, floor }; };
+    CM.setGate(G.showerIn, true); CM.setGate(G.showerOut, true);
+    const shut = flood();
+    CM.setGate(G.showerIn, false); CM.setGate(G.showerOut, false);
+    const open = flood();
+    CM.setGate(G.showerIn, true); CM.setGate(G.showerOut, true);
+    return { shut, open }; })()`);
+  record("cleanroom sealed: with the air shower's doors shut no walk from the deck reaches the lab floor, and with them open the whole floor is reached", r.shut.cells > 1500 && r.shut.floor === 0 && r.open.floor > 4000, JSON.stringify(r));
+} };
+const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Ooga works every station from where it stands, each tool's own demonstration answering, every lesson opens in the board dialog four pages each, and End Session wipes the lab", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, S = B.cleanroom.stations, CM = BL.cleanroomModels, hud = B.hud;
+    // Every spot is a place a body can stand, on the lab floor.
+    const stand = S.spots.map((s) => CM.clearAt(s.x, s.z, 0, 0.3) && CM.supportAt(s.x, s.z, 0) === 0);
+    const press = (s, n = 1) => { B.pilot.navigate({ position: { x: s.x, y: 0, z: s.z }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30);
+      for (let i = 0; i < n; i++) { window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true })); B.advance(0.1, 1 / 30); window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true })); B.advance(0.2, 1 / 30); } };
+    const at = (id, label) => S.spots.filter((s) => s.id === id && s.label === label);
+    const act = (s) => { B.pilot.navigate({ position: { x: s.x, y: 0, z: s.z }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30); return document.getElementById("act").textContent; };
+    const acts = { entropy: act(at("entropy", "ROLL")[0]) };
+    press(at("entropy", "ROLL")[0], 12); press(at("seed", "PASSPHRASE")[0]); press(at("keys", "DERIVE")[0]); B.advance(3, 1 / 30);
+    const posts = at("multisig", "TURN KEY"); press(posts[0]); const one = S.state().multisig.signed.slice(); press(posts[1]); B.advance(3, 1 / 30);
+    const used = S.state(), grounded = B.pilot.player.root.position.y - B.pilot.player.baseY;
+    // Every lesson, through the dialog: its title lettered, its four pages turned.
+    const lessons = {};
+    for (const id of Object.keys(BL.cleanroomLessons.LESSONS)) { try { const board = BL.cleanroomLessons.board(id).open(); hud.openBoard(board); for (let i = 0; i < board.count; i++) { board.go(i); B.advance(1 / 30, 1 / 30); } lessons[id] = board.count; hud.closeBoard(); } catch (error) { lessons[id] = String(error.message || error); } }
+    // The other stations, each from its own console.
+    const one1 = (id, label, n = 1, wait = 0) => { press(at(id, label)[0], n); if (wait) B.advance(wait, 1 / 30); return S.state()[id]; };
+    const more = { privkey: one1("privkey", "SECURE"), psbt: one1("psbt", "INSPECT", 1, 4.2), tampered: one1("psbt", "INSPECT", 1, 4.2), lightning: one1("lightning", "DECODE", 1, 3.6), core: one1("core", "CHECK", 1, 4.4),
+      bip85: (one1("bip85", "DERIVE", 1, 1.4), one1("bip85", "DERIVE", 1, 1.4)), privacy: (one1("privacy", "SEND", 1, 2.2), one1("privacy", "SEND", 1, 2.2)), vanity: one1("vanity", "GRIND", 1, 12) };
+    // Eleven more payments, past the rack's twelve totes, each landed by the station's own clock.
+    const send = at("privacy", "SEND")[0]; for (let i = 0; i < 11; i++) { send.press(); S.update(2); }
+    more.rack = S.state().privacy;
+    // End Session, at the journal's console: every station is wiped.
+    const ended = one1("journal", "END SESSION");
+    return { stand, acts, used, one, grounded, lessons, more, ended, after: S.state(), furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id), heard: { ...B.cleanroom.audio.heard } }; })()`);
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  record("cleanroom stations: every spot to press is a place to stand, and at the entropy bay's console the act button says ROLL", r.stand.length > 0 && r.stand.every(Boolean) && r.acts.entropy === "ROLL", JSON.stringify({ stand: r.stand, acts: r.acts }));
+  record("cleanroom stations: twelve presses roll twelve dice, a press sets the passphrase, a press derives the next script type's twenty addresses, and the second co-signer's key opens the valve the first could not",
+    r.used.entropy.rolls === 12 && sum(r.used.entropy.faces) === 12 && r.used.seed.pass === true && r.used.keys.type === 86 && r.used.keys.lit === 20 && r.one.filter(Boolean).length === 1
+    && r.used.multisig.signed.filter(Boolean).length === 2 && r.used.multisig.open > 0.9 && r.used.multisig.level > 0.2 && Math.abs(r.grounded) < 0.05, JSON.stringify({ used: r.used, one: r.one, grounded: r.grounded }));
+  const m = r.more;
+  record("cleanroom stations: Secure entry turns on, the inspector passes one transaction and stops the next for its swapped change, an invoice decodes, the wallet file's checks run, two children are derived, two payments land apart, a thirteenth starts a fresh rack of twelve, and the grinders find a prefix Bech32 can spell",
+    r.furnished.length === r.bays.length && m.privkey.secure === true && m.psbt.runs === 1 && !m.psbt.bad && !m.psbt.busy && m.tampered.runs === 2 && m.tampered.bad && m.lightning.runs === 1 && !m.lightning.busy && m.core.runs === 1 && !m.core.busy
+    && m.bip85.index === 1 && m.privacy.sent === 2 && m.privacy.lit === 2 && m.rack.sent === 13 && m.rack.lit === 1 && !m.vanity.on && m.vanity.found > 0 && m.vanity.chars === 2 && /^bc1q[ac-hj-np-z02-9]{2}$/.test(m.vanity.prefix), JSON.stringify(m));
+  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with four pages, and End Session at the journal's console wipes every station",
+    r.bays.every((id) => r.lessons[id] === 4) && r.lessons.offline === 4 && r.lessons.verify === 4 && r.ended.ended === 1 && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
+    && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false, JSON.stringify({ lessons: r.lessons, ended: r.ended, after: r.after }));
+  record("cleanroom stations: each demonstration is heard where it happens: dice rattle, keys turn, the valve opens, the inspector passes one and warns of the next, the robot's servo runs, parcels land and the autoclave lets off steam",
+    r.heard.roll === 12 && r.heard.key === 2 && r.heard.valve === 1 && r.heard.warn === 1 && r.heard.pass >= 6 && r.heard.servo === 2 && r.heard.drop >= 4 && r.heard.steam === 1 && r.heard.beep >= 8, JSON.stringify(r.heard));
+} };
+const cleanroomStaff = { name: "cleanroom staff", why: "rule: the lab's staff pace their own posts in the suit, never through equipment or out of their bays, each a body the visitor's Ooga meets where it stands", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, C = B.cleanroom, CM = BL.cleanroomModels, staff = C.scene.staff, actors = C.scene.staffActors, out = { n: staff.length, moved: 0, strayed: 0, inside: 0, off: 0, suited: 0 };
+    B.pilot.navigate({ position: { x: 0, y: CM.LAYOUT.DECK.y, z: CM.LAYOUT.HALL.z1 - 4 }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30);
+    const from = staff.map((a) => ({ x: a.root.position.x, z: a.root.position.z }));
+    for (let t = 0; t < 24; t += 0.5) { B.advance(0.5, 1 / 30);
+      staff.forEach((a, i) => { const p = a.root.position, post = actors[i].post; if (Math.hypot(p.x - post.x, p.z - post.z) > post.reach + 0.45) out.strayed++; if (!CM.clearAt(p.x, p.z, 0, 0.3)) out.inside++; if (Math.abs(p.y) > 0.6 || CM.supportAt(p.x, p.z, 0) !== 0) out.off++; }); }
+    staff.forEach((a, i) => { if (Math.hypot(a.root.position.x - from[i].x, a.root.position.z - from[i].z) > 0.3) out.moved++; if (a.wear && a.wear.fitted) out.suited++; });
+    // Each is a body for the driven Ooga to meet, where it stands now.
+    out.actors = actors.every((x, i) => x.radius > 0 && x.height > 1 && Math.hypot(x.x - staff[i].root.position.x, x.z - staff[i].root.position.z) < 0.01);
+    return out; })()`);
+  record("cleanroom staff: eight suited gorillas pace their posts for twenty-four seconds, each keeping to its own bay's post, on the lab floor and out of the equipment",
+    r.n === 8 && r.moved >= 6 && r.strayed === 0 && r.inside === 0 && r.off === 0 && r.suited === r.n && r.actors, JSON.stringify(r));
+} };
+const cleanroomDoors = { name: "cleanroom doors", why: "playthrough: the island lab's sliding doors walk the same Ooga through into the clean room's lobby, and the clean room's walk it back out into the lab, a visitor in third person keeping that view both ways", run: async (b) => {
+  const asked = await b.evaluate(`(() => { const B = __ooga, d = BL.scenes.hub.debug.labDoor, m = B.island.mouths.find((q) => q.id === "c11"), sr = Math.sin(m.ry), cr = Math.cos(m.ry), along = d.doorZ + 2.2;
+    // The visitor's own body, which the island keeps apart from its Ooga's working one.
+    ${DRIVEN_OF} const own = B.cavemen.get("${CLEAN_OOGA}"); if (!drivenOf(B, own)) B.pilot.possess(own);
+    B.pilot.navigate({ position: { x: m.x + sr * along, y: m.floorY, z: m.z + cr * along }, yaw: m.ry, pitch: 0.2, dist: 4 }); B.advance(0.5, 1 / 60);
+    const a = drivenOf(B, own), p = a.root.position, near = d.nearby(p.x, p.y - a.baseY + 1.1, p.z); d.walk.ask(); return { near, shut: d.door.k === 0 }; })()`);
+  const inside = await untilPage(b, 'B.scene === "cleanroom" && !B.transitioning', 20000);
+  // How the view stands to the Ooga being walked: its distance from the head, and whether it has been taken into the eyes.
+  const VIEW_OF = `const viewOf = (B, walk, camera) => { const a = B.pilot.player, p = a.root.position, c = camera.position; return { phase: walk.phase, gap: +Math.hypot(c.x - p.x, c.y - (p.y - a.baseY + a.headOffset), c.z - p.z).toFixed(2), eyes: walk.state.lens === "eyes", head: !!a.parts.head.cameraHidden }; };`;
+  const lobby = inside && await b.evaluate(`(() => { ${VIEW_OF} const B = __ooga, mid = viewOf(B, B.cleanroom.walk, BL.scenes.cleanroom.camera); __ooga.advance(4, 1 / 60); const a = B.pilot.player, p = a.root.position, L = BL.cleanroomModels.LAYOUT;
+    return { name: a.traits.name, feet: +(p.y - a.baseY).toFixed(2), z: +p.z.toFixed(2), walk: B.cleanroom.walk.phase, k: B.cleanroom.doors.k, on: p.z < L.DOOR_Z - 1 && p.z > L.DECK.lobby && Math.abs(p.y - a.baseY - L.DECK.y) < 0.05, suit: B.cleanroom.suitLevel, mid, view: B.pilot.view }; })()`);
+  // Going in, the far side still has the walk; coming out it hands over only once the Ooga and the view are both past
+  // the doors, so the island may have let go already.
+  const third = (r, walking) => !!r && (!walking || r.mid.phase === "arriving") && r.mid.gap > 2 && !r.mid.eyes && !r.mid.head && r.view === "orbit";
+  // Asked while the clean room is still being readied behind the doors, the walk starts as soon as it is.
+  record("cleanroom doors: Space at the lab's shut doors walks the same Ooga through them into the clean room's lobby in the third-person view it had, never through its own eyes, where the walk lets it go with the doors shut behind it and no suit on",
+    !!asked.near && asked.near.kind === "lab-door" && (asked.near.state === "enter" || asked.near.state === "loading") && asked.shut && !!lobby && lobby.name === CLEAN_OOGA && lobby.on && lobby.walk === "idle" && lobby.k === 0 && lobby.suit === 0 && third(lobby, true), JSON.stringify({ asked, lobby }));
+  // Back out: turned to the doors and walked into them.
+  await b.evaluate(`(() => { const B = __ooga, L = BL.cleanroomModels.LAYOUT; B.pilot.navigate({ position: { x: 0, y: L.DECK.y, z: L.DOOR_Z - 1.7 }, yaw: Math.PI, pitch: 0.2, dist: 4 }); B.advance(0.3, 1 / 60); })()`);
+  await walkToward(b, 0, 1, 3);
+  const out = await untilPage(b, 'B.scene === "hub" && !B.transitioning', 20000);
+  const lab = out && await b.evaluate(`(() => { ${VIEW_OF} const B = __ooga, d = BL.scenes.hub.debug.labDoor, mid = viewOf(B, d.walk, BL.scenes.hub.camera); __ooga.advance(6, 1 / 60); const m = B.island.mouths.find((q) => q.id === "c11"), a = B.pilot.player, p = a.root.position, sr = Math.sin(m.ry), cr = Math.cos(m.ry);
+    return { name: a.traits.name, past: +((p.x - m.x) * sr + (p.z - m.z) * cr - d.doorZ).toFixed(2), across: +((p.x - m.x) * cr - (p.z - m.z) * sr).toFixed(2), walk: d.walk.phase, k: d.door.k, mid, view: B.pilot.view }; })()`);
+  record("cleanroom doors: walking into the clean room's doors walks the same Ooga back out into the island's lab in the third-person view it had, on from the doors to where it is let go with them shut behind it",
+    !!lab && lab.name === CLEAN_OOGA && lab.past > 2 && lab.past < 6.2 && Math.abs(lab.across) < 1.6 && lab.walk === "idle" && lab.k === 0 && third(lab, false), JSON.stringify(lab));
+} };
+const cleanroomCanvas = { name: "cleanroom canvas2d", why: "contract: the Canvas 2D fallback boots and draws the clean room, suit and all", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = window.__ooga, c = document.getElementById("scene"), t = document.createElement("canvas"); t.width = t.height = 8; const x = t.getContext("2d", { willReadFrequently: true });
+    B.pilot.navigate({ position: { x: 0, y: 0, z: -12 }, yaw: 0, pitch: 0.3, dist: 6 }); B.advance(1, 1 / 30);
+    x.drawImage(c, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data, seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(d[i] + "," + d[i + 1] + "," + d[i + 2]);
+    return { kind: B.renderer.kind, scene: B.scene, colours: seen.size, suit: B.cleanroom.suitLevel, painted: B.cleanroom.suit.stats().painted }; })()`);
+  record("cleanroom canvas2d: with WebGL2 unavailable the clean room still boots and paints, the Ooga suited on its floor", r.kind === "canvas2d" && r.scene === "cleanroom" && r.colours >= 4 && r.suit === 1 && r.painted === 9, JSON.stringify(r));
+} };
+scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, cleanroomStaff, trip("cleanroom")] });
+scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
+scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
 const caveDirectory = (mobile = false) => ({ name: "cave directory", why: "rule: browsing connected projects loads no external code, holds movement, closes safely and disposes on travel; external travel sends no OBL payload or referrer", run: async (b) => {
   const click = async selector => {
@@ -38281,10 +38441,13 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           if (t.snapshot().result && won.length === 1 && bust.length === 1) hand = { won: won[0], bust: bust[0], attempt };
         }
         if (hand) {
-          // Four seconds frame by frame (a push of 1 s may run first, then a slump of 2.4 s): each tell starts once.
-          const kw = I * 9 + hand.won, kb = I * 9 + hand.bust, seen = { cheers: 0, slumps: 0, up: 0, bow: 0 };
+          // Frame by frame through the dealer's runout (the result's tells wait until it shows the result, up to some
+          // ten seconds for an all in before the flop) and four seconds on (a push of 1 s may run first, then a slump of
+          // 2.4 s): each tell starts once, and never before the dealer has shown the result.
+          const kw = I * 9 + hand.won, kb = I * 9 + hand.bust, seen = { cheers: 0, slumps: 0, up: 0, bow: 0, early: 0 };
           let lastW = P.tells.kind[kw], lastB = P.tells.kind[kb];
-          for (let f = 0; f < 120; f++) {
+          for (let f = 0, after = 0; f < 600 && after < 120; f++) {
+            if (view.deal.beforeResult) { if (P.tells.kind[kw] === TELL.CHEER || P.tells.kind[kb] === TELL.SLUMP) seen.early++; } else after++;
             B.advance(1 / 30, 1 / 30);
             const w = P.tells.kind[kw], u = P.tells.kind[kb];
             if (w === TELL.CHEER && lastW !== TELL.CHEER) seen.cheers++;
@@ -38293,14 +38456,14 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
             seen.up = Math.min(seen.up, look(actor(hand.won)).rx); seen.bow = Math.max(seen.bow, look(actor(hand.bust)).hx);
           }
           const ends = { won: look(actor(hand.won)), bust: look(actor(hand.bust)) };
-          out.result = { hand, seen, ends, ok: seen.cheers === 1 && seen.slumps === 1 && seen.up < -2 && seen.bow > 0.4 && sitting(ends.won) && sitting(ends.bust) };
+          out.result = { hand, seen, ends, ok: seen.cheers === 1 && seen.slumps === 1 && seen.early === 0 && seen.up < -2 && seen.bow > 0.4 && sitting(ends.won) && sitting(ends.bust) };
         } else out.result = { hand: null, ok: false };
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
       return out;
     })()`);
     record("rule: a bot's fold moves its arms and sends its own two cards from its seat alone to the burn pile, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
     record("rule: a bot's all in sweeps its arms and pushes a stack from its own chip pile, and it settles to sitting", events.push.ok, JSON.stringify(events.push));
-    record("rule: a hand's winner cheers and the seat it busts slumps, each once for the one result, each ending seated plainly", events.result.ok, JSON.stringify(events.result));
+    record("rule: a hand's winner cheers and the seat it busts slumps, each once for the one result and never before the dealer shows it, each ending seated plainly", events.result.ok, JSON.stringify(events.result));
     // The visitor: sweat on turn, the bot hold measured on the scene's clock, an emote over a running tell, and standing
     // up mid-tell. Whatever happens, the visitor holds no seat after and the table's auto-deal and `calm` are put back.
     const visitor = await b.evaluate(`(() => {
@@ -38344,7 +38507,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           out.walked = { away, back, ok: away.held && !away.seated && !away.shown && back.seated && back.level === 0 && back.turnFor < 0.5 && !back.shown };
         }
         // Thinking: after a call the next bot takes a think time of its own, inside its action clock; after a raise of
-        // three pots a bot facing it thinks over a big spot (4 to 10 s at its tempo, or a tank dipping a little into its
+        // three pots a bot facing it thinks over a big spot (1.6 to 4 s at its tempo, or a tank dipping a little into its
         // bank). Turns that are not one of the two cases are played on.
         let quiet = first.hold === 0 && first.bot ? first : null, big = null;
         for (let g = 0; g < 12 && !(quiet && big); g++) {
@@ -38354,7 +38517,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           else { const r = act("call"); if (!quiet && r.hold === 0 && r.bot) quiet = r; }
         }
         const R = BL.pokerRules;
-        out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.7 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 4 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
+        out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.4 * 0.75 - 0.05 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 1.6 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
         // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
         // seat to the burn pile.
@@ -39523,7 +39686,7 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   record("rule: on Canvas 2D a fold runs its toss through the scene's prop calls", lite.ok, JSON.stringify(lite));
 } }] });
 // Seated in 3D (#959 parts 9 and 14): a first sit opens the Ooga's own first-person view in the chair, not the 2D panel;
-// a held Space peeks (the hands reach, the cards lift, the faces show on this page only and the pose carries the
+// a held Space peeks (the fists go to the cards, their near halves bend up, the faces show on this page only and the pose carries the
 // flag), the arrows look round without acting, C acts on the visitor's turn, the third person frames the chair from
 // behind with the hand's inset, the table panel opens from the 3D HUD and Back to 3D returns to the view left, and
 // Stand up leaves through the panel's own confirmation. The other seats' cards stay backs throughout, and a turn
@@ -39549,12 +39712,23 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const turn = await b.evaluate(`(() => { ${kit}
     if (t.snapshot().seats.filter(Boolean).length < 3) P.action("bots");
     P.action("start");
+    // Waiting to act, the same choices are up as the move to make in turn: one press chooses it, a second clears it.
+    const A = document.querySelector('[data-seated="actions"]'), callB = A.querySelector('[data-seated-act="call"]');
+    let wait = null;
+    for (let g = 0; g < 900 && !mine() && !wait; g++) {
+      B.advance(1 / 30, 1 / 30);
+      const w = t.snapshot(HERO);
+      if (w.turn < 0 || w.turn === own() || A.hidden) continue;
+      wait = { mode: A.dataset.mode, note: !A.querySelector('[data-seated="wait"]').hidden };
+      callB.click(); wait.pressed = callB.getAttribute("aria-pressed") === "true";
+      callB.click(); wait.cleared = callB.getAttribute("aria-pressed") === "false"; wait.version = t.version === w.version;
+    }
     const reached = until(mine, 40); B.advance(1 / 30, 1 / 30);
     const s = t.snapshot(), m = P.seated.markers[0], M = BL.pokerModels, h = D.pilot.player.traits.height;
     const off = Math.hypot(m.position.x - (M.TABLES[0].x + M.SEATS[s.turn].hipX), m.position.z - (M.TABLES[0].z + M.SEATS[s.turn].hipZ));
-    return { reached, actions: !document.querySelector('[data-seated="actions"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
+    return { reached, wait, waited: !!wait && wait.mode === "wait" && wait.note && wait.pressed && wait.cleared && wait.version, actions: !A.hidden && A.dataset.mode === "turn" && A.querySelector('[data-seated="wait"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
   })()`);
-  record("poker seated: the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
+  record("poker seated: waiting to act the choices stay up to choose a move ahead, a press choosing and a second clearing it without acting; the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.waited && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
   // Regressions: a short all-in raise the rules accept is offered; the emotes are named; a pre-action at a live table
   // carries the version it was taken at, which the live table asks for.
   const offered = await b.evaluate(`(() => { ${kit}
@@ -39575,18 +39749,19 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const peek = await b.evaluate(`(() => { ${kit}
     B.advance(0.6, 1 / 30);
     const j = own(), cave = D.pilot.player, faces = back[j].children.map(c => c.geometry !== backGeo);
-    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: cave.parts.armR.rotation.x < -1.2, others: othersBacks() };
+    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: !!cave.parts.armR.quaternion && !!cave.parts.armL.quaternion, bent: back[j].children.every((c, i) => c.geometry === BL.pokerCards.bent(t.snapshot(HERO).seats[j].cards[i], BL.pokerCards.BENDS)), others: othersBacks() };
   })()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   const looked = await b.evaluate(`(() => { ${kit}
     B.advance(0.4, 1 / 30);
     const j = own(), v = t.version, yaw = Q.yaw;
-    return { k: Q.peek, flat: P.seated.lifted[j] === 0, backs: back[j].children.every(c => c.geometry === backGeo), flag: (D.pilot.player.visualData[3] & 64) !== 0, v, yaw };
+    const arms = D.pilot.player.parts;
+    return { k: Q.peek, flat: P.seated.lifted[j] === 0, backs: back[j].children.every(c => c.geometry === backGeo), flag: (D.pilot.player.visualData[3] & 64) !== 0, v, yaw, arms: !arms.armR.quaternion && !arms.armL.quaternion && arms.armR.rotation.x === -0.9 };
   })()`);
   await b.key("ArrowLeft");
   const lookOk = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); return { yaw: Q.yaw, version: t.version }; })()`);
-  record("poker seated: a held peek lifts the cards face up on this page and flags the pose; letting go lays them flat as backs; looking round never acts",
-    peek.k === 1 && peek.faces.every(Boolean) && peek.lifted === 1 && peek.flag && peek.reach && peek.others && looked.k === 0 && looked.flat && looked.backs && !looked.flag && lookOk.yaw !== looked.yaw && lookOk.version === looked.v,
+  record("poker seated: a held peek bends the cards up with their faces under the bent half on this page, puts both fists at them and flags the pose; letting go lays them flat as backs with the arms back; looking round never acts",
+    peek.k === 1 && peek.faces.every(Boolean) && peek.lifted === 1 && peek.flag && peek.reach && peek.bent && peek.others && looked.k === 0 && looked.flat && looked.backs && looked.arms && !looked.flag && lookOk.yaw !== looked.yaw && lookOk.version === looked.v,
     JSON.stringify({ peek, looked, lookOk }));
   await tapKey(b, "c");
   const acted = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); const p = t.snapshot().seats[own()]; return { last: p.lastAction, mine: mine() }; })()`);
@@ -40865,6 +41040,7 @@ scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card
 scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#joy-look", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", "#leave-hud"] })] });
 scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#joy-look", "#leave-hud"] }), factoryGreeter] });
 scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
+scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
 scene("bifrost", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
 scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
 // The keypad's controls are its physical keys: from the first person a phone shows, each is on screen with nothing of
@@ -45816,7 +45992,7 @@ const pokerEmoteChecks = () => {
     E.gesture(cave, kind, 1); if (!atSit()) everyGestureSettles = false;
     for (let i = 1; i < 60; i++) { sit(); E.gesture(cave, kind, i / 60); }
   }
-  record("poker emotes: six gestures, each starting and ending on the sitting pose and moving in between", E.GESTURES.length === 7 && everyGestureSettles && everyGestureMoves);
+  record("poker emotes: five gestures, none a knock (two raps are a check's alone), each starting and ending on the sitting pose and moving in between", E.GESTURES.length === 6 && !E.GESTURES.includes("knock") && everyGestureSettles && everyGestureMoves);
   record("poker emotes: a gesture writes only the arms and the head", foreign === 0, "foreign writes " + foreign);
 };
 // BEGIN pokerCarryChecks
@@ -46250,8 +46426,17 @@ const pokerClockChecks = (BL) => {
       checkVoid: P(pre("check"), at(20, null)), callAnyVoid: P(pre("callAny"), at(20, null)), callAny: P(pre("callAny"), at(0, free)),
       street: P(pre("checkFold"), at(0, free, "turn")), hand: P(pre("callAny"), at(0, free, "flop", 4)), checkFacing: P({ kind: "check", hand: 3, phase: "flop", bet: 20 }, at(20, owe))
     };
-    record("poker pre-actions: Check/Fold checks or folds into a bet, Check and Call Any are voided when the bet changes, a new street or hand voids all, and none acts before the turn",
-      rows.keep === "keep" && rows.checkFree === "call" && rows.checkFolds === "fold" && rows.checkVoid === "void" && rows.callAnyVoid === "void" && rows.callAny === "call" && rows.street === "void" && rows.hand === "void" && rows.checkFacing === "void", JSON.stringify(rows));
+    // A raise chosen ahead (the seated 3D view's): taken at its amount when the turn allows it, void when the bet
+    // changed, when the amount is under the turn's minimum or over its maximum, or when the turn cannot raise.
+    const raise = (amount, bet = 20) => ({ kind: "raise", hand: 3, phase: "flop", bet, amount }), can = { check: false, call: 20, canRaise: true, min: 40, max: 300 };
+    const raises = {
+      waits: P(raise(60), at(20, null)), plays: P(raise(60), at(20, can)), atMin: P(raise(40), at(20, can)), allIn: P(raise(300), at(20, can)), short: P(raise(90), at(20, { ...can, min: 120, max: 90 })),
+      under: P(raise(30), at(20, can)), over: P(raise(301), at(20, can)), betMoved: P(raise(60), at(40, can)), closed: P(raise(60), at(20, { ...can, canRaise: false })), street: P(raise(60), at(20, can, "turn"))
+    };
+    record("poker pre-actions: Check/Fold checks or folds into a bet, Check and Call Any are voided when the bet changes, a new street or hand voids all, and none acts before the turn; a raise chosen ahead plays only at an amount the turn allows with the bet unchanged",
+      rows.keep === "keep" && rows.checkFree === "call" && rows.checkFolds === "fold" && rows.checkVoid === "void" && rows.callAnyVoid === "void" && rows.callAny === "call" && rows.street === "void" && rows.hand === "void" && rows.checkFacing === "void"
+      && raises.waits === "keep" && raises.plays === "raise" && raises.atMin === "raise" && raises.allIn === "raise" && raises.short === "raise" && raises.under === "void" && raises.over === "void" && raises.betMoved === "void" && raises.closed === "void" && raises.street === "void",
+      JSON.stringify({ rows, raises }));
   }
   {
     // Think times: each spot's range at the edges, the tempo hashed from the name and the same each time, and a tank
@@ -46260,8 +46445,8 @@ const pokerClockChecks = (BL) => {
     const K = T.THINK, near = (a, b) => Math.abs(a - b) < 1e-9;
     const tempo = T.tempo("portlandhodl"), ranges = [K.EASY, K.CALL, K.BIG].map(k => [T.think(k, "x", 0, 1, 0, 99, 0) / T.tempo("x"), T.think(k, "x", 1 - 1e-12, 1, 0, 99, 0) / T.tempo("x")]);
     const tempos = ["Bot 1", "Bot 2", "satoshi", "portlandhodl", "w-s-bitcoin"].map(T.tempo);
-    const capped = T.think(K.BIG, "x", 1 - 1e-12, 1, 0, 5, 30) <= 5 - T.THINK_MARGIN + 1e-9 && T.think(K.BIG, "x", 0, 0, 1, 15, 30) <= 15 + T.DIP_MAX && T.think(K.BIG, "x", 0, 0, 1, 15, 30) > 15 - T.THINK_MARGIN;
-    const spots = near(ranges[0][0], 1) && near(ranges[0][1], 3) && near(ranges[1][0], 2) && near(ranges[1][1], 5) && near(ranges[2][0], 4) && near(ranges[2][1], 10);
+    const capped = T.think(K.BIG, "x", 1 - 1e-12, 1, 0, 5, 30) <= 5 - T.THINK_MARGIN + 1e-9 && T.think(K.BIG, "x", 0, 0, 1, 5, 30) <= 5 + T.DIP_MAX && T.think(K.BIG, "x", 0, 0, 1, 5, 30) > 5 - T.THINK_MARGIN;
+    const spots = near(ranges[0][0], 0.4) && near(ranges[0][1], 1.2) && near(ranges[1][0], 0.8) && near(ranges[1][1], 2) && near(ranges[2][0], 1.6) && near(ranges[2][1], 4);
     const t = R.create(), names = ["Bot 1", "Bot 3", "Bot 5", "Bot 7", "Bot 9"];
     names.forEach((n, j) => t.join("bot-" + j, n, true, j * 2));
     let now = 0, timeouts = 0, decisions = 0, longest = 0, dipped = 0, rolls = 1;
@@ -46282,8 +46467,8 @@ const pokerClockChecks = (BL) => {
       }
       now += 6; t.tick(now);
     }
-    record("poker think times: easy 1 to 3 s, call 2 to 5, big 4 to 10, a tempo of its own hashed from each name, a tank dipping only a little into the bank, and computer opponents on the clock never time out",
-      spots && tempos.every(x => x >= 0.75 && x <= 1.3) && new Set(tempos).size === tempos.length && tempo === T.tempo("portlandhodl") && capped && timeouts === 0 && decisions > 150 && longest > 4 && t.snapshot().history.every(line => !/time runs out/.test(line)),
+    record("poker think times: easy 0.4 to 1.2 s, call 0.8 to 2, big 1.6 to 4, a tempo of its own hashed from each name, a tank dipping only a little into the bank, and computer opponents on the clock never time out",
+      spots && tempos.every(x => x >= 0.75 && x <= 1.3) && new Set(tempos).size === tempos.length && tempo === T.tempo("portlandhodl") && capped && timeouts === 0 && decisions > 150 && longest > 1.6 && t.snapshot().history.every(line => !/time runs out/.test(line)),
       JSON.stringify({ ranges, tempos, capped, timeouts, decisions, longest: +longest.toFixed(2), dipped }));
   }
 };
@@ -46418,9 +46603,10 @@ const pokerTellChecks = () => {
     triggers.gulp = starts.length === 1 && starts[0][0] === BASE + 1 && starts[0][1] === TELL.GULP;
   }
   {
-    // Every other action, and the turn reaching seats facing small bets, start nothing.
+    // Every other action but a check (which knocks, checked with the event tells below), and the turn reaching seats
+    // facing small bets, start nothing.
     const v = table({ turn: 0, pot: 100, currentBet: 10 }), state = primed(v), starts = [];
-    const acts = ["Small blind", "Big blind", "Call", "Check", "Bet", "Raise", ""];
+    const acts = ["Small blind", "Big blind", "Call", "Bet", "Raise", ""];
     run(state, v, 8, { starts, each: i => { if (i % 30 === 5) { const s = (i / 30) | 0, seat = s % 6; v.seats[seat].lastAction = acts[s % acts.length]; v.turn = (seat + 1) % 6; } } });
     triggers.none = starts.length === 0;
   }
@@ -46496,7 +46682,13 @@ const pokerTellChecks = () => {
     v.turn = -1; v.ended = true; v.phase = "showdown"; v.seats[2].won = false; v.seats[3].won = true;
     const again = []; run(state, v, 3, { starts: again });
     out.newHandOverCheer = cheering && tossed && only(again, BASE + 3, TELL.CHEER);
-    record("poker tells: an event tell replaces a gulp and a fidget, waits out a push, gives way to the next hand; no fidget under a tell or on turn; a folded seat only looks",
+    // A check raps the table twice, once for the check; a call, a bet or a raise raps nothing, and no fidget drums.
+    v = table({ turn: 3 }); state = primed(v);
+    const knocks = [];
+    v.seats[2].lastAction = "Check"; run(state, v, 2, { starts: knocks });
+    for (const a of ["Call", "Bet", "Raise"]) { v.seats[1].lastAction = a; run(state, v, 1, { starts: knocks }); }
+    out.checkKnocks = only(knocks, BASE + 2, TELL.KNOCK) && !("DRUM" in FIDGET) && T.KNOCK_TIME > 0;
+    record("poker tells: an event tell replaces a gulp and a fidget, waits out a push, gives way to the next hand; no fidget under a tell or on turn; a folded seat only looks; only a check raps the table",
       Object.values(out).every(Boolean), JSON.stringify(out));
   }
   // Calm, and the fidget gap.
@@ -46518,6 +46710,38 @@ const pokerTellChecks = () => {
     record("poker tells: calm, a minute brings no fidget; otherwise every seat waiting in the hand fidgets, each 4 to 11 s apart",
       calmNone && everySeat && inRange && onlySeated && T.FIDGET_GAP_MIN === 4 && T.FIDGET_GAP_MAX === 11,
       JSON.stringify({ calmNone, everySeat, onlySeated, gaps: gaps.map(g => +g.toFixed(2)), firsts: firsts.map(g => +g.toFixed(2)) }));
+  }
+  // A look at its own hand: 40 hands of four betting rounds, the turn going twice round the six seats in each round for
+  // 1.5 s a seat. A look starts only at the seat on turn, at most once a seat a round, more often before the flop than
+  // after it, and is on its way down within a step of the turn moving on; never under calm, at a chair someone drives
+  // or while the table's hands are dealt.
+  {
+    const play = (state, calm, rand, onStep) => {
+      const v = table({ turn: 0, hand: 20, phase: "preflop" });
+      for (let hand = 0; hand < 40; hand++) for (const phase of ["preflop", "flop", "turn", "river"]) for (let lap = 0; lap < 2; lap++) for (let seat = 0; seat < 6; seat++) {
+        Object.assign(v, { hand: 20 + hand, phase, turn: seat });
+        for (let i = 0; i < 90; i++) { const before = Array.from(state.peek); T.step(state, TB, v, DT, rand, calm); onStep(state, v, before, hand * 4 + ["preflop", "flop", "turn", "river"].indexOf(phase), i); }
+      }
+    };
+    let state = primed(table({ turn: 0, hand: 19 })), offTurn = 0, late = 0, first = 0, later = 0, climbing = 0;
+    const per = new Map();
+    play(state, false, seeded(3), (st, v, before, round, i) => {
+      for (let s = 0; s < SEATS; s++) {
+        const k = BASE + s, now = st.peek[k];
+        if (now > 0 && !before[k]) { if (s !== v.turn) offTurn++; if (i !== 0) late++; const key = round * SEATS + s; per.set(key, (per.get(key) || 0) + 1); if (round % 4 === 0) first++; else later++; }
+        // Off turn a look is only ever on its way down.
+        if (s !== v.turn && now > 0 && now < 1 - T.PEEK_OUT) climbing++;
+      }
+    });
+    const once = [...per.values()].every(n => n === 1);
+    let quiet = 0;
+    state = primed(table({ turn: 0, hand: 19 })); play(state, true, seeded(3), st => { if (st.peek.some(t => t > 0)) quiet++; });
+    state = primed(table({ turn: 0, hand: 19 })); state.driven.fill(1); play(state, false, seeded(3), st => { if (st.peek.some(t => t > 0)) quiet++; });
+    let held = 0;
+    state = primed(table({ turn: 0, hand: 19 })); state.hold[TB] = 1; play(state, false, seeded(3), st => { for (let k = 0; k < st.peek.length; k++) if (T.peekLift(st, k) > 0.01) held++; });
+    record("poker tells: a seat looks at its hand only as the turn reaches it, at most once a betting round and more often before the flop; never under calm, at a driven chair or while the hand is dealt",
+      first > 0 && later > 0 && first / 240 > later / 720 && offTurn === 0 && late === 0 && once && climbing === 0 && quiet === 0 && held === 0 && !("PEEK" in FIDGET),
+      JSON.stringify({ first, later, offTurn, late, once, climbing, quiet, held }));
   }
   // Poses, on a stand-in seated caveman.
   {
@@ -46542,8 +46766,8 @@ const pokerTellChecks = () => {
     const set = (kind, fidget, t) => { state.kind[k] = kind; state.t[k] = kind ? t : 0; state.fidget[k] = fidget; state.fidgetT[k] = fidget ? t : 0; };
     let settles = true, moves = true, idleSilent = true;
     const cases = [];
-    for (let kind = 1; kind <= 5; kind++) cases.push([kind, 0]);
-    for (let f = 1; f <= 3; f++) cases.push([0, f]);
+    for (const kind of Object.values(TELL)) if (kind) cases.push([kind, 0]);
+    for (const f of Object.values(FIDGET)) if (f) cases.push([0, f]);
     for (const [kind, f] of cases) {
       for (const t of [-0.5, 0, 1, 1.5]) { sit(); set(kind, f, t); T.pose(cave, state, k, YAW); if (!atSit()) settles = false; }
       sit(); set(kind, f, 0.5); T.pose(cave, state, k, YAW); if (atSit()) moves = false;
@@ -46723,7 +46947,7 @@ const pokerTellChecks = () => {
     const sweating = state.sweat[k] === 1;
     v.turn = -1; v.ended = true; v.phase = "showdown"; v.seats[3].won = true; run(state, v, 0.2);
     const cheering = state.kind[k] === TELL.CHEER && state.t[k] > 0;
-    state.fidget[k] = FIDGET.DRUM; state.sweat[k] = 1;
+    state.fidget[k] = FIDGET.RIFFLE; state.sweat[k] = 1;
     v.seats[3].seated = false; run(state, v, DT);
     record("poker tells: a seat that empties mid-cheer reads no tell, fidget or sweat", sweating && cheering && state.kind[k] === 0 && state.fidget[k] === 0 && state.sweat[k] === 0,
       JSON.stringify({ sweating, cheering, kind: state.kind[k], fidget: state.fidget[k], sweat: state.sweat[k] }));
@@ -55265,7 +55489,7 @@ const pokerDealChecks = (BL) => {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
     own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = { STACK: BL.pokerCards.STACK, LEVELS: BL.pokerCards.LEVELS };
-    own.PM = {}; for (const k of ["ZONES", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
+    own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
         pushVert: (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; }, face: (g, i, color) => g.faces.push({ i, color }), cached: f => { let v; return () => v || (v = f()); } };
