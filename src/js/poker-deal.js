@@ -92,7 +92,7 @@
   const HOLE_XZ = new Float64Array(SEATS * 4), SEAT_YAW = new Float64Array(SEATS), SLOT_XZ = new Float64Array(10), BET_XZ = new Float64Array(SEATS * 2);
   for (let j = 0; j < SEATS; j++) { BET_XZ[j * 2] = Z.seats[j].bet.x; BET_XZ[j * 2 + 1] = Z.seats[j].bet.z; SEAT_YAW[j] = Z.seats[j].cards.yaw; for (let k = 0; k < 2; k++) { HOLE_XZ[j * 4 + k * 2] = Z.seats[j].hole[k].x; HOLE_XZ[j * 4 + k * 2 + 1] = Z.seats[j].hole[k].z; } }
   for (let k = 0; k < 5; k++) { SLOT_XZ[k * 2] = Z.slots[k].x; SLOT_XZ[k * 2 + 1] = Z.slots[k].z; }
-  // Each table's live deal by the table's index (`chipGesture`), from its `create` to its `dispose`.
+  // Each table's live deal by the table's index (`chipGesture`), from the playing scene's `register` to its `dispose`.
   const live = new Array(BL.pokerRules.TABLES || 8).fill(null);
   const ACTION = { take: 1, follow: 2, chips: 3, rest: 0 };
   const smooth = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
@@ -723,10 +723,12 @@
     };
     // The queue as events, oldest first (for the unit tier).
     const events = () => { const out = []; for (let k = 0; k < count; k++) { const i = (head + k) % Q; out.push({ kind: qKind[i], a: qA[i], b: qB[i], c: qC[i], t: qT[i], hand: qH[i] }); } return out; };
+    /** The scene that plays this room takes its deal; a room only built (₿IFRÖST's picture) leaves nothing behind. */
+    const register = () => { live[index] = api; };
     /** The table's deal is gone with its room: no chip gesture reaches it any more. */
     const dispose = () => { if (live[index] === api) live[index] = null; };
     const api = {
-      root, deck, sync, update, gesture, chipGesture, dispose, rise, events, tally, nodes,
+      root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes,
       /** Whether the felt is clear, the deck whole and shuffled and nothing queued: the next hand may be dealt. */
       get ready() { return !count && !playing && deckN === 52; },
       /** Whether a card is being dealt or is queued to be (bots wait for it before acting). */
@@ -739,7 +741,6 @@
       /** How many folded cards are on their way to the burn pile. */
       get foldCards() { let k = 0; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] === L_PILE && landA[n] >= 0) k++; return k; }
     };
-    live[index] = api;
     return api;
   };
   /** Queues a reach of table `table`'s dealer's free hand ("sweep" or "push", to or from (x, z) in the table's frame). */

@@ -1423,6 +1423,7 @@
     // Canvas 2D paints every face on the CPU, so it gets a lighter set of the same fittings.
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     room = BL.pokerModels.build(); S.addChild(root, room.root);
+    for (const t of room.tables) t.deal.register();
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{
       // Tabletop objects within reach take precedence over the player’s body pick spheres (priority 1).
       heirlooms.items.forEach(prop=>{

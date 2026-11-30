@@ -37000,10 +37000,10 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         P.select(I); P.action("join"); P.action("auto", false); P.action("bots"); P.action("start");
         const seat = heroSeat(), k = I * 9 + seat;
         // An action by the visitor through the panel: the hold the next seat's bot would take (from the public view the
-        // tells hold), whether that seat is a bot, the sweat a frame later, and the scene time until the table changes.
+        // tells hold), whether that seat is a bot (free to act: one waits while the dealer deals a street), the sweat a frame later, and the scene time until the table changes.
         const act = (name, value) => {
           P.action(name, value);
-          const s = t.snapshot(), next = s.turn >= 0 ? s.seats[s.turn] : null, r = { hold: T.botHold(P.tellViews[I]), bot: !!next && next.bot }, after = t.version;
+          const s = t.snapshot(), next = s.turn >= 0 ? s.seats[s.turn] : null, r = { hold: T.botHold(P.tellViews[I]), bot: !!next && next.bot && !view.deal.dealing }, after = t.version;
           let gap = 1 / 60; B.advance(1 / 60, 1 / 60);
           r.sweat = P.tells.sweat[k]; r.shown = !!bead(seat) && bead(seat).visible;
           while (t.version === after && gap < 4) { B.advance(1 / 60, 1 / 60); gap += 1 / 60; }
@@ -37042,7 +37042,8 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
-          for (let g = 0; g < 600 && view.deal.dealing; g++) B.advance(1 / 30, 1 / 30);
+          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's.
+          for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
           P.action("fold"); B.advance(0.15, 1 / 30);
           const tossing = { kind: P.tells.kind[k], arms: look(cave), from: view.deal.foldSeat, cards: view.deal.foldCards };
           P.react(0, "👏"); B.advance(0.2, 1 / 30);
@@ -52948,10 +52949,12 @@ const pokerDealChecks = (BL) => {
       // time is none the longer for it.
       const g10 = game([1, 4, 7]), w10 = g10.snapshot(); late.sync(w10, null, true); g10.start(); late.sync(g10.snapshot(), w10, false); late.update(0.05, false);
       const perf = globalThis.performance, now1 = perf.now; let clock = now1.call(perf); perf.now = () => clock;
-      let push = Infinity, sweep = Infinity, went = false, over1 = false, time = 0, bad = null;
+      let push = Infinity, sweep = Infinity, idle = false, went = false, over1 = false, time = 0, bad = null;
       try {
         S.updateWorld(room.root, null);
         const base = P.TABLES[6], g = new Float32Array(3), to = { x: -0.3, z: -1.65 }, rest = late.restTime(), n = late.events().length, go = () => { late.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); };
+        // Regression: a room only built (₿IFRÖST's picture of it) holds no live deal; the scene that plays it registers them.
+        idle = room.tables.every((t, i) => D.chipGesture(i, "push", 4, base.x + to.x, base.z + to.z, 0.85) === false); late.register?.();
         went = D.chipGesture(6, "push", 4, base.x + to.x, base.z + to.z, 0.85) && late.restTime() === rest && late.events().length === n && late.action !== 3; go(); went &&= late.action === 3;
         const from = () => { t6.agent.grip("armR", g); return Math.hypot(g[0] - base.x - to.x, g[2] - base.z - to.z); };
         for (let f = 1; f < 51; f++) { push = Math.min(push, from()); go(); }
@@ -52960,8 +52963,8 @@ const pokerDealChecks = (BL) => {
         bad = [D.chipGesture(99, "push", 0, 0, 0, 1), D.chipGesture(-1, "push", 0, 0, 0, 1), D.chipGesture(6, "wave", 0, 0, 0, 1), D.chipGesture(6, "push", 0, 0, 0, 0)];
         late.dispose(); bad.push(D.chipGesture(6, "push", 4, 0, 0, 1));
       } finally { perf.now = now1; }
-      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot or a push to a seat, for the chips' own time, over its cards' work and adding nothing to it, and does nothing at a table with no deal",
-        went && over1 && push < 0.08 && sweep < 0.08 && Math.abs(time - 52 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ went, over1, push, sweep, time, bad }));
+      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot or a push to a seat, for the chips' own time, over its cards' work and adding nothing to it, and does nothing at a table with no deal or a room no scene plays",
+        idle && went && over1 && push < 0.08 && sweep < 0.08 && Math.abs(time - 52 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ idle, went, over1, push, sweep, time, bad }));
     }
     // The dealer at full size leans over its rail, its belly clear of the rail's outer edge and its feet on the floor, the
     // deck in its left hand wholly over its zone of the felt, the fist under the deck's near edge, and the right fist
