@@ -53453,8 +53453,10 @@ const pokerDealChecks = (BL) => {
     const seats = new Array(R.SEATS).fill(null);
     for (const [j, stack] of [[0, 1000], [1, 1000], [3, 1000], [4, 1000], [6, 300]]) seats[j] = { id: "p" + j, name: "P" + j, stack };
     const table = R.createSealed({ seats, dealer: 2, hand: 0, version: 0 });
+    // The table's chips (poker-chips.js) played beside its dealer, as the room does: the deal synced first, then the chips.
+    const chips = BL.pokerChips.create([view]), tb = chips.tables[0];
     let was = null;
-    const feed = () => { const s = table.snapshot(); deal.sync(s, was, false); was = s; return s; };
+    const feed = () => { const s = table.snapshot(); deal.sync(s, was, false); chips.sync(0, s, was, false); was = s; return s; };
     feed();
     table.start();
     let s = feed(), acted = 0, caller = -1;
@@ -53483,11 +53485,14 @@ const pokerDealChecks = (BL) => {
       order, JSON.stringify({ drawn: drawn.join(" "), want: want.join(" "), folds, folded, tail }));
     // Played out at 60 frames a second: the cards always make 52 (deck, felt, flight and pile, never one twice), the pile
     // stays in its zone with each card over the ones it lies on, and only once collected and shuffled is the table ready.
-    let bad = 0, readyEarly = false, maxPile = 0, frames = 0;
+    let bad = 0, readyEarly = false, maxPile = 0, frames = 0, shownAt = -1, awardAt = -1;
+    const staged = tb.stagePending, heldAtFirst = deal.beforeResult;
     const pileOk = [];
     const inBurn = n => { const b = P.ZONES.burn, c = Math.abs(Math.cos(n.rotation.y)), sn = Math.abs(Math.sin(n.rotation.y)); const hx = c * P.CARD_W / 2 + sn * P.CARD_L / 2, hz = sn * P.CARD_W / 2 + c * P.CARD_L / 2; return Math.abs(n.position.x - b.x) + hx <= b.hw + 1e-6 && Math.abs(n.position.z - b.z) + hz <= b.hd + 1e-6; };
     while (frames < 60 * 30 && (deal.events().length || !deal.ready)) {
-      deal.update(1 / 60, false); frames++;
+      deal.update(1 / 60, false); chips.update(1 / 60); frames++;
+      if (shownAt < 0 && !deal.beforeResult) shownAt = frames;
+      if (awardAt < 0 && !tb.stagePending) awardAt = frames;
       const t = deal.tally();
       if (t.total !== 52) bad++;
       if (deal.ready && deal.events().length) readyEarly = true;
@@ -53497,6 +53502,12 @@ const pokerDealChecks = (BL) => {
     record("poker deal (#955): through the hand the cards on the felt, in flight, on the burn pile and in the deck always make 52, the pile's every card lies in its zone, and the table is ready only after the collect and the shuffle, with the whole deck back",
       bad === 0 && !readyEarly && deal.ready && end.deck === 52 && end.felt === 0 && end.pile === 0 && maxPile === 9 && pileOk.every(Boolean) && frames < 60 * 30,
       JSON.stringify({ bad, readyEarly, end, maxPile, pileOk, seconds: frames / 60 }));
+    // Regression: an all-in runout reaches the chips in one snapshot, and the pot was pushed at the chips' own 1.25 s,
+    // before the dealer had dealt the turn and the river. The award waits for the dealer's result.
+    const allPushed = [0, 1, 3, 4, 6].every(j => tb.value(j) === was.seats[j].stack) && tb.value(BL.pokerChips.POT) === 0;
+    record("poker chips with the dealer (#957, #955): an all-in runout's pot is pushed only once the dealer has dealt the board and turned the hands over, then lands on its winners",
+      staged && heldAtFirst && shownAt > 0 && awardAt >= shownAt && allPushed, JSON.stringify({ staged, heldAtFirst, shownAt, awardAt, allPushed }));
+    chips.dispose();
     // Every card lands where the felt's own card is drawn, so nothing pops: a practice hand dealt and played at 240 frames
     // a second, each seat's hole card and each board card, as it appears, standing where the pool card flying to it was
     // drawn the frame before (to 2 mm and its angle), and a hand turned over at showdown likewise.

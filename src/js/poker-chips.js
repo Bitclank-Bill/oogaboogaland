@@ -183,7 +183,8 @@
   const dealerGesture = (table, kind, seat, x, z, seconds) => { BL.pokerDeal?.chipGesture?.(table, kind, seat, x, z, seconds); };
 
   // One table's chips. `root` is the table group the pool hangs from (table-local positions).
-  const createTable = (index, root, geos) => {
+  // `deal`, the table's dealer (poker-deal.js) where it has one: a hand's awards wait until it shows the result.
+  const createTable = (index, root, geos, deal) => {
     const holder = S.createNode(); S.addChild(root, holder);
     const nodes = new Array(CAP), den = new Int8Array(CAP), bucket = new Int16Array(CAP).fill(-1), mode = new Uint8Array(CAP), sorted = new Uint8Array(CAP);
     const ord = new Int32Array(CAP), place = new Int16Array(CAP).fill(-1);
@@ -570,7 +571,7 @@
     const smooth = u => u * u * (3 - 2 * u);
     const update = dt => {
       clock += dt;
-      if (stagePending && clock >= stageAt) runStage(false);
+      if (stagePending && clock >= stageAt && !(deal && deal.beforeResult)) runStage(false);
       if (sweepAt[0] && clock >= sweepAt[0]) { point("sweep", -1, Z.pot, sweepAt[1] - sweepAt[0]); sweepAt[0] = 0; }
       for (; pushed < pushN && clock >= pushAt[pushed]; pushed++) point("push", pushSeat[pushed], Z.seats[pushSeat[pushed]].sort, pushTime[pushed]);
       if (pushed === pushN) pushed = pushN = 0;
@@ -647,7 +648,7 @@
   /** The room's chips: one table of chips for each of `tables` (the room's table views), on the lite set for Canvas 2D. */
   const create = (tables, lite = false) => {
     const geos = lite ? geometry().lite : geometry().full;
-    const list = tables.map((t, i) => createTable(i, t.root, geos));
+    const list = tables.map((t, i) => createTable(i, t.root, geos, t.deal));
     return {
       tables: list,
       sync: (i, s, was, calm) => list[i].sync(s, was, calm),
