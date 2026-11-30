@@ -871,6 +871,7 @@
     const logged = (text) => { LOG.push(text); if (LOG.length > 4) LOG.shift(); events++; if (consoles.journal) consoles.journal.dirty = true; };
     resets.push(() => { LOG.length = 0; events = 0; });
     const queue = [];
+    // (a callback that changes a bay checks the bay still stands where it was asked from: the visitor may have pressed on)
     const later = (seconds, fn) => { queue.push({ t: seconds, fn }); };
     ticks.push((dt) => { for (let i = queue.length - 1; i >= 0; i--) { const q = queue[i]; q.t -= dt; if (q.t <= 0) { queue.splice(i, 1); q.fn(); } } });
     resets.push(() => { queue.length = 0; });
@@ -1050,7 +1051,7 @@
         else if (S.stage === 1) { S.want = 24; run("seed", "Checksum reader"); say("pass", A.print, 0.7); logged("02 Seed phrase · 24 words entered"); toast("Only 8 of the 2,048 words can finish this phrase: the last word carries the checksum. Checksum valid · ready to derive."); }
         else if (S.stage === 2) { run("seed", "Sequencer", 0); run("seed", "Sequencer", 1); run("seed", "Tube rack"); S.spin = 1; say("pass", A.print, 0.8); toast("Derived: the wallet's Master fingerprint. Compare it with the one your own signer shows."); }
         else if (S.stage === 3) { S.pass = true; S.stretch = 0; S.spin = 1; say("pass", A.print, 0.8); logged("02 Seed phrase · passphrase added"); toast("A passphrase is stretched in with the words: 2,048 rounds make the seed. A different passphrase makes a different wallet."); }
-        else if (S.stage === 4) { const press = run("seed", "Steel plate press"); if (press) say("drop", press, 0.7); later(1.3, () => { const safe = put("seed", "Backup safe", true); if (safe) say("seal", safe, 0.5); }); toast("Stamped in steel and locked away. The passphrase is not on the recovery sheet: it is kept somewhere else."); }
+        else if (S.stage === 4) { const press = run("seed", "Steel plate press"); if (press) say("drop", press, 0.7); later(1.3, () => { if (S.stage !== 5) return; const safe = put("seed", "Backup safe", true); if (safe) say("seal", safe, 0.5); }); toast("Stamped in steel and locked away. The passphrase is not on the recovery sheet: it is kept somewhere else."); }
         else { S.want = 0; S.pass = false; S.stretch = -1; put("seed", "Backup safe", false); toast("Cleared. A passing checksum does not confirm this is the seed you intended."); }
         S.stage = (S.stage + 1) % 6; con.dirty = print.dirty = true;
         return true;
@@ -1105,7 +1106,9 @@
       light();
       spot("keys", front(A.console), 1.25, "DERIVE", "derive the next script type", () => {
         if (S.t >= 0) return true;
-        S.type = (S.type + 1) % TYPES.length; S.lit = 0; S.t = 0; S.seg = 0; S.wink = 0; S.runs++; light(); con.dirty = true; say("beep", A.console);
+        // (a vial a member of staff has lifted goes back on the line first: the tick only lowers one while it winks)
+        vials[S.at].position.y = A.vials[S.at].y; S.wink = 0;
+        S.type = (S.type + 1) % TYPES.length; S.lit = 0; S.t = 0; S.seg = 0; S.runs++; light(); con.dirty = true; say("beep", A.console);
         toast(`Deriving ${TYPES[S.type][0]}: watch the path grow down the seed train. The seed, its purpose, the coin, the account, then receive and change.`);
         return true;
       }).console = true;
@@ -1134,8 +1137,8 @@
         logged(`04 Key Station · path m/${purpose}'/0'/0'`);
         toast(`${name}: m/${purpose}'/0'/0'. One seed, 10 receive and 10 change addresses. Verify the first on your signing device.`);
       });
-      resets.push(() => { S.type = 0; S.lit = 20; S.t = -1; S.seg = 7; S.runs = 0; if (S.wink > 0) vials[S.at].position.y = A.vials[S.at].y; S.wink = 0; light(); con.dirty = true; });
-      peeks.keys = () => ({ type: TYPES[S.type][1], lit: S.lit, busy: S.t >= 0 });
+      resets.push(() => { S.type = 0; S.lit = 20; S.t = -1; S.seg = 7; S.runs = 0; for (let i = 0; i < vials.length; i++) vials[i].position.y = A.vials[i].y; S.wink = 0; light(); con.dirty = true; });
+      peeks.keys = () => { let lifted = 0; for (let i = 0; i < vials.length; i++) if (vials[i].position.y > A.vials[i].y + 1e-6) lifted++; return { type: TYPES[S.type][1], lit: S.lit, busy: S.t >= 0, lifted }; };
     }
 
     // 05: each co-signer's post has a key, and a vessel of its own behind it. A signature opens that vessel's valve
@@ -1174,7 +1177,7 @@
         for (let j = 0; j < 3; j++) { const to = n >= 2 && S.signed[j] ? 0.2 : HOME[j], f = feeds[j](); if (f && (j === i || to !== S.feed[j])) f.set(to); S.feed[j] = to; }
         say("key", A.posts[i].key);
         if (n >= 2 && had < 2) {
-          say("valve", A.valve); later(1.1, () => { const sheet = run("multisig", "Policy sheet printer"); if (sheet) say("tick", sheet, 0.6); });
+          say("valve", A.valve); later(1.1, () => { if (count() < 2) return; const sheet = run("multisig", "Policy sheet printer"); if (sheet) say("tick", sheet, 0.6); });
           logged("05 MS Station · 2 of 3 co-signers");
           toast("Two of three have signed: the valve opens and the wallet can spend. Any two would do; the third is not needed.");
         }
