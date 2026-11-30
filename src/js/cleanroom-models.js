@@ -448,7 +448,7 @@
       flat: merge(...parts), glow: noShadow(merge(...glow)), lecterns,
       // The plates: back to the island over the doors, and the hall's name and rule either side of them.
       exit: picture(3.4, 0.5, 200, SIGN("ISLAND · ENTROPYLAB CAVE", "")),
-      name: picture(6.4, 1.5, 150, SIGN("ENTROPYLAB CLEAN ROOM", "A FULLY OFFLINE, AIR-GAPPED BITCOIN KEY AND WALLET CALCULATOR", INK.orange)),
+      name: picture(6.4, 1.5, 150, SIGN("ENTROPYLAB", "A FULLY OFFLINE, AIR-GAPPED BITCOIN KEY AND WALLET CALCULATOR", INK.orange)),
       rule: picture(6.4, 1.5, 150, SIGN("RUN OFFLINE", "BRING YOUR OWN ENTROPY · NOTHING LEAVES THIS PAGE", INK.green))
     };
   });

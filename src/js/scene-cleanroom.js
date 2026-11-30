@@ -56,7 +56,7 @@
   const VIEW_GAP = 0.25, SUIT_S = 2.8, SHOWER_S = 3.2, DOOR_S = 0.6, DOOR_NEAR = 2.3, DOOR_ACROSS = 1.7;
   const TIPS = {
     exit: ["Island · EntropyLab cave", "The way back: walk through the doors, or press Escape."],
-    name: ["EntropyLab clean room", "A lab of EntropyLab's own tools. The stair in the lobby's middle goes down to the airlock."],
+    name: ["EntropyLab", "A lab of EntropyLab's own tools. The stair in the lobby's middle goes down to the airlock."],
     rule: ["Run Offline · Bring your own entropy", "EntropyLab's rule: it is a calculator, not a key generator, and nothing leaves the page."],
     arch: ["Gowning arch", COARSE ? "Stand under it to suit up." : "Stand under it to suit up before the lab floor."],
     shower: ["Air shower", "Its doors never open together. It lets a suited Ooga through."],
@@ -421,9 +421,9 @@
       ...pilot.hooks
     });
     hud.setDestinations(Object.keys(VIEW_NAMES), VIEW_NAMES);
-    hud.setAreaLabel("EntropyLab Clean Room");
-    hud.el.modeDestination.title = "EntropyLab clean room · choose a viewpoint";
-    hud.el.modeDestinationLabel.textContent = "Clean room views. Open Map to choose a viewpoint";
+    hud.setAreaLabel("EntropyLab");
+    hud.el.modeDestination.title = "EntropyLab · choose a viewpoint";
+    hud.el.modeDestinationLabel.textContent = "EntropyLab views. Open Map to choose a viewpoint";
     const presetView = (name) => {
       if (leaving || !VIEW_NAMES[name]) return false;
       pilot.goPreset(name);
@@ -709,7 +709,7 @@
     micKey: true,
     // Still being built (director.js `wip`): `?wip=cleanroom` opens it.
     wip: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]); help.title = "Clean room · " + help.title; return help; },
+    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]); help.title = "EntropyLab · " + help.title; return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "cleanroom", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null,
