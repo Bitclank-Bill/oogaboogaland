@@ -73,8 +73,7 @@
       write(betweenTitle, "betweenTitle", titleText); write(betweenSub, "betweenSub", subText);
       write(betweenNext, "betweenNext", broke ? "Refill your chips to play the next hand" : seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
     };
-    // The winning five, from the winner's two cards and the board: grouped as poker reads them (the pairs, trips or
-    // quads first, then by rank), each marked whether it came from the winner's own hand.
+    // The winning five, from the winner's two cards and the board: the cards of the best five the seven make.
     const bestFive = (hole, board) => {
       const all = hole.concat(board); let best = -1, pick = null;
       for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
@@ -82,36 +81,48 @@
           const five = [all[a], all[b], all[c], all[d], all[e]], score = BL.pokerRules.evaluate(five).score;
           if (score > best) { best = score; pick = five; }
         }
-      const count = c => pick.filter(x => x % 13 === c % 13).length;
-      return pick.sort((x, y) => count(y) - count(x) || y % 13 - x % 13);
+      return pick;
     };
-    // The winning hand's cards in the card, built again only when they change ("" none).
-    const showCards = (cards, hole) => {
-      const key = cards ? cards.join() : "";
+    // The winning hand in the card, built again only when it changes ("" none): each winner's two cards in a row over
+    // the board's five (a split's winners side by side), the cards that make their hands lit and the others dimmed.
+    const showCards = (holes, board, who) => {
+      const key = holes ? holes.map(h => h.join()).join("|") + "/" + board.join() + "/" + who.join() : "";
       if (key === cardsKey) return;
-      cardsKey = key; betweenCards.hidden = !cards; betweenCards.replaceChildren();
-      if (!cards) return;
-      const names = [];
-      for (const c of cards) {
+      cardsKey = key; betweenCards.hidden = !holes; betweenCards.replaceChildren();
+      if (!holes) return;
+      const used = new Set();
+      for (const h of holes) for (const c of bestFive(h, board)) used.add(c);
+      const names = [], card = (c, row) => {
         const n = document.createElement("span"); n.className = "poker-seated-card";
-        if (hole.includes(c)) n.dataset.hole = "";
-        n.appendChild(BL.pokerCards.svg(c)); betweenCards.appendChild(n); names.push(BL.pokerCards.label(c));
-      }
-      betweenCards.setAttribute("aria-label", "Winning hand: " + names.join(", "));
+        if (used.has(c)) { n.dataset.used = ""; names.push(BL.pokerCards.label(c)); }
+        n.appendChild(BL.pokerCards.svg(c)); row.appendChild(n);
+      };
+      const top = document.createElement("div"); top.className = "poker-seated-between-row"; betweenCards.appendChild(top);
+      // Each pair in the order it lies on the felt (the second on the left), as the visitor's own inset shows theirs.
+      // A split names each pair's player under it.
+      holes.forEach((h, k) => {
+        const pair = document.createElement("div"); pair.className = "poker-seated-between-pair"; top.appendChild(pair);
+        const cards = document.createElement("div"); pair.appendChild(cards); card(h[1], cards); card(h[0], cards);
+        if (holes.length > 1) { const n = document.createElement("small"); n.textContent = who[k]; pair.appendChild(n); }
+      });
+      const bottom = document.createElement("div"); bottom.className = "poker-seated-between-row"; betweenCards.appendChild(bottom);
+      for (const c of board) card(c, bottom);
+      betweenCards.setAttribute("aria-label", "Winning hand" + (holes.length > 1 ? "s" : "") + ": " + names.join(", "));
     };
-    // The result's two lines: the winner (the visitor as "You") and the pot, or a split; and the winning hand's name
-    // and its five cards where the hands were shown (on a split, the larger share's).
+    // The result's two lines: the winner (the visitor as "You") and the pot, or a split's winners; and the winning
+    // hand's name and its cards where the hands were shown.
     const resultLines = (s, seat) => {
-      const r = s.result; let best = -1, most = 0, winners = 0;
-      for (let j = 0; j < r.awards.length; j++) {
-        if (!r.awards[j] || !r.pots.some(pot => !pot.refund && pot.winners.includes(j))) continue;
-        winners++; if (r.awards[j] > most) { most = r.awards[j]; best = j; }
-      }
-      const p = best >= 0 ? s.seats[best] : null, shown = !!p && r.revealed && p.cards.length === 2 && p.cards.every(Number.isInteger);
-      titleText = best < 0 ? "Hand complete" : winners > 1 ? "Split pot" : (best === seat ? "You win " : (r.names[best] || "Seat " + (best + 1)) + " wins ") + chips(most);
-      const full = shown && s.board.length === 5 && s.board.every(Number.isInteger);
-      subText = shown ? BL.pokerRules.evaluate(p.cards.concat(s.board)).name : "";
-      showCards(full ? bestFive(p.cards, s.board) : null, full ? p.cards : null);
+      const r = s.result, won = [];
+      for (let j = 0; j < r.awards.length; j++) if (r.awards[j] && r.pots.some(pot => !pot.refund && pot.winners.includes(j))) won.push(j);
+      won.sort((a, b) => r.awards[b] - r.awards[a]);
+      const name = j => j === seat ? "You" : r.names[j] || "Seat " + (j + 1);
+      let total = 0; for (const j of won) total += r.awards[j];
+      titleText = !won.length ? "Hand complete" : won.length === 1 ? name(won[0]) + (won[0] === seat ? " win " : " wins ") + chips(total)
+        : won.slice(0, -1).map(name).join(", ") + " and " + name(won[won.length - 1]) + " split " + chips(total);
+      const showsAll = won.length > 0 && r.revealed && won.every(j => s.seats[j] && s.seats[j].cards.length === 2 && s.seats[j].cards.every(Number.isInteger));
+      const full = showsAll && s.board.length === 5 && s.board.every(Number.isInteger);
+      subText = showsAll ? BL.pokerRules.evaluate(s.seats[won[0]].cards.concat(s.board)).name : "";
+      if (full) showCards(won.map(j => s.seats[j].cards), s.board, won.map(name)); else showCards(null, null, null);
     };
     let waiting = false, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0;
     // Quick bet sizes as street totals, as the 2D panel's (pot sizing includes the call first).
@@ -295,7 +306,7 @@
       write(pot, "pot", chips(s.pot));
       write(call, "call", mine ? l.call ? chips(Math.min(l.call, me.stack)) : "Check" : "—");
       write(result, "result", s.result ? resultLine(s) : "");
-      if (s.result) resultLines(s, seat); else { titleText = subText = ""; showCards(null, null); }
+      if (s.result) resultLines(s, seat); else { titleText = subText = ""; showCards(null, null, null); }
       betweenIn = -2;
       showHand(s);
       // Still to act in a hand under way but not on turn, the choices stay up as the move to make in turn: Check/Fold
