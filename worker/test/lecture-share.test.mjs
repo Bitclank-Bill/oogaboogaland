@@ -227,3 +227,60 @@ test("without an SFU there is no screen share", async () => {
   assert.equal((await h.op(r, presenter, "start")).status, 503);
   assert.equal(r.players.get(4).share || null, null);
 });
+
+test("regression: two presenters pressing Present at once cannot both take the hall", async () => {
+  const h = host(), r = h.room();
+  const a = await h.join(r, 4, HALL), b = await h.join(r, 6, HALL);
+  const [first, second] = await Promise.all([h.op(r, a, "start"), h.op(r, b, "start")]);
+  assert.deepEqual([first.status, second.status].sort(), [200, 409]);
+  const winner = first.status === 200 ? a : b, loser = winner === a ? b : a;
+  assert.equal((await h.op(r, winner, "publish", { sdp: "offer", video: "0" })).status, 200);
+  assert.equal((await h.op(r, winner, "live")).status, 200);
+  assert.equal((await h.op(r, loser, "live")).status, 400, "the loser holds no slot to go live with");
+  assert.equal([...r.players.values()].filter((p) => p.share).length, 1);
+});
+
+test("a moderator sees a share on its way and can stop it; the presenter it stopped waits a minute", async () => {
+  const h = host(), r = h.room();
+  const presenter = await h.join(r, 4, HALL), moderator = await h.join(r, 7, HALL), viewer = await h.join(r, 9, HALL);
+  assert.equal((await h.op(r, presenter, "start")).status, 200);
+  assert.equal(last(moderator).pending, 4, "a moderator hears the claim before it is live");
+  assert.equal(last(viewer).pending, undefined, "nobody else does");
+  assert.equal((await h.op(r, moderator, "stop", { id: 4 })).status, 200);
+  assert.equal(r.players.get(4).share, null);
+  assert.equal(last(moderator).pending, undefined);
+  const again = await h.op(r, presenter, "start");
+  assert.equal(again.status, 429);
+  assert.equal(again.body.held, true);
+  r.shareHolds.set(`${HALL}:4`, Date.now() - 1);
+  assert.equal((await h.op(r, presenter, "start")).status, 200, "after the hold");
+});
+
+test("a claim whose SFU session never came frees the hall", async () => {
+  const h = host(), r = h.room();
+  const presenter = await h.join(r, 4, HALL), other = await h.join(r, 6, HALL);
+  const ok = r.sfu.newSession;
+  r.sfu.newSession = async () => { throw Object.assign(new Error("no answer"), { status: 0 }); };
+  assert.equal((await h.op(r, presenter, "start")).status, 502);
+  r.sfu.newSession = ok;
+  assert.equal(r.players.get(4).share, null);
+  assert.equal((await h.op(r, other, "start")).status, 200);
+});
+
+test("a player's attachment with voice, a share and a pull at their largest stays inside the 2,048 bytes a socket may carry", async () => {
+  const h = host(), r = h.room();
+  const presenter = await h.join(r, 4, HALL), viewer = await h.join(r, 9, HALL);
+  const gen = await present(h, r, presenter);
+  await h.op(r, viewer, "view", { gen });
+  const mids = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`mid-${i}-${"x".repeat(26)}`, 1000000 + i]));
+  for (const id of [4, 9]) {
+    const p = r.players.get(id);
+    p.voice = { pub: "p".repeat(32), sub: "s".repeat(32), track: "voice", pending: null, gen: Date.now(), mids, pubMid: "m".repeat(32) };
+    p.login = p.display = "x".repeat(39);
+    if (p.share) Object.assign(p.share, { session: "s".repeat(32), mids: ["v".repeat(32), "a".repeat(32)] });
+    if (p.shareSub) Object.assign(p.shareSub, { session: "s".repeat(32), mids: ["v".repeat(32), "a".repeat(32)] });
+    r.saveAttachment(p);
+    const bytes = new TextEncoder().encode(JSON.stringify(r.players.get(id).ws.store)).length;
+    assert.ok(bytes < 2048, `${id}: ${bytes} bytes`);
+  }
+});

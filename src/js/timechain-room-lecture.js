@@ -263,14 +263,14 @@
   // How often the share is copied onto the dome's slide, and onto its close-up while that is open.
   const SHARE_DOME_S = 1 / 6, SHARE_CLOSE_S = 1 / 12, SHARE_CLOSE_W = 1920;
   // A share's picture fitted inside a screen, on the hall's dark, with LIVE in its corner.
-  const paintShareOn = (ctx, w, h, frame, name, tag) => {
+  const paintShareOn = (ctx, w, h, frame, waiting, tag) => {
     ctx.fillStyle = "#07080b"; ctx.fillRect(0, 0, w, h);
     if (frame) {
       const k = Math.min(w / frame.videoWidth, h / frame.videoHeight), fw = frame.videoWidth * k, fh = frame.videoHeight * k;
       ctx.drawImage(frame, (w - fw) / 2, (h - fh) / 2, fw, fh);
     } else {
-      ctx.fillStyle = "#d8d0c2"; ctx.textAlign = "center"; P.fit(ctx, `Connecting to ${name}'s screen…`, w * 0.8, 600, Math.round(h / 14));
-      ctx.fillText(`Connecting to ${name}'s screen…`, w / 2, h / 2); ctx.textAlign = "left";
+      ctx.fillStyle = "#d8d0c2"; ctx.textAlign = "center"; P.fit(ctx, waiting, w * 0.8, 600, Math.round(h / 14));
+      ctx.fillText(waiting, w / 2, h / 2); ctx.textAlign = "left";
     }
     if (tag) {
       const s = Math.max(14, Math.round(h / 30));
@@ -528,22 +528,23 @@
     };
     // The screen share: Present and Stop presenting in the banner, the share on the slide, and its close-up.
     const presentButton = document.getElementById("lecture-present"), stopShareButton = document.getElementById("lecture-present-stop");
-    let pausedForShare = false, shareAt = -1, shareCloseAt = -1, shareCanvas = null, shareVersion = 0, shareOpen = false, shareCaption = "";
+    let pausedForShare = false, shareWasOn = false, shareAt = -1, shareCloseAt = -1, shareCanvas = null, shareVersion = 0, shareOpen = false, shareCaption = "";
     const showShare = () => {
-      const s = share.state, presenting = s.mine || s.starting, other = !!s.id && s.id !== BL.net.state.selfId;
-      if (presentButton) presentButton.hidden = !s.may.present || presenting || !!s.id || !share.supported;
+      const s = share.state, presenting = s.mine || s.starting, target = s.id || s.pending, other = !!target && target !== BL.net.state.selfId;
+      if (presentButton) presentButton.hidden = !s.may.present || presenting || !!target || !share.supported;
       if (stopShareButton) {
         stopShareButton.hidden = !(presenting || other && s.may.moderate);
         stopShareButton.textContent = presenting ? (s.starting ? "Cancel presenting" : "Stop presenting") : "Stop share";
-        stopShareButton.setAttribute("aria-label", presenting ? "Stop presenting your screen" : `Stop ${s.name}'s screen share`);
+        stopShareButton.setAttribute("aria-label", presenting ? "Stop presenting your screen" : `Stop ${s.id ? s.name : s.pendingName}'s screen share`);
       }
     };
     const shareChanged = (s) => {
       showShare();
       if (s.error && hud) hud.toast(s.error);
       if (s.error) s.error = "";
-      const on = !!s.id || s.mine;
-      if (on && player.playing) { player.toggle(); pausedForShare = true; label(); }
+      const on = !!s.id || s.mine, began = on && !shareWasOn;
+      shareWasOn = on;
+      if (began && player.playing) { player.toggle(); pausedForShare = true; label(); }
       shareAt = -1; shareCloseAt = -1;
       if (!on) {
         // The lecture's own screens come back as they were, and a lecture the share paused plays on.
@@ -560,6 +561,7 @@
     };
     const share = BL.lectureShare.create({ onChange: shareChanged, onEnded: shareEnded });
     const sharing = () => !!share.state.id || share.state.mine;
+    const shareWaiting = () => share.state.mine ? "Starting your screen…" : `Connecting to ${share.state.name}'s screen…`;
     const paintShare = (elapsed) => {
       if (!sharing()) return;
       const frame = share.frame(), caption = share.state.mine ? "LIVE · You are presenting · Stop presenting ends it" : `LIVE · ${share.state.name} is presenting · tap the screen to enlarge`;
@@ -569,13 +571,13 @@
       }
       if (shareAt < 0 || elapsed - shareAt >= SHARE_DOME_S) {
         shareAt = elapsed;
-        const c = canvasOf("slide"); paintShareOn(c.getContext("2d"), c.width, c.height, frame, share.state.mine ? "your" : share.state.name, true); bump("slide");
+        const c = canvasOf("slide"); paintShareOn(c.getContext("2d"), c.width, c.height, frame, shareWaiting(), true); bump("slide");
       }
       if (shareOpen && (shareCloseAt < 0 || elapsed - shareCloseAt >= SHARE_CLOSE_S)) {
         shareCloseAt = elapsed;
         const c = shareView.canvas, w = frame ? Math.min(SHARE_CLOSE_W, frame.videoWidth) : 1280, h = frame ? Math.round(w * frame.videoHeight / frame.videoWidth) : 720;
         if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-        paintShareOn(c.getContext("2d"), w, h, frame, share.state.mine ? "your" : share.state.name, false);
+        paintShareOn(c.getContext("2d"), w, h, frame, shareWaiting(), false);
         shareVersion++;
       }
     };
@@ -593,9 +595,15 @@
     // The programme, a page of the board dialog: a press on a row, or the arrows and Enter, starts that lecture.
     const rows = [];
     let chosen = 0, programmeHovered = -1, programmeVersion = 0, programmeCanvas = null;
+    // No lecture plays under a presentation: its sound would run beneath the presenter's voice, its slide hidden.
+    const sharedNow = () => {
+      if (!share || !sharing()) return false;
+      if (hud) hud.toast("The lecture waits while someone presents");
+      return true;
+    };
     const start = (i) => {
       const entry = course.lectures[i];
-      if (!entry) return false;
+      if (!entry || sharedNow()) return false;
       if (!ready(entry)) { if (hud) hud.toast(`Lecture ${entry.n} is still being written`); return false; }
       player.open(entry).then((ok) => { if (ok) { player.play(); seen.slide = seen.caption = seen.outline = seen.board = ""; mark.epoch = -2; label(); } }, () => { if (hud) hud.toast("That lecture didn't load. Try again"); });
       return true;
@@ -688,11 +696,11 @@
       if (action === "lecture-programme") return openProgramme(hud);
       if (action === "lecture-start") return start(nextLecture());
       if (action === "lecture-present") return share.present();
-      if (action === "lecture-present-stop") return share.stop(share.state.mine || share.state.starting ? 0 : share.state.id);
+      if (action === "lecture-present-stop") return share.stop(share.state.mine || share.state.starting ? 0 : share.state.id || share.state.pending);
       if (!player.timeline) return false;
       if (action === "lecture-stop") { player.close(); label(); return true; }
       if (action === "lecture-speed") { player.setSpeed(player.speed === 1 ? 1.25 : player.speed === 1.25 ? 1.5 : player.speed === 1.5 ? 2 : 1); label(); return true; }
-      if (action === "lecture-toggle") { player.toggle(); label(); return true; }
+      if (action === "lecture-toggle") { if (!player.playing && sharedNow()) return true; player.toggle(); label(); return true; }
       if (action.startsWith("lecture-answer-")) { const ok = player.answer(Number(action.slice(15)) - 1); if (ok) label(); return ok; }
       if (action === "lecture-back") { player.section(-1); return true; }
       if (action === "lecture-next") { player.section(1); return true; }

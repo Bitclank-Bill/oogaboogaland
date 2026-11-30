@@ -37,7 +37,7 @@
   });
 
   const create = ({ onChange = () => {}, onEnded = () => {} } = {}) => {
-    const state = { id: 0, name: "", gen: 0, audio: false, may: { present: false, moderate: false }, mine: false, starting: false, watching: false, ready: false, error: "" };
+    const state = { id: 0, name: "", pending: 0, pendingName: "", gen: 0, audio: false, may: { present: false, moderate: false }, mine: false, starting: false, watching: false, ready: false, error: "" };
     // The picture the hall paints from: the presenter's own capture on their page, the pulled one on everyone else's.
     const video = document.createElement("video");
     video.muted = true; video.playsInline = true; video.autoplay = true;
@@ -49,7 +49,8 @@
     sound.autoplay = true;
     let pc = null, capture = null, lifecycle = 0, disposed = false;
     const requests = new Set();
-    const emit = () => onChange(state);
+    // While this page presents, a hidden tab keeps the room (net.js `setPresenting`): sharing another tab hides this one.
+    const emit = () => { BL.net.setPresenting(state.mine || state.starting); onChange(state); };
     const me = () => BL.net.state.selfId || 0;
     const current = (token) => { if (token !== lifecycle || disposed) throw new Error("share replaced"); };
 
@@ -107,6 +108,7 @@
       const was = state.id, wasMine = state.mine || state.starting;
       state.may = msg.may || state.may;
       state.id = msg.id || 0; state.name = msg.name || ""; state.audio = !!msg.audio;
+      state.pending = msg.pending || 0; state.pendingName = msg.pendingName || "";
       const gen = state.gen;
       state.gen = msg.gen || 0;
       if (state.id && state.id === me()) { emit(); return; }
@@ -117,6 +119,8 @@
       emit();
     };
     const unsubscribe = BL.net.subscribeShare(heard);
+    // The room's word may have come before this page subscribed: start from it.
+    if (BL.net.state.share) heard(BL.net.state.share);
 
     // Present, inside the press that asked: the browser's own prompt first, then the room's say.
     const present = () => {
@@ -162,7 +166,7 @@
           teardown();
           if (started) api("stop").catch(() => {});
           const refused = err && (err.name === "NotAllowedError" || err.message === "nothing was chosen");
-          state.error = refused ? "" : err && err.busy ? "Someone else is presenting" : err && err.status === 403 ? "Presenting isn't enabled for this account here" : "The presentation couldn't start";
+          state.error = refused ? "" : err && err.busy ? "Someone else is presenting" : err && err.status === 429 ? "A moderator stopped your presentation. Try again in a minute" : err && err.status === 403 ? "Presenting isn't enabled for this account here" : "The presentation couldn't start";
           emit();
         }
       })();
@@ -187,6 +191,7 @@
       const presenting = state.mine || state.starting, viewing = state.watching;
       teardown();
       disposed = true;
+      BL.net.setPresenting(false);
       unsubscribe();
       for (const c of requests) c.abort();
       if (presenting) api("stop").catch(() => {});

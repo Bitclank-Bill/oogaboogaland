@@ -21,6 +21,9 @@ export const SHARE_ZONES = Object.freeze(["sphere-1"]);
 export const SHARE_TRACK = "screen";
 export const SHARE_AUDIO = "screen-audio";
 const MID = /^[0-9A-Za-z_-]{1,32}$/;
+// After a moderator stops a share, its presenter may not present again in that room for this long. Kept in memory only,
+// so a Room that hibernates forgets it; delisting is the lasting control.
+export const SHARE_HOLD_MS = 60 * 1000;
 
 export const sharePresenter = (env, id) => listed(env && env.LECTURE_PRESENTER_IDS, id);
 export const shareModerator = (env, id) => listed(env && env.LECTURE_MODERATOR_IDS, id);
@@ -35,12 +38,15 @@ const presenterIn = (room, zone) => {
 const liveIn = (room, zone) => { const q = presenterIn(room, zone); return q && q.share.live ? q : null; };
 const save = (room, p) => { try { room.saveAttachment(p); } catch { /* held or closing */ } };
 
-// What one page in a share room hears.
+// What one page in a share room hears. A moderator also hears a share on its way (`pending`), so it can stop one stuck
+// before it goes live.
 const stateFor = (room, p, ended = "") => {
-  const q = liveIn(room, p.zone);
+  const q = liveIn(room, p.zone), moderate = shareModerator(room.env, p.id), waiting = moderate && !q ? presenterIn(room, p.zone) : null;
   return { t: "share", id: q ? q.id : 0, name: q ? q.display || q.login : "", gen: q ? q.share.gen : 0, audio: !!(q && q.share.audio),
-    ...(ended ? { ended } : {}), may: { present: sharePresenter(room.env, p.id), moderate: shareModerator(room.env, p.id) } };
+    ...(waiting ? { pending: waiting.id, pendingName: waiting.display || waiting.login } : {}),
+    ...(ended ? { ended } : {}), may: { present: sharePresenter(room.env, p.id), moderate } };
 };
+const holds = (room) => room.shareHolds || (room.shareHolds = new Map());
 const tellZone = (room, zone, ended = "") => {
   for (const q of room.players.values()) if (q.zone === zone && !q.held) room.send(q.ws, stateFor(room, q, ended));
 };
@@ -62,8 +68,20 @@ const end = (room, p, why) => {
   save(room, p);
   if (s.session) room.background(room.queueClose(s.session, s.mids || [], !(s.mids || []).length, true));
   for (const q of room.players.values()) if (q.shareSub && q.shareSub.from === p.id) closeView(room, q);
+  if (why === "moderator") {
+    const now = Date.now(), all = holds(room);
+    for (const [key, until] of all) if (until <= now) all.delete(key);
+    all.set(`${s.zone}:${p.id}`, now + SHARE_HOLD_MS);
+  }
   if (s.live) tellZone(room, s.zone, why);
-  else if (!p.held) room.send(p.ws, stateFor(room, p, why));
+  else {
+    if (!p.held) room.send(p.ws, stateFor(room, p, why));
+    tellModerators(room, s.zone, p);
+  }
+};
+// Moderators in the room hear a claim as it is taken.
+const tellModerators = (room, zone, except = null) => {
+  for (const q of room.players.values()) if (q !== except && q.zone === zone && !q.held && shareModerator(room.env, q.id)) room.send(q.ws, stateFor(room, q));
 };
 
 const current = (room, p, token) => room.players.get(p.id) === p && !p.held && p.connectionToken === token;
@@ -90,14 +108,17 @@ export const shareRoom = {
         if (!inShareZone(p)) return json({ error: "present from inside the Lecture Hall" }, 403);
         const other = presenterIn(room, p.zone);
         if (other && other !== p) return json({ error: "someone else is presenting", busy: true }, 409);
+        const held = holds(room).get(`${p.zone}:${p.id}`) || 0;
+        if (held > Date.now()) return json({ error: "a moderator stopped your presentation; try again in a minute", held: true }, 429);
         if (p.share) end(room, p, "replaced");
-        if (!(await room.shedCleanup())) return json({ error: "media cleanup backlog; try later" }, 503);
-        // The slot is held before the SFU is asked, so two presenters pressing at once cannot both win it.
+        // The slot is taken before anything is awaited, so two presenters pressing at once cannot both win it.
         const claim = { session: null, zone: p.zone, mids: [], live: false, gen: 0, audio: false };
         p.share = claim;
+        tellModerators(room, claim.zone);
+        if (!(await room.shedCleanup())) { if (p.share === claim) end(room, p, "failed"); return json({ error: "media cleanup backlog; try later" }, 503); }
         const { sessionId } = await room.sfu.newSession();
         if (!current(room, p, token) || p.share !== claim || p.zone !== claim.zone || !sharePresenter(room.env, p.id)) {
-          if (p.share === claim) p.share = null;
+          if (p.share === claim) end(room, p, "failed");
           await room.queueClose(sessionId, [], true, true);
           return json({ error: "connection or permission changed" }, 409);
         }
@@ -183,6 +204,8 @@ export const shareRoom = {
       }
       return json({ error: "unknown share op" }, 404);
     } catch {
+      // A claim whose session never came leaves the slot free again.
+      if (op === "start" && p.share && !p.share.session) end(room, p, "failed");
       // A bounded public error: SDP and SFU session ids never reach a log or a reply.
       return json({ error: "the media service did not answer" }, 502);
     }

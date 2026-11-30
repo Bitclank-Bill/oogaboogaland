@@ -13,10 +13,14 @@ exhibit presentations and the Ooga Chat venue of #952 are later, separately scop
 - **Everyone else in the hall** sees the same picture on the slide. A tap or click on the slide or its caption opens it
   close up at the share's own size (up to 1920 pixels wide), the same board dialog the lecture's screens use, which is the
   enlarged view on a phone.
-- **A moderator** standing in the hall sees **Stop share** while someone else presents, which ends that share for
-  everyone.
-- A lecture playing on a page when a share starts is paused; when the share ends the lecture's own slide and caption
-  come back and the lecture plays on from where it was. The board, the outline and the block ribbon stay the lecture's
+- **A moderator** standing in the hall sees **Stop share** while someone else presents, or is on the way to (a share
+  started but not yet live), which ends that share for everyone. The presenter it stopped may not present again in that
+  room for a minute (`SHARE_HOLD_MS`, kept in the Room's memory only); taking them off `LECTURE_PRESENTER_IDS` is the
+  lasting control.
+- **A presenter's own tab** is usually hidden while they share another one. While a page presents, the island's
+  hidden-tab rule (a tab hidden five minutes leaves the room and voice) waits; it starts over once they stop.
+- A lecture playing on a page when a share starts is paused, and no lecture can be started or resumed while it runs;
+  when the share ends the lecture's own slide and caption come back and the lecture plays on from where it was. The board, the outline and the block ribbon stay the lecture's
   throughout.
 - Voice is unchanged and runs beside the share: the presenter speaks through island voice as anyone in the hall does.
   When the presenter's browser shares the tab's sound (Chromium-based browsers offer this for tabs), viewers hear it too.
@@ -70,6 +74,9 @@ the next deploy. Rooms opt in through `SHARE_ZONES` in `room-share.js` (`sphere-
 
 - The presenter's page asks for at most 1920×1080 at 15 frames a second, marks the track as `detail` (text over motion),
   caps the encoder at 2.5 Mbit/s and prefers keeping resolution when bandwidth is short.
+- These caps are the presenter's page's own; the Room cannot enforce them on the media, which is acceptable for an
+  account the maintainer lists. Likewise each `share-view` opens a fresh receive session and closes the last, bounded
+  only by `VOICE_LIMITER` (120 calls a minute per player, shared with voice); the page asks once a share.
 - The SFU forwards one copy a viewer: a full room of 32 is up to about 80 Mbit/s out of the SFU at the cap, and one
   upload from the presenter. Each viewer downloads one stream. This has not been measured on the real SFU.
 - Each page copies the share onto the dome's slide six times a second, and onto its close-up twelve times a second while
