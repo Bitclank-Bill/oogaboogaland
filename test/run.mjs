@@ -37213,6 +37213,9 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     const one1 = (id, label, n = 1, wait = 0) => { press(at(id, label)[0], n); if (wait) B.advance(wait, 1 / 30); return S.state()[id]; };
     const more = { privkey: one1("privkey", "SECURE"), psbt: one1("psbt", "INSPECT", 1, 4.2), tampered: one1("psbt", "INSPECT", 1, 4.2), lightning: one1("lightning", "DECODE", 1, 3.6), core: one1("core", "CHECK", 1, 4.4),
       bip85: (one1("bip85", "DERIVE", 1, 1.4), one1("bip85", "DERIVE", 1, 1.4)), privacy: (one1("privacy", "SEND", 1, 2.2), one1("privacy", "SEND", 1, 2.2)), vanity: one1("vanity", "GRIND", 1, 12) };
+    // Eleven more payments, past the rack's twelve totes, each landed by the station's own clock.
+    const send = at("privacy", "SEND")[0]; for (let i = 0; i < 11; i++) { send.press(); S.update(2); }
+    more.rack = S.state().privacy;
     // End Session, at the journal's console: every station is wiped.
     const ended = one1("journal", "END SESSION");
     return { stand, acts, used, one, grounded, lessons, more, ended, after: S.state(), furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id) }; })()`);
@@ -37222,9 +37225,9 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     r.used.entropy.rolls === 12 && sum(r.used.entropy.faces) === 12 && r.used.seed.pass === true && r.used.keys.type === 86 && r.used.keys.lit === 20 && r.one.filter(Boolean).length === 1
     && r.used.multisig.signed.filter(Boolean).length === 2 && r.used.multisig.open > 0.9 && r.used.multisig.level > 0.2 && Math.abs(r.grounded) < 0.05, JSON.stringify({ used: r.used, one: r.one, grounded: r.grounded }));
   const m = r.more;
-  record("cleanroom stations: Secure entry turns on, the inspector passes one transaction and stops the next for its swapped change, an invoice decodes, the wallet file's checks run, two children are derived, two payments land apart and the grinders find their prefix",
+  record("cleanroom stations: Secure entry turns on, the inspector passes one transaction and stops the next for its swapped change, an invoice decodes, the wallet file's checks run, two children are derived, two payments land apart, a thirteenth starts a fresh rack of twelve, and the grinders find a prefix Bech32 can spell",
     r.furnished.length === r.bays.length && m.privkey.secure === true && m.psbt.runs === 1 && !m.psbt.bad && !m.psbt.busy && m.tampered.runs === 2 && m.tampered.bad && m.lightning.runs === 1 && !m.lightning.busy && m.core.runs === 1 && !m.core.busy
-    && m.bip85.index === 1 && m.privacy.sent === 2 && !m.vanity.on && m.vanity.found > 0 && m.vanity.chars === 2, JSON.stringify(m));
+    && m.bip85.index === 1 && m.privacy.sent === 2 && m.privacy.lit === 2 && m.rack.sent === 13 && m.rack.lit === 1 && !m.vanity.on && m.vanity.found > 0 && m.vanity.chars === 2 && /^bc1q[ac-hj-np-z02-9]{2}$/.test(m.vanity.prefix), JSON.stringify(m));
   record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with four pages, and End Session at the journal's console wipes every station",
     r.bays.every((id) => r.lessons[id] === 4) && r.lessons.offline === 4 && r.lessons.verify === 4 && r.ended.ended === 1 && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
     && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false, JSON.stringify({ lessons: r.lessons, ended: r.ended, after: r.after }));

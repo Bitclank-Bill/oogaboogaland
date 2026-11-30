@@ -50,21 +50,8 @@
   };
 
   // ---- 01 Bring your own entropy: a glove box to roll dice in, and the count of what was rolled -------------------
-  const DIE = cached(() => {
-    // A die a hand wide, its pips sunk dots: 1 up, 2 toward +z, 3 toward +x, their opposites adding to seven.
-    const s = 0.16, pip = (x, y, z, ax) => box({ w: ax === 0 ? 0.008 : 0.032, h: ax === 1 ? 0.008 : 0.032, d: ax === 2 ? 0.008 : 0.032, color: "#1b2129", offset: { x, y, z } });
-    const parts = [models.bevelBox({ w: s, h: s, d: s, color: "#f4f4ee", bevel: 0.022 })], f = s / 2 + 0.001, q = 0.045;
-    const dots = { 1: [[0, 0]], 2: [[-q, -q], [q, q]], 3: [[-q, -q], [0, 0], [q, q]], 4: [[-q, -q], [q, -q], [-q, q], [q, q]], 5: [[-q, -q], [q, -q], [0, 0], [-q, q], [q, q]], 6: [[-q, -q], [q, -q], [-q, 0], [q, 0], [-q, q], [q, q]] };
-    for (const [a, b] of dots[1]) parts.push(pip(a, f, b, 1));
-    for (const [a, b] of dots[6]) parts.push(pip(a, -f, b, 1));
-    for (const [a, b] of dots[2]) parts.push(pip(a, b, f, 2));
-    for (const [a, b] of dots[5]) parts.push(pip(a, b, -f, 2));
-    for (const [a, b] of dots[3]) parts.push(pip(f, a, b, 0));
-    for (const [a, b] of dots[4]) parts.push(pip(-f, a, b, 0));
-    return merge(...parts);
-  });
-  // The turn that brings each face of the die up: [x, z] in quarter turns.
-  const FACE_UP = [null, [0, 0], [-1, 0], [0, 1], [0, -1], [1, 0], [2, 0]];
+  // The island lab's own die (models.js), a hand wide; `models.dieRotationFor` is the turn that brings a face up.
+  const DIE = cached(() => models.die({ size: 0.16 }));
   const entropy = (B, F, A) => {
     const iso = piece(B, 0, -0.5, 0);
     K.isolator(iso, { w: 3 });
@@ -414,7 +401,8 @@
     // 01: every press rolls a die. The console counts the rolls and their bits; the wall shows how the faces fell.
     if (made.entropy) {
       const A = made.entropy.A, S = { rolls: 0, faces: [0, 0, 0, 0, 0, 0], last: 0, t: 0 };
-      const die = node(DIE(), A.die);
+      // The die, and the turn it comes to rest at, set as it is rolled.
+      const die = node(DIE(), A.die), up = { x: 0, y: A.die.turn, z: 0 };
       const con = show("entropy", A.console, 0.86, 0.54, 620, (s) => {
         head(s, "BRING YOUR OWN ENTROPY", "Dice rolls");
         const bits = S.rolls * Math.log2(6), words = S.rolls >= 100 ? 24 : S.rolls >= 87 ? 21 : S.rolls >= 75 ? 18 : S.rolls >= 62 ? 15 : S.rolls >= 50 ? 12 : 0;
@@ -446,15 +434,16 @@
       spot("entropy", front(A.console), 1.25, "ROLL", "roll a die", () => {
         const face = BL.math.randomInt ? BL.math.randomInt(6) + 1 : 1 + Math.floor(Math.random() * 6);
         S.rolls++; S.faces[face - 1]++; S.last = face; S.t = 0.6; con.dirty = wall.dirty = true;
+        const turn = models.dieRotationFor(face, A.die.turn); up.x = turn.x; up.y = turn.y; up.z = turn.z;
         if (S.rolls === 50 || S.rolls === 100) hud.toast(S.rolls === 50 ? "50 rolls: about 129 bits, enough for 12 words." : "100 rolls: about 258 bits, enough for 24 words.");
         return true;
       });
       ticks.push((dt) => {
         if (S.t <= 0) return;
         S.t = Math.max(0, S.t - dt);
-        const k = S.t / 0.6, to = FACE_UP[S.last];
+        const k = S.t / 0.6;
         die.position.y = A.die.y + Math.sin(k * Math.PI) * 0.22;
-        die.rotation.x = to[0] * Math.PI / 2 + k * 9; die.rotation.z = to[1] * Math.PI / 2 + k * 7; die.rotation.y = A.die.turn + k * 5;
+        die.rotation.x = up.x + k * 9; die.rotation.z = up.z + k * 7; die.rotation.y = up.y + k * 5;
       });
       resets.push(() => { S.rolls = S.last = 0; S.faces.fill(0); con.dirty = wall.dirty = true; });
       peeks.entropy = () => ({ rolls: S.rolls, faces: S.faces.slice(), last: S.last });
@@ -533,7 +522,7 @@
       const lamps = A.posts.map((p) => node(LAMP("red"), p.lamp)), keysN = A.posts.map((p) => node(KEY(), p.key));
       const wheel = node(WHEEL(), A.valve), level = node(LEVEL(), A.level), vault = node(LAMP("red"), A.vaultLamp);
       wheel.rotation.x = Math.PI / 2; level.scale.y = 0.001;
-      const count = () => S.signed.filter(Boolean).length;
+      const count = () => (S.signed[0] ? 1 : 0) + (S.signed[1] ? 1 : 0) + (S.signed[2] ? 1 : 0);
       const con = show("multisig", A.console, 0.86, 0.54, 620, (s) => {
         head(s, "MS STATION", "Quorum 2 of 3");
         const n = count(), { g, W, H } = s;
@@ -720,31 +709,39 @@
         head(s, "SP STATION", "Silent Payments, offline");
         line(s, "One address, published once.", 0.42, 0.055, UI.muted, SANS);
         line(s, `${S.n} payment${S.n === 1 ? "" : "s"} sent`, 0.57, 0.075);
-        line(s, `${Math.min(S.n, 12)} different address${S.n === 1 ? "" : "es"} on chain`, 0.7, 0.075, UI.orange);
+        line(s, `${S.n} different address${S.n === 1 ? "" : "es"} on chain`, 0.7, 0.075, UI.orange);
         line(s, "No chain. No network.", 0.9, 0.05, UI.muted, SANS);
       }, -0.42);
-      spot("privacy", front(A.console), 1.25, "SEND", "send a payment to the one address", () => { if (S.t >= 0) return true; S.t = 0; parcel.visible = true; return true; });
+      spot("privacy", front(A.console), 1.25, "SEND", "send a payment to the one address", () => {
+        if (S.t >= 0) return true;
+        // A full rack is carried off first: a payment never lands in a tote that holds one.
+        if (S.n && S.n % totes.length === 0) for (let i = 0; i < totes.length; i++) totes[i].geometry = TOTE("off");
+        S.t = 0; parcel.visible = true;
+        return true;
+      });
       ticks.push((dt) => {
         if (S.t < 0) return;
         S.t += dt;
-        const to = A.totes[S.n % 12], k = Math.min(1, S.t / 0.8), j = Math.max(0, Math.min(1, (S.t - 0.8) / 0.9)), mx = A.from.x + (A.hatch.x - A.from.x) * k, mz = A.from.z + (A.hatch.z - A.from.z) * k;
+        const to = A.totes[S.n % totes.length], k = Math.min(1, S.t / 0.8), j = Math.max(0, Math.min(1, (S.t - 0.8) / 0.9)), mx = A.from.x + (A.hatch.x - A.from.x) * k, mz = A.from.z + (A.hatch.z - A.from.z) * k;
         parcel.position.x = mx + (to.x - mx) * j; parcel.position.z = mz + (to.z - mz) * j; parcel.position.y = A.from.y + (A.hatch.y - A.from.y) * k + (to.y + 0.5 - A.hatch.y) * j;
         if (S.t < 1.7) return;
-        totes[S.n % 12].geometry = TOTE("on"); S.n++; S.t = -1; parcel.visible = false; con.dirty = true;
+        totes[S.n % totes.length].geometry = TOTE("on"); S.n++; S.t = -1; parcel.visible = false; con.dirty = true;
         if (S.n === 1) hud.toast("It landed on an address of its own. Send another: the address published is the same, the one on chain is new.");
       });
       resets.push(() => { S.n = 0; S.t = -1; parcel.visible = false; totes.forEach((n) => { n.geometry = TOTE("off"); }); con.dirty = true; });
-      peeks.privacy = () => ({ sent: S.n, busy: S.t >= 0 });
+      peeks.privacy = () => { let lit = 0; for (const n of totes) if (n.geometry === TOTE("on")) lit++; return { sent: S.n, busy: S.t >= 0, lit }; };
     }
 
     // 11: a press starts the Workers grinding for a prefix, two characters then three by turns; the count climbs until
     // one of them finds it. A demonstration: nothing is hashed and no address is made.
     if (made.vanity) {
+      // The characters asked for after bc1q, from Bech32's own alphabet: it has no b, i, o or 1.
+      const WANT = "sat";
       const A = made.vanity.A, S = { on: false, tries: 0, need: 0, chars: 3, found: 0, spin: 0, shown: 0 }, rotors = A.rotors.map((at) => node(ROTOR(), at));
       const fmt = (n) => Math.floor(n).toLocaleString("en-US");
       const con = show("vanity", A.console, 0.86, 0.54, 620, (s) => {
         head(s, "VANITY", S.on ? "Grinding…" : S.found ? "Match found" : "Grind a vanity address");
-        line(s, `bc1q + ${"oog".slice(0, S.chars)}`, 0.44, 0.08, UI.orange);
+        line(s, `bc1q + ${WANT.slice(0, S.chars)}`, 0.44, 0.08, UI.orange);
         line(s, `${fmt(S.on ? S.tries : S.found)} tries`, 0.6, 0.075);
         line(s, `About ${fmt(Math.pow(32, S.chars))} expected for ${S.chars} characters`, 0.74, 0.045, UI.muted, SANS);
         line(s, "Generates no new entropy.", 0.86, 0.048, UI.muted, SANS);
@@ -753,7 +750,7 @@
       const wall = show("vanity", A.wall, 3.5, 1.925, 290, (s) => {
         head(s, "VANITY FORMULA", "Prefix + Custom chars = Vanity Prefix");
         const { g, W, H } = s, cell = (x, w, label, value, tone) => { g.fillStyle = UI.panel; g.fillRect(W * x, H * 0.34, W * w, H * 0.2); g.fillStyle = tone; g.fillRect(W * x, H * 0.34, W * w, H * 0.02); g.textAlign = "left"; g.fillStyle = UI.muted; g.font = `${H * 0.04}px ${SANS}`; g.fillText(label, W * (x + 0.02), H * 0.41); g.fillStyle = UI.fg; g.font = `600 ${H * 0.07}px ${MONO}`; g.fillText(value, W * (x + 0.02), H * 0.5); };
-        cell(0.05, 0.22, "Prefix", "bc1q", UI.faint); cell(0.31, 0.22, "Custom chars", "oog".slice(0, S.chars), UI.orange); cell(0.57, 0.38, "Vanity Prefix", `bc1q${"oog".slice(0, S.chars)}…`, UI.green);
+        cell(0.05, 0.22, "Prefix", "bc1q", UI.faint); cell(0.31, 0.22, "Custom chars", WANT.slice(0, S.chars), UI.orange); cell(0.57, 0.38, "Vanity Prefix", `bc1q${WANT.slice(0, S.chars)}…`, UI.green);
         line(s, `${fmt(S.on ? S.tries : S.found)} tries`, 0.7, 0.085, S.on ? UI.fg : S.found ? UI.green : UI.faint);
         line(s, "8 Workers · 2,048 rounds a try", 0.7, 0.05, UI.muted, SANS, "right");
         line(s, S.on ? "Each free character multiplies the work by about 32." : S.found ? "A match: write the passphrase down with the seed." : "Press Grind at the console.", 0.86, 0.05, UI.muted, SANS);
@@ -777,7 +774,7 @@
         hud.toast(`A match after ${fmt(S.need)} tries. Each extra character multiplies the work by about 32.`);
       });
       resets.push(() => { S.on = false; S.tries = S.found = 0; S.chars = 3; con.dirty = wall.dirty = true; });
-      peeks.vanity = () => ({ on: S.on, tries: S.tries, found: S.found, chars: S.chars, need: S.need });
+      peeks.vanity = () => ({ on: S.on, tries: S.tries, found: S.found, chars: S.chars, need: S.need, prefix: `bc1q${WANT.slice(0, S.chars)}` });
     }
 
     // 12: End Session. A press wipes every station in the lab back to how it began, and the autoclave lets off steam.
