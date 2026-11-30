@@ -271,7 +271,10 @@ plays on, NPC hands included. The tick is the host's own, asked for as each cloc
   would have been, not moved on by its absence, and the next deal `HAND_GAP_MS` after it returns.
 
 **Chips.** Free, kept per account in each table's own storage (`accounts`: `account:<id>` holds `{ stack, at }`), so an
-account has a separate stack at every table it has sat at. Written when a player sits, stands or refills and at every
+account has a separate stack at every table it has sat at. The rules are made with racks (`poker-rules.js`): a
+person's chips are never cut to fit the table's `TABLE_MAX`, so what does not fit on the felt waits on their own rack
+beside it, kept with the stack (the record holds felt and rack together), and a table where one person has won every
+chip racks some of theirs to let the NPCs refill and deal. Written when a player sits, stands or refills and at every
 hand's end; one untouched for 30 days goes back to the buy-in. A reload keeps the seat (the newer socket replaces the older); a player whose page
 has been gone 30 s stands at the next hand's start, their stack kept. DELETE /api/me drops the account's seat and record
 at every table.

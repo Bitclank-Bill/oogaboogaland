@@ -175,8 +175,8 @@
       if (turn < 0) { street(); if (playing() && phase !== "reveal") advance(dealer); }
     };
     // The chips a join or refill may add: the room left under TABLE_MAX.
-    // A table made with `racks` (the practice ones) gives each player a rack: chips of their own put by off the felt,
-    // outside the table's total. Any other (a hosted table keeps only stacks) never moves a person's chips.
+    // A table made with `racks` (the practice ones, and the Worker's hosted ones) gives each player a rack: chips of their
+    // own put by off the felt, outside the table's total. Any other (a sealed table) never moves a person's chips.
     const room = () => TABLE_MAX - seats.reduce((n, s) => n + (s ? s.stack + s.totalBet : 0), 0);
     // A table short of room for `need` chips (a buy-in, or the chips a hosted player brings) makes it, between hands: its
     // richest computer opponent cashes out down to a buy-in, until none holds more; then, with racks, its richest player
@@ -199,14 +199,18 @@
     const join = (id, name, bot = false, index = -1, style, stack = null) => {
       if (playing()) throw new Error("Take a seat between hands");
       if (typeof id !== "string" || !id.length || seats.some(s => s && s.id === id)) throw new Error("Player already seated or invalid");
-      if (stack !== null && (!Number.isSafeInteger(stack) || stack < 1 || stack > TABLE_MAX)) throw new Error("Invalid stack");
+      if (stack !== null && (!Number.isSafeInteger(stack) || stack < 1 || stack > 1000000000)) throw new Error("Invalid stack");
       if (index === -1) index = seats.indexOf(null);
       if (!Number.isInteger(index) || index < 0 || index >= SEATS || seats[index]) throw new Error("No free seat");
-      // Chips a player brings (`stack`) are their own and never cut: room is made for them as for a buy-in, and a join
-      // they still would not fit is refused, the table unchanged but for computer opponents cashed out.
-      makeRoom(stack === null ? BUY_IN : stack);
-      if (stack !== null && stack > room()) throw new Error("No room at this table for your chips");
-      seats[index] = { id, name: String(name).slice(0, 32), bot: !!bot, style: 0, rack: 0, stack: stack === null ? Math.min(BUY_IN, room()) : stack, cards: [], inHand: false, folded: false, roundBet: 0, totalBet: 0, acted: false, lastActedBet: 0, lastAction: "" };
+      // Chips a player brings (`stack`) are their own and never cut. A table with racks (practice, and the hosted ones)
+      // makes room for at least a buy-in of them and puts what still does not fit on the player's own rack, off the felt;
+      // any other makes room for them all, or refuses the join with the table unchanged but for computer opponents
+      // cashed out.
+      let felt, rack = 0;
+      if (stack === null) { makeRoom(BUY_IN); felt = Math.min(BUY_IN, room()); }
+      else if (racks) { makeRoom(Math.min(stack, BUY_IN)); felt = Math.min(stack, room()); rack = stack - felt; }
+      else { makeRoom(stack); if (stack > room()) throw new Error("No room at this table for your chips"); felt = stack; }
+      seats[index] = { id, name: String(name).slice(0, 32), bot: !!bot, style: 0, rack, stack: felt, cards: [], inHand: false, folded: false, roundBet: 0, totalBet: 0, acted: false, lastActedBet: 0, lastAction: "" };
       seats[index].style = chipStyle(style, id, seats[index].name);
       log(`${seats[index].name} takes seat ${index + 1}`); return index;
     };

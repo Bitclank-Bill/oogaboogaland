@@ -20,7 +20,7 @@
     snap.phase = typeof s.phase === "string" ? s.phase : "waiting"; snap.hand = Number(s.hand) || 0; snap.pot = Number(s.pot) || 0;
     snap.board = Array.isArray(s.board) ? s.board.slice(0, 5) : [];
     snap.seats = s.seats.map((x, k) => x ? { id: x.bot ? BL.pokerCarry.botId(i, k) : `seat-${k}`, name: String(x.name), bot: !!x.bot, stack: Number(x.stack) || 0,
-      inHand: !!x.inHand, folded: !!x.folded, roundBet: 0, totalBet: 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
+      inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
     return { ...snap, fairPhase: fairOf(snap.phase) };
   };
   // One table followed at a time over its game-net.js socket (the one the visitor watches or sits at; `watch` moves it),

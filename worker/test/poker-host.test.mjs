@@ -855,7 +855,7 @@ test("a table record kept before the presentation sequence loads with an empty o
 
 test("a table the page does not follow comes from its summary with no sequence, so the dealer places what it shows", async () => {
   const venue = { phase: "flop", hand: 4, pot: 60, board: [null, null, null],
-    seats: Array.from({ length: 9 }, (_, k) => k === 2 || k === 5 ? { name: `Player ${k + 1}`, bot: false, stack: 970, inHand: true, folded: false } : null) };
+    seats: Array.from({ length: 9 }, (_, k) => k === 2 || k === 5 ? { name: `Player ${k + 1}`, bot: false, stack: 970, roundBet: 0, totalBet: 30, inHand: true, folded: false } : null) };
   const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: null } },
     gameNet: { open: () => ({ id: 0, state: "live", send: () => true, close() {} }) } } };
   runInNewContext(readFileSync(new URL("../../src/js/poker-live.js", import.meta.url), "utf8"), {
@@ -870,6 +870,7 @@ test("a table the page does not follow comes from its summary with no sequence, 
     const shown = live.tables[1].snapshot();
     assert.equal(shown.phase, "flop", "the summary was read");
     assert.equal(shown.seats[2].cards.length, 2, "its hands in play, face down");
+    assert.equal(shown.seats[2].totalBet + shown.seats[5].totalBet, 60, "its bets, which the chips draw the pot from");
     assert.equal("sequence" in shown, false, "no empty sequence for the dealer to play");
   } finally { live.dispose(); }
 });
@@ -889,4 +890,46 @@ test("an account's kept chips are seated whole: computer opponents cash out to m
   assert.throws(() => t.join("u4", "Four", false, 4, undefined, MAX / 2), /No room/, "chips that cannot fit are refused, never cut");
   assert.equal(t.snapshot(null).seats[4], null, "and the seat stays empty");
   assert.equal(t.snapshot(null).seats[1].stack, MAX / 4, "no player's chips moved");
+});
+
+test("a hosted table racks what does not fit: an account's kept chips are seated whole, and a table one player has won keeps dealing", async () => {
+  const MAX = RULES.TABLE_MAX, BUY = RULES.BUY_IN, kept = MAX - 500;
+  const stored = new Map([["account:1", { stack: kept, at: 1.7e12 }]]);
+  const h = harness({ stored });
+  const a = (await h.player(1)).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  const seat = last(a).game.seats[3];
+  assert.ok(seat, "seated, never refused");
+  assert.equal(seat.stack + seat.rack, kept, "felt and rack together are the kept chips");
+  assert.ok(seat.rack > 0 && seat.stack >= BUY, "what did not fit waits on the rack");
+  const felt = last(a).game.seats.reduce((n, s) => n + (s ? s.stack : 0), 0);
+  assert.ok(felt <= MAX, "the felt stays within TABLE_MAX");
+  await h.settle();
+  assert.equal(stored.get("account:1").stack, kept, "the record keeps felt and rack together");
+  // Every chip won by one player: the NPCs, busted, still refill (the winner racks some) and the table deals on.
+  const t = RULES.create({ racks: true });
+  t.join("u1", "One", false, 0, undefined, MAX);
+  t.join("b1", "Bot 2", true, 1);
+  assert.equal(t.snapshot(null).seats[1].stack, BUY, "a computer opponent sitting down gets its buy-in, the winner racking some");
+  // The same table after a hand where the winner took every chip: the opponent busted, the winner's all on the felt.
+  const d = t.dump();
+  d.seats[0].stack = MAX; d.seats[0].rack = 0; d.seats[1].stack = 0;
+  t.load(d);
+  t.refill("b1");
+  const after = t.snapshot(null).seats;
+  assert.equal(after[1].stack, BUY, "the computer opponent refills");
+  assert.equal(after[0].stack + after[0].rack, MAX, "the winner's chips all still theirs");
+  t.start();
+  assert.ok(t.playing, "and a hand is dealt");
+});
+
+test("a table the page does not follow shows its bets and pot from the summary", async () => {
+  const h = harness();
+  const a = (await h.player(1)).ws;
+  await h.send(a, { t: "sit", seat: 3 });
+  const mid = playUntil(h, a, (s) => s.game.phase === "flop" && myTurn(s));
+  assert.ok(mid, "a hand under way");
+  const seats = (await h.host.summary(TABLE)).seats;
+  const bets = seats.reduce((n, x) => n + (x ? x.totalBet : 0), 0);
+  assert.equal(bets, mid.game.pot, "the summary's bets add up to the pot");
 });

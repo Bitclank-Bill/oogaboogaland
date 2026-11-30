@@ -89,7 +89,8 @@ const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", 
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
-  const rules = RULES.create();
+  // With racks: chips of a person's own that do not fit on the felt under TABLE_MAX wait beside it (poker-rules.js).
+  const rules = RULES.create({ racks: true });
   CARRY.preseat(rules, index);
   // Account id → { id, seatId, name, connected, awayAt, stack (while standing), bank, hands, standing, forgotten, pending }.
   const people = new Map();
@@ -107,7 +108,10 @@ const create = (now, env, name = "") => {
   const proxy = { snapshot: (viewer) => rules.snapshot(viewer), act: (_id, a, n) => { decision.a = a; decision.n = n || 0; } };
 
   const seatOf = (q) => rules.snapshot(null).seats.findIndex((s) => s && s.id === q.seatId);
-  const stackOf = (q) => { const s = rules.snapshot(null).seats.find((x) => x && x.id === q.seatId); return s ? s.stack : q.stack; };
+  // A seated person's chips are their stack on the felt and their rack beside it; `feltOf` the stack alone.
+  const seatFor = (q) => rules.snapshot(null).seats.find((x) => x && x.id === q.seatId);
+  const stackOf = (q) => { const s = seatFor(q); return s ? s.stack + (s.rack || 0) : q.stack; };
+  const feltOf = (q) => { const s = seatFor(q); return s ? s.stack : 0; };
   const personAt = (seatId) => typeof seatId === "string" && seatId[0] === "u" ? people.get(Number(seatId.slice(1))) || null : null;
   const keep = (q, stack) => { if (!q.forgotten) writes.set(q.id, { stack }); };
 
@@ -120,8 +124,7 @@ const create = (now, env, name = "") => {
     if (at < 0) { const bot = seats.findIndex((s) => s && s.bot); if (bot >= 0 && CARRY.freeSeat(rules, bot)) at = bot; }
     if (at < 0) return false;
     const stack = q.stack > 0 ? q.stack : BUY_IN;
-    // A table already holding nearly TABLE_MAX in other players' chips has no room for these: the seat waits.
-    try { rules.join(q.seatId, label(at), false, at, undefined, stack); } catch { return false; }
+    rules.join(q.seatId, label(at), false, at, undefined, stack);
     q.stack = stack; q.pending = NONE; q.standing = false;
     keep(q, stack);
     return true;
@@ -278,7 +281,7 @@ const create = (now, env, name = "") => {
       }
       if (m.t === "refill") {
         if (!seated) { if (q.stack >= BUY_IN) return false; q.stack = BUY_IN; keep(q, BUY_IN); return true; }
-        if (rules.playing || stackOf(q) >= BUY_IN) return false;
+        if (rules.playing || feltOf(q) >= BUY_IN) return false;
         rules.refill(q.seatId);
         keep(q, stackOf(q));
         return true;
@@ -375,7 +378,7 @@ const create = (now, env, name = "") => {
       const seats = s.seats.map((x) => {
         if (!x) { free++; return null; }
         if (!x.bot) seated++;
-        return { name: x.name, bot: x.bot, stack: x.stack, inHand: x.inHand, folded: x.folded };
+        return { name: x.name, bot: x.bot, stack: x.stack, roundBet: x.roundBet, totalBet: x.totalBet, inHand: x.inHand, folded: x.folded };
       });
       return { v: 1, table: index, hand: s.hand, phase: s.phase, pot: s.pot, board: s.board, seats, people: seated, free, watching: connected, at };
     },
