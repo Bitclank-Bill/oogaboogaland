@@ -158,21 +158,8 @@
   const stand = (P, w, h, d, ox = 0, oz = 0, color = TONE.white) => P.box(w + 0.06, 0.06, d + 0.06, TONE.dark, ox, 0, oz).bev(w, h - 0.06, d, color, ox, 0.06, oz, 0.03);
 
   // ---- 01 Bring your own entropy: dice in a glove box, cards, coins and numbered balls, and the count of it all ----
-  const DIE = cached(() => {
-    // A die a hand wide, its pips sunk dots: 1 up, 2 toward +z, 3 toward +x, their opposites adding to seven.
-    const sz = 0.16, pip = (x, y, z, ax) => box({ w: ax === 0 ? 0.008 : 0.032, h: ax === 1 ? 0.008 : 0.032, d: ax === 2 ? 0.008 : 0.032, color: "#1b2129", offset: { x, y, z } });
-    const parts = [models.bevelBox({ w: sz, h: sz, d: sz, color: "#f4f4ee", bevel: 0.022 })], f = sz / 2 + 0.001, q = 0.045;
-    const dots = { 1: [[0, 0]], 2: [[-q, -q], [q, q]], 3: [[-q, -q], [0, 0], [q, q]], 4: [[-q, -q], [q, -q], [-q, q], [q, q]], 5: [[-q, -q], [q, -q], [0, 0], [-q, q], [q, q]], 6: [[-q, -q], [q, -q], [-q, 0], [q, 0], [-q, q], [q, q]] };
-    for (const [a, c] of dots[1]) parts.push(pip(a, f, c, 1));
-    for (const [a, c] of dots[6]) parts.push(pip(a, -f, c, 1));
-    for (const [a, c] of dots[2]) parts.push(pip(a, c, f, 2));
-    for (const [a, c] of dots[5]) parts.push(pip(a, c, -f, 2));
-    for (const [a, c] of dots[3]) parts.push(pip(f, a, c, 0));
-    for (const [a, c] of dots[4]) parts.push(pip(-f, a, c, 0));
-    return merge(...parts);
-  });
-  // The turn that brings each face of the die up: [x, z] in quarter turns.
-  const FACE_UP = [null, [0, 0], [-1, 0], [0, 1], [0, -1], [1, 0], [2, 0]];
+  // The island lab's own die (models.js), a hand wide; `models.dieRotationFor` is the turn that brings a face up.
+  const DIE = cached(() => models.die({ size: 0.16 }));
   const entropy = (B, F, A) => {
     const iso = piece(B, 0, 0.6, 0);
     K.isolator(iso, { w: 3, order: 1, use: "pick" });
@@ -910,6 +897,8 @@
     if (made.entropy) {
       const A = made.entropy.A, S = { rolls: 0, faces: [0, 0, 0, 0, 0, 0], hand: [0, 0, 0, 0, 0], t: 0, hop: 0, cards: 0, deck: 0, cardBits: 0, shuffled: false, flips: 0, heads: 0, draws: 0, note: "" };
       const dice = A.dice.map((at) => node(DIE(), at)), rnd = (n) => BL.math.randomInt ? BL.math.randomInt(n) : Math.floor(Math.random() * n);
+      // Each die's turn at rest, set as it is rolled (`models.dieRotationFor`).
+      const ups = A.dice.map((at) => ({ x: 0, y: at.turn, z: 0 }));
       const wordsFor = (rolls) => rolls >= 100 ? 24 : rolls >= 87 ? 21 : rolls >= 75 ? 18 : rolls >= 62 ? 15 : rolls >= 50 ? 12 : 0;
       // (worked by the staff, one die only hops where it lies: no roll is counted)
       teases.entropy = () => { if (S.t <= 0) S.hop = 0.5; };
@@ -957,7 +946,7 @@
       });
       spot("entropy", front(A.console), 1.25, "ROLL", "roll five dice", () => {
         const was = wordsFor(S.rolls);
-        for (let i = 0; i < 5; i++) { const f = rnd(6) + 1; S.hand[i] = f; S.faces[f - 1]++; }
+        for (let i = 0; i < 5; i++) { const f = rnd(6) + 1, turn = models.dieRotationFor(f, A.dice[i].turn), up = ups[i]; S.hand[i] = f; S.faces[f - 1]++; up.x = turn.x; up.y = turn.y; up.z = turn.z; }
         S.rolls += 5; S.t = 0.8; S.hop = 0; S.note = `rolls ${S.rolls - 4} to ${S.rolls}: ${S.hand.join(" ")}`;
         con.dirty = wall.dirty = true; say("roll", A.die);
         // (the faces are written down as the dice come to rest)
@@ -975,9 +964,9 @@
         S.t = Math.max(0, S.t - dt);
         // (each die comes down a moment after the one beside it, the face it rolled up)
         for (let i = 0; i < 5; i++) {
-          const k = Math.max(0, Math.min(1, (S.t - (4 - i) * 0.05) / 0.6)), to = FACE_UP[S.hand[i]], d = dice[i];
+          const k = Math.max(0, Math.min(1, (S.t - (4 - i) * 0.05) / 0.6)), up = ups[i], d = dice[i];
           d.position.y = A.dice[i].y + Math.sin(k * Math.PI) * (0.2 + i * 0.012);
-          d.rotation.x = to[0] * Math.PI / 2 + k * (9 + i); d.rotation.z = to[1] * Math.PI / 2 + k * (7 - i); d.rotation.y = A.dice[i].turn + k * 5;
+          d.rotation.x = up.x + k * (9 + i); d.rotation.z = up.z + k * (7 - i); d.rotation.y = up.y + k * 5;
         }
       });
       // The other ways in: a deck is shuffled before it is dealt, and again once it is out; each brings its own bits.
@@ -1551,7 +1540,7 @@
     // printed. Send, twice: a capsule goes up the tube and a parcel through the hatch into a tote of its own, never
     // the same one. Verify: a light runs along the shelf and finds every tote that holds one of yours.
     if (made.privacy) {
-      const A = made.privacy.A, S = { n: 0, t: -1, peek: 0, mode: 0, scan: -1, at: -1, found: 0, derived: 0 }, totes = A.totes.map((at) => node(TOTE("off"), at)), parcel = node(PARCEL(), A.from);
+      const A = made.privacy.A, S = { n: 0, rack: 0, t: -1, peek: 0, mode: 0, scan: -1, at: -1, found: 0, derived: 0 }, totes = A.totes.map((at) => node(TOTE("off"), at)), parcel = node(PARCEL(), A.from);
       const LABELS = ["RECEIVE", "SEND", "SEND", "VERIFY"], TIPS = ["derive the silent payment address", "send a payment to the one address", "send another payment to the same address", "scan the outputs for your payments"];
       const MODES = ["Receive", "Send", "Send", "Verify"], STEPS = ["Receive: Derive silent payment address", "Send: Compute taproot outputs", "Send again, to the same address", "Verify: Scan pasted outputs"];
       parcel.visible = false;
@@ -1559,13 +1548,15 @@
       const con = show("privacy", A.console, 0.86, 0.54, 620, (s) => {
         head(s, "SP STATION", `Mode: ${MODES[S.mode]}`);
         steps(s, STEPS, S.mode, 0.36, 0.092);
-        line(s, `${S.n} payment${S.n === 1 ? "" : "s"} · ${Math.min(S.n, 12)} address${S.n === 1 ? "" : "es"} on chain`, 0.765, 0.062, UI.orange);
+        line(s, `${S.n} payment${S.n === 1 ? "" : "s"} · ${S.n} address${S.n === 1 ? "" : "es"} on chain`, 0.765, 0.062, UI.orange);
         line(s, S.scan >= 0 ? "Scanning the outputs…" : S.found ? `Scan found ${S.found} of yours.` : S.derived ? "One address, published once: sp1q…" : "No address derived yet.", 0.865, 0.048, S.found && S.scan < 0 ? UI.green : S.derived ? UI.fg : UI.muted, SANS);
         line(s, "The scan key finds them. Only the spend key spends.", 0.95, 0.04, UI.faint, SANS);
       }, -0.42);
       // (worked by the staff, a parcel is only held up at the hatch: nothing is sent)
       teases.privacy = () => { if (S.t < 0 && !(S.peek > 0)) S.peek = 1.6; };
-      const paint = () => { for (let i = 0; i < 12; i++) totes[i].geometry = TOTE(i === S.at ? (i < S.n ? "found" : "scan") : i < S.n ? "on" : "off"); };
+      // (`S.rack` of the shelf's totes hold a payment: a full rack is carried off before the next parcel, so a
+      // payment never lands in a tote that holds one, however many are sent)
+      const paint = () => { for (let i = 0; i < totes.length; i++) totes[i].geometry = TOTE(i === S.at ? (i < S.rack ? "found" : "scan") : i < S.rack ? "on" : "off"); };
       spot("privacy", front(A.console), 1.25, () => LABELS[S.mode], () => TIPS[S.mode], () => {
         if (S.t >= 0 || S.scan >= 0) return true;
         say("beep", A.console);
@@ -1575,7 +1566,7 @@
           toast(S.derived === 1 ? "Derived: one silent payment address, sp1q… You publish it once, and every payment still lands on a fresh address."
             : "Derived again: the same sp1q address. It never changes; what changes is where each payment lands on chain.");
         } else if (S.mode === 3) { S.scan = 0; S.at = -1; S.found = 0; }
-        else { S.peek = 0; S.t = 0; parcel.visible = true; say("door", A.hatch, 0.6); const tube = run("privacy", "Pneumatic tube"); if (tube) say("valve", tube, 0.4); }
+        else { if (S.rack === totes.length) { S.rack = 0; paint(); } S.peek = 0; S.t = 0; parcel.visible = true; say("door", A.hatch, 0.6); const tube = run("privacy", "Pneumatic tube"); if (tube) say("valve", tube, 0.4); }
         S.mode = (S.mode + 1) % 4; con.dirty = true;
         return true;
       }).console = true;
@@ -1584,8 +1575,8 @@
           // Verify: the scan's light along the shelf, a tote at a time; the ones that hold a payment answer.
           S.scan += dt;
           const at = Math.floor(S.scan / 0.14);
-          if (at !== S.at) { S.at = at < 12 ? at : -1; paint(); if (at < 12) { if (at < S.n) { S.found++; say("pass", A.totes[at], 0.5); } else say("tick", A.totes[at], 0.3); } con.dirty = true; }
-          if (at >= 12) { S.scan = -1; con.dirty = true; toast(S.found ? `Scan: ${S.found} payment${S.found === 1 ? "" : "s"} found, each on an address of its own. Nothing on chain joins them to each other, or to the address you published.` : "Scan: nothing found yet. Send a payment first."); }
+          if (at !== S.at) { S.at = at < totes.length ? at : -1; paint(); if (at < totes.length) { if (at < S.rack) { S.found++; say("pass", A.totes[at], 0.5); } else say("tick", A.totes[at], 0.3); } con.dirty = true; }
+          if (at >= totes.length) { S.scan = -1; con.dirty = true; toast(S.found ? `Scan: ${S.found} payment${S.found === 1 ? "" : "s"} found, each on an address of its own. Nothing on chain joins them to each other, or to the address you published.` : "Scan: nothing found yet. Send a payment first."); }
         }
         if (S.t < 0 && S.peek > 0) {
           S.peek -= dt;
@@ -1593,16 +1584,17 @@
         }
         if (S.t < 0) return;
         S.t += dt;
-        const to = A.totes[S.n % 12], k = Math.min(1, S.t / 0.8), j = Math.max(0, Math.min(1, (S.t - 0.8) / 0.9)), mx = A.from.x + (A.hatch.x - A.from.x) * k, mz = A.from.z + (A.hatch.z - A.from.z) * k;
+        const to = A.totes[S.rack], k = Math.min(1, S.t / 0.8), j = Math.max(0, Math.min(1, (S.t - 0.8) / 0.9)), mx = A.from.x + (A.hatch.x - A.from.x) * k, mz = A.from.z + (A.hatch.z - A.from.z) * k;
         parcel.position.x = mx + (to.x - mx) * j; parcel.position.z = mz + (to.z - mz) * j; parcel.position.y = A.from.y + (A.hatch.y - A.from.y) * k + (to.y + 0.5 - A.hatch.y) * j;
         if (S.t < 1.7) return;
-        say("drop", to); S.n++; S.t = -1; parcel.visible = false; paint(); con.dirty = true;
+        say("drop", to); S.n++; S.rack++; S.t = -1; parcel.visible = false; paint(); con.dirty = true;
         logged(`10 SP Station · payment ${S.n} sent`);
         toast(S.n === 1 ? "It landed on an address of its own. Send another: the address published is the same, the one on chain is new."
-          : `Payment ${S.n}: the same published address, and another new one on chain. Nothing joins the two.`);
+          : S.rack === 1 ? `Payment ${S.n}: the full rack was carried off, and this one starts the next. Still the one published address, and a new one on chain every time.`
+            : `Payment ${S.n}: the same published address, and another new one on chain. Nothing joins the two.`);
       });
-      resets.push(() => { S.n = 0; S.t = S.scan = -1; S.at = -1; S.peek = 0; S.mode = 0; S.found = 0; S.derived = 0; parcel.visible = false; paint(); con.dirty = true; });
-      peeks.privacy = () => ({ sent: S.n, mode: S.mode, found: S.found, derived: S.derived, busy: S.t >= 0 || S.scan >= 0 });
+      resets.push(() => { S.n = S.rack = 0; S.t = S.scan = -1; S.at = -1; S.peek = 0; S.mode = 0; S.found = 0; S.derived = 0; parcel.visible = false; paint(); con.dirty = true; });
+      peeks.privacy = () => { let lit = 0; for (const n of totes) if (n.geometry === TOTE("on") || n.geometry === TOTE("found")) lit++; return { sent: S.n, mode: S.mode, found: S.found, derived: S.derived, busy: S.t >= 0 || S.scan >= 0, lit }; };
     }
 
     // 11: a press starts the Workers grinding for a prefix, two characters then three by turns, at one steady rate, so
@@ -1611,6 +1603,8 @@
     // after the rest have stopped. A press while they grind stops them. A demonstration: nothing is hashed and no
     // address is made.
     if (made.vanity) {
+      // The characters asked for after bc1q, from Bech32's own alphabet: it has no b, i, o or 1.
+      const WANT = "sat";
       const A = made.vanity.A, RATE = 2000, S = { on: false, stopped: false, tries: 0, need: 0, chars: 3, found: 0, spin: 0, shown: 0, win: -1, after: 0, tease: 0 }, rotors = A.rotors.map((at) => node(ROTOR(), at));
       const counter = pieceOf("vanity", "Candidate counter"), fans = pieceOf("vanity", "Cooling fans"), odds = pieceOf("vanity", "Odds board");
       const fmt = (n) => Math.floor(n).toLocaleString("en-US");
@@ -1620,7 +1614,7 @@
       const con = show("vanity", A.console, 0.86, 0.54, 620, (s) => {
         const n = chars();
         head(s, "VANITY", S.on ? "Grinding…" : S.found ? "Match found" : S.stopped ? "Stopped" : "Grind a vanity address");
-        line(s, `bc1q + ${"oog".slice(0, n)}`, 0.42, 0.075, UI.orange);
+        line(s, `bc1q + ${WANT.slice(0, n)}`, 0.42, 0.075, UI.orange);
         line(s, `${fmt(tries())} tries`, 0.57, 0.07);
         line(s, `About ${fmt(Math.pow(32, n))} expected for ${n} characters`, 0.7, 0.045, UI.muted, SANS);
         line(s, S.on ? "Press again to stop the Workers." : (S.found || S.stopped) && n === 2 ? "Next: three characters, about 32 times the wait." : "Each character multiplies the work by about 32.", 0.8, 0.045, UI.fg, SANS);
@@ -1631,7 +1625,7 @@
         head(s, "VANITY FORMULA", "Prefix + Custom chars = Vanity Prefix");
         const { g, W, H } = s, cell = (x, w, label, value, tone) => { g.fillStyle = UI.panel; g.fillRect(W * x, H * 0.34, W * w, H * 0.2); g.fillStyle = tone; g.fillRect(W * x, H * 0.34, W * w, H * 0.02); g.textAlign = "left"; g.fillStyle = UI.muted; g.font = `${H * 0.04}px ${SANS}`; g.fillText(label, W * (x + 0.02), H * 0.41); g.fillStyle = UI.fg; g.font = `600 ${H * 0.07}px ${MONO}`; g.fillText(value, W * (x + 0.02), H * 0.5); };
         const n = chars();
-        cell(0.05, 0.22, "Prefix", "bc1q", UI.faint); cell(0.31, 0.22, "Custom chars", "oog".slice(0, n), UI.orange); cell(0.57, 0.38, "Vanity Prefix", `bc1q${"oog".slice(0, n)}…`, UI.green);
+        cell(0.05, 0.22, "Prefix", "bc1q", UI.faint); cell(0.31, 0.22, "Custom chars", WANT.slice(0, n), UI.orange); cell(0.57, 0.38, "Vanity Prefix", `bc1q${WANT.slice(0, n)}…`, UI.green);
         line(s, `${fmt(tries())} tries`, 0.7, 0.085, S.on ? UI.fg : S.found ? UI.green : S.stopped ? UI.muted : UI.faint);
         line(s, "8 Workers · 2,048 rounds a try", 0.7, 0.05, UI.muted, SANS, "right");
         line(s, S.on ? `About ${fmt(Math.pow(32, n))} tries expected: each character multiplies the work by about 32.` : S.found ? "A match: write the passphrase down with the seed." : S.stopped ? `Stopped short of about ${fmt(Math.pow(32, n))} tries.` : "Press Grind at the console.", 0.86, 0.05, UI.muted, SANS);
@@ -1672,7 +1666,7 @@
       });
       resets.push(() => { S.on = S.stopped = false; S.tries = S.found = 0; S.chars = 3; S.win = -1; S.after = 0; con.dirty = wall.dirty = true; });
       teases.vanity = () => { S.tease = 2.2; };
-      peeks.vanity = () => ({ on: S.on, tries: S.tries, found: S.found, chars: S.chars, need: S.need });
+      peeks.vanity = () => ({ on: S.on, tries: S.tries, found: S.found, chars: S.chars, need: S.need, prefix: `bc1q${WANT.slice(0, chars())}` });
       grindOf = () => S.spin; grindAt = { x: made.vanity.F.x, z: made.vanity.F.z };
     }
 

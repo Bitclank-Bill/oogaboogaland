@@ -302,6 +302,9 @@
     const paint = () => {
       if (disposed) return;
       for (const [cave, suit] of worn) {
+        // A body its scene has taken out of the graph (another player who left, or came back as another body) is let
+        // go of here, so nothing of it is fitted, painted or kept again.
+        if (!cave.root.parent) { take(cave, suit); continue; }
         if (cave.parts.torso.geometry !== suit.seen) fit(cave, suit);
         const level = suit.level;
         for (let i = 0; i < ORDER.length; i++) {

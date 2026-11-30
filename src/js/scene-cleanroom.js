@@ -228,6 +228,8 @@
   // `lead` metres ahead round the ring at a time, straight to a spot within `reach` when the way is clear, let go
   // within `home` of its heel, and changes sides of the ring only for one nearer by `slack`.
   const PET = { below: 0.25, lead: 3.2, reach: 6, home: 0.35, slack: 3 };
+  // A hold goes with its Ooga: another player's body the pool has dropped is out of the graph, and its hold is let go.
+  const letGo = (hold, cave) => { if (!cave.root.parent) holds.delete(cave); };
   const SPOT = { x: 0, z: 0 }, holds = new Map();
   let petTold = false, stations = null, staff = null, actPrompt = false, atSpot = null, atTip = null, audio = null, doorsWere = 0;
   // What the sound's bed follows: the air shower's blast and the grinders' spin, and where each is.
@@ -321,16 +323,19 @@
     };
     // Inside the hall's walls, or past its doors in the copy of the island's room, whichever the eye is in: it goes
     // from one to the other only through the doorway, as whoever it follows does, so a view kept behind an Ooga
-    // walking out trails it through the doors.
+    // walking out trails it through the doors. And only with something to take it out there: the doors open, a walk
+    // through them under way, or what it follows already in the doorway. With the doors shut it is held inside the
+    // hall however it is turned, since their leaves are no part of `CM.sight`'s blinds and a view behind them would
+    // show the doors and not the Ooga.
     const clampCamera = (p) => {
       p.y = clamp(p.y, 0.6, HALL.h - 0.6);
-      const t = pilot && pilot.orbit.target;
-      if (p.z > DOOR_Z + 0.3) {
+      const t = pilot && pilot.orbit.target, out = !!doors && doors.k > 0 || !!doorWalk && doorWalk.holding || !!t && t.z > HALL.z1 - 0.2;
+      if (out && p.z > DOOR_Z + 0.3) {
         p.x = clamp(p.x, -copy.w / 2 + 0.4, copy.w / 2 - 0.4); p.y = clamp(p.y, DECK.y + 0.5, DECK.y + copy.h - 0.4);
         p.z = Math.min(p.z, copy.view - 1);
       } else {
         p.x = clamp(p.x, HALL.x0 + 0.8, HALL.x1 - 0.8); p.z = Math.max(p.z, HALL.z0 + 0.8);
-        if (p.z > HALL.z1 - 0.6 && !(Math.abs(p.x) < D.half - 0.3 && p.y > DECK.y + 0.3 && p.y < DECK.y + D.top - 0.25)) p.z = HALL.z1 - 0.6;
+        if (p.z > HALL.z1 - 0.6 && !(out && Math.abs(p.x) < D.half - 0.3 && p.y > DECK.y + 0.3 && p.y < DECK.y + D.top - 0.25)) p.z = HALL.z1 - 0.6;
       }
       // And where it can see what it follows: in front of any solid thing between them (a deck's slab, the air
       // shower's fan units, a bank of lockers, the front wall round the doors), never behind it.
@@ -588,6 +593,7 @@
     staff.update(dt, ear);
     remotes.update(dt);
     suit.paint();
+    holds.forEach(letGo);
     footsteps.update(drivenHere);
     // The island's room past the doors keeps its screens scrolling.
     scene.furniture.updateScreens(dt, 15);
@@ -651,7 +657,7 @@
     let nodes = 0;
     traverseVisible(root, () => nodes++);
     const all = (n) => 1 + n.children.reduce((sum, c) => sum + all(c), 0);
-    return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, ...fx.stats(), ...(remotes ? remotes.stats() : {}) };
+    return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, suited: suit.stats().worn, petHolds: holds.size, ...fx.stats(), ...(remotes ? remotes.stats() : {}) };
   };
   // The hall's meshes, built a piece a slice behind the island's shut doors or the fade.
   const buildSteps = function* () {

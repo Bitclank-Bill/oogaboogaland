@@ -168,7 +168,7 @@
       if (k !== was) pose();
     };
     const set = (open) => { opening = open; k = open ? 1 : 0; pose(); };
-    // The lamp over the doorway: 0 ready, 1 readying what lies beyond, 2 stuck.
+    // The lamp over the doorway: 0 ready, 1 readying what lies beyond, 2 stuck, or shut with nothing behind yet.
     const light = (state) => { if (state !== shown) { shown = state; lamp.geometry = P.lamps[state]; } };
     // Sliding leaves have no side to swing to (the shared walk asks).
     const away = () => {};
@@ -234,6 +234,9 @@
     };
     const update = (dt, elapsed, player) => {
       if (!walk) return;
+      // With no place behind them yet the doors stand shut and ready nothing: a load could only fail, and the lamp
+      // would call that stuck while the prompt says not open yet.
+      if (!open()) { door.light(2); return; }
       walk.update(dt, player);
       setBarrier(door.k === 0);
       door.light(walk.state.failed ? 2 : walk.state.busy ? 1 : 0);
