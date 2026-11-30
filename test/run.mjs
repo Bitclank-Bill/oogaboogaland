@@ -35981,9 +35981,9 @@ const hangarShuffleSafety = { name: "hangar shuffle safety", why: "rule: the Jet
       && r.held.kind === null && r.held.rest && r.rider.kind === null && r.rider.rest, JSON.stringify(r));
 } };
 scene("hangar", { query: "character=portlandhodl", opts: { motion: true }, steps: [hangarWalking, hangarDoor, hangarFire, hangarAnomalies, hangarShuffleSafety, trip("hangar")] });
-// The EntropyLab clean room, behind the island lab's sliding doors. It is still being built (`wip`), so its pages opt
-// in. Bitcoin-Bill wears a hat and a belt and keeps a pet, which is everything the suit and the deck have rules for.
-const CLEAN_OOGA = "Bitcoin-Bill", CLEAN_QUERY = `wip=cleanroom&character=${CLEAN_OOGA}`;
+// EntropyLab's hall (the scene `cleanroom`), behind the island lab's sliding doors. Bitcoin-Bill wears a hat and a
+// belt and keeps a pet, which is everything the suit and the deck have rules for.
+const CLEAN_OOGA = "Bitcoin-Bill", CLEAN_QUERY = `character=${CLEAN_OOGA}`;
 const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
   const ooga = await walkKeys(b, CLEAN_OOGA, 9, -5, [0, 2.2], 0.5);
   record("cleanroom walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the lab floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
@@ -36116,7 +36116,7 @@ const cleanroomCanvas = { name: "cleanroom canvas2d", why: "contract: the Canvas
   record("cleanroom canvas2d: with WebGL2 unavailable the clean room still boots and paints, the Ooga suited on its floor", r.kind === "canvas2d" && r.scene === "cleanroom" && r.colours >= 4 && r.suit === 1 && r.painted === 9, JSON.stringify(r));
 } };
 scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, cleanroomStaff, trip("cleanroom")] });
-scene("cleanroom", { label: "doors", url: hubPage(src, `wip=1&solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
+scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
 const caveDirectory = (mobile = false) => ({ name: "cave directory", why: "rule: browsing connected projects loads no external code, holds movement, closes safely and disposes on travel; external travel sends no OBL payload or referrer", run: async (b) => {
