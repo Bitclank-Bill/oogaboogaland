@@ -69,8 +69,12 @@
       // each point of this piece's own frame ([x, y, z]) given where it stands in the hall, and the part of the bag
       // it was built in (`sub`, -1 for the bag itself).
       item: (kind, spec) => {
-        const it = { kind, sub: B.id };
-        for (const k in spec) { const v = spec[k]; it[k] = k !== "dirs" && k !== "say" && Array.isArray(v) ? P.point(v[0], v[1], v[2], {}) : v; }
+        const it = { kind, sub: B.id }, where = (v) => P.point(v[0], v[1], v[2], {});
+        for (const k in spec) {
+          const v = spec[k];
+          // (`parts` are a machine's own moving parts, each with the point it hangs on)
+          it[k] = k === "parts" ? v.map((part) => ({ ...part, at: where(part.at) })) : Array.isArray(v) && v.length === 3 && typeof v[0] === "number" && k !== "dirs" ? where(v) : v;
+        }
         B.items.push(it);
         return P;
       },
@@ -202,7 +206,13 @@
   };
   // An upright freezer: a white door with a long handle and a small lit panel over it.
   const freezer = (P, { ox = 0, oz = 0, h = 1.95, tone = TONE.white } = {}) => {
-    P.bev(0.9, h, 0.86, tone, ox, 0.08, oz, 0.04).box(0.84, h - 0.36, 0.03, TONE.shade, ox, 0.14, oz + 0.43).box(0.035, 0.7, 0.05, TONE.dark, ox + 0.33, 0.7, oz + 0.47);
+    P.bev(0.9, h, 0.86, tone, ox, 0.08, oz, 0.04).box(0.8, h - 0.5, 0.006, "#101820", ox, 0.25, oz + 0.433);
+    // Behind its door (the stations hang it, and open it): shelves of sample boxes, lit cold.
+    for (let k = 0; k < 4; k++) {
+      const y = 0.32 + k * (h - 0.62) / 4;
+      P.box(0.78, 0.02, 0.01, TONE.steel, ox, y, oz + 0.441);
+      for (let i = 0; i < 4; i++) P.box(0.16, 0.13 + ((i + k) % 3) * 0.03, 0.008, [INK.blue, INK.paper, "#7fd0ff", INK.orange][(i + k * 3) % 4], ox - 0.285 + i * 0.19, y + 0.022, oz + 0.444, (i + k) % 4 ? 0 : 0.5);
+    }
     P.box(0.34, 0.14, 0.012, TONE.screen, ox - 0.18, h - 0.14, oz + 0.436).box(0.2, 0.07, 0.012, "#7fd0ff", ox - 0.2, h - 0.105, oz + 0.443, 0.9).box(0.04, 0.04, 0.012, INK.green, ox + 0.02, h - 0.09, oz + 0.443, 1);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) P.box(0.08, 0.08, 0.08, TONE.dark, ox + sx * 0.36, 0, oz + sz * 0.34);
     return P.box(0.7, 0.1, 0.02, TONE.dark, ox, 0.1, oz + 0.44);
@@ -220,9 +230,9 @@
     P.box(0.86, 0.12, 0.8, TONE.dark, ox, 0, oz);
     for (let k = 0; k < stack; k++) {
       const y = 0.12 + k * 0.92;
-      P.bev(0.86, 0.9, 0.8, TONE.white, ox, y, oz, 0.03).box(0.66, 0.6, 0.02, "#2a1a08", ox - 0.06, y + 0.12, oz + 0.392).glass(0.7, 0.66, 0.02, ox - 0.06, y + 0.1, oz + 0.42);
+      P.bev(0.86, 0.9, 0.8, TONE.white, ox, y, oz, 0.03).box(0.66, 0.6, 0.02, "#2a1a08", ox - 0.06, y + 0.12, oz + 0.392);
       for (let s = 0; s < 3; s++) { P.box(0.62, 0.012, 0.02, TONE.steel, ox - 0.06, y + 0.2 + s * 0.18, oz + 0.397); for (let f = 0; f < 4; f++) P.box(0.09, 0.09, 0.012, TONE.media, ox - 0.29 + f * 0.155, y + 0.215 + s * 0.18, oz + 0.399, 0.7); }
-      P.box(0.1, 0.5, 0.012, TONE.screen, ox + 0.36, y + 0.2, oz + 0.402).box(0.06, 0.1, 0.012, INK.orange, ox + 0.36, y + 0.54, oz + 0.408, 0.9).box(0.03, 0.34, 0.04, TONE.steel, ox + 0.27, y + 0.26, oz + 0.432);
+      P.box(0.1, 0.5, 0.012, TONE.screen, ox + 0.36, y + 0.2, oz + 0.402).box(0.06, 0.1, 0.012, INK.orange, ox + 0.36, y + 0.54, oz + 0.408, 0.9);
     }
     return P;
   };
@@ -302,7 +312,7 @@
     P.box(0.03, 0.03, 0.2, TONE.steel, ox + 0.1, 0.99, oz + 0.14).bev(0.16, 0.11, 0.02, INK.green, ox + 0.1, 0.95, oz + 0.25, 0.008);
     // The mast and its sign, facing whoever comes to it.
     P.cyl(0.02, 1.2, TONE.steel, ox, 1.03, oz - 0.22, 6).box(0.04, 0.04, 0.22, TONE.steel, ox, 1.0, oz - 0.11);
-    P.bev(0.36, 0.36, 0.02, INK.green, ox, 2.0, oz - 0.2, 0.01).box(0.22, 0.06, 0.012, INK.paper, ox, 2.15, oz - 0.186).box(0.06, 0.22, 0.012, INK.paper, ox, 2.07, oz - 0.1855);
+    P.bev(0.36, 0.36, 0.02, INK.green, ox, 2.0, oz - 0.2, 0.01).box(0.22, 0.06, 0.012, INK.paper, ox, 2.15, oz - 0.186).box(0.06, 0.08, 0.012, INK.paper, ox, 2.07, oz - 0.186).box(0.06, 0.08, 0.012, INK.paper, ox, 2.21, oz - 0.186);
     // The extinguisher on its bracket.
     P.box(0.05, 0.5, 0.03, TONE.steel, ox - 0.19, 0.22, oz - 0.1).cyl(0.075, 0.4, INK.red, ox - 0.19, 0.24, oz, 10).lathe([[0.075, 0], [0.04, 0.05], [0.03, 0.09], [0, 0.09]], INK.red, ox - 0.19, 0.64, oz, 10);
     return P.cyl(0.03, 0.05, TONE.dark, ox - 0.19, 0.73, oz, 8).box(0.1, 0.02, 0.03, TONE.dark, ox - 0.15, 0.76, oz);
@@ -357,9 +367,9 @@
     scope: (ox, oz, y = 0.93) => ({ at: [ox, y + 0.2, oz + 0.15], led: [ox + 0.06, y + 0.02, oz + 0.1565] }),
     isolator: ({ ox = 0, oz = 0 } = {}) => ({ at: [ox, 1.3, oz + 0.4], demo: true }),
     cabinet: ({ ox = 0, oz = 0 } = {}) => ({ at: [ox, 1.3, oz + 0.4], lamp: [ox + 0.3, 1.99, oz + 0.448], air: [ox, 1.7, oz + 0.05] }),
-    freezer: ({ ox = 0, oz = 0, h = 1.95 } = {}) => ({ at: [ox, 1.2, oz + 0.45], lamp: [ox + 0.02, h - 0.07, oz + 0.458], fog: [ox, 0.3, oz + 0.62] }),
+    freezer: ({ ox = 0, oz = 0, h = 1.95, tone = TONE.white } = {}) => ({ at: [ox, 1.2, oz + 0.45], lamp: [ox + 0.02, h - 0.07, oz + 0.458], fog: [ox, 0.3, oz + 0.62], door: [ox - 0.42, 0.22, oz + 0.47], tall: h - 0.44, skin: tone }),
     dewar: ({ r = 0.34, h = 0.95, ox = 0, oz = 0 } = {}) => ({ at: [ox, 0.2 + h, oz], dirs: ANY, lid: [ox, 0.2 + h, oz], size: r * 0.4, fog: [ox, 0.3 + h, oz] }),
-    incubator: ({ ox = 0, oz = 0, stack = 2 } = {}) => ({ at: [ox, 1.2, oz + 0.42], lamp: [ox + 0.36, 0.12 + (stack - 1) * 0.92 + 0.72, oz + 0.42] }),
+    incubator: ({ ox = 0, oz = 0, stack = 2 } = {}) => ({ at: [ox, 1.2, oz + 0.42], lamp: [ox + 0.36, 0.12 + (stack - 1) * 0.92 + 0.72, oz + 0.42], panes: stack, pane: [ox - 0.41, 0.22, oz + 0.42] }),
     centrifuge: ({ ox = 0, oz = 0 } = {}) => ({ at: [ox, 0.95, oz + 0.42], demo: true }),
     handler: ({ ox = 0, oz = 0 } = {}) => ({ at: [ox, 1.3, oz + 0.48], demo: true }),
     conveyor: ({ ox = 0, oz = 0 } = {}) => ({ at: [ox, 1.0, oz], dirs: [0, Math.PI], demo: true }),
@@ -378,7 +388,8 @@
   const K = { park, mat, bare: KIT };
   for (const name in KIT) K[name] = !ITEMS[name] ? KIT[name] : (P, ...rest) => {
     const out = KIT[name](P, ...rest), spec = ITEMS[name](...rest), o = rest[0];
-    if (o && typeof o === "object" && o.demo !== undefined) spec.demo = !!o.demo;
+    // (a station may say a piece is its demonstration's, where it comes in its workflow, and how its staff use it)
+    if (o && typeof o === "object") { if (o.demo !== undefined) spec.demo = !!o.demo; if (o.order !== undefined) spec.order = o.order; if (o.use) spec.use = o.use; }
     P.item(name, spec);
     return out;
   };

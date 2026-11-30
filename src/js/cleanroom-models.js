@@ -569,7 +569,9 @@
   const totem = cached(() => {
     const T = TOTEM;
     return { flat: merge(slab(-T.w / 2, T.w / 2, 0, T.h, -T.d / 2, T.d / 2, INK.fascia), slab(-T.w / 2 - 0.05, T.w / 2 + 0.05, 0, 0.1, -T.d / 2 - 0.05, T.d / 2 + 0.05, INK.steelDk)),
-      glow: noShadow(slab(-T.w / 2, T.w / 2, T.h, T.h + 0.06, -T.d / 2, T.d / 2, INK.orange, 1)) };
+      glow: noShadow(slab(-T.w / 2, T.w / 2, T.h, T.h + 0.06, -T.d / 2, T.d / 2, INK.orange, 1)),
+      // (its light once every piece of its bay has been worked)
+      done: noShadow(slab(-T.w / 2, T.w / 2, T.h, T.h + 0.06, -T.d / 2, T.d / 2, INK.green, 1)) };
   });
   const totemFace = models.variants((i) => {
     const b = BAYS[i];

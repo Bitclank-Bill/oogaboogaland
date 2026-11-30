@@ -185,6 +185,8 @@
     });
     // The stations' equipment, consoles and screens; a tap on a screen opens its station's lesson.
     stations = BL.cleanroomStations.create({ hud, sound: (name, x, y, z, loud) => audio.cue(name, x, y, z, loud), sit: (seat) => !!people && people.sitPlayer(seat),
+      // A bay whose every piece the visitor has worked: its totem's light turns green, until End Session.
+      onWhole: (id, on) => { const i = BAYS.findIndex((b) => b.id === id); if (i >= 0 && s.bays[i]) s.bays[i].children[0].geometry = on ? totem.done : totem.glow; },
       steam: (x, y, z) => { if (Math.random() < 0.5) fx.spawnParticle(mist, x + (Math.random() - 0.5) * 0.5, y + Math.random() * 0.3, z, (Math.random() - 0.5) * 0.5, 0.9 + Math.random() * 0.8, 0.3 + Math.random() * 0.4, 0.9, 4, 0.5); },
       puff: (x, y, z, vx, vy, vz, life) => { fx.spawnParticle(mist, x, y, z, vx, vy, vz, life, 4, 0.15); } });
     for (const n of stations.nodes) addChild(root, n);
@@ -635,7 +637,7 @@
     return { targets: count };
   };
   const liveGeometry = (set) => {
-    if (scene) for (let i = 0; i < 3; i++) set.add(CM.lockLamp(i));
+    if (scene) { for (let i = 0; i < 3; i++) set.add(CM.lockLamp(i)); set.add(CM.totem().done).add(CM.totem().glow); }
     if (staff) staff.liveGeometry(set);
     if (doors) doors.liveGeometry(set);
     if (suit) suit.liveGeometry(set);

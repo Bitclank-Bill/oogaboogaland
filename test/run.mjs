@@ -35985,8 +35985,8 @@ scene("hangar", { query: "character=portlandhodl", opts: { motion: true }, steps
 // belt and keeps a pet, which is everything the suit and the deck have rules for.
 const CLEAN_OOGA = "Bitcoin-Bill", CLEAN_QUERY = `character=${CLEAN_OOGA}`;
 const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
-  // The most open floor in the hall: the middle of the Private Key bay, 3.6 m clear every way.
-  const ooga = await walkKeys(b, CLEAN_OOGA, 11.5, -0.8, [0, 2.2], 0.5);
+  // The most open floor in the hall: the cross aisle between bays 01 and 07, 5 m clear every way.
+  const ooga = await walkKeys(b, CLEAN_OOGA, 0.2, -20.9, [0, 2.2], 0.5);
   record("cleanroom walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the lab floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
   record("cleanroom walking: the clean room leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
 } };
@@ -36118,8 +36118,8 @@ const cleanroomStaff = { name: "cleanroom staff", why: "rule: the lab's staff wo
       if (out.way) { g.agent.place(p.x, p.z, g.agent.heading); g.phase = "wait"; g.t = 0; g.dur = 1e9; break; }
     }
     return out; })()`);
-  record("cleanroom staff: eight suited gorillas work their bays: within thirty-four seconds each has finished a piece of work from where that piece is worked, pieces answer them, and none leaves its bay or stands in equipment",
-    r.n === 8 && r.done.every((d) => d >= 1) && r.answered >= 3 && r.strayed === 0 && r.inside === 0 && r.off === 0 && r.far === 0 && r.suited === r.n, JSON.stringify(r));
+  record("cleanroom staff: twelve suited gorillas work their bays, one to a station: within thirty-four seconds each has finished a piece of work from where that piece is worked, pieces answer them, and none leaves its bay or stands in equipment",
+    r.n === 12 && r.done.every((d) => d >= 1) && r.answered >= 3 && r.strayed === 0 && r.inside === 0 && r.off === 0 && r.far === 0 && r.suited === r.n, JSON.stringify(r));
   // W held from one side of a member of staff to the other: the Ooga comes out past it, and the member has not moved.
   const w = r.way;
   let through = null;
