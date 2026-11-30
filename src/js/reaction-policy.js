@@ -43,11 +43,25 @@
     el.dataset.custom = id;
     el.replaceChildren(img);
   };
-  // A canvas's copy of a custom reaction's picture, made on its first use and kept for the page life (two at most).
+  // A custom reaction's picture for a canvas: rasterised once, at 64 px, into a canvas of its own once its SVG has
+  // loaded (null until then), so drawing it each frame never asks the browser to draw the SVG again. Kept for the page
+  // life (two at most).
+  const SIZE = 64;
   const image = (id) => {
-    let img = images.get(id);
-    if (!img) { img = new Image(); img.decoding = "async"; img.src = url(id); images.set(id, img); }
-    return img;
+    let entry = images.get(id);
+    if (!entry) {
+      const img = new Image();
+      entry = { canvas: null };
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = SIZE;
+        canvas.getContext("2d").drawImage(img, 0, 0, SIZE, SIZE);
+        entry.canvas = canvas;
+      };
+      img.src = url(id);
+      images.set(id, entry);
+    }
+    return entry.canvas;
   };
   let lights = null, accepted = null;
   // Built once, on the first question: every emoji's light-skin form by the emoji, and every form the room accepts. The

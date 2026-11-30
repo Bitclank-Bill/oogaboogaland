@@ -832,8 +832,8 @@
     // One emoji, or a custom reaction's picture once it has loaded, `size` pixels across, centred on (x, y).
     const glyph = (ctx, emoji, x, y, size) => {
       if (!BL.reactionPolicy.custom(emoji)) return ctx.fillText(emoji, x, y);
-      const img = BL.reactionPolicy.image(emoji);
-      if (img.complete && img.naturalWidth) ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+      const art = BL.reactionPolicy.image(emoji);
+      if (art) ctx.drawImage(art, x - size / 2, y - size / 2, size, size);
     };
     const drawReaction = (ctx, x, y, emoji, left, hand) => {
       ctx.save();
