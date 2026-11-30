@@ -32801,7 +32801,7 @@ const timechainTrip = { name: "timechain round trip", why: "contract: a room lef
     laps.every(l => l.scene === "timechain" && l.room === 0 && l.timers === 0 && l.requests === 0) && grew.length === 0 && donated.scene === "timechain" && donated.donations === 1 && donated.sats === 2100 && donated.bananas === 1.25,
     JSON.stringify({ grew, donated, first: laps[0], second: laps[1] }));
 } };
-// A block's arrival in the Genesis Museum, forced: NEW BLOCK turns round the middle first with its sound (once), then
+// A block's arrival in the Genesis Museum, forced: BLOCK FOUND turns round the middle first with its sound (once), then
 // the orange bloom under the whitepaper while the block still waits, then the block falls, and its height stays up in
 // stars until the next block, which fades it for its own; the history road's burst time leaves the bloom dark.
 const timechainMined = { name: "timechain block mined", why: "rule: the Genesis Museum announces a block in order (words and sound, bloom, the fall) and holds its height until the next block", run: async (b) => {
@@ -32825,7 +32825,7 @@ const timechainMined = { name: "timechain block mined", why: "rule: the Genesis 
     const faded = stars(); at(1); const next = stars();
     return { road, lead: +lead.toFixed(2), words, glow, falling, five, thirty, fading, faded, next };
   })()`);
-  record("timechain block mined: a forced block shows NEW BLOCK first with its sound once, then the orange bloom before the block falls, then the fall, its height still up five and thirty minutes on until the next block fades it out for its own, and the history road's burst time leaves the bloom dark",
+  record("timechain block mined: a forced block shows BLOCK FOUND first with its sound once, then the orange bloom before the block falls, then the fall, its height still up five and thirty minutes on until the next block fades it out for its own, and the history road's burst time leaves the bloom dark",
     r.road.bloom <= 0.001 && r.lead < -2 && r.words.words > 0.5 && r.words.bloom <= 0.001 && r.words.block <= 0.001 && r.words.sounds === 1
       && r.glow.td < 0 && r.glow.bloom > 1.5 && r.glow.block <= 0.001 && r.falling.block === 1 && r.falling.sounds === 1 && r.five > 20 && r.thirty > 20 && r.fading > 20 && r.faded === 0 && r.next > 20, JSON.stringify(r));
 } };
