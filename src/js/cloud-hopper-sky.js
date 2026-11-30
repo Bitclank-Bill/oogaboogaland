@@ -464,10 +464,13 @@
     g.castShadow = false; g.cutawayPreserve = true;
     return g;
   });
-  // Palms on the nearer atolls' painted sand, a few to an island that is green; one mesh in metres. (The same draws as
-  // ever pick where, so each stands where it always has.)
+  // Palms on the nearer atolls' painted sand, a few to an island that is green: the dressing kit's palms (`palm(v)`),
+  // each its own node, so the renderer draws each variant's together. Where each stands, in metres from the lagoon's
+  // middle: [x, z, variant, scale, heading]. (The same draws as ever pick where, so each stands where it always has,
+  // as tall as it was.)
+  const PALM_TALL = 4.4;
   const lagoonPalms = M.cached(() => {
-    const parts = [], { atolls } = lagoonPlan(), half = LAGOON_SPAN / 2;
+    const out = [], { atolls } = lagoonPlan(), half = LAGOON_SPAN / 2;
     for (const at of atolls) {
       if (Math.hypot(at.x, at.y) > 0.3 || at.r < 0.003) continue;
       const q = mulberry32(at.seed + 7), x = at.x * half, z = -at.y * half, rad = at.r * half * 0.8, n = at.ring ? 16 : 6;
@@ -476,14 +479,13 @@
         const ox = Math.cos(a) * d * at.stretch, oz = Math.sin(a) * d, ca = Math.cos(at.a), sa = Math.sin(at.a), bx = x + ox * ca - oz * sa, bz = z - (ox * sa + oz * ca);
         q(); q(); q();
         if (at.green && q() < 0.5) {
-          const hh = 6 + q() * 5;
-          parts.push(M.box({ w: 0.7, h: hh, d: 0.7, color: "#8a6a44", offset: { x: bx, y: hh / 2, z: bz } }));
-          for (let f = 0; f < 4; f++) { const fa = f / 4 * TAU + q(); parts.push(M.box({ w: 4.5, h: 0.4, d: 1.4, color: f % 2 ? "#2f8a3e" : "#3fa24c", offset: { x: bx + Math.cos(fa) * 2, y: hh, z: bz + Math.sin(fa) * 2 } })); }
+          const hh = 6 + q() * 5, heading = q() * TAU;
+          q(); q(); q();
+          out.push([bx, bz, out.length % 3, hh / PALM_TALL, heading]);
         }
       }
     }
-    const g = M.merge(...parts); g.castShadow = false; g.fogPierce = 0.3;
-    return g;
+    return out;
   });
   // ---- Flipside's whale sharks (`?ch5sharks=air`, `water` or `0`; both by default) --------------------------------
   // Great low-poly whale sharks, as the real fish is built: a broad flat blunt head with the wide straight mouth right at
@@ -1758,7 +1760,7 @@
         // Centred under the course's middle, just over the sea, laid flat (the panel's plan turned to the world's).
         const job = lagoonStart(), veil = node(lagoonVeil(), cx, seaY + 0.3, cz, LAGOON_SPAN), disc = node(lagoonDisc(), cx, seaY + 0.4, cz, LAGOON_SPAN);
         veil.rotation.x = disc.rotation.x = -Math.PI / 2;
-        node(lagoonPalms(), cx, seaY + 0.4, cz);
+        for (const [x, z, v, s, heading] of lagoonPalms()) node(BL.dressing.palm(v), cx + x, seaY + 0.4, cz + z, s).rotation.y = heading;
         const waves = [0, 1].map((v) => { const w = node(null, cx, seaY + 1.2 + v * 0.3, cz, LAGOON_SPAN); w.rotation.x = -Math.PI / 2; w.visible = false; return w; });
         // Painted already (a replay, a level after another): shown at once. Otherwise the veil until it is, then the
         // lagoon fading in over it over LAGOON_FADE seconds and the veil gone.

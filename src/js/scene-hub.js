@@ -12994,6 +12994,22 @@
       addChild(cloudFinishFruit, fruit);
     }
     addChild(root, cloudFinishFruit);
+    // Flipside's banana spot: the pile as drawn lit warm by `k`, from 0 (off) to 1, in the renderers' warm `highlight`:
+    // its core, every tile of its shell (a batch, so in each instance's own) and the fruit shown when it is empty. Only
+    // what changes is written, and the shell goes up again only when a tile's light changed (a reflow writes it 0).
+    let pileLit = 0, pileLitVersion = -1;
+    const lightFruit = (node, k) => { node.highlight = k; for (let i = 0; i < node.children.length; i++) lightFruit(node.children[i], k); };
+    const pileGlow = (k) => {
+      const shell = pile.shell;
+      if (k === pileLit && (k === 0 || shell.instanceVersion === pileLitVersion)) return;
+      pileLit = k; pile.core.highlight = k;
+      if (cloudFinishFruit) lightFruit(cloudFinishFruit, k);
+      const d = shell.instanceData, f = Math.fround(k);
+      let changed = false;
+      for (let o = 17, end = shell.instanceCount * 20; o < end; o += 20) if (d[o] !== f) { d[o] = f; changed = true; }
+      if (changed) shell.instanceVersion++;
+      pileLitVersion = shell.instanceVersion;
+    };
     // The arcade cabinet hands the same Ooga to a launch cloud above its cave roof. No outdoor entrance or dock.
     const mouth = island.mouths.find(mouth => mouth.id === arcadeMouth.slot.id);
     const launchPoint = { x: mouth.x, y: island.surfaceAt(mouth.x, mouth.z) + 4, z: mouth.z };
@@ -13003,7 +13019,7 @@
       crew, pilot, hud, renderer, camera, game, seaY: SEA_Y,
       move: cloudMove, mode: cloudMode, pileSurface: cloudPileSurface, mainlandRadius: island.radius, groundAt: (x, z) => island.surfaceAt(x, z),
       // Flipside's banana spot: the pile itself lit warm by it, `k` from 0 (off) to 1.
-      pileGlow: (k) => { if (cloudPile) cloudPile.glow = k; if (cloudFinishFruit) cloudFinishFruit.glow = k; },
+      pileGlow,
       finish: () => ({ x: 0, y: ALTAR_HEIGHT + 2, z: 0 }),
       pileTop: () => pile.shown > 0 ? pile.core.position.y + pile.core.scale.y * pileTopY : ALTAR_HEIGHT + 0.23,
       refusal: () => gameMode ? "Finish the island event before playing Cloud Hopper"

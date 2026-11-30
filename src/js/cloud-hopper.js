@@ -835,7 +835,7 @@
       else { removeChild(gogglesOn, goggles); gogglesOn.visible = faceShown; goggles = gogglesOn = null; }
     };
     const clearRoute = (keepMusic = false) => {
-      ghost.hide();
+      ghost.hide(); finishLightsOut();
       if (!keepMusic) { audio.stop(); dockMusicOn = false; }
       cloudFading.fill(0); cloudWarning.fill(0);
       // Cloud meshes belong to the shared island kit and stay cached after a run.
@@ -1462,11 +1462,16 @@
           sweep: k === 0 ? [0, 0, 0.8, 0.3, 0.23, 0, 1.3] : [Math.cos(a) * roam * 0.45, Math.sin(a) * roam * 0.45, roam * (0.35 + rand() * 0.2), 0.11 + rand() * 0.07, 0.08 + rand() * 0.07, rand() * TAU, rand() * TAU] });
       }
     };
+    // The lights out and the pile's glow gone, as a run is cleared away or another level is chosen.
+    const finishLightsOut = () => {
+      if (finishLit.holder) finishLit.holder.visible = false;
+      if (ctx.pileGlow) ctx.pileGlow(0);
+    };
     const updateFinishLights = () => {
       if (!finishLit.holder) return;
       const on = level.id === 5 && (phase === "running" || phase === "won") && !!actor;
       finishLit.holder.visible = on;
-      if (!on) { if (ctx.pileGlow) ctx.pileGlow(0); return; }
+      if (!on) { finishLightsOut(); return; }
       const t = displayTime, gx = liftGoal.x, gz = liftGoal.z, base = ctx.pileTop() - 0.4;
       finishLit.holder.position.x = gx; finishLit.holder.position.y = base; finishLit.holder.position.z = gz;
       // In over the island as the rider nears: from far off to hovering over it as it comes from FINISH_NEAR to two
@@ -1515,7 +1520,9 @@
     const keepGhost = () => { ghost.record(seconds, actor); ghost.update(seconds); };
     const postUpdate = () => {
       // Swept up by a tornado, the Ooga spins round over its top behind the DQ card too, until a replay or exit.
-      if (level.id === 5) { buildFinishLights(); updateFinishLights(); }
+      // (Whatever the level: lights left from a Level 5 run go out the moment another level is chosen.)
+      if (level.id === 5) buildFinishLights();
+      updateFinishLights();
       if (swept >= 0) { sweepStep(); return; }
       // The rider's ghost (the recording and the one shown) keeps on through the flip's fall and every warp, which the
       // run's other work waits out: the race clock runs on, and a warp's unseen Ooga is recorded unseen.
