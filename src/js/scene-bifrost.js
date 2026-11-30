@@ -10,9 +10,8 @@
 // page that opens here it stands at the tunnel's inner end. Walking back out through the field, Escape and the Leave
 // button all take it back out to the island's gate.
 //
-// An open world's window shows that world itself: its models are built off the graph and photographed once a page (the
-// poker room once for each cave theme it shows), in its own light, after the chamber opens, and the picture hangs at
-// the end of the window's passage. Until then the window shows its row's stand-in.
+// An open world's window shows that world itself: its models are built off the graph and photographed once a page, in
+// its own light, after the chamber opens, and the picture hangs at the end of the window's passage. Until then the window shows its row's stand-in.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -108,7 +107,7 @@
   // the saturation the page's grade adds again (`colour`) and misted a little toward the field's blue. DSB Land is seen
   // from above its falls, down over the turtle to the far stars, in DSB's light (scene-dsb.js: `RENDER`, and the two
   // lamps `buildLand` hangs); the poker room from over the aisle by its mirror, as its own view arrives, down between its
-  // tables in the cave theme the looks name, under its tables' lamps and its room lights (scene-poker.js lights it so).
+  // tables, under its tables' lamps and its room lights (scene-poker.js lights it so).
   const DSB_LIGHT = {
     clear: [0.025, 0.014, 0.06], horizon: [0.11, 0.04, 0.19], zenith: [0.008, 0.006, 0.025], sky: [0.52, 0.43, 0.7], ground: [0.26, 0.17, 0.32],
     sun: [0.8, 0.7, 0.9], light: { x: -0.4, y: 0.8, z: 0.4 }, stars: 1, shadowCenter: { x: 0, y: 0, z: 0 }, shadowExtent: 48, bloomStrength: 0.5,
@@ -117,15 +116,34 @@
   DSB_LIGHT.lights.set([-24, 5, -15, 14, 0.8, 0.25, 1, 0, -12, 5, -15, 14, 1, 0.8, 0.2, 0]);
   const POKER_LIGHT = {
     clear: [0.1, 0.12, 0.09], sky: null, ground: null, direct: null, directStrength: 0.38, ambientFloor: 0.48, sun: { x: 0.2, y: 1, z: 0.3 },
-    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, bloomStrength: 0.24, lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 13
+    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, bloomStrength: 0.24, lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 11
   };
-  const pokerLight = (theme) => {
-    POKER_LIGHT.sky = theme.sky; POKER_LIGHT.ground = theme.ground; POKER_LIGHT.direct = theme.direct; POKER_LIGHT.ambientFloor = theme.ambient;
-    POKER_LIGHT.directStrength = theme.directStrength ?? 0.38; POKER_LIGHT.bloomStrength = theme.bloom ?? 0.24;
-    BL.pokerModels.TABLES.forEach((p, i) => POKER_LIGHT.lights.set([p.x, theme.tableY ?? 5.1, p.z, theme.tableRange ?? 14, ...theme.tableLight, 0], i * 8));
-    for (let i = 0; i < 3; i++) POKER_LIGHT.lights.set([0, 6.15, (i - 1) * 24, 13, ...theme.roomLight, 0], (10 + i) * 8);
-    const extra = BL.pokerModels.lights(theme.id); POKER_LIGHT.lights.set(extra, 104); POKER_LIGHT.lightCount = 13 + extra.length / 8;
+  const pokerLight = () => {
+    // The room's own light record (its direction and haze included), as scene-poker.js writes it.
+    const theme = BL.pokerThemes.club;
+    BL.pokerThemes.light(POKER_LIGHT, renderer.kind);
+    BL.pokerModels.TABLES.forEach((p, i) => POKER_LIGHT.lights.set([p.x, theme.tableY, p.z, theme.tableRange, ...theme.tableLight, 0], i * 8));
+    for (let i = 0; i < 3; i++) POKER_LIGHT.lights.set([0, BL.pokerModels.CHANDELIER_LIGHT_Y, (i - 1) * 24, theme.roomRange, ...theme.roomLight, 0], (BL.pokerModels.CHANDELIER_SLOT + i) * 8);
+    const room=BL.pokerModels, extra=room.CLUB_LIGHTS, lights=POKER_LIGHT.lights, hall=room.HALL_SLOTS*8;
+    lights.set(extra,hall);
+    let offset=hall+extra.length;
+    if(renderer.kind==="webgl2" && renderer.quality==="high"){
+      for(const row of [room.COLONNADE,room.LOUNGE_LIGHTS,room.GAME_LIGHTS]){
+        lights.set(row,offset); offset+=row.length;
+      }
+    }
+    POKER_LIGHT.lightCount=offset/8;
     return POKER_LIGHT;
+  };
+  // The room's models and the cosmos over its glass vault, hung as the room hangs it but without the ship and at
+  // `POKER_SKY_SCALE`, so the stars lie inside the picture's 260 m; built off the graph with the room and dropped with
+  // it (its few placed copies released as the picture's own records are).
+  const POKER_SKY_SCALE = 0.7;
+  const pokerRoom = () => {
+    const room = BL.pokerModels.build().root;
+    addChild(room, BL.pokerTerrace.build(renderer.kind === "canvas2d").root);
+    addChild(room, BL.pokerThemes.hang({ canvas: renderer.kind === "canvas2d", sparse: renderer.kind === "canvas2d", scale: POKER_SKY_SCALE, ship: false }).root);
+    return room;
   };
   const SHOTS = {
     dsb: {
@@ -134,7 +152,7 @@
     },
     poker: {
       width: 360, up: 0.42, eye: { x: 0, y: 8.2, z: 33 }, look: { x: 0, y: 1.2, z: 6 }, colour: 0.83, mist: 0.05, haze: [70, 120, 235],
-      build: (look) => BL.pokerModels.build(look.theme.id).root, opts: (look) => pokerLight(look.theme)
+      build: () => pokerRoom(), opts: () => pokerLight()
     }
   };
 
@@ -171,7 +189,7 @@
   };
   const targets = [];
 
-  // One picture of each open world for the page, kept on `world.windowViews` by its looks' key (DSB Land's as `dsb`).
+  // One picture of each open world for the page, kept on `world.windowViews` by its looks' key (`dsb`, `poker`).
   // Built from the world's own models off the graph, drawn once into the scene canvas and read straight back, as the
   // island photographs itself for the Lightning Factory: the frame is never shown, since the scene draws over it before
   // the browser presents. The models' GPU records are released at once, so nothing of them stays behind.
@@ -249,10 +267,18 @@
   };
   // The open worlds of a visit, each row with its looks now, read once so the windows and their pictures agree.
   const openLooks = () => WINDOWS.filter((row) => row.kind === "travel" && BL.scenes[row.scene]).map((row) => ({ row, look: BM.lookOf(row) }));
-  // A travel window's picture: its world's photograph once there is one, the stand-in until then.
+  // A world's baked picture (`BL.bifrostArt`) as an image asset, one a page.
+  const artAssets = {};
+  const artAsset = (name) => {
+    const art = BL.bifrostArt && BL.bifrostArt[name];
+    if (!art) return null;
+    if (!artAssets[name]) { const image = new Image(); image.src = art.src; artAssets[name] = { width: art.width, height: art.height, load: () => image }; }
+    return artAssets[name];
+  };
+  // A travel window's picture: its world's photograph once there is one (or its baked picture), the stand-in until then.
   const hangPicture = (w) => {
     if (w.picture.owned) return true;
-    const asset = world.windowViews && world.windowViews[w.look.key], image = asset && asset.load();
+    const asset = (w.look.art && artAsset(w.look.art)) || (world.windowViews && world.windowViews[w.look.key]), image = asset && asset.load();
     if (image && image.complete && image.naturalWidth > 0) {
       w.picture.geometry = BM.pictureQuad(asset, BM.passage().picture);
       w.picture.owned = true;
@@ -289,6 +315,7 @@
       const entry = scene.looks[pictureIndex];
       if (!entry) { pictureTries = 0; return; }
       const { row, look } = entry;
+      if (row.lazy) { nextPicture(); return; }
       if (!loaded && !(world.windowViews && world.windowViews[look.key])) {
         const loading = BL.deferred.load(row.scene);
         if (loading) {
@@ -542,7 +569,7 @@
         addChild(node, board);
       }
       addChild(root, node);
-      const w = { row, kind, look: open ? open.look : null, node, neon, ribs: null, rim: null, rims: null, tint: null, charge: null, sparkles: null, sn: Math.sin(f.bearing), c: Math.cos(f.bearing), phase: null, body: null, face: null, picture: null, held: false, light: -1, near: 0, hum: Math.random() * 0.3, transform: null, yaw: 0, crossings: 0 };
+      const w = { row, kind, look: open ? open.look : null, node, neon, ribs: null, rim: null, rims: null, tint: null, charge: null, sparkles: null, sn: Math.sin(f.bearing), c: Math.cos(f.bearing), phase: null, body: null, face: null, picture: null, live: null, held: false, light: -1, near: 0, hum: Math.random() * 0.3, transform: null, yaw: 0, crossings: 0 };
       if (kind === "travel") {
         const passage = BM.passage(), tint = w.look.tint;
         w.rims = Array.from({ length: BM.RIM_STEPS }, (_, k) => BM.portalRim(tint, k));
@@ -556,6 +583,8 @@
         addChild(node, createNode({ geometry: passage.walls }), w.ribs, w.picture);
         w.phase = BL.labPhase.create(node, { x: f.x, z: f.z, ry: f.ry, floorY: 0, room: { w: 2 * WINDOW.halfW, h: WINDOW_TOP, from: 0, to: WINDOW.depth } }, winOpening, -WINDOW.plane, TINT);
         hangPicture(w);
+        // Valhodl's picture comes alive: clouds, lightning, flickering lights and crows (bifrost-valhodl.js).
+        if (w.look.art === "valhodl" && BL.bifrostArt && BL.bifrostArt.valhodl) w.live = BL.bifrostValhodl.create(node, BL.bifrostArt.valhodl, passage.picture, () => thunder(w), renderer.kind === "canvas2d");
       } else {
         const m = BM.mirror(i);
         addChild(node, createNode({ geometry: m.backing }));
@@ -633,7 +662,7 @@
     canvas = ctx.canvas;
     const looks = openLooks();
     // Each window's world starts downloading on arrival, so a step through one (an instant crossing) seldom waits on it.
-    for (let i = 0; i < looks.length; i++) BL.deferred.prefetchScene(looks[i].row.scene);
+    for (let i = 0; i < looks.length; i++) if (!looks[i].row.lazy) BL.deferred.prefetchScene(looks[i].row.scene);
     pictureTries = PICTURE_TRIES;
     pictureWait = PICTURE_DELAY;
     camera = createCamera({ fov: 55, near: 0.3, far: 700 });
@@ -753,7 +782,7 @@
       for (const w of scene.windows) w.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
       // Back from a world, out of its window: standing in front of it, facing the mechanism. In from the island: through
       // the field at the tunnel's end.
-      const from = scene.windows.find((w) => w.kind === "travel" && w.row.scene === ctx.from);
+      const from = scene.windows.find((w) => w.kind === "travel" && (w.row.scene === ctx.from || (w.row.via || []).includes(ctx.from)));
       if (from) standBefore(from, 2.8);
       else if (ctx.from === "hub" && crossing) {
         gateWalk = BL.factoryWindow.portalWalk(pilot, people, camera, clampCamera);
@@ -828,6 +857,12 @@
     const at = against(w, p), d = Math.hypot(Math.max(0, -at.along), Math.max(0, Math.abs(at.across) - WINDOW.halfW));
     const want = clamp((FAR - d) / (FAR - NEAR), 0, 1);
     return want * want * (3 - 2 * want);
+  };
+  // A strike's rumble in Valhodl's window, heard by whoever stands at all near it (as its glow answers them).
+  const thunder = (w) => {
+    if (!scene || leaving) return;
+    const who = avatar ? avatar.root.position : pilot.orbit.target, k = Math.max(nearness(w, who), 0.25);
+    audio.cue("thunder", k);
   };
   // Cross the glass itself, retaining the step's overshoot. The emerging
   // character is inside the destination plane, so holding forward cannot
@@ -1092,6 +1127,7 @@
         L[o + 4] = w.tint[0] * power; L[o + 5] = w.tint[1] * power; L[o + 6] = w.tint[2] * power;
       }
       w.phase.update(dt, elapsed);
+      if (w.live) { if (!w.picture.owned) hangPicture(w); w.live.update(dt, elapsed); }
       w.body.update(dt);
       w.body.time = w.phase.ripples.time;
       w.hum -= dt;

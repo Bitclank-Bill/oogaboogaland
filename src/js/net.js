@@ -102,7 +102,21 @@
 // `{ op: "placed" }` after each body, zone or crossing frame sent (counted in `state.placed`), which the room's own check
 // of an `enter` reads, so the bridge can ask again for an epoch refused before the room had them.
 // Without the feature both stay silent and the bridge keeps the page out of every public audience.
-// Exports sendDuel, subscribeDuel, voiceLink, toggleVoiceLink, linkEveryone, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, setBody, setZone, setBlend, setPokerVoice, setHub,
+// A hosted chat's copy of its zone (docs/ooga-chat-hosts.md, "Open for the second PR"; chat-copy.js): a room whose
+// welcome lists `travel-v1` (`state.travel`) lets a speaker walk their Ooga into the chat's own copy of Main Island.
+// `travel(target, spot)` moves this page's one socket: `target` `{ chat, home }` to the copy at
+// `/api/chats/<chat>/world`, null back to `/room`, `spot` (`{ x, y, z, yaw, zone }`, the feet) where the Ooga will stand
+// on arrival, which its first pose there says. Leaving the island it first tells the room `{ t: "travel" }`, so others
+// see a traveller go rather than drop; either way the old socket closes clean (1000) and island voice is left as it is
+// (a speaker in a chat has it paused already, `call`). No resume key ever crosses from one place to the other: the clean
+// close forgot it. The copy's welcome lists `copy-v1` with `copy: { chat, zone }` (`state.copy`); a kick there
+// (`stage`, `removed`, `chat-ended`, `not-speaker`, or a welcome that names no copy) takes the page back to the island
+// at `home` (`state.copyLeft` counts it, `state.copyReason` says why), and a hidden tab's pause and its rejoin keep to
+// the place it was in. `state.target` is the copy's chat id while there, or on the way. A player who travels is
+// `subscribePresence`'s `fn(rec, false, true)` as they go and `fn(rec, true, true)` back. The island says whose Oogas
+// are away in a copy (its welcome's `away`, a travel `leave`'s `character`, `{ t: "away", id, on: false }` and a
+// return's `join`): `state.away` (account id → character name), whose NPCs every page keeps as ghosts meanwhile.
+// Exports travel, sendDuel, subscribeDuel, voiceLink, toggleVoiceLink, linkEveryone, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, setBody, setZone, setBlend, setPokerVoice, setHub,
 // sendProps, sendPropInput, subscribeProps (the loose props' host frames and followers' inputs, prop-sync.js),
 // setMuted, setHealth, sendNpc, sendChat, sendPrivate, npcFrame, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla,
 // ownCharacter, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX and CHAT_KEEP.
@@ -214,9 +228,11 @@
   // `clouds=` names characters to seat as samples (main-cloud-1 on), for review, which no socket replaces or clears.
   const cloudSubscribers = new Set(), NO_CLOUDS = Object.freeze([]), CLOUD_SEAT = /^(main|dsb)-cloud-[1-9][0-9]?$/;
   const cloudRecord = (raw) => {
-    if (!raw || typeof raw.id !== "string" || !/^(gh|sample):[1-9][0-9]{0,15}$/.test(raw.id)) return null;
+    if (!raw || typeof raw.id !== "string" || !/^(gh|x|sample):[1-9][0-9]{0,19}$/.test(raw.id)) return null;
     if (raw.zone !== "main" && raw.zone !== "dsb" || typeof raw.seat !== "string" || !CLOUD_SEAT.test(raw.seat) || !raw.seat.startsWith(`${raw.zone}-`)) return null;
-    if (typeof raw.character !== "string" || !/^[\w.-]{1,64}$/.test(raw.character)) return null;
+    // A speaker with no Ooga of their own sits as the default one hashed from `guest/<provider>-<login>`, a name no
+    // login can have, so it never borrows a contributor's file.
+    if (typeof raw.character !== "string" || !/^(?:[\w.-]{1,64}|guest\/[a-z]{1,8}-[\w.-]{1,39})$/.test(raw.character)) return null;
     const login = typeof raw.login === "string" && /^[\w.-]{1,39}$/.test(raw.login) ? raw.login : raw.character;
     const display = typeof raw.display === "string" && raw.display.trim() && raw.display.length <= 50 && !/[\u0000-\u001f\u007f]/.test(raw.display) ? raw.display.trim() : login;
     const P = BL.reactionPolicy, hand = typeof raw.hand === "string" && (P.HANDS.includes(raw.hand) || P.valid(raw.hand)) ? raw.hand : "";
@@ -241,6 +257,45 @@
     state.clouds = list;
     for (const fn of cloudSubscribers) fn(list);
   };
+  // Each hosted chat as Online Oogas lists it (chat-summary-v1, docs/ooga-chat-hosts.md, Who the island sees in chats):
+  // the room's `chat-summary` frames and its welcome's `chatSummaries`, each checked here and kept on
+  // `state.chatMembers`, chat id -> frozen `{ title, speakers, listeners }`; at most CHATS_KEPT chats, a chat with nobody in
+  // it dropped, emptied with the socket. `state.chatOnline` is the room's one number for every "N online" to add: how
+  // many are in chats through Ooga Chat's app and not on the island, each once (its `chat-online`, the welcome's
+  // `chatOnline`). `subscribeChatMembers` hears each change of either.
+  const CHAT_SUMMARY_FEATURE = "chat-summary-v1", CHAT_KEY = /^[A-Za-z0-9_-]{16}$/;
+  const CHATS_KEPT = 32, CHAT_COUNT_MAX = 1e6, CHAT_CONTROL = /[\u0000-\u001f\u007f]/;
+  const chatMemberSubscribers = new Set();
+  let chatMembersOn = false;
+  const chatText = (v, max) => (typeof v === "string" && v.trim() && v.length <= max && !CHAT_CONTROL.test(v) ? v.trim() : "");
+  const chatCount = (n) => (Number.isSafeInteger(n) && n > 0 ? Math.min(n, CHAT_COUNT_MAX) : 0);
+  // One chat's word: its title and counts now, or none (it ended). True when what is kept changed.
+  const readChatMembers = (msg) => {
+    if (!msg || typeof msg.chat !== "string" || !CHAT_KEY.test(msg.chat)) return false;
+    const speakers = chatCount(msg.speakers), listeners = chatCount(msg.listeners);
+    if (!speakers && !listeners) return state.chatMembers.delete(msg.chat);
+    if (!state.chatMembers.has(msg.chat) && state.chatMembers.size >= CHATS_KEPT) return false;
+    state.chatMembers.set(msg.chat, Object.freeze({ title: chatText(msg.title, 60), speakers, listeners }));
+    return true;
+  };
+  const chatMembersChanged = () => {
+    for (const fn of chatMemberSubscribers) fn(state.chatMembers);
+  };
+  // Who is in chats through Ooga Chat and not on the island (`state.chatPeople`, the room's `chat-people` and its
+  // welcome's `chatPeople`): frozen `{ id, login, display, speaking }` each, at most PEOPLE_MAX, checked here. True when
+  // the list changed.
+  const PEOPLE_MAX = 200, PEOPLE_ID = /^(gh|x):[1-9][0-9]{0,19}$/, PEOPLE_LOGIN = /^[\w.-]{1,39}$/;
+  const NO_PEOPLE = Object.freeze([]);
+  const readChatPeople = (list) => {
+    const next = [];
+    for (const p of Array.isArray(list) ? list.slice(0, PEOPLE_MAX) : []) {
+      if (!p || typeof p.id !== "string" || !PEOPLE_ID.test(p.id) || typeof p.login !== "string" || !PEOPLE_LOGIN.test(p.login)) continue;
+      next.push(Object.freeze({ id: p.id, login: p.login, display: chatText(p.display, 50) || p.login, speaking: p.speaking === true }));
+    }
+    if (JSON.stringify(next) === JSON.stringify(state.chatPeople)) return false;
+    state.chatPeople = next.length ? Object.freeze(next) : NO_PEOPLE;
+    return true;
+  };
   const remotes = new Map();
   // room: "off" (signed out or no backend), "connecting", "live", "paused" (hidden a while), or a kick that
 // stopped it ("replaced", "full").
@@ -249,7 +304,8 @@
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
     room: "off", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
-    voiceLinks: false, linkWants: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, clouds: NO_CLOUDS,
+    voiceLinks: false, linkWants: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
+    travel: false, copy: null, target: null, copyLeft: 0, copyReason: "", away: new Map(),
     // Voice on another device (voice-handoff.js): `voiceElsewhere` while the account speaks from Ooga Chat somewhere
     // else, as the room's welcome and its `voice-elsewhere` say; `voiceMoved` counts the times Ooga Chat took this
     // page's voice on the visitor's word there (`voice-moved`, which leaves voice here).
@@ -263,7 +319,18 @@
       && (state.room !== "live" || !state.catalogMatch || !state.hostId);
   } });
   if (cloudSeed) state.clouds = cloudSeed;
-  const REACT_FEATURE = "react-v1", LINK_FEATURE = "vlink-v1", LINK_MAX = 64, OUTDOOR_FEATURE = "outdoor-voice-v1";
+  const REACT_FEATURE = "react-v1", LINK_FEATURE = "vlink-v1", LINK_MAX = 64, OUTDOOR_FEATURE = "outdoor-voice-v1", CALL_FEATURE = "call-v1";
+  // A hosted chat's copy (`travel`): where this page's socket goes, null for the island, else `{ chat, home }`.
+  const TRAVEL_FEATURE = "travel-v1", COPY_FEATURE = "copy-v1", CHAT_ID = /^[\w-]{16}$/;
+  let target = null, travelling = false;
+  // A traveller's Ooga, by account, as the island names it.
+  const awayIn = (id, character) => { if (Number.isSafeInteger(id) && typeof character === "string" && /^[\w.-]{1,64}$/.test(character)) state.away.set(id, character); };
+  // A spot to stand at, checked: feet and heading, and the zone it is in.
+  const spotOf = (s) => s && [s.x, s.y, s.z, s.yaw].every(Number.isFinite)
+    ? Object.freeze({ x: s.x, y: s.y, z: s.z, yaw: s.yaw, zone: typeof s.zone === "string" && s.zone.length <= 64 ? s.zone : "outside" }) : null;
+  // The copy a welcome names, only the one this page asked for.
+  const copyOf = (msg) => Array.isArray(msg.features) && msg.features.includes(COPY_FEATURE) && msg.copy && target && msg.copy.chat === target.chat
+    && (msg.copy.zone === "main" || msg.copy.zone === "dsb") ? Object.freeze({ chat: msg.copy.chat, zone: msg.copy.zone }) : null;
   const linkIds = (list) => new Set(Array.isArray(list) ? list.filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, LINK_MAX) : []);
   // Linked partners in Ooga Chat (`links`' `app`), who can hear this page wherever it is: `{ id, login, display }` each.
   const LINK_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
@@ -335,8 +402,16 @@
   };
 
   let npcFrame = null, inHub = false, hubSent = null, visibleSent = null;
-  let zone = "outside", body = null, muted = false, hpSent = 100, koSent = false, hpAt = 0, poseAt = 0, px = NaN, py = NaN, pz = NaN, pyaw = NaN;
+  let zone = "outside", body = null, muted = false, call = false, hpSent = 100, koSent = false, hpAt = 0, poseAt = 0, px = NaN, py = NaN, pz = NaN, pyaw = NaN;
   const gSent = new Float64Array(6);
+  // With a gorilla's locomotion, the new body's climbing and dragging (`gx`, worker/src/protocol.js GORILLA_EXTRA):
+  // each place's least and most, and what this page last sent.
+  const GORILLA_EXTRA = [[0, 100], [0, 30], [-1, 100], [-400, 400], [0, 101]], gxSent = new Int16Array(5);
+  const validExtra = (v, offset = 0) => { if (!v || v.length < offset + 5) return false;
+    for (let i = 0; i < 5; i++) { const n = v[offset + i]; if (!Number.isInteger(n) || n < GORILLA_EXTRA[i][0] || n > GORILLA_EXTRA[i][1]) return false; }
+    return true; };
+  const extraText = (v) => `,"gx":[${v[0]},${v[1]},${v[2]},${v[3]},${v[4]}]`;
+  let gxHas = false;
   let gKnown = false, poseHasG = false, jetSent = 0, weaponSent = 0, visualKnown = false, danceSent = -1;
   // A pose's visual state (crew.js `visualState`), each number between its low and high; an older page sends the
   // first 17 alone, without the body's own pose (`VISUAL_BODY` on).
@@ -412,9 +487,10 @@
     state.room = room;
     if (room !== "live") { cabinetSeats.clear(); cabinetSeat = null; state.cabinets = false; finishCabinetRequest("Connection to the arcade was lost"); }
     if (room !== "live") state.tessGuide = null;
-    if (room !== "live") state.chatUnicode = state.privateChat = state.audience = false;
+    if (room !== "live") state.chatUnicode = state.privateChat = state.audience = state.chats = state.travel = false;
     if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; }
     if (room !== "live") state.outdoorVoice = false;
+    if (room !== "live") { chatMembersOn = false; if (state.chatMembers.size || state.chatOnline || state.chatPeople.length) { state.chatMembers.clear(); state.chatOnline = 0; state.chatPeople = NO_PEOPLE; chatMembersChanged(); } }
     if (lost) privateHeard({ op: "lost" });
     if (lost) outdoorHeard({ op: "lost" });
     if (room !== "live") { hockeyTables.fill(null); hockeyEmit({ k: "lost" }); state.hockey = false; }
@@ -453,8 +529,9 @@
     state.blendT = on ? Math.min(1, t) : 0;
     sendBlend();
   };
-  const sendPokerVoice = () => { if (zone === "ember-den") send(JSON.stringify({ t: "poker-voice", table: pokerVoice })); };
+  const sendPokerVoice = () => { if (zone === "emberden") send(JSON.stringify({ t: "poker-voice", table: pokerVoice })); };
   const sendMute = () => send(muted ? '{"t":"mute","on":true}' : '{"t":"mute","on":false}');
+  const sendCall = () => { if (state.chats) send(call ? '{"t":"call","on":true}' : '{"t":"call","on":false}'); };
   // What the room hears is "showing the island now": the hub scene, in a visible tab.
   const sendHub = () => {
     const on = inHub && !document.hidden;
@@ -485,17 +562,25 @@
     g[5] = Math.max(0, Math.min(1, values[offset + 5]));
     rec.g = g;
   };
+  // A gorilla's extra (gx) beside its locomotion; anything but a whole, bounded one is none.
+  const readGorillaExtra = (rec, values, offset = 0) => {
+    if (!rec.g || !Array.isArray(values) || !validExtra(values, offset)) { rec.gx = null; return; }
+    const v = rec.gxData || (rec.gxData = new Int16Array(5));
+    for (let i = 0; i < 5; i++) v[i] = values[offset + i];
+    rec.gx = v;
+  };
 
   const upsert = (p) => {
     if (!p || !Number.isSafeInteger(p.id) || p.id === state.selfId) return;
-    const rec = remotes.get(p.id) || { id: p.id, login: "", display: "", body: null, bodyKind: null, bodyName: null, zone: "outside", voice: false, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, x: 0, y: 0, z: 0, yaw: 0, poseZone: null, g: null, gData: null, jet: 0, weapon: 0 };
+    const rec = remotes.get(p.id) || { id: p.id, login: "", display: "", body: null, bodyKind: null, bodyName: null, zone: "outside", voice: false, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, x: 0, y: 0, z: 0, yaw: 0, poseZone: null, g: null, gData: null, gx: null, gxData: null, jet: 0, weapon: 0 };
     rec.login = String(p.login);
     rec.display = String(p.display || p.login);
     rec.body = typeof p.body === "string" ? p.body : null;
     rec.bodyKind = bodyKind(rec.body);
     rec.bodyName = bodyName(rec.body);
-    rec.g = null;
+    rec.g = rec.gx = null;
     if (Array.isArray(p.g) && p.g.length === 6) readGorillaPose(rec, p.g);
+    if (Array.isArray(p.gx) && p.gx.length === 5) readGorillaExtra(rec, p.gx);
     rec.jet = Number.isInteger(p.j) && p.j > 0 && p.j <= 7 ? p.j : 0;
     rec.weapon = Number.isInteger(p.w) && p.w > 0 && p.w <= 255 ? p.w : 0;
     rec.dance = danceOf(p.d);
@@ -506,6 +591,7 @@
     rec.hp = Number.isFinite(p.hp) ? p.hp : 100;
     rec.ko = p.ko === true;
     rec.muted = p.muted === true;
+    rec.call = p.call === true;
     rec.hand = p.hand === true;
     rec.handTone = BL.reactionPolicy.tone(p.handTone) ? p.handTone : 0;
     rec.handEmoji = BL.reactionPolicy.valid(p.handEmoji) ? p.handEmoji : "";
@@ -640,7 +726,13 @@
       const gs = msg.gs;
       if (Array.isArray(gs)) for (let i = 0; i + 6 < gs.length; i += 7) {
         const rec = remotes.get(gs[i]);
-        if (rec) readGorillaPose(rec, gs, i + 1);
+        if (rec) { readGorillaPose(rec, gs, i + 1); rec.gx = null; }
+      }
+      // `gxs` the new body's extra for every gorilla whose page sends one (an older room or page, none).
+      const gxs = msg.gxs;
+      if (Array.isArray(gxs)) for (let i = 0; i + 5 < gxs.length; i += 6) {
+        const rec = remotes.get(gxs[i]);
+        if (rec) readGorillaExtra(rec, gxs, i + 1);
       }
       const js = msg.js;
       if (Array.isArray(js)) for (let i = 0; i + 1 < js.length; i += 2) {
@@ -710,10 +802,26 @@
       state.voiceLinks = Array.isArray(msg.features) && msg.features.includes(LINK_FEATURE);
       state.outdoorVoice = Array.isArray(msg.features) && msg.features.includes(OUTDOOR_FEATURE);
       state.audience = Array.isArray(msg.features) && msg.features.includes(BL.audience.FEATURE);
+      // Hosted chats (docs/ooga-chat-hosts.md): the cloud tab lists them, and this page says when it is in one's voice.
+      state.chats = Array.isArray(msg.features) && msg.features.includes(CALL_FEATURE);
+      // The island lets a speaker go to a chat's copy (`travel`); a copy says which chat's it is.
+      state.travel = !target && Array.isArray(msg.features) && msg.features.includes(TRAVEL_FEATURE);
+      state.copy = copyOf(msg);
+      state.away.clear();
+      if (!target && Array.isArray(msg.away)) for (const e of msg.away.slice(0, 64)) awayIn(e && e.id, e && e.character);
+      // Each chat's title and counts, whole in the welcome where the room keeps them, then a chat at a time.
+      chatMembersOn = Array.isArray(msg.features) && msg.features.includes(CHAT_SUMMARY_FEATURE);
+      state.chatMembers.clear();
+      if (chatMembersOn && Array.isArray(msg.chatSummaries)) for (const m of msg.chatSummaries.slice(0, CHATS_KEPT)) readChatMembers(m);
+      state.chatOnline = chatMembersOn ? chatCount(msg.chatOnline) : 0;
+      readChatPeople(chatMembersOn ? msg.chatPeople : null);
+      chatMembersChanged();
       // A room that keeps the chalkboard sends it next (chalk-board); an older one leaves the page its own board.
       if (state.chalk && !(Array.isArray(msg.features) && msg.features.includes(BL.chalkBoard.FEATURE))) { state.chalk = null; chalkEmit("board"); }
       remotes.clear();
       for (const p of msg.players) upsert(p);
+      // A socket for a copy that does not say it is one is no place to stay: back to the island.
+      if (target && !state.copy) { leaveCopy("not-copy"); return; }
       setRoom("live");
       traceConnection("welcome");
       const transit = transitOf(msg.transit);
@@ -728,7 +836,7 @@
         // Cached equipment/look survive reconnect; transient actions are reconciled by the next
         // live sample rather than replayed with a fresh room timestamp.
         if (visualKnown) { visualSent[3] &= 7; for (let i = 4; i < 15; i++) visualSent[i] = 0; for (let i = VISUAL_BODY; i < VISUAL_SIZE; i++) visualSent[i] = 0; }
-        const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]`
+        const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
           : (jetSent ? `,"j":${jetSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
             + (state.dance && danceSent >= 0 ? `,"d":${danceSent}` : "")
             + (restKnown ? restActive ? `,"r":[${restSent.join(",")}]` : ',"r":0' : "");
@@ -738,6 +846,7 @@
       blendSent = ""; blendAt = -Infinity; sendBlend();
       sendPokerVoice();
       if (muted) sendMute();
+      if (call) sendCall();
       // So does the raised hand: a fresh room record has it down.
       if (state.hand) { if (state.reactions) sendHand(); else state.hand = false; }
       // A fresh room record starts at full health; the next report sends ours if it differs.
@@ -748,20 +857,22 @@
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
       if (resumed) BL.voice.resumed(); else BL.voice.restart(true);
       if (restoredPose) poseAt = performance.now();
-      else { poseAt = 0; px = NaN; gKnown = poseHasG = false; }
+      else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
     } else if (msg.t === "join") {
       const fresh = !!msg.p && !remotes.has(msg.p.id);
       upsert(msg.p);
       setRoom("live");
       const rec = fresh && remotes.get(msg.p.id);
+      if (msg.p && state.away.delete(msg.p.id)) rosterChanged();
       if (rec && (diagnostic || connectionSubscribers.size)) traceConnection("peer-join", { id: rec.id });
-      if (rec) for (const fn of presenceSubscribers) fn(rec, true);
+      if (rec) for (const fn of presenceSubscribers) fn(rec, true, msg.travel === true || msg.p.travel === true);
     } else if (msg.t === "leave") {
       const rec = remotes.get(msg.id);
       if (rec && (diagnostic || connectionSubscribers.size)) traceConnection("peer-leave", { id: rec.id, reason: diagnosticReason(msg.reason) });
       remotes.delete(msg.id);
+      if (msg.reason === "travel" && !target) awayIn(msg.id, msg.character);
       setRoom("live");
-      if (rec) for (const fn of presenceSubscribers) fn(rec, false);
+      if (rec) for (const fn of presenceSubscribers) fn(rec, false, msg.reason === "travel");
     } else if (msg.t === "body") {
       const rec = remotes.get(msg.id);
       if (rec) {
@@ -769,7 +880,7 @@
         rec.body = typeof msg.name === "string" ? msg.name : null;
         rec.bodyKind = bodyKind(rec.body);
         rec.bodyName = bodyName(rec.body);
-        rec.g = null;
+        rec.g = rec.gx = null;
         rec.jet = rec.weapon = 0;
         rec.visual = null;
         rec.rest = undefined;
@@ -777,6 +888,11 @@
         rec.hp = 100;
         rec.ko = false;
       }
+      rosterChanged();
+    } else if (msg.t === "call") {
+      const rec = remotes.get(msg.id);
+      if (!rec) return;
+      rec.call = msg.on === true;
       rosterChanged();
     } else if (msg.t === "vstate") {
       const rec = remotes.get(msg.id);
@@ -835,8 +951,16 @@
       if (state.duel && typeof msg.op === "string") for (const fn of duelSubscribers) fn(msg);
     } else if (msg.t === "audience") {
       if (state.audience) for (const fn of audienceSubscribers) fn(msg);
+    } else if (msg.t === "chat-summary") {
+      if (chatMembersOn && readChatMembers(msg)) chatMembersChanged();
+    } else if (msg.t === "chat-online") {
+      if (chatMembersOn && chatCount(msg.n) !== state.chatOnline) { state.chatOnline = chatCount(msg.n); chatMembersChanged(); }
+    } else if (msg.t === "chat-people") {
+      if (chatMembersOn && readChatPeople(msg.people)) chatMembersChanged();
     } else if (msg.t === "clouds") {
       if (msg.v === 1 && Array.isArray(msg.clouds)) setClouds(cloudList(msg.clouds));
+    } else if (msg.t === "away") {
+      if (msg.on === false && state.away.delete(msg.id)) rosterChanged();
     } else if (msg.t === "voice-elsewhere") {
       state.voiceElsewhere = msg.on === true;
       emit();
@@ -913,6 +1037,15 @@
       else if (msg.all === "unlinked") BL.hud.toast("Unlinked everyone");
       else if (msg.all === "none") BL.hud.toast("Nobody here has asked to link with you");
       rosterChanged();
+    } else if (msg.t === "renamed") {
+      // An account's new display name (worker/src/renames.js), from the island or Ooga Chat: its record here and, when it
+      // is this page's own, the account take it at once, with no rejoin.
+      const display = msg.display;
+      if (typeof display !== "string" || !display.trim() || display.length > 50 || /[\u0000-\u001f\u007f]/.test(display)) return;
+      const rec = remotes.get(msg.id);
+      if (rec && rec.display !== display) { rec.display = display; rosterChanged(); }
+      // In place: the page's own rename (`setDisplay`) checks it is still the same account object as its answer comes.
+      if (state.me && state.me.id === msg.id && state.me.display !== display) { state.me.display = display; emit(); }
     } else if (msg.t === "react") {
       if (remotes.has(msg.id) && BL.reactionPolicy.valid(msg.e)) for (const fn of reactSubscribers) fn(msg.id, msg.e);
     } else if (msg.t === "hand") {
@@ -935,6 +1068,8 @@
       emit();
     } else if (msg.t === "kick") {
       if (diagnostic || connectionSubscribers.size) traceConnection("kick", { reason: diagnosticReason(msg.reason) });
+      // Sent home from a chat's copy (off the stage, removed, the chat over, not a speaker): back to the island.
+      if (target && msg.reason !== "stale" && msg.reason !== "replaced" && msg.reason !== "full" && msg.reason !== "revoked") { leaveCopy(msg.reason); return; }
       // Revoked access stops reconnecting; the operator may later restore access.
       if (msg.reason === "revoked") { state.me = null; state.hand = false; }
       // replaced and full stop here; stale reconnects like any drop.
@@ -953,15 +1088,20 @@
       if (inspectOn) ended = { why, code, clean, at: Date.now() };
       ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
       if (ws.readyState <= WebSocket.OPEN) {
-        // Closed only to open again at once: the room holds this page's record for the next socket.
-        const code = room === "connecting" ? CLOSE_RECONNECT : 1000;
+        // Closed only to open again at once: the room holds this page's record for the next socket. A move to or from a
+        // chat's copy closes clean.
+        const code = room === "connecting" && !travelling ? CLOSE_RECONNECT : 1000;
         if (inspectOn) ws.close(code, why);
         else ws.close(code);
       }
       ws = null;
     }
-    // Out of the room for good: nothing held to come back to.
-    if (room !== "connecting") resumeKey = "";
+    // Out of the room for good: nothing held to come back to. A move to another place keeps no key either.
+    if (room !== "connecting" || travelling) resumeKey = "";
+    state.copy = null;
+    state.away.clear();
+    // Out of every room for good (signed out, another tab, revoked, full), a chat's copy is left too: a rejoin is the island's.
+    if (target && room !== "connecting" && room !== "paused") { target = null; state.target = null; state.copyLeft++; state.copyReason = room; }
     remotes.clear();
     setClouds(NO_CLOUDS);
     state.voiceElsewhere = false;
@@ -1005,7 +1145,8 @@
     // A tab opened in the background has no visibility change to arm this.
     if (document.hidden && !hiddenTimer) armHidden();
     openingAt = performance.now();
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/room${resumeKey ? "?resume=" + encodeURIComponent(resumeKey) : ""}`);
+    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : "/room";
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${resumeKey ? "?resume=" + encodeURIComponent(resumeKey) : ""}`);
     ws.binaryType = "arraybuffer";
     ws.onmessage = onMessage;
     ws.onopen = () => {
@@ -1218,7 +1359,7 @@
   };
   // Voice changes without moving or hiding anybody on the shared floor.
   const setPokerVoice = table => {
-    if (zone !== "ember-den" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 10) || pokerVoice === table) return;
+    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 10) || pokerVoice === table) return;
     pokerVoice = state.pokerVoice = table;
     keepLinkedVoices();
     sendPokerVoice();
@@ -1308,7 +1449,7 @@
     state.bodyKind = bodyKind(name);
     state.bodyName = bodyName(name);
     poseAt = 0; px = NaN;
-    gKnown = poseHasG = false;
+    gKnown = poseHasG = gxHas = false;
     jetSent = weaponSent = 0; visualKnown = false; restKnown = restActive = false; danceSent = -1;
     sendBody();
     // The room starts another actor at full health.
@@ -1390,6 +1531,42 @@
     return true;
   };
 
+  // In a hosted chat's voice or not (call-v1): every other page marks this player, whose island voice is paused.
+  const setCall = (on) => {
+    if (on === call) return;
+    call = on;
+    state.call = on;
+    sendCall();
+    rosterChanged();
+  };
+
+  // To a hosted chat's copy (`next` `{ chat, home }`) or back to the island (null), standing at `spot` on arrival: the
+  // island first hears `travel`, then the socket closes clean and the other place's opens at once. False when it can't
+  // go (signed out, not live on an island that offers it, already there).
+  const travel = (next, spot = null) => {
+    const chat = next && typeof next.chat === "string" && CHAT_ID.test(next.chat) ? next.chat : null;
+    if (!state.me || next && !chat || !next && !target) return false;
+    if (chat && (target || state.room !== "live" || !state.travel)) return false;
+    if (!target && ws && ws.readyState === WebSocket.OPEN) send('{"t":"travel"}');
+    target = chat ? { chat, home: spotOf(next.home) } : null;
+    state.target = chat;
+    const at = spotOf(spot);
+    if (at) { px = at.x; py = at.y; pz = at.z; pyaw = at.yaw; zone = state.zone = at.zone; }
+    travelling = true;
+    try { close("connecting", "travel"); } finally { travelling = false; }
+    window.clearTimeout(retryTimer);
+    retryTimer = 0; retry = 0; stopped = false;
+    connect();
+    return true;
+  };
+  // A copy that sent this page home, or never was one: back to the island where the visitor stood before.
+  const leaveCopy = (reason) => {
+    const home = target && target.home;
+    state.copyLeft++;
+    state.copyReason = typeof reason === "string" ? reason.slice(0, 32) : "";
+    travel(null, home);
+  };
+
   // This page's own microphone muted or not, for every other page's roster.
   const setMuted = (on) => {
     if (on === muted) return;
@@ -1421,7 +1598,7 @@
 
   // Throttled to POSE_MS and skipped while nothing moved; a changed gorilla pose, jetpack or weapon also earns a report.
   // `dance` is the driven Ooga's dance number (0 to DANCE_MAX, the Block Party's), sent where the room takes it.
-  const sendPose = (x, y, z, yaw, g = null, jet = 0, weapon = 0, visual = null, rest = 0, dance = 0) => {
+  const sendPose = (x, y, z, yaw, g = null, jet = 0, weapon = 0, visual = null, rest = 0, dance = 0, gx = null) => {
     if (cabinetAnchor) {
       const at = cabinetAnchor;
       x = at.x; y = at.y; z = at.z; yaw = at.yaw; g = null; jet = weapon = 0; visual = null; rest = 0; dance = 0;
@@ -1442,6 +1619,7 @@
     yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
     if (state.bodyKind !== "gorilla") g = null;
     if (g) for (let i = 0; i < 6; i++) if (!Number.isFinite(g[i])) { g = null; break; }
+    if (!g || !validExtra(gx)) gx = null;
     if (state.bodyKind === "gorilla" || !Number.isInteger(jet) || jet < 0 || jet > 7) jet = 0;
     if (state.bodyKind === "gorilla" || !Number.isInteger(weapon) || weapon < 0 || weapon > 255) weapon = 0;
     if (state.bodyKind === "gorilla" || !validVisual(visual)) visual = null;
@@ -1455,6 +1633,8 @@
     // lets a silent/disconnected action expire without an extra timer or a new message type.
     if (visual && (visual[3] & 40 || visual[14] > 0) && now - poseAt >= 300) changed = true;
     if (g && !changed) for (let i = 0; i < 6; i++) if (g[i] !== gSent[i]) { changed = true; break; }
+    if (!changed && !!gx !== gxHas) changed = true;
+    if (gx && !changed) for (let i = 0; i < 5; i++) if (gx[i] !== gxSent[i]) { changed = true; break; }
     // Even when the complete pose is unchanged, remember that its cached locomotion is valid for reconnect.
     if (g) poseHasG = true;
     if (!changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
@@ -1466,7 +1646,9 @@
       for (let i = 0; i < 6; i++) gSent[i] = g[i];
       gKnown = true;
       extra = `,"g":[${g[0]},${g[1].toFixed(3)},${g[2].toFixed(3)},${g[3].toFixed(3)},${g[4].toFixed(3)},${g[5].toFixed(3)}]`;
+      if (gx) { gxSent.set(gx); extra += extraText(gx); }
     }
+    gxHas = !!gx;
     jetSent = jet; weaponSent = weapon; danceSent = dance;
     if (jet) extra += `,"j":${jet}`;
     if (dance >= 0) extra += `,"d":${dance}`;
@@ -1614,6 +1796,11 @@
     audienceSubscribers.add(fn);
     return () => audienceSubscribers.delete(fn);
   };
+  // `fn(map)` on each change of `state.chatMembers` (chat-summary-v1).
+  const subscribeChatMembers = (fn) => {
+    chatMemberSubscribers.add(fn);
+    return () => chatMemberSubscribers.delete(fn);
+  };
   // `fn(list)` on each change of `state.clouds` (#659).
   const subscribeClouds = (fn) => {
     cloudSubscribers.add(fn);
@@ -1727,12 +1914,12 @@
     chalkSubscribers.clear();
     walletSubscribers.clear();
     outdoorSubscribers.clear();
-    shotSubscribers.clear(); swingSubscribers.clear(); reactSubscribers.clear(); audienceSubscribers.clear(); cloudSubscribers.clear();
+    shotSubscribers.clear(); swingSubscribers.clear(); reactSubscribers.clear(); audienceSubscribers.clear(); cloudSubscribers.clear(); chatMemberSubscribers.clear();
     presenceSubscribers.clear();
     doorSubscribers.clear();
     close("off");
     diagnostic = null;
   };
 
-  BL.net = { sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

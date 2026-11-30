@@ -71,6 +71,22 @@ test("Chat portrait proxy strips credentials and binds environment and immutable
   assert.equal(new URL(observed.url).pathname, `/portraits/${revision}/${manifest.image}.png`);
 });
 
+test("Chat catalog proxy strips credentials, binds the environment, passes only a well-formed compatibility query and refuses other methods", async () => {
+  let observed;
+  const env = { ENVIRONMENT: "staging", OBL: { fetch: async (request) => { observed = request; return new Response("{}"); } } };
+  const ask = (query, init = {}) => { const request = new Request(`https://chat.invalid/api/chat/public/characters/catalog${query}`, init); return handlePublic(request, env, new URL(request.url), {}); };
+  assert.equal(await (await ask("", { headers: { cookie: "private=secret", authorization: "Bearer secret", "x-ooga-chat-environment": "production" } })).text(), "{}");
+  assert.equal(observed.headers.get("x-ooga-chat-environment"), "staging");
+  assert.equal(observed.headers.get("cookie"), null); assert.equal(observed.headers.get("authorization"), null);
+  assert.equal(observed.url, "https://island.invalid/catalog");
+  await ask(`?baseline=${baseline}&engine=island-character-data-v1&extra=1`);
+  assert.equal(observed.url, `https://island.invalid/catalog?baseline=${baseline}&engine=island-character-data-v1`);
+  observed = null;
+  assert.equal((await ask("?baseline=nope")).status, 400);
+  assert.equal((await ask("", { method: "POST" })).status, 405);
+  assert.equal(observed, null, "nothing malformed reaches the island");
+});
+
 test("validated portrait cache preserves HEAD and conditional reads and limits only public misses", async () => {
   const f = portraitFixture(), cached = new Map(), limited = [];
   const deps = { cache: { match: async (key) => cached.get(key)?.clone(), put: async (key, value) => { cached.set(key, value); } } };
@@ -236,20 +252,21 @@ test("a quiet Listen view refreshes cached faces and stops its polling while hid
   });
   const render = () => { for (const [id, fn] of [...frames]) { frames.delete(id); fn(); } };
   const noop = () => {};
-  BL.signGlyphs = { letter: noop }; BL.oogaChatAuth = { gates: () => ({ joinVoice: false }) };
+  BL.signGlyphs = { letter: noop }; BL.oogaChatAuth = { gates: () => ({ joinVoice: false }) }; BL.nativeIcons = { label: (el, text) => { el.textContent = text; } };
   BL.audienceTiles = { create: () => {
     let people = [];
     const paint = (describe) => { for (const person of people) { const tile = {}; describe(person, tile); drawn.set(person.id, tile); } };
     return { draw(list, describe) { people = list; paint(describe); }, repaint: paint, pop: noop, dispose: noop };
   } };
   BL.oogaChatPortraits.configure(async () => { calls++; return answer; });
+  runInNewContext(readFileSync(new URL("../../src/js/microphone-picker.js", import.meta.url), "utf8"), f.context);
   runInNewContext(readFileSync(new URL("../../src/ooga-chat/ooga-chat-views.js", import.meta.url), "utf8"), f.context);
   const voice = { role: "listener", phase: "idle", talking: [] }, state = {
     mode: "live", boot: { features: {} }, auth: "signed-in", busy: null, device: { online: true }, zone: "main", voice,
     session: { identity: { principal: "listener", participant: "gh:1", display: "Listener", login: "listener" } },
     audience: { version: 1, status: "live", list: [{ id: "gh:2", display: "Alice", role: "speaker", source: "world", character: "Alice", muted: false }] }
   };
-  const view = BL.oogaChatViews.chat({ actions: {}, media: { state: voice, available: true, VOLUME_MAX: 2, mutedLocally: () => false, mutedByDuel: () => false },
+  const view = BL.oogaChatViews.chat({ actions: {}, media: { state: voice, available: true, VOLUME_MAX: 2, mutedLocally: () => false, mutedByDuel: () => false, level: () => 0, ownLevel: () => 0, subscribeLevels: () => () => {} },
     reactions: { bars: { mount: noop, refresh: noop }, onPop: () => noop } });
   const panel = new Element("section"); document.body.append(panel); panel.append(view.node);
   view.update(state); await drain(); render();

@@ -40,6 +40,7 @@ release (#669).
 |---|---|---|
 | Edge Worker | `ooga-chat-staging` | `ooga-chat-production` |
 | Origin (`SITE_ORIGIN`) | `https://ooga-chat-staging.wickedsmartbitcoin.workers.dev` | `https://ooga.chat` (custom domain; no workers.dev copy) |
+| Island (`ISLAND_ORIGIN`, the bootstrap's `island`, for a chat's Go there) | `https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev` | `https://oogabooga.land` |
 | Config | `wrangler.ooga-chat.staging.jsonc` | `wrangler.ooga-chat.production.jsonc` |
 | D1 | `ooga-chat-staging` (`109e1799-…`, ENAM) | `ooga-chat-production` (`c4a02871-…`, ENAM) |
 | Bridge (`OBL`) | `oogaboogaland-staging#ChatBridge` | `oogaboogaland-production#ChatBridge` |
@@ -77,7 +78,7 @@ anything is handed on, and the bridge never reads a browser header at all.
 | Operation | Needs | Answers |
 |---|---|---|
 | `hello` | nothing | `{ version, environment, features, voice }`: what the bridge can do now, with no binding, secret or account id |
-| `capability` | `bridge`; a GitHub principal | `{ state, character, reason, policy, checkedAt }` from the island's contributor policy (`chat-capability.js`): `eligible` (a bundled owner, or an unbundled contributor Oogatron vouches for), `ineligible` (a verified snapshot said no, the island banned the account, or `identity-collision`: another GitHub id holds that login on the island, by its own `players_identity_insert` rule) or `unknown` (the island's D1 or the snapshot could not be read). An X principal is refused (`capability_required`) |
+| `capability` | `bridge`; a GitHub principal | `{ state, character, reason, policy, checkedAt, display }` (`display` the island's own name for the account, `players.display`, or null) from the island's contributor policy (`chat-capability.js`): `eligible` (a bundled owner, or an unbundled contributor Oogatron vouches for), `ineligible` (a verified snapshot said no, the island banned the account, or `identity-collision`: another GitHub id holds that login on the island, by its own `players_identity_insert` rule) or `unknown` (the island's D1 or the snapshot could not be read). An X principal is refused (`capability_required`) |
 | `cast` | nothing (public browsing stays up under the kill switch) | `{ rows, revision, count }`: the registered Oogas from the island's build (`chat-public.js`), each `{ handle, github, display, joinedAt, lastCommitAt }`, sorted by join then handle, `revision` the hash of exactly those rows |
 | `revoke` | nothing (cleanup works while admissions are off) | `{ revoked }`: the Audience closes every socket of that principal with 4401 (`logout`, `logout-all`, `deleted`), or for `eligibility` ends its lease and its right to ask again while it keeps listening; `deleted` also removes the island player row a Commons name made for an account that never signed in there |
 | socket `/audience` (`ChatBridge.fetch`) | `bridge`, the `AUDIENCE` binding | the audience socket (#665, below), handed to the Audience object with the edge's assertion as `x-audience-principal`, and only the WebSocket headers |
@@ -132,7 +133,7 @@ The app's own contract (`docs/ooga-chat-app.md`) is the source of truth for shap
 | `GET /api/chat/audience`, upgraded | the audience socket (#665, below), from the app's own page with a session |
 | `POST /api/chat/media/<op>` | media signalling (#666, below), from the app's own page with a session; `publish/*` needs `speak` and GitHub |
 | `GET /api/chat/commons`, upgraded | The Commons and Online Oogas (#670, below), from the app's own page, for an eligible GitHub contributor |
-| `POST /api/chat/commons/name` | `{ display }` → `{ display }`: the member's name, saved as their island display name through the bridge's `display`, from the app's own page, for an eligible GitHub contributor while the Commons is on: 401 no session, 403 not eligible now, 429 too many saves (`CHAT_AUTH_LIMITER`), 400 a name the island refuses, 503 off or unanswered. The app then joins the Commons again, so the Room's welcome and every later line carry the new name |
+| `POST /api/chat/commons/name` | `{ display }` → `{ display }`: the member's name, saved as their island display name through the bridge's `display` and kept as the account's chosen name here (`chosen_display`), from the app's own page, for an eligible GitHub contributor while the Commons is on: 401 no session, 403 not eligible now, 429 too many saves (`CHAT_AUTH_LIMITER`), 400 a name the island refuses, 503 off or unanswered. The app then joins the Commons again, so the Room's welcome and every later line carry the new name. Every other live connection takes it at once (**Live renames**, below) |
 | any other `/api/*`, `/auth/*`, `/donations/*` | a JSON 404 (`{ error: { code: "not_found" } }`), never the app's HTML |
 
 Every other path is served from the staged app. Only `/api/*`, `/auth/*` and `/donations/*` run the Worker
@@ -150,7 +151,11 @@ Chat's is separate code, cookies, OAuth apps and database.
 **Accounts.** A principal is one provider identity, `(provider, provider_user_id)` unique, with an opaque public id
 (`pr_` and 22 base64url characters) that everything per person keys on. Provider ids are text at every boundary (an X
 id outgrows a safe integer). Login, display name and picture are display data refreshed at each fresh sign-in: a rename
-keeps the principal. GitHub and X are never linked, however their names, emails or pictures match, and an X account is
+keeps the principal. A name the account chose (`chosen_display`, migration `0003_chosen_display.sql`) is kept apart and
+shown before the provider's everywhere the edge names the account (`displayOf`: `/api/chat/me`, the audience, the chats it
+starts, the consent page); a sign-in never touches it. It is the account's island name, set by the Commons name field
+(`POST /api/chat/commons/name`) and taken from each `capability` answer, so a rename on the island reaches Ooga Chat at
+the next one. GitHub and X are never linked, however their names, emails or pictures match, and an X account is
 always a listener. Email is never read.
 
 **A sign-in.** `/auth/<provider>` stores a single-use state (its SHA-256) in D1 with its provider, a ten-minute expiry,
@@ -367,12 +372,12 @@ page's `audience-view` and `audience-resync` (`{ v: 1, zone }`) are answered by 
 `kind: "delta"` with `base`, relayed from the Audience in order for the zones a panel is open on (`watch`). Rows there
 use the panel's shape (`source` `world` or `chat` on speakers only, `mic` `on`/`muted`/`off`, `avatar`, `self`). An
 island player's `you.speak` is `active` while they are in the island's voice with an open outdoor grant, else `eligible`:
-the grant opens outdoors in or out of voice, so it alone never makes them `active`, and the panel's Join Voice reads
+the grant opens outdoors in or out of voice, so it alone never makes them `active`, and the panel's Join voice reads
 the page's own voice before the room's `active`.
 
 **The island's word.** The Room calls `world(seq, speakers, active)` whenever who publishes outdoors (players the
 outdoor handshake has opened, #667) or who is in its voice at all changes, newest `seq` winning; the Audience stores it. An identity that gains or loses an island source with it is sent
-`you` again in every Ooga Chat tab it has open, so their Join Voice follows the island at once.
+`you` again in every Ooga Chat tab it has open, so their Join voice follows the island at once.
 A world speaker's `contributions` (for ordering only) are Oogatron's counts, read by the Audience at most every ten
 minutes; an unknown total sorts last and is never shown as zero.
 
@@ -383,6 +388,23 @@ reconnect, a snapshot can carry the same epoch and revision the app already hold
 snapshot after a reconnect as a confirmation (the review on #677). The two clients' row shapes differ (`source`
 `app`/`chat`, `face`/`avatar`, `muted`/`mic`). The server sends each client its own shape from one model, and a single
 shape later is welcome.
+
+## Hosted chats
+
+Hosts, co-hosts, speakers and listeners in chats a contributor starts are their own design, in
+[ooga-chat-hosts.md](ooga-chat-hosts.md): the roles and requests, the `ChatDirectory` object (migration `v6`), one
+`Audience` object a chat (`chat:<id>`) speaking audience protocol 2, the island's `/api/chats` routes and the edge's
+`/api/chat/chats`, and the `chats` switch on both sides (`OOGA_CHAT_FEATURES` on the island, `FEATURES` on the edge). A
+chat's socket is this section's audience socket with `?chat=<id>`, its media the media section's with the same, and the
+bridge reaches a chat only while the directory lists it (`x-chat-id`, else 404). Inside a chat, a host's leave replaces
+the contributor rule below for speaking: anyone signed in, X included, may be invited; a GitHub account is still refused
+while banned or while another account holds its login.
+
+A Main Island chat also has its own copy of the zone, where its speakers walk their Oogas: the island's `Room` class
+run as `chat:<id>` (`worker/src/room-copy.js`), reached by the island page through `GET /api/chats/<id>/world` behind
+the island's `copies` switch, with the chat deciding who walks it. Clouds seat the chat's other speakers there, and the
+chat relays the walkers' places to connections that asked for the island view (`walk-v1`). Nothing from a copy reaches
+the real island; Ooga Chat's clients never connect to one.
 
 ## Media (#666)
 
@@ -404,7 +426,7 @@ active lease of the same generation: `publish/open`, `publish/offer` (answered),
 lease an active, muted speaker and the publication pullable, with a fresh publication generation. Playback, a mix or a
 loopback is never published. `publish/close` goes back to listening and keeps the receive session.
 
-**Retiring.** A publication that ends (Leave Voice, a lease ending, a real zone change, a revocation, the island
+**Retiring.** A publication that ends (Leave voice, a lease ending, a real zone change, a revocation, the island
 taking the identity, the socket going) leaves the catalog at once. The island's Room hears its sources without it and
 every listener's pull of it is closed, server-side, without waiting for the listener, who is told to `sync`; only then
 is its track closed at the SFU, so no island listener is still offered a closed publication, whose pull would fail its
@@ -646,8 +668,9 @@ NPC frame, SFU id, private-conversation frame, reaction over a body, other game 
 }` (its own asks by account id, and those asked back), and every change reaches each of the account's sockets, island
 and Ooga Chat alike, as `{ t: "links", wants, linked }` (the asking socket alone also hears `refused`, `all` and `n`). A
 member may send `{ t: "link", to, on }`, the island's own frame, through the Room's `linkMessage`: the same rate bucket,
-limits and storage, an island player its only target. Online Oogas in Ooga Chat draws it on each island player's row,
-and lists Main Island's Ooga Chat listeners after its players in gray; every "N online" in both apps counts them, anyone
+limits and storage, an island player its only target. Online Oogas in Ooga Chat no longer draws it: with hosted chats
+Ooga Chat's voice is a chat's, which a link never reaches (the island's `outdoor` switch, which carried linked voices, is
+off), so the frames stay for the old bridge's cleanup and the links are the island's own. Online Oogas there lists Main Island's Ooga Chat listeners after its players in gray; every "N online" in both apps counts them, anyone
 also on the island once.
 
 **The contract names (#670), over the island's own frames.** No second chat format: `communitySnapshot` is the welcome,
@@ -672,15 +695,19 @@ A socket kept open across a hibernation misses nothing and gets no second welcom
 | Private conversations | no | no | no | no (island only) | yes |
 | Voice links | no | no | no | yes, in Online Oogas: the island's own asks, its audio both ways | yes |
 | A body, poses, NPC host, games, chalk | no | no | no | no | yes |
-| Edit the display name | no | no | no | yes, the name field at the top of The Commons (`POST /api/chat/commons/name`), saved as the island's own; shown in both | yes (`PATCH /api/me`) |
+| Edit the display name | no | no | no | yes, the name field at the top of The Commons (`POST /api/chat/commons/name`), saved as the island's own; shown in both, live everywhere | yes (`PATCH /api/me`), live everywhere |
 
 **Access ends.** Signing out, deleting the account or losing eligibility (the edge's `revoke`, #663) closes every member
 socket of that account at once (`communityRevoke`); the Room's minute sweep closes one past its hourly re-authentication
 deadline (`authUntil`, never past the session's own), no longer a contributor, banned, or silent past `STALE_MS` with its
-auto-answered pings. A Room wake restores members from their attachments as members, never as players.
+auto-answered pings. A Room wake restores members from their attachments as members, never as players, each heard from
+when the Room last heard it (`heard` in the attachment, written again at most every 30 s of frames), never at the wake,
+so a page coming back to a hibernated Room still finds its dead sockets silent.
 
 **Bounds and cost.** At most 128 members a Room and 3 an account (`COMMUNITY_MAX`, `COMMUNITY_PER_ACCOUNT`); the next is
-closed 4429. A member holds no player slot (`MAX_PLAYERS` is the island's alone), voice or NPC follower count. While any
+closed 4429, after the account's own members silent past `SILENT_MS` (75 s: a page pings every 30 s, a hidden tab's
+timers may run once a minute) are closed as stale, so pages gone without closing (a phone asleep, a network change)
+never keep the account's next page out until the sweep. A member holds no player slot (`MAX_PLAYERS` is the island's alone), voice or NPC follower count. While any
 member is connected the Room keeps its once-a-minute sweep, as it does for a player, and nothing else: a member is
 relayed only what the Room already broadcasts. With the island's `commons` switch off nobody new connects; members
 already in leave at their next sweep or reconnect.
@@ -698,6 +725,7 @@ Names only; values live in Workers secrets and the owner's password manager (`wo
 |---|---|---|---|
 | `ENVIRONMENT` | var | edge and island | `staging` or `production`; must match across the bridge |
 | `SITE_ORIGIN` | var | edge | the app's origin, for redirects, cookies, callbacks and the Origin check |
+| `ISLAND_ORIGIN` | var | edge | the island's https origin, which a Main Island chat's Go there opens (the bootstrap's `island`); unset, Go there stays off |
 | `FEATURES` | var | edge | the edge's flags, above |
 | `OOGA_CHAT_FEATURES` | var | island | the bridge's flags, above |
 | `GITHUB_CLIENT_ID` | var | edge | Ooga Chat's own GitHub OAuth App in this environment (not the island's) |
@@ -729,8 +757,11 @@ To do, by the owner:
 - [x] X developer account "Ooga Chat" on @w_s_bitcoin (pay-per-use, 2026-11-14) and its "Ooga Chat" app: OAuth 2.0
       confidential web app, read only, no email, callbacks `<SITE_ORIGIN>/auth/x/callback` for both environments, its
       client id in both configs' `vars`.
-- [ ] Regenerate the X app's client secret and store it with `wrangler secret put X_CLIENT_SECRET` for each edge; buy
-      credits and set the console's spending limit, then confirm the price of `/2/users/me` there, before turning `x` on.
+- [x] Regenerate the X app's client secret and store it with `wrangler secret put X_CLIENT_SECRET` for each edge; buy
+      credits and set the console's spending limit, then confirm the price of `/2/users/me` there, before turning `x` on
+      (2026-11-25: both edges hold the secret; $40 in credits, a $20 spend cap a billing cycle, User: Read $0.010).
+- [x] Turn `x` on: staging first (2026-11-25, an X sign-in landed one principal with its picture and a session), then
+      production.
 - [ ] Deploy the island's Worker with the `ChatBridge` entrypoint before the edge's first deploy, or the edge's
       deploy fails on the binding.
 - [ ] Before changing any existing Worker's compatibility date, verify WebSocket close and hibernation on staging.
@@ -764,3 +795,17 @@ let the media cleanup (#667) retire what is open, then redeploy the previous com
 (`npx wrangler rollback --config ../wrangler.ooga-chat.<env>.jsonc` from `worker/`, or the previous commit through the
 workflow). Never drop D1 tables or Durable Object namespaces as a rollback: old clients and cleanup still need them. A
 DNS change alone does not end an open audio session; the island's kill switch does.
+
+## Live renames
+
+A display name saved on either side (the island's `PATCH /api/me`, `api.js`, or Ooga Chat's Commons name field through the
+bridge's `display`, `chat-display.js`) is announced to every live connection by `worker/src/renames.js`
+(`announceRename`), with no reconnect: the island's Room (`renamed`) sets it on that account's player and Commons member
+records (their hibernation attachments too), tells every page and Commons member `{ t: "renamed", id, display }`, and
+sends Ooga Chat's audience its speakers again; Ooga Chat's public audience and every live hosted chat (`Audience.renamed`)
+set it on the account's rows, which reach every client as an ordinary delta (rosters, tiles, clouds, a chat card's host).
+The island's page (`net.js`) applies `renamed` to the player's record and, for its own account, in place; Ooga Chat's
+Commons model (`ooga-chat-commons.js`) to Online Oogas and, for its own account, the footer, saving the name as this
+account's chosen name too (the Commons name field's own path, once a name), so a later account check keeps it. Best
+effort: an object that can't be reached shows the name when its sockets next join, as before. Lines already said keep
+the name they were said under.

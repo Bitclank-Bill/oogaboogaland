@@ -12,8 +12,8 @@
     const floor = Math.min(l.min, l.max);
     let amount = floor;
     if (preset === "all") amount = l.max;
-    else if (preset === "half" || preset === "threeQuarter" || preset === "pot") {
-      const fraction = preset === "half" ? 0.5 : preset === "threeQuarter" ? 0.75 : 1;
+    else if (preset === "third" || preset === "half" || preset === "threeQuarter" || preset === "pot") {
+      const fraction = preset === "third" ? 1 / 3 : preset === "half" ? 0.5 : preset === "threeQuarter" ? 0.75 : 1;
       amount = s.currentBet + Math.round((s.pot + l.call) * fraction);
     }
     return Math.max(floor, Math.min(l.max, amount));
@@ -26,6 +26,25 @@
     return out;
   };
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
+  // Only public, revealed winners contribute highlights. Pick one deterministic
+  // best five per winner; the board shows their union for split and side pots.
+  const winningCards = s => {
+    const masks = new Uint8Array(R.SEATS), winners = new Set(); let board = 0;
+    if (!s.result?.revealed || s.board.length !== 5 || !s.board.every(Number.isInteger)) return { board, seats: masks };
+    for (const pot of s.result.pots) if (!pot.refund) for (const i of pot.winners) winners.add(i);
+    for (const i of winners) {
+      const p = s.seats[i];
+      if (!p?.inHand || p.folded || p.cards.length !== 2 || !p.cards.every(Number.isInteger)) continue;
+      const all = p.cards.concat(s.board); let best = -1, mask = 0;
+      for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
+        for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
+          const score = R.evaluate([all[a], all[b], all[c], all[d], all[e]]).score;
+          if (score > best) { best = score; mask = (1 << a) | (1 << b) | (1 << c) | (1 << d) | (1 << e); }
+        }
+      masks[i] = mask & 3; board |= mask >> 2;
+    }
+    return { board, seats: masks };
+  };
   const resultText = s => {
     if (!s.result) return "";
     const lines = [];
@@ -45,60 +64,94 @@
   const notePress = e => { pressOnEmote = e.target instanceof Element && !!e.target.closest('[data-poker="emote"]'); };
   // `emote(id)` sends one of BL.pokerEmotes' ten and answers whether it went; `hud` is the visit's HUD, whose outside
   // presses close the emote menu. Both are optional: without `emote` the Emote buttons never show.
-  const create = (action, select, faceFor, emote, hud) => {
-    const el = document.getElementById("poker"), lobby = document.getElementById("poker-panel"), edge = el.querySelector(".panel-edge");
-    const by = name => el.querySelector(`[data-poker="${name}"]`);
-    const focus = by("focus"), seatRoot = el.querySelector(".poker-seats"), rows = [], seats = [];
-    const board = by("board"), hand = by("hand"), status = by("status"), notice = by("notice"), floorNotice = by("floor-notice");
+  // `npcAt(table, seat)` says whether a computer opponent's figure sits at a seat (1), or one asked to move after this
+  // hand (2), else 0: such a seat's card is the Ask Ooga To Move button. Optional: without it no seat offers it.
+  const create = (action, faceFor, emote, hud, npcAt = null) => {
+    const el = document.getElementById("poker");
+    const fields = Object.create(null);
+    for (const node of el.querySelectorAll("[data-poker]")) fields[node.dataset.poker] ??= node;
+    const by = name => fields[name];
+    const focus = by("focus"), seatRoot = el.querySelector(".poker-seats"), seats = [];
+    const era = BL.pokerTableHud.create(el), themes = BL.pokerTableHud.tables;
+    const board = by("board"), hand = by("hand"), status = by("status"), notice = by("notice");
     const amount = by("amount"), slider = by("slider"), controls = by("controls"), raiseButton = by("raise");
     const presets = Array.from(el.querySelectorAll("[data-poker-size]"));
-    const themeSelects = Array.from(el.querySelectorAll("[data-poker-theme-select]")), themeButtons = [];
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
-    const history = Array.from({ length: 10 }, () => []), recorded = new Int32Array(10);
+    const history = Array.from({ length: BL.pokerRules.TABLES }, () => []), recorded = new Int32Array(BL.pokerRules.TABLES);
     const soundChannel = BL.sound.channel("poker");
-    let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, lastClock = "", lastHistory = "";
+    let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, lastClock = null, lastHistory = "";
     let live = null;
-    let filter = "all", viewBusy = false, lastLog = "", viewerId = null;
-    const filterButtons = Array.from(el.querySelectorAll("[data-poker-filter]"));
-    const tableSelect = by("table-select"), tableOptions = [];
+    let highlights = null;
+    const chairButton=by("chair-view"), look=by("chair-look");
+    let chairView=false, chairYaw=0, chairPitch=-.32, pointer=-1, lastX=0, lastY=0;
+    let inspectedChair=-1;
+    const chairPlayer=by("chair-player");
+    const showChairPlayer=seat=>{
+      if(seat===inspectedChair)return;
+      inspectedChair=seat;
+      const p=snapshot?.seats[seat];
+      chairPlayer.hidden=!p;
+      if(!p)return;
+      const cards=snapshot.result?.revealed && p.inHand && !p.folded && p.cards.length===2 && p.cards.every(Number.isInteger)
+        ? " · "+p.cards.map(R.cardName).join(" ") : "";
+      chairPlayer.textContent=p.name+" · "+chips(p.stack)+" chips"+(p.lastAction?" · "+p.lastAction:"")+cards;
+    };
+    const setChairView=on=>{
+      chairView=on;chairYaw=0;chairPitch=-.32;inspectedChair=-1;chairPlayer.hidden=true;
+      if(pointer>=0 && look.hasPointerCapture(pointer))look.releasePointerCapture(pointer);
+      pointer=-1;look.hidden=!on;
+      el.toggleAttribute("data-chair-view",on);
+      chairButton.setAttribute("aria-pressed",String(on));
+      if(on)look.focus({preventScroll:true});
+    };
+    const aimChair=(dx,dy)=>{
+      chairYaw=BL.math.clamp(chairYaw+dx,-2.4,2.4);
+      chairPitch=BL.math.clamp(chairPitch+dy,-.95,.52);
+    };
+    const lookStart=e=>{
+      if(e.button!==0 || pointer!==-1)return;
+      pointer=e.pointerId;lastX=e.clientX;lastY=e.clientY;look.setPointerCapture(pointer);
+    };
+    const lookMove=e=>{
+      if(e.pointerId!==pointer)return;
+      const scale=1.6/Math.max(180,look.clientWidth);
+      aimChair((lastX-e.clientX)*scale,(e.clientY-lastY)*scale);
+      lastX=e.clientX;lastY=e.clientY;
+    };
+    const lookEnd=()=>{pointer=-1;};
+    const lookKey=e=>{
+      switch(e.key){
+        case "ArrowLeft":aimChair(-.12,0);break;
+        case "ArrowRight":aimChair(.12,0);break;
+        case "ArrowUp":aimChair(0,.08);break;
+        case "ArrowDown":aimChair(0,-.08);break;
+        case "Home":chairYaw=0;chairPitch=-.32;break;
+        default:return;
+      }
+      e.preventDefault();e.stopPropagation();
+    };
+    look.addEventListener("pointerdown",lookStart);look.addEventListener("pointermove",lookMove);
+    look.addEventListener("lostpointercapture",lookEnd);look.addEventListener("keydown",lookKey);
+    let viewBusy = false, lastLog = "", viewerId = null;
     const dealer = el.querySelector(".poker-dealer"), endDeal = () => { dealTimer = 0; dealer.removeAttribute("data-dealing"); };
     let dealTimer = 0;
     const make = (tag, className, parent) => { const n = document.createElement(tag); if (className) n.className = className; if (parent) parent.appendChild(n); return n; };
-    for (const theme of BL.pokerThemes.themes) {
-      for (const picker of themeSelects) { const option = make("option", "", picker); option.value = theme.id; option.textContent = theme.name; }
-      const b = make("button", "poker-theme-choice", by("theme-choices")); b.type = "button"; b.dataset.pokerTheme = theme.id;
-      b.setAttribute("aria-label", theme.name + ": " + theme.detail); b.setAttribute("aria-pressed", "false");
-      const swatch = make("span", "poker-theme-swatch", b); swatch.dataset.themeSwatch = theme.id; swatch.setAttribute("aria-hidden", "true");
-      make("span", "", b).textContent = theme.short; themeButtons.push(b);
-    }
-    const setTheme = id => {
-      const theme = BL.pokerThemes.get(id), p = theme.ui;
-      el.dataset.theme = theme.id;
-      for (const [key, value] of Object.entries(p)) el.style.setProperty("--pk-" + key, value);
-      for (const [key, value] of Object.entries({ felt: theme.felt, line: p.accent + "66", soft: p.accent + "22", glow: p.accent + "55", surfaceSoft: p.surface + "aa", haloSoft: p.halo + "77", haloGlass: p.halo + "f2", deepGlass: p.deep + "f7", haloVeil: p.halo + "8c", deepVeil: p.deep + "d9" })) el.style.setProperty("--pk-" + key, value);
-      for (const picker of themeSelects) picker.value = theme.id;
-      for (const b of themeButtons) b.setAttribute("aria-pressed", String(b.dataset.pokerTheme === theme.id));
-      by("theme-name").textContent = theme.name.toUpperCase();
-      by("theme-description").textContent = by("theme-note").textContent = theme.detail;
-    };
-    for (let i = 0; i < 10; i++) {
-      const b = make("button", "poker-table-row", by("tables")); b.type = "button"; b.dataset.watch = i;
-      const title = make("strong", "", b), info = make("span", "", b), state = make("small", "", b);
-      const dots = make("div", "poker-seat-dots", b); dots.setAttribute("aria-hidden", "true");
-      for (let j = 0; j < R.SEATS; j++) make("i", "", dots);
-      title.textContent = String(i + 1).padStart(2, "0"); rows.push({ b, info, state, dots, open: true, playing: false });
-      const option = make("option", "", tableSelect); option.value = String(i); option.textContent = `Table ${i + 1}`; tableOptions.push(option);
-    }
     for (let i = 0; i < R.SEATS; i++) {
       const wrapper = make("div", "poker-seat", seatRoot), b = make("button", "poker-seat-button", wrapper);
-      b.type = "button"; b.dataset.seat = i;
+      b.type = "button"; b.dataset.seat = i; b.dataset.seatNumber = i + 1;
       // The seated character's face, painted only when the character at the seat changes.
       const face = make("canvas", "poker-face", b); face.width = face.height = 96; face.hidden = true; face.setAttribute("aria-hidden", "true");
       const badge = make("span", "poker-position", b), name = make("strong", "poker-player", b), stack = make("span", "poker-stack", b), last = make("small", "poker-last-action", b);
+      // On a computer opponent's seat the card asks it to move: this line says so.
+      const ask = make("small", "poker-ask", b); ask.hidden = true;
+      // The seat's decision clock keeps a fixed corner of the plaque, empty (and unseen) until a clock is written there.
+      const clock = make("span", "poker-seat-clock", b); clock.setAttribute("aria-hidden", "true");
+      const plus = make("span", "poker-seat-plus", b); plus.setAttribute("aria-hidden", "true"); plus.textContent = "+";
       const cards = make("div", "poker-seat-cards", wrapper), bet = make("span", "poker-bet", wrapper);
+      const handName = make("small", "poker-seat-hand-name", wrapper);
       // An emote the seat's player sent, over the face; the scene times it and clears it.
       const emoteNode = make("span", "poker-seat-emote", wrapper); emoteNode.setAttribute("aria-hidden", "true"); emoteNode.hidden = true;
-      seats.push({ wrapper, b, face, faceKey: "", badge, name, stack, last, cards, bet, emote: emoteNode, emoji: "" });
+      seats.push({ wrapper, b, face, faceKey: "", badge, name, stack, last, ask, clock, npc: 0, cards, bet, handName, emote: emoteNode, emoji: "" });
     }
     // The emote menu is static markup, so its ten buttons are built on the page's first visit and kept.
     const emoteButtons = Array.from(el.querySelectorAll('[data-poker="emote"]')), emoteMenu = by("emote-menu");
@@ -152,7 +205,21 @@
         if (n.dataset.card === key) continue;
         n.dataset.card = key; n.className = key === "empty" ? "poker-card poker-card-slot" : "poker-card";
         n.setAttribute("role", "img"); n.setAttribute("aria-label", key === "empty" ? "Community card not dealt" : BL.pokerCards.label(c));
-        n.replaceChildren(); if (key !== "empty") n.appendChild(BL.pokerCards.svg(c));
+        n.replaceChildren();
+        delete n.dataset.face; delete n.dataset.rank; delete n.dataset.suit; delete n.dataset.red;
+        if (key !== "empty") n.appendChild(BL.pokerCards.svg(c, true));
+        if (Number.isInteger(c)) {
+          const face = R.cardName(c).replace(/^T/, "10");
+          n.dataset.face = face; n.dataset.rank = face.slice(0, -1); n.dataset.suit = face.slice(-1);
+          n.dataset.red = String(c >= 13 && c < 39);
+        }
+      }
+    };
+    const emphasize = (target, mask, revealed) => {
+      for (let i = 0; i < target.children.length; i++) {
+        const n = target.children[i], face = n.dataset.face !== undefined;
+        n.classList.toggle("used", revealed && face && !!(mask & (1 << i)));
+        n.classList.toggle("unused", revealed && face && !(mask & (1 << i)));
       }
     };
     const cue = kind => {
@@ -175,27 +242,94 @@
       slider.setAttribute("aria-valuetext", `${chips(n)} total this round, adds ${chips(extra)} chips`);
       for (const b of presets) b.setAttribute("aria-pressed", String(b.dataset.pokerSize === preset));
     };
-    const noticeText = text => { if (notice.textContent !== text) notice.textContent = floorNotice.textContent = text; };
-    const filterRows = () => {
-      let count = 0;
-      for (const row of rows) {
-        row.b.hidden = filter === "open" ? !row.open : filter === "playing" ? !row.playing : false;
-        if (!row.b.hidden) count++;
+    const noticeText = text => {
+      if (notice.textContent !== text) notice.textContent = text;
+      if (text && !focused) hud?.toast(text);
+    };
+    const phone = matchMedia("(max-width: 720px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px)"), sheet = el.querySelector(".poker-sheet");
+    const sheetTitle = sheet.querySelector("h3"), content = sheet.querySelector(".poker-sheet-content");
+    const betOpener = el.querySelector('[data-sheet="bet"]'), moved = [];
+    const toolsNav = sheet.querySelector(".poker-sheet-nav"), panes = Array.from(sheet.querySelectorAll("[data-table-pane]"));
+    let sheetKind = "", inspectedSeat = -1, sheetVersion = -1;
+    const take = node => {
+      const marker = document.createComment("table sheet");
+      node.before(marker); moved.push([node, marker]); content.appendChild(node);
+    };
+    const closeSheet = () => {
+      if (sheet.open) sheet.close();
+      for (const [node, marker] of moved) marker.replaceWith(node);
+      moved.length = 0; content.replaceChildren(); sheetKind = ""; inspectedSeat = -1;
+    };
+    const cancelSheet = e => { e.preventDefault(); closeSheet(); };
+    const seatButtons = () => {
+      closeSheet();
+      for (const node of seats) node.b.disabled = !node.available && node.wrapper.classList.contains("empty");
+    };
+    sheet.addEventListener("cancel", cancelSheet);
+    phone.addEventListener("change", seatButtons);
+    const openSheet = (kind, seat = -1) => {
+      if (!focused) return;
+      const tool = panes.some(pane => pane.dataset.tablePane === kind);
+      // Switching tools inside the dialog preserves its original focus-return target.
+      if (!tool || !sheet.open || toolsNav.hidden) closeSheet();
+      toolsNav.hidden = !tool;
+      for (const pane of panes) pane.hidden = pane.dataset.tablePane !== kind;
+      for (const tab of toolsNav.children) tab.setAttribute("aria-pressed", String(tab.dataset.sheet === kind));
+      sheetKind = kind; inspectedSeat = seat; sheetVersion = snapshot.version;
+      if (kind === "bet") {
+        if (controls.hidden || raiseButton.disabled) { closeSheet(); return; }
+        sheetTitle.textContent = snapshot.currentBet ? "Size your raise" : "Size your bet";
+        take(el.querySelector(".poker-sizing")); take(by("bet-help")); take(raiseButton);
+      } else if (kind === "seat") {
+        const node = seats[seat];
+        sheetTitle.textContent = snapshot.seats[seat]?.name || `Seat ${seat + 1}`;
+        make("p","",content).textContent = [node.badge.textContent, seat === snapshot.smallBlind ? "Small blind" : "", seat === snapshot.bigBlind ? "Big blind" : "", node.stack.textContent + (snapshot.seats[seat] ? " chips" : ""),node.last.textContent].filter(Boolean).join(" · ");
+        if (node.available) {
+          const choose = make("button","poker-primary",content); choose.type="button"; choose.dataset.chooseSeat=seat;
+          choose.textContent = node.npc ? "Ask Ooga to move" : "Take this seat";
+        }
+      } else {
+        sheetTitle.textContent = "Table tools";
       }
-      by("empty-list").hidden = count > 0;
-      by("lobby-count").textContent = `${count} ${count === 1 ? "table" : "tables"}`;
-      for (const b of filterButtons) b.setAttribute("aria-pressed", String(b.dataset.pokerFilter === filter));
+      by("sheet-turn").hidden = !tool || el.dataset.yourTurn !== "true";
+      if (!sheet.open) sheet.showModal();
+      if (kind === "history") by("log").scrollTop = by("log").scrollHeight;
+    };
+    const leaveDialog = el.querySelector(".poker-leave"), leaveDetail = el.querySelector("#poker-leave-detail");
+    if (hud) {
+      hud.dismissOutside(sheet, closeSheet);
+      hud.dismissOutside(leaveDialog, () => leaveDialog.close());
+    }
+    let leaveHand = -1;
+    const requestWalk = () => {
+      closeEmoteMenu();
+      if (!viewerId) { action("walk"); return; }
+      if (leaveDialog.open) return;
+      leaveHand = snapshot.hand;
+      el.querySelector("#poker-leave-title").textContent = "Leave " + themes[lastIndex][0] + "?";
+      const active = live ? !["idle","complete","aborted"].includes(snapshot.fairPhase) : !["waiting","showdown"].includes(snapshot.phase);
+      leaveDetail.textContent = active ? (live ? "Your next available turn folds. Keep this tab connected until the hand settles and your seat is released." : "Your remaining playable hand folds. The practice hand settles and your seat opens immediately.") + " Chips already all in stay in the pot." : "Your seat will open and you can join another table.";
+      leaveDialog.showModal(); by("stay").focus();
     };
     const onClick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b)) return;
-      if (b.dataset.poker === "emote") { pressOnEmote = false; if (!closeEmoteMenu()) openEmoteMenu(); }
+      if (b.dataset.poker === "stay") leaveDialog.close();
+      else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
+        leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("depart");
+      } else if (b.dataset.pokerAction === "walk") requestWalk();
+      else if (b===chairButton) setChairView(!chairView);
+      else if (b.dataset.poker === "tools") openSheet("history");
+      else if (b.dataset.poker === "close-sheet") closeSheet();
+      else if (b.dataset.sheet) openSheet(b.dataset.sheet);
+      else if (b.dataset.chooseSeat !== undefined) {
+        const seat = inspectedSeat, version = sheetVersion;
+        if (seat >= 0 && seats[seat].available && version === snapshot.version) { closeSheet(); action(seats[seat].npc ? "ask" : "seat", seat, version); }
+      } else if (b.dataset.seat !== undefined && (phone.matches || !seats[Number(b.dataset.seat)].available)) openSheet("seat", Number(b.dataset.seat));
+      else if (b.dataset.poker === "emote") { pressOnEmote = false; if (!closeEmoteMenu()) openEmoteMenu(); }
       else if (b.dataset.emote) pickEmote(b.dataset.emote);
-      else if (b.dataset.watch !== undefined) select(Number(b.dataset.watch));
-      else if (b.dataset.pokerFilter) { filter = b.dataset.pokerFilter; filterRows(); }
-      else if (b.dataset.pokerTheme) action("theme", b.dataset.pokerTheme);
-      else if (b.dataset.seat !== undefined) action("seat", Number(b.dataset.seat));
+      else if (b.dataset.seat !== undefined) action(b.dataset.npc ? "ask" : "seat", Number(b.dataset.seat));
       else if (b.dataset.pokerSize) setAmount(betAmount(snapshot, b.dataset.pokerSize), b.dataset.pokerSize);
-      else if (b.dataset.pokerAction) { noticeText(""); action(b.dataset.pokerAction, Number(amount.value), snapshot?.version); }
+      else if (b.dataset.pokerAction) { noticeText(""); const version = sheetKind === "bet" ? sheetVersion : snapshot?.version; if (sheetKind === "bet" || ["quick", "connect", "practice", "forget"].includes(b.dataset.pokerAction)) closeSheet(); action(b.dataset.pokerAction, Number(amount.value), version); }
     };
     const onInput = e => { if (e.target === slider) setAmount(slider.value); };
     const onChange = e => {
@@ -204,9 +338,7 @@
         if (!file) return;
         if (file.size > 12 * 1024 * 1024) { noticeText("This record is too large."); return; }
         file.text().then(text => action("verify-file", JSON.parse(text))).catch(() => noticeText("That file is not a valid hand record."));
-      } else if (e.target === tableSelect) select(Number(tableSelect.value));
-      else if (e.target.matches("[data-poker-theme-select]")) action("theme", e.target.value);
-      else if (e.target === amount) setAmount(amount.value);
+      } else if (e.target === amount) setAmount(amount.value);
       else if (e.target === auto) action("auto", auto.checked);
       else if (e.target === sound && sound.checked) {
         try {
@@ -219,44 +351,47 @@
     };
     el.addEventListener("click", onClick); el.addEventListener("input", onInput); el.addEventListener("change", onChange);
     const setFocused = value => {
-      focused = !!value; focus.hidden = !focused; lobby.hidden = edge.hidden = focused;
+      // Returning to the floor gives Space back to the walker.
+      const leaving = focused && !value;
+      focused = !!value; focus.hidden = !focused; by("return").hidden = focused || !viewerId;
       // The emote menu goes with the table view, however it was left (Walk the floor from the keyboard presses nothing outside it).
-      if (!focused) closeEmoteMenu();
+      if (!focused) { setChairView(false); if (leaveDialog.open) leaveDialog.close(); closeEmoteMenu(); closeSheet(); }
+      else if (snapshot && lastIndex >= 0) era.update(lastIndex,true);
       el.dataset.tableView = String(focused);
       if (focused) { document.body.dataset.pokerTableView = "true"; by("title").focus({ preventScroll: true }); }
-      else { document.body.removeAttribute("data-poker-table-view"); lobby.removeAttribute("data-folded"); if (lastIndex >= 0) rows[lastIndex].b.focus({ preventScroll: true }); }
+      else { document.body.removeAttribute("data-poker-table-view"); if (leaving) document.getElementById("scene").focus({ preventScroll: true }); }
     };
     const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal) => {
       const previous = snapshot, switched = index !== lastIndex;
       const s = snapshot = snapshots[index], ownIndex = s.seats.findIndex(p => p?.id === viewer), own = s.seats[ownIndex], legal = s.legal;
+      if (sheet.open && (switched || (sheetKind === "bet" || sheetKind === "seat") && (sheetVersion !== s.version || viewBusy || live?.busy || live && live.connection !== "live" || isPaused || pendingStand))) closeSheet();
+      era.update(index,focused);
+      if (leaveDialog.open && (switched || !own || leaveHand !== s.hand)) leaveDialog.close();
       viewerId = viewer;
+      if(chairView)inspectedChair=-2;
+      chairButton.hidden=index!==BL.pokerModels.LIGHTNING || !own || pendingStand;
+      if(chairView && chairButton.hidden)setChairView(false);
       by("voice-label").textContent = `Table ${index + 1} voice · spectators welcome`;
       const blocked = viewBusy || !!live && (live.busy || live.connection !== "live");
       paused = isPaused; const idle = (s.phase === "waiting" || s.phase === "showdown") && (!live || ["idle", "complete", "aborted"].includes(s.fairPhase)), fresh = switched || s.hand !== lastHand;
+      el.dataset.handComplete = String(!!s.result);
+      if (fresh || !!s.result !== !!previous?.result || s.result?.revealed !== previous?.result?.revealed) highlights = s.result ? winningCards(s) : null;
       snapshots.forEach((table, i) => {
-        const row = rows[i], occupied = table.seats.filter(Boolean).length;
-        row.open = occupied < R.SEATS && ["waiting", "showdown"].includes(table.phase) && (!live || ["idle", "complete", "aborted"].includes(table.fairPhase));
-        row.playing = !["waiting", "showdown"].includes(table.phase) || !!live && !["idle", "complete", "aborted"].includes(table.fairPhase);
-        row.info.textContent = `${occupied} / ${R.SEATS}`; row.state.textContent = row.open ? occupied ? "Join between hands" : "Start a table" : row.playing ? `${streetName[table.phase] === "Waiting for players" ? "Preparing hand" : streetName[table.phase]} · Watch` : "Table full · Watch";
-        row.b.classList.toggle("selected", i === index); row.b.classList.toggle("your-table", !!viewer && i === index); row.b.disabled = blocked || !!viewer && i !== index;
-        for (let j = 0; j < R.SEATS; j++) row.dots.children[j].classList.toggle("occupied", !!table.seats[j]);
-        tableOptions[i].disabled = !!viewer && i !== index;
-        row.b.setAttribute("aria-label", `Table ${i + 1}, ${occupied} of ${R.SEATS} seats, ${row.state.textContent}`);
         if (table.result && table.hand !== recorded[i]) {
           recorded[i] = table.hand;
           history[i].unshift(`Hand #${table.hand} · ${resultText(table)} · Board: ${table.board.map(R.cardName).join(" ") || "no community cards"}`);
           if (history[i].length > 12) history[i].pop();
         }
       });
-      filterRows(); tableSelect.value = String(index); tableSelect.disabled = blocked;
-      by("title").textContent = `Table ${String(index + 1).padStart(2, "0")}`;
+      by("title").textContent = `${themes[index][0]}`;
+      by("edition").textContent = `Table ${String(index + 1).padStart(2,"0")} · Banana Club`;
       status.textContent = "No-limit Hold’em · blinds 5 / 10";
       by("hand-number").textContent = s.hand ? `#${s.hand}` : "Not dealt";
       by("seat-count").textContent = `${s.seats.filter(Boolean).length} / ${R.SEATS} seated`;
       by("private-label").textContent = own ? "YOUR HAND" : "WATCHING THE TABLE";
-      by("return").hidden = !viewer;
+      by("return").hidden = focused || !viewer; by("return").disabled = pendingStand;
       by("return-label").textContent = `Your seat · Table ${String(index + 1).padStart(2, "0")}`;
-      by("floor-turn").textContent = blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you";
+      by("floor-turn").textContent = pendingStand ? "Leaving when the live hand settles" : blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you";
       el.dataset.yourTurn = String(!!legal && !paused && !pendingStand && !blocked);
       by("pot-label").textContent = s.result ? "LAST POT" : "TOTAL POT";
       by("pot").textContent = chips(s.result ? s.lastPot : s.pot);
@@ -268,6 +403,7 @@
       }
       const community = s.board.slice(); while (community.length < 5) community.push(null);
       cards(board, community, true, fresh); cards(hand, own?.cards.length ? own.cards : [null, null], !own?.cards.length, fresh);
+      emphasize(board, highlights?.board || 0, !!highlights?.board);
       by("street").textContent = streetName[s.phase];
       by("balance").textContent = own ? `${chips(own.stack)} chips` : "You’re spectating";
       by("hand-name").textContent = own?.cards.length === 2 && own.cards.every(Number.isInteger) && s.board.length >= 3 && s.board.every(Number.isInteger) ? `${own.folded ? "Folded · " : ""}${R.evaluate(own.cards.concat(s.board)).name}` : own ? "Your private cards" : "Take a seat to play";
@@ -276,23 +412,36 @@
         node.wrapper.dataset.position = position(i, ownIndex);
         node.wrapper.classList.toggle("turn", !paused && i === s.turn);
         node.wrapper.classList.toggle("yours", i === ownIndex);
+        node.name.classList.toggle("self-named", i === ownIndex && p?.name === "You");
         node.wrapper.classList.toggle("folded", !!p?.folded);
         node.wrapper.classList.toggle("winner", winner);
+        node.wrapper.classList.toggle("lost", !!s.result?.revealed && !!p?.inHand && !winner);
         node.wrapper.classList.toggle("empty", !p);
         const f = faceFor(i, p);
         if ((f ? f.key : "") !== node.faceKey) { node.faceKey = f ? f.key : ""; node.face.hidden = !f; if (f) f.paint(node.face); }
-        node.name.textContent = p ? `${p.name}${p.bot ? " · Bot" : ""}` : `Seat ${i + 1}`;
+        node.name.textContent = p ? p.name : "Open seat";
+        node.name.title = p ? p.name + (p.bot ? " · Computer opponent" : "") : "Open seat";
         node.stack.textContent = p ? chips(p.stack) : idle && !viewer ? "Sit here" : "Open";
-        node.last.textContent = !p ? "" : winner ? `+${chips(s.result.awards[i])} collected` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
-        node.badge.textContent = p && s.hand ? [i === s.dealer ? "D" : "", i === s.smallBlind ? "SB" : "", i === s.bigBlind ? "BB" : ""].filter(Boolean).join(" · ") : "";
+        node.last.textContent = !p ? "" : winner ? `Won ${chips(s.result.awards[i])}` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
+        node.badge.textContent = p && s.hand && i === s.dealer ? "D" : "";
         node.badge.hidden = !node.badge.textContent;
-        node.b.disabled = !!p || !!viewer || !idle || paused || blocked;
-        node.b.setAttribute("aria-label", p ? `${p.name}, ${chips(p.stack)} chips${i === s.turn ? ", acting now" : ""}${p.lastAction ? ", " + p.lastAction : ""}` : `Take seat ${i + 1}`);
-        cards(node.cards, p?.inHand && !p.folded && i !== ownIndex ? p.cards : [], false, fresh);
+        const npc = npcAt ? npcAt(index, i) : 0;
+        if (npc !== node.npc) {
+          node.npc = npc; node.ask.hidden = !npc; node.ask.textContent = npc === 2 ? "Moves after this hand" : npc ? "Ask Ooga To Move" : "";
+          node.wrapper.classList.toggle("npc", !!npc);
+          if (npc) node.b.dataset.npc = String(npc); else delete node.b.dataset.npc;
+        }
+        node.available = npc ? npc !== 2 && !blocked : !p && !viewer && idle && !paused && !blocked;
+        node.b.disabled = !p && !node.available;
+        node.b.setAttribute("aria-label", phone.matches ? `Seat ${i+1} · ${p?.name || "Open"} · Details` : npc ? `Ask ${p ? p.name : "the guest at seat " + (i + 1)} to move${npc === 2 ? ", after this hand" : ""}` : p ? `${p.name}, ${chips(p.stack)} chips${i === s.turn ? ", acting now" : ""}${p.lastAction ? ", " + p.lastAction : ""}` : `Take seat ${i + 1}`);
+        cards(node.cards, p?.inHand ? p.folded ? [null, null] : p.cards : [], false, fresh);
+        emphasize(node.cards, highlights?.seats[i] || 0, !!s.result?.revealed);
+        const revealedHand = s.result?.revealed && p?.inHand && !p.folded && p.cards.length === 2 && p.cards.every(Number.isInteger) && s.board.length === 5 && s.board.every(Number.isInteger);
+        node.handName.textContent = s.result?.revealed ? revealedHand ? R.evaluate(p.cards.concat(s.board)).name : "" : i === ownIndex ? (winner ? "WINNER · " : "") + by("hand-name").textContent : "";
         node.bet.textContent = p?.roundBet ? chips(p.roundBet) : ""; node.bet.hidden = !p?.roundBet;
       }
       by("join").hidden = !!viewer; by("join").disabled = !idle || s.seats.every(Boolean) || paused || blocked;
-      by("bots").disabled = !idle || s.seats.every(Boolean) || paused || blocked;
+      by("bots").disabled = !idle || s.seats.every(Boolean) || s.seats.filter(p => p?.bot).length >= BL.pokerCarry.NPC_MAX || paused || blocked;
       by("start").hidden = !own && !!live;
       by("start").disabled = !idle || s.seats.filter(p => p && p.stack > 0).length < 2 || paused || blocked || !!live && !own;
       by("start").textContent = s.hand ? "Deal next hand" : "Deal hand";
@@ -306,7 +455,8 @@
       if (legal) {
         by("fold").disabled = by("call").disabled = blocked;
         by("call").textContent = legal.check ? "Check" : `Call ${chips(legal.call)}${legal.call === own.stack ? " · All in" : ""}`;
-        raiseButton.disabled = amount.disabled = slider.disabled = !legal.canRaise || blocked;
+        betOpener.textContent = s.currentBet ? "Raise…" : "Bet…";
+        betOpener.disabled = raiseButton.disabled = amount.disabled = slider.disabled = !legal.canRaise || blocked;
         for (const b of presets) b.disabled = !legal.canRaise || blocked;
         amount.min = slider.min = String(Math.min(legal.min, legal.max)); amount.max = slider.max = String(legal.max);
         by("range").textContent = s.currentBet ? "Raise to" : "Bet";
@@ -316,9 +466,13 @@
       const turnText = paused ? "Demo paused · resume when ready" : pendingStand ? "Walking · your remaining turns check or fold" : legal ? `Your turn · ${legal.check ? "check for free or bet" : chips(legal.call) + " to call"}` : idle ? own?.stack === 0 ? "Out of chips? Your refill is free." : s.result ? "Hand complete" : "Take a seat, add bots, deal a hand" : own?.folded ? "You folded · watching the hand" : own?.inHand && !own.stack ? "You’re all in · waiting for the result" : `${s.seats[s.turn]?.name || "Dealer"} to act`;
       const turnLabel = blocked ? live?.connection === "failed" ? "Connection stopped" : live?.connection === "reconnecting" ? "Reconnecting to your table…" : live?.busy ? "Sending your move…" : "Connecting to live tables…" : live && !["idle", "complete", "betting"].includes(s.fairPhase) ? fairName[s.fairPhase] || "Preparing the hand" : live && idle && !s.result ? own ? "Ready when you are" : "There’s a seat for you" : turnText;
       if (by("turn").textContent !== turnLabel) by("turn").textContent = turnLabel;
+      if (by("sheet-turn-label").textContent !== turnLabel) by("sheet-turn-label").textContent = turnLabel;
+      by("sheet-turn").hidden = toolsNav.hidden || el.dataset.yourTurn !== "true";
       by("turn").classList.toggle("is-yours", !!legal && !paused && !blocked);
       by("turn-help").textContent = blocked ? live?.connection === "failed" ? "Reconnect to recover your seat on this device." : "Your next action unlocks when the table confirms this one." : legal ? legal.check ? "Checking keeps you in the hand for free." : "Call to match the bet, choose a raise, or fold this hand." : pendingStand ? "Your seat releases when this hand ends." : idle ? !own ? "Take any open seat. Everyone starts with 1,000 free chips." : s.seats.filter(p => p && p.stack > 0).length < 2 ? live ? "One more player is needed. Anyone seated can deal." : "Add opponents, then deal when you’re ready." : "Deal when the table is ready. Nobody owns the table." : own?.folded ? "You can watch or walk. Live players must stay connected." : !own ? "Watch this hand. Seats open when it finishes." : "Stay connected. You’ll be told when it’s your turn.";
       by("result").hidden = !s.result; by("result").textContent = resultText(s);
+      by("result-summary").hidden = !s.result;
+      by("result-summary").textContent = !s.result ? "" : s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? `You collect ${chips(s.result.awards[ownIndex])}` : "Hand complete";
       const log = s.history.slice(-8).join("\n") || "The gorilla is ready. Take a seat to begin.";
       if (log !== lastLog) { by("log").textContent = log; by("log").scrollTop = by("log").scrollHeight; lastLog = log; }
       const historyKey = `${index}:${recorded[index]}`;
@@ -337,11 +491,17 @@
         else if (legal && !previous.legal) cue("turn");
         else if (s.hand !== lastHand || s.board.length !== previous.board.length) cue("deal");
       }
-      turnKey = key; lastHand = s.hand; lastIndex = index; lastClock = "";
+      turnKey = key; lastHand = s.hand; lastIndex = index; lastClock = null;
     };
     const countdown = (seconds, enabled) => {
-      const text = live ? seconds < 0 ? "" : seconds === 0 ? "Waiting for table update" : `Table timer · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : paused ? "Practice paused" : enabled && snapshot?.result ? `Next hand in ${seconds}s` : "No turn timer";
-      if (text !== lastClock) { by("countdown").textContent = text; lastClock = text; }
+      const text = live ? seconds < 0 ? "" : seconds === 0 ? "Waiting for table update" : `Table timer · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : paused ? "Practice paused" : enabled && snapshot?.result ? `Next hand in ${seconds}s` : "";
+      if (text !== lastClock) {
+        by("countdown").textContent = text;
+        by("sheet-clock").textContent = live && text ? " · " + text : "";
+        lastClock = text;
+      }
+      // The timer keeps its place and size with nothing to say, so the status strip never reflows around it.
+      by("countdown").classList.toggle("idle", !text);
       by("countdown").classList.toggle("urgent", !!live && seconds >= 0 && seconds <= 15);
     };
     const setLive = value => {
@@ -354,7 +514,6 @@
       by("mode-badge").textContent = live ? "LIVE TABLE" : "PRACTICE";
       by("connection").textContent = connection === "practice" ? "Practice · on your device" : connection === "failed" ? "Connection stopped" : connection === "reconnecting" ? "Reconnecting · waiting for table" : connection === "connecting" ? "Connecting to live tables…" : ["betting", "complete"].includes(live.phase) ? "Connected · shuffle checked" : "Connected · " + (fairName[live.phase] || "waiting for players");
       by("reconnect").hidden = connection !== "failed";
-      by("reconnect-floor").hidden = connection !== "failed";
       by("connect").hidden = !!live; by("practice").hidden = !live;
       by("forget").hidden = !live?.recoverable;
       by("nickname").disabled = !!live?.recoverable;
@@ -365,25 +524,84 @@
       by("bots").hidden = by("pause").hidden = !!live; auto.parentElement.hidden = !!live;
       el.querySelector('[data-poker-action="quick"]').hidden = !!live;
       if (live) {
-        by("countdown").textContent = "";
         by("fair-status").textContent = `${fairName[live.phase] || "Connecting"}${live.total ? ` · ${live.checked}/${live.total} shuffles checked` : ""}`;
         by("proof-root").textContent = live.root ? "Record fingerprint: " + live.root : "";
         by("verify").disabled = by("export").disabled = !live.exportable || live.busy || connection !== "live";
       }
     };
+    // Ask Ooga To Move's bar while the visitor's Ooga holds a guest overhead: what the aim says and the keys, written
+    // only when they change; null hides it.
+    const carryBar = by("carry"), carryHint = by("carry-hint"), carryKeys = by("carry-keys"), throwButton = el.querySelector('[data-poker-action="throw"]');
+    const carry = (hint, keys = "", ready = false) => {
+      carryBar.hidden = hint === null;
+      if (hint === null) return;
+      if (carryHint.textContent !== hint) carryHint.textContent = hint;
+      if (carryKeys.textContent !== keys) carryKeys.textContent = keys;
+      throwButton.disabled = !ready;
+    };
+    // The lounge playlist's "now playing" line (a tap opens the credits); null hides it.
+    const nowLine = by("now-playing");
+    const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
-    return { update, countdown, setFocused, setTheme, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+      if (leaveDialog.open) leaveDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
+      look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
+      look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
+      delete el.dataset.pokerEra;
+      carry(null); nowPlaying(null);
       clearTimeout(dealTimer); endDeal();
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");
       emoteOn = false; emoteLabel(false); for (const b of emoteButtons) b.hidden = true;
       if (hud) window.removeEventListener("pointerdown", notePress, true);
       el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
-      by("tables").replaceChildren(); seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
-      by("theme-choices").replaceChildren(); for (const picker of themeSelects) picker.replaceChildren();
-      tableSelect.replaceChildren(); el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
+      seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
+      el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
+      el.removeAttribute("data-hand-complete");
       sound.checked = false; setFocused(false); soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };
-  BL.pokerHud = { create, betAmount, potChips, position, resultText };
+  // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with
+  // its three attribution lines (poker-audio.js's `credits`) and the encoding note. Made once a page.
+  const PAGE_W = 480, PAGE_H = 270, MARGIN = 28, TITLE_SCALE = 3, LINE_SCALE = 2;
+  const CREDIT_NOTE = "Re-encoded to AAC at 96 kbps; nothing cut or mixed";
+  let credits = null;
+  const wrapLine = (text, width, scale) => {
+    const font = BL.jumbotronFont, lines = [];
+    let line = "";
+    for (const word of text.split(" ")) {
+      const next = line ? line + " " + word : word;
+      if (line && font.measureText(next, scale) > width) { lines.push(line); line = word; } else line = next;
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+  const paintCredit = b => {
+    const font = BL.jumbotronFont, c2 = b.canvas.getContext("2d"), width = PAGE_W - 2 * MARGIN, [title, licence, url] = b.lines[b.index].split("\n");
+    c2.fillStyle = "#efe9dd"; c2.fillRect(0, 0, PAGE_W, PAGE_H);
+    c2.strokeStyle = BL.pokerMarble.BRASS; c2.lineWidth = 5; c2.strokeRect(9, 9, PAGE_W - 18, PAGE_H - 18);
+    let y = 30;
+    const draw = (lines, scale, color, gap) => { for (const line of lines) { font.drawText(c2, line, MARGIN, y, color, scale); y += font.GLYPH_H * scale + 6; } y += gap; };
+    // The alphabet has no double quote: the title's quotes are set as single ones. The link breaks wherever a line is full.
+    draw(wrapLine(title.replace(/"/g, "'"), width, TITLE_SCALE), TITLE_SCALE, "#2a2420", 10);
+    draw(wrapLine(licence, width, LINE_SCALE), LINE_SCALE, "#4a3f34", 8);
+    const per = Math.floor((width + font.TRACKING * LINE_SCALE) / ((font.GLYPH_W + font.TRACKING) * LINE_SCALE)), link = [];
+    for (let k = 0; k < url.length; k += per) link.push(url.slice(k, k + per));
+    draw(link, LINE_SCALE, "#4a3f34", 8);
+    draw(wrapLine(CREDIT_NOTE, width, LINE_SCALE), LINE_SCALE, "#6b5a46", 0);
+  };
+  const creditsBoard = lines => {
+    if (credits) return credits;
+    const canvas = document.createElement("canvas");
+    canvas.width = PAGE_W; canvas.height = PAGE_H;
+    const b = credits = {
+      title: "Lounge music", help: "Tracks playing in the Ember Den. Arrow keys page through them.", lines, count: lines.length, index: 0, version: 0, canvas,
+      get caption() { return lines[b.index].split("\n")[0]; },
+      get note() { return CREDIT_NOTE; },
+      go(i) { const n = Math.max(0, Math.min(lines.length - 1, Math.round(i))); if (n === b.index && b.version) return; b.index = n; paintCredit(b); b.version++; }
+    };
+    paintCredit(b); b.version = 1;
+    return b;
+  };
+  BL.pokerHud = { create, betAmount, potChips, position, resultText, winningCards, creditsBoard, CREDIT_NOTE };
 })();

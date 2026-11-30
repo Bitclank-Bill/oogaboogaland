@@ -1179,15 +1179,23 @@ body[data-active-scene="block"] .mode-hud {
 .cloud-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; }
 .cloud-foot-name { min-width: 0; color: var(--paper); font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
 .cloud-foot-name:empty { display: none; }
+.cloud-foot-name[data-source="island"]::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--ok);
+  box-shadow: 0 0 5px rgba(34, 197, 94, 0.55); vertical-align: 1px;
+}
 .cloud-foot-name[data-source="chat"]::before {
   content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #b18aff; vertical-align: 1px;
 }
-.cloud-foot-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+/* The voice buttons, then the visitor's name with Sign out beside it on a line of its own under them, as every account row
+   has it, in a chat too. */
+.cloud-foot-who { display: inline-flex; flex: 1 1 100%; align-items: center; justify-content: center; gap: 10px; min-width: 0; }
+.cloud-foot-who:not(:has(> :not([hidden]):not(:empty))) { display: none; }
+.cloud-foot-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; }
 .cloud-foot-actions .foot-button { white-space: nowrap; }
 /* Every panel's voice buttons, the island's and Ooga Chat's, at one width, the widest's, so no footer shifts: Mute or
-   Unmute (shown and off until in voice) beside Join or Leave Voice (and Joining…, Leaving…), wider only for a longer
+   Unmute (shown and off until in voice) beside Join or Leave voice (and Joining…, Leaving…), wider only for a longer
    reason (Reconnecting voice). */
-.cloud-mute, .cloud-voice, .account-mute, .account-voice, .account-leave { min-width: 100px; padding: 0 8px; }
+.cloud-mute, .cloud-voice, .account-mute, .account-voice, .account-leave, .account-end { min-width: 100px; padding: 0 8px; }
 .cloud-foot-actions [hidden] { display: none; }
 /* The voice switch prompt (voice-handoff.js), the island's and Ooga Chat's alike: a planked card floating under the
    banner, over the panels, that takes no focus by itself; Not now beside the amber Switch here. */
@@ -1759,7 +1767,6 @@ body[data-active-scene="block"] .mode-hud {
 .roster-voice svg {
   width: 12px;
   height: 12px;
-  shape-rendering: crispEdges;
 }
 
 .roster-voice:disabled {
@@ -1776,6 +1783,14 @@ body[data-active-scene="block"] .mode-hud {
   cursor: pointer;
 }
 .players-link[hidden] { display: none; }
+/* In a hosted chat's voice (players.js `call`, call-v1): Ooga Chat's purple cloud where the voice mark would stand. */
+.call-mark { display: inline-flex; }
+/* The island's emoji bar is its room's: with hosted chats on it stands in the list of chats (cloud-panel.js `data-space`,
+   "list"), over the visitor's Ooga as in every other tab, and gives way to the chat's own bar in a chat. */
+#cloud-panel[data-space="on"] #cloud-reactions { display: none; }
+#cloud-panel:not([data-space="on"]) #cloud-chat-reactions { display: none; }
+.call-mark[hidden] { display: none; }
+.call-mark svg { width: 12px; height: 12px; shape-rendering: crispEdges; }
 .players-link svg { width: 11px; height: 11px; shape-rendering: crispEdges; }
 .players-link:hover, .players-link:focus-visible { color: #fff; outline: none; }
 .players-link:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
@@ -1794,6 +1809,11 @@ body[data-active-scene="block"] .mode-hud {
   outline-offset: 2px;
 }
 
+/* A short fade only as speech ends; new sound and mute changes take their colour immediately. */
+.roster-voice[data-voice="on"][data-voice-fade="true"] {
+  transition: color 0.25s ease-out;
+}
+
 .roster-voice[data-voice="speaking"] {
   color: var(--ok);
 }
@@ -1802,18 +1822,14 @@ body[data-active-scene="block"] .mode-hud {
   color: var(--danger);
 }
 
-.roster-voice .voice-far,
-.roster-voice .voice-cross,
-.roster-voice .voice-slash,
-.roster-voice[data-voice="muted"] .voice-near {
-  display: none;
-}
-
-.roster-voice[data-voice="speaking"] .voice-far,
-.roster-voice[data-voice="muted"] .voice-cross,
-.roster-voice[aria-pressed="true"] .voice-slash {
-  display: inline;
-}
+/* The microphone (native-icons.js `mic`): hollow in voice; speaking, its capsule fills from the bottom with the voice's
+   level (`--lv`, written by the page each meter read, eased between reads, full where no level is known); crossed out
+   when muted or silenced here. */
+.roster-voice .mic-level { transform: scaleY(0); transition: transform 0.05s linear; }
+.roster-voice[data-voice="speaking"] .mic-level { transform: scaleY(var(--lv, 1)); }
+.roster-voice .mic-gap,
+.roster-voice .mic-slash { display: none; }
+.roster-voice:is([data-voice="muted"], [aria-pressed="true"]) :is(.mic-gap, .mic-slash) { display: inline; }
 
 .roster-voice[aria-pressed="true"] {
   opacity: 0.55;
@@ -1822,6 +1838,10 @@ body[data-active-scene="block"] .mode-hud {
 /* A voice this visitor cannot hear where they stand (another zone, or past the hearing range), in Online Oogas. */
 .roster-voice[data-far="true"] {
   opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roster-voice[data-voice="on"][data-voice-fade="true"], .roster-voice .mic-level { transition: none; }
 }
 
 @media (pointer: coarse) {
@@ -1931,6 +1951,51 @@ body[data-active-scene="block"] .mode-hud {
 }
 
 .players-volume[hidden] { display: none; }
+
+/* In Ooga Chat (players.js): a button a chat, its title wrapping and its counts under it. */
+.players-rows li.players-chat { display: block; padding: 0; }
+.players-chat-open {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--paper);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.players-chat-open:hover, .players-chat-open.virtual-hover { background: rgba(255, 255, 255, 0.05); }
+.players-chat-open:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.players-chat-title { font-size: 12px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.players-chat-counts { color: rgba(243, 239, 228, 0.78); font-size: 11px; }
+.players-chat-here { color: var(--accent-text); font-size: 11px; font-weight: 700; }
+.players-chat-here[hidden] { display: none; }
+@media (pointer: coarse) {
+  .players-chat-open { min-height: 44px; }
+}
+/* A chevron at the row's end says it opens something: the chat's preview. */
+.players-chat-open { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.players-chat-open > * { grid-column: 1; }
+.players-chat-open::after {
+  content: "\203A"; grid-column: 2; grid-row: 1 / span 2; align-self: center; padding-right: 4px;
+  color: rgba(243, 239, 228, 0.45); font-size: 20px; font-weight: 700; line-height: 1;
+}
+.players-chat-open:is(:hover, :focus-visible, .virtual-hover)::after { color: var(--accent-text); }
+
+/* Change chats? (cloud-panel.js `openChat`): the question on a slab, Stay and the amber Switch chats under it. */
+.hosted-switch { width: 360px; }
+.hosted-switch-slab { display: grid; gap: 8px; padding: 12px; }
+.hosted-switch-text { margin: 0; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.88); overflow-wrap: anywhere; }
+.hosted-switch-note { margin: 0; font-size: 11px; line-height: 1.4; color: rgba(243, 239, 228, 0.7); }
+.hosted-switch-note:empty { display: none; }
+.hosted-switch-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@media (max-width: 399px) {
+  .hosted-switch-go .foot-button { min-height: 44px; flex: 1 1 auto; }
+}
 
 .players-volume-range {
   width: 100%;
@@ -2062,8 +2127,9 @@ body[data-active-scene="block"] .mode-hud {
 
 /* Reactions (reactions.js), on X Spaces' pattern in its dark mode: a near-black card, the ten emoji, a divider and the
    raised hand pinned past it, over the account row of every panel that has one, on the island and in Ooga Chat's app
-   alike. The ten stand in one row where the panel is wide enough for them (the bar's own width, a container query)
-   and in two rows of five beside the hand where not. The card stops at 560px, centred, so a wide drawer's ten
+   alike. The ten stand in one row where the panel is wide enough for them (the bar's own width, a container query);
+   where not, in one row that scrolls sideways beside the hand, narrower cells on the narrowest, its edge fading under a
+   chevron while more lie past it (reaction-bar.js). The card stops at 560px, centred, so a wide drawer's ten
    stay together. A long press opens the picker floating over the screen, in the same dark. Emoji are the
    system's own colour glyphs. */
 .reactions {
@@ -2074,6 +2140,10 @@ body[data-active-scene="block"] .mode-hud {
   gap: 8px;
   margin-top: 8px;
 }
+
+/* In a panel's foot the card stands at the panel's own padding and gap, in every panel of both apps: 8px off the panel's
+   sides and 6px from the list over it and the account row under it. */
+.panel-foot > .reactions { margin: 0; }
 
 .reactions[hidden] { display: none; }
 
@@ -2087,14 +2157,17 @@ body[data-active-scene="block"] .mode-hud {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px 16px;
+  gap: 6px 16px;
 }
 
+/* The island's panels keep as tight as Ooga Chat's (ooga-chat.css `.oc-panel`): 6px over and under and 8px at the sides,
+   their parts 6px apart, so every slab, the emoji bar and the footer share one width and one margin. */
+.sheet-content > .panel { gap: 6px; padding: 6px 8px; }
 .panel-foot > * { flex: 1 1 100%; min-width: 0; }
 .panel-foot > .account { flex: 1 1 100%; width: auto; }
 
 @container panel-foot (min-width: 960px) {
-  .panel-foot > * { flex: 0 1 auto; margin-top: 8px; }
+  .panel-foot > * { flex: 0 1 auto; }
   .panel-foot > .account { flex: 0 1 auto; }
   .panel-foot > .reactions { flex-basis: 560px; }
 }
@@ -2108,7 +2181,7 @@ body[data-active-scene="block"] .mode-hud {
   margin-inline: auto;
   gap: 6px;
   padding: 8px 10px;
-  border-radius: 22px;
+  border-radius: 6px;
   border: 1px solid rgba(243, 239, 228, 0.1);
   background: var(--slab-dark);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 4px 14px rgba(0, 0, 0, 0.45);
@@ -2117,22 +2190,61 @@ body[data-active-scene="block"] .mode-hud {
   -webkit-user-select: none;
 }
 
+.reaction-scroll { position: relative; flex: 1; min-width: 0; }
+
 .reaction-grid {
+  --reaction-cell: 44px;
   display: grid;
-  flex: 1;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 2px 4px;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--reaction-cell);
+  gap: 0 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.reaction-grid::-webkit-scrollbar { display: none; }
+.reaction-grid > .reaction { height: var(--reaction-cell); scroll-snap-align: start; }
+
+@container reactions (max-width: 359px) {
+  .reaction-grid { --reaction-cell: 38px; }
+  .reaction-grid > .reaction { font-size: 22px; }
 }
 
 @container reactions (min-width: 460px) {
-  .reaction-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0 2px; }
+  .reaction-grid { --reaction-cell: 38px; grid-auto-flow: row; grid-template-columns: repeat(10, minmax(0, 1fr)); overflow: visible; scroll-snap-type: none; }
 }
 
+@media (pointer: coarse) {
+  @container reactions (min-width: 460px) { .reaction-grid { --reaction-cell: 44px; } }
+}
+
+/* While a mouse drags the row (reaction-bar.js), it follows the pointer with snapping off. */
+.reaction-grid[data-dragging] { scroll-snap-type: none; cursor: grabbing; }
+.reaction-grid[data-dragging] > .reaction { cursor: grabbing; }
+
+/* The chevrons over the row's ends, each fading into the card under it: the right one while more lie to the right, the
+   left one once the row has scrolled away from its start. */
+.reaction-more {
+  position: absolute; top: 0; right: 0; bottom: 0; display: grid; place-items: center end; width: 40px; padding: 0 2px 0 0; border: 0;
+  background: linear-gradient(90deg, transparent, var(--slab-dark) 62%); color: rgba(243, 239, 228, 0.8); cursor: pointer;
+}
+.reaction-more[hidden] { display: none; }
+.reaction-back { right: auto; left: 0; place-items: center start; padding: 0 0 0 2px; background: linear-gradient(270deg, transparent, var(--slab-dark) 62%); }
+.reaction-more svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.reaction-more:is(:hover, :focus-visible) { color: var(--paper); }
+.reaction-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+
+/* Square, centred in its cell, so the hover, press and focus rings are circles however wide the cell is. */
 .reaction {
   display: flex;
   align-items: center;
   justify-content: center;
+  justify-self: center;
+  aspect-ratio: 1;
   min-width: 0;
+  max-width: 100%;
   height: 38px;
   padding: 0;
   border: 0;
@@ -2582,10 +2694,13 @@ body[data-active-scene="block"] .mode-hud {
   min-width: 0;
 }
 
+/* The name with Sign out beside it, on a line of its own under the voice buttons, in a chat too. */
 .account-who {
   display: inline-flex;
+  flex: 1 1 100%;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -2648,7 +2763,7 @@ body[data-active-scene="block"] .mode-hud {
 .foot-button.virtual-hover,
 .foot-button:focus-visible { background: linear-gradient(#b8844a, var(--plank)); outline: none; }
 .foot-button:focus-visible { box-shadow: 0 2px 0 var(--nail), 0 0 0 2px var(--accent); }
-/* A button that can do nothing yet (Unmute before Join Voice, Join Voice where voice isn't open) reads as off, as the
+/* A button that can do nothing yet (Unmute before Join voice, Join voice where voice isn't open) reads as off, as the
    panels' other buttons do, and a hover leaves it as it is. */
 .foot-button:disabled { opacity: 0.5; cursor: default; background: linear-gradient(var(--plank), var(--wood)); }
 
@@ -2667,10 +2782,24 @@ body[data-active-scene="block"] .mode-hud {
 .foot-button[aria-pressed="true"]:not([data-mic]),
 .foot-button[data-mic="live"]:not(:disabled) { border-color: rgba(34, 197, 94, 0.75); }
 .foot-button[data-mic="muted"]:not(:disabled) { border-color: rgba(239, 68, 68, 0.8); }
+/* The microphone itself before the words (native-icons.js `label`, the voice mark's microphone): crossed while muted or
+   not yet open, live while it is, tinted with the edge where enabled. */
+.foot-button[data-mic]:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.foot-button > .mic-icon { flex: none; width: 14px; height: 14px; }
+/* The microphone's level fills its capsule from the bottom (native-icons.js `mic`, `--lv`; shown by the voice mark's rules). */
+.mic-icon .mic-level { transform-box: fill-box; transform-origin: 50% 100%; }
+.foot-button > .mic-icon .mic-level { display: none; }
+.foot-button[data-mic="live"] > .mic-icon :is(.mic-gap, .mic-slash) { display: none; }
+.foot-button[data-mic="live"]:not(:disabled) > .mic-icon { color: #9ff0b8; }
+.foot-button[data-mic="muted"]:not(:disabled) > .mic-icon { color: #ffb4a6; }
 
 @media (pointer: coarse) {
   .foot-button { min-height: 40px; }
   .account .link { min-height: 40px; }
+  /* On a phone the name's line sits as tight under the buttons and over the panel's edge as with a mouse: Sign out is
+     tapped through the 6px gaps round it (::after), reaching neither the buttons nor past the panel's foot. */
+  .account-who > .link, .cloud-foot-who > .link { min-height: 0; position: relative; }
+  .account-who > .link::after, .cloud-foot-who > .link::after { content: ""; position: absolute; inset: -6px -8px; }
 }
 
 .bottom-hud,
@@ -2811,6 +2940,18 @@ body[data-active-scene="block"] .mode-hud {
 .toast[data-reload] {
   pointer-events: auto;
 }
+
+/* A newer version's line at the foot of every side-panel tab (hud.js `offerUpdate`), as Ooga Chat's device line: in
+   the panel's flow under everything else in it, at its foot where the panel has room to spare, so it never covers a
+   control, and its × at the line's end. */
+.reload-line { order: 1; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: auto 0 0; color: rgba(243, 239, 228, 0.78); font-size: 12px; }
+.reload-line-close {
+  margin-left: auto; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none;
+  color: rgba(243, 239, 228, 0.6); font: inherit; font-size: 18px; line-height: 1; cursor: pointer;
+}
+.reload-line-close:hover { background: rgba(243, 239, 228, 0.1); color: var(--paper); }
+.reload-line-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+@media (pointer: coarse) { .reload-line-close { width: 40px; height: 40px; } }
 
 .toast.show,
 .hint.show {
@@ -3346,6 +3487,1323 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 /* The hunt's spectator bar, bottom centre while the visitor is down (above the thumb sticks on a touch screen): the
    hunter followed, with a step on to the next. */
+/* The Byzantine Keep's merchant: weapons, the damage each does and its price in bananas. */
+.keep-shop {
+  width: min(560px, calc(100vw - 24px));
+  padding: 12px;
+}
+
+.keep-shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.keep-shop-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-shop-purse,
+.keep-shop-note {
+  margin: 8px 0;
+  font-size: 11px;
+  color: var(--accent-text);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-shop-note {
+  margin-bottom: 0;
+}
+
+.keep-shop-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px 10px;
+}
+
+.keep-shop-list li {
+  display: grid;
+  grid-template-columns: 56px 1fr auto 116px;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 12px;
+  color: rgba(243, 239, 228, 0.88);
+}
+
+.keep-shop-list li + li {
+  border-top: 1px solid rgba(243, 239, 228, 0.07);
+}
+
+.keep-shop-name {
+  font-weight: 700;
+}
+
+.keep-shop-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.keep-shop-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.keep-shop-next {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--accent-text);
+}
+
+.keep-shop-next:empty {
+  display: none;
+}
+
+/* The test flag's Downgrade (`keeptest=1`): small and plain stone beside the row's own action. */
+.keep-shop-list .keep-shop-down {
+  justify-self: start;
+  min-height: 22px;
+  margin-top: 2px;
+  padding: 0 6px;
+  background: var(--stone);
+  box-shadow: none;
+  color: var(--paper);
+  font-size: 10px;
+}
+
+.keep-shop-list .keep-shop-down[hidden] {
+  display: none;
+}
+
+/* A levelled weapon's Levels, opened under its row: a line a level owned, its pips, name, cost and damage, and a button
+   to use it at that level, the one in use lit. */
+.keep-shop-list .keep-shop-fold[hidden] {
+  display: none;
+}
+
+.keep-shop-list .keep-shop-levels {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  list-style: none;
+  background: var(--slab-dark);
+  border: 2px solid var(--stone-dk);
+  border-radius: 9px 7px 10px 8px;
+  box-shadow: var(--tablet-shadow);
+}
+
+.keep-shop-list .keep-shop-levels[hidden] {
+  display: none;
+}
+
+.keep-shop-list .keep-shop-levels li {
+  display: grid;
+  grid-template-columns: 1fr auto auto 64px;
+  gap: 10px;
+  min-height: 30px;
+  font-size: 11px;
+  border-top: none;
+}
+
+.keep-shop-list .keep-shop-levels li + li {
+  border-top: 1px solid rgba(243, 239, 228, 0.07);
+}
+
+.keep-shop-level-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.keep-shop-levels li[data-current="true"] .keep-shop-level-name {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.keep-shop-level-cost {
+  font: 10px var(--mono);
+  color: var(--accent-text);
+}
+
+.keep-shop-level-damage {
+  font-size: 10px;
+  color: rgba(243, 239, 228, 0.78);
+}
+
+.keep-shop-list .keep-shop-levels button {
+  min-height: 26px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+@media (max-width: 380px) {
+  .keep-shop-list .keep-shop-levels { grid-column: 1 / -1; }
+  .keep-shop-list .keep-shop-levels li { grid-template-columns: 1fr 64px; row-gap: 0; }
+}
+
+/* A weapon's level: four pips, filled to it. */
+.keep-level {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.keep-level i {
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 2px solid rgba(243, 239, 228, 0.35);
+  border-radius: 2px;
+  background: #1a1410;
+}
+
+.keep-level[data-level="1"] i:nth-child(-n + 1),
+.keep-level[data-level="2"] i:nth-child(-n + 2),
+.keep-level[data-level="3"] i:nth-child(-n + 3),
+.keep-level[data-level="4"] i {
+  border-color: #ffd28a;
+  background: var(--accent);
+  box-shadow: 0 0 5px rgba(255, 179, 71, 0.8);
+}
+
+.keep-arm .keep-level {
+  margin-top: 1px;
+}
+
+.keep-shop-damage {
+  font-size: 11px;
+  color: rgba(243, 239, 228, 0.78);
+}
+
+.keep-shop-price {
+  font: 11px var(--mono);
+  color: var(--accent-text);
+  text-align: right;
+}
+
+.keep-shop-list button {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: linear-gradient(#e2a04a, var(--accent));
+  box-shadow: 0 3px 0 var(--nail);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.keep-shop-list button:disabled {
+  background: var(--stone);
+  color: rgba(243, 239, 228, 0.62);
+  cursor: default;
+}
+
+.keep-shop-list button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+@media (max-width: 380px) {
+  .keep-shop-list li {
+    grid-template-columns: 56px 1fr;
+    padding: 6px 0;
+  }
+  .keep-shop-price { text-align: left; }
+}
+
+.keep-shop-list .keep-arm-picture {
+  display: block;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  margin: 4px 0;
+  border: 2px solid var(--stone-dk);
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 45%, var(--stone-lt), var(--stone) 70%);
+}
+
+/* The Keep's conversations (Eryk's quest) and its quest log, on the shop's frame. */
+.keep-talk,
+.keep-quests {
+  width: min(460px, calc(100vw - 24px));
+  padding: 12px;
+}
+
+.keep-talk-line {
+  margin: 10px 0;
+  padding: 12px 14px;
+  min-height: 3.6em;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(243, 239, 228, 0.88);
+}
+
+.keep-talk-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.keep-talk-actions button {
+  min-width: 96px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.keep-talk-actions button:hover {
+  background: var(--stone-lt);
+}
+
+.keep-talk-actions button[data-main] {
+  background: linear-gradient(#e2a04a, var(--accent));
+  box-shadow: 0 3px 0 var(--nail);
+  color: var(--ink);
+}
+
+.keep-talk-actions button:focus-visible,
+.keep-quests-open:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.keep-quests-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 2px 12px;
+}
+
+.keep-quests-list li {
+  padding: 10px 0;
+}
+
+.keep-quests-list li + li {
+  border-top: 1px solid rgba(243, 239, 228, 0.07);
+}
+
+.keep-quest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.keep-quest-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(243, 239, 228, 0.88);
+}
+
+.keep-quest-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.keep-quest-chip[data-done="true"] {
+  background: #4f8a3a;
+  color: var(--paper);
+}
+
+.keep-quest-text {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(243, 239, 228, 0.78);
+}
+
+.keep-quest-none {
+  font-size: 11px;
+  color: rgba(243, 239, 228, 0.62);
+}
+
+/* The Quests button beside the Keep's health and bananas, a dot on it while a quest is under way. */
+.keep-quests-open {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  font: 700 12px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.keep-quests-open svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+
+.keep-quests-open[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--wood-edge);
+}
+
+/* On a wide screen the Keep's boat hull and helm stand at the foot of the bottom stack, under its toasts. */
+@media (min-width: 721px) {
+  .bottom-hud>.keep-status {
+    position: static;
+    transform: none;
+    order: 9;
+  }
+}
+
+/* While a visitor mans one of the Keep's cannons: the way off it. */
+.keep-cannon-leave {
+  position: absolute;
+  right: calc(16px + var(--safe-right, 0px));
+  bottom: calc(96px + var(--safe-bottom, 0px));
+  min-height: 44px;
+  padding: 0 16px;
+  background: var(--stone);
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  box-shadow: 0 3px 0 var(--nail);
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  z-index: 6;
+}
+
+.keep-cannon-leave[hidden] {
+  display: none;
+}
+
+.keep-cannon-leave:hover {
+  background: var(--stone-lt);
+}
+
+.keep-cannon-leave:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* The Byzantine Keep's left column, one under another: the weapon selector (a ship's four at her helm), Quests, the
+   health and the bananas. */
+.keep-side {
+  position: absolute;
+  left: calc(12px + var(--safe-left, 0px));
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 84px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.keep-side[hidden] {
+  display: none;
+}
+
+.keep-side > * {
+  pointer-events: auto;
+}
+
+/* The weapon selector: the weapon in hand, which a press opens into the weapons owned on an arc beside it (the
+   position of each from script, `--fx`, `--fy`, its delay `--fd`); a press on one takes it and folds the arc. */
+.keep-arms {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.keep-arms[hidden] {
+  display: none;
+}
+
+.keep-arm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 84px;
+  padding: 4px 4px 5px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+
+/* The picture on stone, so the planks' seams never cut across it. */
+.keep-arm .keep-arm-picture {
+  display: block;
+  box-sizing: border-box;
+  width: 70px;
+  height: 70px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 45%, var(--stone-lt), var(--stone) 70%);
+}
+
+/* At a ship's helm the weapons give way to the ship's own four: each lit while it works, dimmed under a count of
+   seconds while it cannot be used again. */
+.keep-arms[data-helm="true"] {
+  display: none;
+}
+
+.keep-ship-act {
+  position: relative;
+  font-family: inherit;
+}
+
+.keep-ship-act .keep-arm-picture svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.keep-ship-act b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 22px;
+  font: 700 22px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+
+
+.keep-ship-act[data-state="on"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-text), 0 0 16px rgba(247, 147, 26, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
+  color: var(--accent-text);
+}
+
+@media (pointer: coarse) {
+  .keep-ship-act b { top: 12px; font-size: 16px; }
+}
+
+.keep-arms-open {
+  position: relative;
+}
+
+.keep-arms-open::after {
+  content: "";
+  position: absolute;
+  right: -9px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 7px 0 7px 8px;
+  border-color: transparent transparent transparent var(--wood-edge);
+  transform: translateY(-50%);
+  transition: transform 0.18s ease;
+}
+
+.keep-arms-open[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.keep-arms-open[aria-expanded="true"]::after {
+  border-left-color: var(--accent);
+  transform: translateY(-50%) scaleX(-1);
+}
+
+.keep-arms-fan {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  z-index: 2;
+}
+
+.keep-arm.keep-arm-choice {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 84px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0.3);
+  transition: transform 0.24s cubic-bezier(0.2, 1.35, 0.4, 1) var(--fd, 0ms), opacity 0.16s ease var(--fd, 0ms);
+}
+
+.keep-arms-fan[data-open="true"] .keep-arm-choice {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(calc(-50% + var(--fx, 0px)), calc(-50% + var(--fy, 0px))) scale(1);
+}
+
+/* The arc's icons are the column's size, the health's. */
+.keep-arm.keep-arm-choice .keep-arm-picture {
+  width: 70px;
+  height: 70px;
+}
+
+.keep-arm.keep-arm-choice:hover {
+  border-color: var(--accent);
+  filter: brightness(1.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-arm.keep-arm-choice { transition: opacity 0.12s linear; }
+  .keep-arms-open::after { transition: none; }
+}
+
+/* A weapon's key, as on a hotbar: a small number in the button's corner. */
+.keep-arm {
+  position: relative;
+}
+
+.keep-arm-key {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(10, 8, 6, 0.75);
+  color: var(--paper);
+  font: 700 10px/14px var(--mono);
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .keep-arm-key { display: none; }
+}
+
+.keep-arm[data-active="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-text), 0 0 16px rgba(247, 147, 26, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
+  color: var(--accent-text);
+}
+
+.keep-arm:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .keep-side { top: calc(150px + var(--safe-top, 0px)); transform: none; width: 56px; gap: 6px; }
+  .keep-arm { width: 56px; }
+  .keep-arm .keep-arm-picture { width: 40px; height: 40px; }
+  .keep-arm.keep-arm-choice { width: 56px; }
+  .keep-arm.keep-arm-choice .keep-arm-picture { width: 40px; height: 40px; }
+  .keep-level i { width: 7px; height: 7px; }
+  .keep-life { width: 52px; height: 52px; }
+}
+
+/* The Keep's health: a circle filled like a pie as far as the hit points go (`--hp`, 0 to 1), the count in it, a
+   brighter red when nearly gone. */
+@property --hp {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+.keep-life {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 64px;
+  height: 64px;
+  border: 3px solid var(--wood-edge);
+  border-radius: 50%;
+  background: conic-gradient(#d8432f calc(var(--hp) * 360deg), rgba(0, 0, 0, 0.55) 0);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35), inset 0 0 0 3px rgba(0, 0, 0, 0.22);
+  transition: --hp 0.3s ease-out;
+}
+
+.keep-life[data-low="true"] {
+  background: conic-gradient(#ff4a30 calc(var(--hp) * 360deg), rgba(0, 0, 0, 0.55) 0);
+}
+
+.keep-life b {
+  font: 700 15px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85), 0 0 6px rgba(0, 0, 0, 0.85);
+}
+
+.keep-life[data-hit] {
+  animation: keep-health-hit 0.35s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-life { transition: none; }
+  .keep-life[data-hit] { animation: none; }
+}
+
+.keep-side .keep-quests-open,
+.keep-side .keep-bananas {
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+/* The icons from the land's art (keep-icon-data.js): each carries its own round stone frame, so it stands on the
+   card as it is, with no stone square under it. */
+.keep-arm-picture.keep-arm-icon {
+  position: relative;
+  display: block;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  overflow: visible;
+}
+
+/* The picture itself is laid in its box by scene-keep.js `fitIcon`, its frame the heart's size. */
+.keep-arm-icon img,
+.keep-side-face .keep-side-icon {
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+.keep-weapon-reveal-picture .keep-arm-icon {
+  width: 120px;
+  height: 120px;
+}
+
+/* Health, Quests and Bananas as cards like the weapon's: the icon, its name under it, the count over the icon. */
+.keep-side .keep-life,
+.keep-side .keep-quests-open,
+.keep-side .keep-bananas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 84px;
+  height: auto;
+  padding: 4px 4px 5px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+  font: 700 10px var(--mono);
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-side-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 70px;
+  height: 70px;
+}
+
+.keep-side-icon {
+  width: 100%;
+  height: 100%;
+}
+
+.keep-side-face b {
+  position: absolute;
+  font: 700 15px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.9);
+}
+
+/* The bananas' count low on the icon, on a dark chip so it reads over the banana. */
+.keep-bananas .keep-side-face b {
+  bottom: 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+}
+
+/* The health lost darkens the heart's disc from twelve o'clock round, as the pie did. */
+.keep-life .keep-side-face::after {
+  content: "";
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  background: conic-gradient(transparent calc(var(--hp) * 360deg), rgba(0, 0, 0, 0.68) 0);
+  pointer-events: none;
+}
+
+.keep-life[data-low="true"] .keep-side-icon {
+  animation: keep-life-low 1.1s ease-in-out infinite;
+}
+
+@keyframes keep-life-low {
+  50% { filter: drop-shadow(0 0 8px rgba(255, 60, 30, 0.9)); }
+}
+
+.keep-side-name {
+  display: block;
+}
+
+/* The left column with no wood behind it: the icons stand on the view, their names shadowed to read over it. */
+#keep-arms .keep-arm,
+#keep-ship .keep-arm,
+.keep-side .keep-life,
+.keep-side .keep-quests-open,
+.keep-side .keep-bananas {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  text-shadow: 0 1px 0 #000, 0 0 4px #000, 0 0 8px rgba(0, 0, 0, 0.9);
+}
+
+#keep-arms .keep-arm[data-active="true"],
+#keep-arms .keep-arm.keep-arm-choice:hover {
+  border-color: transparent;
+  box-shadow: none;
+  filter: none;
+}
+
+#keep-arms .keep-arm:focus-visible {
+  outline: none;
+}
+
+/* The weapon in hand, and the one picked out while cycling through the wheel (focus) or under the pointer: an orange
+   glow under its icon's circle. */
+#keep-arms .keep-arm .keep-arm-picture.keep-arm-icon {
+  border-radius: 50%;
+  transition: background 0.12s ease, filter 0.12s ease;
+}
+
+#keep-arms .keep-arm:is([data-active="true"], :focus-visible, .keep-arm-choice:hover) .keep-arm-picture {
+  background: radial-gradient(circle, rgba(255, 140, 40, 0.95) 0 38%, rgba(255, 110, 20, 0.55) 52%, rgba(255, 90, 10, 0) 70%);
+  filter: drop-shadow(0 0 6px rgba(255, 130, 30, 0.95)) drop-shadow(0 0 14px rgba(255, 100, 20, 0.7));
+}
+
+#keep-arms .keep-arm:is([data-active="true"], :focus-visible) {
+  color: var(--accent-text);
+}
+
+.keep-side > .keep-life[hidden],
+.keep-side > .keep-bananas[hidden] {
+  display: none;
+}
+
+/* At a helm the ship's four glow the same way while one works, its count over its icon while it cannot be used. */
+#keep-ship .keep-ship-act[data-state="on"] {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+#keep-ship .keep-ship-act[data-state="on"] .keep-arm-picture {
+  background: radial-gradient(circle, rgba(255, 140, 40, 0.95) 0 38%, rgba(255, 110, 20, 0.55) 52%, rgba(255, 90, 10, 0) 70%);
+  filter: drop-shadow(0 0 6px rgba(255, 130, 30, 0.95)) drop-shadow(0 0 14px rgba(255, 100, 20, 0.7));
+}
+
+/* Over each of the four's circle, a pie of the time left, closing round to twelve o'clock: an orange tint while it works,
+   dark while it cannot be used again. */
+#keep-ship .keep-ship-act .keep-arm-picture {
+  position: relative;
+}
+
+.keep-ship-pie {
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  pointer-events: none;
+  display: none;
+}
+
+.keep-ship-act:is([data-state="on"], [data-state="wait"]) .keep-ship-pie {
+  display: block;
+}
+
+.keep-ship-act[data-state="on"] .keep-ship-pie {
+  background: conic-gradient(rgba(255, 130, 20, 0.55) calc(var(--left, 0) * 360deg), transparent 0);
+}
+
+.keep-ship-act[data-state="wait"] .keep-ship-pie {
+  background: conic-gradient(rgba(0, 0, 0, 0.62) calc(var(--left, 0) * 360deg), transparent 0);
+}
+
+#keep-ship .keep-ship-act b {
+  z-index: 1;
+  text-shadow: 0 2px 0 #000, 0 0 6px #000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #keep-arms .keep-arm .keep-arm-picture.keep-arm-icon { transition: none; }
+}
+
+@media (pointer: coarse) {
+  .keep-side .keep-life,
+  .keep-side .keep-quests-open,
+  .keep-side .keep-bananas { width: 56px; }
+  .keep-side-face { width: 40px; height: 40px; }
+  .keep-side-face b { font-size: 12px; }
+  .keep-bananas .keep-side-face b { font-size: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-life[data-low="true"] .keep-side-icon { animation: none; }
+}
+
+/* The Byzantine Keep's boat hull and helm at the foot of the screen, and the plank its bananas and boat hull share. */
+.keep-status {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + var(--safe-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.keep-status[hidden] {
+  display: none;
+}
+
+.keep-health,
+.keep-bananas {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.keep-bananas {
+  gap: 6px;
+  min-width: 44px;
+  font: 700 12px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* A banana landing in the stash: its icon swells a little and back, quickly. */
+.keep-bananas .keep-side-face[data-pulse] {
+  animation: keep-bananas-pulse 0.18s ease-out;
+}
+
+@keyframes keep-bananas-pulse {
+  0% { transform: scale(1); filter: none; }
+  40% { transform: scale(1.14); filter: brightness(1.35); }
+  100% { transform: scale(1); filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-bananas .keep-side-face[data-pulse] { animation: none; }
+}
+
+.keep-bananas svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* The island being come to, named in white under the header at the top left: sliding in, holding, fading out. */
+.keep-area {
+  position: fixed;
+  top: calc(76px + var(--safe-top, 0px));
+  left: calc(16px + var(--safe-left, 0px));
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(22px, 3.2vw, 34px);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.75), 0 0 16px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 55;
+  opacity: 0;
+}
+
+.keep-area[hidden] {
+  display: none;
+}
+
+/* On a phone the header runs to two rows: the name stands under both. */
+@media (max-width: 720px) {
+  .keep-area { top: calc(132px + var(--safe-top, 0px)); }
+}
+
+.keep-area[data-show] {
+  animation: keep-area 4.2s ease-out forwards;
+}
+
+@keyframes keep-area {
+  0% { opacity: 0; transform: translateX(-24px); }
+  15% { opacity: 1; transform: translateX(0); }
+  70% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-area[data-show] { animation: keep-area-calm 4.2s linear forwards; }
+  @keyframes keep-area-calm {
+    0%, 100% { opacity: 0; }
+    10%, 70% { opacity: 1; }
+  }
+}
+
+.keep-quests-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.keep-quests-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--accent-text);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-quests-reset {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.keep-quests-reset:hover {
+  background: var(--stone-lt);
+}
+
+.keep-quests-reset:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* A weapon newly gained: "New weapon", its picture, name, damage and line in the middle of the view over a soft dark
+   glow, swelling in, holding and fading away. */
+.keep-weapon-reveal {
+  position: fixed;
+  left: 50%;
+  top: 42%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(92vw, 560px);
+  padding: 28px 24px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  background: radial-gradient(ellipse at center, rgba(8, 6, 4, 0.78) 30%, rgba(8, 6, 4, 0.5) 60%, transparent 75%);
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0;
+}
+
+.keep-weapon-reveal[hidden] {
+  display: none;
+}
+
+.keep-weapon-reveal[data-show] {
+  animation: keep-weapon-reveal 4.6s ease-out forwards;
+}
+
+.keep-weapon-reveal-kicker {
+  font-size: clamp(13px, 2vw, 17px);
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7);
+}
+
+.keep-weapon-reveal-picture canvas {
+  display: block;
+  box-sizing: border-box;
+  width: 120px;
+  height: 120px;
+  border: 3px solid var(--wood-edge);
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 45%, var(--stone-lt), var(--stone) 70%);
+  box-shadow: 0 0 30px rgba(255, 140, 30, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+
+.keep-weapon-reveal-name {
+  font-size: clamp(30px, 6vw, 56px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  color: #ffb347;
+  text-shadow: 0 4px 0 #6a3410, 0 0 24px rgba(255, 140, 30, 0.7);
+}
+
+.keep-weapon-reveal-damage {
+  font: 700 12px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+}
+
+.keep-weapon-reveal-about {
+  margin: 2px 0 0;
+  max-width: 420px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(243, 239, 228, 0.9);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 0 10px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes keep-weapon-reveal {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+  20% { transform: translate(-50%, -50%) scale(1); }
+  82% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -54%) scale(1.02); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-weapon-reveal[data-show] { animation: keep-weapon-reveal-calm 4.6s linear forwards; }
+  @keyframes keep-weapon-reveal-calm {
+    0%, 100% { opacity: 0; transform: translate(-50%, -50%); }
+    8%, 85% { opacity: 1; transform: translate(-50%, -50%); }
+  }
+}
+
+/* A quest taken on: its name large across the middle of the view, swelling in, holding and rising away. */
+.keep-quest-banner {
+  position: fixed;
+  left: 50%;
+  top: 34%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(92vw, 900px);
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0;
+}
+
+.keep-quest-banner[hidden] {
+  display: none;
+}
+
+.keep-quest-banner[data-show] {
+  animation: keep-quest-banner 3.6s ease-out forwards;
+}
+
+.keep-quest-banner-kicker {
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(14px, 2.2vw, 20px);
+  font-weight: 400;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7), 0 0 18px rgba(0, 0, 0, 0.6);
+}
+
+.keep-quest-banner-name {
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(34px, 7vw, 76px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  color: #ffb347;
+  text-shadow: 0 4px 0 #6a3410, 0 0 28px rgba(255, 140, 30, 0.75), 0 0 60px rgba(0, 0, 0, 0.7);
+  overflow-wrap: anywhere;
+}
+
+@keyframes keep-quest-banner {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.55); }
+  14% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  22% { transform: translate(-50%, -50%) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-quest-banner[data-show] { animation: keep-quest-banner-calm 3.6s linear forwards; }
+  @keyframes keep-quest-banner-calm {
+    0%, 100% { opacity: 0; transform: translate(-50%, -50%); }
+    10%, 85% { opacity: 1; transform: translate(-50%, -50%); }
+  }
+}
+
+/* A blow taken there: the view's edges flash red. */
+.keep-hurt {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse at center, rgba(200, 20, 10, 0.12) 35%, rgba(200, 20, 10, 0.62) 100%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.keep-hurt[hidden] {
+  display: none;
+}
+
+.keep-hurt[data-hit] {
+  animation: keep-hurt 0.45s ease-out;
+}
+
+@keyframes keep-hurt {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.keep-health i {
+  width: 16px;
+  height: 14px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 3px;
+  background: #d8432f;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28);
+}
+
+.keep-helm {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.keep-helm[hidden] {
+  display: none;
+}
+
+.keep-helm-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 78px;
+  min-height: 44px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--paper);
+  background: var(--stone);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.keep-helm-side[data-on="true"] {
+  background: linear-gradient(#e2a04a, var(--accent));
+  color: var(--ink);
+}
+
+.keep-helm-side b {
+  display: flex;
+  gap: 3px;
+}
+
+.keep-helm-side i {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 50%;
+  background: #f3efe4;
+}
+
+.keep-helm-side i[data-on="false"] {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.keep-helm-side:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.keep-boat[hidden] {
+  display: none;
+}
+
+.keep-boat i[hidden] {
+  display: none;
+}
+
+.keep-boat svg {
+  width: 22px;
+  height: 14px;
+}
+
+.keep-boat i {
+  background: #c98a3c;
+}
+
+.keep-health i[data-on="false"] {
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: none;
+}
+
+.keep-health[data-hit] {
+  animation: keep-health-hit 0.35s ease-out;
+}
+
+@keyframes keep-health-hit {
+  0% { transform: scale(1.18); filter: brightness(1.8); }
+  100% { transform: scale(1); filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-health[data-hit] { animation: none; }
+}
+
+@media (pointer: coarse) {
+  .keep-status { bottom: auto; top: calc(96px + var(--safe-top, 0px)); }
+  .keep-health i { width: 12px; height: 11px; }
+}
+
 .ghost-spectate {
   position: absolute;
   left: 50%;
@@ -8203,16 +9661,16 @@ body[data-active-scene="timechain"] .weapon-reticle > span {
 }
 
 /* DSB keeps controls in the existing page and its world in a separate scene. */
-.dsb-island-icon, .ember-den-icon { display: none; }
+.dsb-island-icon, .emberden-icon { display: none; }
 body[data-active-scene="dsb"] .dsb-island-icon,
-body[data-active-scene="poker"] .ember-den-icon {
+body[data-active-scene="poker"] .emberden-icon {
   display: block;
   width: 56px;
   height: 44px;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
 }
 body[data-active-scene="poker"] #freeroam-icon { display: none; }
-body[data-active-scene="poker"] .ember-den-icon {
+body[data-active-scene="poker"] .emberden-icon {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -9266,9 +10724,11 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
 }
 
 /* While a game's title card is up its board and panels wait behind it, and come back when it closes. */
+body[data-lounge-exterior] #overlay,
+body[data-lounge-exterior] .poker-return,
 .race:has(> [data-intro]:not([hidden])) .garage,
 .race:has(> [data-intro]:not([hidden])) .panel-edge,
-#poker:has(> [data-intro]:not([hidden])) .poker-panel,
+#poker:has(> [data-intro]:not([hidden])) .poker-return,
 #poker:has(> [data-intro]:not([hidden])) .poker-focus {
   visibility: hidden;
 }
@@ -9321,13 +10781,6 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
   image-rendering: pixelated;
   filter: drop-shadow(0 0 12px rgba(247, 147, 26, 0.7));
   animation: game-coin 2.6s ease-in-out infinite;
-}
-
-#poker-intro-banana {
-  width: 54px;
-  height: 54px;
-  transform-box: view-box;
-  transform-origin: center;
 }
 
 .game-intro-goal {
@@ -9407,17 +10860,6 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
   line-height: 1.3;
 }
 
-/* Ember Den's rule tiles contain text only, with no leading icon column. */
-[data-intro="poker"] .game-rules li {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: 3px;
-  align-content: start;
-}
-
-[data-intro="poker"] .game-rules b {
-  white-space: normal;
-}
-
 .game-intro .actions {
   justify-content: center;
 }
@@ -9471,13 +10913,6 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
 @media (max-width: 520px) {
   .game-rules {
     grid-template-columns: 1fr;
-  }
-
-  /* In one column Ember Den's headings sit beside their lines, so the card clears the touch controls. */
-  [data-intro="poker"] .game-rules li {
-    grid-template-columns: max-content minmax(0, 1fr);
-    column-gap: 8px;
-    align-items: baseline;
   }
 
   .game-intro .game-intro-title {
@@ -10950,9 +12385,24 @@ body[data-raid-mirror] #overlay {
   --pk-halo: #45654f; --pk-rail: #d3c5a5; --pk-feltLight: #3b7963; --pk-feltDark: #164332; --pk-felt: #317459;
   --pk-line: #dfbe7766; --pk-soft: #dfbe7722; --pk-glow: #dfbe7755;
   --pk-surfaceSoft: #243e33aa; --pk-haloSoft: #45654f77; --pk-haloGlass: #45654ff2; --pk-deepGlass: #142820f7;
+  --pk-haloVeil: #45654f8c; --pk-deepVeil: #142820d9;
   pointer-events: none; color: var(--pk-text);
 }
-#poker .poker-panel, #poker .panel-edge, #poker .game-intro, #poker .poker-focus { pointer-events: auto; }
+#poker .poker-return, #poker .poker-focus { pointer-events: auto; }
+/* Ask Ooga To Move: the line on a computer opponent's seat card, and the bar while the visitor's Ooga carries a guest
+   overhead (what the aim says, the keys, Throw and Put down), low in the middle of the floor view, clear of the sticks. */
+.poker-ask { display: block; margin-top: 5px; padding: 3px 4px; font-size: 9px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; color: var(--pk-ink); background: var(--pk-accent); border-radius: 6px; overflow-wrap: anywhere; }
+#poker .poker-seat.npc .poker-seat-button:not(:disabled) { cursor: pointer; }
+#poker .poker-seat.npc .poker-seat-button:not(:disabled):hover .poker-ask { background: var(--pk-bright); color: var(--pk-ink); }
+#poker .poker-carry { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); transform: translateX(-50%); z-index: 6; width: min(360px, calc(100vw - 32px)); box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--pk-line); border-radius: 12px; background: var(--pk-deepGlass); box-shadow: 0 8px 22px #0007; pointer-events: auto; text-align: center; }
+@media (pointer: coarse) { .poker-open-key { display: none; } }
+.poker-carry-hint { margin: 0; font-size: 14px; font-weight: 750; color: var(--pk-bright); }
+.poker-carry-keys { margin: 4px 0 8px; font-size: 9.5px; color: var(--pk-muted); }
+.poker-carry-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (pointer: coarse) { #poker .poker-carry { bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); } }
+/* The lounge playlist's "now playing" line: a small pill under the header for a few seconds; a tap opens the credits. */
+#poker .poker-now { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 6; max-width: calc(100vw - 32px); min-height: 36px; padding: 5px 14px; font-size: 11px; color: var(--pk-bright); background: var(--pk-deepGlass); border: 1px solid var(--pk-line); border-radius: 16px; pointer-events: auto; overflow-wrap: anywhere; animation: poker-now-in 0.4s ease-out both; }
+@keyframes poker-now-in { from { opacity: 0; translate: 0 -6px; } }
 #poker [hidden] { display: none !important; }
 #poker button { color: var(--pk-text); background: var(--pk-surface); border: 1px solid var(--pk-line); font-family: inherit; min-height: 44px; white-space: normal; border-radius: 9px; box-shadow: none; }
 #poker button:focus-visible, #poker input:focus-visible, #poker summary:focus-visible, #poker select:focus-visible { outline: 3px solid var(--pk-bright); outline-offset: 3px; }
@@ -10960,49 +12410,20 @@ body[data-raid-mirror] #overlay {
 #poker button:not(:disabled):hover { border-color: var(--pk-bright); }
 #poker .poker-primary { background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); color: var(--pk-ink); border-color: var(--pk-bright); font-weight: 750; }
 .poker-kicker { color: var(--pk-accent); letter-spacing: 0.17em; font-size: 9px; line-height: 1.5; }
-.poker-panel { position: absolute; right: 18px; top: 82px; width: min(380px, calc(100vw - 28px)); max-height: calc(100dvh - 104px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 22px; border: 1px solid var(--pk-line); border-radius: 18px; background: linear-gradient(145deg, var(--pk-haloGlass), var(--pk-deepGlass) 60%); box-shadow: 0 18px 70px #0005, inset 0 3px 0 var(--pk-accent); z-index: 20; scrollbar-width: thin; }
-.poker-panel .panel-head { padding: 0 0 14px; background: none; border-bottom: 1px solid var(--pk-line); align-items: center; }
-.poker-panel .panel-head .poker-kicker { margin: 0 0 3px; font-size: 8px; }
-.poker-panel h3 { font: 500 25px Georgia, serif; color: var(--pk-bright); }
-.poker-panel p { font-size: 12px; line-height: 1.6; margin: 10px 0; }
-.poker-panel .poker-welcome { font: 400 35px/1.08 Georgia, serif; letter-spacing: -0.025em; margin: 22px 0 12px; }
-.poker-welcome em { color: var(--pk-bright); font-weight: 400; }
-.poker-panel .poker-tagline { color: var(--pk-muted); font-size: 12px; margin-bottom: 20px; }
 .poker-mode-picker { display: grid; gap: 8px; }
 #poker .poker-mode-picker button { padding: 13px 14px; text-align: left; }
 .poker-mode-picker span { display: block; font-size: 15px; font-weight: 700; }
 .poker-mode-picker small { display: block; font-size: 11px; margin-top: 5px; font-weight: 400; }
-.poker-panel .poker-mode-note { color: var(--pk-muted); font-size: 11px; margin: 10px 0 22px; }
-#poker .poker-return { width: 100%; padding: 12px; margin: 0 0 18px; border-color: var(--pk-accent); text-align: left; background: var(--pk-soft); }
+.poker-mode-note { color: var(--pk-muted); font-size: 11px; margin: 10px 0 22px; }
+#poker .poker-return { position: absolute; right: max(12px,var(--safe-right)); top: calc(76px + var(--safe-top)); padding: 8px 12px; border-color: var(--pk-accent); text-align: left; background: var(--pk-soft); }
 .poker-return span, .poker-return small { display: block; }
 .poker-return span { font-size: 13px; font-weight: 700; }
 .poker-return small { margin-top: 4px; color: var(--pk-muted); font-size: 11px; }
 #poker[data-your-turn="true"] .poker-return { box-shadow: inset 4px 0 0 var(--pk-bright); }
-.poker-lobby-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
-.poker-lobby-head h4 { font-size: 15px; font-weight: 600; margin: 0; }
-.poker-lobby-head > span { font-size: 10px; color: var(--pk-muted); }
-.poker-filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 10px; }
-#poker .poker-filters button { min-height: 38px; padding: 6px 4px; font-size: 11px; background: transparent; border-color: transparent; }
-#poker .poker-filters button[aria-pressed="true"] { background: var(--pk-soft); border-color: var(--pk-line); color: var(--pk-bright); }
-.poker-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-#poker .poker-table-row { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 5px 3px; text-align: left; padding: 12px; background: var(--pk-deep); border: 1px solid var(--pk-line); color: var(--pk-text); }
-.poker-table-row strong { font: 500 21px Georgia, serif; }
-.poker-table-row > span { align-self: center; font-size: 10px; color: var(--pk-muted); }
-.poker-table-row small { grid-column: 1 / -1; font-size: 10px; color: var(--pk-muted); min-height: 14px; }
-.poker-seat-dots { display: flex; grid-column: 1 / -1; gap: 4px; padding-top: 3px; }
-.poker-seat-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--pk-soft); border: 1px solid var(--pk-line); }
-.poker-seat-dots i.occupied { background: var(--pk-accent); border-color: var(--pk-accent); }
-#poker .poker-table-row.selected { border-color: var(--pk-bright); box-shadow: inset 0 2px 0 var(--pk-accent); }
-#poker .poker-table-row.your-table::after { content: "YOUR SEAT"; position: absolute; bottom: 9px; right: 10px; color: var(--pk-bright); font-size: 7px; letter-spacing: 0.07em; }
-.poker-table-row.your-table .poker-seat-dots { visibility: hidden; }
 .poker-lobby-options { margin-top: 16px; padding-top: 6px; border-top: 1px solid var(--pk-line); font-size: 11px; color: var(--pk-muted); }
 #poker summary { cursor: pointer; min-height: 44px; align-content: center; }
 .poker-nickname { display: grid; gap: 5px; }
 .poker-nickname input { min-height: 40px; box-sizing: border-box; width: 100%; border: 1px solid var(--pk-line); border-radius: 7px; padding: 8px; background: var(--pk-deep); color: var(--pk-text); font: inherit; }
-.poker-panel > .poker-exit { width: 100%; margin-top: 10px; font-size: 12px; }
-.poker-help, .poker-empty-list { color: var(--pk-muted); }
-#poker .panel-edge { right: 0; top: 115px; }
-#poker-panel[data-folded="true"] { transform: translateX(calc(100% + 24px)); }
 .poker-focus { position: absolute; inset: 72px 14px 12px; max-width: 1380px; margin-inline: auto; padding: 20px 24px; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--pk-line); border-radius: 20px; background: radial-gradient(ellipse at 50% 38%, var(--pk-haloVeil), var(--pk-deepVeil) 78%); box-shadow: 0 18px 80px #0008, inset 0 3px 0 var(--pk-accent); z-index: 21; scrollbar-width: thin; }
 /* The room shows dimly through the panel's veil, so every block of text on it stands on a solid surface of its own. */
 .poker-table-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 13px; background: var(--pk-deepGlass); }
@@ -11022,36 +12443,52 @@ body[data-raid-mirror] #overlay {
 .poker-emote-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 290px; padding: 8px; box-sizing: border-box; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); box-shadow: 0 12px 34px #0009; }
 #poker .poker-emote-menu button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 9px; font-size: 11px; text-align: left; background: var(--pk-surface); }
 .poker-emote-glyph { font-size: 20px; line-height: 1; }
-.poker-table-switch { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--pk-muted); }
-.poker-status-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); padding: 10px 12px; margin-top: 16px; min-height: 20px; color: var(--pk-muted); font-size: 11px; }
+/* The status strip is one row of fixed places at a fixed height (the row never grows round its words: a connection
+   line too long for its place scrolls there), so nothing coming, going or growing in it moves what is under it: the chair view's button, the connection line (which may wrap to two lines), Reconnect, the phone's Emote
+   button, then the timer last, at the right edge, sized for its longest text and kept in place while it has none. */
+.poker-status-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto var(--pk-timer, 14em); grid-template-rows: minmax(0, 1fr); align-items: center; gap: 0 12px; height: 44px; box-sizing: border-box; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); padding: 10px 12px; margin-top: 16px; color: var(--pk-muted); font-size: 11px; }
+/* All in the one row: Reconnect and Emote come after the timer in the markup but stand before it, and auto-placement
+   would start a second row for them. */
+.poker-status-strip > * { grid-row: 1; }
+.poker-status-strip [data-poker="chair-view"] { grid-column: 1; }
+.poker-status-strip .poker-connection { grid-column: 2; max-height: 100%; overflow-y: auto; overflow-wrap: anywhere; line-height: 1.25; }
+.poker-status-strip [data-poker="reconnect"] { grid-column: 3; }
+.poker-status-strip .poker-emote-button { grid-column: 4; }
 .poker-connection::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--pk-accent); margin-right: 7px; }
 #poker[data-connection="failed"] .poker-connection::before, #poker[data-connection="reconnecting"] .poker-connection::before { background: #f1b17c; }
-.poker-status-strip .poker-timer { margin-left: auto; font-variant-numeric: tabular-nums; }
+.poker-status-strip .poker-timer { grid-column: 5; display: flex; align-items: center; justify-content: flex-end; min-height: 2.5em; text-align: right; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.poker-timer.idle { visibility: hidden; }
 #poker .poker-status-strip button { min-height: 32px; padding: 4px 9px; font-size: 11px; }
 .poker-timer.urgent { color: #ffd6a3; font-weight: 700; }
 .poker-table-layout { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 24px; }
 .poker-play { min-width: 0; }
-.poker-arena { position: relative; height: clamp(350px, 43vh, 470px); width: 100%; margin: 32px auto 36px; isolation: isolate; }
-.poker-felt { position: absolute; inset: 25px 7%; border: 16px solid var(--pk-rail); border-radius: 49%; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--pk-bright) 5%, transparent) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, color-mix(in srgb, var(--pk-bright) 5%, transparent) 0 1px, transparent 1px 4px), radial-gradient(ellipse at 50% 25%, var(--pk-feltLight), var(--pk-felt) 70%, var(--pk-feltDark)); box-shadow: 0 0 0 2px var(--pk-deep), 0 0 0 5px var(--pk-accent), 0 20px 32px #0005, inset 0 0 0 2px var(--pk-accent), inset 0 0 32px #0004; }
-.poker-felt::before { content: ""; position: absolute; inset: -9px; border: 1px dashed color-mix(in srgb, var(--pk-bright) 35%, transparent); border-radius: 49%; pointer-events: none; }
-.poker-felt::after { content: ""; position: absolute; inset: 15px; border: 1px solid var(--pk-line); border-radius: 50%; }
-.poker-center { position: absolute; left: 23%; right: 23%; top: 17%; bottom: 17%; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; z-index: 1; }
-.poker-dealer { --bust: 40px; --face: 48px; position: relative; display: flex; align-items: center; gap: 7px; color: var(--pk-bright); font-size: 8px; letter-spacing: 0.15em; }
+.poker-arena { position: relative; height: clamp(350px, 43vh, 470px); width: 100%; margin: 58px auto 60px; isolation: isolate; }
+/* The felt's middle, in three rows: the two outer rows always share what the board leaves, so the board sits on the
+   table's centre line whatever the pot or the street says, the pot and its chips just above it, the street and the hand's
+   result under it. */
+.poker-center { position: absolute; left: 23%; right: 23%; top: 17%; bottom: 17%; display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr); justify-items: center; pointer-events: none; z-index: 1; }
+.poker-pot-area { align-self: end; display: flex; flex-direction: column; align-items: center; }
+.poker-felt-foot { align-self: start; justify-self: stretch; display: flex; flex-direction: column; align-items: center; }
+/* The dealer stands above the table at the far rail, between the two far seats, its bust a few pixels behind the rail;
+   the bust is the arena's middle, and the label hangs to its right where there is room for it. */
+.poker-dealer { --bust: 40px; --face: 48px; position: absolute; left: 50%; bottom: calc(100% - 8px); z-index: 1; margin-left: calc(var(--bust) / -2); display: flex; align-items: center; gap: 7px; color: var(--pk-bright); font-size: 8px; letter-spacing: 0.15em; }
+.poker-dealer span { width: min-content; line-height: 1.25; }
+@media (max-width: 1180px) { .poker-dealer span { display: none; } }
 .poker-dealer svg { width: var(--bust); height: var(--bust); filter: drop-shadow(0 3px 3px #08251c66); }
 /* The room's own gorilla's face, out of the flow so the centre keeps its height: centred over the bust, its chin on the
    collar (the SVG's neck line, 39% up from its foot). */
 .poker-dealer-face { position: absolute; left: calc(var(--bust) / 2 - var(--face) / 2); bottom: calc(var(--bust) * 0.39); width: var(--face); height: var(--face); filter: drop-shadow(0 3px 3px #08251c66); }
-/* The deal: the bust dips 4px and a card swings out from under it, toward the board. */
+/* The deal: the bust dips 4px and a card swings out from under it, down onto the felt. */
 .poker-dealer[data-dealing] :is(.poker-dealer-face, svg) { animation: poker-dealer-dip 0.7s ease-in-out; }
 .poker-dealer[data-dealing]::after { content: ""; position: absolute; z-index: -1; left: calc(var(--bust) / 2 - 5px); bottom: 4px; width: 10px; height: 14px; box-sizing: border-box; border: 1px solid var(--pk-deep); border-radius: 2px; background: var(--pk-bright); animation: poker-dealer-card 0.7s ease-out both; }
 @keyframes poker-dealer-dip { 40% { translate: 0 4px; } }
-@keyframes poker-dealer-card { from { opacity: 0; transform: translate(0, -6px) rotate(0deg); } 30% { opacity: 1; } to { opacity: 0; transform: translate(28px, 16px) rotate(80deg); } }
+@keyframes poker-dealer-card { from { opacity: 0; transform: translate(0, -6px) rotate(0deg); } 30% { opacity: 1; } to { opacity: 0; transform: translate(6px, 34px) rotate(80deg); } }
 .poker-pot { display: grid; grid-template-columns: auto auto; gap: 0 6px; margin: 4px 0 0; align-items: baseline; text-align: center; }
 .poker-pot > span { grid-column: 1 / -1; font-size: 9px; color: var(--pk-muted); letter-spacing: 0.16em; }
-.poker-pot strong { font-size: 32px; line-height: 1; color: var(--pk-bright); font-variant-numeric: tabular-nums; }
+.poker-pot strong { min-width: 7ch; font-size: 32px; line-height: 1; color: var(--pk-bright); font-variant-numeric: tabular-nums; }
 .poker-pot small { font-size: 9px; color: var(--pk-muted); }
 .poker-pot-chips { display: flex; justify-content: center; align-items: flex-end; gap: 6px; height: 34px; margin: 0 0 4px; }
-.poker-chip-stack { display: flex; flex-direction: column-reverse; --chip-face: var(--pk-bright); }
+.poker-chip-stack { display: flex; flex-direction: column-reverse; min-width: 22px; --chip-face: var(--pk-bright); }
 .poker-chip-stack:nth-child(2) { --chip-face: var(--pk-rail); }
 .poker-chip-stack:nth-child(3) { --chip-face: var(--pk-felt); }
 .poker-chip-stack i { display: block; width: 22px; height: 6px; margin-top: -2px; box-sizing: border-box; border: 1px solid var(--pk-deep); border-radius: 50%; background: var(--chip-face); box-shadow: inset 0 -1px 0 var(--pk-accent); }
@@ -11061,39 +12498,41 @@ body[data-raid-mirror] #overlay {
 .poker-card { display: block; flex: 0 1 62px; width: 62px; min-width: 0; aspect-ratio: 5 / 7; border-radius: 5px; box-shadow: 0 2px 2px #0004, 0 7px 13px #10291c55; animation: poker-deal 0.24s ease-out both; }
 .poker-card svg { display: block; width: 100%; height: 100%; border-radius: inherit; }
 .poker-card-slot { border: 1px solid var(--pk-line); box-shadow: inset 0 1px 4px #0003; box-sizing: border-box; background: #0001; animation: none; }
-.poker-street { margin: 6px 0 0; color: var(--pk-muted); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
+.poker-street { width: 100%; margin: 6px 0 0; color: var(--pk-muted); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; text-align: center; }
 .poker-seat { position: absolute; width: clamp(80px, 12%, 122px); transform: translate(-50%, -50%); z-index: 2; container: poker-seat / inline-size; }
 #poker .poker-seat-button { display: flex; flex-direction: column; justify-content: center; position: relative; width: 100%; min-height: 67px; padding: 8px 6px; color: var(--pk-text); background: linear-gradient(var(--pk-surface), var(--pk-deep)); border: 1px solid var(--pk-line); border-radius: 11px; box-shadow: 0 5px 12px #0a1e1666; text-align: center; opacity: 1; }
 /* The seated character's face. By default (and wherever container queries are missing) a 22px badge out of the flow
-   at the left of the edge facing away from the seat's cards and bet, 5px inside the button's padding, so the seat
-   keeps its height and nothing in it is covered. */
-.poker-face { display: block; position: absolute; left: 4px; top: -17px; z-index: 3; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--pk-rail); background: var(--pk-deep); }
-.poker-seat:is([data-position="0"], [data-position="1"], [data-position="2"], [data-position="7"], [data-position="8"]) .poker-face { top: auto; bottom: -17px; }
+   half over the plaque's left edge, level with its middle, clear of the seat's cards above or below it and of its bet,
+   so the seat keeps its height and nothing in it is covered. */
+.poker-face { display: block; position: absolute; left: -13px; top: calc(50% - 11px); z-index: 3; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--pk-rail); background: var(--pk-deep); }
 .poker-face[hidden] { display: none; }
 .poker-seat.turn .poker-face { border-color: var(--pk-bright); box-shadow: 0 0 10px var(--pk-glow); }
 /* About 45% in effect under the folded button's own 0.55. */
 .poker-seat.folded .poker-face { opacity: 0.82; }
 /* An emote over the face: on the badge (on either edge), or on the 48px face once the seat has two columns. It pops in and
    fades over 2.6 s, the time the scene shows it; `data-beat` swaps between two copies of the animation to restart it. */
-.poker-seat-emote { position: absolute; left: 3px; top: -18px; z-index: 5; display: grid; place-items: center; width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--pk-bright); background: var(--pk-deep); font-size: 14px; line-height: 1; pointer-events: none; animation: poker-emote-a 2.6s ease-out forwards; }
+.poker-seat-emote { position: absolute; left: -15px; top: calc(50% - 13px); z-index: 5; display: grid; place-items: center; width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--pk-bright); background: var(--pk-deep); font-size: 14px; line-height: 1; pointer-events: none; animation: poker-emote-a 2.6s ease-out forwards; }
 .poker-seat-emote[data-beat="b"] { animation-name: poker-emote-b; }
-.poker-seat:is([data-position="0"], [data-position="1"], [data-position="2"], [data-position="7"], [data-position="8"]) .poker-seat-emote { top: auto; bottom: -18px; }
 @keyframes poker-emote-a { 0% { opacity: 0; scale: 0.4; } 8% { opacity: 1; scale: 1.18; } 14% { scale: 1; } 80% { opacity: 1; } 100% { opacity: 0; scale: 1; } }
 @keyframes poker-emote-b { 0% { opacity: 0; scale: 0.4; } 8% { opacity: 1; scale: 1.18; } 14% { scale: 1; } 80% { opacity: 1; } 100% { opacity: 0; scale: 1; } }
 /* A seat wide enough for a face beside its stack: two columns, the face first; an open seat shows a dashed circle there. */
 @container poker-seat (min-width: 112px) {
   #poker .poker-seat-button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; align-content: center; }
   .poker-seat-button > :not(.poker-face, .poker-position) { grid-column: 2; }
-  .poker-face, .poker-seat.empty .poker-seat-button::before { position: static; grid-column: 1; grid-row: 1 / span 3; width: 48px; height: 48px; margin-right: 6px; box-sizing: border-box; border-radius: 50%; }
+  /* The last action runs the plaque's full width under the face, so no action's words wrap beside it. */
+  .poker-seat-button > .poker-last-action { grid-column: 1 / -1; }
+  .poker-face, .poker-seat.empty .poker-seat-button::before { position: static; grid-column: 1; grid-row: 1 / span 2; width: 48px; height: 48px; margin-right: 6px; box-sizing: border-box; border-radius: 50%; }
   .poker-seat.empty .poker-seat-button::before { content: ""; border: 2px dashed var(--pk-line); }
   /* The text column beside the face is 44 to 54px: the panel's value size, and a stack too long for it wraps. */
   .poker-seat .poker-stack { font-size: 14px; overflow-wrap: anywhere; }
   /* Centred on the face: the button's 1px border and 6px padding, then half the face. */
   .poker-seat .poker-seat-emote, .poker-seat:is([data-position="0"], [data-position="1"], [data-position="2"], [data-position="7"], [data-position="8"]) .poker-seat-emote { left: 18px; top: calc(50% - 13px); bottom: auto; }
 }
-.poker-player { font-size: 11px; overflow-wrap: anywhere; line-height: 1.2; }
+/* A name keeps two lines whether it needs them or not, and the last action one, so a plaque's height is the same
+   in every state of the hand. */
+.poker-player { font-size: 11px; overflow-wrap: anywhere; line-height: 1.2; min-height: 2.4em; }
 .poker-stack { font-size: 16px; color: var(--pk-bright); font-variant-numeric: tabular-nums; margin-top: 4px; }
-.poker-last-action { font-size: 9px; color: var(--pk-muted); min-height: 11px; margin-top: 4px; }
+.poker-last-action { font-size: 9px; line-height: 1.2; color: var(--pk-muted); min-height: 1.2em; margin-top: 4px; }
 /* An occupied seat is a disabled button (nobody can take it) but must read solid: above `#poker button:disabled`'s 0.45,
    below the folded and empty seats' own opacities. */
 #poker .poker-seat-button:disabled { opacity: 1; }
@@ -11102,12 +12541,24 @@ body[data-raid-mirror] #overlay {
 .poker-seat.empty .poker-last-action { display: none; }
 #poker .poker-seat.turn .poker-seat-button { border-color: var(--pk-bright); box-shadow: 0 0 0 2px var(--pk-glow), 0 0 20px var(--pk-glow); }
 #poker .poker-seat.yours .poker-seat-button { border-color: var(--pk-bright); }
-.poker-seat.yours .poker-player::before { content: "YOU · "; color: var(--pk-accent); font-size: 8px; }
+.poker-seat.yours .poker-player:not(.self-named)::before { content: "YOU · "; color: var(--pk-accent); font-size: 8px; }
 #poker .poker-seat.folded .poker-seat-button { opacity: 0.55; }
 #poker .poker-seat.winner .poker-seat-button { border-color: var(--pk-bright); background: var(--pk-halo); box-shadow: 0 0 18px var(--pk-glow); }
 .poker-position { position: absolute; right: -7px; top: -10px; border-radius: 12px; padding: 3px 6px; color: var(--pk-ink); background: var(--pk-rail); box-shadow: 0 2px 3px #0005; font-size: 9px; font-weight: 750; z-index: 4; }
-.poker-seat-cards { display: flex; justify-content: center; position: absolute; left: 0; right: 0; bottom: calc(100% - 3px); gap: 3px; z-index: -1; }
-.poker-seat-cards .poker-card { flex: 0 0 29px; width: 29px; border-radius: 3px; }
+/* The seat's decision clock: the corner opposite the dealer chip, a fixed box whether a clock shows there or not. */
+.poker-seat-clock { position: absolute; left: -7px; top: -10px; z-index: 4; min-width: 4.6ch; box-sizing: border-box; padding: 3px 5px; border-radius: 12px; color: var(--pk-ink); background: var(--pk-bright); box-shadow: 0 2px 3px #0005; font-size: 9px; font-weight: 750; text-align: center; font-variant-numeric: tabular-nums; }
+.poker-seat-clock:empty { visibility: hidden; }
+/* A seat's two cards, tucked half behind its plaque on the side away from the felt's middle (under a near seat, over a
+   far one), so only their outer half shows. They are sized from the seat's width, the half that shows carries the
+   card's corner index (a face-down card shows its back), and the row keeps its box with no cards in it. */
+.poker-seat-cards { --card-w: 38cqi; display: flex; justify-content: center; position: absolute; left: 0; right: 0; top: calc(100% - var(--card-w) * 0.7); height: calc(var(--card-w) * 1.4); gap: 3px; z-index: -1; pointer-events: none; }
+.poker-seat:is([data-position="3"], [data-position="4"], [data-position="5"], [data-position="6"]) .poker-seat-cards { top: auto; bottom: calc(100% - var(--card-w) * 0.7); }
+.poker-seat-cards .poker-card { flex: 0 0 var(--card-w); width: var(--card-w); border-radius: 3px; }
+.poker-seat-cards .poker-card[data-face] { position: relative; overflow: hidden; background: linear-gradient(120deg, #fffdf4, #e5e3d7); color: #222a2b; }
+.poker-seat-cards .poker-card[data-face] svg { visibility: hidden; }
+.poker-seat-cards .poker-card[data-face]::after { content: attr(data-rank) attr(data-suit); position: absolute; left: 0; right: 0; bottom: 6%; text-align: center; font: 700 calc(var(--card-w) * 0.42)/1 Georgia, serif; letter-spacing: -0.04em; }
+.poker-seat:is([data-position="3"], [data-position="4"], [data-position="5"], [data-position="6"]) .poker-seat-cards .poker-card[data-face]::after { top: 6%; bottom: auto; }
+.poker-seat-cards .poker-card[data-red="true"] { color: #a32c40; }
 .poker-bet { position: absolute; top: calc(100% + 5px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 2px 6px; background: var(--pk-deepGlass); border-radius: 9px; font-size: 11px; color: var(--pk-bright); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .poker-bet::before { content: ""; width: 10px; height: 6px; border: 2px dashed #fff0cb; border-radius: 50%; background: #ceaa5c; box-shadow: 0 2px 0 #987330, 0 3px 0 #e7c16e; }
 .poker-seat[data-position="0"] { left: 50%; top: 96%; }
@@ -11122,9 +12573,12 @@ body[data-raid-mirror] #overlay {
 .poker-seat[data-position="0"] .poker-bet, .poker-seat[data-position="1"] .poker-bet, .poker-seat[data-position="8"] .poker-bet { top: auto; bottom: calc(100% + 6px); }
 .poker-seat[data-position="2"] .poker-bet { left: calc(100% + 5px); top: 22px; transform: none; }
 .poker-seat[data-position="7"] .poker-bet { left: auto; right: calc(100% + 5px); top: 22px; transform: none; }
-.poker-seat[data-position="3"] .poker-seat-cards, .poker-seat[data-position="4"] .poker-seat-cards, .poker-seat[data-position="5"] .poker-seat-cards, .poker-seat[data-position="6"] .poker-seat-cards { bottom: auto; top: calc(100% - 3px); }
-.poker-result { padding: 10px 14px; margin: 0 0 12px; border: 1px solid var(--pk-line); border-radius: 9px; background: linear-gradient(var(--pk-soft), var(--pk-soft)), var(--pk-deepGlass); color: var(--pk-bright); font-size: 13px; line-height: 1.6; text-align: center; }
-.poker-dock { display: grid; grid-template-columns: 164px minmax(0, 1fr); align-items: center; gap: 18px; padding: 18px 16px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); }
+/* The hand's result stands on the felt under the street, in the row the board leaves free, so it pushes nothing. */
+.poker-result { max-width: 100%; box-sizing: border-box; padding: 5px 10px; margin: 6px 0 0; border: 1px solid var(--pk-line); border-radius: 9px; background: linear-gradient(var(--pk-soft), var(--pk-soft)), var(--pk-deepGlass); color: var(--pk-bright); font-size: 12px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+/* The dock keeps one height: beside the private hand, the decision column is three fixed rows, the turn line, a slot
+   shared by the turn's help and any notice, and the action row, where the betting buttons and the table setup take
+   turns in the same place. */
+.poker-dock { --pk-slot: 34px; --pk-act: 56px; display: grid; grid-template-columns: 164px minmax(0, 1fr); align-items: center; gap: 18px; padding: 18px 16px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-deepGlass); }
 #poker[data-your-turn="true"] .poker-dock { border-color: var(--pk-accent); box-shadow: inset 0 3px 0 var(--pk-accent); }
 .poker-private { text-align: center; min-width: 0; }
 .poker-private-label { display: block; color: var(--pk-accent); font-size: 8px; letter-spacing: 0.14em; margin-bottom: 6px; }
@@ -11134,10 +12588,17 @@ body[data-raid-mirror] #overlay {
 .poker-hand .poker-card:last-child { transform: rotate(3deg); }
 .poker-private p { margin: 8px 0 3px; font-size: 13px; color: var(--pk-bright); }
 .poker-private small { display: block; color: var(--pk-muted); font-size: 11px; line-height: 1.4; }
-.poker-decision { min-width: 0; }
-.poker-turn { margin: 0 0 5px; font-size: 17px; line-height: 1.3; font-weight: 650; color: var(--pk-text); }
+.poker-decision { min-width: 0; display: grid; grid-template-areas: "turn" "slot" "act"; grid-template-rows: auto var(--pk-slot) var(--pk-act); row-gap: 6px; }
+/* The turn line keeps two lines' room whatever it says: a long name wraps inside it, and anything longer still
+   (enlarged text) scrolls there rather than moving the rows under it. */
+.poker-turn { grid-area: turn; height: calc(2em * 1.3); box-sizing: border-box; overflow-y: auto; overflow-wrap: anywhere; margin: 0; font-size: 17px; line-height: 1.3; font-weight: 650; color: var(--pk-text); }
 .poker-turn.is-yours { color: var(--pk-bright); }
-.poker-turn-help { margin: 0 0 12px; color: var(--pk-muted); font-size: 11px; line-height: 1.5; }
+.poker-turn-help { grid-area: slot; margin: 0; color: var(--pk-muted); font-size: 11px; line-height: 1.5; }
+.poker-decision > [data-poker="controls"], .poker-decision > .poker-setup { grid-area: act; align-self: center; min-width: 0; }
+/* The setup fills the action row, so a button whose words wrap ("Deal next hand" on a phone) keeps its height. */
+.poker-decision > .poker-setup { align-self: stretch; display: flex; }
+.poker-setup .poker-buttons { flex: 1; flex-wrap: nowrap; }
+#poker .poker-setup .poker-buttons button { flex: 1 1 0; min-width: 0; }
 .poker-sizing { display: grid; grid-template-columns: minmax(0, 1fr) 136px; align-items: center; gap: 9px; margin-top: 10px; }
 .poker-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 #poker .poker-presets button { color: var(--pk-muted); font-size: 11px; padding: 4px 2px; }
@@ -11167,12 +12628,13 @@ body[data-raid-mirror] #overlay {
 .poker-preferences label { display: flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; }
 .poker-preferences input { accent-color: var(--pk-accent); width: 16px; height: 16px; }
 .poker-table-footer .poker-buttons { margin: 8px 0 12px; }
-.poker-notice { color: var(--pk-muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; margin: 8px 0 0; }
+/* A notice takes the help's slot while it shows, scrolling inside it should it run past two lines. */
+.poker-notice { grid-area: slot; align-self: stretch; box-sizing: border-box; color: var(--pk-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; overflow-y: auto; margin: 0; }
 .poker-notice:empty { display: none; }
-.poker-notice:not(:empty) { padding: 8px 10px; border-left: 2px solid var(--pk-accent); background: var(--pk-soft); }
+.poker-notice:not(:empty) { padding: 2px 8px; border-left: 2px solid var(--pk-accent); background: var(--pk-soft); }
+.poker-decision:has(.poker-notice:not(:empty)) .poker-turn-help { visibility: hidden; }
 .poker-history ol { padding-left: 18px; }
 .poker-history li { padding: 6px 0; }
-.poker-theme-note { font-size: 11px; color: var(--pk-muted); }
 body[data-poker-seated="true"] #joy-move, body[data-poker-seated="true"] #joy-look, body[data-poker-seated="true"] #act,
 body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"] #joy-look, body[data-poker-table-view="true"] #act { visibility: hidden; }
 @keyframes poker-deal { from { opacity: 0; translate: 0 -9px; } to { opacity: 1; translate: 0 0; } }
@@ -11186,11 +12648,7 @@ body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"]
   .poker-table-footer { grid-column: 1 / -1; }
   .poker-table-footer .poker-preferences { grid-template-columns: repeat(2, 1fr); }
 }
-@media (max-width: 720px) {
-  .poker-panel { right: 8px; top: 72px; width: min(350px, calc(100vw - 16px)); max-height: calc(100dvh - 260px); padding: 16px; border-radius: 14px; }
-  .poker-panel .poker-welcome { font-size: 29px; margin-top: 16px; }
-  .poker-panel .poker-tagline { margin-bottom: 14px; }
-  .poker-panel .poker-help { display: none; }
+@media (max-width: 720px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px) {
   .poker-focus { inset: 65px 4px max(4px, var(--safe-bottom)); padding: 12px 9px; border-radius: 12px; }
   .poker-table-head { gap: 8px; align-items: flex-start; }
   .poker-table-head h3 { font-size: 24px; }
@@ -11201,18 +12659,12 @@ body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"]
   .poker-mode-badge, .poker-free { font-size: 7px; padding: 4px; }
   .poker-table-tools { gap: 4px; max-width: 145px; }
   .poker-table-tools button { min-height: 44px; padding: 5px 9px; font-size: 11px; }
-  .poker-table-switch { order: 3; width: 100%; justify-content: flex-end; font-size: 9px; }
-  #poker .poker-table-switch select { min-height: 36px; padding: 4px 6px; font-size: 11px; }
-  .poker-status-strip { gap: 6px 10px; font-size: 10px; padding-block: 8px; margin-top: 10px; }
-  .poker-status-strip > span:nth-child(2) { display: none; }
+  .poker-status-strip { --pk-timer: 9em; height: 50px; gap: 0 8px; font-size: 10px; padding-block: 8px; margin-top: 10px; }
   .poker-table-tools .poker-emote-button { display: none; }
   .poker-status-strip .poker-emote-button { display: inline-block; }
   #poker .poker-status-strip .poker-emote-button { min-height: 44px; }
   .poker-emote-menu { position: fixed; top: auto; left: 12px; right: 12px; bottom: calc(max(4px, var(--safe-bottom)) + 8px); width: auto; }
-  .poker-arena { height: clamp(345px, 43dvh, 390px); margin: 26px 0 32px; }
-  .poker-felt { inset: 24px 7%; border-width: 8px; }
-  .poker-felt::after { inset: 9px; }
-  .poker-felt::before { inset: -5px; }
+  .poker-arena { height: clamp(345px, 43dvh, 390px); }
   .poker-seat { width: 64px; }
   #poker .poker-seat-button { min-height: 58px; padding: 6px 3px; border-radius: 8px; }
   .poker-player { font-size: 10px; }
@@ -11222,20 +12674,19 @@ body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"]
   .poker-seat[data-position="7"] { left: 90%; }
   .poker-seat[data-position="1"] { left: 22%; }
   .poker-seat[data-position="8"] { left: 78%; }
-  .poker-seat-cards .poker-card { flex-basis: 23px; width: 23px; }
   .poker-position { font-size: 8px; top: -8px; right: -3px; padding: 3px 4px; }
   .poker-bet { font-size: 9px; padding: 2px 4px; gap: 3px; }
   .poker-bet::before { width: 7px; height: 4px; }
   .poker-seat[data-position="2"] .poker-bet { left: calc(100% + 2px); top: 44px; }
   .poker-seat[data-position="7"] .poker-bet { right: calc(100% + 2px); top: 44px; }
-  .poker-center { left: 22%; right: 22%; top: 22%; bottom: 19%; }
+  .poker-center { left: 22%; right: 22%; top: 20%; bottom: 20%; }
   .poker-dealer { --bust: 32px; --face: 40px; }
-  .poker-dealer span { font-size: 7px; letter-spacing: 0.08em; }
   .poker-pot { margin: 7px 0 10px; gap: 0 5px; }
   .poker-pot > span { font-size: 8px; }
   .poker-pot strong { font-size: 26px; }
   .poker-pot small { font-size: 8px; }
   .poker-pot-chips { height: 26px; }
+  .poker-chip-stack { min-width: 16px; }
   .poker-chip-stack i { width: 16px; height: 5px; }
   .poker-board { gap: 4px; }
   .poker-board .poker-card { border-radius: 3px; }
@@ -11248,60 +12699,25 @@ body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"]
   .poker-private p { margin: 0 0 3px; font-size: 14px; }
   .poker-private small { font-size: 11px; }
   .poker-turn { font-size: 16px; }
-  .poker-turn-help { font-size: 11px; margin-bottom: 10px; }
+  .poker-turn-help { font-size: 11px; }
   .poker-sizing { grid-template-columns: minmax(0, 1fr) 112px; gap: 6px; }
   #poker .poker-presets button { font-size: 10px; }
   .poker-amount { font-size: 9px; gap: 4px; }
   .poker-actions { gap: 5px; }
   #poker .poker-actions button { font-size: 12px; min-height: 53px; padding: 7px 3px; }
-  .poker-result { font-size: 12px; padding: 8px; }
+  .poker-result { font-size: 10px; padding: 3px 6px; margin-top: 4px; }
 }
 @media (max-width: 400px) { .poker-dealer span { display: none; } .poker-seat { width: 59px; } .poker-table-head h3 { font-size: 22px; } }
-@media (min-width: 721px) and (max-height: 780px) { .poker-focus { inset-block: 65px 6px; padding-top: 12px; } .poker-arena { height: 330px; margin-block: 26px 32px; } .poker-dealer { --bust: 32px; --face: 40px; } .poker-card { flex-basis: 52px; width: 52px; } .poker-pot { margin: 2px 0 0; } }
+@media (min-width: 721px) and (max-height: 780px) { .poker-focus { inset-block: 65px 6px; padding-top: 12px; } .poker-arena { height: 330px; } .poker-dealer { --bust: 32px; --face: 40px; } .poker-card { flex-basis: 52px; width: 52px; } .poker-pot { margin: 2px 0 0; } }
 @media (prefers-reduced-motion: reduce) { .poker-card, .poker-dealer[data-dealing] :is(.poker-dealer-face, svg), .poker-seat-emote { animation: none; } .poker-dealer[data-dealing]::after { display: none; } }
 
-/* Five saved room looks. Cards and chip denominations keep their familiar ink. */
-.poker-theme-picker { padding: 10px 0 12px; border-block: 1px solid var(--pk-line); margin: 12px 0; }
-.poker-theme-picker > label, .poker-theme-inline { display: flex; align-items: center; gap: 10px; color: var(--pk-muted); font-size: 11px; }
+/* The panel's selects. */
 #poker select { color: var(--pk-text); background: var(--pk-deep); border: 1px solid var(--pk-line); border-radius: 6px; padding: 7px 9px; min-height: 44px; min-width: 0; font: inherit; }
 #poker select:focus-visible { outline: 3px solid var(--pk-accent); outline-offset: 2px; }
-.poker-theme-picker select { flex: 1; }
-.poker-theme-choices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin-top: 10px; }
-#poker .poker-theme-choice { padding: 5px 2px; display: grid; gap: 5px; justify-items: center; background: var(--pk-deep); border: 1px solid transparent; box-shadow: none; min-height: 60px; font-size: 9px; color: var(--pk-muted); }
-#poker .poker-theme-choice[aria-pressed="true"] { border-color: var(--pk-accent); color: var(--pk-bright); box-shadow: 0 0 0 1px var(--pk-line); }
-#poker .poker-theme-choice:hover { background: var(--pk-surface); }
-.poker-theme-swatch { display: block; position: relative; width: 36px; height: 29px; border-radius: 6px; overflow: hidden; background: linear-gradient(135deg, #315b46, #162c23); border: 1px solid #dbd9bd55; }
-.poker-theme-swatch::before, .poker-theme-swatch::after { content: ""; position: absolute; }
-.poker-theme-swatch[data-theme-swatch="gatsby"] { background: linear-gradient(120deg, transparent 40%, #a29c9499 43%, transparent 47%), linear-gradient(135deg, #f1ede6, #cbc4b8); }
-.poker-theme-swatch[data-theme-swatch="gatsby"]::before { inset: 6px 4px -10px; border: 2px solid #c8a45f; border-radius: 50%; background: repeating-conic-gradient(from 0deg, #b8924a 0deg 3deg, transparent 3deg 23deg); }
-.poker-theme-swatch[data-theme-swatch="crystal"] { background: linear-gradient(125deg, #644e86, #20334d); }
-.poker-theme-swatch[data-theme-swatch="crystal"]::before { inset: 3px 15px 2px 4px; background: linear-gradient(90deg, #63a9cb, #a6f4f1); clip-path: polygon(50% 0, 100% 30%, 80% 100%, 20% 100%, 0 30%); }
-.poker-theme-swatch[data-theme-swatch="crystal"]::after { inset: 8px 3px 2px 21px; background: #b9a0ee; clip-path: polygon(50% 0, 100% 40%, 80% 100%, 10% 100%, 0 35%); }
-.poker-theme-swatch[data-theme-swatch="ember"] { background: linear-gradient(125deg, #84503e, #342726); }
-.poker-theme-swatch[data-theme-swatch="ember"]::before { inset: 0 9px; background: #ffb05f; clip-path: polygon(25% 0, 50% 0, 75% 32%, 40% 54%, 90% 100%, 50% 100%, 5% 50%, 40% 30%); }
-.poker-theme-swatch[data-theme-swatch="jungle"] { background: linear-gradient(135deg, #6b784a, #283e28); }
-.poker-theme-swatch[data-theme-swatch="jungle"]::before { inset: 6px 7px 0; border: 4px solid #c0bd8d; border-bottom: 0; border-radius: 5px 5px 0 0; }
-.poker-theme-swatch[data-theme-swatch="jungle"]::after { inset: 0 5px 11px 23px; border-left: 4px solid #91ca65; border-radius: 50%; }
-.poker-theme-swatch[data-theme-swatch="moonstone"] { background: linear-gradient(125deg, #8582a6, #3b3c5a); }
-.poker-theme-swatch[data-theme-swatch="moonstone"]::before { width: 20px; height: 20px; left: 6px; top: 4px; background: #e0e8fa; border-radius: 50%; }
-.poker-theme-swatch[data-theme-swatch="moonstone"]::after { width: 17px; height: 17px; left: 13px; top: 2px; background: #5e6080; border-radius: 50%; }
-.poker-theme-picker > p { min-height: 34px; margin: 9px 0 0; font-size: 10px; line-height: 1.6; color: var(--pk-muted); }
-.poker-theme-inline { flex-wrap: wrap; margin-bottom: 8px; }
-.poker-theme-inline select { width: 175px; }
-.poker-theme-inline span { flex: 1; min-width: 180px; color: var(--pk-muted); font-size: 10px; }
-#poker:not([data-theme="gatsby"]) .poker-focus { background: radial-gradient(ellipse at 5% 10%, var(--pk-haloSoft), transparent 36%), radial-gradient(ellipse at 95% 40%, var(--pk-soft), transparent 28%), radial-gradient(ellipse at 50% 38%, var(--pk-haloVeil), var(--pk-deepVeil) 78%); }
-#poker:not([data-theme="gatsby"]) .poker-arena::before,
-#poker:not([data-theme="gatsby"]) .poker-arena::after { content: ""; position: absolute; z-index: -1; left: -2px; top: 0; width: 14%; height: 94%; background: linear-gradient(100deg, var(--pk-haloSoft), var(--pk-soft), transparent); clip-path: polygon(0 0, 75% 2%, 65% 14%, 98% 23%, 68% 38%, 100% 52%, 58% 69%, 86% 89%, 0 100%); pointer-events: none; }
-#poker:not([data-theme="gatsby"]) .poker-arena::after { left: auto; right: -2px; transform: scaleX(-1); }
-#poker[data-theme="crystal"] .poker-felt { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--pk-bright) 5%, transparent) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, color-mix(in srgb, var(--pk-bright) 5%, transparent) 0 1px, transparent 1px 4px), linear-gradient(115deg, transparent 44%, #abecf20b 45%, transparent 47%), radial-gradient(ellipse at 50% 25%, var(--pk-feltLight), var(--pk-felt) 70%, var(--pk-feltDark)); }
-#poker[data-theme="ember"] .poker-felt { box-shadow: 0 0 0 2px #664331, 0 0 0 6px var(--pk-accent), 0 0 24px #ef7f3633, 0 18px 28px #0006, inset 0 0 0 3px var(--pk-accent), inset 0 0 20px #0006; }
-#poker[data-theme="jungle"] .poker-felt::after { border-style: dashed; border-width: 2px; }
-#poker[data-theme="moonstone"] .poker-felt { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--pk-bright) 5%, transparent) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, color-mix(in srgb, var(--pk-bright) 5%, transparent) 0 1px, transparent 1px 4px), radial-gradient(ellipse at 50% 10%, #dbd9ff22, transparent 60%), radial-gradient(ellipse at 50% 25%, var(--pk-feltLight), var(--pk-felt) 70%, var(--pk-feltDark)); }
-@media (max-width: 720px) {
-  .poker-theme-inline { gap: 7px; } .poker-theme-inline span { flex-basis: 100%; font-size: 10px; }
+@media (max-width: 720px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px) {
   /* On a phone the table fills the screen and legibility wins: the backdrop stays solid, and the surfaces on it keep
      the phone's old padding and rules so the fitted layout holds. */
-  .poker-focus, #poker:not([data-theme="gatsby"]) .poker-focus { background: var(--pk-deepGlass); }
+  .poker-focus { background: var(--pk-deepGlass); }
   .poker-table-head { padding: 0; }
   .poker-status-strip { padding-inline: 0; border-width: 1px 0; border-radius: 0; }
   .poker-rail { padding: 16px 0 0; border-width: 1px 0 0; border-radius: 0; }
@@ -12536,19 +13952,87 @@ body[data-active-scene] #environment-sound { display: flex; align-items: center;
 }
 .studio-side button { flex: 0 0 auto; padding: 0 10px; }
 .studio-wardrobe { display: grid; gap: 7px; margin: 12px 0; }
-.studio-hats { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
-.studio-hats legend { padding: 0; margin-bottom: 6px; }
-#studio-hat-choices { display: grid; gap: 5px; max-height: min(32vh, 240px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--wood-edge) rgba(0, 0, 0, 0.25); }
-.studio-hat-family { min-width: 0; padding: 3px; }
-.studio-hat-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 6px; border-radius: 4px; cursor: pointer; }
-.studio-hat-choice:has(input:checked) { background: rgba(216, 137, 43, 0.16); }
-.studio-hat-choice input { flex: 0 0 16px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-.studio-hat-choice span { min-width: 0; overflow-wrap: anywhere; }
-.studio-hat-name { display: block; color: var(--paper); font-size: 12px; line-height: 1.4; }
-.studio-hat-credit { display: block; color: rgba(243, 239, 228, 0.65); font-size: 10px; line-height: 1.4; }
-.studio-hat-variants { margin-left: 8px; padding-left: 6px; border-left: 1px solid var(--stone-dk); }
-.studio-hat-variants > summary { min-height: 44px; align-content: center; padding: 0 6px; color: var(--accent-text); font-size: 11px; cursor: pointer; overflow-wrap: anywhere; }
-.studio-wardrobe :is(input[type="radio"], input[type="range"], summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The wardrobe follows the pop-ups' text standard (AGENTS.md, A pop-up or menu): its words stand on stone, never on the
+   planks. The tiles and the open editor share one slab; a tile reads as its slot's name alone (12px, paper at 0.88), in
+   the light accent when something other than the Ooga's own is worn there, and what is worn shows in its editor. The
+   chosen tile is ringed in amber and a tile changed since the last save carries a dot. */
+.studio-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 5px; background: var(--slab-dark);
+  border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; box-shadow: var(--tablet-shadow); }
+.studio-wardrobe .studio-tile { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 7px; border: 1px solid rgba(243, 239, 228, 0.07);
+  border-radius: 5px; background: rgba(0, 0, 0, 0.16); color: var(--paper); font: inherit; text-align: left; cursor: pointer; }
+.studio-tile:hover { background: rgba(243, 239, 228, 0.06); }
+.studio-tile[aria-pressed="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); box-shadow: inset 0 0 0 1px var(--accent); }
+.studio-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.studio-tile-icon { flex: 0 0 18px; width: 18px; height: 18px; color: rgba(243, 239, 228, 0.62); shape-rendering: crispEdges; }
+.studio-tile[data-worn] .studio-tile-icon { color: var(--accent-text); }
+.studio-tile-name { min-width: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; line-height: 1.2; white-space: nowrap; }
+.studio-tile[data-worn] .studio-tile-name { color: var(--accent-text); }
+.studio-tile { position: relative; }
+.studio-tile[data-changed]::after { content: ""; position: absolute; top: 5px; left: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.studio-tile[data-unsupported] { opacity: 0.55; }
+/* The chosen tile's editor, across the slab under that tile's row: its name, its list, who made the piece and, for the
+   hat and the mask, a size whose value reads as the pop-ups' values do. */
+.studio-editors[hidden] { display: none; }
+.studio-editors { grid-column: 1 / -1; padding: 8px; border: 1px solid rgba(216, 137, 43, 0.6); border-radius: 5px; background: rgba(0, 0, 0, 0.22); }
+.studio-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.studio-editor[hidden] { display: none; }
+.studio-editor-name { margin: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; font-weight: 700; }
+.studio-editor .studio-slot-credit { color: rgba(243, 239, 228, 0.78); font-size: 11px; }
+.studio-editor .studio-note { color: rgba(243, 239, 228, 0.62); font-size: 11px; }
+.studio-editor .studio-hat-size-label { color: rgba(243, 239, 228, 0.88); font-size: 12px; letter-spacing: 0; text-transform: none; }
+.studio-editor .studio-hat-size-label output { font-family: var(--mono); font-size: 11px; color: var(--accent-text); }
+.studio-editor select { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 8px; border: 1px solid rgba(0, 0, 0, 0.5); border-radius: 5px;
+  background: rgba(0, 0, 0, 0.28); color: var(--paper); font: inherit; font-size: 12px; cursor: pointer; }
+.studio-editor select:disabled { opacity: 0.55; cursor: default; }
+.studio-editor select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.studio-save-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; }
+.studio-save-row .studio-changes { flex: 1 0 auto; margin: 0; }
+.studio-save-row .foot-button { flex: 0 0 auto; }
+.studio-size-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.studio-size-line .studio-hat-size-label { flex: 1 1 auto; }
+.studio-size-line .link { padding: 0; min-height: 0; font-size: 11px; }
+.studio-size-line .link:disabled { opacity: 0.4; cursor: default; }
+.studio-height-line input[type="range"] { flex: 1 1 auto; min-width: 0; }
+.studio-changes { color: var(--accent-text); font-size: 11px; white-space: nowrap; }
+.studio-changes .link { padding: 0; min-height: 0; font-size: 11px; }
+.studio-slot-credit { color: rgba(243, 239, 228, 0.65); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.studio-slot-credit:empty { display: none; }
+/* An Ooga's own colours, each under the editor of what it colours (the skin's under the body's): a rule over it, its
+   name and what is worn, then square swatches with its own first (a dashed ring), the chosen one ringed in amber, and
+   last a colour wheel for any colour, which takes the colour worn once one is mixed. The hex field says and takes it. */
+.studio-colour { padding-top: 8px; border-top: 1px solid rgba(243, 239, 228, 0.12); }
+:is(.studio-colour, .studio-valued) .studio-editor-name { display: flex; gap: 8px; align-items: baseline; }
+.studio-colour-name { color: var(--accent-text); font-size: 11px; font-weight: 400; }
+.studio-wardrobe .studio-swatch.studio-wheel { -webkit-appearance: none; appearance: none; display: block;
+  background: conic-gradient(#e2453c, #e8c13b, #5fbf4b, #3bb7d2, #4062d8, #b04bd0, #e2453c); }
+.studio-wheel::-webkit-color-swatch-wrapper { padding: 0; }
+.studio-wheel::-webkit-color-swatch { border: 0; opacity: 0; }
+.studio-wheel::-moz-color-swatch { border: 0; opacity: 0; }
+.studio-hex { display: flex; align-items: center; gap: 8px; color: rgba(243, 239, 228, 0.88); font-size: 12px; }
+.studio-hex input { flex: 1 1 0; width: 0; min-width: 0; min-height: 36px; box-sizing: border-box; padding: 0 8px; border: 1px solid rgba(0, 0, 0, 0.5); border-radius: 5px;
+  background: rgba(0, 0, 0, 0.28); color: var(--paper); font-family: var(--mono); font-size: 12px; text-transform: uppercase; }
+.studio-hex input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.studio-hex input[aria-invalid] { border-color: #e2453c; }
+.studio-hex input:disabled { opacity: 0.55; }
+.studio-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 5px; }
+.studio-wardrobe .studio-swatch { width: 100%; min-width: 0; min-height: 0; height: auto; aspect-ratio: 1; padding: 0; border: 2px solid rgba(0, 0, 0, 0.55); border-radius: 5px; background: #555; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(243, 239, 228, 0.2); }
+.studio-swatch[data-own] { border-style: dashed; border-color: rgba(243, 239, 228, 0.6); }
+.studio-swatch[aria-pressed="true"] { border: 2px solid var(--accent); box-shadow: inset 0 0 0 2px var(--slab-dark); }
+.studio-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.studio-swatch:disabled { opacity: 0.4; cursor: default; }
+@media (pointer: coarse) {
+  .studio-swatches { grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); }
+  /* A tile's words keep its whole width a phone gives it: a smaller mark, closer in. */
+  .studio-wardrobe .studio-tile { gap: 5px; padding: 6px 5px; }
+  .studio-tile-icon { flex-basis: 14px; width: 14px; height: 14px; }
+}
+/* The foot pinned under the slots is a stone slab of its own: a copy of the planks could never line its seams up with
+   the panel's behind it as the slots scroll, so it would read as a broken board. Its text stands on the stone. */
+.studio-wardrobe-foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 6px; margin-top: 2px; padding: 8px; background: var(--slab-dark);
+  border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; box-shadow: var(--tablet-shadow); }
+.studio-wardrobe .studio-wardrobe-foot .studio-note { padding: 0; background: none; color: rgba(243, 239, 228, 0.62); font-size: 11px; }
+.studio-wardrobe .studio-wardrobe-foot .studio-note:empty { display: none; }
+.studio-wardrobe :is(input[type="range"], summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .studio-hat-size-label { display: flex; justify-content: space-between; gap: 8px; }
 .studio-hat-size-label output { color: var(--accent-text); font-variant-numeric: tabular-nums; }
 .studio-wardrobe input[type="range"] { width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent); cursor: pointer; }
@@ -13273,8 +14757,6 @@ body[data-cabinet-phase="menu"] .cloud-hopper-intro .cloud-hopper-scores-title {
   --arcade-button-hover: linear-gradient(#d1cdc6, #bdb8b0); color: var(--ink);
 }
 :is(#block, #poker, #arcade-ui) :is(.race-results, .race-pause) .actions button:is(:hover, .virtual-hover):not(:disabled) { background: var(--arcade-button-hover); }
-#poker .game-intro .actions button { min-height: 38px; border: 2px solid var(--wood-edge); border-radius: 6px; box-shadow: 0 3px 0 var(--nail); white-space: nowrap; }
-#poker .game-intro .actions button:not(:disabled):hover { border-color: var(--wood-edge); }
 .cabinet-exit { background: linear-gradient(#77706a, #4a4541); color: var(--paper); }
 .cabinet-exit:hover { background: linear-gradient(#8a837c, #77706a); }
 
@@ -13866,6 +15348,126 @@ body[data-active-scene] #cave-directory-button { min-height: 44px; }
 .duel-flash[hidden], .duel-count[hidden], .duel-result[hidden] { display: none; }
 .players-duel { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
 .players-duel[hidden] { display: none; }
+
+/* In Valhodl the hover labels and the hints and messages at the foot of the screen are black with white words. */
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .tooltip,
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .hint,
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
+  background: rgba(8, 8, 10, 0.92);
+  border-color: #2b2b30;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.6), 0 8px 20px rgba(0, 0, 0, 0.4);
+  color: #f3efe4;
+}
+
+/* A land's name across the view (Valhodl on arriving, an island come to by sea): the white of the islands' names in
+   the sky, glowing black, half again as large as a quest's title. */
+.keep-quest-banner[data-land="true"] {
+  width: min(96vw, 1300px);
+}
+
+/* A land's name: plain, half the size it was, only fading in and out over four seconds. */
+.keep-quest-banner[data-land="true"][data-show] {
+  animation: keep-land-banner 4s linear forwards;
+}
+
+@keyframes keep-land-banner {
+  0%, 100% { opacity: 0; transform: translate(-50%, -50%); }
+  20%, 75% { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+.keep-quest-banner[data-land="true"] .keep-quest-banner-name {
+  font-size: clamp(26px, 5.25vw, 57px);
+  color: #f3efe4;
+  text-shadow: none;
+}
+
+.keep-quest-banner[data-land="true"] .keep-quest-banner-kicker {
+  font-size: clamp(11px, 1.65vw, 15px);
+  color: #f3efe4;
+  text-shadow: none;
+}
+
+/* The first time a visitor gets into a boat: W, A, S and D laid out as on a keyboard, each with the way it paddles. */
+.keep-keys {
+  position: fixed;
+  left: 50%;
+  top: 58%;
+  display: grid;
+  grid-template-columns: auto 48px 48px 48px auto;
+  grid-template-rows: auto 48px 48px auto;
+  grid-template-areas:
+    ".  .  wl .  ."
+    ".  .  w  .  ."
+    "al a  s  d  dl"
+    ".  .  sl .  .";
+  align-items: center;
+  justify-items: center;
+  gap: 6px 6px;
+  padding: 14px 18px;
+  background: rgba(8, 8, 10, 0.78);
+  border: 2px solid #2b2b30;
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0;
+}
+
+.keep-keys[hidden] {
+  display: none;
+}
+
+.keep-keys[data-show] {
+  animation: keep-keys var(--for, 5s) linear forwards;
+}
+
+.keep-keys kbd {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  background: linear-gradient(#f3efe4, #cfc6b4);
+  border: 2px solid #6b6253;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 #4a4337;
+  font: 700 22px var(--mono);
+  color: #1a1714;
+}
+
+.keep-keys-say {
+  font: 700 13px var(--mono);
+  letter-spacing: 0.06em;
+  color: #f3efe4;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+}
+
+.keep-keys-w { grid-area: w; }
+.keep-keys-a { grid-area: a; }
+.keep-keys-s { grid-area: s; }
+.keep-keys-d { grid-area: d; }
+.keep-keys-wl { grid-area: wl; }
+.keep-keys-sl { grid-area: sl; }
+.keep-keys-al { grid-area: al; justify-self: end; }
+.keep-keys-dl { grid-area: dl; justify-self: start; }
+
+@keyframes keep-keys {
+  0% { opacity: 0; transform: translate(-50%, -46%); }
+  6% { opacity: 1; transform: translate(-50%, -50%); }
+  90% { opacity: 1; transform: translate(-50%, -50%); }
+  100% { opacity: 0; transform: translate(-50%, -50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes keep-keys {
+    0% { opacity: 0; }
+    6%, 90% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+}
+
 /* The Genesis room's portal panel: the prompt at the door, the riddle, the block header filling in, the nonce
    dial and the open door's line, on the same dark panels as the room's pop-ups; a sheet at the foot on a phone. */
 .genesis-portal {
@@ -13926,3 +15528,295 @@ body[data-active-scene] #cave-directory-button { min-height: 44px; }
 .wp-reader .wpr-site { color: var(--gn-teal-text); }
 .wp-reader .wpr-about { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--gn-teal); background: var(--gn-panel); color: var(--gn-teal-text); font: inherit; font-size: 11px; letter-spacing: 0.08em; cursor: pointer; white-space: nowrap; }
 .wp-reader .wpr-about:hover { background: color-mix(in srgb, var(--gn-teal) 18%, transparent); }
+
+.den-eyepiece[open] { inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; box-sizing: border-box; margin: 0; border: 0; padding: 0; background: radial-gradient(circle closest-side, transparent 88%, #513e27 89%, #191719 90%, #08090b 94%); color: #f7e9ce; touch-action: none; cursor: crosshair; }
+.den-eyepiece::backdrop { background: transparent; }
+.den-optics { position: absolute; bottom: max(12px,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; width: max-content; max-width: 95%; padding: 8px 12px; background: #17151bf2; border: 1px solid #856845; border-radius: 8px; cursor: default; font: 14px/1.3 system-ui,sans-serif; }
+.den-optics p { width: 100%; text-align: center; margin: 0 0 3px; }
+.den-optics output { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
+.den-optics button { min-height: 40px; min-width: 40px; border: 1px solid #997e59; background: #30282a; color: #fff2d7; padding: 0 .65em; border-radius: 4px; cursor: pointer; }
+body:has(.den-eyepiece[open]) #stage > :not(#scene) { visibility: hidden; }
+
+.den-portrait[open] { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; box-sizing: border-box; margin: 0; padding: 0; border: 0; background: transparent; color: #fff2d7; }
+.den-portrait::backdrop { background: transparent; }
+.den-portrait a:not([hidden]) { display: inline-flex; align-items: center; min-height: 40px; padding: 0 .7em; color: #ffdea0; }
+body:has(.den-portrait[open]) #stage > :not(#scene) { visibility: hidden; }
+
+body:has(.lounge-heirloom[open]) #stage > :not(#scene) { visibility: hidden; }
+.lounge-heirloom { max-height: 80vh; overflow: auto; }
+.lounge-heirloom > :is(button, select, input, label) { display: block; margin: .6em 0; }
+.lounge-heirloom :is(button, select, input) { max-width: 100%; font: inherit; }
+.lounge-heirloom button { padding: .45em .8em; cursor: pointer; }
+.lounge-heirloom label input { display: block; margin-top: .4em; }
+@media (min-width: 900px) {
+  .lounge-heirloom { margin-right: 1.5rem; }
+}
+
+.lounge-heirloom:has(.lounge-landscape) { width: min(94vw, 1080px); max-width: 94vw; margin: auto; }
+.lounge-landscape { display: block; width: 100%; height: auto; max-height: 58dvh; object-fit: contain; }
+
+
+/* Seated era tables share the room’s materials and keep every wager at its familiar control. */
+#poker[data-poker-era="founder"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "◇"; --pk-deep: #131914; --pk-surface: #222c21; --pk-accent: #dfbc7b; --pk-bright: #fff0ca; --era-font: Georgia,serif; --era-radius: 2px; }
+#poker[data-poker-era="terminal"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "›"; --pk-deep: #141711; --pk-surface: #25281d; --pk-accent: #ffbd65; --pk-bright: #ffe2a8; --era-font: ui-monospace,monospace; --era-radius: 0px; }
+#poker[data-poker-era="circuit"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "ϟ"; --pk-deep: #0a1521; --pk-surface: #152b40; --pk-accent: #8cdcf9; --pk-bright: #daf5ff; --era-font: system-ui,sans-serif; --era-radius: 8px; }
+#poker[data-poker-era="machine"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "⚙"; --pk-deep: #161511; --pk-surface: #2d251e; --pk-accent: #eeb47b; --pk-bright: #ffe2bc; --era-font: ui-monospace,monospace; --era-radius: 2px; }
+#poker[data-poker-era="enamel"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "◆"; --pk-deep: #1c1812; --pk-surface: #332b21; --pk-accent: #e7ae87; --pk-bright: #fff0cd; --era-font: Georgia,serif; --era-radius: 14px; }
+#poker[data-poker-era="solar"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "◐"; --pk-deep: #211113; --pk-surface: #392125; --pk-accent: #efb383; --pk-bright: #ffe0b1; --era-font: Baskerville,Georgia,serif; --era-radius: 18px; }
+#poker[data-poker-era="market"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "▥"; --pk-deep: #0d1919; --pk-surface: #183334; --pk-accent: #ebc072; --pk-bright: #ffedbb; --era-font: system-ui,sans-serif; --era-radius: 3px; }
+#poker[data-poker-era="assay"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "✦"; --pk-deep: #12121b; --pk-surface: #272632; --pk-accent: #e5c58b; --pk-bright: #fff1d6; --era-font: Baskerville,Georgia,serif; --era-radius: 3px; }
+#poker[data-poker-era="root"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "⌘"; --pk-deep: #0c1b17; --pk-surface: #1a342a; --pk-accent: #9ddab8; --pk-bright: #dbf9dc; --era-font: Georgia,serif; --era-radius: 13px; }
+#poker[data-poker-era="slate"] :is(.poker-focus,.poker-sheet,.poker-leave) { --era-mark: "≋"; --pk-deep: #14181c; --pk-surface: #282e33; --pk-accent: #d9b888; --pk-bright: #f2e3cf; --era-font: Georgia,serif; --era-radius: 1px; }
+#poker :is(.poker-focus,.poker-sheet,.poker-leave) {
+  --pk-deepGlass: color-mix(in srgb,var(--pk-surface) 97%,transparent); --pk-line: color-mix(in srgb,var(--pk-accent) 38%,var(--pk-deep));
+  --pk-soft: color-mix(in srgb,var(--pk-accent) 14%,transparent); --pk-glow: color-mix(in srgb,var(--pk-accent) 40%,transparent);
+  --pk-surfaceSoft: var(--pk-surface); --pk-ink: var(--pk-deep); --pk-haloGlass: var(--pk-surface); --pk-haloSoft: var(--pk-soft);
+  --pk-deepVeil: color-mix(in srgb,var(--pk-deep) 94%,transparent); --pk-haloVeil: color-mix(in srgb,var(--pk-surface) 78%,transparent);
+  --pk-text:#f1efe7; --pk-muted:color-mix(in srgb,var(--pk-text) 77%,var(--pk-deep));
+}
+.poker-felt { position:absolute;inset:1% 4%;width:92%;height:98%;object-fit:fill;pointer-events:none;mask-image:linear-gradient(90deg,transparent,#000 3% 97%,transparent),linear-gradient(0deg,transparent,#000 4% 95%,transparent);mask-composite:intersect; }
+.poker-crest { width:54px;height:54px;flex:none; }
+.poker-table-head { justify-content:flex-start;border-bottom:3px double var(--pk-line); }
+.poker-table-head .poker-table-tools { margin-inline-start:auto; }
+.poker-table-head h3 { white-space:normal;font:500 clamp(26px,3.4vw,54px)/1.05 var(--era-font);color:var(--pk-bright); }
+.poker-focus :is(.poker-table-head,.poker-rail,.poker-dock,.poker-status-strip),#poker .poker-focus :is(.poker-seat-button,.poker-actions button) { border-radius:var(--era-radius); }
+.poker-phone-tool,.poker-phone-tools { display:none; }
+.poker-sheet { pointer-events:auto;box-sizing:border-box;width:min(100%,480px);max-width:100%;max-height:82dvh;margin:auto auto 0;overflow:auto;background:var(--pk-surface);border:1px solid var(--pk-accent);color:var(--pk-text);border-radius:18px 18px 0 0;padding:16px 16px max(16px,env(safe-area-inset-bottom)); }
+.poker-sheet::backdrop { background:#030804b8; }
+.poker-sheet header { display:flex;align-items:center;justify-content:space-between;margin-bottom:12px; }
+.poker-sheet header h3 { margin:0;font:500 24px var(--era-font);color:var(--pk-bright); }
+.poker-sheet header button { min-width:44px;font-size:20px; }
+.poker-sheet .poker-sizing { display:grid; }
+#poker .poker-sheet-content > .poker-primary { width:100%; }
+.poker-rail .poker-log { max-height:10rem; }
+/* Each surface carries its rail material into the header and action dock. */
+.poker-focus {
+  font-family:system-ui,sans-serif;
+  background:radial-gradient(ellipse at 32% 37%,var(--pk-haloVeil),transparent 66%),var(--pk-deepVeil);
+  box-shadow:0 16px 60px #0008,inset 0 3px var(--pk-accent);
+}
+.poker-focus .poker-table-head { background:transparent;border-bottom:1px solid var(--pk-line); }
+.poker-focus .poker-status-strip { background:transparent;border:0;padding:5px 0;margin-top:2px; }
+.poker-focus .poker-crest { padding:3px;box-sizing:border-box;background:var(--pk-surface);border:1px solid var(--pk-line);border-radius:var(--era-radius); }
+.poker-focus .poker-felt { inset:0;width:100%;height:100%;border-radius:39% / 43%;mask-image:none; }
+.poker-focus .poker-rail { background:transparent;border-width:0 0 0 1px;padding:0 0 0 16px;margin-top:16px; }
+.poker-focus .poker-dock { background:var(--pk-deep);border-width:1px 0 0; }
+#poker[data-your-turn="true"] .poker-dock { border-color:var(--pk-line);box-shadow:none; }
+.poker-turn.is-yours::before { content:"";display:inline-block;width:7px;height:7px;margin:0 7px 2px 0;border-radius:50%;background:var(--pk-accent); }
+#poker .poker-actions button { background:var(--pk-surface);border-color:var(--pk-line);color:var(--pk-bright); }
+#poker .poker-actions button:not(:disabled):hover { border-color:var(--pk-accent);background:var(--pk-soft); }
+.poker-focus .poker-seat-button { font-family:system-ui,sans-serif; }
+#poker .poker-seat.empty:not(.npc) .poker-seat-button {
+  width:max-content;max-width:100%;min-width:44px;min-height:44px;margin:auto;padding:3px 6px;
+  align-items:center;justify-content:center;display:flex;gap:0;background:var(--pk-deep);border-radius:var(--era-radius);
+}
+#poker .poker-seat.empty:not(.npc) .poker-seat-button::before { content:none; }
+/* While playing, retain the full seat target and its accessible name around a small numbered rail marker. */
+body[data-poker-seated="true"] #poker .poker-seat.empty:not(.npc) .poker-seat-button {
+  border:0;background:transparent;opacity:1;
+}
+body[data-poker-seated="true"] #poker .poker-seat.empty:not(.npc) .poker-seat-button::before {
+  content:attr(data-seat-number);width:23px;height:23px;margin:0;box-sizing:border-box;
+  display:grid;place-items:center;border:1px solid var(--pk-line);border-radius:50%;
+  background:var(--pk-deep);color:var(--pk-muted);font:600 11px/1 system-ui,sans-serif;
+}
+body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.poker-stack) { display:none; }
+/* The line on a computer opponent's seat lies over the foot of its plaque (its last action), out of the flow, so it
+   never changes the plaque's height. */
+.poker-focus .poker-seat .poker-ask { position:absolute;left:0;right:0;bottom:0;margin:0;background:var(--pk-deep);color:var(--pk-accent);border-top:1px solid var(--pk-line);border-radius:0 0 var(--era-radius) var(--era-radius); }
+.poker-focus .poker-pot strong { font-family:var(--era-font);color:#fff8e8;text-shadow:0 1px 5px #0008; }
+.poker-focus .poker-board .poker-card-slot { border-color:#f7ead74a; }
+#poker[data-poker-era="founder"] .poker-table-title h3 { font-variant:small-caps;letter-spacing:.025em; }
+#poker[data-poker-era="founder"] .poker-dock { border-top:3px double var(--pk-line); }
+#poker[data-poker-era="terminal"] .poker-table-head { border-bottom-style:dashed; }
+#poker[data-poker-era="terminal"] .poker-dock { border-top-style:dashed; }
+#poker[data-poker-era="terminal"] .poker-sheet { background:repeating-linear-gradient(0deg,transparent 0 9px,#f3c67d09 9px 10px),var(--pk-surface);font-family:ui-monospace,monospace; }
+#poker[data-poker-era="circuit"] .poker-table-head { border-image:linear-gradient(90deg,var(--pk-accent),var(--pk-line) 30%,transparent) 1; }
+#poker[data-poker-era="machine"] .poker-crest { background:radial-gradient(circle at 6px 6px,#d1a779 1px,transparent 2px),radial-gradient(circle at calc(100% - 6px) calc(100% - 6px),#c59769 1px,transparent 2px),linear-gradient(155deg,#4b3c30,#27221c); }
+#poker[data-poker-era="machine"] .poker-pot strong { padding:2px 7px;border:1px solid var(--pk-line);background:#211b16;font-family:ui-monospace,monospace; }
+#poker[data-poker-era="enamel"] .poker-table-head { border-bottom:3px solid;border-image:repeating-linear-gradient(45deg,#ab5741 0 8px,#e1c7a5 8px 16px) 3; }
+#poker[data-poker-era="enamel"] .poker-table-title h3 { font-style:italic;font-weight:700; }
+#poker[data-poker-era="enamel"] .poker-actions button:not(:first-child) { color:#46281f;background:#f1dfc2;border-color:#a97758; }
+#poker[data-poker-era="solar"] .poker-crest { border-radius:50%;background:linear-gradient(90deg,#643a31 50%,#29191f 50%); }
+#poker[data-poker-era="solar"] .poker-table-title h3 { font-style:italic; }
+#poker[data-poker-era="market"] .poker-table-title h3 { text-transform:uppercase;letter-spacing:-.035em;font-weight:700; }
+#poker[data-poker-era="assay"] :is(.poker-table-head,.poker-dock,.poker-sheet) { border-style:double;border-block-width:3px; }
+#poker[data-poker-era="assay"] .poker-table-title h3 { font-variant:small-caps; }
+#poker[data-poker-era="root"] :is(.poker-crest,.poker-actions button) { border-radius:16px 3px; }
+#poker[data-poker-era="root"] .poker-table-title h3 { font-style:italic; }
+#poker[data-poker-era="slate"] .poker-crest { border-left:4px double var(--pk-accent); }
+#poker[data-poker-era="slate"] .poker-dock { border-top:2px dashed #8c7f6b; }
+@media (max-width: 720px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px) {
+  .poker-focus { padding:6px; }
+  .poker-table-head { align-items:center;padding:4px;gap:5px; }
+  .poker-crest { width:30px;height:30px; }
+  .poker-table-head h3 { font-size:clamp(20px,5.5vw,32px); }
+  .poker-table-head .poker-kicker { display:none; }
+  .poker-table-tools .poker-free { display:none; }
+  .poker-dock .poker-turn-help { visibility:hidden; }
+  .poker-focus .poker-status-strip { margin-top:3px;padding:3px 7px; }
+  .poker-table-layout { gap:5px; }
+  .poker-arena { height:clamp(255px,43dvh,420px);margin:36px auto 40px; }
+  .poker-felt { inset:1% 0;width:100%; }
+  .poker-seat { width:clamp(49px,15vw,66px); }
+  #poker .poker-seat-button { min-width:44px;min-height:44px;padding:3px;align-items:center; }
+  .poker-seat-button :is(.poker-ask,.poker-last-action) { display:none; }
+  .poker-seat .poker-face { position:static;width:clamp(26px,7vw,32px);height:clamp(26px,7vw,32px);border-width:1px; }
+  .poker-seat .poker-seat-emote { left:calc(50% - 13px);top:0; }
+  .poker-seat-clock { left:-3px;top:-8px;padding:2px 4px;font-size:8.5px; }
+  .poker-seat .poker-stack { font-size:10px; }
+  .poker-center { left:18%;right:18%; }
+  .poker-arena .poker-dealer { --bust:21px;--face:24px;bottom:calc(100% - 4px); }
+  .poker-pot { margin:2px 0; }
+  .poker-pot-chips { height:13px; }
+  .poker-board { gap:2px; }
+  .poker-street { margin-top:4px; }
+  .poker-board .poker-card,.poker-hand .poker-card { width:clamp(27px,8vw,42px);flex:0 0 clamp(27px,8vw,42px); }
+  :is(.poker-board,.poker-hand) .poker-card[data-face] { position:relative;overflow:hidden;background:linear-gradient(120deg,#fffdf4,#e5e3d7);color:#222a2b; }
+  :is(.poker-board,.poker-hand) .poker-card[data-face] svg { visibility:hidden; }
+  :is(.poker-board,.poker-hand) .poker-card[data-face]::before,
+  :is(.poker-board,.poker-hand) .poker-card[data-face]::after { position:absolute;font:700 clamp(17px,5vw,23px)/1 Georgia,serif; }
+  :is(.poker-board,.poker-hand) .poker-card[data-face]::before { content:attr(data-rank);top:2px;left:4px; }
+  :is(.poker-board,.poker-hand) .poker-card[data-face]::after { content:attr(data-suit);bottom:2px;right:4px; }
+  :is(.poker-board,.poker-hand) .poker-card[data-red="true"] { color:#a32c40; }
+  /* The phone's dock: the private hand beside the turn line, then the help-or-notice slot and the action row, the
+     same rows whether or not it is the visitor's turn. */
+  .poker-dock { --pk-slot:32px;--pk-act:53px;position:sticky;bottom:0;z-index:4;padding:8px;gap:4px 8px;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"private turn" "slot slot" "act act";grid-template-rows:62px var(--pk-slot) var(--pk-act); }
+  .poker-dock .poker-decision { display:contents; }
+  .poker-private { grid-area:private;grid-template-columns:auto 1fr;column-gap:10px; }
+  .poker-private .poker-hand { justify-self:start; }
+  .poker-private-label,.poker-private p,.poker-private small { margin:0; }
+  /* The hand's name wraps to two lines in the phone's narrow column ("Your private cards"), so two are kept, and the
+     private hand fills its row rather than growing round its words. */
+  .poker-private { align-self:stretch;min-height:0; }
+  .poker-private small { min-height:2.8em; }
+  .poker-dock .poker-turn { font-size:13px;margin:0;height:auto;align-self:stretch;text-align:end; }
+  .poker-dock .poker-sizing,.poker-dock .poker-bet-help,.poker-dock [data-poker="raise"],.poker-focus .poker-rail { display:none; }
+  .poker-phone-tools { display:flex;gap:4px; }
+  #poker .poker-phone-tools button { flex:1;min-width:0;font-size:11px;padding:4px; }
+  .poker-phone-tool { display:block; }
+  .poker-phone-tools button,.poker-actions button,.poker-sheet .poker-presets button { min-height:44px; }
+}
+
+.poker-seat-cards .poker-card[data-card="back"] { position:relative; }
+.poker-seat-cards .poker-card[data-card="back"]::after { content:var(--era-mark);position:absolute;inset:0;display:grid;place-items:center;border:2px double var(--pk-accent);border-radius:2px;background:var(--pk-surface);color:var(--pk-accent);font:bold calc(var(--card-w) * 0.4)/1 Georgia; }
+.poker-table-head h3[tabindex="-1"]:focus { outline:none; }
+.poker-arena .poker-face { border-color:var(--pk-line); }
+@container poker-seat (min-width:112px) {
+  .poker-seat-button > .poker-ask { grid-column:1 / -1;margin-top:3px;justify-self:stretch; }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px) {
+  .poker-seat-cards .poker-card[data-card="back"]::after { border-width:1px; }
+  .poker-table-head .poker-table-tools { max-width:96px; }
+  .poker-table-head h3 { overflow-wrap:anywhere; }
+  .poker-focus .poker-phone-tools button { padding-inline:2px; }
+}
+
+@media (pointer: coarse) and (max-width: 960px) and (max-height: 520px) and (orientation: landscape) {
+  .poker-focus { inset: 48px max(5px,env(safe-area-inset-right)) max(3px,var(--safe-bottom)) max(5px,env(safe-area-inset-left)); }
+  .poker-table-head { min-height: 44px; }
+  .poker-table-head h3 { font-size: 22px; }
+  .poker-table-head .poker-kicker { display: none; }
+  .poker-table-head .poker-table-tools { max-width: none; }
+  /* A phone on its side: the table takes the left of the panel from under the head to the foot, and the status strip
+     and the dock stand in the right, so the table gets the height. The seats spread a little further apart, their faces
+     a little smaller, so nine plaques fit the shorter table without touching. */
+  .poker-focus { display: grid; grid-template-columns: minmax(0,3fr) minmax(0,2fr); grid-template-rows: auto auto minmax(0,1fr); align-content: start; column-gap: 10px; }
+  .poker-table-head { grid-column: 1 / -1; }
+  .poker-status-strip { grid-area: 2 / 2; }
+  .poker-table-layout, .poker-play { display: contents; }
+  .poker-arena { grid-area: 2 / 1 / 4 / 2; height: clamp(150px, calc(100dvh - 210px), 230px); margin: 46px 0; }
+  .poker-dock { grid-area: 3 / 2; align-self: start; position: static; margin-top: 6px; }
+  .poker-seat .poker-face { width: 22px; height: 22px; }
+  .poker-seat .poker-player { font-size: 9px; }
+  .poker-seat[data-position="1"] { left: 25%; }
+  .poker-seat[data-position="8"] { left: 75%; }
+  .poker-seat:is([data-position="2"], [data-position="7"]) { top: 64%; }
+  .poker-seat:is([data-position="3"], [data-position="6"]) { top: 22%; }
+  .poker-pot-chips { display: none; }
+  .poker-pot strong { font-size: 18px; }
+  .poker-board .poker-card,.poker-hand .poker-card { width: 27px;flex-basis: 27px; }
+  .poker-board .poker-card[data-face]::after,.poker-hand .poker-card[data-face]::after { font-size: 14px; }
+  .poker-sheet { max-height: 96dvh; }
+}
+
+.poker-leave { pointer-events:auto; width:min(27rem,calc(100% - 2rem)); box-sizing:border-box; padding:22px; color:var(--pk-bright); background:var(--pk-surface); border:1px solid var(--pk-accent); border-radius:var(--era-radius); }
+.poker-leave::backdrop { background:#080909bf; }
+.poker-leave h3 { margin:0; font:500 25px var(--era-font); }
+.poker-leave p { margin:12px 0 20px; line-height:1.5; }
+.poker-leave div { display:flex; flex-wrap:wrap; gap:8px; }
+#poker .poker-leave button { flex:1; min-height:44px; }
+
+/* Keep secondary table information in the same dialog on every screen. */
+.poker-focus .poker-table-layout { display:block;max-width:1050px;margin-inline:auto; }
+.poker-focus .poker-play { display:block; }
+.poker-dock .poker-sizing,.poker-dock .poker-bet-help,.poker-dock [data-poker="raise"] { display:none; }
+.poker-focus .poker-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#poker[data-connection="practice"] .poker-connection { display:none; }
+.poker-dock:has(.poker-turn.is-yours) .poker-turn-help { visibility:hidden; }
+.poker-sheet-nav { display:flex;gap:6px;margin-bottom:12px; }
+#poker .poker-sheet-nav button { flex:1;min-width:0;padding:6px;font-size:13px; }
+#poker .poker-sheet-nav [aria-pressed="true"] { border-color:var(--pk-accent);color:var(--pk-bright);background:var(--pk-soft); }
+.poker-sheet-turn { color:var(--pk-accent);font-weight:650; }
+.poker-sheet .poker-log { max-height:28dvh;overflow-y:auto; }
+.poker-sheet .poker-history summary,.poker-sheet .poker-table-footer summary { padding-block:8px;cursor:pointer; }
+.poker-sheet .poker-rail-title { margin-block:12px; }
+.poker-sheet .poker-activity h4 { margin:0 0 6px; }
+@media (min-width:721px) and (min-height:521px) {
+  .poker-sheet { margin:auto;border-radius:var(--era-radius); }
+}
+/* Where the head carries the Emote button its tools stay on one line and the button keeps its place while it is off,
+   unseen and out of reach, so it coming and going never moves or wraps the head. */
+@media (min-width:721px) and (not (pointer:coarse)), (min-width:961px), (min-width:721px) and (min-height:521px) {
+  #poker .poker-table-tools { flex-wrap:nowrap; }
+  #poker .poker-table-tools button { white-space:nowrap; }
+  #poker .poker-table-tools .poker-emote-button[hidden] { display:inline-block !important; visibility:hidden; }
+}
+@media (max-width:720px), (pointer:coarse) and (max-width:960px) {
+  #poker .poker-table-tools { max-width:none;flex-wrap:nowrap;gap:4px; }
+  #poker .poker-table-tools button { padding-inline:6px;line-height:1.1; }
+}
+@media (pointer:coarse) and (max-width:960px) and (max-height:520px) and (orientation:landscape) {
+  .poker-focus .poker-table-layout,.poker-focus .poker-play { display:contents; }
+}
+
+@media (hover:hover) and (pointer:fine) {
+  .poker-seat-button[data-npc="1"] .poker-ask { position:absolute;inset:auto 0 0;margin:0;background:var(--pk-deep);visibility:hidden; }
+  .poker-seat-button[data-npc="1"]:is(:hover,:focus-visible) .poker-ask { visibility:visible; }
+}
+
+/* From the physical chair, the room fills the space between the title and the betting rail. */
+#poker[data-chair-view] .poker-focus {
+  display:flex;flex-direction:column;max-width:none;padding:0;border:0;background:none;box-shadow:none;
+}
+#poker[data-chair-view] .poker-table-head,#poker[data-chair-view] .poker-status-strip {
+  flex:none;padding:4px 10px;background:var(--pk-deepGlass);
+}
+#poker[data-chair-view] [data-poker="chair-view"] { border-color:var(--pk-accent);color:var(--pk-bright); }
+.poker-chair-look { flex:1 0 88px;position:relative;cursor:grab;touch-action:none;user-select:none; }
+.poker-chair-look:active { cursor:grabbing; }
+.poker-chair-look:focus-visible { outline:2px solid var(--pk-accent);outline-offset:-2px; }
+.poker-chair-look > span,.poker-chair-look output { position:absolute;bottom:6px;left:8px;padding:3px 7px;border-radius:4px;background:#101616c9;color:#fff;font:12px system-ui; }
+.poker-chair-look output { left:50%;bottom:16%;transform:translateX(-50%);font-size:14px;text-align:center; }
+@media (pointer:coarse) { .poker-look-keys { display:none; } }
+#poker[data-chair-view] .poker-table-layout { display:block;flex:none;width:min(100%,860px);margin:0 auto; }
+#poker[data-chair-view] .poker-play { display:block; }
+#poker[data-chair-view] .poker-arena { height:auto;margin:0;background:var(--pk-deepGlass); }
+#poker[data-chair-view] :is(.poker-seats,.poker-felt,.poker-dealer,.poker-pot-chips) { display:none; }
+#poker[data-chair-view] .poker-center { position:static;display:flex;flex-direction:row;gap:10px;padding:4px; }
+#poker[data-chair-view] .poker-pot { margin:0; }
+#poker[data-chair-view] .poker-pot strong { font-size:18px; }
+#poker[data-chair-view] .poker-board .poker-card { width:26px;flex-basis:26px; }
+#poker[data-chair-view] .poker-result { margin:0;padding:4px;background:var(--pk-deep); }
+#poker[data-chair-view] .poker-dock { position:static;margin:0;padding:8px 12px; }
+@media (max-width:720px) {
+  #poker .poker-now { left:max(8px,var(--safe-left));top:104px;transform:none;max-width:46vw;white-space:normal; }
+}
+@media (max-height:520px) and (orientation:landscape) {
+  #poker[data-chair-view] .poker-focus { display:grid;grid-template: auto 1fr auto / 1fr minmax(240px,42%); }
+  #poker[data-chair-view] .poker-table-head { grid-column:1/-1; }
+  #poker[data-chair-view] .poker-status-strip { grid-area:2/1;align-self:start;justify-self:start;z-index:1; }
+  #poker[data-chair-view] .poker-chair-look { grid-area:2/1/4/2; }
+  #poker[data-chair-view] .poker-table-layout { grid-area:2/2/4/3;width:100%; }
+}
