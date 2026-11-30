@@ -37152,6 +37152,10 @@ const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga
   // Its pet may be anywhere round the deck from the step before: it is given time to come round.
   const deck = await stand(0, L.deck, L.lobby, 14);
   record("cleanroom airlock: on the viewing deck the Ooga wears its own clothes, and its pet heels beside it", deck.level === 0 && deck.painted === 0 && deck.stripped === 0 && deck.worn > 0 && !!deck.pet && !deck.pet.held && Math.abs(deck.pet.feet - L.deck) < 0.05 && deck.pet.away < 2.5, JSON.stringify(deck));
+  // In the lobby with the doors shut, the view turned to trail the Ooga toward them: it stays this side of them.
+  const view = await b.evaluate(`(() => { const B = __ooga, L = BL.cleanroomModels.LAYOUT; B.pilot.navigate({ position: { x: 0.2, y: L.DECK.y, z: L.DOOR_Z - 2.65 }, yaw: 0, pitch: 0.2, dist: 4 }); B.advance(0.6, 1 / 60);
+    const eye = B.camera.position, a = B.pilot.player.root.position; return { eye: +eye.z.toFixed(2), ooga: +a.z.toFixed(2), doors: B.cleanroom.doors.k, doorZ: L.DOOR_Z, wall: L.HALL.z1 }; })()`);
+  record("cleanroom airlock: with the doors shut the view never stands behind them: turned to trail an Ooga in the lobby toward the doors, it is held inside the hall", view.doors === 0 && view.ooga < view.wall && view.eye < view.wall && view.eye > view.ooga, JSON.stringify(view));
   const ante = await stand(0, 0, L.bench + 3, 1);
   const shut = await stand(0, 0, L.in + 0.5, 1.2);
   record("cleanroom airlock: down the stair nothing is put on before the bench, the pet stays up on the deck, and the air shower stays shut to an Ooga without a suit",

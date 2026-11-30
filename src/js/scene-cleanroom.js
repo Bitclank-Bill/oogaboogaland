@@ -374,16 +374,19 @@
     };
     // Inside the hall's walls, or past its doors in the copy of the island's room, whichever the eye is in: it goes
     // from one to the other only through the doorway, as whoever it follows does, so a view kept behind an Ooga
-    // walking out trails it through the doors.
+    // walking out trails it through the doors. And only with something to take it out there: the doors open, a walk
+    // through them under way, or what it follows already in the doorway. With the doors shut it is held inside the
+    // hall however it is turned, since their leaves are no part of `CM.sight`'s blinds and a view behind them would
+    // show the doors and not the Ooga.
     const clampCamera = (p) => {
       p.y = clamp(p.y, 0.6, HALL.h - 0.6);
-      const t = pilot && pilot.orbit.target;
-      if (p.z > DOOR_Z + 0.3) {
+      const t = pilot && pilot.orbit.target, out = !!doors && doors.k > 0 || !!doorWalk && doorWalk.holding || !!t && t.z > HALL.z1 - 0.2;
+      if (out && p.z > DOOR_Z + 0.3) {
         p.x = clamp(p.x, -copy.w / 2 + 0.4, copy.w / 2 - 0.4); p.y = clamp(p.y, DECK.y + 0.5, DECK.y + copy.h - 0.4);
         p.z = Math.min(p.z, copy.view - 1);
       } else {
         p.x = clamp(p.x, HALL.x0 + 0.8, HALL.x1 - 0.8); p.z = Math.max(p.z, HALL.z0 + 0.8);
-        if (p.z > HALL.z1 - 0.6 && !(Math.abs(p.x) < D.half - 0.3 && p.y > DECK.y + 0.3 && p.y < DECK.y + D.top - 0.25)) p.z = HALL.z1 - 0.6;
+        if (p.z > HALL.z1 - 0.6 && !(out && Math.abs(p.x) < D.half - 0.3 && p.y > DECK.y + 0.3 && p.y < DECK.y + D.top - 0.25)) p.z = HALL.z1 - 0.6;
       }
       // And where it can see what it follows: in front of any solid thing between them (a deck's slab, the air
       // shower's fan units, a bank of lockers, the front wall round the doors), never behind it.
