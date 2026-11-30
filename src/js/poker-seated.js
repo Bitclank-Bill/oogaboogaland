@@ -64,8 +64,8 @@
     // Between hands: who took the pot and with what, and how long until the next deal, shown from the moment the dealer
     // shows the result (never ahead of it) until the next hand. The lines are made on a table change; the scene says
     // each frame whether the card is up and the seconds left (-1 unknown), and the DOM is written only when those change.
-    const betweenEl = by("between"), betweenTitle = by("between-title"), betweenSub = by("between-sub"), betweenNext = by("between-next");
-    let betweenOn = false, betweenIn = -2, titleText = "", subText = "";
+    const betweenEl = by("between"), betweenTitle = by("between-title"), betweenSub = by("between-sub"), betweenNext = by("between-next"), betweenCards = by("between-cards");
+    let betweenOn = false, betweenIn = -2, titleText = "", subText = "", cardsKey = "";
     const between = (on, seconds) => {
       if (on === betweenOn && seconds === betweenIn) return;
       betweenOn = on; betweenIn = seconds; betweenEl.hidden = !on;
@@ -73,8 +73,34 @@
       write(betweenTitle, "betweenTitle", titleText); write(betweenSub, "betweenSub", subText);
       write(betweenNext, "betweenNext", seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
     };
+    // The winning five, from the winner's two cards and the board: grouped as poker reads them (the pairs, trips or
+    // quads first, then by rank), each marked whether it came from the winner's own hand.
+    const bestFive = (hole, board) => {
+      const all = hole.concat(board); let best = -1, pick = null;
+      for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
+        for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
+          const five = [all[a], all[b], all[c], all[d], all[e]], score = BL.pokerRules.evaluate(five).score;
+          if (score > best) { best = score; pick = five; }
+        }
+      const count = c => pick.filter(x => x % 13 === c % 13).length;
+      return pick.sort((x, y) => count(y) - count(x) || y % 13 - x % 13);
+    };
+    // The winning hand's cards in the card, built again only when they change ("" none).
+    const showCards = (cards, hole) => {
+      const key = cards ? cards.join() : "";
+      if (key === cardsKey) return;
+      cardsKey = key; betweenCards.hidden = !cards; betweenCards.replaceChildren();
+      if (!cards) return;
+      const names = [];
+      for (const c of cards) {
+        const n = document.createElement("span"); n.className = "poker-seated-card";
+        if (hole.includes(c)) n.dataset.hole = "";
+        n.appendChild(BL.pokerCards.svg(c)); betweenCards.appendChild(n); names.push(BL.pokerCards.label(c));
+      }
+      betweenCards.setAttribute("aria-label", "Winning hand: " + names.join(", "));
+    };
     // The result's two lines: the winner (the visitor as "You") and the pot, or a split; and the winning hand's name
-    // where the hands were shown.
+    // and its five cards where the hands were shown (on a split, the larger share's).
     const resultLines = (s, seat) => {
       const r = s.result; let best = -1, most = 0, winners = 0;
       for (let j = 0; j < r.awards.length; j++) {
@@ -83,7 +109,9 @@
       }
       const p = best >= 0 ? s.seats[best] : null, shown = !!p && r.revealed && p.cards.length === 2 && p.cards.every(Number.isInteger);
       titleText = best < 0 ? "Hand complete" : winners > 1 ? "Split pot" : (best === seat ? "You win " : (r.names[best] || "Seat " + (best + 1)) + " wins ") + chips(most);
-      subText = shown && winners === 1 ? BL.pokerRules.evaluate(p.cards.concat(s.board)).name : "";
+      const full = shown && s.board.length === 5 && s.board.every(Number.isInteger);
+      subText = shown ? BL.pokerRules.evaluate(p.cards.concat(s.board)).name : "";
+      showCards(full ? bestFive(p.cards, s.board) : null, full ? p.cards : null);
     };
     let waiting = false, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0;
     // Quick bet sizes as street totals, as the 2D panel's (pot sizing includes the call first).
@@ -102,8 +130,19 @@
     // The turn marker's countdown, from the scene each frame: where the marker stands and the seconds left (-1 none),
     // and whether those seconds are the time bank's.
     const mark = { on: false, x: 0, y: 0, z: 0, seconds: -1, bank: false };
-    // The visitor's own cards on screen, for a press that peeks: middle and radius in CSS pixels (r 0 when off screen).
-    const cardsAt = { x: 0, y: 0, r: 0 };
+    // The visitor's own cards on screen, for a press that peeks: the four corners of the pair lying on the felt, in CSS
+    // pixels (x0, y0 … x3, y3, in order round it), and whether they are on screen (`on`).
+    const cardsAt = { quad: new Float32Array(8), on: false };
+    // Whether (x, y) lies inside the pair's corners: on the same side of each of the four edges.
+    const onCards = (x, y) => {
+      const q = cardsAt.quad; let side = 0;
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) & 3, cross = (q[2 * j] - q[2 * i]) * (y - q[2 * i + 1]) - (q[2 * j + 1] - q[2 * i + 1]) * (x - q[2 * i]);
+        if (cross * side < 0) return false;
+        if (cross) side = cross;
+      }
+      return side !== 0;
+    };
     for (const e of BL.pokerEmotes.EMOTES) {
       const b = document.createElement("button"); b.type = "button"; b.dataset.seatedEmote = e.id; b.textContent = e.emoji; b.setAttribute("aria-label", e.name); emotes.appendChild(b);
     }
@@ -147,9 +186,9 @@
     const unhover = () => { hoverX = hoverY = -1; };
     const down = e => {
       hover(e);
-      if (!shown || pointer !== -1 || !cardsAt.r || e.button > 0) return;
-      const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-      if (Math.hypot(x - cardsAt.x, y - cardsAt.y) > cardsAt.r) return;
+      if (!shown || pointer !== -1 || !cardsAt.on || e.button > 0) return;
+      const r = canvas.getBoundingClientRect();
+      if (!onCards(e.clientX - r.left, e.clientY - r.top)) return;
       pointer = e.pointerId; e.stopPropagation(); e.preventDefault();
       setPeek(true);
     };
@@ -163,8 +202,8 @@
       document.body.toggleAttribute("data-poker-seated-3d", shown);
       if (!shown) { closeEmotes(); if (peekOn) setPeek(false); pointer = -1; mark.on = false; labelsWanted = false; boardAt.fill(-1); unhover(); showBoard(false); holding = false; peekB.disabled = true; between(false, -1); }
     };
-    // The board's cards in 2D in the middle of the screen, the same faces the dealer has turned up, built again only
-    // when they change and shown only while the pointer is on the board.
+    // The board's cards in 2D in the middle of the screen, the same faces the dealer has turned up and an empty slot for
+    // each still to come, built again only when they change and shown only while the pointer is on the board.
     const showBoard = on => {
       let key = 0;
       if (on) for (let k = 0; k < 5; k++) key = key * 54 + boardAt[k] + 2;
@@ -172,13 +211,14 @@
       boardKey = key; boardEl.hidden = !key;
       boardEl.replaceChildren();
       if (!key) return;
+      // All five slots, a card not yet dealt as an empty outline in its place.
       const names = [];
       for (let k = 0; k < 5; k++) {
-        if (boardAt[k] < 0) continue;
-        const n = document.createElement("span"); n.className = "poker-seated-card";
-        n.appendChild(BL.pokerCards.svg(boardAt[k])); boardEl.appendChild(n); names.push(BL.pokerCards.label(boardAt[k]));
+        const n = document.createElement("span"); n.className = "poker-seated-card"; boardEl.appendChild(n);
+        if (boardAt[k] < 0) { n.dataset.empty = ""; continue; }
+        n.appendChild(BL.pokerCards.svg(boardAt[k])); names.push(BL.pokerCards.label(boardAt[k]));
       }
-      boardEl.setAttribute("aria-label", "Board: " + names.join(", "));
+      boardEl.setAttribute("aria-label", "Board: " + names.join(", ") + (names.length < 5 ? ", " + (5 - names.length) + (names.length === 4 ? " card" : " cards") + " to come" : ""));
     };
     // Whether the pointer is over the board's cards on the felt this frame: inside the four corners of the cards lying
     // there, as the view projects them.
@@ -210,15 +250,24 @@
     };
     // The visitor's own hand in the bottom left's inset, first person and third: its faces (only the snapshot's own,
     // never a peek's rule).
-    let handKey = "";
+    // Which of the two have come down in front of the visitor this hand (bit k for card k, from the scene each frame,
+    // `frame`'s `landed`): the inset shows a card only once it has landed, so the deal turns them up one at a time, and
+    // keeps it once it has (the dealer gathering them in, or a fold, takes them off the felt, not out of the hand).
+    // `landedHand` is the hand they were counted for.
+    let handKey = "", landedBits = 0, landedHand = -1;
     const showHand = s => {
       const p = own >= 0 ? s.seats[own] : null, cards = p && p.inHand && p.cards.length === 2 && p.cards.every(Number.isInteger) ? p.cards : null;
-      const key = cards ? cards[0] + "," + cards[1] : p && p.inHand ? "backs" : "";
+      if (s.hand !== landedHand) { landedHand = s.hand; landedBits = 0; }
+      const shown = p && p.inHand ? landedBits : 0;
+      const key = !shown ? "" : (cards ? cards[0] + "," + cards[1] : "backs") + ":" + shown;
       if (key === handKey) return;
       handKey = key;
       hand.replaceChildren();
       if (!key) return;
-      for (let i = 0; i < 2; i++) {
+      // Left to right as they lie in front of the visitor: the second card on their left, the first on their right
+      // (`pokerModels`' pair, the second at the seat's +x, its left), so the inset reads as a peek at them does.
+      for (let i = 1; i >= 0; i--) {
+        if (!(shown & (1 << i))) continue;
         const n = document.createElement("span"); n.className = "poker-seated-card";
         const c = cards ? cards[i] : null;
         n.setAttribute("role", "img"); n.setAttribute("aria-label", BL.pokerCards.label(c)); n.appendChild(BL.pokerCards.svg(c)); hand.appendChild(n);
@@ -233,6 +282,7 @@
     // A change at the table: `s` is its snapshot as the visitor may see it, `seat` their own seat (-1 watching),
     // `index` the table, `opts` { autoDeal, sittingOut, live, labels }.
     const update = (s, seat, index, opts) => {
+      if (seat !== own || index !== tableAt) landedHand = -1;
       snap = s; own = seat; version = s.version; tableAt = index;
       const me = seat >= 0 ? s.seats[seat] : null, l = s.legal, mine = !!me && s.turn === seat && !!l;
       write(table, "table", "Table " + (index + 1));
@@ -245,7 +295,7 @@
       write(pot, "pot", chips(s.pot));
       write(call, "call", mine ? l.call ? chips(Math.min(l.call, me.stack)) : "Check" : "—");
       write(result, "result", s.result ? resultLine(s) : "");
-      if (s.result) resultLines(s, seat); else titleText = subText = "";
+      if (s.result) resultLines(s, seat); else { titleText = subText = ""; showCards(null, null); }
       betweenIn = -2;
       showHand(s);
       // Still to act in a hand under way but not on turn, the choices stay up as the move to make in turn: Check/Fold
@@ -297,11 +347,14 @@
       for (let j = 0; j < r.awards.length; j++) if (r.awards[j] > most) { most = r.awards[j]; best = j; }
       return best < 0 ? "Hand complete" : (j => (r.names[j] || "Seat " + (j + 1)) + " collects " + chips(most))(best);
     };
-    // Each frame: the turn marker's place over the acting head and its seconds left, where the visitor's cards are, and
-    // whether they hold any (`held`); a peek under way lets go the moment they do not.
-    const frame = (on, x, y, z, seconds, bank, cx, cy, cr, held) => {
+    // Each frame: the turn marker's place over the acting head and its seconds left, the corners of the visitor's cards
+    // on screen (`quad`, null when they hold none or are off screen; copied, so the caller keeps its array), whether
+    // they hold any (`held`; a peek under way lets go the moment they do not), and which have landed in front of them
+    // (`landed`, bit k for card k), which turns the inset's cards up as they come down.
+    const frame = (on, x, y, z, seconds, bank, quad, held, landed) => {
+      if (snap && (landed & ~landedBits) && snap.hand === landedHand) { landedBits |= landed; showHand(snap); }
       mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank;
-      cardsAt.x = cx; cardsAt.y = cy; cardsAt.r = cr;
+      cardsAt.on = !!quad; if (quad) cardsAt.quad.set(quad);
       if (holding !== !!held) { holding = !!held; peekB.disabled = !holding; if (!holding && peekOn) setPeek(false); }
     };
     // Board card k as it lies on the felt this frame: its card face up, or -1 while it is not there or not turned.
@@ -366,7 +419,7 @@
       canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", hover); canvas.removeEventListener("pointerleave", unhover);
       window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
       window.removeEventListener("pointerdown", notePress, true); window.removeEventListener("keyup", keyUp, true);
-      emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0;
+      emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
       for (const k in lines) delete lines[k];
       snap = null;
     };

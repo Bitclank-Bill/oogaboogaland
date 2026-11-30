@@ -105,9 +105,64 @@
   const HOLE_XZ = new Float64Array(SEATS * 4), SEAT_YAW = new Float64Array(SEATS), SLOT_XZ = new Float64Array(10), BET_XZ = new Float64Array(SEATS * 2);
   for (let j = 0; j < SEATS; j++) { BET_XZ[j * 2] = Z.seats[j].bet.x; BET_XZ[j * 2 + 1] = Z.seats[j].bet.z; SEAT_YAW[j] = Z.seats[j].cards.yaw; for (let k = 0; k < 2; k++) { HOLE_XZ[j * 4 + k * 2] = Z.seats[j].hole[k].x; HOLE_XZ[j * 4 + k * 2 + 1] = Z.seats[j].hole[k].z; } }
   for (let k = 0; k < 5; k++) { SLOT_XZ[k * 2] = Z.slots[k].x; SLOT_XZ[k * 2 + 1] = Z.slots[k].z; }
-  // The turn of the dealer's head toward each seat's sitter (+ to its left, the table's +x).
-  const SEAT_LOOK = new Float64Array(SEATS);
-  for (let j = 0; j < SEATS; j++) SEAT_LOOK[j] = Math.max(-LOOK_MAX, Math.min(LOOK_MAX, Math.atan2(P.SEATS[j].hipX, P.SEATS[j].hipZ - P.DEALER_Z - LOOK_FROM)));
+  // The turn of the dealer's head toward each seat's sitter (+ to its left, the table's +x), and of its eyes (-1 to 1, the
+  // same way). A seat further round than BESIDE (the two right beside the dealer) gets only BESIDE_HEAD of a turn, and
+  // the eyes slide over to that side the rest of the way, rather than the head craning round to it.
+  const BESIDE = 1.4, BESIDE_HEAD = 0.75;
+  const SEAT_LOOK = new Float64Array(SEATS), SEAT_EYE = new Float64Array(SEATS);
+  for (let j = 0; j < SEATS; j++) {
+    const a = Math.atan2(P.SEATS[j].hipX, P.SEATS[j].hipZ - P.DEALER_Z - LOOK_FROM), side = Math.abs(a) > BESIDE;
+    SEAT_LOOK[j] = side ? Math.sign(a) * BESIDE_HEAD : Math.max(-LOOK_MAX, Math.min(LOOK_MAX, a));
+    SEAT_EYE[j] = side ? Math.sign(a) : 0;
+  }
+  // The dealer's eyes, as parts that can slide: the head draws its irises and their glints into its own face, so a plate
+  // in the socket's own colour is laid just proud of each socket and the irises and glints, copied from the face, just
+  // proud of that, on a node that moves along the head's x. Found from the head's own faces, once a head geometry; null
+  // for a head with no such eyes. EYE_SLIDE is how far the irises go to either side, inside the socket.
+  const EYE_SLIDE = 0.04, EYE_PROUD = 0.002, eyeParts = new WeakMap();
+  const hex = c => "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const eyesOf = geo => {
+    if (eyeParts.has(geo)) return eyeParts.get(geo);
+    const V = geo.verts, boxes = new Map();
+    // Every face square to the head's forward axis, gathered by its colour and its plane into its bounds.
+    for (const f of geo.faces) {
+      const z = V[3 * f.i[0] + 2];
+      let flat = true;
+      for (const i of f.i) if (Math.abs(V[3 * i + 2] - z) > 1e-4) { flat = false; break; }
+      if (!flat || f.i.length < 3) continue;
+      const key = f.color.join() + "@" + z.toFixed(4); let b = boxes.get(key);
+      if (!b) boxes.set(key, b = { color: f.color, emissive: f.emissive || 0, z, lo: [Infinity, Infinity], hi: [-Infinity, -Infinity], parts: [null, null] });
+      // Its two sides kept apart (`parts`: left of the head's middle, right of it), each the bounds of its faces there.
+      let x0 = Infinity, x1 = -Infinity;
+      for (const i of f.i) { x0 = Math.min(x0, V[3 * i]); x1 = Math.max(x1, V[3 * i]); }
+      const part = b.parts[x0 + x1 < 0 ? 0 : 1] || (b.parts[x0 + x1 < 0 ? 0 : 1] = [Infinity, Infinity, -Infinity, -Infinity]);
+      for (const i of f.i) {
+        const x = V[3 * i], y = V[3 * i + 1];
+        part[0] = Math.min(part[0], x); part[1] = Math.min(part[1], y); part[2] = Math.max(part[2], x); part[3] = Math.max(part[3], y);
+        b.lo[0] = Math.min(b.lo[0], x); b.lo[1] = Math.min(b.lo[1], y); b.hi[0] = Math.max(b.hi[0], x); b.hi[1] = Math.max(b.hi[1], y);
+      }
+    }
+    // The iris: a coloured (not grey) pair, one square each side, mirrored about the head's middle; the socket the
+    // colour on the same plane that holds them with room to slide; the glint a colour on that plane inside the irises.
+    let iris = null, socket = null, glint = null;
+    for (const b of boxes.values()) {
+      const [l, r] = b.parts, c = b.color;
+      if (!l || !r || Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 24 || Math.abs(l[0] + r[2]) > 1e-3 || Math.abs(l[2] + r[0]) > 1e-3) continue;
+      if (Math.abs((l[2] - l[0]) - (l[3] - l[1])) > 1e-3 || l[2] - l[0] > 0.1) continue;
+      for (const s of boxes.values()) if (s !== b && s.z === b.z && s.lo[0] <= b.lo[0] - EYE_SLIDE && s.hi[0] >= b.hi[0] + EYE_SLIDE && s.lo[1] <= b.lo[1] + 1e-4 && s.hi[1] >= b.hi[1] - 1e-4 && s.hi[1] - s.lo[1] < 0.1) { iris = b; socket = s; }
+      if (iris) break;
+    }
+    if (iris) for (const b of boxes.values()) if (b !== iris && b !== socket && b.z === iris.z && b.lo[0] >= iris.lo[0] - 1e-4 && b.hi[0] <= iris.hi[0] + 1e-4 && b.lo[1] >= iris.lo[1] - 1e-4 && b.hi[1] <= iris.hi[1] + 1e-4) glint = b;
+    let out = null;
+    if (iris) {
+      const flat = (b, z, [x0, y0, x1, y1]) => M.box({ w: x1 - x0, h: y1 - y0, d: EYE_PROUD, color: hex(b.color), emissive: b.emissive, offset: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: iris.z + z } });
+      const plate = M.characterGeometry(flat(socket, EYE_PROUD / 2, [socket.lo[0], socket.lo[1], socket.hi[0], socket.hi[1]]));
+      const pupils = M.characterGeometry(M.merge(...iris.parts.map(r => flat(iris, 1.5 * EYE_PROUD, r)), ...(glint ? glint.parts.filter(Boolean).map(r => flat(glint, 2.5 * EYE_PROUD, r)) : [])));
+      out = { plate, pupils };
+    }
+    eyeParts.set(geo, out);
+    return out;
+  };
   // Each table's live deal by the table's index (`chipGesture`), from the playing scene's `register` to its `dispose`.
   const live = new Array(BL.pokerRules.TABLES || 8).fill(null);
   const ACTION = { take: 1, follow: 2, chips: 3, rest: 0 };
@@ -266,12 +321,16 @@
     let head = 0, count = 0, fresh = 0, playing = false, launched = 0, evSource = 0;
     // The frame's fractions kept in a typed array, so none is boxed into a new heap number as it changes: the event's
     // time and length, the queue's rate, the shuffle's time (-1 while none), pending's answer; and a pose handed over a call.
-    const F = new Float64Array(10), EVT = 0, EVDUR = 1, RATE = 2, SHUFT = 3, PEND = 4, RISE = 5, LEFT = 6, IDLE = 7, IDLE_END = 8, LOOK = 9, POSE = new Float64Array(5);
+    const F = new Float64Array(12), EVT = 0, EVDUR = 1, RATE = 2, SHUFT = 3, PEND = 4, RISE = 5, LEFT = 6, IDLE = 7, IDLE_END = 8, LOOK = 9, EYE = 10, EYE_AT = 11, POSE = new Float64Array(5);
     F[RATE] = 1; F[SHUFT] = -1; F[RISE] = 1; F[IDLE] = -1;
     // The wait's shuffle: its clock in F[IDLE] (-1 while none), whether a hand is awaited (`expect`), and once it is
     // being left, where its last riffle ends (F[IDLE_END]). The head: the turn asked for in F[LOOK].
     let awaited = false, idleOut = false;
     const head0 = agent.parts ? agent.parts.head : null;
+    // The eyes that slide (`eyesOf`), on the head the dealer is drawn with; null where it has none to slide.
+    const eyes = agent.visualHead && agent.visualHead.geometry ? eyesOf(agent.visualHead.geometry) : null;
+    const pupils = eyes ? S.createNode({ geometry: eyes.pupils }) : null;
+    if (eyes) S.addChild(agent.visualHead, S.createNode({ geometry: eyes.plate }), pupils);
     // The hands: where each fist is now and where it is going, the free hand's action, and a gesture's path.
     const hand = new Float32Array(6), want = new Float32Array(6), dest = new Float32Array(4);
     // The chips' gesture on the free hand: its time and length (0 for none), and its path's start and end, x and z.
@@ -712,6 +771,11 @@
       if (head0) {
         const busy = F[SHUFT] >= 0 || playing && (deckDraw(qKind[head]) || qKind[head] === COLLECT), turn = busy ? 0 : F[LOOK];
         head0.rotation.y = far ? turn : head0.rotation.y + (turn - head0.rotation.y) * (1 - Math.exp(-LOOK_EASE * dt));
+        if (pupils) {
+          const eye = busy ? 0 : F[EYE];
+          F[EYE_AT] = far ? eye : F[EYE_AT] + (eye - F[EYE_AT]) * (1 - Math.exp(-LOOK_EASE * dt));
+          pupils.position.x = F[EYE_AT] * EYE_SLIDE;
+        }
       }
       // The chips' gesture over all of it, on its own time (never the queue's): out from where the hand is, along its
       // path as the chips move, and back to what the cards have it doing.
@@ -771,8 +835,8 @@
     const dispose = () => { if (live[index] === api) live[index] = null; };
     /** Whether a hand is awaited at the table (the scene's, each frame): while it is, the dealer shuffles on through the wait. */
     const expect = on => { awaited = !!on; };
-    /** Turns the dealer's head to seat `seat`'s sitter, the seat on turn (-1 for none). */
-    const look = seat => { F[LOOK] = seat >= 0 && seat < SEATS ? SEAT_LOOK[seat] : 0; };
+    /** Turns the dealer's head (and, for a seat right beside it, its eyes) to seat `seat`'s sitter, the seat on turn (-1 for none). */
+    const look = seat => { const on = seat >= 0 && seat < SEATS; F[LOOK] = on ? SEAT_LOOK[seat] : 0; F[EYE] = on ? SEAT_EYE[seat] : 0; };
     const api = {
       root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes, expect, look,
       /** Whether the dealer is shuffling through the wait before a deal. */

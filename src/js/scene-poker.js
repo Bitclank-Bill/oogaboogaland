@@ -806,7 +806,7 @@
   let seatedUi = null, seatView = "first", lastThree = "first", seatYaw = 0, seatPitch = -0.32, peekK = 0, peekPosed = false;
   let nearTable = null, lifted = null, flatGeo = null, bentGeo = null, remotePeek = null, remotePosed = null, markers = null, markerGeo = null, backGeo = null;
   const smooth = u => u * u * (3 - 2 * u);
-  const SCR_A = { x: 0, y: 0, depth: 0 }, SCR_B = { x: 0, y: 0, depth: 0 };
+  const SCR_A = { x: 0, y: 0, depth: 0 }, CARDS_QUAD = new Float32Array(8);
   const atOwnTable = () => seated && seatTable === selected && !pendingStand;
   const markGeometry = () => markerGeo || (markerGeo = BL.models.lathe({ segments: 12, color: "#ffd65a", emissive: 1, profile: [[0, 0], [0.085, 0.13], [0.05, 0.19], [0, 0.2]] }));
   // The turn's seconds left on the snapshot's `clock`, in the practice clock's time base (`session.clock`, seconds,
@@ -973,6 +973,8 @@
     // landed in front of them. Without them the HUD offers none and one that was held lets go.
     const mine = seated && heroChair >= 0 ? snapshots[seatTable] : null, me = mine ? mine.seats[heroChair % 9] : null, pair = me ? room.tables[seatTable].backs[heroChair % 9] : null;
     const holding = !!me && me.inHand && !me.folded && !mine.result && pair.visible && pair.children[0].visible && pair.children[1].visible;
+    // Which of the visitor's two cards lie in front of them now (bit k for card k), for the inset to show as they land.
+    const landed = pair && pair.visible ? (pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0) : 0;
     const want = !!seatedUi && seatedUi.shown && seatedUi.peeking && holding ? 1 : 0;
     peekK = want ? Math.min(1, peekK + dt / 0.22) : Math.max(0, peekK - dt / 0.18);
     let focusTable = atOwnTable() ? seatTable : panel.focused ? selected : -1, best = Infinity;
@@ -1013,13 +1015,19 @@
     // The countdown over the focused table's marker, and where the visitor's own cards are on screen.
     let seconds = -1, on = false, mx = 0, my = 0, mz = 0;
     if (focusTable >= 0 && markers[focusTable].visible) { const m = markers[focusTable]; on = true; mx = m.position.x; my = m.position.y; mz = m.position.z; seconds = clockSeconds(snapshots[focusTable]); }
-    let cx = 0, cy = 0, cr = 0;
-    if (seatedUi.shown && heroChair >= 0) {
-      const T = BL.pokerModels.TABLES[seatTable], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards;
-      const a = renderer.project(T.x + z.x, BL.pokerModels.FELT_Y + 0.03, T.z + z.z, SCR_A);
-      if (a) { cx = a.x; cy = a.y; const b = renderer.project(T.x + z.x + 0.2 * Math.cos(z.yaw), BL.pokerModels.FELT_Y + 0.03, T.z + z.z - 0.2 * Math.sin(z.yaw), SCR_B); cr = b ? Math.max(44, 1.5 * Math.hypot(b.x - cx, b.y - cy)) : 44; }
+    // The pair's own footprint on the felt (`ZONES.seats[].cards`, both cards and nothing round them), projected corner
+    // by corner, so a press peeks only on the cards themselves.
+    let quad = null;
+    if (seatedUi.shown && heroChair >= 0 && holding) {
+      const T = BL.pokerModels.TABLES[seatTable], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards, c = Math.cos(z.yaw), sn = Math.sin(z.yaw);
+      quad = CARDS_QUAD;
+      for (let k = 0; k < 4 && quad; k++) {
+        const a = k === 0 || k === 3 ? -1 : 1, b = k < 2 ? -1 : 1;
+        const at = renderer.project(T.x + z.x + c * a * z.hw + sn * b * z.hd, BL.pokerModels.FELT_Y + 0.03, T.z + z.z - sn * a * z.hw + c * b * z.hd, SCR_A);
+        if (at) { quad[2 * k] = at.x; quad[2 * k + 1] = at.y; } else quad = null;
+      }
     }
-    seatedUi.frame(on, mx, my, mz, seconds, clockBank, cx, cy, holding ? cr : 0, holding);
+    seatedUi.frame(on, mx, my, mz, seconds, clockBank, quad, holding, landed);
     // Between hands the HUD's result card: up once the dealer shows the result, with the practice table's seconds to
     // its next deal where it deals itself.
     if (seatedUi.shown && seatTable >= 0) {
