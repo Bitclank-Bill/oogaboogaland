@@ -307,6 +307,178 @@
       // Satellite floors and underground platforms use the same support as
       // walking. A separate point ray loses a tread before the core clears it.
       && (landing(x, y, z) || Number.isFinite(y) && Math.abs(support(e, x, z, y, 0.02) - y) < 0.05);
+    // A chilling companion reaches a cave top only up the vertical wall its mound turns to the meadow, and comes down
+    // it the same way. The stepped slopes at a mound's corners are no footing of its own (`slopeFooting`): a step or
+    // a hop onto one is refused, and one already standing there may only go level or down. A roof's lanes are the
+    // lines up the flat middle of that wall, read once a visit from the terrain: `foot` on the meadow in front of
+    // it, `top` on the roof behind its edge, and the bearing into the rock between them.
+    const LANE_STEP = 0.5, LANE_REACH = 4, LANE_SIDE = 2, LANE_OUT = 2.4, LANE_IN = 1.4, LANE_MARCH = 0.25;
+    const MOUND_REACH = 14, ROOF_BAND = 1.6, SLOPE_FLOOR = 0.8;
+    const roofList = ctx.climbRoofs || ctx.loungeRoofs || [];
+    const roofFloor = (roof) => Number.isFinite(roof.floor) ? roof.floor : 0;
+    const laneEdges = new Float64Array(Math.round(LANE_REACH * 2 / LANE_STEP) + 1), laneTops = new Float64Array(laneEdges.length), laneSolid = new Uint8Array(laneEdges.length);
+    const roofLanes = (roof) => {
+      if (roof.lanes) return roof.lanes;
+      const lanes = roof.lanes = [], distance = Math.hypot(roof.x, roof.z);
+      if (!ctx.surfaceAt || !climbSolidAt || distance < 1) return lanes;
+      const ux = -roof.x / distance, uz = -roof.z / distance, floor = roofFloor(roof), count = laneEdges.length;
+      for (let i = 0; i < count; i++) {
+        const side = -LANE_REACH + i * LANE_STEP, x = roof.x + uz * side, z = roof.z - ux * side;
+        let top = NaN, foot = NaN;
+        laneEdges[i] = laneTops[i] = NaN;
+        if (!(ctx.surfaceAt(x, z) >= roof.y - 1)) continue;
+        for (let d = 0; d <= 12; d += LANE_MARCH) {
+          const height = ctx.surfaceAt(x + ux * d, z + uz * d);
+          if (height >= roof.y - 1 && !Number.isFinite(foot)) top = d;
+          else if (!Number.isFinite(foot)) { if (!(d - top <= 2)) break; if (height <= floor + 0.6) foot = d; }
+          else if (!(Math.abs(height - floor) <= 0.6)) { foot = NaN; break; }
+          else if (d >= foot + LANE_OUT + 1.2) break;
+        }
+        if (!Number.isFinite(foot)) continue;
+        laneEdges[i] = foot; laneTops[i] = top;
+      }
+      const reach = Math.round(LANE_SIDE / LANE_STEP);
+      // Flat for a body's width either side; and square to the wall those stretches make, which need not face the
+      // island's middle: the least-squares line through their feet.
+      let faced = false, flats = 0, sumS = 0, sumE = 0, sumSS = 0, sumSE = 0;
+      for (let i = reach; i < count - reach; i++) {
+        let flat = Number.isFinite(laneEdges[i]);
+        for (let n = -reach; flat && n <= reach; n++) flat = Math.abs(laneEdges[i + n] - laneEdges[i]) <= 0.75;
+        laneTops[i] = flat ? laneTops[i] : NaN;
+        if (!flat) continue;
+        const side = -LANE_REACH + i * LANE_STEP;
+        flats++; sumS += side; sumE += laneEdges[i]; sumSS += side * side; sumSE += side * laneEdges[i];
+      }
+      const spread = flats * sumSS - sumS * sumS, lean = spread > 1e-6 ? (flats * sumSE - sumS * sumE) / spread : 0, length = Math.hypot(1, lean);
+      const nx = (ux - uz * lean) / length, nz = (uz + ux * lean) / length;
+      // Rock at the wall's foot is a face to climb; a hollow there (a nook, a doorway) is climbed over only where the
+      // mound offers nothing else, and either way a lane keeps a body's width from where one turns into the other
+      // (a nook's jamb).
+      for (let i = 0; i < count; i++) {
+        laneSolid[i] = 0;
+        if (!Number.isFinite(laneEdges[i])) continue;
+        const side = -LANE_REACH + i * LANE_STEP, wx = roof.x + uz * side + ux * laneEdges[i], wz = roof.z - ux * side + uz * laneEdges[i];
+        for (let d = -0.6; !laneSolid[i] && d <= 0.31; d += 0.15) laneSolid[i] = climbSolidAt(wx + nx * d, floor + 1, wz + nz * d) ? 1 : 0;
+      }
+      for (let i = reach; i < count - reach; i++) {
+        if (!Number.isFinite(laneTops[i])) continue;
+        let even = true;
+        for (let n = -reach; even && n <= reach; n++) even = laneSolid[i + n] === laneSolid[i];
+        if (!even) continue;
+        const side = -LANE_REACH + i * LANE_STEP, x = roof.x + uz * side, z = roof.z - ux * side;
+        const wx = x + ux * laneEdges[i], wz = z + uz * laneEdges[i], depth = laneEdges[i] - laneTops[i] + LANE_IN;
+        const fx = wx + nx * LANE_OUT, fz = wz + nz * LANE_OUT, fy = groundAt(fx, fz, floor + 0.5);
+        const tx = wx - nx * depth, tz = wz - nz * depth, ty = groundAt(tx, tz, roof.y + 0.5);
+        if (!(Math.abs(fy - floor) <= 0.6) || !(ty >= roof.y - 1) || !landing(fx, fy, fz) || !chillCaveClear(fx, fy, fz)) continue;
+        const solid = laneSolid[i] === 1;
+        if (solid && !faced) { lanes.length = 0; faced = true; }
+        if (solid === faced) lanes.push({ fx, fy, fz, tx, ty, tz, heading: Math.atan2(-nx, -nz), fails: 0, until: 0 });
+      }
+      return lanes;
+    };
+    // The mound whose top a point stands on (its roof's index), or -1: the meadow, or a slope.
+    const moundTop = (x, y, z) => {
+      let index = -1, nearest = 9.5 * 9.5;
+      for (let i = 0; i < roofList.length; i++) {
+        const roof = roofList[i], distance2 = (roof.x - x) ** 2 + (roof.z - z) ** 2;
+        if (y >= roof.y - ROOF_BAND && distance2 < nearest) { nearest = distance2; index = i; }
+      }
+      return index;
+    };
+    const slopeFooting = (x, y, z) => {
+      if (moundTop(x, y, z) >= 0) return false;
+      let mound = false;
+      for (let i = 0; !mound && i < roofList.length; i++) {
+        const roof = roofList[i];
+        mound = y > roofFloor(roof) + SLOPE_FLOOR && (roof.x - x) ** 2 + (roof.z - z) ** 2 < MOUND_REACH * MOUND_REACH;
+      }
+      // A rock or crate on the meadow is a prop to step off (the ground is well under it), and authored stairs are a walk.
+      return mound && Math.abs(groundAt(x, z, y) - y) < 0.6 && !(ctx.stairAt && ctx.stairAt(x, y, z));
+    };
+    const slopeStepClear = (e, x, y, z, nx, ny, nz) => !autonomousChill(e) || !roofList.length
+      || !slopeFooting(nx, ny, nz) || ny <= y + 0.02 && slopeFooting(x, y, z);
+    // An outing between the meadow and a roof, or between two roofs, goes by a lane in two legs, each an ordinary
+    // goal of the walker and climber: to the lane's near end, then straight through the wall to its far end. The
+    // outing's own destination waits in `final` and still holds its resting place (`restX`). A lane an outing gave
+    // up on is passed over by everyone for a while, longer each time, and a lane another companion is on counts as
+    // farther away.
+    const restX = (e) => e.roam.viaCount ? e.roam.finalX : e.goalX;
+    const restY = (e) => e.roam.viaCount ? e.roam.finalY : e.goalY;
+    const restZ = (e) => e.roam.viaCount ? e.roam.finalZ : e.goalZ;
+    // Room for the walking body at both ends of a lane, clear of the trees and rocks that stand on a roof's edge.
+    const laneClear = (e, lane) => {
+      const compact = e.compact, mode = e.footprintMode, radius = e.radius, height = e.height, planning = e.planningRoam;
+      e.compact = e.planningRoam = true; e.footprintMode = "walk"; e.radius = WALK_RADIUS; e.height = WALK_HEIGHT;
+      const fits = staticClear(e, lane.fx, lane.fy, lane.fz, lane.fx, lane.fy, lane.fz, lane.heading, lane.heading)
+        && staticClear(e, lane.tx, lane.ty, lane.tz, lane.tx, lane.ty, lane.tz, lane.heading, lane.heading);
+      e.compact = compact; e.footprintMode = mode; e.radius = radius; e.height = height; e.planningRoam = planning;
+      return fits;
+    };
+    const pickLane = (e, index, up) => {
+      const lanes = roofLanes(roofList[index]), p = e.root.position;
+      let best = -1, least = Infinity;
+      for (let i = 0; i < lanes.length; i++) {
+        const lane = lanes[i];
+        if (elapsed < lane.until || !laneClear(e, lane)) continue;
+        let cost = up ? Math.hypot(lane.fx - p.x, lane.fz - p.z) + Math.hypot(lane.tx - e.goalX, lane.tz - e.goalZ) * 0.5
+          : Math.hypot(lane.tx - p.x, lane.tz - p.z) + Math.hypot(lane.fx - e.goalX, lane.fz - e.goalZ) * 0.5;
+        for (let n = 0; n < list.length; n++) {
+          const other = list[n];
+          if (other !== e && other.active && other.roam.viaCount && other.roam.viaRoof === index
+            && Math.abs(other.roam.viaLane - i) * LANE_STEP < 2) { cost += 6; break; }
+        }
+        if (cost < least) { least = cost; best = i; }
+      }
+      return best;
+    };
+    const viaGoal = (e) => {
+      const r = e.roam, lane = roofList[r.viaRoof].lanes[r.viaLane];
+      if ((r.viaIndex === 0) === r.viaUp) setGoal(e, lane.fx, lane.fy, lane.fz);
+      else setGoal(e, lane.tx, lane.ty, lane.tz);
+    };
+    const endVia = (e, failed) => {
+      const r = e.roam;
+      if (!r.viaCount) return;
+      if (failed) { const lane = roofList[r.viaRoof].lanes[r.viaLane]; lane.until = elapsed + 60 * ++lane.fails * lane.fails; }
+      r.viaCount = r.viaIndex = 0;
+      e.goalX = r.finalX; e.goalY = r.finalY; e.goalZ = r.finalZ;
+    };
+    const followVia = (e) => {
+      const r = e.roam, p = e.root.position;
+      if (!roofList.length) return;
+      if (e.climb.active || e.jump.active || e.drive.airborne) { r.viaSince = Infinity; return; }
+      if (!r.viaCount) {
+        // Decided once for a goal: the same level is a walk, and a mound without a lane keeps its direct approach.
+        if (r.viaGoalX === e.goalX && r.viaGoalY === e.goalY && r.viaGoalZ === e.goalZ) return;
+        r.viaGoalX = e.goalX; r.viaGoalY = e.goalY; r.viaGoalZ = e.goalZ;
+        if (!autonomousChill(e) || r.viaStages >= 3 || caveAt(p.x, p.y, p.z) >= 0) return;
+        const here = moundTop(p.x, p.y, p.z), there = moundTop(e.goalX, e.goalY, e.goalZ);
+        if (here === there) return;
+        const up = here < 0, index = up ? there : here, lane = pickLane(e, index, up);
+        if (lane < 0) return;
+        r.finalX = e.goalX; r.finalY = e.goalY; r.finalZ = e.goalZ;
+        r.viaRoof = index; r.viaLane = lane; r.viaUp = up; r.viaCount = 2; r.viaIndex = 0; r.viaStages++;
+        viaGoal(e);
+        return;
+      }
+      const roof = roofList[r.viaRoof], lane = roof.lanes[r.viaLane], top = (r.viaIndex === 0) !== r.viaUp;
+      // Any other goal ends the trip where it stands: a new outing, or a stroll given up.
+      if (e.goalX !== (top ? lane.tx : lane.fx) || e.goalZ !== (top ? lane.tz : lane.fz) || !autonomousChill(e)) { r.viaCount = r.viaIndex = 0; return; }
+      const near = Math.hypot(e.goalX - p.x, e.goalZ - p.z);
+      // The near end is walked up to; the far end is reached once the wall is behind: standing on the roof, or on
+      // the meadow, for a moment, so a climb that turns back at the top has not arrived.
+      if (r.viaIndex === 0 ? near > 0.35 || Math.abs(e.goalY - p.y) > 0.6
+        : top ? moundTop(p.x, p.y, p.z) !== r.viaRoof : p.y > roofFloor(roof) + SLOPE_FLOOR || near > 5) { r.viaSince = Infinity; return; }
+      if (r.viaIndex) {
+        if (!(r.viaSince <= elapsed)) r.viaSince = elapsed;
+        if (elapsed - r.viaSince < 0.4) return;
+      }
+      r.viaSince = Infinity;
+      if (++r.viaIndex < r.viaCount) { viaGoal(e); return; }
+      lane.fails = 0;
+      r.viaCount = r.viaIndex = 0; r.viaGoalX = NaN;
+      setGoal(e, r.finalX, r.finalY, r.finalZ);
+    };
     // A cave departure can fly over the reserved apron. Its destination is
     // outside that zone, and scenery/peer clearance still certifies the arc.
     const staticClear = (e, x, y, z, nx = x, ny = y, nz = z, fromHeading = e.heading, toHeading = fromHeading) =>
@@ -1518,15 +1690,16 @@
       for (let i = 0; i < list.length; i++) {
         const other = list[i];
         if (other === e || other === partner || !other.active || other.phase !== "chill"
-          || other.loungePartner === e || Math.abs(other.goalY - y) > 1.5) continue;
+          || other.loungePartner === e || Math.abs(restY(other) - y) > 1.5) continue;
         // A settled body still owns room to rise. Only its explicitly paired
         // grooming guest shares that space; ordinary walking uses torso bounds.
         const space = radius + (other.loungePartner ? 1.25 : WALK_RADIUS) + SPACE;
-        if ((other.goalX - x) ** 2 + (other.goalZ - z) ** 2 < space * space) return true;
+        if ((restX(other) - x) ** 2 + (restZ(other) - z) ** 2 < space * space) return true;
       }
       return false;
     };
     const loungeGoal = (e, x, y, z, roof, partner = null, heading = NaN, pose = "") => {
+      e.roam.viaCount = e.roam.viaIndex = e.roam.viaStages = 0; e.roam.viaGoalX = NaN;
       setGoal(e, x, y, z);
       // Try direct travel first; discard any detour from the previous outing.
       e.roam.count = e.roam.index = 0; e.roam.wall = e.roam.detour = false;
@@ -1689,6 +1862,7 @@
       // A supported nearby rest replaces its unreachable goal, so the same
       // wall is not retried as soon as the short grip cooldown expires.
       e.loungePartner = null; e.loungeHeading = NaN; e.motion.groom = 0;
+      endVia(e, true);
       if (e.roam.wall) {
         e.roam.wallFailedX = e.goalX; e.roam.wallFailedZ = e.goalZ; e.roam.wallFailedUntil = elapsed + 60;
       }
@@ -2104,7 +2278,7 @@
       e.debugMove.active = e.debugMove.cancelled = e.debugMove.wallPending = false; e.debugMove.status = "";
       e.climb.traverseStart = e.climb.traverseEnd = 0;
       e.climb.stallX = NaN; e.climb.stallTime = 0;
-      e.climb.retry = e.climb.airAttachAfter = e.climb.handoffDirection = d.climbAxis = d.climbSide = 0; e.roam.count = e.roam.index = 0; e.roam.departPending = e.roam.propDeparture = e.roam.fromPile = false;
+      e.climb.retry = e.climb.airAttachAfter = e.climb.handoffDirection = d.climbAxis = d.climbSide = 0; e.roam.count = e.roam.index = e.roam.viaCount = e.roam.viaIndex = 0; e.roam.departPending = e.roam.propDeparture = e.roam.fromPile = false;
       e.actionControlled = e.motion.smash = false;
       releaseLab(e); e.motion.lab = false; releaseOffice(e);
       e.mode = e.owner.state; e.site = e.owner.work.plannedSite >= 0 ? e.owner.work.plannedSite : e.owner.work.site;
@@ -2191,6 +2365,8 @@
           plans: 0, arrived: false, pose: "", poseWait: 0, lastPose: "", transition: 0, nextChoice: 0, failedChoices: 0, runUp: 0, jumpRetry: 0,
           departPending: false, departAt: 0, departX: 0, departY: 0, departZ: 0, riseAdmitted: false,
           wallFailedX: NaN, wallFailedZ: NaN, wallFailedUntil: 0, fromPile: false,
+          viaCount: 0, viaIndex: 0, viaStages: 0, viaRoof: -1, viaLane: -1, viaUp: false, viaGoalX: NaN, viaGoalY: NaN, viaGoalZ: NaN,
+          finalX: 0, finalY: 0, finalZ: 0, viaSince: Infinity,
           levelOnlyUntil: 0, planAt: 0, progressTime: 0, progressX: NaN, progressZ: NaN, progressDistance: Infinity, progressTurn: Infinity, progressCursor: -1, progressClaim: 0, backoutX: NaN, backoutZ: NaN, alignTime: 0, failedX: NaN, failedZ: NaN, failedUntil: 0 },
         controlled: false, remoteControlled: false, pendingSite: -1, actionControlled: false,
         debugMove: { active: false, cancelled: false, status: "", reason: "", target: { x: 0, y: 0, z: 0 },
@@ -2301,7 +2477,7 @@
       const p = e.root.position, jump = e.jump, distance = Math.hypot(x - p.x, z - p.z);
       if (distance > MAX_JUMP || y > p.y + (running ? ROOF_JUMP_HEIGHT : 1.7) || y < p.y - 7.5
         || (wall ? wallContactShare(e, x, y, z, e.heading) < WALL_ENTER_SHARE
-          || !climbClear(e, x, y, z, x, y, z, e.heading) : !landing(x, y, z))
+          || !climbClear(e, x, y, z, x, y, z, e.heading) : !landing(x, y, z) || !slopeStepClear(e, p.x, p.y, p.z, x, y, z))
         || e.phase === "work" && caveAt(x, y, z, AIR_RADIUS) !== e.site) return false;
       let duration = running ? distance / SPEED : Math.max(vault ? 1 : 0.52, distance / (vault ? 2.4 : 3.3));
       const rageAscent = running && e.rageTraversal && y > p.y;
@@ -4695,6 +4871,7 @@
       return true;
     };
     const groundStepClear = (e, x, y, z, nx, ny, nz, fromHeading, toHeading) => {
+      if (!slopeStepClear(e, x, y, z, nx, ny, nz)) return false;
       if (staticClear(e, x, y, z, nx, ny, nz, fromHeading, toHeading)) return true;
       // A legal tread crosses at the higher floor: lift before moving up,
       // move across before lowering down. Terrain and mesh floors share this proof.
@@ -4963,6 +5140,7 @@
     const abandonRoam = (e) => {
       if (e.debugMove.active) { resetDebugRoute(e, true); return; }
       const r = e.roam, p = e.root.position;
+      endVia(e, true);
       // A rejected wall approach should lead to a nearby rest, not another
       // roof destination behind the same obstruction on the next decision.
       if (r.wall) {
@@ -7497,6 +7675,7 @@
           }
         }
       } else {
+        followVia(e);
         if (Math.hypot(e.goalX - p.x, e.goalZ - p.z) > 0.025 || Math.abs(e.goalY - p.y) > 0.55) moveRoam(e, dt);
         else if (raisedSupport(e) && choosePropExit(e)) move(e, dt, CHILL_SPEED);
         else {
