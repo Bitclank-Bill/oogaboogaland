@@ -39216,6 +39216,24 @@ scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandho
   record("poker Canvas: the fully revealed chapel stays within its texture draw budget",
     result.open && result.peak>0 && result.peak<50000,JSON.stringify(result));
 } }] });
+scene("poker", { label: "lounge ready", query: "character=portlandhodl", steps: [{ name: "Bookcase opens on a readied lounge", why: "regression: the first frame after the bookcase opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const D = BL.scenes.poker.debug, P = D.poker, at = P.salons.targets[0].position, gl = document.getElementById("scene").getContext("webgl2");
+    D.pilot.navigate({ position: { x: at.x, y: 0, z: at.z + 1.45 }, yaw: 0, pitch: 0.17, dist: 3 });
+    for (let i = 0; i < 4000 && !P.salons.heirlooms; i++) __ooga.advance(1 / 60, 1 / 60);
+    for (let i = 0; i < 900; i++) __ooga.advance(1 / 60, 1 / 60);
+    const ready = !!P.salons.heirlooms, upload = gl.bufferData;
+    let bytes = 0;
+    gl.bufferData = function (target, data, usage) { if (usage === gl.STATIC_DRAW) bytes += data.byteLength ?? data; return upload.apply(gl, arguments); };
+    D.pilot.action();
+    __ooga.advance(1 / 60, 1 / 60);
+    for (let i = 0; i < 120 && !P.salons.shelf.ready; i++) __ooga.advance(1 / 60, 1 / 60);
+    delete gl.bufferData;
+    return { ready, open: P.salons.shelf.opened, bytes };
+  })()`);
+  record("poker lounge: opening the bookcase uploads no more than a mesh or two, the rest readied on approach",
+    result.ready && result.open && result.bytes < 2e6, JSON.stringify(result));
+} }] });
 scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
   const route = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, route = [];
