@@ -12450,7 +12450,12 @@ body[data-raid-mirror] #overlay {
 .poker-carry-hint { margin: 0; font-size: 14px; font-weight: 750; color: var(--pk-bright); }
 .poker-carry-keys { margin: 4px 0 8px; font-size: 9.5px; color: var(--pk-muted); }
 .poker-carry-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-@media (pointer: coarse) { #poker .poker-carry { bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); } }
+/* On a touch screen the prompt stands clear above the sticks, and the action button between them (SIT) sits, so the
+   prompt's own Sit down is left out. */
+@media (pointer: coarse) {
+  #poker .poker-carry { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom) + var(--stick-size) + 14px); }
+  #poker .poker-carry [data-poker-action="sit-chair"] { display: none; }
+}
 /* The lounge playlist's "now playing" line: a small pill under the header for a few seconds; a tap opens the credits. */
 #poker .poker-now { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 6; max-width: calc(100vw - 32px); min-height: 36px; padding: 5px 14px; font-size: 11px; color: var(--pk-bright); background: var(--pk-deepGlass); border: 1px solid var(--pk-line); border-radius: 16px; pointer-events: auto; overflow-wrap: anywhere; animation: poker-now-in 0.4s ease-out both; }
 @keyframes poker-now-in { from { opacity: 0; translate: 0 -6px; } }
