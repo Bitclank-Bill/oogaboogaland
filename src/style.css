@@ -12515,6 +12515,11 @@ body[data-raid-mirror] #overlay {
 .poker-seated-between-name { font-size: 12px; font-weight: 750; color: var(--pk-bright); overflow-wrap: anywhere; }
 .poker-seated-between-hand { font-size: 10px; color: var(--pk-muted); }
 .poker-seated-between-won { font-size: 13px; font-weight: 750; color: var(--pk-accent); }
+/* Past three winners (a full table splitting a pot the board plays): two columns of smaller cards, so the board and the
+   bottom line stay on screen. */
+.poker-seated-between-cards[data-many] .poker-seated-between-list { grid-template-columns: repeat(2, auto); gap: 10px 16px; }
+.poker-seated-between-cards[data-many] .poker-seated-between-list .poker-seated-card { width: clamp(30px, 8vw, 40px); }
+@media (max-width: 560px) { .poker-seated-between-cards[data-many] .poker-seated-between-list { grid-template-columns: auto; gap: 8px; } }
 .poker-seated-between-cards .poker-seated-card { width: clamp(40px, 11vw, 58px); border-radius: 5px; filter: drop-shadow(0 3px 6px #0008) brightness(0.45); }
 .poker-seated-between-cards .poker-seated-card[data-used] { outline: 2px solid var(--pk-accent); outline-offset: 2px; filter: drop-shadow(0 3px 6px #0008); }
 .poker-seated-between-next { margin-top: 4px; font-size: 11px; color: var(--pk-muted); white-space: nowrap; }

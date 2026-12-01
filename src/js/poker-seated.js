@@ -85,9 +85,12 @@
     };
     // The winning hand in the card, built again only when it changes ("" none): the winner's two cards over the board's
     // five, or with more than one winner a list of them, one under another, each its two cards beside its name, its
-    // hand and what it won (`rows`, each "name\nhand\nwon"); the cards that make their hands lit and the others dimmed.
+    // hand and what it won (`rows`, each [name, hand, won], kept apart since a hosted player names themselves), in two
+    // columns of smaller cards past MANY of them so a full table's split still fits under the card's top; the cards that
+    // make their hands lit and the others dimmed.
+    const MANY = 3;
     const showCards = (holes, board, rows) => {
-      const key = holes ? holes.map(h => h.join()).join("|") + "/" + board.join() + "/" + (rows ? rows.join("|") : "") : "";
+      const key = holes ? JSON.stringify([holes, board, rows]) : "";
       if (key === cardsKey) return;
       cardsKey = key; betweenCards.hidden = !holes; betweenCards.replaceChildren();
       if (!holes) return;
@@ -100,11 +103,12 @@
       };
       // Each pair in the order it lies on the felt (the second on the left), as the visitor's own inset shows theirs.
       const top = document.createElement("div"); top.className = rows ? "poker-seated-between-list" : "poker-seated-between-row"; betweenCards.appendChild(top);
+      betweenCards.toggleAttribute("data-many", !!rows && rows.length > MANY);
       holes.forEach((h, k) => {
         const pair = document.createElement("div"); pair.className = "poker-seated-between-pair"; top.appendChild(pair);
         const cards = document.createElement("div"); pair.appendChild(cards); card(h[1], cards); card(h[0], cards);
         if (!rows) return;
-        const [who, hand, won] = rows[k].split("\n"), text = document.createElement("div"); pair.appendChild(text);
+        const [who, hand, won] = rows[k], text = document.createElement("div"); pair.appendChild(text);
         for (const [cls, line] of [["name", who], ["hand", hand], ["won", won]]) { const n = document.createElement("span"); n.className = "poker-seated-between-" + cls; n.textContent = line; text.appendChild(n); }
       });
       const bottom = document.createElement("div"); bottom.className = "poker-seated-between-row"; betweenCards.appendChild(bottom);
@@ -128,7 +132,7 @@
       // One winner: the hand's name under the title. More: each winner's hand and winnings in the list instead.
       const hands = showsAll ? won.map(j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name) : null;
       subText = hands && won.length === 1 ? hands[0] : "";
-      if (full) showCards(won.map(j => s.seats[j].cards), s.board, won.length > 1 ? won.map((j, k) => name(j) + "\n" + hands[k] + "\n+" + chips(r.awards[j])) : null);
+      if (full) showCards(won.map(j => s.seats[j].cards), s.board, won.length > 1 ? won.map((j, k) => [name(j), hands[k], "+" + chips(r.awards[j])]) : null);
       else showCards(null, null, null);
     };
     let waiting = false, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0;
