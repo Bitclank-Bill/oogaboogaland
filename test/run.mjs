@@ -55899,22 +55899,23 @@ const pokerDealChecks = (BL) => {
       // time is none the longer for it.
       const g10 = game([1, 4, 7]), w10 = g10.snapshot(); late.sync(w10, null, true); g10.start(); late.sync(g10.snapshot(), w10, false); late.update(0.05, false);
       const perf = globalThis.performance, now1 = perf.now; let clock = now1.call(perf); perf.now = () => clock;
-      let push = Infinity, sweep = Infinity, idle = false, went = false, over1 = false, time = 0, bad = null;
+      let refused = false, sweep = Infinity, idle = false, went = false, over1 = false, time = 0, bad = null;
       try {
         S.updateWorld(room.root, null);
         const base = P.TABLES[6], g = new Float32Array(3), to = { x: -0.3, z: -1.65 }, rest = late.restTime(), n = late.events().length, go = () => { late.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); };
         // Regression: a room only built (₿IFRÖST's picture of it) holds no live deal; the scene that plays it registers them.
-        idle = room.tables.every((t, i) => D.chipGesture(i, "push", 4, base.x + to.x, base.z + to.z, 0.85) === false); late.register?.();
-        went = D.chipGesture(6, "push", 4, base.x + to.x, base.z + to.z, 0.85) && late.restTime() === rest && late.events().length === n && late.action !== 3; go(); went &&= late.action === 3;
+        idle = room.tables.every((t, i) => D.chipGesture(i, "sweep", 4, base.x + to.x, base.z + to.z, 0.85) === false); late.register?.();
+        // An award's push to its winner is refused: the chips go on their own, the hand stays with its cards.
+        refused = D.chipGesture(6, "push", 4, base.x + to.x, base.z + to.z, 0.85) === false; go(); refused &&= late.action !== 3;
+        went = D.chipGesture(6, "sweep", 4, base.x + to.x, base.z + to.z, 0.85) && Math.abs(late.restTime() - (rest - 1 / 60)) < 1e-6 && late.action !== 3; go(); went &&= late.action === 3;
         const from = () => { t6.agent.grip("armR", g); return Math.hypot(g[0] - base.x - to.x, g[2] - base.z - to.z); };
-        for (let f = 1; f < 51; f++) { push = Math.min(push, from()); go(); }
+        for (let f = 1; f < 51; f++) { sweep = Math.min(sweep, from()); go(); }
         go(); over1 = late.action !== 3; time = rest - late.restTime();
-        D.chipGesture(6, "sweep", -1, base.x + to.x, base.z + to.z, 0.85); for (let f = 0; f < 45; f++) { go(); sweep = Math.min(sweep, from()); }
-        bad = [D.chipGesture(99, "push", 0, 0, 0, 1), D.chipGesture(-1, "push", 0, 0, 0, 1), D.chipGesture(6, "wave", 0, 0, 0, 1), D.chipGesture(6, "push", 0, 0, 0, 0)];
-        late.dispose(); bad.push(D.chipGesture(6, "push", 4, 0, 0, 1));
+        bad = [D.chipGesture(99, "sweep", 0, 0, 0, 1), D.chipGesture(-1, "sweep", 0, 0, 0, 1), D.chipGesture(6, "wave", 0, 0, 0, 1), D.chipGesture(6, "sweep", 0, 0, 0, 0)];
+        late.dispose(); bad.push(D.chipGesture(6, "sweep", 4, 0, 0, 1));
       } finally { perf.now = now1; }
-      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot or a push to a seat, for the chips' own time, over its cards' work and adding nothing to it, and does nothing at a table with no deal or a room no scene plays",
-        idle && went && over1 && push < 0.08 && sweep < 0.08 && Math.abs(time - 52 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ idle, went, over1, push, sweep, time, bad }));
+      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot, for the chips' own time, over its cards' work and adding nothing to it, refuses an award's push (those chips go on their own), and does nothing at a table with no deal or a room no scene plays",
+        idle && refused && went && over1 && sweep < 0.08 && Math.abs(time - 53 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ idle, refused, went, over1, sweep, time, bad }));
     }
     // The dealer at full size leans over its rail, its belly clear of the rail's outer edge and its feet on the floor, the
     // deck in its left hand wholly over its zone of the felt, the fist under the deck's near edge, and the right fist

@@ -1055,12 +1055,13 @@
   const gesture = (table, kind, x, z, seconds) => table.deal.gesture(kind, x, z, seconds);
   /**
    * The dealer's free hand with the chips as they move (poker-chips.js, #957), started at once: `kind` "sweep" of seat
-   * `seat`'s bet (-1: the bets, across them) in to (x, z), or "push" of the pot out to (x, z), the target in the world, for `seconds`.
-   * `table` is the table's index (or the table). False, and nothing happens, when that table has no deal. Allocates nothing.
+   * `seat`'s bet (-1: the bets, across them) in to (x, z), the target in the world, for `seconds`. An award's "push" to its
+   * winner is refused: those chips go on their own, with no reach. `table` is the table's index (or the table). False,
+   * and nothing happens, when that table has no deal or the move is not a sweep. Allocates nothing.
    */
   const chipGesture = (table, kind, seat, x, z, seconds) => {
     const index = typeof table === "number" ? table : table ? table.index : -1, deal = live[index];
-    if (!deal || kind !== "sweep" && kind !== "push") return false;
+    if (!deal || kind !== "sweep") return false;
     return deal.chipGesture(kind, seat, x, z, seconds);
   };
   BL.pokerDeal = Object.freeze({ create, aim, gesture, chipGesture, deckGeometry, KIND, POOL, PER, GAP, DECK, GRIP, REST_R, SHUF, LEAN, SH_TIME, SHOW, FOLD_WIN, TAKE, PICK, BACK, RUNOUT,
