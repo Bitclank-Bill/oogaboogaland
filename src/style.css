@@ -12568,7 +12568,7 @@ body[data-raid-mirror] #overlay {
   #poker .poker-seated-buttons button { min-height: 44px; }
   .poker-seated-card { width: 34px; }
 }
-#poker button:not(:disabled):hover { background: color-mix(in srgb, var(--pk-text) 11%, transparent); border-color: color-mix(in srgb, var(--pk-text) 32%, transparent); }
+#poker button:not(:disabled):not(.poker-primary):hover { background: color-mix(in srgb, var(--pk-text) 11%, transparent); border-color: color-mix(in srgb, var(--pk-text) 32%, transparent); }
 #poker button[aria-pressed="true"]:not(:disabled):hover { background: #2e7d5b4d; border-color: #6fe0a4; }
 #poker .poker-primary:not(:disabled):hover { filter: brightness(1.08); }
 /* Leaving (the leave dialogs' Leave, the seat's Stand up) is an outline in red: easy to find, never the loudest thing. */
@@ -12598,6 +12598,7 @@ body[data-raid-mirror] #overlay {
 .poker-tab-body [data-seated-act="stand"]:not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
 .poker-tab-body button:focus-visible { outline: 3px solid var(--pk-bright); outline-offset: 2px; }
 .poker-tab-body .poker-seated-emotes { display: none; }
+#poker input[type="checkbox"] { accent-color: #4fd08f; }
 /* The ten emotes in two rows of five, so none hides past the panel's edge as a scrolling row would. */
 .poker-tab-emotes .reaction-grid { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-columns: auto; overflow: visible; scroll-snap-type: none; }
 .poker-tab-emotes .reaction-grid > .reaction { width: 100%; }
@@ -12607,7 +12608,7 @@ body[data-raid-mirror] #overlay {
    at the right (its default width, 380px, and its 41px rail). */
 .poker-seated-own .poker-seated-turn { margin: 0; }
 body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { bottom: calc(53px + var(--safe-bottom, 0px)); }
-body:has(.sheet[data-dock="right"][data-open="true"]:not([hidden])) #poker .poker-seated > .poker-seated-actions { right: calc(380px + 41px + 24px); }
+body:has(.sheet[data-dock="right"][data-open="true"]:not([hidden])) #poker .poker-seated > .poker-seated-actions { right: calc(var(--poker-sheet-room, 421px) + 12px); }
 @media (max-width: 560px) {
   body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { bottom: calc(53px + 196px + var(--safe-bottom, 0px)); }
 }
@@ -12898,7 +12899,8 @@ body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"]
   .poker-table-tools { gap: 4px; max-width: 145px; }
   .poker-table-tools button { min-height: 44px; padding: 5px 9px; font-size: 11px; }
   .poker-status-strip { --pk-timer: 9em; height: 50px; gap: 0 8px; font-size: 10px; padding-block: 8px; margin-top: 10px; }
-  .poker-table-tools .poker-emote-button { display: none; }
+  .poker-table-tools .poker-emote-button:not([hidden]) { display: inline-flex; min-width: 44px; padding-inline: 4px; justify-content: center; }
+  .poker-status-strip .poker-emote-button { display: none; }
   .poker-status-strip .poker-emote-button { display: inline-block; }
   #poker .poker-status-strip .poker-emote-button { min-height: 44px; }
   .poker-emote-menu { position: fixed; top: auto; left: 12px; right: 12px; bottom: calc(max(4px, var(--safe-bottom)) + 8px); width: auto; }
@@ -16082,3 +16084,31 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 :is(.den-optics, .lounge-heirloom) button[aria-pressed="true"] { color: #c9f5dd; background: #2e7d5b33; border-color: #4fd08f; box-shadow: inset 0 0 0 1px #4fd08f55; }
 :is(.den-optics, .lounge-heirloom) :is(button, select):focus-visible { outline: 3px solid #f4dda2; outline-offset: 2px; }
 .den-optics { background: #0f1211eb; border-color: #ffffff26; border-radius: 12px; }
+
+/* The Emote button is an emoji, square beside the table's other tools. */
+#poker .poker-emote-button { min-width: 44px; padding-inline: 8px; }
+.poker-emote-face { font: 22px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+
+/* Many winners at any width: the pots stand one under another, each pot's winners in two columns, and the card keeps to
+   the room under its top, scrolling past it, so the board and the bottom line stay on screen. */
+.poker-seated-between-cards[data-many] .poker-seated-between-list { grid-template-columns: minmax(0, 1fr); }
+.poker-seated-between-cards[data-many] .poker-seated-between-pot { grid-template-columns: repeat(2, minmax(0, auto)); column-gap: 16px; }
+#poker .poker-seated > .poker-seated-between { max-height: calc(100dvh - 190px - var(--safe-top, 0px) - 16px); overflow-y: auto; overscroll-behavior: contain; }
+#poker .poker-seated > .poker-seated-between:has([data-many]) { pointer-events: auto; }
+
+/* The betting actions, coloured as poker players read them, in filled tints so they never read as a switched-on button
+   (a green ring and a dot): Fold red, Check or Call green, Bet or Raise the era's gold. In the seated view and the table
+   panel alike; a move chosen ahead keeps its dot. */
+#poker :is([data-seated-act="fold"], .poker-actions button[data-poker="fold"]),
+#poker[data-poker-era] .poker-actions button[data-poker="fold"] { color: #ffd2c8; background: #b8393933; border-color: #e5533d80; }
+#poker :is([data-seated-act="fold"], .poker-actions button[data-poker="fold"]):not(:disabled):hover,
+#poker[data-poker-era] .poker-actions button[data-poker="fold"]:not(:disabled):hover { background: #b839394d; border-color: #e5533d; }
+#poker :is([data-seated-act="call"], .poker-actions button[data-poker="call"]),
+#poker[data-poker-era] .poker-actions button[data-poker="call"] { color: #d4f7e2; background: #2e7d5b40; border-color: #4fd08f80; }
+#poker :is([data-seated-act="call"], .poker-actions button[data-poker="call"]):not(:disabled):hover,
+#poker[data-poker-era] .poker-actions button[data-poker="call"]:not(:disabled):hover { background: #2e7d5b66; border-color: #4fd08f; }
+#poker .poker-seated [data-seated-act="raise"] { color: var(--pk-ink); background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); border-color: var(--pk-bright); }
+/* A move chosen ahead (aria-pressed) stands out from its unchosen colour by a solid ring and its dot. */
+#poker .poker-seated :is([data-seated-act="fold"], [data-seated-act="call"], [data-seated-act="raise"])[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--pk-bright); }
+/* One Emote button a page: the head's; the status strip's twin stands aside. */
+#poker .poker-status-strip .poker-emote-button { display: none !important; }

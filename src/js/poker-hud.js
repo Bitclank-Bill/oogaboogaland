@@ -191,7 +191,11 @@
     const emoteLabel = failed => {
       if (failed === notSent) return;
       notSent = failed;
-      for (const b of emoteButtons) { b.textContent = failed ? "Not sent" : "Emote"; if (failed) b.setAttribute("aria-label", "Emote: not sent"); else b.removeAttribute("aria-label"); }
+      // The button is an emoji (index.html), its name in its label; a refused send says so in words until the menu opens.
+      for (const b of emoteButtons) {
+        if (failed) { b.textContent = "Not sent"; b.setAttribute("aria-label", "Emote: not sent"); }
+        else { b.replaceChildren(); const face = document.createElement("span"); face.className = "poker-emote-face"; face.setAttribute("aria-hidden", "true"); face.textContent = "🙂"; b.append(face); b.setAttribute("aria-label", "Emote"); }
+      }
     };
     const closeEmoteMenu = () => {
       if (emoteMenu.hidden) return false;

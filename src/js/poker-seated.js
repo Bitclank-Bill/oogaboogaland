@@ -58,6 +58,15 @@
     }
     const find = sel => el.querySelector(sel) || (tab && tab.querySelector(sel));
     const narrow = window.matchMedia("(width < 1140px), (pointer: coarse)");
+    // How much of the view's right a right-docked open sheet takes (its own width, a resized one too), for the betting
+    // panel to stand left of (style.css `--poker-sheet-room`): read when the sheet changes or the window resizes, never
+    // a frame.
+    const roomRight = () => {
+      let room = 0;
+      for (const n of document.querySelectorAll('.sheet[data-dock="right"][data-open="true"]:not([hidden])')) room = Math.max(room, innerWidth - n.getBoundingClientRect().left);
+      el.style.setProperty("--poker-sheet-room", Math.ceil(room) + "px");
+    };
+    document.addEventListener("sheetchange", roomRight); window.addEventListener("resize", roomRight);
     const findAll = sel => [...el.querySelectorAll(sel), ...(tab ? tab.querySelectorAll(sel) : [])];
     const by = name => find(`[data-seated="${name}"]`);
     const table = by("table"), street = by("street"), blinds = by("blinds"), turn = by("turn"), stack = by("stack"), pot = by("pot"), call = by("call");
@@ -285,6 +294,7 @@
       // Offered while seated; opened at once only where the sheet stands beside the view (a wide screen with a mouse),
       // never as a drawer over the table.
       if (tab && BL.sheet && BL.sheet.offer) BL.sheet.offer("poker", shown, shown && !narrow.matches);
+      if (shown) roomRight();
       if (!shown) { closeEmotes(); if (peekOn) setPeek(false); pointer = -1; mark.on = false; labelsWanted = false; boardAt.fill(-1); unhover(); showBoard(false); holding = false; peekB.disabled = true; between(false, -1); }
     };
     // The board's cards in 2D in the middle of the screen, the same faces the dealer has turned up and an empty slot for
@@ -504,6 +514,7 @@
     const dispose = () => {
       show(false);
       for (const host of tab ? [el, tab] : [el]) { host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); }
+      document.removeEventListener("sheetchange", roomRight); window.removeEventListener("resize", roomRight);
       canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", hover); canvas.removeEventListener("pointerleave", unhover);
       window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
       window.removeEventListener("pointerdown", notePress, true); window.removeEventListener("keyup", keyUp, true);
