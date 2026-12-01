@@ -342,7 +342,7 @@
         if (snapshot.seats[seat]?.bot && !live) {
           const remove = make("button","",content); remove.type="button"; remove.dataset.removeBot=seat; remove.textContent="Remove bot";
           const playing = snapshot.phase !== "waiting" && snapshot.phase !== "showdown";
-          remove.disabled = playing || paused; if (playing) make("p","poker-bots-note",content).textContent = "Change bots between hands";
+          remove.disabled = playing || paused; if (playing) remove.title = "Change bots between hands";
         }
       } else {
         sheetTitle.textContent = "Table tools";

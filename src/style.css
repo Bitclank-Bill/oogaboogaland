@@ -12858,6 +12858,7 @@ body[data-poker-seated-3d] #poker .poker-return { display: none; }
 .poker-bots > [data-poker-action="bot-remove"] { grid-area: minus; }
 .poker-bots > [data-poker-action="bot-add"] { grid-area: plus; }
 .poker-bots[hidden] { display: none; }
+.poker-bots-note:empty { display: none; }
 .poker-tab-body .poker-bots { grid-column: 1 / -1; }
 #poker .poker-bots > button, .poker-tab-body .poker-bots > button { min-width: 0; width: 40px; min-height: 40px; padding: 0; font-size: 18px; line-height: 1; }
 .poker-sizing { display: grid; grid-template-columns: minmax(0, 1fr) 136px; align-items: center; gap: 9px; margin-top: 10px; }
