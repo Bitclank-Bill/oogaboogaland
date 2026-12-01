@@ -10,7 +10,8 @@
   // chairs are built for that body: the felt at FELT_Y and the padded rail's top at RAIL_TOP, the chair's seat at
   // SEAT_TOP. A seated figure's root stands at `sitY(height)`: SIT_HIP of its height over the seat, where its legs at
   // the sitting pose's -1.35 just clear the cushion back to the seat's front edge, so they overhang it like lower legs.
-  const FELT_Y = 0.78, RAIL_TOP = 0.915, SEAT_TOP = 0.47, SIT_HIP = 0.155, DEALER_SCALE = 0.7;
+  // The dealers and every other clanker in the room stand at DEALER_SCALE, full size: clankers.js's `SCALE`, 1, as on the island.
+  const FELT_Y = 0.78, RAIL_TOP = 0.915, SEAT_TOP = 0.47, SIT_HIP = 0.155, DEALER_SCALE = 1;
   const sitY = height => SEAT_TOP + SIT_HIP * height;
   // The cards, chips and dealer button are drawn at CARD_K of their built size, sized for an Ooga's hands: a card
   // CARD_W by CARD_L (0.27 by 0.378 m), a chip CHIP_R round (0.153 m across). The board's five cards lie BOARD_GAP (a
@@ -193,13 +194,33 @@
   const STAND_X = SIGN_X + STAND_OFF * Math.cos(SIGN_YAW), STAND_Z = SIGN_Z - STAND_OFF * Math.sin(SIGN_YAW);
   const FOUNDER = Object.freeze({ x: -3.6, z: -3 });
   // The dealer stands 0.43 m behind the rail's outer edge on the gap the chairs leave, which leaves room for a dealer at
-  // scale 1 between the two chairs either side.
+  // scale 1 between the two chairs either side, leaning over the rail (poker-deal.js `LEAN`) with its belly clear of it.
   const DEALER_Z = -(RAIL_B + 0.11 + 0.43);
-  // The dealt card runs from the dealer's deck (DEAL_FROM) toward the board over DEAL_RUN.
+  // Where the dealer's deck is (DEAL_FROM, its zone's middle) and how far from it to the board (DEAL_RUN).
   const DEAL_FROM = ZONES.deck.z, DEAL_RUN = BOARD_Z - ZONES.deck.z;
   const box = (w, h, d, color, x = 0, y = 0, z = 0) => M.bevelBox({ w, h, d, color, offset: { x, y, z } });
   const disk = (radius, bottom, top, color, segments = 48) => M.lathe({ segments, profile: [[0, bottom], [radius, bottom], [radius, top], [0, top]], color });
   const node = (geo, x = 0, y = 0, z = 0) => S.createNode({ geometry: geo, position: { x, y, z } });
+  // The dealer button's "D", centred on its top (`top`, the disk's own height) and standing a little proud of it: a stem
+  // and a bowl of flat pieces, its head toward +z and its right toward -x, so it reads upright from the seat the button
+  // is turned to (the scene turns the button to its seat's facing line).
+  const dealerMark = top => {
+    const geo = M.geometry(), ink = BL.math.hexToRgb("#1d2a33"), y = top + 0.004, X0 = -0.052, X1 = -0.02, H = 0.088, N = 10;
+    const piece = points => {
+      let area = 0;
+      for (let i = 0; i < points.length; i++) { const a = points[i], b = points[(i + 1) % points.length]; area += a[0] * b[1] - a[1] * b[0]; }
+      const indices = points.map(p => M.pushVert(geo, -p[0], y, p[1]));
+      // With the letter's right at -x, a shape drawn counter-clockwise faces up as it stands.
+      if (area < 0) indices.reverse();
+      M.face(geo, indices, ink);
+    };
+    piece([[X0, -H], [X1, -H], [X1, H], [X0, H]]);
+    for (let i = 0; i < N; i++) {
+      const a = -Math.PI / 2 + Math.PI * i / N, b = -Math.PI / 2 + Math.PI * (i + 1) / N;
+      piece([[X1 + 0.05 * Math.cos(a), 0.05 * Math.sin(a)], [X1 + H * Math.cos(a), H * Math.sin(a)], [X1 + H * Math.cos(b), H * Math.sin(b)], [X1 + 0.05 * Math.cos(b), 0.05 * Math.sin(b)]]);
+    }
+    return geo;
+  };
   // A card, chip or button laid on the felt: at CARD_K of its size every way.
   const onFelt = (geo, x = 0, y = 0, z = 0) => { const n = node(geo, x, y, z); n.scale.x = n.scale.y = n.scale.z = CARD_K; return n; };
   // Two cards fanned on the felt, the second lying on the first: STACK over it (poker-cards.js), and on Canvas 2D sorted
@@ -214,13 +235,13 @@
   // apart (d² / (2^23 near) metres), allowing 0.8 for a view down the edge of the frame. 1 to 26 m from the table's
   // middle; at 70 m a card stands about 5 cm tall, under a pixel at that range on a 1080-line screen.
   const cardRise = (d, near) => { const far = d + FELT_A; return Math.max(1, far * far / (0.8 * 8388608 * near * BL.pokerCards.STEP * CARD_K)); };
-  // A table's cards (the hole pairs, the board, the dealt card, and the tossed pair through `placeToss`) at that
-  // height, every frame.
+  // A table's cards (the hole pairs, the board, the dealer's dealt cards and burn pile through its deal's `rise`, and
+  // the tossed pair through `placeToss`) at that height, every frame.
   const riseCards = (t, k) => {
     t.rise = k;
     for (let j = 0; j < t.backs.length; j++) t.backs[j].scale.y = k;
     for (let j = 0; j < t.board.length; j++) t.board[j].scale.y = CARD_K * k;
-    t.dealCard.scale.y = CARD_K * k;
+    t.deal.rise(k);
   };
   // Banana Club is a white marble hall built from the marble kit, in the colours of its one preset (poker-themes.js).
   const K = BL.pokerMarble, GOLD = K.GOLD, T = BL.pokerThemes.club;
@@ -524,7 +545,7 @@
       cuff: box(0.41, 0.12, 0.44, "#e6e1ce", 0, -0.73, 0.025),
       base: pedestal(), stone: stoneTop(), rim: rail(), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: inlay(),
       back: BL.pokerCards.geometry(null), chip: disk(0.17, 0, 0.055, "#e2b43c"),
-      button: disk(0.16, 0, 0.055, "#ece3c7"),
+      button: M.merge(disk(0.16, 0, 0.055, "#ece3c7"), dealerMark(0.055)),
       vaultSign: BL.pokerIce.sign(lite),
       title: BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite),
       stool: stool(), tealStool: stool("#28615c"), sofa: sofa(), armchair: armchair(), lowTable: lowTable(),
@@ -570,9 +591,9 @@
     one.castShadow = two.castShadow = false;
     return { one, two };
   });
-  // A table's three tell props, made on first use rather than with the room, so a fresh room's node tree is exactly the
-  // one it had before them: a bead node a seat, the tossed card pair (the card backs' geometry) and the pushed stack (the
-  // chip piles' geometry). At most seats + 2 nodes a table, each made once on a tell's event and reused for the room's
+  // A table's two tell props, made on first use rather than with the room, so a fresh room's node tree is exactly the
+  // one it had before them: a bead node a seat and the tossed card pair (the card backs' geometry; an all in's push moves
+  // poker-chips.js's own chips). At most seats + 1 of them a table, each made once on a tell's event and reused for the room's
   // life; level 0 and the hides never make one. Once made, placing writes transforms only.
   const tellProps = (t, g) => {
     const geos = beadGeometry();
@@ -587,11 +608,6 @@
       const toss = S.createNode();
       S.addChild(toss, ...pairOnFelt(g.back)); toss.visible = false; S.addChild(t.root, toss);
       return t.toss = toss;
-    };
-    const pushNode = () => {
-      if (t.push) return t.push;
-      const push = onFelt(g.chip); push.scale.y = 5 * CARD_K; push.visible = false; S.addChild(t.root, push);
-      return t.push = push;
     };
     return {
       beadAt,
@@ -608,88 +624,12 @@
         toss.scale.x = toss.scale.z = u; toss.scale.y = u * t.rise;
         toss.visible = k < 1;
       },
-      hideToss: () => { if (t.toss) t.toss.visible = false; },
-      // From seat j's chip pile (k 0) to the table's middle (k 1), riding up over the board.
-      placePush: (j, k) => {
-        k = k > 0 ? (k < 1 ? k : 1) : 0;
-        const push = pushNode(), from = t.chips[j].position, u = 1 - k;
-        push.position.x = from.x * u; push.position.y = from.y + 0.04 * k; push.position.z = from.z * u;
-        push.visible = true;
-      },
-      hidePush: () => { if (t.push) t.push.visible = false; }
+      hideToss: () => { if (t.toss) t.toss.visible = false; }
     };
   };
   // Canvas 2D's lite set never builds the props; its methods do nothing and `beadAt` gives null.
-  const LITE_PROPS = Object.freeze({ beadAt: () => null, setBeads: NOOP, placeToss: NOOP, hideToss: NOOP, placePush: NOOP, hidePush: NOOP });
-  // The Lightning table uses its public board and awards for the dealer's pitch and pot push.
+  const LITE_PROPS = Object.freeze({ beadAt: () => null, setBeads: NOOP, placeToss: NOOP, hideToss: NOOP });
   const LIGHTNING = 2;
-  const chairTable = (table, geo) => {
-    const stacks = new Array(SEATS.length).fill(null);
-    let pitch=-1, first=0, last=0, push=-1, hole=-1;
-    const won=new Array(SEATS.length).fill(0);
-    const knownBoard=s=>{
-      let n=0;
-      while(n<s.board.length && Number.isInteger(s.board[n]))n++;
-      return n;
-    };
-    const sync=(s,was,calm)=>{
-      if(!was || was.hand!==s.hand){
-        pitch=push=hole=-1;
-        won.fill(0);
-        if(was && s.phase==="preflop" && !calm)hole=s.smallBlind;
-      }else if(!calm && knownBoard(s)>knownBoard(was)){
-        hole=-1;first=knownBoard(was);last=knownBoard(s);pitch=0;
-      }
-      if(s.result && was && was.hand===s.hand && !was.result){
-        for(let j=0;j<won.length;j++)won[j]=s.result.awards[j];
-        for(const pot of s.result.pots)if(pot.refund)won[pot.winners[0]]-=pot.amount;
-        push=calm?-1:0;
-      }
-      if(hole>=0 && pitch<0)pitch=0;
-      for(let j=0;j<stacks.length;j++){
-        const amount=s.result?won[j]:j===0?s.pot:0;
-        const visible=amount>0 && (!s.result || push>=0);
-        let n=stacks[j];
-        if(!n){
-          if(!visible)continue;
-          n=stacks[j]=onFelt(geo.chip,ZONES.pot.x,FELT_Y+.02,ZONES.pot.z);
-          S.addChild(table.root,n);
-        }
-        n.visible=visible;
-        n.scale.y=CARD_K*Math.min(9,1+Math.log2(Math.max(1,amount)));
-        if(push<0){n.position.x=ZONES.pot.x;n.position.z=ZONES.pot.z;}
-      }
-    };
-    const step=(dt,s)=>{
-      const card=table.dealCard;
-      card.visible=false;
-      table.agent.parts.armL.rotation.x=-.5;
-      if(pitch>=0){
-        pitch+=dt;
-        const j=hole>=0?hole:first+Math.floor(pitch/.29);
-        const done=hole>=0?pitch>=.29:j>=last;
-        if(hole<0)for(let i=0;i<last;i++)table.board[i].visible=i<j && Number.isInteger(s.board[i]);
-        if(done)pitch=hole=-1;
-        else{
-          const u=(pitch/.29)%1, dest=hole>=0?table.backs[j].position:table.board[j].position;
-          card.visible=true;card.geometry=hole>=0?geo.back:table.board[j].geometry;card.rotation.y=Math.PI;
-          card.position.x=dest.x*u;card.position.z=DEAL_FROM*(1-u)+dest.z*u;
-          card.position.y=dest.y+.11*(1-u)+.14*Math.sin(Math.PI*u);
-          table.agent.parts.armL.rotation.x=-.48-.71*Math.sin(Math.PI*u);
-        }
-      }
-      if(push<0)return;
-      push+=dt;
-      const u=Math.min(1,push/.88), k=u*u*(3-2*u);
-      for(let j=0;j<stacks.length;j++)if(won[j]>0){
-        const n=stacks[j],dest=table.chips[j].position;
-        n.position.x=ZONES.pot.x*(1-k)+dest.x*k;n.position.z=ZONES.pot.z*(1-k)+dest.z*k;
-        n.visible=push<1.12;
-      }
-      if(push>=1.12)push=-1;
-    };
-    return {sync,step};
-  };
   // Where each chair stands, table i's chair j at i * 9 + j, as its centre's distance out from the rail's edge (CHAIR_TUCK
   // to CHAIR_OUT): written by `stepChairs` for the room the scene shows, read by `walkable`.
   const chairOut = new Float32Array(BL.pokerRules.TABLES * 9).fill(CHAIR_TUCK);
@@ -763,20 +703,19 @@
       const piece = node(era.piece, 0, STAND_Y, 0); S.addChild(stand, piece);
       if (era.art) S.addChild(base,node(era.art));
       S.addChild(group,label,stand);
-      // The dealer, a gorilla at DEALER_SCALE: as tall as a standing Ooga guest, so it reads as staff beside the table, not over it.
+      // The dealer, a full-sized gorilla (DEALER_SCALE), its deck and every card it deals poker-deal.js's (`table.deal`).
       const agent = BL.agent.create({ groundAt: () => 0, x: 0, z: DEALER_Z, managed: true, scale: DEALER_SCALE });
       agent.poseManaged(1, 0, 0, DEALER_Z, 0, 0, false, true);
       // (the new body's jacket, shirt, tie, sleeves and cuffs painted on: clanker-dress.js)
       if (agent.wear.fitted) agent.wear.outfit("poker");
       else { S.addChild(agent.parts.torso, node(geo.jacket)); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(geo.sleeve), node(geo.cuff)); }
       S.addChild(group, agent.root);
-      const dealCard = onFelt(geo.back, 0, FELT_Y + 0.12, DEAL_FROM); dealCard.visible = false; S.addChild(group, dealCard);
       S.addChild(root, group);
-      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, stand, piece, agent, dealCard,
+      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, stand, piece, agent, deal: null,
         chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
-        beads: SEATS.map(() => null), toss: null, push: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1, pulse: 0 };
+        beads: SEATS.map(() => null), toss: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1 };
       chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);
-      if(i===LIGHTNING)table.chairPlay=chairTable(table,geo);
+      table.deal = BL.pokerDeal.create(table);
       tables.push(Object.assign(table, lite ? LITE_PROPS : tellProps(table, geo)));
     }
     const updateInstruments = BL.pokerEraTables.instruments(tables,geo.instruments);
@@ -881,7 +820,7 @@
   ].map(f => Object.freeze(f)));
   const solids = FURNITURE.filter(f => f.solid).concat(GAMES.map(g => {
     const p = BL.pokerGames.STAFF[g.kind], c = Math.cos(g.yaw), s = Math.sin(g.yaw);
-    return { x: g.x + c*p.x + s*p.z, z: g.z - s*p.x + c*p.z, hx: .30, hz: BL.pokerGames.STAFF_DEPTH };
+    return { x: g.x + c*p.x + s*p.z, z: g.z - s*p.x + c*p.z, hx: BL.pokerGames.STAFF_HALF, hz: BL.pokerGames.STAFF_DEPTH };
   }));
   // Most crowd queries are a single stride. Overlap the 6 m cells by 1 m so a short
   // step across a seam still has every possible blocker in its starting cell's list.
