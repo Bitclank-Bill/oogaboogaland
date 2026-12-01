@@ -1,5 +1,5 @@
 // The Ember Den's seating rule: which chair a remote player's sent position is, and which remote each chair is
-// honoured for. It reads a seat's occupancy, `bot`, `name` and `id` and a remote's `id`, `display`, `zone`, `body` and
+// honoured for. It reads a seat's occupancy, `bot`, `name` and `id` and a remote's `id`, `display`, `login`, `zone`, `body` and
 // position, nothing else, and it allocates nothing, so the scene can run it every frame.
 (() => {
   "use strict";
@@ -37,7 +37,7 @@
   const named = (name, rec, summary) => {
     if (typeof name !== "string" || !name) return false;
     if (summary && LABEL.test(name)) return true;
-    return !!rec.display && (name === rec.display || name === rec.display.slice(0, 32)) || !!rec.login && name === rec.login;
+    return !!rec.display && (name === rec.display || name.length === 32 && rec.display.length > 32 && rec.display.startsWith(name)) || !!rec.login && name === rec.login;
   };
   // `input.remotes` is walked with `forEach` (the room's Map, or an array), never an iterator, through the one
   // `consider` made here, which reads the call's input and owner from these two while `resolve` runs.
