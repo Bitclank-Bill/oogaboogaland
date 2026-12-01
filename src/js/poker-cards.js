@@ -5,7 +5,7 @@
   const BL = window.BL, M = BL.models, NS = "http://www.w3.org/2000/svg";
   const PAPER = "#fffdf6", RED = "#b72e3c", INK = "#202c36", GOLD = "#c6993e", BLUE = "#294e68";
   // The Bananas tab's pixel banana (native-icons.js, loaded before this), its parts as [colour, path of unit rects].
-  const BANANA = BL.nativeIcons.ICONS.bananas[3], BANANA_CELL = 2.4, BANANA_AT = [-5.3, 5.5];
+  const BANANA = BL.nativeIcons.ICONS.bananas[3], BANANA_CELL = 2.1, BANANA_AT = [-3.7, 4.0];
   const designs = new Array(53), meshes = new Array(53);
   const GLYPHS = {
     "2": [[[0, 2], [1, 0], [6, 0], [8, 2], [8, 4], [0, 12], [8, 12]]],
