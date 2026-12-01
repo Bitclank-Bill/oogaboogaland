@@ -117,18 +117,18 @@
   // The three stacking styles (#957), each `{ hw, hd, columns }`: its footprint, standing in the `stack` zone at its
   // middle against its back edge (nearest the player), and its columns of touching chips, each `{ side, fwd, values }`:
   // its middle from the `stack` zone's, along the side axis (to the Ooga's left) and toward the middle, and its
-  // denominations bottom to top. `rows`: 1, 5 and 25 in the row nearest the player, 100 and 500 in the row toward the
-  // middle, set in the first row's hollows, every neighbour touching. `towers`: 1 and 5 in one mixed tower, 25, 100 and
-  // 500 in the other, touching, the first at the zone's side nearest the hole cards. `tower`: all five in one, at that
+  // denominations bottom to top. `rows`: 1, 5 and 25 in the row nearest the player, 100 and 500 (with 1K, 5K and 10K
+  // over it) in the row toward the middle, set in the first row's hollows, every neighbour touching. `towers`: 1 and 5
+  // in one mixed tower, 25 and up in the other, touching, the first at the zone's side nearest the hole cards. `tower`: all in one, at that
   // same side, so a lone stack stands beside the cards. Higher values above lower in a mixed tower.
   const STYLES = (() => {
     const R = CHIP_R, D = CHIP_D, back = -STACK_HD + R, front = back + D * Math.sqrt(3) / 2;
     const col = (side, fwd, values) => Object.freeze({ side, fwd, values: Object.freeze(values) });
     const style = (hw, hd, columns) => Object.freeze({ hw, hd, columns: Object.freeze(columns) });
     return Object.freeze({
-      rows: style(STACK_HW, STACK_HD, [col(-D, back, [1]), col(0, back, [5]), col(D, back, [25]), col(-D / 2, front, [100]), col(D / 2, front, [500])]),
-      towers: style(D, R, [col(-STACK_HW + R, back, [1, 5]), col(-STACK_HW + 3 * R, back, [25, 100, 500])]),
-      tower: style(R, R, [col(-STACK_HW + R, back, [1, 5, 25, 100, 500])])
+      rows: style(STACK_HW, STACK_HD, [col(-D, back, [1]), col(0, back, [5]), col(D, back, [25]), col(-D / 2, front, [100]), col(D / 2, front, [500, 1000, 5000, 10000])]),
+      towers: style(D, R, [col(-STACK_HW + R, back, [1, 5]), col(-STACK_HW + 3 * R, back, [25, 100, 500, 1000, 5000, 10000])]),
+      tower: style(R, R, [col(-STACK_HW + R, back, [1, 5, 25, 100, 500, 1000, 5000, 10000])])
     });
   })();
   const ZONE_EDGE = 0.03, ZONE_GAP = 0.03, BOARD_Z = -0.1;

@@ -36,6 +36,15 @@
   // The starting stacks a hosted table's first player may choose: what a seat sits down with and refills to (10,000 is
   // 100 big blinds at the top blinds). A table playing one holds nine seats of it (`setStack`), up to FELT_MAX.
   const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
+  // The step every bet and raise keeps to at a table (`unitOf` its small blind): round numbers past the lowest blinds,
+  // 5 at 10/20 and 25/50 and 10 at 50/100, so no 1 chip is ever wanted there (poker-chips.js). An all in is whatever
+  // the stack holds. `snapBet` puts a chosen amount on that step, inside a turn's `legal` range (`lo` to `hi`).
+  const unitOf = small => small >= 50 ? 10 : small >= 10 ? 5 : 1;
+  const snapBet = (amount, lo, hi, step) => {
+    if (!(amount < hi)) return hi;
+    const v = Math.round(amount / step) * step;
+    return v >= hi ? hi : v < lo ? lo : v;
+  };
   const ACT_TIME = 15, BANK_MAX = 30, BANK_REFILL = 5, REFILL_HANDS = 10, TIMEOUTS_OUT = 2;
   const PLANS = ["post", "wait"];
   // The most chips one table holds, its seats' stacks and bets together (20 buy-ins). Winnings are never cut: only a
@@ -126,8 +135,9 @@
     return best;
   };
   // Pure settlement also permits independently specified fixtures. Folded chips stay in
-  // their side pots; uncalled excess returns to its owner. Odd chips go left of the button.
-  const settle = (seats, board, dealer) => {
+  // their side pots; uncalled excess returns to its owner. Odd chips go left of the button, a table's step (`unit`,
+  // `unitOf`) at a time, so a split share keeps to it as its bets did.
+  const settle = (seats, board, dealer, unit = 1) => {
     const awards = new Array(SEATS).fill(0), pots = [];
     const levels = [...new Set(seats.filter(Boolean).map(s => s.totalBet).filter(Boolean))].sort((a, b) => a - b);
     const scores = seats.map(s => s && s.inHand && !s.folded ? evaluate(s.cards.concat(board)).score : -1);
@@ -140,8 +150,9 @@
       const winners = contributors.length === 1 ? contributors : eligible.filter(i => scores[i] === best);
       if (!winners.length) throw new Error("Pot has no eligible player");
       winners.sort((a, b) => (a - dealer + SEATS - 1) % SEATS - (b - dealer + SEATS - 1) % SEATS);
-      const share = Math.floor(amount / winners.length), remainder = amount % winners.length;
-      winners.forEach((i, n) => { awards[i] += share + (n < remainder ? 1 : 0); });
+      const share = Math.floor(amount / winners.length / unit) * unit;
+      let left = amount - share * winners.length;
+      winners.forEach(i => { const odd = Math.min(unit, left); left -= odd; awards[i] += share + odd; });
       pots.push({ amount, winners: winners.slice(), refund: contributors.length === 1 });
       previous = level;
     }
@@ -195,7 +206,7 @@
       if (contenders().length === 1) {
         const winner = seats.indexOf(contenders()[0]), awards = new Array(SEATS).fill(0); awards[winner] = lastPot;
         result = { awards, pots: [{ amount: lastPot, winners: [winner], refund: false }], revealed: false };
-      } else result = { ...settle(sealed ? seats.map(s => s && ({ ...s, cards: s.cards.map(c => known.get(c)) })) : seats, sealed ? board.map(c => known.get(c)) : board, dealer), revealed: true };
+      } else result = { ...settle(sealed ? seats.map(s => s && ({ ...s, cards: s.cards.map(c => known.get(c)) })) : seats, sealed ? board.map(c => known.get(c)) : board, dealer, unitOf(small)), revealed: true };
       result.names = seats.map(s => s?.name || null);
       result.awards.forEach((amount, i) => { if (seats[i]) seats[i].stack += amount; });
       for (const s of seats) if (s) { s.roundBet = s.totalBet = 0; if (s.state === "waiting") s.state = planned(s); }
@@ -386,14 +397,15 @@
       const call = Math.min(s.stack, Math.max(0, currentBet - s.roundBet)), max = s.roundBet + s.stack;
       const rights = !s.acted || currentBet - s.lastActedBet >= lastRaise;
       const canRaise = rights && max > currentBet && contenders().some(o => o !== s && o.stack > 0);
-      return { call, check: call === 0, canRaise, min: currentBet + lastRaise, max };
+      const step = unitOf(small);
+      return { call, check: call === 0, canRaise, min: Math.ceil((currentBet + lastRaise) / step) * step, max, step };
     };
     const play = (id, action, amount, timedOut) => {
       const l = legal(id); if (!l) throw new Error("Wait for your turn");
       const s = seats[turn], from = turn;
       if (action !== "fold" && action !== "check" && action !== "call" && action !== "raise") throw new Error("Unknown action");
       if (action === "check" && l.call) throw new Error("You must call or fold");
-      if (action === "raise" && (!l.canRaise || !Number.isSafeInteger(amount) || amount <= currentBet || amount > l.max || amount < l.min && amount !== l.max)) throw new Error("Invalid raise; use the minimum or your all-in amount");
+      if (action === "raise" && (!l.canRaise || !Number.isSafeInteger(amount) || amount <= currentBet || amount > l.max || amount < l.min && amount !== l.max || amount !== l.max && amount % l.step)) throw new Error("Invalid raise; use the minimum or your all-in amount");
       if (clockOn && !timedOut) { if (now > actEnd) s.bank = Math.max(0, bankLeft - (now - actEnd)); s.timeouts = 0; }
       if (action === "fold") { s.folded = true; s.lastAction = "Fold"; sequence.push(PLAY.FOLD, from, 0); log(`${s.name} folds`); }
       else if (action === "check" || action === "call") {
@@ -613,6 +625,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, unitOf, snapBet, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
     create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botDecide, botAction, cardName, chen, equity, strength };
 })();

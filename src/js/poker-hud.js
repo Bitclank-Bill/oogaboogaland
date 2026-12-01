@@ -16,7 +16,7 @@
       const fraction = preset === "third" ? 1 / 3 : preset === "half" ? 0.5 : preset === "threeQuarter" ? 0.75 : 1;
       amount = s.currentBet + Math.round((s.pot + l.call) * fraction);
     }
-    return Math.max(floor, Math.min(l.max, amount));
+    return BL.pokerRules.snapBet(amount, floor, l.max, l.step || 1);
   };
   // Three chip stacks under the pot number, each at most eight chips high.
   const potChips = (pot, out) => {
@@ -283,7 +283,7 @@
     };
     const setAmount = (value, preset = "") => {
       const l = snapshot?.legal; if (!l?.canRaise) return;
-      const n = Math.max(Math.min(l.min, l.max), Math.min(l.max, Math.round(Number(value) || 0)));
+      const n = BL.pokerRules.snapBet(Number(value) || 0, Math.min(l.min, l.max), l.max, l.step || 1);
       amount.value = slider.value = String(n);
       raiseButton.textContent = `${snapshot.currentBet ? "Raise to" : "Bet"} ${chips(n)}${n === l.max ? " · All in" : ""}`;
       const own = snapshot.seats.find(p => p?.id === viewerId), extra = Math.max(0, n - (own?.roundBet || 0));

@@ -285,7 +285,7 @@
       })));
       else showCards(null, null, null);
     };
-    let waiting = false, idle = true, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0;
+    let waiting = false, idle = true, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0, step = 1;
     // Quick bet sizes as street totals, as the 2D panel's (pot sizing includes the call first).
     const sizeNow = preset => preset === "all" ? hi : preset === "half" || preset === "pot" ? Math.max(lo, Math.min(hi, snap.currentBet + Math.round((snap.pot + owed) * (preset === "half" ? 0.5 : 1)))) : lo;
     const queue = name => act("pre", name === "fold" ? "checkFold" : name === "call" ? owed ? "callAny" : "check" : "raise", name === "raise" ? raiseTo() : undefined);
@@ -336,7 +336,7 @@
     const raiseTo = () => Number(slider.value);
     const setAmount = v => {
       if (!snap || hi < lo) return;
-      const value = Math.max(lo, Math.min(hi, Math.round(v)));
+      const value = BL.pokerRules.snapBet(v, lo, hi, step);
       slider.value = String(value);
       write(amount, "amount", chips(value));
       write(raiseB, "raise", (snap.currentBet ? "Raise to " : "Bet ") + chips(value) + " (R)");
@@ -512,6 +512,7 @@
       foldB.setAttribute("aria-pressed", String(queued === "checkFold")); callB.setAttribute("aria-pressed", String(queued === "check" || queued === "callAny")); raiseB.setAttribute("aria-pressed", String(queued === "raise"));
       if (mine || waiting) {
         owed = mine ? l.call : Math.min(Math.max(0, s.currentBet - me.roundBet), me.stack);
+        step = mine ? l.step || 1 : BL.pokerRules.unitOf(s.blinds ? s.blinds[0] : BL.pokerRules.SMALL);
         hi = mine ? l.max : me.roundBet + me.stack; lo = mine ? Math.min(l.min, l.max) : Math.min(s.currentBet ? 2 * s.currentBet : s.blinds ? s.blinds[1] : BL.pokerRules.BIG, hi);
         write(foldB, "fold", (waiting && !owed ? "Check/Fold" : "Fold") + " (F)");
         write(callB, "callB", (owed ? "Call " + chips(Math.min(owed, me.stack)) : "Check") + " (C)");
