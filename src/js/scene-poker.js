@@ -1046,15 +1046,29 @@
     }
   };
   const modeAction = name => !liftRide && !leaving && !panel.focused && (seatTable < 0 || pendingStand) && pilot.modeAction(name);
+  // The visitor's practice chips go with them: standing up from a practice table keeps what they had there (stack and
+  // rack, `session.chips`, for the page life across tables and visits), and their next seat brings it (`carried`, null
+  // for a buy-in when they have none). A refill is still free once they are down to nothing.
+  const cashOut = t => {
+    const me = t.snapshot(HERO).seats.find(p => p?.id === HERO);
+    if (me) session.chips = me.stack + (me.rack || 0);
+    t.leave(HERO);
+  };
+  const carried = () => session.chips > 0 ? Math.min(session.chips, 1000000000) : null;
   const placeInAisle = () => {
     if (!avatar) return;
     // A tell cut short by standing settles before the standing pose takes the arms back, and the chair forgets it.
     if (seated && heroChair >= 0 && tells) { BL.pokerTells.settle(avatar); resetChair(heroChair); }
     BL.pokerModels.standPose(avatar);
-    // Today's spot in the aisle beside the table, or the open floor nearest it (the fountain fills the middle).
-    const p = BL.pokerModels.nearestClear(0, BL.pokerModels.TABLES[selected].z, avatar, CLEAR);
+    // Up from a chair: right behind it, CHAIR_BACK out along the rail's normal there and facing the table, or the open
+    // floor nearest that. Otherwise today's spot in the aisle beside the table (the fountain fills the middle).
+    let p, yaw = Math.PI;
+    if (seated && heroChair >= 0) {
+      const i = (heroChair / 9) | 0, T = BL.pokerModels.TABLES[i], c = BL.pokerModels.SEATS[heroChair - i * 9];
+      p = BL.pokerModels.nearestClear(T.x + c.x + c.nx * CHAIR_BACK, T.z + c.z + c.nz * CHAIR_BACK, avatar, CLEAR); yaw = c.yaw;
+    } else p = BL.pokerModels.nearestClear(0, BL.pokerModels.TABLES[selected].z, avatar, CLEAR);
     avatar.root.position.x = p.x; avatar.root.position.y = avatar.baseY; avatar.root.position.z = p.z;
-    avatar.root.rotation.y = Math.PI; avatar.root.visible = true;
+    avatar.root.rotation.y = yaw; avatar.root.visible = true;
     pilot.setActive(true); pilot.controls.reset();
     if (seated && heroChair >= 0 && lifted) { const i = (heroChair / 9) | 0; seated = false; liftCards(i, heroChair - i * 9, 0); }
     seated = false; peekK = 0; peekPosed = false; if (seatedUi) { seatedUi.setPeek(false); seatedUi.show(false); }
@@ -1332,7 +1346,7 @@
           if (p.id === HERO) table.act(HERO, "fold");
           else BL.pokerRules.botAction(table, p.id);
         }
-        syncTable(selected); table.leave(HERO); seatTable = -1; pendingStand = false;
+        syncTable(selected); cashOut(table); seatTable = -1; pendingStand = false;
         placeInAisle(); setView(false); refresh(true); return;
       }
       if (name === "walk") { quickWait = -1; if (seatTable >= 0) placeInAisle(); setView(false); return; }
@@ -1379,19 +1393,20 @@
           // Every table mid-hand (the computer opponents keep them busy): the seat is kept at the table shown, and the
           // visitor sits down there the moment its hand ends.
           if (selected < 0) { selected = wanted; quickWait = wanted; updatePanel(); setView(true); throw new Error("Every table is mid-hand. You sit down at this table when its hand ends."); }
-          table = activeTable(); table.join(HERO, "You", false, -1, panel.chipStyle, null, seatPlan()); seatTable = selected;
+          table = activeTable(); table.join(HERO, "You", false, -1, panel.chipStyle, carried(), seatPlan()); seatTable = selected;
         }
         session.paused = false;
         if (!table.playing) {
           const occupied = table.snapshot().seats.filter(Boolean).length;
           BL.pokerCarry.addBots(table, selected, Math.max(0, 4 - occupied));
           BL.pokerCarry.refillBots(table);
-          table.refill(HERO); table.start();
+          if (!(session.chips > 0)) table.refill(HERO);
+          table.start();
         }
         sit(table.snapshot().seats.findIndex(p => p?.id === HERO)); setView(true);
       } else if (name === "join" || name === "seat") {
         if (seatTable >= 0) throw new Error("You already have a seat");
-        const index = table.join(HERO, "You", false, name === "seat" ? value : -1, panel.chipStyle, null, seatPlan());
+        const index = table.join(HERO, "You", false, name === "seat" ? value : -1, panel.chipStyle, carried(), seatPlan());
         seatTable = selected; pendingStand = false; sit(index); setView(true);
       } else if (name === "bots") {
         if (!BL.pokerCarry.addBots(table, selected, 3) && !table.playing) throw new Error("Five computer opponents is the most a table seats, so four seats stay open for players.");
@@ -1406,7 +1421,7 @@
         if (seatTable >= 0 && !pendingStand) {
           // A seat not dealt into the hand in play stands at once; one in it leaves when the hand ends.
           if (table.playing && table.snapshot().seats.find(p => p?.id === HERO)?.inHand) pendingStand = true;
-          else { table.leave(HERO); seatTable = -1; }
+          else { cashOut(table); seatTable = -1; }
           placeInAisle();
         }
         setView(false);
@@ -1485,7 +1500,7 @@
   // cannot deal them in while they carry) and walks to just behind the chair.
   const begin = () => {
     const t = carry.table, T = BL.pokerModels.TABLES[t], chair = BL.pokerModels.SEATS[carry.seat];
-    if (!session.live && seatTable >= 0 && !session.tables[seatTable].playing) { session.tables[seatTable].leave(HERO); seatTable = -1; pendingStand = false; }
+    if (!session.live && seatTable >= 0 && !session.tables[seatTable].playing) { cashOut(session.tables[seatTable]); seatTable = -1; pendingStand = false; }
     if (seated) placeInAisle();
     if (panel.focused) setView(false);
     if (pilot.player !== avatar) pilot.possess(avatar);
@@ -2330,7 +2345,7 @@
             changed = true;
           } else if (i === seatTable && pendingStand && player?.id === HERO) { const l = t.snapshot(HERO).legal; if (l) t.act(HERO, l.check ? "check" : "fold"); }
         } catch (error) { session.autoDeal[i] = false; panel.notice(error.message); }
-        if (i === seatTable && pendingStand && !t.playing) { t.leave(HERO); seatTable = -1; pendingStand = false; }
+        if (i === seatTable && pendingStand && !t.playing) { cashOut(t); seatTable = -1; pendingStand = false; }
         // A seat saved by Quick seat while every table was mid-hand: taken the moment this table's hand ends.
         if (i === quickWait && !t.playing && seatTable < 0) { quickWait = -1; selected = i; action("quick"); }
         if (t.version !== room.tables[i].version) { syncTable(i); changed = true; }

@@ -166,7 +166,11 @@ A spectator can watch the focused view, return to walking, and select another
 table. Taking a second seat requires leaving the first.
 
 **Walk the floor** and Escape ask seated players to confirm their departure.
-**Stay at table** keeps the hand open. Confirming returns you to the aisle.
+**Stay at table** keeps the hand open. Confirming stands your Ooga right behind
+the chair it sat in, facing the table (or on the open floor nearest that). At the
+practice tables your chips go with you: standing keeps your stack and rack for
+the page life, and your next seat, at any practice table, brings that count
+instead of a fresh 1,000 (a refill is still free once you are down to nothing).
 Practice folds at the next eligible turn and settles the hand immediately.
 Already all-in chips remain eligible. In a live hand, the connected worker
 finishes its card shares, folds at its next legal turn and releases the chair
