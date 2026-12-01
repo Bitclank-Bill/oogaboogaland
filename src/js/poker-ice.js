@@ -402,6 +402,25 @@
     M.face(g, floor.map(p => M.pushVert(g, ...p)), rgb("#43586b"), { emissive: 0.28 });
     return ice(M.merge(...parts), lite);
   };
+  // The tube's mouth in the Cold Storage floor: a dark well inside a jagged ring of rime about 0.7 m out. Flush with
+  // the floor, emissive only and casting nothing; `depthOffset` keeps it over the floor it lies on.
+  const tube = lite => {
+    const g = M.geometry(), n = lite ? 12 : 28, well = [], lip = [], rime = [];
+    for (let i = 0; i < n; i++) {
+      const a = -TAU * i / n, c = Math.cos(a), s = Math.sin(a), out = 0.7 + 0.05 * Math.sin(5 * a + 0.7) + 0.03 * Math.cos(11 * a);
+      well.push(M.pushVert(g, 0.46 * c, 0.012, 0.46 * s));
+      lip.push(M.pushVert(g, 0.53 * c, 0.012, 0.53 * s));
+      rime.push(M.pushVert(g, out * c, 0.012, out * s));
+    }
+    M.face(g, well, rgb("#060c12"), { emissive: 0.12 });
+    for (let i = 0; i < n; i++) {
+      const k = (i + 1) % n;
+      M.face(g, [well[i], lip[i], lip[k], well[k]], rgb("#2c5a75"), { emissive: 0.4 });
+      M.face(g, [lip[i], rime[i], rime[k], lip[k]], rgb(i % 2 ? "#b6def0" : "#dcf4fb"), { emissive: 0.6 });
+    }
+    g.castShadow = false; g.depthOffset = true;
+    return g;
+  };
   const glyph = lite => ice(BL.factoryModels.smoothBitcoin(2.48, (2.48 * 0.32) / 1.9, "#9cd7eb", 0.49), lite);
   // A calved glacier with a snow lip, compressed blue bands and hanging splinters.
   // Keep the industrial deck on a separate mesh so only the ice samples the vault atlas.
@@ -431,5 +450,5 @@
     }
     return ice(M.merge(...parts),lite);
   };
-  BL.pokerIce = Object.freeze({ door, sign, line, cavern, glyph, floe, shelfIce });
+  BL.pokerIce = Object.freeze({ door, sign, line, cavern, tube, glyph, floe, shelfIce });
 })();
