@@ -83,10 +83,11 @@
         }
       return pick;
     };
-    // The winning hand in the card, built again only when it changes ("" none): each winner's two cards in a row over
-    // the board's five (a split's winners side by side), the cards that make their hands lit and the others dimmed.
-    const showCards = (holes, board, who) => {
-      const key = holes ? holes.map(h => h.join()).join("|") + "/" + board.join() + "/" + who.join() : "";
+    // The winning hand in the card, built again only when it changes ("" none): the winner's two cards over the board's
+    // five, or with more than one winner a list of them, one under another, each its two cards beside its name, its
+    // hand and what it won (`rows`, each "name\nhand\nwon"); the cards that make their hands lit and the others dimmed.
+    const showCards = (holes, board, rows) => {
+      const key = holes ? holes.map(h => h.join()).join("|") + "/" + board.join() + "/" + (rows ? rows.join("|") : "") : "";
       if (key === cardsKey) return;
       cardsKey = key; betweenCards.hidden = !holes; betweenCards.replaceChildren();
       if (!holes) return;
@@ -97,13 +98,14 @@
         if (used.has(c)) { n.dataset.used = ""; names.push(BL.pokerCards.label(c)); }
         n.appendChild(BL.pokerCards.svg(c)); row.appendChild(n);
       };
-      const top = document.createElement("div"); top.className = "poker-seated-between-row"; betweenCards.appendChild(top);
       // Each pair in the order it lies on the felt (the second on the left), as the visitor's own inset shows theirs.
-      // More than one winner names each pair's player under it, and their hand where the winners' hands differ.
+      const top = document.createElement("div"); top.className = rows ? "poker-seated-between-list" : "poker-seated-between-row"; betweenCards.appendChild(top);
       holes.forEach((h, k) => {
         const pair = document.createElement("div"); pair.className = "poker-seated-between-pair"; top.appendChild(pair);
         const cards = document.createElement("div"); pair.appendChild(cards); card(h[1], cards); card(h[0], cards);
-        if (holes.length > 1) { const n = document.createElement("small"); n.textContent = who[k]; pair.appendChild(n); }
+        if (!rows) return;
+        const [who, hand, won] = rows[k].split("\n"), text = document.createElement("div"); pair.appendChild(text);
+        for (const [cls, line] of [["name", who], ["hand", hand], ["won", won]]) { const n = document.createElement("span"); n.className = "poker-seated-between-" + cls; n.textContent = line; text.appendChild(n); }
       });
       const bottom = document.createElement("div"); bottom.className = "poker-seated-between-row"; betweenCards.appendChild(bottom);
       for (const c of board) card(c, bottom);
@@ -123,9 +125,11 @@
         : won.slice(0, -1).map(name).join(", ") + " and " + name(won[won.length - 1]) + (shared ? " split " : " win ") + chips(total);
       const showsAll = won.length > 0 && r.revealed && won.every(j => s.seats[j] && s.seats[j].cards.length === 2 && s.seats[j].cards.every(Number.isInteger));
       const full = showsAll && s.board.length === 5 && s.board.every(Number.isInteger);
-      const hands = showsAll ? won.map(j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name) : null, same = !!hands && hands.every(h => h === hands[0]);
-      subText = same ? hands[0] : "";
-      if (full) showCards(won.map(j => s.seats[j].cards), s.board, won.map((j, k) => same ? name(j) : name(j) + " · " + hands[k])); else showCards(null, null, null);
+      // One winner: the hand's name under the title. More: each winner's hand and winnings in the list instead.
+      const hands = showsAll ? won.map(j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name) : null;
+      subText = hands && won.length === 1 ? hands[0] : "";
+      if (full) showCards(won.map(j => s.seats[j].cards), s.board, won.length > 1 ? won.map((j, k) => name(j) + "\n" + hands[k] + "\n+" + chips(r.awards[j])) : null);
+      else showCards(null, null, null);
     };
     let waiting = false, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0;
     // Quick bet sizes as street totals, as the 2D panel's (pot sizing includes the call first).

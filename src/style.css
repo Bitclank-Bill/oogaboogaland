@@ -12504,13 +12504,17 @@ body[data-raid-mirror] #overlay {
 .poker-seated-between-title { font-size: 18px; font-weight: 750; color: var(--pk-bright); overflow-wrap: anywhere; }
 .poker-seated-between-sub { font-size: 13px; font-weight: 700; color: var(--pk-text); }
 .poker-seated-between-sub:empty { display: none; }
-.poker-seated-between-cards { display: grid; gap: 8px; margin: 8px 0 12px; }
+.poker-seated-between-cards { display: grid; gap: 16px; margin: 10px 0 16px; }
 .poker-seated-between-cards[hidden] { display: none; }
 .poker-seated-between-row { display: flex; justify-content: center; gap: 6px; }
-.poker-seated-between-row:first-child { flex-wrap: wrap; gap: 8px 18px; }
-.poker-seated-between-pair { display: grid; gap: 3px; justify-items: center; }
 .poker-seated-between-pair > div { display: flex; gap: 6px; }
-.poker-seated-between-pair small { font-size: 10px; color: var(--pk-muted); overflow-wrap: anywhere; }
+/* More than one winner: one under another, each pair beside its name, hand and winnings. */
+.poker-seated-between-list { display: grid; gap: 12px; justify-content: center; }
+.poker-seated-between-list .poker-seated-between-pair { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; text-align: left; }
+.poker-seated-between-list .poker-seated-between-pair > div:last-child { display: grid; gap: 1px; min-width: 0; }
+.poker-seated-between-name { font-size: 12px; font-weight: 750; color: var(--pk-bright); overflow-wrap: anywhere; }
+.poker-seated-between-hand { font-size: 10px; color: var(--pk-muted); }
+.poker-seated-between-won { font-size: 13px; font-weight: 750; color: var(--pk-accent); }
 .poker-seated-between-cards .poker-seated-card { width: clamp(40px, 11vw, 58px); border-radius: 5px; filter: drop-shadow(0 3px 6px #0008) brightness(0.45); }
 .poker-seated-between-cards .poker-seated-card[data-used] { outline: 2px solid var(--pk-accent); outline-offset: 2px; filter: drop-shadow(0 3px 6px #0008); }
 .poker-seated-between-next { margin-top: 4px; font-size: 11px; color: var(--pk-muted); white-space: nowrap; }
