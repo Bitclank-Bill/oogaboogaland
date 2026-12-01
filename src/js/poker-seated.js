@@ -147,7 +147,8 @@
     let dealMax = 0, dealWord = "";
     const dealing = (left, word = "Dealing") => {
       const seconds = left >= 0 ? Math.ceil(left) : -1;
-      if (seconds < 0) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = ""; clockStage = ""; clockStep = clockShown = -2; clockEl.setAttribute("data-off", ""); write(turn, "turn", turnText); } return; }
+      // (handing the place back, its last picture stays up until the turn's clock repaints it, so it never blinks out)
+      if (seconds < 0) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); } return; }
       if (word !== dealWord) { dealWord = word; dealMax = 0; dealingIn = -2; }
       if (left > dealMax) dealMax = left;
       if (seconds !== dealingIn) { dealingIn = seconds; write(turn, "turn", word + " \u00b7 " + seconds + " s"); clockNum.textContent = SECONDS[Math.min(99, seconds)]; }

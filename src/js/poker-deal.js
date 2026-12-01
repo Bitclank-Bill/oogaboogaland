@@ -1017,23 +1017,28 @@
        *  for it before pushing a pot, so no award flies before the board and the hands are shown). */
       get beforeResult() { for (let k = playing ? 1 : 0; k < count; k++) if (qKind[(head + k) % Q] === HOLD) return true; return false; },
       /** What the dealer's hands are at for the table's labels: 1 gathering and shuffling the last hand's cards (a collect
-       *  or a shuffle at the queue's head), 2 dealing the hole cards (a hole card at the head or still in the air), 0 else. */
+       *  or a shuffle at the queue's head), 2 dealing (a hole card, a burn, a board card or a runout's pause at the head, or
+       *  a hole or board card still in the air), 0 else. The wait's shuffle being left (its last riffle, the cut and the
+       *  deck home) counts as 1 too. */
       get stage() {
+        // (the wait's shuffle, once left, finishing its riffle and cut before the deal)
+        if (F[IDLE] >= 0 && idleOut) return 1;
         const kind = count ? qKind[head] : 0;
         if (kind === COLLECT || kind === SHUFFLE) return 1;
-        if (kind === HOLE) return 2;
-        for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] === L_HOLE) return 2;
+        if (kind === HOLE || kind === BURN || kind === BOARD || kind === PAUSE) return 2;
+        for (let n = 0; n < POOL; n++) if (state[n] === FLYING && (land[n] === L_HOLE || land[n] === L_BOARD)) return 2;
         return 0;
       },
       /** Seconds until the stage at the head (`stage`) is done at the present rate: its run of events, and for the deal the
        *  last hole card's flight (allowed its longest, FLY_REACH metres). 0 with no stage under way. */
       stageLeft: () => {
-        const kind = count ? qKind[head] : 0, deal = kind === HOLE || !count;
+        if (F[IDLE] >= 0 && idleOut) return Math.max(0, F[IDLE_END] + SH_CUT + SH_HOME - F[IDLE]);
+        const kind = count ? qKind[head] : 0, deal = !(kind === COLLECT || kind === SHUFFLE);
         let upto = 0;
-        while (upto < count) { const k = qKind[(head + upto) % Q]; if (deal ? k !== HOLE : k !== COLLECT && k !== SHUFFLE) break; upto++; }
+        while (upto < count) { const k = qKind[(head + upto) % Q]; if (deal ? k !== HOLE && k !== BURN && k !== BOARD && k !== PAUSE : k !== COLLECT && k !== SHUFFLE) break; upto++; }
         pending(upto);
         let left = F[PEND] / F[RATE];
-        if (deal) { let fly = 0; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] === L_HOLE && fd[n] - ft[n] > fly) fly = fd[n] - ft[n]; left += (upto ? FLY + FLY_M * FLY_REACH : fly) / F[RATE]; }
+        if (deal) { let fly = 0; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && (land[n] === L_HOLE || land[n] === L_BOARD) && fd[n] - ft[n] > fly) fly = fd[n] - ft[n]; left += (upto ? FLY + FLY_M * FLY_REACH : fly) / F[RATE]; }
         return left;
       },
       /** Seconds until the queue has played at its present rate. */

@@ -975,6 +975,9 @@
   // of the action clock (`span` its length, the table's own on a hosted one), or of the bank once in it.
   let clockBank = false, clockShare = 1;
   const clockNow = () => session.live ? session.live.serverDeals ? session.live.now() : 0 : session.clock;
+  // Whether table i's dealer is dealing a street's cards with a player already on turn (the flop, turn or river; not the
+  // hole cards, nor an all in's runout, which nobody acts in).
+  const boardDeal = i => { const s = snapshots[i]; return !!s && s.phase !== "preflop" && s.turn >= 0 && !s.result; };
   const clockSeconds = s => {
     const c = s.clock; clockBank = false; clockShare = 1;
     if (!c || c.seat !== s.turn || session.live && !session.live.serverDeals) return -1;
@@ -1189,7 +1192,10 @@
     if (focusTable < -1) focusTable = -2 - focusTable;
     // The countdown over the focused table's marker, and where the visitor's own cards are on screen.
     let seconds = -1, on = false, mx = 0, my = 0, mz = 0;
-    if (focusTable >= 0 && markers[focusTable].visible) { const m = markers[focusTable]; on = true; mx = m.position.x; my = m.position.y; mz = m.position.z; seconds = room.tables[focusTable].deal.stage === 2 ? -1 : clockSeconds(snapshots[focusTable]); }
+    if (focusTable >= 0 && markers[focusTable].visible) { const m = markers[focusTable]; on = true; mx = m.position.x; my = m.position.y; mz = m.position.z; seconds = clockSeconds(snapshots[focusTable]);
+      // While the dealer deals, no clock runs: the hole cards are counted down as a deal, and while the flop, turn or
+      // river comes the first player's clock stands set up, full, until the cards are down (`boardDeal`).
+      if (room.tables[focusTable].deal.stage === 2) { if (boardDeal(focusTable)) { const c = snapshots[focusTable].clock; seconds = Math.ceil(c && c.span || BL.pokerRules.ACT_TIME); clockBank = false; clockShare = 1; } else seconds = -1; } }
     // The pair's own footprint on the felt (`ZONES.seats[].cards`, both cards and nothing round them), projected corner
     // by corner, so a press peeks only on the cards themselves.
     let quad = null;
@@ -1211,7 +1217,12 @@
       // the visitor's own numbers).
       const dl = room.tables[seatTable].deal, stage = dl.stage, left = stage ? Math.ceil(dl.stageLeft()) : -1;
       seatedUi.between(!!s && !!s.result && !dl.beforeResult, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1, !session.live && !session.autoDeal[seatTable] && !session.paused, stage === 1 ? left : -1);
-      seatedUi.dealing(stage ? dl.stageLeft() : -1, stage === 1 ? "Shuffling" : "Dealing");
+      // With nobody's clock running and the dealer at rest, the next deal's countdown takes the clock's place (a practice
+      // table that deals itself), so a timer always shows.
+      const nextIn = !session.live && session.autoDeal[seatTable] && !session.paused && s && (s.result || s.phase === "waiting") ? Math.max(0, nextHand[seatTable]) : -1;
+      if (stage === 1 || stage === 2 && !boardDeal(seatTable)) seatedUi.dealing(dl.stageLeft(), stage === 1 ? "Shuffling" : "Dealing");
+      else if (stage === 2) seatedUi.dealing(-1);
+      else seatedUi.dealing(nextIn, "Next hand");
     }
     // The board cards the dealer has turned up on the visitor's table, for the HUD's 2D strip: a card only once it
     // lies there face up, never ahead of the deal.
@@ -2564,9 +2575,10 @@
       let moved = false;
       for (let i = 0; i < TABLE_N; i++) {
         const t = session.tables[i];
-        // The first turn's clock starts once the dealer has the hole cards down, not as the hand is dealt.
+        // The first turn's clock of each street starts once the dealer has its cards down (the hole cards, the flop, the
+        // turn, the river), not as they are dealt: restamped when the deal ends with nobody yet acted on the street.
         const dealing = room.tables[i].deal.stage === 2, s = snapshots[i];
-        if (holeDealing[i] && !dealing && s && s.phase === "preflop" && !s.seats.some(p => p && p.acted) && t.restamp()) { syncTable(i); moved = true; }
+        if (holeDealing[i] && !dealing && s && s.turn >= 0 && !s.seats.some(p => p && p.acted) && t.restamp()) { syncTable(i); moved = true; }
         holeDealing[i] = dealing ? 1 : 0;
         try { if (t.tick(clockNow)) { syncTable(i); moved = true; } } catch (error) { session.autoDeal[i] = false; panel.notice(error.message); }
         if (botThink(i, clockNow)) moved = true;
