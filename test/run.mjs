@@ -40082,8 +40082,9 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   record("poker seated: a table that has not dealt yet waits for players and then deals to a visitor seated in 3D", dealt.view !== "2d" && dealt.shown && dealt.alone.hand === 0 && dealt.alone.auto && dealt.hand >= 1, JSON.stringify(dealt));
   // Regression: signing out while seated at a live table left the page holding the dead live session and its seat,
   // whose Leave table then went nowhere. Now the game goes on at a practice table built from it: the same chair with the
-  // same chips, the other live player and the bot computer opponents with theirs, the hand in play's bets back in the
-  // stacks, and the table dealing on; Leave table then stands up.
+  // same chips (racked ones still racked), the other live player and the bot computer opponents with theirs, none cashed
+  // out however near the limit, the hand in play's bets back in the stacks, and the table dealing on; Leave table then
+  // stands up.
   const signedOut = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet;
     P.action("depart"); B.advance(1 / 30, 1 / 30);
     const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, practice = P.session, I = P.selected;
@@ -40095,14 +40096,16 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
       window.fetch = () => Promise.resolve(new Response("{}", { status: 404 }));
       P.action("connect");
       for (let k = 0; k < 50 && P.session === practice; k++) await new Promise(r => setTimeout(r, 0));
-      const r = BL.pokerRules.create(); r.join("u5", "Leaver", false, 0, 0, 800); r.join(BL.pokerCarry.botId(I, 1), "Bot 2", true, 1); r.join("u9", "Other", false, 2, 0, 600); r.start();
-      const game = r.snapshot("u5"), chipsIn = game.seats.reduce((n, p) => n + (p ? p.stack + p.totalBet : 0), 0);
+      // Near the table's limit, as Watchtower's case: the visitor 1,000 with 1,000 racked, an NPC 18,000, another player 1,000.
+      const r = BL.pokerRules.create({ racks: true }); r.join("u5", "Leaver", false, 0, 0, 1000); r.join(BL.pokerCarry.botId(I, 1), "Bot 2", true, 1, undefined, 18000); r.join("u9", "Other", false, 2, 0, 1000); r.start();
+      const game = r.snapshot("u5"); game.seats[0].rack = 1000;
+      const chipsIn = game.seats.reduce((n, p) => n + (p ? p.stack + p.totalBet + (p.rack || 0) : 0), 0), npcIn = game.seats[1].stack + game.seats[1].totalBet;
       onState({ s: { v: 1, table: I, game, you: { seat: 0 } } }); B.advance(1 / 30, 1 / 30);
       const live = { connected: P.session !== practice, seated: P.seated.ui.shown, playing: game.phase !== "waiting" };
       N.state.me = null; N.state.games = was.games; P.accountChanged(); B.advance(1 / 30, 1 / 30);
       const t = P.session.tables[I], seats = t.snapshot().seats, held = p => p ? p.stack + p.totalBet + (p.rack || 0) : 0;
       const after = { practice: P.session === practice, gone: !P.session.live, hud: P.seated.ui.shown, selected: P.selected, ids: seats.slice(0, 3).map(p => p && p.id), bots: [seats[1]?.bot, seats[2]?.bot],
-        mine: held(seats[0]), chips: seats.reduce((n, p) => n + held(p), 0), chipsIn, linkClosed: link.state === "closed" };
+        mine: held(seats[0]), rack: seats[0].rack, npc: held(seats[1]), npcIn, chips: seats.reduce((n, p) => n + held(p), 0), chipsIn, linkClosed: link.state === "closed" };
       B.advance(10, 0.2); after.hand = t.snapshot().hand;
       document.querySelector('[data-seated-act="stand"]').click(); document.querySelector('[data-poker="confirm-leave"]').click(); B.advance(1 / 30, 1 / 30);
       after.left = !t.snapshot().seats.some(p => p?.id === "local-player") && !P.seated.ui.shown;
@@ -40112,7 +40115,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const so = signedOut.after;
   record("poker seated: signing out at a live table carries the game on locally, the other players as computer opponents, and Leave table still stands up",
     signedOut.live.connected && signedOut.live.seated && signedOut.live.playing && so.practice && so.gone && so.hud && so.ids[0] === "local-player" && so.bots[0] && so.bots[1]
-    && so.mine === 800 && so.chips === so.chipsIn && so.linkClosed && so.hand >= 1 && so.left, JSON.stringify(signedOut));
+    && so.mine === 2000 && so.rack === 1000 && so.npc === so.npcIn && so.chips === so.chipsIn && so.linkClosed && so.hand >= 1 && so.left, JSON.stringify(signedOut));
 } };
 scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {

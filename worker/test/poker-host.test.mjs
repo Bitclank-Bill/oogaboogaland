@@ -992,6 +992,23 @@ test("a host's rules: a starting stack chosen mid-hand seats the next newcomer w
   for (const k of own) { const s = rules.snapshot(null).seats[k]; assert.equal(s.stack + s.totalBet + s.rack, RULES.BUY_IN, `the NPC in seat ${k} at a buy-in`); }
 });
 
+test("at a hosted table an NPC that takes a gone player's chair joins the host's count, so the host's rules keep it", () => {
+  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const person = (id) => ({ id, login: "p" + id, display: "P" + id }), [p1, p2] = [person(1), person(2)];
+  let now = 1.7e12;
+  g.join(p1, now); g.join(p2, now);
+  g.message(p1, { t: "sit", seat: 2 }, now); g.message(p2, { t: "sit", seat: 7 }, now);
+  g.message(p1, { t: "setup", blinds: 0, act: 15, bots: 1, stack: 2500 }, now);
+  g.leave(p2, now);
+  now += AWAY_MS + FIRST_DEAL_MS; g.step(now);
+  for (let guard = 0; guard < 400 && rules.playing; guard++) { now += 1000; g.step(now); }
+  now += HAND_GAP_MS + 1; g.step(now);
+  const seven = rules.snapshot(null).seats[7];
+  assert.ok(seven && seven.bot, "an NPC sits where the gone player sat");
+  assert.equal(g.stateFor(p1).setup.bots, 2, "counted among the host's NPCs");
+  assert.equal(rules.snapshot(null).seats.filter((s) => s && s.bot).length, 2, "and none trimmed away");
+});
+
 test("a hosted table racks what does not fit: an account's kept chips are seated whole, and a table one player has won keeps dealing", async () => {
   const MAX = RULES.TABLE_MAX, BUY = RULES.BUY_IN, kept = MAX - 500;
   const stored = new Map([["account:1", { stack: kept, at: 1.7e12 }]]);

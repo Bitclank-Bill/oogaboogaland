@@ -274,7 +274,9 @@
   // Back to this page's practice tables from the live ones, the live session let go. A visitor seated at a live table
   // (`carry`) plays on at a practice table built from it, in the same chair with the same chips, every other player in
   // it a computer opponent holding theirs. The hand in play cannot go on here, since its deck and the others' cards are
-  // the server's: everyone's bets in it come back to their stacks, and this table deals the next hand.
+  // the server's: everyone's bets in it come back to their stacks, and this table deals the next hand. Its felt's limit
+  // is as high as a hosted table's can be, and the felt carried over is seated before anything else, so no join has to
+  // make room (which would cash an NPC down to a buy-in); racked chips go straight back on their racks.
   const toPractice = (carry = false) => {
     const at = seatTable, from = carry && at >= 0 ? session.tables[at].snapshot() : null, mine = from ? from.seats.findIndex(p => p?.id === HERO) : -1;
     if (seatTable >= 0 && mine < 0) placeInAisle();
@@ -282,10 +284,13 @@
     session.live.dispose(); session = world.poker; HERO = "local-player"; pendingStand = false; preAction = null; selected = session.selected || 0;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (mine >= 0) {
-      const t = BL.pokerRules.create({ racks: true }), held = p => p.stack + p.totalBet + (p.rack || 0), own = held(from.seats[mine]);
-      // (no chips left: the free refill a practice seat sits down with)
-      t.join(HERO, "You", false, mine, panel.chipStyle, own > 0 ? own : null);
-      from.seats.forEach((p, k) => { if (p && k !== mine && held(p) > 0) t.join(BL.pokerCarry.botId(at, k), "Bot " + (k + 1), true, k, undefined, held(p)); });
+      const R = BL.pokerRules, t = R.create({ racks: true }), felt = p => p.stack + p.totalBet, me = from.seats[mine];
+      t.setStack(R.STACKS[R.STACKS.length - 1]);
+      const seat = (p, k, stack, racked) => k === mine ? t.join(HERO, "You", false, k, panel.chipStyle, stack, "post", racked) : t.join(BL.pokerCarry.botId(at, k), "Bot " + (k + 1), true, k, undefined, stack, "post", racked);
+      from.seats.forEach((p, k) => { if (p && felt(p) > 0) seat(p, k, felt(p), p.rack || 0); });
+      from.seats.forEach((p, k) => { if (p && k !== mine && !felt(p) && p.rack > 0) seat(p, k, p.rack, 0); });
+      // (no chips left: the free refill a practice seat sits down with, last)
+      if (!felt(me)) seat(me, mine, me.rack > 0 ? me.rack : null, 0);
       session.tables[at] = t; session.autoDeal[at] = true; session.bustStop[at] = 0; nextHand[at] = 5;
       selected = seatTable = at; snapshots.fill(null); refresh(true); sit(mine); setView(true);
     } else { snapshots.fill(null); refresh(true); setView(false); }

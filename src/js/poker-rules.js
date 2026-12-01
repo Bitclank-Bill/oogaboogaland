@@ -249,8 +249,11 @@
     // `style` is the seat's chip style; `stack` seats a player with the chips their account kept at a hosted table
     // (worker/src/games/poker.js), null taking a buy-in as a practice seat does; `plan`, post or wait for the big blind, for
     // a person joining a table already dealing.
-    const join = (id, name, bot = false, index = -1, style, stack = null, plan = "post") => {
+    // `racked` (a table with racks only) seats chips the player had racked elsewhere straight onto their rack, outside the
+    // felt and its room (scene-poker.js carrying a live table into practice).
+    const join = (id, name, bot = false, index = -1, style, stack = null, plan = "post", racked = 0) => {
       if ((bot || sealed) && playing()) throw new Error("Take a seat between hands");
+      if (!Number.isSafeInteger(racked) || racked < 0 || racked > 1000000000 || racked && !racks) throw new Error("Invalid rack");
       if (typeof id !== "string" || !id.length || seats.some(s => s && s.id === id)) throw new Error("Player already seated or invalid");
       if (!PLANS.includes(plan)) throw new Error("Choose to post or wait for the big blind");
       if (stack !== null && (!Number.isSafeInteger(stack) || stack < 1 || stack > 1000000000)) throw new Error("Invalid stack");
@@ -268,7 +271,7 @@
       else if (racks) { if (between) makeRoom(Math.min(stack, BUY_IN)); felt = Math.min(stack, room()); rack = stack - felt; }
       else { if (between) makeRoom(stack); if (stack > room()) throw new Error("No room at this table for your chips"); felt = stack; }
       seats[index] = seatOf(id, String(name).slice(0, 32), !!bot, felt, state, plan);
-      seats[index].rack = rack; seats[index].style = chipStyle(style, id, seats[index].name);
+      seats[index].rack = rack + racked; seats[index].style = chipStyle(style, id, seats[index].name);
       log(`${seats[index].name} takes seat ${index + 1}`); return index;
     };
     const leave = id => {

@@ -201,13 +201,16 @@ const create = (now, env, name = "") => {
     keep(q, stack);
     if (q.id === setup.host) rehost();
   };
-  // A person who has gone (their page away AWAY_MS, or their account deleted) stands, and an NPC with a buy-in of its own
-  // takes the chair, so the game goes on as it was; their chips stay theirs, and a person may take the chair back
-  // (`sitDown`). One who asked to stand leaves the chair empty.
+  // A person who has gone (their page away AWAY_MS, or their account deleted) stands, and an NPC with the table's
+  // starting stack of its own takes the chair, so the game goes on as it was; their chips stay theirs, and a person may
+  // take the chair back (`sitDown`). At a hosted table it counts among the host's NPCs, so the host's count keeps it.
+  // One who asked to stand leaves the chair empty.
   const replace = (q) => {
     const at = seatOf(q);
     standUp(q);
-    if (at >= 0 && !rules.snapshot(null).seats[at]) rules.join(CARRY.botId(index, at), `Bot ${at + 1}`, true, at);
+    if (at < 0 || rules.snapshot(null).seats[at]) return;
+    rules.join(CARRY.botId(index, at), `Bot ${at + 1}`, true, at, undefined, setup.stack);
+    if (setup.bots >= 0) setup.bots++;
   };
 
   const startHand = (now) => {
