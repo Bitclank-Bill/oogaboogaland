@@ -1977,7 +1977,7 @@
     if (seatTable >= 0 && !pendingStand) sit(session.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO));
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAt); panel.setDealer(room.tables[0].agent);
-    seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: () => panel.openTools(), canvas: ctx.canvas, hud });
+    seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: host => host ? panel.dockTools(host) : panel.undockTools(), canvas: ctx.canvas, hud });
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());

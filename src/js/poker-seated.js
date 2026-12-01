@@ -52,13 +52,25 @@
       const own = el.querySelector(".poker-seated-own"), turnLine = el.querySelector('[data-seated="turn"]');
       if (own && turnLine) own.prepend(turnLine);
       for (const part of ["info", "corner"]) { const n = el.querySelector(".poker-seated-" + part); if (n) pane.appendChild(n); }
-      // Stand up goes with the seat's own options there, after the views.
       // Table tools (hand history, chip style, pause, practice or live tables) opens from here too, so the visitor
       // never has to leave the first person for it; Stand up goes last with the seat's own options.
       const stand = pane.querySelector('[data-seated-act="stand"]'), group = pane.querySelector(".poker-seated-tools");
-      if (group) { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "tools"; b.setAttribute("aria-haspopup", "dialog"); b.textContent = "Table tools"; group.append(b); }
+      if (group) { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "tools"; b.textContent = "Table tools"; group.append(b); }
       if (stand && group) group.append(stand);
+      // Table tools in the tab itself, in place of the seat's own controls, with an arrow back to them.
+      const view = document.createElement("div"); view.className = "poker-tab-tools"; view.hidden = true;
+      view.innerHTML = '<div class="poker-tab-tools-head"><button type="button" data-seated-act="tools-back" aria-label="Back to your seat">\u2190</button><h3>Table tools</h3></div><div class="poker-tab-tools-body"></div>';
+      pane.appendChild(view);
     }
+    const toolsView = pane && pane.querySelector(".poker-tab-tools"), toolsBody = toolsView && toolsView.querySelector(".poker-tab-tools-body");
+    const showTools = on => {
+      if (!toolsView || !toolsView.hidden === on) return;
+      toolsView.hidden = !on;
+      for (const part of pane.children) if (part !== toolsView) part.hidden = on;
+      if (tools) tools(on ? toolsBody : null);
+      const focusOn = on ? toolsView.querySelector('[data-seated-act="tools-back"]') : pane.querySelector('[data-seated-act="tools"]');
+      if (focusOn) focusOn.focus();
+    };
     const find = sel => el.querySelector(sel) || (tab && tab.querySelector(sel));
     const narrow = window.matchMedia("(width < 1140px), (pointer: coarse)");
     // How much of the view's right a right-docked open sheet takes (its own width, a resized one too), for the betting
@@ -268,7 +280,8 @@
       if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { emotes.hidden = false; emoteB.setAttribute("aria-expanded", "true"); } return; }
       if (name === "auto") { act("auto", b.getAttribute("aria-pressed") !== "true"); return; }
       if (name === "stand") { b.blur(); stand(); return; }
-      if (name === "tools") { b.blur(); if (tools) tools(); return; }
+      if (name === "tools") { showTools(true); return; }
+      if (name === "tools-back") { showTools(false); return; }
       if (waiting && (name === "fold" || name === "call" || name === "raise")) { queue(name); b.blur(); return; }
       if (name) act(name, name === "raise" ? raiseTo() : 0, version);
       b.blur();
@@ -297,6 +310,7 @@
       document.body.toggleAttribute("data-poker-seated-3d", shown);
       // Offered while seated; opened at once only where the sheet stands beside the view (a wide screen with a mouse),
       // never as a drawer over the table.
+      if (!shown) showTools(false);
       if (tab && BL.sheet && BL.sheet.offer) BL.sheet.offer("poker", shown, shown && !narrow.matches);
       if (shown) roomRight();
       if (!shown) { closeEmotes(); if (peekOn) setPeek(false); pointer = -1; mark.on = false; labelsWanted = false; boardAt.fill(-1); unhover(); showBoard(false); holding = false; peekB.disabled = true; between(false, -1); }
