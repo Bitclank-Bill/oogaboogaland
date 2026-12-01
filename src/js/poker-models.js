@@ -168,7 +168,7 @@
     const slots = Object.freeze(Array.from({ length: 5 }, (_, j) => Object.freeze({ x: (2 - j) * BOARD_PITCH, z: BOARD_Z })));
     return Object.freeze({ seats: Object.freeze(seats), board: zone(0, BOARD_Z, 0, 2 * BOARD_PITCH + CARD_W / 2, CARD_L / 2), slots,
       pot: zone(0, BOARD_Z + CARD_L / 2 + 0.04 + 0.3, 0, 0.65, 0.3),
-      deck: middle(0.3, -FELT_B + ZONE_EDGE + 0.18, 0.2, 0.18), burn: middle(-0.2, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
+      deck: middle(0.3, -FELT_B + ZONE_EDGE + 0.2, 0.2, 0.2), burn: middle(-0.2, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
       styles: STYLES, edge: ZONE_EDGE, gap: ZONE_GAP, own: ZONE_OWN });
   })();
   // Two banks at x +-11 of four rows ROW_GAP apart about the room's middle: 15 m, so each cross aisle between rows is

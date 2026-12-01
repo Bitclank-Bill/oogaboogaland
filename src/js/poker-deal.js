@@ -64,17 +64,17 @@
   // All three lie flat on the felt (poker-models.js `CARD_LIFT`), raised with the rise as the felt's own cards are.
   const LIFT = P.CARD_LIFT;
   const POOL = 52, Q = 128;
-  // The deck in hand: its bottom's middle at DECK, long side across the table (DECK_YAW), PER of height a card (a deck
+  // The deck in hand: its bottom's middle at DECK, its long side pointing out across the felt (DECK_YAW 0), PER of height a card (a deck
   // drawn as a block, far thinner than 52 of the felt's cards laid on each other), wholly inside ZONES.deck.
-  const DECK_YAW = Math.PI / 2, PER = 0.0012;
-  const DECK = Object.freeze({ x: Z.deck.x, y: 0.97, z: Z.deck.z - 0.03 });
+  const DECK_YAW = 0, PER = 0.0012;
+  const DECK = Object.freeze({ x: Z.deck.x, y: 0.97, z: Z.deck.z });
   // The dealer leans over its rail by LEAN of chest pitch (agent.js's upright stance stands at 0.16), which brings its
   // shoulders 0.2 m nearer the felt; its belly still clears the rail's outer edge (the unit tier measures it).
   const LEAN = 0.3;
   // Where the hands go, in the table's frame: the left fist below the deck's near edge, the arm angled down to it so the
   // deck, kept level, comes out of the top of the fist between thumb and finger; the right fist resting on the rail at
   // REST_R, at TAKE_UP over the deck's near right end to take its top card.
-  const GRIP = Object.freeze({ x: DECK.x - 0.02, y: DECK.y - 0.11, z: DECK.z - CARD_W / 2 - 0.07 });
+  const GRIP = Object.freeze({ x: DECK.x, y: DECK.y - 0.1, z: DECK.z - CARD_L / 2 - 0.05 });
   const REST_R = Object.freeze({ x: -0.34, y: P.RAIL_TOP + 0.09, z: -P.RAIL_B });
   const TAKE_X = DECK.x - 0.1, TAKE_Z = DECK.z - 0.05, TAKE_UP = 0.07;
   // The shuffle, in the air over the felt's edge before the dealer: the halves' bottoms' middles at SHUF +-HALF_X (their
