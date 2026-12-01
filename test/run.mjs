@@ -39485,11 +39485,15 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   const esc = async () => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await b.sleep(60); };
   const state = () => b.evaluate(`(() => { const d = document.querySelector('[data-poker="room-leave"]'); __ooga.advance(1 / 30, 1 / 30);
     return { open: d.open, stay: document.activeElement === d.querySelector('[data-poker="room-stay"]'), room: __ooga.scene === "poker", back: document.activeElement === document.getElementById("scene") }; })()`);
+  // Focus comes back on the dialog's `close`, its own task that a loaded machine delivers hundreds of ms after `open` goes
+  // false: wait for it (after the scene's listener, so once focus is back), never a fixed time.
+  await b.evaluate(`(() => { window.__roomCloses = 0; document.querySelector('[data-poker="room-leave"]').addEventListener("close", () => window.__roomCloses++); })()`);
+  const closed = n => b.evaluate(`new Promise(done => { const t0 = performance.now(), look = () => window.__roomCloses >= ${n} || performance.now() - t0 > 3000 ? done(true) : setTimeout(look, 5); look(); })`);
   await b.evaluate(`(() => { BL.scenes.poker.debug.pilot.navigate({ position: { x: 0, y: 0, z: 20 }, yaw: 0, pitch: .15, dist: 3 }); __ooga.advance(.2, 1 / 30); document.getElementById("scene").focus(); })()`);
   await esc(); const asked = await state();
-  await esc(); const escaped = await state();
-  await esc(); await b.evaluate(`document.querySelector('[data-poker="room-stay"]').click()`); await b.sleep(60); const stayed = await state();
-  await esc(); for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x: 6, y: 6, button: "left", clickCount: 1 }); await b.sleep(60); const outside = await state();
+  await esc(); await closed(1); const escaped = await state();
+  await esc(); await b.evaluate(`document.querySelector('[data-poker="room-stay"]').click()`); await closed(2); const stayed = await state();
+  await esc(); for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x: 6, y: 6, button: "left", clickCount: 1 }); await closed(3); const outside = await state();
   await esc(); await b.evaluate(`document.querySelector('[data-poker="room-confirm"]').click()`);
   const left = await b.evaluate(`(() => { const B = __ooga, t0 = performance.now(); while ((B.transitioning || B.scene === "poker") && performance.now() - t0 < 20000) B.advance(1 / 30, 1 / 30); return B.scene; })()`);
   record("rule: Escape on foot asks before leaving the Ember Den, Stay focused; Escape, Stay or a press outside keeps the player in the room with focus back, and Leave goes to ₿IFRÖST",
