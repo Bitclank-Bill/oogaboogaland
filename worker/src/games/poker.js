@@ -122,7 +122,8 @@ const create = (now, env, name = "") => {
   let connected = 0, pausedAt = 0, nextHandAt = 0, live = false;
   // The table's rules as its host chose them: `host` their account id (0, nobody), `blinds` an index into the rules'
   // BLINDS, `act` the action clock, s, and `bots` the NPCs wanted (-1: the practice tables' own, `preseat`).
-  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN };
+  // (`reset`: the last host has gone and the practice tables' own NPCs are owed, from the next time no hand plays)
+  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN, reset: false };
   // When each person sat down, for who hosts next (`since`).
   let sat = 0;
   // The turn on the clock: the table's version it began at, its seat and seat id, whether an NPC holds it, when its
@@ -166,16 +167,28 @@ const create = (now, env, name = "") => {
     let next = null;
     for (const q of people.values()) if (seatOf(q) >= 0 && !q.forgotten && (!next || q.since < next.since)) next = q;
     if (next) { setup.host = next.id; return; }
-    setup.host = 0; setup.blinds = 0; setup.act = ACT_DEFAULT; setup.bots = -1; setup.stack = BUY_IN;
-    if (!rules.playing) applySetup();
+    setup.host = 0; setup.blinds = 0; setup.act = ACT_DEFAULT; setup.bots = -1; setup.stack = BUY_IN; setup.reset = true;
+    applySetup();
   };
   // The blinds and NPCs the setup asks for, between hands: NPCs sent away or seated to its count (the practice tables'
   // own without a host), and the blinds from the next hand.
+  // The felt's limit follows the starting stack at once, hand or no hand (it reads no hand), so a seat taken or a refill
+  // before the next deal racks nothing under the old one.
   const applySetup = () => {
+    rules.setStack(setup.stack);
     if (rules.playing) return;
     const [small, big] = RULES.BLINDS[setup.blinds];
-    rules.setBlinds(small, big); rules.setStack(setup.stack);
-    if (setup.bots < 0) { CARRY.preseat(rules, index); return; }
+    rules.setBlinds(small, big);
+    if (setup.bots < 0) {
+      // The last host gone: the NPCs a host added, and any holding other than a buy-in, leave, once, and the practice
+      // tables' own are seated, so the next host starts from those.
+      if (setup.reset) {
+        setup.reset = false;
+        const list = CARRY.npcSeats[index % CARRY.npcSeats.length];
+        rules.snapshot(null).seats.forEach((s, k) => { if (s && s.bot && (!list.includes(k) || s.stack + (s.rack || 0) !== BUY_IN)) rules.leave(s.id); });
+      }
+      CARRY.preseat(rules, index); return;
+    }
     const bots = () => rules.snapshot(null).seats.filter((x) => x && x.bot).length;
     for (let n = bots(); n > setup.bots; n--) if (!CARRY.removeBot(rules, index)) break;
     if (bots() < setup.bots) CARRY.addBots(rules, index, setup.bots - bots(), setup.stack);
@@ -190,6 +203,8 @@ const create = (now, env, name = "") => {
 
   const startHand = (now) => {
     nextHandAt = 0;
+    // A reset owed since the last host left mid-hand, before anyone waiting sits down and hosts.
+    if (setup.reset) applySetup();
     for (const q of people.values()) {
       const seated = seatOf(q) >= 0;
       if (seated && (q.standing || q.forgotten || !q.connected && now - q.awayAt >= AWAY_MS)) standUp(q);

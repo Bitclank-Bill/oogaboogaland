@@ -961,6 +961,34 @@ test("the first person to sit hosts the table and sets its rules; alone with no 
   assert.ok(npcs() > 0);
 });
 
+test("a host's rules: a starting stack chosen mid-hand seats the next newcomer whole, and the last host gone leaves the practice tables' own NPCs", () => {
+  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const person = (id) => ({ id, login: "p" + id, display: "P" + id }), [p1, p2, p3] = [person(1), person(2), person(3)];
+  let now = 1.7e12;
+  for (const q of [p1, p2, p3]) g.join(q, now);
+  const bots = () => rules.snapshot(null).seats.map((s, k) => s && s.bot ? k : -1).filter((k) => k >= 0), own = bots();
+  const playOut = () => { for (let guard = 0; guard < 400 && rules.playing; guard++) { now += 1000; g.step(now); } now += HAND_GAP_MS + 1; g.step(now); };
+  g.message(p1, { t: "sit", seat: 2 }, now); g.message(p2, { t: "sit", seat: 7 }, now);
+  g.message(p1, { t: "setup", blinds: 0, act: 15, bots: 5, stack: 2500 }, now);
+  assert.equal(bots().length, 5, "the host's five opponents");
+  now += FIRST_DEAL_MS; g.step(now);
+  assert.equal(rules.playing, true);
+  // Mid-hand the host raises the starting stack; someone asks to sit and is seated at the next deal.
+  g.message(p1, { t: "setup", blinds: 0, act: 15, bots: 5, stack: 10000 }, now);
+  g.message(p3, { t: "sit", seat: 4 }, now);
+  playOut();
+  const three = rules.snapshot(null).seats[4];
+  assert.ok(three, "seated at the next deal");
+  assert.equal(three.stack + three.totalBet, 10000, "the whole starting stack on the felt");
+  assert.equal(three.rack, 0, "none of it racked under the old limit");
+  // Everyone stands: the host's opponents go, and the practice tables' own sit at a buy-in.
+  for (const q of [p1, p2, p3]) g.message(q, { t: "stand" }, now);
+  playOut();
+  assert.equal(g.stateFor(p1).setup.hosted, false);
+  assert.deepEqual(bots(), own, "the practice tables' own NPCs, in their own seats");
+  for (const k of own) { const s = rules.snapshot(null).seats[k]; assert.equal(s.stack + s.totalBet + s.rack, RULES.BUY_IN, `the NPC in seat ${k} at a buy-in`); }
+});
+
 test("a hosted table racks what does not fit: an account's kept chips are seated whole, and a table one player has won keeps dealing", async () => {
   const MAX = RULES.TABLE_MAX, BUY = RULES.BUY_IN, kept = MAX - 500;
   const stored = new Map([["account:1", { stack: kept, at: 1.7e12 }]]);

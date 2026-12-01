@@ -33,7 +33,7 @@
   };
   // Countdown numbers drawn on the overlay, made once.
   const DIGITS = Array.from({ length: 100 }, (_, i) => String(i)), SECONDS = DIGITS.map(d => d + "s");
-  const LABEL_Y = 1.05, MARK_TEXT = 0.16, BIG_BLIND = 10;
+  const LABEL_Y = 1.05, MARK_TEXT = 0.16;
   // The board on the felt counts as pointed at BOARD_PAD (metres) outside its cards' edges.
   const BOARD_PAD = 0.06;
 
@@ -471,7 +471,7 @@
       foldB.setAttribute("aria-pressed", String(queued === "checkFold")); callB.setAttribute("aria-pressed", String(queued === "check" || queued === "callAny")); raiseB.setAttribute("aria-pressed", String(queued === "raise"));
       if (mine || waiting) {
         owed = mine ? l.call : Math.min(Math.max(0, s.currentBet - me.roundBet), me.stack);
-        hi = mine ? l.max : me.roundBet + me.stack; lo = mine ? Math.min(l.min, l.max) : Math.min(s.currentBet ? 2 * s.currentBet : BIG_BLIND, hi);
+        hi = mine ? l.max : me.roundBet + me.stack; lo = mine ? Math.min(l.min, l.max) : Math.min(s.currentBet ? 2 * s.currentBet : s.blinds ? s.blinds[1] : BL.pokerRules.BIG, hi);
         write(foldB, "fold", (waiting && !owed ? "Check/Fold" : "Fold") + " (F)");
         write(callB, "callB", (owed ? "Call " + chips(Math.min(owed, me.stack)) : "Check") + " (C)");
         raiseB.disabled = mine ? !l.canRaise : hi <= s.currentBet;
