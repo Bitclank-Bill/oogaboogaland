@@ -203,12 +203,13 @@ const create = (now, env, name = "") => {
   };
   // A person who has gone (their page away AWAY_MS, or their account deleted) stands, and an NPC with the table's
   // starting stack of its own takes the chair, so the game goes on as it was; their chips stay theirs, and a person may
-  // take the chair back (`sitDown`). At a hosted table it counts among the host's NPCs, so the host's count keeps it.
-  // One who asked to stand leaves the chair empty.
+  // take the chair back (`sitDown`). At a hosted table it counts among the host's NPCs, so the host's count keeps it,
+  // and a table already holding as many as a host may ask for (NPC_MAX) leaves the chair empty, as does a person who
+  // asked to stand.
   const replace = (q) => {
     const at = seatOf(q);
     standUp(q);
-    if (at < 0 || rules.snapshot(null).seats[at]) return;
+    if (at < 0 || rules.snapshot(null).seats[at] || setup.bots >= CARRY.NPC_MAX) return;
     rules.join(CARRY.botId(index, at), `Bot ${at + 1}`, true, at, undefined, setup.stack);
     if (setup.bots >= 0) setup.bots++;
   };

@@ -287,10 +287,9 @@
       const R = BL.pokerRules, t = R.create({ racks: true }), felt = p => p.stack + p.totalBet, me = from.seats[mine];
       t.setStack(R.STACKS[R.STACKS.length - 1]);
       const seat = (p, k, stack, racked) => k === mine ? t.join(HERO, "You", false, k, panel.chipStyle, stack, "post", racked) : t.join(BL.pokerCarry.botId(at, k), "Bot " + (k + 1), true, k, undefined, stack, "post", racked);
-      from.seats.forEach((p, k) => { if (p && felt(p) > 0) seat(p, k, felt(p), p.rack || 0); });
-      from.seats.forEach((p, k) => { if (p && k !== mine && !felt(p) && p.rack > 0) seat(p, k, p.rack, 0); });
-      // (no chips left: the free refill a practice seat sits down with, last)
-      if (!felt(me)) seat(me, mine, me.rack > 0 ? me.rack : null, 0);
+      // A seat with nothing on the felt sits with nothing on it (its rack, if any, racked), which needs no room either:
+      // the visitor out of chips as they were, with practice's free refill to come.
+      from.seats.forEach((p, k) => { if (p && (felt(p) > 0 || k === mine || p.rack > 0)) seat(p, k, felt(p), p.rack || 0); });
       session.tables[at] = t; session.autoDeal[at] = true; session.bustStop[at] = 0; nextHand[at] = 5;
       selected = seatTable = at; snapshots.fill(null); refresh(true); sit(mine); setView(true);
     } else { snapshots.fill(null); refresh(true); setView(false); }

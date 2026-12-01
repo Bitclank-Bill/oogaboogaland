@@ -256,7 +256,8 @@
       if (!Number.isSafeInteger(racked) || racked < 0 || racked > 1000000000 || racked && !racks) throw new Error("Invalid rack");
       if (typeof id !== "string" || !id.length || seats.some(s => s && s.id === id)) throw new Error("Player already seated or invalid");
       if (!PLANS.includes(plan)) throw new Error("Choose to post or wait for the big blind");
-      if (stack !== null && (!Number.isSafeInteger(stack) || stack < 1 || stack > 1000000000)) throw new Error("Invalid stack");
+      // (0 only at a table with racks: a seat carried over with nothing on the felt, its chips all racked or none left)
+      if (stack !== null && (!Number.isSafeInteger(stack) || stack < (racks ? 0 : 1) || stack > 1000000000)) throw new Error("Invalid stack");
       if (index === -1) index = seats.indexOf(null);
       if (!Number.isInteger(index) || index < 0 || index >= SEATS || seats[index]) throw new Error("No free seat");
       // A sealed table's checkpoint keeps no seat states, so there everyone plays the next hand.
