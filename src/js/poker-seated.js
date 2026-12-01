@@ -42,14 +42,24 @@
   // the visitor's peek; `canvas` is the 3D canvas, where a press on the visitor's own cards peeks while it is held.
   const create = ({ act, emote, setView, peek, stand, canvas, hud }) => {
     const el = document.querySelector('[data-seated="root"]');
-    const by = name => el.querySelector(`[data-seated="${name}"]`);
+    // The seat's four groups (the table's facts, the visitor's own hand and numbers, the betting actions, the views and
+    // table options) live in the side sheet's Poker tab (index.html `#poker-panel`, which sheet.js offers while this
+    // shows): moved there once, they stay for the page life. The board's strip and the between-hands card stay over
+    // the view. The emotes are the tab's always-shown row, as the other tabs' emoji bars are.
+    const tab = document.getElementById("poker-panel"), pane = tab && tab.querySelector('[data-poker-tab="body"]'), emoteRow = tab && tab.querySelector('[data-poker-tab="emotes"]');
+    if (pane) for (const part of ["info", "own", "actions", "corner"]) { const n = el.querySelector(".poker-seated-" + part); if (n) pane.appendChild(n); }
+    const find = sel => el.querySelector(sel) || (tab && tab.querySelector(sel));
+    const findAll = sel => [...el.querySelectorAll(sel), ...(tab ? tab.querySelectorAll(sel) : [])];
+    const by = name => find(`[data-seated="${name}"]`);
     const table = by("table"), street = by("street"), blinds = by("blinds"), turn = by("turn"), stack = by("stack"), pot = by("pot"), call = by("call");
-    const hand = by("hand"), result = by("result"), actions = by("actions"), slider = by("slider"), amount = by("amount"), emotes = by("emotes");
-    const foldB = el.querySelector('[data-seated-act="fold"]'), callB = el.querySelector('[data-seated-act="call"]'), raiseB = el.querySelector('[data-seated-act="raise"]');
-    const peekB = el.querySelector('[data-seated-act="peek"]'), autoB = el.querySelector('[data-seated-act="auto"]'), sitB = el.querySelector('[data-seated-act="sitout"]');
-    const plan = by("plan"), planNote = by("plan-note"), postB = el.querySelector('[data-seated-act="post"]'), waitB = el.querySelector('[data-seated-act="wait"]'), backB = el.querySelector('[data-seated-act="back"]'), refillB = el.querySelector('[data-seated-act="refill"]');
-    const emoteB = el.querySelector('[data-seated-act="emote"]'), viewBs = Array.from(el.querySelectorAll("[data-seated-view]"));
-    const sizeBs = Array.from(el.querySelectorAll("[data-seated-size]"));
+    const hand = by("hand"), result = by("result"), actions = by("actions"), slider = by("slider"), amount = by("amount"), emotes = emoteRow || by("emotes");
+    const foldB = find('[data-seated-act="fold"]'), callB = find('[data-seated-act="call"]'), raiseB = find('[data-seated-act="raise"]');
+    const peekB = find('[data-seated-act="peek"]'), autoB = find('[data-seated-act="auto"]'), sitB = find('[data-seated-act="sitout"]');
+    const plan = by("plan"), planNote = by("plan-note"), postB = find('[data-seated-act="post"]'), waitB = find('[data-seated-act="wait"]'), backB = find('[data-seated-act="back"]'), refillB = find('[data-seated-act="refill"]');
+    const emoteB = find('[data-seated-act="emote"]'), viewBs = findAll("[data-seated-view]");
+    const sizeBs = findAll("[data-seated-size]");
+    // In the tab the emotes are always shown, so the button that opened them over the view goes.
+    if (emoteRow) emoteB.hidden = true;
     const lines = Object.create(null);
     const write = (node, key, text) => { if (lines[key] !== text) { lines[key] = text; node.textContent = text; } };
     let shown = false, view = "first", snap = null, own = -1, version = -1, peekOn = false, peekLatched = false, pointer = -1;
@@ -67,6 +77,7 @@
     const betweenEl = by("between"), betweenTitle = by("between-title"), betweenSub = by("between-sub"), betweenNext = by("between-next"), betweenCards = by("between-cards");
     let betweenOn = false, betweenIn = -2, titleText = "", subText = "", cardsKey = "", broke = false;
     const between = (on, seconds) => {
+      if (on && potEls.length > 1 && !potHeld && !reduce.matches && performance.now() - potAt > POT_STEP) lightPot((activePot + 1) % potEls.length);
       if (on === betweenOn && seconds === betweenIn) return;
       betweenOn = on; betweenIn = seconds; betweenEl.hidden = !on;
       if (!on) return;
@@ -83,56 +94,94 @@
         }
       return pick;
     };
-    // The winning hand in the card, built again only when it changes ("" none): the winner's two cards over the board's
-    // five, or with more than one winner a list of them, one under another, each its two cards beside its name, its
-    // hand and what it won (`rows`, each [name, hand, won], kept apart since a hosted player names themselves), in two
-    // columns of smaller cards past MANY of them so a full table's split still fits under the card's top; the cards that
-    // make their hands lit and the others dimmed.
-    const MANY = 3;
-    const showCards = (holes, board, rows) => {
-      const key = holes ? JSON.stringify([holes, board, rows]) : "";
-      if (key === cardsKey) return;
-      cardsKey = key; betweenCards.hidden = !holes; betweenCards.replaceChildren();
-      if (!holes) return;
-      // Each winner's own two lit by their own best five; the board's by the first winner's (the largest share, the
-      // main pot's on a split or side pots), so it reads as that one hand.
-      const fives = holes.map(h => bestFive(h, board)), names = [], card = (c, row, five) => {
-        const n = document.createElement("span"); n.className = "poker-seated-card";
-        if (five.includes(c)) { n.dataset.used = ""; names.push(BL.pokerCards.label(c)); }
-        n.appendChild(BL.pokerCards.svg(c)); row.appendChild(n);
-      };
-      // Each pair in the order it lies on the felt (the second on the left), as the visitor's own inset shows theirs.
-      const top = document.createElement("div"); top.className = rows ? "poker-seated-between-list" : "poker-seated-between-row"; betweenCards.appendChild(top);
-      betweenCards.toggleAttribute("data-many", !!rows && rows.length > MANY);
-      holes.forEach((h, k) => {
-        const pair = document.createElement("div"); pair.className = "poker-seated-between-pair"; top.appendChild(pair);
-        const cards = document.createElement("div"); pair.appendChild(cards); card(h[1], cards, fives[k]); card(h[0], cards, fives[k]);
-        if (!rows) return;
-        const [who, hand, won] = rows[k], text = document.createElement("div"); pair.appendChild(text);
-        for (const [cls, line] of [["name", who], ["hand", hand], ["won", won]]) { const n = document.createElement("span"); n.className = "poker-seated-between-" + cls; n.textContent = line; text.appendChild(n); }
-      });
-      const bottom = document.createElement("div"); bottom.className = "poker-seated-between-row"; betweenCards.appendChild(bottom);
-      for (const c of board) card(c, bottom, fives[0]);
-      betweenCards.setAttribute("aria-label", "Winning hand" + (holes.length > 1 ? "s" : "") + ": " + names.join(", "));
+    // The winning hand in the card, built again only when it changes ("" none). One winner: their two cards over the
+    // board's five, the five that make the hand lit and the others dimmed. More than one: the pots one under another as
+    // poker settles them, main pot first (`groups`, each { label, rows }, a row [cards, name, hand, won], kept apart since
+    // a hosted player names themselves; no label when there is one pot, which the title names), each winner's two cards
+    // beside their name, hand and share, lit by their own best five; the board lit for one pot at a time (`lightPot`),
+    // stepping to the next every POT_STEP ms while the card is up, or held on the pot pointed at, pressed or focused.
+    // Past MANY rows, two columns of smaller cards (one column on a narrow screen), so a full table's split still fits.
+    const MANY = 3, POT_STEP = 2600, reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let potEls = [], potFives = [], boardEls = [], activePot = 0, potAt = 0, potHeld = false;
+    const lightPot = k => {
+      activePot = k; potAt = performance.now();
+      for (let i = 0; i < potEls.length; i++) potEls[i].toggleAttribute("data-active", i === k);
+      const five = potFives[k];
+      for (const n of boardEls) n.toggleAttribute("data-used", five.has(Number(n.dataset.card)));
     };
-    // The result's two lines: the winner (the visitor as "You") and the pot, or every winner (a split where they share
-    // every pot, else each won its own, as side pots do); and the winning hand's name, shared, or each under its own
-    // winner's cards where the winners' hands differ, with the cards, where the hands were shown.
+    const card = (c, row, lit) => {
+      const n = document.createElement("span"); n.className = "poker-seated-card"; n.dataset.card = String(c);
+      if (lit) n.dataset.used = "";
+      n.appendChild(BL.pokerCards.svg(c)); row.appendChild(n);
+      return n;
+    };
+    const showCards = (hole, board, groups) => {
+      const key = board ? JSON.stringify([hole, board, groups]) : "";
+      if (key === cardsKey) return;
+      cardsKey = key; betweenCards.hidden = !board; betweenCards.replaceChildren(); potEls = []; potFives = []; boardEls = []; potHeld = false;
+      if (!board) return;
+      const top = document.createElement("div"); betweenCards.appendChild(top);
+      let read = "";
+      if (!groups) {
+        // Their pair in the order it lies on the felt (the second on the left), as the visitor's own inset shows theirs.
+        const five = new Set(bestFive(hole, board));
+        top.className = "poker-seated-between-row"; card(hole[1], top, five.has(hole[1])); card(hole[0], top, five.has(hole[0]));
+        potFives.push(five);
+        read = "Winning hand: " + [...five].map(c => BL.pokerCards.label(c)).join(", ");
+      } else {
+        top.className = "poker-seated-between-list";
+        let rows = 0;
+        groups.forEach((g, k) => {
+          const pot = document.createElement("div"); pot.className = "poker-seated-between-pot"; pot.dataset.pot = String(k); pot.tabIndex = 0; top.appendChild(pot);
+          if (g.label) { const l = document.createElement("p"); l.className = "poker-seated-between-label"; l.textContent = g.label; pot.appendChild(l); }
+          const lit = new Set();
+          for (const [cards, who, hand, won] of g.rows) {
+            const five = new Set(bestFive(cards, board)); for (const c of five) lit.add(c);
+            const pair = document.createElement("div"); pair.className = "poker-seated-between-pair"; pot.appendChild(pair);
+            const hold = document.createElement("div"); pair.appendChild(hold); card(cards[1], hold, five.has(cards[1])); card(cards[0], hold, five.has(cards[0]));
+            const text = document.createElement("div"); pair.appendChild(text);
+            for (const [cls, line] of [["name", who], ["hand", hand], ["won", won]]) { const n = document.createElement("span"); n.className = "poker-seated-between-" + cls; n.textContent = line; text.appendChild(n); }
+            read += (g.label ? g.label + ": " : "") + who + ", " + hand + ", " + won + ". ";
+            rows++;
+          }
+          potEls.push(pot); potFives.push(lit);
+        });
+        betweenCards.toggleAttribute("data-many", rows > MANY);
+      }
+      const bottom = document.createElement("div"); bottom.className = "poker-seated-between-row"; betweenCards.appendChild(bottom);
+      for (const c of board) boardEls.push(card(c, bottom, false));
+      lightPot(0);
+      betweenCards.setAttribute("aria-label", read.trim());
+    };
+    // Holding a pot: pointing at it, pressing it or focusing it lights the board by it and stops the stepping.
+    const holdPot = e => { const pot = e.target instanceof Element && e.target.closest(".poker-seated-between-pot"); if (!pot || !potEls.length) return; potHeld = true; lightPot(Number(pot.dataset.pot)); };
+    const releasePot = () => { if (!betweenCards.contains(document.activeElement)) potHeld = false; };
+    const POT_EVENTS = [["pointerover", holdPot], ["click", holdPot], ["focusin", holdPot], ["pointerleave", releasePot], ["focusout", releasePot]];
+    for (const [type, fn] of POT_EVENTS) betweenCards.addEventListener(type, fn);
+    // The result's lines: one winner and what they won, with their hand's name under it; or for more, the pot alone
+    // ("Split pot" when one pot is shared, "Side pots" when there are more), their names, hands and shares in the list.
     const resultLines = (s, seat) => {
-      const r = s.result, won = [];
-      for (let j = 0; j < r.awards.length; j++) if (r.awards[j] && r.pots.some(pot => !pot.refund && pot.winners.includes(j))) won.push(j);
+      const r = s.result, won = [], pots = r.pots.filter(pot => !pot.refund);
+      for (let j = 0; j < r.awards.length; j++) if (r.awards[j] && pots.some(pot => pot.winners.includes(j))) won.push(j);
       won.sort((a, b) => r.awards[b] - r.awards[a]);
       const name = j => j === seat ? "You" : r.names[j] || "Seat " + (j + 1);
-      let total = 0; for (const j of won) total += r.awards[j];
-      const shared = r.pots.every(pot => pot.refund || won.every(j => pot.winners.includes(j)));
-      titleText = !won.length ? "Hand complete" : won.length === 1 ? name(won[0]) + (won[0] === seat ? " win " : " wins ") + chips(total)
-        : won.slice(0, -1).map(name).join(", ") + " and " + name(won[won.length - 1]) + (shared ? " split " : " win ") + chips(total);
+      let total = 0; for (const pot of pots) total += pot.amount;
       const showsAll = won.length > 0 && r.revealed && won.every(j => s.seats[j] && s.seats[j].cards.length === 2 && s.seats[j].cards.every(Number.isInteger));
       const full = showsAll && s.board.length === 5 && s.board.every(Number.isInteger);
-      // One winner: the hand's name under the title. More: each winner's hand and winnings in the list instead.
-      const hands = showsAll ? won.map(j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name) : null;
-      subText = hands && won.length === 1 ? hands[0] : "";
-      if (full) showCards(won.map(j => s.seats[j].cards), s.board, won.length > 1 ? won.map((j, k) => [name(j), hands[k], "+" + chips(r.awards[j])]) : null);
+      const handOf = j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name;
+      if (won.length <= 1) {
+        titleText = !won.length ? "Hand complete" : name(won[0]) + (won[0] === seat ? " win " : " wins ") + chips(r.awards[won[0]]);
+        subText = showsAll ? handOf(won[0]) : "";
+        if (full) showCards(s.seats[won[0]].cards, s.board, null); else showCards(null, null, null);
+        return;
+      }
+      titleText = (pots.length > 1 ? "Side pots · " : "Split pot · ") + chips(total);
+      subText = "";
+      // Each pot's winners with their shares, the odd chips to the first of them as the rules award them.
+      if (full) showCards(null, s.board, pots.map((pot, k) => ({
+        label: pots.length > 1 ? (k ? "Side pot " + k : "Main pot") + " · " + chips(pot.amount) : "",
+        rows: pot.winners.map((j, i) => [s.seats[j].cards, name(j), handOf(j), "+" + chips(Math.floor(pot.amount / pot.winners.length) + (i < pot.amount % pot.winners.length ? 1 : 0))])
+      })));
       else showCards(null, null, null);
     };
     let waiting = false, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0;
@@ -166,10 +215,12 @@
       return side !== 0;
     };
     for (const e of BL.pokerEmotes.EMOTES) {
-      const b = document.createElement("button"); b.type = "button"; b.dataset.seatedEmote = e.id; b.textContent = e.emoji; b.setAttribute("aria-label", e.name); emotes.appendChild(b);
+      const b = document.createElement("button"); b.type = "button"; b.dataset.seatedEmote = e.id; b.textContent = e.emoji; b.setAttribute("aria-label", e.name); b.title = e.name;
+      if (emoteRow) b.className = "reaction";
+      emotes.appendChild(b);
     }
-    const closeEmotes = () => { if (emotes.hidden) return false; emotes.hidden = true; emoteB.setAttribute("aria-expanded", "false"); return true; };
-    if (hud) hud.dismissOutside(emotes, () => { if (!pressOnEmote) closeEmotes(); pressOnEmote = false; });
+    const closeEmotes = () => { if (emoteRow || emotes.hidden) return false; emotes.hidden = true; emoteB.setAttribute("aria-expanded", "false"); return true; };
+    if (hud && !emoteRow) hud.dismissOutside(emotes, () => { if (!pressOnEmote) closeEmotes(); pressOnEmote = false; });
     let pressOnEmote = false;
     const notePress = e => { pressOnEmote = e.target instanceof Element && !!e.target.closest('[data-seated-act="emote"]'); };
     window.addEventListener("pointerdown", notePress, true);
@@ -187,7 +238,7 @@
       write(raiseB, "raise", (snap.currentBet ? "Raise to " : "Bet ") + chips(value) + " (R)");
     };
     const onClick = e => {
-      const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b)) return;
+      const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !(tab && tab.contains(b))) return;
       if (b.dataset.seatedView) { setView(b.dataset.seatedView); return; }
       if (b.dataset.seatedSize) { setAmount(sizeNow(b.dataset.seatedSize)); requeue(); return; }
       if (b.dataset.seatedEmote) { closeEmotes(); if (!emote(b.dataset.seatedEmote)) write(result, "result", "Emote not sent. Try again in a moment."); return; }
@@ -201,7 +252,7 @@
       b.blur();
     };
     const onInput = e => { if (e.target === slider) { setAmount(Number(slider.value)); requeue(); } };
-    el.addEventListener("click", onClick); el.addEventListener("input", onInput);
+    for (const host of tab ? [el, tab] : [el]) { host.addEventListener("click", onClick); host.addEventListener("input", onInput); }
     // A press on the visitor's own cards peeks while held (a drag that starts there peeks rather than looks); a press
     // anywhere else is left to the look, so looking round never acts.
     const hover = e => { const r = canvas.getBoundingClientRect(); hoverX = e.clientX - r.left; hoverY = e.clientY - r.top; };
@@ -222,6 +273,7 @@
       if (shown === !!on) return;
       shown = !!on; el.hidden = !shown;
       document.body.toggleAttribute("data-poker-seated-3d", shown);
+      if (tab && BL.sheet && BL.sheet.offer) BL.sheet.offer("poker", shown);
       if (!shown) { closeEmotes(); if (peekOn) setPeek(false); pointer = -1; mark.on = false; labelsWanted = false; boardAt.fill(-1); unhover(); showBoard(false); holding = false; peekB.disabled = true; between(false, -1); }
     };
     // The board's cards in 2D in the middle of the screen, the same faces the dealer has turned up and an empty slot for
@@ -441,10 +493,12 @@
     window.addEventListener("keyup", keyUp, true);
     const dispose = () => {
       show(false);
-      el.removeEventListener("click", onClick); el.removeEventListener("input", onInput);
+      for (const host of tab ? [el, tab] : [el]) { host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); }
       canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", hover); canvas.removeEventListener("pointerleave", unhover);
       window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
       window.removeEventListener("pointerdown", notePress, true); window.removeEventListener("keyup", keyUp, true);
+      for (const [type, fn] of POT_EVENTS) betweenCards.removeEventListener(type, fn);
+      potEls = []; potFives = []; boardEls = [];
       emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
       for (const k in lines) delete lines[k];
       snap = null;
