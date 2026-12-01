@@ -278,8 +278,10 @@ person's chips are never cut to fit the table's `TABLE_MAX`, so what does not fi
 beside it, kept with the stack (the record holds felt and rack together), and a table where one person has won every
 chip racks some of theirs to let the NPCs refill and deal. Written when a player sits, stands or refills and at every
 hand's end; one untouched for 30 days goes back to the buy-in. A reload keeps the seat (the newer socket replaces the older); a player whose page
-has been gone 30 s stands at the next hand's start, their stack kept. DELETE /api/me drops the account's seat and record
-at every table.
+has been gone 30 s stands at the next hand's start, their stack kept, and an NPC with a buy-in of its own takes the chair
+(one who asks to stand leaves it empty). DELETE /api/me drops the account's seat and record at every table, an NPC
+taking that chair too. A seated page that signs out plays on at a practice table built from the live one, every other
+player an NPC holding their chips (scene-poker.js `toPractice`).
 
 **Recovery and settlement.** While a person is seated the table keeps a game record (`save`): the rules' whole state
 (`dump`: deck, position in it, board, bets, who has acted, the history), the people (seat, stack, time bank, standing,

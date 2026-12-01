@@ -300,6 +300,7 @@ test("an account's chips are kept: a reload keeps the seat, a restart keeps the 
   h.run(AWAY_MS + 3 * 60000);
   await h.settle();
   assert.ok(last(w).game.seats.every((s) => !s || s.bot), "gone too long, the player stood");
+  assert.ok(last(w).game.seats[3]?.bot, "and an NPC took the chair");
   const stack = stored.get("account:1").stack;
   // A restart (a deploy): a fresh instance over the same storage seats the player with what was kept.
   const again = harness({ stored });
@@ -312,6 +313,7 @@ test("an account's chips are kept: a reload keeps the seat, a restart keeps the 
   assert.equal(stored.has("account:1"), false, "the record is gone");
   const watcherWs = (await again.watcher()).ws;
   assert.ok(last(watcherWs).game.seats.every((s) => !s || s.bot), "and the seat");
+  assert.ok(last(watcherWs).game.seats[3]?.bot, "an NPC in the chair the deleted account left");
   again.run(60000);
   await again.settle();
   assert.equal(stored.has("account:1"), false, "and nothing writes it again");
@@ -413,6 +415,7 @@ test("a player who asks to stand mid-hand has their turns checked or folded, sta
   h.run(3 * 60000);
   await h.settle();
   assert.equal(last(a).you.seat, -1, "stood");
+  assert.equal(last(a).game.seats[3], null, "a chair given up on purpose is left empty");
   assert.equal(last(a).you.stack, stored.get("account:1").stack, "with the stack the record keeps");
 });
 

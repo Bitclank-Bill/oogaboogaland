@@ -47,7 +47,8 @@
 // wakes above make unlikely; it is then void, its players' records holding their stacks from before it. An NPC-only
 // table keeps no record. `forget` drops an account's seat and its record
 // (DELETE /api/me); the host sweeps a record nobody has written or joined with for 30 days. Stacks are a table's own:
-// an account has one at each table it has sat at. A player whose page has gone stands at a hand's start once it has been gone AWAY_MS.
+// an account has one at each table it has sat at. A player whose page has gone stands at a hand's start once it has been gone AWAY_MS,
+// and an NPC takes the chair (`replace`), as one does for an account deleted.
 import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
@@ -137,12 +138,21 @@ const create = (now, env, name = "") => {
     q.stack = stack; q.standing = false;
     keep(q, stack);
   };
+  // A person who has gone (their page away AWAY_MS, or their account deleted) stands, and an NPC with a buy-in of its own
+  // takes the chair, so the game goes on as it was; their chips stay theirs, and a person may take the chair back
+  // (`sitDown`). One who asked to stand leaves the chair empty.
+  const replace = (q) => {
+    const at = seatOf(q);
+    standUp(q);
+    if (at >= 0 && !rules.snapshot(null).seats[at]) rules.join(CARRY.botId(index, at), `Bot ${at + 1}`, true, at);
+  };
 
   const startHand = (now) => {
     nextHandAt = 0;
     for (const q of people.values()) {
       const seated = seatOf(q) >= 0;
-      if (seated && (q.standing || q.forgotten || !q.connected && now - q.awayAt >= AWAY_MS)) standUp(q);
+      if (seated && (q.forgotten || !q.standing && !q.connected && now - q.awayAt >= AWAY_MS)) replace(q);
+      else if (seated && q.standing) standUp(q);
       else if (!seated && q.pending !== NONE && q.connected) sitDown(q, q.pending);
       if ((q.forgotten || !q.connected) && seatOf(q) < 0) people.delete(q.id);
     }
@@ -382,7 +392,7 @@ const create = (now, env, name = "") => {
       if (!q) return false;
       q.forgotten = true; q.pending = NONE;
       if (seatOf(q) < 0) { people.delete(id); return false; }
-      if (!rules.playing) { standUp(q); people.delete(id); return true; }
+      if (!rules.playing) { replace(q); people.delete(id); return true; }
       if (turn.id === q.seatId) turn.dueAt = at;
       return true;
     },
