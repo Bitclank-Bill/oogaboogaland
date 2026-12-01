@@ -1253,7 +1253,8 @@
     // Seated in 3D the sheet stays, its Ember Den tab holding the table's views and options; the table panel (2D) keeps
     // the sheet out of the way while a hand plays.
     hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !(seatedUi && seatedUi.shown));
-    panel.setLive(session.live ? { ...(session.live.fairness || { phase: "connecting" }), connection: session.live.connection, busy: session.live.busy } : null);
+    panel.setLive(session.live ? { ...(session.live.fairness || { phase: "connecting" }), connection: session.live.connection, busy: session.live.busy,
+      serverDeals: !!session.live.serverDeals, host: !!session.live.host, setup: session.live.setup } : null);
     panel.update(selected, shownList, seatTable >= 0 && (!pendingStand || session.live) ? HERO : null, pendingStand, session.paused, session.autoDeal[selected]);
     panel.setPre(preAction && seatTable === selected ? preAction.kind : "");
     shownCountdown = null;
@@ -1283,7 +1284,7 @@
     const visitId = visit;
     connecting = true;
     panel.setConnecting(true); updatePanel();
-    let restoring = true;
+    let restoring = true, hosting = false;
     const live = BL.pokerLive.create(() => {
       if (!panel || session?.live !== live) return;
       HERO = live.identity || "connecting";
@@ -1293,6 +1294,10 @@
       if (seatTable >= 0 && previous < 0) { selected = seatTable; pendingStand = false; sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true); }
       if (live.departing && seatTable >= 0 && !pendingStand) { pendingStand = true; placeInAisle(); setView(false); }
       if (previous >= 0 && seatTable < 0) { pendingStand = false; placeInAisle(); if (panel.focused) setView(false); }
+      // The visitor sat down first at a hosted table: its rules are theirs to set, once as they become its host.
+      const host = !!live.host && seatTable >= 0 && !!live.setup;
+      if (host && !hosting) panel.openRules(live.setup, true);
+      hosting = host;
       refresh(true);
     }, message => { if (panel && session?.live === live) panel.notice(message); });
     pendingLive = live;
@@ -1382,7 +1387,12 @@
       }
       if (name === "back") { if (!session.live && seatTable >= 0) { table.back(HERO); refresh(); } return; }
       // The visitor's stacking style: at once at a practice seat; a live seat takes it with the next join.
-      if (name === "chips") { if (!session.live) for (const t of session.tables) t.restyle(HERO, value); return; }
+      if (name === "chips") {
+        if (!session.live) for (const t of session.tables) t.restyle(HERO, value);
+        else if (session.live.serverDeals && seatTable >= 0) session.live.action("chips", value);
+        return;
+      }
+      if (name === "rules-open") { if (session.live?.host && session.live.setup) panel.openRules(session.live.setup, false); return; }
       if (session.live) {
         if (name === "practice") {
           if (BL.pokerLive.hosted()) throw new Error("Signed-in players play the live tables");
@@ -2022,6 +2032,8 @@
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.root, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));
     scene.root = root; scene.camera = camera; scene.input = input;
     scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { session, room, salons, terrace, get salon() { return salon; }, action, select, snapshots, renderOpts, crowd, audio, cosmos, games: room.games, react: onReaction, get selected() { return selected; }, get carry() { return carry; }, get flyer() { return flyer; }, get walker() { return walker; }, get returns() { return returns; }, get reticle() { return reticle; }, get musicPlaque() { return musicPlaque; }, openCredits, npcAt,
+      // A hosted table's rules dialog as its host sees it (`setup` as the server sends it), for a look without a live table.
+      openRules: (setup, first = true) => panel.openRules(setup, first),
       // The tells' state by chair and their public views by table, read only; `calm` stands in for the reduced-motion wish.
       get tells() { return tells; }, get tellViews() { return tellViews; }, get chips() { return chips; }, get calm() { return calm; }, set calm(on) { calm = !!on; },
       // Seated in 3D (#959): the HUD, the view, the peek, the near tables, each chair's lift and the turn markers.
