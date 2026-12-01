@@ -12426,15 +12426,15 @@ body[data-raid-mirror] #overlay {
 
 /* Ember Den: a walkable room, a readable lobby, and a focused table. */
 
-#poker {
+#poker, #poker-panel {
   --pk-accent: #dfbe77; --pk-bright: #f4dda2; --pk-ink: #213023;
   --pk-text: #f5efdf; --pk-muted: #c1d0bb; --pk-surface: #243e33; --pk-deep: #142820;
   --pk-halo: #45654f; --pk-rail: #d3c5a5; --pk-feltLight: #3b7963; --pk-feltDark: #164332; --pk-felt: #317459;
   --pk-line: #dfbe7766; --pk-soft: #dfbe7722; --pk-glow: #dfbe7755;
   --pk-surfaceSoft: #243e33aa; --pk-haloSoft: #45654f77; --pk-haloGlass: #45654ff2; --pk-deepGlass: #142820f7;
   --pk-haloVeil: #45654f8c; --pk-deepVeil: #142820d9;
-  pointer-events: none; color: var(--pk-text);
 }
+#poker { pointer-events: none; color: var(--pk-text); }
 #poker .poker-return, #poker .poker-focus { pointer-events: auto; }
 /* Ask Ooga To Move: the line on a computer opponent's seat card, and the bar while the visitor's Ooga carries a guest
    overhead (what the aim says, the keys, Throw and Put down), low in the middle of the floor view, clear of the sticks. */
@@ -12564,6 +12564,58 @@ body[data-raid-mirror] #overlay {
   .poker-seated-card { width: 34px; }
 }
 #poker button:not(:disabled):hover { border-color: var(--pk-bright); }
+/* The Ember Den tab (#poker-panel, poker-seated.js): the table's facts, the views and the seat's options, in the sheet
+   while seated in 3D, with the poker emotes as its always-shown row. Its groups are named over their buttons. */
+.poker-tab-body { display: grid; align-content: start; gap: 14px; padding: 12px; color: var(--pk-text); }
+.poker-tab-body .poker-seated-info, .poker-tab-body .poker-seated-corner { position: static; max-width: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.poker-tab-body .poker-seated-info { display: grid; gap: 3px; font-size: 11px; line-height: 1.35; color: var(--pk-muted); }
+.poker-tab-body .poker-seated-info p { margin: 0; }
+.poker-tab-body .poker-seated-head { font-size: 15px; font-weight: 750; color: var(--pk-bright); white-space: normal; }
+.poker-tab-body .poker-seated-corner { display: grid; gap: 14px; }
+.poker-tab-body :is(.poker-seated-views, .poker-seated-tools) { position: static; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
+.poker-tab-body :is(.poker-seated-views, .poker-seated-tools)::before { grid-column: 1 / -1; font-size: 9px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: var(--pk-muted); }
+.poker-tab-body .poker-seated-views::before { content: "View"; }
+.poker-tab-body .poker-seated-tools::before { content: "Your seat"; }
+/* Dark glass: quiet translucent buttons; one switched on gets a green ring and a dot, so its state never rests on colour
+   alone; Stand up, which leaves the table, an outline in red, easy to find without outshouting the rest. */
+.poker-tab-body button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 4px 10px; color: #e9e4d6; background: #ffffff0f; border: 1px solid #ffffff26; border-radius: 10px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.poker-tab-body button[aria-pressed="true"] { color: #c9f5dd; background: #2e7d5b33; border-color: #4fd08f; box-shadow: inset 0 0 0 1px #4fd08f55; }
+.poker-tab-body button[aria-pressed="true"]::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #4fd08f; box-shadow: 0 0 6px #4fd08f99; }
+.poker-tab-body button:disabled { cursor: default; opacity: 0.45; }
+.poker-tab-body button:not(:disabled):hover { background: #ffffff1a; border-color: #ffffff4d; }
+.poker-tab-body button[aria-pressed="true"]:not(:disabled):hover { background: #2e7d5b4d; border-color: #6fe0a4; }
+.poker-tab-body [data-seated-act="stand"] { color: #ffb4a6; background: transparent; border-color: #e5533d99; }
+.poker-tab-body [data-seated-act="stand"]:not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
+.poker-tab-body button:focus-visible { outline: 3px solid var(--pk-bright); outline-offset: 2px; }
+.poker-tab-body .poker-seated-emotes { display: none; }
+/* The ten emotes in two rows of five, so none hides past the panel's edge as a scrolling row would. */
+.poker-tab-emotes .reaction-grid { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-columns: auto; overflow: visible; scroll-snap-type: none; }
+.poker-tab-emotes .reaction-grid > .reaction { width: 100%; }
+.poker-seated-turn:empty { display: none; }
+/* What stays over the view while seated: the visitor's hand and numbers (whose turn it is at their head) and the betting
+   actions, kept clear of the sheet: over its tab rail where it docks at the foot, and left of it where it stands open
+   at the right (its default width, 380px, and its 41px rail). */
+.poker-seated-own .poker-seated-turn { margin: 0; }
+body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { bottom: calc(53px + var(--safe-bottom, 0px)); }
+body:has(.sheet[data-dock="right"][data-open="true"]:not([hidden])) #poker .poker-seated > .poker-seated-actions { right: calc(380px + 41px + 24px); }
+@media (max-width: 560px) {
+  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { bottom: calc(53px + 196px + var(--safe-bottom, 0px)); }
+}
+/* The top corners are free now, so on a phone or a short screen the between-hands card starts just under the banner and
+   scrolls past the room it has: over the visitor's hand on a phone held upright (220px for it and the tab rail), and
+   down to the tab rail on one on its side, where the hand stands to the card's left. */
+@media (max-width: 560px), (max-height: 500px) {
+  #poker .poker-seated > .poker-seated-between { top: calc(62px + var(--safe-top)); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; }
+  .poker-seated-between-cards[data-many] .poker-seated-between-list { max-height: none; overflow: visible; }
+}
+@media (max-width: 560px) { #poker .poker-seated > .poker-seated-between { max-height: calc(100dvh - 62px - var(--safe-top) - 220px - var(--safe-bottom, 0px)); } }
+@media (max-height: 500px) and (min-width: 561px) {
+  #poker .poker-seated > .poker-seated-between { max-height: calc(100dvh - 62px - var(--safe-top) - 60px - var(--safe-bottom, 0px)); padding: 8px 14px; }
+  .poker-seated-between-cards { gap: 8px; margin: 6px 0 8px; }
+  .poker-seated-between-cards .poker-seated-card { width: 38px; }
+}
+/* Seated in 3D the way back to the table only repeats what the seat shows, so it stands aside. */
+body[data-poker-seated-3d] #poker .poker-return { display: none; }
 #poker .poker-primary { background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); color: var(--pk-ink); border-color: var(--pk-bright); font-weight: 750; }
 .poker-kicker { color: var(--pk-accent); letter-spacing: 0.17em; font-size: 9px; line-height: 1.5; }
 .poker-mode-picker { display: grid; gap: 8px; }

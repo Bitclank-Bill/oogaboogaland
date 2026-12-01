@@ -1,5 +1,5 @@
 // The Ember Den's seated game in 3D (#959 parts 9 and 14): the visitor plays from their Ooga's own view in the chair,
-// first or third person, with the 2D table panel one button away. This module is the screen-edge HUD for it (the
+// first person, with the 2D table panel one button away. This module is the screen-edge HUD for it (the
 // table's facts, the visitor's stack, pot and price, the inset of their own hand in either view, the view switch, and
 // the betting actions, which act on their turn and while they wait choose the move to make in turn, between hands a
 // card with who took the pot and how long until the next deal, and the board's cards in 2D in the middle of the screen while the pointer is over
@@ -15,7 +15,7 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const VIEW_KEY = "ooga-poker-seat-view", VIEWS = Object.freeze(["first", "third", "2d"]);
+  const VIEW_KEY = "ooga-poker-seat-view", VIEWS = Object.freeze(["first", "2d"]);
   // The view a visitor last chose, used when they next sit; first person for a first sit. Storage may be refused.
   const savedView = () => { try { const v = localStorage.getItem(VIEW_KEY); return VIEWS.includes(v) ? v : "first"; } catch { return "first"; } };
   const saveView = v => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage refused: the choice lasts the visit */ } };
@@ -42,13 +42,22 @@
   // the visitor's peek; `canvas` is the 3D canvas, where a press on the visitor's own cards peeks while it is held.
   const create = ({ act, emote, setView, peek, stand, canvas, hud }) => {
     const el = document.querySelector('[data-seated="root"]');
-    // The seat's four groups (the table's facts, the visitor's own hand and numbers, the betting actions, the views and
-    // table options) live in the side sheet's Poker tab (index.html `#poker-panel`, which sheet.js offers while this
-    // shows): moved there once, they stay for the page life. The board's strip and the between-hands card stay over
-    // the view. The emotes are the tab's always-shown row, as the other tabs' emoji bars are.
+    // What is glanced at now and then lives in the side sheet's Ember Den tab (index.html `#poker-panel`, which sheet.js
+    // offers while this shows): the table's facts, the views and the table options, moved there once for the page life,
+    // and the emotes as the tab's always-shown row, as the other tabs' emoji bars are. What every turn needs stays over
+    // the view: the visitor's hand and numbers, with whose turn it is at their head, and the betting actions; so do the
+    // board's strip and the between-hands card.
     const tab = document.getElementById("poker-panel"), pane = tab && tab.querySelector('[data-poker-tab="body"]'), emoteRow = tab && tab.querySelector('[data-poker-tab="emotes"]');
-    if (pane) for (const part of ["info", "own", "actions", "corner"]) { const n = el.querySelector(".poker-seated-" + part); if (n) pane.appendChild(n); }
+    if (pane) {
+      const own = el.querySelector(".poker-seated-own"), turnLine = el.querySelector('[data-seated="turn"]');
+      if (own && turnLine) own.prepend(turnLine);
+      for (const part of ["info", "corner"]) { const n = el.querySelector(".poker-seated-" + part); if (n) pane.appendChild(n); }
+      // Stand up goes with the seat's own options there, after the views.
+      const stand = pane.querySelector('[data-seated-act="stand"]'), tools = pane.querySelector(".poker-seated-tools");
+      if (stand && tools) tools.append(stand);
+    }
     const find = sel => el.querySelector(sel) || (tab && tab.querySelector(sel));
+    const narrow = window.matchMedia("(width < 1140px), (pointer: coarse)");
     const findAll = sel => [...el.querySelectorAll(sel), ...(tab ? tab.querySelectorAll(sel) : [])];
     const by = name => find(`[data-seated="${name}"]`);
     const table = by("table"), street = by("street"), blinds = by("blinds"), turn = by("turn"), stack = by("stack"), pot = by("pot"), call = by("call");
@@ -273,7 +282,9 @@
       if (shown === !!on) return;
       shown = !!on; el.hidden = !shown;
       document.body.toggleAttribute("data-poker-seated-3d", shown);
-      if (tab && BL.sheet && BL.sheet.offer) BL.sheet.offer("poker", shown);
+      // Offered while seated; opened at once only where the sheet stands beside the view (a wide screen with a mouse),
+      // never as a drawer over the table.
+      if (tab && BL.sheet && BL.sheet.offer) BL.sheet.offer("poker", shown, shown && !narrow.matches);
       if (!shown) { closeEmotes(); if (peekOn) setPeek(false); pointer = -1; mark.on = false; labelsWanted = false; boardAt.fill(-1); unhover(); showBoard(false); holding = false; peekB.disabled = true; between(false, -1); }
     };
     // The board's cards in 2D in the middle of the screen, the same faces the dealer has turned up and an empty slot for
@@ -478,7 +489,6 @@
       if (e.repeat) return false;
       if (k === "p") { setPeek(!peekOn, true); return true; }
       if (k === "t") { setView("2d"); return true; }
-      if (k === "v") { setView(view === "first" ? "third" : "first"); return true; }
       if (k === "a" && !autoB.hidden) { act("auto", autoB.getAttribute("aria-pressed") !== "true"); return true; }
       if (k === "o") { act("sitout", 0, version); return true; }
       if (actions.hidden) return false;
@@ -509,13 +519,13 @@
   // The Controls dialog's rows while seated in 3D (`H` is BL.controlsHelp).
   const help = (H, touch) => touch ? [
     H.row([], "Look round the table", "Drag"), H.row([], "Peek at your cards", "Press and hold your cards, or Peek"), H.row([], "See the board's cards up close", "Press and hold the board"),
-    H.row([], "Fold, check or call, bet or raise", "Buttons on your turn"), H.row([], "First or third person, or the table panel", "View buttons"),
+    H.row([], "Fold, check or call, bet or raise", "Buttons on your turn"), H.row([], "First person or the table panel", "View buttons"),
     H.row([], "Stand up", "Stand up")
   ] : [
     H.row(["f"], "Fold"), H.row(["c"], "Check or call"), H.row(["r"], "Bet or raise to the amount chosen"),
     H.row(["1", "2", "3", "4"], "Bet size: min, half pot, pot, all in"), H.row([" "], "Hold to peek at your cards"), H.row(["p"], "Peek on or off"),
     H.row(["arrowleft", "arrowright", "arrowup", "arrowdown"], "Look round the table"), H.row([], "Look round the table", "Drag"), H.row([], "See the board's cards up close", "Point at the board"),
-    H.row(["v"], "First or third person"), H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["o"], "Sit out on or off"),
+    H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["o"], "Sit out on or off"),
     H.row(["escape"], "Stand up")
   ];
   BL.pokerSeated = Object.freeze({ VIEWS, VIEW_KEY, savedView, saveView, faceCards, create, help });

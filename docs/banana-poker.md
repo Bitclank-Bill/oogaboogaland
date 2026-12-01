@@ -805,12 +805,11 @@ turn (`pokerHud.preDecision`). These clocks run at practice tables only; a
 hosted table keeps its own (#967).
 
 Seated, the visitor plays from their Ooga's own view (`poker-seated.js`):
-first person from the chair or third person over its shoulder (V), with Peek to
-look at the hole cards (only while they hold cards: dealt in, not folded, the
-hand not over), a drag that looks the way it goes in first person, their
-Ooga turned in its chair to face the middle of the table in first person (the
-chairs stand square to the rail, up to 18 degrees off it; a peek turns it back
-square to its cards), the betting actions (F, C, R) on their turn, and a
+first person from the chair (or the table panel, T), with Peek to look at the
+hole cards (only while they hold cards: dealt in, not folded, the hand not
+over), a drag that looks the way it goes, their Ooga sitting square to its
+stretch of rail as every seated figure does, the betting actions (F, C, R) on
+their turn, and a
 turn marker over the acting seat at the tables near the view. While they wait
 to act in a hand the same betting panel stays up with "Choose now: it plays
 when your turn comes": Fold (Check/Fold while nothing is owed), Check or Call
@@ -819,7 +818,15 @@ the moment the turn arrives and dropped if the bet or the street changes first
 (the 2D panel's pre-actions, plus the raise). Between hands a card in the
 middle of the view says who took the pot, with what hand where the hands were
 shown, and how long until the next deal; it comes up only once the dealer has
-shown the result.
+shown the result. With more than one winner it settles pot by pot: the title is
+the pot alone ("Split pot" or "Side pots"), each pot stands under its label with
+its winners' cards, hands and shares, and the board is lit by one pot at a time.
+
+The visitor's hand and numbers (whose turn it is at their head) and the betting
+actions stay over the view; the table's facts, the view buttons, the seat's
+options (Peek, Auto deal, Sit out, Stand up) and the emotes are in the side
+sheet's Ember Den tab, offered while seated in 3D (opened at once beside a wide
+view, a tap away on a phone or tablet).
 
 An all in called with cards still to come is run out at the dealer's pace, not
 all at once: the flop, then 1.6 seconds before the turn and again before the

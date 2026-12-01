@@ -491,6 +491,11 @@
           <span class="sheet-tab-face" data-native-icon="chat"><span class="tab-count" hidden></span>
           </span>
         </button>
+        <button type="button" class="sheet-toggle sheet-toggle-poker" role="tab" data-tab="poker"
+          aria-selected="false" id="poker-tab" aria-controls="poker-panel" aria-label="Ember Den" hidden>
+          <span class="sheet-tab-face" data-native-icon="poker">
+          </span>
+        </button>
         <button type="button" class="sheet-toggle sheet-toggle-cloud" role="tab" data-tab="cloud"
           aria-selected="false" id="cloud-tab" aria-controls="cloud-panel" aria-label="Ooga Chat" hidden>
           <span class="sheet-tab-face" data-native-icon="cloud"><span class="tab-count" hidden></span>
@@ -500,6 +505,16 @@
       <button type="button" class="sheet-expand" id="sheet-expand" data-dir="up" aria-label="Open panel" title="Open panel"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 6l4-4 4 4M2 10.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       <div class="sheet-body">
       <div class="sheet-content">
+      <!-- Seated at an Ember Den table in 3D: the seat's controls (poker-seated.js moves its four groups in here). -->
+      <section class="panel poker-tab" data-panel="poker" id="poker-panel" role="tabpanel" aria-labelledby="poker-tab" hidden>
+        <header class="panel-title">
+          <h2><span data-sign>Ember Den</span></h2>
+        </header>
+        <div class="slab poker-tab-body" data-poker-tab="body"></div>
+        <div class="panel-foot">
+          <div class="reactions poker-tab-emotes"><div class="reaction-bar"><div class="reaction-scroll"><div class="reaction-grid" data-poker-tab="emotes" role="group" aria-label="Emotes"></div></div></div></div>
+        </div>
+      </section>
       <section class="panel" data-panel="roster" id="roster-panel" role="tabpanel" aria-labelledby="sheet-toggle">
         <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
         <div class="panel-foot">
@@ -2016,7 +2031,7 @@
       <section class="poker-seated" data-seated="root" aria-label="Seated at the table" hidden>
         <div class="poker-seated-info"><p class="poker-seated-head"><span data-seated="table">Table 1</span> · <span data-seated="street">Between hands</span></p><p data-seated="blinds">Blinds 5 / 10</p><p class="poker-seated-turn" data-seated="turn" role="status" aria-live="polite"></p></div>
         <div class="poker-seated-corner">
-          <div class="poker-seated-views" role="group" aria-label="View"><button type="button" data-seated-view="first" aria-pressed="true">First person</button><button type="button" data-seated-view="third" aria-pressed="false">Third person</button><button type="button" data-seated-view="2d" aria-pressed="false">Table panel</button><button type="button" data-seated-act="stand">Stand up</button></div>
+          <div class="poker-seated-views" role="group" aria-label="View"><button type="button" data-seated-view="first" aria-pressed="true">First person</button><button type="button" data-seated-view="2d" aria-pressed="false">Table panel</button><button type="button" data-seated-act="stand">Stand up</button></div>
           <div class="poker-seated-tools" role="group" aria-label="Table options"><button type="button" data-seated-act="peek" aria-pressed="false">Peek</button><button type="button" data-seated-act="auto" aria-pressed="false">Auto deal</button><button type="button" data-seated-act="sitout" aria-pressed="false">Sit out</button><button type="button" data-seated-act="emote" aria-expanded="false">Emote</button><div class="poker-seated-emotes" data-seated="emotes" role="group" aria-label="Emotes" hidden></div></div>
         </div>
         <div class="poker-seated-board" data-seated="board" role="img" aria-label="Board" hidden></div>

@@ -804,7 +804,7 @@
   const leaveFloor = () => { if (leaving) return; if (session.live && seatTable >= 0) { panel.notice("Stand between hands before leaving. You can walk the floor while connected."); return; } if (go("bifrost", null, true)) leaving = true; };
   // ---- Seated in 3D (#959 parts 9 and 14) -----------------------------------------------------------------------
   // Sitting down plays from the Ooga's own view in the chair: first person (`seatYaw` and `seatPitch` the look from
-  // the chair, `peekK` how far its hands have lifted its cards), third person over its shoulder, or the 2D panel opened
+  // the chair, `peekK` how far its hands have lifted its cards), or the 2D panel opened
   // from the 3D HUD (poker-seated.js), whichever the visitor last chose. A peek bends the near half of the pair up, the
   // faces under it shown on this page alone, and goes to the room as one bit of the pose (`PEEK_BIT` of the visual
   // flags), so other pages draw the reach and the bend with nothing printed under it.
@@ -1237,7 +1237,9 @@
   const updatePanel = () => {
     for (let i = 0; i < TABLE_N; i++) shownList[i] = presented(i);
     shownStage = stageOf(selected);
-    hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing);
+    // Seated in 3D the sheet stays, its Ember Den tab holding the table's views and options; the table panel (2D) keeps
+    // the sheet out of the way while a hand plays.
+    hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !(seatedUi && seatedUi.shown));
     panel.setLive(session.live ? { ...(session.live.fairness || { phase: "connecting" }), connection: session.live.connection, busy: session.live.busy } : null);
     panel.update(selected, shownList, seatTable >= 0 && (!pendingStand || session.live) ? HERO : null, pendingStand, session.paused, session.autoDeal[selected]);
     panel.setPre(preAction && seatTable === selected ? preAction.kind : "");
