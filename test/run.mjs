@@ -40138,6 +40138,35 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   })()`);
   record("poker seated: a live table carried into practice at its highest limit keeps every opponent's chips, the visitor's racked ones racked",
     full.seated && full.mine && full.mine.id === "local-player" && full.mine.stack === 0 && full.mine.rack === 1000 && full.npc === full.max, JSON.stringify(full));
+  // A carried table counts its hands from 1 again: a live table that had finished its hand 1 must not leave practice
+  // hand 1's result unhandled (its Den win, a big win's doors, the dealer's rest before the next deal).
+  const again = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet, R = BL.pokerRules;
+    const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, I = P.selected;
+    document.querySelector('[data-seated-act="stand"]')?.click(); document.querySelector('[data-poker="confirm-leave"]')?.click(); B.advance(1 / 30, 1 / 30);
+    const practice = P.session;
+    let onState = null;
+    const link = { state: "live", id: 5, refused: "", send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    try {
+      N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
+      G.open = (kind, venue, h) => { onState = h.state; return link; };
+      window.fetch = () => Promise.resolve(new Response("{}", { status: 404 }));
+      P.action("connect");
+      for (let k = 0; k < 50 && P.session === practice; k++) await new Promise(r => setTimeout(r, 0));
+      const r = R.create({ racks: true }), bot = BL.pokerCarry.botId(I, 1);
+      r.join("u5", "Leaver", false, 0, 0, 1000); r.join(bot, "Bot 2", true, 1); r.start();
+      for (let k = 0; k < 40 && r.playing; k++) { const s = r.snapshot(); if (s.seats[s.turn].id === "u5") r.act("u5", "fold"); else R.botAction(r, bot); }
+      const game = r.snapshot("u5");
+      onState({ s: { v: 1, table: I, game, you: { seat: 0 } } }); B.advance(1 / 30, 1 / 30);
+      const live = { hand: game.hand, result: !!game.result, completed: P.completed[I] };
+      N.state.me = null; N.state.games = was.games; P.accountChanged(); B.advance(1 / 30, 1 / 30);
+      const t = P.session.tables[I], carried = P.completed[I];
+      for (let k = 0; k < 600 && !(t.snapshot().result && t.snapshot().hand === 1); k++) { const l = t.snapshot("local-player").legal; if (l) t.act("local-player", "fold"); B.advance(0.2, 0.2); }
+      B.advance(1, 0.1);
+      return { live, carried, hand: t.snapshot().hand, done: P.completed[I] };
+    } finally { N.state.me = was.me; N.state.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker seated: a table carried from a live one that had finished hand 1 handles its own hand 1's result",
+    again.live.result && again.live.hand === 1 && again.live.completed === 1 && again.carried === 0 && again.done === 1, JSON.stringify(again));
 } };
 scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {
