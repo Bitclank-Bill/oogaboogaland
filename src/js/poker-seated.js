@@ -40,7 +40,7 @@
   // `act(name, value, version)` runs a table action ("fold", "call", "raise", "auto", "sitout"); `stand()` asks to stand;
   // `emote(id)` sends an emote and answers whether it went; `setView(mode)` asks the scene for a view; `peek(on)` sets
   // the visitor's peek; `canvas` is the 3D canvas, where a press on the visitor's own cards peeks while it is held.
-  const create = ({ act, emote, setView, peek, stand, canvas, hud }) => {
+  const create = ({ act, emote, setView, peek, stand, tools, canvas, hud }) => {
     const el = document.querySelector('[data-seated="root"]');
     // What is glanced at now and then lives in the side sheet's Ember Den tab (index.html `#poker-panel`, which sheet.js
     // offers while this shows): the table's facts, the views and the table options, moved there once for the page life,
@@ -53,8 +53,11 @@
       if (own && turnLine) own.prepend(turnLine);
       for (const part of ["info", "corner"]) { const n = el.querySelector(".poker-seated-" + part); if (n) pane.appendChild(n); }
       // Stand up goes with the seat's own options there, after the views.
-      const stand = pane.querySelector('[data-seated-act="stand"]'), tools = pane.querySelector(".poker-seated-tools");
-      if (stand && tools) tools.append(stand);
+      // Table tools (hand history, chip style, pause, practice or live tables) opens from here too, so the visitor
+      // never has to leave the first person for it; Stand up goes last with the seat's own options.
+      const stand = pane.querySelector('[data-seated-act="stand"]'), group = pane.querySelector(".poker-seated-tools");
+      if (group) { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "tools"; b.setAttribute("aria-haspopup", "dialog"); b.textContent = "Table tools"; group.append(b); }
+      if (stand && group) group.append(stand);
     }
     const find = sel => el.querySelector(sel) || (tab && tab.querySelector(sel));
     const narrow = window.matchMedia("(width < 1140px), (pointer: coarse)");
@@ -265,6 +268,7 @@
       if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { emotes.hidden = false; emoteB.setAttribute("aria-expanded", "true"); } return; }
       if (name === "auto") { act("auto", b.getAttribute("aria-pressed") !== "true"); return; }
       if (name === "stand") { b.blur(); stand(); return; }
+      if (name === "tools") { b.blur(); if (tools) tools(); return; }
       if (waiting && (name === "fold" || name === "call" || name === "raise")) { queue(name); b.blur(); return; }
       if (name) act(name, name === "raise" ? raiseTo() : 0, version);
       b.blur();

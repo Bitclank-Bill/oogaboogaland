@@ -298,8 +298,9 @@
     };
     sheet.addEventListener("cancel", cancelSheet);
     phone.addEventListener("change", seatButtons);
-    const openSheet = (kind, seat = -1) => {
-      if (!focused) return;
+    // `force` opens it with the table panel closed too: the seated 3D view's Table tools (`openTools`).
+    const openSheet = (kind, seat = -1, force = false) => {
+      if (!focused && !force) return;
       const tool = panes.some(pane => pane.dataset.tablePane === kind);
       // Switching tools inside the dialog preserves its original focus-return target.
       if (!tool || !sheet.open || toolsNav.hidden) closeSheet();
@@ -405,6 +406,8 @@
       era.update(index,focused);
       if (leaveDialog.open && (switched || !own || leaveHand !== s.hand)) leaveDialog.close();
       viewerId = viewer;
+      // Seated it gives up the seat, as the 3D view's Stand up does; only watching, it closes the table.
+      for (const w of el.querySelectorAll('[data-poker-action="walk"]')) { const t = viewer ? "Stand up" : "Walk the floor"; if (w.textContent !== t) w.textContent = t; }
       if(chairView)inspectedChair=-2;
       chairButton.hidden=index!==BL.pokerModels.LIGHTNING || !own || pendingStand;
       if(chairView && chairButton.hidden)setChairView(false);
@@ -621,7 +624,7 @@
     const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
-    return { get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { openTools: () => openSheet("history", -1, true), get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
