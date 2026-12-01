@@ -303,9 +303,12 @@
     };
     // Sitting out by choice: not dealt in from the next hand; a hand the seat is in plays on, its turns checked or folded
     // at once, as a seat sat out by its timeouts.
-    const sitOut = id => {
+    // Sitting out: at once, or with `next` for a player still in the hand under way, from the next deal (asked again
+    // before then, the wish is dropped), so the hand they are in plays on.
+    const sitOut = (id, next = false) => {
       const s = seats.find(s => s && s.id === id);
       if (!s || s.bot || sealed || s.state === "sittingOut") return;
+      if (next && playing() && s.inHand && !s.folded) { s.sitNext = !s.sitNext; version++; return; }
       s.state = "sittingOut"; log(`${s.name} sits out`);
       if (turn >= 0 && seats[turn] === s) stamp();
     };
@@ -344,6 +347,7 @@
     };
     const start = () => {
       if (playing()) throw new Error("A hand is already running");
+      for (const s of seats) if (s && s.sitNext) { s.sitNext = false; s.state = "sittingOut"; log(`${s.name} sits out`); }
       if (seats.filter(s => s && s.stack > 0 && s.state !== "sittingOut").length < 2) throw new Error("At least two funded players are needed");
       const fresh = sealed ? Array.from({ length: 52 }, (_, i) => i) : shuffledDeck(); // Fail before mutating any hand or balance.
       before = seats.map(s => s?.stack ?? null); beforeDealer = dealer; known = new Map();
@@ -426,7 +430,7 @@
       phase, turn, dealer, smallBlind, bigBlind, blinds: [small, big], currentBet, hand, version, pot: pot(), lastPot, board: sealed ? board.map(c => known.get(c) ?? null) : board.slice(), history: history.slice(), sequence: sequence.slice(),
       result: result ? { revealed: result.revealed, names: result.names.slice(), awards: result.awards.slice(), pots: result.pots.map(p => ({ ...p, winners: p.winners.slice() })) } : null,
       clock: clockOn && playing() && turn >= 0 ? { seat: turn, actEnd, bankEnd, bankLeft } : null,
-      seats: seats.map(s => s ? { id: s.id, name: s.name, bot: s.bot, style: s.style, stack: s.stack, inHand: s.inHand, folded: s.folded, roundBet: s.roundBet, totalBet: s.totalBet, lastAction: s.lastAction, state: s.state, plan: s.plan,
+      seats: seats.map(s => s ? { id: s.id, name: s.name, bot: s.bot, style: s.style, stack: s.stack, inHand: s.inHand, folded: s.folded, roundBet: s.roundBet, totalBet: s.totalBet, lastAction: s.lastAction, state: s.state, plan: s.plan, sitNext: !!s.sitNext,
         ...(racks ? { rack: s.rack } : null), cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
       legal: legal(viewer)
     });

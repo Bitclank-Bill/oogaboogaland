@@ -12481,7 +12481,7 @@ body[data-raid-mirror] #overlay {
 .poker-seated-views, .poker-seated-tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; position: relative; }
 .poker-seated-emotes { position: absolute; right: 0; top: calc(100% + 6px); display: grid; grid-template-columns: repeat(5, 44px); gap: 4px; padding: 6px; border: 1px solid var(--pk-line); border-radius: 10px; background: var(--pk-deepGlass); }
 #poker .poker-seated-emotes button { min-height: 44px; padding: 0; font-size: 20px; }
-.poker-seated-own { left: max(12px, var(--safe-left)); bottom: calc(12px + var(--safe-bottom, 0px)); display: grid; gap: 8px; max-width: min(340px, 44vw); }
+.poker-seated-own { left: max(12px, var(--safe-left)); bottom: calc(12px + var(--safe-bottom, 0px)); display: grid; gap: 8px; width: min(250px, 44vw); }
 #poker .poker-seated > .poker-seated-own { padding: 12px 14px; }
 .poker-seated-own .poker-seated-card { width: 64px; }
 .poker-seated-own dl { display: flex; gap: 20px; }
@@ -12502,10 +12502,12 @@ body[data-raid-mirror] #overlay {
 @keyframes poker-seated-board-in { from { opacity: 0; transform: translate(-50%, -46%); } }
 @media (prefers-reduced-motion: reduce) { #poker .poker-seated > .poker-seated-board { animation: none; } }
 .poker-seated-plan { display: grid; gap: 6px; }
-.poker-seated-plan p { font-size: 10px; color: var(--pk-text); overflow-wrap: anywhere; }
+.poker-seated-plan p { min-height: 1.3em; font-size: 10px; line-height: 1.3; color: var(--pk-text); overflow-wrap: anywhere; }
+.poker-seated-plan div { min-height: 40px; }
 .poker-seated-plan div { display: flex; flex-wrap: wrap; gap: 6px; }
 /* I'm back is the way back to the table, the panel's whole width. */
-.poker-seated-plan [data-seated-act="back"] { flex: 1 1 100%; }
+.poker-seated-plan :is([data-seated-act="back"], [data-seated-act="sitout"]) { flex: 1 1 100%; }
+.poker-seated-plan :is([data-seated-act="post"], [data-seated-act="wait"]) { flex: 1 1 0; min-width: 0; }
 .poker-seated-card { display: block; width: 46px; aspect-ratio: 5 / 7; }
 .poker-seated-card svg { display: block; width: 100%; height: 100%; }
 .poker-seated-actions { right: max(12px, var(--safe-right)); bottom: calc(12px + var(--safe-bottom, 0px)); width: min(380px, calc(100vw - 24px)); display: grid; gap: 8px; }
@@ -12630,6 +12632,9 @@ body[data-raid-mirror] #overlay {
 /* The turn clock over the visitor's own numbers in 3D: a draining bar and the seconds, larger on their own turn. */
 .poker-seated-clock { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; }
 .poker-seated-clock[hidden] { display: none; }
+.poker-seated-clock[data-off] { visibility: hidden; }
+#poker .poker-seated-clock[data-stage="deal"] .poker-seated-clock-bar i { background: #a3a9a6; }
+#poker .poker-seated-clock[data-stage="deal"] b { color: #c9cdcb; }
 .poker-seated-clock-bar { flex: 1; height: 8px; border-radius: 4px; background: #ffffff24; overflow: hidden; }
 .poker-seated-clock-bar i { display: block; height: 100%; transform-origin: left center; background: #4fd08f; transition: transform .12s linear; }
 .poker-seated-clock[data-stage^="yellow"] .poker-seated-clock-bar i { background: #f2c14e; }
@@ -12647,7 +12652,7 @@ body[data-raid-mirror] #overlay {
 /* What stays over the view while seated: the visitor's hand and numbers (whose turn it is at their head) and the betting
    actions in the bottom right corner, under a sheet open at the right; both kept over the sheet's tab rail where it
    docks at the foot. */
-.poker-seated-own .poker-seated-turn { margin: 0; font-size: 14px; }
+.poker-seated-own .poker-seated-turn, .poker-seated-own .poker-seated-turn:empty { display: block; min-height: 1.3em; margin: 0; font-size: 14px; line-height: 1.3; }
 body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { bottom: calc(53px + var(--safe-bottom, 0px)); }
 /* Seated in 3D, a sheet open at the right stops 12px above the betting panel under it (`--poker-actions-h`, kept by poker-seated.js). */
 body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - var(--poker-actions-h, 230px) - 24px - var(--safe-bottom, 0px)); }

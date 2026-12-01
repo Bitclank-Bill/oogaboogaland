@@ -103,6 +103,7 @@
     const findAll = sel => [...el.querySelectorAll(sel), ...(tab ? tab.querySelectorAll(sel) : [])];
     const by = name => find(`[data-seated="${name}"]`);
     const clockEl = by("clock"), clockBar = by("clock-bar"), clockNum = by("clock-num"), handName = by("hand-name");
+    clockEl.hidden = false; clockEl.setAttribute("data-off", "");
     // The same clock, wide across the top of the betting buttons, on the visitor's own turn.
     const table = by("table"), street = by("street"), blinds = by("blinds"), turn = by("turn"), stack = by("stack"), pot = by("pot"), call = by("call");
     const hand = by("hand"), result = by("result"), actions = by("actions"), slider = by("slider"), amount = by("amount"), emotes = emoteRow || by("emotes");
@@ -113,6 +114,8 @@
     const foldB = find('[data-seated-act="fold"]'), callB = find('[data-seated-act="call"]'), raiseB = find('[data-seated-act="raise"]');
     const peekB = find('[data-seated-act="peek"]'), autoB = find('[data-seated-act="auto"]'), sitB = find('[data-seated-act="sitout"]');
     const plan = by("plan"), planNote = by("plan-note"), postB = find('[data-seated-act="post"]'), waitB = find('[data-seated-act="wait"]'), backB = find('[data-seated-act="back"]'), refillB = find('[data-seated-act="refill"]');
+    // Sit out lives in the seat's row at the panel's foot (moved there once for the page life, out of the side tab's options).
+    { const row = plan.querySelector("div"); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); }
     const botsCount = botsEl.querySelector('[data-seated="bots-count"]'), botsNote = botsEl.querySelector('[data-seated="bots-note"]'), botAddB = botsEl.querySelector('[data-seated-act="bot-add"]'), botRemoveB = botsEl.querySelector('[data-seated-act="bot-remove"]');
     const emoteB = find('[data-seated-act="emote"]'), viewBs = findAll("[data-seated-view]");
     const sizeBs = findAll("[data-seated-size]");
@@ -135,10 +138,24 @@
     const betweenEl = by("between"), betweenTitle = by("between-title"), betweenSub = by("between-sub"), betweenNext = by("between-next"), betweenCards = by("between-cards");
     // `deal`: the practice table waits for the visitor to deal (auto deal off), so the card offers Deal next hand.
     const dealB = betweenEl.querySelector('[data-seated-act="start"]');
-    // Whose turn the line over the visitor's numbers names (`turnText`), or while the dealer deals the hole cards, the
-    // seconds that has left (`dealingIn`, -1 while it is not dealing), from the scene each frame.
+    // Whose turn the line over the visitor's numbers names (`turnText`), or while the dealer shuffles or deals the hole
+    // cards, the seconds that has left (`dealingIn`, -1 while it does neither), from the scene each frame.
     let turnText = "", dealingIn = -1;
-    const dealing = seconds => { if (seconds === dealingIn) return; dealingIn = seconds; write(turn, "turn", seconds >= 0 ? "Dealing \u00b7 " + seconds + " s" : turnText); };
+    // While the dealer shuffles or deals (`word`, "Shuffling" or "Dealing"), the clock's place counts it down in grey
+    // (`left` seconds, its bar from where it began, `dealMax`), and the turn's clock takes the place back once the cards
+    // are down; the place stands even when empty (`data-off`), so the panel never changes height.
+    let dealMax = 0, dealWord = "";
+    const dealing = (left, word = "Dealing") => {
+      const seconds = left >= 0 ? Math.ceil(left) : -1;
+      if (seconds < 0) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = ""; clockStage = ""; clockStep = clockShown = -2; clockEl.setAttribute("data-off", ""); write(turn, "turn", turnText); } return; }
+      if (word !== dealWord) { dealWord = word; dealMax = 0; dealingIn = -2; }
+      if (left > dealMax) dealMax = left;
+      if (seconds !== dealingIn) { dealingIn = seconds; write(turn, "turn", word + " \u00b7 " + seconds + " s"); clockNum.textContent = SECONDS[Math.min(99, seconds)]; }
+      const step = dealMax > 0 ? Math.round(left / dealMax * 100) : 0;
+      if (clockEl.hasAttribute("data-off")) clockEl.removeAttribute("data-off");
+      if (clockStage !== "deal") { clockStage = "deal"; clockEl.dataset.stage = "deal"; }
+      if (step !== clockStep) { clockStep = step; clockBar.style.transform = "scaleX(" + step / 100 + ")"; }
+    };
     let betweenOn = false, betweenIn = -2, betweenDeal = false, betweenShuffle = -2, titleText = "", subText = "", cardsKey = "", broke = false;
     // `shuffle`: the seconds the dealer's shuffle has left (-1 while it is not shuffling), which the card's last line shows
     // in place of the next hand's countdown.
@@ -470,7 +487,7 @@
       const acting = s.turn >= 0 ? s.seats[s.turn] : null;
       const alone = !opts.live && !!me && s.seats.every(p => !p || p === me);
       turnText = mine ? "Your turn" : acting ? (acting.name || "Seat " + (s.turn + 1)) + " to act" : alone ? "Add a bot or wait for players" : s.result ? "" : "Waiting for the deal";
-      write(turn, "turn", dealingIn >= 0 ? "Dealing \u00b7 " + dealingIn + " s" : turnText);
+      write(turn, "turn", dealingIn >= 0 ? dealWord + " \u00b7 " + dealingIn + " s" : turnText);
       write(stack, "stack", me ? chips(me.stack) : "—");
       write(pot, "pot", chips(s.pot));
       write(call, "call", mine && l.call ? chips(Math.min(l.call, me.stack)) : "—");
@@ -513,15 +530,21 @@
       // Out of chips between hands: the free refill, which the next hand waits for.
       const state = me ? me.state || "playing" : "playing", planning = state === "waiting" || state === "postBB" || state === "waitBB";
       broke = !!me && me.stack === 0 && (!!s.result || s.phase === "waiting");
-      plan.hidden = !(planning || state === "sittingOut" || broke);
-      if (!plan.hidden) {
-        write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: your refill is free" : state === "sittingOut" ? "Sitting out: you are not dealt in" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you");
+      // The seat's row stays at the panel's foot while seated, its note's line kept even when empty, so nothing over it
+      // moves: Sit out while playing, I'm back while sitting out, Post or Wait for the big blind as the seat joins, and
+      // the refill when out of chips (a live table has no sitting out, and its row stands empty while playing).
+      plan.hidden = !me;
+      if (me) {
+        write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: your refill is free" : state === "sittingOut" ? "Sitting out: you are not dealt in" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : planning ? "You play from the hand the big blind reaches you" : "");
         postB.hidden = waitB.hidden = !planning || broke; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
         if (broke) write(refillB, "refill", me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }
-      sitB.setAttribute("aria-pressed", String(state === "sittingOut")); sitB.hidden = !!opts.live || !me;
+      // In a hand, Sit out next hand: pressed, it stays lit until the deal it sits the visitor out of (pressed again, it
+      // is dropped).
+      sitB.setAttribute("aria-pressed", String(!!me && !!me.sitNext)); sitB.hidden = !!opts.live || !me || planning || broke || state === "sittingOut";
+      write(sitB, "sitB", "Sit out next hand");
       if (botsEl) {
         botsEl.hidden = !!opts.live;
         const b = BL.pokerCarry.botCounter(s.seats, s.phase !== "waiting" && s.phase !== "showdown");
@@ -553,8 +576,9 @@
     // last five; written only when its step, stage or number changes.
     let clockStep = -2, clockStage = "", clockShown = -2;
     const showClock = (seconds, bank, fraction) => {
+      if (dealingIn >= 0) return;
       const on = seconds >= 0, mine = on && !!snap && own >= 0 && snap.turn === own;
-      if (clockEl.hidden === on) clockEl.hidden = !on;
+      if (clockEl.hasAttribute("data-off") === on) clockEl.toggleAttribute("data-off", !on);
       if (!on) { clockStep = -2; return; }
       const step = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
       const stage = (bank ? "bank" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red") + (mine ? " mine" : "");

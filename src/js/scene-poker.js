@@ -1211,7 +1211,7 @@
       // the visitor's own numbers).
       const dl = room.tables[seatTable].deal, stage = dl.stage, left = stage ? Math.ceil(dl.stageLeft()) : -1;
       seatedUi.between(!!s && !!s.result && !dl.beforeResult, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1, !session.live && !session.autoDeal[seatTable] && !session.paused, stage === 1 ? left : -1);
-      seatedUi.dealing(stage === 2 ? left : -1);
+      seatedUi.dealing(stage ? dl.stageLeft() : -1, stage === 1 ? "Shuffling" : "Dealing");
     }
     // The board cards the dealer has turned up on the visitor's table, for the HUD's 2D strip: a card only once it
     // lies there face up, never ahead of the deal.
@@ -1519,7 +1519,7 @@
         if (session.live) throw new Error("Sitting out is not available at live tables yet");
         if (seatTable < 0) return;
         const me = table.snapshot(HERO).seats.find(p => p?.id === HERO);
-        if (me?.state === "sittingOut") table.back(HERO); else table.sitOut(HERO);
+        if (me?.state === "sittingOut") table.back(HERO); else table.sitOut(HERO, true);
         refresh(); return;
       }
       if (name === "depart") {
