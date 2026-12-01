@@ -338,7 +338,7 @@
       // `toe` is how tall the foot is at the toes and `sole` how thick a boot's sole is. A bare foot's toes run back
       // toward its outer side (`toes`: how far its front falls back from the big toe to the last toe, and how far the
       // last toe's outer corner is cut back), so the little toe is the shortest, as a foot's is.
-      foot: [[-7, 1.8, 2.75, 0.4, 0, 0.8, [0.65, 1.7]], [-6.15, 1.8, 2.75, 0.45, 0, 0.8, [0.65, 1.7]], [-5.55, 1.42, 1.75, 0.45, 0, -0.05]], toe: 0.85, sole: 0.28, toes: [0.3, 0.95],
+      foot: [[-7, 1.7, 2.75, 0.4, 0, 0.8, [0.65, 1.7]], [-6.15, 1.7, 2.75, 0.45, 0, 0.8, [0.65, 1.7]], [-5.55, 1.42, 1.75, 0.45, 0, -0.05]], toe: 0.85, sole: 0.28, toes: [0.3, 0.95],
       // The shoulder's rings are tilted as a sleeve's are (SLEEVE), so its top and bottom are level when the arm hangs
       // at rest.
       arm: [[-0.55, 0.95, 1.05, 0.45, 0, 0, null, SLEEVE], [-0.9, 1.5, 1.55, 0.55, 0, 0, null, SLEEVE], [-1.8, 1.75, 1.8, 0.65, 0, 0, null, SLEEVE],
@@ -705,10 +705,11 @@
       // below (a boot, its sole and foot, anklets, toes) goes down whole, never taller.
       const shinFrom = g.verts.length, longer = slim ? 0 : SHIN;
       if (o.boot) {
-        // A boot: a shaft up the shin, a sole, and a foot as blunt and tall at the toe as a bare one.
-        const a = B.ankle, f = B.foot;
-        if (o.boot.shaft !== false) loft(g, [[a[0] + 1.1, a[1] + 0.3, a[2] + 0.3, 0.35], [-6, a[1] + 0.3, a[2] + 0.3, 0.35]], o.boot.color);
-        loft(g, [[-7, f[0][1] + 0.06, f[0][2] + 0.06, 0.35, 0, f[0][5]], [-7 + B.sole, f[0][1] + 0.06, f[0][2] + 0.06, 0.35, 0, f[0][5]]], o.boot.sole);
+        // A boot: a shaft up the shin, a sole, and a foot as blunt and tall at the toe as a bare one, none of it wider
+        // than leaves the two boots `FEET_GAP` apart (`wide`), as legs standing close together put them.
+        const a = B.ankle, f = B.foot, wide = (B.legX || 2) - FEET_GAP / 2;
+        if (o.boot.shaft !== false) loft(g, [[a[0] + 1.1, Math.min(a[1] + 0.3, wide), a[2] + 0.3, 0.35], [-6, Math.min(a[1] + 0.3, wide), a[2] + 0.3, 0.35]], o.boot.color);
+        loft(g, [[-7, Math.min(f[0][1] + 0.06, wide), f[0][2] + 0.06, 0.35, 0, f[0][5]], [-7 + B.sole, Math.min(f[0][1] + 0.06, wide), f[0][2] + 0.06, 0.35, 0, f[0][5]]], o.boot.sole);
         loft(g, [[-7 + B.sole, f[0][1], f[0][2], 0.35, 0, f[0][5]], [f[1][0] + 0.05, f[1][1], f[1][2], 0.4, 0, f[1][5]], [f[2][0] + 0.05, f[2][1] + 0.12, f[2][2] + 0.12, 0.4, 0, f[2][5]]], o.boot.color);
         if (o.boot.detail) o.boot.detail(g, B);
       } else {
