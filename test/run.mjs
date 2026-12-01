@@ -23478,7 +23478,7 @@ const sharedPanelTravel = { name: "shared panel travel", why: "regression: Arcad
       await b.evaluate('__ooga.hud.selectTab("bananas")');
       const metrics = await b.evaluate(`(() => { const costs = []; for (let i = 0; i < 24; i++) { const t = performance.now(); __ooga.advance(1 / 60, 1 / 60); costs.push(performance.now() - t); } costs.sort((a,b)=>a-b); return { median: costs[12], p95: costs[22], dom: document.getElementsByTagName("*").length }; })()`);
       rounds.push({ subscriptions: state.subscriptions, listeners: await listeners(), metrics });
-      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner", rows.every(r => r.scene && r.painted && !r.hidden && r.open === String(!pass) && r.saved.tab === "bananas" && r.panels === 1 && r.content === "bananas,chat,cloud,players,roster"), JSON.stringify(rows));
+      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner", rows.every(r => r.scene && r.painted && !r.hidden && r.open === String(!pass) && r.saved.tab === "bananas" && r.panels === 1 && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
     }
     record("shared panel: repeated travel keeps net subscriptions, DOM and event listeners bounded", rounds[0].subscriptions === rounds[1].subscriptions && rounds[0].metrics.dom === rounds[1].metrics.dom && JSON.stringify(rounds[0].listeners) === JSON.stringify(rounds[1].listeners), JSON.stringify(rounds));
     await b.evaluate('__ooga.hud.selectTab("bananas"); __ooga.hud.foldPanels()');
@@ -38360,7 +38360,7 @@ const pokerTrip = (() => {
       // Leave seated at a practice table whose hand has just ended, so the visit the trip comes back to opens with the
       // visitor in that seat and the table showing that result: the one case the music's dip must ignore on entry.
       const click = a => document.querySelector('[data-poker-action="' + a + '"]').click(), t = P.session.tables[1];
-      P.select(1); click("join"); click("bots"); click("start");
+      P.select(1); click("join"); for (let k = 0; k < 3; k++) click("bot-add"); click("start");
       let guard = 0; while (t.playing && guard++ < 500) { if (t.snapshot("local-player").legal) click("call"); __ooga.advance(0.81, 1 / 30); }
       // A moment for the tells to take the result in, so a winner's cheer is running (held by the pause) as the visit is
       // left; how many run is in the round-trip record's detail (before.tellsRunning), the contract itself the trip's.
@@ -38920,7 +38920,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const Pr = BL.pokerPresence, hipAt = BL.pokerModels.sitY(cave.traits.height);
     const seat = P.session.tables[0].snapshot().seats.findIndex(p => p?.id === "local-player");
     const sitting = { sat, stood, chair: Pr.CHAIR_Y, hipAt, ok: offered && stayed && released && switched && sat.leg === -1.35 && sat.arm === -0.9 && Math.abs(sat.hip - hipAt) < 1e-9 && seat >= 0 && Pr.seatAt(BL.pokerModels.TABLES, BL.pokerModels.SEATS, sat.x, sat.lift, sat.z) === seat && stood.leg === 0 && Math.abs(stood.lift) < 1e-3 && document.body.hasAttribute("data-poker-seated") };
-    for (let i = 0; i < 4; i++) click("bots");
+    for (let i = 0; i < 9; i++) click("bot-add");
     // Each seat's figure as drawn: a bot's name, "none" for a bot with no figure up, "shown" for anything else drawn.
     const C = BL.pokerCrowdModels, t0 = P.session.tables[0], walking = new Set(C.castFor(Math.floor(Date.now() / 86400000), Infinity).map(m => m.traits.name));
     // Every figure ever drawn at the table, and how many of them are still on its root: a seat changing hands keeps one.
@@ -38971,7 +38971,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await new Promise(r => setTimeout(r, Math.max(20, 750 - (performance.now() - dealtAt))));
     const dealtFor = performance.now() - dealtAt, dealt = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
     const last = P.session.tables.length - 1, tableTenBefore = P.session.tables[last].snapshot().hand;
-    click("stand"); P.select(last); click("bots"); click("start"); B.advance(1, 1 / 30);
+    click("stand"); P.select(last); for (let k = 0; k < 3; k++) click("bot-add"); click("start"); B.advance(1, 1 / 30);
     // The tier the last stepped frame's update counted the colonnade by, read in the same synchronous evaluate as the
     // count: the governor steps the tier only on displayed frames (the director's \`frame\`), never inside \`advance\`,
     // so the two cannot disagree.
@@ -39058,7 +39058,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   const scale = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, S = BL.scene, t = P.session.tables[0], view = P.room.tables[0];
     const cave = D.pilot.player, crowd = P.crowd;
-    if (!t.playing && t.snapshot().seats.filter(p => p && p.bot).length < 2) { P.select(0); for (let i = 0; i < 2; i++) document.querySelector('[data-poker-action="bots"]').click(); B.advance(0.5, 1 / 30); }
+    if (!t.playing && t.snapshot().seats.filter(p => p && p.bot).length < 2) { P.select(0); for (let i = 0; i < 6; i++) document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(0.5, 1 / 30); }
     const vertsOf = g => g.verts || BL.compactGeometry?.storageOf(g)?.verts;
     // Every vertex under a node in the world, through \`fn(x, y, z, node)\`.
     const each = (top, fn) => { S.updateWorld(BL.scenes.poker.root, null); S.traverseVisible(top, n => { const v = n.geometry && vertsOf(n.geometry); if (!v) return; const m = n.world;
@@ -39158,7 +39158,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const sat = { lx: -0.9 }, picked = { menu: shows(menu), label: head.textContent, seats: seatsNow() };
       B.advance(0.5, 1 / 30); const mid = arms(cave);
       B.advance(E.SHOW_TIME, 1 / 30); const after = { seats: seatsNow(), arms: arms(cave) };
-      out.own = { picked, mid, after, ok: !picked.menu && picked.label === "Emote" && picked.seats[heroSeat] === "👏" && others(picked.seats, heroSeat)
+      out.own = { picked, mid, after, ok: !picked.menu && picked.label === "🙂" && head.getAttribute("aria-label") === "Emote" && picked.seats[heroSeat] === "👏" && others(picked.seats, heroSeat)
         && mid.lx !== sat.lx && after.seats.every(e => e === "") && after.arms.lx === -0.9 && after.arms.ly === 0 && after.arms.ry === 0 };
       // A gesture replacing one that bows the head mid-run (Groan, then Nice hand) leaves the head level and no arm turned.
       pick("groan"); B.advance(0.5, 1 / 30); const groaning = arms(cave); pick("nice"); B.advance(E.GESTURE_TIME + 0.2, 1 / 30); const replaced = arms(cave);
@@ -39190,7 +39190,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       far.y = BL.pokerPresence.CHAIR_Y; frame(); frame();
       out.tellStand = { gulping, stoodUp, ok: gulping.ry > 0 && gulping.hx > 0 && stoodUp.ry === 0 && stoodUp.ly === 0 && stoodUp.hx === 0 && stoodUp.hy === 0 && stoodUp.standIn && stoodUp.kind === 0 };
       P.select(2); frame(); press(head); const open = shows(menu); N.state.room = "connecting"; frame();
-      out.off = { open, head: shows(head), strip: shows(strip), menu: shows(menu), ok: open && !shows(head) && !shows(strip) && !shows(menu) };
+      // The room going away leaves the Emote button up: without a live room an emote plays at the visitor's own seat.
+      out.off = { open, head: shows(head), strip: shows(strip), menu: shows(menu), ok: open && shows(head) };
     } finally {
       N.sendReaction = saved.send; N.state.reactions = saved.reactions; N.state.room = saved.room;
       delete P.session.live; N.remotes.delete(7311); N.remotes.delete(7312);
@@ -39198,7 +39199,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       if (t4.snapshot().seats.some(p => p?.id === "local-player")) click("stand");
       P.select(saved.selected); B.advance(0.9, 1 / 30);
     }
-    out.clean = N.sendReaction === saved.send && !P.session.live && !N.remotes.has(7311) && !N.remotes.has(7312) && seatsNow().every(e => e === "") && !shows(head)
+    out.clean = N.sendReaction === saved.send && !P.session.live && !N.remotes.has(7311) && !N.remotes.has(7312) && seatsNow().every(e => e === "")
       && !t1.snapshot().seats[J] && !t2.snapshot().seats[J] && !t4.snapshot().seats.some(p => p?.id === "local-player") && P.selected === saved.selected;
     out.ok = !!out.shown && out.shown.head && !out.shown.menu && !!out.escape && out.escape.ok && out.own.ok && out.replace.ok && out.stood.ok && out.remote.ok && out.tables.ok && !!out.tellStand && out.tellStand.ok && out.off.ok && out.clean;
     return out;
@@ -39861,11 +39862,11 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
 } }] });
 // Seated in 3D (#959 parts 9 and 14): a first sit opens the Ooga's own first-person view in the chair, not the 2D panel;
 // a held Space peeks (the fists go to the cards, their near halves bend up, the faces show on this page only and the pose carries the
-// flag), the arrows look round without acting, C acts on the visitor's turn, the third person frames the chair from
-// behind with the hand's inset, the table panel opens from the 3D HUD and Back to 3D returns to the view left, and
+// flag), the arrows look round without acting, C acts on the visitor's turn, the first person plays the hand to its end
+// with the hand's inset (there is no third person), the table panel opens from the 3D HUD and Back to 3D returns to the view left, and
 // Stand up leaves through the panel's own confirmation. The other seats' cards stay backs throughout, and a turn
 // marker floats over the acting seat.
-const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor sits into the 3D view and plays a hand in first and third person, peeking, then opens and closes the 2D panel and stands", run: async b => {
+const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor sits into the 3D view and plays a hand in the first person, peeking, then opens and closes the 2D panel and stands", run: async b => {
   await b.evaluate(`localStorage.removeItem("ooga-poker-seat-view")`);
   const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, Q = P.seated, t = P.session.tables[0], HERO = "local-player";
     const own = () => t.snapshot(HERO).seats.findIndex(p => p?.id === HERO);
@@ -39941,18 +39942,15 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const acted = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); const p = t.snapshot().seats[own()]; return { last: p.lastAction, mine: mine() }; })()`);
   record("poker seated: C checks or calls from the first-person view", /^(Check|Call|All in)$/.test(acted.last) && !acted.mine, JSON.stringify(acted));
   const third = await b.evaluate(`(() => { ${kit}
-    document.querySelector('[data-seated-view="third"]').click(); B.advance(1 / 30, 1 / 30);
-    const cam = D.camera.position, me = D.pilot.player.root.position, fwd = D.pilot.player.root.rotation.y;
-    const behind = (cam.x - me.x) * Math.sin(fwd) + (cam.z - me.z) * Math.cos(fwd);
     const inset = document.querySelectorAll('[data-seated="hand"] .poker-seated-card').length;
-    // The rest of the hand from third person: fold or check whenever the turn comes, until it settles (the bots take
-    // their think times, so up to five minutes of table time).
+    // The rest of the hand from the first person: fold or check whenever the turn comes, until it settles (the bots
+    // take their think times, so up to five minutes of table time). There is no third person.
     let turns = 0, others = true;
     for (let k = 0; k < 1500 && t.playing; k++) { if (mine()) { turns++; document.querySelector('[data-seated-act="' + (t.snapshot(HERO).legal.check ? "call" : "fold") + '"]').click(); } B.advance(0.2, 0.2); if (t.playing) others = others && othersBacks(); }
-    return { view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view"), behind: +behind.toFixed(2), up: +(cam.y - me.y).toFixed(2), inset, settled: !t.playing, result: !!t.snapshot().result, others };
+    return { view: Q.view, inset, settled: !t.playing, result: !!t.snapshot().result, others, noThird: !document.querySelector('[data-seated-view="third"]') && !BL.pokerSeated.VIEWS.includes("third") };
   })()`);
-  record("poker seated: third person frames the chair from behind with the hand's inset, is remembered, and plays the hand to its end",
-    third.view === "third" && third.saved === "third" && third.behind < -0.8 && third.up > 1 && third.inset === 2 && third.settled && third.result && third.others, JSON.stringify(third));
+  record("poker seated: the first person plays the hand to its end with the hand's inset, and there is no third person",
+    third.view === "first" && third.inset === 2 && third.settled && third.result && third.others && third.noThird, JSON.stringify(third));
   const panel = await b.evaluate(`(() => { ${kit}
     document.querySelector('[data-seated-view="2d"]').click(); B.advance(1 / 30, 1 / 30);
     const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: !document.querySelector('[data-poker-action="seat-3d"]').hidden };
@@ -39961,7 +39959,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     return { open, closed };
   })()`);
   record("poker seated: the table panel opens from the 3D HUD and Back to 3D returns to the view left",
-    panel.open.focus && !panel.open.hud && panel.open.saved === "2d" && panel.open.back && !panel.closed.focus && panel.closed.hud && panel.closed.view === "third" && panel.closed.saved === "third", JSON.stringify(panel));
+    panel.open.focus && !panel.open.hud && panel.open.saved === "2d" && panel.open.back && !panel.closed.focus && panel.closed.hud && panel.closed.view === "first" && panel.closed.saved === "first", JSON.stringify(panel));
   // Sit out and back from the 3D HUD, by the rules' own seat states (#959 part 10).
   const out = await b.evaluate(`(() => { ${kit}
     const state = () => t.snapshot(HERO).seats[own()].state;
@@ -40109,7 +40107,7 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     const pad=await b.evaluate(`(() => {
       const j=document.querySelector("#joy-look").getBoundingClientRect();
-      const clear=!document.querySelector('#poker-panel, [data-fold="poker-panel"], [data-poker="tables"]');
+      const clear=!document.querySelector('#poker-panel:not([hidden]), [data-fold="poker-panel"], [data-poker="tables"]');
       return {clear,x:j.x+j.width/2,y:j.y+j.height/2};
     })()`);
     await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:pad.x,y:pad.y}]});
@@ -40208,7 +40206,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2);
     for (const p of t.snapshot().seats) if (p) t.leave(p.id);
     B.advance(0.9, 1 / 30);
-    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); document.querySelector('[data-poker-action="bots"]').click(); B.advance(1 / 30, 1 / 30);
+    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); for (let k = 0; k < 3; k++) document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30);
     // The bots take the longest names a seat holds (32 characters), one with no break in it, so every label, plaque and
     // result names them at full length.
     const LONG = ${JSON.stringify(POKER_LONG_NAMES)};
@@ -40564,9 +40562,9 @@ const bellState = `(() => {
     dx: drawn ? Math.abs(icon.left + icon.width / 2 - (r.left + bell.clientLeft + bell.clientWidth / 2)) : null,
     dy: drawn ? Math.abs(icon.top + icon.height / 2 - (r.top + bell.clientTop + bell.clientHeight / 2)) : null };
 })()`;
-const BELL_PANELS = "bananas,chat,cloud,players,roster";
+const BELL_PANELS = "bananas,chat,cloud,players,poker,roster";
 // Every panel's bell shows, closed, with the drawn bell within half a pixel of its circle's middle at the pointer's size.
-const bellsCentred = (s) => s.panels === BELL_PANELS && s.shown === 5 && s.expanded === 0 && s.size === (s.coarse ? "40x40" : "26x26") && s.dx <= 0.5 && s.dy <= 0.5;
+const bellsCentred = (s) => s.panels === BELL_PANELS && s.shown === 6 && s.expanded === 0 && s.size === (s.coarse ? "40x40" : "26x26") && s.dx <= 0.5 && s.dy <= 0.5;
 // #430: joins named and counted, chat lines counted, each count cleared only by looking at its tab, joins read aloud on request.
 const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes online is named on screen and counted on the Players tab, new chat lines are counted on the Ooga Chat tab, each count clears only when its tab is looked at, and joins are read aloud only when asked", run: async (b) => {
   // The Players panel is the saved selection, so it shows as soon as the visitor is signed in, without being looked at.
@@ -44101,9 +44099,10 @@ const pokerTellPropChecks = (BL) => {
   const count = n => 1 + n.children.reduce((k, c) => k + count(c), 0);
   const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
   const METHODS = ["beadAt", "setBeads", "placeToss", "hideToss"];
-  // A table group's children before the props: base, top, rim, felt, pinstripe; a chair, chip pile and card backs a
-  // seat; five board cards, the button, the label, the theme piece's side table, the dealer and the dealt card.
-  const BEFORE_CHILDREN = 5 + 3 * P.SEATS.length + 5 + 5;
+  // A table group's children before the props: base, top, rim, felt, pinstripe, the board's spot outlines; a chair,
+  // chip pile and card backs a seat; five board cards, the button, the label, the theme piece's side table, the dealer
+  // and the dealt card.
+  const BEFORE_CHILDREN = 6 + 3 * P.SEATS.length + 5 + 5;
   const rooms = [];
   try {
     const room = P.build(); rooms.push(room);
@@ -44330,6 +44329,50 @@ const pokerChecks = (BL) => {
     bounded = bounded && s.history.length <= 12 && s.board.length <= 5;
   }
   record("poker playthrough: 300 nine-player hands terminate with conserved whole chips, bounded state and folded cards private", finished === 300 && conservation && hiddenFolded && bounded, JSON.stringify({ finished, conservation, hiddenFolded, bounded }));
+  {
+    // The bots' brain: its fast evaluator orders hands as `evaluate` does, it folds trash to big bets, bets its made hands
+    // for value inside the legal range, and beats the old policy (pair-or-broadway, 30% raises) heads-up.
+    let disagree = 0;
+    for (let n = 0; n < 3000; n++) { const d = Q.shuffledDeck(), a = d.slice(0, 7), b = d.slice(7, 14); if (Math.sign(Q.evaluate(a).score - Q.evaluate(b).score) !== Math.sign(Q.strength(a) - Q.strength(b))) disagree++; }
+    const aces = Q.equity(cards("Ac Ad"), [], 1, 2000), trash = Q.equity(cards("7c 2d"), [], 1, 2000);
+    record("poker bots: rollout evaluator agrees with evaluate and equity is sane", disagree === 0 && aces > 0.8 && aces < 0.9 && trash > 0.28 && trash < 0.4 && Q.chen(c("Ac"), c("Ad")) === 20 && Q.chen(c("7c"), c("2d")) === -1, JSON.stringify({ disagree, aces, trash }));
+    const spot = (hole, board, pot, toCall, currentBet, bot = "bot") => {
+      const seats = new Array(Q.SEATS).fill(null);
+      seats[0] = { id: bot, inHand: true, folded: false, stack: 900, roundBet: currentBet - toCall, cards: cards(hole) };
+      seats[1] = { id: "opp", inHand: true, folded: false, stack: 800, roundBet: currentBet, cards: [null, null] };
+      const snap = { turn: 0, dealer: 1, pot, currentBet, board: board ? cards(board) : [], seats,
+        legal: { call: toCall, check: toCall === 0, canRaise: true, min: currentBet + Math.max(Q.BIG, toCall), max: seats[0].roundBet + 900 } };
+      return { snapshot: () => snap, snap };
+    };
+    const tally = (t, n = 60) => { const out = { fold: 0, call: 0, check: 0, raise: 0, legal: true, frac: [] };
+      for (let i = 0; i < n; i++) { const d = Q.botDecide(t, "bot"); out[d.action]++;
+        if (d.action === "raise") { const l = t.snap.legal; out.legal &&= Number.isSafeInteger(d.amount) && d.amount <= l.max && (d.amount >= l.min || d.amount === l.max); out.frac.push(d.amount / t.snap.pot); } }
+      return out; };
+    const preTrash = tally(spot("7c 2d", "", 115, 100, 100)), postTrash = tally(spot("7c 2d", "Ah Kd Qs", 400, 200, 200));
+    const set = tally(spot("9c 9d", "9h 4s Kc", 200, 0, 0)), nuts = tally(spot("Ah Kh", "Qh Jh Th", 300, 150, 150));
+    record("poker bots: trash folds to large bets, a set bets for value at half to three quarters of the pot, the nuts raise",
+      preTrash.fold === 60 && postTrash.fold === 60 && set.raise >= 45 && set.legal && set.frac.every(f => f >= 0.45 && f <= 0.8) && nuts.fold === 0 && nuts.raise >= 30 && nuts.legal,
+      JSON.stringify({ preTrash, postTrash, set: { raise: set.raise, frac: set.frac.slice(0, 4) }, nuts: { raise: nuts.raise, call: nuts.call } }));
+    const rk = x => x % 13 + 2;
+    const old = (t, id) => {
+      const s = t.snapshot(id), l = s.legal, own = s.seats[s.turn], rs = own.cards.map(rk), roll = Q.randomInt(100);
+      const strong = s.board.length >= 3 ? Q.evaluate(own.cards.concat(s.board)).category >= 2 : rs[0] === rs[1] || Math.min(...rs) >= 10;
+      if (l.canRaise && l.max >= l.min && roll < (strong ? 30 : 5)) return { action: "raise", amount: Math.min(l.max, l.min + Q.BIG * (strong ? 2 : 0)) };
+      if (l.call && !strong && roll < (l.call > own.stack / 3 ? 65 : 18)) return { action: "fold", amount: undefined };
+      return { action: l.check ? "check" : "call", amount: undefined };
+    };
+    const duel = Q.create(); duel.join("new", "New", true); duel.join("old", "Old", true);
+    let net = 0, decisions = 0, spent = 0;
+    for (let h = 0; h < 600; h++) {
+      for (const p of duel.snapshot().seats) if (p && p.stack < Q.BUY_IN) { if (p.id === "new") net -= Q.BUY_IN - p.stack; duel.refill(p.id); }
+      duel.start();
+      while (duel.playing) { const s = duel.snapshot(), id = s.seats[s.turn].id; let d;
+        if (id === "new") { const t0 = performance.now(); d = Q.botDecide(duel, id); spent += performance.now() - t0; decisions++; } else d = old(duel, id);
+        duel.act(id, d.action, d.amount); }
+    }
+    net += duel.snapshot().seats.find(p => p && p.id === "new").stack - Q.BUY_IN;
+    record("poker bots: the new policy beats the old one over 600 seeded heads-up hands in a few ms a decision", net > 0 && spent / decisions < 3, JSON.stringify({ net, bbPer100: net / Q.BIG / 6, msPerDecision: spent / decisions }));
+  }
   const headsUp = Q.create(); headsUp.join("a", "A"); headsUp.join("b", "B"); headsUp.start();
   const hu = headsUp.snapshot(); headsUp.act("a", "call"); headsUp.act("b", "check");
   record("poker heads-up: button is small blind, acts first preflop and last postflop", hu.dealer === 0 && hu.turn === 0 && hu.seats[0].roundBet === 5 && hu.seats[1].roundBet === 10 && headsUp.snapshot().phase === "flop" && headsUp.snapshot().turn === 1);
@@ -46695,6 +46738,25 @@ const pokerSeatingChecks = (BL) => {
       rows.every(r => r.every(n => n <= C.NPC_MAX)) && rows.every(r => r[0] === C.NPC_MAX), JSON.stringify(rows));
   }
   {
+    // The bot counter (Computer opponents − N +): + seats one at a time up to five, then shuts with its reason; −
+    // takes back the most recently added first, down to none; both refuse during a hand.
+    const t = R.create(), i = 1, order = [], counts = [];
+    t.join("local-player", "You");
+    for (let k = 0; k < 7; k++) { const before = taken(t); C.addBots(t, i, 1); const sat = taken(t).find(j => !before.includes(j)); if (sat !== undefined) order.push(sat); counts.push(botsOf(t)); }
+    const top = C.botCounter(t.snapshot().seats, false);
+    t.start(); const during = C.botCounter(t.snapshot().seats, true), refused = !C.removeBot(t, i) && botsOf(t) === C.NPC_MAX;
+    playOut(t);
+    const gone = []; while (C.removeBot(t, i)) gone.push(order.find(j => !t.snapshot().seats[j]?.bot && !gone.includes(j)));
+    const bottom = C.botCounter(t.snapshot().seats, false);
+    // A bot sent away from its seat (Remove bot) and one added after: − takes back the new one, not an older one.
+    C.addBots(t, i, 2); const middle = order[0]; C.freeSeat(t, middle); const before = taken(t); C.addBots(t, i, 1);
+    const fresh = taken(t).find(j => !before.includes(j)); C.removeBot(t, i); const latest = !t.snapshot().seats[fresh] && botsOf(t) === 1;
+    record("poker bot counter: + adds one bot at a time to five and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
+      JSON.stringify(counts) === "[1,2,3,4,5,5,5]" && !top.add && top.remove && /5 is the most/.test(top.note) && !during.add && !during.remove && during.note === "Change bots between hands" && refused
+        && JSON.stringify(gone) === JSON.stringify(order.slice().reverse()) && bottom.count === 0 && !bottom.remove && bottom.add && !!t.snapshot().seats.find(p => p?.id === "local-player") && latest,
+      JSON.stringify({ counts, order, gone, top, during, bottom, fresh, latest }));
+  }
+  {
     // Table three (five opponents) deals; a request for one of them made mid-hand must wait (the rules refuse to empty
     // a seat during a hand), then frees it with the rules' own leave once the hand ends; and the seat stays free while
     // the table plays on, a pre-seat that skips a cleared seat leaving it so.
@@ -47222,9 +47284,9 @@ const pokerPresenceChecks = () => {
   const remote = (id, fields) => Object.assign({ id, display: "Ann", zone: "poker", body: "ooga:ann", x: spot(k).x, y: P.CHAIR_Y, z: spot(k).z }, fields);
   const owner = new Array(N).fill(null);
   // One resolve: `seat` is what `seatOf` gives for chair k (every other chair gives null), live or not.
-  const resolve = (list, live, seat) => {
+  const resolve = (list, live, seat, followed) => {
     const remotes = new Map(list.map(r => [r.id, r]));
-    try { return P.resolve({ tables: T, seats: S, remotes, zone: "poker", live, heroId: "hero", seatOf: (t, s) => t === ks && s === kk ? seat : null }, owner); }
+    try { return P.resolve({ tables: T, seats: S, remotes, zone: "poker", live, heroId: "hero", followed, seatOf: (t, s) => t === ks && s === kk ? seat : null }, owner); }
     catch (err) { cardsUntouched = false; throw err; }
   };
   const honoured = (r, live, seat) => resolve([r], live, seat)[k] === r;
@@ -47235,6 +47297,14 @@ const pokerPresenceChecks = () => {
   const liveOpenSeat = honoured(ann, true, null);
   // A seat and a remote that both carry no name (empty, or none at all) are never a match.
   const liveNoName = honoured(remote(5, { display: "" }), true, entry({ name: "", id: "s1" })) || honoured(remote(5, { display: undefined }), true, entry({ name: undefined, id: "s1" }));
+  // Hosted tables (#962): at a table the page follows only through the lobby's summary, a seat's label or one the
+  // summary has not yet shown taken holds its sitter; at the table it follows neither does. A name the server cut to 32
+  // characters, or took from the login, still matches.
+  const held = (r, seat, followed) => resolve([r], true, seat, followed)[k] === r;
+  const summary = { label: held(ann, entry({ name: "Player 2", id: "seat-4" }), 0), open: held(ann, null, 0),
+    followedLabel: held(ann, entry({ name: "Player 2", id: "seat-4" }), ks), followedOpen: held(ann, null, ks), otherName: held(ann, entry({ name: "Bob", id: "seat-4" }), 0),
+    cut: held(remote(5, { display: "A".repeat(40) }), entry({ name: "A".repeat(32), id: "seat-4" }), ks), login: held(remote(5, { display: "Annie", login: "ann" }), entry({ name: "ann", id: "seat-4" }), ks) };
+  record("poker presence: live, a hosted table seen only in summary seats its players, the followed table by name alone", summary.label && summary.open && !summary.followedLabel && !summary.followedOpen && !summary.otherName && summary.cut && summary.login, JSON.stringify(summary));
   const practiceEmpty = honoured(ann, false, null);
   const practiceTaken = honoured(ann, false, entry({ name: "Ann", id: "s1" }));
   const low = remote(3), high = remote(9);
@@ -49505,7 +49575,7 @@ const sheetRailChecks = async () => {
   gate.BL.net.state.me = null; gates.push(offer());
   const rail = [...readFileSync(join(root, "src/index.html"), "utf8").matchAll(/data-tab="([a-z]+)"/g)].map(m => m[1]);
   record("side panel rails: Ooga Chat's cloud tab is last after The Commons, older saved tabs keep their names, the cloud shows only where the room speaks the audience protocol, and The Commons stays signed-in only",
-    NAMES.join() === "bananas,roster,players,chat,cloud" && rail.join() === NAMES.join() && gates.join("|") === "false,false|true,false|true,true|false,true",
+    NAMES.join() === "bananas,roster,players,chat,poker,cloud" && rail.join() === NAMES.join() && gates.join("|") === "false,false|true,false|true,true|false,true",
     JSON.stringify({ NAMES, rail, gates }));
   record("side panel bells: every panel's notification bell shows for a signed-in contributor, all of them hide and close when signed out (Bananas and Contributing Oogas too), and they return on sign-in",
     bellIn === names.join() && bellOut === "" && closedOut && bellBack === names.join(), JSON.stringify({ bellIn, bellOut, closedOut, bellBack }));
@@ -50505,6 +50575,7 @@ const persistentPanel = (BL, net, saved = new Map()) => {
   let nextTimer = 1, focused = null;
   const make = () => ({ on: {}, children: [], dataset: {}, attrs: {}, hidden: false, disabled: false, textContent: "", className: "", value: "", parent: null,
     append(...items) { for (const c of items) if (typeof c !== "string") { c.parent = this; this.children.push(c); } },
+    replaceChildren(...items) { this.children = []; this.textContent = ""; this.append(...items); }, get ownerDocument() { return context.document; },
     addEventListener(type, fn) { (this.on[type] ||= []).push(fn); }, removeEventListener() {}, dispatchEvent() {}, focus() { focused = this; }, contains() { return true; },
     setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; },
     querySelector: () => make(),
@@ -50569,9 +50640,13 @@ const persistentSlotChecks = async BL => {
   const slots = JSON.stringify(p.R.slots), replaced = net.state.handEmoji === "🍌";
   rest(); p.hold(0, "mouse"); choose("🍌");
   const independent = net.state.handEmoji === "🍌" && p.R.slots[0] === "🍌" && slots !== JSON.stringify(p.R.slots);
+  // A custom reaction (#730) from the picker's Ooga group is pinned as any emoji, drawn as its picture and named in words.
+  rest(); p.hold(10, "mouse"); choose("ooga:btc");
+  const custom = net.state.handEmoji === "ooga:btc" && frames("hand").at(-1).e === "ooga:btc"
+    && p.bars.every(bar => bar.buttons[10].dataset.custom === "ooga:btc" && bar.buttons[10].children[0].className === "reaction-art" && bar.buttons[10].getAttribute("aria-label") === "Unpin Orange Bitcoin");
   // The server can refuse an optimistic update: show its actual active glyph, not the saved next choice.
   message({ t: "hand", id: 71, on: true, tone: 0, e: "💯" });
-  const correction = p.bars.every(bar => bar.buttons[10].textContent === "💯") && pressed();
+  const correction = p.bars.every(bar => bar.buttons[10].textContent === "💯" && !bar.buttons[10].dataset.custom) && pressed();
   rest(); welcome();
   const reconnect = frames("hand").at(-1).e === "💯" && net.remotes.get(5).handEmoji === "🍌" && net.remotes.get(6).handEmoji === "";
   message({ t: "hand", id: 5, on: true, tone: 0, e: "👍" });
@@ -50585,9 +50660,9 @@ const persistentSlotChecks = async BL => {
   const older = !net.state.customHand && net.state.hand && net.state.handEmoji === "" && !Object.hasOwn(frames("hand").at(-1), "e");
   p.hold(10, "touch"); const gated = !p.R.stats().open;
   message({ t: "kick", reason: "revoked" });
-  record("rule: persistent customization supports cancellation, keyboard, tone, heart, independent slots, reset, saved choice, authoritative corrections, reconnect and old rooms",
-    cancelled.every(Boolean) && keyboard && toned && heart && replaced && independent && correction && reconnect && remote && reset && stored && older && gated && !net.state.hand,
-    JSON.stringify({ cancelled, keyboard, toned, heart, replaced, independent, correction, reconnect, remote, reset, stored, older, gated }));
+  record("rule: persistent customization supports cancellation, keyboard, tone, heart, independent slots, custom reactions, reset, saved choice, authoritative corrections, reconnect and old rooms",
+    cancelled.every(Boolean) && keyboard && toned && heart && replaced && independent && custom && correction && reconnect && remote && reset && stored && older && gated && !net.state.hand,
+    JSON.stringify({ cancelled, keyboard, toned, heart, replaced, independent, custom, correction, reconnect, remote, reset, stored, older, gated }));
   net.dispose();
 };
 
@@ -53924,7 +53999,7 @@ const oogaChatChecks = async () => {
   // The island's tabs draw from the same icons, and every icon slot names one that exists.
   const I = load(["src/js/native-icons.js"], { window: {} }).nativeIcons;
   const slots = [...readFileSync(join(root, "src/index.html"), "utf8").matchAll(/data-native-icon="([a-z]+)"/g)].map((m) => m[1]);
-  record("shared native icons: every island tab slot names an icon native-icons.js draws, Ooga Chat's cloud last", slots.length === 5 && slots.at(-1) === "cloud" && slots.every((name) => I.names.includes(name)), JSON.stringify(slots));
+  record("shared native icons: every island tab slot names an icon native-icons.js draws, Ooga Chat's cloud last", slots.length === 6 && slots.at(-1) === "cloud" && slots.every((name) => I.names.includes(name)), JSON.stringify(slots));
   // Voice (ooga-chat-media.js, #654) against a fake broker, fake WebRTC and a fake feed: a listener never asks for a
   // microphone; Join voice captures muted before anything carries it, takes the server's lease and becomes a speaker only
   // on its acknowledgement; refusals leave nothing held; Leave voice keeps listening; the server ending a lease, a new
@@ -55498,7 +55573,7 @@ const pokerDealChecks = (BL) => {
       const t = deal.tally();
       if (t.total !== 52) bad++;
       if (deal.ready && deal.events().length) readyEarly = true;
-      if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + 0.01 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
+      if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + P.CARD_LIFT - 1e-6 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
     }
     const end = deal.tally();
     record("poker deal (#955): through the hand the cards on the felt, in flight, on the burn pile and in the deck always make 52, the pile's every card lies in its zone, and the table is ready only after the collect and the shuffle, with the whole deck back",

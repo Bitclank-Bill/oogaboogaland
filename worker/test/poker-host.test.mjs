@@ -675,9 +675,17 @@ const wakes = (g, now, late = 0, until = () => false) => {
   for (let at = g.wakeAt(now), guard = 0; at && guard < 500 && !until(); at = g.wakeAt(now), guard++) { now = Math.max(now, at) + late; g.step(now); }
   return now;
 };
-const fixedDraws = (body) => () => {
+// The NPCs as calling stations (every one checks or calls), so a scripted hand plays out the same whatever the bots'
+// own judgement, and every draw 99, so the deal is fixed too.
+const callingNpcs = () => {
+  const real = RULES.botAction;
+  RULES.botAction = (t, id) => { const l = t.snapshot(id).legal; if (l) t.act(id, l.check ? "check" : "call"); };
   globalThis.crypto.getRandomValues = (a) => { a[0] = 99; return a; };
-  try { body(); } finally { delete globalThis.crypto.getRandomValues; }
+  return () => { RULES.botAction = real; delete globalThis.crypto.getRandomValues; };
+};
+const fixedDraws = (body) => () => {
+  const undo = callingNpcs();
+  try { body(); } finally { undo(); }
 };
 const restarted = (data, at) => { const g = poker.create(at, {}, TABLE); g.restore(JSON.parse(JSON.stringify(data)), at); return g; };
 
@@ -828,8 +836,8 @@ test("an all-in runout, its showdown, collect and shuffle are one ordered timeli
 
 // ---------- storage failures ----------
 test("a durable write storage refuses is surfaced: the object resets, the alarm fails to be tried again, a deletion is not confirmed", async () => {
-  // Every draw 99: the NPCs check or call, so the hand is still under way when the player's clock folds them.
-  globalThis.crypto.getRandomValues = (x) => { x[0] = 99; return x; };
+  // The NPCs check or call, so the hand is still under way when the player's clock folds them.
+  const undo = callingNpcs();
   try {
     const stored = new Map(), puts = [], failing = { put: false }, h = harness({ stored, puts, failing });
     const a = (await h.player(1)).ws;
@@ -847,7 +855,7 @@ test("a durable write storage refuses is surfaced: the object resets, the alarm 
     assert.deepEqual(stored.get("game"), before);
     assert.equal(await h.host.forgetAccount(TABLE, 1), false, "a deletion storage did not take is asked again");
   } finally {
-    delete globalThis.crypto.getRandomValues;
+    undo();
   }
 });
 
@@ -866,10 +874,10 @@ test("a table record kept before the presentation sequence loads with an empty o
 test("a table the page does not follow comes from its summary with no sequence, so the dealer places what it shows", async () => {
   const venue = { phase: "flop", hand: 4, pot: 60, board: [null, null, null],
     seats: Array.from({ length: 9 }, (_, k) => k === 2 || k === 5 ? { name: `Player ${k + 1}`, bot: false, stack: 970, roundBet: 0, totalBet: 30, inHand: true, folded: false } : null) };
-  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: null } },
+  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: { id: 7 } } },
     gameNet: { open: () => ({ id: 0, state: "live", send: () => true, close() {} }) } } };
   runInNewContext(readFileSync(new URL("../../src/js/poker-live.js", import.meta.url), "utf8"), {
-    window, URLSearchParams, setInterval, clearInterval, location: { search: "?pokerHosted=1" },
+    window, URLSearchParams, setInterval, clearInterval, location: { search: "" },
     fetch: async () => ({ ok: true, json: async () => ({ venues: { "table-2": venue } }) }),
   });
   let changes = 0;
@@ -967,12 +975,17 @@ test("a newcomer at a hosted table that is dealing waits for the big blind when 
 test("a hosted table's page draws the server's clock, never the rules' own, and sends post or wait to the host", async () => {
   const sent = [];
   let state = null;
-  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: null } },
+  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: { id: 7 } } },
     gameNet: { open: (kind, venue, opts) => { state = opts.state; return { id: 1, state: "live", send: (m) => { sent.push(m); return true; }, close() {} }; } } } };
   runInNewContext(readFileSync(new URL("../../src/js/poker-live.js", import.meta.url), "utf8"), {
-    window, URLSearchParams, setInterval, clearInterval, location: { search: "?pokerHosted=1" },
+    window, URLSearchParams, setInterval, clearInterval, location: { search: "" },
     fetch: async () => ({ ok: true, json: async () => ({ venues: {} }) }),
   });
+  // Every signed-in page where the Worker offers poker plays the hosted tables, with no flag; a signed-out one does not.
+  window.BL.net.state.me = null;
+  assert.equal(window.BL.pokerLive.hosted(), false);
+  window.BL.net.state.me = { id: 7 };
+  assert.equal(window.BL.pokerLive.hosted(), true);
   const live = window.BL.pokerLive.create(() => {}, () => {});
   try {
     await live.connect(0);
