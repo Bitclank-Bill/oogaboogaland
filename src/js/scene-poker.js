@@ -1590,7 +1590,7 @@
         const index = table.join(HERO, "You", false, name === "seat" ? value : -1, panel.chipStyle, carried(), seatPlan());
         seatTable = selected; pendingStand = false; sit(index); setView(true);
       } else if (name === "bots") {
-        if (!BL.pokerCarry.addBots(table, selected, 3) && !table.playing) throw new Error("Five computer opponents is the most a table seats, so four seats stay open for players.");
+        if (!BL.pokerCarry.addBots(table, selected, 3) && !table.playing) throw new Error(BL.pokerCarry.NPC_MAX + " computer opponents is the most a table seats, so one seat stays open for a player.");
       } else if (name === "bot-add" || name === "bot-remove" || name === "bot-leave") {
         // The bot counter's + and −, and a bot seat's Remove bot: practice tables only, between hands only.
         if (session.live) return;

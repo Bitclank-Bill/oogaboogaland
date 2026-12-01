@@ -38938,10 +38938,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const [swapId, swapName, swapSeat] = bots[0];
     t0.leave(swapId); t0.join("guest-x", "Guest", false, swapSeat); figures(); rooted.push(onRoot(), view0.actors[swapSeat] ? 1 : 0);
     t0.leave("guest-x"); t0.join(swapId, swapName, true, swapSeat); const back = figures(); rooted.push(onRoot());
-    // Re-pinned (Ask Ooga To Move): Add bots stops at five computer opponents a table, so four seats stay open for
-    // players; it seated eight before.
-    const dressed = { before, gone, after, rooted, ok: bots.length === 5 && cast.length === 5 && cast.every(n => n.endsWith("/ember-den") && !walking.has(n)) &&
-      new Set(cast).size === 5 && gone.every(n => n === null) && after.join() === before.join() && back.join() === before.join() && rooted.join() === "5,0,5,4,0,5" };
+    // Add bots fills every seat but the visitor's: eight computer opponents (NPC_MAX), each with a figure of its own.
+    const dressed = { before, gone, after, rooted, ok: bots.length === 8 && cast.length === 8 && cast.every(n => n.endsWith("/ember-den") && !walking.has(n)) &&
+      new Set(cast).size === 8 && gone.every(n => n === null) && after.join() === before.join() && back.join() === before.join() && rooted.join() === "8,0,8,7,0,8" };
     // Each seat's face as the panel shows it: null when hidden, else how many pixels carry ink (alpha above 0) and an
     // FNV-1a hash of every pixel, so two faces differ when any pixel does. Read through a willReadFrequently copy, since
     // repeated readbacks of the page's own canvases warn on the console. A coarse step: only the scene's 0.8 s practice
@@ -46876,11 +46875,11 @@ const pokerSeatingChecks = (BL) => {
     const allBots = first.every(t => t.snapshot().seats.every(p => !p || p.bot));
     const same = JSON.stringify(second.map(taken)) === JSON.stringify(seats);
     record("poker opponents: every practice table is pre-seated with two to five computer opponents spread round it, at least four seats open, a different count from the tables one and two along, and the same seats on a second build",
-      counts.every(n => n >= 2 && n <= C.NPC_MAX && N - n >= 4) && spread && neighbours && allBots && same && C.NPC_MAX === 5, JSON.stringify({ counts, seats, spread, neighbours, same }));
+      counts.every(n => n >= 2 && n <= 5 && N - n >= 4) && spread && neighbours && allBots && same && C.NPC_MAX === N - 1, JSON.stringify({ counts, seats, spread, neighbours, same }));
   }
   {
     // "Quick seat" asks for opponents up to four players and "Add bots" for three at a time: from an empty table, a
-    // pre-seated one and one the visitor sits at, pressed again and again, never more than five computer opponents.
+    // pre-seated one and one the visitor sits at, pressed again and again, never more than eight computer opponents (NPC_MAX).
     const rows = [];
     for (let i = 0; i < R.TABLES; i++) {
       const empty = R.create(), pre = R.create(), visited = R.create();
@@ -46888,15 +46887,15 @@ const pokerSeatingChecks = (BL) => {
       for (const t of [empty, pre, visited]) { for (let k = 0; k < 5; k++) C.addBots(t, i, 3); C.addBots(t, i, Math.max(0, 4 - t.snapshot().seats.filter(Boolean).length)); }
       rows.push([empty, pre, visited].map(botsOf));
     }
-    record("poker opponents: Quick seat and Add bots never seat more than five computer opponents, so four seats always stay free of them",
+    record("poker opponents: Quick seat and Add bots never seat more than eight computer opponents, so one seat always stays free of them",
       rows.every(r => r.every(n => n <= C.NPC_MAX)) && rows.every(r => r[0] === C.NPC_MAX), JSON.stringify(rows));
   }
   {
-    // The bot counter (Computer opponents − N +): + seats one at a time up to five, then shuts with its reason; −
+    // The bot counter (Computer opponents − N +): + seats one at a time up to eight, then shuts with its reason; −
     // takes back the most recently added first, down to none; both refuse during a hand.
     const t = R.create(), i = 1, order = [], counts = [];
     t.join("local-player", "You");
-    for (let k = 0; k < 7; k++) { const before = taken(t); C.addBots(t, i, 1); const sat = taken(t).find(j => !before.includes(j)); if (sat !== undefined) order.push(sat); counts.push(botsOf(t)); }
+    for (let k = 0; k < 10; k++) { const before = taken(t); C.addBots(t, i, 1); const sat = taken(t).find(j => !before.includes(j)); if (sat !== undefined) order.push(sat); counts.push(botsOf(t)); }
     const top = C.botCounter(t.snapshot().seats, false);
     t.start(); const during = C.botCounter(t.snapshot().seats, true), refused = !C.removeBot(t, i) && botsOf(t) === C.NPC_MAX;
     playOut(t);
@@ -46905,8 +46904,8 @@ const pokerSeatingChecks = (BL) => {
     // A bot sent away from its seat (Remove bot) and one added after: − takes back the new one, not an older one.
     C.addBots(t, i, 2); const middle = order[0]; C.freeSeat(t, middle); const before = taken(t); C.addBots(t, i, 1);
     const fresh = taken(t).find(j => !before.includes(j)); C.removeBot(t, i); const latest = !t.snapshot().seats[fresh] && botsOf(t) === 1;
-    record("poker bot counter: + adds one bot at a time to five and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
-      JSON.stringify(counts) === "[1,2,3,4,5,5,5]" && !top.add && top.remove && /5 is the most/.test(top.note) && !during.add && !during.remove && during.note === "" && during.addWhy === "Change bots between hands" && during.removeWhy === during.addWhy && refused
+    record("poker bot counter: + adds one bot at a time to eight and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
+      JSON.stringify(counts) === "[1,2,3,4,5,6,7,8,8,8]" && !top.add && top.remove && /8 is the most/.test(top.note) && !during.add && !during.remove && during.note === "" && during.addWhy === "Change bots between hands" && during.removeWhy === during.addWhy && refused
         && JSON.stringify(gone) === JSON.stringify(order.slice().reverse()) && bottom.count === 0 && !bottom.remove && bottom.add && !!t.snapshot().seats.find(p => p?.id === "local-player") && latest,
       JSON.stringify({ counts, order, gone, top, during, bottom, fresh, latest }));
   }
@@ -46946,7 +46945,7 @@ const pokerSeatingChecks = (BL) => {
       out.end = [C.mustWait(t), C.freeSeat(t, seat)];
     } catch (e) { out.error = e.message; }
     record("poker ask to move: the pre-seat, the opponents' buttons and Ask Ooga To Move never read a seat's cards",
-      reads === 0 && !out.error && out.pre === 3 && out.add === 2 && out.mid.join() === "true,true,false" && out.end.join() === "false,true", JSON.stringify({ reads, ...out }));
+      reads === 0 && !out.error && out.pre === 3 && out.add === Math.min(3, C.NPC_MAX - 3) && out.mid.join() === "true,true,false" && out.end.join() === "false,true", JSON.stringify({ reads, ...out }));
   }
 };
 // The Ember Den's tells and fidgets (poker-tells.js) in a bare context, beside the play-chip rules (poker-rules.js) for

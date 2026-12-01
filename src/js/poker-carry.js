@@ -395,9 +395,9 @@
   // Every practice table nobody is playing at is pre-seated with NPC_COUNTS[i % 4] of the rules' own computer players
   // (2 to 5, never the same at two tables whose indexes are one or two apart: the pair across the aisle and the next
   // down the bank), in seats spread round it from a start that turns with the table. No table ever holds more than
-  // NPC_MAX of them, so at least SEATS - NPC_MAX (four) seats stay free of NPCs for real players. These read only
+  // NPC_MAX of them: every seat but one, the one a player needs. These read only
   // which seats are taken and by a bot: never a seat's private hand.
-  const NPC_MAX = 5, NPC_COUNTS = Object.freeze([2, 4, 5, 3]), SEAT_COUNT = 9;
+  const NPC_MAX = 8, NPC_COUNTS = Object.freeze([2, 4, 5, 3]), SEAT_COUNT = 9;
   const npcSeats = Object.freeze(Array.from({ length: BL.pokerRules.TABLES }, (_, t) => {
     const n = NPC_COUNTS[t % 4], start = (t * 2) % SEAT_COUNT;
     return Object.freeze(Array.from({ length: n }, (_, k) => (start + Math.round(k * SEAT_COUNT / n)) % SEAT_COUNT));
@@ -447,7 +447,7 @@
   // The bot counter's state, for the table panel's and the seated tab's "Computer opponents − N +", from a table's
   // seats and whether a hand is under way: the count, whether each end may be pressed and why not (the buttons' titles),
   // and a note under them only for a limit, never for the hand under way.
-  const BETWEEN = "Change bots between hands", MOST = NPC_MAX + " is the most \u00b7 " + (SEAT_COUNT - NPC_MAX) + " seats stay open for players";
+  const BETWEEN = "Change bots between hands", MOST = NPC_MAX + " is the most \u00b7 one seat stays open for a player";
   const botCounter = (seats, playing) => {
     const count = botsAt(seats), full = seats.every(Boolean);
     const addWhy = playing ? BETWEEN : count >= NPC_MAX ? MOST : full ? "No open seat" : "";

@@ -300,7 +300,7 @@ test("an account's chips are kept: a reload keeps the seat, a restart keeps the 
   h.run(AWAY_MS + 3 * 60000);
   await h.settle();
   assert.ok(last(w).game.seats.every((s) => !s || s.bot), "gone too long, the player stood");
-  assert.ok(last(w).game.seats[3]?.bot, "and an NPC took the chair");
+  assert.equal(last(w).game.seats[3], null, "the last person gone: nobody to play on for, so no NPC takes the chair");
   const stack = stored.get("account:1").stack;
   // A restart (a deploy): a fresh instance over the same storage seats the player with what was kept.
   const again = harness({ stored });
@@ -313,7 +313,7 @@ test("an account's chips are kept: a reload keeps the seat, a restart keeps the 
   assert.equal(stored.has("account:1"), false, "the record is gone");
   const watcherWs = (await again.watcher()).ws;
   assert.ok(last(watcherWs).game.seats.every((s) => !s || s.bot), "and the seat");
-  assert.ok(last(watcherWs).game.seats[3]?.bot, "an NPC in the chair the deleted account left");
+  assert.equal(last(watcherWs).game.seats[3], null, "nor for the last person's deleted account");
   again.run(60000);
   await again.settle();
   assert.equal(stored.has("account:1"), false, "and nothing writes it again");
@@ -1009,19 +1009,23 @@ test("at a hosted table an NPC that takes a gone player's chair joins the host's
   assert.equal(rules.snapshot(null).seats.filter((s) => s && s.bot).length, 2, "and none trimmed away");
 });
 
-test("a hosted table already holding as many NPCs as a host may ask for leaves a gone player's chair empty, the host's count within the cap", () => {
+test("a gone player's chair gets its NPC even at a table full of them, the host's count never past NPC_MAX", () => {
   const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const person = (id) => ({ id, login: "p" + id, display: "P" + id }), [p1, p2] = [person(1), person(2)];
   let now = 1.7e12;
   g.join(p1, now); g.join(p2, now);
   g.message(p1, { t: "sit", seat: 2 }, now); g.message(p2, { t: "sit", seat: 7 }, now);
+  // Every NPC a host may ask for: with two people seated, every free chair (seven) takes one.
   g.message(p1, { t: "setup", blinds: 0, act: 15, bots: CARRY.NPC_MAX, stack: 2500 }, now);
+  assert.equal(CARRY.NPC_MAX, RULES.SEATS - 1, "every seat but one");
+  assert.equal(rules.snapshot(null).seats.filter((s) => s && s.bot).length, RULES.SEATS - 2);
   g.leave(p2, now);
   now += AWAY_MS + FIRST_DEAL_MS; g.step(now);
   for (let guard = 0; guard < 400 && rules.playing; guard++) { now += 1000; g.step(now); }
   now += HAND_GAP_MS + 1; g.step(now);
-  assert.equal(rules.snapshot(null).seats[7], null, "the chair stays empty");
-  assert.equal(g.stateFor(p1).setup.bots, CARRY.NPC_MAX, "the host's count stays within the cap");
+  assert.ok(rules.snapshot(null).seats[7]?.bot, "an NPC takes the gone player's chair");
+  assert.equal(rules.snapshot(null).seats.filter((s) => s && s.bot).length, CARRY.NPC_MAX, "eight NPCs and the host");
+  assert.equal(g.stateFor(p1).setup.bots, CARRY.NPC_MAX, "the host's count stays within what a host may send");
   assert.ok(poker.parse({ t: "setup", blinds: 0, act: 15, bots: g.stateFor(p1).setup.bots, stack: 2500 }), "so the host can send it back");
 });
 
