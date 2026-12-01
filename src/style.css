@@ -16137,3 +16137,5 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 .poker-tab-tools-body .poker-primary small, .poker-tab-tools-body button small { display: block; font-weight: 400; opacity: 0.8; }
 .poker-tab-tools-body input[type="checkbox"] { accent-color: #4fd08f; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
+/* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
+.poker-tab-tools-body label:has([data-poker-option="auto"]) { display: none; }
