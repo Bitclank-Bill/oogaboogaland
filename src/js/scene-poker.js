@@ -257,13 +257,39 @@
   const mayPick = c => !BL.net.mayDrive(c.name, BL.contributors.stateFor(c) === "working");
   const accountChanged = () => {
     if (!avatar) return;
-    if (session?.live?.account && session.live.account !== String(BL.net.state.me?.id)) session.live.disconnect("Account changed. Reload and sign in to the original account to recover this game.");
+    // A live game belongs to the account that joined it: signed out or switched, this page lets it go (the live seat
+    // stays the server's, back on signing in again) and plays on locally (`toPractice`), rather than keeping a seat it
+    // can no longer stand from.
+    if (session?.live?.account && session.live.account !== String(BL.net.state.me?.id)) {
+      panel.notice(seatTable >= 0 ? "Signed out of the live table: the game goes on here as practice, the other players now computer opponents." : "Account changed. Sign in to the original account to recover this game.");
+      toPractice(true);
+    }
     const released = BL.net.state.released;
     const denied = mayPossess(avatar) || (released && released.name === avatar.traits.name ? "That Ooga is no longer yours to drive" : null);
     BL.net.state.released = null;
     // Nobody walks the floor without an Ooga: one no longer theirs goes back out, where the island hands them their own.
     if (denied && people.player === avatar) { pilot.release(true); hud.toast(denied); leaveFloor(); }
     ensureLive();
+  };
+  // Back to this page's practice tables from the live ones, the live session let go. A visitor seated at a live table
+  // (`carry`) plays on at a practice table built from it, in the same chair with the same chips, every other player in
+  // it a computer opponent holding theirs. The hand in play cannot go on here, since its deck and the others' cards are
+  // the server's: everyone's bets in it come back to their stacks, and this table deals the next hand.
+  const toPractice = (carry = false) => {
+    const at = seatTable, from = carry && at >= 0 ? session.tables[at].snapshot() : null, mine = from ? from.seats.findIndex(p => p?.id === HERO) : -1;
+    if (seatTable >= 0 && mine < 0) placeInAisle();
+    for (let i = 0; i < TABLE_N; i++) forgetTable(i);
+    session.live.dispose(); session = world.poker; HERO = "local-player"; pendingStand = false; preAction = null; selected = session.selected || 0;
+    seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
+    if (mine >= 0) {
+      const t = BL.pokerRules.create({ racks: true }), held = p => p.stack + p.totalBet + (p.rack || 0), own = held(from.seats[mine]);
+      // (no chips left: the free refill a practice seat sits down with)
+      t.join(HERO, "You", false, mine, panel.chipStyle, own > 0 ? own : null);
+      from.seats.forEach((p, k) => { if (p && k !== mine && held(p) > 0) t.join(BL.pokerCarry.botId(at, k), "Bot " + (k + 1), true, k, undefined, held(p)); });
+      session.tables[at] = t; session.autoDeal[at] = true; session.bustStop[at] = 0; nextHand[at] = 5;
+      selected = seatTable = at; snapshots.fill(null); refresh(true); sit(mine); setView(true);
+    } else { snapshots.fill(null); refresh(true); setView(false); }
+    if (scene.debug) scene.debug.poker.session = session;
   };
   // A signed-in visitor plays only the live tables the Worker hosts (poker-live.js `hosted`): the floor connects them
   // as they arrive or sign in, a practice seat they held first is settled and stood up, and practice stays shut.
@@ -1387,10 +1413,7 @@
         if (name === "practice") {
           if (BL.pokerLive.hosted()) throw new Error("Signed-in players play the live tables");
           if (seatTable >= 0) throw new Error("Stand before returning to practice");
-          for (let i = 0; i < TABLE_N; i++) forgetTable(i);
-          session.live.dispose(); session = world.poker; HERO = "local-player"; pendingStand = false; selected = session.selected || 0;
-          seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
-          snapshots.fill(null); refresh(true); setView(false); if (scene.debug) scene.debug.poker.session = session; return;
+          toPractice(); return;
         }
         if (name === "exit") { leaveFloor(); return; }
         if (name === "verify" || name === "export" || name === "verify-file") { session.live.action(name === "verify-file" ? "verify" : name, name === "verify-file" ? value : null); return; }
@@ -2021,7 +2044,7 @@
     gameCtx.crowd = crowd;
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.root, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));
     scene.root = root; scene.camera = camera; scene.input = input;
-    scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { session, room, salons, terrace, get salon() { return salon; }, action, select, snapshots, renderOpts, crowd, audio, cosmos, games: room.games, react: onReaction, get selected() { return selected; }, get carry() { return carry; }, get flyer() { return flyer; }, get walker() { return walker; }, get returns() { return returns; }, get reticle() { return reticle; }, get musicPlaque() { return musicPlaque; }, openCredits, npcAt,
+    scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { session, room, salons, terrace, accountChanged, get salon() { return salon; }, action, select, snapshots, renderOpts, crowd, audio, cosmos, games: room.games, react: onReaction, get selected() { return selected; }, get carry() { return carry; }, get flyer() { return flyer; }, get walker() { return walker; }, get returns() { return returns; }, get reticle() { return reticle; }, get musicPlaque() { return musicPlaque; }, openCredits, npcAt,
       // The tells' state by chair and their public views by table, read only; `calm` stands in for the reduced-motion wish.
       get tells() { return tells; }, get tellViews() { return tellViews; }, get chips() { return chips; }, get calm() { return calm; }, set calm(on) { calm = !!on; },
       // Seated in 3D (#959): the HUD, the view, the peek, the near tables, each chair's lift and the turn markers.
