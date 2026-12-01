@@ -422,10 +422,11 @@
   };
   // Up to `count` more opponents at table `t` (the "Quick seat" and "Add bots" buttons), its pattern seats first, then
   // any free seat, never past NPC_MAX. The rules refuse it during a hand. Returns how many sat down.
-  const addBots = (table, t, count) => {
+  // `stack`, optional: the chips each sits down with (a hosted table's starting stack), else a buy-in.
+  const addBots = (table, t, count, stack = null) => {
     const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length];
     let bots = botsAt(seats), added = 0;
-    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s); seated(table, botId(t, s)); seats[s] = true; bots++; added++; } };
+    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s, undefined, stack); seated(table, botId(t, s)); seats[s] = true; bots++; added++; } };
     for (let k = 0; k < list.length; k++) sit(list[k]);
     for (let s = 0; s < SEAT_COUNT; s++) sit(s);
     return added;
@@ -444,13 +445,14 @@
     return false;
   };
   // The bot counter's state, for the table panel's and the seated tab's "Computer opponents − N +", from a table's
-  // seats and whether a hand is under way: the count, whether each end may be pressed and why not.
+  // seats and whether a hand is under way: the count, whether each end may be pressed and why not (the buttons' titles),
+  // and a note under them only for a limit, never for the hand under way.
   const BETWEEN = "Change bots between hands", MOST = NPC_MAX + " is the most \u00b7 " + (SEAT_COUNT - NPC_MAX) + " seats stay open for players";
   const botCounter = (seats, playing) => {
     const count = botsAt(seats), full = seats.every(Boolean);
     const addWhy = playing ? BETWEEN : count >= NPC_MAX ? MOST : full ? "No open seat" : "";
     const removeWhy = playing ? BETWEEN : count === 0 ? "No bots at this table" : "";
-    return { count, add: !addWhy, remove: !removeWhy, addWhy, removeWhy, note: playing ? BETWEEN : count >= NPC_MAX ? MOST : full ? addWhy : "" };
+    return { count, add: !addWhy, remove: !removeWhy, addWhy, removeWhy, note: playing ? "" : count >= NPC_MAX ? MOST : full ? addWhy : "" };
   };
   // Every busted computer opponent refilled, between hands. A table too near pokerRules.TABLE_MAX for a full refill makes
   // the room itself (`makeRoom` there): its richest computer opponent cashes out, or the visitor racks chips.
