@@ -1687,8 +1687,8 @@ body[data-active-scene="block"] .mode-hud {
 
 .roster-stats-kinds[hidden] { display: none; }
 .roster-stats-kinds span { white-space: nowrap; }
-/* Comments and merges: activity, outside the contribution total above them. */
-.roster-stats-also { margin-top: -3px; color: var(--muted); }
+/* Comments and merges: activity, outside the contribution total, after the kinds on their line. */
+.roster-stats-also { color: var(--muted); }
 
 .roster-stats-repos {
   display: flex;
