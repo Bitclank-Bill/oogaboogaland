@@ -96,8 +96,8 @@
   // it, however messy or high it piles: cards and chips scatter only inside their zone and pile higher rather than
   // spread past its edge, and a pot pushed to a winner crosses into that one seat's zones only as it is pushed. A
   // seat's (`ZONES.seats[j]`), laid from its seated Ooga's posed hands (the unit tier measures every roster Ooga's at
-  // every seat): `cards` (its two hole cards between the arms, at `hole[0]` and `hole[1]`, the second lifted over the
-  // first, as near the felt's edge as the pair's footprint allows), `stack` (its chips, in front of its left hand, in
+  // every seat): `cards` (its two hole cards between the arms, at `hole[0]` and `hole[1]`, the first lifted over the
+  // second, as near the felt's edge as the pair's footprint allows), `stack` (its chips, in front of its left hand, in
   // any of the three stacking styles of `ZONES.styles`), `bet` (its bet, just beyond its cards on its facing line),
   // `button` (the dealer button when the seat deals, just beyond the bet) and `sort` (a pot pushed to it, beyond its
   // chips, while it sorts it onto them). The middle's: `board` (its five `slots`, BOARD_GAP apart), `pot` (the pot and
@@ -224,12 +224,13 @@
   };
   // A card, chip or button laid on the felt: at CARD_K of its size every way.
   const onFelt = (geo, x = 0, y = 0, z = 0) => { const n = node(geo, x, y, z); n.scale.x = n.scale.y = n.scale.z = CARD_K; return n; };
-  // Two cards fanned on the felt, the second lying on the first: STACK over it (poker-cards.js), and on Canvas 2D sorted
-  // as one stack with it, its layers after the first card's, so it stays on top from every side.
+  // Two cards fanned on the felt, the first (on its player's left) lying on the second: STACK over it (poker-cards.js),
+  // so in a peek the left card's curl stands clear of the right one's corner and both corners read; on Canvas 2D sorted
+  // as one stack with it, its layers after the second card's, so it stays on top from every side.
   const pairOnFelt = geo => {
-    const low = onFelt(geo, 0.26 * CARD_K), high = onFelt(geo, -0.26 * CARD_K, BL.pokerCards.STACK * CARD_K);
-    high.layerAnchor = low; high.layerBase = BL.pokerCards.LEVELS + 1;
-    return [low, high];
+    const first = onFelt(geo, 0.26 * CARD_K, BL.pokerCards.STACK * CARD_K), second = onFelt(geo, -0.26 * CARD_K);
+    first.layerAnchor = second; first.layerBase = BL.pokerCards.LEVELS + 1;
+    return [first, second];
   };
   // How many times its height a card is drawn at distance d from the table's middle, for an eye whose near plane is
   // `near`: enough that the farthest card's print layers, STEP apart (poker-cards.js), stay two 24-bit depth steps

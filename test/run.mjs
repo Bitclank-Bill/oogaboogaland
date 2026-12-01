@@ -38301,6 +38301,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     const sync = () => { P.action("pause"); P.action("pause"); };
     const look = c => { const p = c.parts; return { rx: p.armR.rotation.x, ry: p.armR.rotation.y, lx: p.armL.rotation.x, ly: p.armL.rotation.y, hx: p.head.rotation.x, hy: p.head.rotation.y }; };
     const sitting = o => o.rx === -0.9 && o.lx === -0.9 && o.ry === 0 && o.ly === 0 && o.hx === 0 && o.hy === 0;
+    // The visitor's own seated Ooga sits so too, but its head turns where they look from the chair.
+    const looking = o => { const L = BL.scenes.poker.debug.poker.seated, x = Math.min(0.9, Math.max(-0.5, -L.pitch)), y = Math.min(1, Math.max(-1, -L.yaw));
+      return o.rx === -0.9 && o.lx === -0.9 && o.ry === 0 && o.ly === 0 && Math.abs(o.hx - x) < 1e-6 && Math.abs(o.hy - y) < 1e-6; };
     const nearest = (node, list) => { let best = -1, d = Infinity; list.forEach((n, j) => { const e = Math.hypot(node.position.x - n.position.x, node.position.z - n.position.z); if (e < d) { d = e; best = j; } }); return best; };`;
   const was = await b.evaluate(`(() => { const P = BL.scenes.poker.debug.poker; return { selected: P.selected, paused: P.session.paused, board: document.getElementById("board-modal").open }; })()`);
   try {
@@ -38444,7 +38447,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         const R = BL.pokerRules;
         out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.4 * 0.75 - 0.05 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 1.6 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
-        // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
+        // after both it sits plainly, its head where the visitor looks (seatHead). The fold (once the hole cards have landed) sends the visitor's own two cards from its
         // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
@@ -38457,7 +38460,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           B.advance(BL.pokerEmotes.GESTURE_TIME + 0.2, 1 / 30);
           const after = look(cave);
           out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.from === seat && tossing.cards === 2
-            && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && sitting(after) };
+            && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && looking(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
         // the seat is released (the hand played out under the pending stand), another table is chosen and nothing turns.
@@ -43807,7 +43810,7 @@ const pokerCardLayerChecks = (BL) => {
   }
   record("poker tables: the felt, the pinstripe and the era dressing on the felt keep 3.5 mm between faces of different colours that overlap",
     !close.length, JSON.stringify({ close: close.length, first: close.slice(0, 3) }));
-  // A hole card or tossed card lying on its pair clears the lower card's print, sorts after it on Canvas 2D, and keeps
+  // A hole card or tossed card lying on its pair (the first on the second) clears the lower card's print, sorts after it on Canvas 2D, and keeps
   // clear when the room raises a far table's cards; every card stands clear of the felt.
   const rooms = [];
   try {
@@ -43817,7 +43820,7 @@ const pokerCardLayerChecks = (BL) => {
     for (const t of room.tables) for (const k of [1, P.cardRise(70, NEAR)]) {
       P.riseCards(t, k); t.placeToss(0, 0);
       for (const pair of [...t.backs, t.toss]) {
-        const [low, high] = pair.children, s = pair.scale.y;
+        const [high, low] = pair.children, s = pair.scale.y;
         stacked &&= (high.position.y + bottom * K - low.position.y - top * K) * s >= C.STEP * K * s * (1 - 1e-6) && high.layerAnchor === low && high.layerBase > C.LEVELS;
       }
       for (const pair of t.backs) felt &&= pair.position.y + bottom * K * pair.scale.y > P.FELT_Y + 0.005;

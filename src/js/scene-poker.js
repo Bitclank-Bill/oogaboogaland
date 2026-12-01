@@ -165,7 +165,7 @@
         if (bead) bead.position.y = f.root.position.y + f.root.scale.y * BROW * f.traits.height + 0.02;
       } else view.setBeads(j, 0);
       const actor = view.actors[j];
-      if (actor) { T.pose(actor, tells, k, lookFor(k)); const e = T.peekLift(tells, k); if (e > 0) reachPair(actor, i, j, e, true); }
+      if (actor) { T.pose(actor, tells, k, lookFor(k)); const e = k === debugPeek ? 1 : T.peekLift(tells, k); if (e > 0) reachPair(actor, i, j, e, true, REACH_SIDE_HIDE); }
     }
     placeProps(i);
   };
@@ -824,7 +824,7 @@
   // further off keeps the figures, cards and chips of its last snapshot, still, while its tells' state runs on.
   const PEEK_BIT = 64, NEAR_IN = 13, NEAR_OUT = 16;
   let seatedUi = null, seatView = "first", lastThree = "first", seatYaw = 0, seatPitch = -0.32, peekK = 0, peekPosed = false;
-  let nearTable = null, lifted = null, flatGeo = null, bentGeo = null, remotePeek = null, remotePosed = null, markers = null, markerGeo = null, backGeo = null;
+  let nearTable = null, lifted = null, flatGeo = null, bentGeo = null, remotePeek = null, remoteHead = null, remotePosed = null, markers = null, markerGeo = null, backGeo = null;
   const smooth = u => u * u * (3 - 2 * u);
   const SCR_A = { x: 0, y: 0, depth: 0 }, CARDS_QUAD = new Float32Array(8);
   const atOwnTable = () => seated && seatTable === selected && !pendingStand;
@@ -848,7 +848,7 @@
   // peek, face down with their near half bent up by `e` (poker-cards.js `bent`, in BENDS steps). Only the visitor's own
   // carry their faces, under the bent half, where only the visitor sees them (`pokerSeated.faceCards`); anyone else's
   // are paper there. A bent card keeps what the dealer had drawn there (`flatGeo`, taken again if the dealer redraws
-  // it meanwhile) and gives it back when it lies flat; the upper card slides clear of the lower one's bend.
+  // it meanwhile) and gives it back when it lies flat; the upper card (the first) slides clear of the lower one's bend.
   const liftCards = (i, j, e) => {
     const k = i * 9 + j, C = BL.pokerCards, step = Math.round(e * C.BENDS), group = room.tables[i].backs[j];
     if (!step) {
@@ -863,7 +863,7 @@
     for (let c = 0; c < 2; c++) {
       const n = group.children[c], at = k * 2 + c;
       if (n.geometry !== bentGeo[at]) flatGeo[at] = n.geometry;
-      n.geometry = bentGeo[at] = C.bent(own ? own[c] : null, step); n.position.z = c ? slide : 0;
+      n.geometry = bentGeo[at] = C.bent(own ? own[c] : null, step); n.position.z = c ? 0 : slide;
     }
   };
   // A peek's reach for the figure at table i's seat j: a fist either side of its pair where it bends, resting on the
@@ -872,13 +872,30 @@
   // pair's middle (less than 0 is toward the table's), the fists' middles REACH_UP of its height over the felt and
   // REACH_SIDE of it outside the pair's edges. A computer opponent's or stand-in's figure hangs under its table's own
   // node, its place the table's (`atTable`); the visitor's and a signed-in player's stand in the room.
-  const REACH_BACK = -0.03, REACH_UP = 0.075, REACH_SIDE = 0.12;
+  // Anyone else's peek is seen from round the table, so their fists come in over the pair's long edges at its bent
+  // near half (`REACH_SIDE_HIDE`, `REACH_BACK_HIDE`) to screen its sides; the visitor's own stay out (REACH_SIDE) so they see their faces.
+  const REACH_BACK = -0.03, REACH_UP = 0.075, REACH_SIDE = 0.12, REACH_SIDE_HIDE = -0.005, REACH_BACK_HIDE = 0.06;
+  // Anyone else's cards bend up only this share of the visitor's own, enough to show a peek without baring the pair.
+  const OTHERS_BEND = 0.35;
+  // The visitor's own head as they look from the chair (`seatYaw`, `seatPitch`), bowed toward the pair while they peek;
+  // over any tell or fidget (which keep their arms), so the head the room shares is theirs. +x bows it, +y turns it to the figure's left.
+  const SEAT_BOW = 0.6;
+  // The frame's time, for the pool's `posed` hook to ease the others' heads by.
+  let headDt = 0;
+  // Under debug, a chair held peeking at full (`__ooga.poker.peekAt(chair)`, -1 none), for looking at a peek from round the table.
+  let debugPeek = -1;
+  const seatHead = cave => {
+    const p = cave.parts.head; if (!p) return;
+    const lean = smooth(peekK), x = BL.math.clamp(-seatPitch, -0.5, 0.9), y = BL.math.clamp(-seatYaw, -1, 1);
+    p.rotation.x = x + (SEAT_BOW - x) * lean; p.rotation.y = y * (1 - lean);
+  };
   const PEEK_AHEAD = 0.28, PEEK_EYE = 0.4, PEEK_AIM = 0.13, PEEK_AT = 0.07;
-  const reachPair = (cave, i, j, e, atTable = false) => {
+  const reachPair = (cave, i, j, e, atTable = false, side = REACH_SIDE) => {
     const T = BL.pokerModels.TABLES[i], z = BL.pokerModels.ZONES.seats[j].cards, r = cave.root, h = cave.traits.height;
     const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), k = r.scale.y || 1;
-    const x = (atTable ? 0 : T.x) + z.x - Math.sin(z.yaw) * REACH_BACK - r.position.x, wz = (atTable ? 0 : T.z) + z.z - Math.cos(z.yaw) * REACH_BACK - r.position.z;
-    BL.pokerTells.peek(cave, e, (x * c - wz * sn) / k, (BL.pokerModels.FELT_Y + REACH_UP * h - r.position.y) / k, (x * sn + wz * c) / k, (z.hw + REACH_SIDE * h) / k);
+    const back = side === REACH_SIDE ? REACH_BACK : REACH_BACK_HIDE;
+    const x = (atTable ? 0 : T.x) + z.x - Math.sin(z.yaw) * back - r.position.x, wz = (atTable ? 0 : T.z) + z.z - Math.cos(z.yaw) * back - r.position.z;
+    BL.pokerTells.peek(cave, e, (x * c - wz * sn) / k, (BL.pokerModels.FELT_Y + REACH_UP * h - r.position.y) / k, (x * sn + wz * c) / k, (z.hw + side * h) / k);
   };
   // A table leaving the view's reach: its figures sit plainly, its beads and props go, its tells' state runs on.
   const stillTable = i => {
@@ -1015,8 +1032,8 @@
         if (tells) tells.driven[k] = mine || rec ? 1 : 0;
         if (rec && !mine) remotePeek[k] = rec.visual && rec.visual[3] & PEEK_BIT ? Math.min(1, remotePeek[k] + dt / 0.22) : Math.max(0, remotePeek[k] - dt / 0.18);
         else remotePeek[k] = 0;
-        const e = mine ? smooth(peekK) : rec ? smooth(remotePeek[k]) : tells ? BL.pokerTells.peekLift(tells, k) : 0;
-        liftCards(i, j, p && p.inHand && !p.folded && !s.result ? e : 0);
+        const e = mine ? smooth(peekK) : rec ? smooth(remotePeek[k]) : k === debugPeek ? 1 : tells ? BL.pokerTells.peekLift(tells, k) : 0;
+        liftCards(i, j, p && p.inHand && !p.folded && !s.result ? (mine ? e : e * OTHERS_BEND) : 0);
       }
       const m = markers[i], turn = s.turn;
       m.visible = turn >= 0 && !s.result;
@@ -1763,7 +1780,7 @@
     emoteBy = new Array(CHAIRS).fill(null); emoteEmoji = new Array(CHAIRS).fill(""); emoteTime = new Float32Array(CHAIRS); emoteCount = new Int32Array(CHAIRS);
     gestureKind = new Uint8Array(CHAIRS); gestureT = new Float32Array(CHAIRS); shownChair = new Int16Array(9).fill(-1); shownCount = new Int32Array(9); heroChair = -1;
     nearTable = new Uint8Array(TABLE_N); lifted = new Float32Array(CHAIRS); flatGeo = new Array(CHAIRS * 2).fill(null); bentGeo = new Array(CHAIRS * 2).fill(null);
-    remotePeek = new Float32Array(CHAIRS); remotePosed = new Uint8Array(CHAIRS); peekK = 0; peekPosed = false;
+    remotePeek = new Float32Array(CHAIRS); remotePosed = new Uint8Array(CHAIRS); remoteHead = new Float32Array(CHAIRS * 2); peekK = 0; peekPosed = false;
     const chairs = BL.pokerModels.SEATS;
     tells = BL.pokerTells.create(BL.pokerModels.TABLES, chairs); tellViews = BL.pokerModels.TABLES.map(() => BL.pokerTells.makeView(chairs));
     tellFresh = new Uint8Array(BL.pokerModels.TABLES.length); tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null); preAction = null;
@@ -1929,6 +1946,7 @@
       // A peek's reach over the sitting pose, settled once it lets go.
       if (peekK > 0 && heroChair >= 0) { reachPair(avatar, (heroChair / 9) | 0, heroChair % 9, smooth(peekK)); peekPosed = true; }
       else if (peekPosed) { peekPosed = false; BL.pokerTells.settle(avatar); }
+      if (heroChair < 0 || !gestureKind[heroChair]) seatHead(avatar);
       return true;
     } };
     people = shared.crew = BL.crew.create(shared);
@@ -1986,8 +2004,13 @@
           seatPose(cave,k,rec);
           // Their peek rides their pose as a flag, eased by the near-table pass, which bends their cards (paper side
           // toward everyone else); the reach is drawn here.
-          if (remotePeek[k] > 0) { reachPair(cave, t, k % 9, smooth(remotePeek[k])); remotePosed[k] = 1; }
+          if (remotePeek[k] > 0) { reachPair(cave, t, k % 9, smooth(remotePeek[k]), false, REACH_SIDE_HIDE); remotePosed[k] = 1; }
           else if (remotePosed[k]) { remotePosed[k] = 0; BL.pokerTells.settle(cave); }
+          // Their head as they turn it (their pose's head pitch and, seated, its turn: `seatHead`), over any tell, fidget
+          // or peek (not an emote they chose, which plays out), eased from where it was drawn last.
+          const v = rec.visual, e = 1 - Math.exp(-10 * headDt), hx = v ? v[0] / 100 : 0, hy = v ? v[2] / 100 : 0;
+          remoteHead[k * 2] += (hx - remoteHead[k * 2]) * e; remoteHead[k * 2 + 1] += (hy - remoteHead[k * 2 + 1]) * e;
+          if (cave.parts.head && !gestureKind[k]) { cave.parts.head.rotation.x = remoteHead[k * 2]; cave.parts.head.rotation.y = remoteHead[k * 2 + 1]; }
         }
       } else {
         BL.pokerModels.bendKnees(cave.parts,false); BL.pokerTells.unreach(cave);
@@ -2037,7 +2060,7 @@
       // A hosted table's rules dialog as its host sees it (`setup` as the server sends it), for a look without a live table.
       openRules: (setup, first = true) => panel.openRules(setup, first),
       // The tells' state by chair and their public views by table, read only; `calm` stands in for the reduced-motion wish.
-      get tells() { return tells; }, get tellViews() { return tellViews; }, get chips() { return chips; }, get calm() { return calm; }, set calm(on) { calm = !!on; },
+      peekAt(k) { debugPeek = k; }, get tells() { return tells; }, get tellViews() { return tellViews; }, get chips() { return chips; }, get calm() { return calm; }, set calm(on) { calm = !!on; },
       // Seated in 3D (#959): the HUD, the view, the peek, the near tables, each chair's lift and the turn markers.
       seated: { get ui() { return seatedUi; }, get view() { return seatView; }, setView: setSeatView, get yaw() { return seatYaw; }, get pitch() { return seatPitch; }, get peek() { return peekK; },
         get near() { return nearTable; }, get lifted() { return lifted; }, get markers() { return markers; }, get heroChair() { return heroChair; } } } };
@@ -2149,12 +2172,14 @@
     if (drivenHere) {
       const p = drivenHere.root.position, visual = BL.crew.visualState(drivenHere);
       if (visual && drivenHere === avatar && seated && peekK > 0.5) visual[3] |= PEEK_BIT;
+      // Seated, the turn of the head goes where an aim's would (nothing aims at a table): `seatHead`'s, for the others' pages.
+      if (visual && drivenHere === avatar && seated) visual[2] = Math.round(avatar.parts.head.rotation.y * 100);
       BL.net.sendPose(p.x, p.y - drivenHere.baseY, p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
     if (drivenHere && salon < 0 && !leaving && seatTable < 0) BL.visitSpot.note("poker", "", drivenHere);
     // Which remote each chair is honoured for, before the pool poses them by it.
     presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO; presenceInput.followed = session.live ? session.live.table : -1;
     BL.pokerPresence.resolve(presenceInput, owner);
-    remotes.update(dt);
+    headDt = dt; remotes.update(dt);
     // A remote the pool draws no body for (its cap, the visitor's own Ooga, any other it hides) holds no chair: that
     // seat keeps its stand-in and face. `posed` never hides a chair's owner, so this settles the same way every frame.
     for (let k = 0; k < owner.length; k++) { const r = owner[k]; if (r) { const b = remotes.body(r.id); if (!b || !b.root.visible) owner[k] = null; } }
@@ -2466,7 +2491,7 @@
     owner = lastOwner = lastBody = presenceInput = null;
     emoteBy = emoteEmoji = emoteTime = emoteCount = gestureKind = gestureT = shownChair = shownCount = null; heroChair = -1;
     tells = tellViews = tellFresh = null; tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null);
-    nearTable = lifted = flatGeo = bentGeo = remotePeek = remotePosed = markers = backGeo = null; peekK = 0; peekPosed = false;
+    nearTable = lifted = flatGeo = bentGeo = remotePeek = remotePosed = remoteHead = markers = backGeo = null; peekK = 0; peekPosed = false;
     for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
     return { targets: count };
   };
