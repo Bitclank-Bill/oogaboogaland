@@ -497,13 +497,14 @@
     // on screen (`quad`, null when they hold none or are off screen; copied, so the caller keeps its array), whether
     // they hold any (`held`; a peek under way lets go the moment they do not), and which have landed in front of them
     // (`landed`, bit k for card k), which turns the inset's cards up as they come down.
-    // The turn clock over the visitor's own numbers: a bar draining over the turn (`fraction`, 1 to 0; the time bank's in
+    // The turn clock over the visitor's own numbers while another seat acts, and on their own turn only the wide one over
+    // the betting buttons: a bar draining over the turn (`fraction`, 1 to 0; the time bank's in
     // blue once the action clock is out) and the seconds left, large and pulsing red on the visitor's own turn's last
     // five; written only when its step, stage or number changes.
     let clockStep = -2, clockStage = "", clockShown = -2;
     const showClock = (seconds, bank, fraction) => {
       const on = seconds >= 0, mine = on && !!snap && own >= 0 && snap.turn === own;
-      if (clockEl.hidden === on) clockEl.hidden = !on;
+      if (clockEl.hidden === (on && !mine)) clockEl.hidden = !(on && !mine);
       if (wideEl.hidden === mine) wideEl.hidden = !mine;
       if (!on) { clockStep = -2; return; }
       const step = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
