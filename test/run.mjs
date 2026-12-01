@@ -39012,7 +39012,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       far.y = BL.pokerPresence.CHAIR_Y; frame(); frame();
       out.tellStand = { gulping, stoodUp, ok: gulping.ry > 0 && gulping.hx > 0 && stoodUp.ry === 0 && stoodUp.ly === 0 && stoodUp.hx === 0 && stoodUp.hy === 0 && stoodUp.standIn && stoodUp.kind === 0 };
       P.select(2); frame(); press(head); const open = shows(menu); N.state.room = "connecting"; frame();
-      out.off = { open, head: shows(head), strip: shows(strip), menu: shows(menu), ok: open && !shows(head) && !shows(strip) && !shows(menu) };
+      // The room going away leaves the Emote button up: without a live room an emote plays at the visitor's own seat.
+      out.off = { open, head: shows(head), strip: shows(strip), menu: shows(menu), ok: open && shows(head) };
     } finally {
       N.sendReaction = saved.send; N.state.reactions = saved.reactions; N.state.room = saved.room;
       delete P.session.live; N.remotes.delete(7311); N.remotes.delete(7312);
@@ -39020,7 +39021,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       if (t4.snapshot().seats.some(p => p?.id === "local-player")) click("stand");
       P.select(saved.selected); B.advance(0.9, 1 / 30);
     }
-    out.clean = N.sendReaction === saved.send && !P.session.live && !N.remotes.has(7311) && !N.remotes.has(7312) && seatsNow().every(e => e === "") && !shows(head)
+    out.clean = N.sendReaction === saved.send && !P.session.live && !N.remotes.has(7311) && !N.remotes.has(7312) && seatsNow().every(e => e === "")
       && !t1.snapshot().seats[J] && !t2.snapshot().seats[J] && !t4.snapshot().seats.some(p => p?.id === "local-player") && P.selected === saved.selected;
     out.ok = !!out.shown && out.shown.head && !out.shown.menu && !!out.escape && out.escape.ok && out.own.ok && out.replace.ok && out.stood.ok && out.remote.ok && out.tables.ok && !!out.tellStand && out.tellStand.ok && out.off.ok && out.clean;
     return out;
@@ -50256,6 +50257,7 @@ const persistentPanel = (BL, net, saved = new Map()) => {
   let nextTimer = 1, focused = null;
   const make = () => ({ on: {}, children: [], dataset: {}, attrs: {}, hidden: false, disabled: false, textContent: "", className: "", value: "", parent: null,
     append(...items) { for (const c of items) if (typeof c !== "string") { c.parent = this; this.children.push(c); } },
+    replaceChildren(...items) { this.children = []; this.textContent = ""; this.append(...items); }, get ownerDocument() { return context.document; },
     addEventListener(type, fn) { (this.on[type] ||= []).push(fn); }, removeEventListener() {}, dispatchEvent() {}, focus() { focused = this; }, contains() { return true; },
     setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; },
     querySelector: () => make(),
@@ -50320,9 +50322,13 @@ const persistentSlotChecks = async BL => {
   const slots = JSON.stringify(p.R.slots), replaced = net.state.handEmoji === "🍌";
   rest(); p.hold(0, "mouse"); choose("🍌");
   const independent = net.state.handEmoji === "🍌" && p.R.slots[0] === "🍌" && slots !== JSON.stringify(p.R.slots);
+  // A custom reaction (#730) from the picker's Ooga group is pinned as any emoji, drawn as its picture and named in words.
+  rest(); p.hold(10, "mouse"); choose("ooga:btc");
+  const custom = net.state.handEmoji === "ooga:btc" && frames("hand").at(-1).e === "ooga:btc"
+    && p.bars.every(bar => bar.buttons[10].dataset.custom === "ooga:btc" && bar.buttons[10].children[0].className === "reaction-art" && bar.buttons[10].getAttribute("aria-label") === "Unpin Orange Bitcoin");
   // The server can refuse an optimistic update: show its actual active glyph, not the saved next choice.
   message({ t: "hand", id: 71, on: true, tone: 0, e: "💯" });
-  const correction = p.bars.every(bar => bar.buttons[10].textContent === "💯") && pressed();
+  const correction = p.bars.every(bar => bar.buttons[10].textContent === "💯" && !bar.buttons[10].dataset.custom) && pressed();
   rest(); welcome();
   const reconnect = frames("hand").at(-1).e === "💯" && net.remotes.get(5).handEmoji === "🍌" && net.remotes.get(6).handEmoji === "";
   message({ t: "hand", id: 5, on: true, tone: 0, e: "👍" });
@@ -50336,9 +50342,9 @@ const persistentSlotChecks = async BL => {
   const older = !net.state.customHand && net.state.hand && net.state.handEmoji === "" && !Object.hasOwn(frames("hand").at(-1), "e");
   p.hold(10, "touch"); const gated = !p.R.stats().open;
   message({ t: "kick", reason: "revoked" });
-  record("rule: persistent customization supports cancellation, keyboard, tone, heart, independent slots, reset, saved choice, authoritative corrections, reconnect and old rooms",
-    cancelled.every(Boolean) && keyboard && toned && heart && replaced && independent && correction && reconnect && remote && reset && stored && older && gated && !net.state.hand,
-    JSON.stringify({ cancelled, keyboard, toned, heart, replaced, independent, correction, reconnect, remote, reset, stored, older, gated }));
+  record("rule: persistent customization supports cancellation, keyboard, tone, heart, independent slots, custom reactions, reset, saved choice, authoritative corrections, reconnect and old rooms",
+    cancelled.every(Boolean) && keyboard && toned && heart && replaced && independent && custom && correction && reconnect && remote && reset && stored && older && gated && !net.state.hand,
+    JSON.stringify({ cancelled, keyboard, toned, heart, replaced, independent, custom, correction, reconnect, remote, reset, stored, older, gated }));
   net.dispose();
 };
 

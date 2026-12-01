@@ -2263,6 +2263,10 @@ body[data-active-scene="block"] .mode-hud {
 .reaction:disabled { opacity: 0.4; cursor: default; transform: none; background: none; }
 .reaction[data-picking="true"] { background: rgba(216, 137, 43, 0.22); box-shadow: inset 0 0 0 2px var(--accent); }
 
+/* A custom reaction (#730, reaction-policy.js `show`) is a picture the size of the emoji type around it, wherever an
+   emoji stands: the bars, the picker, rows, tiles and seats. */
+.reaction-art { display: inline-block; width: 1.1em; height: 1.1em; vertical-align: -0.15em; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+
 .reaction-divider {
   flex: none;
   align-self: stretch;
@@ -12608,7 +12612,7 @@ body[data-raid-mirror] #overlay {
    at the right (its default width, 380px, and its 41px rail). */
 .poker-seated-own .poker-seated-turn { margin: 0; }
 body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { bottom: calc(53px + var(--safe-bottom, 0px)); }
-body:has(.sheet[data-dock="right"][data-open="true"]:not([hidden])) #poker .poker-seated > .poker-seated-actions { right: calc(var(--poker-sheet-room, 421px) + 12px); }
+body:has(.sheet[data-dock="right"][data-open="true"]:not([hidden])) #poker .poker-seated > .poker-seated-actions { right: calc(var(--poker-sheet-room, 421px) + 8px); }
 @media (max-width: 560px) {
   body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { bottom: calc(53px + 196px + var(--safe-bottom, 0px)); }
 }
@@ -12913,8 +12917,7 @@ body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"]
   .poker-table-tools { gap: 4px; max-width: 145px; }
   .poker-table-tools button { min-height: 44px; padding: 5px 9px; font-size: 11px; }
   .poker-status-strip { --pk-timer: 9em; height: 50px; gap: 0 8px; font-size: 10px; padding-block: 8px; margin-top: 10px; }
-  .poker-table-tools .poker-emote-button:not([hidden]) { display: inline-flex; min-width: 44px; padding-inline: 4px; justify-content: center; }
-  .poker-status-strip .poker-emote-button { display: none; }
+  .poker-table-tools .poker-emote-button { display: none; }
   .poker-status-strip .poker-emote-button { display: inline-block; }
   #poker .poker-status-strip .poker-emote-button { min-height: 44px; }
   .poker-emote-menu { position: fixed; top: auto; left: 12px; right: 12px; bottom: calc(max(4px, var(--safe-bottom)) + 8px); width: auto; }
@@ -16125,8 +16128,6 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 #poker .poker-seated [data-seated-act="raise"] { color: var(--pk-ink); background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); border-color: var(--pk-bright); }
 /* A move chosen ahead (aria-pressed) stands out from its unchosen colour by a solid ring and its dot. */
 #poker .poker-seated :is([data-seated-act="fold"], [data-seated-act="call"], [data-seated-act="raise"])[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--pk-bright); }
-/* One Emote button a page: the head's; the status strip's twin stands aside. */
-#poker .poker-status-strip .poker-emote-button { display: none !important; }
 
 /* Table tools inside the Ember Den tab (poker-hud.js `dockTools`): an arrow back to the seat over the dialog's own tabs
    and panes, which keep their contents and take the tab's look. */

@@ -55,19 +55,21 @@
       // Table tools (hand history, chip style, pause, practice or live tables) opens from here too, so the visitor
       // never has to leave the first person for it; Stand up goes last with the seat's own options.
       const stand = pane.querySelector('[data-seated-act="stand"]'), group = pane.querySelector(".poker-seated-tools");
+      // The tab outlives a visit, so what goes into it is made on the first visit and found again after.
       // The practice table's bot counter, as the 2D panel's: "Computer opponents − N +", with why an end is shut.
-      // The tab outlives a visit, so the counter is made once a page: a return finds it there.
       if (group && !group.querySelector(".poker-bots")) {
         const bots = document.createElement("div"); bots.className = "poker-bots"; bots.dataset.seated = "bots"; bots.setAttribute("role", "group"); bots.setAttribute("aria-label", "Computer opponents");
         bots.innerHTML = '<span class="poker-bots-label">Computer opponents</span><button type="button" data-seated-act="bot-remove" aria-label="Remove a computer opponent">\u2212</button><output data-seated="bots-count" aria-live="polite">0</output><button type="button" data-seated-act="bot-add" aria-label="Add a computer opponent">+</button><p class="poker-bots-note" data-seated="bots-note"></p>';
         group.append(bots);
       }
-      if (group) { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "tools"; b.textContent = "Table tools"; group.append(b); }
+      if (group && !group.querySelector('[data-seated-act="tools"]')) { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "tools"; b.textContent = "Table tools"; group.append(b); }
       if (stand && group) group.append(stand);
       // Table tools in the tab itself, in place of the seat's own controls, with an arrow back to them.
-      const view = document.createElement("div"); view.className = "poker-tab-tools"; view.hidden = true;
-      view.innerHTML = '<div class="poker-tab-tools-head"><button type="button" data-seated-act="tools-back" aria-label="Back to your seat">\u2190</button><h3>Table tools</h3></div><div class="poker-tab-tools-body"></div>';
-      pane.appendChild(view);
+      if (!pane.querySelector(".poker-tab-tools")) {
+        const view = document.createElement("div"); view.className = "poker-tab-tools"; view.hidden = true;
+        view.innerHTML = '<div class="poker-tab-tools-head"><button type="button" data-seated-act="tools-back" aria-label="Back to your seat">\u2190</button><h3>Table tools</h3></div><div class="poker-tab-tools-body"></div>';
+        pane.appendChild(view);
+      }
     }
     const toolsView = pane && pane.querySelector(".poker-tab-tools"), toolsBody = toolsView && toolsView.querySelector(".poker-tab-tools-body");
     const showTools = on => {
@@ -85,7 +87,9 @@
     // a frame.
     const roomRight = () => {
       let room = 0;
-      for (const n of document.querySelectorAll('.sheet[data-dock="right"][data-open="true"]:not([hidden])')) room = Math.max(room, innerWidth - n.getBoundingClientRect().left);
+      // Its layout place, not its painted one (`offsetLeft` ignores the slide-in's transform, so a sheet measured as it
+      // starts to open counts in full), and the 41px tab rail at its left edge.
+      for (const n of document.querySelectorAll('.sheet[data-dock="right"][data-open="true"]:not([hidden])')) room = Math.max(room, innerWidth - n.offsetLeft + 41);
       el.style.setProperty("--poker-sheet-room", Math.ceil(room) + "px");
     };
     document.addEventListener("sheetchange", roomRight); window.addEventListener("resize", roomRight);
