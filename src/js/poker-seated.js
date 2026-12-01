@@ -535,7 +535,7 @@
       // the refill when out of chips (a live table has no sitting out, and its row stands empty while playing).
       plan.hidden = !me;
       if (me) {
-        write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: your refill is free" : state === "sittingOut" ? "Sitting out: you are not dealt in" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : planning ? "You play from the hand the big blind reaches you" : "");
+        write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : state === "sittingOut" ? "Sitting out" : state === "waiting" ? "Joining after this hand" : state === "postBB" ? "Posting BB next hand" : planning ? "Waiting for the BB" : "");
         postB.hidden = waitB.hidden = !planning || broke; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
         if (broke) write(refillB, "refill", me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");

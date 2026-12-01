@@ -798,8 +798,8 @@ Walk up to an empty chair and press Y (the Action button on a touch screen) to
 sit. A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to
 reach it: **Post the big blind** or **Wait for the big blind**, remembered on
-this device. A new seat between the button and the small blind waits until the
-button has passed it. While the table has no button yet, or fewer than two
+this device. Posting in plays the very next hand wherever the seat is (a seat
+that falls on a blind posts that blind). While the table has no button yet, or fewer than two
 funded players, a new seat plays the next hand with no post. Computer
 opponents always play. **Sit out** (O) keeps the seat out of the next hands
 until **I'm back**, and two timeouts in a row sit a player out too (`sitOut`,

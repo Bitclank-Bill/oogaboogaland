@@ -12484,12 +12484,12 @@ body[data-raid-mirror] #overlay {
 .poker-seated-own { left: max(12px, var(--safe-left)); bottom: calc(12px + var(--safe-bottom, 0px)); display: grid; gap: 8px; width: min(250px, 44vw); }
 #poker .poker-seated > .poker-seated-own { padding: 12px 14px; }
 .poker-seated-own .poker-seated-card { width: 64px; }
-.poker-seated-own dl { display: flex; gap: 20px; }
+.poker-seated-own dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
 .poker-seated-own dt { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--pk-muted); white-space: nowrap; }
 .poker-seated-own dd { margin: 2px 0 0; font-size: 17px; font-weight: 750; color: var(--pk-bright); white-space: nowrap; }
 .poker-seated-result { font-size: 10px; color: var(--pk-text); overflow-wrap: anywhere; }
 .poker-seated-result:empty { display: none; }
-.poker-seated-hand { display: flex; gap: 6px; }
+.poker-seated-hand { display: flex; gap: 6px; justify-content: center; }
 /* Your hand after you fold: grey and dimmed, with its name. */
 .poker-seated-hand[data-folded] .poker-seated-card { filter: grayscale(1) brightness(0.6); opacity: 0.7; }
 .poker-seated-hand-name[data-folded] { color: var(--pk-muted); }
@@ -12648,7 +12648,7 @@ body[data-raid-mirror] #overlay {
 @keyframes poker-clock-pulse { to { transform: scale(1.18); } }
 @media (prefers-reduced-motion: reduce) { .poker-seated-clock[data-stage="red mine"] b { animation: none; } .poker-seated-clock-bar i { transition: none; } }
 /* What the visitor holds, named under their cards. The line stands empty between hands, so the panel keeps its height and nothing in it moves as a hand is named. */
-.poker-seated-hand-name { min-height: 1.25em; margin: 2px 0; font-size: 17px; font-weight: 750; line-height: 1.25; color: #f4dda2; }
+.poker-seated-hand-name { min-height: 1.25em; margin: 2px 0; text-align: center; font-size: 17px; font-weight: 750; line-height: 1.25; color: #f4dda2; }
 /* What stays over the view while seated: the visitor's hand and numbers (whose turn it is at their head) and the betting
    actions in the bottom right corner, under a sheet open at the right; both kept over the sheet's tab rail where it
    docks at the foot. */

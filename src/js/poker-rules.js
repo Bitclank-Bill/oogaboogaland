@@ -5,9 +5,8 @@
 //   "playing"    dealt into the hand in play, or dealt into the next one;
 //   "waiting"    sat down during a hand: not dealt in; when the hand ends it turns into "postBB" or "waitBB" by its plan;
 //   "waitBB"     waiting for the big blind: dealt in, with no extra post, on the hand whose big blind falls to its seat;
-//   "postBB"     posts a live big blind and plays the next hand, wherever it sits (a seat that would be the big blind
-//                just posts its blind). The card-room button rule: a new seat between the button and the small blind
-//                waits until the button has passed it;
+//   "postBB"     posts a live big blind and plays the next hand, wherever it sits (a seat that would be a blind just
+//                posts that blind);
 //   "sittingOut" not dealt in until `back(id)` (two timeouts in a row sit a player out, as `sitOut(id)` does by choice).
 // and `plan` ("post" | "wait"), the choice a waiting seat takes when its hand ends (`choose(id, plan)` changes it).
 // `join(id, name, bot, index, plan)` seats anyone at any time but a bot mid-hand; while the table has no button yet or
@@ -361,9 +360,8 @@
       if (playingFunded() < 2) for (const s of seats) if (s && s.stack > 0 && (s.state === "postBB" || s.state === "waitBB")) s.state = "playing";
       const regular = s => s.state === "playing" && s.stack > 0;
       dealer = next(dealer, regular);
-      // The button rule: a seat posting in, between the button and the first player after it, waits for the button.
-      const first = next(dealer, regular), span = (first - dealer + SEATS) % SEATS || SEATS;
-      seats.forEach((s, i) => { if (s) s.inHand = regular(s) || s.state === "postBB" && s.stack > 0 && !((i - dealer + SEATS) % SEATS < span && i !== dealer); });
+      // A seat posting in plays this hand wherever it sits.
+      for (const s of seats) if (s) s.inHand = regular(s) || s.state === "postBB" && s.stack > 0;
       let count = contenders().length;
       // Positions as at three or more; a seat waiting for the big blind is dealt in on the hand its seat is the big blind.
       let sb = next(dealer, s => s.inHand), bb = next(sb, s => s.inHand || s.state === "waitBB" && s.stack > 0);

@@ -40232,7 +40232,6 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     while(t.playing)call();
     P.select(2); P.action("join");
     if(t.snapshot().seats.filter(Boolean).length<3)P.action("bots");
-    // A seat posting in between the button and the small blind waits for the button to pass (poker-rules.js).
     for(let h=0;h<3;h++){P.action("start");if(t.snapshot().seats.find(p=>p?.id==="local-player").inHand)break;while(t.playing)call();}
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}
     P.action("auto",false);
@@ -46763,14 +46762,15 @@ const pokerClockChecks = (BL) => {
       first > 0 && hands.slice(0, first).every(h => !h.dealt && h.bb !== 1) && hands[first].bb === 1 && hands[first].bet === R.BIG && hands.slice(first).every(h => h.dealt), JSON.stringify(hands));
   }
   {
-    // The button rule: seats 0, 3, 6, button on 0. Next hand the button is on 3 and the small blind on 6: a post from
-    // seat 4, between them, waits that hand and is dealt the one after, once the button has passed it.
+    // Regression: a seat posting in between the button and the small blind was held out until the button passed it, so
+    // Post the big blind, selected, could leave a player out of the next hand. Seats 0, 3, 6, button on 0; seat 4 posts
+    // in and is dealt the next hand (button on 3), as that hand's small blind, and the one after.
     const t = R.create(); for (const [id, j] of [["a", 0], ["b", 3], ["c", 6]]) t.join(id, id, false, j);
     t.start(); playOut(t); t.join("v", "V", false, 4, undefined, null, "post");
-    t.start(); const one = t.snapshot(), waited = { dealer: one.dealer, sb: one.smallBlind, dealt: one.seats[4].inHand, state: one.seats[4].state }; playOut(t);
-    t.start(); const two = t.snapshot(), next = { dealer: two.dealer, dealt: two.seats[4].inHand, bet: two.seats[4].roundBet, bb: two.bigBlind };
-    record("poker seats: a new seat between the button and the small blind waits until the button passes, then posts in",
-      waited.dealer === 3 && waited.sb === 6 && !waited.dealt && waited.state === "postBB" && next.dealer === 6 && next.dealt && next.bet === R.BIG && next.bb !== 4, JSON.stringify({ waited, next }));
+    t.start(); const one = t.snapshot(), first = { dealer: one.dealer, sb: one.smallBlind, dealt: one.seats[4].inHand, bet: one.seats[4].roundBet, state: one.seats[4].state }; playOut(t);
+    t.start(); const two = t.snapshot(), next = { dealt: two.seats[4].inHand };
+    record("poker seats: a new seat posting in is dealt the very next hand wherever it sits, between the button and the small blind too",
+      first.dealer === 3 && first.dealt && first.sb === 4 && first.bet === R.SMALL && first.state === "playing" && next.dealt, JSON.stringify({ first, next }));
   }
   {
     // A first table, and one with fewer than two playing: whoever sits plays the next hand with no post.
