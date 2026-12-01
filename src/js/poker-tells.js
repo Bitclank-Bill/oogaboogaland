@@ -234,11 +234,12 @@
   };
   // A look held at `e` (0 to 1) over the sitting pose, for whoever takes one: the visitor's own Ooga, another player's
   // while its pose carries the flag, and a chair's own (`peekLift`). The fists go `w` either side of the point (x, y, z),
-  // given in the figure's own frame (its root's), and the head bows to it. A body with no elbows swings its arms in.
-  const peek = (cave, e, x, y, z, w) => {
+  // given in the figure's own frame (its root's), and the head bows to it, the body leaning in by `lean` of PEEK_LEAN
+  // (0 keeps it upright). A body with no elbows swings its arms in.
+  const peek = (cave, e, x, y, z, w, lean = 1) => {
     const p = cave.parts;
-    leanIn(cave, PEEK_LEAN * e);
-    if (p.head) p.head.rotation.x = PEEK_BOW * e + PEEK_LEAN * e;
+    leanIn(cave, PEEK_LEAN * e * lean);
+    if (p.head) p.head.rotation.x = PEEK_BOW * e + PEEK_LEAN * e * lean;
     if (!cave.modelled || !p.armL || !p.armR || !p.forearmL || !p.forearmR) {
       if (p.armL) { p.armL.rotation.x = SIT_ARMS - 0.62 * e; p.armL.rotation.y = -0.3 * e; }
       if (p.armR) { p.armR.rotation.x = SIT_ARMS - 0.62 * e; p.armR.rotation.y = 0.3 * e; }

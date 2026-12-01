@@ -873,7 +873,7 @@
   // REACH_SIDE of it outside the pair's edges. A computer opponent's or stand-in's figure hangs under its table's own
   // node, its place the table's (`atTable`); the visitor's and a signed-in player's stand in the room.
   // Anyone else's peek is seen from round the table, so their fists come in over the pair's long edges at its bent
-  // near half (`REACH_SIDE_HIDE`, `REACH_BACK_HIDE`) to screen its sides; the visitor's own stay out (REACH_SIDE) so they see their faces.
+  // near half (`REACH_SIDE_HIDE`, `REACH_BACK_HIDE`) leaning in, to screen its sides; the visitor's own stay out (REACH_SIDE), upright, so they see their faces.
   const REACH_BACK = -0.03, REACH_UP = 0.075, REACH_SIDE = 0.12, REACH_SIDE_HIDE = -0.005, REACH_BACK_HIDE = 0.06;
   // Anyone else's cards bend up only this share of the visitor's own, enough to show a peek without baring the pair.
   const OTHERS_BEND = 0.35;
@@ -895,7 +895,7 @@
     const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), k = r.scale.y || 1;
     const back = side === REACH_SIDE ? REACH_BACK : REACH_BACK_HIDE;
     const x = (atTable ? 0 : T.x) + z.x - Math.sin(z.yaw) * back - r.position.x, wz = (atTable ? 0 : T.z) + z.z - Math.cos(z.yaw) * back - r.position.z;
-    BL.pokerTells.peek(cave, e, (x * c - wz * sn) / k, (BL.pokerModels.FELT_Y + REACH_UP * h - r.position.y) / k, (x * sn + wz * c) / k, (z.hw + side * h) / k);
+    BL.pokerTells.peek(cave, e, (x * c - wz * sn) / k, (BL.pokerModels.FELT_Y + REACH_UP * h - r.position.y) / k, (x * sn + wz * c) / k, (z.hw + side * h) / k, side === REACH_SIDE ? 0 : 1);
   };
   // A table leaving the view's reach: its figures sit plainly, its beads and props go, its tells' state runs on.
   const stillTable = i => {
