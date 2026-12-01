@@ -11569,6 +11569,15 @@ const gameRulesChecks = async () => {
     record("cold storage lock: shut on a fresh game, the lounge key, 20 visits or a malformed save; open after the founder's pass, a qualifying pot or 21 visits",
       r.fresh === false && r.pass === true && r.pot === true && r.visits === true && r.twenty === false && r.lounge === false && r.malformed === false, JSON.stringify(r));
   }
+  {
+    // rule: the frozen coin's hash is the SHA-256 of the word carved on the Satoshi plinth, so the word opens it.
+    // poker-ice.js needs the room's atlas to load, so its two constants are read from the source.
+    const src = readFileSync(new URL("../src/js/poker-ice.js", import.meta.url), "utf8");
+    const word = /PREIMAGE = "([^"]+)"/.exec(src)?.[1], hash = /HASH = "([0-9a-f]{64})"/.exec(src)?.[1];
+    const carved = /satoshiAlcove = [^]{0,200}?small\(PREIMAGE,/.test(src), shipped = /HTLC = Object\.freeze\(\{ hash: HASH,/.test(src);
+    record("cold storage coin: the lock's hash is the SHA-256 of the preimage carved on the Satoshi plinth",
+      !!word && !!hash && carved && shipped && createHash("sha256").update(word).digest("hex") === hash, JSON.stringify({ word, hash, carved, shipped }));
+  }
 };
 // Ooga Raid's save rules, through the game module as a page loads it (the record, the loop flag, the cap, and
 // Shaman's Secrets settling no best and paying nothing).
@@ -39333,20 +39342,22 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the emp
 // A hosted seat given back after the Ooga stands in Cold Storage: the page signed in, the poker table's link faked (the
 // one thing no page here can reach), so `seat(on)` is the server's own state message saying who sits where, sent
 // whenever the check likes. `land` goes in by the tube's place and stops on its first frame with the table's link up.
-const coldStorageSeat = { name: "cold storage held seat", why: "regression: a hosted seat given back while the visitor was in Cold Storage sat the Ooga at a table with the gaming floor hidden", run: async b => {
-  await b.evaluate(`(() => { const N = BL.net.state, G = BL.gameNet, T = window.__seat = { link: null, hooks: null, table: 0, was: { me: N.me, games: N.games, open: G.open, fetch: window.fetch } };
+const coldStorageSeat = { name: "cold storage held seat", why: "regression: a hosted seat given back while the visitor was in Cold Storage sat the Ooga at a table with the gaming floor hidden and the coin's dialog or bolt still running", run: async b => {
+  await b.evaluate(`(() => { const N = BL.net.state, G = BL.gameNet, T = window.__seat = { link: null, hooks: null, table: 0, accounts: [], was: { me: N.me, games: N.games, open: G.open, fetch: window.fetch, subscribe: BL.net.subscribe } };
+    BL.net.subscribe = fn => { T.accounts.push(fn); return T.was.subscribe(fn); };
     if (!__ooga.game.coldStorageOpen()) __ooga.game.recordDen("pass");
     window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : T.was.fetch.call(window, url, opts);
     G.open = (kind, venue, hooks) => kind !== "poker" ? T.was.open(kind, venue, hooks) : (T.hooks = hooks, T.table = Number(venue.slice(6)) - 1, T.link = { id: 7, state: "live", send: () => true, close() {} });
     N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
     T.seat = on => { const t = BL.pokerRules.create(); if (on) t.join("u7", "portlandhodl", false, 3); T.hooks.state({ s: { v: 1, table: T.table, game: t.snapshot("u7"), you: { seat: on ? 3 : -1, standing: false }, clock: null } }); };
-    T.land = async () => { const B = __ooga; T.hooks = null; B.go("poker", "cold-storage"); const t0 = performance.now();
+    T.land = async () => { const B = __ooga; T.hooks = null; T.accounts.length = 0; B.go("poker", "cold-storage"); const t0 = performance.now();
       while ((B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !T.hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
       T.seat(false); };
+    T.coin = () => { const B = __ooga, D = BL.scenes.poker.debug, r = BL.pokerSalons.ROOMS[1]; B.advance(1, 1 / 30); D.pilot.navigate({ position: { x: r.x + 3.6, y: r.y, z: r.z + 2.2 }, yaw: 0, pitch: 0.17, dist: 3 }); B.advance(0.2, 1 / 30); };
     T.read = () => { const B = __ooga; if (B.scene !== "poker") return { scene: B.scene };
-      const D = BL.scenes.poker.debug, P = D.poker, a = D.pilot.player || D.cavemen.get("portlandhodl"), p = a.root.position, t = BL.pokerModels.TABLES[T.table];
+      const D = BL.scenes.poker.debug, P = D.poker, a = D.pilot.player || D.cavemen.get("portlandhodl"), p = a.root.position, t = BL.pokerModels.TABLES[T.table], dialogs = ["htlc-lock", "htlc-pay"].filter(id => document.getElementById(id)?.open);
       return { scene: B.scene, salon: P.salon, rise: +P.tubeRise.toFixed(2), rooms: [P.room.root, P.terrace.root, P.cosmos.root].every(n => n.visible), vaultDoor: P.salons.targets[1].visible,
-        chair: P.seated.heroChair, hud: P.seated.ui.shown, seated: document.body.dataset.pokerSeated === "true", near: Math.hypot(p.x - t.x, p.z - t.z) < 6 }; }; })()`);
+        chair: P.seated.heroChair, hud: P.seated.ui.shown, seated: document.body.dataset.pokerSeated === "true", near: Math.hypot(p.x - t.x, p.z - t.z) < 6, dialogs, glow: +P.salons.frozen.coin.glow.toFixed(2) }; }; })()`);
   const key = down => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87, text: "w" } : { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
   const walk = async () => {
     if (await b.evaluate(`__ooga.scene !== "poker"`)) return 0;
@@ -39359,7 +39370,7 @@ const coldStorageSeat = { name: "cold storage held seat", why: "regression: a ho
     later: await b.evaluate(`(async () => { for (let i = 0; i < 90; i++) { __ooga.advance(1 / 30, 1 / 30); if (i % 10 === 0) await new Promise(r => setTimeout(r, 0)); } return __seat.read(); })()`),
     stood: await b.evaluate(`(() => { if (__ooga.scene !== "poker") return __seat.read(); __seat.seat(false); __ooga.advance(0.1, 1 / 60); return __seat.read(); })()`),
     walked: await walk() });
-  const table = r => r.scene === "poker" && r.salon === -1 && r.rise === 0 && r.rooms && r.vaultDoor && r.near;
+  const table = r => r.scene === "poker" && r.salon === -1 && r.rise === 0 && r.rooms && r.vaultDoor && r.dialogs.length === 0 && r.glow === 1 && r.near;
   const held = r => table(r.sat) && r.sat.seated && r.sat.hud && r.sat.chair >= 0 && table(r.later) && r.later.seated && r.later.hud && table(r.stood) && !r.stood.seated && !r.stood.hud && r.walked > 0.3;
   const cold = r => r.scene === "poker" && r.salon === 1 && !r.seated && !r.rooms;
   try {
@@ -39367,7 +39378,35 @@ const coldStorageSeat = { name: "cold storage held seat", why: "regression: a ho
     const riseHeld = await restore();
     record("cold storage held seat: with no seat the Ooga goes on rising in the tube, and a seat given back mid-rise takes it to its chair on the gaming floor, seen and standing free again after",
       cold(rise) && rise.rise > 0 && held(riseHeld), JSON.stringify({ rise, riseHeld }));
-  } finally { await b.evaluate(`(() => { const T = window.__seat; BL.net.state.me = T.was.me; BL.net.state.games = T.was.games; BL.gameNet.open = T.was.open; window.fetch = T.was.fetch; })()`); }
+    const lock = await b.evaluate(`__seat.land().then(() => { __seat.coin(); const opened = BL.scenes.poker.debug.poker.htlc.open(); __seat.seat(false); __ooga.advance(0.2, 1 / 30); return { opened, ...__seat.read() }; })`);
+    const lockHeld = await restore();
+    record("cold storage held seat: with no seat the open padlock stays, and a seat given back closes it and takes the Ooga to its chair",
+      lock.opened && cold(lock) && lock.dialogs.join() === "htlc-lock" && held(lockHeld), JSON.stringify({ lock, lockHeld }));
+    // The coin paid, a third of a second into its bolt: no seat leaves it running, a seat ends it for good.
+    const pay = `(async () => { await __seat.land(); __seat.coin(); const H = BL.scenes.poker.debug.poker.htlc; H.open(); if (!H.solved) await H.submit("genesis"); const paid = H.pay(); __seat.seat(false); __ooga.advance(0.35, 1 / 60); return { paid, ...__seat.read() }; })()`;
+    const bolt = await b.evaluate(pay);
+    const boltHeld = await restore();
+    record("cold storage held seat: with no seat the bolt runs on, and a seat given back ends it, no card and no Factory after, and takes the Ooga to its chair",
+      bolt.paid && cold(bolt) && bolt.glow > 1 && bolt.dialogs.length === 0 && held(boltHeld), JSON.stringify({ bolt, boltHeld }));
+    // The Factory's switch already accepted: the seat does not take it back; abandoned by the director, the Ooga stays in its chair.
+    const going = `for (let i = 0; i < 400 && !B.transitioning; i++) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); } const going = B.transitioning; __seat.seat(true);`;
+    const settle = `const t0 = performance.now(); while ((B.transitioning || B.scene === "poker" && !BL.scenes.poker.debug) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30);`;
+    await b.evaluate(pay);
+    const abandoned = await b.evaluate(`(async () => { const B = __ooga, F = BL.scenes.factory, steps = F.buildSteps; F.buildSteps = function* () { const until = performance.now() + 300; while (performance.now() < until) yield; throw new Error("held back"); };
+      try { ${going} ${settle} return { going, ...__seat.read() }; } finally { if (steps) F.buildSteps = steps; else delete F.buildSteps; } })()`);
+    await b.evaluate(pay);
+    const gone = await b.evaluate(`(async () => { const B = __ooga; ${going} ${settle} return { going, scene: B.scene, ooga: BL.scenes.factory.debug?.pilot.player?.traits.name || null }; })()`);
+    record("cold storage held seat: a seat given back once the Factory's switch is under way lets it carry the same Ooga there, and one the director abandons leaves the Ooga in its chair with no card",
+      abandoned.going && table(abandoned) && abandoned.seated && abandoned.hud && gone.going && gone.scene === "factory" && gone.ooga === "portlandhodl", JSON.stringify({ abandoned, gone }));
+    // Mid-bolt the Ooga stops being the visitor's, so the account handler lets go of it and asks for ₿IFRÖST, which the director abandons.
+    await b.evaluate(pay);
+    const lost = await b.evaluate(`(async () => { const B = __ooga, F = BL.scenes.bifrost, steps = F.buildSteps, N = BL.net.state; F.buildSteps = function* () { const until = performance.now() + 300; while (performance.now() < until) yield; throw new Error("held back"); };
+      let error = null, going = false;
+      try { N.released = { name: "portlandhodl", reason: "" }; for (const fn of __seat.accounts.slice()) fn(N); going = B.transitioning; ${settle} B.advance(2, 1 / 60); } catch (e) { error = e.message; } finally { if (steps) F.buildSteps = steps; else delete F.buildSteps; N.released = null; }
+      return { error, going, player: !!BL.scenes.poker.debug?.pilot.player, ...__seat.read() }; })()`);
+    record("cold storage held seat: an Ooga taken from the visitor mid-bolt, its way out abandoned, ends the bolt in Cold Storage with nothing thrown and no card",
+      lost.error === null && lost.going && !lost.player && cold(lost) && lost.glow === 1 && lost.dialogs.length === 0, JSON.stringify(lost));
+  } finally { await b.evaluate(`(() => { const T = window.__seat; BL.net.subscribe = T.was.subscribe; BL.net.state.me = T.was.me; BL.net.state.games = T.was.games; BL.gameNet.open = T.was.open; window.fetch = T.was.fetch; })()`); }
 } };
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
@@ -39425,6 +39464,77 @@ scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandho
   record("poker Canvas: the fully revealed chapel stays within its texture draw budget",
     result.open && result.peak>0 && result.peak<50000,JSON.stringify(result));
 } }] });
+// Cold Storage's frozen coin, shared by the salons' exit check and the phone's: the room unlocked and entered by its
+// place, then the driven Ooga stood at (`x`, `z`) from the room's middle, within reach of the coin in its alcove.
+const coldStorageAt = (x, z, enter = true) => `(async () => { const B = __ooga; if (!B.game.coldStorageOpen()) B.game.recordDen("pass"); ${enter ? 'B.go("poker", "cold-storage");' : ""} const t0 = performance.now();
+    while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
+    const D = BL.scenes.poker.debug, r = BL.pokerSalons.ROOMS[1];
+    D.pilot.navigate({ position: { x: r.x + ${x}, y: r.y, z: r.z + ${z} }, yaw: 0, pitch: 0.17, dist: 3 }); B.advance(0.2, 1 / 30);
+    return { scene: B.scene, salon: D.poker.salon, ooga: D.pilot.player?.traits.name || null, solved: D.poker.htlc.solved }; })()`;
+const coldStorageDialogs = `(() => { const l = document.getElementById("htlc-lock"), c = document.getElementById("htlc-pay"), w = l.querySelector("[data-htlc=wrong]");
+    return { lock: l.open, pay: c.open, wrong: w.hidden ? null : w.textContent, tablet: c.querySelector("[data-sign]").getAttribute("aria-label"), note: c.querySelector("#htlc-pay-note").textContent,
+      button: c.querySelector("[data-htlc=pay]").textContent, solved: BL.scenes.poker.debug.poker.htlc.solved, ice: BL.scenes.poker.debug.poker.salons.frozen.coinIce.visible }; })()`;
+const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the frozen coin opens only for the right preimage, the payment is pretend and sends nothing, and the same Ooga arrives on the Lightning Factory floor", run: async b => {
+  // Opened from clear floor between the coin's chair and the room's front, room to walk every way.
+  const at = await b.evaluate(coldStorageAt(3.6, 2.2));
+  const key = (k, code, vk, down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: k.length === 1 ? k : undefined } : { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
+  const press = async (k, code, vk) => { await key(k, code, vk, true); await key(k, code, vk, false); };
+  const centre = sel => b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const until = async (cond) => { for (let i = 0; i < 40; i++) { if (await b.evaluate(cond)) return true; await b.sleep(50); } return false; };
+  const unlock = async text => {
+    await b.evaluate(`(() => { const n = document.querySelector("#htlc-lock [data-htlc=input]"); n.focus(); n.select(); })()`);
+    await b.send("Input.insertText", { text });
+    const u = await centre('#htlc-lock button[type=submit]'); await b.click(u.x, u.y);
+  };
+  // Every request from opening the padlock to standing in the Factory; the page's own files (file:) are not the network.
+  const sent = [];
+  b.on("Network.requestWillBeSent", e => { if (!e.request.url.startsWith("data:")) sent.push(e.request.url.slice(0, 120)); });
+  b.on("Network.webSocketCreated", e => sent.push(e.url.slice(0, 120)));
+  await b.send("Network.enable");
+  let wrong, right, closed, moves, again, arrived;
+  try {
+    await press(" ", "Space", 32);
+    await until(`document.getElementById("htlc-lock").open`);
+    await unlock("satoshi");
+    await until(`!document.querySelector("#htlc-lock [data-htlc=wrong]").hidden`);
+    wrong = await b.evaluate(coldStorageDialogs);
+    await unlock("  genesis ");
+    await until(`document.getElementById("htlc-pay").open`);
+    right = await b.evaluate(coldStorageDialogs);
+    await press("Escape", "Escape", 27); await b.sleep(100);
+    closed = await b.evaluate(coldStorageDialogs);
+    // Each key held down the real key path, the move read along the camera's own forward and right.
+    moves = {};
+    for (const [k, er, ef] of [["w", 0, 1], ["s", 0, -1], ["a", -1, 0], ["d", 1, 0]]) {
+      await b.evaluate(`(() => { const D = BL.scenes.poker.debug, c = D.camera, p = D.pilot.player.root.position, vx = c.target.x - c.position.x, vz = c.target.z - c.position.z, l = Math.hypot(vx, vz); window.__walk = { fx: vx / l, fz: vz / l, x0: p.x, z0: p.z }; })()`);
+      await key(k, "Key" + k.toUpperCase(), k.toUpperCase().charCodeAt(0), true);
+      await b.evaluate(`__ooga.advance(0.2, 1 / 60)`);
+      await key(k, "Key" + k.toUpperCase(), k.toUpperCase().charCodeAt(0), false);
+      const r = await b.evaluate(`(() => { __ooga.advance(0.1, 1 / 60); const q = window.__walk, p = BL.scenes.poker.debug.pilot.player.root.position, dx = p.x - q.x0, dz = p.z - q.z0; return { right: dx * -q.fz + dz * q.fx, fwd: dx * q.fx + dz * q.fz }; })()`);
+      const along = r.right * er + r.fwd * ef;
+      moves[k] = { ok: along > 0.5 && along > 0.8 * Math.hypot(r.right, r.fwd), right: +r.right.toFixed(2), fwd: +r.fwd.toFixed(2) };
+    }
+    await b.evaluate(coldStorageAt(4.6, 1, false));
+    await press(" ", "Space", 32);
+    await until(`document.getElementById("htlc-pay").open`);
+    again = await b.evaluate(coldStorageDialogs);
+    const p = await centre("#htlc-pay [data-htlc=pay]"); await b.click(p.x, p.y);
+    arrived = await b.evaluate(`(async () => { const B = __ooga, t0 = performance.now(); while ((B.transitioning || B.scene !== "factory") && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(1, 1 / 60);
+      if (B.scene !== "factory") return { scene: B.scene };
+      const D = BL.scenes.factory.debug, F = BL.factoryModels, a = D.pilot.player, p = a.root.position, feet = p.y - a.baseY, q = D.conduit.at;
+      return { scene: B.scene, ooga: a.traits.name, conduit: D.conduit.arrived, bay: D.conduit.bay, fromConduit: +Math.hypot(p.x - q.x, p.z - q.z).toFixed(2), feet: +feet.toFixed(3),
+        floor: F.supportAt(p.x, p.z, feet), clear: F.clearAt(p.x, p.z, feet, a.bodyRadius), landed: a.hop === 0 && a.hopV === 0 }; })()`);
+  } finally { b.on("Network.requestWillBeSent", null); b.on("Network.webSocketCreated", null); await b.send("Network.disable"); }
+  const network = sent.filter(u => /^(https?|wss?):/.test(u));
+  record("cold storage lightning exit: a wrong preimage leaves the padlock shut and says so, and the right one, typed in any case, shatters the ice and shows the pretend card",
+    at.salon === 1 && wrong.lock && !wrong.pay && wrong.wrong === "Wrong preimage · look at Satoshi's plinth" && !wrong.solved && wrong.ice
+      && !right.lock && right.pay && right.solved && !right.ice && right.tablet === "PAY 1 SAT" && right.note === "Pretend payment · nothing is sent" && right.button === "Pay 1 pretend sat", JSON.stringify({ at, wrong, right }));
+  record("cold storage lightning exit: closing the card hands the Ooga back, and W A S D walk it their way on screen",
+    !closed.lock && !closed.pay && Object.values(moves).every(m => m.ok), JSON.stringify({ closed, moves }));
+  record("cold storage lightning exit: paying the pretend sat carries the same Ooga to the Lightning Factory, standing on clear floor at Channel C's conduit, with no network request on the way",
+    again.pay && !again.lock && arrived.scene === "factory" && arrived.ooga === at.ooga && !!at.ooga && arrived.conduit && arrived.fromConduit < 0.5
+      && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
+} };
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", steps: [{ name: "Bookcase opens on a readied lounge", why: "regression: the first frame after the bookcase opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
   const result = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, at = P.salons.targets[0].position, gl = document.getElementById("scene").getContext("webgl2");
@@ -39674,7 +39784,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
   await b.key(" ");
   const walking=await b.evaluate(`document.activeElement===document.getElementById("scene") && document.querySelector('[data-poker="focus"]').hidden`);
   record("poker floor: Action jumps past tables, and a chair offers its own table only on confirmation",floor.aisle && floor.offered && floor.jumped && floor.passed && floor.confirmed && walking,JSON.stringify({floor,walking}));
-} }] });
+} }, coldStorageExit] });
 scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace firepit", why: "playthrough: the terrace seats face circular firepits and return their visitor to clear floor", run: async b => {
   const booths=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,T=BL.pokerTerrace,terrace=D.poker.terrace,player=D.pilot.player,p=player.root.position;
@@ -40153,6 +40263,23 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   })()`);
   record("rule: the Emote button and its open menu are on screen, and the table still fits", em.ok, JSON.stringify(em));
   if (process.env.POKER_SHOTS) await b.screenshot(join(process.env.POKER_SHOTS, "poker-phone.png"));
+} }, { name: "cold storage popups on a phone", why: "rule: the frozen coin's padlock and pretend card fit a phone screen, every control on screen and uncovered, with no sideways scroll", run: async b => {
+  // A seat held from the table steps before beats Cold Storage's place: stand up first, the seat freed once its hand ends.
+  const stood = await b.evaluate(`(async () => { const P = BL.scenes.poker.debug.poker, held = () => P.session.tables.some(t => t.snapshot().seats.some(s => s?.id === "local-player"));
+    if (held()) P.action("stand"); for (let i = 0; i < 1800 && held(); i++) { __ooga.advance(1 / 30, 1 / 30); if (i % 60 === 59) await new Promise(r => setTimeout(r, 0)); } return !held(); })()`);
+  const at = await b.evaluate(coldStorageAt(3.6, 2.2));
+  // A popup and its controls inside the screen, each control's middle its own topmost element, and nothing wider than the popup.
+  const fit = sel => `(() => { const d = document.querySelector("${sel}"), inside = r => r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+    const uncovered = n => { const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === n || n.contains(hit)); };
+    const controls = [...d.querySelectorAll("input, button, .htlc-hash, [data-sign]")].filter(n => n.getClientRects().length);
+    return { open: d.open, box: inside(d.getBoundingClientRect()), controls: controls.length, ok: controls.every(n => inside(n.getBoundingClientRect()) && uncovered(n)), wide: d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth }; })()`;
+  const frames = "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));";
+  const lock = await b.evaluate(`(async () => { const opened = BL.scenes.poker.debug.poker.htlc.open(); ${frames} return { opened, ...${fit("#htlc-lock")} }; })()`);
+  const card = await b.evaluate(`(async () => { const right = await BL.scenes.poker.debug.poker.htlc.submit("genesis"); ${frames} return { right, ...${fit("#htlc-pay")} }; })()`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  record("cold storage popups: the padlock and the pretend card each fit a 390×844 phone, every control on screen and uncovered",
+    stood && at.salon === 1 && lock.opened && lock.open && lock.box && lock.controls >= 4 && lock.ok && lock.wide && card.right && card.open && card.box && card.controls >= 2 && card.ok && card.wide, JSON.stringify({ stood, at, lock, card }));
 } }] });
 // The Ember Den's table panel holds still through a hand (#960): at each screen size a whole practice hand is played at
 // table four, and every core part's box (the table and its felt, the dealer, the pot and its chips, the street, the
