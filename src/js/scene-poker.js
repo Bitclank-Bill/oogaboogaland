@@ -491,8 +491,7 @@
     if(!pilot.player || exterior || salons.heirlooms?.modal || carry.phase!==IDLE || scripted() || liftRide)return null;
     if(salon!==0){
       if(avatar.camp.seat?.kind==="booth")return "STAND UP!";
-      // The touch act button sits in the chair faced (Space stays the jump: Y sits from a keyboard).
-      if(salon<0 && coarsePointer.matches && facedChair()>=0){actTitle="Poker chair";return "SIT";}
+      // The chair faced is sat in from its prompt's Sit down (Y from a keyboard), never the act button.
       if(nearbyBoothSeat()){actTitle="Terrace booth";return "SIT";}
       const i=roofLevel()?5:2;
       if(!seated && !panel.focused && seatTable<0 && doorAvailable(i) && doorDistance(i,avatar.root.position)<=2.9){
