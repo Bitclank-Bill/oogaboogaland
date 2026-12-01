@@ -427,6 +427,26 @@
     for (let s = 0; s < SEAT_COUNT; s++) sit(s);
     return added;
   };
+  // The opponent addBots seated last at table `t`: its seats walked in the reverse of addBots' order (the free seats
+  // past the pattern from the top, then the pattern's own from its end), so "−" takes back what "+" added. Between hands
+  // only, with the rules' own `leave`: true when one stood.
+  const removeBot = (table, t) => {
+    if (table.playing) return false;
+    const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length];
+    const take = s => { const p = seats[s]; if (!p || !p.bot) return false; table.leave(p.id); return true; };
+    for (let s = SEAT_COUNT - 1; s >= 0; s--) if (!list.includes(s) && take(s)) return true;
+    for (let k = list.length - 1; k >= 0; k--) if (take(list[k])) return true;
+    return false;
+  };
+  // The bot counter's state, for the table panel's and the seated tab's "Computer opponents − N +", from a table's
+  // seats and whether a hand is under way: the count, whether each end may be pressed and why not.
+  const BETWEEN = "Change bots between hands", MOST = NPC_MAX + " is the most \u00b7 " + (SEAT_COUNT - NPC_MAX) + " seats stay open for players";
+  const botCounter = (seats, playing) => {
+    const count = botsAt(seats), full = seats.every(Boolean);
+    const addWhy = playing ? BETWEEN : count >= NPC_MAX ? MOST : full ? "No open seat" : "";
+    const removeWhy = playing ? BETWEEN : count === 0 ? "No bots at this table" : "";
+    return { count, add: !addWhy, remove: !removeWhy, addWhy, removeWhy, note: playing ? BETWEEN : count >= NPC_MAX ? MOST : full ? addWhy : "" };
+  };
   // Every busted computer opponent refilled, between hands. A table too near pokerRules.TABLE_MAX for a full refill makes
   // the room itself (`makeRoom` there): its richest computer opponent cashes out, or the visitor racks chips.
   const refillBots = table => { for (const p of table.snapshot().seats) if (p && p.bot && p.stack === 0) table.refill(p.id); };
@@ -443,7 +463,7 @@
   };
 
   BL.pokerCarry = Object.freeze({
-    NPC_MAX, NPC_COUNTS, npcSeats, botId, preseat, addBots, refillBots, isBot, mustWait, freeSeat,
+    NPC_MAX, NPC_COUNTS, npcSeats, botId, preseat, addBots, removeBot, botCounter, refillBots, isBot, mustWait, freeSeat,
     LIFT_TIME, GRIP_AT, HOIST_FROM, WIND_TIME, RELEASE_TIME, RELEASE_AT, LEG_SHARE, HANDS, LIE_DEPTH, MIDDLE,
     STAND_ARMS, SIT_ARMS, SIT_LEGS, HOLD_HEAD, CARRIED_ARMS, CARRIED_LEGS, CARRIED_HEAD, CARRY_SPEED, CARRY_SPEED_SHARE, BOB,
     FIXED, MAX_SUBSTEPS, GRAVITY, SPEED_MIN, SPEED_MAX, MAX_THROW, REMOVE_DIST, TUMBLE, BODY_CLEAR,
