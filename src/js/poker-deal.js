@@ -175,11 +175,11 @@
 
   // ---- the deck's one geometry ------------------------------------------------------------------------------------
   // A block a card's size round its rounded outline, from y 0 to 1 (a node scales it to its height), its sides banded
-  // like the edges of a stack and its top a card back's navy within a pale border, the border cut round the navy so no
-  // two faces lie on each other. Built at room size, so a deck node scales only its height.
+  // like the edges of a stack, open on top: each stack wears a real card back there (`stack` in `create`), the one every
+  // dealt card shows, at a dealt card's size. Built at room size, so a deck node scales only its height.
   const deckGeometry = M.cached(() => {
     const g = M.geometry(), W = CARD_W / 2, L = CARD_L / 2, R = 0.034 * K, ring = [];
-    const rgb = BL.math.hexToRgb, PAPER = rgb("#fffdf6"), EDGE = rgb("#ddd4c2"), NAVY = rgb("#294e68"), RIM = rgb("#e9d9ac");
+    const rgb = BL.math.hexToRgb, PAPER = rgb("#fffdf6"), EDGE = rgb("#ddd4c2");
     for (let c = 0; c < 4; c++) {
       const cx = c === 0 || c === 3 ? W - R : -(W - R), cz = c < 2 ? L - R : -(L - R);
       for (let s = 0; s <= 4; s++) { const a = c * Math.PI / 2 + s * Math.PI / 8; ring.push([cx + Math.cos(a) * R, cz + Math.sin(a) * R]); }
@@ -193,17 +193,6 @@
     for (let b = 0; b + 1 < bands.length; b++) for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, c = b % 2 ? EDGE : PAPER;
       M.face(g, [at(ring[i], bands[b]), at(ring[i], bands[b + 1]), at(ring[j], bands[b + 1]), at(ring[j], bands[b])], c);
-    }
-    // The navy inside a border BORDER wide, and the border as four pieces between it and the outline, each running from
-    // one corner arc's middle to the next's.
-    const B = 0.03 * K * 4, inner = [[W - B, L - B], [-(W - B), L - B], [-(W - B), -(L - B)], [W - B, -(L - B)]];
-    up(inner, 1, NAVY);
-    for (let c = 0; c < 4; c++) {
-      const d = (c + 1) % 4, pts = [inner[c]];
-      for (let s = 2; s <= 4; s++) pts.push(ring[c * 5 + s]);
-      for (let s = 0; s <= 2; s++) pts.push(ring[d * 5 + s]);
-      pts.push(inner[d]);
-      up(pts, 1, RIM);
     }
     // Outline faces would cost thousands of targets for nothing: the deck is never pickable or outlined.
     return g;
@@ -286,7 +275,13 @@
     // The pool: each card's geometry while it flies (`face`: its face's, or -1 for a back), and its state.
     const nodes = new Array(POOL), FREE = 0, FLYING = 1, RESTING = 2;
     for (let n = 0; n < POOL; n++) { const c = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } }); c.visible = false; nodes[n] = c; S.addChild(root, c); }
-    const deckGeo = deckGeometry(), stack = () => { const n = S.createNode({ geometry: deckGeo }); n.visible = false; S.addChild(root, n); return n; };
+    // A stack: its banded body scaled to its height (`tall`) and a card back on top, as large as a dealt card and as thick
+    // for the table's rise, so the deck in hand reads as the cards it deals.
+    const deckGeo = deckGeometry(), stack = () => {
+      const n = S.createNode(), body = S.createNode({ geometry: deckGeo }), top = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } });
+      n.body = body; n.top = top; n.visible = false; S.addChild(n, body, top); S.addChild(root, n); return n;
+    };
+    const tall = (node, h) => { node.body.scale.y = h; node.top.position.y = h + HALF * F[RISE]; };
     const deck = stack(), halfA = stack(), halfB = stack();
     // Per pool card: state, its flight (from x y z yaw flip, to x y z yaw flip, arc, time, duration), what it lands as
     // (L_* and an argument), its card (-1 unknown), and for a resting pile card its spot.
@@ -395,7 +390,7 @@
     const showDeck = () => {
       deck.visible = deckN > 0 && F[SHUFT] < 0;
       deck.position.x = DECK.x; deck.position.y = DECK.y; deck.position.z = DECK.z; deck.rotation.y = DECK_YAW; deck.rotation.z = 0;
-      deck.scale.y = Math.max(deckN, 1) * PER;
+      tall(deck, Math.max(deckN, 1) * PER);
     };
     // A card coming to rest on the burn pile: on Canvas 2D sorted as one stack with the pile's first card, after every
     // card lower in the pile.
@@ -672,7 +667,7 @@
       for (let k = 0; k < 3; k++) {
         const node = stacks[k], q = a + k * 6, r = b + k * 6, n = T[q + 5];
         node.visible = n > 0; node.position.x = T[q] + (T[r] - T[q]) * w; node.position.y = T[q + 1] + (T[r + 1] - T[q + 1]) * w; node.position.z = T[q + 2] + (T[r + 2] - T[q + 2]) * w;
-        node.rotation.y = T[q + 3] + (T[r + 3] - T[q + 3]) * w; node.rotation.z = T[q + 4] + (T[r + 4] - T[q + 4]) * w; node.scale.y = (n > 0 ? n : 1) * PER;
+        node.rotation.y = T[q + 3] + (T[r + 3] - T[q + 3]) * w; node.rotation.z = T[q + 4] + (T[r + 4] - T[q + 4]) * w; tall(node, (n > 0 ? n : 1) * PER);
       }
       for (let k = 0; k < 6; k++) want[k] = T[a + 18 + k] + (T[b + 18 + k] - T[a + 18 + k]) * w;
     };
@@ -744,7 +739,7 @@
         if (fd[n] === 0) { const dx = to[o] - from[o], dz = to[o + 2] - from[o + 2]; fd[n] = FLY + FLY_M * Math.sqrt(dx * dx + dz * dz); }
         glide(n);
       }
-      if (F[SHUFT] < 0) deck.scale.y = (deckN > 1 ? deckN : 1) * PER;
+      if (F[SHUFT] < 0) tall(deck, (deckN > 1 ? deckN : 1) * PER);
       // The hands.
       const L = 0, R = 3;
       want[L] = GRIP.x; want[L + 1] = GRIP.y; want[L + 2] = GRIP.z;
@@ -816,6 +811,7 @@
     const rise = k => {
       F[RISE] = k;
       for (let n = 0; n < POOL; n++) nodes[n].scale.y = K * k;
+      deck.top.scale.y = halfA.top.scale.y = halfB.top.scale.y = K * k;
       for (let i = 0; i < pileN; i++) { const n = pile[i]; nodes[n].position.y = pileY(pileLvl[n]); }
     };
     // The hands start where they rest, the deck whole in the left.
