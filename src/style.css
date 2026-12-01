@@ -12507,7 +12507,7 @@ body[data-raid-mirror] #overlay {
 .poker-seated-between-cards { display: grid; gap: 8px; margin: 8px 0 12px; }
 .poker-seated-between-cards[hidden] { display: none; }
 .poker-seated-between-row { display: flex; justify-content: center; gap: 6px; }
-.poker-seated-between-row:first-child { gap: 18px; }
+.poker-seated-between-row:first-child { flex-wrap: wrap; gap: 8px 18px; }
 .poker-seated-between-pair { display: grid; gap: 3px; justify-items: center; }
 .poker-seated-between-pair > div { display: flex; gap: 6px; }
 .poker-seated-between-pair small { font-size: 10px; color: var(--pk-muted); overflow-wrap: anywhere; }

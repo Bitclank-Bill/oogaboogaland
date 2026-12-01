@@ -99,7 +99,7 @@
       };
       const top = document.createElement("div"); top.className = "poker-seated-between-row"; betweenCards.appendChild(top);
       // Each pair in the order it lies on the felt (the second on the left), as the visitor's own inset shows theirs.
-      // A split names each pair's player under it.
+      // More than one winner names each pair's player under it, and their hand where the winners' hands differ.
       holes.forEach((h, k) => {
         const pair = document.createElement("div"); pair.className = "poker-seated-between-pair"; top.appendChild(pair);
         const cards = document.createElement("div"); pair.appendChild(cards); card(h[1], cards); card(h[0], cards);
@@ -109,20 +109,23 @@
       for (const c of board) card(c, bottom);
       betweenCards.setAttribute("aria-label", "Winning hand" + (holes.length > 1 ? "s" : "") + ": " + names.join(", "));
     };
-    // The result's two lines: the winner (the visitor as "You") and the pot, or a split's winners; and the winning
-    // hand's name and its cards where the hands were shown.
+    // The result's two lines: the winner (the visitor as "You") and the pot, or every winner (a split where they share
+    // every pot, else each won its own, as side pots do); and the winning hand's name, shared, or each under its own
+    // winner's cards where the winners' hands differ, with the cards, where the hands were shown.
     const resultLines = (s, seat) => {
       const r = s.result, won = [];
       for (let j = 0; j < r.awards.length; j++) if (r.awards[j] && r.pots.some(pot => !pot.refund && pot.winners.includes(j))) won.push(j);
       won.sort((a, b) => r.awards[b] - r.awards[a]);
       const name = j => j === seat ? "You" : r.names[j] || "Seat " + (j + 1);
       let total = 0; for (const j of won) total += r.awards[j];
+      const shared = r.pots.every(pot => pot.refund || won.every(j => pot.winners.includes(j)));
       titleText = !won.length ? "Hand complete" : won.length === 1 ? name(won[0]) + (won[0] === seat ? " win " : " wins ") + chips(total)
-        : won.slice(0, -1).map(name).join(", ") + " and " + name(won[won.length - 1]) + " split " + chips(total);
+        : won.slice(0, -1).map(name).join(", ") + " and " + name(won[won.length - 1]) + (shared ? " split " : " win ") + chips(total);
       const showsAll = won.length > 0 && r.revealed && won.every(j => s.seats[j] && s.seats[j].cards.length === 2 && s.seats[j].cards.every(Number.isInteger));
       const full = showsAll && s.board.length === 5 && s.board.every(Number.isInteger);
-      subText = showsAll ? BL.pokerRules.evaluate(s.seats[won[0]].cards.concat(s.board)).name : "";
-      if (full) showCards(won.map(j => s.seats[j].cards), s.board, won.map(name)); else showCards(null, null, null);
+      const hands = showsAll ? won.map(j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name) : null, same = !!hands && hands.every(h => h === hands[0]);
+      subText = same ? hands[0] : "";
+      if (full) showCards(won.map(j => s.seats[j].cards), s.board, won.map((j, k) => same ? name(j) : name(j) + " · " + hands[k])); else showCards(null, null, null);
     };
     let waiting = false, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0;
     // Quick bet sizes as street totals, as the 2D panel's (pot sizing includes the call first).
@@ -336,8 +339,10 @@
       broke = !!me && me.stack === 0 && (!!s.result || s.phase === "waiting");
       plan.hidden = !(planning || state === "sittingOut" || broke);
       if (!plan.hidden) {
-        write(planNote, "plan", broke ? "Out of chips: your refill is free" : state === "sittingOut" ? "Sitting out: you are not dealt in" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you");
+        write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: your refill is free" : state === "sittingOut" ? "Sitting out: you are not dealt in" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you");
         postB.hidden = waitB.hidden = !planning || broke; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
+        // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
+        if (broke) write(refillB, "refill", me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }
       sitB.setAttribute("aria-pressed", String(state === "sittingOut")); sitB.hidden = !!opts.live || !me;
