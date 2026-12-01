@@ -290,7 +290,9 @@
       // A seat with nothing on the felt sits with nothing on it (its rack, if any, racked), which needs no room either:
       // the visitor out of chips as they were, with practice's free refill to come.
       from.seats.forEach((p, k) => { if (p && (felt(p) > 0 || k === mine || p.rack > 0)) seat(p, k, felt(p), p.rack || 0); });
-      session.tables[at] = t; session.autoDeal[at] = true; session.bustStop[at] = 0; nextHand[at] = 5;
+      // (a fresh table counts its hands from 1, so the live table's last finished hand is forgotten: `syncTable`'s result
+      // handling would otherwise pass over the practice hand of that number)
+      session.tables[at] = t; session.autoDeal[at] = true; session.bustStop[at] = 0; nextHand[at] = 5; completed[at] = 0;
       selected = seatTable = at; snapshots.fill(null); refresh(true); sit(mine); setView(true);
     } else { snapshots.fill(null); refresh(true); setView(false); }
     if (scene.debug) scene.debug.poker.session = session;
@@ -2216,7 +2218,7 @@
     gameCtx.crowd = crowd;
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.root, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));
     scene.root = root; scene.camera = camera; scene.input = input;
-    scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { session, room, salons, terrace, accountChanged, get salon() { return salon; }, get tubeRise() { return tubeRise; },
+    scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { session, room, salons, terrace, accountChanged, get completed() { return completed; }, get salon() { return salon; }, get tubeRise() { return tubeRise; },
       // The frozen coin's controls, the same paths as Action, Unlock and Pay: `open()` within reach, `submit(text)` a promise.
       htlc: { open: openHtlc, submit: submitHtlc, pay: payHtlc, get solved() { return !!world?.htlc?.solved; } }, action, select, snapshots, renderOpts, crowd, audio, cosmos, games: room.games, react: onReaction, get selected() { return selected; }, get carry() { return carry; }, get flyer() { return flyer; }, get walker() { return walker; }, get returns() { return returns; }, get reticle() { return reticle; }, get musicPlaque() { return musicPlaque; }, openCredits, npcAt,
       // A hosted table's rules dialog as its host sees it (`setup` as the server sends it), for a look without a live table.
