@@ -329,6 +329,7 @@
   const quitColdStorage = () => {
     if (salon !== 1) return;
     tubeRise = 0; tubeFx = false;
+    htlcHud.hold(); factoryReady.reset(); bolt = -1; salons.frozen.coin.glow = 1;
     arrive(4);
   };
   const tubeHold = drop => {
@@ -402,6 +403,8 @@
     const k = Math.min(1, bolt / BOLT_TIME);
     f.coin.glow = 1 + 2.4 * k * k; f.bolts.visible = true; f.bolts.glow = calm ? 1.4 : 1 + k + 5 * BL.blaze.flare(bolt, 0.6);
     if (leaving) return;
+    // The Ooga was taken from the visitor mid-bolt (`accountChanged`) and its way out fell through: nobody to carry.
+    if (!pilot.player) { bolt = -1; f.coin.glow = 1; return; }
     factoryReady.step(G.hurry);
     if (factoryReady.failed || bolt > G.wait) boltFailed();
     else if (bolt >= BOLT_TIME && factoryReady.ready) {
@@ -2545,7 +2548,7 @@
   const stay = () => {
     const was = departing;
     departing = null; leaving = false;
-    if (was === "bolt") { world.pilot = null; bolt = -1; salons.frozen.coin.glow = 1; htlcHud.openPay(); }
+    if (was === "bolt") { world.pilot = null; if (salon === 1) { bolt = -1; salons.frozen.coin.glow = 1; htlcHud.openPay(); } }
     else if (was === "floor") exitHeld = true;
   };
   const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };

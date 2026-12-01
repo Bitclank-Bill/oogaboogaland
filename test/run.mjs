@@ -39342,20 +39342,22 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the emp
 // A hosted seat given back after the Ooga stands in Cold Storage: the page signed in, the poker table's link faked (the
 // one thing no page here can reach), so `seat(on)` is the server's own state message saying who sits where, sent
 // whenever the check likes. `land` goes in by the tube's place and stops on its first frame with the table's link up.
-const coldStorageSeat = { name: "cold storage held seat", why: "regression: a hosted seat given back while the visitor was in Cold Storage sat the Ooga at a table with the gaming floor hidden", run: async b => {
-  await b.evaluate(`(() => { const N = BL.net.state, G = BL.gameNet, T = window.__seat = { link: null, hooks: null, table: 0, was: { me: N.me, games: N.games, open: G.open, fetch: window.fetch } };
+const coldStorageSeat = { name: "cold storage held seat", why: "regression: a hosted seat given back while the visitor was in Cold Storage sat the Ooga at a table with the gaming floor hidden and the coin's dialog or bolt still running", run: async b => {
+  await b.evaluate(`(() => { const N = BL.net.state, G = BL.gameNet, T = window.__seat = { link: null, hooks: null, table: 0, accounts: [], was: { me: N.me, games: N.games, open: G.open, fetch: window.fetch, subscribe: BL.net.subscribe } };
+    BL.net.subscribe = fn => { T.accounts.push(fn); return T.was.subscribe(fn); };
     if (!__ooga.game.coldStorageOpen()) __ooga.game.recordDen("pass");
     window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : T.was.fetch.call(window, url, opts);
     G.open = (kind, venue, hooks) => kind !== "poker" ? T.was.open(kind, venue, hooks) : (T.hooks = hooks, T.table = Number(venue.slice(6)) - 1, T.link = { id: 7, state: "live", send: () => true, close() {} });
     N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
     T.seat = on => { const t = BL.pokerRules.create(); if (on) t.join("u7", "portlandhodl", false, 3); T.hooks.state({ s: { v: 1, table: T.table, game: t.snapshot("u7"), you: { seat: on ? 3 : -1, standing: false }, clock: null } }); };
-    T.land = async () => { const B = __ooga; T.hooks = null; B.go("poker", "cold-storage"); const t0 = performance.now();
+    T.land = async () => { const B = __ooga; T.hooks = null; T.accounts.length = 0; B.go("poker", "cold-storage"); const t0 = performance.now();
       while ((B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !T.hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
       T.seat(false); };
+    T.coin = () => { const B = __ooga, D = BL.scenes.poker.debug, r = BL.pokerSalons.ROOMS[1]; B.advance(1, 1 / 30); D.pilot.navigate({ position: { x: r.x + 3.6, y: r.y, z: r.z + 2.2 }, yaw: 0, pitch: 0.17, dist: 3 }); B.advance(0.2, 1 / 30); };
     T.read = () => { const B = __ooga; if (B.scene !== "poker") return { scene: B.scene };
-      const D = BL.scenes.poker.debug, P = D.poker, a = D.pilot.player || D.cavemen.get("portlandhodl"), p = a.root.position, t = BL.pokerModels.TABLES[T.table];
+      const D = BL.scenes.poker.debug, P = D.poker, a = D.pilot.player || D.cavemen.get("portlandhodl"), p = a.root.position, t = BL.pokerModels.TABLES[T.table], dialogs = ["htlc-lock", "htlc-pay"].filter(id => document.getElementById(id)?.open);
       return { scene: B.scene, salon: P.salon, rise: +P.tubeRise.toFixed(2), rooms: [P.room.root, P.terrace.root, P.cosmos.root].every(n => n.visible), vaultDoor: P.salons.targets[1].visible,
-        chair: P.seated.heroChair, hud: P.seated.ui.shown, seated: document.body.dataset.pokerSeated === "true", near: Math.hypot(p.x - t.x, p.z - t.z) < 6 }; }; })()`);
+        chair: P.seated.heroChair, hud: P.seated.ui.shown, seated: document.body.dataset.pokerSeated === "true", near: Math.hypot(p.x - t.x, p.z - t.z) < 6, dialogs, glow: +P.salons.frozen.coin.glow.toFixed(2) }; }; })()`);
   const key = down => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87, text: "w" } : { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
   const walk = async () => {
     if (await b.evaluate(`__ooga.scene !== "poker"`)) return 0;
@@ -39368,7 +39370,7 @@ const coldStorageSeat = { name: "cold storage held seat", why: "regression: a ho
     later: await b.evaluate(`(async () => { for (let i = 0; i < 90; i++) { __ooga.advance(1 / 30, 1 / 30); if (i % 10 === 0) await new Promise(r => setTimeout(r, 0)); } return __seat.read(); })()`),
     stood: await b.evaluate(`(() => { if (__ooga.scene !== "poker") return __seat.read(); __seat.seat(false); __ooga.advance(0.1, 1 / 60); return __seat.read(); })()`),
     walked: await walk() });
-  const table = r => r.scene === "poker" && r.salon === -1 && r.rise === 0 && r.rooms && r.vaultDoor && r.near;
+  const table = r => r.scene === "poker" && r.salon === -1 && r.rise === 0 && r.rooms && r.vaultDoor && r.dialogs.length === 0 && r.glow === 1 && r.near;
   const held = r => table(r.sat) && r.sat.seated && r.sat.hud && r.sat.chair >= 0 && table(r.later) && r.later.seated && r.later.hud && table(r.stood) && !r.stood.seated && !r.stood.hud && r.walked > 0.3;
   const cold = r => r.scene === "poker" && r.salon === 1 && !r.seated && !r.rooms;
   try {
@@ -39376,7 +39378,35 @@ const coldStorageSeat = { name: "cold storage held seat", why: "regression: a ho
     const riseHeld = await restore();
     record("cold storage held seat: with no seat the Ooga goes on rising in the tube, and a seat given back mid-rise takes it to its chair on the gaming floor, seen and standing free again after",
       cold(rise) && rise.rise > 0 && held(riseHeld), JSON.stringify({ rise, riseHeld }));
-  } finally { await b.evaluate(`(() => { const T = window.__seat; BL.net.state.me = T.was.me; BL.net.state.games = T.was.games; BL.gameNet.open = T.was.open; window.fetch = T.was.fetch; })()`); }
+    const lock = await b.evaluate(`__seat.land().then(() => { __seat.coin(); const opened = BL.scenes.poker.debug.poker.htlc.open(); __seat.seat(false); __ooga.advance(0.2, 1 / 30); return { opened, ...__seat.read() }; })`);
+    const lockHeld = await restore();
+    record("cold storage held seat: with no seat the open padlock stays, and a seat given back closes it and takes the Ooga to its chair",
+      lock.opened && cold(lock) && lock.dialogs.join() === "htlc-lock" && held(lockHeld), JSON.stringify({ lock, lockHeld }));
+    // The coin paid, a third of a second into its bolt: no seat leaves it running, a seat ends it for good.
+    const pay = `(async () => { await __seat.land(); __seat.coin(); const H = BL.scenes.poker.debug.poker.htlc; H.open(); if (!H.solved) await H.submit("genesis"); const paid = H.pay(); __seat.seat(false); __ooga.advance(0.35, 1 / 60); return { paid, ...__seat.read() }; })()`;
+    const bolt = await b.evaluate(pay);
+    const boltHeld = await restore();
+    record("cold storage held seat: with no seat the bolt runs on, and a seat given back ends it, no card and no Factory after, and takes the Ooga to its chair",
+      bolt.paid && cold(bolt) && bolt.glow > 1 && bolt.dialogs.length === 0 && held(boltHeld), JSON.stringify({ bolt, boltHeld }));
+    // The Factory's switch already accepted: the seat does not take it back; abandoned by the director, the Ooga stays in its chair.
+    const going = `for (let i = 0; i < 400 && !B.transitioning; i++) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); } const going = B.transitioning; __seat.seat(true);`;
+    const settle = `const t0 = performance.now(); while ((B.transitioning || B.scene === "poker" && !BL.scenes.poker.debug) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30);`;
+    await b.evaluate(pay);
+    const abandoned = await b.evaluate(`(async () => { const B = __ooga, F = BL.scenes.factory, steps = F.buildSteps; F.buildSteps = function* () { const until = performance.now() + 300; while (performance.now() < until) yield; throw new Error("held back"); };
+      try { ${going} ${settle} return { going, ...__seat.read() }; } finally { if (steps) F.buildSteps = steps; else delete F.buildSteps; } })()`);
+    await b.evaluate(pay);
+    const gone = await b.evaluate(`(async () => { const B = __ooga; ${going} ${settle} return { going, scene: B.scene, ooga: BL.scenes.factory.debug?.pilot.player?.traits.name || null }; })()`);
+    record("cold storage held seat: a seat given back once the Factory's switch is under way lets it carry the same Ooga there, and one the director abandons leaves the Ooga in its chair with no card",
+      abandoned.going && table(abandoned) && abandoned.seated && abandoned.hud && gone.going && gone.scene === "factory" && gone.ooga === "portlandhodl", JSON.stringify({ abandoned, gone }));
+    // Mid-bolt the Ooga stops being the visitor's, so the account handler lets go of it and asks for ₿IFRÖST, which the director abandons.
+    await b.evaluate(pay);
+    const lost = await b.evaluate(`(async () => { const B = __ooga, F = BL.scenes.bifrost, steps = F.buildSteps, N = BL.net.state; F.buildSteps = function* () { const until = performance.now() + 300; while (performance.now() < until) yield; throw new Error("held back"); };
+      let error = null, going = false;
+      try { N.released = { name: "portlandhodl", reason: "" }; for (const fn of __seat.accounts.slice()) fn(N); going = B.transitioning; ${settle} B.advance(2, 1 / 60); } catch (e) { error = e.message; } finally { if (steps) F.buildSteps = steps; else delete F.buildSteps; N.released = null; }
+      return { error, going, player: !!BL.scenes.poker.debug?.pilot.player, ...__seat.read() }; })()`);
+    record("cold storage held seat: an Ooga taken from the visitor mid-bolt, its way out abandoned, ends the bolt in Cold Storage with nothing thrown and no card",
+      lost.error === null && lost.going && !lost.player && cold(lost) && lost.glow === 1 && lost.dialogs.length === 0, JSON.stringify(lost));
+  } finally { await b.evaluate(`(() => { const T = window.__seat; BL.net.subscribe = T.was.subscribe; BL.net.state.me = T.was.me; BL.net.state.games = T.was.games; BL.gameNet.open = T.was.open; window.fetch = T.was.fetch; })()`); }
 } };
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
