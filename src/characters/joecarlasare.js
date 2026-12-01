@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const { makeVox, box, merge, voxelGeometry, cached, geometry, pushVert, face, lathe, moved, turnedX } = BL.models;
+  const { makeVox, box, merge, voxelGeometry, cached, geometry, pushVert, face, lathe, tube, moved, turnedX } = BL.models;
   const { hexToRgb } = BL.math;
   const HAT = ["#c8202a", "#b01b25", "#16161a", "#24171a", "#6e1219", "#5e0f15", "#1d1c1f", "#302d31", "#d8ac4a"].map(hexToRgb);
   const RED = 0, RED_DK = 1, BLACK = 2, BLACK_LT = 3, MAROON = 4, MAROON_DK = 5, FLEECE = 6, FLEECE_LT = 7;
@@ -54,7 +54,7 @@
     return geo;
   };
   const repaint = (geo, u, pick) => {
-    const V = geo.verts, kept = [], at = new Float64Array(12), P = [0, 0, 0], Q = [0, 0, 0], CELL = 0.15;
+    const V = geo.verts, kept = [], at = new Float64Array(12), P = [0, 0, 0], Q = [0, 0, 0], CELL = 0.15, ROW = 0.06;
     const point = (s, t, out) => {
       for (let c = 0; c < 3; c++) out[c] = (1 - s) * (1 - t) * at[c] + s * (1 - t) * at[3 + c] + s * t * at[6 + c] + (1 - s) * t * at[9 + c];
       return out;
@@ -71,42 +71,45 @@
       const front = nz > Math.abs(nx) * 0.8;
       if (pick(0, lo, front, f.color) === undefined && pick(0, hi, front, f.color) === undefined && pick(0, (lo + hi) / 2, front, f.color) === undefined) { kept.push(f); continue; }
       const along = Math.hypot(at[3] - at[0], at[4] - at[1], at[5] - at[2]), up = Math.hypot(at[9] - at[0], at[10] - at[1], at[11] - at[2]);
-      const ns = Math.max(1, Math.ceil(along / CELL)), nt = Math.max(1, Math.ceil(up / CELL)), cols = [];
+      const ns = Math.max(1, Math.ceil(along / CELL)), nt = Math.max(1, Math.ceil(up / ROW)), cols = [];
+      const colAt = (ss, tt) => { point(ss, tt, P); return pick(P[0], P[1], front, f.color) || f.color; };
+      const edge = (s0, s1, tt, left) => {
+        if (colAt(s0, tt) !== left || colAt(s1, tt) === left) return -1;
+        for (let n = 0; n < 14; n++) { const m = (s0 + s1) / 2; if (colAt(m, tt) === left) s0 = m; else s1 = m; }
+        return (s0 + s1) / 2;
+      };
       let changed = false;
-      for (let t = 0; t < nt; t++) for (let c = 0; c < ns; c++) {
-        point((c + 0.5) / ns, (t + 0.5) / nt, P);
-        const col = pick(P[0], P[1], front, f.color) || f.color;
-        if (col !== f.color) changed = true;
-        cols.push(col);
-      }
-      if (!changed) { kept.push(f); continue; }
+      const start = kept.length;
       for (let t = 0; t < nt; t++) {
-        let from = 0;
+        const t0 = t / nt, t1 = (t + 1) / nt, tm = (t0 + t1) / 2;
+        cols.length = 0;
+        for (let c = 0; c < ns; c++) cols.push(colAt((c + 0.5) / ns, tm));
+        let from = 0, b0 = 0, b1 = 0;
         for (let c = 1; c <= ns; c++) {
-          if (c < ns && cols[t * ns + c] === cols[t * ns + from]) continue;
-          const s0 = from / ns, s1 = c / ns, t0 = t / nt, t1 = (t + 1) / nt, idx = [];
-          for (const [ss, tt] of [[s0, t0], [s1, t0], [s1, t1], [s0, t1]]) { point(ss, tt, Q); idx.push(pushVert(geo, Q[0] * u, Q[1] * u, Q[2] * u)); }
-          kept.push({ i: idx, color: cols[t * ns + from], emissive: f.emissive });
-          from = c;
+          if (c < ns && cols[c] === cols[from]) continue;
+          let e0 = 1, e1 = 1;
+          if (c < ns) {
+            const lo = Math.max(0, (c - 2.5) / ns), hi = Math.min(1, (c + 1.5) / ns), mid = edge((c - 0.5) / ns, (c + 0.5) / ns, tm, cols[from]);
+            const at0 = edge(lo, hi, t0, cols[from]), at1 = edge(lo, hi, t1, cols[from]), m = mid < 0 ? c / ns : mid;
+            e0 = at0 < 0 ? m : at0; e1 = at1 < 0 ? m : at1;
+          }
+          if (cols[from] !== f.color) changed = true;
+          const idx = [];
+          for (const [ss, tt] of [[b0, t0], [e0, t0], [e1, t1], [b1, t1]]) { point(ss, tt, Q); idx.push(pushVert(geo, Q[0] * u, Q[1] * u, Q[2] * u)); }
+          kept.push({ i: idx, color: cols[from], emissive: f.emissive });
+          from = c; b0 = e0; b1 = e1;
         }
       }
+      if (!changed) { kept.length = start; kept.push(f); }
     }
     geo.faces = kept;
   };
   const PAN_Y = -4.35;
   const dish = (u) => lathe({ profile: [[0, -0.35], [1.4, -0.15], [1.7, 0.35], [1.55, 0.35], [1.25, 0], [0, -0.05]].map(([r, y]) => [r * u, y * u]), segments: 10, color: "#d4a63a" });
   const PAN_AT = [4.4, 12.4], PAN_HANG = 4.3, BEAM_Y = 12.6, TILT = 0.14;
-  const pan = (u) => {
-    const cord = hexToRgb("#7a5a1c"), parts = [];
-    for (const [dx, dz] of [[-1.3, 0], [0.65, 1.1], [0.65, -1.1]]) {
-      const g = geometry(), t = 0.07 * u;
-      const a = pushVert(g, -t, 0, 0), b = pushVert(g, t, 0, 0), c = pushVert(g, dx * u + t, -4.05 * u, dz * u), d = pushVert(g, dx * u - t, -4.05 * u, dz * u);
-      face(g, [a, b, c, d], cord);
-      face(g, [d, c, b, a], cord);
-      parts.push(g);
-    }
-    return merge(...parts);
-  };
+  const pan = (u) => merge(...[[-1.3, 0], [0.65, 1.1], [0.65, -1.1]].map(([dx, dz]) => tube({
+    path: (t) => ({ x: dx * u * t, y: -4.05 * u * t, z: dz * u * t }), radius: () => 0.07 * u, rings: 1, segments: 6, colorFn: () => "#7a5a1c"
+  })));
   const flapVoxels = (side) => {
     const v = makeVox(), out = side > 0 ? 0 : -1, inner = side > 0 ? -1 : 0;
     for (let y = -10; y <= 0; y++) for (let z = -6; z <= 3; z++) {
@@ -129,6 +132,7 @@
       plate(u, dark, -2.5 - P, -2.5, 0, 2, 3, 4),
       plate(u, dark, 2.5, 2.5 + P, 0, 2, 3, 4),
       plate(u, dark, -2.5, 2.5, -P, 0, 3, 4),
+      plate(u, dark, -2.5, 2.5, 2, 2 + P, 3, 4),
       plate(u, light, -3.5, 3.5, -P, 0, -0.5, 3),
       plate(u, light, -3.5, -2.5, 0, 2, 3, 3 + P),
       plate(u, light, 2.5, 3.5, 0, 2, 3, 3 + P),
