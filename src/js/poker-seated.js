@@ -32,7 +32,7 @@
     return s.phase === "showdown" && s.result && s.result.revealed && !p.folded ? p.cards : null;
   };
   // Countdown numbers drawn on the overlay, made once.
-  const DIGITS = Array.from({ length: 100 }, (_, i) => String(i));
+  const DIGITS = Array.from({ length: 100 }, (_, i) => String(i)), SECONDS = DIGITS.map(d => d + "s");
   const LABEL_Y = 1.05, MARK_TEXT = 0.16, BIG_BLIND = 10;
   // The board on the felt counts as pointed at BOARD_PAD (metres) outside its cards' edges.
   const BOARD_PAD = 0.06;
@@ -95,6 +95,9 @@
     document.addEventListener("sheetchange", roomRight); window.addEventListener("resize", roomRight);
     const findAll = sel => [...el.querySelectorAll(sel), ...(tab ? tab.querySelectorAll(sel) : [])];
     const by = name => find(`[data-seated="${name}"]`);
+    const clockEl = by("clock"), clockBar = by("clock-bar"), clockNum = by("clock-num"), handName = by("hand-name");
+    // The same clock, wide across the top of the betting buttons, on the visitor's own turn.
+    const wideEl = by("turn-clock"), wideBar = by("turn-clock-bar"), wideNum = by("turn-clock-num");
     const table = by("table"), street = by("street"), blinds = by("blinds"), turn = by("turn"), stack = by("stack"), pot = by("pot"), call = by("call");
     const hand = by("hand"), result = by("result"), actions = by("actions"), slider = by("slider"), amount = by("amount"), emotes = emoteRow || by("emotes");
     const foldB = find('[data-seated-act="fold"]'), callB = find('[data-seated-act="call"]'), raiseB = find('[data-seated-act="raise"]');
@@ -384,6 +387,11 @@
       const p = own >= 0 ? s.seats[own] : null, cards = p && p.inHand && p.cards.length === 2 && p.cards.every(Number.isInteger) ? p.cards : null;
       if (s.hand !== landedHand) { landedHand = s.hand; landedBits = 0; }
       const shown = p && p.inHand ? landedBits : 0;
+      // What they hold, under the cards once both are down: the made hand on the board as it lies, before the flop a pair
+      // or high card.
+      const board = s.board.length >= 3 && s.board.every(Number.isInteger) ? s.board : null;
+      const named = cards && shown === 3 ? (p.folded ? "Folded \u00b7 " : "") + (board ? BL.pokerRules.evaluate(cards.concat(board)).name : cards[0] % 13 === cards[1] % 13 ? "Pair" : "High card") : "";
+      write(handName, "handName", named);
       const key = !shown ? "" : (cards ? cards[0] + "," + cards[1] : "backs") + ":" + shown;
       if (key === handKey) return;
       handKey = key;
@@ -401,7 +409,7 @@
     const labelFonts = () => {
       if (nameFont) return;
       const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
-      nameFont = `bold 11px ${mono}`; infoFont = `10px ${mono}`; markFont = `bold 16px ${mono}`;
+      nameFont = `bold 11px ${mono}`; infoFont = `10px ${mono}`; markFont = `bold 26px ${mono}`;
       measure = document.createElement("canvas").getContext("2d");
     };
     // A change at the table: `s` is its snapshot as the visitor may see it, `seat` their own seat (-1 watching),
@@ -413,7 +421,8 @@
       write(table, "table", "Table " + (index + 1));
       write(street, "street", STREET[s.phase] || s.phase);
       const button = s.dealer >= 0 ? " · button seat " + (s.dealer + 1) : "";
-      write(blinds, "blinds", "Blinds 5 / 10" + button);
+      const b = s.blinds || [BL.pokerRules.SMALL, BL.pokerRules.BIG];
+      write(blinds, "blinds", "Blinds " + chips(b[0]) + " / " + chips(b[1]) + button);
       const acting = s.turn >= 0 ? s.seats[s.turn] : null;
       const alone = !opts.live && !!me && s.seats.every(p => !p || p === me);
       write(turn, "turn", mine ? "Your turn" : acting ? (acting.name || "Seat " + (s.turn + 1)) + " to act" : alone ? "Add a bot or wait for players" : s.result ? "" : "Waiting for the deal");
@@ -488,9 +497,25 @@
     // on screen (`quad`, null when they hold none or are off screen; copied, so the caller keeps its array), whether
     // they hold any (`held`; a peek under way lets go the moment they do not), and which have landed in front of them
     // (`landed`, bit k for card k), which turns the inset's cards up as they come down.
-    const frame = (on, x, y, z, seconds, bank, quad, held, landed) => {
+    // The turn clock over the visitor's own numbers: a bar draining over the turn (`fraction`, 1 to 0; the time bank's in
+    // blue once the action clock is out) and the seconds left, large and pulsing red on the visitor's own turn's last
+    // five; written only when its step, stage or number changes.
+    let clockStep = -2, clockStage = "", clockShown = -2;
+    const showClock = (seconds, bank, fraction) => {
+      const on = seconds >= 0, mine = on && !!snap && own >= 0 && snap.turn === own;
+      if (clockEl.hidden === on) clockEl.hidden = !on;
+      if (wideEl.hidden === mine) wideEl.hidden = !mine;
+      if (!on) { clockStep = -2; return; }
+      const step = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+      const stage = (bank ? "bank" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red") + (mine ? " mine" : "");
+      if (step !== clockStep) { clockStep = step; clockBar.style.transform = wideBar.style.transform = "scaleX(" + step / 100 + ")"; }
+      if (stage !== clockStage) { clockStage = stage; clockEl.dataset.stage = wideEl.dataset.stage = stage; }
+      if (seconds !== clockShown) { clockShown = seconds; clockNum.textContent = wideNum.textContent = SECONDS[Math.min(99, seconds)]; }
+    };
+    const frame = (on, x, y, z, seconds, bank, quad, held, landed, fraction = 1) => {
       if (snap && (landed & ~landedBits) && snap.hand === landedHand) { landedBits |= landed; showHand(snap); }
       mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank;
+      showClock(on ? seconds : -1, bank, fraction);
       cardsAt.on = !!quad; if (quad) cardsAt.quad.set(quad);
       if (holding !== !!held) { holding = !!held; peekB.disabled = !holding; if (!holding && peekOn) setPeek(false); }
     };

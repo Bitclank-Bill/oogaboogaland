@@ -100,17 +100,17 @@
     let chipStyle = 0;
     // A hosted live table's rules, as its host chooses them in `rules` (the dialog the scene opens when the visitor
     // becomes the host, and Table rules after): `draft` holds the choice until Play with these rules sends it.
-    const rulesDialog = by("rules"), rulesPicks = Array.from(rulesDialog.querySelectorAll("[data-rules-blinds],[data-rules-act]"));
+    const rulesDialog = by("rules"), rulesPicks = Array.from(rulesDialog.querySelectorAll("[data-rules-blinds],[data-rules-act],[data-rules-stack]"));
     const rulesLess = rulesDialog.querySelector('[data-rules-bots="-1"]'), rulesMore = rulesDialog.querySelector('[data-rules-bots="1"]');
-    const draft = { blinds: 0, act: 15, bots: 0 };
+    const draft = { blinds: 0, act: 15, bots: 0, stack: R.BUY_IN };
     const showRules = () => {
-      for (const b of rulesPicks) b.setAttribute("aria-pressed", String(b.dataset.rulesBlinds !== undefined ? Number(b.dataset.rulesBlinds) === draft.blinds : Number(b.dataset.rulesAct) === draft.act));
+      for (const b of rulesPicks) b.setAttribute("aria-pressed", String(b.dataset.rulesBlinds !== undefined ? Number(b.dataset.rulesBlinds) === draft.blinds : b.dataset.rulesStack !== undefined ? Number(b.dataset.rulesStack) === draft.stack : Number(b.dataset.rulesAct) === draft.act));
       by("rules-bots").textContent = String(draft.bots);
       rulesLess.disabled = draft.bots <= 0; rulesMore.disabled = draft.bots >= BL.pokerCarry.NPC_MAX;
-      by("rules-note").textContent = draft.bots ? "Changes to blinds and opponents start with the next hand." : "With no computer opponents, the dealer waits for another player to sit down.";
+      by("rules-note").textContent = draft.bots ? "Changes start with the next hand. Players already seated keep their chips." : "With no computer opponents, the dealer waits for another player to sit down.";
     };
     const openRules = (setup, first) => {
-      draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(0, setup.bots);
+      draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(0, setup.bots); draft.stack = setup.stack || R.BUY_IN;
       by("rules-detail").textContent = first ? "You sat down first, so this table plays by your rules. You can change them later from Table rules." : "You host this table. Changes to blinds and opponents start with the next hand.";
       showRules();
       if (!rulesDialog.open) rulesDialog.showModal();
@@ -402,8 +402,9 @@
       }
       else if (b.dataset.rulesBlinds !== undefined) { draft.blinds = Number(b.dataset.rulesBlinds); showRules(); }
       else if (b.dataset.rulesAct !== undefined) { draft.act = Number(b.dataset.rulesAct); showRules(); }
+      else if (b.dataset.rulesStack !== undefined) { draft.stack = Number(b.dataset.rulesStack); showRules(); }
       else if (b.dataset.rulesBots !== undefined) { draft.bots = Math.max(0, Math.min(BL.pokerCarry.NPC_MAX, draft.bots + Number(b.dataset.rulesBots))); showRules(); }
-      else if (b.dataset.poker === "rules-done") { rulesDialog.close(); action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots }); }
+      else if (b.dataset.poker === "rules-done") { rulesDialog.close(); action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots, stack: draft.stack }); }
       else if (b.dataset.poker === "rules-open") { b.blur(); action("rules-open"); }
       else if (b.dataset.poker === "stay") leaveDialog.close();
       else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
@@ -559,8 +560,11 @@
       if (live?.setup) by("act").textContent = live.setup.act + "s";
       by("start").disabled = !idle || s.seats.filter(p => p && (p.stack > 0 || p.bot && !live)).length < 2 || paused || blocked || !!live && !own;
       by("start").textContent = s.hand ? "Deal next hand" : "Deal hand";
-      by("refill").hidden = !own || !idle || own.stack >= R.BUY_IN; by("refill").disabled = paused || blocked;
-      by("refill").textContent = own ? `Refill to ${chips(R.BUY_IN)} · ${own.rack ? "your rack" : "free"}` : "Free refill";
+      // A hosted table refills to its starting stack.
+      const fill = live?.setup?.stack || R.BUY_IN;
+      if (by("stack-fact").textContent !== chips(fill)) by("stack-fact").textContent = chips(fill);
+      by("refill").hidden = !own || !idle || own.stack >= fill; by("refill").disabled = paused || blocked;
+      by("refill").textContent = own ? `Refill to ${chips(fill)} · ${own.rack ? "your rack" : "free"}` : "Free refill";
       by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !idle;
       by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
       by("setup").hidden = !idle;
@@ -596,7 +600,7 @@
       if (by("sheet-turn-label").textContent !== turnLabel) by("sheet-turn-label").textContent = turnLabel;
       by("sheet-turn").hidden = toolsNav.hidden || el.dataset.yourTurn !== "true";
       by("turn").classList.toggle("is-yours", !!legal && !paused && !blocked);
-      by("turn-help").textContent = blocked ? live?.connection === "failed" ? "Reconnect to recover your seat on this device." : "Your next action unlocks when the table confirms this one." : legal ? legal.check ? "Checking keeps you in the hand for free." : "Call to match the bet, choose a raise, or fold this hand." : pendingStand ? "Your seat releases when this hand ends." : idle ? !own ? "Take any open seat. Everyone starts with 1,000 free chips." : s.seats.filter(p => p && p.stack > 0).length < 2 ? live?.serverDeals ? "The dealer waits for another player to sit down." : live ? "One more player is needed. Anyone seated can deal." : "Add opponents, then deal when you’re ready." : "Deal when the table is ready. Nobody owns the table." : own?.folded ? "You can watch or walk. Live players must stay connected." : !own ? "Watch this hand. Seats open when it finishes." : "Stay connected. You’ll be told when it’s your turn.";
+      by("turn-help").textContent = blocked ? live?.connection === "failed" ? "Reconnect to recover your seat on this device." : "Your next action unlocks when the table confirms this one." : legal ? legal.check ? "Checking keeps you in the hand for free." : "Call to match the bet, choose a raise, or fold this hand." : pendingStand ? "Your seat releases when this hand ends." : idle ? !own ? "Take any open seat. Everyone starts with " + chips(fill) + " free chips." : s.seats.filter(p => p && p.stack > 0).length < 2 ? live?.serverDeals ? "The dealer waits for another player to sit down." : live ? "One more player is needed. Anyone seated can deal." : "Add opponents, then deal when you’re ready." : live?.serverDeals ? "The next hand deals shortly." : "Deal when the table is ready. Nobody owns the table." : own?.folded ? "You can watch or walk. Live players must stay connected." : !own ? "Watch this hand. Seats open when it finishes." : "Stay connected. You’ll be told when it’s your turn.";
       by("result").hidden = !s.result; by("result").textContent = resultText(s);
       by("result-summary").hidden = !s.result;
       by("result-summary").textContent = !s.result ? "" : s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? `You collect ${chips(s.result.awards[ownIndex])}` : "Hand complete";
@@ -633,7 +637,7 @@
       }
       if (at < 0) return;
       const n = seats[at], left = Math.max(0, c.actEnd - now), bank = now >= c.actEnd && c.bankEnd > c.actEnd;
-      const fraction = bank ? Math.max(0, c.bankEnd - now) / (c.bankEnd - c.actEnd) : Math.min(1, left / R.ACT_TIME);
+      const fraction = bank ? Math.max(0, c.bankEnd - now) / (c.bankEnd - c.actEnd) : Math.min(1, left / (c.span || R.ACT_TIME));
       const step = Math.round(fraction * 100), stage = bank ? "bank" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red";
       const number = bank ? Math.ceil(Math.max(0, c.bankEnd - now)) : left <= 5 ? Math.ceil(left) : -1;
       if (step !== clockStep) { clockStep = step; n.clockBar.style.transform = "scaleX(" + step / 100 + ")"; }

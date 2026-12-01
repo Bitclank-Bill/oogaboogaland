@@ -16,7 +16,8 @@
 //
 // The table's rules (`setup`): the first person to sit at a table nobody sits at hosts it and chooses its blinds (one of
 // the rules' BLINDS), its action clock (ACT_CHOICES seconds) and how many NPCs play (0 to the carry's NPC_MAX), with
-// `setup { blinds, act, bots }`; the blinds and NPCs change between hands, the clock from the next turn. Until someone
+// `setup { blinds, act, bots, stack }` (`stack` the starting stack, one of the rules' STACKS: what a person with no chips
+// kept here sits down with, what everyone refills to and what the host's NPCs bring); the blinds and NPCs change between hands, the clock from the next turn. Until someone
 // hosts, the table keeps the practice tables' NPCs (`preseat`). A host who stands hands the table to the person seated
 // longest; with nobody left the table goes back to its defaults. A table whose host sent its NPCs away deals only once
 // two people are funded: the rules refuse to start with fewer, and the host tries again HAND_GAP_MS on.
@@ -25,7 +26,7 @@
 //
 // A page sends `sit { seat }` (signed in only; between hands, or taken at the next hand's start), `stand` (at once
 // between hands, else at the next hand's start, its remaining turns checked or folded at once, until a `sit` takes it
-// back), `refill` (back to BUY_IN between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
+// back), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
 // `h`, chosen at the table's version `v`). An act whose version is not the table's now is refused, so a repeated tap or a
 // late message never plays a later turn (the seat that closes a street often opens the next); the page hears a refusal
 // as the state again with `you.ack` set to that version, and holds its buttons until then. One token bucket, POKER.
@@ -89,7 +90,8 @@ const parse = (m) => {
   if (m.t === "setup") {
     if (!Number.isInteger(m.blinds) || m.blinds < 0 || m.blinds >= RULES.BLINDS.length || !ACT_CHOICES.includes(m.act)
       || !Number.isInteger(m.bots) || m.bots < 0 || m.bots > CARRY.NPC_MAX) return null;
-    return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots };
+    if (!RULES.STACKS.includes(m.stack)) return null;
+    return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots, stack: m.stack };
   }
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan } : null;
   if (m.t === "stand" || m.t === "refill") return { t: m.t };
@@ -120,7 +122,7 @@ const create = (now, env, name = "") => {
   let connected = 0, pausedAt = 0, nextHandAt = 0, live = false;
   // The table's rules as its host chose them: `host` their account id (0, nobody), `blinds` an index into the rules'
   // BLINDS, `act` the action clock, s, and `bots` the NPCs wanted (-1: the practice tables' own, `preseat`).
-  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1 };
+  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN };
   // When each person sat down, for who hosts next (`since`).
   let sat = 0;
   // The turn on the clock: the table's version it began at, its seat and seat id, whether an NPC holds it, when its
@@ -149,7 +151,7 @@ const create = (now, env, name = "") => {
     if (at < 0) at = seats.indexOf(null);
     if (at < 0) { const bot = seats.findIndex((s) => s && s.bot); if (bot >= 0 && CARRY.freeSeat(rules, bot)) at = bot; }
     if (at < 0) return false;
-    const stack = q.stack > 0 ? q.stack : BUY_IN;
+    const stack = q.stack > 0 ? q.stack : setup.stack;
     rules.join(q.seatId, label(at), false, at, undefined, stack, q.plan === "wait" ? "wait" : "post");
     q.stack = stack; q.pending = NONE; q.standing = false; q.since = ++sat;
     keep(q, stack);
@@ -164,7 +166,7 @@ const create = (now, env, name = "") => {
     let next = null;
     for (const q of people.values()) if (seatOf(q) >= 0 && !q.forgotten && (!next || q.since < next.since)) next = q;
     if (next) { setup.host = next.id; return; }
-    setup.host = 0; setup.blinds = 0; setup.act = ACT_DEFAULT; setup.bots = -1;
+    setup.host = 0; setup.blinds = 0; setup.act = ACT_DEFAULT; setup.bots = -1; setup.stack = BUY_IN;
     if (!rules.playing) applySetup();
   };
   // The blinds and NPCs the setup asks for, between hands: NPCs sent away or seated to its count (the practice tables'
@@ -172,11 +174,11 @@ const create = (now, env, name = "") => {
   const applySetup = () => {
     if (rules.playing) return;
     const [small, big] = RULES.BLINDS[setup.blinds];
-    rules.setBlinds(small, big);
+    rules.setBlinds(small, big); rules.setStack(setup.stack);
     if (setup.bots < 0) { CARRY.preseat(rules, index); return; }
     const bots = () => rules.snapshot(null).seats.filter((x) => x && x.bot).length;
     for (let n = bots(); n > setup.bots; n--) if (!CARRY.removeBot(rules, index)) break;
-    if (bots() < setup.bots) CARRY.addBots(rules, index, setup.bots - bots());
+    if (bots() < setup.bots) CARRY.addBots(rules, index, setup.bots - bots(), setup.stack);
   };
   const standUp = (q) => {
     const stack = stackOf(q);
@@ -197,7 +199,7 @@ const create = (now, env, name = "") => {
     // A post or wait chosen during the last hand, applied before this one is dealt.
     for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
     applySetup();
-    for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id);
+    for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id, setup.stack);
     try { rules.start(); live = true; } catch { nextHandAt = now + HAND_GAP_MS; }
   };
   const handEnded = (now) => {
@@ -287,7 +289,7 @@ const create = (now, env, name = "") => {
       play: shown.events,
       // The table's rules (`setup`): its blinds, action clock (s) and NPC count, whether someone hosts it, and to its
       // host that they do.
-      setup: { blinds: setup.blinds, act: setup.act, bots: setup.bots, hosted: !!setup.host },
+      setup: { blinds: setup.blinds, act: setup.act, bots: setup.bots, stack: setup.stack, hosted: !!setup.host },
       you: q ? { host: q.id === setup.host, seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing, ack: q.ack } : null
     };
   };
@@ -299,7 +301,7 @@ const create = (now, env, name = "") => {
       if (p.watcher) return;
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
-        stack: keptStack(kept), bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0 });
+        stack: kept ? keptStack(kept) : 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0 });
       q.connected = true; q.awayAt = 0;
     },
     leave(p, at) {
@@ -321,7 +323,7 @@ const create = (now, env, name = "") => {
       if (m.t === "style") { const changed = q.style !== m.style; q.style = m.style; return changed && seated; }
       if (m.t === "setup") {
         if (q.id !== setup.host || !seated) return false;
-        setup.blinds = m.blinds; setup.act = m.act; setup.bots = m.bots;
+        setup.blinds = m.blinds; setup.act = m.act; setup.bots = m.bots; setup.stack = m.stack;
         applySetup();
         return true;
       }
@@ -355,9 +357,9 @@ const create = (now, env, name = "") => {
         return true;
       }
       if (m.t === "refill") {
-        if (!seated) { if (q.stack >= BUY_IN) return false; q.stack = BUY_IN; keep(q, BUY_IN); return true; }
-        if (rules.playing || feltOf(q) >= BUY_IN) return false;
-        rules.refill(q.seatId);
+        if (!seated) { if (q.stack >= setup.stack) return false; q.stack = setup.stack; keep(q, setup.stack); return true; }
+        if (rules.playing || feltOf(q) >= setup.stack) return false;
+        rules.refill(q.seatId, setup.stack);
         keep(q, stackOf(q));
         return true;
       }

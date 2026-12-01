@@ -307,8 +307,13 @@ their seat alone (`poker-presence.js`). It holds one socket at a time, to the ta
 moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows.
 
 **A table's rules.** The first person to sit at a hosted table nobody sits at hosts it: their page opens Set up your
-table (blinds from the rules' `BLINDS`, 5/10 to 50/100; time to act from `ACT_CHOICES`, 10 to 45 s; 0 to `NPC_MAX`
-computer opponents) and sends `setup { blinds, act, bots }`, which only the host may. The blinds and opponents change
+table (blinds from the rules' `BLINDS`, 5/10 to 50/100; a starting stack from `STACKS`, 1,000 to 10,000, which a
+person with no chips kept there sits down with, everyone refills to and the host's opponents bring, the table's felt
+limit growing to nine seats of it, `setStack`, up to `FELT_MAX`, which poker-chips.js sizes its pool from; time to act
+from `ACT_CHOICES`, 10 to 45 s; 0 to `NPC_MAX` computer opponents) and sends `setup { blinds, act, bots, stack }`, which
+only the host may. The page draws the server's turn clock (`clock`, converted by poker-live.js into the panel's form in
+seconds on the server's clock, `now`) on the acting seat, over the visitor's cards and, on their own turn, across the
+top of the betting buttons in first person. The blinds and opponents change
 between hands, the clock from the next turn; the host can change them again from Table rules. With no opponents and
 nobody else seated the dealer waits. A host who stands hands the table to the person seated longest, and the last to
 stand returns it to its defaults and the practice tables' opponents. Every state carries `setup` and the host's `you.host`.

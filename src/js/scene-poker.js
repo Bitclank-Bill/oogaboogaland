@@ -830,16 +830,19 @@
   const SCR_A = { x: 0, y: 0, depth: 0 }, CARDS_QUAD = new Float32Array(8);
   const atOwnTable = () => seated && seatTable === selected && !pendingStand;
   const markGeometry = () => markerGeo || (markerGeo = BL.models.lathe({ segments: 12, color: "#ffd65a", emissive: 1, profile: [[0, 0], [0.085, 0.13], [0.05, 0.19], [0, 0.2]] }));
-  // The turn's seconds left on the snapshot's `clock`, in the practice clock's time base (`session.clock`, seconds,
-  // which the rules are ticked with); a live table's snapshot carries none, so it shows no countdown. Past `actEnd`
-  // the seconds are the time bank's (`clockBank`).
-  let clockBank = false;
+  // The turn's seconds left on the snapshot's `clock`, in its time base (`clockNow`: the practice clock, `session.clock`,
+  // which the rules are ticked with, or a hosted table's server clock); an external live table's snapshot carries none,
+  // so it shows no countdown. Past `actEnd` the seconds are the time bank's (`clockBank`); `clockShare` is what is left
+  // of the action clock (`span` its length, the table's own on a hosted one), or of the bank once in it.
+  let clockBank = false, clockShare = 1;
+  const clockNow = () => session.live ? session.live.serverDeals ? session.live.now() : 0 : session.clock;
   const clockSeconds = s => {
-    const c = s.clock; clockBank = false;
-    if (session.live || !c || c.seat !== s.turn) return -1;
-    const now = session.clock;
-    if (now < c.actEnd) return Math.ceil(c.actEnd - now);
+    const c = s.clock; clockBank = false; clockShare = 1;
+    if (!c || c.seat !== s.turn || session.live && !session.live.serverDeals) return -1;
+    const now = clockNow();
+    if (now < c.actEnd) { clockShare = Math.min(1, (c.actEnd - now) / (c.span || BL.pokerRules.ACT_TIME)); return Math.ceil(c.actEnd - now); }
     clockBank = true;
+    clockShare = c.bankEnd > c.actEnd ? Math.max(0, c.bankEnd - now) / (c.bankEnd - c.actEnd) : 0;
     return c.bankEnd > now ? Math.ceil(c.bankEnd - now) : 0;
   };
   // Table i's seat j's two cards as drawn: flat as the dealer lays and turns them (`e` 0; poker-deal.js), or, for a
@@ -1041,7 +1044,7 @@
         if (at) { quad[2 * k] = at.x; quad[2 * k + 1] = at.y; } else quad = null;
       }
     }
-    seatedUi.frame(on, mx, my, mz, seconds, clockBank, quad, holding, landed);
+    seatedUi.frame(on, mx, my, mz, seconds, clockBank, quad, holding, landed, clockShare);
     // Between hands the HUD's result card: up once the dealer shows the result, with the practice table's seconds to
     // its next deal where it deals itself.
     if (seatedUi.shown && seatTable >= 0) {
@@ -2400,7 +2403,7 @@
     // The hand as presented moves on with the dealer: another board card landed, or the result shown.
     if (stageOf(selected) !== shownStage) updatePanel();
     if (shownCountdown !== seconds) { shownCountdown = seconds; panel.countdown(seconds, session.autoDeal[selected]); }
-    if (panel.focused) panel.clock(snapshots[selected].clock, session.live ? 0 : session.clock, seatTable === selected && !pendingStand, session.paused && !session.live);
+    if (panel.focused) panel.clock(snapshots[selected].clock, clockNow(), seatTable === selected && !pendingStand, session.paused && !session.live);
     showTablePrompt(nearbyTable());
     const act=loungeAct();
     if(act||actPrompt)showLoungeAct(act);

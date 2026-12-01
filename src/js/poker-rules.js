@@ -34,6 +34,9 @@
   // The blinds a hosted table's first player may choose (`setBlinds`, worker/src/games/poker.js); every other table
   // plays SMALL/BIG, the first of them.
   const BLINDS = Object.freeze([[5, 10], [10, 20], [25, 50], [50, 100]].map(b => Object.freeze(b)));
+  // The starting stacks a hosted table's first player may choose: what a seat sits down with and refills to (10,000 is
+  // 100 big blinds at the top blinds). A table playing one holds nine seats of it (`setStack`), up to FELT_MAX.
+  const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
   const ACT_TIME = 15, BANK_MAX = 30, BANK_REFILL = 5, REFILL_HANDS = 10, TIMEOUTS_OUT = 2;
   const PLANS = ["post", "wait"];
   // The most chips one table holds, its seats' stacks and bets together (20 buy-ins). Winnings are never cut: only a
@@ -41,6 +44,9 @@
   // total never passes it (poker-chips.js sizes its pool from it). A checkpoint past it is refused. A practice table
   // makes that room first (`makeRoom`), so there a join or refill is always whole.
   const TABLE_MAX = 20 * BUY_IN;
+  // The most any table holds once a hosted table's starting stack raises its own limit (`setStack`): nine seats of the
+  // largest of STACKS. poker-chips.js sizes its pool from this.
+  const FELT_MAX = Math.max(TABLE_MAX, 9 * STACKS[STACKS.length - 1]);
   // A hand's public presentation sequence (#955): what the table shows, in the order the engine did it, as flat triples
   // `kind, a, b` in the snapshot's `sequence` (its index over three is the event's place in the hand, and with `hand`
   // its id). HOLE seat round, one card at a time from left of the button round twice; FOLD seat; BURN; BOARD slot (the
@@ -142,7 +148,7 @@
   const create = (sealed = false, initial = null, racks = false) => {
     const seats = new Array(SEATS).fill(null);
     let deck = [], cursor = 0, board = [], phase = "waiting", turn = -1, dealer = -1;
-    let small = SMALL, big = BIG;
+    let small = SMALL, big = BIG, limit = TABLE_MAX;
     let currentBet = 0, lastRaise = BIG, hand = 0, version = 0, lastPot = 0, result = null, history = [], smallBlind = -1, bigBlind = -1;
     let known = new Map(), before = null, beforeDealer = -1, sequence = [];
     const clockOn = !sealed;
@@ -222,7 +228,8 @@
     // The chips a join or refill may add: the room left under TABLE_MAX.
     // A table made with `racks` (the practice ones, and the Worker's hosted ones) gives each player a rack: chips of their
     // own put by off the felt, outside the table's total. Any other (a sealed table) never moves a person's chips.
-    const room = () => TABLE_MAX - seats.reduce((n, s) => n + (s ? s.stack + s.totalBet : 0), 0);
+    const total = () => seats.reduce((n, s) => n + (s ? s.stack + s.totalBet : 0), 0);
+    const room = () => limit - total();
     // A table short of room for `need` chips (a buy-in, or the chips a hosted player brings) makes it, between hands: its
     // richest computer opponent cashes out down to a buy-in, until none holds more; then, with racks, its richest player
     // racks what is still short, never below a buy-in. A player's chips are never taken: stack and rack together stay
@@ -308,12 +315,20 @@
       if (small === sb && big === bb) return;
       small = sb; big = bb; log(`Blinds now ${small}/${big}`);
     };
-    const refill = id => {
+    // A hosted table's starting stack, one of STACKS: its limit becomes nine seats of it, never under TABLE_MAX nor what
+    // it holds now, so its players' starting chips fit on the felt.
+    const setStack = stack => {
+      if (!STACKS.includes(stack)) throw new Error("Unknown starting stack");
+      limit = Math.max(TABLE_MAX, SEATS * stack, total());
+    };
+    // Up to `to` (BUY_IN, or a hosted table's starting stack, one of STACKS).
+    const refill = (id, to = BUY_IN) => {
       if (playing()) throw new Error("Refill between hands");
+      if (to !== BUY_IN && !STACKS.includes(to)) throw new Error("Unknown starting stack");
       const s = seats.find(s => s && s.id === id);
-      if (!s || s.stack >= BUY_IN) return;
-      makeRoom(BUY_IN - s.stack);
-      const add = Math.min(BUY_IN - s.stack, room());
+      if (!s || s.stack >= to) return;
+      makeRoom(to - s.stack);
+      const add = Math.min(to - s.stack, room());
       if (add <= 0) return;
       // Their own racked chips first (the sealed table has no racks), then free ones.
       const own = sealed ? 0 : Math.min(add, s.rack);
@@ -405,11 +420,11 @@
         ...(racks ? { rack: s.rack } : null), cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
       legal: legal(viewer)
     });
-    const api = { join, leave, choose, back, sitOut, refill, restyle, setBlinds, start, act, tick, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, choose, back, sitOut, refill, restyle, setBlinds, setStack, start, act, tick, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {
-      dump: () => JSON.parse(JSON.stringify({ seats, deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind, sequence, small, big })),
+      dump: () => JSON.parse(JSON.stringify({ seats, deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind, sequence, small, big, limit })),
       load: d => {
         const c = JSON.parse(JSON.stringify(d));
         for (let i = 0; i < SEATS; i++) seats[i] = c.seats[i] || null;
@@ -418,6 +433,7 @@
         // A record from before a table had its own blinds plays SMALL/BIG.
         const b = BLINDS.find(x => x[0] === c.small && x[1] === c.big) || BLINDS[0];
         small = b[0]; big = b[1];
+        limit = Number.isSafeInteger(c.limit) && c.limit >= TABLE_MAX && c.limit <= FELT_MAX ? c.limit : TABLE_MAX;
       }
     });
     if (sealed) Object.assign(api, {
@@ -585,6 +601,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, SMALL, BIG, BLINDS, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
     create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botDecide, botAction, cardName, chen, equity, strength };
 })();
