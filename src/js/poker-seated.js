@@ -78,7 +78,9 @@
     // a frame.
     const roomRight = () => {
       let room = 0;
-      for (const n of document.querySelectorAll('.sheet[data-dock="right"][data-open="true"]:not([hidden])')) room = Math.max(room, innerWidth - n.getBoundingClientRect().left);
+      // Its layout place, not its painted one (`offsetLeft` ignores the slide-in's transform, so a sheet measured as it
+      // starts to open counts in full), and the 41px tab rail at its left edge.
+      for (const n of document.querySelectorAll('.sheet[data-dock="right"][data-open="true"]:not([hidden])')) room = Math.max(room, innerWidth - n.offsetLeft + 41);
       el.style.setProperty("--poker-sheet-room", Math.ceil(room) + "px");
     };
     document.addEventListener("sheetchange", roomRight); window.addEventListener("resize", roomRight);
