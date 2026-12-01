@@ -6,8 +6,8 @@
 // contributions in the newest oogatron reading, this browser's choice), the away rows behind their Show away button.
 // The strip: their Ooga's face, their contributions (commits on the default branch, PRs, reviews and issues, as
 // GitHub's graph counts them) and the day of their first contribution side by side (its year shortened to ’26 on
-// every strip at once when the roster's longest total and longest date would not fit), then those kinds, their
-// comments and merges on a line of their own (activity, outside the total), and a chip for each repository they
+// every strip at once when the roster's longest total and longest date would not fit), then those kinds and, on the
+// same line in a quieter colour, their comments and merges (activity, outside the total), and a chip for each repository they
 // contributed to (not the org's `.github`) with their contributions there, linking to that repository's issues and
 // pull requests that involve them. A section's rows are made once and kept for the page life, reused on every visit.
 // The hooks are what differs between the pages: `roster` (the contributors: `name`, `display`), `stateFor(c)` and
