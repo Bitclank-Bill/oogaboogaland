@@ -39939,7 +39939,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2);
     for (const p of t.snapshot().seats) if (p) t.leave(p.id);
     B.advance(0.9, 1 / 30);
-    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); document.querySelector('[data-poker-action="bots"]').click(); B.advance(1 / 30, 1 / 30);
+    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); for (let k = 0; k < 3; k++) document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30);
     // The bots take the longest names a seat holds (32 characters), one with no break in it, so every label, plaque and
     // result names them at full length.
     const LONG = ${JSON.stringify(POKER_LONG_NAMES)};
@@ -46437,10 +46437,13 @@ const pokerSeatingChecks = (BL) => {
     playOut(t);
     const gone = []; while (C.removeBot(t, i)) gone.push(order.find(j => !t.snapshot().seats[j]?.bot && !gone.includes(j)));
     const bottom = C.botCounter(t.snapshot().seats, false);
+    // A bot sent away from its seat (Remove bot) and one added after: − takes back the new one, not an older one.
+    C.addBots(t, i, 2); const middle = order[0]; C.freeSeat(t, middle); const before = taken(t); C.addBots(t, i, 1);
+    const fresh = taken(t).find(j => !before.includes(j)); C.removeBot(t, i); const latest = !t.snapshot().seats[fresh] && botsOf(t) === 1;
     record("poker bot counter: + adds one bot at a time to five and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
       JSON.stringify(counts) === "[1,2,3,4,5,5,5]" && !top.add && top.remove && /5 is the most/.test(top.note) && !during.add && !during.remove && during.note === "Change bots between hands" && refused
-        && JSON.stringify(gone) === JSON.stringify(order.slice().reverse()) && bottom.count === 0 && !bottom.remove && bottom.add && !!t.snapshot().seats.find(p => p?.id === "local-player"),
-      JSON.stringify({ counts, order, gone, top, during, bottom }));
+        && JSON.stringify(gone) === JSON.stringify(order.slice().reverse()) && bottom.count === 0 && !bottom.remove && bottom.add && !!t.snapshot().seats.find(p => p?.id === "local-player") && latest,
+      JSON.stringify({ counts, order, gone, top, during, bottom, fresh, latest }));
   }
   {
     // Table three (five opponents) deals; a request for one of them made mid-hand must wait (the rules refuse to empty

@@ -403,6 +403,9 @@
     return Object.freeze(Array.from({ length: n }, (_, k) => (start + Math.round(k * SEAT_COUNT / n)) % SEAT_COUNT));
   }));
   const botId = (table, seat) => `bot-${table}-${seat}`;
+  // The order each table's computer opponents sat down in, by rules table, so the counter's − takes back the latest.
+  const order = new WeakMap();
+  const seated = (table, id) => { let list = order.get(table); if (!list) order.set(table, list = []); const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); list.push(id); };
   const botsAt = seats => { let n = 0; for (let i = 0; i < seats.length; i++) if (seats[i] && seats[i].bot) n++; return n; };
   // Seats table `t`'s pattern opponents (rules table `table`) in its free pattern seats, skipping a seat `skip(seat)`
   // names, while it holds fewer than NPC_MAX; only between hands. Returns how many sat down.
@@ -413,7 +416,7 @@
     for (let k = 0; k < list.length && bots < NPC_MAX; k++) {
       const s = list[k];
       if (seats[s] || skip && skip(s)) continue;
-      table.join(botId(t, s), `Bot ${s + 1}`, true, s); bots++; added++;
+      table.join(botId(t, s), `Bot ${s + 1}`, true, s); seated(table, botId(t, s)); bots++; added++;
     }
     return added;
   };
@@ -422,17 +425,19 @@
   const addBots = (table, t, count) => {
     const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length];
     let bots = botsAt(seats), added = 0;
-    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s); seats[s] = true; bots++; added++; } };
+    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s); seated(table, botId(t, s)); seats[s] = true; bots++; added++; } };
     for (let k = 0; k < list.length; k++) sit(list[k]);
     for (let s = 0; s < SEAT_COUNT; s++) sit(s);
     return added;
   };
-  // The opponent addBots seated last at table `t`: its seats walked in the reverse of addBots' order (the free seats
-  // past the pattern from the top, then the pattern's own from its end), so "−" takes back what "+" added. Between hands
-  // only, with the rules' own `leave`: true when one stood.
+  // The opponent seated last at table `t` (the order preseat and addBots seated them in, past any that has stood since),
+  // so "−" takes back what "+" added; one this page never seated is taken in the reverse of addBots' seat order (the
+  // free seats past the pattern from the top, then the pattern's own from its end). Between hands only, with the rules'
+  // own `leave`: true when one stood.
   const removeBot = (table, t) => {
     if (table.playing) return false;
-    const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length];
+    const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length], ids = order.get(table) || [];
+    while (ids.length) { const id = ids.pop(); if (seats.some(p => p && p.bot && p.id === id)) { table.leave(id); return true; } }
     const take = s => { const p = seats[s]; if (!p || !p.bot) return false; table.leave(p.id); return true; };
     for (let s = SEAT_COUNT - 1; s >= 0; s--) if (!list.includes(s) && take(s)) return true;
     for (let k = list.length - 1; k >= 0; k--) if (take(list[k])) return true;

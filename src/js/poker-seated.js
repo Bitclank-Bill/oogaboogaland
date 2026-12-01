@@ -56,7 +56,8 @@
       // never has to leave the first person for it; Stand up goes last with the seat's own options.
       const stand = pane.querySelector('[data-seated-act="stand"]'), group = pane.querySelector(".poker-seated-tools");
       // The practice table's bot counter, as the 2D panel's: "Computer opponents − N +", with why an end is shut.
-      if (group) {
+      // The tab outlives a visit, so the counter is made once a page: a return finds it there.
+      if (group && !group.querySelector(".poker-bots")) {
         const bots = document.createElement("div"); bots.className = "poker-bots"; bots.dataset.seated = "bots"; bots.setAttribute("role", "group"); bots.setAttribute("aria-label", "Computer opponents");
         bots.innerHTML = '<span class="poker-bots-label">Computer opponents</span><button type="button" data-seated-act="bot-remove" aria-label="Remove a computer opponent">\u2212</button><output data-seated="bots-count" aria-live="polite">0</output><button type="button" data-seated-act="bot-add" aria-label="Add a computer opponent">+</button><p class="poker-bots-note" data-seated="bots-note"></p>';
         group.append(bots);
