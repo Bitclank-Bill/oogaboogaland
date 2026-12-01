@@ -575,6 +575,7 @@ A new check must not repeat an existing one: extend that check or leave it. No p
 - `work movement lab lanes` (hub, open): walkers keep to their facing-right side; on some boots the lane targets sit on the centre or far side.
 - `race tracks` (race): every track builds into culled sectors with checkpoints clear of its gaps and releases the old track's GPU records.
 - `orbit flow` (orbit): launch, orbit, spacewalk, re-entry and the flight log, including the spacewalk air bonus.
+- `cold storage held seat` (poker): a hosted seat given back in the tube wins over Cold Storage.
 
 **Frame rate and dice.** The page is vsync-locked, so a check that counts rendered frames measures the display: on battery or in Low Power Mode the same machine renders 30 fps and the app is still correct. Drive motion with an explicit `dt` (`advance`, `simulate`) and keep the one real floor in the perf lane; before trusting a timing failure, check `pmset -g batt` and close other Chrome windows. The clock runs on the page's day of year unless `day=` pins it, the race rolls rain unless `rain=` pins it and draws its rivals unless `draw=0` lines them up in roster order, and the mine seeds from the clock in the page but takes `{ seed }` in Node. The crew draws some choices with `randomInt` (crypto, not seedable), so a fixture must never be "the first free one" of something the crew also picks from: name it and keep a fallback.
 
