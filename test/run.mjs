@@ -39987,7 +39987,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     for (let g = 0; g < 900 && !mine() && !wait; g++) {
       B.advance(1 / 30, 1 / 30);
       const w = t.snapshot(HERO);
-      if (w.turn < 0 || w.turn === own() || A.hidden) continue;
+      if (w.turn < 0 || w.turn === own() || A.dataset.mode !== "wait") continue;
       wait = { mode: A.dataset.mode, note: !A.querySelector('[data-seated="wait"]').hidden };
       callB.click(); wait.pressed = callB.getAttribute("aria-pressed") === "true";
       callB.click(); wait.cleared = callB.getAttribute("aria-pressed") === "false"; wait.version = t.version === w.version;
@@ -40018,7 +40018,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const peek = await b.evaluate(`(() => { ${kit}
     B.advance(0.6, 1 / 30);
     const j = own(), cave = D.pilot.player, faces = back[j].children.map(c => c.geometry !== backGeo);
-    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: !!cave.parts.armR.quaternion && !!cave.parts.armL.quaternion, bent: back[j].children.every((c, i) => c.geometry === BL.pokerCards.bent(t.snapshot(HERO).seats[j].cards[i], BL.pokerCards.BENDS)), others: othersBacks() };
+    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: !!cave.parts.armR.quaternion && !!cave.parts.armL.quaternion, bent: back[j].children.every((c, i) => c.geometry === BL.pokerCards.bent(t.snapshot(HERO).seats[j].cards[i], BL.pokerCards.BENDS, true)), others: othersBacks() };
   })()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   const looked = await b.evaluate(`(() => { ${kit}
@@ -42774,8 +42774,9 @@ const pokerMarbleHallChecks = (BL) => {
       // chair at CHAIR_SEATED, facing along the seat's yaw), has its hole cards centred between its hands (within 3 cm)
       // and its chip zone in front of its left hand (the hand's middle within the zone's width, the zone beyond it), and
       // neither zone under any part of a forearm or hand in plan. The cards sit as near the felt's edge as their footprint
-      // allows (5 mm further back a corner leaves the felt's margin); the bet lies on the facing line just beyond them
-      // and the button just beyond the bet, each ZONES.own to 3 cm clear. The real card, chip and button footprints fit:
+      // allows (5 mm further back a corner leaves the felt's margin); the cards and chips lie behind the betting line
+      // (ZONES.line) and the bet on the facing line just in front of its inner stripe, at least ZONES.own beyond the
+      // cards, and the button just beyond the bet, ZONES.own to 3 cm clear. The real card, chip and button footprints fit:
       // both hole cards (the card's own geometry at CARD_K, turned with the seat) inside the cards zone, every column of
       // every stacking style (the chip's own radius) inside the stack zone, neighbouring columns touching and none
       // overlapping, each style with 1, 5 and 25 nearest the player, higher values above lower in a mixed tower.
@@ -42812,13 +42813,21 @@ const pokerMarbleHallChecks = (BL) => {
             const [lu, lv] = local(st.cards, ...at(f, f.left.hand)), [ru] = local(st.cards, ...at(f, f.right.hand));
             if (!(ru < 0 && lu > 0 && Math.abs((lu + ru) / 2) <= 0.03)) bad.push({ seat: j, who: f.handle, what: "cards between hands", l: +lu.toFixed(3), r: +ru.toFixed(3) });
             const [su, sv] = local(st.stack, ...at(f, f.left.hand));
-            if (!(Math.abs(su) <= st.stack.hw && sv < -st.stack.hd)) bad.push({ seat: j, who: f.handle, what: "chips before left hand", u: +su.toFixed(3), v: +sv.toFixed(3) });
+            // (the chips turned square to the felt's edge leave the hand up to 20 cm beside their width, never over them)
+            if (!(Math.abs(su) <= st.stack.hw + 0.2 && sv < -st.stack.hd)) bad.push({ seat: j, who: f.handle, what: "chips before left hand", u: +su.toFixed(3), v: +sv.toFixed(3) });
             for (const arm of [f.left, f.right]) for (const p of arm.pts) for (const k of ["cards", "stack"]) if (inside(st[k], ...at(f, p), 0, 0)) { bad.push({ seat: j, who: f.handle, what: "hand over " + k }); break; }
           }
           if (!cornersOn(st.cards, 0) || cornersOn(st.cards, 0.005)) bad.push({ seat: j, what: "cards not at the edge" });
           const [bu, bv] = local(st.cards, st.bet.x, st.bet.z), [nu, nv] = local(st.bet, st.button.x, st.button.z);
           const betGap = bv - st.cards.hd - st.bet.hd, buttonGap = nv - st.bet.hd - st.button.hd;
-          if (Math.abs(bu) > 1e-6 || Math.abs(nu) > 1e-6 || betGap < Z.own - 1e-9 || betGap > 0.03 || buttonGap < Z.own - 1e-9 || buttonGap > 0.03) bad.push({ seat: j, what: "bet and button", bu, nu, betGap, buttonGap });
+          if (Math.abs(bu) > 1e-6 || Math.abs(nu) > 1e-6 || betGap < Z.own - 1e-9 || buttonGap < Z.own - 1e-9 || buttonGap > 0.03) bad.push({ seat: j, what: "bet and button", bu, nu, betGap, buttonGap });
+          // The betting line (#958): the cards and chips behind it, the bet in front of its inner stripe, and no more than
+          // 3 cm further out than its clearance (ZONES.line.clear) asks (3 cm back toward the cards it would cross the stripe, unless it already lies
+          // within 3 cm of the cards).
+          const L = Z.line, ell = (q, a, b, back = 0) => { const f = frame(q); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => { const x = q.x + f.sx * u * q.hw + f.fx * (v * q.hd - back), z = q.z + f.sz * u * q.hw + f.fz * (v * q.hd - back); return (x / a) ** 2 + (z / b) ** 2; }); };
+          const behind = ["cards", "stack"].every(k => ell(st[k], L.a, L.b).every(e => e >= 1)), front = ell(st.bet, L.a * 0.952, L.b * 0.952).every(e => e <= 1);
+          const snug = betGap <= 0.03 || ell(st.bet, L.a * 0.952, L.b * 0.952, 0.03 + L.clear).some(e => e > 1);
+          if (!behind || !front || !snug) bad.push({ seat: j, what: "betting line", behind, front, snug });
           if (!inside(st.button, st.button.x, st.button.z, buttonR, buttonR)) bad.push({ seat: j, what: "button footprint" });
           for (const h of st.hole) if (!inside(st.cards, h.x, h.z, cardHalfW, cardHalfL)) bad.push({ seat: j, what: "hole card footprint" });
           const sf = frame(st.stack);
@@ -44245,7 +44254,7 @@ const pokerCardLayerChecks = (BL) => {
   };
   for (let k = 0; k < P.TABLES.length; k++) {
     // Only Satoshi's table keeps dressing (`art`, its stitched rail); the others' pieces stand off the felt.
-    const e = g.eras[k], under = lying(g.pinstripe, 4.02 * TK, 2.44 * TK, lying(e.felt, P.FELT_A, P.FELT_B, [])), faces = e.art ? lying(e.art.geometry || e.art, 1, 1, under) : under;
+    const e = g.eras[k], under = lying(g.pinstripe, P.ZONES.line.a, P.ZONES.line.b, lying(e.felt, P.FELT_A, P.FELT_B, [])), faces = e.art ? lying(e.art.geometry || e.art, 1, 1, under) : under;
     for (const f of faces) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of f.pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } f.box = [x0, x1, z0, z1]; }
     for (let i = 0; i < faces.length; i++) for (let j = i + 1; j < faces.length; j++) {
       const a = faces[i], b = faces[j];

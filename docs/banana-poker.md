@@ -322,8 +322,10 @@ out over the felt in its left hand, the right taking each card off it. Every
 card is dealt in the rules' own order and flies to where it rests (the hole
 cards one at a time from left of the button, a burn before each street, the
 folded hands and burns to a messy pile by the dealer), and between hands the
-dealer collects every card face down and shuffles before the next deal
-(`poker-deal.js`). Bar stools are 0.62 m at a
+dealer sets the deck down on that pile, spreads every card face down on the felt
+before it and washes them round under both fists, squares and lifts the deck,
+riffles it with the halves held flat between its fists and cuts it once before
+the next deal (`poker-deal.js`). Bar stools are 0.62 m at a
 0.95 m counter whose marble is set back under the top; the cashier's counter is
 0.95 m; the lounges' sofas and armchairs seat at 0.40 m with backs at 0.85 m;
 the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,

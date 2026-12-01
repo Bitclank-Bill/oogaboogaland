@@ -58,12 +58,15 @@
   // its clocks by them (worker/src/games/poker-play.js), so the two never drift. The free hand's reach to the deck before a
   // card leaves it (TAKE), the beat from one card to the next after it leaves (BEAT_*), a flight's time (FLY + FLY_M a
   // metre), the fold's and a hand turned over's beats, the showdown's hold (SHOW, after a fold win FOLD_WIN), the
-  // collect's beat between cards and its flight (PICK, BACK), and the shuffle's stages, each its own time: gather into
+  // deck set down on the burn pile as the hold starts (DECK_DOWN), the collect's stages (every card on the felt and the
+  // deck spread face down before the dealer, washed under both hands, squared into a deck and lifted: MUCK_*; PICK and
+  // BACK are the collect's earlier beat and flight, kept for older pages), and the shuffle's stages, each its own time: gather into
   // both hands, then twice split, riffle, bridge and square, then a cut, then the deck back to the left hand. RUNOUT is
   // the wait before each street after the first when an all in's streets come in one go, and half of it the wait
   // after the last of them before the hands are turned over.
   const DEAL = Object.freeze({ TAKE: 0.12, BEAT_HOLE: 0.12, BEAT_BURN: 0.22, BEAT_BOARD: 0.16, FLY: 0.2, FLY_M: 0.1, BEAT_FOLD: 0.12,
-    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6,
+    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6, DECK_DOWN: 0.5,
+    MUCK_SPREAD: 0.55, MUCK_WASH: 1.6, MUCK_SQUARE: 0.5, MUCK_LIFT: 0.35,
     GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.45, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
   const LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
@@ -404,6 +407,9 @@
     };
     const act = (id, action, amount) => play(id, action, amount, false);
     // The table clock moves on to `t`; a turn past its time bank checks or folds. Returns whether the table changed.
+    // The turn's clock stamped again from now: a practice table's first turn, once the dealer has the hole cards down,
+    // so the first player's time starts when they can see their cards. False with no clock or no turn.
+    const restamp = () => { if (!clockOn || turn < 0 || !playing()) return false; stamp(); version++; return true; };
     const tick = t => {
       if (typeof t !== "number" || !(t >= now)) throw new RangeError("Table time must be a number that never goes back");
       now = t;
@@ -424,7 +430,7 @@
         ...(racks ? { rack: s.rack } : null), cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
       legal: legal(viewer)
     });
-    const api = { join, leave, choose, back, sitOut, refill, restyle, setBlinds, setStack, start, act, tick, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, choose, back, sitOut, refill, restyle, setBlinds, setStack, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {

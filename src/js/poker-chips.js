@@ -223,7 +223,10 @@
     const style = new Uint8Array(SEATS), loose = new Int32Array(SEATS), sortAt = new Float64Array(SEATS), sortGap = new Float32Array(SEATS), sortLast = new Float64Array(SEATS).fill(-1e9);
     const flows = new Int32Array(3 * 96), comp = new Int32Array(N), gotLoose = new Uint8Array(SEATS), pile = new Int16Array(CAP);
     const stageAmount = new Int32Array(BUCKETS), stageAward = new Int32Array(POTS * SEATS), amounts = new Int32Array(BUCKETS);
-    const colCount = new Int32Array(N), colSeen = new Int32Array(N);
+    const colCount = new Int32Array(N), colSeen = new Int32Array(N), colSlot = new Int8Array(N);
+    // Five stacks' places (its columns, by the colour each holds when all five are there): the near row's from the cards
+    // out, and the far row's from the cards out.
+    const ROWS_NEAR = Int8Array.of(0, 1, 2), ROWS_FAR = Int8Array.of(3, 4);
     let clock = 0, seq = 0, rng = (index + 1) * 0x9e3779b1 >>> 0, potN = 0, dense = false, busy = 0, flowN = 0, used = 0, snapping = false;
     let stagePending = false, stageAt = 0, stageHand = -1, stagePiles = 0;
     const stageIds = new Array(SEATS).fill(null);
@@ -431,12 +434,24 @@
       const q = Z.seats[j].stack, at = COLUMN[style[j]], under = TOWER[style[j]], a = first[j], n = size[j];
       colCount.fill(0); colSeen.fill(0);
       for (let i = a; i < a + n; i++) if (sorted[list[i]]) colCount[den[list[i]]]++;
+      // Five stacks: the highest colours it holds always in the far row (two of four or five, one of two or three), the
+      // rest in the near row from the cards out, so a colour it lacks leaves the near row's outer end empty, not its own.
+      // With all five, each colour stands in its own place.
+      if (style[j] === 0) {
+        let held = 0; for (let d = 0; d < N; d++) if (colCount[d]) held++;
+        const far = held <= 1 ? 0 : held <= 3 ? 1 : 2, near = held - far;
+        for (let d = 0, r = 0; d < N; d++) {
+          if (!colCount[d]) { colSlot[d] = d; continue; }
+          colSlot[d] = r < near ? ROWS_NEAR[r] : ROWS_FAR[r - near]; r++;
+        }
+      } else for (let d = 0; d < N; d++) colSlot[d] = d;
       for (let i = a; i < a + n; i++) {
         const c = list[i]; if (!sorted[c]) continue;
         const d = den[c], below = under[d];
         let level = colSeen[d]++;
         for (let k = 0; k < below.length; k++) level += colCount[below[k]];
-        target(c, toX(q, at[d][0], at[d][1]), FELT + level * STEP, toZ(q, at[d][0], at[d][1]), pw[c], 0, 0);
+        const p = at[colSlot[d]];
+        target(c, toX(q, p[0], p[1]), FELT + level * STEP, toZ(q, p[0], p[1]), pw[c], 0, 0);
       }
       messy(j, Z.seats[j].sort, 1, 0);
     };

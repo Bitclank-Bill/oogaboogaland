@@ -15,7 +15,7 @@
   // The tables' count (pokerRules.TABLES) arrives with the deferred rules, so everything sized by it is made on the first
   // `enter`: each table's last snapshot, its hand timers and its bots' timers, and CHAIRS of every per-chair array.
   const targets = [];
-  let TABLE_N = 0, CHAIRS = 0, snapshots = null, botUntil = null, botFor = null, botPot = null, botPlan = null, nextHand = null, completed = null, humanAt = null;
+  let TABLE_N = 0, CHAIRS = 0, snapshots = null, holeDealing = null, botUntil = null, botFor = null, botPot = null, botPlan = null, nextHand = null, completed = null, humanAt = null;
   // The visitor's pre-action at their own table (Check/Fold, Check or Call Any), ticked before their turn: `{ kind,
   // hand, phase, bet }`, the table's current bet when ticked. Taken the moment the turn comes; a new hand or street
   // clears it, and a changed bet voids Check and Call Any (Check/Fold never puts a chip in, so it stays). Null for none.
@@ -998,12 +998,14 @@
       return;
     }
     lifted[k] = step / C.BENDS;
-    const s = snapshots[i], own = seated && k === heroChair && s ? BL.pokerSeated.faceCards(s, j, j, true) : null;
-    const slide = C.STACK * BL.pokerModels.CARD_K * Math.tan(C.bendAngle(step) / 2);
+    // The visitor's own pair, as they see it from the chair, takes the earlier tight curl (poker-cards.js `tight`);
+    // every other peek, theirs too on anyone else's page, the smooth roll.
+    const mine = seated && k === heroChair, s = snapshots[i], own = mine && s ? BL.pokerSeated.faceCards(s, j, j, true) : null;
+    const slide = C.STACK * BL.pokerModels.CARD_K * Math.tan(C.bendAngle(step, mine) / 2);
     for (let c = 0; c < 2; c++) {
       const n = group.children[c], at = k * 2 + c;
       if (n.geometry !== bentGeo[at]) flatGeo[at] = n.geometry;
-      n.geometry = bentGeo[at] = C.bent(own ? own[c] : null, step); n.position.z = c ? 0 : slide;
+      n.geometry = bentGeo[at] = C.bent(own ? own[c] : null, step, mine); n.position.z = c ? 0 : slide;
     }
   };
   // A peek's reach for the figure at table i's seat j: a fist either side of its pair where it bends, resting on the
@@ -1187,7 +1189,7 @@
     if (focusTable < -1) focusTable = -2 - focusTable;
     // The countdown over the focused table's marker, and where the visitor's own cards are on screen.
     let seconds = -1, on = false, mx = 0, my = 0, mz = 0;
-    if (focusTable >= 0 && markers[focusTable].visible) { const m = markers[focusTable]; on = true; mx = m.position.x; my = m.position.y; mz = m.position.z; seconds = clockSeconds(snapshots[focusTable]); }
+    if (focusTable >= 0 && markers[focusTable].visible) { const m = markers[focusTable]; on = true; mx = m.position.x; my = m.position.y; mz = m.position.z; seconds = room.tables[focusTable].deal.stage === 2 ? -1 : clockSeconds(snapshots[focusTable]); }
     // The pair's own footprint on the felt (`ZONES.seats[].cards`, both cards and nothing round them), projected corner
     // by corner, so a press peeks only on the cards themselves.
     let quad = null;
@@ -1205,7 +1207,11 @@
     // its next deal where it deals itself, or its Deal next hand button where auto deal is off.
     if (seatedUi.shown && seatTable >= 0) {
       const s = snapshots[seatTable];
-      seatedUi.between(!!s && !!s.result && !room.tables[seatTable].deal.beforeResult, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1, !session.live && !session.autoDeal[seatTable] && !session.paused);
+      // What the dealer is at, with its seconds: shuffling between hands (in the result card), dealing the hole cards (over
+      // the visitor's own numbers).
+      const dl = room.tables[seatTable].deal, stage = dl.stage, left = stage ? Math.ceil(dl.stageLeft()) : -1;
+      seatedUi.between(!!s && !!s.result && !dl.beforeResult, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1, !session.live && !session.autoDeal[seatTable] && !session.paused, stage === 1 ? left : -1);
+      seatedUi.dealing(stage === 2 ? left : -1);
     }
     // The board cards the dealer has turned up on the visitor's table, for the HUD's 2D strip: a card only once it
     // lies there face up, never ahead of the deal.
@@ -1908,7 +1914,7 @@
     tableView = false;
     if (!snapshots) {
       TABLE_N = BL.pokerRules.TABLES; CHAIRS = TABLE_N * BL.pokerRules.SEATS; snapshots = new Array(TABLE_N);
-      botUntil = new Float64Array(TABLE_N); botFor = new Float64Array(TABLE_N); botPot = new Float64Array(TABLE_N); botPlan = new Array(TABLE_N).fill(null);
+      holeDealing = new Uint8Array(TABLE_N); botUntil = new Float64Array(TABLE_N); botFor = new Float64Array(TABLE_N); botPot = new Float64Array(TABLE_N); botPlan = new Array(TABLE_N).fill(null);
       nextHand = new Float64Array(TABLE_N); completed = new Int32Array(TABLE_N); humanAt = new Uint8Array(TABLE_N);
       staged = new Array(TABLE_N).fill(null); stagedKey = new Float64Array(TABLE_N).fill(-1); shownList = new Array(TABLE_N).fill(null); histWas = new Array(TABLE_N).fill(null); resultIds = new Array(TABLE_N).fill(null); shownStage = 0;
     }
@@ -2558,6 +2564,10 @@
       let moved = false;
       for (let i = 0; i < TABLE_N; i++) {
         const t = session.tables[i];
+        // The first turn's clock starts once the dealer has the hole cards down, not as the hand is dealt.
+        const dealing = room.tables[i].deal.stage === 2, s = snapshots[i];
+        if (holeDealing[i] && !dealing && s && s.phase === "preflop" && !s.seats.some(p => p && p.acted) && t.restamp()) { syncTable(i); moved = true; }
+        holeDealing[i] = dealing ? 1 : 0;
         try { if (t.tick(clockNow)) { syncTable(i); moved = true; } } catch (error) { session.autoDeal[i] = false; panel.notice(error.message); }
         if (botThink(i, clockNow)) moved = true;
       }
