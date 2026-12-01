@@ -324,6 +324,13 @@
   // the first frame, once the room's ear stands there.
   const TUBE_RISE = 0.6, TUBE_DEPTH = 1.6;
   let tubeRise = 0, tubeFx = false;
+  // A seat the live tables give back (`connectLive`) wins over Cold Storage: before it is taken, the Ooga goes back out
+  // by the vault's door (DOORS[4]), whatever it was in the middle of there. A switch already under way stays under way.
+  const quitColdStorage = () => {
+    if (salon !== 1) return;
+    tubeRise = 0; tubeFx = false;
+    arrive(4);
+  };
   const tubeHold = drop => {
     const r = BL.pokerSalons.ROOMS[1], t = BL.pokerSalons.TUBE, p = avatar.root.position;
     p.x = r.x + t.x; p.z = r.z + t.z; p.y = avatar.baseY + r.y - drop; avatar.root.rotation.y = Math.atan2(t.x, t.z) + Math.PI;
@@ -1388,7 +1395,7 @@
       if (restoring && live.connected) { selected = live.table; restoring = false; if (panel.focused) BL.net.setPokerVoice(selected); }
       const previous = seatTable;
       seatTable = live.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
-      if (seatTable >= 0 && previous < 0) { selected = seatTable; pendingStand = false; sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true); }
+      if (seatTable >= 0 && previous < 0) { quitColdStorage(); selected = seatTable; pendingStand = false; sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true); }
       if (live.departing && seatTable >= 0 && !pendingStand) { pendingStand = true; placeInAisle(); setView(false); }
       if (previous >= 0 && seatTable < 0) { pendingStand = false; placeInAisle(); if (panel.focused) setView(false); }
       refresh(true);
