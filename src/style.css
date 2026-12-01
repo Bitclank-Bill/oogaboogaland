@@ -12492,7 +12492,9 @@ body[data-raid-mirror] #overlay {
 #poker .poker-seated > .poker-seated-board { left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; gap: 8px; padding: 10px; pointer-events: none; animation: poker-seated-board-in 0.14s ease-out; }
 #poker .poker-seated > .poker-seated-board[hidden] { display: none; }
 .poker-seated-board .poker-seated-card { width: clamp(48px, 15vw, 104px); filter: drop-shadow(0 4px 8px #0008); }
-.poker-seated-board .poker-seated-card[data-empty] { box-sizing: border-box; border: 2px dashed #ffffff59; border-radius: 8%; background: #0000004d; filter: none; }
+#poker .poker-seated-between .poker-seated-deal { margin-top: 10px; pointer-events: auto; }
+#poker .poker-seated-between .poker-seated-deal[hidden] { display: none; }
+.poker-seated-between-cards .poker-seated-card[data-empty], .poker-seated-hand .poker-seated-card[data-empty], .poker-seated-board .poker-seated-card[data-empty] { box-sizing: border-box; border: 2px dashed #ffffff59; border-radius: 8%; background: #0000004d; filter: none; }
 @keyframes poker-seated-board-in { from { opacity: 0; transform: translate(-50%, -46%); } }
 @media (prefers-reduced-motion: reduce) { #poker .poker-seated > .poker-seated-board { animation: none; } }
 .poker-seated-plan { display: grid; gap: 6px; }
@@ -12554,6 +12556,7 @@ body[data-raid-mirror] #overlay {
 }
 .poker-seated-between-cards .poker-seated-card { width: clamp(40px, 11vw, 58px); border-radius: 5px; filter: drop-shadow(0 3px 6px #0008) brightness(0.45); }
 .poker-seated-between-cards .poker-seated-card[data-used] { outline: 2px solid var(--pk-accent); outline-offset: 2px; filter: drop-shadow(0 3px 6px #0008); }
+.poker-seated-between-next:empty { display: none; }
 .poker-seated-between-next { margin-top: 4px; font-size: 11px; color: var(--pk-muted); white-space: nowrap; }
 #poker .poker-seated-actions[data-mode="wait"] button.poker-primary:not([aria-pressed="true"]) { color: var(--pk-text); background: var(--pk-surface); border-color: var(--pk-line); }
 #poker .poker-seated-buttons button { min-height: 48px; font-size: 12px; }
@@ -16170,7 +16173,10 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 .poker-tab-tools[hidden] { display: none; }
 .poker-tab-tools-head { display: flex; align-items: center; gap: 10px; }
 .poker-tab-tools-head h3 { margin: 0; font-size: 15px; font-weight: 750; color: var(--pk-bright); }
-.poker-tab-body .poker-tab-tools-head button { min-width: 40px; padding: 0; font-size: 18px; }
+.poker-tab-body .poker-tab-tools-head button { padding: 4px 12px; font-size: 12px; }
+.poker-tab-open { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.poker-tab-open[hidden] { display: none; }
+.poker-tab-tools-body .poker-bots { margin: 4px 0 8px; }
 .poker-tab-tools-body { display: grid; gap: 12px; font-size: 11px; line-height: 1.4; color: var(--pk-text); }
 .poker-tab-tools-body .poker-sheet-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .poker-tab-tools-body [hidden] { display: none !important; }

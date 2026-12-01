@@ -374,11 +374,11 @@
     const quickButton = el.querySelector('[data-poker-action="quick"]');
     let docked = null;
     const dockMarks = [];
-    const dockTools = host => {
-      if (docked === host) return;
+    const dockTools = (host, kind = "history") => {
+      if (docked === host) { showPane(kind); return; }
       undockTools(); closeSheet(); docked = host;
       for (const node of [toolsNav, ...panes]) { const mark = document.createComment("table tools"); node.before(mark); dockMarks.push([node, mark]); host.appendChild(node); }
-      toolsNav.hidden = false; showPane("history");
+      toolsNav.hidden = false; showPane(kind);
       host.addEventListener("click", onClick); host.addEventListener("change", onChange);
     };
     const undockTools = () => {

@@ -377,7 +377,7 @@
     }
     return best < 0 ? -1 : i * 9 + best;
   };
-  // The prompt by a table: at an empty chair faced, "Y · Sit down" (and Open table beside it), else Open Table?
+  // The prompt by a table: at an empty chair faced, the table and seat (its Sit down button says the key), else Open Table?
   let offeredChair = -1;
   const showTablePrompt = index => {
     if (index !== passedTable) passedTable = -1;
@@ -386,7 +386,7 @@
     offeredTable = show; offeredChair = chair;
     tablePrompt.hidden = show < 0;
     tableSit.hidden = chair < 0; tableOpenKey.hidden = chair >= 0;
-    if (chair >= 0) tableQuestion.textContent = `Y · Sit down · Table ${show + 1} · ${BL.pokerEraTables.names[show]}, seat ${chair % 9 + 1}`;
+    if (chair >= 0) tableQuestion.textContent = `Table ${show + 1} · ${BL.pokerEraTables.names[show]}, seat ${chair % 9 + 1}`;
     else if (show >= 0) tableQuestion.textContent = `Open Table ${show + 1} · ${BL.pokerEraTables.names[show]}?`;
   };
   const pickFloorTable = index => {
@@ -1046,10 +1046,10 @@
     }
     seatedUi.frame(on, mx, my, mz, seconds, clockBank, quad, holding, landed, clockShare);
     // Between hands the HUD's result card: up once the dealer shows the result, with the practice table's seconds to
-    // its next deal where it deals itself.
+    // its next deal where it deals itself, or its Deal next hand button where auto deal is off.
     if (seatedUi.shown && seatTable >= 0) {
       const s = snapshots[seatTable];
-      seatedUi.between(!!s && !!s.result && !room.tables[seatTable].deal.beforeResult, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1);
+      seatedUi.between(!!s && !!s.result && !room.tables[seatTable].deal.beforeResult, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1, !session.live && !session.autoDeal[seatTable] && !session.paused);
     }
     // The board cards the dealer has turned up on the visitor's table, for the HUD's 2D strip: a card only once it
     // lies there face up, never ahead of the deal.
@@ -2014,7 +2014,7 @@
     if (seatTable >= 0 && !pendingStand) sit(session.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO));
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAt); panel.setDealer(room.tables[0].agent);
-    seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: host => host ? panel.dockTools(host) : panel.undockTools(), canvas: ctx.canvas, hud });
+    seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud });
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());

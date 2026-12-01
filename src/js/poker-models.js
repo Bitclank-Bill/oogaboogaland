@@ -155,12 +155,13 @@
       // edge as far as the pair's footprint allows. The chip group in front of the left hand, ZONE_OWN to the side of
       // the cards, HAND_IN in from the edge, past the fingers. The bet just beyond the cards on the facing line, the
       // button just beyond the bet, and the sorting pile just beyond the chips and the cards, beside the bet.
+      // The first hole card on the Ooga's left (+x on the side axis), the second on its right, as they are dealt.
       const cards = at(PAIR_HD, 0, PAIR_HW, PAIR_HD);
       const stack = at(HAND_IN + STACK_HD, PAIR_HW + ZONE_OWN + STACK_HW, STACK_HW, STACK_HD);
       const bet = at(depth(cards) + cards.hd + ZONE_OWN + BET_HD, 0, BET_HW, BET_HD);
       const button = at(depth(bet) + bet.hd + ZONE_OWN + BUTTON_H, 0, BUTTON_H, BUTTON_H);
       const sort = at(Math.max(depth(stack) + stack.hd, depth(cards) + cards.hd) + ZONE_OWN + SORT_HD, BET_HW + ZONE_OWN + SORT_HW, SORT_HW, SORT_HD);
-      const hole = Object.freeze([-1, 1].map(k => Object.freeze({ x: cards.x + sx * k * HOLE_OFF, z: cards.z + sz * k * HOLE_OFF })));
+      const hole = Object.freeze([1, -1].map(k => Object.freeze({ x: cards.x + sx * k * HOLE_OFF, z: cards.z + sz * k * HOLE_OFF })));
       return Object.freeze({ cards, stack, bet, sort, button, hole });
     });
     const middle = (x, z, hw, hd) => { while (!corners(x, z, 0, hw, hd, onFeltEdge)) z += 0.005; return zone(x, z, 0, hw, hd); };
@@ -226,7 +227,7 @@
   // Two cards fanned on the felt, the second lying on the first: STACK over it (poker-cards.js), and on Canvas 2D sorted
   // as one stack with it, its layers after the first card's, so it stays on top from every side.
   const pairOnFelt = geo => {
-    const low = onFelt(geo, -0.26 * CARD_K), high = onFelt(geo, 0.26 * CARD_K, BL.pokerCards.STACK * CARD_K);
+    const low = onFelt(geo, 0.26 * CARD_K), high = onFelt(geo, -0.26 * CARD_K, BL.pokerCards.STACK * CARD_K);
     high.layerAnchor = low; high.layerBase = BL.pokerCards.LEVELS + 1;
     return [low, high];
   };
