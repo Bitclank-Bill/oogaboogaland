@@ -55,12 +55,15 @@
       // Table tools (hand history, chip style, pause, practice or live tables) opens from here too, so the visitor
       // never has to leave the first person for it; Stand up goes last with the seat's own options.
       const stand = pane.querySelector('[data-seated-act="stand"]'), group = pane.querySelector(".poker-seated-tools");
-      if (group) { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "tools"; b.textContent = "Table tools"; group.append(b); }
+      // The tab outlives a visit, so what goes into it is made on the first visit and found again after.
+      if (group && !group.querySelector('[data-seated-act="tools"]')) { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "tools"; b.textContent = "Table tools"; group.append(b); }
       if (stand && group) group.append(stand);
       // Table tools in the tab itself, in place of the seat's own controls, with an arrow back to them.
-      const view = document.createElement("div"); view.className = "poker-tab-tools"; view.hidden = true;
-      view.innerHTML = '<div class="poker-tab-tools-head"><button type="button" data-seated-act="tools-back" aria-label="Back to your seat">\u2190</button><h3>Table tools</h3></div><div class="poker-tab-tools-body"></div>';
-      pane.appendChild(view);
+      if (!pane.querySelector(".poker-tab-tools")) {
+        const view = document.createElement("div"); view.className = "poker-tab-tools"; view.hidden = true;
+        view.innerHTML = '<div class="poker-tab-tools-head"><button type="button" data-seated-act="tools-back" aria-label="Back to your seat">\u2190</button><h3>Table tools</h3></div><div class="poker-tab-tools-body"></div>';
+        pane.appendChild(view);
+      }
     }
     const toolsView = pane && pane.querySelector(".poker-tab-tools"), toolsBody = toolsView && toolsView.querySelector(".poker-tab-tools-body");
     const showTools = on => {
