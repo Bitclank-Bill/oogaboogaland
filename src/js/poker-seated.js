@@ -94,11 +94,11 @@
       if (key === cardsKey) return;
       cardsKey = key; betweenCards.hidden = !holes; betweenCards.replaceChildren();
       if (!holes) return;
-      const used = new Set();
-      for (const h of holes) for (const c of bestFive(h, board)) used.add(c);
-      const names = [], card = (c, row) => {
+      // Each winner's own two lit by their own best five; the board's by the first winner's (the largest share, the
+      // main pot's on a split or side pots), so it reads as that one hand.
+      const fives = holes.map(h => bestFive(h, board)), names = [], card = (c, row, five) => {
         const n = document.createElement("span"); n.className = "poker-seated-card";
-        if (used.has(c)) { n.dataset.used = ""; names.push(BL.pokerCards.label(c)); }
+        if (five.includes(c)) { n.dataset.used = ""; names.push(BL.pokerCards.label(c)); }
         n.appendChild(BL.pokerCards.svg(c)); row.appendChild(n);
       };
       // Each pair in the order it lies on the felt (the second on the left), as the visitor's own inset shows theirs.
@@ -106,13 +106,13 @@
       betweenCards.toggleAttribute("data-many", !!rows && rows.length > MANY);
       holes.forEach((h, k) => {
         const pair = document.createElement("div"); pair.className = "poker-seated-between-pair"; top.appendChild(pair);
-        const cards = document.createElement("div"); pair.appendChild(cards); card(h[1], cards); card(h[0], cards);
+        const cards = document.createElement("div"); pair.appendChild(cards); card(h[1], cards, fives[k]); card(h[0], cards, fives[k]);
         if (!rows) return;
         const [who, hand, won] = rows[k], text = document.createElement("div"); pair.appendChild(text);
         for (const [cls, line] of [["name", who], ["hand", hand], ["won", won]]) { const n = document.createElement("span"); n.className = "poker-seated-between-" + cls; n.textContent = line; text.appendChild(n); }
       });
       const bottom = document.createElement("div"); bottom.className = "poker-seated-between-row"; betweenCards.appendChild(bottom);
-      for (const c of board) card(c, bottom);
+      for (const c of board) card(c, bottom, fives[0]);
       betweenCards.setAttribute("aria-label", "Winning hand" + (holes.length > 1 ? "s" : "") + ": " + names.join(", "));
     };
     // The result's two lines: the winner (the visitor as "You") and the pot, or every winner (a split where they share
