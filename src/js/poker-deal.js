@@ -54,13 +54,15 @@
   const SEATS = BL.pokerRules.SEATS, PLAY = BL.pokerRules.PLAY, TAU = Math.PI * 2;
   const K = P.CARD_K, CARD_W = P.CARD_W, CARD_L = P.CARD_L, FELT_Y = P.FELT_Y;
   // A card's paper's half thickness (poker-cards.js's 0.004 at CARD_K), and where the felt's cards stand (the table's
-  // backs and board, poker-models.js): a seat's first hole card at HOLE_Y, its second a card's STACK over it, a board
-  // card at BOARD_Y; the burn pile's lowest card at PILE_Y, each card GAP (a STACK) over every card it overlaps. Like
+  // backs and board, poker-models.js): a seat's first hole card, a board card and the burn pile's lowest card flat on
+  // the felt (CARD_LIFT), a seat's second a card's STACK over its first, each pile card GAP (a STACK) over every card
+  // it overlaps. Like
   // the felt's own, each card's height and every STACK are raised by the table's `rise` (poker-models.js `cardRise`),
   // so no print layer flickers at any distance; on Canvas 2D the burn pile sorts as one stack (`layerAnchor`, its
   // cards' `layerBase` by height), as the hole pairs do.
   const HALF = 0.004 * K, STACK = BL.pokerCards.STACK, LEVELS = BL.pokerCards.LEVELS, GAP = STACK * K;
-  const HOLE_Y = FELT_Y + 0.02, BOARD_Y = FELT_Y + 0.03, PILE_Y = FELT_Y + 0.02;
+  // All three lie flat on the felt (poker-models.js `CARD_LIFT`), raised with the rise as the felt's own cards are.
+  const LIFT = P.CARD_LIFT;
   const POOL = 52, Q = 128;
   // The deck in hand: its bottom's middle at DECK, long side across the table (DECK_YAW), PER of height a card (a deck
   // drawn as a block, far thinner than 52 of the felt's cards laid on each other), wholly inside ZONES.deck.
@@ -292,7 +294,7 @@
     const ft = new Float32Array(POOL), fd = new Float32Array(POOL), land = new Uint8Array(POOL), landA = new Int8Array(POOL), landB = new Int8Array(POOL), cardOf = new Int8Array(POOL);
     // The hand each flying pool card was dealt in (a board card's face learnt later goes only to its own hand's card).
     const flyHand = new Float64Array(POOL).fill(-1);
-    // Each burn pile card's height in the pile (the cards it lies over, resting or on their way), its y PILE_Y + GAP
+    // Each burn pile card's height in the pile (the cards it lies over, resting or on their way), its y CARD_LIFT + GAP
     // a level, times the table's rise.
     const pileLvl = new Uint8Array(POOL);
     // A card just launched (`born`, `bornN` of them) flies from where its source says: the deck's top (`srcA` cards under
@@ -342,7 +344,7 @@
     let srcN = 0, spotLvl = 0, burnLvl = 0;
 
     // -- poses --
-    const pileY = level => PILE_Y + level * GAP * F[RISE];
+    const pileY = level => FELT_Y + (LIFT + level * GAP) * F[RISE];
     // The burn pile's next spot, into `spot` (x level z yaw): hashed from the table, the hand and its place in the pile,
     // its rotated card wholly inside ZONES.burn, a level over the highest pile card (resting or on its way) it overlaps.
     const pileSpot = place => {
@@ -382,7 +384,7 @@
     const glide = n => {
       const o = n * 5, u = ft[n] < fd[n] ? ft[n] / fd[n] : 1, e = 1 - (1 - u) * (1 - u);
       // (a pile or a seat's second card lands at its height for the table's rise this frame)
-      if (land[n] === L_PILE) to[o + 1] = PILE_Y + pileLvl[n] * GAP * F[RISE]; else if (land[n] === L_HOLE || land[n] === L_FACE) to[o + 1] = HOLE_Y + landB[n] * GAP * F[RISE];
+      if (land[n] === L_PILE) to[o + 1] = FELT_Y + (LIFT + pileLvl[n] * GAP) * F[RISE]; else if (land[n] === L_HOLE || land[n] === L_FACE) to[o + 1] = FELT_Y + (LIFT + landB[n] * GAP) * F[RISE];
       POSE[0] = from[o] + (to[o] - from[o]) * e; POSE[1] = from[o + 1] + (to[o + 1] - from[o + 1]) * e + (u < 1 ? arc[n] * Math.sin(Math.PI * e) : 0); POSE[2] = from[o + 2] + (to[o + 2] - from[o + 2]) * e;
       POSE[3] = from[o + 3] + (to[o + 3] - from[o + 3]) * e; POSE[4] = from[o + 4] + (to[o + 4] - from[o + 4]) * u * u * (3 - 2 * u);
       drawCard(n);
@@ -722,20 +724,20 @@
         else break;
       }
       // The cards launched: where each comes from and goes to, and drawn at its start.
-      const gap = GAP * F[RISE];
+      const gap = GAP * F[RISE], rest = FELT_Y + LIFT * F[RISE];
       if (bornN) for (let n = 0; n < POOL; n++) {
         if (!born[n]) continue;
         const o = n * 5, a = srcA[n], kind = land[n], lb = landB[n], la = landA[n];
         born[n] = 0; bornN--;
         if (src[n] === S_DECK) { from[o] = DECK.x; from[o + 1] = DECK.y + a * PER + HALF; from[o + 2] = DECK.z; from[o + 3] = DECK_YAW; }
-        else if (src[n] === S_SEAT) { from[o] = HOLE_XZ[a * 2]; from[o + 1] = HOLE_Y + (a & 1) * gap; from[o + 2] = HOLE_XZ[a * 2 + 1]; from[o + 3] = SEAT_YAW[a >> 1]; }
-        else if (src[n] === S_SLOT) { from[o] = SLOT_XZ[a * 2]; from[o + 1] = BOARD_Y; from[o + 2] = SLOT_XZ[a * 2 + 1]; from[o + 3] = Math.PI; }
-        else { from[o] = to[o]; from[o + 1] = PILE_Y + pileLvl[n] * gap; from[o + 2] = to[o + 2]; from[o + 3] = to[o + 3]; }
-        if (kind === L_HOLE || kind === L_FACE) { to[o] = HOLE_XZ[la * 4 + lb * 2]; to[o + 1] = HOLE_Y + lb * gap; to[o + 2] = HOLE_XZ[la * 4 + lb * 2 + 1]; to[o + 3] = SEAT_YAW[la]; }
-        else if (kind === L_BOARD) { to[o] = SLOT_XZ[la * 2]; to[o + 1] = BOARD_Y; to[o + 2] = SLOT_XZ[la * 2 + 1]; to[o + 3] = Math.PI; }
+        else if (src[n] === S_SEAT) { from[o] = HOLE_XZ[a * 2]; from[o + 1] = rest + (a & 1) * gap; from[o + 2] = HOLE_XZ[a * 2 + 1]; from[o + 3] = SEAT_YAW[a >> 1]; }
+        else if (src[n] === S_SLOT) { from[o] = SLOT_XZ[a * 2]; from[o + 1] = rest; from[o + 2] = SLOT_XZ[a * 2 + 1]; from[o + 3] = Math.PI; }
+        else { from[o] = to[o]; from[o + 1] = rest + pileLvl[n] * gap; from[o + 2] = to[o + 2]; from[o + 3] = to[o + 3]; }
+        if (kind === L_HOLE || kind === L_FACE) { to[o] = HOLE_XZ[la * 4 + lb * 2]; to[o + 1] = rest + lb * gap; to[o + 2] = HOLE_XZ[la * 4 + lb * 2 + 1]; to[o + 3] = SEAT_YAW[la]; }
+        else if (kind === L_BOARD) { to[o] = SLOT_XZ[la * 2]; to[o + 1] = rest; to[o + 2] = SLOT_XZ[la * 2 + 1]; to[o + 3] = Math.PI; }
         // Into the deck: its top flush with the deck's top as it lands (the cards already on their way under it).
         else if (kind === L_DECK) { to[o] = DECK.x; to[o + 1] = DECK.y + topTo[n] * PER - HALF; to[o + 2] = DECK.z; to[o + 3] = DECK_YAW; }
-        else to[o + 1] = PILE_Y + pileLvl[n] * gap;
+        else to[o + 1] = rest + pileLvl[n] * gap;
         from[o + 4] = faceUp[n] & 1 ? 0 : Math.PI; to[o + 4] = faceUp[n] & 2 ? 0 : Math.PI;
         const turn = to[o + 3] - from[o + 3];
         to[o + 3] = from[o + 3] + Math.atan2(Math.sin(turn), Math.cos(turn));

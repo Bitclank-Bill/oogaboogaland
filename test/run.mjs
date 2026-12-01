@@ -43835,9 +43835,10 @@ const pokerTellPropChecks = (BL) => {
   const count = n => 1 + n.children.reduce((k, c) => k + count(c), 0);
   const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
   const METHODS = ["beadAt", "setBeads", "placeToss", "hideToss"];
-  // A table group's children before the props: base, top, rim, felt, pinstripe; a chair, chip pile and card backs a
-  // seat; five board cards, the button, the label, the theme piece's side table, the dealer and the dealt card.
-  const BEFORE_CHILDREN = 5 + 3 * P.SEATS.length + 5 + 5;
+  // A table group's children before the props: base, top, rim, felt, pinstripe, the board's spot outlines; a chair,
+  // chip pile and card backs a seat; five board cards, the button, the label, the theme piece's side table, the dealer
+  // and the dealt card.
+  const BEFORE_CHILDREN = 6 + 3 * P.SEATS.length + 5 + 5;
   const rooms = [];
   try {
     const room = P.build(); rooms.push(room);
@@ -55232,7 +55233,7 @@ const pokerDealChecks = (BL) => {
       const t = deal.tally();
       if (t.total !== 52) bad++;
       if (deal.ready && deal.events().length) readyEarly = true;
-      if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + 0.01 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
+      if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + P.CARD_LIFT - 1e-6 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
     }
     const end = deal.tally();
     record("poker deal (#955): through the hand the cards on the felt, in flight, on the burn pile and in the deck always make 52, the pile's every card lies in its zone, and the table is ready only after the collect and the shuffle, with the whole deck back",

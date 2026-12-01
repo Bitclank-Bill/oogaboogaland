@@ -1024,7 +1024,7 @@
       quad = CARDS_QUAD;
       for (let k = 0; k < 4 && quad; k++) {
         const a = k === 0 || k === 3 ? -1 : 1, b = k < 2 ? -1 : 1;
-        const at = renderer.project(T.x + z.x + c * a * z.hw + sn * b * z.hd, BL.pokerModels.FELT_Y + 0.03, T.z + z.z - sn * a * z.hw + c * b * z.hd, SCR_A);
+        const at = renderer.project(T.x + z.x + c * a * z.hw + sn * b * z.hd, BL.pokerModels.FELT_Y + BL.pokerModels.CARD_LIFT, T.z + z.z - sn * a * z.hw + c * b * z.hd, SCR_A);
         if (at) { quad[2 * k] = at.x; quad[2 * k + 1] = at.y; } else quad = null;
       }
     }
