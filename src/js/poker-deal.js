@@ -74,7 +74,7 @@
   // Where the hands go, in the table's frame: the left fist below the deck's near edge, the arm angled down to it so the
   // deck, kept level, comes out of the top of the fist between thumb and finger; the right fist resting on the rail at
   // REST_R, at TAKE_UP over the deck's near right end to take its top card.
-  const GRIP = Object.freeze({ x: DECK.x - 0.02, y: DECK.y - 0.075, z: DECK.z - CARD_W / 2 - 0.07 });
+  const GRIP = Object.freeze({ x: DECK.x - 0.02, y: DECK.y - 0.11, z: DECK.z - CARD_W / 2 - 0.07 });
   const REST_R = Object.freeze({ x: -0.34, y: P.RAIL_TOP + 0.09, z: -P.RAIL_B });
   const TAKE_X = DECK.x - 0.1, TAKE_Z = DECK.z - 0.05, TAKE_UP = 0.07;
   // The shuffle, in the air over the felt's edge before the dealer: the halves' bottoms' middles at SHUF +-HALF_X (their
