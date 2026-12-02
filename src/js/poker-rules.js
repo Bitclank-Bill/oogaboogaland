@@ -407,7 +407,9 @@
       seats.forEach((s, i) => {
         if (!s || !s.inHand || s.state !== "postBB") return;
         if (i !== sb && i !== bb && (!s.owe || s.owe & 2)) { pay(s, big); s.lastAction = "Big blind"; log(`${s.name} posts the big blind`); }
-        if (s.owe & 1 && i !== sb) {
+        // A stack no bigger than the small blind posts it live, all in: dead money alone could never win a pot.
+        if (s.owe & 1 && i !== sb && !s.roundBet && s.stack <= small) { pay(s, s.stack); s.lastAction = "All in"; log(`${s.name} posts ${s.roundBet} all in for the missed small blind`); }
+        else if (s.owe & 1 && i !== sb) {
           const dead = Math.min(s.stack, small); s.stack -= dead; s.totalBet += dead; s.dead = dead;
           if (i !== bb && !(s.owe & 2)) s.lastAction = "Missed blind";
           log(`${s.name} posts ${dead} dead for the missed small blind`);
