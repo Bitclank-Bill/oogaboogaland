@@ -8,7 +8,7 @@
   const LEVEL = { riffle: .8, card: .8, chip: .65, bet: .8, check: .8, fold: .8, turn: .85,
     alert: .8, bank: .85, expired: .8, allin: .9, win: .9, pot: .8, room: 1 };
   const create = (ctx, destination, ambience = false) => {
-    const buffers = Object.create(null), controllers = new Set(), voices = [];
+    const buffers = Object.create(null), pending = Object.create(null), controllers = new Set(), voices = [];
     let disposed = false, loading = null;
     for (let i = 0; i < (ambience ? 1 : 10); i++) {
       const gain = ctx.createGain(), pan = ctx.createStereoPanner();
@@ -23,8 +23,7 @@
       source.disconnect();
     };
     const stop = () => { for (const voice of voices) release(voice); };
-    const load = async key => {
-      if (buffers[key] || disposed) return;
+    const decode = async key => {
       const data = BL.pokerFoleyData, value = data.clips[key];
       let bytes;
       if (data.external) {
@@ -44,6 +43,13 @@
       const buffer = await ctx.decodeAudioData(bytes);
       if (!disposed) buffers[key] = buffer;
     };
+    // A failed batch may be retried while its siblings are still fetching or decoding. Share each key's whole
+    // operation until it settles; only a failed key is retried, and a completed buffer needs no further work.
+    const load = key => {
+      if (buffers[key] || disposed) return;
+      if (!pending[key]) pending[key] = decode(key).finally(() => { delete pending[key]; });
+      return pending[key];
+    };
     const prepare = () => {
       if (disposed) return Promise.resolve(false);
       if (!loading) loading = Promise.resolve().then(() => BL.deferred.load("poker-foley")).then(() => {
@@ -55,6 +61,9 @@
     // A new clock stage stops the preceding tick/knock. No queue: a late card should remain silent.
     const play = (key, alert = false, pan = 0) => {
       if (disposed || ctx.state !== "running" || !buffers[key]) return false;
+      // An automatic check can open the next street with the same player on turn, in the very frame the bank
+      // expires. Let the bell finish; skip that turn knock instead of replacing it or queuing a stale alert.
+      if (alert && key === "turn" && voices[8].key === "expired") return false;
       const important = !ambience && (key === "allin" || key === "win");
       if (alert) release(voices[8]);
       if (important) release(voices[9]);
