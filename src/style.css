@@ -12530,7 +12530,10 @@ body[data-raid-mirror] #overlay {
 /* The rail's and its board's faces: the rank over the suit, centred and as large as the card allows, on the card's paper. */
 :is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank] { container-type: inline-size; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; border-radius: 9%; background: linear-gradient(120deg, #fffdf4, #e5e3d7); color: #222a2b; overflow: hidden; }
 :is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank] svg { display: none; }
-:is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank]::before { content: attr(data-rank); font: 800 56cqw/0.95 Georgia, serif; letter-spacing: -0.06em; }
+/* Georgia's figures are old-style (a 10's 1 and 0 stand at x-height beside a capital Q), so the ranks take their digits
+   from a serif with lining figures (`poker-rank-digits`, a device font, 0 to 9 only) at the letters' cap height. */
+@font-face { font-family: "poker-rank-digits"; src: local("Times New Roman Bold"), local("TimesNewRomanPS-BoldMT"), local("Times-Bold"), local("Liberation Serif Bold"); font-weight: 700 900; unicode-range: U+30-39; }
+:is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank]::before { content: attr(data-rank); font: 800 56cqw/0.95 "poker-rank-digits", Georgia, serif; letter-spacing: -0.06em; }
 :is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank]::after { content: attr(data-suit); font: 52cqw/0.95 Georgia, serif; }
 :is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-red="true"] { color: #a32c40; }
 /* The visitor's own block at the top of the betting panel: whose turn it is over the clock, the numbers, then the seat's
