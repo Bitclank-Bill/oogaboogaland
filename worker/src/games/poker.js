@@ -103,7 +103,7 @@ const parse = (m) => {
     return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots, stack: m.stack };
   }
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan } : null;
-  if (m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back") return { t: m.t };
+  if (m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "show") return { t: m.t };
   if (m.t === "act") {
     if (!ACTIONS.has(m.a) || !Number.isSafeInteger(m.h) || m.h < 1 || !Number.isSafeInteger(m.v) || m.v < 0) return null;
     if (m.a === "raise" && !(Number.isSafeInteger(m.n) && m.n > 0 && m.n <= MAX_STACK)) return null;
@@ -431,6 +431,8 @@ const create = (now, env, name = "") => {
         if (turn.id === q.seatId) turn.dueAt = at;
         return true;
       }
+      // A hand over with the player's cards face down: they may show them to the table (the rules' `show`).
+      if (m.t === "show") return seated && rules.show(q.seatId);
       // Sitting out and back: at once between hands, else a wish for the next deal (asked again, taken back).
       if (m.t === "sitout" || m.t === "back") {
         if (!seated) return false;

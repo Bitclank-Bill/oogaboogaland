@@ -827,16 +827,17 @@ test("an all-in runout, its showdown, collect and shuffle are one ordered timeli
   // Everyone left calls the all in: one decision deals the whole board.
   t.g.message(t.p, { t: "act", a: "raise", n: all.game.legal.max, h: 1, v: all.game.version }, t.now);
   for (let guard = 0; guard < 600 && t.state().game.phase !== "showdown"; guard++) { t.now += 250; t.g.step(t.now); }
-  const ended = t.now, s = t.state(), ev = s.play, tail = ev.slice(ev.findIndex((e) => e[2] === PLAY.BURN));
+  const ended = t.now, s = t.state(), ev = s.play, tail = ev.slice(ev.findIndex((e) => e[2] === PLAY.REVEAL));
   const { BURN, BOARD, REVEAL, RESULT, COLLECT, SHUFFLE } = PLAY, live = s.game.seats.filter((x) => x && x.inHand && !x.folded).length;
-  assert.deepEqual(tail.map((e) => e[2]), [BURN, BOARD, BOARD, BOARD, BURN, BOARD, BURN, BOARD, ...Array(live).fill(REVEAL), RESULT, COLLECT, SHUFFLE]);
+  // Betting over, the hands are turned up first, then the board is run out.
+  assert.deepEqual(tail.map((e) => e[2]), [...Array(live).fill(REVEAL), BURN, BOARD, BOARD, BOARD, BURN, BOARD, BURN, BOARD, RESULT, COLLECT, SHUFFLE]);
   assert.ok(ev.every((e, i) => !i || e[5] >= ev[i - 1][6]), "in order, none overlapping");
   assert.deepEqual(t.g.stateFor(w).play, ev, "the spectator's is the same");
   assert.equal(tail.at(-1)[6] - tail.at(-1)[5], 3630, "poker-deal.js's shuffle");
-  // The dealer waits before the turn and the river and, half as long, before the hands are turned over: the reveals
-  // start that much after the eight cards' own beats, and the next hand waits that much longer than the gap.
+  // The dealer waits before the turn and the river and, half as long, before the result: it starts that much after the
+  // runout's eight cards' own beats, and the next hand waits that much longer than the gap.
   const waits = 2.5 * globalThis.BL.pokerRules.DEAL.RUNOUT * 1000, cards = 3 * CARD_MS[BURN] + 5 * CARD_MS[BOARD];
-  assert.equal(tail.find((e) => e[2] === REVEAL)[5] - tail[0][5], cards + waits, "the runout's streets each get their wait");
+  assert.equal(tail.find((e) => e[2] === RESULT)[5] - tail.find((e) => e[2] === BURN)[5], cards + waits, "the runout's streets each get their wait");
   t.g.step(ended + HAND_GAP_MS);
   assert.equal(t.state().game.hand, 1, "the gap alone would deal before the result is shown");
   // The deal is announced at the gap past those waits; its cards, and so its first clock, wait for the shuffle.

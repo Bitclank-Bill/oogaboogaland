@@ -173,6 +173,8 @@
     let deck = [], cursor = 0, board = [], phase = "waiting", turn = -1, dealer = -1;
     let small = SMALL, big = BIG, limit = TABLE_MAX;
     let currentBet = 0, lastRaise = BIG, hand = 0, version = 0, lastPot = 0, result = null, history = [], smallBlind = -1, bigBlind = -1;
+    // The hands were turned over as soon as betting was over (an all-in runout, `advance`), so the showdown turns none.
+    let turnedEarly = false;
     let known = new Map(), before = null, beforeDealer = -1, sequence = [];
     const clockOn = !sealed;
     let now = 0, actEnd = 0, bankEnd = 0, bankLeft = 0;
@@ -207,11 +209,13 @@
       if (s.state === "sittingOut") { actEnd = bankEnd = now; return; }
       actEnd = now + ACT_TIME; bankEnd = actEnd + bankLeft;
     };
+    // Every live hand turned face up, from left of the button round.
+    const turnOver = () => { for (let n = 1; n <= SEATS; n++) { const i = (dealer + n) % SEATS, s = seats[i]; if (s && s.inHand && !s.folded) sequence.push(PLAY.REVEAL, i, 0); } };
     const pay = (s, amount) => { const paid = Math.min(s.stack, amount); s.stack -= paid; s.roundBet += paid; s.totalBet += paid; };
     const finish = () => {
       if (sealed && contenders().length > 1 && (board.some(c => !known.has(c)) || contenders().some(s => s.cards.some(c => !known.has(c))))) { phase = "reveal"; turn = -1; version++; return; }
       lastPot = pot();
-      if (contenders().length > 1) for (let n = 1; n <= SEATS; n++) { const i = (dealer + n) % SEATS, s = seats[i]; if (s && s.inHand && !s.folded) sequence.push(PLAY.REVEAL, i, 0); }
+      if (contenders().length > 1 && !turnedEarly) turnOver();
       sequence.push(PLAY.RESULT, contenders().length > 1 ? 1 : 0, 0);
       if (contenders().length === 1) {
         const winner = seats.indexOf(contenders()[0]), awards = new Array(SEATS).fill(0); awards[winner] = lastPot;
@@ -241,6 +245,9 @@
       // side pot (notably when the big blind is all in for less than its blind).
       if (funded.length === 1) currentBet = Math.min(currentBet, Math.max(...contenders().filter(s => s !== funded[0]).map(s => s.roundBet)));
       if (!funded.length || funded.length === 1 && funded[0].roundBet >= currentBet) {
+        // Betting is over with the board still to come: the hands are turned up now, before the runout, as a card room
+        // does (a sealed table's hole cards open only at the showdown, so it turns them there).
+        if (!sealed && !turnedEarly && phase !== "river") { turnOver(); turnedEarly = true; }
         while (playing() && phase !== "reveal") street();
         return;
       }
@@ -314,6 +321,14 @@
       if (s.state === "postBB" || s.state === "waitBB") s.state = planned(s);
       version++;
     };
+    // A hand over: a player who was still in it and whose cards stayed face down may show them (the snapshot then carries
+    // them to everyone). Answers whether it did.
+    const show = id => {
+      const s = seats.find(s => s && s.id === id);
+      if (!s || phase !== "showdown" || !result || !s.inHand || s.folded || s.shown || result.revealed) return false;
+      s.shown = true; version++; log(`${s.name} shows`);
+      return true;
+    };
     // Back from sitting out: into the hand still in play if the seat is in it, else by its plan.
     const back = id => {
       const s = seats.find(s => s && s.id === id);
@@ -373,10 +388,10 @@
       if (seats.filter(s => s && s.stack > 0 && s.state !== "sittingOut").length < 2) throw new Error("At least two funded players are needed");
       const fresh = sealed ? Array.from({ length: 52 }, (_, i) => i) : shuffledDeck(); // Fail before mutating any hand or balance.
       before = seats.map(s => s?.stack ?? null); beforeDealer = dealer; known = new Map();
-      deck = fresh; cursor = 0; board = []; sequence = []; result = null; lastPot = 0; hand++; phase = "preflop";
+      deck = fresh; cursor = 0; board = []; sequence = []; result = null; lastPot = 0; hand++; phase = "preflop"; turnedEarly = false;
       currentBet = big; lastRaise = big;
       for (const s of seats) if (s) {
-        s.cards = []; s.inHand = false; s.folded = false; s.roundBet = s.totalBet = s.dead = 0; s.acted = false; s.lastActedBet = 0; s.lastAction = "";
+        s.cards = []; s.inHand = false; s.folded = false; s.shown = false; s.roundBet = s.totalBet = s.dead = 0; s.acted = false; s.lastActedBet = 0; s.lastAction = "";
         if (s.state === "waiting") s.state = planned(s);
       }
       // Fewer than two playing: the game is starting again, and everyone waiting plays with no post.
@@ -473,7 +488,7 @@
       result: result ? { revealed: result.revealed, names: result.names.slice(), awards: result.awards.slice(), pots: result.pots.map(p => ({ ...p, winners: p.winners.slice() })) } : null,
       clock: clockOn && playing() && turn >= 0 ? { seat: turn, actEnd, bankEnd, bankLeft } : null,
       seats: seats.map(s => s ? { id: s.id, name: s.name, bot: s.bot, style: s.style, stack: s.stack, inHand: s.inHand, folded: s.folded, roundBet: s.roundBet, totalBet: s.totalBet, dead: s.dead || 0, lastAction: s.lastAction, state: s.state, plan: s.plan, sitNext: !!s.sitNext, owe: s.owe || 0,
-        ...(racks ? { rack: s.rack } : null), cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
+        ...(racks ? { rack: s.rack } : null), shown: !!s.shown, cards: s.id === viewer || phase === "showdown" && (result?.revealed && s.inHand && !s.folded || s.shown) ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
       legal: legal(viewer)
     });
     // The hand under way called off: every stack as it was dealt, the button back where it was (a sealed table's dealer
@@ -496,7 +511,7 @@
       else { makeRoom(to - s.stack); const add = Math.min(to - s.stack, room()), own = sealed ? 0 : Math.min(add, s.rack); s.rack -= own; s.stack += add; }
       log(`${s.name} starts with ${s.stack}`);
     };
-    const api = { join, leave, choose, back, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, choose, back, show, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {

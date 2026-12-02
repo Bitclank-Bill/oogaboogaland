@@ -23,13 +23,14 @@
   const chips = n => number.format(n);
   const STREET = { waiting: "Between hands", preflop: "Pre-flop", flop: "Flop", turn: "Turn", river: "River", reveal: "Showdown", showdown: "Hand complete" };
   // The hole cards a page may draw face up at seat j: the visitor's own (`own`) only while they peek, anyone's the
-  // snapshot shows at showdown, never any other. A spectator's and another player's snapshot carry nulls for every
+  // snapshot shows at showdown (turned over there, or shown by their player after a hand won by folds), never any other. A spectator's and another player's snapshot carry nulls for every
   // hidden card, so even a wrong caller could draw nothing private; this is the page's own second guard.
   const faceCards = (s, j, own, peeking) => {
     const p = s && s.seats[j];
     if (!p || !p.inHand || p.cards.length !== 2 || !p.cards.every(Number.isInteger)) return null;
-    if (j === own) return peeking || s.phase === "showdown" && s.result && s.result.revealed && !p.folded ? p.cards : null;
-    return s.phase === "showdown" && s.result && s.result.revealed && !p.folded ? p.cards : null;
+    const shown = s.phase === "showdown" && s.result && (s.result.revealed && !p.folded || p.shown);
+    if (j === own) return peeking || shown ? p.cards : null;
+    return shown ? p.cards : null;
   };
   // A turn clock's colour, wherever it shows (the rail's ring, the gold line's disc, the marker over the acting head and
   // its seconds): the visitor's own turn green to yellow to red as `fraction` (1 to 0) drains, another seat's violet,
@@ -247,7 +248,7 @@
         const winner = !!p.inHand && !!s.result && s.result.pots.some(q => !q.refund && q.winners.includes(j)), allIn = p.inHand && !p.folded && p.stack === 0 && !s.result;
         const mine = j === seat && p.inHand && p.cards.length === 2 && p.cards.every(Number.isInteger);
         const faces = mine ? p.cards : faceCards(s, j, seat, false);
-        const shown = !!faces && full && (!!s.result && !!s.result.revealed || mine);
+        const shown = !!faces && full && (!!s.result && (!!s.result.revealed || p.shown) || mine);
         const handName = shown ? R.evaluate(faces.concat(board)).name : "";
         const name = s.result && s.result.names && s.result.names[j] || p.name;
         const pos = j === s.dealer ? "D" : j === s.smallBlind ? "SB" : j === s.bigBlind ? "BB" : String(j + 1);
@@ -268,8 +269,9 @@
         // A card shows in the rail only once the dealer has it down on the felt in front of the seat (`railLanded`).
         // The visitor's own cards stay after a fold, faded with their row (`.folded`); anyone else's go with the muck.
         const down = railLanded >> 2 * j & 3;
-        const cardKey = !p.inHand ? "" : p.folded && !(j === seat && faces) ? "x" : (faces ? faces.join(",") : "b") + down;
-        if (cardKey !== row.cardKey) { row.cardKey = cardKey; for (let k = 0; k < 2; k++) railCard(row.slots[k], cardKey === "" || cardKey === "x" || !(down >> k & 1) ? undefined : faces ? faces[k] : null); }
+        // A folded player's cards stay in their row, faded with it (backs, the visitor's own faces), so the row keeps its height.
+        const cardKey = !p.inHand ? "" : (faces ? faces.join(",") : "b") + down;
+        if (cardKey !== row.cardKey) { row.cardKey = cardKey; for (let k = 0; k < 2; k++) railCard(row.slots[k], cardKey === "" || !(down >> k & 1) ? undefined : faces ? faces[k] : null); }
         const f = faceFor ? faceFor(j, p) : null, faceKey = f ? f.key : "";
         if (faceKey !== row.faceKey) { row.faceKey = faceKey; row.face.hidden = !f; if (f) f.paint(row.face); }
       }
@@ -308,7 +310,9 @@
     // each frame whether the card is up and the seconds left (-1 unknown), and the DOM is written only when those change.
     const betweenEl = by("between"), betweenTitle = by("between-title"), betweenSub = by("between-sub"), betweenNext = by("between-next"), betweenCards = by("between-cards");
     // `deal`: the practice table waits for the visitor to deal (auto deal off), so the card offers Deal next hand.
-    const dealB = betweenEl.querySelector('[data-seated-act="start"]');
+    const dealB = betweenEl.querySelector('[data-seated-act="start"]'), showB = betweenEl.querySelector('[data-seated-act="show"]');
+    // The visitor may show their cards once a hand is over: still in it, not folded, and nothing turned them over.
+    const canShow = (s, seat) => { const p = seat >= 0 && s.seats[seat]; return !!p && s.phase === "showdown" && !!s.result && !s.result.revealed && p.inHand && !p.folded && !p.shown; };
     // The same, across the betting panel's foot in place of its three buttons in the Table view (style.css), where the
     // table shows the result itself and the card is left out.
     const dealRow = actions.querySelector(".poker-seated-deal-row");
@@ -385,7 +389,7 @@
       if (!groups) {
         // Their pair in the order it lies on the felt (the first on the left), as the visitor's own inset shows theirs;
         // face down over the board as far as it was dealt when they won without showing, the board all lit.
-        const shown = hole.every(Number.isInteger), five = new Set(shown ? bestFive(hole, board) : board);
+        const shown = hole.every(Number.isInteger), five = new Set(shown && board.length >= 3 ? bestFive(hole, board) : shown ? hole : board);
         top.className = "poker-seated-between-row"; card(hole[0], top, !shown || five.has(hole[0])); card(hole[1], top, !shown || five.has(hole[1]));
         potFives.push(five);
         read = shown ? "Winning hand: " + [...five].map(c => BL.pokerCards.label(c)).join(", ") : "Winning hand not shown" + (board.length ? ". Board: " + board.map(c => BL.pokerCards.label(c)).join(", ") : "");
@@ -430,15 +434,16 @@
       won.sort((a, b) => r.awards[b] - r.awards[a]);
       const name = j => j === seat ? "You" : r.names[j] || "Seat " + (j + 1);
       let total = 0; for (const pot of pots) total += pot.amount;
-      const showsAll = won.length > 0 && r.revealed && won.every(j => s.seats[j] && s.seats[j].cards.length === 2 && s.seats[j].cards.every(Number.isInteger));
+      const showsAll = won.length > 0 && (r.revealed || won.every(j => s.seats[j] && s.seats[j].shown)) && won.every(j => s.seats[j] && s.seats[j].cards.length === 2 && s.seats[j].cards.every(Number.isInteger));
       const full = showsAll && s.board.length === 5 && s.board.every(Number.isInteger);
       const handOf = j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name;
       if (won.length <= 1) {
         titleText = !won.length ? "Hand complete" : name(won[0]) + (won[0] === seat ? " win " : " wins ") + chips(r.awards[won[0]]);
         // A lone winner who did not show: their two cards face down over the board as far as it was dealt.
         const dealt = s.board.every(Number.isInteger);
-        subText = showsAll ? handOf(won[0]) : won.length && dealt ? "Cards not shown" : "";
-        if (full) showCards(s.seats[won[0]].cards, s.board, null); else if (won.length && !showsAll && dealt) showCards(HIDDEN, s.board, null); else showCards(null, null, null);
+        // Shown by their player after a win by folds, the hand is named once there are five cards to make it of.
+        subText = showsAll ? (s.board.length >= 3 ? handOf(won[0]) : "Cards shown") : won.length && dealt ? "Cards not shown" : "";
+        if (full || showsAll && dealt) showCards(s.seats[won[0]].cards, s.board, null); else if (won.length && !showsAll && dealt) showCards(HIDDEN, s.board, null); else showCards(null, null, null);
         return;
       }
       // Pots the same players share are shown as one: a folded player's blind makes a level of its own, and its odd chip
@@ -705,6 +710,7 @@
       // Who took the pot is the winner card's to say, not a line here.
       write(result, "result", "");
       // (no result yet: the card only shows before a first hand to deal it, so it says the table is ready)
+      showB.hidden = !canShow(s, seat);
       if (s.result) resultLines(s, seat); else { titleText = "Ready to deal"; subText = ""; showCards(null, null, null); }
       betweenIn = -2;
       showHand(s);

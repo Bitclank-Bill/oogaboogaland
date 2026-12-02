@@ -1742,6 +1742,13 @@
         else if (session.live && session.live.plans) { try { session.live.action(name); } catch (e) { panel.notice(e.message); } }
         return;
       }
+      // Showing a hand that ended with the visitor's cards face down (poker-rules.js `show`).
+      if (name === "show") {
+        if (seatTable < 0) return;
+        if (!session.live) { if (table.show(HERO)) refresh(); }
+        else if (session.live.serverDeals) session.live.action("show");
+        return;
+      }
       if (name === "back") {
         if (!session.live && seatTable >= 0) { table.back(HERO); refresh(); }
         else if (session.live?.serverDeals && seatTable >= 0) session.live.action("back");

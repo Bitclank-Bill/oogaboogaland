@@ -12498,6 +12498,9 @@ body[data-raid-mirror] #overlay {
 .poker-seated-board .poker-seated-card { width: clamp(48px, 15vw, 104px); filter: drop-shadow(0 4px 8px #0008); }
 #poker .poker-seated-between .poker-seated-deal { margin-top: 10px; pointer-events: auto; }
 #poker .poker-seated-between .poker-seated-deal[hidden] { display: none; }
+/* A player still in a hand that ended with their cards face down may show them (poker-seated.js `canShow`). */
+#poker .poker-seated-between .poker-seated-show { margin-top: 10px; pointer-events: auto; }
+#poker .poker-seated-between .poker-seated-show[hidden] { display: none; }
 .poker-seated-between-cards .poker-seated-card[data-empty], .poker-seated-hand .poker-seated-card[data-empty], .poker-seated-board .poker-seated-card[data-empty] { box-sizing: border-box; border: 2px dashed #ffffff59; border-radius: 8%; background: #0000004d; filter: none; }
 @keyframes poker-seated-board-in { from { opacity: 0; transform: translate(-50%, -46%); } }
 @media (prefers-reduced-motion: reduce) { #poker .poker-seated > .poker-seated-board { animation: none; } }
