@@ -1294,9 +1294,9 @@
       // With nobody's clock running and the dealer at rest, the next deal's countdown takes the clock's place (a practice
       // table that deals itself), so a timer always shows.
       const nextIn = !session.live && session.autoDeal[seatTable] && !session.paused && s && (s.result || s.phase === "waiting") ? Math.max(0, nextHand[seatTable]) : -1;
-      if (stage === 1 || stage === 2 && !boardDeal(seatTable)) seatedUi.dealing(dl.stageLeft(), stage === 1 ? "Shuffling" : "Dealing");
+      if (stage === 1 || stage === 2 && !boardDeal(seatTable)) seatedUi.dealing(dl.stageLeft(), stage === 1 ? "Shuffling" : "Dealing", dt);
       else if (stage === 2) seatedUi.dealing(-1);
-      else seatedUi.dealing(nextIn, "Next hand");
+      else seatedUi.dealing(nextIn, "Next hand", dt);
     }
     // The board cards the dealer has turned up on the visitor's table, for the HUD's 2D strip: a card only once it
     // lies there face up, never ahead of the deal.

@@ -340,12 +340,17 @@
     // clock's), the clock's place counts it down in grey
     // (`left` seconds, its bar from where it began, `dealMax`), and the turn's clock takes the place back once the cards
     // are down; the place stands even when empty (`data-off`), so the panel never changes height.
-    let dealMax = 0, dealWord = "";
-    const dealing = (left, word = "Dealing") => {
-      const seconds = left >= 0 ? Math.ceil(left) : -1;
+    // The dealer's own estimate of what is left moves in bursts (a riffle's pieces, the cut, the deck going home), so the
+    // place runs down from a finish time eased toward it (`dealLeft`, DEAL_EASE seconds to follow a change), at the
+    // frame's own pace: a smooth bar and countdown that still end with the dealer. `dt` the frame's seconds.
+    const DEAL_EASE = 0.6;
+    let dealMax = 0, dealWord = "", dealLeft = 0;
+    const dealing = (raw, word = "Dealing", dt = 1 / 60) => {
       // (handing the place back, its last picture stays up until the turn's clock repaints it, so it never blinks out)
-      if (seconds < 0) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); } return; }
-      if (word !== dealWord) { dealWord = word; dealMax = 0; dealingIn = -2; }
+      if (!(raw >= 0)) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); } return; }
+      if (word !== dealWord) { dealWord = word; dealMax = 0; dealingIn = -2; dealLeft = raw; }
+      else { dealLeft = Math.max(0, dealLeft - dt); dealLeft += (raw - dealLeft) * (1 - Math.exp(-dt / DEAL_EASE)); }
+      const left = dealLeft, seconds = Math.ceil(left);
       if (left > dealMax) dealMax = left;
       if (seconds !== dealingIn) { dealingIn = seconds; write(turn, "turn", word); clockNum.textContent = SECONDS[Math.min(99, seconds)]; }
       const step = dealMax > 0 ? Math.round(left / dealMax * 100) : 0;
