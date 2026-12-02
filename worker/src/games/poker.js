@@ -156,7 +156,7 @@ const create = (now, env, name = "") => {
   const personAt = (seatId) => typeof seatId === "string" && seatId[0] === "u" ? people.get(Number(seatId.slice(1))) || null : null;
   const keep = (q, stack) => { if (!q.forgotten) writes.set(q.id, { stack }); };
 
-  const sitDown = (q, wanted) => {
+  const sitDown = (q, wanted, now) => {
     const seats = rules.snapshot(null).seats;
     let at = wanted >= 0 && !seats[wanted] ? wanted : -1;
     // A chair an NPC holds is given up to a person who asks for it, or when no chair is free.
@@ -169,7 +169,9 @@ const create = (now, env, name = "") => {
     q.stack = stack; q.pending = NONE; q.standing = false; q.since = ++sat; q.out = 0; q.outAt = 0;
     keep(q, stack);
     // The first person at a table nobody sits at hosts it, its rules as they stand, its NPCs as many as sit now.
-    if (!setup.host) { setup.host = q.id; setup.bots = rules.snapshot(null).seats.filter((x) => x && x.bot).length; }
+    // A host of a table nobody sat at chooses its rules before anything is dealt (`setup.awaiting`), however they came
+    // to the chair: a sit between hands, or a seat asked for during one and given at the next start.
+    if (!setup.host) { setup.host = q.id; setup.bots = rules.snapshot(null).seats.filter((x) => x && x.bot).length; setup.awaiting = now; nextHandAt = 0; }
     return true;
   };
   // The host gone from their seat: the person seated longest hosts, or with nobody seated the table is as it was made.
@@ -243,17 +245,23 @@ const create = (now, env, name = "") => {
       if (q.out) sitOutNow(q, q.out === 1, now);
       if (sittingOut(q) && q.outAt && now - q.outAt >= SIT_OUT_MS) standUp(q);
     }
+    // Everyone leaving stands first, then the seats asked for are given, so who hosts never depends on the order the
+    // people are kept in: a seat given at a table everyone else has just left makes its taker the host, who chooses.
     for (const q of people.values()) {
       const seated = seatOf(q) >= 0;
       if (seated && (q.forgotten || !q.standing && !q.connected && now - q.awayAt >= AWAY_MS)) replace(q);
       else if (seated && q.standing) standUp(q);
-      else if (!seated && q.pending !== NONE && q.connected) sitDown(q, q.pending);
+    }
+    for (const q of people.values()) {
+      if (seatOf(q) < 0 && q.pending !== NONE && q.connected) sitDown(q, q.pending, now);
       if ((q.forgotten || !q.connected) && seatOf(q) < 0) people.delete(q.id);
     }
     // A post or wait chosen during the last hand, applied before this one is dealt.
     for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
     applySetup();
     for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id, setup.stack);
+    // (a new host chooses the rules first: nothing is dealt until they do)
+    if (setup.awaiting) return;
     try { rules.start(); live = true; } catch { nextHandAt = now + HAND_GAP_MS; }
   };
   // The first host's table starts level: every seat (the host's and each NPC's) on exactly the starting stack they chose
@@ -414,8 +422,7 @@ const create = (now, env, name = "") => {
         const first = !setup.host && ![...people.values()].some((o) => seatOf(o) >= 0);
         if (first && rules.playing && !peopleInHand()) { try { rules.abort(); afterChange(at); } catch { /* no record of the deal (a restarted object): the hand plays out */ } }
         if (rules.playing) { q.pending = m.seat; return true; }
-        if (!sitDown(q, m.seat)) return false;
-        if (first && setup.host === q.id) { setup.awaiting = at; nextHandAt = 0; }
+        if (!sitDown(q, m.seat, at)) return false;
         return true;
       }
       // Post or wait for the big blind: kept with the person and applied between hands (here, or as the next hand
@@ -475,7 +482,15 @@ const create = (now, env, name = "") => {
             break;
           }
           // Nobody seated: the NPCs alone deal nothing here (each page plays them for itself).
-          if (!setup.host) break;
+          // A seat asked for during the last hand by someone still here is given now (its taker hosting and choosing):
+          // the hand's start that would have given it never comes to a table nobody sits at.
+          if (!setup.host) {
+            let given = false;
+            for (const q of people.values()) if (seatOf(q) < 0 && q.pending !== NONE && q.connected && sitDown(q, q.pending, at)) given = true;
+            if (!given) break;
+            changed = true;
+            continue;
+          }
           if (!nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
           if (at < nextHandAt) break;
           startHand(at);

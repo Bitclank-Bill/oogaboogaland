@@ -999,6 +999,43 @@ test("a first host's table deals only once they choose; others sit meanwhile, an
   assert.equal(rules.playing, true, "dealt as the new host chooses");
 });
 
+test("a seat asked for mid-hand is given once the only person seated stands, and its taker hosts and chooses before any deal", () => {
+  for (const when of ["between hands", "mid-hand"]) {
+    const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+    const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
+    let now = 1.7e12;
+    g.join(a, now); g.join(b, now);
+    const free = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
+    g.message(a, { t: "sit", seat: free()[0] }, now);
+    chooseG(g, [a], now);
+    assert.equal(rules.playing, true, `${when}: A's game is dealt`);
+    g.message(b, { t: "sit", seat: free()[0] }, now);
+    assert.equal(g.stateFor(b).you.pending, true, `${when}: B's seat waits for the hand's end`);
+    if (when === "mid-hand") { g.message(a, { t: "stand" }, now); assert.equal(g.stateFor(a).you.standing, true); }
+    // A plays the hand out (checking or calling; standing, the clock does it for them).
+    for (let guard = 0; guard < 400 && rules.playing; guard++) {
+      const s = g.stateFor(a).game;
+      if (s.legal && when === "between hands") g.message(a, { t: "act", a: s.legal.check ? "check" : "call", h: s.hand, v: s.version }, now);
+      now += 500; g.step(now);
+    }
+    if (when === "between hands") {
+      assert.equal(rules.playing, false, "the hand is over");
+      g.message(a, { t: "stand" }, now);
+      assert.equal(g.stateFor(a).you.seat, -1, "A stands at once between hands");
+    }
+    now += HAND_GAP_MS + FIRST_DEAL_MS; g.step(now);
+    const s = g.stateFor(b);
+    assert.ok(s.you.seat >= 0, `${when}: B is seated`);
+    assert.equal(s.you.host, true, `${when}: and hosts`);
+    assert.equal(s.setup.awaiting, true, `${when}: and the table waits for B's rules`);
+    assert.equal(rules.playing, false, `${when}: nothing dealt meanwhile`);
+    now += 10 * 60000; g.step(now);
+    assert.equal(rules.playing, false, `${when}: however long B takes`);
+    assert.equal(g.message(b, keepRules(s.setup), now), true);
+    assert.equal(rules.playing, true, `${when}: B's rules deal`);
+  }
+});
+
 test("the first person to sit hosts the table and sets its rules; alone with no NPCs the dealer waits; a style shows at once", () => {
   const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };

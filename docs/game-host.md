@@ -322,7 +322,7 @@ server still had under way, from before tables of NPCs alone stopped dealing the
 refunded); nothing is dealt until the host sends their rules (`setup.awaiting`, with `setup.hostSeat` their chair), however
 long that takes. Others may sit meanwhile, in first person, with the host's name over the middle of the table ("… is
 starting a game"); a host gone `AWAY_MS` while choosing stands, their chair left empty, and the choice passes to the
-person seated longest, or with nobody left the table is its NPCs' again. Every seat starts that first hand on exactly the starting stack (`rebuy`: a person's chips past it go onto their
+person seated longest, or with nobody left the table is its NPCs' again. Whoever becomes host of a table nobody sat at chooses first however they came to the chair, including a seat asked for during a hand and given once everyone else has stood. Every seat starts that first hand on exactly the starting stack (`rebuy`: a person's chips past it go onto their
 rack, still theirs). The page draws the server's turn clock (`clock`, converted by poker-live.js into the panel's form in
 seconds on the server's clock, `now`) on the acting seat, over the visitor's cards and, on their own turn, across the
 top of the betting buttons in first person. The blinds and opponents change
