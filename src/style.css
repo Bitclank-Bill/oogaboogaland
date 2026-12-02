@@ -12631,12 +12631,12 @@ body[data-raid-mirror] #overlay {
 #poker .poker-seated-size input[data-seated="amount"]:hover:not(:disabled) { border-color: #ffffff33; }
 #poker .poker-seated-size input[data-seated="amount"]:focus { outline: none; border-color: var(--pk-bright); background: #00000059; }
 #poker .poker-seated-size input[data-seated="amount"]:disabled { opacity: 0.5; cursor: default; }
-.poker-seated-buttons { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
+/* Fold, Check or Call, and Raise keep these widths, Raise the widest, whatever they say (a long label wraps inside its button). */
+.poker-seated-buttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 6px; }
 /* Out of chips, the refill takes the whole row in the moves' place. */
 .poker-seated-buttons > [data-seated-act="refill"] { grid-column: 1 / -1; }
 #poker .poker-seated-buttons > [hidden] { display: none; }
-.poker-seated-actions[data-mode="wait"] .poker-seated-buttons { grid-template-columns: 1.2fr 1fr 1.25fr; }
-#poker .poker-seated-actions[data-mode="wait"] .poker-seated-buttons button { padding: 4px 6px; font-size: 11px; white-space: nowrap; }
+#poker .poker-seated-actions[data-mode="wait"] .poker-seated-buttons button { padding: 4px 6px; font-size: 11px; }
 #poker .poker-seated > .poker-seated-between { left: 50%; top: calc(190px + var(--safe-top)); transform: translateX(-50%); max-width: min(420px, calc(100vw - 24px)); padding: 10px 18px; text-align: center; pointer-events: none; }
 #poker .poker-seated > .poker-seated-between[hidden] { display: none; }
 .poker-seated-between-title { font-size: 18px; font-weight: 750; color: var(--pk-bright); overflow-wrap: anywhere; }
@@ -12908,7 +12908,7 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
   #poker .poker-seated > .poker-seated-actions { padding: 6px 8px; }
   .poker-seated-presets, .poker-seated-buttons { gap: 4px; }
   #poker .poker-seated-presets button { min-height: 28px; padding-block: 2px; font-size: 10.5px; }
-  #poker .poker-seated-buttons button { min-height: 34px; padding: 2px 4px; font-size: 11px; white-space: nowrap; }
+  #poker .poker-seated-buttons button { min-height: 34px; padding: 2px 4px; font-size: 11px; }
   .poker-seated-size { gap: 2px; }
   .poker-seated-size input { min-height: 22px; }
   #poker .poker-seated-size input[data-seated="amount"] { min-height: 26px; font-size: 13px; }
@@ -12940,7 +12940,7 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
   body[data-poker-seated-table] #poker .poker-seated-mine > :not(.poker-seated-plan) { display: none; }
   .poker-seated-actions { width: min(230px, 36vw); }
   #poker .poker-seated-presets button { padding-inline: 2px; font-size: 10px; }
-  .poker-seated-buttons, .poker-seated-actions[data-mode="wait"] .poker-seated-buttons { grid-template-columns: 1fr 1fr; }
+  .poker-seated-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .poker-seated-buttons [data-seated-act="raise"] { grid-column: 1 / -1; }
   #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: calc(100vw - min(230px, 36vw) - 100px); max-width: none; margin-inline: 40px auto; }
 }

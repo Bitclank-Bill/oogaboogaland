@@ -283,6 +283,8 @@
         n.classList.toggle("unused", revealed && face && !(mask & (1 << i)));
       }
     };
+    // Seconds before the action clock runs out that the ticking starts.
+    const TICK_AT = 3;
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
     const cue = (kind, alert = false) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
@@ -698,9 +700,10 @@
       if (number !== clockNumber) { clockNumber = number; n.clockNum.textContent = number < 0 ? "" : String(number); }
       if (mine && own && !held && !viewBusy && (!live || live.connection === "live" && !live.busy)) {
         // Crossings, not remaining-time tests: no stale warnings on table switch, reconnect or resumed play.
+        // The ticking TICK_AT seconds before the action clock runs out, the bell as the time runs out; the time bank
+        // starting plays nothing (the maintainer's choice; its knock, `bank`, is still packaged).
         if (clockTime < c.bankEnd && now >= c.bankEnd) cue("expired", true);
-        else if (clockTime < c.actEnd && now >= c.actEnd && c.bankEnd > c.actEnd) cue("bank", true);
-        else if (clockTime > 0 && clockTime < c.actEnd - 5 && now >= c.actEnd - 5 && now < c.actEnd) cue("alert", true);
+        else if (clockTime > 0 && clockTime < c.actEnd - TICK_AT && now >= c.actEnd - TICK_AT && now < c.actEnd) cue("alert", true);
       }
       clockTime = now;
     };
