@@ -471,8 +471,10 @@
   // Preflop a bot scores its two cards by the Chen formula and plays them by thresholds its position (players still to
   // act before the button) and the price of a call move. Postflop it estimates its equity against the live opponents by
   // ROLLOUTS random deals of their cards and the rest of the board, and compares it with the pot odds. Bets are half to
-  // three quarters of the pot, never under the legal minimum; a few bluffs and semi-bluffs keep it from being read.
-  // Each bot has a style hashed from its id: how loose it plays (wider hands) and how aggressive (more raising).
+  // three quarters of the pot, never under the legal minimum. Each bot has a style hashed from its id (`styleOf`): how
+  // loose it plays, how aggressive it is and how much it bluffs, so a table holds rocks, stations, maniacs and bluffers.
+  // Bluffs (late-position steals, light three-bets, semi-bluffs with draws, bets and river raises with nothing) come
+  // less often the more opponents are left to call them.
   // `randomInt` is the only source of chance: it seeds the rollouts' own generator once a decision.
   const ROLLOUTS = 300;
   const RC = new Uint8Array(15), SM = new Uint16Array(4), SC = new Uint8Array(4);
@@ -550,13 +552,17 @@
     }
     return won / rollouts;
   };
-  // A bot's style, each -1 to 1, hashed from its id: looseness widens the hands it plays, aggression raises more often.
+  // A bot's style, each -1 to 1, hashed from its id: `loose` widens the hands it plays and calls with (-1 a rock that
+  // plays a few premium hands, 1 a station that sees most flops), `aggr` raises more and bets thinner hands for value,
+  // and `bluff` how often it bets and raises with a draw or nothing. The hash goes through a finalizer, so seats whose
+  // ids differ only in their last character (`bot-<table>-<seat>`) still get unrelated styles.
   const styleOf = id => {
     let h = 0x811c9dc5;
     const text = String(id);
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
     h >>>= 0;
-    return { loose: (h & 0xff) / 127.5 - 1, aggr: (h >>> 8 & 0xff) / 127.5 - 1 };
+    return { loose: (h & 0xff) / 127.5 - 1, aggr: (h >>> 8 & 0xff) / 127.5 - 1, bluff: (h >>> 16 & 0xff) / 127.5 - 1 };
   };
   // A raise to `frac` of the pot over the call, rounded to the small blind, inside the legal range; one that would leave
   // less than a third of the stack behind goes all in.
@@ -580,31 +586,42 @@
       if (s.turn !== s.dealer && (i - s.turn + SEATS) % SEATS <= (s.dealer - s.turn + SEATS) % SEATS) behind++;
     }
     const price = l.call / (s.pot + l.call);
+    // How readily it bluffs, 0 (an honest bot, `bluff` under -0.7) to 2.4, and less the more opponents are left to call.
+    const nerve = Math.max(0, 1 + style.bluff * 1.4), fewer = live === 1 ? 1 : live === 2 ? 0.5 : 0.25;
     if (s.board.length < 3) {
       const score = chen(own.cards[0], own.cards[1]);
-      // Opening needs 10 with five or more still to act, 6 on the button; calling a raise needs more as it grows.
-      const open = 6 + Math.min(behind, 5) * 0.8 + (live > 4 ? 0.5 : 0) - style.loose * 1.5;
+      // Opening needs 10 with five or more still to act, 6 on the button, three points either way by looseness;
+      // calling a raise needs more as it grows.
+      const open = 6 + Math.min(behind, 5) * 0.8 + (live > 4 ? 0.5 : 0) - style.loose * 3;
       const bb = s.blinds ? s.blinds[1] : BIG, raised = s.currentBet > bb;
-      const need = raised ? 7 + Math.log2(1 + l.call / bb) - style.loose * 1.5 : open - 1.5;
-      if (raise && score >= need + (raised ? 4 : 1) && roll > 0.1 - style.aggr * 0.05) return sized(s, l, own, raised ? 0.9 : 0.75);
-      if (raise && !raised && score >= open - 2 && behind <= 2 && roll < 0.15 + style.aggr * 0.1) return sized(s, l, own, 0.75);
-      if (l.check || score >= need || price < 0.12 && score >= need - 3) return passive;
+      const need = raised ? 7 + Math.log2(1 + l.call / bb) - style.loose * 3 : open - 1.5;
+      if (raise && score >= need + (raised ? 4 : 1) - style.aggr && roll > 0.1 - style.aggr * 0.08) return sized(s, l, own, raised ? 0.9 : 0.75);
+      // A steal from late position, wider for a bluffer.
+      if (raise && !raised && score >= open - 2 - style.bluff && behind <= 2 && roll < (0.15 + style.aggr * 0.1) * nerve) return sized(s, l, own, 0.75);
+      // A light three-bet: a hand just short of calling (a suited ace, connectors) reraises now and then.
+      if (raise && raised && score >= need - 4 && score < need && roll < 0.04 * nerve * fewer) return sized(s, l, own, 0.9);
+      if (l.check || score >= need || price < 0.12 + style.loose * 0.06 && score >= need - 3) return passive;
       return fold;
     }
     const e = equity(own.cards, s.board, live);
-    const river = s.board.length === 5, bold = style.aggr * 0.05;
+    const river = s.board.length === 5, bold = style.aggr * 0.08, light = style.loose * 0.06, sure = e > 0.85 ? 0.12 : 0;
     if (l.call) {
-      if (raise && e > 0.72 - bold && roll < 0.65 + bold) return sized(s, l, own, 0.75);
-      if (e >= price + 0.03 - bold) return passive;
-      if (raise && !river && e > 0.3 && roll < 0.08 + bold) return sized(s, l, own, 0.6);
+      if (raise && e > 0.72 - bold && roll < 0.65 + bold + sure) return sized(s, l, own, 0.75);
+      if (e >= price + 0.03 - light) return passive;
+      // A semi-bluff raise with a draw, or a river raise with nothing from a real bluffer.
+      if (raise && !river && e > 0.3 && roll < 0.1 * nerve * fewer) return sized(s, l, own, 0.6);
+      if (raise && river && roll < 0.05 * Math.max(0, style.bluff) * fewer) return sized(s, l, own, 0.75);
+      // A loose bot floats a bet it is not quite priced into, to take the pot away later.
+      if (!river && e > price - 0.1 && roll < 0.15 * Math.max(0, style.loose)) return passive;
       return fold;
     }
-    if (raise && e > 0.62 - bold && roll < 0.85 + bold) return sized(s, l, own, e > 0.8 ? 0.75 : 0.5 + 0.25 * roll);
-    if (raise && !river && e > 0.3 && e < 0.5 && roll < 0.2 + bold) return sized(s, l, own, 0.5);
-    if (raise && e < 0.3 && roll < (live === 1 ? 0.12 : 0.05) + bold) return sized(s, l, own, 0.5);
+    if (raise && e > 0.62 - bold && roll < 0.85 + bold + sure) return sized(s, l, own, e > 0.8 ? 0.75 : 0.5 + 0.25 * roll);
+    if (raise && !river && e > 0.3 && e < 0.5 && roll < (0.2 + bold) * nerve) return sized(s, l, own, 0.5);
+    // A pure bluff, bigger on the river to fold out the hands that beat it.
+    if (raise && e < 0.3 && roll < (river ? 0.14 : 0.08) * nerve * fewer) return sized(s, l, own, river ? 0.75 : 0.5);
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
   BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
-    create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botDecide, botAction, cardName, chen, equity, strength };
+    create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();
