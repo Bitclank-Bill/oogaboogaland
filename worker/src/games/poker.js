@@ -18,7 +18,10 @@
 // the rules' BLINDS), its action clock (ACT_CHOICES seconds) and how many NPCs play (0 to the carry's NPC_MAX), with
 // `setup { blinds, act, bots, stack }` (`stack` the starting stack, one of the rules' STACKS: what a person with no chips
 // kept here sits down with, what everyone refills to and what the host's NPCs bring); the blinds and NPCs change between hands, the clock from the next turn. Until someone
-// hosts, the table keeps the practice tables' NPCs (`preseat`). A host who stands hands the table to the person seated
+// hosts, the table keeps the practice tables' NPCs (`preseat`) and deals nothing: a table of NPCs alone is played by each
+// page for itself (poker-live.js), so it costs the object nothing. The first host's table deals only once they have
+// chosen its rules (`setup.awaiting`), however long that takes; others may sit meanwhile, and a host gone AWAY_MS while
+// choosing hands the choice to the person seated longest. A host who stands hands the table to the person seated
 // longest; with nobody left the table goes back to its defaults. A table whose host sent its NPCs away deals only once
 // two people are funded: the rules refuse to start with fewer, and the host tries again HAND_GAP_MS on.
 // `style { style }` (or `sit`'s `style`) is a person's chip stacking style, shown on their seat at once: it is laid over
@@ -77,8 +80,6 @@ export const VENUES = Object.freeze(Array.from({ length: TABLE_COUNT }, (_, i) =
 const SEATS = RULES.SEATS, BUY_IN = RULES.BUY_IN, MAX_STACK = 1000000000;
 export const TICK_MS = 500, ACTION_MS = 15000, BANK_MS = 30000, BANK_REFILL_MS = 5000, BANK_EVERY = 5;
 export const HAND_GAP_MS = 6000, FIRST_DEAL_MS = 2000, AWAY_MS = 30000, SIT_OUT_MS = 600000;
-// How long a table waits for its first host to choose its rules (`setup.awaiting`) before it deals by the rules as they stand.
-export const RULES_WAIT_MS = 45000;
 // An NPC's think time by the spot, ms (#959): an easy fold or check, a call, and a raise, an all in or a river call;
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
 const THINK_EASY = [400, 1200], THINK_CALL = [800, 2000], THINK_BIG = [1600, 4000], TANK = [4000, 5800], TANK_CHANCE = 0.08;
@@ -132,8 +133,8 @@ const create = (now, env, name = "") => {
   // The table's rules as its host chose them: `host` their account id (0, nobody), `blinds` an index into the rules'
   // BLINDS, `act` the action clock, s, and `bots` the NPCs wanted (-1: the practice tables' own, `preseat`).
   // (`reset`: the last host has gone and the practice tables' own NPCs are owed, from the next time no hand plays)
-  // (`awaiting`: when the first person sat at a table of NPCs alone, the hand under way ended for them, and nothing is
-  // dealt until they choose the rules or RULES_WAIT_MS passes, the time that ends the wait; 0 for no wait)
+  // (`awaiting`: when the first person sat at a table of NPCs alone, any hand under way ended for them, and nothing is
+  // dealt until its host chooses the rules; the time the wait began, 0 for no wait)
   const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN, reset: false, awaiting: 0 };
   // When each person sat down, for who hosts next (`since`).
   let sat = 0;
@@ -355,7 +356,9 @@ const create = (now, env, name = "") => {
       play: shown.events,
       // The table's rules (`setup`): its blinds, action clock (s) and NPC count, whether someone hosts it, and to its
       // host that they do.
-      setup: { blinds: setup.blinds, act: setup.act, bots: setup.bots, stack: setup.stack, hosted: !!setup.host, awaiting: !!setup.awaiting },
+      // (`hostSeat`: the host's chair, so the others seated while they choose see who the table waits on)
+      setup: { blinds: setup.blinds, act: setup.act, bots: setup.bots, stack: setup.stack, hosted: !!setup.host, awaiting: !!setup.awaiting,
+        hostSeat: setup.host && people.has(setup.host) ? seatOf(people.get(setup.host)) : -1 },
       // `out`: a wish to sit out (1) or come back (2) at the next deal; `releaseAt`: when a seat sitting out is let go.
       you: q ? { host: q.id === setup.host, seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing, ack: q.ack,
         out: q.out || 0, releaseAt: q.outAt ? q.outAt + SIT_OUT_MS : 0 } : null
@@ -412,7 +415,7 @@ const create = (now, env, name = "") => {
         if (first && rules.playing && !peopleInHand()) { try { rules.abort(); afterChange(at); } catch { /* no record of the deal (a restarted object): the hand plays out */ } }
         if (rules.playing) { q.pending = m.seat; return true; }
         if (!sitDown(q, m.seat)) return false;
-        if (first && setup.host === q.id) { setup.awaiting = at + RULES_WAIT_MS; nextHandAt = 0; }
+        if (first && setup.host === q.id) { setup.awaiting = at; nextHandAt = 0; }
         return true;
       }
       // Post or wait for the big blind: kept with the person and applied between hands (here, or as the next hand
@@ -464,7 +467,15 @@ const create = (now, env, name = "") => {
         if (!rules.playing) {
           // Woken with nobody here (`wakeAt`): the hand is over, and no other is dealt.
           if (!connected) break;
-          if (setup.awaiting) { if (at < setup.awaiting) break; openTable(at); changed = true; afterChange(at); continue; }
+          // A host gone while choosing the rules stands, their chair left empty: the choice passes to the person seated
+          // longest (`rehost`), or with nobody seated the table is its NPCs' again. Nothing is dealt until a host chooses.
+          if (setup.awaiting) {
+            const host = people.get(setup.host);
+            if (host && (host.forgotten || !host.connected && at - host.awayAt >= AWAY_MS)) { standUp(host); people.delete(host.id); changed = true; continue; }
+            break;
+          }
+          // Nobody seated: the NPCs alone deal nothing here (each page plays them for itself).
+          if (!setup.host) break;
           if (!nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
           if (at < nextHandAt) break;
           startHand(at);
@@ -484,7 +495,8 @@ const create = (now, env, name = "") => {
     },
     running: () => connected > 0,
     nextTickIn(at) {
-      const due = rules.playing ? turn.seat >= 0 ? turn.dueAt : at + TICK_MS : setup.awaiting || nextHandAt || at + FIRST_DEAL_MS;
+      // (waiting on a host's rules, or with nobody seated, nothing comes due but a host going away)
+      const due = rules.playing ? turn.seat >= 0 ? turn.dueAt : at + TICK_MS : setup.awaiting ? at + AWAY_MS : !setup.host ? at + AWAY_MS : nextHandAt || at + FIRST_DEAL_MS;
       return Math.max(1, due - at);
     },
     stateFor,
