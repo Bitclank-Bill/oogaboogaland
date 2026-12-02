@@ -191,9 +191,9 @@
       if (saved >= GRIP_MIN) ownPanel.style.setProperty("--poker-rail-h", saved + "px");
     }
     // Its right edge is a second grip, for the panel's width: dragged out (or the arrow keys on it) the rail and its board
-    // give the width they gain to their cards, the labels staying as they are, by `--poker-rail-k` from 1 (its 300px) to WIDE_MAX, kept for this
+    // give the width they gain to their cards (the labels growing at 0.4 of their rate), by `--poker-rail-k` from 1 (its 300px) to WIDE_MAX, kept for this
     // browser (localStorage WIDE_KEY); a double press puts it back. The style sheet keeps it inside the screen.
-    const WIDE_KEY = "ooga-poker-rail-k", WIDE_MAX = 2, WIDE_STEP = 0.1, wgrip = document.createElement("div");
+    const WIDE_KEY = "ooga-poker-rail-k", WIDE_MAX = 1.5, WIDE_STEP = 0.1, wgrip = document.createElement("div");
     wgrip.className = "poker-players-wgrip"; wgrip.tabIndex = 0; wgrip.setAttribute("role", "separator"); wgrip.setAttribute("aria-orientation", "vertical");
     wgrip.setAttribute("aria-label", "Players panel width: drag, or use the left and right arrow keys"); wgrip.title = "Drag to widen";
     let railK = 1;
