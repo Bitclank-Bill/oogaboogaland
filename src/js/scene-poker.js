@@ -2863,7 +2863,41 @@
     if (was === "bolt") { world.pilot = null; if (salon === 1) { bolt = -1; salons.frozen.coin.glow = 1; htlcHud.openPay(); } }
     else if (was === "floor") exitHeld = true;
   };
-  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };
+  // The visitor's own pair on screen while they peek: every vertex of the two bent cards projected (their world matrices
+  // as just drawn), wrapped in a convex hull (`PEEK_HULL`, `n` points) the gold line's timer is cut out of, so the cards
+  // lift in front of it as they would in the room. Allocates nothing.
+  const PEEK_PTS = new Float32Array(2 * 4096), PEEK_HULL = new Float32Array(2 * 128);
+  const peekCover = project => {
+    if (!(peekK > 0) || !seated || heroChair < 0 || seatTable < 0) return 0;
+    const group = room.tables[seatTable].backs[heroChair % 9];
+    let m = 0;
+    for (let c = 0; c < 2; c++) {
+      const node = group.children[c], v = node.geometry && node.geometry.verts, w = node.world;
+      if (!v || !node.visible) continue;
+      for (let i = 0; i + 2 < v.length && m < 4096; i += 3) {
+        const x = v[i], y = v[i + 1], z = v[i + 2];
+        const at = project(w[0] * x + w[4] * y + w[8] * z + w[12], w[1] * x + w[5] * y + w[9] * z + w[13], w[2] * x + w[6] * y + w[10] * z + w[14]);
+        if (!at) return 0;
+        PEEK_PTS[2 * m] = at.x; PEEK_PTS[2 * m + 1] = at.y; m++;
+      }
+    }
+    if (m < 3) return 0;
+    // Gift wrapping from the leftmost point.
+    let first = 0;
+    for (let i = 1; i < m; i++) if (PEEK_PTS[2 * i] < PEEK_PTS[2 * first]) first = i;
+    let p = first, n = 0;
+    do {
+      PEEK_HULL[2 * n] = PEEK_PTS[2 * p]; PEEK_HULL[2 * n + 1] = PEEK_PTS[2 * p + 1]; n++;
+      let q = (p + 1) % m;
+      for (let i = 0; i < m; i++) {
+        const cross = (PEEK_PTS[2 * q] - PEEK_PTS[2 * p]) * (PEEK_PTS[2 * i + 1] - PEEK_PTS[2 * p + 1]) - (PEEK_PTS[2 * q + 1] - PEEK_PTS[2 * p + 1]) * (PEEK_PTS[2 * i] - PEEK_PTS[2 * p]);
+        if (cross < 0) q = i;
+      }
+      p = q;
+    } while (p !== first && n < 128);
+    return n;
+  };
+  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project, PEEK_HULL, peekCover(project)); if (bolt >= 0 && !calm) drawStreaks(c, project); };
   const onKey = e => {
     if (offeredTable >= 0 && e.key.toLowerCase() === "y" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault(); action(facedChair() >= 0 ? "sit-chair" : "open-nearby"); return true;

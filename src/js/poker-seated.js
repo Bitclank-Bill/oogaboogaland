@@ -481,12 +481,12 @@
     const mark = { on: false, x: 0, y: 0, z: 0, seconds: -1, bank: false, fraction: 1 };
     // The turn timer on the gold betting line in first person: a disc lying on the felt, centred on the line
     // (`ZONES.line`) in front of the acting seat, its ring draining in the clock's colours with the seconds in it.
-    // It glides round the line in the order of play to whoever's turn comes next (`lineAt`, the line's angle; `lineGoal`
-    // the acting seat's), and comes up where it is after a pause of LINE_REST seconds or more.
-    const LINE_DISC = 0.1, LINE_SEGS = 32, LINE_EASE = 6, LINE_REST = 2;
-    const lineTheta = new Float32Array(9), lineX = new Float32Array(LINE_SEGS), lineY = new Float32Array(LINE_SEGS);
-    const lineCalm = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let lineAt = 0, lineSeen = -1e9, lineLast = 0, lineDir = 1, lineFlat = "";
+    // It stands where each seat's cards' facing line crosses the line, midway between its outer and inner stripes
+    // (LINE_MID of the oval: the inlay runs 1 to 0.985 and 0.958 to 0.952), and jumps straight to whoever acts next.
+    const LINE_DISC = 0.1, LINE_SEGS = 96, LINE_MID = (1 + 0.952) / 2;
+    const lineCX = new Float32Array(9), lineCZ = new Float32Array(9), lineFX = new Float32Array(9), lineFZ = new Float32Array(9);
+    const lineX = new Float32Array(LINE_SEGS), lineY = new Float32Array(LINE_SEGS);
+    let lineFlat = "";
     // The visitor's own cards on screen, for a press that peeks: the four corners of the pair lying on the felt, in CSS
     // pixels (x0, y0 … x3, y3, in order round it), and whether they are on screen (`on`).
     const cardsAt = { quad: new Float32Array(8), on: false };
@@ -672,10 +672,14 @@
       const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
       nameFont = `bold 11px ${mono}`; infoFont = `10px ${mono}`; markFont = `bold 26px ${mono}`;
       lineFlat = `800 112px ${mono}`;
-      const seats = BL.pokerModels.SEATS;
-      for (let j = 0; j < 9; j++) lineTheta[j] = Math.atan2(seats[j].edgeZ / BL.pokerModels.EDGE_B, seats[j].edgeX / BL.pokerModels.EDGE_A);
-      let d = lineTheta[1] - lineTheta[0];
-      d = Math.atan2(Math.sin(d), Math.cos(d)); lineDir = d >= 0 ? 1 : -1;
+      // Each seat's spot: from its cards' centre along its facing line in to where it meets the oval at LINE_MID.
+      const Z = BL.pokerModels.ZONES, A = Z.line.a * LINE_MID, B = Z.line.b * LINE_MID;
+      for (let j = 0; j < 9; j++) {
+        const q = Z.seats[j].cards, fx = Math.sin(q.yaw), fz = Math.cos(q.yaw);
+        const qa = (fx / A) ** 2 + (fz / B) ** 2, qb = 2 * (q.x * fx / (A * A) + q.z * fz / (B * B)), qc = (q.x / A) ** 2 + (q.z / B) ** 2 - 1;
+        const t = (-qb - Math.sqrt(Math.max(0, qb * qb - 4 * qa * qc))) / (2 * qa);
+        lineCX[j] = q.x + fx * t; lineCZ[j] = q.z + fz * t; lineFX[j] = fx; lineFZ[j] = fz;
+      }
       measure = document.createElement("canvas").getContext("2d");
     };
     // A change at the table: `s` is its snapshot as the visitor may see it, `seat` their own seat (-1 watching),
@@ -847,13 +851,14 @@
     };
     // The overlay: per-seat labels at chest height (off the felt, under the faces) and the countdown over the marker.
     // The view's projection is at hand here, so the board's 2D strip follows the pointer from here too.
-    const draw = (c, project) => {
+    // `cover` with `coverN` points: the visitor's peeked cards on screen (scene-poker.js `peekCover`), cut out of the timer.
+    const draw = (c, project, cover = null, coverN = 0) => {
       if (view === "2d") return;
       if (shown) showBoard(overBoard(project));
       if (!mark.on && !(labelsWanted && shown)) return;
       labelFonts();
       c.save();
-      if (shown && mark.on && mark.seconds >= 0 && snap && snap.turn >= 0 && tableAt >= 0) drawLine(c, project);
+      if (shown && mark.on && mark.seconds >= 0 && snap && snap.turn >= 0 && tableAt >= 0) drawLine(c, project, cover, coverN);
       c.textAlign = "left"; c.textBaseline = "alphabetic"; c.lineJoin = "round";
       if (labelsWanted && shown && tableAt >= 0) {
         const T = BL.pokerModels.TABLES[tableAt], seats = BL.pokerModels.SEATS;
@@ -880,22 +885,13 @@
       }
       c.restore();
     };
-    // The gold line's timer (see `lineAt`), drawn under the labels: the disc's edge projected point by point, so it lies
-    // flat on the felt in perspective, the drain starting from the side toward the table's middle.
-    const drawLine = (c, project) => {
-      const now = performance.now() / 1000, dt = Math.min(0.1, Math.max(0, now - lineLast)), goal = lineTheta[snap.turn];
-      lineLast = now;
-      if (now - lineSeen > LINE_REST) lineAt = goal;
-      else {
-        let d = (goal - lineAt) * lineDir;
-        d -= Math.floor(d / (2 * Math.PI)) * 2 * Math.PI;
-        if (d > 1e-4) lineAt += lineDir * d * (lineCalm.matches ? 1 : 1 - Math.exp(-LINE_EASE * dt));
-      }
-      lineSeen = now;
-      const M = BL.pokerModels, T = M.TABLES[tableAt], L = M.ZONES.line, y = M.FELT_Y + 0.006;
-      const cx = T.x + L.a * Math.cos(lineAt), cz = T.z + L.b * Math.sin(lineAt);
+    // The gold line's timer, drawn under the labels: the disc's edge projected point by point, so it lies flat on the
+    // felt in perspective, the drain starting from the side toward the table's middle.
+    const drawLine = (c, project, cover, coverN) => {
+      const M = BL.pokerModels, T = M.TABLES[tableAt], j = snap.turn, y = M.FELT_Y + 0.006;
+      const cx = T.x + lineCX[j], cz = T.z + lineCZ[j];
       // The ring starts on the side facing the table's middle and drains clockwise as seen from above.
-      const start = Math.atan2(-Math.sin(lineAt) * L.a, -Math.cos(lineAt) * L.b);
+      const start = Math.atan2(lineFZ[j], lineFX[j]);
       for (let k = 0; k < LINE_SEGS; k++) {
         const a = start + k * 2 * Math.PI / LINE_SEGS, at = project(cx + LINE_DISC * Math.cos(a), y, cz + LINE_DISC * Math.sin(a));
         if (!at) return;
@@ -914,35 +910,42 @@
       const mine = own >= 0 && snap.turn === own, f = Math.max(0, Math.min(1, mark.fraction));
       const colour = CLOCK_COLOURS[stageOf(mine, mark.bank, f)];
       const width = Math.max(2, Math.min(6, rx * 0.16));
+      c.save();
+      if (coverN >= 3) {
+        c.beginPath(); c.rect(0, 0, c.canvas.width, c.canvas.height);
+        c.moveTo(cover[0], cover[1]); for (let k = 1; k < coverN; k++) c.lineTo(cover[2 * k], cover[2 * k + 1]); c.closePath();
+        c.clip("evenodd");
+      }
       c.lineJoin = "round"; c.lineCap = "round";
       c.beginPath();
       for (let k = 0; k < LINE_SEGS; k++) k ? c.lineTo(lineX[k], lineY[k]) : c.moveTo(lineX[k], lineY[k]);
       c.closePath();
       c.fillStyle = "rgba(10,22,17,0.82)"; c.fill();
       c.lineWidth = width; c.strokeStyle = "rgba(255,255,255,0.14)"; c.stroke();
-      const n = Math.round(f * LINE_SEGS);
-      if (n > 0) {
+      // The arc left, its end between two edge points where the fraction falls, so it drains smoothly frame by frame.
+      const run = f * LINE_SEGS, n = Math.floor(run), part = run - n;
+      if (run > 0) {
         c.beginPath(); c.moveTo(lineX[0], lineY[0]);
         for (let k = 1; k <= n; k++) c.lineTo(lineX[k % LINE_SEGS], lineY[k % LINE_SEGS]);
         if (n >= LINE_SEGS) c.closePath();
+        else if (part > 0) { const a = n % LINE_SEGS, b = (n + 1) % LINE_SEGS; c.lineTo(lineX[a] + (lineX[b] - lineX[a]) * part, lineY[a] + (lineY[b] - lineY[a]) * part); }
         c.strokeStyle = colour; c.stroke();
       }
       // The seconds lie flat on the felt too, read from the acting seat: the felt's frame at the disc (in millimetres, its
       // x to that reader's right and its y toward them, the reader facing the line's inward normal) mapped onto the screen.
-      let nx = -L.b * Math.cos(lineAt), nz = -L.a * Math.sin(lineAt);
-      const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl;
+      const nx = lineFX[j], nz = lineFZ[j];
       const right = project(cx - nz * LINE_DISC, y, cz + nx * LINE_DISC);
-      if (!right) return;
+      if (!right) { c.restore(); return; }
       const ax = right.x - sx, ay = right.y - sy;
       const near = project(cx - nx * LINE_DISC, y, cz - nz * LINE_DISC);
-      if (!near) return;
+      if (!near) { c.restore(); return; }
       const k = 1 / (LINE_DISC * 1000);
       c.save();
       c.transform(ax * k, ay * k, (near.x - sx) * k, (near.y - sy) * k, mx, my);
       c.font = lineFlat; c.textAlign = "center"; c.textBaseline = "middle";
       c.fillStyle = mark.bank ? "#8cdcf9" : !mine ? "#cdb6ff" : mark.seconds <= 5 ? "#ff8a6a" : "#f4dda2";
       c.fillText(DIGITS[Math.min(99, mark.seconds)], 0, 6);
-      c.restore();
+      c.restore(); c.restore();
     };
     // Keys while seated in 3D; looking round (the arrows) is the scene's and never acts. Answers whether it took the key.
     const key = e => {
