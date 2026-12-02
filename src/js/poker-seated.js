@@ -38,7 +38,8 @@
   const stageOf = (mine, bank, fraction) => bank ? "bank" : !mine ? "other" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red";
   // Countdown numbers drawn on the overlay, made once.
   const DIGITS = Array.from({ length: 100 }, (_, i) => String(i)), SECONDS = DIGITS.map(d => d + "s");
-  const LABEL_Y = 1.05, MARK_TEXT = 0.16;
+  // The marker's seconds stand over its gem (0.2 tall), their foot MARK_TEXT over its point.
+  const LABEL_Y = 1.05, MARK_TEXT = 0.27;
   // The board on the felt counts as pointed at BOARD_PAD (metres) outside its cards' edges.
   const BOARD_PAD = 0.06;
 

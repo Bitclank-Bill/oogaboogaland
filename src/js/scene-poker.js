@@ -981,7 +981,10 @@
   const atOwnTable = () => seated && (seatTable === selected || claim >= 0 && (claim / 9 | 0) === selected) && !pendingStand;
   // The turn marker over the acting head, one geometry a clock colour (poker-seated.js `CLOCK_COLOURS`), so it reads as
   // the clocks do: the visitor's own turn green to yellow to red, another seat's violet, the time bank blue.
-  const markGeometry = (stage = "other") => (markerGeo || (markerGeo = {}))[stage] || (markerGeo[stage] = BL.models.lathe({ segments: 12, color: BL.pokerSeated.CLOCK_COLOURS[stage], emissive: 1, profile: [[0, 0], [0.085, 0.13], [0.05, 0.19], [0, 0.2]] }));
+  // A cut gem of coloured glass, point down: an eight-sided pavilion to a girdle, a crown up to its table, each facet
+  // flat so it catches the light as it turns, see-through and glowing a little in the clock's colour.
+  const markGeometry = (stage = "other") => (markerGeo || (markerGeo = {}))[stage] || (markerGeo[stage] = Object.assign(BL.models.lathe({ segments: 8, color: BL.pokerSeated.CLOCK_COLOURS[stage], emissive: 0.55,
+    profile: [[0, 0], [0.1, 0.13], [0.1, 0.145], [0.058, 0.2], [0, 0.2]] }), { glass: 0.6, castShadow: false }));
   // The top of a seated figure's head as last drawn, hair, hat and anything worn on it included: the highest corner of
   // every visible mesh under its head, in the world. -Infinity with none.
   const headTop = node => {
