@@ -10,10 +10,10 @@ The reviewed casino foley replaces the table's synthesized card/chip bursts and 
 | Bet, raise, call or blind | `bet.wav` (A), `bet-2.wav` (B) and `bet-3.wav` (C) in turn, each cut before its second chip hit (at 0.22, 0.30 and 0.29 s, a 50 ms fade out): `bet-1-short.wav`, `bet-2-short.wav`, `bet-3-short.wav` |
 | Check | `check-3.wav` (C) |
 | Fold | `fold-3.wav` (C) |
-| Your turn | `your-turn.wav`, two wood knocks |
+| Your turn | none (since 2026-12-02; `your-turn.wav`, two wood knocks, is still packaged) |
 | Five seconds left | `low-time.wav`, clock ticks |
 | Time bank begins | `time-bank.wav`, knock and ticks |
-| Your clock expires | `time-expired.wav`, damped desk bell |
+| Your clock expires | `turn-bell-short.wav`, the desk bell (`turn-bell.wav`) cut to 0.7 s with a 0.35 s fade |
 | Any player goes all in | `all-in.wav`, larger chip-stack shove |
 | Pot you win (including a split pot, excluding refunds) | `win.wav` |
 | Other pot collected | `pot.wav` |

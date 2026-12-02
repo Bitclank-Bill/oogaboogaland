@@ -12,10 +12,11 @@ if (!input) throw new Error("Pass the approved review/v2 directory");
 // The chip landing alternates takes A and B (`chip`, `chipb`), and a bet rotates through takes A, B and C, each cut
 // before its second hit (`bet`, `betb`, `betc`: the `-short` WAVs, made from bet.wav, bet-2.wav and bet-3.wav with
 // ffmpeg's atrim and a 50 ms afade, ending at 0.22, 0.30 and 0.29 s); poker-foley.js `VARIANTS` plays them in turn.
+// The expiry's bell is turn-bell.wav cut to 0.7 s with a 0.35 s afade (`turn-bell-short`).
 const files = {
   riffle: "shuffle-short", card: "deal-3", chip: "chip", chipb: "chip-2", bet: "bet-1-short", betb: "bet-2-short", betc: "bet-3-short",
   check: "check-3", fold: "fold-3",
-  turn: "your-turn", alert: "low-time", bank: "time-bank", expired: "time-expired", allin: "all-in",
+  turn: "your-turn", alert: "low-time", bank: "time-bank", expired: "turn-bell-short", allin: "all-in",
   win: "win", pot: "pot", room: "casino-room"
 };
 const clips = {}, sources = {};

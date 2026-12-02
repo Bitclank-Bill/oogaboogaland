@@ -481,7 +481,8 @@
             foley = BL.pokerFoley.create(audio, soundChannel.node(audio));
           }
           Promise.all([audio.resume(), foley.prepare()]).then(() => {
-            if (!disposed && epoch === soundEpoch && sound.checked) cue("turn", true);
+            // (a chip landing to say the table's sounds are on; the action reaching the visitor plays none)
+            if (!disposed && epoch === soundEpoch && sound.checked) cue("chip");
           }).catch(() => {
             if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
           });
@@ -666,7 +667,9 @@
         if (s.result && !previous.result) {
           foley?.stopAlerts(true);
           cue(s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? "win" : "pot");
-        } else if (legal && !pendingStand && (!previous.legal || s.phase !== previous.phase)) cue("turn", true);
+        // The action reaching the visitor plays nothing (the maintainer's choice); a warning still sounding from the turn
+        // before is cut, the expiry's bell let finish.
+        } else if (legal && !pendingStand && (!previous.legal || s.phase !== previous.phase)) foley?.stopAlerts(true);
         else if (!legal && previous.legal) foley?.stopAlerts(true);
       }
       if (switched) { if (clockSeat >= 0) seats[clockSeat].clock.hidden = true; clockSeat = -1; clockEnd = -1; clockTime = -1; }
