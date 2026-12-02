@@ -39142,9 +39142,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // Emotes. Faked: the room's two flags the scene reads for availability (`reactions`, `room`), the visitor's send
   // (`BL.net.sendReaction` stubbed to accept and, as the real one does after a send, hand the scene's subscriber
   // `(0, emoji)`), a remote's reaction (handed to that same subscriber, `debug.poker.react`, as net.js would from the
-  // socket), the remotes and `session.live` as the presence check above fakes them. Real: the button, the menu, Escape,
-  // the scene's chair matching, timing, the seats' emoji and the bodies' gestures. The visitor at table five; the
-  // presence check's remote matched at table two's fourth chair, a second remote at table three's.
+  // socket), the remotes and `session.live` as the presence check above fakes them. Real: the buttons, the menu, Escape,
+  // the scene's chair matching, timing, the seats' emoji and the bodies' gestures. Watching a table the emotes are the
+  // table head's button and its menu; seated they are the seated HUD's row, folded away until its emote button by Sit
+  // out opens it (the head's tools hidden under the seated HUD). The
+  // visitor at table five; the presence check's remote matched at table two's fourth chair, a second remote at table three's.
   const emotes = await b.evaluate(`(() => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, N = BL.net, M = BL.pokerModels, E = BL.pokerEmotes, J = 3;
     const click = a => document.querySelector('[data-poker-action="' + a + '"]').click(), frame = () => B.advance(1 / 30, 1 / 30);
@@ -39156,7 +39158,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const down = n => { const r = n.getBoundingClientRect(); n.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true, pointerId: 1, isPrimary: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); };
     const press = n => { down(n); n.click(); };
     const head = document.querySelector('.poker-table-tools [data-poker="emote"]'), strip = document.querySelector('.poker-status-strip [data-poker="emote"]'), menu = document.querySelector('[data-poker="emote-menu"]');
-    const pick = id => { press(head); press(menu.querySelector('[data-emote="' + id + '"]')); };
+    const row = document.querySelector('[data-seated="emote-row"]'), pick = id => press(row.querySelector('[data-seated-emote="' + id + '"]'));
     const viewing = () => document.body.hasAttribute("data-poker-table-view");
     const shows = n => !n.hidden && n.getClientRects().length > 0;
     const seatsNow = () => [...document.querySelectorAll(".poker-seat-emote")].map(n => n.hidden ? "" : n.textContent);
@@ -39170,31 +39172,38 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const out = {};
     try {
       N.state.reactions = true; N.state.room = "live";
-      P.select(4); click("join"); frame();
-      const cave = B.pilot.player, heroSeat = t4.snapshot().seats.findIndex(p => p?.id === "local-player");
-      out.shown = { head: shows(head), menu: shows(menu), seat: heroSeat };
-      // Escape closes the menu first and the table view only on the next press; a press outside closes the menu; Walk the
-      // floor from the keyboard (a click with no pointerdown) takes the menu with the view, and it is shut when the view reopens.
+      // Watching table five: Escape closes the menu first and the table view only on the next press; a press outside
+      // closes the menu; Walk the floor from the keyboard (a click with no pointerdown) takes the menu with the view, and
+      // it is shut when the view reopens.
+      P.select(4); frame();
       press(head); const opened = shows(menu); esc(); frame();
       const once = { menu: shows(menu), view: viewing() }; esc(); frame();
-      const confirmWalk=()=>document.querySelector('.poker-leave [data-poker="confirm-leave"]').click();
-      const prompt=document.querySelector(".poker-leave").open; confirmWalk(); frame();
-      const second = { view: viewing(),prompt }; P.select(4);click("join");frame();
+      const second = { view: viewing() }; P.select(4); frame();
       press(head); const reopened = shows(menu); down(document.querySelector('[data-poker="title"]')); const outside = { menu: shows(menu), view: viewing() };
-      press(head); const again = shows(menu); click("walk");confirmWalk();frame(); const walkedOut = { menu: !menu.hidden }; P.select(4);click("join");frame();
+      press(head); const again = shows(menu); click("walk"); frame(); const walkedOut = { menu: !menu.hidden }; P.select(4); frame();
       const returned = { menu: !menu.hidden, view: viewing() };
-      out.escape = { opened, once, second, reopened, outside, again, walkedOut, returned, ok: opened && !once.menu && once.view && second.prompt && !second.view && reopened && !outside.menu && outside.view
+      out.escape = { opened, once, second, reopened, outside, again, walkedOut, returned, ok: opened && !once.menu && once.view && !second.view && reopened && !outside.menu && outside.view
         && again && !walkedOut.menu && !returned.menu && returned.view };
+      // Seated, the head's button and menu are out of sight, and the seated HUD's emote button opens its row, where every
+      // emote is a button; the row stays open through the picks below.
+      click("join"); frame();
+      const opener = document.querySelector('.poker-seated-plan [data-seated-act="emote"]'), folded = !!opener && shows(opener) && opener.getAttribute("aria-expanded") === "false" && !shows(row);
+      if (opener) press(opener);
+      const confirmWalk = () => document.querySelector('.poker-leave [data-poker="confirm-leave"]').click();
+      const cave = B.pilot.player, heroSeat = t4.snapshot().seats.findIndex(p => p?.id === "local-player"), rowButtons = [...row.querySelectorAll("[data-seated-emote]")];
+      out.shown = { head: shows(head), menu: shows(menu), folded, row: rowButtons.length, rowShown: rowButtons.every(shows), seat: heroSeat };
+      // The seated head's rest: the visitor's own look from the chair, which no emote leaves turned.
+      const rest = arms(cave).head;
       N.sendReaction = e => { P.react(0, e); return true; };
       pick("clap"); frame();
-      const sat = { lx: -0.9 }, picked = { menu: shows(menu), label: head.querySelector(".poker-emote-line") ? "face" : head.textContent, seats: seatsNow() };
+      const sat = { lx: -0.9 }, picked = { menu: shows(menu), seats: seatsNow() };
       B.advance(0.5, 1 / 30); const mid = arms(cave);
       B.advance(E.SHOW_TIME, 1 / 30); const after = { seats: seatsNow(), arms: arms(cave) };
-      out.own = { picked, mid, after, ok: !picked.menu && picked.label === "face" && head.getAttribute("aria-label") === "Emote" && picked.seats[heroSeat] === "👏" && others(picked.seats, heroSeat)
-        && mid.lx !== sat.lx && after.seats.every(e => e === "") && after.arms.lx === -0.9 && after.arms.ly === 0 && after.arms.ry === 0 };
-      // A gesture replacing one that bows the head mid-run (Groan, then Nice hand) leaves the head level and no arm turned.
+      out.own = { picked, mid, after, ok: !picked.menu && picked.seats[heroSeat] === "👏" && others(picked.seats, heroSeat)
+        && mid.lx !== sat.lx && after.seats.every(e => e === "") && after.arms.lx === -0.9 && after.arms.ly === 0 && after.arms.ry === 0 && after.arms.head === rest };
+      // A gesture replacing one that bows the head mid-run (Groan, then Nice hand) leaves the head at its rest and no arm turned.
       pick("groan"); B.advance(0.5, 1 / 30); const groaning = arms(cave); pick("nice"); B.advance(E.GESTURE_TIME + 0.2, 1 / 30); const replaced = arms(cave);
-      out.replace = { groaning, replaced, ok: groaning.head > 0.3 && replaced.head === 0 && replaced.ly === 0 && replaced.ry === 0 };
+      out.replace = { rest, groaning, replaced, ok: groaning.head > rest && replaced.head === rest && replaced.ly === 0 && replaced.ry === 0 };
       B.advance(E.SHOW_TIME, 1 / 30);
       // Standing mid-gesture (Walk the floor) drops the emote and leaves no arm turned.
       pick("salute"); B.advance(0.5, 1 / 30); const saluting = arms(cave);
@@ -39214,13 +39223,14 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       out.tables = { here, there, back, ok: here.every(e => e === "") && there[J] === "🤔" && others(there, J) && back.every(e => e === "") };
       // A remote mid-tell who stands up: the fake never syncs a table, so no tell can be dealt to it; a gulp half way
       // through is written into the chair's tell state (its table is not stepped, so it holds there) and the remote's own
-      // frame pose acts it out. Standing (y to the floor) brings the stand-in back, and the remote's own body keeps no
-      // turned arm or bowed head. Then it sits again for the rest of the step.
+      // frame pose acts it out with its arms, its head staying the one its pose sends (level, the fake sending none).
+      // Standing (y to the floor) brings the stand-in back, and the remote's own body keeps no turned arm or bowed head.
+      // Then it sits again for the rest of the step.
       const fk = 2 * 9 + J, fb = () => BL.remotePlayers.body(far.id), turned = c => ({ ry: c.parts.armR.rotation.y, ly: c.parts.armL.rotation.y, hx: c.parts.head.rotation.x, hy: c.parts.head.rotation.y });
       P.tells.kind[fk] = BL.pokerTells.TELL.GULP; P.tells.t[fk] = 0.5; frame(); const gulping = turned(fb());
       far.y = 0; frame(); frame(); const stoodUp = { ...turned(fb()), standIn: !!P.room.tables[2].actors[J], kind: P.tells.kind[fk] };
       far.y = BL.pokerPresence.CHAIR_Y; frame(); frame();
-      out.tellStand = { gulping, stoodUp, ok: gulping.ry > 0 && gulping.hx > 0 && stoodUp.ry === 0 && stoodUp.ly === 0 && stoodUp.hx === 0 && stoodUp.hy === 0 && stoodUp.standIn && stoodUp.kind === 0 };
+      out.tellStand = { gulping, stoodUp, ok: gulping.ry > 0 && gulping.ly < 0 && gulping.hx === 0 && stoodUp.ry === 0 && stoodUp.ly === 0 && stoodUp.hx === 0 && stoodUp.hy === 0 && stoodUp.standIn && stoodUp.kind === 0 };
       P.select(2); frame(); press(head); const open = shows(menu); N.state.room = "connecting"; frame();
       // The room going away leaves the Emote button up: without a live room an emote plays at the visitor's own seat.
       out.off = { open, head: shows(head), strip: shows(strip), menu: shows(menu), ok: open && shows(head) };
@@ -39233,7 +39243,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     }
     out.clean = N.sendReaction === saved.send && !P.session.live && !N.remotes.has(7311) && !N.remotes.has(7312) && seatsNow().every(e => e === "")
       && !t1.snapshot().seats[J] && !t2.snapshot().seats[J] && !t4.snapshot().seats.some(p => p?.id === "local-player") && P.selected === saved.selected;
-    out.ok = !!out.shown && out.shown.head && !out.shown.menu && !!out.escape && out.escape.ok && out.own.ok && out.replace.ok && out.stood.ok && out.remote.ok && out.tables.ok && !!out.tellStand && out.tellStand.ok && out.off.ok && out.clean;
+    out.ok = !!out.shown && !out.shown.head && !out.shown.menu && out.shown.folded && out.shown.row === E.EMOTES.length && out.shown.rowShown && !!out.escape && out.escape.ok && out.own.ok && out.replace.ok && out.stood.ok && out.remote.ok && out.tables.ok && !!out.tellStand && out.tellStand.ok && out.off.ok && out.clean;
     return out;
   })()`);
   record("rule: an emote shows at its sender's seat and nowhere else, moves its sender's body, and clears", emotes.ok, JSON.stringify(emotes));
