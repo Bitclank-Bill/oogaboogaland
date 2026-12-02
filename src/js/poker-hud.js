@@ -617,7 +617,7 @@
       if (!seatPlan.hidden) {
         // A seat sitting out the blinds passed over owes them (the rules' `owe`): coming back posts them.
         const owe = own.owe || 0, owed = owe === 3 ? "big and small blinds" : owe & 2 ? "big blind" : "small blind";
-        const note = state === "sittingOut" ? owe ? `Sitting out · you missed the ${owed}; I’m back posts it` : "Sitting out · I’m back deals you in again" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? owe ? `You post the missed ${owed} and play the next hand` : "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you";
+        const note = state === "sittingOut" ? owe ? `Sitting out · you missed the ${owed}; Sit posts it` : "Sitting out · Sit deals you in again" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? owe ? `You post the missed ${owed} and play the next hand` : "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you";
         if (planNote.textContent !== note) planNote.textContent = note;
         planPost.hidden = planWait.hidden = !planning || !!owe; planBack.hidden = planning;
         planPost.setAttribute("aria-pressed", String(own.plan === "post")); planWait.setAttribute("aria-pressed", String(own.plan === "wait"));
@@ -637,7 +637,7 @@
         if (legal.canRaise && key !== turnKey) setAmount(betAmount(s, "min"), "min");
         if (!legal.canRaise) { raiseButton.textContent = "Raise unavailable"; amount.value = slider.value = String(legal.max); by("bet-help").textContent = "You can call or fold. Raising is not available for this action."; }
       }
-      const seatText = own && !pendingStand ? { waiting: "Seated · waiting for this hand to end", waitBB: "Seated · waiting for the big blind", postBB: "Seated · posting the big blind next hand", sittingOut: "Sitting out · press I’m back to play" }[own.state] : "";
+      const seatText = own && !pendingStand ? { waiting: "Seated · waiting for this hand to end", waitBB: "Seated · waiting for the big blind", postBB: "Seated · posting the big blind next hand", sittingOut: "Sitting out · press Sit to play" }[own.state] : "";
       const turnText = paused ? "Demo paused · resume when ready" : seatText && !legal ? seatText : pendingStand ? "Walking · your remaining turns check or fold" : legal ? `Your turn · ${legal.check ? "check for free or bet" : chips(legal.call) + " to call"}` : idle ? own?.stack === 0 ? "Out of chips? Your refill is free." : !live && own && s.seats.every(p => !p || p === own) ? "Add a bot or wait for players" : s.result ? "Hand complete" : "Take a seat, add bots, deal a hand" : own?.folded ? "You folded · watching the hand" : own?.inHand && !own.stack ? "You’re all in · waiting for the result" : `${s.seats[s.turn]?.name || "Dealer"} to act`;
       const turnLabel = blocked ? live?.connection === "failed" ? "Connection stopped" : live?.connection === "reconnecting" ? "Reconnecting to your table…" : live?.busy ? "Sending your move…" : "Connecting to live tables…" : live && !["idle", "complete", "betting"].includes(s.fairPhase) ? fairName[s.fairPhase] || "Preparing the hand" : live?.setup?.awaiting && idle ? live.host ? "Choose the table’s rules to deal" : "Waiting for the host’s rules" : live && idle && !s.result ? own ? "Ready when you are" : "There’s a seat for you" : turnText;
       if (by("turn").textContent !== turnLabel) by("turn").textContent = turnLabel;
