@@ -237,8 +237,9 @@
           li.toggle("lost", !!s.result && !!s.result.revealed && !!p.inHand && !p.folded && !winner);
         }
         // A card shows in the rail only once the dealer has it down on the felt in front of the seat (`railLanded`).
+        // The visitor's own cards stay after a fold, faded with their row (`.folded`); anyone else's go with the muck.
         const down = railLanded >> 2 * j & 3;
-        const cardKey = !p.inHand ? "" : p.folded ? "x" : (faces ? faces.join(",") : "b") + down;
+        const cardKey = !p.inHand ? "" : p.folded && !(j === seat && faces) ? "x" : (faces ? faces.join(",") : "b") + down;
         if (cardKey !== row.cardKey) { row.cardKey = cardKey; for (let k = 0; k < 2; k++) railCard(row.slots[k], cardKey === "" || cardKey === "x" || !(down >> k & 1) ? undefined : faces ? faces[k] : null); }
         const f = faceFor ? faceFor(j, p) : null, faceKey = f ? f.key : "";
         if (faceKey !== row.faceKey) { row.faceKey = faceKey; row.face.hidden = !f; if (f) f.paint(row.face); }
