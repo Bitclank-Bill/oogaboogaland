@@ -168,25 +168,28 @@
     // The panel's top edge is a grip: dragged up or down (or the arrow keys on it) it gives the rail's list more or less
     // of the screen, a row's height at a time from the keys, kept for this browser (localStorage GRIP_KEY); a double
     // press puts it back. The style sheet still holds the list to the room the screen has.
+    // Never less than one row (the first shown, which grows with the cards on a widened panel).
     const GRIP_KEY = "ooga-poker-rail-h", GRIP_MIN = 46, grip = document.createElement("div");
+    const rowMin = () => { const r = railRows.find(x => !x.li.hidden); return Math.max(GRIP_MIN, r ? r.li.offsetHeight : 0); };
     grip.className = "poker-players-grip"; grip.tabIndex = 0; grip.setAttribute("role", "separator"); grip.setAttribute("aria-orientation", "horizontal");
     grip.setAttribute("aria-label", "Players list height: drag, or use the up and down arrow keys"); grip.title = "Drag to resize";
     const setRailH = h => {
       if (!(h > 0)) { ownPanel.style.removeProperty("--poker-rail-h"); try { localStorage.removeItem(GRIP_KEY); } catch { /* storage refused */ } return; }
-      h = Math.round(Math.max(GRIP_MIN, Math.min(railList.scrollHeight, window.innerHeight, h)));
+      h = Math.round(Math.max(rowMin(), Math.min(railList.scrollHeight, window.innerHeight, h)));
       ownPanel.style.setProperty("--poker-rail-h", h + "px");
       try { localStorage.setItem(GRIP_KEY, String(h)); } catch { /* storage refused: this page only */ }
     };
     let gripY = -1, gripH = 0;
     grip.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); gripY = e.clientY; gripH = railList.offsetHeight; grip.setPointerCapture(e.pointerId); grip.dataset.drag = ""; });
-    grip.addEventListener("pointermove", e => { if (gripY >= 0) setRailH(gripH + gripY - e.clientY); });
+    // (a drag or key past the floor stops at one row; only the double press puts the height back)
+    grip.addEventListener("pointermove", e => { if (gripY >= 0) setRailH(Math.max(1, gripH + gripY - e.clientY)); });
     const gripUp = () => { gripY = -1; delete grip.dataset.drag; };
     grip.addEventListener("pointerup", gripUp); grip.addEventListener("pointercancel", gripUp);
     grip.addEventListener("dblclick", () => setRailH(0));
     grip.addEventListener("keydown", e => {
-      const d = e.key === "ArrowUp" ? GRIP_MIN : e.key === "ArrowDown" ? -GRIP_MIN : 0;
+      const d = e.key === "ArrowUp" ? rowMin() : e.key === "ArrowDown" ? -rowMin() : 0;
       if (!d) return;
-      e.preventDefault(); e.stopPropagation(); setRailH(railList.offsetHeight + d);
+      e.preventDefault(); e.stopPropagation(); setRailH(Math.max(1, railList.offsetHeight + d));
     });
     if (ownPanel) {
       ownPanel.prepend(grip);
@@ -202,8 +205,9 @@
     let railK = 1;
     const widen = (k, keep = true) => {
       railK = Math.round(Math.max(1, Math.min(WIDE_MAX, k)) * 100) / 100;
-      if (railK > 1) { ownPanel.style.setProperty("--poker-rail-k", String(railK)); ownPanel.dataset.wide = ""; }
-      else { ownPanel.style.removeProperty("--poker-rail-k"); delete ownPanel.dataset.wide; }
+      // (on the seated HUD's root, so the betting panel under the left one widens with it)
+      if (railK > 1) { el.style.setProperty("--poker-rail-k", String(railK)); el.dataset.wide = ""; }
+      else { el.style.removeProperty("--poker-rail-k"); delete el.dataset.wide; }
       if (keep) try { if (railK > 1) localStorage.setItem(WIDE_KEY, String(railK)); else localStorage.removeItem(WIDE_KEY); } catch { /* storage refused: this page only */ }
     };
     let wideX = -1, wideK = 1, wideW = 300;
@@ -999,7 +1003,8 @@
       emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
       for (const k in lines) delete lines[k];
       showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); wgrip.remove();
-      if (ownPanel) { ownPanel.removeAttribute("data-rail"); ownPanel.removeAttribute("data-wide"); ownPanel.style.removeProperty("--poker-rail-k"); }
+      if (ownPanel) ownPanel.removeAttribute("data-rail");
+      el.removeAttribute("data-wide"); el.style.removeProperty("--poker-rail-k");
     };
     return { show, setMode, update, frame, setBoard, setLanded, between, dealing, draw, key, setPeek, closeEmotes, dispose,
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; } };

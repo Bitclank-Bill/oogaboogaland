@@ -12481,7 +12481,10 @@ body[data-raid-mirror] #overlay {
 .poker-seated-views, .poker-seated-tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; position: relative; }
 .poker-seated-emotes { position: absolute; right: 0; top: calc(100% + 6px); display: grid; grid-template-columns: repeat(5, 44px); gap: 4px; padding: 6px; border: 1px solid var(--pk-line); border-radius: 10px; background: var(--pk-deepGlass); }
 #poker .poker-seated-emotes button { min-height: 44px; padding: 0; font-size: 20px; }
-.poker-seated-own { left: max(12px, var(--safe-left)); bottom: calc(12px + var(--safe-bottom, 0px)); display: grid; gap: 8px; width: min(250px, 44vw); }
+/* The left panel's width, shared with the betting panel docked under it (`--poker-left-w`). */
+.poker-seated { --poker-left-w: min(250px, 44vw); }
+.poker-seated:has(> .poker-seated-own[data-rail]) { --poker-left-w: min(300px, 46vw); }
+.poker-seated-own { left: max(12px, var(--safe-left)); bottom: calc(12px + var(--safe-bottom, 0px)); display: grid; gap: 8px; width: var(--poker-left-w); }
 #poker .poker-seated > .poker-seated-own { padding: 12px 14px; }
 .poker-seated-own .poker-seated-card { width: 64px; }
 .poker-seated-mine dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
@@ -12505,11 +12508,12 @@ body[data-raid-mirror] #overlay {
 @keyframes poker-seated-board-in { from { opacity: 0; transform: translate(-50%, -46%); } }
 @media (prefers-reduced-motion: reduce) { #poker .poker-seated > .poker-seated-board { animation: none; } }
 /* The player rail (poker-seated.js `rail`), broadcast style, atop the panel at the bottom left, which widens to hold it. */
-.poker-seated-own[data-rail] { width: min(300px, 46vw); gap: 12px; }
+.poker-seated-own[data-rail] { gap: 12px; }
 /* Widened by the panel's right edge (poker-seated.js `widen`): the cards grow with it, the rail's two in
-   each row and the board's five, by --rk (1 to 1.5, this browser's choice); the labels by --lk, at 0.4 of that. Never past the screen. */
-.poker-seated-own { --rk: var(--poker-rail-k, 1); --lk: calc(1 + (var(--rk) - 1) * 0.4); }
-.poker-seated-own[data-rail][data-wide] { width: min(calc(300px * var(--rk)), calc(100vw - 24px - var(--safe-left, 0px) - var(--safe-right, 0px))); }
+   each row and the board's five, by --rk (1 to 1.5, this browser's choice); the labels by --lk, at 0.4 of that. Never past
+   the screen. Set on the seated HUD's root, so the betting panel under the left one widens with it. */
+.poker-seated { --rk: var(--poker-rail-k, 1); --lk: calc(1 + (var(--rk) - 1) * 0.4); }
+.poker-seated[data-wide]:has(> .poker-seated-own[data-rail]) { --poker-left-w: min(calc(300px * var(--rk)), calc(100vw - 24px - var(--safe-left, 0px) - var(--safe-right, 0px))); }
 .poker-players-wgrip { position: absolute; top: 12px; bottom: 0; right: 0; width: 12px; cursor: ew-resize; touch-action: none; outline: none; border-radius: 0 12px 12px 0; }
 .poker-players-wgrip::after { content: ""; position: absolute; top: 50%; right: 4px; width: 4px; height: 40px; margin-top: -20px; border-radius: 2px; background: #ffffff33; transition: background .12s; }
 .poker-players-wgrip:is(:hover, :focus-visible, [data-drag])::after { background: var(--pk-accent); }
@@ -12551,7 +12555,7 @@ body[data-raid-mirror] #overlay {
 .poker-players-head i { width: 7px; height: 7px; border-right: 2px solid var(--pk-muted); border-bottom: 2px solid var(--pk-muted); transform: rotate(45deg) translateY(-2px); transition: transform 0.15s; }
 .poker-players[data-closed] .poker-players-head i { transform: rotate(-45deg); }
 .poker-players[data-closed] .poker-players-list { display: none; }
-.poker-players-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; max-height: max(46px, min(var(--poker-rail-h, 450px), calc(100dvh - 272px - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); overflow-y: auto; overscroll-behavior: contain; }
+.poker-players-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), min(var(--poker-rail-h, 450px), calc(100dvh - 272px - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); overflow-y: auto; overscroll-behavior: contain; }
 /* A row is never shorter than its cards (5:7, `28px * --rk` wide) with its padding and border, even when the list is short
    of room: it scrolls instead of squeezing the rows. */
 .poker-players-row { min-height: max(45px, calc(28px * var(--rk) * 7 / 5 + 8px)); box-sizing: border-box; display: grid; grid-template-columns: calc(22px * var(--lk)) calc(32px * var(--lk)) minmax(0, 1fr) auto calc(54px * var(--lk)); align-items: center; gap: 5px; padding: 3px 5px; border-radius: 7px; border: 1px solid transparent; background: #ffffff0a; }
@@ -12678,7 +12682,7 @@ body[data-raid-mirror] #overlay {
   /* The rail needs about 200px a row (place, face, a name, two cards, the chips), so on a phone it spans the width. */
   #poker .poker-seated > .poker-seated-own[data-rail] { left: max(12px, var(--safe-left)); right: max(12px, var(--safe-right)); width: auto; --rk: 1; --lk: 1; }
   .poker-players-wgrip { display: none; }
-  .poker-players-list { max-height: max(46px, min(var(--poker-rail-h, 100dvh), calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); }
+  .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), min(var(--poker-rail-h, 100dvh), calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); }
   #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { bottom: calc(var(--poker-actions-h, 212px) + 24px + var(--safe-bottom, 0px)); }
   .poker-seated-own .poker-seated-card { width: 50px; }
 }
@@ -12766,6 +12770,18 @@ body[data-raid-mirror] #overlay {
 body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { bottom: calc(53px + var(--safe-bottom, 0px)); }
 /* Seated in 3D, a sheet open at the right stops 12px above the betting panel under it (`--poker-actions-h`, kept by poker-seated.js). */
 body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - var(--poker-actions-h, 230px) - 24px - var(--safe-bottom, 0px)); }
+/* Wide and tall enough, the betting panel stands under the left panel as one with it, as wide as it (the width setting
+   widens both): the left panel lifted by the betting panel's height (`--poker-actions-h`), their joining corners square
+   and the line between them a hairline. A sheet at the right then has the full height. On a phone the two already stack
+   across the width, and on a short screen the betting panel keeps to the right. */
+@media (min-width: 561px) and (min-height: 461px) {
+  #poker .poker-seated > .poker-seated-actions { left: max(12px, var(--safe-left)); right: auto; width: var(--poker-left-w); }
+  #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { bottom: calc(12px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  body:not([data-poker-seated-table]) #poker .poker-seated:has(> .poker-seated-own) > .poker-seated-actions { border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: #ffffff12; }
+  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { bottom: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
+  body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - 12px - var(--safe-bottom, 0px)); }
+  .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), min(var(--poker-rail-h, 450px), calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); }
+}
 @media (max-width: 560px) {
   body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { bottom: calc(53px + var(--poker-actions-h, 212px) + 24px + var(--safe-bottom, 0px)); }
 }
@@ -12843,7 +12859,8 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
    so they take less of the table: tighter padding and gaps, the hand's cards and the numbers smaller, a narrower
    betting panel with smaller emotes, presets and buttons. */
 @media (max-width: 1180px), (max-height: 780px) {
-  .poker-seated-own { width: min(212px, 40vw); gap: 4px; }
+  .poker-seated { --poker-left-w: min(212px, 40vw); }
+  .poker-seated-own { gap: 4px; }
   #poker .poker-seated > .poker-seated-own { padding: 8px 10px; }
   .poker-seated-own .poker-seated-card { width: 46px; }
   .poker-seated-hand-name { font-size: 14px; }
