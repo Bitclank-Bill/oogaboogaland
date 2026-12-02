@@ -40081,6 +40081,23 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     return { view, shown, alone, hand: n.snapshot().hand };
   })()`);
   record("poker seated: a table that has not dealt yet waits for players and then deals to a visitor seated in 3D", dealt.view !== "2d" && dealt.shown && dealt.alone.hand === 0 && dealt.alone.auto && dealt.hand >= 1, JSON.stringify(dealt));
+  // Regression: in the Table view (which shows the same seated HUD, with no Deal button before a first result, and the
+  // panel's own dock aside) a practice table that had not dealt yet never dealt.
+  const dealt2d = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, was = P.selected, I = 7, n = BL.pokerRules.create();
+    P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
+    const saved = localStorage.getItem("ooga-poker-seat-view"); localStorage.setItem("ooga-poker-seat-view", "2d");
+    try {
+      P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
+      const view = P.seated.view, table = document.body.hasAttribute("data-poker-seated-table");
+      n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(10, 0.2);
+      return { was, view, table, hand: n.snapshot().hand };
+    } finally {
+      if (saved === null) localStorage.removeItem("ooga-poker-seat-view"); else localStorage.setItem("ooga-poker-seat-view", saved);
+      P.session.autoDeal[I] = false; for (let g = 0; g < 400 && n.playing; g++) B.advance(0.5, 0.25);
+      P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30); P.select(was); P.action("join"); B.advance(1 / 30, 1 / 30);
+    }
+  })()`);
+  record("poker seated: a table that has not dealt yet deals to a visitor seated in the Table view", dealt2d.view === "2d" && dealt2d.table && dealt2d.hand >= 1, JSON.stringify(dealt2d));
   // Regression: signing out while seated at a live table left the page holding the dead live session and its seat,
   // whose Leave table then went nowhere. Now the game goes on at a practice table built from it: the same chair with the
   // same chips (racked ones still racked), the other live player and the bot computer opponents with theirs, none cashed
@@ -40241,7 +40258,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     const version=t.version, raise=el.querySelector('[data-seated-act="raise"]'), half=el.querySelector('[data-seated-size="half"]'), shown=()=>Number(el.querySelector('[data-seated="amount"]').value.replace(/,/g,""));
     for (const n of [raise,half]) {
       const r=n.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-      if(!(target===n || n.contains(target)) || r.width<44 || r.height<32)return {unreachable:true,rect:r.toJSON()};
+      if(!(target===n || n.contains(target)) || r.width<44 || r.height<44)return {unreachable:true,rect:r.toJSON()};
     }
     half.click(); const amount=shown();
     const selectedOnly=t.version===version;
@@ -44472,7 +44489,19 @@ const pokerChecks = (BL) => {
     const paid5 = R.settle(split, cards("Ts Js Qs Ks As"), 0, R.chipOf(50));
     // A 30 split two ways at 50/100 (a step of 10, a smallest chip of 5): 15 each, not 20 and 10.
     const paid30 = R.settle(split.map(p => p && { ...p, totalBet: 10 }), cards("Ts Js Qs Ks As"), 0, R.chipOf(50));
-    // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
+    // Regression: Sit out next hand asked again once the hand was over (or after a fold) sat the seat out at once rather
+  // than cancelling, and I'm back left the wish standing for the next deal.
+  try {
+    const t = R.create(); t.join("v", "V", false, 0); t.join("b", "B", true, 1); t.start();
+    t.sitOut("v", true); const wished = t.snapshot().seats[0].sitNext;
+    while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); }
+    t.sitOut("v", true); const cancelled = !t.snapshot().seats[0].sitNext && t.snapshot().seats[0].state !== "sittingOut";
+    t.start(); t.sitOut("v", true); t.sitOut("v", false); t.back("v");
+    while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); }
+    t.start(); const dealtIn = t.snapshot().seats[0].inHand && t.snapshot().seats[0].state !== "sittingOut";
+    record("poker rules: Sit out next hand asked again cancels it whenever that comes, and I'm back drops the wish", wished && cancelled && dealtIn, JSON.stringify({ wished, cancelled, dealtIn }));
+  } catch (e) { record("poker rules: Sit out next hand asked again cancels it whenever that comes, and I'm back drops the wish", false, e.message); }
+  // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
   // and a deal's end restamped the turn's clock though someone had already acted on the street.
   {
     // A bot holding aces, before the flop at 25/50, facing a bet of 333 (an odd stack's all in): every raise it chooses,

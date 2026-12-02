@@ -1105,8 +1105,9 @@
     BL.net.setPokerVoice(focused ? selected : null); audio.setSeated(focused);
   };
   // The visitor picks a view from the 3D HUD or the panel's Back to 3D: remembered for their next sit.
-  // Whether table i, still waiting for its first hand, deals itself.
-  const dealsWaiting = i => !humanAt[i] || i === seatTable && seatView !== "2d";
+  // Whether table i, still waiting for its first hand, deals itself: a table nobody plays at, or the visitor's own, in
+  // either view (both show the seated HUD, which has no Deal button before a first result).
+  const dealsWaiting = i => !humanAt[i] || i === seatTable;
   // Whether table i is waiting for its next hand with players to deal to (the dealer shuffles on through the wait,
   // poker-deal.js): between hands or before the first, two or more seated, not paused, and motion not reduced. A
   // practice table about to deal itself stops being one AWAIT_LEAD before, so the deck is back in the dealer's hand as

@@ -529,7 +529,9 @@
       if (mine || waiting) {
         owed = mine ? l.call : Math.min(Math.max(0, s.currentBet - me.roundBet), me.stack);
         step = mine ? l.step || 1 : BL.pokerRules.unitOf(s.blinds ? s.blinds[0] : BL.pokerRules.SMALL);
-        hi = mine ? l.max : me.roundBet + me.stack; lo = mine ? Math.min(l.min, l.max) : Math.min(s.currentBet ? 2 * s.currentBet : s.blinds ? s.blinds[1] : BL.pokerRules.BIG, hi);
+        // (waiting, the least raise as the rules will reckon it, on the table's step: a bet to meet off it, from an odd
+        // all in, would otherwise queue a raise the rules refuse when the turn comes)
+        hi = mine ? l.max : me.roundBet + me.stack; lo = mine ? Math.min(l.min, l.max) : Math.min(Math.ceil((s.currentBet ? 2 * s.currentBet : s.blinds ? s.blinds[1] : BL.pokerRules.BIG) / step) * step, hi);
         write(foldB, "fold", (waiting && !owed ? "Check/Fold" : "Fold") + " (F)");
         write(callB, "callB", (owed ? "Call " + chips(Math.min(owed, me.stack)) : "Check") + " (C)");
         raiseB.disabled = mine ? !l.canRaise : hi <= s.currentBet;

@@ -311,7 +311,7 @@
     const back = id => {
       const s = seats.find(s => s && s.id === id);
       if (!s || s.state !== "sittingOut") return;
-      s.timeouts = 0; s.state = playing() && s.inHand && !s.folded ? "playing" : planned(s);
+      s.timeouts = 0; s.sitNext = false; s.state = playing() && s.inHand && !s.folded ? "playing" : planned(s);
       log(`${s.name} is back`);
     };
     // Sitting out by choice: not dealt in from the next hand; a hand the seat is in plays on, its turns checked or folded
@@ -321,7 +321,9 @@
     const sitOut = (id, next = false) => {
       const s = seats.find(s => s && s.id === id);
       if (!s || s.bot || sealed || s.state === "sittingOut") return;
-      if (next && playing() && s.inHand && !s.folded) { s.sitNext = !s.sitNext; version++; return; }
+      // A wish to sit out next hand is dropped by asking again, whenever that comes (the hand over, or folded meanwhile).
+      if (next && s.sitNext) { s.sitNext = false; version++; return; }
+      if (next && playing() && s.inHand && !s.folded) { s.sitNext = true; version++; return; }
       s.state = "sittingOut"; log(`${s.name} sits out`);
       if (turn >= 0 && seats[turn] === s) stamp();
     };
