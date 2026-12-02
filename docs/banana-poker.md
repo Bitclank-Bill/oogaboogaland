@@ -1018,10 +1018,17 @@ spammed button or a flapping bit changes the pose at most about twice a second
 and never stacks sounds. At most four shuffles are drawn at once (the visitor's
 own first), each from a pooled set of ten chips, and only at the near tables;
 they are drawn at every quality tier (Canvas 2D with its lighter chips), and
-only reduced motion leaves them out, while the fist and the sound stay.
+only reduced motion leaves them out. The fist reaches only over chips that are
+drawn, so under reduced motion, at a table too far off to draw and for a fifth
+shuffler past the four drawn, the shuffle is heard alone. A chair that changes
+hands stops its shuffle at once, past the hold, so a new sitter never inherits
+the last one's chips; an emote's gesture or a tell gives the arm back to that
+pose for as long as it runs. Under 560 px wide, where the emote row is hidden, a
+second 🪙 stands over the betting panel's top right corner; a pen's barrel
+button right-clicks as a mouse's does.
 
 Still to play-test: two real accounts at a live table, one shuffling and one
-watching from a chair and from the rail; the 🪙 button on a narrow screen (the emote row is hidden under 560 px).
+watching from a chair and from the rail; the narrow screen's 🪙 on a real phone.
 
 ## Files and validation handoff
 

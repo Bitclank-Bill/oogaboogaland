@@ -1,5 +1,5 @@
 // The Ember Den's one-handed chip shuffle: a seated player riffles two short stacks of their own chips together under
-// their fist, splits the pile and goes again, until they stop, their turn comes, they fold or stand, or a menu opens.
+// their fist, splits the pile and goes again, whenever they like while seated, until they stop it or stand up.
 // It builds on the room's chips (poker-chips.js: their `geometry`, colours and `spread`), the table sounds
 // (poker-hud.js `tableSound`) and the seated look's reach (poker-tells.js `peek`); it adds no message: a shuffle goes to
 // the room as one bit of the pose (`BIT` of the visual flags, as a peek's `PEEK_BIT`), so everyone in the room, seated
@@ -15,8 +15,10 @@
 //
 // `create(opts)` is the room's: one state a chair (on, its time, its colours and order), a pool of SLOTS sets of 2N
 // chip nodes for the chairs drawn (the visitor's own first), sound at the table the visitor hears, and the fist hovering
-// over the chips. `want(k, on, now)` starts or stops chair k, at most once every HOLD seconds whichever way, so a
-// flapping bit or a key held down floods neither the room nor the sound. Nothing allocates past `create`.
+// over the chips while they are drawn. `want(k, on, now)` starts or stops chair k, at most once every HOLD seconds
+// whichever way, so a flapping bit or a key held down floods neither the room nor the sound; `drop(k)` stops it at once
+// for a chair that changed hands; `yield(cave, k)` gives the fist back to an emote or a tell. Nothing allocates past
+// `create`.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -103,7 +105,7 @@
   const create = ({ tables, lite, sound }) => {
     const S = BL.scene, P = BL.pokerModels, C = BL.pokerChips, K = P.CARD_K, chairs = tables.length * 9;
     const geos = lite ? C.geometry().lite : C.geometry().full;
-    const on = new Uint8Array(chairs), t = new Float32Array(chairs), fade = new Float32Array(chairs), hold = new Float64Array(chairs);
+    const on = new Uint8Array(chairs), t = new Float64Array(chairs), fade = new Float32Array(chairs), hold = new Float64Array(chairs);
     const colour = new Int8Array(chairs * 2), ord = new Int8Array(chairs * T), slotOf = new Int16Array(chairs).fill(-1), posed = new Uint8Array(chairs);
     const reset = c => { for (let i = 0; i < T; i++) ord[c * T + i] = i; };
     // Each chair's shuffle place, table-local (x, z, yaw): on the padded rail straight in from the sitter's left
@@ -147,6 +149,10 @@
       return true;
     };
     const stop = k => { on[k] = 0; };
+    // A chair whose sitter changed: whatever shuffled there stops now, past the hold, so the new sitter starts clean.
+    const drop = k => { on[k] = 0; fade[k] = 0; hold[k] = 0; posed[k] = 0; };
+    // The fist given back while an emote's gesture or a tell has the arms: the reach let go, the arms as they set them.
+    const yieldTo = (cave, k) => { if (posed[k]) { posed[k] = 0; BL.pokerTells.unreach(cave); } };
     // A frame: every shuffle's clock, its sounds where the visitor listens (`listen(i)`, the level 0 to 1 of table i, 0
     // for none, and `panOf`), and its chips drawn where `drawn(i)` says table i is near enough and the tier allows
     // (`full`). `heroChair` gets a slot first.
@@ -206,7 +212,8 @@
     const SIT_ARMS = -0.9;
     const pose = (cave, k, atTable) => {
       const e = smooth(fade[k]);
-      if (!e) { if (posed[k]) { posed[k] = 0; BL.pokerTells.settle(cave); } return; }
+      // No fist over chips that are not drawn (under reduced motion, at a far table, past the SLOTS drawn): sound alone.
+      if (!e || slotOf[k] < 0) { if (posed[k]) { posed[k] = 0; BL.pokerTells.settle(cave); } return; }
       posed[k] = 1;
       const i = (k / 9) | 0, Tb = P.TABLES[i], r = cave.root, p = cave.parts, ox = atTable ? 0 : Tb.x, oz = atTable ? 0 : Tb.z;
       // The pile's place from this figure's own left shoulder (its world place as last drawn, in the table's frame).
@@ -224,7 +231,7 @@
       if (p.armR) { p.armR.rotation.x = SIT_ARMS; p.armR.rotation.y = 0; }
     };
     const dispose = () => { for (let s = 0; s < SLOTS; s++) free(s); holders.length = chips.length = 0; };
-    return { want, stop, colours, update, pose, dispose, spot: SPOT, on: k => !!on[k], shown: k => fade[k] > 0, slot: k => slotOf[k], time: k => t[k], liveGeometry: set => { for (const g of geos) set.add(g); },
+    return { want, stop, drop, yield: yieldTo, colours, update, pose, dispose, spot: SPOT, on: k => !!on[k], shown: k => fade[k] > 0, slot: k => slotOf[k], time: k => t[k],
       get drawing() { let n = 0; for (let s = 0; s < SLOTS; s++) if (slotChair[s] >= 0) n++; return n; } };
   };
   BL.pokerChipShuffle = Object.freeze({ N, LOOP, D, B, LEAN, STAGGER, BIT, HOLD, SLOTS, LANDS, solve, events, create });
