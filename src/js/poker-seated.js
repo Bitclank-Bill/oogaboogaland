@@ -128,6 +128,8 @@
     { const row = plan.querySelector("div"), standB = find('[data-seated-act="stand"]'); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); if (sitB && standB && sitB.nextElementSibling !== standB) sitB.after(standB);
       // Sit (back from sitting out) stands where Sit out does (one or the other shows), not on a line of its own under the row.
       if (sitB && backB && backB.previousElementSibling !== sitB) sitB.after(backB); }
+    // The refill lives in the moves' row, taking it while the seat is out of chips (moved there once for the page life).
+    if (refillB && foldB && refillB.parentNode !== foldB.parentNode) foldB.parentNode.appendChild(refillB);
     // The visitor's turn with its clock, their numbers and the seat's buttons stand at the top of the betting panel,
     // over its emotes, moved there once for the page life; the panel at the bottom left keeps the players and the board.
     let mineEl = actions.querySelector(".poker-seated-mine");
@@ -795,6 +797,8 @@
         backB.setAttribute("aria-pressed", "false");
         write(backB, "backB", opts.sitWish === 2 ? "Cancel · sit out" : owed ? "Sit · post " + owed : "Sit");
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
+        // Out of chips, the refill takes the moves' row (Fold, Check and Raise put away until it is done).
+        for (const b of [foldB, callB, raiseB]) if (b.hidden !== broke) b.hidden = broke;
         if (broke) write(refillB, "refill", me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }

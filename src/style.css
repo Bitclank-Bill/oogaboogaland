@@ -12622,6 +12622,9 @@ body[data-raid-mirror] #overlay {
 #poker .poker-seated-size input[data-seated="amount"]:focus { outline: none; border-color: var(--pk-bright); background: #00000059; }
 #poker .poker-seated-size input[data-seated="amount"]:disabled { opacity: 0.5; cursor: default; }
 .poker-seated-buttons { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
+/* Out of chips, the refill takes the whole row in the moves' place. */
+.poker-seated-buttons > [data-seated-act="refill"] { grid-column: 1 / -1; }
+#poker .poker-seated-buttons > [hidden] { display: none; }
 .poker-seated-actions[data-mode="wait"] .poker-seated-buttons { grid-template-columns: 1.2fr 1fr 1.25fr; }
 #poker .poker-seated-actions[data-mode="wait"] .poker-seated-buttons button { padding: 4px 6px; font-size: 11px; white-space: nowrap; }
 #poker .poker-seated > .poker-seated-between { left: 50%; top: calc(190px + var(--safe-top)); transform: translateX(-50%); max-width: min(420px, calc(100vw - 24px)); padding: 10px 18px; text-align: center; pointer-events: none; }
