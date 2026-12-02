@@ -112,7 +112,9 @@
     const actionsSize = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (actions.offsetHeight) document.documentElement.style.setProperty("--poker-actions-h", actions.offsetHeight + "px"); }) : null;
     if (actionsSize) actionsSize.observe(actions);
     const foldB = find('[data-seated-act="fold"]'), callB = find('[data-seated-act="call"]'), raiseB = find('[data-seated-act="raise"]');
-    const peekB = find('[data-seated-act="peek"]'), autoB = find('[data-seated-act="auto"]'), sitB = find('[data-seated-act="sitout"]');
+    // Auto deal is in Options (poker-hud.js), A its shortcut here at a practice table (`autoDeal`, `practice`).
+    let autoDeal = false, practice = true;
+    const peekB = find('[data-seated-act="peek"]'), sitB = find('[data-seated-act="sitout"]');
     const plan = by("plan"), planNote = by("plan-note"), postB = find('[data-seated-act="post"]'), waitB = find('[data-seated-act="wait"]'), backB = find('[data-seated-act="back"]'), refillB = find('[data-seated-act="refill"]');
     // Sit out lives in the seat's row at the panel's foot (moved there once for the page life, out of the side tab's options).
     { const row = plan.querySelector("div"); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); }
@@ -285,7 +287,7 @@
       })));
       else showCards(null, null, null);
     };
-    let waiting = false, idle = true, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0, step = 1;
+    let waiting = false, idle = true, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0, step = 1, sizedFor = "";
     // Quick bet sizes as street totals, as the 2D panel's (pot sizing includes the call first).
     const sizeNow = preset => preset === "all" ? hi : preset === "half" || preset === "pot" ? Math.max(lo, Math.min(hi, snap.currentBet + Math.round((snap.pot + owed) * (preset === "half" ? 0.5 : 1)))) : lo;
     const queue = name => act("pre", name === "fold" ? "checkFold" : name === "call" ? owed ? "callAny" : "check" : "raise", name === "raise" ? raiseTo() : undefined);
@@ -338,7 +340,7 @@
       if (!snap || hi < lo) return;
       const value = BL.pokerRules.snapBet(v, lo, hi, step);
       slider.value = String(value);
-      write(amount, "amount", chips(value));
+      if (document.activeElement !== amount) amount.value = chips(value);
       write(raiseB, "raise", (snap.currentBet ? "Raise to " : "Bet ") + chips(value) + " (R)");
     };
     const onClick = e => {
@@ -361,6 +363,17 @@
       b.blur();
     };
     const onInput = e => { if (e.target === slider) { setAmount(Number(slider.value)); requeue(); } };
+    // The amount beside the slider takes a typed one: a press selects it all to type over, and Enter or leaving the field
+    // puts what was typed on the turn's range and step (`setAmount`, through the rules' `snapBet`); Escape keeps the
+    // amount as it was. The keys typed there stay in the field, never reaching the table's shortcuts.
+    const typed = () => { const n = Number(amount.value.replace(/[^\d]/g, "")); if (amount.value.trim() && Number.isFinite(n)) { setAmount(n); requeue(); } amount.value = chips(raiseTo()); };
+    const onAmountFocus = () => amount.select();
+    const onAmountKey = e => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); typed(); amount.blur(); }
+      else if (e.key === "Escape") { e.preventDefault(); amount.value = chips(raiseTo()); amount.blur(); }
+    };
+    amount.addEventListener("focus", onAmountFocus); amount.addEventListener("keydown", onAmountKey); amount.addEventListener("change", typed); amount.addEventListener("blur", typed);
     for (const host of tab ? [el, tab] : [el]) { host.addEventListener("click", onClick); host.addEventListener("input", onInput); }
     // A press on the visitor's own cards peeks while held (a drag that starts there peeks rather than looks); a press
     // anywhere else is left to the look, so looking round never acts.
@@ -382,6 +395,7 @@
       if (shown === !!on) return;
       shown = !!on; el.hidden = !shown;
       document.body.toggleAttribute("data-poker-seated-3d", shown);
+      document.body.toggleAttribute("data-poker-seated-table", shown && view === "2d");
       // Offered while seated; opened at once only where the sheet stands beside the view (a wide screen with a mouse),
       // never as a drawer over the table.
       if (!shown) showTools(false);
@@ -432,6 +446,7 @@
       view = mode;
       for (const b of viewBs) b.setAttribute("aria-pressed", String(b.dataset.seatedView === mode));
       el.dataset.view = mode;
+      document.body.toggleAttribute("data-poker-seated-table", shown && mode === "2d");
       hand.hidden = false;
     };
     // The visitor's own hand in the bottom left's inset, first person and third: its faces (only the snapshot's own,
@@ -517,18 +532,21 @@
         write(foldB, "fold", (waiting && !owed ? "Check/Fold" : "Fold") + " (F)");
         write(callB, "callB", (owed ? "Call " + chips(Math.min(owed, me.stack)) : "Check") + " (C)");
         raiseB.disabled = mine ? !l.canRaise : hi <= s.currentBet;
-        slider.disabled = raiseB.disabled; for (const b of sizeBs) b.disabled = raiseB.disabled;
+        slider.disabled = amount.disabled = raiseB.disabled; for (const b of sizeBs) b.disabled = raiseB.disabled;
         slider.min = String(lo); slider.max = String(hi); slider.step = "1";
+        // Each new bet to meet starts the amount at its least (the slider's own middle otherwise stands in for a choice).
+        const facing = s.hand + ":" + s.phase + ":" + s.currentBet;
+        if (facing !== sizedFor) { sizedFor = facing; slider.value = String(lo); }
         if (queued === "raise") slider.value = String(queuedAmount);
         if (!(Number(slider.value) >= lo && Number(slider.value) <= hi)) slider.value = String(lo);
         setAmount(Number(slider.value));
       } else {
         lo = 0; hi = -1; owed = 0;
         write(foldB, "fold", "Fold (F)"); write(callB, "callB", "Check (C)"); write(raiseB, "raise", "Raise (R)");
-        raiseB.disabled = slider.disabled = true; for (const b of sizeBs) b.disabled = true;
+        raiseB.disabled = slider.disabled = amount.disabled = true; for (const b of sizeBs) b.disabled = true;
       }
       foldB.disabled = callB.disabled = idle;
-      autoB.setAttribute("aria-pressed", String(!!opts.autoDeal)); autoB.hidden = !!opts.live;
+      autoDeal = !!opts.autoDeal; practice = !opts.live;
       // How a new seat joins the next hand (post or wait for the big blind), or the way back from sitting out: the
       // seat's own state from the rules (#959 part 10).
       // Out of chips between hands: the free refill, which the next hand waits for.
@@ -602,6 +620,7 @@
     // The overlay: per-seat labels at chest height (off the felt, under the faces) and the countdown over the marker.
     // The view's projection is at hand here, so the board's 2D strip follows the pointer from here too.
     const draw = (c, project) => {
+      if (view === "2d") return;
       if (shown) showBoard(overBoard(project));
       if (!mark.on && !(labelsWanted && shown)) return;
       labelFonts();
@@ -640,7 +659,7 @@
       if (e.repeat) return false;
       if (k === "p") { setPeek(!peekOn, true); return true; }
       if (k === "t") { setView("2d"); return true; }
-      if (k === "a" && !autoB.hidden) { act("auto", autoB.getAttribute("aria-pressed") !== "true"); return true; }
+      if (k === "a" && practice) { act("auto", !autoDeal); return true; }
       if (k === "o") { act("sitout", 0, version); return true; }
       if (k === "d" && betweenDeal) { act("start"); return true; }
       if (actions.hidden || idle) return false;
@@ -657,6 +676,7 @@
       if (actionsSize) actionsSize.disconnect();
       show(false);
       for (const host of tab ? [el, tab] : [el]) { host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); }
+      amount.removeEventListener("focus", onAmountFocus); amount.removeEventListener("keydown", onAmountKey); amount.removeEventListener("change", typed); amount.removeEventListener("blur", typed);
       canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", hover); canvas.removeEventListener("pointerleave", unhover);
       window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
       window.removeEventListener("pointerdown", notePress, true); window.removeEventListener("keyup", keyUp, true);

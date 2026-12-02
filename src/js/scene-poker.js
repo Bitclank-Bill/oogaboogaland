@@ -971,6 +971,8 @@
   let nearTable = null, lifted = null, flatGeo = null, bentGeo = null, remotePeek = null, remoteHead = null, remotePosed = null, markers = null, markerGeo = null, backGeo = null;
   const smooth = u => u * u * (3 - 2 * u);
   const SCR_A = { x: 0, y: 0, depth: 0 }, CARDS_QUAD = new Float32Array(8);
+  // The seated HUD shows the room around it (1st Person), not the 2D table.
+  const in3d = () => !!seatedUi && seatedUi.shown && seatView !== "2d";
   const atOwnTable = () => seated && (seatTable === selected || claim >= 0 && (claim / 9 | 0) === selected) && !pendingStand;
   const markGeometry = () => markerGeo || (markerGeo = BL.models.lathe({ segments: 12, color: "#ffd65a", emissive: 1, profile: [[0, 0], [0.085, 0.13], [0.05, 0.19], [0, 0.2]] }));
   // The turn's seconds left on the snapshot's `clock`, in its time base (`clockNow`: the practice clock, `session.clock`,
@@ -1054,7 +1056,7 @@
   };
   const refreshSeated = () => {
     const shown = !!seatedUi && seatedUi.shown, s = presented(selected);
-    const back3d = document.querySelector('[data-poker-action="seat-3d"]');
+    const back3d = document.querySelector('.poker-table-tools [data-poker-action="seat-3d"]');
     if (back3d) back3d.hidden = !atOwnTable();
     if (!shown || !s) return;
     const own = s.seats.findIndex(p => p?.id === HERO), me = s.seats[own];
@@ -1084,13 +1086,16 @@
     const back = roomFocus?.isConnected && roomFocus !== document.body ? roomFocus : roomCanvas;
     roomFocus = null; back.focus({ preventScroll: true });
   };
+  // Seated, both views share one HUD (poker-seated.js): the side panel, the timer and hand at the bottom left and the
+  // emotes and betting at the bottom right; Table puts the 2D table in the middle (the panel, without its own buttons
+  // and betting, `panel.setSeatedHud`) where 1st Person has the room.
   const setView = focused => {
-    const three = focused && atOwnTable() && seatView !== "2d";
+    const own = focused && atOwnTable(), three = own && seatView !== "2d", was3d = in3d();
     pilot.controls.reset(); pilot.setActive(!focused);
-    panel.setFocused(focused && !three);
+    panel.setFocused(focused && !three); panel.setSeatedHud(own && !three);
     if (seatedUi) {
-      if (three && !seatedUi.shown) { seatYaw = 0; seatPitch = seatView === "first" ? -0.32 : 0; }
-      seatedUi.show(three); if (three) seatedUi.setMode(seatView);
+      if (three && !was3d) { seatYaw = 0; seatPitch = seatView === "first" ? -0.32 : 0; }
+      seatedUi.show(own); if (own) seatedUi.setMode(seatView);
       refreshSeated();
     }
     // (switching views mid-hand brings the sheet back, or puts it away, at once rather than on the table's next change)
@@ -1160,7 +1165,7 @@
     const holding = !!me && me.inHand && !me.folded && !mine.result && pair.visible && pair.children[0].visible && pair.children[1].visible;
     // Which of the visitor's two cards lie in front of them now (bit k for card k), for the inset to show as they land.
     const landed = pair && pair.visible ? (pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0) : 0;
-    const want = !!seatedUi && seatedUi.shown && seatedUi.peeking && holding ? 1 : 0;
+    const want = in3d() && seatedUi.peeking && holding ? 1 : 0;
     peekK = want ? Math.min(1, peekK + dt / 0.22) : Math.max(0, peekK - dt / 0.18);
     let focusTable = atOwnTable() ? seatTable : panel.focused ? selected : -1, best = Infinity;
     for (let i = 0; i < TABLE_N; i++) {
@@ -1206,7 +1211,7 @@
     // The pair's own footprint on the felt (`ZONES.seats[].cards`, both cards and nothing round them), projected corner
     // by corner, so a press peeks only on the cards themselves.
     let quad = null;
-    if (seatedUi.shown && heroChair >= 0 && holding) {
+    if (in3d() && heroChair >= 0 && holding) {
       const T = BL.pokerModels.TABLES[seatTable], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards, c = Math.cos(z.yaw), sn = Math.sin(z.yaw);
       quad = CARDS_QUAD;
       for (let k = 0; k < 4 && quad; k++) {
@@ -1455,7 +1460,7 @@
     return staged[i];
   };
   // The table panel (2D) keeps the sheet out of the way while a hand plays; seated in 3D it stays, as it was left.
-  const hidePanels = () => hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !(seatedUi && seatedUi.shown));
+  const hidePanels = () => hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !in3d());
   const updatePanel = () => {
     for (let i = 0; i < TABLE_N; i++) shownList[i] = presented(i);
     shownStage = stageOf(selected);
@@ -1599,6 +1604,7 @@
       if (name === "reconnect") { connectLive(true).catch(error => panel?.notice(error.message)); return; }
       if (name === "return") { select(seatTable >= 0 ? seatTable : selected); return; }
       if (name === "seat-3d") { setSeatView(lastThree); return; }
+      if (name === "seat-2d") { setSeatView("2d"); return; }
       if (name === "sitout") {
         // Sitting out, or back from it, by the seat's own state (#959 part 10). Live tables keep their seats on the host.
         if (session.live) throw new Error("Sitting out is not available at live tables yet");
@@ -2072,7 +2078,7 @@
       onOrbit:(dx,dy)=>{
         // Seated in 3D a drag looks round from the chair (never an action). In first person the view goes the way of
         // the drag (left looks left, up looks up); in third person the drag turns the camera round the chair, as an orbit does.
-        if(seatedUi?.shown){const way=seatView==="first"?-1:1;seatYaw=clamp(seatYaw-way*dx*.004,-2.4,2.4);seatPitch=clamp(seatPitch+way*dy*.004,-.95,.52);return;}
+        if(in3d()){const way=seatView==="first"?-1:1;seatYaw=clamp(seatYaw-way*dx*.004,-2.4,2.4);seatPitch=clamp(seatPitch+way*dy*.004,-.95,.52);return;}
         if(!exterior)return pilot.hooks.onOrbit(dx,dy);
         exteriorYaw-=dx*.004;exteriorPitch=clamp(exteriorPitch+dy*.003,-.31,1.08);
       },
@@ -2401,7 +2407,7 @@
         camera.target.y+=.48*weight;camera.position.y+=.32*weight;
       }
     }
-    if (seatedUi.shown && atOwnTable()) poseSeat();
+    if (in3d() && atOwnTable()) poseSeat();
     else if (panel.chairView && seated && selected===seatTable) {
       const p=avatar.root.position, facing=avatar.root.rotation.y, aim=facing-panel.chairYaw;
       camera.position.x=p.x+.24*Math.sin(facing);camera.position.z=p.z+.24*Math.cos(facing);
@@ -2730,10 +2736,10 @@
     if (offeredTable >= 0 && e.key.toLowerCase() === "y" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault(); action(facedChair() >= 0 ? "sit-chair" : "open-nearby"); return true;
     }
-    // Seated in 3D: Escape asks to stand (an open emote menu first), the arrows look round, the HUD takes its keys.
+    // Seated: Escape asks to stand (an open emote menu first), in 3D the arrows look round, and the HUD takes its keys.
     if (seatedUi && seatedUi.shown && !e.metaKey && !e.ctrlKey && !e.altKey) {
       if (BL.controls.matches(e, "escape")) { if (!seatedUi.closeEmotes()) panel.requestWalk(); return true; }
-      const look = e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? 2 : e.key === "ArrowUp" ? 3 : e.key === "ArrowDown" ? 4 : e.key === "Home" ? 5 : 0;
+      const look = !in3d() ? 0 : e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? 2 : e.key === "ArrowUp" ? 3 : e.key === "ArrowDown" ? 4 : e.key === "Home" ? 5 : 0;
       if (look) { e.preventDefault(); if (look === 5) { seatYaw = 0; seatPitch = seatView === "first" ? -0.32 : 0; } else if (look < 3) seatYaw = clamp(seatYaw + (look === 1 ? -0.12 : 0.12), -2.4, 2.4); else seatPitch = clamp(seatPitch + (look === 3 ? 0.08 : -0.08), -0.95, 0.52); return true; }
       if (seatedUi.key(e)) { e.preventDefault(); return true; }
     }
