@@ -12778,13 +12778,14 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
 #poker[data-seated-hud] .poker-focus :is(.poker-table-tools, .poker-status-strip, .poker-chair-look, .poker-dock) { display: none; }
 /* Seated in the Table view on a screen with room for it, the table takes the whole height under the header, with the
    betting panel's width (and the seats' reach past the felt) kept clear at the right so nothing sits under the panel.
-   Narrower than 1181px the felt left over would be too narrow for the top seats' plaques (seats 4 and 5 about a quarter of
-   its width apart), so the view keeps its own layout there. */
-@media (min-width: 1181px) and (min-height: 781px) {
-  #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); margin: 94px calc(min(380px, 100vw - 24px) + 120px) 0 120px; }
+   Below the widths here the felt left over would be too narrow for the top seats' plaques (seats 4 and 5 a quarter of its
+   width apart; 148px wide up to 900px tall, 172px past it), so the view keeps its own layout there. (`body` first, so
+   it outranks the short-window rule further down.) */
+@media (min-width: 1270px) and (min-height: 781px) and (max-height: 900px), (min-width: 1380px) and (min-height: 901px) {
+  body #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); aspect-ratio: auto; margin: 94px calc(min(380px, 100vw - 24px) + 120px) 0 120px; }
 }
-@media (min-width: 1181px) and (min-height: 521px) and (max-height: 780px) {
-  #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); margin: 94px calc(min(320px, 100vw - 24px) + 120px) 0 120px; }
+@media (min-width: 1210px) and (min-height: 521px) and (max-height: 780px) {
+  body #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); aspect-ratio: auto; margin: 94px calc(min(320px, 100vw - 24px) + 120px) 0 120px; }
 }
 /* Its header carries the side panel's buttons, in the side panel's dark glass: Hand history and Options (Auto deal
    among them), the view, and Stand up. */
