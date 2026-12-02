@@ -38882,19 +38882,21 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   const waited = await b.evaluate(`(() => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables;
     P.botsHeld = true;
-    // (a table that has just ended a hand waits for its dealer's collect and shuffle, Deal disabled meanwhile; it may deal
-    // itself first)
-    for (let i = 0; i < tables.length; i++) {
-      P.select(i); B.advance(1 / 30, 1 / 30); const deal = document.querySelector('[data-poker-action="start"]');
-      for (let g = 0; g < 300 && !tables[i].playing && deal.disabled; g++) B.advance(1 / 30, 1 / 30);
-      if (!tables[i].playing && !deal.disabled) deal.click();
-    }
-    document.querySelector('[data-poker="tools"]').click();
-    document.querySelector('[data-sheet="options"]').click();
-    const all = tables.every(t => t.playing), at = P.selected;
-    document.querySelector('[data-poker-action="quick"]').click();
-    const kept = { notice: document.querySelector('[data-poker="notice"]').textContent, view: document.body.hasAttribute("data-poker-table-view"), seated: tables[at].snapshot().seats.some(p => p?.id === "local-player") };
-    P.botsHeld = false;
+    let all, at, kept;
+    try {
+      // (a table that has just ended a hand waits for its dealer's collect and shuffle, Deal disabled meanwhile; it may deal
+      // itself first)
+      for (let i = 0; i < tables.length; i++) {
+        P.select(i); B.advance(1 / 30, 1 / 30); const deal = document.querySelector('[data-poker-action="start"]');
+        for (let g = 0; g < 300 && !tables[i].playing && deal.disabled; g++) B.advance(1 / 30, 1 / 30);
+        if (!tables[i].playing && !deal.disabled) deal.click();
+      }
+      document.querySelector('[data-poker="tools"]').click();
+      document.querySelector('[data-sheet="options"]').click();
+      all = tables.every(t => t.playing); at = P.selected;
+      document.querySelector('[data-poker-action="quick"]').click();
+      kept = { notice: document.querySelector('[data-poker="notice"]').textContent, view: document.body.hasAttribute("data-poker-table-view"), seated: tables[at].snapshot().seats.some(p => p?.id === "local-player") };
+    } finally { P.botsHeld = false; }
     // The hand plays at the bots' think times (#959 part 12): up to 30 decisions, each inside the action clock and a dip.
     const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
     let k = 0; for (; k < HAND_MAX / 0.5 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.5, 0.5);
