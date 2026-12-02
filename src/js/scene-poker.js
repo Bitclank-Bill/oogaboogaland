@@ -2863,41 +2863,82 @@
     if (was === "bolt") { world.pilot = null; if (salon === 1) { bolt = -1; salons.frozen.coin.glow = 1; htlcHud.openPay(); } }
     else if (was === "floor") exitHeld = true;
   };
-  // The visitor's own pair on screen while they peek: every vertex of the two bent cards projected (their world matrices
-  // as just drawn), wrapped in a convex hull (`PEEK_HULL`, `n` points) the gold line's timer is cut out of, so the cards
-  // lift in front of it as they would in the room. Allocates nothing.
-  const PEEK_PTS = new Float32Array(2 * 4096), PEEK_HULL = new Float32Array(2 * 128);
-  const peekCover = project => {
-    if (!(peekK > 0) || !seated || heroChair < 0 || seatTable < 0) return 0;
-    const group = room.tables[seatTable].backs[heroChair % 9];
-    let m = 0;
-    for (let c = 0; c < 2; c++) {
-      const node = group.children[c], v = node.geometry && node.geometry.verts, w = node.world;
-      if (!v || !node.visible) continue;
-      for (let i = 0; i + 2 < v.length && m < 4096; i += 3) {
-        const x = v[i], y = v[i + 1], z = v[i + 2];
-        const at = project(w[0] * x + w[4] * y + w[8] * z + w[12], w[1] * x + w[5] * y + w[9] * z + w[13], w[2] * x + w[6] * y + w[10] * z + w[14]);
-        if (!at) return 0;
-        PEEK_PTS[2 * m] = at.x; PEEK_PTS[2 * m + 1] = at.y; m++;
-      }
-    }
+  // What stands in front of the gold line's timer, as outlines on screen it is cut out of (poker-seated.js `drawLine`):
+  // the visitor's own pair while they peek, and any pile of chips nearer the eye than the timer. `lineCover(cx, y, cz,
+  // depth, project)` fills `pts` with up to COVER_MAX convex outlines, `len[i]` points each, and answers how many.
+  // Allocates nothing.
+  const COVER_MAX = 24, PILE_REACH = 0.32, PILE_SIDES = 12;
+  const PEEK_PTS = new Float32Array(2 * 4096), HULL_IN = new Float32Array(2 * 4096);
+  const PILE_X = new Float32Array(COVER_MAX), PILE_Z = new Float32Array(COVER_MAX), PILE_LO = new Float32Array(COVER_MAX), PILE_HI = new Float32Array(COVER_MAX);
+  // Gift wrapping `m` points of HULL_IN into `pts` from `at` (pairs), at most `cap` points; answers how many.
+  const hull = (m, pts, at, cap) => {
     if (m < 3) return 0;
-    // Gift wrapping from the leftmost point.
     let first = 0;
-    for (let i = 1; i < m; i++) if (PEEK_PTS[2 * i] < PEEK_PTS[2 * first]) first = i;
+    for (let i = 1; i < m; i++) if (HULL_IN[2 * i] < HULL_IN[2 * first]) first = i;
     let p = first, n = 0;
     do {
-      PEEK_HULL[2 * n] = PEEK_PTS[2 * p]; PEEK_HULL[2 * n + 1] = PEEK_PTS[2 * p + 1]; n++;
+      pts[2 * (at + n)] = HULL_IN[2 * p]; pts[2 * (at + n) + 1] = HULL_IN[2 * p + 1]; n++;
       let q = (p + 1) % m;
       for (let i = 0; i < m; i++) {
-        const cross = (PEEK_PTS[2 * q] - PEEK_PTS[2 * p]) * (PEEK_PTS[2 * i + 1] - PEEK_PTS[2 * p + 1]) - (PEEK_PTS[2 * q + 1] - PEEK_PTS[2 * p + 1]) * (PEEK_PTS[2 * i] - PEEK_PTS[2 * p]);
+        const cross = (HULL_IN[2 * q] - HULL_IN[2 * p]) * (HULL_IN[2 * i + 1] - HULL_IN[2 * p + 1]) - (HULL_IN[2 * q + 1] - HULL_IN[2 * p + 1]) * (HULL_IN[2 * i] - HULL_IN[2 * p]);
         if (cross < 0) q = i;
       }
       p = q;
-    } while (p !== first && n < 128);
+    } while (p !== first && n < cap);
     return n;
   };
-  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project, PEEK_HULL, peekCover(project)); if (bolt >= 0 && !calm) drawStreaks(c, project); };
+  const lineCover = (cx, y, cz, depth, project) => {
+    const pts = lineCover.pts, len = lineCover.len;
+    let polys = 0, at = 0;
+    // The visitor's own bent pair: every vertex of the two cards projected (their world matrices as just drawn).
+    if (peekK > 0 && seated && heroChair >= 0 && seatTable >= 0) {
+      const group = room.tables[seatTable].backs[heroChair % 9];
+      let m = 0, off = false;
+      for (let c = 0; c < 2 && !off; c++) {
+        const node = group.children[c], v = node.geometry && node.geometry.verts, w = node.world;
+        if (!v || !node.visible) continue;
+        for (let i = 0; i + 2 < v.length && m < 4096; i += 3) {
+          const x = v[i], yy = v[i + 1], z = v[i + 2];
+          const p = project(w[0] * x + w[4] * yy + w[8] * z + w[12], w[1] * x + w[5] * yy + w[9] * z + w[13], w[2] * x + w[6] * yy + w[10] * z + w[14]);
+          if (!p) { off = true; break; }
+          HULL_IN[2 * m] = p.x; HULL_IN[2 * m + 1] = p.y; m++;
+        }
+      }
+      const n = off ? 0 : hull(m, pts, at, 128);
+      if (n >= 3) { len[polys++] = n; at += n; }
+    }
+    // Piles of chips round the timer: chips stacked where they rest (within a third of a chip of each other) are one
+    // pile, a cylinder from its lowest chip's foot to its highest's top, cut out when it stands nearer the eye.
+    if (seatTable >= 0 && chips) {
+      const kids = chips.tables[seatTable].holder.children, H = BL.pokerChips.CHIP_H, R = BL.pokerModels.CHIP_R;
+      let piles = 0;
+      for (let k = 0; k < kids.length; k++) {
+        const node = kids[k];
+        if (!node.visible) continue;
+        const w = node.world, x = w[12], yy = w[13], z = w[14];
+        if (Math.abs(x - cx) > PILE_REACH || Math.abs(z - cz) > PILE_REACH) continue;
+        let i = 0;
+        for (; i < piles; i++) if (Math.abs(PILE_X[i] - x) < R / 3 && Math.abs(PILE_Z[i] - z) < R / 3) break;
+        if (i === piles) { if (piles === COVER_MAX) continue; PILE_X[i] = x; PILE_Z[i] = z; PILE_LO[i] = yy; PILE_HI[i] = yy + H; piles++; }
+        else { if (yy < PILE_LO[i]) PILE_LO[i] = yy; if (yy + H > PILE_HI[i]) PILE_HI[i] = yy + H; }
+      }
+      for (let i = 0; i < piles && polys < COVER_MAX; i++) {
+        const mid = project(PILE_X[i], (PILE_LO[i] + PILE_HI[i]) / 2, PILE_Z[i]);
+        if (!mid || !(mid.depth > depth)) continue;
+        let m = 0;
+        for (let e = 0; e < 2 * PILE_SIDES; e++) {
+          const a = (e % PILE_SIDES) * 2 * Math.PI / PILE_SIDES, p = project(PILE_X[i] + R * Math.cos(a), e < PILE_SIDES ? PILE_LO[i] : PILE_HI[i], PILE_Z[i] + R * Math.sin(a));
+          if (!p) { m = 0; break; }
+          HULL_IN[2 * m] = p.x; HULL_IN[2 * m + 1] = p.y; m++;
+        }
+        const n = hull(m, pts, at, 2 * PILE_SIDES);
+        if (n >= 3) { len[polys++] = n; at += n; }
+      }
+    }
+    return polys;
+  };
+  lineCover.pts = new Float32Array(2 * (128 + COVER_MAX * 2 * PILE_SIDES)); lineCover.len = new Uint8Array(COVER_MAX + 1);
+  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project, lineCover); if (bolt >= 0 && !calm) drawStreaks(c, project); };
   const onKey = e => {
     if (offeredTable >= 0 && e.key.toLowerCase() === "y" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault(); action(facedChair() >= 0 ? "sit-chair" : "open-nearby"); return true;

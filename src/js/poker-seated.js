@@ -851,14 +851,14 @@
     };
     // The overlay: per-seat labels at chest height (off the felt, under the faces) and the countdown over the marker.
     // The view's projection is at hand here, so the board's 2D strip follows the pointer from here too.
-    // `cover` with `coverN` points: the visitor's peeked cards on screen (scene-poker.js `peekCover`), cut out of the timer.
-    const draw = (c, project, cover = null, coverN = 0) => {
+    // `cover`: what stands in front of the line's timer, as outlines on screen to cut out of it (scene-poker.js `lineCover`).
+    const draw = (c, project, cover = null) => {
       if (view === "2d") return;
       if (shown) showBoard(overBoard(project));
       if (!mark.on && !(labelsWanted && shown)) return;
       labelFonts();
       c.save();
-      if (shown && mark.on && mark.seconds >= 0 && snap && snap.turn >= 0 && tableAt >= 0) drawLine(c, project, cover, coverN);
+      if (shown && mark.on && mark.seconds >= 0 && snap && snap.turn >= 0 && tableAt >= 0) drawLine(c, project, cover);
       c.textAlign = "left"; c.textBaseline = "alphabetic"; c.lineJoin = "round";
       if (labelsWanted && shown && tableAt >= 0) {
         const T = BL.pokerModels.TABLES[tableAt], seats = BL.pokerModels.SEATS;
@@ -887,7 +887,7 @@
     };
     // The gold line's timer, drawn under the labels: the disc's edge projected point by point, so it lies flat on the
     // felt in perspective, the drain starting from the side toward the table's middle.
-    const drawLine = (c, project, cover, coverN) => {
+    const drawLine = (c, project, cover) => {
       const M = BL.pokerModels, T = M.TABLES[tableAt], j = snap.turn, y = M.FELT_Y + 0.006;
       const cx = T.x + lineCX[j], cz = T.z + lineCZ[j];
       // The ring starts on the side facing the table's middle and drains clockwise as seen from above.
@@ -900,21 +900,22 @@
       const centre = project(cx, y, cz);
       if (!centre) return;
       // (copied: the projection may hand back one shared point)
-      const sx = centre.x, sy = centre.y;
-      let rx = 0, low = 0;
-      for (let k = 0; k < LINE_SEGS; k++) { rx = Math.max(rx, Math.abs(lineX[k] - sx)); low = Math.max(low, lineY[k]); }
+      const sx = centre.x, sy = centre.y, sd = centre.depth;
+      let rx = 0;
+      for (let k = 0; k < LINE_SEGS; k++) rx = Math.max(rx, Math.abs(lineX[k] - sx));
       if (rx < 4) return;
-      // The line in front of the visitor's own chair lies under the view's foot: the disc is lifted just on screen there.
-      const lift = Math.min(0, (c.canvas.clientHeight || innerHeight) - 10 - low - rx * 0.4), mx = sx, my = sy + lift;
-      if (lift) for (let k = 0; k < LINE_SEGS; k++) lineY[k] += lift;
+      const mx = sx, my = sy;
       const mine = own >= 0 && snap.turn === own, f = Math.max(0, Math.min(1, mark.fraction));
       const colour = CLOCK_COLOURS[stageOf(mine, mark.bank, f)];
       const width = Math.max(2, Math.min(6, rx * 0.16));
       c.save();
-      if (coverN >= 3) {
+      // Each outline in front of it cut out in turn (a clip each, so outlines that overlap never cancel).
+      const polys = cover ? cover(cx, y, cz, sd, project) : 0;
+      for (let i = 0, at = 0; i < polys; i++) {
+        const n = cover.len[i], P = cover.pts;
         c.beginPath(); c.rect(0, 0, c.canvas.width, c.canvas.height);
-        c.moveTo(cover[0], cover[1]); for (let k = 1; k < coverN; k++) c.lineTo(cover[2 * k], cover[2 * k + 1]); c.closePath();
-        c.clip("evenodd");
+        c.moveTo(P[2 * at], P[2 * at + 1]); for (let k = 1; k < n; k++) c.lineTo(P[2 * (at + k)], P[2 * (at + k) + 1]); c.closePath();
+        c.clip("evenodd"); at += n;
       }
       c.lineJoin = "round"; c.lineCap = "round";
       c.beginPath();
