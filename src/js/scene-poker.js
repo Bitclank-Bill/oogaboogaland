@@ -981,10 +981,17 @@
   const atOwnTable = () => seated && (seatTable === selected || claim >= 0 && (claim / 9 | 0) === selected) && !pendingStand;
   // The turn marker over the acting head, one geometry a clock colour (poker-seated.js `CLOCK_COLOURS`), so it reads as
   // the clocks do: the visitor's own turn green to yellow to red, another seat's violet, the time bank blue.
-  // A cut gem of coloured glass, point down: an eight-sided pavilion to a girdle, a crown up to its table, each facet
-  // flat so it catches the light as it turns, see-through and glowing a little in the clock's colour.
-  const markGeometry = (stage = "other") => (markerGeo || (markerGeo = {}))[stage] || (markerGeo[stage] = Object.assign(BL.models.lathe({ segments: 8, color: BL.pokerSeated.CLOCK_COLOURS[stage], emissive: 0.55,
-    profile: [[0, 0], [0.1, 0.13], [0.1, 0.145], [0.058, 0.2], [0, 0.2]] }), { glass: 0.6, castShadow: false }));
+  // A cut gem of clear coloured glass, point down: an eight-sided pavilion to a girdle, a crown up to its table, each
+  // facet flat so it catches the light as it turns, every other facet paler so the turn reads. Drawn
+  // as the room's glazing is (`glassOpacity`): see-through face on, brightening toward its edges and glinting in the
+  // light, with a little glow of the clock's colour.
+  const markGeometry = (stage = "other") => {
+    const cache = markerGeo || (markerGeo = {});
+    if (cache[stage]) return cache[stage];
+    const geo = BL.models.lathe({ segments: 8, color: BL.pokerSeated.CLOCK_COLOURS[stage], emissive: 1, profile: [[0, 0], [0.1, 0.13], [0.1, 0.145], [0.058, 0.2], [0, 0.2]] });
+    geo.faces.forEach((f, i) => { const w = i % 2 ? 0.08 : 0.38; f.color = f.color.map(v => Math.round(v + (255 - v) * w)); });
+    return cache[stage] = Object.assign(geo, { glassOpacity: 0.55, glassGrazing: 1, castShadow: false });
+  };
   // The top of a seated figure's head as last drawn, hair, hat and anything worn on it included: the highest corner of
   // every visible mesh under its head, in the world. -Infinity with none.
   const headTop = node => {
@@ -1237,11 +1244,12 @@
         // Over the figure's own head (hair and hats too), else where a head of its height would be; coloured as the clock.
         const top = f && f.parts && f.parts.head ? headTop(f.parts.head) : -Infinity;
         m.position.x = T.x + seat.hipX; m.position.z = T.z + seat.hipZ;
-        m.position.y = (top > -Infinity ? top + MARK_GAP : BL.pokerModels.sitY(h) + 1.12 * h) + (calm ? 0 : 0.05 * Math.sin(elapsed * 2.6));
+        m.position.y = (top > -Infinity ? top + MARK_GAP : BL.pokerModels.sitY(h) + 1.12 * h) + (calm ? 0 : 0.03 * Math.sin(elapsed * 1.8));
         const sec = clockSeconds(s), own = seated && i === seatTable && heroChair === i * 9 + turn;
         const g = markGeometry(BL.pokerSeated.clockStage(own, sec >= 0 && clockBank, clockShare));
         if (m.geometry !== g) m.geometry = g;
-        m.rotation.y = calm ? 0 : elapsed * 1.4;
+        // Turning slowly and bobbing lightly over the head (still, with reduced motion).
+        m.rotation.y = calm ? 0 : elapsed * 0.9;
       }
     }
     if (focusTable < -1) focusTable = -2 - focusTable;
