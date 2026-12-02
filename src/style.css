@@ -12734,9 +12734,9 @@ body[data-poker-seated-table] [data-seated-act="peek"] { display: none; }
 @media (max-height: 400px) and (max-width: 720px) {
 }
 /* Phones and short windows: the betting panel in its most compact cut, either view: the presets and moves shorter, the
-   gaps and padding tighter (on a phone held upright, no emote row). On a touch screen the presets and moves keep a
+   gaps and padding tighter (on a phone held upright, no emote row, and the panel the screen's width less its margins). On a touch screen the presets and moves keep a
    finger's 44px (below). */
-@media (max-width: 560px) { #poker .poker-seated-emote-row { display: none; } }
+@media (max-width: 560px) { #poker .poker-seated-emote-row { display: none; } .poker-seated-actions { width: auto; } }
 @media (max-width: 720px), (max-height: 520px) {
   .poker-seated-actions { gap: 4px; }
   #poker .poker-seated > .poker-seated-actions { padding: 6px 8px; }
