@@ -255,7 +255,7 @@
         const pos = j === s.dealer ? "D" : j === s.smallBlind ? "SB" : j === s.bigBlind ? "BB" : String(j + 1);
         // (the visitor's own row says what they hold as it stands, the line the big cards under the rail carried)
         const holding = j === seat && !p.folded && railSeen === 3 && lines.handName || "";
-        const note = winner ? handName || "Wins the pot" : p.folded ? "Folded" : s.result && handName ? handName : allIn ? holding || "All in" : holding || handName || p.lastAction || (j === s.turn ? "Thinking\u2026" : "");
+        const note = winner ? handName || "Winner" : p.folded ? "Folded" : s.result && handName ? handName : allIn ? holding || "All in" : holding || handName || p.lastAction || (j === s.turn ? "Thinking\u2026" : "");
         const bet = winner ? "+" + chips(s.result.awards[j]) : p.roundBet ? chips(p.roundBet) : "";
         const turnNow = j === s.turn && !s.result;
         const key = pos + "|" + name + "|" + note + "|" + bet + "|" + p.stack + "|" + turnNow + p.folded + allIn + winner + (j === seat);
