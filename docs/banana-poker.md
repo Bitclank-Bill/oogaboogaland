@@ -986,8 +986,10 @@ accounts at a live table; the frame-rate lane.
 Seated, a player can shuffle their chips one-handed while they wait
 (`poker-chip-shuffle.js`): a right-click on the view, or the 🪙 button at the
 start of the emote row, starts it and the same again stops it. Their left fist (the
-seat's ordinary fist, no fingers) hovers over two short stacks in front of
-their chips, which lean together, riffle one chip at a time from the bottom,
+seat's ordinary fist, no fingers) hovers over two short stacks lifted from
+their chips onto the padded rail straight in from that shoulder, where a seated
+Ooga's hand rests (the felt lies beyond any Ooga's reach), so the stacks sit
+under that player's own hand whatever their size. The stacks lean together, riffle one chip at a time from the bottom,
 are squared and are split again, on the design demo's classic 2.7 second loop.
 The colours are the two the seat's stack holds most of, and they mix and come
 back as a real out-shuffle does. Players shuffle all the time, so it runs
@@ -1015,8 +1017,7 @@ they are drawn at every quality tier (Canvas 2D with its lighter chips), and
 only reduced motion leaves them out, while the fist and the sound stay.
 
 Still to play-test: two real accounts at a live table, one shuffling and one
-watching from a chair and from the rail; the fist's reach on a short and a tall
-Ooga; the 🪙 button on a narrow screen (the emote row is hidden under 560 px).
+watching from a chair and from the rail; the 🪙 button on a narrow screen (the emote row is hidden under 560 px).
 
 ## Files and validation handoff
 

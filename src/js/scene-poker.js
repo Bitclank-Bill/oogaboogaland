@@ -1011,11 +1011,11 @@
     drawn: i => !!nearTable[i],
     listen: (i, k) => {
       if (i !== soundTable) return 0;
-      const T = BL.pokerModels.TABLES[i], j = (k % 9) * 3, dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z;
+      const T = BL.pokerModels.TABLES[i], j = k * 3, dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z;
       return 1 / (1 + (dx * dx + dz * dz) / 4);
     },
     panOf: k => {
-      const T = BL.pokerModels.TABLES[(k / 9) | 0], j = (k % 9) * 3;
+      const T = BL.pokerModels.TABLES[(k / 9) | 0], j = k * 3;
       const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z, fl = Math.hypot(fx, fz) || 1;
       const dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z, dl = Math.hypot(dx, dz) || 1;
       return BL.math.clamp((dx * -fz + dz * fx) / (fl * dl), -0.8, 0.8);

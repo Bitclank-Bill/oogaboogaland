@@ -93,9 +93,11 @@
 
   // The room's shuffles. `tables`, the room's table views (their `root`, the table-local frame the chips hang in);
   // `lite`, Canvas 2D's chips; `sound(kind, level, pan)`, a click or tap at the visitor's table.
-  const SLOTS = 4, HAND_UP = 0.02, HAND_SIDE = 0.13, HAND_BACK = 0.02, FADE = 0.22;
-  // The two stacks stand just in front of the seat's chips (FRONT of a chip's radius past their front edge), square with them.
-  const FRONT = 1.1;
+  // The fist hovers HAND_UP over the pile's top, HAND_SIDE to the player's left of its middle and HAND_BACK toward them,
+  // so it is over the chips from round the table and the player still sees them past it from their own eyes.
+  const SLOTS = 4, HAND_UP = 0.03, HAND_SIDE = 0.05, HAND_BACK = 0.05, FADE = 0.22;
+  // The pile stands RAIL_IN in from the rail's middle line, on its inner half, so its own player sees it at the view's foot.
+  const RAIL_IN = 0.04;
   // The chips' two colours by default (red 5s and green 25s), for a seat with no snapshot to read its stack from.
   const DEFAULT_A = 1, DEFAULT_B = 2;
   const create = ({ tables, lite, sound }) => {
@@ -104,12 +106,17 @@
     const on = new Uint8Array(chairs), t = new Float32Array(chairs), fade = new Float32Array(chairs), hold = new Float64Array(chairs);
     const colour = new Int8Array(chairs * 2), ord = new Int8Array(chairs * T), slotOf = new Int16Array(chairs).fill(-1), posed = new Uint8Array(chairs);
     const reset = c => { for (let i = 0; i < T; i++) ord[c * T + i] = i; };
-    // Each seat's shuffle place, table-local: in front of its chips, where the player sees them at the view's foot.
-    const SPOT = new Float32Array(9 * 3);
-    for (let j = 0; j < 9; j++) {
-      const q = P.ZONES.seats[j].stack, f = q.hd + FRONT * P.CHIP_R;
-      SPOT[j * 3] = q.x + Math.sin(q.yaw) * f; SPOT[j * 3 + 1] = q.z + Math.cos(q.yaw) * f; SPOT[j * 3 + 2] = q.yaw;
-    }
+    // Each chair's shuffle place, table-local (x, z, yaw): on the padded rail straight in from the sitter's left
+    // shoulder, where a seated fist rests and can reach (the felt, and the seat's own stack on it, lie out of an Ooga's
+    // reach), square to the rail. Placed from the chair until a figure sits there, then from its own shoulder (`pose`),
+    // so a short and a tall Ooga each shuffle under their own hand. `top` is the pile's height over the rail now.
+    const SPOT = new Float32Array(chairs * 3), top = new Float32Array(chairs).fill(N * H * K);
+    const onRail = (k, x, z) => {
+      const e = Math.hypot(x / P.RAIL_A, z / P.RAIL_B) || 1, px = x / e, pz = z / e;
+      let nx = -px / (P.RAIL_A * P.RAIL_A), nz = -pz / (P.RAIL_B * P.RAIL_B); const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+      SPOT[k * 3] = px + nx * RAIL_IN; SPOT[k * 3 + 1] = pz + nz * RAIL_IN; SPOT[k * 3 + 2] = Math.atan2(nx, nz);
+    };
+    for (let k = 0; k < chairs; k++) { const st = P.SEATS[k % 9]; onRail(k, st.x, st.z); }
     const L = new Int8Array(N), Rr = new Int8Array(N), place = new Float32Array(T * 4), comp = new Int32Array(C.DENOMS.length);
     // The pool: SLOTS holders of 2N chips, each hung under the table of the chair it draws while it draws one.
     const slotChair = new Int16Array(SLOTS).fill(-1), holders = [], chips = [];
@@ -174,14 +181,17 @@
       }
       for (let s = 0; s < SLOTS; s++) { const k = slotChair[s]; if (k >= 0) draw(s, k); }
     };
-    // Slot s drawn for chair k: the holder slides from the seat's stack to its place just in front of them as the shuffle
-    // fades in, and back as it fades out.
+    // Slot s drawn for chair k: the holder slides up from the seat's stack on the felt to its place on the rail as the
+    // shuffle fades in, and back as it fades out.
     const draw = (s, k) => {
-      const j = k % 9, from = P.ZONES.seats[j].stack, e = smooth(fade[k]), h = holders[s];
-      h.position.x = from.x + (SPOT[j * 3] - from.x) * e; h.position.z = from.z + (SPOT[j * 3 + 1] - from.z) * e;
-      h.position.y = C.FELT + C.GAP + (1 - e) * 2 * C.CHIP_H; h.rotation.y = SPOT[j * 3 + 2];
+      const from = P.ZONES.seats[k % 9].stack, e = smooth(fade[k]), h = holders[s];
+      h.position.x = from.x + (SPOT[k * 3] - from.x) * e; h.position.z = from.z + (SPOT[k * 3 + 1] - from.z) * e;
+      h.position.y = C.FELT + (P.RAIL_TOP - C.FELT) * e + C.GAP + Math.sin(Math.PI * e) * 4 * C.CHIP_H; h.rotation.y = SPOT[k * 3 + 2];
       for (let i = 0; i < N; i++) { L[i] = ord[k * T + i]; Rr[i] = ord[k * T + N + i]; }
       solve(t[k] % LOOP, L, Rr, place);
+      let most = 0;
+      for (let m = 0; m < T; m++) { const y = place[m * 4 + 1] + H / 2 + R * Math.abs(Math.sin(place[m * 4 + 3])); if (y > most) most = y; }
+      top[k] = most * K;
       const base = s * T, a = colour[k * 2], b = colour[k * 2 + 1];
       for (let m = 0; m < T; m++) {
         const n = chips[base + m], i = m >> 1, id = m % 2 === 0 ? Rr[i] : L[i];
@@ -198,16 +208,17 @@
       const e = smooth(fade[k]);
       if (!e) { if (posed[k]) { posed[k] = 0; BL.pokerTells.settle(cave); } return; }
       posed[k] = 1;
-      const i = (k / 9) | 0, j = k % 9, Tb = P.TABLES[i], r = cave.root, p = cave.parts, qx = SPOT[j * 3], qz = SPOT[j * 3 + 1], yaw = SPOT[j * 3 + 2];
+      const i = (k / 9) | 0, Tb = P.TABLES[i], r = cave.root, p = cave.parts, ox = atTable ? 0 : Tb.x, oz = atTable ? 0 : Tb.z;
+      // The pile's place from this figure's own left shoulder (its world place as last drawn, in the table's frame).
+      if (p.armL) { const w = p.armL.world; onRail(k, w[12] - Tb.x, w[14] - Tb.z); }
       const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), sc = r.scale.y || 1, w = 0.05;
-      // The fist rides over the pile: lower while it is short, dipping with each squaring tap.
+      // The fist rides the pile's top, dipping with each squaring tap.
       const tau = t[k] % LOOP, bob = tau >= B[3] && tau < B[4] ? 0.012 * Math.abs(Math.sin(Math.PI * 2 * (tau - B[3]) / D[3])) : 0;
-      // Beside the pile on the side away from the cards (HAND_SIDE, the zone's side axis to the player's left) and a
-      // little behind it (HAND_BACK), so the chips stay in sight past it from the player's own eyes.
-      const sx = Math.cos(yaw), sz = -Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw);
-      const x = (atTable ? 0 : Tb.x) + qx + sx * HAND_SIDE - fx * HAND_BACK - r.position.x, wz = (atTable ? 0 : Tb.z) + qz + sz * HAND_SIDE - fz * HAND_BACK - r.position.z;
-      const y = P.FELT_Y + (N * H * K) + HAND_UP - bob - r.position.y;
-      BL.pokerTells.peek(cave, e, (x * c - wz * sn) / sc - w / sc, y / sc, (x * sn + wz * c) / sc, w / sc, 0);
+      const x = ox + SPOT[k * 3] - r.position.x, wz = oz + SPOT[k * 3 + 1] - r.position.z;
+      const y = P.RAIL_TOP + top[k] + HAND_UP - bob - r.position.y;
+      // In the figure's own frame (+x its left, +z ahead): over the pile, a little to its left and toward it.
+      const lx = (x * c - wz * sn) / sc + HAND_SIDE / sc, lz = (x * sn + wz * c) / sc - HAND_BACK / sc;
+      BL.pokerTells.peek(cave, e, lx - w / sc, y / sc, lz, w / sc, 0);
       const rr = cave.peekReach;
       if (rr && p.armR && rr.on && p.armR.quaternion === rr.r) { p.armR.quaternion = null; p.forearmR.rotation.x = rr.foreR; }
       if (p.armR) { p.armR.rotation.x = SIT_ARMS; p.armR.rotation.y = 0; }
