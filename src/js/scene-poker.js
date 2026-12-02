@@ -1284,7 +1284,11 @@
     // The board cards the dealer has turned up on the visitor's table, for the HUD's 2D strip: a card only once it
     // lies there face up, never ahead of the deal.
     if (seatedUi.shown && seatTable >= 0) {
-      const s = snapshots[seatTable], board = room.tables[seatTable].board;
+      const s = snapshots[seatTable], board = room.tables[seatTable].board, backs = room.tables[seatTable].backs;
+      // And each seat's two cards as they lie in front of it (two bits a seat), for the rail beside the view.
+      let down = 0;
+      for (let j = 0; j < 9; j++) { const pair = backs[j]; if (pair.visible) down |= ((pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0)) << 2 * j; }
+      seatedUi.setLanded(down);
       for (let n = 0; n < 5; n++) {
         const c = s && board[n].visible ? s.board[n] : -1;
         seatedUi.setBoard(n, Number.isInteger(c) && c >= 0 && board[n].geometry === BL.pokerModels.card(c) ? c : -1);

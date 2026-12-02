@@ -206,6 +206,7 @@
       slot.dataset.rank = face[0] === "T" ? "10" : face[0]; slot.dataset.suit = face.slice(1); slot.dataset.red = String(c >= 13 && c < 39);
     };
     const rail = (s, seat) => {
+      railFresh();
       const R = BL.pokerRules, board = s.board, full = board.length === 5 && board.every(Number.isInteger);
       let seated = 0;
       for (let j = 0; j < railRows.length; j++) {
@@ -234,16 +235,34 @@
           li.toggle("turn", turnNow); li.toggle("folded", !!p.folded); li.toggle("allin", allIn); li.toggle("winner", winner); li.toggle("yours", j === seat);
           li.toggle("lost", !!s.result && !!s.result.revealed && !!p.inHand && !p.folded && !winner);
         }
-        const cardKey = !p.inHand ? "" : p.folded ? "x" : faces ? faces.join(",") : "b";
-        if (cardKey !== row.cardKey) { row.cardKey = cardKey; for (let k = 0; k < 2; k++) railCard(row.slots[k], cardKey === "" || cardKey === "x" ? undefined : faces ? faces[k] : null); }
+        // A card shows in the rail only once the dealer has it down on the felt in front of the seat (`railLanded`).
+        const down = railLanded >> 2 * j & 3;
+        const cardKey = !p.inHand ? "" : p.folded ? "x" : (faces ? faces.join(",") : "b") + down;
+        if (cardKey !== row.cardKey) { row.cardKey = cardKey; for (let k = 0; k < 2; k++) railCard(row.slots[k], cardKey === "" || cardKey === "x" || !(down >> k & 1) ? undefined : faces ? faces[k] : null); }
         const f = faceFor ? faceFor(j, p) : null, faceKey = f ? f.key : "";
         if (faceKey !== row.faceKey) { row.faceKey = faceKey; row.face.hidden = !f; if (f) f.paint(row.face); }
       }
       write(railCount, "railCount", seated + " seated");
       write(stageEl, "stage", STREET[s.phase] || s.phase);
       write(potLine, "potLine", s.pot ? "Pot " + chips(s.pot) : "");
-      const bk = board.join(",");
-      if (bk !== boardSlotKey) { boardSlotKey = bk; for (let k = 0; k < 5; k++) railCard(boardSlots[k], Number.isInteger(board[k]) ? board[k] : undefined); }
+      // The board's cards likewise, each once it lies face up on the felt (`railBoard`).
+      let bk = "";
+      for (let k = 0; k < 5; k++) bk += (Number.isInteger(board[k]) && railBoard[k] === board[k] ? board[k] : -1) + ",";
+      if (bk !== boardSlotKey) { boardSlotKey = bk; for (let k = 0; k < 5; k++) railCard(boardSlots[k], Number.isInteger(board[k]) && railBoard[k] === board[k] ? board[k] : undefined); }
+    };
+    // What the dealer has put down this hand (`railHand`), kept once down so a card gathered in at the hand's end stays
+    // in the rail: each seat's two cards (two bits a seat, from the scene each frame, `setLanded`) and each board card
+    // as it lies face up (`setBoard`). The rail is redrawn only when one of them first comes down.
+    let railLanded = 0, railHand = -1;
+    const railBoard = new Int8Array(5).fill(-1);
+    const railFresh = () => {
+      if (!snap || snap.hand === railHand) return false;
+      railHand = snap.hand; railLanded = 0; railBoard.fill(-1);
+      return true;
+    };
+    const setLanded = mask => {
+      const fresh = railFresh(), next = railLanded | mask;
+      if (next !== railLanded || fresh) { railLanded = next; if (snap) rail(snap, own); }
     };
     let shown = false, view = "first", snap = null, own = -1, version = -1, peekOn = false, peekLatched = false, pointer = -1;
     // Whether the visitor holds cards to peek at, from the scene each frame: without them Peek is off and does nothing.
@@ -789,7 +808,12 @@
       if (holding !== !!held) { holding = !!held; peekB.disabled = !holding; if (!holding && peekOn) setPeek(false); }
     };
     // Board card k as it lies on the felt this frame: its card face up, or -1 while it is not there or not turned.
-    const setBoard = (k, card) => { boardAt[k] = card; };
+    const setBoard = (k, card) => {
+      boardAt[k] = card;
+      const fresh = railFresh();
+      if (card >= 0 && railBoard[k] !== card) { railBoard[k] = card; if (snap) rail(snap, own); }
+      else if (fresh && snap) rail(snap, own);
+    };
     // The overlay: per-seat labels at chest height (off the felt, under the faces) and the countdown over the marker.
     // The view's projection is at hand here, so the board's 2D strip follows the pointer from here too.
     const draw = (c, project) => {
@@ -924,7 +948,7 @@
       for (const k in lines) delete lines[k];
       showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); if (ownPanel) ownPanel.removeAttribute("data-rail");
     };
-    return { show, setMode, update, frame, setBoard, between, dealing, draw, key, setPeek, closeEmotes, dispose,
+    return { show, setMode, update, frame, setBoard, setLanded, between, dealing, draw, key, setPeek, closeEmotes, dispose,
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; } };
   };
   // The Controls dialog's rows while seated in 3D (`H` is BL.controlsHelp).
