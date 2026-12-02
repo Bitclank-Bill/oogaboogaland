@@ -786,9 +786,10 @@
       }
       // In a hand, Sit out next hand: pressed, it stays lit until the deal it sits the visitor out of (pressed again, it
       // is dropped).
-      // Back at a practice table while a hand it is not in plays on, still owing missed blinds: Sit out takes it back
-      // (the rules' `sitOut`, at once, the blinds still owed) until the next deal posts them.
-      const unback = !!me && !opts.live && state === "postBB" && !!me.owe && !me.inHand && s.phase !== "waiting" && !s.result;
+      // Back and waiting to post missed blinds, not yet dealt in (mid-hand at a practice table, or between hands, through
+      // the shuffle, at either): Sit out takes it back (the rules' `sitOut`, at once, the blinds still owed) until the
+      // next deal posts them.
+      const unback = !!me && state === "postBB" && !!me.owe && !me.inHand;
       sitB.setAttribute("aria-pressed", String(!!me && (!!me.sitNext || opts.sitWish === 1))); sitB.hidden = !me || planning && !unback || broke || state === "sittingOut";
       write(sitB, "sitB", unback ? "Cancel · sit out" : "Sit out");
       if (botsEl) {
