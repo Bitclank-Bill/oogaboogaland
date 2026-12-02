@@ -173,8 +173,8 @@
       out[j] = p.stack;
       if (s.result) continue;
       let other = 0;
-      for (let i = 0; i < SEATS; i++) if (i !== j && s.seats[i] && s.seats[i].totalBet > other) other = s.seats[i].totalBet;
-      const uncalled = p.totalBet - other;
+      for (let i = 0; i < SEATS; i++) if (i !== j && s.seats[i] && s.seats[i].totalBet - (s.seats[i].dead || 0) > other) other = s.seats[i].totalBet - (s.seats[i].dead || 0);
+      const uncalled = p.totalBet - (p.dead || 0) - other; // a dead blind is never called, so never comes back
       out[BET + j] = uncalled > p.roundBet ? uncalled : p.roundBet;
       const committed = p.totalBet - out[BET + j];
       if (committed > most) most = committed;

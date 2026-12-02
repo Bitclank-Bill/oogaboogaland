@@ -977,7 +977,8 @@
       potEls = []; potFives = []; boardEls = [];
       emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
       for (const k in lines) delete lines[k];
-      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); if (ownPanel) ownPanel.removeAttribute("data-rail");
+      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); wgrip.remove();
+      if (ownPanel) { ownPanel.removeAttribute("data-rail"); ownPanel.removeAttribute("data-wide"); ownPanel.style.removeProperty("--poker-rail-k"); }
     };
     return { show, setMode, update, frame, setBoard, setLanded, between, dealing, draw, key, setPeek, closeEmotes, dispose,
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; } };
