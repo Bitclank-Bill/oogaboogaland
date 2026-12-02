@@ -40,6 +40,9 @@
   // 5 at 10/20 and 25/50 and 10 at 50/100, so no 1 chip is ever wanted there (poker-chips.js). An all in is whatever
   // the stack holds. `snapBet` puts a chosen amount on that step, inside a turn's `legal` range (`lo` to `hi`).
   const unitOf = small => small >= 50 ? 10 : small >= 10 ? 5 : 1;
+  // The smallest chip in play at a table (`chipOf` its small blind): 1 at the lowest blinds, 5 past them, where no 1 is
+  // used. A split pot's odd chips go out one of it at a time (`settle`'s `unit`), as a card room splits by its smallest chip.
+  const chipOf = small => small >= 10 ? 5 : 1;
   const snapBet = (amount, lo, hi, step) => {
     if (!(amount < hi)) return hi;
     const v = Math.round(amount / step) * step;
@@ -135,8 +138,8 @@
     return best;
   };
   // Pure settlement also permits independently specified fixtures. Folded chips stay in
-  // their side pots; uncalled excess returns to its owner. Odd chips go left of the button, a table's step (`unit`,
-  // `unitOf`) at a time, so a split share keeps to it as its bets did.
+  // their side pots; uncalled excess returns to its owner. Odd chips go left of the button, the table's smallest chip
+  // (`unit`, `chipOf`) at a time.
   const settle = (seats, board, dealer, unit = 1) => {
     const awards = new Array(SEATS).fill(0), pots = [];
     const levels = [...new Set(seats.filter(Boolean).map(s => s.totalBet).filter(Boolean))].sort((a, b) => a - b);
@@ -206,7 +209,7 @@
       if (contenders().length === 1) {
         const winner = seats.indexOf(contenders()[0]), awards = new Array(SEATS).fill(0); awards[winner] = lastPot;
         result = { awards, pots: [{ amount: lastPot, winners: [winner], refund: false }], revealed: false };
-      } else result = { ...settle(sealed ? seats.map(s => s && ({ ...s, cards: s.cards.map(c => known.get(c)) })) : seats, sealed ? board.map(c => known.get(c)) : board, dealer, unitOf(small)), revealed: true };
+      } else result = { ...settle(sealed ? seats.map(s => s && ({ ...s, cards: s.cards.map(c => known.get(c)) })) : seats, sealed ? board.map(c => known.get(c)) : board, dealer, chipOf(small)), revealed: true };
       result.names = seats.map(s => s?.name || null);
       result.awards.forEach((amount, i) => { if (seats[i]) seats[i].stack += amount; });
       for (const s of seats) if (s) { s.roundBet = s.totalBet = 0; if (s.state === "waiting") s.state = planned(s); }
@@ -627,6 +630,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, unitOf, snapBet, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, unitOf, chipOf, snapBet, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
     create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botDecide, botAction, cardName, chen, equity, strength };
 })();

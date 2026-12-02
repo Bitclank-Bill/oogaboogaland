@@ -44457,10 +44457,10 @@ const pokerChecks = (BL) => {
   for (let i = 0; i < 3; i++) tieSeats[i] = { cards: cards(hands[i]), totalBet: 1, inHand: true, folded: i === 1 };
   const tie = R.settle(tieSeats, cards("Ts Js Qs Ks As"), 0);
   record("poker pots: board plays and the odd chip goes clockwise left of the button", tie.awards[0] === 1 && tie.awards[2] === 2);
-  // Rule: past the lowest blinds a bet keeps to the table's step (5 at 10/20 and 25/50, 10 at 50/100), a split pot's
-  // shares and odd chips too, so no 1 chip is ever wanted there; an all in is whatever the stack holds.
+  // Rule: past the lowest blinds a bet keeps to the table's step (5 at 10/20 and 25/50, 10 at 50/100), and a split pot's
+  // odd chips go out by the smallest chip in play (5 there), so no 1 chip is ever wanted; an all in is whatever the stack holds.
   {
-    const steps = R.BLINDS.map(b => R.unitOf(b[0])).join(), snap = [R.snapBet(57, 40, 990, 5), R.snapBet(988, 40, 990, 5), R.snapBet(10, 40, 990, 5), R.snapBet(2000, 40, 990, 5)].join();
+    const steps = R.BLINDS.map(b => R.unitOf(b[0])).join(), smallest = R.BLINDS.map(b => R.chipOf(b[0])).join(), snap = [R.snapBet(57, 40, 990, 5), R.snapBet(988, 40, 990, 5), R.snapBet(10, 40, 990, 5), R.snapBet(2000, 40, 990, 5)].join();
     const t = R.create(true); t.setBlinds(25, 50); t.join("a", "A", false, 0); t.join("b", "B", false, 1); t.start();
     let s0 = t.snapshot(), id = s0.seats[s0.turn].id, l = s0.legal ?? t.snapshot(id).legal, odd = false, stepped = false, allIn = false;
     try { t.act(id, "raise", l.min + 3); } catch { odd = true; }
@@ -44469,7 +44469,9 @@ const pokerChecks = (BL) => {
     try { t.act(next, "raise", l1.max); allIn = true; } catch {}
     const split = new Array(R.SEATS).fill(null);
     for (let i = 0; i < 3; i++) split[i] = { cards: cards(hands[i]), totalBet: 25, inHand: true, folded: i === 1 };
-    const paid5 = R.settle(split, cards("Ts Js Qs Ks As"), 0, 5);
+    const paid5 = R.settle(split, cards("Ts Js Qs Ks As"), 0, R.chipOf(50));
+    // A 30 split two ways at 50/100 (a step of 10, a smallest chip of 5): 15 each, not 20 and 10.
+    const paid30 = R.settle(split.map(p => p && { ...p, totalBet: 10 }), cards("Ts Js Qs Ks As"), 0, R.chipOf(50));
     // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
   // and a deal's end restamped the turn's clock though someone had already acted on the street.
   {
@@ -44486,9 +44488,9 @@ const pokerChecks = (BL) => {
     record("poker rules: a bot meeting a bet off the step raises on the step or all in; a turn's clock is restamped only before anyone acts on the street",
       raises > 0 && offStep === 0 && first && !after, JSON.stringify({ offStep, raises, first, after }));
   }
-  record("poker rules: past the lowest blinds bets, raises and split pots keep to the table's step, an all in to the stack",
-      steps === "1,5,5,10" && snap === "55,990,40,990" && l.step === 5 && l.min % 5 === 0 && odd && stepped && allIn && paid5.awards[0] === 35 && paid5.awards[2] === 40,
-      JSON.stringify({ steps, snap, l, odd, stepped, allIn, awards: paid5.awards.slice(0, 3) }));
+  record("poker rules: past the lowest blinds bets and raises keep to the table's step and split pots to its smallest chip, an all in to the stack",
+      steps === "1,5,5,10" && smallest === "1,5,5,5" && snap === "55,990,40,990" && l.step === 5 && l.min % 5 === 0 && odd && stepped && allIn && paid5.awards[0] === 35 && paid5.awards[2] === 40 && paid30.awards[0] === 15 && paid30.awards[2] === 15,
+      JSON.stringify({ steps, smallest, snap, l, odd, stepped, allIn, awards: paid5.awards.slice(0, 3), thirty: paid30.awards.slice(0, 3) }));
   }
   {
     const s = { board: cards("Ah Kh 8h 3h 2c"), seats: [{ inHand:true, folded:false, cards:cards("Qh Jc") }], result: { revealed:true, pots:[{ winners:[0], refund:false }] } };

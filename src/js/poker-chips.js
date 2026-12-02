@@ -208,7 +208,7 @@
   // (POTS x SEATS) and returns the number of piles.
   const settleInto = (s, cur, out, award) => {
     out.fill(0); award.fill(0);
-    const res = s.result, refund = res.pots.length === 1 && !res.revealed ? res.pots[0].winners[0] : -1, unit = R.unitOf(s.blinds ? s.blinds[0] : R.SMALL);
+    const res = s.result, refund = res.pots.length === 1 && !res.revealed ? res.pots[0].winners[0] : -1, unit = R.chipOf(s.blinds ? s.blinds[0] : R.SMALL);
     let piles = 0, last = null;
     for (let j = 0; j < SEATS; j++) if (s.seats[j]) out[j] = s.seats[j].stack - res.awards[j];
     for (let p = 0; p < res.pots.length; p++) {
@@ -220,7 +220,7 @@
       if (!same && piles < POTS) { k = piles++; last = winners; }
       out[POT + k] += pot.amount;
       const share = Math.floor(pot.amount / winners.length / unit) * unit;
-      // `settle` lists a pot's winners from left of the button: the odd chips go to the first, the table's step at a time.
+      // `settle` lists a pot's winners from left of the button: the odd chips go to the first, the table's smallest chip at a time.
       let left = pot.amount - share * winners.length;
       for (let n = 0; n < winners.length; n++) { const odd = left < unit ? left : unit; left -= odd; award[k * SEATS + winners[n]] += share + odd; }
     }

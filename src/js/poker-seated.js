@@ -270,8 +270,8 @@
       }
       // Pots the same players share are shown as one: a folded player's blind makes a level of its own, and its odd chip
       // would otherwise split a plain split pot into a main and a side pot. Each winner's share is the sum of theirs in
-      // every pot joined, the odd chips to the first of them, the table's step at a time, as the rules award them.
-      const shown = [], unit = BL.pokerRules.unitOf(s.blinds ? s.blinds[0] : BL.pokerRules.SMALL);
+      // every pot joined, the odd chips to the first of them, the table's smallest chip at a time, as the rules award them.
+      const shown = [], unit = BL.pokerRules.chipOf(s.blinds ? s.blinds[0] : BL.pokerRules.SMALL);
       for (const pot of pots) {
         const key = pot.winners.join(",");
         let entry = shown.find(e => e.key === key);
