@@ -997,10 +997,14 @@ whenever the player wants while seated, on their turn, folded or with a dialog
 open, and stops only when they stand up.
 
 It builds on the room's chips and table sounds: the chips are the room's own
-chip models (`poker-chips.js` `geometry`), and each chip landing is a click
-and each squaring tap a tap through the table sounds (`poker-hud.js`
-`tableSound`, under Table sounds and the page's mute), softer with distance and
-panned to its side, at the table the visitor sits at or looks at. A chosen
+chip models (`poker-chips.js` `geometry`), and each chip landing in the riffle,
+each squaring tap and the set-down play the table's recorded chip landing (#1017,
+`poker-foley.js`, `chip-3.wav`; see [poker-sounds.md](poker-sounds.md)) through
+the table sounds (`poker-hud.js` `tableSound`, under Table sounds and the page's
+mute), softer with distance and panned to the shuffling seat's side, at the table
+the visitor sits at or looks at. The clicks are at least 12 ms apart and never
+take the last three of the table's eight voices, so the dealer's and the
+players' own sounds always have room. A chosen
 emote's gesture, a running tell and a peek still win over its fist, and it
 takes the place of a fidget while it runs (the riffle fidget's arm wobble is
 the propless version of the same idea).
