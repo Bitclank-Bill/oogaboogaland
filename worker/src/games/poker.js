@@ -242,7 +242,11 @@ const create = (now, env, name = "") => {
   const openTable = (now) => {
     setup.awaiting = 0;
     applySetup();
-    for (const x of rules.snapshot(null).seats) if (x) rules.rebuy(x.id, setup.stack);
+    // Every seat brought down to the stack first, then every seat topped up: a top-up makes room by cashing the richest
+    // NPC down to its buy-in, which would undo a seat already rebought. With nobody over the stack, nine stacks fit.
+    const seated = rules.snapshot(null).seats.filter(Boolean);
+    for (const x of seated) if (x.stack > setup.stack) rules.rebuy(x.id, setup.stack);
+    for (const x of seated) if (x.stack < setup.stack) rules.rebuy(x.id, setup.stack);
     for (const q of people.values()) if (seatOf(q) >= 0) keep(q, stackOf(q));
     startHand(now);
   };

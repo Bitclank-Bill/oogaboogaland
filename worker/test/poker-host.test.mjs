@@ -950,6 +950,23 @@ test("the first person at a table of NPCs ends their hand, sits and hosts at onc
   assert.equal(g.stateFor(p1).setup.awaiting, false);
 });
 
+test("the first hand deals level even when one seat is topped up after a big stack is racked: every cut comes before every top-up", () => {
+  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
+  let now = 1.7e12;
+  g.join(p1, now); g.join(p2, now); now += FIRST_DEAL_MS; g.step(now);
+  const open = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
+  g.message(p1, { t: "sit", seat: open()[open().length - 1] }, now);
+  g.message(p2, { t: "sit", seat: open()[0] }, now);
+  // The host brought a big stack to the felt (an account's kept chips); everyone else sits on the buy-in.
+  const d = rules.dump(), host = g.stateFor(p1).you.seat;
+  assert.ok(g.stateFor(p2).you.seat >= 0 && host >= 0, "both people sit during the wait");
+  d.seats[host].stack = 17000; rules.load(d);
+  assert.equal(g.message(p1, { t: "setup", blinds: 0, act: 15, bots: 2, stack: 2500 }, now), true);
+  assert.equal(rules.playing, true);
+  for (const s of rules.snapshot(null).seats.filter(Boolean)) assert.equal(s.stack + s.totalBet, 2500, `${s.name} starts with the stack chosen`);
+});
+
 test("a first host who never chooses the rules is dealt in on the rules as they stand after RULES_WAIT_MS", () => {
   const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const p1 = { id: 1, login: "p1", display: "One" };
