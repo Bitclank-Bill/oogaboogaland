@@ -44532,9 +44532,12 @@ const pokerChecks = (BL) => {
       return out; };
     const preTrash = tally(spot("7c 2d", "", 115, 100, 100)), postTrash = tally(spot("7c 2d", "Ah Kd Qs", 400, 200, 200));
     const set = tally(spot("9c 9d", "9h 4s Kc", 200, 0, 0)), nuts = tally(spot("Ah Kh", "Qh Jh Th", 300, 150, 150));
-    record("poker bots: trash folds to large bets, a set bets for value at half to three quarters of the pot, the nuts raise",
-      preTrash.fold === 60 && postTrash.fold === 60 && set.raise >= 45 && set.legal && set.frac.every(f => f >= 0.45 && f <= 0.8) && nuts.fold === 0 && nuts.raise >= 30 && nuts.legal,
-      JSON.stringify({ preTrash, postTrash, set: { raise: set.raise, frac: set.frac.slice(0, 4) }, nuts: { raise: nuts.raise, call: nuts.call } }));
+    // Regression: the bet-size discount once folded a guaranteed split (a royal flush on the board, facing an all-in).
+    const splitSpot = spot("2c 3d", "Ah Kh Qh Jh Th", 700, 500, 500); splitSpot.snap.legal.canRaise = false;
+    const split = tally(splitSpot);
+    record("poker bots: trash folds to large bets, a set bets for value at half to three quarters of the pot, the nuts raise, a board nothing beats calls an all-in",
+      preTrash.fold === 60 && postTrash.fold === 60 && set.raise >= 45 && set.legal && set.frac.every(f => f >= 0.45 && f <= 0.8) && nuts.fold === 0 && nuts.raise >= 30 && nuts.legal && split.call === 60,
+      JSON.stringify({ preTrash, postTrash, set: { raise: set.raise, frac: set.frac.slice(0, 4) }, nuts: { raise: nuts.raise, call: nuts.call }, split: { call: split.call, fold: split.fold } }));
     const rk = x => x % 13 + 2;
     const old = (t, id) => {
       const s = t.snapshot(id), l = s.legal, own = s.seats[s.turn], rs = own.cards.map(rk), roll = Q.randomInt(100);

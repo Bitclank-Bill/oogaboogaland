@@ -473,8 +473,8 @@
   // ROLLOUTS random deals of their cards and the rest of the board, and compares it with the pot odds. Bets are half to
   // three quarters of the pot, never under the legal minimum. Each bot has a style hashed from its id (`styleOf`): how
   // loose it plays, how aggressive it is and how much it bluffs, so a table holds rocks, stations, maniacs and bluffers.
-  // Bluffs (late-position steals, light three-bets, semi-bluffs with draws, bets and river raises with nothing) come
-  // less often the more opponents are left to call them.
+  // Bluffs (light three-bets, semi-bluffs with draws, bets and river raises with nothing) come less often the more
+  // opponents are left to call them; a steal is an open from the last three seats alone, with only the blinds behind.
   // `randomInt` is the only source of chance: it seeds the rollouts' own generator once a decision.
   const ROLLOUTS = 300;
   const RC = new Uint8Array(15), SM = new Uint16Array(4), SC = new Uint8Array(4);
@@ -525,12 +525,14 @@
   };
   // The share of the pot two hole cards win against `opponents` random hands, the board `board` dealt so far, by
   // `rollouts` deals (a win counts 1, a split its share). Cards are drawn by a xorshift seeded once from `randomInt`.
+  // `beaten` keeps the last call's share of deals some opponent won outright.
+  let beaten = 0;
   const equity = (hole, board, opponents, rollouts = ROLLOUTS) => {
     opponents = Math.max(1, Math.min(SEATS - 1, opponents));
     let left = 0;
     for (let c = 0; c < 52; c++) if (c !== hole[0] && c !== hole[1] && board.indexOf(c) < 0) LEFT[left++] = c;
     const known = board.length, need = 5 - known, draws = need + 2 * opponents;
-    let x = randomInt(0x100000000) | 1, won = 0;
+    let x = randomInt(0x100000000) | 1, won = 0, lost = 0;
     SEVEN[0] = hole[0]; SEVEN[1] = hole[1];
     for (let i = 0; i < known; i++) SEVEN[2 + i] = OTHER[2 + i] = board[i];
     for (let n = 0; n < rollouts; n++) {
@@ -548,8 +550,9 @@
         if (theirs > best) { best = theirs; if (best > mine) break; ties = 0; }
         if (theirs === mine) ties++;
       }
-      if (best < mine) won++; else if (best === mine) won += 1 / (ties + 1);
+      if (best < mine) won++; else if (best === mine) won += 1 / (ties + 1); else lost++;
     }
+    beaten = lost / rollouts;
     return won / rollouts;
   };
   // A bot's style, each -1 to 1, hashed from its id: `loose` widens the hands it plays and calls with (-1 a rock that
@@ -604,9 +607,10 @@
       return fold;
     }
     // A bettor holds better than random cards, more so the bigger the bet: equity against random hands comes down by up
-    // to a quarter for a pot-sized bet, less for a loose bot (it calls anyway) and more for a tight one.
+    // to a quarter for a pot-sized bet, less for a loose bot (it calls anyway) and more for a tight one. It never comes
+    // down by more than the share of deals the bot lost, so a hand nothing beats (a royal flush on the board) still calls.
     const facing = l.call ? Math.min(1, l.call / Math.max(1, s.pot - l.call)) : 0;
-    const e = equity(own.cards, s.board, live) - facing * 0.25 * (1 - style.loose * 0.5);
+    const raw = equity(own.cards, s.board, live), e = raw - Math.min(beaten, facing * 0.25 * (1 - style.loose * 0.5));
     const river = s.board.length === 5, bold = style.aggr * 0.08, light = style.loose * 0.06, sure = e > 0.85 ? 0.12 : 0;
     if (l.call) {
       if (raise && e > 0.72 - bold && roll < 0.65 + bold + sure) return sized(s, l, own, 0.75);
@@ -619,7 +623,7 @@
       return fold;
     }
     if (raise && e > 0.62 - bold && roll < 0.85 + bold + sure) return sized(s, l, own, e > 0.8 ? 0.75 : 0.5 + 0.25 * roll);
-    if (raise && !river && e > 0.3 && e < 0.5 && roll < (0.2 + bold) * nerve) return sized(s, l, own, 0.5);
+    if (raise && !river && e > 0.3 && e < 0.5 && roll < (0.2 + bold) * nerve * fewer) return sized(s, l, own, 0.5);
     // A pure bluff, bigger on the river to fold out the hands that beat it.
     if (raise && e < 0.3 && roll < (river ? 0.14 : 0.08) * nerve * fewer) return sized(s, l, own, river ? 0.75 : 0.5);
     return passive;
