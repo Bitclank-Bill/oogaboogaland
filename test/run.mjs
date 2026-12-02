@@ -46488,6 +46488,28 @@ const pokerEmoteChecks = () => {
   record("poker emotes: five gestures, none a knock (two raps are a check's alone), each starting and ending on the sitting pose and moving in between", E.GESTURES.length === 6 && !E.GESTURES.includes("knock") && everyGestureSettles && everyGestureMoves);
   record("poker emotes: a gesture writes only the arms and the head", foreign === 0, "foreign writes " + foreign);
 };
+// The Ember Den's chip shuffle (poker-chip-shuffle.js) in a bare context: one loop lands each of its ten chips once,
+// one every STAGGER (about 0.059 s) through the riffle, alternating sides from the finger side's bottom chip, with two
+// squaring taps and the set-down; the loop meets itself (two stacks of five, flat, at its start and end); and a pose's
+// shuffle bit is one the room accepts (inside the visual flags' range) and none another flag uses.
+const pokerChipShuffleChecks = () => {
+  const context = { window: { BL: {} } };
+  runInNewContext(readFileSync(join(root, "src/js/poker-chip-shuffle.js"), "utf8"), context);
+  const C = context.window.BL.pokerChipShuffle, L = Int8Array.of(0, 1, 2, 3, 4), R = Int8Array.of(5, 6, 7, 8, 9);
+  const kinds = []; C.events(-1, C.LOOP, k => kinds.push(k));
+  const gaps = Array.from(C.LANDS).slice(1).map((t, k) => t - C.LANDS[k]);
+  record("poker chip shuffle: a loop is 2.7 s and lands ten chips one every 0.059 s, then taps the pile square twice and sets the top half down",
+    Math.abs(C.LOOP - 2.7) < 1e-9 && kinds.filter(k => k === "shuffle").length === 10 && kinds.filter(k => k === "square").length === 3
+      && gaps.every(g => Math.abs(g - 0.0587) < 0.001), kinds.join() + " " + gaps.map(g => g.toFixed(4)).join());
+  const a = C.solve(0, L, R, new Float32Array(40)).slice(), b = C.solve(C.LOOP - 1e-6, L, R, new Float32Array(40)).slice();
+  const stacks = out => { const x = []; for (let k = 0; k < 10; k++) x.push(Math.sign(out[k * 4]) * (k % 2 ? -1 : 1)); return x; };
+  const flat = out => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].every(k => Math.abs(out[k * 4 + 3]) < 1e-6);
+  record("poker chip shuffle: the loop starts and ends as two flat stacks of five side by side", flat(a) && flat(b) && stacks(a).every(s => s === 1) && Math.abs(Math.abs(b[0]) - Math.abs(a[0])) < 0.02, JSON.stringify([Array.from(a.slice(0, 8)), Array.from(b.slice(0, 8))]));
+  // Mid riffle the chip in flight is between its leaning stack and the pile, never under the felt.
+  let under = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, L, R, new Float32Array(40)); for (let k = 0; k < 10; k++) if (o[k * 4 + 1] < 0.055 / 2 - 1e-6) under++; }
+  record("poker chip shuffle: no chip dips into the felt over a loop", under === 0, "under " + under);
+  record("poker chip shuffle: its pose bit is inside the room's visual flags (8191) and clear of the others (1 to 64, 256 to 4096)", C.BIT === 128 && C.BIT <= 8191 && (C.BIT & (1 | 2 | 4 | 8 | 16 | 32 | 64 | 768 | 1024 | 2048 | 4096)) === 0);
+};
 // BEGIN pokerCarryChecks
 // Ask Ooga To Move's pure parts (grand hall wave 3, Task B1): poker-carry.js's poses for the carrier (lift, hold, wind,
 // release) and the carried figure (rise, squirm, flail, settle), where the figure lies over the carrier's head, the
@@ -56081,6 +56103,7 @@ const pokerUnitChecks = async BL => {
   pokerChipChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();
+  pokerChipShuffleChecks();
   pokerCarryChecks(BL);
   pokerSeatingChecks(BL);
   pokerClockChecks(BL);

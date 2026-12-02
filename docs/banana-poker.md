@@ -981,6 +981,43 @@ table looks alive or twitchy; the bead's fit on a short, a tall and a remote
 Ooga; the toss and push; the poses on Canvas 2D; two real
 accounts at a live table; the frame-rate lane.
 
+## Chip shuffle
+
+Seated, a player can shuffle their chips one-handed while they wait
+(`poker-chip-shuffle.js`): a right-click on the view, or the 🪙 button at the
+start of the emote row, starts it and the same again stops it. Their left fist (the
+seat's ordinary fist, no fingers) hovers over two short stacks in front of
+their chips, which lean together, riffle one chip at a time from the bottom,
+are squared and are split again, on the design demo's classic 2.7 second loop.
+The colours are the two the seat's stack holds most of, and they mix and come
+back as a real out-shuffle does. It stops by itself on the player's turn, on a
+fold, on standing up, and while the controls dialog, the map or the rules
+dialog is open.
+
+It builds on the room's chips and table sounds: the chips are the room's own
+chip models (`poker-chips.js` `geometry`), and each chip landing is a soft click
+and each squaring tap a tap through the table sounds (`poker-hud.js`
+`tableSound`, under Table sounds and the page's mute), softer with distance and
+panned to its side, at the table the visitor sits at or looks at. A chosen
+emote's gesture, a running tell and a peek still win over its fist, and it
+takes the place of a fidget while it runs (the riffle fidget's arm wobble is
+the propless version of the same idea).
+
+Nothing new goes over the wire: a shuffle is one bit of the pose's visual flags
+(128, beside the peek's 64), so every page in the room, seated or walking the
+floor, sees it at the chair that player holds and hears it if it is listening
+to that table, and an older page ignores it. A start or stop is taken at most
+once every 0.6 seconds on the sending page and on every receiving one, so a
+spammed button or a flapping bit changes the pose at most about twice a second
+and never stacks sounds. At most four shuffles are drawn at once (the visitor's
+own first), each from a pooled set of ten chips, and only at the near tables;
+on Canvas 2D, at low quality and under reduced motion the chips are not drawn,
+while the fist and the sound stay.
+
+Still to play-test: two real accounts at a live table, one shuffling and one
+watching from a chair and from the rail; the fist's reach on a short and a tall
+Ooga; the 🪙 button on a narrow screen (the emote row is hidden under 560 px).
+
 ## Files and validation handoff
 
 Floor modules: `poker-rules.js`, `poker-cards.js`, `poker-themes.js`,

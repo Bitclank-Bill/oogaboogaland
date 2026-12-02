@@ -972,6 +972,59 @@
   // Only tables near the view (`nearTable`) pose their tells, lift their cards and show their turn marker; a table
   // further off keeps the figures, cards and chips of its last snapshot, still, while its tells' state runs on.
   const PEEK_BIT = 64, NEAR_IN = 13, NEAR_OUT = 16;
+  // The one-handed chip shuffle (poker-chip-shuffle.js), made in `enter`: the visitor's own wish (`shuffleMine`), set by
+  // a right-click on the view or the emote row's chip button and let go on their turn, a fold, standing or a menu
+  // (`shuffleHeld`, the controls dialog or the map, and the rules dialog); it goes to the room as its pose's BIT, as a peek does.
+  let shuffle = null, shuffleMine = false, shuffleHeld = false, shuffleClock = 0, shuffleAsked = -Infinity;
+  const shuffleBlocked = () => {
+    if (!seated || heroChair < 0 || pendingStand || shuffleHeld || panel.rulesOpen) return true;
+    const s = snapshots[seatTable], me = s && s.seats[heroChair % 9];
+    return !me || me.folded || s.turn === heroChair % 9;
+  };
+  // A press asks at most once every HOLD seconds, so neither a held key nor a spammed button floods the room.
+  const toggleShuffle = () => {
+    if (!shuffle || shuffleClock - shuffleAsked < BL.pokerChipShuffle.HOLD) return false;
+    if (!shuffleMine && shuffleBlocked()) return false;
+    shuffleAsked = shuffleClock; shuffleMine = !shuffleMine;
+    return true;
+  };
+  const onShufflePress = e => {
+    if (e.button !== 2 || e.buttons & ~2 || e.pointerType !== "mouse" || !seated || !seatedUi.shown) return;
+    e.preventDefault(); toggleShuffle();
+  };
+  // Every chair's shuffle this frame: the visitor's own wish at their chair, a remote player's pose bit at the chair
+  // they hold, nothing elsewhere. Each starts with the two colours its seat's stack holds most of.
+  const stepShuffle = dt => {
+    shuffleClock += dt;
+    if (shuffleMine && shuffleBlocked()) shuffleMine = false;
+    for (let k = 0; k < CHAIRS; k++) {
+      const mine = seated && k === heroChair, rec = mine ? null : owner[k];
+      const on = mine ? shuffleMine : !!(rec && rec.visual && rec.visual[3] & BL.pokerChipShuffle.BIT);
+      if (on && !shuffle.on(k)) { const s = snapshots[(k / 9) | 0], p = s && s.seats[k % 9]; shuffle.colours(k, p ? p.stack : 0, BL.pokerRules.unitOf(s && s.blinds ? s.blinds[0] : BL.pokerRules.SMALL)); }
+      shuffle.want(k, on, shuffleClock);
+    }
+    seatedUi.setShuffle(shuffleMine);
+    shuffleView.full = renderer.kind !== "canvas2d" && renderer.quality !== "low" && !calm; shuffleView.heroChair = seated ? heroChair : -1;
+    shuffle.update(dt, shuffleView);
+  };
+  // Where the shuffles are drawn and heard: drawn at the near tables at full detail (not on Canvas 2D, at low quality or
+  // under reduced motion); heard at the table the visitor sits at or looks at (the table sounds'), softer with distance
+  // from the eye and panned to its side.
+  const shuffleView = {
+    full: false, heroChair: -1,
+    drawn: i => !!nearTable[i],
+    listen: (i, k) => {
+      if (i !== soundTable) return 0;
+      const T = BL.pokerModels.TABLES[i], j = (k % 9) * 3, dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z;
+      return 1 / (1 + (dx * dx + dz * dz) / 4);
+    },
+    panOf: k => {
+      const T = BL.pokerModels.TABLES[(k / 9) | 0], j = (k % 9) * 3;
+      const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z, fl = Math.hypot(fx, fz) || 1;
+      const dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z, dl = Math.hypot(dx, dz) || 1;
+      return BL.math.clamp((dx * -fz + dz * fx) / (fl * dl), -0.8, 0.8);
+    }
+  };
   let seatedUi = null, seatView = "first", lastThree = "first", seatYaw = 0, seatPitch = -0.32, peekK = 0, peekPosed = false;
   let nearTable = null, lifted = null, flatGeo = null, bentGeo = null, remotePeek = null, remoteHead = null, remotePosed = null, markers = null, markerGeo = null, backGeo = null;
   const smooth = u => u * u * (3 - 2 * u);
@@ -2119,6 +2172,8 @@
     backGeo = room.tables[0].backs[0].children[0].geometry;
     markers = BL.pokerModels.TABLES.map(() => { const n = S.createNode({ geometry: markGeometry(), sightHidden: true }); n.visible = false; S.addChild(root, n); return n; });
     chips = BL.pokerChips.create(room.tables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
+    shuffle = BL.pokerChipShuffle.create({ tables: room.tables, lite: ctx.renderer.kind === "canvas2d", sound: (kind, level, pan) => panel.tableSound(kind, 1, level, pan) });
+    shuffleMine = shuffleHeld = false; shuffleClock = 0; shuffleAsked = -Infinity; ctx.canvas.addEventListener("pointerdown", onShufflePress);
     for (const t of room.tables) t.deal.register();
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{
       // Tabletop objects within reach take precedence over the player’s body pick spheres (priority 1).
@@ -2205,7 +2260,7 @@
       if (cave === avatar && scripted()) return true;
       if (!seated || cave !== avatar) return false;
       BL.pokerModels.sitPose(avatar);
-      if (heroChair >= 0) { seatPose(avatar, heroChair, avatar); avatar.root.rotation.y = seatFacing(); }
+      if (heroChair >= 0) { seatPose(avatar, heroChair, avatar); avatar.root.rotation.y = seatFacing(); if (!gestureKind[heroChair] && !tells.kind[heroChair]) shuffle.pose(avatar, heroChair, false); }
       // A peek's reach over the sitting pose, settled once it lets go.
       if (peekK > 0 && heroChair >= 0) { reachPair(avatar, (heroChair / 9) | 0, heroChair % 9, smooth(peekK)); peekPosed = true; }
       else if (peekPosed) { peekPosed = false; BL.pokerTells.settle(avatar); }
@@ -2278,6 +2333,8 @@
           const t=Math.floor(k/9), table=BL.pokerModels.TABLES[t], hip=BL.pokerModels.chairHip(k%9,room.tables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
           cave.root.position.x=table.x+hip.x; cave.root.position.z=table.z+hip.z;
           seatPose(cave,k,rec);
+          // A chosen emote and a running tell keep their arms; the shuffle's fist replaces a fidget's (the riffle's wobble).
+          if (!gestureKind[k] && !tells.kind[k]) shuffle.pose(cave, k, false);
           // Their peek rides their pose as a flag, eased by the near-table pass, which bends their cards (paper side
           // toward everyone else); the reach is drawn here.
           if (remotePeek[k] > 0) { reachPair(cave, t, k % 9, smooth(remotePeek[k]), false, REACH_SIDE_HIDE); remotePosed[k] = 1; }
@@ -2312,7 +2369,7 @@
     if (seatTable >= 0 && !pendingStand) sit(session.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO));
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAt); panel.setDealer(room.tables[0].agent);
-    seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud });
+    seatedUi = BL.pokerSeated.create({ act: action, emote, shuffle: toggleShuffle, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud });
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());
@@ -2338,7 +2395,7 @@
       // A hosted table's rules dialog as its host sees it (`setup` as the server sends it), for a look without a live table.
       openRules: (setup, first = true) => panel.openRules(setup, first),
       // The tells' state by chair and their public views by table, read only; `calm` stands in for the reduced-motion wish.
-      peekAt(k) { debugPeek = k; }, get tells() { return tells; }, get tellViews() { return tellViews; }, get chips() { return chips; }, get calm() { return calm; }, set calm(on) { calm = !!on; },
+      peekAt(k) { debugPeek = k; }, get tells() { return tells; }, get tellViews() { return tellViews; }, get chips() { return chips; }, get shuffle() { return shuffle; }, get shuffleMine() { return shuffleMine; }, toggleShuffle, get calm() { return calm; }, set calm(on) { calm = !!on; },
       // Seated in 3D (#959): the HUD, the view, the peek, the near tables, each chair's lift and the turn markers.
       seated: { get ui() { return seatedUi; }, get view() { return seatView; }, setView: setSeatView, get yaw() { return seatYaw; }, get pitch() { return seatPitch; }, get peek() { return peekK; },
         get near() { return nearTable; }, get lifted() { return lifted; }, get markers() { return markers; }, get heroChair() { return heroChair; } } } };
@@ -2453,6 +2510,7 @@
     if (drivenHere) {
       const p = drivenHere.root.position, visual = BL.crew.visualState(drivenHere);
       if (visual && drivenHere === avatar && seated && peekK > 0.5) visual[3] |= PEEK_BIT;
+      if (visual && drivenHere === avatar && seated && shuffleMine) visual[3] |= BL.pokerChipShuffle.BIT;
       // Seated, the turn of the head goes where an aim's would (nothing aims at a table): `seatHead`'s, for the others' pages.
       if (visual && drivenHere === avatar && seated) visual[2] = Math.round(avatar.parts.head.rotation.y * 100);
       BL.net.sendPose(p.x, p.y - drivenHere.baseY, p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
@@ -2724,6 +2782,7 @@
     else if (session.live || !session.paused) { tellsOn = true; for (let i = 0; i < TABLE_N; i++) stepTells(i, dt); }
     chips.update(dt);
     for (let i = 0; i < TABLE_N; i++) poseSorters(i);
+    stepShuffle(dt);
     stepButtons(dt);
     const seconds = session.live ? session.live.deadline === null ? -1 : Math.max(0, Math.ceil((session.live.deadline - BL.net.serverNow()) / 1000)) : Math.ceil(nextHand[selected]);
     // The hand as presented moves on with the dealer: another board card landed, or the result shown.
@@ -2788,6 +2847,7 @@
     unsubscribeAccount(); unsubscribeAccount = null; unsubscribeReactions(); unsubscribeReactions = null; BL.net.setBody(null);
     for (const t of room.tables) { t.agent.dispose(); t.deal.dispose(); }
     chips.dispose(); chips = sortPosed = null;
+    shuffle.dispose(); shuffle = null; shuffleMine = shuffleHeld = false; roomCanvas.removeEventListener("pointerdown", onShufflePress);
     room.games.dispose(); gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
     market.dispose();market=null;weather=null;
     unlistenBlock(); unlistenBlock = null; blockLight = compactFloor = coarsePointer = null;
@@ -2849,5 +2909,5 @@
       H.row([], "Practice against computer opponents, or play live when the poker service is connected"));
     help.title = "The Ember Den · " + help.title; return help;
   };
-  scene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
+  scene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); shuffleHeld = !!on; };
 })();

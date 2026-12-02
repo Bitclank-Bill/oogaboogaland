@@ -38,11 +38,12 @@
   const BOARD_PAD = 0.06;
 
   // `act(name, value, version)` runs a table action ("fold", "call", "raise", "auto", "sitout"); `stand()` asks to stand;
-  // `emote(id)` sends an emote and answers whether it went; `setView(mode)` asks the scene for a view; `peek(on)` sets
+  // `emote(id)` sends an emote and answers whether it went; `shuffle()` starts or stops the visitor's chip shuffle
+  // (poker-chip-shuffle.js) from the emote row's first button; `setView(mode)` asks the scene for a view; `peek(on)` sets
   // the visitor's peek; `canvas` is the 3D canvas, where a press on the visitor's own cards peeks while it is held.
   // The emote row's scrolling, wired on the first visit and kept with the row for the page life.
   let rowScroll = null;
-  const create = ({ act, emote, setView, peek, stand, tools, canvas, hud }) => {
+  const create = ({ act, emote, shuffle, setView, peek, stand, tools, canvas, hud }) => {
     const el = document.querySelector('[data-seated="root"]');
     // What is glanced at now and then lives in the side sheet's Ember Den tab (index.html `#poker-panel`, which sheet.js
     // offers while this shows): the table's facts, the views and the table options, moved there once for the page life.
@@ -324,6 +325,14 @@
       if (emoteRow) b.className = "reaction";
       emotes.appendChild(b);
     }
+    // The chip shuffle first in the emote row (so the row's scroll never hides it), pressed while it runs (`setShuffle`);
+    // a right-click on the view does the same.
+    const shuffleB = document.createElement("button"); shuffleB.type = "button"; shuffleB.dataset.seatedAct = "shuffle"; shuffleB.textContent = "🪙";
+    shuffleB.setAttribute("aria-label", "Shuffle chips"); shuffleB.setAttribute("aria-pressed", "false"); shuffleB.title = "Shuffle chips (right-click)";
+    if (emoteRow) shuffleB.className = "reaction";
+    shuffleB.hidden = !shuffle; emotes.prepend(shuffleB);
+    let shuffling = false;
+    const setShuffle = on => { if (shuffling !== !!on) { shuffling = !!on; shuffleB.setAttribute("aria-pressed", String(shuffling)); } };
     // Wired once for the page life: the row and its chevrons outlive a visit, as the tab does.
     if (emoteRow && !rowScroll && BL.reactionBar) rowScroll = BL.reactionBar.scrolling(emoteRow.parentNode, emoteRow);
     const emoteScroll = rowScroll;
@@ -354,6 +363,7 @@
       if (b.dataset.seatedEmote) { if (emoteScroll && emoteScroll.dragged(e)) return; closeEmotes(); if (!emote(b.dataset.seatedEmote)) write(result, "result", "Emote not sent. Try again in a moment."); return; }
       const name = b.dataset.seatedAct;
       if (name === "peek") { setPeek(!peekOn, true); return; }
+      if (name === "shuffle") { if (emoteScroll && emoteScroll.dragged(e)) return; closeEmotes(); shuffle(); return; }
       if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { emotes.hidden = false; emoteB.setAttribute("aria-expanded", "true"); } return; }
       if (name === "stand") { b.blur(); stand(); return; }
       if (name === "tools") { showTools(true, b.dataset.seatedPane); return; }
@@ -690,19 +700,19 @@
       for (const k in lines) delete lines[k];
       snap = null; botsEl.remove();
     };
-    return { show, setMode, update, frame, setBoard, between, dealing, draw, key, setPeek, closeEmotes, dispose,
+    return { show, setMode, update, frame, setBoard, between, dealing, draw, key, setPeek, setShuffle, closeEmotes, dispose,
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; } };
   };
   // The Controls dialog's rows while seated in 3D (`H` is BL.controlsHelp).
   const help = (H, touch) => touch ? [
     H.row([], "Look round the table", "Drag"), H.row([], "Peek at your cards", "Press and hold your cards, or Peek"), H.row([], "See the board's cards up close", "Press and hold the board"),
     H.row([], "Fold, check or call, bet or raise", "Buttons on your turn"), H.row([], "3D first person or the 2D table", "View buttons"),
-    H.row([], "Stand up", "Stand up")
+    H.row([], "Shuffle your chips while you wait", "🪙 at the start of the emotes"), H.row([], "Stand up", "Stand up")
   ] : [
     H.row(["f"], "Fold"), H.row(["c"], "Check or call"), H.row(["r"], "Bet or raise to the amount chosen"),
     H.row(["1", "2", "3", "4"], "Bet size: min, half pot, pot, all in"), H.row([" "], "Hold to peek at your cards"), H.row(["p"], "Peek on or off"),
     H.row(["arrowleft", "arrowright", "arrowup", "arrowdown"], "Look round the table"), H.row([], "Look round the table", "Drag"), H.row([], "See the board's cards up close", "Point at the board"),
-    H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["o"], "Sit out on or off"),
+    H.row([], "Shuffle your chips while you wait (stops on your turn)", "Right-click, or 🪙 at the start of the emotes"), H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["o"], "Sit out on or off"),
     H.row(["escape"], "Stand up")
   ];
   BL.pokerSeated = Object.freeze({ VIEWS, VIEW_KEY, savedView, saveView, faceCards, create, help });

@@ -47,6 +47,8 @@
   // seconds later, and a chip's clack, at most `CLACKS` for the chips that land in one frame and none closer than
   // `CLACK_GAP` seconds to the last.
   const RIFFLE = 0.45, FLUTTERS = 34, LAND = 0.22, CLACKS = 4, CLACK_GAP = 0.018;
+  // A chip shuffle's clicks and taps (poker-chip-shuffle.js), from every seat heard, none closer than SHUFFLE_GAP.
+  const SHUFFLE_GAP = 0.012;
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
   // Only public, revealed winners contribute highlights. Pick one deterministic
   // best five per winner; the board shows their union for split and side pots.
@@ -292,23 +294,28 @@
     };
     // The table sounds of the dealer and the chips (the scene's `tableSound`): one second of noise, made with the
     // context, read from a random place by every burst.
-    let noise = null, clackFree = 0;
+    let noise = null, clackFree = 0, shuffleFree = 0;
     const noiseOf = () => {
       if (!noise) { noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
       return noise;
     };
-    // A burst of noise through a band at `hz` (swept to `to`), `dur` seconds from `at` on the context's clock, peaking at `level`.
-    const burst = (at, dur, hz, to, q, level) => {
+    // A burst of noise through a band at `hz` (swept to `to`), `dur` seconds from `at` on the context's clock, peaking at
+    // `level`, panned to `pan` (-1 left to 1 right) where it is given.
+    const burst = (at, dur, hz, to, q, level, pan = 0) => {
       const src = audio.createBufferSource(), band = audio.createBiquadFilter(), gain = audio.createGain();
+      const panner = pan && audio.createStereoPanner ? audio.createStereoPanner() : null;
       src.buffer = noiseOf(); band.type = "bandpass"; band.Q.value = q;
       band.frequency.setValueAtTime(hz, at); if (to !== hz) band.frequency.exponentialRampToValueAtTime(to, at + dur);
       gain.gain.setValueAtTime(0.0001, at); gain.gain.exponentialRampToValueAtTime(level, at + Math.min(0.004, dur / 4)); gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-      src.connect(band); band.connect(gain); gain.connect(soundChannel.node(audio));
+      if (panner) { panner.pan.value = pan; panner.connect(soundChannel.node(audio)); }
+      src.connect(band); band.connect(gain); gain.connect(panner || soundChannel.node(audio));
       src.start(at, Math.random() * Math.max(0, src.buffer.duration - dur - 0.02), dur + 0.01);
-      src.onended = () => { src.disconnect(); band.disconnect(); gain.disconnect(); };
+      src.onended = () => { src.disconnect(); band.disconnect(); gain.disconnect(); if (panner) panner.disconnect(); };
       return gain;
     };
-    const tableSound = (kind, n) => {
+    // `level` (0 to 1) and `pan` are a seat's chip shuffle's (poker-chip-shuffle.js), heard softer and to the side with
+    // its distance from the eye: "shuffle" a chip landing in the riffle, "square" a tap squaring the pile.
+    const tableSound = (kind, n, level = 1, pan = 0) => {
       if (!sound.checked || !audio || audio.state !== "running" || !(n > 0)) return;
       const now = audio.currentTime;
       if (kind === "riffle") {
@@ -332,6 +339,12 @@
           burst(at, 0.028, 3300 + Math.random() * 1500, 2800, 7, 0.16);
           burst(at, 0.012, 6500, 6500, 1.5, 0.05);
         }
+      } else if (kind === "shuffle" || kind === "square") {
+        // A soft click, a third of a clack's level and shorter, or a duller tap; none closer than SHUFFLE_GAP to the last.
+        if (!(level > 0.02)) return;
+        const at = Math.max(now, shuffleFree); shuffleFree = at + SHUFFLE_GAP;
+        if (kind === "shuffle") { burst(at, 0.018, 3800 + Math.random() * 1200, 3200, 6, 0.05 * level, pan); burst(at, 0.008, 7000, 7000, 1.5, 0.015 * level, pan); }
+        else burst(at, 0.03, 1700, 1300, 3, 0.05 * level, pan);
       }
     };
     const setAmount = (value, preset = "") => {
@@ -772,7 +785,7 @@
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");
-      sound.checked = false; setFocused(false); soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; } noise = null; clackFree = 0;
+      sound.checked = false; setFocused(false); soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; } noise = null; clackFree = shuffleFree = 0;
     } };
   };
   // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with
