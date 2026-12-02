@@ -246,14 +246,15 @@
         if (!p) continue;
         seated++;
         const winner = !!p.inHand && !!s.result && s.result.pots.some(q => !q.refund && q.winners.includes(j)), allIn = p.inHand && !p.folded && p.stack === 0 && !s.result;
+        // The visitor's own cards read only once they have looked at them (`railSeen`, both for the hand's name).
         const mine = j === seat && p.inHand && p.cards.length === 2 && p.cards.every(Number.isInteger);
-        const faces = mine ? p.cards : faceCards(s, j, seat, false);
+        const open = faceCards(s, j, seat, false), faces = open || (mine && railSeen === 3 ? p.cards : null);
         const shown = !!faces && full && (!!s.result && (!!s.result.revealed || p.shown) || mine);
         const handName = shown ? R.evaluate(faces.concat(board)).name : "";
         const name = s.result && s.result.names && s.result.names[j] || p.name;
         const pos = j === s.dealer ? "D" : j === s.smallBlind ? "SB" : j === s.bigBlind ? "BB" : String(j + 1);
         // (the visitor's own row says what they hold as it stands, the line the big cards under the rail carried)
-        const holding = j === seat && !p.folded && lines.handName || "";
+        const holding = j === seat && !p.folded && railSeen === 3 && lines.handName || "";
         const note = winner ? handName || "Wins the pot" : p.folded ? "Folded" : s.result && handName ? handName : allIn ? holding || "All in" : holding || handName || p.lastAction || (j === s.turn ? "Thinking\u2026" : "");
         const bet = winner ? "+" + chips(s.result.awards[j]) : p.roundBet ? chips(p.roundBet) : "";
         const turnNow = j === s.turn && !s.result;
@@ -266,12 +267,12 @@
           li.toggle("turn", turnNow); li.toggle("folded", !!p.folded); li.toggle("allin", allIn); li.toggle("winner", winner); li.toggle("yours", j === seat);
           li.toggle("lost", !!s.result && !!s.result.revealed && !!p.inHand && !p.folded && !winner);
         }
-        // A card shows in the rail only once the dealer has it down on the felt in front of the seat (`railLanded`).
-        // The visitor's own cards stay after a fold, faded with their row (`.folded`); anyone else's go with the muck.
-        const down = railLanded >> 2 * j & 3;
-        // A folded player's cards stay in their row, faded with it (backs, the visitor's own faces), so the row keeps its height.
-        const cardKey = !p.inHand ? "" : (faces ? faces.join(",") : "b") + down;
-        if (cardKey !== row.cardKey) { row.cardKey = cardKey; for (let k = 0; k < 2; k++) railCard(row.slots[k], cardKey === "" || !(down >> k & 1) ? undefined : faces ? faces[k] : null); }
+        // Everyone dealt in has both cards in their row from the deal's start, face down, with no deal played out here;
+        // the visitor's own turn up one by one as they look at each (`railSeen`) and stay up, and anyone's the table shows
+        // at the end are face up. A folded player's stay, faded with the row (`.folded`), so it keeps its height.
+        const at = k => !p.inHand ? undefined : open ? open[k] : mine && railSeen >> k & 1 ? p.cards[k] : null;
+        const c0 = at(0), c1 = at(1), cardKey = !p.inHand ? "" : c0 + "," + c1;
+        if (cardKey !== row.cardKey) { row.cardKey = cardKey; railCard(row.slots[0], c0); railCard(row.slots[1], c1); }
         const f = faceFor ? faceFor(j, p) : null, faceKey = f ? f.key : "";
         if (faceKey !== row.faceKey) { row.faceKey = faceKey; row.face.hidden = !f; if (f) f.paint(row.face); }
       }
@@ -286,11 +287,13 @@
     // What the dealer has put down this hand (`railHand`), kept once down so a card gathered in at the hand's end stays
     // in the rail: each seat's two cards (two bits a seat, from the scene each frame, `setLanded`) and each board card
     // as it lies face up (`setBoard`). The rail is redrawn only when one of them first comes down.
-    let railLanded = 0, railHand = -1;
+    // `railSeen`: which of the visitor's own two cards they have looked at this hand (bit k for card k), each from a peek
+    // while that card lay in front of them (`frame`).
+    let railLanded = 0, railHand = -1, railSeen = 0;
     const railBoard = new Int8Array(5).fill(-1);
     const railFresh = () => {
       if (!snap || snap.hand === railHand) return false;
-      railHand = snap.hand; railLanded = 0; railBoard.fill(-1);
+      railHand = snap.hand; railLanded = 0; railSeen = 0; railBoard.fill(-1);
       return true;
     };
     const setLanded = mask => {
@@ -839,6 +842,8 @@
     };
     const frame = (on, x, y, z, seconds, bank, quad, held, landed, fraction = 1) => {
       if (snap && (landed & ~landedBits) && snap.hand === landedHand) { landedBits |= landed; showHand(snap); }
+      // A peek turns up, in the rail, each card lying in front of the visitor as they look, for the rest of the hand.
+      if (snap && peekOn && held && landed) { railFresh(); if (landed & ~railSeen) { railSeen |= landed; rail(snap, own); } }
       mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank; mark.fraction = fraction;
       showClock(on ? seconds : -1, bank, fraction);
       if (releaseAt > 0 && !broke) {

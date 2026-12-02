@@ -1208,10 +1208,11 @@
   // cards bent by whoever peeks (the visitor, a remote player by their pose's flag, a chair's own look on its turn), the turn markers
   // over the acting heads of the near tables, and the HUD's countdown and press area. Allocates nothing.
   const stepSeated = (dt, elapsed) => {
-    // There is a peek only while the visitor holds cards: dealt in, not folded, the hand not over, and both cards
-    // landed in front of them. Without them the HUD offers none and one that was held lets go.
+    // There is a peek only while the visitor holds cards: dealt in, not folded, the hand not over, and a card landed in
+    // front of them (the first may be looked at before the second comes). Without them the HUD offers none and one that
+    // was held lets go.
     const mine = seated && heroChair >= 0 ? snapshots[seatTable] : null, me = mine ? mine.seats[heroChair % 9] : null, pair = me ? room.tables[seatTable].backs[heroChair % 9] : null;
-    const holding = !!me && me.inHand && !me.folded && !mine.result && pair.visible && pair.children[0].visible && pair.children[1].visible;
+    const holding = !!me && me.inHand && !me.folded && !mine.result && pair.visible && (pair.children[0].visible || pair.children[1].visible);
     // Which of the visitor's two cards lie in front of them now (bit k for card k), for the inset to show as they land.
     const landed = pair && pair.visible ? (pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0) : 0;
     const want = in3d() && seatedUi.peeking && holding ? 1 : 0;
