@@ -779,7 +779,8 @@
       // seat's own state from the rules (#959 part 10).
       // Out of chips between hands: the free refill, which the next hand waits for.
       const state = me ? me.state || "playing" : "playing", planning = state === "waiting" || state === "postBB" || state === "waitBB";
-      broke = !!me && me.stack === 0 && (!!s.result || s.phase === "waiting");
+      // (at a practice table, which deals on without them, any time they are not in the hand: the refill waits for the deal)
+      broke = !!me && me.stack === 0 && (!!s.result || s.phase === "waiting" || !opts.live && !me.inHand);
       // The seat's row stays at the panel's foot while seated, its note's line kept even when empty, so nothing over it
       // moves: Sit out while playing, Sit while sitting out, Post or Wait for the big blind as the seat joins, and
       // the refill when out of chips.
@@ -799,7 +800,8 @@
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
         // Out of chips, the refill takes the moves' row (Fold, Check and Raise put away until it is done).
         for (const b of [foldB, callB, raiseB]) if (b.hidden !== broke) b.hidden = broke;
-        if (broke) write(refillB, "refill", me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
+        refillB.disabled = !!opts.refillNext;
+        if (broke) write(refillB, "refill", opts.refillNext ? "Refilling next hand" : me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }
       // In a hand, Sit out next hand: pressed, it stays lit until the deal it sits the visitor out of (pressed again, it
