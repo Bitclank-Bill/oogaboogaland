@@ -541,6 +541,8 @@
   };
   const pickFloorTable = index => {
     if (!pilot.player) { select(index); return; }
+    // Seated, a click on a table is play, not a request to open one: nothing to say.
+    if (seated) return;
     if (nearbyTable() !== index) { hud.toast("Walk up to a chair to open this table."); return; }
     passedTable = -1;
     showTablePrompt(index);
