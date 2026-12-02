@@ -431,7 +431,7 @@
     const LINE_DISC = 0.1, LINE_SEGS = 32, LINE_EASE = 6, LINE_REST = 2;
     const lineTheta = new Float32Array(9), lineX = new Float32Array(LINE_SEGS), lineY = new Float32Array(LINE_SEGS);
     const lineCalm = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let lineAt = 0, lineSeen = -1e9, lineLast = 0, lineDir = 1, lineFonts = null;
+    let lineAt = 0, lineSeen = -1e9, lineLast = 0, lineDir = 1, lineFlat = "";
     // The visitor's own cards on screen, for a press that peeks: the four corners of the pair lying on the felt, in CSS
     // pixels (x0, y0 … x3, y3, in order round it), and whether they are on screen (`on`).
     const cardsAt = { quad: new Float32Array(8), on: false };
@@ -616,7 +616,7 @@
       if (nameFont) return;
       const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
       nameFont = `bold 11px ${mono}`; infoFont = `10px ${mono}`; markFont = `bold 26px ${mono}`;
-      lineFonts = Array.from({ length: 41 }, (_, i) => `800 ${Math.max(9, i)}px ${mono}`);
+      lineFlat = `800 112px ${mono}`;
       const seats = BL.pokerModels.SEATS;
       for (let j = 0; j < 9; j++) lineTheta[j] = Math.atan2(seats[j].edgeZ / BL.pokerModels.EDGE_B, seats[j].edgeX / BL.pokerModels.EDGE_A);
       let d = lineTheta[1] - lineTheta[0];
@@ -843,11 +843,13 @@
       }
       const centre = project(cx, y, cz);
       if (!centre) return;
+      // (copied: the projection may hand back one shared point)
+      const sx = centre.x, sy = centre.y;
       let rx = 0, low = 0;
-      for (let k = 0; k < LINE_SEGS; k++) { rx = Math.max(rx, Math.abs(lineX[k] - centre.x)); low = Math.max(low, lineY[k]); }
+      for (let k = 0; k < LINE_SEGS; k++) { rx = Math.max(rx, Math.abs(lineX[k] - sx)); low = Math.max(low, lineY[k]); }
       if (rx < 4) return;
       // The line in front of the visitor's own chair lies under the view's foot: the disc is lifted just on screen there.
-      const lift = Math.min(0, (c.canvas.clientHeight || innerHeight) - 10 - low - rx * 0.4), mx = centre.x, my = centre.y + lift;
+      const lift = Math.min(0, (c.canvas.clientHeight || innerHeight) - 10 - low - rx * 0.4), mx = sx, my = sy + lift;
       if (lift) for (let k = 0; k < LINE_SEGS; k++) lineY[k] += lift;
       const mine = own >= 0 && snap.turn === own, f = Math.max(0, Math.min(1, mark.fraction));
       const colour = mark.bank ? "#8cdcf9" : !mine ? "#b48cff" : f > 0.5 ? "#4fd08f" : f > 0.25 ? "#f2c14e" : "#ff6a4a";
@@ -865,11 +867,22 @@
         if (n >= LINE_SEGS) c.closePath();
         c.strokeStyle = colour; c.stroke();
       }
-      const px = Math.max(9, Math.min(40, Math.round(rx * 0.95)));
-      c.font = lineFonts[px]; c.textAlign = "center"; c.textBaseline = "middle";
+      // The seconds lie flat on the felt too, read from the acting seat: the felt's frame at the disc (in millimetres, its
+      // x to that reader's right and its y toward them, the reader facing the line's inward normal) mapped onto the screen.
+      let nx = -L.b * Math.cos(lineAt), nz = -L.a * Math.sin(lineAt);
+      const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl;
+      const right = project(cx - nz * LINE_DISC, y, cz + nx * LINE_DISC);
+      if (!right) return;
+      const ax = right.x - sx, ay = right.y - sy;
+      const near = project(cx - nx * LINE_DISC, y, cz - nz * LINE_DISC);
+      if (!near) return;
+      const k = 1 / (LINE_DISC * 1000);
+      c.save();
+      c.transform(ax * k, ay * k, (near.x - sx) * k, (near.y - sy) * k, mx, my);
+      c.font = lineFlat; c.textAlign = "center"; c.textBaseline = "middle";
       c.fillStyle = mark.bank ? "#8cdcf9" : !mine ? "#cdb6ff" : mark.seconds <= 5 ? "#ff8a6a" : "#f4dda2";
-      c.fillText(DIGITS[Math.min(99, mark.seconds)], mx, my + 1);
-      c.textBaseline = "alphabetic";
+      c.fillText(DIGITS[Math.min(99, mark.seconds)], 0, 6);
+      c.restore();
     };
     // Keys while seated in 3D; looking round (the arrows) is the scene's and never acts. Answers whether it took the key.
     const key = e => {
