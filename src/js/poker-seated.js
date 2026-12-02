@@ -346,11 +346,13 @@
     // place runs down from a finish time eased toward it (`dealLeft`, DEAL_EASE seconds to follow a change), at the
     // frame's own pace: a smooth bar and countdown that still end with the dealer. `dt` the frame's seconds.
     const DEAL_EASE = 0.6;
-    let dealMax = 0, dealWord = "", dealLeft = 0;
-    const dealing = (raw, word = "Dealing", dt = 1 / 60) => {
+    // `phase`: the countdown it continues (the wait between hands keeps one, whatever its word says); a new one starts full.
+    let dealMax = 0, dealWord = "", dealPhase = "", dealLeft = 0;
+    const dealing = (raw, word = "Dealing", dt = 1 / 60, phase = word) => {
       // (handing the place back, its last picture stays up until the turn's clock repaints it, so it never blinks out)
-      if (!(raw >= 0)) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); } return; }
-      if (word !== dealWord) { dealWord = word; dealMax = 0; dealingIn = -2; dealLeft = raw; }
+      if (!(raw >= 0)) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = dealPhase = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); } return; }
+      if (phase !== dealPhase) { dealPhase = phase; dealWord = word; dealMax = 0; dealingIn = -2; dealLeft = raw; }
+      else if (word !== dealWord) { dealWord = word; dealingIn = -2; }
       else { dealLeft = Math.max(0, dealLeft - dt); dealLeft += (raw - dealLeft) * (1 - Math.exp(-dt / DEAL_EASE)); }
       const left = dealLeft, seconds = Math.ceil(left);
       if (left > dealMax) dealMax = left;
