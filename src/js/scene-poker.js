@@ -978,6 +978,7 @@
   // further off keeps the figures, cards and chips of its last snapshot, still, while its tells' state runs on.
   const PEEK_BIT = 64, NEAR_IN = 13, NEAR_OUT = 16;
   let seatedUi = null, seatView = "first", lastThree = "first", seatYaw = 0, seatPitch = -0.32, peekK = 0, peekPosed = false;
+  const heroBend = new Float32Array(2);
   let nearTable = null, lifted = null, flatGeo = null, bentGeo = null, remotePeek = null, remoteHead = null, remotePosed = null, markers = null, markerGeo = null, backGeo = null;
   const smooth = u => u * u * (3 - 2 * u);
   const SCR_A = { x: 0, y: 0, depth: 0 }, CARDS_QUAD = new Float32Array(8);
@@ -1033,21 +1034,25 @@
   // carry their faces, under the bent half, where only the visitor sees them (`pokerSeated.faceCards`); anyone else's
   // are paper there. A bent card keeps what the dealer had drawn there (`flatGeo`, taken again if the dealer redraws
   // it meanwhile) and gives it back when it lies flat; the upper card (the first) slides clear of the lower one's bend.
-  const liftCards = (i, j, e) => {
-    const k = i * 9 + j, C = BL.pokerCards, step = Math.round(e * C.BENDS), group = room.tables[i].backs[j];
-    if (!step) {
+  // Each card bends by its own share (`e1` the second's, else as the first): a card that lands during a peek eases up
+  // into it (`heroBend`) while the other stays where it is.
+  const liftCards = (i, j, e, e1 = e) => {
+    const k = i * 9 + j, C = BL.pokerCards, group = room.tables[i].backs[j], s0 = Math.round(e * C.BENDS), s1 = Math.round(e1 * C.BENDS);
+    if (!s0 && !s1) {
       if (!lifted[k]) return;
       lifted[k] = 0;
       for (let c = 0; c < 2; c++) { const n = group.children[c], at = k * 2 + c; if (n.geometry === bentGeo[at]) n.geometry = flatGeo[at]; n.position.z = 0; flatGeo[at] = bentGeo[at] = null; }
       return;
     }
-    lifted[k] = step / C.BENDS;
+    lifted[k] = Math.max(s0, s1) / C.BENDS;
     // The visitor's own pair, as they see it from the chair, takes the earlier tight curl (poker-cards.js `tight`);
-    // every other peek, theirs too on anyone else's page, the smooth roll.
+    // every other peek, theirs too on anyone else's page, the smooth roll. The upper card (the first) slides clear of
+    // the lower one's bend.
     const mine = seated && k === heroChair, s = snapshots[i], own = mine && s ? BL.pokerSeated.faceCards(s, j, j, true) : null;
-    const slide = C.STACK * BL.pokerModels.CARD_K * Math.tan(C.bendAngle(step, mine) / 2);
+    const slide = s1 ? C.STACK * BL.pokerModels.CARD_K * Math.tan(C.bendAngle(s1, mine) / 2) : 0;
     for (let c = 0; c < 2; c++) {
-      const n = group.children[c], at = k * 2 + c;
+      const n = group.children[c], at = k * 2 + c, step = c ? s1 : s0;
+      if (!step) { if (n.geometry === bentGeo[at]) n.geometry = flatGeo[at]; flatGeo[at] = bentGeo[at] = null; n.position.z = 0; continue; }
       if (n.geometry !== bentGeo[at]) flatGeo[at] = n.geometry;
       n.geometry = bentGeo[at] = C.bent(own ? own[c] : null, step, mine); n.position.z = c ? 0 : slide;
     }
@@ -1241,7 +1246,14 @@
         if (rec && !mine) remotePeek[k] = rec.visual && rec.visual[3] & PEEK_BIT ? Math.min(1, remotePeek[k] + dt / 0.22) : Math.max(0, remotePeek[k] - dt / 0.18);
         else remotePeek[k] = 0;
         const e = mine ? smooth(peekK) : rec ? smooth(remotePeek[k]) : k === debugPeek ? 1 : tells ? BL.pokerTells.peekLift(tells, k) : 0;
-        liftCards(i, j, p && p.inHand && !p.folded && !s.result ? (mine ? e : e * OTHERS_BEND) : 0);
+        const live = p && p.inHand && !p.folded && !s.result;
+        if (mine) {
+          // The visitor's own: each card follows the peek once it lies in front of them, one landing mid-peek rising into
+          // it at the peek's own pace.
+          const pair = room.tables[i].backs[j];
+          for (let c = 0; c < 2; c++) heroBend[c] = live && pair.visible && pair.children[c].visible ? Math.min(e, heroBend[c] + dt / 0.22) : 0;
+          liftCards(i, j, heroBend[0], heroBend[1]);
+        } else liftCards(i, j, live ? e * OTHERS_BEND : 0);
       }
       const m = markers[i], turn = s.turn;
       m.visible = turn >= 0 && !s.result;

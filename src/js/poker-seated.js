@@ -316,7 +316,7 @@
     };
     let shown = false, view = "first", snap = null, own = -1, version = -1, peekOn = false, peekLatched = false, pointer = -1;
     // Whether the visitor holds cards to peek at, from the scene each frame: without them Peek is off and does nothing.
-    let holding = false;
+    let holding = false, spaceHeld = false;
     peekB.disabled = true;
     // The betting choices: on the visitor's turn they act; while they wait to act (`waiting`) the same panel stays up
     // and a press chooses the move to make in turn (`queued`, the scene's pre-action, its raise at `queuedAmount`).
@@ -884,7 +884,7 @@
         if (left !== releaseShown) { releaseShown = left; write(planNote, "plan", outNote + " · seat kept " + ((left / 60) | 0) + ":" + String(left % 60).padStart(2, "0")); }
       }
       cardsAt.on = !!quad; if (quad) cardsAt.quad.set(quad);
-      if (holding !== !!held) { holding = !!held; peekB.disabled = !holding; if (!holding && peekOn) setPeek(false); }
+      if (holding !== !!held) { holding = !!held; peekB.disabled = !holding; if (!holding && peekOn) setPeek(false); else if (holding && spaceHeld && !peekOn) setPeek(true); }
     };
     // Board card k as it lies on the felt this frame: its card face up, or -1 while it is not there or not turned.
     const setBoard = (k, card) => {
@@ -996,7 +996,8 @@
     const key = e => {
       if (!shown || e.metaKey || e.ctrlKey || e.altKey) return false;
       const k = e.key.toLowerCase();
-      if (k === " ") { if (!e.repeat) setPeek(true); return true; }
+      // Space held before a card has landed waits for it (`spaceHeld`): the peek starts as the first card lands.
+      if (k === " ") { spaceHeld = true; if (!e.repeat) setPeek(true); return true; }
       if (e.repeat) return false;
       if (k === "p") { setPeek(!peekOn, true); return true; }
       if (k === "t") { setView("2d"); return true; }
@@ -1011,8 +1012,11 @@
       if (preset && !raiseB.disabled) { setAmount(sizeNow(preset)); requeue(); return true; }
       return false;
     };
-    const keyUp = e => { if (shown && e.key === " " && peekOn && !peekLatched) setPeek(false); };
+    const keyUp = e => { if (e.key === " ") spaceHeld = false; if (shown && e.key === " " && peekOn && !peekLatched) setPeek(false); };
     window.addEventListener("keyup", keyUp, true);
+    // (a Space let go while the page has no focus is never heard: the hold ends with the focus)
+    const spaceLost = () => { spaceHeld = false; };
+    window.addEventListener("blur", spaceLost);
     const dispose = () => {
       if (actionsSize) actionsSize.disconnect();
       show(false);
@@ -1020,7 +1024,7 @@
       amount.removeEventListener("focus", onAmountFocus); amount.removeEventListener("keydown", onAmountKey); amount.removeEventListener("change", typed); amount.removeEventListener("blur", typed);
       canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", hover); canvas.removeEventListener("pointerleave", unhover);
       window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
-      window.removeEventListener("pointerdown", notePress, true); window.removeEventListener("keyup", keyUp, true);
+      window.removeEventListener("pointerdown", notePress, true); window.removeEventListener("keyup", keyUp, true); window.removeEventListener("blur", spaceLost);
       for (const [type, fn] of POT_EVENTS) betweenCards.removeEventListener(type, fn);
       potEls = []; potFives = []; boardEls = [];
       emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
