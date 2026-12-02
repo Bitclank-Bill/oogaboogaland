@@ -973,14 +973,10 @@
   // further off keeps the figures, cards and chips of its last snapshot, still, while its tells' state runs on.
   const PEEK_BIT = 64, NEAR_IN = 13, NEAR_OUT = 16;
   // The one-handed chip shuffle (poker-chip-shuffle.js), made in `enter`: the visitor's own wish (`shuffleMine`), set by
-  // a right-click on the view or the emote row's chip button and let go on their turn, a fold, standing or a menu
-  // (`shuffleHeld`, the controls dialog or the map, and the rules dialog); it goes to the room as its pose's BIT, as a peek does.
-  let shuffle = null, shuffleMine = false, shuffleHeld = false, shuffleClock = 0, shuffleAsked = -Infinity;
-  const shuffleBlocked = () => {
-    if (!seated || heroChair < 0 || pendingStand || shuffleHeld || panel.rulesOpen) return true;
-    const s = snapshots[seatTable], me = s && s.seats[heroChair % 9];
-    return !me || me.folded || s.turn === heroChair % 9;
-  };
+  // a right-click on the view or the emote row's chip button, whenever they like while seated (players shuffle all the
+  // time, on their turn too), and let go only on standing up; it goes to the room as its pose's BIT, as a peek does.
+  let shuffle = null, shuffleMine = false, shuffleClock = 0, shuffleAsked = -Infinity;
+  const shuffleBlocked = () => !seated || heroChair < 0 || pendingStand;
   // A press asks at most once every HOLD seconds, so neither a held key nor a spammed button floods the room.
   const toggleShuffle = () => {
     if (!shuffle || shuffleClock - shuffleAsked < BL.pokerChipShuffle.HOLD) return false;
@@ -2173,7 +2169,7 @@
     markers = BL.pokerModels.TABLES.map(() => { const n = S.createNode({ geometry: markGeometry(), sightHidden: true }); n.visible = false; S.addChild(root, n); return n; });
     chips = BL.pokerChips.create(room.tables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
     shuffle = BL.pokerChipShuffle.create({ tables: room.tables, lite: ctx.renderer.kind === "canvas2d", sound: (kind, level, pan) => panel.tableSound(kind, 1, level, pan) });
-    shuffleMine = shuffleHeld = false; shuffleClock = 0; shuffleAsked = -Infinity; ctx.canvas.addEventListener("pointerdown", onShufflePress);
+    shuffleMine = false; shuffleClock = 0; shuffleAsked = -Infinity; ctx.canvas.addEventListener("pointerdown", onShufflePress);
     for (const t of room.tables) t.deal.register();
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{
       // Tabletop objects within reach take precedence over the player’s body pick spheres (priority 1).
@@ -2847,7 +2843,7 @@
     unsubscribeAccount(); unsubscribeAccount = null; unsubscribeReactions(); unsubscribeReactions = null; BL.net.setBody(null);
     for (const t of room.tables) { t.agent.dispose(); t.deal.dispose(); }
     chips.dispose(); chips = sortPosed = null;
-    shuffle.dispose(); shuffle = null; shuffleMine = shuffleHeld = false; roomCanvas.removeEventListener("pointerdown", onShufflePress);
+    shuffle.dispose(); shuffle = null; shuffleMine = false; roomCanvas.removeEventListener("pointerdown", onShufflePress);
     room.games.dispose(); gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
     market.dispose();market=null;weather=null;
     unlistenBlock(); unlistenBlock = null; blockLight = compactFloor = coarsePointer = null;
@@ -2909,5 +2905,5 @@
       H.row([], "Practice against computer opponents, or play live when the poker service is connected"));
     help.title = "The Ember Den · " + help.title; return help;
   };
-  scene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); shuffleHeld = !!on; };
+  scene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
 })();

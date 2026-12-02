@@ -990,9 +990,9 @@ seat's ordinary fist, no fingers) hovers over two short stacks in front of
 their chips, which lean together, riffle one chip at a time from the bottom,
 are squared and are split again, on the design demo's classic 2.7 second loop.
 The colours are the two the seat's stack holds most of, and they mix and come
-back as a real out-shuffle does. It stops by itself on the player's turn, on a
-fold, on standing up, and while the controls dialog, the map or the rules
-dialog is open.
+back as a real out-shuffle does. Players shuffle all the time, so it runs
+whenever the player wants while seated, on their turn, folded or with a dialog
+open, and stops only when they stand up.
 
 It builds on the room's chips and table sounds: the chips are the room's own
 chip models (`poker-chips.js` `geometry`), and each chip landing is a click
