@@ -276,7 +276,7 @@
         // Everyone dealt in has both cards in their row from the deal's start, face down, with no deal played out here;
         // the visitor's own turn up one by one as they look at each (`railSeen`) and stay up, and anyone's the table shows
         // at the end are face up. A folded player's stay, faded with the row (`.folded`), so it keeps its height.
-        const at = k => !p.inHand ? undefined : open ? open[k] : mine && railSeen >> k & 1 ? p.cards[k] : null;
+        const at = k => !p.inHand ? undefined : open ? open[k] : railFaced[2 * j + k] >= 0 ? railFaced[2 * j + k] : mine && railSeen >> k & 1 ? p.cards[k] : null;
         const c0 = at(0), c1 = at(1), cardKey = !p.inHand ? "" : c0 + "," + c1;
         if (cardKey !== row.cardKey) { row.cardKey = cardKey; railCard(row.slots[0], c0); railCard(row.slots[1], c1); }
         const f = faceFor ? faceFor(j, p) : null, faceKey = f ? f.key : "";
@@ -295,12 +295,19 @@
     // as it lies face up (`setBoard`). The rail is redrawn only when one of them first comes down.
     // `railSeen`: which of the visitor's own two cards they have looked at this hand (bit k for card k), each from a peek
     // while that card lay in front of them (`frame`).
+    // `railFaced`: each seat's two cards as the dealer turned them over at this hand's showdown (-1 none yet), kept for
+    // the hand, so the rail shows a hand as soon as it lies face up on the felt (`setFaced`, from the scene each frame).
     let railLanded = 0, railHand = -1, railSeen = 0;
+    const railFaced = new Int8Array(18).fill(-1);
     const railBoard = new Int8Array(5).fill(-1);
     const railFresh = () => {
       if (!snap || snap.hand === railHand) return false;
-      railHand = snap.hand; railLanded = 0; railSeen = 0; railBoard.fill(-1);
+      railHand = snap.hand; railLanded = 0; railSeen = 0; railBoard.fill(-1); railFaced.fill(-1);
       return true;
+    };
+    const setFaced = (j, c0, c1) => {
+      if (c0 < 0 || c1 < 0 || railFaced[2 * j] === c0 && railFaced[2 * j + 1] === c1) return;
+      railFresh(); railFaced[2 * j] = c0; railFaced[2 * j + 1] = c1; if (snap) rail(snap, own);
     };
     const setLanded = mask => {
       const fresh = railFresh(), next = railLanded | mask;
@@ -1008,7 +1015,7 @@
       if (ownPanel) ownPanel.removeAttribute("data-rail");
       el.removeAttribute("data-wide"); el.style.removeProperty("--poker-rail-k");
     };
-    return { show, setMode, update, frame, setBoard, setLanded, between, dealing, draw, key, setPeek, closeEmotes, dispose,
+    return { show, setMode, update, frame, setBoard, setLanded, setFaced, between, dealing, draw, key, setPeek, closeEmotes, dispose,
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; } };
   };
   // The Controls dialog's rows while seated in 3D (`H` is BL.controlsHelp).

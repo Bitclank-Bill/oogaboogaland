@@ -1306,6 +1306,10 @@
       let down = 0;
       for (let j = 0; j < 9; j++) { const pair = backs[j]; if (pair.visible) down |= ((pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0)) << 2 * j; }
       seatedUi.setLanded(down);
+      // And each hand the dealer has turned face up at the showdown, as it turns it (the rail shows it then, not once the
+      // dealer is done presenting the hand).
+      const dl = room.tables[seatTable].deal;
+      for (let j = 0; j < 9; j++) seatedUi.setFaced(j, dl.faceAt(j, 0), dl.faceAt(j, 1));
       for (let n = 0; n < 5; n++) {
         const c = s && board[n].visible ? s.board[n] : -1;
         seatedUi.setBoard(n, Number.isInteger(c) && c >= 0 && board[n].geometry === BL.pokerModels.card(c) ? c : -1);

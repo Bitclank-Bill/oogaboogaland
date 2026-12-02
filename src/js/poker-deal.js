@@ -1014,6 +1014,8 @@
     const look = seat => { const on = seat >= 0 && seat < SEATS; F[LOOK] = on ? SEAT_LOOK[seat] : 0; F[EYE] = on ? SEAT_EYE[seat] : 0; };
     const api = {
       root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes, expect, look,
+      /** Seat j's card k (0 or 1) as it lies face up on the felt now (turned over at a showdown), or -1, for the rail. */
+      faceAt: (j, k) => seatFace[j] ? seatCard[j * 2 + k] : -1,
       /** Riffles begun and cards sent off the deck since the table was built, for the table sounds. */
       get riffles() { return riffles; }, get cards() { return cards; },
       /** Whether the dealer is shuffling through the wait before a deal. */
