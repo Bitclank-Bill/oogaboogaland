@@ -47927,6 +47927,59 @@ const pokerAudioChecks = (BL) => {
   record("poker room sound: a minute of play with the room's own chips and glasses steals no voice from the music, cuts no scheduled note, builds no node and retypes no oscillator",
     minute.steals === 0 && minute.lost === 0 && minute.nodes === 0 && minute.retyped === 0 && minute.cues > minute.dropped && minute.busy === 0 && minute.scheduled > 0, JSON.stringify(minute));
 };
+// The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
+const pokerFoleyChecks = async () => {
+  const source = readFileSync(join(root, "src/js/poker-foley.js"), "utf8");
+  const keys = ["riffle", "card", "chip", "bet", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "room"];
+  const fresh = (room = false, hold = false) => {
+    const nodes = [], sources = [], pending = [], decoded = [];
+    let loads = 0;
+    const node = () => { const n = { connect(to) { this.to = to; }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
+    const ctx = { state: "running", currentTime: 0,
+      createGain() { return Object.assign(node(), { gain: { setValueAtTime() {} } }); },
+      createStereoPanner() { return Object.assign(node(), { pan: { setValueAtTime() {} } }); },
+      createBufferSource() {
+        const n = Object.assign(node(), { start() { this.started = true; }, stop() { this.stopped = true; } }); sources.push(n); return n;
+      },
+      decodeAudioData(bytes) { decoded.push(bytes); return hold ? new Promise(resolve => pending.push(resolve)) : Promise.resolve({}); }
+    };
+    const window = { BL: { deferred: { load() { loads++; return null; } },
+      pokerFoleyData: { clips: Object.fromEntries(keys.map(key => [key, "AA=="])) } } };
+    runInNewContext(source, { window, atob, Uint8Array, setTimeout, clearTimeout });
+    return { player: window.BL.pokerFoley.create(ctx, {}, room), nodes, sources, pending, decoded, get loads() { return loads; } };
+  };
+  const run = fresh(), p = run.player;
+  const early = p.play("card"), a = p.prepare(), b = p.prepare();
+  await a;
+  const ready = a === b && run.loads === 1 && run.decoded.length === 13 && run.sources.length === 0;
+  for (let i = 0; i < 8; i++) p.play("chip");
+  const full = !p.play("card"), original = run.sources.slice();
+  const turn = p.play("turn", true), turnSource = run.sources.at(-1), allin = p.play("allin");
+  p.play("bank", true);
+  const reserved = turn && allin && turnSource.stopped && original.every(n => !n.stopped);
+  p.play("expired", true); const bell = run.sources.at(-1);
+  p.stopAlerts(true); const bellKept = !bell.stopped;
+  p.stopAlerts(); const bellStopped = bell.stopped;
+  original[0].onended(); const reused = p.play("card");
+  p.dispose();
+  record("poker foley: loads once without replaying missed cues, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
+    !early && ready && full && reserved && bellKept && bellStopped && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
+    JSON.stringify({ early, ready, full, reserved, bellKept, bellStopped, reused, nodes: run.nodes.length }));
+  const room = fresh(true);
+  await room.player.prepare();
+  room.player.play("room");
+  const loop = room.decoded.length === 1 && room.sources.length === 1 && room.sources[0].loop && !room.player.play("room");
+  room.player.dispose();
+  const late = fresh(true, true), waiting = late.player.prepare();
+  // Let the module request its one decoder, then leave before decoding finishes.
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  late.player.dispose();
+  for (const resolve of late.pending) resolve({});
+  const result = await waiting;
+  record("poker foley: ambience decodes only its loop; leaving during decode cannot start audio or retain nodes",
+    loop && room.nodes.every(n => n.disconnected) && late.pending.length === 1 && !result && !late.player.play("room") && late.sources.length === 0 && late.nodes.every(n => n.disconnected),
+    JSON.stringify({ loop, pending: late.pending.length, result, sources: late.sources.length }));
+};
 // The Ember Den's lounge playlist (poker-audio.js) on a fake context in Node, and its deferred groups (deferred.js).
 // A world is a fresh copy of poker-audio.js in its own context with a fake AudioContext whose params keep their
 // automation (so a gain's value can be read at any moment on the context's clock), a stubbed `BL.deferred.load` that
@@ -56088,6 +56141,7 @@ const pokerUnitChecks = async BL => {
   pokerTellChecks();
   pokerSeatedChecks();
   pokerAudioChecks(BL);
+  await pokerFoleyChecks();
   await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
 };
