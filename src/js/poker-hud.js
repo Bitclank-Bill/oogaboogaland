@@ -340,11 +340,11 @@
           burst(at, 0.012, 6500, 6500, 1.5, 0.05);
         }
       } else if (kind === "shuffle" || kind === "square") {
-        // A soft click, a third of a clack's level and shorter, or a duller tap; none closer than SHUFFLE_GAP to the last.
+        // A chip's click, near a clack's level and shorter, or the stack's tap; none closer than SHUFFLE_GAP to the last.
         if (!(level > 0.02)) return;
         const at = Math.max(now, shuffleFree); shuffleFree = at + SHUFFLE_GAP;
-        if (kind === "shuffle") { burst(at, 0.018, 3800 + Math.random() * 1200, 3200, 6, 0.05 * level, pan); burst(at, 0.008, 7000, 7000, 1.5, 0.015 * level, pan); }
-        else burst(at, 0.03, 1700, 1300, 3, 0.05 * level, pan);
+        if (kind === "shuffle") { burst(at, 0.02, 3800 + Math.random() * 1200, 3200, 6, 0.12 * level, pan); burst(at, 0.01, 7000, 7000, 1.5, 0.04 * level, pan); }
+        else { burst(at, 0.035, 1700, 1300, 3, 0.14 * level, pan); burst(at, 0.012, 4200, 4200, 2, 0.05 * level, pan); }
       }
     };
     const setAmount = (value, preset = "") => {

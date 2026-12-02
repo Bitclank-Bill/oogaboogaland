@@ -1004,11 +1004,11 @@
       shuffle.want(k, on, shuffleClock);
     }
     seatedUi.setShuffle(shuffleMine);
-    shuffleView.full = renderer.kind !== "canvas2d" && renderer.quality !== "low" && !calm; shuffleView.heroChair = seated ? heroChair : -1;
+    shuffleView.full = !calm; shuffleView.heroChair = seated ? heroChair : -1;
     shuffle.update(dt, shuffleView);
   };
-  // Where the shuffles are drawn and heard: drawn at the near tables at full detail (not on Canvas 2D, at low quality or
-  // under reduced motion); heard at the table the visitor sits at or looks at (the table sounds'), softer with distance
+  // Where the shuffles are drawn and heard: drawn at the near tables at every quality (Canvas 2D with its lite chips),
+  // not under reduced motion; heard at the table the visitor sits at or looks at (the table sounds'), softer with distance
   // from the eye and panned to its side.
   const shuffleView = {
     full: false, heroChair: -1,

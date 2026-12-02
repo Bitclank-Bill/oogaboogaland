@@ -995,7 +995,7 @@ fold, on standing up, and while the controls dialog, the map or the rules
 dialog is open.
 
 It builds on the room's chips and table sounds: the chips are the room's own
-chip models (`poker-chips.js` `geometry`), and each chip landing is a soft click
+chip models (`poker-chips.js` `geometry`), and each chip landing is a click
 and each squaring tap a tap through the table sounds (`poker-hud.js`
 `tableSound`, under Table sounds and the page's mute), softer with distance and
 panned to its side, at the table the visitor sits at or looks at. A chosen
@@ -1011,8 +1011,8 @@ once every 0.6 seconds on the sending page and on every receiving one, so a
 spammed button or a flapping bit changes the pose at most about twice a second
 and never stacks sounds. At most four shuffles are drawn at once (the visitor's
 own first), each from a pooled set of ten chips, and only at the near tables;
-on Canvas 2D, at low quality and under reduced motion the chips are not drawn,
-while the fist and the sound stay.
+they are drawn at every quality tier (Canvas 2D with its lighter chips), and
+only reduced motion leaves them out, while the fist and the sound stay.
 
 Still to play-test: two real accounts at a live table, one shuffling and one
 watching from a chair and from the rail; the fist's reach on a short and a tall
