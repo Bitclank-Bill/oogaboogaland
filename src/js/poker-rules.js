@@ -614,7 +614,8 @@
     const river = s.board.length === 5, bold = style.aggr * 0.08, light = style.loose * 0.06, sure = e > 0.85 ? 0.12 : 0;
     if (l.call) {
       if (raise && e > 0.72 - bold && roll < 0.65 + bold + sure) return sized(s, l, own, 0.75);
-      if (e >= price + 0.03 - light) return passive;
+      // A hand nothing beat in the rollouts calls whenever its split pays the price, whatever the style's margin.
+      if (e >= price + 0.03 - light || !beaten && raw >= price) return passive;
       // A semi-bluff raise with a draw, or a river raise with nothing from a real bluffer.
       if (raise && !river && e > 0.3 && roll < 0.1 * nerve * fewer) return sized(s, l, own, 0.6);
       if (raise && river && roll < 0.05 * Math.max(0, style.bluff) * fewer) return sized(s, l, own, 0.75);
