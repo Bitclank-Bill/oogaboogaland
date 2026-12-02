@@ -40462,7 +40462,10 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       else if (t.playing) B.advance(0.2, 1 / 30);
     }
     // The opponents' last moves were made on the table directly, so the panel shows the result at its next refresh.
-    P.action("auto", false); frame(); for (let g = 0; t.snapshot().result && el.dataset.handComplete !== "true" && g < 60; g++) frame();
+    // The panel shows the result only once the dealer has presented the hand (scene-poker.js, presented): the streets
+    // the bots played without frames are dealt out first, then the showdown's reveals, so it is waited for, as long as
+    // that takes.
+    P.action("auto", false); frame(); let presentFrames = 0; for (; t.snapshot().result && el.dataset.handComplete !== "true" && presentFrames < 600; presentFrames++) frame();
     const result = !!t.snapshot().result; if (result) look("result", true);
     const shown = t.snapshot(HERO), handLabels = shown.seats.map((p, i) => ({
       expected: p?.inHand && !p.folded ? BL.pokerRules.evaluate(p.cards.concat(shown.board)).name : "",
@@ -40522,7 +40525,34 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       }
     });
     const need = ["waiting", "deal", "preflop", "flop", "turn", "river", "notice", "result", "many", "countdown", "paused", "emote", "stopped", "reconnecting", "long"];
-    return { moved, zoomMoved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, privateLabels, handLabels, emotes, parts: Object.keys(base).length + Object.keys(chips).length };
+    return { moved, zoomMoved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, presentFrames, privateLabels, handLabels, emotes, parts: Object.keys(base).length + Object.keys(chips).length };
+  })()`;
+  // A long result, written by the panel's own formatter: every one of nine seats paid from a main pot and two side pots,
+  // each under a 32-character name. It must stay inside the dock's slot, uncovered, scroll by the device's own input
+  // to its last line, and leave the dock's rows where they were, at normal size and with its text at twice the size. Seated
+  // the visitor reads results in the seated HUD (the dock stands aside), so the dock is measured as a spectator has it.
+  const result = (mode, zoom) => `(() => {
+    const el = document.getElementById("poker"), r = el.querySelector('[data-poker="result"]'), c = el.querySelector(".poker-dock");
+    const rows = () => ['[data-poker="turn"]', '[data-poker="turn-help"]', '[data-poker="controls"]', ".poker-setup", ".poker-dock"].map(sel => { const n = el.querySelector(sel); if (!n || !n.getClientRects().length) return null; const b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); });
+    // Practice is paused while the result is read, or the other tables' play would have the panel rewrite it meanwhile.
+    const P = BL.scenes.poker.debug.poker;
+    if (${JSON.stringify(mode)} === "write") {
+      const hudRoot = document.querySelector('[data-seated="root"]');
+      window.__seatedHud = { attr: el.hasAttribute("data-seated-hud"), hidden: hudRoot.hidden }; el.removeAttribute("data-seated-hud"); hudRoot.hidden = true;
+      if (!P.session.paused) P.action("pause");
+      const before = rows(), LONG = ${JSON.stringify(POKER_LONG_NAMES)}, names = [], seats = [], awards = [];
+      for (let i = 0; i < 9; i++) { names.push((LONG[i % 3] + i).slice(-32)); seats.push({ name: names[i], cards: [] }); awards.push(1000 + i * 37); }
+      const text = BL.pokerHud.resultText({ seats, board: [], result: { revealed: false, names, awards, pots: [{ refund: false, winners: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { refund: false, winners: [3, 4, 5] }, { refund: true, winners: [8] }] } });
+      r.hidden = false; r.textContent = text; r.style.fontSize = ${zoom ? '"200%"' : '""'}; r.scrollTop = 0;
+      const b = r.getBoundingClientRect(), cb = c.getBoundingClientRect(), x = b.left + b.width / 2;
+      const covered = [b.top + 3, b.top + b.height / 2, b.bottom - 3].filter(y => { const hit = document.elementFromPoint(x, y); return !hit || !r.contains(hit); }).length;
+      const after = rows();
+      return { text: text.length, inside: b.top >= cb.top - 1 && b.bottom <= cb.bottom + 1 && b.left >= cb.left - 1 && b.right <= cb.right + 1, covered, scrolls: r.scrollHeight > r.clientHeight + 4, still: JSON.stringify(before) === JSON.stringify(after), x: Math.round(x), y: Math.round(b.top + b.height / 2), top: Math.round(b.top), bottom: Math.round(b.bottom), box: [b.top, b.bottom, cb.top, cb.bottom].map(Math.round) };
+    }
+    const end = r.scrollHeight - r.clientHeight, read = { scrolled: r.scrollTop, end, mine: r.textContent.includes(${JSON.stringify(POKER_LONG_NAMES[0].slice(-10))}) && r.getClientRects().length > 0, hidden: r.hidden, focus: el.querySelector('[data-poker="focus"]').hidden, scene: document.body.dataset.activeScene };
+    r.style.fontSize = ""; r.scrollTop = 0; if (P.session.paused) P.action("pause"); P.select(${T});
+    if (window.__seatedHud) { if (window.__seatedHud.attr) el.setAttribute("data-seated-hud", ""); document.querySelector('[data-seated="root"]').hidden = window.__seatedHud.hidden; }
+    return read;
   })()`;
   const sizes = [{ name: "a phone upright", w: 390, h: 844, mobile: true }, { name: "a phone on its side", w: 844, h: 390, mobile: true }, { name: "desktop", w: 1440, h: 900, mobile: false }, { name: "a short desktop", w: 1024, h: 700, mobile: false }, { name: "a narrow desktop", w: 721, h: 800, mobile: false }, { name: "a narrow tall desktop", w: 721, h: 900, mobile: false }];
   try {
@@ -40535,6 +40565,20 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
         !r.moved.length && !r.zoomMoved.length && !r.missing.length && r.folds >= 2 && r.shoved && /^(Next hand( in | · )|(Shuffling|Dealing) · )\d+ ?s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
       record(`rule: emote bubbles stay centered over the visitor's and opponents' portraits on ${size.name} (${size.w}×${size.h})`,
         r.emotes?.length === 4 && r.emotes.some(e => e.yours) && r.emotes.every(e => e.visible && Math.abs(e.dx) <= 1 && Math.abs(e.dy) <= 1), JSON.stringify(r.emotes));
+      for (const zoom of [false, true]) {
+        const w = await b.evaluate(result("write", zoom));
+        // The device's own scrolling over the result: a finger's drag upward on a phone, the mouse wheel on a desktop.
+        if (size.mobile) {
+          const from = { x: w.x, y: w.bottom - 3 }, to = { x: w.x, y: w.top - 40 };
+          await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+          for (let i = 1; i <= 6; i++) await b.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: w.x, y: from.y + (to.y - from.y) * i / 6 }] });
+          await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } else await b.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: w.x, y: w.y, deltaX: 0, deltaY: 400 });
+        await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,150))))");
+        const s = await b.evaluate(result("read", zoom));
+        record(`rule: a long nine-seat split result on ${size.name} (${size.w}×${size.h})${zoom ? " with its text at 200%" : ""} stays inside the dock, uncovered, scrolls by ${size.mobile ? "touch" : "wheel"}, and moves none of the dock's rows`,
+          w.inside && !w.covered && w.scrolls && w.still && s.mine && s.scrolled > 0, JSON.stringify({ w, s }));
+      }
       record(`rule: every revealed finisher has a hand type on ${size.name}, with no opponent labels before showdown or folded-hand labels`,
         r.privateLabels && r.handLabels?.filter(p => p.expected).length >= 2 && r.handLabels.every(p => p.actual === p.expected), JSON.stringify(r.handLabels));
       if (process.env.POKER_SHOTS) {
@@ -44426,7 +44470,23 @@ const pokerChecks = (BL) => {
     const split = new Array(R.SEATS).fill(null);
     for (let i = 0; i < 3; i++) split[i] = { cards: cards(hands[i]), totalBet: 25, inHand: true, folded: i === 1 };
     const paid5 = R.settle(split, cards("Ts Js Qs Ks As"), 0, 5);
-    record("poker rules: past the lowest blinds bets, raises and split pots keep to the table's step, an all in to the stack",
+    // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
+  // and a deal's end restamped the turn's clock though someone had already acted on the street.
+  {
+    // A bot holding aces, before the flop at 25/50, facing a bet of 333 (an odd stack's all in): every raise it chooses,
+    // but all in, is on the step of 5 the rules hold it to.
+    const seat = (cards, roundBet) => ({ inHand: true, folded: false, cards, stack: 9000, roundBet, totalBet: roundBet });
+    const turn = { snapshot: () => ({ turn: 1, dealer: 0, phase: "preflop", blinds: [25, 50], currentBet: 333, pot: 408, board: [],
+      seats: [seat([null, null], 333), seat([12, 25], 50), seat([null, null], 25), null, null, null, null, null, null],
+      legal: { call: 283, check: false, canRaise: true, min: 620, max: 9050, step: 5 } }) };
+    let raises = 0, offStep = 0;
+    for (let k = 0; k < 200; k++) { const d = R.botDecide(turn, "b1"); if (d?.action === "raise") { raises++; if (d.amount !== 9050 && d.amount % 5) offStep++; } }
+    const c = R.create(); c.join("a", "A", false, 0); c.join("b", "B", false, 1); c.join("c", "C", false, 2); c.start();
+    const first = c.restamp(), s0 = c.snapshot(); c.act(s0.seats[s0.turn].id, "call"); const after = c.restamp();
+    record("poker rules: a bot meeting a bet off the step raises on the step or all in; a turn's clock is restamped only before anyone acts on the street",
+      raises > 0 && offStep === 0 && first && !after, JSON.stringify({ offStep, raises, first, after }));
+  }
+  record("poker rules: past the lowest blinds bets, raises and split pots keep to the table's step, an all in to the stack",
       steps === "1,5,5,10" && snap === "55,990,40,990" && l.step === 5 && l.min % 5 === 0 && odd && stepped && allIn && paid5.awards[0] === 35 && paid5.awards[2] === 40,
       JSON.stringify({ steps, snap, l, odd, stepped, allIn, awards: paid5.awards.slice(0, 3) }));
   }

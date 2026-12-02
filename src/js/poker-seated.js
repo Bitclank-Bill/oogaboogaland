@@ -270,14 +270,16 @@
       }
       // Pots the same players share are shown as one: a folded player's blind makes a level of its own, and its odd chip
       // would otherwise split a plain split pot into a main and a side pot. Each winner's share is the sum of theirs in
-      // every pot joined, the odd chips to the first of them as the rules award them.
-      const shown = [];
+      // every pot joined, the odd chips to the first of them, the table's step at a time, as the rules award them.
+      const shown = [], unit = BL.pokerRules.unitOf(s.blinds ? s.blinds[0] : BL.pokerRules.SMALL);
       for (const pot of pots) {
         const key = pot.winners.join(",");
         let entry = shown.find(e => e.key === key);
         if (!entry) shown.push(entry = { key, amount: 0, winners: pot.winners, shares: pot.winners.map(() => 0) });
         entry.amount += pot.amount;
-        pot.winners.forEach((j, i) => { entry.shares[i] += Math.floor(pot.amount / pot.winners.length) + (i < pot.amount % pot.winners.length ? 1 : 0); });
+        const share = Math.floor(pot.amount / pot.winners.length / unit) * unit;
+        let left = pot.amount - share * pot.winners.length;
+        pot.winners.forEach((j, i) => { const odd = Math.min(unit, left); left -= odd; entry.shares[i] += share + odd; });
       }
       titleText = (shown.length > 1 ? "Side pots · " : "Split pot · ") + chips(total);
       subText = "";
@@ -353,7 +355,6 @@
       const name = b.dataset.seatedAct;
       if (name === "peek") { setPeek(!peekOn, true); return; }
       if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { emotes.hidden = false; emoteB.setAttribute("aria-expanded", "true"); } return; }
-      if (name === "auto") { act("auto", b.getAttribute("aria-pressed") !== "true"); return; }
       if (name === "stand") { b.blur(); stand(); return; }
       if (name === "tools") { showTools(true, b.dataset.seatedPane); return; }
       if (name === "tools-back") { showTools(false); return; }

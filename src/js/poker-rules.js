@@ -423,7 +423,8 @@
     // The table clock moves on to `t`; a turn past its time bank checks or folds. Returns whether the table changed.
     // The turn's clock stamped again from now: a practice table's first turn, once the dealer has the hole cards down,
     // so the first player's time starts when they can see their cards. False with no clock or no turn.
-    const restamp = () => { if (!clockOn || turn < 0 || !playing()) return false; stamp(); version++; return true; };
+    // Only before anyone has acted on the street: a turn already begun keeps the time it was given.
+    const restamp = () => { if (!clockOn || turn < 0 || !playing() || seats.some(s => s && s.inHand && s.acted)) return false; stamp(); version++; return true; };
     const tick = t => {
       if (typeof t !== "number" || !(t >= now)) throw new RangeError("Table time must be a number that never goes back");
       now = t;
@@ -578,11 +579,12 @@
     h >>>= 0;
     return { loose: (h & 0xff) / 127.5 - 1, aggr: (h >>> 8 & 0xff) / 127.5 - 1 };
   };
-  // A raise to `frac` of the pot over the call, rounded to the small blind, inside the legal range; one that would leave
+  // A raise to `frac` of the pot over the call, rounded to the small blind and the table's step, inside the legal range; one that would leave
   // less than a third of the stack behind goes all in.
   const sized = (s, l, own, frac) => {
     const unit = s.blinds ? s.blinds[0] : SMALL, to = s.currentBet + Math.round(frac * (s.pot + l.call) / unit) * unit;
-    const amount = Math.max(l.min, to);
+    // (on the table's step, as every raise must be: a bet to meet off it, from an odd all in, would leave one off it too)
+    const step = l.step || 1, amount = Math.ceil(Math.max(l.min, to) / step) * step;
     if (amount >= l.max || l.max - amount < (l.max - own.roundBet) / 3) return { action: "raise", amount: l.max };
     return { action: "raise", amount };
   };

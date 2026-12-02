@@ -31,7 +31,9 @@
   // A chair at a hosted table the visitor sat down in before the server gave it to them (`claimSeat`), as
   // `table * 9 + seat`, else -1: the seat request goes once the table's link is live (`claimSent`), and the visitor waits
   // in the chair, in their seat view, until the server's state seats them there. `unclaim`: let go after it was sent.
-  let claim = -1, claimSent = false, claimAt = 0, unclaim = false;
+  // `ghostSeat`: a seat given after its claim was let go, which the visitor never sat in: stood up from as it comes,
+  // without moving the Ooga walking the floor meanwhile.
+  let claim = -1, claimSent = false, claimAt = 0, unclaim = false, ghostSeat = false;
   // Which remote each of the room's chairs is honoured for this frame and last (poker-presence.js), and the resolver's one
   // input, made in `enter`: a table whose chairs changed hands rebuilds its figures and the panel its faces.
   let owner = null, lastOwner = null, lastBody = null, presenceInput = null;
@@ -1543,11 +1545,11 @@
       const previous = seatTable;
       seatTable = live.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
       // A seat sent for and let go before the server gave it (`unclaim`) is stood up from as it arrives.
-      if (seatTable >= 0 && previous < 0 && unclaim) { unclaim = false; try { live.action("depart"); } catch { /* the link dropped: the seat waits for the visitor */ } }
+      if (seatTable >= 0 && previous < 0 && unclaim) { unclaim = false; ghostSeat = true; pendingStand = true; try { live.action("depart"); } catch { /* the link dropped: the seat waits for the visitor */ } }
       else if (seatTable >= 0 && previous < 0) { claim = -1; claimSent = false; quitColdStorage(); selected = seatTable; pendingStand = false; sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true); }
       else if (claim >= 0) sendClaim(live);
       if (live.departing && seatTable >= 0 && !pendingStand) { pendingStand = true; placeInAisle(); setView(false); }
-      if (previous >= 0 && seatTable < 0) { pendingStand = false; placeInAisle(); if (panel.focused) setView(false); }
+      if (previous >= 0 && seatTable < 0) { pendingStand = false; if (ghostSeat) ghostSeat = false; else { placeInAisle(); if (panel.focused) setView(false); } }
       // The visitor sat down first at a hosted table: its rules are theirs to set, once as they become its host.
       const host = !!live.host && seatTable >= 0 && !!live.setup;
       if (host && !hosting) panel.openRules(live.setup, true);
@@ -1658,6 +1660,8 @@
         if (name === "exit") { leaveFloor(); return; }
         if (name === "verify" || name === "export" || name === "verify-file") { session.live.action(name === "verify-file" ? "verify" : name, name === "verify-file" ? value : null); return; }
         const nickname = document.querySelector('[data-poker="nickname"]').value.trim() || "Ooga";
+        // A seat asked for afresh is meant: an earlier claim let go no longer stands it up.
+        if (name === "seat" || name === "join" || name === "quick") unclaim = false;
         session.live.action(name, name === "seat" ? { name: nickname, seat: value, style: panel.chipStyle, plan: seatPlan() } : name === "join" ? { name: nickname, style: panel.chipStyle, plan: seatPlan() } : value, expectedVersion); return;
       }
       if (name === "fold" || name === "call" || name === "raise") {
@@ -2003,7 +2007,8 @@
       presets[name] = { yaw: Math.PI, pitch: 1.48, dist: 7.1 * BL.pokerModels.TABLE_K, target: { x: table.x, y: BL.pokerModels.FELT_Y + 0.03, z: table.z } };
       VIEW_NAMES[name] = `Table ${i + 1}`;
     }
-    visit++; if (btnSeat) btnSeat.fill(-1); seated = false; salon = -1; liftRide=null; atClub=false; promenade=false; tubeRise=0; tubeFx=false;
+    visit++; if (btnSeat) btnSeat.fill(-1); if (btnSlide) for (let k = 6; k < btnSlide.length; k += 7) btnSlide[k] = 1;
+    claim = -1; claimSent = false; unclaim = false; ghostSeat = false; seated = false; salon = -1; liftRide=null; atClub=false; promenade=false; tubeRise=0; tubeFx=false;
     tableView = false;
     if (!snapshots) {
       TABLE_N = BL.pokerRules.TABLES; CHAIRS = TABLE_N * BL.pokerRules.SEATS; snapshots = new Array(TABLE_N);
@@ -2661,9 +2666,10 @@
       for (let i = 0; i < TABLE_N; i++) {
         const t = session.tables[i];
         // The first turn's clock of each street starts once the dealer has its cards down (the hole cards, the flop, the
-        // turn, the river), not as they are dealt: restamped when the deal ends with nobody yet acted on the street.
+        // turn, the river), not as they are dealt: restamped when the deal ends with nobody yet acted on the street (the rules'
+        // `restamp` refuses once anyone has).
         const dealing = room.tables[i].deal.stage === 2, s = snapshots[i];
-        if (holeDealing[i] && !dealing && s && s.turn >= 0 && !s.seats.some(p => p && p.acted) && t.restamp()) { syncTable(i); moved = true; }
+        if (holeDealing[i] && !dealing && s && s.turn >= 0 && t.restamp()) { syncTable(i); moved = true; }
         holeDealing[i] = dealing ? 1 : 0;
         try { if (t.tick(clockNow)) { syncTable(i); moved = true; } } catch (error) { session.autoDeal[i] = false; panel.notice(error.message); }
         if (botThink(i, clockNow)) moved = true;
