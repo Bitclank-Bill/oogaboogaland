@@ -69,11 +69,18 @@ const traced = await b.evaluate(`(() => {
     // Each piece's corners on the row edges: its first and last rows' ends carried out half a row, and on a further
     // OVERLAP rows into the piece under it, so pieces cut from one shape overlap rather than leave a hairline between
     // them (one colour over itself costs the card no print layer).
-    const OVERLAP = 0.75;
+    const OVERLAP = 2;
     return out.map(p => {
       const n = p.y1 - p.y0, sl = n ? (p.l - p.l0) / n : 0, sr = n ? (p.r - p.r0) / n : 0;
-      const under = (rows[p.y1 + 1] || []).some(r => r[0] < p.r && r[1] > p.l), down = 0.5 + (under ? OVERLAP : 0);
-      return [p.y0, p.y1 + 0.5 + down, p.l0 - sl / 2, p.r0 - sr / 2, p.l + sl * down, p.r + sr * down];
+      // Carried on down into the ink under it, as far as OVERLAP rows, its ends held inside each of those rows' run
+      // (so it never shows past the shape's edge where the shape turns there).
+      let down = 0.5, lo = -Infinity, hi = Infinity;
+      for (let k = 1; k <= OVERLAP; k++) {
+        const r = (rows[p.y1 + k] || []).find(r => r[0] < p.r && r[1] > p.l);
+        if (!r) break;
+        lo = Math.max(lo, r[0]); hi = Math.min(hi, r[1]); down = k + 0.5;
+      }
+      return [p.y0, p.y1 + 0.5 + down, p.l0 - sl / 2, p.r0 - sr / 2, Math.max(p.l + sl * down, Math.min(lo, p.l)), Math.min(p.r + sr * down, Math.max(hi, p.r))];
     });
   };
   const result = { ranks: {}, suits: {} };
