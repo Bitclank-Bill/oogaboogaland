@@ -603,7 +603,10 @@
       if (l.check || score >= need || price < 0.12 + style.loose * 0.06 && score >= need - 3) return passive;
       return fold;
     }
-    const e = equity(own.cards, s.board, live);
+    // A bettor holds better than random cards, more so the bigger the bet: equity against random hands comes down by up
+    // to a quarter for a pot-sized bet, less for a loose bot (it calls anyway) and more for a tight one.
+    const facing = l.call ? Math.min(1, l.call / Math.max(1, s.pot - l.call)) : 0;
+    const e = equity(own.cards, s.board, live) - facing * 0.25 * (1 - style.loose * 0.5);
     const river = s.board.length === 5, bold = style.aggr * 0.08, light = style.loose * 0.06, sure = e > 0.85 ? 0.12 : 0;
     if (l.call) {
       if (raise && e > 0.72 - bold && roll < 0.65 + bold + sure) return sized(s, l, own, 0.75);
