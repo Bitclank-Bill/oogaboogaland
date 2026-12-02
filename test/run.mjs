@@ -47975,7 +47975,7 @@ const pokerAudioChecks = (BL) => {
 // The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
 const pokerFoleyChecks = async () => {
   const source = readFileSync(join(root, "src/js/poker-foley.js"), "utf8");
-  const keys = ["riffle", "card", "chip", "bet", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "room"];
+  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "room"];
   const fresh = (room = false, hold = false, fetcher = null) => {
     const nodes = [], sources = [], pending = [], decoded = [];
     let loads = 0;
@@ -47996,8 +47996,10 @@ const pokerFoleyChecks = async () => {
   const run = fresh(), p = run.player;
   const early = p.play("card"), a = p.prepare(), b = p.prepare();
   await a;
-  const ready = a === b && run.loads === 1 && run.decoded.length === 13 && run.sources.length === 0;
+  const ready = a === b && run.loads === 1 && run.decoded.length === 16 && run.sources.length === 0;
   for (let i = 0; i < 8; i++) p.play("chip");
+  // A chip's two takes alternate: no two landings in a row are the same recording.
+  const alternates = run.sources[0].buffer !== run.sources[1].buffer && run.sources[0].buffer === run.sources[2].buffer;
   const full = !p.play("card"), original = run.sources.slice();
   const turn = p.play("turn", true), turnSource = run.sources.at(-1), allin = p.play("allin");
   p.play("bank", true);
@@ -48012,9 +48014,9 @@ const pokerFoleyChecks = async () => {
   const nextTurn = p.play("turn", true);
   original[0].onended(); const reused = p.play("card");
   p.dispose();
-  record("poker foley: loads once without replaying missed cues, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
-    !early && ready && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
-    JSON.stringify({ early, ready, full, reserved, bellKept, bellPriority, bellStopped, nextTurn, reused, nodes: run.nodes.length }));
+  record("poker foley: loads once without replaying missed cues, alternates a sound's takes, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
+    !early && ready && alternates && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
+    JSON.stringify({ early, ready, alternates, full, reserved, bellKept, bellPriority, bellStopped, nextTurn, reused, nodes: run.nodes.length }));
   const room = fresh(true);
   await room.player.prepare();
   room.player.play("room");
@@ -48045,8 +48047,8 @@ const pokerFoleyChecks = async () => {
   const finishing = retry.player.prepare();
   downloads.get("card")();
   for (let i = 0; i < 12; i++) await Promise.resolve();
-  const bounded = requests.size === 13 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
-    && retry.decoded.length === 13 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 13;
+  const bounded = requests.size === 16 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
+    && retry.decoded.length === 16 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 16;
   for (const resolve of retry.pending) resolve({});
   const recovered = await finishing;
   const playable = retry.player.play("card");
