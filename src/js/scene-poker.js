@@ -2739,7 +2739,7 @@
       if (landed !== soundChips) { panel.tableSound("chip", landed - soundChips); soundChips = landed; }
     } else soundTable = -1;
     // Auto refill: out of chips once the hand's result shows (or between hands), the seat refills, once a hand.
-    if (panel.autoRefill && seatTable >= 0 && seatTable === selected && !pendingStand && !session.paused && !(session.live && session.live.busy)) {
+    if (panel.autoRefill && seatTable >= 0 && seatTable === selected && !pendingStand && !session.paused && !(session.live && (session.live.busy || session.live.connection !== "live"))) {
       const s = presented(seatTable), me = s && s.seats.find(p => p?.id === HERO);
       if (me && me.stack === 0 && (s.result || s.phase === "waiting") && refilledFor !== s.hand) {
         refilledFor = s.hand;

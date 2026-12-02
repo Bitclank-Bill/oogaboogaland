@@ -304,7 +304,7 @@
       band.frequency.setValueAtTime(hz, at); if (to !== hz) band.frequency.exponentialRampToValueAtTime(to, at + dur);
       gain.gain.setValueAtTime(0.0001, at); gain.gain.exponentialRampToValueAtTime(level, at + Math.min(0.004, dur / 4)); gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
       src.connect(band); band.connect(gain); gain.connect(soundChannel.node(audio));
-      src.start(at, Math.random() * 0.9, dur + 0.01);
+      src.start(at, Math.random() * Math.max(0, src.buffer.duration - dur - 0.02), dur + 0.01);
       src.onended = () => { src.disconnect(); band.disconnect(); gain.disconnect(); };
       return gain;
     };
