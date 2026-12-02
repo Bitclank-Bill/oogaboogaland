@@ -12552,7 +12552,9 @@ body[data-raid-mirror] #overlay {
 .poker-players[data-closed] .poker-players-head i { transform: rotate(-45deg); }
 .poker-players[data-closed] .poker-players-list { display: none; }
 .poker-players-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; max-height: max(46px, min(var(--poker-rail-h, 450px), calc(100dvh - 272px - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); overflow-y: auto; overscroll-behavior: contain; }
-.poker-players-row { min-height: 45px; box-sizing: border-box; display: grid; grid-template-columns: calc(22px * var(--lk)) calc(32px * var(--lk)) minmax(0, 1fr) auto calc(54px * var(--lk)); align-items: center; gap: 5px; padding: 3px 5px; border-radius: 7px; border: 1px solid transparent; background: #ffffff0a; }
+/* A row is never shorter than its cards (5:7, `28px * --rk` wide) with its padding and border, even when the list is short
+   of room: it scrolls instead of squeezing the rows. */
+.poker-players-row { min-height: max(45px, calc(28px * var(--rk) * 7 / 5 + 8px)); box-sizing: border-box; display: grid; grid-template-columns: calc(22px * var(--lk)) calc(32px * var(--lk)) minmax(0, 1fr) auto calc(54px * var(--lk)); align-items: center; gap: 5px; padding: 3px 5px; border-radius: 7px; border: 1px solid transparent; background: #ffffff0a; }
 .poker-players-row[hidden] { display: none; }
 .poker-players-pos { justify-self: center; min-width: calc(20px * var(--lk)); padding: 1px 2px; border-radius: 9px; font-size: calc(9px * var(--lk)); font-weight: 800; text-align: center; color: var(--pk-muted); }
 .poker-players-pos[data-kind="D"] { color: #2a2418; background: #ece3c7; }
@@ -12594,10 +12596,11 @@ body[data-raid-mirror] #overlay {
 .poker-seated-plan p { min-height: 1.3em; font-size: 10px; line-height: 1.3; color: var(--pk-text); overflow-wrap: anywhere; }
 .poker-seated-plan div { min-height: 40px; }
 .poker-seated-plan div { display: flex; flex-wrap: wrap; gap: 6px; }
-/* Every button at the panel's foot (I'm back, Sit out, the refill) spans its whole width; only Post and Wait share a row. */
+/* Every button at the panel's foot (the refill) spans its whole width but those sharing a row: Post and Wait, and Sit out
+   or I'm back with Stand up. */
 .poker-seated-plan div > button { flex: 1 1 100%; }
-/* Sit out next hand and Stand up share the row, half each. */
-.poker-seated-plan :is([data-seated-act="sitout"], [data-seated-act="stand"]) { flex: 1 1 0; min-width: 0; }
+/* Sit out next hand (or, sitting out, I'm back in its place) and Stand up share the row, half each. */
+.poker-seated-plan :is([data-seated-act="sitout"], [data-seated-act="back"], [data-seated-act="stand"]) { flex: 1 1 0; min-width: 0; }
 #poker .poker-seated-plan [data-seated-act="stand"] { color: #ffb4a6; background: transparent; border-color: #e5533d99; }
 #poker .poker-seated-plan [data-seated-act="stand"]:not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
 .poker-seated-plan :is([data-seated-act="post"], [data-seated-act="wait"]) { flex: 1 1 0; min-width: 0; }

@@ -125,7 +125,9 @@
     const plan = by("plan"), planNote = by("plan-note"), postB = find('[data-seated-act="post"]'), waitB = find('[data-seated-act="wait"]'), backB = find('[data-seated-act="back"]'), refillB = find('[data-seated-act="refill"]');
     // Sit out lives in the seat's row at the panel's foot (moved there once for the page life, out of the side tab's options).
     // and Stand up to its right, sharing the row (alone, it takes the row).
-    { const row = plan.querySelector("div"), standB = find('[data-seated-act="stand"]'); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); if (sitB && standB && sitB.nextElementSibling !== standB) sitB.after(standB); }
+    { const row = plan.querySelector("div"), standB = find('[data-seated-act="stand"]'); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); if (sitB && standB && sitB.nextElementSibling !== standB) sitB.after(standB);
+      // I'm back stands where Sit out does (one or the other shows), not on a line of its own under the row.
+      if (sitB && backB && backB.previousElementSibling !== sitB) sitB.after(backB); }
     // The visitor's turn with its clock, their numbers and the seat's buttons stand at the top of the betting panel,
     // over its emotes, moved there once for the page life; the panel at the bottom left keeps the players and the board.
     let mineEl = actions.querySelector(".poker-seated-mine");
@@ -770,16 +772,20 @@
         releaseAt = state === "sittingOut" && opts.sitWish !== 2 && opts.releaseAt > 0 && opts.now ? opts.releaseAt : 0; releaseNow = opts.now; releaseShown = -1;
         write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
         postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
-        backB.setAttribute("aria-pressed", String(opts.sitWish === 2));
-        write(backB, "backB", owed ? "I’m back · post " + owed : "I’m back");
+        // Pressed mid-hand at a live table, I'm back is a wish for the next deal; pressed again it is taken back, so it says so.
+        backB.setAttribute("aria-pressed", "false");
+        write(backB, "backB", opts.sitWish === 2 ? "Cancel · sit out" : owed ? "I’m back · post " + owed : "I’m back");
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
         if (broke) write(refillB, "refill", me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }
       // In a hand, Sit out next hand: pressed, it stays lit until the deal it sits the visitor out of (pressed again, it
       // is dropped).
-      sitB.setAttribute("aria-pressed", String(!!me && (!!me.sitNext || opts.sitWish === 1))); sitB.hidden = !me || planning || broke || state === "sittingOut";
-      write(sitB, "sitB", "Sit out");
+      // Back at a practice table while a hand it is not in plays on, still owing missed blinds: Sit out takes it back
+      // (the rules' `sitOut`, at once, the blinds still owed) until the next deal posts them.
+      const unback = !!me && !opts.live && state === "postBB" && !!me.owe && !me.inHand && s.phase !== "waiting" && !s.result;
+      sitB.setAttribute("aria-pressed", String(!!me && (!!me.sitNext || opts.sitWish === 1))); sitB.hidden = !me || planning && !unback || broke || state === "sittingOut";
+      write(sitB, "sitB", unback ? "Cancel · sit out" : "Sit out");
       if (botsEl) {
         botsEl.hidden = !!opts.live;
         const b = BL.pokerCarry.botCounter(s.seats, s.phase !== "waiting" && s.phase !== "showdown");
