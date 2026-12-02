@@ -512,7 +512,8 @@
       write(call, "call", mine && l.call ? chips(Math.min(l.call, me.stack)) : "—");
       // Who took the pot is the winner card's to say, not a line here.
       write(result, "result", "");
-      if (s.result) resultLines(s, seat); else { titleText = subText = ""; showCards(null, null, null); }
+      // (no result yet: the card only shows before a first hand to deal it, so it says the table is ready)
+      if (s.result) resultLines(s, seat); else { titleText = "Ready to deal"; subText = ""; showCards(null, null, null); }
       betweenIn = -2;
       showHand(s);
       // Still to act in a hand under way but not on turn, the choices stay up as the move to make in turn: Check/Fold

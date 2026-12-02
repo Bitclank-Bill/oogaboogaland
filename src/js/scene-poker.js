@@ -1231,7 +1231,12 @@
       // What the dealer is at, with its seconds: shuffling between hands (in the result card), dealing the hole cards (over
       // the visitor's own numbers).
       const dl = room.tables[seatTable].deal, stage = dl.stage, left = stage ? Math.ceil(dl.stageLeft()) : -1;
-      seatedUi.between(!!s && !!s.result && !dl.beforeResult, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1, !session.live && !session.autoDeal[seatTable] && !session.paused, stage === 1 ? left : -1);
+      // (and before a practice table's first hand, with Auto deal off and two players funded, its Deal button: nothing
+      // else deals it, in either view)
+      let funded = 0;
+      if (s && !s.result && s.phase === "waiting") for (let j = 0; j < s.seats.length; j++) { const p = s.seats[j]; if (p && p.stack > 0 && p.state !== "sittingOut") funded++; }
+      const firstDeal = funded >= 2 && !session.live && !session.autoDeal[seatTable] && !session.paused;
+      seatedUi.between(!!s && !!s.result && !dl.beforeResult || firstDeal, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1, !session.live && !session.autoDeal[seatTable] && !session.paused, stage === 1 ? left : -1);
       // With nobody's clock running and the dealer at rest, the next deal's countdown takes the clock's place (a practice
       // table that deals itself), so a timer always shows.
       const nextIn = !session.live && session.autoDeal[seatTable] && !session.paused && s && (s.result || s.phase === "waiting") ? Math.max(0, nextHand[seatTable]) : -1;

@@ -40082,22 +40082,29 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   })()`);
   record("poker seated: a table that has not dealt yet waits for players and then deals to a visitor seated in 3D", dealt.view !== "2d" && dealt.shown && dealt.alone.hand === 0 && dealt.alone.auto && dealt.hand >= 1, JSON.stringify(dealt));
   // Regression: in the Table view (which shows the same seated HUD, with no Deal button before a first result, and the
-  // panel's own dock aside) a practice table that had not dealt yet never dealt.
+  // panel's own dock aside) a practice table that had not dealt yet never dealt: neither by itself, nor with Auto deal
+  // off, where the between card's Deal button now offers its first hand.
   const dealt2d = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, was = P.selected, I = 7, n = BL.pokerRules.create();
     P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
     const saved = localStorage.getItem("ooga-poker-seat-view"); localStorage.setItem("ooga-poker-seat-view", "2d");
     try {
       P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
       const view = P.seated.view, table = document.body.hasAttribute("data-poker-seated-table");
-      n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(10, 0.2);
-      return { was, view, table, hand: n.snapshot().hand };
+      P.session.autoDeal[I] = false; n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(3, 0.2);
+      const deal = document.querySelector('[data-seated-act="start"]'), offered = n.snapshot().hand === 0 && !deal.hidden && !deal.closest('[hidden]');
+      deal.click(); B.advance(1, 0.2); const byHand = n.snapshot().hand;
+      for (let g = 0; g < 400 && n.playing; g++) B.advance(0.5, 0.25);
+      const m = BL.pokerRules.create(); m.join("w3", "Bot 3", true); m.join("w4", "Bot 4", true);
+      P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
+      P.session.tables[5] = m; P.session.autoDeal[5] = true; P.select(5); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(10, 0.2);
+      return { was, view, table, offered, byHand, hand: m.snapshot().hand };
     } finally {
       if (saved === null) localStorage.removeItem("ooga-poker-seat-view"); else localStorage.setItem("ooga-poker-seat-view", saved);
-      P.session.autoDeal[I] = false; for (let g = 0; g < 400 && n.playing; g++) B.advance(0.5, 0.25);
+      for (const k of [I, 5]) { const t = P.session.tables[k]; P.session.autoDeal[k] = false; for (let g = 0; g < 400 && t.playing; g++) B.advance(0.5, 0.25); }
       P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30); P.select(was); P.action("join"); B.advance(1 / 30, 1 / 30);
     }
   })()`);
-  record("poker seated: a table that has not dealt yet deals to a visitor seated in the Table view", dealt2d.view === "2d" && dealt2d.table && dealt2d.hand >= 1, JSON.stringify(dealt2d));
+  record("poker seated: a table that has not dealt yet deals to a visitor seated in the Table view, by itself or, with Auto deal off, from the Deal button", dealt2d.view === "2d" && dealt2d.table && dealt2d.offered && dealt2d.byHand >= 1 && dealt2d.hand >= 1, JSON.stringify(dealt2d));
   // Regression: signing out while seated at a live table left the page holding the dead live session and its seat,
   // whose Leave table then went nowhere. Now the game goes on at a practice table built from it: the same chair with the
   // same chips (racked ones still racked), the other live player and the bot computer opponents with theirs, none cashed
