@@ -192,9 +192,13 @@
     let boardSlotKey = "-";
     if (ownPanel) ownPanel.appendChild(boardBox);
     const railCard = (slot, c) => {
-      slot.replaceChildren();
+      slot.replaceChildren(); delete slot.dataset.rank; delete slot.dataset.suit; delete slot.dataset.red;
       if (c === undefined) { slot.dataset.empty = ""; slot.removeAttribute("aria-label"); return; }
       delete slot.dataset.empty; slot.setAttribute("role", "img"); slot.setAttribute("aria-label", c === null ? "Card face down" : BL.pokerCards.label(c)); slot.appendChild(BL.pokerCards.svg(c));
+      // A face in the rail is its rank over its suit, centred and large (the stylesheet hides the drawn face for it).
+      if (c === null) return;
+      const face = BL.pokerRules.cardName(c);
+      slot.dataset.rank = face[0] === "T" ? "10" : face[0]; slot.dataset.suit = face.slice(1); slot.dataset.red = String(c >= 13 && c < 39);
     };
     const rail = (s, seat) => {
       const R = BL.pokerRules, board = s.board, full = board.length === 5 && board.every(Number.isInteger);
@@ -419,7 +423,15 @@
     let hoverX = -1, hoverY = -1, boardKey = 0;
     // The turn marker's countdown, from the scene each frame: where the marker stands and the seconds left (-1 none),
     // and whether those seconds are the time bank's.
-    const mark = { on: false, x: 0, y: 0, z: 0, seconds: -1, bank: false };
+    const mark = { on: false, x: 0, y: 0, z: 0, seconds: -1, bank: false, fraction: 1 };
+    // The turn timer on the gold betting line in first person: a disc lying on the felt, centred on the line
+    // (`ZONES.line`) in front of the acting seat, its ring draining in the clock's colours with the seconds in it.
+    // It glides round the line in the order of play to whoever's turn comes next (`lineAt`, the line's angle; `lineGoal`
+    // the acting seat's), and comes up where it is after a pause of LINE_REST seconds or more.
+    const LINE_DISC = 0.1, LINE_SEGS = 32, LINE_EASE = 6, LINE_REST = 2;
+    const lineTheta = new Float32Array(9), lineX = new Float32Array(LINE_SEGS), lineY = new Float32Array(LINE_SEGS);
+    const lineCalm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let lineAt = 0, lineSeen = -1e9, lineLast = 0, lineDir = 1, lineFonts = null;
     // The visitor's own cards on screen, for a press that peeks: the four corners of the pair lying on the felt, in CSS
     // pixels (x0, y0 … x3, y3, in order round it), and whether they are on screen (`on`).
     const cardsAt = { quad: new Float32Array(8), on: false };
@@ -604,6 +616,11 @@
       if (nameFont) return;
       const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
       nameFont = `bold 11px ${mono}`; infoFont = `10px ${mono}`; markFont = `bold 26px ${mono}`;
+      lineFonts = Array.from({ length: 41 }, (_, i) => `800 ${Math.max(9, i)}px ${mono}`);
+      const seats = BL.pokerModels.SEATS;
+      for (let j = 0; j < 9; j++) lineTheta[j] = Math.atan2(seats[j].edgeZ / BL.pokerModels.EDGE_B, seats[j].edgeX / BL.pokerModels.EDGE_A);
+      let d = lineTheta[1] - lineTheta[0];
+      d = Math.atan2(Math.sin(d), Math.cos(d)); lineDir = d >= 0 ? 1 : -1;
       measure = document.createElement("canvas").getContext("2d");
     };
     // A change at the table: `s` is its snapshot as the visitor may see it, `seat` their own seat (-1 watching),
@@ -675,18 +692,25 @@
       broke = !!me && me.stack === 0 && (!!s.result || s.phase === "waiting");
       // The seat's row stays at the panel's foot while seated, its note's line kept even when empty, so nothing over it
       // moves: Sit out while playing, I'm back while sitting out, Post or Wait for the big blind as the seat joins, and
-      // the refill when out of chips (a live table has no sitting out, and its row stands empty while playing).
-      plan.hidden = !me;
+      // the refill when out of chips.
+      plan.hidden = !me; releaseAt = 0;
       if (me) {
-        write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : state === "sittingOut" ? "Sitting out" : state === "waiting" ? "Joining after this hand" : state === "postBB" ? "Posting BB next hand" : planning ? "Waiting for the BB" : "");
-        postB.hidden = waitB.hidden = !planning || broke; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
+        // Sitting out: the blinds it has missed (the rules' `owe`, posted on coming back) and, at a live table, the wish
+        // for the next deal and the time left before the seat is let go (`releaseAt`, counted down in `frame`).
+        const owe = me.owe || 0, owed = owe === 3 ? "BB + SB" : owe & 2 ? "BB" : owe ? "SB" : "";
+        outNote = state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
+        releaseAt = state === "sittingOut" && opts.sitWish !== 2 && opts.releaseAt > 0 && opts.now ? opts.releaseAt : 0; releaseNow = opts.now; releaseShown = -1;
+        write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
+        postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
+        backB.setAttribute("aria-pressed", String(opts.sitWish === 2));
+        write(backB, "backB", owed ? "I’m back · post " + owed : "I’m back");
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
         if (broke) write(refillB, "refill", me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }
       // In a hand, Sit out next hand: pressed, it stays lit until the deal it sits the visitor out of (pressed again, it
       // is dropped).
-      sitB.setAttribute("aria-pressed", String(!!me && !!me.sitNext)); sitB.hidden = !!opts.live || !me || planning || broke || state === "sittingOut";
+      sitB.setAttribute("aria-pressed", String(!!me && (!!me.sitNext || opts.sitWish === 1))); sitB.hidden = !me || planning || broke || state === "sittingOut";
       write(sitB, "sitB", "Sit out");
       if (botsEl) {
         botsEl.hidden = !!opts.live;
@@ -718,6 +742,9 @@
     // yellow to red on the visitor's own turn and violet on another seat's, its seconds pulsing red on their own turn's
     // last five; written only when its step, stage or number changes.
     let clockStep = -2, clockStage = "", clockShown = -2;
+    // A live seat sitting out: when the host lets it go (s on the server's clock, `releaseNow`), its note counted down
+    // each second in `frame`.
+    let releaseAt = 0, releaseNow = null, releaseShown = -1, outNote = "";
     // The acting seat's clock in the rail too: a thin ring draining round their face with the seconds over it, in the
     // bar's colours (the visitor's own turn included), written only when its step, stage or number changes.
     let ringAt = -1, ringStep = -2, ringStage = "", ringShown = -2;
@@ -747,8 +774,12 @@
     };
     const frame = (on, x, y, z, seconds, bank, quad, held, landed, fraction = 1) => {
       if (snap && (landed & ~landedBits) && snap.hand === landedHand) { landedBits |= landed; showHand(snap); }
-      mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank;
+      mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank; mark.fraction = fraction;
       showClock(on ? seconds : -1, bank, fraction);
+      if (releaseAt > 0 && !broke) {
+        const left = Math.max(0, Math.ceil(releaseAt - releaseNow()));
+        if (left !== releaseShown) { releaseShown = left; write(planNote, "plan", outNote + " · seat kept " + ((left / 60) | 0) + ":" + String(left % 60).padStart(2, "0")); }
+      }
       cardsAt.on = !!quad; if (quad) cardsAt.quad.set(quad);
       if (holding !== !!held) { holding = !!held; peekB.disabled = !holding; if (!holding && peekOn) setPeek(false); }
     };
@@ -762,6 +793,7 @@
       if (!mark.on && !(labelsWanted && shown)) return;
       labelFonts();
       c.save();
+      if (shown && mark.on && mark.seconds >= 0 && snap && snap.turn >= 0 && tableAt >= 0) drawLine(c, project);
       c.textAlign = "left"; c.textBaseline = "alphabetic"; c.lineJoin = "round";
       if (labelsWanted && shown && tableAt >= 0) {
         const T = BL.pokerModels.TABLES[tableAt], seats = BL.pokerModels.SEATS;
@@ -787,6 +819,57 @@
         }
       }
       c.restore();
+    };
+    // The gold line's timer (see `lineAt`), drawn under the labels: the disc's edge projected point by point, so it lies
+    // flat on the felt in perspective, the drain starting from the side toward the table's middle.
+    const drawLine = (c, project) => {
+      const now = performance.now() / 1000, dt = Math.min(0.1, Math.max(0, now - lineLast)), goal = lineTheta[snap.turn];
+      lineLast = now;
+      if (now - lineSeen > LINE_REST) lineAt = goal;
+      else {
+        let d = (goal - lineAt) * lineDir;
+        d -= Math.floor(d / (2 * Math.PI)) * 2 * Math.PI;
+        if (d > 1e-4) lineAt += lineDir * d * (lineCalm.matches ? 1 : 1 - Math.exp(-LINE_EASE * dt));
+      }
+      lineSeen = now;
+      const M = BL.pokerModels, T = M.TABLES[tableAt], L = M.ZONES.line, y = M.FELT_Y + 0.006;
+      const cx = T.x + L.a * Math.cos(lineAt), cz = T.z + L.b * Math.sin(lineAt);
+      // The ring starts on the side facing the table's middle and drains clockwise as seen from above.
+      const start = Math.atan2(-Math.sin(lineAt) * L.a, -Math.cos(lineAt) * L.b);
+      for (let k = 0; k < LINE_SEGS; k++) {
+        const a = start + k * 2 * Math.PI / LINE_SEGS, at = project(cx + LINE_DISC * Math.cos(a), y, cz + LINE_DISC * Math.sin(a));
+        if (!at) return;
+        lineX[k] = at.x; lineY[k] = at.y;
+      }
+      const centre = project(cx, y, cz);
+      if (!centre) return;
+      let rx = 0, low = 0;
+      for (let k = 0; k < LINE_SEGS; k++) { rx = Math.max(rx, Math.abs(lineX[k] - centre.x)); low = Math.max(low, lineY[k]); }
+      if (rx < 4) return;
+      // The line in front of the visitor's own chair lies under the view's foot: the disc is lifted just on screen there.
+      const lift = Math.min(0, (c.canvas.clientHeight || innerHeight) - 10 - low - rx * 0.4), mx = centre.x, my = centre.y + lift;
+      if (lift) for (let k = 0; k < LINE_SEGS; k++) lineY[k] += lift;
+      const mine = own >= 0 && snap.turn === own, f = Math.max(0, Math.min(1, mark.fraction));
+      const colour = mark.bank ? "#8cdcf9" : !mine ? "#b48cff" : f > 0.5 ? "#4fd08f" : f > 0.25 ? "#f2c14e" : "#ff6a4a";
+      const width = Math.max(2, Math.min(6, rx * 0.16));
+      c.lineJoin = "round"; c.lineCap = "round";
+      c.beginPath();
+      for (let k = 0; k < LINE_SEGS; k++) k ? c.lineTo(lineX[k], lineY[k]) : c.moveTo(lineX[k], lineY[k]);
+      c.closePath();
+      c.fillStyle = "rgba(10,22,17,0.82)"; c.fill();
+      c.lineWidth = width; c.strokeStyle = "rgba(255,255,255,0.14)"; c.stroke();
+      const n = Math.round(f * LINE_SEGS);
+      if (n > 0) {
+        c.beginPath(); c.moveTo(lineX[0], lineY[0]);
+        for (let k = 1; k <= n; k++) c.lineTo(lineX[k % LINE_SEGS], lineY[k % LINE_SEGS]);
+        if (n >= LINE_SEGS) c.closePath();
+        c.strokeStyle = colour; c.stroke();
+      }
+      const px = Math.max(9, Math.min(40, Math.round(rx * 0.95)));
+      c.font = lineFonts[px]; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillStyle = mark.bank ? "#8cdcf9" : !mine ? "#cdb6ff" : mark.seconds <= 5 ? "#ff8a6a" : "#f4dda2";
+      c.fillText(DIGITS[Math.min(99, mark.seconds)], mx, my + 1);
+      c.textBaseline = "alphabetic";
     };
     // Keys while seated in 3D; looking round (the arrows) is the scene's and never acts. Answers whether it took the key.
     const key = e => {

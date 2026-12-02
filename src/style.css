@@ -12511,6 +12511,12 @@ body[data-raid-mirror] #overlay {
 .poker-players-five { display: grid; grid-template-columns: repeat(5, minmax(0, 52px)); gap: 6px; padding: 0 5px; }
 .poker-seated-own .poker-players-five .poker-seated-card { width: 100%; }
 .poker-players-five .poker-seated-card[data-empty] { box-sizing: border-box; border: 2px dashed #ffffff40; border-radius: 8%; background: #0000004d; }
+/* The rail's and its board's faces: the rank over the suit, centred and as large as the card allows, on the card's paper. */
+:is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank] { container-type: inline-size; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; border-radius: 9%; background: linear-gradient(120deg, #fffdf4, #e5e3d7); color: #222a2b; overflow: hidden; }
+:is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank] svg { display: none; }
+:is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank]::before { content: attr(data-rank); font: 800 56cqw/0.95 Georgia, serif; letter-spacing: -0.06em; }
+:is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-rank]::after { content: attr(data-suit); font: 52cqw/0.95 Georgia, serif; }
+:is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-red="true"] { color: #a32c40; }
 /* The visitor's own block at the top of the betting panel: whose turn it is over the clock, the numbers, then the seat's
    buttons, in the same rhythm, with a rule under it before the emotes. */
 .poker-seated-mine { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--pk-line); }

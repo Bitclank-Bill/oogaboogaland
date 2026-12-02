@@ -1078,7 +1078,8 @@
     const own = s.seats.findIndex(p => p?.id === HERO), me = s.seats[own];
     seatedUi.update(s, own, selected, { autoDeal: session.autoDeal[selected], live: !!session.live, labels: true, held: !!session.paused || pendingStand,
       pre: preAction && seatTable === selected ? preAction.kind : "", preAmount: preAction ? preAction.amount : 0,
-      claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect" });
+      claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect",
+      sitWish: session.live?.serverDeals ? session.live.sitWish : 0, releaseAt: session.live?.serverDeals ? session.live.releaseAt : 0, now: session.live?.serverDeals ? session.live.now : null });
   };
   // Escape with nothing else to let go of asks first, as the table's own leave dialog does: Stay (focused) or Leave.
   // Stay, Escape or a press outside keeps the visitor here; the HUD's Leave and the arrival mirror stay direct, and
@@ -1333,7 +1334,10 @@
     for (let i = 0; i < TABLE_N; i++) {
       const s = presented(i), view = room.tables[i], markers = view.allIns;
       for (let j = 0; j < 9; j++) {
-        const p = s && s.seats[j], k = i * 9 + j, n = markers[j];
+        // A seat that owes a missed blind (the rules' `owe`) has the MISSED BLIND button lying where the button would.
+        const p = s && s.seats[j], k = i * 9 + j, n = markers[j], miss = view.missed[j], owes = !!p && !!p.owe && !p.inHand;
+        if (miss.visible !== owes) miss.visible = owes;
+        if (owes) { const z = M.ZONES.seats[j].allIn[s.dealer === j ? 1 : 0]; miss.position.x = z.x; miss.position.z = z.z; miss.position.y = M.FELT_Y + 0.004; miss.rotation.y = z.yaw; }
         const on = !!p && p.inHand && !p.folded && p.stack === 0 && !s.result && s.phase !== "waiting";
         if (!on) { if (allInT[k] >= 0) { allInT[k] = -1; n.visible = false; } continue; }
         const z = M.ZONES.seats[j].allIn[s.dealer === j ? 1 : 0];
@@ -1662,10 +1666,11 @@
       if (name === "seat-3d") { setSeatView(lastThree); return; }
       if (name === "seat-2d") { setSeatView("2d"); return; }
       if (name === "sitout") {
-        // Sitting out, or back from it, by the seat's own state (#959 part 10). Live tables keep their seats on the host.
-        if (session.live) throw new Error("Sitting out is not available at live tables yet");
+        // Sitting out, or back from it, by the seat's own state (#959 part 10); a live table's host keeps it (a wish for
+        // the next deal pressed again is taken back there).
         if (seatTable < 0) return;
         const me = table.snapshot(HERO).seats.find(p => p?.id === HERO);
+        if (session.live) { if (session.live.serverDeals) session.live.action(me?.state === "sittingOut" ? "back" : "sitout"); return; }
         if (me?.state === "sittingOut") table.back(HERO); else table.sitOut(HERO, true);
         refresh(); return;
       }
@@ -1697,7 +1702,11 @@
         else if (session.live && session.live.plans) { try { session.live.action(name); } catch (e) { panel.notice(e.message); } }
         return;
       }
-      if (name === "back") { if (!session.live && seatTable >= 0) { table.back(HERO); refresh(); } return; }
+      if (name === "back") {
+        if (!session.live && seatTable >= 0) { table.back(HERO); refresh(); }
+        else if (session.live?.serverDeals && seatTable >= 0) session.live.action("back");
+        return;
+      }
       // The visitor's stacking style: at once at a practice seat; a live seat takes it with the next join.
       if (name === "chips") {
         if (!session.live) for (const t of session.tables) t.restyle(HERO, value);
