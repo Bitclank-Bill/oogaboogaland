@@ -12481,9 +12481,10 @@ body[data-raid-mirror] #overlay {
 .poker-seated-views, .poker-seated-tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; position: relative; }
 .poker-seated-emotes { position: absolute; right: 0; top: calc(100% + 6px); display: grid; grid-template-columns: repeat(5, 44px); gap: 4px; padding: 6px; border: 1px solid var(--pk-line); border-radius: 10px; background: var(--pk-deepGlass); }
 #poker .poker-seated-emotes button { min-height: 44px; padding: 0; font-size: 20px; }
-/* The left panel's width, shared with the betting panel docked under it (`--poker-left-w`). */
-.poker-seated { --poker-left-w: min(250px, 44vw); }
-.poker-seated:has(> .poker-seated-own[data-rail]) { --poker-left-w: min(300px, 46vw); }
+/* The left panel's width, shared with the betting panel docked under it and the Table view's room for it (`--poker-left-w`,
+   on #poker so the table sees it too). */
+#poker { --poker-left-w: min(250px, 44vw); }
+#poker:has(.poker-seated > .poker-seated-own[data-rail]) { --poker-left-w: min(300px, 46vw); }
 .poker-seated-own { left: max(12px, var(--safe-left)); bottom: calc(12px + var(--safe-bottom, 0px)); display: grid; gap: 8px; width: var(--poker-left-w); }
 #poker .poker-seated > .poker-seated-own { padding: 12px 14px; }
 .poker-seated-own .poker-seated-card { width: 64px; }
@@ -12511,9 +12512,9 @@ body[data-raid-mirror] #overlay {
 .poker-seated-own[data-rail] { gap: 12px; }
 /* Widened by the panel's right edge (poker-seated.js `widen`): the cards grow with it, the rail's two in
    each row and the board's five, by --rk (1 to 1.5, this browser's choice); the labels by --lk, at 0.4 of that. Never past
-   the screen. Set on the seated HUD's root, so the betting panel under the left one widens with it. */
-.poker-seated { --rk: var(--poker-rail-k, 1); --lk: calc(1 + (var(--rk) - 1) * 0.4); }
-.poker-seated[data-wide]:has(> .poker-seated-own[data-rail]) { --poker-left-w: min(calc(300px * var(--rk)), calc(100vw - 24px - var(--safe-left, 0px) - var(--safe-right, 0px))); }
+   the screen. Set on #poker, so the betting panel under the left one and the Table view widen with it. */
+#poker { --rk: var(--poker-rail-k, 1); --lk: calc(1 + (var(--rk) - 1) * 0.4); }
+#poker[data-wide]:has(.poker-seated > .poker-seated-own[data-rail]) { --poker-left-w: min(calc(300px * var(--rk)), calc(100vw - 24px - var(--safe-left, 0px) - var(--safe-right, 0px))); }
 .poker-players-wgrip { position: absolute; top: 12px; bottom: 0; right: 0; width: 12px; cursor: ew-resize; touch-action: none; outline: none; border-radius: 0 12px 12px 0; }
 .poker-players-wgrip::after { content: ""; position: absolute; top: 50%; right: 4px; width: 4px; height: 40px; margin-top: -20px; border-radius: 2px; background: #ffffff33; transition: background .12s; }
 .poker-players-wgrip:is(:hover, :focus-visible, [data-drag])::after { background: var(--pk-accent); }
@@ -12773,8 +12774,8 @@ body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 7
 /* Wide and tall enough, the betting panel stands under the left panel as one with it, as wide as it (the width setting
    widens both): the left panel lifted by the betting panel's height (`--poker-actions-h`), their joining corners square
    and the line between them a hairline. A sheet at the right then has the full height. On a phone the two already stack
-   across the width, and on a short screen the betting panel keeps to the right. */
-@media (min-width: 561px) and (min-height: 461px) {
+   across the width, and on a phone on its side (520px tall or less) the betting panel keeps to the right. */
+@media (min-width: 561px) and (min-height: 521px) {
   #poker .poker-seated > .poker-seated-actions { left: max(12px, var(--safe-left)); right: auto; width: var(--poker-left-w); }
   #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { bottom: calc(12px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
   body:not([data-poker-seated-table]) #poker .poker-seated:has(> .poker-seated-own) > .poker-seated-actions { border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: #ffffff12; }
@@ -12814,16 +12815,17 @@ body[data-poker-seated-table] #poker .poker-seated > .poker-seated-between { dis
 body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-deal-row:not([hidden])) > .poker-seated-buttons { display: none; }
 #poker[data-seated-hud] .poker-focus :is(.poker-table-tools, .poker-status-strip, .poker-chair-look, .poker-dock) { display: none; }
 /* Seated in the Table view on a screen with room for it, the table takes the whole height under the header, with the
-   betting panel's width (and the seats' reach past the felt) kept clear at the right so nothing sits under the panel.
+   betting panel's width (`--poker-left-w`, widened with it) and the seats' reach past the felt kept clear at the left,
+   where the panel stands, so nothing sits under it.
    Below the widths here the felt left over would be too narrow for the top seats (seats 4 and 5 a quarter of its width
    apart; plaques 148px wide up to 900px tall, 172px past it, each with its face and turn ring 22px out past its left
    edge), so the view keeps its own layout there. (`body` first, so
    it outranks the short-window rule further down.) */
 @media (min-width: 1320px) and (min-height: 781px) and (max-height: 900px), (min-width: 1430px) and (min-height: 901px) {
-  body #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); aspect-ratio: auto; margin: 94px calc(min(380px, 100vw - 24px) + 100px) 0 100px; }
+  body #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); aspect-ratio: auto; margin: 94px 100px 0 calc(var(--poker-left-w) + 100px); }
 }
 @media (min-width: 1260px) and (min-height: 521px) and (max-height: 780px) {
-  body #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); aspect-ratio: auto; margin: 94px calc(min(320px, 100vw - 24px) + 100px) 0 100px; }
+  body #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); aspect-ratio: auto; margin: 94px 100px 0 calc(var(--poker-left-w) + 100px); }
 }
 /* Its header carries the side panel's buttons, in the side panel's dark glass: Hand history and Options (Auto deal
    among them), the view, and Stand up. */
@@ -12859,7 +12861,7 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
    so they take less of the table: tighter padding and gaps, the hand's cards and the numbers smaller, a narrower
    betting panel with smaller emotes, presets and buttons. */
 @media (max-width: 1180px), (max-height: 780px) {
-  .poker-seated { --poker-left-w: min(212px, 40vw); }
+  #poker { --poker-left-w: min(212px, 40vw); }
   .poker-seated-own { gap: 4px; }
   #poker .poker-seated > .poker-seated-own { padding: 8px 10px; }
   .poker-seated-own .poker-seated-card { width: 46px; }
@@ -12901,6 +12903,11 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
    so the seats at its lower corners stand clear of them. */
 @media (min-width: 721px) and (max-height: 700px) {
   #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { height: clamp(200px, calc(100dvh - 355px), 470px); width: auto; aspect-ratio: 5 / 2; max-width: 100%; margin-inline: auto; }
+}
+/* There, with the betting panel docked at the bottom left, the table keeps to the right (its seats' plaques reach about
+   50px past the felt), away from the panel. */
+@media (min-width: 721px) and (min-height: 521px) and (max-height: 700px) {
+  #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { margin-left: auto; margin-right: 60px; }
 }
 /* On a touch screen the betting panel's presets and moves are at least a finger's 44px tall, and its emotes 40px, in either view. */
 @media (pointer: coarse) { #poker .poker-seated-actions :is(.poker-seated-presets, .poker-seated-buttons) button { min-height: 44px; } #poker .poker-seated-emote-row :is(.reaction-bar, .reaction-grid) { --reaction-cell: 40px; } }

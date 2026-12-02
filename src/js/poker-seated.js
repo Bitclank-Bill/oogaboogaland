@@ -203,11 +203,12 @@
     wgrip.className = "poker-players-wgrip"; wgrip.tabIndex = 0; wgrip.setAttribute("role", "separator"); wgrip.setAttribute("aria-orientation", "vertical");
     wgrip.setAttribute("aria-label", "Players panel width: drag, or use the left and right arrow keys"); wgrip.title = "Drag to widen";
     let railK = 1;
+    const widthHost = el.closest("#poker") || el;
     const widen = (k, keep = true) => {
       railK = Math.round(Math.max(1, Math.min(WIDE_MAX, k)) * 100) / 100;
-      // (on the seated HUD's root, so the betting panel under the left one widens with it)
-      if (railK > 1) { el.style.setProperty("--poker-rail-k", String(railK)); el.dataset.wide = ""; }
-      else { el.style.removeProperty("--poker-rail-k"); delete el.dataset.wide; }
+      // (on #poker, so the betting panel under the left one and the Table view's room for it widen with it)
+      if (railK > 1) { widthHost.style.setProperty("--poker-rail-k", String(railK)); widthHost.dataset.wide = ""; }
+      else { widthHost.style.removeProperty("--poker-rail-k"); delete widthHost.dataset.wide; }
       if (keep) try { if (railK > 1) localStorage.setItem(WIDE_KEY, String(railK)); else localStorage.removeItem(WIDE_KEY); } catch { /* storage refused: this page only */ }
     };
     let wideX = -1, wideK = 1, wideW = 300;
@@ -1013,7 +1014,7 @@
       for (const k in lines) delete lines[k];
       showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); wgrip.remove();
       if (ownPanel) ownPanel.removeAttribute("data-rail");
-      el.removeAttribute("data-wide"); el.style.removeProperty("--poker-rail-k");
+      widthHost.removeAttribute("data-wide"); widthHost.style.removeProperty("--poker-rail-k");
     };
     return { show, setMode, update, frame, setBoard, setLanded, setFaced, between, dealing, draw, key, setPeek, closeEmotes, dispose,
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; } };
