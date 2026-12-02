@@ -359,9 +359,10 @@
     };
     // The winning five, from the winner's two cards and the board: the cards of the best five the seven make.
     const bestFive = (hole, board) => {
-      const all = hole.concat(board); let best = -1, pick = null;
-      for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) for (let c = b + 1; c < 5; c++)
-        for (let d = c + 1; d < 6; d++) for (let e = d + 1; e < 7; e++) {
+      // (of five, six or seven cards: a hand shown after a win by folds may have only the flop or the turn under it)
+      const all = hole.concat(board), n = all.length; let best = -1, pick = null;
+      for (let a = 0; a < n - 4; a++) for (let b = a + 1; b < n - 3; b++) for (let c = b + 1; c < n - 2; c++)
+        for (let d = c + 1; d < n - 1; d++) for (let e = d + 1; e < n; e++) {
           const five = [all[a], all[b], all[c], all[d], all[e]], score = BL.pokerRules.evaluate(five).score;
           if (score > best) { best = score; pick = five; }
         }
