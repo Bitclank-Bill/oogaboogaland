@@ -842,7 +842,7 @@
     // The note's own line (`planText`), and until the visitor has looked at the cards in front of them, how to.
     let planText = "", hintOn = false;
     const coarse = window.matchMedia("(pointer: coarse)");
-    const peekHint = () => hintOn ? coarse.matches ? "Press and hold your cards to see them" : "Hold Space or press P to see your cards" : "";
+    const peekHint = () => hintOn ? coarse.matches ? "Press and hold your cards to see them" : "Press Space to see your cards" : "";
     // The acting seat's clock in the rail too: a thin ring draining round their face with the seconds over it, in the
     // bar's colours (the visitor's own turn included), written only when its step, stage or number changes.
     let ringAt = -1, ringStep = -2, ringStage = "", ringShown = -2;
