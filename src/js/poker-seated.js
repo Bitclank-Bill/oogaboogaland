@@ -788,7 +788,8 @@
         const owe = me.owe || 0, owed = owe === 3 ? "BB + SB" : owe & 2 ? "BB" : owe ? "SB" : "";
         outNote = state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
         releaseAt = state === "sittingOut" && opts.sitWish !== 2 && opts.releaseAt > 0 && opts.now ? opts.releaseAt : 0; releaseNow = opts.now; releaseShown = -1;
-        write(planNote, "plan", broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
+        planText = (broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
+        write(planNote, "plan", planText || peekHint());
         postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
         // Pressed mid-hand at a live table, Sit is a wish for the next deal; pressed again it is taken back, so it says so.
         backB.setAttribute("aria-pressed", "false");
@@ -838,6 +839,10 @@
     // A live seat sitting out: when the host lets it go (s on the server's clock, `releaseNow`), its note counted down
     // each second in `frame`.
     let releaseAt = 0, releaseNow = null, releaseShown = -1, outNote = "";
+    // The note's own line (`planText`), and until the visitor has looked at the cards in front of them, how to.
+    let planText = "", hintOn = false;
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const peekHint = () => hintOn ? coarse.matches ? "Press and hold your cards to see them" : "Hold Space or press P to see your cards" : "";
     // The acting seat's clock in the rail too: a thin ring draining round their face with the seconds over it, in the
     // bar's colours (the visitor's own turn included), written only when its step, stage or number changes.
     let ringAt = -1, ringStep = -2, ringStage = "", ringShown = -2;
@@ -869,6 +874,9 @@
       if (snap && (landed & ~landedBits) && snap.hand === landedHand) { landedBits |= landed; showHand(snap); }
       // A peek turns up, in the rail, each card lying in front of the visitor as they look, for the rest of the hand.
       if (snap && peekOn && held && landed) { railFresh(); if (landed & ~railSeen) { railSeen |= landed; rail(snap, own); } }
+      // (the how-to-look note, while a card lies in front of the visitor unseen and the note has nothing else to say)
+      const hint = !!snap && held && !!(landed & ~railSeen) && !peekOn;
+      if (hint !== hintOn) { hintOn = hint; if (!planText && !releaseAt) write(planNote, "plan", peekHint()); }
       mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank; mark.fraction = fraction;
       showClock(on ? seconds : -1, bank, fraction);
       if (releaseAt > 0 && !broke) {

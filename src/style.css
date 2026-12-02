@@ -12541,7 +12541,8 @@ body[data-raid-mirror] #overlay {
 .poker-seated-mine > .poker-seated-turn:not(:empty) + .poker-seated-clock { grid-column: 2; }
 #poker .poker-seated-mine > .poker-seated-turn:empty, .poker-seated-mine > .poker-seated-clock[data-off], .poker-seated-mine > dl { display: none; }
 .poker-seated-mine > .poker-seated-clock { margin: 0; }
-.poker-seated-mine > .poker-seated-plan > p:empty { display: none; }
+/* The seat's note under the timer keeps its line even when empty, so the buttons under it never move. */
+.poker-seated-mine > .poker-seated-plan > p:empty::before { content: "\00a0"; }
 /* With the rail open the visitor's own row carries their cards and hand, so the big cards under it give way. */
 .poker-seated-own[data-rail]:has(.poker-players:not([data-closed])) > :is(.poker-seated-hand, .poker-seated-hand-name) { display: none; }
 .poker-players { display: grid; gap: 6px; min-width: 0; }
