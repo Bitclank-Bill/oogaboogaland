@@ -31,6 +31,11 @@
     if (j === own) return peeking || s.phase === "showdown" && s.result && s.result.revealed && !p.folded ? p.cards : null;
     return s.phase === "showdown" && s.result && s.result.revealed && !p.folded ? p.cards : null;
   };
+  // A turn clock's colour, wherever it shows (the rail's ring, the gold line's disc, the marker over the acting head and
+  // its seconds): the visitor's own turn green to yellow to red as `fraction` (1 to 0) drains, another seat's violet,
+  // the time bank blue.
+  const CLOCK_COLOURS = Object.freeze({ green: "#4fd08f", yellow: "#f2c14e", red: "#ff6a4a", other: "#b48cff", bank: "#8cdcf9" });
+  const stageOf = (mine, bank, fraction) => bank ? "bank" : !mine ? "other" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red";
   // Countdown numbers drawn on the overlay, made once.
   const DIGITS = Array.from({ length: 100 }, (_, i) => String(i)), SECONDS = DIGITS.map(d => d + "s");
   const LABEL_Y = 1.05, MARK_TEXT = 0.16;
@@ -815,7 +820,7 @@
           c.textAlign = "center"; c.lineWidth = 3;
           const n = DIGITS[Math.min(99, mark.seconds)];
           c.strokeStyle = "#142820"; c.strokeText(n, at.x, at.y);
-          c.fillStyle = mark.bank ? "#8cdcf9" : mark.seconds <= 5 ? "#ff8a6a" : "#f4dda2"; c.fillText(n, at.x, at.y);
+          c.fillStyle = CLOCK_COLOURS[stageOf(!!snap && own >= 0 && snap.turn === own, mark.bank, mark.fraction)]; c.fillText(n, at.x, at.y);
         }
       }
       c.restore();
@@ -852,7 +857,7 @@
       const lift = Math.min(0, (c.canvas.clientHeight || innerHeight) - 10 - low - rx * 0.4), mx = sx, my = sy + lift;
       if (lift) for (let k = 0; k < LINE_SEGS; k++) lineY[k] += lift;
       const mine = own >= 0 && snap.turn === own, f = Math.max(0, Math.min(1, mark.fraction));
-      const colour = mark.bank ? "#8cdcf9" : !mine ? "#b48cff" : f > 0.5 ? "#4fd08f" : f > 0.25 ? "#f2c14e" : "#ff6a4a";
+      const colour = CLOCK_COLOURS[stageOf(mine, mark.bank, f)];
       const width = Math.max(2, Math.min(6, rx * 0.16));
       c.lineJoin = "round"; c.lineCap = "round";
       c.beginPath();
@@ -934,5 +939,5 @@
     H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["o"], "Sit out on or off"),
     H.row(["escape"], "Stand up")
   ];
-  BL.pokerSeated = Object.freeze({ VIEWS, VIEW_KEY, savedView, saveView, faceCards, create, help });
+  BL.pokerSeated = Object.freeze({ CLOCK_COLOURS, clockStage: stageOf, VIEWS, VIEW_KEY, savedView, saveView, faceCards, create, help });
 })();

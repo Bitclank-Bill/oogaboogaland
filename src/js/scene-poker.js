@@ -979,7 +979,22 @@
   // The seated HUD shows the room around it (1st Person), not the 2D table.
   const in3d = () => !!seatedUi && seatedUi.shown && seatView !== "2d";
   const atOwnTable = () => seated && (seatTable === selected || claim >= 0 && (claim / 9 | 0) === selected) && !pendingStand;
-  const markGeometry = () => markerGeo || (markerGeo = BL.models.lathe({ segments: 12, color: "#ffd65a", emissive: 1, profile: [[0, 0], [0.085, 0.13], [0.05, 0.19], [0, 0.2]] }));
+  // The turn marker over the acting head, one geometry a clock colour (poker-seated.js `CLOCK_COLOURS`), so it reads as
+  // the clocks do: the visitor's own turn green to yellow to red, another seat's violet, the time bank blue.
+  const markGeometry = (stage = "other") => (markerGeo || (markerGeo = {}))[stage] || (markerGeo[stage] = BL.models.lathe({ segments: 12, color: BL.pokerSeated.CLOCK_COLOURS[stage], emissive: 1, profile: [[0, 0], [0.085, 0.13], [0.05, 0.19], [0, 0.2]] }));
+  // The top of a seated figure's head as last drawn, hair, hat and anything worn on it included: the highest corner of
+  // every visible mesh under its head, in the world. -Infinity with none.
+  const headTop = node => {
+    if (!node.visible) return -Infinity;
+    let top = -Infinity;
+    if (node.geometry) {
+      const b = S.boundsOf(node.geometry), m = node.world;
+      for (let c = 0; c < 8; c++) top = Math.max(top, m[1] * (c & 1 ? b.max[0] : b.min[0]) + m[5] * (c & 2 ? b.max[1] : b.min[1]) + m[9] * (c & 4 ? b.max[2] : b.min[2]) + m[13]);
+    }
+    for (const child of node.children) top = Math.max(top, headTop(child));
+    return top;
+  };
+  const MARK_GAP = 0.07;
   // The turn's seconds left on the snapshot's `clock`, in its time base (`clockNow`: the practice clock, `session.clock`,
   // which the rules are ticked with, or a hosted table's server clock); an external live table's snapshot carries none,
   // so it shows no countdown. Past `actEnd` the seconds are the time bank's (`clockBank`); `clockShare` is what is left
@@ -1216,8 +1231,13 @@
       m.visible = turn >= 0 && !s.result;
       if (m.visible) {
         const T = BL.pokerModels.TABLES[i], seat = BL.pokerModels.SEATS[turn], f = figureAt(i, turn), h = f ? f.traits.height : 1;
+        // Over the figure's own head (hair and hats too), else where a head of its height would be; coloured as the clock.
+        const top = f && f.parts && f.parts.head ? headTop(f.parts.head) : -Infinity;
         m.position.x = T.x + seat.hipX; m.position.z = T.z + seat.hipZ;
-        m.position.y = BL.pokerModels.sitY(h) + 1.12 * h + (calm ? 0 : 0.05 * Math.sin(elapsed * 2.6));
+        m.position.y = (top > -Infinity ? top + MARK_GAP : BL.pokerModels.sitY(h) + 1.12 * h) + (calm ? 0 : 0.05 * Math.sin(elapsed * 2.6));
+        const sec = clockSeconds(s), own = seated && i === seatTable && heroChair === i * 9 + turn;
+        const g = markGeometry(BL.pokerSeated.clockStage(own, sec >= 0 && clockBank, clockShare));
+        if (m.geometry !== g) m.geometry = g;
         m.rotation.y = calm ? 0 : elapsed * 1.4;
       }
     }
@@ -2172,7 +2192,7 @@
     room = BL.pokerModels.build(); S.addChild(root, room.root);
     // The card backs' geometry, which a face shown for a peek or a showdown gives back; one turn marker a table.
     backGeo = room.tables[0].backs[0].children[0].geometry;
-    markers = BL.pokerModels.TABLES.map(() => { const n = S.createNode({ geometry: markGeometry(), sightHidden: true }); n.visible = false; S.addChild(root, n); return n; });
+    markers = BL.pokerModels.TABLES.map(() => { const n = S.createNode({ geometry: markGeometry("other"), sightHidden: true }); n.visible = false; S.addChild(root, n); return n; });
     chips = BL.pokerChips.create(room.tables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
     for (const t of room.tables) t.deal.register();
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{
