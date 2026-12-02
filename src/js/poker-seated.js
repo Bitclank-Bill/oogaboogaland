@@ -190,6 +190,35 @@
       let saved = 0; try { saved = Number(localStorage.getItem(GRIP_KEY)) || 0; } catch { /* storage refused */ }
       if (saved >= GRIP_MIN) ownPanel.style.setProperty("--poker-rail-h", saved + "px");
     }
+    // Its right edge is a second grip, for the panel's width: dragged out (or the arrow keys on it) the rail and its board
+    // grow with it, rows, faces, cards and type alike, by `--poker-rail-k` from 1 (its 300px) to WIDE_MAX, kept for this
+    // browser (localStorage WIDE_KEY); a double press puts it back. The style sheet keeps it inside the screen.
+    const WIDE_KEY = "ooga-poker-rail-k", WIDE_MAX = 2, WIDE_STEP = 0.1, wgrip = document.createElement("div");
+    wgrip.className = "poker-players-wgrip"; wgrip.tabIndex = 0; wgrip.setAttribute("role", "separator"); wgrip.setAttribute("aria-orientation", "vertical");
+    wgrip.setAttribute("aria-label", "Players panel width: drag, or use the left and right arrow keys"); wgrip.title = "Drag to widen";
+    let railK = 1;
+    const widen = (k, keep = true) => {
+      railK = Math.round(Math.max(1, Math.min(WIDE_MAX, k)) * 100) / 100;
+      if (railK > 1) { ownPanel.style.setProperty("--poker-rail-k", String(railK)); ownPanel.dataset.wide = ""; }
+      else { ownPanel.style.removeProperty("--poker-rail-k"); delete ownPanel.dataset.wide; }
+      if (keep) try { if (railK > 1) localStorage.setItem(WIDE_KEY, String(railK)); else localStorage.removeItem(WIDE_KEY); } catch { /* storage refused: this page only */ }
+    };
+    let wideX = -1, wideK = 1, wideW = 300;
+    wgrip.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); wideX = e.clientX; wideK = railK; wideW = ownPanel.offsetWidth; wgrip.setPointerCapture(e.pointerId); wgrip.dataset.drag = ""; });
+    wgrip.addEventListener("pointermove", e => { if (wideX >= 0) widen(wideK * (wideW + e.clientX - wideX) / wideW); });
+    const wideUp = () => { wideX = -1; delete wgrip.dataset.drag; };
+    wgrip.addEventListener("pointerup", wideUp); wgrip.addEventListener("pointercancel", wideUp);
+    wgrip.addEventListener("dblclick", () => widen(1));
+    wgrip.addEventListener("keydown", e => {
+      const d = e.key === "ArrowRight" ? WIDE_STEP : e.key === "ArrowLeft" ? -WIDE_STEP : 0;
+      if (!d) return;
+      e.preventDefault(); e.stopPropagation(); widen(railK + d);
+    });
+    if (ownPanel) {
+      ownPanel.appendChild(wgrip);
+      let saved = 1; try { saved = Number(localStorage.getItem(WIDE_KEY)) || 1; } catch { /* storage refused */ }
+      widen(saved, false);
+    }
     // The board under the rail, at the panel's foot: the street it is on over the five cards, a slot for each still to come.
     const boardBox = document.createElement("section"); boardBox.className = "poker-players-board"; boardBox.setAttribute("aria-label", "Board");
     boardBox.innerHTML = '<p class="poker-players-stage"><span></span><b></b></p><div class="poker-players-five"></div>';
