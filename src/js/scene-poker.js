@@ -1694,6 +1694,16 @@
       }
     }
   };
+  // The visitor's own plaques, polished: the sheet lies on the top one once the pile is at rest.
+  let plaqueShine = null;
+  const stepPlaques = () => {
+    if (!plaqueShine) return;
+    const C = BL.pokerChips, tb = seated && heroChair >= 0 ? chips.tables[(heroChair / 9) | 0] : null, n = tb ? tb.plaques(heroChair % 9) : 0;
+    plaqueShine.visible = n > 0;
+    if (!n) return;
+    const T = BL.pokerModels.TABLES[(heroChair / 9) | 0], q = BL.pokerModels.ZONES.seats[heroChair % 9].plaque, p = plaqueShine.position;
+    p.x = T.x + q.x; p.z = T.z + q.z; p.y = C.FELT + n * C.STEP + 0.0012; plaqueShine.rotation.y = q.yaw + Math.PI;
+  };
   const stepButtons = dt => {
     // (a button that waited out a draw for the button goes to the seat that drew highest once the draw is done)
     for (let i = 0; i < TABLE_N; i++) { const s = snapshots[i]; if (s && s.dealer >= 0 && btnSeat[i] !== (room.tables[i].deal.drawAhead && !room.tables[i].deal.drawDealt ? BUTTON_HOME : s.dealer)) placeButton(i, s, true); }
@@ -2913,6 +2923,11 @@
     // The polished floor mirrors the room on WebGL: its gloss sheet stands on the scene's root, off the room's. The night
     // stands over the vault beside the room.
     if (room.floor.gloss && renderer.kind === "webgl2") S.addChild(root, room.floor.gloss);
+    plaqueShine = null;
+    if (renderer.kind === "webgl2") {
+      plaqueShine = S.createNode({ sightHidden: true }); plaqueShine.visible = false;
+      S.addChild(plaqueShine, S.createNode({ geometry: BL.pokerChips.gloss(), rotation: { x: -Math.PI / 2, y: 0, z: 0 }, sightHidden: true })); S.addChild(root, plaqueShine);
+    }
     S.addChild(root, cosmos.root);
     refresh(); cheers = true; setView(seatTable >= 0 && !pendingStand);
     // What the gaming tables reach in the room: the crowd for their guests' cues, the room's sound for theirs.
@@ -3355,7 +3370,7 @@
     chips.update(dt);
     for (let i = 0; i < TABLE_N; i++) poseSorters(i);
     stepShuffle(dt);
-    stepButtons(dt); stepAllIns(dt);
+    stepButtons(dt); stepAllIns(dt); stepPlaques();
     const seconds = session.live && !localTable(selected) ? session.live.deadline === null ? -1 : Math.max(0, Math.ceil((session.live.deadline - BL.net.serverNow()) / 1000)) : Math.ceil(nextHand[selected]);
     // The hand as presented moves on with the dealer: another board card landed, or the result shown.
     if (stageOf(selected) !== shownStage) updatePanel();
@@ -3489,7 +3504,7 @@
     emoteBy = emoteEmoji = emoteTime = emoteCount = gestureKind = gestureT = shownChair = shownCount = null; heroChair = -1;
     tells = tellViews = tellFresh = null; tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null);
     liftE = null;
-    nearTable = lifted = flatGeo = bentGeo = allInT = betIdle = remotePeek = remotePosed = remoteHead = markers = backGeo = lineTimer = null; peekK = 0; peekPosed = false;
+    nearTable = lifted = plaqueShine = flatGeo = bentGeo = allInT = betIdle = remotePeek = remotePosed = remoteHead = markers = backGeo = lineTimer = null; peekK = 0; peekPosed = false;
     for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
     return { targets: count };
   };

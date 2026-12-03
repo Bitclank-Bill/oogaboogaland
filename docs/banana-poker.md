@@ -156,7 +156,10 @@ is solid. Your seat stays at the bottom. Every occupied seat shows its
 character's face, and player stacks, round bets, dealer and blind markers,
 folds, all-ins and the acting player appear around the stitched leather rail.
 Community cards and the pot sit in the center, with chip stacks that grow with
-the pot. The dealer shows the room's own gorilla and dips to deal each hand.
+the pot. In the room no stack stands taller than the seated eyes of the shortest
+Ooga a player can be (`TALL` in `poker-chips.js`): its chips are changed into
+bigger ones first, and 10Ks that would still pass it into 100K plaques, polished
+black and gold, in a pile of their own. The dealer shows the room's own gorilla and dips to deal each hand.
 Your private cards and actions are in the lower dock. See
 [poker-interface.md](poker-interface.md) for the table view's details and its
 remaining play-tests.

@@ -42878,7 +42878,7 @@ const pokerMarbleHallChecks = (BL) => {
         const gapOf = (A, B) => { let best = -Infinity; for (const pl of [A, B]) for (let i = 0; i < 4; i++) { const a = pl[i], b = pl[(i + 1) % 4], nx = b[1] - a[1], nz = a[0] - b[0], l = Math.hypot(nx, nz); let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity; for (const p of A) { const d = (p[0] * nx + p[1] * nz) / l; p0 = Math.min(p0, d); p1 = Math.max(p1, d); } for (const q of B) { const d = (q[0] * nx + q[1] * nz) / l; q0 = Math.min(q0, d); q1 = Math.max(q1, d); } best = Math.max(best, q0 - p1, p0 - q1); } return best; };
         const inZone = (q, x, z, hw, hd) => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw), dx = x - q.x, dz = z - q.z; return Math.abs(dx * c - dz * s) + hw <= q.hw + 1e-9 && Math.abs(dx * s + dz * c) + hd <= q.hd + 1e-9; };
         const all = [];
-        Z.seats.forEach((st, j) => { for (const k of ["cards", "stack", "bet", "sort", "button"]) all.push({ name: k + j, seat: j, q: st[k] }); all.push({ name: "allin" + j, seat: j, q: st.allIn[1] }); });
+        Z.seats.forEach((st, j) => { for (const k of ["cards", "stack", "bet", "sort", "button", "plaque"]) all.push({ name: k + j, seat: j, q: st[k] }); all.push({ name: "allin" + j, seat: j, q: st.allIn[1] }); });
         for (const k of ["board", "pot", "deck", "burn"]) all.push({ name: k, seat: -1, q: Z[k] });
         const bad = [];
         for (const z of all) if (poly(z.q).some(([x, zz]) => (x / (P.FELT_A - Z.edge)) ** 2 + (zz / (P.FELT_B - Z.edge)) ** 2 > 1 + 1e-9)) bad.push("out " + z.name);
@@ -55548,20 +55548,32 @@ const pokerSeatedChecks = () => {
 const pokerChipChecks = (BL) => {
   const C = BL.pokerChips, P = BL.pokerModels, R = BL.pokerRules, S = BL.scene, D = C.DENOMS, SEATS = R.SEATS;
   const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
-  const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[D.length - 1];
+  const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[C.PLAQUE - 1];
   // Rule: every amount to the pool's total composes exactly, both ways, and the cap is the sum of what the buckets hold.
   {
     let exact = true, spreadLow = 0, greedyLow = 0;
     for (let v = 0; v <= 20000; v++) for (const fn of [C.spread, C.greedy]) {
       fn(v, comp); if (valueOf(comp) !== v || comp.some(n => n < 0 || !Number.isInteger(n))) exact = false;
-      if (v <= Math.max(C.TOTAL, TOP - 1)) { let low = 0; for (let k = 0; k < D.length - 1; k++) low += comp[k]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
+      if (v <= Math.max(C.TOTAL, TOP - 1)) { let low = 0; for (let k = 0; k < C.PLAQUE - 1; k++) low += comp[k]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
     }
     let denseMost = 0;
-    for (let v = 0; v <= R.FELT_MAX; v++) { C.stacked(v, comp); if (valueOf(comp) !== v) exact = false; const top = comp.findLastIndex(n => n > 0); if (v >= C.FEW * D[1] && comp[top] < C.FEW) exact = false; denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); C.greedy(v, comp); denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); }
-    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + Math.ceil(C.TOTAL / TOP), C.BUCKETS * denseMost) + 48;
-    const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0,#eab72a,#f07d12,#111115" && D.join() === "1,5,25,100,500,1000,5000,10000";
-    record("poker chips: every amount composes exactly in 1, 5, 25, 100, 500, 1K, 5K and 10K (ivory, red, green, charcoal, purple, yellow, orange, black), and the pool's cap is worked out from them and the rules' table limit",
+    for (let v = 0; v < D[C.PLAQUE]; v++) { C.stacked(v, comp); if (valueOf(comp) !== v) exact = false; const top = comp.findLastIndex(n => n > 0); if (v >= C.FEW * D[1] && comp[top] < C.FEW) exact = false; denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); C.greedy(v, comp); denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); }
+    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + Math.ceil(C.TOTAL / TOP), C.BUCKETS * denseMost) + 48 + 2 * R.FELT_MAX / D[C.PLAQUE];
+    const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0,#eab72a,#f07d12,#111115,#121216" && D.join() === "1,5,25,100,500,1000,5000,10000,100000";
+    record("poker chips: every amount composes exactly in 1, 5, 25, 100, 500, 1K, 5K and 10K (ivory, red, green, charcoal, purple, yellow, orange, black) and the 100K plaque, and the pool's cap is worked out from them and the rules' table limit",
       exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.DENSE_MOST === denseMost && C.CAP === cap && C.MAX_TOTAL >= R.FELT_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.FELT_MAX }));
+  }
+  // Rule: no stack stands higher than the eyes of the shortest Ooga a player can be, whatever it holds and however it is stacked: it is
+  // changed into bigger chips, and 10Ks that would still pass it into plaques, a pile of their own.
+  {
+    const { chips } = make(), tb = chips.tables[0], low = P.sitY(0.8) + 0.85 * 0.8, high = [], lost = [];
+    let plaques = 0;
+    for (let style = 0; style < 3; style++) for (const stack of [7, 250, 1000, 1999, 9999, 23456, 99999, 190000, 345678, 999999]) {
+      chips.sync(0, { hand: 1, blinds: [5, 10], result: null, seats: [{ id: "a", name: "A", stack, style, roundBet: 0, totalBet: 0, inHand: false, folded: false, lastAction: "" }, ...new Array(8).fill(null)] }, null, true);
+      let top = 0; for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h) { top = Math.max(top, h.y + C.CHIP_H); if (h.den === C.PLAQUE) { plaques++; if (Math.hypot(h.x - P.ZONES.seats[0].plaque.x, h.z - P.ZONES.seats[0].plaque.z) > 0.001) lost.push(stack); } } }
+      if (top > low) high.push([style, stack, top]); if (tb.value(0) !== stack) lost.push(stack);
+    }
+    record("poker chips: no stack is taller than the shortest Ooga's eyes, however it is stacked, and it still adds up, past 100K with plaques in a pile of their own", !high.length && !lost.length && plaques > 0, JSON.stringify({ high, lost, plaques }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });

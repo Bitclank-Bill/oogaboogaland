@@ -666,8 +666,8 @@
     // without ten chips to shuffle (`setShuffle`);
     // a right-click on the view does the same.
     // A touch screen has no right-click, so its title names none.
-    // (its icon the table's own red chip: six ivory spots round the rim, an ivory ring and the inlay)
-    const CHIP_ICON = '<svg class="poker-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="10.5" fill="#6d1c1d"/><circle cx="12" cy="11.5" r="10.5" fill="#c8383a"/><circle cx="12" cy="11.5" r="8.9" fill="none" stroke="#f4eddc" stroke-width="3.2" stroke-dasharray="4.66 4.66" stroke-dashoffset="2.33"/><circle cx="12" cy="11.5" r="6.3" fill="#f4eddc"/><circle cx="12" cy="11.5" r="5.1" fill="#c8383a"/><path fill="#f4eddc" d="M12 7.9l3.1 3.6-3.1 3.6-3.1-3.6z"/></svg>';
+    // (its icon the table's own black and gold 10K chip)
+    const CHIP_ICON = '<svg class="poker-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="10.5" fill="#8a6a1e"/><circle cx="12" cy="11.5" r="10.5" fill="#e6b53c"/><circle cx="12" cy="11.5" r="9.9" fill="#111115"/><circle cx="12" cy="11.5" r="8.7" fill="none" stroke="#e6b53c" stroke-width="2.4" stroke-dasharray="2.9 3.933" stroke-dashoffset="1.45"/><circle cx="12" cy="11.5" r="7.5" fill="#e6b53c"/><circle cx="12" cy="11.5" r="6.8" fill="#1a1a20"/><path fill="#f2c64e" d="M7.5 9h1v1h-1zM6.5 10h2v1h-2zM7.5 11h1v1h-1zM7.5 12h1v1h-1zM6.5 13h3v1h-3zM10.5 9h3v1h-3zM10.5 10h1v1h-1zM12.5 10h1v1h-1zM10.5 11h1v1h-1zM12.5 11h1v1h-1zM10.5 12h1v1h-1zM12.5 12h1v1h-1zM10.5 13h3v1h-3zM14.5 9h1v1h-1zM16.5 9h1v1h-1zM14.5 10h1v1h-1zM16.5 10h1v1h-1zM14.5 11h2v1h-2zM14.5 12h1v1h-1zM16.5 12h1v1h-1zM14.5 13h1v1h-1zM16.5 13h1v1h-1z"/></svg>';
     const shuffleButton = className => {
       const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "shuffle"; b.innerHTML = CHIP_ICON; b.className = className;
       b.setAttribute("aria-label", "Shuffle chips"); b.setAttribute("aria-pressed", "false");

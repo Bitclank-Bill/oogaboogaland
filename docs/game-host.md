@@ -322,7 +322,7 @@ when the server's table takes its place and the page's hand under way is called 
 **A table's rules.** The first person to sit at a hosted table nobody sits at hosts it: their page opens Set up your
 table (blinds from the rules' `BLINDS`, 5/10 to 50/100; a starting stack from `STACKS`, 1,000 to 10,000, which a
 person with no chips kept there sits down with, everyone refills to and the host's opponents bring, the table's felt
-limit growing to nine seats of it, `setStack`, up to `FELT_MAX`, which poker-chips.js sizes its pool from; time to act
+limit `FELT_MAX`, 1,000,000, which poker-chips.js sizes its pool from; time to act
 from `ACT_CHOICES`, 10 to 45 s; 0 to `NPC_MAX` computer opponents) and sends `setup { blinds, act, bots, stack }`, which
 only the host may. Sitting down at a table only its computer opponents play seats the person there and then (a hand the
 server still had under way, from before tables of NPCs alone stopped dealing there, ends at once, `abort`, every stack
