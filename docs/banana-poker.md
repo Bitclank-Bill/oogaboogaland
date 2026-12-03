@@ -1036,12 +1036,11 @@ drawn, so under reduced motion, at a table too far off to draw and for a fifth
 shuffler past the four drawn, the shuffle is heard alone. A chair that changes
 hands stops its shuffle at once, past the hold, so a new sitter never inherits
 the last one's chips; an emote's gesture or a tell gives the arm back to that
-pose for as long as it runs. Under 560 px wide a second 🪙 stands over the
-betting panel's top right corner, always in reach; a pen's barrel button
-right-clicks as a mouse's does.
+pose for as long as it runs. A pen's barrel button right-clicks as a mouse's
+does.
 
 Still to play-test: two real accounts at a live table, one shuffling and one
-watching from a chair and from the rail; the narrow screen's 🪙 on a real phone.
+watching from a chair and from the rail; the 🪙 on a real phone.
 
 ## Files and validation handoff
 

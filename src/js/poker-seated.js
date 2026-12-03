@@ -508,18 +508,17 @@
     }
     // The chip shuffle first in the emote row (so the row's scroll never hides it), pressed while it runs (`setShuffle`);
     // a right-click on the view does the same.
-    // Under 560 px the emote row is hidden, so a second one stands at the betting panel's top right corner there
-    // (style.css `.poker-seated-shuffle`). A touch screen has no right-click, so its title names none.
+    // A touch screen has no right-click, so its title names none.
     const shuffleButton = className => {
       const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "shuffle"; b.textContent = "🪙"; b.className = className;
       b.setAttribute("aria-label", "Shuffle chips"); b.setAttribute("aria-pressed", "false");
       b.title = matchMedia("(pointer: coarse)").matches ? "Shuffle chips" : "Shuffle chips (right-click)"; b.hidden = !shuffle;
       return b;
     };
-    const shuffleBs = [shuffleButton(emoteRow ? "reaction" : ""), shuffleButton("poker-seated-shuffle")];
-    emotes.prepend(shuffleBs[0]); actions.prepend(shuffleBs[1]);
+    const shuffleB = shuffleButton(emoteRow ? "reaction" : "");
+    emotes.prepend(shuffleB);
     let shuffling = false;
-    const setShuffle = on => { if (shuffling !== !!on) { shuffling = !!on; for (const b of shuffleBs) b.setAttribute("aria-pressed", String(shuffling)); } };
+    const setShuffle = on => { if (shuffling !== !!on) { shuffling = !!on; shuffleB.setAttribute("aria-pressed", String(shuffling)); } };
     // Wired once for the page life: the row and its chevrons outlive a visit, as the tab does.
     if (emoteRow && !rowScroll && BL.reactionBar) rowScroll = BL.reactionBar.scrolling(emoteRow.parentNode, emoteRow);
     const emoteScroll = rowScroll;
@@ -993,7 +992,7 @@
       potEls = []; potFives = []; boardEls = [];
       emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
       for (const k in lines) delete lines[k];
-      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); wgrip.remove(); shuffleBs[1].remove();
+      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); wgrip.remove();
       if (ownPanel) { ownPanel.removeAttribute("data-rail"); ownPanel.removeAttribute("data-wide"); ownPanel.style.removeProperty("--poker-rail-k"); }
     };
     return { show, setMode, update, frame, setBoard, setLanded, between, dealing, draw, key, setPeek, setShuffle, closeEmotes, dispose,
@@ -1003,7 +1002,7 @@
   const help = (H, touch) => touch ? [
     H.row([], "Look round the table", "Drag"), H.row([], "Peek at your cards", "Press and hold your cards, or Peek"), H.row([], "See the board's cards up close", "Press and hold the board"),
     H.row([], "Fold, check or call, bet or raise", "Buttons on your turn"), H.row([], "3D first person or the 2D table", "View buttons"),
-    H.row([], "Shuffle your chips, any time you are seated", "🪙 first in the emotes (Emote), or over the betting buttons on a narrow screen"), H.row([], "Stand up", "Stand up")
+    H.row([], "Shuffle your chips, any time you are seated", "🪙 first in the emotes (Emote)"), H.row([], "Stand up", "Stand up")
   ] : [
     H.row(["f"], "Fold"), H.row(["c"], "Check or call"), H.row(["r"], "Bet or raise to the amount chosen"),
     H.row(["1", "2", "3", "4"], "Bet size: min, half pot, pot, all in"), H.row([" "], "Hold to peek at your cards"), H.row(["p"], "Peek on or off"),
