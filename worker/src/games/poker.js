@@ -484,8 +484,9 @@ const create = (now, env, name = "") => {
       you: q ? { host: q.id === setup.host, seat, stack: seat >= 0 ? game.seats[seat].stack : 0, bank: q.bank,
         // The chips they may still bring to this seat (-1 not counted yet), how many of those are free, and one draw under way.
         chips: seat >= 0 && q.purse >= 0 ? q.purse + freeOf(q) : -1, free: seat >= 0 && q.purse >= 0 ? freeOf(q) : 0, buying: !!q.want,
-        // All their chips but those on this seat, -1 not counted yet.
-        rest: q.purse >= 0 ? q.purse + q.rest + q.due : -1, pending: q.pending !== NONE, look: seat >= 0 && !!q.look, standing: q.standing, ack: q.ack,
+        // All their chips but those on this seat, -1 not counted yet, and how many of those are at another table: as they last
+        // drew there, since a table tells the database nothing of its hands until it pays a seat back.
+        rest: q.purse >= 0 ? q.purse + q.rest + q.due : -1, afar: q.rest, pending: q.pending !== NONE, look: seat >= 0 && !!q.look, standing: q.standing, ack: q.ack,
         out: q.out || 0, releaseAt: q.outAt ? q.outAt + SIT_OUT_MS : 0 } : null
     };
   };

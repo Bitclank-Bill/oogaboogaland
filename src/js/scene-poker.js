@@ -1804,26 +1804,28 @@
   const hidePanels = () => hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !in3d());
   // The visitor's chips, all of them, in the banner beside their Ooga: their seat's as the table shows it (a hand's pot only
   // once the dealer has given it) and the rest of their total, the server's for a signed-in player.
-  let chipRest = -1, chipSeat = 0, chipShown = -2;
+  // Chips at another table (another tab or device) are as last counted, and said to be.
+  let chipRest = -1, chipSeat = 0, chipOut = 0, chipShown = "";
   const chipTotal = () => {
     const live = session.live, i = seatTable, s = i >= 0 ? presented(i) : null, me = s && s.seats.find(p => p?.id === HERO);
     chipSeat = me ? me.stack + me.totalBet + (me.rack || 0) : 0;
-    if (!live) { chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
+    if (!live) { chipOut = 0; chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
     if (!live.serverDeals) chipRest = -1;
-    else if (live.rest >= 0) chipRest = live.rest;
+    else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; }
   };
   const showChipTotal = () => {
     chipTotal();
     const n = chipRest < 0 ? -1 : chipRest + chipSeat;
-    if (n === chipShown) return;
-    chipShown = n;
-    const b = document.getElementById("chips-hud"), words = n.toLocaleString("en-US") + " chips";
+    const key = n + ":" + chipOut;
+    if (key === chipShown) return;
+    chipShown = key;
+    const b = document.getElementById("chips-hud"), words = n.toLocaleString("en-US") + " chips" + (chipOut ? ", " + chipOut.toLocaleString("en-US") + " of them at another table as last counted" : "");
     b.hidden = n < 0; b.title = words; b.setAttribute("aria-label", "Your chips: " + words);
     document.getElementById("chips-count").textContent = n < 100000 ? n.toLocaleString("en-US") : BL.formatLarge(n);
   };
   const tellChips = () => {
     const say = n => n.toLocaleString("en-US"), n = chipRest + chipSeat;
-    hud.toast(chipSeat ? `You have ${say(n)} chips: ${say(chipSeat)} at this table.` : n < BL.pokerRules.BUY_IN ? `You have ${say(n)} chips. Sit down to top up to ${say(BL.pokerRules.BUY_IN)} for free.` : `You have ${say(n)} chips.`);
+    hud.toast(chipOut ? `You have about ${say(n)} chips: ${say(chipOut)} at another table as last counted.` : chipSeat ? `You have ${say(n)} chips: ${say(chipSeat)} at this table.` : n < BL.pokerRules.BUY_IN ? `You have ${say(n)} chips. Sit down to top up to ${say(BL.pokerRules.BUY_IN)} for free.` : `You have ${say(n)} chips.`);
   };
   const updatePanel = () => {
     showChipTotal();
@@ -3310,7 +3312,7 @@
     exitExterior();
     visit++; pendingLive?.dispose(); pendingLive = null;
     abortCarry(); panel.nowPlaying(null);
-    document.getElementById("chips-hud").hidden = true; chipRest = -1; chipShown = -2;
+    document.getElementById("chips-hud").hidden = true; chipRest = -1; chipShown = "";
     session.selected = selected; session.pendingStand = pendingStand;
     if (session.live) session.live.dispose();
     BL.net.setPokerVoice(null);

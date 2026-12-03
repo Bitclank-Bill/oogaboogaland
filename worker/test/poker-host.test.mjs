@@ -1522,6 +1522,8 @@ test("free chips only bring a total up to 1,000, however a player asks for them"
   sit(tables[0], 10000); assert.equal(total(), 1000);
   sit(tables[1], 10000); assert.equal(total(), 1000);
   assert.deepEqual([tables[1].stateFor(p).you.stack, tables[1].stateFor(p).you.look], [0, true]);
+  // Chips at another table are told apart in the total shown: they are as last drawn there.
+  assert.deepEqual([tables[1].stateFor(p).you.rest, tables[1].stateFor(p).you.afar, tables[0].stateFor(p).you.afar], [1000, 1000, 0]);
   // Standing and sitting again, over and over, and topping up make none either.
   for (const g of tables) g.message(p, { t: "stand" }, now);
   assert.equal(total(), 1000);
