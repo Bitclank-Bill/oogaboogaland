@@ -64,13 +64,14 @@
         row.people = t.people.length; row.open = t.chairs; row.bots = t.bots; order.push(i);
         if (key === row.key) continue;
         row.key = key;
-        row.note.textContent = `Blinds ${t.blinds[0]}/${big}` + (t.people.length && t.street ? ` · ${t.street}` + (t.pot ? ` · pot ${prefs.amount(t.pot, big)}` : "") : "");
-        row.side.replaceChildren(...(t.people.length ? t.people.slice(0, 4).map(faceOf) : [el("span", "", state.seat === i ? "Your table" : t.chairs ? t.chairs + " open" : "Full")]));
+        // (an empty table's blinds and bots are whatever its first player picks)
+        row.note.textContent = !t.people.length ? "" : `Blinds ${t.blinds[0]}/${big}` + (t.street ? ` · ${t.street}` + (t.pot ? ` · pot ${prefs.amount(t.pot, big)}` : "") : "");
+        row.side.replaceChildren(...(t.people.length ? t.people.slice(0, 4).map(faceOf) : [el("span", "", state.seat === i ? "Your table" : t.chairs ? "" : "Full")]));
         row.head.setAttribute("aria-expanded", String(opened === i)); row.more.hidden = opened !== i; row.li.classList.toggle("yours", state.seat === i);
         if (opened !== i) { row.more.replaceChildren(); continue; }
         const who = el("ul", "den-people");
         for (const p of t.people) { const li = el("li"); li.append(faceOf(p), el("span", "", p.name), el("b", "", prefs.amount(p.stack, big))); who.append(li); }
-        const line = [t.people.length ? "" : "Nobody's playing here yet", t.bots ? count(t.bots, "bot") : "", t.chairs ? count(t.chairs, "open seat") : "No open seats"].filter(Boolean).join(" · ");
+        const line = t.people.length || !t.chairs ? [t.bots ? count(t.bots, "bot") : "", t.chairs ? count(t.chairs, "open seat") : "No open seats"].filter(Boolean).join(" · ") : "Nobody's playing here yet. Sit down to set the blinds and opponents.";
         const acts = el("div", "den-acts");
         if (state.seat === i) acts.append(button("Go to my seat", "seat", i, "poker-primary"));
         else if (state.seat >= 0) acts.append(el("p", "", "Stand up from your table to change seats."));
