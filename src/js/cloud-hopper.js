@@ -1398,6 +1398,9 @@
       if (!cloud) return;
       if (cloud.kind === "portal") { beginWarp(cloud, fresh); return; }
       const bounce = cloud.kind === "bounce";
+      // A boost or bounce cloud is a landing too: it ends the flip's climb, so a fall long after it is lost as any
+      // other is, never lifted back under where the roll began.
+      climbing = false;
       crew.elevate(0);
       p.y += LAUNCH_CLEARANCE; actor.hop += LAUNCH_CLEARANCE;
       actor.hopV = bounce ? BOUNCE_RISE : BOOST_RISE;
@@ -1683,6 +1686,8 @@
         }
         if (!hookToward(hookCloud.x + hookBite.x, hookCloud.top - hookBite.y, hookCloud.z + hookBite.z, HOOK_FLY * dt)) return;
         hookAt = BIT; hookPull = 0; audio.hookHit();
+        // A hook that bites ends the flip's climb: the swing is the rider's own, as a landing is.
+        climbing = false;
         // Let go before it bit: it lets go at once.
         if (!hookDown) { letGo(); return; }
         actor.jumps = 1;
