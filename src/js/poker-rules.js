@@ -329,11 +329,13 @@
       s.shown = true; version++; log(`${s.name} shows`);
       return true;
     };
-    // Back from sitting out: into the hand still in play if the seat is in it, else by its plan.
+    // Back from sitting out: into the hand still in play if the seat is in it; owing a blind the blinds passed it by, to
+    // post it; a seat that has played here and missed none (back before the blinds came round to it, as between hands)
+    // straight back in, posting nothing; a seat yet to play a hand by its plan.
     const back = id => {
       const s = seats.find(s => s && s.id === id);
       if (!s || s.state !== "sittingOut") return;
-      s.timeouts = 0; s.sitNext = false; s.state = playing() && s.inHand && !s.folded ? "playing" : s.owe ? "postBB" : planned(s);
+      s.timeouts = 0; s.sitNext = false; s.state = playing() && s.inHand && !s.folded ? "playing" : s.owe ? "postBB" : s.hands ? "playing" : planned(s);
       log(`${s.name} is back`);
     };
     // Sitting out by choice: not dealt in from the next hand; a hand the seat is in plays on, its turns checked or folded

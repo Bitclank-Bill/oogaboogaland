@@ -12616,7 +12616,8 @@ body[data-raid-mirror] #overlay {
    or I'm back with Stand up. */
 .poker-seated-plan div > button { flex: 1 1 100%; }
 /* Sit out next hand (or, sitting out, I'm back in its place) and Stand up share the row, half each. */
-.poker-seated-plan :is([data-seated-act="sitout"], [data-seated-act="back"], [data-seated-act="stand"]) { flex: 1 1 0; min-width: 0; }
+/* (side padding kept small so Deal me in fits one line, as Sit out does, and the row never changes height) */
+.poker-seated-plan :is([data-seated-act="sitout"], [data-seated-act="back"], [data-seated-act="stand"]) { flex: 1 1 0; min-width: 0; padding-inline: 4px; }
 #poker .poker-seated-plan [data-seated-act="stand"] { color: #ffb4a6; background: transparent; border-color: #e5533d99; }
 #poker .poker-seated-plan [data-seated-act="stand"]:not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
 .poker-seated-plan :is([data-seated-act="post"], [data-seated-act="wait"]) { flex: 1 1 0; min-width: 0; }

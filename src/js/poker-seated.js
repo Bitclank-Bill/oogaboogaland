@@ -800,7 +800,8 @@
         postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
         // Pressed mid-hand at a live table, Sit is a wish for the next deal; pressed again it is taken back, so it says so.
         backB.setAttribute("aria-pressed", "false");
-        write(backB, "backB", opts.sitWish === 2 ? "Cancel · sit out" : owed ? "Deal me in · post " + owed : "Deal me in");
+        // (one line, as Sit out's, so the row keeps its height: what is owed is said in the note over it)
+        write(backB, "backB", opts.sitWish === 2 ? "Stay out" : "Deal me in");
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
         // Out of chips, the refill takes the moves' row (Fold, Check and Raise put away until it is done).
         for (const b of [foldB, callB, raiseB]) if (b.hidden !== broke) b.hidden = broke;
@@ -815,7 +816,7 @@
       // next deal posts them.
       const unback = !!me && state === "postBB" && !!me.owe && !me.inHand;
       sitB.setAttribute("aria-pressed", String(!!me && (!!me.sitNext || opts.sitWish === 1))); sitB.hidden = !me || planning && !unback || broke || state === "sittingOut";
-      write(sitB, "sitB", unback ? "Cancel · sit out" : "Sit out");
+      write(sitB, "sitB", unback ? "Stay out" : "Sit out");
       if (botsEl) {
         botsEl.hidden = !!opts.live;
         const b = BL.pokerCarry.botCounter(s.seats, s.phase !== "waiting" && s.phase !== "showdown");
@@ -1014,6 +1015,7 @@
       if (k === "a" && practice) { act("auto", !autoDeal); return true; }
       if (k === "o") { act("sitout", 0, version); return true; }
       if (k === "d" && betweenDeal) { act("start"); return true; }
+      if (k === "s" && !showB.hidden) { act("show", 0, version); return true; }
       if (actions.hidden || idle) return false;
       if (k === "f") { if (waiting) queue("fold"); else act("fold", 0, version); return true; }
       if (k === "c") { if (waiting) queue("call"); else act("call", 0, version); return true; }
@@ -1055,7 +1057,7 @@
     H.row(["f"], "Fold"), H.row(["c"], "Check or call"), H.row(["r"], "Bet or raise to the amount chosen"),
     H.row(["1", "2", "3", "4"], "Bet size: min, half pot, pot, all in"), H.row([" "], "Hold to peek at your cards"), H.row(["p"], "Peek on or off"),
     H.row(["arrowleft", "arrowright", "arrowup", "arrowdown"], "Look round the table"), H.row([], "Look round the table", "Drag"), H.row([], "See the board's cards up close", "Point at the board"),
-    H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["o"], "Sit out on or off"),
+    H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["s"], "Show your cards after a hand won by folds"), H.row(["o"], "Sit out on or off"),
     H.row(["escape"], "Stand up")
   ];
   BL.pokerSeated = Object.freeze({ CLOCK_COLOURS, clockStage: stageOf, VIEWS, VIEW_KEY, savedView, saveView, faceCards, create, help });

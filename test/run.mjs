@@ -44553,6 +44553,18 @@ const pokerChecks = (BL) => {
     t.start(); const dealtIn = t.snapshot().seats[0].inHand && t.snapshot().seats[0].state !== "sittingOut";
     record("poker rules: Sit out next hand asked again cancels it whenever that comes, and I'm back drops the wish", wished && cancelled && dealtIn, JSON.stringify({ wished, cancelled, dealtIn }));
   } catch (e) { record("poker rules: Sit out next hand asked again cancels it whenever that comes, and I'm back drops the wish", false, e.message); }
+  // Regression: a player who sat out between hands and was dealt back in before the next deal, having missed no blind,
+  // was made to post the big blind as a new seat would (their plan), though the button offered no post.
+  try {
+    const t = R.create(); t.join("v", "V", false, 0, undefined, undefined, "post"); t.join("b", "B", true, 1); t.join("c", "C", true, 2); t.start();
+    while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); }
+    t.sitOut("v"); t.back("v");
+    const back = { state: t.snapshot().seats[0].state, owe: t.snapshot().seats[0].owe };
+    const fresh = R.create(); fresh.join("n", "N", false, 0, undefined, undefined, "post"); fresh.sitOut("n"); fresh.back("n");
+    const newSeat = fresh.snapshot().seats[0].state;
+    record("poker rules: back from sitting out with no blind missed plays on without posting; a seat yet to play keeps its plan",
+      back.state === "playing" && !back.owe && newSeat === "postBB", JSON.stringify({ back, newSeat }));
+  } catch (e) { record("poker rules: back from sitting out with no blind missed plays on without posting; a seat yet to play keeps its plan", false, e.message); }
   // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
   // and a deal's end restamped the turn's clock though someone had already acted on the street.
   {
