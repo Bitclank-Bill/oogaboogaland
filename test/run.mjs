@@ -46584,6 +46584,21 @@ const pokerChipShuffleChecks = () => {
   // Mid riffle the chip in flight is between its leaning stack and the pile, never under the felt.
   let under = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, L, R, new Float32Array(40)); for (let k = 0; k < 10; k++) if (o[k * 4 + 1] < 0.055 / 2 - 1e-6) under++; }
   record("poker chip shuffle: no chip dips into the felt over a loop", under === 0, "under " + under);
+  // The room's pool on stand-ins of the scene and the room's models: four others already hold every slot when the
+  // visitor starts, and the visitor's own shuffle still draws (one of the others' given up), never more than SLOTS.
+  const node = () => ({ position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, children: [], parent: null, visible: true });
+  const zone = { x: 0, z: 0, yaw: 0, hw: 0.2, hd: 0.1 }, B = context.window.BL;
+  B.scene = { createNode: (o = {}) => Object.assign(node(), o), addChild: (p, c) => { c.parent = p; p.children.push(c); }, removeChild: (p, c) => { p.children.splice(p.children.indexOf(c), 1); c.parent = null; } };
+  B.pokerModels = { CARD_K: 0.45, CHIP_R: 0.0765, RAIL_A: 2.9, RAIL_B: 1.9, RAIL_TOP: 0.915, FELT_Y: 0.78, TABLES: [{ x: 0, z: 0 }],
+    SEATS: Array.from({ length: 9 }, (_, j) => ({ x: 3.4 * Math.cos(j), z: 2.3 * Math.sin(j), yaw: j })), ZONES: { seats: Array.from({ length: 9 }, () => ({ stack: zone, sort: zone })) } };
+  B.pokerChips = { DENOMS: [1, 5, 25, 100, 500, 1000, 5000, 10000], FELT: 0.7815, GAP: 0.0008, CHIP_H: 0.025, spread: (v, out) => out.fill(1), geometry: () => ({ full: Array.from({ length: 8 }, () => ({})), lite: [] }) };
+  const pool = C.create({ tables: [{ root: node() }], lite: false, sound: () => {} });
+  const view = { full: true, heroChair: 8, drawn: () => true, listen: () => 0, panOf: () => 0 };
+  for (const k of [0, 1, 2, 3]) pool.want(k, true, 0);
+  pool.update(1 / 60, view);
+  const othersFirst = pool.drawing;
+  pool.want(8, true, 0); pool.update(1 / 60, view); pool.update(1 / 60, view);
+  record("poker chip shuffle: the visitor's own shuffle draws even when four others hold every slot", othersFirst === 4 && pool.slot(8) >= 0 && pool.drawing === C.SLOTS, JSON.stringify({ othersFirst, hero: pool.slot(8), drawing: pool.drawing }));
   record("poker chip shuffle: its pose bit is inside the room's visual flags (8191) and clear of the others (1 to 64, 256 to 4096)", C.BIT === 128 && C.BIT <= 8191 && (C.BIT & (1 | 2 | 4 | 8 | 16 | 32 | 64 | 768 | 1024 | 2048 | 4096)) === 0);
 };
 // BEGIN pokerCarryChecks

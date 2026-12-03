@@ -180,7 +180,8 @@
       if (view.full) for (let pass = 0; pass < 2; pass++) for (let k = pass ? 0 : view.heroChair, n = pass ? chairs : view.heroChair + 1; k >= 0 && k < n; k++) {
         if (!fade[k] || slotOf[k] >= 0 || !view.drawn((k / 9) | 0)) continue;
         let s = 0; while (s < SLOTS && slotChair[s] >= 0) s++;
-        if (s === SLOTS) break;
+        // The visitor's own shuffle always draws: with every slot taken by others, the longest-held one is given up.
+        if (s === SLOTS) { if (pass) break; s = 0; free(s); }
         slotChair[s] = k; slotOf[k] = s;
         const i = (k / 9) | 0, h = holders[s];
         S.addChild(tables[i].root, h); h.visible = true;
