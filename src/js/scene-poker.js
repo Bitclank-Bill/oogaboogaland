@@ -1087,17 +1087,6 @@
     p.rotation.x = x + (SEAT_BOW - x) * lean; p.rotation.y = y * (1 - lean);
   };
   const PEEK_AHEAD = 0.2, PEEK_EYE = 0.52, PEEK_AIM = 0.13, PEEK_AT = 0.07;
-  // How far a peek slides the eye to the right of the facing line, as a share of its distance to the pair, so the pair
-  // and both fists sit square in the middle of the screen the docked table panel (#poker-panel, at the right) leaves
-  // open; measured once as each peek begins (`measurePeek`).
-  let peekShift = 0;
-  const measurePeek = () => {
-    const W = window.innerWidth, H = window.innerHeight, tab = document.getElementById("poker-panel");
-    let right = W;
-    if (tab && tab.offsetParent !== null) { const r = tab.getBoundingClientRect(); if (r.width > 0 && r.left > W * 0.4 && r.left < W && r.top < H * 0.6 && r.bottom > H * 0.4) right = r.left; }
-    const fov = Math.max(1.08, pilot.eyeFov()), tanH = Math.tan(fov / 2) * W / Math.max(1, H);
-    peekShift = (1 - right / W) * tanH;
-  };
   const reachPair = (cave, i, j, e, atTable = false, side = REACH_SIDE) => {
     const T = BL.pokerModels.TABLES[i], z = BL.pokerModels.ZONES.seats[j].cards, r = cave.root, h = cave.traits.height;
     const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), k = r.scale.y || 1;
@@ -1198,11 +1187,14 @@
       // toward the chair from the pair's middle, PEEK_AIM up it), where the faces are.
       const lean = smooth(peekK), ahead = 0.24 + (PEEK_AHEAD - 0.24) * lean, eye = p.y + 0.85 * h;
       const T = BL.pokerModels.TABLES[(heroChair / 9) | 0], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards;
-      const sf = Math.sin(facing), cf = Math.cos(facing), reach = (T.x + z.x - p.x) * sf + (T.z + z.z - p.z) * cf - ahead, slide = peekShift * lean * Math.max(0, reach);
-      camera.position.x = p.x + ahead * sf - slide * cf; camera.position.z = p.z + ahead * cf + slide * sf;
+      const sf = Math.sin(facing), cf = Math.cos(facing);
+      camera.position.x = p.x + ahead * sf; camera.position.z = p.z + ahead * cf;
       camera.position.y = eye + (Math.min(eye, BL.pokerModels.FELT_Y + PEEK_EYE) - eye) * lean;
-      const down = Math.atan2(BL.pokerModels.FELT_Y + PEEK_AIM - camera.position.y, Math.hypot(T.x + z.x - Math.sin(z.yaw) * PEEK_AT - camera.position.x, T.z + z.z - Math.cos(z.yaw) * PEEK_AT - camera.position.z));
-      const aim = facing - seatYaw * (1 - lean), pitch = seatPitch + (down - seatPitch) * lean;
+      // Peeking, the view turns square onto the pair's middle, so the cards stand in the middle of the screen across.
+      const px = T.x + z.x - Math.sin(z.yaw) * PEEK_AT - camera.position.x, pz = T.z + z.z - Math.cos(z.yaw) * PEEK_AT - camera.position.z;
+      const down = Math.atan2(BL.pokerModels.FELT_Y + PEEK_AIM - camera.position.y, Math.hypot(px, pz));
+      const look = facing - seatYaw, turn = Math.atan2(Math.sin(Math.atan2(px, pz) - look), Math.cos(Math.atan2(px, pz) - look));
+      const aim = look + turn * lean, pitch = seatPitch + (down - seatPitch) * lean;
       camera.target.x = camera.position.x + Math.sin(aim); camera.target.z = camera.position.z + Math.cos(aim);
       camera.target.y = camera.position.y + Math.tan(pitch);
       camera.fov = Math.max(1.08, pilot.eyeFov());
@@ -1228,7 +1220,6 @@
     // Which of the visitor's two cards lie in front of them now (bit k for card k), for the inset to show as they land.
     const landed = pair && pair.visible ? (pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0) : 0;
     const want = in3d() && seatedUi.peeking && holding ? 1 : 0;
-    if (want && peekK === 0) measurePeek();
     peekK = want ? Math.min(1, peekK + dt / 0.22) : Math.max(0, peekK - dt / 0.18);
     let focusTable = atOwnTable() ? seatTable : panel.focused ? selected : -1, best = Infinity;
     for (let i = 0; i < TABLE_N; i++) {
