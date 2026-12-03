@@ -242,7 +242,7 @@ const create = (now, env, name = "") => {
     // A host of a table nobody sat at chooses its rules before anything is dealt (`setup.awaiting`), however they came
     // to the chair: a sit between hands, or a seat asked for during one and given at the next start.
     if (!setup.host) { setup.host = q.id; setup.bots = rules.snapshot(null).seats.filter((x) => x && x.bot).length; setup.applied = setup.bots; setup.awaiting = now; nextHandAt = 0; }
-    if (!look) draw(q, 0); else job("read", q);
+    if (look || !draw(q, 0)) job("read", q);
     return true;
   };
   // Chips drawn for a seat come to it: one watching joins the game with them, and one playing is topped up between hands.

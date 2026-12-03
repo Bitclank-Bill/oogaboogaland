@@ -1471,6 +1471,20 @@ test("a table restarted before the database answered pays the last sitting whole
   assert.deepEqual([only.wallets.get(1), new Map(bare.accountWrites()).get(1)], [{ chips: 1600, play: {} }, null]);
 });
 
+test("a player sitting down while the database is too far behind for another draw is told their chips once it answers", () => {
+  const bank = memoryBank(), p = { id: 1, login: "p1", display: "One" }, now = 1.7e12, g = poker.create(now, {}, TABLE);
+  g.join(p, now);
+  const sit = () => g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now);
+  for (let i = 0; i < 6; i++) { sit(); g.message(p, { t: "stand" }, now); }
+  sit();
+  assert.deepEqual([g.stateFor(p).you.chips, g.stateFor(p).you.buying], [-1, false], "no draw made");
+  for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now);
+  assert.equal(g.stateFor(p).you.chips, 1000);
+  g.message(p, poker.parse({ t: "plan", plan: "post", chips: 500 }), now);
+  for (const j of g.jobs()) g.ran(j, bank.run(j), now);
+  assert.equal(g.stateFor(p).you.stack, 500, "and they can sit with them");
+});
+
 test("a newcomer sits with no chips and draws as many as they ask for from their one total; standing pays them back", () => {
   const bank = memoryBank(new Map([[2, { chips: 1730, play: {} }]]));
   const g = create(1.7e12, {}, TABLE, bank), rules = g.debug.rules;
