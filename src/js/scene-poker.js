@@ -2557,26 +2557,38 @@
   // Whether the visitor's Ooga stands within 1.2 m of a gaming table's edge (they are for watching; the act button there
   // only says so).
   // The cashier (poker-cashier.js): whoever comes to the window with under a buy-in in all is topped up to it, free. A
-  // signed-in player's total is the server's to change (`refill`, on their feet); it is paid out as the new total comes.
+  // signed-in player's total is the server's to change (`refill`, on their feet); what its answer gave is paid out.
   const CASH_WAIT = 6;
-  // (`cashHad`: their total as they asked, so the chips pushed across are exactly what they were given)
-  let cashAsked = 0, cashHad = 0;
+  // (`cashTops`: the server's answers as they asked, so the next is theirs)
+  let cashAsked = 0, cashTops = 0;
   const nearCashier = () => !seated && !!avatar && pilot.player === avatar && salon < 0 && !exterior && !roofLevel() && room.cashier.near(avatar.root.position.x, avatar.root.position.z);
   const cashierSays = line => { const m = room.cashier.mouth; fx.sayAt(m.x, m.y, m.z, line, 5); };
-  const payOut = () => { const got = chipRest + chipSeat - cashHad; cashAsked = 0; room.cashier.pay(got); cashierSays(`Here's ${got.toLocaleString("en-US")}: you're ${cashHad ? "back " : ""}up to 1,000 chips. Good luck!`); };
-  const useCashier = () => {
-    const say = n => n.toLocaleString("en-US"), full = BL.pokerRules.BUY_IN, live = session.live;
-    if (cashAsked || room.cashier.paying || !nearCashier()) return;
-    if (live ? !live.serverDeals : BL.pokerLive.hosted()) { cashierSays("One moment, I'm still opening the vault."); return; }
-    showChipTotal(); cashHad = chipRest + chipSeat;
+  const payOut = got => { room.cashier.pay(got); cashierSays(`Here's ${got.toLocaleString("en-US")}: you're ${got < BL.pokerRules.BUY_IN ? "back " : ""}up to 1,000 chips. Good luck!`); };
+  // Why the cashier gives them nothing, said; false when nothing stands in the way.
+  const cashierRefuses = () => {
+    const say = n => n.toLocaleString("en-US"), full = BL.pokerRules.BUY_IN;
+    showChipTotal();
     if (seatTable >= 0 || chipOut) cashierSays("You still have chips at a table. Come back when you've left it.");
     else if (chipRest < 0) cashierSays("One moment, I'm counting your chips.");
     else if (chipRest >= full) cashierSays(`You have ${say(chipRest)} chips. I top players up to ${say(full)} when they drop below it.`);
-    else if (!live) { setChips(full); showChipTotal(); payOut(); }
-    else {
-      try { live.action("refill"); cashAsked = performance.now() / 1000; }
-      catch { cashierSays("I can't reach the vault. Try again in a moment."); }
-    }
+    else return false;
+    return true;
+  };
+  const useCashier = () => {
+    const full = BL.pokerRules.BUY_IN, live = session.live;
+    if (cashAsked || room.cashier.paying || !nearCashier()) return;
+    if (live ? !live.serverDeals : BL.pokerLive.hosted()) { cashierSays("One moment, I'm still opening the vault."); return; }
+    if (cashierRefuses()) return;
+    if (!live) { const got = full - chipRest; setChips(full); showChipTotal(); payOut(got); return; }
+    try { cashTops = live.tops; live.action("refill"); cashAsked = performance.now() / 1000; }
+    catch { cashierSays("I can't reach the vault. Try again in a moment."); }
+  };
+  const stepCashier = () => {
+    const live = session.live, told = !!live && live.tops !== cashTops;
+    if (!told && performance.now() / 1000 - cashAsked <= CASH_WAIT) return;
+    cashAsked = 0;
+    if (told && live.topped) payOut(live.topped);
+    else if (!cashierRefuses()) cashierSays("I can't reach the vault. Try again in a moment.");
   };
   const nearGame = () => {
     if (seated || !avatar) return false;
@@ -3141,7 +3153,7 @@
     // are drawn where this frame leaves them.
     room.games.update(dt, camera, gameCtx);
     room.cashier.update(dt, avatar ? avatar.root.position.x : NaN, avatar ? avatar.root.position.z : NaN);
-    if (cashAsked) { if (chipRest >= BL.pokerRules.BUY_IN) payOut(); else if (performance.now() / 1000 - cashAsked > CASH_WAIT) { cashAsked = 0; cashierSays("I can't reach the vault. Try again in a moment."); } }
+    if (cashAsked) stepCashier();
     if (room.root.visible) smokeSeats(elapsed);
     crowdTimer += dt;
     if (crowdTimer >= 1) { crowdTimer = 0; crowd.setCap(crowdCap()); }

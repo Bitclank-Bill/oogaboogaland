@@ -46688,6 +46688,10 @@ const pokerChipShuffleChecks = BL => {
   const paused = room.held(0) && where() === pausedAt && room.time(0) === at && tall === 5 && room.under(0) > 0;
   room.pause(0, false); run(1); const resumed = room.held(0) && room.time(0) > at && room.under(0) === 0;
   record("poker chip shuffle: a peek pauses it, its ten chips standing still in two level stacks where they are, and it goes on after", paused && resumed, JSON.stringify({ paused, resumed, tall }));
+  // Stopped as a peek's pause begins, they all go back to the stack.
+  room.pause(0, true); run(0.1); room.stop(0); run(0.6); const stranded = where() !== still;
+  record("poker chip shuffle: stopped while a peek pauses it, every chip is back on the stack", !stranded, where());
+  room.pause(0, false); run(0.6); room.want(0, true, 10); run(1);
   room.stop(0); const let0 = room.held(0), back = where() === still; run(0.6);
   record("poker chip shuffle: it shuffles ten of the seat's own chips, and stopping puts them back where they stood at once", lent && away && stay === used - 10 && most === used && tb.used === used && worth === 1000 && !let0 && back && where() === still,
     JSON.stringify({ lent, away, stay, most, used, now: tb.used, worth, let0, back, later: where() === still }));

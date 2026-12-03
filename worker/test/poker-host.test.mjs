@@ -1548,6 +1548,11 @@ test("the cashier tops a player on their feet up to 1,000, and gives nobody else
   for (const id of [1, 2, 3]) { const p = person(id); g.join(p, now); ask(p); ask(p); }
   assert.deepEqual([1, 2, 3].map((id) => bank.wallets.get(id).chips), [1000, 1200, 10], "short: topped up; over: as they were; with chips at a table: not yet");
   assert.equal(g.stateFor(person(1)).you.rest, 1000, "and the page hears the new total");
+  // The page pays out what the bank gave, never a rise from elsewhere: here another table's winnings came home meanwhile.
+  const p = person(5); bank.wallets.set(5, { chips: 200, play: {} }); g.join(p, now); bank.wallets.get(5).chips = 45000; ask(p);
+  const you = g.stateFor(p).you; assert.deepEqual([you.rest, you.tops, you.topped], [45000, 1, 0], "answered, and given nothing");
+  const q = person(6); bank.wallets.set(6, { chips: 200, play: {} }); g.join(q, now); ask(q);
+  assert.equal(g.stateFor(q).you.topped, 800, "given what they were short");
 });
 
 test("the database keeps one row a player: changes made at once both land, and an account that is gone gets nothing", async () => {

@@ -164,7 +164,7 @@
         if (going && held[k]) over[k] = 1;
         const still = rest[k];
         rest[k] = !held[k] ? 0 : paused[k] ? Math.min(1, still + dt / SETTLE) : Math.max(0, still - dt / SETTLE);
-        if (rest[k] !== still) draw(k);
+        if (held[k] && rest[k] !== still) draw(k);
         fade[k] = going ? Math.min(1, fade[k] + dt / FADE) : Math.max(0, fade[k] - dt / FADE);
         if (!fade[k]) over[k] = 0;
         // (the chips go on once they are back from their rest)

@@ -487,6 +487,8 @@ const create = (now, env, name = "") => {
         // All their chips but those on this seat, -1 not counted yet, and how many of those are at another table: as they last
         // drew there, since a table tells the database nothing of its hands until it pays a seat back.
         rest: q.purse >= 0 ? q.purse + q.rest + q.due : -1, afar: q.rest, pending: q.pending !== NONE, look: seat >= 0 && !!q.look, standing: q.standing, ack: q.ack,
+        // The cashier's answers to this connection, and what the last one gave.
+        tops: q.tops || 0, topped: q.topped || 0,
         out: q.out || 0, releaseAt: q.outAt ? q.outAt + SIT_OUT_MS : 0 } : null
     };
   };
@@ -500,7 +502,7 @@ const create = (now, env, name = "") => {
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
         stack: 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0, out: 0, outAt: 0, look: false,
         sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0 });
-      q.connected = true; q.awayAt = 0;
+      q.connected = true; q.awayAt = 0; q.tops = q.topped = 0;
       owes(p.id, kept);
       // (their total, for the page to show as they walk the floor)
       if (seatOf(q) < 0) job("read", q);
@@ -752,6 +754,7 @@ const create = (now, env, name = "") => {
       }
       if (!here) return false;
       read(r);
+      if (j.t === "top") { q.tops++; q.topped = r ? r.got : 0; }
       if (j.t === "buy") {
         if (!q.want || j.op !== q.op) return false;
         q.want = 0; q.done = j.op;
