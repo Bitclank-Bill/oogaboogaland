@@ -633,6 +633,16 @@
     };
     amount.addEventListener("focus", onAmountFocus); amount.addEventListener("keydown", onAmountKey); amount.addEventListener("change", typed); amount.addEventListener("blur", typed);
     for (const host of tab ? [el, tab] : [el]) { host.addEventListener("click", onClick); host.addEventListener("input", onInput); }
+    // A press of the pointer anywhere in the seated panels gives the focus back to the page once it lets go (a button, the
+    // slider, an emote, the rail's grips), so the table's keys (Space to peek, F, C, R…) work straight after, as they do
+    // before any press: a focused button would take Space for itself, and the slider every key. Typing in the amount keeps
+    // it, and the keyboard's own focus (Tab) is left alone.
+    const unfocus = e => {
+      const f = document.activeElement;
+      if (!f || f === document.body || f === amount || !el.contains(f) || e.pointerType === "") return;
+      f.blur();
+    };
+    el.addEventListener("pointerup", unfocus); el.addEventListener("pointercancel", unfocus);
     // A press on the visitor's own cards peeks while held (a drag that starts there peeks rather than looks); a press
     // anywhere else is left to the look, so looking round never acts.
     const hover = e => { const r = canvas.getBoundingClientRect(); hoverX = e.clientX - r.left; hoverY = e.clientY - r.top; };
@@ -1048,6 +1058,7 @@
       if (actionsSize) actionsSize.disconnect();
       show(false);
       for (const host of tab ? [el, tab] : [el]) { host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); }
+      el.removeEventListener("pointerup", unfocus); el.removeEventListener("pointercancel", unfocus);
       amount.removeEventListener("focus", onAmountFocus); amount.removeEventListener("keydown", onAmountKey); amount.removeEventListener("change", typed); amount.removeEventListener("blur", typed);
       canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", hover); canvas.removeEventListener("pointerleave", unhover);
       window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
