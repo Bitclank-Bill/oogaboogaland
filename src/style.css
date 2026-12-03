@@ -12612,10 +12612,11 @@ body[data-raid-mirror] #overlay {
 .poker-players-pop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; padding-top: 0.09em; font-size: calc(26px * var(--lk)); line-height: 1; translate: 0 3.25px; pointer-events: none; }
 .poker-players-pop[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .poker-players-pop { translate: none; } }
-/* The voice mark to the right of the name, which gives way to it. */
-.poker-players-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.poker-players-name b { min-width: 0; }
-#poker .poker-seated .poker-players-voice { min-width: 0; min-height: 0; flex: none; margin: -4px; padding: 4px; border: 0; background: none; border-radius: 6px; color: var(--pk-muted); }
+/* The voice mark to the right of the name, in the middle of the row; the name gives way to it and the note under it wraps. */
+.poker-players-who { grid-template-columns: minmax(0, 1fr) auto; }
+.poker-players-who > :is(b, small) { grid-column: 1; }
+.poker-players-who:has(> .poker-players-voice:not([hidden])) small { white-space: normal; }
+#poker .poker-seated .poker-players-voice { min-width: 0; min-height: 0; grid-area: 1 / 2 / 3 / 3; align-self: center; margin: -4px -4px -4px 0; padding: 4px; border: 0; background: none; border-radius: 6px; color: var(--pk-muted); }
 #poker .poker-seated .poker-players-voice[hidden] { display: none; }
 #poker .poker-seated .poker-players-voice[data-voice="speaking"] { color: #35ff7e; }
 #poker .poker-seated .poker-players-voice[data-voice="muted"] { color: #ff7a5c; }
