@@ -988,7 +988,7 @@
   // The one-handed chip shuffle (poker-chip-shuffle.js), made in `enter`: the visitor's own wish (`shuffleMine`), set by
   // a right-click on the view or the emote row's chip button, whenever they like while seated (players shuffle all the
   // time, on their turn too), and let go on a peek or standing up; it goes to the room as its pose's BIT, as a peek does.
-  let shuffle = null, shuffleMine = false, shuffleClock = 0, shuffleAsked = -Infinity;
+  let shuffle = null, shuffleMine = false, shuffleOn = false, shuffleClock = 0, shuffleAsked = -Infinity;
   // Who sat at each chair as the shuffles last saw it (the visitor's Ooga or a remote's record), made in `enter`: a
   // chair that changes hands drops its shuffle at once, so a new sitter never inherits the last one's chips.
   let shuffleBy = null;
@@ -1015,9 +1015,11 @@
   const stepShuffle = dt => {
     shuffleClock += dt;
     if (shuffleMine && shuffleBlocked()) shuffleMine = false;
+    // Shift held shuffles too, giving way to a peek and going on after it.
+    shuffleOn = shuffleMine || seatedUi.shown && seatedUi.shiftHeld && !shuffleBlocked();
     for (let k = 0; k < CHAIRS; k++) {
       const mine = seated && k === heroChair, rec = mine ? null : owner[k];
-      const by = mine ? avatar : rec, on = (mine ? shuffleMine : !!(rec && rec.visual && rec.visual[3] & BL.pokerChipShuffle.BIT) && !(rec.visual[3] & PEEK_BIT)) && !tooShort(k);
+      const by = mine ? avatar : rec, on = (mine ? shuffleOn : !!(rec && rec.visual && rec.visual[3] & BL.pokerChipShuffle.BIT) && !(rec.visual[3] & PEEK_BIT)) && !tooShort(k);
       if (by !== shuffleBy[k]) {
         const old = shuffleBy[k], cave = old === avatar ? avatar : old ? remotes.body(old.id) : null;
         if (cave) shuffle.yield(cave, k);
@@ -1025,7 +1027,7 @@
       }
       shuffle.want(k, on, shuffleClock);
     }
-    seatedUi.setShuffle(shuffleMine, shuffleMine || !shuffleBlocked());
+    seatedUi.setShuffle(shuffleOn, shuffleOn || !shuffleBlocked());
     shuffleView.full = !calm; shuffleView.heroChair = seated ? heroChair : -1;
     shuffle.update(dt, shuffleView);
   };
@@ -2591,7 +2593,7 @@
 
     chips = BL.pokerChips.create(room.tables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
     shuffle = BL.pokerChipShuffle.create({ chips: chips.tables, sound: (kind, level, pan) => panel.tableSound(kind, 1, level, pan) });
-    shuffleMine = false; shuffleClock = 0; shuffleAsked = -Infinity; shuffleBy = new Array(CHAIRS).fill(null); ctx.canvas.addEventListener("pointerdown", onShufflePress);
+    shuffleMine = shuffleOn = false; shuffleClock = 0; shuffleAsked = -Infinity; shuffleBy = new Array(CHAIRS).fill(null); ctx.canvas.addEventListener("pointerdown", onShufflePress);
     for (const t of room.tables) t.deal.register();
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{
       // Tabletop objects within reach take precedence over the player’s body pick spheres (priority 1).
@@ -2934,7 +2936,7 @@
     if (drivenHere) {
       const p = drivenHere.root.position, visual = BL.crew.visualState(drivenHere);
       if (visual && drivenHere === avatar && seated && peekK > 0.5) visual[3] |= PEEK_BIT;
-      if (visual && drivenHere === avatar && seated && shuffleMine) visual[3] |= BL.pokerChipShuffle.BIT;
+      if (visual && drivenHere === avatar && seated && shuffleOn) visual[3] |= BL.pokerChipShuffle.BIT;
       // Seated, the turn of the head goes where an aim's would (nothing aims at a table): `seatHead`'s, for the others' pages.
       if (visual && drivenHere === avatar && seated) visual[2] = Math.round(avatar.parts.head.rotation.y * 100);
       BL.net.sendPose(p.x, p.y - drivenHere.baseY, p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
@@ -3336,7 +3338,7 @@
     unsubscribeAccount(); unsubscribeAccount = null; unsubscribeReactions(); unsubscribeReactions = null; BL.net.setBody(null);
     for (const t of room.tables) { t.agent.dispose(); t.deal.dispose(); }
     chips.dispose(); chips = sortPosed = null;
-    shuffle = shuffleBy = null; shuffleMine = false; roomCanvas.removeEventListener("pointerdown", onShufflePress);
+    shuffle = shuffleBy = null; shuffleMine = shuffleOn = false; roomCanvas.removeEventListener("pointerdown", onShufflePress);
     room.games.dispose(); gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
     market.dispose();market=null;weather=null;
     unlistenBlock(); unlistenBlock = null; blockLight = compactFloor = coarsePointer = null;

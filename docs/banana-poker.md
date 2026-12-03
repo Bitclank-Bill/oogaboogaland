@@ -1020,7 +1020,7 @@ accounts at a live table; the frame-rate lane.
 
 Seated, a player can shuffle their chips one-handed while they wait
 (`poker-chip-shuffle.js`): a right-click on the view, or the 🪙 button first
-in the emotes the Emote button opens, starts it and the same again stops it. Their
+in the emotes the Emote button opens, starts it and the same again stops it; held, Shift shuffles until it is let go. Their
 right fist, turned palm down (the forearm rolls with it), rests just over the top of
 two short columns on the felt, centred on them, next to their cards, where that hand rests, the body leaning in
 as far as the arm is too short (`poker-tells.js` `handle`; a few of the smallest
@@ -1040,7 +1040,8 @@ disabled; an all in only holds it, and it goes on once the player has won chips
 back. They mix and come back as a real out-shuffle does. It runs whenever the player
 wants while seated, on their turn, folded or with a dialog open, until they stop it,
 peek at their cards or stand up. The chips are in place the moment it starts and
-back on their columns the moment it stops, with no flight either way, and a peek does not start it again.
+back on their columns the moment it stops, with no flight either way, and a peek does not
+start it again unless Shift is still held, when it goes on after the peek.
 
 It builds on the table sounds: each chip landing in the riffle, each squaring tap
 and the set-down play the table's recorded chip landing (#1017, `poker-foley.js`,
