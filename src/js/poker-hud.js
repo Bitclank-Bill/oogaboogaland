@@ -293,6 +293,8 @@
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
     const cue = (kind, alert = false) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
+      // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
+      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, 0, raps[0] - BL.pokerFoley.KNOCK_AT); foley?.play(kind, false, 0, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8); return; }
       if (foley?.play(kind, alert) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
     };
     const tableSound = (kind, n) => {
@@ -303,8 +305,6 @@
         if (audio.currentTime < riffleUntil) return;
         riffleUntil = audio.currentTime + .75;
       }
-      // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
-      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, 0, raps[0] - BL.pokerFoley.KNOCK_AT); foley?.play(kind, false, 0, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8); return; }
       foley?.play(kind);
     };
     // Raw public transitions arrive before the dealer's staged result. The final call/check must still sound
