@@ -988,19 +988,21 @@
   const PEEK_BIT = 64, NEAR_IN = 13, NEAR_OUT = 16;
   // The one-handed chip shuffle (poker-chip-shuffle.js), made in `enter`: the visitor's own wish (`shuffleMine`), set by
   // a right-click on the view or the emote row's chip button, whenever they like while seated (players shuffle all the
-  // time, on their turn too), and let go on a peek or standing up; it goes to the room as its pose's BIT, as a peek does.
+  // time, on their turn too), paused by a peek and let go on standing up; it goes to the room as its pose's BIT, as a peek does.
   let shuffle = null, shuffleMine = false, shuffleOn = false, shuffleClock = 0, shuffleAsked = -Infinity;
   // Who sat at each chair as the shuffles last saw it (the visitor's Ooga or a remote's record), made in `enter`: a
   // chair that changes hands drops its shuffle at once, so a new sitter never inherits the last one's chips.
   let shuffleBy = null;
-  // Ten chips are what a shuffle takes. A peek, or a stack left with fewer, ends it; an all in only holds it until the hand
+  // Ten chips are what a shuffle takes. A stack left with fewer ends it; a peek keeps one from starting and pauses one
+  // under way (its chips stay where they are, `pause`); an all in only holds it until the hand
   // is over and the chips are back.
   const tooShort = k => chips.tables[(k / 9) | 0].chipsOf(k % 9) < BL.pokerChips.LEND;
   const waiting = k => {
     const s = snapshots[(k / 9) | 0], p = s && s.seats[k % 9];
     return chips.tables[(k / 9) | 0].stagePending || !!p && p.inHand && !p.folded && p.stack === 0 && !s.result;
   };
-  const shuffleBlocked = () => !seated || heroChair < 0 || pendingStand || peekK > 0 || tooShort(heroChair) && !waiting(heroChair);
+  const shuffleOver = () => !seated || heroChair < 0 || pendingStand || tooShort(heroChair) && !waiting(heroChair);
+  const shuffleBlocked = () => peekK > 0 || shuffleOver();
   // A press starts one at most once every HOLD seconds, so neither a held key nor a spammed button floods the room.
   const toggleShuffle = () => {
     if (!shuffle || !shuffleMine && (shuffleClock - shuffleAsked < BL.pokerChipShuffle.HOLD || shuffleBlocked())) return false;
@@ -1015,18 +1017,19 @@
   // they hold (but not over a peek), nothing elsewhere.
   const stepShuffle = dt => {
     shuffleClock += dt;
-    if (shuffleMine && shuffleBlocked()) shuffleMine = false;
-    // Shift held shuffles too, giving way to a peek and going on after it.
-    shuffleOn = shuffleMine || seatedUi.shown && seatedUi.shiftHeld && !shuffleBlocked();
+    if (shuffleMine && shuffleOver()) shuffleMine = false;
+    // Shift held shuffles too.
+    shuffleOn = shuffleMine || seatedUi.shown && seatedUi.shiftHeld && !(shuffleOn ? shuffleOver() : shuffleBlocked());
     for (let k = 0; k < CHAIRS; k++) {
       const mine = seated && k === heroChair, rec = mine ? null : owner[k];
-      const by = mine ? avatar : rec, on = (mine ? shuffleOn : !!(rec && rec.visual && rec.visual[3] & BL.pokerChipShuffle.BIT) && !(rec.visual[3] & PEEK_BIT)) && !tooShort(k);
+      const by = mine ? avatar : rec, on = (mine ? shuffleOn : !!(rec && rec.visual && rec.visual[3] & BL.pokerChipShuffle.BIT)) && !tooShort(k);
       if (by !== shuffleBy[k]) {
         const old = shuffleBy[k], cave = old === avatar ? avatar : old ? remotes.body(old.id) : null;
         if (cave) shuffle.yield(cave, k);
         shuffle.drop(k); shuffleBy[k] = by;
       }
       shuffle.want(k, on, shuffleClock);
+      shuffle.pause(k, mine ? peekK > 0 : !!(rec && rec.visual && rec.visual[3] & PEEK_BIT));
     }
     seatedUi.setShuffle(shuffleOn, shuffleOn || !shuffleBlocked());
     shuffleView.full = !calm; shuffleView.heroChair = seated ? heroChair : -1;
@@ -1176,7 +1179,7 @@
     const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), k = r.scale.y || 1;
     const back = side === REACH_SIDE ? REACH_BACK : REACH_BACK_HIDE;
     const x = (atTable ? 0 : T.x) + z.x - Math.sin(z.yaw) * back - r.position.x, wz = (atTable ? 0 : T.z) + z.z - Math.cos(z.yaw) * back - r.position.z;
-    BL.pokerTells.peek(cave, e, (x * c - wz * sn) / k, (BL.pokerModels.FELT_Y + REACH_UP * h - r.position.y) / k, (x * sn + wz * c) / k, (z.hw + side * h) / k, side === REACH_SIDE ? 0 : 1);
+    BL.pokerTells.peek(cave, e, (x * c - wz * sn) / k, (BL.pokerModels.FELT_Y + Math.max(REACH_UP * h, shuffle ? shuffle.under(i * 9 + j) + 0.07 : 0) - r.position.y) / k, (x * sn + wz * c) / k, (z.hw + side * h) / k, side === REACH_SIDE ? 0 : 1);
   };
   // A table leaving the view's reach: its figures sit plainly, its beads and props go, its tells' state runs on.
   const stillTable = i => {
@@ -1640,7 +1643,28 @@
   const BUTTON_SLIDE = 0.7;
   // Each chair's ALL IN marker (`allInT`, -1 off the felt, 0 to 1 on its way from the dealer, 1 down in front of the
   // player): thrown in by the dealer as its player goes all in, ALLIN_FLY s along an arc ALLIN_ARC high, spinning, to the
-  // spot where the button would lie, or beside the button on the button's seat; gone with the hand's result. Allocates nothing.
+  // player's marker spot (`markSpot`); gone with the hand's result. Allocates nothing.
+  // Where seat j's markers lie at table i, into MARK: the dealer button (`which` 0) and the ALL IN or MISSED BLIND one (1).
+  // With a bet in front of the seat each stands beside it (pokerModels' zones); with none, one alone lies centred on the
+  // cards and two side by side, centred together. A bet pushed in moves them aside at once, one swept away only
+  // after BET_GONE s, as its chips leave. They slide (MARK_EASE) rather than jump.
+  const MARK = { x: 0, z: 0, yaw: 0 }, MARK_APART = 0.085, BET_GONE = 0.35, MARK_EASE = 9;
+  let betIdle = null;
+  const markSpot = (i, j, which, button, other) => {
+    const z = BL.pokerModels.ZONES.seats[j], q = betIdle[i * 9 + j] < BET_GONE ? which ? z.allIn[button ? 1 : 0] : z.button : z.bet;
+    MARK.x = q.x; MARK.z = q.z; MARK.yaw = q.yaw;
+    if (q === z.bet && button && other) {
+      // The button keeps to the side it stands on beside a bet.
+      const c = Math.cos(q.yaw), sn = Math.sin(q.yaw), left = (z.button.x - q.x) * c - (z.button.z - q.z) * sn > 0, off = left === !which ? MARK_APART : -MARK_APART;
+      MARK.x += c * off; MARK.z -= sn * off;
+    }
+    return MARK;
+  };
+  const slideMark = (n, at, dt) => {
+    const k = calm ? 1 : 1 - Math.exp(-MARK_EASE * dt);
+    n.position.x += (at.x - n.position.x) * k; n.position.z += (at.z - n.position.z) * k; n.rotation.y = at.yaw;
+  };
+  const otherMark = (i, j) => room.tables[i].missed[j].visible || allInT[i * 9 + j] >= 0;
   const ALLIN_FLY = 0.55, ALLIN_ARC = 0.32, ALLIN_SPIN = 3 * Math.PI;
   let allInT = null;
   const stepAllIns = dt => {
@@ -1650,16 +1674,18 @@
       for (let j = 0; j < 9; j++) {
         // A seat that owes a missed blind (the rules' `owe`) has the MISSED BLIND button lying where the button would.
         const p = s && s.seats[j], k = i * 9 + j, n = markers[j], miss = view.missed[j], owes = !!p && !!p.owe && !p.inHand;
+        betIdle[k] = chips.tables[i].value(BL.pokerChips.BET + j) ? 0 : betIdle[k] + dt;
+        const fresh = owes && !miss.visible;
         if (miss.visible !== owes) miss.visible = owes;
-        if (owes) { const z = M.ZONES.seats[j].allIn[s.dealer === j ? 1 : 0]; miss.position.x = z.x; miss.position.z = z.z; miss.position.y = M.FELT_Y + 0.004; miss.rotation.y = z.yaw; }
+        if (owes) { const z = markSpot(i, j, 1, btnSeat[i] === j, true); if (fresh) { miss.position.x = z.x; miss.position.z = z.z; } miss.position.y = M.FELT_Y + 0.004; slideMark(miss, z, dt); }
         const on = !!p && p.inHand && !p.folded && p.stack === 0 && !s.result && s.phase !== "waiting";
         if (!on) { if (allInT[k] >= 0) { allInT[k] = -1; n.visible = false; } continue; }
-        const z = M.ZONES.seats[j].allIn[s.dealer === j ? 1 : 0];
+        const z = markSpot(i, j, 1, btnSeat[i] === j, true);
         if (allInT[k] < 0) {
           allInT[k] = calm ? 1 : 0; n.visible = true;
           // The dealer's free hand reaches out after it, when it has nothing else to do.
           if (!calm && !view.deal.stage && !view.deal.dealing) view.deal.gesture("push", z.x, z.z, ALLIN_FLY);
-        } else if (allInT[k] >= 1) { n.position.x = z.x; n.position.z = z.z; n.rotation.y = z.yaw; continue; }
+        } else if (allInT[k] >= 1) { slideMark(n, z, dt); continue; }
         const u = allInT[k] = Math.min(1, allInT[k] + dt / ALLIN_FLY), e = smooth(u);
         n.position.x = deck.x + (z.x - deck.x) * e; n.position.z = deck.z + (z.z - deck.z) * e;
         n.position.y = M.FELT_Y + 0.01 + ALLIN_ARC * Math.sin(Math.PI * u);
@@ -1673,7 +1699,7 @@
     for (let i = 0; i < TABLE_N; i++) { const s = snapshots[i]; if (s && s.dealer >= 0 && btnSeat[i] !== (room.tables[i].deal.drawAhead && !room.tables[i].deal.drawDealt ? BUTTON_HOME : s.dealer)) placeButton(i, s, true); }
     for (let i = 0; i < TABLE_N; i++) {
       const k = i * 7;
-      if (btnSlide[k + 6] >= 1) continue;
+      if (btnSlide[k + 6] >= 1) { const j = btnSeat[i]; if (j >= 0) slideMark(room.tables[i].button, markSpot(i, j, 0, true, otherMark(i, j)), dt); continue; }
       const u = btnSlide[k + 6] = Math.min(1, btnSlide[k + 6] + dt / BUTTON_SLIDE), e = smooth(u), n = room.tables[i].button;
       const x0 = btnSlide[k], z0 = btnSlide[k + 1], x1 = btnSlide[k + 3], z1 = btnSlide[k + 4];
       const a0 = Math.atan2(x0, z0), a1 = Math.atan2(x1, z1), r0 = Math.hypot(x0, z0), r1 = Math.hypot(x1, z1);
@@ -1762,7 +1788,7 @@
     if (s.dealer < 0) { btnSeat[i] = -1; return; }
     const to = waits ? BUTTON_HOME : s.dealer;
     if (to === btnSeat[i]) return;
-    const b = waits ? HOME_SPOT() : BL.pokerModels.ZONES.seats[s.dealer].button, n = view.button, k = i * 7, slide = btnSeat[i] !== -1 && seen && !calm;
+    const b = waits ? HOME_SPOT() : markSpot(i, s.dealer, 0, true, otherMark(i, s.dealer)), n = view.button, k = i * 7, slide = btnSeat[i] !== -1 && seen && !calm;
     btnStraight[i] = btnSeat[i] === BUTTON_HOME || to === BUTTON_HOME ? 1 : 0;
     btnSeat[i] = to; n.position.y = BL.pokerModels.FELT_Y + 0.02;
     btnSlide[k] = n.position.x; btnSlide[k + 1] = n.position.z; btnSlide[k + 2] = n.rotation.y;
@@ -2578,7 +2604,7 @@
     emoteBy = new Array(CHAIRS).fill(null); emoteEmoji = new Array(CHAIRS).fill(""); emoteTime = new Float32Array(CHAIRS); emoteCount = new Int32Array(CHAIRS);
     gestureKind = new Uint8Array(CHAIRS); gestureT = new Float32Array(CHAIRS); shownChair = new Int16Array(9).fill(-1); shownCount = new Int32Array(9); heroChair = -1;
     nearTable = new Uint8Array(TABLE_N); lifted = new Float32Array(CHAIRS); liftE = new Float32Array(CHAIRS * 2); flatGeo = new Array(CHAIRS * 2).fill(null); bentGeo = new Array(CHAIRS * 2).fill(null);
-    allInT = new Float32Array(CHAIRS).fill(-1); remotePeek = new Float32Array(CHAIRS); remotePosed = new Uint8Array(CHAIRS); remoteHead = new Float32Array(CHAIRS * 2); peekK = 0; peekPosed = false;
+    allInT = new Float32Array(CHAIRS).fill(-1); betIdle = new Float32Array(CHAIRS).fill(BET_GONE); remotePeek = new Float32Array(CHAIRS); remotePosed = new Uint8Array(CHAIRS); remoteHead = new Float32Array(CHAIRS * 2); peekK = 0; peekPosed = false;
     const chairs = BL.pokerModels.SEATS;
     tells = BL.pokerTells.create(BL.pokerModels.TABLES, chairs); tellViews = BL.pokerModels.TABLES.map(() => BL.pokerTells.makeView(chairs));
     tellFresh = new Uint8Array(BL.pokerModels.TABLES.length); tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null); preAction = null;
@@ -3463,7 +3489,7 @@
     emoteBy = emoteEmoji = emoteTime = emoteCount = gestureKind = gestureT = shownChair = shownCount = null; heroChair = -1;
     tells = tellViews = tellFresh = null; tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null);
     liftE = null;
-    nearTable = lifted = flatGeo = bentGeo = allInT = remotePeek = remotePosed = remoteHead = markers = backGeo = lineTimer = null; peekK = 0; peekPosed = false;
+    nearTable = lifted = flatGeo = bentGeo = allInT = betIdle = remotePeek = remotePosed = remoteHead = markers = backGeo = lineTimer = null; peekK = 0; peekPosed = false;
     for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
     return { targets: count };
   };

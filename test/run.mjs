@@ -46668,7 +46668,7 @@ const pokerChipShuffleChecks = BL => {
   };
   let deepest = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, new Float32Array(40)); for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) deepest = Math.max(deepest, cut(o, i, j)); }
   record("poker chip shuffle: the chips interlace without cutting into each other", deepest < 0.05, "deepest " + deepest.toFixed(3));
-  // The chips shuffled are the seat's own (poker-chips.js `lend`): none made or lost, a peek (`stop`) puts them back where
+  // The chips shuffled are the seat's own (poker-chips.js `lend`): none made or lost, stopping puts them back where
   // they stood, an all in takes them, and a stack under ten has none to shuffle.
   const view = BL.pokerModels.build().tables[0], chips = BL.pokerChips.create([view]), tb = chips.tables[0], near = { full: true, drawn: () => true, listen: () => 0, panOf: () => 0 };
   runInNewContext(readFileSync(join(root, "src/js/poker-chip-shuffle.js"), "utf8"), { window: { BL } });
@@ -46682,6 +46682,12 @@ const pokerChipShuffleChecks = BL => {
   let most = 0; room.want(0, true, 0); run(4, () => { most = Math.max(most, tb.holder.children.filter(n => n.visible).length); });
   const left = new Set(where().split(" ")), stay = still.split(" ").filter(p => left.has(p)).length;
   const lent = room.held(0), away = where() !== still, worth = tb.value(0);
+  // A peek pauses it: the ten stay off the stack, still and level, and it goes on after.
+  room.pause(0, true); run(0.5); const pausedAt = where(), at = room.time(0); run(1);
+  const tall = new Set(tb.holder.children.filter((n, c) => n.visible && tb.holds(0, c)).map(n => n.position.y.toFixed(3))).size;
+  const paused = room.held(0) && where() === pausedAt && room.time(0) === at && tall === 5 && room.under(0) > 0;
+  room.pause(0, false); run(1); const resumed = room.held(0) && room.time(0) > at && room.under(0) === 0;
+  record("poker chip shuffle: a peek pauses it, its ten chips standing still in two level stacks where they are, and it goes on after", paused && resumed, JSON.stringify({ paused, resumed, tall }));
   room.stop(0); const let0 = room.held(0), back = where() === still; run(0.6);
   record("poker chip shuffle: it shuffles ten of the seat's own chips, and stopping puts them back where they stood at once", lent && away && stay === used - 10 && most === used && tb.used === used && worth === 1000 && !let0 && back && where() === still,
     JSON.stringify({ lent, away, stay, most, used, now: tb.used, worth, let0, back, later: where() === still }));
