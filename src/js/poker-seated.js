@@ -925,10 +925,12 @@
     };
     const frame = (on, x, y, z, seconds, bank, quad, held, landed, fraction = 1) => {
       if (snap && (landed & ~landedBits) && snap.hand === landedHand) { landedBits |= landed; showHand(snap); }
-      // A peek turns up, in the rail, each card lying in front of the visitor as they look, for the rest of the hand.
-      if (snap && peekOn && held && landed) { railFresh(); if (landed & ~railSeen) { railSeen |= landed; rail(snap, own); } }
-      // (the how-to-look note, while a card lies in front of the visitor unseen and the note has nothing else to say)
-      const hint = !!snap && held && !!(landed & ~railSeen) && !peekOn;
+      // A peek turns up, in the rail, each card lying in front of the visitor as they look, for the rest of the hand; so does
+      // the Table view, which shows them their cards as they land (and the rail keeps them up back in first person).
+      if (snap && (peekOn || view === "2d") && held && landed) { railFresh(); if (landed & ~railSeen) { railSeen |= landed; rail(snap, own); } }
+      // (the how-to-look note, while a card lies in front of the visitor unseen and the note has nothing else to say; not
+      // in the Table view, where the cards show anyway)
+      const hint = !!snap && held && !!(landed & ~railSeen) && !peekOn && view !== "2d";
       if (hint !== hintOn) { hintOn = hint; if (!planText && !releaseAt) write(planNote, "plan", peekHint()); }
       mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank; mark.fraction = fraction;
       showClock(on ? seconds : -1, bank, fraction);
