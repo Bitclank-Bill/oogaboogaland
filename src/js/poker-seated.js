@@ -207,11 +207,14 @@
     let railK = 1;
     const widthHost = el.closest("#poker") || el;
     const widen = (k, keep = true) => {
+      // (a list showing every player before keeps showing them all: its height follows the rows' new height)
+      const whole = keep && railOpen && railList.scrollHeight <= railList.clientHeight + 1;
       railK = Math.round(Math.max(1, Math.min(WIDE_MAX, k)) * 100) / 100;
       // (on #poker, so the betting panel under the left one and the Table view's room for it widen with it)
       if (railK > 1) { widthHost.style.setProperty("--poker-rail-k", String(railK)); widthHost.dataset.wide = ""; }
       else { widthHost.style.removeProperty("--poker-rail-k"); delete widthHost.dataset.wide; }
       if (keep) try { if (railK > 1) localStorage.setItem(WIDE_KEY, String(railK)); else localStorage.removeItem(WIDE_KEY); } catch { /* storage refused: this page only */ }
+      if (whole) setRailH(railList.scrollHeight);
     };
     let wideX = -1, wideK = 1, wideW = 300;
     wgrip.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); wideX = e.clientX; wideK = railK; wideW = ownPanel.offsetWidth; wgrip.setPointerCapture(e.pointerId); wgrip.dataset.drag = ""; });
