@@ -985,6 +985,17 @@
   // Each chair's two cards' last bends (`liftCards`), so they can be bent again after the dealer has put a pair back.
   let liftE = null;
   let nearTable = null, lifted = null, flatGeo = null, bentGeo = null, remotePeek = null, remoteHead = null, remotePosed = null, markers = null, markerGeo = null, backGeo = null;
+  // The gold line's timer: a disc lying on the felt that wears the HUD's painted timer (poker-seated.js `paintTimer`),
+  // drawn as any other thing on the table, so whatever stands in front of it (chips, a bent card, a hand) covers it.
+  let lineTimer = null;
+  const timerNode = canvas => {
+    const r = BL.pokerSeated.TIMER_SIZE / 2;
+    const geometry = { verts: [-r, -r, 0, r, -r, 0, r, r, 0, -r, r, 0], faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 1 }], lines: [], castShadow: false };
+    geometry.imageSurface = { canvas, version: 0, rect: [-r, -r, 2 * r, 2 * r], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    // (on Canvas 2D, which sorts by depth, a little nearer than the gold line's long faces it lies on)
+    const node = S.createNode({ geometry, sightHidden: true, depthBias: -0.3 }); node.visible = false; node.rotation.x = -Math.PI / 2;
+    return node;
+  };
   const smooth = u => u * u * (3 - 2 * u);
   const SCR_A = { x: 0, y: 0, depth: 0 }, CARDS_QUAD = new Float32Array(8);
   // The seated HUD shows the room around it (1st Person), not the 2D table.
@@ -1288,6 +1299,9 @@
       }
     }
     seatedUi.frame(on, mx, my, mz, seconds, clockBank, quad, holding, landed, clockShare);
+    const tm = seatedUi.paintTimer();
+    lineTimer.visible = tm.on;
+    if (tm.on) { lineTimer.position.x = tm.x; lineTimer.position.y = tm.y; lineTimer.position.z = tm.z; lineTimer.rotation.y = tm.yaw; lineTimer.geometry.imageSurface.version = tm.version; }
     // Between hands the HUD's result card: up once the dealer shows the result, with the practice table's seconds to
     // its next deal where it deals itself, or its Deal next hand button where auto deal is off.
     if (seatedUi.shown && seatTable >= 0) {
@@ -2239,6 +2253,7 @@
     // The card backs' geometry, which a face shown for a peek or a showdown gives back; one turn marker a table.
     backGeo = room.tables[0].backs[0].children[0].geometry;
     markers = BL.pokerModels.TABLES.map(() => { const n = S.createNode({ geometry: markGeometry("other"), sightHidden: true }); n.visible = false; S.addChild(root, n); return n; });
+
     chips = BL.pokerChips.create(room.tables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
     for (const t of room.tables) t.deal.register();
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{
@@ -2435,6 +2450,7 @@
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAt); panel.setDealer(room.tables[0].agent);
     seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, faceFor });
+    lineTimer = timerNode(seatedUi.paintTimer().canvas); S.addChild(root, lineTimer);
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());
@@ -2893,82 +2909,7 @@
     if (was === "bolt") { world.pilot = null; if (salon === 1) { bolt = -1; salons.frozen.coin.glow = 1; htlcHud.openPay(); } }
     else if (was === "floor") exitHeld = true;
   };
-  // What stands in front of the gold line's timer, as outlines on screen it is cut out of (poker-seated.js `drawLine`):
-  // the visitor's own pair while they peek, and any pile of chips nearer the eye than the timer. `lineCover(cx, y, cz,
-  // depth, project)` fills `pts` with up to COVER_MAX convex outlines, `len[i]` points each, and answers how many.
-  // Allocates nothing.
-  const COVER_MAX = 24, PILE_REACH = 0.32, PILE_SIDES = 12;
-  const PEEK_PTS = new Float32Array(2 * 4096), HULL_IN = new Float32Array(2 * 4096);
-  const PILE_X = new Float32Array(COVER_MAX), PILE_Z = new Float32Array(COVER_MAX), PILE_LO = new Float32Array(COVER_MAX), PILE_HI = new Float32Array(COVER_MAX);
-  // Gift wrapping `m` points of HULL_IN into `pts` from `at` (pairs), at most `cap` points; answers how many.
-  const hull = (m, pts, at, cap) => {
-    if (m < 3) return 0;
-    let first = 0;
-    for (let i = 1; i < m; i++) if (HULL_IN[2 * i] < HULL_IN[2 * first]) first = i;
-    let p = first, n = 0;
-    do {
-      pts[2 * (at + n)] = HULL_IN[2 * p]; pts[2 * (at + n) + 1] = HULL_IN[2 * p + 1]; n++;
-      let q = (p + 1) % m;
-      for (let i = 0; i < m; i++) {
-        const cross = (HULL_IN[2 * q] - HULL_IN[2 * p]) * (HULL_IN[2 * i + 1] - HULL_IN[2 * p + 1]) - (HULL_IN[2 * q + 1] - HULL_IN[2 * p + 1]) * (HULL_IN[2 * i] - HULL_IN[2 * p]);
-        if (cross < 0) q = i;
-      }
-      p = q;
-    } while (p !== first && n < cap);
-    return n;
-  };
-  const lineCover = (cx, y, cz, depth, project) => {
-    const pts = lineCover.pts, len = lineCover.len;
-    let polys = 0, at = 0;
-    // The visitor's own bent pair: every vertex of the two cards projected (their world matrices as just drawn).
-    if (peekK > 0 && seated && heroChair >= 0 && seatTable >= 0) {
-      const group = room.tables[seatTable].backs[heroChair % 9];
-      let m = 0, off = false;
-      for (let c = 0; c < 2 && !off; c++) {
-        const node = group.children[c], v = node.geometry && node.geometry.verts, w = node.world;
-        if (!v || !node.visible) continue;
-        for (let i = 0; i + 2 < v.length && m < 4096; i += 3) {
-          const x = v[i], yy = v[i + 1], z = v[i + 2];
-          const p = project(w[0] * x + w[4] * yy + w[8] * z + w[12], w[1] * x + w[5] * yy + w[9] * z + w[13], w[2] * x + w[6] * yy + w[10] * z + w[14]);
-          if (!p) { off = true; break; }
-          HULL_IN[2 * m] = p.x; HULL_IN[2 * m + 1] = p.y; m++;
-        }
-      }
-      const n = off ? 0 : hull(m, pts, at, 128);
-      if (n >= 3) { len[polys++] = n; at += n; }
-    }
-    // Piles of chips round the timer: chips stacked where they rest (within a third of a chip of each other) are one
-    // pile, a cylinder from its lowest chip's foot to its highest's top, cut out when it stands nearer the eye.
-    if (seatTable >= 0 && chips) {
-      const kids = chips.tables[seatTable].holder.children, H = BL.pokerChips.CHIP_H, R = BL.pokerModels.CHIP_R;
-      let piles = 0;
-      for (let k = 0; k < kids.length; k++) {
-        const node = kids[k];
-        if (!node.visible) continue;
-        const w = node.world, x = w[12], yy = w[13], z = w[14];
-        if (Math.abs(x - cx) > PILE_REACH || Math.abs(z - cz) > PILE_REACH) continue;
-        let i = 0;
-        for (; i < piles; i++) if (Math.abs(PILE_X[i] - x) < R / 3 && Math.abs(PILE_Z[i] - z) < R / 3) break;
-        if (i === piles) { if (piles === COVER_MAX) continue; PILE_X[i] = x; PILE_Z[i] = z; PILE_LO[i] = yy; PILE_HI[i] = yy + H; piles++; }
-        else { if (yy < PILE_LO[i]) PILE_LO[i] = yy; if (yy + H > PILE_HI[i]) PILE_HI[i] = yy + H; }
-      }
-      for (let i = 0; i < piles && polys < COVER_MAX; i++) {
-        const mid = project(PILE_X[i], (PILE_LO[i] + PILE_HI[i]) / 2, PILE_Z[i]);
-        if (!mid || !(mid.depth > depth)) continue;
-        let m = 0;
-        for (let e = 0; e < 2 * PILE_SIDES; e++) {
-          const a = (e % PILE_SIDES) * 2 * Math.PI / PILE_SIDES, p = project(PILE_X[i] + R * Math.cos(a), e < PILE_SIDES ? PILE_LO[i] : PILE_HI[i], PILE_Z[i] + R * Math.sin(a));
-          if (!p) { m = 0; break; }
-          HULL_IN[2 * m] = p.x; HULL_IN[2 * m + 1] = p.y; m++;
-        }
-        const n = hull(m, pts, at, 2 * PILE_SIDES);
-        if (n >= 3) { len[polys++] = n; at += n; }
-      }
-    }
-    return polys;
-  };
-  lineCover.pts = new Float32Array(2 * (128 + COVER_MAX * 2 * PILE_SIDES)); lineCover.len = new Uint8Array(COVER_MAX + 1);
-  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project, lineCover); if (bolt >= 0 && !calm) drawStreaks(c, project); };
+  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };
   const onKey = e => {
     if (offeredTable >= 0 && e.key.toLowerCase() === "y" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault(); action(facedChair() >= 0 ? "sit-chair" : "open-nearby"); return true;
@@ -3028,7 +2969,7 @@
     emoteBy = emoteEmoji = emoteTime = emoteCount = gestureKind = gestureT = shownChair = shownCount = null; heroChair = -1;
     tells = tellViews = tellFresh = null; tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null);
     liftE = null;
-    nearTable = lifted = flatGeo = bentGeo = allInT = remotePeek = remotePosed = remoteHead = markers = backGeo = null; peekK = 0; peekPosed = false;
+    nearTable = lifted = flatGeo = bentGeo = allInT = remotePeek = remotePosed = remoteHead = markers = backGeo = lineTimer = null; peekK = 0; peekPosed = false;
     for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
     return { targets: count };
   };
