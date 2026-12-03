@@ -68,6 +68,11 @@
 // way, never moves for it; asking again takes the wish back. A seat sitting out is dealt nothing, and the blinds passing
 // over it are owed (the rules' `owe`), posted when it comes back. One sitting out SIT_OUT_MS stands as the next hand
 // starts, its chair empty and its chips kept (`outAt`, sent as `you.releaseAt`).
+//
+// Picking up an NPC: `move { seat }`, from any signed-in page at a table someone hosts (Ask Ooga To Move, scene-poker.js).
+// It is as a player leaving: between hands the chair empties at once, during one its remaining turns are checked or
+// folded at once and the chair empties at the next hand's start (`moved`). The host's NPC count drops by it, so nobody
+// takes its place until the host adds one. A table nobody hosts keeps its NPCs (each page plays those for itself).
 import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
@@ -103,6 +108,7 @@ const parse = (m) => {
     if (!RULES.STACKS.includes(m.stack)) return null;
     return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots, stack: m.stack };
   }
+  if (m.t === "move") return Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? { t: "move", seat: m.seat } : null;
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan } : null;
   if (m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "show") return { t: m.t };
   if (m.t === "act") {
@@ -136,6 +142,13 @@ const create = (now, env, name = "") => {
   // (`awaiting`: when the first person sat at a table of NPCs alone, any hand under way ended for them, and nothing is
   // dealt until its host chooses the rules; the time the wait began, 0 for no wait)
   const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN, reset: false, awaiting: 0 };
+  // The NPCs (seat ids) picked up during the hand, who leave their chairs before the next one.
+  const moved = new Set();
+  const freeMoved = () => {
+    if (!moved.size || rules.playing) return;
+    for (const s of rules.snapshot(null).seats) if (s && s.bot && moved.has(s.id)) rules.leave(s.id);
+    moved.clear();
+  };
   // When each person sat down, for who hosts next (`since`).
   let sat = 0;
   // The turn on the clock: the table's version it began at, its seat and seat id, whether an NPC holds it, when its
@@ -191,6 +204,7 @@ const create = (now, env, name = "") => {
   const applySetup = () => {
     rules.setStack(setup.stack);
     if (rules.playing) return;
+    freeMoved();
     const [small, big] = RULES.BLINDS[setup.blinds];
     rules.setBlinds(small, big);
     if (setup.bots < 0) {
@@ -237,6 +251,7 @@ const create = (now, env, name = "") => {
   const sittingOut = (q) => { const s = seatFor(q); return !!s && s.state === "sittingOut"; };
   const startHand = (now) => {
     nextHandAt = 0;
+    freeMoved();
     // A reset owed since the last host left mid-hand, before anyone waiting sits down and hosts.
     if (setup.reset) applySetup();
     // The wishes made during the last hand, then anyone sitting out SIT_OUT_MS stands, their chair let go.
@@ -300,6 +315,7 @@ const create = (now, env, name = "") => {
     turn.startAt = Math.max(now, shown.down); turn.actionAt = turn.startAt + setup.act * 1000; turn.bankAt = turn.actionAt;
     if (!who) return;
     if (who.bot) {
+      if (moved.has(who.id)) { turn.act = ""; turn.dueAt = now; return; }
       decision.a = "";
       RULES.botAction(proxy, who.id);
       const view = rules.snapshot(who.id), l = view.legal, own = view.seats[view.turn];
@@ -323,6 +339,7 @@ const create = (now, env, name = "") => {
   // (or a stand asked for) checking or folding. True when the table moved.
   const play = (now) => {
     if (turn.npc) {
+      if (moved.has(turn.id)) { passive(turn.id); return true; }
       try { rules.act(turn.id, turn.act, turn.amount); } catch { passive(turn.id); }
       return true;
     }
@@ -443,6 +460,16 @@ const create = (now, env, name = "") => {
         if (turn.id === q.seatId) turn.dueAt = at;
         return true;
       }
+      // An NPC picked up out of its chair (see the header).
+      if (m.t === "move") {
+        const s = setup.host ? rules.snapshot(null).seats[m.seat] : null;
+        if (!s || !s.bot || moved.has(s.id)) return false;
+        if (setup.bots > 0) setup.bots--;
+        if (!rules.playing) { rules.leave(s.id); return true; }
+        moved.add(s.id);
+        if (turn.id === s.id) turn.dueAt = at;
+        return true;
+      }
       // A hand over with the player's cards face down: they may show them to the table (the rules' `show`).
       if (m.t === "show") return seated && rules.show(q.seatId);
       // Sitting out and back: at once between hands, else a wish for the next deal (asked again, taken back).
@@ -530,7 +557,7 @@ const create = (now, env, name = "") => {
     /** The table's record while a person is seated (null otherwise): enough to carry on the same hand after a restart. */
     save() {
       if (![...people.values()].some((q) => seatOf(q) >= 0)) return null;
-      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat };
+      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, moved: [...moved] };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
@@ -548,6 +575,8 @@ const create = (now, env, name = "") => {
       nextHandAt = data.nextHandAt; live = data.live; pausedAt = data.pausedAt || at;
       // A record from before tables had rules: nobody hosts, and the first to sit again does.
       if (data.setup) Object.assign(setup, data.setup);
+      moved.clear();
+      if (Array.isArray(data.moved)) for (const id of data.moved) moved.add(id);
       sat = Number.isSafeInteger(data.sat) ? data.sat : 0;
       for (const q of people.values()) {
         if (!Number.isInteger(q.style)) q.style = -1; if (!Number.isSafeInteger(q.since)) q.since = 0;

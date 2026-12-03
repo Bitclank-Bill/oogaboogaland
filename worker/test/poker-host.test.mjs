@@ -1265,3 +1265,37 @@ test("a post or wait sent during a hand leaves the turn and its clock alone, and
   assert.ok(playUntil(h, a, (s) => s.game.hand > turn.game.hand && s.game.phase !== "waiting"), "the next hand is dealt");
   assert.equal(last(a).game.seats[3].plan, "wait", "with the last choice applied");
 });
+
+test("an NPC picked up leaves as a player does: its turns pass at once, its chair empties by the next hand, and it does not come back", () => {
+  const g = poker.create(0, {}, TABLE), p = { id: 7, login: "p7", display: "Name7" }, rules = g.debug.rules;
+  let now = 1000;
+  g.join(p, now);
+  const free = rules.snapshot(null).seats.indexOf(null), npcs = () => rules.snapshot(null).seats.flatMap((s, i) => s && s.bot ? [i] : []);
+  // Nobody hosts: each page plays the table's NPCs for itself, so the server lets none go.
+  const idle = npcs();
+  assert.equal(g.message(p, { t: "move", seat: idle[0] }, now), false);
+  assert.deepEqual(npcs(), idle);
+  g.message(p, { t: "sit", seat: free, plan: "post", style: -1 }, now);
+  // Between hands the chair empties at once.
+  assert.equal(g.message(p, { t: "move", seat: idle[0] }, now), true);
+  assert.equal(rules.snapshot(null).seats[idle[0]], null);
+  assert.equal(g.stateFor(p).setup.bots, idle.length - 1);
+  g.message(p, { t: "setup", ...g.stateFor(p).setup, bots: 4 }, now);
+  assert.equal(rules.playing, true);
+  const hand = rules.snapshot(null).hand, inHand = npcs(), seat = inHand.includes(rules.snapshot(null).turn) ? rules.snapshot(null).turn : inHand[0];
+  assert.equal(g.message(p, { t: "move", seat }, now), true);
+  assert.equal(g.message(p, { t: "move", seat }, now), false, "asked once");
+  assert.equal(g.message(p, { t: "move", seat: free }, now), false, "a person is nobody's to pick up");
+  assert.ok(rules.snapshot(null).seats[seat], "the rules empty no chair mid-hand");
+  // It never raises or calls again, a restart in the middle included.
+  const back = poker.create(0, {}, TABLE);
+  back.restore(JSON.parse(JSON.stringify(g.save())), now);
+  back.join(p, now);
+  for (let i = 0; i < 4000 && back.debug.rules.snapshot(null).hand === hand; i++) {
+    back.step(now += 250);
+    const s = back.debug.rules.snapshot(null).seats[seat];
+    if (s && s.lastAction && back.debug.rules.snapshot(null).hand === hand) assert.ok(!["Raise", "Bet", "Call", "All in"].includes(s.lastAction), s.lastAction);
+  }
+  assert.equal(back.debug.rules.snapshot(null).seats[seat], null);
+  assert.equal(back.stateFor(p).setup.bots, 3);
+});
