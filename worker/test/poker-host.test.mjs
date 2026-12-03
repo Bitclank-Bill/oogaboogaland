@@ -1435,3 +1435,28 @@ test("the chair asked for is the only one given: a taken one is refused, and a c
   sit(a, three, "look");
   assert.equal(seat(a), two);
 });
+
+test("a seat sitting out that asks back in during a hand keeps its chair past the ten minutes, and is dealt into the next one; taking it back lets the chair go", () => {
+  for (const again of [false, true]) {
+    const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+    const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
+    let now = 1.7e12;
+    for (const p of [a, b]) { g.join(p, now); g.message(p, { t: "sit", seat: rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); }
+    chooseG(g, [a], now);
+    const chair = g.stateFor(b).you.seat;
+    for (let guard = 0; guard < 4000 && !g.stateFor(b).you.releaseAt; guard++) { if (!g.stateFor(b).you.out && rules.playing) g.message(b, { t: "sitout" }, now); now += 250; g.step(now); }
+    const due = g.stateFor(b).you.releaseAt;
+    assert.ok(due > now, "sitting out, the chair theirs for ten minutes");
+    for (let guard = 0; guard < 4000 && !g.stateFor(a).game.legal; guard++) { now += 250; g.step(now); }
+    assert.ok(rules.playing && now < due, "a hand under way");
+    g.message(b, { t: "back" }, now);
+    assert.equal(g.stateFor(b).you.out, 2);
+    if (again) g.message(b, { t: "back" }, now);
+    // The ten minutes run out before the next deal brings them back.
+    now = due + 1; g.step(now);
+    assert.equal(g.stateFor(b).you.seat, again ? -1 : chair);
+    if (again) continue;
+    for (let guard = 0; guard < 4000 && !rules.snapshot(null).seats[chair].inHand; guard++) { now += 250; g.step(now); }
+    assert.equal(rules.snapshot(null).seats[chair].inHand, true, "dealt in");
+  }
+});

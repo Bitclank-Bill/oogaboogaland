@@ -268,8 +268,8 @@ const create = (now, env, name = "") => {
   };
   const sittingOut = (q) => { const s = seatFor(q); return !!s && s.state === "sittingOut"; };
   // A seat sitting out, or watching from its chair, is let go SIT_OUT_MS on, hand or no hand; one watching whose page has
-  // gone, AWAY_MS on. `releaseIn`: when the next of them is due.
-  const releaseOf = (q) => Math.min(q.outAt ? q.outAt + SIT_OUT_MS : Infinity, q.look && !q.connected ? q.awayAt + AWAY_MS : Infinity);
+  // gone, AWAY_MS on; never one coming back at the next deal (`out` 2). `releaseAt`: when the next of them is due.
+  const releaseOf = (q) => Math.min(q.outAt && q.out !== 2 ? q.outAt + SIT_OUT_MS : Infinity, q.look && !q.connected ? q.awayAt + AWAY_MS : Infinity);
   const release = (now) => {
     let any = false;
     for (const q of [...people.values()]) {
