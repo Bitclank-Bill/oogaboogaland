@@ -462,9 +462,10 @@ const create = (now, env, name = "") => {
       }
       // An NPC picked up out of its chair (see the header).
       if (m.t === "move") {
-        const s = setup.host ? rules.snapshot(null).seats[m.seat] : null;
+        const seats = rules.snapshot(null).seats, s = setup.host ? seats[m.seat] : null;
         if (!s || !s.bot || moved.has(s.id)) return false;
-        if (setup.bots > 0) setup.bots--;
+        // (from as many as the chairs people leave free can seat: a count past that would put one back in its place)
+        setup.bots = Math.max(0, Math.min(setup.bots, seats.filter((x) => !x || x.bot).length) - 1);
         if (!rules.playing) { rules.leave(s.id); return true; }
         moved.add(s.id);
         if (turn.id === s.id) turn.dueAt = at;

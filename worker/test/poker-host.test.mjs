@@ -1299,3 +1299,24 @@ test("an NPC picked up leaves as a player does: its turns pass at once, its chai
   assert.equal(back.debug.rules.snapshot(null).seats[seat], null);
   assert.equal(back.stateFor(p).setup.bots, 3);
 });
+
+test("an NPC picked up at a table whose host asked for more than the chairs hold is not replaced, between hands or during one", () => {
+  for (const playing of [false, true]) {
+    const g = poker.create(0, {}, TABLE), rules = g.debug.rules, people = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
+    let now = 1000;
+    for (const p of people) { g.join(p, now); g.message(p, { t: "sit", seat: -1, plan: "post", style: -1 }, now); }
+    const npcs = () => rules.snapshot(null).seats.flatMap((s, i) => s && s.bot ? [i] : []);
+    g.message(people[0], { t: "setup", ...g.stateFor(people[0]).setup, bots: 8 }, now);
+    assert.equal(npcs().length, 7);
+    if (!playing) for (let i = 0; i < 4000 && rules.playing; i++) g.step(now += 250);
+    assert.equal(rules.playing, playing);
+    const [first, second] = npcs();
+    g.message(people[1], { t: "move", seat: first }, now);
+    g.message(people[1], { t: "move", seat: second }, now);
+    const hand = rules.snapshot(null).hand;
+    for (let i = 0; i < 4000 && rules.snapshot(null).hand === hand; i++) g.step(now += 250);
+    assert.equal(rules.snapshot(null).hand, hand + 1);
+    assert.equal(npcs().length, 5);
+    assert.ok(!npcs().includes(first) && !npcs().includes(second));
+  }
+});
