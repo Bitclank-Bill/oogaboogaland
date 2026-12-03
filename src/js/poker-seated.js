@@ -126,7 +126,7 @@
     // Sit out lives in the seat's row at the panel's foot (moved there once for the page life, out of the side tab's options).
     // and Stand up to its right, sharing the row (alone, it takes the row).
     { const row = plan.querySelector("div"), standB = find('[data-seated-act="stand"]'); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); if (sitB && standB && sitB.nextElementSibling !== standB) sitB.after(standB);
-      // Sit (back from sitting out) stands where Sit out does (one or the other shows), not on a line of its own under the row.
+      // Deal me in (back from sitting out) stands where Sit out does (one or the other shows), not on a line of its own under the row.
       if (sitB && backB && backB.previousElementSibling !== sitB) sitB.after(backB); }
     // The refill lives in the moves' row, taking it while the seat is out of chips (moved there once for the page life).
     if (refillB && foldB && refillB.parentNode !== foldB.parentNode) foldB.parentNode.appendChild(refillB);
@@ -798,7 +798,7 @@
         postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
         // Pressed mid-hand at a live table, Sit is a wish for the next deal; pressed again it is taken back, so it says so.
         backB.setAttribute("aria-pressed", "false");
-        write(backB, "backB", opts.sitWish === 2 ? "Cancel · sit out" : owed ? "Sit · post " + owed : "Sit");
+        write(backB, "backB", opts.sitWish === 2 ? "Cancel · sit out" : owed ? "Deal me in · post " + owed : "Deal me in");
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
         // Out of chips, the refill takes the moves' row (Fold, Check and Raise put away until it is done).
         for (const b of [foldB, callB, raiseB]) if (b.hidden !== broke) b.hidden = broke;
