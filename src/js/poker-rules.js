@@ -82,9 +82,10 @@
   // both hands, then twice split, riffle, bridge and square, then a cut, then the deck back to the left hand. RUNOUT is
   // the wait before each street after the first when an all in's streets come in one go, and half of it the wait
   // after the last of them before the hands are turned over. BEAT_DRAW is the draw for the button's beat from one card to the next (slower than the deal, so each card is seen
-  // landing face up) and DRAW_HOLD how long its cards then lie face up.
+  // landing face up) and DRAW_HOLD how long its cards then lie face up. GATHER_ARCH is the gathering of the deck spread in
+  // its arch while a table waited for its game (poker-deal.js `spread`), which a shuffle follows before the draw.
   const DEAL = Object.freeze({ TAKE: 0.12, BEAT_HOLE: 0.12, BEAT_BURN: 0.22, BEAT_BOARD: 0.16, FLY: 0.2, FLY_M: 0.1, BEAT_FOLD: 0.12,
-    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, BEAT_DRAW: 0.5, DRAW_HOLD: 3, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6, DECK_DOWN: 0.5,
+    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, BEAT_DRAW: 0.5, DRAW_HOLD: 3, GATHER_ARCH: 1.2, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6, DECK_DOWN: 0.5,
     MUCK_SPREAD: 0.55, MUCK_WASH: 1.6, MUCK_SQUARE: 0.5, MUCK_LIFT: 0.35,
     GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.45, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
   const LABELS = ["High card", "Pair", "Two pair", "3 of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
@@ -504,7 +505,8 @@
     // The turn's clock stamped again from now: a practice table's first turn, once the dealer has the hole cards down,
     // so the first player's time starts when they can see their cards. False with no clock or no turn.
     // Only before anyone has acted on the street: a turn already begun keeps the time it was given.
-    const restamp = () => { if (!clockOn || turn < 0 || !playing() || seats.some(s => s && s.inHand && s.acted)) return false; stamp(); version++; return true; };
+    // (`t`, the table's time now: a deal that held the clock back, ticked by nobody, is not charged to the turn)
+    const restamp = (t = now) => { if (typeof t === "number" && t > now) now = t; if (!clockOn || turn < 0 || !playing() || seats.some(s => s && s.inHand && s.acted)) return false; stamp(); version++; return true; };
     const tick = t => {
       if (typeof t !== "number" || !(t >= now)) throw new RangeError("Table time must be a number that never goes back");
       now = t;

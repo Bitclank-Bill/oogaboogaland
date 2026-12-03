@@ -98,7 +98,7 @@
   // over and slid out to the arch's left end (SPREAD_MOVE), then run out along it card by card (the rest of SPREAD_T);
   // gathered back the same way in GATHER_T. The arch is ARCH_R round a point ARCH_BACK behind the deck (its top at the
   // felt's middle), from -ARCH_A to ARCH_A of its middle, each card lying along its radius a little over the one before.
-  const SPREAD_T = 1.8, SPREAD_MOVE = 0.4, GATHER_T = 1.2, GATHER_MOVE = 0.35, ARCH_BACK = 0, ARCH_A = 0.95;
+  const SPREAD_T = 1.8, SPREAD_MOVE = 0.4, GATHER_T = BL.pokerRules.DEAL.GATHER_ARCH, GATHER_MOVE = 0.35, ARCH_BACK = 0, ARCH_A = 0.95;
   // The wait before each further street of a runout (s), the rules' own (`DEAL.RUNOUT`), which a hosted table's server
   // times its next hand by too (worker/src/games/poker-play.js).
   const RUNOUT = BL.pokerRules.DEAL.RUNOUT;

@@ -812,7 +812,8 @@ test("a page that joins, reconnects or comes back to a restarted table mid-deal 
   await choose(h, [a, b]);
   let dealt = null;
   h.run(60000, () => { const s = last(a); if (s.game.hand === 1) { dealt = s; return true; } });
-  h.clock.now += 700;
+  // (0.7 s into the hand's first event: a game's draw for the button waits first for the spread deck's gather and shuffle)
+  h.clock.now = Math.max(h.clock.now, dealt.play.find((e) => e[0] === 1)[5]) + 700;
   assert.ok(dealt.clock.startAt > h.clock.now, "the deal is still under way");
   const w = (await h.watcher()).ws, again = (await h.player(1)).ws;
   for (const ws of [w, again, b]) {

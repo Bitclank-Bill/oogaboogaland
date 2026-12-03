@@ -44619,6 +44619,13 @@ const pokerChecks = (BL) => {
     record("poker rules: a game's first hand draws for the button, the highest card taking it; the next moves it on, a new game draws again, a table without the draw never does",
       ok, JSON.stringify({ drawn, cards: s1.draw, dealer: s1.dealer, best, seq, second: [s2.draw, s2.dealer], fresh: s3.draw, plain: [s4.draw, s4.dealer] }));
   } catch (e) { record("poker rules: a game's first hand draws for the button, the highest card taking it; the next moves it on, a new game draws again, a table without the draw never does", false, e.message); }
+  // Regression (Watchtower, PR 1024): the deal holds the practice clock (no tick while cards are dealt), so restamping
+  // the first turn from the rules' stale time charged the whole deal to it; given the table's time now it gets its whole clock.
+  try {
+    const t = R.create(); t.join("a", "A", true); t.join("b", "B", true); t.tick(10); t.start();
+    t.restamp(40); const c = t.snapshot().clock;
+    record("poker rules: restamping a turn at the table's time now gives it its whole action clock, the deal before it not charged", !!c && c.actEnd === 40 + R.ACT_TIME, JSON.stringify(c));
+  } catch (e) { record("poker rules: restamping a turn at the table's time now gives it its whole action clock, the deal before it not charged", false, e.message); }
   // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
   // and a deal's end restamped the turn's clock though someone had already acted on the street.
   {

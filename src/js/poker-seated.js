@@ -39,6 +39,8 @@
   const stageOf = (mine, bank, fraction) => bank ? "bank" : !mine ? "other" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red";
   // Countdown numbers drawn on the overlay, made once.
   const DIGITS = Array.from({ length: 100 }, (_, i) => String(i)), SECONDS = DIGITS.map(d => d + "s");
+  // Each clock stage's place, for the line timer's numeric repaint key (`paintTimer`).
+  const STAGE_INDEX = Object.freeze({ green: 0, yellow: 1, red: 2, other: 3, bank: 4 });
   // The marker's seconds stand over its gem (0.2 tall), their foot MARK_TEXT over its point.
   const LABEL_Y = 1.05, MARK_TEXT = 0.27;
   // The board on the felt counts as pointed at BOARD_PAD (metres) outside its cards' edges.
@@ -560,7 +562,7 @@
     timerCanvas.width = timerCanvas.height = TIMER_PX;
     const timerCtx = timerCanvas.getContext("2d");
     const timer = { canvas: timerCanvas, version: 0, on: false, x: 0, y: 0, z: 0, yaw: 0 };
-    let lineFlat = "", timerKey = "";
+    let lineFlat = "", timerKey = -1;
     // The visitor's own cards on screen, for a press that peeks: the four corners of the pair lying on the felt, in CSS
     // pixels (x0, y0 … x3, y3, in order round it), and whether they are on screen (`on`).
     const cardsAt = { quad: new Float32Array(8), on: false };
@@ -1007,7 +1009,8 @@
       timer.x = T.x + lineCX[j]; timer.z = T.z + lineCZ[j]; timer.y = M.FELT_Y + 0.006; timer.yaw = Math.atan2(-nx, -nz);
       const mine = own >= 0 && snap.turn === own, f = Math.max(0, Math.min(1, mark.fraction)), stage = stageOf(mine, mark.bank, f);
       const seconds = Math.min(99, mark.seconds), steps = Math.round(f * 240);
-      const key = seconds + stage + steps;
+      // (a number, not a string: built every frame a clock runs, it allocates nothing)
+      const key = (seconds * 8 + STAGE_INDEX[stage]) * 256 + steps;
       if (key === timerKey) return timer;
       timerKey = key; timer.version++;
       const c = timerCtx, h = TIMER_PX / 2, width = TIMER_PX * 0.065, r = h - width / 2 - 1;
@@ -1067,7 +1070,7 @@
       potEls = []; potFives = []; boardEls = [];
       emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
       for (const k in lines) delete lines[k];
-      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); wgrip.remove();
+      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); wgrip.remove(); drawCardEl.remove();
       if (ownPanel) ownPanel.removeAttribute("data-rail");
       widthHost.removeAttribute("data-wide"); widthHost.style.removeProperty("--poker-rail-k");
     };

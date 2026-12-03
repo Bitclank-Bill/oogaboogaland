@@ -1229,7 +1229,8 @@
   const spreadAt = i => {
     const s = snapshots[i];
     if (i !== seatTable || pendingStand || !s || !(s.phase === "waiting" || s.result)) return false;
-    let funded = 0; for (const p of s.seats) if (p && p.stack > 0 && p.state !== "sittingOut") funded++;
+    // (a practice table refills its computer opponents before each deal, so a busted one still plays)
+    let funded = 0; for (const p of s.seats) if (p && (p.stack > 0 || p.bot && localTable(i)) && p.state !== "sittingOut") funded++;
     return awaitingAt(i) || funded < 2;
   };
   const awaitsDeal = i => {
@@ -1485,7 +1486,8 @@
     r.awaiting = false; panel.closeRules();
     applyPractice(i, first);
     if (!first) return;
-    session.autoDeal[i] = true;
+    // (dealing by itself unless this device last turned Auto deal off)
+    { const auto = autoDealSaved(); session.autoDeal[i] = auto === null ? true : auto; }
     if (t.snapshot().seats.filter(p => p && p.stack > 0).length < 2) { panel.notice("Add a computer opponent to deal: Table rules, or the + under the table."); return; }
     t.start();
   };
@@ -3033,7 +3035,7 @@
         // `restamp` refuses once anyone has).
         // (a game's draw for the button, its hold, collect and shuffle included, is dealing too: hole cards still to come)
         const dealing = room.tables[i].deal.stage === 2 || room.tables[i].deal.dealing, s = snapshots[i];
-        if (holeDealing[i] && !dealing && s && s.turn >= 0 && t.restamp()) { syncTable(i); moved = true; }
+        if (holeDealing[i] && !dealing && s && s.turn >= 0 && t.restamp(clockNow)) { syncTable(i); moved = true; }
         holeDealing[i] = dealing ? 1 : 0;
         // (and no clock runs out while the dealer still deals: the turn is restamped once the cards are down)
         try { if (!dealing && t.tick(clockNow)) { syncTable(i); moved = true; } } catch (error) { session.autoDeal[i] = false; panel.notice(error.message); }
