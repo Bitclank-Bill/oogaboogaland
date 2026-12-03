@@ -267,18 +267,16 @@
     // state and level of whoever's own Ooga sits there (`personAt(j)`: their id in the room, 0 the visitor, -1 nobody in
     // it), hidden out of voice. A press mutes the visitor's own microphone, or anyone else for this visitor alone.
     const V = BL.voice;
-    // A blind's note is one line: "Small blind" where it fits, else "SB". Measured only when such a note, a voice mark
+    // A blind's note is one line: "Small blind" where every one shown fits, else "SB" and "BB" for all. Measured only when such a note, a voice mark
     // beside one or the rail's size changed.
     const BLINDS = { "Small blind": "SB", "Big blind": "BB" };
     let fitDue = false;
     const fitBlinds = () => {
       fitDue = false;
-      for (const row of railRows) {
-        if (!row.blind) continue;
-        const n = row.note;
-        n.textContent = row.blind;
-        if (n.scrollWidth > n.clientWidth) n.textContent = BLINDS[row.blind];
-      }
+      let short = false;
+      for (const row of railRows) if (row.blind) row.note.textContent = row.blind;
+      for (const row of railRows) if (row.blind && row.note.scrollWidth > row.note.clientWidth) short = true;
+      if (short) for (const row of railRows) if (row.blind) row.note.textContent = BLINDS[row.blind];
     };
     const railSize = typeof ResizeObserver === "function" ? new ResizeObserver(fitBlinds) : null;
     if (railSize) railSize.observe(railList);
