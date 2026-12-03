@@ -12504,6 +12504,9 @@ body[data-raid-mirror] #overlay {
 #poker .poker-seated-between .poker-seated-deal[hidden] { display: none; }
 /* A player still in a hand that ended with their cards face down may show them (poker-seated.js `canShow`). */
 #poker .poker-seated-between .poker-seated-show { margin-top: 10px; pointer-events: auto; }
+/* The card that won the draw for the button, under its line (poker-seated.js `announce`). */
+.poker-seated-between .poker-seated-drawn { display: block; width: 58px; margin: 10px auto 0; filter: drop-shadow(0 4px 8px #0008); }
+.poker-seated-between .poker-seated-drawn[hidden] { display: none; }
 #poker .poker-seated-between .poker-seated-show[hidden] { display: none; }
 .poker-seated-between-cards .poker-seated-card[data-empty], .poker-seated-hand .poker-seated-card[data-empty], .poker-seated-board .poker-seated-card[data-empty] { box-sizing: border-box; border: 2px dashed #ffffff59; border-radius: 8%; background: #0000004d; filter: none; }
 @keyframes poker-seated-board-in { from { opacity: 0; transform: translate(-50%, -46%); } }

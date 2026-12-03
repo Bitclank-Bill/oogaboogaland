@@ -300,7 +300,7 @@
     session.live.dispose(); session = world.poker; HERO = "local-player"; pendingStand = false; preAction = null; selected = session.selected || 0;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (mine >= 0) {
-      const R = BL.pokerRules, t = R.create({ racks: true }), felt = p => p.stack + p.totalBet, me = from.seats[mine];
+      const R = BL.pokerRules, t = R.create({ racks: true, draw: true }), felt = p => p.stack + p.totalBet, me = from.seats[mine];
       t.setStack(R.STACKS[R.STACKS.length - 1]);
       const seat = (p, k, stack, racked) => k === mine ? t.join(HERO, "You", false, k, panel.chipStyle, stack, "post", racked) : t.join(BL.pokerCarry.botId(at, k), "Bot " + (k + 1), true, k, undefined, stack, "post", racked);
       // A seat with nothing on the felt sits with nothing on it (its rack, if any, racked), which needs no room either:
@@ -1115,6 +1115,9 @@
     for (let j = 0; j < 9; j++) { const k = i * 9 + j; if (tells.posed[k]) { const f = figureAt(i, j); if (f) BL.pokerTells.settle(f); tells.posed[k] = 0; } view.setBeads(j, 0); }
     view.hideToss();
   };
+  // Whether the visitor's table's dealer was still dealing when the HUD was last told (`refreshSeated`): the turn's
+  // choices wait for the cards, and come the moment the deal is done.
+  let seatDealing = false;
   const refreshSeated = () => {
     const shown = !!seatedUi && seatedUi.shown, s = presented(selected);
     const back3d = document.querySelector('.poker-table-tools [data-poker-action="seat-3d"]');
@@ -1122,6 +1125,7 @@
     if (!shown || !s) return;
     const own = s.seats.findIndex(p => p?.id === HERO), me = s.seats[own];
     seatedUi.update(s, own, selected, { autoDeal: session.autoDeal[selected], live: !!session.live, labels: true, held: !!session.paused || pendingStand,
+      dealing: seatDealing = seatTable >= 0 && room.tables[seatTable].deal.dealing,
       pre: preAction && seatTable === selected ? preAction.kind : "", preAmount: preAction ? preAction.amount : 0,
       claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect",
       refillNext: !session.live && seatTable >= 0 && !!session.refillNext[seatTable],
@@ -1273,13 +1277,16 @@
   // cards bent by whoever peeks (the visitor, a remote player by their pose's flag, a chair's own look on its turn), the turn markers
   // over the acting heads of the near tables, and the HUD's countdown and press area. Allocates nothing.
   const stepSeated = (dt, elapsed) => {
+    if (seatedUi && seatTable >= 0 && room.tables[seatTable].deal.dealing !== seatDealing) refreshSeated();
     // There is a peek only while the visitor holds cards: dealt in, not folded, the hand not over, and a card landed in
     // front of them (the first may be looked at before the second comes). Without them the HUD offers none and one that
     // was held lets go.
     const mine = seated && heroChair >= 0 ? snapshots[seatTable] : null, me = mine ? mine.seats[heroChair % 9] : null, pair = me ? room.tables[seatTable].backs[heroChair % 9] : null;
-    const holding = !!me && me.inHand && !me.folded && !mine.result && pair.visible && (pair.children[0].visible || pair.children[1].visible);
+    // (a card lying there for the draw for the button is no hole card: nothing to peek at yet)
+    const drawCard = !!pair && room.tables[seatTable].deal.drawn(heroChair % 9);
+    const holding = !!me && me.inHand && !me.folded && !mine.result && pair.visible && !drawCard && (pair.children[0].visible || pair.children[1].visible);
     // Which of the visitor's two cards lie in front of them now (bit k for card k), for the inset to show as they land.
-    const landed = pair && pair.visible ? (pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0) : 0;
+    const landed = pair && pair.visible && !drawCard ? (pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0) : 0;
     const want = in3d() && seatedUi.peeking && holding ? 1 : 0;
     peekK = want ? Math.min(1, peekK + dt / 0.22) : Math.max(0, peekK - dt / 0.18);
     let focusTable = atOwnTable() ? seatTable : panel.focused ? selected : -1, best = Infinity;
@@ -1335,7 +1342,7 @@
     if (focusTable >= 0 && markers[focusTable].visible) { const m = markers[focusTable]; on = true; mx = m.position.x; my = m.position.y; mz = m.position.z; seconds = clockSeconds(snapshots[focusTable]);
       // While the dealer deals, no clock runs: the hole cards are counted down as a deal, and while the flop, turn or
       // river comes the first player's clock stands set up, full, until the cards are down (`boardDeal`).
-      if (room.tables[focusTable].deal.stage === 2) { if (boardDeal(focusTable)) { const c = snapshots[focusTable].clock; seconds = Math.ceil(c && c.span || BL.pokerRules.ACT_TIME); clockBank = false; clockShare = 1; } else seconds = -1; } }
+      if (room.tables[focusTable].deal.stage === 2 || room.tables[focusTable].deal.dealing) { if (boardDeal(focusTable)) { const c = snapshots[focusTable].clock; seconds = Math.ceil(c && c.span || BL.pokerRules.ACT_TIME); clockBank = false; clockShare = 1; } else seconds = -1; } }
     // The pair's own footprint on the felt (`ZONES.seats[].cards`, both cards and nothing round them), projected corner
     // by corner, so a press peeks only on the cards themselves.
     let quad = null;
@@ -1364,13 +1371,32 @@
       let funded = 0;
       if (s && !s.result && s.phase === "waiting") for (let j = 0; j < s.seats.length; j++) { const p = s.seats[j]; if (p && p.stack > 0 && p.state !== "sittingOut") funded++; }
       const firstDeal = funded >= 2 && !session.live && !session.autoDeal[seatTable] && !session.paused;
+      // The draw for the button, said over the table while it runs: what it is as its cards go out, then who drew highest.
+      let drawTitle = "", drawSub = "", drawCard = -1;
+      if (dl.drawing && s && s.draw) {
+        let w = -1; for (let k = 0; k + 2 < s.sequence.length; k += 3) if (s.sequence[k] === BL.pokerRules.PLAY.DRAWN) { w = s.sequence[k + 1]; break; }
+        if (w >= 0 && dl.drawDealt) {
+          const p = s.seats[w], c = s.draw[w];
+          drawTitle = (p && p.id === HERO ? "You take" : (p ? p.name : "Seat " + (w + 1)) + " takes") + " the button";
+          drawCard = c;
+        } else { drawTitle = "Drawing for the button"; drawSub = "One card each, face up · high card deals"; }
+      }
+      seatedUi.announce(drawTitle, drawSub, drawCard);
+      // And the rail shows the draw while any of it is still to play: each seat's card as it lies face up, the winner once named.
+      let drawBits = -1, drawWin = -1;
+      if (dl.drawAhead && s && s.draw) {
+        drawBits = 0; for (let j = 0; j < 9; j++) if (dl.drawn(j)) drawBits |= 1 << j;
+        if (dl.drawDealt) for (let k = 0; k + 2 < s.sequence.length; k += 3) if (s.sequence[k] === BL.pokerRules.PLAY.DRAWN) { drawWin = s.sequence[k + 1]; break; }
+      }
+      seatedUi.setDraw(drawBits, drawWin);
       seatedUi.between(!!s && !!s.result && !dl.beforeResult || firstDeal, !session.live && session.autoDeal[seatTable] && !session.paused ? Math.ceil(nextHand[seatTable]) : -1, !session.live && !session.autoDeal[seatTable] && !session.paused, stage === 1 ? left : -1);
       // With nobody's clock running and the dealer at rest, the next deal's countdown takes the clock's place (a practice
       // table that deals itself), so a timer always shows.
       const nextIn = !session.live && session.autoDeal[seatTable] && !session.paused && s && (s.result || s.phase === "waiting") ? Math.max(0, nextHand[seatTable]) : -1;
       // Between hands one countdown runs to the next deal (the auto deal's seconds or the shuffle's, whichever is longer),
       // saying Shuffling while the dealer does, so the bar never starts over as the shuffle begins or ends.
-      if (stage === 2 && !boardDeal(seatTable)) seatedUi.dealing(dl.stageLeft(), "Dealing", dt);
+      if (dl.drawing) seatedUi.dealing(dl.restTime(), "Drawing", dt);
+      else if (stage === 2 && !boardDeal(seatTable)) seatedUi.dealing(dl.stageLeft(), "Dealing", dt);
       else if (stage === 2) seatedUi.dealing(-1);
       else { const left = Math.max(nextIn, stage === 1 ? dl.stageLeft() : -1); seatedUi.dealing(left, stage === 1 ? "Shuffling" : "Next hand", dt, "between"); }
     }
@@ -1380,12 +1406,13 @@
       const s = snapshots[seatTable], board = room.tables[seatTable].board, backs = room.tables[seatTable].backs;
       // And each seat's two cards as they lie in front of it (two bits a seat), for the rail beside the view.
       let down = 0;
-      for (let j = 0; j < 9; j++) { const pair = backs[j]; if (pair.visible) down |= ((pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0)) << 2 * j; }
+      // (a seat's draw for the button is no hole card: it counts as neither landed nor turned up)
+      const dl = room.tables[seatTable].deal;
+      for (let j = 0; j < 9; j++) { const pair = backs[j]; if (pair.visible && !dl.drawn(j)) down |= ((pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0)) << 2 * j; }
       seatedUi.setLanded(down);
       // And each hand the dealer has turned face up at the showdown, as it turns it (the rail shows it then, not once the
       // dealer is done presenting the hand).
-      const dl = room.tables[seatTable].deal;
-      for (let j = 0; j < 9; j++) seatedUi.setFaced(j, dl.faceAt(j, 0), dl.faceAt(j, 1));
+      for (let j = 0; j < 9; j++) { const drawn = dl.drawn(j); seatedUi.setFaced(j, drawn ? -1 : dl.faceAt(j, 0), drawn ? -1 : dl.faceAt(j, 1)); }
       for (let n = 0; n < 5; n++) {
         const c = s && board[n].visible ? s.board[n] : -1;
         seatedUi.setBoard(n, Number.isInteger(c) && c >= 0 && board[n].geometry === BL.pokerModels.card(c) ? c : -1);
@@ -1433,6 +1460,8 @@
     const have = C.botCounter(t.snapshot().seats, false).count;
     if (have < r.bots) C.addBots(t, i, r.bots - have, r.stack);
     if (level) {
+      // (a game starting on the host's rules: its first hand draws for the button)
+      t.newGame();
       const seated = t.snapshot().seats.filter(Boolean);
       for (const x of seated) if (x.stack > r.stack) t.rebuy(x.id, r.stack);
       for (const x of seated) if (x.stack < r.stack) t.rebuy(x.id, r.stack);
@@ -1529,6 +1558,8 @@
     }
   };
   const stepButtons = dt => {
+    // (a button that waited out a draw for the button goes to the seat that drew highest once the draw is done)
+    for (let i = 0; i < TABLE_N; i++) { const s = snapshots[i]; if (s && s.dealer >= 0 && btnSeat[i] !== (room.tables[i].deal.drawAhead && !room.tables[i].deal.drawDealt ? BUTTON_HOME : s.dealer)) placeButton(i, s, true); }
     for (let i = 0; i < TABLE_N; i++) {
       const k = i * 7;
       if (btnSlide[k + 6] >= 1) continue;
@@ -1595,13 +1626,24 @@
     }
     chips.sync(i, s, was, calm);
     seatFigures(i, !was || calm);
+    placeButton(i, s, !!was);
+  };
+  // Table i's button for its snapshot `s` (`seen`: not a first look). A new button seat: the button slides there round
+  // the felt (`stepButtons`), as a dealer slides it, from where it lies; on a first look, or under reduced motion, it is
+  // set down in place. While a draw for the button still has cards to deal (`deal.drawAhead`, `drawDealt`) it waits where
+  // it lay (hidden at a table that never had one), so the draw is not given away; `stepButtons` slides it to the seat that
+  // drew highest as that is named.
+  // The button's home while a draw for the button plays: on the felt in front of the dealer, beside the deck (`btnSeat`
+  // BUTTON_HOME there), from where the dealer moves it to the seat that drew highest.
+  const BUTTON_HOME = -2, HOME_SPOT = Object.freeze({ x: 0.72, z: BL.pokerModels.ZONES.deck.z + 0.04, yaw: 0 });
+  const placeButton = (i, s, seen) => {
+    const view = room.tables[i], waits = view.deal.drawAhead && !view.deal.drawDealt;
     view.button.visible = s.dealer >= 0;
     if (s.dealer < 0) { btnSeat[i] = -1; return; }
-    // A new button seat: the button slides there round the felt (`stepButtons`), as a dealer slides it, from where it
-    // lies; on a first look, or under reduced motion, it is set down in place.
-    if (s.dealer === btnSeat[i]) return;
-    const b = BL.pokerModels.ZONES.seats[s.dealer].button, n = view.button, k = i * 7, slide = btnSeat[i] >= 0 && !!was && !calm;
-    btnSeat[i] = s.dealer; n.position.y = BL.pokerModels.FELT_Y + 0.02;
+    const to = waits ? BUTTON_HOME : s.dealer;
+    if (to === btnSeat[i]) return;
+    const b = waits ? HOME_SPOT : BL.pokerModels.ZONES.seats[s.dealer].button, n = view.button, k = i * 7, slide = btnSeat[i] !== -1 && seen && !calm;
+    btnSeat[i] = to; n.position.y = BL.pokerModels.FELT_Y + 0.02;
     btnSlide[k] = n.position.x; btnSlide[k + 1] = n.position.z; btnSlide[k + 2] = n.rotation.y;
     btnSlide[k + 3] = b.x; btnSlide[k + 4] = b.z; btnSlide[k + 5] = b.yaw; btnSlide[k + 6] = slide ? 0 : 1;
     if (!slide) { n.position.x = b.x; n.position.z = b.z; n.rotation.y = b.yaw; }
@@ -2308,7 +2350,7 @@
     // The secret way's tube comes up in Cold Storage only while its lock is open; otherwise the visitor walks in as ever.
     const tubeStart = ctx.place === "cold-storage" && game.coldStorageOpen();
     const loungeStart = ctx.from === null && new URLSearchParams(location.search).get("room") === "lounge";
-    session = world.poker || (world.poker = { tables: Array.from({ length: TABLE_N }, () => BL.pokerRules.create({ racks: true })), selected: 0, pendingStand: false });
+    session = world.poker || (world.poker = { tables: Array.from({ length: TABLE_N }, () => BL.pokerRules.create({ racks: true, draw: true })), selected: 0, pendingStand: false });
     if (!session.autoDeal) session.autoDeal = new Array(TABLE_N).fill(true);
     // The practice tables whose dealing stopped because the visitor ran out of chips: a refill there deals on.
     if (!session.bustStop) session.bustStop = new Uint8Array(TABLE_N);
@@ -2969,10 +3011,12 @@
         // The first turn's clock of each street starts once the dealer has its cards down (the hole cards, the flop, the
         // turn, the river), not as they are dealt: restamped when the deal ends with nobody yet acted on the street (the rules'
         // `restamp` refuses once anyone has).
-        const dealing = room.tables[i].deal.stage === 2, s = snapshots[i];
+        // (a game's draw for the button, its hold, collect and shuffle included, is dealing too: hole cards still to come)
+        const dealing = room.tables[i].deal.stage === 2 || room.tables[i].deal.dealing, s = snapshots[i];
         if (holeDealing[i] && !dealing && s && s.turn >= 0 && t.restamp()) { syncTable(i); moved = true; }
         holeDealing[i] = dealing ? 1 : 0;
-        try { if (t.tick(clockNow)) { syncTable(i); moved = true; } } catch (error) { session.autoDeal[i] = false; panel.notice(error.message); }
+        // (and no clock runs out while the dealer still deals: the turn is restamped once the cards are down)
+        try { if (!dealing && t.tick(clockNow)) { syncTable(i); moved = true; } } catch (error) { session.autoDeal[i] = false; panel.notice(error.message); }
         if (botThink(i, clockNow)) moved = true;
       }
       if (moved) updatePanel();
@@ -2982,7 +3026,8 @@
     if (preAction) {
       const s = seatTable >= 0 && !pendingStand ? snapshots[seatTable] : null, take = s ? BL.pokerHud.preDecision(preAction, s) : "void";
       if (take === "void") { preAction = null; updatePanel(); }
-      else if (take !== "keep" && !session.paused && !(session.live && session.live.busy)) { const amount = preAction.amount; preAction = null; action(take, take === "raise" ? amount : undefined, s.version); }
+      // (and only once the dealer has the cards down: a turn come during the deal waits for it)
+      else if (take !== "keep" && !session.paused && !(session.live && session.live.busy) && !room.tables[seatTable].deal.dealing) { const amount = preAction.amount; preAction = null; action(take, take === "raise" ? amount : undefined, s.version); }
     }
     if (timer >= 0.8) {
       timer %= 0.8;

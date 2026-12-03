@@ -123,7 +123,7 @@ const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
   // With racks: chips of a person's own that do not fit on the felt under TABLE_MAX wait beside it (poker-rules.js).
-  const rules = RULES.create({ racks: true });
+  const rules = RULES.create({ racks: true, draw: true });
   CARRY.preseat(rules, index);
   // Account id → { id, seatId, name, connected, awayAt, stack (while standing), bank, hands, standing, forgotten, pending }.
   const people = new Map();
@@ -275,6 +275,8 @@ const create = (now, env, name = "") => {
     for (const x of seated) if (x.stack > setup.stack) rules.rebuy(x.id, setup.stack);
     for (const x of seated) if (x.stack < setup.stack) rules.rebuy(x.id, setup.stack);
     for (const q of people.values()) if (seatOf(q) >= 0) keep(q, stackOf(q));
+    // (a new game on the host's rules: its first hand draws for the button)
+    rules.newGame();
     startHand(now);
   };
   const handEnded = (now) => {

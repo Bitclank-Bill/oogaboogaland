@@ -249,8 +249,18 @@
       const face = BL.pokerRules.cardName(c);
       slot.dataset.rank = face[0] === "T" ? "10" : face[0]; slot.dataset.suit = face.slice(1); slot.dataset.red = String(c >= 13 && c < 39);
     };
+    // A game's draw for the button, from the scene each frame (`setDraw`): the seats whose draw card lies face up on the
+    // felt (`drawBits`, a bit a seat; -1 no draw under way) and the seat that drew highest once it is named (-1 not yet).
+    // While it runs each row shows that card alone, with no position, bet or turn, and stacks as before the blinds.
+    let drawBits = -1, drawWinner = -1;
+    const setDraw = (bits, winner) => {
+      if (bits === drawBits && winner === drawWinner) return;
+      drawBits = bits; drawWinner = winner;
+      if (snap) rail(snap, own);
+    };
     const rail = (s, seat) => {
       railFresh();
+      const drawing = drawBits >= 0 && !!s.draw;
       const R = BL.pokerRules, board = s.board, full = board.length === 5 && board.every(Number.isInteger);
       let seated = 0;
       for (let j = 0; j < railRows.length; j++) {
@@ -265,17 +275,17 @@
         const shown = !!faces && full && (!!s.result && (!!s.result.revealed || p.shown) || mine);
         const handName = shown ? R.evaluate(faces.concat(board)).name : "";
         const name = s.result && s.result.names && s.result.names[j] || p.name;
-        const pos = j === s.dealer ? "D" : j === s.smallBlind ? "SB" : j === s.bigBlind ? "BB" : String(j + 1);
+        const pos = drawing ? (j === drawWinner ? "D" : String(j + 1)) : j === s.dealer ? "D" : j === s.smallBlind ? "SB" : j === s.bigBlind ? "BB" : String(j + 1);
         // (the visitor's own row says what they hold as it stands, the line the big cards under the rail carried)
         const holding = j === seat && !p.folded && railSeen === 3 && lines.handName || "";
-        const note = winner ? handName || "Winner" : p.folded ? "Folded" : s.result && handName ? handName : allIn ? holding || "All in" : holding || handName || p.lastAction || (j === s.turn ? "Thinking\u2026" : "");
-        const bet = winner ? "+" + chips(s.result.awards[j]) : p.roundBet ? chips(p.roundBet) : "";
-        const turnNow = j === s.turn && !s.result;
-        const key = pos + "|" + name + "|" + note + "|" + bet + "|" + p.stack + "|" + turnNow + p.folded + allIn + winner + (j === seat);
+        const note = drawing ? (j === drawWinner ? "High card" : "") : winner ? handName || "Winner" : p.folded ? "Folded" : s.result && handName ? handName : allIn ? holding || "All in" : holding || handName || p.lastAction || (j === s.turn ? "Thinking\u2026" : "");
+        const bet = drawing ? "" : winner ? "+" + chips(s.result.awards[j]) : p.roundBet ? chips(p.roundBet) : "";
+        const turnNow = !drawing && j === s.turn && !s.result, stack = drawing ? p.stack + p.roundBet : p.stack;
+        const key = pos + "|" + name + "|" + note + "|" + bet + "|" + stack + "|" + turnNow + p.folded + allIn + winner + (j === seat);
         if (key !== row.key) {
           row.key = key; row.pos.textContent = pos; row.pos.dataset.kind = pos.length === 1 && pos !== "D" ? "seat" : pos;
           row.name.textContent = name; row.name.title = name; row.note.textContent = note;
-          row.stack.textContent = allIn ? "ALL IN" : chips(p.stack); row.bet.textContent = bet; row.bet.hidden = !bet;
+          row.stack.textContent = allIn && !drawing ? "ALL IN" : chips(stack); row.bet.textContent = bet; row.bet.hidden = !bet;
           const li = row.li.classList;
           li.toggle("turn", turnNow); li.toggle("folded", !!p.folded); li.toggle("allin", allIn); li.toggle("winner", winner); li.toggle("yours", j === seat);
           li.toggle("lost", !!s.result && !!s.result.revealed && !!p.inHand && !p.folded && !winner);
@@ -284,7 +294,9 @@
         // the visitor's own turn up one by one as they look at each (`railSeen`) and stay up, and anyone's the table shows
         // at the end are face up. A folded player's stay, faded with the row (`.folded`), so it keeps its height.
         const at = k => !p.inHand ? undefined : open ? open[k] : railFaced[2 * j + k] >= 0 ? railFaced[2 * j + k] : mine && railSeen >> k & 1 ? p.cards[k] : null;
-        const c0 = at(0), c1 = at(1), cardKey = !p.inHand ? "" : c0 + "," + c1;
+        // (the draw: the seat's draw card, face up once it lies on the felt, alone)
+        const dc = drawing ? s.draw[j] : -1;
+        const c0 = drawing ? (dc >= 0 ? (drawBits >> j & 1 ? dc : null) : undefined) : at(0), c1 = drawing ? undefined : at(1), cardKey = drawing ? "d" + c0 : !p.inHand ? "" : c0 + "," + c1;
         if (cardKey !== row.cardKey) { row.cardKey = cardKey; railCard(row.slots[0], c0); railCard(row.slots[1], c1); }
         const f = faceFor ? faceFor(j, p) : null, faceKey = f ? f.key : "";
         if (faceKey !== row.faceKey) { row.faceKey = faceKey; row.face.hidden = !f; if (f) f.paint(row.face); }
@@ -372,6 +384,7 @@
     // `shuffle`: the seconds the dealer's shuffle has left (-1 while it is not shuffling), which the card's last line shows
     // in place of the next hand's countdown.
     const between = (on, seconds, deal = false, shuffle = -1) => {
+      if (announced) return;
       if (on && potEls.length > 1 && !potHeld && !reduce.matches && performance.now() - potAt > POT_STEP) lightPot((activePot + 1) % potEls.length);
       deal = on && deal && !broke;
       if (on === betweenOn && seconds === betweenIn && deal === betweenDeal && shuffle === betweenShuffle) return;
@@ -379,6 +392,22 @@
       if (!on) return;
       write(betweenTitle, "betweenTitle", titleText); write(betweenSub, "betweenSub", subText);
       write(betweenNext, "betweenNext", broke ? "Refill your chips to play the next hand" : shuffle >= 0 ? "Shuffling \u00b7 " + shuffle + " s" : deal ? "" : seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
+    };
+    // The draw for the button over the result card's place: `title` and `sub` while it runs ("" hands the card back to
+    // `between`, which writes it afresh), with no buttons, cards or countdown of its own.
+    // `card`: the card that won it, shown under the line once its winner is named (-1 none).
+    let announced = "";
+    const drawCardEl = document.createElement("span"); drawCardEl.className = "poker-seated-card poker-seated-drawn"; drawCardEl.hidden = true;
+    betweenSub.after(drawCardEl);
+    const announce = (title, sub = "", card = -1) => {
+      const key = title ? title + "|" + sub + "|" + card : "";
+      if (key === announced) return;
+      announced = key;
+      drawCardEl.hidden = !(title && card >= 0);
+      if (!drawCardEl.hidden) railCard(drawCardEl, card);
+      if (!title) { betweenIn = -3; cardsKey = "~"; betweenEl.hidden = !betweenOn; return; }
+      betweenEl.hidden = false; dealB.hidden = dealRow.hidden = true; showB.hidden = true; betweenCards.hidden = true; betweenIn = -3;
+      write(betweenTitle, "betweenTitle", title); write(betweenSub, "betweenSub", sub); write(betweenNext, "betweenNext", "");
     };
     // The winning five, from the winner's two cards and the board: the cards of the best five the seven make.
     const bestFive = (hole, board) => {
@@ -730,7 +759,9 @@
     const update = (s, seat, index, opts) => {
       if (seat !== own || index !== tableAt) landedHand = -1;
       snap = s; own = seat; version = s.version; tableAt = index;
-      const me = seat >= 0 ? s.seats[seat] : null, l = s.legal, mine = !!me && s.turn === seat && !!l;
+      // (while the dealer still deals, a game's draw for the button included, the turn waits for the cards: a move may be
+      // chosen ahead, as while another acts, and is taken once they are down)
+      const me = seat >= 0 ? s.seats[seat] : null, l = s.legal, mine = !!me && s.turn === seat && !!l && !opts.dealing;
       write(table, "table", "Table " + (index + 1));
       write(street, "street", STREET[s.phase] || s.phase);
       const b = s.blinds || [BL.pokerRules.SMALL, BL.pokerRules.BIG];
@@ -1025,7 +1056,7 @@
       if (ownPanel) ownPanel.removeAttribute("data-rail");
       widthHost.removeAttribute("data-wide"); widthHost.style.removeProperty("--poker-rail-k");
     };
-    return { show, setMode, update, frame, setBoard, setLanded, setFaced, between, dealing, draw, paintTimer, key, setPeek, closeEmotes, dispose,
+    return { show, setMode, update, frame, setBoard, setLanded, setFaced, setDraw, between, announce, dealing, draw, paintTimer, key, setPeek, closeEmotes, dispose,
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; } };
   };
   // The Controls dialog's rows while seated in 3D (`H` is BL.controlsHelp).

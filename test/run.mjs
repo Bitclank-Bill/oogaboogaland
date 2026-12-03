@@ -40025,7 +40025,9 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   await b.evaluate(`localStorage.removeItem("ooga-poker-seat-view")`);
   const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, Q = P.seated, t = P.session.tables[0], HERO = "local-player";
     const own = () => t.snapshot(HERO).seats.findIndex(p => p?.id === HERO);
-    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal; };
+    // (the visitor's turn is theirs to play once the dealer has the cards down: a game's draw for the button and its deal
+    // come first)
+    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal && !P.room.tables[0].deal.dealing; };
     const until = (test, seconds, dt = 0.2) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
     const back = P.room.tables[0].backs, backGeo = P.room.tables[1].backs[0].children[0].geometry;
     const othersBacks = () => back.every((g, j) => j === own() || g.children.every(c => c.geometry === backGeo));`;
@@ -40050,7 +40052,8 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     for (let g = 0; g < 900 && !mine() && !wait; g++) {
       B.advance(1 / 30, 1 / 30);
       const w = t.snapshot(HERO);
-      if (w.turn < 0 || w.turn === own() || A.dataset.mode !== "wait") continue;
+      // (another's turn, or the visitor's own while the dealer still deals: either way a move is chosen ahead)
+      if (w.turn < 0 || mine() || A.dataset.mode !== "wait") continue;
       wait = { mode: A.dataset.mode };
       callB.click(); wait.pressed = callB.getAttribute("aria-pressed") === "true";
       callB.click(); wait.cleared = callB.getAttribute("aria-pressed") === "false"; wait.version = t.version === w.version;
@@ -40331,6 +40334,8 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     for(let h=0;h<3;h++){P.action("start");if(t.snapshot().seats.find(p=>p?.id==="local-player").inHand)break;while(t.playing)call();}
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}
     P.action("auto",false);
+    // (the turn is the visitor's to play once the dealer has the cards down: put down at once, as a first look does)
+    const deal=P.room.tables[2].deal; deal.sync(t.snapshot(),null,true); __ooga.advance(1/30,1/30);
     // Seated in the Table view the bet is made from the seated HUD, as in 1st Person.
     const version=t.version, raise=el.querySelector('[data-seated-act="raise"]'), half=el.querySelector('[data-seated-size="half"]'), shown=()=>Number(el.querySelector('[data-seated="amount"]').value.replace(/,/g,""));
     for (const n of [raise,half]) {
@@ -44596,6 +44601,23 @@ const pokerChecks = (BL) => {
     record("poker rules: back from sitting out with no blind missed plays on without posting; a seat yet to play keeps its plan",
       back.state === "playing" && !back.owe && newSeat === "postBB", JSON.stringify({ back, newSeat }));
   } catch (e) { record("poker rules: back from sitting out with no blind missed plays on without posting; a seat yet to play keeps its plan", false, e.message); }
+  // The draw for the button: a game's first hand deals each player one card face up and the highest (by rank, then
+  // spades, hearts, diamonds, clubs) takes the button; the next hand moves it on as ever, a new game draws again, and a
+  // table made without `draw` never does.
+  try {
+    const play = t => { while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); } };
+    const t = R.create({ draw: true }); for (const id of ["a", "b", "c"]) t.join(id, id.toUpperCase(), true);
+    t.start(); const s1 = t.snapshot(), drawn = s1.draw.map((c, i) => c >= 0 ? i : -1).filter(i => i >= 0);
+    const best = drawn.reduce((b, i) => R.drawValue(s1.draw[i]) > R.drawValue(s1.draw[b]) ? i : b, drawn[0]);
+    const seq = s1.sequence.slice(0, 12), order = [R.PLAY.DRAW, 0, 0, R.PLAY.DRAW, 1, 0, R.PLAY.DRAW, 2, 0, R.PLAY.DRAWN, best, 0];
+    play(t); t.start(); const s2 = t.snapshot();
+    play(t); t.newGame(); t.start(); const s3 = t.snapshot();
+    const plain = R.create(); plain.join("x", "X", true); plain.join("y", "Y", true); plain.start(); const s4 = plain.snapshot();
+    const ok = drawn.join() === "0,1,2" && new Set(drawn.map(i => s1.draw[i])).size === 3 && s1.dealer === best && seq.join() === order.join()
+      && s2.draw === null && s2.dealer === (best + 1) % 3 && Array.isArray(s3.draw) && s3.sequence[0] === R.PLAY.DRAW && s4.draw === null && s4.dealer === 0 && s4.sequence[0] === R.PLAY.HOLE;
+    record("poker rules: a game's first hand draws for the button, the highest card taking it; the next moves it on, a new game draws again, a table without the draw never does",
+      ok, JSON.stringify({ drawn, cards: s1.draw, dealer: s1.dealer, best, seq, second: [s2.draw, s2.dealer], fresh: s3.draw, plain: [s4.draw, s4.dealer] }));
+  } catch (e) { record("poker rules: a game's first hand draws for the button, the highest card taking it; the next moves it on, a new game draws again, a table without the draw never does", false, e.message); }
   // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
   // and a deal's end restamped the turn's clock though someone had already acted on the street.
   {

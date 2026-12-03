@@ -183,17 +183,21 @@ test("the deal follows poker-rules.js: two rounds from the dealer's left, then a
     g.join(p1, now); g.join(p2, now);
     g.message(p1, { t: "sit", seat: 2 }, now);
     g.message(p2, { t: "sit", seat: 7 }, now);
-    // Table 1's NPCs sit at 0 and 5 (poker-carry.js), so the dealer is seat 0 and the deal goes 2, 5, 7, 0, twice.
+    // Table 1's NPCs sit at 0 and 5 (poker-carry.js). The game's first hand draws for the button from a deck of its own,
+    // shuffled after the hand's: both in order, seats 0, 2, 5 and 7 draw cards 0 to 3, and the highest (card 3, the 5 of
+    // clubs) gives seat 7 the button, so the deal goes 0, 2, 5, 7, twice.
     assert.deepEqual(rules.snapshot(null).seats.map((s, i) => s ? i : -1).filter((i) => i >= 0), [0, 2, 5, 7]);
-    queue = Array.from({ length: 51 }, (_, k) => 51 - k);
+    queue = [...Array.from({ length: 51 }, (_, k) => 51 - k), ...Array.from({ length: 51 }, (_, k) => 51 - k)];
     g.message(p1, keepRules(g.stateFor(p1).setup), now);
     const hole = (id) => rules.snapshot(id).seats.find((s) => s && s.id === id).cards;
-    assert.equal(rules.snapshot(null).dealer, 0);
-    assert.deepEqual(hole("u1"), [0, 4]);
-    assert.deepEqual(hole(CARRY.botId(0, 5)), [1, 5]);
-    assert.deepEqual(hole("u2"), [2, 6]);
-    assert.deepEqual(hole(CARRY.botId(0, 0)), [3, 7]);
-    assert.deepEqual(g.stateFor(p1).game.seats[2].cards, [0, 4], "a page hears its own cards");
+    assert.deepEqual(rules.snapshot(null).draw, [0, -1, 1, -1, -1, 2, -1, 3, -1]);
+    assert.equal(rules.snapshot(null).dealer, 7);
+    assert.deepEqual(rules.snapshot(null).sequence.slice(0, 15), [PLAY.DRAW, 0, 0, PLAY.DRAW, 2, 0, PLAY.DRAW, 5, 0, PLAY.DRAW, 7, 0, PLAY.DRAWN, 7, 0]);
+    assert.deepEqual(hole(CARRY.botId(0, 0)), [0, 4]);
+    assert.deepEqual(hole("u1"), [1, 5]);
+    assert.deepEqual(hole(CARRY.botId(0, 5)), [2, 6]);
+    assert.deepEqual(hole("u2"), [3, 7]);
+    assert.deepEqual(g.stateFor(p1).game.seats[2].cards, [1, 5], "a page hears its own cards");
     assert.deepEqual(g.stateFor(p1).game.seats[7].cards, [null, null], "and nobody else's");
     for (let guard = 0; guard < 200 && rules.playing; guard++) {
       for (const p of [p1, p2]) {
