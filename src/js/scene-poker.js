@@ -1648,14 +1648,17 @@
   // BUTTON_HOME there), from where the dealer moves it to the seat that drew highest.
   // (`btnStraight`: a table's button slides straight across, not round the felt: to or from that home)
   let btnStraight = null;
-  const BUTTON_HOME = -2, HOME_SPOT = Object.freeze({ x: 0.72, z: BL.pokerModels.ZONES.deck.z + 0.04, yaw: 0 });
+  const BUTTON_HOME = -2;
+  // (made the first time it is wanted: the scene's file reads no model at load, so its deferred chunk loads alone)
+  let homeSpot = null;
+  const HOME_SPOT = () => homeSpot || (homeSpot = Object.freeze({ x: 0.72, z: BL.pokerModels.ZONES.deck.z + 0.04, yaw: 0 }));
   const placeButton = (i, s, seen) => {
     const view = room.tables[i], waits = view.deal.drawAhead && !view.deal.drawDealt;
     view.button.visible = s.dealer >= 0;
     if (s.dealer < 0) { btnSeat[i] = -1; return; }
     const to = waits ? BUTTON_HOME : s.dealer;
     if (to === btnSeat[i]) return;
-    const b = waits ? HOME_SPOT : BL.pokerModels.ZONES.seats[s.dealer].button, n = view.button, k = i * 7, slide = btnSeat[i] !== -1 && seen && !calm;
+    const b = waits ? HOME_SPOT() : BL.pokerModels.ZONES.seats[s.dealer].button, n = view.button, k = i * 7, slide = btnSeat[i] !== -1 && seen && !calm;
     btnStraight[i] = btnSeat[i] === BUTTON_HOME || to === BUTTON_HOME ? 1 : 0;
     btnSeat[i] = to; n.position.y = BL.pokerModels.FELT_Y + 0.02;
     btnSlide[k] = n.position.x; btnSlide[k + 1] = n.position.z; btnSlide[k + 2] = n.rotation.y;
