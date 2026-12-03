@@ -6,7 +6,7 @@
   const BL = window.BL = window.BL || {};
   const WAIT_MS = 300, FACE_PX = 96;
   const say = (n) => n.toLocaleString("en-US").replace("-", "−");
-  // An Ooga's face is drawn once a page, on its own canvas.
+  // An Ooga's face is drawn once, on its own canvas, and kept while they are on the board.
   const faces = new Map();
   const nameOf = (login) => BL.net.characterOf(login)?.handle || login;
   const create = (hud) => {
@@ -34,6 +34,7 @@
         row.append(cell("span", String(i + 1)), face, cell("b", p.name), cell("strong", (n > 0 ? "+" : "") + say(n), n > 0 ? "up" : n < 0 ? "down" : ""));
         return row;
       }));
+      for (const name of faces.keys()) if (!leaders.some((p) => nameOf(p.login) === name)) faces.delete(name);
       status.textContent = leaders.length ? "" : "Nobody has played yet.";
       paint(missing);
     };

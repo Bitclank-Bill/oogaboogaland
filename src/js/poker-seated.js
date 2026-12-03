@@ -183,9 +183,10 @@
     // The panel's top edge is a grip: dragged up or down (or the arrow keys on it) it gives the rail's list more or less
     // of the screen, a row's height at a time from the keys, kept for this browser (localStorage GRIP_KEY); a double
     // press puts it back. It may go past the rows, which share the spare room; the style sheet holds the panel under the banner.
-    // Never less than one row (the first shown, which grows with the cards on a widened panel).
+    // Never less than one row (the first shown, which grows with the cards on a widened panel), by the height it needs,
+    // not the one it is stretched to.
     const GRIP_KEY = "ooga-poker-rail-h", GRIP_MIN = 46, grip = document.createElement("div");
-    const rowMin = () => { const r = railRows.find(x => !x.li.hidden); return Math.max(GRIP_MIN, r ? r.li.offsetHeight : 0); };
+    const rowMin = () => { const r = railRows.find(x => !x.li.hidden); return Math.max(GRIP_MIN, r ? Math.ceil(parseFloat(getComputedStyle(r.li).minHeight)) : 0); };
     grip.className = "poker-players-grip"; grip.tabIndex = 0; grip.setAttribute("role", "separator"); grip.setAttribute("aria-orientation", "horizontal");
     grip.setAttribute("aria-label", "Players list height: drag, or use the up and down arrow keys"); grip.title = "Drag to resize";
     const setRailH = h => {
