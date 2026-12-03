@@ -46679,6 +46679,25 @@ const pokerChipShuffleChecks = BL => {
   const all = table(seat(0, 1000), 9000); chips.sync(0, all, part, false); const taken = hand(); run(3);
   record("poker chip shuffle: an all in takes the chips being shuffled", again === 10 && taken === 0 && tb.value(BL.pokerChips.BET) === 1000 && tb.value(0) === 0 && !room.held(0),
     JSON.stringify({ again, taken, bet: tb.value(BL.pokerChips.BET), held: room.held(0) }));
+  // Regression: a shuffle started while a won pot is still being sorted took chips of the loose pile, which the sorting
+  // then flew out of the hand, so it kept starting over.
+  const sorts = [105, 155, 205, 255, 305, 405].map((kept, h) => {
+    const pot = 900, rival = { ...seat(0, pot), id: "b", name: "B" }, call = table(seat(kept, pot), 9100 + h), won = table({ ...seat(kept + 2 * pot), totalBet: pot, lastAction: "" }, 9100 + h);
+    call.seats[1] = rival; won.seats[1] = { ...rival, roundBet: 0 };
+    won.result = { awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], revealed: true, pots: [{ amount: 2 * pot, winners: [0] }] };
+    chips.sync(0, call, null, false); run(1); chips.sync(0, won, call, false);
+    let last = -1, restarts = 0, unsorted = 0, sorting = 0;
+    run(16, () => {
+      if (tb.loose[0]) room.want(0, true, 3e6 + h * 10);
+      if (!room.held(0)) { if (last >= 0) restarts++; last = -1; return; }
+      const at = room.time(0); if (at < last) restarts++; last = at;
+      if (tb.loose[0]) sorting++;
+      for (let c = 0; c < BL.pokerChips.CAP; c++) if (tb.holds(0, c) && !tb.chip(c).sorted) unsorted++;
+    });
+    room.stop(0);
+    return { kept, sorting, unsorted, restarts };
+  });
+  record("poker chip shuffle: while a won pot is sorted it keeps to the sorted chips and never starts over", sorts.some(r => r.sorting) && sorts.every(r => !r.unsorted && !r.restarts), JSON.stringify(sorts));
   // Every seat's place: its two columns wholly on the felt, clear of every seat's bet and button and of every chip column of every stacking style, and at most a little
   // over half a chip over the sitter's own cards.
   const K = P.CARD_K, off = [];

@@ -760,7 +760,9 @@
     // of the two colours they hold most of, or as near as those have, and the next colours where the two fall short. False,
     // and none lent, while any of the stack is moving or with fewer to lift. The rest stay in their
     // places, those over a chip lifted from under them in a mixed tower coming down.
+    // (never a chip of a won pot still to be sorted, which `restOf` leaves out too)
     const restOf = new Int32Array(N);
+    const topOf = (j, d) => { let top = -1; for (let c = 0; c < CAP; c++) if (bucket[c] === j && den[c] === d && sorted[c] && !held[c] && (top < 0 || qy[c] > qy[top])) top = c; return top; };
     const lend = (j, out, at) => {
       let total = 0, most = 0, next = 0, n = 0;
       restOf.fill(0);
@@ -774,7 +776,7 @@
       for (let want = LEND - Math.min(LEND / 2, next); n < LEND; want = LEND - n) {
         let d = 0;
         for (let k = 1; k < N; k++) if (restOf[k] > restOf[d]) d = k;
-        for (let i = Math.min(want, restOf[d]); i > 0; i--) { const c = pick(j, d, false); held[c] = j + 1; out[at + n++] = c; }
+        for (let i = Math.min(want, restOf[d]); i > 0; i--) { const c = topOf(j, d); held[c] = j + 1; out[at + n++] = c; }
         restOf[d] = 0;
       }
       restack(j);
