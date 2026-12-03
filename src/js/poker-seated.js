@@ -646,7 +646,8 @@
       if (emoteRow) b.className = "reaction";
       emotes.appendChild(b);
     }
-    // The chip shuffle first in the emote row (so the row's scroll never hides it), pressed while it runs (`setShuffle`);
+    // The chip shuffle first in the emote row (so the row's scroll never hides it), pressed while it runs and disabled
+    // without ten chips to shuffle (`setShuffle`);
     // a right-click on the view does the same.
     // A touch screen has no right-click, so its title names none.
     const shuffleButton = className => {
@@ -658,7 +659,10 @@
     const shuffleB = shuffleButton(emoteRow ? "reaction" : "");
     emotes.prepend(shuffleB);
     let shuffling = false;
-    const setShuffle = on => { if (shuffling !== !!on) { shuffling = !!on; shuffleB.setAttribute("aria-pressed", String(shuffling)); } };
+    const setShuffle = (on, can) => {
+      if (shuffling !== !!on) { shuffling = !!on; shuffleB.setAttribute("aria-pressed", String(shuffling)); }
+      if (shuffleB.disabled === !!can) shuffleB.disabled = !can;
+    };
     // Wired once for the page life: the row and its chevrons outlive a visit, as the tab does.
     if (emoteRow && !rowScroll && BL.reactionBar) rowScroll = BL.reactionBar.scrolling(emoteRow.parentNode, emoteRow);
     const emoteScroll = rowScroll;

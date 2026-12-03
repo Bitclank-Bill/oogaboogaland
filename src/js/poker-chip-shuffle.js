@@ -1,25 +1,24 @@
 // The Ember Den's one-handed chip shuffle: a seated player riffles two short stacks of their own chips together under
-// their palm, splits the pile and goes again, whenever they like while seated, until they stop it or stand up.
-// It builds on the room's chips (poker-chips.js: their `geometry`, colours and `spread`), the table sounds
-// (poker-hud.js `tableSound`) and the seated look's reach (poker-tells.js `peek`); it adds no message: a shuffle goes to
-// the room as one bit of the pose (`BIT` of the visual flags, as a peek's `PEEK_BIT`), so everyone in the room, seated
-// or walking the floor, sees and hears it at that chair, and a page from before it ignores the bit.
+// their palm, splits the pile and goes again, whenever they like while seated, until they stop it, peek or stand up.
+// The chips are the seat's own, lent off its columns (poker-chips.js `lend`) and put back after; it adds the table sounds
+// (poker-hud.js `tableSound`) and the seated look's reach (poker-tells.js `peek`), and no message: a shuffle goes to the
+// room as one bit of the pose (`BIT` of the visual flags, as a peek's `PEEK_BIT`), so everyone in the room, seated or
+// walking the floor, sees and hears it at that chair, and a page from before it ignores the bit.
 //
 // The motion is a real one-handed shuffle's (LOOP 2.70 s, `D` its five phases): grip, lean (the stacks' inner edges are
-// lifted, each tipping LEAN outward), riffle (one chip a STAGGER, about 0.059 s, from the bottom, finger side first and
+// lifted, each tipping LEAN outward), riffle (one chip every 0.059 s or so, from the bottom, finger side first and
 // then each side in turn, each coming to rest level with its inner rim on the other side's last chip, so the two columns
 // mesh upright), push (they slide into each other as one pile), split (the top half to the thumb side). No chip cuts another, and
-// it is a real out-shuffle: the colours mix and come back. Sizes are the chip's own before CARD_K (`R`, `H`), scaled by it where they are placed. `solve(tau, L, Rr, out)`
+// it is a real out-shuffle: the colours mix and come back. Sizes are the chip's own before CARD_K (`R`, `H`), scaled by it where they are placed. `solve(tau, out)`
 // writes each merged slot's centre and tilt at `tau` of a loop into `out` (4 numbers a slot) and allocates nothing;
 // `events(from, to, fn)` calls `fn(kind)` for each chip landing ("shuffle") or squaring tap ("square") in that stretch
 // of a loop. Both load in Node with no other module.
 //
-// `create(opts)` is the room's: one state a chair (on, its time, its colours and order), a pool of SLOTS sets of 2N
-// chip nodes for the chairs drawn (the visitor's own first), sound at the table the visitor hears, and the left hand palm
-// down over the chips while they are drawn. `want(k, on, now)` starts or stops chair k, at most once every HOLD seconds
-// whichever way, so a flapping bit or a key held down floods neither the room nor the sound; `drop(k)` stops it at once
-// for a chair that changed hands; `yield(cave, k)` gives the fist back to an emote or a tell. Nothing allocates past
-// `create`.
+// `create(opts)` is the room's: one state a chair (on, its time, its chips and their order), the chair's own chips moved
+// in the hand at the tables drawn, sound at the table the visitor hears, and the right hand palm down over the chips.
+// `want(k, on, now)` starts or stops chair k, at most once every HOLD seconds whichever way, so a flapping bit or a key
+// held down floods neither the room nor the sound; `stop(k)` stops it at once (a peek), and `drop(k)` for a chair that
+// changed hands; `yield(cave, k)` gives the fist back to an emote or a tell. Nothing allocates past `create`.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -38,9 +37,9 @@
   // Scratch for `solve`: each chip's eased drop and its share of the held stack's slide down after it.
   const E = new Float32Array(T), SP = new Float32Array(T);
   // Every merged slot's centre (x across the stacks, the thumb side -x; y up from the felt; z) and tilt about z at `tau`
-  // seconds into a loop, written into `out` (4 numbers a slot, bottom first). `L` and `Rr` are the thumb side's and the
-  // finger side's chip ids, bottom first (N each); slot k is the finger side's chip k / 2 when k is even, the thumb side's when odd.
-  const solve = (tau, L, Rr, out) => {
+  // seconds into a loop, written into `out` (4 numbers a slot, bottom first); slot k is the finger side's
+  // chip k / 2 when k is even, the thumb side's when odd.
+  const solve = (tau, out) => {
     let ph = 4;
     for (let i = 0; i < 5; i++) if (tau < B[i + 1]) { ph = i; break; }
     const u = clamp01((tau - B[ph]) / D[ph]);
@@ -80,8 +79,8 @@
     for (let k = 0; k < TAPS.length; k++) if (TAPS[k] > from && TAPS[k] <= to) fn("square");
     if (SET > from && SET <= to) fn("square");
   };
-  // One loop's out-shuffle of chair c's order (`ord`, 2N ids a chair: thumb side then finger side, bottom first): the
-  // merged pile (finger side's first chip at the bottom, then each side in turn) is cut, its bottom half the finger side.
+  // One loop's out-shuffle of chair c's order (`ord`, T ids a chair: thumb side then finger side, bottom first): the merged pile (finger side's first chip at the bottom, then each side in turn) is cut, its bottom half the
+  // finger side.
   const MERGED = new Int8Array(T);
   const shuffleOnce = (ord, c) => {
     const o = c * T;
@@ -89,75 +88,75 @@
     for (let i = 0; i < N; i++) { ord[o + N + i] = MERGED[i]; ord[o + i] = MERGED[N + i]; }
   };
 
-  // The room's shuffles. `tables`, the room's table views (their `root`, the table-local frame the chips hang in);
-  // `lite`, Canvas 2D's chips; `sound(kind, level, pan)`, a click or tap at the visitor's table.
-  // The hand is palm down over the chips, its middle HAND_UP over the pile's top, in palms (`cave.fist.palm`).
-  const SLOTS = 4, HAND_UP = 1.6, FADE = 0.22;
-  // The pile stands RAIL_IN in from the rail's middle line, on its inner half, so its own player sees it at the view's foot.
-  const RAIL_IN = 0.04;
-  // The chips' two colours by default (red 5s and green 25s), for a seat with no snapshot to read its stack from.
-  const DEFAULT_A = 1, DEFAULT_B = 2;
-  const create = ({ tables, lite, sound }) => {
-    const S = BL.scene, P = BL.pokerModels, C = BL.pokerChips, K = P.CARD_K, chairs = tables.length * 9;
-    const geos = lite ? C.geometry().lite : C.geometry().full;
+  // The room's shuffles. `chips`, the room's chips a table (poker-chips.js `create(...).tables`); `sound(kind, level, pan)`,
+  // a click or tap at the visitor's table.
+  // The hand is palm down over the chips, its fingers' underside OVER off the pile's top and the fist
+  // (thumb aside) centred on it: its own middle, which the arm places, BACK_BY palms nearer the sitter. The chips lie CLEAR of the next seat's.
+  const OVER = 0.006, BACK_BY = 0.42, CLEAR = 0.01, FADE = 0.3;
+  // A fist's underside in its own frame, as (palm side, toward the knuckles), in the fist's `palm`s: the fingers' folds of
+  // hero-body.js `FINGER`, without the thumb.
+  const UNDER = [[1, 0.73], [0.84, 0.98], [0.38, 1.35], [0.09, 1.43]];
+  const create = ({ chips, sound }) => {
+    const P = BL.pokerModels, C = BL.pokerChips, K = P.CARD_K, chairs = chips.length * 9;
     const on = new Uint8Array(chairs), t = new Float64Array(chairs), fade = new Float32Array(chairs), hold = new Float64Array(chairs);
-    const colour = new Int8Array(chairs * 2), ord = new Int8Array(chairs * T), slotOf = new Int16Array(chairs).fill(-1), posed = new Uint8Array(chairs);
+    // The chips in each chair's hand (`got`, T a chair, by `ord`'s ids), whether it has them (`held`), and whether its hand is
+    // over chips (`over`, until the reach has faded out).
+    const got = new Int16Array(chairs * T), held = new Uint8Array(chairs), over = new Uint8Array(chairs), ord = new Int8Array(chairs * T), posed = new Uint8Array(chairs), slope = new Float32Array(chairs).fill(0.5);
     const reset = c => { for (let i = 0; i < T; i++) ord[c * T + i] = i; };
-    // Each chair's shuffle place, table-local (x, z, yaw): on the padded rail straight in from the sitter's left
-    // shoulder, where a seated fist rests and can reach (the felt, and the seat's own stack on it, lie out of an Ooga's
-    // reach), square to the rail. Placed from the chair until a figure sits there, then from its own shoulder (`pose`),
-    // so a short and a tall Ooga each shuffle under their own hand. `top` is the pile's height over the rail now.
-    const SPOT = new Float32Array(chairs * 3), top = new Float32Array(chairs).fill(N * H * K);
-    const onRail = (k, x, z) => {
-      const e = Math.hypot(x / P.RAIL_A, z / P.RAIL_B) || 1, px = x / e, pz = z / e;
-      let nx = -px / (P.RAIL_A * P.RAIL_A), nz = -pz / (P.RAIL_B * P.RAIL_B); const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
-      SPOT[k * 3] = px + nx * RAIL_IN; SPOT[k * 3 + 1] = pz + nz * RAIL_IN; SPOT[k * 3 + 2] = Math.atan2(nx, nz);
-    };
-    for (let k = 0; k < chairs; k++) { const st = P.SEATS[k % 9]; onRail(k, st.x, st.z); }
-    const L = new Int8Array(N), Rr = new Int8Array(N), place = new Float32Array(T * 4), comp = new Int32Array(C.DENOMS.length);
-    // The pool: SLOTS holders of 2N chips, each hung under the table of the chair it draws while it draws one.
-    const slotChair = new Int16Array(SLOTS).fill(-1), holders = [], chips = [];
-    for (let s = 0; s < SLOTS; s++) {
-      const h = S.createNode(); h.visible = false; holders.push(h);
-      for (let i = 0; i < T; i++) { const n = S.createNode({ geometry: geos[0] }); chips.push(n); S.addChild(h, n); }
+    // Each chair's shuffle place, table-local (x, z, the sitter's yaw): on the felt on the other side of the cards from its
+    // stack, where the right hand rests, the two columns side by side along the felt's edge. The gap between the cards and
+    // the next seat's chips is narrower than they are, so they lie over the edge of the cards by as much as keeps them
+    // CLEAR of those chips. `top` is the pile's height over the felt now.
+    const SPOT = new Float32Array(chairs * 3), top = new Float32Array(chairs).fill(N * H * K), APART = (R + GAP) * K, RK = R * K;
+    for (let k = 0; k < chairs; k++) {
+      const q = P.ZONES.seats[k % 9].cards, c = Math.cos(q.yaw), sn = Math.sin(q.yaw);
+      let u = -(q.hw + CLEAR + APART + RK), v = -q.hd * 2;
+      const X = (a, b) => q.x + c * a + sn * b, Z = (a, b) => q.z - sn * a + c * b, felt = a => {
+        for (let n = 0; n < 24; n++) if ((X(a + RK * Math.cos(n * Math.PI / 12), v + RK * Math.sin(n * Math.PI / 12)) / P.FELT_A) ** 2 + (Z(a + RK * Math.cos(n * Math.PI / 12), v + RK * Math.sin(n * Math.PI / 12)) / P.FELT_B) ** 2 > 1) return false;
+        return true;
+      };
+      const near = a => P.ZONES.seats.some((seat, i) => i !== k % 9 && Object.values(P.ZONES.styles).some(style => style.columns.some(col => {
+        const st = seat.stack, cs = Math.cos(st.yaw), ss = Math.sin(st.yaw);
+        return Math.hypot(X(a, v) - st.x - cs * col.side - ss * col.fwd, Z(a, v) - st.z + ss * col.side - cs * col.fwd) < 2 * RK + CLEAR;
+      })));
+      const settle = () => { v = -q.hd * 2; while (!felt(u - APART) || !felt(u + APART)) v += 0.002; };
+      for (settle(); near(u - APART) || near(u + APART); settle()) u += 0.002;
+      SPOT[k * 3] = X(u, v); SPOT[k * 3 + 1] = Z(u, v); SPOT[k * 3 + 2] = q.yaw;
     }
-    const free = s => { const c = slotChair[s]; if (c >= 0) slotOf[c] = -1; slotChair[s] = -1; const h = holders[s]; h.visible = false; if (h.parent) S.removeChild(h.parent, h); };
-    // A shuffle's two colours, from the seat's stack as the room's chips lay it (`spread`): the two it holds most of.
-    const colours = (k, stack, step) => {
-      let a = DEFAULT_A, b = DEFAULT_B;
-      if (stack > 0) {
-        C.spread(stack, comp, step || 1);
-        let na = 0, nb = 0;
-        for (let d = 0; d < comp.length; d++) {
-          const n = comp[d];
-          if (n > na) { b = a; nb = na; a = d; na = n; } else if (n > nb) { b = d; nb = n; }
-        }
-        if (!nb) b = a;
-      }
-      colour[k * 2] = a; colour[k * 2 + 1] = b;
-    };
-    // Start (`on`) or stop chair k at `now` (seconds), never more than once every HOLD seconds; answers whether it changed.
+    const place = new Float32Array(T * 4);
+    // Chair k's chips lent off its stack into its hand, or put back on it.
+    const lift = k => { if (chips[(k / 9) | 0].lend(k % 9, got, k * T)) { held[k] = over[k] = 1; t[k] = 0; reset(k); } };
+    const putBack = k => { if (held[k]) { chips[(k / 9) | 0].putBack(k % 9, got, k * T); held[k] = 0; } };
+    // A bet takes the chips in a hand once the stack has no others.
+    const whole = k => { for (let i = 0; i < T; i++) if (!chips[(k / 9) | 0].holds(k % 9, got[k * T + i])) return false; return true; };
+    // Stopped, the chips put back at once.
+    const stop = k => { on[k] = 0; putBack(k); };
+    // Start (`on`) chair k at `now` (seconds), at most once every HOLD seconds, or stop it; answers whether it changed.
     const want = (k, wanted, now) => {
-      if (!!wanted === !!on[k] || now < hold[k]) return false;
-      hold[k] = now + HOLD; on[k] = wanted ? 1 : 0;
-      if (wanted) { t[k] = 0; reset(k); }
+      if (!!wanted === !!on[k] || wanted && now < hold[k]) return false;
+      if (wanted) { hold[k] = now + HOLD; on[k] = 1; t[k] = 0; reset(k); } else stop(k);
       return true;
     };
-    const stop = k => { on[k] = 0; };
-    // A chair whose sitter changed: whatever shuffled there stops now, past the hold, so the new sitter starts clean.
-    const drop = k => { on[k] = 0; fade[k] = 0; hold[k] = 0; posed[k] = 0; };
+    // A chair whose sitter changed: whatever shuffled there stops now, so the new sitter starts clean.
+    const drop = k => { stop(k); fade[k] = 0; hold[k] = 0; posed[k] = 0; over[k] = 0; };
     // The fist given back while an emote's gesture or a tell has the arms: the reach let go, the arms as they set them.
     const yieldTo = (cave, k) => { if (posed[k]) { posed[k] = 0; BL.pokerTells.unreach(cave); turnHand(cave, 0); } };
     // A frame: every shuffle's clock, its sounds where the visitor listens (`listen(i)`, the level 0 to 1 of table i, 0
-    // for none, and `panOf`), and its chips drawn where `drawn(i)` says table i is near enough and the tier allows
-    // (`full`). `heroChair` gets a slot first.
+    // for none, and `panOf`), and its chips in the hand where `drawn(i)` says table i is near enough and motion is allowed
+    // (`full`); elsewhere they stay in their stack. One whose chips a bet took lifts others once the stack is at rest.
     let level = 0, panNow = 0;
     const play = kind => sound(kind, level, panNow);
     const update = (dt, view) => {
       for (let k = 0; k < chairs; k++) {
         if (!on[k] && !fade[k]) continue;
-        fade[k] = on[k] ? Math.min(1, fade[k] + dt / FADE) : Math.max(0, fade[k] - dt / FADE);
-        if (on[k]) {
+        const drawn = view.full && view.drawn((k / 9) | 0);
+        if (held[k] && !(on[k] && drawn && whole(k))) putBack(k);
+        if (on[k] && drawn && !held[k]) lift(k);
+        if (!drawn) over[k] = 0;
+        const going = on[k] && (held[k] || !drawn);
+        fade[k] = going ? Math.min(1, fade[k] + dt / FADE) : Math.max(0, fade[k] - dt / FADE);
+        if (!fade[k]) over[k] = 0;
+        if (going) {
           const i = (k / 9) | 0, was = t[k], now = was + dt, loopWas = was % LOOP;
           t[k] = now;
           level = view.listen(i, k);
@@ -168,49 +167,34 @@
           }
           // A loop finished mixes the colours for the next.
           if (Math.floor(now / LOOP) !== Math.floor(was / LOOP)) shuffleOnce(ord, k);
+          if (held[k]) draw(k);
         }
       }
-      // Slots: a chair that stopped drawing gives its slot back; the visitor's own chair takes one first, then any other.
-      for (let s = 0; s < SLOTS; s++) { const c = slotChair[s]; if (c >= 0 && (!fade[c] || !view.full || !view.drawn((c / 9) | 0))) free(s); }
-      if (view.full) for (let pass = 0; pass < 2; pass++) for (let k = pass ? 0 : view.heroChair, n = pass ? chairs : view.heroChair + 1; k >= 0 && k < n; k++) {
-        if (!fade[k] || slotOf[k] >= 0 || !view.drawn((k / 9) | 0)) continue;
-        let s = 0; while (s < SLOTS && slotChair[s] >= 0) s++;
-        // The visitor's own shuffle always draws: with every slot taken by others, the longest-held one is given up.
-        if (s === SLOTS) { if (pass) break; s = 0; free(s); }
-        slotChair[s] = k; slotOf[k] = s;
-        const i = (k / 9) | 0, h = holders[s];
-        S.addChild(tables[i].root, h); h.visible = true;
-      }
-      for (let s = 0; s < SLOTS; s++) { const k = slotChair[s]; if (k >= 0) draw(s, k); }
     };
-    // Slot s drawn for chair k: the holder slides up from the seat's stack on the felt to its place on the rail as the
-    // shuffle fades in, and back as it fades out.
-    const draw = (s, k) => {
-      const from = P.ZONES.seats[k % 9].stack, e = smooth(fade[k]), h = holders[s];
-      h.position.x = from.x + (SPOT[k * 3] - from.x) * e; h.position.z = from.z + (SPOT[k * 3 + 1] - from.z) * e;
-      h.position.y = C.FELT + (P.RAIL_TOP - C.FELT) * e + C.GAP + Math.sin(Math.PI * e) * 4 * C.CHIP_H; h.rotation.y = SPOT[k * 3 + 2];
-      for (let i = 0; i < N; i++) { L[i] = ord[k * T + i]; Rr[i] = ord[k * T + N + i]; }
-      solve(t[k] % LOOP, L, Rr, place);
+    // Chair k's chips where the shuffle has them now.
+    const draw = k => {
+      const b = k * 3, table = chips[(k / 9) | 0], yaw = SPOT[b + 2], c = Math.cos(yaw), sn = Math.sin(yaw);
+      solve(t[k] % LOOP, place);
       let most = 0;
-      for (let m = 0; m < T; m++) { const y = place[m * 4 + 1] + H / 2 + R * Math.abs(Math.sin(place[m * 4 + 3])); if (y > most) most = y; }
-      top[k] = most * K;
-      const base = s * T, a = colour[k * 2], b = colour[k * 2 + 1];
       for (let m = 0; m < T; m++) {
-        const n = chips[base + m], i = m >> 1, id = m % 2 === 0 ? Rr[i] : L[i];
-        n.geometry = geos[id < N ? a : b];
-        n.position.x = place[m * 4] * K; n.position.y = (place[m * 4 + 1] - H / 2) * K; n.position.z = place[m * 4 + 2] * K;
-        n.rotation.z = place[m * 4 + 3];
+        // (the thumb's side of a right hand is the sitter's left)
+        const x = -place[m * 4], y = place[m * 4 + 1], tilt = -place[m * 4 + 3], high = y + H / 2 + R * Math.abs(Math.sin(tilt));
+        if (high > most) most = high;
+        // A chip stands on the middle of its underside.
+        const along = (x + Math.sin(tilt) * H / 2) * K;
+        table.carry(got[k * T + ord[k * T + (m % 2 ? 0 : N) + (m >> 1)]], SPOT[b] + c * along, C.FELT + (y - Math.cos(tilt) * H / 2) * K, SPOT[b + 1] - sn * along, yaw, tilt);
       }
+      top[k] = most * K;
     };
     // Chair k's figure (`cave`, at table i's seat j; `atTable` when it hangs under the table's node) over its sitting
-    // pose this frame: the left fist hovers over the chips (the look's reach, poker-tells.js `peek`, with the right arm
-    // given back to the sitting pose), and is let go when the shuffle has faded out. Call after the chair's own pose.
-    const SIT_ARMS = -0.9, REST = -Math.PI / 2, DOWN = new Float64Array(3);
-    // The left forearm rolled about its own length by `e`, the hand with it, from how it hangs (`REST`, the palm to the
+    // pose this frame: the right fist hovers over the chips (poker-tells.js `handle`), and is let go when the shuffle has faded out. Call after the chair's own pose.
+    const REST = Math.PI / 2, DOWN = new Float64Array(3);
+    // The right forearm rolled about its own length by `e`, the hand with it, from how it hangs (`REST`, the palm to the
     // body) to palm down.
     const turnHand = (cave, e) => {
-      const arm = cave.parts.forearmL, q = cave.parts.armL && cave.parts.armL.quaternion;
+      const arm = cave.parts.forearmR, q = cave.parts.armR && cave.parts.armR.quaternion;
       if (!arm) return;
+      if (!e && cave.parts.forearmL) cave.parts.forearmL.quaternion = null;
       if (!e || !q) { arm.quaternion = null; return; }
       BACK[0] = -q[0]; BACK[1] = -q[1]; BACK[2] = -q[2]; BACK[3] = q[3];
       BL.math.quat.rotateVec(DOWN, BACK, 0, -1, 0);
@@ -222,28 +206,53 @@
     const BACK = new Float64Array(4);
     const pose = (cave, k, atTable) => {
       const e = smooth(fade[k]);
-      // No fist over chips that are not drawn (under reduced motion, at a far table, past the SLOTS drawn): sound alone.
-      if (!e || slotOf[k] < 0) { if (posed[k]) { posed[k] = 0; BL.pokerTells.settle(cave); turnHand(cave, 0); } return; }
+      // No fist where no chips are in it (under reduced motion, at a far table): sound alone.
+      if (!e || !over[k]) { if (posed[k]) { posed[k] = 0; BL.pokerTells.settle(cave); turnHand(cave, 0); } return; }
       posed[k] = 1;
-      const i = (k / 9) | 0, Tb = P.TABLES[i], r = cave.root, p = cave.parts, ox = atTable ? 0 : Tb.x, oz = atTable ? 0 : Tb.z;
-      // The pile's place from this figure's own left shoulder (its world place as last drawn, in the table's frame).
-      if (p.armL) { const w = p.armL.world; onRail(k, w[12] - Tb.x, w[14] - Tb.z); }
-      const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), sc = r.scale.y || 1, w = 0.05;
-      // The hand rides the pile's top, dipping with each squaring tap.
-      const tau = t[k] % LOOP, bob = tau >= B[3] && tau < B[4] ? 0.012 * Math.abs(Math.sin(Math.PI * 2 * (tau - B[3]) / D[3])) : 0;
-      const x = ox + SPOT[k * 3] - r.position.x, wz = oz + SPOT[k * 3 + 1] - r.position.z;
-      const y = P.RAIL_TOP + top[k] + HAND_UP * (cave.fist ? cave.fist.palm : 0.077) - bob - r.position.y;
-      // In the figure's own frame (+x its left, +z ahead).
-      const lx = (x * c - wz * sn) / sc, lz = (x * sn + wz * c) / sc;
-      BL.pokerTells.peek(cave, e, lx - w / sc, y / sc, lz, w / sc, 0);
+      const i = (k / 9) | 0, Tb = P.TABLES[i], r = cave.root, ox = atTable ? 0 : Tb.x, oz = atTable ? 0 : Tb.z;
+      const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), sc = r.scale.y || 1;
+      // The hand rides the pile's top, dipping to it with each squaring tap: lifted by as far as its underside hangs below
+      // its middle with the forearm sloping down as it last did (`slope`, a sine).
+      const tau = t[k] % LOOP, up = tau >= B[3] && tau < B[4] ? 0.008 * Math.abs(Math.cos(Math.PI * 2 * (tau - B[3]) / D[3])) : 0;
+      const palm = cave.fist ? cave.fist.palm : 0.077, down = slope[k], flat = Math.sqrt(1 - down * down);
+      let hang = 0;
+      for (let n = 0; n < UNDER.length; n++) hang = Math.max(hang, UNDER[n][0] * flat + UNDER[n][1] * down);
+      const yaw = SPOT[k * 3 + 2], back = BACK_BY * palm;
+      const x = ox + SPOT[k * 3] - Math.sin(yaw) * back - r.position.x, wz = oz + SPOT[k * 3 + 1] - Math.cos(yaw) * back - r.position.z;
+      const y = C.FELT + top[k] + OVER + up + hang * palm - r.position.y;
+      BL.pokerTells.handle(cave, e, (x * c - wz * sn) / sc, y / sc, (x * sn + wz * c) / sc);
       turnHand(cave, e);
-      const rr = cave.peekReach;
-      if (rr && p.armR && rr.on && p.armR.quaternion === rr.r) { p.armR.quaternion = null; p.forearmR.rotation.x = rr.foreR; }
-      if (p.armR) { p.armR.rotation.x = SIT_ARMS; p.armR.rotation.y = 0; }
+      const q = cave.parts.armR && cave.parts.armR.quaternion, f = cave.parts.forearmR;
+      if (q && f) { BL.math.quat.rotateVec(DOWN, q, 0, -Math.cos(f.rotation.x), -Math.sin(f.rotation.x)); slope[k] = Math.min(0.95, Math.max(0, -DOWN[1])); }
     };
-    const dispose = () => { for (let s = 0; s < SLOTS; s++) free(s); holders.length = chips.length = 0; };
-    return { want, stop, drop, yield: yieldTo, colours, update, pose, dispose, spot: SPOT, on: k => !!on[k], shown: k => fade[k] > 0, slot: k => slotOf[k], time: k => t[k],
-      get drawing() { let n = 0; for (let s = 0; s < SLOTS; s++) if (slotChair[s] >= 0) n++; return n; } };
+    // Over a peek's own reach, called before it (`take`) and after: the arms go from the shuffle to the cards as it fades
+    // out, rather than at once.
+    const KEPT = [new Float64Array(8), new Float64Array(8)], bent = new Float64Array(4);
+    const bend = (f, out, at) => {
+      const q = f.quaternion;
+      if (q) for (let i = 0; i < 4; i++) out[at + i] = q[i];
+      else { out[at] = Math.sin(f.rotation.x / 2); out[at + 1] = out[at + 2] = 0; out[at + 3] = Math.cos(f.rotation.x / 2); }
+    };
+    const leaveFor = (cave, k, take) => {
+      const p = cave.parts;
+      if (!posed[k] || !p.forearmL || !p.forearmR) return;
+      for (let n = 0; n < 2; n++) {
+        const a = (n ? p.armR : p.armL).quaternion, f = n ? p.forearmR : p.forearmL, to = KEPT[n];
+        if (!a) continue;
+        if (take) { for (let i = 0; i < 4; i++) to[i] = a[i]; bend(f, to, 4); f.quaternion = null; continue; }
+        const own = cave.forearms || (cave.forearms = [new Float64Array(4), new Float64Array(4)]);
+        bend(f, bent, 0);
+        toward(a, to, 0, smooth(fade[k])); toward(bent, to, 4, smooth(fade[k]));
+        own[n].set(bent); f.quaternion = own[n];
+      }
+    };
+    const toward = (q, to, at, e) => {
+      const s = q[0] * to[at] + q[1] * to[at + 1] + q[2] * to[at + 2] + q[3] * to[at + 3] < 0 ? -e : e;
+      for (let i = 0; i < 4; i++) q[i] += to[at + i] * s - q[i] * e;
+      const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+      for (let i = 0; i < 4; i++) q[i] /= l;
+    };
+    return { want, stop, drop, yield: yieldTo, update, pose, leaveFor, spot: SPOT, on: k => !!on[k], shown: k => fade[k] > 0, held: k => !!held[k], time: k => t[k] };
   };
-  BL.pokerChipShuffle = Object.freeze({ N, LOOP, D, B, LEAN, STAGGER, BIT, HOLD, SLOTS, LANDS, solve, events, create });
+  BL.pokerChipShuffle = Object.freeze({ N, LOOP, D, B, LEAN, BIT, HOLD, LANDS, solve, events, create });
 })();

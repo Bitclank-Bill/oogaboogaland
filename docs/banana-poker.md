@@ -1020,44 +1020,47 @@ accounts at a live table; the frame-rate lane.
 
 Seated, a player can shuffle their chips one-handed while they wait
 (`poker-chip-shuffle.js`): a right-click on the view, or the 🪙 button first
-in the emotes the Emote button opens, starts it and the same again stops it. Their left fist,
-turned palm down (the forearm rolls with it), hovers over two short stacks lifted from
-their chips onto the padded rail straight in from that shoulder, where a seated
-Ooga's hand rests (the felt lies beyond any Ooga's reach), so the stacks sit
-under that player's own hand whatever their size. The stacks' inner edges are lifted and let go one chip at a time from the
-bottom, each side in turn, so they mesh as two upright columns; the columns are then
-pushed into one pile, tapped square and split again, on a 2.7 second loop in
-which no chip cuts into another.
-The colours are the two the seat's stack holds most of, and they mix and come
-back as a real out-shuffle does. Players shuffle all the time, so it runs
-whenever the player wants while seated, on their turn, folded or with a dialog
-open, and stops only when they stand up.
+in the emotes the Emote button opens, starts it and the same again stops it. Their
+right fist, turned palm down (the forearm rolls with it), rests just over the top of
+two short columns on the felt, centred on them, next to their cards, where that hand rests, the body leaning in
+as far as the arm is too short (`poker-tells.js` `handle`; a few of the smallest
+Oogas' fists still stop a few centimetres short). The columns stand side by side, over the edge of the
+cards by as much as keeps them clear of the next seat's chips. Their
+inner edges are lifted and let go one chip at a time from the bottom, each side in
+turn, so they mesh as two upright columns; the columns are then pushed into one
+pile, tapped square and split again, on a 2.7 second loop in which no chip cuts
+into another.
 
-It builds on the room's chips and table sounds: the chips are the room's own
-chip models (`poker-chips.js` `geometry`), and each chip landing in the riffle,
-each squaring tap and the set-down play the table's recorded chip landing (#1017,
-`poker-foley.js`, its two takes alternating; see [poker-sounds.md](poker-sounds.md)) through
-the table sounds (`poker-hud.js` `tableSound`, under Table sounds and the page's
-mute), softer with distance and panned to the shuffling seat's side, at the table
-the visitor sits at or looks at. The clicks are at least 12 ms apart and never
-take the last three of the table's eight voices, so the dealer's and the
-players' own sounds always have room. A chosen
-emote's gesture, a running tell and a peek still win over its fist, and it
-takes the place of a fidget while it runs (the riffle fidget's arm wobble is
-the propless version of the same idea).
+The chips are the player's own: ten lifted off their columns (`poker-chips.js`
+`lend`), of the two colours they hold most of, or of more where those two come to
+fewer than ten. The chips left keep their places. Those
+lifted still count in the stack, and a bet takes them once the others
+are not enough. With fewer than ten chips there is no shuffle and the 🪙 button is
+disabled; an all in only holds it, and it goes on once the player has won chips
+back. They mix and come back as a real out-shuffle does. It runs whenever the player
+wants while seated, on their turn, folded or with a dialog open, until they stop it,
+peek at their cards or stand up. The chips are in place the moment it starts and
+back on their columns the moment it stops, with no flight either way, and a peek does not start it again.
+
+It builds on the table sounds: each chip landing in the riffle, each squaring tap
+and the set-down play the table's recorded chip landing (#1017, `poker-foley.js`,
+its two takes alternating; see [poker-sounds.md](poker-sounds.md)) through the table
+sounds (`poker-hud.js` `tableSound`, under Table sounds and the page's mute), softer
+with distance and panned to the shuffling seat's side, at the table the visitor sits
+at or looks at. The clicks are at least 12 ms apart and never take the last three of
+the table's eight voices, so the dealer's and the players' own sounds always have
+room. A chosen emote's gesture and a running tell still win over its fist, and it
+takes the place of a fidget while it runs.
 
 Nothing new goes over the wire: a shuffle is one bit of the pose's visual flags
 (128, beside the peek's 64), so every page in the room, seated or walking the
 floor, sees it at the chair that player holds and hears it if it is listening
-to that table, and an older page ignores it. A start or stop is taken at most
+to that table, and an older page ignores it. A start is taken at most
 once every 0.6 seconds on the sending page and on every receiving one, so a
 spammed button or a flapping bit changes the pose at most about twice a second
-and never stacks sounds. At most four shuffles are drawn at once (the visitor's
-own first), each from a pooled set of ten chips, and only at the near tables;
-they are drawn at every quality tier (Canvas 2D with its lighter chips), and
-only reduced motion leaves them out. The fist reaches only over chips that are
-drawn, so under reduced motion, at a table too far off to draw and for a fifth
-shuffler past the four drawn, the shuffle is heard alone. A chair that changes
+and never stacks sounds. Chips leave a stack only at the near tables and not
+under reduced motion; elsewhere the shuffle is heard alone, its chips in their
+stack and no fist over them. A chair that changes
 hands stops its shuffle at once, past the hold, so a new sitter never inherits
 the last one's chips; an emote's gesture or a tell gives the arm back to that
 pose for as long as it runs. A pen's barrel button right-clicks as a mouse's
