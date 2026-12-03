@@ -1020,7 +1020,7 @@ accounts at a live table; the frame-rate lane.
 
 Seated, a player can shuffle their chips one-handed while they wait
 (`poker-chip-shuffle.js`): a right-click on the view, or the 🪙 button first
-in the emotes the Emote button opens, starts it and the same again stops it; held, Shift shuffles until it is let go. Their
+in the emotes the Emote button opens, starts it and the same again stops it; held, Left Shift shuffles until it is let go (never the right one, which with R resets the page). Their
 right fist, turned palm down (the forearm rolls with it), rests just over the top of
 two short columns on the felt, centred on them, next to their cards, where that hand rests, the body leaning in
 as far as the arm is too short (`poker-tells.js` `handle`; a few of the smallest

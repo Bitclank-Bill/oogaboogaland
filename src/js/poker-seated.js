@@ -653,7 +653,7 @@
     const shuffleButton = className => {
       const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "shuffle"; b.textContent = "🪙"; b.className = className;
       b.setAttribute("aria-label", "Shuffle chips"); b.setAttribute("aria-pressed", "false");
-      b.title = matchMedia("(pointer: coarse)").matches ? "Shuffle chips" : "Shuffle chips (hold Shift, or right-click)"; b.hidden = !shuffle;
+      b.title = matchMedia("(pointer: coarse)").matches ? "Shuffle chips" : "Shuffle chips (hold Left Shift, or right-click)"; b.hidden = !shuffle;
       return b;
     };
     const shuffleB = shuffleButton(emoteRow ? "reaction" : "");
@@ -1133,6 +1133,7 @@
       c.restore();
       return timer;
     };
+    const leftShift = e => e.key === "Shift" && e.code !== "ShiftRight" && e.location !== 2;
     // Keys while seated in 3D; looking round (the arrows) is the scene's and never acts. Answers whether it took the key.
     const key = e => {
       if (!shown || e.metaKey || e.ctrlKey || e.altKey) return false;
@@ -1140,8 +1141,8 @@
       // Space held before a card has landed waits for it (`spaceHeld`): the peek starts as the first card lands.
       if (k === " ") { spaceHeld = true; if (!e.repeat) setPeek(true); return true; }
       if (e.repeat) return false;
-      // (the scene shuffles while it is held)
-      if (k === "shift") { shiftHeld = true; return true; }
+      // Left Shift held shuffles (the scene's). Never the right one: held, it turns R into the page's reset (director.js).
+      if (leftShift(e)) { shiftHeld = true; return true; }
       if (k === "p") { setPeek(!peekOn, true); return true; }
       if (k === "t") { setView("2d"); return true; }
       if (k === "a" && practice) { act("auto", !autoDeal); return true; }
@@ -1156,7 +1157,7 @@
       if (preset && !raiseB.disabled) { setAmount(sizeNow(preset)); requeue(); return true; }
       return false;
     };
-    const keyUp = e => { if (e.key === "Shift") shiftHeld = false; if (e.key === " ") spaceHeld = false; if (shown && e.key === " " && peekOn && !peekLatched) setPeek(false); };
+    const keyUp = e => { if (leftShift(e)) shiftHeld = false; if (e.key === " ") spaceHeld = false; if (shown && e.key === " " && peekOn && !peekLatched) setPeek(false); };
     window.addEventListener("keyup", keyUp, true);
     // (a key let go while the page has no focus is never heard: the hold ends with the focus)
     const holdsLost = () => { spaceHeld = shiftHeld = false; };
@@ -1193,7 +1194,7 @@
     H.row(["f"], "Fold"), H.row(["c"], "Check or call"), H.row(["r"], "Bet or raise to the amount chosen"),
     H.row(["1", "2", "3", "4"], "Bet size: min, half pot, pot, all in"), H.row([" "], "Hold to peek at your cards"), H.row(["p"], "Peek on or off"),
     H.row(["arrowleft", "arrowright", "arrowup", "arrowdown"], "Look round the table"), H.row([], "Look round the table", "Drag"), H.row([], "See the board's cards up close", "Point at the board"),
-    H.row([], "Shuffle your chips, any time you are seated", "Hold Shift, right-click, or 🪙 first in the emotes (Emote)"), H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["s"], "Show your cards after a hand won by folds"), H.row(["o"], "Sit out on or off"),
+    H.row([], "Shuffle your chips, any time you are seated", "Hold Left Shift, right-click, or 🪙 first in the emotes (Emote)"), H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["s"], "Show your cards after a hand won by folds"), H.row(["o"], "Sit out on or off"),
     H.row(["escape"], "Stand up")
   ];
   BL.pokerSeated = Object.freeze({ CLOCK_COLOURS, TIMER_SIZE: 0.2, clockStage: stageOf, VIEWS, VIEW_KEY, savedView, saveView, faceCards, create, help });
