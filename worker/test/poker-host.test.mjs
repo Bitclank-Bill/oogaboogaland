@@ -1329,6 +1329,8 @@ test("an NPC picked up just after a player stands is not replaced, and one picke
   const next = () => { const hand = rules.snapshot(null).hand; for (let i = 0; i < 4000 && rules.snapshot(null).hand === hand; i++) g.step(now += 250); assert.equal(rules.snapshot(null).hand, hand + 1); };
   const ask = (bots) => g.message(host, { t: "setup", ...g.stateFor(host).setup, bots }, now);
   ask(8);
+  // Changing only the clock, or the count there and back, asks for nobody.
+  g.message(host, { t: "setup", ...g.stateFor(host).setup, act: 30 }, now); ask(5); ask(8);
   for (let i = 0; i < 4000 && rules.playing; i++) g.step(now += 250);
   assert.equal(npcs(), 7);
   g.message(guest, { t: "stand" }, now);

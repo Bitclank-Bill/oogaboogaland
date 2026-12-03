@@ -139,10 +139,10 @@ const create = (now, env, name = "") => {
   // The table's rules as its host chose them: `host` their account id (0, nobody), `blinds` an index into the rules'
   // BLINDS, `act` the action clock, s, and `bots` the NPCs wanted (-1: the practice tables' own, `preseat`).
   // (`reset`: the last host has gone and the practice tables' own NPCs are owed, from the next time no hand plays)
-  // (`asked`: the host chose the count during the hand under way, so its NPCs are still to be seated or sent away)
+  // (`applied`: the count last seated; `bots` over it, the host has asked for more since, still to be seated)
   // (`awaiting`: when the first person sat at a table of NPCs alone, any hand under way ended for them, and nothing is
   // dealt until its host chooses the rules; the time the wait began, 0 for no wait)
-  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN, reset: false, awaiting: 0, asked: false };
+  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN, reset: false, awaiting: 0, applied: -1 };
   // The NPCs (seat ids) picked up during the hand, who leave their chairs before the next one.
   const moved = new Set();
   const freeMoved = () => {
@@ -185,7 +185,7 @@ const create = (now, env, name = "") => {
     // The first person at a table nobody sits at hosts it, its rules as they stand, its NPCs as many as sit now.
     // A host of a table nobody sat at chooses its rules before anything is dealt (`setup.awaiting`), however they came
     // to the chair: a sit between hands, or a seat asked for during one and given at the next start.
-    if (!setup.host) { setup.host = q.id; setup.bots = rules.snapshot(null).seats.filter((x) => x && x.bot).length; setup.awaiting = now; nextHandAt = 0; }
+    if (!setup.host) { setup.host = q.id; setup.bots = rules.snapshot(null).seats.filter((x) => x && x.bot).length; setup.applied = setup.bots; setup.awaiting = now; nextHandAt = 0; }
     return true;
   };
   // The host gone from their seat: the person seated longest hosts, or with nobody seated the table is as it was made.
@@ -205,7 +205,7 @@ const create = (now, env, name = "") => {
   const applySetup = () => {
     rules.setStack(setup.stack);
     if (rules.playing) return;
-    setup.asked = false;
+    setup.applied = setup.bots;
     freeMoved();
     const [small, big] = RULES.BLINDS[setup.blinds];
     rules.setBlinds(small, big);
@@ -242,7 +242,7 @@ const create = (now, env, name = "") => {
     if (at < 0 || !setup.host || rules.snapshot(null).seats[at]) return;
     rules.join(CARRY.botId(index, at), `Bot ${at + 1}`, true, at, undefined, setup.stack);
     // (a count asked for that the free chairs could not all seat may already be NPC_MAX)
-    if (setup.bots >= 0) setup.bots = Math.min(CARRY.NPC_MAX, setup.bots + 1);
+    if (setup.bots >= 0) { const more = setup.bots - setup.applied; setup.bots = Math.min(CARRY.NPC_MAX, setup.bots + 1); setup.applied = setup.bots - more; }
   };
 
   // A seat's sitting out, `on` or back, at once (between hands, or as one starts).
@@ -423,7 +423,7 @@ const create = (now, env, name = "") => {
       if (m.t === "style") { const changed = q.style !== m.style; q.style = m.style; return changed && seated; }
       if (m.t === "setup") {
         if (q.id !== setup.host || !seated) return false;
-        setup.blinds = m.blinds; setup.act = m.act; setup.bots = m.bots; setup.stack = m.stack; setup.asked = rules.playing;
+        setup.blinds = m.blinds; setup.act = m.act; setup.bots = m.bots; setup.stack = m.stack;
         if (setup.awaiting && !rules.playing) { openTable(at); afterChange(at); return true; }
         applySetup();
         return true;
@@ -466,10 +466,11 @@ const create = (now, env, name = "") => {
       if (m.t === "move") {
         const seats = rules.snapshot(null).seats, s = setup.host ? seats[m.seat] : null;
         if (!s || !s.bot || moved.has(s.id)) return false;
-        // One fewer than the NPCs staying (or than the host asked for during this hand and the chairs can hold): a count
-        // past those would put one back in its place.
-        const most = setup.asked ? seats.filter((x) => !x || x.bot).length : seats.filter((x) => x && x.bot && !moved.has(x.id)).length;
+        // One fewer than the NPCs staying, since a count past those would put one back in its place; or, where the host has
+        // asked for more since they were seated, one fewer than that and the chairs allow.
+        const more = setup.bots > setup.applied, most = more ? seats.filter((x) => !x || x.bot).length : seats.filter((x) => x && x.bot && !moved.has(x.id)).length;
         setup.bots = Math.max(0, Math.min(setup.bots, most) - 1);
+        setup.applied = more ? setup.applied - 1 : setup.bots;
         if (!rules.playing) { rules.leave(s.id); return true; }
         moved.add(s.id);
         if (turn.id === s.id) turn.dueAt = at;
@@ -580,6 +581,8 @@ const create = (now, env, name = "") => {
       nextHandAt = data.nextHandAt; live = data.live; pausedAt = data.pausedAt || at;
       // A record from before tables had rules: nobody hosts, and the first to sit again does.
       if (data.setup) Object.assign(setup, data.setup);
+      // (nor had one kept before `applied` any NPCs still to be seated)
+      if (data.setup && data.setup.applied === undefined) setup.applied = setup.bots;
       moved.clear();
       if (Array.isArray(data.moved)) for (const id of data.moved) moved.add(id);
       sat = Number.isSafeInteger(data.sat) ? data.sat : 0;
