@@ -12614,11 +12614,11 @@ body[data-raid-mirror] #overlay {
 .poker-players-row.lost .poker-players-who small { color: var(--pk-muted); }
 .poker-seated-plan { display: grid; gap: 6px; }
 .poker-seated-plan p { min-height: 1.3em; font-size: 10px; line-height: 1.3; color: var(--pk-text); overflow-wrap: anywhere; }
-.poker-seated-plan div { min-height: 40px; }
-.poker-seated-plan div { display: flex; flex-wrap: wrap; gap: 6px; }
+.poker-seated-plan > div { min-height: 40px; }
+.poker-seated-plan > div { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Every button at the panel's foot (the refill) spans its whole width but those sharing a row: Post and Wait, and Sit out
    or I'm back with Stand up. */
-.poker-seated-plan div > button { flex: 1 1 100%; }
+.poker-seated-plan > div > button { flex: 1 1 100%; }
 /* Sit out next hand (or, sitting out, I'm back in its place) and Stand up share the row, half each. */
 /* (side padding kept small so Deal me in fits one line, as Sit out does, and the row never changes height) */
 .poker-seated-plan :is([data-seated-act="sitout"], [data-seated-act="back"], [data-seated-act="stand"]) { flex: 1 1 0; min-width: 0; padding-inline: 4px; }
@@ -12751,6 +12751,13 @@ body[data-raid-mirror] #overlay {
 #poker .poker-seated { --poker-emote-room: 54px; }
 .poker-seated-emote-row { margin: 0 0 2px; }
 #poker .poker-seated-emote-row[hidden] { display: none; }
+/* Open, the emotes take the seat's row beside the emote button, in place of its other buttons, growing out from it. */
+.poker-seated-plan > div[data-emotes] > :is([data-seated-act="sitout"], [data-seated-act="back"], [data-seated-act="stand"]) { display: none; }
+#poker .poker-seated-plan .poker-seated-emote-row { flex: 1 1 0; min-width: 0; margin: 0; align-self: stretch; display: flex; animation: poker-emote-open 0.22s ease-out; }
+#poker .poker-seated-plan .poker-seated-emote-row[hidden] { display: none; }
+#poker .poker-seated-plan .poker-seated-emote-row .reaction-bar { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; align-self: center; }
+@keyframes poker-emote-open { from { clip-path: inset(0 100% 0 0); opacity: 0.3; } to { clip-path: inset(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #poker .poker-seated-plan .poker-seated-emote-row { animation: none; } }
 /* The emote button in the seat's row, left of Sit out: square, the face its label, lit while the emotes are open. */
 #poker .poker-seated-plan [data-seated-act="emote"] { flex: 0 0 auto; width: 44px; padding: 0; font-size: 20px; line-height: 1; }
 #poker .poker-seated-plan [data-seated-act="emote"][aria-expanded="true"] { background: #2e7d5b4d; border-color: #6fe0a4; }
@@ -12888,7 +12895,7 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
   .poker-seated-mine dt { font-size: 9px; }
   .poker-seated-mine dd { font-size: 14px; }
   .poker-seated-mine .poker-seated-turn, .poker-seated-mine .poker-seated-turn:empty { font-size: 12px; }
-  .poker-seated-plan div { min-height: 34px; }
+  .poker-seated-plan > div { min-height: 34px; }
   #poker .poker-seated-plan button { min-height: 34px; font-size: 11px; }
   .poker-seated-actions { width: min(320px, calc(100vw - 24px)); gap: 6px; }
   #poker .poker-seated > .poker-seated-actions { padding: 8px 10px; }

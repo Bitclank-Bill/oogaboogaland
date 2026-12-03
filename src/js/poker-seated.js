@@ -138,11 +138,13 @@
     const botsCount = botsEl.querySelector('[data-seated="bots-count"]'), botsNote = botsEl.querySelector('[data-seated="bots-note"]'), botAddB = botsEl.querySelector('[data-seated-act="bot-add"]'), botRemoveB = botsEl.querySelector('[data-seated-act="bot-remove"]');
     const emoteB = find('[data-seated-act="emote"]'), viewBs = findAll("[data-seated-view]");
     const sizeBs = findAll("[data-seated-size]");
-    // The emote button stands left of Sit out in the seat's row, and opens the emotes along the betting panel's top,
-    // folded away until it is pressed (and again when it is pressed again or the visitor leaves the seat).
-    const emoteBox = emoteRow && emoteRow.closest(".poker-seated-emote-row");
+    // The emote button stands left of Sit out in the seat's row; pressed, the emotes open in that row in place of its
+    // other buttons (Sit out or Deal me in, and Stand up), growing out from the button, and pressed again (or the visitor
+    // leaving the seat) they fold away and the buttons come back (`planRow`'s data-emotes).
+    const emoteBox = emoteRow && emoteRow.closest(".poker-seated-emote-row"), planRow = plan.querySelector("div");
     if (emoteBox) {
-      const row = plan.querySelector("div"); if (row && sitB && emoteB.nextElementSibling !== sitB) sitB.before(emoteB);
+      if (planRow && sitB && emoteB.nextElementSibling !== sitB) sitB.before(emoteB);
+      if (planRow && emoteB.nextElementSibling !== emoteBox) emoteB.after(emoteBox);
       emoteB.hidden = false; emoteBox.hidden = true; emoteB.setAttribute("aria-expanded", "false");
     }
     const lines = Object.create(null);
@@ -581,7 +583,7 @@
     if (emoteRow && !rowScroll && BL.reactionBar) rowScroll = BL.reactionBar.scrolling(emoteRow.parentNode, emoteRow);
     const emoteScroll = rowScroll;
     const shut = emoteBox || emotes;
-    const closeEmotes = () => { if (shut.hidden) return false; shut.hidden = true; emoteB.setAttribute("aria-expanded", "false"); return true; };
+    const closeEmotes = () => { if (shut.hidden) return false; shut.hidden = true; emoteB.setAttribute("aria-expanded", "false"); if (planRow) planRow.removeAttribute("data-emotes"); return true; };
     if (hud && !emoteRow) hud.dismissOutside(emotes, () => { if (!pressOnEmote) closeEmotes(); pressOnEmote = false; });
     let pressOnEmote = false;
     const notePress = e => { pressOnEmote = e.target instanceof Element && !!e.target.closest('[data-seated-act="emote"]'); };
@@ -609,7 +611,7 @@
       if (b.dataset.seatedEmote) { if (emoteScroll && emoteScroll.dragged(e)) return; if (!emoteBox) closeEmotes(); if (!emote(b.dataset.seatedEmote)) write(result, "result", "Emote not sent. Try again in a moment."); return; }
       const name = b.dataset.seatedAct;
       if (name === "peek") { setPeek(!peekOn, true); return; }
-      if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { shut.hidden = false; emoteB.setAttribute("aria-expanded", "true"); } return; }
+      if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { shut.hidden = false; emoteB.setAttribute("aria-expanded", "true"); if (planRow && emoteBox) planRow.setAttribute("data-emotes", ""); } return; }
       if (name === "stand") { b.blur(); stand(); return; }
       if (name === "tools") { showTools(true, b.dataset.seatedPane); return; }
       if (name === "tools-back") { showTools(false); return; }
