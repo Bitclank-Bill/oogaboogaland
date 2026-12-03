@@ -16468,6 +16468,18 @@ dialog.poker-rules .poker-rules-bots { align-items:center; flex-wrap:nowrap; }
 .poker-rules-bots output { min-width:2.5ch; text-align:center; font-size:20px; font-weight:650; }
 dialog.poker-rules .poker-rules-note { margin:8px 0 0; min-height:1.5em; font-size:13px; line-height:1.4; color:#c9c5bc; }
 dialog.poker-rules .poker-rules-foot { padding-bottom:20px; }
+/* The chip leaderboard (poker-chips-board.js), in the table rules' clothes. */
+dialog.poker-chips > ol { margin:0 20px; padding:0; list-style:none; }
+.poker-chips li { display:grid; grid-template-columns:2ch minmax(0,1fr) auto; align-items:center; gap:12px; padding:6px 8px; border-top:1px solid #ffffff14; }
+.poker-chips li.yours { background:color-mix(in srgb,var(--pick) 14%,transparent); border-radius:6px; }
+#poker .poker-chips li div { display:block; }
+.poker-chips li span { text-align:right; color:#c9c5bc; font-size:13px; }
+.poker-chips li b { display:block; font-size:14px; font-weight:650; overflow-wrap:anywhere; }
+.poker-chips li small { font-size:11.5px; color:#c9c5bc; }
+.poker-chips li strong { font-size:17px; color:var(--pick); font-variant-numeric:tabular-nums; }
+.poker-chips li strong.below { color:#ffb4a6; }
+dialog.poker-chips > p:empty { display:none; }
+dialog.poker-chips > .poker-chips-own { font-weight:650; color:#ece9e2; }
 /* Cold Storage's frozen coin: the padlock's dialog and the pretend card, frosted ice on the room's own tokens. The hash
    wraps anywhere rather than truncate; the card's words are carved in the signs' alphabet, never a code to scan. */
 #poker .htlc-card { --pk-surface:#1b2f3c; --pk-deep:#0e1c25; --pk-accent:#a9d8ee; --pk-bright:#e4f6ff; --pk-ink:#0e2230; --pk-line:#a9d8ee66;
