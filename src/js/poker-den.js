@@ -60,7 +60,7 @@
       for (let i = 0; i < rows.length; i++) if (!room(i)) return;
       best = -1; const order = [];
       for (let i = 0; i < rows.length; i++) {
-        const row = rows[i], t = read(i), big = t.blinds[1], key = JSON.stringify([t, opened === i, state.seat, state.seat < 0 || state.seat === i, prefs.state.blinds]);
+        const row = rows[i], t = read(i), big = t.blinds[1], key = JSON.stringify([t, opened === i, state.watching === i, state.seat, state.seat < 0 || state.seat === i, prefs.state.blinds]);
         row.people = t.people.length; row.open = t.chairs; row.bots = t.bots; order.push(i);
         if (key === row.key) continue;
         row.key = key;
@@ -75,7 +75,7 @@
         const acts = el("div", "den-acts");
         if (state.seat === i) acts.append(button("Go to my seat", "seat", i, "poker-primary"));
         else if (state.seat >= 0) acts.append(el("p", "", "Stand up from your table to change seats."));
-        else { const sit = button("Sit down", "sit", i, "poker-primary"); sit.disabled = !t.chairs; acts.append(sit); }
+        else { const sit = button("Sit down", "sit", i, "poker-primary"); sit.disabled = !t.chairs; acts.append(sit, button(state.watching === i ? "Stop watching" : "Watch", "watch", i)); }
         row.more.replaceChildren(...(t.people.length ? [who] : []), el("p", "", line), acts);
       }
       // People first, the fullest table of them on top; the rest in the room's order.
@@ -105,6 +105,7 @@
       b.blur();
       if (act === "seat" || act === "play" && state.seat >= 0) { action("return"); go("seat"); }
       else if (act === "sit") action("den-sit", i);
+      else if (act === "watch") action("watch", state.watching === i ? -1 : i);
       else if (act === "play") action("den-sit", best);
       else if (act === "chips") document.getElementById("chips-hud").click();
     };
@@ -142,7 +143,8 @@
     inks(); showSettings(); go("tables");
     BL.sheet.offer("poker", true, !narrow.matches);
     return {
-      // `seat`: the table the visitor sits at, -1 on the floor; `me` their seat's id and `ooga` whose they are; `live` at the live tables.
+      // `seat`: the table the visitor sits at, -1 on the floor; `me` their seat's id and `ooga` whose they are; `live` at the live tables;
+      // `watching` the table watched from the floor, -1 for none.
       update(next) { state = next; paint(); },
       // Seated in their own view, the tab turns to their seat; back on their feet, to the tables.
       seated(on) {

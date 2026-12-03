@@ -70,7 +70,7 @@ back to ₿IFRÖST, in front of that window, as does the HUD's Leave. Escape on 
 with nothing else to close, asks first: **Stay** (the default) keeps the player in
 the room, as do Escape and a press outside the question; **Leave** goes.
 
-On the gaming floor, walk up to a chair to see its table number and name. Facing an empty one, **Sit down** (Y on a keyboard) takes that seat. Jump lets you move past tables.
+On the gaming floor, walk up to a chair to see its table number and name. Facing an empty one, **Sit down** (Y on a keyboard) takes that seat. **Watch** (V, or on the Ember Den tab) keeps that table's players, board and pot in a panel at the left while you walk the room; press its name to fold it, or the cross to stop. Jump lets you move past tables.
 
 In **Table tools → Options**, **Play a practice hand** takes a free seat at the table shown (or the first with
 one), and you can pick a chair at any table. Sitting down works as it does at a live table: the computer

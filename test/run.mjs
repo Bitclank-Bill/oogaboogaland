@@ -39537,6 +39537,25 @@ const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den t
     && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked
     && r.next.view === "2d" && r.next.settings && r.back.view === "first" && r.back.settings, JSON.stringify(r));
 } };
+const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a table keeps its game on screen while the visitor walks the room, folds, closes, and gives way to their own seat", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, i = 3, T = M.TABLES[i], a = D.pilot.player, el = document.querySelector('[data-seated="root"]'), key = k => BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: k, cancelable: true }));
+    const c = M.SEATS[P.session.tables[i].snapshot().seats.findIndex(p => !p)], d = a.bodyRadius + 0.45;
+    a.root.position.x = T.x + c.x + c.nx * d; a.root.position.z = T.z + c.z + c.nz * d; a.root.position.y = a.baseY; B.advance(1 / 30, 1 / 30);
+    const offered = !document.querySelector('[data-poker-action="watch-near"]').closest("[hidden]"); key("v");
+    D.pilot.navigate({ position: { x: 0, y: 0, z: 12 }, yaw: 0, pitch: 0.17, dist: 4 }); B.advance(1 / 30, 1 / 30);
+    const hand = P.session.tables[i].snapshot().hand; B.advance(60, 0.2);
+    const s = P.session.tables[i].snapshot(), walking = { shown: !el.hidden && el.hasAttribute("data-watch"), seated: document.body.hasAttribute("data-poker-seated-3d"), active: D.pilot.player === a, moved: s.hand > hand, rows: el.querySelectorAll(".poker-players-row:not([hidden])").length === s.seats.filter(Boolean).length,
+      backs: s.phase === "showdown" || !el.querySelector(".poker-players-row [data-rank]") };
+    el.querySelector('[data-seated-act="watch-fold"]').click(); const folded = getComputedStyle(el.querySelector(".poker-players")).display === "none" && getComputedStyle(el.querySelector(".poker-players-stage")).display !== "none";
+    el.querySelector('[data-seated-act="watch-close"]').click(); const closed = el.hidden;
+    P.action("watch", 5); el.querySelector('[data-seated-act="watch-sit"]').click(); B.advance(1 / 30, 1 / 30);
+    return { offered, walking, folded, closed, sat: P.selected === 5 && P.seated.ui.shown && !el.hasAttribute("data-watch") };
+  })()`);
+  const w = r.walking;
+  record("poker watch: V at a table opens its players and board, which follow the game from across the room with nobody's cards shown before a showdown, fold, close, and lead to a seat there", r.offered && w.shown && !w.seated && w.active && w.moved && w.rows && w.backs && r.folded && r.closed && r.sat, JSON.stringify(r));
+} };
+scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
   const result=await b.evaluate(`(()=>{
