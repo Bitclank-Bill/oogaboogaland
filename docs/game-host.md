@@ -280,7 +280,8 @@ never names a total, and an amount it asks for is only ever a wish. Free chips b
 counting what the player has at this table, and none are given to a player holding chips at another. Each change is a
 compare-and-swap on the player's row, so two tables asking at once cannot spend the same chips, and each can be repeated
 safely: a sitting (`sid`) numbers its draws (`op`), and is paid back once. The table keeps `account:<id>` (`{ sid, op,
-stack }`) while the seat owes chips, and its alarm pays in one left behind by a restart. The changes are the game's `jobs`,
+stack, owed }`) while the seat or an earlier sitting (`owed`) owes chips, a restart pays every sitting in before anyone
+draws anew, and the alarm pays in what is left behind. The changes are the game's `jobs`,
 which the host runs in order (`game-host.js` `work`), trying again every 5 s while the database does not answer; a table
 nobody follows stands its players after two minutes, so their chips are free for another. Records from before players had a
 total are not carried over. A reload keeps the seat (the newer socket replaces the older); a player whose page

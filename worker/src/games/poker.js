@@ -54,8 +54,9 @@
 // total (`draw`); standing pays the seat's chips back (`pay`). Both are jobs the host runs in order (`jobs`, `ran`), so a
 // draw is seated only once the database has made it. A sitting (`sid`) numbers its draws (`op`), so one asked for twice, by
 // a table that restarted, gives its chips once. Free chips only ever bring a total up to poker-bank.js FREE.
-// While a person is seated the account's record here (`account:<id>`, `{ sid, op, stack }`) says what the seat owes, written
-// at every draw and every hand's end and dropped once the database is paid (`owes` settles one left behind), and the
+// While a person is seated the account's record here (`account:<id>`, `{ sid, op, stack, owed }`) says what the seat owes,
+// written at every draw and every hand's end, and which earlier sittings are not paid in yet, until the database has them
+// (`owes` settles any left behind), and the
 // table keeps its own record (`save`): the rules' whole state (deck, position in it, board, bets, accepted actions), the
 // people, and the open turn's clock with an NPC's decision, so a restarted object carries on with the same hand, neither
 // replaying nor losing a decision. The kind is `durable`: the host writes the record and the accounts' records in one
@@ -94,7 +95,7 @@ export const TABLE_COUNT = RULES.TABLES;
 export const VENUES = Object.freeze(Array.from({ length: TABLE_COUNT }, (_, i) => `table-${i + 1}`));
 const SEATS = RULES.SEATS, BUY_IN = RULES.BUY_IN, MAX_STACK = 1000000000;
 export const TICK_MS = 500, ACTION_MS = 15000, BANK_MS = 30000, BANK_REFILL_MS = 5000, BANK_EVERY = 5;
-export const HAND_GAP_MS = 6000, FIRST_DEAL_MS = 2000, AWAY_MS = 30000, SIT_OUT_MS = 600000, EMPTY_MS = 120000, SETUP_MS = 60000;
+export const HAND_GAP_MS = 6000, FIRST_DEAL_MS = 2000, AWAY_MS = 30000, SIT_OUT_MS = 600000, EMPTY_MS = 120000, SETUP_MS = 60000, DEBTS = 4;
 // An NPC's think time by the spot, ms (#959): an easy fold or check, a call, and a raise, an all in or a river call;
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
 const THINK_EASY = [400, 1200], THINK_CALL = [800, 2000], THINK_BIG = [1600, 4000], TANK = [4000, 5800], TANK_CHANCE = 0.08;
@@ -148,6 +149,10 @@ const create = (now, env, name = "") => {
   // chips for it to run (`jobs`).
   const writes = new Map();
   let queue = [];
+  // What each account's record says: the seat they hold now as last kept (`held`), and every sitting here not paid in yet,
+  // oldest first (`debts`), each `{ sid, op, stack }`. Both go with the table's record, so a restart pays in the same order.
+  const held = new Map(), debts = new Map();
+  const record = (id) => { const owed = debts.get(id) || [], seat = held.get(id); writes.set(id, seat || owed.length ? { ...seat, owed } : null); };
   let connected = 0, pausedAt = 0, nextHandAt = 0, live = false;
   // The table's rules as its host chose them: `host` their account id (0, nobody), `blinds` an index into the rules'
   // BLINDS, `act` the action clock, s, and `bots` the NPCs wanted (-1: the practice tables' own, `preseat`).
@@ -188,12 +193,20 @@ const create = (now, env, name = "") => {
   const still = (change) => { const v = rules.version, r = change(); if (turn.version === v) turn.version = rules.version; return r; };
   const dealtIn = (q) => { const s = seatFor(q); return rules.playing && !!s && s.inHand; };
   // What the seat owes the player's total, kept until it is paid.
-  const keep = (q) => { if (!q.forgotten && q.done) writes.set(q.id, { sid: q.sid, op: q.done, stack: stackOf(q) }); };
+  const keep = (q) => { if (!q.forgotten && q.done) { held.set(q.id, { sid: q.sid, op: q.done, stack: stackOf(q) }); record(q.id); } };
+  // A sitting that is over, to be paid in: the host runs it, again until the database has answered.
+  const owe = (id, sid, op, stack) => {
+    const owed = debts.get(id) || [];
+    if (owed.some((d) => d.sid === sid)) return;
+    debts.set(id, [...owed, { sid, op, stack }]);
+    queue.push({ t: "cash", id, venue: name, sid, op, hold: 0, stack });
+  };
   const job = (t, q, more) => queue.push({ t, id: q.id, venue: name, sid: q.sid, op: q.op, hold: stackOf(q) + (seatFor(q)?.totalBet || 0), ...more });
   // Chips from the player's total for their seat: as many as they ask for, between the table's least and its starting
   // stack. One draw at a time.
   const draw = (q, chips) => {
-    if (q.want) return false;
+    // (nor any more while the database is too far behind to have paid in their last few)
+    if (q.want || (debts.get(q.id) || []).length >= DEBTS) return false;
     const s = seatFor(q), have = s.stack + (s.rack || 0) + q.due, least = RULES.buyRange(setup.stack, RULES.BLINDS[setup.blinds][1])[0];
     const want = Math.min(setup.stack, Math.max(least, chips || setup.stack)) - have;
     if (want <= 0) return false;
@@ -203,7 +216,8 @@ const create = (now, env, name = "") => {
   };
   // The seat's chips, gone back to the player's total: the host pays them in, and the record of them goes once it has.
   const pay = (q, stack) => {
-    if (!q.forgotten && (q.done || q.want)) { writes.set(q.id, { sid: q.sid, op: q.done, stack }); job("cash", q, { op: q.done, stack }); }
+    held.delete(q.id);
+    if (!q.forgotten && (q.done || q.want)) { owe(q.id, q.sid, q.done, stack); record(q.id); }
     q.sid = ""; q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1;
   };
 
@@ -439,14 +453,12 @@ const create = (now, env, name = "") => {
     game.history = game.history.map(swap);
     if (game.result) game.result.names = game.result.names.map((n) => n && names.has(n) ? names.get(n) : n);
   };
-  // An account's record of a sitting that is over here (its page left as the table restarted, or the database did not
-  // answer): what it owes is paid in. True while there is something to pay.
+  // An account's record of sittings that are over here (the table's own record lost, or everyone gone before the database
+  // answered): what they owe is paid in. True while there is something to pay.
   const owes = (id, kept) => {
-    if (!isSitting(kept)) return false;
     const q = people.get(id);
-    if (q && q.sid === kept.sid || queue.some((j) => j.sid === kept.sid)) return false;
-    queue.push({ t: "cash", id, venue: name, sid: kept.sid, op: kept.op, hold: 0, stack: kept.stack });
-    return true;
+    for (const d of kept ? [...(Array.isArray(kept.owed) ? kept.owed : []), kept] : []) if (isSitting(d) && !(q && q.sid === d.sid)) owe(id, d.sid, d.op, d.stack);
+    return debts.has(id);
   };
   // The free chips the database would give them now (poker-bank.js says the same as it gives them).
   const freeOf = (q) => { const s = seatFor(q); return q.away ? 0 : Math.max(0, FREE - q.purse - stackOf(q) - s.totalBet); };
@@ -674,7 +686,7 @@ const create = (now, env, name = "") => {
     /** The table's record while a person is seated (null otherwise): enough to carry on the same hand after a restart. */
     save() {
       if (![...people.values()].some((q) => seatOf(q) >= 0)) return null;
-      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, moved: [...moved] };
+      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, moved: [...moved], held: [...held], debts: [...debts] };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
@@ -699,12 +711,16 @@ const create = (now, env, name = "") => {
       moved.clear();
       if (Array.isArray(data.moved)) for (const id of data.moved) moved.add(id);
       sat = Number.isSafeInteger(data.sat) ? data.sat : 0;
+      // What the host had still to run is asked for again in its order: every sitting paid in before anyone draws anew.
+      held.clear(); debts.clear(); queue = [];
+      for (const [id, seat] of data.held || []) held.set(id, seat);
+      for (const [id, owed] of data.debts || []) for (const d of owed) owe(id, d.sid, d.op, d.stack);
       for (const q of people.values()) {
         if (!Number.isInteger(q.style)) q.style = -1; if (!Number.isSafeInteger(q.since)) q.since = 0;
         if (q.out !== 1 && q.out !== 2) q.out = 0; if (!Number.isSafeInteger(q.outAt)) q.outAt = 0;
         // Seated since before players had a total (their chips there go with the seat), or a draw under way: asked for again.
         if (typeof q.sid !== "string" || !q.sid) { q.sid = crypto.randomUUID(); q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1; }
-        if (q.want && seatOf(q) >= 0) job("buy", q, { want: q.want });
+        if (seatOf(q) >= 0) { if (q.want) job("buy", q, { want: q.want }); else if (q.purse < 0) job("read", q); }
       }
       if (!data.setup) rehost();
     },
@@ -718,11 +734,16 @@ const create = (now, env, name = "") => {
     jobs() { const out = queue; queue = []; return out; },
     ran(j, r, at) {
       const q = people.get(j.id), here = !!q && q.sid === j.sid && seatOf(q) >= 0;
-      // (paid: its record goes, unless the player has drawn for another sitting here since)
-      if (j.t === "cash") { if (!q || !q.done) writes.set(j.id, null); return false; }
+      if (j.t === "cash") {
+        const owed = (debts.get(j.id) || []).filter((d) => d.sid !== j.sid);
+        if (owed.length) debts.set(j.id, owed); else debts.delete(j.id);
+        if (!q || !q.forgotten) record(j.id);
+        return false;
+      }
       if (!here) return false;
       q.purse = r ? r.chips : 0; q.away = !!r && r.away;
       if (j.t === "buy") {
+        if (!q.want || j.op !== q.op) return false;
         q.want = 0; q.done = j.op;
         if (r && r.got) { seatChips(q, r.got); keep(q); }
         // (the host whose chips have come: the table opens)
@@ -734,7 +755,7 @@ const create = (now, env, name = "") => {
     /** Drops an account (DELETE /api/me): its seat at once between hands, else at the next hand's start, its turns
      * checked or folded meanwhile, and nothing more written for it. True when the table changed. */
     forget(id, at) {
-      writes.delete(id);
+      writes.delete(id); held.delete(id); debts.delete(id);
       const q = people.get(id);
       if (!q) return false;
       q.forgotten = true; q.pending = NONE;

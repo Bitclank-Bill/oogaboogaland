@@ -391,7 +391,7 @@ test("chips left at a table whose player never comes back are paid into their to
   h.host.webSocketClose(a, 1000, "", true);
   await h.alarms(3 * 60000);
   assert.equal(h.bank.wallets.get(1).chips, 0);
-  assert.equal(stored.get("account:1").stack, RULES.BUY_IN, "owed while the database is away");
+  assert.equal(stored.get("account:1").owed[0].stack, RULES.BUY_IN, "owed while the database is away");
   h.bank.down = false;
   await h.alarms(10000);
   assert.deepEqual([h.bank.wallets.get(1), stored.has("account:1")], [{ chips: RULES.BUY_IN, play: {} }, false], "paid once it answers");
@@ -1440,6 +1440,35 @@ test("sitting down at a game under way: at once, watching, with the turn under w
   now = sat + 600001; g.step(now);
   assert.equal(g.stateFor(c).you.seat, -1, "let go, hand or no hand");
   assert.equal(rules.snapshot(null).seats[other], null);
+});
+
+test("a table restarted before the database answered pays the last sitting whole, then the new one draws, and a balance not read yet is read", async () => {
+  const bank = memoryBank(), p = { id: 1, login: "p1", display: "One" }, q = { id: 2, login: "p2", display: "Two" }, w = { id: 3, login: "p3", display: "Three" }, now = 1.7e12;
+  // The database answers only as `settle` runs, as the host's queue would; `down` leaves the work undone.
+  const settle = (g) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now); };
+  const g = poker.create(now, {}, TABLE), free = () => g.debug.rules.snapshot(null).seats.indexOf(null);
+  const sit = (who) => g.message(who, poker.parse({ t: "sit", seat: free(), plan: "look" }), now), take = (who, chips) => g.message(who, poker.parse({ t: "plan", plan: "post", chips }), now);
+  for (const who of [p, q, w]) g.join(who, now);
+  sit(q); settle(g);
+  sit(p); settle(g); take(p, 1000); settle(g);
+  const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = 1600; g.debug.rules.load(d);
+  // Up with 1,600, then down and asking again (twice over), with nothing answered; a third player only sits.
+  g.message(p, { t: "stand" }, now); sit(p); take(p, 600); g.message(p, { t: "stand" }, now); sit(p); take(p, 800); sit(w);
+  g.jobs();
+  const kept = new Map(g.accountWrites()), saved = JSON.parse(JSON.stringify(g.save()));
+  assert.deepEqual(kept.get(1).owed.map((x) => x.stack), [1600, 0], "both sittings' debts kept");
+  const again = poker.create(now, {}, TABLE);
+  again.restore(saved, now);
+  for (const who of [p, q, w]) again.join(who, now, kept.get(who.id) ?? null);
+  settle(again);
+  assert.deepEqual([again.stateFor(p).you.stack, bank.wallets.get(1).chips], [800, 800], "all 1,600 home, then 800 drawn");
+  assert.equal(new Map(again.accountWrites()).get(1).owed.length, 0);
+  assert.equal(again.stateFor(w).you.chips, 1000, "the balance is read after the restart");
+  // The table's own record lost as well: the account's alone pays both in.
+  const only = memoryBank(new Map([[1, { chips: 0, play: { [TABLE]: { sid: kept.get(1).owed[0].sid, chips: 1000, op: 1, got: 1000 } } }]])), bare = poker.create(now, {}, TABLE);
+  assert.equal(bare.owes(1, kept.get(1)), true);
+  for (const j of bare.jobs()) bare.ran(j, only.run(j), now);
+  assert.deepEqual([only.wallets.get(1), new Map(bare.accountWrites()).get(1)], [{ chips: 1600, play: {} }, null]);
 });
 
 test("a newcomer sits with no chips and draws as many as they ask for from their one total; standing pays them back", () => {
