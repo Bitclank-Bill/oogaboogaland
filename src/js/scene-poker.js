@@ -1224,6 +1224,14 @@
   // practice table about to deal itself stops being one AWAIT_LEAD before, so the deck is back in the dealer's hand as
   // the countdown ends.
   const AWAIT_LEAD = 0.9;
+  // Whether table i waits for its game with the visitor seated at it: no hand in play, and its rules still to choose or
+  // fewer than two players with chips (a table of only the visitor, waiting for another person to sit down).
+  const spreadAt = i => {
+    const s = snapshots[i];
+    if (i !== seatTable || pendingStand || !s || !(s.phase === "waiting" || s.result)) return false;
+    let funded = 0; for (const p of s.seats) if (p && p.stack > 0 && p.state !== "sittingOut") funded++;
+    return awaitingAt(i) || funded < 2;
+  };
   const awaitsDeal = i => {
     const s = snapshots[i];
     if (calm || !s || !(s.result || s.phase === "waiting") || !session.live && (session.paused || session.autoDeal[i] && nextHand[i] <= AWAIT_LEAD)) return false;
@@ -1385,7 +1393,7 @@
       // And the rail shows the draw while any of it is still to play: each seat's card as it lies face up, the winner once named.
       let drawBits = -1, drawWin = -1;
       if (dl.drawAhead && s && s.draw) {
-        drawBits = 0; for (let j = 0; j < 9; j++) if (dl.drawn(j)) drawBits |= 1 << j;
+        drawBits = 0; for (let j = 0; j < 9; j++) if (dl.drawLanded(j)) drawBits |= 1 << j;
         if (dl.drawDealt) for (let k = 0; k + 2 < s.sequence.length; k += 3) if (s.sequence[k] === BL.pokerRules.PLAY.DRAWN) { drawWin = s.sequence[k + 1]; break; }
       }
       seatedUi.setDraw(drawBits, drawWin);
@@ -1444,7 +1452,7 @@
       bots: BL.pokerCarry.botCounter(t.snapshot().seats, false).count, stack: last ? last.stack : R.BUY_IN, awaiting: true };
     session.autoDeal[i] = false; session.bustStop[i] = 0;
     firstSeat(); sit(index); setView(true);
-    panel.openRules(session.rules[i], true);
+    panel.openRules(session.rules[i], true, 1);
   };
   // The practice table's rules applied: the felt's limit and the action clock at once, the blinds and opponents between
   // hands (`dirty` until then); `level` (the first hand) puts every seat on exactly the starting stack, every cut before
@@ -1568,7 +1576,10 @@
       const a0 = Math.atan2(x0, z0), a1 = Math.atan2(x1, z1), r0 = Math.hypot(x0, z0), r1 = Math.hypot(x1, z1);
       const da = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)), dy = Math.atan2(Math.sin(btnSlide[k + 5] - btnSlide[k + 2]), Math.cos(btnSlide[k + 5] - btnSlide[k + 2]));
       const a = a0 + da * e, r = r0 + (r1 - r0) * e;
-      n.position.x = Math.sin(a) * r; n.position.z = Math.cos(a) * r; n.rotation.y = btnSlide[k + 2] + dy * e;
+      // (to or from the dealer's home spot it goes straight across the felt, as the dealer slides it over)
+      if (btnStraight[i]) { n.position.x = x0 + (x1 - x0) * e; n.position.z = z0 + (z1 - z0) * e; }
+      else { n.position.x = Math.sin(a) * r; n.position.z = Math.cos(a) * r; }
+      n.rotation.y = btnSlide[k + 2] + dy * e;
     }
   };
   const syncTable = i => {
@@ -1635,6 +1646,8 @@
   // drew highest as that is named.
   // The button's home while a draw for the button plays: on the felt in front of the dealer, beside the deck (`btnSeat`
   // BUTTON_HOME there), from where the dealer moves it to the seat that drew highest.
+  // (`btnStraight`: a table's button slides straight across, not round the felt: to or from that home)
+  let btnStraight = null;
   const BUTTON_HOME = -2, HOME_SPOT = Object.freeze({ x: 0.72, z: BL.pokerModels.ZONES.deck.z + 0.04, yaw: 0 });
   const placeButton = (i, s, seen) => {
     const view = room.tables[i], waits = view.deal.drawAhead && !view.deal.drawDealt;
@@ -1643,6 +1656,7 @@
     const to = waits ? BUTTON_HOME : s.dealer;
     if (to === btnSeat[i]) return;
     const b = waits ? HOME_SPOT : BL.pokerModels.ZONES.seats[s.dealer].button, n = view.button, k = i * 7, slide = btnSeat[i] !== -1 && seen && !calm;
+    btnStraight[i] = btnSeat[i] === BUTTON_HOME || to === BUTTON_HOME ? 1 : 0;
     btnSeat[i] = to; n.position.y = BL.pokerModels.FELT_Y + 0.02;
     btnSlide[k] = n.position.x; btnSlide[k + 1] = n.position.z; btnSlide[k + 2] = n.rotation.y;
     btnSlide[k + 3] = b.x; btnSlide[k + 4] = b.z; btnSlide[k + 5] = b.yaw; btnSlide[k + 6] = slide ? 0 : 1;
@@ -1957,7 +1971,7 @@
       }
       if (name === "rules-open") {
         if (session.live?.host && session.live.setup) panel.openRules(session.live.setup, false);
-        else if (!session.live && seatTable >= 0 && session.rules[seatTable]) panel.openRules(session.rules[seatTable], session.rules[seatTable].awaiting);
+        else if (!session.live && seatTable >= 0 && session.rules[seatTable]) panel.openRules(session.rules[seatTable], session.rules[seatTable].awaiting, 1);
         return;
       }
       if (name === "setup" && !session.live) { setupPractice(seatTable, value); timer = 0; refresh(); return; }
@@ -2330,7 +2344,7 @@
       lookSeat = new Int8Array(TABLE_N).fill(-1); lookUntil = new Float64Array(TABLE_N); played = nearPlayed = lastPlayed = -1;
       holeDealing = new Uint8Array(TABLE_N); botUntil = new Float64Array(TABLE_N); botFor = new Float64Array(TABLE_N); botPot = new Float64Array(TABLE_N); botPlan = new Array(TABLE_N).fill(null);
       nextHand = new Float64Array(TABLE_N); completed = new Int32Array(TABLE_N); humanAt = new Uint8Array(TABLE_N);
-      btnSlide = new Float32Array(TABLE_N * 7); btnSeat = new Int8Array(TABLE_N);
+      btnSlide = new Float32Array(TABLE_N * 7); btnSeat = new Int8Array(TABLE_N); btnStraight = new Uint8Array(TABLE_N);
       staged = new Array(TABLE_N).fill(null); stagedKey = new Float64Array(TABLE_N).fill(-1); shownList = new Array(TABLE_N).fill(null); histWas = new Array(TABLE_N).fill(null); resultIds = new Array(TABLE_N).fill(null); shownStage = 0;
     }
     owner = new Array(CHAIRS).fill(null); lastOwner = new Array(CHAIRS).fill(null); lastBody = new Array(CHAIRS).fill(null);
@@ -2883,6 +2897,9 @@
       v.label.visible = room.fixtures.visible;
       // The dealer's deck, cards and hands; past FAR_DEAL its hands rest. It shuffles on while a hand is awaited and
       // looks at the seat whose turn it is.
+      // Sat down at a table waiting for its game (its rules still to choose, or fewer than two players), the dealer spreads
+      // the deck in its arch and the felt's chips are put away until the game starts.
+      v.deal.spread(spreadAt(i)); if (chips) chips.tables[i].holder.visible = !v.deal.spreading;
       v.deal.expect(awaitsDeal(i)); v.deal.look(i === played || !localTable(i) ? snapshots[i] ? snapshots[i].turn : -1 : lookRound(i, elapsed));
       v.deal.update(dt, (p.x - camera.position.x) ** 2 + (p.z - camera.position.z) ** 2 > FAR_DEAL * FAR_DEAL);
       // A card landing puts its seat's pair back as dealt (flat), after this frame's peeks were bent: bent again now, so

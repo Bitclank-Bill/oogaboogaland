@@ -40147,7 +40147,8 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
   const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create();
     P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
-    const view = P.seated.view, shown = P.seated.ui.shown; document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30); B.advance(8, 0.2);
+    // (the rules asked with no computer opponents: the dialog holds a practice table to one, so asked by the action itself)
+    const view = P.seated.view, shown = P.seated.ui.shown; document.querySelector("dialog.poker-rules")?.close(); P.action("setup", { blinds: 0, act: BL.pokerRules.ACT_TIME, bots: 0, stack: BL.pokerRules.BUY_IN }); B.advance(1 / 30, 1 / 30); B.advance(8, 0.2);
     const alone = { hand: n.snapshot().hand, auto: P.session.autoDeal[I] };
     n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(8, 0.2);
     return { view, shown, alone, hand: n.snapshot().hand };

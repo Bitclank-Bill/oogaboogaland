@@ -113,15 +113,16 @@
     const rulesLess = rulesDialog.querySelector('[data-rules-bots="-1"]'), rulesMore = rulesDialog.querySelector('[data-rules-bots="1"]');
     const draft = { blinds: 0, act: 15, bots: 0, stack: R.BUY_IN };
     // (whether the dialog is the first host's, whose table deals its first hand, everyone level, on Play)
-    let rulesFirst = false;
+    // `rulesMin`: the fewest computer opponents the rules may ask for (a practice table, which no other person can join, needs one).
+    let rulesFirst = false, rulesMin = 0;
     const showRules = () => {
       for (const b of rulesPicks) b.setAttribute("aria-pressed", String(b.dataset.rulesBlinds !== undefined ? Number(b.dataset.rulesBlinds) === draft.blinds : b.dataset.rulesStack !== undefined ? Number(b.dataset.rulesStack) === draft.stack : Number(b.dataset.rulesAct) === draft.act));
       by("rules-bots").textContent = String(draft.bots);
-      rulesLess.disabled = draft.bots <= 0; rulesMore.disabled = draft.bots >= BL.pokerCarry.NPC_MAX;
+      rulesLess.disabled = draft.bots <= rulesMin; rulesMore.disabled = draft.bots >= BL.pokerCarry.NPC_MAX;
       by("rules-note").textContent = !draft.bots ? "With no computer opponents, the dealer waits for another player to sit down." : rulesFirst ? "Everyone at the table starts the first hand with the starting stack." : "Changes start with the next hand. Players already seated keep their chips.";
     };
-    const openRules = (setup, first) => {
-      draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(0, setup.bots); draft.stack = setup.stack || R.BUY_IN; rulesFirst = !!first;
+    const openRules = (setup, first, min = 0) => {
+      rulesMin = min; draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(min, setup.bots); draft.stack = setup.stack || R.BUY_IN; rulesFirst = !!first;
       by("rules-done").textContent = first ? "Start game" : "Play with these rules";
       by("rules-detail").textContent = first ? "You sat down first, so this table plays by your rules. The game starts as soon as you choose them, everyone on the stack you choose. You can change them later from Table rules." : "You host this table. Changes to blinds and opponents start with the next hand.";
       showRules();
@@ -445,7 +446,7 @@
       else if (b.dataset.rulesBlinds !== undefined) { draft.blinds = Number(b.dataset.rulesBlinds); showRules(); }
       else if (b.dataset.rulesAct !== undefined) { draft.act = Number(b.dataset.rulesAct); showRules(); }
       else if (b.dataset.rulesStack !== undefined) { draft.stack = Number(b.dataset.rulesStack); showRules(); }
-      else if (b.dataset.rulesBots !== undefined) { draft.bots = Math.max(0, Math.min(BL.pokerCarry.NPC_MAX, draft.bots + Number(b.dataset.rulesBots))); showRules(); }
+      else if (b.dataset.rulesBots !== undefined) { draft.bots = Math.max(rulesMin, Math.min(BL.pokerCarry.NPC_MAX, draft.bots + Number(b.dataset.rulesBots))); showRules(); }
       else if (b.dataset.poker === "rules-done") { rulesDialog.close(); action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots, stack: draft.stack }); }
       else if (b.dataset.poker === "rules-open") { b.blur(); action("rules-open"); }
       else if (b.dataset.poker === "stay") leaveDialog.close();
