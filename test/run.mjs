@@ -39508,7 +39508,7 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
 } }, pokerSitStep] });
 // The Ember Den tab, as someone first walking in meets it (poker-den.js).
-const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den tab stands open from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read", run: async b => {
+const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den tab stands open from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read and the view they sit down in", run: async b => {
   const r = await b.evaluate(`(() => {
     const B = __ooga, panel = document.getElementById("poker-panel"), press = q => panel.querySelector(q).click();
     BL.sheet.selectTab("poker"); B.advance(1 / 30, 1 / 30);
@@ -39523,10 +39523,19 @@ const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den t
     const blue = inkOf(); diamond.remove();
     const heart = BL.pokerCards.geometry(0).faces.find(f => f.suit).color.slice(), mine = { list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
     press('[data-pref="blinds"][value="0"]'); press('[data-pref="suits"][value="0"]'); B.advance(1 / 30, 1 / 30);
-    return { first, seat, mine, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
+    // 2D chosen at one table is how the next is sat down at, and Settings says so and takes it back.
+    const P = BL.scenes.poker.debug.poker, pressed = v => document.querySelector('[data-den-view="' + v + '"]').getAttribute("aria-pressed") === "true";
+    press('[data-seated-view="2d"]'); P.action("depart"); B.advance(1 / 30, 1 / 30);
+    P.action("den-sit", P.selected === 5 ? 6 : 5); B.advance(1 / 30, 1 / 30);
+    const next = { view: P.seated.view, settings: pressed("2d") };
+    document.querySelector("dialog.poker-rules")?.close(); P.action("depart"); B.advance(1 / 30, 1 / 30);
+    document.querySelector('[data-den-view="first"]').click(); P.action("den-sit", 7); B.advance(1 / 30, 1 / 30);
+    const back = { view: P.seated.view, settings: pressed("first") };
+    return { first, seat, mine, next, back, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
   })()`);
-  record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, and four suit colours and amounts in blinds take effect at once", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
-    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked, JSON.stringify(r));
+  record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, four suit colours and amounts in blinds take effect at once, and the view chosen at one table or in Settings is the next table's", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
+    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked
+    && r.next.view === "2d" && r.next.settings && r.back.view === "first" && r.back.settings, JSON.stringify(r));
 } };
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
@@ -39863,21 +39872,17 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     const climbed = cave.root.position.y > cave.baseY+.1;
     at(0,12); const indoors = !cave.jet && document.getElementById("jetpack-hud").hidden;
     D.pilot.action(); const aisle = !focused() && prompt.hidden;
-    const chair = M.SEATS.reduce((top,s) => s.z > top.z ? s : top);
-    const near = () => at(table.x+chair.x, table.z+chair.z+cave.bodyRadius+.75);
-    near(); const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
+    const chair = M.SEATS[P.session.tables[2].snapshot().seats.findIndex(s => !s)], gap = cave.bodyRadius + .45;
+    at(table.x+chair.x+chair.nx*gap, table.z+chair.z+chair.nz*gap); cave.root.rotation.y = chair.yaw; __ooga.advance(1/30,1/30);
+    const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
     D.pilot.action(); const jumped = !focused() && cave.hopV > 0;
-    at(0,12); near(); prompt.querySelector('[data-poker-action="pass-table"]').click(); __ooga.advance(.1,1/30);
-    const passed = prompt.hidden && !focused();
-    at(0,12); near(); prompt.querySelector('[data-poker-action="open-nearby"]').click();
-    const confirmed = focused() && P.selected === 2 && !P.session.tables[2].snapshot().seats.some(s=>s?.id==="local-player");
-    P.action("walk");
-    return {pack,off,back,throttle,climbed,indoors,aisle,offered,jumped,passed,confirmed};
+    at(0,12); const passed = prompt.hidden && !focused();
+    return {pack,off,back,throttle,climbed,indoors,aisle,offered,jumped,passed};
   })()`);
   record("poker terrace: the visitor can equip, launch, and return indoors with the jetpack stowed",floor.pack && floor.off && floor.back && floor.throttle && floor.climbed && floor.indoors,JSON.stringify(floor));
   await b.key(" ");
-  const walking=await b.evaluate(`document.activeElement===document.getElementById("scene") && document.querySelector('[data-poker="focus"]').hidden`);
-  record("poker floor: Action jumps past tables, and a chair offers its own table only on confirmation",floor.aisle && floor.offered && floor.jumped && floor.passed && floor.confirmed && walking,JSON.stringify({floor,walking}));
+  const walking=await b.evaluate(`document.querySelector('[data-poker="focus"]').hidden`);
+  record("poker floor: Action jumps past tables, and an empty chair faced offers its seat until the visitor walks on",floor.aisle && floor.offered && floor.jumped && floor.passed && walking,JSON.stringify({floor,walking}));
 } }, coldStorageExit] });
 scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace firepit", why: "playthrough: the terrace seats face circular firepits and return their visitor to clear floor", run: async b => {
   const booths=await b.evaluate(`(()=>{
@@ -40217,8 +40222,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
     const saved = localStorage.getItem("ooga-poker-seat-view"); localStorage.setItem("ooga-poker-seat-view", "2d");
     try {
-      // (a sit opens in first person, whatever view is kept: the visitor turns to the Table view)
-      P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30); P.seated.setView("2d"); B.advance(1 / 30, 1 / 30);
+      P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
       const view = P.seated.view, table = document.body.hasAttribute("data-poker-seated-table");
       P.session.autoDeal[I] = false; n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(3, 0.2);
       const deal = document.querySelector('[data-seated-act="start"]'), offered = n.snapshot().hand === 0 && !deal.hidden && !deal.closest('[hidden]');
@@ -40334,12 +40338,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     localStorage.setItem("ooga-poker-seat-view","2d");
     for(let i=0;i<BL.pokerModels.TABLES.length;i++){
       if(i)click('[data-poker-action="walk"]');
-      const pilot=BL.scenes.poker.debug.pilot, M=BL.pokerModels, tableAt=M.TABLES[i];
-      const chair=M.SEATS.reduce((front,s)=>s.z>front.z?s:front);
-      pilot.navigate({position:{x:tableAt.x+chair.x,y:0,z:tableAt.z+chair.z+pilot.player.bodyRadius+.75},yaw:0,pitch:.18,dist:4});
-      __ooga.advance(.1,1/30);
-      if(el.querySelector('[data-poker="approach"]').hidden)notes.push(i+1);
-      click('[data-poker-action="open-nearby"]');
+      P.select(i);__ooga.advance(.1,1/30);
       await art.decode();
       const table=P.session.tables[i], before=table.version;
       tools("history");
