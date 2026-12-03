@@ -125,6 +125,8 @@
       get looking() { return !!(last && last.you && last.you.seat >= 0 && last.you.look); },
       // The chips the visitor may still bring to their seat (-1 not counted yet), how many of them free, and a draw under way.
       get purse() { return last && last.you ? last.you.chips : -1; }, get free() { return last && last.you ? last.you.free : 0; },
+      // All the visitor's chips but those on their seat here, -1 not counted yet.
+      get rest() { return last && last.you && Number.isSafeInteger(last.you.rest) ? last.you.rest : -1; },
       get buying() { return !!(last && last.you && last.you.buying); },
       get asked() { return !!(last && last.you && last.you.seat < 0 && last.you.pending); },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },

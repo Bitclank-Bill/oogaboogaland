@@ -821,7 +821,8 @@ However many sit down at once, one hosts: the first the server takes. The others
 who is setting up and may choose their chips meanwhile. A host who keeps someone
 waiting a minute passes the choice to them.
 
-Your chips are one total, kept between sessions. A seat takes up to the table's
+Your chips are one total, kept between sessions. The banner shows it beside your
+Ooga. A seat takes up to the table's
 starting stack from it, and standing puts the seat's chips back. With under 1,000
 in all you can top up to 1,000 for free; with more, nothing is free. Signed in,
 the total is your account's, the same at every table and on every device, and

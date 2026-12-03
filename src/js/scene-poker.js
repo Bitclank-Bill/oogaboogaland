@@ -1802,7 +1802,31 @@
   };
   // The table panel (2D) keeps the sheet out of the way while a hand plays; seated in 3D it stays, as it was left.
   const hidePanels = () => hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !in3d());
+  // The visitor's chips, all of them, in the banner beside their Ooga: their seat's as the table shows it (a hand's pot only
+  // once the dealer has given it) and the rest of their total, the server's for a signed-in player.
+  let chipRest = -1, chipSeat = 0, chipShown = -2;
+  const chipTotal = () => {
+    const live = session.live, i = seatTable, s = i >= 0 ? presented(i) : null, me = s && s.seats.find(p => p?.id === HERO);
+    chipSeat = me ? me.stack + me.totalBet + (me.rack || 0) : 0;
+    if (!live) { chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
+    if (!live.serverDeals) chipRest = -1;
+    else if (live.rest >= 0) chipRest = live.rest;
+  };
+  const showChipTotal = () => {
+    chipTotal();
+    const n = chipRest < 0 ? -1 : chipRest + chipSeat;
+    if (n === chipShown) return;
+    chipShown = n;
+    const b = document.getElementById("chips-hud"), words = n.toLocaleString("en-US") + " chips";
+    b.hidden = n < 0; b.title = words; b.setAttribute("aria-label", "Your chips: " + words);
+    document.getElementById("chips-count").textContent = n < 100000 ? n.toLocaleString("en-US") : BL.formatLarge(n);
+  };
+  const tellChips = () => {
+    const say = n => n.toLocaleString("en-US"), n = chipRest + chipSeat;
+    hud.toast(chipSeat ? `You have ${say(n)} chips: ${say(chipSeat)} at this table.` : n < BL.pokerRules.BUY_IN ? `You have ${say(n)} chips. Sit down to top up to ${say(BL.pokerRules.BUY_IN)} for free.` : `You have ${say(n)} chips.`);
+  };
   const updatePanel = () => {
+    showChipTotal();
     for (let i = 0; i < TABLE_N; i++) shownList[i] = presented(i);
     shownStage = stageOf(selected);
     hidePanels();
@@ -2544,7 +2568,7 @@
       return true;
     };
     hud.onPreset(presetView);
-    hud.onAction((a, v) => { if(liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return; if (a === "jetpack-toggle") toggleTerracePack(); else if (a === "leave") leaveFloor(); else if (a === "reset-view") pilot.resetCamera(); else if (a === "act") { if (carry.phase === HOLD) throwNow(); else if (facedChair() >= 0) action("sit-chair"); else if (!scripted()) pilot.action(); } else if (a === "mode-preset") return presetView(v); else if (a.startsWith("mode-")) modeAction(a); });
+    hud.onAction((a, v) => { if(liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return; if (a === "jetpack-toggle") toggleTerracePack(); else if (a === "chips-total") tellChips(); else if (a === "leave") leaveFloor(); else if (a === "reset-view") pilot.resetCamera(); else if (a === "act") { if (carry.phase === HOLD) throwNow(); else if (facedChair() >= 0) action("sit-chair"); else if (!scripted()) pilot.action(); } else if (a === "mode-preset") return presetView(v); else if (a.startsWith("mode-")) modeAction(a); });
     fx = BL.fx.create({ root, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 5, z: -34 } });
     // Canvas 2D paints every face on the CPU, so it gets a lighter set of the same fittings.
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
@@ -3286,6 +3310,7 @@
     exitExterior();
     visit++; pendingLive?.dispose(); pendingLive = null;
     abortCarry(); panel.nowPlaying(null);
+    document.getElementById("chips-hud").hidden = true; chipRest = -1; chipShown = -2;
     session.selected = selected; session.pendingStand = pendingStand;
     if (session.live) session.live.dispose();
     BL.net.setPokerVoice(null);

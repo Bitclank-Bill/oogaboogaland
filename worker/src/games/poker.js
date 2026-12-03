@@ -136,7 +136,7 @@ const within = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
 const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "style", "since", "out", "outAt", "look",
-  "sid", "op", "done", "want", "due", "purse", "away"];
+  "sid", "op", "done", "want", "due", "purse", "away", "rest"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -483,7 +483,9 @@ const create = (now, env, name = "") => {
       // `out`: a wish to sit out (1) or come back (2) at the next deal; `releaseAt`: when a seat sitting out is let go.
       you: q ? { host: q.id === setup.host, seat, stack: seat >= 0 ? game.seats[seat].stack : 0, bank: q.bank,
         // The chips they may still bring to this seat (-1 not counted yet), how many of those are free, and one draw under way.
-        chips: seat >= 0 && q.purse >= 0 ? q.purse + freeOf(q) : -1, free: seat >= 0 && q.purse >= 0 ? freeOf(q) : 0, buying: !!q.want, pending: q.pending !== NONE, look: seat >= 0 && !!q.look, standing: q.standing, ack: q.ack,
+        chips: seat >= 0 && q.purse >= 0 ? q.purse + freeOf(q) : -1, free: seat >= 0 && q.purse >= 0 ? freeOf(q) : 0, buying: !!q.want,
+        // All their chips but those on this seat, -1 not counted yet.
+        rest: q.purse >= 0 ? q.purse + q.rest + q.due : -1, pending: q.pending !== NONE, look: seat >= 0 && !!q.look, standing: q.standing, ack: q.ack,
         out: q.out || 0, releaseAt: q.outAt ? q.outAt + SIT_OUT_MS : 0 } : null
     };
   };
@@ -496,9 +498,11 @@ const create = (now, env, name = "") => {
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
         stack: 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0, out: 0, outAt: 0, look: false,
-        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false });
+        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0 });
       q.connected = true; q.awayAt = 0;
       owes(p.id, kept);
+      // (their total, for the page to show as they walk the floor)
+      if (seatOf(q) < 0) job("read", q);
     },
     leave(p, at) {
       connected = Math.max(0, connected - 1);
@@ -733,15 +737,18 @@ const create = (now, env, name = "") => {
     /** The changes to players' chips since the last call, for the host to run in order (`run`), and each one's answer. */
     jobs() { const out = queue; queue = []; return out; },
     ran(j, r, at) {
-      const q = people.get(j.id), here = !!q && q.sid === j.sid && seatOf(q) >= 0;
+      // (a page walking the floor holds no sitting, nor does its balance)
+      const q = people.get(j.id), here = !!q && q.sid === j.sid, read = (r) => { q.purse = r ? r.chips : 0; q.away = !!r && r.away; q.rest = r ? r.out : 0; };
       if (j.t === "cash") {
         const owed = (debts.get(j.id) || []).filter((d) => d.sid !== j.sid);
         if (owed.length) debts.set(j.id, owed); else debts.delete(j.id);
         if (!q || !q.forgotten) record(j.id);
-        return false;
+        if (!q || q.sid) return false;
+        read(r);
+        return true;
       }
       if (!here) return false;
-      q.purse = r ? r.chips : 0; q.away = !!r && r.away;
+      read(r);
       if (j.t === "buy") {
         if (!q.want || j.op !== q.op) return false;
         q.want = 0; q.done = j.op;

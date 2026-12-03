@@ -12,12 +12,14 @@ import "../../../src/js/poker-rules.js";
 /** The total a player is topped up to for free. */
 export const FREE = globalThis.BL.pokerRules.BUY_IN;
 const MAX = 1000000000, TRIES = 8;
+// The chips in play anywhere but this sitting, as last known.
+const outside = (play, op) => Object.entries(play).reduce((n, [venue, at]) => venue === op.venue && at.sid === op.sid ? n : n + at.chips, 0);
 const others = (play, venue) => Object.keys(play).some((v) => v !== venue);
 /** The free chips a player could have now, holding `hold` at `venue` and `chips` off the tables. */
 const freeFor = (w, venue, hold) => others(w.play, venue) ? 0 : Math.max(0, FREE - w.chips - hold);
 
-/** One change to a wallet, in place: `{ got, chips, away }`: what the table is given, the chips left to draw, and
- * whether the player holds any at another table. */
+/** One change to a wallet, in place: `{ got, chips, away, out }`: what the table is given, the chips left to draw,
+ * whether the player holds any at another table, and how many are in play but for this sitting. */
 export const apply = (w, op) => {
   const at = w.play[op.venue];
   let got = 0;
@@ -27,20 +29,20 @@ export const apply = (w, op) => {
       w.chips = Math.min(MAX, w.chips + op.stack + (at.op > op.op ? at.got : 0));
       delete w.play[op.venue];
     }
-    return { got, chips: w.chips, away: others(w.play, op.venue) };
+    return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
   }
+  // Only looking: nothing moves.
+  if (op.t === "read") return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
   // A sitting here that was never paid back (its table's record lost): its chips as last known come home first.
   if (at && at.sid !== op.sid) { w.chips = Math.min(MAX, w.chips + at.chips); delete w.play[op.venue]; }
-  if (op.t === "buy") {
-    if (at && at.sid === op.sid && at.op === op.op) got = at.got;
-    else {
-      const free = freeFor(w, op.venue, op.hold), own = Math.min(op.want, w.chips);
-      got = own + Math.min(op.want - own, free);
-      w.chips -= own;
-      if (got) w.play[op.venue] = { sid: op.sid, chips: op.hold + got, op: op.op, got };
-    }
+  if (at && at.sid === op.sid && at.op === op.op) got = at.got;
+  else {
+    const free = freeFor(w, op.venue, op.hold), own = Math.min(op.want, w.chips);
+    got = own + Math.min(op.want - own, free);
+    w.chips -= own;
+    if (got) w.play[op.venue] = { sid: op.sid, chips: op.hold + got, op: op.op, got };
   }
-  return { got, chips: w.chips, away: others(w.play, op.venue) };
+  return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
 };
 
 const blank = () => ({ chips: 0, play: {} });

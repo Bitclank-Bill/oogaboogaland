@@ -125,21 +125,26 @@ export class GameHost extends DurableObject {
   work() {
     if (!this.game || !this.game.jobs) return null;
     this.queue.push(...this.game.jobs());
-    if (!this.working && this.queue.length) this.working = this.runJobs().finally(() => { this.working = null; });
+    if (!this.working && this.queue.length) this.working = this.runJobs();
     return this.working;
   }
 
   async runJobs() {
-    while (this.queue.length) {
-      const job = this.queue[0];
-      let result;
-      try { result = await this.kind.run(this.env, job); } catch { this.sweep(Date.now() + RETRY_MS); return; }
-      this.queue.shift();
-      const now = Date.now(), changed = this.game.ran(job, result, now);
-      this.queue.push(...this.game.jobs());
-      this.save(now);
-      if (changed) this.broadcastState(now);
-      this.schedule();
+    try {
+      while (this.queue.length) {
+        const job = this.queue[0];
+        let result;
+        try { result = await this.kind.run(this.env, job); } catch { this.sweep(Date.now() + RETRY_MS); return; }
+        this.queue.shift();
+        const now = Date.now(), changed = this.game.ran(job, result, now);
+        this.queue.push(...this.game.jobs());
+        this.save(now);
+        if (changed) this.broadcastState(now);
+        this.schedule();
+      }
+    } finally {
+      // (as the queue is found empty, not a moment later: a job handed over in between would wait for the next one)
+      this.working = null;
     }
   }
 

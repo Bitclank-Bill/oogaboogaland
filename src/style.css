@@ -5427,6 +5427,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 .mode-hud,
 .leave-hud,
+.chips-hud,
 .gorilla-hud,
 .primary-hud,
 .weapon-hud,
@@ -5459,6 +5460,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 .leave-hud:hover,
 .leave-hud.virtual-hover,
 .leave-hud:focus-visible,
+.chips-hud:hover,
 .gorilla-hud:hover,
 .gorilla-hud.virtual-hover,
 .gorilla-hud:focus-visible,
@@ -5485,6 +5487,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 .mode-hud:active,
 .leave-hud:active,
+.chips-hud:active,
 .gorilla-hud:active,
 .primary-hud:active,
 .weapon-hud:active,
@@ -5496,6 +5499,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 .mode-hud:focus-visible,
 .leave-hud:focus-visible,
+.chips-hud:focus-visible,
 .gorilla-hud:focus-visible,
 .primary-hud:focus-visible,
 .weapon-hud:focus-visible,
@@ -5558,6 +5562,29 @@ body[data-leave-hud] .presets [data-action="leave"] {
   justify-content: center;
   padding: 0;
   cursor: pointer;
+}
+
+/* The Ember Den's chip count, beside the Ooga's face: two stacks over the number. */
+.chips-hud {
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.chips-icon {
+  width: 32.5px;
+  height: 22.5px;
+  flex: none;
+}
+
+.chips-count {
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .leave-icon {
