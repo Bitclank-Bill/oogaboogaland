@@ -165,8 +165,9 @@
     }
     let railOpen = true;
     try { railOpen = localStorage.getItem(RAIL_KEY) !== "0"; } catch { /* storage refused: open */ }
-    const setRail = on => { railOpen = on; railEl.toggleAttribute("data-closed", !on); railHead.setAttribute("aria-expanded", String(on)); ownPanel.toggleAttribute("data-rail", on); };
-    if (ownPanel) { ownPanel.prepend(railEl); setRail(railOpen); }
+    // Folded (its header pressed), the list keeps only the visitor's own row; the panel stays the rail's either way.
+    const setRail = on => { railOpen = on; railEl.toggleAttribute("data-closed", !on); railHead.setAttribute("aria-expanded", String(on)); };
+    if (ownPanel) { ownPanel.prepend(railEl); ownPanel.setAttribute("data-rail", ""); setRail(railOpen); }
     // The panel's top edge is a grip: dragged up or down (or the arrow keys on it) it gives the rail's list more or less
     // of the screen, a row's height at a time from the keys, kept for this browser (localStorage GRIP_KEY); a double
     // press puts it back. The style sheet still holds the list to the room the screen has.
@@ -356,7 +357,9 @@
       if (!(raw >= 0)) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = dealPhase = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); } return; }
       if (phase !== dealPhase) { dealPhase = phase; dealWord = word; dealMax = 0; dealingIn = -2; dealLeft = raw; }
       else if (word !== dealWord) { dealWord = word; dealingIn = -2; }
-      else { dealLeft = Math.max(0, dealLeft - dt); dealLeft += (raw - dealLeft) * (1 - Math.exp(-dt / DEAL_EASE)); }
+      // Down only: with the clock, and eased toward a sooner end when the time left drops below it, never back up for a
+      // later one (a guess that grew), so the bar runs smoothly to zero and waits there until what it counts begins.
+      else { dealLeft = Math.max(0, dealLeft - dt); if (raw < dealLeft) dealLeft += (raw - dealLeft) * (1 - Math.exp(-dt / DEAL_EASE)); }
       const left = dealLeft, seconds = Math.ceil(left);
       if (left > dealMax) dealMax = left;
       if (seconds !== dealingIn) { dealingIn = seconds; write(turn, "turn", word); clockNum.textContent = SECONDS[Math.min(99, seconds)]; }

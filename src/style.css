@@ -12518,7 +12518,6 @@ body[data-raid-mirror] #overlay {
 .poker-players-wgrip { position: absolute; top: 12px; bottom: 0; right: 0; width: 12px; cursor: ew-resize; touch-action: none; outline: none; border-radius: 0 12px 12px 0; }
 .poker-players-wgrip::after { content: ""; position: absolute; top: 50%; right: 4px; width: 4px; height: 40px; margin-top: -20px; border-radius: 2px; background: #ffffff33; transition: background .12s; }
 .poker-players-wgrip:is(:hover, :focus-visible, [data-drag])::after { background: var(--pk-accent); }
-.poker-seated-own:has(> .poker-players[data-closed]) > .poker-players-wgrip, .poker-seated-own:not([data-rail]) > .poker-players-wgrip { display: none; }
 /* With the rail, one rhythm: 12 px between its sections (the rail, the board), 6 px inside one, and every label on the
    rows' inner edge (5 px in). */
 .poker-players-board { display: grid; gap: 6px; }
@@ -12553,20 +12552,22 @@ body[data-raid-mirror] #overlay {
 .poker-seated-mine > .poker-seated-clock { margin: 0; }
 /* The seat's note under the timer keeps its line even when empty, so the buttons under it never move. */
 .poker-seated-mine > .poker-seated-plan > p:empty::before { content: "\00a0"; }
-/* With the rail open the visitor's own row carries their cards and hand, so the big cards under it give way. */
-.poker-seated-own[data-rail]:has(.poker-players:not([data-closed])) > :is(.poker-seated-hand, .poker-seated-hand-name) { display: none; }
+/* The visitor's own row in the rail carries their cards and hand, so the big cards under it give way. */
+.poker-seated-own[data-rail] > :is(.poker-seated-hand, .poker-seated-hand-name) { display: none; }
 .poker-players { display: grid; gap: 6px; min-width: 0; }
 /* The panel's top edge, a grip that sets the players list's height (poker-seated.js `grip`): a pill that lights when
    pointed at, focused or dragged; gone while the list is folded away. */
 .poker-players-grip { position: absolute; top: 0; left: 0; right: 0; height: 12px; cursor: ns-resize; touch-action: none; outline: none; border-radius: 12px 12px 0 0; }
 .poker-players-grip::after { content: ""; position: absolute; left: 50%; top: 4px; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #ffffff33; transition: background .12s; }
 .poker-players-grip:is(:hover, :focus-visible, [data-drag])::after { background: var(--pk-accent); }
-.poker-seated-own:has(> .poker-players[data-closed]) > .poker-players-grip, .poker-seated-own:not([data-rail]) > .poker-players-grip { display: none; }
+.poker-seated-own:has(> .poker-players[data-closed]) > .poker-players-grip { display: none; }
 #poker .poker-seated .poker-players-head { display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 0 5px; border: 0; background: none; color: var(--pk-bright); font-size: calc(11px * var(--lk)); letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
 .poker-players-head b { margin-left: auto; font-weight: 600; color: var(--pk-muted); letter-spacing: 0; text-transform: none; }
 .poker-players-head i { width: 7px; height: 7px; border-right: 2px solid var(--pk-muted); border-bottom: 2px solid var(--pk-muted); transform: rotate(45deg) translateY(-2px); transition: transform 0.15s; }
 .poker-players[data-closed] .poker-players-head i { transform: rotate(-45deg); }
-.poker-players[data-closed] .poker-players-list { display: none; }
+/* Folded by its header, the list keeps only the visitor's own row, whatever height it was given. */
+.poker-players[data-closed] .poker-players-row:not(.yours) { display: none; }
+#poker .poker-players[data-closed] .poker-players-list { max-height: none; }
 .poker-players-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), min(var(--poker-rail-h, 450px), calc(100dvh - 272px - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); overflow-y: auto; overscroll-behavior: contain; }
 /* A row is never shorter than its cards (5:7, `28px * --rk` wide) with its padding and border, even when the list is short
    of room: it scrolls instead of squeezing the rows. */
