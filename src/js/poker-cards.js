@@ -303,25 +303,27 @@
       if (fontRanks && shape.rank) continue;
       const path = document.createElementNS(NS, "path");
       path.setAttribute("d", "M" + shape.points.map(p => p.map(v => v.toFixed(2)).join(",")).join("L") + "Z");
-      path.setAttribute("fill", inkOf(c, shape)); root.appendChild(path);
+      path.setAttribute("fill", inkOf(c, shape)); if (shape.suit) path.dataset.ink = Math.floor(c / 13); root.appendChild(path);
     }
     if (fontRanks && c !== null) for (let half = 0; half < 2; half++) {
       const text = document.createElementNS(NS, "text"), value = c % 13 + 2;
       for (const [k, v] of Object.entries({ x: 6, y: 24, fill: inks[Math.floor(c / 13)], "font-family": "system-ui, sans-serif", "font-size": value === 10 ? 15 : 19, "font-weight": 700 })) text.setAttribute(k, String(v));
+      text.dataset.ink = Math.floor(c / 13);
       if (half) text.setAttribute("transform", "translate(100 140) rotate(180)");
       text.textContent = value <= 10 ? String(value) : "JQKA"[value - 11]; root.appendChild(text);
     }
     return root;
   };
   const label = c => c === null ? "Face-down card" : ["Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Jack", "Queen", "King", "Ace"][c % 13] + " of " + ["clubs", "diamonds", "hearts", "spades"][Math.floor(c / 13)];
-  // The deck's inks, `four` for a colour a suit: every card already made is printed again where it lies, and `changed` hears
-  // each, for the renderer to take it afresh.
+  // The deck's inks, `four` for a colour a suit: every card already made is printed again where it lies, on the page too, and
+  // `changed` hears each mesh, for the renderer to take it afresh.
   const setSuits = (four, changed) => {
     const want = four ? FOUR : TWO;
     if (inks === want) return;
     inks = want;
     const again = (geo, c) => { if (!geo || c > 51) return; const rgb = BL.math.hexToRgb(inks[Math.floor(c / 13)]); for (const f of geo.faces) if (f.suit) f.color = rgb; changed(geo); };
     meshes.forEach(again);
+    for (const n of document.querySelectorAll("[data-ink]")) n.setAttribute("fill", inks[n.dataset.ink]);
     for (const cache of [bends, tightBends]) cache.forEach((geo, k) => again(geo, Math.floor(k / (BENDS + 1))));
   };
   BL.pokerCards = { setSuits, geometry, bent, bendAngle, BENDS, svg, label, STEP, LEVELS, STACK };

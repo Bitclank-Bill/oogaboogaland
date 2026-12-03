@@ -701,8 +701,8 @@
     };
     const onClick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !(tab && tab.contains(b))) return;
-      // The docked panes' own tabs switch in place (poker-hud.js heard it first); the bot counter follows Options.
-      if (b.dataset.sheet && toolsView && toolsView.contains(b)) { toolsPane = b.dataset.sheet; placeBots(); return; }
+      // The docked panes' own tabs switch in place (poker-hud.js heard it first).
+      if (b.dataset.sheet) return;
       if (b.dataset.seatedView) { setView(b.dataset.seatedView); return; }
       if (b.dataset.railVoice) {
         const row = railRows[Number(b.dataset.railVoice)];

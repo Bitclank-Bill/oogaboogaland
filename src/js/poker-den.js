@@ -29,13 +29,15 @@
       for (const b of tabs) b.setAttribute("aria-selected", String(b.dataset.den === name));
       if (name === "tables") paint();
     };
-    // Whose face stands for a player: their own Ooga's, by the account the room knows under that name.
+    // Whose face stands for a player: their own Ooga's, by the account the room knows under that name. Null for anyone it
+    // does not know (a table not watched names its people by their seats alone), who get the plain Ooga face.
     const oogaOf = name => {
       for (const p of BL.net.remotes.values()) if (p.display === name) return BL.net.characterOf(p.login, p.id)?.handle || p.login;
-      return name;
+      return null;
     };
     const faceOf = p => {
       const name = p.me ? state.ooga : oogaOf(p.name);
+      if (!name) { const plain = el("span", "den-ooga"); plain.append(BL.nativeIcons.svg("roster")); return plain; }
       if (!faces.has(name)) { const c = el("canvas"); BL.hud.renderFaceIcon(c, BL.models.caveman(BL.contributors.traitsFor(name)), null, FACE_PX); faces.set(name, c); }
       const from = faces.get(name), to = el("canvas"); to.width = from.width; to.height = from.height; to.setAttribute("aria-hidden", "true"); to.getContext("2d").drawImage(from, 0, 0);
       return to;

@@ -39516,13 +39516,17 @@ const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den t
     press('[data-den="play"]'); B.advance(1 / 30, 1 / 30);
     document.querySelector('[data-poker="rules-done"]').click(); B.advance(10, 0.2);
     const seat = { page: panel.dataset.den, shown: document.body.hasAttribute("data-poker-seated-3d"), list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
+    // The panes' own tabs (one that throws dirties the console), and a card on the page as the suits change under it.
+    for (const tool of panel.querySelectorAll(".poker-tab-tools [data-sheet]")) tool.click();
+    const diamond = document.body.appendChild(BL.pokerCards.svg(14)), inkOf = () => diamond.querySelector("[data-ink]").getAttribute("fill"), red = inkOf();
     press('[data-pref="blinds"][value="1"]'); press('[data-pref="suits"][value="1"]'); B.advance(1 / 30, 1 / 30);
+    const blue = inkOf(); diamond.remove();
     const heart = BL.pokerCards.geometry(0).faces.find(f => f.suit).color.slice(), mine = { list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
     press('[data-pref="blinds"][value="0"]'); press('[data-pref="suits"][value="0"]'); B.advance(1 / 30, 1 / 30);
-    return { first, seat, mine, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
+    return { first, seat, mine, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
   })()`);
   record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, and four suit colours and amounts in blinds take effect at once", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
-    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted, JSON.stringify(r));
+    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked, JSON.stringify(r));
 } };
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
