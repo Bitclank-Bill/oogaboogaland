@@ -815,7 +815,7 @@ this device. Posting in plays the very next hand wherever the seat is (a seat
 that falls on a blind posts that blind). While the table has no button yet, or fewer than two
 funded players, a new seat plays the next hand with no post. Computer
 opponents always play. **Sit out** (O) keeps the seat out of the next hands
-until **I'm back**, and two timeouts in a row sit a player out too (`sitOut`,
+until **Deal me in**, and two timeouts in a row sit a player out too (`sitOut`,
 `back` and `choose` in `poker-rules.js`).
 
 Every decision has a 15 s action clock and, behind it, a time bank that starts
@@ -1012,7 +1012,7 @@ open, and stops only when they stand up.
 It builds on the room's chips and table sounds: the chips are the room's own
 chip models (`poker-chips.js` `geometry`), and each chip landing in the riffle,
 each squaring tap and the set-down play the table's recorded chip landing (#1017,
-`poker-foley.js`, `chip-3.wav`; see [poker-sounds.md](poker-sounds.md)) through
+`poker-foley.js`, its two takes alternating; see [poker-sounds.md](poker-sounds.md)) through
 the table sounds (`poker-hud.js` `tableSound`, under Table sounds and the page's
 mute), softer with distance and panned to the shuffling seat's side, at the table
 the visitor sits at or looks at. The clicks are at least 12 ms apart and never
