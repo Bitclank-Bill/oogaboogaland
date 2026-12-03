@@ -1934,8 +1934,8 @@
     document.getElementById("chips-count").textContent = shortChips(n);
   };
   const tellChips = () => {
-    const say = n => n.toLocaleString("en-US"), n = chipRest + chipSeat;
-    chipsBoard.open(chipOut ? `You have about ${say(n)} chips: ${say(chipOut)} at another table as last counted.` : chipSeat ? `You have ${say(n)} chips: ${say(chipSeat)} at this table.` : n < BL.pokerRules.BUY_IN ? `You have ${say(n)} chips. The cashier tops you up to ${say(BL.pokerRules.BUY_IN)} for free.` : `You have ${say(n)} chips.`);
+    const n = chipRest + chipSeat, full = BL.pokerRules.BUY_IN;
+    chipsBoard.open(n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : "");
   };
   const updatePanel = () => {
     showChipTotal();

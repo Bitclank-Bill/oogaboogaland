@@ -1,47 +1,70 @@
 // The chip leaderboard the banner's chips button opens in the Ember Den: the ten highest totals once the free chips
-// each player was given are taken off (the Worker's /api/poker-chips), with the visitor's own chips under it. Read each time it opens.
+// each player was given are taken off (the Worker's /api/poker-chips), each beside their Ooga's face, with the visitor's
+// own chips under them. Read each time it opens.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
+  const WAIT_MS = 300, FACE_PX = 96;
   const say = (n) => n.toLocaleString("en-US").replace("-", "−");
+  // An Ooga's face is drawn once a page, on its own canvas.
+  const faces = new Map();
+  const nameOf = (login) => BL.net.characterOf(login)?.handle || login;
   const create = (hud) => {
     const dialog = document.querySelector('[data-poker="chips-board"]');
-    const list = dialog.querySelector("ol"), status = dialog.querySelector('[role="status"]'), own = dialog.querySelector(".poker-chips-own");
-    const cell = (tag, text) => { const n = document.createElement(tag); n.textContent = text; return n; };
+    const list = dialog.querySelector("ol"), status = dialog.querySelector('[role="status"]');
+    const total = dialog.querySelector("output"), note = dialog.querySelector("small");
+    let request = null, frame = 0;
+    const cell = (tag, text, kind = "") => { const n = document.createElement(tag); n.textContent = text; n.className = kind; return n; };
+    // One face a frame, so the list is up at once.
+    const paint = (missing) => {
+      const next = missing.pop();
+      if (!next) { frame = 0; return; }
+      BL.hud.renderFaceIcon(next.canvas, BL.models.caveman(BL.contributors.traitsFor(next.name)), null, FACE_PX);
+      faces.set(next.name, next.canvas);
+      frame = requestAnimationFrame(() => paint(missing));
+    };
     const show = (leaders) => {
-      const me = BL.net.state.me?.login.toLowerCase();
+      cancelAnimationFrame(frame);
+      const me = BL.net.state.me?.login.toLowerCase(), missing = [];
       list.replaceChildren(...leaders.map((p, i) => {
-        const row = document.createElement("li");
+        const row = document.createElement("li"), name = nameOf(p.login), n = p.balance;
         if (p.login.toLowerCase() === me) row.className = "yours";
-        row.append(cell("span", String(i + 1)), cell("b", p.name), cell("strong", say(p.balance)));
-        if (p.balance < 0) row.lastChild.className = "below";
+        let face = faces.get(name);
+        if (!face) { face = document.createElement("canvas"); face.setAttribute("aria-hidden", "true"); missing.unshift({ canvas: face, name }); }
+        row.append(cell("span", String(i + 1)), face, cell("b", p.name), cell("strong", (n > 0 ? "+" : "") + say(n), n > 0 ? "up" : n < 0 ? "down" : ""));
         return row;
       }));
       status.textContent = leaders.length ? "" : "Nobody has played yet.";
+      paint(missing);
     };
-    let request = null;
-    const stop = () => { if (request) request.abort(); request = null; };
+    const fail = (words) => { list.replaceChildren(); status.textContent = words; };
+    const read = async (mine) => {
+      if (!BL.net.state.backend) return fail("The leaderboard isn't available here.");
+      try {
+        const r = await fetch("/api/poker-chips", { signal: mine.signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const { leaders } = await r.json();
+        if (request === mine) show(leaders);
+      } catch { if (request === mine) fail("The leaderboard can't be reached. Try again in a moment."); }
+    };
+    const stop = () => { if (request) request.abort(); request = null; cancelAnimationFrame(frame); frame = 0; };
     const close = () => dialog.close();
     const closed = () => { stop(); document.activeElement?.blur(); };
     const pressed = (e) => { if (e.target.closest("button")) close(); };
     dialog.addEventListener("close", closed); dialog.addEventListener("click", pressed);
     hud.dismissOutside(dialog, close);
     return {
-      async open(words) {
-        own.textContent = words;
-        if (!dialog.open) dialog.showModal();
-        if (!BL.net.state.backend) { list.replaceChildren(); status.textContent = "The leaderboard can't be reached here."; return; }
+      // `words`: a line about the visitor's own chips, "" for none. It opens with its list in it, unless that is slow.
+      async open(chips, words) {
+        if (dialog.open) return;
         stop();
         const mine = request = new AbortController();
+        total.textContent = say(chips); note.textContent = words;
         if (!list.children.length) status.textContent = "Counting chips…";
-        try {
-          const r = await fetch("/api/poker-chips", { signal: mine.signal });
-          if (!r.ok) throw new Error(String(r.status));
-          const { leaders } = await r.json();
-          if (request === mine) show(leaders);
-        } catch { if (request === mine) { list.replaceChildren(); status.textContent = "The leaderboard can't be reached. Try again in a moment."; } }
+        await Promise.race([read(mine), new Promise((done) => setTimeout(done, WAIT_MS))]);
+        if (request === mine && !dialog.open) { dialog.showModal(); dialog.focus(); }
       },
-      dispose() { if (dialog.open) close(); stop(); dialog.removeEventListener("close", closed); dialog.removeEventListener("click", pressed); }
+      dispose() { if (dialog.open) close(); stop(); list.replaceChildren(); dialog.removeEventListener("close", closed); dialog.removeEventListener("click", pressed); }
     };
   };
   BL.pokerChipsBoard = { create };

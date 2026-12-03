@@ -16469,15 +16469,26 @@ dialog.poker-rules .poker-rules-bots { align-items:center; flex-wrap:nowrap; }
 dialog.poker-rules .poker-rules-note { margin:8px 0 0; min-height:1.5em; font-size:13px; line-height:1.4; color:#c9c5bc; }
 dialog.poker-rules .poker-rules-foot { padding-bottom:20px; }
 /* The chip leaderboard (poker-chips-board.js), in the table rules' clothes. */
-dialog.poker-chips > ol { margin:0 20px; padding:0; list-style:none; }
-.poker-chips li { display:grid; grid-template-columns:2ch minmax(0,1fr) auto; align-items:center; gap:12px; padding:9px 8px; border-top:1px solid #ffffff14; }
-.poker-chips li.yours { background:color-mix(in srgb,var(--pick) 14%,transparent); border-radius:6px; }
-.poker-chips li span { text-align:right; color:#c9c5bc; font-size:13px; }
-.poker-chips li b { font-size:14px; font-weight:650; overflow-wrap:anywhere; }
-.poker-chips li strong { font-size:17px; color:var(--pick); font-variant-numeric:tabular-nums; }
-.poker-chips li strong.below { color:#ffb4a6; }
+#poker dialog.poker-chips { width:min(380px,calc(100% - 24px)); outline:none; }
+.poker-chips .poker-rules-head { position:sticky; top:0; z-index:1; justify-content:space-between; flex-wrap:nowrap; }
+.poker-chips .poker-rules-head h3 { font-size:21px; white-space:nowrap; }
+.poker-chips .poker-rules-head span { display:block; margin-top:4px; font-size:12.5px; color:#ffffffc7; }
+#poker dialog.poker-chips .poker-rules-head button { flex:none; width:44px; margin-right:-10px; padding:0; font-size:22px; line-height:1; background:none; border-color:transparent; }
+dialog.poker-chips > ol { margin:8px 12px; padding:0; list-style:none; }
+.poker-chips li { display:grid; grid-template-columns:2ch 34px minmax(0,1fr) auto; align-items:center; gap:10px; min-height:46px; padding:0 10px 0 4px; border-radius:8px; }
+.poker-chips li.yours { background:color-mix(in srgb,var(--pick) 14%,transparent); }
+.poker-chips li span { text-align:right; font-size:12.5px; color:#a9a59c; font-variant-numeric:tabular-nums; }
+.poker-chips canvas { width:34px; height:34px; border-radius:50%; background:#ffffff12; image-rendering:pixelated; }
+.poker-chips li b { font-size:14px; font-weight:600; line-height:1.2; overflow-wrap:anywhere; }
+.poker-chips li strong { font-size:15px; font-weight:650; color:#a9a59c; font-variant-numeric:tabular-nums; }
+.poker-chips li strong.up { color:var(--pick); }
+.poker-chips li strong.down { color:#ffb4a6; }
+dialog.poker-chips > p { margin-block:20px; text-align:center; }
 dialog.poker-chips > p:empty { display:none; }
-dialog.poker-chips > .poker-chips-own { font-weight:650; color:#ece9e2; }
+.poker-chips footer { display:grid; grid-template-columns:1fr auto; gap:3px 12px; padding:13px 22px 15px; border-top:1px solid #ffffff1f; font-size:14px; }
+.poker-chips footer output { font-weight:650; font-variant-numeric:tabular-nums; }
+.poker-chips footer small { grid-column:1 / -1; font-size:12px; color:#c9c5bc; }
+.poker-chips footer small:empty { display:none; }
 /* Cold Storage's frozen coin: the padlock's dialog and the pretend card, frosted ice on the room's own tokens. The hash
    wraps anywhere rather than truncate; the card's words are carved in the signs' alphabet, never a code to scan. */
 #poker .htlc-card { --pk-surface:#1b2f3c; --pk-deep:#0e1c25; --pk-accent:#a9d8ee; --pk-bright:#e4f6ff; --pk-ink:#0e2230; --pk-line:#a9d8ee66;
