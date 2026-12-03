@@ -16528,6 +16528,8 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 #poker dialog.poker-rules { width:min(30rem,calc(100% - 2rem)); }
 #poker dialog:is(.poker-leave, .poker-sheet) { max-height:calc(100dvh - 1.5rem); overflow:auto; padding:0; color:#ece9e2; font-family:var(--ui-font); border-radius:var(--ui-r);
   background:var(--body); border:5px solid var(--rail); box-shadow:0 0 0 1px color-mix(in srgb,var(--pick) 55%,transparent),0 18px 60px #000a; }
+/* (a sheet at a phone's foot keeps its last button clear of the home bar) */
+#poker dialog.poker-sheet { padding-bottom:max(16px,env(safe-area-inset-bottom)); }
 .poker-rules-head { display:flex; align-items:center; gap:14px; padding:14px 20px; background:radial-gradient(ellipse at 50% 0,#ffffff1c,transparent 75%),var(--felt); border-bottom:1px solid color-mix(in srgb,var(--pick) 60%,transparent); }
 #poker[data-poker-era] .poker-rules-head .poker-crest { width:48px; height:48px; background:none; border:0; }
 #poker .poker-rules-head div { display:block; }
