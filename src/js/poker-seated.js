@@ -165,7 +165,7 @@
       li.innerHTML = '<span class="poker-players-pos"></span><span class="poker-players-pfp" aria-hidden="true"><canvas class="poker-players-face" width="96" height="96"></canvas><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16.5" pathLength="100"/></svg><b></b><span class="poker-players-pop" hidden></span></span><span class="poker-players-who"><b></b><small></small></span><span class="poker-players-cards"><span class="poker-seated-card"></span><span class="poker-seated-card"></span></span><span class="poker-players-chips"><b></b><small></small></span>';
       const [pos, pfp, who, cards, chipsBox] = li.children, voice = document.createElement("button");
       voice.type = "button"; voice.className = "roster-voice poker-players-voice"; voice.hidden = true; voice.dataset.railVoice = String(j); voice.append(BL.nativeIcons.voice()); who.append(voice);
-      railRows.push({ li, pos, pfp, face: pfp.firstChild, ring: pfp.querySelector("circle"), num: pfp.querySelector("b"), popped: pfp.lastChild, popping: null, voice, look: "", person: -1, blocked: false, far: false, lv: -1, name: who.children[0], note: who.children[1], slots: [...cards.children], stack: chipsBox.children[0], bet: chipsBox.children[1], key: "", cardKey: "-", faceKey: "-" });
+      railRows.push({ li, pos, pfp, face: pfp.firstChild, ring: pfp.querySelector("circle"), num: pfp.querySelector("b"), popped: pfp.lastChild, popping: null, blind: "", voice, look: "", person: -1, blocked: false, far: false, lv: -1, name: who.children[0], note: who.children[1], slots: [...cards.children], stack: chipsBox.children[0], bet: chipsBox.children[1], key: "", cardKey: "-", faceKey: "-" });
       railList.appendChild(li);
     }
     let railOpen = true;
@@ -267,6 +267,21 @@
     // state and level of whoever's own Ooga sits there (`personAt(j)`: their id in the room, 0 the visitor, -1 nobody in
     // it), hidden out of voice. A press mutes the visitor's own microphone, or anyone else for this visitor alone.
     const V = BL.voice;
+    // A blind's note is one line: "Small blind" where it fits, else "SB". Measured only when such a note, a voice mark
+    // beside one or the rail's size changed.
+    const BLINDS = { "Small blind": "SB", "Big blind": "BB" };
+    let fitDue = false;
+    const fitBlinds = () => {
+      fitDue = false;
+      for (const row of railRows) {
+        if (!row.blind) continue;
+        const n = row.note;
+        n.textContent = row.blind;
+        if (n.scrollWidth > n.clientWidth) n.textContent = BLINDS[row.blind];
+      }
+    };
+    const railSize = typeof ResizeObserver === "function" ? new ResizeObserver(fitBlinds) : null;
+    if (railSize) railSize.observe(railList);
     const voices = () => {
       if (!personAt || el.hidden || !snap) return;
       for (let j = 0; j < railRows.length; j++) {
@@ -275,6 +290,7 @@
         const look = !in_ ? "" : (self ? V.stats.muted : rec.muted) ? "muted" : (self ? V.stats.speaking : !far && V.speaking(id)) ? "speaking" : "on";
         const blocked = !!rec && V.mutedLocally(id);
         if (look === row.look && id === row.person && blocked === row.blocked && far === row.far) continue;
+        fitDue = true;
         row.look = look; row.person = id; row.blocked = blocked; row.far = far;
         const b = row.voice, words = BL.hud.voiceWords(look, self, blocked, rec ? rec.login : "");
         b.hidden = !look; BL.nativeIcons.setVoiceLook(b, look); b.dataset.far = String(far);
@@ -289,7 +305,8 @@
         if (row.lv !== v) { row.lv = v; row.voice.style.setProperty("--lv", String(v)); }
       }
     };
-    const unvoice = personAt ? [V.subscribe(voices), V.subscribeLevels(voiceLevels), BL.net.subscribeRoster(voices)] : [];
+    const voiced = () => { voices(); if (fitDue) fitBlinds(); };
+    const unvoice = personAt ? [V.subscribe(voiced), V.subscribeLevels(voiceLevels), BL.net.subscribeRoster(voiced)] : [];
     // An emote over a seat's face, as Ooga Chat plays a reaction over a portrait (reaction-bar.js `pop`): the newest
     // replaces the one before.
     const pop = (j, emoji) => {
@@ -329,6 +346,7 @@
         if (key !== row.key) {
           row.key = key; row.pos.textContent = pos; row.pos.dataset.kind = pos.length === 1 && pos !== "D" ? "seat" : pos;
           row.name.textContent = name; row.name.title = name; row.note.textContent = note;
+          row.blind = BLINDS[note] ? note : ""; row.note.toggleAttribute("data-blind", !!row.blind); if (row.blind) fitDue = true;
           row.stack.textContent = allIn && !drawing ? "ALL IN" : chips(stack); row.bet.textContent = bet; row.bet.hidden = !bet;
           const li = row.li.classList;
           li.toggle("turn", turnNow); li.toggle("folded", !!p.folded || broke); li.toggle("allin", allIn); li.toggle("winner", winner); li.toggle("yours", j === seat);
@@ -346,6 +364,7 @@
         if (faceKey !== row.faceKey) { row.faceKey = faceKey; row.face.hidden = !f; if (f) f.paint(row.face); }
       }
       voices();
+      if (fitDue) fitBlinds();
       write(railCount, "railCount", seated + " seated");
       write(stageEl, "stage", STREET[s.phase] || s.phase);
       write(potLine, "potLine", s.pot ? "Pot " + chips(s.pot) : "");
@@ -1105,6 +1124,7 @@
     window.addEventListener("blur", spaceLost);
     const dispose = () => {
       if (actionsSize) actionsSize.disconnect();
+      if (railSize) railSize.disconnect();
       for (const off of unvoice) off();
       for (const row of railRows) if (row.popping) { row.popping.cancel(); row.popping = null; }
       show(false);

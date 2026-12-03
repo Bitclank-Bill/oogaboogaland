@@ -12615,7 +12615,7 @@ body[data-raid-mirror] #overlay {
 /* The voice mark to the right of the name, in the middle of the row; the name gives way to it and the note under it wraps. */
 .poker-players-who { grid-template-columns: minmax(0, 1fr) auto; }
 .poker-players-who > :is(b, small) { grid-column: 1; }
-.poker-players-who:has(> .poker-players-voice:not([hidden])) small { white-space: normal; }
+.poker-players-who:has(> .poker-players-voice:not([hidden])) small:not([data-blind]) { white-space: normal; }
 #poker .poker-seated .poker-players-voice { min-width: 0; min-height: 0; grid-area: 1 / 2 / 3 / 3; align-self: center; margin: -4px -4px -4px 0; padding: 4px; border: 0; background: none; border-radius: 6px; color: var(--pk-muted); }
 #poker .poker-seated .poker-players-voice[hidden] { display: none; }
 #poker .poker-seated .poker-players-voice[data-voice="speaking"] { color: #35ff7e; }
