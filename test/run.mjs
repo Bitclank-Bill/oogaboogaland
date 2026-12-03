@@ -46626,6 +46626,17 @@ const pokerChipShuffleChecks = () => {
   // Mid riffle the chip in flight is between its leaning stack and the pile, never under the felt.
   let under = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, L, R, new Float32Array(40)); for (let k = 0; k < 10; k++) if (o[k * 4 + 1] < 0.055 / 2 - 1e-6) under++; }
   record("poker chip shuffle: no chip dips into the felt over a loop", under === 0, "under " + under);
+  // Two chips' cross sections (2R by H), by separating axes: how deep one cuts into the other, in chip thicknesses.
+  const cut = (o, i, j) => {
+    let least = 1;
+    for (const t of [o[i * 4 + 3], o[j * 4 + 3], o[i * 4 + 3] + Math.PI / 2, o[j * 4 + 3] + Math.PI / 2]) {
+      const x = Math.cos(t), y = Math.sin(t), half = k => 0.17 * Math.abs(Math.cos(o[k * 4 + 3]) * x + Math.sin(o[k * 4 + 3]) * y) + 0.0275 * Math.abs(Math.cos(o[k * 4 + 3]) * y - Math.sin(o[k * 4 + 3]) * x);
+      least = Math.min(least, half(i) + half(j) - Math.abs((o[i * 4] - o[j * 4]) * x + (o[i * 4 + 1] - o[j * 4 + 1]) * y));
+    }
+    return least / 0.055;
+  };
+  let deepest = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, L, R, new Float32Array(40)); for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) deepest = Math.max(deepest, cut(o, i, j)); }
+  record("poker chip shuffle: the chips interlace without cutting into each other", deepest < 0.05, "deepest " + deepest.toFixed(3));
   // The room's pool on stand-ins of the scene and the room's models: four others already hold every slot when the
   // visitor starts, and the visitor's own shuffle still draws (one of the others' given up), never more than SLOTS.
   const node = () => ({ position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, children: [], parent: null, visible: true });
