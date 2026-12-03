@@ -615,7 +615,9 @@ const create = (now, env, name = "") => {
         return true;
       }
       if (m.t === "refill") {
-        if (!seated || rules.playing || feltOf(q) >= setup.stack) return false;
+        // On their feet, at the Ember Den's cashier: their total, up to poker-bank.js FREE.
+        if (!seated) { if (q.pending === NONE && !(q.purse >= FREE)) job("top", q); return false; }
+        if (rules.playing || feltOf(q) >= setup.stack) return false;
         // Their own chips beside the felt first, then from their total.
         rules.topUp(q.seatId, 0, setup.stack);
         draw(q, 0);

@@ -825,7 +825,8 @@ Your chips are one total, kept between sessions. The banner shows it beside your
 Ooga, read as you come to a table; chips you hold at another table (another tab or
 device) count there as you last drew them, and the button says so. A seat takes up to the table's
 starting stack from it, and standing puts the seat's chips back. With under 1,000
-in all you can top up to 1,000 for free; with more, nothing is free. Signed in,
+in all you can top up to 1,000 for free; with more, nothing is free. The cashier, a clanker in the cage by the entrance, tops you
+up too: walk up to the window with under 1,000 chips and press Space. Signed in,
 the total is your account's, the same at every table and on every device, and
 only the server counts it (`worker/src/games/poker-bank.js`). Signed out, it is
 kept in this browser (localStorage `ooga-poker-total`) for the practice tables.

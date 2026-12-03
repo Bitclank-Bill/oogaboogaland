@@ -40166,6 +40166,13 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     }
   })()`);
   record("poker seated: Escape or Stand up at the table's set-up stands the visitor up, and a 10,000 stack gives them no more than 1,000 free chips", setUp.out.every(Boolean) && setUp.total === 1000, JSON.stringify(setUp));
+  // Rule: the cashier tops a signed-out visitor up to a buy-in at the window, only there and only when they are under it.
+  const cashier = await b.evaluate(`(() => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, KEY = "ooga-poker-total", was = [P.session.chips, localStorage.getItem(KEY)], p = D.pilot.player.root.position, from = [p.x, p.z];
+    const at = (chips, x) => { P.session.chips = chips; p.x = x; p.z = 31; B.advance(0.2, 1 / 30); P.useCashier(); return [P.session.chips, P.room.cashier.paying ? P.room.cashier.worth : 0]; };
+    try { const out = [at(250, 12), at(250, 20.4)]; B.advance(4, 0.1); out.push(at(1700, 20.4)); return out; }
+    finally { P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]); p.x = from[0]; p.z = from[1]; B.advance(1 / 30, 1 / 30); }
+  })()`);
+  record("poker cashier: at the window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,1000,750,1700,0", JSON.stringify(cashier));
   // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
   const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create({ racks: true, draw: true });
     P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);

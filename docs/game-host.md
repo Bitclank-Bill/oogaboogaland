@@ -237,7 +237,7 @@ the site shows names only to signed-in viewers. No page gets another person's ac
 | `sit { seat, plan }` | takes the seat with no chips (`look`), or draws them at once (`post`, `wait`, an older page) (an NPC's chair is given up when asked for or when none is free); during a hand it is taken at the next hand's start; seated, it takes back a stand asked for in this hand |
 | `stand` | stands at once between hands; during one, its remaining turns are checked or folded at once and it stands at the next hand's start |
 | `plan { plan, chips }` | watching from the chair, draws that many chips and joins, posting the big blind or waiting for it |
-| `refill` | up to the starting stack between hands, from the player's total |
+| `refill` | up to the starting stack between hands, from the player's total; standing (the cashier), their total up to 1,000 if they have no chips at a table |
 | `act { a, n, h, v }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`, chosen at the table's version `v` (the snapshot's `version`); refused unless it is that seat's turn in that hand at that version, so a repeated tap or a late message never plays a later turn. Either way the page gets the state back with `you.ack` set to `v`; `createHosted` holds the buttons (`busy`) until the version moves or that ack comes |
 
 **Presentation** (`worker/src/games/poker-play.js`, #955). `play` is the hand's public timeline: the rules' own

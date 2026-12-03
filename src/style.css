@@ -5574,6 +5574,34 @@ body[data-leave-hud] .presets [data-action="leave"] {
   cursor: pointer;
 }
 
+.chips-hud { overflow: visible; }
+
+/* The exact total, under the button while it is pointed at or focused. */
+.chips-tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 10;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 10px;
+  background: var(--slab-dark);
+  border: 2px solid #4a4038;
+  border-radius: 7px 6px 8px 6px;
+  font-size: 14px;
+  line-height: 1.35;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-50%);
+  transition: opacity 0.12s ease;
+  pointer-events: none;
+}
+
+.chips-hud:is(:hover, .virtual-hover, :focus-visible) .chips-tip {
+  opacity: 1;
+  visibility: visible;
+}
+
 .chips-icon {
   width: 32.5px;
   height: 22.5px;
