@@ -162,10 +162,10 @@
     const railHead = railEl.querySelector(".poker-players-head"), railCount = railHead.querySelector("b"), railList = railEl.querySelector("ol");
     for (let j = 0; j < BL.pokerRules.SEATS; j++) {
       const li = document.createElement("li"); li.className = "poker-players-row"; li.hidden = true;
-      li.innerHTML = '<span class="poker-players-left"><span class="poker-players-pos"></span></span><span class="poker-players-pfp" aria-hidden="true"><canvas class="poker-players-face" width="96" height="96"></canvas><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16.5" pathLength="100"/></svg><b></b><span class="poker-players-pop" hidden></span></span><span class="poker-players-who"><b></b><small></small></span><span class="poker-players-cards"><span class="poker-seated-card"></span><span class="poker-seated-card"></span></span><span class="poker-players-chips"><b></b><small></small></span>';
-      const [left, pfp, who, cards, chipsBox] = li.children, pos = left.firstChild, voice = document.createElement("button");
-      voice.type = "button"; voice.className = "roster-voice poker-players-voice"; voice.hidden = true; voice.dataset.railVoice = String(j); voice.append(BL.nativeIcons.voice()); left.append(voice);
-      railRows.push({ li, pos, pfp, face: pfp.firstChild, ring: pfp.querySelector("circle"), num: pfp.querySelector("b"), popped: pfp.lastChild, popping: null, voice, look: "", person: -1, blocked: false, far: false, lv: -1, name: who.children[0], note: who.children[1], slots: [...cards.children], stack: chipsBox.children[0], bet: chipsBox.children[1], key: "", cardKey: "-", faceKey: "-" });
+      li.innerHTML = '<span class="poker-players-pos"></span><span class="poker-players-pfp" aria-hidden="true"><canvas class="poker-players-face" width="96" height="96"></canvas><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16.5" pathLength="100"/></svg><b></b><span class="poker-players-pop" hidden></span></span><span class="poker-players-who"><span class="poker-players-name"><b></b></span><small></small></span><span class="poker-players-cards"><span class="poker-seated-card"></span><span class="poker-seated-card"></span></span><span class="poker-players-chips"><b></b><small></small></span>';
+      const [pos, pfp, who, cards, chipsBox] = li.children, line = who.firstChild, voice = document.createElement("button");
+      voice.type = "button"; voice.className = "roster-voice poker-players-voice"; voice.hidden = true; voice.dataset.railVoice = String(j); voice.append(BL.nativeIcons.voice()); line.append(voice);
+      railRows.push({ li, pos, pfp, face: pfp.firstChild, ring: pfp.querySelector("circle"), num: pfp.querySelector("b"), popped: pfp.lastChild, popping: null, voice, look: "", person: -1, blocked: false, far: false, lv: -1, name: line.firstChild, note: who.children[1], slots: [...cards.children], stack: chipsBox.children[0], bet: chipsBox.children[1], key: "", cardKey: "-", faceKey: "-" });
       railList.appendChild(li);
     }
     let railOpen = true;
@@ -263,7 +263,7 @@
       drawBits = bits; drawWinner = winner;
       if (snap) rail(snap, own);
     };
-    // The voice mark beside a seat's face, under its place, as Online Oogas' rows and Ooga Chat's tiles show it (native-icons.js `voice`): the
+    // The voice mark to the right of a seat's name, as Online Oogas' rows and Ooga Chat's tiles show it (native-icons.js `voice`): the
     // state and level of whoever's own Ooga sits there (`personAt(j)`: their id in the room, 0 the visitor, -1 nobody in
     // it), hidden out of voice. A press mutes the visitor's own microphone, or anyone else for this visitor alone.
     const V = BL.voice;
