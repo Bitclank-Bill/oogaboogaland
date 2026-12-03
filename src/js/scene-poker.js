@@ -1086,7 +1086,7 @@
     const lean = smooth(peekK), x = BL.math.clamp(-seatPitch, -0.5, 0.9), y = BL.math.clamp(-seatYaw, -1, 1);
     p.rotation.x = x + (SEAT_BOW - x) * lean; p.rotation.y = y * (1 - lean);
   };
-  const PEEK_AHEAD = 0.2, PEEK_EYE = 0.52, PEEK_AIM = 0.13, PEEK_AT = 0.07;
+  const PEEK_AHEAD = 0.2, PEEK_EYE = 0.52, PEEK_AIM = 0.19, PEEK_AT = 0.07;
   const reachPair = (cave, i, j, e, atTable = false, side = REACH_SIDE) => {
     const T = BL.pokerModels.TABLES[i], z = BL.pokerModels.ZONES.seats[j].cards, r = cave.root, h = cave.traits.height;
     const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), k = r.scale.y || 1;
