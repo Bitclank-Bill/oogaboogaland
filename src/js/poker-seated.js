@@ -759,7 +759,9 @@
         // (waiting, the least raise as the rules will reckon it, on the table's step: a bet to meet off it, from an odd
         // all in, would otherwise queue a raise the rules refuse when the turn comes)
         hi = mine ? l.max : me.roundBet + me.stack; lo = mine ? Math.min(l.min, l.max) : Math.min(Math.ceil((s.currentBet ? 2 * s.currentBet : s.blinds ? s.blinds[1] : BL.pokerRules.BIG) / step) * step, hi);
-        write(foldB, "fold", (waiting && !owed ? "Check/Fold" : "Fold") + " (F)");
+        // (a break allowed after the slash, so a chosen Check/Fold wraps to two lines with its dot instead of putting the dot
+        // on a line of its own)
+        write(foldB, "fold", (waiting && !owed ? "Check/\u200bFold" : "Fold") + " (F)");
         write(callB, "callB", (owed ? "Call " + chips(Math.min(owed, me.stack)) : "Check") + " (C)");
         raiseB.disabled = mine ? !l.canRaise : hi <= s.currentBet;
         slider.disabled = amount.disabled = raiseB.disabled; for (const b of sizeBs) b.disabled = raiseB.disabled;
