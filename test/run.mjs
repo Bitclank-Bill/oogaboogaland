@@ -55463,8 +55463,15 @@ const pokerChipChecks = (BL) => {
       const a = list[i], b = list[k];
       // Touching columns (2 * CHIP_R apart, as ZONES.styles stands them) meet at a line; float32 places keep 1e-5 m.
       if (Math.hypot(a.x - b.x, a.z - b.z) >= 2 * P.CHIP_R - 1e-5) continue;
-      const lo = Math.max(a.y - a.tilt, b.y - b.tilt), hi = Math.min(a.y + C.CHIP_H + a.tilt, b.y + C.CHIP_H + b.tilt);
-      if (hi > lo - 0.0004) bad.push("overlap " + a.bucket + "/" + b.bucket);
+      // Over every point both cover, one lies over the other: chips lean on each other, so heights are taken point by point.
+      let over = 0, through = false;
+      for (let t = 0; t < 120 && !through; t++) {
+        const f = Math.sqrt((t % 5 + 1) / 5) * P.CHIP_R * 0.995, u = a.x + f * Math.cos(t * 0.2618), v = a.z + f * Math.sin(t * 0.2618);
+        if (Math.hypot(u - b.x, v - b.z) > P.CHIP_R * 0.995) continue;
+        const d = a.y + a.gx * (u - a.x) + a.gz * (v - a.z) - b.y - b.gx * (u - b.x) - b.gz * (v - b.z), side = Math.sign(d);
+        through = Math.abs(d) < C.CHIP_H + 0.0004 || over !== 0 && side !== over; over = side;
+      }
+      if (through) bad.push("overlap " + a.bucket + "/" + b.bucket);
     }
     return { bad, list };
   };
