@@ -62,7 +62,8 @@
     };
     // Reserve one voice for the clock and another for all-in/win, so neither can be swallowed by a busy pot.
     // A new clock stage stops the preceding tick/knock. No queue: a late card should remain silent.
-    const play = (key, alert = false, pan = 0) => {
+    // `delay` (s) starts it that much later on the audio clock and `level` scales its loudness (a check's two raps).
+    const play = (key, alert = false, pan = 0, delay = 0, level = 1) => {
       const takes = VARIANTS[key], clip = takes ? takes[(next[key] = ((next[key] ?? -1) + 1) % takes.length)] : key;
       if (disposed || ctx.state !== "running" || !buffers[clip]) return false;
       // An automatic check can open the next street with the same player on turn, in the very frame the bank
@@ -77,11 +78,11 @@
         if (voice.source) continue;
         const source = ctx.createBufferSource();
         source.buffer = buffers[clip]; source.loop = ambience;
-        voice.gain.gain.setValueAtTime(LEVEL[key], ctx.currentTime);
+        voice.gain.gain.setValueAtTime(LEVEL[key] * level, ctx.currentTime);
         voice.pan.pan.setValueAtTime(pan, ctx.currentTime);
         source.connect(voice.gain); voice.source = source; voice.key = key;
         source.onended = () => { if (voice.source === source) { voice.source = null; voice.key = ""; } source.disconnect(); };
-        source.start();
+        source.start(ctx.currentTime + delay);
         return true;
       }
       return false;
@@ -96,5 +97,7 @@
       for (const key of Object.keys(buffers)) delete buffers[key];
     } };
   };
-  BL.pokerFoley = { create };
+  // Where the check recording's knock lands (s from its start), so a rap can be played to meet the hand on the felt.
+  const KNOCK_AT = 0.05;
+  BL.pokerFoley = { create, KNOCK_AT };
 })();

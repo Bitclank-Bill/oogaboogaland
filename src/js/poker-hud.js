@@ -42,6 +42,11 @@
   const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
   // Auto refill (the Options pane): out of chips once a hand ends, the seat refills by itself. This browser's choice.
   const REFILL_KEY = "ooga-poker-auto-refill";
+  // Table sounds (the Options pane), this browser's choice: on, they start with the next press or key, the gesture a
+  // browser wants before it plays sound.
+  const SOUND_KEY = "ooga-poker-table-sound";
+  // A practice table's Auto deal (the Options pane), this browser's choice; the scene reads it as the visitor sits.
+  const AUTO_KEY = "ooga-poker-auto-deal";
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
   // Only public, revealed winners contribute highlights. Pick one deterministic
   // best five per winner; the board shows their union for split and side pots.
@@ -298,6 +303,8 @@
         if (audio.currentTime < riffleUntil) return;
         riffleUntil = audio.currentTime + .75;
       }
+      // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
+      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, 0, raps[0] - BL.pokerFoley.KNOCK_AT); foley?.play(kind, false, 0, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8); return; }
       foley?.play(kind);
     };
     // Raw public transitions arrive before the dealer's staged result. The final call/check must still sound
@@ -470,27 +477,32 @@
         if (file.size > 12 * 1024 * 1024) { noticeText("This record is too large."); return; }
         file.text().then(text => action("verify-file", JSON.parse(text))).catch(() => noticeText("That file is not a valid hand record."));
       } else if (e.target === amount) setAmount(amount.value);
-      else if (e.target === auto) action("auto", auto.checked);
+      else if (e.target === auto) { try { localStorage.setItem(AUTO_KEY, auto.checked ? "1" : "0"); } catch {} action("auto", auto.checked); }
       else if (e.target === autoRefill) { try { localStorage.setItem(REFILL_KEY, autoRefill.checked ? "1" : "0"); } catch {} }
-      else if (e.target === sound) {
-        const epoch = ++soundEpoch;
-        if (!sound.checked) { foley?.stop(); return; }
-        try {
-          const Audio = window.AudioContext || window.webkitAudioContext;
-          if (!Audio) throw new Error("Sound is unavailable in this browser");
-          if (!audio) {
-            audio = new Audio();
-            foley = BL.pokerFoley.create(audio, soundChannel.node(audio));
-          }
-          Promise.all([audio.resume(), foley.prepare()]).then(() => {
-            // (a chip landing to say the table's sounds are on; the action reaching the visitor plays none)
-            if (!disposed && epoch === soundEpoch && sound.checked) cue("chip");
-          }).catch(() => {
-            if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
-          });
-        } catch (error) { sound.checked = false; noticeText(error.message); }
-      }
+      else if (e.target === sound) { try { localStorage.setItem(SOUND_KEY, sound.checked ? "1" : "0"); } catch {} startSound(true); }
     };
+    // Opens the table's sound (inside a gesture), or stops it when unchecked; `confirm` plays a chip to say it is on.
+    const startSound = confirm => {
+      const epoch = ++soundEpoch;
+      if (!sound.checked) { foley?.stop(); return; }
+      try {
+        const Audio = window.AudioContext || window.webkitAudioContext;
+        if (!Audio) throw new Error("Sound is unavailable in this browser");
+        if (!audio) {
+          audio = new Audio();
+          foley = BL.pokerFoley.create(audio, soundChannel.node(audio));
+        }
+        Promise.all([audio.resume(), foley.prepare()]).then(() => {
+          // (a chip landing to say the table's sounds are on; the action reaching the visitor plays none)
+          if (confirm && !disposed && epoch === soundEpoch && sound.checked) cue("chip");
+        }).catch(() => {
+          if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
+        });
+      } catch (error) { sound.checked = false; noticeText(error.message); }
+    };
+    // Saved on, the sound starts with the first press or key of the visit (a browser plays nothing before one).
+    const wake = () => { removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); if (!disposed && sound.checked && !audio) startSound(false); };
+    try { if (localStorage.getItem(SOUND_KEY) === "1") { sound.checked = true; if (navigator.userActivation?.hasBeenActive) startSound(false); else { addEventListener("pointerdown", wake, true); addEventListener("keydown", wake, true); } } } catch {}
     el.addEventListener("click", onClick); el.addEventListener("input", onInput); el.addEventListener("change", onChange);
     const setFocused = value => {
       // Returning to the floor gives Space back to the walker.
@@ -779,7 +791,7 @@
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");
-      disposed = true; soundEpoch++; sound.checked = false; setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; }
+      disposed = true; soundEpoch++; sound.checked = false; removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };
   // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with
@@ -859,5 +871,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE };
+  BL.pokerHud = { create, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
 })();

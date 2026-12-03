@@ -24,6 +24,9 @@
   const PLAN_KEY = "ooga-poker-seat-plan";
   const seatPlan = () => { try { return localStorage.getItem(PLAN_KEY) === "wait" ? "wait" : "post"; } catch { return "post"; } };
   const rememberPlan = plan => { try { localStorage.setItem(PLAN_KEY, plan); } catch { /* the choice still holds this visit */ } };
+  // A practice table's auto deal, as this device last set it in the Options pane (poker-hud.js `AUTO_KEY`), or null
+  // where it never has (the table's own then stands).
+  const autoDealSaved = () => { try { const v = localStorage.getItem(BL.pokerHud.AUTO_KEY); return v === "1" ? true : v === "0" ? false : null; } catch { return null; } };
   let HERO = "local-player", connecting = false, unsubscribeAccount = null, remotes = null, footsteps = null;
   let visit = 0, pendingLive = null, quickWait = -1;
   // The visitor's Ooga sits in a chair: the crew's resident hook holds it there (no fall, no walk pose) while the rest move.
@@ -1383,6 +1386,8 @@
     pilot.controls.reset(); pilot.setActive(false); seated = true; heroChair = index >= 0 ? selected * 9 + index : -1;
     document.body.dataset.pokerSeated = "true";
     seatView = BL.pokerSeated.savedView(); if (seatView !== "2d") lastThree = seatView;
+    // (a practice table the visitor sits at deals by itself as this device last chose)
+    if (!session.live) { const auto = autoDealSaved(); if (auto !== null) session.autoDeal[selected] = auto; }
   };
   // The dealer buttons on their way to a new seat (`btnSlide`, seven floats a table: from x, z, yaw, to x, z, yaw, and
   // how far along, 1 at rest), BUTTON_SLIDE s round the table's middle, easing in and out. Allocates nothing.
