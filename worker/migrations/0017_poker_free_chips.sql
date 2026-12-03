@@ -1,3 +1,4 @@
--- The free chips each player has been given since their first 1,000 (worker/src/games/poker-bank.js): the cashier's
--- top-ups and a table's. Below 0 while some of that first 1,000 is still to be taken. Everyone starts again at 0 here.
+-- The free chips each player has been given (worker/src/games/poker-bank.js), their first 1,000 among them: the
+-- leaderboard is what they have less these. Whoever has played already keeps their chips and starts level, at 0.
 ALTER TABLE poker_chips ADD COLUMN free INTEGER NOT NULL DEFAULT 0;
+UPDATE poker_chips SET free = chips + COALESCE((SELECT SUM(json_extract(j.value, '$.chips')) FROM json_each(poker_chips.play) j), 0);

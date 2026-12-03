@@ -1,5 +1,5 @@
-// The chip leaderboard the banner's chips button opens in the Ember Den: the ten highest totals once each player's free
-// top-ups are taken off (the Worker's /api/poker-chips), with the visitor's own chips under it. Read each time it opens.
+// The chip leaderboard the banner's chips button opens in the Ember Den: the ten highest totals once the free chips
+// each player was given are taken off (the Worker's /api/poker-chips), with the visitor's own chips under it. Read each time it opens.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -11,10 +11,9 @@
     const show = (leaders) => {
       const me = BL.net.state.me?.login.toLowerCase();
       list.replaceChildren(...leaders.map((p, i) => {
-        const row = document.createElement("li"), who = document.createElement("div");
+        const row = document.createElement("li");
         if (p.login.toLowerCase() === me) row.className = "yours";
-        who.append(cell("b", p.name), cell("small", p.free ? `${say(p.free)} in free top-ups` : "No top-ups"));
-        row.append(cell("span", String(i + 1)), who, cell("strong", say(p.balance)));
+        row.append(cell("span", String(i + 1)), cell("b", p.name), cell("strong", say(p.balance)));
         if (p.balance < 0) row.lastChild.className = "below";
         return row;
       }));

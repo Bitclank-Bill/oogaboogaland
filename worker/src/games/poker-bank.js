@@ -9,7 +9,7 @@
 // change can be asked for again safely (a table that restarts asks again): a draw already made answers what it gave, and
 // a sitting already paid back is paid nothing more.
 //
-// `free` counts the free chips given since a player's first FREE, for the leaderboard (poker-chips.js), so it starts below 0.
+// `free` counts every free chip a player is given, for the leaderboard (poker-chips.js).
 import "../../../src/js/poker-rules.js";
 
 /** The total a player is topped up to for free. */
@@ -54,7 +54,7 @@ export const apply = (w, op) => {
   return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
 };
 
-const blank = () => ({ chips: 0, play: {}, free: -FREE });
+const blank = () => ({ chips: 0, play: {}, free: 0 });
 /** Runs a table's change on the player's row; null for an account that is gone. Throws when the database does not answer. */
 export const run = async (db, op) => {
   for (let i = 0; i < TRIES; i++) {
