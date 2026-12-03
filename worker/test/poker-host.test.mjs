@@ -3,7 +3,7 @@
 // follows keeps no timer, and each account's chips outlive a reload, a restart and nothing past the account's deletion.
 // Also the Worker's side: a signed-out page watches, the lobby's summaries are cached, and DELETE /api/me reaches every
 // table.
-import { test } from "node:test";
+import { test as run } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -17,6 +17,14 @@ import { PLAY, CARD_MS, LAND_MS } from "../src/games/poker-play.js";
 import "../../src/js/game-wire.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
+// Every test plays the same deal, with the same NPC judgement, every run: each draw comes from a generator seeded as the
+// test starts, whatever ran before it. A test that needs a hand to go a certain way scripts it (`fixedDraws`).
+const test = (name, body) => run(name, async () => {
+  const random = Math.random;
+  Math.random = globalThis.BL.math.mulberry32(1);
+  globalThis.crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = Math.random() * 0x100000000; return a; };
+  try { await body(); } finally { Math.random = random; delete globalThis.crypto.getRandomValues; }
+});
 // The first person to sit at a table chooses its rules before anything is dealt: this keeps them as they stand, which
 // deals the first hand at once.
 const keepRules = (s) => ({ t: "setup", blinds: s.blinds, act: s.act, bots: s.bots, stack: s.stack });
@@ -130,13 +138,6 @@ const fixedDraws = (body) => async () => {
   const undo = callingNpcs();
   try { await body(); } finally { undo(); }
 };
-// The NPCs' own judgement on a deal that is the same every run: every draw comes from one seeded generator.
-const seededDraws = (seed, body) => async () => {
-  const random = Math.random;
-  Math.random = globalThis.BL.math.mulberry32(seed);
-  globalThis.crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = Math.random() * 0x100000000; return a; };
-  try { await body(); } finally { Math.random = random; delete globalThis.crypto.getRandomValues; }
-};
 
 test("each table is its own instance at venues the practice list names, and signed-out pages may only watch", async () => {
   assert.equal(TABLE_COUNT, CARRY.npcSeats.length, "the count comes from the practice tables' list");
@@ -234,7 +235,7 @@ test("the deal follows poker-rules.js: two rounds from the dealer's left, then a
   }
 });
 
-test("a whole hand with NPCs: they act on their own think times inside the clock, the hand settles, the next comes after the gap", seededDraws(1, async () => {
+test("a whole hand with NPCs: they act on their own think times inside the clock, the hand settles, the next comes after the gap", async () => {
   const h = harness();
   const a = (await h.player(1)).ws, w = (await h.watcher()).ws;
   await h.send(a, { t: "sit", seat: 4 });
@@ -267,7 +268,7 @@ test("a whole hand with NPCs: they act on their own think times inside the clock
   const sent = w.sent.filter((m) => m.t === "state"), shown = sent.find((m) => m.s.game.hand === 1 && m.s.game.phase === "showdown");
   assert.equal(shown.s.nextHandAt - shown.now, HAND_GAP_MS);
   assert.ok(sent.find((m) => m.s.game.hand === 2).now >= shown.s.nextHandAt);
-}));
+});
 
 test("a seated player's clock runs out into their time bank, then checks or folds for them", async () => {
   const h = harness();
@@ -583,7 +584,7 @@ test("a repeated or late act is refused once the table has moved on, even when i
   }
 });
 
-test("a host recreated mid-flop resumes the same hand: the same cards, pot and clocks, and no decision replayed or lost", async () => {
+test("a host recreated mid-flop resumes the same hand: the same cards, pot and clocks, and no decision replayed or lost", fixedDraws(async () => {
   const stored = new Map();
   const h = harness({ stored });
   const a = (await h.player(1)).ws;
@@ -615,7 +616,7 @@ test("a host recreated mid-flop resumes the same hand: the same cards, pot and c
   const end = playUntil(again, b, (s) => s.game.hand === flop.game.hand && s.game.phase === "showdown");
   assert.ok(end, "the same hand reached its showdown");
   assert.equal(totalChips(end.game), chips, "no chip made or lost across the restart");
-});
+}));
 
 test("a hand's settlement is written whole with the table's record, and a failed write leaves the hand to be settled again", fixedDraws(async () => {
   const stored = new Map(), puts = [], failing = { put: false };
@@ -1192,7 +1193,7 @@ test("a hosted table racks what does not fit: an account's kept chips are seated
   assert.ok(t.playing, "and a hand is dealt");
 });
 
-test("a table the page does not follow shows its bets and pot from the summary", async () => {
+test("a table the page does not follow shows its bets and pot from the summary", fixedDraws(async () => {
   const h = harness();
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
@@ -1202,7 +1203,7 @@ test("a table the page does not follow shows its bets and pot from the summary",
   const seats = (await h.host.summary(TABLE)).seats;
   const bets = seats.reduce((n, x) => n + (x ? x.totalBet : 0), 0);
   assert.equal(bets, mid.game.pot, "the summary's bets add up to the pot");
-});
+}));
 
 test("a newcomer at a hosted table that is dealing waits for the big blind when they ask to, and can change their mind", fixedDraws(async () => {
   const h = harness();
