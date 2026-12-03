@@ -17,6 +17,12 @@ import { PLAY, CARD_MS, LAND_MS } from "../src/games/poker-play.js";
 import "../../src/js/game-wire.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
+// The first person to sit at a table chooses its rules before anything is dealt: this keeps them as they stand, which
+// deals the first hand at once.
+const keepRules = (s) => ({ t: "setup", blinds: s.blinds, act: s.act, bots: s.bots, stack: s.stack });
+// The first host keeps the rules as they stand, so the table deals (it waits for its host's choice however long that takes).
+const choose = async (h, sockets) => { for (const ws of sockets) { const s = last(ws); if (s && s.you && s.you.host && s.setup.awaiting) await h.send(ws, keepRules(s.setup)); } };
+const chooseG = (g, people, now) => { for (const p of people) { const s = g.stateFor(p); if (s.you && s.you.host && s.setup.awaiting) g.message(p, keepRules(s.setup), now); } };
 const KINDS = new Map([[poker.id, poker], [ghostHunt.id, ghostHunt]]);
 const TABLE = "poker:table-1:v1";
 
@@ -141,6 +147,7 @@ test("deal privacy: before a showdown no page holds another seat's hole card, an
     const a = (await h.player(1)).ws, b = (await h.player(2)).ws, w = (await h.watcher()).ws, c = (await h.player(3)).ws;
     await h.send(a, { t: "sit", seat: 2 });
     await h.send(b, { t: "sit", seat: 7 });
+    await choose(h, [a, b]);
     h.run(20 * 60000, autoplay(h, [a, b]));
     const sockets = [[a, "u1"], [b, "u2"], [w, null], [c, null]];
     let checked = 0, showdowns = 0, revealed = 0;
@@ -179,8 +186,7 @@ test("the deal follows poker-rules.js: two rounds from the dealer's left, then a
     // Table 1's NPCs sit at 0 and 5 (poker-carry.js), so the dealer is seat 0 and the deal goes 2, 5, 7, 0, twice.
     assert.deepEqual(rules.snapshot(null).seats.map((s, i) => s ? i : -1).filter((i) => i >= 0), [0, 2, 5, 7]);
     queue = Array.from({ length: 51 }, (_, k) => 51 - k);
-    now += FIRST_DEAL_MS;
-    g.step(now);
+    g.message(p1, keepRules(g.stateFor(p1).setup), now);
     const hole = (id) => rules.snapshot(id).seats.find((s) => s && s.id === id).cards;
     assert.equal(rules.snapshot(null).dealer, 0);
     assert.deepEqual(hole("u1"), [0, 4]);
@@ -210,6 +216,7 @@ test("a whole hand with NPCs: they act on their own think times inside the clock
   await h.send(a, { t: "sit", seat: 4 });
   const start = last(w).game, chips = totalChips(start);
   assert.equal(start.phase, "waiting");
+  await choose(h, [a]);
   const moves = [];
   let seen = "";
   h.run(10 * 60000, () => {
@@ -242,6 +249,7 @@ test("a seated player's clock runs out into their time bank, then checks or fold
   const h = harness();
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 4 });
+  await choose(h, [a]);
   let turnAt = 0;
   h.run(10 * 60000, () => { const s = last(a); if (!turnAt && s.game.turn === 4 && s.clock) turnAt = s.clock.startAt; });
   assert.ok(turnAt > 0, "the player's turn came");
@@ -252,29 +260,20 @@ test("a seated player's clock runs out into their time bank, then checks or fold
   assert.ok(last(a).you.bank < BANK_MS, "and spent the bank");
 });
 
-test("a table nobody follows keeps no timer and no alarm; it picks up where it stood when someone comes back", async () => {
+test("a table nobody sits at deals nothing, and with nobody following it keeps no timer and no alarm", async () => {
   const h = harness();
   await h.ready();
   assert.ok((await h.host.summary(TABLE)).seats.some(Boolean), "a lobby read wakes it");
   assert.equal(h.timers.length, 0, "and starts nothing");
   const w = await h.watcher();
-  assert.equal(h.timers.length, 1, "someone watching: the table plays");
-  h.run(30000);
-  const playing = last(w.ws).game;
-  assert.ok(playing.hand >= 1);
+  h.run(5 * 60000);
+  assert.equal(last(w.ws).game.hand, 0, "its NPCs alone deal nothing here: each page plays them for itself");
+  assert.equal(last(w.ws).game.phase, "waiting");
   h.host.webSocketClose(w.ws, 1000, "", true);
   h.run(5000);
   assert.equal(h.timers.length, 0, "nobody left: no timer, so the object sleeps");
   assert.equal(h.alarm.at, null, "and no alarm");
   assert.equal(h.stored.has("game"), false, "and no game record");
-  const frozen = h.host.game.state().game;
-  h.clock.now += 60 * 60000;
-  const back = await h.watcher();
-  const resumed = last(back.ws);
-  assert.equal(resumed.game.hand, frozen.hand, "the same hand");
-  assert.equal(resumed.game.version, frozen.version, "where it stood");
-  if (resumed.clock) assert.ok(resumed.clock.actionAt > h.clock.now, "its clock carried on from where it stood, not run out");
-  assert.equal(h.timers.length, 1);
 });
 
 test("an account's chips are kept: a reload keeps the seat, a restart keeps the stack, and deleting the account drops both", async () => {
@@ -284,6 +283,7 @@ test("an account's chips are kept: a reload keeps the seat, a restart keeps the 
   await h.send(a, { t: "sit", seat: 3 });
   await h.settle();
   assert.deepEqual(stored.get("account:1"), { stack: RULES.BUY_IN, at: h.clock.now }, "kept as the player sits, stamped for the sweep");
+  await choose(h, [a]);
   h.run(5 * 60000, autoplay(h, [a]));
   // A reload: the newer socket replaces the older, and the seat stays.
   a = (await h.player(1)).ws;
@@ -380,6 +380,7 @@ test("a sit takes back a stand asked for mid-hand, and the time bank is drawn on
   const h = harness();
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
+  await h.send(a, keepRules(last(a).setup));
   h.run(FIRST_DEAL_MS + 10);
   await h.send(a, { t: "stand" });
   assert.equal(last(a).you.standing, true);
@@ -392,6 +393,7 @@ test("a sit takes back a stand asked for mid-hand, and the time bank is drawn on
   let now = 1.7e12;
   g.join(p, now);
   g.message(p, { t: "sit", seat: 3 }, now);
+  g.message(p, keepRules(g.stateFor(p).setup), now);
   for (let guard = 0; guard < 400 && !(g.stateFor(p).game.turn === 3 && g.stateFor(p).clock); guard++) { now += 250; g.step(now); }
   const clock = g.stateFor(p).clock;
   assert.equal(clock.seat, 3);
@@ -408,6 +410,7 @@ test("a player who asks to stand mid-hand has their turns checked or folded, sta
   const h = harness({ stored });
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
+  await h.send(a, keepRules(last(a).setup));
   h.run(FIRST_DEAL_MS + 10);
   assert.ok(last(a).game.phase !== "waiting", "a hand is under way");
   await h.send(a, { t: "stand" });
@@ -491,6 +494,7 @@ test("the lobby reads every table's public summary once, then serves it from the
   const g = poker.create(1.7e12, {}, TABLE);
   g.join({ id: 1, login: "p1", display: "One" }, 1.7e12);
   g.message({ id: 1 }, { t: "sit" }, 1.7e12);
+  g.message({ id: 1 }, keepRules(g.stateFor({ id: 1 }).setup), 1.7e12);
   g.step(1.7e12 + FIRST_DEAL_MS);
   const summary = g.summary(1.7e12);
   assert.ok(summary.hand === 1 && summary.seats.every((s) => !s || !("cards" in s)));
@@ -533,6 +537,7 @@ test("a repeated or late act is refused once the table has moved on, even when i
     let now = 1.7e12;
     g.join(p, now);
     g.message(p, { t: "sit", seat: 3 }, now);
+    chooseG(g, [p], now);
     const until = (test) => { for (let guard = 0; guard < 2000 && !test(g.stateFor(p)); guard++) { now += 250; g.step(now); } return g.stateFor(p); };
     const first = until(myTurn);
     const tap = { t: "act", a: first.game.legal.check ? "check" : "call", h: first.game.hand, v: first.game.version };
@@ -559,6 +564,7 @@ test("a host recreated mid-flop resumes the same hand: the same cards, pot and c
   const h = harness({ stored });
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
+  await choose(h, [a]);
   const flop = playUntil(h, a, (s) => s.game.phase === "flop" && myTurn(s));
   assert.ok(flop && flop.game.pot > 0, "the player's turn on the flop, chips in the pot");
   await h.settle();
@@ -592,6 +598,7 @@ test("a hand's settlement is written whole with the table's record, and a failed
   const h = harness({ stored, puts, failing });
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
+  await choose(h, [a]);
   await h.settle();
   const before = stored.get("account:1").stack;
   const river = playUntil(h, a, (s) => s.game.hand === 1 && s.game.phase === "river" && myTurn(s));
@@ -622,6 +629,7 @@ test("everyone gone mid-hand: the clocks keep their absolute deadlines, an alarm
   const h = harness();
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
+  await choose(h, [a]);
   const mine = playUntil(h, a, myTurn);
   assert.ok(mine);
   // Gone for ten seconds, inside the action clock: back, the deadlines are where they were.
@@ -645,6 +653,7 @@ test("watchers and the lobby see seat labels, never a signed-in player's name or
   const a = (await h.player(1)).ws, b = (await h.player(2)).ws, w = (await h.watcher()).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await h.send(b, { t: "sit", seat: 6 });
+  await choose(h, [a, b]);
   playUntil(h, a, (s) => s.game.phase === "showdown", 3 * 60000);
   const leaks = (text) => /Name[12]|\bu[12]\b|"p[12]"/.test(text);
   for (const msg of w.sent) assert.ok(!leaks(JSON.stringify(msg)), `a watcher heard no name or id: ${JSON.stringify(msg).slice(0, 120)}`);
@@ -668,6 +677,7 @@ const atTurn = (phase) => {
   t.state = () => t.g.stateFor(t.p);
   t.g.join(t.p, t.now);
   t.g.message(t.p, { t: "sit", seat: 3 }, t.now);
+  chooseG(t.g, [t.p], t.now);
   for (let guard = 0; guard < 4000; guard++) {
     const s = t.state();
     if (myTurn(s)) {
@@ -772,6 +782,7 @@ test("a decision's clock opens once its deal or street is on the felt, at the pa
   let now = 1.7e12, seen = 0, streets = new Set();
   g.join(p, now);
   g.message(p, { t: "sit", seat: 3 }, now);
+  chooseG(g, [p], now);
   for (let guard = 0; guard < 4000 && seen < 12; guard++) {
     const version = g.debug.rules.version, opened = g.debug.turn.startAt;
     now += 250;
@@ -794,6 +805,7 @@ test("a page that joins, reconnects or comes back to a restarted table mid-deal 
   const a = (await h.player(1)).ws, b = (await h.player(2)).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await h.send(b, { t: "sit", seat: 6 });
+  await choose(h, [a, b]);
   let dealt = null;
   h.run(60000, () => { const s = last(a); if (s.game.hand === 1) { dealt = s; return true; } });
   h.clock.now += 700;
@@ -851,6 +863,7 @@ test("a durable write storage refuses is surfaced: the object resets, the alarm 
     const stored = new Map(), puts = [], failing = { put: false }, h = harness({ stored, puts, failing });
     const a = (await h.player(1)).ws;
     await h.send(a, { t: "sit", seat: 3 });
+    await choose(h, [a]);
     assert.ok(playUntil(h, a, myTurn));
     await h.settle();
     assert.equal(h.aborts.length, 0);
@@ -919,6 +932,110 @@ test("an account's kept chips are seated whole: computer opponents cash out to m
   assert.equal(t.snapshot(null).seats[1].stack, MAX / 4, "no player's chips moved");
 });
 
+test("a table of NPCs alone deals nothing; the first person sits and hosts at once, and the first hand deals level on the rules they choose", () => {
+  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const p1 = { id: 1, login: "p1", display: "One" };
+  let now = 1.7e12;
+  g.join(p1, now);
+  now += FIRST_DEAL_MS + HAND_GAP_MS; g.step(now);
+  assert.equal(rules.playing, false, "the NPCs alone are played by each page, never here");
+  const bots = rules.snapshot(null).seats.map((s, k) => s && s.bot ? k : -1).filter((k) => k >= 0);
+  const free = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((k) => !rules.snapshot(null).seats[k]);
+  assert.equal(g.message(p1, { t: "sit", seat: free }, now), true);
+  assert.equal(g.stateFor(p1).you.seat, free, "the person sits at once");
+  assert.equal(g.stateFor(p1).you.host, true);
+  assert.equal(g.stateFor(p1).setup.awaiting, true);
+  for (const k of bots) assert.equal(rules.snapshot(null).seats[k].stack, RULES.BUY_IN, "every NPC refunded to its buy-in");
+  now += HAND_GAP_MS * 2; g.step(now);
+  assert.equal(rules.playing, false, "nothing is dealt while the host chooses");
+  assert.equal(g.message(p1, { t: "setup", blinds: 1, act: 30, bots: 4, stack: 2500 }, now), true);
+  assert.equal(rules.playing, true, "the first hand deals at once on the rules chosen");
+  const seats = rules.snapshot(null).seats.filter(Boolean);
+  assert.equal(seats.filter((s) => s.bot).length, 4);
+  for (const s of seats) assert.equal(s.stack + s.totalBet, 2500, `${s.name} starts with the stack chosen`);
+  assert.equal(g.stateFor(p1).setup.awaiting, false);
+});
+
+test("the first hand deals level even when one seat is topped up after a big stack is racked: every cut comes before every top-up", () => {
+  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
+  let now = 1.7e12;
+  g.join(p1, now); g.join(p2, now); now += FIRST_DEAL_MS; g.step(now);
+  const open = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
+  g.message(p1, { t: "sit", seat: open()[open().length - 1] }, now);
+  g.message(p2, { t: "sit", seat: open()[0] }, now);
+  // The host brought a big stack to the felt (an account's kept chips); everyone else sits on the buy-in.
+  const d = rules.dump(), host = g.stateFor(p1).you.seat;
+  assert.ok(g.stateFor(p2).you.seat >= 0 && host >= 0, "both people sit during the wait");
+  d.seats[host].stack = 17000; rules.load(d);
+  assert.equal(g.message(p1, { t: "setup", blinds: 0, act: 15, bots: 2, stack: 2500 }, now), true);
+  assert.equal(rules.playing, true);
+  for (const s of rules.snapshot(null).seats.filter(Boolean)) assert.equal(s.stack + s.totalBet, 2500, `${s.name} starts with the stack chosen`);
+});
+
+test("a first host's table deals only once they choose; others sit meanwhile, and a host gone AWAY_MS hands the choice on", () => {
+  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
+  let now = 1.7e12;
+  g.join(p1, now); g.join(p2, now); now += FIRST_DEAL_MS; g.step(now);
+  const open = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
+  const first = open()[0];
+  g.message(p1, { t: "sit", seat: first }, now);
+  g.message(p2, { t: "sit", seat: open()[0] }, now);
+  assert.equal(g.stateFor(p2).you.host, false);
+  assert.equal(g.stateFor(p2).setup.awaiting, true);
+  assert.equal(g.stateFor(p2).setup.hostSeat, first, "the others see whose rules the table waits on");
+  now += 10 * 60000; g.step(now);
+  assert.equal(rules.playing, false, "never dealt on the rules as they stand");
+  g.leave(p1, now);
+  now += AWAY_MS - 1; g.step(now);
+  assert.equal(g.stateFor(p2).you.host, false);
+  now += 1; g.step(now);
+  assert.equal(rules.snapshot(null).seats[first], null, "the host gone stands, their chair left empty");
+  assert.equal(g.stateFor(p2).you.host, true, "the person seated longest chooses now");
+  assert.equal(g.stateFor(p2).setup.awaiting, true);
+  assert.equal(rules.playing, false);
+  assert.equal(g.message(p2, keepRules(g.stateFor(p2).setup), now), true);
+  assert.equal(rules.playing, true, "dealt as the new host chooses");
+});
+
+test("a seat asked for mid-hand is given once the only person seated stands, and its taker hosts and chooses before any deal", () => {
+  for (const when of ["between hands", "mid-hand"]) {
+    const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+    const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
+    let now = 1.7e12;
+    g.join(a, now); g.join(b, now);
+    const free = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
+    g.message(a, { t: "sit", seat: free()[0] }, now);
+    chooseG(g, [a], now);
+    assert.equal(rules.playing, true, `${when}: A's game is dealt`);
+    g.message(b, { t: "sit", seat: free()[0] }, now);
+    assert.equal(g.stateFor(b).you.pending, true, `${when}: B's seat waits for the hand's end`);
+    if (when === "mid-hand") { g.message(a, { t: "stand" }, now); assert.equal(g.stateFor(a).you.standing, true); }
+    // A plays the hand out (checking or calling; standing, the clock does it for them).
+    for (let guard = 0; guard < 400 && rules.playing; guard++) {
+      const s = g.stateFor(a).game;
+      if (s.legal && when === "between hands") g.message(a, { t: "act", a: s.legal.check ? "check" : "call", h: s.hand, v: s.version }, now);
+      now += 500; g.step(now);
+    }
+    if (when === "between hands") {
+      assert.equal(rules.playing, false, "the hand is over");
+      g.message(a, { t: "stand" }, now);
+      assert.equal(g.stateFor(a).you.seat, -1, "A stands at once between hands");
+    }
+    now += HAND_GAP_MS + FIRST_DEAL_MS; g.step(now);
+    const s = g.stateFor(b);
+    assert.ok(s.you.seat >= 0, `${when}: B is seated`);
+    assert.equal(s.you.host, true, `${when}: and hosts`);
+    assert.equal(s.setup.awaiting, true, `${when}: and the table waits for B's rules`);
+    assert.equal(rules.playing, false, `${when}: nothing dealt meanwhile`);
+    now += 10 * 60000; g.step(now);
+    assert.equal(rules.playing, false, `${when}: however long B takes`);
+    assert.equal(g.message(b, keepRules(s.setup), now), true);
+    assert.equal(rules.playing, true, `${when}: B's rules deal`);
+  }
+});
+
 test("the first person to sit hosts the table and sets its rules; alone with no NPCs the dealer waits; a style shows at once", () => {
   const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
@@ -928,7 +1045,7 @@ test("the first person to sit hosts the table and sets its rules; alone with no 
   assert.ok(before > 0, "a table nobody sits at keeps the practice tables' NPCs");
   g.message(p1, { t: "sit", seat: 2, style: 2 }, now);
   assert.equal(g.stateFor(p1).you.host, true, "the first to sit hosts");
-  assert.deepEqual(g.stateFor(p1).setup, { blinds: 0, act: 15, bots: before, stack: 1000, hosted: true });
+  assert.deepEqual(g.stateFor(p1).setup, { blinds: 0, act: 15, bots: before, stack: 1000, hosted: true, awaiting: true, hostSeat: 2 }, "the dealer waits for the first host's rules");
   assert.equal(g.stateFor(p1).game.seats[2].style, 2, "the style chosen as they sit shows on their seat");
   // Only the host sets the rules; theirs apply between hands: blinds, clock and no NPCs at all.
   g.message(p2, { t: "sit", seat: 7 }, now);
@@ -937,6 +1054,9 @@ test("the first person to sit hosts the table and sets its rules; alone with no 
   assert.equal(g.message(p1, { t: "setup", blinds: 3, act: 30, bots: 0, stack: 10000 }, now), true);
   assert.equal(npcs(), 0);
   assert.deepEqual(rules.snapshot(null).blinds, [50, 100]);
+  assert.equal(rules.playing, true, "the first hand deals at once: two people heads up");
+  assert.equal(rules.snapshot(null).pot, 150, "at the host's blinds");
+  assert.equal(g.stateFor(p1).clock.actionAt - g.stateFor(p1).clock.startAt, 30000, "on the host's clock");
   // A style change bumps no version, so no move in flight is voided.
   const v = rules.version;
   assert.equal(g.message(p2, { t: "style", style: 1 }, now), true);
@@ -945,12 +1065,10 @@ test("the first person to sit hosts the table and sets its rules; alone with no 
   // Someone with no chips kept here sits with the host's starting stack.
   const p3 = { id: 3, login: "p3", display: "Three" };
   g.join(p3, now); g.message(p3, { t: "sit", seat: 4 }, now);
-  assert.equal(rules.snapshot(null).seats[4].stack, 10000, "a newcomer sits with the starting stack, 100 big blinds, all on the felt");
+  for (let guard = 0; guard < 400 && !rules.snapshot(null).seats[4]; guard++) { now += 1000; g.step(now); }
+  const newcomer = rules.snapshot(null).seats[4];
+  assert.equal(newcomer.stack + newcomer.totalBet, 10000, "a newcomer sits with the starting stack, 100 big blinds, all on the felt");
   g.message(p3, { t: "stand" }, now);
-  now += FIRST_DEAL_MS; g.step(now);
-  assert.equal(rules.playing, true, "two people play heads up");
-  assert.equal(rules.snapshot(null).pot, 150, "at the host's blinds");
-  assert.equal(g.stateFor(p1).clock.actionAt - g.stateFor(p1).clock.startAt, 30000, "on the host's clock");
   // The host stands: the person seated longest hosts. Alone, with no NPCs, the dealer waits for another player.
   g.message(p1, { t: "stand" }, now);
   for (let guard = 0; guard < 400 && rules.playing; guard++) { now += 1000; g.step(now); }
@@ -959,7 +1077,7 @@ test("the first person to sit hosts the table and sets its rules; alone with no 
   assert.equal(rules.playing, false, "nobody to play: no hand is dealt");
   // The last person stands: the table goes back to its defaults and its NPCs.
   g.message(p2, { t: "stand" }, now);
-  assert.deepEqual(g.stateFor(p2).setup, { blinds: 0, act: 15, bots: -1, stack: 1000, hosted: false });
+  assert.deepEqual(g.stateFor(p2).setup, { blinds: 0, act: 15, bots: -1, stack: 1000, hosted: false, awaiting: false, hostSeat: -1 });
   assert.deepEqual(rules.snapshot(null).blinds, [5, 10]);
   assert.ok(npcs() > 0);
 });
@@ -1064,6 +1182,7 @@ test("a table the page does not follow shows its bets and pot from the summary",
   const h = harness();
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
+  await choose(h, [a]);
   const mid = playUntil(h, a, (s) => s.game.phase === "flop" && myTurn(s));
   assert.ok(mid, "a hand under way");
   const seats = (await h.host.summary(TABLE)).seats;
@@ -1075,9 +1194,11 @@ test("a newcomer at a hosted table that is dealing waits for the big blind when 
   const h = harness();
   const a = (await h.player(1)).ws, b = (await h.player(2)).ws;
   await h.send(a, { t: "sit", seat: 3 });
+  await choose(h, [a]);
   const playing = playUntil(h, a, (s) => s.game.hand >= 1 && s.game.phase !== "waiting");
   assert.ok(playing, "a hand under way");
   await h.send(b, { t: "sit", seat: 1, plan: "wait" });
+  await choose(h, [b]);
   assert.ok(playUntil(h, a, (s) => s.game.hand > playing.game.hand), "the next hand comes");
   const g = last(b).game, seat = g.seats[1];
   assert.ok(seat, "seated at the next hand");
@@ -1125,6 +1246,7 @@ test("a post or wait sent during a hand leaves the turn and its clock alone, and
   const h = harness();
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
+  await choose(h, [a]);
   const turn = playUntil(h, a, (s) => myTurn(s));
   assert.ok(turn, "the player's turn");
   for (const plan of ["wait", "post", "wait"]) await h.send(a, { t: "plan", plan });
