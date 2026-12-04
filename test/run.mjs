@@ -39617,11 +39617,20 @@ const pokerClaimStep = { name: "poker live claim", why: "rule: an NPC at a live 
         row: [...document.querySelectorAll(".poker-players-row")].some(x => x.textContent.includes("\u2192 portlandhodl")), told: document.body.textContent.includes("It's yours when Bot"), playing: t.snapshot().seats[j].bot && t.snapshot().seats[j].inHand };
       // Stood up again before the NPC is done: it is back in its chair.
       P.action("walk"); B.advance(0.2, 1 / 30); const let_go = { npc: !!actor(), stood: !document.body.hasAttribute("data-poker-seated"), told: sent.at(-1).t };
-      return { word, npc, theirs, ask, j, mine, let_go };
+      // The same from the seat's card in the table view, and a seat kept by Quick seat: both let go with the table.
+      pending = false; claimed = ""; state(); sent.length = 0;
+      const root = document.querySelector("#poker"); P.select(i); B.advance(0.1, 1 / 30);
+      root.querySelector('[data-seat="' + j + '"]').click(); const choose = root.querySelector("[data-choose-seat]"), label = choose?.textContent; choose?.click();
+      pending = true; claimed = "portlandhodl"; state(); B.advance(0.3, 1 / 30);
+      const card = { label, sat: P.seated.heroChair === i * 9 + j && document.body.hasAttribute("data-poker-seated"), npc: !!actor(), sit: sent.find(m => m.t === "sit")?.seat === j };
+      P.action("walk"); B.advance(0.2, 1 / 30); card.told = sent.at(-1).t; card.back = !!actor();
+      pending = false; claimed = ""; state(); P.action("quick"); pending = true; state(); sent.length = 0; P.action("walk"); card.quick = sent.map(m => m.t).join();
+      return { word, npc, theirs, ask, j, mine, let_go, card };
     } finally { N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker live claim: an NPC playing its hand offers its chair to claim, the claimer watches from it with the NPC playing on, the others are told whose it is next, and standing up puts the NPC back in sight",
-    r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand", JSON.stringify(r));
+    r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
+    r.card.label === "Claim this seat" && r.card.sat && !r.card.npc && r.card.sit && r.card.told === "stand" && r.card.back && r.card.quick === "stand", JSON.stringify(r));
 } };
 // A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.
 const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a live table tops up between hands, by the button or by itself, never during a hand, and is told when they unlock 10,000", run: async b => {

@@ -2375,7 +2375,11 @@
         syncTable(selected); cashOut(table); seatTable = -1; pendingStand = false;
         placeInAisle(); setView(false); refresh(true); return;
       }
-      if (name === "walk") { quickWait = -1; if (seatTable >= 0 || claim >= 0) placeInAisle(); setView(false); return; }
+      if (name === "walk") {
+        // (a seat the server is keeping for them, asked for by Quick seat, is let go with the table)
+        if (seatTable < 0 && claim < 0 && session.live?.connected && session.live.asked) { unclaim = true; session.live.action("depart"); }
+        quickWait = -1; if (seatTable >= 0 || claim >= 0) placeInAisle(); setView(false); return;
+      }
       // A pre-action, ticked again to clear it, kept with the bet it was ticked against.
       if (name === "pre") {
         // A raise chosen ahead carries its amount (the third argument); the same raise chosen again at another amount
@@ -2429,6 +2433,8 @@
         }
         if (name === "exit") { leaveFloor(); return; }
         if (name === "verify" || name === "export" || name === "verify-file") { session.live.action(name === "verify-file" ? "verify" : name, name === "verify-file" ? value : null); return; }
+        // An NPC's seat from its card: sat down in and claimed as at its chair.
+        if (name === "seat" && BL.pokerLive.hosted() && seatTable < 0 && snapshots[selected].seats[value]?.bot) { claimSeat(selected * 9 + value); return; }
         const nickname = document.querySelector('[data-poker="nickname"]').value.trim() || "Ooga";
         // A seat asked for afresh is meant: an earlier claim let go no longer stands it up.
         if (name === "seat" || name === "join" || name === "quick") unclaim = false;
