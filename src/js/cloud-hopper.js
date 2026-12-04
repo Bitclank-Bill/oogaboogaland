@@ -1686,10 +1686,10 @@
         }
         if (!hookToward(hookCloud.x + hookBite.x, hookCloud.top - hookBite.y, hookCloud.z + hookBite.z, HOOK_FLY * dt)) return;
         hookAt = BIT; hookPull = 0; audio.hookHit();
-        // A hook that bites ends the flip's climb: the swing is the rider's own, as a landing is.
-        climbing = false;
         // Let go before it bit: it lets go at once.
         if (!hookDown) { letGo(); return; }
+        // A hook that bites and holds ends the flip's climb: the swing is the rider's own, as a landing is.
+        climbing = false;
         actor.jumps = 1;
       }
       hookTip.x = hookCloud.x + hookBite.x; hookTip.y = hookCloud.top - hookBite.y; hookTip.z = hookCloud.z + hookBite.z;
