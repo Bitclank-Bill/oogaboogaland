@@ -2,7 +2,7 @@
 // before sending it. A recovered buy or cash uses the same sitting id and draw number.
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/blackjack-rules.js";
-import { BIG, IDLE_MS, run, trim } from "./poker-bank.js";
+import { BIG, IDLE_MS, LINE, run } from "./poker-bank.js";
 
 const R = globalThis.BL.blackjackRules;
 const venues = Array.from({ length: R.TABLES }, (_, i) => `blackjack-${i + 1}`);
@@ -41,7 +41,7 @@ const create = (now, env, name) => {
   };
   // What a seat holds between rounds: told as each ends, and every IDLE_MS with none, until the player has unlocked BIG.
   const tell = (q, at) => {
-    q.kept = game.state.seats[q.seat].stack; q.ends = trim([...q.ends, [at, q.kept]], 1000); q.tell = q.big ? 0 : at + IDLE_MS; keep(q);
+    q.kept = game.state.seats[q.seat].stack; q.ends = [...q.ends, [at, q.kept]].slice(-LINE); q.tell = q.big ? 0 : at + IDLE_MS; keep(q);
     queued.push({ t: "hold", venue, id: q.id, sid: q.sid, op: q.done, hold: q.kept, ends: q.ends });
   };
   const cash = q => {
