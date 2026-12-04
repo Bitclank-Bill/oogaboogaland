@@ -1848,6 +1848,17 @@ test("a player at two tables unlocks 10,000 by what they had in all at once, how
   assert.equal(play(9500, [["A", 1400, false], ["B", 1400], ["A", 1300, false]]), 1, "a smaller stack later, but more in all");
 });
 
+test("a seat sitting idle at another table never holds up the unlock, nor loses it, however much is played meanwhile", () => {
+  const bank = memoryBank(new Map([[1, { chips: 9500, play: {}, free: 0, unlocked: 0 }]])), w = bank.wallets.get(1);
+  let now = 1.7e12;
+  const op = (venue, more) => bank.run({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more }, now);
+  for (const venue of ["blackjack", "poker"]) op(venue, { t: "buy", want: 1000 });
+  now += 1000; op("poker", { t: "hold", hold: 1600, ends: [[now, 1600]] });
+  assert.equal(w.unlocked, 0, "the other seat may still have a round to tell of");
+  for (let i = 0; i < 400 && !w.unlocked; i++) { now += 20000; op("poker", { t: "hold", hold: 100, ends: [[now, 100 + i]] }); }
+  assert.deepEqual([w.unlocked, now - 1.7e12 <= 360000], [1, true], "10,100 as that hand ended");
+});
+
 test("whatever order three tables' changes are heard in, the unlock is exactly whether the player ever had 10,000 in all", () => {
   let unlocked = 0;
   for (let seed = 1; seed <= 3000; seed++) {

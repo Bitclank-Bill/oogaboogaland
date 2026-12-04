@@ -70,7 +70,7 @@ const create = (now, env, name) => {
     for (const q of people.values()) {
       if (q.seat < 0 || q.job) continue;
       if (settled) {
-        q.kept = game.state.seats[q.seat].stack; q.ends = [...q.ends, [at, q.kept]].slice(-200); keep(q);
+        q.kept = game.state.seats[q.seat].stack; q.ends = [...q.ends, [at, q.kept]].slice(-1000); keep(q);
         queued.push({ t: "hold", venue, id: q.id, sid: q.sid, op: q.done, hold: q.kept, ends: q.ends });
       }
       if (q.leaving) {
