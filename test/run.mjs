@@ -56120,7 +56120,7 @@ const pokerChipChecks = (BL) => {
   // chips that overlap from above apart in height.
   const zones = P.ZONES;
   const zoneFor = (ch, potN) => {
-    if (ch.bucket < SEATS) return ch.sorted ? zones.seats[ch.bucket].stack : zones.seats[ch.bucket].sort;
+    if (ch.bucket < SEATS) return zones.seats[ch.bucket].stack;
     if (ch.bucket < C.POT) return zones.seats[ch.bucket - SEATS].bet;
     const k = ch.bucket - C.POT, n = Math.max(1, potN), w = zones.pot.hw * 2 / n;
     return { x: zones.pot.x - zones.pot.hw + (Math.min(k, n - 1) + 0.5) * w, z: zones.pot.z, yaw: 0, hw: w / 2, hd: zones.pot.hd };
@@ -56131,7 +56131,11 @@ const pokerChipChecks = (BL) => {
       const ch = tb.chip(c); if (!ch) continue;
       list.push(ch);
       const q = zoneFor(ch, tb.potN), co = Math.cos(q.yaw), si = Math.sin(q.yaw), dx = ch.x - q.x, dz = ch.z - q.z, r = P.CHIP_R;
-      if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
+      // Winnings lie on the open felt before their seat, over nobody's zone.
+      if (ch.bucket < SEATS && !ch.sorted) {
+        const s = zones.seats[ch.bucket].sort, over = t => { const a = Math.cos(t.yaw), b = Math.sin(t.yaw), ex = ch.x - t.x, ez = ch.z - t.z; return Math.hypot(Math.max(0, Math.abs(ex * a - ez * b) - t.hw), Math.max(0, Math.abs(ex * b + ez * a) - t.hd)) < r; };
+        if (Math.hypot(ch.x - s.x, ch.z - s.z) > 0.4 || [zones.board, zones.pot, zones.deck, zones.burn, ...zones.seats.flatMap(t => [t.cards, t.stack, t.bet, t.button, t.allIn[1], t.plaque])].some(over)) bad.push("winnings " + ch.bucket);
+      } else if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
       for (let a = 0; a < 16; a++) { const x = ch.x + r * Math.cos(a * Math.PI / 8), z = ch.z + r * Math.sin(a * Math.PI / 8); if ((x / (P.FELT_A - zones.edge)) ** 2 + (z / (P.FELT_B - zones.edge)) ** 2 > 1 + 1e-9) { bad.push("felt " + ch.bucket); break; } }
       if (ch.y - ch.tilt < P.FELT_Y) bad.push("under " + ch.bucket);
     }
