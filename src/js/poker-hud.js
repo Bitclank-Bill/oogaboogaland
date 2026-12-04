@@ -628,7 +628,7 @@
           if (npc) node.b.dataset.npc = String(npc); else delete node.b.dataset.npc;
         }
         // A practice seat can be taken mid-hand (it waits out the hand); a live one between hands.
-        node.available = npc ? npc === 1 && !blocked : (!p || p.bot) && !viewer && (idle || !live) && !paused && !blocked;
+        node.available = npc ? npc === 1 && !blocked : (!p || p.bot) && !viewer && (idle || !live || !!p) && !paused && !blocked;
         node.b.disabled = !p && !node.available;
         node.b.setAttribute("aria-label", phone.matches || p?.bot ? `Seat ${i+1} · ${p?.name || "Open"} · Details` : npc ? `Ask ${p ? p.name : "the guest at seat " + (i + 1)} to move${npc === 2 ? ", after this hand" : ""}` : p ? `${p.name}, ${chips(p.stack)} chips${i === s.turn ? ", acting now" : ""}${p.lastAction ? ", " + p.lastAction : ""}` : `Take seat ${i + 1}`);
         cards(node.cards, p?.inHand ? p.folded ? [null, null] : p.cards : [], false, fresh);

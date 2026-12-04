@@ -104,7 +104,7 @@
         const plan = value && (value.plan === "wait" || value.plan === "look") ? value.plan : "post";
         const style = value && Number.isInteger(value.style) ? { style: value.style } : null;
         // (`h`, the hand the chair was seen in: one dealt since does not keep its NPC in it)
-        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style, h: hand() });
+        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style, h: value && Number.isInteger(value.h) ? value.h : hand() });
         else if (name === "join" || name === "quick") send({ t: "sit", plan, ...style });
         // The visitor's chip stacking style, shown on their seat at once; and their table's rules, when they host it.
         else if (name === "chips") send({ t: "style", style: value });

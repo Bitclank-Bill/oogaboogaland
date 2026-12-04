@@ -140,7 +140,7 @@ const within = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
 const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "style", "since", "out", "outAt", "look",
-  "sid", "op", "done", "want", "due", "purse", "away", "rest", "login"];
+  "sid", "op", "done", "want", "due", "purse", "away", "rest"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -542,6 +542,7 @@ const create = (now, env, name = "") => {
         sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0 });
       q.connected = true; q.awayAt = 0; q.tops = q.topped = 0;
       owes(p.id, kept);
+      // (kept while their page is here, never in the table's record)
       q.login = p.login;
       // (their total, for the page to show as they walk the floor)
       if (seatOf(q) < 0) { job("read", q); return false; }

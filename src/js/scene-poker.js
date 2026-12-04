@@ -2128,6 +2128,8 @@
     if (!session.live && !pendingLive) return !!session.rules && !!session.rules[i] && session.rules[i].awaiting;
     const l = session.live || pendingLive; return !!l && l.table === i && !!l.setup && !!l.setup.awaiting;
   };
+  // (`claimHand`: the hand the chair was seen in, however long the link takes to come up; -1 at a table this page plays itself)
+  let claimHand = -1;
   const claimSeat = k => {
     const i = (k / 9) | 0, live = session.live || pendingLive;
     if (carry.npc) putDown(); else dropRequest();
@@ -2135,6 +2137,7 @@
     if (session.live && session.live.connection === "failed") connectLive(true).catch(error => panel?.notice(error.message));
     else if (live && live.table !== i) live.action("watch", i);
     selected = i; claim = k; claimSent = false; claimAt = performance.now() / 1000;
+    claimHand = localTable(i) ? -1 : snapshots[i].hand;
     if (snapshots[i].seats[k % 9]?.bot) getUp(i, k % 9);
     BL.net.poseNow();
     sit(k % 9); setView(true); refreshSeated();
@@ -2155,7 +2158,7 @@
     if (there && !there.bot && there.id !== HERO) { placeInAisle(); setView(false); hud.toast("Someone took that seat first."); return; }
     const nickname = document.querySelector('[data-poker="nickname"]').value.trim() || "Ooga";
     if (claimSent) return;
-    try { live.action("seat", { name: nickname, seat: claim % 9, style: panel.chipStyle, plan: joinPlan(live) }); claimSent = true; claimAt = performance.now() / 1000; }
+    try { live.action("seat", { name: nickname, seat: claim % 9, style: panel.chipStyle, plan: joinPlan(live), h: claimHand }); claimSent = true; claimAt = performance.now() / 1000; }
     catch (e) { panel.notice(e.message); }
   };
   // While walking the floor, the live link follows the table the visitor is nearest (within WARM_REACH of its edge), so

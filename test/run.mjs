@@ -39514,7 +39514,8 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
     window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
     BL.net.setPokerVoice = (table, near = null) => { voices.push([table, near]); return was.voice(table, near); };
     BL.voice.overhearTable = (on, watched = false) => { heard.push(on + "," + watched); };
-    G.open = (kind, venue, h) => { if (kind !== "poker") return was.open(kind, venue, h); at = Number(venue.slice(6)) - 1; hooks = h; return { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} }; };
+    G.open = (kind, venue, h) => { if (kind !== "poker") return was.open(kind, venue, h); at = Number(venue.slice(6)) - 1; hooks = h; return link = { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} }; };
+    let link = null, later = 0;
     N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
     try {
       B.go("poker"); const t0 = performance.now();
@@ -39522,7 +39523,7 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i], voice = () => voices.at(-1).join(), p = cave.root.position;
       t.join("u8", "Bea", false, 0); t.join("bot-a", "Bot", true, 1); t.join("bot-b", "Bot", true, 2); t.join("bot-c", "Bot", true, 3); t.start();
       // The NPC to act is playing its hand: j is its chair.
-      const j = t.snapshot().turn, state = () => { const game = t.snapshot(null); game.seats[0].id = "seat-0"; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
+      const j = t.snapshot().turn, state = () => { const game = t.snapshot(null); game.hand += later; game.seats[0].id = "seat-0"; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
       // Far from every table, then walking up to this one, never pressing Watch.
       p.x = 0; p.z = M.EXIT_Z - 3; B.advance(0.1, 1 / 30); const far = voice();
       const c = M.SEATS[j], d = cave.bodyRadius + 0.45;
@@ -39536,10 +39537,17 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       const seated = () => document.body.hasAttribute("data-poker-seated");
       // The button had only just changed from Pick up: that press was not for this, and does nothing.
       const early = seated() || sent.some(m => m.t === "sit"), listens = heard.at(-1);
+      // The 2D table view offers that chair too, mid-hand.
+      P.select(i); B.advance(1 / 30, 1 / 30); document.querySelectorAll("#poker .poker-seat")[j].querySelector("button").click();
+      const choose = document.querySelector("[data-choose-seat]"), flat = choose ? choose.textContent : "";
+      document.querySelector('[data-poker="close-sheet"]').click(); P.action("walk"); B.advance(1 / 30, 1 / 30); stand();
+      // Pressed with the link down, and the next hand dealt before it is up: the server still hears the hand it was seen in.
+      const seenHand = t.snapshot().hand; link.state = "connecting";
       { const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30); }
       // In the same frame: the visitor is in the chair, and the NPC is out of it, on its feet in the room.
       const sat = seated() && P.seated.heroChair === i * 9 + j, up = !!actor && !P.room.tables[i].actors[j] && !!actor.root.parent && actor.root.parent !== P.room.tables[i].root;
-      const ask = sent.find(m => m.t === "sit");
+      const held = !sent.some(m => m.t === "sit"); later = 1; link.state = "live"; state(); B.advance(1 / 30, 1 / 30);
+      const ask = sent.find(m => m.t === "sit"), sawHand = held && !!ask && ask.h === seenHand;
       pending = true; state(); B.advance(1 / 30, 1 / 30);
       // Half a minute with nothing said by the table, as one slow turn takes.
       const now = performance.now; performance.now = () => now.call(performance) + 30000;
@@ -39554,11 +39562,11 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       told(false); bea(); await new Promise(r => setTimeout(r, 1700)); const joining = bea();
       told(true); const leaving = bea();
       told(false, true); const dropped = bea();
-      return { early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
+      return { flat, sawHand, early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
     } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker join live table: walking up to a live table is enough to hear its players; an NPC playing its hand can be picked up, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
-    !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Pick up\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
+    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Pick up\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
       && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
 } };
 scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });

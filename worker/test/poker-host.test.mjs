@@ -1450,6 +1450,7 @@ test("a table says at once when a seated player's page goes or comes back, to si
   assert.deepEqual(seen(b), ["p7", ""]);
   assert.equal(g.leave(a, 1000), true);
   assert.deepEqual(seen(b), ["p7", "gone"]);
+  assert.ok(!/"p7"/.test(JSON.stringify(g.save())), "the table's record keeps no login");
   assert.deepEqual(seen(null), [undefined, ""], "a signed-out watcher hears neither");
   assert.equal(g.join(a, 1000), true);
   assert.deepEqual(seen(b), ["p7", ""]);
