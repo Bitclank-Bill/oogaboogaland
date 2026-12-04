@@ -47061,13 +47061,13 @@ const voiceHearingChecks = async () => {
 // is not heard, the master following a spectator's level along the hallway at bounded cost (no decode or fetch from a
 // level), a hushed catch-up frame, and a track that finishes decoding after `dispose` starting nothing.
 const ghostAudioChecks = async () => {
-  const ctxs=[],pending=[],loads=[];
+  const ctxs=[],pending=[],loads=[],cutoffs=[];
   const param=()=>{const p={value:0,calls:0};for(const m of ["setValueAtTime","exponentialRampToValueAtTime","linearRampToValueAtTime","setTargetAtTime","cancelScheduledValues"])p[m]=v=>{p.calls++;if(m!=="cancelScheduledValues"&&m!=="exponentialRampToValueAtTime"&&m!=="linearRampToValueAtTime")p.value=v;};return p;};
   const node=(extra)=>Object.assign({connect(){},disconnect(){},start(){},stop(){}},extra);
-  class Ctx {constructor(){ctxs.push(this);this.currentTime=0;this.state="running";this.sampleRate=800;this.destination=node({});this.gains=[];this.decodes=0;this.sources=0;}
+  class Ctx {constructor(){ctxs.push(this);this.currentTime=0;this.state="running";this.sampleRate=24000;this.destination=node({});this.gains=[];this.decodes=0;this.sources=0;}
     createGain(){const g=node({gain:param()});this.gains.push(g);return g;}
     createOscillator(){return node({frequency:param(),detune:param(),type:"sine"});}
-    createBiquadFilter(){return node({frequency:param(),Q:param(),type:"lowpass"});}
+    createBiquadFilter(){const frequency=param(),set=frequency.setValueAtTime;frequency.setValueAtTime=v=>{cutoffs.push(v);set(v);};return node({frequency,Q:param(),type:"lowpass"});}
     createBuffer(c,n){return {getChannelData:()=>new Float32Array(n)};}
     createBufferSource(){this.sources++;return node({buffer:null,loop:false,onended:null});}
     decodeAudioData(){this.decodes++;return new Promise(r=>pending.push(()=>r({})));}
@@ -47089,17 +47089,18 @@ const ghostAudioChecks = async () => {
   A.level(Math.SQRT1_2);out.mid=+master.gain.value.toFixed(4);
   A.hush(true);const p0=A.played;A.play("hurt");A.hush(false);out.hushed=A.played-p0;A.play("hurt");out.after=A.played-p0;
   soundFn(true);out.muted=master.gain.value;soundFn(false);out.unmuted=+master.gain.value.toFixed(4);
+  A.play("health");out.cutoff=Math.max(...cutoffs);
   // Music asked for, its track still decoding when the hunt is disposed.
   A.music(true);const sources=ctx.sources;A.dispose();
   for(const resolve of pending.splice(0))resolve();
   await new Promise(r=>setTimeout(r,0));
   A.play("shot");
   out.disposed={playing:A.playing,sources:ctx.sources-sources,contexts:ctxs.length,state:ctx.state,sound:soundFn===null};
-  record("ghost hunt audio (#422): a page that hears nothing of the hunt opens no context and schedules no cue; heard, the master follows the spectator's level, rescheduled at most once a 0.02 step over a 1,000-frame walk with no decode or fetch, equal power at the midpoint, through mute and back; a hushed catch-up frame plays nothing; a track decoded after dispose starts nothing and opens no context",
+  record("ghost hunt audio (#422): a page that hears nothing of the hunt opens no context and schedules no cue; heard, the master follows the spectator's level, rescheduled at most once a 0.02 step over a 1,000-frame walk with no decode or fetch, equal power at the midpoint, through mute and back; a hushed catch-up frame plays nothing; a track decoded after dispose starts nothing and opens no context; on a 24 kHz context no filter is set past the 12 kHz it can play (#855)",
     out.silent.played===0&&out.silent.contexts===0&&out.heard.played===1&&out.heard.contexts===1&&out.heard.master===0.35
       &&out.walk.reschedules>0&&out.walk.reschedules<=52&&out.walk.decodes===0&&out.walk.loads===0&&out.walk.end===0
       &&Math.abs(out.mid-0.35*Math.SQRT1_2)<1e-4&&out.hushed===0&&out.after===1&&out.muted===0&&out.unmuted===out.mid
-      &&!out.disposed.playing&&out.disposed.sources===0&&out.disposed.contexts===1&&out.disposed.state==="closed"&&out.disposed.sound,JSON.stringify(out));
+      &&!out.disposed.playing&&out.disposed.sources===0&&out.disposed.contexts===1&&out.disposed.state==="closed"&&out.disposed.sound&&out.cutoff===12000,JSON.stringify(out));
 };
 // The Ember Den's table emotes (poker-emotes.js) in a bare context, beside the room's reaction policy over emoji-data.js:
 // the ten in the menu's order, each an emoji the room accepts; and the six gestures on a stand-in seated caveman whose
