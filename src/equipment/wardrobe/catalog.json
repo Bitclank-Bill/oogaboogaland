@@ -1295,6 +1295,15 @@
       "version": "8ac8422313b6b28259d28e09eae4eb729ab79aa20360c7fbe078892f285ad817"
     },
     {
+      "id": "weapon-df9e3abc5e118fbc",
+      "slot": "weapon",
+      "label": "Gold key",
+      "creators": [
+        "hodldee"
+      ],
+      "version": "df9e3abc5e118fbc295e9e08b673c694dc9170cb069d8f63fd31aa5e360ff75f"
+    },
+    {
       "id": "weapon-f33a585f802acf2a",
       "slot": "weapon",
       "label": "Gold SVRN sword",
@@ -1311,15 +1320,6 @@
         "MrHodlX"
       ],
       "version": "c613e3d3ce156d6c3b069c8260819b3d19e061494eb0db797b7d33b039a7a3ee"
-    },
-    {
-      "id": "weapon-df9e3abc5e118fbc",
-      "slot": "weapon",
-      "label": "HodlDee's weapon",
-      "creators": [
-        "hodldee"
-      ],
-      "version": "df9e3abc5e118fbc295e9e08b673c694dc9170cb069d8f63fd31aa5e360ff75f"
     },
     {
       "id": "weapon-838746bd59babb14",
