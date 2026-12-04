@@ -429,7 +429,7 @@
     const list = new Int16Array(CAP), first = new Int32Array(BUCKETS + 1), size = new Int32Array(BUCKETS), heap = new Int32Array(BUCKETS);
     // Each seat's stacks as they stand: how many (`cols`), each one's colour (`tag`, of MOST a seat) and the style they were
     // laid out for (`laid`); `tidy` says the seat's next layout sorts them afresh.
-    const cols = new Uint8Array(SEATS), tag = new Int8Array(SEATS * MOST).fill(-1), laid = new Int8Array(SEATS).fill(-1), tidy = new Uint8Array(SEATS).fill(1), up = new Int32Array(MOST);
+    const cols = new Uint8Array(SEATS), tag = new Int8Array(SEATS * MOST).fill(-1), laid = new Int8Array(SEATS).fill(-1), tidy = new Uint8Array(SEATS).fill(1), up = new Int32Array(MOST), tags = new Int8Array(MOST);
     const style = new Uint8Array(SEATS), loose = new Int32Array(SEATS), sortAt = new Float64Array(SEATS), sortGap = new Float32Array(SEATS), sortFrom = new Float64Array(SEATS).fill(-1), sortEnd = new Int32Array(SEATS);
     const flows = new Int32Array(3 * 96), comp = new Int32Array(N), change = new Int32Array(N), gotLoose = new Int32Array(SEATS), pile = new Int16Array(CAP);
     const stageAmount = new Int32Array(BUCKETS), stageAward = new Int32Array(POTS * SEATS), amounts = new Int32Array(BUCKETS);
@@ -830,6 +830,23 @@
       for (let g = 0; g < GROUPS.n; g++) { const h = GROUPS.tall[g] / GROUPS.cols[g]; if (h > high) high = h; if (h < low) low = h; }
       return high <= TALL && high - low <= UNEVEN;
     };
+    // Whether the chips composition `c` adds to the stacks seat j has standing find room there: none past TALL, and past two
+    // stacks none on another colour's, but for the highest on the front one where there are more colours than stacks.
+    const joins = (j, c) => {
+      const t = j * MOST, n = cols[j], mixed = R.STYLE_STACKS[style[j]] < 3;
+      let colours = 0, ok = true;
+      up.fill(0); colCount.fill(0);
+      for (let e = 0; e < CAP; e++) if (bucket[e] === j && sorted[e] && place[e] < -1 && den[e] !== PLAQUE) { up[Math.floor((-2 - place[e]) / ROOM)]++; colCount[den[e]]++; }
+      for (let s = 0; s < n; s++) tags[s] = tag[t + s];
+      for (let d = 0; d < PLAQUE; d++) if (c[d]) colours++;
+      for (let d = 0; d < PLAQUE && ok; d++) for (let k = c[d] - colCount[d]; k > 0 && ok; k--) {
+        const s = stackFor(j, d);
+        ok = up[s] < TALL && (mixed || tag[t + s] === d || colours > n && d > tag[t + s]);
+        up[s]++;
+      }
+      for (let s = 0; s < n; s++) tag[t + s] = tags[s];
+      return ok;
+    };
     // Seat j's composition at value v that leaves the chips it has where they are: less the ones that pay a bet, biggest
     // first, a chip broken where they can't, or with the fewest more. False when its stacks would not stand so.
     const stay = (j, v, out) => {
@@ -841,19 +858,19 @@
         if (r) { let d = 0; while (!out[d] || DENOMS[d] < r) d++; out[d]--; r = DENOMS[d] - r; }
       }
       if (r) { greedy(r, change); for (let d = 0; d < N; d++) out[d] += change[d]; }
-      return loose[j] > 0 || stands(j, out, v);
+      return stands(j, out, v) && joins(j, out);
     };
     // A winner keeps the pot's chips as they came, or changed into the fewest, where its stacks stand so; else its stacks
     // are sorted afresh as the pile is pushed, before any of it is stacked.
     const welcome = j => {
       comp.fill(0); change.fill(0);
       for (let d = 0; d < N; d++) comp[d] = cnt[j * N + d];
-      let ok = stands(j, comp, amount[j]), won = 0;
+      let ok = stands(j, comp, amount[j]) && joins(j, comp), won = 0;
       if (!ok) {
         for (let c = 0; c < CAP; c++) if (bucket[c] === j && !sorted[c]) { comp[den[c]]--; won += DENOMS[den[c]]; }
         greedy(won, change);
         for (let d = 0; d < N; d++) comp[d] += change[d];
-        ok = stands(j, comp, amount[j]);
+        ok = stands(j, comp, amount[j]) && joins(j, comp);
       }
       if (ok && laid[j] === style[j] && valueOf(j) === amount[j]) { for (let d = 0; d < N; d++) want[j * N + d] = comp[d]; tidy[j] = 0; }
       else if (!tidy[j]) { fresh(j, amount[j]); for (let d = 0; d < N; d++) want[j * N + d] = comp[d]; }
