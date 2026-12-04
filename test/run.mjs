@@ -3961,6 +3961,11 @@ const { soloDebugParsingProbe, soloDebugSnapshot, soloDebugLifecycleProbe, soloD
 })();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Runs a game module in a vm context as runInNewContext does, several times faster: a context answers every global read
+// through a slow interceptor, so the globals the rules' loops read are bound once, around the module. The checks that
+// measure allocation keep the plain call, since what the engine allocates depends on how the code is compiled.
+const GAME_GLOBALS = ["Math", "Object", "Array", "Number", "Map", "Set", "Infinity", "NaN", "Float64Array", "Float32Array", "Int32Array", "Uint32Array", "Uint16Array", "Uint8Array", "Int16Array", "Int8Array"];
+const runGame = (code, ...rest) => runInNewContext(`{const ${GAME_GLOBALS.map((name) => `${name}=globalThis.${name}`).join(",")};${code}\n}`, ...rest);
 // Diagnostics may be written before the ledger, including on a fresh checkout.
 mkdirSync(join(root, "untracked"), { recursive: true });
 // Three, measured: cutting this to 1 and the tips to 12 saved 35 s of lane work across all seven
@@ -5175,7 +5180,7 @@ const hudNoticeChecks = async () => {
 // new contributor is covered without editing this suite.
 const characterChecks = async () => {
   const context = { window: {}, URLSearchParams, location: { search: "" } };
-  for (const name of CONTRIBUTOR_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  for (const name of CONTRIBUTOR_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, all = BL.characters.all(), hooks = ["torso", "club", "gear", "skull", "crown", "hat", "hatNodes", "eyes", "mark", "hatY", "headgear", "extras", "tint", "refine", "model"], mirrorGeometries = new Set();
   // `hatY` placed the loot crates' swag hats; nothing calls it now, and a file that still defines it builds the same.
   const collect = node => {
@@ -5211,12 +5216,12 @@ const characterChecks = async () => {
   const ordered = all.every((c, i) => !i || all[i - 1].joined <= c.joined);
   record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CAST && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
   Object.assign(BL, { pilot: { WALK: { speed: 2.8, gravity: 9.8 } }, crew: { JUMP_SPEED: 4 } });
-  for (const name of ["convex", "agent"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["convex", "agent"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   // A gorilla is drawn as the new clanker body (clanker-body.js); the old rig's voxel parts, coat and suits only drive it
   // off the scene and are never drawn. Its meshes in both forms: every part, the chest's two, the first and the standing
   // torso weld, the live sleeve, and the glyph form's code rain, every frame of its loop (r.rain shows one a twelfth of a
   // second, as a child of the part it falls down, made the first time it shows).
-  runInNewContext(await readFile(join(root, "src/js/clanker-model.js"), "utf8"), context);
+  runGame(await readFile(join(root, "src/js/clanker-model.js"), "utf8"), context);
   const rainFrames = new Set();
   for (const form of ["ape", "code"]) {
     const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
@@ -5228,7 +5233,7 @@ const characterChecks = async () => {
     for (const geo of [rig.chestGeo, rig.chestWeld, M.weld(rig, 0), M.weld(rig, rig.weldGeos.length - 1)]) if (geo) mirrorGeometries.add(geo);
   }
   // and dressed (clanker-dress.js): each outfit's painted meshes and the pieces worn with it
-  runInNewContext(await readFile(join(root, "src/js/clanker-dress.js"), "utf8"), context);
+  runGame(await readFile(join(root, "src/js/clanker-dress.js"), "utf8"), context);
   for (const outfit of Object.keys(BL.clankerDress.OUTFITS)) {
     const M = BL.clankerModel, rig = BL.clankerDress.look("ape:" + outfit, () => {});
     collect(rig.root);
@@ -5240,13 +5245,13 @@ const characterChecks = async () => {
   }
   // The worn jetpack and its flame come from the hub's kit, not the caveman builder (#290 review).
   Object.assign(context, { document: { createElement: () => ({ getContext: () => null }) }, performance, console });
-  for (const name of ["terrain", "sign-glyphs", "hub-models"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["terrain", "sign-glyphs", "hub-models"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const worn = [BL.hubModels.jetpack(), BL.hubModels.jetFlame()];
   for (const geo of worn) mirrorGeometries.add(geo);
   // A record run uploads its ghost only when the Ooga's look passes the shared replay codec, which the Worker also
   // reads; the modelled hands' eleven-corner faces failed it for every Ooga, so no level had a record ghost (#897).
   Object.assign(context, { BL, TextEncoder, TextDecoder });
-  for (const name of ["cloud-hopper-replay-codec", "cloud-hopper-ghost"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["cloud-hopper-replay-codec", "cloud-hopper-ghost"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const unreplayable = all.filter(c => {
     BL.models.setScope("character-replay");
     const actor = BL.models.caveman(BL.contributors.traitsFor(c.handle)), ghost = BL.cloudHopperGhost.create({ root: BL.scene.createNode(), renderer: { releaseGeometry() {} } });
@@ -5260,7 +5265,7 @@ const characterChecks = async () => {
   const spare = BL.models.spareMagazine();
   collect(spare.node);
   for (const name of ["jumbotron-font", "jumbotron", "factory-kiosk-core", "factory-kiosk", "factory-models", "kortik-models", "tess"])
-    runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+    runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const kortik = BL.kortikModels.rig(), kortikHeads = ["headOpen", "headClosed", "headTalk", "redOpen", "redClosed", "redTalk"];
   collect(kortik.root);
   for (const key of kortikHeads) mirrorGeometries.add(kortik[key]);
@@ -5498,7 +5503,7 @@ const cloudHopperFailureChecks = async engine => {
       removeEventListener(type, listener) { if (type === "visibilitychange") visibilityListeners.delete(listener); } },
     localStorage: { getItem: key => key === guideKey ? "1" : null } };
   for (const name of ["math", "scene", "grapple", "cloud-hopper-course", "cloud-hopper-levels"])
-    runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
+    runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
   const BL = context.window.BL, S = BL.scene, rootNode = S.createNode(), camera = S.createCamera();
   // Repeat selected draws deliberately: every start must still produce new
   // landing positions, even after winning or returning through the cabinet.
@@ -5568,7 +5573,7 @@ const cloudHopperFailureChecks = async engine => {
       update: noop, setGhost: noop, setHighscores: noop, setHighscoreStatus: noop, setLevels: noop, setRunner: noop, setGuide: noop, setPowers: noop, setGust: noop, setDq: noop, hide: noop, dispose: noop, frameY: 0.4
     }; } } });
   const controllerSource = await readFile(join(root, "src/js/cloud-hopper.js"), "utf8");
-  runInNewContext(controllerSource, context);
+  runGame(controllerSource, context);
   const seaY = -70, dock = S.createNode({ position: { x: 50, y: 0, z: 0 } });
   let panelsHidden = false;
   // Level 1 already finished here and Level 2 open: a visit starts on Level 2, the old course's challenge.
@@ -5607,7 +5612,7 @@ const cloudHopperFailureChecks = async engine => {
   const saveContext = { window: {}, URLSearchParams, location: { search: "" },
     localStorage: { getItem: () => JSON.stringify({ cloudHopper: savedCloud }) } };
   for (const name of GAME_SOURCES)
-    runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), saveContext);
+    runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), saveContext);
   const savedLevels = [];
   for (const [last, unlocked, expectedLast, expectedUnlocked] of [
     [0, 1, 0, 1], [1, 1, 1, 1], [2, 2, 2, 2], [3, 3, 3, 3], [4, 4, 4, 4], [5, 5, 5, 5],
@@ -6270,7 +6275,7 @@ const cloudHopperFailureChecks = async engine => {
   // (its underside up at the height its top had, so the rider lands and stands on that),
   // and that each mechanic shows and works turned over as it does upright.
   {
-    runInNewContext(controllerSource, context);
+    runGame(controllerSource, context);
     cloudSave.unlocked = 5;
     const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
     const unit = (v) => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
@@ -6814,7 +6819,7 @@ const cloudHopperFailureChecks = async engine => {
     { const memo = (build) => { const made = new Map(); return (key = 0) => { if (!made.has(key)) made.set(key, build(key)); return made.get(key); }; };
       BL.models = { variants: memo, cached: memo, makeVox: () => ({ set: noop }), voxelGeometry: () => ({}), box: () => ({}), noShadow: (g) => g };
       BL.cloudHopperSky.bolt = () => ({}); }
-    for (const name of ["cloud-hopper-tornado", "cloud-hopper-gust"]) runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
+    for (const name of ["cloud-hopper-tornado", "cloud-hopper-gust"]) runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
     flipper.dispose();
     flipper = BL.cloudHopper.create({ ...hopperOptions, renderer });
     const bands = { upright: [], over: [] }; let bandOk = true, calmLeast = null;
@@ -7125,12 +7130,12 @@ const cloudHopperFailureChecks = async engine => {
   // Reload within the same session, then start a fresh session while the old
   // localStorage marker still exists. Leaving the fresh guide is not completion.
   BL.math.randomInt = () => 9381;
-  runInNewContext(controllerSource, context);
+  runGame(controllerSource, context);
   const returning = BL.cloudHopper.create(hopperOptions);
   returning.launch(); callbacks.onStart(); returning.preUpdate(BL.cloudHopper.LIFT_SECONDS); returning.postUpdate();
   const reloadedGuide = returning.phase === "ready" && active && !returning.held && returning.time === 0;
   returning.dispose();
-  storage.clear(); runInNewContext(controllerSource, context);
+  storage.clear(); runGame(controllerSource, context);
   const cancelled = BL.cloudHopper.create(hopperOptions);
   cancelled.launch(); callbacks.onStart(); cancelled.preUpdate(BL.cloudHopper.LIFT_SECONDS); cancelled.postUpdate();
   const newSessionGuide = cancelled.phase === "briefing" && !storage.has(guideKey);
@@ -8116,7 +8121,7 @@ const hammockChecks = async () => {
   // The page's default: finished character bakes are packed compactly, as the live crew's are.
   const real = { window: { location: { search: "" } }, location: { search: "" }, URLSearchParams, document: { createElement: () => ({ getContext: () => null }) }, performance, console };
   for (const name of ["math", "compact-geometry", "scene", "models", "hero-body", "sign-glyphs", "hub-models", "convex", "solid-props", "hub-hammock"])
-    runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
   const R = real.window.BL, H = R.hubHammock, flat = () => 0, clear = (x, z, r) => z > 1 + r;
   const plan = (a, b, fits = clear) => H.plan({ a: { ...a, ground: 0 }, b: { ...b, ground: 0 }, clear: fits, surfaceAt: flat });
   const fit = plan({ x: -3, z: 4 }, { x: 3, z: 4 });
@@ -8425,13 +8430,13 @@ const hammockChecks = async () => {
   const a = remote(), b = remote();
   ham.poseRemote(a, feet); a.root.parent = null; ham.poseRemote(b, feet);
   const pruned = !a.hammockRest && !a.root.quaternion;
-  runInNewContext(await readFile(new URL("../src/js/characters.js", import.meta.url), "utf8"), real);
+  runGame(await readFile(new URL("../src/js/characters.js", import.meta.url), "utf8"), real);
   for (const handle of ["w-s-bitcoin", "MrHodlX", "2140data"])
-    runInNewContext(await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"), real);
   R.contributors = { roster: [] };
   // This fixture runs the real equipment poser, without creating movement or NPC systems.
   R.pilot = { WALK: { speed: 0, gravity: 1, step: 0 } };
-  runInNewContext(await readFile(new URL("../src/js/crew.js", import.meta.url), "utf8"), real);
+  runGame(await readFile(new URL("../src/js/crew.js", import.meta.url), "utf8"), real);
   // The drawn cloth's own footprint at rest, from the bed's mesh in its frame (x along, z across, the holder's too): as
   // long as the cloth and the spreaders' thickness, as wide as the cloth and its edge cords away from the spreaders.
   let clothLong = 0, clothWide = 0;
@@ -8641,9 +8646,9 @@ const hammockChecks = async () => {
   // Every Ooga on the roster as the live crew builds it (its hashed or authored traits, so its own height scales its
   // club, rifle and jetpack), its own pack or the hub's put on as the crew puts it on, stowed by a resting peer's pose.
   for (const file of readdirSync(new URL("../src/characters/", import.meta.url)))
-    if (!R.characters.get(file.replace(/\.js$/, ""))) runInNewContext(await readFile(new URL(`../src/characters/${file}`, import.meta.url), "utf8"), real);
+    if (!R.characters.get(file.replace(/\.js$/, ""))) runGame(await readFile(new URL(`../src/characters/${file}`, import.meta.url), "utf8"), real);
   for (const name of ["caves", "contributor-identities", "activity-repos", "roster-panel", "contributors"])
-    runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
   const roster = R.characters.all().map((definition) => {
     const handle = definition.handle, cave = R.models.caveman(R.contributors.traitsFor(handle));
     const pack = cave.parts.jetpack || R.crew.jetpackNode(cave.root, cave.traits.height, 0, R.hubModels.jetpack(), R.hubModels.jetFlame());
@@ -9175,7 +9180,7 @@ const GAME_SOURCES = ["math", "grapple", "contributor-identities", "donations", 
 const gameRulesChecks = async () => {
   const store = new Map();
   const context = { window: {}, URLSearchParams, location: { search: "" }, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } };
-  for (const name of GAME_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  for (const name of GAME_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, M = BL.mineSim, R = BL.mineRigs;
   {
     const S = BL.blockSim, W = BL.blockWire, L = BL.blockLive;
@@ -9871,7 +9876,7 @@ const gameRulesChecks = async () => {
     idle.live.dispose();
     {
       const viewerCtx = { window: { BL: {} } };
-      runInNewContext(await readFile(new URL("../src/js/block-viewer.js", import.meta.url), "utf8"), viewerCtx);
+      runGame(await readFile(new URL("../src/js/block-viewer.js", import.meta.url), "utf8"), viewerCtx);
       const V = viewerCtx.window.BL.blockViewer, arena = S.ARENAS.town, cam = { position: {}, target: {} };
       const set = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; };
       V.look(cam, arena, 0, 0, set);
@@ -11281,8 +11286,8 @@ const gameRulesChecks = async () => {
     // The jackpot wheel, from arcade-models.js and its scene half on the builders they load with: the house wins slowly, and every
     // wedge, from a turn at rest and one far round after many spins, stops under the clapper wherever in it the spin
     // aims, after its whole turns and less than one more.
-    for (const name of ["scene", "models", "blaze", "contributor-identities", "activity-repos", "jumbotron-font", "jumbotron", "sign-glyphs", "hub-models", "hockey-wire", "arcade-models", "haunt-models", "ooga-portal-models", "ooga-portal", "arcade-block-watch", "arcade-scene-models", "zipline-models", "zipline"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
-    runInNewContext(await readFile(new URL("../src/js/arcade-games.js", import.meta.url), "utf8"), context);
+    for (const name of ["scene", "models", "blaze", "contributor-identities", "activity-repos", "jumbotron-font", "jumbotron", "sign-glyphs", "hub-models", "hockey-wire", "arcade-models", "haunt-models", "ooga-portal-models", "ooga-portal", "arcade-block-watch", "arcade-scene-models", "zipline-models", "zipline"]) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+    runGame(await readFile(new URL("../src/js/arcade-games.js", import.meta.url), "utf8"), context);
     // The Block Frenzy watch door: signed-in only, it opens Block Frenzy's watch deck, the real portal is crossed from the
     // hall's side within the opening, and the door opens no new way out of the hall.
     {
@@ -11445,7 +11450,7 @@ const gameRulesChecks = async () => {
       JSON.stringify({ H, posters: rallyPosters }));
     // HALLOWEEN: the hunt's own copy of the arena (ghost-sim.js `ARENA`, which the server's hunt runs too) is the arena the
     // arcade builds: its radius, the wall top the ghosts come over and each elixir in front of its totem.
-    runInNewContext(await readFile(new URL("../src/js/ghost-sim.js", import.meta.url), "utf8"), context);
+    runGame(await readFile(new URL("../src/js/ghost-sim.js", import.meta.url), "utf8"), context);
     const GA = BL.ghostSim.ARENA, built = A.haunt().totems;
     record("ghost arena: the hunt's arena, the server's too, is the one the arcade builds",
       GA.r === A.HAUNT.arena.r && GA.wall === A.HAUNT.arena.wall && GA.spots[1] === A.HAUNT.arena.wall + 1.2 && built.length === GA.elixirs.length
@@ -11454,7 +11459,7 @@ const gameRulesChecks = async () => {
     // Block Frenzy's models on the builders they load with: everything its scene and the hall's racks place is built here,
     // and each tool's gun is one cached mesh a team, kept modest.
     let modelsLoad = "";
-    try { runInNewContext(await readFile(new URL("../src/js/block-models.js", import.meta.url), "utf8"), context); } catch (e) { modelsLoad = String(e); }
+    try { runGame(await readFile(new URL("../src/js/block-models.js", import.meta.url), "utf8"), context); } catch (e) { modelsLoad = String(e); }
     // Ooga Town (Block Frenzy's first map) has no z-fighting: no two up-facing faces of different colours lie in one plane
     // over the same ground, unless a face just above (within 10 cm) covers where they meet. The saloon's and store's
     // cream caps once sat level with their walls' tops and flickered red and teal through the cream.
@@ -38948,7 +38953,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const count = P.room.tables.length, seats = P.room.tables.every(t => t.chairs.length === 9), dealers = P.room.tables.every(t => t.agent.body ? t.agent.body.rig.look === "ape:poker" :
       t.agent.parts.torso.children.some(n => n.geometry === suit.jacket)
       && [t.agent.parts.armL, t.agent.parts.armR].every(arm => [suit.sleeve, suit.cuff].every(g => arm.children.some(n => n.geometry === g))));
-    P.select(0); click("join");
+    // (a fresh seat is in first person: the Table view is chosen from it)
+    const join = () => { click("join"); P.action("seat-2d"); };
+    P.select(0); join();
     const cave = B.pilot.player, aiming = cave.weapon.aiming;
     BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "x", code: "KeyX", cancelable: true }));
     document.getElementById("mode-hud").click();
@@ -38962,7 +38969,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const stayed=!modal.open && held() && document.body.hasAttribute("data-poker-table-view");
     click("walk");modal.querySelector('[data-poker="confirm-leave"]').click(); const stood=pose(), released=!held();
     P.select(1);click("join"); const switched=P.session.tables[1].snapshot().seats.some(p=>p?.id==="local-player");click("stand");
-    P.select(0);click("join");
+    P.select(0);join();
     // Seated, the root (the hip) stands at the room's own sitting height for this Ooga's size (pokerModels.sitY), and the
     // position it sends identifies its chair at the selected table, so other pages seat it.
     const Pr = BL.pokerPresence, hipAt = BL.pokerModels.sitY(cave.traits.height);
@@ -39407,11 +39414,13 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the emp
     const stack = P.session.rules[i].stack;
     el.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30);
     const dealt = t.snapshot().seats.filter(Boolean);
-    return { j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
+    // Regression: a chair put in place at once left the Ooga where the empty chair had stood, 0.3 m into the rail.
+    const hip = M.chairHip(j, M.CHAIR_SEATED, M.seatFwd(cave), {}), off = +Math.hypot(cave.root.position.x - T.x - hip.x, cave.root.position.z - T.z - hip.z).toFixed(3);
+    return { off, j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
       level: dealt.length > 1 && dealt.every(p => p.stack + p.totalBet === stack) };
   })()`);
-  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them",
-    r.j >= 0 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
+  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them, the Ooga on its chair where a seated one stands",
+    r.j >= 0 && r.off < 0.005 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
       && !r.held.playing && r.held.hand === r.waiting.hand && r.selected === 3 && r.seated && r.closed && r.started && r.level, JSON.stringify(r));
 } };
 // A hosted seat given back after the Ooga stands in Cold Storage: the page signed in, the poker table's link faked (the
@@ -39510,6 +39519,58 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
 } }, pokerSitStep] });
+// The Ember Den tab, as someone first walking in meets it (poker-den.js).
+const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den tab stands open from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read and the view they sit down in", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, panel = document.getElementById("poker-panel"), press = q => panel.querySelector(q).click();
+    BL.sheet.selectTab("poker"); B.advance(1 / 30, 1 / 30);
+    const first = { tab: !document.getElementById("poker-tab").hidden, page: panel.dataset.den, tables: panel.querySelectorAll(".den-table").length };
+    press('[data-den="play"]'); B.advance(1 / 30, 1 / 30);
+    document.querySelector('[data-poker="rules-done"]').click(); B.advance(10, 0.2);
+    const seat = { page: panel.dataset.den, shown: document.body.hasAttribute("data-poker-seated-3d"), list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
+    // The panes' own tabs (one that throws dirties the console), and a card on the page as the suits change under it.
+    for (const tool of panel.querySelectorAll(".poker-tab-tools [data-sheet]")) tool.click();
+    const diamond = document.body.appendChild(BL.pokerCards.svg(14)), inkOf = () => diamond.querySelector("[data-ink]").getAttribute("fill"), red = inkOf();
+    press('[data-pref="blinds"][value="1"]'); press('[data-pref="suits"][value="1"]'); B.advance(1 / 30, 1 / 30);
+    const blue = inkOf(); diamond.remove();
+    const heart = BL.pokerCards.geometry(0).faces.find(f => f.suit).color.slice(), mine = { list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
+    press('[data-pref="blinds"][value="0"]'); press('[data-pref="suits"][value="0"]'); B.advance(1 / 30, 1 / 30);
+    // Regression: with no clock running (a live table between hands) the betting panel lost the timer's height, and all over it dropped.
+    const ui = BL.scenes.poker.debug.poker.seated.ui, foot = document.querySelector(".poker-seated-actions"), tall = [5, -1].map(s => { ui.dealing(-1); ui.clock(s, false, 1); return foot.getBoundingClientRect().height; });
+    // 2D chosen at one table is how the next is sat down at, and Settings says so and takes it back.
+    const P = BL.scenes.poker.debug.poker, pressed = v => document.querySelector('[data-den-view="' + v + '"]').getAttribute("aria-pressed") === "true";
+    press('[data-seated-view="2d"]'); P.action("depart"); B.advance(1 / 30, 1 / 30);
+    P.action("den-sit", P.selected === 5 ? 6 : 5); B.advance(1 / 30, 1 / 30);
+    const next = { view: P.seated.view, settings: pressed("2d") };
+    document.querySelector("dialog.poker-rules")?.close(); P.action("depart"); B.advance(1 / 30, 1 / 30);
+    document.querySelector('[data-den-view="first"]').click(); P.action("den-sit", 7); B.advance(1 / 30, 1 / 30);
+    const back = { view: P.seated.view, settings: pressed("first") };
+    return { first, seat, mine, tall, next, back, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
+  })()`);
+  record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, four suit colours and amounts in blinds take effect at once, the betting panel keeps its height with no clock running, and the view chosen at one table or in Settings is the next table's", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
+    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked && r.tall[0] > 0 && r.tall[0] === r.tall[1]
+    && r.next.view === "2d" && r.next.settings && r.back.view === "first" && r.back.settings, JSON.stringify(r));
+} };
+const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a table keeps its game on screen while the visitor walks the room, folds, closes, and gives way to their own seat", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, i = 3, T = M.TABLES[i], a = D.pilot.player, el = document.querySelector('[data-seated="root"]'), key = k => BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: k, cancelable: true }));
+    const c = M.SEATS[P.session.tables[i].snapshot().seats.findIndex(p => !p)], d = a.bodyRadius + 0.45;
+    a.root.position.x = T.x + c.x + c.nx * d; a.root.position.z = T.z + c.z + c.nz * d; a.root.position.y = a.baseY; B.advance(1 / 30, 1 / 30);
+    const offered = !document.querySelector('[data-poker-action="watch-near"]').closest("[hidden]"); key("v");
+    D.pilot.navigate({ position: { x: 0, y: 0, z: 12 }, yaw: 0, pitch: 0.17, dist: 4 }); B.advance(1 / 30, 1 / 30);
+    const hand = P.session.tables[i].snapshot().hand; B.advance(60, 0.2);
+    const s = P.session.tables[i].snapshot(), walking = { shown: !el.hidden && el.hasAttribute("data-watch"), seated: document.body.hasAttribute("data-poker-seated-3d"), active: D.pilot.player === a, moved: s.hand > hand, rows: el.querySelectorAll(".poker-players-row:not([hidden])").length === s.seats.filter(Boolean).length,
+      backs: s.phase === "showdown" || !el.querySelector(".poker-players-row [data-rank]") };
+    el.querySelector('[data-seated-act="watch-fold"]').click(); const folded = getComputedStyle(el.querySelector(".poker-players")).display === "none" && getComputedStyle(el.querySelector(".poker-players-stage")).display !== "none";
+    el.querySelector('[data-seated-act="watch-close"]').click(); const closed = el.hidden;
+    P.action("watch", 5); el.querySelector('[data-seated-act="watch-sit"]').click(); B.advance(1 / 30, 1 / 30);
+    return { offered, walking, folded, closed, sat: P.selected === 5 && P.seated.ui.shown && !el.hasAttribute("data-watch") };
+  })()`);
+  const w = r.walking;
+  record("poker watch: V at a table opens its players and board, which follow the game from across the room with nobody's cards shown before a showdown, fold, close, and lead to a seat there", r.offered && w.shown && !w.seated && w.active && w.moved && w.rows && w.backs && r.folded && r.closed && r.sat, JSON.stringify(r));
+} };
+scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
+scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
   const result=await b.evaluate(`(()=>{
     const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,door=P.salons.targets[0].position;
@@ -39844,21 +39905,17 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     const climbed = cave.root.position.y > cave.baseY+.1;
     at(0,12); const indoors = !cave.jet && document.getElementById("jetpack-hud").hidden;
     D.pilot.action(); const aisle = !focused() && prompt.hidden;
-    const chair = M.SEATS.reduce((top,s) => s.z > top.z ? s : top);
-    const near = () => at(table.x+chair.x, table.z+chair.z+cave.bodyRadius+.75);
-    near(); const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
+    const chair = M.SEATS[P.session.tables[2].snapshot().seats.findIndex(s => !s)], gap = cave.bodyRadius + .45;
+    at(table.x+chair.x+chair.nx*gap, table.z+chair.z+chair.nz*gap); cave.root.rotation.y = chair.yaw; __ooga.advance(1/30,1/30);
+    const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
     D.pilot.action(); const jumped = !focused() && cave.hopV > 0;
-    at(0,12); near(); prompt.querySelector('[data-poker-action="pass-table"]').click(); __ooga.advance(.1,1/30);
-    const passed = prompt.hidden && !focused();
-    at(0,12); near(); prompt.querySelector('[data-poker-action="open-nearby"]').click();
-    const confirmed = focused() && P.selected === 2 && !P.session.tables[2].snapshot().seats.some(s=>s?.id==="local-player");
-    P.action("walk");
-    return {pack,off,back,throttle,climbed,indoors,aisle,offered,jumped,passed,confirmed};
+    at(0,12); const passed = prompt.hidden && !focused();
+    return {pack,off,back,throttle,climbed,indoors,aisle,offered,jumped,passed};
   })()`);
   record("poker terrace: the visitor can equip, launch, and return indoors with the jetpack stowed",floor.pack && floor.off && floor.back && floor.throttle && floor.climbed && floor.indoors,JSON.stringify(floor));
   await b.key(" ");
-  const walking=await b.evaluate(`document.activeElement===document.getElementById("scene") && document.querySelector('[data-poker="focus"]').hidden`);
-  record("poker floor: Action jumps past tables, and a chair offers its own table only on confirmation",floor.aisle && floor.offered && floor.jumped && floor.passed && floor.confirmed && walking,JSON.stringify({floor,walking}));
+  const walking=await b.evaluate(`document.querySelector('[data-poker="focus"]').hidden`);
+  record("poker floor: Action jumps past tables, and an empty chair faced offers its seat until the visitor walks on",floor.aisle && floor.offered && floor.jumped && floor.passed && walking,JSON.stringify({floor,walking}));
 } }, coldStorageExit] });
 scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace firepit", why: "playthrough: the terrace seats face circular firepits and return their visitor to clear floor", run: async b => {
   const booths=await b.evaluate(`(()=>{
@@ -40037,7 +40094,9 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   await b.evaluate(`localStorage.removeItem("ooga-poker-seat-view")`);
   const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, Q = P.seated, t = P.session.tables[0], HERO = "local-player";
     const own = () => t.snapshot(HERO).seats.findIndex(p => p?.id === HERO);
-    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal; };
+    // (the visitor's turn is theirs to play once the dealer has the cards down: a game's draw for the button and its deal
+    // come first)
+    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal && !P.room.tables[0].deal.dealing; };
     const until = (test, seconds, dt = 0.2) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
     const back = P.room.tables[0].backs, backGeo = P.room.tables[1].backs[0].children[0].geometry;
     const othersBacks = () => back.every((g, j) => j === own() || g.children.every(c => c.geometry === backGeo));`;
@@ -40062,7 +40121,8 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     for (let g = 0; g < 900 && !mine() && !wait; g++) {
       B.advance(1 / 30, 1 / 30);
       const w = t.snapshot(HERO);
-      if (w.turn < 0 || w.turn === own() || A.dataset.mode !== "wait") continue;
+      // (another's turn, or the visitor's own while the dealer still deals: either way a move is chosen ahead)
+      if (w.turn < 0 || mine() || A.dataset.mode !== "wait") continue;
       wait = { mode: A.dataset.mode };
       callB.click(); wait.pressed = callB.getAttribute("aria-pressed") === "true";
       callB.click(); wait.cleared = callB.getAttribute("aria-pressed") === "false"; wait.version = t.version === w.version;
@@ -40153,10 +40213,36 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     return { asked, seat: own(), hud: Q.ui.shown, seated: document.body.hasAttribute("data-poker-seated"), walking: !!D.pilot.player };
   })()`);
   record("poker seated: Stand up asks first, then leaves the chair and the 3D HUD", stood.asked && stood.seat < 0 && !stood.hud && !stood.seated && stood.walking, JSON.stringify(stood));
+  // Rule: letting go of the first game's set-up (Escape, or Stand up) stands the visitor up, and a table's stacks never give
+  // a signed-out visitor more free chips than bring their total to a buy-in.
+  const setUp = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, Q = P.seated, KEY = "ooga-poker-total", rules = document.querySelector('[data-poker="rules"]'), was = [P.session.chips, localStorage.getItem(KEY)], at = P.selected, out = [], own = () => P.session.tables[P.selected].snapshot().seats.findIndex(p => p?.id === "local-player");
+    try {
+      for (const how of ["escape", "button"]) {
+        P.session.chips = 0; P.action("quick"); B.advance(1 / 30, 1 / 30); const open = rules.open && own() >= 0;
+        if (how === "escape") rules.requestClose(); else rules.querySelector('[data-poker="rules-cancel"]').click();
+        B.advance(1 / 30, 1 / 30); out.push(open && !rules.open && own() < 0 && !Q.ui.shown);
+      }
+      P.action("quick"); B.advance(1 / 30, 1 / 30); rules.querySelector('[data-rules-stack="10000"]').click(); rules.querySelector('[data-poker="rules-done"]').click();
+      const me = P.session.tables[P.selected].snapshot("local-player").seats.find(p => p?.id === "local-player");
+      return { out, total: me.stack + me.totalBet + me.rack };
+    } finally {
+      P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); P.select(at); P.action("walk"); B.advance(1 / 30, 1 / 30);
+      P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]);
+    }
+  })()`);
+  record("poker seated: Escape or Stand up at the table's set-up stands the visitor up, and a 10,000 stack gives them no more than 1,000 free chips", setUp.out.every(Boolean) && setUp.total === 1000, JSON.stringify(setUp));
+  // Rule: the cashier tops a signed-out visitor up to a buy-in at the window, only there and only when they are under it.
+  const cashier = await b.evaluate(`(() => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, KEY = "ooga-poker-total", was = [P.session.chips, localStorage.getItem(KEY)], p = D.pilot.player.root.position, from = [p.x, p.z];
+    const at = (chips, x) => { P.session.chips = chips; p.x = x; p.z = 31; B.advance(0.2, 1 / 30); P.useCashier(); return [P.session.chips, P.room.cashier.paying ? P.room.cashier.worth : 0]; };
+    try { const out = [at(250, 12), at(250, 20.4)]; B.advance(4, 0.1); out.push(at(1700, 20.4)); return out; }
+    finally { P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]); p.x = from[0]; p.z = from[1]; B.advance(1 / 30, 1 / 30); }
+  })()`);
+  record("poker cashier: at the window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,1000,750,1700,0", JSON.stringify(cashier));
   // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
-  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create();
+  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create({ racks: true, draw: true });
     P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
-    const view = P.seated.view, shown = P.seated.ui.shown; document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30); B.advance(8, 0.2);
+    // (the rules asked with no computer opponents: the dialog holds a practice table to one, so asked by the action itself)
+    const view = P.seated.view, shown = P.seated.ui.shown; document.querySelector("dialog.poker-rules")?.close(); P.action("setup", { blinds: 0, act: BL.pokerRules.ACT_TIME, bots: 0, stack: BL.pokerRules.BUY_IN }); B.advance(1 / 30, 1 / 30); B.advance(8, 0.2);
     const alone = { hand: n.snapshot().hand, auto: P.session.autoDeal[I] };
     n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(8, 0.2);
     return { view, shown, alone, hand: n.snapshot().hand };
@@ -40165,18 +40251,17 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   // Regression: in the Table view (which shows the same seated HUD, with no Deal button before a first result, and the
   // panel's own dock aside) a practice table that had not dealt yet never dealt: neither by itself, nor with Auto deal
   // off, where the between card's Deal button now offers its first hand.
-  const dealt2d = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, was = P.selected, I = 7, n = BL.pokerRules.create();
+  const dealt2d = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, was = P.selected, I = 7, n = BL.pokerRules.create({ racks: true, draw: true });
     P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
     const saved = localStorage.getItem("ooga-poker-seat-view"); localStorage.setItem("ooga-poker-seat-view", "2d");
     try {
-      // (a sit opens in first person, whatever view is kept: the visitor turns to the Table view)
-      P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30); P.seated.setView("2d"); B.advance(1 / 30, 1 / 30);
+      P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
       const view = P.seated.view, table = document.body.hasAttribute("data-poker-seated-table");
       P.session.autoDeal[I] = false; n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(3, 0.2);
       const deal = document.querySelector('[data-seated-act="start"]'), offered = n.snapshot().hand === 0 && !deal.hidden && !deal.closest('[hidden]');
       deal.click(); B.advance(1, 0.2); const byHand = n.snapshot().hand;
       for (let g = 0; g < 400 && n.playing; g++) B.advance(0.5, 0.25);
-      const m = BL.pokerRules.create(); m.join("w3", "Bot 3", true); m.join("w4", "Bot 4", true);
+      const m = BL.pokerRules.create({ racks: true, draw: true }); m.join("w3", "Bot 3", true); m.join("w4", "Bot 4", true);
       P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
       P.session.tables[5] = m; P.session.autoDeal[5] = true; P.select(5); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30); document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30); B.advance(10, 0.2);
       return { was, view, table, offered, byHand, hand: m.snapshot().hand };
@@ -40286,12 +40371,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     localStorage.setItem("ooga-poker-seat-view","2d");
     for(let i=0;i<BL.pokerModels.TABLES.length;i++){
       if(i)click('[data-poker-action="walk"]');
-      const pilot=BL.scenes.poker.debug.pilot, M=BL.pokerModels, tableAt=M.TABLES[i];
-      const chair=M.SEATS.reduce((front,s)=>s.z>front.z?s:front);
-      pilot.navigate({position:{x:tableAt.x+chair.x,y:0,z:tableAt.z+chair.z+pilot.player.bodyRadius+.75},yaw:0,pitch:.18,dist:4});
-      __ooga.advance(.1,1/30);
-      if(el.querySelector('[data-poker="approach"]').hidden)notes.push(i+1);
-      click('[data-poker-action="open-nearby"]');
+      P.select(i);__ooga.advance(.1,1/30);
       await art.decode();
       const table=P.session.tables[i], before=table.version;
       tools("history");
@@ -40339,10 +40419,14 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     const call = () => {const s=t.snapshot(); t.act(s.seats[s.turn].id,"call");};
     while(t.playing)call();
     P.select(2); P.action("join");
+    // (a fresh seat is in first person: the Table view is chosen from it)
+    P.action("seat-2d");
     if(t.snapshot().seats.filter(Boolean).length<3)P.action("bots");
     for(let h=0;h<3;h++){P.action("start");if(t.snapshot().seats.find(p=>p?.id==="local-player").inHand)break;while(t.playing)call();}
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}
     P.action("auto",false);
+    // (the turn is the visitor's to play once the dealer has the cards down: put down at once, as a first look does)
+    const deal=P.room.tables[2].deal; deal.sync(t.snapshot(),null,true); __ooga.advance(1/30,1/30);
     // Seated in the Table view the bet is made from the seated HUD, as in 1st Person.
     const version=t.version, raise=el.querySelector('[data-seated-act="raise"]'), half=el.querySelector('[data-seated-size="half"]'), shown=()=>Number(el.querySelector('[data-seated="amount"]').value.replace(/,/g,""));
     for (const n of [raise,half]) {
@@ -42853,7 +42937,7 @@ const pokerMarbleHallChecks = (BL) => {
         const gapOf = (A, B) => { let best = -Infinity; for (const pl of [A, B]) for (let i = 0; i < 4; i++) { const a = pl[i], b = pl[(i + 1) % 4], nx = b[1] - a[1], nz = a[0] - b[0], l = Math.hypot(nx, nz); let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity; for (const p of A) { const d = (p[0] * nx + p[1] * nz) / l; p0 = Math.min(p0, d); p1 = Math.max(p1, d); } for (const q of B) { const d = (q[0] * nx + q[1] * nz) / l; q0 = Math.min(q0, d); q1 = Math.max(q1, d); } best = Math.max(best, q0 - p1, p0 - q1); } return best; };
         const inZone = (q, x, z, hw, hd) => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw), dx = x - q.x, dz = z - q.z; return Math.abs(dx * c - dz * s) + hw <= q.hw + 1e-9 && Math.abs(dx * s + dz * c) + hd <= q.hd + 1e-9; };
         const all = [];
-        Z.seats.forEach((st, j) => { for (const k of ["cards", "stack", "bet", "sort", "button"]) all.push({ name: k + j, seat: j, q: st[k] }); all.push({ name: "allin" + j, seat: j, q: st.allIn[1] }); });
+        Z.seats.forEach((st, j) => { for (const k of ["cards", "stack", "bet", "sort", "button", "plaque"]) all.push({ name: k + j, seat: j, q: st[k] }); all.push({ name: "allin" + j, seat: j, q: st.allIn[1] }); });
         for (const k of ["board", "pot", "deck", "burn"]) all.push({ name: k, seat: -1, q: Z[k] });
         const bad = [];
         for (const z of all) if (poly(z.q).some(([x, zz]) => (x / (P.FELT_A - Z.edge)) ** 2 + (zz / (P.FELT_B - Z.edge)) ** 2 > 1 + 1e-9)) bad.push("out " + z.name);
@@ -44596,6 +44680,42 @@ const pokerChecks = (BL) => {
     t.start(); const dealtIn = t.snapshot().seats[0].inHand && t.snapshot().seats[0].state !== "sittingOut";
     record("poker rules: Sit out next hand asked again cancels it whenever that comes, and I'm back drops the wish", wished && cancelled && dealtIn, JSON.stringify({ wished, cancelled, dealtIn }));
   } catch (e) { record("poker rules: Sit out next hand asked again cancels it whenever that comes, and I'm back drops the wish", false, e.message); }
+  // Regression: a player who sat out between hands and was dealt back in before the next deal, having missed no blind,
+  // was made to post the big blind as a new seat would (their plan), though the button offered no post.
+  try {
+    const t = R.create(); t.join("v", "V", false, 0, undefined, undefined, "post"); t.join("b", "B", true, 1); t.join("c", "C", true, 2); t.start();
+    while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); }
+    t.sitOut("v"); t.back("v");
+    const back = { state: t.snapshot().seats[0].state, owe: t.snapshot().seats[0].owe };
+    const fresh = R.create(); fresh.join("n", "N", false, 0, undefined, undefined, "post"); fresh.sitOut("n"); fresh.back("n");
+    const newSeat = fresh.snapshot().seats[0].state;
+    record("poker rules: back from sitting out with no blind missed plays on without posting; a seat yet to play keeps its plan",
+      back.state === "playing" && !back.owe && newSeat === "postBB", JSON.stringify({ back, newSeat }));
+  } catch (e) { record("poker rules: back from sitting out with no blind missed plays on without posting; a seat yet to play keeps its plan", false, e.message); }
+  // The draw for the button: a game's first hand deals each player one card face up and the highest (by rank, then
+  // spades, hearts, diamonds, clubs) takes the button; the next hand moves it on as ever, a new game draws again, and a
+  // table made without `draw` never does.
+  try {
+    const play = t => { while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); } };
+    const t = R.create({ draw: true }); for (const id of ["a", "b", "c"]) t.join(id, id.toUpperCase(), true);
+    t.start(); const s1 = t.snapshot(), drawn = s1.draw.map((c, i) => c >= 0 ? i : -1).filter(i => i >= 0);
+    const best = drawn.reduce((b, i) => R.drawValue(s1.draw[i]) > R.drawValue(s1.draw[b]) ? i : b, drawn[0]);
+    const seq = s1.sequence.slice(0, 12), order = [R.PLAY.DRAW, 0, 0, R.PLAY.DRAW, 1, 0, R.PLAY.DRAW, 2, 0, R.PLAY.DRAWN, best, 0];
+    play(t); t.start(); const s2 = t.snapshot();
+    play(t); t.newGame(); t.start(); const s3 = t.snapshot();
+    const plain = R.create(); plain.join("x", "X", true); plain.join("y", "Y", true); plain.start(); const s4 = plain.snapshot();
+    const ok = drawn.join() === "0,1,2" && new Set(drawn.map(i => s1.draw[i])).size === 3 && s1.dealer === best && seq.join() === order.join()
+      && s2.draw === null && s2.dealer === (best + 1) % 3 && Array.isArray(s3.draw) && s3.sequence[0] === R.PLAY.DRAW && s4.draw === null && s4.dealer === 0 && s4.sequence[0] === R.PLAY.HOLE;
+    record("poker rules: a game's first hand draws for the button, the highest card taking it; the next moves it on, a new game draws again, a table without the draw never does",
+      ok, JSON.stringify({ drawn, cards: s1.draw, dealer: s1.dealer, best, seq, second: [s2.draw, s2.dealer], fresh: s3.draw, plain: [s4.draw, s4.dealer] }));
+  } catch (e) { record("poker rules: a game's first hand draws for the button, the highest card taking it; the next moves it on, a new game draws again, a table without the draw never does", false, e.message); }
+  // Regression (Watchtower, PR 1024): the deal holds the practice clock (no tick while cards are dealt), so restamping
+  // the first turn from the rules' stale time charged the whole deal to it; given the table's time now it gets its whole clock.
+  try {
+    const t = R.create(); t.join("a", "A", true); t.join("b", "B", true); t.tick(10); t.start();
+    t.restamp(40); const c = t.snapshot().clock;
+    record("poker rules: restamping a turn at the table's time now gives it its whole action clock, the deal before it not charged", !!c && c.actEnd === 40 + R.ACT_TIME, JSON.stringify(c));
+  } catch (e) { record("poker rules: restamping a turn at the table's time now gives it its whole action clock, the deal before it not charged", false, e.message); }
   // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
   // and a deal's end restamped the turn's clock though someone had already acted on the street.
   {
@@ -44790,6 +44910,33 @@ const pokerChecks = (BL) => {
   }
   {
     const P = BL.pokerModels, L = P.CLUB_LIGHTS;
+    // Regression: the canopy's front shared the CASHIER signboard's plane, and the two flickered.
+    {
+      const C = BL.compactGeometry, hit = [], room = P.build();
+      const cage = P.FURNITURE.find(f => f.kind === "cage"), near = ([x, y, z]) => Math.abs(x - cage.x) <= cage.hx + 0.1 && Math.abs(z - cage.z) <= cage.hz + 0.1 && y > 0.02;
+      const check = (g, local) => {
+        const flats = [], cur = g.compactGeometry ? C.createCursor(g) : null;
+        for (let f = 0; f < g.faces.length; f++) {
+          const face = cur ? C.readFace(g, f, cur) : g.faces[f], pts = Array.from(face.i, i => [g.verts[i * 3], g.verts[i * 3 + 1], g.verts[i * 3 + 2]]);
+          if (!local && !pts.every(near)) continue;
+          const lo = [0, 1, 2].map(k => Math.min(...pts.map(q => q[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(q => q[k]))), axis = [0, 1, 2].find(k => hi[k] - lo[k] < 1e-5);
+          // (the halves' own ends, back to back in the booth's middle, are never seen)
+          if (axis === undefined || pts.length !== 4 || !local && axis === 2 && Math.abs(lo[2] - cage.z) < 1e-4) continue;
+          const u = (axis + 1) % 3, v = (axis + 2) % 3, area = pts.reduce((n, q, k) => { const r = pts[(k + 1) % 4]; return n + q[u] * r[v] - r[u] * q[v]; }, 0);
+          // (whole rectangles only: a round piece's slices fill less than their bounds)
+          if (Math.abs(Math.abs(area) / 2 - (hi[u] - lo[u]) * (hi[v] - lo[v])) < 1e-5) flats.push({ axis, u, v, lo, hi, side: Math.sign(area), color: Array.from(face.color).join() });
+        }
+        for (let i = 0; i < flats.length; i++) for (let j = 0; j < i; j++) {
+          const a = flats[i], b = flats[j];
+          if (a.axis !== b.axis || a.side !== b.side || a.color === b.color || Math.abs(a.lo[a.axis] - b.lo[a.axis]) > 4e-4) continue;
+          const w = Math.min(a.hi[a.u], b.hi[a.u]) - Math.max(a.lo[a.u], b.lo[a.u]), h = Math.min(a.hi[a.v], b.hi[a.v]) - Math.max(a.lo[a.v], b.lo[a.v]);
+          if (w > 2e-3 && h > 2e-3) hit.push([["x", "y", "z"][a.axis], a.lo, a.hi, b.lo, b.hi].flat().map(n => typeof n === "number" ? +n.toFixed(3) : n).join(" "));
+        }
+      };
+      const walk = n => { if (n.geometry && !n.position.x && !n.position.z && n !== room.root) check(n.geometry, false); for (const c of n.children) if (c !== room.cashier.root) walk(c); };
+      walk(room.root); check(room.cashier.booth.geometry, true);
+      record("poker cashier: no two surfaces of the booth, its sign or what fills it lie in one plane, so nothing flickers", !hit.length, hit.length + " " + hit.slice(0, 12).join(" | "));
+    }
     record("poker furniture lights: Banana Club adds four after the room's, the bar's two, the cage's and the fountain's",
       L.length === 32 && L[0] === -10 && L[8] === 10 && L[16] === Math.fround(20.6) && L[17] === Math.fround(2.4) && L[19] === 7 &&
       L[24] === BL.pokerFountain.X && L[26] === BL.pokerFountain.Z && L[25] > 2.8 && L[27] === 6);
@@ -45705,7 +45852,7 @@ function dsbIslandWadingChecks(BL) {
   }}};
   for(const name of ["dsb-coast.js","dsb-geography.js","dsb-water.js"]){
     const file=readFileSync(new URL("../src/js/"+name,import.meta.url),"utf8");
-    runInNewContext(file,context,{filename:name,timeout:30000});
+    runGame(file,context,{filename:name,timeout:30000});
   }
   BL=context.window.BL;
   const C=BL.dsbCoast,L=BL.dsbGeography.build(),actor={bodyHeight:1.370,bodyRadius:.697};
@@ -46575,6 +46722,119 @@ const pokerEmoteChecks = () => {
   }
   record("poker emotes: five gestures, none a knock (two raps are a check's alone), each starting and ending on the sitting pose and moving in between", E.GESTURES.length === 6 && !E.GESTURES.includes("knock") && everyGestureSettles && everyGestureMoves);
   record("poker emotes: a gesture writes only the arms and the head", foreign === 0, "foreign writes " + foreign);
+};
+// The Ember Den's chip shuffle (poker-chip-shuffle.js) in a bare context: one loop lands each of its ten chips once,
+// one every 0.059 s or so through the riffle, alternating sides from the finger side's bottom chip, with two
+// squaring taps and the set-down; the loop meets itself (two stacks of five, flat, at its start and end); and a pose's
+// shuffle bit is one the room accepts (inside the visual flags' range) and none another flag uses.
+const pokerChipShuffleChecks = BL => {
+  const context = { window: { BL: {} } };
+  runInNewContext(readFileSync(join(root, "src/js/poker-chip-shuffle.js"), "utf8"), context);
+  const C = context.window.BL.pokerChipShuffle;
+  const kinds = []; C.events(-1, C.LOOP, k => kinds.push(k));
+  const gaps = Array.from(C.LANDS).slice(1).map((t, k) => t - C.LANDS[k]);
+  record("poker chip shuffle: a loop is 2.7 s and lands ten chips one every 0.059 s, then taps the pile square twice and sets the top half down",
+    Math.abs(C.LOOP - 2.7) < 1e-9 && kinds.filter(k => k === "shuffle").length === 10 && kinds.filter(k => k === "square").length === 3
+      && gaps.every(g => Math.abs(g - 0.0587) < 0.001), kinds.join() + " " + gaps.map(g => g.toFixed(4)).join());
+  const a = C.solve(0, new Float32Array(40)).slice(), b = C.solve(C.LOOP - 1e-6, new Float32Array(40)).slice();
+  const stacks = out => { const x = []; for (let k = 0; k < 10; k++) x.push(Math.sign(out[k * 4]) * (k % 2 ? -1 : 1)); return x; };
+  const flat = out => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].every(k => Math.abs(out[k * 4 + 3]) < 1e-6);
+  record("poker chip shuffle: the loop starts and ends as two flat stacks of five side by side", flat(a) && flat(b) && stacks(a).every(s => s === 1) && Math.abs(Math.abs(b[0]) - Math.abs(a[0])) < 0.02, JSON.stringify([Array.from(a.slice(0, 8)), Array.from(b.slice(0, 8))]));
+  // Mid riffle the chip in flight is between its leaning stack and the pile, never under the felt.
+  let under = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, new Float32Array(40)); for (let k = 0; k < 10; k++) if (o[k * 4 + 1] < 0.055 / 2 - 1e-6) under++; }
+  record("poker chip shuffle: no chip dips into the felt over a loop", under === 0, "under " + under);
+  // Two chips' cross sections (2R by H), by separating axes: how deep one cuts into the other, in chip thicknesses.
+  const cut = (o, i, j) => {
+    let least = 1;
+    for (const t of [o[i * 4 + 3], o[j * 4 + 3], o[i * 4 + 3] + Math.PI / 2, o[j * 4 + 3] + Math.PI / 2]) {
+      const x = Math.cos(t), y = Math.sin(t), half = k => 0.17 * Math.abs(Math.cos(o[k * 4 + 3]) * x + Math.sin(o[k * 4 + 3]) * y) + 0.0275 * Math.abs(Math.cos(o[k * 4 + 3]) * y - Math.sin(o[k * 4 + 3]) * x);
+      least = Math.min(least, half(i) + half(j) - Math.abs((o[i * 4] - o[j * 4]) * x + (o[i * 4 + 1] - o[j * 4 + 1]) * y));
+    }
+    return least / 0.055;
+  };
+  let deepest = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, new Float32Array(40)); for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) deepest = Math.max(deepest, cut(o, i, j)); }
+  record("poker chip shuffle: the chips interlace without cutting into each other", deepest < 0.05, "deepest " + deepest.toFixed(3));
+  // The chips shuffled are the seat's own (poker-chips.js `lend`): none made or lost, stopping puts them back where
+  // they stood, an all in takes them, and a stack under ten has none to shuffle.
+  const view = BL.pokerModels.build().tables[0], chips = BL.pokerChips.create([view]), tb = chips.tables[0], near = { full: true, drawn: () => true, listen: () => 0, panOf: () => 0 };
+  runInNewContext(readFileSync(join(root, "src/js/poker-chip-shuffle.js"), "utf8"), { window: { BL } });
+  const room = BL.pokerChipShuffle.create({ chips: chips.tables, sound: () => {} });
+  const seat = (stack, bet = 0) => ({ id: "a", name: "A", stack, style: 0, roundBet: bet, totalBet: bet, dead: 0, inHand: true, folded: false, lastAction: bet ? "All in" : "" });
+  const table = (p, hand = 1) => ({ hand, blinds: [5, 10], result: null, seats: [p, ...new Array(8).fill(null)] });
+  const run = (seconds, each = () => {}) => { for (let f = 0; f < seconds * 60; f++) { chips.update(1 / 60); room.update(1 / 60, near); each(); } };
+  const where = () => tb.holder.children.filter(n => n.visible).map(n => [n.position.x, n.position.y, n.position.z].map(v => v.toFixed(3)).join()).sort().join(" ");
+  const first = table(seat(1000)); chips.sync(0, first, null, false); run(1);
+  const still = where(), used = tb.used;
+  let most = 0; room.want(0, true, 0); run(4, () => { most = Math.max(most, tb.holder.children.filter(n => n.visible).length); });
+  const left = new Set(where().split(" ")), stay = still.split(" ").filter(p => left.has(p)).length;
+  const lent = room.held(0), away = where() !== still, worth = tb.value(0);
+  // A peek pauses it: the ten stay off the stack, still and level, and it goes on after.
+  room.pause(0, true); run(0.5); const pausedAt = where(), at = room.time(0); run(1);
+  const tall = new Set(tb.holder.children.filter((n, c) => n.visible && tb.holds(0, c)).map(n => n.position.y.toFixed(3))).size;
+  const paused = room.held(0) && where() === pausedAt && room.time(0) === at && tall === 5 && room.under(0) > 0;
+  room.pause(0, false); run(1); const resumed = room.held(0) && room.time(0) > at && room.under(0) === 0;
+  record("poker chip shuffle: a peek pauses it, its ten chips standing still in two level stacks where they are, and it goes on after", paused && resumed, JSON.stringify({ paused, resumed, tall }));
+  // Stopped as a peek's pause begins, they all go back to the stack.
+  room.pause(0, true); run(0.1); room.stop(0); run(0.6); const stranded = where() !== still;
+  record("poker chip shuffle: stopped while a peek pauses it, every chip is back on the stack", !stranded, where());
+  room.pause(0, false); run(0.6); room.want(0, true, 10); run(1);
+  room.stop(0); const let0 = room.held(0), back = where() === still; run(0.6);
+  record("poker chip shuffle: it shuffles ten of the seat's own chips, and stopping puts them back where they stood at once", lent && away && stay === used - 10 && most === used && tb.used === used && worth === 1000 && !let0 && back && where() === still,
+    JSON.stringify({ lent, away, stay, most, used, now: tb.used, worth, let0, back, later: where() === still }));
+  // Two colours where they come to ten between them (8 and 2), more where they don't (5, 3 and 3), each as its stack holds.
+  const P = BL.pokerModels, Z = P.ZONES, hand = () => tb.holder.children.filter((n, c) => n.visible && tb.holds(0, c)).length;
+  const colours = stack => {
+    chips.sync(0, table(seat(stack), stack), null, false); run(1);
+    const had = tb.counts(0, new Int32Array(8)); room.stop(0); room.want(0, true, 1e6 + stack); run(1);
+    const out = new Int32Array(8); for (let c = 0; c < BL.pokerChips.CAP; c++) if (tb.holds(0, c)) out[tb.chip(c).den]++;
+    room.stop(0); run(0.6);
+    const order = [...had].map((n, d) => [n, d]).filter(x => x[0]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    return { stack, had: [...had].join(" "), out: [...out].join(" "), sum: out.reduce((a, b) => a + b), used: out.filter(Boolean).length, two: order[0][0] + (order[1] ? order[1][0] : 0), total: had.reduce((a, b) => a + b) };
+  };
+  const mixes = []; for (let stack = 5; stack <= 1500; stack += 5) mixes.push(colours(stack));
+  const wrong = mixes.filter(m => m.total < 10 ? m.sum : m.sum !== 10 || (m.two >= 10) !== (m.used <= 2));
+  record("poker chip shuffle: ten chips of two colours, or more where the two biggest stacks fall short of ten, and none from fewer than ten chips",
+    !wrong.length && mixes.some(m => m.total < 10) && mixes.some(m => m.used > 2) && mixes.some(m => m.used === 2), JSON.stringify(wrong.slice(0, 4)));
+  const before = table(seat(1000), 9000); chips.sync(0, before, null, false); run(1); room.want(0, true, 2e6); run(1);
+  const again = hand(), part = table(seat(700, 300), 9000); part.seats[0].lastAction = "Raise"; chips.sync(0, part, before, false);
+  const all = table(seat(0, 1000), 9000); chips.sync(0, all, part, false); const taken = hand(); run(3);
+  record("poker chip shuffle: an all in takes the chips being shuffled", again === 10 && taken === 0 && tb.value(BL.pokerChips.BET) === 1000 && tb.value(0) === 0 && !room.held(0),
+    JSON.stringify({ again, taken, bet: tb.value(BL.pokerChips.BET), held: room.held(0) }));
+  // Regression: a shuffle started while a won pot is still being sorted took chips of the loose pile, which the sorting
+  // then flew out of the hand, so it kept starting over.
+  const sorts = [105, 155, 205, 255, 305, 405].map((kept, h) => {
+    const pot = 900, rival = { ...seat(0, pot), id: "b", name: "B" }, call = table(seat(kept, pot), 9100 + h), won = table({ ...seat(kept + 2 * pot), totalBet: pot, lastAction: "" }, 9100 + h);
+    call.seats[1] = rival; won.seats[1] = { ...rival, roundBet: 0 };
+    won.result = { awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], revealed: true, pots: [{ amount: 2 * pot, winners: [0] }] };
+    chips.sync(0, call, null, false); run(1); chips.sync(0, won, call, false);
+    let last = -1, restarts = 0, unsorted = 0, sorting = 0;
+    run(16, () => {
+      if (tb.loose[0]) room.want(0, true, 3e6 + h * 10);
+      if (!room.held(0)) { if (last >= 0) restarts++; last = -1; return; }
+      const at = room.time(0); if (at < last) restarts++; last = at;
+      if (tb.loose[0]) sorting++;
+      for (let c = 0; c < BL.pokerChips.CAP; c++) if (tb.holds(0, c) && !tb.chip(c).sorted) unsorted++;
+    });
+    room.stop(0);
+    return { kept, sorting, unsorted, restarts };
+  });
+  record("poker chip shuffle: while a won pot is sorted it keeps to the sorted chips and never starts over", sorts.some(r => r.sorting) && sorts.every(r => !r.unsorted && !r.restarts), JSON.stringify(sorts));
+  // Every seat's place: its two columns wholly on the felt, clear of every seat's bet and button and of every chip column of every stacking style, and at most a little
+  // over half a chip over the sitter's own cards.
+  const K = P.CARD_K, off = [];
+  for (let k = 0; k < 9; k++) {
+    const x = room.spot[k * 3], z = room.spot[k * 3 + 1], yaw = room.spot[k * 3 + 2];
+    for (const side of [-1, 1]) for (let a = 0; a < 24; a++) {
+      const r = 0.17 * K, u = side * 0.182 * K + r * Math.cos(a * Math.PI / 12), v = r * Math.sin(a * Math.PI / 12), px = x + Math.cos(yaw) * u + Math.sin(yaw) * v, pz = z - Math.sin(yaw) * u + Math.cos(yaw) * v;
+      if ((px / P.FELT_A) ** 2 + (pz / P.FELT_B) ** 2 > 1) off.push(k + " felt");
+      Z.seats.forEach((st, i) => { for (const name of ["cards", "bet", "button"]) { if (i === k && name === "cards") continue; const q = st[name], dx = px - q.x, dz = pz - q.z; if (Math.abs(dx * Math.cos(q.yaw) - dz * Math.sin(q.yaw)) < q.hw && Math.abs(dx * Math.sin(q.yaw) + dz * Math.cos(q.yaw)) < q.hd) off.push(k + " " + i + name); }
+        if (i !== k) for (const style of Object.values(Z.styles)) for (const col of style.columns) if (Math.hypot(px - st.stack.x - Math.cos(st.stack.yaw) * col.side - Math.sin(st.stack.yaw) * col.fwd, pz - st.stack.z + Math.sin(st.stack.yaw) * col.side - Math.cos(st.stack.yaw) * col.fwd) < P.CHIP_R) off.push(k + " " + i + "chips"); });
+    }
+  }
+  const lap = Z.seats.map((st, k) => { const q = st.cards, dx = room.spot[k * 3] - q.x, dz = room.spot[k * 3 + 1] - q.z; return dx * Math.cos(q.yaw) - dz * Math.sin(q.yaw) + (0.182 + 0.17) * K + q.hw; });
+  record("poker chip shuffle: at every seat the chips lie on the felt by the cards, a little over their edge at most, clear of everyone else's cards and chips", !off.length && Math.max(...lap) < 0.085, [...new Set(off)].join() + " over the cards " + lap.map(l => l.toFixed(3)).join());
+  chips.dispose();
+  record("poker chip shuffle: its pose bit is inside the room's visual flags (8191) and clear of the others (1 to 64, 256 to 4096)", C.BIT === 128 && C.BIT <= 8191 && (C.BIT & (1 | 2 | 4 | 8 | 16 | 32 | 64 | 768 | 1024 | 2048 | 4096)) === 0);
 };
 // BEGIN pokerCarryChecks
 // Ask Ooga To Move's pure parts (grand hall wave 3, Task B1): poker-carry.js's poses for the carrier (lift, hold, wind,
@@ -48018,7 +48278,7 @@ const pokerAudioChecks = (BL) => {
 // The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
 const pokerFoleyChecks = async () => {
   const source = readFileSync(join(root, "src/js/poker-foley.js"), "utf8");
-  const keys = ["riffle", "card", "chip", "bet", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "room"];
+  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "room"];
   const fresh = (room = false, hold = false, fetcher = null) => {
     const nodes = [], sources = [], pending = [], decoded = [];
     let loads = 0;
@@ -48039,8 +48299,10 @@ const pokerFoleyChecks = async () => {
   const run = fresh(), p = run.player;
   const early = p.play("card"), a = p.prepare(), b = p.prepare();
   await a;
-  const ready = a === b && run.loads === 1 && run.decoded.length === 13 && run.sources.length === 0;
+  const ready = a === b && run.loads === 1 && run.decoded.length === 16 && run.sources.length === 0;
   for (let i = 0; i < 8; i++) p.play("chip");
+  // A chip's two takes alternate: no two landings in a row are the same recording.
+  const alternates = run.sources[0].buffer !== run.sources[1].buffer && run.sources[0].buffer === run.sources[2].buffer;
   const full = !p.play("card"), original = run.sources.slice();
   const turn = p.play("turn", true), turnSource = run.sources.at(-1), allin = p.play("allin");
   p.play("bank", true);
@@ -48055,9 +48317,9 @@ const pokerFoleyChecks = async () => {
   const nextTurn = p.play("turn", true);
   original[0].onended(); const reused = p.play("card");
   p.dispose();
-  record("poker foley: loads once without replaying missed cues, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
-    !early && ready && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
-    JSON.stringify({ early, ready, full, reserved, bellKept, bellPriority, bellStopped, nextTurn, reused, nodes: run.nodes.length }));
+  record("poker foley: loads once without replaying missed cues, alternates a sound's takes, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
+    !early && ready && alternates && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
+    JSON.stringify({ early, ready, alternates, full, reserved, bellKept, bellPriority, bellStopped, nextTurn, reused, nodes: run.nodes.length }));
   const room = fresh(true);
   await room.player.prepare();
   room.player.play("room");
@@ -48088,8 +48350,8 @@ const pokerFoleyChecks = async () => {
   const finishing = retry.player.prepare();
   downloads.get("card")();
   for (let i = 0; i < 12; i++) await Promise.resolve();
-  const bounded = requests.size === 13 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
-    && retry.decoded.length === 13 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 13;
+  const bounded = requests.size === 16 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
+    && retry.decoded.length === 16 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 16;
   for (const resolve of retry.pending) resolve({});
   const recovered = await finishing;
   const playable = retry.player.play("card");
@@ -53636,6 +53898,12 @@ const repoIslandChecks = (BL, island) => {
   record("repo feed: a first reading lights without celebrating, a newer merge is fresh, unknown repositories and merges older than the day are skipped, a malformed reply refuses and an empty one puts the totems out",
     first && fresh && refused && cleared, JSON.stringify({ first, fresh, refused, cleared, events: events.length }));
 };
+// A part missing from CI's matrix would drop its checks without a failure anywhere.
+const unitWorkflowChecks = () => {
+  const parts = (file, list) => (readFileSync(join(root, ".github/workflows", file), "utf8").match(list)?.[1] || "").split(/[, +]+/).sort().join();
+  const run = parts("tests.yml", /^ +part: \[([^\]]+)\]$/m), commit = parts("pages.yml", /^ +unit_parts=\(([^)]+)\)$/m), all = [...UNIT_PART_NAMES].sort().join();
+  record("unit tier: CI's matrix and the built page's commit each run every part once", run === all && commit === all, JSON.stringify({ run, commit, all }));
+};
 const artifactUnitProof = () => {
   const workflow = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
   const script = workflow.split("      - name: Commit the built page\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
@@ -53668,9 +53936,9 @@ const artifactUnitProof = () => {
       ["diverged", 1, 0, "none", 1, "diverged 2"], ["superseded", 1, 0, "none", 1, "ahead 1"]]) {
       const result = spawnSync("bash", ["-e", "-c", doubles + script], { cwd: dir, encoding: "utf8", timeout: 5000,
         env: { ...process.env, GH_TOKEN: "character-app", UNIT_STATUS_TOKEN: "actions-job", GITHUB_REPOSITORY: "fixture/repo",
-          GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", COMPARE: compare,
+          GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", RUNNER_TEMP: dir, COMPARE: compare,
           CHANGED: String(changed), UNIT_EXIT: String(unit), STATUS_FAIL: status, PUSH_EXIT: String(push) } });
-      const lines = result.stdout.split("\n"), ran = lines.indexOf("npm|run test:unit"), pushed = lines.indexOf("git|push origin HEAD:rock");
+      const lines = result.stdout.split("\n"), ran = lines.findIndex(l => l.startsWith("npm|") && l.endsWith(" run test:unit")), pushed = lines.indexOf("git|push origin HEAD:rock");
       const pending = lines.findIndex(l => l.includes("state=pending")), success = lines.findIndex(l => l.includes("state=success") && l.includes("context=Unit ·"));
       const failure = lines.findIndex(l => l.includes("state=failure")), cleaned = lines.at(-2) === "git|push origin --delete automation/site-artifact-123-1";
       const superseded = lines.some(l => l.startsWith("::notice::rock moved past merged-sha"));
@@ -55376,20 +55644,32 @@ const pokerSeatedChecks = () => {
 const pokerChipChecks = (BL) => {
   const C = BL.pokerChips, P = BL.pokerModels, R = BL.pokerRules, S = BL.scene, D = C.DENOMS, SEATS = R.SEATS;
   const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
-  const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[D.length - 1];
+  const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[C.PLAQUE - 1];
   // Rule: every amount to the pool's total composes exactly, both ways, and the cap is the sum of what the buckets hold.
   {
     let exact = true, spreadLow = 0, greedyLow = 0;
     for (let v = 0; v <= 20000; v++) for (const fn of [C.spread, C.greedy]) {
       fn(v, comp); if (valueOf(comp) !== v || comp.some(n => n < 0 || !Number.isInteger(n))) exact = false;
-      if (v <= Math.max(C.TOTAL, TOP - 1)) { let low = 0; for (let k = 0; k < D.length - 1; k++) low += comp[k]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
+      if (v <= Math.max(C.TOTAL, TOP - 1)) { let low = 0; for (let k = 0; k < C.PLAQUE - 1; k++) low += comp[k]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
     }
     let denseMost = 0;
-    for (let v = 0; v <= R.FELT_MAX; v++) { C.stacked(v, comp); if (valueOf(comp) !== v) exact = false; const top = comp.findLastIndex(n => n > 0); if (v >= C.FEW * D[1] && comp[top] < C.FEW) exact = false; denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); C.greedy(v, comp); denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); }
-    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + Math.ceil(C.TOTAL / TOP), C.BUCKETS * denseMost) + 48;
-    const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0,#eab72a,#f07d12,#111115" && D.join() === "1,5,25,100,500,1000,5000,10000";
-    record("poker chips: every amount composes exactly in 1, 5, 25, 100, 500, 1K, 5K and 10K (ivory, red, green, charcoal, purple, yellow, orange, black), and the pool's cap is worked out from them and the rules' table limit",
+    for (let v = 0; v < D[C.PLAQUE]; v++) { C.stacked(v, comp); if (valueOf(comp) !== v) exact = false; const top = comp.findLastIndex(n => n > 0); if (v >= C.FEW * D[1] && comp[top] < C.FEW) exact = false; denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); C.greedy(v, comp); denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); }
+    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + Math.ceil(C.TOTAL / TOP), C.BUCKETS * denseMost) + 48 + 2 * R.FELT_MAX / D[C.PLAQUE];
+    const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0,#eab72a,#f07d12,#111115,#121216" && D.join() === "1,5,25,100,500,1000,5000,10000,100000";
+    record("poker chips: every amount composes exactly in 1, 5, 25, 100, 500, 1K, 5K and 10K (ivory, red, green, charcoal, purple, yellow, orange, black) and the 100K plaque, and the pool's cap is worked out from them and the rules' table limit",
       exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.DENSE_MOST === denseMost && C.CAP === cap && C.MAX_TOTAL >= R.FELT_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.FELT_MAX }));
+  }
+  // Rule: no stack stands higher than the eyes of the shortest Ooga a player can be, whatever it holds and however it is stacked: it is
+  // changed into bigger chips, and 10Ks that would still pass it into plaques, a pile of their own.
+  {
+    const { chips } = make(), tb = chips.tables[0], low = P.sitY(0.8) + 0.85 * 0.8, high = [], lost = [];
+    let plaques = 0;
+    for (let style = 0; style < 3; style++) for (const stack of [7, 250, 1000, 1999, 9999, 23456, 99999, 190000, 345678, 999999]) {
+      chips.sync(0, { hand: 1, blinds: [5, 10], result: null, seats: [{ id: "a", name: "A", stack, style, roundBet: 0, totalBet: 0, inHand: false, folded: false, lastAction: "" }, ...new Array(8).fill(null)] }, null, true);
+      let top = 0; for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h) { top = Math.max(top, h.y + C.CHIP_H); if (h.den === C.PLAQUE) { plaques++; if (Math.hypot(h.x - P.ZONES.seats[0].plaque.x, h.z - P.ZONES.seats[0].plaque.z) > 0.001) lost.push(stack); } } }
+      if (top > low) high.push([style, stack, top]); if (tb.value(0) !== stack) lost.push(stack);
+    }
+    record("poker chips: no stack is taller than the shortest Ooga's eyes, however it is stacked, and it still adds up, past 100K with plaques in a pile of their own", !high.length && !lost.length && plaques > 0, JSON.stringify({ high, lost, plaques }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });
@@ -55429,8 +55709,15 @@ const pokerChipChecks = (BL) => {
       const a = list[i], b = list[k];
       // Touching columns (2 * CHIP_R apart, as ZONES.styles stands them) meet at a line; float32 places keep 1e-5 m.
       if (Math.hypot(a.x - b.x, a.z - b.z) >= 2 * P.CHIP_R - 1e-5) continue;
-      const lo = Math.max(a.y - a.tilt, b.y - b.tilt), hi = Math.min(a.y + C.CHIP_H + a.tilt, b.y + C.CHIP_H + b.tilt);
-      if (hi > lo - 0.0004) bad.push("overlap " + a.bucket + "/" + b.bucket);
+      // Over every point both cover, one lies over the other: chips lean on each other, so heights are taken point by point.
+      let over = 0, through = false;
+      for (let t = 0; t < 120 && !through; t++) {
+        const f = Math.sqrt((t % 5 + 1) / 5) * P.CHIP_R * 0.995, u = a.x + f * Math.cos(t * 0.2618), v = a.z + f * Math.sin(t * 0.2618);
+        if (Math.hypot(u - b.x, v - b.z) > P.CHIP_R * 0.995) continue;
+        const d = a.y + a.gx * (u - a.x) + a.gz * (v - a.z) - b.y - b.gx * (u - b.x) - b.gz * (v - b.z), side = Math.sign(d);
+        through = Math.abs(d) < C.CHIP_H + 0.0004 || over !== 0 && side !== over; over = side;
+      }
+      if (through) bad.push("overlap " + a.bucket + "/" + b.bucket);
     }
     return { bad, list };
   };
@@ -56230,7 +56517,7 @@ const pokerDealChecks = (BL) => {
       least < 8 * 6000 && k > snaps.length / 2, JSON.stringify({ least, perFrame: +(least / 6000).toFixed(2), windows, played: k, of: snaps.length }));
   }
 };
-const pokerUnitChecks = async BL => {
+const pokerRoomChecks = async (BL) => {
   pokerChecks(BL);
   await pokerSmokeChecks(BL);
   pokerMarbleChecks(BL);
@@ -56246,12 +56533,15 @@ const pokerUnitChecks = async BL => {
     record("poker: stained-glass light peaks at 16:30 UTC in " + (month ? "summer" : "winter"),
       samples.every((value, i) => value === [0, .5, 1, 1, .5, 0, 0][i]), JSON.stringify(samples));
   }
+};
+const pokerPlayChecks = async (BL) => {
   pokerEveningChecks(BL);
   pokerCardLayerChecks(BL);
   pokerTellPropChecks(BL);
   pokerChipChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();
+  pokerChipShuffleChecks(BL);
   pokerCarryChecks(BL);
   pokerSeatingChecks(BL);
   pokerClockChecks(BL);
@@ -56263,7 +56553,39 @@ const pokerUnitChecks = async BL => {
   await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
 };
-const unitChecks = async () => {
+const pokerUnitChecks = async (BL) => { await pokerRoomChecks(BL); await pokerPlayChecks(BL); };
+// CI runs the unit tier as parts on separate machines (the matrix in .github/workflows/tests.yml): UNIT_PART names one
+// or several joined by "+", and unset runs the whole tier. "source" is what runs before the page's modules load, and
+// "rest" everything no other part holds.
+const UNIT_PARTS = {
+  games: () => gameRulesChecks(),
+  hopper: (BL) => cloudHopperFailureChecks(BL),
+  room: (BL) => pokerRoomChecks(BL),
+  table: (BL) => pokerPlayChecks(BL),
+  sky: async () => { await cosmosChecks(); await cosmosSkyChecks(); },
+  raid: async () => { await raidSaveChecks(); await raidChecks(); await raidSecretsChecks(); await raidMusicChecks(); }
+};
+const UNIT_PART_NAMES = ["source", ...Object.keys(UNIT_PARTS), "rest"];
+const UNIT_PART = process.env.UNIT_PART ? process.env.UNIT_PART.split("+") : null;
+for (const name of UNIT_PART || []) if (!UNIT_PART_NAMES.includes(name)) throw new Error(`Unknown UNIT_PART "${name}" (${UNIT_PART_NAMES.join(" | ")})`);
+const unitPart = async (name, BL) => { if (!UNIT_PART) await UNIT_PARTS[name](BL); };
+// rule: every Ember Den panel, dialog and button is made from the one set of styles at the top of its part of style.css
+// (--ui-*), so a new one looks like the rest: its corners, and how a chosen button looks, are never written out by hand.
+const emberDenStyles = () => {
+  const off = [], SHAPE = /^((0|inherit|[\d.]+%|\/|var\(--ui-r(-\w+)?\))\s*)+$/;
+  for (const file of ["style.css", "poker-panel.css"]) {
+    const css = readFileSync(join(root, "src", file), "utf8").replace(/\/\*[^]*?\*\//g, "");
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/poker|htlc/.test(selector) || selector.trim().startsWith("@")) continue;
+      const at = `${file} ${selector.trim().replace(/\s+/g, " ").slice(0, 110)}`;
+      for (const [, value] of body.matchAll(/border(?:-(?:top|bottom)-(?:left|right))?-radius:\s*([^;]+)/g)) if (!SHAPE.test(value.trim())) off.push(`${at}: border-radius ${value.trim()}`);
+      if (/aria-pressed="true"/.test(selector) && /#4fd08f\b/i.test(body)) off.push(`${at}: a chosen look of its own`);
+    }
+  }
+  record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in style.css", off.length === 0, off.join("\n"));
+};
+const sourceChecks = async () => {
+  emberDenStyles();
   await lecturePlayerChecks();
   dsbIslandWadingChecks();
   const caves = caveDirectoryProof();
@@ -56388,6 +56710,10 @@ record("character visibility source bakes: ownership wrappers share exact immuta
     Object.values(separateBodies).every(Boolean), JSON.stringify(separateBodies));
   await distributionAudioChecks();
   await worldMapChecks();
+  unitWorkflowChecks();
+};
+const unitChecks = async () => {
+  if (!UNIT_PART || UNIT_PART.includes("source")) await sourceChecks();
   const canvasStub = () => ({
     width: 0, height: 0,
     getContext: () => ({
@@ -56449,6 +56775,8 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const BL = globalThis.BL;
   if (ARGS.includes("poker-unit")) { await pokerUnitChecks(BL); return; }
   if (ARGS.includes("cloud-hopper-controller")) { await cloudHopperFailureChecks(BL); return; }
+  for (const name of UNIT_PART || []) if (UNIT_PARTS[name]) await UNIT_PARTS[name](BL);
+  if (UNIT_PART && !UNIT_PART.includes("rest")) return;
   await tessCacheChecks(BL);
   variantCacheChecks(BL);
   modelResidencyChecks(BL);
@@ -56579,7 +56907,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   if(ARGS.includes("ink-unit"))return;
   bigBitcoinChecks(BL);
   if(ARGS.includes("big-unit"))return;
-  await pokerUnitChecks(BL);
+  await unitPart("room", BL); await unitPart("table", BL);
   {
     // A roof lip may intersect the visual pose, but a blocked core rejects a mount.
     const solid = (_x, y, z) => y > 1 && z >= 0;
@@ -56709,8 +57037,8 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   sharedTessNewsChecks(BL);
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
-  await cloudHopperFailureChecks(BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await cosmosChecks(); await cosmosSkyChecks(); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await gameRulesChecks(); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await raidSaveChecks(); await raidChecks(); await raidSecretsChecks(); await raidMusicChecks();
+  await unitPart("hopper", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.

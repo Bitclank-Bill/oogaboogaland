@@ -19,6 +19,7 @@
     if (!s || !Array.isArray(s.seats) || s.seats.length !== snap.seats.length) return { ...snap, fairPhase: "idle" };
     snap.phase = typeof s.phase === "string" ? s.phase : "waiting"; snap.hand = Number(s.hand) || 0; snap.pot = Number(s.pot) || 0;
     snap.board = Array.isArray(s.board) ? s.board.slice(0, 5) : [];
+    if (Array.isArray(s.blinds) && s.blinds.length === 2 && s.blinds.every(b => b > 0)) snap.blinds = s.blinds.map(Number);
     snap.seats = s.seats.map((x, k) => x ? { id: x.bot ? BL.pokerCarry.botId(i, k) : `seat-${k}`, name: String(x.name), bot: !!x.bot, style: Number.isInteger(x.style) ? x.style : 0, stack: Number(x.stack) || 0,
       inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
     return { ...snap, fairPhase: fairOf(snap.phase) };
@@ -46,10 +47,15 @@
     };
     // The table version a move was sent at, until the server's state answers it (moved on, or `you.ack` refusing it).
     let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0, pending = -1;
+    // Seated and in the game: not watching from the chair, sitting out or leaving. Only then does a hidden page play on.
+    const playing = () => {
+      const you = last && last.you, seat = you && you.seat >= 0 ? last.game.seats[you.seat] : null;
+      return !!seat && !you.look && !you.standing && seat.state !== "sittingOut";
+    };
     const follow = i => {
       if (link) link.close();
       selected = i; last = null; pending = -1;
-      link = BL.gameNet.open("poker", `table-${i + 1}`, { state: msg => {
+      link = BL.gameNet.open("poker", `table-${i + 1}`, { keep: playing, state: msg => {
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
@@ -93,18 +99,23 @@
       },
       action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
-        const plan = value && value.plan === "wait" ? "wait" : "post";
+        // (`look`: the chair alone, watching; the chips, as many as `value` asks for, come with `post` or `wait`, worker/src/games/poker.js)
+        const plan = value && (value.plan === "wait" || value.plan === "look") ? value.plan : "post";
         const style = value && Number.isInteger(value.style) ? { style: value.style } : null;
         if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style });
         else if (name === "join" || name === "quick") send({ t: "sit", plan, ...style });
         // The visitor's chip stacking style, shown on their seat at once; and their table's rules, when they host it.
         else if (name === "chips") send({ t: "style", style: value });
         else if (name === "setup") send({ t: "setup", blinds: value.blinds, act: value.act, bots: value.bots, stack: value.stack });
-        else if (name === "post" || name === "wait") send({ t: "plan", plan: name });
+        else if (name === "post" || name === "wait") send({ t: "plan", plan: name, ...(value > 0 ? { chips: value } : null) });
         else if (name === "depart" || name === "stand") send({ t: "stand" });
         else if (name === "refill") send({ t: "refill" });
+        // An NPC the visitor's Ooga picks up out of chair `value`: out of the game, as a player who leaves.
+        else if (name === "move") send({ t: "move", seat: value });
         // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
         else if (name === "sitout" || name === "back") send({ t: name });
+        // Showing the visitor's cards once a hand they won by folds is over.
+        else if (name === "show") send({ t: "show" });
         else if (name === "fold") act("fold", expectedVersion);
         else if (name === "call") { const l = snapshots[selected].legal; act(l && l.check ? "check" : "call", expectedVersion); }
         else if (name === "raise") act("raise", expectedVersion, value);
@@ -116,7 +127,20 @@
       // clock, 0 for none), worker/src/games/poker.js.
       get sitWish() { return last && last.you ? last.you.out || 0 : 0; },
       get releaseAt() { return last && last.you && last.you.releaseAt ? last.you.releaseAt / 1000 : 0; },
+      // Watching from the chair, yet to get chips; and a seat asked for that the server gives once the hand ends.
+      get looking() { return !!(last && last.you && last.you.seat >= 0 && last.you.look); },
+      // The chips the visitor may still bring to their seat (-1 not counted yet), how many of them free, and a draw under way.
+      get purse() { return last && last.you ? last.you.chips : -1; }, get free() { return last && last.you ? last.you.free : 0; },
+      // All the visitor's chips but those on their seat here, -1 not counted yet.
+      get rest() { return last && last.you && Number.isSafeInteger(last.you.rest) ? last.you.rest : -1; },
+      // How many of those are at another table, as last counted.
+      get afar() { return last && last.you && last.you.afar > 0 ? last.you.afar : 0; },
+      // The cashier's answers so far, and what the last one gave.
+      get tops() { return last && last.you && last.you.tops || 0; }, get topped() { return last && last.you && last.you.topped || 0; },
+      get buying() { return !!(last && last.you && last.you.buying); },
+      get asked() { return !!(last && last.you && last.you.seat < 0 && last.you.pending); },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
+      get playing() { return playing(); },
       // The followed table's rules (`{ blinds, act, bots, hosted }`, worker/src/games/poker.js) and whether the visitor hosts it.
       get setup() { return last && last.setup || null; }, get host() { return !!(last && last.you && last.you.host); },
       get fairness() { return { phase: last ? fairOf(last.game.phase) : "idle" }; },

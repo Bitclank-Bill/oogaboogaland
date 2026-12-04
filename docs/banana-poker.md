@@ -70,7 +70,7 @@ back to ₿IFRÖST, in front of that window, as does the HUD's Leave. Escape on 
 with nothing else to close, asks first: **Stay** (the default) keeps the player in
 the room, as do Escape and a press outside the question; **Leave** goes.
 
-On the gaming floor, walk up to a chair to see its table number and name. Choose **Open table** (Y on a keyboard) to watch, then **Take a seat** when you want to play. **Keep walking** dismisses the offer until you approach again. Jump and Act let you move past tables.
+On the gaming floor, walk up to a chair to see its table number and name. Facing an empty one, **Sit down** (Y on a keyboard) takes that seat. **Watch** (V, or on the Ember Den tab) keeps that table's players, board and pot in a panel at the left while you walk the room; press its name to fold it, or the cross to stop. Jump lets you move past tables.
 
 In **Table tools → Options**, **Play a practice hand** takes a free seat at the table shown (or the first with
 one), and you can pick a chair at any table. Sitting down works as it does at a live table: the computer
@@ -129,14 +129,18 @@ table view, taking a seat or switching between practice and live while carrying
 puts the guest down; leaving the room drops it and heals every pane at once. A
 seat you cleared stays empty for the rest of your visit.
 
-On live tables there are no computer opponents and the server owns the seats.
-There, up to five seats no player holds keep a seated guest's figure, the same
-pattern of seats as practice, and Ask Ooga To Move works on those figures too:
-only the figure moves, no seat changes. A figure is gone the moment a player
-sits in its seat. While you are seated at a live table it asks you to leave the
-seat first.
+At a live table the NPCs are the server's, and any signed-in player there may ask
+one to move. It goes as a player who leaves does (`move` in
+`worker/src/games/poker.js`): between hands its chair empties at once, during a
+hand its remaining turns are checked or folded at once and the chair empties
+before the next deal. The table keeps one NPC fewer until its host adds one in
+Table rules. Seated there yourself, you go once your own hand ends or is folded,
+sit out meanwhile, and are dealt in again when you sit back down; your seat and
+chips are kept. Nobody sits at a table of NPCs alone, so there it changes only
+your page's own game. The external live service seats no NPCs: its free seats
+keep a guest's figure, and only the figure moves.
 
-All of this is your page's own. Nothing about it is sent to the room: other
+Beyond that, all of this is your page's own. Nothing about it is sent to the room: other
 players see your Ooga walking as usual (the room is sent its place and head
 pitch, not its arms), never the guest it carries. Nothing here
 reads any seat's private cards: the opponents are the rules' own computer
@@ -152,7 +156,10 @@ is solid. Your seat stays at the bottom. Every occupied seat shows its
 character's face, and player stacks, round bets, dealer and blind markers,
 folds, all-ins and the acting player appear around the stitched leather rail.
 Community cards and the pot sit in the center, with chip stacks that grow with
-the pot. The dealer shows the room's own gorilla and dips to deal each hand.
+the pot. In the room no stack stands taller than the seated eyes of the shortest
+Ooga a player can be (`TALL` in `poker-chips.js`): its chips are changed into
+bigger ones first, and 10Ks that would still pass it into 100K plaques, polished
+black and gold, in a pile of their own. The dealer shows the room's own gorilla and dips to deal each hand.
 Your private cards and actions are in the lower dock. See
 [poker-interface.md](poker-interface.md) for the table view's details and its
 remaining play-tests.
@@ -189,10 +196,8 @@ table. Taking a second seat requires leaving the first.
 
 **Walk the floor** and Escape ask seated players to confirm their departure.
 **Stay at table** keeps the hand open. Confirming stands your Ooga right behind
-the chair it sat in, facing the table (or on the open floor nearest that). At the
-practice tables your chips go with you: standing keeps your stack and rack for
-the page life, until your next seat's game starts everyone on its starting stack
-(a refill to it is still free once you are down to nothing).
+the chair it sat in, facing the table (or on the open floor nearest that). Your
+chips go back to your total (see **Playing from the seat**).
 Practice folds at the next eligible turn and settles the hand immediately.
 Already all-in chips remain eligible. In a live hand, the connected worker
 finishes its card shares, folds at its next legal turn and releases the chair
@@ -808,14 +813,47 @@ the sitting pose by eye.
 ## Playing from the seat
 
 Walk up to an empty chair and press Y (the Action button on a touch screen) to
-sit. A seat taken during a hand is not dealt in. When that hand ends it either
+sit, always in first person, whatever view the last seat was played in. At a live
+table that is at once, a hand under way or not, and you watch from your chair
+with no chips on the table, asked how many to sit with. Choose an amount, then post the big
+blind or wait for it. Do neither and the chair is yours for ten minutes, then your Ooga
+stands. The first to sit at a table of NPCs hosts it and chooses its rules, or
+stands up again with **Stand up** or Escape.
+
+However many sit down at once, one hosts: the first the server takes. The others see
+who is setting up and may choose their chips meanwhile. A host who keeps someone
+waiting a minute passes the choice to them.
+
+Your chips are one total, kept between sessions. The banner shows it beside your
+Ooga, read as you come to a table; chips you hold at another table (another tab or
+device) count there as you last drew them, and the button says so. A seat takes up to the table's
+starting stack from it, and standing puts the seat's chips back. With under 1,000
+in all you can top up to 1,000 for free; with more, nothing is free. The cashier, a clanker in the cage by the entrance, tops you
+up too: walk up to the window with under 1,000 chips and press Space. Signed in,
+the total is your account's, the same at every table and on every device, and
+only the server counts it (`worker/src/games/poker-bank.js`). Signed out, it is
+kept in this browser (localStorage `ooga-poker-total`) for the practice tables.
+
+The chair you chose is the only one you are given. Taken first, you stay standing.
+If the table still holds another chair for you, you move to the one you chose,
+unless you are in the hand being played there.
+
+No NPC takes a chair a player has left. The host's count of computer opponents
+(Table rules as the game starts, then − and + in **Options** at any time) holds
+from the next hand: fewer leave, and more sit down only when the host adds them.
+
+Players at a table hear spectators standing within 8 m of them, unless **Hear
+spectators nearby** is off in **Options**; people walking the floor do not hear the
+tables.
+
+A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to
 reach it: **Post the big blind** or **Wait for the big blind**, remembered on
 this device. Posting in plays the very next hand wherever the seat is (a seat
 that falls on a blind posts that blind). While the table has no button yet, or fewer than two
 funded players, a new seat plays the next hand with no post. Computer
 opponents always play. **Sit out** (O) keeps the seat out of the next hands
-until **I'm back**, and two timeouts in a row sit a player out too (`sitOut`,
+until **Deal me in**, and two timeouts in a row sit a player out too (`sitOut`,
 `back` and `choose` in `poker-rules.js`).
 
 Every decision has a 15 s action clock and, behind it, a time bank that starts
@@ -868,7 +906,8 @@ the board on the felt (or, on a touch screen, pressing and holding it) shows
 the board's turned cards in 2D in the middle of the screen for as long as the
 pointer stays there, never a card the dealer has not turned yet. **Table panel**
 (T) opens the 2D panel, and **Back to 3D** returns from it. The view chosen
-last is used at the next sit (`ooga-poker-seat-view`). Anyone can watch a
+last is used at the next sit, at any table, 3D until one is chosen
+(`ooga-poker-seat-view`; **Play in** on the Ember Den tab's Settings page). Anyone can watch a
 table from the floor without sitting.
 
 ## Table emotes
@@ -993,6 +1032,61 @@ play-test: each tell and fidget on screen in the grand hall, and whether a full
 table looks alive or twitchy; the bead's fit on a short, a tall and a remote
 Ooga; the toss and push; the poses on Canvas 2D; two real
 accounts at a live table; the frame-rate lane.
+
+## Chip shuffle
+
+Seated, a player can shuffle their chips one-handed while they wait
+(`poker-chip-shuffle.js`): a right-click on the view, or the chip button first
+in the emotes the Emote button opens, starts it and the same again stops it; held, Left Shift shuffles until it is let go (never the right one, which with R resets the page). Their
+right fist, turned palm down (the forearm rolls with it), rests just over the top of
+two short columns on the felt, centred on them, next to their cards, where that hand rests, the body leaning in
+as far as the arm is too short (`poker-tells.js` `handle`; a few of the smallest
+Oogas' fists still stop a few centimetres short). The columns stand side by side, over the edge of the
+cards by as much as keeps them clear of the next seat's chips. Their
+inner edges are lifted and let go one chip at a time from the bottom, each side in
+turn, so they mesh as two upright columns; the columns are then pushed into one
+pile, tapped square and split again, on a 2.7 second loop in which no chip cuts
+into another.
+
+The chips are the player's own: ten lifted off their columns (`poker-chips.js`
+`lend`), of the two colours they hold most of, or of more where those two come to
+fewer than ten. The chips left keep their places. Those
+lifted still count in the stack, and a bet takes them once the others
+are not enough. With fewer than ten chips there is no shuffle and the chip button is
+disabled; an all in only holds it, and it goes on once the player has won chips
+back. They mix and come back as a real out-shuffle does. It runs whenever the player
+wants while seated, on their turn, folded or with a dialog open, until they stop it
+or stand up. The chips are in place the moment it starts and
+back on their columns the moment it stops, with no flight either way. A peek only pauses
+it: the ten chips stand as two short stacks where they are, under the hand that holds the cards, and it goes on
+after the peek.
+
+It builds on the table sounds: each chip landing in the riffle, each squaring tap
+and the set-down play the table's recorded chip landing (#1017, `poker-foley.js`,
+its two takes alternating; see [poker-sounds.md](poker-sounds.md)) through the table
+sounds (`poker-hud.js` `tableSound`, under Table sounds and the page's mute), softer
+with distance and panned to the shuffling seat's side, at the table the visitor sits
+at or looks at. The clicks are at least 12 ms apart and never take the last three of
+the table's eight voices, so the dealer's and the players' own sounds always have
+room. A chosen emote's gesture and a running tell still win over its fist, and it
+takes the place of a fidget while it runs.
+
+Nothing new goes over the wire: a shuffle is one bit of the pose's visual flags
+(128, beside the peek's 64), so every page in the room, seated or walking the
+floor, sees it at the chair that player holds and hears it if it is listening
+to that table, and an older page ignores it. A start is taken at most
+once every 0.6 seconds on the sending page and on every receiving one, so a
+spammed button or a flapping bit changes the pose at most about twice a second
+and never stacks sounds. Chips leave a stack only at the near tables and not
+under reduced motion; elsewhere the shuffle is heard alone, its chips in their
+stack and no fist over them. A chair that changes
+hands stops its shuffle at once, past the hold, so a new sitter never inherits
+the last one's chips; an emote's gesture or a tell gives the arm back to that
+pose for as long as it runs. A pen's barrel button right-clicks as a mouse's
+does.
+
+Still to play-test: two real accounts at a live table, one shuffling and one
+watching from a chair and from the rail; the chip button on a real phone.
 
 ## Files and validation handoff
 

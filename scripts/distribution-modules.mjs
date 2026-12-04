@@ -14,21 +14,22 @@ const hash = (text, encoding) => createHash("sha256").update(text, "utf8").diges
 // (about 18 MB), which would carry the single file past GitHub's 50 MB warning. The hosted pages still serve each as
 // its own same-origin file; the portable page carries its own smaller mono encodings.
 export const hostedOnly = (group) => group.startsWith("lounge-track-");
-export function externalizeModules(html, out, deferred, block, terrainWorker = null, transform = (src, text) => text, inline = [], micFilter = null, keepGeometry = null) {
+export function externalizeModules(html, out, deferred, block, terrainWorker = null, transform = (src, text) => text, inline = [], micFilter = null, keepGeometry = null, hiddenClock = null) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   if (!script) throw new Error("distribution: no inline script");
   const oldPolicy = `script-src 'sha256-${hash(script[1], "base64")}'`;
   if (html.split(oldPolicy).length !== 2) throw new Error("distribution: script hash not found");
   let body = script[1];
-  const named = {};
+  const named = {}, taken = [];
   mkdirSync(join(out, "js"), { recursive: true });
   for (const [group, sources] of deferred) {
     const parts = sources.map((src) => {
       const text = block(src);
       // A hosted-only group is not in the portable page at all: its bundle comes from the source.
       if (hostedOnly(group)) { if (body.includes(text)) throw new Error(`distribution: ${src} is hosted only but is in the page`); return transform(src, text); }
-      if (body.split(text).length !== 2) throw new Error(`distribution: ${src} is not in the page exactly once`);
-      body = body.split(text).join("");
+      const at = body.indexOf(text);
+      if (at < 0 || body.indexOf(text, at + text.length) >= 0) throw new Error(`distribution: ${src} is not in the page exactly once`);
+      taken.push([at, at + text.length, src]);
       return transform(src, text);
     });
     // Script evaluation can finish while another scene is active. Eager builders belong to the requested group;
@@ -44,6 +45,14 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
     writeFileSync(join(out, "js", name), bundle);
     named[group] = `/js/${name}`;
   }
+  // The page is tens of megabytes: what the groups took is cut out of it once, not copied again for each module.
+  let end = 0, kept = "";
+  for (const [from, to, src] of taken.sort((a, b) => a[0] - b[0])) {
+    if (from < end) throw new Error(`distribution: ${src} is not in the page exactly once`);
+    kept += body.slice(end, from);
+    end = to;
+  }
+  body = kept + body.slice(end);
   // A module that stays in the page's own script (`inline`) goes through `transform` where it stands.
   for (const src of inline) {
     const text = block(src);
@@ -54,7 +63,8 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
   const filter = micFilter ? `window.BL.micFilter = ${JSON.stringify(micFilter)};\n` : "";
   // Valhodl's baked geometry (scripts/distribution-keep.mjs), which src/js/keep-snapshot.js fetches as the land is entered.
   const keep = keepGeometry ? `window.BL.keepGeometry = ${JSON.stringify(keepGeometry)};\n` : "";
-  const updated = `\nwindow.BL = window.BL || {};\nwindow.BL.deferredScripts = ${JSON.stringify(named)};\n${worker}${filter}${keep}${body.replace(/^\n/, "")}`;
+  const clock = hiddenClock ? `window.BL.hiddenClock = ${JSON.stringify(hiddenClock)};\n` : "";
+  const updated = `\nwindow.BL = window.BL || {};\nwindow.BL.deferredScripts = ${JSON.stringify(named)};\n${worker}${filter}${keep}${clock}${body.replace(/^\n/, "")}`;
   return html.replace(script[0], () => `<script>${updated}</script>`)
     .replace(oldPolicy, `script-src 'self' 'sha256-${hash(updated, "base64")}'`);
 }
