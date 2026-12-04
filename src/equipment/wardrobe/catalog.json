@@ -433,7 +433,8 @@
         "hero-gamer",
         "beeforbacon",
         "fractalencrypt",
-        "defenwycke"
+        "defenwycke",
+        "marc26z"
       ],
       "version": "133898a22d1a23e59a336ba390514cb1a326f20f277a762f3ff5314a38d8a36c"
     },
@@ -494,7 +495,6 @@
       "slot": "hair",
       "label": "Light brown cap of hair",
       "creators": [
-        "hodldee",
         "rob1ham",
         "korg1970",
         "knorrium",
@@ -748,7 +748,8 @@
         "hero-gamer",
         "beeforbacon",
         "fractalencrypt",
-        "defenwycke"
+        "defenwycke",
+        "marc26z"
       ],
       "version": "a15b866a96ee32537dfef808b31d7ce760384c434391a9341f3408e5b8dadab6"
     },
@@ -801,7 +802,6 @@
       "slot": "beard",
       "label": "Light brown beard",
       "creators": [
-        "hodldee",
         "rob1ham",
         "Tmmmemcee",
         "korg1970",
@@ -1311,6 +1311,15 @@
         "MrHodlX"
       ],
       "version": "c613e3d3ce156d6c3b069c8260819b3d19e061494eb0db797b7d33b039a7a3ee"
+    },
+    {
+      "id": "weapon-df9e3abc5e118fbc",
+      "slot": "weapon",
+      "label": "HodlDee's weapon",
+      "creators": [
+        "hodldee"
+      ],
+      "version": "df9e3abc5e118fbc295e9e08b673c694dc9170cb069d8f63fd31aa5e360ff75f"
     },
     {
       "id": "weapon-838746bd59babb14",
