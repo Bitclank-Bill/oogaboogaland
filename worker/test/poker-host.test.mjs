@@ -396,7 +396,7 @@ test("chips left at a table whose player never comes back are paid into their to
   assert.equal(stored.get("account:1").owed[0].stack, RULES.BUY_IN, "owed while the database is away");
   h.bank.down = false;
   await h.alarms(10000);
-  assert.deepEqual([h.bank.wallets.get(1), stored.has("account:1")], [{ chips: RULES.BUY_IN, play: {}, free: 1000 }, false], "paid once it answers");
+  assert.deepEqual([h.bank.wallets.get(1), stored.has("account:1")], [{ chips: RULES.BUY_IN, play: {}, free: 1000, unlocked: 0 }, false], "paid once it answers");
   // The object started again with only the account's record left: its alarm pays it, once.
   const gone = new Map([["account:2", { sid: "old", op: 1, stack: 640, name: TABLE, at: h.clock.now }]]);
   h.bank.wallets.set(2, { chips: 5, play: { [TABLE]: { sid: "old", chips: 1000, op: 1, got: 1000 } } });
@@ -1664,7 +1664,7 @@ test("a newcomer sits with no chips and draws as many as they ask for from their
   g.message(a, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
   assert.deepEqual([g.stateFor(a).you.host, g.stateFor(a).you.stack, g.stateFor(a).you.chips], [true, 0, 1000]);
   g.message(a, { t: "stand" }, now);
-  assert.deepEqual([g.stateFor(a).setup.hosted, bank.wallets.get(1)], [false, { chips: 0, play: {}, free: 0 }]);
+  assert.deepEqual([g.stateFor(a).setup.hosted, bank.wallets.get(1)], [false, { chips: 0, play: {}, free: 0, unlocked: 0 }]);
   g.message(a, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
   chooseG(g, [a], now);
   assert.equal(rules.playing, true);
@@ -1725,7 +1725,7 @@ test("the cashier tops a player on their feet up to 1,000, and gives nobody else
 
 test("the database keeps one row a player: changes made at once both land, and an account that is gone gets nothing", async () => {
   const db = equipmentDatabase();
-  for (const file of ["0016_poker_chips", "0017_poker_free_chips"]) db.sql.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
+  for (const file of ["0016_poker_chips", "0017_poker_free_chips", "0018_poker_top_up"]) db.sql.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
   await equipmentAccount(db, 1);
   const op = (venue, more) => ({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more });
   assert.equal((await run(db, op("a", { t: "read" }))).chips, 0);
@@ -1740,6 +1740,55 @@ test("the database keeps one row a player: changes made at once both land, and a
   assert.equal(await run(db, op("a", { t: "buy", want: 1000 })), null);
 });
 
+test("chips won at one live session are there at the next, and a player who has had 10,000 tops up to 10,000 from then on, between hands", async () => {
+  const db = equipmentDatabase(), p = { id: 1, login: "owner1", display: "P" };
+  for (const file of ["0016_poker_chips", "0017_poker_free_chips"]) db.sql.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
+  for (const id of [1, 2, 3]) await equipmentAccount(db, id);
+  // Chips at a table count toward the 10,000 a player holds as the rule arrives.
+  db.sql.exec(`INSERT INTO poker_chips VALUES (2, 9500, '{"t":{"sid":"x","chips":500,"op":1,"got":500}}', 1, 1, 0), (3, 9999, '{}', 1, 1, 0)`);
+  db.sql.exec(readFileSync(new URL("../migrations/0018_poker_top_up.sql", import.meta.url), "utf8"));
+  assert.deepEqual(db.sql.prepare("SELECT unlocked FROM poker_chips ORDER BY player_id").all().map((r) => r.unlocked), [1, 0]);
+  let now = 1.7e12;
+  const settle = async (g) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, await run(db, j), now); };
+  // Each session is a table of its own, made anew: only the database carries anything over.
+  const session = async (table) => {
+    const g = poker.create(now, {}, `poker:table-${table}:v1`);
+    g.join(p, now); await settle(g);
+    return g;
+  };
+  const sit = async (g, stack) => { g.message(p, poker.parse({ t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "look" }), now); await settle(g); g.message(p, poker.parse({ t: "setup", blinds: 0, act: 15, bots: 2, stack }), now); await settle(g); };
+  const own = (g, stack) => { const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d); };
+  // On to the next hand's end, the time the dealer shows it, collects and shuffles.
+  const between = async (g) => { for (let n = 0, hand = g.debug.rules.snapshot(null).hand; n < 4000 && (g.debug.rules.playing || g.debug.rules.snapshot(null).hand === hand); n++) { now += 250; g.step(now); await settle(g); } assert.equal(g.debug.rules.playing, false); };
+  const stand = async (g) => { g.message(p, { t: "stand" }, now); for (let n = 0; n < 900 && g.stateFor(p).you.seat >= 0; n++) g.step(now += 250); await settle(g); };
+  let g = await session(1);
+  assert.equal(g.stateFor(p).you.full, 1000);
+  await sit(g, 1000); await between(g); own(g, 4300); await stand(g);
+  g = await session(2);
+  assert.deepEqual([g.stateFor(p).you.rest, g.stateFor(p).you.full], [4300, 1000], "the last session's winnings, and no unlock yet");
+  // Past 10,000 at the table, it is theirs as the next hand starts, and the page is told.
+  await sit(g, 1000); await between(g); own(g, 6800);
+  for (let n = 0; n < 200 && !g.debug.rules.playing; n++) { now += 250; g.step(now); await settle(g); }
+  assert.equal(g.stateFor(p).you.full, 10000);
+  await stand(g);
+  db.sql.exec("UPDATE poker_chips SET chips = 300");
+  // All but 300 lost since: the next session still tops them up to 10,000, between hands and never during one.
+  g = await session(3);
+  assert.deepEqual([g.stateFor(p).you.rest, g.stateFor(p).you.full], [300, 10000]);
+  await sit(g, 10000);
+  const stack = () => g.stateFor(p).you.stack;
+  assert.equal(g.debug.rules.playing, true);
+  await between(g); own(g, 120);
+  g.message(p, poker.parse({ t: "refill" }), now); await settle(g);
+  assert.deepEqual([g.debug.rules.playing, stack()], [false, 10000]);
+  for (let n = 0; n < 200 && !g.debug.rules.playing; n++) { now += 250; g.step(now); await settle(g); }
+  assert.equal(g.message(p, poker.parse({ t: "refill" }), now), false);
+  // At the cashier too.
+  await stand(g); db.sql.exec("UPDATE poker_chips SET chips = 0 WHERE player_id = 1");
+  g = await session(4); g.message(p, poker.parse({ t: "refill" }), now); await settle(g);
+  assert.deepEqual([g.stateFor(p).you.rest, g.stateFor(p).you.topped], [10000, 10000]);
+});
+
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
   const db = equipmentDatabase();
   db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));
@@ -1747,6 +1796,7 @@ test("the chip leaderboard takes off every free chip, so breaking even is 0, and
   // Someone who played before the count began keeps their chips, at a table too, and starts level.
   db.sql.exec(`INSERT INTO poker_chips VALUES (3, 1500, '{"t":{"sid":"x","chips":300,"op":1,"got":300}}', 1, 1)`);
   db.sql.exec(readFileSync(new URL("../migrations/0017_poker_free_chips.sql", import.meta.url), "utf8"));
+  db.sql.exec(readFileSync(new URL("../migrations/0018_poker_top_up.sql", import.meta.url), "utf8"));
   const op = (id, n, more) => run(db, { id, venue: "a", sid: "s" + n, op: 1, hold: 0, ...more });
   // One draws 200 of their first 1,000 and wins; two loses 1,000 and is topped up twice, at the cashier and at a table.
   await op(1, 1, { t: "buy", want: 200 }); await op(1, 1, { t: "cash", stack: 900 });
