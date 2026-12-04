@@ -39668,10 +39668,11 @@ const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a li
 const pokerBoardStep = { name: "poker live leaderboard", why: "regression: the visitor's own row waited for the next hand, the server and the next reading before it showed a hand they had just won", run: async b => {
   const r = await b.evaluate(`(async () => {
     const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, backend: N.backend, open: G.open, fetch: window.fetch }, B = __ooga, i = 2, t = BL.pokerRules.create({ racks: true });
-    let hooks = null, at = -1, mine = 0;
+    let hooks = null, at = -1, mine = 0, reads = 0;
+    const clock = performance.now;
     const reply = body => Promise.resolve({ ok: true, json: async () => body });
     window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? reply({ venues: {} }) : url === "/api/poker-chips" ? reply({ leaders: [{ login: "cy", name: "Cy", balance: 50 }, { login: "portlandhodl", name: "portlandhodl", balance: mine }].sort((a, b) => b.balance - a.balance) }) : was.fetch.call(window, url, opts);
-    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: () => true, close() {} });
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { if (m.t === "balance") reads++; return true; }, close() {} });
     N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"]; N.backend = true;
     const dialog = document.querySelector('[data-poker="chips-board"]');
     try {
@@ -39683,8 +39684,8 @@ const pokerBoardStep = { name: "poker live leaderboard", why: "regression: the v
       const seat = () => t.snapshot("u7").seats.findIndex(p => p && p.id === "u7");
       const state = () => { hooks.state({ s: { v: 1, table: at, game: t.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: seat(), standing: false, look: false, chips: 0, free: 0, full: 1000, rest: 5000, given: 6000 }, clock: null } }); B.advance(1 / 30, 1 / 30); };
       const rows = () => [...dialog.querySelectorAll("li")].map(li => li.querySelector("b").textContent + " " + li.querySelector("strong").textContent + (li.querySelector("i") ? " saving" : "")).join(", ");
-      state(); document.getElementById("chips-hud").click();
-      for (let n = 0; n < 100 && !dialog.open; n++) await new Promise(r => setTimeout(r, 20));
+      const open = async () => { if (dialog.open) { dialog.close(); await new Promise(r => setTimeout(r, 50)); } document.getElementById("chips-hud").click(); for (let n = 0; n < 100 && !dialog.open; n++) await new Promise(r => setTimeout(r, 20)); };
+      state(); await open();
       const seen = [rows()], look = () => { const now = rows(); if (now !== seen.at(-1)) seen.push(now); };
       // A pot of 200 each, won as Bea folds to a bet.
       t.start(); state(); look();
@@ -39695,14 +39696,17 @@ const pokerBoardStep = { name: "poker live leaderboard", why: "regression: the v
         state(); look();
       }
       for (let n = 0; n < 200 && !/saving/.test(seen.at(-1)); n++) { B.advance(0.1, 1 / 30); look(); }
-      /*SHOT*/
+      // Never agreed to, it is let go for the server's row, and the visitor's chips asked for again.
+      const asked = reads; performance.now = () => clock.call(performance) + 31000; await open(); const late = rows(), again = reads - asked; performance.now = clock; await open();
       // The server's list has it now.
       mine = 200; for (let n = 0; n < 100 && /saving/.test(rows()); n++) await new Promise(r => setTimeout(r, 100));
-      look(); return seen;
-    } finally { if (dialog.open) dialog.close(); N.me = was.me; N.games = was.games; N.backend = was.backend; G.open = was.open; window.fetch = was.fetch; }
+      look();
+      // Then won elsewhere: nothing of this page's is owed, so the server's row stands.
+      mine = 400; await open(); return { seen, late, again, elsewhere: rows() };
+    } finally { performance.now = clock; if (dialog.open) dialog.close(); N.me = was.me; N.games = was.games; N.backend = was.backend; G.open = was.open; window.fetch = was.fetch; }
   })()`);
-  record("poker live leaderboard: a hand won moves the visitor's own row as its chips are given, marked as saving until the server's list agrees, and shows nothing else meanwhile",
-    r.join(" | ") === "Cy +50, portlandhodl 0 | portlandhodl +200 saving, Cy +50 | portlandhodl +200, Cy +50", JSON.stringify(r));
+  record("poker live leaderboard: a hand won moves the visitor's own row as its chips are given, marked as saving until the server's list agrees, shows nothing else meanwhile, and never stands over the server's row for long",
+    r.seen.join(" | ") === "Cy +50, portlandhodl 0 | portlandhodl +200 saving, Cy +50 | portlandhodl +200, Cy +50" && r.late === "Cy +50, portlandhodl 0" && r.again === 1 && r.elsewhere === "portlandhodl +400, Cy +50", JSON.stringify(r));
 } };
 scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
 scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });

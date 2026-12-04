@@ -1,7 +1,7 @@
 // The chip leaderboard the banner's chips button opens in the Ember Den: the ten highest totals once the free chips
 // each player was given are taken off (the Worker's /api/poker-chips), each beside their Ooga's face, with the visitor's
-// own chips under them. Read as it opens and every REFRESH_MS while it stays open. The visitor's own row is this page's
-// count, right as a hand's chips are given, marked as saving (and read every SAVING_MS) until the server's agrees.
+// own chips under them. Read as it opens and every REFRESH_MS while it stays open. A result just seen at the
+// visitor's own seat shows in their row at once, marked as saving (and read every SAVING_MS) until the server's list has it.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -10,11 +10,12 @@
   // An Ooga's face is drawn once, on its own canvas, and kept while they are on the board.
   const faces = new Map();
   const nameOf = (login) => BL.net.characterOf(login)?.handle || login;
-  const create = (hud) => {
+  // `recount` asks the server for the visitor's chips again.
+  const create = (hud, recount) => {
     const dialog = document.querySelector('[data-poker="chips-board"]');
     const list = dialog.querySelector("ol"), status = dialog.querySelector('[role="status"]');
     const total = dialog.querySelector("output"), note = dialog.querySelector("small");
-    let request = null, frame = 0, timer = 0, shown = "", own = null, heard = null, saving = false;
+    let request = null, frame = 0, timer = 0, shown = "", own = null, heard = null, saving = false, agreed = 0;
     const cell = (tag, text, kind = "") => { const n = document.createElement(tag); n.textContent = text; n.className = kind; return n; };
     // One face a frame, so the list is up at once.
     const paint = (missing) => {
@@ -24,13 +25,17 @@
       faces.set(next.name, next.canvas);
       frame = requestAnimationFrame(() => paint(missing));
     };
-    // The server's list with the visitor's own row as this page counts it, in its place.
+    // The server's list, with a result of the visitor's it has yet to hear of in its place. One it never agrees to is let
+    // go, and this page's count, which may be the one behind, read again.
     const withOwn = (leaders) => {
-      const me = BL.net.state.me, balance = own()[2];
+      const me = BL.net.state.me, result = own()[2], was = saving;
       saving = false;
-      if (!me || balance === null) return leaders;
+      if (!me || !result) { if (was) recount(); return leaders; }
+      if (result.at === agreed) return leaders;
+      const balance = result.balance;
       const login = me.login.toLowerCase(), old = leaders.find((p) => p.login.toLowerCase() === login);
-      if (old ? old.balance === balance : leaders.length >= TOP && balance <= leaders.at(-1).balance) return leaders;
+      if (old && old.balance === balance) { agreed = result.at; return leaders; }
+      if (!old && leaders.length >= TOP && balance <= leaders.at(-1).balance) return leaders;
       saving = true;
       return [...leaders.filter((p) => p !== old), { login: me.login, name: me.display || me.login, ...old, balance, saving }]
         .sort((a, b) => b.balance - a.balance).slice(0, TOP);
@@ -79,7 +84,7 @@
     dialog.addEventListener("close", closed); dialog.addEventListener("click", pressed);
     hud.dismissOutside(dialog, close);
     return {
-      // `chips` answers the visitor's own chips, a line about them ("" for none) and their balance here (null not known). It opens with its list in it, unless that is slow.
+      // `chips` answers the visitor's own chips, a line about them ("" for none) and the result to show before the server's (null none). It opens with its list in it, unless that is slow.
       async open(chips) {
         if (dialog.open) return;
         stop();

@@ -2130,8 +2130,18 @@
   // 10,000 chips, told to them the moment it rises (`fullWas`, 0 until the first reading).
   let fullWas = 0;
   const freeTotal = () => session.live?.full || BL.pokerRules.BUY_IN;
+  // The visitor's balance on the leaderboard (null unknown, or with chips at another table, whose count may be behind the
+  // server's), and when a result at their own seat last changed it: theirs to show before the server's list for SAVING_FOR ms.
+  const SAVING_FOR = 30000;
+  let netWas = null, netAt = -Infinity;
+  const countNet = () => {
+    const net = chipRest >= 0 && chipGiven > 0 && !chipOut ? chipRest + chipSeat - chipGiven : null;
+    if (net === netWas) return;
+    if (net !== null && netWas !== null && (seatTable >= 0 || blackjack?.seat >= 0)) netAt = performance.now();
+    netWas = net;
+  };
   const showChipTotal = () => {
-    chipTotal();
+    chipTotal(); countNet();
     const full = session.live?.full || 0;
     if (full) { if (fullWas && full > fullWas) hud.toast(`You've had ${full.toLocaleString("en-US")} chips! From now on you can top up to ${full.toLocaleString("en-US")} for free.`); fullWas = full; }
     const n = chipRest < 0 ? -1 : chipRest + chipSeat;
@@ -2143,11 +2153,10 @@
     document.getElementById("chips-count").textContent = shortChips(n);
     chipsBoard?.changed();
   };
-  // (and their place on the leaderboard: null unknown, or with chips at another table, whose count may be behind the server's)
   const ownChips = () => {
     const n = chipRest + chipSeat, full = freeTotal();
     return [n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : "",
-      chipRest >= 0 && chipGiven > 0 && !chipOut ? n - chipGiven : null];
+      netWas !== null && performance.now() - netAt < SAVING_FOR ? { balance: netWas, at: netAt } : null];
   };
   const tellChips = () => chipsBoard.open(ownChips);
   const updatePanel = () => {
@@ -3235,7 +3244,7 @@
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());
-    chipsBoard = BL.pokerChipsBoard.create(hud);
+    chipsBoard = BL.pokerChipsBoard.create(hud, () => session.live?.refreshBank?.());
     den = BL.pokerDen.create({ action, hud, room: presented, resize: k => seatedUi.size(k), view: seatedView, recolor: geometry => renderer.releaseGeometry(geometry) });
     den.seated(seatedUi.shown);
     blackjack = BL.blackjackTable.create({ dealerStep, tableAudio:panel, models: room.blackjack, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
