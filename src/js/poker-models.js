@@ -1047,7 +1047,8 @@
   const STAND = { bodyRadius: 0.5 }, STROLL_Z = [30, 15, 0, -15, -30], STROLL_MID = [22.5, 11.25, 7.5, -7.5, -11.25, -22.5];
   const OUT_OF_LOUNGE = { [-30]: -21, [-22.5]: -15 };
   const GROUPS = [[-14, 31.2, 4], [-6, 30.6, 3], [6, 30.6, 4], [14, 31, 3], [0, 4.9, 3], [0, -4.9, 4], [0, 15, 3], [0, -15, 3]], GROUP_R = 0.85;
-  const GLASS_Z = [22, 12.5, 3, -12.5, -23], GLASS_X = 22.1;
+  // The east wall bays at z ±12.5 hold the spectator couches, so the east pairs there stand past the couch ends.
+  const GLASS_Z = [22, 12.5, 3, -12.5, -23], GLASS_Z_EAST = [22, 15.8, 3, -15.8, -23], GLASS_X = 22.1;
   const spots = () => {
     if (spotList) return spotList;
     const list = [], clear = { x: 0, z: 0 };
@@ -1088,7 +1089,7 @@
       nearestClear(gx + Math.sin(a) * GROUP_R, gz + Math.cos(a) * GROUP_R, STAND, clear, true);
       add("group", clear.x, clear.z, Math.atan2(gx - clear.x, gz - clear.z));
     }
-    for (const side of [-1, 1]) for (const z of GLASS_Z) for (const dz of [-0.6, 0.6]) stand("glass", side * GLASS_X - (side < 0 ? BL.pokerFloor.WEST_EXTENSION : 0), z + dz, side * Math.PI / 2);
+    for (const side of [-1, 1]) for (const z of side < 0 ? GLASS_Z : GLASS_Z_EAST) for (const dz of [-0.6, 0.6]) stand("glass", side * GLASS_X - (side < 0 ? BL.pokerFloor.WEST_EXTENSION : 0), z + dz, side * Math.PI / 2);
     // The gaming tables' places: guests round each, facing it, and the craps shooter's at its end (`slot` its index in
     // `pokerGames.SPOTS`, `role` "guest" or "shooter").
     GAMES.forEach((g, game) => BL.pokerGames.spotsFor(g).forEach((s, slot) => list.push(Object.freeze({ kind: "game", x: s.x, z: s.z, yaw: s.yaw, table: -1, game, slot, role: s.role }))));

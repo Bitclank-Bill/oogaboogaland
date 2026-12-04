@@ -45251,9 +45251,11 @@ const pokerChecks = (BL) => {
     // Rule: a floor of 48 has somewhere to be: over twice as many standing places as people, groups to talk in, places
     // at the glass on both sides, and a place to stand at the bar; every standing place one a walker stands on.
     const kinds = k => club.filter(s => s.kind === k).length, standing = club.filter(s => s.kind !== "stool" && s.kind !== "lounge" && s.kind !== "cage");
+    // No standing place lands on a spectator couch or the floor in front of its cushions.
+    const couchClear = standing.every(s => P.FURNITURE.filter(f => f.kind === "wallSofa").every(f => Math.abs(s.x - f.x) > f.hx + 1.2 || Math.abs(s.z - f.z) > f.hz + .5));
     record("poker crowd spots: places for 48: conversation groups, the glass on both sides and the bar, every standing place clear to stand on",
       standing.length >= 96 && kinds("group") >= 20 && kinds("glass") >= 16 && club.filter(s => s.kind === "glass").some(s => s.x < 0) && club.filter(s => s.kind === "glass").some(s => s.x > 0) &&
-      kinds("bar") >= 6 && kinds("stroll") >= 30 && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
+      kinds("bar") >= 6 && kinds("stroll") >= 30 && couchClear && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
       JSON.stringify(Object.fromEntries(["rail", "stroll", "group", "glass", "bar", "door", "rope", "stool", "cage", "lounge"].map(k => [k, kinds(k)]))));
     // Rule: the lounges are seating groups: each sofa's three cushions and four armchairs round its low table, every
     // seat a lounge place; the armchairs are walk blocks and leave 2.3 m to every table's chairs.
