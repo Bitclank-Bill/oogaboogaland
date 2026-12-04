@@ -112,10 +112,10 @@ test("a round that brings a player to 10,000 unlocks it though the database is a
   host.message(account, { t: "bet", n: 100, v: host.stateFor(account).game.version }, 40);
   let hold;
   for (let i = 0; i < 60 && !hold; i++) { host.step(host.wakeAt()); hold = host.jobs().find((j) => j.t === "hold"); }
-  assert.equal(hold.peak, hold.hold, "what the round left them with, never answered");
+  assert.equal(hold.peak, hold.hold + 8500, "all they had as the round ended, never answered");
   // The round as a win of 600, then all but 50 lost, and the table started again.
   const stored = JSON.parse(JSON.stringify(host.save()));
-  Object.assign(stored.people[0], { kept: 50, peak: 1600 }); stored.game.seats[0].stack = 50;
+  Object.assign(stored.people[0], { kept: 50, peak: 10100 }); stored.game.seats[0].stack = 50;
   const again = blackjack.create(5000, {}, name);
   again.restore(stored, 5000); again.join(account, 5000); again.message(account, { t: "leave" }, 5010);
   for (let i = 0; i < 60 && Object.keys(bank.wallets.get(9).play).length; i++) { again.step(again.wakeAt()); for (const j of again.jobs()) again.ran(j, bank.run(j), 6000 + i); }

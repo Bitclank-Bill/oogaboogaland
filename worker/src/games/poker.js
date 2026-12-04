@@ -202,11 +202,11 @@ const create = (now, env, name = "") => {
   // clock and a move already chosen in it all stand.
   const still = (change) => { const v = rules.version, r = change(); if (turn.version === v) turn.version = rules.version; return r; };
   const dealtIn = (q) => { const s = seatFor(q); return rules.playing && !!s && s.inHand; };
-  // What the seat owes the player's total, kept until it is paid, with the most it has held that the database has not heard
-  // of (`peak`): every change sent carries it, so a write that fails, or a restart, never loses what it unlocks (BIG).
+  // What the seat owes the player's total, kept until it is paid, with the most the player has had in all that the database
+  // has not heard of (`peak`, the seat's chips and the rest as last counted): every change sent carries it, so a write that fails, or a restart, never loses what it unlocks (BIG).
   const keep = (q) => {
     if (q.forgotten || !q.done) return;
-    if (q.full < BIG) q.peak = Math.max(q.peak, stackOf(q));
+    if (q.full < BIG) q.peak = Math.max(q.peak, stackOf(q) + Math.max(0, q.purse) + q.rest);
     held.set(q.id, { sid: q.sid, op: q.done, stack: stackOf(q), ...(q.peak ? { peak: q.peak } : null) }); record(q.id);
   };
   const heard = (q) => {
@@ -813,8 +813,13 @@ const create = (now, env, name = "") => {
       // (a page walking the floor holds no sitting, nor does its balance)
       const q = people.get(j.id), here = !!q && q.sid === j.sid, read = (r) => { q.purse = r ? r.chips : 0; q.away = !!r && r.away; q.rest = r ? r.out : 0; q.full = r ? r.full : FREE; };
       if (here && r && q.peak && j.peak >= q.peak) heard(q);
-      // (a hand's winnings may have raised what they are topped up to)
-      if (j.t === "hold") { const more = here && !!r && r.full > q.full; if (more) q.full = r.full; return more; }
+      // (a hand's winnings may have raised what they are topped up to, and their other chips may have moved)
+      if (j.t === "hold") {
+        if (!here || !r) return false;
+        const was = [q.purse, q.rest, q.full].join();
+        read(r);
+        return [q.purse, q.rest, q.full].join() !== was;
+      }
       if (j.t === "cash") {
         const owed = (debts.get(j.id) || []).filter((d) => d.sid !== j.sid);
         if (owed.length) debts.set(j.id, owed); else debts.delete(j.id);

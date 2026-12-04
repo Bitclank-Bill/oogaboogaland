@@ -1813,10 +1813,29 @@ test("a hand that brings a player to 10,000 unlocks it though the database is aw
     assert.ok(w.chips + Object.values(w.play).reduce((n, x) => n + x.chips, 0) < 10000, end);
     if (end === "play on") assert.deepEqual([g.stateFor(p).you.full, g.debug.people.get(1).peak], [10000, 0]);
   }
-  // Nor does a stale one count for a sitting that is over.
-  const b = memoryBank(new Map([[2, { chips: 4000, play: {}, free: 0, unlocked: 0 }]]));
-  b.run({ t: "cash", id: 2, venue: "t", sid: "s", op: 1, hold: 0, stack: 0, peak: 9000 });
-  assert.equal(b.wallets.get(2).unlocked, 0);
+});
+
+test("a player at two tables unlocks 10,000 by what they had in all at once, however late one table's count is heard", () => {
+  // `start`: their chips, 1,000 of them then at each table; A's hand ends at `a`, unheard, then A falls to 300 and B goes to `b`.
+  const play = (start, a, b) => {
+    const bank = memoryBank(new Map([[1, { chips: start, play: {}, free: 0, unlocked: 0 }]])), p = { id: 1, login: "a", display: "A" };
+    let now = 1.7e12;
+    const tables = ["table-1", "table-2"].map((v) => poker.create(now, {}, `poker:${v}:v1`));
+    const settle = (g, jobs = g.jobs()) => { for (; jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now); };
+    const hand = (g, stack) => {
+      const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d);
+      for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
+      for (let n = 0; n < 4000 && !g.debug.rules.playing; n++) g.step(now += 250);
+    };
+    for (const g of tables) { g.join(p, now); g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(g); chooseG(g, [p], now); settle(g); }
+    const [A, B] = tables;
+    hand(A, a); for (const j of A.jobs()) A.ran(j, null, now);
+    hand(B, b); settle(B);
+    hand(A, 300); settle(A);
+    return bank.wallets.get(1).unlocked;
+  };
+  assert.equal(play(9500, 1800, 100), 1, "10,300 in all, though the other table has lost since");
+  assert.equal(play(3000, 6000, 5000), 0, "never 10,000 at once");
 });
 
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
