@@ -141,7 +141,7 @@ const within = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
 const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "style", "since", "out", "outAt", "look",
-  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full"];
+  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "peak"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -202,16 +202,26 @@ const create = (now, env, name = "") => {
   // clock and a move already chosen in it all stand.
   const still = (change) => { const v = rules.version, r = change(); if (turn.version === v) turn.version = rules.version; return r; };
   const dealtIn = (q) => { const s = seatFor(q); return rules.playing && !!s && s.inHand; };
-  // What the seat owes the player's total, kept until it is paid.
-  const keep = (q) => { if (!q.forgotten && q.done) { held.set(q.id, { sid: q.sid, op: q.done, stack: stackOf(q) }); record(q.id); } };
+  // What the seat owes the player's total, kept until it is paid, with the most it has held that the database has not heard
+  // of (`peak`): every change sent carries it, so a write that fails, or a restart, never loses what it unlocks (BIG).
+  const keep = (q) => {
+    if (q.forgotten || !q.done) return;
+    if (q.full < BIG) q.peak = Math.max(q.peak, stackOf(q));
+    held.set(q.id, { sid: q.sid, op: q.done, stack: stackOf(q), ...(q.peak ? { peak: q.peak } : null) }); record(q.id);
+  };
+  const heard = (q) => {
+    const seat = held.get(q.id);
+    q.peak = 0;
+    if (seat && seat.peak) { delete seat.peak; record(q.id); }
+  };
   // A sitting that is over, to be paid in: the host runs it, again until the database has answered.
-  const owe = (id, sid, op, stack) => {
+  const owe = (id, sid, op, stack, peak = 0) => {
     const owed = debts.get(id) || [];
     if (owed.some((d) => d.sid === sid)) return;
-    debts.set(id, [...owed, { sid, op, stack }]);
-    queue.push({ t: "cash", id, venue: name, sid, op, hold: 0, stack });
+    debts.set(id, [...owed, { sid, op, stack, ...(peak ? { peak } : null) }]);
+    queue.push({ t: "cash", id, venue: name, sid, op, hold: 0, stack, ...(peak ? { peak } : null) });
   };
-  const job = (t, q, more) => queue.push({ t, id: q.id, venue: name, sid: q.sid, op: q.op, hold: stackOf(q) + (seatFor(q)?.totalBet || 0), ...more });
+  const job = (t, q, more) => queue.push({ t, id: q.id, venue: name, sid: q.sid, op: q.op, hold: stackOf(q) + (seatFor(q)?.totalBet || 0), ...(q.peak ? { peak: q.peak } : null), ...more });
   // Chips from the player's total for their seat: as many as they ask for, between the table's least and its starting
   // stack. One draw at a time.
   const draw = (q, chips) => {
@@ -227,8 +237,8 @@ const create = (now, env, name = "") => {
   // The seat's chips, gone back to the player's total: the host pays them in, and the record of them goes once it has.
   const pay = (q, stack) => {
     held.delete(q.id);
-    if (!q.forgotten && (q.done || q.want)) { owe(q.id, q.sid, q.done, stack); record(q.id); }
-    q.sid = ""; q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1;
+    if (!q.forgotten && (q.done || q.want)) { owe(q.id, q.sid, q.done, stack, q.peak); record(q.id); }
+    q.sid = ""; q.op = q.done = q.want = q.due = q.peak = 0; q.away = false; q.purse = -1;
   };
 
   // An NPC out of the hand under way (or with none under way) gives its chair to whoever sits down in it.
@@ -362,8 +372,7 @@ const create = (now, env, name = "") => {
       const hold = stackOf(q), key = `${q.sid}:${q.done}:${hold}`;
       if (told.get(q) === key) continue;
       told.set(q, key);
-      // (`must`: it brings them to BIG, which the database has to hear of before a later hand takes them back under it)
-      job("hold", q, { op: q.done, hold, ...(q.full < BIG && hold + Math.max(0, q.purse) + q.rest >= BIG ? { must: true } : null) });
+      job("hold", q, { op: q.done, hold });
     }
   };
   const startHand = (now) => {
@@ -498,7 +507,7 @@ const create = (now, env, name = "") => {
   // answered): what they owe is paid in. True while there is something to pay.
   const owes = (id, kept) => {
     const q = people.get(id);
-    for (const d of kept ? [...(Array.isArray(kept.owed) ? kept.owed : []), kept] : []) if (isSitting(d) && !(q && q.sid === d.sid)) owe(id, d.sid, d.op, d.stack);
+    for (const d of kept ? [...(Array.isArray(kept.owed) ? kept.owed : []), kept] : []) if (isSitting(d) && !(q && q.sid === d.sid)) owe(id, d.sid, d.op, d.stack, d.peak);
     return debts.has(id);
   };
   // The free chips the database would give them now (poker-bank.js says the same as it gives them).
@@ -546,7 +555,7 @@ const create = (now, env, name = "") => {
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
         stack: 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0, out: 0, outAt: 0, look: false,
-        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0, full: FREE });
+        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0, full: FREE, peak: 0 });
       q.connected = true; q.awayAt = 0; q.tops = q.topped = 0;
       owes(p.id, kept);
       // (kept while their page is here, never in the table's record)
@@ -780,10 +789,11 @@ const create = (now, env, name = "") => {
       // What the host had still to run is asked for again in its order: every sitting paid in before anyone draws anew.
       held.clear(); debts.clear(); queue = [];
       for (const [id, seat] of data.held || []) held.set(id, seat);
-      for (const [id, owed] of data.debts || []) for (const d of owed) owe(id, d.sid, d.op, d.stack);
+      for (const [id, owed] of data.debts || []) for (const d of owed) owe(id, d.sid, d.op, d.stack, d.peak);
       for (const q of people.values()) {
         if (!Number.isInteger(q.style)) q.style = -1; if (!Number.isSafeInteger(q.since)) q.since = 0;
         if (!q.full) q.full = FREE;
+        if (!q.peak) q.peak = 0;
         if (q.out !== 1 && q.out !== 2) q.out = 0; if (!Number.isSafeInteger(q.outAt)) q.outAt = 0;
         // Seated since before players had a total (their chips there go with the seat), or a draw under way: asked for again.
         if (typeof q.sid !== "string" || !q.sid) { q.sid = crypto.randomUUID(); q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1; }
@@ -802,6 +812,7 @@ const create = (now, env, name = "") => {
     ran(j, r, at) {
       // (a page walking the floor holds no sitting, nor does its balance)
       const q = people.get(j.id), here = !!q && q.sid === j.sid, read = (r) => { q.purse = r ? r.chips : 0; q.away = !!r && r.away; q.rest = r ? r.out : 0; q.full = r ? r.full : FREE; };
+      if (here && r && q.peak && j.peak >= q.peak) heard(q);
       // (a hand's winnings may have raised what they are topped up to)
       if (j.t === "hold") { const more = here && !!r && r.full > q.full; if (more) q.full = r.full; return more; }
       if (j.t === "cash") {
@@ -869,7 +880,7 @@ export const poker = {
   buckets: { poker: { rate: 4, burst: 8 } },
   bucketOf: () => "poker",
   // The host runs the tables' changes to players' chips (poker-bank.js). What a seat holds is only for the leaderboard: one
-  // the database does not take is let go, never holding up the changes behind it, unless it unlocks BIG (`must`).
-  run: (env, job) => job.t === "hold" && !job.must ? run(env.DB, job).catch(() => null) : run(env.DB, job),
+  // the database does not take is let go, never holding up the changes behind it.
+  run: (env, job) => job.t === "hold" ? run(env.DB, job).catch(() => null) : run(env.DB, job),
   parse, create
 };

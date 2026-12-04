@@ -1790,25 +1790,33 @@ test("chips won at one live session are there at the next, and a player who has 
   assert.deepEqual([g.stateFor(p).you.rest, g.stateFor(p).you.topped], [10000, 10000]);
 });
 
-test("a hand that brings a player to 10,000 unlocks it though the database fails then and they lose chips after", async () => {
-  const bank = memoryBank(new Map([[1, { chips: 5000, play: {}, free: 1000, unlocked: 0 }]])), g = poker.create(1.7e12, {}, TABLE), p = { id: 1, login: "a", display: "A" };
-  const answer = (j, at) => g.ran(j, bank.run(j), at), settle = (at) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) answer(j, at); };
-  let now = 1.7e12;
-  g.join(p, now); g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(now); chooseG(g, [p], now); settle(now);
-  const own = (stack) => { const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d); };
-  // To the next hand's start, whose changes are what the host is handed: they wait here, as in its queue while the database is away.
-  const next = () => { for (let n = 0, hand = g.debug.rules.snapshot(null).hand; n < 4000 && g.debug.rules.snapshot(null).hand === hand; n++) g.step(now += 250); return g.jobs(); };
-  for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
-  own(6500); const won = next();
-  for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
-  own(300); const lost = next();
-  assert.deepEqual([won, lost].map((jobs) => jobs.map((j) => [j.t, !!j.must])), [[["hold", true]], [["hold", false]]]);
-  // The host keeps a change that throws at the head of its queue; any other seat's count is let go.
-  const env = { DB: { prepare() { throw new Error("away"); } } };
-  await assert.rejects(poker.run(env, won[0]));
-  assert.equal(await poker.run(env, lost[0]), null);
-  for (const j of [...won, ...lost]) answer(j, now);
-  assert.deepEqual([bank.wallets.get(1).unlocked, g.stateFor(p).you.full], [1, 10000]);
+test("a hand that brings a player to 10,000 unlocks it though the database is away, they lose chips after and the table restarts or is lost", async () => {
+  for (const end of ["play on", "stand", "table lost"]) {
+    const bank = memoryBank(new Map([[1, { chips: 5000, play: {}, free: 1000, unlocked: 0 }]])), p = { id: 1, login: "a", display: "A" };
+    let now = 1.7e12, g = poker.create(now, {}, TABLE);
+    const settle = () => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now); };
+    g.join(p, now); g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(); chooseG(g, [p], now); settle();
+    const own = (stack) => { const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d); };
+    // A hand ended with about `stack` in front of them, its changes lost with the database away.
+    const hand = (stack) => { own(stack); for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250); for (let n = 0; n < 4000 && !g.debug.rules.playing; n++) g.step(now += 250); g.jobs(); };
+    hand(7500); hand(300);
+    assert.equal(bank.wallets.get(1).unlocked, 0, end);
+    if (end === "stand") { g.message(p, { t: "stand" }, now); for (let n = 0; n < 900 && g.stateFor(p).you.seat >= 0; n++) g.step(now += 250); g.jobs(); }
+    const kept = JSON.parse(JSON.stringify(new Map(g.accountWrites()).get(1))), saved = JSON.parse(JSON.stringify(g.save()));
+    g = poker.create(now, {}, TABLE);
+    if (end === "table lost") g.owes(1, kept);
+    else { if (saved) g.restore(saved, now); g.join(p, now, kept); }
+    settle();
+    if (end === "play on") { for (let n = 0, at = g.debug.rules.snapshot(null).hand; n < 4000 && g.debug.rules.snapshot(null).hand === at; n++) g.step(now += 250); settle(); }
+    const w = bank.wallets.get(1);
+    assert.equal(w.unlocked, 1, end);
+    assert.ok(w.chips + Object.values(w.play).reduce((n, x) => n + x.chips, 0) < 10000, end);
+    if (end === "play on") assert.deepEqual([g.stateFor(p).you.full, g.debug.people.get(1).peak], [10000, 0]);
+  }
+  // Nor does a stale one count for a sitting that is over.
+  const b = memoryBank(new Map([[2, { chips: 4000, play: {}, free: 0, unlocked: 0 }]]));
+  b.run({ t: "cash", id: 2, venue: "t", sid: "s", op: 1, hold: 0, stack: 0, peak: 9000 });
+  assert.equal(b.wallets.get(2).unlocked, 0);
 });
 
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {

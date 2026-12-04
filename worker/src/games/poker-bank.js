@@ -25,8 +25,10 @@ const freeFor = (w, venue, hold) => others(w.play, venue) ? 0 : Math.max(0, full
 /** One change to a wallet, in place: `{ got, chips, away, out, full }`: what the table is given, the chips left to draw,
  * whether the player holds any at another table, how many are in play but for this sitting, and their `full`. */
 export const apply = (w, op) => {
+  // (`peak`: the most the sitting held after a hand the database has yet to hear of, whatever it holds since)
+  const at = w.play[op.venue], best = op.peak && at && at.sid === op.sid ? w.chips + outside(w.play, op) + op.peak : 0;
   const got = change(w, op);
-  if (!w.unlocked && Object.values(w.play).reduce((n, at) => n + at.chips, w.chips) >= BIG) w.unlocked = 1;
+  if (!w.unlocked && Math.max(best, Object.values(w.play).reduce((n, x) => n + x.chips, w.chips)) >= BIG) w.unlocked = 1;
   return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op), full: fullOf(w) };
 };
 // The change itself, answering what the table is given.
