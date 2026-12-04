@@ -91,7 +91,7 @@ import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
 import { createPlay } from "./poker-play.js";
-import { BIG, FREE, run } from "./poker-bank.js";
+import { BIG, FREE, run, IDLE_MS, trim } from "./poker-bank.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
 /** The floor's tables: the rules' one count of them (poker-rules.js `TABLES`). */
@@ -205,7 +205,7 @@ const create = (now, env, name = "") => {
   // has not heard of (`ends`, `[time, chips]`, poker-bank.js): every change sent carries it, so a write that fails, or a restart, never loses what it unlocks (BIG).
   const keep = (q, now = 0) => {
     if (q.forgotten || !q.done) return;
-    if (now && q.full < BIG) q.ends = [...q.ends, [now, stackOf(q)]].slice(-ENDS);
+    if (now && q.full < BIG) q.ends = trim([...q.ends, [now, stackOf(q)]], ENDS);
     held.set(q.id, { sid: q.sid, op: q.done, stack: stackOf(q), ...(q.ends.length ? { ends: q.ends } : null) }); record(q.id);
   };
   const heard = (q, last) => {
@@ -379,21 +379,23 @@ const create = (now, env, name = "") => {
     return any;
   };
   const releaseAt = () => { let at = Infinity; for (const q of people.values()) if (seatOf(q) >= 0 && !dealtIn(q)) at = Math.min(at, releaseOf(q)); return at; };
-  // What each seat holds after the last hand, for the chip leaderboard (poker-chips.js), each change once. Told as the next
-  // hand starts, never as one ends: its cards may still be turning over.
+  // What each seat holds after the last hand, for the chip leaderboard (poker-chips.js), each change once, and each
+  // hand's end for their unlock (`ends`), or every IDLE_MS with none. Told as the next hand starts, never as one ends: its cards may still be turning over.
   const told = new WeakMap();
-  const tell = () => {
+  const tell = (now) => {
     for (const q of people.values()) {
       if (q.forgotten || !q.done || seatOf(q) < 0) continue;
-      const hold = stackOf(q), key = `${q.sid}:${q.done}:${hold}`;
-      if (told.get(q) === key) continue;
-      told.set(q, key);
+      const was = told.get(q), hold = stackOf(q), key = `${q.sid}:${q.done}:${hold}`;
+      if (was && now - was.at >= IDLE_MS) keep(q, now);
+      const last = Math.max(was ? was.last : 0, q.ends.length ? q.ends.at(-1)[0] : 0);
+      if (was && was.key === key && was.last === last) continue;
+      told.set(q, { key, last, at: now });
       job("hold", q, { op: q.done, hold });
     }
   };
   const startHand = (now) => {
     nextHandAt = 0;
-    tell();
+    tell(now);
     // A reset owed since the last host left mid-hand, before anyone waiting sits down and hosts.
     if (setup.reset) applySetup();
     // The wishes made during the last hand, then anyone sitting out SIT_OUT_MS stands (`release`), their chair let go.
