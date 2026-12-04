@@ -171,7 +171,7 @@ const create = (now, env, name = "") => {
   // It takes DEAL_NOW of the players in the game and here, with chips on the felt; the result is always seen first.
   const DEAL_NOW = 0.51, hurried = new Set();
   let cutHand = -1;
-  const dealers = () => [...people.values()].filter((q) => { const s = q.connected && !q.forgotten && !q.standing && !q.look ? seatFor(q) : null; return !!s && s.state !== "sittingOut" && s.stack + q.due > 0; });
+  const dealers = () => [...people.values()].filter((q) => { const s = q.connected && !q.forgotten && !q.standing && !q.look ? seatFor(q) : null; return !!s && s.state !== "sittingOut" && s.stack > 0; });
   const hurry = () => { const all = dealers(); return { votes: all.filter((q) => hurried.has(q.id)).length, need: Math.max(1, Math.ceil(all.length * DEAL_NOW)) }; };
   const dealNow = (at) => {
     const h = hurry();
@@ -388,7 +388,7 @@ const create = (now, env, name = "") => {
     // A post or wait chosen during the last hand, applied before this one is dealt.
     for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
     applySetup();
-    for (const q of people.values()) if (q.due && seatOf(q) >= 0) { const got = q.due; q.due = 0; rules.topUp(q.seatId, got, setup.stack); }
+    topUps();
     for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id, setup.stack);
     // (a new host chooses the rules first: nothing is dealt until they do)
     if (setup.awaiting) return;
@@ -410,8 +410,11 @@ const create = (now, env, name = "") => {
     rules.newGame();
     startHand(now);
   };
+  // Chips that came during a hand, onto the felt.
+  const topUps = () => { for (const q of people.values()) if (q.due && seatOf(q) >= 0) { const got = q.due; q.due = 0; rules.topUp(q.seatId, got, setup.stack); } };
   const handEnded = (now) => {
     live = false;
+    topUps();
     // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
     nextHandAt = now + RULES.PACES[setup.pace] * 1000 + shown.paused;
     for (const q of people.values()) {

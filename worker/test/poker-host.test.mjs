@@ -1440,6 +1440,18 @@ test("a player out of chips has no say in dealing now, nor counts toward it, unt
   assert.equal(g.message(out, { t: "deal" }, now), true);
 });
 
+test("chips that come during a hand reach the table as it ends, not at the next deal, so their player has a say in it", () => {
+  const g = create(0, {}, TABLE), rules = g.debug.rules, people = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
+  let now = 1000;
+  for (const p of people) { g.join(p, now); g.message(p, { t: "sit", seat: -1, plan: "post", style: -1 }, now); }
+  g.message(people[0], { t: "setup", ...g.stateFor(people[0]).setup, bots: 0 }, now);
+  assert.equal(rules.playing, true);
+  const q = g.debug.people.get(7), chips = () => rules.snapshot(null).seats.reduce((n, s) => n + (s ? s.stack + s.totalBet + s.rack : 0), 0), was = chips();
+  q.due = 500;
+  while (rules.playing) g.step(now += 250);
+  assert.deepEqual([rules.snapshot(null).phase, q.due, chips()], ["showdown", 0, was + 500]);
+});
+
 test("a table says at once when a seated player's page goes or comes back, to signed-in pages alone", () => {
   const g = create(0, {}, TABLE), [a, b] = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` })), seat = g.debug.rules.snapshot(null).seats.indexOf(null);
   g.join(a, 1000); g.join(b, 1000);
