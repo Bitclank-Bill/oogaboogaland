@@ -1412,6 +1412,15 @@ test("the votes to deal now are counted again as a player stands, sits out or go
   }
 });
 
+test("the first player to sit at a table of NPCs alone takes an NPC's own chair and chooses the rules", () => {
+  const g = create(0, {}, TABLE), p = { id: 7, login: "p7", display: "Name7" }, seats = () => g.debug.rules.snapshot(null).seats;
+  g.join(p, 1000);
+  const was = seats().filter((s) => s && s.bot).length, seat = seats().findIndex((s) => s && s.bot);
+  g.message(p, poker.parse({ t: "sit", seat, plan: "look", h: 3 }), 1000);
+  const s = g.stateFor(p);
+  assert.deepEqual([s.you.seat, s.you.host, s.setup.awaiting, s.setup.bots, seats().filter((x) => x && x.bot).length], [seat, true, true, was - 1, was - 1]);
+});
+
 test("a table says at once when a seated player's page goes or comes back, to signed-in pages alone", () => {
   const g = create(0, {}, TABLE), [a, b] = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` })), seat = g.debug.rules.snapshot(null).seats.indexOf(null);
   g.join(a, 1000); g.join(b, 1000);
@@ -1443,19 +1452,6 @@ test("a player sits straight down in the chair of an NPC out of the hand, which 
   assert.deepEqual([g.stateFor(guest).you.seat, rules.playing, rules.snapshot(null).hand, rules.snapshot(null).pot, bots(), g.stateFor(host).setup.bots], [out, true, hand, pot, was - 1, was - 1]);
   g.message(late, poker.parse({ t: "sit", seat: active, plan: "look" }), now);
   assert.deepEqual([g.stateFor(late).you.seat, g.stateFor(late).you.pending, bots()], [-1, true, was - 1]);
-});
-
-test("the NPCs a visitor picked up before anyone sat stay gone as they become the table's first player", () => {
-  const g = create(0, {}, TABLE), p = { id: 7, login: "p7", display: "Name7" }, seats = () => g.debug.rules.snapshot(null).seats;
-  g.join(p, 1000);
-  const npcs = seats().flatMap((s, i) => s && s.bot ? [i] : []), [one, two] = npcs;
-  g.message(p, poker.parse({ t: "sit", seat: one, plan: "look", clear: 1 << one | 1 << two }), 1000);
-  assert.deepEqual([g.stateFor(p).you.seat, seats()[two], seats().filter((s) => s && s.bot).length, g.stateFor(p).setup.bots], [one, null, npcs.length - 2, npcs.length - 2]);
-  // Nobody after them clears a chair that way.
-  const q = { id: 8, login: "p8", display: "Name8" }, kept = seats().filter((s) => s && s.bot).length;
-  g.join(q, 1000); g.message(q, poker.parse({ t: "sit", seat: two, plan: "look", clear: 511 }), 1000);
-  assert.deepEqual([g.stateFor(q).you.seat, seats().filter((s) => s && s.bot).length], [two, kept]);
-  for (const clear of [0, -1, 512, 1.5, "3"]) assert.equal("clear" in poker.parse({ t: "sit", seat: 1, clear }), false);
 });
 
 test("an NPC picked up at a table whose host asked for more than the chairs hold is not replaced, between hands or during one", () => {

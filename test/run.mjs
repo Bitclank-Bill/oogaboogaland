@@ -38805,6 +38805,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       return { seat, queued, held, npc: P.carry.npc };
     };
     const empty = table.snapshot().seats.findIndex(p => !p);
+    // (an NPC is picked up only out of a game some player is in; nobody plays this one's turns but the clock)
+    table.join("guest-seated", "Guest", false, table.snapshot().seats.findIndex((p, j) => !p && j !== empty)); B.advance(0.9, 0.9);
     P.select(T); B.advance(1 / 30, 1 / 30);
     { const deal = document.querySelector('[data-poker-action="start"]'); if (!table.playing && !deal.disabled) { deal.click(); B.advance(1 / 30, 1 / 30); } }
     const shown = { npc: label(table.snapshot().seats.findIndex(p => p?.bot && p.inHand && !p.folded)), empty: label(empty) };
@@ -38881,6 +38883,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const fourth = liftNext();
     window.__pokerCarried = fourth.npc;
     out.leaving = { held: fourth.held };
+    if (!table.quit("guest-seated")) table.leave("guest-seated");
     return out;
   })()`);
   record("rule: every table plays among its own computer opponents, two to five a table, and one the visitor never touched has dealt hands", npcs.tables.ok, JSON.stringify(npcs.tables));
@@ -39399,14 +39402,14 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
   }
 } }, pokerTellsStep, pokerTrip, pokerGloss] });
-// Y at the empty chair the visitor faces, at a table its computer opponents are mid-hand at: the Ooga sits in exactly
-// that chair, their hand is called off, and the visitor chooses the table's rules, as a hosted table's first player
+// Y at the chair of a computer opponent playing a hand, at a table with no player: the Ooga sits in exactly
+// that chair, the opponent gone, their hand is called off, and the visitor chooses the table's rules, as a hosted table's first player
 // does; entering them deals a new game with every seat on the stack chosen.
-const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the empty chair the visitor faces sits the Ooga in exactly that chair, stops the computer opponents' hand and starts a new game, everyone level, once the visitor enters the table's rules", run: async b => {
+const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at a computer opponent's chair, at a table with no player, sits the Ooga in exactly that chair, stops the computer opponents' hand and starts a new game, everyone level, once the visitor enters the table's rules", run: async b => {
   const r = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, el = document.getElementById("poker"), i = 3, t = P.session.tables[i];
     for (let g = 0; g < 200 && !t.playing; g++) B.advance(0.2, 0.2);
-    const j = t.snapshot().seats.findIndex(p => !p), T = M.TABLES[i], c = M.SEATS[j], cave = D.pilot.player, d = cave.bodyRadius + 0.45;
+    const j = t.snapshot().seats.findIndex(p => p?.bot && p.inHand && !p.folded), T = M.TABLES[i], c = M.SEATS[j], cave = D.pilot.player, d = cave.bodyRadius + 0.45;
     cave.root.position.x = T.x + c.x + c.nx * d; cave.root.position.z = T.z + c.z + c.nz * d; cave.root.position.y = cave.baseY; cave.root.rotation.y = c.yaw;
     B.advance(1 / 30, 1 / 30);
     const sit = el.querySelector('[data-poker-action="sit-chair"]'), prompt = { shown: !el.querySelector('[data-poker="approach"]').hidden && !sit.hidden, text: document.getElementById("poker-approach-title").textContent };
@@ -39425,7 +39428,7 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the emp
     return { off, j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
       level: dealt.length > 1 && dealt.every(p => p.stack + p.totalBet === stack) };
   })()`);
-  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them, the Ooga on its chair where a seated one stands",
+  record("poker seats: Y at a computer opponent's chair, mid-hand at a table with no player, sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them, the Ooga on its chair where a seated one stands",
     r.j >= 0 && r.off < 0.005 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
       && !r.held.playing && r.held.hand === r.waiting.hand && r.selected === 3 && r.seated && r.closed && r.started && r.level, JSON.stringify(r));
 } };

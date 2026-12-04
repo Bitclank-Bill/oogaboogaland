@@ -2481,10 +2481,11 @@
     if (!npc) return 0;
     return carry.table === t && carry.seat === j && carry.phase === QUEUED ? 2 : 1;
   };
-  // Whether the NPC at a seat is playing the hand under way, as the table shows it: only then is it picked up.
+  // Whether the NPC at a seat is playing the hand under way, as the table shows it: only then is it picked up. A hand among
+  // NPCs alone is nobody's to wait for: whoever sits down there ends it and hosts.
   const npcPlays = (t, j) => {
     const s = snapshots[t], p = s && s.seats[j];
-    return !!p && p.bot && !gone[t * 9 + j] && p.inHand && !p.folded && (s.phase !== "waiting" && s.phase !== "showdown" || stageOf(t) > 0);
+    return !!p && p.bot && humanAt[t] === 1 && !gone[t * 9 + j] && p.inHand && !p.folded && (s.phase !== "waiting" && s.phase !== "showdown" || stageOf(t) > 0);
   };
   // What a seat's card in the table view offers (`npcAt`): an NPC out of the hand is not picked up, its seat is taken.
   const npcAsk = (t, j) => { const n = npcAt(t, j); return n !== 1 || guests() ? n : !npcPlays(t, j) ? 0 : busy(t) ? 3 : 1; };

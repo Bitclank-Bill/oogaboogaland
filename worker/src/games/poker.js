@@ -84,7 +84,7 @@
 // The chair is free at once, mid-hand too: the NPC folds, its stack leaves the table and its bets stay in the pot (the
 // rules' `quit`). A player in the hand under way picks nobody up until they are out of it. The host's NPC count drops by
 // it, so nobody takes its place until the host adds one. A table nobody hosts keeps its NPCs (each page plays those for itself); the
-// first person to sit there brings the ones they picked up meanwhile (`sit { clear }`, the empty chairs as bits), gone too.
+// first person to sit there, in any of its chairs, ends their hand and hosts.
 import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
@@ -114,7 +114,7 @@ const parse = (m) => {
   if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.t !== "string") return false;
   // A sit may say whether to post the big blind or wait for it (poker-rules.js `PLANS`); `plan` changes that while waiting.
   if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY, plan: m.plan === "wait" || m.plan === "look" ? m.plan : "post", style: styleOf(m.style),
-    ...(Number.isInteger(m.clear) && m.clear > 0 && m.clear < 1 << SEATS ? { clear: m.clear } : null), ...(Number.isSafeInteger(m.h) && m.h >= 0 ? { h: m.h } : null) };
+    ...(Number.isSafeInteger(m.h) && m.h >= 0 ? { h: m.h } : null) };
   if (m.t === "style") { const style = styleOf(m.style); return style < 0 ? null : { t: "style", style }; }
   if (m.t === "setup") {
     if (!Number.isInteger(m.blinds) || m.blinds < 0 || m.blinds >= RULES.BLINDS.length || !ACT_CHOICES.includes(m.act)
@@ -605,8 +605,6 @@ const create = (now, env, name = "") => {
         const first = !setup.host && ![...people.values()].some((o) => seatOf(o) >= 0);
         if (first && rules.playing && !peopleInHand()) { try { rules.abort(); afterChange(at); } catch { /* no record of the deal (a restarted object): the hand plays out */ } }
         if (first && rules.playing) { q.pending = m.seat; return true; }
-        // The NPCs they had picked up while their page played this table stay gone.
-        if (first && m.clear) rules.snapshot(null).seats.forEach((s, k) => { if (s && s.bot && m.clear & 1 << k) rules.leave(s.id); });
         // An NPC out of the hand when they pressed, dealt into the next one since: it folds and goes, and the chair is theirs.
         const npc = m.seat >= 0 && rules.playing && m.h === rules.snapshot(null).hand - 1 ? rules.snapshot(null).seats[m.seat] : null;
         if (npc && npc.bot && !idle(npc)) { if (turn.npc) npcLeaves(npc); else still(() => npcLeaves(npc)); afterChange(at); }

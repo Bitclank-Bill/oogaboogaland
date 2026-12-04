@@ -103,11 +103,8 @@
         // (`look`: the chair alone, watching; the chips, as many as `value` asks for, come with `post` or `wait`, worker/src/games/poker.js)
         const plan = value && (value.plan === "wait" || value.plan === "look") ? value.plan : "post";
         const style = value && Number.isInteger(value.style) ? { style: value.style } : null;
-        // (`clear`: at a table this page plays for itself, the chairs standing empty here, as bits: an NPC picked up out of one
-        // does not come back as the visitor becomes the table's first player)
-        const clear = local && tables[selected] !== remote[selected] ? local[selected].snapshot().seats.reduce((m, p, k) => p ? m : m | 1 << k, 0) : 0;
         // (`h`, the hand the chair was seen in: one dealt since does not keep its NPC in it)
-        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style, ...(clear ? { clear } : { h: hand() }) });
+        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style, h: hand() });
         else if (name === "join" || name === "quick") send({ t: "sit", plan, ...style });
         // The visitor's chip stacking style, shown on their seat at once; and their table's rules, when they host it.
         else if (name === "chips") send({ t: "style", style: value });

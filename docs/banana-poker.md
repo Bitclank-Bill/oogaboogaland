@@ -121,7 +121,9 @@ out through the mirror. Either way a guest walks back in through the mirror a
 minute later, so the room does not empty. The seat is then free, and the panel
 offers it like any other; nothing sits you there.
 
-A computer opponent can be picked up only while it plays a hand, and not while you are
+At a table with no players, sit down in any chair: the computer opponents' game ends,
+the one in your chair leaves, and you set the table up. With a player seated, a
+computer opponent can be picked up only while it plays a hand, and not while you are
 playing that hand yourself: the card then reads "Finish your hand first". If you
 are sitting at a practice table when it starts, you stand and give up that seat
 first, so the next hand cannot deal you in while your hands are full. Opening a
