@@ -15,7 +15,7 @@ import { ghostHunt } from "../src/games/ghost-hunt.js";
 import { gameName } from "../src/games.js";
 import { createGameSummaries, forgetGameAccounts } from "../src/game-summaries.js";
 import { equipmentAccount, equipmentDatabase } from "./equipment-fixture.mjs";
-import { memoryBank, run } from "../src/games/poker-bank.js";
+import { memoryBank, run, trim } from "../src/games/poker-bank.js";
 import { routeFixture } from "./routes.mjs";
 import { PLAY, CARD_MS, LAND_MS } from "../src/games/poker-play.js";
 import "../../src/js/game-wire.js";
@@ -1848,15 +1848,57 @@ test("a player at two tables unlocks 10,000 by what they had in all at once, how
   assert.equal(play(9500, [["A", 1400, false], ["B", 1400], ["A", 1300, false]]), 1, "a smaller stack later, but more in all");
 });
 
-test("a seat sitting idle at another table never holds up the unlock, nor loses it, however much is played meanwhile", () => {
-  const bank = memoryBank(new Map([[1, { chips: 9500, play: {}, free: 0, unlocked: 0 }]])), w = bank.wallets.get(1);
+test("a table's silence is never taken for its chips, and a long one never loses the unlock", () => {
+  const at = (hands, last) => {
+    const bank = memoryBank(new Map([[1, { chips: 9500, play: {}, free: 0, unlocked: 0 }]])), w = bank.wallets.get(1);
+    let now = 1.7e12;
+    const op = (venue, more) => bank.run({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more }, now);
+    for (const venue of ["A", "B"]) op(venue, { t: "buy", want: 1000 });
+    // A's hand, which the database does not hear of.
+    const ends = [[now += 1000, last]];
+    for (let i = 0; i < hands; i++) { now += 20000; op("B", { t: "hold", hold: 1000, ends: [[now, i ? 100 + i % 7 : 1800]] }); assert.equal(w.unlocked, 0, "A is yet to be heard"); }
+    assert.ok(JSON.stringify(w.line).length < 12000);
+    now += 1000; op("A", { t: "hold", hold: last, ends: [...ends, [now, last]] });
+    return w.unlocked;
+  };
+  assert.equal(at(40, 200), 0, "a loss unheard for longer than IDLE_MS: 9,500 in all, never 10,300");
+  assert.equal(at(700, 1000), 1, "10,300 in all, hundreds of hands before the table is heard");
+  // A table's own ends, past their cap.
+  const ends = trim([[1, 100], [2, 50], [3, 9000], [4, 60], [5, 70]], 4);
+  assert.deepEqual(ends, [[1, 100], [2, 9000], [4, 60], [5, 70]]);
+  let many = [];
+  for (let i = 1; i <= 2500; i++) many = trim([...many, [i, i === 3 ? 9000 : i % 5]], 1000);
+  assert.deepEqual([many.length, Math.max(...many.map((x) => x[1])), many.at(-1)], [1000, 9000, [2500, 0]]);
+});
+
+test("an idle seat at blackjack or poker is told of, so the unlock at another table waits minutes at most", () => {
+  const bank = memoryBank(), p = { id: 1, login: "a", display: "A" };
   let now = 1.7e12;
-  const op = (venue, more) => bank.run({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more }, now);
-  for (const venue of ["blackjack", "poker"]) op(venue, { t: "buy", want: 1000 });
-  now += 1000; op("poker", { t: "hold", hold: 1600, ends: [[now, 1600]] });
-  assert.equal(w.unlocked, 0, "the other seat may still have a round to tell of");
-  for (let i = 0; i < 400 && !w.unlocked; i++) { now += 20000; op("poker", { t: "hold", hold: 100, ends: [[now, 100 + i]] }); }
-  assert.deepEqual([w.unlocked, now - 1.7e12 <= 360000], [1, true], "10,100 as that hand ended");
+  const bj = blackjack.create(now, {}, "blackjack:blackjack-1:v1");
+  const settle = (g, seen = []) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) { seen.push(j); g.ran(j, bank.run(j, now), now); } return seen; };
+  bj.join(p, now); bj.message(p, { t: "sit", seat: 0 }, now); settle(bj);
+  assert.equal(bj.running(), false, "nothing ticks at an idle table");
+  assert.ok(bj.wakeAt() - now <= 300000);
+  now = bj.wakeAt(); assert.equal(bj.step(now), true);
+  assert.deepEqual(settle(bj).map((j) => [j.t, j.ends]), [["hold", [[now, 1000]]]]);
+  assert.equal(bj.wakeAt(), now + 300000);
+  bank.wallets.get(1).unlocked = 1; now = bj.wakeAt(); bj.step(now); settle(bj);
+  assert.equal(bj.wakeAt(), 0, "nothing more to tell of once unlocked");
+  // A seat sitting out at a poker table, its chips unchanged and one change lost.
+  const q = { id: 2, login: "b", display: "B" }, g = poker.create(now, {}, TABLE), heard = [];
+  g.join(q, now); g.message(q, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(g); chooseG(g, [q], now); settle(g);
+  for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
+  g.message(q, { t: "sitout" }, now); settle(g);
+  let last = now, gap = 0, lost = false;
+  for (const end = now + 560000; now < end;) {
+    g.step(now += 250);
+    for (const j of g.jobs()) {
+      if (j.t === "hold" && j.ends && !lost) { lost = true; g.ran(j, null, now); continue; }
+      g.ran(j, bank.run(j, now), now);
+      if (j.t === "hold" && j.ends) { heard.push(j); gap = Math.max(gap, now - last); last = now; }
+    }
+  }
+  assert.ok(g.stateFor(q).you.seat >= 0 && lost && heard.length >= 1 && gap <= 320000, `${heard.length} heard, at most ${gap} ms apart`);
 });
 
 test("whatever order three tables' changes are heard in, the unlock is exactly whether the player ever had 10,000 in all", () => {

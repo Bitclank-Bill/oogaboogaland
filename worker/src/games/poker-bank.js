@@ -26,11 +26,21 @@ const freeFor = (w, venue, hold) => others(w.play, venue) ? 0 : Math.max(0, full
 // held over time ("" off the tables), as points `[time, chips]`, or `[time, chips, 1]` for chips added. A table's come late
 // when the database did not answer it, so each change brings every hand's end it has not heard of (`ends`), and a moment is
 // judged only once every table the player sits at has been heard past it: the order the changes come in never matters. A
-// seat tells of a hand by the next one's start, or goes (poker.js), so one quiet for QUIET_MS counts as idle, its chips as they were,
-// and nothing waits on it longer. What has been judged so is kept (LINE points a place) until that seat is heard from, in case.
-const QUIET_MS = 300000, LINE = 300;
+// silent seat is never taken for an idle one: a table tells of each hand, and every IDLE_MS of a seat with none.
+export const IDLE_MS = 300000;
+const LINE = 300;
 const held = (points, time) => { let n = 0; for (const [at, chips, more] of points) { if (at > time) break; n = more ? n + chips : chips; } return n; };
 const heardTo = (points) => points.reduce((n, [at, , more]) => more ? n : at, 0);
+/** At most `most` points (bar any chips added since the last told): after the first, the oldest are joined as the most
+ * they came to, then the last of them, so a long outage never loses an unlock. */
+export const trim = (points, most) => {
+  let n = points.length - most + 3;
+  if (n < 4) return points;
+  while (n <= points.length && points[n - 1][2]) n++;
+  if (n > points.length) return points;
+  const old = points.slice(0, n), last = old[n - 1][0];
+  return [old[0], [old[1][0], Math.max(...old.slice(1).map(([at]) => held(old, at)))], [last, held(old, last)], ...points.slice(n)];
+};
 const judge = (w, op, was, now) => {
   const line = w.line ||= Object.fromEntries([["", was.chips], ...Object.entries(was.play).map(([venue, at]) => [venue, at.chips])].map(([place, n]) => [place, [[0, n]]]));
   // (the tables' clocks differ by a little: the row's own never runs back)
@@ -41,13 +51,13 @@ const judge = (w, op, was, now) => {
   if (to && (from?.sid !== to.sid || from.op !== to.op)) here.push([now, to.got, 1]);
   if (w.chips !== was.chips) line[""].push([now, w.chips]);
   here.sort((a, b) => a[0] - b[0]);
-  const places = Object.values(line), seats = Object.keys(w.play).map((venue) => heardTo(line[venue])), settled = Math.min(now, ...seats.map((time) => Math.max(time, now - QUIET_MS))), heard = Math.min(now, ...seats);
-  if (places.flat().some(([time]) => time <= settled && places.reduce((n, points) => n + held(points, time), 0) >= BIG)) w.unlocked = 1;
+  const places = Object.values(line), heard = Math.min(now, ...Object.keys(w.play).map((venue) => heardTo(line[venue])));
+  if (places.flat().some(([time]) => time <= heard && places.reduce((n, points) => n + held(points, time), 0) >= BIG)) w.unlocked = 1;
   if (w.unlocked || !Object.keys(w.play).length) { delete w.line; return; }
   // What every table is past is done with, but for how it stood.
   for (const [place, points] of Object.entries(line)) {
     const old = points.filter(([at]) => at <= heard);
-    line[place] = [...(old.length ? [[old.at(-1)[0], held(old, heard)]] : []), ...points.slice(old.length)].slice(-LINE);
+    line[place] = trim([...(old.length ? [[old.at(-1)[0], held(old, heard)]] : []), ...points.slice(old.length)], LINE);
   }
 };
 
