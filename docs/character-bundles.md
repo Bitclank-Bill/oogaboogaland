@@ -1,6 +1,6 @@
 # Character submission bundles
 
-GitHub Actions keeps three PRs open against `rock`:
+GitHub Actions keeps three PRs open against `rock`, each title saying how many characters wait in it:
 
 | PR | Changes | Merge |
 |---|---|---|
