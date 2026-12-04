@@ -1300,7 +1300,7 @@ test("a hosted table's page draws the server's clock, never the rules' own, and 
     assert.equal(live.now(), 5, "the page reads it on the server's clock, s");
     assert.equal(live.plans, true);
     live.action("seat", { seat: 2, plan: "wait" }); live.action("join", { plan: "post" }); live.action("wait");
-    assert.equal(JSON.stringify(sent.slice(-3)), JSON.stringify([{ t: "sit", seat: 2, plan: "wait", h: 0 }, { t: "sit", plan: "post" }, { t: "plan", plan: "wait" }]));
+    assert.equal(JSON.stringify(sent.slice(-3)), JSON.stringify([{ t: "sit", seat: 2, plan: "wait" }, { t: "sit", plan: "post" }, { t: "plan", plan: "wait" }]));
   } finally { live.dispose(); }
 });
 
