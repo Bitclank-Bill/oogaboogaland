@@ -267,7 +267,7 @@ test("health: a driven Ooga's health is clamped to 0-100 and needs its knocked-o
   assert.equal(parseClientMessage('{"t":"hp","v":50}'), null);
 });
 
-// Contract: a table hears itself and the floor's spectators; the floor hears no table, and no table another.
+// Contract: a table hears itself and the floor's spectators; a spectator hears the one table they stand by, and no table another.
 test("Ember Den voice separates ten tables and the walking floor without changing zones", async () => {
   const { voicePeers } = await import("../src/protocol.js");
   const player = (id, pokerVoice) => ({ id, pokerVoice, zone: "emberden", body: `fixture-${id}`, voice: { sub: "receive", track: "mic" } });
@@ -277,10 +277,15 @@ test("Ember Den voice separates ten tables and the walking floor without changin
   assert.deepEqual(peers.get(3), [4, 5]);
   assert.deepEqual(peers.get(4), [5]);
   assert.deepEqual(peers.get(6), [4, 5]);
+  players[3].pokerNear = 0;
+  assert.deepEqual([voicePeers(players).get(4), voicePeers(players).get(5), voicePeers(players).get(3)], [[1, 2, 5], [4], [4, 5]], "walking up to a table, a spectator hears its players");
   players[2].pokerVoice = 0;
   assert.deepEqual(voicePeers(players).get(3), [1, 2, 4, 5]);
   assert.ok(players.every(p => p.zone === "emberden"));
   for (const table of [null, 0, 7, 8, 9, 10, 11, 12, 13, 14]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":null,"near":3}'), { t: "poker-voice", table: null, near: 3 });
+  for (const msg of ['{"t":"poker-voice","table":null,"near":15}', '{"t":"poker-voice","table":null,"near":"3"}']) assert.deepEqual(parseClientMessage(msg), { t: "poker-voice", table: null });
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":2,"near":3}'), { t: "poker-voice", table: 2 });
   for (const table of [-1, 15, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
 });
 

@@ -452,18 +452,22 @@
       if (clockStage !== "deal") { clockStage = "deal"; clockEl.dataset.stage = "deal"; }
       if (step !== clockStep) { clockStep = step; clockBar.style.transform = "scaleX(" + step / 100 + ")"; }
     };
-    let betweenOn = false, betweenIn = -2, betweenDeal = false, betweenShuffle = -2, titleText = "", subText = "", cardsKey = "", broke = false;
+    let betweenOn = false, betweenIn = -2, betweenDeal = "", betweenShuffle = -2, titleText = "", subText = "", cardsKey = "", broke = false;
     // `shuffle`: the seconds the dealer's shuffle has left (-1 while it is not shuffling), which the card's last line shows
     // in place of the next hand's countdown.
-    const between = (on, seconds, deal = false, shuffle = -1) => {
+    // `deal`: the words on its Deal button ("" none), `held` while the visitor has already asked for the next hand.
+    let dealHeld = false;
+    const between = (on, seconds, deal = "", shuffle = -1, held = false) => {
       if (announced) return;
       if (on && potEls.length > 1 && !potHeld && !reduce.matches && performance.now() - potAt > POT_STEP) lightPot((activePot + 1) % potEls.length);
-      deal = on && deal && !broke;
-      if (on === betweenOn && seconds === betweenIn && deal === betweenDeal && shuffle === betweenShuffle) return;
+      if (!on || broke) deal = "";
+      if (on === betweenOn && seconds === betweenIn && deal === betweenDeal && shuffle === betweenShuffle && held === dealHeld) return;
+      dealHeld = held;
       betweenOn = on; betweenIn = seconds; betweenDeal = deal; betweenShuffle = shuffle; betweenEl.hidden = !on; dealB.hidden = dealRow.hidden = !deal;
+      for (const b of [dealB, dealRow]) { b.disabled = held; if (deal) b.firstChild.data = deal; }
       if (!on) return;
       write(betweenTitle, "betweenTitle", titleText); write(betweenSub, "betweenSub", subText);
-      write(betweenNext, "betweenNext", broke ? "Refill your chips to play the next hand" : shuffle >= 0 ? "Shuffling \u00b7 " + shuffle + " s" : deal ? "" : seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
+      write(betweenNext, "betweenNext", broke ? "Refill your chips to play the next hand" : shuffle >= 0 ? "Shuffling \u00b7 " + shuffle + " s" : deal && seconds < 0 ? "" : seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
     };
     // The draw for the button over the result card's place: `title` and `sub` while it runs ("" hands the card back to
     // `between`, which writes it afresh), with no buttons, cards or countdown of its own.
@@ -1203,7 +1207,7 @@
       if (k === "t") { setView("2d"); return true; }
       if (k === "a" && practice) { act("auto", !autoDeal); return true; }
       if (k === "o") { act("sitout", 0, version); return true; }
-      if (k === "d" && betweenDeal) { act("start"); return true; }
+      if (k === "d" && betweenDeal && !dealHeld) { act("start"); return true; }
       if (k === "s" && !showB.hidden) { act("show", 0, version); return true; }
       if (actions.hidden || idle) return false;
       if (k === "f") { if (waiting) queue("fold"); else act("fold", 0, version); return true; }

@@ -41,7 +41,8 @@ import "../../src/js/reaction-policy.js";
 // Client → room:  { t: "pose", x, y, z, yaw }   the driven body's feet and heading, at most MOVE_HZ
 //                 { t: "body", name }            Ooga handle, `gorilla:<handle>` for its companion, or null
 //                 { t: "zone", name }            where that body is (see Zones below)
-//                 { t: "poker-voice", table }   0-14 while watching a casino table, null for the Ember Den floor
+//                 { t: "poker-voice", table, near? }   0-14 while seated at a casino table, null for the Ember Den floor, where
+//                                                `near` is the table stood by or watched, whose players are heard
 //                 { t: "blend", to, k }          crossing toward voice group `to`, k of BLEND.STEPS along (null, 0: none)
 //                 { t: "hub", on, props? }       this page shows the island and is visible (host candidates); `props`: it reads prop frames
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
@@ -548,7 +549,11 @@ export const parseClientMessage = (text) => {
   // browser saw (0 when there was none) and how long it was out of the room.
   if (msg.t === "back") return BACK_WHY.includes(msg.why) && Number.isInteger(msg.code) && msg.code >= 0 && msg.code <= 4999 && typeof msg.clean === "boolean"
     && Number.isInteger(msg.down) && msg.down >= 0 && msg.down <= 86400000 ? { t: "back", why: msg.why, code: msg.code, clean: msg.clean, down: msg.down } : null;
-  if (msg.t === "poker-voice") return msg.table === null || Number.isInteger(msg.table) && msg.table >= 0 && msg.table < 15 ? { t: "poker-voice", table: msg.table } : null;
+  if (msg.t === "poker-voice") {
+    const table = (v) => Number.isInteger(v) && v >= 0 && v < 15;
+    if (msg.table !== null) return table(msg.table) ? { t: "poker-voice", table: msg.table } : null;
+    return table(msg.near) ? { t: "poker-voice", table: null, near: msg.near } : { t: "poker-voice", table: null };
+  }
   return null;
 };
 
@@ -658,7 +663,7 @@ const sharesPlace = (p, group, q) => p.blendTo || q.blendTo || BLEND.world(p.zon
 // The three halves of who hears whom, for `voicePeers`. Both restrictions hold together: a
 // bodiless listener counts only inside the Studio, a Studio speaker only while permitted, and Ember Den voice only
 // between players at the same poker table, who also hear the spectators on the floor (`fromRail`; the page keeps to the
-// near ones). The floor hears no table.
+// near ones). A spectator hears the players of the one table they stand by or watch (`pokerNear`), and no other.
 /** Whether `p` is a voice participant who can hear anyone: a receive session, driving (or in the Studio), not `none`. */
 export const voiceListener = (p, studio = null) => !!((p.body || (studio && p.zone === STUDIO_ZONE)) && p.voice && p.voice.sub && zoneGroup(p.zone) !== NOWHERE);
 /** Whether `q` may be heard where they are, microphone aside. */
@@ -667,10 +672,13 @@ export const voiceAudible = (q, studio = null) => !!((q.body || (studio && q.zon
  *  table. Read from the listener's side: a crossing need not share both ways. */
 export const voiceTogether = (p, q) => {
   const group = zoneGroup(p.zone);
-  return sharesPlace(p, group, q) && (group !== "emberden" || (p.pokerVoice ?? null) === (q.pokerVoice ?? null) || fromRail(p, q));
+  return sharesPlace(p, group, q) && (group !== "emberden" || (p.pokerVoice ?? null) === (q.pokerVoice ?? null) || fromRail(p, q) || toRail(p, q));
 };
 /** Whether `p`, at a poker table, hears `q` as a spectator on the Ember Den's floor. */
 export const fromRail = (p, q) => zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (p.pokerVoice ?? null) !== null && (q.pokerVoice ?? null) === null;
+
+/** Whether `p`, on the Ember Den's floor, stands by or watches the table `q` plays at. */
+export const toRail = (p, q) => zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (p.pokerVoice ?? null) === null && (q.pokerVoice ?? null) !== null && p.pokerNear === q.pokerVoice;
 
 /** Whether accounts `a` and `b` have each asked for a voice link with the other. */
 export const voiceLinked = (links, a, b) => !!links && !!links.get(a)?.has(b) && !!links.get(b)?.has(a);
