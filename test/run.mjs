@@ -39949,6 +39949,20 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   })()`);
   record("poker booths: sit facing the fire in all six enlarged booths and stand with Action or movement",
     booths.length===6 && booths.every(b=>b.sat && b.stood && b.front),JSON.stringify(booths));
+  const couches = await b.evaluate(`(() => {
+    const D = BL.scenes.poker.debug, player = D.pilot.player, p = player.root.position;
+    return D.poker.room.wallSeats.map(seat => {
+      const x = seat.x + 1.3 * Math.sin(seat.yaw);
+      D.pilot.navigate({position:{x,y:0,z:seat.z},yaw:0,pitch:.15,dist:3});
+      __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
+      const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
+        Math.sign(Math.sin(player.root.rotation.y)) === -Math.sign(p.x) && D.poker.seated.heroChair < 0;
+      D.pilot.action(); __ooga.advance(.12,.04);
+      return sat && !player.camp.seat && Math.hypot(p.x-x,p.z-seat.z)<.03;
+    });
+  })()`);
+  record("poker floor: all twelve couch cushions face the tables and return the spectator to the aisle",
+    couches.length === 12 && couches.every(Boolean), JSON.stringify(couches));
 } }, { name: "Escape asks before leaving", why: "rule: Escape on foot asks before leaving the room; Stay, Escape or a press outside keeps the player there with focus back on the room, and Leave goes", run: async b => {
   // Real key presses, so the dialog's own Escape (the browser's) runs, and the press that opens it does not also shut it.
   const esc = async () => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await b.sleep(60); };
@@ -40029,6 +40043,18 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const traversed=walk("a",()=>p.x<=R.stairX+.1,8) && p.y>landingY+2 && !player.jet && player.hop===0;
     const entered=walk("w",()=>p.z<=-23,12) && R.onDeck(p.x,p.z) && D.poker.salon===2 &&
       Math.abs(p.y-player.baseY-R.ROOMS[2].y)<.03;
+    const before = {x:p.x,y:R.ROOMS[2].y,z:p.z};
+    const seats = D.poker.salons.roofSeats;
+    const satUpstairs = seats.length === 7 && seats.every(seat => {
+      const x = seat.x - 1.25 * Math.sin(seat.yaw), z = seat.z - 1.25 * Math.cos(seat.yaw);
+      D.pilot.navigate({position:{x,y:seat.floor,z},yaw:0,pitch:.15,dist:3});
+      __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
+      const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
+        Math.abs(p.y-seat.floor-seat.top-.08*player.traits.height)<.02;
+      D.pilot.action(); __ooga.advance(.12,.04);
+      return sat && !player.camp.seat && Math.abs(p.y-player.baseY-seat.floor)<.03;
+    });
+    D.pilot.navigate({position:before,yaw:0,pitch:.15,dist:3});
     // Walk between the Wall of Fame and the fireside seats to the upper call panel.
     const panel=D.poker.salons.targets[5].position;
     const reached=walk("d",()=>p.x>=panel.x-.55,8) && walk("w",()=>p.z<=panel.z+.7,5);
@@ -40041,7 +40067,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     __ooga.advance(3,1/30);
     const returned=D.poker.salon===-1 && car.y===0 && Math.abs(p.y-player.baseY)<.03;
     D.pilot.action();__ooga.advance(2,1/30);
-    return {climbed,crossed,landed,traversed,entered,reached,firstVisit,called,riding,returned,locked:car.y===0 && D.poker.salon===-1};
+    return {climbed,crossed,landed,traversed,entered,satUpstairs,reached,firstVisit,called,riding,returned,locked:car.y===0 && D.poker.salon===-1};
 
   })()`);
   record("poker rooftop: fly from the terrace, land, walk across the vault into the club and call the elevator down on a first visit",
@@ -40441,6 +40467,67 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     })()`);
     record("blackjack: sixty checkpointed rounds release queued hands and reuse their cards with the clock stopped",
       seen.queued && seen.idleOnEveryRound && seen.first===seen.last, JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack rail to settlement", why: "playthrough: keep keyboard focus at the rail, play a practice hand and check the payout on the next wager", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const table=BL.scenes.poker.debug.poker.blackjack, panel=document.getElementById("blackjack-panel");
+      const action=k=>panel.querySelector('[data-bj="'+k+'"]'), tick=n=>__ooga.advance(n,1/30);
+      const status=panel.querySelector("[data-bj-status]"), recap=panel.querySelector(".bj-recap");
+      try {
+        table.open(0); tick(.1);
+        const chair=panel.querySelector('[data-bj="seat"][data-index="3"]');
+        chair.focus(); tick(5);
+        const kept=document.activeElement===chair && chair.isConnected;
+        chair.click(); const ready=table.seat===3 && !action("bet").disabled && !action("bet").hidden;
+        action("options").click(); const rules=panel.querySelector(".bj-rules"); rules.open=true;
+        const terms=rules.textContent.includes("3:2") && rules.textContent.includes("all 17s");
+        action("options").click();
+        action("bet").click();
+        for (let i=0;i<400 && !(recap.hidden===false && status.textContent==="Place your wager");i++) {
+          tick(.25); if (!action("stand").hidden && !action("stand").disabled) action("stand").click();
+        }
+        const detail=recap.querySelector("li")?.textContent || "";
+        const receipt=!recap.hidden && /Round 1 ·/.test(recap.querySelector("summary").textContent) &&
+          detail.includes("vs dealer") && detail.includes("10 wagered") && detail.includes("returned");
+        const next=status.textContent==="Place your wager" && !action("bet").disabled;
+        table.close(); table.open(0,3);
+        return {kept,ready,terms,receipt,next,detail,clean:recap.hidden};
+      } finally { table.close(); }
+    })()`);
+    record("blackjack: rail seating starts at the wager and the itemized result lasts into the next hand",
+      seen.kept && seen.ready && seen.terms && seen.receipt && seen.next && seen.clean,JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack split decisions", why: "playthrough: both split hands show the active decision, added wager and final payout", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const D=BL.scenes.poker.debug, table=D.poker.blackjack, panel=document.getElementById("blackjack-panel");
+      const R=BL.blackjackRules, game=R.create(), net=BL.net.state, transport=BL.gameNet;
+      const me=net.me, games=net.games, open=transport.open, fetch0=window.fetch, messages=[];
+      let receive; const link={state:"live",serverNow:()=>10000,send:m=>{messages.push(m);return true;},close(){}};
+      const btn=k=>panel.querySelector('[data-bj="'+k+'"]'), state=()=>panel.querySelector("[data-bj-status]").textContent;
+      const push=()=>receive({s:{game:game.snapshot(),seat:3,rest:0,afar:0}});
+      const advance=()=>__ooga.advance(4,1/30);
+      const move=a=>{btn(a).click();const m=messages.pop();if(m?.a!==a || !game.act(3,a,10000))throw Error("Missing "+a);push();advance();};
+      try {
+        window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
+        net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
+        game.join(3,"Guest",false,100); game.bet(3,10,1);
+        const saved=game.dump(); saved.deck=[6,8,6,7,12,0,4].reverse(); game.restore(saved); game.step(4001);
+        table.open(0); push();
+        const split=btn("split").getAttribute("aria-label"); move("split");
+        const soft=panel.querySelector(".bj-playing .bj-total")?.getAttribute("aria-label"), first=state();
+        move("stand"); const second=state(), double=btn("double").getAttribute("aria-label");
+        move("double"); game.step(game.state.due); push(); advance();
+        const items=[...panel.querySelectorAll(".bj-recap li")].map(n=>n.textContent);
+        return {split,soft,first,second,double,items,summary:panel.querySelector(".bj-recap summary").textContent};
+      } finally {link.refused=true; table.close();transport.open=open;net.me=me;net.games=games;window.fetch=fetch0;}
+    })()`);
+    record("blackjack: a split soft 19 pushes and a doubled 16 loses exactly the additional wager",
+      seen.split==="Split for 10 more chips" && seen.double==="Double for 10 more chips" && seen.soft==="Total 9 or 19" &&
+      seen.first.includes("Hand 1 of 2") && seen.second.includes("Hand 2 of 2") && seen.items.length===2 &&
+      seen.items[0].includes("10 wagered, 10 returned") && seen.items[1].includes("20 wagered, 0 returned") &&
+      seen.summary.includes("−20 chips"),JSON.stringify(seen));
   }
 }, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
@@ -44337,7 +44424,11 @@ const pokerGlazingChecks = (BL) => {
       // Re-pinned (the gaming floor): the four roulette and craps tables are the gaming floor's walk blocks, not the
       // glazing's; the rest stay 24.
       const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
-      const quiet = westAisle && P.FURNITURE.filter(f => f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
+      const couches = P.FURNITURE.filter(f => f.kind === "wallSofa");
+      const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
+        couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
+        couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.seats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
+      const quiet = westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===0);
@@ -45221,9 +45312,11 @@ const pokerChecks = (BL) => {
     // Rule: a floor of 48 has somewhere to be: over twice as many standing places as people, groups to talk in, places
     // at the glass on both sides, and a place to stand at the bar; every standing place one a walker stands on.
     const kinds = k => club.filter(s => s.kind === k).length, standing = club.filter(s => s.kind !== "stool" && s.kind !== "lounge" && s.kind !== "cage");
+    // No standing place lands on a spectator couch or the floor in front of its cushions.
+    const couchClear = standing.every(s => P.FURNITURE.filter(f => f.kind === "wallSofa").every(f => Math.abs(s.x - f.x) > f.hx + 1.2 || Math.abs(s.z - f.z) > f.hz + .5));
     record("poker crowd spots: places for 48: conversation groups, the glass on both sides and the bar, every standing place clear to stand on",
       standing.length >= 96 && kinds("group") >= 20 && kinds("glass") >= 16 && club.filter(s => s.kind === "glass").some(s => s.x < 0) && club.filter(s => s.kind === "glass").some(s => s.x > 0) &&
-      kinds("bar") >= 6 && kinds("stroll") >= 30 && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
+      kinds("bar") >= 6 && kinds("stroll") >= 30 && couchClear && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
       JSON.stringify(Object.fromEntries(["rail", "stroll", "group", "glass", "bar", "door", "rope", "stool", "cage", "lounge"].map(k => [k, kinds(k)]))));
     // Rule: the lounges are seating groups: each sofa's three cushions and four armchairs round its low table, every
     // seat a lounge place; the armchairs are walk blocks and leave 2.3 m to every table's chairs.
