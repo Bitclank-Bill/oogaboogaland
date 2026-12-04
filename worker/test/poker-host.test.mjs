@@ -1790,6 +1790,27 @@ test("chips won at one live session are there at the next, and a player who has 
   assert.deepEqual([g.stateFor(p).you.rest, g.stateFor(p).you.topped], [10000, 10000]);
 });
 
+test("a hand that brings a player to 10,000 unlocks it though the database fails then and they lose chips after", async () => {
+  const bank = memoryBank(new Map([[1, { chips: 5000, play: {}, free: 1000, unlocked: 0 }]])), g = poker.create(1.7e12, {}, TABLE), p = { id: 1, login: "a", display: "A" };
+  const answer = (j, at) => g.ran(j, bank.run(j), at), settle = (at) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) answer(j, at); };
+  let now = 1.7e12;
+  g.join(p, now); g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(now); chooseG(g, [p], now); settle(now);
+  const own = (stack) => { const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d); };
+  // To the next hand's start, whose changes are what the host is handed: they wait here, as in its queue while the database is away.
+  const next = () => { for (let n = 0, hand = g.debug.rules.snapshot(null).hand; n < 4000 && g.debug.rules.snapshot(null).hand === hand; n++) g.step(now += 250); return g.jobs(); };
+  for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
+  own(6500); const won = next();
+  for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
+  own(300); const lost = next();
+  assert.deepEqual([won, lost].map((jobs) => jobs.map((j) => [j.t, !!j.must])), [[["hold", true]], [["hold", false]]]);
+  // The host keeps a change that throws at the head of its queue; any other seat's count is let go.
+  const env = { DB: { prepare() { throw new Error("away"); } } };
+  await assert.rejects(poker.run(env, won[0]));
+  assert.equal(await poker.run(env, lost[0]), null);
+  for (const j of [...won, ...lost]) answer(j, now);
+  assert.deepEqual([bank.wallets.get(1).unlocked, g.stateFor(p).you.full], [1, 10000]);
+});
+
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
   const db = equipmentDatabase();
   db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));

@@ -90,7 +90,7 @@ import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
 import { createPlay } from "./poker-play.js";
-import { FREE, run } from "./poker-bank.js";
+import { BIG, FREE, run } from "./poker-bank.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
 /** The floor's tables: the rules' one count of them (poker-rules.js `TABLES`). */
@@ -362,7 +362,8 @@ const create = (now, env, name = "") => {
       const hold = stackOf(q), key = `${q.sid}:${q.done}:${hold}`;
       if (told.get(q) === key) continue;
       told.set(q, key);
-      job("hold", q, { op: q.done, hold });
+      // (`must`: it brings them to BIG, which the database has to hear of before a later hand takes them back under it)
+      job("hold", q, { op: q.done, hold, ...(q.full < BIG && hold + Math.max(0, q.purse) + q.rest >= BIG ? { must: true } : null) });
     }
   };
   const startHand = (now) => {
@@ -868,7 +869,7 @@ export const poker = {
   buckets: { poker: { rate: 4, burst: 8 } },
   bucketOf: () => "poker",
   // The host runs the tables' changes to players' chips (poker-bank.js). What a seat holds is only for the leaderboard: one
-  // the database does not take is let go, never holding up the changes behind it.
-  run: (env, job) => job.t === "hold" ? run(env.DB, job).catch(() => null) : run(env.DB, job),
+  // the database does not take is let go, never holding up the changes behind it, unless it unlocks BIG (`must`).
+  run: (env, job) => job.t === "hold" && !job.must ? run(env.DB, job).catch(() => null) : run(env.DB, job),
   parse, create
 };
