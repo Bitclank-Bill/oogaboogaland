@@ -1743,11 +1743,12 @@ test("the database keeps one row a player: changes made at once both land, and a
 test("chips won at one live session are there at the next, and a player who has had 10,000 tops up to 10,000 from then on, between hands", async () => {
   const db = equipmentDatabase(), p = { id: 1, login: "owner1", display: "P" };
   for (const file of ["0016_poker_chips", "0017_poker_free_chips"]) db.sql.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
-  for (const id of [1, 2, 3]) await equipmentAccount(db, id);
-  // Chips at a table count toward the 10,000 a player holds as the rule arrives.
-  db.sql.exec(`INSERT INTO poker_chips VALUES (2, 9500, '{"t":{"sid":"x","chips":500,"op":1,"got":500}}', 1, 1, 0), (3, 9999, '{}', 1, 1, 0)`);
+  for (const id of [1, 2, 3, 4]) await equipmentAccount(db, id);
+  db.sql.exec("UPDATE players SET login = 'mrhodlx' WHERE id = 4");
+  // Chips at a table count toward the 10,000 a player holds as the rule arrives; one known to have had them needs none.
+  db.sql.exec(`INSERT INTO poker_chips VALUES (2, 9500, '{"t":{"sid":"x","chips":500,"op":1,"got":500}}', 1, 1, 0), (3, 9999, '{}', 1, 1, 0), (4, 20, '{}', 1, 1, 0)`);
   db.sql.exec(readFileSync(new URL("../migrations/0018_poker_top_up.sql", import.meta.url), "utf8"));
-  assert.deepEqual(db.sql.prepare("SELECT unlocked FROM poker_chips ORDER BY player_id").all().map((r) => r.unlocked), [1, 0]);
+  assert.deepEqual(db.sql.prepare("SELECT unlocked FROM poker_chips ORDER BY player_id").all().map((r) => r.unlocked), [1, 0, 1]);
   let now = 1.7e12;
   const settle = async (g) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, await run(db, j), now); };
   // Each session is a table of its own, made anew: only the database carries anything over.
