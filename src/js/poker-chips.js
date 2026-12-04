@@ -904,6 +904,24 @@
       compose(j, v, dense, comp, step); shorten(stacks, comp); fill(stacks, comp, step, least);
     };
 
+    // One or two stacks, which mix colours, run from the lowest at the bottom to the highest on top: seat j's chips trade
+    // colours where they lie, nothing moving, so the stacks hold its lowest and the winnings still to come its highest.
+    const grade = j => {
+      const a = first[j], n = size[j];
+      colCount.fill(0); slotChip.fill(-1);
+      for (let i = a; i < a + n; i++) { const c = list[i]; if (den[c] === PLAQUE) continue; colCount[den[c]]++; if (sorted[c]) slotChip[-2 - place[c]] = c; }
+      let d = 0;
+      const turn = c => {
+        while (!colCount[d]) d++;
+        colCount[d]--;
+        if (den[c] === d) return;
+        den[c] = d;
+        if (mode[c] === REST && !held[c]) { busy++; mode[c] = FLIP; t0[c] = clock; d2[c] = 0.28; } else if (mode[c] !== FLIP) nodes[c].geometry = geos[d];
+      };
+      for (let k = 0; k < slotChip.length; k++) if (slotChip[k] >= 0) turn(slotChip[k]);
+      for (let i = a; i < a + n; i++) if (!sorted[list[i]] && den[list[i]] !== PLAQUE) turn(list[i]);
+    };
+
     // Brings the table's chips to `to` (BUCKETS amounts, `piles` pot piles), flowing the flowN explicit flows first.
     const reconcile = (to, piles, snap) => {
       let total = 0;
@@ -929,6 +947,7 @@
       snapping = snap;
       layout();
       snapping = false;
+      if (!snap) for (let j = 0; j < SEATS; j++) if (R.STYLE_STACKS[style[j]] < 3 && size[j]) grade(j);
       if (snap) for (let c = 0; c < CAP; c++) if (mode[c] === REST) arrive(c);
       for (let j = 0; j < SEATS; j++) if (gotLoose[j]) startSort(j, snap);
     };
@@ -952,11 +971,12 @@
       sortGap[j] = Math.min(SORT_MOST, 0.3 + 0.09 * loose[j]) / loose[j];
       if (!sortAt[j]) sortAt[j] = Math.max(clock + ROUTE[AWARD][0] + ROUTE[AWARD][2], landed[j]) + SORT_REST;
     };
-    // One chip of seat j's pile onto its stack, its lowest colour first and the top one of that; false while the pile has
-    // none at rest.
+    // One chip of seat j's pile onto its stack, its lowest colour first and the top one of that; false while none of
+    // that colour is at rest.
     const sortStep = j => {
-      let c = -1;
-      for (let e = 0; e < CAP; e++) if (bucket[e] === j && !sorted[e] && mode[e] === REST && (c < 0 || den[e] < den[c] || den[e] === den[c] && qy[e] > qy[c])) c = e;
+      let c = -1, low = N;
+      for (let e = 0; e < CAP; e++) if (bucket[e] === j && !sorted[e] && den[e] < low) low = den[e];
+      for (let e = 0; e < CAP; e++) if (bucket[e] === j && !sorted[e] && den[e] === low && mode[e] === REST && (c < 0 || qy[e] > qy[c])) c = e;
       if (c < 0) return false;
       sorted[c] = 1; ord[c] = ++seq; place[c] = -1;
       fly(c, 0, SORT_FLY, SORT_LIFT);
