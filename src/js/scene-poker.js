@@ -1900,7 +1900,7 @@
   let sat = null, arriving = null;
   // A player whose own Ooga is not in their chair: on the floor (`onFloor`, its body), it is nobody's stand-in; not in the
   // room (joining, gone, or playing on in a hidden tab), their character sits there meanwhile (`traitsOf`). `noteText`, over
-  // the chair, says when they are joining (JOIN_S at most, from `joinAt`) or leaving.
+  // the chair, says when they are joining (JOIN_S at most, from `joinAt`), leaving or reconnecting.
   const JOIN_S = 15;
   let joinAt = null, floorAt = null, noteCode = null, noteText = null, seek = "", found = null;
   const playerTraits = new Map();
@@ -1911,7 +1911,7 @@
     if (!t) { const c = BL.net.characterOf(login); playerTraits.set(login, t = BL.contributors.traitsFor(c ? c.handle : login)); }
     return t;
   };
-  const NOTES = ["", " is joining\u2026", " is leaving\u2026"];
+  const NOTES = ["", " is joining\u2026", " is leaving\u2026", " is reconnecting\u2026"];
   // Each frame: what the chair k says of its player; true when its figure is to be made again.
   const noteSeat = k => {
     const p = snapshots[(k / 9) | 0].seats[k % 9], who = p && !p.bot && p.login && p.id !== HERO && !!session.live;
@@ -1920,7 +1920,7 @@
     else if (owner[k]) joinAt[k] = -Infinity;
     else if (!joinAt[k]) joinAt[k] = now;
     const away = who && !owner[k] && !arriving[k], floor = away && onFloor(p.login) ? 1 : 0;
-    const code = !away ? 0 : p.leaving ? 2 : !floor && now - joinAt[k] > 1.5 * ARRIVE_S && now - joinAt[k] < JOIN_S ? 1 : 0;
+    const code = !away ? 0 : p.leaving ? 2 : p.gone ? 3 : !floor && now - joinAt[k] > 1.5 * ARRIVE_S && now - joinAt[k] < JOIN_S ? 1 : 0;
     if (code !== noteCode[k]) { noteCode[k] = code; noteText[k] = code ? p.name + NOTES[code] : ""; }
     if (floor === floorAt[k]) return false;
     floorAt[k] = floor;

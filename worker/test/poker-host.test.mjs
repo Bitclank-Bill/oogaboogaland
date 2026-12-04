@@ -1427,13 +1427,21 @@ test("a table says at once when a seated player's page goes or comes back, to si
   assert.equal(g.leave(b, 1000), undefined, "nobody seated went");
   g.join(b, 1000);
   g.message(a, poker.parse({ t: "sit", seat, plan: "look" }), 1000);
-  const seen = (who) => { const s = g.stateFor(who).game.seats[seat]; return [s.login, !!s.leaving]; };
-  assert.deepEqual(seen(b), ["p7", false]);
+  const seen = (who) => { const s = g.stateFor(who).game.seats[seat]; return [s.login, s.leaving ? "leaving" : s.gone ? "gone" : ""]; };
+  assert.deepEqual(seen(b), ["p7", ""]);
   assert.equal(g.leave(a, 1000), true);
-  assert.deepEqual(seen(b), ["p7", true]);
-  assert.deepEqual(seen(null), [undefined, false], "a signed-out watcher hears neither");
+  assert.deepEqual(seen(b), ["p7", "gone"]);
+  assert.deepEqual(seen(null), [undefined, ""], "a signed-out watcher hears neither");
   assert.equal(g.join(a, 1000), true);
-  assert.deepEqual(seen(b), ["p7", false]);
+  assert.deepEqual(seen(b), ["p7", ""]);
+  // Dealt in and asking to stand, they are leaving, page or no page.
+  g.message(a, { t: "setup", ...g.stateFor(a).setup, bots: 3 }, 1000);
+  g.message(a, { t: "plan", plan: "post" }, 1000);
+  for (let now = 1000, i = 0; i < 4000 && !g.stateFor(a).game.seats[seat].inHand; i++) g.step(now += 250);
+  g.message(a, { t: "stand" }, 1e7);
+  assert.deepEqual(seen(b), ["p7", "leaving"]);
+  g.leave(a, 1e7);
+  assert.deepEqual(seen(b), ["p7", "leaving"]);
 });
 
 test("a player sits straight down in the chair of an NPC out of the hand, which leaves; one playing its hand keeps its chair until it ends", () => {

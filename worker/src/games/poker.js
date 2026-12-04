@@ -475,13 +475,13 @@ const create = (now, env, name = "") => {
   // A signed-in page's view of the labels: each seated person's display name in their place.
   const named = (game) => {
     const names = new Map();
-    // (and whose Ooga they are, and whether they are on their way out: gone from the table, or leaving as the hand ends)
+    // (and whose Ooga they are, and whether they are leaving as the hand ends, or their page has `gone` and the seat is held for it)
     for (const s of game.seats) {
       const q = s && !s.bot ? personAt(s.id) : null;
       if (!q) continue;
       names.set(s.name, q.name);
       if (q.login) s.login = q.login;
-      if (!q.connected || q.standing || q.forgotten) s.leaving = true;
+      if (q.standing || q.forgotten) s.leaving = true; else if (!q.connected) s.gone = true;
     }
     if (!names.size) return;
     const swap = (text) => text.replace(/Player [1-9]/g, (m) => names.get(m) ?? m);

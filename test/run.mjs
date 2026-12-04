@@ -39544,16 +39544,17 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       const owners = idle => { const rec = { id: 9, login: "cy", display: "Cy", zone: "emberden", body: "cy", x: T.x + c.x, y: 0.05, z: T.z + c.z }, out = new Array(M.TABLES.length * 9).fill(null);
         BL.pokerPresence.resolve({ tables: M.TABLES, seats: M.SEATS, remotes: [rec], zone: "emberden", live: true, heroId: "u7", followed: i, seatOf: () => ({ id: "bot", bot: true, name: "Bot" }), npcIdle: () => idle }, out); return out[i * 9 + j] === rec; };
       // Bea, seated and not in the room: her own character in the chair, joining, then leaving once the table says so.
-      const told = leaving => { const game = t.snapshot(null); Object.assign(game.seats[0], { id: "seat-0", login: "tiffanyvarty", ...(leaving ? { leaving } : null) }); hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
+      const told = (leaving, gone = false) => { const game = t.snapshot(null); Object.assign(game.seats[0], { id: "seat-0", login: "tiffanyvarty", ...(leaving ? { leaving } : null), ...(gone ? { gone } : null) }); hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
       const bea = () => { B.advance(1 / 30, 1 / 30); B.advance(1 / 30, 1 / 30); return [P.room.tables[i].actors[0]?.traits.name || "", P.noteAt(i * 9)]; };
       told(false); bea(); await new Promise(r => setTimeout(r, 1700)); const joining = bea();
       told(true); const leaving = bea();
-      return { early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving };
+      told(false, true); const dropped = bea();
+      return { early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
     } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker join live table: walking up to a live table is enough to hear its players; an NPC playing its hand can be picked up, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
     !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Pick up\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
-      && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026", JSON.stringify(r));
+      && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
 } };
 scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
