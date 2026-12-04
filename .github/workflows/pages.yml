@@ -156,6 +156,12 @@ jobs:
       # One release holds the newest page as a download. It is too large to commit: GitHub refuses files over 100 MB.
       - name: Publish the built page
         run: |
+          # An older run, or one run again, must not replace a later merge's page.
+          later="$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...rock" --jq '[.commits[].commit.message | select(test("\\[skip ci\\]") | not)] | length')"
+          if [ "$later" != 0 ]; then
+            echo "::notice::rock moved past $GITHUB_SHA; a later run publishes the page."
+            exit 0
+          fi
           gh release view built-page >/dev/null 2>&1 || gh release create built-page --target "$GITHUB_SHA" --title 'Ooga Booga Land in one file' --notes 'Download `oogaboogaland.html` and open it in a browser. Replaced after every merge to rock.'
           gh release upload built-page oogaboogaland.html --clobber
         env:
