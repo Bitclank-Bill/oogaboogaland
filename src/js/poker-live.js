@@ -106,7 +106,8 @@
         // (`clear`: at a table this page plays for itself, the chairs standing empty here, as bits: an NPC picked up out of one
         // does not come back as the visitor becomes the table's first player)
         const clear = local && tables[selected] !== remote[selected] ? local[selected].snapshot().seats.reduce((m, p, k) => p ? m : m | 1 << k, 0) : 0;
-        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style, ...(clear ? { clear } : null) });
+        // (`h`, the hand the chair was seen in: one dealt since does not keep its NPC in it)
+        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style, ...(clear ? { clear } : { h: hand() }) });
         else if (name === "join" || name === "quick") send({ t: "sit", plan, ...style });
         // The visitor's chip stacking style, shown on their seat at once; and their table's rules, when they host it.
         else if (name === "chips") send({ t: "style", style: value });

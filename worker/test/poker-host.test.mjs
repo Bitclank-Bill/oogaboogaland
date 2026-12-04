@@ -1298,7 +1298,7 @@ test("a hosted table's page draws the server's clock, never the rules' own, and 
     assert.equal(live.now(), 5, "the page reads it on the server's clock, s");
     assert.equal(live.plans, true);
     live.action("seat", { seat: 2, plan: "wait" }); live.action("join", { plan: "post" }); live.action("wait");
-    assert.equal(JSON.stringify(sent.slice(-3)), JSON.stringify([{ t: "sit", seat: 2, plan: "wait" }, { t: "sit", plan: "post" }, { t: "plan", plan: "wait" }]));
+    assert.equal(JSON.stringify(sent.slice(-3)), JSON.stringify([{ t: "sit", seat: 2, plan: "wait", h: 0 }, { t: "sit", plan: "post" }, { t: "plan", plan: "wait" }]));
   } finally { live.dispose(); }
 });
 
@@ -1380,6 +1380,35 @@ test("the next hand comes 10, 15 or 20 seconds after the last one ends, as the h
       assert.equal(g.stateFor(people[0]).cut, true);
       assert.ok(g.stateFor(people[0]).play[0][5] <= now, "its cards start at once");
     }
+  }
+});
+
+test("a chair seen with its NPC out of the hand is given though the next hand was dealt meanwhile, its NPC folding and gone", () => {
+  for (const late of [false, true]) {
+    const g = create(0, {}, TABLE), rules = g.debug.rules, [host, guest] = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
+    let now = 1000;
+    for (const p of [host, guest]) g.join(p, now);
+    g.message(host, { t: "sit", seat: -1, plan: "post", style: -1 }, now);
+    g.message(host, { t: "setup", ...g.stateFor(host).setup, bots: 6 }, now);
+    const s = rules.snapshot(null), seat = s.seats.findIndex((x) => x && x.bot && x.inHand && !x.folded), pot = s.pot;
+    g.message(guest, poker.parse({ t: "sit", seat, plan: "look", h: late ? s.hand : s.hand - 1 }), now);
+    assert.deepEqual([g.stateFor(guest).you.seat, g.stateFor(guest).you.pending, rules.playing], late ? [-1, true, true] : [seat, false, true]);
+    assert.equal(rules.snapshot(null).pot, pot, "its blind stays in");
+  }
+});
+
+test("the votes to deal now are counted again as a player stands, sits out or goes", () => {
+  for (const how of ["stand", "sitout", "leave"]) {
+    const g = create(0, {}, TABLE), rules = g.debug.rules, [a, b] = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
+    let now = 1000;
+    for (const p of [a, b]) { g.join(p, now); g.message(p, { t: "sit", seat: -1, plan: "post", style: -1 }, now); }
+    g.message(a, poker.parse({ t: "setup", ...g.stateFor(a).setup, bots: 3, pace: 2 }), now);
+    while (rules.playing) g.step(now += 50);
+    const hand = rules.snapshot(null).hand, ended = now, seen = g.stateFor(a).play.find((e) => e[0] === hand && e[2] === RULES.PLAY.RESULT)[6];
+    g.message(a, { t: "deal" }, now);
+    assert.ok(g.stateFor(a).nextHandAt >= ended + 20000, "one of two is not enough");
+    if (how === "leave") g.leave(b, now); else g.message(b, { t: how }, now);
+    assert.equal(g.stateFor(a).nextHandAt, Math.max(now, seen), how);
   }
 });
 

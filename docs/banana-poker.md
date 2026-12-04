@@ -121,9 +121,8 @@ out through the mirror. Either way a guest walks back in through the mirror a
 minute later, so the room does not empty. The seat is then free, and the panel
 offers it like any other; nothing sits you there.
 
-A computer opponent can be picked up mid-hand. If you are playing that hand, the
-request waits until you are out of it; at a practice table you sit at, until the hand
-ends, and the card reads "Moves after this hand". If you
+A computer opponent can be picked up only while it plays a hand, and not while you are
+playing that hand yourself: the card then reads "Finish your hand first". If you
 are sitting at a practice table when it starts, you stand and give up that seat
 first, so the next hand cannot deal you in while your hands are full. Opening a
 table view, taking a seat or switching between practice and live while carrying
@@ -848,7 +847,8 @@ from the next hand: fewer leave, and more sit down only when the host adds them.
 Players at a table hear spectators standing within 8 m of them, unless **Hear
 spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's
 middle hears its players, the nearest table's only, and **Watch** keeps that table's
-voices from anywhere in the room.
+voices from anywhere in the room. Neither needs Join voice, and neither opens a
+microphone. The players see how many are listening beside how many are seated.
 
 A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to

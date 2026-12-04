@@ -1072,6 +1072,7 @@ test("a poker table hears a spectator on the floor: the player is told which voi
   // Beside the table, the spectator hears the player, and the player still hears them as the rail's.
   floor.pokerNear = 2; room.updateVoice();
   assert.deepEqual([heard(seated).rail, heard(floor).peers, heard(floor).rail, heard(floor).ears], [[2], [1], undefined, undefined]);
+  assert.deepEqual([heard(seated).near, heard(floor).table, heard(floor).near], [1, [1], undefined], "the player is told how many hear them, the spectator whose voices are the table's");
   // Sitting down at the same table, the spectator is a tablemate like any other.
   floor.pokerVoice = 2; floor.sent = null;
   room.updateVoice();

@@ -269,7 +269,7 @@ test("health: a driven Ooga's health is clamped to 0-100 and needs its knocked-o
 
 // Contract: a table hears itself and the floor's spectators; a spectator hears the one table they stand by, and no table another.
 test("Ember Den voice separates ten tables and the walking floor without changing zones", async () => {
-  const { voicePeers } = await import("../src/protocol.js");
+  const { voicePeers, tableListeners } = await import("../src/protocol.js");
   const player = (id, pokerVoice) => ({ id, pokerVoice, zone: "emberden", body: `fixture-${id}`, voice: { sub: "receive", track: "mic" } });
   const players = [player(1, 0), player(2, 0), player(3, 1), player(4, null), player(5, null), player(6, 9)];
   const peers = voicePeers(players);
@@ -279,6 +279,15 @@ test("Ember Den voice separates ten tables and the walking floor without changin
   assert.deepEqual(peers.get(6), [4, 5]);
   players[3].pokerNear = 0;
   assert.deepEqual([voicePeers(players).get(4), voicePeers(players).get(5), voicePeers(players).get(3)], [[1, 2, 5], [4], [4, 5]], "walking up to a table, a spectator hears its players");
+  // Without joining voice (a receive session of the page's own): the players at the table sat at or stood by, nobody on the floor.
+  players[3].voice = { sub: "receive", passive: true };
+  assert.deepEqual(voicePeers(players).get(4), [1, 2]);
+  players[3].pokerNear = null;
+  assert.deepEqual(voicePeers(players).get(4), []);
+  players[3].pokerVoice = 1;
+  assert.deepEqual(voicePeers(players).get(4), [3]);
+  Object.assign(players[3], { pokerVoice: null, pokerNear: 0, voice: { sub: "receive", track: "mic" } });
+  assert.deepEqual([1, 3, 4].map((id) => tableListeners(players, players[id - 1])), [1, 0, 0]);
   players[2].pokerVoice = 0;
   assert.deepEqual(voicePeers(players).get(3), [1, 2, 4, 5]);
   assert.ok(players.every(p => p.zone === "emberden"));

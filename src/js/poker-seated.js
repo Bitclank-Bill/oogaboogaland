@@ -325,6 +325,10 @@
       const run = row.popping = BL.reactionBar.pop(row.popped);
       run.onfinish = () => { if (row.popping === run) { row.popping = null; row.popped.hidden = true; } };
     };
+    // How many sit here, and how many on the floor hear them (`setListening`).
+    let seatedN = 0, listening = 0;
+    const countWords = () => write(railCount, "railCount", seatedN + " seated" + (listening ? " \u00b7 " + listening + " listening" : ""));
+    const setListening = n => { if (n !== listening) { listening = n; countWords(); } };
     const rail = (s, seat) => {
       railFresh();
       const drawing = drawBits >= 0 && !!s.draw;
@@ -373,7 +377,7 @@
       }
       voices();
       if (fitDue) fitBlinds();
-      write(railCount, "railCount", seated + " seated");
+      seatedN = seated; countWords();
       write(stageEl, "stage", STREET[s.phase] || s.phase);
       write(potLine, "potLine", s.pot ? "Pot " + money(s.pot) : "");
       // The board's cards likewise, each once it lies face up on the felt (`railBoard`).
@@ -1242,7 +1246,7 @@
       if (ownPanel) ownPanel.removeAttribute("data-rail");
       widthHost.removeAttribute("data-wide"); widthHost.style.removeProperty("--poker-rail-k");
     };
-    return { show, watch, clock: showClock, setMode, update, frame, setBoard, setLanded, setFaced, setDraw, between, announce, dealing, draw, paintTimer, key, setPeek, setShuffle, closeEmotes, pop, dispose,
+    return { show, watch, clock: showClock, setMode, update, frame, setBoard, setListening, setLanded, setFaced, setDraw, between, announce, dealing, draw, paintTimer, key, setPeek, setShuffle, closeEmotes, pop, dispose,
       // The player list's size, set with `k` (1 to 1.5).
       size: k => { if (k) widen(k); return railK; },
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; }, get shiftHeld() { return shiftHeld; } };

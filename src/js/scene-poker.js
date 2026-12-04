@@ -549,11 +549,15 @@
     return best < 0 ? -1 : i * 9 + best;
   };
   // The prompt at a table (`index`, -1 at none): the empty chair faced, if any, and watching its game (`watch`).
-  let offeredChair = -1, offeredTable = -1, offeredPick = false;
+  // (`offeredAt`: when the button last changed between sitting down and picking up at the same chair; a press within
+  // FLIP_MS of that was meant for what it said before, and does nothing)
+  const FLIP_MS = 600;
+  let offeredChair = -1, offeredTable = -1, offeredPick = false, offeredAt = -Infinity;
   const showTablePrompt = index => {
     const chair = index >= 0 ? facedChair() : -1, table = index >= 0 && seatTable < 0 && !(watching && selected === index) ? index : -1;
     const pick = chair >= 0 && npcPlays(index, chair % 9);
     if (chair === offeredChair && table === offeredTable && pick === offeredPick) return;
+    if (chair === offeredChair && pick !== offeredPick) offeredAt = performance.now();
     tableSit.firstChild.data = pick ? "Pick up" : "Sit down"; offeredPick = pick;
     offeredChair = chair; offeredTable = table; tablePrompt.hidden = chair < 0 && table < 0;
     tableSit.hidden = chair < 0; tableWatch.hidden = table < 0;
@@ -1277,7 +1281,11 @@
   let heardTable = -1;
   const tableVoice = () => {
     if (blackjack?.active) return;
-    if (seated) { heardTable = -1; BL.net.setPokerVoice(selected); return; }
+    if (seated) {
+      heardTable = -1; BL.net.setPokerVoice(selected);
+      BL.voice.overhearTable(!!session.live?.serverDeals && humanAt[selected] === 1); seatedUi.setListening(session.live ? BL.net.state.tableListeners : 0);
+      return;
+    }
     const on = watching || panel.focused;
     let best = on ? selected : -1, bestD = HEAR_M;
     if (!on && avatar && !exterior && !leaving && salon < 0 && !liftRide && !outdoors() && Math.abs(avatar.root.position.y - avatar.baseY) < 1) {
@@ -1289,6 +1297,7 @@
     }
     heardTable = best;
     BL.net.setPokerVoice(null, best < 0 ? null : best);
+    BL.voice.overhearTable(best >= 0 && !!session.live?.serverDeals && humanAt[best] === 1, watching);
   };
   // The table played for real this frame (`playedTable`), or -1: the floor's tables cost little to play, but every
   // hand event a table syncs (its dealer, chips and figures) is a stall on a slow computer, so only one plays at a time.
@@ -2250,8 +2259,10 @@
       const k = offeredChair, held = k >= 0 && snapshots[(k / 9) | 0]?.seats[k % 9];
       const i = (k / 9) | 0;
       if (k < 0 || held && held.id !== HERO && !held.bot || !held && npcAt(i, k % 9)) { hud.toast("Someone took that seat first."); return; }
+      const pick = npcPlays(i, k % 9);
+      if (pick !== offeredPick || performance.now() - offeredAt < FLIP_MS) return;
       // An NPC still playing its hand there: the visitor's Ooga picks it up.
-      if (npcPlays(i, k % 9)) {
+      if (pick) {
         if (session.live && session.live.table !== i) { try { session.live.action("watch", i); } catch (e) { hud.toast(e.message); return; } }
         selected = i; ask(k % 9); return;
       }
@@ -2476,12 +2487,10 @@
     return !!p && p.bot && !gone[t * 9 + j] && p.inHand && !p.folded && (s.phase !== "waiting" && s.phase !== "showdown" || stageOf(t) > 0);
   };
   // What a seat's card in the table view offers (`npcAt`): an NPC out of the hand is not picked up, its seat is taken.
-  const npcAsk = (t, j) => { const n = npcAt(t, j); return n === 1 && !guests() && !npcPlays(t, j) ? 0 : n; };
-  // Whether a guest at table t has to wait: an NPC may go mid-hand, so only for the visitor's own hand there (at a practice
-  // table they sit at, for the hand to end).
+  const npcAsk = (t, j) => { const n = npcAt(t, j); return n !== 1 || guests() ? n : !npcPlays(t, j) ? 0 : busy(t) ? 3 : 1; };
+  // Whether a guest at table t has to stay: an NPC may go mid-hand, so only while the visitor plays a hand there.
   const busy = t => {
-    if (served(t) && !snapshots[t].seats.some(p => p && p.id === HERO && p.inHand && !p.folded)) return false;
-    if (!guests() && !served(t) && !snapshots[t].seats.some(p => p && p.id === HERO)) return false;
+    if (!guests() && !snapshots[t].seats.some(p => p && p.id === HERO && p.inHand && !p.folded)) return false;
     if (!session.live) return session.tables[t].playing; const ph = snapshots[t].phase; return ph !== "waiting" && ph !== "showdown";
   };
   const scripted = () => !!carry && (carry.phase === WALK || carry.phase === LIFT || carry.phase === WIND || carry.phase === RELEASE);
@@ -2500,9 +2509,10 @@
     if (!npcAt(t, seat)) return;
     if (carry.phase >= LIFT) throw new Error("Your Ooga's hands are full. Throw or put down first.");
     if (guests() && seatTable >= 0) throw new Error("Leave your live seat between hands first, then ask.");
+    if (!guests() && busy(t)) { panel.notice("Finish your hand first."); return; }
     if (carry.phase === WALK) BL.pokerModels.standPose(avatar);
     carry.table = t; carry.seat = seat; carry.phase = QUEUED;
-    if (busy(t)) panel.notice(served(t) ? "Ooga goes when your hand ends." : "Ooga moves when this hand ends: a seat cannot empty during a hand.");
+    if (busy(t)) panel.notice("Ooga moves when this hand ends: a seat cannot empty during a hand.");
     updatePanel();
   };
   // Drops a request not yet acted on (waiting for the hand or walking to the chair).
@@ -2514,7 +2524,10 @@
   // cannot deal them in while they carry) and walks to just behind the chair.
   const begin = () => {
     const t = carry.table, T = BL.pokerModels.TABLES[t], chair = BL.pokerModels.SEATS[carry.seat];
-    if (!session.live && seatTable >= 0 && !session.tables[seatTable].playing) { cashOut(session.tables[seatTable]); seatTable = -1; pendingStand = false; }
+    if (!session.live && seatTable >= 0) {
+      if (session.tables[seatTable].playing) pendingStand = true;
+      else { cashOut(session.tables[seatTable]); seatTable = -1; pendingStand = false; }
+    }
     // A seat at a hosted table is kept, sitting out until the visitor sits back down in it (`select`).
     if (served(t) && seatTable === t) {
       const me = snapshots[t].seats.find(p => p && p.id === HERO);
@@ -2637,7 +2650,7 @@
     const C = BL.pokerCarry, pose = carry.pose, a = avatar.root.position;
     if (carry.phase === QUEUED && !leaving && !busy(carry.table)) begin();
     else if (carry.phase === WALK) {
-      if (busy(carry.table)) { BL.pokerModels.standPose(avatar); carry.phase = QUEUED; updatePanel(); }
+      if (busy(carry.table)) { if (guests()) { BL.pokerModels.standPose(avatar); carry.phase = QUEUED; updatePanel(); } else dropRequest(); }
       else {
         const tx = carry.route[carry.i * 2], tz = carry.route[carry.i * 2 + 1], dx = tx - a.x, dz = tz - a.z, d = Math.hypot(dx, dz), step = WALK_SPEED * dt;
         if (d > 1e-4) avatar.root.rotation.y = Math.atan2(dx, dz);
@@ -3714,7 +3727,7 @@
     document.getElementById("chips-hud").hidden = true; chipRest = -1; chipShown = "";
     session.selected = selected; session.pendingStand = pendingStand;
     if (session.live) session.live.dispose();
-    BL.net.setPokerVoice(null);
+    BL.net.setPokerVoice(null); BL.voice.overhearTable(false);
     world.pilot = pilot.player ? pilot.player.traits.name : null;
     unsubscribeAccount(); unsubscribeAccount = null; unsubscribeReactions(); unsubscribeReactions = null; BL.net.setBody(null);
     for (const t of room.tables) { t.agent.dispose(); t.deal.dispose(); }

@@ -114,7 +114,7 @@ const parse = (m) => {
   if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.t !== "string") return false;
   // A sit may say whether to post the big blind or wait for it (poker-rules.js `PLANS`); `plan` changes that while waiting.
   if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY, plan: m.plan === "wait" || m.plan === "look" ? m.plan : "post", style: styleOf(m.style),
-    ...(Number.isInteger(m.clear) && m.clear > 0 && m.clear < 1 << SEATS ? { clear: m.clear } : null) };
+    ...(Number.isInteger(m.clear) && m.clear > 0 && m.clear < 1 << SEATS ? { clear: m.clear } : null), ...(Number.isSafeInteger(m.h) && m.h >= 0 ? { h: m.h } : null) };
   if (m.t === "style") { const style = styleOf(m.style); return style < 0 ? null : { t: "style", style }; }
   if (m.t === "setup") {
     if (!Number.isInteger(m.blinds) || m.blinds < 0 || m.blinds >= RULES.BLINDS.length || !ACT_CHOICES.includes(m.act)
@@ -607,6 +607,9 @@ const create = (now, env, name = "") => {
         if (first && rules.playing) { q.pending = m.seat; return true; }
         // The NPCs they had picked up while their page played this table stay gone.
         if (first && m.clear) rules.snapshot(null).seats.forEach((s, k) => { if (s && s.bot && m.clear & 1 << k) rules.leave(s.id); });
+        // An NPC out of the hand when they pressed, dealt into the next one since: it folds and goes, and the chair is theirs.
+        const npc = m.seat >= 0 && rules.playing && m.h === rules.snapshot(null).hand - 1 ? rules.snapshot(null).seats[m.seat] : null;
+        if (npc && npc.bot && !idle(npc)) { if (turn.npc) npcLeaves(npc); else still(() => npcLeaves(npc)); afterChange(at); }
         if (still(() => sitDown(q, m.seat, at))) return true;
         // No chair now: an NPC's comes free between hands (one another person has taken is told to the page at once).
         const there = m.seat >= 0 ? rules.snapshot(null).seats[m.seat] : null;
@@ -630,7 +633,7 @@ const create = (now, env, name = "") => {
       }
       if (m.t === "stand") {
         if (!seated) { const asked = q.pending !== NONE; q.pending = NONE; return asked; }
-        if (!dealtIn(q)) { still(() => standUp(q)); return true; }
+        if (!dealtIn(q)) { still(() => standUp(q)); dealNow(at); return true; }
         q.standing = true;
         if (turn.id === q.seatId) turn.dueAt = at;
         return true;
@@ -661,7 +664,7 @@ const create = (now, env, name = "") => {
         if (q.out) { q.out = 0; return true; }
         if (sittingOut(q) === on) return false;
         if (rules.playing) { q.out = on ? 1 : 2; return true; }
-        sitOutNow(q, on, at);
+        sitOutNow(q, on, at); dealNow(at);
         return true;
       }
       if (m.t === "refill") {
@@ -685,6 +688,7 @@ const create = (now, env, name = "") => {
     /** The table to `at`: hands dealt, NPCs played and clocks run out as they come due; true on any change. */
     step(at) {
       let changed = release(at);
+      if (changed) dealNow(at);
       for (let guard = 0; guard < 64; guard++) {
         if (!rules.playing) {
           // Woken with nobody here (`wakeAt`): the hand is over, and no other is dealt.
