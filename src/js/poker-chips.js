@@ -429,7 +429,7 @@
     const list = new Int16Array(CAP), first = new Int32Array(BUCKETS + 1), size = new Int32Array(BUCKETS), heap = new Int32Array(BUCKETS);
     // Each seat's stacks as they stand: how many (`cols`), each one's colour (`tag`, of MOST a seat) and the style they were
     // laid out for (`laid`); `tidy` says the seat's next layout sorts them afresh.
-    const cols = new Uint8Array(SEATS), tag = new Int8Array(SEATS * MOST).fill(-1), laid = new Int8Array(SEATS).fill(-1), tidy = new Uint8Array(SEATS).fill(1), up = new Int32Array(MOST), tags = new Int8Array(MOST);
+    const cols = new Uint8Array(SEATS), tag = new Int8Array(SEATS * MOST).fill(-1), laid = new Int8Array(SEATS).fill(-1), tidy = new Uint8Array(SEATS).fill(1), up = new Int32Array(MOST), tags = new Int8Array(MOST), stackOf = new Int32Array(MOST * N);
     const style = new Uint8Array(SEATS), loose = new Int32Array(SEATS), sortAt = new Float64Array(SEATS), sortGap = new Float32Array(SEATS), sortFrom = new Float64Array(SEATS).fill(-1), sortEnd = new Int32Array(SEATS);
     const flows = new Int32Array(3 * 96), comp = new Int32Array(N), change = new Int32Array(N), gotLoose = new Int32Array(SEATS), pile = new Int16Array(CAP);
     const stageAmount = new Int32Array(BUCKETS), stageAward = new Int32Array(POTS * SEATS), amounts = new Int32Array(BUCKETS);
@@ -542,7 +542,7 @@
       const n = DENOMS[d] / DENOMS[d - 1], c = pick(b, d, false);
       if (freeN < SPARE + n) return false;
       if (mode[c] === FLIP || mode[c] === GROW) { mode[c] = REST; busy--; arrive(c); }
-      den[c] = d - 1; nodes[c].geometry = geos[d - 1];
+      den[c] = d - 1; nodes[c].geometry = geos[d - 1]; if (b < BET && sorted[c]) place[c] = -1;
       cnt[b * N + d]--; cnt[b * N + d - 1] += n;
       for (let i = 1; i < n; i++) {
         const e = take(), y = i * STEP;
@@ -830,22 +830,38 @@
       for (let g = 0; g < GROUPS.n; g++) { const h = GROUPS.tall[g] / GROUPS.cols[g]; if (h > high) high = h; if (h < low) low = h; }
       return high <= TALL && high - low <= UNEVEN;
     };
-    // Whether the chips composition `c` adds to the stacks seat j has standing find room there: none past TALL, and past two
-    // stacks none on another colour's, but for the highest on the front one where there are more colours than stacks.
+    // Whether the stacks seat j has standing can become composition `c`, the chips it lacks gone and the new ones on top: as
+    // many stacks as it chose, none past TALL, and past two each one colour, the highest sharing the front ones only where
+    // there are more colours than stacks.
     const joins = (j, c) => {
-      const t = j * MOST, n = cols[j], mixed = R.STYLE_STACKS[style[j]] < 3;
-      let colours = 0, ok = true;
-      up.fill(0); colCount.fill(0);
-      for (let e = 0; e < CAP; e++) if (bucket[e] === j && sorted[e] && place[e] < -1 && den[e] !== PLAQUE) { up[Math.floor((-2 - place[e]) / ROOM)]++; colCount[den[e]]++; }
+      const t = j * MOST, n = cols[j], chosen = R.STYLE_STACKS[style[j]], mixed = chosen < 3;
+      let colours = 0, total = 0, ok = true, stood = 0;
+      up.fill(0); colCount.fill(0); stackOf.fill(0);
+      for (let e = 0; e < CAP; e++) if (bucket[e] === j && sorted[e] && place[e] < -1 && den[e] !== PLAQUE) { const s = Math.floor((-2 - place[e]) / ROOM); up[s]++; stackOf[s * N + den[e]]++; colCount[den[e]]++; }
       for (let s = 0; s < n; s++) tags[s] = tag[t + s];
-      for (let d = 0; d < PLAQUE; d++) if (c[d]) colours++;
+      for (let d = 0; d < PLAQUE; d++) {
+        if (c[d]) colours++;
+        total += c[d];
+        // A bet takes its chips off the highest of their colour.
+        for (let k = colCount[d] - c[d]; k > 0; k--) {
+          let from = -1;
+          for (let s = 0; s < n; s++) if (stackOf[s * N + d] && (from < 0 || up[s] > up[from])) from = s;
+          stackOf[from * N + d]--; up[from]--;
+        }
+      }
       for (let d = 0; d < PLAQUE && ok; d++) for (let k = c[d] - colCount[d]; k > 0 && ok; k--) {
         const s = stackFor(j, d);
         ok = up[s] < TALL && (mixed || tag[t + s] === d || colours > n && d > tag[t + s]);
-        up[s]++;
+        up[s]++; stackOf[s * N + d]++;
+      }
+      for (let s = 0; s < n && ok; s++) {
+        let kinds = 0;
+        for (let d = 0; d < PLAQUE; d++) if (stackOf[s * N + d]) kinds++;
+        if (kinds) stood++;
+        if (kinds > 1 && !mixed && colours <= n) ok = false;
       }
       for (let s = 0; s < n; s++) tag[t + s] = tags[s];
-      return ok;
+      return ok && stood >= Math.min(total, chosen);
     };
     // Seat j's composition at value v that leaves the chips it has where they are: less the ones that pay a bet, biggest
     // first, a chip broken where they can't, or with the fewest more. False when its stacks would not stand so.
