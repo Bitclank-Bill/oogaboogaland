@@ -56075,9 +56075,9 @@ const pokerChipChecks = (BL) => {
     record("poker chips: every amount composes exactly in 1, 5, 25, 100, 500, 1K, 5K and 10K (ivory, red, green, charcoal, purple, yellow, orange, black) and the 100K plaque, and the pool's cap is worked out from them and the rules' table limit",
       exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.DENSE_MOST === denseMost && C.CAP === cap && C.MAX_TOTAL >= R.FELT_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.FELT_MAX }));
   }
-  // Rule: a seat's chips stand in as many stacks as it chose, none over 20 chips, with at least ten chips in all unless it
+  // Rule: a seat's chips stand in as many stacks as it chose, none over 16 chips, with at least ten chips in all unless it
   // holds less than ten of the table's smallest. One or two stacks are even and mix colours; from three on each stack is one colour, only
-  // the front one sharing when there are more colours than stacks, and none stands far over the rest. Past one stack of
+  // the front one or two sharing when there are more colours than stacks, and none stands far over the rest. Past one stack of
   // 10Ks, plaques pile on their own.
   {
     const { chips } = make(), tb = chips.tables[0], bad = [], q = P.ZONES.seats[0];
@@ -56092,13 +56092,13 @@ const pokerChipChecks = (BL) => {
         const at = h.x.toFixed(4) + "," + h.z.toFixed(4); if (!spots.has(at)) spots.set(at, []); spots.get(at).push(h.den); n++;
       }
       const piles = [...spots.values()], high = piles.map(l => l.length), gap = Math.max(...high) - Math.min(...high), colours = new Set(piles.flat()).size, mixed = piles.filter(l => new Set(l).size > 1);
-      const apart = chosen < 3 ? gap <= 1 : mixed.length <= (colours > chosen ? 1 : 0) && mixed.every(l => Math.min(...l) >= Math.max(...piles.filter(p => p !== l).flat()));
+      const apart = chosen < 3 ? gap <= 1 : mixed.length <= (colours > chosen ? 2 : 0) && mixed.every(l => Math.min(...l) >= Math.max(...piles.filter(p => !mixed.includes(p)).flat()));
       if (chosen > 2) { worst = Math.max(worst, gap); if (gap) varied++; shared += mixed.length; }
       // (99,999 and the like need too many odd chips of every colour to stand this tidily)
-      const tidy = piles.length === Math.min(n, Math.max(chosen, chosen < 3 ? Math.ceil(n / 20) : 0)) && gap <= 12 && apart;
-      if (tb.value(0) !== stack || Math.max(...high) > 20 || !tidy && !(chosen > 2 && stack > 99000 && stack % 1000 > 900) || n < 10 && stack >= 10 * least) bad.push({ blinds, chosen, stack, piles: piles.map(l => l.join("")) });
+      const tidy = piles.length === Math.min(n, Math.max(chosen, chosen < 3 ? Math.ceil(n / 16) : 0)) && gap <= 12 && apart;
+      if (tb.value(0) !== stack || Math.max(...high) > 16 || !tidy && !(chosen > 2 && stack > 99000 && stack % 1000 > 900) || n < 10 && stack >= 10 * least) bad.push({ blinds, chosen, stack, piles: piles.map(l => l.join("")) });
     }
-    record("poker chips: a seat's chips stand in the one to six stacks it chose, at most 20 high, from three on each one colour but the front one and none far over the rest, with ten chips or more unless they are worth less than ten of the smallest, and past 100K with plaques in a pile of their own", C.TALL === 20 && !bad.length && plaques > 0 && shared > 0 && varied > 0, JSON.stringify({ count: bad.length, bad: bad.slice(0, 6), plaques, shared, varied, worst }));
+    record("poker chips: a seat's chips stand in the one to six stacks it chose, at most 16 high, from three on each one colour but the front one and none far over the rest, with ten chips or more unless they are worth less than ten of the smallest, and past 100K with plaques in a pile of their own", C.TALL === 16 && !bad.length && plaques > 0 && shared > 0 && varied > 0, JSON.stringify({ count: bad.length, bad: bad.slice(0, 6), plaques, shared, varied, worst }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });

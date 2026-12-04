@@ -33,10 +33,10 @@
   // A chip is CHIP_R round and CHIP_H thick (the room's chip at CARD_K). Every chip lies GAP over whatever it rests on
   // (the felt, or the chip under it), so no two faces share a plane and nothing flickers (#956).
   const CHIP_R = P.CHIP_R, CHIP_H = 0.055 * P.CARD_K, GAP = 0.0008, FELT = P.FELT_Y + 0.0015, STEP = CHIP_H + GAP;
-  // No stack stands more than TALL chips high, about the eyes of the shortest Ooga a player can be sitting at the table.
+  // No stack stands more than TALL chips high, nor a bet's one pile more than HEAP.
   // Chips that would are changed into bigger ones (`shorten`). A seat's stacks are filled to about FULL chips each, and
   // hold LEAST chips between them whenever their value comes to that many of the table's smallest chip (`fill`).
-  const TALL = 20, FULL = 8, LEAST = 10;
+  const TALL = 16, HEAP = 20, FULL = 8, LEAST = 10;
   // The edge spots are SPOT_D deep and set into the rim, their outer corners at CHIP_R, so a chip drawn is CHIP_R round
   // and columns ZONES.styles stands 2 * CHIP_R apart touch, whichever way they are turned, and never cut into each other.
   const SPOT_D = 0.003;
@@ -120,12 +120,12 @@
   // Composition `out` in `stacks` stacks (1 for a bet's one pile) with no more than TALL chips in each: while there are
   // more, the colour with the most chips to spare is changed up; and past one stack of 10Ks, ten become a plaque. The few
   // amounts whose fewest chips are still more are left for the layout, which starts another stack.
-  const shorten = (stacks, out) => {
+  const shorten = (stacks, out, tall = TALL) => {
     for (;;) {
       let total = 0, best = -1;
       for (let d = 0; d < PLAQUE; d++) total += out[d];
-      if (out[PLAQUE - 1] > TALL) best = PLAQUE - 1;
-      else if (total > TALL * stacks) for (let d = 0; d < PLAQUE; d++) if (out[d] * DENOMS[d] >= DENOMS[d + 1] && (best < 0 || out[d] > out[best])) best = d;
+      if (out[PLAQUE - 1] > tall) best = PLAQUE - 1;
+      else if (total > tall * stacks) for (let d = 0; d < PLAQUE; d++) if (out[d] * DENOMS[d] >= DENOMS[d + 1] && (best < 0 || out[d] > out[best])) best = d;
       if (best < 0) return out;
       out[best] -= DENOMS[best + 1] / DENOMS[best]; out[best + 1]++;
     }
@@ -133,29 +133,32 @@
 
   // How colours held `held` (a count each) share `stacks` stacks: GROUPS.n groups, low colours first, each with its first
   // colour (`from`), its chips (`tall`) and its stacks (`cols`). Up to two stacks mix every colour. Past two each colour
-  // has stacks of its own, the highest sharing the last only when there are more colours than stacks, and every stack
-  // left over goes to whichever stands highest. Returns how many stacks that takes.
-  const MOST = Math.max(...R.STYLE_STACKS), GROUPS = { n: 0, from: new Int8Array(N), tall: new Int32Array(N), cols: new Int8Array(N) };
+  // has stacks of its own, the highest sharing the last only when there are more colours than stacks (or the last few,
+  // where one would stand too high), and every stack left over goes to whichever stands highest;
+  // `eased` says how many more had to share. Returns how many stacks that takes.
+  const MOST = Math.max(...R.STYLE_STACKS), GROUPS = { n: 0, eased: 0, from: new Int8Array(N), tall: new Int32Array(N), cols: new Int8Array(N) };
   const arrange = (held, stacks) => {
-    const { from, tall, cols } = GROUPS, apart = stacks > 2 ? stacks : 1;
-    let n = 0, sum = 0;
-    for (let d = 0; d < PLAQUE; d++) {
-      if (!held[d]) continue;
-      if (n < apart) { from[n] = d; tall[n] = 0; cols[n++] = 1; sum++; }
-      tall[n - 1] += held[d];
+    const { from, tall, cols } = GROUPS;
+    for (let apart = stacks > 2 ? stacks : 1; ; apart--) {
+      let n = 0, sum = 0, g = 0;
+      for (let d = 0; d < PLAQUE; d++) {
+        if (!held[d]) continue;
+        if (n < apart) { from[n] = d; tall[n] = 0; cols[n++] = 1; sum++; }
+        tall[n - 1] += held[d];
+      }
+      while (sum < MOST) {
+        g = 0;
+        for (let k = 1; k < n; k++) if (tall[k] * cols[g] > tall[g] * cols[k]) g = k;
+        if (!n || tall[g] <= cols[g] || sum >= stacks && tall[g] <= TALL * cols[g]) break;
+        cols[g]++; sum++;
+      }
+      GROUPS.n = n; GROUPS.eased = stacks > 2 ? stacks - apart : 0;
+      if (sum <= stacks || apart === 1) return sum;
     }
-    while (sum < MOST) {
-      let g = 0;
-      for (let k = 1; k < n; k++) if (tall[k] * cols[g] > tall[g] * cols[k]) g = k;
-      if (!n || tall[g] <= cols[g] || sum >= stacks && tall[g] <= TALL * cols[g]) break;
-      cols[g]++; sum++;
-    }
-    GROUPS.n = n;
-    return sum;
   };
   // Value `v` composed for three stacks or more, so that each can be one colour and none stands far over the rest: of
   // every run of colours and every size of its lower ones, the one whose stacks come out nearest alike and nearest FULL
-  // high, no colour at or under the bet step `step` used for show, nor any under the table's smallest chip `least`.
+  // high, no colour at or under the bet step `step` brought in for show, nor any under the table's smallest chip `least`.
   // Past one stack of 10Ks, every 100K that leaves chips to stack is a plaque. Returns which run and size that is, or -1 for none; `last`, the one the
   // seat had, is kept until another is KEEP better, so a bet changes few of the chips left.
   const TRY = new Int32Array(N), SIZES = [4, 6, 8, 12, 16, 24], VARIED = 4, KEEP = 7, APART = 5;
@@ -173,7 +176,7 @@
         for (let d = lo; d < hi; d++) {
           const up = DENOMS[d + 1], ratio = up / DENOMS[d], left = (r % up) / DENOMS[d], more = Math.max(0, Math.min(Math.round((size - left) / ratio), Math.floor(r / up)));
           TRY[d] = left + more * ratio; r -= TRY[d] * DENOMS[d]; total += TRY[d];
-          if (more && DENOMS[d] <= step) cost += 12;
+          if (more && d < need && DENOMS[d] <= step) cost += 12;
         }
         TRY[hi] = r / DENOMS[hi]; total += TRY[hi];
         if (total > FILLED) continue;
@@ -183,7 +186,7 @@
         for (let g = 0; g < GROUPS.n; g++) { const h = GROUPS.tall[g] / GROUPS.cols[g]; if (h > high) high = h; if (h < low) low = h; }
         for (let d = GROUPS.from[GROUPS.n - 1] + 1; d < PLAQUE; d++) if (TRY[d]) cost += 3;
         // (a few colours look better than one)
-        cost += 3 * Math.max(0, Math.min(VARIED, stacks) - GROUPS.n) + high - low + 3 * Math.max(0, high - low - APART) + Math.abs(total / stacks - FULL) + (sum > stacks || high > TALL ? 200 : 0) + (total < LEAST ? 100 + LEAST - total : 0);
+        cost += 25 * GROUPS.eased + 3 * Math.max(0, Math.min(VARIED, stacks) - GROUPS.n) + high - low + 3 * Math.max(0, high - low - APART) + Math.abs(total / stacks - FULL) + (sum > stacks || high > TALL ? 200 : 0) + (total < LEAST ? 100 + LEAST - total : 0);
         if (cost < best - 1e-9) { best = cost; which = id; out.set(TRY); }
       }
     }
@@ -649,7 +652,7 @@
       for (let i = a; i < a + n; i++) if (den[list[i]] === PLAQUE) target(list[i], q.x, FELT + level++ * STEP, q.z, q.yaw + Math.PI, 0, 0);
       for (let d = 0; d < PLAQUE; d++) for (let i = a; i < a + n; i++) {
         const c = list[i]; if (den[c] !== d) continue;
-        const on = Math.floor(level / TALL) * 2 * CHIP_R, up = level++ % TALL;
+        const on = Math.floor(level / HEAP) * 2 * CHIP_R, up = level++ % HEAP;
         const u = (((c * 2654435761) >>> 0) / 4294967296 - 0.5) * 0.012, v = ((((c + 7) * 40503) & 1023) / 1023 - 0.5) * 0.012;
         target(c, toX(q, u, v + on), FELT + up * STEP, toZ(q, u, v + on), pw[c], 0, 0);
       }
@@ -739,7 +742,7 @@
       if (total > MAX_TOTAL) throw new Error("Poker chips: a table of " + total + " is past the most the pool shows exactly (" + MAX_TOTAL + ")");
       dense = total > TOTAL; potN = piles; gotLoose.fill(0);
       if (snap) held.fill(0);
-      for (let b = 0; b < BUCKETS; b++) { const stacks = b < BET ? R.STYLE_STACKS[style[b]] : 1; if (stacks < 3 || (mix[b] = sort(to[b], stacks, step, least, comp, snap ? -1 : mix[b])) < 0) { compose(b, to[b], dense, comp, step); if (b < BET) fill(stacks, comp, step, least); if (b < POT) shorten(stacks, comp); } for (let d = 0; d < N; d++) want[b * N + d] = comp[d]; delta[b] = to[b] - valueOf(b); amount[b] = to[b]; }
+      for (let b = 0; b < BUCKETS; b++) { const stacks = b < BET ? R.STYLE_STACKS[style[b]] : 1; if (stacks < 3 || (mix[b] = sort(to[b], stacks, step, least, comp, snap ? -1 : mix[b])) < 0) { compose(b, to[b], dense, comp, step); if (b < POT) shorten(stacks, comp, b < BET ? TALL : HEAP); if (b < BET) fill(stacks, comp, step, least); } for (let d = 0; d < N; d++) want[b * N + d] = comp[d]; delta[b] = to[b] - valueOf(b); amount[b] = to[b]; }
       for (let f = 0; f < flowN; f++) { const a = flows[f * 3], b = flows[f * 3 + 1], v = flows[f * 3 + 2]; flow(a, b, v, snap, f); delta[a] += v; delta[b] -= v; }
       flowN = 0;
       // The flows the change implies, in order: pushes from stacks to bets, uncalled bets back, the sweep, chips
