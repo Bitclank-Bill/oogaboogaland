@@ -56291,7 +56291,7 @@ const pokerChipChecks = (BL) => {
     };
     for (let style = 0; style < R.STYLES; style++) for (let game = 0; game < 25; game++) {
       const pot = 5 * (4 + dice(120));
-      let s = table([seat("A", 5 * (40 + dice(300)), { style, totalBet: pot }), seat("B", 500, { totalBet: pot })], { phase: "river", hand: game + 1 }), was = null;
+      let s = table([seat("A", 5 * (40 + dice(300)) + game % 5, { style, totalBet: pot }), seat("B", 500, { totalBet: pot })], { phase: "river", hand: game + 1 }), was = null;
       const go = (n, frames, what) => { chips.sync(0, n, was, false); was = s = n; for (let f = 0; f < frames; f++) { chips.update(1 / 30); if (f % 10 === 9) look(what, style, n.seats[0].stack); } look(what, style, n.seats[0].stack); };
       const clone = () => JSON.parse(JSON.stringify(s));
       go(s, 30, "sit");
@@ -56299,6 +56299,9 @@ const pokerChipChecks = (BL) => {
       n.result = { revealed: true, names: [], awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 2 * pot, winners: [0], refund: false }] };
       go(n, 85 + dice(60), "win");
       n = clone(); n.seats[0].stack += 5 * (1 + dice(150)); go(n, 200, "top up");
+      // Every chip of its lowest colour.
+      const held = tb.counts(0, new Int32Array(D.length)), low = held.findIndex(k => k > 0), all = held[low] * D[low];
+      n = clone(); n.phase = "preflop"; n.hand++; n.result = null; if (all < n.seats[0].stack) { n.seats[0].stack -= all; n.seats[0].roundBet = n.seats[0].totalBet = all; } go(n, 60, "lowest");
       n = clone(); n.phase = "preflop"; n.hand++; n.result = null; const bet = 5 * (1 + dice(Math.floor(n.seats[0].stack / 5.5))); n.seats[0].stack -= bet; n.seats[0].roundBet = n.seats[0].totalBet = bet; go(n, 60, "bet");
       n = clone(); const more = 5 * Math.floor(n.seats[0].stack / 10 * 0.8); n.seats[0].stack -= more; n.seats[0].roundBet = n.seats[0].totalBet = bet + more; go(n, 60, "raise");
     }
