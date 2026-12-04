@@ -14,7 +14,7 @@ import "../../../src/js/poker-rules.js";
 
 /** The total a player is topped up to for free, and the one that, once reached, they are topped up to from then on. */
 export const FREE = globalThis.BL.pokerRules.BUY_IN, BIG = 10000;
-const MAX = 1000000000, TRIES = 8;
+const MAX = 1000000000, TRIES = 8, PAST = 8;
 // The chips in play anywhere but this sitting, as last known.
 const outside = (play, op) => Object.entries(play).reduce((n, [venue, at]) => venue === op.venue && at.sid === op.sid ? n : n + at.chips, 0);
 const fullOf = (w) => w.unlocked ? BIG : FREE;
@@ -22,12 +22,24 @@ const others = (play, venue) => Object.keys(play).some((v) => v !== venue);
 /** The free chips a player could have now, holding `hold` at `venue` and `chips` off the tables. */
 const freeFor = (w, venue, hold) => others(w.play, venue) ? 0 : Math.max(0, fullOf(w) - w.chips - hold);
 
+// `peak`, `[chips, time]`: the most a seat has held after a hand the database has yet to hear of, and when. What the player
+// had in all then, by what the database knew of their other chips at that time.
+const peakOf = (w, op) => {
+  const at = op.peak && w.play[op.venue];
+  if (!at || at.sid !== op.sid) return 0;
+  const then = (w.past || []).find((p) => p.until > op.peak[1]) || w;
+  return Object.entries(then.play).reduce((n, [venue, x]) => venue === op.venue ? n : n + x.chips, then.chips + op.peak[0]);
+};
+
 /** One change to a wallet, in place: `{ got, chips, away, out, full }`: what the table is given, the chips left to draw,
  * whether the player holds any at another table, how many are in play but for this sitting, and their `full`. */
-export const apply = (w, op) => {
-  // (`peak`: the most the player had in all after a hand there the database has yet to hear of, as the table saw it then)
+export const apply = (w, op, now = Date.now()) => {
+  const best = peakOf(w, op), before = JSON.stringify([w.chips, w.play]), elsewhere = others(w.play, op.venue), was = { until: now, chips: w.chips, play: JSON.parse(before)[1] };
   const got = change(w, op);
-  if (!w.unlocked && Math.max(op.peak || 0, Object.values(w.play).reduce((n, x) => n + x.chips, w.chips)) >= BIG) w.unlocked = 1;
+  // With another table in play too, what the player had before this is kept a while, for a count from there heard late.
+  if (elsewhere && !w.unlocked && JSON.stringify([w.chips, w.play]) !== before) w.past = [...(w.past || []), was].slice(-PAST);
+  if (!w.unlocked && Math.max(best, Object.values(w.play).reduce((n, x) => n + x.chips, w.chips)) >= BIG) w.unlocked = 1;
+  if (w.past && (w.unlocked || !Object.keys(w.play).length)) delete w.past;
   return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op), full: fullOf(w) };
 };
 // The change itself, answering what the table is given.
@@ -72,14 +84,14 @@ const blank = () => ({ chips: 0, play: {}, free: 0, unlocked: 0 });
 /** Runs a table's change on the player's row; null for an account that is gone. Throws when the database does not answer. */
 export const run = async (db, op) => {
   for (let i = 0; i < TRIES; i++) {
-    const row = await db.prepare("SELECT chips, play, free, unlocked, revision FROM poker_chips WHERE player_id = ?1").bind(op.id).first();
-    const w = row ? { chips: row.chips, play: JSON.parse(row.play), free: row.free, unlocked: row.unlocked } : blank(), before = JSON.stringify(w);
+    const row = await db.prepare("SELECT chips, play, free, unlocked, past, revision FROM poker_chips WHERE player_id = ?1").bind(op.id).first();
+    const w = row ? { chips: row.chips, play: JSON.parse(row.play), free: row.free, unlocked: row.unlocked, ...(row.past ? { past: JSON.parse(row.past) } : null) } : blank(), before = JSON.stringify(w);
     const result = apply(w, op);
     if (JSON.stringify(w) === before) return result;
     const play = JSON.stringify(w.play), now = Date.now();
     const done = row
-      ? await db.prepare("UPDATE poker_chips SET chips = ?1, play = ?2, revision = revision + 1, updated_at = ?3, free = ?6, unlocked = ?7 WHERE player_id = ?4 AND revision = ?5")
-        .bind(w.chips, play, now, op.id, row.revision, w.free, w.unlocked).run()
+      ? await db.prepare("UPDATE poker_chips SET chips = ?1, play = ?2, revision = revision + 1, updated_at = ?3, free = ?6, unlocked = ?7, past = ?8 WHERE player_id = ?4 AND revision = ?5")
+        .bind(w.chips, play, now, op.id, row.revision, w.free, w.unlocked, w.past ? JSON.stringify(w.past) : null).run()
       : await db.prepare(`INSERT INTO poker_chips (player_id, chips, play, revision, updated_at, free, unlocked)
           SELECT id, ?1, ?2, 1, ?3, ?5, ?6 FROM players WHERE id = ?4 ON CONFLICT(player_id) DO NOTHING`)
         .bind(w.chips, play, now, op.id, w.free, w.unlocked).run();
@@ -90,7 +102,7 @@ export const run = async (db, op) => {
 };
 
 /** A bank in memory, for the checks: `run(op)` at once. */
-export const memoryBank = (wallets = new Map()) => ({ wallets, run: (op) => {
+export const memoryBank = (wallets = new Map()) => ({ wallets, run: (op, now) => {
   if (!wallets.has(op.id)) wallets.set(op.id, blank());
-  return apply(wallets.get(op.id), op);
+  return apply(wallets.get(op.id), op, now);
 } });

@@ -1735,6 +1735,11 @@ test("the database keeps one row a player: changes made at once both land, and a
   const at = both[0].got ? "a" : "b";
   await run(db, op(at, { t: "cash", stack: 2600 }));
   assert.equal(db.sql.prepare("SELECT chips FROM poker_chips WHERE player_id = 1").get().chips, 2600);
+  // At two tables at once, what the player had before each change is kept for a count heard late.
+  for (const [v, more] of [["a", { t: "buy", want: 500 }], ["b", { t: "buy", want: 500 }], ["b", { t: "hold", hold: 100 }]]) await run(db, op(v, { sid: v + 2, ...more }));
+  const past = JSON.parse(db.sql.prepare("SELECT past FROM poker_chips WHERE player_id = 1").get().past);
+  assert.deepEqual(past.map((x) => [x.chips, x.play.b?.chips]), [[2100, undefined], [1600, 500]]);
+  assert.equal((await run(db, op("a", { sid: "a2", t: "read", peak: [7900, past[1].until - 1] }))).full, 10000, "7,900 here with 1,600 and 500 elsewhere then");
   db.sql.exec("DELETE FROM players WHERE id = 1");
   assert.equal(db.sql.prepare("SELECT count(*) n FROM poker_chips").get().n, 0, "deleted with the account");
   assert.equal(await run(db, op("a", { t: "buy", want: 1000 })), null);
@@ -1811,17 +1816,18 @@ test("a hand that brings a player to 10,000 unlocks it though the database is aw
     const w = bank.wallets.get(1);
     assert.equal(w.unlocked, 1, end);
     assert.ok(w.chips + Object.values(w.play).reduce((n, x) => n + x.chips, 0) < 10000, end);
-    if (end === "play on") assert.deepEqual([g.stateFor(p).you.full, g.debug.people.get(1).peak], [10000, 0]);
+    if (end === "play on") assert.deepEqual([g.stateFor(p).you.full, g.debug.people.get(1).peak], [10000, null]);
   }
 });
 
 test("a player at two tables unlocks 10,000 by what they had in all at once, however late one table's count is heard", () => {
-  // `start`: their chips, 1,000 of them then at each table; A's hand ends at `a`, unheard, then A falls to 300 and B goes to `b`.
-  const play = (start, a, b) => {
+  // `start`: their chips, 1,000 of them then at each table. B goes to `first`, heard; A's hand ends at `a`, unheard; B goes to
+  // `then`, heard; and A, fallen to 300, is heard at last.
+  const play = (start, first, a, then) => {
     const bank = memoryBank(new Map([[1, { chips: start, play: {}, free: 0, unlocked: 0 }]])), p = { id: 1, login: "a", display: "A" };
     let now = 1.7e12;
     const tables = ["table-1", "table-2"].map((v) => poker.create(now, {}, `poker:${v}:v1`));
-    const settle = (g, jobs = g.jobs()) => { for (; jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now); };
+    const settle = (g, jobs = g.jobs()) => { for (; jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j, now), now); };
     const hand = (g, stack) => {
       const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d);
       for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
@@ -1829,13 +1835,15 @@ test("a player at two tables unlocks 10,000 by what they had in all at once, how
     };
     for (const g of tables) { g.join(p, now); g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(g); chooseG(g, [p], now); settle(g); }
     const [A, B] = tables;
+    hand(B, first); settle(B);
     hand(A, a); for (const j of A.jobs()) A.ran(j, null, now);
-    hand(B, b); settle(B);
+    hand(B, then); settle(B);
     hand(A, 300); settle(A);
     return bank.wallets.get(1).unlocked;
   };
-  assert.equal(play(9500, 1800, 100), 1, "10,300 in all, though the other table has lost since");
-  assert.equal(play(3000, 6000, 5000), 0, "never 10,000 at once");
+  assert.equal(play(9500, 1000, 1800, 100), 1, "10,300 in all, though the other table has lost since");
+  assert.equal(play(3000, 1000, 6000, 5000), 0, "the other table won only after");
+  assert.equal(play(9500, 100, 1800, 100), 0, "the other table had lost already");
 });
 
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
