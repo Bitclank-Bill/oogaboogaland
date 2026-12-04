@@ -54045,11 +54045,11 @@ const repoIslandChecks = (BL, island) => {
 const unitWorkflowChecks = () => {
   const parts = (file, list) => (readFileSync(join(root, ".github/workflows", file), "utf8").match(list)?.[1] || "").split(/[, +]+/).sort().join();
   const run = parts("tests.yml", /^ +part: \[([^\]]+)\]$/m), commit = parts("pages.yml", /^ +unit_parts=\(([^)]+)\)$/m), all = [...UNIT_PART_NAMES].sort().join();
-  record("unit tier: CI's matrix and the built page's commit each run every part once", run === all && commit === all, JSON.stringify({ run, commit, all }));
+  record("unit tier: CI's matrix and the generated commit each run every part once", run === all && commit === all, JSON.stringify({ run, commit, all }));
 };
 const artifactUnitProof = () => {
   const workflow = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
-  const script = workflow.split("      - name: Commit the built page\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
+  const script = workflow.split("      - name: Commit contributors and the activity snapshot\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
   if (!script) return { parsed: false };
   // Execute the workflow's actual shell with local command doubles. No Git
   // state, credentials or network is touched, and npm never recurses into us.
