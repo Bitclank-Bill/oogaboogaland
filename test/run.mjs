@@ -39562,7 +39562,9 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       const seenHand = t.snapshot().hand; link.state = "connecting";
       { const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30); }
       // In the same frame: the visitor is in the chair, and the NPC is out of it, on its feet in the room.
-      const sat = seated() && P.seated.heroChair === i * 9 + j, up = !!actor && !P.room.tables[i].actors[j] && !!actor.root.parent && actor.root.parent !== P.room.tables[i].root;
+      const sat = seated() && P.seated.heroChair === i * 9 + j, up = !!actor && !P.room.tables[i].actors[j] && !!actor.root.parent && actor.root.parent !== P.room.tables[i].root
+        // (off for good: only a guest thrown out or put down comes back in)
+        && P.walker.npc === actor && !P.walker.back;
       const held = !sent.some(m => m.t === "sit"); later = 1; link.state = "live"; state(); B.advance(1 / 30, 1 / 30);
       const ask = sent.find(m => m.t === "sit"), sawHand = held && !!ask && ask.h === seenHand;
       pending = true; state(); B.advance(1 / 30, 1 / 30);

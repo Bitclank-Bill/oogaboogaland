@@ -1229,7 +1229,7 @@
       let best = null, bestD = -1;
       for (let k = 0; k < members.length; k++) {
         const m = members[k];
-        if (!m.on || !m.root || m.agent || m.partner || m.job || m.pending || m.type === "drunk" || (m.state !== "walk" && m.state !== "idle" && m.state !== "watch" && m.state !== "chat")) continue;
+        if (!m.on || m.away || !m.root || m.agent || m.partner || m.job || m.pending || m.type === "drunk" || (m.state !== "walk" && m.state !== "idle" && m.state !== "watch" && m.state !== "chat")) continue;
         const d = eye ? (m.x - eye.x) ** 2 + (m.z - eye.z) ** 2 : k;
         if (d > bestD) { bestD = d; best = m; }
       }

@@ -2551,7 +2551,8 @@
   const scheduleReturn = () => { for (let k = 0; k < RETURN_SLOTS; k++) if (returns[k] === Infinity) { returns[k] = carry.elapsed + RETURN_AFTER; return; } };
   const dropNode = n => { if (n.root.parent) S.removeChild(n.root.parent, n.root); };
   const finishFlyer = () => { if (!flyer.npc) return; dropNode(flyer.npc); flyer.npc = null; scheduleReturn(); };
-  const finishWalker = () => { if (!walker.npc) return; dropNode(walker.npc); walker.npc = null; scheduleReturn(); };
+  // (one who gave up its chair to a player has left for good; one put down or thrown comes back)
+  const finishWalker = () => { if (!walker.npc) return; dropNode(walker.npc); walker.npc = null; if (walker.back) scheduleReturn(); };
   const hideReticle = () => { for (const n of reticle) n.visible = false; };
   const standUp = cave => { BL.pokerCarry.settle(cave); BL.pokerModels.standPose(cave); cave.root.rotation.x = 0; };
   const ask = seat => {
@@ -2645,11 +2646,13 @@
     finishWalker();
     standUp(npc); npc.root.quaternion = null;
     walker.fromX = r.x; walker.fromY = r.y; walker.fromZ = r.z; walker.toX = x; walker.toY = BL.pokerCarry.LEG_SHARE * npc.traits.height; walker.toZ = z;
-    walker.rise = rise;
+    walker.rise = rise; walker.back = !rise;
     if (!rise) { r.x = x; r.y = walker.toY; r.z = z; }
     walker.npc = npc; walker.phase = 0;
     walker.n = crowd.find(x, z, 0, BL.pokerModels.EXIT_Z - 2.2, walker.route); walker.i = 0;
     if (!walker.n) finishWalker();
+    // And on through the glass.
+    else if (walker.n * 2 + 1 < walker.route.length) { walker.route[walker.n * 2] = 0; walker.route[walker.n * 2 + 1] = BL.pokerModels.EXIT_Z + 0.7; walker.n++; }
   };
   // The NPC in a chair somebody sits down in gets up and leaves.
   const getUp = (t, j) => {
@@ -2923,7 +2926,7 @@
       pose: C.createPose(), spot: C.createCarried(), aim: C.createAim(), rel: C.createAim(), point: { x: 0, y: 0, z: 0 }, pane: null, paneId: -1,
       ready: false, hint: "", keys: matchMedia("(pointer: coarse)").matches ? "Aim with the right stick. Throw, or Put down to let go." : "Aim with the camera · Space or Throw throws · Esc puts down" };
     flyer = { npc: null, flight: C.createFlight(), id: -1, seed: 0, shattered: false };
-    walker = { npc: null, route: new Float32Array(48), n: 0, i: 0, phase: 0, rise: 0, fromX: 0, fromY: 0, fromZ: 0, toX: 0, toY: 0, toZ: 0 };
+    walker = { npc: null, route: new Float32Array(48), n: 0, i: 0, phase: 0, rise: 0, back: false, fromX: 0, fromY: 0, fromZ: 0, toX: 0, toY: 0, toZ: 0 };
     returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); gone = new Float64Array(CHAIRS); shownTrack = null; nowTime = 0;
     selected = session.selected; pendingStand = session.pendingStand;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
