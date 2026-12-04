@@ -3,10 +3,10 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
-  const rear=-G.END_Z, west=-G.SIDE_X, outerWest=west-1800, outerRear=rear-90, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
+  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-90, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
   const [lounge,vault]=BL.pokerSalons.ROOMS;
   // The two dry rooms interrupt the inner shore. The first five edges face open space:
-  // terrace-side spillway, east end, rear cliff, band-side cliff and the return at the far end of the hall.
+  // terrace-side spillway, east end, rear cliff, waterfront cliff and the return at the far end of the hall.
   const innerShore=room=>{
     const half=room.w/2+.65;
     return [[room.x-half,rear],[room.x-half,room.z-room.d/2-.65],
@@ -129,7 +129,7 @@
         }
       }
     }
-    // Kelp on a submerged basalt ledge can be seen through the band-side water.
+    // Kelp on a submerged basalt ledge can be seen through the waterfront glazing.
     const ledge=beds[4],kelp=(x,y,z,h,phase)=>{
       let last;
       for(let k=0;k<=8;k++){
