@@ -456,7 +456,7 @@
       if (clockStage !== "deal") { clockStage = "deal"; clockEl.dataset.stage = "deal"; }
       if (step !== clockStep) { clockStep = step; clockBar.style.transform = "scaleX(" + step / 100 + ")"; }
     };
-    let betweenOn = false, betweenIn = -2, betweenDeal = "", betweenShuffle = -2, titleText = "", subText = "", cardsKey = "", broke = false, liveTable = false;
+    let betweenOn = false, betweenIn = -2, betweenDeal = "", betweenShuffle = -2, titleText = "", subText = "", cardsKey = "", broke = false;
     // `shuffle`: the seconds the dealer's shuffle has left (-1 while it is not shuffling), which the card's last line shows
     // in place of the next hand's countdown.
     // `deal`: the words on its Deal button ("" none), `held` while the visitor has already asked for the next hand.
@@ -464,8 +464,7 @@
     const between = (on, seconds, deal = "", shuffle = -1, held = false) => {
       if (announced) return;
       if (on && potEls.length > 1 && !potHeld && !reduce.matches && performance.now() - potAt > POT_STEP) lightPot((activePot + 1) % potEls.length);
-      // (out of chips at a live table, the visitor still has a vote on dealing now)
-      if (!on || broke && !liveTable) deal = "";
+      if (!on || broke) deal = "";
       if (on === betweenOn && seconds === betweenIn && deal === betweenDeal && shuffle === betweenShuffle && held === dealHeld) return;
       dealHeld = held;
       betweenOn = on; betweenIn = seconds; betweenDeal = deal; betweenShuffle = shuffle; betweenEl.hidden = !on; dealB.hidden = dealRow.hidden = !deal;
@@ -986,7 +985,6 @@
       // (at a practice table, which deals on without them, any time they are not in the hand: the refill waits for the deal)
       const looking = !!me && !!opts.looking;
       if (!me) setAsking(false);
-      liveTable = !!opts.live;
       broke = !!me && !looking && me.stack === 0 && (!!s.result || s.phase === "waiting" || !opts.live && !me.inHand);
       // The seat's row stays at the panel's foot while seated, its note's line kept even when empty, so nothing over it
       // moves: Sit out while playing, Sit while sitting out, Post or Wait for the big blind as the seat joins, and

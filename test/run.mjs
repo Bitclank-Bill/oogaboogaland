@@ -39425,15 +39425,16 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at a compu
     const dealt = t.snapshot().seats.filter(Boolean);
     // Regression: a chair put in place at once left the Ooga where the empty chair had stood, 0.3 m into the rail.
     const hip = M.chairHip(j, M.CHAIR_SEATED, M.seatFwd(cave), {}), off = +Math.hypot(cave.root.position.x - T.x - hip.x, cave.root.position.z - T.z - hip.z).toFixed(3);
-    // Out of chips between hands: a live table's player may still vote to deal now; a practice table has nothing to deal them into.
-    const broke = live => { const s = t.snapshot("local-player"); s.phase = "showdown"; s.turn = -1; s.seats[j].stack = 0; s.result = { revealed: false, names: s.seats.map(p => p && p.name), awards: s.seats.map(() => 0), pots: [] };
+    // Out of chips between hands: no vote to deal now until they top up, at a live table or a practice one.
+    const broke = (live, stack = 0) => { const s = t.snapshot("local-player"); s.phase = "showdown"; s.turn = -1; s.seats[j].stack = stack; s.result = { revealed: false, names: s.seats.map(p => p && p.name), awards: s.seats.map(() => 0), pots: [] };
       P.seated.ui.update(s, j, i, { live, labels: false }); P.seated.ui.between(true, 9, "Deal now (D)", -1, false); return !el.querySelector('[data-seated-act="start"]').hidden; };
-    const votes = [broke(true), broke(false)];
+    // (and topping up while the dealer shuffles brings the button, on the same wait)
+    const votes = [broke(true), broke(true, 1000), broke(false)];
     return { votes, off, j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
       level: dealt.length > 1 && dealt.every(p => p.stack + p.totalBet === stack) };
   })()`);
   record("poker seats: Y at a computer opponent's chair, mid-hand at a table with no player, sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them, the Ooga on its chair where a seated one stands",
-    r.votes.join() === "true,false" && r.j >= 0 && r.off < 0.005 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
+    r.votes.join() === "false,true,false" && r.j >= 0 && r.off < 0.005 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
       && !r.held.playing && r.held.hand === r.waiting.hand && r.selected === 3 && r.seated && r.closed && r.started && r.level, JSON.stringify(r));
 } };
 // A hosted seat given back after the Ooga stands in Cold Storage: the page signed in, the poker table's link faked (the

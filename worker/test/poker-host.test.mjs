@@ -1421,6 +1421,25 @@ test("the first player to sit at a table of NPCs alone takes an NPC's own chair 
   assert.deepEqual([s.you.seat, s.you.host, s.setup.awaiting, s.setup.bots, seats().filter((x) => x && x.bot).length], [seat, true, true, was - 1, was - 1]);
 });
 
+test("a player out of chips has no say in dealing now, nor counts toward it, until they top up", () => {
+  const g = create(0, {}, TABLE), rules = g.debug.rules, people = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
+  let now = 1000;
+  for (const p of people) { g.join(p, now); g.message(p, { t: "sit", seat: -1, plan: "post", style: -1 }, now); }
+  g.message(people[0], { t: "setup", ...g.stateFor(people[0]).setup, bots: 0 }, now);
+  const broke = () => rules.snapshot(null).seats.find((s) => s && s.stack === 0);
+  for (let i = 0; i < 4000 && (rules.playing || !broke()); i++) {
+    const s = rules.snapshot(null), who = rules.playing ? s.seats[s.turn].id : "", l = who && rules.snapshot(who).legal;
+    if (l) rules.act(who, l.canRaise ? "raise" : l.check ? "check" : "call", l.max);
+    g.step(now += 250);
+  }
+  const out = people.find((p) => `u${p.id}` === broke().id), other = people.find((p) => p !== out);
+  assert.deepEqual(g.stateFor(other).hurry, { votes: 0, need: 1 });
+  assert.equal(g.message(out, { t: "deal" }, now), false);
+  g.message(out, { t: "refill" }, now);
+  assert.deepEqual([g.stateFor(out).you.stack > 0, g.stateFor(other).hurry.need], [true, 2]);
+  assert.equal(g.message(out, { t: "deal" }, now), true);
+});
+
 test("a table says at once when a seated player's page goes or comes back, to signed-in pages alone", () => {
   const g = create(0, {}, TABLE), [a, b] = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` })), seat = g.debug.rules.snapshot(null).seats.indexOf(null);
   g.join(a, 1000); g.join(b, 1000);

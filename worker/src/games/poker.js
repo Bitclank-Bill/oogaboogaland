@@ -168,10 +168,10 @@ const create = (now, env, name = "") => {
   // (`opening`: the first host has chosen, and the table opens once their chips come; `due`: when the choice passes to the
   // next player, with one waiting)
   // Who wants the next hand dealt now (`deal`), and the hand dealt that way, whose pages cut their dealer short (`cut`).
-  // It takes DEAL_NOW of the players in the game and here; the result is always seen first.
+  // It takes DEAL_NOW of the players in the game and here, with chips on the felt; the result is always seen first.
   const DEAL_NOW = 0.51, hurried = new Set();
   let cutHand = -1;
-  const dealers = () => [...people.values()].filter((q) => { const s = q.connected && !q.forgotten && !q.standing && !q.look ? seatFor(q) : null; return !!s && s.state !== "sittingOut"; });
+  const dealers = () => [...people.values()].filter((q) => { const s = q.connected && !q.forgotten && !q.standing && !q.look ? seatFor(q) : null; return !!s && s.state !== "sittingOut" && s.stack + q.due > 0; });
   const hurry = () => { const all = dealers(); return { votes: all.filter((q) => hurried.has(q.id)).length, need: Math.max(1, Math.ceil(all.length * DEAL_NOW)) }; };
   const dealNow = (at) => {
     const h = hurry();
