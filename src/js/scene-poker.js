@@ -2106,16 +2106,19 @@
   // The visitor's chips, all of them, in the banner beside their Ooga: their seat's as the table shows it (a hand's pot only
   // once the dealer has given it) and the rest of their total, the server's for a signed-in player.
   // Chips at another table (another tab or device) are as last counted, and said to be.
-  let chipRest = -1, chipSeat = 0, chipOut = 0, chipShown = "";
+  let chipRest = -1, chipSeat = 0, chipOut = 0, chipGiven = -1, chipShown = "";
   const chipTotal = () => {
     if (blackjack?.seat >= 0) {
-      chipSeat = blackjack.inPlay(); chipRest = blackjack.rest; chipOut = blackjack.afar; return;
+      chipSeat = blackjack.inPlay(); chipRest = blackjack.rest; chipOut = blackjack.afar; chipGiven = blackjack.given; return;
     }
-    const live = session.live, i = seatTable, s = i >= 0 ? presented(i) : null, me = s && s.seats.find(p => p?.id === HERO);
+    const live = session.live, i = seatTable;
+    // (a hand over but still playing out has its bets in the pot: the total stands until the dealer gives it)
+    if (live && i >= 0 && chipSeat > 0 && chipRest >= 0 && stageOf(i)) return;
+    const s = i >= 0 ? presented(i) : null, me = s && s.seats.find(p => p?.id === HERO);
     chipSeat = me ? me.stack + me.totalBet + (me.rack || 0) : 0;
-    if (!live) { chipOut = 0; chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
-    if (!live.serverDeals) chipRest = -1;
-    else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; }
+    if (!live) { chipOut = 0; chipGiven = -1; chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
+    if (!live.serverDeals) chipRest = chipGiven = -1;
+    else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; chipGiven = live.given; }
   };
   // From 100,000 up, shortened to two decimals, cut rather than rounded so it never says more than there is.
   const shortChips = n => {
@@ -2138,10 +2141,13 @@
     const b = document.getElementById("chips-hud"), words = n.toLocaleString("en-US") + " chips" + (chipOut ? ", " + chipOut.toLocaleString("en-US") + " of them at another table as last counted" : "");
     b.hidden = n < 0; document.getElementById("chips-tip").textContent = words; b.setAttribute("aria-label", "Your chips: " + words);
     document.getElementById("chips-count").textContent = shortChips(n);
+    chipsBoard?.changed();
   };
+  // (and their place on the leaderboard: null unknown, or with chips at another table, whose count may be behind the server's)
   const ownChips = () => {
     const n = chipRest + chipSeat, full = freeTotal();
-    return [n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : ""];
+    return [n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : "",
+      chipRest >= 0 && chipGiven > 0 && !chipOut ? n - chipGiven : null];
   };
   const tellChips = () => chipsBoard.open(ownChips);
   const updatePanel = () => {
