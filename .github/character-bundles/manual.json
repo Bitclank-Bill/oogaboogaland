@@ -3,15 +3,5 @@
   "lane": "manual",
   "openedOn": "2026-12-03",
   "round": "ce479fcfab568b7d97e3fb500001d7de5b88cdeb",
-  "entries": [
-    {
-      "pr": 1028,
-      "head": "a4e4d557b5a742453a004054c9fd4c616afb8340",
-      "author": "HodlDee",
-      "path": "src/characters/hodldee.js",
-      "base": "fa3457d15d40c593490bdfd220ee9f05e962fb6d",
-      "hash": "068fff8a69dc2e06ea657acf1bd9d97353dda14b2bef4fa9057ef54f0736ceff",
-      "lane": "manual"
-    }
-  ]
+  "entries": []
 }
