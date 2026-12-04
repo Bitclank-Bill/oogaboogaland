@@ -39523,6 +39523,8 @@ const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den t
     const blue = inkOf(); diamond.remove();
     const heart = BL.pokerCards.geometry(0).faces.find(f => f.suit).color.slice(), mine = { list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
     press('[data-pref="blinds"][value="0"]'); press('[data-pref="suits"][value="0"]'); B.advance(1 / 30, 1 / 30);
+    // Regression: with no clock running (a live table between hands) the betting panel lost the timer's height, and all over it dropped.
+    const ui = BL.scenes.poker.debug.poker.seated.ui, foot = document.querySelector(".poker-seated-actions"), tall = [5, -1].map(s => { ui.dealing(-1); ui.clock(s, false, 1); return foot.getBoundingClientRect().height; });
     // 2D chosen at one table is how the next is sat down at, and Settings says so and takes it back.
     const P = BL.scenes.poker.debug.poker, pressed = v => document.querySelector('[data-den-view="' + v + '"]').getAttribute("aria-pressed") === "true";
     press('[data-seated-view="2d"]'); P.action("depart"); B.advance(1 / 30, 1 / 30);
@@ -39531,10 +39533,10 @@ const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den t
     document.querySelector("dialog.poker-rules")?.close(); P.action("depart"); B.advance(1 / 30, 1 / 30);
     document.querySelector('[data-den-view="first"]').click(); P.action("den-sit", 7); B.advance(1 / 30, 1 / 30);
     const back = { view: P.seated.view, settings: pressed("first") };
-    return { first, seat, mine, next, back, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
+    return { first, seat, mine, tall, next, back, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
   })()`);
-  record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, four suit colours and amounts in blinds take effect at once, and the view chosen at one table or in Settings is the next table's", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
-    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked
+  record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, four suit colours and amounts in blinds take effect at once, the betting panel keeps its height with no clock running, and the view chosen at one table or in Settings is the next table's", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
+    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked && r.tall[0] > 0 && r.tall[0] === r.tall[1]
     && r.next.view === "2d" && r.next.settings && r.back.view === "first" && r.back.settings, JSON.stringify(r));
 } };
 const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a table keeps its game on screen while the visitor walks the room, folds, closes, and gives way to their own seat", run: async b => {

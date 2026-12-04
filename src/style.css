@@ -12615,7 +12615,7 @@ body[data-raid-mirror] #overlay {
 .poker-seated-mine > * { grid-column: 1 / -1; }
 .poker-seated-mine > .poker-seated-turn:not(:empty) { grid-column: 1; max-width: 170px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .poker-seated-mine > .poker-seated-turn:not(:empty) + .poker-seated-clock { grid-column: 2; }
-#poker .poker-seated-mine > .poker-seated-turn:empty, .poker-seated-mine > .poker-seated-clock[data-off], .poker-seated-mine > dl { display: none; }
+#poker .poker-seated-mine > .poker-seated-turn:empty, .poker-seated-mine > dl { display: none; }
 .poker-seated-mine > .poker-seated-clock { margin: 0; }
 /* The seat's note under the timer keeps its line even when empty, so the buttons under it never move. */
 .poker-seated-mine > .poker-seated-plan > p:empty::before { content: "\00a0"; }
