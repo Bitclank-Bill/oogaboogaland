@@ -12870,7 +12870,7 @@ body[data-raid-mirror] #overlay {
   width: min(620px, calc(100vw - 24px)); max-height: min(70dvh, 540px);
   bottom: max(12px, env(safe-area-inset-bottom)); padding: 0; text-align: left;
   display: flex; flex-direction: column; color: #faf6e9; background: #142520;
-  border: 1px solid #738477; border-radius: 16px; box-shadow: 0 8px 30px #0008;
+  border: 1px solid #738477; border-radius: var(--ui-r); box-shadow: 0 8px 30px #0008;
 }
 #poker #blackjack-panel[hidden], #poker #blackjack-panel [hidden], #blackjack-panel [data-bj-hands]:empty,
 #blackjack-panel [data-bj-seats]:empty, #blackjack-panel .bj-scroll:has([data-bj-hands]:empty):has([data-bj-seats]:empty):has([data-bj-signal][hidden]) { display: none; }

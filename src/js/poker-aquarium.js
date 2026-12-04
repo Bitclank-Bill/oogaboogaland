@@ -275,7 +275,8 @@
     const sizes=[1.43,1.32,1.01];
     const residents=sites.map(([x,z],i)=>{
       const w=BL.pokerBlueWhale.build(root,x < -200?g.offshoreWhale:g.whale,sizes[i%3]);
-      w.offsetX=x;w.offsetZ=x && z<40?z-60:z;w.spillZ=x===0?rear:z>40?G.END_Z:outerRear;w.lane=i%3-1;w.side=i%2?-1:1;
+      // Keep the offshore pods the same distance from the extended waterfront.
+      w.offsetX=x ? x-BL.pokerFloor.WEST_EXTENSION : 0;w.offsetZ=x && z<40?z-60:z;w.spillZ=x===0?rear:z>40?G.END_Z:outerRear;w.lane=i%3-1;w.side=i%2?-1:1;
       return w;
     });
     const breach=BL.pokerWhaleBreach.build(root,lite,TOP,spillX,spillWidth);

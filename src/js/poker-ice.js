@@ -286,7 +286,8 @@
     };
     for (const path of paths) sheet(path,true);
     const frozen=ice(M.merge(...parts),lite);
-    frozen.castShadow=false;
+    // Frost scatters light while the basin remains visible through the thin sheets.
+    frozen.glassOpacity=.79; frozen.glassGrazing=.12; frozen.castShadow=false;
     return frozen;
   };
   const shelfIce=(cx,bays,rad,z,lite)=>{

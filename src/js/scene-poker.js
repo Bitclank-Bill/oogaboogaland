@@ -3612,6 +3612,7 @@
     // Time this page never played (a frozen tab, a sleeping computer): the live tables are taken as they stand now,
     // not played back from where they were.
     skipped() {
+      blackjack?.skipped();
       if (!panel || !session?.live) return;
       for (let i = 0; i < TABLE_N; i++) if (!localTable(i)) { forgetTable(i); snapshots[i] = null; if (session.show) session.show.hand[i] = -1; }
       refresh();

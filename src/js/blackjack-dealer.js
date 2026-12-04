@@ -6,11 +6,12 @@
   const beat = T.TAKE + T.BEAT_HOLE;
   const create = (root, agent, dealerZ, seats) => {
     const offset = dealerZ - PM.DEALER_Z, back = PM.card(null);
-    const samples = feltShuffle();
     const packets = Array.from({ length: 3 }, () => D.stack(root, back));
     const discards = D.stack(root, back);
     discards.position.x = -.46; discards.position.y = .805; discards.position.z = -.47;
     const wanted = new Float64Array(6), hands = new Float64Array(6), pupils = D.dealerEyes(agent);
+    const shuffleClock = new Float64Array([0,1]);
+    const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1);
     const sourceX = D.DECK.x, sourceZ = D.DECK.z + offset;
     const lanes = Array.from({ length: 1 + seats.length * 2 }, () => []);
     const events = [], spare = [], signals = [];
@@ -179,7 +180,8 @@
       const sh = time - shuffleAt;
       if (sh >= 0 && sh < D.SH_TIME) {
         discarded = 0; discards.visible = false;
-        const key = D.shufflePose(samples, sh, packets, wanted);
+        shuffleClock[0] = sh;
+        const key = sampleShuffle();
         for (const deck of packets) {
           deck.position.z += offset;
           // These packets pivot about the short end resting on the felt.

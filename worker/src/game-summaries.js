@@ -6,7 +6,7 @@
 // while a page follows it). It is cached at the edge for SUMMARY_MAX_AGE seconds, so however many pages poll it, each
 // table is woken at most once in that time per data centre.
 import { GAME_KINDS, gameName } from "./games.js";
-import { getSessionFromRequest, json } from "./http.js";
+import { allowed, getSessionFromRequest, json } from "./http.js";
 
 export const SUMMARY_MAX_AGE = 15;
 
@@ -24,21 +24,31 @@ export const createGameSummaries = (cacheOf = () => globalThis.caches && globalT
   if (!kind || !kind.lobby || !env.GAMES || url.search && !named) return json({ error: "not found" }, 404);
   // Public summaries keep seat labels. Named seats are only read inside a signed-in session.
   if (named) {
-    try { if (!await session(request, env, true)) return json({ error: "sign in" }, 401); }
-    catch { return json({ error: "unavailable" }, 503); }
+    try {
+      const found = await session(request, env, true);
+      if (!found) return json({ error: "sign in" }, 401);
+      if (!await allowed(env.GAME_LIMITER, "seating:" + found.player.id)) return json({ error: "too many requests" }, 429);
+    } catch { return json({ error: "unavailable" }, 503); }
   }
-  const cache = named ? null : cacheOf(), key = new Request(url.origin + url.pathname);
+  // The authenticated directory is identical for all signed-in players. Its edge key is not a lobby route.
+  const cache = cacheOf(), key = new Request(url.origin + url.pathname + (named ? "/_named" : ""));
+  const forPage = response => {
+    if (!named) return response;
+    const privateResponse = new Response(response.body, response);
+    privateResponse.headers.set("cache-control", "private, no-store");
+    return privateResponse;
+  };
   const hit = cache ? await cache.match(key) : null;
-  if (hit) return hit;
+  if (hit) return forPage(hit);
   const read = await Promise.all(kind.venues.map((venue) => {
     const name = gameName(id, venue);
     return Promise.resolve().then(() => stubOf(env, name).summary(name, named)).catch(() => null);
   }));
   const venues = {};
   kind.venues.forEach((venue, i) => { venues[venue] = read[i]; });
-  const response = json({ kind: id, venues, at: Date.now() }, 200, { "cache-control": named ? "private, no-store" : `public, max-age=${SUMMARY_MAX_AGE}` });
+  const response = json({ kind: id, venues, at: Date.now() }, 200, { "cache-control": `public, max-age=${SUMMARY_MAX_AGE}` });
   if (cache) ctx.waitUntil(cache.put(key, response.clone()));
-  return response;
+  return forPage(response);
 };
 
 export const handleGameSummaries = createGameSummaries();

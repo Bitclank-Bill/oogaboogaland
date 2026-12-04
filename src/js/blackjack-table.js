@@ -54,7 +54,7 @@
       rail = BL.gameNet.open("blackjack","blackjack-"+(wanted+1), { rail:true, state: m => {
         if (dead || wanted !== railAt || !m.s?.game) return;
         const state = m.s.game;
-        models[wanted].sync(state, !railView || state.version < railView.version || calm()); railView = state;
+        models[wanted].sync(state, document.hidden || !railView || state.version < railView.version || calm()); railView = state;
       } });
     };
     const secure = !!globalThis.crypto?.getRandomValues;
@@ -298,7 +298,7 @@
             return;
           }
           const previous = live; live = m.s; busy = false; mine = live.seat; pose();
-          models[i].sync(live.game, !previous || previous.game.version > live.game.version || (calm() ? "calm" : false));
+          models[i].sync(live.game, document.hidden || !previous || previous.game.version > live.game.version || (calm() ? "calm" : false));
           directoryAt(i);
           if (checkingSeat) {
             checkingSeat = false;
@@ -492,7 +492,11 @@
       if (!p) return 0;
       return p.stack + p.wager + (s.phase === "players" || s.phase === "dealer" ? p.hands.reduce((sum, h) => sum + h.bet, 0) : 0);
     };
-    return { open, close, step, pose, remotePose, figures, view, approach, inPlay, key,
+    const skipped = () => {
+      if (link && live) { models[table].sync(live.game, true); paint(); }
+      if (railAt >= 0 && railView) models[railAt].sync(railView, true);
+    };
+    return { open, close, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
       get rest() { return link ? live?.rest ?? -1 : 0; }, get afar() { return live?.afar || 0; }, get active() { return table >= 0; }, get seat() { return mine; }, get nearby() { return nearby; },
       accountChanged() { if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;

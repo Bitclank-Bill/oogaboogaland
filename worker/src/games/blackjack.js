@@ -7,12 +7,13 @@ import { run } from "./poker-bank.js";
 const R = globalThis.BL.blackjackRules;
 const venues = Array.from({ length: R.TABLES }, (_, i) => `blackjack-${i + 1}`);
 const moves = new Set(["hit", "stand", "double", "split"]);
+const sittingToken = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const parse = m => {
   if (!m || typeof m.t !== "string") return false;
   if (m.t === "sit") {
     if (!Number.isInteger(m.seat) || m.seat < 0 || m.seat >= R.SEATS) return null;
     if (m.open === undefined) return { t: m.t, seat: m.seat };
-    if (m.open !== true || !Number.isSafeInteger(m.friend) || m.friend < 0 || typeof m.pair !== "boolean") return null;
+    if (m.open !== true || m.friend !== 0 && (typeof m.friend !== "string" || !sittingToken.test(m.friend)) || typeof m.pair !== "boolean") return null;
     return { t: m.t, seat: m.seat, open: true, friend: m.friend, pair: m.pair };
   }
   if (m.t === "leave" || m.t === "refill") return { t: m.t };
@@ -85,7 +86,7 @@ const create = (now, env, name) => {
   const namedView = () => {
     const state = game.snapshot();
     for (const q of people.values()) if (q.seat >= 0 && state.seats[q.seat]) {
-      state.seats[q.seat].person = q.id;
+      state.seats[q.seat].person = q.token;
       if (q.login) state.seats[q.seat].login = q.login;
     }
     return state;
@@ -102,7 +103,7 @@ const create = (now, env, name) => {
         const occupant = game.state.seats[m.seat];
         if (occupant && (!occupant.bot || !game.leave(m.seat))) return true;
         if (game.join(m.seat, String(p.display || p.login).slice(0, 32), false, 0)) {
-          const seated = { id: p.id, login: p.login, seat: m.seat, sid: crypto.randomUUID(), op: 1, done: 0, kept: 0, rest: -1, afar: 0, job: null, away: 0, leaving: false };
+          const seated = { id: p.id, login: p.login, seat: m.seat, token: crypto.randomUUID(), sid: crypto.randomUUID(), op: 1, done: 0, kept: 0, rest: -1, afar: 0, job: null, away: 0, leaving: false };
           people.set(p.id, seated); job(seated, "buy");
         }
         return true;
@@ -135,7 +136,7 @@ const create = (now, env, name) => {
     save: () => people.size ? { game: game.dump(), people: [...people.values()] } : null,
     restore(data, at) {
       game.restore(data.game);
-      for (const q of data.people) { q.away ||= at + 30000; people.set(q.id, q); if (q.job) queued.push(q.job); }
+      for (const q of data.people) { q.token ||= crypto.randomUUID(); q.away ||= at + 30000; people.set(q.id, q); if (q.job) queued.push(q.job); }
     },
     accountWrites() { const out = [...writes]; writes.clear(); return out; },
     jobs: () => queued.splice(0),

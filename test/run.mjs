@@ -40410,24 +40410,45 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       seen.split>60 && seen.cut>20 && seen.tilt>.1 && seen.error<.004,JSON.stringify(seen));
   }
 }, {
+  name: "blackjack suspended dealer", why: "regression: receiving hands while the animation clock is stopped must release old cards", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[5], game = BL.blackjackRules.create();
+      const idle = game.snapshot(), state = game.snapshot();
+      state.phase = "players"; state.turn = 3; state.dealer = [9,null];
+      state.seats[3] = {name:"Guest",stack:90,wager:0,hands:[{cards:[5,7],bet:10,paid:0}]};
+      floor.sync(idle,true); floor.sync(state,false);
+      const queued = floor.dealer.busy;
+      let first = 0, idleOnEveryRound = true;
+      for (let i=1;i<=60;i++) {
+        state.round = i; floor.sync(state,true);
+        if (i===1) first = floor.root.children.length;
+        idleOnEveryRound &&= !floor.dealer.busy;
+      }
+      const last = floor.root.children.length; floor.sync(idle,true);
+      return {queued,first,last,idleOnEveryRound};
+    })()`);
+    record("blackjack: sixty checkpointed rounds release queued hands and reuse their cards with the clock stopped",
+      seen.queued && seen.idleOnEveryRound && seen.first===seen.last, JSON.stringify(seen));
+  }
+}, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
     const seen = await b.evaluate(`(() => {
       const list = document.querySelector("#blackjack-list").cloneNode(true);
       list.querySelector("[data-bj-rows]").replaceChildren();
       const visits = [], directory = BL.blackjackDirectory.create(list,(...args)=>visits.push(args));
-      const seats = Array(7).fill(null); seats[2] = { name:"Cedar", login:"cedar", person:23 };
+      const seats = Array(7).fill(null); seats[2] = { name:"Cedar", login:"cedar", person:"28f11595-dbfe-4400-b0ba-b6c288445aa6" };
       const update = () => directory.update(0,{ phase:"bets",seats },"live");
       update(); const input = list.querySelector("input[type=search]"); input.value="@cedar"; input.dispatchEvent(new Event("input"));
       const row=list.querySelector("details"), map=row.querySelectorAll("li button"), sit=row.querySelector(".bj-map-actions button");
       map[3].click();
       const preview = row.querySelector(".bj-seat-preview").textContent, confirmed = visits.length;
-      sit.click(); seats[2] = null; seats[4] = { name:"Other",person:31 }; update(); sit.click();
+      sit.click(); seats[2] = null; seats[4] = { name:"Other",person:"94367e5d-ac82-45cc-8bba-a040ea10efca" }; update(); sit.click();
       const stale=sit.disabled && visits.length===1;
       directory.dispose(); return { preview,confirmed,visit:visits[0],stale };
     })()`);
     record("blackjack: previews the open chair, friend and minimum, then confirms that exact seat",
       seen.confirmed===0 && seen.preview.includes("Seat 4 beside Cedar (seat 3)") && seen.preview.includes("2-chip minimum") &&
-      seen.visit?.[0]===0 && seen.visit[1]===3 && seen.visit[2].friend===23 && seen.stale,JSON.stringify(seen));
+      seen.visit?.[0]===0 && seen.visit[1]===3 && seen.visit[2].friend==="28f11595-dbfe-4400-b0ba-b6c288445aa6" && seen.stale,JSON.stringify(seen));
   }
 }] });
 scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
@@ -44321,7 +44342,7 @@ const pokerGlazingChecks = (BL) => {
       // table's felt, so each table's lamp still leads over it.
       const C = P.COLONNADE, slots = BL.pokerStatues.SLOTS, felts = P.TABLES.map(t => [t.x, P.FELT_Y, t.z]);
       const each = Array.from({ length: C.length / 8 }, (_, i) => Array.from(C.subarray(i * 8, i * 8 + 8)));
-      const colonnade = C.length === 64 && each.every((l, i) => Math.abs(Math.abs(l[0]) - (Math.abs(slots[i].x) - 0.9)) < 1e-6 && Math.sign(l[0]) === Math.sign(slots[i].x) && l[2] === slots[i].z &&
+      const colonnade = C.length === 64 && each.every((l, i) => l[0] === Math.fround(slots[i].x - Math.sign(slots[i].x) * .9) && l[2] === slots[i].z &&
         l[1] < 0.5 && l[3] > 0 && l[3] <= 6 && l[4] > l[5] && l[5] > l[6] && l[7] === 0 && felts.every(f => Math.hypot(f[0] - l[0], f[1] - l[1], f[2] - l[2]) > l[3])) &&
         P.CLUB_LIGHTS.length === 32;
       record("poker glazing: eight warm colonnade lights stand low before the statues, short, reaching no felt, after the club's four", colonnade, JSON.stringify(each.map(l => l.map(v => +v.toFixed(2)))));
@@ -47182,7 +47203,7 @@ const pokerCarryChecks = (BL) => {
   const landings = [];
   for (const sign of [1, -1]) {
     const p = panes.find(q => q.wall === (sign > 0 ? "+x" : "-x") && q.tier === 0 && near(q.cz, 12.75));
-    C.throwInit(flight, { x: sign * 20, y: 2.4, z: 11.7 }, { x: sign, y: .21, z: 0 }, .45, p, 5, G.supportAt, 1.1);
+    C.throwInit(flight, { x: p.cx - sign * (BL.pokerGlazing.SIDE_X - 20), y: 2.4, z: 11.7 }, { x: sign, y: .21, z: 0 }, .45, p, 5, G.supportAt, 1.1);
     for (let step = 0; !flight.done && step < 2000; step++) C.throwStep(flight, C.FIXED);
     landings.push({ done: flight.done, crossed: flight.crossed, touched: flight.touched, rest: flight.groundTime, y: flight.y });
   }
@@ -55649,7 +55670,7 @@ const pokerAquariumChecks = BL => {
       wet(1,rear-89.99) && !wet(1,rear-90.01) && wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
       !wet(lounge.x,lounge.z) && !wet(vault.x,vault.z));
     let sequence = true, previous = 0, liveFish = 0, fed = 0;
-    let pastWest = false, clear = true, cloudX=cloud.position.x, cloudZ=cloud.position.z;
+    let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
     const point = [0, 0, 0];
     for (let time = 0; time <= 60*(residents.length+1)+30; time += .25) {
@@ -55698,12 +55719,13 @@ const pokerAquariumChecks = BL => {
                 point[2]>lounge.z-lounge.d/2-.65 && point[2]<rear)) clear=false;
             if (point[0] >= west - 1 && point[0] <= east + 1 &&
                 point[2] >= vault.z - vault.d / 2 - 1 && point[2] <= vault.z + vault.d / 2 + 1) clear = false;
+            if (!clear && !firstContact) firstContact = { resident: residents.indexOf(n), time, point: Array.from(point) };
           }
         }
       }
     }
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
-      (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear);
+      (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }

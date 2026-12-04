@@ -136,10 +136,16 @@ test("joining beside a friend rechecks the seat and a neighbouring opening at th
   host.join(alice,0); host.join(bob,0);
   host.message(alice,{t:"sit",seat:2},1);
   const seat = host.summary(2,true).seats[2];
-  assert.equal(seat.person,alice.id); assert.equal(seat.login,"alice");
+  assert.equal(typeof seat.person,"string"); assert.notEqual(seat.person,host.save().people[0].sid); assert.equal(seat.login,"alice");
   assert.equal(host.summary(2).seats[2].name,"Player 3");
+  assert.equal(host.summary(2).seats[2].person,undefined);
+  const restored=blackjack.create(2,{},"blackjack-1"), saved=structuredClone(host.save());
+  restored.restore(saved,2); assert.equal(restored.summary(2,true).seats[2].person,seat.person);
+  delete saved.people[0].token; restored.restore(saved,2);
+  assert.match(restored.summary(2,true).seats[2].person,/^[a-f0-9-]{36}$/);
   assert.equal(host.stateFor({id:-1,watcher:true}).game.seats[2].person,undefined);
-  const request = seat => blackjack.parse({t:"sit",seat,open:true,friend:alice.id,pair:true});
+  assert.equal(blackjack.parse({t:"sit",seat:3,open:true,friend:alice.id,pair:true}),null);
+  const request = j => blackjack.parse({t:"sit",seat:j,open:true,friend:seat.person,pair:true});
   host.message(bob,request(6),3);
   assert.equal(host.stateFor(bob).seat,-1);
   host.message(bob,request(1),4);
@@ -155,15 +161,29 @@ test("joining beside a friend rechecks the seat and a neighbouring opening at th
   assert.equal(R.fits(ends,0,0,true),false);
 });
 
-test("the named blackjack directory requires a session and never enters the public lobby cache", async () => {
-  let signed = false, reads = 0;
-  const handle = createGameSummaries(() => assert.fail("named read reached public cache"), async () => signed);
-  const env = { GAMES:{ idFromName:n=>n, get:()=>({summary:(_name,named)=>{ assert.equal(named,true); reads++; return null; }}) } };
-  const url = new URL("https://island.example/api/games/blackjack?seating=1");
-  const read = () => handle(new Request(url),env,url,{});
+test("the named directory authenticates and limits each caller before reusing its separate edge entry", async () => {
+  const entries = new Map(), waits = [];
+  const cache = { match: async k => entries.get(k.url)?.clone(), put: async (k,r) => entries.set(k.url,r) };
+  let id = 0, reads = 0, limited = false;
+  const handle = createGameSummaries(() => cache, async () => id && { player:{id} });
+  const env = { GAME_LIMITER:{limit:({key}) => { assert.equal(key,"seating:"+id); return {success:!limited}; }},
+    GAMES:{idFromName:n=>n,get:()=>({summary:(_name,named)=>{ reads++; return {named}; }})} };
+  const read = async (query="?seating=1") => {
+    const url = new URL("https://island.example/api/games/blackjack"+query);
+    const response = await handle(new Request(url),env,url,{waitUntil:p=>waits.push(p)});
+    await Promise.all(waits);
+    return response;
+  };
   assert.equal((await read()).status,401); assert.equal(reads,0);
-  signed = true;
-  const response = await read();
-  assert.equal(response.status,200); assert.equal(response.headers.get("cache-control"),"private, no-store");
-  assert.equal(Object.keys((await response.json()).venues).length,R.TABLES); assert.equal(reads,R.TABLES);
+  for (id of [1,2]) {
+    const response = await read();
+    assert.equal(response.headers.get("cache-control"),"private, no-store");
+    assert.equal((await response.json()).venues["blackjack-1"].named,true);
+    assert.equal(reads,R.TABLES);
+  }
+  limited=true; assert.equal((await read()).status,429);
+  id=0; assert.equal((await read()).status,401);
+  const publicRead=await read("");
+  assert.equal((await publicRead.json()).venues["blackjack-1"].named,false);
+  assert.equal(reads,2*R.TABLES);
 });

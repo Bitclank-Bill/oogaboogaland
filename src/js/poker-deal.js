@@ -317,7 +317,8 @@
   };
   const stackHeight = (node, h, rise = 1) => { node.body.scale.y = h; node.top.position.y = h + HALF * rise; };
   // Both casino games sample the same deck, packet and fist poses through the riffles, bridge and cut.
-  const shufflePose = (T, time, stacks, want, rise = 1) => {
+  const bindShuffle = (T, stacks, want, clock, timeIndex, riseIndex) => () => {
+    const time = clock[timeIndex], rise = clock[riseIndex];
     const st = time - SH_GATHER, round = st >= 0 && st < 2 * SH_ROUND ? Math.floor(st / SH_ROUND) : -1;
     const key = round >= 0 && st - round * SH_ROUND >= SH_SPLIT && st - round * SH_ROUND < SH_SPLIT + SH_RIFFLE ? round : -1;
     const f = time * SH_RATE;
@@ -326,7 +327,8 @@
     for (let k = 0; k < 3; k++) {
       const node = stacks[k], q = a + k * 6, r = b + k * 6, n = T[q + 5];
       node.visible = n > 0; node.position.x = T[q] + (T[r] - T[q]) * w; node.position.y = T[q + 1] + (T[r + 1] - T[q + 1]) * w; node.position.z = T[q + 2] + (T[r + 2] - T[q + 2]) * w;
-      node.rotation.y = T[q + 3] + (T[r + 3] - T[q + 3]) * w; node.rotation.z = T[q + 4] + (T[r + 4] - T[q + 4]) * w; stackHeight(node, (n > 0 ? n : 1) * PER, rise);
+      node.rotation.y = T[q + 3] + (T[r + 3] - T[q + 3]) * w; node.rotation.z = T[q + 4] + (T[r + 4] - T[q + 4]) * w;
+      const h = (n > 0 ? n : 1) * PER; node.body.scale.y = h; node.top.position.y = h + HALF * rise;
     }
     for (let k = 0; k < 6; k++) want[k] = T[a + 18 + k] + (T[b + 18 + k] - T[a + 18 + k]) * w;
     return key;
@@ -342,7 +344,7 @@
     for (let n = 0; n < POOL; n++) { const c = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } }); c.visible = false; nodes[n] = c; S.addChild(root, c); }
     // A stack: its banded body scaled to its height (`tall`) and a card back on top, as large as a dealt card and as thick
     // for the table's rise, so the deck in hand reads as the cards it deals.
-    const tall = (node, h) => stackHeight(node, h, F[RISE]);
+    const tall = (node, h) => { node.body.scale.y = h; node.top.position.y = h + HALF * F[RISE]; };
     const deck = stack(root, back), halfA = stack(root, back), halfB = stack(root, back);
     // Per pool card: state, its flight (from x y z yaw flip, to x y z yaw flip, arc, time, duration), what it lands as
     // (L_* and an argument), its card (-1 unknown), and for a resting pile card its spot.
@@ -846,9 +848,9 @@
     };
 
     // -- the shuffle's pose at F[SHUFT], read from its baked samples --
-    const samples = shuffleTable(), stacks = [deck, halfA, halfB];
+    const sampleShuffle = bindShuffle(shuffleTable(), [deck, halfA, halfB], want, F, SHUFT, RISE);
     const applyShuffle = () => {
-      const key = shufflePose(samples, F[SHUFT], stacks, want, F[RISE]);
+      const key = sampleShuffle();
       if (key >= 0 && key !== riffleKey) riffles++;
       riffleKey = key;
     };
@@ -1172,7 +1174,7 @@
     if (!deal || kind !== "sweep") return false;
     return deal.chipGesture(kind, seat, x, z, seconds);
   };
-  BL.pokerDeal = Object.freeze({ create, aim, gesture, chipGesture, deckGeometry, dealerEyes, stack, stackHeight, buildShuffleTable, shuffleTable, shufflePose, KIND, POOL, PER, GAP, DECK, GRIP, REST_R, SHUF, LEAN, SH_TIME, SHOW, FOLD_WIN, TAKE, PICK, BACK, RUNOUT,
+  BL.pokerDeal = Object.freeze({ create, aim, gesture, chipGesture, deckGeometry, dealerEyes, stack, stackHeight, buildShuffleTable, shuffleTable, bindShuffle, KIND, POOL, PER, GAP, DECK, GRIP, REST_R, SHUF, LEAN, SH_TIME, SHOW, FOLD_WIN, TAKE, PICK, BACK, RUNOUT,
     // The longest a table waits after a contested showdown's result before its next deal may start: the reveal, the
     // hold, the collect and the shuffle (nine hands turned over, 42 cards gathered).
     BETWEEN: 9 * BEAT_REVEAL + TURN + SHOW + MUCK + SH_TIME, MUCK });
