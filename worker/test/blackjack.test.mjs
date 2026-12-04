@@ -108,17 +108,17 @@ test("a round that brings a player to 10,000 unlocks it though the database is a
   const name = "blackjack:blackjack-1:v1", account = { id: 9, login: "birch" }, bank = memoryBank(new Map([[9, { chips: 9500, play: {}, free: 0, unlocked: 0 }]]));
   const host = blackjack.create(10, {}, name);
   host.join(account, 10); host.message(account, { t: "sit", seat: 0 }, 20);
-  for (const j of host.jobs()) host.ran(j, bank.run(j), 30);
+  for (const j of host.jobs()) host.ran(j, bank.run(j, 30), 30);
   host.message(account, { t: "bet", n: 100, v: host.stateFor(account).game.version }, 40);
   let hold;
   for (let i = 0; i < 60 && !hold; i++) { host.step(host.wakeAt()); hold = host.jobs().find((j) => j.t === "hold"); }
-  assert.equal(hold.peak[0], hold.hold, "what the round left them with, never answered");
+  assert.equal(hold.ends.at(-1)[1], hold.hold, "what the round left them with, never answered");
   // The round as a win of 600, then all but 50 lost, and the table started again.
   const stored = JSON.parse(JSON.stringify(host.save()));
-  Object.assign(stored.people[0], { kept: 50, peak: [1600, 4000] }); stored.game.seats[0].stack = 50;
+  Object.assign(stored.people[0], { kept: 50, ends: [[4000, 1600], [4500, 50]] }); stored.game.seats[0].stack = 50;
   const again = blackjack.create(5000, {}, name);
   again.restore(stored, 5000); again.join(account, 5000); again.message(account, { t: "leave" }, 5010);
-  for (let i = 0; i < 60 && Object.keys(bank.wallets.get(9).play).length; i++) { again.step(again.wakeAt()); for (const j of again.jobs()) again.ran(j, bank.run(j), 6000 + i); }
+  for (let i = 0; i < 60 && Object.keys(bank.wallets.get(9).play).length; i++) { again.step(again.wakeAt()); for (const j of again.jobs()) again.ran(j, bank.run(j, 6000 + i), 6000 + i); }
   assert.deepEqual([bank.wallets.get(9).unlocked, bank.wallets.get(9).chips], [1, 8550]);
 });
 

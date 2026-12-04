@@ -278,7 +278,7 @@ plays on, NPC hands included. The tick is the host's own, asked for as each cloc
 starts empty. The player asks for an amount (`plan { plan, chips }`), between the table's least (20 big blinds, at most
 half the starting stack) and its starting stack, and the table draws it; standing pays back what the seat holds. A page
 never names a total, and an amount it asks for is only ever a wish. Free chips bring a total up to 1,000 and no further,
-or to 10,000 for a player who has ever held 10,000 in all (`unlocked`, migration `0018_poker_top_up.sql`; `you.full` tells the page; a seat's best count not yet heard by the database rides every change, `peak`),
+or to 10,000 for a player who has ever held 10,000 in all (`unlocked`, migration `0018_poker_top_up.sql`; `you.full` tells the page; each change brings the hand ends the database has not heard of, `ends`),
 counting what the player has at this table, and none are given to a player holding chips at another. Each change is a
 compare-and-swap on the player's row, so two tables asking at once cannot spend the same chips, and each can be repeated
 safely: a sitting (`sid`) numbers its draws (`op`), and is paid back once. The table keeps `account:<id>` (`{ sid, op,
