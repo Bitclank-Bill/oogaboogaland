@@ -138,6 +138,8 @@
     catch { /* A denied cookie leaves this visit's authenticated account usable. */ }
   };
   let localCharacter = null;
+  // Set once prepareLocalCharacter has fixed the cast the scenes build their crews from.
+  let castFixed = false;
   const POSE_MS = 1000 / 10;
   // Health in steps of the smallest hit, a few reports a second at most; the room's own bounds for poses.
   const HP_MS = 250, HP_STEP = 4, BOUND_XZ = 160, BOUND_Y_MIN = -130, BOUND_Y_MAX = 100;
@@ -1241,8 +1243,11 @@
         BL.contributors.addTemporary(data.character, state.me.login);
         rememberLogin(state.me.login);
         localCharacter = ownCharacter();
-        // An invited guest's bundled Ooga joins the roster only now, as their own avatar.
-        if (localCharacter) BL.contributors.addInvited(localCharacter.handle);
+        // An invited guest's bundled Ooga joins the roster only now, as their own avatar. A crew already built (an
+        // account found late, by `recheck`) has no actor for it, and the room lets them drive no other, so the page
+        // loads again once, with the Ooga in its cast.
+        const had = localCharacter && BL.contributors.roster.some((entry) => entry.name === localCharacter.handle);
+        if (localCharacter && BL.contributors.addInvited(localCharacter.handle) && !had && castFixed) rebuildFor(state.me.login);
       }
     } catch {
       return false;
@@ -1250,6 +1255,16 @@
       emit();
     }
     return true;
+  };
+  const rebuildFor = (login) => {
+    const key = "ooga-invited-reload";
+    try {
+      if (sessionStorage.getItem(key) === login) return;
+      sessionStorage.setItem(key, login);
+    } catch {
+      return;
+    }
+    location.reload();
   };
   const start = async () => {
     if (state.started) return;
@@ -1737,6 +1752,7 @@
   // A local control preference only: never used by room, microphone or sign-in checks.
   const preferredCharacter = () => ownCharacter() || localCharacter;
   const prepareLocalCharacter = () => {
+    castFixed = true;
     const own = ownCharacter();
     if (own) {
       BL.contributors.addInvited(own.handle);
