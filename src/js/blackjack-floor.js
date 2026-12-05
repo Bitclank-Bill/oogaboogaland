@@ -2,7 +2,9 @@
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene, R = BL.blackjackRules;
-  const A = 3.05, B = 2.2, BACK = -.70, DEALER = -1.38, FELT_Y = .79;
+  // Nearly a half-circle, so the end seats have about the room for their cards the middle ones do; any deeper and the end
+  // chairs back into the lounge sofas between the tables.
+  const A = 3.05, B = 2.75, BACK = -.70, DEALER = -1.38, FELT_Y = .79;
   const seats = Array.from({ length: R.SEATS }, (_, i) => {
     const a = (i - 3) * Math.PI / 7, sx = Math.sin(a), sz = Math.cos(a);
     return { x: sx * (A + .53), z: BACK + sz * (B + .53), yaw: Math.atan2(-sx, -sz),
@@ -16,8 +18,9 @@
     x: BL.pokerGlazing.WEST_X + 9.6, z: ((R.TABLES - 1) / 2 - i) * 9
   }));
   const blocks = tables => tables.flatMap(t => [
-    { x: t.x, z: t.z + BACK + B * .34, hx: A, hz: B * .34 },
-    { x: t.x, z: t.z + BACK + B * .8, hx: A * .72, hz: B * .2 },
+    { x: t.x, z: t.z + BACK + B * .225, hx: A, hz: B * .225 },
+    { x: t.x, z: t.z + BACK + B * .625, hx: A * .9, hz: B * .175 },
+    { x: t.x, z: t.z + BACK + B * .9, hx: A * .6, hz: B * .1 },
     { x: t.x, z: t.z + DEALER, hx: .5, hz: .43 },
     ...seats.map(p => ({ x: t.x + p.x, z: t.z + p.z, hx: .38, hz: .36 }))
   ]);
@@ -104,11 +107,11 @@
     const line = BL.poolModels.carve("INSURANCE PAYS 2 TO 1", { joined: true, cell: .012, color: "#f7e8ad", emissive: .3 });
     const flat = line.geometry.verts;
     for (let k = 2; k < flat.length; k += 3) flat[k] = (flat[k] - .16) * .025;
-    parts.push(M.moved(M.turnedX(M.moved(line.geometry, -line.width / 2, 0, 0), -Math.PI / 2), 0, .796, .3));
+    parts.push(M.moved(M.turnedX(M.moved(line.geometry, -line.width / 2, 0, 0), -Math.PI / 2), 0, .796, .55));
     const letters = BL.poolModels.carve("BLACKJACK", { joined: true, cell: .035, color: "#f7e8ad", emissive: .36 });
     const vertices = letters.geometry.verts;
     for (let k = 2; k < vertices.length; k += 3) vertices[k] = (vertices[k] - .16) * .025;
-    parts.push(M.moved(M.turnedX(M.moved(letters.geometry, -letters.width / 2, 0, 0), -Math.PI / 2), 0, .796, -.04));
+    parts.push(M.moved(M.turnedX(M.moved(letters.geometry, -letters.width / 2, 0, 0), -Math.PI / 2), 0, .796, .2));
     return M.merge(...parts);
   };
   const build = (places, kit, lite) => {
