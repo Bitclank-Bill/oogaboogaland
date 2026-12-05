@@ -33057,6 +33057,30 @@ const partyRadioChecks = async () => {
     warmed.one && warmed.silent && warmed.hidden && warmed.taken && warmed.in && warmed.in[0] === "ramp" && Math.abs(warmed.in[2] - (audio.currentTime + 1)) < 1e-9 && warmed.cooled, JSON.stringify(warmed));
 };
 
+// Rule: every show of the Genesis Museum plays to its end by its own clock alone: the
+// real engine and scripts on the real scene, models and hash modules, with no page (so no strip, no voice and no
+// hologram glass), stepped a quarter second at a time.
+const genesisShowChecks = async () => {
+  const context = { window: { BL: {} }, TextEncoder, AbortController, location: { pathname: "/", protocol: "https:" } };
+  for (const file of ["math.js", "scene.js", "models.js", "lifehash.js", "timechain-genesis-shows.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context, { filename: file });
+  const BL = context.window.BL, G = BL.timechainGenesisShows;
+  const wrong = [], look = (L) => JSON.stringify([Array.from(L.lights), Array.from(L.sky), Array.from(L.ground), L.ambientFloor, L.directStrength, L.bloomStrength]);
+  for (const [key, script] of Object.entries(G.SHOWS)) {
+    const stage = BL.scene.createNode(), L = { lights: Float32Array.from({ length: 16 }, (_, i) => 0.2 + i / 20), lightCount: 2, sky: new Float32Array([0.2, 0.3, 0.4]), ground: new Float32Array([0.1, 0.12, 0.14]), ambientFloor: 0.3, directStrength: 1, bloomStrength: 0.4 };
+    const before = look(L), sky = L.sky, ground = L.ground;
+    let done = 0, steps = 0, dimmed = false, parts = 0, words = 0, error = "";
+    try {
+      const show = G.play(key, { root: stage, az: 30, eye: { x: 0, y: 1.6, z: 14 }, from: { x: 0, z: 14 }, fov: 58, aspect: 1.6, holo: false, lights: L, done: () => done++ });
+      parts = show.stats.nodes;
+      while (show.running && steps < 2000) { show.update(0.25, 0, 14); steps++; if (L.directStrength < 0.5) dimmed = true; if (show.running) words = Math.max(words, show.stats.labels); }
+    } catch (thrown) { error = String(thrown && thrown.message || thrown); }
+    const ok = !error && done === 1 && steps * 0.25 >= script.length && steps * 0.25 < script.length + 2 && dimmed && parts > 3 && words > 1 && !stage.children.length && look(L) === before && L.sky === sky && L.ground === ground;
+    if (!ok) wrong.push({ key, error, done, seconds: steps * 0.25, length: script.length, dimmed, parts, words, left: stage.children.length, lights: look(L) === before });
+  }
+  record("genesis shows: every show builds its parts and its words, plays to its own end once, dims the lights while it plays and gives them back exactly, and leaves nothing on the stage",
+    Object.keys(G.SHOWS).length >= 1 && !wrong.length, JSON.stringify(wrong.slice(0, 4)));
+};
+
 // Rule: a room id is validated at every boundary, and the three sizes are one design whose doorway, arrival, button and
 // chairs keep human size while the architecture scales and the table grows to seat 4, 8 and 12.
 const timechainRoomChecks = async () => {
@@ -34256,6 +34280,16 @@ const timechainCanvas = { name: "timechain canvas2d", why: "rule: a room boots a
     return { kind: B.renderer.kind, room: B.timechain.room.id, sheen: !!N.glassSheen, shown, dome: !!N.discDome && N.discDome.visible, beads: beads.length, offCap: beads.filter((y) => Math.abs(y - capY - 0.08) > 1e-4).length }; })()`);
   record("timechain canvas2d: the Genesis Museum builds its glass floor's sheen and shows no reflector of it on Canvas 2D, and its ceiling keeps the flat cap with the beads on its plane",
     g.kind === "canvas2d" && g.room === 8 && g.sheen && g.shown.length === 0 && !g.dome && g.beads > 0 && g.offCap === 0, JSON.stringify(g));
+  // A show on Canvas 2D: its parts and words without the hologram's glass and light, played to its end.
+  const show = await b.evaluate(`(() => { const B = window.__ooga, G = BL.timechainGenesis, L = BL.scenes.timechain.renderOpts, i = G.PLINTHS.findIndex((p) => p.id === "merkle"), s = G.spotOf(i), len = Math.hypot(s.x, s.z);
+    const look = () => JSON.stringify([Array.from(L.lights.slice(0, L.lightCount * 8)), Array.from(L.sky), Array.from(L.ground), L.ambientFloor, L.directStrength, L.bloomStrength]);
+    B.pilot.navigate({ position: { x: s.x - s.x / len * 2.5, y: 0, z: s.z - s.z / len * 2.5 }, yaw: Math.atan2(-s.x, -s.z), pitch: -0.38, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.5, 1 / 30);
+    const before = look(), plinths = B.genesis.plinthState(); G.watch("merkle", i); B.advance(30, 1);
+    const mid = { key: G.showing() ? G.showing().key : "", parts: G.showing() ? G.showing().stats.nodes : 0, words: G.showing() ? G.showing().stats.labels : 0, dimmed: look() !== before, strip: !document.getElementById("genesis-show").hidden };
+    B.advance(BL.timechainGenesisShows.SHOWS.merkle.length - 30 + 3, 1); B.advance(1, 1 / 30);
+    return { mid, showing: !!G.showing(), strip: document.getElementById("genesis-show").hidden, lights: look() === before, plinths: B.genesis.plinthState() === plinths }; })()`);
+  record("timechain canvas2d: a Genesis Museum show plays to its end on Canvas 2D, its parts and words drawn and the lights down, and gives the lights, the plinths and the strip back",
+    show.mid.key === "merkle" && show.mid.parts > 20 && show.mid.words > 5 && show.mid.dimmed && show.mid.strip && !show.showing && show.strip && show.lights && show.plinths, JSON.stringify(show));
 } };
 scene("timechain", { url: roomPage(0), steps: [timechainRoom, timechainRooms, timechainWallJump, timechainTrip] });
 // The Genesis Museum's own checks in a session of their own, run by itself: the rooms' session keeps its time, and
@@ -57675,7 +57709,7 @@ const unitChecks = async () => {
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.
