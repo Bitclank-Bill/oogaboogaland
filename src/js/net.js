@@ -1240,14 +1240,15 @@
       state.games = Array.isArray(data.games) ? data.games.filter((g) => typeof g === "string").slice(0, 8) : [];
       state.resolved = data.player === null || !!state.me;
       if (state.me) {
-        BL.contributors.addTemporary(data.character, state.me.login);
+        const joined = BL.contributors.addTemporary(data.character, state.me.login);
         rememberLogin(state.me.login);
         localCharacter = ownCharacter();
-        // An invited guest's bundled Ooga joins the roster only now, as their own avatar. A crew already built (an
-        // account found late, by `recheck`) has no actor for it, and the room lets them drive no other, so the page
-        // loads again once, with the Ooga in its cast.
+        // A newcomer's default Ooga (`addTemporary`) and an invited guest's bundled one (`addInvited`, as their own
+        // avatar) join the roster only now. A crew already built (an account found late, by `recheck`) has no actor for
+        // either, and the room lets them drive no other, so the page loads again once, with the Ooga in its cast.
         const had = localCharacter && BL.contributors.roster.some((entry) => entry.name === localCharacter.handle);
-        if (localCharacter && BL.contributors.addInvited(localCharacter.handle) && !had && castFixed) rebuildFor(state.me.login);
+        const invitedNow = localCharacter && BL.contributors.addInvited(localCharacter.handle) && !had;
+        if ((joined || invitedNow) && castFixed) rebuildFor(state.me.login);
       }
     } catch {
       return false;
