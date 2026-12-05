@@ -34323,6 +34323,15 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
       toggle.click(); const count = sets, cancelled = cancels; finish(); B.advance(C[3][0] - show().t + 0.3, 0.1);
       out.off = { asked: sets - count, playing: playing().length, who: who.hidden, stored: localStorage.getItem(V.key), cancels: cancels - cancelled };
       show().end();
+      // Stopped while a line holds the clock just short of the next caption: through the fold the clock runs on past
+      // that caption's time, and the caption up stays, no clip asked for and none played.
+      localStorage.setItem(V.key, "on"); const fourth = made.length; G.watch("merkle"); B.advance(0.5, 1 / 30); B.advance(6, 1 / 30);
+      const holding = { t: show().t, next: C[1][0], playing: playing(), want: of(who.textContent === "VOICE: HEART" ? "heart" : "george", 0) }, plays = () => made.reduce((n, a) => n + a.plays.length, 0), asked0 = sets, played0 = plays(), lines0 = said().length;
+      document.getElementById("genesis-show-close").click(); B.advance(0.5, 1 / 30);
+      out.stopHeld = { holding, t: show() ? show().t : -1, running: !!show() && show().running, asked: sets - asked0, played: plays() - played0, spoken: said().length - lines0, playing: playing().length, saying: show() ? show().stats.saying : "?", caption: document.getElementById("genesis-show-caption").textContent === C[0][1], elements: made.length - fourth };
+      B.advance(1, 1 / 30);
+      out.stopHeld.ended = !show(); out.stopHeld.after = { asked: sets - asked0, played: plays() - played0 };
+      localStorage.setItem(V.key, "off");
       // A page without the clips (the single file): the first clip fails before any has sounded, so the voice's
       // button goes, no more clips are asked for and the device's voice reads; with no English voice of its own
       // on the device the lines are shown and not said, and nothing holds the clock.
@@ -34356,6 +34365,8 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
     r.fallback.spoken.length === 1 && /shah|SHA-256/.test(r.fallback.spoken[0]) && r.fallback.by && r.fallback.saying === "speech" && r.again.spoken === 2 && r.again.asked === 0 && !r.again.who && r.fourth.playing.join() === r.fourth.want && r.fourth.saying === r.fourth.want, JSON.stringify({ fallback: r.fallback, again: r.again, fourth: r.fourth }));
   record("timechain show voice: muting and STOP silence the voice at once, the show's end lets its two elements go, with reading aloud off no clip is asked for and the voice's button is gone, and only the show's own utterance is ever cancelled",
     r.muted === 0 && r.stopped.playing === 0 && r.stopped.running && r.stopped.saying === "" && !r.ended.showing && r.ended.strip && r.ended.who && r.ended.elements === 2 && r.ended.released && r.off.asked === 0 && r.off.playing === 0 && r.off.who && r.off.stored === "off" && r.third.cancels === 0 && r.again.cancels === 1 && r.off.cancels === 0, JSON.stringify({ muted: r.muted, stopped: r.stopped, ended: r.ended, off: r.off, cancels: [r.third.cancels, r.again.cancels] }));
+  record("timechain show voice: STOP pressed while a line holds the clock just short of the next caption starts no new line: as the hologram folds the clock passes that caption's time, the caption up stays, and no clip is asked for, played or spoken",
+    r.stopHeld.holding.t < r.stopHeld.holding.next && r.stopHeld.holding.t > r.stopHeld.holding.next - 0.2 && r.stopHeld.holding.playing.join() === r.stopHeld.holding.want && r.stopHeld.running && r.stopHeld.t > r.stopHeld.holding.next && r.stopHeld.asked === 0 && r.stopHeld.played === 0 && r.stopHeld.spoken === 0 && r.stopHeld.playing === 0 && r.stopHeld.saying === "" && r.stopHeld.caption && r.stopHeld.ended && r.stopHeld.after.asked === 0 && r.stopHeld.after.played === 0, JSON.stringify(r.stopHeld));
   record("timechain show voice: on a page without the clips the first failure takes the voice's button away and asks for no more, the device's own voice reading each line; with no English voice of its own there the lines are shown and not said and nothing holds the clock",
     r.none.shown && r.none.found === false && r.none.who && !r.none.toggle && r.none.spoken === 1 && r.none.next.asked === 0 && r.none.next.spoken === 2 && r.none.next.saying === "speech" && r.none.mute.spoken === 0 && r.none.mute.t >= r.none.mute.at && r.none.mute.saying === "", JSON.stringify(r.none));
   record("timechain show voice: a recorded clip of each voice loads from beside the page under its content policy, a few seconds long",

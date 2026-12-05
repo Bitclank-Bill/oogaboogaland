@@ -561,7 +561,8 @@
       let at = -1;
       for (let i = 0; i < script.captions.length; i++) if (t >= script.captions[i][0]) at = i;
       if (t >= script.length - 2.5) at = -2;
-      if (at === line || !ui) return;
+      // Stopped: the caption up stays through the fold, and no new line is shown or said.
+      if (at === line || !ui || stopping >= 0) return;
       line = at;
       ui.caption.textContent = at >= 0 ? script.captions[at][1] : "";
       say(at >= 0 ? script.captions[at][1] : "");
