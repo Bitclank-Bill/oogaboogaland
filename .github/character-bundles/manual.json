@@ -3,5 +3,15 @@
   "lane": "manual",
   "openedOn": "2026-12-05",
   "round": "ce479fcfab568b7d97e3fb500001d7de5b88cdeb",
-  "entries": []
+  "entries": [
+    {
+      "pr": 1078,
+      "head": "6fc3ee8a49e26a03986b9e716e40dc1daafe2598",
+      "author": "Bitclank-Bill",
+      "path": "src/characters/Bitcoin-Bill.js",
+      "base": "a9b9a63d267074d852b9c48124cd7a7f539f5c1f",
+      "hash": "2113447534bca3d284587aadfd42938bcf231c15f79d583b6f425e7a617a2d5c",
+      "lane": "manual"
+    }
+  ]
 }

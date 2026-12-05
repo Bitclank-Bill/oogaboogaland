@@ -81,84 +81,103 @@
     v.set(0, 12, -6, ROSE); v.set(0, 12, -5, SUN);
     return (kobe = smooth(v));
   };
-  const HAT_PALETTE = ["#d8c08a", "#c4a768", "#e8d7a8", "#b39656", "#7a5a3a", "#5e432a", "#c4783a", "#8a4f22", "#d99a55", "#f0e2c0"];
-  const [STRAW, STRAW_DARK, STRAW_LIGHT, STRAW_OLD, BAND, BAND_DARK, VANE, QUILL, VANE_LIGHT, TIP] = HAT_PALETTE.map((_, i) => i);
-  let hat = null;
-  const hatVox = () => {
-    if (hat) return hat;
-    const v = makeVox();
-    const straw = (x, y, z) => {
-      const n = speckle(x, y, z);
-      return n < 8 ? STRAW_OLD : ((x >> 1) + (z >> 1) + y) & 1 ? (n < 60 ? STRAW : STRAW_LIGHT) : n < 70 ? STRAW_DARK : STRAW;
-    };
-    for (let y = 18; y <= 26; y++) {
-      const inset = y >= 26 ? 3 : y >= 25 ? 1 : 0;
-      for (let x = -2 + inset; x <= 15 - inset; x++) for (let z = -2 + inset; z <= 13 - inset; z++) {
-        const sideX = x === -2 + inset || x === 15 - inset, sideZ = z === -2 + inset || z === 13 - inset;
-        if (sideX && sideZ && y >= 24 || y < 25 && !sideX && !sideZ) continue;
-        v.set(x, y, z, y === 20 ? BAND_DARK : y === 21 ? BAND : straw(x, y, z));
+  const ARMOR_PALETTE = ["#e0ad2e", "#ffd966", "#a87718", "#8d949b", "#646b73", "#b4bac0", "#6e4526", "#55331b", ORANGE, "#c9ced3", "#eef1f3", "#8e9499", "#c4783a", "#8a4f22", "#d99a55", "#f0e2c0"];
+  const [GOLD, GOLD_LIGHT, GOLD_DARK, MAIL, MAIL_DARK, MAIL_LIGHT, HIDE, HIDE_DARK, EMBER, BLADE, EDGE, FULLER, VANE, QUILL, VANE_LIGHT, TIP] = ARMOR_PALETTE.map((_, i) => i);
+  const plate = (x, y, z) => { const n = speckle(x, y, z); return n < 7 ? GOLD_DARK : n > 86 ? GOLD_LIGHT : GOLD; };
+  const mail = (x, y, z) => { const n = speckle(x, y, z); return y & 1 ? (n < 55 ? MAIL_DARK : MAIL) : n < 22 ? MAIL_LIGHT : MAIL; };
+  const oct = (x, z) => Math.max(Math.abs(x), Math.abs(z), (Math.abs(x) + Math.abs(z)) / 1.5);
+  const GLYPH = ["01010", "11110", "10001", "11110", "10001", "11110", "01010"];
+  const cache = {};
+  const once = (key, make) => cache[key] || (cache[key] = make(makeVox()));
+  const helmVox = () => once("helm", (v) => {
+    for (let y = 2; y <= 19; y++) {
+      const inset = (y) => (y > 18 ? 4 : y > 17 ? 2 : y > 16 ? 1 : 0), n = inset(y), up = inset(y + 1), x0 = -3 + n, x1 = 16 - n, z0 = -5 + n, z1 = 14 - n;
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+        const sideX = x === x0 || x === x1, back = z === z0, front = z === z1, cheek = sideX && z > 8;
+        if (y < 19 && x > -3 + up && x < 16 - up && z > -5 + up && z < 14 - up || sideX && (back || front) && y > 15) continue;
+        if (front && !sideX && y < 11 || y < 4 && !cheek || y < 7 && sideX && !cheek && z > 1) continue;
+        const band = y === 11 || y === 12, trim = cheek && z > 11;
+        v.set(x, y, z, (band && (front || sideX)) || trim ? (y === 12 || z === 13 ? GOLD_LIGHT : GOLD) : mail(x, y, z));
       }
     }
-    const cx = 7, cz = 6;
-    for (let x = -14; x <= 28; x++) for (let z = -14; z <= 26; z++) {
-      const d = Math.hypot(x - cx, z - cz) + (speckle(x >> 1, 7, z >> 1) % 3) * 0.35;
-      if (d > 16.6 || (x >= -2 && x <= 15 && z >= -2 && z <= 13)) continue;
-      const y = d > 15 ? 16 : d > 12.5 ? 17 : 18;
-      v.set(x, y, z, straw(x, y, z));
-      if (d > 14.6 && speckle(x, 3, z) < 22 && !(z > 14 && Math.abs(x - cx) < 9)) {
-        v.set(x, y - 1, z, straw(x, 1, z));
-        if (speckle(x, 5, z) < 45) v.set(x, y - 2, z, straw(x, 2, z));
-        if (speckle(x, 9, z) < 15) v.set(x, y - 3, z, STRAW_OLD);
-      }
-    }
+    v.fill(5, 8, 11, 12, 15, 15, GOLD);
+    v.fill(6, 7, 11, 12, 15, 15, EMBER);
+    v.fill(6, 7, 13, 14, 15, 15, GOLD_LIGHT);
+    v.fill(6, 7, 4, 10, 16, 16, (x, y) => (y === 4 ? GOLD : BLADE));
+    for (const x of [-3, 16]) v.fill(x, x, 17, 19, 6, 8, GOLD);
     for (let i = 0; i <= 13; i++) {
       const y = 20 + i, zc = 7 - Math.round(i * 0.6), w = i < 2 ? 0 : i < 4 || i > 10 ? 1 : 2, x = 16 + (i > 7 ? 1 : 0);
       for (let d = -w; d <= w; d++) for (const side of [x, 13 - x]) v.set(side, y, zc + d, i > 10 ? TIP : d === 0 ? QUILL : speckle(x, y, zc + d) < 35 ? VANE_LIGHT : VANE);
     }
-    return (hat = v);
-  };
-  const STICKERS = ["#d8322a", "#f2c230", "#2f9a48", "#f4df3a", "#7a3fa8", "#f4f1e6", "#17130f"];
-  const GUITAR_PALETTE = ["#e3b872", "#cf9d55", "#5a2e1c", "#2e1a12", "#120b07", "#efe3c4", "#dcdcd2", "#c9c3b4", "#8a4f22", "#7a4a2a", "#6b3822", ...STICKERS];
-  const [TOP, GRAIN, SIDE, DARK, HOLE, BONE, STEEL, TUNER, ROSETTE, NECK, BACK, S_RED, S_GOLD, S_GREEN, S_YELLOW, S_PURPLE, S_WHITE, S_BLACK] = GUITAR_PALETTE.map((_, i) => i);
-  const BODY = [3, 4, 4, 4, 3, 3, 4, 5, 5, 5, 5, 4, 3], BODY_Y = 8, BRIDGE_Y = 17;
-  let guitar = null;
-  const guitarVox = () => {
-    if (guitar) return guitar;
-    const v = makeVox();
-    v.fill(-2, 2, -5, -2, -1, 0, DARK);
-    for (const y of [-5, -3]) for (const side of [-1, 1]) { v.set(3 * side, y, -1, TUNER); v.set(side, y, -2, STEEL); }
-    v.fill(-1, 1, -1, BODY_Y - 1, 0, 1, NECK);
-    v.fill(-1, 1, 0, BODY_Y + 1, -1, -1, DARK);
-    for (const y of [3, 6, 9]) v.set(0, y, -1, STEEL);
-    v.fill(-1, 1, -1, -1, -2, -1, BONE);
-    for (const x of [-1, 1]) v.fill(x, x, 0, BRIDGE_Y - 1, -2, -2, STEEL);
-    for (let r = 0; r < BODY.length; r++) {
-      const w = BODY[r], y = BODY_Y + r;
-      for (let x = -w; x <= w; x++) {
-        const edge = Math.abs(x) === w || r === 0 || r === BODY.length - 1 || Math.abs(x) > BODY[r - 1] || Math.abs(x) > BODY[r + 1];
-        v.set(x, y, 0, edge ? BONE : (x + 5) % 3 === 0 ? GRAIN : TOP);
-        v.fill(x, x, y, y, 1, 3, SIDE);
-        v.set(x, y, 4, BACK);
+    return v;
+  });
+  const swordVox = () => once("sword", (v) => {
+    for (let y = -11; y <= 7; y++) for (let x = -2; x <= 1; x++) for (let z = -2; z <= 1; z++) {
+      const ex = x === -2 || x === 1, ez = z === -2 || z === 1;
+      if (y > -9 ? !(ex && ez) : y === -10 ? !(ex && ez) : !(ex || ez)) v.set(x, y, z, y < -8 ? plate(x, y, z) : (y + z + 40) % 4 < 2 ? HIDE : HIDE_DARK);
+    }
+    v.fill(-2, 1, 8, 9, -9, 8, (x, y, z) => (z < -7 || z > 6 ? GOLD_DARK : plate(x, y, z)));
+    for (const x of [-3, 2]) v.fill(x, x, 8, 9, -1, 0, EMBER);
+    for (let y = 10; y <= 56; y++) {
+      const hw = y > 54 ? 1 : y > 52 ? 2 : 3;
+      for (let z = -hw; z < hw; z++) for (let x = -1; x <= 0; x++) v.set(x, y, z, z === -hw || z === hw - 1 ? EDGE : y < 46 && z > -2 && z < 1 ? FULLER : BLADE);
+    }
+    return v;
+  });
+  const cuirassVox = (slim) => once("cuirass" + slim, (v) => {
+    const S = BL.heroBody.trunk(slim);
+    for (let j = 0; j <= 17; j++) for (let i = -16; i <= 16; i++) for (let l = -14; l <= 14; l++) {
+      const c = S.clear(i / 4, 3.8 + (j + 0.5) / 4, (l + 0.5) / 4), a = Math.abs(i);
+      if (c <= 0 || c > 0.4 || j > 14 && a < 5) continue;
+      if (a > 13) { if (j === 1 || j === 2) v.set(i, j, l, l & 3 ? HIDE : HIDE_DARK); continue; }
+      v.set(i, j, l, a > 12 || j === 0 || j === 17 || j > 14 && a === 5 ? GOLD_DARK : l < 0 && j % 5 === 4 ? GOLD_DARK : plate(i, j, l));
+    }
+    const front = (i, j) => { for (let l = 14; l > 0; l--) if (v.has(i, j, l)) return l; return 0; };
+    for (let i = -7; i <= 7; i++) for (let j = 0; j <= 13; j++) {
+      const d = Math.hypot(i, j - 6), l = front(i, j), a = Math.abs(i), b = Math.abs(j - 6);
+      if (!l) continue;
+      if (d < 4.6) v.set(i, j, l + 1, d > 3.6 ? GOLD_LIGHT : a < 3 && b < 4 && GLYPH[3 - (j - 6)][i + 2] === "1" ? EMBER : GOLD_DARK);
+      else if (d > 5.2 && d < 7.3 && (!i || j === 6 || a === b)) v.set(i, j, l, EMBER);
+    }
+    for (let j = 1; j <= 13; j++) for (let l = -14; l < 0; l++) if (v.has(0, j, l)) { v.set(0, j, l - 1, GOLD_LIGHT); break; }
+    return v;
+  });
+  const pauldronVox = (s) => once("pauldron" + s, (v) => {
+    const CAP = [8.5, 8, 6.5, 0];
+    for (let j = -13; j <= 2; j++) {
+      const t = j >= 0 ? 0 : j >= -5 ? 1 : j >= -9 ? 2 : 3, R = t ? [0, 10, 9, 8][t] : CAP[j];
+      for (let i = -10; i <= 10; i++) for (let l = -10; l <= 10; l++) {
+        const o = oct(i, l);
+        if (o > R || i * s < -5) continue;
+        v.set(i, j, l, t === 3 ? mail(i, j, l) : j === -5 || j === -9 ? GOLD_DARK : t === 1 && j === -3 && i * s > 8 && l % 4 === 0 ? (l ? GOLD_LIGHT : EMBER) : plate(i, j, l));
       }
     }
-    for (const [r, hole, ring] of [[2, -1, 1], [3, 1, 2], [4, 2, 3], [5, 2, 3], [6, 1, 2], [7, -1, 1]]) {
-      const y = BODY_Y + r;
-      for (let x = -ring; x <= ring; x++) v.set(x, y, 0, Math.abs(x) <= hole ? HOLE : ROSETTE);
+    return v;
+  });
+  const bracerVox = () => once("bracer", (v) => {
+    for (let j = -13; j <= -1; j++) for (let i = -9; i <= 9; i++) for (let l = -9; l <= 9; l++) {
+      const o = oct(i, l), end = j === -1 || j === -13;
+      if (o <= (end ? 8.6 : 7.6)) v.set(i, j, l, end ? GOLD_DARK : j === -4 || j === -10 ? HIDE : plate(i, j, l));
     }
-    v.fill(-3, 3, BRIDGE_Y, BRIDGE_Y + 1, -1, -1, DARK);
-    v.fill(-2, 2, BRIDGE_Y, BRIDGE_Y, -2, -2, BONE);
-    for (const [x, y] of [[-3, 9], [-2, 9], [-2, 10], [-1, 10], [-1, 11], [0, 11]]) v.set(x, y, 4, S_WHITE);
-    for (let x = 1; x <= 3; x++) for (let y = 9; y <= 11; y++) v.set(x, y, 4, x === 2 && y === 10 ? S_BLACK : S_WHITE);
-    v.set(-1, 13, 4, S_RED); v.set(0, 13, 4, S_BLACK);
-    for (let x = -4; x <= 4; x++) { v.set(x, 15, 4, x < -1 ? S_RED : x < 2 ? S_GOLD : S_GREEN); v.set(x, 16, 4, S_BLACK); }
-    for (let x = -4; x <= 1; x++) { v.set(x, 17, 4, S_YELLOW); v.set(x, 18, 4, x % 2 ? S_PURPLE : S_YELLOW); }
-    v.set(3, 17, 4, S_GOLD); v.set(4, 17, 4, S_GOLD); v.set(3, 18, 4, S_WHITE); v.set(4, 18, 4, S_BLACK);
-    v.set(-3, 19, 4, S_WHITE); v.set(-2, 19, 4, S_PURPLE); v.set(0, 19, 4, S_RED); v.set(1, 19, 4, S_WHITE); v.set(3, 19, 4, S_RED);
-    for (let x = 1; x <= 3; x++) v.set(x, 19, 0, x === 2 ? S_PURPLE : S_YELLOW);
-    return (guitar = v);
-  };
-  const SASH_PALETTE = ["#b3443b", "#93342d", "#c4665a", "#e4dac1", "#d0c4a6", "#eee6d1", "#4f7f4a", "#3d6639", "#70996a", "#40599a", "#31477d", "#5b74ab", "#d3a08f", "#a9b88f", "#44706f", "#6e4526", "#55331b", "#8a5a34", "#c9a878", "#c4c8cc", "#8e9499", "#eef1f3"];
-  const [RED, , , WHITE, , , GREEN, , , BLUE, , , PINK, SAGE, TEAL, LEATHER, LEATHER_DARK, LEATHER_LIGHT, STITCH, SILVER, SILVER_DARK, SILVER_LIGHT] = SASH_PALETTE.map((_, i) => i);
+    return v;
+  });
+  const greaveVox = (s) => once("greave" + s, (v) => {
+    for (let j = -27; j <= -12; j++) for (let i = -8; i <= 8; i++) for (let l = -8; l <= 11; l++) {
+      const a = Math.abs(i), out = i * s;
+      if (j >= -17) {
+        const end = j === -12 || j === -17;
+        if (l === 9 && a <= (end ? 5 : 6) || out === 7 && l > 2 && l < 9 && !end) v.set(i, j, l, end ? GOLD_DARK : plate(i, j, l));
+        else if (l === 10 && a < 3 && !end) v.set(i, j, l, a < 1 && j > -16 && j < -13 ? EMBER : GOLD_LIGHT);
+        continue;
+      }
+      const f = j >= -19 ? 8 : 7, e = f - 1, strap = j === -21 || j === -25;
+      if (l === f && a < e || l === f - 1 && a === e || out === e && l >= -2 && l < f - 1 || out === -e && l > 1 && l < f - 1) v.set(i, j, l, j === -27 || j === -18 ? GOLD_DARK : !i && l === f ? GOLD_LIGHT : plate(i, j, l));
+      else if (strap && (l === -7 && a < e || a === e && l > -7 && l < 3)) v.set(i, j, l, HIDE);
+    }
+    return v;
+  });
+  const SASH_PALETTE = ["#b3443b", "#93342d", "#c4665a", "#e4dac1", "#d0c4a6", "#eee6d1", "#4f7f4a", "#3d6639", "#70996a", "#40599a", "#31477d", "#5b74ab", "#d3a08f", "#a9b88f", "#44706f", "#6e4526", "#55331b", "#8a5a34", "#c9a878", "#c4c8cc", "#8e9499", "#eef1f3", "#e0ad2e", "#646b73"];
+  const [RED, , , WHITE, , , GREEN, , , BLUE, , , PINK, SAGE, TEAL, LEATHER, LEATHER_DARK, LEATHER_LIGHT, STITCH, SILVER, SILVER_DARK, SILVER_LIGHT, STUD, RING] = SASH_PALETTE.map((_, i) => i);
   let sash = null;
   const sashVox = () => {
     if (sash) return sash;
@@ -172,10 +191,13 @@
       if (y === 2 && n % 3 === 0 || y === 6 && n % 5 === 0) return SAGE;
       return (y > top ? RED : y > 4 ? WHITE : y > low ? GREEN : BLUE) + (wash < -0.8 ? 1 : wash > 0.8 ? 2 : 0);
     };
-    const hide = (x, y, z) => { const n = speckle(x, y, z); return y !== 4 ? LEATHER_DARK : (x + z + 40) % 3 === 0 ? STITCH : n < 20 ? LEATHER_LIGHT : LEATHER; };
-    for (let x = -15; x <= 15; x++) for (let z = -11; z <= 10; z++) {
-      if (inside(x, z, 0) && !inside(x, z, -1)) for (let y = -1; y <= 9; y++) if (y < 3 || y > 5) v.set(x, y, z, cloth(x, y, z));
-      if (inside(x, z, 1) && !inside(x, z, 0)) for (let y = 3; y <= 5; y++) v.set(x, y, z, hide(x, y, z));
+    const flat = (x, z) => (Math.abs(z + 0.5) > 10 && Math.abs(x) < 10 ? (x + 60) % 6 : Math.abs(x) > 14 && Math.abs(z) < 5 ? (z + 60) % 6 : 3);
+    const hide = (x, y, z) => { const n = speckle(x, y, z), m = flat(x, z); return y === 2 || y === 6 ? LEATHER_DARK : !m || y === 4 && m % 4 === 1 ? STUD : n < 20 ? LEATHER_LIGHT : LEATHER; };
+    for (let x = -17; x <= 17; x++) for (let z = -14; z <= 13; z++) {
+      if (inside(x, z, 0) && !inside(x, z, -1)) for (let y = -1; y <= 9; y++) if (y < 2 || y > 6) v.set(x, y, z, cloth(x, y, z));
+      if (inside(x, z, 1) && !inside(x, z, 0)) for (let y = 2; y <= 6; y++) v.set(x, y, z, hide(x, y, z));
+      if (inside(x, z, 2) && !inside(x, z, 1) && flat(x, z) === 0) v.set(x, 4, z, STUD);
+      if (inside(x, z, 2) && !inside(x, z, 1)) for (let y = -6; y <= -2; y++) { if (y > -6 || (x + z) & 1) v.set(x, y, z, (x + y + z) & 1 ? RING : speckle(x, y, z) < 18 ? SILVER_LIGHT : SILVER_DARK); }
     }
     for (let x = -3; x <= 3; x++) for (let y = 2; y <= 6; y++) {
       const rim = Math.abs(x) === 3 || y === 2 || y === 6;
@@ -188,8 +210,8 @@
     }
     return (sash = v);
   };
-  const HEAD_PALETTE = ["#d99a74", "#3b3430", "#322c29", "#8b8279", "#b3aba1", "#3f3732", "#857c72", "#c9c3b9", "#b9b2a7"];
-  const [SKIN, HAIR, HAIR_DARK, GREY, ASH, BEARD_DARK, BEARD_MID, BEARD, BEARD_SHADE] = HEAD_PALETTE.map((_, i) => i);
+  const HEAD_PALETTE = ["#d99a74", "#1b1816", "#0e0c0b", "#2b2522", ORANGE, "#3f3732", "#857c72", "#c9c3b9", "#b9b2a7"];
+  const [SKIN, HAIR, HAIR_DARK, PLAIT, TIE, BEARD_DARK, BEARD_MID, BEARD, BEARD_SHADE] = HEAD_PALETTE.map((_, i) => i);
   BL.characters.add({
     handle: "Bitcoin-Bill",
     github: "Bitclank-Bill",
@@ -198,7 +220,7 @@
     lastCommit: 1792943472,
     look: {
       face: "beard", noPupils: true, height: 1.04, petRidesHat: true,
-      skin: "#d99a74", hair: "#3b3430", fur: "#a97f52",
+      skin: "#d99a74", hair: "#1b1816", fur: "#a97f52",
       portrait: { min: [-1, -2, 0], max: [7, 6, 8] }
     },
     voice: {
@@ -224,9 +246,8 @@
         v.set(4, 4, 4, coin);
       },
       club(k) {
-        const v = guitarVox(), unit = k.u / 2, origin = { x: -0.5 * unit, y: 0, z: 0 };
         return {
-          default: voxelGeometry(v, { unit, palette: GUITAR_PALETTE, origin }),
+          default: Object.assign(voxelGeometry(swordVox(), { unit: k.u / 4, palette: ARMOR_PALETTE }), { slingTurn: Math.PI / 2, slingHiltUp: true }),
           rest: { x: 0.95, z: 0 }, carry: { x: 0.95, z: 0 }
         };
       },
@@ -237,7 +258,7 @@
         v.fill(1, 5, 0, 1, 6, 6, SKIN);
         for (let x = -1; x <= 7; x++) for (let z = -1; z <= 6; z++) for (let y = 6; y <= 8; y++) if (y < 8 || x > -1 && x < 7 && z > -1 && z < 6) lock(x, y, z, HAIR, HAIR_DARK);
         for (let x = -1; x <= 7; x++) for (let z = -2; z <= -1; z++) for (let y = -2; y <= 5; y++) if (z > -2 || x > -1 && x < 7) lock(x, y, z, HAIR, HAIR_DARK);
-        for (const x of [-1, 7]) for (let z = 0; z <= 4; z++) for (let y = 2; y <= 5; y++) v.set(x, y, z, z < 3 ? HAIR : y === 2 + (z & 1) ? ASH : GREY);
+        for (const x of [-1, 7]) for (let y = -4; y <= 5; y++) { if (y > -2) for (let z = 0; z <= 4; z++) lock(x, y, z, HAIR, HAIR_DARK); v.set(x, y, 5, y < -3 ? TIE : y & 1 ? PLAIT : HAIR_DARK); }
         for (let x = 0; x <= 6; x++) for (let y = 0; y <= 1; y++) for (let z = 5; z <= 7; z++) if (y || z < 7 || x % 6) lock(x, y, z, y ? BEARD_DARK : x % 6 ? BEARD : BEARD_MID, y ? BEARD_DARK : BEARD_SHADE);
         for (let x = 1; x <= 5; x++) for (let y = -2; y <= -1; y++) for (let z = 5; z <= 7; z++) if (y > -2 || z < 7 && x > 1 && x < 5) lock(x, y, z, BEARD, BEARD_SHADE);
         const blocks = voxelGeometry(v, { unit: u, palette: HEAD_PALETTE, origin: { x: -3.5 * u, y: 0, z: -3 * u } });
@@ -263,7 +284,7 @@
         return { ...wear(), headOpen: head(false), headClosed: head(true) };
       },
       hatNodes(k) {
-        addChild(k.parts.head, createNode({ geometry: voxelGeometry(hatVox(), { unit: k.u / 2, palette: HAT_PALETTE, origin: { x: -3.5 * k.u, y: 0, z: -3 * k.u } }) }));
+        addChild(k.parts.head, createNode({ geometry: voxelGeometry(helmVox(), { unit: k.u / 2, palette: ARMOR_PALETTE, origin: { x: -3.5 * k.u, y: 0, z: -3 * k.u } }) }));
       },
       refine(k, part, v) {
         if (part !== "torso") return;
@@ -285,6 +306,18 @@
         });
         addChild(k.root, k.parts.dog);
         addChild(k.parts.torso, createNode({ position: { x: 0, y: 1.3 * k.u, z: 0 }, geometry: voxelGeometry(sashVox(), { unit: unit / 2, palette: SASH_PALETTE, origin: { x: -0.25 * unit, y: 0, z: 0 } }) }));
+        const q = k.u / 4, P = k.parts, mid = { x: -q / 2, y: 0, z: -q / 2 }, piece = (v, origin = mid) => createNode({ geometry: voxelGeometry(v, { unit: q, palette: ARMOR_PALETTE, origin }) });
+        const chest = piece(cuirassVox(!!k.traits.slim), { x: -q / 2, y: 0, z: 0 });
+        chest.position.y = 3.8 * k.u;
+        addChild(P.torso, chest);
+        for (const [s, arm, leg] of [[-1, P.armR, P.legR], [1, P.armL, P.legL]]) {
+          const bracer = piece(bracerVox()), shin = createNode();
+          bracer.forearm = 0.14;
+          addChild(arm, piece(pauldronVox(s)));
+          addChild(arm, bracer);
+          addChild(leg, shin);
+          addChild(shin, piece(greaveVox(s)));
+        }
       }
     }
   });
