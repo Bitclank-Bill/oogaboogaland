@@ -46589,6 +46589,79 @@ const waterUploadProbe = (BL, W) => {
   R.releaseUnused(new Set());const released=R.stats.records===0&&R.stats.waterTextures===0;R.dispose();
   return {rows,errors,draws,released,buffers:buffers.size,listeners:listeners.size};
 };
+// Regression: the renderer removes off-screen path lamps before the sea receives uLights.
+// Execute its real frustum/packing code and the shader's own gate, loop, tag and sample cap.
+// Every retained fixture is within 20 m of the water point; geometry/noise terms are fixed
+// here, while the browser checkpoint compiles the complete unchanged GLSL expressions.
+const waterNightlifePackingChecks = BL => {
+  const renderer=readFileSync(join(root,"src/js/gl-renderer.js"),"utf8");
+  const begin=renderer.indexOf("    const extractFrustum ="),end=renderer.indexOf("    // Camera, shadow and mirror passes",begin);
+  if(begin<0||end<0)throw Error("DSB nightlife frustum functions not found");
+  const packing=new Function(`${renderer.match(/const POINT_LIGHT_CAPACITY = [^;]+;/)[0]}
+    ${renderer.match(/const CULL_MARGIN = [^;]+;/)[0]} const FRUSTUM=new Float32Array(24);
+    ${renderer.slice(begin,end)} return {extractFrustum,lightsInView,viewLights,planes:FRUSTUM};`)();
+  const shader=BL.dsbWater.shader,marker="vec3 neonReflection=vec3(0.0);",from=shader.indexOf(marker),to=shader.indexOf("vec2 toward=",from);
+  if(from<0||to<0)throw Error("DSB nightlife shader selection not found");
+  const prefix=shader.slice(from+marker.length,to)
+    .replace(/\/\/[^\n]*/g,"")
+    .replace(/^\s*(?:vec2 waveWarp=|float waveGrain=|float crestGrain=|waveGrain=|crestGrain=)[^;]+;/gm,"")
+    .replace(/vec2 delta=p-source\.xz;/,"float sq=0.0;")
+    .replace(/float sq=dot\(delta,delta\);/,"")
+    .replace(/\b(?:int|float|vec4) (?=\w)/g,"let ");
+  const braces=(prefix.match(/\{/g)||[]).length-(prefix.match(/\}/g)||[]).length;
+  const choose=new Function("uLights","uLightCount",`const abs=Math.abs,selected=[];${prefix}
+    selected.push(color.r);${"}".repeat(braces)}return selected;`);
+  const m=BL.math.mat4,view=m.create(),proj=m.create(),vp=m.create();
+  m.lookAt(view,{x:0,y:0,z:10},{x:0,y:0,z:0},{x:0,y:1,z:0});m.perspective(proj,Math.PI/2,1,.1,100);m.multiply(vp,proj,view);packing.extractFrustum(vp);
+  const rows=[],tags=[1,2,3],cases=[...([0,1,3,4].map(paths=>({paths,entries:tags,expected:tags}))),
+    {paths:0,entries:[0,1,0,2,0,3],expected:tags},
+    {paths:0,entries:[0,1,0,2,0,3,0,4,0,5,0,6,0,7,0,8,0,9,0,10],expected:[1,2,3,4,5,6,7,8]},
+    {paths:0,entries:[0,0,0],expected:[]}];
+  for(const test of cases){
+    const source=new Float32Array(32*8);let count=0;
+    const put=(x,id,tag)=>{source.set([x,0,0,1,id,.2,.3,tag],count++*8);};
+    for(let i=0;i<4;i++)put(i<test.paths?-2:1000,0,0);
+    for(const id of test.entries)put(id/4,id,id?.25:0);
+    const seen=packing.lightsInView(source,count,packing.planes),uniforms=[];
+    for(let i=0;i<seen*8;i+=4){const a=packing.viewLights;uniforms.push({x:a[i],y:a[i+1],z:a[i+2],a:a[i+3],r:a[i],g:a[i+1],b:a[i+2]});}
+    const selected=choose(uniforms,seen);
+    rows.push({paths:test.paths,seen,selected,ok:seen===test.paths+test.entries.length&&JSON.stringify(selected)===JSON.stringify(test.expected)});
+  }
+  record("DSB nightlife: harbor reflection selection survives culled path lamps, interleaved warm lights and the eight-sample cap",rows.every(r=>r.ok),JSON.stringify(rows));
+};
+
+// Regression: walking refreshes the nearest-light order without a comparator sort or a new scratch buffer.
+const dsbNightlifeSelectionChecks = BL => {
+  const root=BL.scene.createNode(),renderer={kind:"webgl2",quality:"high"},camera={position:{x:0,z:0}};
+  const land={heightAt:()=>0,buildings:Array.from({length:24},(_,i)=>({name:"VACANT 1",x:i*10,z:-2.3,yaw:0,floor:0,w:5,d:2,h:5}))};
+  const decor=BL.dsbAtmosphere.create({root,land,renderer}),lights=new Float32Array(32*8);
+  const opts={lights,lampFactor:1,lightCount:4,sunAltitude:-12},rows=[];
+  let comparatorSorts=0,scratchAllocations=0;
+  decor.setCamera(camera);
+  const sample=(x,tier="high",sun=-12)=>{
+    camera.position.x=x;renderer.quality=tier;opts.lightCount=4;opts.sunAltitude=sun;lights.fill(.125,0,32);
+    const sort=Array.prototype.sort,scratch=BL.math.sortScratch;
+    try{
+      Array.prototype.sort=function(compare){if(compare)comparatorSorts++;return sort.call(this,compare);};
+      BL.math.sortScratch=n=>{scratchAllocations++;return scratch(n);};
+      decor.lights(opts);
+    }finally{Array.prototype.sort=sort;BL.math.sortScratch=scratch;}
+    const colored=[],warm=[];
+    for(let i=4;i<opts.lightCount;i++)(lights[i*8+7]===.25?colored:warm).push(lights[i*8]);
+    const row={x,tier,colored,warm,prefix:lights.slice(0,32).every(v=>v===.125),retained:opts.lights===lights};rows.push(row);return row;
+  };
+  try{
+    const origin=sample(0),walk=sample(60),tie=sample(55),small=sample(53.5),back=sample(50),retie=sample(55);
+    // At a tie the previous order wins; a sub-two-metre move retains the last selection.
+    const expected=[[0,10,20,30],[60,50,70,40],[60,50,70,40],[60,50,70,40],[50,60,40,70],[50,60,40,70]];
+    const ordered=[origin,walk,tie,small,back,retie].every((r,i)=>r.colored.slice(0,4).join()===expected[i].join()&&r.warm.slice(0,4).join()===expected[i].join());
+    // Enrichment can arrive after a refresh: its nearest new light joins the retained order once.
+    decor.dress({placements:[{region:"beach",kind:"pergolaroof",x:55,y:0,z:-1.45}]});
+    const dressed=sample(55),low=sample(55,"low"),day=sample(55,"low",25);
+    record("DSB nightlife: camera movement, cached small steps and late dressing preserve nearest lights and stable ties",ordered&&dressed.colored.slice(0,3).join()==="55,50,60"&&low.colored.join()==="55,50"&&day.colored.length===0&&rows.every(r=>r.prefix&&r.retained),JSON.stringify(rows));
+    record("DSB nightlife: repeated frame refreshes use no comparator sort or new sort workspace",comparatorSorts===0&&scratchAllocations===0,JSON.stringify({comparatorSorts,scratchAllocations}));
+  }finally{decor.dispose();}
+};
 const waterChecks = BL => {
   const W=waterWorld(BL),{land:L,water,olympus:O,crew,avatar:A,renderer,camera}=W,C=BL.dsbCoast;
   const I=BL.dsbWaterInteraction.create(W),input=I.steering(crew,()=>true),point=(ratio,x=20)=>{
@@ -52781,8 +52854,9 @@ const raceRigChecks = async () => {
     // which keep the Ooga and the enemies near it lit while the land darkens (was 00d52eb4); the loop ends at once
     // with uRelitCount 0, as it is in every other scene and moment, so ordinary output is unchanged.
     // The casino chandeliers add a round-beam path to the glass shader. Flat shafts keep the axial fade.
-    // DSB harbor water shades bounded, tagged nightlife glints; vertex/shadow paths are unchanged.
-    "2372864b34289a592c16069400b875f0288d1a18e753778c55a5a2cb87f5bf36",
+    // DSB harbor water finds up to eight tagged nightlife glints after frustum compaction;
+    // vertex/shadow paths are unchanged (was 2372864b with the fixed-prefix light assumption).
+    "7889a889aad94552a6f68b1ff4331e517f9081dc270f6a8c6e9475b502fa2ebe",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -57469,7 +57543,7 @@ const unitChecks = async () => {
   if(ARGS.includes("wallets-unit")){walletsChecks(BL);return;}
   if(ARGS.includes("rescue-unit")){rescueChecks(BL);return;}
   if(ARGS.includes("portal-unit")){portalChecks(BL,el);return;}
-  if(ARGS.includes("water-unit")){await shorelineHarnessChecks();waterChecks(BL);return;}
+  if(ARGS.includes("water-unit")){await shorelineHarnessChecks();waterNightlifePackingChecks(BL);dsbNightlifeSelectionChecks(BL);waterChecks(BL);return;}
   // Offline visual export through the actual Canvas renderer when this workspace cannot start Chrome.
   // Adapter is supplied by the review environment; it is never a production/package dependency.
   if(ARGS.includes("svrn-review")){
@@ -57512,6 +57586,8 @@ const unitChecks = async () => {
   }
   if(ARGS.includes("stackchain-unit")){stackchainChecks(BL);menuShellChecks(BL);return;}
   if(ARGS.includes("dsb-menus-unit")){stackchainChecks(BL);memeFactoryChecks(BL);menuShellChecks(BL);maxisChecks(BL);rulersChecks(BL);inkChecks(BL);bigBitcoinChecks(BL);return;}
+  waterNightlifePackingChecks(BL);
+  dsbNightlifeSelectionChecks(BL);
   await cabinetNetworkChecks(BL);
   await roomSocketChecks(BL);
   await chatNetChecks(BL);

@@ -43,15 +43,14 @@
     const GEOS={pink:M.box({color:"#ff4ba5",emissive:1}),cyan:M.box({color:"#31ddff",emissive:1}),violet:M.box({color:"#ad80fb",emissive:1})};
     const warm=[],accents=[],glows=[];
     let camera=null,dressed=false,sails=null,focusX=Infinity,focusZ=Infinity;
-    const near=(a,b)=>a.dist-b.dist;
     const band=(parent,tone,x,y,z,w,h,d)=>{
       const n=S.createNode({geometry:GEOS[tone],position:{x,y,z},scale:{x:w,y:h,z:d},sightHidden:true,glow:0,visible:false});
       S.addChild(parent,n);glows.push(n);return n;
     };
-    const accent=(x,y,z,tone,range,power,penalty=0)=>accents.push({x,y,z,tone:TONES[tone],range,power,penalty,dist:0});
+    const accent=(x,y,z,tone,range,power,penalty=0)=>accents.push({x,y,z,tone:TONES[tone],range,power,penalty});
     for(const b of land.buildings){
       const c=Math.cos(b.yaw),s=Math.sin(b.yaw),x=b.x+s*(b.d/2+1.3),y=b.floor+2.5,z=b.z+c*(b.d/2+1.3);
-      warm.push({x,y,z,dist:0});
+      warm.push({x,y,z});
       const venue=VENUES[b.name],tone=venue||ALLEYS[b.name];if(!tone)continue;
       const facade=S.createNode({position:{x:b.x,y:b.floor,z:b.z},rotation:{x:0,y:b.yaw,z:0},sightHidden:true});
       S.addChild(group,facade);
@@ -87,6 +86,16 @@
       sails=BL.dressing.fleet({sea:-.3,spots:[[150,1.1,3.2],[178,2.2,3.8],[136,3.5,3],[192,4.7,4],[160,5.6,3.4]],seed:11});
       for(const n of sails.nodes)S.addChild(group,n);
     }
+    // Retain the indices, keys and sort workspace for camera refreshes. Stable index sorting keeps the
+    // previous order on ties, as the former object sort did, without allocating in the frame path.
+    const orderFor=(items,previous)=>{
+      const ids=new Uint32Array(items.length);
+      let i=0;
+      if(previous){ids.set(previous.ids);i=previous.ids.length;}
+      for(;i<ids.length;i++)ids[i]=i;
+      return {ids,keys:new Float64Array(items.length),scratch:BL.math.sortScratch(items.length)};
+    };
+    const warmOrder=orderFor(warm);let accentOrder=orderFor(accents);
     // Dress the actual existing beach pergolas and harbor pier lanterns after the enrichment is built.
     // No new building, planting, collider, pier, or swimming access is introduced.
     const dress=enrichment=>{
@@ -128,6 +137,7 @@
           quay++;
         }
       }
+      accentOrder=orderFor(accents,accentOrder);
       focusX=Infinity;
     };
     const setCamera=value=>{camera=value;focusX=Infinity;};
@@ -135,9 +145,10 @@
       const p=camera?.position,x=p?.x??0,z=p?.z??0;
       if((x-focusX)*(x-focusX)+(z-focusZ)*(z-focusZ)<4)return;
       focusX=x;focusZ=z;
-      for(const a of accents)a.dist=(a.x-x)*(a.x-x)+(a.z-z)*(a.z-z)+a.penalty;
-      for(const a of warm)a.dist=(a.x-x)*(a.x-x)+(a.z-z)*(a.z-z);
-      accents.sort(near);warm.sort(near);
+      for(let i=0;i<accents.length;i++){const a=accents[i];accentOrder.keys[i]=(a.x-x)*(a.x-x)+(a.z-z)*(a.z-z)+a.penalty;}
+      for(let i=0;i<warm.length;i++){const a=warm[i];warmOrder.keys[i]=(a.x-x)*(a.x-x)+(a.z-z)*(a.z-z);}
+      BL.math.sortByKey(accentOrder.ids,0,accents.length,accentOrder.keys,1,0,accentOrder.scratch);
+      BL.math.sortByKey(warmOrder.ids,0,warm.length,warmOrder.keys,1,0,warmOrder.scratch);
     };
     // Preserve the renderer's 32/20/10 light budgets. Reserve a few nearby colored
     // sources and spend the rest on nearby warm doors, never hundreds of dynamic lights.
@@ -152,13 +163,13 @@
       const max=Math.min(BL.glRenderer.POINT_LIGHT_CAPACITY,tier==="low"?10:tier==="medium"?20:32);
       const colored=neon>.001?Math.min(accents.length,tier==="low"?2:tier==="medium"?5:8,Math.max(0,max-count)):0;
       for(let i=0;i<colored;i++){
-        const v=accents[i],p=count++*8,b=neon*v.power;
+        const v=accents[accentOrder.ids[i]],p=count++*8,b=neon*v.power;
         a[p]=v.x;a[p+1]=v.y;a[p+2]=v.z;a[p+3]=v.range;
         a[p+4]=b*v.tone[0];a[p+5]=b*v.tone[1];a[p+6]=b*v.tone[2];a[p+7]=.25; // marked for bounded sea glints
       }
-      for(const v of warm){
+      for(let i=0;i<warm.length;i++){
         if(count>=max)break;
-        const p=count++*8;
+        const v=warm[warmOrder.ids[i]],p=count++*8;
         a[p]=v.x;a[p+1]=v.y;a[p+2]=v.z;a[p+3]=9;
         a[p+4]=k*.95;a[p+5]=k*.62;a[p+6]=k*.3;a[p+7]=0;
       }

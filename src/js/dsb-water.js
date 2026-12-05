@@ -219,18 +219,23 @@ vec3 dsbWaterShade(out vec3 bright) {
   // Break the streaks across wave crests, not into evenly spaced bright bars.
   // No geometric mirror, new render target or light pass: 8 bounded samples.
   vec3 neonReflection=vec3(0.0);
-  // Four untagged DSB path lamps precede any contiguous nightlife samples.
-  if(uLightCount>4 && abs(uLights[9].a-.25)<.01){
+  // Frustum culling compacts the light array, so find nightlife samples by tag.
+  if(uLightCount>0){
     vec2 waveWarp=slope*2.8;
-    float waveGrain=vnoise(p*vec2(.85,2.4)+vec2(uWindTime*.17,-uWindTime*.29));
-    float crestGrain=vnoise(p*vec2(2.6,5.1)+vec2(-uWindTime*.34,uWindTime*.21));
-    for(int i=4;i<12;i++){
-      if(i>=uLightCount)break;
+    float waveGrain=0.0,crestGrain=0.0;
+    int samples=0;
+    for(int i=0;i<32;i++){
+      if(i>=uLightCount||samples>=8)break;
       vec4 source=uLights[i*2],color=uLights[i*2+1];
-      if(color.a<.20||color.a>.50)continue;
+      if(abs(color.a-.25)>=.01)continue;
       vec2 delta=p-source.xz;
       float sq=dot(delta,delta);
       if(sq>400.0)continue;
+      if(samples==0){
+        waveGrain=vnoise(p*vec2(.85,2.4)+vec2(uWindTime*.17,-uWindTime*.29));
+        crestGrain=vnoise(p*vec2(2.6,5.1)+vec2(-uWindTime*.34,uWindTime*.21));
+      }
+      samples++;
       vec2 toward=normalize(uEye.xz-source.xz+vec2(.001));
       float across=dot(delta,vec2(-toward.y,toward.x));
       float along=dot(delta,toward);
