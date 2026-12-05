@@ -23639,7 +23639,10 @@ const sharedPanelTravel = { name: "shared panel travel", why: "regression: Arcad
       await b.evaluate('__ooga.hud.selectTab("bananas")');
       const metrics = await b.evaluate(`(() => { const costs = []; for (let i = 0; i < 24; i++) { const t = performance.now(); __ooga.advance(1 / 60, 1 / 60); costs.push(performance.now() - t); } costs.sort((a,b)=>a-b); return { median: costs[12], p95: costs[22], dom: document.getElementsByTagName("*").length }; })()`);
       rounds.push({ subscriptions: state.subscriptions, listeners: await listeners(), metrics });
-      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner", rows.every(r => r.scene && r.painted && !r.hidden && r.open === String(!pass) && r.saved.tab === "bananas" && r.panels === 1 && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
+      // The Ember Den opens its own tab once its tables are drawn (poker-den.js, `sheet.offer`), which may come after the
+      // row is read; the next place puts the visitor's choice back.
+      const kept = r => r.open === String(!pass) && r.saved.tab === "bananas";
+      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner, the Ember Den opening its own tab", rows.every(r => r.scene && r.painted && !r.hidden && (kept(r) || r.scene === "poker" && r.open === "true" && r.tab === "poker") && r.panels === 1 && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
     }
     record("shared panel: repeated travel keeps net subscriptions, DOM and event listeners bounded", rounds[0].subscriptions === rounds[1].subscriptions && rounds[0].metrics.dom === rounds[1].metrics.dom && JSON.stringify(rounds[0].listeners) === JSON.stringify(rounds[1].listeners), JSON.stringify(rounds));
     await b.evaluate('__ooga.hud.selectTab("bananas"); __ooga.hud.foldPanels()');
@@ -23694,13 +23697,14 @@ const sharedPanelGameplay = { name: "shared panel gameplay", why: "regression: a
     ["drop", "__ooga.drop.start()", '__ooga.drop.finish("lost", 0)'],
     ["orbit", "__ooga.orbit.launch()", "__ooga.orbit.toBuild()"],
     ["mine", "__ooga.mine.start()", '__ooga.mine.sim.end("left"); __ooga.mine.finish()'],
-    // Table one quieted first (its computer opponents finish the hand they are in and it deals no more), so Quick seat
+    // The Ember Den's seated play keeps the sheet (in its default 3D view the seated HUD shares it; scene-poker.js
+    // `hidePanels` hides it only in 2D), so there "playing" is the sheet still up. Table one quieted first (its computer opponents finish the hand they are in and it deals no more), so Quick seat
     // always finds it between hands and seats the visitor into a hand.
     ["poker", '(() => { const P = BL.scenes.poker.debug.poker; P.session.autoDeal[0] = false; for (let g = 0; g < 300 && P.session.tables[0].playing; g++) __ooga.advance(0.4, 0.2); P.select(0); P.action("walk"); P.action("quick"); })()', null]
   ]) {
     await tourGo(b, id);
     const r = await b.evaluate(`(() => { const s = document.getElementById("sheet"); const idle = !s.hidden;
-      ${start}; const playing = document.body.classList.contains("arcade-game") ? !s.hidden : s.hidden; const tab = document.getElementById("sheet-bananas"); if (tab.getAttribute("aria-selected") !== "true") tab.click();
+      ${start}; const playing = document.body.classList.contains("arcade-game") || ${JSON.stringify(id)} === "poker" ? !s.hidden : s.hidden; const tab = document.getElementById("sheet-bananas"); if (tab.getAttribute("aria-selected") !== "true") tab.click();
       ${end || ""}; return { idle, playing, ended: ${end ? "!s.hidden" : "true"} }; })()`);
     await tourGo(b, "arcade");
     r.returned = await b.evaluate('!document.getElementById("sheet").hidden && document.getElementById("sheet").dataset.open === "true" && document.querySelector("#sheet [aria-selected=true]").dataset.tab === "bananas"');
@@ -30082,12 +30086,12 @@ const bifrostEntrance = { name: "bifrost entrance", why: "playthrough: an Ooga w
       const B = __ooga;
       for (let i = 0; i < 240 && (B.transitioning || B.scene !== "bifrost"); i++) B.advance(1 / 30, 1 / 30);
       const probe = window.__bifrostPreview; BL.scenes.bifrost.enter = probe.enter;
-      return { scene: B.scene, ooga: B.crew?.player?.traits.name || null, entered: probe.entered };
+      return { scene: B.scene, ooga: B.crew?.player?.traits.name || null, entered: probe.entered, travel: BL.bifrostModels.WINDOWS.filter(r => r.kind === "travel" && BL.scenes[r.scene]).length };
     })()`);
-    record("bifrost entrance: the portal takes the same Ooga into the chamber with its authored stand-ins and island view, without loading either destination on the critical path",
+    record("bifrost entrance: the portal takes the same Ooga into the chamber with its authored stand-ins and island view, without loading any destination on the critical path",
       arrived.scene === "bifrost" && arrived.ooga === "portlandhodl" && arrived.entered?.criticalLoads === 0
       && arrived.entered.enterLoads === 0 && !arrived.entered.pictured && arrived.entered.outside
-      && arrived.entered.windows.length === 2 && arrived.entered.windows.every(w => !w.owned && w.faces > 0), JSON.stringify(arrived));
+      && arrived.travel >= 2 && arrived.entered.windows.length === arrived.travel && arrived.entered.windows.every(w => !w.owned && w.faces > 0), JSON.stringify(arrived));
     const view = await b.evaluate(`(() => { const B = __ooga; B.advance(2, 1 / 60); const a = B.pilot.player, p = a.root.position, z = p.z; B.advance(0.3, 1 / 60); return { actual: B.pilot.viewState(), expected: window.__bifrostView, x: p.x, z: p.z, field: BL.bifrostModels.ENTRY.field, eyeZ: B.camera.position.z, stopped: Math.abs(p.z - z) }; })()`);
     await checkDoorCamera(b, "bifrost entrance");
     record("bifrost entrance: walking from the field restores pitch, zoom and mode, and a released key stays released", view.actual.view === view.expected.view && Math.abs(view.actual.pitch - view.expected.pitch) < 0.02 && Math.abs(view.actual.distance - view.expected.distance) < 0.03 && view.z < view.field - 3 && view.eyeZ < view.field - 0.5 && view.stopped < 0.03, JSON.stringify(view));
@@ -30099,9 +30103,9 @@ const bifrostEntrance = { name: "bifrost entrance", why: "playthrough: an Ooga w
         calls: { dsb: calls.filter(group => group === "dsb").length, poker: calls.filter(group => group === "poker").length },
         windows: D.scene.windows.filter(w => w.kind === "travel").map(w => ({ scene: w.row.scene, owned: !!w.picture.owned })) };
     })()`);
-    record("bifrost entrance: the chamber eventually hangs both destinations' photographs while preserving the same Ooga and the view back out",
+    record("bifrost entrance: the chamber eventually hangs every travel window's picture while preserving the same Ooga and the view back out",
       pictured && previews.scene === "bifrost" && previews.ooga === "portlandhodl" && previews.pictured && previews.outside
-      && previews.calls.dsb > 0 && previews.calls.poker > 0 && previews.windows.length === 2
+      && previews.calls.dsb > 0 && previews.calls.poker > 0 && previews.windows.length === arrived.travel
       && previews.windows.every(w => w.owned), JSON.stringify(previews));
   } finally {
     await b.evaluate(`(() => { const probe = window.__bifrostPreview; if (probe) { BL.scenes.bifrost.enter = probe.enter; BL.deferred.load = probe.load; delete window.__bifrostPreview; } })()`);
@@ -32046,8 +32050,9 @@ const hostedChatCopy = (phone) => ({ name: phone ? "hosted chat copy phone" : "h
   await click('.hc-start button[type="submit"]');
   const ready = await until((s) => !!s.go && !s.go.disabled);
   const fits = await b.evaluate(`(() => { const g = document.querySelector(".hc-go"); g.scrollIntoView({ block: "nearest" }); const r = g.getBoundingClientRect(), stage = g.closest(".iv-stage").getBoundingClientRect();
-    // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, Join voice, End chat) on one row, its links over them.
-    const tops = [...document.querySelectorAll("#cloud-panel .cloud-foot .foot-button")].filter((e) => !e.hidden && e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().top));
+    // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, the microphone
+    // picker, Join voice, End chat) on one row by their middles (the picker is a touch target taller), its links over them.
+    const tops = [...document.querySelectorAll("#cloud-panel .cloud-foot .foot-button")].filter((e) => !e.hidden && e.offsetParent).map((e) => { const q = e.getBoundingClientRect(); return Math.round(q.top + q.height / 2); });
     return r.width > 0 && r.left >= stage.left - 1 && r.right <= stage.right + 1 && r.bottom <= stage.bottom + 1 && r.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
       && (innerWidth >= 480 || tops.length >= 2 && new Set(tops).size === 1); })()`);
   await b.sleep(200);
@@ -41733,8 +41738,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && spoken.said.join("|") === "Joins will be read aloud|Eve is online|Fay and Gus are online|Hal is online|Ivy is online|Joins will be read aloud|Lou is online"
       && spoken.muted.toast === "Dee, Eve, Fay and 3 others are online" && out.players === "" && out.chat === "" && out.stoppedWithoutNewBadge, JSON.stringify({ box, spoken, out }));
   const { pinned, out: bellsOut, back: bellsBack, again } = out.bells;
-  record("join alerts: signing out hides and closes every panel's bell, even one tapped open, and signing back in returns all five closed and centred",
-    pinned.expanded === 1 && pinned.shown === 5 && bellsOut.shown === 0 && bellsOut.expanded === 0 && out.bells.me && bellsCentred(bellsBack) && again.shown === 0, JSON.stringify(out.bells));
+  record("join alerts: signing out hides and closes every panel's bell, even one tapped open, and signing back in returns all six closed and centred",
+    pinned.expanded === 1 && pinned.shown === 6 && bellsOut.shown === 0 && bellsOut.expanded === 0 && out.bells.me && bellsCentred(bellsBack) && again.shown === 0, JSON.stringify(out.bells));
   await b.open(hubPage(src, "pos=0")); await untilReady(b);
   record("join alerts: the enabled reading choice survives reload", await b.evaluate('BL.players.stats.speakOn&&document.getElementById("players-speak-input").checked'));
 
