@@ -53,7 +53,7 @@
     return cards;
   };
   // Showing an ace or a ten, the dealer looks at the hole card before anyone plays, for PEEK_S.
-  const PEEK_S = 1.5, peeks = up => value(up) >= 10;
+  const PEEK_S = 2.4, peeks = up => value(up) >= 10;
   const hand = bet => ({ cards: [], bet, done: false, outcome: "", paid: 0 });
   const create = () => {
     let s = { seats: Array(SEATS).fill(null), dealer: [], deck: [], phase: "bets", round: 0, version: 0, turn: -1, part: 0, due: 0, called: false, rules: { ...DEFAULTS }, shoes: 0, cut: CUT, ready: 0 };

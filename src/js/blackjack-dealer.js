@@ -9,17 +9,20 @@
   const SHOE_AT = { x: .71, y: .792, z: -.4, yaw: -1.05, size: .8 }, THIN = .0007, BLOCK = .36, FRONT = .14;
   const MOUTH = { x: SHOE_AT.x + Math.sin(SHOE_AT.yaw) * .3 * SHOE_AT.size, y: SHOE_AT.y + .05, z: SHOE_AT.z + Math.cos(SHOE_AT.yaw) * .3 * SHOE_AT.size };
   const TRAY = { x: -.46, y: .802, z: -.47 };
-  // The peek: a little box with an angled mirror in it, let into the felt behind the dealer's cards. The hole card's corner
-  // goes in under its hood, the card moved by IN and turned by `yaw`. The shuffle is played AHEAD of it and the tray.
-  const PEEK = { x: .2, y: .792, z: -.625 }, IN = { x: .1, z: -.09, yaw: .14 }, AHEAD = .36;
+  // The peek: a copper plate let into the felt at the dealer's edge, a raised guide across one end of it and a mirror in a
+  // little window beside that. The dealer's two cards go in under the guide together, lying sideways, from PAIR to PAIR.x +
+  // IN. The shuffle is played AHEAD of it and the tray.
+  const PEEK = { x: .25, y: .79, z: -.625 }, PAIR = { x: -.11, z: -.555 }, IN = .1, AHEAD = .36;
   const peekMesh = M.cached(() => {
-    const DARK = "#1d2429", BRASS = "#b49252", parts = [M.box({ w: .25, h: .02, d: .12, color: DARK, offset: { x: 0, y: .075, z: 0 } }),
-      M.box({ w: .25, h: .08, d: .016, color: DARK, offset: { x: 0, y: .04, z: -.054 } }),
-      M.box({ w: .256, h: .012, d: .014, color: BRASS, offset: { x: 0, y: .07, z: .062 } }),
-      M.moved(M.turnedX(M.box({ w: .19, h: .006, d: .075, color: "#cfeaf2", emissive: .35 }), .35), 0, .095, 0)];
-    for (const x of [-.117, .117]) parts.push(M.box({ w: .016, h: .08, d: .12, color: DARK, offset: { x, y: .04, z: 0 } }));
+    const COPPER = "#c9986b", DARK = "#171b1e", at = (x, y, z) => ({ x, y, z });
+    const parts = [M.box({ w: .28, h: .01, d: .13, color: COPPER, offset: at(0, .005, 0) }), M.box({ w: .07, h: .012, d: .14, color: "#dcae80", offset: at(-.1, .042, 0) }),
+      M.box({ w: .066, h: .014, d: .078, color: DARK, offset: at(-.015, .014, 0) }), M.box({ w: .046, h: .004, d: .05, color: "#dcebf0", emissive: .3, offset: at(-.015, .022, 0) }),
+      M.moved(M.lathe({ segments: 8, color: "#f2cf62", profile: [[0, 0], [.017, 0], [.017, .008], [0, .01]] }), .07, .01, 0)];
+    for (const z of [-.066, .066]) parts.push(M.box({ w: .07, h: .042, d: .008, color: COPPER, offset: at(-.1, .021, z) }));
     return M.merge(...parts);
   });
+  // How far `k` is from `from` to `to`, eased.
+  const eased = (k, from, to) => { const v = Math.max(0, Math.min(1, (k-from) / (to-from))); return v*v*(3-2*v); };
   const shoeMesh = M.cached(() => {
     const W = PM.CARD_L + .07, DARK = "#1d2429", BRASS = "#b49252";
     const parts = [M.box({ w: W, h: .02, d: .62, color: DARK, offset: { x: 0, y: .01, z: 0 } }),
@@ -148,7 +151,7 @@
         const yaw = id ? seat.yaw + Math.PI : 0, spacing = split ? .065 : .088;
         const dx = Math.min(k, 10) * spacing - .09 + (split ? ((id - 1) % 2 - .5) * .56 : 0);
         const x = (id ? seat.cardX : 0) + Math.cos(yaw) * dx;
-        const z = (id ? seat.cardZ : -.38) - Math.sin(yaw) * dx, y = .808 + k * .008;
+        const z = (id ? seat.cardZ : -.38) - Math.sin(yaw) * dx, y = id ? .808 + k * .008 : .812 + (k === 1 && value === null ? -.006 : k * .008);
         let n = lane[k], fresh = !n;
         if (fresh) lane[k] = n = acquire();
         const moved = !fresh && (n.tx !== x || n.tz !== z || n.ty !== y);
@@ -176,8 +179,9 @@
           place(0, k, k === 1 ? null : s.dealer[k], false);
         }
         if (R.peeks(s.dealer[0])) {
-          const n = lanes[0][1], start = Math.max(end, time);
-          schedule("peek", n, n.tx, n.ty, n.tz, 0, null, start, R.PEEK_S); next = end;
+          const start = Math.max(end, time);
+          for (const n of lanes[0]) schedule("peek", n, n.tx, n.ty, n.tz, 0, n.face, start, R.PEEK_S);
+          next = end;
         }
       }
       s.seats.forEach((p, j) => {
@@ -278,11 +282,12 @@
         const angle = sweep && e.startFace != null ? Math.PI*roll : (pitch || flip) && e.face !== null ? Math.PI*(1-roll) : 0;
         const face = sweep ? e.startFace : e.face;
         if (e.kind === "peek") {
-          // Slid in flat under the right hand, read in the mirror, and slid back.
-          const k = Math.min(1, u / .28, (1-u) / .28);
-          peeking = k*k*(3-2*k);
-          n.position.x = e.x + IN.x*peeking; n.position.y = e.y; n.position.z = e.z + IN.z*peeking; n.rotation.y = IN.yaw*peeking;
-          wanted[3] = n.position.x - .1; wanted[4] = .88; wanted[5] = n.position.z + .1;
+          // The two cards squared up, the one showing on top, turned sideways and slid in to the mirror, then laid out again.
+          const k = Math.max(0, Math.min(1, u / .45, (1-u) / .32));
+          const square = eased(k, 0, .35), turned = eased(k, .25, .75); peeking = eased(k, .75, 1);
+          const x = e.x + (PAIR.x-e.x)*square;
+          n.position.x = x + IN*peeking; n.position.y = e.y; n.position.z = e.z + (PAIR.z-e.z)*turned; n.rotation.y = Math.PI/2*turned;
+          wanted[3] = n.position.x - .16; wanted[4] = .88; wanted[5] = n.position.z + .06;
         }
         n.geometry = angle < Math.PI/2 && face != null ? PM.card(face) : back;
         n.rotation.z = angle >= Math.PI/2 ? angle-Math.PI : angle;

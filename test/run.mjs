@@ -44315,9 +44315,9 @@ const pokerFloorChecks = (BL) => {
       tick(.72);
       const firstPass = dealer.shown(1).length === 1 && !dealer.shown(0).length;
       const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
-      tick(1.7);
+      tick(2.2);
       const peeked = dealer.busy && head.rotation.x > neutral + .3 && dealer.shown(0)[1] === null;
-      tick(1.2);
+      tick(1.7);
       const dealt = peeked && !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(9).join() === "7,8" &&
         dealer.shown(0)[0] === 10 && dealer.shown(0)[1] === null;
       dealer.sync({...round,phase:"dealer",turn:-1,dealer:[10,4]},false);
