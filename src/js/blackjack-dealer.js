@@ -32,10 +32,11 @@
       M.box({ w: .018, h: .13, d: .16, color: DARK, offset: { x, y: .075, z: .23 } }), M.box({ w: .024, h: .014, d: .46, color: BRASS, offset: { x, y: .265, z: -.08 } }));
     return M.merge(...parts);
   });
+  // (as tall as all six decks, which it holds as the shuffle begins)
   const trayMesh = M.cached(() => {
-    const W = PM.CARD_W + .05, L = PM.CARD_L + .05, parts = [M.box({ w: W, h: .012, d: L, color: "#1d2429", offset: { x: 0, y: 0, z: 0 } })];
-    for (const x of [-W / 2, W / 2]) parts.push(M.box({ w: .014, h: .1, d: .12, color: "#1d2429", offset: { x, y: .05, z: -L / 2 + .06 } }));
-    parts.push(M.box({ w: W, h: .1, d: .014, color: "#1d2429", offset: { x: 0, y: .05, z: -L / 2 } }));
+    const H = R.SHOE * THIN + .01, W = PM.CARD_W + .05, L = PM.CARD_L + .05, parts = [M.box({ w: W, h: .012, d: L, color: "#1d2429", offset: { x: 0, y: 0, z: 0 } })];
+    for (const x of [-W / 2, W / 2]) parts.push(M.box({ w: .014, h: H, d: .12, color: "#1d2429", offset: { x, y: H / 2, z: -L / 2 + .06 } }));
+    parts.push(M.box({ w: W, h: H, d: .014, color: "#1d2429", offset: { x: 0, y: H / 2, z: -L / 2 } }));
     return M.merge(...parts);
   });
   const blockMesh = M.cached(() => M.merge(M.box({ w: PM.CARD_L, h: PM.CARD_W * .86, d: 1, color: "#efe9da", offset: { x: 0, y: PM.CARD_W * .43, z: -.5 } })));
