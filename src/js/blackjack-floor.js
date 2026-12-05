@@ -5,14 +5,22 @@
   // Nearly a half-circle, so the end seats have about the room for their cards the middle ones do; any deeper and the end
   // chairs back into the lounge sofas between the tables.
   const A = 3.05, B = 2.75, BACK = -.70, DEALER = -1.38, FELT_Y = .79;
+  // The table's edge at `t`, and its normal there, out from the felt.
+  const edge = t => [A * Math.sin(t), BACK + B * Math.cos(t)];
+  const normal = t => { const x = Math.sin(t) / A, z = Math.cos(t) / B, l = Math.hypot(x, z); return [x / l, z / l]; };
+  // The seats an equal way apart along the edge, each square to it: everything at a seat is placed by `at(u, v)`, u along the
+  // edge to the player's right and v in from it, so every seat sits as far from its edge and keeps its things as the next.
+  const ends = 3 * Math.PI / 7, steps = 600, run = [0];
+  for (let k = 1; k <= steps; k++) { const p = edge(-ends + 2 * ends * (k - 1) / steps), q = edge(-ends + 2 * ends * k / steps); run.push(run[k - 1] + Math.hypot(q[0] - p[0], q[1] - p[1])); }
+  const along = f => { const want = f * run[steps]; let k = 1; while (k < steps && run[k] < want) k++; return -ends + 2 * ends * (k - 1 + (want - run[k - 1]) / (run[k] - run[k - 1])) / steps; };
   const seats = Array.from({ length: R.SEATS }, (_, i) => {
-    const a = (i - 3) * Math.PI / 7, sx = Math.sin(a), sz = Math.cos(a);
-    return { x: sx * (A + .53), z: BACK + sz * (B + .53), yaw: Math.atan2(-sx, -sz),
-      nx: sx, nz: sz, betX: sx * (A - .41), betZ: BACK + sz * (B - .38),
-      cardX: sx * (A - .96), cardZ: BACK + sz * (B - .89),
-      // The side bets' spots either side of the bet, and the insurance line nearer the dealer.
-      sideX: [sx * (A - .41) - sz * .31, sx * (A - .41) + sz * .31], sideZ: [BACK + sz * (B - .38) + sx * .31, BACK + sz * (B - .38) - sx * .31],
-      insX: sx * (A - 1.34), insZ: BACK + sz * (B - 1.3) };
+    const t = along(i / (R.SEATS - 1)), [ex, ez] = edge(t), [nx, nz] = normal(t);
+    const at = (u, v) => [ex + nz * u - nx * v, ez - nx * u - nz * v];
+    const [x, z] = at(0, -.53), [betX, betZ] = at(0, .41), [cardX, cardZ] = at(0, .94), [insX, insZ] = at(0, 1.32);
+    // The side bets' rings either side of the bet toward the dealer, Perfect Pairs on the left; the insurance line beyond the cards.
+    const sides = [at(-.25, .64), at(.25, .64)];
+    return { x, z, yaw: Math.atan2(-nx, -nz), nx, nz, betX, betZ, cardX, cardZ, insX, insZ, at,
+      sideX: sides.map(p => p[0]), sideZ: sides.map(p => p[1]) };
   });
   const layout = () => Array.from({ length: R.TABLES }, (_, i) => ({
     x: BL.pokerGlazing.WEST_X + 9.6, z: ((R.TABLES - 1) / 2 - i) * 9
@@ -198,18 +206,23 @@
       };
       // Two columns abreast in the gap to the next chair, at the player's right hand, the high colours toward the dealer. The
       // last chair has no gap there: its chips stand past its cards.
+      // A seat's own chips at the edge by the player's right hand, the fewest chips that make them, in one to three stacks with the
+      // high colours below. The last seat's right hand is at the table's end, so it keeps them at its left.
       const stackAt = (j, amount) => {
         if (held[j] === amount) return;
         held[j] = amount;
-        const last = j === R.SEATS - 1, a = (j - 3 + (last ? 0 : .5)) * Math.PI / 7, sx = Math.sin(a), sz = Math.cos(a);
-        const x = sx * (A - (last ? 1.42 : .7)), z = BACK + sz * (B - (last ? 1.3 : .62)), pile = stacks[j], pitch = 2 * PM.CHIP_R + .006;
-        let used = 0;
-        chips.compose(0, amount, amount > R.SEATS * R.BUY, composition);
-        for (let d = composition.length - 1; d >= 0; d--) for (let left = composition[d]; left > 0; left -= chips.TALL) {
-          const n = pile[used] || (pile[used] = node(root, null)), across = ((used & 1) - .5) * pitch, out = ((used >> 1) - 1) * pitch;
-          n.denom = d; n.chips = Math.min(left, chips.TALL); n.geometry = column(colours, d, n.chips); n.visible = true;
-          n.position.x = x + sz * across + sx * out; n.position.y = .798; n.position.z = z - sx * across + sz * out;
-          used++;
+        const pile = stacks[j], side = j === R.SEATS - 1 ? -1 : 1, pitch = 2 * PM.CHIP_R + .012;
+        composition.fill(0);
+        for (let d = chips.DENOMS.length - 2, left = amount; d >= 0; d--) { composition[d] = Math.floor(left / chips.DENOMS[d]); left -= composition[d] * chips.DENOMS[d]; }
+        let total = 0; for (let d = 0; d < composition.length; d++) total += composition[d];
+        const count = Math.min(3, Math.max(1, Math.ceil(total / 12))), each = Math.ceil(total / count);
+        let used = 0, stack = 0, level = 0;
+        for (let d = composition.length - 1; d >= 0; d--) for (let left = composition[d]; left > 0;) {
+          const n = Math.min(left, each - level), [x, z] = seats[j].at(side * (.4 + stack * pitch), .27), c = pile[used] || (pile[used] = node(root, null));
+          c.denom = d; c.chips = n; c.geometry = column(colours, d, n); c.visible = true;
+          c.position.x = x; c.position.y = .798 + level * chips.STEP; c.position.z = z;
+          used++; left -= n; level += n;
+          if (level >= each) { stack++; level = 0; }
         }
         for (let k = used; k < pile.length; k++) pile[k].visible = false;
       };
