@@ -4562,7 +4562,8 @@ const reachOf = (text, changed) => {
     const literal = [...source.matchAll(/(?:^|[^.\w$])scene\(\s*"([\w-]+)"|scene:\s*"([\w-]+)"|ARGS\.includes\("([\w-]+)"\)/g)].map((m) => m[1] || m[2] || m[3]);
     const computed = /(?:^|[^.\w$])scene\(\s*[A-Za-z_$]|scene:\s*[A-Za-z_$][\w$]*\s*[,}]/.test(source) && /tasks\.push|(?:^|[^.\w$])scene\(/.test(source);
     const named = computed ? SCENES.filter((id) => source.includes(`"${id}"`)) : [];
-    ids.push(computed && !named.length ? ["full"] : [...new Set([...literal, ...named])].filter((id) => SCENES.includes(id) || STANDALONE.includes(id)));
+    // A statement that runs the global tier (`unitChecks`, the `UNIT_PART` list) stops the walk there: that tier runs anyway.
+    ids.push(computed && !named.length ? ["full"] : /\bunitChecks\(|\bUNIT_PART\b/.test(source) ? ["unit"] : [...new Set([...literal, ...named])].filter((id) => SCENES.includes(id) || STANDALONE.includes(id)));
   }
   const users = starts.map(() => []);
   names.forEach((words, k) => { for (const w of words) { const d = declared.get(w); if (d !== undefined && d !== k) users[d].push(k); } });
@@ -4571,6 +4572,7 @@ const reachOf = (text, changed) => {
   // A reached statement that declares nothing and registers nothing is the run itself (`await runTasks();`, the ledger),
   // so a change that reaches it (LANES, the body of runTasks) can reach every scene.
   while (queue.length) { const k = queue.pop(); if (!owns.has(k) && !ids[k].length) return ["full"]; ids[k].forEach((id) => out.add(id)); for (const u of users[k]) if (!seen.has(u)) { seen.add(u); queue.push(u); } }
+  out.delete("unit");
   return [...out];
 };
 const changedArgs = (args) => {
