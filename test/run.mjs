@@ -33057,13 +33057,19 @@ const partyRadioChecks = async () => {
     warmed.one && warmed.silent && warmed.hidden && warmed.taken && warmed.in && warmed.in[0] === "ramp" && Math.abs(warmed.in[2] - (audio.currentTime + 1)) < 1e-9 && warmed.cooled, JSON.stringify(warmed));
 };
 
-// Rule: every show of the Genesis Museum plays to its end by its own clock alone: the
+// Rule: every exhibit of the Genesis Museum has its show, and every show plays to its end by its own clock alone: the
 // real engine and scripts on the real scene, models and hash modules, with no page (so no strip, no voice and no
 // hologram glass), stepped a quarter second at a time.
 const genesisShowChecks = async () => {
   const context = { window: { BL: {} }, TextEncoder, AbortController, location: { pathname: "/", protocol: "https:" } };
-  for (const file of ["math.js", "scene.js", "models.js", "lifehash.js", "timechain-genesis-shows.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context, { filename: file });
-  const BL = context.window.BL, G = BL.timechainGenesisShows;
+  for (const file of ["math.js", "scene.js", "models.js", "lifehash.js", "timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context, { filename: file });
+  const BL = context.window.BL, G = BL.timechainGenesisShows, room = await readFile(join(root, "src/js/timechain-room-genesis.js"), "utf8");
+  // The museum's entries, by the keys of its `EXHIBITS` table as written.
+  const keys = [...room.slice(room.indexOf("const EXHIBITS = ["), room.indexOf("EXHIBITS.forEach")).matchAll(/\{ key: "([a-z0-9]+)"/g)].map((m) => m[1]);
+  const without = keys.filter((key) => !G.has(key)), extra = Object.keys(G.SHOWS).filter((key) => !keys.includes(key)), unordered = [];
+  for (const [key, script] of Object.entries(G.SHOWS)) if (!script.title || !script.captions.length || script.captions.some(([at, text], i) => !text || at >= script.length - 2.5 || i && at <= script.captions[i - 1][0])) unordered.push(key);
+  record("genesis shows: every entry of the museum has a show and every show an entry, each with its name and its captions in order, the last before the show's end",
+    keys.length >= 32 && new Set(keys).size === keys.length && !without.length && !extra.length && !unordered.length, JSON.stringify({ entries: keys.length, without, extra, unordered }));
   const wrong = [], look = (L) => JSON.stringify([Array.from(L.lights), Array.from(L.sky), Array.from(L.ground), L.ambientFloor, L.directStrength, L.bloomStrength]);
   for (const [key, script] of Object.entries(G.SHOWS)) {
     const stage = BL.scene.createNode(), L = { lights: Float32Array.from({ length: 16 }, (_, i) => 0.2 + i / 20), lightCount: 2, sky: new Float32Array([0.2, 0.3, 0.4]), ground: new Float32Array([0.1, 0.12, 0.14]), ambientFloor: 0.3, directStrength: 1, bloomStrength: 0.4 };
@@ -33078,7 +33084,7 @@ const genesisShowChecks = async () => {
     if (!ok) wrong.push({ key, error, done, seconds: steps * 0.25, length: script.length, dimmed, parts, words, left: stage.children.length, lights: look(L) === before });
   }
   record("genesis shows: every show builds its parts and its words, plays to its own end once, dims the lights while it plays and gives them back exactly, and leaves nothing on the stage",
-    Object.keys(G.SHOWS).length >= 1 && !wrong.length, JSON.stringify(wrong.slice(0, 4)));
+    Object.keys(G.SHOWS).length >= 32 && !wrong.length, JSON.stringify(wrong.slice(0, 4)));
 };
 
 // Rule: a room id is validated at every boundary, and the three sizes are one design whose doorway, arrival, button and
@@ -34219,6 +34225,61 @@ const timechainMarkLink = { name: "timechain mark link", why: "rule: a press on 
   record("timechain mark link: a press on the ₿ over the crown opens mempool.space in a new tab with noopener and noreferrer, and its tip offers it",
     r.opened.length === 1 && r.opened[0][0] === "https://mempool.space" && r.opened[0][1] === "_blank" && /noopener/.test(r.opened[0][2]) && /noreferrer/.test(r.opened[0][2]) && /mempool\.space/.test(at.tip), JSON.stringify({ at, ...r }));
 } };
+// A show from its sign to its end (timechain-genesis-shows.js, timechain-room-genesis.js), by the page's own presses
+// and keys: `__shows` stands the visitor at a plinth, reads what a show must give back (the lights, every plinth's
+// pieces, the strip) and finds a PLAY sign on screen.
+const showsKit = `window.__shows = (() => { const B = window.__ooga, G = BL.timechainGenesis, S = BL.timechainGenesisShows, N = () => B.timechain.built.nodes, L = () => BL.scenes.timechain.renderOpts;
+  const stand = (id, back = 2.5, pitch = -0.38) => { const i = G.PLINTHS.findIndex((p) => p.id === id), s = G.spotOf(i), len = Math.hypot(s.x, s.z); B.pilot.navigate({ position: { x: s.x - s.x / len * back, y: 0, z: s.z - s.z / len * back }, yaw: Math.atan2(-s.x, -s.z), pitch, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); return i; };
+  const middle = () => { B.pilot.navigate({ position: { x: 0, y: 0, z: 3.5 }, yaw: Math.PI, pitch: -0.3, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); };
+  const lights = () => JSON.stringify([Array.from(L().lights.slice(0, L().lightCount * 8)), Array.from(L().sky), Array.from(L().ground), L().ambientFloor, L().directStrength, L().bloomStrength]);
+  const strip = () => document.getElementById("genesis-show").hidden;
+  const state = () => ({ lights: lights(), plinths: B.genesis.plinthState(), strip: strip(), showing: G.showing() ? G.showing().key : "", direct: L().directStrength });
+  const sign = (name) => { const n = N()[name], m = n.world, p = B.renderer.project(m[12], m[13], m[14]); return { shown: n.visible && n.scale.x > 0.9, x: p ? p.x : -1, y: p ? p.y : -1 }; };
+  const tip = () => { const t = document.getElementById("tooltip"); return t && !t.hidden && getComputedStyle(t).display !== "none" && getComputedStyle(t).visibility !== "hidden" && +getComputedStyle(t).opacity > 0 ? document.getElementById("tooltip-text").textContent : ""; };
+  return { B, G, S, N, stand, middle, state, sign, strip, tip, play: (seconds, dt = 0.1) => B.advance(seconds, dt) }; })()`;
+const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY sign starts that plinth's show, which plays to its end, and however it ends (its end, Esc, walking away, leaving the room) the lights, the plinths and the strip are as they were", run: async (b) => {
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  // At a plinth: its PLAY sign on the wall behind it. A press on the sign starts that plinth's show.
+  const at = await b.evaluate(`(() => { const K = __shows; K.stand("hashcash"); return { before: K.state(), sign: K.sign("showPlay"), entry: K.G.play.ex && K.G.play.ex.key, mid: K.sign("showPlayPaper").shown || K.sign("showPlaySatoshi").shown, size: [innerWidth, innerHeight] }; })()`);
+  await b.click(at.sign.x, at.sign.y);
+  const started = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const s = K.G.showing(); return { key: s ? s.key : "", state: K.state(), sign: K.sign("showPlay").shown, kicker: document.getElementById("genesis-show-kicker").textContent, caption: document.getElementById("genesis-show-caption").textContent, first: K.S.SHOWS.hashcash.captions[0][1], title: K.S.SHOWS.hashcash.title, parts: s ? s.stats.nodes : 0, words: s ? s.stats.labels : 0 }; })()`);
+  record("timechain shows: standing at a plinth its PLAY sign shows on the wall behind it, and a press on the sign starts that plinth's show: the sign gone, the strip up with the show's name and first caption, the lights down and the plinth's own piece put away",
+    at.before.showing === "" && at.before.strip && at.sign.shown && at.entry === "hashcash" && !at.mid && started.key === "hashcash" && !started.sign && !started.state.strip && started.kicker.startsWith(started.title) && started.caption === started.first && started.parts > 3 && started.words > 0 && started.state.direct < at.before.direct * 0.5 && started.state.plinths !== at.before.plinths && / shutter1$/.test(started.state.plinths) && / shutter0$/.test(at.before.plinths),
+    JSON.stringify({ at: { ...at, before: { ...at.before, lights: 0, plinths: at.before.plinths.slice(-40) } }, started: { ...started, state: { ...started.state, lights: 0, plinths: started.state.plinths.slice(-40) } } }));
+  // While it plays: a press on a plinth opens nothing and no tip follows the pointer; then it plays to its end.
+  const plinth = await b.evaluate(`(() => { const K = __shows, i = K.G.PLINTHS.findIndex((p) => p.id === "hashcash"), n = K.N()["galleryBand" + i] || K.N()["galleryPiece" + i], s = K.G.spotOf(i), p = K.B.renderer.project(s.x, 1.3, s.z); return { x: p.x, y: p.y }; })()`);
+  await b.click(plinth.x, plinth.y);
+  const during = await b.evaluate(`(() => { const K = __shows; K.play(0.3); return { viewer: !!document.querySelector("dialog[open]") || BL.modelViewer.open === true, tip: K.tip(), key: K.G.showing() ? K.G.showing().key : "" }; })()`);
+  const ended = await b.evaluate(`(() => { const K = __shows, length = K.S.SHOWS.hashcash.length; K.play(length - K.G.showing().t - 3.5, 0.5); const late = { key: K.G.showing() ? K.G.showing().key : "", t: K.G.showing() ? K.G.showing().t : -1 }; K.play(6, 0.25); K.B.advance(1, 1 / 30); return { late, length, after: K.state(), sign: K.sign("showPlay").shown }; })()`);
+  record("timechain shows: while a show plays a press on a plinth opens nothing and the pointer raises no tip; the show plays to its own end, and then the lights are exactly as they were, every plinth shows what it showed, the strip is gone and the PLAY sign is back",
+    !during.viewer && during.tip === "" && during.key === "hashcash" && ended.late.key === "hashcash" && ended.late.t > ended.length - 5 && ended.after.showing === "" && ended.after.strip && ended.after.lights === at.before.lights && ended.after.plinths === at.before.plinths && ended.sign,
+    JSON.stringify({ during, late: ended.late, length: ended.length, same: [ended.after.lights === at.before.lights, ended.after.plinths === at.before.plinths], after: { ...ended.after, lights: 0, plinths: ended.after.plinths.slice(-40) }, sign: ended.sign }));
+  // Esc stops it, and stays in the room; walking more than six metres off stops it too.
+  await b.click(at.sign.x, at.sign.y);
+  const again = await b.evaluate(`(() => { const K = __shows; K.play(1.6); return { key: K.G.showing() ? K.G.showing().key : "" }; })()`);
+  await b.key("Escape");
+  const esc = await b.evaluate(`(() => { const K = __shows; K.play(2); K.B.advance(1, 1 / 30); return { state: K.state(), scene: K.B.scene, room: K.B.timechain.room.id, leaving: !!document.querySelector("dialog[open]") }; })()`);
+  await b.click(at.sign.x, at.sign.y);
+  const walk = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const key = K.G.showing() ? K.G.showing().key : ""; K.stand("hashcash", 7.5); const near = K.G.showing() ? K.G.showing().key : ""; K.stand("hashcash", 9.2); K.play(2); const far = K.state(); K.stand("hashcash"); return { key, near, far: far.showing, strip: far.strip, back: K.state() }; })()`);
+  record("timechain shows: Esc stops a show and leaves the visitor in the room; walking more than six metres from where it was started stops it too, five does not; either way the lights and the plinths are given back",
+    again.key === "hashcash" && esc.state.showing === "" && esc.state.strip && esc.scene === "timechain" && esc.room === 8 && !esc.leaving && esc.state.lights === at.before.lights && esc.state.plinths === at.before.plinths && walk.key === "hashcash" && walk.near === "hashcash" && walk.far === "" && walk.strip && walk.back.lights === at.before.lights && walk.back.plinths === at.before.plinths,
+    JSON.stringify({ again, esc: { ...esc, state: { ...esc.state, lights: 0, plinths: 0 } }, walk: { ...walk, back: 0 }, same: [esc.state.lights === at.before.lights, esc.state.plinths === at.before.plinths, walk.back.lights === at.before.lights, walk.back.plinths === at.before.plinths] }));
+  // The middle's two signs, each its own entry's: a press on Satoshi's plays Satoshi's show.
+  const mid = await b.evaluate(`(() => { const K = __shows; K.middle(); return { before: K.state(), ring: K.sign("showPlay").shown, paper: K.sign("showPlayPaper"), satoshi: K.sign("showPlaySatoshi") }; })()`);
+  await b.click(mid.satoshi.x, mid.satoshi.y);
+  const midShow = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const key = K.G.showing() ? K.G.showing().key : ""; return { key, signs: K.sign("showPlayPaper").shown || K.sign("showPlaySatoshi").shown, plinths: K.state().plinths }; })()`);
+  // Leaving mid-show: the room left with a show playing leaves nothing behind, here or on the way back in.
+  await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "0"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== 0) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); })()`);
+  const left = await b.evaluate(`({ strip: document.getElementById("genesis-show").hidden, caption: document.getElementById("genesis-show-caption").textContent, room: __ooga.timechain.room.id, gone: !BL.timechainGenesis.showing, row: BL.sound.channels().some((c) => c.id === "genesis") })`);
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  const back = await b.evaluate(`(() => { const K = __shows; K.middle(); const mid = K.state(); K.stand("hashcash"); return { mid, ring: K.state(), sign: K.sign("showPlay").shown }; })()`);
+  record("timechain shows: at the middle the two signs show in place of the ring's, and a press on Satoshi's plays Satoshi's show with no plinth shuttered; the room left mid-show takes the strip and the voice's row with it, and the room entered again has its lights and every plinth as a first visit has them",
+    !mid.ring && mid.paper.shown && mid.satoshi.shown && midShow.key === "satoshi" && !midShow.signs && / shutter0$/.test(midShow.plinths) && left.strip && left.caption === "" && left.room === 0 && left.gone && !left.row && back.mid.showing === "" && back.mid.lights === mid.before.lights && back.mid.plinths === mid.before.plinths && back.ring.lights === at.before.lights && back.ring.plinths === at.before.plinths && back.ring.strip && back.sign,
+    JSON.stringify({ mid: { ...mid, before: 0 }, midShow: { ...midShow, plinths: midShow.plinths.slice(-30) }, left, same: [back.mid.lights === mid.before.lights, back.mid.plinths === mid.before.plinths, back.ring.lights === at.before.lights, back.ring.plinths === at.before.plinths], sign: back.sign }));
+  await b.evaluate(`delete window.__shows`);
+} };
 // Into the Genesis Museum, waiting across frames: its own code may still be on its way at a first arrival.
 const genesisGo = `(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "8"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== 8) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); })()`;
 // The ceiling's block on the replay (the suite's pages run without feeds): the ₿ fills first and no bead shows until it
@@ -34297,6 +34358,8 @@ scene("timechain", { url: roomPage(0), steps: [timechainRoom, timechainRooms, ti
 scene("timechain", { label: "genesis", exclusive: true, url: roomPage(0), steps: [timechainDisc, timechainMarkLink, timechainHologram, timechainGlass, timechainMined, timechainFirst] });
 // The door's own checks in a session of their own, so neither session nears its two minutes.
 scene("timechain", { label: "genesis door", exclusive: true, url: roomPage(0), steps: [timechainPass, timechainPortal] });
+// The shows' own session: one plays to its end, and three more are stopped.
+scene("timechain", { label: "genesis shows", exclusive: true, url: roomPage(0), steps: [timechainShows] });
 scene("timechain", { label: "canvas2d", url: roomPage(1, "canvas2d=1"), steps: [timechainCanvas] });
 const timechainLectureScreens = {
   name: "timechain lecture screens", why: "regression: projected answers, screen focus, gestures, scrub holds, background sync and live popups follow the same lecture clock", run: async b => {
