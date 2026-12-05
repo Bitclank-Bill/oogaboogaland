@@ -545,7 +545,7 @@ For an explicitly scoped browser check that must not rerun the global tier, `nod
 | `npm test -- <scene> …` | the global tier plus those scenes | about 5–15 s a scene, in parallel |
 | `npm test -- changed` | the global tier plus the scenes the branch's changes can reach | as the scenes it picks |
 | `npm run test:perf` | the frame-rate floor alone; close other Chrome windows first | one serial session |
-| `npm run test:full` | every scene and the perf floor | under a minute |
+| `npm run test:full` | every scene and the perf floor | about 30 minutes on a 16-core Mac (3 lanes), 36 on 2 |
 
 What each scene proves:
 
@@ -587,6 +587,8 @@ A new check must not repeat an existing one: extend that check or leave it. No p
 - One failure, one attempt: read the check and the code it measures, fix the code (never the threshold), and rerun that scene only.
 - When the same check fails a second run in a row, the runner prints `STOP`. Do not try again: report the ledger entry to the maintainer and move on. A handover saying checks fail is not a request to run them.
 - A step marked `open` is a known, unfixed bug: it prints `OPEN` with the reason and does not fail the run. Fixing the bug removes the `open`.
+
+**Lanes and order.** Browser sessions run in `LANES` Chromes side by side: three on a machine of twelve cores or more, two otherwise (four lost the GPU context). The longest sessions start first, by their last run's wall time in `untracked/test-times.json`, which every run rewrites; a session not timed yet counts as longest.
 
 **Files.** `test/` is two files: `run.mjs` holds every check and probe, `browser.mjs` is the Chrome driver. Do not add a third. Every page opens with `?debug=1&nosim=1&hour=12&day=80`. A page build costs far more than a check, so make the suite faster with fewer page builds, not faster checks. Never return a scene node or a pick hit from an evaluate, only the fields a check reads.
 

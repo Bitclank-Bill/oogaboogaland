@@ -10,7 +10,7 @@ import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { PerformanceObserver } from "node:perf_hooks";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import v8 from "node:v8";
 import { createHash, webcrypto } from "node:crypto";
 import { externalizeAudio } from "../scripts/distribution-audio.mjs";
@@ -4458,9 +4458,10 @@ const orbitFlow = async (b) => {
 // `node test/run.mjs race mine` runs the global unit tier plus those scenes; `full` runs every scene and the
 // perf floor; `perf` runs the perf floor alone; `unit` (or nothing) runs only the global tier.
 // Two lanes limit concurrent WebGL boot pressure; four produced long startups
-// and a GPU context loss during the full suite.
+// and a GPU context loss during the full suite. A machine of twelve cores or more runs three: the full suite took
+// 28 min there against 35 with two, every check passing.
 const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
-const LANES = Number(process.env.LANES) || 2;
+const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2);
 // `changed` picks the scenes the branch's changes can reach: everything since it left rock (CHANGED_BASE names another
 // base) plus uncommitted and untracked files. A script tagged `data-defer` in src/index.html runs only in its group's
 // scenes (DEFER_SCENES); an eager one only where SCENE_FILES names it; anything else under src/, and the runner itself,
@@ -60874,11 +60875,20 @@ const runTasks = async () => {
   realTimeTask = true;
   for (const t of picked.filter((t) => t.perf)) await t.run();
   realTimeTask = false;
-  const queue = picked.filter((t) => !t.perf && !t.exclusive);
+  // The longest sessions first, by their last run's wall time in untracked/test-times.json (a session not timed yet
+  // counts as longest, in the order it was registered), so the lanes finish together rather than one running the
+  // longest session alone at the end. Only the order changes: every session runs in a fresh or reset Chrome either way.
+  const TIMES = join(root, "untracked", "test-times.json"), seen = new Map();
+  let times = {};
+  try { times = JSON.parse(readFileSync(TIMES, "utf8")); } catch { /* No timings yet. */ }
+  for (const t of picked) { const n = (seen.get(t.name) || 0) + 1; seen.set(t.name, n); t.key = n > 1 ? `${t.name} #${n}` : t.name; }
+  const queue = picked.filter((t) => !t.perf && !t.exclusive).sort((a, b) => (times[b.key] ?? 1e9) - (times[a.key] ?? 1e9));
   const lane = async () => {
-    while (queue.length) await queue.shift().run();
+    while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
   };
   await Promise.all(Array.from({ length: LANES }, lane));
+  mkdirSync(dirname(TIMES), { recursive: true });
+  writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
   // Pool resets and killed children can still own GPU resources after their last check.
   // Drain them before the exclusive sessions, including when POOL=1 was requested.
   await dispose();
