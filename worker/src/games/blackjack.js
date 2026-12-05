@@ -215,9 +215,10 @@ const create = (now, env, name) => {
       const q = people.get(j.id);
       if (q && q.sid === j.sid && result && j.ends) { q.ends = q.ends.filter(([time]) => time > j.ends.at(-1)[0]); keep(q); }
       if (q && q.sid === j.sid && result && result.full >= BIG) { q.big = true; q.tell = 0; }
+      // (a round's end tells of it too, so chips that came home from another table are known of here)
+      if (q && q.sid === j.sid && result) Object.assign(q, { rest: result.chips + result.out, afar: result.out, given: result.given, own: result.chips, full: result.full, elsewhere: result.away });
       if (j.t === "hold" || !q || q.sid !== j.sid || q.job?.t !== j.t || q.op !== j.op && j.t !== "cash") return false;
       q.job = null;
-      if (result) Object.assign(q, { rest: result.chips + result.out, afar: result.out, given: result.given, own: result.chips, full: result.full, elsewhere: result.away });
       if (j.t === "cash") {
         people.delete(q.id); writes.set(q.id, null);
         if (q.again && online.has(q.id)) take({ ...q.again, id: q.id }, q.again, at);

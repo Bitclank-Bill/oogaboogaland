@@ -270,3 +270,15 @@ test("a player who stands up mid-round and sits back down can bet again", () => 
   for (let l = again.jobs(); l.length; l = again.jobs()) for (const j of l) again.ran(j, bank.run(j, 5), 5);
   assert.equal(again.stateFor(oak).seat, 3);
 });
+
+test("chips that come home from another table can be drawn at a seat that had none of them", () => {
+  const bank = memoryBank(new Map([[61, { chips: 1000, play: {}, free: 1000, unlocked: 0 }]])), fir = { id: 61, login: "fir" };
+  bank.run({ t: "buy", id: 61, venue: "poker:table-1:v1", sid: "poker-seat", op: 1, hold: 0, want: 1000 });
+  const host = blackjack.create(0, {}, "blackjack:blackjack-6:v1");
+  host.join(fir, 0); host.message(fir, { t: "sit", seat: 3 }, 1); open(host, fir, bank, 2);
+  const s = () => host.stateFor(fir);
+  assert.deepEqual([s().game.seats[3].stack, s().purse, s().afar], [0, 0, 1000]);
+  bank.run({ t: "cash", id: 61, venue: "poker:table-1:v1", sid: "poker-seat", op: 1, stack: 1000 });
+  host.message(fir, { t: "refill" }, 3); for (const j of host.jobs()) host.ran(j, bank.run(j, 4), 4);
+  assert.deepEqual([s().game.seats[3].stack, s().afar], [1000, 0]);
+});

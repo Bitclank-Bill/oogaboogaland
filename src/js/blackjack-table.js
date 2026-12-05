@@ -284,7 +284,9 @@
       }
       showAmount();
       const bring = purse(), short = !!p && s.phase === "bets" && inHand(p) < s.rules.min;
-      refill.disabled = locked || !p || s.phase !== "bets" || !!p.wager || p.stack >= s.rules.stack || bring <= 0;
+      refill.disabled = locked || !p || s.phase !== "bets" || !!p.wager || p.stack >= s.rules.stack ||
+        // (chips last heard of at another table may be home by now, and a stack too small to bet must always be able to ask: the bank decides)
+        bring <= 0 && !(link && (live.afar > 0 || short));
       pick.hidden = !ready || !s || mine >= 0;
       text(panel.querySelector('[data-bj="leave"]'), p ? "Stand up" : "Walk away");
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
@@ -301,7 +303,7 @@
       text(status, set?.awaiting ? "Setting up" : s.phase === "bets" ? !p ? "Taking bets" : p.wager ? "Bet placed" : "Place your bet" : dealer.busy ? "Dealing" :
         s.phase === "dealer" ? "Dealer plays" : s.phase === "result" ? "Round over" : s.turn === mine ? "Your turn" : (s.seats[s.turn]?.name || "Ooga") + " plays");
       text(note, live?.leaving ? "You leave when this round ends." : set?.awaiting ? set.host ? "" : "The host is choosing the table's rules." :
-        short ? bring > 0 ? "Top up to bet: the minimum here is " + say(s.rules.min) + "." : live?.afar > 0 ? say(live.afar) + " of your chips are at another table. Stand up there first." : "You have no chips left to bet." :
+        short ? bring > 0 ? "Top up to bet: the minimum here is " + say(s.rules.min) + "." : live?.afar > 0 ? say(live.afar) + " of your chips are at another table. Stand up there, then top up." : "You have no chips left to bet." :
         !p ? "Choose a seat to play." : s.phase === "bets" ? "Bets " + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
         s.turn === mine && !dealer.busy ? (split ? "Playing hand " + (s.part+1) + " of 2" : s.actions.includes("double") ? "Doubling adds " + say(p.hands[s.part].bet) : "") : "");
     };
@@ -604,7 +606,7 @@
           }
         }
         // The clock: the player's turn in green, the rest of the table's in its quieter colours, as at a poker table.
-        const due = !dealer.busy && s?.due && (s.phase === "players" || s.phase === "bets" && !currentSetup()?.awaiting) ? s.due : 0;
+        const due = !dealer.busy && s?.due && (s.phase === "players" || s.phase === "bets" && !(link ? live?.setup : practice)?.awaiting) ? s.due : 0;
         // (a turn's clock runs on past its seconds for the cards still in the air)
         const left = due ? BL.math.clamp(due - (link ? link.serverNow() : clock), 0, s.phase === "players" ? s.rules.act * 1000 : Infinity) : 0, secs = Math.ceil(left/1000);
         if (due !== shownDue) { shownDue = due; span = Math.max(1, left); timer.toggleAttribute("data-off", !due); timer.dataset.stage = s?.phase === "bets" && (mine < 0 || s.seats[mine]?.wager) ? "deal" : s?.phase === "bets" || s?.turn === mine ? "green mine" : "green"; shownSeconds = -1; }
@@ -653,7 +655,7 @@
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
     return { open, close, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
-      get rest() { return link ? live?.rest ?? -1 : 0; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get seat() { return mine; }, get nearby() { return nearby; },
+      get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get seat() { return mine; }, get nearby() { return nearby; },
       accountChanged() { if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;
         for (let i=0;i<R.TABLES;i++) directoryAt(i);

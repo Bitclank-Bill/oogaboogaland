@@ -173,9 +173,10 @@
         dealer.sync(s, snap);
         s.seats.forEach((p, j) => {
           const a = seats[j], pile = wagers[j];
-          stackAt(j, p ? p.stack : 0);
           const stake = p ? p.wager || p.hands.reduce((sum,h) => sum + h.bet, 0) : 0;
           const paid = settled && p ? p.hands.reduce((sum,h) => sum + h.paid, 0) : 0;
+          // What was paid is still on the betting spot: it joins the stack as betting opens.
+          stackAt(j, p ? p.stack - paid : 0);
           // Keep the returned wager in place. Only the lost chips or the house's profit payment travel.
           if (!settled || paying || snap) {
             let count = 0;
