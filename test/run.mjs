@@ -3976,7 +3976,8 @@ mkdirSync(join(root, "untracked"), { recursive: true });
 // caught real bugs (long steps skipping collision), so it is the one kept.
 const RATES = [1 / 20];
 // One Ooga per character file; the generated bundle is rebuilt so every run sees new files.
-writeCharacters();
+// The global tier's child process (UNIT_CHILD, below) leaves the generated cast to this one, whose lanes are loading it.
+if (!process.env.UNIT_CHILD) writeCharacters();
 // Invited guests' files (contributor-identities.js) are bundled but stay off the roster until their owner arrives, so
 // CAST, the roster and the crew it builds, leaves them out; CHARACTER_FILES counts every file.
 const CHARACTER_FILES = readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js"));
@@ -4568,10 +4569,12 @@ const reachOf = (text, changed) => {
   const users = starts.map(() => []);
   names.forEach((words, k) => { for (const w of words) { const d = declared.get(w); if (d !== undefined && d !== k) users[d].push(k); } });
   const seen = new Set(), queue = [], out = new Set(), owns = new Set(declared.values());
-  for (const line of changed) { const k = at(line); if (k < 0 || starts[k] > line) continue; if (!owns.has(k) && !ids[k].length) return ["full"]; if (!seen.has(k)) { seen.add(k); queue.push(k); } }
   // A reached statement that declares nothing and registers nothing is the run itself (`await runTasks();`, the ledger),
-  // so a change that reaches it (LANES, the body of runTasks) can reach every scene.
-  while (queue.length) { const k = queue.pop(); if (!owns.has(k) && !ids[k].length) return ["full"]; ids[k].forEach((id) => out.add(id)); for (const u of users[k]) if (!seen.has(u)) { seen.add(u); queue.push(u); } }
+  // so a change that reaches it (LANES, the body of runTasks) can reach every scene. The walk goes on regardless, since
+  // `full` never runs the apps' and Cloud Hopper's own checks, which it may reach too.
+  const reach = (k) => { if (!owns.has(k) && !ids[k].length) out.add("full"); if (!seen.has(k)) { seen.add(k); queue.push(k); } };
+  for (const line of changed) { const k = at(line); if (k >= 0 && starts[k] <= line) reach(k); }
+  while (queue.length) { const k = queue.pop(); ids[k].forEach((id) => out.add(id)); users[k].forEach(reach); }
   out.delete("unit");
   return [...out];
 };
