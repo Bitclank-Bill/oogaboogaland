@@ -50,7 +50,7 @@
     return S.createNode({ geometry: M.merge(...parts), position: { x, y, z } });
   };
   // The dealer's float: a recess cut into the felt, a rounded row a colour, the chips lying in it on their edges, each row as
-  // long as the bank holds of it. `x`, `z` its middle.
+  // long as the bank holds of it: 5s at the right, up to 1,000s. `x`, `z` its middle.
   const FLOAT = { x: -1.16, z: -.43, deep: .42, rows: [12, 8, 10, 5, 3] };
   const floatPitch = () => 2 * BL.pokerModels.CHIP_R + .03, floatWide = () => FLOAT.rows.length * floatPitch();
   const floatX = d => floatWide() / 2 - (d + .5) * floatPitch();
@@ -110,7 +110,7 @@
       if (racks.has(colours)) return racks.get(colours);
       const parts = [];
       FLOAT.rows.forEach((n, d) => {
-        const row = M.turnedX(M.merge(...Array.from({ length: n }, (_, k) => M.moved(M.merge(colours[d]), 0, k * chips.STEP, 0))), Math.PI / 2);
+        const row = M.turnedX(M.merge(...Array.from({ length: n }, (_, k) => M.moved(M.merge(colours[d + 1]), 0, k * chips.STEP, 0))), Math.PI / 2);
         parts.push(M.moved(row, floatX(d), 0, -FLOAT.deep / 2));
       });
       const geometry = M.merge(...parts); geometry.castShadow = false;
