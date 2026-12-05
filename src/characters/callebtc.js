@@ -93,7 +93,8 @@
   };
   const gear = cached(() => merge(
     b(0.21, 0.1, 0.03, "#0b0b0d", -0.12, 0.25, 0.3), b(0.21, 0.1, 0.03, "#0b0b0d", 0.12, 0.25, 0.3),
-    b(0.46, 0.025, 0.035, "#2a2a2e", 0, 0.297, 0.3), ...[-1, 1].flatMap((s) => [b(0.035, 0.04, 0.035, "#2a2a2e", s * 0.24, 0.28, 0.3), b(0.018, 0.026, 0.3, "#2a2a2e", s * 0.255, 0.285, 0.15)]),
+    b(0.46, 0.025, 0.035, "#2a2a2e", 0, 0.297, 0.3), ...[-1, 1].flatMap((s) => [b(0.035, 0.04, 0.035, "#2a2a2e", s * 0.24, 0.28, 0.3), b(0.018, 0.026, 0.3, "#2a2a2e", s * 0.255, 0.285, 0.15)])));
+  const cap = cached(() => merge(
     snapback(BLK, "#1c1c1f", "#0e0e10", BLK, "", ""),
     b(0.12, 0.035, 0.008, "#e8e8e8", 0, 0.43, 0.263)));
   const NUT = [
@@ -152,6 +153,7 @@
       const g = maskHead(k.h);
       return { ...wear(), headOpen: g, headClosed: maskHead(k.h, true), portrait: g };
     },
+    hatNodes(k) { onHead(k, cap()); },
     headgear(k) { onHead(k, gear()); }
   };
   BL.characters.add({

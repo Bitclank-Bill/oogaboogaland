@@ -149,7 +149,7 @@
       addChild(k.root, k.parts.dog);
     },
     club: (k) => ({ default: staff(k.h), rest: { x: 0, y: Math.PI / 2, z: 0.24 }, carry: { x: 0, y: Math.PI / 2, z: 0.95 } }),
-    headgear(k) { onHead(k, hat()); }
+    hatNodes(k) { onHead(k, hat()); }
   };
   BL.characters.add({
     handle: "rot13maxi",
