@@ -44314,16 +44314,18 @@ const pokerFloorChecks = (BL) => {
       const held = dealer.busy && !dealer.shown(0).length;
       tick(.72);
       const firstPass = dealer.shown(1).length === 1 && !dealer.shown(0).length;
-      tick(2);
-      const dealt = !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(9).join() === "7,8" &&
+      const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
+      tick(1.7);
+      const peeked = dealer.busy && head.rotation.x > neutral + .3 && dealer.shown(0)[1] === null;
+      tick(1.2);
+      const dealt = peeked && !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(9).join() === "7,8" &&
         dealer.shown(0)[0] === 10 && dealer.shown(0)[1] === null;
       dealer.sync({...round,phase:"dealer",turn:-1,dealer:[10,4]},false);
       const hidden = dealer.shown(0)[1] === null;
       tick(.6);
-      record("blackjack: six riffles and a cut precede alternating pitches, and the hole card turns over on the felt",
+      record("blackjack: six riffles and a cut precede alternating pitches, the dealer looks at the hole card under a ten, and it turns over on the felt",
         dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7);
       dealer.sync(round,true);
-      const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
       dealer.sync(hit,false); tick(.50); dealer.sync(hit,false);

@@ -9,6 +9,17 @@
   const SHOE_AT = { x: .71, y: .792, z: -.4, yaw: -1.05, size: .8 }, THIN = .0007, BLOCK = .36, FRONT = .14;
   const MOUTH = { x: SHOE_AT.x + Math.sin(SHOE_AT.yaw) * .3 * SHOE_AT.size, y: SHOE_AT.y + .05, z: SHOE_AT.z + Math.cos(SHOE_AT.yaw) * .3 * SHOE_AT.size };
   const TRAY = { x: -.46, y: .802, z: -.47 };
+  // The peek: a little box with an angled mirror in it, let into the felt behind the dealer's cards. The hole card's corner
+  // goes in under its hood, the card moved by IN and turned by `yaw`. The shuffle is played AHEAD of it and the tray.
+  const PEEK = { x: .2, y: .792, z: -.625 }, IN = { x: .1, z: -.09, yaw: .14 }, AHEAD = .36;
+  const peekMesh = M.cached(() => {
+    const DARK = "#1d2429", BRASS = "#b49252", parts = [M.box({ w: .25, h: .02, d: .12, color: DARK, offset: { x: 0, y: .075, z: 0 } }),
+      M.box({ w: .25, h: .08, d: .016, color: DARK, offset: { x: 0, y: .04, z: -.054 } }),
+      M.box({ w: .256, h: .012, d: .014, color: BRASS, offset: { x: 0, y: .07, z: .062 } }),
+      M.moved(M.turnedX(M.box({ w: .19, h: .006, d: .075, color: "#cfeaf2", emissive: .35 }), .35), 0, .095, 0)];
+    for (const x of [-.117, .117]) parts.push(M.box({ w: .016, h: .08, d: .12, color: DARK, offset: { x, y: .04, z: 0 } }));
+    return M.merge(...parts);
+  });
   const shoeMesh = M.cached(() => {
     const W = PM.CARD_L + .07, DARK = "#1d2429", BRASS = "#b49252";
     const parts = [M.box({ w: W, h: .02, d: .62, color: DARK, offset: { x: 0, y: .01, z: 0 } }),
@@ -35,7 +46,7 @@
     // The next card, leaning on the block with its back to the mouth.
     const lean = S.createNode({ position: { x: 0, y: .13, z: FRONT + .05 }, rotation: { x: 1.12, y: 0, z: 0 } });
     S.addChild(lean, S.createNode({ geometry: back, rotation: { x: 0, y: Math.PI / 2, z: 0 }, scale: { x: PM.CARD_K, y: PM.CARD_K, z: PM.CARD_K } }));
-    S.addChild(shoe, block, lean); S.addChild(root, shoe, S.createNode({ geometry: trayMesh(), position: { x: TRAY.x, y: TRAY.y, z: TRAY.z } }));
+    S.addChild(shoe, block, lean); S.addChild(root, shoe, S.createNode({ geometry: peekMesh(), position: { x: PEEK.x, y: PEEK.y, z: PEEK.z } }), S.createNode({ geometry: trayMesh(), position: { x: TRAY.x, y: TRAY.y, z: TRAY.z } }));
     // The cards in the shoe and in the tray as they stand on the felt.
     let inShoe = R.SHOE, discarded = 0, shoeNo = -1;
     const stock = (left, played) => {
@@ -164,6 +175,10 @@
           s.seats.forEach((p, j) => { if (p?.hands[0]) place(1 + j*2, k, p.hands[0].cards[k], false); });
           place(0, k, k === 1 ? null : s.dealer[k], false);
         }
+        if (R.peeks(s.dealer[0])) {
+          const n = lanes[0][1], start = Math.max(end, time);
+          schedule("peek", n, n.tx, n.ty, n.tz, 0, null, start, R.PEEK_S); next = end;
+        }
       }
       s.seats.forEach((p, j) => {
         if (!p) return;
@@ -226,7 +241,7 @@
         inShoe = Math.round(R.SHOE * u); discarded = R.SHOE - inShoe; stock(inShoe, discarded);
         // The first handful comes off the tray, and the last goes to the shoe.
         const from = Math.max(0, 1 - sh / T.GATHER), to = Math.max(0, 1 - (R.SHUFFLE_S - sh) / T.HOME);
-        const dx = from * (TRAY.x - D.DECK.x) + to * (sourceX - D.DECK.x), dz = from * (TRAY.z - D.DECK.z - offset) + to * (sourceZ - D.DECK.z - offset);
+        const dx = from * (TRAY.x - D.DECK.x) + to * (sourceX - D.DECK.x), dz = AHEAD * (1 - from - to) + from * (TRAY.z - D.DECK.z - offset) + to * (sourceZ - D.DECK.z - offset);
         wanted[0] += dx; wanted[2] += dz; wanted[3] += dx; wanted[5] += dz;
         for (const deck of packets) {
           deck.position.x += dx; deck.position.z += offset + dz;
@@ -237,7 +252,7 @@
         if (key >= 0 && key !== riffle) riffles++;
         riffle = key;
       } else if (sh >= R.SHUFFLE_S && sh - dt < R.SHUFFLE_S) { inShoe = R.SHOE; discarded = 0; stock(inShoe, discarded); changed++; }
-      let keep = 0;
+      let keep = 0, peeking = 0;
       for (const e of events) {
         const age = time - e.start, n = e.n, burn = e.kind === "burn", pitch = e.kind === "pitch", flip = e.kind === "turn", sweep = burn || e.kind === "collect";
         // The left hand slides each card out of the shoe, even while the last one lands. The right turns cards over and gathers them.
@@ -262,6 +277,13 @@
         n.rotation.y = e.angle + Math.atan2(Math.sin(e.yaw-e.angle),Math.cos(e.yaw-e.angle))*glide;
         const angle = sweep && e.startFace != null ? Math.PI*roll : (pitch || flip) && e.face !== null ? Math.PI*(1-roll) : 0;
         const face = sweep ? e.startFace : e.face;
+        if (e.kind === "peek") {
+          // Slid in flat under the right hand, read in the mirror, and slid back.
+          const k = Math.min(1, u / .28, (1-u) / .28);
+          peeking = k*k*(3-2*k);
+          n.position.x = e.x + IN.x*peeking; n.position.y = e.y; n.position.z = e.z + IN.z*peeking; n.rotation.y = IN.yaw*peeking;
+          wanted[3] = n.position.x - .1; wanted[4] = .88; wanted[5] = n.position.z + .1;
+        }
         n.geometry = angle < Math.PI/2 && face != null ? PM.card(face) : back;
         n.rotation.z = angle >= Math.PI/2 ? angle-Math.PI : angle;
         if (u < 1) events[keep++] = e;
@@ -302,7 +324,7 @@
       const headYaw = Math.max(-.45, Math.min(.45, look)), gaze = far ? 1 : 1 - Math.exp(-6*dt);
       head.rotation.y += (headYaw-head.rotation.y)*gaze;
       const nod = acknowledging ? Math.min(1, Math.max(0, (time-sign.start-.32)/.40)) : 0;
-      head.rotation.x = headPitch + .19*Math.sin(Math.PI*nod);
+      head.rotation.x = headPitch + .19*Math.sin(Math.PI*nod) + .42*peeking;
       resting = !inviting && !keep && !sliding && time > end + .3 && (far || Math.abs(headYaw-head.rotation.y) < .0001 && Math.abs(hands[3]-wanted[3]) < .0001 && Math.abs(hands[5]-wanted[5]) < .0001);
       if (pupils) pupils.position.x += (.04*Math.max(-1,Math.min(1,(look-headYaw)/.6))-pupils.position.x)*gaze;
     };

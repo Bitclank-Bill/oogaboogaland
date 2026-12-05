@@ -52,6 +52,8 @@
     }
     return cards;
   };
+  // Showing an ace or a ten, the dealer looks at the hole card before anyone plays, for PEEK_S.
+  const PEEK_S = 1.5, peeks = up => value(up) >= 10;
   const hand = bet => ({ cards: [], bet, done: false, outcome: "", paid: 0 });
   const create = () => {
     let s = { seats: Array(SEATS).fill(null), dealer: [], deck: [], phase: "bets", round: 0, version: 0, turn: -1, part: 0, due: 0, called: false, rules: { ...DEFAULTS }, shoes: 0, cut: CUT, ready: 0 };
@@ -134,7 +136,7 @@
       }
       // Give the opening pitches and the last card's flight their time before the first decision clock.
       const timing = BL.pokerRules.DEAL, recipients = 1 + s.seats.filter(p => p?.hands.length).length;
-      const landed = now + Math.ceil(1000 * (2 * recipients * (timing.TAKE + timing.BEAT_HOLE) + timing.FLY + 3 * timing.FLY_M));
+      const landed = now + Math.ceil(1000 * (2 * recipients * (timing.TAKE + timing.BEAT_HOLE) + timing.FLY + 3 * timing.FLY_M + (peeks(s.dealer[0]) ? PEEK_S : 0)));
       if (score(s.dealer) === 21) { settle(landed); return; }
       for (const p of s.seats) if (p && p.hands.length) p.hands[0].done = score(p.hands[0].cards) === 21;
       next(landed);
@@ -208,5 +210,5 @@
     return { join, leave, setRules, setBots, bet, act, step, botsBet, credit, snapshot, get state() { return s; },
       dump: () => structuredClone(s), restore: data => { s = { called: false, rules: { ...DEFAULTS }, shoes: 0, cut: CUT, ready: 0, ...structuredClone(data) }; } };
   };
-  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, SIGNAL_MS, fits, value, score, totalLabel, create });
+  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, fits, value, score, totalLabel, create });
 })();

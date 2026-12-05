@@ -313,3 +313,8 @@ test("a shoe played to its last card finishes the round from the cards already p
   const on = [...game.state.dealer, ...game.state.seats[0].hands[0].cards], all = [...on, ...game.state.deck];
   for (let c = 0; c < 52; c++) assert.ok(all.filter(x => x === c).length <= 6);
 });
+
+test("the first decision waits for the dealer to look under an ace or a ten", () => {
+  const due = up => deal([nine, up, ten, six]).state.due;
+  assert.equal(due(ten) - due(nine), R.PEEK_S * 1000); assert.equal(due(ace), due(ten));
+});
