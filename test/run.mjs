@@ -22425,7 +22425,7 @@ for (const id of ["hub", "lab", "factory"]) {
     });
     await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
     try {
-      await fold(`http://127.0.0.1:${server.address().port}/?debug=1&scene=${id}&mempool=0&chain=0&oogatron=0&totems=0&hour=12&day=80`,
+      await fold(`http://127.0.0.1:${server.address().port}/?debug=1&scene=${id}&mempool=0&chain=0&oogatron=0&totems=0&rate=0&hour=12&day=80`,
         [[signedOutDonation.name, signedOutDonation.run]], { initScript: `(${signedOutDonationWire.toString()})()` });
     } finally {
       await new Promise(resolve => server.close(resolve));
@@ -38805,8 +38805,13 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
-          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's.
-          for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
+          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's: a fold still queued
+          // behind the deal is not yet in the air, so its beat and flight are waited out before the cards are counted again.
+          for (let pass = 0; pass < 3; pass++) {
+            for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
+            B.advance(R.DEAL.BEAT_FOLD + R.DEAL.FLY + 1 / 15, 1 / 30);
+          }
+          for (let g = 0; g < 600 && view.deal.foldCards; g++) B.advance(1 / 30, 1 / 30);
           P.action("fold"); B.advance(0.15, 1 / 30);
           const tossing = { kind: P.tells.kind[k], arms: look(cave), from: view.deal.foldSeat, cards: view.deal.foldCards };
           P.react(0, "👏"); B.advance(0.2, 1 / 30);
