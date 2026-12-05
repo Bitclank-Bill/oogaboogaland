@@ -1241,6 +1241,8 @@
         BL.contributors.addTemporary(data.character, state.me.login);
         rememberLogin(state.me.login);
         localCharacter = ownCharacter();
+        // An invited guest's bundled Ooga joins the roster only now, as their own avatar.
+        if (localCharacter) BL.contributors.addInvited(localCharacter.handle);
       }
     } catch {
       return false;
@@ -1736,8 +1738,13 @@
   const preferredCharacter = () => ownCharacter() || localCharacter;
   const prepareLocalCharacter = () => {
     const own = ownCharacter();
-    if (own) return localCharacter = own;
+    if (own) {
+      BL.contributors.addInvited(own.handle);
+      return localCharacter = own;
+    }
     const login = rememberedLogin(), known = login && characterOf(login);
+    // A remembered invited guest's bundled Ooga joins as their avatar, as a signed-in one's does.
+    if (known) BL.contributors.addInvited(known.handle);
     localCharacter = known;
     if (!known || mayDrive(known.handle)) {
       // An unbundled remembered login gets its own likeness, unless that name is already another Ooga's.
