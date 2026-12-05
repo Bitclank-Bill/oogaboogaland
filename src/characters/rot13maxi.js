@@ -161,7 +161,8 @@
       hair: "#e6e6e6",
       fur: "#3a2470",
       face: "beard",
-      stoneAxe: true
+      stoneAxe: true,
+      height: 1.0
     },
     voice: {
       poke: "Bbtn obbtn!",

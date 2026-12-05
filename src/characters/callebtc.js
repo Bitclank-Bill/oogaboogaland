@@ -140,6 +140,7 @@
     const stick = parts.splice(0, 3);
     runs(NUT, p, -7 * p, top - p / 2, 0, 2.4 * p);
     runs(SHADES, p * 0.4073, -7.5 * p + 0.014 * p + p * 0.2036, top - 4.94 * p - p * 0.2055, 1.35 * p, 0.5 * p);
+    runs(SHADES.map((row) => [...row].reverse().join("")), p * 0.4073, -7.5 * p + 0.014 * p + p * 0.2036, top - 4.94 * p - p * 0.2055, -1.35 * p, 0.5 * p);
     const mid = low;
     return merge(...stick, moved(turnedY(turnedX(moved(merge(...parts), 0, -mid, 0), TILT), TURN), 0, mid, 0));
   });

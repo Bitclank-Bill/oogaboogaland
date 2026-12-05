@@ -180,7 +180,8 @@
       fur: "#e8eef0",
       face: "nose",
       cleanShaven: true,
-      bald: true
+      bald: true,
+      height: 0.8
     },
     voice: {
       poke: "Ooga see your transaction.",

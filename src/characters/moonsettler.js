@@ -86,12 +86,15 @@
   const flag = byH((u) => {
     const B = "#ffffff", O = "#f7931a", z = 0.25 * u, at = (x, y) => [x * u, y * u];
     const glyph = [[-0.4, 0, 0.5, 2.6], [0.1, 1.15, 0.9, 0.4], [0.1, -1.15, 0.9, 0.4], [0.1, 0, 0.8, 0.4], [0.6, 0.6, 0.4, 0.8], [0.65, -0.6, 0.4, 0.8], [-0.2, 1.5, 0.2, 0.5], [0.2, 1.5, 0.2, 0.5], [-0.2, -1.5, 0.2, 0.5], [0.2, -1.5, 0.2, 0.5]]
-      .map(([x, y, w, h]) => b(w * u, h * u, 0.2 * u, B, (-3.4 - x) * u, (15.6 + y) * u, z));
-    return merge(
+      .flatMap(([x, y, w, h]) => [b(w * u, h * u, 0.2 * u, B, (-3.4 - x) * u, (15.6 + y) * u, z), b(w * u, h * u, 0.2 * u, B, (-3.0 + x) * u, (15.6 + y) * u, -z)]);
+    const flagGeo = merge(
       b(0.6 * u, 21 * u, 0.6 * u, "#c9c9c9", 0, 8 * u, 0),
-      b(6.2 * u, 0.4 * u, 0.4 * u, "#c9c9c9", -3.1 * u, 18.3 * u, 0),
-      b(6 * u, 4.6 * u, 0.2 * u, O, -3.2 * u, 15.8 * u, 0),
-      ...glyph);
+      turnedY(merge(
+        b(6.2 * u, 0.4 * u, 0.4 * u, "#c9c9c9", -3.1 * u, 18.3 * u, 0),
+        b(6 * u, 4.6 * u, 0.2 * u, O, -3.2 * u, 15.8 * u, 0),
+        ...glyph), -Math.PI / 2));
+    flagGeo.combatTurn = Math.PI / 2;
+    return flagGeo;
   });
   const pack = (slim, u) => {
     const T = BL.heroBody.trunk(slim), y = T.belt + (T.top - T.belt) * 0.5, back = Math.min(T.back(y + 1.6), T.back(y), T.back(y - 1.6));
@@ -113,7 +116,7 @@
       v.fill(5, 7, 5, 6, 5, 5, k.color("#b9b9b4"));
     },
     gear(k) { arms(k, "#f1f1ee", 2, "#e1e1dc"); legs(k, "#f1f1ee", "#b9b9b4"); },
-    club: (k) => ({ default: flag(k.h), rest: { x: 0.1, z: 0 }, carry: { x: 0.95, z: 0 } }),
+    club: (k) => ({ default: flag(k.h), rest: { x: 0, y: Math.PI / 2, z: 0.24 }, carry: { x: 0, y: Math.PI / 2, z: 0.95 } }),
     model(k, wear) {
       const body = wear();
       body.torso = merge(body.torso, pack(k.traits.slim, k.u));
@@ -132,7 +135,9 @@
       fur: "#f1f1ee",
       face: "nose",
       cleanShaven: true,
-      bald: true
+      bald: true,
+      stoneAxe: true,
+      height: 1.1
     },
     voice: {
       poke: "Ooga settle moon.",
