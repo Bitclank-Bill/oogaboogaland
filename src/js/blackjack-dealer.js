@@ -275,9 +275,10 @@
           if (pitch || burn) inShoe = Math.max(0, inShoe - 1);
         }
         const u = Math.min(1, age / e.duration), glide = 1 - (1-u)*(1-u);
-        const roll = u*u*(3-2*u), arc = pitch ? .10 : flip ? .085 : .028;
+        // The hole card is slid in flat, under the card showing.
+        const tuck = pitch && e.y < .808, roll = u*u*(3-2*u), arc = tuck ? 0 : pitch ? .10 : flip ? .085 : .028;
         n.visible = true; n.position.x = e.sx + (e.x-e.sx)*glide; n.position.z = e.sz + (e.z-e.sz)*glide;
-        n.position.y = e.sy + (e.y-e.sy)*glide + arc * Math.sin(Math.PI*glide);
+        n.position.y = e.sy + (e.y-e.sy)*(tuck ? Math.min(1, 2*glide) : glide) + arc * Math.sin(Math.PI*glide);
         n.rotation.y = e.angle + Math.atan2(Math.sin(e.yaw-e.angle),Math.cos(e.yaw-e.angle))*glide;
         const angle = sweep && e.startFace != null ? Math.PI*roll : (pitch || flip) && e.face !== null ? Math.PI*(1-roll) : 0;
         const face = sweep ? e.startFace : e.face;
