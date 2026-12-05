@@ -260,7 +260,7 @@
     // a flap pocket over each hip: the flap proud of the skirt, its top edge a shade darker
     for (const s of [1, -1]) { const a0 = s * 0.95, a1 = s * 1.4, y0 = -0.02, y1 = -0.075, at = (a, y, d) => { const t = skirtOut(a, y) - 0.003 + d; return push([Math.sin(a) * t, y, cz + Math.cos(a) * t]); };
       for (let c = 0; c < 4; c++) { const b0 = a0 + (a1 - a0) * c / 4, b1 = a0 + (a1 - a0) * (c + 1) / 4, q = [at(b0, y0, 0.006), at(b0, y1, 0.006), at(b1, y1, 0.006), at(b1, y0, 0.006)], e = [at(b0, y0 + 0.006, 0.006), at(b0, y0, 0.006), at(b1, y0, 0.006), at(b1, y0 + 0.006, 0.006)];
-        faces.push({ i: s > 0 ? q.slice().reverse() : q, color: shell }, { i: s > 0 ? e.slice().reverse() : e, color: edge }); } }
+        faces.push({ i: s < 0 ? q.slice().reverse() : q, color: shell }, { i: s < 0 ? e.slice().reverse() : e, color: edge }); } }
     // the two buttons, the same disc each, on the lapping front's edge
     for (const by of S.buttons) { const B = M().prism(Array.from({ length: 10 }, (_, a) => [Math.cos(a / 10 * Math.PI * 2) * 0.02, by + Math.sin(a / 10 * Math.PI * 2) * 0.02]), 0.01, P[1]), bz = cz + skirtOut(0, by) + 0.004, base = verts.length / 3;
       for (let i = 0; i < B.verts.length; i += 3) verts.push(B.verts[i], B.verts[i + 1], B.verts[i + 2] + bz);
