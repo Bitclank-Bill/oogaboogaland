@@ -15349,6 +15349,9 @@ body[data-active-scene] #controls-help-button { display: flex; align-items: cent
   width: calc(var(--hub-banner-button, 36px) * 0.46);
   height: calc(var(--hub-banner-button, 36px) * 0.46);
 }
+/* The Sign in button's name follows its state (hud.js sets `data-signed`). */
+.account-top .banner-label::before { content: "Sign in"; }
+.account-top[data-signed="true"] .banner-label::before { content: "Sign out"; }
 .topbar[data-banner-labels="true"] .banner-label {
   display: block;
   font-size: 9px;

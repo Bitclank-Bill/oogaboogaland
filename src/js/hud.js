@@ -2126,7 +2126,6 @@
       top.setAttribute("aria-label", me ? "Sign out" : "Sign in with GitHub");
       top.dataset.signed = String(!!me);
       top.dataset.action = me ? "account-logout" : "account-login";
-      top.querySelector(".banner-label").textContent = me ? "Sign out" : "Sign in";
     }
     writeAccount("account", "hidden", !backend);
     writeAccount("account-name", "textContent", me ? me.display : "");
