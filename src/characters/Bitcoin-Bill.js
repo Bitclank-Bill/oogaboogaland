@@ -89,6 +89,13 @@
   const GLYPH = ["01010", "11110", "10001", "11110", "10001", "11110", "01010"];
   const cache = {};
   const once = (key, make) => cache[key] || (cache[key] = make(makeVox()));
+  const dense = (v) => {
+    const lo = [99, 99, 99], hi = [-99, -99, -99];
+    v.each((...p) => { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i]); hi[i] = Math.max(hi[i], p[i]); } });
+    const [x0, y0, z0] = lo, [nx, ny, nz] = hi.map((h, i) => h - lo[i] + 1), cells = new Uint16Array(nx * ny * nz);
+    v.each((x, y, z, c) => { cells[((x - x0) * ny + y - y0) * nz + z - z0] = c + 1; });
+    return { box: () => ({ x0, y0, z0, nx, ny, nz, cells }) };
+  };
   const helmVox = () => once("helm", (v) => {
     for (let y = 2; y <= 19; y++) {
       const inset = (y) => (y > 18 ? 4 : y > 17 ? 2 : y > 16 ? 1 : 0), n = inset(y), up = inset(y + 1), x0 = -3 + n, x1 = 16 - n, z0 = -5 + n, z1 = 14 - n;
@@ -124,22 +131,25 @@
     }
     return v;
   });
-  const cuirassVox = (slim) => once("cuirass" + slim, (v) => {
-    const S = BL.heroBody.trunk(slim);
-    for (let j = 0; j <= 17; j++) for (let i = -16; i <= 16; i++) for (let l = -14; l <= 14; l++) {
-      const c = S.clear(i / 4, 3.8 + (j + 0.5) / 4, (l + 0.5) / 4), a = Math.abs(i);
-      if (c <= 0 || c > 0.4 || j > 14 && a < 5) continue;
-      if (a > 13) { if (j === 1 || j === 2) v.set(i, j, l, l & 3 ? HIDE : HIDE_DARK); continue; }
-      v.set(i, j, l, a > 12 || j === 0 || j === 17 || j > 14 && a === 5 ? GOLD_DARK : l < 0 && j % 5 === 4 ? GOLD_DARK : plate(i, j, l));
+  const cuirassVox = (key, S, y0) => once("cuirass" + key, (v) => {
+    const n = Math.round((S.from(8.325) - y0) * 4) - 1, m = Math.round(n / 3), at = (j) => y0 + (j + 0.5) / 4;
+    let E = 99;
+    for (let j = 0; j < n - 3; j++) E = Math.min(E, Math.floor(4 * S.ring(at(j))[0]));
+    for (let j = 0; j <= n; j++) for (let i = -24; i <= 24; i++) for (let l = -18; l <= 18; l++) {
+      const c = S.clear(i / 4, at(j), (l + 0.5) / 4), a = Math.abs(i);
+      if (c <= -0.18) { v.set(i, j, l, GOLD_DARK); continue; }
+      if (c > 0.4 || j > n - 3 && a < 5) continue;
+      if (a > E) { if (c > 0 && (j === 1 || j === 2)) v.set(i, j, l, l & 3 ? HIDE : HIDE_DARK); continue; }
+      v.set(i, j, l, a === E || j === 0 || j === n || j > n - 3 && a === 5 ? GOLD_DARK : l < 0 && j % 5 === 4 ? GOLD_DARK : plate(i, j, l));
     }
-    const front = (i, j) => { for (let l = 14; l > 0; l--) if (v.has(i, j, l)) return l; return 0; };
-    for (let i = -7; i <= 7; i++) for (let j = 0; j <= 13; j++) {
-      const d = Math.hypot(i, j - 6), l = front(i, j), a = Math.abs(i), b = Math.abs(j - 6);
+    const front = (i, j) => { for (let l = 18; l > 0; l--) if (v.has(i, j, l)) return l; return 0; };
+    for (let i = -7; i <= 7; i++) for (let j = 0; j <= n - 4; j++) {
+      const d = Math.hypot(i, j - m), l = front(i, j), a = Math.abs(i), b = Math.abs(j - m);
       if (!l) continue;
-      if (d < 4.6) v.set(i, j, l + 1, d > 3.6 ? GOLD_LIGHT : a < 3 && b < 4 && GLYPH[3 - (j - 6)][i + 2] === "1" ? EMBER : GOLD_DARK);
-      else if (d > 5.2 && d < 7.3 && (!i || j === 6 || a === b)) v.set(i, j, l, EMBER);
+      if (d < 4.6) v.set(i, j, l + 1, d > 3.6 ? GOLD_LIGHT : a < 3 && b < 4 && GLYPH[3 - (j - m)][i + 2] === "1" ? EMBER : GOLD_DARK);
+      else if (d > 5.2 && d < 7.3 && (!i || j === m || a === b)) v.set(i, j, l, EMBER);
     }
-    for (let j = 1; j <= 13; j++) for (let l = -14; l < 0; l++) if (v.has(0, j, l)) { v.set(0, j, l - 1, GOLD_LIGHT); break; }
+    for (let j = 1; j <= n - 4; j++) for (let l = -18; l < 0; l++) if (v.has(0, j, l)) { v.set(0, j, l - 1, GOLD_LIGHT); break; }
     return v;
   });
   const pauldronVox = (s) => once("pauldron" + s, (v) => {
@@ -162,27 +172,25 @@
     return v;
   });
   const greaveVox = (s) => once("greave" + s, (v) => {
-    for (let j = -27; j <= -12; j++) for (let i = -8; i <= 8; i++) for (let l = -8; l <= 11; l++) {
+    for (let j = -23; j <= -11; j++) for (let i = -8; i <= 8; i++) for (let l = -8; l <= 11; l++) {
       const a = Math.abs(i), out = i * s;
-      if (j >= -17) {
-        const end = j === -12 || j === -17;
+      if (j >= -13) {
+        const end = j !== -12;
         if (l === 9 && a <= (end ? 5 : 6) || out === 7 && l > 2 && l < 9 && !end) v.set(i, j, l, end ? GOLD_DARK : plate(i, j, l));
-        else if (l === 10 && a < 3 && !end) v.set(i, j, l, a < 1 && j > -16 && j < -13 ? EMBER : GOLD_LIGHT);
+        else if (l === 10 && a < 3 && !end) v.set(i, j, l, a < 1 ? EMBER : GOLD_LIGHT);
         continue;
       }
-      const f = j >= -19 ? 8 : 7, e = f - 1, strap = j === -21 || j === -25;
-      if (l === f && a < e || l === f - 1 && a === e || out === e && l >= -2 && l < f - 1 || out === -e && l > 1 && l < f - 1) v.set(i, j, l, j === -27 || j === -18 ? GOLD_DARK : !i && l === f ? GOLD_LIGHT : plate(i, j, l));
+      const f = j >= -15 ? 8 : 7, e = f - 1, strap = j === -17 || j === -21;
+      if (l === f && a < e || l === f - 1 && a === e || out === e && l >= -2 && l < f - 1 || out === -e && l > 1 && l < f - 1) v.set(i, j, l, j === -23 || j === -14 ? GOLD_DARK : !i && l === f ? GOLD_LIGHT : plate(i, j, l));
       else if (strap && (l === -7 && a < e || a === e && l > -7 && l < 3)) v.set(i, j, l, HIDE);
     }
     return v;
   });
   const SASH_PALETTE = ["#b3443b", "#93342d", "#c4665a", "#e4dac1", "#d0c4a6", "#eee6d1", "#4f7f4a", "#3d6639", "#70996a", "#40599a", "#31477d", "#5b74ab", "#d3a08f", "#a9b88f", "#44706f", "#6e4526", "#55331b", "#8a5a34", "#c9a878", "#c4c8cc", "#8e9499", "#eef1f3", "#e0ad2e", "#646b73"];
   const [RED, , , WHITE, , , GREEN, , , BLUE, , , PINK, SAGE, TEAL, LEATHER, LEATHER_DARK, LEATHER_LIGHT, STITCH, SILVER, SILVER_DARK, SILVER_LIGHT, STUD, RING] = SASH_PALETTE.map((_, i) => i);
-  let sash = null;
-  const sashVox = () => {
-    if (sash) return sash;
-    const v = makeVox();
-    const inside = (x, z, grow) => Math.abs(x) <= 14 + grow && Math.abs(z + 0.5) <= 9.5 + grow && Math.abs(x) + Math.abs(z + 0.5) <= 20.5 + 2 * grow;
+  const sashVox = (key, S, y0) => once("sash" + key, (v) => {
+    const at = (y) => y0 + (y + 0.5) / 4, [hx, hz, cut] = S.ring(at(4)), FX = Math.floor((hx - cut) * 4) - 1, FZ = Math.floor((hz - cut) * 4) - 1;
+    const proud = (a, b) => { let m = 0; for (let y = a; y <= b; y++) m = Math.max(m, Math.floor(4 * (S.front(at(y)) + 0.7) - 0.5)); return m; };
     const cloth = (x, y, z) => {
       const n = speckle(x, y, z), top = 7.6 + 0.9 * Math.sin(x * 0.45 + z * 0.3), low = 0.1 + 0.8 * Math.sin(x * 0.38 - z * 0.33 + 2);
       const wash = Math.sin(x * 0.3 + y * 0.9 + z * 0.25) + Math.sin(z * 0.4 - x * 0.17 + y * 0.5 + 1.3) + (n / 100 - 0.5) * 1.4;
@@ -191,25 +199,32 @@
       if (y === 2 && n % 3 === 0 || y === 6 && n % 5 === 0) return SAGE;
       return (y > top ? RED : y > 4 ? WHITE : y > low ? GREEN : BLUE) + (wash < -0.8 ? 1 : wash > 0.8 ? 2 : 0);
     };
-    const flat = (x, z) => (Math.abs(z + 0.5) > 10 && Math.abs(x) < 10 ? (x + 60) % 6 : Math.abs(x) > 14 && Math.abs(z) < 5 ? (z + 60) % 6 : 3);
+    const flat = (x, z) => (Math.abs(x) < FX ? (x + 60) % 6 : Math.abs(z) < FZ ? (z + 60) % 6 : 3);
     const hide = (x, y, z) => { const n = speckle(x, y, z), m = flat(x, z); return y === 2 || y === 6 ? LEATHER_DARK : !m || y === 4 && m % 4 === 1 ? STUD : n < 20 ? LEATHER_LIGHT : LEATHER; };
-    for (let x = -17; x <= 17; x++) for (let z = -14; z <= 13; z++) {
-      if (inside(x, z, 0) && !inside(x, z, -1)) for (let y = -1; y <= 9; y++) if (y < 2 || y > 6) v.set(x, y, z, cloth(x, y, z));
-      if (inside(x, z, 1) && !inside(x, z, 0)) for (let y = 2; y <= 6; y++) v.set(x, y, z, hide(x, y, z));
-      if (inside(x, z, 2) && !inside(x, z, 1) && flat(x, z) === 0) v.set(x, 4, z, STUD);
-      if (inside(x, z, 2) && !inside(x, z, 1)) for (let y = -6; y <= -2; y++) { if (y > -6 || (x + z) & 1) v.set(x, y, z, (x + y + z) & 1 ? RING : speckle(x, y, z) < 18 ? SILVER_LIGHT : SILVER_DARK); }
+    for (let y = -6; y <= 9; y++) for (let x = -26; x <= 26; x++) for (let z = -20; z <= 19; z++) {
+      const c = S.clear(x / 4, at(y), (z + 0.5) / 4), g = Math.ceil(4 * c + 0.2), belt = y > 1 && y < 7;
+      if (y > -2 && c <= (belt ? 0.2 : -0.18)) v.set(x, y, z, LEATHER_DARK);
+      else if (g < 2 && y > -2 && !belt) v.set(x, y, z, cloth(x, y, z));
+      else if (g === 2 && belt) v.set(x, y, z, hide(x, y, z));
+      else if (g === 3 && y === 4 && !flat(x, z)) v.set(x, y, z, STUD);
+      else if (g === 3 && y < -1 && (y > -6 || (x + z) & 1)) v.set(x, y, z, (x + y + z) & 1 ? RING : speckle(x, y, z) < 18 ? SILVER_LIGHT : SILVER_DARK);
     }
+    const pz = proud(-2, 9);
+    v.proud = proud(2, 6);
+    for (let x = FX - 2; x <= FX + 2; x++) for (let y = -2; y <= 9; y++) {
+      const star = y % 2 === 0 ? (x - FX) % 4 === -2 || (x - FX) % 4 === 2 : x === FX;
+      v.set(x, y, pz, star ? WHITE + speckle(x, y, 3) % 2 : BLUE + speckle(x, y, 11) % 3);
+    }
+    return v;
+  });
+  const buckleVox = () => once("buckle", (v) => {
     for (let x = -3; x <= 3; x++) for (let y = 2; y <= 6; y++) {
       const rim = Math.abs(x) === 3 || y === 2 || y === 6;
-      if (rim) v.set(x, y, 11, y === 6 ? SILVER_LIGHT : y === 2 || x === 3 ? SILVER_DARK : SILVER);
-      else if (y === 4 && x >= 0) v.set(x, y, 11, SILVER_DARK);
+      if (rim) v.set(x, y, 10, y === 6 ? SILVER_LIGHT : y === 2 || x === 3 ? SILVER_DARK : SILVER);
+      else if (y === 4 && x >= 0) v.set(x, y, 10, SILVER_DARK);
     }
-    for (let x = 8; x <= 12; x++) for (let y = -2; y <= 9; y++) {
-      const star = y % 2 === 0 ? x % 4 === 0 : x === 10;
-      v.set(x, y, 11, star ? WHITE + speckle(x, y, 3) % 2 : BLUE + speckle(x, y, 11) % 3);
-    }
-    return (sash = v);
-  };
+    return v;
+  });
   const HEAD_PALETTE = ["#d99a74", "#1b1816", "#0e0c0b", "#2b2522", ORANGE, "#3f3732", "#857c72", "#c9c3b9", "#b9b2a7"];
   const [SKIN, HAIR, HAIR_DARK, PLAIT, TIE, BEARD_DARK, BEARD_MID, BEARD, BEARD_SHADE] = HEAD_PALETTE.map((_, i) => i);
   BL.characters.add({
@@ -281,7 +296,20 @@
           return g;
         };
         const head = (shut) => BL.models.merge(blocks, H.scaled(face(shut), u));
-        return { ...wear(), headOpen: head(false), headClosed: head(true) };
+        const body = wear(), { arm, armL, forearm, forearmL, leg, legL } = body, S = H.trunk(false), key = (k.traits.slim ? "s" : "r") + (k.traits.bodyShape || "");
+        const q = u / 4, on = (g, vox, y = 0, z = -q / 2, palette) => BL.models.merge(g, voxelGeometry(palette ? dense(vox) : vox, { unit: q, palette: palette || ARMOR_PALETTE, origin: { x: -q / 2, y, z }, rects: !!palette }));
+        const chest = S.from(3.825), waist = S.from(1.825) - 1.125, cuff = -0.14 * body.elbow.length;
+        const sash = sashVox(key, S, waist), buckle = createNode({ position: { x: 0, y: 0, z: 3 * u }, geometry: on(BL.models.geometry(), buckleVox(), 0.7 * u, (sash.proud - 22) * q, SASH_PALETTE) });
+        buckle.surface = true;
+        addChild(k.parts.torso, buckle);
+        body.torso = on(on(body.torso, cuirassVox(key, S, chest), chest * u, 0, ARMOR_PALETTE), sash, waist * u, 0, SASH_PALETTE);
+        body.arm = on(arm, pauldronVox(-1));
+        body.armL = on(armL, pauldronVox(1));
+        body.forearm = on(forearm, bracerVox(), cuff);
+        body.forearmL = forearmL === forearm ? body.forearm : on(forearmL, bracerVox(), cuff);
+        body.leg = on(leg, greaveVox(-1), -0.1 * u);
+        body.legL = on(legL, greaveVox(1), -0.1 * u);
+        return { ...body, headOpen: head(false), headClosed: head(true) };
       },
       hatNodes(k) {
         addChild(k.parts.head, createNode({ geometry: voxelGeometry(helmVox(), { unit: k.u / 2, palette: ARMOR_PALETTE, origin: { x: -3.5 * k.u, y: 0, z: -3 * k.u } }) }));
@@ -305,19 +333,6 @@
           geometry: voxelGeometry(kobeVox(), { unit: unit / 2, palette: KOBE_PALETTE, origin: { x: -0.5 * unit, y: 0, z: -0.5 * unit }, emissive: KOBE_GLOW })
         });
         addChild(k.root, k.parts.dog);
-        addChild(k.parts.torso, createNode({ position: { x: 0, y: 1.3 * k.u, z: 0 }, geometry: voxelGeometry(sashVox(), { unit: unit / 2, palette: SASH_PALETTE, origin: { x: -0.25 * unit, y: 0, z: 0 } }) }));
-        const q = k.u / 4, P = k.parts, mid = { x: -q / 2, y: 0, z: -q / 2 }, piece = (v, origin = mid) => createNode({ geometry: voxelGeometry(v, { unit: q, palette: ARMOR_PALETTE, origin }) });
-        const chest = piece(cuirassVox(!!k.traits.slim), { x: -q / 2, y: 0, z: 0 });
-        chest.position.y = 3.8 * k.u;
-        addChild(P.torso, chest);
-        for (const [s, arm, leg] of [[-1, P.armR, P.legR], [1, P.armL, P.legL]]) {
-          const bracer = piece(bracerVox()), shin = createNode();
-          bracer.forearm = 0.14;
-          addChild(arm, piece(pauldronVox(s)));
-          addChild(arm, bracer);
-          addChild(leg, shin);
-          addChild(shin, piece(greaveVox(s)));
-        }
       }
     }
   });
