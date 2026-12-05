@@ -9,16 +9,16 @@
   const SHOE_AT = { x: .71, y: .792, z: -.4, yaw: -1.05, size: .8 }, THIN = .0007, BLOCK = .36, FRONT = .14;
   const MOUTH = { x: SHOE_AT.x + Math.sin(SHOE_AT.yaw) * .3 * SHOE_AT.size, y: SHOE_AT.y + .05, z: SHOE_AT.z + Math.cos(SHOE_AT.yaw) * .3 * SHOE_AT.size };
   const TRAY = { x: -.46, y: .802, z: -.47 };
-  // The peek: a copper plate let into the felt at the dealer's edge, a raised guide across one end of it and a mirror in a
+  // The peek: a black plate let into the felt at the dealer's edge, a raised guide across one end of it and a mirror in a
   // little window beside that. The dealer's two cards go in under the guide together, lying sideways, from PAIR to PAIR.x +
   // IN. The shuffle is played AHEAD of it and the tray.
   const PEEK = { x: .25, y: .79, z: -.625 }, PAIR = { x: -.11, z: -.555 }, IN = .1, AHEAD = .36;
   const peekMesh = M.cached(() => {
-    const COPPER = "#c9986b", DARK = "#171b1e", at = (x, y, z) => ({ x, y, z });
-    const parts = [M.box({ w: .28, h: .01, d: .13, color: COPPER, offset: at(0, .005, 0) }), M.box({ w: .07, h: .012, d: .14, color: "#dcae80", offset: at(-.1, .042, 0) }),
+    const PLATE = "#20262a", DARK = "#0b0e10", at = (x, y, z) => ({ x, y, z });
+    const parts = [M.box({ w: .28, h: .01, d: .13, color: PLATE, offset: at(0, .005, 0) }), M.box({ w: .07, h: .012, d: .14, color: "#343c42", offset: at(-.1, .042, 0) }),
       M.box({ w: .066, h: .014, d: .078, color: DARK, offset: at(-.015, .014, 0) }), M.box({ w: .046, h: .004, d: .05, color: "#dcebf0", emissive: .3, offset: at(-.015, .022, 0) }),
       M.moved(M.lathe({ segments: 8, color: "#f2cf62", profile: [[0, 0], [.017, 0], [.017, .008], [0, .01]] }), .07, .01, 0)];
-    for (const z of [-.066, .066]) parts.push(M.box({ w: .07, h: .042, d: .008, color: COPPER, offset: at(-.1, .021, z) }));
+    for (const z of [-.066, .066]) parts.push(M.box({ w: .07, h: .042, d: .008, color: PLATE, offset: at(-.1, .021, z) }));
     return M.merge(...parts);
   });
   // How far `k` is from `from` to `to`, eased.
