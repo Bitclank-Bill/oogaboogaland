@@ -4568,7 +4568,9 @@ const reachOf = (text, changed) => {
   names.forEach((words, k) => { for (const w of words) { const d = declared.get(w); if (d !== undefined && d !== k) users[d].push(k); } });
   const seen = new Set(), queue = [], out = new Set(), owns = new Set(declared.values());
   for (const line of changed) { const k = at(line); if (k < 0 || starts[k] > line) continue; if (!owns.has(k) && !ids[k].length) return ["full"]; if (!seen.has(k)) { seen.add(k); queue.push(k); } }
-  while (queue.length) { const k = queue.pop(); ids[k].forEach((id) => out.add(id)); for (const u of users[k]) if (!seen.has(u)) { seen.add(u); queue.push(u); } }
+  // A reached statement that declares nothing and registers nothing is the run itself (`await runTasks();`, the ledger),
+  // so a change that reaches it (LANES, the body of runTasks) can reach every scene.
+  while (queue.length) { const k = queue.pop(); if (!owns.has(k) && !ids[k].length) return ["full"]; ids[k].forEach((id) => out.add(id)); for (const u of users[k]) if (!seen.has(u)) { seen.add(u); queue.push(u); } }
   return [...out];
 };
 const changedArgs = (args) => {
@@ -4594,11 +4596,13 @@ const changedArgs = (args) => {
     else if (file === "src/poker-panel.css") want("poker", file);
     else if (/^src\//.test(file) && !/^src\/map\//.test(file)) want("full", file);
   }
-  const picked = why.has("full") ? ["full"] : [...why.keys()];
+  // `full` stands in for every scene, perf and the poker protocol, never the apps' and Cloud Hopper's own checks, which run only when named.
+  const picked = why.has("full") ? ["full", ...[...why.keys()].filter((s) => STANDALONE.includes(s) && !["full", "perf", "poker-protocol"].includes(s))] : [...why.keys()];
   console.log(`changed since ${base.slice(0, 8)}: ${files.size} files → ${picked.length ? picked.map((s) => `${s} (${why.get(s)})`).join(", ") : "the global tier alone"}`);
   if ([...files].some((f) => f.startsWith("worker/"))) console.log("changed: the Worker changed too; its checks run apart: node --test \"worker/test/*.test.mjs\"");
   if (args.includes("--list")) process.exit(0);
-  return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked];
+  // "unit" keeps the global tier when the choice is one standalone check alone, which would otherwise run without it.
+  return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked, "unit"];
 };
 const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
 for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
