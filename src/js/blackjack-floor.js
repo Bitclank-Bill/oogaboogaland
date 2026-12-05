@@ -10,7 +10,7 @@
   const normal = t => { const x = Math.sin(t) / A, z = Math.cos(t) / B, l = Math.hypot(x, z); return [x / l, z / l]; };
   // The seats an equal way apart along the edge, each square to it: everything at a seat is placed by `at(u, v)`, u along the
   // edge to the player's right and v in from it, so every seat sits as far from its edge and keeps its things as the next.
-  const ends = 3 * Math.PI / 7, steps = 600, run = [0];
+  const ends = 1.4, steps = 600, run = [0];
   for (let k = 1; k <= steps; k++) { const p = edge(-ends + 2 * ends * (k - 1) / steps), q = edge(-ends + 2 * ends * k / steps); run.push(run[k - 1] + Math.hypot(q[0] - p[0], q[1] - p[1])); }
   const along = f => { const want = f * run[steps]; let k = 1; while (k < steps && run[k] < want) k++; return -ends + 2 * ends * (k - 1 + (want - run[k - 1]) / (run[k] - run[k - 1])) / steps; };
   const seats = Array.from({ length: R.SEATS }, (_, i) => {
