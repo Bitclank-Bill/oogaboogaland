@@ -211,6 +211,35 @@
   // The caption strip's place under the hologram: pixels between the hologram's foot and it, the lines of caption
   // over two it keeps room for (a wide screen, a narrow one), and the least it stands off the screen's foot.
   const STRIP = { gap: 8, spare: [1, 3], margin: 6 };
+  // Reading aloud: the strip's toggle has each caption spoken as it appears, off until asked for and remembered on
+  // the device under `key`. Every caption is recorded in each of `voices` (Kokoro's, CREDITS.md: George the first
+  // and the one a visitor starts with, the choice kept under `who` and changed by the button beside the toggle), one
+  // MP3 a line under `at`, named by its show and its caption's hash (`clipOf`), so a caption changed since it was
+  // recorded names a clip that is not there (src/media/genesis-voice/README.md says how they are made). Only the
+  // line being said and the one after it are fetched, and only while reading aloud is on. A show plays every line
+  // through one `<audio>` element, its `src` changed a line, which the press that turned reading aloud on (or, with
+  // it on already, the press that started the show) has played once, muted: a phone's browser lets an element
+  // sound by itself only after that. A second element fetches the next line ahead and never plays. The voice has
+  // its own row in the sound panel (`channel`, BL.sound's), held while a show plays. A clip that will not load or
+  // play gives its line to the browser's own speech where the device has an English voice of its own
+  // (speechSynthesis, `localService`: nothing fetched); where it has none the line is shown and not said. `found`
+  // is whether this page has the clips at all: unknown (null) until one has sounded or the first has failed; false
+  // (the single-file page carries none) takes the voice's button away and asks for no more. A line still being
+  // spoken when the next is due holds the show's clock `lead` seconds short of it until the line ends, so no line
+  // is cut off and the voice never falls behind the show; `hold` is the longest a line may hold it (a clip that
+  // never arrives, a browser that never says a line has ended). Silent while the game's sound is muted.
+  const VOICE = {
+    key: "oogaboogaland.genesis-read-aloud", who: "oogaboogaland.genesis-voice", voices: ["george", "heart"], channel: "genesis", lead: 0.05, hold: 12, found: null,
+    // Beside the page: the sources' own folder opened as src/index.html, the repository's from the single file, the site's /media/.
+    at: `${location.pathname.endsWith("/src/index.html") ? "" : location.protocol === "file:" ? "src/" : "/"}media/genesis-voice/`
+  };
+  // A caption's clip in a voice: FNV-1a (32 bits) of the caption as it is written, in hex.
+  const clipOf = (voice, key, text) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); } return `${VOICE.at}${voice}/${key}-${(h >>> 0).toString(16).padStart(8, "0")}.mp3`; };
+  // A caption as it is said: its signs in words, what cannot be said left out.
+  const SAID = [[/\[(\d+)\]/g, "$1"], [/§\s*/g, "section "], [/→/g, " to "], [/[·…]/g, ", "], [/²/g, " squared"], [/³/g, " cubed"], [/ = /g, " equals "], [/ \+ /g, " plus "], [/ × /g, " times "], [/≥/g, " at least "], [/[✓✗"]/g, ""]];
+  const said = (text) => SAID.reduce((out, [from, to]) => out.replace(from, to), text);
+  // The browser's voice: an English one that speaks on the device, its default English first; null where it has none.
+  const voiceOf = (synth) => { const here = synth.getVoices().filter((v) => v.localService && /^en\b/i.test(v.lang)); return here.find((v) => v.default) || here.find((v) => /^en[-_]US/i.test(v.lang)) || here[0] || null; };
   // The size of a show that names none, in the stage's units: 12 across, its floor at 0, its parts up to 4.45 and
   // the show's name over them (`NAME`: how far under the stage's top it is written, and its size).
   const SIZE = { w: 12, h: 5.4, foot: -0.65 }, NAME = { down: 0.22, size: 1.4 };
@@ -336,7 +365,7 @@
   // (degrees), o.window the wall's window where it is not the stage's own ({ low, high } in degrees over the eye, top the height in metres it stays under), o.from where the visitor stands, o.turn(x, y, z) turning their view to a point (the pilot's, once:
   // pressing WATCH asked for it), o.holo whether the hologram's glass and
   // light are drawn (WebGL), o.lights the scene's render options (dimmed in place, given back), o.ui the caption
-  // strip's elements, o.done
+  // strip's elements (`voice` its read-aloud toggle, `who` the button that changes the voice), o.sound the game's sound (`muted`, `subscribe`, `channel`), o.done
   // called once it has ended. Returns its controller.
   const play = (key, o) => {
     const script = SHOWS[key], W = o.window || STAGE;
@@ -400,6 +429,91 @@
     // The caption strip: the show's name, its current line and the STOP button.
     const ui = o.ui, gone = new AbortController();
     let line = -1, t = 0, stopping = -1, ended = false;
+    // Reading aloud (`VOICE`). `voice` the element every line plays through and `ahead` the one that fetches the
+    // next (made when first wanted), `speaking` the line being said (`voice`, or the browser's utterance) and
+    // `saying` its clip's address, `held` how long it has held the clock, `who` the voice, `bad` the clips that
+    // failed, `level` the voice's row in the sound panel.
+    const synth = ui && ui.voice && window.speechSynthesis && typeof window.SpeechSynthesisUtterance === "function" ? window.speechSynthesis : null;
+    const recorded = !!(ui && ui.voice && typeof window.Audio === "function"), bad = new Set();
+    const level = o.sound && o.sound.channel && (synth || recorded) ? o.sound.channel(VOICE.channel) : null;
+    let aloud = false, speaking = null, saying = "", held = 0, who = VOICE.voices[0], voice = null, ahead = null, unlocked = false;
+    // Only this show's own voice is stopped: its clip, or the utterance it gave the browser.
+    const hush = () => {
+      if (speaking && speaking === voice) voice.pause();
+      else if (speaking && synth) synth.cancel();
+      speaking = null; saying = ""; held = 0;
+    };
+    // The browser's own speech: the line whose clip failed, and every line where this page has no clips.
+    const speak = (text) => {
+      const by = synth ? voiceOf(synth) : null;
+      if (!by) return;
+      const u = new window.SpeechSynthesisUtterance(said(text)), over = () => { if (speaking === u) speaking = null; };
+      u.voice = by; u.lang = by.lang; u.volume = level ? level.gain : 1; u.onend = u.onerror = over;
+      speaking = u;
+      synth.speak(u);
+    };
+    // The voice's button: its voice's name, there while reading aloud and this page has the clips (the strip, a
+    // button wider or narrower, placed again).
+    const named = () => { ui.who.textContent = `VOICE: ${who.toUpperCase()}`; ui.who.hidden = !aloud || VOICE.found === false; place(); };
+    const clips = () => recorded && VOICE.found !== false;
+    // A clip failed: before any has sounded on this page, the page has none (the voice's button goes, the browser's
+    // speech reads from here on); after, that line alone is the browser's.
+    const failed = (a) => {
+      const url = a.getAttribute("src");
+      if (!url) return;
+      bad.add(url);
+      if (VOICE.found === null) { VOICE.found = false; if (ui.who) named(); }
+      if (a === voice && speaking === voice && saying === url) { speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); }
+    };
+    const element = (plays) => {
+      const a = new window.Audio();
+      a.preload = "auto";
+      a.addEventListener("error", () => failed(a), { signal: gone.signal });
+      if (!plays) return a;
+      a.addEventListener("playing", () => { VOICE.found = true; }, { signal: gone.signal });
+      a.addEventListener("ended", () => { VOICE.found = true; if (speaking === a) { speaking = null; saying = ""; } }, { signal: gone.signal });
+      return a;
+    };
+    const load = (a, url) => { if (a.getAttribute("src") !== url) { a.setAttribute("src", url); a.load(); } };
+    const say = (text) => {
+      if (!aloud) return;
+      hush();
+      if (!text || o.sound && o.sound.muted) return;
+      const url = clipOf(who, key, text);
+      if (!clips() || bad.has(url)) { speak(text); return; }
+      if (!voice) voice = element(true);
+      load(voice, url);
+      speaking = voice; saying = url;
+      voice.muted = false; voice.volume = level ? level.gain : 1;
+      if (voice.currentTime) voice.currentTime = 0;
+      // Refused (not for being hushed before it began): the browser's speech takes the line.
+      const played = voice.play();
+      if (played) played.catch((error) => { if (error && error.name === "AbortError" || speaking !== voice || saying !== url) return; speaking = null; saying = ""; speak(text); });
+      // The next line's clip, fetched ahead by the element that never plays.
+      const next = line + 1 < script.captions.length ? clipOf(who, key, script.captions[line + 1][1]) : "";
+      if (next && !bad.has(next)) { if (!ahead) ahead = element(false); load(ahead, next); }
+    };
+    // Inside the press that turns reading aloud on, or that starts a show with it on: the element plays once, muted
+    // (the line that is showing, or the first), and the browser's speech says nothing once, so both may sound later
+    // without a press of their own (a phone's browser asks for that).
+    const unlock = () => {
+      if (unlocked || !aloud) return;
+      unlocked = true;
+      const by = synth ? voiceOf(synth) : null;
+      if (by && !synth.speaking && !synth.pending) { const u = new window.SpeechSynthesisUtterance(""); u.voice = by; u.lang = by.lang; u.volume = 0; synth.speak(u); }
+      if (!clips() || voice && speaking === voice) return;
+      const url = clipOf(who, key, script.captions[Math.max(0, line)][1]);
+      if (bad.has(url)) return;
+      if (!voice) voice = element(true);
+      const a = voice;
+      load(a, url);
+      a.muted = true;
+      const played = a.play();
+      if (played) played.then(() => { if (speaking !== a) a.pause(); }, () => {});
+    };
+    const quiet = o.sound && (synth || recorded) ? o.sound.subscribe((muted) => { if (muted) hush(); }) : null;
+    // The voice's level moved in the sound panel: the line being said takes it at once.
+    if (level) level.subscribe((gain) => { if (speaking) speaking.volume = gain; });
     // The strip stands just under the hologram's foot, as the view turned to the show sees it (`STRIP`): its top
     // `gap` pixels under the foot when its caption runs to the lines it usually has (two, and `spare` more: one on
     // a wide screen, three on a narrow one, whose lines are shorter), a longer caption growing upward from there;
@@ -412,8 +526,36 @@
     if (ui) {
       ui.kicker.textContent = o.aspect < 1 ? `${script.title} · turn the screen sideways to see it larger` : script.title; ui.caption.textContent = ""; ui.box.hidden = false;
       ui.close.addEventListener("click", () => { ui.close.blur(); stop(); }, { signal: gone.signal });
+      if (ui.voice) {
+        ui.voice.hidden = !synth && !recorded;
+        if (synth || recorded) {
+          try { aloud = localStorage.getItem(VOICE.key) === "on"; } catch {}
+          ui.voice.setAttribute("aria-pressed", String(aloud));
+          const again = () => { if (aloud && line >= 0 && stopping < 0) say(script.captions[line][1]); else hush(); };
+          ui.voice.addEventListener("click", () => {
+            aloud = !aloud; ui.voice.blur(); ui.voice.setAttribute("aria-pressed", String(aloud));
+            try { localStorage.setItem(VOICE.key, aloud ? "on" : "off"); } catch {}
+            if (ui.who && recorded) named();
+            again();
+            unlock();
+          }, { signal: gone.signal });
+          // The voice's button, while reading aloud: the next voice, the line being said begun again in it.
+          if (ui.who && recorded) {
+            try { const kept = localStorage.getItem(VOICE.who); if (VOICE.voices.includes(kept)) who = kept; } catch {}
+            named();
+            ui.who.addEventListener("click", () => {
+              who = VOICE.voices[(VOICE.voices.indexOf(who) + 1) % VOICE.voices.length]; ui.who.blur();
+              try { localStorage.setItem(VOICE.who, who); } catch {}
+              named();
+              again();
+            }, { signal: gone.signal });
+          }
+        }
+      }
       place();
       addEventListener("resize", place, { signal: gone.signal });
+      // Reading aloud on already: the press that started this show is the one that lets its voice sound.
+      unlock();
     }
     const caption = () => {
       let at = -1;
@@ -422,6 +564,7 @@
       if (at === line || !ui) return;
       line = at;
       ui.caption.textContent = at >= 0 ? script.captions[at][1] : "";
+      say(at >= 0 ? script.captions[at][1] : "");
     };
     const end = () => {
       if (ended) return;
@@ -429,12 +572,19 @@
       restore();
       removeChild(o.root, group);
       geos.length = 0; labels.length = 0;
+      hush();
       gone.abort();
+      // The two elements let go, a clip still on its way given up; the voice's row leaves the sound panel.
+      for (const a of [voice, ahead]) if (a) { a.removeAttribute("src"); a.load(); }
+      voice = ahead = null;
+      if (quiet) quiet();
+      if (level) level.release();
+      if (ui && ui.who) ui.who.hidden = true;
       if (ui) { ui.box.hidden = true; ui.caption.textContent = ""; ui.box.style.removeProperty("--gs-bottom"); }
       if (o.done) o.done();
     };
-    // Stopped: the hologram powers off, and then it ends.
-    const stop = () => { if (!ended && stopping < 0) stopping = 0; };
+    // Stopped: the voice at once, the hologram as it powers off.
+    const stop = () => { if (!ended && stopping < 0) { stopping = 0; hush(); } };
     let power = 0;
     const self = {
       key,
@@ -442,7 +592,13 @@
       get t() { return t; },
       update(dt, px, pz) {
         if (ended) return;
-        t += dt;
+        // A line still being said holds the clock just short of the next one (or of the last one's going).
+        let pass = dt;
+        if (speaking && stopping < 0) {
+          const next = line + 1 < script.captions.length ? script.captions[line + 1][0] : script.length - 2.5;
+          if (t + dt >= next - VOICE.lead) { held += dt; if (held < VOICE.hold) pass = Math.max(0, next - VOICE.lead - t); else hush(); }
+        }
+        t += pass;
         if (stopping >= 0) stopping += dt;
         else if (t >= script.length || Math.hypot(px - o.from.x, pz - o.from.z) > STAGE.away) stop();
         // Power: on over STAGE.on, off over STAGE.off (or by the script's end); the hologram opens and folds on its
@@ -496,9 +652,9 @@
       stop,
       // Gone at once, the lights back (the room left mid-show).
       end,
-      get stats() { return { key, t, running: !ended, power, nodes: parts.children.length, scale, foot, wide: Z.w, aim: { ...aim }, labels: labels.filter((l) => l.alpha > 0.01).length }; }
+      get stats() { return { key, t, running: !ended, power, nodes: parts.children.length, scale, foot, wide: Z.w, aim: { ...aim }, labels: labels.filter((l) => l.alpha > 0.01).length, aloud, voice: who, saying: !speaking ? "" : speaking === voice ? saying : "speech", elements: (voice ? 1 : 0) + (ahead ? 1 : 0) }; }
     };
     return self;
   };
-  BL.timechainGenesisShows = { SHOWS, STAGE, HUE, play, has: (key) => Object.hasOwn(SHOWS, key), add: (key, script) => { SHOWS[key] = script; } };
+  BL.timechainGenesisShows = { SHOWS, STAGE, HUE, VOICE, clipOf, said, play, has: (key) => Object.hasOwn(SHOWS, key), add: (key, script) => { SHOWS[key] = script; } };
 })();

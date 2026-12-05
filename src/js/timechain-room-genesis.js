@@ -2341,7 +2341,8 @@
       showing = SHOWS.play(key, {
         root: built.root, az: mid ? MID_SHOW.az : azOf(plinth), window: mid ? MID_SHOW.window : null, eye: { x: px, y: 1.6, z: pz }, from: { x: px, z: pz }, turn: BL.pilot.turnToward,
         fov: 58, aspect: innerWidth / Math.max(1, innerHeight), holo: drawnBy !== "canvas2d", lights: BL.scenes.timechain.renderOpts,
-        ui: { box: document.getElementById("genesis-show"), kicker: document.getElementById("genesis-show-kicker"), caption: document.getElementById("genesis-show-caption"), close: document.getElementById("genesis-show-close") },
+        ui: { box: document.getElementById("genesis-show"), kicker: document.getElementById("genesis-show-kicker"), caption: document.getElementById("genesis-show-caption"), close: document.getElementById("genesis-show-close"), voice: document.getElementById("genesis-show-voice"), who: document.getElementById("genesis-show-who") },
+        sound: BL.sound,
         done: () => { showing = null; unveil(); }
       });
       veil(mid ? -1 : plinth, showing.stats);
