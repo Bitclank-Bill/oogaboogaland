@@ -217,7 +217,10 @@
     // The bet being chosen, kept from round to round, always an even amount the table and the stack allow.
     let amount = R.DEFAULTS.min;
     const limits = () => {
-      const s = current(), p = s?.seats[mine], most = p ? Math.min(s.rules.max, inHand(p) - sideStake()) : 0;
+      const s = current(), p = s?.seats[mine];
+      // Side bets the stack can no longer cover beside the smallest bet are let go, the last chosen first, so they never keep the visitor from betting.
+      if (p) for (let k = sidesOn.length - 1; k >= 0 && inHand(p) - sideStake() < s.rules.min; k--) sidesOn[k] = false;
+      const most = p ? Math.min(s.rules.max, inHand(p) - sideStake()) : 0;
       return p && most >= s.rules.min ? { min: s.rules.min, max: most - most % 2, wager: p.wager } : null;
     };
     // The side bets chosen, each the table's minimum while on, kept from round to round.
@@ -230,7 +233,8 @@
       if (l) amount = BL.math.clamp(amount, l.min, l.max);
       for (const el of [slider, typed, ...sizes]) el.disabled = !open;
       const p = current()?.seats[mine], sideable = open && !!p?.extras;
-      sideButtons.forEach((b, k) => { b.disabled = !sideable || !sidesOn[k] && inHand(p) < amount + sideStake() + current().rules.min; b.setAttribute("aria-pressed", String(sidesOn[k])); text(b, (k ? "21+3 " : "Perfect Pairs ") + say(current()?.rules.min || 0)); });
+      // (one chosen can always be let go while bets are open)
+      sideButtons.forEach((b, k) => { b.disabled = sidesOn[k] ? !(p?.extras && current().phase === "bets" && !locked) : !sideable || inHand(p) < amount + sideStake() + current().rules.min; b.setAttribute("aria-pressed", String(sidesOn[k])); text(b, (k ? "21+3 " : "Perfect Pairs ") + say(current()?.rules.min || 0)); });
       if (l) { slider.min = String(l.min); slider.max = String(l.max); }
       slider.value = String(amount);
       if (document.activeElement !== typed) typed.value = say(amount);
