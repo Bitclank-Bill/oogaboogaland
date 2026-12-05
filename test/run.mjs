@@ -41229,7 +41229,10 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 400) { const v = t.snapshot(), p = v.seats[v.turn]; if (!p || !p.bot) break; BL.pokerRules.botAction(t, p.id); } g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2); g = 0; while ((P.room.tables[${T}].deal.beforeResult || P.room.tables[${T}].deal.dealing) && g++ < 160) B.advance(0.25, 0.25);
     for (const p of t.snapshot().seats) if (p) t.leave(p.id);
     B.advance(0.9, 1 / 30);
-    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); for (let k = 0; k < 3; k++) document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30);
+    // A frame between the join and the bot counter's +, as a visitor has: the panel draws table four's own counter, not the
+    // one it last drew for the table shown before, which a hand under way there had shut ("between hands only").
+    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); B.advance(1 / 30, 1 / 30);
+    for (let k = 0; k < 3; k++) { document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30); }
     // The bots take the longest names a seat holds (32 characters), one with no break in it, so every label, plaque and
     // result names them at full length.
     const LONG = ${JSON.stringify(POKER_LONG_NAMES)};
