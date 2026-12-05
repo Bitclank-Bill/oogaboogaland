@@ -208,6 +208,8 @@
       // last chair has no gap there: its chips stand past its cards.
       // A seat's own chips at the edge by the player's left hand, as at a poker table, the fewest chips that make them, in one to three stacks with the
       // high colours below. The first seat's left hand is at the table's end, so it keeps them at its right.
+      // Where each of up to three stacks stands, in stack widths along the edge and in from it: two side by side, the third behind them.
+      const SPOTS = [[0, 0], [1, 0], [.5, .87]];
       const stackAt = (j, amount) => {
         if (held[j] === amount) return;
         held[j] = amount;
@@ -218,7 +220,7 @@
         const count = Math.min(3, Math.max(1, Math.ceil(total / 12))), each = Math.ceil(total / count);
         let used = 0, stack = 0, level = 0;
         for (let d = composition.length - 1; d >= 0; d--) for (let left = composition[d]; left > 0;) {
-          const n = Math.min(left, each - level), [x, z] = seats[j].at(side * (.4 + stack * pitch), .27), c = pile[used] || (pile[used] = node(root, null));
+          const n = Math.min(left, each - level), [x, z] = seats[j].at(side * (.6 + SPOTS[stack][0] * pitch), .27 + SPOTS[stack][1] * pitch), c = pile[used] || (pile[used] = node(root, null));
           c.denom = d; c.chips = n; c.geometry = column(colours, d, n); c.visible = true;
           c.position.x = x; c.position.y = .798 + level * chips.STEP; c.position.z = z;
           used++; left -= n; level += n;
