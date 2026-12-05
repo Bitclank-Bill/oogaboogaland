@@ -206,12 +206,12 @@
       };
       // Two columns abreast in the gap to the next chair, at the player's right hand, the high colours toward the dealer. The
       // last chair has no gap there: its chips stand past its cards.
-      // A seat's own chips at the edge by the player's right hand, the fewest chips that make them, in one to three stacks with the
-      // high colours below. The last seat's right hand is at the table's end, so it keeps them at its left.
+      // A seat's own chips at the edge by the player's left hand, as at a poker table, the fewest chips that make them, in one to three stacks with the
+      // high colours below. The first seat's left hand is at the table's end, so it keeps them at its right.
       const stackAt = (j, amount) => {
         if (held[j] === amount) return;
         held[j] = amount;
-        const pile = stacks[j], side = j === R.SEATS - 1 ? -1 : 1, pitch = 2 * PM.CHIP_R + .012;
+        const pile = stacks[j], side = j === 0 ? 1 : -1, pitch = 2 * PM.CHIP_R + .012;
         composition.fill(0);
         for (let d = chips.DENOMS.length - 2, left = amount; d >= 0; d--) { composition[d] = Math.floor(left / chips.DENOMS[d]); left -= composition[d] * chips.DENOMS[d]; }
         let total = 0; for (let d = 0; d < composition.length; d++) total += composition[d];
