@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { load as loadLectures } from "../scripts/lecture-check.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -37960,7 +37960,7 @@ const cabinetVisit = id => ({ name: `cabinet ${id}`, why: "rule: each cabinet co
   }
 } });
 for (const id of ["cloud-hopper", "drop", "orbit", "mine", "invaders", "stampede", "pong", "snake", "flap", "breaker", "dash", "stacker"]) {
-  scene("arcade", { label: `cabinet ${id} desktop`, exclusive: true, query: "character=portlandhodl&pos=0", opts: { motion: true }, steps: [cabinetVisit(id)] });
+  scene("arcade", { label: `cabinet ${id} desktop`, query: "character=portlandhodl&pos=0", opts: { motion: true }, steps: [cabinetVisit(id)] });
   scene("arcade", { label: `cabinet ${id} phone`, query: "character=portlandhodl&pos=0", opts: { w:390,h:844,mobile:true,motion:true }, steps: [cabinetVisit(id)] });
 }
 // ---- Ooga Raid ----
@@ -60872,9 +60872,11 @@ const runTasks = async () => {
   const picked = tasks.filter((t) => (t.perf ? PERF : PICKED.includes(t.scene)));
   if (ONLY && (PICKED.length || PERF) && !picked.length) throw new Error(`No requested scene checks match ONLY=${ONLY}`);
   // The perf floor runs first and alone, so no other Chrome skews its frame timing.
+  const phaseStart = Date.now();
   realTimeTask = true;
   for (const t of picked.filter((t) => t.perf)) await t.run();
   realTimeTask = false;
+  phases.perf = Date.now() - phaseStart;
   // The longest sessions first, by their last run's wall time in untracked/test-times.json (a session not timed yet
   // counts as longest, in the order it was registered), so the lanes finish together rather than one running the
   // longest session alone at the end. Only the order changes: every session runs in a fresh or reset Chrome either way.
@@ -60886,7 +60888,10 @@ const runTasks = async () => {
   const lane = async () => {
     while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
   };
+  const laneStart = Date.now(), unit = unitBeside();
   await Promise.all(Array.from({ length: LANES }, lane));
+  phases.lanes = Date.now() - laneStart;
+  if (unit) await unit;
   mkdirSync(dirname(TIMES), { recursive: true });
   writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
   // Pool resets and killed children can still own GPU resources after their last check.
@@ -60895,10 +60900,37 @@ const runTasks = async () => {
   // Strict travel deadlines and CPU-heavy Canvas playthroughs must observe
   // their own frame delivery, rather than other Chrome renderers or heap snapshots.
   // Preserve every assertion, frame and watchdog while ordinary scenes keep their lanes.
-  for (const t of picked.filter((t) => !t.perf && t.exclusive)) await t.run();
+  const alone = Date.now();
+  for (const t of picked.filter((t) => !t.perf && t.exclusive)) { const t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
+  writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
   await dispose();
+  phases.exclusive = Date.now() - alone;
 };
-if (!PICKED.length && !PERF) console.log(`Global tier only. Name scenes to test them too: npm test -- ${SCENES.join(" ")} | full`);
+// Wall time of each phase of the run, printed with the total so a slow run says where its time went.
+const phases = {};
+// The global tier is Node alone, so while browser lanes run it runs beside them in a child process (its shim installs
+// browser globals, which this process must not have while it drives Chrome), finishing before the exclusive sessions,
+// which keep the machine to themselves. The child prints its FAIL lines as they come and hands its records back here.
+const UNIT_CHILD = process.env.UNIT_CHILD;
+const UNIT_ARGS = ARGS.filter((a) => a === "unit" || a === "cloud-hopper-controller" || /-unit$|-review$|^water-baseline$/.test(a));
+let unitRan = false;
+const unitBeside = () => {
+  if (UNIT_CHILD || !(UNIT || ARGS.includes("cloud-hopper-controller")) || !PICKED.length) return null;
+  unitRan = true;
+  const file = join(mkdtempSync(join(tmpdir(), "ooga-unit-")), "results.json");
+  const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...(UNIT_ARGS.length ? UNIT_ARGS : ["unit"])], { env: { ...process.env, UNIT_CHILD: file }, stdio: ["ignore", "inherit", "inherit"] });
+  const t0 = Date.now();
+  return new Promise((done) => child.on("exit", (code, signal) => {
+    phases.unit = Date.now() - t0;
+    let records = null;
+    try { records = JSON.parse(readFileSync(file, "utf8")); } catch { /* The child died before handing its records back. */ }
+    rmSync(dirname(file), { recursive: true, force: true });
+    if (records) results.push(...records);
+    else record("global tier: the child process running it hands back its records", false, `exited ${signal || code} without them`);
+    done();
+  }));
+};
+if (!PICKED.length && !PERF && !UNIT_CHILD) console.log(`Global tier only. Name scenes to test them too: npm test -- ${SCENES.join(" ")} | full`);
 if (BROWSER_ONLY) console.log("Browser scenes only; global tier not run.");
 await runTasks();
 if (ARGS.includes("cloud-hopper-arcade")) {
@@ -60910,7 +60942,8 @@ if (ARGS.includes("ooga-chat-app")) { await oogaChatAppChecks(); await dispose()
 if (ARGS.includes("character-catalog-app")) { await characterCatalogAppChecks(); await dispose(); }
 if (ARGS.includes("equipment-app")) { await equipmentAppChecks(); await dispose(); }
 // The shim installs browser globals in this process, so it runs after the browser lanes finish with Chrome.
-if (UNIT || ARGS.includes("cloud-hopper-controller")) await unitChecks();
+if ((UNIT || ARGS.includes("cloud-hopper-controller")) && !unitRan) { const t0 = Date.now(); await unitChecks(); phases.unit = Date.now() - t0; }
+if (UNIT_CHILD) { writeFileSync(UNIT_CHILD, JSON.stringify(results)); process.exit(0); }
 if (PROTOCOL) await pokerProtocolChecks();
 
 // The ledger is the memory a session does not have: every failing check, how many runs in a row it has
@@ -60939,6 +60972,7 @@ writeFileSync(LEDGER, JSON.stringify(ledger, null, 1) + "\n");
 const failed = results.filter((r) => !r.ok && !r.open), open = results.filter((r) => r.open);
 if (retried.length) console.log(`\n${retried.length} session${retried.length === 1 ? "" : "s"} retried after an infrastructure error:\n${retried.map((r) => `  ${r}`).join("\n")}`);
 console.log(`\n${results.length - failed.length - open.length}/${results.length} checks passed${open.length ? `, ${open.length} known open` : ""} in ${(performance.now() / 60000).toFixed(1)} min`);
+if (Object.keys(phases).length > 1) console.log(`  ${Object.entries(phases).filter(([, ms]) => ms > 500).map(([phase, ms]) => `${phase} ${(ms / 60000).toFixed(1)} min`).join(" · ")}`);
 const stuck = failed.filter((r) => ledger[r.name].streak >= 2);
 if (stuck.length) console.log(`\nSTOP · these failed ${stuck.length === 1 ? "this run and the last" : "in consecutive runs"}; do not try another fix, hand them to the maintainer with untracked/test-ledger.json:\n${stuck.map((r) => `  ${r.name} (${ledger[r.name].streak} runs since ${ledger[r.name].first})`).join("\n")}`);
 process.exit(failed.length ? 1 : 0);
