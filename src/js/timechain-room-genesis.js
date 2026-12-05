@@ -675,6 +675,8 @@
       note: "A dark slab carrying the block's header and its coinbase, cradled between two chrome pylons banded in Bitcoin orange, a chain beginning along its crown. Every value is the block's own.", sources: [SRC.block0] }
   ];
   // The ring: one plinth per entry, or per shared plinth, in the order the entries come (the viewer pages them so).
+  // `plinthIndex` is the entry's own plinth, which is not always the one made last: a shared plinth's entries need not
+  // come one after another (THE FAQ joins the cypherpunks' plinth after CyberCash's is made).
   const PLINTHS = [];
   const byPlinth = new Map();
   EXHIBITS.forEach((ex, i) => {
@@ -683,7 +685,7 @@
     if (id === "centre") return;
     if (!byPlinth.has(id)) { const p = { id, model: id, entries: [] }; byPlinth.set(id, p); PLINTHS.push(p); }
     byPlinth.get(id).entries.push(ex);
-    ex.plinthIndex = PLINTHS.length - 1;
+    ex.plinthIndex = PLINTHS.indexOf(byPlinth.get(id));
   });
 
   // ---------- the room's measure ----------
@@ -2654,7 +2656,7 @@
         if (owner.kind === "live" && owner.slot.spec.id === "mark") { window.open(MEMPOOL_URL, "_blank", "noopener,noreferrer"); return true; }
         // A PLAY sign starts its show: the middle's by their own entry, the ring's by the entry it stands for; the
         // sign goes, and its tip with it.
-        if (owner.kind === "genesis-play") { const ex = owner.index >= 0 ? EXHIBITS[owner.index] : play.ex; if (ex && !showing && SHOWS && SHOWS.has(ex.key)) { watch(ex.key, ex.plinthIndex); play.level = play.midLevel = 0; play.node.visible = false; for (const n of play.mid) n.visible = false; if (hud && hud.tooltip) hud.tooltip.hide(); } return true; }
+        if (owner.kind === "genesis-play") { const ex = owner.index >= 0 ? EXHIBITS[owner.index] : play.ex; if (ex && !showing && SHOWS && SHOWS.has(ex.key)) { watch(ex.key, owner.index >= 0 ? ex.plinthIndex : play.at); play.level = play.midLevel = 0; play.node.visible = false; for (const n of play.mid) n.visible = false; if (hud && hud.tooltip) hud.tooltip.hide(); } return true; }
         if (owner.kind !== "genesis") return false;
         if (EXHIBITS[owner.index].plinth !== "centre" && portal.hit(EXHIBITS[owner.index].plinthIndex)) return true;
         look(owner.index);

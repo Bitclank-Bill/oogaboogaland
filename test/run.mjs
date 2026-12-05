@@ -34435,6 +34435,53 @@ const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY si
       JSON.stringify(phone));
   } finally { await b.send("Emulation.clearDeviceMetricsOverride"); await b.evaluate(`delete window.__shows`); }
 } };
+// Every entry's show at its own plinth (timechain-room-genesis.js `plinthIndex`, `watch`): a shared plinth's entries
+// need not come one after another in the table (THE FAQ joins the cypherpunks' plinth after CyberCash's is made), so
+// each entry is tried both ways a visitor starts it, by the viewer's ▶ WATCH button and by a press on the PLAY sign
+// behind its plinth with the visitor at its card, and the hologram and the shutter are found by where they stand.
+const timechainShowPlaces = { name: "timechain show places", why: "regression: THE FAQ's show played behind CyberCash's plinth and shuttered CyberCash's plaques, its index taken from the plinth made last", run: async (b) => {
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  await b.evaluate(`(() => { const K = __shows, G = K.G, DEG = Math.PI / 180;
+    // The plinth an entry is on, by the ring's own lists; and the plinth nearest a point, by its bearing from the middle.
+    K.ring = G.EXHIBITS.filter((ex) => G.PLINTHS.some((p) => p.entries.includes(ex))).map((ex) => ({ ex, own: G.PLINTHS.findIndex((p) => p.entries.includes(ex)) }));
+    K.nearest = (x, z) => { let best = -1, least = Infinity; for (let i = 0; i < G.PLINTHS.length; i++) { const s = G.spotOf(i), d = Math.abs(Math.atan2(Math.sin(Math.atan2(x, -z) - s.az * DEG), Math.cos(Math.atan2(x, -z) - s.az * DEG))); if (d < least) { least = d; best = i; } } return best; };
+    // Where a show stands: its hologram, the shutter, and whether its own plinth's pieces are put away.
+    K.place = (own) => { const s = G.showing(), sh = K.N().showShutter; return { key: s ? s.key : "", holo: s ? K.nearest(s.stats.aim.x, s.stats.aim.z) : -1, shutter: sh.visible ? K.nearest(sh.position.x, sh.position.z) : -1, hidden: K.B.genesis.plinthState().split(" ")[own][4] === "1" }; };
+    // The visitor at an entry's own card: on a shared plinth the cards stand side by side, a pitch apart.
+    K.card = (n) => { const { ex, own } = K.ring[n], p = G.PLINTHS[own], count = p.entries.length, pitch = count > 1 ? (G.widthOf(p) - 1.2 * G.BIG) / (count - 1) : 0, s = G.spotOf(own), a = s.az * DEG + (p.entries.indexOf(ex) - (count - 1) / 2) * pitch / G.RING, r = G.RING - 2.5, x = r * Math.sin(a), z = -r * Math.cos(a);
+      K.B.pilot.navigate({ position: { x, y: 0, z }, yaw: Math.atan2(x - s.x, z - s.z), pitch: -0.38, dist: 0.6 }); K.B.pilot.enterClose(); K.B.advance(1.2, 1 / 30);
+      return { at: G.play.at, entry: G.play.ex ? G.play.ex.key : "", sign: K.sign("showPlay") }; };
+  })()`);
+  // The viewer's ▶ WATCH button, every entry in one pass.
+  const watched = await b.evaluate(`(() => { const K = __shows, G = K.G, out = [];
+    for (const { ex, own } of K.ring) {
+      G.look(ex.index);
+      const button = [...document.querySelectorAll(".model-button")].find((el) => el.textContent === "▶ WATCH");
+      if (button) button.click();
+      K.play(0.2);
+      out.push({ key: ex.key, own, button: !!button, ...K.place(own), was: G.showing() ? G.showing().key : "" });
+      if (G.showing()) G.showing().end();
+      BL.modelViewer.close();
+    }
+    return { count: G.EXHIBITS.length, plinths: G.PLINTHS.length, shared: G.PLINTHS.filter((p) => p.entries.length > 1).map((p) => p.entries.map((ex) => ex.key).join("+")), index: K.ring.filter(({ ex, own }) => ex.plinthIndex !== own).map(({ ex }) => ex.key), out }; })()`);
+  const astray = (list) => list.filter((q) => q.was !== q.key || q.holo !== q.own || q.shutter !== q.own || !q.hidden);
+  record("timechain show places: every entry on the ring knows its own plinth, a shared plinth's entries too, and its ▶ WATCH button in the viewer plays its show at that plinth: the hologram behind it, its plaques the ones shuttered and its piece put away",
+    watched.out.length >= 30 && watched.out.length === watched.count - 2 && watched.shared.length >= 3 && watched.shared.some((keys) => /cyphernomicon/.test(keys)) && !watched.index.length && watched.out.every((q) => q.button) && !astray(watched.out).length,
+    JSON.stringify({ entries: watched.out.length, plinths: watched.plinths, shared: watched.shared, index: watched.index, astray: astray(watched.out).slice(0, 6) }));
+  // The PLAY sign, pressed on the page with the visitor at each entry's card in turn.
+  const pressed = [];
+  for (let n = 0; n < watched.out.length; n++) {
+    const at = await b.evaluate(`__shows.card(${n})`);
+    if (at.sign.shown) await b.click(at.sign.x, at.sign.y);
+    pressed.push({ ...at, ...(await b.evaluate(`(() => { const K = __shows, G = K.G, q = K.ring[${n}]; K.play(0.2); const out = { key: q.ex.key, own: q.own, ...K.place(q.own), was: G.showing() ? G.showing().key : "" }; if (G.showing()) G.showing().end(); K.play(0.2); return out; })()`)) });
+  }
+  const missed = pressed.filter((q) => !q.sign.shown || q.at !== q.own || q.entry !== q.key);
+  record("timechain show places: with the visitor at an entry's card the PLAY sign stands behind that entry's own plinth and is that entry's, and a press on it plays its show there: the hologram behind that plinth, its plaques the ones shuttered and its piece put away",
+    pressed.length === watched.out.length && !missed.length && !astray(pressed).length,
+    JSON.stringify({ entries: pressed.length, missed: missed.slice(0, 6).map((q) => ({ key: q.key, own: q.own, at: q.at, entry: q.entry, shown: q.sign.shown })), astray: astray(pressed).slice(0, 6).map((q) => ({ key: q.key, own: q.own, was: q.was, holo: q.holo, shutter: q.shutter, hidden: q.hidden })) }));
+  await b.evaluate(`delete window.__shows`);
+} };
 // Into the Genesis Museum, waiting across frames: its own code may still be on its way at a first arrival.
 const genesisGo = `(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "8"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== 8) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); })()`;
 // The ceiling's block on the replay (the suite's pages run without feeds): the ₿ fills first and no bead shows until it
@@ -34515,6 +34562,8 @@ scene("timechain", { label: "genesis", exclusive: true, url: roomPage(0), steps:
 scene("timechain", { label: "genesis door", exclusive: true, url: roomPage(0), steps: [timechainPass, timechainPortal] });
 // The shows' own session: one plays to its end, and three more are stopped.
 scene("timechain", { label: "genesis shows", exclusive: true, url: roomPage(0), steps: [timechainShows] });
+// Every entry's show at its own plinth, in a session of its own for the same reason.
+scene("timechain", { label: "genesis show places", exclusive: true, url: roomPage(0), steps: [timechainShowPlaces] });
 scene("timechain", { label: "canvas2d", url: roomPage(1, "canvas2d=1"), steps: [timechainCanvas] });
 const timechainLectureScreens = {
   name: "timechain lecture screens", why: "regression: projected answers, screen focus, gestures, scrub holds, background sync and live popups follow the same lecture clock", run: async b => {
