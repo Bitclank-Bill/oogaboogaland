@@ -42,6 +42,8 @@
     return donatedValueText;
   };
   const MESSAGE_FADE_MS = 300;
+  // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
+  const WIDE_BANNER = 1100;
   // The page's one toast, which every scene's HUD and the director share: a new one replaces the last.
   let toastTimer = 0, toastHideTimer = 0;
   const toast = (text) => {
@@ -397,8 +399,12 @@
         // area. Otherwise they stand in line with the row: as tall as the banner's text (28 to 36px), their tops level with
         // the row's buttons' tops, 8px from the right edge (past any safe area) and from each other.
         const below = banner === "below", paddingTop = parseFloat(topbar.paddingTop) || 0;
-        const side = below ? Math.round(52 * scale) : Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge)));
+        // On a wide screen with the row in the banner they stand as large as the row's buttons, each named inside it.
+        const wide = banner === "full" && window.innerWidth >= WIDE_BANNER;
+        const side = below || wide ? Math.round(52 * scale) : Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge)));
         bannerStyle(el.topbar, "--hub-banner-button", `${side}px`);
+        bannerStyle(el.topbar, "--hub-banner-button-w", `${wide ? Math.round(78 * scale) : side}px`);
+        if (el.topbar.dataset.bannerLabels !== String(wide)) el.topbar.dataset.bannerLabels = String(wide);
         bannerStyle(el.topbar, "--hub-banner-button-top", `${below ? Math.max(4, paddingTop - 6) : Math.round(top * 10) / 10}px`);
         bannerStyle(el.topbar, "--hub-banner-button-right", below ? `${Math.max(4, paddingRight - 4)}px` : "calc(var(--safe-right) + 8px)");
         bannerStyle(el.topbar, "--hub-banner-button-gap", `${below ? 4 : 8}px`);
@@ -455,7 +461,8 @@
         el.micNote.style.removeProperty("--hub-equipment-bottom");
         document.body.style.removeProperty("--banner-controls-bottom");
         document.body.style.removeProperty("--banner-foot");
-        for (const property of ["--hub-banner-button", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account"]) el.topbar.style.removeProperty(property);
+        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account"]) el.topbar.style.removeProperty(property);
+        delete el.topbar.dataset.bannerLabels;
       });
       scheduleBanner();
     }
@@ -2113,6 +2120,7 @@
       top.setAttribute("aria-label", me ? "Sign out" : "Sign in with GitHub");
       top.dataset.signed = String(!!me);
       top.dataset.action = me ? "account-logout" : "account-login";
+      top.querySelector(".banner-label").textContent = me ? "Sign out" : "Sign in";
     }
     writeAccount("account", "hidden", !backend);
     writeAccount("account-name", "textContent", me ? me.display : "");
