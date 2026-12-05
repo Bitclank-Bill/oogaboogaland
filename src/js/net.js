@@ -1245,10 +1245,11 @@
         localCharacter = ownCharacter();
         // A newcomer's default Ooga (`addTemporary`) and an invited guest's bundled one (`addInvited`, as their own
         // avatar) join the roster only now. A crew already built (an account found late, by `recheck`) has no actor for
-        // either, and the room lets them drive no other, so the page loads again once, with the Ooga in its cast.
+        // either, and the room lets them drive no other, so the page loads again, with the Ooga in its cast. A recheck
+        // comes only from a visitor's Retry (the Sphere's keypad), so this never loops by itself.
         const had = localCharacter && BL.contributors.roster.some((entry) => entry.name === localCharacter.handle);
         const invitedNow = localCharacter && BL.contributors.addInvited(localCharacter.handle) && !had;
-        if ((joined || invitedNow) && castFixed) rebuildFor(state.me.login);
+        if ((joined || invitedNow) && castFixed) location.reload();
       }
     } catch {
       return false;
@@ -1256,16 +1257,6 @@
       emit();
     }
     return true;
-  };
-  const rebuildFor = (login) => {
-    const key = "ooga-invited-reload";
-    try {
-      if (sessionStorage.getItem(key) === login) return;
-      sessionStorage.setItem(key, login);
-    } catch {
-      return;
-    }
-    location.reload();
   };
   const start = async () => {
     if (state.started) return;
