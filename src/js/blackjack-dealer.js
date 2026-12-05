@@ -3,33 +3,65 @@
   "use strict";
   const BL = window.BL, S = BL.scene, PM = BL.pokerModels, D = BL.pokerDeal, T = BL.pokerRules.DEAL;
   const feltShuffle = BL.models.cached(() => D.buildShuffleTable(BL.blackjackFloor.FELT_Y + .001));
-  const beat = T.TAKE + T.BEAT_HOLE;
+  const M = BL.models, R = BL.blackjackRules, beat = T.TAKE + T.BEAT_HOLE;
+  // The shoe stands at the dealer's left, its mouth turned in to the table. A card leaves at MOUTH. The block of cards in it
+  // is BLOCK long when full, and the tray of played ones at the dealer's right rises THIN a card.
+  const SHOE_AT = { x: .71, y: .792, z: -.4, yaw: -1.05, size: .8 }, THIN = .0007, BLOCK = .36, FRONT = .14;
+  const MOUTH = { x: SHOE_AT.x + Math.sin(SHOE_AT.yaw) * .3 * SHOE_AT.size, y: SHOE_AT.y + .05, z: SHOE_AT.z + Math.cos(SHOE_AT.yaw) * .3 * SHOE_AT.size };
+  const TRAY = { x: -.46, y: .802, z: -.47 };
+  const shoeMesh = M.cached(() => {
+    const W = PM.CARD_L + .07, DARK = "#1d2429", BRASS = "#b49252";
+    const parts = [M.box({ w: W, h: .02, d: .62, color: DARK, offset: { x: 0, y: .01, z: 0 } }),
+      M.box({ w: W, h: .27, d: .02, color: DARK, offset: { x: 0, y: .135, z: -.3 } }),
+      M.box({ w: W, h: .03, d: .02, color: BRASS, offset: { x: 0, y: .03, z: .3 } })];
+    for (const x of [-W / 2, W / 2]) parts.push(M.box({ w: .018, h: .25, d: .46, color: DARK, offset: { x, y: .135, z: -.08 } }),
+      M.box({ w: .018, h: .13, d: .16, color: DARK, offset: { x, y: .075, z: .23 } }), M.box({ w: .024, h: .014, d: .46, color: BRASS, offset: { x, y: .265, z: -.08 } }));
+    return M.merge(...parts);
+  });
+  const trayMesh = M.cached(() => {
+    const W = PM.CARD_W + .05, L = PM.CARD_L + .05, parts = [M.box({ w: W, h: .012, d: L, color: "#1d2429", offset: { x: 0, y: 0, z: 0 } })];
+    for (const x of [-W / 2, W / 2]) parts.push(M.box({ w: .014, h: .1, d: .12, color: "#1d2429", offset: { x, y: .05, z: -L / 2 + .06 } }));
+    parts.push(M.box({ w: W, h: .1, d: .014, color: "#1d2429", offset: { x: 0, y: .05, z: -L / 2 } }));
+    return M.merge(...parts);
+  });
+  const blockMesh = M.cached(() => M.merge(M.box({ w: PM.CARD_L, h: PM.CARD_W * .86, d: 1, color: "#efe9da", offset: { x: 0, y: PM.CARD_W * .43, z: -.5 } })));
   const create = (root, agent, dealerZ, seats) => {
     const offset = dealerZ - PM.DEALER_Z, back = PM.card(null);
     const packets = Array.from({ length: 3 }, () => D.stack(root, back));
     const discards = D.stack(root, back);
-    discards.position.x = -.46; discards.position.y = .805; discards.position.z = -.47;
+    discards.position.x = TRAY.x; discards.position.y = TRAY.y + .006; discards.position.z = TRAY.z;
+    const shoe = S.createNode({ geometry: shoeMesh(), position: { x: SHOE_AT.x, y: SHOE_AT.y, z: SHOE_AT.z }, rotation: { x: 0, y: SHOE_AT.yaw, z: 0 }, scale: { x: SHOE_AT.size, y: SHOE_AT.size, z: SHOE_AT.size } });
+    const block = S.createNode({ geometry: blockMesh(), position: { x: 0, y: .022, z: FRONT } });
+    // The next card, leaning on the block with its back to the mouth.
+    const lean = S.createNode({ position: { x: 0, y: .13, z: FRONT + .05 }, rotation: { x: 1.12, y: 0, z: 0 } });
+    S.addChild(lean, S.createNode({ geometry: back, rotation: { x: 0, y: Math.PI / 2, z: 0 }, scale: { x: PM.CARD_K, y: PM.CARD_K, z: PM.CARD_K } }));
+    S.addChild(shoe, block, lean); S.addChild(root, shoe, S.createNode({ geometry: trayMesh(), position: { x: TRAY.x, y: TRAY.y, z: TRAY.z } }));
+    // The cards in the shoe and in the tray as they stand on the felt.
+    let inShoe = R.SHOE, discarded = 0, shoeNo = -1;
+    const stock = (left, played) => {
+      block.visible = lean.visible = left > 0; block.scale.z = Math.max(.004, BLOCK * left / R.SHOE);
+      discards.visible = played > 0; if (played > 0) D.stackHeight(discards, played * THIN);
+    };
     const wanted = new Float64Array(6), hands = new Float64Array(6), pupils = D.dealerEyes(agent);
     const shuffleClock = new Float64Array([0,1]);
     const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1);
-    const sourceX = D.DECK.x, sourceZ = D.DECK.z + offset;
+    const sourceX = MOUTH.x, sourceZ = MOUTH.z;
     const lanes = Array.from({ length: 1 + seats.length * 2 }, () => []);
     const events = [], spare = [], signals = [];
     const headPitch = agent.parts.head.rotation.x;
     let lastSignal = -1, ack = null, ackUntil = 0;
     const acknowledge = sign => { ack = sign; ackUntil = time + 1.4; changed++; };
-    let time = 0, next = 0, end = 0, shuffleAt = -Infinity, shuffled = -1, riffle = -1;
+    let time = 0, next = 0, end = 0, shuffleAt = -Infinity, riffle = -1;
     let part = -1, cueRound = -1, cueSeat = -1, cuePart = -1, cueAt = -Infinity, still = false;
-    let round = -1, turn = -1, packet = 52, changed = 0, cards = 0, riffles = 0;
-    let discarded = 0, resting = false, waiting = false;
+    let round = -1, turn = -1, changed = 0, cards = 0, riffles = 0;
+    let resting = false;
     const chipSlides = [];
     agent.chest.rotation.x = D.LEAN;
     const home = () => {
-      const deck = packets[0]; deck.visible = true;
-      packets[1].visible = packets[2].visible = false;
-      deck.position.x = sourceX; deck.position.y = D.DECK.y; deck.position.z = sourceZ;
-      deck.rotation.x = deck.rotation.y = deck.rotation.z = 0; D.stackHeight(deck, packet * D.PER);
-      wanted[0] = D.GRIP.x; wanted[1] = D.GRIP.y; wanted[2] = D.GRIP.z + offset;
+      for (const deck of packets) deck.visible = false;
+      stock(inShoe, discarded);
+      // The left hand at the shoe's mouth, the right on the rail.
+      wanted[0] = sourceX + .02; wanted[1] = .93; wanted[2] = sourceZ - .12;
       wanted[3] = D.REST_R.x; wanted[4] = D.REST_R.y; wanted[5] = D.REST_R.z + offset;
     };
     home(); hands.set(wanted);
@@ -44,14 +76,14 @@
     const clear = snap => {
       const gatherAt = Math.max(time, end);
       if (snap) {
-        for (const e of events) if (e.kind === "collect") release(e.n);
-        events.length = 0; next = end = time; shuffleAt = -Infinity; shuffled = -1; discarded = 0; discards.visible = false;
+        for (const e of events) if (e.kind === "collect" || e.kind === "burn") release(e.n);
+        events.length = 0; next = end = time; shuffleAt = -Infinity;
       }
       let gathered = 0;
       for (const lane of lanes) {
         for (const n of lane) {
           if (snap) release(n);
-          else schedule("collect", n, discards.position.x, .81 + D.PER * gathered++, discards.position.z, 0, null, gatherAt + gathered * .012, .46);
+          else schedule("collect", n, TRAY.x, TRAY.y + .01 + THIN * (discarded + gathered++), TRAY.z, 0, null, gatherAt + gathered * .012, .46);
         }
         lane.length = 0;
       }
@@ -65,15 +97,26 @@
     const sync = (s, snap) => {
       turn = s.phase === "players" ? s.turn : -1; part = s.part; still = snap === "calm";
       if (turn !== cueSeat || part !== cuePart || round !== s.round) cueAt = -Infinity;
-      resting = false; waiting = !snap && s.phase === "bets" && !s.due;
+      resting = false;
       const opening = round !== s.round, immediate = snap || round < 0 || s.round < round;
       if (immediate || opening || s.phase === "bets" && lanes[0].length) {
-        clear(immediate); packet = 52;
+        clear(immediate);
       }
-      if (s.phase === "bets" && shuffled !== s.round && !snap && (!immediate || s.due)) {
-        shuffleAt = Math.max(time, end); shuffled = s.round; riffle = -1;
-        next = end = shuffleAt + D.SH_TIME;
+      // (a server from before the shoe says nothing of one)
+      const stand = s.shoe || { n: 0, left: R.SHOE };
+      if (immediate) {
+        inShoe = stand.left;
+        discarded = Math.max(0, R.SHOE - inShoe - s.dealer.length - s.seats.reduce((n, p) => n + (p ? p.hands.reduce((m, h) => m + h.cards.length, 0) : 0), 0));
+      } else if (stand.n !== shoeNo) {
+        // All six decks riffled, cut and stood back in the shoe, then one card burned.
+        shuffleAt = Math.max(time, end); riffle = -1; next = end = shuffleAt + R.SHUFFLE_S;
+        const n = acquire();
+        n.position.x = sourceX; n.position.y = MOUTH.y; n.position.z = sourceZ; n.rotation.y = 0;
+        n.scale.x = n.scale.y = n.scale.z = PM.CARD_K;
+        schedule("burn", n, TRAY.x, TRAY.y + .012, TRAY.z, 0, null, end + T.TAKE, .4);
+        next = end;
       }
+      shoeNo = stand.n;
       if (immediate || opening) {
         signals.length = 0; agent.parts.head.rotation.x = headPitch;
         if (opening || !s.signal || s.signal.seq < lastSignal) { lastSignal = -1; ack = null; }
@@ -104,7 +147,7 @@
         if (immediate) {
           n.visible = true; n.position.x = x; n.position.y = y; n.position.z = z;
           n.rotation.y = yaw; n.rotation.z = 0; n.geometry = PM.card(value); n.shown = value;
-          packet = packet > 1 ? packet - 1 : 52; return;
+          return;
         }
         if (fresh) {
           const start = Math.max(next, time) + T.TAKE;
@@ -172,42 +215,45 @@
       }
       while (signals.length && time >= signals[0].start + BL.blackjackRules.SIGNAL_MS/1000) { signals.shift(); changed++; }
       const sign = signals[0], acknowledging = sign && time >= sign.start;
-      if (waiting && !far && time >= end && time >= shuffleAt + D.SH_TIME) {
-        shuffleAt = time; next = end = time + D.SH_TIME; riffle = -1;
-      }
       if (resting && !events.length && !chipSlides.length && time > end && time - dt > end) return;
       home();
       const sh = time - shuffleAt;
-      if (sh >= 0 && sh < D.SH_TIME) {
-        discarded = 0; discards.visible = false;
-        shuffleClock[0] = sh;
-        const key = sampleShuffle();
+      if (sh >= 0 && sh < R.SHUFFLE_S) {
+        // Poker's shuffle with its two riffles played over and over, a handful at a time: the tray empties as the shoe fills.
+        const extra = R.SHUFFLE_S - D.SH_TIME, pair = extra / (R.RIFFLES / 2 - 1), turns = sh - T.GATHER;
+        shuffleClock[0] = turns < 0 ? sh : turns < extra + pair ? T.GATHER + turns % pair : sh - extra;
+        const key = sampleShuffle(), u = sh / R.SHUFFLE_S;
+        inShoe = Math.round(R.SHOE * u); discarded = R.SHOE - inShoe; stock(inShoe, discarded);
+        // The first handful comes off the tray, and the last goes to the shoe.
+        const from = Math.max(0, 1 - sh / T.GATHER), to = Math.max(0, 1 - (R.SHUFFLE_S - sh) / T.HOME);
+        const dx = from * (TRAY.x - D.DECK.x) + to * (sourceX - D.DECK.x), dz = from * (TRAY.z - D.DECK.z - offset) + to * (sourceZ - D.DECK.z - offset);
+        wanted[0] += dx; wanted[2] += dz; wanted[3] += dx; wanted[5] += dz;
         for (const deck of packets) {
-          deck.position.z += offset;
+          deck.position.x += dx; deck.position.z += offset + dz;
           // These packets pivot about the short end resting on the felt.
           deck.rotation.x = deck.rotation.z; deck.rotation.z = 0;
         }
         wanted[2] += offset; wanted[5] += offset;
         if (key >= 0 && key !== riffle) riffles++;
         riffle = key;
-      }
+      } else if (sh >= R.SHUFFLE_S && sh - dt < R.SHUFFLE_S) { inShoe = R.SHOE; discarded = 0; stock(inShoe, discarded); changed++; }
       let keep = 0;
       for (const e of events) {
-        const age = time - e.start, n = e.n, pitch = e.kind === "pitch", flip = e.kind === "turn", sweep = e.kind === "collect";
-        // Just one free hand pitches, even while the previous card is landing.
-        if (age >= -T.TAKE && age < T.BEAT_HOLE && (pitch || flip || sweep)) {
-          const reach = pitch ? Math.max(0, .3 * Math.sin(Math.PI * age / (T.BEAT_HOLE + .1))) : 0;
-          wanted[3] = pitch ? sourceX - .1 + (e.x-sourceX)*reach : flip ? e.x : -.45;
-          wanted[4] = pitch ? D.DECK.y + packet * D.PER + .07 : .89;
-          wanted[5] = pitch ? sourceZ - .05 + (e.z-sourceZ)*reach : flip ? e.z : discards.position.z;
+        const age = time - e.start, n = e.n, burn = e.kind === "burn", pitch = e.kind === "pitch", flip = e.kind === "turn", sweep = burn || e.kind === "collect";
+        // The left hand slides each card out of the shoe, even while the last one lands. The right turns cards over and gathers them.
+        if (age >= -T.TAKE && age < T.BEAT_HOLE && (pitch || burn)) {
+          const reach = Math.max(0, .3 * Math.sin(Math.PI * age / (T.BEAT_HOLE + .1)));
+          wanted[0] = sourceX + (e.x-sourceX)*reach; wanted[1] = .9; wanted[2] = sourceZ - .05 + (e.z-sourceZ)*reach;
+        } else if (age >= -T.TAKE && age < T.BEAT_HOLE && (flip || sweep)) {
+          wanted[3] = flip ? e.x : -.45; wanted[4] = .89; wanted[5] = flip ? e.z : TRAY.z;
         }
         if (age < 0) { events[keep++] = e; continue; }
         if (!e.began) {
           e.began = true;
           e.sx = pitch ? sourceX : n.position.x; e.sz = pitch ? sourceZ : n.position.z;
-          e.sy = pitch ? D.DECK.y + packet * D.PER : n.position.y;
+          e.sy = pitch ? MOUTH.y : n.position.y;
           e.angle = pitch ? 0 : n.rotation.y; e.startFace = n.shown;
-          if (pitch) { packet = packet > 1 ? packet - 1 : 52; D.stackHeight(packets[0], packet * D.PER); }
+          if (pitch || burn) inShoe = Math.max(0, inShoe - 1);
         }
         const u = Math.min(1, age / e.duration), glide = 1 - (1-u)*(1-u);
         const roll = u*u*(3-2*u), arc = pitch ? .10 : flip ? .085 : .028;
@@ -220,7 +266,7 @@
         n.rotation.z = angle >= Math.PI/2 ? angle-Math.PI : angle;
         if (u < 1) events[keep++] = e;
         else if (sweep) {
-          release(n); discards.visible = true; D.stackHeight(discards, ++discarded * D.PER);
+          release(n); discarded++;
         }
         else { n.shown = e.face; changed++; if (pitch || flip) cards++; }
       }
@@ -251,7 +297,7 @@
       const ease = far ? 1 : 1 - Math.exp(-24*dt);
       for (let i = 0; i < 6; i++) hands[i] += (wanted[i] - hands[i])*ease;
       aim();
-      const seat = acknowledging ? seats[sign.seat] : turn >= 0 && !keep && sh >= D.SH_TIME ? seats[turn] : null;
+      const seat = acknowledging ? seats[sign.seat] : turn >= 0 && !keep && !(sh >= 0 && sh < R.SHUFFLE_S) ? seats[turn] : null;
       const look = seat ? Math.atan2(seat.x, seat.z-dealerZ-.25) : 0, head = agent.parts.head;
       const headYaw = Math.max(-.45, Math.min(.45, look)), gaze = far ? 1 : 1 - Math.exp(-6*dt);
       head.rotation.y += (headYaw-head.rotation.y)*gaze;
@@ -261,7 +307,8 @@
       if (pupils) pupils.position.x += (.04*Math.max(-1,Math.min(1,(look-headYaw)/.6))-pupils.position.x)*gaze;
     };
     return { sync, update, poseSignal,
-      invited(s) { return turn >= 0 && cueRound === s.round && cueSeat === s.turn && cuePart === s.part; }, get acknowledged() { return ack; }, slideChips, resetChips() { chipSlides.length = 0; }, get busy() { return signals.length > 0 || events.some(e => e.kind !== "collect"); },
+      invited(s) { return turn >= 0 && cueRound === s.round && cueSeat === s.turn && cuePart === s.part; }, get acknowledged() { return ack; }, slideChips, resetChips() { chipSlides.length = 0; }, get busy() { return signals.length > 0 || events.some(e => e.kind !== "collect" && e.kind !== "burn"); },
+      get shuffling() { return time < shuffleAt + R.SHUFFLE_S; },
       glanceAt(id) {
         const lane = lanes[id];
         if (!lane?.length) return null;
