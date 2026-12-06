@@ -134,7 +134,8 @@ geometry of the same node in that build (`src/js/character-wardrobe.js`): the
 character's own hooks run as ever, nobody else's do, and nodes, poses, gear,
 controls and companions keep their identities. A build takes a few milliseconds
 and is cached. A mask is a node of its own on the head, as a hat is, and the
-hat is lifted off while the head changes under it and put back on.
+hat is lifted off while the head changes under it or a mask changes (which hides
+the character's own headgear the hat may be fitted over) and put back on.
 
 Where a character shaped a part itself, that slot keeps its look: the head slots
 need the stock head (no `skull`, `hat`, `crown`, `eyes`, `mark`, `refine` or
