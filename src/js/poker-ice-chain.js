@@ -24,6 +24,9 @@
     const n=add(root,cut(text,cell,color),x,y,z); n.rotation.x=-Math.PI/2; return n;
   };
   const body=M.cached(()=>bevel(.73,.46,.72,.065,BLUE,.55));
+  const linkTrim=M.cached(()=>M.merge(
+    M.moved(box(.033,.012,.68,GOLD,.88),-.269,.232,0),
+    M.moved(bevel(.56,.011,.19,.005,INK,.35),.025,.232,0)));
   const glass=M.cached(()=>{
     const g=bevel(.39,.32,.29,.036,"#a0d3d8",.45);
     g.glassOpacity=.18; g.glassGrazing=.26; g.castShadow=false; return g;
@@ -38,8 +41,7 @@
   const link=root=>{
     const node=add(root,body(),0,-.74);
     // Copper vein and dark inset put the lettering above the mineral facets.
-    add(node,box(.033,.012,.68,GOLD,.88),-.269,.232);
-    add(node,bevel(.56,.011,.19,.005,INK,.35),.025,.232);
+    add(node,linkTrim());
     const height=add(node,null,.025,.241), own=add(node,null,0,.236,.25), parent=add(node,null,0,.236,-.25);
     for(const n of [height,own,parent])n.rotation.x=-Math.PI/2;
     return {node,own,parent,header:null,set(b){
@@ -53,12 +55,15 @@
   };
   const build=root=>{
     const rail=add(root,null), sockets=[];
+    // Each socket keeps its original pick surface. Repeated fittings share one draw mesh.
+    const seat=bevel(.88,.085,.76,.032,"#273e44",.30);
+    const fittings=M.merge(M.moved(box(.022,.025,.73,"#bb9258",.56),-.41,.05,0),
+      M.moved(box(.022,.025,.73,"#bb9258",.56),.41,.05,0),M.moved(box(.038,.32,.59,"#35505b",.3),0,-.18,0));
     for(let k=-1;k<4;k++){
-      const base=add(rail,bevel(.88,.085,.76,.032,"#273e44",.30),0,-1.008);
+      const base=add(rail,seat,0,-1.008);
       pose(base,k);
-      for(const edge of [-1,1])add(base,box(.022,.025,.73,"#bb9258",.56),edge*.41,.05);
+      add(base,fittings);
       if(k===-1)for(const end of [-1,1])add(base,box(.80,.021,.024,GOLD,.54),0,.05,end*.358);
-      add(base,box(.038,.32,.59,"#35505b",.3),0,-.18);
       sockets.push(base);
     }
     const links=Array.from({length:4},()=>link(rail));

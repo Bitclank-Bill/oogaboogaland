@@ -47405,10 +47405,15 @@ const waterUploadProbe = (BL, W) => {
     getExtension:()=>null,getProgramParameter:()=>true,getParameter:()=>4,
     createBuffer:()=>{const b={id:++serial};buffers.set(b,{size:0,bytes:null,words:null});return b;},
     bindBuffer:(target,b)=>bindings.set(target,b),
-    bufferData:(target,data,usage)=>{
-      const size=typeof data==="number"?data:data.byteLength,storage={size,bytes:null,words:null};
-      // Instance storage needs real contents; static vertex buffers need only their byte-bound here.
-      if(usage===gl.DYNAMIC_DRAW||usage===gl.STREAM_DRAW){storage.bytes=new Uint8Array(size);storage.words=new Uint32Array(storage.bytes.buffer);if(typeof data!=="number")storage.bytes.set(new Uint8Array(data.buffer,data.byteOffset,data.byteLength));}
+    bufferData:(target,data,usage,start=0,length=0)=>{
+      // WebGL2 replaces the store with the supplied span, even when the CPU staging array is larger.
+      const offset=start*(data.BYTES_PER_ELEMENT||1);
+      const size=typeof data==="number"?data:length?length*data.BYTES_PER_ELEMENT:data.byteLength-offset;
+      const storage={size,bytes:null,words:null};
+      if(usage===gl.DYNAMIC_DRAW||usage===gl.STREAM_DRAW){
+        storage.bytes=new Uint8Array(size);storage.words=new Uint32Array(storage.bytes.buffer);
+        if(typeof data!=="number")storage.bytes.set(new Uint8Array(data.buffer,data.byteOffset+offset,size));
+      }
       buffers.set(bindings.get(target),storage);
     },
     bufferSubData:(target,offset,data,start=0,length=0)=>{

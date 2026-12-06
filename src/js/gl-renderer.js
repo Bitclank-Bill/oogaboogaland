@@ -2361,7 +2361,7 @@ void main() {
     // out (null in the eye's pass, which draws every reflector itself).
     // A single streamed upload per pose; a replacement store keeps in-flight draws alive
     // while stable offsets let the same VAOs read consecutive poses.
-    const instanceStream = { buffer: null, data: null, capacity: 0, bytes: 0, trimFrame: -1, trimSince: -1 };
+    const instanceStream = { buffer: null, data: null, capacity: 0, bytes: 0, end: 0, layout: 1, trimFrame: -1, trimSince: -1 };
     const reflectorNodes = [], reflectorTargets = new Map();
     let reflectorTurn = 0, reflectorPass = null, reflectorFrame = 0, glossClock = 0;
     let reducedCapture = false, cameraFeedCapture = false, cameraFeedRoom = false, cameraFeedSource = null, cameraFeedTurn = 0;
@@ -2869,7 +2869,8 @@ void main() {
     const destroyInstanceStream = () => {
       if (instanceStream.buffer) gl.deleteBuffer(instanceStream.buffer);
       instanceStream.buffer = instanceStream.data = null;
-      instanceStream.capacity = instanceStream.bytes = 0;
+      instanceStream.capacity = instanceStream.bytes = instanceStream.end = 0;
+      instanceStream.layout++;
       instanceStream.trimFrame = instanceStream.trimSince = -1;
     };
     const deleteRecord = (rec) => {
@@ -2922,14 +2923,15 @@ void main() {
       rec.instanceFirst = first;
     };
     const flushInstanceStream = () => {
-      let need = 0, total = 0;
+      const stream = instanceStream, minimum = INSTANCE_FLOATS * 256;
+      let need = 0, total = 0, extra = 0;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         if (!rec.streaming) continue;
         total += rec.count * INSTANCE_FLOATS;
+        if (rec.streamLayout !== stream.layout || rec.streamSlots < rec.count) extra += rec.count * INSTANCE_FLOATS;
         if (rec.streamFrame !== shadowFrame) need += rec.count * INSTANCE_FLOATS;
       }
-      const stream = instanceStream, minimum = INSTANCE_FLOATS * 256;
       let trim = false;
       if (stream.trimFrame !== shadowFrame) {
         stream.trimFrame = shadowFrame;
@@ -2942,28 +2944,40 @@ void main() {
         } else stream.trimSince = -1;
       }
       if (!need && !trim) return;
-      if (stream.capacity < total || trim) {
-        stream.capacity = trim ? Math.max(minimum, Math.ceil(total * 1.25 / INSTANCE_FLOATS) * INSTANCE_FLOATS) : Math.max(total, stream.capacity * 2, minimum);
+      // Keep a record's VAO pointing at its slot as neighbours appear, grow or settle.
+      // Repack once unused slots would cost more than a quarter of the live upload.
+      let span = stream.end + extra;
+      if (span > total * 1.25 || trim) {
+        stream.layout++;
+        stream.end = 0;
+        span = total;
+      }
+      if (stream.capacity < span || trim) {
+        stream.capacity = trim ? Math.max(minimum, Math.ceil(span * 1.25 / INSTANCE_FLOATS) * INSTANCE_FLOATS) : Math.max(span, stream.capacity * 2, minimum);
         stream.trimSince = -1;
         stream.data = new Float32Array(stream.capacity);
         if (!stream.buffer) stream.buffer = gl.createBuffer();
       }
-      let written = 0;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         if (!rec.streaming) continue;
         const count = rec.count * INSTANCE_FLOATS, source = rec.batch ? rec.batch.instanceData : rec.data;
+        if (rec.streamLayout !== stream.layout || rec.streamSlots < rec.count) {
+          rec.streamLayout = stream.layout;
+          rec.streamSlots = rec.count;
+          rec.streamFirst = stream.end / INSTANCE_FLOATS;
+          stream.end += count;
+        }
+        const offset = rec.streamFirst * INSTANCE_FLOATS;
         // Borrow batch storage only during this copy; no alias survives a frame or overwrites the caller's array.
         // Copy only live floats without allocating a subarray view for every record.
-        for (let k = 0; k < count; k++) stream.data[written + k] = source[k];
-        rec.streamFirst = written / INSTANCE_FLOATS;
-        written += count;
+        for (let k = 0; k < count; k++) stream.data[offset + k] = source[k];
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, stream.buffer);
       // bufferData with a live source span replaces storage in one call. A second pose
       // includes unchanged streaming records too: their VAOs must see the complete new store.
-      gl.bufferData(gl.ARRAY_BUFFER, stream.data, gl.STREAM_DRAW, 0, written);
-      stream.bytes = written * 4;
+      gl.bufferData(gl.ARRAY_BUFFER, stream.data, gl.STREAM_DRAW, 0, span);
+      stream.bytes = span * 4;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         if (!rec.streaming) continue;
@@ -3231,7 +3245,7 @@ void main() {
       let rec = records.get(geometry);
       if (!rec) {
         const ibo = gl.createBuffer();
-        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, capacity: 0, mesh: geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         records.set(geometry, rec);
       }
       return rec;
