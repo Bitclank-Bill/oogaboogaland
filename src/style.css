@@ -9788,15 +9788,15 @@ body[data-active-scene="poker"] .emberden-icon {
 }
 body[data-active-scene="dsb"] :is(#freeroam-icon, #weapon-hud, #magazine-hud) { display: none !important; }
 body[data-active-scene] :is(.world-clock, .world-block) {
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button, 36px) * 2 + var(--hub-banner-button-gap, 8px) + 12px + var(--hub-banner-account, 0px));
+  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) * 2 + var(--hub-banner-button-gap, 8px) + 12px + var(--hub-banner-account, 0px));
 }
 /* Sign in, or out again, left of the controls button and of its size: a mark alone, named by its label and tooltip.
    hud.js publishes the room it takes (`--hub-banner-account`) for the clock to clear. */
 .account-top {
   position: absolute;
   top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + (var(--hub-banner-button, 36px) + var(--hub-banner-button-gap, 8px)) * 2);
-  width: var(--hub-banner-button, 36px);
+  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + (var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)) * 2);
+  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
   height: var(--hub-banner-button, 36px);
   touch-action: manipulation;
 }
@@ -9816,7 +9816,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   position: absolute;
   top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
   right: var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right)));
-  width: var(--hub-banner-button, 36px);
+  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
   height: var(--hub-banner-button, 36px);
 }
 .environment-sound svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); }
@@ -12905,7 +12905,7 @@ dialog.poker-rules > details.bj-rules { margin: 0 20px 14px; font-size: 13.5px; 
    (a narrow panel) takes its key to a second line. */
 #blackjack-panel .poker-seated-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 #blackjack-panel .poker-seated-buttons > button { grid-column: span 2; white-space: normal; }
-#blackjack-panel .poker-seated-buttons > :is([data-bj="hit"], [data-bj="stand"], [data-bj="insure"], [data-bj="decline"]) { grid-column: span 3; }
+#blackjack-panel .poker-seated-buttons > :is([data-bj="hit"], [data-bj="stand"]) { grid-column: span 3; }
 #blackjack-panel .poker-seated-buttons > [data-bj="bet"] { grid-column: 1 / -1; }
 #blackjack-panel .bj-sides { margin-top: 6px; grid-template-columns: 1fr 1fr; }
 /* Three or four hands split from one sit two to a row, their cards smaller. */
@@ -12932,6 +12932,33 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
   #blackjack-panel .bj-recap { grid-column: 1 / -1; }
 }
 
+#chair-invitation { position: fixed; z-index: 100; top: max(56px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(350px, calc(100vw - 20px)); padding: 12px; border: 1px solid #caa765; border-radius: 10px; background: #152c25; color: #fff7e8; font: 600 14px/1.4 system-ui, sans-serif; }
+#chair-invitation p { margin: 0 0 8px; }
+#chair-invitation button { min-height: 44px; margin-right: 6px; padding: 0 12px; }
+#blackjack-panel .bj-invited-seat:not([hidden]) { display: grid; gap: 4px; }
+#blackjack-panel .bj-decision { display: none; }
+@media (max-width: 700px), (max-height: 520px) {
+  #poker #blackjack-panel:has(.bj-decision:not([hidden])) > [data-rail],
+  #poker #blackjack-panel:has(.bj-decision:not([hidden])) .poker-seated-plan p,
+  #poker #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] button:disabled:not([data-bj="hit"]):not([data-bj="stand"]) { display: none; }
+  #blackjack-panel .bj-decision:not([hidden]) { display: grid; grid-template-columns: 1fr auto; gap: 3px 6px; text-align: left; font-variant-numeric: tabular-nums; }
+  #blackjack-panel .bj-decision strong { grid-area: 1 / 1; color: var(--pk-bright); }
+  #blackjack-panel:has(.bj-invited-seat:not([hidden]) button:not([hidden])) [data-bj-seats] { display: none; }
+  #blackjack-panel .bj-invited-seat button { min-height: 44px; }
+  /* Keep the chair preview and live decision reachable above the island drawer and its protruding tabs. */
+  #poker #blackjack-panel:has(:is(.bj-decision, .bj-invited-seat):not([hidden])) { z-index: 14; }
+  #poker #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] button { min-height: 44px; }
+  #poker #blackjack-panel:has(:is(.bj-decision, .bj-invited-seat):not([hidden])) > .poker-seated-actions { background: #15211c; }
+  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > :is([data-bj="double"], [data-bj="split"]) { grid-column: span 3; }
+  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves]:has([data-bj="split"]:disabled) > [data-bj="double"] { grid-column: 1 / -1; }
+  #blackjack-panel .bj-decision-cards, #blackjack-panel .bj-decision [data-bj-other-hands] { grid-column: 1 / -1; }
+  #blackjack-panel .bj-decision-cards, #blackjack-panel [data-bj-active-cards] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  #blackjack-panel [data-bj-active-cards] > span { border-radius: 4px; padding: 3px 5px; color: #19231f; background: #fff9ea; font: 750 18px/1.1 system-ui, sans-serif; }
+  #blackjack-panel [data-bj-active-cards] > [data-red="true"] { color: #a11e2c; }
+  #blackjack-panel [data-bj-active-total] { margin-left: 3px; }
+  #blackjack-panel .bj-decision b { font-size: 19px; line-height: 1.12; }
+  #blackjack-panel .bj-decision small { align-self: center; font-size: 12px; }
+}
 .den-table { border: 1px solid #ffffff14; border-radius: var(--ui-r-btn); background: #ffffff0a; }
 .den-table.yours { border-color: var(--ui-on); }
 .den-page .den-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 7px 10px 7px 8px; border: 0; background: none; text-align: left; }
@@ -14929,7 +14956,7 @@ body[data-active-scene] #environment-sound { display: flex; align-items: center;
 .studio-pick {
   position: absolute;
   top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button, 36px) + var(--hub-banner-button-gap, 8px));
+  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px));
   width: min(190px, 42vw);
   height: var(--hub-banner-button, 36px);
   padding: 0 8px;
@@ -15348,7 +15375,30 @@ body.cloud-hopper-active #destination-hud { display: none; }
 
 /* Controls reference: a quiet native modal, with real, independently lit keycaps. */
 body[data-active-scene] #controls-help-button { display: flex; align-items: center; justify-content: center; }
-.controls-help-button { position: absolute; top: var(--hub-banner-button-top, calc(10px + var(--safe-top))); right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button, 36px) + var(--hub-banner-button-gap, 8px)); width: var(--hub-banner-button, 36px); height: var(--hub-banner-button, 36px); }
+.controls-help-button { position: absolute; top: var(--hub-banner-button-top, calc(10px + var(--safe-top))); right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)); width: var(--hub-banner-button-w, var(--hub-banner-button, 36px)); height: var(--hub-banner-button, 36px); }
+/* On a wide screen (hud.js `data-banner-labels`) the three top buttons stand as large as the equipment row's, a smaller
+   icon over its name in small capitals; elsewhere the name stays in the tooltip alone. */
+.banner-label { display: none; }
+.topbar[data-banner-labels="true"] :is(.account-top, .controls-help-button, .environment-sound) { flex-direction: column; gap: 3px; }
+.topbar[data-banner-labels="true"] :is(.account-top, .controls-help-button, .environment-sound) svg {
+  width: calc(var(--hub-banner-button, 36px) * 0.46);
+  height: calc(var(--hub-banner-button, 36px) * 0.46);
+}
+/* The Sign in button's name follows its state (hud.js sets `data-signed`). */
+.account-top .banner-label::before { content: "Sign in"; }
+.account-top[data-signed="true"] .banner-label::before { content: "Sign out"; }
+.topbar[data-banner-labels="true"] .banner-label {
+  display: block;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85), 0 0 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
 .controls-help-button svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); }
 /* A first visit to the island: a ring grows off the controls button three times, then stops (destination-map.js). */
 .controls-help-button[data-hint="pulse"] { color: var(--accent-text); }
