@@ -12,6 +12,15 @@
       "base": "a9b9a63d267074d852b9c48124cd7a7f539f5c1f",
       "hash": "2113447534bca3d284587aadfd42938bcf231c15f79d583b6f425e7a617a2d5c",
       "lane": "manual"
+    },
+    {
+      "pr": 1083,
+      "head": "63158736dd52949e198774766d3f5f1cb4dc8653",
+      "author": "hashbooga",
+      "path": "src/characters/hashbooga.js",
+      "base": null,
+      "hash": "6053914d147cd4e772b9c791549d303b491adeb2946db4cb658c40b8237ea256",
+      "lane": "manual"
     }
   ]
 }
