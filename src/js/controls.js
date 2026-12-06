@@ -58,8 +58,10 @@
       el.classList.remove("live");
     };
     const onDown = (e) => {
-      // A new press while the stick still holds one means the old one ended unseen (one finger per stick): the new
-      // press takes over instead of being refused, which would leave the stale push walking with no way to stop it.
+      // One finger per stick: a new press while the stick still holds one means the old one ended unseen (a lift the
+      // page never heard), so the new press takes over instead of being refused, which would leave the stale push
+      // walking with no way to stop it. The cost is that a second finger landing on the same stick takes it from the
+      // first, which only a thumb shuffle on one stick does; the first finger's later events no longer match `s.id`.
       e.preventDefault();
       if (e.pointerType !== "touch") s.touch = null;
       s.id = e.pointerId;

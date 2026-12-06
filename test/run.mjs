@@ -42617,6 +42617,15 @@ scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required
 // only on a clean lift: iOS Safari hands a touch to a system gesture or to the toolbar under the sticks with a cancel,
 // a hidden or cached page never hears the lift, and two thumbs (walk and look, or walk and JUMP!) end in either order.
 // Each case walks the Ooga through the real touch path, ends the press its own way, then measures it standing still.
+// Installed before any of the page's scripts, so its window listeners run ahead of the sticks' own and can stand in for
+// a lift the page never hears: `__eat` "pointer" drops the pointer ends, "all" the touch ends too.
+const touchEndEater = () => {
+  window.__eat = null;
+  const pointer = ["pointerup", "pointercancel", "lostpointercapture"], touch = ["touchend", "touchcancel"];
+  for (const type of [...pointer, ...touch]) window.addEventListener(type, (e) => {
+    if (window.__eat === "all" || window.__eat === "pointer" && pointer.includes(type)) e.stopImmediatePropagation();
+  }, true);
+};
 const touchRelease = { name: "touch release", why: "regression: on iPhone Safari the walk stick stayed engaged after the finger lifted, so the Ooga walked on with no finger down", run: async (b) => {
   const touch = (type, touchPoints = []) => b.send("Input.dispatchTouchEvent", { type, touchPoints });
   // Clears whatever fingers a case left down; a cancel with none down is refused, which is fine here.
@@ -42628,11 +42637,10 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
   // How far the Ooga walks in a quarter second, on the ground plane; `live` is the move stick's own engaged look.
   const walk = () => b.evaluate(`(() => { const B = __ooga, r = B.pilot.player.root.position, x = r.x, z = r.z; B.advance(0.25, 1 / 60);
     return { d: +Math.hypot(r.x - x, r.z - z).toFixed(3), live: document.getElementById("joy-move").classList.contains("live") }; })()`);
-  // Pointer ends dropped at the window, as iOS Safari drops them when it hands a touch elsewhere; the touch events
-  // still arrive, and their list of fingers down no longer names the stick's.
-  const drop = () => b.evaluate(`(() => { const types = ["pointerup", "pointercancel", "lostpointercapture"], eat = (e) => e.stopImmediatePropagation();
-    for (const t of types) window.addEventListener(t, eat, true); window.__undrop = () => { for (const t of types) window.removeEventListener(t, eat, true); }; })()`);
-  const undrop = () => b.evaluate(`window.__undrop?.(); delete window.__undrop;`);
+  // Ends dropped ahead of the page (touchEndEater): "pointer" as iOS Safari drops them when it hands a touch elsewhere,
+  // the touch events still arriving without the stick's finger; "all" as a hidden page or held input hears no lift.
+  const drop = (what) => b.evaluate(`window.__eat = "${what}"`);
+  const undrop = () => b.evaluate(`window.__eat = null`);
   let flip = 1;
   const push = () => ({ x: at.move.x, y: at.move.y - flip * at.move.h * 0.3, id: 1 });
   // Each case starts on the pad with room ahead (pushed up walks towards the back wall and its chair, down away from
@@ -42679,7 +42687,6 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
     try { await end(); after = await walk(); } finally { await undrop(); await lift(); }
     rows.push({ name, walking, after });
   };
-  await run("cancel", () => touch("touchCancel"));
   await run("slide onto the toolbar, then cancel", async () => { await touch("touchMove", [{ ...push(), y: at.bottom }]); await touch("touchCancel"); });
   // Chrome sends a touch no lostpointercapture after releasePointerCapture, so the loss is dispatched as the event.
   await run("lost capture", async () => { await b.evaluate(`document.getElementById("joy-move").dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: window.__stickPointer, bubbles: true }))`); await touch("touchMove", [{ ...push(), x: at.move.x + 25 }]); });
@@ -42687,15 +42694,19 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
   await run("hidden", async () => { await b.evaluate(`(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange")); delete document.visibilityState; })()`); await touch("touchMove", [push()]); });
   // Kept in the back-forward cache (persisted), the page comes back as it was, so the stick must have let go.
   await run("pagehide into the back-forward cache", async () => { await b.evaluate(`window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))`); await touch("touchMove", [push()]); });
-  await run("lift whose pointer end is lost", async () => { await drop(); await touch("touchEnd"); });
+  await run("lift whose pointer end is lost", async () => { await drop("pointer"); await touch("touchEnd"); });
+  // Neither end heard: the Ooga walks on with no finger down until a fresh press on the stick takes it over and lifts.
+  let unheard = null;
+  await run("lift never heard, then a press on the stick", async () => { await drop("all"); await touch("touchEnd"); await undrop();
+    unheard = await walk(); await touch("touchStart", [{ x: at.move.x, y: at.move.y, id: 2 }]); await touch("touchEnd"); });
   const stopped = (w) => w.d < 0.02 && !w.live;
-  record("touch release: the move stick lets go on a cancel, a slide onto the toolbar and a cancel, lost capture, blur, a hidden page, pagehide, and a lift whose pointer end never arrives",
-    at.move.shown && at.look.shown && rows.length === 7 && rows.every(r => r.walking.d > 0.3 && r.walking.live && stopped(r.after)), JSON.stringify(rows));
+  record("touch release: the move stick lets go on a slide onto the toolbar and a cancel, lost capture, blur, a hidden page, pagehide, a lift whose pointer end never arrives, and, when no end of the lift arrives at all, on the next press of the stick",
+    at.move.shown && at.look.shown && rows.length === 7 && rows.every(r => r.walking.d > 0.3 && r.walking.live && stopped(r.after)) && unheard.d > 0.3 && unheard.live, JSON.stringify({ rows, unheard }));
   record("touch release: with two thumbs down (walk and look, or walk and JUMP!), lifting the other keeps walking, lifting the walk thumb stops it in either order, and a cancel stops both",
     at.act.shown && thumbs.length === 4 && thumbs.every(t => t.both.d > 0.3 && t.both.live && stopped(t.afterWalk) && (!t.afterOther || t.afterOther.d > 0.3 && t.afterOther.live))
       && thumbs[0].afterWalk.look && !thumbs[2].afterWalk.look, JSON.stringify(thumbs));
 } };
-scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#joy-look", "#act"] }), touchRelease] });
+scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: !ONLY || onlyMatches(touchRelease.name) ? { ...PHONE_SIZE, initScript: `(${touchEndEater.toString()})()` } : PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#joy-look", "#act"] }), touchRelease] });
 scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("race", { card: '[data-intro="race"]', play: "window.__ooga.race.startRace()", required: ["#joy-move", "#act", "#item-btn", "#race-garage-btn", "#leave-hud"] })] });
 scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", "#leave-hud"] })] });
 scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#joy-look", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
