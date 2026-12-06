@@ -1,5 +1,5 @@
 // Cosmetic headwear changes only this body's head and its removable hat nodes. Geometry is shared; poses,
-// controls, health, weapons, hair and companions keep their identities. Unknown custom rigs keep their own look.
+// controls, health, weapons, hair and companions keep their identities. Unreviewed replacement heads are measured.
 (() => {
   "use strict";
   const BL = window.BL, hats = BL.equipmentHats, { createNode, addChild, removeChild } = BL.scene;
@@ -106,12 +106,60 @@
   };
   hats.load = load;
   hats.loaded = loaded;
+  // Hats are authored to fit the block head: 9 cells across and 8 from back to face over it, its crown at 7.
+  const CROWN = 7, ACROSS = 9, DEEP = 8, MIDDLE = 0.5, HALF = 0.5, DOWN = 2, FIT_MIN = 0.85, FIT_MAX = 1.25;
+  const measures = new WeakMap();
+  // A replacement head with no reviewed fitting is measured where a hat sits on it: its top, and how wide and deep
+  // it is just under that (in cells, a sixteenth of the Ooga's height). Null when there is nothing to measure.
+  const measure = (geometry, h) => {
+    let found = measures.get(geometry);
+    if (found !== undefined) return found;
+    const v = geometry?.verts, u = h / 16;
+    found = null;
+    if (v && v.length >= 3 && u > 0) {
+      let top = -Infinity;
+      for (let i = 1; i < v.length; i += 3) top = Math.max(top, v[i] / u);
+      // A hat rests on the head's crown as a whole, not on a bump, a spike or an antenna standing up from it: seen from
+      // above, the height at which half of what faces up lies at or over it. Anything higher goes up into the hat.
+      const C = BL.compactGeometry, cursor = C ? C.createCursor(geometry) : null, faces = geometry.faces, tops = [];
+      let area = 0;
+      for (let f = 0; f < faces.length; f++) {
+        const ids = (C ? C.readFace(geometry, f, cursor) : faces[f]).i;
+        let ny = 0, cy = 0;
+        for (let a = 0; a < ids.length; a++) {
+          const p = ids[a] * 3, q = ids[(a + 1) % ids.length] * 3;
+          ny += (v[p + 2] - v[q + 2]) * (v[p] + v[q]); cy += v[p + 1];
+        }
+        if (ny > 0) { tops.push([cy / ids.length / u, ny]); area += ny; }
+      }
+      tops.sort((a, b) => b[0] - a[0]);
+      let seat = top;
+      for (let i = 0, sum = 0; i < tops.length; i++) if ((sum += tops[i][1]) >= area * HALF) { seat = tops[i][0]; break; }
+      // Its footprint is what the hat's crown slips down over: the head from the seat down DOWN cells.
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      // A side with no corner in that band (a tall plain block) is measured to the very top instead.
+      for (const above of [seat, Infinity]) {
+        for (let i = 0; i < v.length; i += 3) {
+          const y = v[i + 1] / u;
+          if (y < seat - DOWN || y > above) continue;
+          x0 = Math.min(x0, v[i] / u); x1 = Math.max(x1, v[i] / u); z0 = Math.min(z0, v[i + 2] / u); z1 = Math.max(z1, v[i + 2] / u);
+        }
+        if (x0 < x1 && z0 < z1) break;
+      }
+      const scale = Math.min(FIT_MAX, Math.max(FIT_MIN, (x1 - x0) / ACROSS, (z1 - z0) / DEEP));
+      if (Number.isFinite(seat) && Number.isFinite(scale)) found = Object.freeze({ top: seat, x: (x0 + x1) / 2, z: (z0 + z1) / 2, scale });
+    }
+    measures.set(geometry, found);
+    return found;
+  };
+  const stockHead = (dress, look) => !(dress.model || dress.skull || dress.crown || dress.headgear || dress.refine || look.gasMask || look.snout || look.pumpkin);
   const supported = (cave) => {
     if (!cave?.parts?.head || !cave.traits || !cave.headOpen || !cave.headClosed || typeof cave.bareHead !== "function") return false;
     const dress = cave.traits.dress || {}, look = cave.traits;
-    // Nine authored hat owners have reviewed head fittings. Unreviewed replacement skulls, masks and models stay put.
-    if (REVIEWED_HEADS.has(look.name.toLowerCase())) return true;
-    return !(dress.model || dress.skull || dress.crown || dress.headgear || dress.refine || look.gasMask || look.snout || look.pumpkin);
+    // Ten authored hat owners have reviewed head fittings; every other replacement head is measured. A gas mask
+    // closes over the face and stays its own.
+    if (REVIEWED_HEADS.has(look.name.toLowerCase()) || stockHead(dress, look)) return true;
+    return !look.gasMask && !!measure(cave.headOpen, look.height);
   };
   const meshes = (content) => {
     let found = geometry.get(content);
@@ -182,6 +230,7 @@
     const apple = cave.traits.name.toLowerCase() === "w-s-bitcoin" && BL.models.STYLE === "R";
     const profile = selected && selected.item !== "none" ? hats.get(selected.item, selected.version).profile : null;
     const covered = apple && selected && selected.item !== "none" && !OPEN_CROWNS.has(profile);
+    const measured = !REVIEWED_HEADS.has(cave.traits.name.toLowerCase()) && !stockHead(cave.traits.dress || {}, cave.traits);
     const bare = selected && (cave.traits.dress?.hat || covered) ? cave.bareHead() : own;
     let node = null, fit = null;
     if (selected && selected.item !== "none") {
@@ -203,6 +252,13 @@
         }
       }
       if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R") node.position.y = 2 * h / 16;
+      const seat = measured && measure(bare.headOpen || bare.open, h);
+      if (seat) {
+        // Seat the crown on the measured top, centred over it, grown or narrowed to its width and depth.
+        node.scale.x *= seat.scale; node.scale.y *= seat.scale; node.scale.z *= seat.scale;
+        node.position.x = seat.x * h / 16; node.position.y = (seat.top - CROWN * seat.scale) * h / 16;
+        node.position.z = (seat.z - MIDDLE * seat.scale) * h / 16;
+      }
       node.position.y += (SEAT[profile] || 0) * node.scale.y / 16;
       for (let i = 0; i < archive.nodes.length; i++) {
         const source = archive.nodes[i], vector = (v) => ({ x: v[0], y: v[1], z: v[2] });
@@ -212,7 +268,8 @@
       }
       const name = cave.traits.name.toLowerCase(), u = h / 16;
       const crown = apple ? 8 : BL.models.STYLE !== "R" ? 7 : name === "bitcoin-bill" ? 9 : name === "midy-machete" ? 5.8 : 7;
-      const anchor = { x: 0, y: crown * u, z: apple ? -0.5 * u : 0 };
+      const fitted = measured && measure(bare.headOpen || bare.open, h);
+      const anchor = fitted ? { x: fitted.x * u, y: fitted.top * u, z: fitted.z * u } : { x: 0, y: crown * u, z: apple ? -0.5 * u : 0 };
       if (profile === "space-helmet") {
         // This helmet encloses the head. Scale around its fitted dome center, including the donor's tilt.
         BL.scene.updateWorld(node, null);

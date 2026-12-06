@@ -28,8 +28,17 @@ driven body.
 The first registry contains the straw hat, spiked helmet, green Bitcoin beanie,
 flame crown, Taproot cap, gold space helmet, ruby crown, top hat and gold crown.
 Normal and slim heads, the nine source characters and `w-s-bitcoin`'s apple head
-have fittings. Other replacement skulls, masks and custom heads show an explicit
-fitting limitation and retain their own appearance. Gorillas keep their own look.
+have reviewed fittings (`REVIEWED_HEADS` in `character-equipment.js`). Every other
+replacement head (a `skull`, `crown`, `headgear`, `refine` or `model` head, a
+snout or a pumpkin) is measured instead, once a head geometry (`measure`): the
+hat sits where half of what faces up on the head, seen from above, lies at or
+over it, so a bump, a spike, ears or antennae go up inside the hat (or poke
+through it) rather than holding it up in the air; it is centred over the head's
+footprint in the two cells under that, and scaled uniformly to cover it (the
+block head the hats were authored on is 9 cells across and 8 deep, crown at 7),
+from 85% to 125%. A character's own `hat` is taken off first, as for any head.
+A gas mask closes over the face and still shows an explicit fitting limitation,
+keeping its own appearance. Gorillas keep their own look.
 
 Apple fittings use each hat's authored crown size: the five voxel caps need only
 small side clearance, while the straw hat, ruby crown and top hat retain their
@@ -460,7 +469,8 @@ peers while excluding distant scenes, catch-up on zone entry, reconnect and
 hibernation recovery, interrupted-publication recovery, concurrent-save revision
 checks, and retained Accept/Keep choices across reloads and newer metadata.
 Model tests separately checked all nine attachments, shared geometry, preserved
-authored heads and the reviewed apple fitting. Immutable archive validation and
+authored heads, the reviewed apple fitting and measured custom heads (every hat
+seated on the head, its scale in bounds and the head given back exactly). Immutable archive validation and
 deployment retention checks cover keeping previously published versions.
 The 15 hat-model checks include physical apple clearances, reversible leaf/stalk
 tucking, six recipient types at 80/100/120%, fixed fitting anchors and repeated
