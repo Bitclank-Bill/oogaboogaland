@@ -107,53 +107,106 @@
   hats.load = load;
   hats.loaded = loaded;
   // Hats are authored to fit the block head: 9 cells across and 8 from back to face over it, its crown at 7.
-  const CROWN = 7, ACROSS = 9, DEEP = 8, MIDDLE = 0.5, HALF = 0.5, DOWN = 2, FIT_MIN = 0.85, FIT_MAX = 1.25;
+  const CROWN = 7, ACROSS = 9, DEEP = 8, MIDDLE = 0.5, HALF = 0.5, GRID = 0.5, DOWN = 2, FIT_MIN = 0.85, FIT_MAX = 1.25;
   const measures = new WeakMap();
+  // Every mesh on the head the hat must go over: the head itself, and what its `headgear` hook stood on it (a helmet,
+  // horns, a visor), which stays on under a shared hat. Each as its corners in the head's own space.
+  const headMeshes = (geometry, gear) => {
+    const out = [{ geometry, v: geometry.verts }];
+    const { mat4 } = BL.math, { updateLocal } = BL.scene;
+    const walk = (node, parent) => {
+      if (!node.visible) return;
+      updateLocal(node);
+      const m = mat4.create(); mat4.multiply(m, parent, node.local);
+      const g = node.geometry, v = g?.verts;
+      if (v && v.length >= 3) {
+        const p = new Float64Array(v.length);
+        for (let i = 0; i < v.length; i += 3) {
+          const x = v[i], y = v[i + 1], z = v[i + 2];
+          p[i] = m[0] * x + m[4] * y + m[8] * z + m[12]; p[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+          p[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+        }
+        out.push({ geometry: g, v: p });
+      }
+      for (const child of node.children) walk(child, m);
+    };
+    const identity = mat4.create(); mat4.identity(identity);
+    for (const node of gear) walk(node, identity);
+    return out;
+  };
   // A replacement head with no reviewed fitting is measured where a hat sits on it: its top, and how wide and deep
   // it is just under that (in cells, a sixteenth of the Ooga's height). Null when there is nothing to measure.
-  const measure = (geometry, h) => {
-    let found = measures.get(geometry);
+  const measure = (geometry, h, gear = []) => {
+    const plain = !gear.some((node) => node.visible);
+    let found = plain ? measures.get(geometry) : undefined;
     if (found !== undefined) return found;
-    const v = geometry?.verts, u = h / 16;
+    const u = h / 16;
     found = null;
-    if (v && v.length >= 3 && u > 0) {
-      let top = -Infinity;
-      for (let i = 1; i < v.length; i += 3) top = Math.max(top, v[i] / u);
-      // A hat rests on the head's crown as a whole, not on a bump, a spike or an antenna standing up from it: seen from
-      // above, the height at which half of what faces up lies at or over it. Anything higher goes up into the hat.
-      const C = BL.compactGeometry, cursor = C ? C.createCursor(geometry) : null, faces = geometry.faces, tops = [];
-      let area = 0;
-      for (let f = 0; f < faces.length; f++) {
-        const ids = (C ? C.readFace(geometry, f, cursor) : faces[f]).i;
-        let ny = 0, cy = 0;
-        for (let a = 0; a < ids.length; a++) {
-          const p = ids[a] * 3, q = ids[(a + 1) % ids.length] * 3;
-          ny += (v[p + 2] - v[q + 2]) * (v[p] + v[q]); cy += v[p + 1];
-        }
-        if (ny > 0) { tops.push([cy / ids.length / u, ny]); area += ny; }
+    if (geometry?.verts && geometry.verts.length >= 3 && u > 0) {
+      const meshes = headMeshes(geometry, gear), C = BL.compactGeometry;
+      let top = -Infinity, gx0 = Infinity, gx1 = -Infinity, gz0 = Infinity, gz1 = -Infinity;
+      for (const { v } of meshes) for (let i = 0; i < v.length; i += 3) {
+        top = Math.max(top, v[i + 1] / u);
+        gx0 = Math.min(gx0, v[i] / u); gx1 = Math.max(gx1, v[i] / u); gz0 = Math.min(gz0, v[i + 2] / u); gz1 = Math.max(gz1, v[i + 2] / u);
       }
-      tops.sort((a, b) => b[0] - a[0]);
-      let seat = top;
-      for (let i = 0, sum = 0; i < tops.length; i++) if ((sum += tops[i][1]) >= area * HALF) { seat = tops[i][0]; break; }
+      // A hat rests on the head's crown as a whole, not on a bump, a spike or an antenna standing up from it, nor down
+      // on a ledge the crown overhangs: the head seen from above as a map of its top surface, GRID cells to a cell, and
+      // the height half of that map stands at or over. Anything higher goes up into the hat.
+      const nx = Math.ceil((gx1 - gx0) / GRID) + 1, nz = Math.ceil((gz1 - gz0) / GRID) + 1, map = new Float64Array(nx * nz).fill(-Infinity);
+      const px = [], pz = [];
+      for (const { geometry: g, v } of meshes) {
+        const cursor = C ? C.createCursor(g) : null, faces = g.faces;
+        for (let f = 0; f < faces.length; f++) {
+          const ids = (C ? C.readFace(g, f, cursor) : faces[f]).i, n = ids.length;
+          let ny = 0, cy = 0, fx0 = Infinity, fx1 = -Infinity, fz0 = Infinity, fz1 = -Infinity;
+          px.length = pz.length = 0;
+          for (let a = 0; a < n; a++) {
+            const p = ids[a] * 3, q = ids[(a + 1) % n] * 3;
+            ny += (v[p + 2] - v[q + 2]) * (v[p] + v[q]); cy += v[p + 1];
+            const x = v[p] / u, z = v[p + 2] / u;
+            px.push(x); pz.push(z);
+            fx0 = Math.min(fx0, x); fx1 = Math.max(fx1, x); fz0 = Math.min(fz0, z); fz1 = Math.max(fz1, z);
+          }
+          if (!(ny > 0)) continue;
+          const y = cy / n / u;
+          for (let i = Math.ceil((fx0 - gx0) / GRID - 0.5); i * GRID + gx0 + GRID / 2 <= fx1 && i < nx; i++) {
+            const cx = gx0 + (i + 0.5) * GRID;
+            for (let k = Math.ceil((fz0 - gz0) / GRID - 0.5); k * GRID + gz0 + GRID / 2 <= fz1 && k < nz; k++) {
+              const cz = gz0 + (k + 0.5) * GRID;
+              let inside = false;
+              for (let a = 0, b = n - 1; a < n; b = a++) {
+                if ((pz[a] > cz) !== (pz[b] > cz) && cx < (px[b] - px[a]) * (cz - pz[a]) / (pz[b] - pz[a]) + px[a]) inside = !inside;
+              }
+              if (inside && y > map[i * nz + k]) map[i * nz + k] = y;
+            }
+          }
+        }
+      }
+      const heights = Array.from(map).filter(Number.isFinite).sort((a, b) => b - a);
+      const seat = heights.length ? heights[Math.floor((heights.length - 1) * HALF)] : top;
       // Its footprint is what the hat's crown slips down over: the head from the seat down DOWN cells.
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, h0 = Infinity, h1 = -Infinity;
       // A side with no corner in that band (a tall plain block) is measured to the very top instead.
       for (const above of [seat, Infinity]) {
-        for (let i = 0; i < v.length; i += 3) {
-          const y = v[i + 1] / u;
-          if (y < seat - DOWN || y > above) continue;
-          x0 = Math.min(x0, v[i] / u); x1 = Math.max(x1, v[i] / u); z0 = Math.min(z0, v[i + 2] / u); z1 = Math.max(z1, v[i + 2] / u);
+        for (let m = 0; m < meshes.length; m++) {
+          const v = meshes[m].v;
+          for (let i = 0; i < v.length; i += 3) {
+            const y = v[i + 1] / u;
+            if (y < seat - DOWN || y > above) continue;
+            x0 = Math.min(x0, v[i] / u); x1 = Math.max(x1, v[i] / u); z0 = Math.min(z0, v[i + 2] / u); z1 = Math.max(z1, v[i + 2] / u);
+            if (m === 0) { h0 = Math.min(h0, v[i + 2] / u); h1 = Math.max(h1, v[i + 2] / u); }
+          }
         }
         if (x0 < x1 && z0 < z1) break;
       }
       // A hat is sized to the head's width; depth grows it only up to its authored size. A head deeper still (long hair
       // hanging back, a bun) keeps the hat's front at its face and lets the rest stand out behind, as a hat sits on a
-      // ponytail, rather than growing it.
+      // ponytail, rather than growing it. Headgear round the head (a helmet with a visor) is only gone over, centred.
       const scale = Math.min(FIT_MAX, Math.max(FIT_MIN, (x1 - x0) / ACROSS, Math.min(1, (z1 - z0) / DEEP)));
-      const z = z1 - z0 > DEEP * scale + 1 ? z1 - (DEEP / 2 - MIDDLE) * scale : (z0 + z1) / 2;
+      const z = h1 - h0 > DEEP * scale + 1 ? h1 - (DEEP / 2 - MIDDLE) * scale : (z0 + z1) / 2;
       if (Number.isFinite(seat) && Number.isFinite(scale)) found = Object.freeze({ top: seat, x: (x0 + x1) / 2, z, scale });
     }
-    measures.set(geometry, found);
+    if (plain) measures.set(geometry, found);
     return found;
   };
   const stockHead = (dress, look) => !(dress.model || dress.skull || dress.crown || dress.headgear || dress.refine || look.gasMask || look.snout || look.pumpkin);
@@ -163,7 +216,7 @@
     // Ten authored hat owners have reviewed head fittings; every other replacement head is measured. A gas mask
     // closes over the face and stays its own.
     if (REVIEWED_HEADS.has(look.name.toLowerCase()) || stockHead(dress, look)) return true;
-    return !look.gasMask && !!measure(cave.headOpen, look.height);
+    return !look.gasMask && !!measure(cave.headOpen, look.height, cave.parts.nativeHeadgear || []);
   };
   const meshes = (content) => {
     let found = geometry.get(content);
@@ -256,7 +309,7 @@
         }
       }
       if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R") node.position.y = 2 * h / 16;
-      const seat = measured && measure(bare.headOpen || bare.open, h);
+      const seat = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       if (seat) {
         // Seat the crown on the measured top, centred over it, grown or narrowed to its width and depth.
         node.scale.x *= seat.scale; node.scale.y *= seat.scale; node.scale.z *= seat.scale;
@@ -272,7 +325,7 @@
       }
       const name = cave.traits.name.toLowerCase(), u = h / 16;
       const crown = apple ? 8 : BL.models.STYLE !== "R" ? 7 : name === "bitcoin-bill" ? 9 : name === "midy-machete" ? 5.8 : 7;
-      const fitted = measured && measure(bare.headOpen || bare.open, h);
+      const fitted = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       const anchor = fitted ? { x: fitted.x * u, y: fitted.top * u, z: fitted.z * u } : { x: 0, y: crown * u, z: apple ? -0.5 * u : 0 };
       if (profile === "space-helmet") {
         // This helmet encloses the head. Scale around its fitted dome center, including the donor's tilt.

@@ -30,17 +30,22 @@ flame crown, Taproot cap, gold space helmet, ruby crown, top hat and gold crown.
 Normal and slim heads, the nine source characters and `w-s-bitcoin`'s apple head
 have reviewed fittings (`REVIEWED_HEADS` in `character-equipment.js`). Every other
 replacement head (a `skull`, `crown`, `headgear`, `refine` or `model` head, a
-snout or a pumpkin) is measured instead, once a head geometry (`measure`): the
-hat sits where half of what faces up on the head, seen from above, lies at or
-over it, so a bump, a spike, ears or antennae go up inside the hat (or poke
-through it) rather than holding it up in the air. It is sized uniformly to the
-head's width in the two cells under that (the block head the hats were authored
-on is 9 cells across and 8 deep, crown at 7), from 85% to 125%; depth grows it
-only up to its authored size. It is centred over that footprint, except on a
-head deeper than the hat (long hair hanging back, a bun), where the hat's front
-lines up with the face and the rest stands out behind. A character's own `hat` is taken off first, as for any head.
-A gas mask closes over the face and still shows an explicit fitting limitation,
-keeping its own appearance. Gorillas keep their own look.
+snout or a pumpkin) is measured instead, once a head geometry (`measure`), with
+whatever its `headgear` hook stood on the head (a helmet, horns, a visor), which
+stays on under a shared hat. Seen from above, the head and its headgear make a
+map of their top surface; the hat sits at the height half of that map stands at
+or over, so a bump, a spike, ears or antennae go up inside the hat (or poke
+through it) rather than holding it up in the air, and a ledge the crown
+overhangs (a burger's lettuce) does not pull it down. It is sized uniformly to
+the head's width in the two cells under that (the block head the hats were
+authored on is 9 cells across and 8 deep, crown at 7), from 85% to 125%; depth
+grows it only up to its authored size. It is centred over that footprint, except
+on a head whose own mesh is deeper than the hat (long hair hanging back, a bun),
+where the hat's front lines up with the face and the rest stands out behind; a
+helmet round the head is only gone over, centred. A character's own `hat` is
+taken off first, as for any head. A gas mask closes over the face and still
+shows an explicit fitting limitation, keeping its own appearance. Gorillas keep
+their own look.
 
 Apple fittings use each hat's authored crown size: the five voxel caps need only
 small side clearance, while the straw hat, ruby crown and top hat retain their
