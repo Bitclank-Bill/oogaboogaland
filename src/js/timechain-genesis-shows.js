@@ -238,6 +238,7 @@
     fetched: location.protocol !== "file:"
   };
   // A tenth of a second of silence (an 8 kHz, 8-bit WAV), made in the page so a press can play it at once (`unlock`).
+  // Made once a page and kept on purpose, never revoked: every show's press plays it, and it is under a kilobyte.
   let still = "";
   const silence = () => {
     if (still) return still;
@@ -501,8 +502,9 @@
       if (played) played.catch((error) => { if (error && error.name === "AbortError" || speaking !== voice || saying !== url) return; speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); });
     };
     // A clip's object address, if it is in hand; else "" and its fetch begun (once), its line started when it comes.
-    // A fetch that fails, or answers anything but OK, is a failed clip. The page opened from disk cannot fetch its
-    // own files, so there the element is given the clip's address.
+    // A fetch that fails, or answers anything but OK, is a failed clip. The blob is typed as the MP3 it is, whatever
+    // type the server named (Safari refuses a blob whose type it cannot play). The page opened from disk cannot fetch
+    // its own files, so there the element is given the clip's address.
     const fetched = (url) => {
       let k = got.get(url);
       if (k) return k.src;
@@ -510,16 +512,18 @@
       got.set(url, k);
       if (k.src) return k.src;
       const signal = pull.signal;
-      fetch(url, { signal }).then((r) => { if (!r.ok) throw new Error(`clip ${r.status}`); return r.blob(); }).then((blob) => {
+      fetch(url, { signal }).then((r) => { if (!r.ok) throw new Error(`clip ${r.status}`); return r.arrayBuffer(); }).then((bytes) => {
         if (signal.aborted) return;
-        k.src = URL.createObjectURL(blob);
+        k.src = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
         start(url, k.src);
       }, () => { if (signal.aborted) return; got.delete(url); failed(url); });
       return "";
     };
+    // Every fetch on its way given up (reading aloud turned off), its clip to be asked for again if wanted.
+    const cancel = () => { pull.abort(); pull = new AbortController(); for (const [url, k] of got) if (!k.src) got.delete(url); };
     // Every clip let go and every fetch on its way given up: the show over, or the voice changed.
     const drop = () => {
-      pull.abort(); pull = new AbortController();
+      cancel();
       for (const k of got.values()) if (k.src.startsWith("blob:")) URL.revokeObjectURL(k.src);
       got.clear(); shown = "";
     };
@@ -581,6 +585,7 @@
             try { localStorage.setItem(VOICE.key, aloud ? "on" : "off"); } catch {}
             if (ui.who && recorded) named();
             again();
+            if (!aloud) cancel();
             unlock();
           }, { signal: gone.signal });
           // The voice's button, while reading aloud: the next voice, the line being said begun again in it.
