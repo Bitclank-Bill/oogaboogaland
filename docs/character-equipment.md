@@ -33,10 +33,12 @@ replacement head (a `skull`, `crown`, `headgear`, `refine` or `model` head, a
 snout or a pumpkin) is measured instead, once a head geometry (`measure`): the
 hat sits where half of what faces up on the head, seen from above, lies at or
 over it, so a bump, a spike, ears or antennae go up inside the hat (or poke
-through it) rather than holding it up in the air; it is centred over the head's
-footprint in the two cells under that, and scaled uniformly to cover it (the
-block head the hats were authored on is 9 cells across and 8 deep, crown at 7),
-from 85% to 125%. A character's own `hat` is taken off first, as for any head.
+through it) rather than holding it up in the air. It is sized uniformly to the
+head's width in the two cells under that (the block head the hats were authored
+on is 9 cells across and 8 deep, crown at 7), from 85% to 125%; depth grows it
+only up to its authored size. It is centred over that footprint, except on a
+head deeper than the hat (long hair hanging back, a bun), where the hat's front
+lines up with the face and the rest stands out behind. A character's own `hat` is taken off first, as for any head.
 A gas mask closes over the face and still shows an explicit fitting limitation,
 keeping its own appearance. Gorillas keep their own look.
 

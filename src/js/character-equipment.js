@@ -146,8 +146,12 @@
         }
         if (x0 < x1 && z0 < z1) break;
       }
-      const scale = Math.min(FIT_MAX, Math.max(FIT_MIN, (x1 - x0) / ACROSS, (z1 - z0) / DEEP));
-      if (Number.isFinite(seat) && Number.isFinite(scale)) found = Object.freeze({ top: seat, x: (x0 + x1) / 2, z: (z0 + z1) / 2, scale });
+      // A hat is sized to the head's width; depth grows it only up to its authored size. A head deeper still (long hair
+      // hanging back, a bun) keeps the hat's front at its face and lets the rest stand out behind, as a hat sits on a
+      // ponytail, rather than growing it.
+      const scale = Math.min(FIT_MAX, Math.max(FIT_MIN, (x1 - x0) / ACROSS, Math.min(1, (z1 - z0) / DEEP)));
+      const z = z1 - z0 > DEEP * scale + 1 ? z1 - (DEEP / 2 - MIDDLE) * scale : (z0 + z1) / 2;
+      if (Number.isFinite(seat) && Number.isFinite(scale)) found = Object.freeze({ top: seat, x: (x0 + x1) / 2, z, scale });
     }
     measures.set(geometry, found);
     return found;
