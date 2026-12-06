@@ -8,7 +8,7 @@
 // lecture was left, and which are finished, is this browser's own (localStorage `ooga-lectures`), checked on load.
 // A lecture with a recording never plays in another voice: the first play asks for the recording, `loading` stays
 // true until it can play through, and that play waits for it (it starts once the recording is ready). A load that
-// fails is tried once more, then `failed` until the next play asks again. A play the browser refuses leaves the
+// fails, at first or partway through, is tried once more, then `failed` until the next play asks again. A play the browser refuses leaves the
 // lecture paused with the recording kept, so the next press plays it.
 // A recording is heard from the direction the hall says (`hear(side, ahead)`: a smooth equal-power panner on the
 // page's sound graph), as loud from anywhere.
@@ -95,7 +95,7 @@
       if (!validSpeed(rate)) return false;
       speed = rate;
       try { localStorage.setItem(SPEED_KEY, String(rate)); } catch {}
-      if (audio) { audio.playbackRate = rate; audio.preservesPitch = true; }
+      if (audio) { audio.defaultPlaybackRate = audio.playbackRate = rate; audio.preservesPitch = true; }
       if (synth && speaking) hush();
       version++;
       return true;
@@ -233,7 +233,7 @@
         // A recording is served by the site's Worker from R2 (worker/src/lecture-audio.js); the source tree and the
         // portable page have none to ask for, and play to the recording's times with captions.
         if (timeline.audio && BL.deferredScripts) {
-          audio = new Audio(); audio.preload = "none"; audio.playbackRate = speed; audio.preservesPitch = true; audio.volume = LEVEL * soundChannel.gain;
+          audio = new Audio(); audio.preload = "none"; audio.defaultPlaybackRate = audio.playbackRate = speed; audio.preservesPitch = true; audio.volume = LEVEL * soundChannel.gain;
           // Hidden tabs run no scene frames. Media events must advance the same cue state, gates and completion
           // as a frame, including the final event when the recording has already paused at its end.
           const recording = audio;
@@ -245,8 +245,11 @@
             loaded = true; version++;
             if (wanted) play();
           });
+          // A recording that fails partway through pauses where it was and is asked for again, playing on from there
+          // once it can; a second failure without a fresh press offers Retry.
           recording.addEventListener("error", () => {
-            if (audio !== recording || loaded) return;
+            if (audio !== recording) return;
+            if (loaded) { loaded = false; wanted = playing; if (playing) { playing = false; recording.pause(); save(); } }
             if (++tries < 2) { fetchRecording(); return; }
             failed = true; wanted = false; version++;
           });

@@ -56609,7 +56609,17 @@ const lecturePlayerChecks = async () => {
     refusing.player.play(); await new Promise(done => setTimeout(done, 0));
     assert.equal(refusing.player.playing, false); assert.equal(refusing.player.recorded, true);
     delete r.play; refusing.player.play(); assert.equal(refusing.player.playing, true); assert.equal(r.paused, false);
-    p.dispose(); failing.player.dispose(); refusing.player.dispose();
+    // load() resets playbackRate to defaultPlaybackRate, so the chosen speed must survive it.
+    const fast = await fixture(), f = fast.media[0];
+    fast.player.setSpeed(1.5); f.load = function () { this.playbackRate = this.defaultPlaybackRate ?? 1; Object.getPrototypeOf(this).load.call(this); };
+    fast.player.play(); assert.equal(f.playbackRate, 1.5); assert.equal(fast.player.playing, true);
+    // A recording that fails partway through pauses where it was, reloads and plays on from there.
+    f.currentTime = 40; fast.player.update(0.016); f.hold = true; f.emit('error');
+    assert.equal(fast.player.playing, false); assert.equal(fast.player.loading, true); assert.equal(fast.player.time, 40);
+    f.emit('canplaythrough');
+    assert.equal(fast.player.playing, true); assert.equal(f.currentTime, 40); assert.equal(f.playbackRate, 1.5);
+    f.emit('error'); assert.equal(fast.player.failed, true); assert.equal(fast.player.playing, false);
+    p.dispose(); failing.player.dispose(); refusing.player.dispose(); fast.player.dispose();
   });
 
   for (const { name, run } of cases) {
