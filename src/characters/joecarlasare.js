@@ -256,11 +256,11 @@
           return node;
         });
       },
-      headgear(k) {
+      hatNodes(k) {
         const u = k.u, hu = u / 2, P = PAINT;
         addChild(k.parts.head, createNode({ geometry: voxelGeometry(hatVoxels(), { unit: hu, palette: HAT, origin: { x: 0, y: 0, z: 0 } }) }));
         addChild(k.parts.head, createNode({ geometry: merge(
-          shadowBeard(u), shortHair(u, "#2c2724"), brim(u),
+          brim(u),
           plate(u, "#d8ac4a", -0.8, 0.8, 6.6, 7.5, 4, 4 + 3 * P),
           plate(u, "#8a6a26", -0.55, -0.35, 6.75, 7.25, 4 + 3 * P, 4 + 4 * P),
           plate(u, "#8a6a26", -0.1, 0.1, 6.75, 7.25, 4 + 3 * P, 4 + 4 * P),
@@ -270,6 +270,9 @@
           position: { x: side * 4.25 * u, y: 5 * u, z: 0 }, rotation: { x: 0, y: 0, z: side * 0.32 },
           geometry: voxelGeometry(FLAPS[side > 0 ? 1 : 0](), { unit: hu, palette: HAT, origin: { x: 0, y: 0, z: 0 } })
         }));
+      },
+      headgear(k) {
+        addChild(k.parts.head, createNode({ geometry: merge(shadowBeard(k.u), shortHair(k.u, "#2c2724")) }));
       }
     }
   });
