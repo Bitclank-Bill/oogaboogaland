@@ -6,7 +6,6 @@
   const { hexToRgb } = BL.math;
   const twins = new Map();
   let slots = null;
-  const pairs = [];
   const colors = (k) => {
     if (slots) return slots;
     const pair = (from, to) => {
@@ -28,21 +27,6 @@
       heel: k.color("#4a4d52")
     };
   };
-  const make = BL.models.caveman;
-  if (!make.hbTint) {
-    const wrap = (traits) => {
-      const cave = make(traits);
-      if (traits.name === "hashbooga" && cave.tint) {
-        for (let i = 0; i < pairs.length; i++) {
-          const a = pairs[i][0], b = pairs[i][1];
-          if (a && b && a !== b) { cave.tint.set(a, b).set(b, a); a.characterPart = b.characterPart = true; }
-        }
-      }
-      return cave;
-    };
-    wrap.hbTint = 1;
-    BL.models.caveman = wrap;
-  }
   const letter = (side) => {
     const g = geometry(), ink = [140, 144, 150], rows = 9, tall = 1.0, cell = tall / rows, wide = 0.85, stem = 0.23, lean = 0.4;
     for (let r = 0; r < rows; r++) {
@@ -368,7 +352,6 @@
     },
     dress: {
       torso(k, v) {
-        pairs.length = 0;
         const C = colors(k);
         v.fill(0, 8, 0, 2, 0, 5, k.jit(C.denim, C.denimDk, 0.12));
         v.fill(0, 8, 4, 7, 0, 5, k.jit(C.tee, C.teeDk, 0.1));
@@ -450,10 +433,9 @@
       },
       extras(k) {
         const u = k.u;
-        const pocket = createNode({ geometry: pocketGeo("#2a2a2a", "#3d3d3d", "#141414", u) });
+        const pocket = createNode({ geometry: Object.assign(pocketGeo("#2a2a2a", "#3d3d3d", "#141414", u), { tinted: pocketGeo("#e8772e", "#c45f1e", "#a84e18", u) }) });
         pocket.surface = true;
         addChild(k.parts.torso, pocket);
-        pairs.push([pocket.geometry, pocketGeo("#e8772e", "#c45f1e", "#a84e18", u)]);
         const mouse = createNode({ geometry: mouseGeo(u) });
         mouse.surface = true;
         addChild(k.parts.torso, mouse);
@@ -462,21 +444,9 @@
         addChild(k.root, k.parts.dog);
       },
       model(k, wear) {
-        const wear0 = BL.heroBody.wear;
-        let opt = null;
-        BL.heroBody.wear = (kit, o) => { opt = o; return wear0(kit, o); };
         const body = wear();
-        BL.heroBody.wear = wear0;
         form(body, k);
-        if (opt && opt.palette) {
-          const paint = { "17,17,17": [244, 241, 234], "10,10,10": [228, 224, 216], "38,38,38": [208, 204, 196], "43,74,134": [232, 119, 46], "33,58,107": [196, 95, 30] };
-          const altPal = opt.palette.map((c) => paint[c[0] + "," + c[1] + "," + c[2]] || c);
-          const alt = form(wear0(k, { ...opt, palette: altPal }), k);
-          dropBelt(alt.torso, k, [244, 241, 234]);
-          for (const key of ["torso", "arm", "armL", "forearm", "forearmL", "leg", "legL", "handR"]) {
-            if (body[key] && alt[key] && body[key] !== alt[key]) pairs.push([body[key], alt[key]]);
-          }
-        }
+        if (body.torso.faces.some((f) => f.color[0] === 244 && f.color[1] === 241 && f.color[2] === 234)) dropBelt(body.torso, k, [244, 241, 234]);
         body.handR = openHand(body.handR, k.u);
         return body;
       },
