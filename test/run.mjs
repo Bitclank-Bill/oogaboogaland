@@ -34737,8 +34737,8 @@ scene("timechain", { url: roomPage(0), steps: [timechainRoom, timechainRooms, ti
 scene("timechain", { label: "genesis", url: roomPage(0), steps: [timechainDisc, timechainMarkLink, timechainHologram, timechainGlass, timechainMined, timechainFirst, timechainShowVoice] });
 // The door's own checks in a session of their own, so neither session nears its two minutes.
 scene("timechain", { label: "genesis door", url: roomPage(0), steps: [timechainPass, timechainPortal] });
-// The shows' own session: one plays to its end, and three more are stopped. Exclusive until it is shown to pass in the
-// lanes: on 2026-12-06 it and "genesis show places" failed alone as well as in the lanes, so the lanes are unproven.
+// The shows' own session: one plays to its end, and three more are stopped. It and "genesis show places" stay exclusive
+// until #1091 lands: they press the PLAY sign again within the double-tap window, which fails in the lanes and alone.
 scene("timechain", { label: "genesis shows", exclusive: true, url: roomPage(0), steps: [timechainShows] });
 // Every entry's show at its own plinth, in a session of its own for the same reason.
 scene("timechain", { label: "genesis show places", exclusive: true, url: roomPage(0), steps: [timechainShowPlaces] });
@@ -41836,7 +41836,7 @@ scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&charac
 scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubSharedGuide] });
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
-scene("hub", { label: "camera modes", query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
+scene("hub", { label: "camera modes", exclusive: true, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
 const hubPlayersAim = { name: "players camera targeting", why: "regression: the Players crosshair aimed through the orbit avatar, hiding its target behind the head; shoulder and first person must still centre it", run: async (b) => {
   const rows = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player || B.cavemen.get("portlandhodl"), rows = [];
@@ -60499,8 +60499,8 @@ const dsbSharedSessionCheckpoint={name:"dsb shared session checkpoint",why:"cont
   record("Shared Studio: repeated enter/leave releases media source, screen binding, dialog and voice",clean.clean&&clean.dialogs===0&&!clean.screen&&clean.media===0&&clean.calls.stop>=4,JSON.stringify(clean));
   await b.evaluate('delete window.__sharedStudio');
 }};
-for(const fallback of [false,true])scene("dsb",{label:"shared session "+(fallback?"canvas2d":"webgl2"),query:"&overview=1&weather=clear&time=1200"+(fallback?"&canvas2d=1":""),exclusive:true,httpMedia:true,steps:[dsbSharedSessionCheckpoint]});
-scene("dsb",{label:"shared session phone",query:"&overview=1&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},exclusive:true,httpMedia:true,steps:[dsbSharedSessionCheckpoint]});
+for(const fallback of [false,true])scene("dsb",{label:"shared session "+(fallback?"canvas2d":"webgl2"),query:"&overview=1&weather=clear&time=1200"+(fallback?"&canvas2d=1":""),httpMedia:true,steps:[dsbSharedSessionCheckpoint]});
+scene("dsb",{label:"shared session phone",query:"&overview=1&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},httpMedia:true,steps:[dsbSharedSessionCheckpoint]});
 
 // Desktop and phone review uses the suite driver, watchdogs and failure ledger.
 function inspectDSBIslandPage() {
@@ -61371,7 +61371,9 @@ const runTasks = async () => {
   // Drain them before the exclusive sessions, including when POOL=1 was requested.
   await dispose();
   // A session marked `exclusive` runs here alone, observing its own frame delivery rather than other Chrome renderers
-  // or heap snapshots. None is marked: every one passes in the lanes, so mark one only when it fails there and passes alone.
+  // or heap snapshots. Three are marked: "camera modes" (native pointer-lock needs sole focus) and the Genesis Museum's
+  // "genesis shows" and "genesis show places" (until #1091 lands). Mark one only when it fails in the lanes and passes
+  // alone, and say why beside it.
   const alone = Date.now();
   for (const t of picked.filter((t) => !t.perf && t.exclusive)) { const t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
   writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
