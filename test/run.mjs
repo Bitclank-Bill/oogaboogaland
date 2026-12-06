@@ -34698,7 +34698,7 @@ const timechainLectureScreens = {
       play() { this.paused=false; return Promise.resolve(); }
       pause() { this.paused=true; }
       removeAttribute() {}
-      load() {}
+      load() { if (this.preload==='auto') this.dispatchEvent(new Event('canplaythrough')); }
     };
     const show = (value) => { Object.defineProperty(document,'hidden',{configurable:true,value:!value}); document.dispatchEvent(new Event('visibilitychange')); };
     LS.slide=(...args)=>{painted.slide=args[4];painted.show=args[5];return painters.slide(...args);};
@@ -56047,8 +56047,9 @@ const lecturePlayerChecks = async () => {
       emit(type) { this.listeners.get(type)?.(); }
       play() { this.paused = false; return Promise.resolve(); }
       pause() { this.paused = true; }
-      removeAttribute() {}
-      load() {}
+      removeAttribute() { this.url = undefined; }
+      // A recording asked for (preload "auto") can play through at once unless the fixture holds it.
+      load() { if (this.url && this.preload === 'auto' && !this.hold) this.emit(this.fail ? 'error' : 'canplaythrough'); }
     }
     const BL = { lectures: L, deferredScripts: recorded ? {} : null, deferred: { load: async () => {} }, sound: { muted: false, subscribe: () => () => {}, channel: () => ({ gain: 1, level: 1, node: (context, to) => to || context.destination, subscribe: () => () => {}, show() {}, release() {} }) } };
     runInNewContext(source, { window: { BL }, Audio, localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } });
@@ -56217,6 +56218,26 @@ const lecturePlayerChecks = async () => {
     assert.equal(await player.open({...entry, available: false}), false);
     assert.equal(player.entry, entry); assert.equal(player.time, 30); assert.equal(player.playing, true);
     assert.equal(media.length, 1); player.dispose();
+  });
+
+  check('a recording lecture plays only in its recording: play waits while it loads, a failed load offers a retry, a refused play keeps it', async () => {
+    const { player: p, media } = await fixture(), audio = media[0];
+    assert.equal(p.loading, false); assert.equal(audio.preload, 'none');
+    audio.hold = true; p.play();
+    assert.equal(audio.preload, 'auto'); assert.equal(p.loading, true); assert.equal(p.playing, false); assert.equal(audio.paused, true);
+    audio.emit('canplaythrough');
+    assert.equal(p.loading, false); assert.equal(p.playing, true); assert.equal(audio.paused, false);
+    const failing = await fixture(); failing.media[0].fail = true; failing.player.play();
+    assert.equal(failing.player.failed, true); assert.equal(failing.player.loading, false); assert.equal(failing.player.playing, false);
+    assert.equal(failing.player.recorded, true);
+    failing.media[0].fail = false; failing.player.play();
+    assert.equal(failing.player.failed, false); assert.equal(failing.player.playing, true);
+    const refusing = await fixture(), r = refusing.media[0];
+    r.play = function () { return Promise.reject(new Error('NotAllowedError')); };
+    refusing.player.play(); await new Promise(done => setTimeout(done, 0));
+    assert.equal(refusing.player.playing, false); assert.equal(refusing.player.recorded, true);
+    delete r.play; refusing.player.play(); assert.equal(refusing.player.playing, true); assert.equal(r.paused, false);
+    p.dispose(); failing.player.dispose(); refusing.player.dispose();
   });
 
   for (const { name, run } of cases) {

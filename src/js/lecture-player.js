@@ -6,10 +6,10 @@
 // read each sentence (`speech`, off on a test page), and the clock then waits for it. Everything a hall asks is a
 // function of that one time, so a room's shared clock can drive the same player later (`seek`, `time`). Where each
 // lecture was left, and which are finished, is this browser's own (localStorage `ooga-lectures`), checked on load.
-// A lecture with a recording never plays in another voice: the recording loads as the lecture opens, `loading` stays
-// true until it can play through, and a play asked for meanwhile waits for it (`play` starts it once it is ready). A
-// load that fails is tried once more, then `failed` until the next play asks again. A play the browser refuses
-// leaves the lecture paused with the recording kept, so the next press plays it.
+// A lecture with a recording never plays in another voice: the first play asks for the recording, `loading` stays
+// true until it can play through, and that play waits for it (it starts once the recording is ready). A load that
+// fails is tried once more, then `failed` until the next play asks again. A play the browser refuses leaves the
+// lecture paused with the recording kept, so the next press plays it.
 // A recording is heard from the direction the hall says (`hear(side, ahead)`: a smooth equal-power panner on the
 // page's sound graph), as loud from anywhere.
 // At a question (lecture-kit.js `quiz`) the lecture waits (`waiting`, `quiz`) until `answer(k)`, then plays what he
@@ -39,7 +39,7 @@
     let entry = null, timeline = null, t = 0, playing = false, audio = null, ended = false, sinceSave = 0, opening = 0, version = 0;
     let spoken = -1, speaking = false, utterance = null, speed = loadSpeed();
     let scrubbing = false, scrubTime = 0, scrubResume = false;
-    let loaded = false, failed = false, tries = 0, wanted = false;
+    let loaded = false, fetching = false, failed = false, tries = 0, wanted = false;
     // The answers given on this run through, by question; the question being waited on; and the questions this browser
     // has answered before (a bit each), which may be skipped past.
     let answers = [], waiting = -1, passed = 0;
@@ -115,12 +115,12 @@
       playing = false; save(); version++;
     };
     const resume = () => { if (audio.paused) audio.play().catch(refused(audio)); };
-    const fetchRecording = () => { loaded = false; failed = false; audio.src = timeline.audio; audio.load(); version++; };
+    const fetchRecording = () => { loaded = false; failed = false; fetching = true; audio.preload = "auto"; audio.load(); version++; };
     const play = () => {
       if (!timeline || playing || scrubbing) return;
       if (audio && !loaded) {
-        if (failed) { tries = 0; fetchRecording(); }
         if (!wanted) { wanted = true; version++; }
+        if (!fetching || failed) { tries = 0; fetchRecording(); }
         return;
       }
       wanted = false;
@@ -213,7 +213,7 @@
       pause();
       if (source) { source.disconnect(); source = null; }
       if (audio) { audio.removeAttribute("src"); audio.load(); audio = null; }
-      scrubbing = false; scrubResume = false; loaded = false; failed = false; tries = 0; wanted = false;
+      scrubbing = false; scrubResume = false; loaded = false; fetching = false; failed = false; tries = 0; wanted = false;
       entry = null; timeline = null; t = 0; ended = false; answers = []; waiting = -1; passed = 0;
       version++;
     };
@@ -233,7 +233,7 @@
         // A recording is served by the site's Worker from R2 (worker/src/lecture-audio.js); the source tree and the
         // portable page have none to ask for, and play to the recording's times with captions.
         if (timeline.audio && BL.deferredScripts) {
-          audio = new Audio(); audio.preload = "auto"; audio.playbackRate = speed; audio.preservesPitch = true; audio.volume = LEVEL * soundChannel.gain;
+          audio = new Audio(); audio.preload = "none"; audio.playbackRate = speed; audio.preservesPitch = true; audio.volume = LEVEL * soundChannel.gain;
           // Hidden tabs run no scene frames. Media events must advance the same cue state, gates and completion
           // as a frame, including the final event when the recording has already paused at its end.
           const recording = audio;
@@ -250,8 +250,8 @@
             if (++tries < 2) { fetchRecording(); return; }
             failed = true; wanted = false; version++;
           });
-          // Selecting a lecture starts loading the recording, so it is ready by the time it is asked to play.
-          fetchRecording();
+          // Selecting a lecture creates the element; only play() asks for the recording.
+          recording.src = timeline.audio;
         }
         sync();
         return true;
@@ -309,8 +309,8 @@
       dispose: () => { opening++; close(); unmute(); soundChannel.release(); if (ctx) { ctx.close().catch(() => {}); ctx = null; } },
       get entry() { return entry; }, get timeline() { return timeline; }, get time() { return t; }, get playing() { return playing; }, get ended() { return ended; },
       get recorded() { return !!audio; },
-      // The recording is still loading, or failed to load; either way nothing plays until it can play through.
-      get loading() { return !!audio && !loaded && !failed; }, get failed() { return failed; }, get version() { return version; }
+      // The recording was asked for and is still loading; nothing plays until it can play through.
+      get loading() { return fetching && !loaded && !failed; }, get failed() { return failed; }, get version() { return version; }
     };
   };
   BL.lecturePlayer = { create };
