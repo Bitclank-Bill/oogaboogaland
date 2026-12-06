@@ -170,7 +170,7 @@ A headless Chrome suite over the DevTools protocol, a clean console required. Ne
 npm run build
 ```
 
-Writes `oogaboogaland.html`, one self-contained page with the content policy pinned to its hashes. CI commits it back after each merge to `rock`. The old GitHub Pages address, https://oogaboogax.github.io/oogaboogaland/, now redirects to https://oogabooga.land/.
+Writes `oogaboogaland.html`, one self-contained page with the content policy pinned to its hashes. After each merge to `rock`, CI publishes the newest one as [a download](https://github.com/OogaBoogaX/oogaboogaland/releases/download/built-page/oogaboogaland.html). The old GitHub Pages address, https://oogaboogax.github.io/oogaboogaland/, now redirects to https://oogabooga.land/.
 
 For a smaller offline download, `npm run build:offline` also writes `untracked/offline/oogaboogaland-core.html` and `untracked/offline/lounge.roompack`. The core runs on its own. To visit the lounge behind the casino bookcase, choose the matching pack at the door once per session. The regular `oogaboogaland.html` includes the same artwork and needs no pack.
 
@@ -182,8 +182,8 @@ Deploy only through GitHub Actions, and keep Cloudflare's Git connection (Worker
 
 | Environment | URL | Deploys |
 |---|---|---|
-| Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | on every merge to `rock`, then Ooga Chat's staging from the same commit; by hand on any branch: **Actions → Deploy Cloudflare staging → Run workflow**, until the next merge replaces it |
-| Production | https://oogabooga.land | by hand once staging looks right: **Actions → Deploy Cloudflare production → Run workflow** on `rock` |
+| Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | on every merge to `rock`, then Ooga Chat's staging from the same commit; by hand on any branch: **Actions → Deploy OBL staging → Run workflow**, until the next merge replaces it |
+| Production | https://oogabooga.land | by hand once staging looks right: **Actions → Deploy OBL production → Run workflow** on `rock` |
 
 Each workflow builds the site (`npm run build:site`), runs the Worker's checks, applies D1 migrations and deploys with `wrangler.<env>.jsonc`. A deploy drops live connections for a moment, and players reconnect on their own.
 

@@ -702,6 +702,10 @@ test("room scopes poker voice to Ember Den and clears it on departure", () => {
   send({ t: "zone", name: "outside" });
   assert.equal(attachment.pokerVoice, null);
   send({ t: "zone", name: "emberden" }); assert.equal(player.pokerVoice, null);
+  // The table a spectator stands by survives a hibernation, and goes with the zone.
+  send({ t: "poker-voice", table: null, near: 4 });
+  assert.deepEqual([attachment.pokerVoice, attachment.pokerNear, room.record(ws, attachment).pokerNear], [null, 4, 4]);
+  send({ t: "zone", name: "outside" }); assert.equal(attachment.pokerNear, null);
 });
 
 // The merged rules: the Studio's bodiless listeners and permitted speakers, and Ember Den table voice, hold together.
@@ -722,15 +726,15 @@ test("voicePeers keeps Studio listener and speaker rules and Ember Den table iso
   assert.deepEqual(peers.get(2), [1], "a bodiless Studio listener hears the host only, not an unpermitted attendee");
   assert.deepEqual(peers.get(3), [1]);
   assert.deepEqual(peers.get(1), [], "a presentation attendee microphone is not heard");
-  assert.deepEqual(peers.get(4), [6], "same table hears each other");
-  assert.deepEqual(peers.get(5), [], "a player at another table is not heard");
+  assert.deepEqual(peers.get(4), [6, 7], "same table hears each other, and the floor's spectators");
+  assert.deepEqual(peers.get(5), [7], "a player at another table is not heard");
   assert.deepEqual(peers.get(7), [], "the walking floor does not hear the tables");
   assert.deepEqual(peers.get(8), [], "outside the Studio a bodiless page hears nobody");
   assert.ok(!peers.get(6).includes(8));
   s.mode = "discussion";
   assert.deepEqual(protocol.voicePeers(players, s).get(2), [1, 3], "a seated attendee is heard once discussion permits it");
   players[2].zone = "emberden"; players[2].pokerVoice = 2;
-  assert.deepEqual(protocol.voicePeers(players, s).get(5), [3], "Studio permission never widens Ember Den table voice");
+  assert.deepEqual(protocol.voicePeers(players, s).get(5), [3, 7], "Studio permission never widens Ember Den table voice");
 });
 
 test("a pull keeps still-eligible tracks, closes the rest through cleanup and records only kept MIDs", async () => {
@@ -1055,4 +1059,22 @@ test("a speaker the room closed on a listener reads as new when it comes back, s
   speaker.zone = "outside";
   room.updateVoice();
   assert.deepEqual(gens(), [2], "the same publication, but no longer the track this page holds");
+});
+
+test("a poker table hears a spectator on the floor: the player is told which voice is the rail's, and the spectator, hearing nobody, that someone hears them", () => {
+  const { room, add } = studioRoom(), voice = id => ({ pub: `pub-${id}`, sub: `sub-${id}`, track: "mic", gen: 1, mids: {}, pubMid: "0" });
+  const seated = add(1, { zone: "emberden", pokerVoice: 2 }), floor = add(2, { zone: "emberden", pokerVoice: null });
+  seated.voice = voice(1); floor.voice = voice(2);
+  room.updateVoice();
+  const heard = p => p.ws.sent.filter(m => m.t === "voice").at(-1);
+  assert.deepEqual([heard(seated).peers, heard(seated).rail, heard(seated).ears], [[2], [2], undefined]);
+  assert.deepEqual([heard(floor).peers, heard(floor).rail, heard(floor).ears], [[], undefined, 1]);
+  // Beside the table, the spectator hears the player, and the player still hears them as the rail's.
+  floor.pokerNear = 2; room.updateVoice();
+  assert.deepEqual([heard(seated).rail, heard(floor).peers, heard(floor).rail, heard(floor).ears], [[2], [1], undefined, undefined]);
+  assert.deepEqual([heard(seated).near, heard(floor).table, heard(floor).near], [1, [1], undefined], "the player is told how many hear them, the spectator whose voices are the table's");
+  // Sitting down at the same table, the spectator is a tablemate like any other.
+  floor.pokerVoice = 2; floor.sent = null;
+  room.updateVoice();
+  assert.deepEqual([heard(seated).peers, heard(seated).rail, heard(floor).peers, heard(floor).ears], [[2], undefined, [1], undefined]);
 });

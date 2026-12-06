@@ -15,7 +15,7 @@ import { inspectAccountRename, onlyAccountLoginChanged } from "../../scripts/cha
 import { createGitHub } from "../../scripts/character-github.mjs";
 import { snapshotRename, refreshRenameSnapshot } from "../../scripts/account-rename-snapshot.mjs";
 import { OVERRIDE_VERIFIED, overridePaths } from "../../scripts/character-override.mjs";
-import { createPriority, isRelease, DEFER_STEP, UNIT_STATUS } from "../../scripts/ci-priority.mjs";
+import { createApi, createPriority, isRelease, DEFER_STEP, UNIT_STATUS } from "../../scripts/ci-priority.mjs";
 
 const NOW = Date.parse("2026-10-04T12:00:00Z");
 const person = (login, extra = {}) => ({ login, counts: { commits: 1 }, first_seen_at: "2026-09-01T00:00:00Z", last_seen_at: "2026-10-04T11:00:00Z", ...extra });
@@ -78,6 +78,16 @@ test("release priority yields before work and resumes only deferred checks for c
     assert.equal((await f.priority.releases()).length, 1);
     assert.equal(await f.priority.resume(), 0);
     assert.deepEqual(f.writes, []);
+  });
+  await t.test("a release that ends while a unit run waits to yield no longer defers it", async () => {
+    for (const ends of [true, false]) {
+      const f = fixture(), release = f.release();
+      let asked = 0;
+      const gate = await f.priority.gate(async () => ++asked === 2, async () => { if (ends) release.status = "completed"; });
+      assert.deepEqual(gate, { deferred: !ends, pending: true });
+    }
+    const f = fixture(); f.release();
+    assert.deepEqual(await f.priority.gate(), { deferred: true, pending: false });
   });
   await t.test("resume the yielded job once, preserving successful jobs and rejecting actual failures", async () => {
     const f = fixture(); f.add(1); f.add(2);
@@ -149,6 +159,20 @@ test("release priority yields before work and resumes only deferred checks for c
     f.add(2);
     assert.equal(await f.priority.resume(), 1, "old failing deferrals remain recoverable during rollout");
   });
+  await t.test("a deferral in the gate's own job holds the status pending, and recovery reruns that job with everything waiting on it", async () => {
+    for (const conclusion of ["success", "failure"]) {
+      const f = fixture(), run = f.add(1), [gate] = f.jobs.get(1);
+      run.conclusion = gate.conclusion = gate.steps[1].conclusion = conclusion;
+      gate.name = "Release priority";
+      // The required job always runs; deferred, its result steps are skipped.
+      f.jobs.set(1, [{ id: 101, name: UNIT_STATUS, conclusion, steps: [{ name: "Release priority answered", conclusion },
+        ...["Run the unit lane", "Build and stage site", "Install Worker dependencies", "Worker checks"].map(name => ({ name, conclusion: "skipped" }))] }, gate]);
+      await f.priority.report(1, "example/land");
+      assert.equal(f.statuses[0].state, "pending", conclusion);
+      assert.equal(await f.priority.resume(), 1);
+      assert.deepEqual(f.writes, ["actions/jobs/100/rerun"]);
+    }
+  });
   await t.test("only complete validation passes the required status; genuine failures, cancelled or skipped tests block", async () => {
     for (const condition of ["passed", "failed", "skipped", "cancelled", "running", "missing", "forged-source"]) {
       const f = fixture(), run = f.add(1), job = f.jobs.get(1)[0];
@@ -208,6 +232,30 @@ test("release priority yields before work and resumes only deferred checks for c
       await assert.rejects(priority.releases());
       await assert.rejects(priority.resume());
     }
+  });
+  await t.test("a passing GitHub error is tried again, but never a refusal or a job rerun", async () => {
+    const replies = [], waits = [];
+    let calls = 0;
+    const api = createApi("example/land", "token", async () => {
+      calls++;
+      const status = replies.shift() ?? 502;
+      if (!status) throw new TypeError("fetch failed");
+      return { ok: status === 200, status, text: async () => '{"id":1}' };
+    }, async ms => { waits.push(ms); });
+    const tried = async (path, method, ...statuses) => {
+      replies.splice(0, replies.length, ...statuses); calls = 0; waits.length = 0;
+      return api(path, method).then(() => "ok", error => error.message);
+    };
+    assert.equal(await tried("pulls/7", "GET", 502, 0, 200), "ok");
+    assert.equal(calls, 3);
+    assert.equal(await tried("statuses/abc", "POST", 502, 200), "ok");
+    assert.equal(await tried("pulls/7", "GET"), "Priority API returned 502");
+    assert.equal(calls, 5);
+    assert.equal(waits.length, 4);
+    assert.equal(await tried("pulls/7", "GET", 403), "Priority API returned 403");
+    assert.equal(calls, 1);
+    assert.equal(await tried("actions/jobs/1/rerun", "POST", 502, 200), "Priority API returned 502");
+    assert.equal(calls, 1);
   });
 });
 
@@ -721,6 +769,8 @@ test("rename migration preserves held custom submissions, revalidates provenance
   assert.equal(manualFiles.get(path).source, renameBase);
   assert.equal(renameFiles.get(path).source, renameSource);
   assert.equal(JSON.parse(renameFiles.get(manifestPath("rename")).source).entries[0].head, sourceHead);
+  assert.deepEqual([manual.title, rename.title], ["[Batch] Character updates (1 waiting) · maintainer review required",
+    "[Batch] Character display names (1 waiting) · maintainer review required"], "a title counts what waits after an entry arrives or leaves");
   assert.equal(sourcePr.state, "closed");
   const gate = () => statuses.get(`statuses/${rename.head.sha}:Character bundle safety`);
   assert.equal(gate(), "pending");
@@ -1232,6 +1282,22 @@ test("regression: ordinary PR checks bypass the writer queue only with complete 
     assert.ok(f.calls.filter((row) => row.method !== "GET").every((row) => row.url.startsWith("statuses/")));
     assert.equal(f.writes.length + f.updates.length, 0);
   });
+  await t.test("a comparison capped at 300 files is checked against the PR's own full file list", async () => {
+    const capped = (extra) => {
+      const f = fixture(), api = f.gh.api, list = f.gh.list;
+      const files = Array.from({ length: 300 }, (_, i) => ({ filename: `src/media/clip-${i}.mp3`, status: "added" }));
+      f.gh.api = async (url, ...args) => url.startsWith("compare/") ? { merge_base_commit: { sha: f.rock }, files } : api(url, ...args);
+      f.gh.list = async (url, limit) => {
+        if (url === "pulls/700/files") { assert.equal(limit, 30); return [...files, ...Array.from({ length: 290 }, (_, i) => ({ filename: `src/media/more-${i}.mp3`, status: "added" })), ...extra]; }
+        return list(url, limit);
+      };
+      return f;
+    };
+    const plain = capped([]);
+    assert.equal(await plain.inspect(), false);
+    for (const context of ["Character intake", "Character bundle safety"]) assert.equal(plain.states().filter((row) => row.context === context).at(-1).state, "success");
+    assert.equal(await capped([{ filename: "src/characters/late.js", status: "added" }]).inspect(), true, "a character file past the first 300 still uses the writer");
+  });
   await t.test("new and renamed character paths, existing queued entries, bundles and overrides still use the writer", async () => {
     const f = fixture();
     f.ordinary.head.sha = f.commit([f.rock], { [f.char("new")]: f.custom("new") }, "maint", false);
@@ -1317,6 +1383,13 @@ test("regression: ordinary PR checks bypass the writer queue only with complete 
         }
         return api(url, ...args);
       };
+      if (fault === "truncated") {
+        const list = f.gh.list;
+        f.gh.list = async (url, ...args) => {
+          if (url === "pulls/700/files") throw new Error("GitHub list exceeded the automation limit; maintainer review required");
+          return list(url, ...args);
+        };
+      }
       if (fault === "missing") f.gh.file = async () => null;
       if (fault === "malformed") f.gh.file = async () => ({ source: "not JSON" });
       if (fault === "unsigned") f.commits.get(f.manual.head.sha).verified = false;

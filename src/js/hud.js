@@ -42,6 +42,8 @@
     return donatedValueText;
   };
   const MESSAGE_FADE_MS = 300;
+  // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
+  const WIDE_BANNER = 1100;
   // The page's one toast, which every scene's HUD and the director share: a new one replaces the last.
   let toastTimer = 0, toastHideTimer = 0;
   const toast = (text) => {
@@ -366,7 +368,14 @@
         const topbar = getComputedStyle(el.topbar), row = getComputedStyle(el.equipmentRow);
         const fontSize = parseFloat(getComputedStyle(el.clock).fontSize) || 22;
         const scale = Math.max(0.7, Math.min(0.85, 0.7 + (fontSize - 13) / 60));
-        const leftEdge = brand.right + 12, available = Math.min(clock.left, block.width ? block.left : clock.left) - 12 - leftEdge;
+        const leftEdge = brand.right + 12, measured = Math.min(clock.left, block.width ? block.left : clock.left) - 12 - leftEdge;
+        // The clock stands left of the two buttons and the Sign in button, so it moves with their width. Work out the room
+        // there would be beside the small buttons and beside the wide ones, so the choice never depends on the last one.
+        const topEdge = Math.min(brand.top, clock.top, block.top), bottomEdge = Math.max(brand.bottom, clock.bottom, block.bottom);
+        const narrowSide = Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge))), wideSide = Math.round(78 * scale);
+        const shownWidth = parseFloat(topbar.getPropertyValue("--hub-banner-button-w")) || parseFloat(topbar.getPropertyValue("--hub-banner-button")) || 36;
+        const buttons = 2 + (accountTop().offsetWidth ? 1 : 0);
+        const narrowRoom = measured + buttons * (shownWidth - narrowSide), wideRoom = measured + buttons * (shownWidth - wideSide);
         let presetWidth = 0, presetCount = 0;
         if (presets && !presets.hidden && getComputedStyle(presets).display !== "none") {
           for (const button of presets.children) {
@@ -384,10 +393,11 @@
         }
         compactWidth += Math.max(0, count - 1) * (parseFloat(row.columnGap) || 0);
         const presetSpace = presetWidth + (presetCount && count ? 12 : 0);
-        const banner = (compactWidth + (expanded ? 140 : 0)) * scale + presetSpace <= available ? "full"
-          : compactWidth * scale + presetSpace <= available ? "compact" : "below";
+        // On a wide screen with the row in the banner the top buttons stand as large as the row's, each named inside it.
+        const fullWidth = (compactWidth + (expanded ? 140 : 0)) * scale + presetSpace;
+        const wide = window.innerWidth >= WIDE_BANNER && fullWidth <= wideRoom;
+        const banner = wide || fullWidth <= narrowRoom ? "full" : compactWidth * scale + presetSpace <= narrowRoom ? "compact" : "below";
         const paddingLeft = parseFloat(topbar.paddingLeft) || 0, paddingRight = parseFloat(topbar.paddingRight) || 0;
-        const topEdge = Math.min(brand.top, clock.top, block.top), bottomEdge = Math.max(brand.bottom, clock.bottom, block.bottom);
         // Below the title (a phone), the row sits close under the banner's text and near the screen's left edge, still
         // inside a notch's safe area.
         const belowLeft = Math.max(4, paddingLeft - 4);
@@ -397,8 +407,10 @@
         // area. Otherwise they stand in line with the row: as tall as the banner's text (28 to 36px), their tops level with
         // the row's buttons' tops, 8px from the right edge (past any safe area) and from each other.
         const below = banner === "below", paddingTop = parseFloat(topbar.paddingTop) || 0;
-        const side = below ? Math.round(52 * scale) : Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge)));
+        const side = below || wide ? Math.round(52 * scale) : narrowSide;
         bannerStyle(el.topbar, "--hub-banner-button", `${side}px`);
+        bannerStyle(el.topbar, "--hub-banner-button-w", `${wide ? wideSide : side}px`);
+        if (el.topbar.dataset.bannerLabels !== String(wide)) el.topbar.dataset.bannerLabels = String(wide);
         bannerStyle(el.topbar, "--hub-banner-button-top", `${below ? Math.max(4, paddingTop - 6) : Math.round(top * 10) / 10}px`);
         bannerStyle(el.topbar, "--hub-banner-button-right", below ? `${Math.max(4, paddingRight - 4)}px` : "calc(var(--safe-right) + 8px)");
         bannerStyle(el.topbar, "--hub-banner-button-gap", `${below ? 4 : 8}px`);
@@ -408,7 +420,7 @@
         bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
         bannerStyle(el.equipment, "--hub-equipment-width", `${Math.max(0, window.innerWidth - paddingLeft - paddingRight) / scale}px`);
         const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
-        let controlsBottom = top + equipmentHeight;
+        let controlsBottom = top + equipmentHeight, controlsRight = Math.ceil(leftEdge + (compactWidth + (expanded ? 140 : 0)) * scale);
         if (presets && presetCount) {
           const presetTop = banner === "below" ? top + equipmentHeight + (count ? 8 : 0) : (topEdge + bottomEdge - 28) / 2;
           const equipmentWidth = (compactWidth + (banner === "full" && expanded ? 140 : 0)) * scale;
@@ -418,12 +430,17 @@
           bannerStyle(presets, "--banner-presets-left", `${presetLeft}px`);
           bannerStyle(presets, "--banner-presets-width", `${Math.max(0, window.innerWidth - presetLeft - paddingRight)}px`);
           controlsBottom = Math.max(controlsBottom, presetTop + presets.offsetHeight);
+          controlsRight = Math.ceil(presetLeft + presetWidth);
         }
         const bottom = `${Math.max(bottomEdge, controlsBottom) + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
         bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
         // Where the banner's controls end, for a scene's own strip under them (Ooga Mine's).
         bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        // As high as a panel may reach: as far under the banner's buttons as they stand under the screen's top.
+        const foot = Math.round(Math.max(bottomEdge, controlsBottom) + (below ? 4 : top));
+        bannerStyle(document.body, "--banner-foot", `${foot}px`);
+        sheet.setBanner(foot, below ? foot : Math.round(Math.max(clock.bottom, block.bottom, top + side + top)), controlsRight);
       };
       const scheduleBanner = () => {
         if (!bannerFrame) bannerFrame = window.requestAnimationFrame(fitBanner);
@@ -449,7 +466,9 @@
         el.messageStack.style.removeProperty("--hub-equipment-bottom");
         el.micNote.style.removeProperty("--hub-equipment-bottom");
         document.body.style.removeProperty("--banner-controls-bottom");
-        for (const property of ["--hub-banner-button", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account"]) el.topbar.style.removeProperty(property);
+        document.body.style.removeProperty("--banner-foot");
+        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account"]) el.topbar.style.removeProperty(property);
+        delete el.topbar.dataset.bannerLabels;
       });
       scheduleBanner();
     }
@@ -461,8 +480,9 @@
       for (const c of BL.net.state.clouds) if (c.character === name) return true;
       return false;
     };
+    // An invited guest's avatar (contributors.js `addInvited`) is no contributor's, so it is left off the list.
     const rosterPanel = BL.rosterPanel.create(el.rosterPanel, {
-      roster, stamp: stampOf, login: (contributor) => loginOf(contributor), joinedAt: (contributor) => joinedAt(contributor, BL.characters.get(contributor.name)),
+      roster: roster.filter((contributor) => !contributor.invited), stamp: stampOf, login: (contributor) => loginOf(contributor), joinedAt: (contributor) => joinedAt(contributor, BL.characters.get(contributor.name)),
       stateFor: (contributor) => BL.contributors.contributionStateFor(contributor), ageLabel: (contributor) => BL.contributors.contributionAgeLabel(contributor),
       stats: () => liveStats || BL.jumbotronData, face: faceOf,
       // A scene's local driver needs a signed-in account; remote drivers and the room's signed-in identities remain
@@ -1963,6 +1983,8 @@
       if (e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       // Chat owns IME state and first returns focus from its editor to its tab.
       if (e.target.id === "chat-input" || e.target.id === "chat-display") return;
+      // A field marked `data-own-escape` (the seated HUD's typed bet) takes Escape itself, to put back what was typed.
+      if (e.target.closest && e.target.closest("[data-own-escape]")) return;
       if (document.querySelector("dialog:modal") || e.target.closest && e.target.closest('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       let closed = false;
       if (!panelsHidden && floatingBoards.length) {

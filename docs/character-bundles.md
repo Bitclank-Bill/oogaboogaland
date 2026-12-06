@@ -1,6 +1,6 @@
 # Character submission bundles
 
-GitHub Actions keeps three PRs open against `rock`:
+GitHub Actions keeps three PRs open against `rock`, each title saying how many characters wait in it:
 
 | PR | Changes | Merge |
 |---|---|---|
@@ -115,8 +115,10 @@ It recognizes fixed workflow paths and their events, not display titles. Waiting
 deployment approvals also hold lower-priority work. Deployment workflows and their
 manual triggers are unchanged; recovery cannot dispatch or approve a deployment.
 
-The unit job reads its admission gate from trusted `rock` before checking out PR
-code or running the expensive lane. A missing gate on `rock` lets this policy's
+The unit workflow's first job reads its admission gate from trusted `rock` before
+any job checks out PR code. The lane's parts, the site build and the Worker checks
+then run side by side, and the required **Unit · the browser-free lane** job passes
+only if all of them did. A missing gate on `rock` lets this policy's
 initial PR run the full old lane; other API errors fail closed. Character
 inspection still completes ordinary PRs outside the shared lock. When inspection
 needs a writer, it checks release priority before queuing. The writer checks again
@@ -132,7 +134,7 @@ intake** and **Character bundle safety** statuses before queuing a writer,
 including bundle/override PRs and the open bundles inspected by a sweep. Deferred
 writers skip App-token creation and reconciliation and release the shared lock.
 
-For units, the trusted **Resume deferred PR checks** workflow publishes a commit
+For units, the trusted **Report PR test status** workflow publishes a commit
 status named **Unit · the browser-free lane**, matching the existing required
 Actions check. GitHub requires **both** the check and the commit status to pass
 when they share a required name ([GitHub documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)).
@@ -325,7 +327,7 @@ Setup uses an owner-approved GitHub App registration and GitHub CLI/API:
    deletion using a ruleset whose operator list is the App and two account IDs.
    Repository administrators retain the ability to change repository settings;
    keep that administrative access restricted separately.
-5. Set `CHARACTER_BUNDLES_ENABLED=true` and dispatch **Character bundles** on
+5. Set `CHARACTER_BUNDLES_ENABLED=true` and dispatch **Bundle character PRs** on
    `rock` as an operator. Verify all three placeholders, App-signed heads and passing
    revalidation. An empty bundle must remain blocked from merging.
 
@@ -417,7 +419,7 @@ original submission's provenance remains in the override's audit and the bundle'
 commit history.
 
 Sweeps retry cleanup only for merged overrides among the 100 most recently updated
-closed PRs. For an older one, an operator runs **Character bundles** by hand with
+closed PRs. For an older one, an operator runs **Bundle character PRs** by hand with
 `override_pr` set to its number. That run repeats every merge, status and record check
 for that PR alone. Normal bundle mode must be enabled.
 

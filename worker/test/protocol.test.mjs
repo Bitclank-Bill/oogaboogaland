@@ -267,21 +267,35 @@ test("health: a driven Ooga's health is clamped to 0-100 and needs its knocked-o
   assert.equal(parseClientMessage('{"t":"hp","v":50}'), null);
 });
 
-// Contract: spectators keep floor visibility while hearing only the table they selected.
+// Contract: a table hears itself and the floor's spectators; a spectator hears the one table they stand by, and no table another.
 test("Ember Den voice separates ten tables and the walking floor without changing zones", async () => {
-  const { voicePeers } = await import("../src/protocol.js");
+  const { voicePeers, tableListeners } = await import("../src/protocol.js");
   const player = (id, pokerVoice) => ({ id, pokerVoice, zone: "emberden", body: `fixture-${id}`, voice: { sub: "receive", track: "mic" } });
   const players = [player(1, 0), player(2, 0), player(3, 1), player(4, null), player(5, null), player(6, 9)];
   const peers = voicePeers(players);
-  assert.deepEqual(peers.get(1), [2]);
-  assert.deepEqual(peers.get(3), []);
+  assert.deepEqual(peers.get(1), [2, 4, 5]);
+  assert.deepEqual(peers.get(3), [4, 5]);
   assert.deepEqual(peers.get(4), [5]);
-  assert.deepEqual(peers.get(6), []);
+  assert.deepEqual(peers.get(6), [4, 5]);
+  players[3].pokerNear = 0;
+  assert.deepEqual([voicePeers(players).get(4), voicePeers(players).get(5), voicePeers(players).get(3)], [[1, 2, 5], [4], [4, 5]], "walking up to a table, a spectator hears its players");
+  // Without joining voice (a receive session of the page's own): the players at the table sat at or stood by, nobody on the floor.
+  players[3].voice = { sub: "receive", passive: true };
+  assert.deepEqual(voicePeers(players).get(4), [1, 2]);
+  players[3].pokerNear = null;
+  assert.deepEqual(voicePeers(players).get(4), []);
+  players[3].pokerVoice = 1;
+  assert.deepEqual(voicePeers(players).get(4), [3]);
+  Object.assign(players[3], { pokerVoice: null, pokerNear: 0, voice: { sub: "receive", track: "mic" } });
+  assert.deepEqual([1, 3, 4].map((id) => tableListeners(players, players[id - 1])), [1, 0, 0]);
   players[2].pokerVoice = 0;
-  assert.deepEqual(voicePeers(players).get(3), [1, 2]);
+  assert.deepEqual(voicePeers(players).get(3), [1, 2, 4, 5]);
   assert.ok(players.every(p => p.zone === "emberden"));
-  for (const table of [null, 0, 9]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
-  for (const table of [-1, 10, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
+  for (const table of [null, 0, 7, 8, 9, 10, 11, 12, 13, 14]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":null,"near":3}'), { t: "poker-voice", table: null, near: 3 });
+  for (const msg of ['{"t":"poker-voice","table":null,"near":15}', '{"t":"poker-voice","table":null,"near":"3"}']) assert.deepEqual(parseClientMessage(msg), { t: "poker-voice", table: null });
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":2,"near":3}'), { t: "poker-voice", table: 2 });
+  for (const table of [-1, 15, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
 });
 
 test("NPC host: the sitting host while it shows the island, else the page longest in the room among those that do; nobody when none does", async () => {
@@ -400,4 +414,11 @@ test("hub roster handshake accepts only a bounded SHA256 digest while preserving
   for (const roster of [null, false, "A".repeat(64), "a".repeat(63), "a".repeat(65), []]) {
     assert.equal(parseClientMessage(JSON.stringify({ t: "hub", on: true, roster })), null);
   }
+});
+
+test("chair invitations name one recipient, table, chair, sitting and table minimum", () => {
+  const message = { t: "chair-invite", to: 18, table: 6, seat: 0, friend: "807aa743-4a31-4bbb-a7cf-41aa83755413", min: 20 };
+  const parse = change => parseClientMessage(JSON.stringify({ ...message, ...change }));
+  assert.deepEqual(parse({}), message);
+  for (const change of [{ to: 0 }, { seat: -1 }, { table: 7 }, { min: 15 }, { friend: "Juniper" }]) assert.equal(parse(change), null);
 });

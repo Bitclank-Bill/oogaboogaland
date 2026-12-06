@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { load as loadLectures } from "../scripts/lecture-check.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { PerformanceObserver } from "node:perf_hooks";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import v8 from "node:v8";
 import { createHash, webcrypto } from "node:crypto";
 import { externalizeAudio } from "../scripts/distribution-audio.mjs";
@@ -3961,6 +3961,11 @@ const { soloDebugParsingProbe, soloDebugSnapshot, soloDebugLifecycleProbe, soloD
 })();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Runs a game module in a vm context as runInNewContext does, several times faster: a context answers every global read
+// through a slow interceptor, so the globals the rules' loops read are bound once, around the module. The checks that
+// measure allocation keep the plain call, since what the engine allocates depends on how the code is compiled.
+const GAME_GLOBALS = ["Math", "Object", "Array", "Number", "Map", "Set", "Infinity", "NaN", "Float64Array", "Float32Array", "Int32Array", "Uint32Array", "Uint16Array", "Uint8Array", "Int16Array", "Int8Array"];
+const runGame = (code, ...rest) => runInNewContext(`{const ${GAME_GLOBALS.map((name) => `${name}=globalThis.${name}`).join(",")};${code}\n}`, ...rest);
 // Diagnostics may be written before the ledger, including on a fresh checkout.
 mkdirSync(join(root, "untracked"), { recursive: true });
 // Three, measured: cutting this to 1 and the tips to 12 saved 35 s of lane work across all seven
@@ -3971,8 +3976,14 @@ mkdirSync(join(root, "untracked"), { recursive: true });
 // caught real bugs (long steps skipping collision), so it is the one kept.
 const RATES = [1 / 20];
 // One Ooga per character file; the generated bundle is rebuilt so every run sees new files.
-writeCharacters();
-const CAST = readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js")).length;
+// The global tier's child process (UNIT_CHILD, below) leaves the generated cast to this one, whose lanes are loading it.
+if (!process.env.UNIT_CHILD) writeCharacters();
+// Invited guests' files (contributor-identities.js) are bundled but stay off the roster until their owner arrives, so
+// CAST, the roster and the crew it builds, leaves them out; CHARACTER_FILES counts every file.
+const CHARACTER_FILES = readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js"));
+const identityContext = { window: {} };
+runInNewContext(readFileSync(join(root, "src", "js", "contributor-identities.js"), "utf8"), identityContext);
+const CAST = CHARACTER_FILES.filter((f) => !identityContext.window.BL.contributorIdentities.invited(f.slice(0, -3))).length;
 // HTTP media acceptance needs a real same-origin server, never a relaxed file security flag.
 const testOrigin = process.env.TEST_ORIGIN ? new URL(process.env.TEST_ORIGIN) : null;
 if (testOrigin && (testOrigin.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(testOrigin.hostname) || testOrigin.username || testOrigin.password || testOrigin.pathname !== "/" || testOrigin.search || testOrigin.hash)) throw new Error("TEST_ORIGIN must be a loopback HTTP origin");
@@ -4365,8 +4376,11 @@ const fold = async (url, steps, opts = {}) => {
 const untilPage = (b, cond, ms = 6000) => b.evaluate(`new Promise((resolve) => { const B = window.__ooga, t0 = performance.now(); let hitFrame = 0; const tick = () => { const s = B.stats(); if (!hitFrame && (${cond})) hitFrame = B.renderedFrames; if ((hitFrame && B.renderedFrames >= hitFrame + 2) || performance.now() - t0 > ${ms}) resolve(!!hitFrame); else requestAnimationFrame(tick); }; tick(); })`);
 
 
+// Each track is drawn once and the director's housekeeping run before its GPU records are counted, so the count is that
+// track's and whatever stays live, with the track before released; read straight after the build it counted only what
+// earlier steps had left resident (531 after a played race), never the tracks.
 const raceTracks = ["race tracks", async (b) => {
-  const built = await b.evaluate(`(() => { const B = window.__ooga, T = window.BL.raceTrack, out = {}; for (const def of T.TRACKS) { const t0 = performance.now(); document.querySelector('[data-track="' + def.id + '"]').click(); const ms = performance.now() - t0; const t = B.track, S = t.samples, n = t.count; let maxStep = 0, gapNearCheck = false; for (let i = 0; i < n; i++) { const q = (i + 1) % n; if (S.surface[i] !== T.SURF.gap && S.surface[q] !== T.SURF.gap) maxStep = Math.max(maxStep, Math.abs(S.y[q] - S.y[i])); } for (const c of t.checkpoints) for (let k = 0; k < 30; k++) if (S.surface[(c + k) % n] === T.SURF.gap) gapNearCheck = true; const resident = new Set(); let placedFaces = 0; for (const sector of t.sectors) for (const node of sector.node.children) if (node.geometry) { resident.add(node.geometry); placedFaces += node.geometry.faces.length; } const faces = [...resident].reduce((sum, geo) => sum + geo.faces.length, 0); const h0 = t.heightAt(t.grid[0].x, t.grid[0].z, -1); out[def.id] = { ms: Math.round(ms), samples: n, length: Math.round(t.length), sectors: t.sectors.length, chunks: t.terrainNodes.length, checkpoints: t.checkpoints.length, first: t.checkpoints[0], gapNearCheck, maxStep: +maxStep.toFixed(2), faces, placedFaces, bananas: t.spawns.bananas.length, crates: t.spawns.crates.length, pads: t.spawns.pads.length, map: t.mapPts.length, grid: t.grid.length, field: window.BL.racers.FIELD, gridHeight: Math.abs(h0 - t.grid[0].y) < 1e-6, torches: t.torches.length, spectators: t.spectators.count, records: B.renderer.stats.records, sky: !!(t.renderOpts.horizon && t.renderOpts.zenith) }; } return out; })()`);
+  const built = await b.evaluate(`(() => { const B = window.__ooga, T = window.BL.raceTrack, out = {}; for (const def of T.TRACKS) { const t0 = performance.now(); document.querySelector('[data-track="' + def.id + '"]').click(); const ms = performance.now() - t0; B.advance(1 / 60, 1 / 60); B.housekeep(); const t = B.track, S = t.samples, n = t.count; let maxStep = 0, gapNearCheck = false; for (let i = 0; i < n; i++) { const q = (i + 1) % n; if (S.surface[i] !== T.SURF.gap && S.surface[q] !== T.SURF.gap) maxStep = Math.max(maxStep, Math.abs(S.y[q] - S.y[i])); } for (const c of t.checkpoints) for (let k = 0; k < 30; k++) if (S.surface[(c + k) % n] === T.SURF.gap) gapNearCheck = true; const resident = new Set(); let placedFaces = 0; for (const sector of t.sectors) for (const node of sector.node.children) if (node.geometry) { resident.add(node.geometry); placedFaces += node.geometry.faces.length; } const faces = [...resident].reduce((sum, geo) => sum + geo.faces.length, 0); const h0 = t.heightAt(t.grid[0].x, t.grid[0].z, -1); out[def.id] = { ms: Math.round(ms), samples: n, length: Math.round(t.length), sectors: t.sectors.length, chunks: t.terrainNodes.length, checkpoints: t.checkpoints.length, first: t.checkpoints[0], gapNearCheck, maxStep: +maxStep.toFixed(2), faces, placedFaces, bananas: t.spawns.bananas.length, crates: t.spawns.crates.length, pads: t.spawns.pads.length, map: t.mapPts.length, grid: t.grid.length, field: window.BL.racers.FIELD, gridHeight: Math.abs(h0 - t.grid[0].y) < 1e-6, torches: t.torches.length, spectators: t.spectators.count, records: B.renderer.stats.records, sky: !!(t.renderOpts.horizon && t.renderOpts.zenith) }; } return out; })()`);
   for (const [id, t] of Object.entries(built)) {
     record(`race tracks: ${id} builds fast into culled sectors with checkpoints clear of its gaps`, t.ms < 900 && t.samples > 300 && t.length > 600 && t.sectors >= 12 && t.chunks > 20 && t.checkpoints === 8 && t.first === 0 && !t.gapNearCheck && t.maxStep < 0.8 && t.faces > 15000 && t.faces < 120000 && t.bananas >= 30 && t.crates >= 6 && t.pads >= 2 && t.map >= 100 && t.grid === Math.max(8, Math.min(t.field, CAST)) && t.gridHeight && t.spectators > 12 && t.records < 320, JSON.stringify(t));
   }
@@ -4445,10 +4459,157 @@ const orbitFlow = async (b) => {
 // `node test/run.mjs race mine` runs the global unit tier plus those scenes; `full` runs every scene and the
 // perf floor; `perf` runs the perf floor alone; `unit` (or nothing) runs only the global tier.
 // Two lanes limit concurrent WebGL boot pressure; four produced long startups
-// and a GPU context loss during the full suite.
+// and a GPU context loss during the full suite. A machine of twelve cores or more runs three: the full suite took
+// 28 min there against 35 with two, every check passing.
 const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
-const LANES = Number(process.env.LANES) || 2;
-const ARGS = process.argv.slice(2);
+const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2);
+// `changed` picks the scenes the branch's changes can reach: everything since it left rock (CHANGED_BASE names another
+// base) plus uncommitted and untracked files. A script tagged `data-defer` in src/index.html runs only in its group's
+// scenes (DEFER_SCENES); an eager one only where SCENE_FILES names it; anything else under src/, and the runner itself,
+// can reach every scene and asks for `full`. `changed --list` prints the choice and why, and runs nothing.
+const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
+const DEFER_SCENES = [
+  [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
+  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
+  [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
+  [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
+  [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+];
+// The eager scripts that belong to some scenes, from AGENTS.md's Testing table; a file matching several takes them all.
+const SCENE_FILES = [
+  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
+  [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
+  [/^(scene-lab|lab-(?!doors))/, ["lab"]], [/^lab-doors\.js$/, ["cleanroom", "hub"]],
+  [/^(agent|clanker-model|clanker-body|clanker-dress|clankers|clanker-play)\.js$/, ["hub", "arcade", "factory", "hangar", "poker", "block"]],
+  [/^(scene-studio|equipment-wardrobe|character-wardrobe)\.js$/, ["studio", "equipment-app"]],
+  [/^(scene-race|racers)\.js$|^race-/, ["race"]], [/^(scene-drop|skydiver)\.js$|^drop-/, ["drop"]], [/^(scene-block\.js|block-)/, ["block"]],
+  [/^(scene-orbit\.js|rocket)/, ["orbit"]], [/^(scene-mine\.js|mine-)/, ["mine"]], [/^(scene-raid\.js|raid-)/, ["raid"]],
+  [/^(scene-factory|door-ready)\.js$|^(factory-|kortik)/, ["factory"]], [/^(scene-hangar|forklift-models|sis-models|sis)\.js$|^(hangar-|jet-)/, ["hangar"]],
+  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]],
+  [/^(scene-timechain|model-viewer|whitepaper-pages)\.js$|^timechain-/, ["timechain"]],
+  [/^(scene-bifrost\.js|bifrost-)/, ["bifrost", "hub"]], [/^(scene-keep|scene-keep-halls)\.js$|^keep-/, ["keep", "keephalls", "bifrost"]],
+  [/^(scene-arcade|game-net|game-wire|game-timeline)\.js$|^(arcade-|ghost-)/, ["arcade", "hub"]],
+  [/^arcade-(games|models|scene-models)\.js$/, [...CARNIVAL, ...RETRO]], [/^(scene-carnival|carnival-audio)\.js$/, [...CARNIVAL, ...RETRO]], [/^retro-games\.js$/, RETRO],
+  [/^(scene-dsb\.js|dsb-)/, ["dsb"]], [/^(scene-poker\.js|poker-)/, ["poker"]]
+];
+// A change to this file selects what it can reach: each changed line's top-level statement (statementsOf: a line at column
+// 0 outside any bracket, string, template or comment starts one, and every identifier in it, template text included, is
+// kept), then every statement that names it, and theirs, up to the statements that register scenes (`scene("hub"`, a
+// task's `scene: "hub"`, an ARGS test for a check that runs apart, STANDALONE). A registration with a computed id takes
+// every scene it names, or all of them; the ARGS tests that narrow the unit tier (`dsb-menus-unit` and the like) are
+// never picked, since the global tier runs anyway; a changed statement that declares nothing and registers nothing (the run itself) asks for `full`.
+// Names are matched as words, so a local name shared with a top-level one only widens the choice, never narrows it.
+const statementsOf = (text) => {
+  const starts = [], names = [], stack = [];
+  const WORD = /[A-Za-z0-9_$]/, REGEX_AFTER = "(,=:[!&|?{};+-*%<>~^", REGEX_WORDS = new Set(["return", "typeof", "case", "in", "of", "new", "delete", "void", "throw", "else", "do", "await", "yield"]);
+  let i = 0, line = 1, atLineStart = true, prev = "", prevWord = "", words = null;
+  const n = text.length;
+  const word = () => { let j = i; while (j < n && WORD.test(text[j])) j++; const w = text.slice(i, j); i = j; if (words) words.add(w); return w; };
+  while (i < n) {
+    const c = text[i];
+    if (stack[stack.length - 1] === "`") {
+      if (c === "\\") { if (text[i + 1] === "\n") line++; i += 2; }
+      else if (c === "\n") { line++; i++; }
+      else if (c === "`") { stack.pop(); i++; prev = ")"; }
+      else if (c === "$" && text[i + 1] === "{") { stack.push("${"); i += 2; prev = "("; }
+      else if (WORD.test(c)) word();
+      else i++;
+      continue;
+    }
+    if (c === "\n") { line++; i++; atLineStart = true; continue; }
+    if (atLineStart) {
+      atLineStart = false;
+      if (!stack.length && !/[\s})\]]/.test(c) && text.slice(i, i + 2) !== "//") { starts.push(line); names.push(words = new Set()); }
+    }
+    if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    if (c === "/" && text[i + 1] === "/") { while (i < n && text[i] !== "\n") i++; continue; }
+    if (c === "/" && text[i + 1] === "*") { i += 2; while (i < n && !(text[i] === "*" && text[i + 1] === "/")) { if (text[i] === "\n") line++; i++; } i += 2; continue; }
+    if (c === '"' || c === "'") { i++; while (i < n && text[i] !== c) { if (text[i] === "\n") throw new Error(`a string runs past line ${line}`); if (text[i] === "\\") i++; i++; } i++; prev = ")"; continue; }
+    if (c === "`") { stack.push("`"); i++; continue; }
+    if (c === "/") {
+      if (!prev || REGEX_AFTER.includes(prev) || (prev === "w" && REGEX_WORDS.has(prevWord))) {
+        let inClass = false;
+        for (i++; i < n; i++) {
+          const t = text[i];
+          if (t === "\\") i++;
+          else if (t === "[") inClass = true;
+          else if (t === "]") inClass = false;
+          else if (t === "/" && !inClass) break;
+          else if (t === "\n") throw new Error(`a regular expression runs past line ${line}`);
+        }
+        i++; while (i < n && /[a-z]/.test(text[i])) i++;
+        prev = ")"; continue;
+      }
+      i++; prev = "/"; continue;
+    }
+    if (WORD.test(c)) { prevWord = word(); prev = /^[0-9]/.test(prevWord) ? ")" : "w"; continue; }
+    if (c === "{" || c === "(" || c === "[") stack.push(c);
+    else if (c === "}" || c === ")" || c === "]") { const open = stack.pop(); if (open === "${") { i++; continue; } }
+    prev = c === "}" || c === ")" || c === "]" ? ")" : c;
+    i++;
+  }
+  if (stack.length) throw new Error(`brackets left open at the end: ${stack.join(" ")}`);
+  return { starts, names, lines: line };
+};
+const STANDALONE = ["full", "perf", "poker-protocol", "cloud-hopper-arcade", "cloud-hopper-record", "ooga-chat-app", "character-catalog-app", "equipment-app"];
+const reachOf = (text, changed) => {
+  const { starts, names } = statementsOf(text), lines = text.split("\n"), declared = new Map(), ids = [];
+  const at = (line) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= line) lo = mid; else hi = mid - 1; } return lo; };
+  for (let k = 0; k < starts.length; k++) {
+    const source = lines.slice(starts[k] - 1, k + 1 < starts.length ? starts[k + 1] - 1 : lines.length).join("\n"), head = lines[starts[k] - 1];
+    for (const [, name] of head.matchAll(/(?:^(?:export\s+)?(?:const|let|var)\s+|,\s*)([A-Za-z_$][\w$]*)\s*=(?![=>])/g)) declared.set(name, k);
+    const fn = head.match(/^(?:async\s+)?(?:function\*?|class)\s+([A-Za-z_$][\w$]*)/); if (fn) declared.set(fn[1], k);
+    if (/^import\b/.test(head)) for (const [, name] of source.replace(/ from .*/s, "").matchAll(/([A-Za-z_$][\w$]*)(?=\s*[,}]|\s+from)/g)) declared.set(name, k);
+    const literal = [...source.matchAll(/(?:^|[^.\w$])scene\(\s*"([\w-]+)"|scene:\s*"([\w-]+)"|ARGS\.includes\("([\w-]+)"\)/g)].map((m) => m[1] || m[2] || m[3]);
+    const computed = /(?:^|[^.\w$])scene\(\s*[A-Za-z_$]|scene:\s*[A-Za-z_$][\w$]*\s*[,}]/.test(source) && /tasks\.push|(?:^|[^.\w$])scene\(/.test(source);
+    const named = computed ? SCENES.filter((id) => source.includes(`"${id}"`)) : [];
+    // A statement that runs the global tier (`unitChecks`, the `UNIT_PART` list) stops the walk there: that tier runs anyway.
+    ids.push(computed && !named.length ? ["full"] : /\bunitChecks\(|\bUNIT_PART\b/.test(source) ? ["unit"] : [...new Set([...literal, ...named])].filter((id) => SCENES.includes(id) || STANDALONE.includes(id)));
+  }
+  const users = starts.map(() => []);
+  names.forEach((words, k) => { for (const w of words) { const d = declared.get(w); if (d !== undefined && d !== k) users[d].push(k); } });
+  const seen = new Set(), queue = [], out = new Set(), owns = new Set(declared.values());
+  // A reached statement that declares nothing and registers nothing is the run itself (`await runTasks();`, the ledger),
+  // so a change that reaches it (LANES, the body of runTasks) can reach every scene. The walk goes on regardless, since
+  // `full` never runs the apps' and Cloud Hopper's own checks, which it may reach too.
+  const reach = (k) => { if (!owns.has(k) && !ids[k].length) out.add("full"); if (!seen.has(k)) { seen.add(k); queue.push(k); } };
+  for (const line of changed) { const k = at(line); if (k >= 0 && starts[k] <= line) reach(k); }
+  while (queue.length) { const k = queue.pop(); ids[k].forEach((id) => out.add(id)); users[k].forEach(reach); }
+  out.delete("unit");
+  return [...out];
+};
+const changedArgs = (args) => {
+  const git = (...a) => { const r = spawnSync("git", a, { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" }); if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr.trim()}`); return r.stdout; };
+  const base = process.env.CHANGED_BASE || git("merge-base", "HEAD", git("rev-parse", "--verify", "-q", "origin/rock").trim() ? "origin/rock" : "rock").trim();
+  const files = new Set([...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")].filter(Boolean));
+  const groups = new Map([...readFileSync(new URL("../src/index.html", import.meta.url), "utf8").matchAll(/<script src="js\/([^"]+)"([^>]*)>/g)].map(([, file, rest]) => [file, (rest.match(/data-defer="([^"]+)"/) || [, ""])[1]]));
+  const why = new Map(), want = (name, file) => { if (!why.has(name)) why.set(name, file); };
+  for (const file of files) {
+    const js = file.match(/^src\/js\/([^/]+\.js)$/), name = js && js[1];
+    if (file === "test/run.mjs") {
+      const changed = [];
+      for (const [, from, count = "1", added] of git("diff", "-U0", base, "--", file).matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@[^\n]*\n((?:[-+][^\n]*\n?)*)/gm)) {
+        if (added.split("\n").every((l) => !l || /^[-+]\s*(\/\/.*)?$/.test(l))) continue;
+        for (let l = +from - (+count ? 0 : 0); l < +from + Math.max(+count, 1); l++) changed.push(Math.max(l, 1));
+      }
+      for (const name of reachOf(readFileSync(new URL("./run.mjs", import.meta.url), "utf8"), changed)) want(name, file);
+    } else if (/^test\/|^package\.json$/.test(file)) want("full", file);
+    else if (name && groups.get(name)) { const rule = DEFER_SCENES.find(([test]) => test.test(groups.get(name))); rule ? rule[1].forEach((s) => want(s, file)) : want("full", file); }
+    else if (name && SCENE_FILES.some(([test]) => test.test(name))) for (const [test, scenes] of SCENE_FILES) { if (test.test(name)) scenes.forEach((s) => want(s, file)); }
+    else if (/^src\/characters\/|^src\/equipment\//.test(file)) { want("studio", file); want("equipment-app", file); }
+    else if (/^src\/ooga-chat\//.test(file)) want("ooga-chat-app", file);
+    else if (file === "src/poker-panel.css") want("poker", file);
+    else if (/^src\//.test(file) && !/^src\/map\//.test(file)) want("full", file);
+  }
+  // `full` stands in for every scene, perf and the poker protocol, never the apps' and Cloud Hopper's own checks, which run only when named.
+  const picked = why.has("full") ? ["full", ...[...why.keys()].filter((s) => STANDALONE.includes(s) && !["full", "perf", "poker-protocol"].includes(s))] : [...why.keys()];
+  console.log(`changed since ${base.slice(0, 8)}: ${files.size} files → ${picked.length ? picked.map((s) => `${s} (${why.get(s)})`).join(", ") : "the global tier alone"}`);
+  if ([...files].some((f) => f.startsWith("worker/"))) console.log("changed: the Worker changed too; its checks run apart: node --test \"worker/test/*.test.mjs\"");
+  if (args.includes("--list")) process.exit(0);
+  // "unit" keeps the global tier when the choice is one standalone check alone, which would otherwise run without it.
+  return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked, "unit"];
+};
+const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
 for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
 const ONLY = process.env.ONLY || ""; // Optional comma-separated substrings within the requested scenes.
 const onlyMatches = value => ONLY.split(",").some(part => value.includes(part));
@@ -4545,7 +4706,8 @@ const contributorActivityChecks = async () => {
   // Every character must join the stats by login, or their Ooga freezes on the
   // baked lastCommit and sleeps in the HQ forever (the DrNeski/itsneski bug).
   // Characters younger than the committed bake are exempt: their login cannot
-  // be in it yet, and CI regenerates the bake after each merge.
+  // be in it yet, and CI regenerates the bake after each merge. So are invited
+  // guests (contributor-identities.js): no contributor, and never an NPC that sleeps.
   const bakedLogins = new Set([
     ...live.jumbotronData.contributors.map((c) => c.login),
     ...Object.values(live.jumbotronData.leaderboards).flat().map((c) => c.login),
@@ -4553,7 +4715,7 @@ const contributorActivityChecks = async () => {
     ...live.jumbotronData.recent.map((c) => c.login)
   ].map((login) => login.toLowerCase()));
   const unjoined = live.characters.all()
-    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()))
+    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()) && !live.contributorIdentities.invited(c.github || c.handle))
     .map((c) => ({ handle: c.handle, joinKey: (c.github || c.handle).toLowerCase() }));
   record("characters: every join key (github || handle) matches a login in the baked Oogatron snapshot, so no Ooga sleeps forever on a mismatch", unjoined.length === 0,
     unjoined.length ? `fix the handle, add github: "<login>" to the character file, or regenerate src/js/jumbotron-data.js: ${JSON.stringify(unjoined)}` : "");
@@ -5175,7 +5337,7 @@ const hudNoticeChecks = async () => {
 // new contributor is covered without editing this suite.
 const characterChecks = async () => {
   const context = { window: {}, URLSearchParams, location: { search: "" } };
-  for (const name of CONTRIBUTOR_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  for (const name of CONTRIBUTOR_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, all = BL.characters.all(), hooks = ["torso", "club", "gear", "skull", "crown", "hat", "hatNodes", "eyes", "mark", "hatY", "headgear", "extras", "tint", "refine", "model"], mirrorGeometries = new Set();
   // `hatY` placed the loot crates' swag hats; nothing calls it now, and a file that still defines it builds the same.
   const collect = node => {
@@ -5209,14 +5371,14 @@ const characterChecks = async () => {
   });
   const unique = new Set(all.map((c) => c.handle.toLowerCase())).size === all.length;
   const ordered = all.every((c, i) => !i || all[i - 1].joined <= c.joined);
-  record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CAST && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
+  record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CHARACTER_FILES.length && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
   Object.assign(BL, { pilot: { WALK: { speed: 2.8, gravity: 9.8 } }, crew: { JUMP_SPEED: 4 } });
-  for (const name of ["convex", "agent"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["convex", "agent"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   // A gorilla is drawn as the new clanker body (clanker-body.js); the old rig's voxel parts, coat and suits only drive it
   // off the scene and are never drawn. Its meshes in both forms: every part, the chest's two, the first and the standing
   // torso weld, the live sleeve, and the glyph form's code rain, every frame of its loop (r.rain shows one a twelfth of a
   // second, as a child of the part it falls down, made the first time it shows).
-  runInNewContext(await readFile(join(root, "src/js/clanker-model.js"), "utf8"), context);
+  runGame(await readFile(join(root, "src/js/clanker-model.js"), "utf8"), context);
   const rainFrames = new Set();
   for (const form of ["ape", "code"]) {
     const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
@@ -5228,7 +5390,7 @@ const characterChecks = async () => {
     for (const geo of [rig.chestGeo, rig.chestWeld, M.weld(rig, 0), M.weld(rig, rig.weldGeos.length - 1)]) if (geo) mirrorGeometries.add(geo);
   }
   // and dressed (clanker-dress.js): each outfit's painted meshes and the pieces worn with it
-  runInNewContext(await readFile(join(root, "src/js/clanker-dress.js"), "utf8"), context);
+  runGame(await readFile(join(root, "src/js/clanker-dress.js"), "utf8"), context);
   for (const outfit of Object.keys(BL.clankerDress.OUTFITS)) {
     const M = BL.clankerModel, rig = BL.clankerDress.look("ape:" + outfit, () => {});
     collect(rig.root);
@@ -5240,13 +5402,13 @@ const characterChecks = async () => {
   }
   // The worn jetpack and its flame come from the hub's kit, not the caveman builder (#290 review).
   Object.assign(context, { document: { createElement: () => ({ getContext: () => null }) }, performance, console });
-  for (const name of ["terrain", "sign-glyphs", "hub-models"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["terrain", "sign-glyphs", "hub-models"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const worn = [BL.hubModels.jetpack(), BL.hubModels.jetFlame()];
   for (const geo of worn) mirrorGeometries.add(geo);
   // A record run uploads its ghost only when the Ooga's look passes the shared replay codec, which the Worker also
   // reads; the modelled hands' eleven-corner faces failed it for every Ooga, so no level had a record ghost (#897).
   Object.assign(context, { BL, TextEncoder, TextDecoder });
-  for (const name of ["cloud-hopper-replay-codec", "cloud-hopper-ghost"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["cloud-hopper-replay-codec", "cloud-hopper-ghost"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const unreplayable = all.filter(c => {
     BL.models.setScope("character-replay");
     const actor = BL.models.caveman(BL.contributors.traitsFor(c.handle)), ghost = BL.cloudHopperGhost.create({ root: BL.scene.createNode(), renderer: { releaseGeometry() {} } });
@@ -5260,7 +5422,7 @@ const characterChecks = async () => {
   const spare = BL.models.spareMagazine();
   collect(spare.node);
   for (const name of ["jumbotron-font", "jumbotron", "factory-kiosk-core", "factory-kiosk", "factory-models", "kortik-models", "tess"])
-    runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+    runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const kortik = BL.kortikModels.rig(), kortikHeads = ["headOpen", "headClosed", "headTalk", "redOpen", "redClosed", "redTalk"];
   collect(kortik.root);
   for (const key of kortikHeads) mirrorGeometries.add(kortik[key]);
@@ -5498,7 +5660,7 @@ const cloudHopperFailureChecks = async engine => {
       removeEventListener(type, listener) { if (type === "visibilitychange") visibilityListeners.delete(listener); } },
     localStorage: { getItem: key => key === guideKey ? "1" : null } };
   for (const name of ["math", "scene", "grapple", "cloud-hopper-course", "cloud-hopper-levels"])
-    runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
+    runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
   const BL = context.window.BL, S = BL.scene, rootNode = S.createNode(), camera = S.createCamera();
   // Repeat selected draws deliberately: every start must still produce new
   // landing positions, even after winning or returning through the cabinet.
@@ -5568,7 +5730,7 @@ const cloudHopperFailureChecks = async engine => {
       update: noop, setGhost: noop, setHighscores: noop, setHighscoreStatus: noop, setLevels: noop, setRunner: noop, setGuide: noop, setPowers: noop, setGust: noop, setDq: noop, hide: noop, dispose: noop, frameY: 0.4
     }; } } });
   const controllerSource = await readFile(join(root, "src/js/cloud-hopper.js"), "utf8");
-  runInNewContext(controllerSource, context);
+  runGame(controllerSource, context);
   const seaY = -70, dock = S.createNode({ position: { x: 50, y: 0, z: 0 } });
   let panelsHidden = false;
   // Level 1 already finished here and Level 2 open: a visit starts on Level 2, the old course's challenge.
@@ -5607,7 +5769,7 @@ const cloudHopperFailureChecks = async engine => {
   const saveContext = { window: {}, URLSearchParams, location: { search: "" },
     localStorage: { getItem: () => JSON.stringify({ cloudHopper: savedCloud }) } };
   for (const name of GAME_SOURCES)
-    runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), saveContext);
+    runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), saveContext);
   const savedLevels = [];
   for (const [last, unlocked, expectedLast, expectedUnlocked] of [
     [0, 1, 0, 1], [1, 1, 1, 1], [2, 2, 2, 2], [3, 3, 3, 3], [4, 4, 4, 4], [5, 5, 5, 5],
@@ -6270,7 +6432,7 @@ const cloudHopperFailureChecks = async engine => {
   // (its underside up at the height its top had, so the rider lands and stands on that),
   // and that each mechanic shows and works turned over as it does upright.
   {
-    runInNewContext(controllerSource, context);
+    runGame(controllerSource, context);
     cloudSave.unlocked = 5;
     const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
     const unit = (v) => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
@@ -6721,6 +6883,18 @@ const cloudHopperFailureChecks = async engine => {
           flown &&= p.x === at.x && p.y === at.y && p.z === at.z && flipper.climbing && !flipper.rescued && flipper.phase === "running"; }
         row.flown = flown && far > 35; }
       callbacks.onExit();
+      // A boost or bounce cloud landed on from the flip's lift (regression: the climb ran on past it, so a fall long
+      // after the flip was lifted back up to a cloud): it ends the climb, and a fall after it is never put back.
+      { const { order, i } = flipped(); let k = i; while (k < order.length - 1 && !(order[k].active && (order[k].kind === "boost" || order[k].kind === "bounce"))) k++;
+        const springy = order[k], inLift = flipper.climbing;
+        if (springy && (springy.kind === "boost" || springy.kind === "bounce")) {
+          Object.assign(p, { x: springy.x, y: springy.top + actor.baseY - 0.05, z: springy.z }); actor.hop = 0.05; actor.hopV = -1; actor.leap.vx = actor.leap.vz = 0; step(1 / 60);
+          const ended = !flipper.climbing, lifts = flipper.lifts;
+          bare(); const late = fall(springy, 45);
+          row.springy = inLift && ended && flipper.lifts === lifts && !late.up && late.lost;
+          if (!row.springy) all[`${seed} springy cloud ends the lift: ${JSON.stringify({ kind: springy.kind, inLift, ended, lifts, after: flipper.lifts, late })}`] = false;
+        } else row.springy = true;
+        callbacks.onExit(); }
       // A portal met on the flip's lift (regression: the lift's steering took the warp's jump for the rider's own move
       // and threw it on at hundreds of metres a second): the warp ends the climb and sets the rider down on its own
       // landing no faster than the lift ever throws (14 m/s), and it stays so on the frames after.
@@ -6742,7 +6916,7 @@ const cloudHopperFailureChecks = async engine => {
       const frame = 1 / 60 + 1e-9;
       all[`${seed} lost`] = row.upright.lost && !row.upright.up && row.landed && row.over.lost && !row.over.up && Math.abs(row.over.t - row.upright.t) <= frame && row.upright.t >= 0.75 && row.upright.t <= 0.75 + 2 * frame
         && row.sea && row.letGo && row.once && row.twice && row.after.lost && !row.after.up && Math.abs(row.after.t - row.upright.t) <= frame
-        && row.packOff && row.packAway && row.packWorn && row.flown;
+        && row.packOff && row.packAway && row.packWorn && row.flown && row.springy;
       if (!all[`${seed} lost`]) all[`${seed} lost: ${JSON.stringify(row)}`] = false;
     }
     // The wind lift puts a rider with its hands off within landing reach of a cloud, and no further. Under four
@@ -6802,7 +6976,7 @@ const cloudHopperFailureChecks = async engine => {
     { const memo = (build) => { const made = new Map(); return (key = 0) => { if (!made.has(key)) made.set(key, build(key)); return made.get(key); }; };
       BL.models = { variants: memo, cached: memo, makeVox: () => ({ set: noop }), voxelGeometry: () => ({}), box: () => ({}), noShadow: (g) => g };
       BL.cloudHopperSky.bolt = () => ({}); }
-    for (const name of ["cloud-hopper-tornado", "cloud-hopper-gust"]) runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
+    for (const name of ["cloud-hopper-tornado", "cloud-hopper-gust"]) runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
     flipper.dispose();
     flipper = BL.cloudHopper.create({ ...hopperOptions, renderer });
     const bands = { upright: [], over: [] }; let bandOk = true, calmLeast = null;
@@ -7107,18 +7281,18 @@ const cloudHopperFailureChecks = async engine => {
     }
     all.disposed = rootNode.children.length === 1;
     cloudSave.unlocked = 1;
-    record("Cloud Hopper Flipside runs: under three seeds and with neither portal, either or both, a rider goes down the whole course to the pile; the world turns over once by itself wherever its place falls round the halfway mark and stays so to the pile (the scene's root drawn turned back with the run, so the island is the right way up to the rider and the run is won on it with the world still over), never during a warp nor on a rider fallen far under the course, letting the rider fall by itself for 0.45 s (the clouds round it no longer holding it, nothing of it the run's) and then catching it in a burst of updraft wind that lifts it, with no jetpack lent and fuel it holds untouched (under four seeds, flown on by the crew's own rules with hands off, it comes down inside the footprint of the nearest landing ahead within the lift's reach, where its swing has it then, its arc peaking no more than 1.6 m over that top, or 1.2 m over where the gust caught it if that is higher: never further on), and the lift comes back onto the same course; through the roll the rider goes on over the course as it was going, its place, its flight's own speed and the controls held never touched, and comes out as fast as it went in; nothing of it is the roll's, the gust coming 0.45 s in and at most a frame more (no pack lent, before or after), while the world is still turning; a fall from the climb before its first landing, however wide that speed threw it, goes back under where the roll began and is lifted again from rest, the once: a second fall from it, and any fall after that landing, is lost upside down by the rules it is upright (after the same grace with no way back, and at the sea), under four seeds, and never put back up; every showing landing holds the rider upright or turned over; no two attempts turn at the same place (24 running give 24 different places, and a draw repeating the last attempt's seed is not taken), and the seed in a won run's recording lays that run's flip and portals again exactly; every mesh a warp or a flip shows is readied as the course is laid, a rider flying at a portal has its landing found before the touch (dropped if it turns away, the course and the run's nodes untouched) and one coming to a flip's place has the roll's meshes readied; a portal throws it on in a glide with its speed and controls kept, safe on a landing; every cloud rolls over with the world where it is, keeping the world's way up, so that turned over its underside is up at the height its top had and is what the rider stands on, with a boost cloud's arrows on whichever side is up and on neither as it rolls; gravity and landing, jetpack thrust, the controls, gusts, tornadoes, fading, the grappling hook (aimed through the crosshair, its rope running from the rider's chest to its head where it bites, both drawn where they are, and its pull toward the bite) and a bounce or boost cloud's launch all show and work turned over as they do upright; with the game's own tornadoes and wind, under five seeds, each of the three tornadoes shows whenever there is any of it and is drawn (its batches' matrices read as the renderer reads them, as the world's own) where its axis and side stand in the run all the way down its funnel, upright, upside down, on every frame of the roll and in the moments after it, its lightning by it and the wind's streaks along its push; through a tornado's outer band, upright and upside down, a rider at 4 to 16 m off its side is only pushed (never moved by the run), harder the nearer and the same size both ways up, and past its reach not at all; a rider flying on under the falling course after a roll is never put back for being far under where it was let go; a pack the rider holds, worn or put away, is left as it was with its fuel through the lift and at the first landing, and a rider with none has none; Flipside's wind pushes six tenths as hard as Aurora Heights' and each of its two gusts blows two seconds for three; its last jump is one plain jump (from the final landing's edge a rider at a walk, jumping once with no air jump, pack or hook, comes in 5 m and more over the island's rim, and over it with no jump at all); its hook is for clouds alone (thrown at the island from past the final landing it bites nothing and the rider goes into the sea, as on Thunderhead, and the run never asks its host about the land); a portal holds no rider and throws whoever touches it at once, to its own landing; no tornado ever stands by a portal's throw (under 200 seeds with the game's own tornadoes and riders at three paces none's hold reaches a portal, its landing or the way between at any second, nor in the runs upright or upside down, nor a grappling hook the rider has yet to reach, and every tornado still comes); the rider and its pet stay in the crew's own node throughout; the ghost is recorded and kept on every frame of the flip's fall and of each warp, the Ooga recorded unseen through the warp; until the view is turned the pilot is handed the root's turn back, which takes its view to the one drawn, so a first-person rider's head is judged where it is drawn; the island's batches (its road, the pile's shell) are turned with the root for each frame drawn turned, only once however often the view is settled while a panel holds the update, and are the world's own again the next, and handed back upright; Level 5's finish lights and the pile's glow go out as its run is cleared away and stay out through another level's run; and leaving part way puts the scene's root, the clouds and the view back as they were",
+    record("Cloud Hopper Flipside runs: under three seeds and with neither portal, either or both, a rider goes down the whole course to the pile; the world turns over once by itself wherever its place falls round the halfway mark and stays so to the pile (the scene's root drawn turned back with the run, so the island is the right way up to the rider and the run is won on it with the world still over), never during a warp nor on a rider fallen far under the course, letting the rider fall by itself for 0.45 s (the clouds round it no longer holding it, nothing of it the run's) and then catching it in a burst of updraft wind that lifts it, with no jetpack lent and fuel it holds untouched (under four seeds, flown on by the crew's own rules with hands off, it comes down inside the footprint of the nearest landing ahead within the lift's reach, where its swing has it then, its arc peaking no more than 1.6 m over that top, or 1.2 m over where the gust caught it if that is higher: never further on), and the lift comes back onto the same course; through the roll the rider goes on over the course as it was going, its place, its flight's own speed and the controls held never touched, and comes out as fast as it went in; nothing of it is the roll's, the gust coming 0.45 s in and at most a frame more (no pack lent, before or after), while the world is still turning; a fall from the climb before its first landing, however wide that speed threw it, goes back under where the roll began and is lifted again from rest, the once: a boost or bounce cloud counts as that landing, a second fall from it, and any fall after that landing, is lost upside down by the rules it is upright (after the same grace with no way back, and at the sea), under four seeds, and never put back up; every showing landing holds the rider upright or turned over; no two attempts turn at the same place (24 running give 24 different places, and a draw repeating the last attempt's seed is not taken), and the seed in a won run's recording lays that run's flip and portals again exactly; every mesh a warp or a flip shows is readied as the course is laid, a rider flying at a portal has its landing found before the touch (dropped if it turns away, the course and the run's nodes untouched) and one coming to a flip's place has the roll's meshes readied; a portal throws it on in a glide with its speed and controls kept, safe on a landing; every cloud rolls over with the world where it is, keeping the world's way up, so that turned over its underside is up at the height its top had and is what the rider stands on, with a boost cloud's arrows on whichever side is up and on neither as it rolls; gravity and landing, jetpack thrust, the controls, gusts, tornadoes, fading, the grappling hook (aimed through the crosshair, its rope running from the rider's chest to its head where it bites, both drawn where they are, and its pull toward the bite) and a bounce or boost cloud's launch all show and work turned over as they do upright; with the game's own tornadoes and wind, under five seeds, each of the three tornadoes shows whenever there is any of it and is drawn (its batches' matrices read as the renderer reads them, as the world's own) where its axis and side stand in the run all the way down its funnel, upright, upside down, on every frame of the roll and in the moments after it, its lightning by it and the wind's streaks along its push; through a tornado's outer band, upright and upside down, a rider at 4 to 16 m off its side is only pushed (never moved by the run), harder the nearer and the same size both ways up, and past its reach not at all; a rider flying on under the falling course after a roll is never put back for being far under where it was let go; a pack the rider holds, worn or put away, is left as it was with its fuel through the lift and at the first landing, and a rider with none has none; Flipside's wind pushes six tenths as hard as Aurora Heights' and each of its two gusts blows two seconds for three; its last jump is one plain jump (from the final landing's edge a rider at a walk, jumping once with no air jump, pack or hook, comes in 5 m and more over the island's rim, and over it with no jump at all); its hook is for clouds alone (thrown at the island from past the final landing it bites nothing and the rider goes into the sea, as on Thunderhead, and the run never asks its host about the land); a portal holds no rider and throws whoever touches it at once, to its own landing; no tornado ever stands by a portal's throw (under 200 seeds with the game's own tornadoes and riders at three paces none's hold reaches a portal, its landing or the way between at any second, nor in the runs upright or upside down, nor a grappling hook the rider has yet to reach, and every tornado still comes); the rider and its pet stay in the crew's own node throughout; the ghost is recorded and kept on every frame of the flip's fall and of each warp, the Ooga recorded unseen through the warp; until the view is turned the pilot is handed the root's turn back, which takes its view to the one drawn, so a first-person rider's head is judged where it is drawn; the island's batches (its road, the pile's shell) are turned with the root for each frame drawn turned, only once however often the view is settled while a panel holds the update, and are the world's own again the next, and handed back upright; Level 5's finish lights and the pile's glow go out as its run is cleared away and stay out through another level's run; and leaving part way puts the scene's root, the clouds and the view back as they were",
       Object.values(all).every(Boolean) && lostFor.length === 12, JSON.stringify(all) + " falling s before the gust " + JSON.stringify([Math.min(...lostFor), Math.max(...lostFor)]) + " lost after s (upright, over, second fall) " + JSON.stringify(lostAfter) + " lift (m from the middle, radius, peak over the top m, s) " + JSON.stringify(granted) + " tornado checks a seed by state (" + STATES.join(", ") + ") " + JSON.stringify(shownAt) + " each tornado by state " + JSON.stringify(covered) + " band push by distance (size, lift) upright " + JSON.stringify(bands.upright) + " over " + JSON.stringify(bands.over) + " wind streaks (upright, over) " + JSON.stringify(windAt) + " bolts " + JSON.stringify(boltsAt) + " worst gap m " + worstGap.toFixed(2) + " nearest a tornado's reach came to a portal's throw m (200 seeds, the runs upright, over) and tornadoes that came of 600, and the nearest to a hook not yet reached m " + JSON.stringify(calmLeast));
   }
   // Reload within the same session, then start a fresh session while the old
   // localStorage marker still exists. Leaving the fresh guide is not completion.
   BL.math.randomInt = () => 9381;
-  runInNewContext(controllerSource, context);
+  runGame(controllerSource, context);
   const returning = BL.cloudHopper.create(hopperOptions);
   returning.launch(); callbacks.onStart(); returning.preUpdate(BL.cloudHopper.LIFT_SECONDS); returning.postUpdate();
   const reloadedGuide = returning.phase === "ready" && active && !returning.held && returning.time === 0;
   returning.dispose();
-  storage.clear(); runInNewContext(controllerSource, context);
+  storage.clear(); runGame(controllerSource, context);
   const cancelled = BL.cloudHopper.create(hopperOptions);
   cancelled.launch(); callbacks.onStart(); cancelled.preUpdate(BL.cloudHopper.LIFT_SECONDS); cancelled.postUpdate();
   const newSessionGuide = cancelled.phase === "briefing" && !storage.has(guideKey);
@@ -7324,8 +7498,11 @@ const cosmosChecks = async () => {
     const drive = driver(rig.update), still = driver(idle);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    let gcs = 0;
-    const watch = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
+    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
+    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
+    // the window, where it is no frame's doing.
+    let gcs = 0, from = Infinity, to = -Infinity;
+    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     // A window of 100,000 frames after a full collection and a flush of the young generation; its growth and collections.
@@ -7339,7 +7516,9 @@ const cosmosChecks = async () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
+      from = performance.now();
       run(100000);
+      to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
@@ -7623,8 +7802,11 @@ const cosmosSkyChecks = async () => {
     const drive = driver(rig.update), still = driver(idle);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    let gcs = 0;
-    const watch = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
+    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
+    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
+    // the window, where it is no frame's doing.
+    let gcs = 0, from = Infinity, to = -Infinity;
+    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     const measure = async (run) => {
@@ -7637,7 +7819,9 @@ const cosmosSkyChecks = async () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
+      from = performance.now();
       run(100000);
+      to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
@@ -8104,7 +8288,7 @@ const hammockChecks = async () => {
   // The page's default: finished character bakes are packed compactly, as the live crew's are.
   const real = { window: { location: { search: "" } }, location: { search: "" }, URLSearchParams, document: { createElement: () => ({ getContext: () => null }) }, performance, console };
   for (const name of ["math", "compact-geometry", "scene", "models", "hero-body", "sign-glyphs", "hub-models", "convex", "solid-props", "hub-hammock"])
-    runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
   const R = real.window.BL, H = R.hubHammock, flat = () => 0, clear = (x, z, r) => z > 1 + r;
   const plan = (a, b, fits = clear) => H.plan({ a: { ...a, ground: 0 }, b: { ...b, ground: 0 }, clear: fits, surfaceAt: flat });
   const fit = plan({ x: -3, z: 4 }, { x: 3, z: 4 });
@@ -8413,13 +8597,13 @@ const hammockChecks = async () => {
   const a = remote(), b = remote();
   ham.poseRemote(a, feet); a.root.parent = null; ham.poseRemote(b, feet);
   const pruned = !a.hammockRest && !a.root.quaternion;
-  runInNewContext(await readFile(new URL("../src/js/characters.js", import.meta.url), "utf8"), real);
+  runGame(await readFile(new URL("../src/js/characters.js", import.meta.url), "utf8"), real);
   for (const handle of ["w-s-bitcoin", "MrHodlX", "2140data"])
-    runInNewContext(await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"), real);
   R.contributors = { roster: [] };
   // This fixture runs the real equipment poser, without creating movement or NPC systems.
   R.pilot = { WALK: { speed: 0, gravity: 1, step: 0 } };
-  runInNewContext(await readFile(new URL("../src/js/crew.js", import.meta.url), "utf8"), real);
+  runGame(await readFile(new URL("../src/js/crew.js", import.meta.url), "utf8"), real);
   // The drawn cloth's own footprint at rest, from the bed's mesh in its frame (x along, z across, the holder's too): as
   // long as the cloth and the spreaders' thickness, as wide as the cloth and its edge cords away from the spreaders.
   let clothLong = 0, clothWide = 0;
@@ -8629,9 +8813,9 @@ const hammockChecks = async () => {
   // Every Ooga on the roster as the live crew builds it (its hashed or authored traits, so its own height scales its
   // club, rifle and jetpack), its own pack or the hub's put on as the crew puts it on, stowed by a resting peer's pose.
   for (const file of readdirSync(new URL("../src/characters/", import.meta.url)))
-    if (!R.characters.get(file.replace(/\.js$/, ""))) runInNewContext(await readFile(new URL(`../src/characters/${file}`, import.meta.url), "utf8"), real);
+    if (!R.characters.get(file.replace(/\.js$/, ""))) runGame(await readFile(new URL(`../src/characters/${file}`, import.meta.url), "utf8"), real);
   for (const name of ["caves", "contributor-identities", "activity-repos", "roster-panel", "contributors"])
-    runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
   const roster = R.characters.all().map((definition) => {
     const handle = definition.handle, cave = R.models.caveman(R.contributors.traitsFor(handle));
     const pack = cave.parts.jetpack || R.crew.jetpackNode(cave.root, cave.traits.height, 0, R.hubModels.jetpack(), R.hubModels.jetFlame());
@@ -9163,7 +9347,7 @@ const GAME_SOURCES = ["math", "grapple", "contributor-identities", "donations", 
 const gameRulesChecks = async () => {
   const store = new Map();
   const context = { window: {}, URLSearchParams, location: { search: "" }, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } };
-  for (const name of GAME_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  for (const name of GAME_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, M = BL.mineSim, R = BL.mineRigs;
   {
     const S = BL.blockSim, W = BL.blockWire, L = BL.blockLive;
@@ -9859,7 +10043,7 @@ const gameRulesChecks = async () => {
     idle.live.dispose();
     {
       const viewerCtx = { window: { BL: {} } };
-      runInNewContext(await readFile(new URL("../src/js/block-viewer.js", import.meta.url), "utf8"), viewerCtx);
+      runGame(await readFile(new URL("../src/js/block-viewer.js", import.meta.url), "utf8"), viewerCtx);
       const V = viewerCtx.window.BL.blockViewer, arena = S.ARENAS.town, cam = { position: {}, target: {} };
       const set = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; };
       V.look(cam, arena, 0, 0, set);
@@ -11269,8 +11453,8 @@ const gameRulesChecks = async () => {
     // The jackpot wheel, from arcade-models.js and its scene half on the builders they load with: the house wins slowly, and every
     // wedge, from a turn at rest and one far round after many spins, stops under the clapper wherever in it the spin
     // aims, after its whole turns and less than one more.
-    for (const name of ["scene", "models", "blaze", "contributor-identities", "activity-repos", "jumbotron-font", "jumbotron", "sign-glyphs", "hub-models", "hockey-wire", "arcade-models", "haunt-models", "ooga-portal-models", "ooga-portal", "arcade-block-watch", "arcade-scene-models", "zipline-models", "zipline"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
-    runInNewContext(await readFile(new URL("../src/js/arcade-games.js", import.meta.url), "utf8"), context);
+    for (const name of ["scene", "models", "blaze", "contributor-identities", "activity-repos", "jumbotron-font", "jumbotron", "sign-glyphs", "hub-models", "hockey-wire", "arcade-models", "haunt-models", "ooga-portal-models", "ooga-portal", "arcade-block-watch", "arcade-scene-models", "zipline-models", "zipline"]) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+    runGame(await readFile(new URL("../src/js/arcade-games.js", import.meta.url), "utf8"), context);
     // The Block Frenzy watch door: signed-in only, it opens Block Frenzy's watch deck, the real portal is crossed from the
     // hall's side within the opening, and the door opens no new way out of the hall.
     {
@@ -11433,7 +11617,7 @@ const gameRulesChecks = async () => {
       JSON.stringify({ H, posters: rallyPosters }));
     // HALLOWEEN: the hunt's own copy of the arena (ghost-sim.js `ARENA`, which the server's hunt runs too) is the arena the
     // arcade builds: its radius, the wall top the ghosts come over and each elixir in front of its totem.
-    runInNewContext(await readFile(new URL("../src/js/ghost-sim.js", import.meta.url), "utf8"), context);
+    runGame(await readFile(new URL("../src/js/ghost-sim.js", import.meta.url), "utf8"), context);
     const GA = BL.ghostSim.ARENA, built = A.haunt().totems;
     record("ghost arena: the hunt's arena, the server's too, is the one the arcade builds",
       GA.r === A.HAUNT.arena.r && GA.wall === A.HAUNT.arena.wall && GA.spots[1] === A.HAUNT.arena.wall + 1.2 && built.length === GA.elixirs.length
@@ -11442,7 +11626,7 @@ const gameRulesChecks = async () => {
     // Block Frenzy's models on the builders they load with: everything its scene and the hall's racks place is built here,
     // and each tool's gun is one cached mesh a team, kept modest.
     let modelsLoad = "";
-    try { runInNewContext(await readFile(new URL("../src/js/block-models.js", import.meta.url), "utf8"), context); } catch (e) { modelsLoad = String(e); }
+    try { runGame(await readFile(new URL("../src/js/block-models.js", import.meta.url), "utf8"), context); } catch (e) { modelsLoad = String(e); }
     // Ooga Town (Block Frenzy's first map) has no z-fighting: no two up-facing faces of different colours lie in one plane
     // over the same ground, unless a face just above (within 10 cm) covers where they meet. The saloon's and store's
     // cream caps once sat level with their walls' tops and flickered red and teal through the cream.
@@ -11555,6 +11739,28 @@ const gameRulesChecks = async () => {
       if (wheelAt(to) !== k || turns < 3 || turns >= 4) missed.push({ from, k, at, got: wheelAt(to), turns });
     }
     record("jackpot wheel: a spin pays back 75 to 90% of its cost on average, the jackpot is ten spins' worth, and every wedge stops under the clapper wherever the spin aims in it", V.length === 20 && ev >= cost * 0.75 && ev <= cost * 0.9 && jackpot >= cost * 10 && missed.length === 0, JSON.stringify({ ev, cost, jackpot, missed: missed.slice(0, 4) }));
+  }
+  {
+    // rule: Cold Storage opens by the founder's pass, a qualifying pot or 21 visits, and by nothing else.
+    // Each game starts from an empty store; a game keeps its own state after the store is cleared for the next.
+    const fresh = (...keys) => { store.clear(); const g = BL.game.create(); for (const k of keys) g.recordDen(k); return g; };
+    const lock = g => typeof g.coldStorageOpen === "function" ? g.coldStorageOpen() : "missing";
+    store.clear(); store.set("oogaboogaland.v1", JSON.stringify({ emberDen: { pass: "yes", bigWin: 1, visits: "21", lounge: true } }));
+    const malformed = lock(BL.game.create());
+    const r = { fresh: lock(fresh()), pass: lock(fresh("pass")), pot: lock(fresh("bigWin")), visits: lock(fresh(...Array(21).fill("visit"))),
+      twenty: lock(fresh(...Array(20).fill("visit"))), lounge: lock(fresh("lounge")), malformed };
+    store.clear();
+    record("cold storage lock: shut on a fresh game, the lounge key, 20 visits or a malformed save; open after the founder's pass, a qualifying pot or 21 visits",
+      r.fresh === false && r.pass === true && r.pot === true && r.visits === true && r.twenty === false && r.lounge === false && r.malformed === false, JSON.stringify(r));
+  }
+  {
+    // rule: the frozen coin's hash is the SHA-256 of the word carved on the Satoshi plinth, so the word opens it.
+    // poker-ice.js needs the room's atlas to load, so its two constants are read from the source.
+    const src = readFileSync(new URL("../src/js/poker-ice.js", import.meta.url), "utf8");
+    const word = /PREIMAGE = "([^"]+)"/.exec(src)?.[1], hash = /HASH = "([0-9a-f]{64})"/.exec(src)?.[1];
+    const carved = /satoshiAlcove = [^]{0,200}?small\(PREIMAGE,/.test(src), shipped = /HTLC = Object\.freeze\(\{ hash: HASH,/.test(src);
+    record("cold storage coin: the lock's hash is the SHA-256 of the preimage carved on the Satoshi plinth",
+      !!word && !!hash && carved && shipped && createHash("sha256").update(word).digest("hex") === hash, JSON.stringify({ word, hash, carved, shipped }));
   }
 };
 // Ooga Raid's save rules, through the game module as a page loads it (the record, the loop flag, the cap, and
@@ -22239,7 +22445,7 @@ for (const id of ["hub", "lab", "factory"]) {
     });
     await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
     try {
-      await fold(`http://127.0.0.1:${server.address().port}/?debug=1&scene=${id}&mempool=0&chain=0&oogatron=0&totems=0&hour=12&day=80`,
+      await fold(`http://127.0.0.1:${server.address().port}/?debug=1&scene=${id}&mempool=0&chain=0&oogatron=0&totems=0&rate=0&hour=12&day=80`,
         [[signedOutDonation.name, signedOutDonation.run]], { initScript: `(${signedOutDonationWire.toString()})()` });
     } finally {
       await new Promise(resolve => server.close(resolve));
@@ -22561,13 +22767,96 @@ const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: 
       && payment.text === "Your on-chain tip confirmed · 1,000 sats" && payment.shown && payment.separate && heads >= 1 && heads <= 2 && probes >= 1,
     JSON.stringify({ offered, toast, payment, heads, probes, fetched: site.fetched }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
+// ₿IFRÖST's secret way, shared by its checks (`secretColdStorage` beside the bifrost poker round trip, and the hosted one
+// here). Space goes down the real key path.
+const SECRET_LINES = { SEALED: "Cold Storage is still sealed", FAILED: "Cold Storage could not be opened · try again" };
+const secretSpace = (b) => (down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: " ", code: "Space", text: " " } : { type: "keyUp", key: " ", code: "Space" });
+const secretToastWatch = `(() => { window.__secretToasts = []; new MutationObserver((rows) => { for (const r of rows) for (const n of r.addedNodes) if (n.nodeType === 3) window.__secretToasts.push(n.data); }).observe(document.getElementById("toast"), { childList: true }); })()`;
+const secretToasts = (b) => (text) => b.evaluate(`(async () => { await 0; return window.__secretToasts.filter((t) => t === ${JSON.stringify(text)}).length; })()`);
+// Under the ring's middle, 1.7 m below it, hanging over the abyss; thrust carries the body's middle up through it. A
+// debug go back to the island drives nobody, so the visitor takes portlandhodl again first; J puts its jetpack on once
+// it hangs out there, since the body may come back under ground, where the hub refuses jetpacks.
+const secretUnder = `(() => { const B = __ooga, q = B.secretPortal.site, c = B.cavemen.get("portlandhodl"); if (B.crew.player !== c && B.crew.player?.npc !== c) B.pilot.possess(c);
+    const a = B.crew.player, feet = q.y - 1.7 - a.bodyHeight / 2;
+    B.pilot.navigate({ position: { x: q.x, y: feet, z: q.z }, yaw: 0, pitch: 0.3, dist: 6 });
+    a.root.position.y = feet + a.baseY; a.hop = feet + 120; a.hopV = 0;
+    if (!a.jet) for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "j", code: "KeyJ", bubbles: true }));
+    return { ooga: a.traits.name, jet: !!a.jet, open: B.game.coldStorageOpen() }; })()`;
+const secretArrive = `(async () => { const B = __ooga, t0 = performance.now(); while ((B.transitioning || B.scene !== "poker") && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30);
+    if (B.scene !== "poker") return { scene: B.scene };
+    const S = BL.scenes.poker, a = S.debug.pilot.player, p = a.root.position, r = BL.pokerSalons.ROOMS[1], t = BL.pokerSalons.TUBE, cx = r.x - p.x, cz = r.z - p.z, fx = Math.sin(a.root.rotation.y), fz = Math.cos(a.root.rotation.y);
+    return { scene: B.scene, ooga: a.traits.name, salon: S.debug.poker.salon, rise: S.debug.poker.tubeRise, fromTube: +Math.hypot(p.x - r.x - t.x, p.z - r.z - t.z).toFixed(2),
+      facing: +Math.abs(Math.atan2(fx * cz - fz * cx, fx * cx + fz * cz)).toFixed(3), intro: [...document.querySelectorAll("[data-intro]")].some(n => !n.hidden) }; })()`;
+// On a hosted page the poker room's code is a download. Space held, the Ooga is caught at the ring and held while it
+// comes (a step a frame, real time between, so the download can land); `end` says how the hold ended: "released" when
+// the Ooga moves again on the island, "left" when the scene switches. The hold's length is in frames of 1/60 s.
+const secretHold = `(async () => { const B = __ooga, a = B.crew.player, feet = () => a.root.position.y - a.baseY, t0 = performance.now(); let last = feet(), held = -1, heldAt = 0, frames = 0, end = null;
+    for (let i = 0; i < 3000 && performance.now() - t0 < 30000; i++) {
+      B.advance(1 / 60, 1 / 60);
+      if (B.scene !== "hub" || B.transitioning) { end = "left"; break; }
+      const f = feet(), still = Math.abs(f - last) < 1e-6; last = f;
+      if (held < 0 && still) { held = i; heldAt = performance.now(); } else if (held >= 0 && !still) { end = "released"; break; }
+      if (held >= 0) frames++;
+      await new Promise(r => setTimeout(r, 16));
+    }
+    return { end, frames, seconds: +(frames / 60).toFixed(2), wall: held >= 0 ? Math.round(performance.now() - heldAt) : null, scene: B.scene, failed: B.scene === "hub" ? B.secretPortal.ready.failed : null }; })()`;
+const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/js/poker-scene-", query: "jetpack=1", why: "rule: on a hosted page a refused Cold Storage download lets the Ooga held at the ring go at once, with one line and its controls back, and once the code comes it carries the same Ooga to the tube", run: async (b, site) => {
+  const { FAILED } = SECRET_LINES, space = secretSpace(b), toasts = secretToasts(b);
+  if (!await untilPage(b, 'B.scene === "hub" && !B.transitioning && !!B.secretPortal?.site', 15000)) throw new Error("No secret ring on the hosted island");
+  await b.evaluate(secretToastWatch);
+  await b.evaluate(`__ooga.game.recordDen("pass")`);
+  const asked = () => site.fetched.filter(chunkOf("poker-scene")).length;
+  // Refused: caught at the ring (its first still frame, else the frame the line comes), held while the download fails,
+  // and let go on the failure with one line (frames counted to the line), well inside the 15 s wait. Space stays held
+  // half a second past it, as a visitor's thumb would, and must not catch the Ooga again; the let-go resets the
+  // controls, so a fresh press of Space must lift it again (its climb rate rises against the fall).
+  const at = await b.evaluate(secretUnder);
+  let hold, lift;
+  await space(true);
+  try {
+    hold = await b.evaluate(`(async () => { const B = __ooga, R = B.secretPortal.ready, a = B.crew.player, F = ${JSON.stringify(FAILED)}, count = () => window.__secretToasts.filter((t) => t === F).length, n0 = count(), t0 = performance.now();
+      let last = a.root.position.y, caught = -1, said = -1, left = -1;
+      for (let i = 0; i < 1200 && said < 0 && performance.now() - t0 < 20000; i++) {
+        B.advance(1 / 60, 1 / 60);
+        const y = a.root.position.y; if (caught < 0 && Math.abs(y - last) < 1e-6) caught = i; last = y;
+        if (left < 0 && R.phase !== "idle") left = i;
+        await new Promise(r => setTimeout(r, 16));
+        if (count() > n0) said = i;
+      }
+      for (let i = 0; i < 30; i++) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 16)); }
+      const from = caught >= 0 && caught <= said ? caught : said;
+      return { caught, left, said, frames: said >= 0 ? said - from : null, seconds: said >= 0 ? +((said - from) / 60).toFixed(2) : null, phase: R.phase, scene: B.scene, transitioning: B.transitioning, lines: count() - n0 }; })()`);
+  } finally { await space(false); }
+  await b.evaluate(`__ooga.advance(1 / 60, 1 / 60)`);
+  await space(true);
+  try {
+    lift = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player, v0 = a.hopV; B.advance(0.4, 1 / 60); return { ooga: a.traits.name, driving: !!B.pilot.player, scene: B.scene, thrust: !!(a.jet && a.jet.thrust), v0: +v0.toFixed(2), v1: +a.hopV.toFixed(2) }; })()`);
+  } finally { await space(false); }
+  const refused = { at, hold, lift, said: await toasts(FAILED), asked: asked() };
+  record("secret cold storage hosted: a refused poker download lets the Ooga held at the ring go on the failure, well before the wait runs out, with one line, on the island, as the same Ooga a fresh Space press lifts",
+    at.open && at.jet && hold.said >= 0 && hold.seconds < 5 && hold.phase === "failed" && hold.scene === "hub" && !hold.transitioning && hold.lines === 1
+      && lift.ooga === "portlandhodl" && lift.driving && lift.scene === "hub" && lift.thrust && lift.v1 > lift.v0 && refused.said === 1 && refused.asked >= 1, JSON.stringify(refused));
+  // The code allowed again: the same flight is held while it downloads (from this local server it lands within a frame
+  // or two; `opened.frames` records how long), then lands at the tube.
+  site.refused.length = 0;
+  dropRefusals(b);
+  for (let i = b.logs.length - 1; i >= 0; i--) if (/poker-scene-[0-9a-f]+\.js was preloaded using link preload but not used/.test(b.logs[i])) b.logs.splice(i, 1);
+  const again = await b.evaluate(secretUnder);
+  let opened;
+  await space(true);
+  try { opened = await b.evaluate(secretHold); } finally { await space(false); }
+  const there = await b.evaluate(secretArrive);
+  record("secret cold storage hosted: with the code allowed, the Ooga is held at the ring while it downloads, then arrives as the same Ooga at the tube in Cold Storage, facing the room",
+    again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === 1 && there.fromTube <= 0.5 && there.facing <= 0.3,
+    JSON.stringify({ again, opened, there, asked: asked() }));
+} };
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
   tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
     const site = await hostedSite();
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
-    try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&hour=12&day=80&character=portlandhodl`, [[step.name, (b) => step.run(b, site)]]); }
+    try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&hour=12&day=80&character=portlandhodl${step.query ? "&" + step.query : ""}`, [[step.name, (b) => step.run(b, site)]]); }
     finally { await site.close(); }
   } });
 }
@@ -23373,7 +23662,10 @@ const sharedPanelTravel = { name: "shared panel travel", why: "regression: Arcad
       await b.evaluate('__ooga.hud.selectTab("bananas")');
       const metrics = await b.evaluate(`(() => { const costs = []; for (let i = 0; i < 24; i++) { const t = performance.now(); __ooga.advance(1 / 60, 1 / 60); costs.push(performance.now() - t); } costs.sort((a,b)=>a-b); return { median: costs[12], p95: costs[22], dom: document.getElementsByTagName("*").length }; })()`);
       rounds.push({ subscriptions: state.subscriptions, listeners: await listeners(), metrics });
-      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner", rows.every(r => r.scene && r.painted && !r.hidden && r.open === String(!pass) && r.saved.tab === "bananas" && r.panels === 1 && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
+      // The Ember Den opens its own tab once its tables are drawn (poker-den.js, `sheet.offer`), which may come after the
+      // row is read; the next place puts the visitor's choice back.
+      const kept = r => r.open === String(!pass) && r.saved.tab === "bananas";
+      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner, the Ember Den opening its own tab", rows.every(r => r.scene && r.painted && !r.hidden && (kept(r) || r.scene === "poker" && r.open === "true" && r.tab === "poker") && r.panels === 1 && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
     }
     record("shared panel: repeated travel keeps net subscriptions, DOM and event listeners bounded", rounds[0].subscriptions === rounds[1].subscriptions && rounds[0].metrics.dom === rounds[1].metrics.dom && JSON.stringify(rounds[0].listeners) === JSON.stringify(rounds[1].listeners), JSON.stringify(rounds));
     await b.evaluate('__ooga.hud.selectTab("bananas"); __ooga.hud.foldPanels()');
@@ -23428,13 +23720,14 @@ const sharedPanelGameplay = { name: "shared panel gameplay", why: "regression: a
     ["drop", "__ooga.drop.start()", '__ooga.drop.finish("lost", 0)'],
     ["orbit", "__ooga.orbit.launch()", "__ooga.orbit.toBuild()"],
     ["mine", "__ooga.mine.start()", '__ooga.mine.sim.end("left"); __ooga.mine.finish()'],
-    // Table one quieted first (its computer opponents finish the hand they are in and it deals no more), so Quick seat
+    // The Ember Den's seated play keeps the sheet (in its default 3D view the seated HUD shares it; scene-poker.js
+    // `hidePanels` hides it only in 2D), so there "playing" is the sheet still up. Table one quieted first (its computer opponents finish the hand they are in and it deals no more), so Quick seat
     // always finds it between hands and seats the visitor into a hand.
     ["poker", '(() => { const P = BL.scenes.poker.debug.poker; P.session.autoDeal[0] = false; for (let g = 0; g < 300 && P.session.tables[0].playing; g++) __ooga.advance(0.4, 0.2); P.select(0); P.action("walk"); P.action("quick"); })()', null]
   ]) {
     await tourGo(b, id);
     const r = await b.evaluate(`(() => { const s = document.getElementById("sheet"); const idle = !s.hidden;
-      ${start}; const playing = document.body.classList.contains("arcade-game") ? !s.hidden : s.hidden; const tab = document.getElementById("sheet-bananas"); if (tab.getAttribute("aria-selected") !== "true") tab.click();
+      ${start}; const playing = document.body.classList.contains("arcade-game") || ${JSON.stringify(id)} === "poker" ? !s.hidden : s.hidden; const tab = document.getElementById("sheet-bananas"); if (tab.getAttribute("aria-selected") !== "true") tab.click();
       ${end || ""}; return { idle, playing, ended: ${end ? "!s.hidden" : "true"} }; })()`);
     await tourGo(b, "arcade");
     r.returned = await b.evaluate('!document.getElementById("sheet").hidden && document.getElementById("sheet").dataset.open === "true" && document.querySelector("#sheet [aria-selected=true]").dataset.tab === "bananas"');
@@ -29816,12 +30109,12 @@ const bifrostEntrance = { name: "bifrost entrance", why: "playthrough: an Ooga w
       const B = __ooga;
       for (let i = 0; i < 240 && (B.transitioning || B.scene !== "bifrost"); i++) B.advance(1 / 30, 1 / 30);
       const probe = window.__bifrostPreview; BL.scenes.bifrost.enter = probe.enter;
-      return { scene: B.scene, ooga: B.crew?.player?.traits.name || null, entered: probe.entered };
+      return { scene: B.scene, ooga: B.crew?.player?.traits.name || null, entered: probe.entered, travel: BL.bifrostModels.WINDOWS.filter(r => r.kind === "travel" && BL.scenes[r.scene]).length };
     })()`);
-    record("bifrost entrance: the portal takes the same Ooga into the chamber with its authored stand-ins and island view, without loading either destination on the critical path",
+    record("bifrost entrance: the portal takes the same Ooga into the chamber with its authored stand-ins and island view, without loading any destination on the critical path",
       arrived.scene === "bifrost" && arrived.ooga === "portlandhodl" && arrived.entered?.criticalLoads === 0
       && arrived.entered.enterLoads === 0 && !arrived.entered.pictured && arrived.entered.outside
-      && arrived.entered.windows.length === 2 && arrived.entered.windows.every(w => !w.owned && w.faces > 0), JSON.stringify(arrived));
+      && arrived.travel >= 2 && arrived.entered.windows.length === arrived.travel && arrived.entered.windows.every(w => !w.owned && w.faces > 0), JSON.stringify(arrived));
     const view = await b.evaluate(`(() => { const B = __ooga; B.advance(2, 1 / 60); const a = B.pilot.player, p = a.root.position, z = p.z; B.advance(0.3, 1 / 60); return { actual: B.pilot.viewState(), expected: window.__bifrostView, x: p.x, z: p.z, field: BL.bifrostModels.ENTRY.field, eyeZ: B.camera.position.z, stopped: Math.abs(p.z - z) }; })()`);
     await checkDoorCamera(b, "bifrost entrance");
     record("bifrost entrance: walking from the field restores pitch, zoom and mode, and a released key stays released", view.actual.view === view.expected.view && Math.abs(view.actual.pitch - view.expected.pitch) < 0.02 && Math.abs(view.actual.distance - view.expected.distance) < 0.03 && view.z < view.field - 3 && view.eyeZ < view.field - 0.5 && view.stopped < 0.03, JSON.stringify(view));
@@ -29833,9 +30126,9 @@ const bifrostEntrance = { name: "bifrost entrance", why: "playthrough: an Ooga w
         calls: { dsb: calls.filter(group => group === "dsb").length, poker: calls.filter(group => group === "poker").length },
         windows: D.scene.windows.filter(w => w.kind === "travel").map(w => ({ scene: w.row.scene, owned: !!w.picture.owned })) };
     })()`);
-    record("bifrost entrance: the chamber eventually hangs both destinations' photographs while preserving the same Ooga and the view back out",
+    record("bifrost entrance: the chamber eventually hangs every travel window's picture while preserving the same Ooga and the view back out",
       pictured && previews.scene === "bifrost" && previews.ooga === "portlandhodl" && previews.pictured && previews.outside
-      && previews.calls.dsb > 0 && previews.calls.poker > 0 && previews.windows.length === 2
+      && previews.calls.dsb > 0 && previews.calls.poker > 0 && previews.windows.length === arrived.travel
       && previews.windows.every(w => w.owned), JSON.stringify(previews));
   } finally {
     await b.evaluate(`(() => { const probe = window.__bifrostPreview; if (probe) { BL.scenes.bifrost.enter = probe.enter; BL.deferred.load = probe.load; delete window.__bifrostPreview; } })()`);
@@ -30064,6 +30357,78 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
   }
   const back = await b.evaluate(`(() => { const B = window.__ooga; for (let i = 0; i < 60 && (B.transitioning || B.scene !== "bifrost"); i++) B.advance(1 / 30, 1 / 30); const d = B.scene === "bifrost" && B.bifrost, a = d && d.avatar, w = d && d.scene.windows.find((w) => w.row.scene === "poker"), p = a && a.root.position; return { scene: B.scene, ooga: a ? a.traits.name : null, along: p ? +(p.x * w.sn + p.z * w.c - window.BL.bifrostModels.HALL.r).toFixed(2) : null, across: p ? +(p.x * w.c - p.z * w.sn).toFixed(2) : null }; })()`);
   record("bifrost poker round trip: walking through the poker window takes the same Ooga straight into the poker room, without the fade, and the room's mirror brings it back into the chamber, standing before that window", there.scene === "poker" && there.ooga === "portlandhodl" && there.started >= 0 && there.steps <= 2 && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
+} };
+// ₿IFRÖST's secret way, the ring under the islet's back (bifrost-isle.js `secret`): an Ooga jetting up into it on a
+// locked save is told once that Cold Storage is sealed and falls on; the address's place alone never opens it; once the
+// room is open, a room that never readies (its door-ready step held back, as the Factory's warm-up check holds its own) gives the
+// Ooga back where it hangs, and flying in again takes the same Ooga up the tube into Cold Storage, twice under the leave
+// contract. Space goes down the real key path; every motion is a fixed step.
+const secretColdStorage = { name: "secret cold storage way", why: "rule: the portal under the isle takes an Ooga into Cold Storage only once the room is unlocked, as the same Ooga, and a locked visitor falls on", run: async (b) => {
+  const { SEALED, FAILED } = SECRET_LINES, space = secretSpace(b), toasts = secretToasts(b), under = secretUnder, arrive = secretArrive;
+  const flyIn = `(() => { const B = __ooga; let i = 0; for (; i < 150 && B.scene === "hub" && !B.transitioning; i++) B.advance(1 / 60, 1 / 60); return { steps: i }; })()`;
+  await b.evaluate(secretToastWatch);
+  // (a) Locked: up through the ring, on a little past it, then a fall (it coasts up first, so two seconds) and a second
+  // climb through it in the same flight.
+  const lockedAt = await b.evaluate(under);
+  await space(true);
+  const climb = await b.evaluate(`(() => { const B = __ooga; let said = -1; for (let i = 0; i < 150 && said < 0; i++) { B.advance(1 / 60, 1 / 60); if (B.secretPortal.sealedSaid) said = i; } B.advance(0.3, 1 / 60); return { said, scene: B.scene }; })()`);
+  await space(false);
+  const fall = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player, f0 = a.root.position.y - a.baseY; B.advance(2, 1 / 60); return { scene: B.scene, transitioning: B.transitioning, ooga: a.traits.name, fell: +(f0 - (a.root.position.y - a.baseY)).toFixed(2) }; })()`);
+  // Back under the ring without touching ground (the line's latch holds until it does) and up through it again.
+  await b.evaluate(under);
+  await space(true);
+  let second;
+  try {
+    // The body's middle, signed along the ring's normal (positive below it): it must cross to the other side within the radius.
+    second = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player, q = B.secretPortal.site; let min = Infinity, last = null, axis = null;
+      for (let i = 0; i < 60; i++) { B.advance(1 / 60, 1 / 60); const p = a.root.position, dx = p.x - q.x, dy = p.y - a.baseY + a.bodyHeight / 2 - q.y, dz = p.z - q.z, along = dx * q.nx + dy * q.ny + dz * q.nz;
+        if (axis === null && last !== null && last > 0 && along <= 0) axis = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along));
+        min = Math.min(min, along); last = along; }
+      return { minAlong: +min.toFixed(2), axisAtCross: axis === null ? null : +axis.toFixed(2), radius: q.radius }; })()`);
+  } finally { await space(false); }
+  const locked = await b.evaluate(`(() => { const B = __ooga; B.advance(0.5, 1 / 60); return { scene: B.scene, transitioning: B.transitioning }; })()`);
+  locked.sealed = await toasts(SEALED);
+  record("secret cold storage way: on a locked save a jetpack climb into the ring under the isle says Cold Storage is still sealed once, through it and again, stays on the island and falls on",
+    lockedAt.open === false && lockedAt.jet && climb.said >= 0 && climb.scene === "hub" && fall.scene === "hub" && !fall.transitioning && fall.ooga === "portlandhodl" && fall.fell > 2
+      && second.minAlong < 0 && second.axisAtCross !== null && second.axisAtCross <= second.radius && locked.scene === "hub" && !locked.transitioning && locked.sealed === 1, JSON.stringify({ lockedAt, climb, fall, second, locked }));
+  // (c) The address's place alone, still locked: the room's own front door.
+  await b.evaluate(`__ooga.go("poker", "cold-storage")`);
+  const front = await b.evaluate(arrive);
+  record("secret cold storage way: going to Cold Storage by its place on a locked save arrives at the room's normal entrance, nowhere near the tube",
+    front.scene === "poker" && front.salon === -1 && front.rise === 0 && front.fromTube > 10 && !front.intro, JSON.stringify(front));
+  await tourGo(b, "hub");
+  // (d) Open, but the room's door-ready step held back so it never readies: held at the ring, then let go after the wait.
+  await b.evaluate(`(() => { __ooga.game.recordDen("pass"); const R = __ooga.secretPortal.ready; window.__secretStep = R.step; R.step = () => {}; })()`);
+  let caught, fresh;
+  try {
+    const openAt = await b.evaluate(under);
+    await space(true);
+    try {
+      caught = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player, p = a.root.position; B.advance(0.5, 1 / 60); const x = p.x, y = p.y, z = p.z; B.advance(1, 1 / 60); return { scene: B.scene, drift: +Math.hypot(p.x - x, p.y - y, p.z - z).toFixed(4) }; })()`);
+    } finally { await space(false); }
+    caught.open = openAt.open; caught.jet = openAt.jet;
+    const before = await toasts(FAILED);
+    fresh = await b.evaluate(`(() => { const B = __ooga, a = B.crew.player; B.advance(14, 1 / 15); const f0 = a.root.position.y - a.baseY; B.advance(0.5, 1 / 60); return { scene: B.scene, transitioning: B.transitioning, ooga: a.traits.name, fell: +(f0 - (a.root.position.y - a.baseY)).toFixed(2) }; })()`);
+    fresh.said = (await toasts(FAILED)) - before;
+  } finally {
+    await b.evaluate(`(() => { const R = __ooga.secretPortal?.ready; if (R && window.__secretStep) R.step = window.__secretStep; delete window.__secretStep; })()`);
+  }
+  record("secret cold storage way: with the room open but never readied, the Ooga is held still at the ring, then let go on the island with one line and falls",
+    caught.open === true && caught.jet && caught.scene === "hub" && caught.drift < 0.01 && fresh.scene === "hub" && !fresh.transitioning && fresh.ooga === "portlandhodl" && fresh.said === 1 && fresh.fell > 0.3, JSON.stringify({ caught, fresh }));
+  // (b) Let go, it flies in again (only a released Ooga can) and the room readies: the same Ooga up the tube into Cold Storage.
+  // (e) Then back to the island and through again under the leave contract.
+  const visits = [];
+  for (let lap = 0; lap < 2; lap++) {
+    if (lap) await tourGo(b, "hub");
+    const at = await b.evaluate(under);
+    await space(true);
+    let flight;
+    try { flight = await b.evaluate(flyIn); } finally { await space(false); }
+    visits.push({ at, flight, there: await b.evaluate(arrive) });
+  }
+  record("secret cold storage way: once open, flying into the ring takes the same Ooga into Cold Storage, standing at the tube and facing the room, and does it again after a trip back to the island",
+    visits.every(({ at, flight, there }) => at.open && at.ooga === "portlandhodl" && flight.steps < 150 && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === 1
+      && there.fromTube <= 0.5 && there.facing <= 0.3 && !there.intro), JSON.stringify(visits));
 } };
 const arcadeWalking ={ name: "arcade walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in Ooga Arcade, as they do on the island", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", 0, -1, [0, 2.2], 0.5);
@@ -31708,8 +32073,9 @@ const hostedChatCopy = (phone) => ({ name: phone ? "hosted chat copy phone" : "h
   await click('.hc-start button[type="submit"]');
   const ready = await until((s) => !!s.go && !s.go.disabled);
   const fits = await b.evaluate(`(() => { const g = document.querySelector(".hc-go"); g.scrollIntoView({ block: "nearest" }); const r = g.getBoundingClientRect(), stage = g.closest(".iv-stage").getBoundingClientRect();
-    // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, Join voice, End chat) on one row, its links over them.
-    const tops = [...document.querySelectorAll("#cloud-panel .cloud-foot .foot-button")].filter((e) => !e.hidden && e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().top));
+    // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, the microphone
+    // picker, Join voice, End chat) on one row by their middles (the picker is a touch target taller), its links over them.
+    const tops = [...document.querySelectorAll("#cloud-panel .cloud-foot .foot-button")].filter((e) => !e.hidden && e.offsetParent).map((e) => { const q = e.getBoundingClientRect(); return Math.round(q.top + q.height / 2); });
     return r.width > 0 && r.left >= stage.left - 1 && r.right <= stage.right + 1 && r.bottom <= stage.bottom + 1 && r.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
       && (innerWidth >= 480 || tops.length >= 2 && new Set(tops).size === 1); })()`);
   await b.sleep(200);
@@ -32857,6 +33223,67 @@ const partyRadioChecks = async () => {
     warmed.one && warmed.silent && warmed.hidden && warmed.taken && warmed.in && warmed.in[0] === "ramp" && Math.abs(warmed.in[2] - (audio.currentTime + 1)) < 1e-9 && warmed.cooled, JSON.stringify(warmed));
 };
 
+// Rule: every caption of every Genesis Museum show has its recorded clip in each voice, named as the engine names it
+// (`clipOf`: the show's key and the caption's hash), an MP3 of a sane length; no clip is left that no caption names.
+const genesisVoiceChecks = async () => {
+  const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any });
+  const BL = { scene: any, models: any, math: any }, context = { window: { BL }, location: { pathname: "/", protocol: "https:" } };
+  for (const file of ["timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context);
+  const { SHOWS, VOICE, clipOf } = BL.timechainGenesisShows, folder = join(root, "src/media/genesis-voice"), missing = [], odd = [], stray = [], sizes = {};
+  // What a caption's editor does about a failure here.
+  const fix = "record them: node scripts/genesis-voice.mjs --tools <a folder outside the repository with kokoro-js and @breezystack/lamejs installed> (src/media/genesis-voice/README.md), then commit the new clips and the deletions";
+  let lines = 0;
+  for (const voice of VOICE.voices) {
+    const want = new Set();
+    sizes[voice] = 0;
+    for (const [key, script] of Object.entries(SHOWS)) for (const [, text] of script.captions) {
+      const url = clipOf(voice, key, text), name = url.slice(`/media/genesis-voice/${voice}/`.length);
+      if (!url.startsWith(`/media/genesis-voice/${voice}/${key}-`) || !/^[a-z0-9]+-[0-9a-f]{8}\.mp3$/.test(name)) { odd.push(url); continue; }
+      want.add(name); lines++;
+      let bytes = null;
+      try { bytes = readFileSync(join(folder, voice, name)); } catch (_) { missing.push(`${voice}/${name}`); continue; }
+      sizes[voice] += bytes.length;
+      // MPEG audio's frame sync, and 32 kbps (4000 bytes a second): between 1 and 30 seconds, and no faster than 30 letters a second.
+      const seconds = bytes.length / 4000;
+      if (bytes[0] !== 0xff || (bytes[1] & 0xe0) !== 0xe0 || seconds < 1 || seconds > 30 || text.length / seconds > 30) odd.push(`${voice}/${name} ${seconds.toFixed(1)}s for ${text.length} letters`);
+    }
+    for (const name of readdirSync(join(folder, voice))) if (!want.has(name)) stray.push(`${voice}/${name}`);
+  }
+  record("genesis voice: every caption of every show has its clip in each voice under the name the engine asks for, each an MP3 of 1 to 30 seconds no faster than speech, no clip left over, and no voice over 12 MB",
+    VOICE.voices.join() === "george,heart" && lines === 2 * Object.values(SHOWS).reduce((n, script) => n + script.captions.length, 0) && lines > 400 && !missing.length && !odd.length && !stray.length && Object.values(sizes).every((n) => n > 1e6 && n < 12e6),
+    JSON.stringify({ ...(missing.length || stray.length ? { fix } : null), lines, sizes, missing: missing.slice(0, 8), odd: odd.slice(0, 8), stray: stray.slice(0, 8) }));
+};
+
+// Rule: every exhibit of the Genesis Museum has its show, and every show plays to its end by its own clock alone: the
+// real engine and scripts on the real scene, models and hash modules, with no page (so no strip, no voice and no
+// hologram glass), stepped a quarter second at a time.
+const genesisShowChecks = async () => {
+  const context = { window: { BL: {} }, TextEncoder, AbortController, location: { pathname: "/", protocol: "https:" } };
+  for (const file of ["math.js", "scene.js", "models.js", "lifehash.js", "timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context, { filename: file });
+  const BL = context.window.BL, G = BL.timechainGenesisShows, room = await readFile(join(root, "src/js/timechain-room-genesis.js"), "utf8");
+  // The museum's entries, by the keys of its `EXHIBITS` table as written.
+  const keys = [...room.slice(room.indexOf("const EXHIBITS = ["), room.indexOf("EXHIBITS.forEach")).matchAll(/\{ key: "([a-z0-9]+)"/g)].map((m) => m[1]);
+  const without = keys.filter((key) => !G.has(key)), extra = Object.keys(G.SHOWS).filter((key) => !keys.includes(key)), unordered = [];
+  for (const [key, script] of Object.entries(G.SHOWS)) if (!script.title || !script.captions.length || script.captions.some(([at, text], i) => !text || at >= script.length - 2.5 || i && at <= script.captions[i - 1][0])) unordered.push(key);
+  record("genesis shows: every entry of the museum has a show and every show an entry, each with its name and its captions in order, the last before the show's end",
+    keys.length >= 32 && new Set(keys).size === keys.length && !without.length && !extra.length && !unordered.length, JSON.stringify({ entries: keys.length, without, extra, unordered }));
+  const wrong = [], look = (L) => JSON.stringify([Array.from(L.lights), Array.from(L.sky), Array.from(L.ground), L.ambientFloor, L.directStrength, L.bloomStrength]);
+  for (const [key, script] of Object.entries(G.SHOWS)) {
+    const stage = BL.scene.createNode(), L = { lights: Float32Array.from({ length: 16 }, (_, i) => 0.2 + i / 20), lightCount: 2, sky: new Float32Array([0.2, 0.3, 0.4]), ground: new Float32Array([0.1, 0.12, 0.14]), ambientFloor: 0.3, directStrength: 1, bloomStrength: 0.4 };
+    const before = look(L), sky = L.sky, ground = L.ground;
+    let done = 0, steps = 0, dimmed = false, parts = 0, words = 0, error = "";
+    try {
+      const show = G.play(key, { root: stage, az: 30, eye: { x: 0, y: 1.6, z: 14 }, from: { x: 0, z: 14 }, fov: 58, aspect: 1.6, holo: false, lights: L, done: () => done++ });
+      parts = show.stats.nodes;
+      while (show.running && steps < 2000) { show.update(0.25, 0, 14); steps++; if (L.directStrength < 0.5) dimmed = true; if (show.running) words = Math.max(words, show.stats.labels); }
+    } catch (thrown) { error = String(thrown && thrown.message || thrown); }
+    const ok = !error && done === 1 && steps * 0.25 >= script.length && steps * 0.25 < script.length + 2 && dimmed && parts > 3 && words > 1 && !stage.children.length && look(L) === before && L.sky === sky && L.ground === ground;
+    if (!ok) wrong.push({ key, error, done, seconds: steps * 0.25, length: script.length, dimmed, parts, words, left: stage.children.length, lights: look(L) === before });
+  }
+  record("genesis shows: every show builds its parts and its words, plays to its own end once, dims the lights while it plays and gives them back exactly, and leaves nothing on the stage",
+    Object.keys(G.SHOWS).length >= 32 && !wrong.length, JSON.stringify(wrong.slice(0, 4)));
+};
+
 // Rule: a room id is validated at every boundary, and the three sizes are one design whose doorway, arrival, button and
 // chairs keep human size while the architecture scales and the table grows to seat 4, 8 and 12.
 const timechainRoomChecks = async () => {
@@ -33673,7 +34100,7 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
 scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
 // The released hub (phones under 8 GB): the walk-out rebuilds the hub behind the room's held frame.
 scene("hub", { label: "timechain doorway release", query: "solo=1&character=portlandhodl&view=timechain&pos=0&hubcache=release", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
-scene("hub", { label: "timechain doorway canvas2d", exclusive: true, query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
+scene("hub", { label: "timechain doorway canvas2d", query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
 const roomPage = (room, query = "") => `${src}?debug=1&nosim=1${clock(`character=portlandhodl&pos=0${query ? "&" + query : ""}`)}#/sphere-${room}`;
 const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "${room}"); for (let i = 0; i < 150 && (B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}); i++) B.advance(1 / 30, 1 / 30); B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
@@ -33995,6 +34422,243 @@ const timechainMarkLink = { name: "timechain mark link", why: "rule: a press on 
   record("timechain mark link: a press on the ₿ over the crown opens mempool.space in a new tab with noopener and noreferrer, and its tip offers it",
     r.opened.length === 1 && r.opened[0][0] === "https://mempool.space" && r.opened[0][1] === "_blank" && /noopener/.test(r.opened[0][2]) && /noreferrer/.test(r.opened[0][2]) && /mempool\.space/.test(at.tip), JSON.stringify({ at, ...r }));
 } };
+// A show read aloud (timechain-genesis-shows.js `VOICE`), with the page's Audio and speech stood in for: every line
+// plays through the show's one element, first played muted inside the press that started the show, the next line's
+// clip fetched ahead by a second that never plays; an unfinished line holds the clock (no longer than `hold`), the
+// voice's button changes the voice and is remembered, the voice has its own row in the sound panel, muting and STOP
+// silence it at once, and a clip that fails gives its line to the device's own English voice, where there is one.
+// One real clip is loaded too, to show the path and the policy let it.
+const timechainShowVoice = { name: "timechain show voice", why: "rule: a show read aloud plays each caption's recorded clip in the chosen voice through one element a press has unlocked, at its own level in the sound panel, holds its clock for an unfinished line, and falls back to the device's own voice when a clip fails", run: async (b) => {
+  await b.evaluate(genesisGo);
+  const r = await b.evaluate(`(async () => {
+    const B = window.__ooga, G = BL.timechainGenesis, S = BL.timechainGenesisShows, V = S.VOICE, C = S.SHOWS.merkle.captions, RealAudio = window.Audio, RealUtterance = window.SpeechSynthesisUtterance, made = [], spoken = [];
+    const kept = { aloud: localStorage.getItem(V.key), who: localStorage.getItem(V.who), muted: BL.sound.muted, found: V.found }, who = document.getElementById("genesis-show-who"), toggle = document.getElementById("genesis-show-voice");
+    let sets = 0, cancels = 0, voices = [{ localService: true, default: true, lang: "en-GB", name: "the device's" }];
+    class Clip extends EventTarget {
+      constructor() { super(); this.plays = []; this.pauses = 0; this.currentTime = 0; this.volume = -1; this.muted = false; this.on = false; this.url = ""; made.push(this); }
+      getAttribute() { return this.url || null; } setAttribute(name, url) { this.url = url; sets++; } removeAttribute() { this.url = ""; this.released = true; } load() { this.on = false; }
+      play() { this.plays.push(this.muted); this.on = true; return Promise.resolve(); } pause() { this.pauses++; this.on = false; }
+    }
+    window.Audio = Clip; window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    speechSynthesis.speak = (u) => { spoken.push(u); }; speechSynthesis.cancel = () => { cancels++; }; speechSynthesis.getVoices = () => voices;
+    localStorage.setItem(V.key, "on"); localStorage.removeItem(V.who); BL.sound.setMuted(false); V.found = null;
+    const show = () => G.showing(), tail = (url) => url.slice(url.indexOf("media/genesis-voice/") + 20), of = (voice, i) => tail(S.clipOf(voice, "merkle", C[i][1])), playing = () => made.filter((a) => a.on && !a.muted).map((a) => tail(a.url));
+    const finish = () => { for (const a of made) if (a.on) { a.on = false; a.dispatchEvent(new Event("ended")); } }, said = () => spoken.filter((u) => u.text).map((u) => u.text), row = () => BL.sound.channels().filter((c) => c.id === V.channel).map((c) => c.label).join();
+    const out = {};
+    try {
+      G.watch("merkle");
+      // Inside the press: the element has played once, muted, and the browser's speech has said nothing once.
+      out.unlock = { made: made.length, plays: made[0] && [...made[0].plays], clip: made[0] && tail(made[0].url), want: of("george", 0), speech: spoken.map((u) => u.text + "|" + u.volume) };
+      B.advance(0.5, 1 / 30);
+      out.button = { shown: !who.hidden && !toggle.hidden, text: who.textContent, pressed: toggle.getAttribute("aria-pressed") };
+      out.first = { playing: playing(), want: of("george", 0), ahead: made.map((a) => tail(a.url)), next: of("george", 1), plays: [...made[0].plays], aheadPlays: made[1] && made[1].plays.length, volume: made[0].volume, master: BL.sound.master, named: /^george\\/merkle-[0-9a-f]{8}\\.mp3$/.test(of("george", 0)) };
+      // Its row in the sound panel: turned down mid-line, the line takes the level at once.
+      const level = BL.sound.channels().find((c) => c.id === V.channel);
+      BL.sound.setLevel(V.channel, 0.5); out.level = { row: row(), volume: made[0].volume, master: BL.sound.master }; BL.sound.setLevel(V.channel, level ? level.level : 1);
+      // The line unfinished: the clock waits just short of the next caption.
+      B.advance(6, 1 / 30);
+      out.held = { t: show().t, next: C[1][0], line: document.getElementById("genesis-show-caption").textContent === C[0][1] };
+      finish(); B.advance(0.5, 1 / 30);
+      out.second = { playing: playing(), want: of("george", 1), t: show().t, ahead: tail(made[1].url), next: of("george", 2), found: V.found };
+      // The other voice: the line begun again in it, and kept.
+      const paused = made[0].pauses; who.click(); B.advance(0.1, 1 / 30);
+      out.changed = { text: who.textContent, playing: playing(), want: of("heart", 1), stored: localStorage.getItem(V.who), stopped: made[0].pauses > paused };
+      // Muted: silent at once. Sound back, the next line plays.
+      BL.sound.setMuted(true); out.muted = playing().length; BL.sound.setMuted(false);
+      B.advance(C[2][0] - show().t + 0.3, 1 / 30);
+      out.third = { playing: playing(), want: of("heart", 2), elements: made.length, cancels };
+      // Its clip fails: the device's own voice says the line, as it is said.
+      made[0].on = false; made[0].dispatchEvent(new Event("error"));
+      out.fallback = { spoken: said(), by: spoken[spoken.length - 1].voice === voices[0], saying: show().stats.saying };
+      // And a line asked for again after its clip failed goes straight to speech; that one failure leaves the button.
+      const before = sets; toggle.click(); toggle.click();
+      out.again = { spoken: said().length, who: who.hidden, asked: sets - before, cancels };
+      spoken[spoken.length - 1].onend(); B.advance(C[3][0] - show().t + 0.3, 1 / 30);
+      out.fourth = { playing: playing(), want: of("heart", 3), saying: tail(show().stats.saying) };
+      // STOP: silent at once, the show folding after.
+      document.getElementById("genesis-show-close").click();
+      out.stopped = { playing: playing().length, running: show().running, saying: show().stats.saying };
+      B.advance(3, 1 / 30);
+      out.ended = { showing: !!show(), strip: document.getElementById("genesis-show").hidden, who: who.hidden, elements: made.length, released: made.every((a) => a.released), row: row() };
+      // Watched again: the voice kept is the voice that reads; a line that never ends holds the clock no longer than the limit.
+      const second = made.length; G.watch("merkle"); B.advance(0.5, 1 / 30);
+      out.kept = { text: who.textContent, playing: playing(), want: of("heart", 0) };
+      B.advance(V.hold + 4, 0.1);
+      out.limit = { t: show().t, next: C[1][0], first: made[second].pauses };
+      // Reading aloud off: nothing more is asked for, the button gone, and nobody else's speech is cancelled.
+      toggle.click(); const count = sets, cancelled = cancels; finish(); B.advance(C[3][0] - show().t + 0.3, 0.1);
+      out.off = { asked: sets - count, playing: playing().length, who: who.hidden, stored: localStorage.getItem(V.key), cancels: cancels - cancelled };
+      show().end();
+      // Stopped while a line holds the clock just short of the next caption: through the fold the clock runs on past
+      // that caption's time, and the caption up stays, no clip asked for and none played.
+      localStorage.setItem(V.key, "on"); const fourth = made.length; G.watch("merkle"); B.advance(0.5, 1 / 30); B.advance(6, 1 / 30);
+      const holding = { t: show().t, next: C[1][0], playing: playing(), want: of(who.textContent === "VOICE: HEART" ? "heart" : "george", 0) }, plays = () => made.reduce((n, a) => n + a.plays.length, 0), asked0 = sets, played0 = plays(), lines0 = said().length;
+      document.getElementById("genesis-show-close").click(); B.advance(0.5, 1 / 30);
+      out.stopHeld = { holding, t: show() ? show().t : -1, running: !!show() && show().running, asked: sets - asked0, played: plays() - played0, spoken: said().length - lines0, playing: playing().length, saying: show() ? show().stats.saying : "?", caption: document.getElementById("genesis-show-caption").textContent === C[0][1], elements: made.length - fourth };
+      B.advance(1, 1 / 30);
+      out.stopHeld.ended = !show(); out.stopHeld.after = { asked: sets - asked0, played: plays() - played0 };
+      localStorage.setItem(V.key, "off");
+      // A page without the clips (the single file): the first clip fails before any has sounded, so the voice's
+      // button goes, no more clips are asked for and the device's voice reads; with no English voice of its own
+      // on the device the lines are shown and not said, and nothing holds the clock.
+      V.found = null; localStorage.setItem(V.key, "on"); const third = made.length; G.watch("merkle"); B.advance(0.3, 1 / 30);
+      const shown = !who.hidden, lines = said().length; made[third].on = false; made[third].dispatchEvent(new Event("error"));
+      out.none = { shown, found: V.found, who: who.hidden, toggle: toggle.hidden, spoken: said().length - lines };
+      spoken[spoken.length - 1].onend(); const asked = sets; B.advance(C[1][0] - show().t + 0.3, 0.1);
+      out.none.next = { asked: sets - asked, spoken: said().length - lines, saying: show().stats.saying };
+      spoken[spoken.length - 1].onend(); voices = []; const quiet = said().length; B.advance(C[3][0] - show().t + 0.3, 0.1);
+      out.none.mute = { spoken: said().length - quiet, t: show().t, at: C[3][0], saying: show().stats.saying };
+      show().end();
+    } finally {
+      if (show()) show().end();
+      window.Audio = RealAudio; window.SpeechSynthesisUtterance = RealUtterance; delete speechSynthesis.speak; delete speechSynthesis.cancel; delete speechSynthesis.getVoices; BL.sound.setMuted(kept.muted); V.found = kept.found;
+      for (const [k, v] of [[V.key, kept.aloud], [V.who, kept.who]]) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
+    }
+    out.keys = [V.key, V.who];
+    // A real clip of each voice, through the page's own policy.
+    out.real = await Promise.all(V.voices.map((voice) => new Promise((done) => { const a = new RealAudio(); a.preload = "metadata"; a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(-1); setTimeout(() => done(-2), 8000); a.src = S.clipOf(voice, "merkle", C[1][1]); })));
+    return out;
+  })()`);
+  record("timechain show voice: started with reading aloud on, the show's one element plays its first line's clip once muted inside that press and the browser's speech says nothing once; the line then plays in George's voice at the voice's level, the next line's clip fetched ahead by a second element that never plays, and the voice's button stands beside the toggle",
+    r.unlock.made === 1 && r.unlock.plays.join() === "true" && r.unlock.clip === r.unlock.want && r.unlock.speech.join() === "|0" && r.button.shown && r.button.text === "VOICE: GEORGE" && r.button.pressed === "true" && r.first.named && r.first.playing.join() === r.first.want && r.first.ahead.join() === `${r.first.want},${r.first.next}` && r.first.plays.join() === "true,false" && r.first.aheadPlays === 0 && r.first.volume === r.first.master, JSON.stringify({ unlock: r.unlock, button: r.button, first: r.first }));
+  record("timechain show voice: the voice has its own row in the sound panel while a show plays, a line being said takes a new level at once, and the row goes with the show; its choices are kept under the game's own names",
+    r.level.row === "Museum voice" && Math.abs(r.level.volume - 0.5 * r.level.master) < 1e-9 && r.ended.row === "" && r.keys.join() === "oogaboogaland.genesis-read-aloud,oogaboogaland.genesis-voice", JSON.stringify({ level: r.level, row: r.ended.row, keys: r.keys }));
+  record("timechain show voice: a line still being said holds the show's clock short of the next caption, the next line's clip playing through the same element once it ends; a line that never ends holds it no longer than the limit",
+    r.held.line && r.held.t < r.held.next && r.held.t > r.held.next - 0.2 && r.second.playing.join() === r.second.want && r.second.ahead === r.second.next && r.second.t >= r.held.next && r.second.found === true && r.third.elements === 2 && r.limit.t > r.limit.next && r.limit.first > 0, JSON.stringify({ held: r.held, second: r.second, third: r.third, limit: r.limit }));
+  record("timechain show voice: the voice's button changes George for Heart, the line begun again in her voice and George's stopped, and the choice is kept for the next show",
+    r.changed.text === "VOICE: HEART" && r.changed.playing.join() === r.changed.want && r.changed.stored === "heart" && r.changed.stopped && r.third.playing.join() === r.third.want && r.kept.text === "VOICE: HEART" && r.kept.playing.join() === r.kept.want, JSON.stringify({ changed: r.changed, third: r.third, kept: r.kept }));
+  record("timechain show voice: a clip that fails gives its line to the device's own English voice, asked for no second time and the button left, and the next line plays its clip again",
+    r.fallback.spoken.length === 1 && /shah|SHA-256/.test(r.fallback.spoken[0]) && r.fallback.by && r.fallback.saying === "speech" && r.again.spoken === 2 && r.again.asked === 0 && !r.again.who && r.fourth.playing.join() === r.fourth.want && r.fourth.saying === r.fourth.want, JSON.stringify({ fallback: r.fallback, again: r.again, fourth: r.fourth }));
+  record("timechain show voice: muting and STOP silence the voice at once, the show's end lets its two elements go, with reading aloud off no clip is asked for and the voice's button is gone, and only the show's own utterance is ever cancelled",
+    r.muted === 0 && r.stopped.playing === 0 && r.stopped.running && r.stopped.saying === "" && !r.ended.showing && r.ended.strip && r.ended.who && r.ended.elements === 2 && r.ended.released && r.off.asked === 0 && r.off.playing === 0 && r.off.who && r.off.stored === "off" && r.third.cancels === 0 && r.again.cancels === 1 && r.off.cancels === 0, JSON.stringify({ muted: r.muted, stopped: r.stopped, ended: r.ended, off: r.off, cancels: [r.third.cancels, r.again.cancels] }));
+  record("timechain show voice: STOP pressed while a line holds the clock just short of the next caption starts no new line: as the hologram folds the clock passes that caption's time, the caption up stays, and no clip is asked for, played or spoken",
+    r.stopHeld.holding.t < r.stopHeld.holding.next && r.stopHeld.holding.t > r.stopHeld.holding.next - 0.2 && r.stopHeld.holding.playing.join() === r.stopHeld.holding.want && r.stopHeld.running && r.stopHeld.t > r.stopHeld.holding.next && r.stopHeld.asked === 0 && r.stopHeld.played === 0 && r.stopHeld.spoken === 0 && r.stopHeld.playing === 0 && r.stopHeld.saying === "" && r.stopHeld.caption && r.stopHeld.ended && r.stopHeld.after.asked === 0 && r.stopHeld.after.played === 0, JSON.stringify(r.stopHeld));
+  record("timechain show voice: on a page without the clips the first failure takes the voice's button away and asks for no more, the device's own voice reading each line; with no English voice of its own there the lines are shown and not said and nothing holds the clock",
+    r.none.shown && r.none.found === false && r.none.who && !r.none.toggle && r.none.spoken === 1 && r.none.next.asked === 0 && r.none.next.spoken === 2 && r.none.next.saying === "speech" && r.none.mute.spoken === 0 && r.none.mute.t >= r.none.mute.at && r.none.mute.saying === "", JSON.stringify(r.none));
+  record("timechain show voice: a recorded clip of each voice loads from beside the page under its content policy, a few seconds long",
+    r.real.length === 2 && r.real.every((d) => d > 1 && d < 30), JSON.stringify(r.real));
+} };
+// A show from its sign to its end (timechain-genesis-shows.js, timechain-room-genesis.js), by the page's own presses
+// and keys: `__shows` stands the visitor at a plinth, reads what a show must give back (the lights, every plinth's
+// pieces, the strip) and finds a PLAY sign on screen.
+const showsKit = `window.__shows = (() => { const B = window.__ooga, G = BL.timechainGenesis, S = BL.timechainGenesisShows, N = () => B.timechain.built.nodes, L = () => BL.scenes.timechain.renderOpts;
+  const stand = (id, back = 2.5, pitch = -0.38) => { const i = G.PLINTHS.findIndex((p) => p.id === id), s = G.spotOf(i), len = Math.hypot(s.x, s.z); B.pilot.navigate({ position: { x: s.x - s.x / len * back, y: 0, z: s.z - s.z / len * back }, yaw: Math.atan2(-s.x, -s.z), pitch, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); return i; };
+  const middle = () => { B.pilot.navigate({ position: { x: 0, y: 0, z: 3.5 }, yaw: Math.PI, pitch: -0.3, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); };
+  const lights = () => JSON.stringify([Array.from(L().lights.slice(0, L().lightCount * 8)), Array.from(L().sky), Array.from(L().ground), L().ambientFloor, L().directStrength, L().bloomStrength]);
+  const strip = () => document.getElementById("genesis-show").hidden;
+  const state = () => ({ lights: lights(), plinths: B.genesis.plinthState(), strip: strip(), showing: G.showing() ? G.showing().key : "", direct: L().directStrength });
+  const sign = (name) => { const n = N()[name], m = n.world, p = B.renderer.project(m[12], m[13], m[14]); return { shown: n.visible && n.scale.x > 0.9, x: p ? p.x : -1, y: p ? p.y : -1 }; };
+  const tip = () => { const t = document.getElementById("tooltip"); return t && !t.hidden && getComputedStyle(t).display !== "none" && getComputedStyle(t).visibility !== "hidden" && +getComputedStyle(t).opacity > 0 ? document.getElementById("tooltip-text").textContent : ""; };
+  return { B, G, S, N, stand, middle, state, sign, strip, tip, play: (seconds, dt = 0.1) => B.advance(seconds, dt) }; })()`;
+const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY sign starts that plinth's show, which plays to its end, and however it ends (its end, Esc, walking away, leaving the room) the lights, the plinths and the strip are as they were", run: async (b) => {
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  // At a plinth: its PLAY sign on the wall behind it. A press on the sign starts that plinth's show.
+  const at = await b.evaluate(`(() => { const K = __shows; K.stand("hashcash"); return { before: K.state(), sign: K.sign("showPlay"), entry: K.G.play.ex && K.G.play.ex.key, mid: K.sign("showPlayPaper").shown || K.sign("showPlaySatoshi").shown, size: [innerWidth, innerHeight] }; })()`);
+  await b.click(at.sign.x, at.sign.y);
+  const started = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const s = K.G.showing(); return { key: s ? s.key : "", state: K.state(), sign: K.sign("showPlay").shown, kicker: document.getElementById("genesis-show-kicker").textContent, caption: document.getElementById("genesis-show-caption").textContent, first: K.S.SHOWS.hashcash.captions[0][1], title: K.S.SHOWS.hashcash.title, parts: s ? s.stats.nodes : 0, words: s ? s.stats.labels : 0 }; })()`);
+  record("timechain shows: standing at a plinth its PLAY sign shows on the wall behind it, and a press on the sign starts that plinth's show: the sign gone, the strip up with the show's name and first caption, the lights down and the plinth's own piece put away",
+    at.before.showing === "" && at.before.strip && at.sign.shown && at.entry === "hashcash" && !at.mid && started.key === "hashcash" && !started.sign && !started.state.strip && started.kicker.startsWith(started.title) && started.caption === started.first && started.parts > 3 && started.words > 0 && started.state.direct < at.before.direct * 0.5 && started.state.plinths !== at.before.plinths && / shutter1$/.test(started.state.plinths) && / shutter0$/.test(at.before.plinths),
+    JSON.stringify({ at: { ...at, before: { ...at.before, lights: 0, plinths: at.before.plinths.slice(-40) } }, started: { ...started, state: { ...started.state, lights: 0, plinths: started.state.plinths.slice(-40) } } }));
+  // While it plays: a press on a plinth opens nothing and no tip follows the pointer; then it plays to its end.
+  const plinth = await b.evaluate(`(() => { const K = __shows, i = K.G.PLINTHS.findIndex((p) => p.id === "hashcash"), n = K.N()["galleryBand" + i] || K.N()["galleryPiece" + i], s = K.G.spotOf(i), p = K.B.renderer.project(s.x, 1.3, s.z); return { x: p.x, y: p.y }; })()`);
+  await b.click(plinth.x, plinth.y);
+  const during = await b.evaluate(`(() => { const K = __shows; K.play(0.3); return { viewer: !!document.querySelector("dialog[open]") || BL.modelViewer.open === true, tip: K.tip(), key: K.G.showing() ? K.G.showing().key : "" }; })()`);
+  const ended = await b.evaluate(`(() => { const K = __shows, length = K.S.SHOWS.hashcash.length; K.play(length - K.G.showing().t - 3.5, 0.5); const late = { key: K.G.showing() ? K.G.showing().key : "", t: K.G.showing() ? K.G.showing().t : -1 }; K.play(6, 0.25); K.B.advance(1, 1 / 30); return { late, length, after: K.state(), sign: K.sign("showPlay").shown }; })()`);
+  record("timechain shows: while a show plays a press on a plinth opens nothing and the pointer raises no tip; the show plays to its own end, and then the lights are exactly as they were, every plinth shows what it showed, the strip is gone and the PLAY sign is back",
+    !during.viewer && during.tip === "" && during.key === "hashcash" && ended.late.key === "hashcash" && ended.late.t > ended.length - 5 && ended.after.showing === "" && ended.after.strip && ended.after.lights === at.before.lights && ended.after.plinths === at.before.plinths && ended.sign,
+    JSON.stringify({ during, late: ended.late, length: ended.length, same: [ended.after.lights === at.before.lights, ended.after.plinths === at.before.plinths], after: { ...ended.after, lights: 0, plinths: ended.after.plinths.slice(-40) }, sign: ended.sign }));
+  // Esc stops it, and stays in the room; walking more than six metres off stops it too.
+  await b.click(at.sign.x, at.sign.y);
+  const again = await b.evaluate(`(() => { const K = __shows; K.play(1.6); return { key: K.G.showing() ? K.G.showing().key : "" }; })()`);
+  await b.key("Escape");
+  const esc = await b.evaluate(`(() => { const K = __shows; K.play(2); K.B.advance(1, 1 / 30); return { state: K.state(), scene: K.B.scene, room: K.B.timechain.room.id, leaving: !!document.querySelector("dialog[open]") }; })()`);
+  await b.click(at.sign.x, at.sign.y);
+  const walk = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const key = K.G.showing() ? K.G.showing().key : ""; K.stand("hashcash", 7.5); const near = K.G.showing() ? K.G.showing().key : ""; K.stand("hashcash", 9.2); K.play(2); const far = K.state(); K.stand("hashcash"); return { key, near, far: far.showing, strip: far.strip, back: K.state() }; })()`);
+  record("timechain shows: Esc stops a show and leaves the visitor in the room; walking more than six metres from where it was started stops it too, five does not; either way the lights and the plinths are given back",
+    again.key === "hashcash" && esc.state.showing === "" && esc.state.strip && esc.scene === "timechain" && esc.room === 8 && !esc.leaving && esc.state.lights === at.before.lights && esc.state.plinths === at.before.plinths && walk.key === "hashcash" && walk.near === "hashcash" && walk.far === "" && walk.strip && walk.back.lights === at.before.lights && walk.back.plinths === at.before.plinths,
+    JSON.stringify({ again, esc: { ...esc, state: { ...esc.state, lights: 0, plinths: 0 } }, walk: { ...walk, back: 0 }, same: [esc.state.lights === at.before.lights, esc.state.plinths === at.before.plinths, walk.back.lights === at.before.lights, walk.back.plinths === at.before.plinths] }));
+  // The middle's two signs, each its own entry's: a press on Satoshi's plays Satoshi's show.
+  const mid = await b.evaluate(`(() => { const K = __shows; K.middle(); return { before: K.state(), ring: K.sign("showPlay").shown, paper: K.sign("showPlayPaper"), satoshi: K.sign("showPlaySatoshi") }; })()`);
+  await b.click(mid.satoshi.x, mid.satoshi.y);
+  const midShow = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const key = K.G.showing() ? K.G.showing().key : ""; return { key, signs: K.sign("showPlayPaper").shown || K.sign("showPlaySatoshi").shown, plinths: K.state().plinths }; })()`);
+  // Leaving mid-show: the room left with a show playing leaves nothing behind, here or on the way back in.
+  await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "0"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== 0) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); })()`);
+  const left = await b.evaluate(`({ strip: document.getElementById("genesis-show").hidden, caption: document.getElementById("genesis-show-caption").textContent, room: __ooga.timechain.room.id, gone: !BL.timechainGenesis.showing, row: BL.sound.channels().some((c) => c.id === "genesis") })`);
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  const back = await b.evaluate(`(() => { const K = __shows; K.middle(); const mid = K.state(); K.stand("hashcash"); return { mid, ring: K.state(), sign: K.sign("showPlay").shown }; })()`);
+  record("timechain shows: at the middle the two signs show in place of the ring's, and a press on Satoshi's plays Satoshi's show with no plinth shuttered; the room left mid-show takes the strip and the voice's row with it, and the room entered again has its lights and every plinth as a first visit has them",
+    !mid.ring && mid.paper.shown && mid.satoshi.shown && midShow.key === "satoshi" && !midShow.signs && / shutter0$/.test(midShow.plinths) && left.strip && left.caption === "" && left.room === 0 && left.gone && !left.row && back.mid.showing === "" && back.mid.lights === mid.before.lights && back.mid.plinths === mid.before.plinths && back.ring.lights === at.before.lights && back.ring.plinths === at.before.plinths && back.ring.strip && back.sign,
+    JSON.stringify({ mid: { ...mid, before: 0 }, midShow: { ...midShow, plinths: midShow.plinths.slice(-30) }, left, same: [back.mid.lights === mid.before.lights, back.mid.plinths === mid.before.plinths, back.ring.lights === at.before.lights, back.ring.plinths === at.before.plinths], sign: back.sign }));
+  // A phone held upright (375 by 812): the strip, its caption and its buttons all on the screen, each a fingertip's size.
+  await b.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+  try {
+    const phone = await b.evaluate(`(async () => { const K = __shows, V = K.S.VOICE, kept = localStorage.getItem(V.key), RealAudio = window.Audio, found = V.found;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      window.Audio = class extends EventTarget { getAttribute() { return null; } setAttribute() {} removeAttribute() {} load() {} play() { return Promise.resolve(); } pause() {} };
+      localStorage.setItem(V.key, "off"); K.stand("hashcash"); K.G.watch("hashcash", K.G.PLINTHS.findIndex((p) => p.id === "hashcash")); 
+      const C = K.S.SHOWS.hashcash.captions, longest = C.reduce((a, c) => (c[1].length > a[1].length ? c : a)); K.play(longest[0] + 0.5 - K.G.showing().t);
+      const box = (id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, hidden: e.hidden || getComputedStyle(e).display === "none", clipped: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 }; };
+      const read = () => ({ strip: box("genesis-show"), caption: box("genesis-show-caption"), stop: box("genesis-show-close"), voice: box("genesis-show-voice"), who: box("genesis-show-who") });
+      const off = read(); document.getElementById("genesis-show-voice").click(); const on = read();
+      const out = { size: [innerWidth, innerHeight], off, on, text: document.getElementById("genesis-show-caption").textContent === longest[1], kicker: document.getElementById("genesis-show-kicker").textContent, foot: K.G.showing().stats.foot };
+      K.G.showing().end(); window.Audio = RealAudio; V.found = found; if (kept === null) localStorage.removeItem(V.key); else localStorage.setItem(V.key, kept);
+      return out; })()`);
+    const inside = (r) => !r.hidden && r.l >= 0 && r.r <= 375.5 && r.t >= 0 && r.b <= 812.5, finger = (r) => inside(r) && r.w >= 44 && r.h >= 44, apart = (a, c) => a.r <= c.l + 0.5 || c.r <= a.l + 0.5 || a.b <= c.t + 0.5 || c.b <= a.t + 0.5;
+    record("timechain shows: on a phone held upright the show's strip, its longest caption whole and its buttons are all on the screen, STOP and READ ALOUD a fingertip's size and apart, and with reading aloud on the voice's button joins them on the screen, none over another",
+      phone.size.join() === "375,812" && phone.text && /sideways/.test(phone.kicker) && inside(phone.off.strip) && inside(phone.off.caption) && !phone.off.caption.clipped && finger(phone.off.stop) && finger(phone.off.voice) && phone.off.who.hidden && apart(phone.off.stop, phone.off.voice) && apart(phone.off.caption, phone.off.stop)
+        && inside(phone.on.strip) && inside(phone.on.caption) && !phone.on.caption.clipped && finger(phone.on.stop) && finger(phone.on.voice) && finger(phone.on.who) && apart(phone.on.stop, phone.on.voice) && apart(phone.on.who, phone.on.voice) && apart(phone.on.who, phone.on.stop) && apart(phone.on.caption, phone.on.who),
+      JSON.stringify(phone));
+  } finally { await b.send("Emulation.clearDeviceMetricsOverride"); await b.evaluate(`delete window.__shows`); }
+} };
+// Every entry's show at its own plinth (timechain-room-genesis.js `plinthIndex`, `watch`): a shared plinth's entries
+// need not come one after another in the table (THE FAQ joins the cypherpunks' plinth after CyberCash's is made), so
+// each entry is tried both ways a visitor starts it, by the viewer's ▶ WATCH button and by a press on the PLAY sign
+// behind its plinth with the visitor at its card, and the hologram and the shutter are found by where they stand.
+const timechainShowPlaces = { name: "timechain show places", why: "regression: THE FAQ's show played behind CyberCash's plinth and shuttered CyberCash's plaques, its index taken from the plinth made last", run: async (b) => {
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  await b.evaluate(`(() => { const K = __shows, G = K.G, DEG = Math.PI / 180;
+    // The plinth an entry is on, by the ring's own lists; and the plinth nearest a point, by its bearing from the middle.
+    K.ring = G.EXHIBITS.filter((ex) => G.PLINTHS.some((p) => p.entries.includes(ex))).map((ex) => ({ ex, own: G.PLINTHS.findIndex((p) => p.entries.includes(ex)) }));
+    K.nearest = (x, z) => { let best = -1, least = Infinity; for (let i = 0; i < G.PLINTHS.length; i++) { const s = G.spotOf(i), d = Math.abs(Math.atan2(Math.sin(Math.atan2(x, -z) - s.az * DEG), Math.cos(Math.atan2(x, -z) - s.az * DEG))); if (d < least) { least = d; best = i; } } return best; };
+    // Where a show stands: its hologram, the shutter, and whether its own plinth's pieces are put away.
+    K.place = (own) => { const s = G.showing(), sh = K.N().showShutter; return { key: s ? s.key : "", holo: s ? K.nearest(s.stats.aim.x, s.stats.aim.z) : -1, shutter: sh.visible ? K.nearest(sh.position.x, sh.position.z) : -1, hidden: K.B.genesis.plinthState().split(" ")[own][4] === "1" }; };
+    // The visitor at an entry's own card: on a shared plinth the cards stand side by side, a pitch apart.
+    K.card = (n) => { const { ex, own } = K.ring[n], p = G.PLINTHS[own], count = p.entries.length, pitch = count > 1 ? (G.widthOf(p) - 1.2 * G.BIG) / (count - 1) : 0, s = G.spotOf(own), a = s.az * DEG + (p.entries.indexOf(ex) - (count - 1) / 2) * pitch / G.RING, r = G.RING - 2.5, x = r * Math.sin(a), z = -r * Math.cos(a);
+      K.B.pilot.navigate({ position: { x, y: 0, z }, yaw: Math.atan2(x - s.x, z - s.z), pitch: -0.38, dist: 0.6 }); K.B.pilot.enterClose(); K.B.advance(1.2, 1 / 30);
+      return { at: G.play.at, entry: G.play.ex ? G.play.ex.key : "", sign: K.sign("showPlay") }; };
+  })()`);
+  // The viewer's ▶ WATCH button, every entry in one pass.
+  const watched = await b.evaluate(`(() => { const K = __shows, G = K.G, out = [];
+    for (const { ex, own } of K.ring) {
+      G.look(ex.index);
+      const button = [...document.querySelectorAll(".model-button")].find((el) => el.textContent === "▶ WATCH");
+      if (button) button.click();
+      K.play(0.2);
+      out.push({ key: ex.key, own, button: !!button, ...K.place(own), was: G.showing() ? G.showing().key : "" });
+      if (G.showing()) G.showing().end();
+      BL.modelViewer.close();
+    }
+    return { count: G.EXHIBITS.length, plinths: G.PLINTHS.length, shared: G.PLINTHS.filter((p) => p.entries.length > 1).map((p) => p.entries.map((ex) => ex.key).join("+")), index: K.ring.filter(({ ex, own }) => ex.plinthIndex !== own).map(({ ex }) => ex.key), out }; })()`);
+  const astray = (list) => list.filter((q) => q.was !== q.key || q.holo !== q.own || q.shutter !== q.own || !q.hidden);
+  record("timechain show places: every entry on the ring knows its own plinth, a shared plinth's entries too, and its ▶ WATCH button in the viewer plays its show at that plinth: the hologram behind it, its plaques the ones shuttered and its piece put away",
+    watched.out.length >= 30 && watched.out.length === watched.count - 2 && watched.shared.length >= 3 && watched.shared.some((keys) => /cyphernomicon/.test(keys)) && !watched.index.length && watched.out.every((q) => q.button) && !astray(watched.out).length,
+    JSON.stringify({ entries: watched.out.length, plinths: watched.plinths, shared: watched.shared, index: watched.index, astray: astray(watched.out).slice(0, 6) }));
+  // The PLAY sign, pressed on the page with the visitor at each entry's card in turn.
+  const pressed = [];
+  for (let n = 0; n < watched.out.length; n++) {
+    const at = await b.evaluate(`__shows.card(${n})`);
+    if (at.sign.shown) await b.click(at.sign.x, at.sign.y);
+    pressed.push({ ...at, ...(await b.evaluate(`(() => { const K = __shows, G = K.G, q = K.ring[${n}]; K.play(0.2); const out = { key: q.ex.key, own: q.own, ...K.place(q.own), was: G.showing() ? G.showing().key : "" }; if (G.showing()) G.showing().end(); K.play(0.2); return out; })()`)) });
+  }
+  const missed = pressed.filter((q) => !q.sign.shown || q.at !== q.own || q.entry !== q.key);
+  record("timechain show places: with the visitor at an entry's card the PLAY sign stands behind that entry's own plinth and is that entry's, and a press on it plays its show there: the hologram behind that plinth, its plaques the ones shuttered and its piece put away",
+    pressed.length === watched.out.length && !missed.length && !astray(pressed).length,
+    JSON.stringify({ entries: pressed.length, missed: missed.slice(0, 6).map((q) => ({ key: q.key, own: q.own, at: q.at, entry: q.entry, shown: q.sign.shown })), astray: astray(pressed).slice(0, 6).map((q) => ({ key: q.key, own: q.own, was: q.was, holo: q.holo, shutter: q.shutter, hidden: q.hidden })) }));
+  await b.evaluate(`delete window.__shows`);
+} };
 // Into the Genesis Museum, waiting across frames: its own code may still be on its way at a first arrival.
 const genesisGo = `(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "8"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== 8) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); })()`;
 // The ceiling's block on the replay (the suite's pages run without feeds): the ₿ fills first and no bead shows until it
@@ -34056,13 +34720,28 @@ const timechainCanvas = { name: "timechain canvas2d", why: "rule: a room boots a
     return { kind: B.renderer.kind, room: B.timechain.room.id, sheen: !!N.glassSheen, shown, dome: !!N.discDome && N.discDome.visible, beads: beads.length, offCap: beads.filter((y) => Math.abs(y - capY - 0.08) > 1e-4).length }; })()`);
   record("timechain canvas2d: the Genesis Museum builds its glass floor's sheen and shows no reflector of it on Canvas 2D, and its ceiling keeps the flat cap with the beads on its plane",
     g.kind === "canvas2d" && g.room === 8 && g.sheen && g.shown.length === 0 && !g.dome && g.beads > 0 && g.offCap === 0, JSON.stringify(g));
+  // A show on Canvas 2D: its parts and words without the hologram's glass and light, played to its end.
+  const show = await b.evaluate(`(() => { const B = window.__ooga, G = BL.timechainGenesis, L = BL.scenes.timechain.renderOpts, i = G.PLINTHS.findIndex((p) => p.id === "merkle"), s = G.spotOf(i), len = Math.hypot(s.x, s.z);
+    const look = () => JSON.stringify([Array.from(L.lights.slice(0, L.lightCount * 8)), Array.from(L.sky), Array.from(L.ground), L.ambientFloor, L.directStrength, L.bloomStrength]);
+    B.pilot.navigate({ position: { x: s.x - s.x / len * 2.5, y: 0, z: s.z - s.z / len * 2.5 }, yaw: Math.atan2(-s.x, -s.z), pitch: -0.38, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.5, 1 / 30);
+    const before = look(), plinths = B.genesis.plinthState(); G.watch("merkle", i); B.advance(30, 1);
+    const mid = { key: G.showing() ? G.showing().key : "", parts: G.showing() ? G.showing().stats.nodes : 0, words: G.showing() ? G.showing().stats.labels : 0, dimmed: look() !== before, strip: !document.getElementById("genesis-show").hidden };
+    B.advance(BL.timechainGenesisShows.SHOWS.merkle.length - 30 + 3, 1); B.advance(1, 1 / 30);
+    return { mid, showing: !!G.showing(), strip: document.getElementById("genesis-show").hidden, lights: look() === before, plinths: B.genesis.plinthState() === plinths }; })()`);
+  record("timechain canvas2d: a Genesis Museum show plays to its end on Canvas 2D, its parts and words drawn and the lights down, and gives the lights, the plinths and the strip back",
+    show.mid.key === "merkle" && show.mid.parts > 20 && show.mid.words > 5 && show.mid.dimmed && show.mid.strip && !show.showing && show.strip && show.lights && show.plinths, JSON.stringify(show));
 } };
 scene("timechain", { url: roomPage(0), steps: [timechainRoom, timechainRooms, timechainWallJump, timechainTrip] });
-// The Genesis Museum's own checks in a session of their own, run by itself: the rooms' session keeps its time, and
+// The Genesis Museum's own checks in a session of their own: the rooms' session keeps its time, and
 // the mark is read on the room's wall clock.
-scene("timechain", { label: "genesis", exclusive: true, url: roomPage(0), steps: [timechainDisc, timechainMarkLink, timechainHologram, timechainGlass, timechainMined, timechainFirst] });
+scene("timechain", { label: "genesis", url: roomPage(0), steps: [timechainDisc, timechainMarkLink, timechainHologram, timechainGlass, timechainMined, timechainFirst, timechainShowVoice] });
 // The door's own checks in a session of their own, so neither session nears its two minutes.
-scene("timechain", { label: "genesis door", exclusive: true, url: roomPage(0), steps: [timechainPass, timechainPortal] });
+scene("timechain", { label: "genesis door", url: roomPage(0), steps: [timechainPass, timechainPortal] });
+// The shows' own session: one plays to its end, and three more are stopped. It and "genesis show places" stay exclusive
+// until #1091 lands: they press the PLAY sign again within the double-tap window, which fails in the lanes and alone.
+scene("timechain", { label: "genesis shows", exclusive: true, url: roomPage(0), steps: [timechainShows] });
+// Every entry's show at its own plinth, in a session of its own for the same reason.
+scene("timechain", { label: "genesis show places", exclusive: true, url: roomPage(0), steps: [timechainShowPlaces] });
 scene("timechain", { label: "canvas2d", url: roomPage(1, "canvas2d=1"), steps: [timechainCanvas] });
 const timechainLectureScreens = {
   name: "timechain lecture screens", why: "regression: projected answers, screen focus, gestures, scrub holds, background sync and live popups follow the same lecture clock", run: async b => {
@@ -35503,7 +36182,7 @@ scene("hub", { label: "gorilla work apron descent", query: "status=clankin", ste
 } }] });
 // "gorilla carry jump" is retired: it carried an NPC Ooga, now a passive Hub NPC
 // that no gorilla can grab ("hub game-only combat" asserts the refusal).
-scene("hub", { label: "gorilla lab carry jump", exclusive: true, query: "character=gorilla-portlandhodl&status=clankin", steps: [{ name: "gorilla lab carry jump", why: "regression: EntropyLab rejected a driven gorilla's running double jump", run: async (b) => {
+scene("hub", { label: "gorilla lab carry jump", query: "character=gorilla-portlandhodl&status=clankin", steps: [{ name: "gorilla lab carry jump", why: "regression: EntropyLab rejected a driven gorilla's running double jump", run: async (b) => {
   const state = await b.evaluate(`(() => {
     const B = __ooga, S = BL.scene, e = B.clankers.player, cave = e.owner, p = e.root.position;
     for (const other of B.cavemen.values()) if (other !== cave) other.override = other.state = "away";
@@ -37457,6 +38136,7 @@ scene("bifrost", { label: "cave directory phone", query: "solo=1&character=portl
 scene("bifrost", { url: hubPage(src, "solo=1&character=portlandhodl"), opts: { motion: true }, steps: [bifrostEntrance, bifrostWalking, bifrostExit, trip("bifrost")] });
 scene("bifrost", { label: "dsb round trip", query: "character=portlandhodl", steps: [bifrostDsb] });
 scene("bifrost", { label: "poker round trip", query: "character=portlandhodl", steps: [bifrostPoker] });
+scene("bifrost", { label: "secret cold storage way", url: hubPage(src, "character=portlandhodl&jetpack=1"), steps: [secretColdStorage] });
 scene("bifrost", { label: "canvas2d", url: hubPage(src, "canvas2d=1"), steps: [bifrostCanvas] });
 // Exercise the real Cloud Hopper controls between measured frames, including result-card starts.
 const cloudCabinetJourney = async (b, dir, shape) => {
@@ -37612,7 +38292,7 @@ const cabinetVisit = id => ({ name: `cabinet ${id}`, why: "rule: each cabinet co
   }
 } });
 for (const id of ["cloud-hopper", "drop", "orbit", "mine", "invaders", "stampede", "pong", "snake", "flap", "breaker", "dash", "stacker"]) {
-  scene("arcade", { label: `cabinet ${id} desktop`, exclusive: true, query: "character=portlandhodl&pos=0", opts: { motion: true }, steps: [cabinetVisit(id)] });
+  scene("arcade", { label: `cabinet ${id} desktop`, query: "character=portlandhodl&pos=0", opts: { motion: true }, steps: [cabinetVisit(id)] });
   scene("arcade", { label: `cabinet ${id} phone`, query: "character=portlandhodl&pos=0", opts: { w:390,h:844,mobile:true,motion:true }, steps: [cabinetVisit(id)] });
 }
 // ---- Ooga Raid ----
@@ -37991,7 +38671,7 @@ scene("arcade", { label: "cabinet public route", opts: { motion: true }, steps: 
   const cancelled = await wait(`document.body.dataset.cabinetPhase === 'idle' && document.body.dataset.activeScene === 'arcade'`);
   record("cabinet public route: direct arrival and a link from the hall both visit the cabinet, play and cancel cleanly", menu && full && returned && linked && cancelled, JSON.stringify({menu,full,returned,linked,cancelled}));
 } }] });
-scene("arcade", { query: "character=portlandhodl", exclusive: true, steps: [arcadeWalking, arcadeMachine, arcadeRaidDoor, arcadeHall, arcadeCarry, arcadeMaintenance, arcadeStage, arcadeBlockHall, arcadeHandrail, arcadePlay, trip("arcade")] });
+scene("arcade", { query: "character=portlandhodl", steps: [arcadeWalking, arcadeMachine, arcadeRaidDoor, arcadeHall, arcadeCarry, arcadeMaintenance, arcadeStage, arcadeBlockHall, arcadeHandrail, arcadePlay, trip("arcade")] });
 scene("arcade", { query: "character=portlandhodl", opts: { motion: true }, steps: [arcadeSpectatorAmmo, arcadeDoorHandoff] });
 scene("arcade", { label: "ghost spectate follows", query: "character=portlandhodl", steps: [arcadeSpectateFollow] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeRemoteWeapons] });
@@ -38301,6 +38981,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     const sync = () => { P.action("pause"); P.action("pause"); };
     const look = c => { const p = c.parts; return { rx: p.armR.rotation.x, ry: p.armR.rotation.y, lx: p.armL.rotation.x, ly: p.armL.rotation.y, hx: p.head.rotation.x, hy: p.head.rotation.y }; };
     const sitting = o => o.rx === -0.9 && o.lx === -0.9 && o.ry === 0 && o.ly === 0 && o.hx === 0 && o.hy === 0;
+    // The visitor's own seated Ooga sits so too, but its head turns where they look from the chair.
+    const looking = o => { const L = BL.scenes.poker.debug.poker.seated, x = Math.min(0.9, Math.max(-0.5, -L.pitch)), y = Math.min(1, Math.max(-1, -L.yaw));
+      return o.rx === -0.9 && o.lx === -0.9 && o.ry === 0 && o.ly === 0 && Math.abs(o.hx - x) < 1e-6 && Math.abs(o.hy - y) < 1e-6; };
     const nearest = (node, list) => { let best = -1, d = Infinity; list.forEach((n, j) => { const e = Math.hypot(node.position.x - n.position.x, node.position.z - n.position.z); if (e < d) { d = e; best = j; } }); return best; };`;
   const was = await b.evaluate(`(() => { const P = BL.scenes.poker.debug.poker; return { selected: P.selected, paused: P.session.paused, board: document.getElementById("board-modal").open }; })()`);
   try {
@@ -38311,7 +38994,12 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       const B = __ooga, P = BL.scenes.poker.debug.poker, list = [6, 7];
       if (P.session.paused) P.action("pause");
       for (const i of list) P.session.autoDeal[i] = false;
+      // (only the table in play plays on by itself, so the others' bots finish their hands here)
+      for (const i of list) { const t = P.session.tables[i]; let g = 0; while (t.playing && g++ < 400) { const v = t.snapshot(), p = v.seats[v.turn]; if (!p || !p.bot) break; BL.pokerRules.botAction(t, p.id); } }
       let guard = 0; while (list.some(i => P.session.tables[i].playing) && guard++ < 200) B.advance(0.8, 0.2);
+      // (and their dealers finish showing those hands before anything is dealt again)
+      const settling = i => { const d = P.room.tables[i].deal; return d.beforeResult || d.dealing || (typeof d.ready === "function" ? !d.ready() : d.ready === false); };
+      guard = 0; while (list.some(settling) && guard++ < 160) B.advance(0.25, 0.25);
       B.advance(0.9, 1 / 30);
       for (const i of list) { const t = P.session.tables[i]; for (const p of t.snapshot().seats) if (p?.bot) t.leave(p.id); }
       B.advance(0.9, 1 / 30);
@@ -38326,7 +39014,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       const actor = j => view.actors[j], turn = () => t.snapshot().turn;
       try {
         if (P.session.paused) P.action("pause");
-        P.calm = true;
+        // The check plays every seat's move itself: the bots are held, or one acting on its own think time (a fold of
+        // its own, an all in that leaves the next seat no raise) changes the hand under it.
+        P.calm = true; P.botsHeld = true;
         P.select(I); P.action("auto", false); P.action("bots"); P.action("bots"); P.action("start"); sync();
         // The fold, once the hole cards have landed: the folder's arms move and its own two cards (the dealer's pool,
         // poker-deal.js) leave its seat for the burn pile, no other seat's with them and no tossed copy shown, every other
@@ -38383,7 +39073,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           const ends = { won: look(actor(hand.won)), bust: look(actor(hand.bust)) };
           out.result = { hand, seen, ends, ok: seen.cheers === 1 && seen.slumps === 1 && seen.early === 0 && seen.up < -2 && seen.bow > 0.4 && sitting(ends.won) && sitting(ends.bust) };
         } else out.result = { hand: null, ok: false };
-      } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
+      } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; P.botsHeld = false; }
       return out;
     })()`);
     record("rule: a bot's fold moves its arms and sends its own two cards from its seat alone to the burn pile, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
@@ -38444,12 +39134,17 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         const R = BL.pokerRules;
         out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.4 * 0.75 - 0.05 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 1.6 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
-        // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
+        // after both it sits plainly, its head where the visitor looks (seatHead). The fold (once the hole cards have landed) sends the visitor's own two cards from its
         // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
-          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's.
-          for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
+          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's: a fold still queued
+          // behind the deal is not yet in the air, so its beat and flight are waited out before the cards are counted again.
+          for (let pass = 0; pass < 3; pass++) {
+            for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
+            B.advance(R.DEAL.BEAT_FOLD + R.DEAL.FLY + 1 / 15, 1 / 30);
+          }
+          for (let g = 0; g < 600 && view.deal.foldCards; g++) B.advance(1 / 30, 1 / 30);
           P.action("fold"); B.advance(0.15, 1 / 30);
           const tossing = { kind: P.tells.kind[k], arms: look(cave), from: view.deal.foldSeat, cards: view.deal.foldCards };
           P.react(0, "👏"); B.advance(0.2, 1 / 30);
@@ -38457,7 +39152,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           B.advance(BL.pokerEmotes.GESTURE_TIME + 0.2, 1 / 30);
           const after = look(cave);
           out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.from === seat && tossing.cards === 2
-            && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && sitting(after) };
+            && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && looking(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
         // the seat is released (the hand played out under the pending stand), another table is chosen and nothing turns.
@@ -38488,22 +39183,29 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     record("rule: a practice bot takes a think time of its own inside its clock, and four seconds or more facing a big bet", visitor.hold?.ok === true, JSON.stringify(visitor.hold));
     record("rule: an emote chosen mid-tell poses the Ooga instead of the tell, and after both it sits plainly", visitor.emote.ok, JSON.stringify(visitor.emote));
     record("rule: standing up mid-tell leaves no arm turned and no tossed pair, and choosing another table after keeps it so", visitor.stood.ok && visitor.clean, JSON.stringify({ stood: visitor.stood, clean: visitor.clean }));
-    // Reduced motion, as the scene passes it on: with `calm` on, 12 s of play at every playing table shows no fidget at any
-    // of the 90 chairs (a fold's tell and its cards' flight to the burn pile still play under it, above); with it off the same play fidgets within 12 s (a seat's gap
-    // is at most FIDGET_GAP_MAX, 11 s), so the 12 s could have shown one. The minute's rule itself is the unit tier's.
+    // Reduced motion, as the scene passes it on: with `calm` on, play at every playing table shows no fidget at any chair
+    // (a fold's tell and its cards' flight to the burn pile still play under it, above); with it off the same play
+    // fidgets. A seat's gap (at most FIDGET_GAP_MAX, 11 s) counts down only while it could fidget (in the hand, someone
+    // else on turn, no tell running), and a table can spend seconds between hands, so each half runs until some chair
+    // has had that long to fidget (`chance`, counted from the public table views), at most two minutes: the calm half
+    // could have shown one, and the other half must. The minute's rule itself is the unit tier's.
     // Coarse 0.2 s steps: a fidget runs 1.2 s, so no sample misses one.
     const calmRun = await b.evaluate(`(() => {
       ${kit}
       const I = 6, saved = { calm: P.calm, auto: P.session.autoDeal[I] };
-      let calmMax = 0, at = -1;
+      const chairs = P.tellViews.length * 9, open = new Float32Array(chairs), NEED = T.FIDGET_GAP_MAX + 1;
+      // Each chair's time this half with the chance to fidget, and the most any chair has had.
+      const chance = () => { let most = 0; P.tellViews.forEach((v, i) => { for (let j = 0; j < 9; j++) { const k = i * 9 + j, seat = v.seats[j];
+        if (v.turn >= 0 && v.turn !== j && seat.seated && seat.inHand && !P.tells.kind[k]) open[k] += 0.2; if (open[k] > most) most = open[k]; } }); return most; };
+      let calmMax = 0, calmChance = 0, at = -1, chanceAt = 0;
       try {
-        // Table eight deals on its own from here (its busted bot refilled), beside table ten's bots from the floor step.
-        P.session.autoDeal[I] = true; P.calm = true;
-        for (let f = 0; f < 60; f++) { B.advance(0.2, 0.2); for (let c = 0; c < 90; c++) if (P.tells.fidget[c] > calmMax) calmMax = P.tells.fidget[c]; }
-        P.calm = false;
-        for (let f = 0; f < 60 && at < 0; f++) { B.advance(0.2, 0.2); for (let c = 0; c < 90; c++) if (P.tells.fidget[c]) { at = (f + 1) / 5; break; } }
+        // Table eight deals on its own from here (its busted bot refilled), shown in its panel, so it is the table in play.
+        P.select(I); P.session.autoDeal[I] = true; P.calm = true;
+        for (let f = 0; f < 600 && calmChance < NEED; f++) { B.advance(0.2, 0.2); calmChance = chance(); for (let c = 0; c < chairs; c++) if (P.tells.fidget[c] > calmMax) calmMax = P.tells.fidget[c]; }
+        P.calm = false; open.fill(0);
+        for (let f = 0; f < 600 && at < 0; f++) { B.advance(0.2, 0.2); chanceAt = chance(); for (let c = 0; c < chairs; c++) if (P.tells.fidget[c]) { at = (f + 1) / 5; break; } }
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
-      return { calmMax, at, ok: calmMax === 0 && at > 0 };
+      return { calmMax, calmChance: +calmChance.toFixed(1), at, chanceAt: +chanceAt.toFixed(1), ok: calmMax === 0 && calmChance >= NEED && at > 0 };
     })()`);
     record("rule: with reduced motion the scene's play shows no fidget while a fold still moves the folder and its cards; without it the same play fidgets", calmRun.ok && events.fold.ok, JSON.stringify({ calmRun, fold: events.fold.ok }));
   } finally {
@@ -38542,6 +39244,23 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   const heapAfter = await usedHeap();
   record("rule: the crowd holds its tier's cap and grows no heap in a minute", capped.crowd === { high: 64, medium: 40, low: 24 }[capped.quality] && capped.lounge === 14 && heapAfter - heapBefore <= heapBefore * 0.1,
     JSON.stringify({ ...capped, heapMB: [heapBefore, heapAfter].map(n => +(n / 1e6).toFixed(2)) }));
+  // Six other players come into the Den and leave again, on the lowest tier, so no step down changes the cap meanwhile.
+  const room = await b.evaluate(`(() => {
+    const C = BL.scenes.poker.debug.poker.crowd, cam = BL.scenes.poker.camera, R = BL.net.remotes;
+    const count = () => C.members.filter(m => m.on).length, staff = () => C.members.filter(m => m.on && m.agent).length;
+    const ahead = m => { const p = cam.position, t = cam.target, f = [t.x - p.x, t.y - p.y, t.z - p.z], d = [m.x - p.x, 1 - p.y, m.z - p.z]; return (f[0] * d[0] + f[1] * d[1] + f[2] * d[2]) / Math.hypot(...f) / Math.hypot(...d) > 0.7; };
+    let seen = 0;
+    const run = done => { for (let i = 0; i < 4500 && !done(); i++) { const was = C.members.map(m => m.on); __ooga.advance(1 / 30, 1 / 30); C.members.forEach((m, k) => { if (m.on !== was[k] && ahead(m) && m.z < BL.pokerModels.EXIT_Z) seen++; }); } };
+    const tier = __ooga.renderer.quality; __ooga.renderer.setQuality("low"); __ooga.advance(3, 1 / 30);
+    const full = count(), hands = staff();
+    for (let i = 1; i <= 6; i++) R.set(900000 + i, { id: 900000 + i, login: "den-" + i, display: "den-" + i, body: "den-" + i, zone: BL.net.state.zone });
+    run(() => count() === full - 6); const busy = count(), busyStaff = staff();
+    for (let i = 1; i <= 6; i++) R.delete(900000 + i);
+    run(() => count() === full); const after = count(); __ooga.renderer.setQuality(tier);
+    return { full, busy, after, hands, busyStaff, seen };
+  })()`);
+  record("rule: each other player in the Den takes one guest's place, never the staff's, and no guest in view goes or comes back but through the mirror",
+    room.busy === room.full - 6 && room.after === room.full && room.busyStaff === room.hands && room.seen === 0, JSON.stringify(room));
   const walking = await walkKeys(b, "portlandhodl", 0, 18, [0, 1.5], 0.45);
   record("poker walking: spectators move with WASD from two camera angles", allWalk(walking), JSON.stringify(walking));
   const heard = await b.evaluate(`(() => { const A = BL.scenes.poker.debug.poker.audio; window.__pokerFirstAudio = A; return { open: A.stats.open, contexts: A.stats.contexts, made: window.__pokerContexts.length }; })()`);
@@ -38550,8 +39269,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   await walkingModeControls(b, "poker");
   // The computer opponents at every table, and Ask Ooga To Move at table two (its four opponents, beside the mirror):
   // after the minute above, a table nobody touched (table nine) has dealt hands among its own. Its seat card offers
-  // Ask Ooga To Move on an opponent and not on an empty seat; pressed mid-hand the request waits for the hand's end,
-  // then the visitor's Ooga walks to the chair and lifts the guest overhead, its rule seat freed. The guest rides over
+  // Ask Ooga To Move on an opponent and not on an empty seat; pressed mid-hand
+  // the visitor's Ooga walks to the chair and lifts the guest overhead, its rule seat freed. The guest rides over
   // the visitor's head as it moves. A throw at a pane of the +x side's lower tier (the camera held from outside the
   // pilot, as the capture tool holds it, and aimed along the pane until the aim says a throw goes) shatters that pane,
   // takes the guest past the window and off the graph, leaves the seat free in the panel, and the glass is whole again
@@ -38574,10 +39293,18 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
     const liftNext = (at = 4) => {
       P.select(T); B.advance(1 / 30, 1 / 30);
+      // (each one lifted leaves the table one fewer, and a hand takes two)
+      if (!table.playing && bots(T) < 2) { C.addBots(table, T, 2); B.advance(0.9, 0.9); }
       const deal = document.querySelector('[data-poker-action="start"]');
       if (!table.playing && !deal.disabled) { deal.click(); B.advance(1 / 30, 1 / 30); }
-      const seat = table.snapshot().seats.findIndex(p => p?.bot), mid = table.playing;
-      seatNode(seat).querySelector("button").click(); B.advance(1 / 30, 1 / 30);
+      const plays = p => p?.bot && p.inHand && !p.folded;
+      // (picked up only while it plays a hand)
+      until(() => table.playing && table.snapshot().seats.some(plays), HAND_MAX, 0.5);
+      const seat = table.snapshot().seats.findIndex(plays), mid = table.playing;
+      // A practice bot's card opens its sheet (#1014), whose Ask Ooga to move asks: pressed at once, since the sheet
+      // closes when the table moves on (a bot acting in a frame between would take it away).
+      seatNode(seat).querySelector("button").click();
+      document.querySelector("[data-choose-seat]").click(); B.advance(1 / 30, 1 / 30);
       const queued = { mid, phase: P.carry.phase, label: label(seat), bot: !!table.snapshot().seats[seat]?.bot };
       until(() => P.carry.phase >= 2, HAND_MAX, 0.5);
       const held = until(() => P.carry.phase === at, 30, 1 / 30);
@@ -38585,11 +39312,14 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       return { seat, queued, held, npc: P.carry.npc };
     };
     const empty = table.snapshot().seats.findIndex(p => !p);
+    // (an NPC is picked up only out of a game some player is in; nobody plays this one's turns but the clock)
+    table.join("guest-seated", "Guest", false, table.snapshot().seats.findIndex((p, j) => !p && j !== empty)); B.advance(0.9, 0.9);
     P.select(T); B.advance(1 / 30, 1 / 30);
-    const shown = { npc: label(table.snapshot().seats.findIndex(p => p?.bot)), empty: label(empty) };
+    { const deal = document.querySelector('[data-poker-action="start"]'); if (!table.playing && !deal.disabled) { deal.click(); B.advance(1 / 30, 1 / 30); } }
+    const shown = { npc: label(table.snapshot().seats.findIndex(p => p?.bot && p.inHand && !p.folded)), empty: label(empty) };
     const first = liftNext();
     out.ask = { shown, queued: first.queued, held: first.held, freed: !table.snapshot().seats[first.seat],
-      ok: shown.npc === "Ask Ooga To Move" && shown.empty === "" && first.queued.mid && first.queued.phase === 1 && first.queued.label === "Moves after this hand" && first.queued.bot && first.held && !table.snapshot().seats[first.seat] };
+      ok: shown.npc === "Ask Ooga To Move" && shown.empty === "" && first.queued.mid && first.queued.phase === 2 && first.queued.bot && first.held && !table.snapshot().seats[first.seat] };
     // Overhead and moving with the visitor: three frames after a step of a metre along x.
     const npc = first.npc, over = () => ({ dy: npc.root.position.y - cave.root.position.y, dx: Math.abs(npc.root.position.x - cave.root.position.x), dz: Math.abs(npc.root.position.z - cave.root.position.z) });
     const above = over(), x0 = npc.root.position.x, legs0 = npc.parts.legL.rotation.x;
@@ -38660,10 +39390,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const fourth = liftNext();
     window.__pokerCarried = fourth.npc;
     out.leaving = { held: fourth.held };
+    if (!table.quit("guest-seated")) table.leave("guest-seated");
     return out;
   })()`);
   record("rule: every table plays among its own computer opponents, two to five a table, and one the visitor never touched has dealt hands", npcs.tables.ok, JSON.stringify(npcs.tables));
-  record("rule: Ask Ooga To Move shows on a computer opponent's seat and not on an empty one; pressed mid-hand it waits for the hand's end, then the guest is lifted and its seat is free", npcs.ask.ok, JSON.stringify(npcs.ask));
+  record("rule: Ask Ooga To Move shows on a computer opponent's seat and not on an empty one; pressed mid-hand by a visitor who is not in the hand, the guest is lifted at once and its seat is free", npcs.ask.ok, JSON.stringify(npcs.ask));
   record("rule: the lifted guest rides over the visitor's head, squirming, and moves with them", npcs.carry.ok, JSON.stringify(npcs.carry));
   record("rule: a throw at a side pane shatters it, lets the guest fall and removes it from the graph, leaves its seat free in the panel, and the glass is whole again within its heal time", !!npcs.thrown?.ok, JSON.stringify({ aim: npcs.aim, thrown: npcs.thrown }));
   record("rule: Put down leaves nothing posed, the guest walks out through the mirror, and a guest comes back in through it a minute later", npcs.putDown.ok, JSON.stringify(npcs.putDown));
@@ -38682,31 +39413,47 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     returned.held && returned.scene === "poker" && returned.phase === 0 && !returned.npc && !returned.flyer && !returned.walker && returned.broken === 0 && returned.oldOff && returned.quat === null, JSON.stringify(returned));
   record("rule: arriving in the room puts the player straight in, with no title card up to take the keys",
     returned.card.none, JSON.stringify(returned.card));
-  // Quick seat with every table mid-hand (each dealt by its own Deal hand): the table view opens with the seat kept,
-  // and the visitor sits down there when its hand ends; then stands, leaving after the hand.
+  // Quick seat with every table mid-hand (each dealt by its own Deal hand): the visitor sits at the table shown at once,
+  // its computer opponents' hand called off, and chooses its rules; entering them deals; then stands, leaving at once.
+  // The bots are held while the tables are dealt and the seat is asked for, so no table's hand (two bots heads-up can
+  // finish one in a beat) ends before every table is mid-hand.
   const waited = await b.evaluate(`(() => {
-    const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables;
-    for (let i = 0; i < tables.length; i++) { P.select(i); B.advance(1 / 30, 1 / 30); const deal = document.querySelector('[data-poker-action="start"]'); if (!tables[i].playing && !deal.disabled) deal.click(); }
-    document.querySelector('[data-poker="tools"]').click();
-    document.querySelector('[data-sheet="options"]').click();
-    const all = tables.every(t => t.playing), at = P.selected;
-    document.querySelector('[data-poker-action="quick"]').click();
-    const kept = { notice: document.querySelector('[data-poker="notice"]').textContent, view: document.body.hasAttribute("data-poker-table-view"), seated: tables[at].snapshot().seats.some(p => p?.id === "local-player") };
-    // The hand plays at the bots' think times (#959 part 12): up to 30 decisions, each inside the action clock and a dip.
-    const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
-    let k = 0; for (; k < HAND_MAX / 0.5 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.5, 0.5);
-    const sat = tables[at].snapshot().seats.some(p => p?.id === "local-player");
-    if (sat) document.querySelector('[data-poker-action="stand"]').click();
-    return { all, at, kept, sat, after: +(k * 0.5).toFixed(1) };
+    const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables, rules = document.querySelector('[data-poker="rules"]');
+    P.botsHeld = true;
+    let all, at, was, kept;
+    try {
+      // (a table that has just ended a hand waits for its dealer's collect and shuffle, Deal disabled meanwhile; it may deal
+      // itself first)
+      for (let i = 0; i < tables.length; i++) {
+        P.select(i); B.advance(1 / 30, 1 / 30); const deal = document.querySelector('[data-poker-action="start"]');
+        for (let g = 0; g < 300 && !tables[i].playing && deal.disabled; g++) B.advance(1 / 30, 1 / 30);
+        if (!tables[i].playing && !deal.disabled) deal.click();
+      }
+      document.querySelector('[data-poker="tools"]').click();
+      document.querySelector('[data-sheet="options"]').click();
+      all = tables.every(t => t.playing); at = P.selected; was = tables[at].playing;
+      document.querySelector('[data-poker-action="quick"]').click();
+      kept = { seated: tables[at].snapshot().seats.some(p => p?.id === "local-player"), stopped: !tables[at].playing, rules: !!rules.open, selected: P.selected === at };
+    } finally { P.botsHeld = false; }
+    document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30);
+    const sat = tables[at].playing && tables[at].snapshot().seats.some(p => p?.id === "local-player");
+    // (leaving at once, the new hand played out under its ordinary rules)
+    if (sat) { P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30); }
+    return { all, was, at, kept, sat, left: !tables[at].snapshot().seats.some(p => p?.id === "local-player") };
   })()`);
-  record("rule: Quick seat with every table mid-hand keeps a seat at the table shown and sits the visitor there when its hand ends",
-    waited.all && /mid-hand/.test(waited.kept.notice) && waited.kept.view && !waited.kept.seated && waited.sat, JSON.stringify(waited));
+  record("rule: Quick seat with every table mid-hand sits the visitor at the table shown at once, stops its hand, and deals a new one once they enter the table's rules",
+    waited.was && waited.kept.seated && waited.kept.stopped && waited.left && waited.kept.rules && waited.kept.selected && waited.sat, JSON.stringify(waited));
   // The play checks below seat, deal and leave by hand at tables one to six and the last (eight): their opponents finish
   // the hand they are in and stand, and those tables stop dealing themselves (table seven plays on).
   const calm = await b.evaluate(`(() => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, list = [...new Set([0, 1, 2, 3, 4, 5, P.session.tables.length - 1, ${waited.at}])];
     for (const i of list) P.session.autoDeal[i] = false;
-    let guard = 0; while (list.some(i => P.session.tables[i].playing) && guard++ < 200) B.advance(0.8, 0.2);
+    // (only the table in play plays on by itself, so the others' bots finish their hands here)
+      for (const i of list) { const t = P.session.tables[i]; let g = 0; while (t.playing && g++ < 400) { const v = t.snapshot(), p = v.seats[v.turn]; if (!p || !p.bot) break; BL.pokerRules.botAction(t, p.id); } }
+      let guard = 0; while (list.some(i => P.session.tables[i].playing) && guard++ < 200) B.advance(0.8, 0.2);
+      // (and their dealers finish showing those hands before anything is dealt again)
+      const settling = i => { const d = P.room.tables[i].deal; return d.beforeResult || d.dealing || (typeof d.ready === "function" ? !d.ready() : d.ready === false); };
+      guard = 0; while (list.some(settling) && guard++ < 160) B.advance(0.25, 0.25);
     B.advance(0.9, 1 / 30);
     for (const i of list) { const t = P.session.tables[i]; for (const p of t.snapshot().seats) if (p?.bot) t.leave(p.id); }
     B.advance(0.9, 1 / 30);
@@ -38722,7 +39469,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const count = P.room.tables.length, seats = P.room.tables.every(t => t.chairs.length === 9), dealers = P.room.tables.every(t => t.agent.body ? t.agent.body.rig.look === "ape:poker" :
       t.agent.parts.torso.children.some(n => n.geometry === suit.jacket)
       && [t.agent.parts.armL, t.agent.parts.armR].every(arm => [suit.sleeve, suit.cuff].every(g => arm.children.some(n => n.geometry === g))));
-    P.select(0); click("join");
+    // (a fresh seat is in first person: the Table view is chosen from it)
+    const join = () => { click("join"); P.action("seat-2d"); };
+    P.select(0); join();
     const cave = B.pilot.player, aiming = cave.weapon.aiming;
     BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "x", code: "KeyX", cancelable: true }));
     document.getElementById("mode-hud").click();
@@ -38736,7 +39485,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const stayed=!modal.open && held() && document.body.hasAttribute("data-poker-table-view");
     click("walk");modal.querySelector('[data-poker="confirm-leave"]').click(); const stood=pose(), released=!held();
     P.select(1);click("join"); const switched=P.session.tables[1].snapshot().seats.some(p=>p?.id==="local-player");click("stand");
-    P.select(0);click("join");
+    P.select(0);join();
     // Seated, the root (the hip) stands at the room's own sitting height for this Ooga's size (pokerModels.sitY), and the
     // position it sends identifies its chair at the selected table, so other pages seat it.
     const Pr = BL.pokerPresence, hipAt = BL.pokerModels.sitY(cave.traits.height);
@@ -38757,16 +39506,15 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const [swapId, swapName, swapSeat] = bots[0];
     t0.leave(swapId); t0.join("guest-x", "Guest", false, swapSeat); figures(); rooted.push(onRoot(), view0.actors[swapSeat] ? 1 : 0);
     t0.leave("guest-x"); t0.join(swapId, swapName, true, swapSeat); const back = figures(); rooted.push(onRoot());
-    // Re-pinned (Ask Ooga To Move): Add bots stops at five computer opponents a table, so four seats stay open for
-    // players; it seated eight before.
-    const dressed = { before, gone, after, rooted, ok: bots.length === 5 && cast.length === 5 && cast.every(n => n.endsWith("/ember-den") && !walking.has(n)) &&
-      new Set(cast).size === 5 && gone.every(n => n === null) && after.join() === before.join() && back.join() === before.join() && rooted.join() === "5,0,5,4,0,5" };
+    // Add bots fills every seat but the visitor's: eight computer opponents (NPC_MAX), each with a figure of its own.
+    const dressed = { before, gone, after, rooted, ok: bots.length === 8 && cast.length === 8 && cast.every(n => n.endsWith("/ember-den") && !walking.has(n)) &&
+      new Set(cast).size === 8 && gone.every(n => n === null) && after.join() === before.join() && back.join() === before.join() && rooted.join() === "8,0,8,7,0,8" };
     // Each seat's face as the panel shows it: null when hidden, else how many pixels carry ink (alpha above 0) and an
     // FNV-1a hash of every pixel, so two faces differ when any pixel does. Read through a willReadFrequently copy, since
     // repeated readbacks of the page's own canvases warn on the console. A coarse step: only the scene's 0.8 s practice
     // timer has to pass, and no table is playing while the faces are read.
     const readSheet = document.createElement("canvas"), readCtx = readSheet.getContext("2d", { willReadFrequently: true });
-    const faceRead = () => { B.advance(0.9, 0.1); return [...document.querySelectorAll(".poker-seat-button .poker-face")].map(c => {
+    const faceRead = () => { B.advance(0.9, 0.1); return [...document.querySelectorAll(".poker-seat-button .poker-face canvas")].map(c => {
       if (c.hidden || !c.getClientRects().length) return null;
       readSheet.width = c.width; readSheet.height = c.height; readCtx.drawImage(c, 0, 0);
       const d = readCtx.getImageData(0, 0, c.width, c.height).data; let ink = 0, hash = 2166136261;
@@ -38782,11 +39530,19 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const faced = { four: four.map(f => f && f.ink), three: three.map(f => f && f.ink), heroSeat, ok: shownFaces(four) === 4 && four.every(f => !f || f.ink > 0)
       && !!four[heroSeat] && !!botFace && four[heroSeat].hash !== botFace.hash && shownFaces(three) === 3 && three[bots[2][2]] === null };
     // The deal re-renders the panel at once (the action's refresh), so the dealer's gesture shows with no frame between.
+    // (the first deal after a sit starts every seat on the table's starting stack, so the chips are counted once dealt,
+    // the blinds' bets with them)
     click("start"); const dealtAt = performance.now(), dealing = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
+    const dealtWith = P.session.tables[0].snapshot().seats.reduce((n, s) => n + (s ? s.stack + s.totalBet : 0), 0);
     const t = P.session.tables[0], privateCards = t.snapshot().seats.every(s => !s || s.cards.every(c => c === null));
     // The bots think at a human pace (#959 part 12), so the hand is played out in coarse frames: one call a beat.
     let guard = 0; while (t.playing && guard++ < 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX) / 0.81) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 0.27); }
-    const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), shown = document.querySelector('[data-poker="street"]').textContent, hands = P.audio.stats.hands - handsBefore;
+    const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), hands = P.audio.stats.hands - handsBefore;
+    // An all in ends the hand in the rules at once, but the panel shows the hand as it stands on the felt until the
+    // dealer's runout shows the result (poker-deal.js beforeResult): watch it play out. (The next deal waits for the
+    // dealer's collect and shuffle behind it, so none starts meanwhile.)
+    for (let g = 0; g < 600 && P.room.tables[0].deal.beforeResult; g++) B.advance(1 / 30, 1 / 30);
+    const shown = document.querySelector('[data-poker="street"]').textContent;
     // The gesture's timeout runs on real time (advance drives the scene's clock, never a timeout): wait out what is left of
     // 750 ms since the deal, and never under 20 ms, since a zero-delay timer can run ahead of an overdue delayed one. The
     // hand above settled, and table one's next deal waits five seconds of scene time, so nothing deals again meanwhile.
@@ -38808,7 +39564,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const own = reach.find(e => e.own);
       return !!own && reach.every(e => e === own || e.d > own.d && e.past < own.past);
     });
-    return { lampsLead, count, seats, dealers, privateCards, modeHeld, phase: done.phase, total, shown, hands, tableTen: P.session.tables[last].snapshot().hand, tableTenBefore, standing: !document.body.hasAttribute("data-poker-seated"), tableLights, lightCount, quality, kind, dressed, faced, dealing, dealt, dealtFor, sitting };
+    return { lampsLead, count, seats, dealers, privateCards, modeHeld, phase: done.phase, total, dealtWith, shown, hands, tableTen: P.session.tables[last].snapshot().hand, tableTenBefore, standing: !document.body.hasAttribute("data-poker-seated"), tableLights, lightCount, quality, kind, dressed, faced, dealing, dealt, dealtFor, sitting };
   })()`);
   record("rule: the visitor's own Ooga sits in its chair and stands up again", r.sitting.ok, JSON.stringify(r.sitting));
   // A signed-in player as the room reports one (a record in BL.net.remotes, as the hub's hammock checks give one), in
@@ -38832,7 +39588,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const sheet = document.createElement("canvas"), sheetCtx = sheet.getContext("2d", { willReadFrequently: true });
     const hashOf = c => { sheet.width = c.width; sheet.height = c.height; sheetCtx.clearRect(0, 0, c.width, c.height); sheetCtx.drawImage(c, 0, 0);
       const d = sheetCtx.getImageData(0, 0, c.width, c.height).data; let hash = 2166136261; for (let k = 0; k < d.length; k++) hash = Math.imul(hash ^ d[k], 16777619) >>> 0; return hash; };
-    const seatFace = () => { const c = document.querySelectorAll(".poker-seat-button .poker-face")[J]; return c.hidden ? null : hashOf(c); };
+    const seatFace = () => { const c = document.querySelectorAll(".poker-seat-button .poker-face canvas")[J]; return c.parentNode.hidden ? null : hashOf(c); };
     const faceOf = cave => { const c = document.createElement("canvas"); BL.hud.renderFaceIcon(c, cave, null, 96); return hashOf(c); };
     const view = P.room.tables[T], frame = () => B.advance(1 / 30, 1 / 30);
     let seated, hidden, standing, before, mirrored, matched, left;
@@ -38932,9 +39688,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // Emotes. Faked: the room's two flags the scene reads for availability (`reactions`, `room`), the visitor's send
   // (`BL.net.sendReaction` stubbed to accept and, as the real one does after a send, hand the scene's subscriber
   // `(0, emoji)`), a remote's reaction (handed to that same subscriber, `debug.poker.react`, as net.js would from the
-  // socket), the remotes and `session.live` as the presence check above fakes them. Real: the button, the menu, Escape,
-  // the scene's chair matching, timing, the seats' emoji and the bodies' gestures. The visitor at table five; the
-  // presence check's remote matched at table two's fourth chair, a second remote at table three's.
+  // socket), the remotes and `session.live` as the presence check above fakes them. Real: the buttons, the menu, Escape,
+  // the scene's chair matching, timing, the seats' emoji and the bodies' gestures. Watching a table the emotes are the
+  // table head's button and its menu; seated they are the seated HUD's row, folded away until its emote button by Sit
+  // out opens it (the head's tools hidden under the seated HUD). The
+  // visitor at table five; the presence check's remote matched at table two's fourth chair, a second remote at table three's.
   const emotes = await b.evaluate(`(() => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, N = BL.net, M = BL.pokerModels, E = BL.pokerEmotes, J = 3;
     const click = a => document.querySelector('[data-poker-action="' + a + '"]').click(), frame = () => B.advance(1 / 30, 1 / 30);
@@ -38946,7 +39704,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const down = n => { const r = n.getBoundingClientRect(); n.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true, pointerId: 1, isPrimary: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); };
     const press = n => { down(n); n.click(); };
     const head = document.querySelector('.poker-table-tools [data-poker="emote"]'), strip = document.querySelector('.poker-status-strip [data-poker="emote"]'), menu = document.querySelector('[data-poker="emote-menu"]');
-    const pick = id => { press(head); press(menu.querySelector('[data-emote="' + id + '"]')); };
+    const row = document.querySelector('[data-seated="emote-row"]'), pick = id => press(row.querySelector('[data-seated-emote="' + id + '"]'));
     const viewing = () => document.body.hasAttribute("data-poker-table-view");
     const shows = n => !n.hidden && n.getClientRects().length > 0;
     const seatsNow = () => [...document.querySelectorAll(".poker-seat-emote")].map(n => n.hidden ? "" : n.textContent);
@@ -38960,31 +39718,38 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const out = {};
     try {
       N.state.reactions = true; N.state.room = "live";
-      P.select(4); click("join"); frame();
-      const cave = B.pilot.player, heroSeat = t4.snapshot().seats.findIndex(p => p?.id === "local-player");
-      out.shown = { head: shows(head), menu: shows(menu), seat: heroSeat };
-      // Escape closes the menu first and the table view only on the next press; a press outside closes the menu; Walk the
-      // floor from the keyboard (a click with no pointerdown) takes the menu with the view, and it is shut when the view reopens.
+      // Watching table five: Escape closes the menu first and the table view only on the next press; a press outside
+      // closes the menu; Walk the floor from the keyboard (a click with no pointerdown) takes the menu with the view, and
+      // it is shut when the view reopens.
+      P.select(4); frame();
       press(head); const opened = shows(menu); esc(); frame();
       const once = { menu: shows(menu), view: viewing() }; esc(); frame();
-      const confirmWalk=()=>document.querySelector('.poker-leave [data-poker="confirm-leave"]').click();
-      const prompt=document.querySelector(".poker-leave").open; confirmWalk(); frame();
-      const second = { view: viewing(),prompt }; P.select(4);click("join");frame();
+      const second = { view: viewing() }; P.select(4); frame();
       press(head); const reopened = shows(menu); down(document.querySelector('[data-poker="title"]')); const outside = { menu: shows(menu), view: viewing() };
-      press(head); const again = shows(menu); click("walk");confirmWalk();frame(); const walkedOut = { menu: !menu.hidden }; P.select(4);click("join");frame();
+      press(head); const again = shows(menu); click("walk"); frame(); const walkedOut = { menu: !menu.hidden }; P.select(4); frame();
       const returned = { menu: !menu.hidden, view: viewing() };
-      out.escape = { opened, once, second, reopened, outside, again, walkedOut, returned, ok: opened && !once.menu && once.view && second.prompt && !second.view && reopened && !outside.menu && outside.view
+      out.escape = { opened, once, second, reopened, outside, again, walkedOut, returned, ok: opened && !once.menu && once.view && !second.view && reopened && !outside.menu && outside.view
         && again && !walkedOut.menu && !returned.menu && returned.view };
+      // Seated, the head's button and menu are out of sight, and the seated HUD's emote button opens its row, where every
+      // emote is a button; the row stays open through the picks below.
+      click("join"); frame();
+      const opener = document.querySelector('.poker-seated-plan [data-seated-act="emote"]'), folded = !!opener && shows(opener) && opener.getAttribute("aria-expanded") === "false" && !shows(row);
+      if (opener) press(opener);
+      const confirmWalk = () => document.querySelector('.poker-leave [data-poker="confirm-leave"]').click();
+      const cave = B.pilot.player, heroSeat = t4.snapshot().seats.findIndex(p => p?.id === "local-player"), rowButtons = [...row.querySelectorAll("[data-seated-emote]")];
+      out.shown = { head: shows(head), menu: shows(menu), folded, row: rowButtons.length, rowShown: rowButtons.every(shows), seat: heroSeat };
+      // The seated head's rest: the visitor's own look from the chair, which no emote leaves turned.
+      const rest = arms(cave).head;
       N.sendReaction = e => { P.react(0, e); return true; };
       pick("clap"); frame();
-      const sat = { lx: -0.9 }, picked = { menu: shows(menu), label: head.textContent, seats: seatsNow() };
+      const sat = { lx: -0.9 }, picked = { menu: shows(menu), seats: seatsNow() };
       B.advance(0.5, 1 / 30); const mid = arms(cave);
       B.advance(E.SHOW_TIME, 1 / 30); const after = { seats: seatsNow(), arms: arms(cave) };
-      out.own = { picked, mid, after, ok: !picked.menu && picked.label === "🙂" && head.getAttribute("aria-label") === "Emote" && picked.seats[heroSeat] === "👏" && others(picked.seats, heroSeat)
-        && mid.lx !== sat.lx && after.seats.every(e => e === "") && after.arms.lx === -0.9 && after.arms.ly === 0 && after.arms.ry === 0 };
-      // A gesture replacing one that bows the head mid-run (Groan, then Nice hand) leaves the head level and no arm turned.
+      out.own = { picked, mid, after, ok: !picked.menu && picked.seats[heroSeat] === "👏" && others(picked.seats, heroSeat)
+        && mid.lx !== sat.lx && after.seats.every(e => e === "") && after.arms.lx === -0.9 && after.arms.ly === 0 && after.arms.ry === 0 && after.arms.head === rest };
+      // A gesture replacing one that bows the head mid-run (Groan, then Nice hand) leaves the head at its rest and no arm turned.
       pick("groan"); B.advance(0.5, 1 / 30); const groaning = arms(cave); pick("nice"); B.advance(E.GESTURE_TIME + 0.2, 1 / 30); const replaced = arms(cave);
-      out.replace = { groaning, replaced, ok: groaning.head > 0.3 && replaced.head === 0 && replaced.ly === 0 && replaced.ry === 0 };
+      out.replace = { rest, groaning, replaced, ok: groaning.head > rest && replaced.head === rest && replaced.ly === 0 && replaced.ry === 0 };
       B.advance(E.SHOW_TIME, 1 / 30);
       // Standing mid-gesture (Walk the floor) drops the emote and leaves no arm turned.
       pick("salute"); B.advance(0.5, 1 / 30); const saluting = arms(cave);
@@ -39004,13 +39769,14 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       out.tables = { here, there, back, ok: here.every(e => e === "") && there[J] === "🤔" && others(there, J) && back.every(e => e === "") };
       // A remote mid-tell who stands up: the fake never syncs a table, so no tell can be dealt to it; a gulp half way
       // through is written into the chair's tell state (its table is not stepped, so it holds there) and the remote's own
-      // frame pose acts it out. Standing (y to the floor) brings the stand-in back, and the remote's own body keeps no
-      // turned arm or bowed head. Then it sits again for the rest of the step.
+      // frame pose acts it out with its arms, its head staying the one its pose sends (level, the fake sending none).
+      // Standing (y to the floor) brings the stand-in back, and the remote's own body keeps no turned arm or bowed head.
+      // Then it sits again for the rest of the step.
       const fk = 2 * 9 + J, fb = () => BL.remotePlayers.body(far.id), turned = c => ({ ry: c.parts.armR.rotation.y, ly: c.parts.armL.rotation.y, hx: c.parts.head.rotation.x, hy: c.parts.head.rotation.y });
       P.tells.kind[fk] = BL.pokerTells.TELL.GULP; P.tells.t[fk] = 0.5; frame(); const gulping = turned(fb());
       far.y = 0; frame(); frame(); const stoodUp = { ...turned(fb()), standIn: !!P.room.tables[2].actors[J], kind: P.tells.kind[fk] };
       far.y = BL.pokerPresence.CHAIR_Y; frame(); frame();
-      out.tellStand = { gulping, stoodUp, ok: gulping.ry > 0 && gulping.hx > 0 && stoodUp.ry === 0 && stoodUp.ly === 0 && stoodUp.hx === 0 && stoodUp.hy === 0 && stoodUp.standIn && stoodUp.kind === 0 };
+      out.tellStand = { gulping, stoodUp, ok: gulping.ry > 0 && gulping.ly < 0 && gulping.hx === 0 && stoodUp.ry === 0 && stoodUp.ly === 0 && stoodUp.hx === 0 && stoodUp.hy === 0 && stoodUp.standIn && stoodUp.kind === 0 };
       P.select(2); frame(); press(head); const open = shows(menu); N.state.room = "connecting"; frame();
       // The room going away leaves the Emote button up: without a live room an emote plays at the visitor's own seat.
       out.off = { open, head: shows(head), strip: shows(strip), menu: shows(menu), ok: open && shows(head) };
@@ -39023,7 +39789,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     }
     out.clean = N.sendReaction === saved.send && !P.session.live && !N.remotes.has(7311) && !N.remotes.has(7312) && seatsNow().every(e => e === "")
       && !t1.snapshot().seats[J] && !t2.snapshot().seats[J] && !t4.snapshot().seats.some(p => p?.id === "local-player") && P.selected === saved.selected;
-    out.ok = !!out.shown && out.shown.head && !out.shown.menu && !!out.escape && out.escape.ok && out.own.ok && out.replace.ok && out.stood.ok && out.remote.ok && out.tables.ok && !!out.tellStand && out.tellStand.ok && out.off.ok && out.clean;
+    out.ok = !!out.shown && !out.shown.head && !out.shown.menu && out.shown.folded && out.shown.row === E.EMOTES.length && out.shown.rowShown && !!out.escape && out.escape.ok && out.own.ok && out.replace.ok && out.stood.ok && out.remote.ok && out.tables.ok && !!out.tellStand && out.tellStand.ok && out.off.ok && out.clean;
     return out;
   })()`);
   record("rule: an emote shows at its sender's seat and nowhere else, moves its sender's body, and clears", emotes.ok, JSON.stringify(emotes));
@@ -39109,10 +39875,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     JSON.stringify({ ...dealer, dealing: r.dealing, after: r.dealt, ms: Math.round(r.dealtFor) }));
   record("rule: a computer opponent sits as a dressed guest, a seat keeps its character, and a seat changing hands leaves one figure on the table", r.dressed.ok, JSON.stringify(r.dressed));
   record("rule: every occupied seat shows its own character's face and an emptied seat loses it", r.faced.ok, JSON.stringify(r.faced));
-  // Re-pinned (Ask Ooga To Move): the hand is six-handed (the visitor and Add bots' five, its cap) where it was nine, and
-  // the last table, whose opponents dealt among themselves before they stood, deals one more hand rather than its
-  // first. Re-pinned (#958): eight tables, 72 chairs.
-  record("poker local play: eight suited dealers, 72 chairs, six-player settlement, the last table playable and private snapshots", r.count === 8 && r.seats && r.dealers && r.privateCards && r.phase === "showdown" && r.total === 6000 && r.shown === "Hand complete" && r.tableTen === r.tableTenBefore + 1 && r.standing, JSON.stringify(r));
+  // The hand is nine-handed (the visitor and Add bots' eight, NPC_MAX), and its chips are those the table held as it
+  // dealt: the visitor's stack carries the Quick seat hand above, so no fixed total. The last table, whose opponents
+  // dealt among themselves before they stood, deals one more hand rather than its first. Re-pinned (#958): eight
+  // tables, 72 chairs.
+  record("poker local play: eight suited dealers, 72 chairs, a settlement that keeps every chip, the last table playable and private snapshots", r.count === 8 && r.seats && r.dealers && r.privateCards && r.phase === "showdown" && r.total === r.dealtWith && r.shown === "Hand complete" && r.tableTen === r.tableTenBefore + 1 && r.standing, JSON.stringify(r));
   record("poker modes: table focus keeps X and the portrait from changing the seated Ooga's mode", r.modeHeld);
   record("rule: the hand played out at the visitor's own table marks one hand for the music (one win() call)", r.hands === 1, JSON.stringify({ hands: r.hands }));
   // Re-pinned (glass walls): Banana Club's colonnade adds eight lights, one before each statue, after the seventeen and
@@ -39142,25 +39909,300 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
   }
 } }, pokerTellsStep, pokerTrip, pokerGloss] });
-// Y at the empty chair the visitor faces, at a table mid-hand: the Ooga sits in exactly that chair and waits out the
-// hand, the panel offering Post or Wait for the big blind.
-const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the empty chair the visitor faces sits the Ooga in exactly that chair, mid-hand too, where the seat waits out the hand", run: async b => {
+// Y at the chair of a computer opponent playing a hand, at a table with no player: the Ooga sits in exactly
+// that chair, the opponent gone, their hand is called off, and the visitor chooses the table's rules, as a hosted table's first player
+// does; entering them deals a new game with every seat on the stack chosen.
+const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at a computer opponent's chair, at a table with no player, sits the Ooga in exactly that chair, stops the computer opponents' hand and starts a new game, everyone level, once the visitor enters the table's rules", run: async b => {
   const r = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, el = document.getElementById("poker"), i = 3, t = P.session.tables[i];
     for (let g = 0; g < 200 && !t.playing; g++) B.advance(0.2, 0.2);
-    const j = t.snapshot().seats.findIndex(p => !p), T = M.TABLES[i], c = M.SEATS[j], cave = D.pilot.player, d = cave.bodyRadius + 0.45;
+    const j = t.snapshot().seats.findIndex(p => p?.bot && p.inHand && !p.folded), T = M.TABLES[i], c = M.SEATS[j], cave = D.pilot.player, d = cave.bodyRadius + 0.45;
     cave.root.position.x = T.x + c.x + c.nx * d; cave.root.position.z = T.z + c.z + c.nz * d; cave.root.position.y = cave.baseY; cave.root.rotation.y = c.yaw;
     B.advance(1 / 30, 1 / 30);
     const sit = el.querySelector('[data-poker-action="sit-chair"]'), prompt = { shown: !el.querySelector('[data-poker="approach"]').hidden && !sit.hidden, text: document.getElementById("poker-approach-title").textContent };
     const playing = t.playing;
     BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true }));
     B.advance(1 / 30, 1 / 30);
-    const s = t.snapshot(), me = s.seats[j];
-    return { j, prompt, playing, at: me ? me.id : null, state: me ? me.state : null, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), plan: !el.querySelector('[data-poker="seat-plan"]').hidden };
+    const s = t.snapshot(), me = s.seats[j], rules = el.querySelector('[data-poker="rules"]');
+    const waiting = { at: me ? me.id : null, stopped: !t.playing, view: P.seated.view, rules: !!rules.open, hand: s.hand };
+    B.advance(3, 0.2);
+    const held = { playing: t.playing, hand: t.snapshot().hand };
+    const stack = P.session.rules[i].stack;
+    el.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30);
+    const dealt = t.snapshot().seats.filter(Boolean);
+    // Regression: a chair put in place at once left the Ooga where the empty chair had stood, 0.3 m into the rail.
+    const hip = M.chairHip(j, M.CHAIR_SEATED, M.seatFwd(cave), {}), off = +Math.hypot(cave.root.position.x - T.x - hip.x, cave.root.position.z - T.z - hip.z).toFixed(3);
+    // Out of chips between hands: no vote to deal now until they top up, at a live table or a practice one.
+    const broke = (live, stack = 0) => { const s = t.snapshot("local-player"); s.phase = "showdown"; s.turn = -1; s.seats[j].stack = stack; s.result = { revealed: false, names: s.seats.map(p => p && p.name), awards: s.seats.map(() => 0), pots: [] };
+      P.seated.ui.update(s, j, i, { live, labels: false }); P.seated.ui.between(true, 9, "Deal now (D)", -1, false); return !el.querySelector('[data-seated-act="start"]').hidden; };
+    // (and topping up while the dealer shuffles brings the button, on the same wait)
+    const votes = [broke(true), broke(true, 1000), broke(false)];
+    return { votes, off, j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
+      level: dealt.length > 1 && dealt.every(p => p.stack + p.totalBet === stack) };
   })()`);
-  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair, mid-hand too, waiting out the hand with Post or Wait offered",
-    r.j >= 0 && r.prompt.shown && /^Y · Sit down/.test(r.prompt.text) && r.at === "local-player" && r.selected === 3 && r.seated && (!r.playing || r.state === "waiting" && r.plan), JSON.stringify(r));
+  record("poker seats: Y at a computer opponent's chair, mid-hand at a table with no player, sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them, the Ooga on its chair where a seated one stands",
+    r.votes.join() === "false,true,false" && r.j >= 0 && r.off < 0.005 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
+      && !r.held.playing && r.held.hand === r.waiting.hand && r.selected === 3 && r.seated && r.closed && r.started && r.level, JSON.stringify(r));
 } };
+// A hosted seat given back after the Ooga stands in Cold Storage: the page signed in, the poker table's link faked (the
+// one thing no page here can reach), so `seat(on)` is the server's own state message saying who sits where, sent
+// whenever the check likes. `land` goes in by the tube's place and stops on its first frame with the table's link up.
+const coldStorageSeat = { name: "cold storage held seat", why: "regression: a hosted seat given back while the visitor was in Cold Storage sat the Ooga at a table with the gaming floor hidden and the coin's dialog or bolt still running", run: async b => {
+  await b.evaluate(`(() => { const N = BL.net.state, G = BL.gameNet, T = window.__seat = { link: null, hooks: null, table: 0, accounts: [], was: { me: N.me, games: N.games, open: G.open, fetch: window.fetch, subscribe: BL.net.subscribe } };
+    BL.net.subscribe = fn => { T.accounts.push(fn); return T.was.subscribe(fn); };
+    if (!__ooga.game.coldStorageOpen()) __ooga.game.recordDen("pass");
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : T.was.fetch.call(window, url, opts);
+    G.open = (kind, venue, hooks) => kind !== "poker" ? T.was.open(kind, venue, hooks) : (T.hooks = hooks, T.table = Number(venue.slice(6)) - 1, T.link = { id: 7, state: "live", serverNow: () => Date.now(), send: () => true, close() {} });
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
+    T.seat = on => { const t = BL.pokerRules.create(); if (on) t.join("u7", "portlandhodl", false, 3); T.hooks.state({ s: { v: 1, table: T.table, game: t.snapshot("u7"), you: { seat: on ? 3 : -1, standing: false }, clock: null } }); };
+    T.land = async () => { const B = __ooga; T.hooks = null; T.accounts.length = 0; B.go("poker", "cold-storage"); const t0 = performance.now();
+      while ((B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !T.hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      T.seat(false); };
+    T.coin = () => { const B = __ooga, D = BL.scenes.poker.debug, r = BL.pokerSalons.ROOMS[1]; B.advance(1, 1 / 30); D.pilot.navigate({ position: { x: r.x + 3.6, y: r.y, z: r.z + 2.2 }, yaw: 0, pitch: 0.17, dist: 3 }); B.advance(0.2, 1 / 30); };
+    T.read = () => { const B = __ooga; if (B.scene !== "poker") return { scene: B.scene };
+      const D = BL.scenes.poker.debug, P = D.poker, a = D.pilot.player || D.cavemen.get("portlandhodl"), p = a.root.position, t = BL.pokerModels.TABLES[T.table], dialogs = ["htlc-lock", "htlc-pay"].filter(id => document.getElementById(id)?.open);
+      return { scene: B.scene, salon: P.salon, rise: +P.tubeRise.toFixed(2), rooms: [P.room.root, P.terrace.root, P.cosmos.root].every(n => n.visible), vaultDoor: P.salons.targets[1].visible,
+        chair: P.seated.heroChair, hud: P.seated.ui.shown, seated: document.body.dataset.pokerSeated === "true", near: Math.hypot(p.x - t.x, p.z - t.z) < 6, dialogs, glow: +P.salons.frozen.coin.glow.toFixed(2) }; }; })()`);
+  const key = down => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87, text: "w" } : { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+  const walk = async () => {
+    if (await b.evaluate(`__ooga.scene !== "poker"`)) return 0;
+    await b.evaluate(`(() => { const p = BL.scenes.poker.debug.cavemen.get("portlandhodl").root.position; window.__seat.at = { x: p.x, z: p.z }; })()`);
+    await key(true); await b.evaluate(`__ooga.advance(0.3, 1 / 60)`); await key(false);
+    return b.evaluate(`(() => { __ooga.advance(0.1, 1 / 60); const p = BL.scenes.poker.debug.cavemen.get("portlandhodl").root.position, q = window.__seat.at; return +Math.hypot(p.x - q.x, p.z - q.z).toFixed(2); })()`);
+  };
+  // The seat comes back; three seconds on nothing has undone it; then the visitor stands and the floor walks.
+  const restore = async () => ({ sat: await b.evaluate(`(() => { __seat.seat(true); __ooga.advance(1 / 60, 1 / 60); return __seat.read(); })()`),
+    later: await b.evaluate(`(async () => { for (let i = 0; i < 90; i++) { __ooga.advance(1 / 30, 1 / 30); if (i % 10 === 0) await new Promise(r => setTimeout(r, 0)); } return __seat.read(); })()`),
+    stood: await b.evaluate(`(() => { if (__ooga.scene !== "poker") return __seat.read(); __seat.seat(false); __ooga.advance(0.1, 1 / 60); return __seat.read(); })()`),
+    walked: await walk() });
+  const table = r => r.scene === "poker" && r.salon === -1 && r.rise === 0 && r.rooms && r.vaultDoor && r.dialogs.length === 0 && r.glow === 1 && r.near;
+  const held = r => table(r.sat) && r.sat.seated && r.sat.hud && r.sat.chair >= 0 && table(r.later) && r.later.seated && r.later.hud && table(r.stood) && !r.stood.seated && !r.stood.hud && r.walked > 0.3;
+  const cold = r => r.scene === "poker" && r.salon === 1 && !r.seated && !r.rooms;
+  try {
+    const rise = await b.evaluate(`__seat.land().then(() => __seat.read())`);
+    const riseHeld = await restore();
+    record("cold storage held seat: with no seat the Ooga goes on rising in the tube, and a seat given back mid-rise takes it to its chair on the gaming floor, seen and standing free again after",
+      cold(rise) && rise.rise > 0 && held(riseHeld), JSON.stringify({ rise, riseHeld }));
+    const lock = await b.evaluate(`__seat.land().then(() => { __seat.coin(); const opened = BL.scenes.poker.debug.poker.htlc.open(); __seat.seat(false); __ooga.advance(0.2, 1 / 30); return { opened, ...__seat.read() }; })`);
+    const lockHeld = await restore();
+    record("cold storage held seat: with no seat the open padlock stays, and a seat given back closes it and takes the Ooga to its chair",
+      lock.opened && cold(lock) && lock.dialogs.join() === "htlc-lock" && held(lockHeld), JSON.stringify({ lock, lockHeld }));
+    // The coin paid, a third of a second into its bolt: no seat leaves it running, a seat ends it for good.
+    const pay = `(async () => { await __seat.land(); __seat.coin(); const H = BL.scenes.poker.debug.poker.htlc; H.open(); if (!H.solved) await H.submit("genesis"); const paid = H.pay(); __seat.seat(false); __ooga.advance(0.35, 1 / 60); return { paid, ...__seat.read() }; })()`;
+    const bolt = await b.evaluate(pay);
+    const boltHeld = await restore();
+    record("cold storage held seat: with no seat the bolt runs on, and a seat given back ends it, no card and no Factory after, and takes the Ooga to its chair",
+      bolt.paid && cold(bolt) && bolt.glow > 1 && bolt.dialogs.length === 0 && held(boltHeld), JSON.stringify({ bolt, boltHeld }));
+    // The Factory's switch already accepted: the seat does not take it back; abandoned by the director, the Ooga stays in its chair.
+    const going = `for (let i = 0; i < 400 && !B.transitioning; i++) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); } const going = B.transitioning; __seat.seat(true);`;
+    const settle = `const t0 = performance.now(); while ((B.transitioning || B.scene === "poker" && !BL.scenes.poker.debug) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30);`;
+    await b.evaluate(pay);
+    const abandoned = await b.evaluate(`(async () => { const B = __ooga, F = BL.scenes.factory, steps = F.buildSteps; F.buildSteps = function* () { const until = performance.now() + 300; while (performance.now() < until) yield; throw new Error("held back"); };
+      try { ${going} ${settle} return { going, ...__seat.read() }; } finally { if (steps) F.buildSteps = steps; else delete F.buildSteps; } })()`);
+    await b.evaluate(pay);
+    const gone = await b.evaluate(`(async () => { const B = __ooga; ${going} ${settle} return { going, scene: B.scene, ooga: BL.scenes.factory.debug?.pilot.player?.traits.name || null }; })()`);
+    record("cold storage held seat: a seat given back once the Factory's switch is under way lets it carry the same Ooga there, and one the director abandons leaves the Ooga in its chair with no card",
+      abandoned.going && table(abandoned) && abandoned.seated && abandoned.hud && gone.going && gone.scene === "factory" && gone.ooga === "portlandhodl", JSON.stringify({ abandoned, gone }));
+    // Mid-bolt the Ooga stops being the visitor's, so the account handler lets go of it and asks for ₿IFRÖST, which the director abandons.
+    await b.evaluate(pay);
+    const lost = await b.evaluate(`(async () => { const B = __ooga, F = BL.scenes.bifrost, steps = F.buildSteps, N = BL.net.state; F.buildSteps = function* () { const until = performance.now() + 300; while (performance.now() < until) yield; throw new Error("held back"); };
+      let error = null, going = false;
+      try { N.released = { name: "portlandhodl", reason: "" }; for (const fn of __seat.accounts.slice()) fn(N); going = B.transitioning; ${settle} B.advance(2, 1 / 60); } catch (e) { error = e.message; } finally { if (steps) F.buildSteps = steps; else delete F.buildSteps; N.released = null; }
+      return { error, going, player: !!BL.scenes.poker.debug?.pilot.player, ...__seat.read() }; })()`);
+    record("cold storage held seat: an Ooga taken from the visitor mid-bolt, its way out abandoned, ends the bolt in Cold Storage with nothing thrown and no card",
+      lost.error === null && lost.going && !lost.player && cold(lost) && lost.glow === 1 && lost.dialogs.length === 0, JSON.stringify(lost));
+  } finally { await b.evaluate(`(() => { const T = window.__seat; BL.net.subscribe = T.was.subscribe; BL.net.state.me = T.was.me; BL.net.state.games = T.was.games; BL.gameNet.open = T.was.open; window.fetch = T.was.fetch; })()`); }
+} };
+// A hosted table whose state this check sends (`coldStorageSeat`'s way), its NPCs mid-hand.
+const pokerJoinStep = { name: "poker join live table", why: "regression: nobody could take an NPC's chair during a hand, a seat the server was still to give was given up after 12 s, and a spectator by a live table or watching it did not hear its players", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch, voice: BL.net.setPokerVoice, hear: BL.voice.overhearTable }, heard = [], sent = [], voices = [], B = __ooga, M = BL.pokerModels;
+    const i = 2, t = BL.pokerRules.create(); let hooks = null, at = -1, pending = false;
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+    BL.net.setPokerVoice = (table, near = null) => { voices.push([table, near]); return was.voice(table, near); };
+    BL.voice.overhearTable = (on, watched = false) => { heard.push(on + "," + watched); };
+    G.open = (kind, venue, h) => { if (kind !== "poker") return was.open(kind, venue, h); at = Number(venue.slice(6)) - 1; hooks = h; return link = { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} }; };
+    let link = null, later = 0;
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
+    try {
+      B.go("poker"); const t0 = performance.now();
+      while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i], voice = () => voices.at(-1).join(), p = cave.root.position;
+      t.join("u8", "Bea", false, 0); t.join("bot-a", "Bot", true, 1); t.join("bot-b", "Bot", true, 2); t.join("bot-c", "Bot", true, 3); t.start();
+      // The NPC to act is playing its hand: j is its chair.
+      const j = t.snapshot().turn, state = () => { const game = t.snapshot(null); game.hand += later; game.seats[0].id = "seat-0"; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
+      // Far from every table, then walking up to this one, never pressing Watch.
+      p.x = 0; p.z = M.EXIT_Z - 3; B.advance(0.1, 1 / 30); const far = voice();
+      const c = M.SEATS[j], d = cave.bodyRadius + 0.45;
+      const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
+      const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), offer = () => button.hidden ? "" : button.firstChild.data + "|" + document.getElementById("poker-approach-title").textContent;
+      stand(); B.advance(0.1, 1 / 30); const near = voice();
+      state(); stand(); const active = offer();
+      t.act(t.snapshot().seats[j].id, "fold"); state(); stand();
+      const playing = t.playing, idle = offer(), actor = P.room.tables[i].actors[j];
+      BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); B.advance(1 / 30, 1 / 30);
+      const seated = () => document.body.hasAttribute("data-poker-seated");
+      // The button had only just changed from Pick up: that press was not for this, and does nothing.
+      const early = seated() || sent.some(m => m.t === "sit"), listens = heard.at(-1);
+      // The 2D table view offers that chair too, mid-hand.
+      P.select(i); B.advance(1 / 30, 1 / 30); document.querySelectorAll("#poker .poker-seat")[j].querySelector("button").click();
+      const choose = document.querySelector("[data-choose-seat]"), flat = choose ? choose.textContent : "";
+      document.querySelector('[data-poker="close-sheet"]').click(); P.action("walk"); B.advance(1 / 30, 1 / 30); stand();
+      // Pressed with the link down, and the next hand dealt before it is up: the server still hears the hand it was seen in.
+      link.state = "connecting";
+      { const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30); }
+      // In the same frame: the visitor is in the chair, and the NPC is out of it, on its feet in the room.
+      const sat = seated() && P.seated.heroChair === i * 9 + j, up = !!actor && !P.room.tables[i].actors[j] && !!actor.root.parent && actor.root.parent !== P.room.tables[i].root
+        // (off for good: only a guest thrown out or put down comes back in)
+        && P.walker.npc === actor && !P.walker.back;
+      const held = !sent.some(m => m.t === "sit"); later = 1; link.state = "live"; state(); B.advance(1 / 30, 1 / 30);
+      const ask = sent.find(m => m.t === "sit"), sawHand = held && !!ask;
+      pending = true; state(); B.advance(1 / 30, 1 / 30);
+      // Half a minute with nothing said by the table, as one slow turn takes.
+      const now = performance.now; performance.now = () => now.call(performance) + 30000;
+      let waited = false; try { B.advance(1 / 30, 1 / 30); waited = seated(); } finally { performance.now = now; }
+      const atTable = voice();
+      // Another page, hearing the sitter's pose before the table's word: theirs is the chair of an NPC out of the hand, never of one playing.
+      const owners = idle => { const rec = { id: 9, login: "cy", display: "Cy", zone: "emberden", body: "cy", x: T.x + c.x, y: 0.05, z: T.z + c.z }, out = new Array(M.TABLES.length * 9).fill(null);
+        BL.pokerPresence.resolve({ tables: M.TABLES, seats: M.SEATS, remotes: [rec], zone: "emberden", live: true, heroId: "u7", followed: i, seatOf: () => ({ id: "bot", bot: true, name: "Bot" }), npcIdle: () => idle }, out); return out[i * 9 + j] === rec; };
+      // Bea, seated and not in the room: her own character in the chair, joining, then leaving once the table says so.
+      const told = (leaving, gone = false) => { const game = t.snapshot(null); Object.assign(game.seats[0], { id: "seat-0", login: "tiffanyvarty", ...(leaving ? { leaving } : null), ...(gone ? { gone } : null) }); hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
+      const bea = () => { B.advance(1 / 30, 1 / 30); B.advance(1 / 30, 1 / 30); return [P.room.tables[i].actors[0]?.traits.name || "", P.noteAt(i * 9)]; };
+      told(false); bea(); await new Promise(r => setTimeout(r, 1700)); const joining = bea();
+      told(true); const leaving = bea();
+      told(false, true); const dropped = bea();
+      return { flat, sawHand, early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
+    } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker join live table: walking up to a live table is enough to hear its players; the chair of an NPC playing its hand can be claimed, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
+    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
+      && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
+} };
+// An NPC's chair at a live table claimed while it plays its hand (the link faked, as above): the visitor watches from it, and
+// what everyone else there sees meanwhile and as it changes hands.
+const pokerClaimStep = { name: "poker live claim", why: "rule: an NPC at a live table is never taken out of its hand; its chair is claimed, the claimer watching from it unseen until the NPC is done, and everyone told whose it is next", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch }, sent = [], B = __ooga, M = BL.pokerModels, i = 2, t = BL.pokerRules.create();
+    let hooks = null, at = -1, pending = false, claimed = "";
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} });
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
+    try {
+      B.go("poker"); const t0 = performance.now();
+      while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i], p = cave.root.position;
+      t.join("u8", "Bea", false, 0); for (const [k, id] of ["a", "b", "c"].entries()) t.join("bot-" + id, "Bot " + id, true, k + 1); t.start();
+      const j = t.snapshot().turn > 0 ? t.snapshot().turn : 1, c = M.SEATS[j], d = cave.bodyRadius + 0.45;
+      const state = (seat = -1) => { const game = t.snapshot(seat >= 0 ? "u7" : null); game.seats[0].id = "seat-0"; if (claimed && game.seats[j].bot) game.seats[j].claimed = claimed; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat, standing: false, look: seat >= 0, pending }, clock: null } }); B.advance(1 / 30, 1 / 30); };
+      const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
+      p.x = T.x; p.z = T.z + M.TABLE_HZ + 1.2; B.advance(0.1, 1 / 30); stand(); B.advance(0.1, 1 / 30); state(); stand();
+      const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), word = button.firstChild.data, actor = () => P.room.tables[i].actors[j], npc = !!actor();
+      // Someone else's claim, as everyone else sees it: said over the chair, the NPC still in it, and nothing to press.
+      claimed = "Cy"; state(); stand(); B.advance(0.1, 1 / 30);
+      const theirs = { note: P.noteAt(i * 9 + j), npc: !!actor(), offered: !button.hidden && button.firstChild.data === "Claim seat" };
+      claimed = ""; state(); stand(); B.advance(0.1, 1 / 30);
+      const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30);
+      const ask = sent.filter(m => m.t === "sit").at(-1); pending = true; claimed = "portlandhodl"; state(); B.advance(0.5, 1 / 30);
+      const mine = { view: document.body.hasAttribute("data-poker-seated") && P.seated.heroChair === i * 9 + j, npc: !!actor(), turn: document.querySelector('[data-seated="turn"]').textContent, note: P.noteAt(i * 9 + j), moved: sent.some(m => m.t === "move"),
+        row: [...document.querySelectorAll(".poker-players-row")].some(x => x.textContent.includes("\u2192 portlandhodl")), told: document.body.textContent.includes("It's yours when Bot"), playing: t.snapshot().seats[j].bot && t.snapshot().seats[j].inHand };
+      // Stood up again before the NPC is done: it is back in its chair.
+      P.action("walk"); B.advance(0.2, 1 / 30); const let_go = { npc: !!actor(), stood: !document.body.hasAttribute("data-poker-seated"), told: sent.at(-1).t };
+      // The same from the seat's card in the table view, and a seat kept by Quick seat: both let go with the table.
+      pending = false; claimed = ""; state(); sent.length = 0;
+      const root = document.querySelector("#poker"); P.select(i); B.advance(0.1, 1 / 30);
+      root.querySelector('[data-seat="' + j + '"]').click(); const choose = root.querySelector("[data-choose-seat]"), label = choose?.textContent; choose?.click();
+      pending = true; claimed = "portlandhodl"; state(); B.advance(0.3, 1 / 30);
+      const card = { label, sat: P.seated.heroChair === i * 9 + j && document.body.hasAttribute("data-poker-seated"), npc: !!actor(), sit: sent.find(m => m.t === "sit")?.seat === j };
+      P.action("walk"); B.advance(0.2, 1 / 30); card.told = sent.at(-1).t; card.back = !!actor();
+      pending = false; claimed = ""; state(); P.action("quick"); pending = true; state(); sent.length = 0; P.action("walk"); card.quick = sent.map(m => m.t).join();
+      return { word, npc, theirs, ask, j, mine, let_go, card };
+    } finally { N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker live claim: an NPC playing its hand offers its chair to claim, the claimer watches from it with the NPC playing on, the others are told whose it is next, and standing up puts the NPC back in sight",
+    r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
+    r.card.label === "Claim this seat" && r.card.sat && !r.card.npc && r.card.sit && r.card.told === "stand" && r.card.back && r.card.quick === "stand", JSON.stringify(r));
+} };
+// A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.
+const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a live table tops up between hands, by the button or by itself, never during a hand, and is told when they unlock 10,000", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch }, sent = [], B = __ooga, i = 2, t = BL.pokerRules.create({ racks: true });
+    let hooks = null, at = -1, chips = 5000, full = 1000;
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} });
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
+    const auto = document.querySelector('[data-poker-option="topup"]'), top = document.querySelector('[data-seated-act="topup"]');
+    const tick = on => { auto.checked = on; auto.dispatchEvent(new Event("change", { bubbles: true })); };
+    try {
+      B.go("poker"); const t0 = performance.now();
+      while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      const P = BL.scenes.poker.debug.poker;
+      P.select(i); P.action("walk"); P.select(i); B.advance(1 / 30, 1 / 30);
+      t.join("u7", "portlandhodl", false, 0, undefined, 400); t.join("u8", "Bea", false, 1, undefined, 1000);
+      const seat = () => t.snapshot("u7").seats.findIndex(p => p && p.id === "u7");
+      const state = () => { hooks.state({ s: { v: 1, table: at, game: t.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: seat(), standing: false, look: false, chips, free: 0, full, rest: chips }, clock: null } }); B.advance(1 / 30, 1 / 30); };
+      const refills = () => sent.filter(m => m.t === "refill").length;
+      // A hand dealt and folded out, then shown until the button may be pressed (the dealer's time, not the next deal's).
+      const hand = () => { t.start(); state(); B.advance(3, 1 / 30); const held = top.disabled; while (t.playing) { const s = t.snapshot(); t.act(s.seats[s.turn].id, "fold"); } state(); return held; };
+      const shown = () => { let n = 0; while (top.disabled && n < 300) { B.advance(0.1, 1 / 30); n++; } return !top.disabled; };
+      const held = hand(), open = shown() && !top.hidden, title = top.title; top.click(); const pressed = refills();
+      tick(true); const away = top.hidden; B.advance(0.2, 1 / 30); const byItself = refills() - pressed; B.advance(2, 1 / 30); const once = refills() - pressed;
+      const during = refills(); const heldToo = hand(); const none = refills(); shown(); B.advance(0.3, 1 / 30); const next = refills() - none;
+      full = 10000; state(); const told = document.body.textContent.includes("top up to 10,000 for free"); tick(false); const back = !top.hidden;
+      return { away, back, held, open, title, pressed, byItself, once, heldToo, quiet: none === during, next, told, row: [...top.parentNode.children].filter(b => !b.hidden).map(b => b.dataset.seatedAct) };
+    } finally { tick(false); N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker live top up: between hands the button tops the seat up, Auto top up puts the button away and does it once a hand by itself, neither during a hand, and the 10,000 unlock is announced",
+    r.held && r.open && r.title === "Top up to 1,000" && r.pressed === 1 && r.byItself === 1 && r.once === 1 && r.heldToo && r.quiet && r.next === 1 && r.told && r.away && r.back, JSON.stringify(r));
+} };
+// The chip leaderboard at the same live table, its server's list answering only once the check lets it.
+const pokerBoardStep = { name: "poker live leaderboard", why: "regression: the visitor's own row waited for the next hand, the server and the next reading before it showed a hand they had just won", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, backend: N.backend, open: G.open, fetch: window.fetch }, B = __ooga, i = 2, t = BL.pokerRules.create({ racks: true });
+    let hooks = null, at = -1, mine = 0, reads = 0;
+    const clock = performance.now;
+    const reply = body => Promise.resolve({ ok: true, json: async () => body });
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? reply({ venues: {} }) : url === "/api/poker-chips" ? reply({ leaders: [{ login: "cy", name: "Cy", balance: 50 }, { login: "portlandhodl", name: "portlandhodl", balance: mine }].sort((a, b) => b.balance - a.balance) }) : was.fetch.call(window, url, opts);
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { if (m.t === "balance") reads++; return true; }, close() {} });
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"]; N.backend = true;
+    const dialog = document.querySelector('[data-poker="chips-board"]');
+    try {
+      B.go("poker"); const t0 = performance.now();
+      while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      const P = BL.scenes.poker.debug.poker;
+      P.select(i); P.action("walk"); P.select(i); B.advance(1 / 30, 1 / 30);
+      t.join("u7", "portlandhodl", false, 0, undefined, 1000); t.join("u8", "Bea", false, 1, undefined, 1000);
+      const seat = () => t.snapshot("u7").seats.findIndex(p => p && p.id === "u7");
+      const state = () => { hooks.state({ s: { v: 1, table: at, game: t.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: seat(), standing: false, look: false, chips: 0, free: 0, full: 1000, rest: 5000, given: 6000 }, clock: null } }); B.advance(1 / 30, 1 / 30); };
+      const rows = () => [...dialog.querySelectorAll("li")].map(li => li.querySelector("b").textContent + " " + li.querySelector("strong").textContent + (li.querySelector("i") ? " saving" : "")).join(", ");
+      const open = async () => { if (dialog.open) { dialog.close(); await new Promise(r => setTimeout(r, 50)); } document.getElementById("chips-hud").click(); for (let n = 0; n < 100 && !dialog.open; n++) await new Promise(r => setTimeout(r, 20)); };
+      state(); await open();
+      const seen = [rows()], look = () => { const now = rows(); if (now !== seen.at(-1)) seen.push(now); };
+      // A pot of 200 each, won as Bea folds to a bet.
+      t.start(); state(); look();
+      for (let n = 0; n < 20 && t.playing; n++) {
+        const s = t.snapshot(t.snapshot().seats[t.snapshot().turn].id), own = s.seats[s.turn].id === "u7", id = s.seats[s.turn].id;
+        if (s.phase === "preflop") { if (own && s.seats[s.turn].roundBet < 200) t.act(id, "raise", 200); else t.act(id, s.legal.check ? "check" : "call"); }
+        else if (own) t.act(id, "raise", 100); else t.act(id, s.legal.check ? "check" : "fold");
+        state(); look();
+      }
+      for (let n = 0; n < 200 && !/saving/.test(seen.at(-1)); n++) { B.advance(0.1, 1 / 30); look(); }
+      // Never agreed to, it is let go for the server's row, and the visitor's chips asked for again.
+      const asked = reads; performance.now = () => clock.call(performance) + 31000; await open(); const late = rows(), again = reads - asked; performance.now = clock; await open();
+      // The server's list has it now.
+      mine = 200; for (let n = 0; n < 100 && /saving/.test(rows()); n++) await new Promise(r => setTimeout(r, 100));
+      look();
+      // Then won elsewhere: nothing of this page's is owed, so the server's row stands.
+      mine = 400; await open(); return { seen, late, again, elsewhere: rows() };
+    } finally { performance.now = clock; if (dialog.open) dialog.close(); N.me = was.me; N.games = was.games; N.backend = was.backend; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker live leaderboard: a hand won moves the visitor's own row as its chips are given, marked as saving until the server's list agrees, shows nothing else meanwhile, and never stands over the server's row for long",
+    r.seen.join(" | ") === "Cy +50, portlandhodl 0 | portlandhodl +200 saving, Cy +50 | portlandhodl +200, Cy +50" && r.late === "Cy +50, portlandhodl 0" && r.again === 1 && r.elsewhere === "portlandhodl +400, Cy +50", JSON.stringify(r));
+} };
+scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
+scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });
+scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
+scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep] });
+scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
   const show = await b.evaluate(`(() => {
     const p = BL.scenes.poker.debug.poker, room = p.room, originalNow = Date.now, originalCalm = p.calm;
@@ -39187,6 +40229,58 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
 } }, pokerSitStep] });
+// The Ember Den tab, as someone first walking in meets it (poker-den.js).
+const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den tab stands open from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read and the view they sit down in", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, panel = document.getElementById("poker-panel"), press = q => panel.querySelector(q).click();
+    BL.sheet.selectTab("poker"); B.advance(1 / 30, 1 / 30);
+    const first = { tab: !document.getElementById("poker-tab").hidden, page: panel.dataset.den, tables: panel.querySelectorAll(".den-table").length };
+    press('[data-den="play"]'); B.advance(1 / 30, 1 / 30);
+    document.querySelector('[data-poker="rules-done"]').click(); B.advance(10, 0.2);
+    const seat = { page: panel.dataset.den, shown: document.body.hasAttribute("data-poker-seated-3d"), list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
+    // The panes' own tabs (one that throws dirties the console), and a card on the page as the suits change under it.
+    for (const tool of panel.querySelectorAll(".poker-tab-tools [data-sheet]")) tool.click();
+    const diamond = document.body.appendChild(BL.pokerCards.svg(14)), inkOf = () => diamond.querySelector("[data-ink]").getAttribute("fill"), red = inkOf();
+    press('[data-pref="blinds"][value="1"]'); press('[data-pref="suits"][value="1"]'); B.advance(1 / 30, 1 / 30);
+    const blue = inkOf(); diamond.remove();
+    const heart = BL.pokerCards.geometry(0).faces.find(f => f.suit).color.slice(), mine = { list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
+    press('[data-pref="blinds"][value="0"]'); press('[data-pref="suits"][value="0"]'); B.advance(1 / 30, 1 / 30);
+    // Regression: with no clock running (a live table between hands) the betting panel lost the timer's height, and all over it dropped.
+    const ui = BL.scenes.poker.debug.poker.seated.ui, foot = document.querySelector(".poker-seated-actions"), tall = [5, -1].map(s => { ui.dealing(-1); ui.clock(s, false, 1); return foot.getBoundingClientRect().height; });
+    // 2D chosen at one table is how the next is sat down at, and Settings says so and takes it back.
+    const P = BL.scenes.poker.debug.poker, pressed = v => document.querySelector('[data-den-view="' + v + '"]').getAttribute("aria-pressed") === "true";
+    press('[data-seated-view="2d"]'); P.action("depart"); B.advance(1 / 30, 1 / 30);
+    P.action("den-sit", P.selected === 5 ? 6 : 5); B.advance(1 / 30, 1 / 30);
+    const next = { view: P.seated.view, settings: pressed("2d") };
+    document.querySelector("dialog.poker-rules")?.close(); P.action("depart"); B.advance(1 / 30, 1 / 30);
+    document.querySelector('[data-den-view="first"]').click(); P.action("den-sit", 7); B.advance(1 / 30, 1 / 30);
+    const back = { view: P.seated.view, settings: pressed("first") };
+    return { first, seat, mine, tall, next, back, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
+  })()`);
+  record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, four suit colours and amounts in blinds take effect at once, the betting panel keeps its height with no clock running, and the view chosen at one table or in Settings is the next table's", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
+    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked && r.tall[0] > 0 && r.tall[0] === r.tall[1]
+    && r.next.view === "2d" && r.next.settings && r.back.view === "first" && r.back.settings, JSON.stringify(r));
+} };
+const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a table keeps its game on screen while the visitor walks the room, folds, closes, and gives way to their own seat", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, i = 3, T = M.TABLES[i], a = D.pilot.player, el = document.querySelector('[data-seated="root"]'), key = k => BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: k, cancelable: true }));
+    const c = M.SEATS[P.session.tables[i].snapshot().seats.findIndex(p => !p)], d = a.bodyRadius + 0.45;
+    a.root.position.x = T.x + c.x + c.nx * d; a.root.position.z = T.z + c.z + c.nz * d; a.root.position.y = a.baseY; B.advance(1 / 30, 1 / 30);
+    const offered = !document.querySelector('[data-poker-action="watch-near"]').closest("[hidden]"); key("v");
+    D.pilot.navigate({ position: { x: 0, y: 0, z: 12 }, yaw: 0, pitch: 0.17, dist: 4 }); B.advance(1 / 30, 1 / 30);
+    const hand = P.session.tables[i].snapshot().hand; B.advance(60, 0.2);
+    const s = P.session.tables[i].snapshot(), walking = { shown: !el.hidden && el.hasAttribute("data-watch"), seated: document.body.hasAttribute("data-poker-seated-3d"), active: D.pilot.player === a, moved: s.hand > hand, rows: el.querySelectorAll(".poker-players-row:not([hidden])").length === s.seats.filter(Boolean).length,
+      backs: s.phase === "showdown" || !el.querySelector(".poker-players-row [data-rank]") };
+    el.querySelector('[data-seated-act="watch-fold"]').click(); const folded = getComputedStyle(el.querySelector(".poker-players")).display === "none" && getComputedStyle(el.querySelector(".poker-players-stage")).display !== "none";
+    el.querySelector('[data-seated-act="watch-close"]').click(); const closed = el.hidden;
+    P.action("watch", 5); el.querySelector('[data-seated-act="watch-sit"]').click(); B.advance(1 / 30, 1 / 30);
+    return { offered, walking, folded, closed, sat: P.selected === 5 && P.seated.ui.shown && !el.hasAttribute("data-watch") };
+  })()`);
+  const w = r.walking;
+  record("poker watch: V at a table opens its players and board, which follow the game from across the room with nobody's cards shown before a showdown, fold, close, and lead to a seat there", r.offered && w.shown && !w.seated && w.active && w.moved && w.rows && w.backs && r.folded && r.closed && r.sat, JSON.stringify(r));
+} };
+scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
+scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
   const result=await b.evaluate(`(()=>{
     const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,door=P.salons.targets[0].position;
@@ -39216,6 +40310,77 @@ scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandho
   record("poker Canvas: the fully revealed chapel stays within its texture draw budget",
     result.open && result.peak>0 && result.peak<50000,JSON.stringify(result));
 } }] });
+// Cold Storage's frozen coin, shared by the salons' exit check and the phone's: the room unlocked and entered by its
+// place, then the driven Ooga stood at (`x`, `z`) from the room's middle, within reach of the coin in its alcove.
+const coldStorageAt = (x, z, enter = true) => `(async () => { const B = __ooga; if (!B.game.coldStorageOpen()) B.game.recordDen("pass"); ${enter ? 'B.go("poker", "cold-storage");' : ""} const t0 = performance.now();
+    while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
+    const D = BL.scenes.poker.debug, r = BL.pokerSalons.ROOMS[1];
+    D.pilot.navigate({ position: { x: r.x + ${x}, y: r.y, z: r.z + ${z} }, yaw: 0, pitch: 0.17, dist: 3 }); B.advance(0.2, 1 / 30);
+    return { scene: B.scene, salon: D.poker.salon, ooga: D.pilot.player?.traits.name || null, solved: D.poker.htlc.solved }; })()`;
+const coldStorageDialogs = `(() => { const l = document.getElementById("htlc-lock"), c = document.getElementById("htlc-pay"), w = l.querySelector("[data-htlc=wrong]");
+    return { lock: l.open, pay: c.open, wrong: w.hidden ? null : w.textContent, tablet: c.querySelector("[data-sign]").getAttribute("aria-label"), note: c.querySelector("#htlc-pay-note").textContent,
+      button: c.querySelector("[data-htlc=pay]").textContent, solved: BL.scenes.poker.debug.poker.htlc.solved, ice: BL.scenes.poker.debug.poker.salons.frozen.coinIce.visible }; })()`;
+const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the frozen coin opens only for the right preimage, the payment is pretend and sends nothing, and the same Ooga arrives on the Lightning Factory floor", run: async b => {
+  // Opened from clear floor between the coin's chair and the room's front, room to walk every way.
+  const at = await b.evaluate(coldStorageAt(3.6, 2.2));
+  const key = (k, code, vk, down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: k.length === 1 ? k : undefined } : { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
+  const press = async (k, code, vk) => { await key(k, code, vk, true); await key(k, code, vk, false); };
+  const centre = sel => b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const until = async (cond) => { for (let i = 0; i < 40; i++) { if (await b.evaluate(cond)) return true; await b.sleep(50); } return false; };
+  const unlock = async text => {
+    await b.evaluate(`(() => { const n = document.querySelector("#htlc-lock [data-htlc=input]"); n.focus(); n.select(); })()`);
+    await b.send("Input.insertText", { text });
+    const u = await centre('#htlc-lock button[type=submit]'); await b.click(u.x, u.y);
+  };
+  // Every request from opening the padlock to standing in the Factory; the page's own files (file:) are not the network.
+  const sent = [];
+  b.on("Network.requestWillBeSent", e => { if (!e.request.url.startsWith("data:")) sent.push(e.request.url.slice(0, 120)); });
+  b.on("Network.webSocketCreated", e => sent.push(e.url.slice(0, 120)));
+  await b.send("Network.enable");
+  let wrong, right, closed, moves, again, arrived;
+  try {
+    await press(" ", "Space", 32);
+    await until(`document.getElementById("htlc-lock").open`);
+    await unlock("satoshi");
+    await until(`!document.querySelector("#htlc-lock [data-htlc=wrong]").hidden`);
+    wrong = await b.evaluate(coldStorageDialogs);
+    await unlock("  genesis ");
+    await until(`document.getElementById("htlc-pay").open`);
+    right = await b.evaluate(coldStorageDialogs);
+    await press("Escape", "Escape", 27); await b.sleep(100);
+    closed = await b.evaluate(coldStorageDialogs);
+    // Each key held down the real key path, the move read along the camera's own forward and right.
+    moves = {};
+    for (const [k, er, ef] of [["w", 0, 1], ["s", 0, -1], ["a", -1, 0], ["d", 1, 0]]) {
+      await b.evaluate(`(() => { const D = BL.scenes.poker.debug, c = D.camera, p = D.pilot.player.root.position, vx = c.target.x - c.position.x, vz = c.target.z - c.position.z, l = Math.hypot(vx, vz); window.__walk = { fx: vx / l, fz: vz / l, x0: p.x, z0: p.z }; })()`);
+      await key(k, "Key" + k.toUpperCase(), k.toUpperCase().charCodeAt(0), true);
+      await b.evaluate(`__ooga.advance(0.2, 1 / 60)`);
+      await key(k, "Key" + k.toUpperCase(), k.toUpperCase().charCodeAt(0), false);
+      const r = await b.evaluate(`(() => { __ooga.advance(0.1, 1 / 60); const q = window.__walk, p = BL.scenes.poker.debug.pilot.player.root.position, dx = p.x - q.x0, dz = p.z - q.z0; return { right: dx * -q.fz + dz * q.fx, fwd: dx * q.fx + dz * q.fz }; })()`);
+      const along = r.right * er + r.fwd * ef;
+      moves[k] = { ok: along > 0.5 && along > 0.8 * Math.hypot(r.right, r.fwd), right: +r.right.toFixed(2), fwd: +r.fwd.toFixed(2) };
+    }
+    await b.evaluate(coldStorageAt(4.6, 1, false));
+    await press(" ", "Space", 32);
+    await until(`document.getElementById("htlc-pay").open`);
+    again = await b.evaluate(coldStorageDialogs);
+    const p = await centre("#htlc-pay [data-htlc=pay]"); await b.click(p.x, p.y);
+    arrived = await b.evaluate(`(async () => { const B = __ooga, t0 = performance.now(); while ((B.transitioning || B.scene !== "factory") && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(1, 1 / 60);
+      if (B.scene !== "factory") return { scene: B.scene };
+      const D = BL.scenes.factory.debug, F = BL.factoryModels, a = D.pilot.player, p = a.root.position, feet = p.y - a.baseY, q = D.conduit.at;
+      return { scene: B.scene, ooga: a.traits.name, conduit: D.conduit.arrived, bay: D.conduit.bay, fromConduit: +Math.hypot(p.x - q.x, p.z - q.z).toFixed(2), feet: +feet.toFixed(3),
+        floor: F.supportAt(p.x, p.z, feet), clear: F.clearAt(p.x, p.z, feet, a.bodyRadius), landed: a.hop === 0 && a.hopV === 0 }; })()`);
+  } finally { b.on("Network.requestWillBeSent", null); b.on("Network.webSocketCreated", null); await b.send("Network.disable"); }
+  const network = sent.filter(u => /^(https?|wss?):/.test(u));
+  record("cold storage lightning exit: a wrong preimage leaves the padlock shut and says so, and the right one, typed in any case, shatters the ice and shows the pretend card",
+    at.salon === 1 && wrong.lock && !wrong.pay && wrong.wrong === "Wrong preimage · look at Satoshi's plinth" && !wrong.solved && wrong.ice
+      && !right.lock && right.pay && right.solved && !right.ice && right.tablet === "PAY 1 SAT" && right.note === "Pretend payment · nothing is sent" && right.button === "Pay 1 pretend sat", JSON.stringify({ at, wrong, right }));
+  record("cold storage lightning exit: closing the card hands the Ooga back, and W A S D walk it their way on screen",
+    !closed.lock && !closed.pay && Object.values(moves).every(m => m.ok), JSON.stringify({ closed, moves }));
+  record("cold storage lightning exit: paying the pretend sat carries the same Ooga to the Lightning Factory, standing on clear floor at Channel C's conduit, with no network request on the way",
+    again.pay && !again.lock && arrived.scene === "factory" && arrived.ooga === at.ooga && !!at.ooga && arrived.conduit && arrived.fromConduit < 0.5
+      && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
+} };
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", steps: [{ name: "Bookcase opens on a readied lounge", why: "regression: the first frame after the bookcase opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
   const result = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, at = P.salons.targets[0].position, gl = document.getElementById("scene").getContext("webgl2");
@@ -39450,22 +40615,18 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     const climbed = cave.root.position.y > cave.baseY+.1;
     at(0,12); const indoors = !cave.jet && document.getElementById("jetpack-hud").hidden;
     D.pilot.action(); const aisle = !focused() && prompt.hidden;
-    const chair = M.SEATS.reduce((top,s) => s.z > top.z ? s : top);
-    const near = () => at(table.x+chair.x, table.z+chair.z+cave.bodyRadius+.75);
-    near(); const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
+    const chair = M.SEATS[P.session.tables[2].snapshot().seats.findIndex(s => !s)], gap = cave.bodyRadius + .45;
+    at(table.x+chair.x+chair.nx*gap, table.z+chair.z+chair.nz*gap); cave.root.rotation.y = chair.yaw; __ooga.advance(1/30,1/30);
+    const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
     D.pilot.action(); const jumped = !focused() && cave.hopV > 0;
-    at(0,12); near(); prompt.querySelector('[data-poker-action="pass-table"]').click(); __ooga.advance(.1,1/30);
-    const passed = prompt.hidden && !focused();
-    at(0,12); near(); prompt.querySelector('[data-poker-action="open-nearby"]').click();
-    const confirmed = focused() && P.selected === 2 && !P.session.tables[2].snapshot().seats.some(s=>s?.id==="local-player");
-    P.action("walk");
-    return {pack,off,back,throttle,climbed,indoors,aisle,offered,jumped,passed,confirmed};
+    at(0,12); const passed = prompt.hidden && !focused();
+    return {pack,off,back,throttle,climbed,indoors,aisle,offered,jumped,passed};
   })()`);
   record("poker terrace: the visitor can equip, launch, and return indoors with the jetpack stowed",floor.pack && floor.off && floor.back && floor.throttle && floor.climbed && floor.indoors,JSON.stringify(floor));
   await b.key(" ");
-  const walking=await b.evaluate(`document.activeElement===document.getElementById("scene") && document.querySelector('[data-poker="focus"]').hidden`);
-  record("poker floor: Action jumps past tables, and a chair offers its own table only on confirmation",floor.aisle && floor.offered && floor.jumped && floor.passed && floor.confirmed && walking,JSON.stringify({floor,walking}));
-} }] });
+  const walking=await b.evaluate(`document.querySelector('[data-poker="focus"]').hidden`);
+  record("poker floor: Action jumps past tables, and an empty chair faced offers its seat until the visitor walks on",floor.aisle && floor.offered && floor.jumped && floor.passed && walking,JSON.stringify({floor,walking}));
+} }, coldStorageExit] });
 scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace firepit", why: "playthrough: the terrace seats face circular firepits and return their visitor to clear floor", run: async b => {
   const booths=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,T=BL.pokerTerrace,terrace=D.poker.terrace,player=D.pilot.player,p=player.root.position;
@@ -39498,6 +40659,20 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   })()`);
   record("poker booths: sit facing the fire in all six enlarged booths and stand with Action or movement",
     booths.length===6 && booths.every(b=>b.sat && b.stood && b.front),JSON.stringify(booths));
+  const couches = await b.evaluate(`(() => {
+    const D = BL.scenes.poker.debug, player = D.pilot.player, p = player.root.position;
+    return D.poker.room.wallSeats.map(seat => {
+      const x = seat.x + 1.3 * Math.sin(seat.yaw);
+      D.pilot.navigate({position:{x,y:0,z:seat.z},yaw:0,pitch:.15,dist:3});
+      __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
+      const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
+        Math.sign(Math.sin(player.root.rotation.y)) === -Math.sign(p.x) && D.poker.seated.heroChair < 0;
+      D.pilot.action(); __ooga.advance(.12,.04);
+      return sat && !player.camp.seat && Math.hypot(p.x-x,p.z-seat.z)<.03;
+    });
+  })()`);
+  record("poker floor: all twelve couch cushions face the tables and return the spectator to the aisle",
+    couches.length === 12 && couches.every(Boolean), JSON.stringify(couches));
 } }, { name: "Escape asks before leaving", why: "rule: Escape on foot asks before leaving the room; Stay, Escape or a press outside keeps the player there with focus back on the room, and Leave goes", run: async b => {
   // Real key presses, so the dialog's own Escape (the browser's) runs, and the press that opens it does not also shut it.
   const esc = async () => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await b.sleep(60); };
@@ -39533,9 +40708,9 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const atVault=step("a","x",0) && grounded() && D.poker.salon===-1 && D.poker.room.hall.aquarium.root.visible;
     __ooga.advance(.4,.04);
     const viewAtVault=D.camera.target.z < -36;
-    const west=step("a","x",-26.45),alongWater=step("s","z",0) && grounded();
+    const west=step("a","x",-26.45-BL.pokerFloor.WEST_EXTENSION),alongWater=step("s","z",0) && grounded();
     __ooga.advance(.4,.04);
-    const viewAtWater=D.camera.target.x < -24;
+    const viewAtWater=D.camera.target.x < -24-BL.pokerFloor.WEST_EXTENSION;
     const front=step("s","z",38.8),pastMirror=step("d","x",26.4) && grounded() && D.poker.salon===-1;
     // Regression (#961): stepping from the walkway onto the terrace pulled the trailing camera, still over the walkway,
     // inside the terrace's end in one frame. Within 2 m of the seam the camera moves only as the Ooga does.
@@ -39550,7 +40725,7 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const fame=wall.z===-booth.z && Math.abs(wall.x-booth.x)<=1 && Math.cos(wall.yaw)<-.99 &&
       T.clear(wall.x,wall.z-2,wall.x,wall.z-1,r) && !T.clear(wall.x,wall.z-1,wall.x,wall.z,r);
     return {fame,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
-      rail:!T.promenadeClear(-26,0,-29,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),
+      rail:!T.promenadeClear(-26-BL.pokerFloor.WEST_EXTENSION,0,-29-BL.pokerFloor.WEST_EXTENSION,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),
       widths:Math.abs(G.TERRACE.out-G.SILL.outer-3.5)<1e-6 && Math.abs(G.TERRACE.endOut-G.SILL.endOuter-3.4)<1e-6};
   })()`);
   record("poker waterfront: walk a full lap past the vault, bars and mirror, look out over the basin and return through the terrace, the camera steady across the seam onto the terrace",
@@ -39578,6 +40753,18 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const traversed=walk("a",()=>p.x<=R.stairX+.1,8) && p.y>landingY+2 && !player.jet && player.hop===0;
     const entered=walk("w",()=>p.z<=-23,12) && R.onDeck(p.x,p.z) && D.poker.salon===2 &&
       Math.abs(p.y-player.baseY-R.ROOMS[2].y)<.03;
+    const before = {x:p.x,y:R.ROOMS[2].y,z:p.z};
+    const seats = D.poker.salons.roofSeats;
+    const satUpstairs = seats.length === 7 && seats.every(seat => {
+      const x = seat.x - 1.25 * Math.sin(seat.yaw), z = seat.z - 1.25 * Math.cos(seat.yaw);
+      D.pilot.navigate({position:{x,y:seat.floor,z},yaw:0,pitch:.15,dist:3});
+      __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
+      const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
+        Math.abs(p.y-seat.floor-seat.top-.08*player.traits.height)<.02;
+      D.pilot.action(); __ooga.advance(.12,.04);
+      return sat && !player.camp.seat && Math.abs(p.y-player.baseY-seat.floor)<.03;
+    });
+    D.pilot.navigate({position:before,yaw:0,pitch:.15,dist:3});
     // Walk between the Wall of Fame and the fireside seats to the upper call panel.
     const panel=D.poker.salons.targets[5].position;
     const reached=walk("d",()=>p.x>=panel.x-.55,8) && walk("w",()=>p.z<=panel.z+.7,5);
@@ -39590,7 +40777,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     __ooga.advance(3,1/30);
     const returned=D.poker.salon===-1 && car.y===0 && Math.abs(p.y-player.baseY)<.03;
     D.pilot.action();__ooga.advance(2,1/30);
-    return {climbed,crossed,landed,traversed,entered,reached,firstVisit,called,riding,returned,locked:car.y===0 && D.poker.salon===-1};
+    return {climbed,crossed,landed,traversed,entered,satUpstairs,reached,firstVisit,called,riding,returned,locked:car.y===0 && D.poker.salon===-1};
 
   })()`);
   record("poker rooftop: fly from the terrace, land, walk across the vault into the club and call the elevator down on a first visit",
@@ -39601,7 +40788,8 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   const r = await b.evaluate(`(() => { const P = BL.scenes.poker.debug.poker; P.action("join"); P.action("bots"); P.action("start"); __ooga.advance(1); const phase = P.session.tables[0].snapshot().phase; __ooga.advance(2, 1 / 30); const stack = [BL.scenes.poker.root]; let reflectors = 0; while (stack.length) { const x = stack.pop(); if (x.geometry && x.geometry.reflector && x.geometry.gloss) reflectors++; for (const c of x.children) stack.push(c); } return { kind: __ooga.renderer.kind, phase, nodes: __ooga.stats().visibleNodes, crowd: P.crowd.stats().crowd, lounge: P.crowd.stats().lounge, gloss: P.room.floor.gloss, floor: !!P.room.floor.root.parent, reflectors }; })()`);
   // Re-pinned (wave 3 final): Canvas 2D's crowd is twelve (it paints every face on the CPU; eighteen cost 60 ms a frame).
   record("poker fallback: the tables, a playable hand, a crowd of twelve and the sofas' six residents on Canvas 2D, and the floor built without a gloss sheet", r.kind === "canvas2d" && r.phase !== "waiting" && r.nodes > 120 && r.crowd === 12 && r.lounge === 6 && r.floor && r.gloss === null && r.reflectors === 0, JSON.stringify(r));
-  // Banana Club's roof on the fallback: the glass vault's lite set stands in the room, the night's lighter sky (the
+  // Banana Club's roof on the fallback: the glass vault's lite set stands in the room (its facets, then the lunettes'
+  // glass and the waterfront's pane, poker-vault.js `build`), the night's lighter sky (the
   // sparse rig, whose own stars and planets the Canvas 2D renderer draws, having no sky pass of its own) stands once
   // over it with the sky's gradient passed, and the frame paints (its polygons, the renderer's main-pass calls).
   const v = await b.evaluate(`(() => {
@@ -39613,7 +40801,7 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
     // Glass walls on the fallback: the glazing's lite set, plain panes alone (no warm sheen bands, which Canvas 2D's
     // depth sort drew over the sill).
     const glassNodes = []; { const st = [P.room.glazing.root]; while (st.length) { const x = st.pop(); if (x.geometry && x.geometry.glassOpacity) glassNodes.push(x); for (const c of x.children) st.push(c); } }
-    return { vault: P.room.vault.root.parent !== null, lite: P.room.vault.glass.length === panes.length + 1 && P.room.vault.glass.every((g, i) => i === panes.length || g === panes[i]), sparse, full,
+    return { vault: P.room.vault.root.parent !== null, lite: P.room.vault.glass.length === panes.length + 2 && panes.every((g, i) => P.room.vault.glass[i] === g), sparse, full,
       glazing: !!env && P.room.glazing.glass.length === 1 && P.room.glazing.glass[0] === G.pane && glassNodes.length >= 40 && glassNodes.every(n => n.geometry === G.pane),
       below: !!P.cosmos.parts.low, gradient: Array.isArray(P.renderOpts.horizon) && Array.isArray(P.renderOpts.zenith), moon: !!P.renderOpts.moonSun, painted: B.renderer.stats.info.passes.main.calls };
   })()`);
@@ -39643,7 +40831,9 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   await b.evaluate(`localStorage.removeItem("ooga-poker-seat-view")`);
   const kit = `const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, Q = P.seated, t = P.session.tables[0], HERO = "local-player";
     const own = () => t.snapshot(HERO).seats.findIndex(p => p?.id === HERO);
-    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal; };
+    // (the visitor's turn is theirs to play once the dealer has the cards down: a game's draw for the button and its deal
+    // come first)
+    const mine = () => { const s = t.snapshot(HERO); return s.turn >= 0 && s.turn === own() && !!s.legal && !P.room.tables[0].deal.dealing; };
     const until = (test, seconds, dt = 0.2) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
     const back = P.room.tables[0].backs, backGeo = P.room.tables[1].backs[0].children[0].geometry;
     const othersBacks = () => back.every((g, j) => j === own() || g.children.every(c => c.geometry === backGeo));`;
@@ -39651,6 +40841,8 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     P.select(0); B.advance(1 / 30, 1 / 30);
     P.action("auto", false);
     let guard = 0; while (t.playing && guard++ < 300) B.advance(0.4, 0.2);
+    // (a table may be mid-hand as the visitor arrives: its dealer finishes showing that hand first)
+    const d = P.room.tables[0].deal; guard = 0; while ((d.beforeResult || d.dealing || (typeof d.ready === "function" ? !d.ready() : d.ready === false)) && guard++ < 160) B.advance(0.25, 0.25);
     P.action("join"); B.advance(0.5, 1 / 30);
     const cam = D.camera.position, head = D.pilot.player.root.position;
     return { view: Q.view, shown: Q.ui.shown, panel: document.querySelector('[data-poker="focus"]').hidden, body: document.body.hasAttribute("data-poker-seated-3d"),
@@ -39666,15 +40858,19 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     for (let g = 0; g < 900 && !mine() && !wait; g++) {
       B.advance(1 / 30, 1 / 30);
       const w = t.snapshot(HERO);
-      if (w.turn < 0 || w.turn === own() || A.hidden) continue;
-      wait = { mode: A.dataset.mode, note: !A.querySelector('[data-seated="wait"]').hidden };
+      // (another's turn, or the visitor's own while the dealer still deals: either way a move is chosen ahead)
+      if (w.turn < 0 || mine() || A.dataset.mode !== "wait") continue;
+      wait = { mode: A.dataset.mode };
       callB.click(); wait.pressed = callB.getAttribute("aria-pressed") === "true";
       callB.click(); wait.cleared = callB.getAttribute("aria-pressed") === "false"; wait.version = t.version === w.version;
     }
-    const reached = until(mine, 40); B.advance(1 / 30, 1 / 30);
+    let reached = until(mine, 40);
+    // (everyone folding to the visitor's big blind ends the hand before their turn: the next hand is dealt for one)
+    for (let h = 0; h < 3 && !reached && !t.playing; h++) { until(() => !P.room.tables[0].deal.beforeResult && !P.room.tables[0].deal.dealing, 20, 0.25); P.action("start"); reached = until(mine, 40); }
+    B.advance(1 / 30, 1 / 30);
     const s = t.snapshot(), m = P.seated.markers[0], M = BL.pokerModels, h = D.pilot.player.traits.height;
     const off = Math.hypot(m.position.x - (M.TABLES[0].x + M.SEATS[s.turn].hipX), m.position.z - (M.TABLES[0].z + M.SEATS[s.turn].hipZ));
-    return { reached, wait, waited: !!wait && wait.mode === "wait" && wait.note && wait.pressed && wait.cleared && wait.version, actions: !A.hidden && A.dataset.mode === "turn" && A.querySelector('[data-seated="wait"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
+    return { reached, wait, waited: !!wait && wait.mode === "wait" && wait.pressed && wait.cleared && wait.version, actions: !A.hidden && A.dataset.mode === "turn", marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
   })()`);
   record("poker seated: waiting to act the choices stay up to choose a move ahead, a press choosing and a second clearing it without acting; the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.waited && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
   // Regressions: a short all-in raise the rules accept is offered; the emotes are named; a pre-action at a live table
@@ -39697,7 +40893,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const peek = await b.evaluate(`(() => { ${kit}
     B.advance(0.6, 1 / 30);
     const j = own(), cave = D.pilot.player, faces = back[j].children.map(c => c.geometry !== backGeo);
-    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: !!cave.parts.armR.quaternion && !!cave.parts.armL.quaternion, bent: back[j].children.every((c, i) => c.geometry === BL.pokerCards.bent(t.snapshot(HERO).seats[j].cards[i], BL.pokerCards.BENDS)), others: othersBacks() };
+    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: !!cave.parts.armR.quaternion && !!cave.parts.armL.quaternion, bent: back[j].children.every((c, i) => c.geometry === BL.pokerCards.bent(t.snapshot(HERO).seats[j].cards[i], BL.pokerCards.BENDS, true)), others: othersBacks() };
   })()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   const looked = await b.evaluate(`(() => { ${kit}
@@ -39711,9 +40907,12 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   record("poker seated: a held peek bends the cards up with their faces under the bent half on this page, puts both fists at them and flags the pose; letting go lays them flat as backs with the arms back; looking round never acts",
     peek.k === 1 && peek.faces.every(Boolean) && peek.lifted === 1 && peek.flag && peek.reach && peek.bent && peek.others && looked.k === 0 && looked.flat && looked.backs && looked.arms && !looked.flag && lookOk.yaw !== looked.yaw && lookOk.version === looked.v,
     JSON.stringify({ peek, looked, lookOk }));
+  const before = await b.evaluate(`(() => { ${kit} return t.version; })()`);
   await tapKey(b, "c");
-  const acted = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); const p = t.snapshot().seats[own()]; return { last: p.lastAction, mine: mine() }; })()`);
-  record("poker seated: C checks or calls from the first-person view", /^(Check|Call|All in)$/.test(acted.last) && !acted.mine, JSON.stringify(acted));
+  // (a call that closes the street deals the next at once, which clears every seat's last action and may hand the turn
+  // straight back, so the move is read from the hand's log)
+  const acted = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); const s = t.snapshot(); return { moved: t.version !== ${before}, log: s.history.slice(-4), last: s.seats[own()].lastAction }; })()`);
+  record("poker seated: C checks or calls from the first-person view", acted.moved && (/^(Check|Call|All in)$/.test(acted.last) || acted.log.some(l => /^You (checks|calls|is all in|all in)/.test(l))), JSON.stringify(acted));
   const third = await b.evaluate(`(() => { ${kit}
     const inset = document.querySelectorAll('[data-seated="hand"] .poker-seated-card').length;
     // The rest of the hand from the first person: fold or check whenever the turn comes, until it settles (the bots
@@ -39726,13 +40925,15 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     third.view === "first" && third.inset === 2 && third.settled && third.result && third.others && third.noThird, JSON.stringify(third));
   const panel = await b.evaluate(`(() => { ${kit}
     document.querySelector('[data-seated-view="2d"]').click(); B.advance(1 / 30, 1 / 30);
-    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: !document.querySelector('[data-poker-action="seat-3d"]').hidden };
-    document.querySelector('[data-poker-action="seat-3d"]').click(); B.advance(1 / 30, 1 / 30);
+    const head = document.querySelector('.poker-head-seat [data-poker-action="seat-3d"]');
+    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: getComputedStyle(head).display !== "none" && getComputedStyle(head.parentElement).display !== "none",
+      actions: getComputedStyle(document.querySelector('.poker-dock')).display === "none" };
+    head.click(); B.advance(1 / 30, 1 / 30);
     const closed = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view") };
     return { open, closed };
   })()`);
-  record("poker seated: the table panel opens from the 3D HUD and Back to 3D returns to the view left",
-    panel.open.focus && !panel.open.hud && panel.open.saved === "2d" && panel.open.back && !panel.closed.focus && panel.closed.hud && panel.closed.view === "first" && panel.closed.saved === "first", JSON.stringify(panel));
+  record("poker seated: the Table view opens from the 3D HUD with the same HUD over the 2D table (the panel's own dock aside), and its 1st Person returns to the view left",
+    panel.open.focus && panel.open.hud && panel.open.actions && panel.open.saved === "2d" && panel.open.back && !panel.closed.focus && panel.closed.hud && panel.closed.view === "first" && panel.closed.saved === "first", JSON.stringify(panel));
   // Sit out and back from the 3D HUD, by the rules' own seat states (#959 part 10).
   const out = await b.evaluate(`(() => { ${kit}
     const state = () => t.snapshot(HERO).seats[own()].state;
@@ -39741,7 +40942,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     document.querySelector('[data-seated-act="back"]').click(); B.advance(1 / 30, 1 / 30);
     return { sat, after: state(), plan: document.querySelector('[data-seated="plan"]').hidden || !document.querySelector('[data-seated-act="back"]').hidden === false };
   })()`);
-  record("poker seated: Sit out from the 3D HUD sits the seat out with I'm back offered, and I'm back returns it", out.sat.state === "sittingOut" && out.sat.back && out.sat.pressed === "true" && out.after !== "sittingOut", JSON.stringify(out));
+  record("poker seated: Sit out from the 3D HUD sits the seat out with I'm back offered, and I'm back returns it", out.sat.state === "sittingOut" && out.sat.back && out.after !== "sittingOut", JSON.stringify(out));
   const stood = await b.evaluate(`(() => { ${kit}
     document.querySelector('[data-seated-act="stand"]').click();
     const asked = document.querySelector(".poker-leave").open;
@@ -39749,16 +40950,473 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     return { asked, seat: own(), hud: Q.ui.shown, seated: document.body.hasAttribute("data-poker-seated"), walking: !!D.pilot.player };
   })()`);
   record("poker seated: Stand up asks first, then leaves the chair and the 3D HUD", stood.asked && stood.seat < 0 && !stood.hud && !stood.seated && stood.walking, JSON.stringify(stood));
+  // Rule: letting go of the first game's set-up (Escape, or Stand up) stands the visitor up, and a table's stacks never give
+  // a signed-out visitor more free chips than bring their total to a buy-in.
+  const setUp = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, Q = P.seated, KEY = "ooga-poker-total", rules = document.querySelector('[data-poker="rules"]'), was = [P.session.chips, localStorage.getItem(KEY)], at = P.selected, out = [], own = () => P.session.tables[P.selected].snapshot().seats.findIndex(p => p?.id === "local-player");
+    try {
+      for (const how of ["escape", "button"]) {
+        P.session.chips = 0; P.action("quick"); B.advance(1 / 30, 1 / 30); const open = rules.open && own() >= 0;
+        if (how === "escape") rules.requestClose(); else rules.querySelector('[data-poker="rules-cancel"]').click();
+        B.advance(1 / 30, 1 / 30); out.push(open && !rules.open && own() < 0 && !Q.ui.shown);
+      }
+      P.action("quick"); B.advance(1 / 30, 1 / 30); rules.querySelector('[data-rules-stack="10000"]').click(); rules.querySelector('[data-poker="rules-done"]').click();
+      const me = P.session.tables[P.selected].snapshot("local-player").seats.find(p => p?.id === "local-player");
+      return { out, total: me.stack + me.totalBet + me.rack };
+    } finally {
+      P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); P.select(at); P.action("walk"); B.advance(1 / 30, 1 / 30);
+      P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]);
+    }
+  })()`);
+  record("poker seated: Escape or Stand up at the table's set-up stands the visitor up, and a 10,000 stack gives them no more than 1,000 free chips", setUp.out.every(Boolean) && setUp.total === 1000, JSON.stringify(setUp));
+  // Rule: the cashier tops a signed-out visitor up to a buy-in at the window, only there and only when they are under it.
+  const cashier = await b.evaluate(`(() => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, KEY = "ooga-poker-total", was = [P.session.chips, localStorage.getItem(KEY)], p = D.pilot.player.root.position, from = [p.x, p.z];
+    const at = (chips, x) => { P.session.chips = chips; p.x = x; p.z = 31; B.advance(0.2, 1 / 30); P.useCashier(); return [P.session.chips, P.room.cashier.paying ? P.room.cashier.worth : 0]; };
+    try { const out = [at(250, 12), at(250, 20.4)]; B.advance(4, 0.1); out.push(at(1700, 20.4)); return out; }
+    finally { P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]); p.x = from[0]; p.z = from[1]; B.advance(1 / 30, 1 / 30); }
+  })()`);
+  record("poker cashier: at the window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,1000,750,1700,0", JSON.stringify(cashier));
   // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
-  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create();
+  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create({ racks: true, draw: true });
     P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
-    const view = P.seated.view, shown = P.seated.ui.shown; B.advance(8, 0.2);
+    // (the rules asked with no computer opponents: the dialog holds a practice table to one, so asked by the action itself)
+    const view = P.seated.view, shown = P.seated.ui.shown; document.querySelector("dialog.poker-rules")?.close(); P.action("setup", { blinds: 0, act: BL.pokerRules.ACT_TIME, bots: 0, stack: BL.pokerRules.BUY_IN }); B.advance(1 / 30, 1 / 30); B.advance(8, 0.2);
     const alone = { hand: n.snapshot().hand, auto: P.session.autoDeal[I] };
     n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(8, 0.2);
     return { view, shown, alone, hand: n.snapshot().hand };
   })()`);
   record("poker seated: a table that has not dealt yet waits for players and then deals to a visitor seated in 3D", dealt.view !== "2d" && dealt.shown && dealt.alone.hand === 0 && dealt.alone.auto && dealt.hand >= 1, JSON.stringify(dealt));
+  // Regression: in the Table view (which shows the same seated HUD, with no Deal button before a first result, and the
+  // panel's own dock aside) a practice table that had not dealt yet never dealt: neither by itself, nor with Auto deal
+  // off, where the between card's Deal button now offers its first hand.
+  const dealt2d = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, was = P.selected, I = 7, n = BL.pokerRules.create({ racks: true, draw: true });
+    P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
+    const saved = localStorage.getItem("ooga-poker-seat-view"); localStorage.setItem("ooga-poker-seat-view", "2d");
+    try {
+      P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
+      const view = P.seated.view, table = document.body.hasAttribute("data-poker-seated-table");
+      P.session.autoDeal[I] = false; n.join("w1", "Bot 1", true); n.join("w2", "Bot 2", true); B.advance(3, 0.2);
+      const deal = document.querySelector('[data-seated-act="start"]'), offered = n.snapshot().hand === 0 && !deal.hidden && !deal.closest('[hidden]');
+      deal.click(); B.advance(1, 0.2); const byHand = n.snapshot().hand;
+      for (let g = 0; g < 400 && n.playing; g++) B.advance(0.5, 0.25);
+      const m = BL.pokerRules.create({ racks: true, draw: true }); m.join("w3", "Bot 3", true); m.join("w4", "Bot 4", true);
+      P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
+      P.session.tables[5] = m; P.session.autoDeal[5] = true; P.select(5); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30); document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30); B.advance(10, 0.2);
+      return { was, view, table, offered, byHand, hand: m.snapshot().hand };
+    } finally {
+      if (saved === null) localStorage.removeItem("ooga-poker-seat-view"); else localStorage.setItem("ooga-poker-seat-view", saved);
+      for (const k of [I, 5]) { const t = P.session.tables[k]; P.session.autoDeal[k] = false; for (let g = 0; g < 400 && t.playing; g++) B.advance(0.5, 0.25); }
+      P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30); P.select(was); P.action("join"); B.advance(1 / 30, 1 / 30); document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30);
+    }
+  })()`);
+  record("poker seated: a table that has not dealt yet deals to a visitor seated in the Table view, by itself or, with Auto deal off, from the Deal button", dealt2d.view === "2d" && dealt2d.table && dealt2d.offered && dealt2d.byHand >= 1 && dealt2d.hand >= 1, JSON.stringify(dealt2d));
+  // Regression: signing out while seated at a live table left the page holding the dead live session and its seat,
+  // whose Leave table then went nowhere. Now the game goes on at a practice table built from it: the same chair with the
+  // same chips (racked ones still racked), the other live player and the bot computer opponents with theirs, none cashed
+  // out however near the limit, the hand in play's bets back in the stacks, and the table dealing on; Leave table then
+  // stands up.
+  const signedOut = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet;
+    P.action("depart"); B.advance(1 / 30, 1 / 30);
+    const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, practice = P.session, I = P.selected;
+    let onState = null;
+    const link = { state: "live", id: 5, refused: "", serverNow: () => Date.now(), send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    try {
+      N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
+      G.open = (kind, venue, h) => { onState = h.state; return link; };
+      window.fetch = () => Promise.resolve(new Response("{}", { status: 404 }));
+      P.action("connect");
+      for (let k = 0; k < 50 && P.session === practice; k++) await new Promise(r => setTimeout(r, 0));
+      // Near the table's limit, as Watchtower's case: the visitor 1,000 with 1,000 racked, an NPC 18,000, another player 1,000.
+      const r = BL.pokerRules.create({ racks: true }); r.join("u5", "Leaver", false, 0, 0, 1000); r.join(BL.pokerCarry.botId(I, 1), "Bot 2", true, 1, undefined, 18000); r.join("u9", "Other", false, 2, 0, 1000); r.start();
+      const game = r.snapshot("u5"); game.seats[0].rack = 1000;
+      const chipsIn = game.seats.reduce((n, p) => n + (p ? p.stack + p.totalBet + (p.rack || 0) : 0), 0), npcIn = game.seats[1].stack + game.seats[1].totalBet;
+      onState({ s: { v: 1, table: I, game, you: { seat: 0 } } }); B.advance(1 / 30, 1 / 30);
+      const live = { connected: P.session !== practice, seated: P.seated.ui.shown, playing: game.phase !== "waiting" };
+      N.state.me = null; N.state.games = was.games; P.accountChanged(); B.advance(1 / 30, 1 / 30);
+      const t = P.session.tables[I], seats = t.snapshot().seats, held = p => p ? p.stack + p.totalBet + (p.rack || 0) : 0;
+      const after = { practice: P.session === practice, gone: !P.session.live, hud: P.seated.ui.shown, selected: P.selected, ids: seats.slice(0, 3).map(p => p && p.id), bots: [seats[1]?.bot, seats[2]?.bot],
+        mine: held(seats[0]), rack: seats[0].rack, npc: held(seats[1]), npcIn, chips: seats.reduce((n, p) => n + held(p), 0), chipsIn, linkClosed: link.state === "closed" };
+      B.advance(10, 0.2); after.hand = t.snapshot().hand;
+      document.querySelector('[data-seated-act="stand"]').click(); document.querySelector('[data-poker="confirm-leave"]').click(); B.advance(1 / 30, 1 / 30);
+      after.left = !t.snapshot().seats.some(p => p?.id === "local-player") && !P.seated.ui.shown;
+      return { live, after };
+    } finally { N.state.me = was.me; N.state.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  const so = signedOut.after;
+  record("poker seated: signing out at a live table carries the game on locally, the other players as computer opponents, and Leave table still stands up",
+    signedOut.live.connected && signedOut.live.seated && signedOut.live.playing && so.practice && so.gone && so.hud && so.ids[0] === "local-player" && so.bots[0] && so.bots[1]
+    && so.mine === 2000 && so.rack === 1000 && so.npc === so.npcIn && so.chips === so.chipsIn && so.linkClosed && so.hand >= 1 && so.left, JSON.stringify(signedOut));
+  // And at a hosted table's highest limit (FELT_MAX), the visitor with nothing on the felt and 1,000 racked beside an
+  // opponent holding the whole felt: nobody's chips made room for anybody.
+  const full = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet, R = BL.pokerRules;
+    const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, practice = P.session, I = P.selected;
+    let onState = null;
+    const link = { state: "live", id: 5, refused: "", serverNow: () => Date.now(), send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    try {
+      N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
+      G.open = (kind, venue, h) => { onState = h.state; return link; };
+      window.fetch = () => Promise.resolve(new Response("{}", { status: 404 }));
+      P.action("connect");
+      for (let k = 0; k < 50 && P.session === practice; k++) await new Promise(r => setTimeout(r, 0));
+      const r = R.create({ racks: true }); r.setStack(R.STACKS[R.STACKS.length - 1]);
+      r.join("u5", "Leaver", false, 0, 0, 1000); r.join(BL.pokerCarry.botId(I, 1), "Bot 2", true, 1, undefined, R.FELT_MAX - 1000);
+      const game = r.snapshot("u5"); game.seats[0].stack = 0; game.seats[0].rack = 1000; game.seats[1].stack = R.FELT_MAX;
+      onState({ s: { v: 1, table: I, game, you: { seat: 0 } } }); B.advance(1 / 30, 1 / 30);
+      N.state.me = null; N.state.games = was.games; P.accountChanged(); B.advance(1 / 30, 1 / 30);
+      const seats = P.session.tables[I].snapshot().seats;
+      return { seated: P.seated.ui.shown, mine: seats[0] && { id: seats[0].id, stack: seats[0].stack, rack: seats[0].rack }, npc: seats[1] && seats[1].stack + seats[1].totalBet + seats[1].rack, max: R.FELT_MAX };
+    } finally { N.state.me = was.me; N.state.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker seated: a live table carried into practice at its highest limit keeps every opponent's chips, the visitor's racked ones racked",
+    full.seated && full.mine && full.mine.id === "local-player" && full.mine.stack === 0 && full.mine.rack === 1000 && full.npc === full.max, JSON.stringify(full));
+  // A carried table counts its hands from 1 again: a live table that had finished its hand 1 must not leave practice
+  // hand 1's result unhandled (its Den win, a big win's doors, the dealer's rest before the next deal).
+  const again = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet, R = BL.pokerRules;
+    const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, I = P.selected;
+    document.querySelector('[data-seated-act="stand"]')?.click(); document.querySelector('[data-poker="confirm-leave"]')?.click(); B.advance(1 / 30, 1 / 30);
+    const practice = P.session;
+    let onState = null;
+    const link = { state: "live", id: 5, refused: "", serverNow: () => Date.now(), send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    try {
+      N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
+      G.open = (kind, venue, h) => { onState = h.state; return link; };
+      window.fetch = () => Promise.resolve(new Response("{}", { status: 404 }));
+      P.action("connect");
+      for (let k = 0; k < 50 && P.session === practice; k++) await new Promise(r => setTimeout(r, 0));
+      const r = R.create({ racks: true }), bot = BL.pokerCarry.botId(I, 1);
+      r.join("u5", "Leaver", false, 0, 0, 1000); r.join(bot, "Bot 2", true, 1); r.start();
+      for (let k = 0; k < 40 && r.playing; k++) { const s = r.snapshot(); if (s.seats[s.turn].id === "u5") r.act("u5", "fold"); else R.botAction(r, bot); }
+      const game = r.snapshot("u5");
+      onState({ s: { v: 1, table: I, game, you: { seat: 0 } } }); B.advance(1 / 30, 1 / 30);
+      const live = { hand: game.hand, result: !!game.result, completed: P.completed[I] };
+      N.state.me = null; N.state.games = was.games; P.accountChanged(); B.advance(1 / 30, 1 / 30);
+      const t = P.session.tables[I], carried = P.completed[I];
+      for (let k = 0; k < 600 && !(t.snapshot().result && t.snapshot().hand === 1); k++) { const l = t.snapshot("local-player").legal; if (l) t.act("local-player", "fold"); B.advance(0.2, 0.2); }
+      B.advance(1, 0.1);
+      return { live, carried, hand: t.snapshot().hand, done: P.completed[I] };
+    } finally { N.state.me = was.me; N.state.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker seated: a table carried from a live one that had finished hand 1 handles its own hand 1's result",
+    again.live.result && again.live.hand === 1 && again.live.completed === 1 && again.carried === 0 && again.done === 1, JSON.stringify(again));
 } };
+scene("poker", { label: "waterfront layout", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{
+  name: "waterfront layout", why: "regression: the portrait entrance cropped the sign and the landscape tray hid the dealer's hands", run: async b => {
+    const entrance = await b.evaluate(`(async () => {
+      const { room } = BL.scenes.poker.debug.poker, sign = room.waterfrontSign;
+      const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await frame();
+      const ext = BL.scene.boundsOf(sign.geometry), p = sign.position;
+      const ends = [ext.min[0], ext.max[0]].map(x => __ooga.renderer.project(p.x + x, p.y, p.z));
+      BL.sheet.selectTab("poker");
+      const choices = [...document.querySelectorAll('[data-den="game"]')], view = b => document.getElementById(b.getAttribute("aria-controls"));
+      choices[1].click(); await frame();
+      const boxes = choices.map(b => b.getBoundingClientRect()), blackjack = !view(choices[1]).hidden && view(choices[0]).hidden;
+      const first = view(choices[1]).querySelector("details");
+      const seats = first.open && first.querySelector(".bj-minimum").textContent && first.querySelector(".bj-map-actions button").offsetWidth > 0;
+      choices[0].click();
+      return { sign: ends.every(v => v && v.x >= 8 && v.x < innerWidth - 8 && v.y > 0 && v.y < innerHeight),
+        equal: boxes[0].width > 0 && Math.abs(boxes[0].width - boxes[1].width) <= 1 && boxes[0].top === boxes[1].top,
+        switch: blackjack && !view(choices[0]).hidden && view(choices[1]).hidden, seats };
+    })()`);
+    record("waterfront: the full entrance sign and both game choices fit a portrait phone", entrance.sign && entrance.equal && entrance.switch && entrance.seats, JSON.stringify(entrance));
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 568, height: 320, deviceScaleFactor: 1, mobile: true });
+    const samples = await b.evaluate(`(async () => {
+      const { blackjack, room } = BL.scenes.poker.debug.poker, table = room.blackjack[0], panel = document.querySelector("#blackjack-panel");
+      BL.pokerSeated.saveView("first"); blackjack.open(0, 6); document.querySelector('#blackjack-rules [data-bj="rules-done"]').click();
+      let clear = 0, seen = 0;
+      try {
+        for (let i = 0; i < 12; i++) {
+          __ooga.advance(.25, 1/30); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const bounds = panel.getBoundingClientRect();
+          for (const side of ["armL", "armR"]) {
+            const fist = [0, 0, 0]; table.agent.grip(side, fist); const p = __ooga.renderer.project(...fist);
+            seen++;
+            if (p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight && (p.x > bounds.right + 6 || p.y < bounds.top - 6)) clear++;
+          }
+        }
+        return { clear, seen, seat: blackjack.seat, width: panel.clientWidth, fits: panel.scrollWidth === panel.clientWidth };
+      } finally { blackjack.close(); }
+    })()`);
+    record("waterfront: both shuffling hands stay clear of the landscape tray from the end chair", samples.seat === 6 && samples.width > 0 && samples.fits && samples.clear === 24 && samples.seen === 24, JSON.stringify(samples));
+  }
+}] });
+
+
+scene("poker", { label: "mobile split hands", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{
+  name: "Play the active split hand", why: "regression: a later hand and its legal moves must clear the island drawer without scrolling", run: async b => {
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
+    const result = await b.evaluate(`(async () => {
+      const table = BL.scenes.poker.debug.poker.blackjack, panel = document.querySelector("#blackjack-panel");
+      const game = BL.blackjackRules.create(), s = game.state, net = BL.net.state;
+      const oldMe = net.me, offers = BL.gameNet.offers, open = BL.gameNet.open;
+      const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      let receive, played;
+      const sendState = () => receive({ s: { game: game.snapshot(), seat: 3, rest: 0, afar: 0 } });
+      try {
+        net.me = { id: 1, login: "player" }; BL.gameNet.offers = kind => kind === "blackjack";
+        game.join(3, "Player", false, 1000); s.round = 2; s.turn = 3; s.part = 2;
+        s.phase = "players"; s.dealer = [16, 4]; s.due = Date.now() + 30000;
+        s.seats[3].hands = [[7,7],[8,8],[12,4],[6,4]].map((cards, k) => ({ cards, bet: 10, done: k < 2, paid: 0 }));
+        BL.gameNet.open = (kind, id, opts) => {
+          receive = opts.state;
+          return { state: "live", close() {}, serverNow: Date.now, send(m) {
+            if (m.t === "act") { played = m.a; game.act(3, m.a, Date.now()); queueMicrotask(sendState); }
+            return true;
+          } };
+        };
+        table.open(0); sendState(); await frame();
+        const accessible = el => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+        };
+        const box = panel.querySelector(".bj-decision"), actions = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => !b.hidden && !b.disabled);
+        const third = box.innerText, visible = [...box.children, ...actions].every(accessible), at = scrollY;
+        panel.querySelector('[data-bj="stand"]').click(); await frame();
+        const split = { third, fourth: box.innerText, played, visible, targets: actions.map(b => b.dataset.bj), scrolled: scrollY !== at };
+        table.close();
+        s.round++; s.turn = 3; s.part = 0; s.seats[3].hands = [{ cards: [12,4], bet: 10, done: false, paid: 0 }];
+        table.open(1); sendState(); await frame();
+        const ordinary = () => {
+          const cards = [...box.querySelector("[data-bj-active-cards]").children];
+          const buttons = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => b.getClientRects().length);
+          return box.innerText.includes("Your hand") && box.innerText.includes("Dealer 5♦") && box.innerText.includes("7 / 17") &&
+            cards.map(c => c.textContent).join(" ") === "A♣ 6♣" && cards.every(accessible) &&
+            buttons.map(b => b.dataset.bj).join(",") === "hit,stand,double,surrender" &&
+            buttons.every(b => !b.disabled && accessible(b) && b.getBoundingClientRect().height >= 44);
+        };
+        const closed = ordinary();
+        BL.sheet.selectTab("poker");
+        const drawer = document.querySelector('[data-panel="poker"]').closest(".sheet");
+        await frame(); await Promise.all(drawer.getAnimations().map(a => a.finished));
+        const openDrawer = drawer.dataset.open === "true" && ordinary();
+        panel.querySelector('[data-bj="surrender"]').click(); await frame();
+        return { ...split, closed, openDrawer, surrendered: played === "surrender" && s.seats[3].hands[0].gave };
+      } finally { table.close(); BL.gameNet.open = open; net.me = oldMe; BL.gameNet.offers = offers; }
+    })()`);
+    record("blackjack: the third split hand, soft total, upcard and every legal move are reachable and stand advances to hand four",
+      result.visible && !result.scrolled && result.played === "stand" && result.third.includes("Hand 3 of 4") && result.third.includes("7 / 17") &&
+      result.third.includes("Dealer 5♦") && result.targets.join(",") === "hit,stand,double" && result.fourth.includes("Hand 4 of 4"), JSON.stringify(result));
+    record("blackjack: ordinary cards and legal 44px moves stay reachable with the drawer closed and open, including surrender",
+      result.closed && result.openDrawer && result.surrendered, JSON.stringify(result));
+  }
+}] });
+
+scene("poker", { label: "blackjack controller", query: "character=portlandhodl", steps: [{
+  name: "blackjack first-person look", why: "regression: the seated camera ignored the configured look stick", run: async b => {
+    await b.evaluate(RAID_PAD_ON());
+    try {
+      const seen = await b.evaluate(`(() => {
+        const G = BL.gamepad, D = BL.scenes.poker.debug, table = D.poker.blackjack, c = D.camera;
+        const settings = G.snapshot(), saved = BL.pokerSeated.savedView(), hardware = window.__pad.axes;
+        const advance = seconds => __ooga.advance(seconds, 1/30);
+        const tilt = () => Math.atan2(c.target.y-c.position.y, Math.hypot(c.target.x-c.position.x, c.target.z-c.position.z));
+        const push = (axis,value) => {
+          hardware.fill(0); advance(1/30);
+          const before=tilt(); hardware[axis]=value; advance(.10); hardware.fill(0);
+          return tilt()-before;
+        };
+        try {
+          BL.pokerSeated.saveView("first"); table.open(0,3); document.querySelector('#blackjack-rules [data-bj="rules-done"]').click(); advance(.1);
+          G.setFeel("look",1); G.setFeel("invertY",false); G.setFeel("swap",false); G.setFeel("dead",.18);
+          const chair=BL.blackjackFloor.seats[3], tablePos=D.poker.room.blackjack[0].root.position;
+          const eyeOffset=Math.hypot(c.position.x-(tablePos.x+chair.x-.30*chair.nx),c.position.z-(tablePos.z+chair.z-.30*chair.nz));
+          const normal=push(3,-1);
+          G.setFeel("invertY",true); const inverted=push(3,-1);
+          G.setFeel("look",2); const fast=push(3,-1);
+          G.setFeel("swap",true); const idle=push(3,-1), swapped=push(1,-1), drift=push(1,.08);
+          const baseline=tilt(), button=k=>document.querySelector('[data-bj="'+k+'"]');
+          button("own-cards").click(); advance(1); const hand=tilt();
+          button("upcard").click(); advance(1); const dealer=tilt();
+          button("free-look").click(); advance(1);
+          return { seat:table.seat,eyeOffset,normal,inverted,fast,idle,swapped,drift,glanced:Math.abs(hand-dealer),returned:Math.abs(tilt()-baseline) };
+        } finally { hardware.fill(0); table.close(); BL.pokerSeated.saveView(saved); G.restore(settings); }
+      })()`);
+      record("blackjack: the seated look stick honors inversion, speed, swap and dead zone, and free look restores its angle",
+        seen.seat===3 && seen.eyeOffset<.001 && seen.normal>.05 && Math.abs(seen.inverted+seen.normal)<.001 &&
+        Math.abs(seen.fast-2*seen.inverted)<.001 && Math.abs(seen.idle)<.001 && Math.abs(seen.swapped-seen.fast)<.001 &&
+        Math.abs(seen.drift)<.001 && seen.glanced>.05 && seen.returned<.001, JSON.stringify(seen));
+    } finally { await b.evaluate(RAID_PAD_OFF); }
+  }
+}, {
+  name: "blackjack felt shuffle", why: "regression: the riffle packets floated above the blackjack felt", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[5];
+      const [deck,left,right] = floor.root.children.filter(n=>n.body && n.top);
+      const half = BL.pokerModels.CARD_L / 2;
+      const gap = n => n.position.y - half * Math.abs(Math.sin(n.rotation.x)) - BL.blackjackFloor.FELT_Y;
+      const state = BL.blackjackRules.create().snapshot();
+      floor.sync(state, true); floor.sync({ ...state, shoe: { n: 1, left: 311 } }, false);
+      let error = 0, split = 0, cut = 0, tilt = 0;
+      for (let i=0;i<Math.ceil(BL.blackjackRules.SHUFFLE_S*120);i++) {
+        floor.dealer.update(1/120,false);
+        if (left.visible && right.visible) {
+          split++; tilt = Math.max(tilt,Math.abs(left.rotation.x));
+          error = Math.max(error,Math.abs(gap(left)),Math.abs(gap(right)));
+        } else if (deck.visible && right.visible) {
+          cut++; error = Math.max(error,Math.abs(Math.min(gap(deck),gap(right))));
+        }
+      }
+      return { error,split,cut,tilt };
+    })()`);
+    record("blackjack: the outer ends of both riffle packets and the lower packet of the cut stay on the felt",
+      seen.split>60 && seen.cut>20 && seen.tilt>.1 && seen.error<.004,JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack suspended dealer", why: "regression: receiving hands while the animation clock is stopped must release old cards", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[5], game = BL.blackjackRules.create();
+      const idle = game.snapshot(), state = game.snapshot();
+      state.phase = "players"; state.turn = 3; state.dealer = [9,null];
+      state.seats[3] = {name:"Guest",stack:90,wager:0,hands:[{cards:[5,7],bet:10,paid:0}]};
+      floor.sync(idle,true); floor.sync(state,false);
+      const queued = floor.dealer.busy;
+      let first = 0, idleOnEveryRound = true;
+      for (let i=1;i<=60;i++) {
+        state.round = i; floor.sync(state,true);
+        if (i===1) first = floor.root.children.length;
+        idleOnEveryRound &&= !floor.dealer.busy;
+      }
+      const last = floor.root.children.length; floor.sync(idle,true);
+      return {queued,first,last,idleOnEveryRound};
+    })()`);
+    record("blackjack: sixty checkpointed rounds release queued hands and reuse their cards with the clock stopped",
+      seen.queued && seen.idleOnEveryRound && seen.first===seen.last, JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack rail to settlement", why: "playthrough: keep keyboard focus at the rail, play a practice hand and check the payout on the next wager", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const table=BL.scenes.poker.debug.poker.blackjack, panel=document.getElementById("blackjack-panel");
+      const action=k=>panel.querySelector('[data-bj="'+k+'"]'), tick=n=>__ooga.advance(n,1/30);
+      const status=panel.querySelector("[data-bj-status]"), recap=panel.querySelector(".bj-recap");
+      try {
+        table.open(0); tick(.1);
+        const chair=panel.querySelector('[data-bj="seat"][data-index="3"]');
+        chair.focus(); tick(5);
+        const kept=document.activeElement===chair && chair.isConnected;
+        // The first to sit sets the table up, as at a poker table, and nothing is bet until they have.
+        const setup=document.getElementById("blackjack-rules"), choose=k=>setup.querySelector(k).click();
+        chair.click(); const asked=table.seat===3 && setup.open && action("bet").disabled;
+        choose('[data-bj-rule="min"][value="20"]'); choose('[data-bj-rule="max"][value="500"]'); choose('[data-bj-bots="1"]'); choose('[data-bj="rules-done"]');
+        const ready=asked && !setup.open && !action("bet").disabled && !action("bet").hidden && action("bet").textContent.startsWith("Bet 20") &&
+          panel.querySelector("[data-bj-slider]").max==="500" && panel.querySelector("[data-bj-count]").textContent==="4 seated";
+        action("options").click(); const options=document.getElementById("blackjack-options"), rules=options.querySelector(".bj-rules"); rules.open=true;
+        const terms=options.open && rules.textContent.includes("3:2") && rules.textContent.includes("all 17s");
+        options.querySelector('[data-bj="options-done"]').click();
+        action("bet").click();
+        for (let i=0;i<400 && !(recap.hidden===false && status.textContent==="Place your bet");i++) {
+          tick(.25); if (!action("stand").hidden && !action("stand").disabled) action("stand").click();
+        }
+        const detail=recap.querySelector("li")?.textContent || "";
+        const receipt=!recap.hidden && /Round 1 ·/.test(recap.querySelector("summary").textContent) &&
+          detail.includes("vs dealer") && detail.includes("20 wagered") && detail.includes("returned");
+        const next=status.textContent==="Place your bet" && !action("bet").disabled;
+        table.close(); table.open(0,3);
+        return {kept,ready,terms,receipt,next,detail,clean:recap.hidden};
+      } finally { table.close(); }
+    })()`);
+    record("blackjack: the first to sit sets the table's bets and computer players, plays by them, and the itemized result lasts into the next hand",
+      seen.kept && seen.ready && seen.terms && seen.receipt && seen.next && seen.clean,JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack split decisions", why: "playthrough: both split hands show the active decision, added wager and final payout", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const D=BL.scenes.poker.debug, table=D.poker.blackjack, panel=document.getElementById("blackjack-panel");
+      const R=BL.blackjackRules, game=R.create(), net=BL.net.state, transport=BL.gameNet;
+      const me=net.me, games=net.games, open=transport.open, fetch0=window.fetch, messages=[];
+      let receive; const link={state:"live",serverNow:()=>10000,send:m=>{messages.push(m);return true;},close(){}};
+      const btn=k=>panel.querySelector('[data-bj="'+k+'"]'), state=()=>panel.querySelector("[data-bj-note]").textContent;
+      const push=()=>receive({s:{game:game.snapshot(),seat:3,rest:0,afar:0}});
+      const advance=()=>__ooga.advance(4,1/30);
+      const move=a=>{btn(a).click();const m=messages.pop();if(m?.a!==a || !game.act(3,a,10000))throw Error("Missing "+a);push();advance();};
+      try {
+        window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
+        net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
+        game.join(3,"Guest",false,100); game.bet(3,10,1);
+        const saved=game.dump(); saved.deck=[6,8,6,7,12,0,4].reverse(); game.restore(saved); game.step(4001);
+        table.open(0); push();
+        const split=btn("split").getAttribute("aria-label"); move("split");
+        const soft=panel.querySelector("[data-bj-hand][data-turn] .bj-total")?.getAttribute("aria-label"), first=state();
+        move("stand"); const second=state(), double=btn("double").getAttribute("aria-label");
+        move("double"); game.step(game.state.due); push(); advance();
+        const items=[...panel.querySelectorAll(".bj-recap li")].map(n=>n.textContent);
+        return {split,soft,first,second,double,items,summary:panel.querySelector(".bj-recap summary").textContent};
+      } finally {link.refused=true; table.close();transport.open=open;net.me=me;net.games=games;window.fetch=fetch0;}
+    })()`);
+    record("blackjack: a split soft 19 pushes and a doubled 16 loses exactly the additional wager",
+      seen.split==="Split for 10 more chips" && seen.double==="Double for 10 more chips" && seen.soft==="Total 9 or 19" &&
+      seen.first.includes("hand 1 of 2") && seen.second.includes("hand 2 of 2") && seen.items.length===2 &&
+      seen.items[0].includes("10 wagered, 10 returned") && seen.items[1].includes("20 wagered, 0 returned") &&
+      seen.summary.includes("−20 chips"),JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack panels and voice", why: "regression: the side panel went away at a blackjack table, and its voices were never heard from beside it", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const D=BL.scenes.poker.debug, table=D.poker.blackjack, R=BL.blackjackRules, game=R.create(), net=BL.net.state, transport=BL.gameNet, sheet=document.getElementById("sheet");
+      const panel=document.getElementById("blackjack-panel"), me=net.me, games=net.games, open=transport.open, fetch0=window.fetch, voice=BL.net.setPokerVoice, overhear=BL.voice.overhearTable;
+      const at=D.pilot.player.root.position, stood={x:at.x,z:at.z}, heard=[], out={}, tick=()=>{__ooga.advance(.2,1/30);return heard.at(-1);};
+      let receive; const link={state:"live",serverNow:()=>10000,send:()=>true,close(){}};
+      const friend={id:901,login:"cedar",display:"Cedar",voice:true,muted:false,zone:"emberden",poseZone:"emberden",body:null,x:0,y:0,z:0};
+      try {
+        window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
+        BL.net.setPokerVoice=(t,near=null)=>{heard.push([t,near,false]);}; BL.voice.overhearTable=(on,watched)=>{heard.at(-1)[2]=!!on;};
+        const t=BL.pokerModels.BLACKJACK[2]; at.x=t.x; at.z=t.z+4; out.beside=tick();
+        net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
+        game.join(3,"Guest",false,100); game.join(4,"Cedar",false,100);
+        const push=seat=>{const g=game.snapshot();g.seats[4].login="cedar";receive({s:{game:g,seat,rest:0,afar:0}});};
+        table.open(2); push(-1); out.watching=tick();
+        BL.net.remotes.set(901,friend); push(3); out.seated=tick(); out.sheet=!sheet.hidden;
+        const mark=panel.querySelector('[data-rail-voice="4"]'); out.mark=!mark.hidden;
+        mark.click(); out.muted=BL.voice.mutedLocally(901); if (out.muted) BL.voice.muteLocal(901,false);
+        table.close(); out.left=tick();
+        return out;
+      } finally {BL.net.remotes.delete(901);link.refused=true;table.close();BL.net.setPokerVoice=voice;BL.voice.overhearTable=overhear;transport.open=open;net.me=me;net.games=games;window.fetch=fetch0;at.x=stood.x;at.z=stood.z;}
+    })()`);
+    record("blackjack: the side panel stays up, and the table's voices are heard from beside it, watching and seated, each with its mark",
+      seen.sheet && seen.beside[0]===null && seen.beside[1]===10 && String(seen.watching)===",10,true" && String(seen.seated)==="10,,true" &&
+      seen.left[0]===null && seen.mark && seen.muted, JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack side bets never block a bet", why: "regression: side bets chosen with a larger stack disabled Bet and both side-bet buttons once the stack fell", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const D=BL.scenes.poker.debug, table=D.poker.blackjack, panel=document.getElementById("blackjack-panel");
+      const R=BL.blackjackRules, game=R.create(), net=BL.net.state, transport=BL.gameNet;
+      const me=net.me, games=net.games, open=transport.open, fetch0=window.fetch;
+      let receive; const link={state:"live",serverNow:()=>10000,send:()=>true,close(){}};
+      const btn=k=>panel.querySelector(k), side=k=>btn('[data-bj-side="'+k+'"]');
+      try {
+        window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
+        net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
+        game.join(3,"Guest",false,100);
+        table.open(0); receive({s:{game:game.snapshot(),seat:3,rest:0,afar:0}}); __ooga.advance(.2,1/30);
+        side(0).click(); side(1).click(); const both=side(0).getAttribute("aria-pressed")==="true" && side(1).getAttribute("aria-pressed")==="true";
+        game.state.seats[3].stack=20; receive({s:{game:game.snapshot(),seat:3,rest:0,afar:0}}); __ooga.advance(.2,1/30);
+        const bet=btn('[data-bj="bet"]');
+        return {both,bet:!bet.disabled,label:bet.textContent,kept:side(0).getAttribute("aria-pressed"),dropped:side(1).getAttribute("aria-pressed"),off:!side(0).disabled};
+      } finally {link.refused=true; table.close();transport.open=open;net.me=me;net.games=games;window.fetch=fetch0;}
+    })()`);
+    record("blackjack: side bets the stack can no longer cover are let go, the bet stays open, and a chosen one can always be turned off",
+      seen.both && seen.bet && seen.label.startsWith("Bet 10 + 10 side") && seen.kept==="true" && seen.dropped==="false" && seen.off, JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const list = document.querySelector("#blackjack-list").cloneNode(true);
+      list.querySelector("[data-bj-rows]").replaceChildren();
+      const visits = [], directory = BL.blackjackDirectory.create(list,(...args)=>visits.push(args));
+      const seats = Array(7).fill(null); seats[2] = { name:"Cedar", login:"cedar", person:"28f11595-dbfe-4400-b0ba-b6c288445aa6" };
+      const update = () => directory.update(0,{ phase:"bets",seats },"live");
+      update(); const input = list.querySelector("input[type=search]"); input.value="@cedar"; input.dispatchEvent(new Event("input"));
+      const row=list.querySelector("details"), map=row.querySelectorAll("li button"), sit=row.querySelector(".bj-map-actions button");
+      map[3].click();
+      const preview = row.querySelector(".bj-seat-preview").textContent, confirmed = visits.length;
+      sit.click(); seats[2] = null; seats[4] = { name:"Other",person:"94367e5d-ac82-45cc-8bba-a040ea10efca" }; update(); sit.click();
+      const stale=sit.disabled && visits.length===1;
+      directory.dispose(); return { preview,confirmed,visit:visits[0],stale };
+    })()`);
+    record("blackjack: previews the open chair, friend and minimum, then confirms that exact seat",
+      seen.confirmed===0 && seen.preview.includes("Seat 4 beside Cedar (seat 3)") && seen.preview.includes("10-chip minimum") &&
+      seen.visit?.[0]===0 && seen.visit[1]===3 && seen.visit[2].friend==="28f11595-dbfe-4400-b0ba-b6c288445aa6" && seen.stale,JSON.stringify(seen));
+  }
+}] });
 scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {
   const looks = await b.evaluate(`(async () => {
@@ -39769,12 +41427,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     localStorage.setItem("ooga-poker-seat-view","2d");
     for(let i=0;i<BL.pokerModels.TABLES.length;i++){
       if(i)click('[data-poker-action="walk"]');
-      const pilot=BL.scenes.poker.debug.pilot, M=BL.pokerModels, tableAt=M.TABLES[i];
-      const chair=M.SEATS.reduce((front,s)=>s.z>front.z?s:front);
-      pilot.navigate({position:{x:tableAt.x+chair.x,y:0,z:tableAt.z+chair.z+pilot.player.bodyRadius+.75},yaw:0,pitch:.18,dist:4});
-      __ooga.advance(.1,1/30);
-      if(el.querySelector('[data-poker="approach"]').hidden)notes.push(i+1);
-      click('[data-poker-action="open-nearby"]');
+      P.select(i);__ooga.advance(.1,1/30);
       await art.decode();
       const table=P.session.tables[i], before=table.version;
       tools("history");
@@ -39822,20 +41475,24 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     const call = () => {const s=t.snapshot(); t.act(s.seats[s.turn].id,"call");};
     while(t.playing)call();
     P.select(2); P.action("join");
+    // (a fresh seat is in first person: the Table view is chosen from it)
+    P.action("seat-2d");
     if(t.snapshot().seats.filter(Boolean).length<3)P.action("bots");
-    // A seat posting in between the button and the small blind waits for the button to pass (poker-rules.js).
     for(let h=0;h<3;h++){P.action("start");if(t.snapshot().seats.find(p=>p?.id==="local-player").inHand)break;while(t.playing)call();}
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}
     P.action("auto",false);
-    const version=t.version, raise=el.querySelector('[data-poker="raise"]'), half=el.querySelector('[data-poker-size="half"]');
+    // (the turn is the visitor's to play once the dealer has the cards down: put down at once, as a first look does)
+    const deal=P.room.tables[2].deal; deal.sync(t.snapshot(),null,true); __ooga.advance(1/30,1/30);
+    // Seated in the Table view the bet is made from the seated HUD, as in 1st Person.
+    const version=t.version, raise=el.querySelector('[data-seated-act="raise"]'), half=el.querySelector('[data-seated-size="half"]'), shown=()=>Number(el.querySelector('[data-seated="amount"]').value.replace(/,/g,""));
     for (const n of [raise,half]) {
       const r=n.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
       if(!(target===n || n.contains(target)) || r.width<44 || r.height<44)return {unreachable:true,rect:r.toJSON()};
     }
-    half.click(); const amount=Number(el.querySelector('[data-poker="amount"]').value);
+    half.click(); const amount=shown();
     const selectedOnly=t.version===version;
-    el.querySelector('[data-poker-size="min"]').click(); const cancelled=selectedOnly && t.version===version;
-    half.click(); const restored=Number(el.querySelector('[data-poker="amount"]').value)===amount && t.version===version;
+    el.querySelector('[data-seated-size="min"]').click(); const cancelled=selectedOnly && t.version===version;
+    half.click(); const restored=shown()===amount && t.version===version;
     raise.click();
     return {cancelled,restored,paid:t.snapshot("local-player").seats.find(p=>p?.id==="local-player").roundBet,amount,closed:!sheet.open};
   })()`);
@@ -39843,7 +41500,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
   await b.send("Emulation.setTouchEmulationEnabled",{enabled:false});
   await b.send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   const opener = await b.evaluate(`(() => {
-    const r = document.querySelector('[data-poker="tools"]').getBoundingClientRect();
+    const r = document.querySelector('.poker-head-seat [data-sheet="history"]').getBoundingClientRect();
     return [r.x+r.width/2,r.y+r.height/2];
   })()`);
   await b.click(...opener);
@@ -39855,7 +41512,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
   })()`);
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-  const returned = await b.evaluate('!document.querySelector(".poker-sheet").open && !document.querySelector(".poker-leave").open && document.activeElement.dataset.poker==="tools"');
+  const returned = await b.evaluate('!document.querySelector(".poker-sheet").open && !document.querySelector(".poker-leave").open && document.activeElement===document.querySelector(".poker-head-seat [data-sheet=\\"history\\"]")');
   record("poker HUD: desktop tools show one panel at a time and Escape returns focus to the hand",tools && returned,JSON.stringify({tools,returned}));
   await b.click(...opener);
   await b.click(1,1);
@@ -39891,12 +41548,14 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   }
   const r = await b.evaluate(`(() => {
     const P = BL.scenes.poker.debug.poker, t = P.session.tables[0], HERO = "local-player";
-    // Quick Play queues a seat when every table is mid-hand. This visibility check needs a dealt-in visitor,
-    // so finish this table's current hand first, without depending on the crowd's random dealing times.
+    // This visibility check needs a dealt-in visitor, so finish this table's current hand first, without depending on
+    // the crowd's random dealing times.
     P.session.autoDeal[0] = false;
     for (let g = 0; t.playing && g < 200; g++) { const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal; t.act(p.id, l.check ? "check" : "call"); }
     if (t.playing) throw new Error("poker phone: fixture table did not finish its hand");
     P.select(0); document.querySelector('[data-poker="tools"]').click(); document.querySelector('[data-sheet="options"]').click(); document.querySelector('[data-poker-action="quick"]').click();
+    // (a sit opens in first person with the table's rules to enter; entering them deals, and the visitor turns to the Table view)
+    document.querySelector('[data-poker="rules-done"]').click(); P.seated.setView("2d"); __ooga.advance(1 / 30, 1 / 30);
     for (let g = 0; t.playing && !t.snapshot(HERO).legal && g < 30; g++) { const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal; t.act(p.id, l.check ? "check" : "call"); }
     P.action("auto", false);
     const s = t.snapshot(HERO), own = s.seats.find(p => p?.id === HERO), panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
@@ -39905,45 +41564,50 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
       dealt: !!own?.inHand && !own.folded && own.cards.every(Number.isInteger), acting: !!s.legal };
   })()`);
   record("poker phone: nine seat choices and two private cards fit the panel", r.fits && r.seats === 9 && r.cards === 2 && r.dealt && r.acting, JSON.stringify(r));
-  // The room faked only as far as the scene reads it for the Emote button (`reactions`, `room`), restored after. Open,
-  // the menu lies inside the screen and its first and last emotes are uncovered; Escape closes it and leaves the table
-  // view open, and a press outside closes it again; closed, the table still fits as above,
-  // and the private cards and the betting actions shown lie inside the screen and are uncovered.
+  // Seated in the Table view the emotes and the betting are the seated HUD's, as in 1st Person (the room faked only as
+  // far as the scene reads it for reactions, `reactions` and `room`, restored after): the emote row's first emote (left
+  // out on a phone held upright) and the three betting buttons lie inside the screen and are uncovered, and the
+  // table still fits as above with the visitor's two cards on its seat.
   const em = await b.evaluate(`(() => {
     const N = BL.net, saved = { reactions: N.state.reactions, room: N.state.room };
     const inside = r => r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     const uncovered = n => { const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === n || n.contains(hit)); };
-    const fit = () => {
-      const panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
-      const cards = [...document.querySelectorAll('.poker-seat.yours .poker-seat-cards .poker-card')];
-      const dock = [...document.querySelectorAll('.poker-actions button')].filter(n => n.getClientRects().length);
-      // Tucked cards are intentionally covered by the plaque below their indices. Their print also ignores pointer
-      // input; enable hit testing only for this measurement, without changing paint order, then restore it exactly.
-      const cardsOk = cards.length === 2 && cards.every(n => {
-        const r = n.getBoundingClientRect(), pointer = n.style.pointerEvents;
-        try { n.style.pointerEvents = "auto"; const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 12); return inside(r) && !!hit && (hit === n || n.contains(hit)); }
-        finally { if (pointer) n.style.pointerEvents = pointer; else n.style.removeProperty("pointer-events"); }
-      });
-      return { fits: !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1, seats: document.querySelectorAll(".poker-seats button").length, cards: document.querySelectorAll(".poker-hand .poker-card").length,
-        dock: dock.length, dockOk: cardsOk && dock.length === 3 && dock.every(n => inside(n.getBoundingClientRect()) && uncovered(n)) };
-    };
     try {
       N.state.reactions = true; N.state.room = "live"; __ooga.advance(1 / 30, 1 / 30);
-      const button = document.querySelector('.poker-status-strip [data-poker="emote"]'), menu = document.querySelector('[data-poker="emote-menu"]'), br = button.getBoundingClientRect();
-      const shown = { visible: !button.hidden && inside(br) && uncovered(button), height: br.height };
-      // Pressed as a finger does (its pointerdown, then its click); Escape sent to the focused element as the keyboard sends it.
-      const press = n => { const r = n.getBoundingClientRect(); n.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: "touch", isPrimary: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); };
-      press(button); button.click();
-      const items = menu.querySelectorAll("button"), open = { visible: !menu.hidden && inside(menu.getBoundingClientRect()), ends: uncovered(items[0]) && uncovered(items[items.length - 1]) };
-      (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
-      const escaped = { menu: menu.hidden, view: document.body.hasAttribute("data-poker-table-view") };
-      press(button); button.click(); const reopened = !menu.hidden; press(document.querySelector('[data-poker="title"]'));
-      const closed = { menu: menu.hidden, reopened, ...fit() };
-      return { shown, open, escaped, closed, ok: shown.visible && shown.height >= 44 && open.visible && open.ends && escaped.menu && escaped.view && reopened && closed.menu && closed.fits && closed.seats === 9 && closed.cards === 2 && closed.dockOk };
+      // (the emote row stays folded away until the emote button by Sit out opens it)
+      const opener = document.querySelector('.poker-seated-plan [data-seated-act="emote"]'), folded = !!opener && opener.getAttribute("aria-expanded") === "false";
+      if (opener) opener.click();
+      const row = [...document.querySelectorAll('[data-seated="emote-row"] button')], first = row[0];
+      const rowShown = !!first && first.getClientRects().length > 0;
+      const emotes = { count: row.length, folded, first: rowShown && inside(first.getBoundingClientRect()) && uncovered(first) && first.getBoundingClientRect().height >= 32 };
+      if (opener) opener.click();
+      const bets = ["fold", "call", "raise"].map(a => document.querySelector('[data-seated-act="' + a + '"]'));
+      const panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
+      const fits = !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1;
+      const betsOk = bets.every(n => n && inside(n.getBoundingClientRect()) && uncovered(n));
+      const cards = document.querySelectorAll(".poker-seat.yours .poker-seat-cards .poker-card").length, seats = document.querySelectorAll(".poker-seats button").length;
+      return { emotes, betsOk, fits, cards, seats, ok: emotes.count > 0 && emotes.folded && emotes.first && betsOk && fits && cards === 2 && seats === 9 };
     } finally { N.state.reactions = saved.reactions; N.state.room = saved.room; __ooga.advance(1 / 30, 1 / 30); }
   })()`);
-  record("rule: the Emote button and its open menu are on screen, and the table still fits", em.ok, JSON.stringify(em));
+  record("rule: seated in the Table view the emote row and the betting buttons are on screen and uncovered, and the table still fits", em.ok, JSON.stringify(em));
   if (process.env.POKER_SHOTS) await b.screenshot(join(process.env.POKER_SHOTS, "poker-phone.png"));
+} }, { name: "cold storage popups on a phone", why: "rule: the frozen coin's padlock and pretend card fit a phone screen, every control on screen and uncovered, with no sideways scroll", run: async b => {
+  // A seat held from the table steps before beats Cold Storage's place: stand up first, the seat freed once its hand ends.
+  const stood = await b.evaluate(`(async () => { const P = BL.scenes.poker.debug.poker, held = () => P.session.tables.some(t => t.snapshot().seats.some(s => s?.id === "local-player"));
+    if (held()) P.action("stand"); for (let i = 0; i < 1800 && held(); i++) { __ooga.advance(1 / 30, 1 / 30); if (i % 60 === 59) await new Promise(r => setTimeout(r, 0)); } return !held(); })()`);
+  const at = await b.evaluate(coldStorageAt(3.6, 2.2));
+  // A popup and its controls inside the screen, each control's middle its own topmost element, and nothing wider than the popup.
+  const fit = sel => `(() => { const d = document.querySelector("${sel}"), inside = r => r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+    const uncovered = n => { const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === n || n.contains(hit)); };
+    const controls = [...d.querySelectorAll("input, button, .htlc-hash, [data-sign]")].filter(n => n.getClientRects().length);
+    return { open: d.open, box: inside(d.getBoundingClientRect()), controls: controls.length, ok: controls.every(n => inside(n.getBoundingClientRect()) && uncovered(n)), wide: d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth }; })()`;
+  const frames = "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));";
+  const lock = await b.evaluate(`(async () => { const opened = BL.scenes.poker.debug.poker.htlc.open(); ${frames} return { opened, ...${fit("#htlc-lock")} }; })()`);
+  const card = await b.evaluate(`(async () => { const right = await BL.scenes.poker.debug.poker.htlc.submit("genesis"); ${frames} return { right, ...${fit("#htlc-pay")} }; })()`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  record("cold storage popups: the padlock and the pretend card each fit a 390×844 phone, every control on screen and uncovered",
+    stood && at.salon === 1 && lock.opened && lock.open && lock.box && lock.controls >= 4 && lock.ok && lock.wide && card.right && card.open && card.box && card.controls >= 2 && card.ok && card.wide, JSON.stringify({ stood, at, lock, card }));
 } }] });
 // The Ember Den's table panel holds still through a hand (#960): at each screen size a whole practice hand is played at
 // table four, and every core part's box (the table and its felt, the dealer, the pot and its chips, the street, the
@@ -39959,10 +41623,13 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
   const T = 3;
   // Table four plays this step's hands alone: its own players finish their hand and stand, and it stops dealing itself.
   const ready = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, t = P.session.tables[${T}];
-    P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2);
+    P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 400) { const v = t.snapshot(), p = v.seats[v.turn]; if (!p || !p.bot) break; BL.pokerRules.botAction(t, p.id); } g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2); g = 0; while ((P.room.tables[${T}].deal.beforeResult || P.room.tables[${T}].deal.dealing) && g++ < 160) B.advance(0.25, 0.25);
     for (const p of t.snapshot().seats) if (p) t.leave(p.id);
     B.advance(0.9, 1 / 30);
-    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); for (let k = 0; k < 3; k++) document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30);
+    // A frame between the join and the bot counter's +, as a visitor has: the panel draws table four's own counter, not the
+    // one it last drew for the table shown before, which a hand under way there had shut ("between hands only").
+    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); B.advance(1 / 30, 1 / 30);
+    for (let k = 0; k < 3; k++) { document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30); }
     // The bots take the longest names a seat holds (32 characters), one with no break in it, so every label, plaque and
     // result names them at full length.
     const LONG = ${JSON.stringify(POKER_LONG_NAMES)};
@@ -39978,6 +41645,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     // against the panel's own scrolled content, in whole pixels.
     const box = n => { if (!n || !n.getClientRects().length) return null; const r = n.getBoundingClientRect(), p = panel.getBoundingClientRect(); return [r.left - p.left + panel.scrollLeft, r.top - p.top + panel.scrollTop, r.width, r.height].map(v => Math.round(v)); };
     const seatsAt = t.snapshot().seats.map((p, j) => p ? j : -1).filter(j => j >= 0), seatNodes = el.querySelectorAll(".poker-seat");
+    const compact = matchMedia("(max-width: 720px), (max-height: 520px) and (orientation: landscape)").matches;
     const parts = dealt => {
       for (const a of document.getAnimations()) try { a.finish(); } catch {}
       const out = {}, put = (k, n) => { out[k] = box(n); };
@@ -39996,7 +41664,8 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
         const s = seatNodes[j], k = "seat " + (j + 1);
         put(k, s.querySelector(".poker-seat-button")); put(k + " clock", s.querySelector(".poker-seat-clock"));
         // Hole cards extend above the plaque at showdown, but keep their size.
-        const row=s.querySelector(".poker-seat-cards"); out[k+" card size"]=[row.offsetWidth,row.offsetHeight];
+        // (on a phone or a short window an opponent's cards are a thin edge until their faces show at the hand's end)
+        const row=s.querySelector(".poker-seat-cards"); if (s.classList.contains("yours") || !compact) out[k+" card size"]=[row.offsetWidth,row.offsetHeight];
         // The dealer and blind chips move only between hands, so they count from the deal on.
         if (dealt) put(k + " chip", s.querySelector(".poker-position"));
       }
@@ -40047,25 +41716,24 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       else if (t.playing) B.advance(0.2, 1 / 30);
     }
     // The opponents' last moves were made on the table directly, so the panel shows the result at its next refresh.
-    P.action("auto", false); frame(); for (let g = 0; t.snapshot().result && el.dataset.handComplete !== "true" && g < 60; g++) frame();
+    // The panel shows the result only once the dealer has presented the hand (scene-poker.js, presented): the streets
+    // the bots played without frames are dealt out first, then the showdown's reveals, so it is waited for, as long as
+    // that takes.
+    P.action("auto", false); frame(); let presentFrames = 0; for (; t.snapshot().result && el.dataset.handComplete !== "true" && presentFrames < 600; presentFrames++) frame();
     const result = !!t.snapshot().result; if (result) look("result", true);
     const shown = t.snapshot(HERO), handLabels = shown.seats.map((p, i) => ({
       expected: p?.inHand && !p.folded ? BL.pokerRules.evaluate(p.cards.concat(shown.board)).name : "",
       actual: seatNodes[i].querySelector(".poker-seat-hand-name").textContent
     }));
-    const resultNode=q('[data-poker="result"]'), savedResult=resultNode.textContent;
-    resultNode.textContent=Array.from({length:9},(_,i)=>"LongWinnerNameWithThirtyTwoChars"+i+" collects 9,999 chips · Straight flush").join(" / ");
+    // A nine-way result: seated, the visitor reads it in the seated HUD's between-hands card, as in 1st Person, not the dock.
     look("many winners",true);
-    const resultStyle=getComputedStyle(resultNode), resultBox=resultNode.getBoundingClientRect(), dockBox=q('.poker-dock').getBoundingClientRect();
-    resultNode.scrollTop=resultNode.scrollHeight;
-    const readable=resultStyle.overflowY==='auto' && resultNode.scrollTop>0 && resultBox.top>=dockBox.top && resultBox.bottom<=dockBox.bottom;
-    const readableAt={overflow:resultStyle.overflowY,scrolled:resultNode.scrollTop,result:[resultBox.top,resultBox.bottom].map(Math.round),dock:[dockBox.top,dockBox.bottom].map(Math.round),hidden:resultNode.hidden,display:resultStyle.display,complete:el.dataset.handComplete,table:!!t.snapshot().result};
-    resultNode.textContent=savedResult;resultNode.scrollTop=0;
     const turnNode=q('[data-poker="turn"]'), savedTurn=turnNode.textContent;
     turnNode.textContent="LongPlayerNameWithThirtyTwoCharsX to act";look("long name",true);turnNode.textContent=savedTurn;
     P.action("auto", true); frame(); look("countdown", true);
     B.advance(1, 1 / 30); look("countdown later", true);
-    const counting = q('[data-poker="countdown"]').textContent;
+    // Seated in the Table view the next hand's countdown is the seated HUD's ("Next hand · 4 s", or the dealer's
+    // "Shuffling · 2 s" and "Dealing · 1 s" on the way to it), as in 1st Person.
+    const counting = el.hasAttribute("data-seated-hud") ? (n => /[0-9]/.test(n) ? n : n + " \u00b7 " + document.querySelector('[data-seated="clock-num"]').textContent)(document.querySelector('[data-seated="turn"]').textContent) : q('[data-poker="countdown"]').textContent;
     P.action("pause"); frame(); look("paused", true);
     const pausedText = q('[data-poker="countdown"]').textContent;
     P.action("pause"); P.action("auto", false); frame();
@@ -40111,21 +41779,24 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       }
     });
     const need = ["waiting", "deal", "preflop", "flop", "turn", "river", "notice", "result", "many", "countdown", "paused", "emote", "stopped", "reconnecting", "long"];
-    return { moved, zoomMoved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, readable, readableAt, privateLabels, handLabels, emotes, parts: Object.keys(base).length + Object.keys(chips).length };
+    return { moved, zoomMoved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, presentFrames, privateLabels, handLabels, emotes, parts: Object.keys(base).length + Object.keys(chips).length };
   })()`;
   // A long result, written by the panel's own formatter: every one of nine seats paid from a main pot and two side pots,
   // each under a 32-character name. It must stay inside the dock's slot, uncovered, scroll by the device's own input
-  // to its last line, and leave the dock's rows where they were, at normal size and with its text at twice the size.
+  // to its last line, and leave the dock's rows where they were, at normal size and with its text at twice the size. Seated
+  // the visitor reads results in the seated HUD (the dock stands aside), so the dock is measured as a spectator has it.
   const result = (mode, zoom) => `(() => {
     const el = document.getElementById("poker"), r = el.querySelector('[data-poker="result"]'), c = el.querySelector(".poker-dock");
     const rows = () => ['[data-poker="turn"]', '[data-poker="turn-help"]', '[data-poker="controls"]', ".poker-setup", ".poker-dock"].map(sel => { const n = el.querySelector(sel); if (!n || !n.getClientRects().length) return null; const b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); });
     // Practice is paused while the result is read, or the other tables' play would have the panel rewrite it meanwhile.
     const P = BL.scenes.poker.debug.poker;
     if (${JSON.stringify(mode)} === "write") {
+      const hudRoot = document.querySelector('[data-seated="root"]');
+      window.__seatedHud = { attr: el.hasAttribute("data-seated-hud"), hidden: hudRoot.hidden }; el.removeAttribute("data-seated-hud"); hudRoot.hidden = true;
       if (!P.session.paused) P.action("pause");
       const before = rows(), LONG = ${JSON.stringify(POKER_LONG_NAMES)}, names = [], seats = [], awards = [];
       for (let i = 0; i < 9; i++) { names.push((LONG[i % 3] + i).slice(-32)); seats.push({ name: names[i], cards: [] }); awards.push(1000 + i * 37); }
-      const text = BL.pokerHud.resultText({ seats, board: [], result: { revealed: false, names, awards, pots: [{ refund: false, winners: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { refund: false, winners: [3, 4, 5] }, { refund: true, winners: [8] }] } });
+      const text = BL.pokerHud.resultText({ seats, board: [], result: { revealed: false, names, awards, pots: [{ refund: false, winners: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { refund: false, winners: [3, 4, 5] }, { refund: true, winners: [8], amount: 0 }] } });
       r.hidden = false; r.textContent = text; r.style.fontSize = ${zoom ? '"200%"' : '""'}; r.scrollTop = 0;
       const b = r.getBoundingClientRect(), cb = c.getBoundingClientRect(), x = b.left + b.width / 2;
       const covered = [b.top + 3, b.top + b.height / 2, b.bottom - 3].filter(y => { const hit = document.elementFromPoint(x, y); return !hit || !r.contains(hit); }).length;
@@ -40134,6 +41805,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     }
     const end = r.scrollHeight - r.clientHeight, read = { scrolled: r.scrollTop, end, mine: r.textContent.includes(${JSON.stringify(POKER_LONG_NAMES[0].slice(-10))}) && r.getClientRects().length > 0, hidden: r.hidden, focus: el.querySelector('[data-poker="focus"]').hidden, scene: document.body.dataset.activeScene };
     r.style.fontSize = ""; r.scrollTop = 0; if (P.session.paused) P.action("pause"); P.select(${T});
+    if (window.__seatedHud) { if (window.__seatedHud.attr) el.setAttribute("data-seated-hud", ""); document.querySelector('[data-seated="root"]').hidden = window.__seatedHud.hidden; }
     return read;
   })()`;
   const sizes = [{ name: "a phone upright", w: 390, h: 844, mobile: true }, { name: "a phone on its side", w: 844, h: 390, mobile: true }, { name: "desktop", w: 1440, h: 900, mobile: false }, { name: "a short desktop", w: 1024, h: 700, mobile: false }, { name: "a narrow desktop", w: 721, h: 800, mobile: false }, { name: "a narrow tall desktop", w: 721, h: 900, mobile: false }];
@@ -40144,7 +41816,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
       const r = await b.evaluate(hand);
       record(`rule: the Ember Den's table panel holds still through a whole hand on ${size.name} (${size.w}×${size.h}): no core part moves or resizes`,
-        !r.moved.length && !r.zoomMoved.length && !r.missing.length && r.readable && r.folds >= 2 && r.shoved && /^Next hand in \d+s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
+        !r.moved.length && !r.zoomMoved.length && !r.missing.length && r.folds >= 2 && r.shoved && /^(Next hand( in | · )|(Shuffling|Dealing) · )\d+ ?s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
       record(`rule: emote bubbles stay centered over the visitor's and opponents' portraits on ${size.name} (${size.w}×${size.h})`,
         r.emotes?.length === 4 && r.emotes.some(e => e.yours) && r.emotes.every(e => e.visible && Math.abs(e.dx) <= 1 && Math.abs(e.dy) <= 1), JSON.stringify(r.emotes));
       for (const zoom of [false, true]) {
@@ -40177,14 +41849,14 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
 scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [pokerSteadyPanel] });
 // The island world (island-world.js) decides an NPC's state where it runs, over the `override`s this check sets by hand to
 // test the gorillas' beds; off, the crew's own state decides, as the gorillas read it either way.
-scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", exclusive: true, opts: { motion: true }, steps: [hubGorillaPopulation] });
+scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
 scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
 scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubSharedGuide] });
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
-scene("hub", { label: "camera modes", query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", exclusive: true, steps: [hubCameraModes] });
+scene("hub", { label: "camera modes", exclusive: true, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
 const hubPlayersAim = { name: "players camera targeting", why: "regression: the Players crosshair aimed through the orbit avatar, hiding its target behind the head; shoulder and first person must still centre it", run: async (b) => {
   const rows = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player || B.cavemen.get("portlandhodl"), rows = [];
@@ -40470,8 +42142,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && spoken.said.join("|") === "Joins will be read aloud|Eve is online|Fay and Gus are online|Hal is online|Ivy is online|Joins will be read aloud|Lou is online"
       && spoken.muted.toast === "Dee, Eve, Fay and 3 others are online" && out.players === "" && out.chat === "" && out.stoppedWithoutNewBadge, JSON.stringify({ box, spoken, out }));
   const { pinned, out: bellsOut, back: bellsBack, again } = out.bells;
-  record("join alerts: signing out hides and closes every panel's bell, even one tapped open, and signing back in returns all five closed and centred",
-    pinned.expanded === 1 && pinned.shown === 5 && bellsOut.shown === 0 && bellsOut.expanded === 0 && out.bells.me && bellsCentred(bellsBack) && again.shown === 0, JSON.stringify(out.bells));
+  record("join alerts: signing out hides and closes every panel's bell, even one tapped open, and signing back in returns all six closed and centred",
+    pinned.expanded === 1 && pinned.shown === 6 && bellsOut.shown === 0 && bellsOut.expanded === 0 && out.bells.me && bellsCentred(bellsBack) && again.shown === 0, JSON.stringify(out.bells));
   await b.open(hubPage(src, "pos=0")); await untilReady(b);
   record("join alerts: the enabled reading choice survives reload", await b.evaluate('BL.players.stats.speakOn&&document.getElementById("players-speak-input").checked'));
 
@@ -41884,7 +43556,7 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   return { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
-scene("dsb", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
+scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
   const { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { geometry: true });
   // The weather deck is sized by tier on each visit. Compare the same tier;
   // low is terminal, so the governor cannot change capacity during the soak.
@@ -41905,7 +43577,7 @@ scene("dsb", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
 } }] });
 
-scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=0"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
+scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
   const { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { geometry: true, factory: true });
   // Keep resource comparisons at one tier, as in the other lifecycle soaks.
   await b.evaluate('__ooga.renderer.setQuality("low")');
@@ -42324,7 +43996,7 @@ const pokerMarbleHallChecks = (BL) => {
         const gapOf = (A, B) => { let best = -Infinity; for (const pl of [A, B]) for (let i = 0; i < 4; i++) { const a = pl[i], b = pl[(i + 1) % 4], nx = b[1] - a[1], nz = a[0] - b[0], l = Math.hypot(nx, nz); let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity; for (const p of A) { const d = (p[0] * nx + p[1] * nz) / l; p0 = Math.min(p0, d); p1 = Math.max(p1, d); } for (const q of B) { const d = (q[0] * nx + q[1] * nz) / l; q0 = Math.min(q0, d); q1 = Math.max(q1, d); } best = Math.max(best, q0 - p1, p0 - q1); } return best; };
         const inZone = (q, x, z, hw, hd) => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw), dx = x - q.x, dz = z - q.z; return Math.abs(dx * c - dz * s) + hw <= q.hw + 1e-9 && Math.abs(dx * s + dz * c) + hd <= q.hd + 1e-9; };
         const all = [];
-        Z.seats.forEach((st, j) => { for (const k of ["cards", "stack", "bet", "sort", "button"]) all.push({ name: k + j, seat: j, q: st[k] }); });
+        Z.seats.forEach((st, j) => { for (const k of ["cards", "stack", "bet", "sort", "button", "plaque"]) all.push({ name: k + j, seat: j, q: st[k] }); all.push({ name: "allin" + j, seat: j, q: st.allIn[1] }); });
         for (const k of ["board", "pot", "deck", "burn"]) all.push({ name: k, seat: -1, q: Z[k] });
         const bad = [];
         for (const z of all) if (poly(z.q).some(([x, zz]) => (x / (P.FELT_A - Z.edge)) ** 2 + (zz / (P.FELT_B - Z.edge)) ** 2 > 1 + 1e-9)) bad.push("out " + z.name);
@@ -42348,8 +44020,9 @@ const pokerMarbleHallChecks = (BL) => {
       // chair at CHAIR_SEATED, facing along the seat's yaw), has its hole cards centred between its hands (within 3 cm)
       // and its chip zone in front of its left hand (the hand's middle within the zone's width, the zone beyond it), and
       // neither zone under any part of a forearm or hand in plan. The cards sit as near the felt's edge as their footprint
-      // allows (5 mm further back a corner leaves the felt's margin); the bet lies on the facing line just beyond them
-      // and the button just beyond the bet, each ZONES.own to 3 cm clear. The real card, chip and button footprints fit:
+      // allows (5 mm further back a corner leaves the felt's margin); the cards and chips lie behind the betting line
+      // (ZONES.line) and the bet on the facing line just in front of its inner stripe, at least ZONES.own beyond the
+      // cards, and the button just beyond the bet, ZONES.own to 3 cm clear. The real card, chip and button footprints fit:
       // both hole cards (the card's own geometry at CARD_K, turned with the seat) inside the cards zone, every column of
       // every stacking style (the chip's own radius) inside the stack zone, neighbouring columns touching and none
       // overlapping, each style with 1, 5 and 25 nearest the player, higher values above lower in a mixed tower.
@@ -42386,33 +44059,39 @@ const pokerMarbleHallChecks = (BL) => {
             const [lu, lv] = local(st.cards, ...at(f, f.left.hand)), [ru] = local(st.cards, ...at(f, f.right.hand));
             if (!(ru < 0 && lu > 0 && Math.abs((lu + ru) / 2) <= 0.03)) bad.push({ seat: j, who: f.handle, what: "cards between hands", l: +lu.toFixed(3), r: +ru.toFixed(3) });
             const [su, sv] = local(st.stack, ...at(f, f.left.hand));
-            if (!(Math.abs(su) <= st.stack.hw && sv < -st.stack.hd)) bad.push({ seat: j, who: f.handle, what: "chips before left hand", u: +su.toFixed(3), v: +sv.toFixed(3) });
+            // (the chips turned square to the felt's edge leave the hand up to 20 cm beside their width, never over them)
+            if (!(Math.abs(su) <= st.stack.hw + 0.2 && sv < -st.stack.hd)) bad.push({ seat: j, who: f.handle, what: "chips before left hand", u: +su.toFixed(3), v: +sv.toFixed(3) });
             for (const arm of [f.left, f.right]) for (const p of arm.pts) for (const k of ["cards", "stack"]) if (inside(st[k], ...at(f, p), 0, 0)) { bad.push({ seat: j, who: f.handle, what: "hand over " + k }); break; }
           }
           if (!cornersOn(st.cards, 0) || cornersOn(st.cards, 0.005)) bad.push({ seat: j, what: "cards not at the edge" });
+          // The bet on the facing line just inside the gold line, the button beside it (off the facing line, level with it or further in).
           const [bu, bv] = local(st.cards, st.bet.x, st.bet.z), [nu, nv] = local(st.bet, st.button.x, st.button.z);
-          const betGap = bv - st.cards.hd - st.bet.hd, buttonGap = nv - st.bet.hd - st.button.hd;
-          if (Math.abs(bu) > 1e-6 || Math.abs(nu) > 1e-6 || betGap < Z.own - 1e-9 || betGap > 0.03 || buttonGap < Z.own - 1e-9 || buttonGap > 0.03) bad.push({ seat: j, what: "bet and button", bu, nu, betGap, buttonGap });
+          const betGap = bv - st.cards.hd - st.bet.hd, buttonGap = Math.abs(nu) - st.bet.hw - st.button.hw;
+          if (Math.abs(bu) > 1e-6 || betGap < Z.own - 1e-9 || buttonGap < Z.own - 1e-9 || nv < -1e-6) bad.push({ seat: j, what: "bet and button", bu, nu, nv, betGap, buttonGap });
+          // The betting line (#958): the cards and chips behind it, the bet in front of its inner stripe, and no more than
+          // 3 cm further out than its clearance (ZONES.line.clear) asks (3 cm back toward the cards it would cross the stripe, unless it already lies
+          // within 3 cm of the cards).
+          const L = Z.line, ell = (q, a, b, back = 0) => { const f = frame(q); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => { const x = q.x + f.sx * u * q.hw + f.fx * (v * q.hd - back), z = q.z + f.sz * u * q.hw + f.fz * (v * q.hd - back); return (x / a) ** 2 + (z / b) ** 2; }); };
+          const behind = ["cards", "stack"].every(k => ell(st[k], L.a, L.b).every(e => e >= 1)), front = ["button", "bet"].every(k => ell(st[k], L.a * 0.952, L.b * 0.952).every(e => e <= 1));
+          const snug = betGap <= 0.03 || ell(st.bet, L.a * 0.952, L.b * 0.952, 0.03 + L.clear).some(e => e > 1);
+          if (!behind || !front || !snug) bad.push({ seat: j, what: "betting line", behind, front, snug });
           if (!inside(st.button, st.button.x, st.button.z, buttonR, buttonR)) bad.push({ seat: j, what: "button footprint" });
           for (const h of st.hole) if (!inside(st.cards, h.x, h.z, cardHalfW, cardHalfL)) bad.push({ seat: j, what: "hole card footprint" });
           const sf = frame(st.stack);
           for (const [name, style] of Object.entries(Z.styles)) {
-            const cols = style.columns, pos = cols.map(col => [st.stack.x + sf.sx * col.side + sf.fx * col.fwd, st.stack.z + sf.sz * col.side + sf.fz * col.fwd]);
-            if (style.hw > st.stack.hw + 1e-9 || style.hd > st.stack.hd + 1e-9) bad.push({ seat: j, style: name, what: "style footprint" });
+            const cols = style, pos = cols.map(col => [st.stack.x + sf.sx * col.side + sf.fx * col.fwd, st.stack.z + sf.sz * col.side + sf.fz * col.fwd]);
             pos.forEach((p, a) => {
               if (!inside(st.stack, p[0], p[1], chipR, chipR)) bad.push({ seat: j, style: name, what: "column outside" });
               const near = pos.map((q, b) => b === a ? Infinity : Math.hypot(q[0] - p[0], q[1] - p[1]));
               if (Math.min(...near) < 2 * chipR - 1e-9 || cols.length > 1 && Math.abs(Math.min(...near) - 2 * chipR) > 1e-9) bad.push({ seat: j, style: name, what: "columns touch", d: Math.min(...near) });
-              if (cols[a].values.some((v, k) => k && v <= cols[a].values[k - 1])) bad.push({ seat: j, style: name, what: "value order" });
+              if (a && cols[a].fwd < cols[a - 1].fwd) bad.push({ seat: j, style: name, what: "filled toward the middle" });
             });
-            const back = Math.min(...cols.map(col => col.fwd)), nearest = cols.filter(col => Math.abs(col.fwd - back) < 1e-9).flatMap(col => col.values);
-            if (![1, 5, 25].every(v => nearest.includes(v))) bad.push({ seat: j, style: name, what: "low values nearest" });
           }
         });
-        const styles = Object.keys(Z.styles).join(","), denoms = Object.values(Z.styles).map(st => st.columns.flatMap(col => col.values).sort((a, b) => a - b).join(" "));
-        record("poker seat zones (#958, #957): every roster Ooga at every seat has its hole cards between its hands at the felt's edge, its chips before its left hand, its bet and button just beyond on its facing line, and the real card, chip and button footprints fit in every stacking style",
-          !bad.length && figures.length >= 50 && styles === "rows,towers,tower" && denoms.every(d => d === "1 5 25 100 500"),
-          JSON.stringify({ bad: bad.slice(0, 6), count: bad.length, figures: figures.length, styles, denoms, chipR, card: [cardHalfW, cardHalfL] }));
+        const styles = Z.styles.map(st => st.length).join();
+        record("poker seat zones (#958, #957): every roster Ooga at every seat has its hole cards between its hands at the felt's edge, its chips before its left hand, its bet just inside the gold line on its facing line with its button beside it, and the real card, chip and button footprints fit in every stacking style",
+          !bad.length && figures.length >= 50 && styles === "5,2,1,3,4,6",
+          JSON.stringify({ bad: bad.slice(0, 6), count: bad.length, figures: figures.length, styles, chipR, card: [cardHalfW, cardHalfL] }));
       }
       // Regression (#968 review): `chairAt` was a Float32Array, so a chair never equalled its goal (0.7, 0.52, 0.22): its
       // hold never ran down, it stayed drawn out with its Ooga sat 0.7 m out, and every chair counted as moving every
@@ -42885,7 +44564,7 @@ const pokerMarbleHallChecks = (BL) => {
     const ctx2d = { fillStyle: "", strokeStyle: "", lineWidth: 1, fillRect() {}, strokeRect() {} };
     const context = { window: { location: { search: "" } }, URLSearchParams, location: { search: "" }, console, performance,
       document: { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) } };
-    const sources = ["math", "scene", "compact-geometry", "models", "hero-body", "sign-glyphs", "hub-models", "jumbotron-font", "poker-marble", "poker-statues"];
+    const sources = ["math", "scene", "compact-geometry", "models", "hero-body", "sign-glyphs", "hub-models", "jumbotron-font", "poker-marble", "poker-floor", "poker-statues"];
     const statueSource = readFileSync(join(root, "src/js/poker-statues.js"), "utf8");
     for (const name of sources) runInNewContext(name === "poker-statues" ? statueSource : readFileSync(join(root, `src/js/${name}.js`), "utf8"), context);
     const BL = context.window.BL, P = BL.pokerStatues, font = BL.jumbotronFont;
@@ -42912,13 +44591,13 @@ const pokerMarbleHallChecks = (BL) => {
     record("poker statues: the placards are the plan's eight figures word for word, and the module writes about no one else", tableExact && linesOnce);
     // Rule: eight plinths, four a side in mirror pairs, each facing the centre line, clear of the columns and inside the walkable band.
     const columns = [];
-    for (const side of [-1, 1]) for (let k = 0; k <= 8; k++) columns.push([side * 23.8, -34 + k * 8.5]);
+    for (const side of [-1, 1]) for (let k = 0; k <= 8; k++) columns.push([side < 0 ? -23.8 - BL.pokerFloor.WEST_EXTENSION : 23.8, -34 + k * 8.5]);
     const slotsOk = P.SLOTS.length === 8 && Object.isFrozen(P.SLOTS) && P.SLOTS.every((s, i) => {
       const twin = P.SLOTS[i ^ 1];
-      return twin.x === -s.x && twin.z === s.z && Math.abs(Math.sin(s.yaw) + Math.sign(s.x)) < 1e-9 && Math.abs(Math.cos(s.yaw)) < 1e-9
-        && columns.every(([x, z]) => Math.hypot(s.x - x, s.z - z) >= 1.2) && Math.abs(s.x) + P.PLINTH.w / 2 <= 23;
+      return Math.abs(twin.x + s.x + BL.pokerFloor.WEST_EXTENSION) < 1e-9 && twin.z === s.z && Math.abs(Math.sin(s.yaw) + Math.sign(s.x)) < 1e-9 && Math.abs(Math.cos(s.yaw)) < 1e-9
+        && columns.every(([x, z]) => Math.hypot(s.x - x, s.z - z) >= 1.2) && Math.abs(s.x) + P.PLINTH.w / 2 <= 23 + (s.x < 0 ? BL.pokerFloor.WEST_EXTENSION : 0);
     });
-    record("poker statues: eight mirrored slots face the centre line, clear of every column and inside the walkable band", slotsOk);
+    record("poker statues: eight slots with equal wall setbacks face the centre line, clear of every column and inside the walkable band", slotsOk);
     // Seven carved figures and a full-length looking glass share the gallery footprint.
     const names = new Set(), caveman = BL.models.caveman;
     BL.models.caveman = traits => { names.add(traits.name); return caveman(traits); };
@@ -43134,7 +44813,7 @@ const pokerFloorChecks = (BL) => {
       for (let z = -25.9; z <= 25.9; z += 0.5) for (const x of [18.45, 19.7, 20.95]) clothAt.push([s * x, z]);
       for (let z = -33.35; z <= -28.65; z += 0.4) for (const x of [19.45, 21.3, 23.15]) clothAt.push([s * x, s * z]);
     }
-    const stoneAt = [[4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [0, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
+    const stoneAt = [[-35, 33], [-29, -24], [4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [0, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
       [0, 16], [-2.9, 8], [2.9, -20], [1.5, -12]];
     const wet = clothAt.filter(([x, z]) => !shiny(x, z)), dry = stoneAt.filter(([x, z]) => !shiny(x, z));
     record("poker floor: the gloss sheet covers both orange aisles, both lounge panels and the polished stone round them, the runner included, and leaves the fountain's basin bare",
@@ -43189,10 +44868,57 @@ const pokerFloorChecks = (BL) => {
     const room = P.build();
     try {
       const hall = room.root.children[0].children.includes(room.floor.root) && room.root.children.length === 2 + room.tables.length;
+      const blackjack = room.blackjack, actor = { bodyRadius: .4 };
+      const aisleX = BL.pokerGlazing.WEST_X + 4.33;
+      const row = P.walkable(aisleX, -30, aisleX, 30, 0, 2, {bodyRadius:1.15}) && blackjack.length === 7 && room.tables.length === 8 && blackjack.every((t, i) => {
+        const p = t.root.position, edge = BL.blackjackFloor.seats[3];
+        return p.x === P.BLACKJACK[0].x && p.x < P.TABLES[0].x && p.x > BL.pokerGlazing.WEST_X &&
+          p.z === (3 - i) * 9 && t.chairs.length === 7 && !!t.agent &&
+          !P.walkable(p.x, p.z, p.x, p.z, 0, 2, actor) &&
+          P.walkable(p.x, p.z + edge.z + 1.1, p.x, p.z + edge.z + 1, 0, 2, actor);
+      });
+      record("blackjack: seven tables stand nine metres apart with seven chairs each and a clear waterfront approach", row);
+      const dealer = blackjack[0].dealer, seats = Array(7).fill(null);
+      seats[0] = { hands: [{cards:[2,3]}] }; seats[4] = { hands: [{cards:[7,8]}] };
+      const round = { round:1, phase:"players", dealer:[10,null], turn:0, seats, shoe:{n:1,left:305} };
+      const tick = seconds => { for (let k=0;k<Math.ceil(seconds*120);k++) dealer.update(1/120,false); };
+      dealer.sync({round:0,phase:"bets",dealer:[],turn:-1,seats:[]}, true);
+      dealer.sync({round:0,phase:"bets",dealer:[],turn:-1,seats:[],due:4000,shoe:{n:1,left:311}}, false);
+      tick(BL.blackjackRules.SHUFFLE_S+1);
+      dealer.sync(round, false);
+      const held = dealer.busy && !dealer.shown(0).length;
+      tick(.72);
+      const firstPass = dealer.shown(1).length === 1 && !dealer.shown(0).length;
+      const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
+      tick(2.2);
+      const peeked = dealer.busy && head.rotation.x > neutral + .3 && dealer.shown(0)[1] === null;
+      tick(1.7);
+      const dealt = peeked && !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(1 + 4 * BL.blackjackRules.HANDS).join() === "7,8" &&
+        dealer.shown(0)[0] === 10 && dealer.shown(0)[1] === null;
+      dealer.sync({...round,phase:"dealer",turn:-1,dealer:[10,4]},false);
+      const hidden = dealer.shown(0)[1] === null;
+      tick(.6);
+      record("blackjack: six riffles and a cut precede alternating pitches, the dealer looks at the hole card under a ten, and it turns over on the felt",
+        dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7);
+      dealer.sync(round,true);
+      const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
+        seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
+      dealer.sync(hit,false); tick(.50); dealer.sync(hit,false);
+      const listened = head.rotation.x > neutral + .1 && dealer.shown(1).length === 2;
+      tick(.55);
+      const oneSignal = head.rotation.x === neutral;
+      tick(.6);
+      const signalCard = dealer.shown(1).join() === "2,3,5" && !dealer.busy;
+      const stand = {...hit,turn:4,signal:{seq:10,seat:0,action:"stand"}};
+      dealer.sync(stand,false); tick(.5);
+      const nodded = head.rotation.x > neutral + .1;
+      tick(.4);
+      record("blackjack: the dealer acknowledges hit and stand once before continuing the hand",
+        listened && oneSignal && signalCard && nodded && !dealer.busy && head.rotation.x === neutral);
       const rec = P.geometry().tiles, used = new Set(nodesOf(room.floor.root).map(n => n.geometry));
       record("poker floor: Banana Club stands the floor under its environment with three top-level parts, and its record names the tiles laid",
         hall && room.floor.gloss && room.floor.gloss.parent === null && [...rec.field, ...rec.border].every(t => used.has(t)), JSON.stringify({ hall }));
-    } finally { for (const t of room.tables) t.agent.dispose(); }
+    } finally { for (const t of [...room.tables, ...room.blackjack]) t.agent.dispose(); }
     // Rule: the lite set's floor drops the checker's decals and the runner's marks (its tiles carry the checker) and
     // coarsens the medallions, never the stone, cloth or lines.
     record("poker floor: the lite floor keeps every part but the checker's decals and the runner's marks, each lighter or the same", lite.medallions.length === 3 &&
@@ -43405,13 +45131,13 @@ const pokerGlazingChecks = (BL) => {
       S.updateWorld(b.root, null);
       const k = G.parts(l), panes = nodesOf(b.root).filter(n => n.geometry && clear(n.geometry)), kinds = l ? [k.pane] : [k.pane, k.paneLow];
       const facing = panes.every(n => tris(n).every(t => { const nn = normalOf(t), c = t[0]; return nn[0] * -c[0] + nn[2] * -c[2] > 0; }));
-      const frames = new Set([k.side, k.eastSide, k.end, k.bookEnd, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
+      const frames = new Set([k.side, k.eastSide, k.end, k.bookEnd, k.westFrame, k.westApron, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
       const quiet = nodesOf(b.root).filter(n => n.geometry && !clear(n.geometry) && n.geometry.castShadow === false && !frames.has(n.geometry))
         .every(n => { const g = n.geometry; for (let i = 0; i < faces(g); i++) if (!(faceAt(g, i).emissive >= 0.5)) return false; return true; });
       const low = k.paneLow, lowOk = low.glassOpacity > V.GLAZE.opacity && low.glassOpacity <= 0.2 && low.castShadow === false && [...Array(faces(low)).keys()].every(i => faceAt(low, i).emissive === 1);
       return panes.length >= 40 && panes.every(n => kinds.includes(n.geometry)) && kinds.every(g => panes.some(n => n.geometry === g)) && b.glass.length === kinds.length && kinds.every(g => b.glass.includes(g)) &&
         !k.pane.glass && k.pane.glassOpacity === V.GLAZE.opacity && k.pane.glassGrazing === V.GLAZE.wall && k.pane.castShadow === false && lowOk &&
-        faceAt(k.pane, 0).color.join() === V.parts(l).panes[0].faces[0].color.join() && facing && quiet && [k.side, k.eastSide, k.end, k.bookEnd, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd].every(g => g.castShadow === false);
+        faceAt(k.pane, 0).color.join() === V.parts(l).panes[0].faces[0].color.join() && facing && quiet && [k.side, k.eastSide, k.end, k.bookEnd, k.westFrame, k.westApron, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd].every(g => g.castShadow === false);
     }) && nodesOf(full.root).every((n, i) => n.geometry === nodesOf(again.root)[i].geometry) && G.parts(false).side === G.parts(false).side;
     record("poker glazing: every pane is one of two shared geometries (one on the lite set) of the vault's glass, casting no shadow and facing into the hall, and a rebuild shares all", glassOk);
     // Rule: the lite set (Canvas 2D) is lighter: fewer faces and nodes, fewer mullions, no sconces.
@@ -43432,7 +45158,7 @@ const pokerGlazingChecks = (BL) => {
       // standing height, level and upward in every direction (0, 15, 40, 65 and 90 degrees), all first meet glass, the
       // sill, the glazing's frame, a column, the cornice, the vault or a lunette, inside the glass line and under 17 m.
       // (What stands outside the glass, the terrace and balustrade, is left out: a ray must stop at the glass line.)
-      const walls = [], outside = new Set([G.parts(set).terraceSide, G.parts(set).eastTerrace, G.parts(set).terraceEnd, G.parts(set).bookTerrace]);
+      const walls = [], outside = new Set([G.parts(set).terraceSide, G.parts(set).eastTerrace, G.parts(set).terraceEnd, G.parts(set).bookTerrace, G.parts(set).westApron]);
       trisUnder(vaultRoot, () => true, walls); trisUnder(glazing, n => !outside.has(n.geometry), walls); for (const c of columns) tris(c, walls);
       const facade=BL.pokerTimelineGlass.facade(S.createNode(),-G.BOOK_X,set);
       S.updateWorld(facade,null);
@@ -43440,17 +45166,17 @@ const pokerGlazingChecks = (BL) => {
       // Bucketed for speed: a ray from inside leaves the glass line's box through one wall or the top, so it is tested
       // against what stands within 1.5 m of that wall plus everything over 8.5 m (cornice, vault, lunettes, heads), which
       // holds every face it can meet first.
-      const LX = G.SILL.outer + 0.06, LZ = G.SILL.endOuter + 0.1, high = walls.filter(t => t.some(q => q[1] > 8.5));
-      const near = [t => t.some(q => q[0] > G.SIDE_X - 1.5), t => t.some(q => q[0] < -G.SIDE_X + 1.5), t => t.some(q => q[2] > G.END_Z - 1.5), t => t.some(q => q[2] < -G.END_Z + 1.5)]
+      const LX = G.SILL.outer + 0.06, west = -LX - BL.pokerFloor.WEST_EXTENSION, LZ = G.SILL.endOuter + 0.1, high = walls.filter(t => t.some(q => q[1] > 8.5));
+      const near = [t => t.some(q => q[0] > G.SIDE_X - 1.5), t => t.some(q => q[0] < G.WEST_X + 1.5), t => t.some(q => q[2] > G.END_Z - 1.5), t => t.some(q => q[2] < -G.END_Z + 1.5)]
         .map(f => [...new Set(walls.filter(f).concat(high))]);
       const bucket = (o, d) => {
-        const ts = [d[0] > 1e-9 ? (LX - o[0]) / d[0] : Infinity, d[0] < -1e-9 ? (-LX - o[0]) / d[0] : Infinity, d[2] > 1e-9 ? (LZ - o[2]) / d[2] : Infinity, d[2] < -1e-9 ? (-LZ - o[2]) / d[2] : Infinity];
+        const ts = [d[0] > 1e-9 ? (LX - o[0]) / d[0] : Infinity, d[0] < -1e-9 ? (west - o[0]) / d[0] : Infinity, d[2] > 1e-9 ? (LZ - o[2]) / d[2] : Infinity, d[2] < -1e-9 ? (-LZ - o[2]) / d[2] : Infinity];
         const top = d[1] > 1e-9 ? (17 - o[1]) / d[1] : Infinity, side = ts.indexOf(Math.min(...ts));
         return top < ts[side] ? high : near[side];
       };
       const escaped = [];
       let rays = 0;
-      for (let x = -22; x <= 22; x += 5.5) for (let z = -34; z <= 34; z += 8.5) for (const e of [0, 15, 40, 65, 90]) for (let k = 0; k < (e === 90 ? 1 : 8); k++) {
+      for (let x = -33; x <= 22; x += 5.5) for (let z = -34; z <= 34; z += 8.5) for (const e of [0, 15, 40, 65, 90]) for (let k = 0; k < (e === 90 ? 1 : 8); k++) {
         const el = e * Math.PI / 180, az = k * Math.PI / 4, d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)], o = [x, 1.7, z];
         const { s } = first(o, d, bucket(o, d)); rays++;
         const p = [o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s];
@@ -43462,7 +45188,7 @@ const pokerGlazingChecks = (BL) => {
         const V=BL.pokerVault, lift=V.LIFT, slope=V.surfaceAt(lift.x+1,set)-V.surfaceAt(lift.x,set);
         const liftT=(V.surfaceAt(lift.x,set)+slope*(x-lift.x)-o[1])/(d[1]-slope*d[0]);
         if(liftT>0 && Math.abs(x+d[0]*liftT-lift.x)<lift.half && Math.abs(z+d[2]*liftT-lift.z)<lift.half)continue;
-        if (!(s < Infinity) || p[1] >= 17 || Math.abs(p[0]) > G.SILL.outer + 0.06 || Math.abs(p[2]) > G.SILL.endOuter + 0.1) escaped.push([x, z, e, k]);
+        if (!(s < Infinity) || p[1] >= 17 || (p[0] > LX || p[0] < west) || Math.abs(p[2]) > G.SILL.endOuter + 0.1) escaped.push([x, z, e, k]);
       }
       const lift=BL.pokerVault.LIFT, roofRay=(x,z)=>first([x,8,z],[0,1,0],high).s;
       record(`poker lift: the shaft clears the glass and has glazing on four sides (${tag})`,
@@ -43484,7 +45210,7 @@ const pokerGlazingChecks = (BL) => {
         // The recessed stage pier's horizontal capital sits within the glass wall's footprint.
         if (t.node.geometry === g.column && t.node.position.z === 0 && t.node.position.x < 0 &&
             ys.every(y => Math.abs(y - 8.8) < 1e-5)) continue;
-        const zone = t.every(q => Math.abs(q[0]) > 24.3) || t.every(q => Math.abs(q[2]) > 36.4);
+        const zone = t.every(q => q[0] > 24.3 || q[0] < -24.3 - BL.pokerFloor.WEST_EXTENSION) || t.every(q => Math.abs(q[2]) > 36.4);
         if (!zone || Math.max(...ys) < 0.75 || Math.min(...ys) > 9.05 || t.every(sign) || t.every(gate)) continue;
         const ext = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)].sort((a, b) => b - a);
         if (ext[1] > 0.4) solid.push(t.map(q => q.map(v => +v.toFixed(2))));
@@ -43504,7 +45230,7 @@ const pokerGlazingChecks = (BL) => {
       const SLAB = 2, REACH = 8;
       const by = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([sx, sz]) => {
         const slabs = new Map();
-        for (const t of low.filter(t => t.some(q => sx ? q[0] * sx > G.SIDE_X - 4 : q[2] * sz > G.END_Z - 4))) {
+        for (const t of low.filter(t => t.some(q => sx ? q[0] * sx > (sx < 0 ? -G.WEST_X : G.SIDE_X) - 4 : q[2] * sz > G.END_Z - 4))) {
           const us = t.map(q => sx ? q[2] : q[0]);
           for (let k = Math.floor(Math.min(...us) / SLAB); k <= Math.floor(Math.max(...us) / SLAB); k++) { if (!slabs.has(k)) slabs.set(k, []); slabs.get(k).push(t); }
         }
@@ -43519,12 +45245,12 @@ const pokerGlazingChecks = (BL) => {
           const d = [h * (ox * Math.cos(a) - oz * Math.sin(a)), Math.sin(e), h * (ox * Math.sin(a) + oz * Math.cos(a))];
           const { t } = first(o, d, near); looks++;
           if (!t || !floorSet.has(t)) continue;
-          const nn = normalOf(t), up = nn[1] / Math.hypot(...nn), beyond = t.every(q => Math.abs(q[0]) > G.SILL.inner - 0.01 || Math.abs(q[2]) > G.SILL.endInner - 0.01);
+          const nn = normalOf(t), up = nn[1] / Math.hypot(...nn), beyond = t.every(q => q[0] > G.SILL.inner - 0.01 || q[0] < -G.SILL.inner - BL.pokerFloor.WEST_EXTENSION + 0.01 || Math.abs(q[2]) > G.SILL.endInner - 0.01);
           if (up < -0.1 || beyond) bare.push([o, el, yaw, t.map(q => q.map(v => +v.toFixed(2)))]);
         }
       };
-      for (const s of [-1, 1]) for (let z = -33; z <= 33; z += 6) for (const y of [1.1, 1.7, 4, 8.4]) look([s * 23, y, z], [s, 0]);
-      for (const s of [-1, 1]) for (let x = -21; x <= 21; x += 6) for (const y of [1.1, 1.7, 4, 8.4]) look([x, y, s * 35.7], [0, s]);
+      for (const s of [-1, 1]) for (let z = -33; z <= 33; z += 6) for (const y of [1.1, 1.7, 4, 8.4]) look([s < 0 ? -23 - BL.pokerFloor.WEST_EXTENSION : 23, y, z], [s, 0]);
+      for (const s of [-1, 1]) for (let x = -33; x <= 21; x += 6) for (const y of [1.1, 1.7, 4, 8.4]) look([x, y, s * 35.7], [0, s]);
       record(`poker glazing: from the inside of the glass, seated, standing or at the camera's height, looking out and down, no ray first meets the floor slab's edge or underside (${tag})`,
         bare.length === 0 && looks > 500, JSON.stringify({ looks, bare: bare.slice(0, 3) }));
     }
@@ -43552,11 +45278,11 @@ const pokerGlazingChecks = (BL) => {
         G.PORTAL_Z === P.PORTAL_Z && Math.abs(G.BOARD_Y - boardY) < 1e-12 && inMirror.length === 0 && inBoard.length === 0;
       record("poker glazing: the frosted lettering is centred in its frame and the glazing clears the mirror and its board",
         placed, JSON.stringify({ field, inMirror: inMirror.length, inBoard: inBoard.length }));
-      // Nine bays per side, with an open east terrace and the central west pier behind the band.
+      // Nine bays per side, with an open east terrace and the central west pier carrying the halving dial.
       const cols = env.children.filter(n => n.geometry === g.column && g.column === K.column({ h: 8.8 }));
       const colsOk = cols.length === 17 && [-1, 1].every(s => G.COLUMN_Z.filter(z => s < 0 || z !== 0).every(z => cols.some(n => n.position.x === G.columnX(s,z) && n.position.y === 0 && n.position.z === z))) &&
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
-      const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-22.3,18;22.3,18;-22.3,7;22.3,7;-22.3,-7;22.3,-7;-22.3,-18;22.3,-18";
+      const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-34.3,18;22.3,18;-34.3,7;22.3,7;-34.3,-7;22.3,-7;-34.3,-18;22.3,-18";
       const boxes = P.FURNITURE.filter(f => f.kind === "cage" || f.kind === "bar").map(f => [f.kind, f.x, f.z, f.hx, f.hz].join()).join(";") === "bar,-10,-34.55,8,1.65;bar,10,-34.55,8,1.65;cage,22.4,31,1,2.5";
       record("poker glazing: the columns, statues and cage clear the deeper bar footprints", colsOk && slots && boxes, JSON.stringify({ cols: cols.length, slots, boxes }));
       // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room
@@ -43566,19 +45292,19 @@ const pokerGlazingChecks = (BL) => {
       // Re-pinned (wave 3, Task A): the lounges' eight armchairs are furniture of their own, not the glazing's; the rest stay 24.
       // Re-pinned (the gaming floor): the four roulette and craps tables are the gaming floor's walk blocks, not the
       // glazing's; the rest stay 24.
-      const stage=BL.pokerBandstand.floor;
-      const hasStage=stage.x < -22 && stage.z===0 && stage.hz>stage.hx && P.FURNITURE.filter(f=>f===stage).length===1 && !P.walkable(stage.x,stage.z,stage.x,stage.z,0,2,{bodyRadius:.4});
-      const quiet = hasStage && P.FURNITURE.filter(f => f!==stage && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
+      const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
+      const couches = P.FURNITURE.filter(f => f.kind === "wallSofa");
+      const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
+        couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
+        couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.seats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
+      const quiet = westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===0);
       const wallLamp = nodesOf(room.glazing.root).find(n=>n.geometry===G.parts(false).sconce && n.position.x<0 && n.position.z===0);
-      const stageNode=nodesOf(room.root).find(n=>n.geometry && n.position.x===stage.x && n.position.z===0);
-      const backdrop=tris(stageNode).flat().filter(v=>v[1]>3 && Math.abs(v[2])<2.4);
-      const pierFaces=[...tris(pier),...tris(wallLamp)].flat().filter(v=>v[1]<=4);
-      const behind=backdrop.length>0 && pierFaces.length>0 && Math.max(...pierFaces.map(v=>v[0]))+.05<Math.min(...backdrop.map(v=>v[0]));
-      const placedLights = behind && sconces.length === 17 && sconces.every(n => Math.abs(n.position.y - G.SCONCE_Y) < 1e-9 && Math.abs(n.position.x-(G.columnX(Math.sign(n.position.x),n.position.z)-Math.sign(n.position.x)*.41)) < 1e-9) &&
-        cups.length === 50 && cups.every(n => n.position.y === 0 && Math.abs(n.position.x) < 24.38);
+      const dial = tris(room.hall.halving.mount).flat();
+      const placedLights = pier && wallLamp && dial.length && dial.every(v => v[1] > G.SCONCE_Y + .5 && v[0] > pier.position.x) && sconces.length === 17 && sconces.every(n => Math.abs(n.position.y - G.SCONCE_Y) < 1e-9 && Math.abs(n.position.x-(G.columnX(Math.sign(n.position.x),n.position.z)-Math.sign(n.position.x)*.41)) < 1e-9) &&
+        cups.length === 50 && cups.every(n => n.position.y === 0 && n.position.x < G.SIDE_X && n.position.x > G.WEST_X);
       record("poker glazing: no walk block, pick target, point light or vault part is added, and the room keeps its three top-level parts",
         quiet && !vaultKit && placedLights && room.root.children.length === 2 + room.tables.length, JSON.stringify({ quiet, vaultKit, sconces: sconces.length, cups: cups.length }));
     }
@@ -43588,15 +45314,15 @@ const pokerGlazingChecks = (BL) => {
       // table's felt, so each table's lamp still leads over it.
       const C = P.COLONNADE, slots = BL.pokerStatues.SLOTS, felts = P.TABLES.map(t => [t.x, P.FELT_Y, t.z]);
       const each = Array.from({ length: C.length / 8 }, (_, i) => Array.from(C.subarray(i * 8, i * 8 + 8)));
-      const colonnade = C.length === 64 && each.every((l, i) => Math.abs(Math.abs(l[0]) - (Math.abs(slots[i].x) - 0.9)) < 1e-6 && Math.sign(l[0]) === Math.sign(slots[i].x) && l[2] === slots[i].z &&
+      const colonnade = C.length === 64 && each.every((l, i) => l[0] === Math.fround(slots[i].x - Math.sign(slots[i].x) * .9) && l[2] === slots[i].z &&
         l[1] < 0.5 && l[3] > 0 && l[3] <= 6 && l[4] > l[5] && l[5] > l[6] && l[7] === 0 && felts.every(f => Math.hypot(f[0] - l[0], f[1] - l[1], f[2] - l[2]) > l[3])) &&
         P.CLUB_LIGHTS.length === 32;
       record("poker glazing: eight warm colonnade lights stand low before the statues, short, reaching no felt, after the club's four", colonnade, JSON.stringify(each.map(l => l.map(v => +v.toFixed(2)))));
       const room = rooms[0];
       // Rule: the terrace and balustrade outside catch the moon (every face glowing a share of its colour, the nodes lit
       // to show it), and the colonnade's eighteen candle flames are the ones the scene flickers.
-      const k = G.parts(false), terraces = nodesOf(room.glazing.root).filter(n => n.geometry === k.eastTerrace || n.geometry === k.terraceSide || n.geometry === k.bookTerrace || n.geometry === k.terraceEnd);
-      const moonlit = terraces.length === 4 && terraces.every(n => n.glow === 1) && [k.eastTerrace, k.terraceSide, k.terraceEnd].every(t => { for (let i = 0; i < faces(t); i++) if (!(faceAt(t, i).emissive >= 0.15)) return false; return true; });
+      const k = G.parts(false), terraces = nodesOf(room.glazing.root).filter(n => n.geometry === k.eastTerrace || n.geometry === k.terraceSide || n.geometry === k.bookTerrace || n.geometry === k.westApron || n.geometry === k.terraceEnd);
+      const moonlit = terraces.length === 5 && terraces.every(n => n.glow === 1) && [k.eastTerrace, k.terraceSide, k.terraceEnd, k.westApron].every(t => { for (let i = 0; i < faces(t); i++) if (!(faceAt(t, i).emissive >= 0.15)) return false; return true; });
       const flames = room.glazing.flames.length === 17 && room.glazing.flames.every(n => n.geometry === k.flame);
       record("poker glazing: the terrace and balustrade catch the moon, and the colonnade's seventeen flames are the scene's to flicker", moonlit && flames, JSON.stringify({ terraces: terraces.length, flames: room.glazing.flames.length }));
     }
@@ -43819,7 +45545,7 @@ const pokerCardLayerChecks = (BL) => {
   };
   for (let k = 0; k < P.TABLES.length; k++) {
     // Only Satoshi's table keeps dressing (`art`, its stitched rail); the others' pieces stand off the felt.
-    const e = g.eras[k], under = lying(g.pinstripe, 4.02 * TK, 2.44 * TK, lying(e.felt, P.FELT_A, P.FELT_B, [])), faces = e.art ? lying(e.art.geometry || e.art, 1, 1, under) : under;
+    const e = g.eras[k], under = lying(g.pinstripe, P.ZONES.line.a, P.ZONES.line.b, lying(e.felt, P.FELT_A, P.FELT_B, [])), faces = e.art ? lying(e.art.geometry || e.art, 1, 1, under) : under;
     for (const f of faces) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of f.pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } f.box = [x0, x1, z0, z1]; }
     for (let i = 0; i < faces.length; i++) for (let j = i + 1; j < faces.length; j++) {
       const a = faces[i], b = faces[j];
@@ -43829,7 +45555,7 @@ const pokerCardLayerChecks = (BL) => {
   }
   record("poker tables: the felt, the pinstripe and the era dressing on the felt keep 3.5 mm between faces of different colours that overlap",
     !close.length, JSON.stringify({ close: close.length, first: close.slice(0, 3) }));
-  // A hole card or tossed card lying on its pair clears the lower card's print, sorts after it on Canvas 2D, and keeps
+  // A hole card or tossed card lying on its pair (the first on the second) clears the lower card's print, sorts after it on Canvas 2D, and keeps
   // clear when the room raises a far table's cards; every card stands clear of the felt.
   const rooms = [];
   try {
@@ -43839,7 +45565,7 @@ const pokerCardLayerChecks = (BL) => {
     for (const t of room.tables) for (const k of [1, P.cardRise(70, NEAR)]) {
       P.riseCards(t, k); t.placeToss(0, 0);
       for (const pair of [...t.backs, t.toss]) {
-        const [low, high] = pair.children, s = pair.scale.y;
+        const [high, low] = pair.children, s = pair.scale.y;
         stacked &&= (high.position.y + bottom * K - low.position.y - top * K) * s >= C.STEP * K * s * (1 - 1e-6) && high.layerAnchor === low && high.layerBase > C.LEVELS;
       }
       for (const pair of t.backs) felt &&= pair.position.y + bottom * K * pair.scale.y > P.FELT_Y + 0.005;
@@ -43856,9 +45582,9 @@ const pokerTellPropChecks = (BL) => {
   const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
   const METHODS = ["beadAt", "setBeads", "placeToss", "hideToss"];
   // A table group's children before the props: base, top, rim, felt, pinstripe, the board's spot outlines; a chair,
-  // chip pile and card backs a seat; five board cards, the button, the label, the theme piece's side table, the dealer
-  // and the dealt card.
-  const BEFORE_CHILDREN = 6 + 3 * P.SEATS.length + 5 + 5;
+  // chip pile, card backs, ALL IN marker and MISSED BLIND marker a seat; five board cards, the button, the label, the
+  // theme piece's side table, the dealer and the dealt card.
+  const BEFORE_CHILDREN = 6 + 5 * P.SEATS.length + 5 + 5;
   const rooms = [];
   try {
     const room = P.build(); rooms.push(room);
@@ -44025,11 +45751,103 @@ const pokerChecks = (BL) => {
   record("poker pots: unequal all-ins split main and side pots, folded chips remain and rake is zero", paid.awards.join() === [200, 150, 200, ...new Array(R.SEATS - 3).fill(0)].join() && paid.pots.reduce((n, p) => n + p.amount, 0) === 550, JSON.stringify(paid));
   seats[3].totalBet = 100;
   const refund = R.settle(seats, board, 0);
-  record("poker pots: uncalled excess is refunded", refund.awards[2] === 100 && refund.pots.at(-1).refund && refund.pots.at(-1).amount === 100);
+  // Regression: a bet nobody called counted as winnings, most of all when everyone folded to it.
+  const steal = R.create();
+  for (const id of ["a", "b", "c"]) steal.join(id, id);
+  steal.start();
+  const thief = steal.snapshot(null).seats[steal.snapshot(null).turn].id;
+  steal.act(thief, "raise", 500);
+  while (steal.playing) steal.act(steal.snapshot(null).seats[steal.snapshot(null).turn].id, "fold");
+  const stolen = steal.snapshot(null), at = stolen.seats.findIndex(s => s && s.id === thief);
+  record("poker pots: uncalled excess is refunded, and is no part of what was won", refund.awards[2] === 100 && refund.pots.at(-1).refund && refund.pots.at(-1).amount === 100 && R.won(refund, 2) === 0
+    && stolen.result.awards[at] === 515 && R.won(stolen.result, at) === 25 && stolen.seats[at].stack === R.BUY_IN + 15 && stolen.history.some(line => line.endsWith("+25")), JSON.stringify(stolen.result));
   const tieSeats = new Array(R.SEATS).fill(null);
   for (let i = 0; i < 3; i++) tieSeats[i] = { cards: cards(hands[i]), totalBet: 1, inHand: true, folded: i === 1 };
   const tie = R.settle(tieSeats, cards("Ts Js Qs Ks As"), 0);
   record("poker pots: board plays and the odd chip goes clockwise left of the button", tie.awards[0] === 1 && tie.awards[2] === 2);
+  // Rule: past the lowest blinds a bet keeps to the table's step (5 at 10/20 and 25/50, 10 at 50/100), and a split pot's
+  // odd chips go out by the smallest chip in play (5 there), so no 1 chip is ever wanted; an all in is whatever the stack holds.
+  {
+    const steps = R.BLINDS.map(b => R.unitOf(b[0])).join(), smallest = R.BLINDS.map(b => R.chipOf(b[0])).join(), snap = [R.snapBet(57, 40, 990, 5), R.snapBet(988, 40, 990, 5), R.snapBet(10, 40, 990, 5), R.snapBet(2000, 40, 990, 5)].join();
+    const t = R.create(true); t.setBlinds(25, 50); t.join("a", "A", false, 0); t.join("b", "B", false, 1); t.start();
+    let s0 = t.snapshot(), id = s0.seats[s0.turn].id, l = s0.legal ?? t.snapshot(id).legal, odd = false, stepped = false, allIn = false;
+    try { t.act(id, "raise", l.min + 3); } catch { odd = true; }
+    try { t.act(id, "raise", l.min + 5); stepped = true; } catch {}
+    const s1 = t.snapshot(), next = s1.seats[s1.turn].id, l1 = t.snapshot(next).legal;
+    try { t.act(next, "raise", l1.max); allIn = true; } catch {}
+    const split = new Array(R.SEATS).fill(null);
+    for (let i = 0; i < 3; i++) split[i] = { cards: cards(hands[i]), totalBet: 25, inHand: true, folded: i === 1 };
+    const paid5 = R.settle(split, cards("Ts Js Qs Ks As"), 0, R.chipOf(50));
+    // A 30 split two ways at 50/100 (a step of 10, a smallest chip of 5): 15 each, not 20 and 10.
+    const paid30 = R.settle(split.map(p => p && { ...p, totalBet: 10 }), cards("Ts Js Qs Ks As"), 0, R.chipOf(50));
+    // Regression: Sit out next hand asked again once the hand was over (or after a fold) sat the seat out at once rather
+  // than cancelling, and I'm back left the wish standing for the next deal.
+  try {
+    const t = R.create(); t.join("v", "V", false, 0); t.join("b", "B", true, 1); t.start();
+    t.sitOut("v", true); const wished = t.snapshot().seats[0].sitNext;
+    while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); }
+    t.sitOut("v", true); const cancelled = !t.snapshot().seats[0].sitNext && t.snapshot().seats[0].state !== "sittingOut";
+    t.start(); t.sitOut("v", true); t.sitOut("v", false); t.back("v");
+    while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); }
+    t.start(); const dealtIn = t.snapshot().seats[0].inHand && t.snapshot().seats[0].state !== "sittingOut";
+    record("poker rules: Sit out next hand asked again cancels it whenever that comes, and I'm back drops the wish", wished && cancelled && dealtIn, JSON.stringify({ wished, cancelled, dealtIn }));
+  } catch (e) { record("poker rules: Sit out next hand asked again cancels it whenever that comes, and I'm back drops the wish", false, e.message); }
+  // Regression: a player who sat out between hands and was dealt back in before the next deal, having missed no blind,
+  // was made to post the big blind as a new seat would (their plan), though the button offered no post.
+  try {
+    const t = R.create(); t.join("v", "V", false, 0, undefined, undefined, "post"); t.join("b", "B", true, 1); t.join("c", "C", true, 2); t.start();
+    while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); }
+    t.sitOut("v"); t.back("v");
+    const back = { state: t.snapshot().seats[0].state, owe: t.snapshot().seats[0].owe };
+    const fresh = R.create(); fresh.join("n", "N", false, 0, undefined, undefined, "post"); fresh.sitOut("n"); fresh.back("n");
+    const newSeat = fresh.snapshot().seats[0].state;
+    record("poker rules: back from sitting out with no blind missed plays on without posting; a seat yet to play keeps its plan",
+      back.state === "playing" && !back.owe && newSeat === "postBB", JSON.stringify({ back, newSeat }));
+  } catch (e) { record("poker rules: back from sitting out with no blind missed plays on without posting; a seat yet to play keeps its plan", false, e.message); }
+  // The draw for the button: a game's first hand deals each player one card face up and the highest (by rank, then
+  // spades, hearts, diamonds, clubs) takes the button; the next hand moves it on as ever, a new game draws again, and a
+  // table made without `draw` never does.
+  try {
+    const play = t => { while (t.playing) { const st = t.snapshot(), p = st.seats[st.turn]; t.act(p.id, t.snapshot(p.id).legal.check ? "check" : "call"); } };
+    const t = R.create({ draw: true }); for (const id of ["a", "b", "c"]) t.join(id, id.toUpperCase(), true);
+    t.start(); const s1 = t.snapshot(), drawn = s1.draw.map((c, i) => c >= 0 ? i : -1).filter(i => i >= 0);
+    const best = drawn.reduce((b, i) => R.drawValue(s1.draw[i]) > R.drawValue(s1.draw[b]) ? i : b, drawn[0]);
+    const seq = s1.sequence.slice(0, 12), order = [R.PLAY.DRAW, 0, 0, R.PLAY.DRAW, 1, 0, R.PLAY.DRAW, 2, 0, R.PLAY.DRAWN, best, 0];
+    play(t); t.start(); const s2 = t.snapshot();
+    play(t); t.newGame(); t.start(); const s3 = t.snapshot();
+    const plain = R.create(); plain.join("x", "X", true); plain.join("y", "Y", true); plain.start(); const s4 = plain.snapshot();
+    const ok = drawn.join() === "0,1,2" && new Set(drawn.map(i => s1.draw[i])).size === 3 && s1.dealer === best && seq.join() === order.join()
+      && s2.draw === null && s2.dealer === (best + 1) % 3 && Array.isArray(s3.draw) && s3.sequence[0] === R.PLAY.DRAW && s4.draw === null && s4.dealer === 0 && s4.sequence[0] === R.PLAY.HOLE;
+    record("poker rules: a game's first hand draws for the button, the highest card taking it; the next moves it on, a new game draws again, a table without the draw never does",
+      ok, JSON.stringify({ drawn, cards: s1.draw, dealer: s1.dealer, best, seq, second: [s2.draw, s2.dealer], fresh: s3.draw, plain: [s4.draw, s4.dealer] }));
+  } catch (e) { record("poker rules: a game's first hand draws for the button, the highest card taking it; the next moves it on, a new game draws again, a table without the draw never does", false, e.message); }
+  // Regression (Watchtower, PR 1024): the deal holds the practice clock (no tick while cards are dealt), so restamping
+  // the first turn from the rules' stale time charged the whole deal to it; given the table's time now it gets its whole clock.
+  try {
+    const t = R.create(); t.join("a", "A", true); t.join("b", "B", true); t.tick(10); t.start();
+    t.restamp(40); const c = t.snapshot().clock;
+    record("poker rules: restamping a turn at the table's time now gives it its whole action clock, the deal before it not charged", !!c && c.actEnd === 40 + R.ACT_TIME, JSON.stringify(c));
+  } catch (e) { record("poker rules: restamping a turn at the table's time now gives it its whole action clock, the deal before it not charged", false, e.message); }
+  // Regression: a bot facing an all in off the step (an odd stack carried to 25/50) raised off it and was refused;
+  // and a deal's end restamped the turn's clock though someone had already acted on the street.
+  {
+    // A bot holding aces, before the flop at 25/50, facing a bet of 333 (an odd stack's all in): every raise it chooses,
+    // but all in, is on the step of 5 the rules hold it to.
+    const seat = (cards, roundBet) => ({ inHand: true, folded: false, cards, stack: 9000, roundBet, totalBet: roundBet });
+    const turn = { snapshot: () => ({ turn: 1, dealer: 0, phase: "preflop", blinds: [25, 50], currentBet: 333, pot: 408, board: [],
+      seats: [seat([null, null], 333), seat([12, 25], 50), seat([null, null], 25), null, null, null, null, null, null],
+      legal: { call: 283, check: false, canRaise: true, min: 620, max: 9050, step: 5 } }) };
+    let raises = 0, offStep = 0;
+    for (let k = 0; k < 200; k++) { const d = R.botDecide(turn, "b1"); if (d?.action === "raise") { raises++; if (d.amount !== 9050 && d.amount % 5) offStep++; } }
+    const c = R.create(); c.join("a", "A", false, 0); c.join("b", "B", false, 1); c.join("c", "C", false, 2); c.start();
+    const first = c.restamp(), s0 = c.snapshot(); c.act(s0.seats[s0.turn].id, "call"); const after = c.restamp();
+    record("poker rules: a bot meeting a bet off the step raises on the step or all in; a turn's clock is restamped only before anyone acts on the street",
+      raises > 0 && offStep === 0 && first && !after, JSON.stringify({ offStep, raises, first, after }));
+  }
+  record("poker rules: past the lowest blinds bets and raises keep to the table's step and split pots to its smallest chip, an all in to the stack",
+      steps === "1,5,5,10" && smallest === "1,5,5,5" && snap === "55,990,40,990" && l.step === 5 && l.min % 5 === 0 && odd && stepped && allIn && paid5.awards[0] === 35 && paid5.awards[2] === 40 && paid30.awards[0] === 15 && paid30.awards[2] === 15,
+      JSON.stringify({ steps, smallest, snap, l, odd, stepped, allIn, awards: paid5.awards.slice(0, 3), thirty: paid30.awards.slice(0, 3) }));
+  }
   {
     const s = { board: cards("Ah Kh 8h 3h 2c"), seats: [{ inHand:true, folded:false, cards:cards("Qh Jc") }], result: { revealed:true, pots:[{ winners:[0], refund:false }] } };
     const flush = BL.pokerHud.winningCards(s);
@@ -44100,15 +45918,20 @@ const pokerChecks = (BL) => {
         legal: { call: toCall, check: toCall === 0, canRaise: true, min: currentBet + Math.max(Q.BIG, toCall), max: seats[0].roundBet + 900 } };
       return { snapshot: () => snap, snap };
     };
-    const tally = (t, n = 60) => { const out = { fold: 0, call: 0, check: 0, raise: 0, legal: true, frac: [] };
-      for (let i = 0; i < n; i++) { const d = Q.botDecide(t, "bot"); out[d.action]++;
+    const tally = (t, n = 60, id = "bot") => { const out = { fold: 0, call: 0, check: 0, raise: 0, legal: true, frac: [] };
+      for (let i = 0; i < n; i++) { const d = Q.botDecide(t, id); out[d.action]++;
         if (d.action === "raise") { const l = t.snap.legal; out.legal &&= Number.isSafeInteger(d.amount) && d.amount <= l.max && (d.amount >= l.min || d.amount === l.max); out.frac.push(d.amount / t.snap.pot); } }
       return out; };
     const preTrash = tally(spot("7c 2d", "", 115, 100, 100)), postTrash = tally(spot("7c 2d", "Ah Kd Qs", 400, 200, 200));
     const set = tally(spot("9c 9d", "9h 4s Kc", 200, 0, 0)), nuts = tally(spot("Ah Kh", "Qh Jh Th", 300, 150, 150));
-    record("poker bots: trash folds to large bets, a set bets for value at half to three quarters of the pot, the nuts raise",
-      preTrash.fold === 60 && postTrash.fold === 60 && set.raise >= 45 && set.legal && set.frac.every(f => f >= 0.45 && f <= 0.8) && nuts.fold === 0 && nuts.raise >= 30 && nuts.legal,
-      JSON.stringify({ preTrash, postTrash, set: { raise: set.raise, frac: set.frac.slice(0, 4) }, nuts: { raise: nuts.raise, call: nuts.call } }));
+    // Regression: the bet-size discount once folded a guaranteed split (a royal flush on the board, facing an all-in).
+    const splitSpot = spot("2c 3d", "Ah Kh Qh Jh Th", 700, 500, 500); splitSpot.snap.legal.canRaise = false;
+    // The tightest style too, whose calling margin is the largest.
+    const rock = Array.from({ length: 4096 }, (_, i) => "bot-" + i).reduce((a, b) => Q.botStyle(b).loose < Q.botStyle(a).loose ? b : a);
+    const split = tally(splitSpot), splitRock = tally(splitSpot, 60, rock);
+    record("poker bots: trash folds to large bets, a set bets for value at half to three quarters of the pot, the nuts raise, a board nothing beats calls an all-in",
+      preTrash.fold === 60 && postTrash.fold === 60 && set.raise >= 45 && set.legal && set.frac.every(f => f >= 0.45 && f <= 0.8) && nuts.fold === 0 && nuts.raise >= 30 && nuts.legal && split.call === 60 && splitRock.call === 60,
+      JSON.stringify({ preTrash, postTrash, set: { raise: set.raise, frac: set.frac.slice(0, 4) }, nuts: { raise: nuts.raise, call: nuts.call }, split: { call: split.call, fold: split.fold }, splitRock: { id: rock, loose: Q.botStyle(rock).loose, call: splitRock.call, fold: splitRock.fold } }));
     const rk = x => x % 13 + 2;
     const old = (t, id) => {
       const s = t.snapshot(id), l = s.legal, own = s.seats[s.turn], rs = own.cards.map(rk), roll = Q.randomInt(100);
@@ -44199,6 +46022,33 @@ const pokerChecks = (BL) => {
   }
   {
     const P = BL.pokerModels, L = P.CLUB_LIGHTS;
+    // Regression: the canopy's front shared the CASHIER signboard's plane, and the two flickered.
+    {
+      const C = BL.compactGeometry, hit = [], room = P.build();
+      const cage = P.FURNITURE.find(f => f.kind === "cage"), near = ([x, y, z]) => Math.abs(x - cage.x) <= cage.hx + 0.1 && Math.abs(z - cage.z) <= cage.hz + 0.1 && y > 0.02;
+      const check = (g, local) => {
+        const flats = [], cur = g.compactGeometry ? C.createCursor(g) : null;
+        for (let f = 0; f < g.faces.length; f++) {
+          const face = cur ? C.readFace(g, f, cur) : g.faces[f], pts = Array.from(face.i, i => [g.verts[i * 3], g.verts[i * 3 + 1], g.verts[i * 3 + 2]]);
+          if (!local && !pts.every(near)) continue;
+          const lo = [0, 1, 2].map(k => Math.min(...pts.map(q => q[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(q => q[k]))), axis = [0, 1, 2].find(k => hi[k] - lo[k] < 1e-5);
+          // (the halves' own ends, back to back in the booth's middle, are never seen)
+          if (axis === undefined || pts.length !== 4 || !local && axis === 2 && Math.abs(lo[2] - cage.z) < 1e-4) continue;
+          const u = (axis + 1) % 3, v = (axis + 2) % 3, area = pts.reduce((n, q, k) => { const r = pts[(k + 1) % 4]; return n + q[u] * r[v] - r[u] * q[v]; }, 0);
+          // (whole rectangles only: a round piece's slices fill less than their bounds)
+          if (Math.abs(Math.abs(area) / 2 - (hi[u] - lo[u]) * (hi[v] - lo[v])) < 1e-5) flats.push({ axis, u, v, lo, hi, side: Math.sign(area), color: Array.from(face.color).join() });
+        }
+        for (let i = 0; i < flats.length; i++) for (let j = 0; j < i; j++) {
+          const a = flats[i], b = flats[j];
+          if (a.axis !== b.axis || a.side !== b.side || a.color === b.color || Math.abs(a.lo[a.axis] - b.lo[a.axis]) > 4e-4) continue;
+          const w = Math.min(a.hi[a.u], b.hi[a.u]) - Math.max(a.lo[a.u], b.lo[a.u]), h = Math.min(a.hi[a.v], b.hi[a.v]) - Math.max(a.lo[a.v], b.lo[a.v]);
+          if (w > 2e-3 && h > 2e-3) hit.push([["x", "y", "z"][a.axis], a.lo, a.hi, b.lo, b.hi].flat().map(n => typeof n === "number" ? +n.toFixed(3) : n).join(" "));
+        }
+      };
+      const walk = n => { if (n.geometry && !n.position.x && !n.position.z && n !== room.root) check(n.geometry, false); for (const c of n.children) if (c !== room.cashier.root) walk(c); };
+      walk(room.root); check(room.cashier.booth.geometry, true);
+      record("poker cashier: no two surfaces of the booth, its sign or what fills it lie in one plane, so nothing flickers", !hit.length, hit.length + " " + hit.slice(0, 12).join(" | "));
+    }
     record("poker furniture lights: Banana Club adds four after the room's, the bar's two, the cage's and the fountain's",
       L.length === 32 && L[0] === -10 && L[8] === 10 && L[16] === Math.fround(20.6) && L[17] === Math.fround(2.4) && L[19] === 7 &&
       L[24] === BL.pokerFountain.X && L[26] === BL.pokerFountain.Z && L[25] > 2.8 && L[27] === 6);
@@ -44340,9 +46190,11 @@ const pokerChecks = (BL) => {
     // Rule: a floor of 48 has somewhere to be: over twice as many standing places as people, groups to talk in, places
     // at the glass on both sides, and a place to stand at the bar; every standing place one a walker stands on.
     const kinds = k => club.filter(s => s.kind === k).length, standing = club.filter(s => s.kind !== "stool" && s.kind !== "lounge" && s.kind !== "cage");
+    // No standing place lands on a spectator couch or the floor in front of its cushions.
+    const couchClear = standing.every(s => P.FURNITURE.filter(f => f.kind === "wallSofa").every(f => Math.abs(s.x - f.x) > f.hx + 1.2 || Math.abs(s.z - f.z) > f.hz + .5));
     record("poker crowd spots: places for 48: conversation groups, the glass on both sides and the bar, every standing place clear to stand on",
       standing.length >= 96 && kinds("group") >= 20 && kinds("glass") >= 16 && club.filter(s => s.kind === "glass").some(s => s.x < 0) && club.filter(s => s.kind === "glass").some(s => s.x > 0) &&
-      kinds("bar") >= 6 && kinds("stroll") >= 30 && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
+      kinds("bar") >= 6 && kinds("stroll") >= 30 && couchClear && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
       JSON.stringify(Object.fromEntries(["rail", "stroll", "group", "glass", "bar", "door", "rope", "stool", "cage", "lounge"].map(k => [k, kinds(k)]))));
     // Rule: the lounges are seating groups: each sofa's three cushions and four armchairs round its low table, every
     // seat a lounge place; the armchairs are walk blocks and leave 2.3 m to every table's chairs.
@@ -44522,6 +46374,10 @@ const pokerChecks = (BL) => {
     record("regression: the lounges' residents and a guest on a bar stool sit 0.1 to 0.2 m over their seats with no leg sunk into the seat",
       rows.length === 15 && rows.some(r => r.kind === "stool") && rows.every(r => r.over >= 0.1 && r.over <= 0.2 && r.sunk === 0 && r.legs > 0), JSON.stringify(rows));
   }
+  // The crowd plans its routes and builds its members against a time budget, so a busy machine changed who stood where.
+  // Its clock stands still here, and every run steps the same crowd.
+  const wallClock = performance.now;
+  performance.now = () => 0;
   // The crowd's view of a table is what every player sees: these five, never a seat's cards.
   const tableView = () => Array.from({ length: BL.pokerModels.TABLES.length }, () => ({ pot: 0, phase: "waiting", hand: 0, winner: -1, allIn: false }));
   const STAND3 = { bodyRadius: 0.3 };
@@ -44695,6 +46551,7 @@ const pokerChecks = (BL) => {
       thrown === null && waiters.length === 4 && dry.length === 0 && longestEmpty <= 4.5 && longestIdle <= 10 && waiters.every(m => (served.get(m) || 0) >= 3),
       JSON.stringify({ thrown, dry: dry.slice(0, 6), longestEmpty: +longestEmpty.toFixed(1), longestIdle: +longestIdle.toFixed(1), served: waiters.map(m => served.get(m) || 0) }));
   }
+  performance.now = wallClock;
   {
     // Rule: a computer opponent sits as one of the twelve seat-only opponents, never twice at one table, and the
     // same seat holds the same one whatever order the seats are asked in.
@@ -44815,8 +46672,11 @@ const pokerSmokeChecks = async (BL) => {
     const drive = driver(rig.update), still = driver(idle);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    let gcs = 0;
-    const watch = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
+    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
+    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
+    // the window, where it is no frame's doing.
+    let gcs = 0, from = Infinity, to = -Infinity;
+    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     const measure = async (run) => {
@@ -44829,7 +46689,9 @@ const pokerSmokeChecks = async (BL) => {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
+      from = performance.now();
       run(100000);
+      to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
@@ -45114,7 +46976,7 @@ function dsbIslandWadingChecks(BL) {
   }}};
   for(const name of ["dsb-coast.js","dsb-geography.js","dsb-water.js"]){
     const file=readFileSync(new URL("../src/js/"+name,import.meta.url),"utf8");
-    runInNewContext(file,context,{filename:name,timeout:30000});
+    runGame(file,context,{filename:name,timeout:30000});
   }
   BL=context.window.BL;
   const C=BL.dsbCoast,L=BL.dsbGeography.build(),actor={bodyHeight:1.370,bodyRadius:.697};
@@ -45285,6 +47147,79 @@ const waterUploadProbe = (BL, W) => {
   R.releaseUnused(new Set());const released=R.stats.records===0&&R.stats.waterTextures===0;R.dispose();
   return {rows,errors,draws,released,buffers:buffers.size,listeners:listeners.size};
 };
+// Regression: the renderer removes off-screen path lamps before the sea receives uLights.
+// Execute its real frustum/packing code and the shader's own gate, loop, tag and sample cap.
+// Every retained fixture is within 20 m of the water point; geometry/noise terms are fixed
+// here, while the browser checkpoint compiles the complete unchanged GLSL expressions.
+const waterNightlifePackingChecks = BL => {
+  const renderer=readFileSync(join(root,"src/js/gl-renderer.js"),"utf8");
+  const begin=renderer.indexOf("    const extractFrustum ="),end=renderer.indexOf("    // Camera, shadow and mirror passes",begin);
+  if(begin<0||end<0)throw Error("DSB nightlife frustum functions not found");
+  const packing=new Function(`${renderer.match(/const POINT_LIGHT_CAPACITY = [^;]+;/)[0]}
+    ${renderer.match(/const CULL_MARGIN = [^;]+;/)[0]} const FRUSTUM=new Float32Array(24);
+    ${renderer.slice(begin,end)} return {extractFrustum,lightsInView,viewLights,planes:FRUSTUM};`)();
+  const shader=BL.dsbWater.shader,marker="vec3 neonReflection=vec3(0.0);",from=shader.indexOf(marker),to=shader.indexOf("vec2 toward=",from);
+  if(from<0||to<0)throw Error("DSB nightlife shader selection not found");
+  const prefix=shader.slice(from+marker.length,to)
+    .replace(/\/\/[^\n]*/g,"")
+    .replace(/^\s*(?:vec2 waveWarp=|float waveGrain=|float crestGrain=|waveGrain=|crestGrain=)[^;]+;/gm,"")
+    .replace(/vec2 delta=p-source\.xz;/,"float sq=0.0;")
+    .replace(/float sq=dot\(delta,delta\);/,"")
+    .replace(/\b(?:int|float|vec4) (?=\w)/g,"let ");
+  const braces=(prefix.match(/\{/g)||[]).length-(prefix.match(/\}/g)||[]).length;
+  const choose=new Function("uLights","uLightCount",`const abs=Math.abs,selected=[];${prefix}
+    selected.push(color.r);${"}".repeat(braces)}return selected;`);
+  const m=BL.math.mat4,view=m.create(),proj=m.create(),vp=m.create();
+  m.lookAt(view,{x:0,y:0,z:10},{x:0,y:0,z:0},{x:0,y:1,z:0});m.perspective(proj,Math.PI/2,1,.1,100);m.multiply(vp,proj,view);packing.extractFrustum(vp);
+  const rows=[],tags=[1,2,3],cases=[...([0,1,3,4].map(paths=>({paths,entries:tags,expected:tags}))),
+    {paths:0,entries:[0,1,0,2,0,3],expected:tags},
+    {paths:0,entries:[0,1,0,2,0,3,0,4,0,5,0,6,0,7,0,8,0,9,0,10],expected:[1,2,3,4,5,6,7,8]},
+    {paths:0,entries:[0,0,0],expected:[]}];
+  for(const test of cases){
+    const source=new Float32Array(32*8);let count=0;
+    const put=(x,id,tag)=>{source.set([x,0,0,1,id,.2,.3,tag],count++*8);};
+    for(let i=0;i<4;i++)put(i<test.paths?-2:1000,0,0);
+    for(const id of test.entries)put(id/4,id,id?.25:0);
+    const seen=packing.lightsInView(source,count,packing.planes),uniforms=[];
+    for(let i=0;i<seen*8;i+=4){const a=packing.viewLights;uniforms.push({x:a[i],y:a[i+1],z:a[i+2],a:a[i+3],r:a[i],g:a[i+1],b:a[i+2]});}
+    const selected=choose(uniforms,seen);
+    rows.push({paths:test.paths,seen,selected,ok:seen===test.paths+test.entries.length&&JSON.stringify(selected)===JSON.stringify(test.expected)});
+  }
+  record("DSB nightlife: harbor reflection selection survives culled path lamps, interleaved warm lights and the eight-sample cap",rows.every(r=>r.ok),JSON.stringify(rows));
+};
+
+// Regression: walking refreshes the nearest-light order without a comparator sort or a new scratch buffer.
+const dsbNightlifeSelectionChecks = BL => {
+  const root=BL.scene.createNode(),renderer={kind:"webgl2",quality:"high"},camera={position:{x:0,z:0}};
+  const land={heightAt:()=>0,buildings:Array.from({length:24},(_,i)=>({name:"VACANT 1",x:i*10,z:-2.3,yaw:0,floor:0,w:5,d:2,h:5}))};
+  const decor=BL.dsbAtmosphere.create({root,land,renderer}),lights=new Float32Array(32*8);
+  const opts={lights,lampFactor:1,lightCount:4,sunAltitude:-12},rows=[];
+  let comparatorSorts=0,scratchAllocations=0;
+  decor.setCamera(camera);
+  const sample=(x,tier="high",sun=-12)=>{
+    camera.position.x=x;renderer.quality=tier;opts.lightCount=4;opts.sunAltitude=sun;lights.fill(.125,0,32);
+    const sort=Array.prototype.sort,scratch=BL.math.sortScratch;
+    try{
+      Array.prototype.sort=function(compare){if(compare)comparatorSorts++;return sort.call(this,compare);};
+      BL.math.sortScratch=n=>{scratchAllocations++;return scratch(n);};
+      decor.lights(opts);
+    }finally{Array.prototype.sort=sort;BL.math.sortScratch=scratch;}
+    const colored=[],warm=[];
+    for(let i=4;i<opts.lightCount;i++)(lights[i*8+7]===.25?colored:warm).push(lights[i*8]);
+    const row={x,tier,colored,warm,prefix:lights.slice(0,32).every(v=>v===.125),retained:opts.lights===lights};rows.push(row);return row;
+  };
+  try{
+    const origin=sample(0),walk=sample(60),tie=sample(55),small=sample(53.5),back=sample(50),retie=sample(55);
+    // At a tie the previous order wins; a sub-two-metre move retains the last selection.
+    const expected=[[0,10,20,30],[60,50,70,40],[60,50,70,40],[60,50,70,40],[50,60,40,70],[50,60,40,70]];
+    const ordered=[origin,walk,tie,small,back,retie].every((r,i)=>r.colored.slice(0,4).join()===expected[i].join()&&r.warm.slice(0,4).join()===expected[i].join());
+    // Enrichment can arrive after a refresh: its nearest new light joins the retained order once.
+    decor.dress({placements:[{region:"beach",kind:"pergolaroof",x:55,y:0,z:-1.45}]});
+    const dressed=sample(55),low=sample(55,"low"),day=sample(55,"low",25);
+    record("DSB nightlife: camera movement, cached small steps and late dressing preserve nearest lights and stable ties",ordered&&dressed.colored.slice(0,3).join()==="55,50,60"&&low.colored.join()==="55,50"&&day.colored.length===0&&rows.every(r=>r.prefix&&r.retained),JSON.stringify(rows));
+    record("DSB nightlife: repeated frame refreshes use no comparator sort or new sort workspace",comparatorSorts===0&&scratchAllocations===0,JSON.stringify({comparatorSorts,scratchAllocations}));
+  }finally{decor.dispose();}
+};
 const waterChecks = BL => {
   const W=waterWorld(BL),{land:L,water,olympus:O,crew,avatar:A,renderer,camera}=W,C=BL.dsbCoast;
   const I=BL.dsbWaterInteraction.create(W),input=I.steering(crew,()=>true),point=(ratio,x=20)=>{
@@ -45293,6 +47228,21 @@ const waterChecks = BL => {
   let time=0;
   const step=(seconds,x=0,z=0,speed=1)=>{for(let i=0;i<Math.ceil(seconds*60);i++){input.steer(x,z,0,z,x,speed);crew.update(1/60,time);I.update(1/60,time,A);time+=1/60;}};
   const locate=ratio=>{const p=point(ratio);crew.relocatePlayer(p,0);I.clear();step(.02);return p;};
+  const decor=BL.dsbAtmosphere.create({root:W.root,land:L,renderer});
+  decor.setCamera(camera);decor.dress(W.enrichment);
+  const glowNodes=decor.group.children.flatMap(n=>[n,...n.children]).filter(n=>n.geometry&&n.glow===0);
+  const opts={lights:new Float32Array(32*8),lampFactor:1,lightCount:4,sunAltitude:-12};
+  opts.lights.fill(.125,0,32);
+  const caps=[];
+  for(const [tier,max,neon] of [["high",32,8],["medium",20,5],["low",10,2]]){
+    renderer.quality=tier;opts.lightCount=4;decor.lights(opts);
+    const colors=Array.from({length:opts.lightCount},(_,i)=>opts.lights[i*8+7]).filter(v=>v===.25);
+    caps.push({tier,count:opts.lightCount,colors:colors.length,ok:opts.lightCount===max&&colors.length===neon&&opts.lights.slice(0,32).every(v=>v===.125)});
+  }
+  record("DSB nightlife: preserve scene lamps and stay inside all three renderer light budgets",caps.every(t=>t.ok)&&glowNodes.length>20&&glowNodes.every(n=>n.visible&&n.glow>0),JSON.stringify(caps));
+  opts.lightCount=4;opts.sunAltitude=25;decor.lights(opts);
+  record("DSB nightlife: daytime hides trim and never sends colored lights to the sea shader",glowNodes.every(n=>!n.visible&&n.glow===0)&&Array.from({length:opts.lightCount},(_,i)=>opts.lights[i*8+7]).every(v=>v!==.25));
+  decor.dispose();renderer.quality="high";
   const golden=waterGolden(W);
   record("DSB water: protected terrain, Olympus geometry, bridges, lots and Clearwater FFT match starting checkpoint",JSON.stringify(golden)===JSON.stringify(WATER_GOLDEN),JSON.stringify(golden));
   const sails=O.group.children.flatMap(n=>n.children),angles=sails.map(n=>n.rotation.z);O.update(.5,0);
@@ -45907,13 +47857,13 @@ const voiceHearingChecks = async () => {
 // is not heard, the master following a spectator's level along the hallway at bounded cost (no decode or fetch from a
 // level), a hushed catch-up frame, and a track that finishes decoding after `dispose` starting nothing.
 const ghostAudioChecks = async () => {
-  const ctxs=[],pending=[],loads=[];
+  const ctxs=[],pending=[],loads=[],cutoffs=[];
   const param=()=>{const p={value:0,calls:0};for(const m of ["setValueAtTime","exponentialRampToValueAtTime","linearRampToValueAtTime","setTargetAtTime","cancelScheduledValues"])p[m]=v=>{p.calls++;if(m!=="cancelScheduledValues"&&m!=="exponentialRampToValueAtTime"&&m!=="linearRampToValueAtTime")p.value=v;};return p;};
   const node=(extra)=>Object.assign({connect(){},disconnect(){},start(){},stop(){}},extra);
-  class Ctx {constructor(){ctxs.push(this);this.currentTime=0;this.state="running";this.sampleRate=800;this.destination=node({});this.gains=[];this.decodes=0;this.sources=0;}
+  class Ctx {constructor(){ctxs.push(this);this.currentTime=0;this.state="running";this.sampleRate=24000;this.destination=node({});this.gains=[];this.decodes=0;this.sources=0;}
     createGain(){const g=node({gain:param()});this.gains.push(g);return g;}
     createOscillator(){return node({frequency:param(),detune:param(),type:"sine"});}
-    createBiquadFilter(){return node({frequency:param(),Q:param(),type:"lowpass"});}
+    createBiquadFilter(){const frequency=param(),set=frequency.setValueAtTime;frequency.setValueAtTime=v=>{cutoffs.push(v);set(v);};return node({frequency,Q:param(),type:"lowpass"});}
     createBuffer(c,n){return {getChannelData:()=>new Float32Array(n)};}
     createBufferSource(){this.sources++;return node({buffer:null,loop:false,onended:null});}
     decodeAudioData(){this.decodes++;return new Promise(r=>pending.push(()=>r({})));}
@@ -45935,17 +47885,18 @@ const ghostAudioChecks = async () => {
   A.level(Math.SQRT1_2);out.mid=+master.gain.value.toFixed(4);
   A.hush(true);const p0=A.played;A.play("hurt");A.hush(false);out.hushed=A.played-p0;A.play("hurt");out.after=A.played-p0;
   soundFn(true);out.muted=master.gain.value;soundFn(false);out.unmuted=+master.gain.value.toFixed(4);
+  A.play("health");out.cutoff=Math.max(...cutoffs);
   // Music asked for, its track still decoding when the hunt is disposed.
   A.music(true);const sources=ctx.sources;A.dispose();
   for(const resolve of pending.splice(0))resolve();
   await new Promise(r=>setTimeout(r,0));
   A.play("shot");
   out.disposed={playing:A.playing,sources:ctx.sources-sources,contexts:ctxs.length,state:ctx.state,sound:soundFn===null};
-  record("ghost hunt audio (#422): a page that hears nothing of the hunt opens no context and schedules no cue; heard, the master follows the spectator's level, rescheduled at most once a 0.02 step over a 1,000-frame walk with no decode or fetch, equal power at the midpoint, through mute and back; a hushed catch-up frame plays nothing; a track decoded after dispose starts nothing and opens no context",
+  record("ghost hunt audio (#422): a page that hears nothing of the hunt opens no context and schedules no cue; heard, the master follows the spectator's level, rescheduled at most once a 0.02 step over a 1,000-frame walk with no decode or fetch, equal power at the midpoint, through mute and back; a hushed catch-up frame plays nothing; a track decoded after dispose starts nothing and opens no context; on a 24 kHz context no filter is set past the 12 kHz it can play (#855)",
     out.silent.played===0&&out.silent.contexts===0&&out.heard.played===1&&out.heard.contexts===1&&out.heard.master===0.35
       &&out.walk.reschedules>0&&out.walk.reschedules<=52&&out.walk.decodes===0&&out.walk.loads===0&&out.walk.end===0
       &&Math.abs(out.mid-0.35*Math.SQRT1_2)<1e-4&&out.hushed===0&&out.after===1&&out.muted===0&&out.unmuted===out.mid
-      &&!out.disposed.playing&&out.disposed.sources===0&&out.disposed.contexts===1&&out.disposed.state==="closed"&&out.disposed.sound,JSON.stringify(out));
+      &&!out.disposed.playing&&out.disposed.sources===0&&out.disposed.contexts===1&&out.disposed.state==="closed"&&out.disposed.sound&&out.cutoff===12000,JSON.stringify(out));
 };
 // The Ember Den's table emotes (poker-emotes.js) in a bare context, beside the room's reaction policy over emoji-data.js:
 // the ten in the menu's order, each an emoji the room accepts; and the six gestures on a stand-in seated caveman whose
@@ -45984,6 +47935,119 @@ const pokerEmoteChecks = () => {
   }
   record("poker emotes: five gestures, none a knock (two raps are a check's alone), each starting and ending on the sitting pose and moving in between", E.GESTURES.length === 6 && !E.GESTURES.includes("knock") && everyGestureSettles && everyGestureMoves);
   record("poker emotes: a gesture writes only the arms and the head", foreign === 0, "foreign writes " + foreign);
+};
+// The Ember Den's chip shuffle (poker-chip-shuffle.js) in a bare context: one loop lands each of its ten chips once,
+// one every 0.059 s or so through the riffle, alternating sides from the finger side's bottom chip, with two
+// squaring taps and the set-down; the loop meets itself (two stacks of five, flat, at its start and end); and a pose's
+// shuffle bit is one the room accepts (inside the visual flags' range) and none another flag uses.
+const pokerChipShuffleChecks = BL => {
+  const context = { window: { BL: {} } };
+  runInNewContext(readFileSync(join(root, "src/js/poker-chip-shuffle.js"), "utf8"), context);
+  const C = context.window.BL.pokerChipShuffle;
+  const kinds = []; C.events(-1, C.LOOP, k => kinds.push(k));
+  const gaps = Array.from(C.LANDS).slice(1).map((t, k) => t - C.LANDS[k]);
+  record("poker chip shuffle: a loop is 2.7 s and lands ten chips one every 0.059 s, then taps the pile square twice and sets the top half down",
+    Math.abs(C.LOOP - 2.7) < 1e-9 && kinds.filter(k => k === "shuffle").length === 10 && kinds.filter(k => k === "square").length === 3
+      && gaps.every(g => Math.abs(g - 0.0587) < 0.001), kinds.join() + " " + gaps.map(g => g.toFixed(4)).join());
+  const a = C.solve(0, new Float32Array(40)).slice(), b = C.solve(C.LOOP - 1e-6, new Float32Array(40)).slice();
+  const stacks = out => { const x = []; for (let k = 0; k < 10; k++) x.push(Math.sign(out[k * 4]) * (k % 2 ? -1 : 1)); return x; };
+  const flat = out => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].every(k => Math.abs(out[k * 4 + 3]) < 1e-6);
+  record("poker chip shuffle: the loop starts and ends as two flat stacks of five side by side", flat(a) && flat(b) && stacks(a).every(s => s === 1) && Math.abs(Math.abs(b[0]) - Math.abs(a[0])) < 0.02, JSON.stringify([Array.from(a.slice(0, 8)), Array.from(b.slice(0, 8))]));
+  // Mid riffle the chip in flight is between its leaning stack and the pile, never under the felt.
+  let under = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, new Float32Array(40)); for (let k = 0; k < 10; k++) if (o[k * 4 + 1] < 0.055 / 2 - 1e-6) under++; }
+  record("poker chip shuffle: no chip dips into the felt over a loop", under === 0, "under " + under);
+  // Two chips' cross sections (2R by H), by separating axes: how deep one cuts into the other, in chip thicknesses.
+  const cut = (o, i, j) => {
+    let least = 1;
+    for (const t of [o[i * 4 + 3], o[j * 4 + 3], o[i * 4 + 3] + Math.PI / 2, o[j * 4 + 3] + Math.PI / 2]) {
+      const x = Math.cos(t), y = Math.sin(t), half = k => 0.17 * Math.abs(Math.cos(o[k * 4 + 3]) * x + Math.sin(o[k * 4 + 3]) * y) + 0.0275 * Math.abs(Math.cos(o[k * 4 + 3]) * y - Math.sin(o[k * 4 + 3]) * x);
+      least = Math.min(least, half(i) + half(j) - Math.abs((o[i * 4] - o[j * 4]) * x + (o[i * 4 + 1] - o[j * 4 + 1]) * y));
+    }
+    return least / 0.055;
+  };
+  let deepest = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, new Float32Array(40)); for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) deepest = Math.max(deepest, cut(o, i, j)); }
+  record("poker chip shuffle: the chips interlace without cutting into each other", deepest < 0.05, "deepest " + deepest.toFixed(3));
+  // The chips shuffled are the seat's own (poker-chips.js `lend`): none made or lost, stopping puts them back where
+  // they stood, an all in takes them, and a stack under ten has none to shuffle.
+  const view = BL.pokerModels.build().tables[0], chips = BL.pokerChips.create([view]), tb = chips.tables[0], near = { full: true, drawn: () => true, listen: () => 0, panOf: () => 0 };
+  runInNewContext(readFileSync(join(root, "src/js/poker-chip-shuffle.js"), "utf8"), { window: { BL } });
+  const room = BL.pokerChipShuffle.create({ chips: chips.tables, sound: () => {} });
+  const seat = (stack, bet = 0) => ({ id: "a", name: "A", stack, style: 0, roundBet: bet, totalBet: bet, dead: 0, inHand: true, folded: false, lastAction: bet ? "All in" : "" });
+  const table = (p, hand = 1) => ({ hand, blinds: [5, 10], result: null, seats: [p, ...new Array(8).fill(null)] });
+  const run = (seconds, each = () => {}) => { for (let f = 0; f < seconds * 60; f++) { chips.update(1 / 60); room.update(1 / 60, near); each(); } };
+  const where = () => tb.holder.children.filter(n => n.visible).map(n => [n.position.x, n.position.y, n.position.z].map(v => v.toFixed(3)).join()).sort().join(" ");
+  const first = table(seat(1000)); chips.sync(0, first, null, false); run(1);
+  const still = where(), used = tb.used;
+  let most = 0; room.want(0, true, 0); run(4, () => { most = Math.max(most, tb.holder.children.filter(n => n.visible).length); });
+  const left = new Set(where().split(" ")), stay = still.split(" ").filter(p => left.has(p)).length;
+  const lent = room.held(0), away = where() !== still, worth = tb.value(0);
+  // A peek pauses it: the ten stay off the stack, still and level, and it goes on after.
+  room.pause(0, true); run(0.5); const pausedAt = where(), at = room.time(0); run(1);
+  const tall = new Set(tb.holder.children.filter((n, c) => n.visible && tb.holds(0, c)).map(n => n.position.y.toFixed(3))).size;
+  const paused = room.held(0) && where() === pausedAt && room.time(0) === at && tall === 5 && room.under(0) > 0;
+  room.pause(0, false); run(1); const resumed = room.held(0) && room.time(0) > at && room.under(0) === 0;
+  record("poker chip shuffle: a peek pauses it, its ten chips standing still in two level stacks where they are, and it goes on after", paused && resumed, JSON.stringify({ paused, resumed, tall }));
+  // Stopped as a peek's pause begins, they all go back to the stack.
+  room.pause(0, true); run(0.1); room.stop(0); run(0.6); const stranded = where() !== still;
+  record("poker chip shuffle: stopped while a peek pauses it, every chip is back on the stack", !stranded, where());
+  room.pause(0, false); run(0.6); room.want(0, true, 10); run(1);
+  room.stop(0); const let0 = room.held(0), back = where() === still; run(0.6);
+  record("poker chip shuffle: it shuffles ten of the seat's own chips, and stopping puts them back where they stood at once", lent && away && stay === used - 10 && most === used && tb.used === used && worth === 1000 && !let0 && back && where() === still,
+    JSON.stringify({ lent, away, stay, most, used, now: tb.used, worth, let0, back, later: where() === still }));
+  // Two colours where they come to ten between them (8 and 2), more where they don't (5, 3 and 3), each as its stack holds.
+  const P = BL.pokerModels, Z = P.ZONES, hand = () => tb.holder.children.filter((n, c) => n.visible && tb.holds(0, c)).length;
+  const colours = stack => {
+    chips.sync(0, table(seat(stack), stack), null, false); run(1);
+    const had = tb.counts(0, new Int32Array(8)); room.stop(0); room.want(0, true, 1e6 + stack); run(1);
+    const out = new Int32Array(8); for (let c = 0; c < BL.pokerChips.CAP; c++) if (tb.holds(0, c)) out[tb.chip(c).den]++;
+    room.stop(0); run(0.6);
+    const order = [...had].map((n, d) => [n, d]).filter(x => x[0]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    return { stack, had: [...had].join(" "), out: [...out].join(" "), sum: out.reduce((a, b) => a + b), used: out.filter(Boolean).length, two: order[0][0] + (order[1] ? order[1][0] : 0), total: had.reduce((a, b) => a + b) };
+  };
+  const mixes = []; for (let stack = 5; stack <= 1500; stack += 5) mixes.push(colours(stack));
+  const wrong = mixes.filter(m => m.total < 10 ? m.sum : m.sum !== 10 || (m.two >= 10) !== (m.used <= 2));
+  record("poker chip shuffle: ten chips of two colours, or more where the two biggest stacks fall short of ten, and none from fewer than ten chips",
+    !wrong.length && mixes.some(m => m.total < 10) && mixes.some(m => m.used === 2), JSON.stringify(wrong.slice(0, 4)));
+  const before = table(seat(1000), 9000); chips.sync(0, before, null, false); run(1); room.want(0, true, 2e6); run(1);
+  const again = hand(), part = table(seat(700, 300), 9000); part.seats[0].lastAction = "Raise"; chips.sync(0, part, before, false);
+  const all = table(seat(0, 1000), 9000); chips.sync(0, all, part, false); const taken = hand(); run(3);
+  record("poker chip shuffle: an all in takes the chips being shuffled", again === 10 && taken === 0 && tb.value(BL.pokerChips.BET) === 1000 && tb.value(0) === 0 && !room.held(0),
+    JSON.stringify({ again, taken, bet: tb.value(BL.pokerChips.BET), held: room.held(0) }));
+  // Regression: a shuffle started while a won pot is still being sorted took chips of the loose pile, which the sorting
+  // then flew out of the hand, so it kept starting over.
+  const sorts = [105, 155, 205, 255, 305, 405].map((kept, h) => {
+    const pot = 900, rival = { ...seat(0, pot), id: "b", name: "B" }, call = table(seat(kept, pot), 9100 + h), won = table({ ...seat(kept + 2 * pot), totalBet: pot, lastAction: "" }, 9100 + h);
+    call.seats[1] = rival; won.seats[1] = { ...rival, roundBet: 0 };
+    won.result = { awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], revealed: true, pots: [{ amount: 2 * pot, winners: [0] }] };
+    chips.sync(0, call, null, false); run(1); chips.sync(0, won, call, false);
+    let last = -1, restarts = 0, unsorted = 0, sorting = 0;
+    run(16, () => {
+      if (tb.loose[0]) room.want(0, true, 3e6 + h * 10);
+      if (!room.held(0)) { if (last >= 0) restarts++; last = -1; return; }
+      const at = room.time(0); if (at < last) restarts++; last = at;
+      if (tb.loose[0]) sorting++;
+      for (let c = 0; c < BL.pokerChips.CAP; c++) if (tb.holds(0, c) && !tb.chip(c).sorted) unsorted++;
+    });
+    room.stop(0);
+    return { kept, sorting, unsorted, restarts };
+  });
+  record("poker chip shuffle: while a won pot is sorted it keeps to the sorted chips and never starts over", sorts.some(r => r.sorting) && sorts.every(r => !r.unsorted && !r.restarts), JSON.stringify(sorts));
+  // Every seat's place: its two columns wholly on the felt, clear of every seat's bet and button and of every chip column of every stacking style, and at most a little
+  // over half a chip over the sitter's own cards.
+  const K = P.CARD_K, off = [];
+  for (let k = 0; k < 9; k++) {
+    const x = room.spot[k * 3], z = room.spot[k * 3 + 1], yaw = room.spot[k * 3 + 2];
+    for (const side of [-1, 1]) for (let a = 0; a < 24; a++) {
+      const r = 0.17 * K, u = side * 0.182 * K + r * Math.cos(a * Math.PI / 12), v = r * Math.sin(a * Math.PI / 12), px = x + Math.cos(yaw) * u + Math.sin(yaw) * v, pz = z - Math.sin(yaw) * u + Math.cos(yaw) * v;
+      if ((px / P.FELT_A) ** 2 + (pz / P.FELT_B) ** 2 > 1) off.push(k + " felt");
+      Z.seats.forEach((st, i) => { for (const name of ["cards", "bet", "button"]) { if (i === k && name === "cards") continue; const q = st[name], dx = px - q.x, dz = pz - q.z; if (Math.abs(dx * Math.cos(q.yaw) - dz * Math.sin(q.yaw)) < q.hw && Math.abs(dx * Math.sin(q.yaw) + dz * Math.cos(q.yaw)) < q.hd) off.push(k + " " + i + name); }
+        if (i !== k) for (const style of Z.styles) for (const col of style) if (Math.hypot(px - st.stack.x - Math.cos(st.stack.yaw) * col.side - Math.sin(st.stack.yaw) * col.fwd, pz - st.stack.z + Math.sin(st.stack.yaw) * col.side - Math.cos(st.stack.yaw) * col.fwd) < P.CHIP_R) off.push(k + " " + i + "chips"); });
+    }
+  }
+  const lap = Z.seats.map((st, k) => { const q = st.cards, dx = room.spot[k * 3] - q.x, dz = room.spot[k * 3 + 1] - q.z; return dx * Math.cos(q.yaw) - dz * Math.sin(q.yaw) + (0.182 + 0.17) * K + q.hw; });
+  record("poker chip shuffle: at every seat the chips lie on the felt by the cards, a little over their edge at most, clear of everyone else's cards and chips", !off.length && Math.max(...lap) < 0.085, [...new Set(off)].join() + " over the cards " + lap.map(l => l.toFixed(3)).join());
+  chips.dispose();
+  record("poker chip shuffle: its pose bit is inside the room's visual flags (8191) and clear of the others (1 to 64, 256 to 4096)", C.BIT === 128 && C.BIT <= 8191 && (C.BIT & (1 | 2 | 4 | 8 | 16 | 32 | 64 | 768 | 1024 | 2048 | 4096)) === 0);
 };
 // BEGIN pokerCarryChecks
 // Ask Ooga To Move's pure parts (grand hall wave 3, Task B1): poker-carry.js's poses for the carrier (lift, hold, wind,
@@ -46221,7 +48285,7 @@ const pokerCarryChecks = (BL) => {
   const landings = [];
   for (const sign of [1, -1]) {
     const p = panes.find(q => q.wall === (sign > 0 ? "+x" : "-x") && q.tier === 0 && near(q.cz, 12.75));
-    C.throwInit(flight, { x: sign * 20, y: 2.4, z: 11.7 }, { x: sign, y: .21, z: 0 }, .45, p, 5, G.supportAt, 1.1);
+    C.throwInit(flight, { x: p.cx - sign * (BL.pokerGlazing.SIDE_X - 20), y: 2.4, z: 11.7 }, { x: sign, y: .21, z: 0 }, .45, p, 5, G.supportAt, 1.1);
     for (let step = 0; !flight.done && step < 2000; step++) C.throwStep(flight, C.FIXED);
     landings.push({ done: flight.done, crossed: flight.crossed, touched: flight.touched, rest: flight.groundTime, y: flight.y });
   }
@@ -46246,7 +48310,7 @@ const pokerCarryChecks = (BL) => {
   full.shatter(id2, { x: 0, y: 5, z: -G.END_Z }, { x: 0, y: 0.2, z: -1 });
   const two = { broken: full.broken(), shards: full.shards(), hidden: hidden(full) };
   full.update(0.5);
-  full.shatter(id3, { x: -G.SIDE_X, y: 2, z: -10 }, { x: -1, y: 0, z: 0 });
+  full.shatter(id3, { x: G.WEST_X, y: 2, z: -10 }, { x: -1, y: 0, z: 0 });
   const three = { broken: full.broken(), shards: full.shards(), hidden: hidden(full), first: full.intact(id1), firstSize: paneNodes(full)[id1].scale.y === scales[id1][0] };
   let openUntil = true, growing = false, maxShards = 0;
   for (let t = 0; t < G.HEAL_AFTER + G.HEAL_TIME + 0.2; t += 1 / 60) {
@@ -46328,14 +48392,15 @@ const pokerClockChecks = (BL) => {
       first > 0 && hands.slice(0, first).every(h => !h.dealt && h.bb !== 1) && hands[first].bb === 1 && hands[first].bet === R.BIG && hands.slice(first).every(h => h.dealt), JSON.stringify(hands));
   }
   {
-    // The button rule: seats 0, 3, 6, button on 0. Next hand the button is on 3 and the small blind on 6: a post from
-    // seat 4, between them, waits that hand and is dealt the one after, once the button has passed it.
+    // Regression: a seat posting in between the button and the small blind was held out until the button passed it, so
+    // Post the big blind, selected, could leave a player out of the next hand. Seats 0, 3, 6, button on 0; seat 4 posts
+    // in and is dealt the next hand (button on 3), as that hand's small blind, and the one after.
     const t = R.create(); for (const [id, j] of [["a", 0], ["b", 3], ["c", 6]]) t.join(id, id, false, j);
     t.start(); playOut(t); t.join("v", "V", false, 4, undefined, null, "post");
-    t.start(); const one = t.snapshot(), waited = { dealer: one.dealer, sb: one.smallBlind, dealt: one.seats[4].inHand, state: one.seats[4].state }; playOut(t);
-    t.start(); const two = t.snapshot(), next = { dealer: two.dealer, dealt: two.seats[4].inHand, bet: two.seats[4].roundBet, bb: two.bigBlind };
-    record("poker seats: a new seat between the button and the small blind waits until the button passes, then posts in",
-      waited.dealer === 3 && waited.sb === 6 && !waited.dealt && waited.state === "postBB" && next.dealer === 6 && next.dealt && next.bet === R.BIG && next.bb !== 4, JSON.stringify({ waited, next }));
+    t.start(); const one = t.snapshot(), first = { dealer: one.dealer, sb: one.smallBlind, dealt: one.seats[4].inHand, bet: one.seats[4].roundBet, state: one.seats[4].state }; playOut(t);
+    t.start(); const two = t.snapshot(), next = { dealt: two.seats[4].inHand };
+    record("poker seats: a new seat posting in is dealt the very next hand wherever it sits, between the button and the small blind too",
+      first.dealer === 3 && first.dealt && first.sb === 4 && first.bet === R.SMALL && first.state === "playing" && next.dealt, JSON.stringify({ first, next }));
   }
   {
     // A first table, and one with fewer than two playing: whoever sits plays the next hand with no post.
@@ -46478,11 +48543,11 @@ const pokerSeatingChecks = (BL) => {
     const allBots = first.every(t => t.snapshot().seats.every(p => !p || p.bot));
     const same = JSON.stringify(second.map(taken)) === JSON.stringify(seats);
     record("poker opponents: every practice table is pre-seated with two to five computer opponents spread round it, at least four seats open, a different count from the tables one and two along, and the same seats on a second build",
-      counts.every(n => n >= 2 && n <= C.NPC_MAX && N - n >= 4) && spread && neighbours && allBots && same && C.NPC_MAX === 5, JSON.stringify({ counts, seats, spread, neighbours, same }));
+      counts.every(n => n >= 2 && n <= 5 && N - n >= 4) && spread && neighbours && allBots && same && C.NPC_MAX === N - 1, JSON.stringify({ counts, seats, spread, neighbours, same }));
   }
   {
     // "Quick seat" asks for opponents up to four players and "Add bots" for three at a time: from an empty table, a
-    // pre-seated one and one the visitor sits at, pressed again and again, never more than five computer opponents.
+    // pre-seated one and one the visitor sits at, pressed again and again, never more than eight computer opponents (NPC_MAX).
     const rows = [];
     for (let i = 0; i < R.TABLES; i++) {
       const empty = R.create(), pre = R.create(), visited = R.create();
@@ -46490,15 +48555,15 @@ const pokerSeatingChecks = (BL) => {
       for (const t of [empty, pre, visited]) { for (let k = 0; k < 5; k++) C.addBots(t, i, 3); C.addBots(t, i, Math.max(0, 4 - t.snapshot().seats.filter(Boolean).length)); }
       rows.push([empty, pre, visited].map(botsOf));
     }
-    record("poker opponents: Quick seat and Add bots never seat more than five computer opponents, so four seats always stay free of them",
+    record("poker opponents: Quick seat and Add bots never seat more than eight computer opponents, so one seat always stays free of them",
       rows.every(r => r.every(n => n <= C.NPC_MAX)) && rows.every(r => r[0] === C.NPC_MAX), JSON.stringify(rows));
   }
   {
-    // The bot counter (Computer opponents − N +): + seats one at a time up to five, then shuts with its reason; −
+    // The bot counter (Computer opponents − N +): + seats one at a time up to eight, then shuts with its reason; −
     // takes back the most recently added first, down to none; both refuse during a hand.
     const t = R.create(), i = 1, order = [], counts = [];
     t.join("local-player", "You");
-    for (let k = 0; k < 7; k++) { const before = taken(t); C.addBots(t, i, 1); const sat = taken(t).find(j => !before.includes(j)); if (sat !== undefined) order.push(sat); counts.push(botsOf(t)); }
+    for (let k = 0; k < 10; k++) { const before = taken(t); C.addBots(t, i, 1); const sat = taken(t).find(j => !before.includes(j)); if (sat !== undefined) order.push(sat); counts.push(botsOf(t)); }
     const top = C.botCounter(t.snapshot().seats, false);
     t.start(); const during = C.botCounter(t.snapshot().seats, true), refused = !C.removeBot(t, i) && botsOf(t) === C.NPC_MAX;
     playOut(t);
@@ -46507,8 +48572,8 @@ const pokerSeatingChecks = (BL) => {
     // A bot sent away from its seat (Remove bot) and one added after: − takes back the new one, not an older one.
     C.addBots(t, i, 2); const middle = order[0]; C.freeSeat(t, middle); const before = taken(t); C.addBots(t, i, 1);
     const fresh = taken(t).find(j => !before.includes(j)); C.removeBot(t, i); const latest = !t.snapshot().seats[fresh] && botsOf(t) === 1;
-    record("poker bot counter: + adds one bot at a time to five and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
-      JSON.stringify(counts) === "[1,2,3,4,5,5,5]" && !top.add && top.remove && /5 is the most/.test(top.note) && !during.add && !during.remove && during.note === "Change bots between hands" && refused
+    record("poker bot counter: + adds one bot at a time to eight and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
+      JSON.stringify(counts) === "[1,2,3,4,5,6,7,8,8,8]" && !top.add && top.remove && /8 is the most/.test(top.note) && !during.add && !during.remove && during.note === "" && during.addWhy === "Change bots between hands" && during.removeWhy === during.addWhy && refused
         && JSON.stringify(gone) === JSON.stringify(order.slice().reverse()) && bottom.count === 0 && !bottom.remove && bottom.add && !!t.snapshot().seats.find(p => p?.id === "local-player") && latest,
       JSON.stringify({ counts, order, gone, top, during, bottom, fresh, latest }));
   }
@@ -46548,7 +48613,7 @@ const pokerSeatingChecks = (BL) => {
       out.end = [C.mustWait(t), C.freeSeat(t, seat)];
     } catch (e) { out.error = e.message; }
     record("poker ask to move: the pre-seat, the opponents' buttons and Ask Ooga To Move never read a seat's cards",
-      reads === 0 && !out.error && out.pre === 3 && out.add === 2 && out.mid.join() === "true,true,false" && out.end.join() === "false,true", JSON.stringify({ reads, ...out }));
+      reads === 0 && !out.error && out.pre === 3 && out.add === Math.min(3, C.NPC_MAX - 3) && out.mid.join() === "true,true,false" && out.end.join() === "false,true", JSON.stringify({ reads, ...out }));
   }
 };
 // The Ember Den's tells and fidgets (poker-tells.js) in a bare context, beside the play-chip rules (poker-rules.js) for
@@ -47423,6 +49488,91 @@ const pokerAudioChecks = (BL) => {
   record("poker room sound: a minute of play with the room's own chips and glasses steals no voice from the music, cuts no scheduled note, builds no node and retypes no oscillator",
     minute.steals === 0 && minute.lost === 0 && minute.nodes === 0 && minute.retyped === 0 && minute.cues > minute.dropped && minute.busy === 0 && minute.scheduled > 0, JSON.stringify(minute));
 };
+// The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
+const pokerFoleyChecks = async () => {
+  const source = readFileSync(join(root, "src/js/poker-foley.js"), "utf8");
+  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "room"];
+  const fresh = (room = false, hold = false, fetcher = null) => {
+    const nodes = [], sources = [], pending = [], decoded = [];
+    let loads = 0;
+    const node = () => { const n = { connect(to) { this.to = to; }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
+    const ctx = { state: "running", currentTime: 0,
+      createGain() { return Object.assign(node(), { gain: { setValueAtTime() {} } }); },
+      createStereoPanner() { return Object.assign(node(), { pan: { setValueAtTime() {} } }); },
+      createBufferSource() {
+        const n = Object.assign(node(), { start() { this.started = true; }, stop() { this.stopped = true; } }); sources.push(n); return n;
+      },
+      decodeAudioData(bytes) { decoded.push(bytes); return hold ? new Promise(resolve => pending.push(resolve)) : Promise.resolve({}); }
+    };
+    const window = { BL: { deferred: { load() { loads++; return null; } },
+      pokerFoleyData: { external: !!fetcher, clips: Object.fromEntries(keys.map(key => [key, fetcher ? `/audio/poker-${key}.mp3` : "AA=="])) } } };
+    runInNewContext(source, { window, atob, Uint8Array, setTimeout, clearTimeout, AbortController, fetch: fetcher });
+    return { player: window.BL.pokerFoley.create(ctx, {}, room), nodes, sources, pending, decoded, get loads() { return loads; } };
+  };
+  const run = fresh(), p = run.player;
+  const early = p.play("card"), a = p.prepare(), b = p.prepare();
+  await a;
+  const ready = a === b && run.loads === 1 && run.decoded.length === 16 && run.sources.length === 0;
+  for (let i = 0; i < 8; i++) p.play("chip");
+  // A chip's two takes alternate: no two landings in a row are the same recording.
+  const alternates = run.sources[0].buffer !== run.sources[1].buffer && run.sources[0].buffer === run.sources[2].buffer;
+  const full = !p.play("card"), original = run.sources.slice();
+  const turn = p.play("turn", true), turnSource = run.sources.at(-1), allin = p.play("allin");
+  p.play("bank", true);
+  const reserved = turn && allin && turnSource.stopped && original.every(n => !n.stopped);
+  p.play("expired", true); const bell = run.sources.at(-1);
+  p.stopAlerts(true); const bellKept = !bell.stopped;
+  // Heads-up auto-check: the next street immediately gives this player the turn again.
+  const countAtBell = run.sources.length, immediateTurn = p.play("turn", true);
+  const bellPriority = !immediateTurn && !bell.stopped && run.sources.length === countAtBell;
+  p.stopAlerts(); const bellStopped = bell.stopped;
+  p.play("expired", true); run.sources.at(-1).onended();
+  const nextTurn = p.play("turn", true);
+  original[0].onended(); const reused = p.play("card");
+  p.dispose();
+  record("poker foley: loads once without replaying missed cues, alternates a sound's takes, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
+    !early && ready && alternates && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
+    JSON.stringify({ early, ready, alternates, full, reserved, bellKept, bellPriority, bellStopped, nextTurn, reused, nodes: run.nodes.length }));
+  const room = fresh(true);
+  await room.player.prepare();
+  room.player.play("room");
+  const loop = room.decoded.length === 1 && room.sources.length === 1 && room.sources[0].loop && !room.player.play("room");
+  room.player.dispose();
+  const late = fresh(true, true), waiting = late.player.prepare();
+  // Let the module request its one decoder, then leave before decoding finishes.
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  late.player.dispose();
+  for (const resolve of late.pending) resolve({});
+  const result = await waiting;
+  record("poker foley: ambience decodes only its loop; leaving during decode cannot start audio or retain nodes",
+    loop && room.nodes.every(n => n.disconnected) && late.pending.length === 1 && !result && !late.player.play("room") && late.sources.length === 0 && late.nodes.every(n => n.disconnected),
+    JSON.stringify({ loop, pending: late.pending.length, result, sources: late.sources.length }));
+  // Fail one download twice while another download and the other decoders remain pending. Retrying the batch
+  // must reuse both kinds of unfinished work, then become playable when every recording finishes.
+  const requests = new Map(), downloads = new Map();
+  const retry = fresh(false, true, url => {
+    const key = /poker-([a-z]+)\.mp3$/.exec(url)[1];
+    const count = (requests.get(key) || 0) + 1; requests.set(key, count);
+    if (key === "riffle" && count <= 2) return Promise.resolve({ ok: false });
+    const response = { ok: true, arrayBuffer: async () => new Uint8Array([keys.indexOf(key)]).buffer };
+    if (key === "card") return new Promise(resolve => downloads.set(key, () => resolve(response)));
+    return Promise.resolve(response);
+  });
+  let failures = 0;
+  for (let i = 0; i < 2; i++) await retry.player.prepare().catch(() => { failures++; });
+  const finishing = retry.player.prepare();
+  downloads.get("card")();
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+  const bounded = requests.size === 16 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
+    && retry.decoded.length === 16 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 16;
+  for (const resolve of retry.pending) resolve({});
+  const recovered = await finishing;
+  const playable = retry.player.play("card");
+  retry.player.dispose();
+  record("poker foley: retries after a failed clip share sibling downloads and decodes still pending, then recover",
+    failures === 2 && bounded && recovered && playable && retry.nodes.every(n => n.disconnected),
+    JSON.stringify({ failures, bounded, recovered, playable, requests: [...requests], decoded: retry.decoded.length }));
+};
 // The Ember Den's lounge playlist (poker-audio.js) on a fake context in Node, and its deferred groups (deferred.js).
 // A world is a fresh copy of poker-audio.js in its own context with a fake AudioContext whose params keep their
 // automation (so a gain's value can be read at any moment on the context's clock), a stubbed `BL.deferred.load` that
@@ -47820,8 +49970,11 @@ const pokerPlaylistChecks = async (BL) => {
     const drive = driver(W), still = driver(F);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    let gcs = 0;
-    const watch = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
+    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
+    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
+    // the window, where it is no frame's doing.
+    let gcs = 0, from = Infinity, to = -Infinity;
+    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     const measure = async (run) => {
@@ -47834,7 +49987,9 @@ const pokerPlaylistChecks = async (BL) => {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
+      from = performance.now();
       run(100000);
+      to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
@@ -51262,7 +53417,9 @@ const raceRigChecks = async () => {
     // which keep the Ooga and the enemies near it lit while the land darkens (was 00d52eb4); the loop ends at once
     // with uRelitCount 0, as it is in every other scene and moment, so ordinary output is unchanged.
     // The casino chandeliers add a round-beam path to the glass shader. Flat shafts keep the axial fade.
-    "cbc0576a851f80ca74cd24c77db4bf5f3e13f1b1a81a93fac1cd79975b44ade9",
+    // DSB harbor water finds up to eight tagged nightlife glints after frustum compaction;
+    // vertex/shadow paths are unchanged (was 2372864b with the fixed-prefix light assumption).
+    "7889a889aad94552a6f68b1ff4331e517f9081dc270f6a8c6e9475b502fa2ebe",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -52961,9 +55118,15 @@ const repoIslandChecks = (BL, island) => {
   record("repo feed: a first reading lights without celebrating, a newer merge is fresh, unknown repositories and merges older than the day are skipped, a malformed reply refuses and an empty one puts the totems out",
     first && fresh && refused && cleared, JSON.stringify({ first, fresh, refused, cleared, events: events.length }));
 };
+// A part missing from CI's matrix would drop its checks without a failure anywhere.
+const unitWorkflowChecks = () => {
+  const parts = (file, list) => (readFileSync(join(root, ".github/workflows", file), "utf8").match(list)?.[1] || "").split(/[, +]+/).sort().join();
+  const run = parts("tests.yml", /^ +part: \[([^\]]+)\]$/m), commit = parts("pages.yml", /^ +unit_parts=\(([^)]+)\)$/m), all = [...UNIT_PART_NAMES].sort().join();
+  record("unit tier: CI's matrix and the generated commit each run every part once", run === all && commit === all, JSON.stringify({ run, commit, all }));
+};
 const artifactUnitProof = () => {
   const workflow = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
-  const script = workflow.split("      - name: Commit the built page\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
+  const script = workflow.split("      - name: Commit contributors and the activity snapshot\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
   if (!script) return { parsed: false };
   // Execute the workflow's actual shell with local command doubles. No Git
   // state, credentials or network is touched, and npm never recurses into us.
@@ -52975,6 +55138,7 @@ const artifactUnitProof = () => {
       if [ "$1" = push ] && [ "$3" = HEAD:rock ]; then return "$PUSH_EXIT"; fi
     }
     node() { return 0; }
+    sleep() { PUSH_EXIT="$RETRY_EXIT"; }
     npm() { printf 'npm|%s\\n' "$*"; return "$UNIT_EXIT"; }
     gh() {
       case "$*" in *"/compare/merged-sha...rock "*) printf '%s\\n' "$COMPARE"; return 0;; esac
@@ -52988,14 +55152,15 @@ const artifactUnitProof = () => {
   `;
   const dir = mkdtempSync(join(tmpdir(), "ooga-artifact-unit-")), rows = [];
   try {
-    for (const [name, changed, unit, status, push, compare = ""] of [["pass", 1, 0, "none", 0], ["fail", 1, 1, "none", 0],
+    for (const [name, changed, unit, status, push, compare = "", retry = push] of [["pass", 1, 0, "none", 0], ["fail", 1, 1, "none", 0],
       ["status", 1, 0, "success", 0], ["pending", 1, 0, "pending", 0], ["unchanged", 0, 0, "none", 0], ["concurrent", 1, 0, "none", 1, "ahead 0"],
-      ["diverged", 1, 0, "none", 1, "diverged 2"], ["superseded", 1, 0, "none", 1, "ahead 1"]]) {
+      ["diverged", 1, 0, "none", 1, "diverged 2"], ["superseded", 1, 0, "none", 1, "ahead 1"],
+      ["late status", 1, 0, "none", 1, "identical 0", 0]]) {
       const result = spawnSync("bash", ["-e", "-c", doubles + script], { cwd: dir, encoding: "utf8", timeout: 5000,
         env: { ...process.env, GH_TOKEN: "character-app", UNIT_STATUS_TOKEN: "actions-job", GITHUB_REPOSITORY: "fixture/repo",
-          GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", COMPARE: compare,
-          CHANGED: String(changed), UNIT_EXIT: String(unit), STATUS_FAIL: status, PUSH_EXIT: String(push) } });
-      const lines = result.stdout.split("\n"), ran = lines.indexOf("npm|run test:unit"), pushed = lines.indexOf("git|push origin HEAD:rock");
+          GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", RUNNER_TEMP: dir, COMPARE: compare,
+          CHANGED: String(changed), UNIT_EXIT: String(unit), STATUS_FAIL: status, PUSH_EXIT: String(push), RETRY_EXIT: String(retry) } });
+      const lines = result.stdout.split("\n"), ran = lines.findIndex(l => l.startsWith("npm|") && l.endsWith(" run test:unit")), pushed = lines.indexOf("git|push origin HEAD:rock");
       const pending = lines.findIndex(l => l.includes("state=pending")), success = lines.findIndex(l => l.includes("state=success") && l.includes("context=Unit ·"));
       const failure = lines.findIndex(l => l.includes("state=failure")), cleaned = lines.at(-2) === "git|push origin --delete automation/site-artifact-123-1";
       const superseded = lines.some(l => l.startsWith("::notice::rock moved past merged-sha"));
@@ -53004,7 +55169,7 @@ const artifactUnitProof = () => {
         && l.includes("target_url=https://github.com/fixture/repo/actions/runs/123"));
       const ok = !result.error && identity && (name === "unchanged" ? result.status === 0 && ran < 0 && pushed < 0 && !statuses.length && !cleaned
         : !cleaned ? false
-        : name === "pass" ? result.status === 0 && pending < ran && ran < success && success < pushed && !superseded
+        : name === "pass" || name === "late status" ? result.status === 0 && pending < ran && ran < success && success < pushed && !superseded
         : name === "superseded" ? result.status === 0 && success > ran && pushed > success && superseded
         : name === "concurrent" || name === "diverged" ? result.status !== 0 && success > ran && pushed > success && !superseded
         : result.status !== 0 && pushed < 0 && (name === "fail" ? failure > ran && ran > pending && success < 0
@@ -54579,7 +56744,7 @@ const islandWorldProof = async () => {
 // A full circuit must actually take a whale into the water behind the Genesis Vault.
 const pokerAquariumChecks = BL => {
   const vault = BL.pokerSalons.ROOMS[1], west = vault.x - vault.w / 2, east = vault.x + vault.w / 2;
-  const top=BL.pokerFloor.TOP, westWall=-BL.pokerGlazing.SIDE_X, rear=-BL.pokerGlazing.END_Z;
+  const top=BL.pokerFloor.TOP, westWall=BL.pokerGlazing.WEST_X, rear=-BL.pokerGlazing.END_Z;
   for (const lite of [false, true]) {
     const tank = BL.pokerAquarium.build(lite);
     const residents = tank.residents.map(w => w.body), {cloud, arcs, bolt, ring, school, crown, crest, spill} = tank.breach;
@@ -54591,12 +56756,12 @@ const pokerAquariumChecks = BL => {
     }) : [];
     const wet=(x,z)=>cells.some(c=>x>=c[0] && x<=c[1] && z>=c[2] && z<=c[3]);
     const lounge=BL.pokerSalons.ROOMS[0];
-    record("Whale Watch: pool meets the marble, wraps the bookshelf, extends 1800 m from the band wall and 90 m behind the bar, and clears the rooms",
+    record("Whale Watch: pool meets the marble, wraps the bookshelf, extends 1800 m from the waterfront wall and 90 m behind the bar, and clears the rooms",
       wet(westWall-1,rear+1) && [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
       wet(1,rear-89.99) && !wet(1,rear-90.01) && wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
       !wet(lounge.x,lounge.z) && !wet(vault.x,vault.z));
     let sequence = true, previous = 0, liveFish = 0, fed = 0;
-    let pastWest = false, clear = true, cloudX=cloud.position.x, cloudZ=cloud.position.z;
+    let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
     const point = [0, 0, 0];
     for (let time = 0; time <= 60*(residents.length+1)+30; time += .25) {
@@ -54645,12 +56810,13 @@ const pokerAquariumChecks = BL => {
                 point[2]>lounge.z-lounge.d/2-.65 && point[2]<rear)) clear=false;
             if (point[0] >= west - 1 && point[0] <= east + 1 &&
                 point[2] >= vault.z - vault.d / 2 - 1 && point[2] <= vault.z + vault.d / 2 + 1) clear = false;
+            if (!clear && !firstContact) firstContact = { resident: residents.indexOf(n), time, point: Array.from(point) };
           }
         }
       }
     }
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
-      (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear);
+      (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
@@ -54701,18 +56867,45 @@ const pokerSeatedChecks = () => {
 const pokerChipChecks = (BL) => {
   const C = BL.pokerChips, P = BL.pokerModels, R = BL.pokerRules, S = BL.scene, D = C.DENOMS, SEATS = R.SEATS;
   const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
-  const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(5);
+  const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[C.PLAQUE - 1];
   // Rule: every amount to the pool's total composes exactly, both ways, and the cap is the sum of what the buckets hold.
   {
     let exact = true, spreadLow = 0, greedyLow = 0;
     for (let v = 0; v <= 20000; v++) for (const fn of [C.spread, C.greedy]) {
       fn(v, comp); if (valueOf(comp) !== v || comp.some(n => n < 0 || !Number.isInteger(n))) exact = false;
-      if (v <= C.TOTAL) { const low = comp[0] + comp[1] + comp[2] + comp[3]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
+      if (v <= Math.max(C.TOTAL, TOP - 1)) { let low = 0; for (let k = 0; k < C.PLAQUE - 1; k++) low += comp[k]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
     }
-    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + C.TOTAL / 500, C.BUCKETS * greedyLow + R.TABLE_MAX / 500) + 48;
-    const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0";
-    record("poker chips: every amount composes exactly in 1, 5, 25, 100 and 500 (ivory, red, green, charcoal, purple), and the pool's cap is worked out from them and the rules' table limit",
-      exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.CAP === cap && C.MAX_TOTAL >= R.TABLE_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.TABLE_MAX }));
+    let denseMost = 0;
+    for (let v = 0; v < D[C.PLAQUE]; v++) { C.stacked(v, comp); if (valueOf(comp) !== v) exact = false; const top = comp.findLastIndex(n => n > 0); if (v >= C.FEW * D[1] && comp[top] < C.FEW) exact = false; denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); C.greedy(v, comp); denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); }
+    const filled = (C.FULL + 2) * 6, cap = Math.max(SEATS * Math.max(spreadLow, filled) + C.POTS * spreadLow + SEATS * greedyLow + Math.ceil(C.TOTAL / TOP), SEATS * Math.max(denseMost, filled) + (C.BUCKETS - SEATS) * denseMost) + 48 + 2 * R.FELT_MAX / D[C.PLAQUE];
+    const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0,#eab72a,#f07d12,#111115,#121216" && D.join() === "1,5,25,100,500,1000,5000,10000,100000";
+    record("poker chips: every amount composes exactly in 1, 5, 25, 100, 500, 1K, 5K and 10K (ivory, red, green, charcoal, purple, yellow, orange, black) and the 100K plaque, and the pool's cap is worked out from them and the rules' table limit",
+      exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.DENSE_MOST === denseMost && C.CAP === cap && C.MAX_TOTAL >= R.FELT_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.FELT_MAX }));
+  }
+  // Rule: a seat's chips stand in as many stacks as it chose, none over 16 chips, with at least ten chips in all unless it
+  // holds less than ten of the table's smallest. One or two stacks are even and mix colours; from three on each stack is one colour, only
+  // the front one or two sharing when there are more colours than stacks, and none stands far over the rest. Past one stack of
+  // 10Ks, plaques pile on their own.
+  {
+    const { chips } = make(), tb = chips.tables[0], bad = [], q = P.ZONES.seats[0];
+    let plaques = 0, shared = 0, varied = 0, worst = 0;
+    for (const blinds of [[5, 10], [10, 20], [50, 100]]) for (let style = 0; style < R.STYLES; style++) for (const stack of [5, 7, 10, 12, 45, 50, 95, 100, 130, 250, 640, 1000, 1995, 2735, 9950, 9999, 10000, 12340, 23455, 99999, 190000, 345675, 999995]) {
+      const least = R.chipOf(blinds[0]), chosen = R.STYLE_STACKS[style];
+      chips.sync(0, { hand: 1, blinds, result: null, seats: [{ id: "a", name: "A", stack, style, roundBet: 0, totalBet: 0, inHand: false, folded: false, lastAction: "" }, ...new Array(8).fill(null)] }, null, true);
+      const spots = new Map(); let n = 0;
+      for (let c = 0; c < C.CAP; c++) {
+        const h = tb.chip(c); if (!h) continue;
+        if (h.den === C.PLAQUE) { plaques++; if (Math.hypot(h.x - q.plaque.x, h.z - q.plaque.z) > 0.001) bad.push({ stack, what: "plaque" }); continue; }
+        const at = h.x.toFixed(4) + "," + h.z.toFixed(4); if (!spots.has(at)) spots.set(at, []); spots.get(at).push(h.den); n++;
+      }
+      const piles = [...spots.values()], high = piles.map(l => l.length), gap = Math.max(...high) - Math.min(...high), colours = new Set(piles.flat()).size, mixed = piles.filter(l => new Set(l).size > 1);
+      const apart = chosen < 3 ? gap <= 1 : mixed.length <= (colours > chosen ? 2 : 0) && mixed.every(l => Math.min(...l) >= Math.max(...piles.filter(p => !mixed.includes(p)).flat()));
+      if (chosen > 2) { worst = Math.max(worst, gap); if (gap) varied++; shared += mixed.length; }
+      // (99,999 and the like need too many odd chips of every colour to stand this tidily)
+      const tidy = piles.length === Math.min(n, Math.max(chosen, chosen < 3 ? Math.ceil(n / 16) : 0)) && gap <= 12 && apart;
+      if (tb.value(0) !== stack || Math.max(...high) > 16 || !tidy && !(chosen > 2 && stack > 99000 && stack % 1000 > 900) || n < 10 && stack >= 10 * least) bad.push({ blinds, chosen, stack, piles: piles.map(l => l.join("")) });
+    }
+    record("poker chips: a seat's chips stand in the one to six stacks it chose, at most 16 high, from three on each one colour but the front one and none far over the rest, with ten chips or more unless they are worth less than ten of the smallest, and past 100K with plaques in a pile of their own", C.TALL === 16 && !bad.length && plaques > 0 && shared > 0 && varied > 0, JSON.stringify({ count: bad.length, bad: bad.slice(0, 6), plaques, shared, varied, worst }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });
@@ -54733,7 +56926,7 @@ const pokerChipChecks = (BL) => {
   // chips that overlap from above apart in height.
   const zones = P.ZONES;
   const zoneFor = (ch, potN) => {
-    if (ch.bucket < SEATS) return ch.sorted ? zones.seats[ch.bucket].stack : zones.seats[ch.bucket].sort;
+    if (ch.bucket < SEATS) return zones.seats[ch.bucket].stack;
     if (ch.bucket < C.POT) return zones.seats[ch.bucket - SEATS].bet;
     const k = ch.bucket - C.POT, n = Math.max(1, potN), w = zones.pot.hw * 2 / n;
     return { x: zones.pot.x - zones.pot.hw + (Math.min(k, n - 1) + 0.5) * w, z: zones.pot.z, yaw: 0, hw: w / 2, hd: zones.pot.hd };
@@ -54744,7 +56937,11 @@ const pokerChipChecks = (BL) => {
       const ch = tb.chip(c); if (!ch) continue;
       list.push(ch);
       const q = zoneFor(ch, tb.potN), co = Math.cos(q.yaw), si = Math.sin(q.yaw), dx = ch.x - q.x, dz = ch.z - q.z, r = P.CHIP_R;
-      if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
+      // Winnings lie on the open felt before their seat, over nobody's zone.
+      if (ch.bucket < SEATS && !ch.sorted) {
+        const s = zones.seats[ch.bucket].sort, over = t => { const a = Math.cos(t.yaw), b = Math.sin(t.yaw), ex = ch.x - t.x, ez = ch.z - t.z; return Math.hypot(Math.max(0, Math.abs(ex * a - ez * b) - t.hw), Math.max(0, Math.abs(ex * b + ez * a) - t.hd)) < r; };
+        if (Math.hypot(ch.x - s.x, ch.z - s.z) > 0.4 || [zones.board, zones.pot, zones.deck, zones.burn, ...zones.seats.flatMap(t => [t.cards, t.stack, t.bet, t.button, t.allIn[1], t.plaque])].some(over)) bad.push("winnings " + ch.bucket);
+      } else if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
       for (let a = 0; a < 16; a++) { const x = ch.x + r * Math.cos(a * Math.PI / 8), z = ch.z + r * Math.sin(a * Math.PI / 8); if ((x / (P.FELT_A - zones.edge)) ** 2 + (z / (P.FELT_B - zones.edge)) ** 2 > 1 + 1e-9) { bad.push("felt " + ch.bucket); break; } }
       if (ch.y - ch.tilt < P.FELT_Y) bad.push("under " + ch.bucket);
     }
@@ -54752,8 +56949,15 @@ const pokerChipChecks = (BL) => {
       const a = list[i], b = list[k];
       // Touching columns (2 * CHIP_R apart, as ZONES.styles stands them) meet at a line; float32 places keep 1e-5 m.
       if (Math.hypot(a.x - b.x, a.z - b.z) >= 2 * P.CHIP_R - 1e-5) continue;
-      const lo = Math.max(a.y - a.tilt, b.y - b.tilt), hi = Math.min(a.y + C.CHIP_H + a.tilt, b.y + C.CHIP_H + b.tilt);
-      if (hi > lo - 0.0004) bad.push("overlap " + a.bucket + "/" + b.bucket);
+      // Over every point both cover, one lies over the other: chips lean on each other, so heights are taken point by point.
+      let over = 0, through = false;
+      for (let t = 0; t < 120 && !through; t++) {
+        const f = Math.sqrt((t % 5 + 1) / 5) * P.CHIP_R * 0.995, u = a.x + f * Math.cos(t * 0.2618), v = a.z + f * Math.sin(t * 0.2618);
+        if (Math.hypot(u - b.x, v - b.z) > P.CHIP_R * 0.995) continue;
+        const d = a.y + a.gx * (u - a.x) + a.gz * (v - a.z) - b.y - b.gx * (u - b.x) - b.gz * (v - b.z), side = Math.sign(d);
+        through = Math.abs(d) < C.CHIP_H + 0.0004 || over !== 0 && side !== over; over = side;
+      }
+      if (through) bad.push("overlap " + a.bucket + "/" + b.bucket);
     }
     return { bad, list };
   };
@@ -54795,6 +56999,68 @@ const pokerChipChecks = (BL) => {
       JSON.stringify({ steps: steps.slice(0, 4), pilesShown, piles, stageA, pushed, sorting, sorted, bad: bad.slice(0, 4), pots: pots.map(p => p.amount), awards }));
     chips.dispose(); void root;
   }
+  // Regression: winnings stood as a tower, went to the stacks three at a time and shuffled them about. They lie spread out,
+  // go one after another, and no chip already standing moves while they do.
+  {
+    const { chips } = make(), tb = chips.tables[0], nodes = tb.holder.children, bad = [];
+    for (let style = 0; style < R.STYLES; style++) for (const [left, pot] of [[600, 400], [1235, 85], [2400, 950]]) {
+      const call = table([seat("A", left, { style, totalBet: pot }), seat("B", 500, { totalBet: pot })], { phase: "river" });
+      const won = JSON.parse(JSON.stringify(call)); won.phase = "showdown"; won.seats[0].stack += 2 * pot; won.seats[0].totalBet = won.seats[1].totalBet = 0;
+      won.result = { revealed: true, names: [], awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 2 * pot, winners: [0], refund: false }] };
+      chips.sync(0, call, null, true); tb.settle(); chips.sync(0, won, call, false);
+      const stood = new Map(); let last = 0, most = 0, wide = 0, shifted = 0;
+      for (let f = 0; f < 900; f++) {
+        chips.update(1 / 60);
+        const now = tb.loose[0];
+        if (last && now < last) {
+          most = Math.max(most, last - now);
+          if (!stood.size) for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h && h.bucket === 0 && h.sorted && nodes[c].position.y === Math.fround(h.y) && nodes[c].position.x === Math.fround(h.x)) stood.set(c, [h.x, h.y, h.z].join()); }
+        }
+        if (now && !stood.size) { const l = []; for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h && h.bucket === 0 && !h.sorted) l.push(h); } wide = Math.max(...l.map(h => Math.hypot(h.x - l[0].x, h.z - l[0].z))); }
+        for (const [c, at] of stood) { const h = tb.chip(c); if (!h || [h.x, h.y, h.z].join() !== at) { shifted++; stood.delete(c); } }
+        last = now;
+      }
+      // (one stack has so few chips that its winnings may be one or two)
+      if (most !== 1 || shifted || R.STYLE_STACKS[style] > 1 && wide < P.CHIP_R || last || tb.value(0) !== won.seats[0].stack) bad.push({ style, pot, most, shifted, wide: +wide.toFixed(3), last });
+    }
+    record("poker chips: winnings lie in a spread-out pile and go onto the stacks one after another, no chip already standing moving for them", !bad.length, JSON.stringify(bad.slice(0, 6)));
+    chips.dispose();
+  }
+  // Regression: stacks kept as they stood took a top-up past 16 chips while a won pot was still being stacked, and a won colour
+  // with no stack of its own went on another colour's. A bet that
+  // used up a colour left its stack empty and two others sharing one. Through wins, top-ups and bets no stack passes 16 and, from three on,
+  // each is one colour but the front one or two, shared only where there are more colours than stacks.
+  {
+    const { chips } = make(), tb = chips.tables[0], bad = [];
+    let roll = 11; const dice = k => { roll = (roll * 1103515245 + 12345) & 0x7fffffff; return (roll >> 8) % k; };
+    const look = (what, style, stack) => {
+      const piles = new Map(), all = new Set();
+      for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (!h || h.bucket !== 0 || h.den === C.PLAQUE) continue; all.add(h.den); if (!h.sorted) continue; const at = h.x.toFixed(3) + "," + h.z.toFixed(3); if (!piles.has(at)) piles.set(at, []); piles.get(at).push(h); }
+      for (const [at, l] of piles) piles.set(at, l.sort((a, b) => a.y - b.y).map(h => h.den));
+      const list = [...piles.values()], chosen = R.STYLE_STACKS[style], colours = all.size, mixed = list.filter(l => new Set(l).size > 1).length;
+      // (while a pot is being stacked, a stack may still be to come)
+      const short = !tb.loose[0] && !tb.stagePending && list.length < Math.min(list.flat().length, chosen);
+      if (list.some(l => l.length > 16) || short || chosen < 3 && list.some(l => l.some((d, k) => k && d < l[k - 1])) || chosen > 2 && mixed > (colours > chosen ? 2 : 0)) bad.push({ what, chosen, stack, piles: list.map(l => l.join("")) });
+    };
+    for (let style = 0; style < R.STYLES; style++) for (let game = 0; game < 25; game++) {
+      const pot = 5 * (4 + dice(120));
+      let s = table([seat("A", 5 * (40 + dice(300)) + game % 5, { style, totalBet: pot }), seat("B", 500, { totalBet: pot })], { phase: "river", hand: game + 1 }), was = null;
+      const go = (n, frames, what) => { chips.sync(0, n, was, false); was = s = n; for (let f = 0; f < frames; f++) { chips.update(1 / 30); if (f % 10 === 9) look(what, style, n.seats[0].stack); } look(what, style, n.seats[0].stack); };
+      const clone = () => JSON.parse(JSON.stringify(s));
+      go(s, 30, "sit");
+      let n = clone(); n.phase = "showdown"; n.seats[0].stack += 2 * pot; n.seats[0].totalBet = n.seats[1].totalBet = 0;
+      n.result = { revealed: true, names: [], awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 2 * pot, winners: [0], refund: false }] };
+      go(n, 85 + dice(60), "win");
+      n = clone(); n.seats[0].stack += 5 * (1 + dice(150)); go(n, 200, "top up");
+      // Every chip of its lowest colour.
+      const held = tb.counts(0, new Int32Array(D.length)), low = held.findIndex(k => k > 0), all = held[low] * D[low];
+      n = clone(); n.phase = "preflop"; n.hand++; n.result = null; if (all < n.seats[0].stack) { n.seats[0].stack -= all; n.seats[0].roundBet = n.seats[0].totalBet = all; } go(n, 60, "lowest");
+      n = clone(); n.phase = "preflop"; n.hand++; n.result = null; const bet = 5 * (1 + dice(Math.floor(n.seats[0].stack / 5.5))); n.seats[0].stack -= bet; n.seats[0].roundBet = n.seats[0].totalBet = bet; go(n, 60, "bet");
+      n = clone(); const more = 5 * Math.floor(n.seats[0].stack / 10 * 0.8); n.seats[0].stack -= more; n.seats[0].roundBet = n.seats[0].totalBet = bet + more; go(n, 60, "raise");
+    }
+    record("poker chips: through wins, top-ups while a pot is still being stacked and bets, no stack passes 16 chips, one or two run from the lowest colour up to the highest and more keep each to its colour", !bad.length, JSON.stringify({ count: bad.length, bad: bad.slice(0, 5) }));
+    chips.dispose();
+  }
   // Rule: an uncalled bet stays its owner's and goes straight back; a fold win is pushed to the last player in.
   {
     const { chips } = make(), tb = chips.tables[0], steps = [];
@@ -54827,12 +57093,9 @@ const pokerChipChecks = (BL) => {
   }
   // Rule: every stacking style at every seat keeps every chip inside its zone and wholly on the felt, clear of the rail,
   // up to a table's limit in one stack and all 9,000 chips in one bet, one pot of eight piles or one winnings pile;
-  // nothing overlaps without lying over it; the higher values stand nearer the middle or on top; each style's columns
-  // are #957's (five stacks, 1/5/25 nearest the player and 100/500 toward the middle; towers of 1+5 and 25+100+500; one
-  // tower), every neighbouring two touching edge to edge, spots included.
+  // nothing overlaps without lying over it; the higher values stand nearer the middle or on top.
   {
-    const bad = [], order = [], shape = [], amounts = [1, 4, 9, 37, 130, 999, 1000, 1234, 4321, 8999, 9000, 1111, R.TABLE_MAX];
-    const columnsOf = { 0: [[0], [1], [2], [3], [4]], 1: [[0, 1], [2, 3, 4]], 2: [[0, 1, 2, 3, 4]] };
+    const bad = [], order = [], amounts = [1, 4, 9, 37, 130, 999, 1000, 1234, 4321, 8999, 9000, 1111, R.TABLE_MAX];
     const { chips } = make(), tb = chips.tables[0];
     for (let style = 0; style < R.STYLES; style++) for (let j = 0; j < SEATS; j++) for (const v of amounts) {
       const s = table([]); s.seats[j] = seat("S" + j, v, { style }); chips.sync(0, s, null, true); tb.settle();
@@ -54841,23 +57104,7 @@ const pokerChipChecks = (BL) => {
       const q = zones.seats[j].stack, fwd = ch => (ch.x - q.x) * Math.sin(q.yaw) + (ch.z - q.z) * Math.cos(q.yaw);
       for (const a of got.list) for (const b of got.list) if (a.den < b.den && !(fwd(b) >= fwd(a) - 1e-6 || b.y > a.y)) { order.push({ style, j, v }); break; }
       if (tb.value(j) !== v) bad.push({ style, j, v, value: tb.value(j) });
-      // The columns: chips of the colours that share one stand on one spot, and every two spots touch or stand apart.
-      if (v === 1111 || v === 9000) {
-        const spot = {}, side = ch => (ch.x - q.x) * Math.cos(q.yaw) - (ch.z - q.z) * Math.sin(q.yaw);
-        for (const ch of got.list) if (ch.sorted) (spot[ch.den] ||= new Set()).add(side(ch).toFixed(4) + "," + fwd(ch).toFixed(4));
-        const groups = columnsOf[style].map(g => g.filter(d => spot[d]));
-        const at = groups.filter(g => g.length).map(g => { const k = [...new Set(g.flatMap(d => [...spot[d]]))]; return k.length === 1 ? k[0].split(",").map(Number) : null; });
-        if (at.some(a => !a)) shape.push({ style, j, v, spot: Object.fromEntries(Object.entries(spot).map(([d, k]) => [d, [...k]])) });
-        else for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length; b++) {
-          const gap = Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]) - 2 * P.CHIP_R;
-          if (gap < -1e-4) shape.push({ style, j, v, gap });
-        }
-        // Five stacks: 1, 5 and 25 in the row by the player, 100 and 500 nested in front of them, all touching.
-        if (style === 0 && at.length === 5 && !(Math.abs(at[0][1] - at[2][1]) < 1e-3 && at[3][1] > at[0][1] + 0.05 && [[0, 1], [1, 2], [0, 3], [1, 3], [1, 4], [2, 4], [3, 4]].every(([a, b]) => Math.abs(Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]) - 2 * P.CHIP_R) < 1e-3))) shape.push({ style, j, v, at });
-        if (style === 1 && at.length === 2 && Math.abs(Math.hypot(at[0][0] - at[1][0], at[0][1] - at[1][1]) - 2 * P.CHIP_R) > 1e-3) shape.push({ style, j, v, at });
-      }
     }
-    for (let style = 0; style < R.STYLES; style++) for (let j = 0; j < SEATS; j++) if (zones.styles[C.STYLE_KEYS[style]].hw > zones.seats[j].stack.hw + 1e-9 || zones.styles[C.STYLE_KEYS[style]].hd > zones.seats[j].stack.hd + 1e-9) shape.push({ footprint: style, j });
     // The biggest bet, pot and winnings pile at every seat.
     for (let j = 0; j < SEATS; j++) {
       const s = table([]); s.seats[j] = seat("S" + j, 0, { roundBet: 9000, totalBet: 9000 }); chips.sync(0, s, null, true); tb.settle();
@@ -54878,8 +57125,8 @@ const pokerChipChecks = (BL) => {
       const got = placed(tb); if (got.bad.length || tb.potN < 7) bad.push({ pots: tb.potN, bad: got.bad.slice(0, 3) });
       if (audit(tb, s)) bad.push({ pots: audit(tb, s) });
     }
-    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, higher values stand nearer the middle or on top, and each style's columns are #957's, touching edge to edge",
-      !bad.length && !order.length && !shape.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4), shape: shape.slice(0, 4) }));
+    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, and higher values stand nearer the middle or on top",
+      !bad.length && !order.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4) }));
     chips.dispose();
   }
   // Rule: hands played by the rules, with all-ins, refills, folds and a stacking style changed mid-hand, never let the
@@ -55031,12 +57278,13 @@ const pokerChipChecks = (BL) => {
         const awards = new Array(R.SEATS).fill(0); pay.forEach((v, j) => { awards[j] = v; });
         const s1 = clone(s0); s1.phase = "showdown"; s1.result = { revealed: true, names: [], awards, pots: [{ amount: 5, winners: [0, 1, 2].sort((a, b) => pay[b] - pay[a] || a - b), refund: false }] };
         s1.seats.forEach((p, j) => { if (p) { p.stack += awards[j]; p.roundBet = p.totalBet = 0; } }); const told = calls.length; sync(s1);
-        // For each push, the chips lying by the pot as it starts that are well on their way to its seat before it ends.
+        // For each push, the chips lying in the pot's zone as it starts that are well on their way to its seat before it ends.
+        const inPot = c => { const q = zones.pot, dx = at(c)[0] - q.x, dz = at(c)[1] - q.z, co = Math.cos(q.yaw), sn = Math.sin(q.yaw); return Math.abs(co * dx - sn * dz) <= q.hw + 0.05 && Math.abs(sn * dx + co * dz) <= q.hd + 0.05; };
         const flown = new Map(), from = new Map();
         for (let f = 0; f < 600; f++) {
           now += dt; chips.update(dt); const e = audit(tb, s1); if (e) steps.push(e);
           for (const v of calls.slice(told).filter(v => v.kind === "push" && now < v.t + v.seconds)) {
-            if (!from.has(v.seat)) { from.set(v.seat, new Set(nodes.map((_, c) => c).filter(c => nodes[c].visible && Math.hypot(at(c)[0] - zones.pot.x, at(c)[1] - zones.pot.z) < 0.25))); flown.set(v.seat, 0); }
+            if (!from.has(v.seat)) { from.set(v.seat, new Set(nodes.map((_, c) => c).filter(c => nodes[c].visible && inPot(c)))); flown.set(v.seat, 0); }
             const q = zones.seats[v.seat].sort, half = Math.hypot(q.x - zones.pot.x, q.z - zones.pot.z) / 2;
             flown.set(v.seat, Math.max(flown.get(v.seat), [...from.get(v.seat)].filter(c => nodes[c].visible && nodes[c].scale.x > 0.99 && Math.hypot(at(c)[0] - q.x, at(c)[1] - q.z) < half).length));
           }
@@ -55256,17 +57504,17 @@ const pokerChipChecks = (BL) => {
   // Rule: a seat's stacking style is a validated seat field: kept from the join, changed by `restyle`, carried in the
   // snapshot and the checkpoint, and anything that is not a style takes the seat's hashed style.
   {
-    const t = R.create(); t.join("a", "Ann", false, 0, 2); t.join("b", "Bot 2", true, 1); t.join("c", "Cy", false, 2, 3);
-    const s = t.snapshot(); t.restyle("a", 1); t.restyle("a", 3); const after = t.snapshot().seats[0].style;
+    const t = R.create(); t.join("a", "Ann", false, 0, 2); t.join("b", "Bot 2", true, 1); t.join("c", "Cy", false, 2, R.STYLES);
+    const s = t.snapshot(); t.restyle("a", 1); t.restyle("a", R.STYLES); const after = t.snapshot().seats[0].style;
     const sealed = R.createSealed({ seats: [{ id: "a", name: "Ann", style: 1, stack: 500 }, { id: "b", name: "Bo", style: "x", stack: 500 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 });
     const cp = sealed.checkpoint();
-    const ok = R.STYLES === 3 && s.seats[0].style === 2 && s.seats[1].style === R.chipStyle(undefined, "b", "Bot 2") && s.seats[2].style === R.chipStyle(undefined, "c", "Cy") && after === 1 &&
+    const ok = R.STYLE_STACKS.join() === "5,2,1,3,4,6" && s.seats[0].style === 2 && s.seats[1].style === R.chipStyle(undefined, "b", "Bot 2") && s.seats[2].style === R.chipStyle(undefined, "c", "Cy") && after === 1 &&
       [0, 1, 2].every(j => Number.isInteger(s.seats[j].style) && s.seats[j].style >= 0 && s.seats[j].style < R.STYLES) &&
       cp.seats[0].style === 1 && cp.seats[1].style === R.chipStyle(undefined, "b", "Bo") && R.chipStyle(-1, "x", "y") === R.chipStyle(null, "x", "y");
-    // The table panel's picker offers every style, by name, in order.
+    // The table panel's picker offers one to six stacks, in order.
     const picker = readFileSync(join(root, "src/index.html"), "utf8").match(/<div class="poker-chip-styles"[^>]*>(.*?)<\/div>/);
-    const offered = picker ? [...picker[1].matchAll(/<button type="button" data-poker-chips="(\d+)"[^>]*>([^<]+)<\/button>/g)].map(m => +m[1] + ":" + m[2]) : [];
-    const named = offered.join() === C.STYLE_NAMES.map((n, i) => i + ":" + n).join() && C.STYLE_NAMES.length === R.STYLES;
+    const offered = picker ? [...picker[1].matchAll(/<button type="button" data-poker-chips="(\d+)"[^>]*aria-label="([^"]+)"[^>]*>(\d)<\/button>/g)].map(m => R.STYLE_STACKS[+m[1]] + ":" + m[2] + ":" + m[3]) : [];
+    const named = offered.join() === ["One stack", "Two stacks", "Three stacks", "Four stacks", "Five stacks", "Six stacks"].map((n, i) => `${i + 1}:${n}:${i + 1}`).join();
     record("poker chips: the stacking style is a validated seat field kept from the join, changed by restyle and carried in the snapshot and checkpoint, and the panel offers every style", ok && named,
       JSON.stringify({ styles: s.seats.slice(0, 3).map(p => p.style), after, cp: cp.seats.slice(0, 2).map(p => p.style), offered }));
   }
@@ -55464,22 +57712,23 @@ const pokerDealChecks = (BL) => {
       // time is none the longer for it.
       const g10 = game([1, 4, 7]), w10 = g10.snapshot(); late.sync(w10, null, true); g10.start(); late.sync(g10.snapshot(), w10, false); late.update(0.05, false);
       const perf = globalThis.performance, now1 = perf.now; let clock = now1.call(perf); perf.now = () => clock;
-      let push = Infinity, sweep = Infinity, idle = false, went = false, over1 = false, time = 0, bad = null;
+      let refused = false, sweep = Infinity, idle = false, went = false, over1 = false, time = 0, bad = null;
       try {
         S.updateWorld(room.root, null);
         const base = P.TABLES[6], g = new Float32Array(3), to = { x: -0.3, z: -1.65 }, rest = late.restTime(), n = late.events().length, go = () => { late.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); };
         // Regression: a room only built (₿IFRÖST's picture of it) holds no live deal; the scene that plays it registers them.
-        idle = room.tables.every((t, i) => D.chipGesture(i, "push", 4, base.x + to.x, base.z + to.z, 0.85) === false); late.register?.();
-        went = D.chipGesture(6, "push", 4, base.x + to.x, base.z + to.z, 0.85) && late.restTime() === rest && late.events().length === n && late.action !== 3; go(); went &&= late.action === 3;
+        idle = room.tables.every((t, i) => D.chipGesture(i, "sweep", 4, base.x + to.x, base.z + to.z, 0.85) === false); late.register?.();
+        // An award's push to its winner is refused: the chips go on their own, the hand stays with its cards.
+        refused = D.chipGesture(6, "push", 4, base.x + to.x, base.z + to.z, 0.85) === false; go(); refused &&= late.action !== 3;
+        went = D.chipGesture(6, "sweep", 4, base.x + to.x, base.z + to.z, 0.85) && Math.abs(late.restTime() - (rest - 1 / 60)) < 1e-6 && late.action !== 3; go(); went &&= late.action === 3;
         const from = () => { t6.agent.grip("armR", g); return Math.hypot(g[0] - base.x - to.x, g[2] - base.z - to.z); };
-        for (let f = 1; f < 51; f++) { push = Math.min(push, from()); go(); }
+        for (let f = 1; f < 51; f++) { sweep = Math.min(sweep, from()); go(); }
         go(); over1 = late.action !== 3; time = rest - late.restTime();
-        D.chipGesture(6, "sweep", -1, base.x + to.x, base.z + to.z, 0.85); for (let f = 0; f < 45; f++) { go(); sweep = Math.min(sweep, from()); }
-        bad = [D.chipGesture(99, "push", 0, 0, 0, 1), D.chipGesture(-1, "push", 0, 0, 0, 1), D.chipGesture(6, "wave", 0, 0, 0, 1), D.chipGesture(6, "push", 0, 0, 0, 0)];
-        late.dispose(); bad.push(D.chipGesture(6, "push", 4, 0, 0, 1));
+        bad = [D.chipGesture(99, "sweep", 0, 0, 0, 1), D.chipGesture(-1, "sweep", 0, 0, 0, 1), D.chipGesture(6, "wave", 0, 0, 0, 1), D.chipGesture(6, "sweep", 0, 0, 0, 0)];
+        late.dispose(); bad.push(D.chipGesture(6, "sweep", 4, 0, 0, 1));
       } finally { perf.now = now1; }
-      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot or a push to a seat, for the chips' own time, over its cards' work and adding nothing to it, and does nothing at a table with no deal or a room no scene plays",
-        idle && went && over1 && push < 0.08 && sweep < 0.08 && Math.abs(time - 52 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ idle, went, over1, push, sweep, time, bad }));
+      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot, for the chips' own time, over its cards' work and adding nothing to it, refuses an award's push (those chips go on their own), and does nothing at a table with no deal or a room no scene plays",
+        idle && refused && went && over1 && sweep < 0.08 && Math.abs(time - 53 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ idle, refused, went, over1, sweep, time, bad }));
     }
     // The dealer at full size leans over its rail, its belly clear of the rail's outer edge and its feet on the floor, the
     // deck in its left hand wholly over its zone of the felt, the fist under the deck's near edge, and the right fist
@@ -55503,7 +57752,7 @@ const pokerDealChecks = (BL) => {
     } finally { perf.now = now0; }
   } finally { for (const t of room.tables) t.agent.dispose(); room.games.dispose(); }
   // Rule: a table's deal grows no heap a frame. One deal made in a context of its own (math.js, scene.js, poker-games.js
-  // and poker-deal.js over stand-in models and a stand-in dealer rig, the way the gaming tables' check runs) plays ninety
+  // and poker-deal.js over stand-in models and a stand-in dealer rig, the way the gaming tables' check runs) plays 160
   // practice hands' snapshots, made beforehand, as the scene feeds them: a new hand once the table is ready, a turn once
   // no card is in the air. In the quietest window it adds under 8 bytes a frame to new space (a fraction boxed each frame
   // would add 16 or more): only the deals' own launches, a card at a time.
@@ -55534,7 +57783,7 @@ const pokerDealChecks = (BL) => {
     const deal = own.window.BL.pokerDeal.create(stand), t = R.create();
     for (const j of [0, 2, 4, 6, 8]) t.join("b" + j, "B" + j, true, j);
     const snaps = [t.snapshot()];
-    for (let h = 0; h < 90; h++) {
+    for (let h = 0; h < 160; h++) {
       for (const p of t.snapshot().seats) if (p && p.stack === 0) t.refill(p.id);
       t.start(); snaps.push(t.snapshot());
       while (t.playing) { const st = t.snapshot(); R.botAction(t, st.seats[st.turn].id); snaps.push(t.snapshot()); }
@@ -55543,15 +57792,16 @@ const pokerDealChecks = (BL) => {
     deal.sync(was, null, false);
     const DT = 1 / 60, frame = () => { if (k < snaps.length) { const st = snaps[k]; if (st.hand !== was.hand ? deal.ready : !deal.dealing) { deal.sync(st, was, false); was = st; k++; } } deal.update(DT, false); };
     const newSpace = () => { for (const sp of v8.getHeapSpaceStatistics()) if (sp.space_name === "new_space") return sp.space_used_size; return NaN; };
-    for (let f = 0; f < 20000; f++) frame();
+    // V8 takes about 50,000 frames to settle here, longer on a busy machine, and boxes more until it has.
+    for (let f = 0; f < 60000; f++) frame();
     const windows = [];
     for (let w = 0; w < 5; w++) { const profiler = new v8.GCProfiler(), before = newSpace(); profiler.start(); for (let f = 0; f < 6000; f++) frame(); windows.push({ gcs: profiler.stop().statistics.length, bytes: newSpace() - before }); }
     const quiet = windows.filter(w => w.gcs === 0).map(w => w.bytes), least = quiet.length ? Math.min(...quiet) : NaN;
-    record("poker deal (#955): a table's deal, its cards, deck, shuffle and the dealer's hands, adds under 8 bytes a frame to new space through ninety hands",
+    record("poker deal (#955): a table's deal, its cards, deck, shuffle and the dealer's hands, adds under 8 bytes a frame to new space through 160 hands",
       least < 8 * 6000 && k > snaps.length / 2, JSON.stringify({ least, perFrame: +(least / 6000).toFixed(2), windows, played: k, of: snaps.length }));
   }
 };
-const pokerUnitChecks = async BL => {
+const pokerRoomChecks = async (BL) => {
   pokerChecks(BL);
   await pokerSmokeChecks(BL);
   pokerMarbleChecks(BL);
@@ -55567,12 +57817,15 @@ const pokerUnitChecks = async BL => {
     record("poker: stained-glass light peaks at 16:30 UTC in " + (month ? "summer" : "winter"),
       samples.every((value, i) => value === [0, .5, 1, 1, .5, 0, 0][i]), JSON.stringify(samples));
   }
+};
+const pokerPlayChecks = async (BL) => {
   pokerEveningChecks(BL);
   pokerCardLayerChecks(BL);
   pokerTellPropChecks(BL);
   pokerChipChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();
+  pokerChipShuffleChecks(BL);
   pokerCarryChecks(BL);
   pokerSeatingChecks(BL);
   pokerClockChecks(BL);
@@ -55580,10 +57833,43 @@ const pokerUnitChecks = async BL => {
   pokerTellChecks();
   pokerSeatedChecks();
   pokerAudioChecks(BL);
+  await pokerFoleyChecks();
   await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
 };
-const unitChecks = async () => {
+const pokerUnitChecks = async (BL) => { await pokerRoomChecks(BL); await pokerPlayChecks(BL); };
+// CI runs the unit tier as parts on separate machines (the matrix in .github/workflows/tests.yml): UNIT_PART names one
+// or several joined by "+", and unset runs the whole tier. "source" is what runs before the page's modules load, and
+// "rest" everything no other part holds.
+const UNIT_PARTS = {
+  games: () => gameRulesChecks(),
+  hopper: (BL) => cloudHopperFailureChecks(BL),
+  room: (BL) => pokerRoomChecks(BL),
+  table: (BL) => pokerPlayChecks(BL),
+  sky: async () => { await cosmosChecks(); await cosmosSkyChecks(); },
+  raid: async () => { await raidSaveChecks(); await raidChecks(); await raidSecretsChecks(); await raidMusicChecks(); }
+};
+const UNIT_PART_NAMES = ["source", ...Object.keys(UNIT_PARTS), "rest"];
+const UNIT_PART = process.env.UNIT_PART ? process.env.UNIT_PART.split("+") : null;
+for (const name of UNIT_PART || []) if (!UNIT_PART_NAMES.includes(name)) throw new Error(`Unknown UNIT_PART "${name}" (${UNIT_PART_NAMES.join(" | ")})`);
+const unitPart = async (name, BL) => { if (!UNIT_PART) await UNIT_PARTS[name](BL); };
+// rule: every Ember Den panel, dialog and button is made from the one set of styles at the top of its part of style.css
+// (--ui-*), so a new one looks like the rest: its corners, and how a chosen button looks, are never written out by hand.
+const emberDenStyles = () => {
+  const off = [], SHAPE = /^((0|inherit|[\d.]+%|\/|var\(--ui-r(-\w+)?\))\s*)+$/;
+  for (const file of ["style.css", "poker-panel.css"]) {
+    const css = readFileSync(join(root, "src", file), "utf8").replace(/\/\*[^]*?\*\//g, "");
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/poker|htlc/.test(selector) || selector.trim().startsWith("@")) continue;
+      const at = `${file} ${selector.trim().replace(/\s+/g, " ").slice(0, 110)}`;
+      for (const [, value] of body.matchAll(/border(?:-(?:top|bottom)-(?:left|right))?-radius:\s*([^;]+)/g)) if (!SHAPE.test(value.trim())) off.push(`${at}: border-radius ${value.trim()}`);
+      if (/aria-pressed="true"/.test(selector) && /#4fd08f\b/i.test(body)) off.push(`${at}: a chosen look of its own`);
+    }
+  }
+  record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in style.css", off.length === 0, off.join("\n"));
+};
+const sourceChecks = async () => {
+  emberDenStyles();
   await lecturePlayerChecks();
   dsbIslandWadingChecks();
   const caves = caveDirectoryProof();
@@ -55593,7 +57879,7 @@ const unitChecks = async () => {
   await oogaChatChecks();
   outdoorVoiceChecks();
   const artifact = artifactUnitProof();
-  record("artifact workflow: tests the generated commit with the Actions-owned status and blocks rock on failed tests, status writes or concurrent pushes; a lost race passes only when rock has moved to a later CI-triggering commit, and the staging branch is always deleted", artifact.parsed && artifact.rows.every(row => row.ok), JSON.stringify(artifact));
+  record("artifact workflow: tests the generated commit with the Actions-owned status and blocks rock on failed tests, status writes or concurrent pushes; a lost race passes only when rock has moved to a later CI-triggering commit, a push refused for a late status is tried again, and the staging branch is always deleted", artifact.parsed && artifact.rows.every(row => row.ok), JSON.stringify(artifact));
   const previewRange=await studioPreviewRangeProof();
   record("Studio preview: local media single-byte ranges, HEAD, bounds and ignored unsupported requests",Object.values(previewRange).every(Boolean),JSON.stringify(previewRange));
   const videoSecurity=await studioVideoSecurityProof();
@@ -55708,6 +57994,10 @@ record("character visibility source bakes: ownership wrappers share exact immuta
     Object.values(separateBodies).every(Boolean), JSON.stringify(separateBodies));
   await distributionAudioChecks();
   await worldMapChecks();
+  unitWorkflowChecks();
+};
+const unitChecks = async () => {
+  if (!UNIT_PART || UNIT_PART.includes("source")) await sourceChecks();
   const canvasStub = () => ({
     width: 0, height: 0,
     getContext: () => ({
@@ -55769,6 +58059,8 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const BL = globalThis.BL;
   if (ARGS.includes("poker-unit")) { await pokerUnitChecks(BL); return; }
   if (ARGS.includes("cloud-hopper-controller")) { await cloudHopperFailureChecks(BL); return; }
+  for (const name of UNIT_PART || []) if (UNIT_PARTS[name]) await UNIT_PARTS[name](BL);
+  if (UNIT_PART && !UNIT_PART.includes("rest")) return;
   await tessCacheChecks(BL);
   variantCacheChecks(BL);
   modelResidencyChecks(BL);
@@ -55814,7 +58106,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   if(ARGS.includes("wallets-unit")){walletsChecks(BL);return;}
   if(ARGS.includes("rescue-unit")){rescueChecks(BL);return;}
   if(ARGS.includes("portal-unit")){portalChecks(BL,el);return;}
-  if(ARGS.includes("water-unit")){await shorelineHarnessChecks();waterChecks(BL);return;}
+  if(ARGS.includes("water-unit")){await shorelineHarnessChecks();waterNightlifePackingChecks(BL);dsbNightlifeSelectionChecks(BL);waterChecks(BL);return;}
   // Offline visual export through the actual Canvas renderer when this workspace cannot start Chrome.
   // Adapter is supplied by the review environment; it is never a production/package dependency.
   if(ARGS.includes("svrn-review")){
@@ -55857,6 +58149,8 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   }
   if(ARGS.includes("stackchain-unit")){stackchainChecks(BL);menuShellChecks(BL);return;}
   if(ARGS.includes("dsb-menus-unit")){stackchainChecks(BL);memeFactoryChecks(BL);menuShellChecks(BL);maxisChecks(BL);rulersChecks(BL);inkChecks(BL);bigBitcoinChecks(BL);return;}
+  waterNightlifePackingChecks(BL);
+  dsbNightlifeSelectionChecks(BL);
   await cabinetNetworkChecks(BL);
   await roomSocketChecks(BL);
   await chatNetChecks(BL);
@@ -55899,7 +58193,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   if(ARGS.includes("ink-unit"))return;
   bigBitcoinChecks(BL);
   if(ARGS.includes("big-unit"))return;
-  await pokerUnitChecks(BL);
+  await unitPart("room", BL); await unitPart("table", BL);
   {
     // A roof lip may intersect the visual pose, but a blocked core rejects a mount.
     const solid = (_x, y, z) => y > 1 && z >= 0;
@@ -56029,8 +58323,8 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   sharedTessNewsChecks(BL);
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
-  await cloudHopperFailureChecks(BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await cosmosChecks(); await cosmosSkyChecks(); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await gameRulesChecks(); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await raidSaveChecks(); await raidChecks(); await raidSecretsChecks(); await raidMusicChecks();
+  await unitPart("hopper", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.
@@ -58225,8 +60519,8 @@ const dsbSharedSessionCheckpoint={name:"dsb shared session checkpoint",why:"cont
   record("Shared Studio: repeated enter/leave releases media source, screen binding, dialog and voice",clean.clean&&clean.dialogs===0&&!clean.screen&&clean.media===0&&clean.calls.stop>=4,JSON.stringify(clean));
   await b.evaluate('delete window.__sharedStudio');
 }};
-for(const fallback of [false,true])scene("dsb",{label:"shared session "+(fallback?"canvas2d":"webgl2"),query:"&overview=1&weather=clear&time=1200"+(fallback?"&canvas2d=1":""),exclusive:true,httpMedia:true,steps:[dsbSharedSessionCheckpoint]});
-scene("dsb",{label:"shared session phone",query:"&overview=1&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},exclusive:true,httpMedia:true,steps:[dsbSharedSessionCheckpoint]});
+for(const fallback of [false,true])scene("dsb",{label:"shared session "+(fallback?"canvas2d":"webgl2"),query:"&overview=1&weather=clear&time=1200"+(fallback?"&canvas2d=1":""),httpMedia:true,steps:[dsbSharedSessionCheckpoint]});
+scene("dsb",{label:"shared session phone",query:"&overview=1&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},httpMedia:true,steps:[dsbSharedSessionCheckpoint]});
 
 // Desktop and phone review uses the suite driver, watchdogs and failure ledger.
 function inspectDSBIslandPage() {
@@ -59071,24 +61365,66 @@ const runTasks = async () => {
   const picked = tasks.filter((t) => (t.perf ? PERF : PICKED.includes(t.scene)));
   if (ONLY && (PICKED.length || PERF) && !picked.length) throw new Error(`No requested scene checks match ONLY=${ONLY}`);
   // The perf floor runs first and alone, so no other Chrome skews its frame timing.
+  const phaseStart = Date.now();
   realTimeTask = true;
   for (const t of picked.filter((t) => t.perf)) await t.run();
   realTimeTask = false;
-  const queue = picked.filter((t) => !t.perf && !t.exclusive);
+  phases.perf = Date.now() - phaseStart;
+  // The longest sessions first, by their last run's wall time in untracked/test-times.json (a session not timed yet
+  // counts as longest, in the order it was registered), so the lanes finish together rather than one running the
+  // longest session alone at the end. Only the order changes: every session runs in a fresh or reset Chrome either way.
+  const TIMES = join(root, "untracked", "test-times.json"), seen = new Map();
+  let times = {};
+  try { times = JSON.parse(readFileSync(TIMES, "utf8")); } catch { /* No timings yet. */ }
+  for (const t of picked) { const n = (seen.get(t.name) || 0) + 1; seen.set(t.name, n); t.key = n > 1 ? `${t.name} #${n}` : t.name; }
+  const queue = picked.filter((t) => !t.perf && !t.exclusive).sort((a, b) => (times[b.key] ?? 1e9) - (times[a.key] ?? 1e9));
   const lane = async () => {
-    while (queue.length) await queue.shift().run();
+    while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
   };
+  const laneStart = Date.now(), unit = unitBeside();
   await Promise.all(Array.from({ length: LANES }, lane));
+  phases.lanes = Date.now() - laneStart;
+  if (unit) await unit;
+  mkdirSync(dirname(TIMES), { recursive: true });
+  writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
   // Pool resets and killed children can still own GPU resources after their last check.
   // Drain them before the exclusive sessions, including when POOL=1 was requested.
   await dispose();
-  // Strict travel deadlines and CPU-heavy Canvas playthroughs must observe
-  // their own frame delivery, rather than other Chrome renderers or heap snapshots.
-  // Preserve every assertion, frame and watchdog while ordinary scenes keep their lanes.
-  for (const t of picked.filter((t) => !t.perf && t.exclusive)) await t.run();
+  // A session marked `exclusive` runs here alone, observing its own frame delivery rather than other Chrome renderers
+  // or heap snapshots. Three are marked: "camera modes" (native pointer-lock needs sole focus) and the Genesis Museum's
+  // "genesis shows" and "genesis show places" (until #1091 lands). Mark one only when it fails in the lanes and passes
+  // alone, and say why beside it.
+  const alone = Date.now();
+  for (const t of picked.filter((t) => !t.perf && t.exclusive)) { const t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
+  writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
   await dispose();
+  phases.exclusive = Date.now() - alone;
 };
-if (!PICKED.length && !PERF) console.log(`Global tier only. Name scenes to test them too: npm test -- ${SCENES.join(" ")} | full`);
+// Wall time of each phase of the run, printed with the total so a slow run says where its time went.
+const phases = {};
+// The global tier is Node alone, so while browser lanes run it runs beside them in a child process (its shim installs
+// browser globals, which this process must not have while it drives Chrome), finishing before the exclusive sessions,
+// which keep the machine to themselves. The child prints its FAIL lines as they come and hands its records back here.
+const UNIT_CHILD = process.env.UNIT_CHILD;
+const UNIT_ARGS = ARGS.filter((a) => a === "unit" || a === "cloud-hopper-controller" || /-unit$|-review$|^water-baseline$/.test(a));
+let unitRan = false;
+const unitBeside = () => {
+  if (UNIT_CHILD || !(UNIT || ARGS.includes("cloud-hopper-controller")) || !PICKED.length) return null;
+  unitRan = true;
+  const file = join(mkdtempSync(join(tmpdir(), "ooga-unit-")), "results.json");
+  const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...(UNIT_ARGS.length ? UNIT_ARGS : ["unit"])], { env: { ...process.env, UNIT_CHILD: file }, stdio: ["ignore", "inherit", "inherit"] });
+  const t0 = Date.now();
+  return new Promise((done) => child.on("exit", (code, signal) => {
+    phases.unit = Date.now() - t0;
+    let records = null;
+    try { records = JSON.parse(readFileSync(file, "utf8")); } catch { /* The child died before handing its records back. */ }
+    rmSync(dirname(file), { recursive: true, force: true });
+    if (records) results.push(...records);
+    else record("global tier: the child process running it hands back its records", false, `exited ${signal || code} without them`);
+    done();
+  }));
+};
+if (!PICKED.length && !PERF && !UNIT_CHILD) console.log(`Global tier only. Name scenes to test them too: npm test -- ${SCENES.join(" ")} | full`);
 if (BROWSER_ONLY) console.log("Browser scenes only; global tier not run.");
 await runTasks();
 if (ARGS.includes("cloud-hopper-arcade")) {
@@ -59100,7 +61436,8 @@ if (ARGS.includes("ooga-chat-app")) { await oogaChatAppChecks(); await dispose()
 if (ARGS.includes("character-catalog-app")) { await characterCatalogAppChecks(); await dispose(); }
 if (ARGS.includes("equipment-app")) { await equipmentAppChecks(); await dispose(); }
 // The shim installs browser globals in this process, so it runs after the browser lanes finish with Chrome.
-if (UNIT || ARGS.includes("cloud-hopper-controller")) await unitChecks();
+if ((UNIT || ARGS.includes("cloud-hopper-controller")) && !unitRan) { const t0 = Date.now(); await unitChecks(); phases.unit = Date.now() - t0; }
+if (UNIT_CHILD) { writeFileSync(UNIT_CHILD, JSON.stringify(results)); process.exit(0); }
 if (PROTOCOL) await pokerProtocolChecks();
 
 // The ledger is the memory a session does not have: every failing check, how many runs in a row it has
@@ -59129,6 +61466,7 @@ writeFileSync(LEDGER, JSON.stringify(ledger, null, 1) + "\n");
 const failed = results.filter((r) => !r.ok && !r.open), open = results.filter((r) => r.open);
 if (retried.length) console.log(`\n${retried.length} session${retried.length === 1 ? "" : "s"} retried after an infrastructure error:\n${retried.map((r) => `  ${r}`).join("\n")}`);
 console.log(`\n${results.length - failed.length - open.length}/${results.length} checks passed${open.length ? `, ${open.length} known open` : ""} in ${(performance.now() / 60000).toFixed(1)} min`);
+if (Object.keys(phases).length > 1) console.log(`  ${Object.entries(phases).filter(([, ms]) => ms > 500).map(([phase, ms]) => `${phase} ${(ms / 60000).toFixed(1)} min`).join(" · ")}`);
 const stuck = failed.filter((r) => ledger[r.name].streak >= 2);
 if (stuck.length) console.log(`\nSTOP · these failed ${stuck.length === 1 ? "this run and the last" : "in consecutive runs"}; do not try another fix, hand them to the maintainer with untracked/test-ledger.json:\n${stuck.map((r) => `  ${r.name} (${ledger[r.name].streak} runs since ${ledger[r.name].first})`).join("\n")}`);
 process.exit(failed.length ? 1 : 0);

@@ -96,36 +96,37 @@
   // it, however messy or high it piles: cards and chips scatter only inside their zone and pile higher rather than
   // spread past its edge, and a pot pushed to a winner crosses into that one seat's zones only as it is pushed. A
   // seat's (`ZONES.seats[j]`), laid from its seated Ooga's posed hands (the unit tier measures every roster Ooga's at
-  // every seat): `cards` (its two hole cards between the arms, at `hole[0]` and `hole[1]`, the second lifted over the
-  // first, as near the felt's edge as the pair's footprint allows), `stack` (its chips, in front of its left hand, in
-  // any of the three stacking styles of `ZONES.styles`), `bet` (its bet, just beyond its cards on its facing line),
-  // `button` (the dealer button when the seat deals, just beyond the bet) and `sort` (a pot pushed to it, beyond its
+  // every seat): `cards` (its two hole cards between the arms, at `hole[0]` and `hole[1]`, the first lifted over the
+  // second, as near the felt's edge as the pair's footprint allows), `stack` (its chips, in front of its left hand, in
+  // any of the stacking styles of `ZONES.styles`), `bet` (its bet, just beyond its cards on its facing line),
+  // `button` (the dealer button when the seat deals, beside its bet), `allIn` (where an ALL IN marker lies: the
+  // button's place, or beside it on the button's seat) and `sort` (a pot pushed to it, beyond its
   // chips, while it sorts it onto them). The middle's: `board` (its five `slots`, BOARD_GAP apart), `pot` (the pot and
   // every side pot), `deck` (the dealer's deck in hand, over the felt at its rail) and `burn` (every burn and every
   // folded hand in one pile).
   // Their footprints, half-widths along the side axis and half-depths along the forward one. The hole pair: two cards
-  // HOLE_OFF either side of its middle. The chips: the widest stacking style, five denomination stacks in two rows.
+  // HOLE_OFF either side of its middle. The chips: the widest stacking style, six stacks in two rows.
   // A seat's own zones stand ZONE_OWN apart. The chips' back edge stands at least HAND_IN in from the felt's edge on the
   // facing line, past the farthest any roster Ooga's posed fingers reach in over the felt (about 12.4 cm, the tallest's; the unit
   // tier measures every one at every seat) with a few centimetres more, so the chips stand plainly in front of the hand.
+  // The gold betting line (`ZONES.line`, the pinstripe's oval) runs LINE_CLEAR past every seat's cards and chips, so
+  // they lie well behind it, and every button and bet lies LINE_CLEAR past its inner stripe (LINE_INNER of the oval), in front of
+  // it. Each seat's chips stand square to the felt's edge nearest them, not to the seat's facing line.
   const HOLE_OFF = 0.26 * CARD_K, PAIR_HW = HOLE_OFF + CARD_W / 2, PAIR_HD = CARD_L / 2, CHIP_D = 2 * CHIP_R;
-  const STACK_HW = 1.5 * CHIP_D, STACK_HD = CHIP_D * (1 + Math.sqrt(3) / 2) / 2;
-  const HAND_IN = 0.19, BET_HW = 0.14, BET_HD = 0.1, BUTTON_H = 0.08, SORT_HW = 0.19, SORT_HD = 0.14, ZONE_OWN = 0.02;
-  // The three stacking styles (#957), each `{ hw, hd, columns }`: its footprint, standing in the `stack` zone at its
-  // middle against its back edge (nearest the player), and its columns of touching chips, each `{ side, fwd, values }`:
-  // its middle from the `stack` zone's, along the side axis (to the Ooga's left) and toward the middle, and its
-  // denominations bottom to top. `rows`: 1, 5 and 25 in the row nearest the player, 100 and 500 in the row toward the
-  // middle, set in the first row's hollows, every neighbour touching. `towers`: 1 and 5 in one mixed tower, 25, 100 and
-  // 500 in the other, touching. `tower`: all five in one. Higher values above lower in a mixed tower.
+  // A 100K plaque, half its width and depth.
+  const PLAQUE_HW = 0.105, PLAQUE_HD = 0.065;
+  const STACK_HW = 1.5 * CHIP_D, STACK_HD = CHIP_D;
+  const HAND_IN = 0.15, BET_HW = 0.09, BET_HD = 0.1, BUTTON_H = 0.08, SORT_HW = 0.14, SORT_HD = 0.12, ZONE_OWN = 0.02, LINE_CLEAR = 0.035, LINE_INNER = 0.952, PIVOT_U = 0.6, PIVOT_V = 0.1, MAX_TURN = 0.3;
+  // The stacking styles, by `pokerRules.STYLE_STACKS`: one to six stacks, each style its columns' middles `{ side, fwd }`
+  // from the `stack` zone's, along the side axis (to the Ooga's left) and toward the middle, in the order the chips fill
+  // them, low values first: the row nearest the player from the hole cards out, then the row toward the middle.
+  // Neighbours touch. Up to three stand in one row, four and six in a square of two rows, and five with the far two set
+  // in the near three's hollows.
   const STYLES = (() => {
-    const R = CHIP_R, D = CHIP_D, back = -STACK_HD + R, front = back + D * Math.sqrt(3) / 2;
-    const col = (side, fwd, values) => Object.freeze({ side, fwd, values: Object.freeze(values) });
-    const style = (hw, hd, columns) => Object.freeze({ hw, hd, columns: Object.freeze(columns) });
-    return Object.freeze({
-      rows: style(STACK_HW, STACK_HD, [col(-D, back, [1]), col(0, back, [5]), col(D, back, [25]), col(-D / 2, front, [100]), col(D / 2, front, [500])]),
-      towers: style(D, R, [col(-R, back, [1, 5]), col(R, back, [25, 100, 500])]),
-      tower: style(R, R, [col(0, back, [1, 5, 25, 100, 500])])
-    });
+    const D = CHIP_D, near = -CHIP_D / 2, far = CHIP_D / 2, nested = near + D * Math.sqrt(3) / 2;
+    const row = (n, fwd, from = -D) => Array.from({ length: n }, (_, i) => Object.freeze({ side: from + i * D, fwd }));
+    const stacks = [row(1, near), row(2, near), row(3, near), [...row(2, near), ...row(2, far)], [...row(3, near), ...row(2, nested, -D / 2)], [...row(3, near), ...row(3, far)]];
+    return Object.freeze(BL.pokerRules.STYLE_STACKS.map(n => Object.freeze(stacks[n - 1])));
   })();
   const ZONE_EDGE = 0.03, ZONE_GAP = 0.03, BOARD_Z = -0.1;
   const ZONES = (() => {
@@ -139,7 +140,7 @@
     // A seat's zones lie in its Ooga's own frame: square to the rail's edge at the seat, as its chair and the seated Ooga
     // are (`yaw` the seat's, the forward axis the Ooga's facing line and the side axis its left), from where that line
     // crosses the felt's edge.
-    const seats = SEATS.map(st => {
+    const near = SEATS.map(st => {
       const yaw = st.yaw, nx = Math.sin(yaw), nz = Math.cos(yaw), sx = Math.cos(yaw), sz = -Math.sin(yaw);
       // The facing line meets the felt's edge `cross` in from the rail's outer edge.
       const qa = (nx / FELT_A) ** 2 + (nz / FELT_B) ** 2, qb = 2 * (st.edgeX * nx / FELT_A ** 2 + st.edgeZ * nz / FELT_B ** 2), qc = (st.edgeX / FELT_A) ** 2 + (st.edgeZ / FELT_B) ** 2 - 1;
@@ -151,24 +152,90 @@
         return zone(ex + nx * u + sx * v, ez + nz * u + sz * v, yaw, hw, hd);
       };
       const depth = q => (q.x - ex) * nx + (q.z - ez) * nz;
+      // A zone's four corners, and the gap between two zones (negative where they overlap): the widest separation along
+      // either's edge normals.
+      const quad = q => { const c = Math.cos(q.yaw), sn = Math.sin(q.yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [q.x + c * a * q.hw + sn * b * q.hd, q.z - sn * a * q.hw + c * b * q.hd]); };
+      const gap = (A, B) => {
+        const pa = quad(A), pb = quad(B); let best = -Infinity;
+        for (const pl of [pa, pb]) for (let i = 0; i < 4; i++) {
+          const p0 = pl[i], p1 = pl[(i + 1) % 4], gx = p1[1] - p0[1], gz = p0[0] - p1[0], l = Math.hypot(gx, gz);
+          let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+          for (const p of pa) { const d = (p[0] * gx + p[1] * gz) / l; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+          for (const p of pb) { const d = (p[0] * gx + p[1] * gz) / l; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+          best = Math.max(best, b0 - a1, a0 - b1);
+        }
+        return best;
+      };
+      // The chips turned square to the felt's edge nearest them (the oval's normal, inward; at the table's ends, where
+      // the edge curves furthest from the seat's own line, at most MAX_TURN), about where the left hand
+      // rests (PIVOT_U of their half width toward the cards, PIVOT_V behind their back edge), so it stays before them; then
+      // moved in along their normal and along their side away from the cards until their corners keep to the felt and
+      // they stand ZONE_OWN clear of the cards.
+      const square = (q, away) => {
+        const edge = Math.atan2(-q.x / FELT_A ** 2, -q.z / FELT_B ** 2), turn = Math.atan2(Math.sin(edge - q.yaw), Math.cos(edge - q.yaw));
+        const w = q.yaw + Math.max(-MAX_TURN, Math.min(MAX_TURN, turn)), fx = Math.sin(w), fz = Math.cos(w), ux = Math.cos(w), uz = -Math.sin(w);
+        const k = -PIVOT_U * q.hw, back = q.hd + PIVOT_V, bx = q.x + Math.cos(q.yaw) * k - Math.sin(q.yaw) * back, bz = q.z - Math.sin(q.yaw) * k - Math.cos(q.yaw) * back;
+        let x = bx - ux * k + fx * back, z = bz - uz * k + fz * back;
+        for (;;) {
+          if (!corners(x, z, w, q.hw, q.hd, onFeltEdge)) { x += fx * 0.0025; z += fz * 0.0025; continue; }
+          if (gap(zone(x, z, w, q.hw, q.hd), away) < ZONE_OWN) { x += ux * 0.0025; z += uz * 0.0025; continue; }
+          return zone(x, z, w, q.hw, q.hd);
+        }
+      };
       // The hole cards between the arms, on the facing line midway between the posed hands, pulled back to the felt's
       // edge as far as the pair's footprint allows. The chip group in front of the left hand, ZONE_OWN to the side of
-      // the cards, HAND_IN in from the edge, past the fingers. The bet just beyond the cards on the facing line, the
-      // button just beyond the bet, and the sorting pile just beyond the chips and the cards, beside the bet.
+      // the cards, HAND_IN in from the edge, past the fingers. The bet on the facing line just in front of the betting
+      // line (below) with the button beside it, and the sorting pile straight out beyond the chips.
+      // The first hole card on the Ooga's left (+x on the side axis), the second on its right, as they are dealt.
       const cards = at(PAIR_HD, 0, PAIR_HW, PAIR_HD);
-      const stack = at(HAND_IN + STACK_HD, PAIR_HW + ZONE_OWN + STACK_HW, STACK_HW, STACK_HD);
-      const bet = at(depth(cards) + cards.hd + ZONE_OWN + BET_HD, 0, BET_HW, BET_HD);
-      const button = at(depth(bet) + bet.hd + ZONE_OWN + BUTTON_H, 0, BUTTON_H, BUTTON_H);
-      const sort = at(Math.max(depth(stack) + stack.hd, depth(cards) + cards.hd) + ZONE_OWN + SORT_HD, BET_HW + ZONE_OWN + SORT_HW, SORT_HW, SORT_HD);
-      const hole = Object.freeze([-1, 1].map(k => Object.freeze({ x: cards.x + sx * k * HOLE_OFF, z: cards.z + sz * k * HOLE_OFF })));
-      return Object.freeze({ cards, stack, bet, sort, button, hole });
+      const stack = square(at(HAND_IN + STACK_HD, PAIR_HW + ZONE_OWN + STACK_HW, STACK_HW, STACK_HD), cards);
+      return { at, depth, gap, sx, sz, cards, stack };
+    });
+    // The betting line: the felt's oval brought in until every seat's cards and chips lie LINE_CLEAR outside it.
+    const cornersOf = (q, f) => corners(q.x, q.z, q.yaw, q.hw, q.hd, f);
+    let lineIn = 0;
+    const outside = (x, z) => (x / (FELT_A - lineIn + LINE_CLEAR)) ** 2 + (z / (FELT_B - lineIn + LINE_CLEAR)) ** 2 >= 1;
+    while (!near.every(n => cornersOf(n.cards, outside) && cornersOf(n.stack, outside))) lineIn += 0.0025;
+    const line = Object.freeze({ a: FELT_A - lineIn, b: FELT_B - lineIn, clear: LINE_CLEAR, inner: LINE_INNER });
+    const inFront = (x, z) => (x / (line.a * LINE_INNER - LINE_CLEAR)) ** 2 + (z / (line.b * LINE_INNER - LINE_CLEAR)) ** 2 <= 1;
+    const seats = near.map(({ at, depth, gap, sx, sz, cards, stack }) => {
+      // The first spot on the facing line (or `v` to the Ooga's left of it) whose footprint lies wholly in front of the
+      // line's inner stripe, from `u` in.
+      const inside = (u, v, hw, hd) => { for (;;) { const q = at(u, v, hw, hd); if (cornersOf(q, inFront)) return q; u = depth(q) + 0.0025; } };
+      // The bet just inside the gold line in front of the cards, on the facing line, and the button beside it; an ALL IN
+      // marker lies where the button would, or, on the button's seat, on the bet's other side. Each side and how far in
+      // (up to 8 cm) is the one that leaves most room (`sides`, chosen below once every seat's zones are laid).
+      const bet = inside(depth(cards) + cards.hd + ZONE_OWN + BET_HD, 0, BET_HW, BET_HD), apart = BET_HW + ZONE_GAP + BUTTON_H;
+      const sides = [];
+      for (const ahead of [0, 0.04, 0.08]) for (const v of [apart, -apart]) sides.push({ q: inside(depth(bet) + ahead, v, BUTTON_H, BUTTON_H), left: v > 0, v, ahead });
+      // The winnings pile straight out in front of the chips, square with them.
+      const sf = stack.hd + ZONE_OWN + SORT_HD, sort = zone(stack.x + Math.sin(stack.yaw) * sf, stack.z + Math.cos(stack.yaw) * sf, stack.yaw, SORT_HW, SORT_HD);
+      const hole = Object.freeze([1, -1].map(k => Object.freeze({ x: cards.x + sx * k * HOLE_OFF, z: cards.z + sz * k * HOLE_OFF })));
+      return { cards, stack, bet, sort, sides, hole, gap, depth, inside };
+    }).map((st, j, all) => {
+      // The spot furthest from every other zone, its own seat's and every other seat's (and any spot they might take).
+      const clear = (q, also) => { let least = also ? st.gap(q, also) : Infinity; all.forEach((o, k) => { for (const z of k === j ? [o.cards, o.stack, o.bet, o.sort] : [o.cards, o.stack, o.bet, o.sort, ...o.sides.map(c => c.q)]) least = Math.min(least, st.gap(q, z)); }); return least; };
+      const pick = (list, also) => { let side = list[0], best = -Infinity; for (const c of list) { const d = clear(c.q, also); if (d > best + 1e-9) { best = d; side = c; } } return side; };
+      // (the ALL IN marker on the button's seat: the bet's other side, or just beyond the button, toward the middle)
+      const first = pick(st.sides), button = first.q, past = 2 * BUTTON_H + ZONE_OWN;
+      const beyond = [0, 0.04].map(more => ({ q: st.inside(st.depth(button) + past + more, first.v, BUTTON_H, BUTTON_H) }));
+      const other = pick(st.sides.filter(c => c.left !== first.left).concat(beyond), button).q;
+      return Object.freeze({ cards: st.cards, stack: st.stack, bet: st.bet, sort: st.sort, button, allIn: Object.freeze([button, other]), hole: st.hole });
+    });
+    // A seat's 100K plaques (poker-chips.js) pile beside its chips, at the nearest felt clear of every zone and every seat's
+    // chip shuffle: [to the Ooga's left, toward the middle, turned] from its chips, worked out once and checked by the unit tier.
+    const PLAQUE_AT = [[-0.28, 0.28, 0], [-0.08, -0.24, 0], [-0.28, 0.26, 0], [-0.28, 0.26, 0], [0.28, 0.24, 0], [-0.28, 0.26, 0], [-0.18, -0.24, 0], [-0.28, 0.26, 0], [0.32, -0.06, 1]];
+    seats.forEach((st, j) => {
+      const [u, v, turned] = PLAQUE_AT[j], q = st.stack, c = Math.cos(q.yaw), s = Math.sin(q.yaw);
+      seats[j] = Object.freeze({ ...st, plaque: zone(q.x + c * u + s * v, q.z - s * u + c * v, q.yaw + (turned ? Math.PI / 2 : 0), PLAQUE_HW, PLAQUE_HD) });
     });
     const middle = (x, z, hw, hd) => { while (!corners(x, z, 0, hw, hd, onFeltEdge)) z += 0.005; return zone(x, z, 0, hw, hd); };
     const slots = Object.freeze(Array.from({ length: 5 }, (_, j) => Object.freeze({ x: (2 - j) * BOARD_PITCH, z: BOARD_Z })));
     return Object.freeze({ seats: Object.freeze(seats), board: zone(0, BOARD_Z, 0, 2 * BOARD_PITCH + CARD_W / 2, CARD_L / 2), slots,
-      pot: zone(0, BOARD_Z + CARD_L / 2 + 0.04 + 0.3, 0, 0.65, 0.3),
-      deck: middle(0.3, -FELT_B + ZONE_EDGE + 0.18, 0.2, 0.18), burn: middle(-0.2, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
-      styles: STYLES, edge: ZONE_EDGE, gap: ZONE_GAP, own: ZONE_OWN });
+      // The pot on the dealer's side of the board, so no pile stands between a player across the table and the board.
+      pot: zone(0, BOARD_Z - CARD_L / 2 - 0.04 - 0.25, 0, 0.65, 0.25),
+      deck: middle(0.3, -FELT_B + ZONE_EDGE + 0.2, 0.2, 0.2), burn: middle(-0.2, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
+      line, styles: STYLES, edge: ZONE_EDGE, gap: ZONE_GAP, own: ZONE_OWN });
   })();
   // Two banks at x +-11 of four rows ROW_GAP apart about the room's middle: 15 m, so each cross aisle between rows is
   // 15 m less two TABLE_HZ (8.5 m) wide, and holds a gaming table with 2.3 m and more each side.
@@ -179,6 +246,7 @@
   // to corner. The middle aisle (z 0) is left to the fountain and the walk round it, and a straight walk across the room
   // stays open between each outer aisle's gaming tables and the row beyond them (z +-18). Each roulette wheel and each
   // craps table's far wall faces the promenade; the shooter's end is toward the side aisle.
+  const BLACKJACK = BL.blackjackFloor.layout();
   const GAMES = Object.freeze([[0, 2, "roulette"], [1, 3, "craps"], [4, 6, "craps"], [5, 7, "roulette"]].map(([a, b, kind]) => {
     const x = TABLES[a].x, inward = x < 0;
     const yaw = (kind === "roulette") === inward ? Math.PI : 0;
@@ -204,6 +272,28 @@
   // The dealer button's "D", centred on its top (`top`, the disk's own height) and standing a little proud of it: a stem
   // and a bowl of flat pieces, its head toward +z and its right toward -x, so it reads upright from the seat the button
   // is turned to (the scene turns the button to its seat's facing line).
+  // An ALL IN marker's lettering: "ALL" over "IN" in the signs' 3x5 alphabet, laid flat on a chip's top, read as the
+  // dealer button's D is, from the seat (the letters' right at -x, their top toward +z).
+  // `chipWords` lays any two rows so, in `colour`, C metres a cell; the MISSED BLIND button's are smaller.
+  const allInMark = top => chipWords(top, "ALL", "IN", 0.017, "#fff4d6");
+  const chipWords = (top, first, second, C, colour) => {
+    const geo = M.geometry(), ink = BL.math.hexToRgb(colour), y = top + 0.004, G = BL.signGlyphs.SIGN_GLYPHS;
+    const row = (word, top) => {
+      const glyphs = [...word].map(ch => G[ch]), width = glyphs.reduce((n, g) => n + g[0].length, 0) + glyphs.length - 1;
+      let x0 = -width / 2;
+      for (const g of glyphs) {
+        for (let r = 0; r < 5; r++) for (let c = 0; c < g[r].length; c++) {
+          if (g[r][c] !== "1") continue;
+          const a = (x0 + c) * C, b = top - r * C;
+          const quad = [[a, b - C], [a + C, b - C], [a + C, b], [a, b]].map(p => M.pushVert(geo, -p[0], y, p[1]));
+          M.face(geo, quad, ink);
+        }
+        x0 += g[0].length + 1;
+      }
+    };
+    row(first, 5.5 * C); row(second, -0.5 * C);
+    return geo;
+  };
   const dealerMark = top => {
     const geo = M.geometry(), ink = BL.math.hexToRgb("#1d2a33"), y = top + 0.004, X0 = -0.052, X1 = -0.02, H = 0.088, N = 10;
     const piece = points => {
@@ -223,12 +313,13 @@
   };
   // A card, chip or button laid on the felt: at CARD_K of its size every way.
   const onFelt = (geo, x = 0, y = 0, z = 0) => { const n = node(geo, x, y, z); n.scale.x = n.scale.y = n.scale.z = CARD_K; return n; };
-  // Two cards fanned on the felt, the second lying on the first: STACK over it (poker-cards.js), and on Canvas 2D sorted
-  // as one stack with it, its layers after the first card's, so it stays on top from every side.
+  // Two cards fanned on the felt, the first (on its player's left) lying on the second: STACK over it (poker-cards.js),
+  // so in a peek the left card's curl stands clear of the right one's corner and both corners read; on Canvas 2D sorted
+  // as one stack with it, its layers after the second card's, so it stays on top from every side.
   const pairOnFelt = geo => {
-    const low = onFelt(geo, -0.26 * CARD_K), high = onFelt(geo, 0.26 * CARD_K, BL.pokerCards.STACK * CARD_K);
-    high.layerAnchor = low; high.layerBase = BL.pokerCards.LEVELS + 1;
-    return [low, high];
+    const first = onFelt(geo, 0.26 * CARD_K, BL.pokerCards.STACK * CARD_K), second = onFelt(geo, -0.26 * CARD_K);
+    first.layerAnchor = second; first.layerBase = BL.pokerCards.LEVELS + 1;
+    return [first, second];
   };
   // How many times its height a card is drawn at distance d from the table's middle, for an eye whose near plane is
   // `near`: enough that the farthest card's print layers, STEP apart (poker-cards.js), stay two 24-bit depth steps
@@ -287,8 +378,9 @@
         for (const z of [z0 + 0.05, z1 - 0.05]) parts.push(block(1.9, 2.6, 0.1, K.WHITE, f.x, 1.3, z));
         // The back's face to the glass: a gold coping along its top and a darker marble foot.
         parts.push(flat(0.16, 0.05, 4.84, GOLD, x1 - 0.05, 3.425, f.z), flat(0.12, 0.12, 4.82, K.SHADE, x1 - 0.03, 0.06, f.z));
-        for (const z of [f.z - 1.25, f.z + 1.25]) parts.push(block(1.9, 0.15, 2.5, K.CREAM, f.x + 0.05, 2.675, z), block(0.06, 0.8, 2.5, OXBLOOD, x0 + 0.13, 3, z),
-          flat(0.04, 0.04, 2.5, K.BRASS, x0 + 0.09, 3.38, z), flat(0.04, 0.04, 2.5, K.BRASS, x0 + 0.09, 2.62, z));
+        // (the canopy ends inside the valance, so no two of their faces share a plane)
+        for (const z of [f.z - 1.25, f.z + 1.25]) parts.push(flat(1.8, 0.15, 2.48, K.CREAM, f.x + 0.05, 2.675, z + (z < f.z ? 0.01 : -0.01)), flat(0.06, 0.81, 2.5, OXBLOOD, x0 + 0.13, 2.995, z),
+          flat(0.04, 0.04, 2.5, K.BRASS, x0 + 0.08, 3.38, z), flat(0.04, 0.04, 2.5, K.BRASS, x0 + 0.08, 2.62, z));
       } else if (f.kind === "highRoller") {
         // The high-roller table's own inlay of Bitcoin-orange marble in 2 m squares, edged in gold (no red on the floor).
         for (let x = f.x - f.hx + 1; x < f.x + f.hx; x += 2) for (let z = f.z - f.hz + 1; z < f.z + f.hz; z += 2) parts.push(flat(2, 0.012, 2, BL.pokerFloor.ORANGE, x, 0.001, z));
@@ -307,9 +399,10 @@
   // Oxblood leather on a walnut frame. The lounges' seats are built round where a resident's hip sits (sofa x 0.12,
   // armchair x 0): the cushion at 0.40 runs 0.27 m in front of the hip and the back cushion's face stands where the
   // Ooga's back is, so a resident sits on the cushion against the back with the legs over the front edge.
+  const SOFA_CUSHIONS = [-1.17, 0, 1.17];
   const sofa = () => M.merge(box(0.72, 0.24, 3.9, WOOD, 0.19, 0.2), box(0.16, 0.6, 3.9, OXBLOOD, 0.48, 0.55),
     ...[-1, 1].flatMap(sz => [-1, 1].map(sx => flat(0.08, 0.08, 0.08, GOLD, 0.19 + sx * 0.32, 0.04, sz * 1.85))),
-    ...[-1.17, 0, 1.17].flatMap(z => [box(0.46, 0.08, 1.14, OXBLOOD, 0.08, 0.36, z), box(0.12, 0.4, 1.14, OXBLOOD, 0.36, 0.6, z)]),
+    ...SOFA_CUSHIONS.flatMap(z => [box(0.46, 0.08, 1.14, OXBLOOD, 0.08, 0.36, z), box(0.12, 0.4, 1.14, OXBLOOD, 0.36, 0.6, z)]),
     ...[-1, 1].flatMap(s => [box(0.74, 0.26, 0.2, OXBLOOD, 0.19, 0.45, s * 1.87), flat(0.74, 0.03, 0.2, GOLD, 0.19, 0.595, s * 1.87)]));
   // A lounge armchair to sit the sofa's company, in the same oxblood leather on walnut with gold feet and arm caps,
   // built like the sofa about its own origin with its back at +x: seat 0.40, arms 0.56, back 0.85.
@@ -563,6 +656,10 @@
       base: pedestal(), stone: stoneTop(), rim: rail(), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: inlay(), slots: slotOutlines(),
       back: BL.pokerCards.geometry(null), chip: disk(0.17, 0, 0.055, "#e2b43c"),
       button: M.merge(disk(0.16, 0, 0.055, "#ece3c7"), dealerMark(0.055)),
+      allIn: M.merge(disk(0.17, 0, 0.045, "#b3262b"), disk(0.145, 0.045, 0.05, "#7c1418"), allInMark(0.05)),
+      // The MISSED BLIND button, in front of a seat that owes a blind until it posts it (the rules' `owe`).
+      missed: M.merge(disk(0.16, 0, 0.04, "#f4efe1"), disk(0.135, 0.04, 0.045, "#d9cfb2"), chipWords(0.045, "MISSED", "BLIND", 0.0095, "#7c1418")),
+      vaultRime: [true, false].map(west => K.staticMesh(BL.pokerIce.wallRime(west,lite))),
       vaultSign: BL.pokerIce.sign(lite),
       title: BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite),
       stool: stool(), tealStool: stool("#28615c"), sofa: sofa(), armchair: armchair(), lowTable: lowTable(),
@@ -688,7 +785,7 @@
     return out;
   };
   const build = () => {
-    const geo = geometry(), root = S.createNode(), environment = S.createNode(), tables = [];
+    const geo = geometry(), root = S.createNode(), environment = S.createNode(), tables = [], wallSeats = [];
     const fixtures = S.createNode();
     S.addChild(root, environment, fixtures);
     for (let i = 0; i < TABLES.length; i++) {
@@ -698,7 +795,7 @@
       const rim = node(era.rim); rim.scale.x = 4.5 * TABLE_K; rim.scale.z = 2.92 * TABLE_K;
       const felt = node(era.felt); felt.scale.x = FELT_A; felt.scale.z = FELT_B;
       if(lite && i===0){ top.depthBias=.52; felt.depthBias=.19; }
-      const pinstripe = node(i === HIGH_ROLLER ? geo.pinstripeGold : geo.pinstripe); pinstripe.scale.x = 4.02 * TABLE_K; pinstripe.scale.z = 2.44 * TABLE_K;
+      const pinstripe = node(i === HIGH_ROLLER ? geo.pinstripeGold : geo.pinstripe); pinstripe.scale.x = ZONES.line.a; pinstripe.scale.z = ZONES.line.b;
       const base = node(geo.base);
       S.addChild(group, base, top, rim, felt, pinstripe, node(geo.slots));
       // Every chair starts pushed in; `seatChair` and `stepChairs` move it with its seat.
@@ -712,6 +809,9 @@
       // Deal left to right and print upright as seen from the gorilla's side of the table.
       const board = ZONES.slots.map(slot => { const n = onFelt(geo.back, slot.x, FELT_Y + CARD_LIFT, slot.z); n.rotation.y = Math.PI; n.visible = false; S.addChild(group, n); return n; });
       const button = onFelt(geo.button); S.addChild(group, button); button.visible = false;
+      // Each seat's ALL IN marker, thrown in by the dealer while its player is all in (scene-poker.js).
+      const allIns = SEATS.map(() => { const n = onFelt(geo.allIn); n.visible = false; S.addChild(group, n); return n; });
+      const missed = SEATS.map(() => { const n = onFelt(geo.missed); n.visible = false; S.addChild(group, n); return n; });
       const label = node(era.sign,SIGN_X,0,SIGN_Z);
       label.rotation.y = SIGN_YAW;
       // The theme piece on its side table, turned to face out from the table toward the aisle.
@@ -728,7 +828,7 @@
       else { S.addChild(agent.parts.torso, node(geo.jacket)); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(geo.sleeve), node(geo.cuff)); }
       S.addChild(group, agent.root);
       S.addChild(root, group);
-      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, stand, piece, agent, deal: null,
+      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, missed, label, plate:label, stand, piece, agent, deal: null,
         chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
         beads: SEATS.map(() => null), toss: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1 };
       chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);
@@ -741,7 +841,7 @@
     // chose; the hall animates only while its scene is active.
     const hall = BL.pokerHall.build(lite), statues = BL.pokerStatues.build(lite), floor = BL.pokerFloor.build(lite), vault = BL.pokerVault.build(lite);
     const glazing = BL.pokerGlazing.build(lite);
-    const satoshiBay=node(geo.satoshiBay,-BL.pokerGlazing.SIDE_X+.34,0,21.25);
+    const satoshiBay=node(geo.satoshiBay,BL.pokerGlazing.WEST_X+.34,0,21.25);
     satoshiBay.glow=1;
     S.addChild(environment, node(geo.shell),satoshiBay);
     for(const section of geo.bars) S.addChild(environment,node(section));
@@ -772,7 +872,12 @@
     }
     for (const f of FURNITURE) {
       if (f.kind === "bar") for (let k = 0; k < 5; k++) S.addChild(environment, node(f.x < 0 ? geo.stool : geo.tealStool, f.x - 6 + k * 3, 0, f.z + f.hz + .32));
-      else if (f.kind === "sofa") { const n = node(geo.sofa, f.x, 0, f.z); n.rotation.y = f.x < 0 ? Math.PI : 0; S.addChild(environment, n); }
+      else if (f.kind === "sofa" || f.kind === "wallSofa") {
+        const n = node(geo.sofa, f.x, 0, f.z), inward = -Math.sign(f.x);
+        n.rotation.y = f.x < 0 ? Math.PI : 0; S.addChild(environment, n);
+        if (f.kind === "wallSofa") for (const dz of SOFA_CUSHIONS)
+          wallSeats.push({ node: n, label: "Couch", x: f.x + inward * .065, z: f.z + dz, yaw: inward * Math.PI / 2, top: .40, floor: 0 });
+      }
       // Facing its `yaw`: the piece's front looks down -x, so it turns by a quarter more.
       else if (f.kind === "armchair") { const n = node(geo.armchair, f.x, 0, f.z); n.rotation.y = f.yaw + Math.PI / 2; S.addChild(environment, n); }
       else if (f.kind === "lowTable") S.addChild(environment, node(geo.lowTable, f.x, 0, f.z));
@@ -781,17 +886,25 @@
       else if (f.kind === "cage") {
         // Turned to face the room from the canopy's front, centred on the booth.
         const sign = node(geo.cashier.geometry, f.x - f.hx + 0.22, 3.25, f.z - (geo.cashier.width - 0.24) / 2);
-        sign.rotation.y = -Math.PI / 2; S.addChild(environment, sign);
+        // (drawn over its board on Canvas 2D, whose faces are sorted whole)
+        sign.rotation.y = -Math.PI / 2; sign.depthBias = -1.4; S.addChild(environment, sign);
       }
     }
     S.addChild(environment, hall.root, statues.root);
     // The gaming tables and their staff, on the set this room is built on.
     const games = BL.pokerGames.build(GAMES, { lite, dress: { jacket: geo.jacket, sleeve: geo.sleeve, cuff: geo.cuff }, scale: DEALER_SCALE });
     S.addChild(environment, games.root);
+    const blackjack = BL.blackjackFloor.build(BLACKJACK, geo, lite);
+    const waterfrontSign = BL.blackjackFloor.wayfinder(lite);
+    S.addChild(environment, waterfrontSign);
+    for (const t of blackjack) S.addChild(environment, t.root);
+    const cashier = BL.pokerCashier.create({ cage: FURNITURE.find(f => f.kind === "cage"), dress: { jacket: geo.jacket, sleeve: geo.sleeve, cuff: geo.cuff }, scale: DEALER_SCALE, lite });
+    S.addChild(environment, cashier.root);
     const signY = 6.4;
+    for (const sheet of geo.vaultRime) S.addChild(environment, node(sheet, 0, 0, -BL.pokerGlazing.END_Z));
     S.addChild(environment, node(geo.vaultSign, 0, signY, -36.18),
       node(geo.title.geometry, 0, signY, -35.85));
-    return { root, updateInstruments, tables, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games };
+    return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashier };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from
   // the same table. `solid` ones stop walkers, while the high-roller corner is only a mark round the high-roller table.
@@ -801,13 +914,16 @@
   // The high-roller table (MT. GOX, gold pinstripe) at the east bank's back row.
   const HIGH_ROLLER = 7;
   const FURNITURE = Object.freeze([
-    BL.pokerBandstand.floor,
     { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
     { kind: "bar", x: -10, z: -34.55, hx: 8, hz: 1.65, solid: true }, { kind: "bar", x: 10, z: -34.55, hx: 8, hz: 1.65, solid: true },
     // Each table's sign and its theme piece's side table, boxed round as turned (SIGN_YAW).
     ...TABLES.flatMap(t=>[{kind:"eraSign",x:t.x+SIGN_X,z:t.z+SIGN_Z,hx:.85,hz:.65,solid:true},{kind:"eraStand",x:t.x+STAND_X,z:t.z+STAND_Z,hx:.53,hz:.48,solid:true}]),
     {kind:"founderChair",x:TABLES[0].x+FOUNDER.x,z:TABLES[0].z+FOUNDER.z,hx:1.04,hz:.81,solid:true},
     { kind: "cage", x: 22.4, z: 31, hx: 1.0, hz: 2.5, solid: true },
+    // Player couches face the poker tables, clear of the side aisles: east in the wall bays between the statue
+    // plinths, west on the old wall line, midway between blackjack tables (nine metres apart) so their seats stay clear.
+    ...[-1, 1].flatMap(side => [-1, 1].map(s =>
+      ({ kind: "wallSofa", x: side * 22.6, z: s * (side < 0 ? 13.5 : 12.5), hx: .6, hz: 2, solid: true }))),
     // Keep the west corner beside the Bitcoin book open. Its party sits at the arrival end of the wall.
     ...[-1, 1].flatMap(side => {
       const z = BL.pokerFloor.loungeZ(side);
@@ -835,13 +951,13 @@
       return { kind: "plinth", x: s.x + out * (P.w / 2 - hx), z: s.z, hx, hz: Math.max(P.w / 2, P.side), solid: true };
     })
   ].map(f => Object.freeze(f)));
-  const solids = FURNITURE.filter(f => f.solid).concat(GAMES.map(g => {
+  const solids = FURNITURE.filter(f => f.solid).concat(BL.blackjackFloor.blocks(BLACKJACK), GAMES.map(g => {
     const p = BL.pokerGames.STAFF[g.kind], c = Math.cos(g.yaw), s = Math.sin(g.yaw);
     return { x: g.x + c*p.x + s*p.z, z: g.z - s*p.x + c*p.z, hx: BL.pokerGames.STAFF_HALF, hz: BL.pokerGames.STAFF_DEPTH };
   }));
   // Most crowd queries are a single stride. Overlap the 6 m cells by 1 m so a short
   // step across a seam still has every possible blocker in its starting cell's list.
-  const CELL = 6, PAD = 1, COLS = 8, ROWS = 12, GRID_X = -24, GRID_Z = -36;
+  const CELL = 6, PAD = 1, COLS = 8 + BL.pokerFloor.WEST_EXTENSION / CELL, ROWS = 12, GRID_X = -24 - BL.pokerFloor.WEST_EXTENSION, GRID_Z = -36;
   const solidCells = Array.from({ length: COLS * ROWS }, (_, i) => {
     const x = GRID_X + i % COLS * CELL, z = GRID_Z + Math.floor(i / COLS) * CELL;
     return solids.filter(f => f.x + f.hx >= x - PAD && f.x - f.hx <= x + CELL + PAD &&
@@ -869,7 +985,7 @@
     const r = actor?.bodyRadius || 0.4;
     // Leave room to reach the glass, but never continue through the wall behind it.
     const rear = Math.abs(bx) < BL.bifrostModels.WINDOW.halfW - r ? REAR_WALL_Z - 0.01 : 35.5 - r;
-    if (bx < -23 + r || !BL.pokerTerrace.clear(ax, az, bx, bz, r) || bz < -35.5 + r || bz > rear) return false;
+    if (bx < -23 - BL.pokerFloor.WEST_EXTENSION + r || !BL.pokerTerrace.clear(ax, az, bx, bz, r) || bz < -35.5 + r || bz > rear) return false;
     const vx = bx - ax, vz = bz - az, dd = vx * vx + vz * vz, chairRadius2 = (r + CHAIR_RADIUS) ** 2;
     const rx = WALK_A + r, rz = WALK_B + r, dx = vx / rx, dz = vz / rz, d = dx * dx + dz * dz;
     const left = Math.min(ax, bx) - r - TABLE_HX, right = Math.max(ax, bx) + r + TABLE_HX;
@@ -927,7 +1043,8 @@
   const STAND = { bodyRadius: 0.5 }, STROLL_Z = [30, 15, 0, -15, -30], STROLL_MID = [22.5, 11.25, 7.5, -7.5, -11.25, -22.5];
   const OUT_OF_LOUNGE = { [-30]: -21, [-22.5]: -15 };
   const GROUPS = [[-14, 31.2, 4], [-6, 30.6, 3], [6, 30.6, 4], [14, 31, 3], [0, 4.9, 3], [0, -4.9, 4], [0, 15, 3], [0, -15, 3]], GROUP_R = 0.85;
-  const GLASS_Z = [22, 12.5, 3, -12.5, -23], GLASS_X = 22.1;
+  // The east wall bays at z ±12.5 hold the spectator couches, so the east pairs there stand past the couch ends.
+  const GLASS_Z = [22, 12.5, 3, -12.5, -23], GLASS_Z_EAST = [22, 15.8, 3, -15.8, -23], GLASS_X = 22.1;
   const spots = () => {
     if (spotList) return spotList;
     const list = [], clear = { x: 0, z: 0 };
@@ -968,7 +1085,7 @@
       nearestClear(gx + Math.sin(a) * GROUP_R, gz + Math.cos(a) * GROUP_R, STAND, clear, true);
       add("group", clear.x, clear.z, Math.atan2(gx - clear.x, gz - clear.z));
     }
-    for (const side of [-1, 1]) for (const z of GLASS_Z) for (const dz of [-0.6, 0.6]) stand("glass", side * GLASS_X, z + dz, side * Math.PI / 2);
+    for (const side of [-1, 1]) for (const z of side < 0 ? GLASS_Z : GLASS_Z_EAST) for (const dz of [-0.6, 0.6]) stand("glass", side * GLASS_X - (side < 0 ? BL.pokerFloor.WEST_EXTENSION : 0), z + dz, side * Math.PI / 2);
     // The gaming tables' places: guests round each, facing it, and the craps shooter's at its end (`slot` its index in
     // `pokerGames.SPOTS`, `role` "guest" or "shooter").
     GAMES.forEach((g, game) => BL.pokerGames.spotsFor(g).forEach((s, slot) => list.push(Object.freeze({ kind: "game", x: s.x, z: s.z, yaw: s.yaw, table: -1, game, slot, role: s.role }))));
@@ -977,7 +1094,7 @@
       if (f.kind === "bar") {
         for (let k = -6; k <= 6; k += 3) add("stool", f.x + k, f.z + f.hz + .24, Math.PI);
         for (let k = -4.5; k <= 4.5; k += 3) if (Math.abs(f.x + k) > 4) stand("bar", f.x + k, f.z + f.hz + .95, Math.PI);
-      } else if (f.kind === "sofa") for (const dz of [-1.17, 0, 1.17]) list.push(Object.freeze({ kind: "lounge", x: f.x + side * .065, z: f.z + dz, yaw: side * Math.PI / 2, table: -1, seat: "sofa", side: -side }));
+      } else if (f.kind === "sofa") for (const dz of SOFA_CUSHIONS) list.push(Object.freeze({ kind: "lounge", x: f.x + side * .065, z: f.z + dz, yaw: side * Math.PI / 2, table: -1, seat: "sofa", side: -side }));
       else if (f.kind === "armchair") list.push(Object.freeze({ kind: "lounge", x: f.x+.185*Math.sin(f.yaw), z: f.z+.185*Math.cos(f.yaw), yaw: f.yaw, table: -1, seat: "armchair", side: Math.sign(f.x) }));
       else if (f.kind === "cage") add("cage", f.x + side * 1.6, f.z, -side * Math.PI / 2);
       else if (f.kind === "rope") add("rope", f.x + side, f.z, side * Math.PI / 2);
@@ -1069,7 +1186,7 @@
   // (from CHANDELIER_SLOT); the fixed lamps follow from HALL_SLOTS.
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
-    CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, ROW_GAP, GAMES, SEATS,
+    PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, ROW_GAP, GAMES, SEATS,
     SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, CARD_LIFT, cardRise, riseCards, build, walkable, planWalkable, crosses, setLite, nearestClear,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
 })();

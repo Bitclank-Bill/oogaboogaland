@@ -7,7 +7,9 @@
 // (scripts/distribution-map.mjs); sitemap.xml and robots.txt list the routes and the map, llms.txt
 // points an AI asked to make someone a character to docs/make-your-ooga.md, and cards/ holds the card images from `npm run cards`; a route without an `image` uses home's. Modules tagged
 // `data-defer` move out of the pages into js/<group>-<hash>.js (scripts/distribution-modules.mjs), fetched when needed.
-// The keyboard noise filter's worklet goes out as js/mic-filter-<hash>.js (scripts/distribution-mic.mjs).
+// The keyboard noise filter's worklet goes out as js/mic-filter-<hash>.js (scripts/distribution-mic.mjs), and the hidden
+// page's clock as js/hidden-clock-<hash>.js (scripts/distribution-clock.mjs).
+// The Genesis Museum shows' read-aloud clips (src/media/genesis-voice/) are staged as they stand under media/genesis-voice/.
 // `--audio-assets` and `--image-assets` write the DSB entrance recordings and the pictures in PICTURE_MODULES (the DSB
 // rooms', Cloud Hopper's art, the herald's views) as same-origin files under audio/ and art/; `npm run build:site` and `npm run serve` pass both, and the portable page stays whole.
 // `--page-assets`, last, moves the page's own script and stylesheet out of every route page into js/main-<hash>.js and
@@ -21,17 +23,19 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { externalizeAudio, externalizeLoungeTrack } from "./distribution-audio.mjs";
+import { externalizeAudio, externalizeLoungeTrack, externalizePokerFoley } from "./distribution-audio.mjs";
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
 import { writeTerrainWorker } from "./distribution-terrain.mjs";
 import { writeMicFilter } from "./distribution-mic.mjs";
-import { writeKeepGeometry } from "./distribution-keep.mjs";
+import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
+import { writeHiddenClock } from "./distribution-clock.mjs";
 import { catalogPageAttributes } from "./character-catalog-build.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(root, process.argv[2] || "untracked/site");
+const keepGeometry = bakeKeepGeometry(root);
 const { deferred, block, portableLounge } = await import("./build.mjs");
 
 const context = { window: {} };
@@ -53,6 +57,12 @@ for (const source of mediaContext.BL.studioMedia.sources) for (const path of [so
   mediaFiles.add(path.slice(7));
 }
 for (const file of mediaFiles) copyFileSync(join(root, "src/media", file), join(out, "media", file));
+// The Genesis Museum shows' read-aloud clips (src/media/genesis-voice/README.md): each voice's folder, its clips alone.
+for (const voice of readdirSync(join(root, "src/media/genesis-voice"), { withFileTypes: true })) {
+  if (!voice.isDirectory() || !/^[a-z]+$/.test(voice.name)) continue;
+  mkdirSync(join(out, "media/genesis-voice", voice.name), { recursive: true });
+  for (const clip of readdirSync(join(root, "src/media/genesis-voice", voice.name))) if (/^[a-z0-9]+-[0-9a-f]{8}\.mp3$/.test(clip)) copyFileSync(join(root, "src/media/genesis-voice", voice.name, clip), join(out, "media/genesis-voice", voice.name, clip));
+}
 // Lecture recordings are never staged: the Worker serves /media/lectures/* from R2 (worker/src/lecture-audio.js), and
 // `npm run serve` answers them itself (scripts/serve.mjs).
 
@@ -70,11 +80,12 @@ const pictures = process.argv.includes("--image-assets");
 // A picture module outside every data-defer group stays in the page's own script and is rewritten there.
 const inlinePictures = pictures ? PICTURE_MODULES.filter((src) => ![...deferred.values()].some((sources) => sources.includes(src))) : [];
 const hostedModule = (src, text) => {
+  if (process.argv.includes("--audio-assets") && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
   if (process.argv.includes("--audio-assets") && src.startsWith("js/lounge-track-")) return externalizeLoungeTrack(src, text, out);
   if (src === portableLounge) return "";
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, [...inlinePictures, portableLounge], writeMicFilter(root, out), writeKeepGeometry(root, out));
+shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, [...inlinePictures, portableLounge], writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out));
 if (process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"]);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 

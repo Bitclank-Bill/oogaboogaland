@@ -62,9 +62,13 @@
   // into a pocket, the dice on the felt, and the crowd's roar and murmur round a table, each `[band Hz, taps, gap, length,
   // level, attack]`, all well under the chips' level, so they sit low under the music.
   const GAME_CUES = Object.freeze({ wood: [1050, 1, 0, 0.055, 0.34, 0.002], rattle: [3400, 3, 0.07, 0.025, 0.2, 0.002], drop: [2600, 2, 0.05, 0.03, 0.28, 0.002], dice: [1500, 2, 0.04, 0.04, 0.28, 0.002],
-    roar: [750, 1, 0, 0.7, 0.12, 0.08], murmur: [480, 1, 0, 0.8, 0.07, 0.15] });
+    roar: [750, 1, 0, 0.7, 0.12, 0.08], murmur: [480, 1, 0, 0.8, 0.07, 0.15],
+    // Cold Storage's tube: a low whoosh as an Ooga comes up through the floor.
+    tube: [240, 1, 0, 0.35, 0.3, 0.06],
+    // Its frozen coin: the ice block cracking apart, then the bolt's long rush as the coin carries the Ooga away.
+    ice: [4300, 4, 0.04, 0.05, 0.34, 0.002], bolt: [900, 1, 0, 1.4, 0.26, 0.5] });
   // Which pool each cue plays on.
-  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise" });
+  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", tube: "noise", ice: "noise", bolt: "noise" });
   // The room's own cues: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds, a glass at a random bar wing
   // every `GLASS_MIN` to `GLASS_MAX`.
   const CHIP_MIN = 1.5, CHIP_MAX = 4, GLASS_MIN = 6, GLASS_MAX = 14;
@@ -134,7 +138,7 @@
   };
 
   const create = (engineBank = null) => {
-    let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, ready = false, muted = BL.sound.muted, disposed = false;
+    let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, roomFoley = null, ready = false, muted = BL.sound.muted, disposed = false;
     // The playlist: the order and where in it the next track stands (`slot`), the tracks failed this visit, the state,
     // the track being fetched or played (-1 for none) and the one heard last, the one decoded buffer held and
     // its source, the decode in flight (`token`), and the playing track's times on the context's clock. `trims` are
@@ -148,6 +152,7 @@
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
     const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], bed = {};
+    let roomLoaded = false, roomStarted = false, quietRoom = false;
     const motors = [];
     let exhaust = null, hearthWait = 0;
     let wingBuffer=null,flutter=null,nextFlutter=0;
@@ -424,10 +429,17 @@
         brushes.push({ src: hissOf(f), filter: f, gain: g, pan, until: 0 });
       }
       bed.level = gain(BED_FLOOR, room);
-      bed.gain = gain(BED_LEVEL, bed.level);
-      bed.src = hissOf(filter("bandpass", BED_HZ, BED_Q, bed.gain));
-      bed.depth = gain(BED_DEPTH, bed.gain.gain);
-      bed.wobble = osc("sine", BED_WOBBLE, bed.depth);
+      if (BL.pokerFoley) {
+        // The recorded room hum is off (the maintainer's word, 2026-12-02), and nothing stands in for it: no
+        // synthesized bed, no synthetic chips (`quietRoom`). Its player and clip are kept (poker-foley.js `ambience`).
+        quietRoom = true;
+      } else {
+        // Standalone music consumers without the recording player retain the original quiet bed.
+        bed.gain = gain(BED_LEVEL, bed.level);
+        bed.src = hissOf(filter("bandpass", BED_HZ, BED_Q, bed.gain));
+        bed.depth = gain(BED_DEPTH, bed.gain.gain);
+        bed.wobble = osc("sine", BED_WOBBLE, bed.depth);
+      }
       stats.tones = triangles.length + sines.length;
       stats.roomTones = roomSines.length;
       stats.noises = noises.length;
@@ -793,7 +805,7 @@
 
     const fanfare=()=>{
       if(!ready)return;
-      const now=ctx.currentTime, stage=BL.pokerBandstand.floor;place(stage.x,stage.z);AT.level=.48+.52*AT.level;
+      const now=ctx.currentTime, dial=BL.pokerHalving;place(dial.x,dial.z);AT.level=.48+.52*AT.level;
       for(let i=0;i<roomSines.length;i++){
         const v=roomSines[i], mult=i?2:1;
         v.osc.frequency.cancelScheduledValues(now);
@@ -832,6 +844,7 @@
         }
       }
       if (!ready) return;
+      if (roomLoaded && !roomStarted) roomStarted = roomFoley.play("room");
       sequence();
       step();
       if ((bedWait -= dt) <= 0) {
@@ -868,7 +881,7 @@
           taps(voice,1,0,between(.12,.4),between(.028,.18),now);
         }
       }
-      if ((chipWait -= dt) <= 0) {
+      if (!roomFoley && !quietRoom && (chipWait -= dt) <= 0) {
         chipWait = between(CHIP_MIN, CHIP_MAX);
         const t = tables[Math.random() * tables.length | 0];
         cue("chip", t.x, t.z);
@@ -915,6 +928,7 @@
     const dispose = () => {
       offSound(); musicChannel.release(); roomChannel.release();
       disposed = true;
+      roomFoley?.dispose(); roomFoley = null;
       window.removeEventListener("pointerdown", activate, true);
       window.removeEventListener("pointerup", activate, true);
       window.removeEventListener("keydown", activate, true);

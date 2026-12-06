@@ -112,8 +112,8 @@ A kind, in `games.js`:
 The page's side is `src/js/game-net.js`:
 
 - **Opening.** `gameNet.open(kind, venue, { state, motion })` gives a link.
-- **Staying connected.** The link reconnects with net.js's backoff, lets go after five minutes hidden, and comes back
-  when the tab is shown.
+- **Staying connected.** The link reconnects with net.js's backoff, lets go after five minutes hidden (unless `keep()`
+  says the player is in a live game, as one seated and playing at a poker table is), and comes back when the tab is shown.
 - **Clock.** It keeps the server's clock from the fastest trip's stamp (`serverNow`, good once `synced`).
 - **Sending and stopping.** It sends JSON text. A kick stops it for good and says why (`refused`).
 
@@ -227,16 +227,18 @@ hand number, the phase and who is seated and watching (`inspect`), the lobby the
 
 **Names and ids.** The rules know a person only by their seat's label, "Player 3", and that is all a watcher and the
 public lobby see. A signed-in page gets the players' display names laid over the labels (seats, history, result), as
-the site shows names only to signed-in viewers. No page gets another person's account id: a person's own seat carries
+the site shows names only to signed-in viewers, and each one's login, so it can show their own Ooga in the chair.
+The login is held only while their page is connected, never in the table's record. No page gets another person's account id: a person's own seat carries
 `u<id>`, every other person's `seat-<n>`.
 
 **Messages.** All in one token bucket, `poker` (4 a second, a burst of 8), and only from a signed-in page:
 
 | Message | What it does |
 |---|---|
-| `sit { seat }` | takes the seat (an NPC's chair is given up when asked for or when none is free); during a hand it is taken at the next hand's start; seated, it takes back a stand asked for in this hand |
+| `sit { seat, plan }` | takes the seat with no chips (`look`), or draws them at once (`post`, `wait`, an older page) (an NPC's chair is given up when asked for or when none is free); one still playing its hand is claimed for that player alone (`claimed` on the seat) and theirs as the NPC folds or its result has been seen; seated, it takes back a stand asked for in this hand |
 | `stand` | stands at once between hands; during one, its remaining turns are checked or folded at once and it stands at the next hand's start |
-| `refill` | back to the buy-in between hands, free |
+| `plan { plan, chips }` | watching from the chair, draws that many chips and joins, posting the big blind or waiting for it |
+| `refill` | up to the starting stack between hands, from the player's total; standing (the cashier), their total up to 1,000 (10,000 once they have had that many) if they have no chips at a table |
 | `act { a, n, h, v }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`, chosen at the table's version `v` (the snapshot's `version`); refused unless it is that seat's turn in that hand at that version, so a repeated tap or a late message never plays a later turn. Either way the page gets the state back with `you.ack` set to `v`; `createHosted` holds the buttons (`busy`) until the version moves or that ack comes |
 
 **Presentation** (`worker/src/games/poker-play.js`, #955). `play` is the hand's public timeline: the rules' own
@@ -272,14 +274,28 @@ plays on, NPC hands included. The tick is the host's own, asked for as each cloc
   the wakes stop with the hand: a handful of wakes, never an idle timer. A page coming back finds the clocks where they
   would have been, not moved on by its absence, and the next deal `HAND_GAP_MS` after it returns.
 
-**Chips.** Free, kept per account in each table's own storage (`accounts`: `account:<id>` holds `{ stack, at }`), so an
-account has a separate stack at every table it has sat at. The rules are made with racks (`poker-rules.js`): a
-person's chips are never cut to fit the table's `TABLE_MAX`, so what does not fit on the felt waits on their own rack
-beside it, kept with the stack (the record holds felt and rack together), and a table where one person has won every
-chip racks some of theirs to let the NPCs refill and deal. Written when a player sits, stands or refills and at every
-hand's end; one untouched for 30 days goes back to the buy-in. A reload keeps the seat (the newer socket replaces the older); a player whose page
-has been gone 30 s stands at the next hand's start, their stack kept. DELETE /api/me drops the account's seat and record
-at every table.
+**Chips.** Free, one total a player, in D1 (`poker_chips`, migration `0016_poker_chips.sql`; `poker-bank.js`). A seat
+starts empty. The player asks for an amount (`plan { plan, chips }`), between the table's least (20 big blinds, at most
+half the starting stack) and its starting stack, and the table draws it; standing pays back what the seat holds. A page
+never names a total, and an amount it asks for is only ever a wish. Free chips bring a total up to 1,000 and no further,
+or to 10,000 for a player who has ever held 10,000 in all (`unlocked`, migration `0018_poker_top_up.sql`; `you.full` tells the page; each change brings the hand ends the database has not heard of, `ends`),
+counting what the player has at this table, and none are given to a player holding chips at another. Each change is a
+compare-and-swap on the player's row, so two tables asking at once cannot spend the same chips, and each can be repeated
+safely: a sitting (`sid`) numbers its draws (`op`), and is paid back once. The table keeps `account:<id>` (`{ sid, op,
+stack, owed }`) while the seat or an earlier sitting (`owed`) owes chips, a restart pays every sitting in before anyone
+draws anew, and the alarm pays in what is left behind. The changes are the game's `jobs`,
+which the host runs in order (`game-host.js` `work`), trying again every 5 s while the database does not answer; a table
+nobody follows stands its players after two minutes, so their chips are free for another. Records from before players had a
+total are not carried over. The row also counts every free chip a player is given (`free`, migration
+`0017_poker_free_chips.sql`), and the chips button in the banner opens the ten highest totals less that
+count (`/api/poker-chips`, `poker-chips.js`). Each table says what
+its seats hold (`hold`) once a hand's result has been seen, so the board follows play without showing it early. A page shows
+a result just seen at its own seat at once (its chips less the free ones, `you.given`), marked as saving until the board has it, 30 s at most. A reload keeps the seat (the newer socket replaces the older); a player whose page
+has been gone 30 s stands at the next hand's start, their stack kept, and an NPC with the table's starting stack takes the chair,
+counting among a host's NPCs (one who asks to stand leaves it empty; the last person gone leaves the table to its
+own NPCs). DELETE /api/me drops the account's seat and record at every table, an NPC
+taking that chair too. A seated page that signs out plays on at a practice table built from the live one, every other
+player an NPC holding their chips (scene-poker.js `toPractice`).
 
 **Recovery and settlement.** While a person is seated the table keeps a game record (`save`): the rules' whole state
 (`dump`: deck, position in it, board, bets, who has acted, the history), the people (seat, stack, time bank, standing,
@@ -304,11 +320,34 @@ and practice is shut while they are signed in. Signed out, or with no Worker off
 tables and the external service as before. A remote player's own Ooga sits at their chair on every other page: at the
 table a page follows by the name the server gave their seat, at the others (seen only through the lobby's labels) by
 their seat alone (`poker-presence.js`). It holds one socket at a time, to the table the visitor watches or sits at (scene-poker.js's `watch`
-moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows.
+moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows. A table nobody sits at
+deals nothing on the server: each page plays its computer opponents itself, at its own practice table (`local`, stepped
+by scene-poker.js's practice loop on the practice clock), until the followed state or a summary says someone sits there,
+when the server's table takes its place and the page's hand under way is called off (`abort`).
+
+**A table's rules.** The first person to sit at a hosted table nobody sits at hosts it: their page opens Set up your
+table (blinds from the rules' `BLINDS`, 5/10 to 50/100; a starting stack from `STACKS`, 1,000 to 10,000, which a
+person with no chips kept there sits down with, everyone refills to and the host's opponents bring, the table's felt
+limit `FELT_MAX`, 1,000,000, which poker-chips.js sizes its pool from; time to act
+from `ACT_CHOICES`, 10 to 45 s; 0 to `NPC_MAX` computer opponents) and sends `setup { blinds, act, bots, stack }`, which
+only the host may. Sitting down at a table only its computer opponents play seats the person there and then (a hand the
+server still had under way, from before tables of NPCs alone stopped dealing there, ends at once, `abort`, every stack
+refunded); nothing is dealt until the host sends their rules (`setup.awaiting`, with `setup.hostSeat` their chair), however
+long that takes. Others may sit meanwhile, in first person, with the host's name over the middle of the table ("… is
+starting a game"); a host gone `AWAY_MS` while choosing stands, their chair left empty, and the choice passes to the
+person seated longest, or with nobody left the table is its NPCs' again. Whoever becomes host of a table nobody sat at chooses first however they came to the chair, including a seat asked for during a hand and given once everyone else has stood. Every seat starts that first hand on exactly the starting stack (`rebuy`: a person's chips past it go onto their
+rack, still theirs). The page draws the server's turn clock (`clock`, converted by poker-live.js into the panel's form in
+seconds on the server's clock, `now`) on the acting seat, over the visitor's cards and, on their own turn, across the
+top of the betting buttons in first person. The blinds and opponents change
+between hands, the clock from the next turn; the host can change them again from Table rules. With no opponents and
+nobody else seated the dealer waits. A host who stands hands the table to the person seated longest, and the last to
+stand returns it to its defaults and the practice tables' opponents. Every state carries `setup` and the host's `you.host`.
+A person's chip stacking style (`style`, or `sit`'s `style`) is laid over their seat in every state and the lobby's
+summary, never put in the rules, so it bumps no version and voids no move in flight. The server deals by itself, so the
+page shows no Deal button at these tables.
 
 **Not yet.** #962's verifiable dealing (the per-position commitments, player seeds, card openings and hand record);
-the page playing `play` back (its dealer, #955); the practice game standing in for an NPC-only table nobody is near, with the switch to the live hand as
-the visitor walks up; following the table the Ooga is near (with hysteresis) rather than the one selected; the HUD's
+the page playing `play` back (its dealer, #955); following the table the Ooga is near (with hysteresis) rather than the one selected; the HUD's
 wording for a hosted table (it still speaks of checked shuffles); retiring the encrypted-deck code and the `/poker/*`
 gateway once hosted tables are live.
 
@@ -332,3 +371,42 @@ table's own alarm deletes any record 30 days past its stamp, so one a deletion n
 person is seated the table also keeps its game record: its seats and hand (cards included) and, for each signed-in
 person there, their numeric account id and display name. It is deleted once nobody is seated, or by the alarm 10 minutes
 after its last save. Watchers and the public lobby get seat labels, never a name or an account id.
+
+## Waterfront blackjack
+
+The seven `blackjack-1` through `blackjack-7` venues each run a server-owned game in
+`worker/src/games/blackjack.js`. The host checks bets and moves against the shared blackjack rules.
+Players buy in and cash out through poker’s D1 play-chip balance. Signed-out players can practice locally.
+
+A seated player can invite an online Ooga from Options when either neighbouring chair is open. The room sends the invitation
+to that player only. They can inspect the chair and current table minimum before sitting. The table checks the chair and
+the inviter’s sitting ID again when they accept, so a later occupant cannot inherit the invitation.
+
+The first person to sit hosts the table, as at a poker table. They choose the minimum and maximum bet, starting stack,
+time to act, time between hands and computer players (`setup`, from the choices in `blackjack-rules.js`), and nothing is
+bet and no chips drawn until they have. A host who keeps someone waiting a minute, or leaves, hands the table to whoever
+has sat longest; with nobody left it goes back to its defaults. Rules changed later start with the next hand. A round is
+dealt once everyone who can bet has, or when the time between hands is up. Someone who stands up mid-round and sits back
+down keeps their seat.
+
+Cards come from a shoe of six decks that carries over from hand to hand, its first card burned. Once the cut card (1.25 to
+1.75 decks from the back) is out, the hand is finished and a new shoe shuffled; betting stays open meanwhile, but nothing is
+dealt until the dealer's shuffle has played. Pages hear only the shoe's number, how many cards it holds and whether its cut
+card is out. A shoe played to its last card finishes the hand from the cards already played.
+
+Players can split pairs up to four hands and surrender their first two cards for half their bet. The dealer peeks under an ace or a ten before play, without offering insurance or even money. Two side bets, Perfect Pairs and 21+3, are each the table's minimum, settled with the round; a bet message's
+`sides` gives them (`[0, 0]` when left out, so older pages still bet).
+
+Voice works as at the poker tables: the room numbers the blackjack tables after them (8 to 14), so a seated player hears
+their table and whoever stands near it, and someone beside or watching a table hears its players.
+
+A player socket at `/game/blackjack/<venue>` receives the public cards, its own seat and balance,
+and the other players’ display names and logins. A separate random token identifies each sitting.
+An adjacent-seat request carries the neighbour’s token so the host can recheck the choice before buying in.
+A restored sitting keeps its token. A new sitting gets a new token.
+
+A rail preview connects with `?rail=1`. It uses a watcher slot even for a signed-in visitor and
+receives anonymous seat labels. The public lobby at `/api/games/blackjack` uses those labels too.
+The named directory at `/api/games/blackjack?seating=1` authenticates and rate-limits each account
+before reading a separate 15-second edge entry. Named responses sent to the browser are private
+and carry `no-store`. The host rechecks the seat against the current game even on a fresh directory read.

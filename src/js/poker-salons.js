@@ -8,6 +8,12 @@
     { name: "Cold Storage", x: 1, z: -43, y: 0, w: 13, d: 11, h: 5 },
     { name: "21 Club", x: 10, z: -28, y: 17, w: 18, d: 15, h: 6 }
   ];
+  // Where the secret way's tube comes up in Cold Storage, local to ROOMS[1]: near the front wall, clear of the plinth.
+  const TUBE = Object.freeze({ x: -4.3, z: 3.2 });
+  // Cold Storage's two alcoves, local to ROOMS[1]: each mouth on the side arch's collider line, set into the wall
+  // behind it, and facing the room (a node's yaw turns +z to (sin yaw, cos yaw)). They stand 1 m toward the front,
+  // where a walker reaches the mouth clear of the chairs at z -0.4 and of the tube.
+  const ALCOVES = Object.freeze({ satoshi: Object.freeze({ x: -5.5, z: 1, yaw: Math.PI / 2 }), coin: Object.freeze({ x: 5.5, z: 1, yaw: -Math.PI / 2 }) });
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
   const east = club.x+club.w/2, front = club.z+club.d/2;
   const stairX = club.x-5.5, stairHalf = 1.24, tread = .37, steps = 9;
@@ -65,7 +71,8 @@
         }
         parts.push(M.moved(M.turnedY(M.merge(...tuft),yaw),x,0,z));
       }
-      parts.push(M.moved(M.turnedY(seat,yaw),x,0,z));
+      if (open) seats.push({ geometry: seat, x, z, yaw, top: .545, label: "Firepit chair" });
+      else parts.push(M.moved(M.turnedY(seat,yaw),x,0,z));
       solid(x, z, 1.05, 1.05);
     };
     const cylinder = (x, z, profile, c, glow = 0) => parts.push(M.moved(M.lathe({ profile, color: c, segments: lite ? 8 : 16, emissive: glow }), x, 0, z));
@@ -80,7 +87,14 @@
       }
       solid(x, z, scale * 2, scale * 2);
     };
-    slab(0, -0.14, 0, r.w, 0.28, r.d, ice ? "#315267" : open ? "#2b2520" : "#354c32");
+    // Canvas 2D sorts whole faces, so in Cold Storage the floor stops at the alcoves' mouths and a strip carries it on
+    // beneath each: one slab across the room would sort nearer than, and paint over, the foot of everything in them.
+    // Each strip is cut short either side of its alcove too, or seen from close by its long run sorts over the alcove.
+    if (ice && lite) {
+      slab(0, -0.14, 0, r.w - 2, 0.28, r.d, "#315267");
+      for (const al of [ALCOVES.satoshi, ALCOVES.coin])
+        for (const [z0, z1] of [[-b, al.z - 1.2], [al.z - 1.2, al.z + 1.2], [al.z + 1.2, b]]) slab(Math.sign(al.x) * (a - 0.5), -0.14, (z0 + z1) / 2, 1, 0.28, z1 - z0, "#315267");
+    } else slab(0, -0.14, 0, r.w, 0.28, r.d, ice ? "#315267" : open ? "#2b2520" : "#354c32");
     if (open) for (let k = -1; k <= 1; k += 2) {
       slab(k * (a - 0.32), 0.008, 0, 0.045, 0.012, r.d - 0.6, trim);
       slab(0, 0.008, k * (b - 0.32), r.w - 0.6, 0.012, 0.045, trim);
@@ -173,14 +187,33 @@
     } else {
       parts.push(BL.pokerTerrace.roofBar(lite),BL.pokerClub.roof(lite));
       for (const x of [-7.63,.40]) for (const z of [-6.40,-2.65]) solid(x,z,.52,.52); solid(-3.6, -4.8, 6.6, 1.14);
-      for (const x of [-6, -4, -2]) solid(x, -3.62, 0.68, 0.68);
+      const stool = BL.pokerTerrace.roofStool();
+      for (const x of [-6, -4, -2]) {
+        seats.push({ geometry: stool, x, z: -3.62, yaw: Math.PI, top: .87, label: "Bar stool" });
+        solid(x, -3.62, 0.68, 0.68);
+      }
       for (const s of [-1, 1]) { fire(s * 4.3, 1, 0.86); chair(s * 6.3, 1.1, -s * 1.4, "#553e30"); chair(s * 4.3, 3.1, Math.PI, "#553e30"); }
       solid(0,-3,1.25,1.25); solid(0,6.96,5.48,.6);
     }
     const built = { seats, geometry: BL.pokerMarble.staticMesh(M.merge(...parts)), solids };
     if (ice) {
-      built.cavern = BL.pokerMarble.staticMesh(BL.pokerIce.cavern(r, lite));
+      built.cavern = BL.pokerMarble.staticMesh(BL.pokerIce.cavern(r, lite, [ALCOVES.satoshi, ALCOVES.coin]));
+      // The two alcoves' shells, plinth and pedestal in one static mesh in the room's frame; the figure and the coin's
+      // pieces stay apart for the scene.
+      const placed = (g, a) => M.moved(M.turnedY(g, a.yaw), a.x, 0, a.z), coin = BL.pokerIce.coinAlcove(lite), satoshi = BL.pokerIce.satoshiAlcove(lite);
+      const shells = M.merge(placed(satoshi.shell, ALCOVES.satoshi), placed(coin.shell, ALCOVES.coin));
+      shells.castShadow = false;
+      built.alcoves = BL.pokerMarble.staticMesh(shells);
+      // Canvas 2D only: the word and the rime, sorted nearer than the faces behind them (`pokerIce.FRONT_BIAS`).
+      if (satoshi.front) {
+        const front = M.merge(placed(satoshi.front, ALCOVES.satoshi), placed(coin.front, ALCOVES.coin));
+        front.castShadow = false;
+        built.alcoveFront = BL.pokerMarble.staticMesh(front);
+      }
+      built.figure = BL.pokerIce.satoshiFigure(lite);
+      built.coin = coin;
       built.glyph = BL.pokerIce.glyph(lite);
+      built.tube = BL.pokerIce.tube(lite);
     }
     if (id === 2) {
       // Every other marble row repeats exactly. Bake each of the two patterns once.
@@ -238,9 +271,9 @@
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
   const build = (lite, vaultDoor, den, onLoungeReady, prepare) => {
-    let glyph, hearth, heirlooms, entry, wind, landscapes, exterior, canvasInterior;
+    let glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, canvasInterior;
     const glasswork={};
-    const chairs=[],windowLight=S.createNode({visible:false});
+    const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
     windowLight.lights=new Float32Array(2*BL.pokerCathedral.bayCount*8);
     const root = S.createNode(), solids = [], targets = [], rooms = [];
     // The bookcase hides a whole second scene. Build it once on approach, or immediately for a room spawn.
@@ -305,12 +338,25 @@
       }
       const g = interior(i, lite), room = add(root, g.geometry, r.x, r.y, r.z);
       rooms.push(room); solids.push(g.solids);
+      if (i === 2) for (const seat of g.seats) {
+        const n = add(room, seat.geometry, seat.x, 0, seat.z);
+        n.rotation.y = seat.yaw;
+        roofSeats.push({ node: n, label: seat.label, x: r.x + seat.x, z: r.z + seat.z, yaw: seat.yaw, top: seat.top, floor: r.y });
+      }
       if (g.paving) for (let row = 0; row < 8; row++)
         add(room, g.paving[row % 2], 0, -.013, (row - 3.5) * 1.875);
 
       if (g.cavern) {
         add(room, g.cavern);
+        add(room, g.tube, TUBE.x, 0, TUBE.z);
         glyph = add(room, g.glyph, 0, 2.22, 0);
+        add(room, g.alcoves);
+        if (g.alcoveFront) add(room, g.alcoveFront).depthBias = -BL.pokerIce.FRONT_BIAS;
+        const s = ALCOVES.satoshi, c = ALCOVES.coin, anchor = add(room, null, c.x, 0, c.z), C = BL.pokerIce.COIN;
+        figure = add(room, g.figure, s.x, 0, s.z); figure.rotation.y = s.yaw; anchor.rotation.y = c.yaw;
+        frozen = { coin: add(anchor, g.coin.coin, 0, C.y, C.z), coinIce: add(anchor, g.coin.coinIce, 0, C.y, C.z),
+          padlock: add(anchor, g.coin.padlock, 0, C.y - 0.17, C.z + C.block[2] / 2 + 0.032), bolts: add(anchor, g.coin.bolts) };
+        frozen.bolts.visible = false;
       }
     });
     const {x,z,half}=shaft, height=club.y, steel="#253743", light="#77efe4", silver="#adc7cd";
@@ -450,8 +496,8 @@
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
     const exteriorView=()=>exterior ??= BL.pokerLoungeExterior.build(ROOMS[0],glasswork,entry,lite);
-    return { root, solids, targets, chairs, car, liftPose, approach, dispose, exteriorView, get hearth(){return hearth;}, get wind(){return wind;},
-      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, portalView, glyph, shelf, roofScope, roofWins, sighting, refreshGate, show };
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, dispose, exteriorView, get hearth(){return hearth;}, get wind(){return wind;},
+      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, portalView, glyph, figure, frozen, shelf, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
   const clear = (set, r, ax, az, bx, bz, radius, bounds = true) => {
@@ -489,5 +535,5 @@
     return Math.min(az,bz)>=front || clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
       bz>front?ax+slope*(front-az):bx,Math.min(front,bz),radius);
   };
-  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, build, clear, loungeWalk, roofHeight, onDeck, onBridge, onStair, stairX, stairHalf });
+  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge, onStair, stairX, stairHalf });
 })();
