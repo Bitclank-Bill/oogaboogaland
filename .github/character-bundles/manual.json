@@ -5,15 +5,6 @@
   "round": "ce479fcfab568b7d97e3fb500001d7de5b88cdeb",
   "entries": [
     {
-      "pr": 1083,
-      "head": "63158736dd52949e198774766d3f5f1cb4dc8653",
-      "author": "hashbooga",
-      "path": "src/characters/hashbooga.js",
-      "base": null,
-      "hash": "6053914d147cd4e772b9c791549d303b491adeb2946db4cb658c40b8237ea256",
-      "lane": "manual"
-    },
-    {
       "pr": 1078,
       "head": "25d22ed2352d897f681de92640fb1f6771db8203",
       "author": "Bitclank-Bill",
