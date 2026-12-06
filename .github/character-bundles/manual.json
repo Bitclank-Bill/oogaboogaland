@@ -3,5 +3,15 @@
   "lane": "manual",
   "openedOn": "2026-12-06",
   "round": "d8255a0b29b54b4aaa41adba08a64e95a8f284de",
-  "entries": []
+  "entries": [
+    {
+      "pr": 1100,
+      "head": "29d328f594ddcb85106e8e5939a2bdbfc7a77103",
+      "author": "Global-DSB",
+      "path": "src/characters/Global-DSB.js",
+      "base": "5c9e5de0f9381e199bc526c20a2dc411c6198004",
+      "hash": "9876e563cfcdf52f2b7548682c564d98014fd1be4feec6e73c95487dcbdadd7d",
+      "lane": "manual"
+    }
+  ]
 }
