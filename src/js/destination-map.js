@@ -235,6 +235,24 @@
         out.x = waypointPoint.x; out.y = waypointPoint.y; out.z = waypointPoint.z;
         return provider ? provider.label(waypointName) : "";
       },
+      // The full-screen minimap's actions on a landmark: its name, whether it is a destination, Guide me and the
+      // scene's own look or travel, each refused with the scene's reason as Map refuses it.
+      label: name => provider?.names().includes(name) ? provider.label(name) : "",
+      travels: () => !!provider?.travels(),
+      guide(name) {
+        const scene = current();
+        if (!provider || !ready() || !scene?.navigationWaypoint || !provider.names().includes(name)) return false;
+        if (!scene.navigationWaypoint(name, waypointPoint)) return false;
+        waypointName = name; waypointOwner = scene; waypointAt = 0;
+        scene.navigationReturn?.(); hideReceipt();
+        return true;
+      },
+      travel(name) {
+        if (!canOpen() || !provider.names().includes(name)) return "That place is unavailable right now.";
+        const refusal = current().navigationStatus?.(name);
+        return refusal || provider.travel(name);
+      },
+      stopGuiding: () => stopGuidance(),
       connect(next) { close(); hideReceipt(); stopGuidance(); provider = next; },
       disconnect(previous) { if (provider === previous) { close(); hideReceipt(); stopGuidance(); returnButton.hidden = true; provider = null; } },
       update() {

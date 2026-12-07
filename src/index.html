@@ -2302,10 +2302,29 @@
     <aside id="destination-map-receipt" class="destination-map-receipt" role="status" aria-live="polite" aria-atomic="true" hidden></aside>
     <button type="button" id="destination-return" hidden>Return to my Ooga</button>
     <div class="minimap" id="minimap" hidden>
-      <canvas class="minimap-canvas" id="minimap-canvas" role="img" aria-label="Minimap. Click to open the map"></canvas>
-      <div class="minimap-zoom"><button type="button" id="minimap-zoom-in" aria-label="Zoom the minimap in">+</button><button type="button" id="minimap-zoom-out" aria-label="Zoom the minimap out">&minus;</button></div>
+      <canvas class="minimap-canvas" id="minimap-canvas" role="img" aria-label="Minimap. Click to open the full map"></canvas>
+      <div class="minimap-zoom"><button type="button" id="minimap-expand" aria-label="Open the full map" title="Full map">&#x2922;</button><button type="button" id="minimap-zoom-in" aria-label="Zoom the minimap in">+</button><button type="button" id="minimap-zoom-out" aria-label="Zoom the minimap out">&minus;</button></div>
       <p class="minimap-caption" aria-hidden="true"><span id="minimap-title"></span><span id="minimap-scale"></span></p>
     </div>
+    <dialog class="minimap-full" id="minimap-full" aria-labelledby="minimap-full-title">
+      <canvas class="minimap-full-canvas" id="minimap-full-canvas" role="img" aria-label="Full map. Drag to pan, scroll or pinch to zoom, tap a player or place"></canvas>
+      <div class="minimap-full-bar">
+        <h2 id="minimap-full-title">Map</h2>
+        <div class="minimap-full-tools">
+          <button type="button" id="minimap-full-center" title="Follow me again (C)">Recenter</button>
+          <button type="button" id="minimap-full-orient" aria-pressed="true" title="North up or heading up (N)">North up</button>
+          <button type="button" id="minimap-full-out" aria-label="Zoom out">&minus;</button>
+          <button type="button" id="minimap-full-in" aria-label="Zoom in">+</button>
+          <button type="button" class="modal-close" id="minimap-full-close" aria-label="Close the full map">&times;</button>
+        </div>
+      </div>
+      <p class="minimap-full-help">Drag to pan · scroll or pinch to zoom · tap a player, a place or the ground</p>
+      <div class="minimap-full-scale" id="minimap-full-scale" aria-hidden="true"></div>
+      <section class="minimap-card" id="minimap-card" aria-live="polite" hidden>
+        <div class="slab"><h3 id="minimap-card-title"></h3><p id="minimap-card-text"></p></div>
+        <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button></div>
+      </section>
+    </dialog>
     <aside id="destination-waypoint" aria-label="Walking directions" hidden><span id="destination-waypoint-arrow" aria-hidden="true">↑</span><span id="destination-waypoint-text"></span><button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions">×</button></aside>
     <dialog class="modal pad-settings" id="pad-settings" aria-labelledby="pad-settings-title">
       <div class="panel-head">
