@@ -3,7 +3,7 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
-  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-150, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
+  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=BL.pokerCrossing.WATER_EDGE_Z, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
   const vault=BL.pokerSalons.ROOMS[1];
   // Cold Storage interrupts the inner shore. The first five edges face open space:
   // terrace-side spillway, east end, rear cliff, waterfront cliff and the return at the far end of the hall.
@@ -15,9 +15,6 @@
   const iceShore=innerShore(vault);
   const outline=[[G.SIDE_X,rear],[outerEast,rear],[outerEast,outerRear],[outerWest,outerRear],
     [outerWest,G.END_Z],[west,G.END_Z],[west,rear],...iceShore];
-  // The chapel's island stands out in the open water, a dry hole in the pool grown by the rooms' 0.65.
-  const I=BL.pokerCrossing.ISLAND;
-  const island=[[I.x0-.65,I.z1+.65],[I.x0-.65,I.z0-.65],[I.x1+.65,I.z0-.65],[I.x1+.65,I.z1+.65]];
   const spillX=54, spillWidth=12;
   const cache = M.scopedMap();
   const face = (g, pts, color, glow) => M.face(g, pts.map(p => M.pushVert(g,...p)), color.map(Math.round), {emissive:glow});
@@ -35,8 +32,8 @@
     const reef=M.geometry(), surface=M.geometry(), roomWater=M.geometry(), falls=M.geometry();
     const random=BL.math.mulberry32(60138);
     // Slice the concave footprint between successive shoreline corners. Each strip is wholly wet
-    // or dry, so the return has no diagonal crossing the hall, the island or the ice cave.
-    const rings=[outline,island], levels=[...new Set(rings.flat().map(p=>p[1]))].sort((a,b)=>a-b), patches=[];
+    // or dry, so the return has no diagonal crossing the hall or the ice cave.
+    const rings=[outline], levels=[...new Set(rings.flat().map(p=>p[1]))].sort((a,b)=>a-b), patches=[];
     for(let k=1;k<levels.length;k++){
       const back=levels[k-1],front=levels[k],mid=(back+front)/2,cuts=[];
       for(const ring of rings)for(let i=0;i<ring.length;i++){

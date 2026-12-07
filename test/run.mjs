@@ -45800,8 +45800,41 @@ const pokerGlazingChecks = (BL) => {
 // poker crossing layout · rule: the bridge and island hold a walker on the deck and apron and never on the water, and the fog bank closes and opens across the bridge the same either way
 const pokerCrossingChecks = (BL) => {
   const C = BL.pokerCrossing, r = 0.4;
-  record("crossing: 45 m of bridge from the rail to the island",
-    C.HEAD_Z === -BL.pokerGlazing.RAIL.z && C.LAND_Z === C.HEAD_Z - 45 && C.progress(C.HEAD_Z) === 0 && C.progress(C.LAND_Z) === 1 && C.progress(C.HEAD_Z - 22.5) === 0.5);
+  record("crossing: the bridge runs from the rail over the water, past its far edge, and 60 m on over space to the island",
+    C.HEAD_Z === -BL.pokerGlazing.RAIL.z && C.WATER_EDGE_Z === -BL.pokerGlazing.END_Z - 150 &&
+    C.FOG_Z <= C.WATER_EDGE_Z && C.WATER_EDGE_Z - C.FOG_Z < C.SPAN && Math.abs((C.HEAD_Z - C.FOG_Z) / C.SPAN - Math.round((C.HEAD_Z - C.FOG_Z) / C.SPAN)) < 1e-9 &&
+    Math.abs(C.LAND_Z - (C.FOG_Z - 60)) < 1e-9 && C.progress(C.HEAD_Z) === 0 && C.progress(C.LAND_Z) === 1 && Math.abs(C.progress((C.HEAD_Z + C.LAND_Z) / 2) - 0.5) < 1e-9,
+    JSON.stringify({ head: C.HEAD_Z, edge: C.WATER_EDGE_Z, fog: C.FOG_Z, land: C.LAND_Z }));
+  {
+    // Rule: the island is about three times the old 44.5 by 46.0 m rectangle in ground a walker has inside its parapet,
+    // and the chapel stands well inside that parapet: 18 m clear in every direction from each wall corner.
+    const I = C.ISLE, P = C.PARAPET;
+    let cells = 0;
+    for (let x = I.cx - I.a; x <= I.cx + I.a; x += .25) for (let z = I.cz - I.b; z <= I.cz + I.b; z += .25) if (C.rim(x, z, P.t)) cells++;
+    const area = cells * .0625, ratio = area / (44.5 * 46.0);
+    const corners = [-1, 1].flatMap(sx => [-1, 1].map(sz => [C.X + sx * C.CHAPEL.w / 2, C.CHAPEL_Z + sz * C.CHAPEL.d / 2]));
+    const clearOf = corners.every(([x, z]) => Array.from({ length: 64 }, (_, k) => k * Math.PI / 32).every(a => C.rim(x + 18 * Math.sin(a), z + 18 * Math.cos(a), P.t)));
+    record("crossing: the floating island has about three times the old ground, and 18 m round every chapel corner inside its parapet",
+      ratio >= 2.7 && ratio <= 3.3 && clearOf && C.APRON >= 18 && C.CHAPEL_Z === I.cz && Math.abs(C.ISLAND.z1 - C.LAND_Z) < 1e-9 && Math.abs(C.FORECOURT - (C.LAND_Z - C.FRONT_Z)) < 1e-9,
+      JSON.stringify({ area: +area.toFixed(1), ratio: +ratio.toFixed(3), clearOf, apron: +C.APRON.toFixed(2) }));
+    // Rule: nobody falls off the island: at 16 bearings (none of them the gap's) a step from just inside the parapet's
+    // reach out through it is refused, while the deck steps onto the island through the gap, both ways, and a step off
+    // the gap's sides, on the island's rim or over space, is refused.
+    const out = [];
+    for (let k = 0; k < 16; k++) {
+      const a = (k + .5) * Math.PI / 8, dx = Math.sin(a), dz = Math.cos(a);
+      let d = 0;
+      while (C.rim(I.cx + d * dx, I.cz + d * dz, P.t + r)) d += .01;
+      const ix = I.cx + (d - .05) * dx, iz = I.cz + (d - .05) * dz, ox = I.cx + (d + 1.5) * dx, oz = I.cz + (d + 1.5) * dz;
+      out.push(C.clear(ix, iz, ix + .04 * dx, iz + .04 * dz, r) && !C.clear(ix, iz, ox, oz, r) && !C.clear(ix, iz, I.cx + (d + .1) * dx, I.cz + (d + .1) * dz, r));
+    }
+    const steps = (ax, az, bx, bz) => { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / .05); for (let i = 0; i < n; i++) if (!C.clear(ax + (bx - ax) * i / n, az + (bz - az) * i / n, ax + (bx - ax) * (i + 1) / n, az + (bz - az) * (i + 1) / n, r)) return false; return true; };
+    const gap = steps(C.X, C.LAND_Z + 3, C.X, C.LAND_Z - 3) && steps(C.X, C.LAND_Z - 3, C.X, C.LAND_Z + 3) && C.clear(C.X, C.LAND_Z + 1, C.X, C.LAND_Z - 3, r);
+    const sides = [-1, 1].every(s => !C.clear(C.X, C.LAND_Z - .6, C.X + s * 3, C.LAND_Z - .6, r) && !C.clear(C.X, C.LAND_Z + .5, C.X + s * 3, C.LAND_Z + .5, r) &&
+      !C.clear(C.X + s * (C.GAP_HALF - r - .01), C.LAND_Z - .5, C.X + s * (C.GAP_HALF - r + .05), C.LAND_Z - .5, r));
+    record("crossing: the parapet holds a walker on the island all round, and the deck lands through its gap alone",
+      out.every(Boolean) && gap && sides, JSON.stringify({ out: out.map(Number).join(""), gap, sides }));
+  }
   record("crossing: zones", C.zoneAt(C.X, -60) === C.ZONE.BRIDGE && C.zoneAt(C.X, C.LAND_Z - 2) === C.ZONE.ISLAND &&
     C.zoneAt(C.X, C.CHAPEL_Z) === C.ZONE.CHAPEL && C.zoneAt(C.X + 6, -60) === C.ZONE.HALL && C.zoneAt(0, 0) === C.ZONE.HALL);
   record("crossing: the deck holds a walker and the rails stop one",
@@ -45811,9 +45844,13 @@ const pokerCrossingChecks = (BL) => {
   record("crossing: the door is the only way through the chapel's walls",
     C.clear(C.X, C.FRONT_Z + 1, C.X, C.FRONT_Z - 1, r) && !C.clear(C.X + 6, C.FRONT_Z + 1, C.X + 6, C.FRONT_Z - 1, r) &&
     !C.clear(C.ISLAND.x0 + 2, bayMid, C.X - 15, bayMid, r));
-  record("crossing: a lap of the apron stays dry",
-    [[C.ISLAND.x0 + 1, C.LAND_Z - 2], [C.ISLAND.x0 + 1, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 1, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 1, C.LAND_Z - 2]]
-      .every((p, i, a) => C.clear(p[0], p[1], a[(i + 1) % 4][0], a[(i + 1) % 4][1], r)) &&
+  // Eight points round the island 1.5 m inside the parapet's inner face, at every 45 degrees from north.
+  const ring8 = Array.from({ length: 8 }, (_, k) => {
+    const c = Math.cos(k * Math.PI / 4), s = Math.sin(k * Math.PI / 4), I = C.ISLE, f = v => Math.sign(v) * Math.pow(Math.abs(v), 2 / I.n);
+    return [I.cx + (I.a - C.PARAPET.t - 1.5) * f(s), I.cz + (I.b - C.PARAPET.t - 1.5) * f(c)];
+  });
+  record("crossing: a lap of the island inside its parapet stays on the ground",
+    ring8.every((p, i, a) => C.clear(p[0], p[1], a[(i + 1) % 8][0], a[(i + 1) % 8][1], r)) &&
     !C.clear(C.ISLAND.x0 + 2, bayMid, C.ISLAND.x0 - 1, bayMid, r));
   record("crossing: the back wall has no door", !C.clear(C.X, C.BACK_Z - 1, C.X, C.BACK_Z + 1, r) && !C.clear(C.X, C.BACK_Z + 1, C.X, C.BACK_Z - 1, r));
   {
@@ -45844,7 +45881,7 @@ const pokerCrossingChecks = (BL) => {
     // The lap on the lane, 0.05 m a step as a walker takes it, from the forecourt round the back and home, both ways, at
     // the usual radius and at `wide`, the widest Ooga's.
     const lap = (rad, dir) => {
-      const y = C.LAND_Z - 2.5, back = C.BACK_Z - C.APRON / 2, pts = [[C.X, y], [C.X + lane, y], [C.X + lane, back], [C.X - lane, back], [C.X - lane, y], [C.X, y]];
+      const y = C.FRONT_Z + C.APRON / 2, back = C.BACK_Z - C.APRON / 2, pts = [[C.X, y], [C.X + lane, y], [C.X + lane, back], [C.X - lane, back], [C.X - lane, y], [C.X, y]];
       if (dir < 0) pts.reverse();
       for (let k = 0; k + 1 < pts.length; k++) {
         const [ax, az] = pts[k], [bx, bz] = pts[k + 1], n = Math.ceil(Math.hypot(bx - ax, bz - az) / .05);
@@ -45882,13 +45919,27 @@ const pokerCrossingChecks = (BL) => {
   const o = {}, hall = { near: 20, far: 120 };
   record("veil: the hall's fog at the bridge head, thickest through the middle, open at the landing",
     C.veil(0, true, hall, o).near === 20 && o.set === 0 && !o.chapel &&
-    C.veil(.5, true, hall, o).near === 2 && o.far === 15 && o.sky === 1 && o.set === 2 && o.chapel && !o.hallShown &&
-    C.veil(.4, true, hall, o).set === 1 && !o.chapel &&
-    C.veil(1, true, hall, o).far === 152 && o.sky === 0 && o.chapel);
+    C.veil(C.SWAP, true, hall, o).near === 2 && o.far === 15 && o.sky === 1 && o.set === 2 && o.chapel && !o.hallShown &&
+    C.veil((C.ENTER + C.SWAP) / 2, true, hall, o).set === 1 && !o.chapel &&
+    C.veil(1, true, hall, o).far === 230 && o.sky === 0 && o.chapel);
+  // Rule: the casino sees clear water: no fog anywhere over the pool short of 10 m before its edge, and the bank's
+  // thickest out over space; the bank itself stands wholly past the water.
+  {
+    let dry = true;
+    for (let z = C.HEAD_Z; z >= C.WATER_EDGE_Z + 15; z -= .5) { C.veil(C.progress(z), true, hall, o); if (o.near !== hall.near || o.far !== hall.far || o.sky !== 0 || o.set !== 0) dry = false; }
+    let banked = false;
+    for (let x = C.BANK.x0 - 5; x <= C.BANK.x1 + 5; x += .5) for (let z = C.HEAD_Z; z >= C.WATER_EDGE_Z; z -= .5) if (C.inBank(x, z)) banked = true;
+    C.veil(C.progress(C.WATER_EDGE_Z + 15), true, hall, o);
+    const edge = o.near === hall.near && o.far === hall.far;
+    C.veil(C.progress(C.FOG_Z - 20), true, hall, o);
+    record("veil: no fog over the water short of its edge, the thickest out over space, and the bank wholly past the water",
+      dry && edge && o.near === C.THICK.near && o.far === C.THICK.far && !banked && C.START < C.ENTER && C.ENTER < C.SWAP && C.SWAP < C.OPEN,
+      JSON.stringify({ dry, edge, thickest: [o.near, o.far], banked, start: C.START, enter: C.ENTER, swap: C.SWAP, open: C.OPEN }));
+  }
   record("veil: an unready chapel keeps the fog shut", C.veil(1, false, hall, o).far === 15 && o.sky === 1);
-  record("veil: an unready chapel is neither drawn nor lit", C.veil(.8, false, hall, o).chapel === false && o.set === 1);
+  record("veil: an unready chapel is neither drawn nor lit", C.veil((C.OPEN + 1) / 2, false, hall, o).chapel === false && o.set === 1);
   // Every field at each t, asked fresh and again after asking at the opposite end of the bridge.
-  record("veil: the same answer walking either way", [0, .1, .3, .5, .65, .8, 1].every(t => {
+  record("veil: the same answer walking either way", [0, .1, .3, .5, C.START, C.ENTER, C.SWAP, C.OPEN, .8, .9, 1].every(t => {
     const a = { ...C.veil(t, true, hall, {}) };
     C.veil(1 - t, true, hall, o); C.veil(t, true, hall, o);
     return Object.keys(a).length === 9 && Object.keys(a).every(k => a[k] === o[k]);
@@ -57456,10 +57507,11 @@ const pokerAquariumChecks = BL => {
     }) : [];
     const wet=(x,z)=>cells.some(c=>x>=c[0] && x<=c[1] && z>=c[2] && z<=c[3]);
     const C=BL.pokerCrossing, I=C.ISLAND;
-    record("Whale Watch: pool meets the marble, extends 1800 m from the waterfront wall and 150 m behind the bar, and clears the island and the vault",
+    record("Whale Watch: pool meets the marble, extends 1800 m from the waterfront wall and 150 m behind the bar to the crossing's water edge, short of the island, and clears the vault",
       wet(westWall-1,rear+1) && [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
-      wet(westWall-1,rear-149.99) && !wet(westWall-1,rear-150.01) && wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
-      wet(C.X,-60) && wet(C.X+4,-60) && wet(C.X,I.z0-10) &&
+      C.WATER_EDGE_Z===rear-150 && wet(westWall-1,C.WATER_EDGE_Z+.01) && !wet(westWall-1,C.WATER_EDGE_Z-.01) && wet(C.X,C.WATER_EDGE_Z+.01) && !wet(C.X,C.WATER_EDGE_Z-.01) &&
+      wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
+      wet(C.X,-60) && wet(C.X+4,-60) && I.z1<C.WATER_EDGE_Z &&
       [[(I.x0+I.x1)/2,(I.z0+I.z1)/2],[I.x0+.01,I.z0+.01],[I.x1-.01,I.z1-.01]].every(([x,z])=>!wet(x,z)) &&
       !wet(vault.x,vault.z));
     let sequence = true, previous = 0, liveFish = 0, fed = 0;
