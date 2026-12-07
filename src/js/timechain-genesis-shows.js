@@ -225,8 +225,10 @@
   // its own row in the sound panel (`channel`, BL.sound's), held while a show plays. A clip that will not load or
   // play gives its line to the browser's own speech where the device has an English voice of its own
   // (speechSynthesis, `localService`: nothing fetched); where it has none the line is shown and not said. `found`
-  // is whether this page has the clips at all: unknown (null) until one has sounded or the first has failed; false
-  // (the single-file page carries none) takes the voice's button away and asks for no more. A line still being
+  // is whether this page has the clips at all: unknown (null) until one has sounded or, on a page opened from disk,
+  // the first has failed; false (the single-file page carries none) takes the voice's button away and asks for no
+  // more. A page that fetches its clips never concludes it has none: a clip that fails there loses its own line
+  // alone, and the next line asks for its own clip. A line still being
   // spoken when the next is due holds the show's clock `lead` seconds short of it until the line ends, so no line
   // is cut off and the voice never falls behind the show; `hold` is the longest a line may hold it (a clip that
   // never arrives, a browser that never says a line has ended). Silent while the game's sound is muted.
@@ -473,12 +475,13 @@
     // button wider or narrower, placed again).
     const named = () => { ui.who.textContent = `VOICE: ${who.toUpperCase()}`; ui.who.hidden = !aloud || VOICE.found === false; place(); };
     const clips = () => recorded && VOICE.found !== false;
-    // A clip failed (its fetch, or the element playing it): before any has sounded on this page, the page has none
-    // (the voice's button goes, the browser's speech reads from here on); after, that line alone is the browser's.
+    // A clip failed (its fetch, or the element playing it): that line is the browser's. On a page opened from disk,
+    // before any clip has sounded, the page has none (the voice's button goes, the browser's speech reads from here
+    // on); a page that fetches its clips has them, and one that failed to come takes nothing from the next line.
     const failed = (url) => {
       if (!url) return;
       bad.add(url);
-      if (VOICE.found === null) { VOICE.found = false; if (ui.who) named(); }
+      if (VOICE.found === null && !VOICE.fetched) { VOICE.found = false; if (ui.who) named(); }
       if (speaking === voice && saying === url) { speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); }
     };
     // The silence's events are not a line's.
@@ -502,7 +505,8 @@
       if (played) played.catch((error) => { if (error && error.name === "AbortError" || speaking !== voice || saying !== url) return; speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); });
     };
     // A clip's object address, if it is in hand; else "" and its fetch begun (once), its line started when it comes.
-    // A fetch that fails, or answers anything but OK, is a failed clip. The blob is typed as the MP3 it is, whatever
+    // A fetch the network failed is asked for once more at once; one that fails again, or answers anything but OK,
+    // is a failed clip. The blob is typed as the MP3 it is, whatever
     // type the server named (Safari refuses a blob whose type it cannot play). The page opened from disk cannot fetch
     // its own files, so there the element is given the clip's address.
     const fetched = (url) => {
@@ -512,7 +516,8 @@
       got.set(url, k);
       if (k.src) return k.src;
       const signal = pull.signal;
-      fetch(url, { signal }).then((r) => { if (!r.ok) throw new Error(`clip ${r.status}`); return r.arrayBuffer(); }).then((bytes) => {
+      const pulled = (again) => fetch(url, { signal }).then((r) => { if (!r.ok) throw new Error(`clip ${r.status}`); return r.arrayBuffer(); }, (error) => { if (again || signal.aborted) throw error; return pulled(true); });
+      pulled(false).then((bytes) => {
         if (signal.aborted) return;
         k.src = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
         start(url, k.src);
