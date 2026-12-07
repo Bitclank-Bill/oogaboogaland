@@ -1134,32 +1134,39 @@
       try { progress.replace(p); purse.replace(d.purse); quests.replace(d.quests); } finally { adopting = false; }
       return true;
     };
-    // Each write carries an id (`w`). One whose answer never came back (`lost`) is sent again under the same id, so
-    // if it was saved after all the server answers it as saved rather than this page merging it in a second time.
+    // Each write carries an id (`w`). One whose answer never came back (`lost`: a throw, a reply that is not JSON, the
+    // limiter or a busy server) is sent again exactly as it was, under the same id, until a 200 or a 409 answers it; if
+    // it was saved after all, the server says so (`again`, the record as it stands, whatever was saved since), and
+    // what this page played after the copy it sent is merged onto that, never the write itself a second time.
     const writeId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
     const push = async (keepalive = false) => {
       if (!loaded || busy || account === null) return;
       busy = true; pending = false;
-      const id = account, w = lost && lost.revision === revision ? lost.w : writeId();
-      lost = { w, revision };
+      const id = account, resend = !!lost && lost.revision === revision;
+      const send = resend ? lost : { w: writeId(), revision, data: clone(data()) };
+      lost = send;
       try {
-        const r = await fetch(SYNC.url, { method: "PUT", credentials: "same-origin", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify({ revision, data: data(), w }) });
+        const r = await fetch(SYNC.url, { method: "PUT", credentials: "same-origin", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: send.revision, data: send.data, w: send.w }) });
         const b = await r.json().catch(() => null);
         if (account !== id) return;
         if (!b) { pending = true; wait = SYNC.every; return; }
-        lost = null;
         if (b.summary !== undefined) saved = b.summary;
-        // Saved before (`again`): what this page played since that write is written next.
-        if (r.ok && b.again) { revision = b.revision; base = clone(b.data); pending = true; wait = SYNC.soon; }
-        else if (r.ok) { revision = b.revision; base = clone(b.data); if (b.cut) adopt(b.data); }
+        if (r.ok) {
+          lost = null; revision = b.revision;
+          // Saved cut back, saved before (`again`), or sent again from an older copy: the saved record with what this
+          // page played since the copy it sent; and what is new is written next.
+          if (b.cut || b.again || resend) adopt(merged(send.data, b.data));
+          base = clone(b.data);
+          if (b.again || resend) { pending = true; wait = SYNC.soon; }
+        }
         // Written elsewhere meanwhile (another tab): what each copy added since the one both grew from is kept, the
         // merge taken here and written back at once (a purchase or a spend on either side stands).
         else if (r.status === 409) {
-          revision = b.revision;
+          lost = null; revision = b.revision;
           if (b.data) { adopt(merged(base, b.data)); base = clone(b.data); }
           pending = true; wait = SYNC.soon;
         }
-        // Refused for now (the limiter, the server busy): nothing was saved, so it is written again later.
+        // Refused for now (the limiter, the server busy): it is sent again later, under the same id.
         else { pending = true; wait = SYNC.retry; }
       } catch { pending = true; wait = SYNC.every; } finally { busy = false; }
     };

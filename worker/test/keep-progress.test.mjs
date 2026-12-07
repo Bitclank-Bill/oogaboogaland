@@ -341,3 +341,29 @@ test("regression: two tabs at a count's most merged past it, the copy failed to 
   assert.equal(m.p.mastery.sword, P.MAX_MASTERY);
   assert.ok(P.load(m.p), "the merge loads");
 });
+
+test("regression: a lost write resent after another tab had saved met a 409 and was merged in twice; the server knows its last writes' ids", async () => {
+  const { call, wait } = setup();
+  const one = await (await call("PUT", { revision: 0, data: record(100, 300), w: "tab-a-0001" })).json();
+  wait(5);
+  // Tab A spends 60 bananas; it is saved, but the answer never reaches A.
+  const spend = record(100, 240);
+  assert.equal((await call("PUT", { revision: one.revision, data: spend, w: "tab-a-0002" })).status, 200);
+  wait(5);
+  // Tab B writes over it (it had merged A's spend in already).
+  const b = await (await call("PUT", { revision: 2, data: record(150, 240), w: "tab-b-0001" })).json();
+  assert.equal(b.revision, 3);
+  // A sends its lost write again, as it sent it.
+  const again = await call("PUT", { revision: one.revision, data: spend, w: "tab-a-0002" });
+  assert.equal(again.status, 200, "known, so not stale");
+  const body = await again.json();
+  assert.equal(body.again, true);
+  assert.equal(body.at, 2, "saved at the revision after the one it was sent on");
+  assert.equal(body.revision, 3, "and the record as it stands now");
+  assert.equal(body.data.purse.bananas, 240, "the spend once");
+  // The page merges only what it played after the copy it sent onto what stands.
+  const order = () => 0, mine = record(110, 240);
+  const merged = P.merge(spend, mine, body.data, order);
+  assert.equal(merged.purse.bananas, 240, "the 60 spent once, not twice");
+  assert.equal(merged.p.xp, 160, "B's 50 and A's own 10 after its write");
+});

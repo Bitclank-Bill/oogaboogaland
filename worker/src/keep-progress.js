@@ -1,7 +1,8 @@
 // A signed-in player's Valhodl progress (D1 `keep_progress`, migration 0020), so it follows the account to any device.
 // `GET /api/keep/progress` answers the record (`{ revision, data }`, revision 0 and no data before the first save);
 // `PUT` takes `{ revision, data, w }` and saves it if `revision` is the one stored, else answers 409 with what is stored;
-// `w`, the page's id for the write, is kept with the record so the same write sent again is answered, not merged twice.
+// `w`, the page's id for the write, is kept with the record (its last `WRITES_KEPT`, each with its revision) so the
+// same write sent again is answered as saved, not merged twice, even after other writes.
 // Every answer with a record also carries its `summary` (the rules' own: level, rank, ship level and ship rank),
 // worked out here from what is stored, so the account's levels and ranks are the server's word, not the page's.
 // `data` is `{ p, purse, quests }`: the progress state the page's rules keep (src/js/keep-progress.js, imported here
@@ -81,11 +82,13 @@ export const creditOf = (raw) => {
   for (const k of CREDIT) out[k] = c && Number.isFinite(c[k]) ? Math.max(0, Math.min(P.POOL[k], c[k])) : P.POOL[k];
   return out;
 };
-/** The id the page gave the write that saved a record, kept beside its credit (`w`), or null. */
-const writeOf = (raw) => {
-  try { const c = typeof raw === "string" ? JSON.parse(raw) : null; return c && typeof c.w === "string" ? c.w : null; } catch { return null; }
+/** The ids the page gave the record's last writes, each with the revision it saved, kept beside its credit (`ws`). */
+const writesOf = (raw) => {
+  let c = null;
+  try { c = typeof raw === "string" ? JSON.parse(raw) : null; } catch { c = null; }
+  return c && Array.isArray(c.ws) ? c.ws.filter((e) => Array.isArray(e) && typeof e[0] === "string" && Number.isInteger(e[1])).slice(-WRITES_KEPT) : [];
 };
-const WRITE_ID = /^[A-Za-z0-9-]{8,40}$/;
+const WRITE_ID = /^[A-Za-z0-9-]{8,40}$/, WRITES_KEPT = 8;
 /** What the quests in `done` and not in `was` pay (keep-progress.js `QUEST_XP`, `SEA_QUESTS`, `QUEST_BANANAS`); nothing
  *  for a first write (`was` null), which `IMPORT` bounds. */
 const questReward = (was, done) => {
@@ -131,7 +134,7 @@ const read = async (db, id) => {
   if (!row) return null;
   let data = null;
   try { data = dataOf(JSON.parse(row.data)); } catch { data = null; }
-  return { data, revision: row.revision, updated: row.updated_at, credit: creditOf(row.credit), write: writeOf(row.credit) };
+  return { data, revision: row.revision, updated: row.updated_at, credit: creditOf(row.credit), writes: writesOf(row.credit) };
 };
 
 export const createKeepProgressHandler = (session = getSessionFromRequest, now = () => Date.now()) => async (request, env) => {
@@ -154,15 +157,17 @@ export const createKeepProgressHandler = (session = getSessionFromRequest, now =
   const write = body.w === undefined ? null : typeof body.w === "string" && WRITE_ID.test(body.w) ? body.w : false;
   if (!data || write === false || !int(body.revision, 0, Number.MAX_SAFE_INTEGER - 1)) return json({ error: "invalid" }, 400);
   const have = stored ? stored.revision : 0;
-  // The same write again (its answer was lost on the way back, and the page tries it once more): it is already saved,
-  // so the record as saved is answered as its own, never merged in a second time.
-  if (write && stored && stored.data && stored.write === write && have === body.revision + 1) return json({ revision: have, data: stored.data, cut: false, again: true, summary: P.summary(stored.data.p) });
+  // The same write again (its answer was lost on the way back, and the page sends it once more, as it sent it): it is
+  // already saved, at `at`, so the record as it stands is answered (`again`), whatever was saved since, and the page
+  // merges onto it only what it played after that write, never the write itself a second time.
+  const before = write && stored && stored.data ? stored.writes.find((e) => e[0] === write) : null;
+  if (before && before[1] === body.revision + 1) return json({ revision: have, data: stored.data, cut: false, again: true, at: before[1], summary: P.summary(stored.data.p) });
   if (body.revision !== have) return json({ error: "stale", revision: have, data: stored ? stored.data : null }, 409);
   const at = now(), { cut, left } = bound(stored && stored.data, data, stored ? (at - stored.updated) / 1000 : 0, stored ? stored.credit : null), revision = have + 1;
   try {
     const result = await env.DB.prepare(`INSERT INTO keep_progress (player_id, data, revision, updated_at, credit) VALUES (?1, ?2, ?3, ?4, ?6)
       ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, revision = excluded.revision, updated_at = excluded.updated_at, credit = excluded.credit
-      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify(write ? { ...left, w: write } : left)).run();
+      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify({ ...left, ws: write ? [...(stored ? stored.writes : []), [write, revision]].slice(-WRITES_KEPT) : stored ? stored.writes : [] })).run();
     if (!result.meta || result.meta.changes !== 1) {
       const now2 = await read(env.DB, id);
       return json({ error: "stale", revision: now2 ? now2.revision : 0, data: now2 ? now2.data : null }, 409);
