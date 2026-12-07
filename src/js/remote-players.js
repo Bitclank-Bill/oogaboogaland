@@ -362,13 +362,12 @@
     };
 
     // A skater on his board as his own page rides it (`crew.rideBoard`): on it while the pose's visual flags say so
-    // (64), an ollie while his gait is in the air. `pose` has just set the root's height, so the deck's lift goes back on first.
+    // (8192), an ollie while his gait is in the air. `pose` has set the root's height from `cave.baseY`, which already holds the deck's lift.
     const skate = (entry, rec, dt) => {
       const cave = entry.cave, board = cave.parts.board;
       if (!cave.modelled || !board || !board.ride) return;
-      const v = rec.visual, riding = !!(v && v[3] & 64);
+      const v = rec.visual, riding = !!(v && v[3] & 8192);
       if (!riding && !cave.skate) return;
-      cave.root.position.y += cave.skateLift || 0;
       cave.skateTurn = v && rec.visualBody ? v[21] / 100 : 0;
       const air = !!(v && rec.visualBody && (v[17] === 1000 || v[17] === 1001)) || Math.abs(cave.hopV) > 0.3;
       BL.crew.rideBoard(cave, dt, riding, Math.hypot(entry.dx, entry.dz), air);
@@ -707,7 +706,7 @@
             if (club) club.visible = false;
             if (gun) gun.visible = false;
           }
-          if (posed) posed(entry.cave, entry.cave.root.position.y - entry.baseY - (entry.cave.skateLift || 0), rec, dt);
+          if (posed) posed(entry.cave, entry.cave.root.position.y - entry.baseY, rec, dt);
           const seat = seatOf(rec.id);
           if (seat) playCabinet(entry, seat, dt);
           else unplayCabinet(entry);

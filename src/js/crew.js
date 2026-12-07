@@ -1246,7 +1246,7 @@
   // `riding` is whether he should be on it; it eases on and off, and `cave.skate` is how far on he is. A jump on it
   // is an ollie (`air`): the board stays under his feet, its nose popping up as he rises (`cave.hopV`), level at the
   // top and dipping a little as he comes down, his arms out wider, and its wheels still while it is off the ground.
-  // Other players' copies ride it too (remote-players.js), from the pose's `skating` flag and their own climb.
+  // Other players' copies ride it too (remote-players.js), from the pose's skate flag (8192 in its visual flags) and their own climb.
   const OLLIE_TILT = 0.55, OLLIE_RATE = 14, OLLIE_LIFT = 0.04;
   const SKATE_ON = 0.22, SKATE_OFF = 0.3, SKATE_YAW = -1.15, SKATE_HEAD = 0.3, SKATE_STANCE = 0.09, SKATE_APART = 0.035, SKATE_FOOT = 1.9 / 16, SKATE_CARVE = 0.07;
   const skateLeg = (leg, side, e, h) => {
@@ -1280,7 +1280,7 @@
     // Under his feet it lies along the way he goes, its wheels on the ground; it swings out behind him on its way there.
     board.poseYaw = 0;
     setVec(board.position, lerp(rest.x, 0, e), lerp(rest.y, ride.under - cave.baseY, e) + Math.max(0, pop) * OLLIE_LIFT * h * e, lerp(rest.z, 0, e) - Math.sin(Math.PI * e) * 0.3 * h);
-    setVec(board.rotation, -Math.PI / 2 * e + pop * OLLIE_TILT * e, carve * 0.6, rest.turn * (1 - e));
+    setVec(board.rotation, -Math.PI / 2 * e - pop * OLLIE_TILT * e, carve * 0.6, rest.turn * (1 - e));
     if (parts.boardWheels && !air) for (let i = 0; i < parts.boardWheels.length; i++) parts.boardWheels[i].rotation.x = (parts.boardWheels[i].rotation.x + moved / ride.wheel * (on > 0.5 ? 1 : 0)) % TAU;
     skateLeg(parts.legL, 1, e, h); skateLeg(parts.legR, -1, e, h);
     // His arms are out for balance, the one that leads a little more, and wider still in an ollie.
@@ -2490,7 +2490,7 @@
     v[2] = Math.round(clamp(lying ? cave.restLookYaw : w.aimYaw, -3.14, 3.14) * 100);
     const handoff = w.reloadHandoff < 0 ? 1 : w.reloadHandoff === 1 ? 2 : w.reloadHandoff === 2 ? 3 : 0;
     v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned ? 2 : 0) | (cave.jetpackOwned || cave.parts.jetpack ? 4 : 0)
-      | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0) | (cave.skate > 0 && cave.skateRiding ? 64 : 0)
+      | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0) | (cave.skate > 0 && cave.skateRiding ? 8192 : 0)
       | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
     v[4] = visualMillis(w.recoil, GUN_HOLD);
     v[5] = visualMillis(w.reloadTime + w.reloadStep * RELOAD_PERIOD / 2, RELOAD_PERIOD);
