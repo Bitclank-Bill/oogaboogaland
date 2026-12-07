@@ -13,7 +13,7 @@ const manifestText = (state) => JSON.stringify(state, null, 2) + "\n";
 // Pacing for authors who send many versions: an author queues at most
 // DAILY_VERSIONS versions of one character a UTC day (later ones wait for the
 // next day, open), and custom code sits SETTLE_HOURS unchanged before review.
-export const DAILY_VERSIONS = 3, SETTLE_HOURS = 24;
+export const DAILY_VERSIONS = 3, SETTLE_HOURS = 24, SUPERSEDED_KEPT = 16;
 // When every queued version has sat unchanged long enough; entries from before
 // the pacing rules carry no arrival time and count as settled.
 export const settledAt = (state) => Math.max(0, ...state.entries.map((entry) => entry.queuedAt ? Date.parse(entry.queuedAt) + SETTLE_HOURS * 3600000 : 0));
@@ -173,6 +173,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     return true; // New head needs fresh checks (and a new manual approval).
   };
   const removeSuperseded = async (pr, rock) => {
+    const withdrawn = new Map();
     const diff = await gh.api(`compare/${rock}...${pr.head.sha}`);
     if (!diff.files || diff.files.length >= 300) throw new Error("Cannot reconcile a truncated submission diff");
     const changed = new Set(diff.files.map((file) => file.filename));
@@ -180,6 +181,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       const { pr: bundle, state } = await load(lane);
       const removed = state.entries.filter((entry) => entry.pr === pr.number && entry.head !== pr.head.sha && changed.has(entry.path));
       if (!removed.length) continue;
+      for (const entry of removed) withdrawn.set(entry.path, entry);
       const additions = [], deletions = [];
       for (const entry of removed) {
         const original = await gh.file(rock, entry.path);
@@ -192,6 +194,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       await gh.commit(bundle.head.ref, bundle.head.sha, additions, deletions, `Withdraw superseded character revisions from PR #${pr.number}`);
       await gh.api(`pulls/${bundle.number}`, "PATCH", describe(lane, next));
     }
+    return withdrawn;
   };
   const checkAccountRename = async (pr, rock) => {
     let identified = false;
@@ -345,7 +348,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     if (pr) submission = { pr: pr.number, head: pr.head.sha };
     await status(submission.head, BUNDLE_STATUS, "success", "Source PR; character extraction is gated by Character intake");
     await status(submission.head, STATUS, "pending", "Scanning character revisions and GitHub ownership");
-    if (pr) await removeSuperseded(pr, rock);
+    const withdrawn = pr ? await removeSuperseded(pr, rock) : new Map();
     let inspected;
     try { inspected = await inspectSubmission(gh, submission, rock); }
     catch (error) {
@@ -372,7 +375,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const bundles = [];
     for (const lane of LANES) bundles.push(await load(lane));
     const incomingPaths = new Set(inspected.entries.map((entry) => entry.path));
-    const migrations = new Set(), released = new Set(), previous = new Map();
+    const migrations = new Set(), released = new Set(), previous = new Map(withdrawn);
     for (const { pr: bundle, state } of bundles) for (const entry of state.entries) {
       const incoming = inspected.entries.find((next) => next.path === entry.path);
       if (!incoming) continue;
@@ -386,6 +389,11 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         migrations.add(entry.path); continue;
       }
       if ((entry.pr === submission.pr && entry.pr) || entry.head === submission.head) continue;
+      if (entry.supersedes?.includes(submission.head)) {
+        await status(submission.head, STATUS, "failure", `A newer version of this character, from #${entry.pr}, replaced this one`);
+        if (pr) await comment(pr.number, `superseded-${submission.head}`, `\`${entry.path}\` from this commit was replaced by your newer version from #${entry.pr}, which waits in #${bundle.number}, so it is not queued again.${inspected.mixed ? " Remove the character changes from this PR (restore those paths to the PR base) before merging its other work." : ""} To change your Ooga again, send the finished version in a new PR.`);
+        return;
+      }
       // The same author's newer submission replaces their own queued version, in
       // whichever lane it lands. Another author's queued version is never displaced.
       if (entry.author?.toLowerCase() !== inspected.author.toLowerCase() || entry.base !== incoming.base) {
@@ -405,14 +413,16 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const today = dayOf(now());
     for (const entry of inspected.entries) {
       const old = previous.get(entry.path);
-      if (old && old.head === entry.head && old.hash === entry.hash) { if (old.queuedAt) entry.queuedAt = old.queuedAt; if (old.versions) entry.versions = old.versions; continue; }
+      if (old && old.head !== entry.head) entry.supersedes = [old.head, ...(old.supersedes || []).filter((head) => head !== entry.head)].slice(0, SUPERSEDED_KEPT);
+      else if (old?.supersedes) entry.supersedes = old.supersedes;
+      if (old && old.hash === entry.hash && old.base === entry.base && old.lane === entry.lane) { if (old.queuedAt) entry.queuedAt = old.queuedAt; if (old.versions) entry.versions = old.versions; continue; }
       entry.queuedAt = now().toISOString();
       entry.versions = { day: today, count: old?.versions?.day === today ? old.versions.count + 1 : 1 };
     }
     const over = inspected.entries.filter((entry) => entry.versions?.count > DAILY_VERSIONS);
     if (over.length) {
       await status(submission.head, STATUS, "pending", `Held until 00:00 UTC: ${DAILY_VERSIONS} versions of this character were already queued today`);
-      if (pr) await comment(pr.number, `held-${submission.head}-${today}`, `${over.map((entry) => `\`${entry.path}\``).join(", ")} already had ${DAILY_VERSIONS} versions queued today (UTC), so this one waits. It is not refused: this PR stays open, and the first check after 00:00 UTC queues it in place of the earlier version.\n\nPlease finish changes on your own machine (\`npm run character:studio -- <handle>\` reloads as you save) and send one finished version. Every version you send resets the maintainers' review, so a day of small updates holds your Ooga back rather than speeding it up. docs/make-your-ooga.md explains the flow.`);
+      if (pr) await comment(pr.number, `held-${submission.head}-${today}`, `${over.map((entry) => `\`${entry.path}\``).join(", ")} already had ${DAILY_VERSIONS} versions queued today (UTC), so this one waits. It is not refused: this PR stays open, and the first check after 00:00 UTC queues it, replacing any earlier version still waiting.\n\nPlease finish changes on your own machine (\`npm run character:studio -- <handle>\` reloads as you save) and send one finished version. Every version you send resets the maintainers' review, so a day of small updates holds your Ooga back rather than speeding it up. docs/make-your-ooga.md explains the flow.`);
       return;
     }
     const existing = [];
