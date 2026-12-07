@@ -47954,8 +47954,8 @@ const cycleSafe = value => { const seen=new Set(); return JSON.stringify(value,(
 // picture with clear parts (a cutout, or one blended by its alpha) takes it only over what it paints.
 const fogVeilChecks = BL => {
   const fills = [], draws = [], base = document.createElement("canvas").getContext("2d"), noop = () => {};
-  const ctx = { ...base, canvas: { width: 64, height: 48 }, globalAlpha: 1, fillStyle: "", save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop,
-    drawImage(image) { draws.push([image, +this.globalAlpha.toFixed(3)]); },
+  const ctx = { ...base, canvas: { width: 64, height: 48 }, globalAlpha: 1, fillStyle: "", scale: 1, save: noop, restore: noop, clip: noop, transform: noop, setTransform(a) { this.scale = a; },
+    drawImage(image, ...at) { draws.push([image, +this.globalAlpha.toFixed(3), this.scale, at]); },
     fill() { fills.push([this.fillStyle, this.globalAlpha]); }, fillRect() { fills.push([this.fillStyle, this.globalAlpha]); } };
   const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 64, height: 48 });
   const S = BL.scene, M = BL.models, root = S.createNode(), geometry = M.box({ w: 4, h: 4, d: 4, color: "#e54232" });
@@ -47987,18 +47987,26 @@ const fogVeilChecks = BL => {
   // A cutout, and a picture blended by its alpha: no fill over the clip (it would paint their clear parts); the picture
   // drawn again into a scratch canvas, filled in the fog's colour over its own coverage ("source-in"), and that laid
   // over the picture at the fog's share.
-  const ops = [], scratch = { ...base, globalAlpha: 1, globalCompositeOperation: "source-over", fillStyle: "", imageSmoothingEnabled: true,
-    save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop, clearRect: noop, beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
-    drawImage(image) { ops.push(image === picture ? "picture" : "other"); }, fillRect() { ops.push(this.globalCompositeOperation + " " + this.fillStyle); } };
-  const shape = { width: 0, height: 0, getContext: () => scratch }, make = document.createElement;
+  // At a device pixel ratio of 2 (the canvas twice its CSS size, drawn under a scale of 2), so the fog laid over must
+  // land on the picture: device pixels per CSS pixel through the scratch (its scale where it drew the picture, then the
+  // canvas's scale over the scratch's pixels laid down) come to 2, and the scratch's origin lies on the canvas's.
+  const ops = [], scratch = { ...base, globalAlpha: 1, globalCompositeOperation: "source-over", fillStyle: "", imageSmoothingEnabled: true, scale: 1,
+    save: noop, restore: noop, clip: noop, transform: noop, setTransform(a) { this.scale = a; }, clearRect: noop, beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+    drawImage(image) { ops.push(image === picture ? "picture" : "other"); if (image === picture) ops.scale = this.scale; }, fillRect() { ops.push(this.globalCompositeOperation + " " + this.fillStyle); } };
+  const shape = { width: 0, height: 0, getContext: () => scratch }, make = document.createElement, host = globalThis.window || globalThis, ratio = host.devicePixelRatio;
+  host.devicePixelRatio = 2;
+  const R2 = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 64, height: 48 });
+  host.devicePixelRatio = ratio;
   document.createElement = tag => tag === "canvas" ? shape : make.call(document, tag);
   const shaped = surface => { pane.imageSurface = { rect: [-1, -1, 2, 2], fallback: () => picture, ...surface }; ops.length = draws.length = 0;
-    const fog = fogged({ pictureFog: true }), over = draws.filter(d => d[0] === shape);
-    const fill = ops.indexOf("source-in " + FOG);
-    return { fog, over: over.map(d => d[1]), drawnFirst: fill > 0 && ops.slice(0, fill).every(o => o === "picture"), fills: ops.filter(o => o.startsWith("source-in")).length }; };
+    fills.length = 0; R2.render(root, camera, opts(0, { pictureFog: true }));
+    const fog = fills.filter(x => x[0] === FOG).map(x => +x[1].toFixed(3)), over = draws.filter(d => d[0] === shape);
+    const fill = ops.indexOf("source-in " + FOG), lay = over[0] && over[0][3], k = lay && lay.length === 8 ? over[0][2] * lay[6] / lay[2] : 1;
+    return { fog, over: over.map(d => d[1]), drawnFirst: fill > 0 && ops.slice(0, fill).every(o => o === "picture"), fills: ops.filter(o => o.startsWith("source-in")).length,
+      ratio: +((ops.scale || 1) * k).toFixed(6), origin: lay && lay.length === 8 ? +(over[0][2] * (lay[4] - lay[0] * lay[6] / lay[2])).toFixed(6) : 0 }; };
   try { pic.cutout = shaped({ cutout: true }); pic.alpha = shaped({ blend: "alpha" }); pic.opaque = shaped({}); } finally { document.createElement = make; }
-  R.dispose();
-  const halfIn = x => Math.abs(x - .5) < .05, byShape = p => p.fog.length === 0 && p.over.length === 1 && halfIn(p.over[0]) && p.drawnFirst && p.fills === 1;
+  R.dispose(); R2.dispose();
+  const halfIn = x => Math.abs(x - .5) < .05, byShape = p => p.fog.length === 0 && p.over.length === 1 && halfIn(p.over[0]) && p.drawnFirst && p.fills === 1 && p.ratio === 2 && p.origin === 0;
   record("picture fog: off a picture keeps its colour; on it takes the fog by its depth (half way in, half of it), a picture that pierces the fog none until the whole veil cuts its pierce; light added to the view takes none; a cutout or alpha-blended picture takes it only over what it paints, an opaque one over its clip",
     pic.off.length === 0 && pic.on.length === 1 && halfIn(pic.on[0]) && pic.pierced.length === 0 && pic.veiledPierce.length === 2 && pic.veiledPierce[0] === 1 && halfIn(pic.veiledPierce[1]) && pic.light.length === 0
       && byShape(pic.cutout) && byShape(pic.alpha) && pic.opaque.fog.length === 1 && halfIn(pic.opaque.fog[0]) && pic.opaque.over.length === 0, JSON.stringify(pic));

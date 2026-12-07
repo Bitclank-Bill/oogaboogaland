@@ -3141,8 +3141,8 @@
     // Canvas 2D paints every face on the CPU, so it gets a lighter set of the same fittings.
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     room = BL.pokerModels.build(); S.addChild(root, room.root);
-    // The hall's side outside the hall's own root (the terrace and its telescope, the aquarium, the weather, the mirror
-    // arch, the plaques, markers and gloss) hangs under one node as it is built, hidden with the hall once the fog has
+    // The hall's side outside the hall's own root (the terrace and its telescope, the weather, the mirror arch, the
+    // plaques, markers and gloss) hangs under one node as it is built, hidden with the hall once the fog has
     // closed behind the walker. Only the scene's own decor goes there: what shared systems hang on the root (the crew's
     // pets, sleep weapons, breath and bullets, the fx pools, other players) and the sky stay on the root.
     hallSide = S.createNode(); hallHidden = false; S.addChild(root, hallSide);
@@ -3208,7 +3208,9 @@
     factoryReady = BL.doorReady.create({ code: "factory-scene", scope: "factory" });
     cosmos = Themes.hang({ canvas: ctx.renderer.kind === "canvas2d", sparse: ctx.renderer.kind === "canvas2d" || ctx.renderer.quality === "low" });
     const terrace = BL.pokerTerrace.build(ctx.renderer.kind === "canvas2d");
-    terraceScope=terrace; S.addChild(hallSide, terrace.root, room.hall.aquarium.root);
+    // The basin (poker-aquarium.js) is the only water, under the bridge and all round the chapel's island too, so it
+    // stays on the root with the island, out of the hall's side.
+    terraceScope=terrace; S.addChild(hallSide, terrace.root); S.addChild(root, room.hall.aquarium.root);
     for(const {node,seat} of terrace.seatNodes){input.add(node,{kind:"booth",seat});targets.push(node);}
     weather=BL.pokerClub.weather(hallSide,ctx.renderer.kind==="canvas2d");
     const portrait=BL.pokerClub.portraitCourt(terrace.root,ctx.renderer.kind==="canvas2d");
@@ -3797,7 +3799,8 @@
     stepVeil(elapsed); biasWalker();
     terraceScope.root.visible=salon!==1;
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 || salon === 2;
-    room.hall.aquarium.root.visible = salon < 0 || salon === 2;
+    // (and from the chapel while its doors stand open, out over the water)
+    room.hall.aquarium.root.visible = salon < 0 || salon === 2 || salon === 0 && doorSlide > 0;
     // Sample the hall's moving shadows at 20 Hz on phones; the visible figures still move every frame.
     renderOpts.shadowSample = compactFloor.matches && salon < 0 && room.root.visible ? Math.floor(elapsed * 20) : undefined;
     room.hall.update(dt, elapsed, calm, room.root.visible);

@@ -2174,16 +2174,17 @@
       const k = Math.min(1, Math.max(0, (-rec.depth - fogNear) / (fogFar - fogNear))) * (1 - (g.fogPierce || 0) * (g.fogKeep ? 1 : 1 - fogVeil));
       if (k <= 0) return;
       const alpha = ctx.globalAlpha;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (surface.cutout || surface.blend) {
         const left = Math.max(0, Math.floor(rec.scrMinX) - 1), top = Math.max(0, Math.floor(rec.scrMinY) - 1);
         const w = Math.min(width, Math.ceil(rec.scrMaxX) + 1) - left, h = Math.min(height, Math.ceil(rec.scrMaxY) + 1) - top;
         if (w <= 0 || h <= 0) return;
         if (!fogShape) { fogShape = document.createElement("canvas"); fogShapeContext = fogShape.getContext("2d"); }
-        if (fogShape.width < width) fogShape.width = width;
-        if (fogShape.height < height) fogShape.height = height;
+        // In device pixels, as the canvas is: the same CSS-pixel drawing under the same `dpr` transform, laid over 1:1.
+        const dw = Math.round(width * dpr), dh = Math.round(height * dpr);
+        if (fogShape.width < dw) fogShape.width = dw;
+        if (fogShape.height < dh) fogShape.height = dh;
         const t = fogShapeContext;
-        t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = "source-over"; t.globalAlpha = 1; t.clearRect(left, top, w, h);
+        t.setTransform(dpr, 0, 0, dpr, 0, 0); t.globalCompositeOperation = "source-over"; t.globalAlpha = 1; t.clearRect(left, top, w, h);
         t.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
         for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
           const a = (y * (columns + 1) + x) * 5, b = a + 5, c = a + (columns + 1) * 5, d = c + 5;
@@ -2192,11 +2193,13 @@
         }
         t.globalCompositeOperation = "source-in"; t.fillStyle = veilStyle; t.fillRect(left, top, w, h);
         t.globalCompositeOperation = "source-over";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.globalAlpha = alpha * k;
-        ctx.drawImage(fogShape, left, top, w, h, left, top, w, h);
+        ctx.drawImage(fogShape, left * dpr, top * dpr, w * dpr, h * dpr, left, top, w, h);
         ctx.globalAlpha = alpha;
         return;
       }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = alpha * k;
       ctx.fillStyle = veilStyle;
       ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -2593,6 +2596,7 @@
         destroyEnvironment();
         canvasShades.dispose();
         if (canvasMatrix) canvasMatrix.width = canvasMatrix.height = 0;
+        if (fogShape) fogShape.width = fogShape.height = 0;
         canvasCoverage = new WeakMap();
         if (!fixedW) {
           window.removeEventListener("resize", onResize);
