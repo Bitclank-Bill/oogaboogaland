@@ -233,7 +233,7 @@
   // toward the hem. Two buttons (`buttons`), the top one where the lapels cross: its fronts lap over each other (the
   // wearer's left over the right, its edge standing a little proud) down to the second, then curve away below it so the
   // belt shows between them. Lined inside, its hem and front edges a shade darker. Cached by form and suit.
-  const HANG = 1, HUG = { belt: 0.06, clear: 0.016 }, SKIRT = { top: 0.15, hem: -0.37, buttons: [0.075, -0.035], lap: 0.06, rows: [4, 9], cols: 48, open: 0.3, off: [0.004, 0.03] };
+  const HANG = 1, SKIRT = { top: 0.15, hem: -0.37, buttons: [0.075, -0.035], lap: 0.06, rows: [4, 9], cols: 48, open: 0.3, off: [0.004, 0.03] };
   const skirts = new Map();
   // (`lean`, a leaning stance: fitted to the body leant so, and turned about its top HANG of the way to hanging plumb, as
   // stiff cloth resting on the seat does, rather than tipping forward with the belly)
@@ -241,9 +241,9 @@
   const skirt = (form, k, lean = 1) => { const key = form + "/" + k + (lean === 1 ? "" : "@" + lean); if (skirts.has(key)) return skirts.get(key);
     const W = surface(form, lean), P = palette(k), S = SKIRT, cz = W.slice(S.top).cz, shell = hex(P[0]), edge = hex(P[1]);
     // (leaning, the buttoned front's rows hug the body near their own height, as a buttoned jacket does at the waist,
-    // rather than standing off the belly the lean raises over them; near the belt, never nearer it than just outside it, HUG)
-    const out = (a, from, y, on = W) => { const d = [Math.sin(a), Math.cos(a)]; let t = 0; for (let h = from; h >= y - 1e-6; h -= 0.02) { const q = on.side(h, cz, d[0], d[1], true); if (q) t = Math.max(t, Math.hypot(q.p[0], q.p[2] - cz)); } return t; };
-    const reach = (a, y) => { const t = out(a, S.top, y); return lean !== 1 && y >= S.buttons[1] && Math.cos(a) > 0.5 ? Math.min(t, out(a, Math.min(S.top, y + 0.02), y) + (Math.abs(y - SUIT_BELT) < HUG.belt ? HUG.clear : 0)) : t; };
+    // rather than standing off the belly the lean raises over them)
+    const out = (a, from, y) => { const d = [Math.sin(a), Math.cos(a)]; let t = 0; for (let h = from; h >= y - 1e-6; h -= 0.02) { const q = W.side(h, cz, d[0], d[1], true); if (q) t = Math.max(t, Math.hypot(q.p[0], q.p[2] - cz)); } return t; };
+    const reach = (a, y) => { const t = out(a, S.top, y); return lean !== 1 && y >= S.buttons[1] && Math.cos(a) > 0.5 ? Math.min(t, out(a, Math.min(S.top, y + 0.02), y)) : t; };
     const verts = [], faces = [], push = (p) => { verts.push(...p); return verts.length / 3 - 1; }, grid = [];
     // the half-angle each front stops short of the middle at a height: negative where they lap, opening below the button
     const gap = (y) => { if (y >= S.buttons[1]) return -S.lap; const f = (S.buttons[1] - y) / (S.buttons[1] - S.hem); return -S.lap + (S.open + S.lap) * f * f; };
@@ -277,9 +277,8 @@
     for (let j = 0; j < rows; j++) for (const c of [0, S.cols]) { const A = grid[j][c], D = grid[j + 1][c], q = [push(A.o), push(D.o), push(D.i), push(A.i)]; faces.push({ i: c === 0 ? q : q.reverse(), color: edge }); }
     if (lean !== 1) { const a = HANG * (plumb(form, lean) - plumb(form, 1)), c = Math.cos(a), sn = Math.sin(a);
       for (let i = 0; i < verts.length; i += 3) { const y = verts[i + 1] - S.top, z = verts[i + 2] - cz; verts[i + 1] = S.top + y * c - z * sn; verts[i + 2] = cz + y * sn + z * c;
-        // (and never into the body it swung toward, or the belt, which is fitted standing: pushed back out to stand just off them)
-        const x = verts[i], dz = verts[i + 2] - cz, r = Math.hypot(x, dz), belt = Math.abs(verts[i + 1] - SUIT_BELT) < HUG.belt, a = Math.atan2(x, dz),
-          least = Math.max(out(a, verts[i + 1] + 0.01, verts[i + 1] - 0.01), belt ? out(a, verts[i + 1] + 0.01, verts[i + 1] - 0.01, surface(form)) : 0) + (belt ? HUG.clear : S.off[0]);
+        // (and never into the body it swung toward: pushed back out to stand just off it)
+        const x = verts[i], dz = verts[i + 2] - cz, r = Math.hypot(x, dz), least = out(Math.atan2(x, dz), verts[i + 1] + 0.01, verts[i + 1] - 0.01) + S.off[0];
         if (r > 1e-6 && r < least) { verts[i] = x / r * least; verts[i + 2] = cz + dz / r * least; } } }
     const made = renormal({ verts, faces, lines: [] }); made.outline = NO_OUTLINE; made.characterPart = true; skirts.set(key, made); return made; };
   // A suit's trouser legs, each in its bone's own frame: the thigh's from above the knee tapering to the shin's width, and
@@ -446,14 +445,15 @@
   const TIE_WRAP = { ...SUIT_WRAP, gap: 0.0095 };
   // A suit's front and tie lie over the chest, which a leaning body (a dealer over its rail: its stance a share of the way
   // to all fours) raises its belly into: they are fitted again for each of LEANS (`leans`), and the dresser shows the one
-  // nearest the body's stance (`after`), as the body shows the torso weld nearest it.
+  // nearest the body's stance (`after`), as the body shows the torso weld nearest it. The belt (`leans` null) is hidden
+  // while the body leans: the jacket hangs over it then.
   const LEANS = [1, 0.9, 0.8, 0.7, 0.6, 0.5], LEAN_SLACK = 0.07;
   const leanOf = (t) => { let best = LEANS[0]; for (const l of LEANS) if (Math.abs(l - t) < Math.abs(best - t)) best = l; return best; };
   const suitPieces = (k, jacket = true) => (r, form, add) => { const P = palette(k);
     add(r.abdomen, wrap(form, front(k), SUIT_WRAP), (t) => wrap(form, front(k), SUIT_WRAP, t)); if (P[3]) add(r.abdomen, wrap(form, tie(k), TIE_WRAP), (t) => wrap(form, tie(k), TIE_WRAP, t));
     for (const bone of ["legR", "legL", "shinR", "shinL"]) add(r[bone], trouser(form, bone, k));
     if (!jacket) return;
-    add(r.abdomen, belt(form, { y: SUIT_BELT, color: P[6], brass: P[7], h: 0.04 })); add(r.abdomen, skirt(form, k), (t) => skirt(form, k, t));
+    add(r.abdomen, belt(form, { y: SUIT_BELT, color: P[6], brass: P[7], h: 0.04 }), null); add(r.abdomen, skirt(form, k), (t) => skirt(form, k, t));
     for (const bone of ["foreR", "foreL"]) add(r[bone], sleeve(form, bone, k)); };
   SUITS.forEach((P, k) => { PIECES["suit" + k] = suitPieces(k); });
   for (const k of Object.keys(JACKETS)) PIECES[k] = suitPieces(k, k !== "waiter");
@@ -471,12 +471,12 @@
   const dressUp = (r, plane) => { const { form, outfit, side } = parse(r.look); if (!outfit || !PIECES[outfit]) return;
     const p = side ? plane(side) : null;
     PIECES[outfit](r, form, (bone, geometry, leans) => { const node = createNode({ geometry: p ? clipped(geometry, p) : geometry }); addChild(bone, node);
-      if (leans) { if (!r.leanWear) { r.leanWear = []; r.leanT = 1; } r.leanWear.push({ node, leans, plane: p }); } }); };
+      if (leans !== undefined) { if (!r.leanWear) { r.leanWear = []; r.leanT = 1; } r.leanWear.push({ node, leans, plane: p }); } }); };
   // The chest's cloth fitted to the stance a rig shows (its torso weld `weld`), changed only once the stance has moved
   // LEAN_SLACK past the fit shown, so a body swaying about a step between two never flickers between them.
   const lean = (r, weld) => { if (!r || !r.leanWear || weld < 0 || !r.weldGeos) return; const t = weld / (r.weldGeos.length - 1);
     if (Math.abs(t - r.leanT) < LEAN_SLACK) return; const to = leanOf(t); if (to === r.leanT) return; r.leanT = to;
-    for (const w of r.leanWear) { const g = w.leans(to); w.node.geometry = w.plane ? clipped(g, w.plane) : g; } };
+    for (const w of r.leanWear) { if (!w.leans) { w.node.visible = to === 1; continue; } const g = w.leans(to); w.node.geometry = w.plane ? clipped(g, w.plane) : g; } };
 
   // ---- A body's dresser ----
   const qmul = (o, a, b) => { const ax = a[0], ay = a[1], az = a[2], aw = a[3], bx = b[0], by = b[1], bz = b[2], bw = b[3];
