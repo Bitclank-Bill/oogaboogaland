@@ -1062,10 +1062,14 @@
   // what stands solid there in 3D (`pokerLoungeExterior.solids`): the chapel to its eaves and roof, the buttress piers to
   // their tops, the edge wall, and the island under its top, so the rock only where the ray would pass under the apron
   // inside the footprint (a camera out over the water looking back is wanted). Each is `ISLE_CLEAR` wider (the low ones
-  // `ISLE_LOW`), and one the head stands in is passed by. A blocked camera comes in along its ray, but never nearer than
+  // `ISLE_LOW`, but never more than half the head's distance from it), and one the head stands in is passed by. A blocked camera comes in along its ray, but never nearer than
   // `ISLE_NEAR`: there it holds that distance and rises (the look's pitch with it) to the lowest angle that clears, at
   // most `ISLE_CAP`. It is a continuous function of where things stand and of the view asked for, so nothing drifts.
-  const ISLE_CLEAR = .3, ISLE_LOW = .15, ISLE_NEAR = 3.5, ISLE_CAP = 1.2, HEAD_UP = 1.2;
+  // `ISLE_CAP` is set by a walker pressed to the nave's wall (the piers stop a body short of themselves): a head r from
+  // the wall keeps r / 2 from its grown face, so the camera must stand within that of straight over the head, acos(r / 7)
+  // (1.524 for the widest Ooga, r 0.33). The cap clears any body radius over 0.11 m: its line stands 3.5 cos(cap), 5.5 cm, out from the
+  // head, inside the pilot's own pitch limit (a hair under straight down).
+  const ISLE_CLEAR = .3, ISLE_LOW = .15, ISLE_NEAR = 3.5, ISLE_CAP = 1.555, HEAD_UP = 1.2;
   // Canvas 2D sorts the bridge LITE_BIAS nearer than its centres (poker-crossing-models.js); the Ooga walking it sorts as
   // much nearer with it, or the slab under its feet paints over its legs. `deckBiased` is the root so shifted, if any.
   let deckBiased = null, hallSide = null, hallHidden = false;
@@ -1093,9 +1097,13 @@
     const S = BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]), B = S.boxes, n = S.nave;
     let best = 1;
     for (let i = 0; i < B.length; i += 6) {
-      const c = B[i + 1] > n.y0 && B[i + 4] > 2 ? ISLE_CLEAR : ISLE_LOW;
+      // A box the head is inside is passed by; one it stands nearer than the clearance keeps half the head's distance,
+      // so the ray still meets it and the camera rises rather than looking through it.
+      const ox = Math.max(B[i] - hx, 0, hx - B[i + 3]), oy = Math.max(B[i + 1] - hy, 0, hy - B[i + 4]), oz = Math.max(B[i + 2] - hz, 0, hz - B[i + 5]);
+      const out = Math.sqrt(ox * ox + oy * oy + oz * oz);
+      if (out === 0) continue;
+      const c = Math.min(B[i + 1] > n.y0 && B[i + 4] > 2 ? ISLE_CLEAR : ISLE_LOW, out / 2);
       const x0 = B[i] - c, y0 = B[i + 1] - c, z0 = B[i + 2] - c, x1 = B[i + 3] + c, y1 = B[i + 4] + c, z1 = B[i + 5] + c;
-      if (hx > x0 && hx < x1 && hy > y0 && hy < y1 && hz > z0 && hz < z1) continue;
       let t0 = 0, t1 = best;
       if (Math.abs(dx) < 1e-9) { if (hx <= x0 || hx >= x1) continue; } else { let u = (x0 - hx) / dx, v = (x1 - hx) / dx; if (u > v) { const w = u; u = v; v = w; } if (u > t0) t0 = u; if (v < t1) t1 = v; }
       if (Math.abs(dy) < 1e-9) { if (hy <= y0 || hy >= y1) continue; } else { let u = (y0 - hy) / dy, v = (y1 - hy) / dy; if (u > v) { const w = u; u = v; v = w; } if (u > t0) t0 = u; if (v < t1) t1 = v; }
@@ -1103,15 +1111,18 @@
       if (t0 <= t1 && t0 < best) best = t0;
     }
     // The nave: walls and the two roof slopes, a convex prism clipped plane by plane (Cyrus-Beck), each plane moved out by
-    // the clearance along its normal.
-    const half = (n.x1 - n.x0) / 2, k = (n.ridge - n.eave) / half, kn = Math.hypot(1, k) * ISLE_CLEAR;
+    // the clearance along its normal; as with a box, passed by with the head inside it and held to half the head's
+    // distance from its nearest plane when nearer than the clearance.
+    const half = (n.x1 - n.x0) / 2, k = (n.ridge - n.eave) / half, kl = Math.hypot(1, k);
+    const away = Math.max(n.x0 - hx, hx - n.x1, n.z0 - hz, hz - n.z1, n.y0 - hy, (hy + k * (hx - n.cx) - n.ridge) / kl, (hy - k * (hx - n.cx) - n.ridge) / kl);
+    if (away <= 0) return best;
+    const cn = Math.min(ISLE_CLEAR, away / 2), kn = kl * cn;
     clip.t0 = 0; clip.t1 = best; clip.inside = true;
-    clipPlane(-1, 0, 0, -(n.x0 - ISLE_CLEAR), hx, hy, hz, dx, dy, dz); clipPlane(1, 0, 0, n.x1 + ISLE_CLEAR, hx, hy, hz, dx, dy, dz);
-    clipPlane(0, 0, -1, -(n.z0 - ISLE_CLEAR), hx, hy, hz, dx, dy, dz); clipPlane(0, 0, 1, n.z1 + ISLE_CLEAR, hx, hy, hz, dx, dy, dz);
+    clipPlane(-1, 0, 0, -(n.x0 - cn), hx, hy, hz, dx, dy, dz); clipPlane(1, 0, 0, n.x1 + cn, hx, hy, hz, dx, dy, dz);
+    clipPlane(0, 0, -1, -(n.z0 - cn), hx, hy, hz, dx, dy, dz); clipPlane(0, 0, 1, n.z1 + cn, hx, hy, hz, dx, dy, dz);
     clipPlane(0, -1, 0, -n.y0, hx, hy, hz, dx, dy, dz);
     clipPlane(k, 1, 0, n.ridge + k * n.cx + kn, hx, hy, hz, dx, dy, dz); clipPlane(-k, 1, 0, n.ridge - k * n.cx + kn, hx, hy, hz, dx, dy, dz);
-    const t0 = clip.t0, t1 = clip.t1, inside = clip.inside;
-    if (!inside && t0 <= t1 && t0 < best) best = t0;
+    if (clip.t0 <= clip.t1 && clip.t0 < best) best = clip.t0;
     return best;
   };
   const islandPull = (p, mix) => {

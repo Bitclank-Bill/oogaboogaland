@@ -9,12 +9,10 @@
   const box=(x,y,z,w,h,d,color)=>M.box({w,h,d,color,offset:{x,y,z}});
   // The outside's measures, shared with the island camera and its check (scene-poker.js, test/run.mjs): the roof's
   // eave under the room's height and its ridge over the eave, and how far it hangs past the walls; the edge wall's
-  // thickness, height, posts and top; the buttress piers' tiers ([centre y, height, width along the wall, depth out]),
-  // each set out from the wall line by `pierOut(d)` to its middle, under a cap band `PIER.cap` wider all round.
+  // thickness, height, posts and top; and the buttress piers (`pokerCrossing.PIER`, whose walk blocks are the same tiers).
   const ROOF=Object.freeze({eaveDrop:.12,rise:7.8,hangX:.55,hangZ:.52});
   const WALL=Object.freeze({T:.3,H:.9,P:.45,top:1.03});
-  const PIER=Object.freeze({cap:.18,tiers:Object.freeze([[.4,.8,1.85,3.7],[3.2,4.8,1.55,2.85],[7.6,4,1.32,2.35],[12.3,5.4,1,1.7],[16.95,3.9,.78,1.1]].map(Object.freeze)),
-    out:d=>Math.max(d*.39,(d+.18)/2-.11)});
+  const PIER=BL.pokerCrossing.PIER;
   const GLASS_BIAS=.5,stone="#eee5cf",shadow="#b7aa95",copper="#9a724e",masonryTone="#e4dbc9";
   // The island under the chapel (`BL.pokerCrossing.ISLAND`, local to the room). Its flat top is the ground's, at y 0;
   // the rock is its flanks: a lip from the top's edge out past the pool's dry hole (the island grown by 0.65), so no
@@ -77,7 +75,7 @@
     for(const side of [-1,1])for(let j=0;j<C.bayCount;j++){
       const anchor=C.shrineAt(r,side,j),z=anchor.z,offset=random()*2-1;
       for(let n=0;n<(j%2?1:2);n++){
-        const dir=n?-1:(j%2?-1:1),reach=21+random()*1.9,drop=8+random()*9,turn=dir*(2.2+random()*4.1);
+        const dir=n?-1:(j%2?-1:1),reach=island(r).A+.75+random()*1.9,drop=8+random()*9,turn=dir*(2.2+random()*4.1);
         const corner=(j===0?1:j===C.bayCount-1?-1:0)*(n?0:1);
         const toe=turn*.7+corner*7.1;
         // Across the apron a root lies sunk in the ground, its back a low hump (at most about 0.35 m up), so none
@@ -114,8 +112,8 @@
     const blade=["#aba665","#83834f","#b9a866","#929c62"].map(BL.math.hexToRgb);
     for(let i=0;i<(lite?80:210);i++){
       const side=i%2?1:-1,end=i%5===0;
-      const x=end?(random()-.5)*r.w:side*(r.w/2+1.1+random()*2.75);
-      const z=end?side*(r.d/2+1.4+random()*1.7):(random()-.5)*(r.d+1);
+      const apron=BL.pokerCrossing.APRON,x=end?(random()-.5)*r.w:side*(r.w/2+1.1+random()*(apron-1.25));
+      const z=end?side*(r.d/2+1.4+random()*(apron-2.3)):(random()-.5)*(r.d+1);
       const tall=.4+random()*.7;
       // The forecourt before the door is paved.
       if(end && side>0)continue;
@@ -236,7 +234,7 @@
         // Canvas 2D sorts by face centres: the glass hangs 0.02 off the courses, so it sorts in front of them.
         if(lite)glass.depthBias=-GLASS_BIAS;
       }
-      for(let j=0;j<=C.bayCount;j++)add(shell,pier,s*a,0,C.pier(r,s,j).z).rotation.y=s*Math.PI/2;
+      for(const z of PIER.z)add(shell,pier,s*a,0,z).rotation.y=s*Math.PI/2;
       // Broad courses carry the shadows between the eight deep reveals. They stand behind the nave's wall finish and its
       // end glass (0.15 inside the wall lines) and in front of nothing the windows and murals hang on outside.
       for(let j=0;j<12;j++)parts.push(box(s*(a-.01),eave*(j+.5)/12,0,.22,eave/12-.024,r.d+.1,masonry[j%4]));
@@ -318,8 +316,8 @@
     if(solidCache)return solidCache;
     const I=BL.pokerCrossing.ISLAND,X=BL.pokerCrossing,a=r.w/2,b=r.d/2,eave=r.y+r.h-ROOF.eaveDrop,list=[];
     const push=(x0,y0,z0,x1,y1,z1)=>list.push(Math.min(x0,x1),y0,Math.min(z0,z1),Math.max(x0,x1),y1,Math.max(z0,z1));
-    for(const s of [-1,1])for(let j=0;j<=C.bayCount;j++){
-      const wx=r.x+s*a,z=r.z+C.pier(r,s,j).z;
+    for(const s of [-1,1])for(const pz of PIER.z){
+      const wx=r.x+s*a,z=r.z+pz;
       for(const [level,height,w,d] of PIER.tiers){
         const half=(w+PIER.cap)/2,out=PIER.out(d)+(d+PIER.cap)/2;
         push(wx,r.y+level-height/2,z-half,wx+s*out,r.y+level+height/2+.115,z+half);

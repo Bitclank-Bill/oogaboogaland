@@ -4,17 +4,39 @@
 //
 // Metres, in the room's frame: the bridge leaves the terrace through the balustrade at z = HEAD_Z, on the line of the
 // bookcase door (x = X), and runs LENGTH out to the island's north edge at LAND_Z. The island is a rectangle round the
-// chapel: a FORECOURT before its door and an APRON along its other three sides. `clear` is the walk rule out there; it
+// chapel: a FORECOURT before its door and an APRON along its other three sides, wide enough to pass the piers' plinths.
+// `clear` is the walk rule out there, round the chapel, its piers and its door's surround (`BLOCKS`); it
 // leaves moves wholly inside the chapel to the lounge's walk and moves wholly on the terrace to the promenade's.
 (() => {
   "use strict";
   const BL = window.BL, G = BL.pokerGlazing;
   const X = -G.BOOK_X, HEAD_Z = -G.RAIL.z, LENGTH = 45, LAND_Z = HEAD_Z - LENGTH, HALF = 2, DECK_Y = G.TERRACE.top;
-  const FORECOURT = 5, APRON = 4, CHAPEL = Object.freeze({ w: 32.5, d: 35.2 });
+  const FORECOURT = 5, APRON = 6, CHAPEL = Object.freeze({ w: 32.5, d: 35.2 });
   const FRONT_Z = LAND_Z - FORECOURT, CHAPEL_Z = FRONT_Z - CHAPEL.d / 2, BACK_Z = CHAPEL_Z - CHAPEL.d / 2, DOOR_HALF = G.BOOK_HALF;
   const ISLAND = Object.freeze({ x0: X - CHAPEL.w / 2 - APRON, x1: X + CHAPEL.w / 2 + APRON, z0: BACK_Z - APRON, z1: LAND_Z });
   const ZONE = Object.freeze({ HALL: 0, BRIDGE: 1, ISLAND: 2, CHAPEL: 3 });
   const CW = CHAPEL.w / 2;
+  // The buttress piers on the chapel's long walls, which `pokerLoungeExterior` builds from this: one on each bay line
+  // (`z`, local to CHAPEL_Z, the same lines as `pokerCathedral.pier`), each a stack of tiers ([centre y, height, width
+  // along the wall, depth out]) set out from the wall line by `out(d)` to its middle, under a cap band `cap` wider all
+  // round. Every tier that starts under BODY_TOP stands in a walker's way: the plinth, 3.77 m out with its cap, and
+  // the tier over it. The door's surround stands out of the front wall either side of the door's slot, from `x0` to
+  // `x1` off X and `out` in front of the wall, from the ground (`pokerLoungeDoor.surround`).
+  const BAYS = 4, BAY = (CHAPEL.d - .66) / BAYS, BODY_TOP = 3;
+  const PIER = Object.freeze({ cap: .18, tiers: Object.freeze([[.4, .8, 1.85, 3.7], [3.2, 4.8, 1.55, 2.85], [7.6, 4, 1.32, 2.35], [12.3, 5.4, 1, 1.7], [16.95, 3.9, .78, 1.1]].map(Object.freeze)),
+    out: d => Math.max(d * .39, (d + .18) / 2 - .11), z: Object.freeze(Array.from({ length: BAYS + 1 }, (_, j) => (BAYS / 2 - j) * BAY)) });
+  const SURROUND = Object.freeze({ x0: 2.18, x1: 2.91, out: .955 });
+  // The walk's blocks, four numbers a box (x0, z0, x1, z1), made once: each pier's tiers at body height, then the surround.
+  const BLOCKS = (() => {
+    const list = [];
+    for (const s of [-1, 1]) for (const z of PIER.z) for (const [y, h, w, d] of PIER.tiers) {
+      if (y - h / 2 >= BODY_TOP) continue;
+      const wall = X + s * CW, reach = PIER.out(d) + (d + PIER.cap) / 2, half = (w + PIER.cap) / 2;
+      list.push(Math.min(wall, wall + s * reach), CHAPEL_Z + z - half, Math.max(wall, wall + s * reach), CHAPEL_Z + z + half);
+    }
+    for (const s of [-1, 1]) list.push(Math.min(X + s * SURROUND.x0, X + s * SURROUND.x1), FRONT_Z, Math.max(X + s * SURROUND.x0, X + s * SURROUND.x1), FRONT_Z + SURROUND.out);
+    return Float64Array.from(list);
+  })();
 
   const progress = (z) => Math.min(1, Math.max(0, (HEAD_Z - z) / LENGTH));
   const inChapel = (x, z) => Math.abs(x - X) < CW && z > BACK_Z && z < FRONT_Z;
@@ -43,6 +65,17 @@
     const open = DOOR_HALF - r;
     return meetsBox(ax, az, bx, bz, X - CW - r, X - open, FRONT_Z, FRONT_Z + r) || meetsBox(ax, az, bx, bz, X + open, X + CW + r, FRONT_Z, FRONT_Z + r);
   };
+  // Whether the move a-b runs into a block grown by r. A body already inside one (a spot saved before it stood there)
+  // may step out or along it, never deeper, so it can always walk away.
+  const blocked = (ax, az, bx, bz, r) => {
+    for (let i = 0; i < BLOCKS.length; i += 4) {
+      const x0 = BLOCKS[i] - r, z0 = BLOCKS[i + 1] - r, x1 = BLOCKS[i + 2] + r, z1 = BLOCKS[i + 3] + r;
+      const depth = Math.min(ax - x0, x1 - ax, az - z0, z1 - az);
+      if (depth >= 0) { if (Math.min(bx - x0, x1 - bx, bz - z0, z1 - bz) > depth) return true; continue; }
+      if (meetsBox(ax, az, bx, bz, x0, x1, z0, z1)) return true;
+    }
+    return false;
+  };
   // A radius over HALF or DOOR_HALF closes the deck or the door (walkers use about 0.4).
   const clear = (ax, az, bx, bz, r) => {
     const aHall = az > HEAD_Z, bHall = bz > HEAD_Z;
@@ -59,7 +92,7 @@
       const ox = aIn ? bx : ax, oz = aIn ? bz : az, ix = aIn ? ax : bx, iz = aIn ? az : bz;
       if (oz <= FRONT_Z || !onIsland(ox, oz, r)) return false;
       const x = ix + (ox - ix) * (FRONT_Z - iz) / (oz - iz);
-      return Math.abs(x - X) <= DOOR_HALF - r && !meetsFront(x, FRONT_Z, ox, oz, r);
+      return Math.abs(x - X) <= DOOR_HALF - r && !meetsFront(x, FRONT_Z, ox, oz, r) && !blocked(x, FRONT_Z, ox, oz, r);
     }
     const aDeck = onDeck(ax, az, r), bDeck = onDeck(bx, bz, r);
     if (aDeck && bDeck) return true;
@@ -70,8 +103,9 @@
       const j = LAND_Z - r, x = ax + (bx - ax) * (j - az) / (bz - az);
       if (Math.abs(x - X) > HALF - r) return false;
     }
-    // The chapel grown by r, up to its front wall's face, and the front wall's band either side of the door.
-    return !meetsBox(ax, az, bx, bz, X - CW - r, X + CW + r, BACK_Z - r, FRONT_Z) && !meetsFront(ax, az, bx, bz, r);
+    // The chapel grown by r, up to its front wall's face, the front wall's band either side of the door, and the piers
+    // and the door's surround.
+    return !meetsBox(ax, az, bx, bz, X - CW - r, X + CW + r, BACK_Z - r, FRONT_Z) && !meetsFront(ax, az, bx, bz, r) && !blocked(ax, az, bx, bz, r);
   };
 
   // The fog bank: a box over the far bridge and the island, from 15 m out along the deck to 14 m past the island's back
@@ -105,5 +139,5 @@
   };
 
   BL.pokerCrossing = Object.freeze({ X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
-    ISLAND, ZONE, progress, zoneAt, clear, BANK, THICK, ENTER, OPEN, ZOOM_MAX, inBank, veil });
+    PIER, SURROUND, BLOCKS, ISLAND, ZONE, progress, zoneAt, clear, BANK, THICK, ENTER, OPEN, ZOOM_MAX, inBank, veil });
 })();

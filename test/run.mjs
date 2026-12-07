@@ -40560,11 +40560,11 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
     result.ready && result.t >= .65 && result.bytes < 2e6, JSON.stringify(result));
 } }] });
 // A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
-// Ember Den: on the chapel's island, on its apron beside the nave.
+// Ember Den: on the chapel's island, on its apron beside the nave, a metre in from the edge, past the middle pier.
 const POKER_ISLAND_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
   Object.defineProperty(window.BL, "visitSpot", { configurable: true, get: () => spot, set: v => { let held = true;
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
-      const C = window.BL.pokerCrossing; return { scene, place: "", x: C.X + C.CHAPEL.w / 2 + 2, y: 0, z: C.CHAPEL_Z, yaw: 0, view: null }; } }; } }); })()`;
+      const C = window.BL.pokerCrossing; return { scene, place: "", x: C.ISLAND.x1 - 1, y: 0, z: C.CHAPEL_Z, yaw: 0, view: null }; } }; } }); })()`;
 scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: POKER_ISLAND_SPOT }, steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
   const restored = await b.evaluate(`(() => { __ooga.advance(.1, 1 / 30); const P = BL.scenes.poker.debug.poker; return { restoredZone: P.crossing?.zone, restoredSalon: P.salon }; })()`);
   // The lowest tier draws ten lights: out on the island those are the chapel's hearth, then its windows, once the
@@ -40684,7 +40684,9 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const fog={chapelDrawnAtHead,bankDrawnAtHead,hallLightsAtHead,hallLightCount,remoteShownFromHall,chapelDrawnFromAir,camDistMid,fogFarMid,fogVeilMid,lightCountAt04,hallDrawnMid,
       orbitDistMid,distStep,birdsEyeRefusedMid,modeMid,aimedMid,stateAt05First,stateAt05Again,chapelDrawnLanded,fogVeilLanded,camDistLanded,fogFarLanded,lightCountLanded,remoteShownFromIsland};
     // A lap of the island, round the chapel on its apron, back to where it began on the forecourt.
-    const start={x:feet.x,z:feet.z},W=C.CHAPEL.w/2+2;let lapMinY=Infinity;
+    // On the clear path's middle, between the piers' reach and the island's edge.
+    let reach=0;for(let i=0;i<C.BLOCKS.length;i+=4)reach=Math.max(reach,C.BLOCKS[i+2]-C.X-C.CHAPEL.w/2);
+    const start={x:feet.x,z:feet.z},W=C.CHAPEL.w/2+(reach+C.APRON)/2;let lapMinY=Infinity;
     // The camera every frame of the lap, zoomed all the way out: the line from the Ooga's head to it never passes through
     // what the island's exterior exports as solid (the chapel to its roof, the piers to their tops, the edge wall, the rock
     // under the island's top), sampled along the line, and it never comes nearer the head than 3.5 m.
@@ -45788,14 +45790,60 @@ const pokerCrossingChecks = (BL) => {
     C.zoneAt(C.X, C.CHAPEL_Z) === C.ZONE.CHAPEL && C.zoneAt(C.X + 6, -60) === C.ZONE.HALL && C.zoneAt(0, 0) === C.ZONE.HALL);
   record("crossing: the deck holds a walker and the rails stop one",
     C.clear(C.X, -45, C.X, -80, r) && !C.clear(C.X, -60, C.X + 3, -60, r) && !C.clear(C.X + 1.7, -60, C.X + 1.7, -61, r));
+  // Between two piers, where only the wall stands in the way.
+  const bayMid = C.CHAPEL_Z + (C.PIER.z[1] + C.PIER.z[2]) / 2;
   record("crossing: the door is the only way through the chapel's walls",
     C.clear(C.X, C.FRONT_Z + 1, C.X, C.FRONT_Z - 1, r) && !C.clear(C.X + 6, C.FRONT_Z + 1, C.X + 6, C.FRONT_Z - 1, r) &&
-    !C.clear(C.ISLAND.x0 + 2, C.CHAPEL_Z, C.X - 15, C.CHAPEL_Z, r));
+    !C.clear(C.ISLAND.x0 + 2, bayMid, C.X - 15, bayMid, r));
   record("crossing: a lap of the apron stays dry",
-    [[C.ISLAND.x0 + 2, C.LAND_Z - 2], [C.ISLAND.x0 + 2, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 2, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 2, C.LAND_Z - 2]]
+    [[C.ISLAND.x0 + 1, C.LAND_Z - 2], [C.ISLAND.x0 + 1, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 1, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 1, C.LAND_Z - 2]]
       .every((p, i, a) => C.clear(p[0], p[1], a[(i + 1) % 4][0], a[(i + 1) % 4][1], r)) &&
-    !C.clear(C.ISLAND.x0 + 2, C.CHAPEL_Z, C.ISLAND.x0 - 1, C.CHAPEL_Z, r));
+    !C.clear(C.ISLAND.x0 + 2, bayMid, C.ISLAND.x0 - 1, bayMid, r));
   record("crossing: the back wall has no door", !C.clear(C.X, C.BACK_Z - 1, C.X, C.BACK_Z + 1, r) && !C.clear(C.X, C.BACK_Z + 1, C.X, C.BACK_Z - 1, r));
+  {
+    // The walk's blocks are the drawn ones: the piers on the cathedral's bay lines, each its tiers under 3 m with their
+    // cap band, and the door's surround the footprint of its geometry under 2.6 m, mapped as the exterior hangs it
+    // (turned about y, 0.45 out from the front wall).
+    const K = BL.pokerCathedral, room = BL.pokerSalons.ROOMS[0], B = C.BLOCKS, P = C.PIER, CW = C.CHAPEL.w / 2;
+    const lines = P.z.length === K.bayCount + 1 && P.z.every((z, j) => Math.abs(z - K.pier(room, 1, j).z) < 1e-9);
+    const v = BL.pokerLoungeDoor.surround().verts;
+    let sx0 = Infinity, sx1 = 0, sOut = 0;
+    for (let i = 0; i < v.length; i += 3) if (v[i + 1] < 2.6 && Math.abs(v[i]) > BL.pokerLoungeDoor.half - .1) { sx0 = Math.min(sx0, Math.abs(v[i])); sx1 = Math.max(sx1, Math.abs(v[i])); sOut = Math.max(sOut, .45 - v[i + 2]); }
+    const door = Math.abs(sx0 - C.SURROUND.x0) < .01 && Math.abs(sx1 - C.SURROUND.x1) < .01 && Math.abs(sOut - C.SURROUND.out) < .01;
+    // Where the lap goes: midway between the piers' reach and the island's edge.
+    let reach = 0;
+    for (let i = 0; i < B.length; i += 4) reach = Math.max(reach, B[i + 2] - C.X - CW);
+    const lane = CW + (reach + C.APRON) / 2;
+    // A step from the lane square into each pier, at its middle: refused into its footprint grown by the body, taken to
+    // just short of it.
+    const piers = [];
+    for (let i = 0; i < B.length; i += 4) {
+      if (B[i + 1] === C.FRONT_Z) continue; // the surround
+      const s = B[i] < C.X ? -1 : 1, z = (B[i + 1] + B[i + 3]) / 2;
+      // The pier's outermost face on that line (its plinth's), which the body stops short of.
+      let face = s > 0 ? B[i + 2] : B[i];
+      for (let j = 0; j < B.length; j += 4) if (Math.abs((B[j + 1] + B[j + 3]) / 2 - z) < 1e-9 && (B[j] < C.X ? -1 : 1) === s) face = s > 0 ? Math.max(face, B[j + 2]) : Math.min(face, B[j]);
+      piers.push(!C.clear(C.X + s * lane, z, (B[i] + B[i + 2]) / 2, z, r) && !C.clear(C.X + s * lane, z, face + s * (r - .02), z, r) && C.clear(C.X + s * lane, z, face + s * (r + .02), z, r));
+    }
+    // The lap on the lane, 0.05 m a step as a walker takes it, from the forecourt round the back and home, both ways, at
+    // the usual radius and at `wide`, the widest Ooga's.
+    const lap = (rad, dir) => {
+      const y = C.LAND_Z - 2.5, back = C.BACK_Z - C.APRON / 2, pts = [[C.X, y], [C.X + lane, y], [C.X + lane, back], [C.X - lane, back], [C.X - lane, y], [C.X, y]];
+      if (dir < 0) pts.reverse();
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const [ax, az] = pts[k], [bx, bz] = pts[k + 1], n = Math.ceil(Math.hypot(bx - ax, bz - az) / .05);
+        for (let i = 0; i < n; i++) if (!C.clear(ax + (bx - ax) * i / n, az + (bz - az) * i / n, ax + (bx - ax) * (i + 1) / n, az + (bz - az) * (i + 1) / n, rad)) return [ax + (bx - ax) * i / n, az + (bz - az) * i / n];
+      }
+      return null;
+    };
+    const wide = 0.6, laps = [lap(r, 1), lap(r, -1), lap(wide, 1), lap(wide, -1)];
+    // A body caught inside a pier (a spot saved where it now stands) walks out, and no deeper.
+    const s0 = B[0] < C.X ? -1 : 1, mz = (B[1] + B[3]) / 2, mid = (s0 > 0 ? B[2] : B[0]) - s0 * .1;
+    const escape = C.clear(mid, mz, mid + s0 * .05, mz, r) && !C.clear(mid, mz, mid - s0 * .05, mz, r);
+    record("rule: the chapel's piers are solid to a walker and the lap still goes round them (crossing: each pier and the door's surround refuse a step, the lap goes round both ways)",
+      lines && door && piers.length === 2 * P.z.length * 2 && piers.every(Boolean) && laps.every(p => p === null) && escape,
+      JSON.stringify({ lines, door, surround: [sx0, sx1, sOut].map(n => +n.toFixed(3)), piers: piers.length, refused: piers.filter(Boolean).length, lane: +lane.toFixed(3), reach: +reach.toFixed(3), laps, escape }));
+  }
   // A walker's steps, 0.05 m a frame, from 2 m before the front wall to 2 m inside it and back: the first refused step's start, or null.
   const walk = (x) => {
     const at = k => C.FRONT_Z + 2 - 0.05 * (k <= 80 ? k : 160 - k);
