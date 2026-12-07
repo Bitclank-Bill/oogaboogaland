@@ -30,6 +30,8 @@
     if (onStair(x,z)) return Math.max(BL.pokerVault.surfaceAt(x,lite),stairTop(Math.floor((z-front)/tread),lite));
     return BL.pokerVault.surfaceAt(x,lite);
   };
+  // The hearth's light in the chapel, from the middle of the hearth wall: across, up from the floor, out into the nave.
+  const HEARTH_LIGHT = Object.freeze({ x: 0, y: 2.08, z: 2.78 });
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
@@ -281,8 +283,8 @@
     const buildLounge=function* (slice){
       const r=ROOMS[0],entrance=rooms[0],g=interior(0,lite);
       entry=BL.pokerLoungeDoor.build(entrance,r,DOORS[0][3]-r.z-r.d/2);
-      // The closed inner leaves occlude the whole nave from the casino. Keep the
-      // passage and its moving doors drawable while Canvas skips the room behind them.
+      // The shut front leaves occlude the whole nave from the bridge and the forecourt. Keep the
+      // doorway and its moving leaves drawable while Canvas skips the room behind them.
       const room=lite ? (canvasInterior=add(entrance,null)) : entrance;
       room.geometry=g.geometry;solids[0]=g.solids;
       S.addChild(room,windowLight);
@@ -512,5 +514,5 @@
     return clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
       bz>front?ax+slope*(front-az):bx,Math.min(front,bz),radius);
   };
-  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge, onStair, stairX, stairHalf });
+  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge, onStair, stairX, stairHalf });
 })();

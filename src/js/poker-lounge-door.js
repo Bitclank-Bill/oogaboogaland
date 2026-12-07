@@ -96,8 +96,8 @@
       door.geometry.tintedMetal=.62;
       leaves.push(door);
     }
-    // The barrel of the passage retains the same pointed section at both thresholds. A door set
-    // straight into its wall (throat 0) has no barrel, only the surround and the leaves.
+    // A door set back in a thick wall (throat over 0) lines its reveal with the same pointed section at
+    // both faces. A door set straight into its wall (throat 0) has no reveal, only the surround and the leaves.
     if(throat>.001){
       const reveal=M.geometry();
       const quad=(coords,color)=>{

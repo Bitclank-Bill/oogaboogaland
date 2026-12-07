@@ -375,8 +375,8 @@
     else if (o.fog) { delete o.fog; delete o.fogNear; delete o.fogFar; }
   };
   const hearthLight=(lights,off,pulse,power)=>{
-    const r=BL.pokerSalons.ROOMS[0];
-    lights[off]=r.x;lights[off+1]=2.08;lights[off+2]=r.z-r.d/2+2.78;lights[off+3]=16;
+    const r=BL.pokerSalons.ROOMS[0],h=BL.pokerSalons.HEARTH_LIGHT;
+    lights[off]=r.x+h.x;lights[off+1]=r.y+h.y;lights[off+2]=r.z-r.d/2+h.z;lights[off+3]=16;
     const glow=(1+pulse)*power;
     lights[off+4]=1.83*glow;lights[off+5]=.92*glow;lights[off+6]=.37*glow;lights[off+7]=0;
   };
@@ -980,11 +980,11 @@
     }
     arrive(i);
   };
-  // The offline edition's lounge art: the visitor picks lounge.roompack while the pilot waits. The promise settles on
-  // whether a pack loaded (false when the visit ended or the pick failed); null while a pick is already open.
   // Within reach of the offline edition's plaque by the bridge head, on the deck, while its art is still to choose.
   const nearPackControl = () => !!packControl && !!BL.offlineLoungePack && pilot.player === avatar && !seated &&
     Math.hypot(avatar.root.position.x - packControl.position.x, avatar.root.position.z - packControl.position.z) < 2.2;
+  // The offline edition's lounge art: the visitor picks lounge.roompack while the pilot waits. The promise settles on
+  // whether a pack loaded (false when the visit ended or the pick failed); null while a pick is already open.
   const chooseLoungePack = () => {
     if(BL.offlineLoungePack.choosing)return null;
     pilot.setActive(false);
