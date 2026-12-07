@@ -2082,7 +2082,7 @@
         drawImageTriangle(shaded, imageVertices, a, b, d, 0, 0, width, height);
         drawImageTriangle(shaded, imageVertices, a, d, c, 0, 0, width, height);
       }
-      fogPicture(node, rec, shaded, columns, rows);
+      // No `fogPicture` here: `shaded` already carries the fog, from its record's colour (`canvasAddR` and the rest).
       ctx.restore();
       if (rec.matrix && (matrixDensity > 0 || rec.matrixPartial)) {
         // The old sampler drew only over real pigment quads. Mask its unchanged screen-space result through
@@ -2167,6 +2167,7 @@
     // with clear parts (a cutout, or one blended by its alpha) takes the fog only over what it paints: `image` drawn
     // again through `imageVertices` (`columns` by `rows` cells, as the caller just drew it) into `fogShape`, filled in
     // the fog's colour over its own coverage, and laid over the picture. An opaque picture takes a fill over its clip.
+    // A canvas-backed picture never comes here: its shade takes the fog with the rest of its light.
     const fogPicture = (node, rec, image, columns, rows) => {
       if (!pictureFog) return;
       const g = node.geometry, surface = g.imageSurface;
