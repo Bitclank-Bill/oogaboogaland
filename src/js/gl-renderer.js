@@ -2367,6 +2367,16 @@ void main() {
     let reducedCapture = false, cameraFeedCapture = false, cameraFeedRoom = false, cameraFeedSource = null, cameraFeedTurn = 0;
     const viewNodes = new WeakMap();
     let scopedView = false, collectingCapture = false, viewInstances = 0, captureOnlyInstances = 0;
+    // A frame with fog draws nothing whose bound lies wholly past its end (`fogFar`), where the fog has made it
+    // the fog's own colour: its sphere's nearest point beyond `fogCull` from the eye (`fogEye`), in no pass. A geometry
+    // that shows through the fog (`fogPierce`) or is a picture is drawn as before.
+    let fogCull = Infinity;
+    const fogEye = [0, 0, 0];
+    const pastFog = (geometry, s, o) => {
+      if (fogCull === Infinity || geometry.fogPierce || geometry.imageSurface) return false;
+      const dx = s[o] - fogEye[0], dy = s[o + 1] - fogEye[1], dz = s[o + 2] - fogEye[2], r = s[o + 3] + fogCull;
+      return dx * dx + dy * dy + dz * dz > r * r;
+    };
     let cameraFeedLast = -Infinity, cameraFeedFrameAt = 0, cameraFeedFrameMs = 16.7, cameraFeedLastPriority = false;
     let cameraFeedLevel = 1, cameraFeedGoodMs = 0, cameraFeedBadMs = 0, cameraFeedHoldUntil = 0, cameraFeedDetail = 0;
     const cameraFeedCandidates = [];
@@ -3554,6 +3564,7 @@ void main() {
       // Capture-only instances append after the room's prefix. They must never
       // enter its main, shadow or mirror draws, even when sharing a geometry.
       if (collectingCapture) return;
+      if (pastFog(node.geometry, rec.spheres, idx * 4)) { rec.count--; culled++; return; }
       if (node.smokeOpacity === 0 || hiddenFromCamera(node)) {
         rec.cameraHiddenCount++;
         suppressed++;
@@ -5393,6 +5404,8 @@ uniform float uDiffuseFloor;`)
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
       stableCasters=opts.stableShadowCasters===true;
+      fogCull = fog && fogFar > fogNear && !projection ? fogFar : Infinity;
+      fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       scopedView = !!opts.viewRoots;
       if (scopedView) {
         for (const node of opts.viewRoots) {
