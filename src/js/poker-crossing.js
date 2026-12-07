@@ -146,11 +146,13 @@
   // the walker's progress t (0 at the rail, 1 at the landing), its thresholds set by distance: over the water the hall's
   // haze holds until START, 10 m short of the edge, and thickens to THICK by ENTER, 12 m into the bank, where the hall
   // drops from view; the chapel's set takes over unseen at SWAP, under the thickest fog; from OPEN, 30 m before the
-  // landing, the bank thins to the chapel's own haze by the landing. `veil` is a pure function of its arguments with
-  // no memory, so a walker turning round in the fog meets the fog they walked through.
+  // landing, the bank lifts to the chapel's own haze by LIFTED, 10 m on, so the whole island stands revealed at once.
+  // `veil` is a pure function of its arguments with no memory, so a walker turning round in the fog meets the fog they
+  // walked through.
   const BANK = Object.freeze({ x0: X - ISLE.a - 25, x1: X + ISLE.a + 25, z0: ISLE.cz - ISLE.b - 20, z1: FOG_Z, top: 40, bottom: -110 });
   const THICK = Object.freeze({ near: 2, far: 15 }), ZOOM_MAX = 14;
   const START = progress(WATER_EDGE_Z + 10), ENTER = progress(FOG_Z - 12), OPEN = progress(LAND_Z + 30), SWAP = (ENTER + OPEN) / 2;
+  const LIFTED = progress(LAND_Z + 20);
   const OPEN_NEAR = 40, OPEN_FAR = 230, BEAMS_OPEN = 0.25;
   const inBank = (x, z) => x >= BANK.x0 && x <= BANK.x1 && z >= BANK.z0 && z <= BANK.z1;
   // Smoothstep of t across a..b: 0 before, 1 after, monotonic between.
@@ -161,7 +163,7 @@
   // passes the OPEN state, and is neither drawn nor lit.
   const veil = (t, ready, hall, out) => {
     if (!ready && t > OPEN) t = OPEN;
-    const shut = ease(t, START, ENTER), open = ease(t, OPEN, 1);
+    const shut = ease(t, START, ENTER), open = ease(t, OPEN, LIFTED);
     out.near = t < OPEN ? hall.near + (THICK.near - hall.near) * shut : THICK.near + (OPEN_NEAR - THICK.near) * open;
     out.far = t < OPEN ? hall.far + (THICK.far - hall.far) * shut : THICK.far + (OPEN_FAR - THICK.far) * open;
     out.mix = shut;

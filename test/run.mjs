@@ -40426,18 +40426,18 @@ const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a tabl
 } };
 scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
-// A reload's saved spot handed to the first arrival in the Ember Den: out on the bridge's deck, inside the fog bank at 0.45
-// of the way over. As the arrival's `enter` returns (before any frame), the fog it set up and whether the hall's room is
+// A reload's saved spot handed to the first arrival in the Ember Den: out on the bridge's deck over space, in the fog
+// bank at its thickest, midway between the crossing's ENTER (the hall gone) and SWAP (the chapel's set). As the arrival's `enter` returns (before any frame), the fog it set up and whether the hall's room is
 // shown are noted in `__fogFirst`.
 const POKER_FOG_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
   Object.defineProperty(window.BL, "visitSpot", { configurable: true, get: () => spot, set: v => { let held = true;
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
       queueMicrotask(() => { const P = window.BL.scenes.poker; window.__fogFirst = { veil: P.renderOpts.fogVeil, hall: P.debug.poker.room.root.visible }; });
-      const C = window.BL.pokerCrossing; return { scene, place: "", x: C.X, y: C.DECK_Y, z: C.HEAD_Z - .45 * C.LENGTH, yaw: 0, view: null }; } }; } }); })()`;
+      const C = window.BL.pokerCrossing; return { scene, place: "", x: C.X, y: C.DECK_Y, z: C.HEAD_Z - (C.ENTER + C.SWAP) / 2 * C.LENGTH, yaw: 0, view: null }; } }; } }); })()`;
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640,initScript:POKER_FOG_SPOT}, steps: [{ name: "Canvas bridge approach", why: "regression: closed chapel doors occlude the nave and the chapel has a bounded texture draw cost from the bridge and its open door", run: async b => {
   // rule: a reload inside the fog paints fog first, before the hall could show
-  const first=await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t}))()`);
-  record("a reload inside the fog paints fog first", first.veil === 1 && first.hall === false && first.t > .4, JSON.stringify(first));
+  const first=await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP}))()`);
+  record("a reload inside the fog paints fog first", first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
   const result=await b.evaluate(`(()=>{
     const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,C=BL.pokerCrossing;
     const ctx=document.getElementById("scene").getContext("2d"),draw=ctx.drawImage;
@@ -40549,8 +40549,8 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
       && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
 } };
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
-  const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,kind:__ooga.renderer.kind}))()`);
-  record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > .4, JSON.stringify(first));
+  const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
+  record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
 } }, { name: "Bridge reaches a readied lounge", why: "regression: the first frame after the way into the chapel opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
   const result = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, gl = document.getElementById("scene").getContext("webgl2"), feet = D.pilot.player.root.position;
@@ -40558,27 +40558,64 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
     for (let i = 0; i < 4000 && !P.salons.heirlooms; i++) __ooga.advance(1 / 60, 1 / 60);
     for (let i = 0; i < 900; i++) __ooga.advance(1 / 60, 1 / 60);
     const ready = !!P.salons.heirlooms;
-    D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - .6 * C.LENGTH }, yaw: 0, pitch: 0.17, dist: 3 });
+    D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - C.SWAP * C.LENGTH + 4 }, yaw: 0, pitch: 0.17, dist: 3 });
     __ooga.advance(1 / 60, 1 / 60);
     const upload = gl.bufferData;
     let bytes = 0;
     gl.bufferData = function (target, data, usage) { if (usage === gl.STATIC_DRAW) bytes += data.byteLength ?? data; return upload.apply(gl, arguments); };
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
-    for (let i = 0; i < 120 && P.crossing.t < .7; i++) __ooga.advance(1 / 60, 1 / 60);
+    for (let i = 0; i < 120 && P.crossing.t < C.SWAP + .01; i++) __ooga.advance(1 / 60, 1 / 60);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
     for (let i = 0; i < 30; i++) __ooga.advance(1 / 60, 1 / 60);
     delete gl.bufferData;
-    return { ready, t: P.crossing.t, bytes };
+    return { ready, t: P.crossing.t, swap: C.SWAP, bytes };
   })()`);
-  record("poker lounge: walking past 0.65 of the bridge uploads no more than a mesh or two, the rest readied on approach",
-    result.ready && result.t >= .65 && result.bytes < 2e6, JSON.stringify(result));
+  record("poker lounge: walking past the crossing's SWAP uploads no more than a mesh or two, the rest readied on approach",
+    result.ready && result.t >= result.swap && result.bytes < 2e6, JSON.stringify(result));
+} }, { name: "The island's reveal", why: "rule: from the hall's bar end nothing of the floating island shows past the fog bank, and once the fog lifts on the bridge the island, the chapel on it and the roots hanging under it all stand in view", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, R = __ooga.renderer, S = BL.scene, root = BL.scenes.poker.root;
+    // The island's rock (the shell's first mesh), the chapel (its tallest), and the roots' two meshes (\`pokerRoots.build\`,
+    // either tier) wherever they hang under the exterior.
+    const ext = P.salons.exterior, shell = ext.children[0], top = n => S.boundsOf(n.geometry).max[1];
+    const hanging = new Set([false, true].flatMap(lite => { const h = BL.pokerRoots.build(lite); return [h.roots, h.nodules]; }));
+    const roots = [], find = n => { if (hanging.has(n.geometry)) roots.push(n); for (const c of n.children) find(c); };
+    find(ext);
+    const nodes = { rock: shell.children[0], chapel: shell.children.filter(n => n.geometry).reduce((a, n) => top(n) > top(a) ? n : a), roots: roots[0], nodules: roots[1] };
+    // Drawn: on the visible graph, and its bounds' corners spanning some of the screen through the renderer's own projection.
+    const pt = {}, seen = n => {
+      if (!n) return "missing";
+      let on = false; S.traverseVisible(root, x => { if (x === n) on = true; });
+      if (!on) return "hidden";
+      const b = S.boundsOf(n.geometry), w = n.world, size = R.size;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < 8; i++) {
+        const x = i & 1 ? b.max[0] : b.min[0], y = i & 2 ? b.max[1] : b.min[1], z = i & 4 ? b.max[2] : b.min[2];
+        const p = R.project(w[0] * x + w[4] * y + w[8] * z + w[12], w[1] * x + w[5] * y + w[9] * z + w[13], w[2] * x + w[6] * y + w[10] * z + w[14], pt);
+        if (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+      }
+      return x1 >= 0 && x0 <= size.width && y1 >= 0 && y0 <= size.height ? "drawn" : "off screen";
+    };
+    const look = (y, z) => {
+      D.pilot.navigate({ position: { x: C.X, y, z }, yaw: 0, pitch: .17, dist: 3 });
+      for (let i = 0; i < 10; i++) __ooga.advance(1 / 30, 1 / 30);
+      S.updateWorld(root);
+      const out = { t: +P.crossing.t.toFixed(4) };
+      for (const k in nodes) out[k] = seen(nodes[k]);
+      return out;
+    };
+    return { roots: roots.length, bar: look(C.DECK_Y, C.HEAD_Z + 2), lifted: look(C.DECK_Y, C.LAND_Z + 25) };
+  })()`);
+  const parts = ["rock", "chapel", "roots", "nodules"];
+  record("poker crossing: from the bar end no island, chapel or root is drawn, and with the fog lifted 25 m short of the landing the island, the chapel and its roots are all drawn in view",
+    result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
 } }] });
 // A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
-// Ember Den: on the chapel's island, on its apron beside the nave, a metre in from the edge, past the middle pier.
+// Ember Den: on the chapel's island, on the forecourt's middle facing the door.
 const POKER_ISLAND_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
   Object.defineProperty(window.BL, "visitSpot", { configurable: true, get: () => spot, set: v => { let held = true;
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
-      const C = window.BL.pokerCrossing; return { scene, place: "", x: C.ISLAND.x1 - 1, y: 0, z: C.CHAPEL_Z, yaw: 0, view: null }; } }; } }); })()`;
+      const C = window.BL.pokerCrossing; return { scene, place: "", x: C.X, y: 0, z: C.FRONT_Z + C.FORECOURT / 2, yaw: 0, view: null }; } }; } }); })()`;
 scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: POKER_ISLAND_SPOT }, steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
   const restored = await b.evaluate(`(() => { __ooga.advance(.1, 1 / 30); const P = BL.scenes.poker.debug.poker; return { restoredZone: P.crossing?.zone, restoredSalon: P.salon }; })()`);
   // The lowest tier draws ten lights: out on the island those are the chapel's hearth, then its windows, once the
@@ -40673,7 +40710,9 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const chapelDrawnFromAir=drawn(P.salons.exterior);
     // Back down on the deck's first slab (a teleport onto the walkway would leave it the hall's floor, not the promenade).
     D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:C.HEAD_Z-1},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
-    hold("w",()=>P.crossing.t>=.4,30);
+    // The fog at its thickest, midway between the hall's leaving (ENTER) and the chapel's set (SWAP).
+    const tm=(C.ENTER+C.SWAP)/2;
+    hold("w",()=>P.crossing.t>=tm,30);
     const camDistMid=camDist(),fogFarMid=RO.fogFar,fogVeilMid=RO.fogVeil,lightCountAt04=RO.lightCount,hallDrawnMid=drawn(P.room.root);
     // Zoomed out on the bridge: the pilot's damping settles on the held distance, no jump the frame it is asked.
     const distBefore=D.pilot.orbit.dist;D.pilot.orbit.tDist=30;__ooga.advance(1/30,1/30);const distStep=Math.abs(D.pilot.orbit.dist-distBefore);
@@ -40685,12 +40724,12 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const birdsEyeRefusedMid=Pl.mode!=="birds-eye" && !(D.camera.orthoMix>0),modeMid=Pl.mode,aimedMid=Pl.aiming;
     if(Pl.aiming!==wasAiming)Pl.modeAction("mode-toggle");__ooga.advance(.3,1/30);
     // Stood at the bridge's middle, then again there after walking on into the fog and back.
-    const half={x:C.X,y:C.DECK_Y,z:C.HEAD_Z-.5*C.LENGTH};
+    const half={x:C.X,y:C.DECK_Y,z:C.HEAD_Z-tm*C.LENGTH};
     const state=()=>({...P.veil,lightCount:RO.lightCount,past:+fogPast().toFixed(6),hall:drawn(P.room.root),chapel:drawn(P.salons.exterior)});
     D.pilot.navigate({position:half,yaw:0,pitch:.17,dist:3});__ooga.advance(1/30,1/30);const stateAt05First=state();
-    hold("w",()=>P.crossing.t>=.6,10);hold("s",()=>P.crossing.t<=.4,10);
+    hold("w",()=>P.crossing.t>=tm+.05,10);hold("s",()=>P.crossing.t<=tm-.05,10);
     D.pilot.navigate({position:half,yaw:0,pitch:.17,dist:3});__ooga.advance(1/30,1/30);const stateAt05Again=state();
-    hold("w",()=>P.crossing.t>=.5,30);
+    hold("w",()=>P.crossing.t>=tm,30);
     const zoneMid=P.crossing.zone,tMid=P.crossing.t;
     hold("w",()=>P.crossing.zone===2 && feet.z<C.LAND_Z-2.5,30);
     const zoneLanded=P.crossing.zone,salonOnForecourt=P.salon;
@@ -40701,18 +40740,24 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     // A lap of the island, round the chapel on its apron, back to where it began on the forecourt.
     // On the clear path's middle, between the piers' reach and the island's edge.
     let reach=0;for(let i=0;i<C.BLOCKS.length;i+=4)reach=Math.max(reach,C.BLOCKS[i+2]-C.X-C.CHAPEL.w/2);
+    // From the landing on to the forecourt's middle, inside the parapet's round corners.
+    hold("w",()=>feet.z<=C.FRONT_Z+C.FORECOURT/2,10);
     const start={x:feet.x,z:feet.z},W=C.CHAPEL.w/2+(reach+C.APRON)/2;let lapMinY=Infinity;
     // The camera every frame of the lap, zoomed all the way out: the line from the Ooga's head (the scene's HEAD_UP over its
     // feet) to it never passes through what the island's exterior exports as solid (the chapel to its roof, the piers to
     // their tops, the edge wall, the rock under the island's top), sampled along the line, and it never comes nearer the
     // head than the scene's ISLE_NEAR, less the 0.1 m a frame's damping may take.
-    const {HEAD_UP,ISLE_NEAR}=P.island,K=BL.pokerCathedral,bay=K.bayWidth(C.CHAPEL),solid=BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]),camLap={checks:0,bad:null,drift:0};
+    const {HEAD_UP,ISLE_NEAR}=P.island,K=BL.pokerCathedral,bay=K.bayWidth(C.CHAPEL),solid=BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]),camLap={checks:0,bad:null,drift:0,overVoid:0,downVoid:0};
     // A solid the head itself stands in (a corner pier the walk lets the Ooga into) is passed by, as the camera passes it.
     const inSolid=(x,y,z,skip=null)=>{
       const n=solid.nave,half=(n.x1-n.x0)/2;
       if(x>n.x0&&x<n.x1&&z>n.z0&&z<n.z1&&y>n.y0&&y<n.ridge-(n.ridge-n.eave)*Math.abs(x-n.cx)/half)return "chapel";
       const B=solid.boxes;
-      for(let i=0;i<B.length;i+=6)if(!(skip&&skip.has(i))&&x>B[i]&&x<B[i+3]&&y>B[i+1]&&y<B[i+4]&&z>B[i+2]&&z<B[i+5])return B[i+1]<-1?"rock":"pier or wall "+i/6;
+      for(let i=0;i<B.length;i+=6)if(!(skip&&skip.has(i))&&x>B[i]&&x<B[i+3]&&y>B[i+1]&&y<B[i+4]&&z>B[i+2]&&z<B[i+5])return "pier or newel "+i/6;
+      // The island under its top and the parapet round its rim, by the crossing's own outline; past the rim is the void.
+      const I=solid.isle;
+      if(C.rim(x,z,0)&&y<I.top&&y>I.bottom)return "rock";
+      if(C.rim(x,z,0)&&!C.rim(x,z,I.t)&&y>I.foot&&y<I.top+I.h&&!(Math.abs(x-I.gx)<I.gap&&z>I.cz))return "parapet";
       return "";
     };
     const camCheck=()=>{
@@ -40723,6 +40768,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       for(let i=1;i<=60&&!hit;i++){const t=i/60;hit=inSolid(hx+(c.x-hx)*t,hy+(c.y-hy)*t,hz+(c.z-hz)*t,skip);}
       const near=Math.hypot(c.x-hx,c.y-hy,c.z-hz);
       if((hit||near<ISLE_NEAR-.1) && !camLap.bad)camLap.bad={x:c.x,y:c.y,z:c.z,hit,near,feet:{x:feet.x,y:feet.y,z:feet.z}};
+      if(!C.rim(c.x,c.z,0))camLap.overVoid++;
     };
     const low=()=>{lapMinY=Math.min(lapMinY,feet.y-walker.baseY);camCheck();};
     D.pilot.orbit.tDist=32;__ooga.advance(.5,1/30);
@@ -40738,6 +40784,12 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
         const c=D.camera.position,was=[c.x,c.y,c.z];__ooga.advance(.1,1/30);
         camLap.drift=Math.max(camLap.drift,Math.hypot(c.x-was[0],c.y-was[1],c.z-was[2]));
       }
+    // And swung out over the parapet at the east side, looking down past the rim at the roots: some of those views stand
+    // over the void.
+    for(let k=0;k<8;k++){
+      D.pilot.navigate({position:{x:C.ISLAND.x1-2,y:0,z:C.CHAPEL_Z-bay/2},yaw:k*Math.PI/4,pitch:1.1,dist:14});__ooga.advance(.1,1/30);
+      const before=camLap.overVoid;camCheck();camLap.downVoid+=camLap.overVoid-before;
+    }
     D.pilot.navigate({position:back,yaw:view.yaw,pitch:view.pitch,dist:3});__ooga.advance(.2,1/30);
     // In through the chapel's door.
     hold("w",()=>P.salon===0 && feet.z<C.FRONT_Z-3,10);
@@ -40826,7 +40878,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     __ooga.advance(.15,1/30);
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
-    return { fog, route, rides, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, zoneLanded, salonOnForecourt, salonInside, denRecorded,
+    return { fog, route, rides, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
       lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   {
@@ -40834,7 +40886,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const f = route.fog, near = (a, b) => Math.abs(a - b) < 1e-6, fj = JSON.stringify(f);
     record("from the walkway there is a fog bank and no chapel", !f.chapelDrawnAtHead && f.bankDrawnAtHead && f.hallLightsAtHead === f.hallLightCount, fj);
     record("mid-bridge the fog is at its thickest with neither light set", near(f.fogFarMid - f.camDistMid, 15) && f.fogVeilMid === 1 && f.lightCountAt04 === 0 && !f.hallDrawnMid, fj);
-    record("the chapel stands clear at the landing", f.chapelDrawnLanded && f.fogVeilLanded === 0 && near(f.fogFarLanded - f.camDistLanded, 152) && f.lightCountLanded === 19, fj);
+    record("the chapel stands clear at the landing", f.chapelDrawnLanded && f.fogVeilLanded === 0 && near(f.fogFarLanded - f.camDistLanded, 230) && f.lightCountLanded === 19, fj);
     record("turning round in the fog changes nothing twice", JSON.stringify(f.stateAt05First) === JSON.stringify(f.stateAt05Again), fj);
     record("the zoom is held on the bridge", f.orbitDistMid <= f.zoomMax && f.distStep < 2 && f.birdsEyeRefusedMid, fj);
     record("a player in the chapel is hidden from the hall and shown on the island", !f.remoteShownFromHall && f.remoteShownFromIsland, fj);
@@ -40842,11 +40894,11 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   }
   record("poker lounge: recline from the left seat or the right chaise foot, stand by action or movement",route.leftChaise && route.rightChaise && route.stood && route.leftByWalking);
   record("poker lounge: the fireside sectional lets the seated player select the turntable",route.seatedPick,JSON.stringify(route.pickInfo));
-  record("a walk from the promenade crosses the bridge to the forecourt", route.zoneAtHead === 0 && route.zoneMid === 1 && route.tMid > .45 && route.tMid < .55 && route.zoneLanded === 2, JSON.stringify(route));
+  record("a walk from the promenade crosses the bridge to the forecourt", route.zoneAtHead === 0 && route.zoneMid === 1 && Math.abs(route.tMid - route.tm) < .05 && route.zoneLanded === 2, JSON.stringify(route));
   record("the chapel door is where the lounge begins", route.salonOnForecourt === -1 && route.salonInside === 0 && route.denRecorded, JSON.stringify(route));
   record("a lap of the island returns to the forecourt without touching water", route.lapClosed && route.lapMinY >= 0, JSON.stringify(route));
-  // rule: on the island the line from the Ooga's head to the camera stays clear of the chapel and the island's rock
-  record("on the island the line from the Ooga's head to the camera stays clear of the chapel and the island's rock", route.camLap.checks > 64 && !route.camLap.bad && route.camLap.drift < .01, JSON.stringify(route.camLap));
+  // rule: on the island the line from the Ooga's head to the camera stays clear of the chapel, the parapet and the rock
+  record("on the island the line from the Ooga's head to the camera stays clear of the chapel, the parapet and the island's rock, and swings out over the void past the rim", route.camLap.checks > 64 && !route.camLap.bad && route.camLap.drift < .01 && route.camLap.downVoid > 0, JSON.stringify(route.camLap));
   record("walking back restores the hall", route.salonBack === -1 && route.lightCountBack === route.hallLightCount && route.fogBack[0] === route.hallFog[0], JSON.stringify(route));
   record("a reload on the island stands on the island", restored.restoredZone === 2 && restored.restoredSalon === -1, JSON.stringify(restored));
   record("low tier keeps the hearth and windows lit", lowTier.hearth && lowTier.windows, JSON.stringify(lowTier));
@@ -41065,7 +41117,7 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
     const shown = root => { let n = 0, inst = 0; BL.scene.traverseVisible(root, x => { if (x.geometry) n++; if (x.instanceData) inst++; }); return { n, inst }; };
     D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z + 2 }, yaw: 0, pitch: .17, dist: 3 }); B.advance(.2, 1 / 30);
     const bank = P.fogBank.root.visible ? shown(P.fogBank.root) : { n: 0, inst: 0 };
-    D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - .4 * C.LENGTH }, yaw: 0, pitch: .17, dist: 3 }); B.advance(.2, 1 / 30);
+    D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - (C.ENTER + C.SWAP) / 2 * C.LENGTH }, yaw: 0, pitch: .17, dist: 3 }); B.advance(.2, 1 / 30);
     const bridge = shown(P.crossingBridge.root).n, fog = Array.isArray(RO.fog) && RO.fogFar > RO.fogNear && RO.fogVeil === 1, painted = B.renderer.stats.info.passes.main.calls;
     D.pilot.navigate({ position: { x: 3.8, y: 0, z: 31.9 }, yaw: -.16, pitch: .09, dist: 4.5 }); B.advance(.2, 1 / 30);
     return { kind: B.renderer.kind, bank, bridge, fog, painted };

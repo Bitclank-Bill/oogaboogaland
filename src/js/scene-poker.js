@@ -1060,8 +1060,9 @@
   const clampTarget = p => { if(promenade){p.y=Math.max(.5,p.y);return;} if(upperView()){clampUpper(p);return;} if(outdoors() || salon===0 && p.z >= BL.pokerCrossing.FRONT_Z){p.y=Math.max(.5,p.y);return;} if (salon > 0 || salon===0) { salonClamp(p, currentSalon(), 0.6); return; } p.x = clamp(p.x, -22 - BL.pokerFloor.WEST_EXTENSION, eastLimit(p, 22)); p.z = clamp(p.z, -34, 34); p.y = clamp(p.y, 0.5, onTerrace(p.x,p.z)?Infinity:7); };
   // On the island the camera keeps the ray from the Ooga's head (or the target, with no Ooga driven) to itself clear of
   // what stands solid there in 3D (`pokerLoungeExterior.solids`): the chapel to its eaves and roof, the buttress piers to
-  // their tops, the edge wall, and the island under its top, so the rock only where the ray would pass under the apron
-  // inside the footprint (a camera out over the water looking back is wanted). Each is `ISLE_CLEAR` wider (the low ones
+  // their tops, the parapet round the rim and the newels at its gap, and the island under its top, so the rock only where
+  // the ray would pass under the ground inside the rim (a camera swung out over the parapet, over the void, looking down
+  // at the roots or back at the chapel, is wanted). Each is `ISLE_CLEAR` wider (the low ones
   // `ISLE_LOW`, but never more than half the head's distance from it), and one the head stands in is passed by. A blocked camera comes in along its ray, but never nearer than
   // `ISLE_NEAR`: there it holds that distance and rises (the look's pitch with it) to the lowest angle that clears, at
   // most `ISLE_CAP`. It is a continuous function of where things stand and of the view asked for, so nothing drifts.
@@ -1107,6 +1108,73 @@
     const t = num / den;
     if (den > 0) { if (t < clip.t1) clip.t1 = t; } else if (t > clip.t0) clip.t0 = t;
   };
+  // The island's outline grown by g on each half-size, at t along the segment held in `edgeRay`, as
+  // |x/(a+g)|^n + |z/(b+g)|^n about its middle: 1 or under inside. Along a line its n-th root is a norm, so convex, and the
+  // inside is one stretch of t: `edgeSpan` finds it in lo..hi (into `span`, t0 > t1 when there is none) by a ternary
+  // search for the least value and a bisection each way from it.
+  const edgeRay = { I: null, hx: 0, hz: 0, dx: 0, dz: 0 }, span = { t0: 1, t1: 0 }, band = { t0: 1, t1: 0 };
+  const edgeSum = (t, g) => {
+    const r = edgeRay, I = r.I;
+    return Math.pow(Math.abs(r.hx + r.dx * t - I.cx) / (I.a + g), I.n) + Math.pow(Math.abs(r.hz + r.dz * t - I.cz) / (I.b + g), I.n);
+  };
+  const edgeSpan = (g, lo, hi) => {
+    span.t0 = 1; span.t1 = 0;
+    if (lo > hi) return span;
+    let a = lo, b = hi;
+    for (let i = 0; i < 40; i++) { const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3; if (edgeSum(m1, g) < edgeSum(m2, g)) b = m2; else a = m1; }
+    const m = (a + b) / 2;
+    if (edgeSum(m, g) > 1) return span;
+    let p = lo, q = m;
+    if (edgeSum(lo, g) > 1) for (let i = 0; i < 30; i++) { const k = (p + q) / 2; if (edgeSum(k, g) > 1) p = k; else q = k; }
+    else q = lo;
+    span.t0 = q; p = m; q = hi;
+    if (edgeSum(hi, g) > 1) for (let i = 0; i < 30; i++) { const k = (p + q) / 2; if (edgeSum(k, g) <= 1) p = k; else q = k; }
+    else p = hi;
+    span.t1 = p;
+    return span;
+  };
+  // The stretch of t in 0..hi at which the segment's height lies between y0 and y1, into `band`.
+  const yBand = (hy, dy, y0, y1, hi) => {
+    if (Math.abs(dy) < 1e-9) { const on = hy > y0 && hy < y1; band.t0 = on ? 0 : 1; band.t1 = on ? hi : 0; return band; }
+    let u = (y0 - hy) / dy, v = (y1 - hy) / dy;
+    if (u > v) { const w = u; u = v; v = w; }
+    band.t0 = Math.max(0, u); band.t1 = Math.min(hi, v);
+    return band;
+  };
+  // The first t in p0..p1 (a stretch inside the parapet) that is out of its gap, or `hit` when none comes before it. The
+  // gap is the column |x - gx| < gap - c on the north side; the parapet the head stands in (t 0) is passed by.
+  const parapetFrom = (I, p0, p1, hit, c) => {
+    if (p0 >= hit) return hit;
+    const r = edgeRay, g = I.gap - c;
+    let t = p0;
+    if (g > 0) {
+      let g0 = 1, g1 = 0;
+      if (Math.abs(r.dx) < 1e-9) { if (Math.abs(r.hx - I.gx) < g) { g0 = -Infinity; g1 = Infinity; } }
+      else { g0 = (I.gx - g - r.hx) / r.dx; g1 = (I.gx + g - r.hx) / r.dx; if (g0 > g1) { const w = g0; g0 = g1; g1 = w; } }
+      if (t >= g0 && t < g1 && r.hz + r.dz * t > I.cz) t = g1;
+    }
+    return t > p1 || t <= 0 || t >= hit ? hit : t;
+  };
+  // The first t under `hit` at which the segment meets the island under its top or its parapet round the rim
+  // (`pokerLoungeExterior.solids`'s `isle`), both low, so each `ISLE_LOW` wider; the gap and the void past the rim are clear.
+  const isleEdge = (I, hx, hy, hz, dx, dy, dz, hit) => {
+    const c = ISLE_LOW, r = edgeRay;
+    r.I = I; r.hx = hx; r.hz = hz; r.dx = dx; r.dz = dz;
+    yBand(hy, dy, I.bottom - c, I.top + c, hit);
+    if (band.t0 <= band.t1) { edgeSpan(c, band.t0, band.t1); if (span.t0 <= span.t1 && span.t0 > 0 && span.t0 < hit) hit = span.t0; }
+    yBand(hy, dy, I.foot - c, I.top + I.h + c, hit);
+    if (band.t0 > band.t1) return hit;
+    edgeSpan(c, band.t0, band.t1);
+    const o0 = span.t0, o1 = span.t1;
+    if (o0 > o1) return hit;
+    // Inside the outer face grown by c and outside the inner face shrunk by it: before the inner face and after it.
+    edgeSpan(-(I.t + c), o0, o1);
+    const i0 = span.t0, i1 = span.t1;
+    if (i0 > i1) return parapetFrom(I, o0, o1, hit, c);
+    if (i0 > o0) hit = parapetFrom(I, o0, i0, hit, c);
+    if (o1 > i1) hit = parapetFrom(I, i1, o1, hit, c);
+    return hit;
+  };
   // The first t in 0..1 at which the segment (hx, hy, hz) + t (dx, dy, dz) meets the island's solids; 1 when clear.
   const isleHit = (hx, hy, hz, dx, dy, dz) => {
     const S = BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]), B = S.boxes, n = S.nave;
@@ -1125,6 +1193,8 @@
       if (Math.abs(dz) < 1e-9) { if (hz <= z0 || hz >= z1) continue; } else { let u = (z0 - hz) / dz, v = (z1 - hz) / dz; if (u > v) { const w = u; u = v; v = w; } if (u > t0) t0 = u; if (v < t1) t1 = v; }
       if (t0 <= t1 && t0 < best) best = t0;
     }
+    const e = isleEdge(S.isle, hx, hy, hz, dx, dy, dz, best);
+    if (e < best) best = e;
     // The nave: walls and the two roof slopes, a convex prism clipped plane by plane (Cyrus-Beck), each plane moved out by
     // the clearance along its normal; as with a box, passed by with the head inside it and held to half the head's
     // distance from its nearest plane when nearer than the clearance.

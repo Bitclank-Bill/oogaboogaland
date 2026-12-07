@@ -266,7 +266,7 @@
     };
     cells(-a,a,5).forEach(([xa,xb],i)=>{
       const top=Math.min(north(xa),north(xb));
-      cells(b,top,lite?6:12).forEach(([za,zb],k)=>parts.push(BL.pokerMarble.slab({w:xb-xa,h:.3,d:zb-za,seed:131+i+7*k,veins:3,on:"top",offset:{x:(xa+xb)/2,y:-.15,z:(za+zb)/2}})));
+      cells(b,top,lite?24:12).forEach(([za,zb],k)=>parts.push(BL.pokerMarble.slab({w:xb-xa,h:.3,d:zb-za,seed:131+i+7*k,veins:3,on:"top",offset:{x:(xa+xb)/2,y:-.15,z:(za+zb)/2}})));
       const rest=clipTo([[xa,z1+1],[xb,z1+1],[xb,top],[xa,top]],hull);
       if(rest.length>2)flat(edge,rest,rgb(BL.pokerMarble.WHITE));
     });
@@ -457,12 +457,14 @@
   // What stands solid round the chapel for a camera on its island, in the world (`r` the chapel's room): `nave`, its
   // walls up to the eave and the roof falling from the ridge over its middle (x = cx) to the eave at the wall line (the
   // eaves' overhang, 27 m up, left out);
-  // `boxes`, six numbers a box (x0, y0, z0, x1, y1, z1): each buttress pier's tiers and finial, the island under its top
-  // (y 0) and the edge wall round it, open across the bridge's landing. Made once a page.
+  // `boxes`, six numbers a box (x0, y0, z0, x1, y1, z1): each buttress pier's tiers and finial, and the two newels at the
+  // parapet's gap; and `isle`, the island's outline (`pokerCrossing.ISLE`: cx, cz, a, b, n), solid under its top (`top`)
+  // down to `bottom`, and the parapet round it, from the rim `t` in and from `foot` up to `top + h`, open where |x - gx|
+  // is under `gap` on the north side (z > cz). Outside the rim is the void. Made once a page.
   let solidCache=null;
   const solids=r=>{
     if(solidCache)return solidCache;
-    const I=BL.pokerCrossing.ISLAND,X=BL.pokerCrossing,a=r.w/2,b=r.d/2,eave=r.y+r.h-ROOF.eaveDrop,list=[];
+    const X=BL.pokerCrossing,a=r.w/2,b=r.d/2,eave=r.y+r.h-ROOF.eaveDrop,list=[];
     const push=(x0,y0,z0,x1,y1,z1)=>list.push(Math.min(x0,x1),y0,Math.min(z0,z1),Math.max(x0,x1),y1,Math.max(z0,z1));
     for(const s of [-1,1])for(const pz of PIER.z){
       const wx=r.x+s*a,z=r.z+pz;
@@ -472,12 +474,11 @@
       }
       push(wx,r.y+18.9,z-.76,wx+s*1.23,r.y+22.22,z+.76);
     }
-    push(I.x0,r.y-30,I.z0,I.x1,r.y,I.z1);
-    const t=WALL.T,top=r.y+WALL.top,open=X.HALF+WALL.P/2;
-    push(I.x0-t,r.y,I.z0-t,I.x0,top,I.z1+t);push(I.x1,r.y,I.z0-t,I.x1+t,top,I.z1+t);push(I.x0-t,r.y,I.z0-t,I.x1+t,top,I.z0);
-    push(I.x0-t,r.y,I.z1,X.X-open,top,I.z1+t);push(X.X+open,r.y,I.z1,I.x1+t,top,I.z1+t);
+    // The gap's newels (`parapet`), 0.7 m square to the top of their balls, standing on the rim either side of the gap.
+    for(const s of [-1,1])push(X.X+s*X.GAP_HALF,r.y-.1,X.LAND_Z-.6,X.X+s*(X.GAP_HALF+.7),r.y+1.75,X.LAND_Z+.1);
     solidCache=Object.freeze({nave:Object.freeze({x0:r.x-a,x1:r.x+a,z0:r.z-b,z1:r.z+b,y0:r.y-30,
-      eave,ridge:eave+ROOF.rise,cx:r.x}),boxes:Float64Array.from(list)});
+      eave,ridge:eave+ROOF.rise,cx:r.x}),boxes:Float64Array.from(list),
+      isle:Object.freeze({cx:I.cx,cz:I.cz,a:I.a,b:I.b,n:I.n,top:r.y,bottom:r.y+BOTTOM,foot:r.y-.1,h:P.h,t:P.t,gx:X.X,gap:X.GAP_HALF})});
     return solidCache;
   };
   // The island's own geometries, unpacked, for the checks (test/run.mjs): the ground, the parapet and the rock.

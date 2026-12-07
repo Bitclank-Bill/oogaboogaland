@@ -454,12 +454,12 @@
       if(n.geometry)set.add(n.geometry);
       for(const child of n.children)gather(child,set);
     };
-    // The chapel is built a slice a frame from 8 m short of the bridge head on, and whatever is left in one step at
-    // 0.65 of the way over, so it stands complete before the island.
+    // The chapel is built a slice a frame from 8 m short of the bridge head on, and whatever is left in one step at the
+    // crossing's SWAP, under the thickest fog, so it stands complete before the veil shows it.
     const approach=(position,id)=>{
       if(lounge.ready || id!==-1 || BL.offlineLoungePack || Math.abs(position.y)>=6)return;
       const C=BL.pokerCrossing,out=C.zoneAt(position.x,position.z)!==C.ZONE.HALL;
-      if(out && C.progress(position.z)>=.65)lounge.step(Infinity);
+      if(out && C.progress(position.z)>=C.SWAP)lounge.step(Infinity);
       else if(out || Math.hypot(position.x-C.X,position.z-C.HEAD_Z)<8)lounge.step(4);
     };
     // The chapel built at once, for a spawn inside it or out on the crossing.
