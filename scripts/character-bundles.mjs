@@ -152,6 +152,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       readManifest(previous.source, lane);
     } else {
       const state = { version: 1, lane, openedOn: dayOf(now()), round: rock, entries: [] };
+      // rock holds the lane's last merged manifest: its withdrawn records still pace their authors.
+      let merged = null;
+      try { merged = previous ? readManifest(previous.source, lane) : null; } catch { merged = null; }
+      if (merged?.withdrawn && Object.keys(merged.withdrawn).length) state.withdrawn = merged.withdrawn;
       await gh.commit(branch, current, [{ path: manifestPath(lane), source: manifestText(state) }], [], `Open ${lane} character bundle`);
     }
     return gh.api("pulls", "POST", { head: branch, base: "rock", ...describe(lane, { entries: [] }) });

@@ -101,8 +101,9 @@ Contributors are asked to finish their changes locally and send one version
   00:00 UTC queues it in place of the waiting version. A new push to the same PR
   counts too: its earlier entry is withdrawn at once (an entry whose PR moved on
   fails validation), and the lane's manifest keeps it under `withdrawn` until its
-  path is queued again (the newest record across lanes counts), so the count
-  holds on every sweep. The same bytes sent again, from any head, count nothing and keep their
+  path is queued again (the newest record across lanes counts), and a lane's next
+  bundle opens with the records from the last merged manifest on `rock`, so the
+  count holds on every sweep. The same bytes sent again, from any head, count nothing and keep their
   `queuedAt`.
 - **Replaced stays replaced.** An entry's `replaced` lists the content hashes of
   the versions it replaced (the last `REPLACED_KEPT`, 16), and a withdrawn record

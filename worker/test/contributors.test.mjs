@@ -786,36 +786,46 @@ test("rename migration preserves held custom submissions, revalidates provenance
 });
 
 // One owner's custom character queued from PR 6, and a newer version arriving in PR 7.
-const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual", records = () => ({}), none = false } = {}) => {
+const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual", records = () => ({}), none = false, merged = null } = {}) => {
   const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40), oldHead = "d".repeat(40);
   const path = "src/characters/cave-name.js", owner = { login: "owner", id: 42, type: "User" };
   const base = lane === "daily" ? safeCharacterSource({ handle: "cave-name", github: "owner", joined: 1, lastCommit: 2 }) : renameBase;
   const v1 = base.replace("lastCommit: 2", "lastCommit: 3"), v2 = base.replace("lastCommit: 2", "lastCommit: 4");
   const old = { pr: 6, head: oldHead, author, path, base: rock, hash: digest(v1), lane, queuedAt, versions, ...queued({ v2 }) };
   const files = new Map([[rock, new Map([[path, { source: base, sha: rock }]])], [sourceHead, new Map([[path, { source: v2, sha: sourceHead }]])]]);
-  const prs = LANES.map((lane, i) => {
+  const prs = LANES.filter((lane) => lane !== merged).map((lane) => {
+    const i = LANES.indexOf(lane);
     const record = records({ v1, v2, rock })[lane], head = String(i + 1).repeat(40);
     const state = { version: 1, lane, openedOn: "2026-10-04", entries: lane === old.lane && !none ? [old] : [], ...(record ? { withdrawn: { [path]: { path, author: "owner", base: rock, lane, ...record } } } : {}) };
     files.set(head, new Map([[manifestPath(lane), { source: JSON.stringify(state) }], ...(lane === old.lane && !none ? [[path, { source: v1 }]] : [])]));
     return { number: i + 1, state: "open", user: { login: bot }, head: { sha: head, ref: `automation/characters-${lane}-round`, repo: { full_name: repo } }, base: { ref: "rock", repo: { full_name: repo } } };
   });
   const sourcePr = { number: 7, state: "open", user: owner, head: { sha: sourceHead, ref: "ooga", repo: { full_name: "owner/land" } }, base: { ref: "rock", repo: { full_name: repo } } };
+  if (merged) {
+    const record = records({ v1, v2, rock })[merged];
+    files.get(rock).set(manifestPath(merged), { source: JSON.stringify({ version: 1, lane: merged, openedOn: "2026-10-03", entries: [],
+      withdrawn: { [path]: { path, author: "owner", base: rock, lane: merged, ...record } } }) });
+  }
+  const branches = new Map();
   const writes = [], statuses = new Map(), comments = [], clock = { now: NOW };
   let sequence = 10, reviews = [];
   const gh = { repo,
     tree: async () => files.get(rock),
     file: async (sha, name) => files.get(sha)?.get(name) || null,
-    list: async (url) => url.endsWith("/commits") ? [{ sha: sourceHead }] : url.endsWith("/reviews") ? reviews : url.endsWith("/comments") ? [] : prs,
+    list: async (url) => url.startsWith("pulls?state=closed") ? [] : url.endsWith("/commits") ? [{ sha: sourceHead }] : url.endsWith("/reviews") ? reviews : url.endsWith("/comments") ? [] : prs,
     commit: async (branch, expected, additions, deletions) => {
-      const pr = prs.find(row => row.head.ref === branch); assert.equal(pr.head.sha, expected);
+      const pr = prs.find(row => row.head.ref === branch); assert.equal(pr ? pr.head.sha : branches.get(branch), expected);
       const next = new Map(files.get(expected));
       for (const file of additions) next.set(file.path, { source: file.source });
       for (const name of deletions) next.delete(name);
-      const sha = String(sequence++).padStart(40, "0"); files.set(sha, next); pr.head.sha = sha;
+      const sha = String(sequence++).padStart(40, "0"); files.set(sha, next); if (pr) pr.head.sha = sha; else branches.set(branch, sha);
       writes.push({ branch, additions, deletions }); return sha;
     },
     api: async (url, method, data) => {
       if (url === "git/ref/heads/rock") return { object: { sha: rock } };
+      if (url.startsWith("git/ref/heads/")) { const sha = branches.get(decodeURIComponent(url.slice(14))); return sha ? { object: { sha } } : null; }
+      if (url === "git/refs" && method === "POST") { branches.set(data.ref.slice(11), data.sha); return { object: { sha: data.sha } }; }
+      if (url === "pulls" && method === "POST") { const pr = { ...data, number: 20 + prs.length, state: "open", user: { login: bot }, head: { sha: branches.get(data.head), ref: data.head, repo: { full_name: repo } }, base: { ref: "rock", repo: { full_name: repo } } }; prs.push(pr); return pr; }
       if (url.startsWith("collaborators/")) return { permission: OPERATORS.some((op) => url.includes(op.login)) ? "admin" : "read" };
       if (url.startsWith("statuses/")) { statuses.set(url.slice(9) + ":" + data.context, data); return {}; }
       if (url.endsWith("/comments")) { comments.push({ number: Number(url.split("/")[1]), body: data.body }); return {}; }
@@ -832,9 +842,10 @@ const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count
     }
   };
   const coordinator = createCoordinator(gh, bot, () => new Date(clock.now));
-  const manual = prs[LANES.indexOf(lane)];
-  return { coordinator, manual, sourcePr, sourceHead, path, v2, files, writes, statuses, comments, clock,
-    entries: () => JSON.parse(files.get(manual.head.sha).get(manifestPath(lane)).source).entries,
+  const bundle = () => prs.find((row) => row.head.ref.startsWith(`automation/characters-${lane}-`));
+  const manual = bundle();
+  return { coordinator, manual, bundle, sourcePr, sourceHead, path, v2, files, writes, statuses, comments, clock,
+    entries: () => JSON.parse(files.get(bundle().head.sha).get(manifestPath(lane)).source).entries,
     intake: () => coordinator.intake({ pr: 7, head: sourceHead }),
     review: (on) => { reviews = on ? [{ user: { ...OPERATORS[0], type: "User" }, state: "APPROVED", commit_id: manual.head.sha }] : []; },
     gate: () => statuses.get(`${manual.head.sha}:Character bundle safety`),
@@ -923,6 +934,16 @@ test("the newest withdrawn record counts, whichever lane holds it", async () => 
   await f.intake();
   assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
   assert.deepEqual(f.entries(), []);
+});
+
+test("withdrawn records carry into the next bundle after the one holding them merges", async () => {
+  const f = pacingFixture({ none: true, merged: "manual", records: ({ v1, v2 }) => ({
+    manual: { pr: 6, head: "e".repeat(40), hash: digest(v1), replaced: [digest(v2)], queuedAt: "2026-10-03T09:00:00.000Z", versions: { day: "2026-10-03", count: 3 } } }) });
+  await f.intake();
+  assert.equal(f.intakeStatus().state, "failure", "the replaced version is still refused from the merged bundle's record");
+  assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("replaced by your newer version from #6")));
+  const opened = JSON.parse(f.files.get(f.bundle().head.sha).get(manifestPath("manual")).source);
+  assert.deepEqual([opened.entries, opened.withdrawn[f.path].pr], [[], 6]);
 });
 
 test("a version replaced by a withdrawn one is still refused, after midnight too", async () => {
