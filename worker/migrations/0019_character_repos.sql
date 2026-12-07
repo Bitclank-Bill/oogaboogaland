@@ -1,14 +1,16 @@
--- Characters read from contributors' own repositories (docs/character-repos.md). An account links one public
--- repository, by GitHub's numeric repository id, so a rename cannot hand it to anyone else; each character it publishes
--- is kept as its validated baked file, gzipped, by the SHA-256 of its JSON. Deleting the account deletes both.
+-- Characters read from contributors' own repositories (docs/character-repos.md). Each account's repository is found by
+-- the standard's name, <login>/ooga-characters, then followed by GitHub's numeric repository id, so a rename keeps it
+-- and cannot hand it to anyone else; a row with no repo_id records that none was found and when it was last looked
+-- for. Each character it publishes is kept as its validated baked file, gzipped, by the SHA-256 of its JSON. Deleting
+-- the account deletes both.
 
 CREATE TABLE character_repos (
   player_id  INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
-  repo_id    INTEGER NOT NULL UNIQUE,         -- GitHub numeric repository id
-  repo       TEXT    NOT NULL,                -- owner/name when last read, for showing only
+  repo_id    INTEGER UNIQUE,                  -- GitHub numeric repository id; NULL while none is found
+  repo       TEXT,                            -- owner/name when last read, for showing only
   head       TEXT,                            -- the commit last read
   etag       TEXT,                            -- the repository's ETag then, so an unchanged one costs a 304
-  checked_at INTEGER NOT NULL DEFAULT 0,      -- unix seconds of the last read
+  checked_at INTEGER NOT NULL DEFAULT 0,      -- unix seconds of the last read or look
   error      TEXT                             -- what the last read refused, shown to its owner
 );
 

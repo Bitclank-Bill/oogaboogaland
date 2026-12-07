@@ -3,7 +3,8 @@
 Status: the baked format, its validator, the repository reader and the Worker's side are built, and one character has
 moved: w-s-bitcoin's Ooga is read from [w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters).
 The Worker's side is on in staging (`CHARACTER_REPOS`) and off in production. Still to do: a place in the page to link
-a repository (today only the API), new handles not yet in the cast, and the studio's publish button.
+a "Check now" button in the page, new handles not yet in the cast, and the studio's publish button. How a contributor's
+agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 
 ## What exists now
 
@@ -20,10 +21,12 @@ a repository (today only the API), new handles not yet in the cast, and the stud
   their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
   largest (Bitcoin-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
 - `worker/src/character-repos.js` (migration `0019_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
-  - `GET`, `POST {"repository": "owner/name"}` and `DELETE /api/characters/repo` for the signed-in account, and
-    `POST /api/characters/repo/sync`. Linking refuses a repository that is private or not the account's own (by numeric
-    ids) or already linked to another account.
-  - Reading: on linking, on Sync, and from `/api/me` at most every five minutes in the background. An unchanged
+  - Nothing is linked by hand: the repository is `<login>/ooga-characters`, public, on the player's own account, found
+    by that name and then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
+    withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;
+    `POST /api/characters/repo/sync` is Check now.
+  - Reading: on sign-in, then from `/api/me` at most every five minutes in the background; an account with no such
+    repository is looked for again once a day, one request. An unchanged
     repository costs one conditional request (a 304). Each character must pass the validator, belong to the owner's
     login, already be in the island's cast as that login's (a new Ooga still joins through the usual pull request
     for now), and not be published by another account. A file that fails keeps its last good revision and the reason
@@ -65,7 +68,7 @@ server's work is one validator over one file, and an approval is never needed.
 
 ## The repository standard
 
-A contributor links one public repository to their GitHub account. Its layout:
+A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account. Its layout:
 
 ```
 ooga.json                      the manifest
@@ -84,10 +87,10 @@ characters/<handle>/
 }
 ```
 
-- **Linking.** In the studio or the account panel, a signed-in contributor names the
-  repository. The Worker records its numeric repository id and the owner's numeric
-  account id, never just the names, so a rename or transfer cannot hand a character
-  to someone else. A repository owned by anyone but the signed-in account is refused.
+- **Finding it.** The repository is always `<login>/ooga-characters` on the contributor's
+  own account, so nothing is linked by hand: making it is the opt-in. The Worker finds it
+  by that name, then records its numeric repository id and checks the owner's numeric
+  account id, so a rename keeps it and a transfer cannot hand a character to someone else.
 - **Handles.** A handle is reserved to the account the first time it is published,
   checked against the existing cast and reserved names. An account holds at most a
   few characters (four, say), one of which it plays as its own Ooga.
@@ -96,7 +99,7 @@ characters/<handle>/
 
 ## When the island reads it
 
-On sign-in, and on a "Publish" press in the studio, the Worker makes one conditional
+On sign-in, and on a "Check now" press, the Worker makes one conditional
 request for the default branch's head commit (an ETag, so an unchanged repository
 costs nothing against the rate limit). Unchanged: done. Changed: it fetches
 `ooga.json` and each `character.json` at that commit, validates them, and stores each
@@ -232,7 +235,7 @@ one at a time.
 
 ## Costs and limits
 
-- **GitHub.** One conditional request per sign-in per linked account, a few more on a
+- **GitHub.** One request a day for each signed-in account without a repository; one conditional request per read for one with it, a few more on a
   change, through the Worker's existing token.
 - **Storage.** One D1 row per published character, its file gzipped (tens to a few hundred KB).
 - **Room.** One digest per body record, sent only on a change.

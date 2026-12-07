@@ -24,7 +24,7 @@ const me = async (request, env, ctx) => {
   try { found = await (request.method === "DELETE" ? getSessionForRemoval : getSessionFromRequest)(request, env, true); }
   catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   // A linked character repository is read again in the background, at most every few minutes (character-repos.js).
-  if (request.method === "GET" && found && ctx && characterReposEnabled(env)) ctx.waitUntil(syncOnVisit(env, found.player.id).catch(() => {}));
+  if (request.method === "GET" && found && ctx && characterReposEnabled(env)) ctx.waitUntil(syncOnVisit(env, found.player).catch(() => {}));
   if (request.method === "GET") return json({ player: found ? publicPlayer(found.player) : null,
     character: found ? found.character : null, donations: !!env.DONATIONS, tess: !!env.ANTHROPIC_API_KEY, highscores: !!env.DB, highscoreSnapshots: !!env.DB, arcadePlays: !!env.DB, connectionReports: !!env.DB && !!env.CONNECTION_REPORT_LIMITER,
     games: env.GAMES ? [...GAME_KINDS.keys()] : [], equipment: equipmentEnabled(env), characterRepos: characterReposEnabled(env),

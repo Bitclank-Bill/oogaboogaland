@@ -22,6 +22,9 @@ Tell the player at the start what it takes from them, and do the rest yourself:
   sign in (section 9). Until then they can visit [oogabooga.land](https://oogabooga.land)
   signed out.
 
+Once their Ooga is live, later changes can go through a repository of their own instead,
+with no PR or review (section 10).
+
 ## 1. Get set up
 
 Do this first, before the file. Every step runs on the player's own computer. Ask before
@@ -425,3 +428,125 @@ Finish by telling the player, in plain words, where their Ooga is and what is le
 - **Signing in earlier is refused.** The island signs in only an account whose Ooga it
   already has. A player who tries too soon lands back on the island signed out, with
   nothing lost, and can try again later.
+
+## 10. Your own character repository
+
+Once a player's Ooga is live, they can keep it in a repository of their own and change it
+there: no PR, no bundle, no waiting for a maintainer. The island finds the repository by
+its name, reads it when they sign in, checks it, and shows the new look to everyone around
+them. The whole design is in [character-repos.md](character-repos.md); this section is what
+you do.
+
+**Not for a first Ooga yet.** The island reads a repository only for an Ooga already in its
+cast under the same GitHub login. A new player goes through sections 1 to 9 first; this is
+the way to change it afterwards.
+
+**Not everywhere yet.** The island reads these repositories where the maintainers have
+switched it on: staging ([oogaboogaland-staging.wickedsmartbitcoin.workers.dev](https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev)) today, the live island later. Tell the
+player which, and do not promise a change on oogabooga.land before it is switched on there.
+
+### The name, the owner and the settings
+
+The island looks for exactly one repository per player and never anywhere else:
+
+- **Name:** `ooga-characters`, spelled exactly so.
+- **Owner:** the player's own GitHub account, the login their Ooga is named for:
+  `https://github.com/<login>/ooga-characters`. Not an organization, not someone else's
+  account, and not a fork of another player's.
+- **Visibility:** public. The island reads it without any permission from the player, the
+  way anyone can read a public repository. A private repository is invisible to it, and
+  making one private, deleting it, or transferring it to another account takes back
+  everything it published: the island shows its own copy again.
+- **Branch:** the default branch (usually `main`). The island reads its newest commit and
+  nothing else, so a change shows only once it is pushed there.
+- **Nothing else to set.** No collaborators, deploy keys, tokens, secrets, webhooks, GitHub
+  Apps or Actions. Do not add any for the island's sake, and never put a token or password
+  in the repository: it is public.
+
+Renaming the repository later is harmless (the island remembers it by GitHub's id), but keep
+the name: it is how the island found it, and how it finds it again if it is ever recreated.
+
+### What goes in it
+
+```
+ooga.json                             which characters it holds
+characters/<login>/character.json     the baked character: the only file the island reads
+characters/<login>/src/<login>.js     what it is baked from (optional, for people)
+README.md                             optional
+```
+
+`ooga.json` is exactly this, with the player's login:
+
+```json
+{ "standard": 1, "characters": ["<login>"] }
+```
+
+No other fields. Up to four handles may be listed, but today the island accepts only the
+one its cast already has for this login, so list just that.
+
+`character.json` is the Ooga **baked**: plain data the bake tool writes from the character
+file, never code. Never write it by hand. The island never runs anything in the repository;
+it reads these two files, at most 4 KB and 2 MiB, and checks the baked file with the same
+validator the bake tool runs.
+
+### Make it
+
+From the folder that holds the player's `oogaboogaland` clone (section 1), with `gh` signed
+in as the player and their OK, since it puts the repository on GitHub in public:
+
+```bash
+gh repo create ooga-characters --public --description "My Oogas for Ooga Booga Land" --clone
+cd ooga-characters
+git config user.name "$(gh api user --jq .login)"
+git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
+mkdir -p characters/<login>/src
+printf '{ "standard": 1, "characters": ["%s"] }\n' "<login>" > ooga.json
+cd ..
+```
+
+`gh repo create` with a bare name makes it on the signed-in account. Check the owner it
+printed is the player's login.
+
+### Bake and push a change
+
+1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
+   `src/characters/<login>.js`, and show it in the studio. If the island's copy has already
+   moved to `src/characters-baked/<login>.json`, put the player's source back as
+   `src/characters/<login>.js` (from their repository's `src/`) and move the `.json` aside for
+   the session: the build refuses a handle in both places. Do not commit either change to
+   the island's clone.
+2. Bake it straight into their repository:
+
+   ```bash
+   npm run build
+   npm run character:bake -- <login> ../ooga-characters/characters/<login>/character.json
+   cp src/characters/<login>.js ../ooga-characters/characters/<login>/src/
+   ```
+
+   The bake prints the file's size and `passes the check`. A failure names what is wrong;
+   fix the character file and bake again. Nothing that fails here would pass on the island.
+3. Commit and push, with the player's OK:
+
+   ```bash
+   cd ../ooga-characters
+   git add ooga.json characters
+   git commit -m "Update <login>'s Ooga"
+   git push
+   ```
+
+### When the island shows it
+
+- **Signing in** makes the island look at once. Otherwise, while the player is signed in, it
+  reads the repository again at most every five minutes, and an account it found no
+  repository for is looked at again once a day. The quickest way to have a fresh push read is
+  to sign out and in again.
+- Players near them see the new look straight away when it has the same parts as before (new
+  colours, meshes or proportions). A change that adds or removes parts shows from the next
+  place they walk into, and for everyone else from their next visit.
+- **What the island read.** Signed in, the player can open `/api/characters/repo` on the
+  island where they signed in (`https://oogabooga.land/api/characters/repo`, or the same path
+  on staging) in their browser: it shows the repository found,
+  the commit read, what is published, and in `error` anything refused and why. A refused
+  file changes nothing: the last good version stays up.
+- To go back to the island's own copy, remove the handle from `ooga.json` (or delete the
+  repository) and push.
