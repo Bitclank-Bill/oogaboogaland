@@ -1,0 +1,197 @@
+# Characters from contributors' own repositories
+
+Status: proposal. Nothing here is built yet.
+
+Today every character is a file in `src/characters/`, merged through the bundle
+PRs (`docs/character-bundles.md`). Plain data merges itself each night. Custom code,
+about half the cast, waits 24 hours and then for a maintainer to read and approve
+it, because that code runs in every visitor's browser.
+
+This proposal hands each character to the person it belongs to. A contributor keeps
+their characters in a GitHub repository of their own, built to one standard. The
+island reads it when they sign in and shows the change to everyone around them. No
+maintainer approves anything. The rules are strict enough, and simple enough to
+check, that a small validator is the whole review.
+
+## The one idea that makes it safe
+
+**The island never runs a contributor's code.** It accepts only *baked* characters:
+plain data that the game's own code draws and animates. A contributor may write as
+much code as they like to make their Ooga, in their own repository, with our kit,
+on their own machine or in their own GitHub Actions. What reaches us is the output:
+meshes, colours, look fields, voice lines and switches from a fixed list.
+
+Data can be checked completely, quickly and deterministically. Code cannot. So the
+server's work is one validator over one file, and an approval is never needed.
+
+## The repository standard
+
+A contributor links one public repository to their GitHub account. Its layout:
+
+```
+ooga.json                      the manifest
+characters/<handle>/
+  character.json               the baked character, the only file the island reads
+  src/                         optional: whatever the contributor builds it from
+.github/workflows/ooga.yml     optional: our template that bakes and checks on push
+```
+
+`ooga.json`:
+
+```json
+{
+  "standard": 1,
+  "characters": ["satoshi-ooga", "satoshi-ooga-winter"]
+}
+```
+
+- **Linking.** In the studio or the account panel, a signed-in contributor names the
+  repository. The Worker records its numeric repository id and the owner's numeric
+  account id, never just the names, so a rename or transfer cannot hand a character
+  to someone else. A repository owned by anyone but the signed-in account is refused.
+- **Handles.** A handle is reserved to the account the first time it is published,
+  checked against the existing cast and reserved names. An account holds at most a
+  few characters (four, say), one of which it plays as its own Ooga.
+- **Public and pinned.** The island reads the repository at an exact commit SHA. A
+  published revision is that commit's `character.json`, stored by its digest.
+
+## When the island reads it
+
+On sign-in, and on a "Publish" press in the studio, the Worker makes one conditional
+request for the default branch's head commit (an ETag, so an unchanged repository
+costs nothing against the rate limit). Unchanged: done. Changed: it fetches
+`ooga.json` and each `character.json` at that commit, validates them, and stores each
+valid one in R2 under its digest with a D1 row (account, handle, digest, body
+version, commit). An invalid file changes nothing: the last good revision stays, and
+the contributor sees the validator's message in the studio.
+
+Optionally, the repository's workflow template calls a publish hook after its own
+check passes, so a push shows up without signing in again.
+
+## Showing it to everyone
+
+- **Players nearby.** The room already tells pages about bodies and equipment. It
+  adds the character's revision digest. A page that lacks that digest fetches it once
+  (a few KB to a few tens of KB, cached by digest, immutable), then swaps the Ooga on
+  its next frame, as the wardrobe already does. Nearby players might see the old look
+  for a moment.
+- **Everyone else, and offline Oogas.** The roster's NPCs need every character
+  without anyone being online. Each deploy bakes the current published set into the
+  page, as `characters.gen.js` does today. Between deploys, the page reads one small
+  list of digests that changed since its build (`/api/characters?since=<build>`),
+  served through the edge cache. This is the catalog of #831, fed by repositories
+  instead of the bundle PRs.
+- **UX.** First load is the same as today. A change arrives within a sign-in or a
+  push, not at the next midnight bundle or approval.
+
+## The baked format
+
+`character.json` is canonical JSON, a few rules wide:
+
+- `standard` and `body`: the repository standard and the **body version** it was
+  baked against (see Versions).
+- `handle`, `display`, `joined`: as today's character files.
+- `look`: the documented look fields only (skin, hair, fur, height, build and the
+  listed flags).
+- `parts`: one mesh per named part of that body version (`head`, `headClosed`,
+  `torso`, `upperArmL`, `foreArmL`, `handL`, ..., `club`, `hat`, and the attachment
+  points the body version lists). Each mesh is vertices and faces with colours from
+  a palette, in the part's own frame, the frame the game animates. No part may reach
+  past its envelope in that body version (a torso cannot be a wall, a hat cannot be a
+  tower).
+- `behaviours`: switches from a fixed list the game's own code implements:
+  `petRidesHat`, `skater`, `gasMask`, `stoneAxe`, `nunchaku`, a worn jetpack, a pet
+  with legs... A new behaviour is a game change we make once, and then anyone can
+  turn it on.
+- `voice`: the poke line and idle lines.
+
+Nothing else. No functions, no URLs, no fields the standard does not list.
+
+## Airtight, cheap rules
+
+One validator, shared unchanged by the Worker, the studio and a contributor's own
+check, as `chat-policy.js` and `reaction-policy.js` are shared today. A contributor
+who passes it locally passes on the server. It checks:
+
+1. **Shape.** Exactly the listed fields and types; canonical JSON; total size at most
+   a fixed cap (256 KiB, say).
+2. **Geometry.** Per part: a vertex and face count cap, finite numbers, every vertex
+   inside the part's envelope for that body version, faces only indexing real
+   vertices, colours from the palette. Per character: a total triangle cap, so no
+   Ooga costs more to draw than the most detailed one today.
+3. **Behaviours.** Only listed switches, with their documented parameters in range.
+4. **Text.** `display` and voice lines pass the existing character text screen,
+   lengths capped.
+5. **Identity.** The handle is the account's own reserved handle; the body version
+   is one the island supports.
+
+All of it is a single linear pass. Nothing is run, rendered or judged by hand.
+
+What the validator cannot catch (a crude shape, an offensive picture made of blocks)
+is handled after the fact, as chat is: a report button, and maintainer tools to hide
+a revision, roll a character back, or ban an account's publishing. Rollback is cheap
+because every revision is kept by digest.
+
+## Versions
+
+Bodies will change: more realistic proportions, more joints, new movement. A
+character is baked against one **body version**, and the island supports more than
+one at a time.
+
+- Each body version is a published spec: its parts, their frames and envelopes, its
+  attachment points and the behaviours it offers.
+- When we ship a new body version, the old one keeps working for a stated window (a
+  few months). During it, old characters are drawn on the old rig, mapped onto the new
+  animation where the new rig adds joints (an extra joint moves with its parent).
+- Each new version comes with a migration guide: what moved, what is new, and for the
+  kit's builders what changed. A contributor who builds from source re-runs the bake
+  against the new kit and fixes what the guide lists. One who edits in the studio
+  presses "Upgrade" and checks the result.
+- After the window, a character still on the old version falls back to the hashed
+  default look until its owner upgrades. The studio warns them well before that.
+
+## The kit and the studio
+
+- The bake tool is ours, versioned with the body version: today's
+  `models.buildCaveman`, `hero-body.js`, `dress` hooks and the build kit `k`, run
+  once on the contributor's side to produce `character.json`. Their code runs only
+  there.
+- The studio becomes the friendly path: edit, preview, bake, and either commit to the
+  linked repository (through the contributor's own GitHub sign-in, with their
+  consent) or download the file to commit themselves.
+- `docs/make-your-ooga.md` becomes "make your Ooga repository": create it from our
+  template repository, edit, check, push.
+
+## Moving the current cast
+
+1. Build the baked format, the validator and the bake tool for the current body
+   version. Bake all 58 existing characters with them, as a check that the format
+   carries everything the cast does today. A character it cannot carry shows which
+   behaviour needs adding to the list.
+2. Ship the reading side behind a switch: the island reads baked characters from the
+   page and from R2, and the room carries revision digests.
+3. Open linking. Each existing contributor gets a template repository already holding
+   their baked character, to adopt when they like. Until they do, the in-tree
+   version stays.
+4. Once the cast has moved, retire the manual bundle lane, then the daily lane.
+   `src/characters/` keeps only what has not moved.
+
+## Costs and limits
+
+- **GitHub.** One conditional request per sign-in per linked account, a few more on a
+  change, through the Worker's existing token.
+- **Storage.** A few tens of KB per revision in R2, a row in D1.
+- **Room.** One digest per body record, sent only on a change.
+- **Not covered:** a genuinely new kind of behaviour or movement still needs a game
+  change from us. Looks, gear, colours, voice and existing behaviours never need a
+  maintainer again.
+
+## Open questions
+
+- How many characters may one account hold, and may one be a character that is not
+  their own Ooga (a pet, a costume)?
+- Does a contributor's own Ooga still need to be a contributor (a merged PR), or is
+  linking a repository enough?
+- Should the studio commit for the contributor, which needs a GitHub permission we do
+  not ask for today, or only hand them the file?
+- How long should an old body version keep working?
