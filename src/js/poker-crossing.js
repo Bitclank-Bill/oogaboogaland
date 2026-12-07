@@ -66,12 +66,17 @@
     return meetsBox(ax, az, bx, bz, X - CW - r, X - open, FRONT_Z, FRONT_Z + r) || meetsBox(ax, az, bx, bz, X + open, X + CW + r, FRONT_Z, FRONT_Z + r);
   };
   // Whether the move a-b runs into a block grown by r. A body already inside one (a spot saved before it stood there)
-  // may step out or along it, never deeper, so it can always walk away.
+  // may step out or along it, never deeper, so it can always walk away; out by the face it is nearest, never on through
+  // the block past the face across from it.
   const blocked = (ax, az, bx, bz, r) => {
     for (let i = 0; i < BLOCKS.length; i += 4) {
       const x0 = BLOCKS[i] - r, z0 = BLOCKS[i + 1] - r, x1 = BLOCKS[i + 2] + r, z1 = BLOCKS[i + 3] + r;
-      const depth = Math.min(ax - x0, x1 - ax, az - z0, z1 - az);
-      if (depth >= 0) { if (Math.min(bx - x0, x1 - bx, bz - z0, z1 - bz) > depth) return true; continue; }
+      const fx0 = ax - x0, fx1 = x1 - ax, fz0 = az - z0, fz1 = z1 - az, depth = Math.min(fx0, fx1, fz0, fz1);
+      if (depth >= 0) {
+        if (Math.min(bx - x0, x1 - bx, bz - z0, z1 - bz) > depth) return true;
+        if (depth === fx0 ? bx >= x1 : depth === fx1 ? bx <= x0 : depth === fz0 ? bz >= z1 : bz <= z0) return true;
+        continue;
+      }
       if (meetsBox(ax, az, bx, bz, x0, x1, z0, z1)) return true;
     }
     return false;

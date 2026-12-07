@@ -150,6 +150,9 @@
     const environmentVertices = new Float64Array((ENVIRONMENT_GRID + 1) ** 2 * 5), environmentClip = new Float64Array(40), environmentClipped = new Float64Array(40);
     const imageVertices = new Float64Array(13 * 9 * 5), imageView = mat4.create();
     let canvasMatrix = null, canvasMatrixContext = null;
+    // `fogPicture`'s scratch for a picture with clear parts: the picture drawn again, then filled in the fog's colour
+    // over what it covers alone. Made the first time one is fogged, grown to the canvas.
+    let fogShape = null, fogShapeContext = null;
     let canvasCoverage = new WeakMap();
     const active = [];
     let sortCapacity = 0, sortIds = new Uint32Array(0), sortKeys = new Float64Array(0), sortWork = sortScratch(0);
@@ -2079,7 +2082,7 @@
         drawImageTriangle(shaded, imageVertices, a, b, d, 0, 0, width, height);
         drawImageTriangle(shaded, imageVertices, a, d, c, 0, 0, width, height);
       }
-      fogPicture(node, rec);
+      fogPicture(node, rec, shaded, columns, rows);
       ctx.restore();
       if (rec.matrix && (matrixDensity > 0 || rec.matrixPartial)) {
         // The old sampler drew only over real pigment quads. Mask its unchanged screen-space result through
@@ -2135,7 +2138,7 @@
           -(imageVertices[11] - imageVertices[1]) * scale / imageHeight, x, y);
         ctx.drawImage(image, 0, 0);
         dimPicture(surface);
-        fogPicture(node, rec);
+        fogPicture(node, rec, image, 1, 1);
         ctx.restore();
         return;
       }
@@ -2145,7 +2148,7 @@
         drawImageTriangle(image, imageVertices, a, d, c, 0, 0, width, height);
       }
       dimPicture(surface);
-      fogPicture(node, rec);
+      fogPicture(node, rec, image, columns, rows);
       ctx.restore();
     };
     // A picture, all but light added to the view, as dim as the scene asks (`pictureDim`): darkened inside its clip.
@@ -2160,16 +2163,40 @@
     };
     // The scene's distance fog over a picture (`pictureFog`, only with `fog`), as the WebGL renderer's picture program
     // takes it: the fog's colour over it inside its clip, by its record's depth, less its fogPierce (a `fogKeep` one's
-    // kept, anyone else's cut by the veil). Light added to the view fades by its own alpha, as a cutout picture keeps
-    // its unfogged: a fill would paint the clear parts of either.
-    const fogPicture = (node, rec) => {
+    // kept, anyone else's cut by the veil). Light added to the view fades by its own alpha and takes none. A picture
+    // with clear parts (a cutout, or one blended by its alpha) takes the fog only over what it paints: `image` drawn
+    // again through `imageVertices` (`columns` by `rows` cells, as the caller just drew it) into `fogShape`, filled in
+    // the fog's colour over its own coverage, and laid over the picture. An opaque picture takes a fill over its clip.
+    const fogPicture = (node, rec, image, columns, rows) => {
       if (!pictureFog) return;
       const g = node.geometry, surface = g.imageSurface;
-      if (surface.blend === "add" || surface.cutout) return;
+      if (surface.blend === "add") return;
       const k = Math.min(1, Math.max(0, (-rec.depth - fogNear) / (fogFar - fogNear))) * (1 - (g.fogPierce || 0) * (g.fogKeep ? 1 : 1 - fogVeil));
       if (k <= 0) return;
       const alpha = ctx.globalAlpha;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (surface.cutout || surface.blend) {
+        const left = Math.max(0, Math.floor(rec.scrMinX) - 1), top = Math.max(0, Math.floor(rec.scrMinY) - 1);
+        const w = Math.min(width, Math.ceil(rec.scrMaxX) + 1) - left, h = Math.min(height, Math.ceil(rec.scrMaxY) + 1) - top;
+        if (w <= 0 || h <= 0) return;
+        if (!fogShape) { fogShape = document.createElement("canvas"); fogShapeContext = fogShape.getContext("2d"); }
+        if (fogShape.width < width) fogShape.width = width;
+        if (fogShape.height < height) fogShape.height = height;
+        const t = fogShapeContext;
+        t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = "source-over"; t.globalAlpha = 1; t.clearRect(left, top, w, h);
+        t.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+        for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
+          const a = (y * (columns + 1) + x) * 5, b = a + 5, c = a + (columns + 1) * 5, d = c + 5;
+          drawImageTriangle(image, imageVertices, a, b, d, 0, 0, width, height, false, t);
+          drawImageTriangle(image, imageVertices, a, d, c, 0, 0, width, height, false, t);
+        }
+        t.globalCompositeOperation = "source-in"; t.fillStyle = veilStyle; t.fillRect(left, top, w, h);
+        t.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = alpha * k;
+        ctx.drawImage(fogShape, left, top, w, h, left, top, w, h);
+        ctx.globalAlpha = alpha;
+        return;
+      }
       ctx.globalAlpha = alpha * k;
       ctx.fillStyle = veilStyle;
       ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);

@@ -274,10 +274,8 @@
         // in front of the handoff at the same width and height as seen inside.
         const chimney=add(shell,BL.pokerHearth.surround(BL.pokerHearth.crownY,lite),0,0,-b-.1);
         chimney.scale.x=chimney.scale.y=chimney.scale.z=2;chimney.rotation.y=Math.PI;
-        // The rose shows through the fog bank's haze, and keeps doing so while the bank's veil is up (`fogKeep`). Its
-        // geometry is the nave's own window, so the rose inside pierces the chapel's haze too.
-        const roseGeometry=C.roseGlass();roseGeometry.fogPierce=1;roseGeometry.fogKeep=true;
-        const rose=add(shell,roseGeometry,0,20.66,-b-2.02);
+        // The nave's own rose window (its fog flags are its builder's, poker-cathedral.js).
+        const rose=add(shell,C.roseGlass(),0,20.66,-b-2.02);
         rose.rotation.y=Math.PI;rose.scale.x=rose.scale.y=2;
       }else{
         const doorway=add(shell,null,0,0,2*b+.45);doorway.rotation.y=Math.PI;
