@@ -40564,7 +40564,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const L = RO.lights, near = (a, b) => Math.abs(a - b) < 1e-4;
     const hearth = near(L[0], r.x + h.x) && near(L[1], r.y + h.y) && near(L[2], r.z - r.d / 2 + h.z) && L[3] > 0;
     let windows = win[3] > 0;
-    for (let i = 8; i < 80; i++) windows &&= near(L[i], win[i - 8]);
+    for (let i = 0; i < win.length; i++) windows &&= near(L[8 + i], win[i]);
     const out = { hearth, windows, slot0: Array.from(L.subarray(0, 4)), slot1: Array.from(L.subarray(8, 12)), window0: Array.from(win.subarray(0, 4)) };
     __ooga.renderer.setQuality(quality); __ooga.advance(.1, 1 / 30); return out;
   })()`);
