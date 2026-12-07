@@ -411,27 +411,79 @@
     return pack(M.shaded(round, flat));
   };
 
-  // A nine-light hanukkiah in polished gold: a stepped foot, a knopped stem, four pairs of nested arms curving up to
-  // tulip cups, drip pans and candles, the shamash raised in the middle. Flame tips stand at the cups' height + 0.42.
+  // A nine-light hanukkiah in polished gold, a showpiece for the bar: a stepped foot set with sapphires inside a bead
+  // ring, a knopped stem with a Star of David medallion front and back, four pairs of nested beaded arms ending in
+  // knops, flared tulip cups with drip pans, glowing cream and pale blue candles and two-tone flames; the shamash raised
+  // in the middle. Flame tips stand at the cups' height + 0.42.
+  const MENORAH_LIFT = .06;
   const menorah = lite => {
-    const brass = "#d9b25e", round = [], flat = [];
-    round.push(lathe([[0, 0], [.33, 0], [.34, .03], [.30, .06], [.24, .08], [.22, .12], [.12, .16], [.07, .2], [.05, .26], [.09, .3],
-      [.05, .34], [.045, .5], [.08, .54], [.045, .58], [.04, .85], [0, .85]], brass, lite ? 12 : 24, .12));
+    const brass = "#e0b862", deep = "#b8893a", round = [], flat = [];
+    const knop = (x, y, z, r, color = brass, glow = .18) => round.push(M.moved(lathe([[0, -r], [.75 * r, -.6 * r], [r, 0], [.75 * r, .6 * r], [0, r]], color, lite ? 6 : 10, glow), x, y, z));
+    round.push(lathe([[0, 0], [.34, 0], [.35, .025], [.33, .04], [.31, .05], [.31, .07], [.27, .085], [.24, .1], [.22, .13], [.15, .155],
+      [.09, .18], [.06, .22], [.05, .26], [.095, .29], [.1, .3], [.095, .31], [.05, .34], [.045, .5], [.085, .53], [.09, .54],
+      [.085, .55], [.045, .58], [.04, .85], [0, .85]], brass, lite ? 14 : 28, .16));
+    // A ring of gold beads round the foot's edge, sapphires and crystals set into its top step.
+    if (!lite) for (let k = 0; k < 28; k++) { const a = k * tau / 28; knop(.335 * Math.cos(a), .045, .335 * Math.sin(a), .014, deep, .2); }
+    for (let k = 0; k < (lite ? 4 : 8); k++) {
+      const a = (k + .5) * tau / (lite ? 4 : 8);
+      knop(.275 * Math.cos(a), .085, .275 * Math.sin(a), .024, k % 2 ? "#dff0ff" : "#2c5bd6", k % 2 ? .5 : .35);
+    }
+    // The medallion on the stem: a gold disc, blue enamel and a raised Star of David, front and back.
+    for (const side of [-1, 1]) {
+      const z = side * .045, star = M.geometry(), ink = rgb("#f4d27c");
+      round.push(M.moved(M.turnedX(lathe([[0, -.012], [.085, -.012], [.09, 0], [.085, .012], [0, .012]], brass, lite ? 12 : 20, .22), Math.PI / 2), 0, .7, side * .04),
+        M.moved(M.turnedX(lathe([[0, 0], [.068, 0], [.068, .004], [0, .004]], "#1f3f9a", lite ? 12 : 20, .3), side * Math.PI / 2), 0, .7, side * .052));
+      for (const turn of [Math.PI / 2, -Math.PI / 2]) {
+        const tri = [0, 1, 2].map(k => { const a = turn + k * tau / 3; return [.055 * Math.cos(a), .7 + .055 * Math.sin(a)]; });
+        const front = tri.map(([x, y]) => M.pushVert(star, x, y, z + side * .022)), back = tri.map(([x, y]) => M.pushVert(star, x, y, z + side * .014));
+        const inner = tri.map(([x, y]) => [x * .72, .7 + (y - .7) * .72]).map(([x, y]) => M.pushVert(star, x, y, z + side * .024));
+        for (let k = 0; k < 3; k++) {
+          const q = (k + 1) % 3;
+          facing(star, [front[k], front[q], inner[q], inner[k]], ink, 0, 0, side, .45);
+          facing(star, [front[k], back[k], back[q], front[q]], ink, (tri[k][0] + tri[q][0]), (tri[k][1] + tri[q][1] - 1.4), 0, .3);
+        }
+      }
+      flat.push(star);
+    }
     const c = .66;
     for (let d = 1; d <= 4; d++) {
-      const R = d * .2, Rv = .12 + .1 * d, seg = lite ? 10 : 18;
-      round.push(M.tube({ path: t => ({ x: R * Math.cos(Math.PI * t), y: c - Rv * Math.sin(Math.PI * t), z: 0 }), radius: () => .02, rings: seg, segments: 6, colorFn: () => brass, emissive: .12 }));
-      if (!lite) round.push(M.moved(lathe([[0, -.03], [.03, -.015], [.03, .015], [0, .03]], brass, 8, .15), 0, c - Rv, 0));
+      const R = d * .2, Rv = .12 + .1 * d, seg = lite ? 10 : 22, at = t => ({ x: R * Math.cos(Math.PI * t), y: c - Rv * Math.sin(Math.PI * t), z: 0 });
+      round.push(M.tube({ path: at, radius: () => .022, rings: seg, segments: lite ? 6 : 8, colorFn: () => brass, emissive: .16 }));
+      // Beads along the arm's face, catching the light as a goldsmith's beading does.
+      if (!lite) for (let k = 1; k < 4 + 2 * d; k++) {
+        const p = at(k / (4 + 2 * d));
+        for (const side of [-1, 1]) knop(p.x, p.y, side * .021, .011, deep, .25);
+      }
+      knop(0, c - Rv, 0, .034);
+      for (const side of [-1, 1]) knop(side * R, c, 0, .036);
     }
     for (let i = -4; i <= 4; i++) {
       const d = Math.abs(i), x = i * .20, cupY = d ? .72 : .89;
-      if (d) round.push(M.beam(x, c, 0, x, cupY, 0, .036, brass, .12));
-      round.push(M.moved(lathe([[.03, 0], [.05, .02], [.09, .06], [.10, .075], [.07, .08]], brass, lite ? 8 : 12, .14), x, cupY, 0),
-        M.moved(lathe([[.044, 0], [.044, .22], [.03, .22], [0, .22]], i % 2 ? "#dbe8f3" : "#fff6e2", 8, .1), x, cupY + .08, 0));
-      flat.push(M.moved(lathe([[0, 0], [.032, .04], [.02, .085], [0, .12]], light, 6, 1), x, cupY + .30, 0),
-        M.moved(lathe([[0, .01], [.012, .03], [0, .06]], "#ffb347", 5, 1), x, cupY + .31, 0));
+      if (d) round.push(M.beam(x, c, 0, x, cupY, 0, .036, brass, .16));
+      knop(x, cupY - .012, 0, .028);
+      round.push(M.moved(lathe([[.02, 0], [.045, .012], [.072, .035], [.092, .062], [.104, .08], [.098, .088], [.06, .082]], brass, lite ? 8 : 16, .2), x, cupY, 0));
+      if (!lite) for (let k = 0; k < 6; k++) { const a = k * tau / 6; knop(x + .1 * Math.cos(a), cupY + .08, .1 * Math.sin(a), .009, deep, .3); }
+      round.push(M.moved(lathe([[0, 0], [.044, 0], [.046, .2], [.04, .218], [.02, .222], [0, .222]], i % 2 ? "#e9f2ff" : "#fff7e6", lite ? 8 : 12, .5), x, cupY + .08, 0));
+      // The wick, then the flame: a white body under an amber tip that closes at cupY + 0.42.
+      flat.push(M.beam(x, cupY + .298, 0, x, cupY + .318, 0, .006, "#3a2a1c"),
+        M.moved(lathe([[0, .0], [.024, .016], [.03, .034], [.025, .055], [.014, .072], [0, .08]], "#fffbe6", 7, 1), x, cupY + .3, 0),
+        M.moved(lathe([[0, .05], [.02, .062], [.019, .08], [.011, .1], [0, .12]], "#ffb340", 7, 1), x, cupY + .3, 0));
     }
     return pack(M.shaded(round, flat));
+  };
+  // Its plinth on the bar: black marble with a gold edge on a crimson velvet runner with gold ends. The geometry's
+  // base is MENORAH_BASE over its node.
+  const MENORAH_BASE = .12;
+  const menorahPlinth = lite => {
+    const b = MENORAH_BASE, h = MENORAH_LIFT - .006;
+    return pack(M.shaded([
+      lathe([[0, b + .006], [.44, b + .006], [.45, b + .016], [.43, b + .022], [.43, b + h - .01], [.44, b + h - .006], [.44, b + h], [0, b + h]], "#15161a", lite ? 16 : 32, .05),
+      lathe([[.432, b + .016], [.452, b + .016], [.452, b + .024], [.432, b + .024]], gold, lite ? 16 : 32, .3),
+      lathe([[.434, b + h - .012], [.448, b + h - .012], [.448, b + h - .004], [.434, b + h - .004]], gold, lite ? 16 : 32, .3)
+    ], [
+      M.box({ w: 1.62, h: .006, d: .3, color: crimson, emissive: .08, offset: { x: 0, y: b + .003, z: 0 } }),
+      ...[-1, 1].map(s => M.box({ w: .07, h: .008, d: .3, color: gold, emissive: .3, offset: { x: s * .78, y: b + .004, z: 0 } }))
+    ]));
   };
 
   const build = (trees, lite) => {
@@ -454,7 +506,8 @@
       }
     }
     // A single nine-light hanukkiah, between the trays on the green marble bar.
-    put(menorah(lite), 9.15, 1.02, -33.52);
+    put(menorahPlinth(lite), 9.15, 1.02 - MENORAH_BASE, -33.52);
+    put(menorah(lite), 9.15, 1.02 + MENORAH_LIFT, -33.52);
     return root;
   };
 
