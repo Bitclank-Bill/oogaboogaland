@@ -12056,7 +12056,7 @@ const raidChecks = async () => {
     record("raid sim: a seed replays the same run and another seed does not", a.hash() === b.hash() && a.hash() !== c.hash());
     const late = M.create({ seed: 7 });
     const steps = late.tick(10), after = late.tick(0);   // the rest of the long frame is dropped, not owed
-    record("raid sim: a frame of any length runs at most four steps", steps > 0 && steps <= M.MAX_SUBSTEPS && after === 0, JSON.stringify({ steps, after }));
+    record("raid sim: a frame of any length runs at most MAX_SUBSTEPS steps", steps > 0 && steps <= M.MAX_SUBSTEPS && after === 0, JSON.stringify({ steps, after }));
   }
   // Two screens: flat floor at 1.5 m to column 21, a ledge 1 m up over the floor (columns 14 to 17), a second ledge
   // from column 20 out over a 2 m pit (columns 22 to 25), a step of floor and a wall. No placed enemies and no edge spawner.
@@ -42216,7 +42216,9 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       const rows = detail ? [...detail.children].filter((row) => !row.hidden) : [];
       const list = rows.map((row) => row.textContent), kinds = rows.map((row) => row.dataset.kind).join("|");
       const players = String(BL.players.stats.unread), chat = String(BL.chat.stats.unread);
-      const total = bell?.querySelector(".tab-count"), toast = ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}});
+      // The joins' own line in the message list, by its key (it is written over in place, so not always the last).
+      const joins = () => [...document.querySelectorAll("#message-log li")].find((l) => l.key === "joins" && !l.dataset.gone) || null;
+      const total = bell?.querySelector(".tab-count"), line = joins(), toast = { hidden: !line, textContent: line ? line.children[1].textContent : "", children: line ? line.children[1].children : [] };
       const tab = document.querySelector("#players-tab .tab-count");
       return { list, kinds, players: players === "0" ? "" : players, chat: chat === "0" ? "" : chat, tabBadge: tab.hidden ? "" : tab.textContent,
         total: !total || total.hidden ? "" : total.textContent, breakdown: !!detail && !detail.hidden, bell: bell?.getAttribute("aria-label"),
@@ -42294,8 +42296,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     return { closed: !details.open, x: r.x + r.width / 2, y: r.y + r.height / 2, grouped: details.contains(range) && details.contains(document.getElementById("players-speak-input")), step: range.step, min: range.min, max: range.max };
   })()`);
   await b.click(settings.x, settings.y);
-  // Another message on screen ends the shared one, so Dee starts a new one.
-  const box = await b.evaluate(`(() => { const r = document.getElementById("players-speak-input").getBoundingClientRect(); BL.hud.toast("Something else"); __joins.join(5, "Dee");
+  // The shared message fading out of the list ends it (as it does once its life is up), so Dee starts a new one.
+  const box = await b.evaluate(`(() => { const r = document.getElementById("players-speak-input").getBoundingClientRect(); const j = [...document.querySelectorAll("#message-log li")].find((l) => l.key === "joins"); if (j) j.dataset.gone = "true"; __joins.join(5, "Dee");
     return { x: r.x + r.width / 2, y: r.y + r.height / 2, shown: document.getElementById("players-settings").open && !document.getElementById("players-speak").hidden, said: __joins.said.length }; })()`);
   await b.click(box.x, box.y);
   await b.sleep(50);
