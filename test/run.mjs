@@ -46564,6 +46564,19 @@ const pokerChecks = (BL) => {
     record("poker crowd routes: the lattice reaches the bar, crosses the rows and passes the fountain on legs a walker can take",
       // Rail spots: two rings of four a table since the shrink in plan (a second watcher a step behind each), eight a table.
       toBar && acrossRows && downMiddle && walled && rail.length === 8 * P.TABLES.length && club.filter(s => s.kind === "stool").length === 10, JSON.stringify({ toBar, acrossRows, downMiddle, walled, rail: rail.length }));
+    // Rule: a page held open across 1 December or 1 January lays the crowd's lattice again with the room's new tree set,
+    // so routes close round the tree when it stands and reopen its corner when it goes.
+    {
+      const seasons = {};
+      try {
+        for (const [name, day] of [["november", "2026-11-30T23:59:59Z"], ["december", "2026-12-01T00:00:00Z"], ["january", "2027-01-01T00:00:00Z"]]) {
+          P.build(new Date(day));
+          seasons[name] = BL.pokerCrowd.router(P.walkable).cells;
+        }
+      } finally { P.build(); }
+      record("poker crowd routes: the lattice is laid again when the December tree comes and goes",
+        seasons.december < seasons.november && seasons.january === seasons.november, JSON.stringify(seasons));
+    }
     // Rule: a floor of 48 has somewhere to be: over twice as many standing places as people, groups to talk in, places
     // at the glass on both sides, and a place to stand at the bar; every standing place one a walker stands on.
     const kinds = k => club.filter(s => s.kind === k).length, standing = club.filter(s => s.kind !== "stool" && s.kind !== "lounge" && s.kind !== "cage");
