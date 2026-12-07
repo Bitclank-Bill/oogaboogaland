@@ -324,6 +324,7 @@
       const occluders=chairs.concat(table,toys,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
       landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork);
       // The chapel's outside and its island stand in the world with the nave, seen from the hall and the bridge.
+      // Built after the glass install: it hangs copies of the finished glasswork (windows, end murals, vault) and the entry's leaves.
       if(exterior)S.removeChild(root,exterior);
       exterior=BL.pokerLoungeExterior.build(r,glasswork,entry,lite).root;S.addChild(root,exterior);
       gather(entrance);gather(exterior);

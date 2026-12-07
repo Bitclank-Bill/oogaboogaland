@@ -15,8 +15,9 @@
   const box = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
   const cache = M.scopedMap();
   const once = (key, make) => { if (cache.has(key)) return cache.get(key); const g = make(); cache.set(key, g); return g; };
-  // Where the lanterns stand: at every newel past the walkway's, both sides, the last at the landing.
-  const LANTERNS = Object.freeze(Array.from({ length: SEGMENTS * 2 }, (_, i) => {
+  // Where the lanterns stand: at every newel between the walkway's and the landing's, both sides; the landing's newels
+  // stand in the edge wall's opening posts.
+  const LANTERNS = Object.freeze(Array.from({ length: (SEGMENTS - 1) * 2 }, (_, i) => {
     const s = i & 1 ? 1 : -1, k = (i >> 1) + 1;
     return Object.freeze({ x: C.X + s * (EDGE - 0.16), z: C.HEAD_Z - k * SPAN });
   }));
