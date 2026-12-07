@@ -2130,6 +2130,19 @@ test("account deletion fences rescue joins before erasure, including an earlier 
   } finally {DB.sql.close();}
 });
 
+test("a rescue reconnect reads ownership after its session check completes", async () => {
+  const name=gameName(rescue.id,"dsb"), db=database("fixture"), h=harness({db});
+  const a=(await h.player(42,name)).ws;
+  let complete, started;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  db.prepare=()=>({bind:()=>({first:()=>{started();return new Promise(resolve=>{complete=resolve;});}})});
+  const joining=h.player(42,name);await waiting;
+  h.send(a,{t:"adopt",sequence:1,stray:null,breed:1,name:"Buddy"});
+  await h.settle();complete({});
+  const b=(await joining).ws;
+  assert.equal(last(b).owner.dog.name,"Buddy");assert.equal(last(b).owner.sequence,1);
+});
+
 test("permanent rescue admission honors account removal during a session check", async () => {
   let complete, started;
   const waiting=new Promise(resolve=>{started=resolve;});

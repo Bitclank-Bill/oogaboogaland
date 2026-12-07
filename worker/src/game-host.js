@@ -183,14 +183,14 @@ export class GameHost extends DurableObject {
     if (!this.bind(name)) return new Response("No such game", { status: 404 });
     if (watching && !this.kind.watchers) return new Response("Sign in first", { status: 403 });
     const generation = this.forgetGeneration;
-    const kept = who && this.kind.accounts ? (await this.ctx.storage.get(ACCOUNT + who.id)) ?? null : null;
     if (who && this.kind.admit) {
       try {
         if (!await this.kind.admit(this.env, who.id, request.headers.get("x-game-session"))) return new Response("Session expired", {status:403});
       } catch { return new Response("Account check unavailable", {status:503}); }
-      // A forget may have run while the admission read was in flight. A reconnect rechecks the current session.
-      if (generation !== this.forgetGeneration) return new Response("Retry connection", {status:503});
     }
+    const kept = who && this.kind.accounts ? (await this.ctx.storage.get(ACCOUNT + who.id)) ?? null : null;
+    // Reload the latest owner after admission, then fence deletion across both reads.
+    if (this.kind.admit && generation !== this.forgetGeneration) return new Response("Retry connection", {status:503});
     // A record's account came back: its sweep starts over.
     if (kept && this.kind.accountKeepMs !== Infinity) this.keepAccount(who.id, kept, Date.now());
 
