@@ -96,7 +96,8 @@ export const checkCharacterIdentities = async (pr, apply = false) => {
   }
   // Characters published from their owners' repositories (docs/character-repos.md) hold their handles and owners too.
   const baked = join(root, "src", "characters-baked");
-  if (existsSync(baked)) for (const file of readdirSync(baked).filter((file) => file.endsWith(".json") && file !== "sources.json")) {
+  // One beside its code file is that character's published revision, already counted.
+  if (existsSync(baked)) for (const file of readdirSync(baked).filter((file) => file.endsWith(".json") && file !== "sources.json" && !existsSync(join(root, "src", "characters", file.replace(/\.json$/, ".js"))))) {
     const { handle, github } = JSON.parse(readFileSync(join(baked, file), "utf8")).character || {};
     rows.push({ file: `../characters-baked/${file}`, character: { handle, ...(github ? { github } : null) } });
   }

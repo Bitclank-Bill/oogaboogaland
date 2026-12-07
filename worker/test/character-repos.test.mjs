@@ -190,3 +190,88 @@ test("character repos: the room's minute sweep reads connected players' reposito
   assert.equal(await sweepRepositories(env, [100], tell), 0);
   assert.deepEqual(gh.calls, []);
 });
+
+// The island's GitHub App, stood in for: its JWT checked, a token for one repository, the contents API written to.
+const { generateKeyPairSync, createVerify } = await import("node:crypto");
+const { saveCharacter } = await import("../src/character-repos.js");
+const KEY = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+const withApp = (t, setupResult) => {
+  const { env, gh } = setupResult, inner = globalThis.fetch;
+  Object.assign(gh, { installed: true, blob: "b1", writes: [], jwts: [], tokens: [] });
+  Object.assign(env, { CHARACTER_APP_ID: "7", CHARACTER_APP_KEY: KEY.privateKey, CHARACTER_APP_SLUG: "ooga-booga-land", SITE_ORIGIN: "https://site.test" });
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(url), auth = init.headers?.authorization || "";
+    if (u.host === "api.github.com" && u.pathname === "/repos/w-s-bitcoin/ooga-characters/installation") {
+      gh.jwts.push(auth.slice(7));
+      return gh.installed ? Response.json({ id: 9 }) : new Response("{}", { status: 404 });
+    }
+    if (u.host === "api.github.com" && u.pathname === "/app/installations/9/access_tokens") { gh.tokens.push(JSON.parse(init.body)); return Response.json({ token: "t1" }); }
+    if (u.host === "api.github.com" && u.pathname.startsWith("/repos/w-s-bitcoin/ooga-characters/contents/")) {
+      assert.equal(auth, "Bearer t1");
+      const path = u.pathname.slice("/repos/w-s-bitcoin/ooga-characters/contents/".length);
+      if (init.method === "PUT") {
+        const body = JSON.parse(init.body), text = Buffer.from(body.content, "base64").toString();
+        gh.writes.push({ path, sha: body.sha || null, author: body.author, message: body.message });
+        if (path === "ooga.json") gh.manifest = text;
+        else { if (body.sha !== gh.blob) return new Response("{}", { status: 409 }); gh.head = SHA(gh.writes.length + 6); gh.files[gh.head] = text; gh.blob = "b" + gh.writes.length; }
+        return Response.json({ commit: { sha: gh.head } });
+      }
+      if (path === "ooga.json") return Response.json({ type: "file", sha: "m1", encoding: "base64", content: Buffer.from(gh.manifest).toString("base64") });
+      return Response.json({ type: "file", sha: gh.blob, encoding: "base64", content: "" });
+    }
+    return inner(url, init);
+  };
+  t.after(() => { globalThis.fetch = inner; });
+};
+const saving = (env, me, body) => saveCharacter(new Request("https://site.test/api/characters/repo/save", { method: "POST", body: JSON.stringify(body) }), env, me);
+
+test("character repos: the studio's Save commits through the island's App, as the player, and publishes it at once", async (t) => {
+  const s = setup(t), { DB, env, gh, told, me } = s;
+  withApp(t, s);
+  await syncRepository(env, me, { force: true });
+  DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 60").run();
+  told.length = 0;
+  const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
+  const text = JSON.stringify(next), digest = createHash("sha256").update(text).digest("hex");
+  const reply = await saving(env, me, { handle: "w-s-bitcoin", base: DIGEST, character: next });
+  assert.equal(reply.status, 200);
+  const body = await reply.json();
+  assert.equal(body.saved, digest);
+  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest }]);
+  assert.deepEqual(gh.writes.map((w) => [w.path, w.sha, w.author.email]), [["characters/w-s-bitcoin/character.json", "b1", "100+w-s-bitcoin@users.noreply.github.com"]]);
+  // The App's JWT is its own, signed with its key; the token asked for is one repository's contents.
+  const [head, claims, signature] = gh.jwts[0].split(".");
+  assert.equal(JSON.parse(Buffer.from(claims, "base64url")).iss, "7");
+  assert.ok(createVerify("RSA-SHA256").update(`${head}.${claims}`).verify(KEY.publicKey, Buffer.from(signature, "base64url")));
+  assert.deepEqual(gh.tokens, [{ repository_ids: [555], permissions: { contents: "write" } }]);
+  // Too soon for another save.
+  assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: digest, character: next })).status, 429);
+});
+
+test("character repos: Save refuses a stale base, a push the island has not read, a file not the player's, and a repository without the App", async (t) => {
+  const s = setup(t), { DB, env, gh, me } = s;
+  withApp(t, s);
+  await syncRepository(env, me, { force: true });
+  const again = () => DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 60").run();
+  const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
+  again();
+  assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: "0".repeat(64), character: next })).status, 409);
+  // Pushed meanwhile: read first, and the page's base is no longer the newest.
+  again();
+  const pushed = revise(gh, 3);
+  const stale = await saving(env, me, { handle: "w-s-bitcoin", base: DIGEST, character: next });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).digest, pushed);
+  assert.equal(gh.writes.length, 0);
+  // Someone else's character.
+  again();
+  const theirs = JSON.parse(CANONICAL); theirs.character.github = "someone";
+  assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: pushed, character: theirs })).status, 422);
+  // The App not installed: where to install it.
+  again(); gh.installed = false;
+  const install = await saving(env, me, { handle: "w-s-bitcoin", base: pushed, character: next });
+  assert.equal(install.status, 403);
+  assert.equal((await install.json()).install, "https://github.com/apps/ooga-booga-land/installations/new");
+  // Not set up at all.
+  assert.equal((await saving({ ...env, CHARACTER_APP_KEY: "" }, me, { handle: "w-s-bitcoin", base: pushed, character: next })).status, 503);
+});

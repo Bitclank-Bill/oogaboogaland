@@ -3982,7 +3982,8 @@ if (!process.env.UNIT_CHILD) writeCharacters();
 // CAST, the roster and the crew it builds, leaves them out; CHARACTER_FILES counts every file.
 // A character moved to its owner's repository (docs/character-repos.md) is a baked file in src/characters-baked/ instead.
 const CHARACTER_FILES = [...readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js")),
-  ...(existsSync(join(root, "src", "characters-baked")) ? readdirSync(join(root, "src", "characters-baked")).filter((f) => f.endsWith(".json") && f !== "sources.json") : [])];
+  ...(existsSync(join(root, "src", "characters-baked")) ? readdirSync(join(root, "src", "characters-baked"))
+    .filter((f) => f.endsWith(".json") && f !== "sources.json" && !existsSync(join(root, "src", "characters", f.replace(/\.json$/, ".js")))) : [])];
 const identityContext = { window: {} };
 runInNewContext(readFileSync(join(root, "src", "js", "contributor-identities.js"), "utf8"), identityContext);
 // An invited guest is known by the file's GitHub login, which can differ from its handle (joecarlasare is jcarlasare2186).
@@ -5379,7 +5380,7 @@ const characterChecks = async () => {
     const palette = [...geometries].every(geo => geo.faces.every(face => face.color && face.color.length === 3 && face.color.every(Number.isFinite)));
     BL.models.release("character-rebuild", []); BL.models.setScope(null);
     return { palette, handle: c.handle, joined: c.joined > 1.7e9 && c.joined < 4e9, built: m.headOpen.faces.length > 0 && m.headClosed.faces.length > 0 && m.headOpen !== m.headClosed,
-      parts: ["legR", "legL", "torso", "armR", "armL", "head", "club", "gun"].every((key) => m.parts[key]), hooks: Object.keys(c.dress || {}).every((key) => hooks.includes(key) && (c.baked ? c.dress[key] === true : typeof c.dress[key] === "function")),
+      parts: ["legR", "legL", "torso", "armR", "armL", "head", "club", "gun"].every((key) => m.parts[key]), hooks: Object.keys(c.dress || {}).every((key) => hooks.includes(key) && (c.baked && !c.source ? c.dress[key] === true : typeof c.dress[key] === "function")),
       tint, voice: !c.voice || typeof c.voice.poke === "string" && Array.isArray(c.voice.idle),
       display: c.display === undefined || typeof c.display === "string" && !!c.display.trim() && c.display.length <= 39 };
   });

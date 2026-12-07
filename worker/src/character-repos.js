@@ -14,11 +14,12 @@
 import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { fromSite, getSessionFromRequest, json, readBody } from "./http.js";
+import { appConfigured, branchOf, installUrl, readFile, repositoryToken, writeFile } from "./character-app.js";
 
 const baked = globalThis.BL.characterBaked;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]{40}$/, DIGEST = /^[a-f0-9]{64}$/;
 export const REPO_NAME = "ooga-characters", MANIFEST_BYTES = 4096, CHARACTERS_PER_REPO = 4, READ_EVERY_S = 300, LOOK_EVERY_S = 86400, CHECK_EVERY_S = 15,
-  SWEEP_EVERY_S = 55, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000;
+  SWEEP_EVERY_S = 55, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000, SAVE_EVERY_S = 10;
 const LIST_KEY = "https://characters.invalid/published", LIST_S = 30;
 const CAST = new Map(CAST_ROWS.map((row) => [row.handle.toLowerCase(), row]));
 
@@ -211,11 +212,14 @@ const handlePush = async (request, env, ctx) => {
   let row = Number.isSafeInteger(target) && target > 0
     ? await env.DB.prepare("SELECT p.id, p.login FROM character_repos r JOIN players p ON p.id = r.player_id WHERE r.repo_id = ?").bind(target).first() : null;
   if (!row) {
-    // A repository the Worker has not found yet: one named as the standard says, on a known player's account.
+    // The island's App's own webhook names the App, not the repository, and so does one the Worker has not found yet:
+    // the body names it, by its id or as the standard says on a known player's account.
     let body = null;
     try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Not one. */ }
     const r = body?.repository;
-    if (r?.name === REPO_NAME && Number.isSafeInteger(r.owner?.id))
+    if (Number.isSafeInteger(r?.id) && r.id > 0)
+      row = await env.DB.prepare("SELECT p.id, p.login FROM character_repos c JOIN players p ON p.id = c.player_id WHERE c.repo_id = ?").bind(r.id).first();
+    if (!row && r?.name === REPO_NAME && Number.isSafeInteger(r.owner?.id))
       row = await env.DB.prepare("SELECT id, login FROM players WHERE id = ?").bind(r.owner.id).first();
   }
   if (row) {
@@ -242,7 +246,63 @@ const status = async (env, playerId) => {
   const link = await env.DB.prepare("SELECT repo, head, checked_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first();
   const { results } = await env.DB.prepare("SELECT handle, digest, commit_sha, published_at FROM character_published WHERE player_id = ? ORDER BY handle").bind(playerId).all();
   return { repository: link?.repo || null, head: link?.head || null, checkedAt: link?.checked_at || null, error: link?.error || null,
-    characters: results.map((r) => ({ handle: r.handle, digest: r.digest, commit: r.commit_sha, publishedAt: r.published_at })) };
+    characters: results.map((r) => ({ handle: r.handle, digest: r.digest, commit: r.commit_sha, publishedAt: r.published_at })),
+    save: { available: appConfigured(env), install: installUrl(env) } };
+};
+
+// POST /api/characters/repo/save: the studio's Save for a character its owner publishes from their repository. The page
+// bakes the Ooga as it is now dressed (character-baked.js, with `made` naming the island's code and the look it wears)
+// and sends `{ handle, base, character }`, `base` the digest it was editing (null: none published yet). The Worker checks
+// the file as it checks one read from the repository, reads the repository first if it has moved since (so a push the
+// island has not read yet is never written over), refuses with 409 when the character is no longer at `base`, and
+// commits it through the island's GitHub App, as the player, with the manifest naming it. Then it reads the repository
+// at once, so the new revision is published and every page around shows it without waiting for the webhook.
+export const saveCharacter = async (request, env, player) => {
+  if (!appConfigured(env)) return json({ error: "Saving to repositories is not set up here" }, 503);
+  const now = Math.floor(Date.now() / 1000);
+  // At most one save every SAVE_EVERY_S an account, claimed so two tabs at once save once.
+  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at) VALUES (?, ?)
+    ON CONFLICT(player_id) DO UPDATE SET checked_at = excluded.checked_at WHERE character_repos.checked_at <= ?`).bind(player.id, now, now - SAVE_EVERY_S).run();
+  if (!claimed.meta?.changes) return json({ error: "Saved a moment ago; try again shortly" }, 429, { "retry-after": String(SAVE_EVERY_S) });
+  let body;
+  try { body = JSON.parse(await readBody(request, baked.LIMITS.bytes + 4096) || "null"); } catch { body = null; }
+  if (!body || typeof body.handle !== "string" || !NAME.test(body.handle) || !(body.base === null || DIGEST.test(body.base || "")) || !body.character)
+    return json({ error: "Send { handle, base, character }" }, 400);
+  let checked;
+  try { checked = checkCharacter(JSON.stringify(body.character), body.handle, player.login); }
+  catch (e) { if (e.refusal) return json({ error: e.message }, 422); throw e; }
+  const handle = body.handle;
+  let link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first();
+  if (!link?.repo_id) { await syncRepository(env, player, { force: true }); link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first(); }
+  if (!link?.repo_id) return json({ error: `Make ${player.login}/${REPO_NAME} first (public, on your own account)`, repository: null }, 409);
+  let token;
+  try { token = await repositoryToken(env, link.repo, link.repo_id); }
+  catch { return json({ error: "GitHub could not be reached; try again" }, 502); }
+  if (!token) return json({ error: `Install the island's GitHub App on ${link.repo} to save from here`, install: installUrl(env) }, 403);
+  try {
+    const { branch, full } = await branchOf(token, link.repo_id);
+    // A push the island has not read yet is read first, so what the page was editing is compared with the newest.
+    const head = (await headOf(env, link.repo_id, null)).sha;
+    if (head !== link.head) await syncRepository(env, player, { force: true });
+    const current = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).first();
+    if ((current?.digest ?? null) !== body.base) return json({ error: "Your repository changed since you opened this; its newest look is shown now", digest: current?.digest ?? null }, 409);
+    const path = `characters/${handle}/character.json`, author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };
+    const old = await readFile(token, full, path, branch);
+    if (old?.directory) return json({ error: `${path} is a folder in your repository` }, 409);
+    const wrote = await writeFile(token, full, path, branch, checked.text, old?.sha || null, `Dress ${handle} in the Ooga Booga Land studio`, author);
+    if (wrote.conflict) return json({ error: "Your repository changed while saving; try again", digest: current?.digest ?? null }, 409);
+    // The manifest names it after its file is there, so no commit names a file that is missing.
+    const manifest = await readFile(token, full, "ooga.json", branch);
+    let handles = [];
+    if (manifest?.text) { try { handles = parseManifest(manifest.text); } catch { handles = null; } }
+    if (handles && !handles.some((h) => h.toLowerCase() === handle.toLowerCase())) {
+      if (handles.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
+      const text = JSON.stringify({ standard: 1, characters: [...handles, handle] }) + "\n";
+      await writeFile(token, full, "ooga.json", branch, text, manifest?.sha || null, `Name ${handle} in ooga.json`, author);
+    }
+  } catch { return json({ error: "GitHub could not be written to just now; try again" }, 502); }
+  const result = await syncRepository(env, player, { force: true });
+  return json({ ...await status(env, player.id), saved: await digestOf(checked.text), error: result.error });
 };
 
 // GET /api/characters/repo: what the island has read for the signed-in account. POST /api/characters/repo/sync: Check
@@ -257,9 +317,10 @@ const handleRepo = async (request, env, url) => {
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
     return json(await status(env, player.id));
   }
-  if (url.pathname !== "/api/characters/repo/sync") return json({ error: "not found" }, 404);
+  if (url.pathname !== "/api/characters/repo/sync" && url.pathname !== "/api/characters/repo/save") return json({ error: "not found" }, 404);
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: "POST" });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
+  if (url.pathname === "/api/characters/repo/save") return saveCharacter(request, env, player);
   const now = Math.floor(Date.now() / 1000);
   const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at) VALUES (?, ?)
     ON CONFLICT(player_id) DO UPDATE SET checked_at = excluded.checked_at WHERE character_repos.checked_at <= ?`).bind(player.id, now, now - CHECK_EVERY_S).run();

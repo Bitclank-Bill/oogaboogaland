@@ -61,11 +61,24 @@
     && Object.entries(v).every(([k, x]) => KEY.test(k) && (finite(x) || typeof x === "boolean" || (Array.isArray(x) && x.length <= 64 && x.every(finite)) || measures(x, depth + 1)));
   const only = (v, allowed) => Object.keys(v).every((k) => allowed.includes(k));
 
+  // What a bake was made from, where the island can make it again (`reproducible`): `source`, the SHA-256 of the
+  // character's file in the island's cast (scripts/character-bake.mjs `sourceOf`), and `worn`, the wardrobe it wore
+  // (equipment-wardrobe.js's choices, by slot; {} its own look). Only checked for shape here: the page checks each choice
+  // against the wardrobe before wearing it, and a claim that is not true only builds its owner's own Ooga from its code.
+  const SOURCE = /^[a-f0-9]{64}$/, ITEM = /^[a-z0-9][a-z0-9-]{0,79}$/, HEX = /^#[0-9a-f]{6}$/;
+  const choice = (c) => plain(c) && only(c, ["item", "version", "color", "size", "height"])
+    && (c.item === "none" || c.item === "custom" || ITEM.test(c.item || "")) && (c.version === undefined || c.version === null || SOURCE.test(c.version))
+    && (c.color === undefined || HEX.test(c.color)) && [c.size, c.height].every((n) => n === undefined || Number.isInteger(n) && n >= 0 && n <= 1000);
+  const made = (m) => plain(m) && only(m, ["source", "worn"]) && SOURCE.test(m.source || "") && plain(m.worn)
+    && Object.keys(m.worn).length <= LIMITS.object && Object.entries(m.worn).every(([k, c]) => KEY.test(k) && choice(c));
+  const reproducible = (traits) => !!(traits && traits.baked && traits.baked.made && traits.source && traits.baked.made.source === traits.source);
+
   const validate = (data) => {
     const fail = (where) => "character: " + where;
-    if (!plain(data) || !only(data, ["standard", "body", "character", "hooks", "geometries", "nodes", "parts", "build", "bare"])) return fail("fields");
+    if (!plain(data) || !only(data, ["standard", "body", "character", "hooks", "geometries", "nodes", "parts", "build", "bare", "made"])) return fail("fields");
     if (data.standard !== STANDARD) return fail("standard");
     if (data.body !== BODY) return fail("body version");
+    if (data.made !== undefined && !made(data.made)) return fail("made");
     const c = data.character;
     if (!plain(c) || !only(c, ["handle", "github", "display", "joined", "lastCommit", "look", "voice"])) return fail("character fields");
     if (!HANDLE.test(c.handle || "") || (c.github !== undefined && !HANDLE.test(c.github))) return fail("handle");
@@ -127,8 +140,9 @@
     if (!plain(P) || Object.keys(P).length > 64) return fail("parts");
     for (const [k, v] of Object.entries(P)) if (!KEY.test(k) || !(node(v) || (Array.isArray(v) && v.length <= 32 && v.every(node)))) return fail("parts." + k);
     const b = data.build;
-    if (!plain(b) || !only(b, ["modelled", "elbow", "back", "armScale", "fist", "hip", "headOffset", "headOpen", "headClosed", "portraitHead", "skins", "clubRest", "clubCarry", "tint", "gunHeadBounds"])) return fail("build fields");
+    if (!plain(b) || !only(b, ["modelled", "elbow", "back", "armScale", "fist", "hip", "headOffset", "headOpen", "headClosed", "portraitHead", "skins", "clubRest", "clubCarry", "tint", "gunHeadBounds", "height", "slim"])) return fail("build fields");
     if (typeof b.modelled !== "boolean" || !finite(b.hip) || !finite(b.headOffset)) return fail("build numbers");
+    if ((b.height !== undefined && !(finite(b.height) && b.height > 0.5 && b.height < 2)) || (b.slim !== undefined && typeof b.slim !== "boolean")) return fail("build height");
     for (const k of ["back", "armScale"]) if (b[k] !== undefined && !finite(b[k])) return fail("build." + k);
     for (const k of ["elbow", "fist", "clubRest", "clubCarry", "gunHeadBounds"]) if (b[k] !== undefined && b[k] !== null && !measures(b[k])) return fail("build." + k);
     if (!geo(b.headOpen) || !geo(b.headClosed) || !geo(b.portraitHead)) return fail("build heads");
@@ -140,16 +154,17 @@
   };
 
   // ---- baking (page only) ----
-  const bake = (template, bare, character, hooks) => {
+  const bake = (template, bare, character, worn) => {
     const geos = new Map(), G = [], nodes = new Map(), N = [];
     const geoId = (g) => {
       if (!g) return undefined;
       let id = geos.get(g);
       if (id !== undefined) return id;
-      if (!Array.isArray(g.verts)) throw new Error("bake: build with compactGeometry=0");
+      if (!Array.isArray(g.verts) && !ArrayBuffer.isView(g.verts)) throw new Error("bake: no vertices");
       id = G.length; geos.set(g, id);
       const out = {}; G.push(out);
-      const faces = g.faces, sizes = new Uint8Array(faces.length), colors = new Uint8Array(faces.length * 3), emissive = new Float64Array(faces.length);
+      // A packed mesh (compact-geometry.js) gives its faces as fresh plain records, which leave its own cache empty.
+      const packed = BL.compactGeometry?.storageOf(g), faces = packed ? Array.from({ length: packed.count }, (_, i) => BL.compactGeometry.copyFace(g, i)) : g.faces, sizes = new Uint8Array(faces.length), colors = new Uint8Array(faces.length * 3), emissive = new Float64Array(faces.length);
       let count = 0, glow = false;
       faces.forEach((f, i) => { sizes[i] = f.i.length; count += f.i.length; colors.set(f.color, i * 3); emissive[i] = f.emissive === undefined ? -1 : f.emissive; if (f.emissive !== undefined) glow = true; });
       const index = new Uint32Array(count);
@@ -192,7 +207,10 @@
     const build = { modelled: !!template.modelled, elbow: copy(template.elbow), back: template.back, armScale: template.armScale, fist: copy(template.fist),
       hip: template.hip, headOffset: template.headOffset, headOpen: geoId(template.headOpen), headClosed: geoId(template.headClosed),
       portraitHead: geoId(template.portraitHead), skins, clubRest: copy(template.clubRest), clubCarry: copy(template.clubCarry),
-      tint: template.tint ? [...template.tint].map(([a, b]) => [geoId(a), geoId(b)]) : null, gunHeadBounds: copy(template.gunHeadBounds) };
+      tint: template.tint ? [...template.tint].map(([a, b]) => [geoId(a), geoId(b)]) : null, gunHeadBounds: copy(template.gunHeadBounds),
+      // The height and build it was drawn at, which a worn height or body changes: what reads an Ooga's height (its hat,
+      // its eyes, its seat) reads this one.
+      height: template.traits.height, slim: !!template.traits.slim };
     for (const k of Object.keys(build)) if (build[k] === undefined) delete build[k];
     // A bare head the same as the ordinary one is the ordinary one's mesh, not a second copy.
     const same = (a, b) => a === b || (!!a && !!b && a.verts.length === b.verts.length && a.faces.length === b.faces.length
@@ -203,8 +221,11 @@
     if (character.github) who.github = character.github;
     if (character.display) who.display = character.display;
     if (character.voice) who.voice = copy(character.voice);
-    return { standard: STANDARD, body: BODY, character: who, hooks: HOOKS.filter((h) => character.dress && character.dress[h]),
+    const out = { standard: STANDARD, body: BODY, character: who, hooks: HOOKS.filter((h) => character.dress && character.dress[h]),
       geometries: G, nodes: N, parts, build, bare: bareHeads };
+    // Made from the cast's own file: what to make it again from (`reproducible`).
+    if (character.source) out.made = { source: character.source, worn: copy(worn || {}) };
+    return out;
   };
 
   // ---- restoring (page only): the template, as models.buildCaveman returns it ----
@@ -252,6 +273,7 @@
     if (b.tint) { tint = new Map(); for (const [x, y] of b.tint) tint.set(G[x], G[y]); }
     const fist = b.fist ? { ...b.fist, ...(b.fist.tip ? { tip: Float64Array.from(b.fist.tip) } : null) } : b.fist;
     const bare = data.bare ? { headOpen: G[data.bare.headOpen], headClosed: G[data.bare.headClosed], portraitHead: G[data.bare.portraitHead] } : null;
+    if (b.height !== undefined) traits = { ...traits, height: b.height, slim: b.slim };
     return { root: N[0], parts, traits, modelled: b.modelled, elbow: b.elbow, back: b.back, armScale: b.armScale, fist, hip: b.hip, headOffset: b.headOffset,
       headOpen: G[b.headOpen], headClosed: G[b.headClosed], portraitHead: G[b.portraitHead], skins, clubRest: b.clubRest, clubCarry: b.clubCarry, tint,
       // The head's bounds come from the scene's own cache, as the builder takes them.
@@ -262,5 +284,5 @@
   // `digest`, the SHA-256 of its JSON, is what the Worker publishes it under (character-live.js compares it).
   const entry = (data, digest) => ({ ...data.character, dress: Object.freeze(Object.fromEntries(data.hooks.map((h) => [h, true]))), baked: data, ...(digest ? { digest } : null) });
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, HOOKS, validate, bake, restore, entry });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, HOOKS, validate, bake, restore, entry, reproducible });
 })();

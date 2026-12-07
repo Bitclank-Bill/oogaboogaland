@@ -2327,9 +2327,9 @@
   const WARDROBE_TEMPLATES = 32, wardrobeRecent = new Set();
   const templateFor = (traits) => {
     const key = traits.name + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
-    // A baked character is restored, never built: its one template stands for every build of it, a worn wardrobe's
-    // and a bare head's included (character-wardrobe.js leaves it be, and its bare heads come with it).
-    if (traits.baked) {
+    // A baked character is restored, never built: its one template stands for every build of it and its bare heads come
+    // with it. Only a worn wardrobe of one made from this page's own code of it (`reproducible`) is built, from that code.
+    if (traits.baked && !(traits.wardrobeKey && BL.characterBaked.reproducible(traits))) {
       const name = traits.name + "\0baked";
       let baked = cavemen.get(name);
       if (!baked) cavemen.set(name, baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined }));
@@ -2348,6 +2348,8 @@
   };
   const caveman = (traits) => {
     const template = templateFor(traits);
+    // A baked one is drawn at the height and build it was baked at (a worn height in its owner's repository).
+    if (template.baked && (template.traits.height !== traits.height || !!template.traits.slim !== !!traits.slim)) traits = { ...traits, height: template.traits.height, slim: template.traits.slim };
     const copies = new Map(), root = cloneNode(template.root, copies), parts = {};
     // A legged companion names its own limbs (`legs`, `tail`); the clone's must be its own nodes, not the template's.
     for (const [node, copy] of copies) {

@@ -1,9 +1,10 @@
 # Characters from contributors' own repositories
 
-Status: the baked format, its validator, the repository reader and the Worker's side are built, and one character has
-moved: w-s-bitcoin's Ooga is read from [w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters).
-The Worker's side is on in staging (`CHARACTER_REPOS`) and off in production. Still to do: a place in the page to link
-a "Check now" button in the page, new handles not yet in the cast, and the studio's publish button. How a contributor's
+Status: the baked format, its validator, the repository reader, the Worker's side and saving from the studio are
+built, and one character has moved: w-s-bitcoin's Ooga is read from
+[w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker's side is on in staging
+(`CHARACTER_REPOS`) and off in production; saving from the studio waits on the island's GitHub App (Saving from the
+island, below). Still to do: a "Check now" button in the page and new handles not yet in the cast. How a contributor's
 agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 
 ## What exists now
@@ -15,8 +16,9 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 - `node scripts/character-repo.mjs <owner>/<repository>`: reads a repository at its head commit, checks the manifest,
   each file and that every character belongs to the repository's owner, and writes `src/characters-baked/<handle>.json`
   with its provenance in `src/characters-baked/sources.json` (repository and owner by numeric id, and the commit).
-- The build joins `src/characters-baked/` into the cast beside `src/characters/`, refusing a handle in both, and the
-  identity check counts baked owners.
+- The build joins `src/characters-baked/` into the cast beside `src/characters/`. A baked file beside a code file for
+  the same handle is that character's published revision, worn over its code (`characters.publish`); one alone is the
+  character. Each code file's SHA-256 rides with it (`characters.setSource`), and the identity check counts baked owners.
 - All 70 characters of the cast bake, pass the validator and restore to the same nodes, meshes, heads and pixels as
   their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
   largest (Bitcoin-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
@@ -45,8 +47,45 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
   built copy carries its digest, so a page built from the published file fetches nothing. The visitor's own Ooga and
   every other player's are rebuilt in place on their next equipment pass when the new build has the same shape (new
   meshes, colours or proportions); a revision that adds or removes parts shows from the next scene, as do NPC copies.
-- In this first version a baked character wears shared hats but not wardrobe body, colour or head pieces, which
-  rebuild an Ooga from its hooks.
+- A baked revision records what it was made from (`made`: the SHA-256 of the cast's code file and the wardrobe it
+  wore). Where a page has that same code (`reproducible`), the revision is that code wearing that look, so the wardrobe
+  works on it as on any Ooga: a change is built from the code with the new look. A revision made from other code is
+  shown as baked, and only what goes on over it can change: shared hats (measured on its head, never the per-handle
+  fittings reviewed on its code), a mask and a pet's size.
+
+## Saving from the island
+
+Both ways, with the repository the one place the look is kept:
+
+- **The repository to the island.** A push (by hand, or a contributor's agent baking anew) reaches every page through
+  the webhook, the sweep and `/api/me`, as above.
+- **The island to the repository.** In the studio, Save on a character its owner publishes from their repository (or
+  has a repository for) bakes the Ooga as it is now dressed, in the page, from the cast's own code of it
+  (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
+  was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
+  moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
+  digest (the studio then shows the newest), commits `characters/<handle>/character.json` as the player (their no-reply
+  address as author) and adds the handle to `ooga.json` if it is missing, then reads the repository at once. The
+  room's notice brings the new revision to every page round them. At most one save every 10 s an account.
+- **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask, a
+  pet's size and the weapon go on over it and stay with the account, as for everyone (`characterWardrobe.EQUIPPED`):
+  a published Ooga's own look slots saved with the account are not worn.
+- **Writing needs the island's GitHub App.** The Worker reads public repositories with its own token, which writes
+  nothing. To save from the studio a player installs the App once on `ooga-characters` alone (GitHub asks which
+  repositories; nothing else is touched). Each save asks GitHub for a token good for an hour, limited to that one
+  repository and its contents, and lets it go; no token is stored. Without the App the studio says where to install it,
+  and the repository still takes pushes by hand.
+
+Setting up the App (once, by the maintainer):
+
+1. github.com → Settings → Developer settings → GitHub Apps → New GitHub App. Name it (its slug is the
+   `CHARACTER_APP_SLUG`), homepage the site, no callback URL, webhook active with URL
+   `<site>/api/characters/push` (no secret: a push is only a nudge), and Repository permissions **Contents: Read and
+   write** (Metadata read-only comes with it); subscribe to **Push** events; installable on **Any account**.
+2. Generate a private key. Put the App's id and key in the Worker:
+   `wrangler secret put CHARACTER_APP_ID` and `wrangler secret put CHARACTER_APP_KEY` (the .pem as GitHub gives it,
+   PKCS#1 or PKCS#8), and `CHARACTER_APP_SLUG` as a var, in staging first. The App's own webhook means a player who
+   installs it needs no repository webhook of their own.
 
 
 Today every character is a file in `src/characters/`, merged through the bundle
@@ -218,9 +257,8 @@ one at a time.
   `models.buildCaveman`, `hero-body.js`, `dress` hooks and the build kit `k`, run
   once on the contributor's side to produce `character.json`. Their code runs only
   there.
-- The studio becomes the friendly path: edit, preview, bake, and either commit to the
-  linked repository (through the contributor's own GitHub sign-in, with their
-  consent) or download the file to commit themselves.
+- The studio is the friendly path: edit, preview and Save, which commits to the
+  player's repository through the island's GitHub App (Saving from the island).
 - `docs/make-your-ooga.md` becomes "make your Ooga repository": create it from our
   template repository, edit, check, push.
 

@@ -45,7 +45,8 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
     createOwnedCharacterLookup: (rows) => createOwnedCharacterLookup(rows, lookup) }, ["contributorFor", "contributorForEnv", "contributorDecision"]);
   const http = load("http", { ...cookies, ...db, ...access, oogatron }, ["json", "text", "redirect", "fromSite", "safeNext",
     "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "serviceSession", "asPlayer", "asWatcher"]);
-  const repos = load("character-repos", { ...http, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit"]);
+  const app = load("character-app", {}, ["appConfigured", "branchOf", "installUrl", "readFile", "repositoryToken", "writeFile"]);
+  const repos = load("character-repos", { ...http, ...app, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit"]);
   const auth = load("auth", { ...cookies, ...crypto, ...db, ...http, ...access, ...repos, oogatron, revokeChats, fetch: fetcher }, ["handleAuth"]);
   const summaries = load("game-summaries", { ...http, GAME_KINDS, gameName }, ["handleGameSummaries", "createGameSummaries", "forgetGameAccounts", "SUMMARY_MAX_AGE"]);
   const api = load("api", { ...cookies, ...db, ...http, ...equipmentModel, ...repos, turnConfigured, GAME_KINDS, revokeChats, ...summaries }, ["handleApi"]);

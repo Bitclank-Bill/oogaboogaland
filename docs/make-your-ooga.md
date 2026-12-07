@@ -459,10 +459,11 @@ The island looks for exactly one repository per player and never anywhere else:
   everything it published: the island shows its own copy again.
 - **Branch:** the default branch (usually `main`). The island reads its newest commit and
   nothing else, so a change shows only once it is pushed there.
-- **One webhook, and nothing else.** The webhook below tells the island the moment the
-  player pushes. No collaborators, deploy keys, tokens, secrets, GitHub Apps or Actions: do
-  not add any for the island's sake, and never put a token or password in the repository,
-  or in the webhook: it is public.
+- **One webhook, and optionally the island's App.** The webhook below tells the island the
+  moment the player pushes. The island's own GitHub App, installed on this repository alone,
+  lets the studio's Save commit to it (**Save from the studio**, below). Nothing else: no
+  collaborators, deploy keys, tokens, secrets, other Apps or Actions for the island's sake,
+  and never a token or password in the repository or in the webhook: it is public.
 
 Renaming the repository later is harmless (the island remembers it by GitHub's id), but keep
 the name: it is how the island found it, and how it finds it again if it is ever recreated.
@@ -528,12 +529,15 @@ everything still works, a little slower.
 
 ### Bake and push a change
 
+A look the studio can make (a body, a height, colours, head pieces, paint) is quickest saved
+from the studio itself (**Save from the studio**). Bake and push by hand for anything else:
+a change to the character file's own code.
+
 1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
-   `src/characters/<login>.js`, and show it in the studio. If the island's copy has already
-   moved to `src/characters-baked/<login>.json`, put the player's source back as
-   `src/characters/<login>.js` (from their repository's `src/`) and move the `.json` aside for
-   the session: the build refuses a handle in both places. Do not commit either change to
-   the island's clone.
+   `src/characters/<login>.js`, and show it in the studio. If the island's clone has no such
+   file, put the player's source there from their repository's `src/`. A
+   `src/characters-baked/<login>.json` beside it is the revision the island last published,
+   and may stay. Do not commit either change to the island's clone.
 2. Bake it straight into their repository:
 
    ```bash
@@ -544,6 +548,13 @@ everything still works, a little slower.
 
    The bake prints the file's size and `passes the check`. A failure names what is wrong;
    fix the character file and bake again. Nothing that fails here would pass on the island.
+   It also checks that a shared hat still fits the head: a head no hat can be fitted to
+   fails the bake.
+
+   The baked file records the hash of the code it was baked from. Until that same code
+   reaches the island's cast (the usual pull request, section 9), the island shows this
+   revision exactly as baked, and its studio can change only the hat, mask and pet's size
+   over it. Tell the player so.
 3. Commit and push, with the player's OK:
 
    ```bash
@@ -569,3 +580,21 @@ everything still works, a little slower.
   file changes nothing: the last good version stays up.
 - To go back to the island's own copy, remove the handle from `ooga.json` (or delete the
   repository) and push.
+
+### Save from the studio
+
+With the repository made, the player can change their Ooga's look in the island's studio
+(signed in, on an island where repositories are read) and press **Save my look**: the island
+bakes the Ooga as it now looks and commits it to `ooga-characters`, as the player, and
+everyone around them sees it within seconds. Their hat, mask, pet's size and weapon are saved
+with their account as before. A push made meanwhile is never written over: the studio shows
+the newest look and the player chooses again.
+
+Writing needs the island's GitHub App, installed once. The studio links to its install page
+the first time the player saves; you can also send them there. On GitHub's page they choose
+**Only select repositories** and pick `ooga-characters` alone: the App can then write to that
+repository's files and nothing else, and the island asks GitHub for a short-lived key each
+time it saves, which it never keeps. Installing it is the player's own click on GitHub; you
+cannot do it for them. With the App installed the repository needs no webhook of its own.
+Uninstalling it (GitHub, **Settings**, **Applications**) stops saving from the studio; the
+repository and its pushes keep working.
