@@ -37662,7 +37662,7 @@ const KEEP_FRAME_PROBE = `(spots, keep) => { const B = window.__ooga, P = B.pilo
     out.push({ at: [x, z], zone: s.zone, x: +s.self.x.toFixed(2), z: +s.self.z.toFixed(2), off: Math.hypot(s.self.x + o.x - p.x, s.self.z + o.z - p.z) });
   }
   return out; }`;
-const keepFrames = { name: "keep frames", why: "regression: Valhodl sent raw world positions past the room's ±160 m bound (Portal Island at z 308, CBDC at x 950, Cold Storj at x −1012, the tower interiors from x 200), so other players and voice saw everyone there pinned to its edge", run: async (b) => {
+const keepFrames = { name: "keep frames", why: "regression: Valhodl sent raw world positions past the room's ±160 m bound (Portal Island at z 308, BIG BTC at x 950, Cold Storj at x −1012, the tower interiors from x 200), so other players and voice saw everyone there pinned to its edge", run: async (b) => {
   const yard = await b.evaluate(`(${KEEP_FRAME_PROBE})([[0, -48], [0, 300], [930, -50], [-1012, -50, -6]], true)`);
   await keepGo(b, "keephalls");
   const halls = await b.evaluate(`(() => { const T = BL.keepHallsLayout.TOWERS, C = BL.keepHallsLayout.CAVE; return (${KEEP_FRAME_PROBE})([[0, -14], [T[0].x, T[0].z], [T[5].x, T[5].z], [C.arrive.x, C.arrive.z]], false); })()`);
@@ -58324,8 +58324,33 @@ const emberDenStyles = () => {
   }
   record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in style.css", off.length === 0, off.join("\n"));
 };
+// rule: Valhodl's levels (src/js/keep-progress.js), as the page and the Worker both run them: the curve stops at its
+// cap, weak enemies pay less and then nothing, the level gates and mastery hold, a quest pays once, and a bad save is
+// refused whole.
+const keepProgressProof = async () => {
+  const context = {};
+  context.window = context;
+  runInNewContext(await readFile(join(root, "src/js/keep-progress.js"), "utf8"), context);
+  const P = context.BL.keepProgress, s = P.fresh();
+  const capped = P.levelOf(P.MAX_XP) === P.CAP && P.levelOf(P.MAX_XP - 1) === P.CAP - 1 && P.shipLevelOf(P.MAX_SHIP_XP) === P.SHIP_CAP;
+  s.xp = P.TOTAL[10];
+  const falloff = P.kill(s, 3).xp === P.FOE_XP[3] && P.kill(s, 1).xp === 0 && P.kill(s, 2).xp > 0 && P.kill(s, 2).xp < P.FOE_XP[2];
+  const t = P.fresh(), gates = !P.canBuy(t, "sword").ok && (t.xp = P.TOTAL[2], P.canBuy(t, "sword").ok) && !P.canRaise(t, "sword", 1).ok;
+  for (let i = 0; i < 20; i++) P.practise(t, "sword", 2, true);
+  t.xp = P.TOTAL[4];
+  const mastery = t.mastery.sword === 100 && P.canRaise(t, "sword", 1).ok;
+  const q = P.fresh(), once = P.quest(q, "sails").xp === P.QUEST_XP.sails && P.quest(q, "sails").xp === 0 && q.shipXp === P.QUEST_XP.sails;
+  const refused = P.load({ xp: P.MAX_XP + 1, shipXp: 0 }) === null && P.load({ xp: 1, shipXp: 0, ships: ["raft"] }) === null && P.load({ xp: 1, shipXp: 0, mastery: { sword: -1 } }) === null && P.load(JSON.parse(JSON.stringify(q))) !== null;
+  const f = P.fresh(), shot = !P.firesFire(f, "ship") && !P.canFireShot(f, "ship").ok && (f.shipXp = P.SHIP_TOTAL[P.FIRE_SHOT.ship.ship], P.canFireShot(f, "ship").ok) && !P.enemyFires("small") && P.enemyFires("galleon") && P.load({ xp: 1, shipXp: 0, shot: ["sails"] }) === null;
+  // Old Gunnar's quests wait on their ship level, and the small longship's upgrades open to whoever sails her.
+  const g = P.fresh(), gunnar = !P.canTakeQuest(g, "lanes").ok && (g.shipXp = P.SHIP_TOTAL[P.QUEST_GATE.lanes], P.canTakeQuest(g, "lanes").ok) && !P.canTakeQuest(g, "redgalleon").ok
+    && P.QUEST_BANANAS.redgalleon > P.QUEST_BANANAS.lanes && !P.nextUpgrade(g, "small", "hull").ok && P.nextUpgrade(g, "small", "hull", true).ok;
+  return { capped, falloff, gates, mastery, once, refused, shot, gunnar };
+};
 const sourceChecks = async () => {
   emberDenStyles();
+  const keepLevels = await keepProgressProof();
+  record("Valhodl levels: the curve stops at 21, weak enemies pay less then nothing, level and mastery gate weapons, a quest pays once, fireballs and Old Gunnar's quests wait on their level, a bad save is refused", Object.values(keepLevels).every(Boolean), JSON.stringify(keepLevels));
   await lecturePlayerChecks();
   dsbIslandWadingChecks();
   const caves = caveDirectoryProof();

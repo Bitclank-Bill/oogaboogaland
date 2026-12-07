@@ -1,0 +1,129 @@
+// A signed-in player's Valhodl progress (D1 `keep_progress`, migration 0019), so it follows the account to any device.
+// `GET /api/keep/progress` answers the record (`{ revision, data }`, revision 0 and no data before the first save);
+// `PUT` takes `{ revision, data }` and saves it if `revision` is the one stored, else answers 409 with what is stored.
+// Every answer with a record also carries its `summary` (the rules' own: level, rank, ship level and ship rank),
+// worked out here from what is stored, so the account's levels and ranks are the server's word, not the page's.
+// `data` is `{ p, purse, quests }`: the progress state the page's rules keep (src/js/keep-progress.js, imported here
+// unchanged, whose `load` checks it), the land's bananas and weapons, and its quests' steps. A write may gain no more
+// than steady play could have earned since the last (the rules' `allowance`), and a first write, which brings in what
+// this browser had before signing in, no more than `IMPORT`; past either, what it claims is cut back to the bound and
+// the record as saved goes back to the page, which takes it.
+import "../../src/js/keep-progress.js";
+import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
+
+const P = globalThis.BL.keepProgress;
+const WARES = ["sword", "staff", "wand", "axe"], LEVELLED = ["sword", "axe", "wand", "staff"], LEVEL_MAX = 3, BANANAS_MAX = 1e9;
+const IMPORT = { xp: P.TOTAL[5], shipXp: P.SHIP_TOTAL[3], bananas: 500, mastery: 100 };
+const QUEST_IDS = /^[a-z]{1,16}$/, STEP = /^[a-z]{1,16}$/;
+
+const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+// The purse's save version, as scene-keep.js `PURSE_V`: a purse saved before it held the dagger and four levels, and is
+// read with the sword in the dagger's place and its levels on the three (old 3 is gone, old 4 is the new 3).
+const PURSE_V = 2, OLD_LEVEL = [0, 1, 2, 2, 3];
+const purseNow = (raw) => {
+  if (!isObject(raw) || raw.v === PURSE_V) return raw;
+  const out = { ...raw, v: PURSE_V };
+  if (Array.isArray(raw.owned)) {
+    out.owned = raw.owned.map((id) => id === "dagger" ? "sword" : id).filter((id, i, a) => a.indexOf(id) === i);
+    if (raw.active === "dagger") out.active = "sword";
+  }
+  for (const field of ["levels", "use"]) {
+    const v = raw[field];
+    if (!isObject(v)) continue;
+    out[field] = {};
+    for (const id of Object.keys(v)) out[field][id] = int(v[id], 1, 4) ? OLD_LEVEL[v[id]] : v[id];
+  }
+  return out;
+};
+
+/** The land's purse as the page keeps it (scene-keep.js `purse`), checked, or null. */
+export const purseOf = (saved) => {
+  const raw = purseNow(saved);
+  if (!isObject(raw) || !int(raw.bananas, 0, BANANAS_MAX) || !Array.isArray(raw.owned) || raw.owned.length > WARES.length) return null;
+  const owned = [];
+  for (const id of raw.owned) { if (!WARES.includes(id) || owned.includes(id)) return null; owned.push(id); }
+  const levels = {}, use = {};
+  for (const [field, out, lo] of [["levels", levels, 2], ["use", use, 1]]) {
+    const v = raw[field] === undefined ? {} : raw[field];
+    if (!isObject(v)) return null;
+    for (const id of Object.keys(v)) { if (!LEVELLED.includes(id) || !owned.includes(id) || !int(v[id], lo, LEVEL_MAX)) return null; out[id] = v[id]; }
+  }
+  const active = raw.active === null || raw.active === undefined ? null : raw.active;
+  if (active !== null && !owned.includes(active)) return null;
+  return { v: PURSE_V, bananas: raw.bananas, owned, active, levels, use };
+};
+/** The quests' steps (scene-keep.js `quests`), checked, or null. */
+export const questsOf = (raw) => {
+  if (!isObject(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.length > 32) return null;
+  const out = {};
+  for (const id of keys) { if (!QUEST_IDS.test(id) || typeof raw[id] !== "string" || !STEP.test(raw[id])) return null; out[id] = raw[id]; }
+  return out;
+};
+/** A whole record's data, checked, or null. */
+export const dataOf = (raw) => {
+  if (!isObject(raw)) return null;
+  const p = P.load(raw.p), purse = purseOf(raw.purse), quests = questsOf(raw.quests);
+  return p && purse && quests ? { p, purse, quests } : null;
+};
+
+const masteryOf = (p) => Object.values(p.mastery).reduce((a, n) => a + n, 0);
+/** `next` cut back to what could have been earned since `prev` (null: a first write, bounded by `IMPORT`) over
+ * `seconds`: true when anything was cut. */
+export const bound = (prev, next, seconds) => {
+  const A = prev ? P.allowance(seconds) : IMPORT;
+  const base = prev || { p: P.fresh(), purse: { bananas: 0 } };
+  let cut = false;
+  const cap = (have, was, most) => { if (have - was > most) { cut = true; return was + most; } return have; };
+  next.p.xp = cap(next.p.xp, base.p.xp, A.xp);
+  next.p.shipXp = cap(next.p.shipXp, base.p.shipXp, A.shipXp);
+  next.purse.bananas = cap(next.purse.bananas, base.purse.bananas, A.bananas);
+  // Mastery past its bound goes back to what was kept.
+  if (masteryOf(next.p) - masteryOf(base.p) > A.mastery) { next.p.mastery = { ...base.p.mastery }; cut = true; }
+  return cut;
+};
+
+const read = async (db, id) => {
+  const row = await db.prepare("SELECT data, revision, updated_at FROM keep_progress WHERE player_id = ?1").bind(id).first();
+  if (!row) return null;
+  let data = null;
+  try { data = dataOf(JSON.parse(row.data)); } catch { data = null; }
+  return { data, revision: row.revision, updated: row.updated_at };
+};
+
+export const createKeepProgressHandler = (session = getSessionFromRequest, now = () => Date.now()) => async (request, env) => {
+  if (request.method !== "GET" && request.method !== "PUT") return json({ error: "method not allowed" }, 405, { allow: "GET, PUT" });
+  if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
+  let found;
+  try { found = await session(request, env, true); } catch { return json({ error: "unavailable" }, 503); }
+  if (!found) return json({ error: "unauthenticated" }, 401);
+  if (!env.DB) return json({ error: "unavailable" }, 503);
+  if (!(await allowed(env.KEEP_PROGRESS_LIMITER, `${found.player.id}:${request.method}`))) return json({ error: "limited" }, 429, { "retry-after": "60" });
+  const id = found.player.id;
+  let stored;
+  try { stored = await read(env.DB, id); } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
+  if (request.method === "GET") return json(stored && stored.data ? { revision: stored.revision, data: stored.data, summary: P.summary(stored.data.p) } : { revision: stored ? stored.revision : 0, data: null, summary: null });
+  const raw = await readBody(request, 8192);
+  if (raw === null) return json({ error: "too large" }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return json({ error: "invalid" }, 400); }
+  const data = isObject(body) ? dataOf(body.data) : null;
+  if (!data || !int(body.revision, 0, Number.MAX_SAFE_INTEGER - 1)) return json({ error: "invalid" }, 400);
+  const have = stored ? stored.revision : 0;
+  if (body.revision !== have) return json({ error: "stale", revision: have, data: stored ? stored.data : null }, 409);
+  const at = now(), cut = bound(stored ? stored.data : null, data, stored ? (at - stored.updated) / 1000 : 0), revision = have + 1;
+  try {
+    const result = await env.DB.prepare(`INSERT INTO keep_progress (player_id, data, revision, updated_at) VALUES (?1, ?2, ?3, ?4)
+      ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, revision = excluded.revision, updated_at = excluded.updated_at
+      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have).run();
+    if (!result.meta || result.meta.changes !== 1) {
+      const now2 = await read(env.DB, id);
+      return json({ error: "stale", revision: now2 ? now2.revision : 0, data: now2 ? now2.data : null }, 409);
+    }
+  } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
+  return json({ revision, data, cut, summary: P.summary(data.p) });
+};
+
+export const handleKeepProgress = createKeepProgressHandler();
