@@ -483,6 +483,8 @@
   const leanReady = new Set(), leanAsked = new Set();
   const leanKey = (form, outfit, t) => form + ":" + outfit + "@" + t;
   const fitLean = function* (form, outfit, t, slice) { const pause = BL.buildTasks ? BL.buildTasks.pause : function* () {};
+    // (sliced, it yields before its first piece: BL.buildTasks.run takes its first step at once, inside the frame asking)
+    if (slice) yield* pause(slice);
     for (const make of LEAN_PIECES[outfit](form)) { make(t); yield* pause(slice); } leanReady.add(leanKey(form, outfit, t)); };
   const prepareLean = (outfit, pitch, form = "ape") => { if (!LEAN_PIECES[outfit] || !BL.clankerBody) return; const t = leanOf(BL.clankerBody.stance(pitch));
     if (t !== 1 && !leanReady.has(leanKey(form, outfit, t))) for (const _ of fitLean(form, outfit, t, null)); };
