@@ -41,6 +41,8 @@
   const T = { countdown: 10, battle: 480, results: 12, lobbyWait: 60, respawn: 12, stormAt: 240, stormFor: 180, stormTo: 0.35, stormEvery: 2, leave: 20, spawnGrace: 1 };
   // The fewest seconds between one player's points of mending, as the page mends (scene-keep.js `REPAIR.each`).
   const MEND_EACH = 4.5;
+  // The longest a ball flies (the guns' reach at their muzzle speed), for a hit that lands after its gunner stepped off.
+  const FLIGHT = 8;
   const MAX_SIDE = 8, CREW = 3, STORM_HURT = 0.06, RANGE = 175, ZONE_RISE = 1.6, MOVE_SPEED = 45, EVENTS = 32;
   // A match ship by class: her hull, her guns, how long one takes to load (as scene-keep.js `SAIL`), and the circle a
   // shard is taken within.
@@ -66,8 +68,15 @@
     const afloat = (w) => w && w.sink < 0;
     const has = (w, kind) => w.fx[kind] > t;
     const safe = (w) => has(w, "shield") || has(w, "ink") || has(w, "ghost");
-    // The ship a player fires from: the one of their faction whose gun they man, else their own.
-    const firing = (p) => { for (const w of ships) if (w.f === p.f) for (const id of w.guns.values()) if (id === p.id) return w; return ships[p.s]; };
+    // The ship a player fires from: the one of their faction whose gun they man; else the one they last let go of a gun
+    // on, for as long as a ball fired as they stepped off may still be in the air (`FLIGHT`); else their own.
+    const firing = (p) => {
+      for (const w of ships) if (w.f === p.f) for (const id of w.guns.values()) if (id === p.id) return w;
+      if (p.left >= 0 && t - p.leftAt < FLIGHT && ships[p.left] && ships[p.left].f === p.f) return ships[p.left];
+      return ships[p.s];
+    };
+    // Whoever lets go of a gun on ship `w` is remembered as having fired from her a moment longer.
+    const letGo = (id, w) => { const p = players.get(id); if (p) { p.left = w.s; p.leftAt = t; } };
 
     // ---------- the lobby ----------
     const gather = (people) => {
@@ -126,7 +135,7 @@
           const k = crew.length > 1 ? "large" : "small", s = ships.length;
           const w = { s, f, slot, of: n, k, max: CLASS[k].hull, captain: crew[0].id, crew: crew.map((p) => p.id), fx: {}, guns: new Map(), x: 0, z: 0, yaw: 0, v: 0, hp: 0, sink: -1, down: 0, spawned: 0, movedAt: -1, burn: 0, burnNext: 0, burnBy: -1, tokens: 0, sinks: 0 };
           ships.push(w);
-          for (const p of crew) players.set(p.id, { id: p.id, name: p.name, f, s, away: -1, mended: -Infinity });
+          for (const p of crew) players.set(p.id, { id: p.id, name: p.name, f, s, away: -1, mended: -Infinity, left: -1, leftAt: -Infinity });
         });
       }
       target = targetFor(most);
@@ -324,11 +333,11 @@
         if (!p || !w || p.f !== w.f || !afloat(w) || !(g >= 0 && g < CLASS[w.k].guns)) return false;
         const by = w.guns.get(g);
         if (by && by !== id) return false;
-        for (const o of ships) for (const [k, who] of o.guns) if (who === id) o.guns.delete(k);
+        for (const o of ships) for (const [k, who] of o.guns) if (who === id) { o.guns.delete(k); if (o !== w) letGo(id, o); }
         w.guns.set(g, id);
         return true;
       },
-      ungun(id) { let any = false; for (const o of ships) for (const [k, who] of o.guns) if (who === id) { o.guns.delete(k); any = true; } return any; },
+      ungun(id) { let any = false; for (const o of ships) for (const [k, who] of o.guns) if (who === id) { o.guns.delete(k); letGo(id, o); any = true; } return any; },
       /** A player's page has gone, or is back. */
       gone(id) {
         // Gone during the countdown, they are out before the fleets are dealt.

@@ -1118,9 +1118,14 @@
   // quest's step, and as they leave. The server bounds what a write may gain and answers what it kept, which is taken.
   const SYNC = { every: 10, soon: 1, retry: 15, url: "/api/keep/progress" };
   const sync = (() => {
-    let revision = 0, account = null, loaded = false, busy = false, pending = false, wait = 0, adopting = false, saved = null, retry = 0, failed = false;
+    let revision = 0, account = null, loaded = false, busy = false, pending = false, wait = 0, adopting = false, saved = null, retry = 0, failed = false, base = null, before = null;
     const signedIn = () => !!(BL.net && BL.net.state.backend && BL.net.state.me);
     const data = () => ({ p: progress.state, purse: purse.snapshot(), quests: quests.snapshot() });
+    // `base`: the copy the account holds at `revision`, as this page last heard it, which a copy written meanwhile by
+    // another tab is merged against (keep-progress.js `merge`), each side keeping what it added.
+    const clone = (d) => d ? JSON.parse(JSON.stringify(d)) : null;
+    const order = (id, step) => { const q = QUEST_BY_ID.get(id); return q ? q.steps.indexOf(step) : -1; };
+    const merged = (from, stored) => PROG.merge(from, clone(data()), stored, order);
     const adopt = (d) => {
       adopting = true;
       try { progress.replace(PROG.load(d.p) || PROG.fresh()); purse.replace(d.purse); quests.replace(d.quests); } finally { adopting = false; }
@@ -1134,13 +1139,13 @@
         const b = await r.json().catch(() => null);
         if (account !== id || !b) return;
         if (b.summary !== undefined) saved = b.summary;
-        if (r.ok) { revision = b.revision; if (b.cut) adopt(b.data); }
-        // Written elsewhere meanwhile (another tab): the stored copy is kept unless this one has gone strictly further
-        // (more experience and ship experience together), so a level tie never writes over the other tab's purchase.
+        if (r.ok) { revision = b.revision; base = clone(b.data); if (b.cut) adopt(b.data); }
+        // Written elsewhere meanwhile (another tab): what each copy added since the one both grew from is kept, the
+        // merge taken here and written back at once (a purchase or a spend on either side stands).
         else if (r.status === 409) {
           revision = b.revision;
-          const ahead = !b.data || progress.state.xp + progress.state.shipXp > b.data.p.xp + b.data.p.shipXp;
-          if (ahead) { pending = true; wait = SYNC.soon; } else adopt(b.data);
+          if (b.data) { adopt(merged(base, b.data)); base = clone(b.data); }
+          pending = true; wait = SYNC.soon;
         }
       } catch { pending = true; wait = SYNC.every; } finally { busy = false; }
     };
@@ -1149,6 +1154,9 @@
       const id = BL.net.state.me.id;
       if (account === id) return;
       account = id; loaded = false; revision = 0; saved = null;
+      // This page's copy as the first try found it, so a read that comes only after a failure merges what was played
+      // meanwhile into the account's copy rather than either taking the other's place.
+      if (!failed) before = clone(data());
       // A read that fails (the server busy, the limiter) is tried again `SYNC.retry` s later (`tick`), never given up on:
       // until it answers nothing is written, so this browser's copy is not lost to the account's.
       try {
@@ -1158,11 +1166,14 @@
         const b = await r.json();
         if (account !== id) return;
         revision = b.revision; loaded = true; saved = b.summary || null;
-        // Read only after a failed try, this page has played on signed in meanwhile: its copy is written (the server
-        // bounds what it claims) if it has gone further, rather than the account's taken over it.
-        const ahead = b.data && failed && progress.state.xp + progress.state.shipXp > b.data.p.xp + b.data.p.shipXp;
-        failed = false;
-        if (b.data && !ahead) adopt(b.data); else push();
+        // With nothing stored yet, this page's own copy stands for what both would grow from should another tab write first.
+        base = clone(b.data) || clone(data());
+        // Read only after a failed try, this page has played on signed in meanwhile: what it added since its first try
+        // is merged into the account's copy and written (the server bounds it).
+        if (b.data && failed) { adopt(merged(before, b.data)); push(); }
+        else if (b.data) adopt(b.data);
+        else push();
+        failed = false; before = null;
       } catch { if (account === id) { account = null; retry = SYNC.retry; failed = true; } }
     };
     keepDirty = (soon) => { if (adopting || !loaded) return; if (!pending) wait = SYNC.every; pending = true; if (soon) wait = Math.min(wait, SYNC.soon); };

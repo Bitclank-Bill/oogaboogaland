@@ -239,9 +239,9 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   an enemy ship, checked and taken off her hull here), `swmend { s, n }` and `swgun { s, g }` / `{ off }`. The state
   carries the match as `sw` (phase, clock, lobby, players, ship rows with hull and effects, score, storm, shards,
   events, result) and the leaderboard as `swb`. A match's result is written once to D1 through
-  `worker/src/shipwars.js` (`shipwars_factions`, `shipwars_captains`, migration 0020), which also answers the public
+  `worker/src/shipwars.js` (`shipwars_factions`, `shipwars_captains`, migration 0021), which also answers the public
   `GET /api/shipwars` (kept in the edge cache, `caches.default`, for 15 s). A hit counts from the ship whose gun the
-  shooter mans (else their own), a player may mend any ship of their faction a point no sooner than every 4.5 s, and a
+  shooter mans (or let go of within a ball's flight, 8 s; else their own), a player may mend any ship of their faction a point no sooner than every 4.5 s, and a
   player gone in the countdown is out of the match. A `ship` may carry `sm`, the seconds its page's smoke screen still
   hides it, and the raiders do not fire on it meanwhile. While a match runs the raiders keep out of its arena. Nothing of a match is saved with the
   record: a restart mid-match ends it.

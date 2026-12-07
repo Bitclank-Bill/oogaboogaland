@@ -1,4 +1,4 @@
-// A signed-in player's Valhodl progress (D1 `keep_progress`, migration 0019), so it follows the account to any device.
+// A signed-in player's Valhodl progress (D1 `keep_progress`, migration 0020), so it follows the account to any device.
 // `GET /api/keep/progress` answers the record (`{ revision, data }`, revision 0 and no data before the first save);
 // `PUT` takes `{ revision, data }` and saves it if `revision` is the one stored, else answers 409 with what is stored.
 // Every answer with a record also carries its `summary` (the rules' own: level, rank, ship level and ship rank),
@@ -80,22 +80,37 @@ export const creditOf = (raw) => {
   for (const k of CREDIT) out[k] = c && Number.isFinite(c[k]) ? Math.max(0, Math.min(P.POOL[k], c[k])) : P.POOL[k];
   return out;
 };
+/** What the quests in `done` and not in `was` pay (keep-progress.js `QUEST_XP`, `SEA_QUESTS`, `QUEST_BANANAS`); nothing
+ *  for a first write (`was` null), which `IMPORT` bounds. */
+const questReward = (was, done) => {
+  const out = { xp: 0, shipXp: 0, bananas: 0 };
+  if (!was || !Array.isArray(done)) return out;
+  for (const id of done) if (!was.includes(id) && Object.hasOwn(P.QUEST_XP, id)) {
+    out.xp += P.QUEST_XP[id];
+    if (P.SEA_QUESTS.includes(id)) out.shipXp += P.QUEST_XP[id];
+    out.bananas += P.QUEST_BANANAS[id] || 0;
+  }
+  return out;
+};
 /** `next` cut back to what `prev` (null: a first write, bounded by `IMPORT`) could have become: the credit it had left
  * (`credit`) and what play earns over the `seconds` since (`allowance`), together at most a full pool (`POOL`). Answers
  * whether anything was cut, and the credit left after this write's gains. */
 export const bound = (prev, next, seconds, credit = null) => {
   const base = prev || { p: P.fresh(), purse: { bananas: 0 } }, earned = P.allowance(seconds), have = credit || P.POOL, A = {};
   for (const k of CREDIT) A[k] = prev ? Math.min(P.POOL[k], have[k] + earned[k]) : IMPORT[k];
+  // A quest done since `prev` pays its own reward on top of the pool, once: `done` records it, and the rules refuse to pay
+  // a quest twice, so its experience and bananas are credited by the quest rather than by time.
+  const quest = questReward(prev ? base.p.done || [] : null, next.p.done);
   let cut = false;
   const cap = (now, was, most) => { if (now - was > most) { cut = true; return was + most; } return now; };
-  next.p.xp = cap(next.p.xp, base.p.xp, A.xp);
-  next.p.shipXp = cap(next.p.shipXp, base.p.shipXp, A.shipXp);
-  next.purse.bananas = cap(next.purse.bananas, base.purse.bananas, A.bananas);
+  next.p.xp = cap(next.p.xp, base.p.xp, A.xp + quest.xp);
+  next.p.shipXp = cap(next.p.shipXp, base.p.shipXp, A.shipXp + quest.shipXp);
+  next.purse.bananas = cap(next.purse.bananas, base.purse.bananas, A.bananas + quest.bananas);
   // Mastery past its bound goes back to what was kept.
   if (masteryOf(next.p) - masteryOf(base.p) > A.mastery) { next.p.mastery = { ...base.p.mastery }; cut = true; }
   // What this write gained comes off the credit (bananas spent are no gain); a first write starts with a full pool.
   const gained = { xp: next.p.xp - base.p.xp, shipXp: next.p.shipXp - base.p.shipXp, mastery: masteryOf(next.p) - masteryOf(base.p), bananas: next.purse.bananas - base.purse.bananas }, left = {};
-  for (const k of CREDIT) left[k] = prev ? Math.max(0, A[k] - Math.max(0, gained[k])) : P.POOL[k];
+  for (const k of CREDIT) left[k] = prev ? Math.max(0, A[k] - Math.max(0, gained[k] - (quest[k] || 0))) : P.POOL[k];
   return { cut, left };
 };
 

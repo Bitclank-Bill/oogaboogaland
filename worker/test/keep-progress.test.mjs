@@ -86,6 +86,21 @@ test("regression: back-to-back writes each claimed two minutes' slack and reache
   assert.equal(later.cut, false, "after two quiet minutes a quest's burst fits again");
 });
 
+test("regression: the pool cut Old Gunnar's last quest (4,000 ship XP) for good; a quest done pays its own reward on top, once", async () => {
+  const { call, wait } = setup();
+  const start = { ...record(5000, 100), p: { ...record(5000).p, shipXp: 20000, done: ["lanes", "outpost", "redgalleon"] } };
+  let r = await (await call("PUT", { revision: 0, data: start })).json();
+  wait(2);
+  const done = { ...r.data, p: { ...r.data.p, xp: r.data.p.xp + 4000, shipXp: r.data.p.shipXp + 4000, done: [...r.data.p.done, "wall"] }, purse: { ...r.data.purse, bananas: r.data.purse.bananas + 2000 } };
+  const two = await (await call("PUT", { revision: r.revision, data: done })).json();
+  assert.equal(two.cut, false, "the wall's reward is kept whole");
+  assert.equal(two.data.p.shipXp, r.data.p.shipXp + 4000);
+  wait(2);
+  const again = { ...two.data, p: { ...two.data.p, xp: two.data.p.xp + 4000, shipXp: two.data.p.shipXp + 4000 } };
+  const three = await (await call("PUT", { revision: two.revision, data: again })).json();
+  assert.equal(three.cut, true, "the same quest claimed again is cut back to what time allows");
+});
+
 test("rule: the server answers each record's level, rank, ship level and ship rank from what it stored", async () => {
   const { call, wait } = setup();
   const one = await (await call("PUT", { revision: 0, data: { ...record(1000), p: { ...record(1000).p, shipXp: 700 } } })).json();
@@ -264,4 +279,19 @@ test("regression: the Keep's raiders fired through a player's smoke screen; one 
   const game = keep.create(Date.now(), {}), p = { id: 9, login: "a" };
   game.join(p);
   assert.ok(keep.parse({ t: "ship", k: "small", x: 0, z: 0, yaw: 0, v: 0, hp: 3, max: 3, sink: -1, helm: true, sm: 6 }).sm === 6, "the screen rides the ship's word");
+});
+
+test("regression: two tabs' saves each kept one whole copy, so one tab's purchase was undone by the other's ship XP; now each keeps what it added", () => {
+  const order = (id, step) => ["active", "hunt", "report", "done"].indexOf(step);
+  const base = { p: { ...P.fresh(), xp: 1000, shipXp: 500 }, purse: { v: 2, bananas: 300, owned: ["sword"], active: "sword", levels: { sword: 1 }, use: {} }, quests: { crystal: "active" } };
+  // Tab A bought the maul (bananas spent, a weapon owned); tab B earned a little ship XP and moved a quest on.
+  const a = { ...base, p: { ...base.p }, purse: { ...base.purse, bananas: 200, owned: ["sword", "axe"], active: "axe" }, quests: { ...base.quests } };
+  const b = { ...base, p: { ...base.p, shipXp: 501 }, purse: { ...base.purse }, quests: { crystal: "report" } };
+  const m = P.merge(base, b, a, order);
+  assert.deepEqual(m.purse.owned, ["sword", "axe"], "A's maul stays");
+  assert.equal(m.purse.bananas, 200, "and its price stays spent");
+  assert.equal(m.purse.active, "axe", "B never changed the weapon in hand, so A's stands");
+  assert.equal(m.p.shipXp, 501, "B's ship XP is added");
+  assert.equal(m.quests.crystal, "report", "the further step");
+  assert.equal(base.purse.bananas, 300, "nothing given is changed");
 });

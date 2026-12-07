@@ -188,9 +188,32 @@
   const allowance = (seconds) => { const t = Math.max(0, seconds); return { xp: Math.ceil(t * RATE.xp), shipXp: Math.ceil(t * RATE.shipXp), mastery: Math.ceil(t * RATE.mastery), bananas: Math.ceil(t * RATE.bananas) }; };
   const POOL = Object.freeze({ xp: RATE.slack * RATE.xp, shipXp: RATE.slack * RATE.shipXp, mastery: RATE.slack * RATE.mastery, bananas: RATE.slack * RATE.bananas });
 
+  // Two copies of one account's saved record that both grew from `base` (another tab wrote `stored` meanwhile, or this
+  // page played on while the account could not be read): what each added kept, neither copy taking the other's place.
+  // Counts gain what each side gained over `base` (bananas what each side earned or spent), lists and sets are joined,
+  // levels and upgrades the higher, each quest the further step (`order(id, step)`, its index in the quest's steps),
+  // and the weapon in hand and each weapon's chosen level `mine`'s where this page changed them. All three are whole
+  // records `{ p, purse, quests }` and none is changed; the answer is a new one.
+  const merge = (base, mine, stored, order) => {
+    const B = base || { p: fresh(), purse: { bananas: 0 }, quests: {} }, gain = (b, m, st) => st + Math.max(0, m - b);
+    const join = (a = [], b = []) => [...new Set([...a, ...b])];
+    const highest = (a = {}, b = {}) => { const out = { ...a }; for (const k of Object.keys(b)) out[k] = Math.max(out[k] || 0, b[k]); return out; };
+    const p = { ...stored.p, xp: gain(B.p.xp, mine.p.xp, stored.p.xp), shipXp: gain(B.p.shipXp, mine.p.shipXp, stored.p.shipXp),
+      mastery: {}, ships: join(stored.p.ships, mine.p.ships), done: join(stored.p.done, mine.p.done), shot: join(stored.p.shot, mine.p.shot), gear: join(stored.p.gear, mine.p.gear), upgrades: {} };
+    for (const id of new Set([...Object.keys(stored.p.mastery || {}), ...Object.keys(mine.p.mastery || {})])) p.mastery[id] = gain((B.p.mastery || {})[id] || 0, (mine.p.mastery || {})[id] || 0, (stored.p.mastery || {})[id] || 0);
+    for (const c of new Set([...Object.keys(stored.p.upgrades || {}), ...Object.keys(mine.p.upgrades || {})])) p.upgrades[c] = highest((stored.p.upgrades || {})[c], (mine.p.upgrades || {})[c]);
+    const BP = B.purse || {}, MP = mine.purse, SP = stored.purse;
+    const purse = { ...SP, bananas: Math.max(0, SP.bananas + (MP.bananas - (BP.bananas || 0))), owned: join(SP.owned, MP.owned), levels: highest(SP.levels, MP.levels),
+      active: MP.active !== BP.active ? MP.active : SP.active, use: { ...SP.use } };
+    for (const id of Object.keys(MP.use || {})) if ((BP.use || {})[id] !== MP.use[id]) purse.use[id] = MP.use[id];
+    const quests = { ...stored.quests };
+    for (const id of Object.keys(mine.quests || {})) { const a = mine.quests[id], b = quests[id]; if (b === undefined || order(id, a) > order(id, b)) quests[id] = a; }
+    return { p, purse, quests };
+  };
+
   BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
-    QUEST_GATE, QUEST_BANANAS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
-    fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL };
+    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
+    fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL, merge };
 })();

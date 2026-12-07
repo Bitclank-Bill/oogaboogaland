@@ -307,3 +307,19 @@ test("regression: a player gone in the countdown was dealt in as a phantom capta
   assert.equal(n.phase, P.lobby, "the countdown is off with a side gone");
   assert.equal(n.takeResult(), null, "and nobody won anything");
 });
+
+test("regression: a gunner who stepped off a friendly ship's gun before the ball landed was scored from their own ship", () => {
+  const m = battle(4, 1), [a, b] = shipsOf(m, 0), foe = shipsOf(m, 1)[0];
+  const p3 = a.crew[1];
+  sail(m, b, foe.x + 60, foe.z);
+  a.sink = 0;
+  assert.ok(m.gun(p3, b.s, 1));
+  m.ungun(p3);
+  run(m, 2);
+  const hp = foe.hp, tokens = b.tokens;
+  assert.ok(m.hit(p3, foe.s, 1), "the ball in the air still counts from the ship it left");
+  assert.equal(foe.hp, hp - 1);
+  assert.ok(b.tokens <= tokens, "and from her guns");
+  run(m, SW.T.respawn);
+  assert.equal(m.hit(p3, foe.s, 1), false, "long after, they fire from their own ship again, which lies far off, so nothing");
+});
