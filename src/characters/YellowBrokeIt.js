@@ -51,11 +51,67 @@
     return geo;
   };
   const modelled = () => BL.models.STYLE === "R";
+  if (BL.heroBody) {
+    BL.heroBody.SHAPES["yellow-heavy"] = {
+      w: 1.16, d: 1.25, bellyW: 1.85, bellyD: 2.8, chestW: 1.4, chestD: 1.3,
+      neck: 1, arm: 1, fore: 1, thigh: 1.3, shin: 1.08, legGap: 0.08,
+      armOut: 2.7, soft: 0, round: 1
+    };
+    {
+      const B = BL.heroBody.buildOf(false, "yellow-heavy"), rings = B.torso;
+      const at = (rows, y, i) => {
+        let n = 1;
+        while (n < rows.length - 1 && rows[n][0] < y) n++;
+        const a = rows[n - 1], b = rows[n], t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0])));
+        return (a[i] || 0) + ((b[i] || 0) - (a[i] || 0)) * t;
+      };
+      const oldFront = y => at(rings, y, 2) + at(rings, y, 5);
+      const profile = [[-0.4, oldFront(-0.4)], [0.4, 6.6], [1, 7.9], [1.5, 8.2], [2, 8], [2.5, 7.6],
+        [3.2, 6.5], [4, 4.7], [5.15, 3.25], [5.4, 3.15], [5.72, 3.05], [7.05, 3.05], [7.85, 2.7], [8.45, 2.25]];
+      const MID = 1.9, TOP = 5.15, arc = (d, r) => Math.sqrt(Math.max(0, 1 - (d / r) ** 2));
+      const ball = y => y < MID ? 3 + 4.4 * arc(MID - y, 2.4) : 1.45 + 5.95 * arc(y - MID, 3.8);
+      const front = y => y > B.shoulder ? oldFront(y) : y <= TOP ? ball(y) : (oldFront(y) + at(profile, y, 1)) / 2;
+      const steps = Array.from({ length: 23 }, (_, i) => -0.4 + i * 0.25).filter(y => y < TOP);
+      const heights = [...new Set([...rings.map(r => r[0]).filter(y => y < -0.4 || y >= TOP), ...steps, ...profile.map(r => r[0]).filter(y => y >= TOP)])].sort((a, b) => a - b);
+      B.torso = heights.map(y => {
+        const r = [y, ...[1, 2, 3, 4, 5].map(i => at(rings, y, i))];
+        if (y <= B.shoulder) {
+          const back = r[5] - r[2], f = front(y);
+          r[2] = (f - back) / 2;
+          r[5] = (f + back) / 2;
+        }
+        return r;
+      });
+      const legBack = new Map([[0, -2.45], [-1.6, -2.15], [-2.8, -1.9], [-3.4, -1.75], [-5.6, -1.5], [-6.1, -1.5]]);
+      const corner = Math.max(...B.leg.slice(0, 2).map(l => B.legX + l[1] - l[3] - Math.max((l[5] || 0) - l[2], legBack.get(l[0]) ?? -Infinity))) + 0.25;
+      B.torso = B.torso.map(r => {
+        if (r[0] > TOP) return r;
+        r[1] = Math.max(B.thigh + 0.25, r[1] * (r[0] < MID ? 0.62 + 0.38 * arc(MID - r[0], 2.4) : 0.96 + 0.04 * arc(r[0] - MID, 3.8)));
+        r[3] = Math.max(r[3], 0.55 * Math.min(r[1], r[2]));
+        if (r[0] < MID) r[3] = Math.max(0.6, Math.min(r[3], r[1] + r[2] - r[5] - corner + 2.5 * Math.max(0, r[0] - 0.1)));
+        return r;
+      });
+      const base = BL.heroBody.BUILD.regular.torso;
+      B.depthAt = y => front(y) / (at(base, y, 2) + at(base, y, 5));
+      B.chest = [B.chest[0], B.chest[1], front(B.chest[0]), front(B.chest[1])];
+      B.belt = [-0.35, 0.3, B.belt[2], Math.max(front(-0.35), front(0.3),
+        ...steps.filter(y => y >= -0.35 && y <= 0.3).map(front)) + 0.2];
+      const capBack = (r, back) => {
+        if (back === undefined || (r[5] || 0) - r[2] >= back) return r;
+        const out = r.slice(), front = (r[5] || 0) + r[2];
+        out[2] = (front - back) / 2;
+        out[5] = (front + back) / 2;
+        return out;
+      };
+      B.leg = B.leg.map(r => capBack(r, legBack.get(r[0])));
+      B.foot = B.foot.map(r => capBack(r, -1.5));
+    }
+  }
   BL.characters.add({
     handle: "YellowBrokeIt",
     joined: 1789677925,
     lastCommit: 1788225311,
-    look: { bald: true, cleanShaven: true, wideEyes: true, cigarette: true, face: "none", skin: "#ffe36a", hair: "#21160e", fur: "#ed9b24" },
+    look: { bald: true, cleanShaven: true, wideEyes: true, cigarette: true, face: "none", skin: "#ffe36a", hair: "#21160e", fur: "#ed9b24", height: 0.964, bodyShape: "yellow-heavy" },
     dress: {
       torso(k, v) {
         v.fill(0, 8, 0, 7, 0, 5, k.color("#e89423"));
@@ -66,11 +122,12 @@
       },
       model(k, wear) {
         const H = BL.heroBody, body = wear(), S = H.trunk(false), geo = BL.models.geometry(), cloth = "#e89423", bound = "#c4761a", bare = "#ffe36a";
-        const OFF = 0.2, HEM = S.low + 0.3, BASE = 4, NECK = 7.05, SHOULDER = 7.85, TOP = 8.04, IN = 2.75, OUT = 3.6;
+        const OFF = 0.2, HEM = S.low + 0.3, BASE = 4, NECK = 7.05, SHOULDER = 7.85, TOP = 8.04, IN = 2.75;
+        const OUT = 3.6 + S.ring(SHOULDER)[0] - S.own.ring(SHOULDER)[0];
         const HY = 6.45, HZ = 0.3, HR = 2.15;
         const shell = (y) => { const [hx, hz, cut, cz] = S.ring(y); return [y, hx + OFF, hz + OFF, cut + OFF * 0.5, 0, cz]; };
         H.loft(geo, [shell(HEM), shell(HEM + 0.28)], bound, [false, false]);
-        H.loft(geo, [HEM + 0.28, 1, 2, BASE].map(shell), cloth, [false, false]);
+        H.loft(geo, [HEM + 0.28, ...S.heights.filter(y => y > HEM + 0.28 && y < BASE), BASE].map(shell), cloth, [false, false]);
         const both = (pts, color, out) => { H.poly(geo, pts, color, out); H.poly(geo, pts.map((p) => [-p[0], p[1], p[2]]).reverse(), color, [-out[0], out[1], out[2]]); };
         const flat = (y) => { const [hx, , cut] = S.ring(y); return hx - cut; };
         const onSide = (y, z, d = OFF) => { const [, hz, cut, cz] = S.ring(y); return S.lift([S.side(y, z), y, z], [1, y >= SHOULDER ? 1 : 0, Math.abs(z - cz) > hz - cut - 0.01 ? Math.sign(z - cz) : 0], d); };
@@ -118,7 +175,12 @@
           return S.lift([x, Math.max(SHOULDER, S.over(x, z) || 0), z], [0.2, 1, t < 0.5 ? 0.4 : -0.4], OFF);
         }));
         for (let i = 0; i + 1 < ACROSS.length; i++) for (let n = 0; n + 1 < ALONG.length; n++) both([crown[i][n], crown[i + 1][n], crown[i + 1][n + 1], crown[i][n + 1]], cloth, [0, 1, 0]);
-        body.torso = merge(body.torso, H.scaled(geo, k.u));
+        const B = H.buildOf(!!k.traits.slim, k.traits.bodyShape), [hx, hz, cut, cz] = S.ring(HEM);
+        const rear = Math.max(hz - cz, B.leg[0][2], B.leg[1][2]) + 0.18;
+        const fringe = H.fur(BL.models.geometry(), [HEM + 0.08, hx + 0.04, rear, cut],
+          [[2.3, "#ed9b24", "#db8a20", 0.05, "#4a310f"]], 1.15, 3);
+        fringe.faces = fringe.faces.filter(f => f.i.every(i => fringe.verts[i * 3 + 2] < -0.05));
+        body.torso = merge(body.torso, H.scaled(merge(geo, fringe), k.u));
         return body;
       },
       club: (k) => modelled() ? { default: wrappedCanGeometry(k.h), rest: { x: 0, z: 0 } }
