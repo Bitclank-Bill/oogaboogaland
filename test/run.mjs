@@ -40818,16 +40818,19 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   const couches = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, player = D.pilot.player, p = player.root.position;
     return D.poker.room.wallSeats.map(seat => {
-      const x = seat.x + 1.3 * Math.sin(seat.yaw);
+      const x = seat.x + 1.45 * Math.sin(seat.yaw);
+      const legs = [player.parts.legL, player.parts.legR], straight = legs.map(leg => leg.geometry);
       D.pilot.navigate({position:{x,y:0,z:seat.z},yaw:0,pitch:.15,dist:3});
       __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
       const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
-        Math.sign(Math.sin(player.root.rotation.y)) === -Math.sign(p.x) && D.poker.seated.heroChair < 0;
+        Math.sign(Math.sin(player.root.rotation.y)) === -Math.sign(p.x) && D.poker.seated.heroChair < 0 &&
+        legs.every((leg,i) => leg.geometry !== straight[i] && leg.rotation.x < -1) &&
+        Math.abs(p.y - seat.floor - seat.top - BL.pokerModels.SIT_HIP * player.traits.height) < .02;
       D.pilot.action(); __ooga.advance(.12,.04);
-      return sat && !player.camp.seat && Math.hypot(p.x-x,p.z-seat.z)<.03;
+      return sat && !player.camp.seat && legs.every((leg,i) => leg.geometry === straight[i]) && Math.hypot(p.x-x,p.z-seat.z)<.03;
     });
   })()`);
-  record("poker floor: all twelve couch cushions face the tables and return the spectator to the aisle",
+  record("poker floor: all twelve couch cushions face the tables, fold both knees and restore the standing legs in the aisle",
     couches.length === 12 && couches.every(Boolean), JSON.stringify(couches));
 } }, { name: "Escape asks before leaving", why: "rule: Escape on foot asks before leaving the room; Stay, Escape or a press outside keeps the player there with focus back on the room, and Leave goes", run: async b => {
   // Real key presses, so the dialog's own Escape (the browser's) runs, and the press that opens it does not also shut it.
@@ -40916,7 +40919,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       D.pilot.navigate({position:{x,y:seat.floor,z},yaw:0,pitch:.15,dist:3});
       __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
       const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
-        Math.abs(p.y-seat.floor-seat.top-.08*player.traits.height)<.02;
+        Math.abs(p.y-seat.floor-seat.top-BL.pokerModels.SIT_HIP*player.traits.height)<.02;
       D.pilot.action(); __ooga.advance(.12,.04);
       return sat && !player.camp.seat && Math.abs(p.y-player.baseY-seat.floor)<.03;
     });
@@ -45545,6 +45548,8 @@ const pokerGlazingChecks = (BL) => {
         // The recessed stage pier's horizontal capital sits within the glass wall's footprint.
         if (t.node.geometry === g.column && t.node.position.z === 0 && t.node.position.x < 0 &&
             ys.every(y => Math.abs(y - 8.8) < 1e-5)) continue;
+        // A sofa back now touches the coping and rises above it into the window zone.
+        if (t.node.geometry === g.sofa) continue;
         const zone = t.every(q => q[0] > 24.3 || q[0] < -24.3 - BL.pokerFloor.WEST_EXTENSION) || t.every(q => Math.abs(q[2]) > 36.4);
         if (!zone || Math.max(...ys) < 0.75 || Math.min(...ys) > 9.05 || t.every(sign) || t.every(gate)) continue;
         const ext = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)].sort((a, b) => b - a);
@@ -45629,6 +45634,40 @@ const pokerGlazingChecks = (BL) => {
       // glazing's; the rest stay 24.
       const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
       const couches = P.FURNITURE.filter(f => f.kind === "wallSofa");
+      const sofas = P.FURNITURE.filter(f => f.kind === "sofa" || f.kind === "wallSofa");
+      const back = BL.scene.boundsOf(g.sofa).max[0];
+      record("poker couches: all six backs meet the trim on their own side of the current hall",
+        sofas.length === 6 && sofas.every(f => {
+          const side = Math.sign(f.x), glass = side < 0 ? G.WEST_X : G.SIDE_X;
+          const lip = glass - side*(G.SIDE_X-G.SILL.inner+G.SILL.copingOverhang);
+          const gap = Math.abs(lip-f.x)-back;
+          return gap >= 0 && gap < .008;
+        }));
+      const winter = BL.pokerHoliday, trees = winter.treesFor(new Date("2026-12-31T23:59:59Z"));
+      const january = winter.treesFor(new Date("2027-01-01T00:00:00Z"));
+      record("poker holidays: one December tree footprint and no seasonal mesh or blocker in January",
+        trees.length === 1 && january.length === 0 && winter.build(january,false).children.length === 0);
+      for (const lowDetail of [false,true]) {
+        const holiday = winter.build(trees,lowDetail), [lobby] = trees;
+        const treeNode = holiday.children.find(n => n.position.x === lobby.x && n.position.z === lobby.z);
+        const clearance = BL.pokerVault.surfaceAt(lobby.x,lowDetail) - BL.scene.boundsOf(treeNode.geometry).max[1];
+        const spans = holiday.children.filter(n => n.position.x === 0 && n.position.y === 0);
+        const overhead = spans.length === 4 && spans.every(n => {
+          const bounds = BL.scene.boundsOf(n.geometry);
+          return BL.pokerVault.RIBS.includes(n.position.z) && bounds.min[1] > 4.5 &&
+            bounds.min[0] < -8 && bounds.max[0] > 8;
+        });
+        const displays = holiday.children.filter(n => n.position.y > 1 && n.position.y < 1.1);
+        const flames = new Map(), candles = displays[0]?.geometry.verts || [];
+        for (let i=0; i<candles.length; i+=3) {
+          if (Math.abs(candles[i+1]-1.14) > 1e-5 && Math.abs(candles[i+1]-1.31) > 1e-5) continue;
+          const x = Math.round(candles[i]*100);
+          flames.set(x, Math.max(flames.get(x) || 0,candles[i+1]));
+        }
+        record("poker holidays: one near-ceiling tree, four suspended entrance swags, one nine-light menorah ("+
+          (lowDetail ? "lite" : "full")+")", clearance > .35 && clearance < .55 && overhead &&
+          displays.length === 1 && flames.size === 9 && [...flames].every(([x,h]) => x === 0 || h < flames.get(0)));
+      }
       const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
         couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
         couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.seats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
@@ -46332,8 +46371,9 @@ const pokerChecks = (BL) => {
     const P = BL.pokerModels, a = { bodyRadius: 0.65 }, out = { x: 0, z: 0 }, high = P.TABLES[P.HIGH_ROLLER];
     // The fountain blocks the straight walk down the middle and the walk round it is open either side; the statues close
     // the row aisles' last metre by the wall.
+    const westTable = P.FURNITURE.find(f => f.kind === "lowTable" && f.x < 0);
     const club = !walk(0, 34, 0, -34, 0, 2, a) && round(1) && round(-1) && walk(-20.4, 18, 20.4, 18, 0, 2, a) && walk(-20.4, -18, 20.4, -18, 0, 2, a) && !walk(-21, 18, 21, 18, 0, 2, a) &&
-      !walk(10, -33, 10, -34.8, 0, 2, a) && !walk(20, 31, 22.3, 31, 0, 2, a) && !walk(-19, 31, -22, 31, 0, 2, a) &&
+      !walk(10, -33, 10, -34.8, 0, 2, a) && !walk(20, 31, 22.3, 31, 0, 2, a) && !walk(westTable.x+2, westTable.z, westTable.x, westTable.z, 0, 2, a) &&
       walk(3.9, -30, 3.9, -18, 0, 2, a) && !walk(5.6, high.z - 2.1, 7.0, high.z - 2.1, 0, 2, { bodyRadius: 0.4 }) && walk(5.6, high.z, 7.2, high.z, 0, 2, { bodyRadius: .4 });
     const moved = P.nearestClear(10, -35.3, a, out), kept = P.nearestClear(0, 29, a, { x: 0, z: 0 });
     const clear = Math.hypot(moved.x - 10, moved.z + 35.3) <= 4 && walk(moved.x, moved.z, moved.x, moved.z, 0, 2, a) && kept.x === 0 && kept.z === 29;

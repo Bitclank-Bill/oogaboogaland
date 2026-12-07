@@ -726,7 +726,8 @@
   };
   const sitOnFurniture = seat => {
     const p = avatar.root.position;
-    if (!people.sitPlayer({ kind: "spectator", place: seat, x: seat.x, y: seat.floor + seat.top, z: seat.z, ry: seat.yaw,
+    if (!people.sitPlayer({ kind: "spectator", place: seat, hipLift: BL.pokerModels.SIT_HIP,
+        poseLegs: BL.pokerModels.spectatorLegs, x: seat.x, y: seat.floor + seat.top, z: seat.z, ry: seat.yaw,
         floor: seat.floor, walkAt: { x: p.x, z: p.z } })) return false;
     pilot.controls.reset();
     pilot.turnToward(seat.x + 4 * Math.sin(seat.yaw), seat.floor + 1, seat.z + 4 * Math.cos(seat.yaw));
@@ -3208,7 +3209,10 @@
       // Recognize the exact cushion in the existing room pose, even when the observer is on the other floor.
       const visitorSeats = rec.y > BL.pokerVault.FOOT ? salons.roofSeats : room.wallSeats;
       const seat = visitorSeatAt(visitorSeats, rec.x, rec.z, .08);
-      if (seat && Math.abs(rec.y - (seat.floor + seat.top + .08 * cave.traits.height - cave.baseY)) < .07) {
+      // Recognize the previous hip height as well when a visitor still has the older page open.
+      const cushionY = seat && seat.floor + seat.top - cave.baseY;
+      if (seat && (Math.abs(rec.y - cushionY - BL.pokerModels.SIT_HIP * cave.traits.height) < .07 ||
+          Math.abs(rec.y - cushionY - .08 * cave.traits.height) < .07)) {
         BL.pokerModels.sitPose(cave);
         // Two people can press Sit before either pose arrives. Both pages give the cushion to the same person.
         if (avatar.camp.seat?.place === seat && rec.id < BL.net.state.selfId) people.standPlayer(avatar);
