@@ -262,3 +262,48 @@ test("the Keep's object runs it: zones from where pages stand, a hit by message,
   for (let i = 0; i < 50; i++) { now += 100; game.step(now); }
   assert.equal(written.length, 1);
 });
+
+test("regression: mending was 3 points a second from a modified page; now a point a player no sooner than the page mends", () => {
+  const m = battle(2, 1), a = shipsOf(m, 0)[0];
+  a.hp = 2;
+  assert.ok(m.mend(2, a.s, 3), "a crewmate mends");
+  assert.equal(a.hp, 3, "a point, whatever was claimed");
+  assert.equal(m.mend(2, a.s, 1), false, "and not again at once");
+  run(m, 5);
+  assert.ok(m.mend(2, a.s, 1));
+  assert.equal(m.mend(101, a.s, 1), false, "never the other faction");
+});
+
+test("regression: a gunner on a friendly ship fired from their own assigned ship; now from the ship whose gun they man, and they mend her too", () => {
+  const m = battle(4, 1), [a, b] = shipsOf(m, 0), foe = shipsOf(m, 1)[0];
+  // Player 3 is dealt to ship a; they man a gun of ship b, which lies in range while a is far off and sunk.
+  const p3 = a.crew.includes(3) ? 3 : a.crew[1];
+  sail(m, b, foe.x + 60, foe.z);
+  a.sink = 0;
+  assert.ok(m.gun(p3, b.s, 1), "a gun of a friendly ship");
+  const hp = foe.hp, tokens = b.tokens;
+  assert.ok(m.hit(p3, foe.s, 1), "the hit counts from the ship they fire from");
+  assert.equal(foe.hp, hp - 1);
+  assert.equal(b.tokens, tokens - 1, "and spends her guns");
+  b.hp = 3;
+  assert.ok(m.mend(p3, b.s, 1), "they mend her as well");
+});
+
+test("regression: a player gone in the countdown was dealt in as a phantom captain; now they are out, and a side left empty calls it off", () => {
+  const m = SW.create({ seed: 4 }), people = [at(0, 1), at(0, 2), at(1, 101)];
+  m.step(0.1, people);
+  for (const p of people) m.ready(p.id, true);
+  m.step(0.1, people);
+  assert.equal(m.phase, P.countdown);
+  m.gone(2);
+  run(m, T.countdown + 0.3, people);
+  assert.equal(m.phase, P.battle);
+  assert.equal(m.inMatch(2), false, "the one who left is not dealt in");
+  const n = SW.create({ seed: 5 }), two = [at(0, 1), at(1, 101)];
+  n.step(0.1, two); n.ready(1, true); n.ready(101, true); n.step(0.1, two);
+  assert.equal(n.phase, P.countdown);
+  n.gone(101);
+  n.step(0.1, [at(0, 1)]);
+  assert.equal(n.phase, P.lobby, "the countdown is off with a side gone");
+  assert.equal(n.takeResult(), null, "and nobody won anything");
+});

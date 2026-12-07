@@ -81,7 +81,7 @@ const shipOf = (m) => {
   if (!KINDS.includes(m.k)) return null;
   if (m.off) return { t: "ship", k: m.k, off: true };
   const x = num(m.x, -SPAN, SPAN), z = num(m.z, -SPAN, SPAN), yaw = num(m.yaw, -10, 10), v = num(m.v, -40, 40), hp = Number.isInteger(m.hp) && m.hp >= 0 && m.hp <= 30 ? m.hp : null, sink = num(m.sink, -1, 30);
-  return x === null || z === null || yaw === null || v === null || hp === null || sink === null ? null : { t: "ship", k: m.k, x, z, yaw, v, hp, sink, helm: m.helm === true || m.helm === 1, use: m.use === true || m.use === 1, max: Number.isInteger(m.max) && m.max >= 1 && m.max <= 30 ? m.max : 30 };
+  return x === null || z === null || yaw === null || v === null || hp === null || sink === null ? null : { t: "ship", k: m.k, x, z, yaw, v, hp, sink, helm: m.helm === true || m.helm === 1, use: m.use === true || m.use === 1, ...((num(m.sm ?? 0, 0, 30) ?? 0) > 0 ? { sm: num(m.sm, 0, 30) } : {}), max: Number.isInteger(m.max) && m.max >= 1 && m.max <= 30 ? m.max : 30 };
 };
 const mendOf = (m) => Number.isSafeInteger(m.o) && m.o > 0 && KINDS.includes(m.k) && m.k !== "row" && Number.isInteger(m.n) && m.n >= 1 && m.n <= 3 ? { t: "mend", o: m.o, k: m.k, n: m.n } : null;
 const gunOf = (m) => {
@@ -158,9 +158,10 @@ const create = (at, env) => {
   let last = 0;
   // Every ship and rowboat somebody steers or rows, as the raiders hunt them: a ship's helm a little over the water, a
   // rowboat's thwart lower.
-  const targets = () => {
+  // One under a smoke screen its page laid (`sm` on its `ship`, seconds left) is hunted but not fired on.
+  const targets = (now = Date.now()) => {
     const out = [];
-    for (const s of ships.values()) if (s.helm && s.sink < 0) out.push({ id: s.owner, x: s.x, z: s.z, yaw: s.yaw, v: s.v, y: SEA_LEVEL + (s.k === "row" ? 0.4 : 1.2), r: s.k === "row" ? 2.5 : 4 });
+    for (const s of ships.values()) if (s.helm && s.sink < 0) out.push({ id: s.owner, x: s.x, z: s.z, yaw: s.yaw, v: s.v, y: SEA_LEVEL + (s.k === "row" ? 0.4 : 1.2), r: s.k === "row" ? 2.5 : 4, smoke: (s.smoke || 0) > now });
     return out;
   };
   // Ships unused past their time go, and the guns of a ship gone are let go.
@@ -189,7 +190,7 @@ const create = (at, env) => {
     }
     if (!ships.has(key) && ships.size >= SHIPS_MAX) return null;
     const was = ships.get(key);
-    ships.set(key, { owner: p.id, name: p.display || p.login || "", k: m.k, x: m.x, z: m.z, yaw: m.yaw, v: m.v, hp: m.hp, max: m.max, sink: m.sink, helm: m.helm, at: m.helm || m.use || !was ? now : was.at });
+    ships.set(key, { owner: p.id, name: p.display || p.login || "", k: m.k, x: m.x, z: m.z, yaw: m.yaw, v: m.v, hp: m.hp, max: m.max, sink: m.sink, helm: m.helm, smoke: m.sm > 0 ? now + m.sm * 1000 : 0, at: m.helm || m.use || !was ? now : was.at });
     return relay(m);
   };
   // A crewmate's mending of someone's ship: a point back on her hull here (her owner's page, if open, takes it too and
@@ -245,7 +246,7 @@ const create = (at, env) => {
     step: (now) => {
       const dt = last ? Math.min(1, (now - last) / 1000) : 0; last = now;
       const gone = expire(now);
-      sea.step(dt, targets(), sw.active() ? { x: ARENA.x, z: ARENA.z, r: ARENA.r + ARENA_CLEAR } : null);
+      sea.step(dt, targets(now), sw.active() ? { x: ARENA.x, z: ARENA.z, r: ARENA.r + ARENA_CLEAR } : null);
       const on = [];
       for (const [id, s] of stands) if (now - s.at > STAND_MS) stands.delete(id); else { s.name = names.get(id) || ""; on.push(s); }
       land.step(dt, on);

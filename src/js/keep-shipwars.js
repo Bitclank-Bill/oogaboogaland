@@ -9,12 +9,14 @@
 // The fleet: a faction's players in the order they came, the first `ceil(n / CREW)` its captains, the rest dealt round
 // them as crew; a ship crewed by one is a small longship, by more a great one. Ships are the match's own (index `s`).
 // The battle: a captain's page says where their ship is (`move`); a page's ball that met an enemy ship is a `hit`,
-// checked here (the shooter in the match and afloat, the target an enemy afloat and in range, no faster than the
-// shooter's guns load) and taken off the target's hull here, which alone says how each ship stands. A ship with no
+// checked here (the shooter in the match and the ship they fire from afloat: the one whose gun they man, else their
+// own; the target an enemy afloat and in range; no faster than that ship's guns load) and taken off the target's hull here, which alone says how each ship stands. A ship with no
 // hull sinks, a sink for the other faction, and is back at her harbour `T.respawn` s later. From `T.stormAt` the storm
 // closes from the arena's edge to `T.stormTo` of it over `T.stormFor`; a ship outside it (or outside the arena before)
 // loses `STORM_HURT` of her hull every `T.stormEvery` s. The first faction to `target` sinks wins, else the one ahead
-// when `T.battle` runs out, level a draw; a faction with nobody left loses.
+// when `T.battle` runs out, level a draw; a faction with nobody left loses. A player may mend any ship of their
+// faction, a point no sooner than `MEND_EACH` s after their last. One gone in the countdown is out of it, and a side
+// left empty calls the countdown off.
 // Shards hover in the arena (`SHARD.live` at once, inside the storm): the first ship to reach one takes it and its
 // effect at once (`KINDS`): `health` a quarter of her hull back; `shield`, `ink` and `ghost` no hit lands on her
 // (a ghost fires none either); `fire` her hits 1.5 times and a burn on whoever they land on; `sail` and `reload` her
@@ -37,6 +39,8 @@
   const FACTIONS = ["bigbtc", "pleb"], NAMES = ["BIG BTC", "PLEB ARMY"];
   const PHASE = { idle: 0, lobby: 1, countdown: 2, battle: 3, results: 4 };
   const T = { countdown: 10, battle: 480, results: 12, lobbyWait: 60, respawn: 12, stormAt: 240, stormFor: 180, stormTo: 0.35, stormEvery: 2, leave: 20, spawnGrace: 1 };
+  // The fewest seconds between one player's points of mending, as the page mends (scene-keep.js `REPAIR.each`).
+  const MEND_EACH = 4.5;
   const MAX_SIDE = 8, CREW = 3, STORM_HURT = 0.06, RANGE = 175, ZONE_RISE = 1.6, MOVE_SPEED = 45, EVENTS = 32;
   // A match ship by class: her hull, her guns, how long one takes to load (as scene-keep.js `SAIL`), and the circle a
   // shard is taken within.
@@ -62,6 +66,8 @@
     const afloat = (w) => w && w.sink < 0;
     const has = (w, kind) => w.fx[kind] > t;
     const safe = (w) => has(w, "shield") || has(w, "ink") || has(w, "ghost");
+    // The ship a player fires from: the one of their faction whose gun they man, else their own.
+    const firing = (p) => { for (const w of ships) if (w.f === p.f) for (const id of w.guns.values()) if (id === p.id) return w; return ships[p.s]; };
 
     // ---------- the lobby ----------
     const gather = (people) => {
@@ -120,7 +126,7 @@
           const k = crew.length > 1 ? "large" : "small", s = ships.length;
           const w = { s, f, slot, of: n, k, max: CLASS[k].hull, captain: crew[0].id, crew: crew.map((p) => p.id), fx: {}, guns: new Map(), x: 0, z: 0, yaw: 0, v: 0, hp: 0, sink: -1, down: 0, spawned: 0, movedAt: -1, burn: 0, burnNext: 0, burnBy: -1, tokens: 0, sinks: 0 };
           ships.push(w);
-          for (const p of crew) players.set(p.id, { id: p.id, name: p.name, f, s, away: -1 });
+          for (const p of crew) players.set(p.id, { id: p.id, name: p.name, f, s, away: -1, mended: -Infinity });
         });
       }
       target = targetFor(most);
@@ -265,7 +271,12 @@
       /** The match runs `dt` s on. `people`: every player on foot, `{ id, x, y, z, name }`. */
       step(dt, people) {
         if (phase === PHASE.idle || phase === PHASE.lobby) lobbyStep(dt, people);
-        else if (phase === PHASE.countdown) { if ((t += dt) >= T.countdown) begin(); }
+        else if (phase === PHASE.countdown) {
+          // A side left empty in the countdown (its players gone) calls it off, back to the lobby.
+          const n = sides(false);
+          if (!n[0] || !n[1]) { phase = lobby.size ? PHASE.lobby : PHASE.idle; t = 0; firstReady = -1; for (const q of lobby.values()) q.ready = false; say(["off"]); }
+          else if ((t += dt) >= T.countdown) begin();
+        }
         else if (phase === PHASE.battle) battleStep(dt);
         else if ((t += dt) >= T.results) { phase = PHASE.idle; t = 0; players.clear(); ships.length = 0; shards.length = 0; bolts.length = 0; result = null; }
       },
@@ -286,9 +297,10 @@
         w.x = x; w.z = z; w.yaw = yaw; w.v = v; w.movedAt = now;
         return true;
       },
-      /** A page's ball met ship `s`: `n` points, from the player `id`'s ship. True when it landed. */
+      /** A page's ball met ship `s`: `n` points, from the ship the player `id` fires from (the one whose gun they man,
+       *  else their own). True when it landed. */
       hit(id, s, n) {
-        const p = phase === PHASE.battle ? players.get(id) : null, from = p ? ships[p.s] : null, w = ships[s];
+        const p = phase === PHASE.battle ? players.get(id) : null, from = p ? firing(p) : null, w = ships[s];
         if (!from || !w || !afloat(from) || !afloat(w) || from.f === w.f || !(n > 0)) return false;
         if (has(from, "ghost") || safe(w)) return false;
         if (Math.hypot(from.x - w.x, from.z - w.z) > RANGE) return false;
@@ -298,11 +310,12 @@
         if (fire) { w.burn = t + KINDS.fire.burn; w.burnNext = t + KINDS.fire.tick; w.burnBy = from.s; }
         return hurt(w, Math.min(2, n) * (fire ? KINDS.fire.harm : 1), from.s, id);
       },
-      /** A crewmate's mending of their own ship. */
+      /** A player's mending of a ship of their faction: a point, no sooner than `MEND_EACH` s after their last. */
       mend(id, s, n) {
         const p = phase === PHASE.battle ? players.get(id) : null, w = ships[s];
-        if (!p || !w || p.s !== s || !afloat(w) || !(n > 0)) return false;
-        w.hp = Math.min(w.max, w.hp + Math.min(3, n));
+        if (!p || !w || p.f !== w.f || !afloat(w) || !(n > 0) || t - p.mended < MEND_EACH) return false;
+        p.mended = t;
+        w.hp = Math.min(w.max, w.hp + 1);
         return true;
       },
       /** A gun of their own faction's ship a player mans: one player a gun, the first to claim it keeping it. */
@@ -317,7 +330,11 @@
       },
       ungun(id) { let any = false; for (const o of ships) for (const [k, who] of o.guns) if (who === id) { o.guns.delete(k); any = true; } return any; },
       /** A player's page has gone, or is back. */
-      gone(id) { const p = players.get(id); if (p && p.away < 0) p.away = 0; },
+      gone(id) {
+        // Gone during the countdown, they are out before the fleets are dealt.
+        if (phase === PHASE.countdown) { lobby.delete(id); return; }
+        const p = players.get(id); if (p && p.away < 0) p.away = 0;
+      },
       back(id) { const p = players.get(id); if (p) p.away = -1; },
       factionOf(id) { const p = players.get(id) || lobby.get(id); return p ? p.f : -1; },
       inMatch: (id) => players.has(id),

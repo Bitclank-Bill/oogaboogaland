@@ -116,7 +116,7 @@ How far along each is stays in this browser (`ooga-keep-wright`); the quests' st
 ## Saving
 
 - Signed in, everything above (and the land's bananas, weapons and quest steps) is the account's: read on coming into Valhodl, written a few seconds after a change and on leaving (`GET`/`PUT /api/keep/progress`, D1 `keep_progress`, migration 0015, `KEEP_PROGRESS_LIMITER`).
-- A write may gain no more than steady play could since the last (`allowance`); the first, this browser's brought in, at most level 5 and 500 bananas.
+- A write may gain no more than the record's credit: a pool of two minutes' steady play (`POOL`), refilled at that rate as time passes (`allowance`) and spent by each write's gains, so back-to-back writes earn nothing new. The first write, this browser's brought in, may gain at most level 5 and 500 bananas.
 - Every reply with a record carries the server's `summary`: level, rank, ship level and ship rank, worked out from the experience it stored (`keep-progress.js` `summary`), which the player window shows.
 - Signed out, it stays in this browser. Deleting the account deletes the record.
 

@@ -192,7 +192,8 @@
         else w.v *= Math.max(0, 1 - 3 * dt);
       }
       // A broadside from the side they lie off, one gun after another.
-      if (w.rip < 0 && T && d < RAID.range && Math.abs(Math.abs(rel) - Math.PI / 2) < RAID.abeam) {
+      // Not at one under a smoke screen (`smoke`): the enemy cannot see to fire.
+      if (w.rip < 0 && T && !T.smoke && d < RAID.range && Math.abs(Math.abs(rel) - Math.PI / 2) < RAID.abeam) {
         const side = rel > 0 ? 1 : -1;
         for (const gun of w.guns) if (gun.side === side && gun.wait <= 0) { w.rip = 0; w.ripSide = side; w.ripT = 0; break; }
       }
@@ -201,7 +202,7 @@
         while (w.ripT <= 0 && w.rip < w.guns.length) {
           const gun = w.guns[w.rip++];
           if (gun.side !== w.ripSide || gun.wait > 0) continue;
-          if (T) fire(w, gun, T);
+          if (T && !T.smoke) fire(w, gun, T);
           w.ripT += RAID.ripple;
         }
         if (w.rip >= w.guns.length) w.rip = -1;

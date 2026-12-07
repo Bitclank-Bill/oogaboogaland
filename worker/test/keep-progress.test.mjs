@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createKeepProgressHandler, dataOf, purseOf } from "../src/keep-progress.js";
 import { keep } from "../src/games/keep.js";
 
-const SITE = "https://obl.example";
+const SITE = "https://obl.example", P = globalThis.BL.keepProgress;
 // A D1 that holds one table in a Map, answering the handler's two statements.
 const database = () => {
   const rows = new Map();
@@ -15,9 +15,9 @@ const database = () => {
       return { bind: (...a) => ({
         first: async () => { const r = rows.get(a[0]); return r ? { ...r } : null; },
         run: async () => {
-          const [id, data, revision, updated, was] = a, r = rows.get(id);
+          const [id, data, revision, updated, was, credit] = a, r = rows.get(id);
           if (r && r.revision !== was) return { meta: { changes: 0 } };
-          rows.set(id, { data, revision, updated_at: updated });
+          rows.set(id, { data, revision, updated_at: updated, credit });
           return { meta: { changes: 1 } };
         }
       }) };
@@ -69,6 +69,21 @@ test("rule: a first write brings in at most the import's worth, and later ones a
   const three = await (await call("PUT", { revision: two.revision, data: record(98000, 500) })).json();
   assert.equal(three.cut, true);
   assert.ok(three.data.p.xp < 98000, "a level 21 claimed at once is cut back");
+});
+
+test("regression: back-to-back writes each claimed two minutes' slack and reached level 21 in about fourteen; now they share one pool", async () => {
+  const { call, wait } = setup();
+  let r = await (await call("PUT", { revision: 0, data: record(0) })).json(), gained = 0;
+  for (let i = 0; i < 20; i++) {
+    wait(1);
+    const next = await (await call("PUT", { revision: r.revision, data: record(r.data.p.xp + 7000, 0) })).json();
+    gained += next.data.p.xp - r.data.p.xp; r = next;
+  }
+  assert.ok(gained <= P.POOL.xp + 20 * P.allowance(1).xp, `twenty writes a second apart gain at most one pool and twenty seconds' play (${gained})`);
+  assert.ok(P.levelOf(r.data.p.xp) < 10, "nowhere near level 21");
+  wait(P.POOL.xp / P.allowance(1).xp);
+  const later = await (await call("PUT", { revision: r.revision, data: record(r.data.p.xp + 5000, 0) })).json();
+  assert.equal(later.cut, false, "after two quiet minutes a quest's burst fits again");
 });
 
 test("rule: the server answers each record's level, rank, ship level and ship rank from what it stored", async () => {
@@ -234,4 +249,19 @@ test("rule: a saved copy keeps the sailing weapons bought and refuses one it doe
   assert.equal(P.canBuyGear(short, "thor").ok, false, "not below its ship level");
   const there = P.load({ xp: 0, shipXp: P.SHIP_TOTAL[7] });
   assert.deepEqual(P.canBuyGear(there, "thor"), { ok: true, ship: 7, level: 1, price: 2000 });
+});
+
+test("regression: the Keep's raiders fired through a player's smoke screen; one under it is hunted but not fired on", () => {
+  const SEA = globalThis.BL.keepSeaSim;
+  const sim = SEA.create({ seed: 3 }), w = sim.ships[0], g = w.g;
+  const T = { id: 9, x: g.x + Math.cos(g.yaw) * 60, z: g.z - Math.sin(g.yaw) * 60, yaw: g.yaw, v: 0, y: -4.8, r: 4, smoke: true };
+  for (let i = 0; i < 300; i++) sim.step(0.1, [T]);
+  assert.ok(w.hunting, "she hunts them");
+  assert.equal(sim.events.filter((e) => e[1] === "fire").length, 0, "but fires nothing through the smoke");
+  T.smoke = false;
+  for (let i = 0; i < 300; i++) sim.step(0.1, [T]);
+  assert.ok(sim.events.some((e) => e[1] === "fire"), "and fires once it clears");
+  const game = keep.create(Date.now(), {}), p = { id: 9, login: "a" };
+  game.join(p);
+  assert.ok(keep.parse({ t: "ship", k: "small", x: 0, z: 0, yaw: 0, v: 0, hp: 3, max: 3, sink: -1, helm: true, sm: 6 }).sm === 6, "the screen rides the ship's word");
 });

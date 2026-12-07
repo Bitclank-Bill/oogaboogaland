@@ -5,5 +5,7 @@ CREATE TABLE keep_progress (
   player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
   data TEXT NOT NULL,
   revision INTEGER NOT NULL CHECK (revision > 0),
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  -- What the record may still gain before play earns more (worker/src/keep-progress.js `bound`): JSON, NULL a full pool.
+  credit TEXT
 );

@@ -45,3 +45,18 @@ test("rule: deleting an account takes its wins off the board, and the route answ
   assert.equal((await handleShipWars(new Request("https://obl.example/api/shipwars", { method: "POST" }), { DB: db })).status, 405);
   assert.equal((await handleShipWars(new Request("https://obl.example/api/shipwars"), {})).status, 503);
 });
+
+test("regression: GET /api/shipwars read D1 on every request; now one read goes in the edge cache and the next is served from it", async () => {
+  const { createShipWars } = await import("../src/shipwars.js");
+  const db = fresh(), store = new Map(), cache = { match: async (k) => store.get(k.url) || null, put: async (k, r) => { store.set(k.url, r); } };
+  let reads = 0;
+  const counting = { prepare: (sql) => { reads++; return db.prepare(sql); } };
+  const waits = [], ctx = { waitUntil: (p) => waits.push(p) }, handler = createShipWars(() => cache);
+  const one = await handler(new Request("https://obl.example/api/shipwars?x=1"), { DB: counting }, ctx);
+  await Promise.all(waits);
+  assert.equal(one.status, 200);
+  const after = reads;
+  const two = await handler(new Request("https://obl.example/api/shipwars?y=2"), { DB: counting }, ctx);
+  assert.equal(two.status, 200);
+  assert.equal(reads, after, "the second, whatever its query, is the cache's");
+});

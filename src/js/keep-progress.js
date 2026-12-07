@@ -181,13 +181,16 @@
   const battle = (state, foe, cls) => cls ? give(state, SEA_BATTLE_XP[cls] * shipScale(levelOf(state.xp), cls), SEA_BATTLE_XP[cls]) : give(state, BATTLE_XP * foe * scale(levelOf(state.xp), foe), 0);
   const sailed = (state, xp) => give(state, 0, xp);
 
-  // The most a saved copy may gain over `seconds` (the Worker's bound on a write): what steady, hard play could earn.
+  // What a saved copy may gain (the Worker's bound on a write): what steady, hard play earns over `seconds`
+  // (`allowance`), credited to a pool that holds at most `RATE.slack` seconds' worth (`POOL`), so a burst (a quest's
+  // reward) still fits, and each write spends what it gained from it; back-to-back writes earn nothing new.
   const RATE = { xp: 60, shipXp: 25, mastery: 6, bananas: 40, slack: 120 };
-  const allowance = (seconds) => { const t = Math.max(0, seconds) + RATE.slack; return { xp: Math.ceil(t * RATE.xp), shipXp: Math.ceil(t * RATE.shipXp), mastery: Math.ceil(t * RATE.mastery), bananas: Math.ceil(t * RATE.bananas) }; };
+  const allowance = (seconds) => { const t = Math.max(0, seconds); return { xp: Math.ceil(t * RATE.xp), shipXp: Math.ceil(t * RATE.shipXp), mastery: Math.ceil(t * RATE.mastery), bananas: Math.ceil(t * RATE.bananas) }; };
+  const POOL = Object.freeze({ xp: RATE.slack * RATE.xp, shipXp: RATE.slack * RATE.shipXp, mastery: RATE.slack * RATE.mastery, bananas: RATE.slack * RATE.bananas });
 
   BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
     QUEST_GATE, QUEST_BANANAS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
-    fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance };
+    fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL };
 })();

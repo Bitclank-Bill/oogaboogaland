@@ -5,7 +5,8 @@
 // worked out here from what is stored, so the account's levels and ranks are the server's word, not the page's.
 // `data` is `{ p, purse, quests }`: the progress state the page's rules keep (src/js/keep-progress.js, imported here
 // unchanged, whose `load` checks it), the land's bananas and weapons, and its quests' steps. A write may gain no more
-// than steady play could have earned since the last (the rules' `allowance`), and a first write, which brings in what
+// than the record's credit (`credit`, a pool refilled by steady play's rate, the rules' `allowance` and `POOL`, and
+// spent by each write's gains, so back-to-back writes earn nothing new), and a first write, which brings in what
 // this browser had before signing in, no more than `IMPORT`; past either, what it claims is cut back to the bound and
 // the record as saved goes back to the page, which takes it.
 import "../../src/js/keep-progress.js";
@@ -70,27 +71,40 @@ export const dataOf = (raw) => {
 };
 
 const masteryOf = (p) => Object.values(p.mastery).reduce((a, n) => a + n, 0);
-/** `next` cut back to what could have been earned since `prev` (null: a first write, bounded by `IMPORT`) over
- * `seconds`: true when anything was cut. */
-export const bound = (prev, next, seconds) => {
-  const A = prev ? P.allowance(seconds) : IMPORT;
-  const base = prev || { p: P.fresh(), purse: { bananas: 0 } };
+const CREDIT = ["xp", "shipXp", "mastery", "bananas"];
+/** The credit a record has left to gain, as stored (`credit`, JSON), or a full pool for one with none. */
+export const creditOf = (raw) => {
+  let c = null;
+  try { c = typeof raw === "string" ? JSON.parse(raw) : null; } catch { c = null; }
+  const out = {};
+  for (const k of CREDIT) out[k] = c && Number.isFinite(c[k]) ? Math.max(0, Math.min(P.POOL[k], c[k])) : P.POOL[k];
+  return out;
+};
+/** `next` cut back to what `prev` (null: a first write, bounded by `IMPORT`) could have become: the credit it had left
+ * (`credit`) and what play earns over the `seconds` since (`allowance`), together at most a full pool (`POOL`). Answers
+ * whether anything was cut, and the credit left after this write's gains. */
+export const bound = (prev, next, seconds, credit = null) => {
+  const base = prev || { p: P.fresh(), purse: { bananas: 0 } }, earned = P.allowance(seconds), have = credit || P.POOL, A = {};
+  for (const k of CREDIT) A[k] = prev ? Math.min(P.POOL[k], have[k] + earned[k]) : IMPORT[k];
   let cut = false;
-  const cap = (have, was, most) => { if (have - was > most) { cut = true; return was + most; } return have; };
+  const cap = (now, was, most) => { if (now - was > most) { cut = true; return was + most; } return now; };
   next.p.xp = cap(next.p.xp, base.p.xp, A.xp);
   next.p.shipXp = cap(next.p.shipXp, base.p.shipXp, A.shipXp);
   next.purse.bananas = cap(next.purse.bananas, base.purse.bananas, A.bananas);
   // Mastery past its bound goes back to what was kept.
   if (masteryOf(next.p) - masteryOf(base.p) > A.mastery) { next.p.mastery = { ...base.p.mastery }; cut = true; }
-  return cut;
+  // What this write gained comes off the credit (bananas spent are no gain); a first write starts with a full pool.
+  const gained = { xp: next.p.xp - base.p.xp, shipXp: next.p.shipXp - base.p.shipXp, mastery: masteryOf(next.p) - masteryOf(base.p), bananas: next.purse.bananas - base.purse.bananas }, left = {};
+  for (const k of CREDIT) left[k] = prev ? Math.max(0, A[k] - Math.max(0, gained[k])) : P.POOL[k];
+  return { cut, left };
 };
 
 const read = async (db, id) => {
-  const row = await db.prepare("SELECT data, revision, updated_at FROM keep_progress WHERE player_id = ?1").bind(id).first();
+  const row = await db.prepare("SELECT data, revision, updated_at, credit FROM keep_progress WHERE player_id = ?1").bind(id).first();
   if (!row) return null;
   let data = null;
   try { data = dataOf(JSON.parse(row.data)); } catch { data = null; }
-  return { data, revision: row.revision, updated: row.updated_at };
+  return { data, revision: row.revision, updated: row.updated_at, credit: creditOf(row.credit) };
 };
 
 export const createKeepProgressHandler = (session = getSessionFromRequest, now = () => Date.now()) => async (request, env) => {
@@ -113,11 +127,11 @@ export const createKeepProgressHandler = (session = getSessionFromRequest, now =
   if (!data || !int(body.revision, 0, Number.MAX_SAFE_INTEGER - 1)) return json({ error: "invalid" }, 400);
   const have = stored ? stored.revision : 0;
   if (body.revision !== have) return json({ error: "stale", revision: have, data: stored ? stored.data : null }, 409);
-  const at = now(), cut = bound(stored ? stored.data : null, data, stored ? (at - stored.updated) / 1000 : 0), revision = have + 1;
+  const at = now(), { cut, left } = bound(stored && stored.data, data, stored ? (at - stored.updated) / 1000 : 0, stored ? stored.credit : null), revision = have + 1;
   try {
-    const result = await env.DB.prepare(`INSERT INTO keep_progress (player_id, data, revision, updated_at) VALUES (?1, ?2, ?3, ?4)
-      ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, revision = excluded.revision, updated_at = excluded.updated_at
-      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have).run();
+    const result = await env.DB.prepare(`INSERT INTO keep_progress (player_id, data, revision, updated_at, credit) VALUES (?1, ?2, ?3, ?4, ?6)
+      ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, revision = excluded.revision, updated_at = excluded.updated_at, credit = excluded.credit
+      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify(left)).run();
     if (!result.meta || result.meta.changes !== 1) {
       const now2 = await read(env.DB, id);
       return json({ error: "stale", revision: now2 ? now2.revision : 0, data: now2 ? now2.data : null }, 409);

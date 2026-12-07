@@ -1116,9 +1116,9 @@
   // come into the land, the saved copy taking the place of this browser's (or, with none saved yet, this browser's
   // brought in), and written back `SYNC.every` s after a change, sooner (`SYNC.soon`) after a level, a purchase or a
   // quest's step, and as they leave. The server bounds what a write may gain and answers what it kept, which is taken.
-  const SYNC = { every: 10, soon: 1, url: "/api/keep/progress" };
+  const SYNC = { every: 10, soon: 1, retry: 15, url: "/api/keep/progress" };
   const sync = (() => {
-    let revision = 0, account = null, loaded = false, busy = false, pending = false, wait = 0, adopting = false, saved = null;
+    let revision = 0, account = null, loaded = false, busy = false, pending = false, wait = 0, adopting = false, saved = null, retry = 0, failed = false;
     const signedIn = () => !!(BL.net && BL.net.state.backend && BL.net.state.me);
     const data = () => ({ p: progress.state, purse: purse.snapshot(), quests: quests.snapshot() });
     const adopt = (d) => {
@@ -1135,8 +1135,13 @@
         if (account !== id || !b) return;
         if (b.summary !== undefined) saved = b.summary;
         if (r.ok) { revision = b.revision; if (b.cut) adopt(b.data); }
-        // Written elsewhere meanwhile: whichever copy has gone further is kept, and this one written again if it was.
-        else if (r.status === 409) { revision = b.revision; if (b.data && b.data.p.xp > progress.state.xp) adopt(b.data); else { pending = true; wait = SYNC.soon; } }
+        // Written elsewhere meanwhile (another tab): the stored copy is kept unless this one has gone strictly further
+        // (more experience and ship experience together), so a level tie never writes over the other tab's purchase.
+        else if (r.status === 409) {
+          revision = b.revision;
+          const ahead = !b.data || progress.state.xp + progress.state.shipXp > b.data.p.xp + b.data.p.shipXp;
+          if (ahead) { pending = true; wait = SYNC.soon; } else adopt(b.data);
+        }
       } catch { pending = true; wait = SYNC.every; } finally { busy = false; }
     };
     const load = async () => {
@@ -1144,19 +1149,29 @@
       const id = BL.net.state.me.id;
       if (account === id) return;
       account = id; loaded = false; revision = 0; saved = null;
+      // A read that fails (the server busy, the limiter) is tried again `SYNC.retry` s later (`tick`), never given up on:
+      // until it answers nothing is written, so this browser's copy is not lost to the account's.
       try {
         const r = await fetch(SYNC.url, { credentials: "same-origin" });
-        if (!r.ok || account !== id) return;
+        if (account !== id) return;
+        if (!r.ok) { account = null; retry = SYNC.retry; failed = true; return; }
         const b = await r.json();
         if (account !== id) return;
         revision = b.revision; loaded = true; saved = b.summary || null;
-        if (b.data) adopt(b.data); else push();
-      } catch { account = null; }
+        // Read only after a failed try, this page has played on signed in meanwhile: its copy is written (the server
+        // bounds what it claims) if it has gone further, rather than the account's taken over it.
+        const ahead = b.data && failed && progress.state.xp + progress.state.shipXp > b.data.p.xp + b.data.p.shipXp;
+        failed = false;
+        if (b.data && !ahead) adopt(b.data); else push();
+      } catch { if (account === id) { account = null; retry = SYNC.retry; failed = true; } }
     };
     keepDirty = (soon) => { if (adopting || !loaded) return; if (!pending) wait = SYNC.every; pending = true; if (soon) wait = Math.min(wait, SYNC.soon); };
     return {
       load,
-      tick(dt) { if (pending && !busy && (wait -= dt) <= 0) push(); },
+      tick(dt) {
+        if (account === null && retry > 0 && (retry -= dt) <= 0) load();
+        if (pending && !busy && (wait -= dt) <= 0) push();
+      },
       flush() { if (pending) push(true); },
       get loaded() { return loaded; },
       /** The server's own word on the account's levels and ranks (keep-progress.js `summary`), as it last answered. */
@@ -7538,6 +7553,9 @@
   // The visitor's own ship told to the land: every `REMOTE_SAIL.every` s while they steer her, once as she moves or
   // changes otherwise, and every `SHIP_USE` s in any case (with `use` while they stand aboard her, which keeps her for
   // them). Unused past `TTL`, she is gone.
+  // How long the smoke screen this visitor laid still hides them (`layScreen`), told to the land with their ship, whose
+  // raiders do not fire on one under it.
+  const smokeLeft = (s) => s.screen && s.screen.t > 0 ? Math.round(s.screen.t * 10) / 10 : 0;
   const shareShip = (s, dt) => {
     shipWait -= dt; useWait -= dt;
     const w = s.mine;
@@ -7547,7 +7565,7 @@
     else if (Date.now() - mineAt > TTL) { retireShip(s, w); hud.toast("Your ship was left too long and has gone back to the shipyard."); return; }
     const P = shipSent, moved = !P || Math.abs(g.x - P.x) > 0.05 || Math.abs(g.z - P.z) > 0.05 || Math.abs(g.yaw - P.yaw) > 0.01 || S.hp !== P.hp || (S.sink >= 0) !== (P.sink >= 0) || helm !== P.helm;
     if (shipWait > 0 || !(helm || moved || useWait <= 0)) return;
-    if (BL.keepLink.send("ship", { k: shipClass(w), x: g.x, z: g.z, yaw: g.yaw, v: S.v, hp: Math.round(S.hp), max: g.hull, sink: S.sink, helm, use })) {
+    if (BL.keepLink.send("ship", { k: shipClass(w), x: g.x, z: g.z, yaw: g.yaw, v: S.v, hp: Math.round(S.hp), max: g.hull, sink: S.sink, helm, use, sm: smokeLeft(s) })) {
       shipWait = REMOTE_SAIL.every; if (useWait <= 0) useWait = SHIP_USE;
       shipSent = { x: g.x, z: g.z, yaw: g.yaw, hp: S.hp, sink: S.sink, helm };
     }
@@ -7652,8 +7670,8 @@
   const SW_INK = [1.6, 1.2, 2].map((w) => BL.models.box({ w, h: w * 0.8, d: w, color: "#0b0910" }));
   const SHARD_NAMES = { health: "Health", shield: "Shield", fire: "Fire Shot", sail: "Full Sail", reload: "Rapid Reload", ink: "Kraken Ink", ghost: "Ghost Ship", thor: "Thor's Hammer" };
   const SW_COLORS = ["#ff5a4a", "#f4f1ea"];
-  const sw = { seq: 0, primed: false, phase: 0, joined: false, f: -1, s: -1, helm: 0, send: 0, bar: "", zone: -1, ready: false, boardKey: "", frame: 0, st: null, lobby: [[0, 0], [0, 0]] };
-  const swReset = () => { sw.seq = 0; sw.primed = false; sw.phase = 0; sw.joined = false; sw.f = -1; sw.s = -1; sw.helm = 0; sw.send = 0; sw.bar = ""; sw.zone = -1; sw.ready = false; sw.boardKey = ""; sw.st = null; };
+  const sw = { seq: 0, primed: false, phase: 0, joined: false, f: -1, s: -1, helm: 0, send: 0, bar: "", zone: -1, ready: false, boardKey: 0, frame: 0, st: null, lobby: [[0, 0], [0, 0]] };
+  const swReset = () => { sw.seq = 0; sw.primed = false; sw.phase = 0; sw.joined = false; sw.f = -1; sw.s = -1; sw.helm = 0; sw.send = 0; sw.bar = ""; sw.zone = -1; sw.ready = false; sw.boardKey = 0; sw.st = null; };
   const swRigOf = (s, i) => { for (const w of s.swRigs) if (w.inst.on && w.sw.s === i) return w; return null; };
   const swName = (st, id) => { for (const r of st.who) if (r[0] === id) return r[3] || "someone"; return "someone"; };
   const swShipName = (st, i) => { const row = st.ships[i]; return row ? `${swName(st, row[3])}'s ${row[2] === "small" ? "longship" : "great longship"}` : "a ship"; };
@@ -7776,6 +7794,7 @@
     else if (kind === "bolt") { const w = swRigOf(s, e[2]); if (w) swBolt(s, w); }
     else if (kind === "captain" && e[3] === me) hud.toast("You are her captain now. Take the helm.");
     else if (kind === "count") { if (audio) audio.quest(); }
+    else if (kind === "off") hud.toast("ShipWars: the countdown is off, a side has nobody left.");
   };
   // The match begun with this visitor in it: beamed aboard their ship, her captain at her helm.
   const swJoin = (s, st, mine) => {
@@ -7883,8 +7902,7 @@
     const link = BL.keepLink, st = link.sw, me = meId(), cave = people && people.player, p = cave ? cave.root.position : pilot.orbit.target, P = SW.PHASE, S = L.SHIPWARS;
     sw.frame++; sw.st = st;
     if ((sw.send -= dt) < -SWV.send) sw.send = 0;
-    const b = link.swBoard, key = b ? JSON.stringify(b) : "";
-    if (key !== sw.boardKey) { sw.boardKey = key; swPaintBoard(s, b); }
+    if (link.swBoardVersion !== sw.boardKey) { sw.boardKey = link.swBoardVersion; swPaintBoard(s, link.swBoard); }
     const nearDock = Math.hypot(p.x - S.board.x, p.z - S.board.z) < SWV.zoneSeen, nearArena = Math.hypot(p.x - S.arena.x, p.z - S.arena.z) < S.arena.r + SWV.arenaSeen;
     s.swBuoys.visible = nearArena;
     // The zone this visitor stands in, and their readiness as the land has it.
@@ -8776,7 +8794,7 @@
     const P = rowSent, moved = !P || Math.abs(f.x - P.x) > 0.05 || Math.abs(f.z - P.z) > 0.05 || Math.abs(f.yaw - P.yaw) > 0.01 || f.hits !== P.hits || helm !== P.helm || (f.state === "sinking") !== P.sinking;
     if (rowWait > 0 || !(helm || moved || rowUse <= 0)) return;
     const sinking = f.state === "sinking";
-    if (BL.keepLink.send("ship", { k: "row", x: f.x, z: f.z, yaw: f.yaw, v: f.v, hp: Math.max(0, HULL.hits - f.hits), max: HULL.hits, sink: sinking ? f.sink : -1, helm, use: false })) {
+    if (BL.keepLink.send("ship", { k: "row", x: f.x, z: f.z, yaw: f.yaw, v: f.v, hp: Math.max(0, HULL.hits - f.hits), max: HULL.hits, sink: sinking ? f.sink : -1, helm, use: false, sm: smokeLeft(s) })) {
       rowWait = REMOTE_SAIL.every; if (rowUse <= 0) rowUse = SHIP_USE;
       rowSent = { x: f.x, z: f.z, yaw: f.yaw, hits: f.hits, helm, sinking };
     }
@@ -10034,21 +10052,23 @@
     const ships = new Map(), guns = new Map(), arms = new Map(), listeners = new Set();
     // The land's enemy ships as the object runs them (`sea`: a row a raider, and its latest events): the rows as last
     // heard and when, and each event not yet played handed once to `onSea` (by its number, `seaSeq`).
-    let seaRows = null, seaAt = 0, seaSeq = 0, onSea = null;
+    let seaRows = null, seaAt = 0, seaSeq = 0, seaPrimed = false, onSea = null;
     // The land's enemies as the object runs them (`land`, keep-foes-sim.js): a row an enemy near anyone, by its index,
     // as last heard and when, and each new event handed once to `onLand`. Where this page's visitor stands goes to it a
     // few times a second while they are on foot in the yard (`stand`), and their blows on those enemies (`fhit`).
     const landRows = new Map();
-    let landAt = 0, landSeq = 0, onLand = null, standT = 0, standing = false;
+    let landAt = 0, landSeq = 0, landPrimed = false, onLand = null, standT = 0, standing = false;
     // ShipWars as the object last sent it (`sw`, src/js/keep-shipwars.js `state`) and its leaderboard (`swb`).
-    let swState = null, swAt = 0, swBoard = null;
+    let swState = null, swAt = 0, swBoard = null, swBoardKey = "", swBoardV = 0;
     const landHeard = (land) => {
       if (!land || !Array.isArray(land.rows)) return;
       landRows.clear();
       for (const r of land.rows) if (Array.isArray(r) && r.length === 12) landRows.set(r[0], r);
       landAt = performance.now();
       if (!Array.isArray(land.ev)) return;
-      const first = landSeq === 0;
+      // The first state heard (with events or none) only sets where this page starts; every event after it plays.
+      const first = !landPrimed;
+      landPrimed = true;
       for (const e of land.ev) {
         if (!Array.isArray(e) || !(e[0] > landSeq)) continue;
         landSeq = e[0];
@@ -10059,7 +10079,8 @@
       if (!sea || !Array.isArray(sea.rows)) return;
       seaRows = sea.rows; seaAt = performance.now();
       if (!Array.isArray(sea.ev)) return;
-      const first = seaSeq === 0;
+      const first = !seaPrimed;
+      seaPrimed = true;
       for (const e of sea.ev) {
         if (!Array.isArray(e) || !(e[0] > seaSeq)) continue;
         seaSeq = e[0];
@@ -10091,7 +10112,8 @@
       if (!s) return;
       roster(s);
       if (s.sw && typeof s.sw === "object" && Array.isArray(s.sw.ships) && Array.isArray(s.sw.lobby) && Array.isArray(s.sw.who) && Array.isArray(s.sw.ev) && Array.isArray(s.sw.shards)) { swState = s.sw; swAt = performance.now(); }
-      if (s.swb && typeof s.swb === "object") swBoard = s.swb;
+      // The leaderboard compared as it arrives, so the frame only reads its version.
+      if (s.swb && typeof s.swb === "object") { const key = JSON.stringify(s.swb); if (key !== swBoardKey) { swBoardKey = key; swBoard = s.swb; swBoardV++; } }
       seaHeard(s.sea);
       landHeard(s.land);
       if (!Array.isArray(s.lv)) return;
@@ -10112,7 +10134,7 @@
       return net;
     };
     const here = (dt) => { if (!net || net.state !== "live" || (since += dt) < 60) return; since = 0; net.send({ t: "here" }); sendLevel(); };
-    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; swState = null; landRows.clear(); landAt = 0; landSeq = 0; standing = false; };
+    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; swState = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
     const handoff = () => { if (net) handing = true; };
     const leave = () => {
       onState = null;
@@ -10138,6 +10160,7 @@
        *  leaderboard as last heard. */
       get sw() { return swState && net && net.state === "live" && performance.now() - swAt < 2000 ? swState : null; },
       get swBoard() { return swBoard; },
+      get swBoardVersion() { return swBoardV; },
       /** Hears each new sea event (`fn([seq, kind, ...])`). */
       set onSea(fn) { onSea = fn; },
       /** Whether the object runs the land's enemies for this page now (its rows heard within the last two seconds). */

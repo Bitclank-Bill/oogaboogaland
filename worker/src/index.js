@@ -133,7 +133,7 @@ export default {
     if (url.pathname.startsWith("/api/avatar/")) return handleAvatar(request, env, url, ctx);
     if (url.pathname === "/api/equipment") return handleEquipment(request, env);
     if (url.pathname === "/api/keep/progress") return handleKeepProgress(request, env);
-    if (url.pathname === "/api/shipwars") return handleShipWars(request, env);
+    if (url.pathname === "/api/shipwars") return handleShipWars(request, env, ctx);
     if (url.pathname === "/api/equipment/catalog") return handleEquipmentCatalog(request);
     if (url.pathname === "/api/equipment/wardrobe/catalog") return handleWardrobeCatalog(request);
     if (url.pathname.startsWith("/api/equipment/hats/")) return handleEquipmentHat(request, env, url);
