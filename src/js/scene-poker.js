@@ -2985,7 +2985,8 @@
         if(exterior && factor>=1)return;
         if(exterior)exitExterior();
         pilot.hooks.onZoom(factor,gesture,x,y);
-        wideZoom=salon===0 && factor>1 && !salons.heirlooms?.modal;
+        // The chapel's outside stands in the world now, so the last zoom stop no longer swaps to a view of its own.
+        wideZoom=false;
       },
       onOrbit:(dx,dy)=>{
         if (blackjack?.active) { blackjack.orbit(dx,dy); return; }
@@ -3038,6 +3039,8 @@
       input.add(entry.target,{kind:"salon",index:0,pickRay:ray=>salon===0?entry.pickRay(ray):Infinity});targets.push(entry.target);
     };
     salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", room.hall.vaultDoor, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry); S.addChild(root, salons.root);
+    // The bridge from the bar end's walkway out to the chapel's island.
+    S.addChild(room.root, BL.pokerCrossingModels.bridge(ctx.renderer.kind === "canvas2d").root);
     const seatNodes = new Set();
     for (const seat of [...room.wallSeats, ...salons.roofSeats]) {
       if (seatNodes.has(seat.node)) continue;

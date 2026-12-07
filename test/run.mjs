@@ -57121,8 +57121,8 @@ const pokerAquariumChecks = BL => {
       return [Math.min(...x),Math.max(...x),Math.min(...z),Math.max(...z)];
     }) : [];
     const wet=(x,z)=>cells.some(c=>x>=c[0] && x<=c[1] && z>=c[2] && z<=c[3]);
-    const lounge=BL.pokerSalons.ROOMS[0], C=BL.pokerCrossing, I=C.ISLAND;
-    record("Whale Watch: pool meets the marble, wraps the bookshelf, extends 1800 m from the waterfront wall and 150 m behind the bar, and clears the island and the vault",
+    const C=BL.pokerCrossing, I=C.ISLAND;
+    record("Whale Watch: pool meets the marble, extends 1800 m from the waterfront wall and 150 m behind the bar, and clears the island and the vault",
       wet(westWall-1,rear+1) && [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
       wet(westWall-1,rear-149.99) && !wet(westWall-1,rear-150.01) && wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
       wet(C.X,-60) && wet(C.X+4,-60) && wet(C.X,I.z0-10) &&
@@ -57174,8 +57174,8 @@ const pokerAquariumChecks = BL => {
           for (let k = 0; k < v.length; k += 3) {
             BL.math.mat4.transformPoint(point, part.world, v[k], v[k + 1], v[k + 2]);
             if (point[0]<westWall-1800 || point[0]>BL.pokerGlazing.SIDE_X+3*(82-BL.pokerGlazing.SIDE_X) || point[2]<rear-90 || point[2]>-rear ||
-                (point[0]>westWall && point[2]>rear) || (Math.abs(point[0]-lounge.x)<lounge.w/2+.65 &&
-                point[2]>lounge.z-lounge.d/2-.65 && point[2]<rear)) clear=false;
+                (point[0]>westWall && point[2]>rear) || (point[0]>I.x0-.65 && point[0]<I.x1+.65 &&
+                point[2]>I.z0-.65 && point[2]<I.z1+.65)) clear=false;
             if (point[0] >= west - 1 && point[0] <= east + 1 &&
                 point[2] >= vault.z - vault.d / 2 - 1 && point[2] <= vault.z + vault.d / 2 + 1) clear = false;
             if (!clear && !firstContact) firstContact = { resident: residents.indexOf(n), time, point: Array.from(point) };

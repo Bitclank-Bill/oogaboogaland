@@ -316,5 +316,5 @@
     };
     update(0,0,false);return {root,visit,update,residents,breach,get impactAge(){return clock<INTERVAL?Infinity:clock%INTERVAL-15;}};
   };
-  BL.pokerAquarium=Object.freeze({build});
+  BL.pokerAquarium=Object.freeze({build,BED});
 })();

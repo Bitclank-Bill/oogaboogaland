@@ -323,7 +323,10 @@
       heirlooms=yield* BL.pokerLoungeHeirlooms.createSteps(room,r,lite,g.solids,blanket,slice,windowLight);
       const occluders=chairs.concat(table,toys,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
       landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork);
-      gather(entrance);
+      // The chapel's outside and its island stand in the world with the nave, seen from the hall and the bridge.
+      if(exterior)S.removeChild(root,exterior);
+      exterior=BL.pokerLoungeExterior.build(r,glasswork,entry,lite).root;S.addChild(root,exterior);
+      gather(entrance);gather(exterior);
       // Pack and upload each mesh now, a slice a frame: the first frame to draw the room otherwise does them all at once.
       for(const set of [surfaces,interiorSurfaces])for(const geometry of set){
         prepare(geometry);
@@ -465,8 +468,7 @@
     };
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
-    const exteriorView=()=>exterior ??= BL.pokerLoungeExterior.build(ROOMS[0],glasswork,entry,lite);
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, dispose, exteriorView, get hearth(){return hearth;}, get wind(){return wind;},
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, dispose, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, insideChapel, bookcase: bookcase.solid, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.

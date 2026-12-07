@@ -1,4 +1,5 @@
-// Far view of the lounge. The shrine grid locates both the buttresses and their living foundations.
+// The chapel's outside, on its island in the pool: walls, roof and glass round the nave, the island's ground and edge
+// wall, and the rock below. The shrine grid locates both the buttresses and their living foundations.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene,C=BL.pokerCathedral, tau=2*Math.PI;
@@ -6,33 +7,43 @@
     const n=S.createNode({geometry,position:{x,y,z}});S.addChild(parent,n);return n;
   };
   const box=(x,y,z,w,h,d,color)=>M.box({w,h,d,color,offset:{x,y,z}});
-  const stone="#eee5cf",shadow="#b7aa95",copper="#9a724e";
+  const GLASS_BIAS=.5,stone="#eee5cf",shadow="#b7aa95",copper="#9a724e",masonryTone="#e4dbc9";
+  // The island under the chapel (`BL.pokerCrossing.ISLAND`, local to the room). Its flat top is the ground's, at y 0;
+  // the rock is its flanks: a lip from the top's edge out past the pool's dry hole (the island grown by 0.65), so no
+  // gap shows between the ground and the water, then successive shelves pinching in under the water.
+  const island=r=>{
+    const I=BL.pokerCrossing.ISLAND;
+    return {A:(I.x1-I.x0)/2,B:(I.z1-I.z0)/2,cx:(I.x0+I.x1)/2-r.x,cz:(I.z0+I.z1)/2-r.z};
+  };
   const rock=(r,lite)=>{
-    const g=M.geometry(),N=lite?48:80;
-    // Successive shelves pinch in under the lawn. The last ring leaves the city well open.
-    const rings=[[1,.05,"#69734a"],[1.015,-.45,"#493c33"],[.99,-1.3,"#966b51"],[.96,-2.5,"#745747"],
+    const g=M.geometry(),N=lite?48:80,{A,B,cx,cz}=island(r);
+    // The rim's points on a unit rectangle, its corners among them, spaced by its sides' lengths.
+    const unit=[],nA=Math.round(N/2*A/(A+B)),nB=N/2-nA;
+    const edge=(x0,z0,x1,z1,n)=>{for(let i=0;i<n;i++)unit.push([x0+(x1-x0)*i/n,z0+(z1-z0)*i/n]);};
+    edge(1,1,-1,1,nA);edge(-1,1,-1,-1,nB);edge(-1,-1,1,-1,nA);edge(1,-1,1,1,nB);
+    // The top's edge, then the lip 0.8 out and just under the water; below them the shelves as before (scale, y, colour).
+    const LIP=.8,FOOT=.9;
+    const rings=[[0,0,null],[LIP,-.06,"#493c33"],[.99,-1.3,"#966b51"],[.96,-2.5,"#745747"],
       [.982,-2.8,"#bd8a66"],[.954,-3.7,"#96694f"],[.88,-5.6,"#765446"],[.9,-6.05,"#b47b58"],
       [.847,-7.8,"#8d6049"],[.73,-10.1,"#735448"],[.69,-11.3,"#946c55"],[.48,-13.8,"#584a42"],[.29,-15.8,"#58463e"]];
-    const inner=[],rows=[];
-    for(let i=0;i<N;i++){
-      const a=tau*i/N;
-      inner.push(M.pushVert(g,5.2*Math.cos(a),.04,5.2*Math.sin(a)));
-    }
+    const rows=[];
     for(let k=0;k<rings.length;k++){
-      const [scale,y,color]=rings[k],row=[],rgb=BL.math.hexToRgb(color);
+      const [scale,y,color]=rings[k],row=[];
       for(let i=0;i<N;i++){
-        const a=tau*i/N,c=Math.cos(a),s=Math.sin(a);
+        const [u,v]=unit[i];
+        if(k<2){row.push(M.pushVert(g,cx+u*(A+scale),y,cz+v*(B+scale)));continue;}
+        const a=Math.atan2(v,u);
         const rim=1+.019*Math.sin(7*a)+.016*Math.cos(11*a)+.011*Math.sin(17*a);
         const weather=Math.min(k/6,1),chisel=weather*(.026*Math.sin(9*a+.27*k)+.035*Math.cos(5*a-.23*k));
         const span=scale*rim+chisel;
-        row.push(M.pushVert(g,(r.w/2+5.2)*Math.sign(c)*Math.pow(Math.abs(c),.45)*span,
-          y+weather*(.77*Math.sin(4*a+.17*k)+.6*Math.cos(7*a))*(1+k*.08),
-          (r.d/2+4.4)*Math.sign(s)*Math.pow(Math.abs(s),.45)*span));
+        row.push(M.pushVert(g,cx+u*(A+FOOT)*span,y+weather*(.77*Math.sin(4*a+.17*k)+.6*Math.cos(7*a))*(1+k*.08),cz+v*(B+FOOT)*span));
       }
-      const prev=k?rows[k-1]:inner;
-      for(let i=0;i<N;i++){
-        const j=(i+1)%N,tone=.89+.12*Math.sin(i*.82)+.055*Math.cos(i*2.7+k);
-        M.face(g,[prev[i],prev[j],row[j],row[i]],rgb.map(v=>Math.min(255,Math.round(v*tone))));
+      if(k){
+        const prev=rows[k-1],rgb=BL.math.hexToRgb(color);
+        for(let i=0;i<N;i++){
+          const j=(i+1)%N,tone=.89+.12*Math.sin(i*.82)+.055*Math.cos(i*2.7+k);
+          M.face(g,[prev[i],prev[j],row[j],row[i]],rgb.map(v=>Math.min(255,Math.round(v*tone))));
+        }
       }
       rows.push(row);
     }
@@ -96,6 +107,8 @@
       const x=end?(random()-.5)*r.w:side*(r.w/2+1.1+random()*2.75);
       const z=end?side*(r.d/2+1.4+random()*1.7):(random()-.5)*(r.d+1);
       const tall=.4+random()*.7;
+      // The forecourt before the door is paved.
+      if(end && side>0)continue;
       if(i%3===0)BL.hubModels.puff(tussocks,x,.13,z,.38+random()*.45,.32+random()*.27,.35+random()*.5,
         blade,random,3,7);
       for(let j=0;j<10;j++){
@@ -118,12 +131,61 @@
     stalk([[x,1.7,z],[x-.75,2.05,z+.3],[x-.82,3.1,z+.3]],.22);
     grass.twoSided=true;return [grass,M.merge(tussocks,...plants)];
   };
+  // The island's flat top at y 0, outside the chapel's footprint: marble flags on the forecourt from the front wall to the
+  // island's north edge, lawn on the apron round the other three walls. Cells of a few metres, so Canvas 2D sorts them.
+  const islandTop=(r,lite)=>{
+    const {A,B,cx,cz}=island(r),a=r.w/2,b=r.d/2,x0=cx-A,x1=cx+A,z0=cz-B,z1=cz+B,parts=[];
+    const cells=(u0,u1,size)=>{const n=Math.max(1,Math.round((u1-u0)/size));return Array.from({length:n},(_,i)=>[u0+(u1-u0)*i/n,u0+(u1-u0)*(i+1)/n]);};
+    cells(x0,x1,5).forEach(([xa,xb],i)=>parts.push(BL.pokerMarble.slab({w:xb-xa,h:.3,d:z1-b,seed:131+i,veins:3,on:"top",offset:{x:(xa+xb)/2,y:-.15,z:(b+z1)/2}})));
+    const lawn=["#69734a","#636d46","#6f784e","#66704a"];
+    const turf=(xa,xb,za,zb,size)=>{
+      for(const [x,xx] of cells(xa,xb,size))for(const [z,zz] of cells(za,zb,size))
+        parts.push(M.box({w:xx-x,h:.1,d:zz-z,color:lawn[parts.length%4],offset:{x:(x+xx)/2,y:-.05,z:(z+zz)/2}}));
+    };
+    const size=lite?4:6;
+    for(const side of [-1,1])turf(side<0?x0:a,side<0?-a:x1,-b,b,size);
+    turf(x0,x1,z0,-b,size);
+    return M.merge(...parts);
+  };
+  // The 0.9 m wall round the island, its inner face on the island's edge so the walk reaches it and no further, standing
+  // on the rock's lip outside; posts at its corners and every few metres, and either side of the bridge's landing,
+  // which they leave open across the deck's walk.
+  const edgeWall=(r,lite)=>{
+    const {A,B,cx,cz}=island(r),X=BL.pokerCrossing,ox=X.X-r.x,open=X.HALF,T=.3,H=.9,P=.45,parts=[],seen=new Set();
+    const xm0=cx-A-T/2,xm1=cx+A+T/2,zm0=cz-B-T/2,zm1=cz+B+T/2;
+    const post=(x,z)=>{
+      const key=x.toFixed(3)+","+z.toFixed(3);if(seen.has(key))return;seen.add(key);
+      parts.push(box(x,(H+.05)/2,z,P,H+.15,P,stone));
+      if(!lite)parts.push(box(x,H+.11,z,P+.06,.04,P+.06,masonryTone));
+    };
+    // A straight run between posts at u0 and u1, along x at z = at, or along z at x = at.
+    const run=(alongX,at,u0,u1)=>{
+      const n=Math.max(1,Math.round(Math.abs(u1-u0)/6));
+      for(let i=0;i<n;i++){
+        const u=u0+(u1-u0)*i/n,v=u0+(u1-u0)*(i+1)/n,m=(u+v)/2,len=Math.abs(v-u);
+        parts.push(alongX?box(m,(H-.1)/2,at,len,H+.1,T,shadow):box(at,(H-.1)/2,m,T,H+.1,len,shadow));
+        if(!lite)parts.push(alongX?box(m,H+.04,at,len,.08,T+.1,stone):box(at,H+.04,m,T+.1,.08,len,stone));
+      }
+      for(let i=0;i<=n;i++){const u=u0+(u1-u0)*i/n;post(alongX?u:at,alongX?at:u);}
+    };
+    run(true,zm0,xm0,xm1);run(false,xm0,zm0,zm1);run(false,xm1,zm0,zm1);
+    run(true,zm1,xm0,ox-open-P/2);run(true,zm1,ox+open+P/2,xm1);
+    return M.merge(...parts);
+  };
   const build=(r,glasswork,entry,lite)=>{
     const root=S.createNode(),shell=add(root,null,r.x,r.y,r.z),a=r.w/2,b=r.d/2;
     const pack=g=>BL.pokerMarble.staticMesh(g);
     add(shell,pack(rock(r,lite)));add(shell,pack(rootWood(r,lite)));
     for(const g of garden(r,lite)) add(shell,pack(g));
+    const ground=add(shell,pack(islandTop(r,lite))),wall=add(shell,pack(edgeWall(r,lite)));
     const parts=[],eave=r.h-.12,ridge=eave+7.8;
+    // The doorway's two-centred arch: its half width at height y, and its crown.
+    const door=BL.pokerLoungeDoor,crownTop=door.crown(0),arc=Array.from({length:door.course+1},(_,i)=>door.point(1,i));
+    const archHalf=y=>{
+      if(y<=door.spring)return door.half;
+      for(let i=1;i<arc.length;i++)if(arc[i][1]>=y)return arc[i-1][0]+(arc[i][0]-arc[i-1][0])*(y-arc[i-1][1])/(arc[i][1]-arc[i-1][1]);
+      return 0;
+    };
     const widthInside=r.w-.24,depthInside=r.d-.24;
     const vaultSurface=()=>glasswork.vault.imageSurface;
     const beam=(p,q,w,color)=>parts.push(M.beam(...p,...q,w,color));
@@ -145,11 +207,13 @@
     for(const cx of [-rad/2,rad/2])arch(cx,low,spring,top,rad/2,.28,.18,stone);
     arch(0,low-.3,spring,low+12,rad+.26,.55,.42,stone);
     arch(0,low-.3,spring,low+12.3,rad+.56,.33,.20,shadow);
-    for(const y of [.48,1,low-.35,low-.1,eave-.45,eave])bayParts.push(box(0,y,.20,width,.18,.72,stone));
+    // The bands keep behind the nave's wall finish (0.15 inside the wall line), where both now draw together.
+    for(const y of [.48,1,low-.35,low-.1,eave-.45,eave])bayParts.push(box(0,y,.25,width,.18,.72,stone));
     const bay=pack(M.merge(...bayParts));
     const pierParts=[];
     for(const [level,height,w,d] of [[.4,.8,1.85,3.7],[3.2,4.8,1.55,2.85],[7.6,4,1.32,2.35],[12.3,5.4,1,1.7],[16.95,3.9,.78,1.1]]){
-      pierParts.push(box(0,level,d*.39,w,height,d,shadow),box(0,level+height/2,d*.39,w+.18,.23,d+.18,stone));
+      const z=Math.max(d*.39,(d+.18)/2-.11);
+      pierParts.push(box(0,level,z,w,height,d,shadow),box(0,level+height/2,z,w+.18,.23,d+.18,stone));
     }
     pierParts.push(M.moved(M.lathe({profile:[[.67,0],[.76,.16],[.5,.45],[.44,1],[.52,1.14],[.07,3.05],[0,3.32]],segments:8,color:stone}),0,18.9,.47));
     const pier=pack(M.merge(...pierParts));
@@ -158,12 +222,28 @@
         const z=C.bayCenter(r,j);
         add(shell,bay,s*a,0,z).rotation.y=s*Math.PI/2;
         const source=glasswork.windows[s<0?j:2*C.bayCount-1-j];
-        add(shell,source.geometry,s*(a+.12),0,source.position.z).rotation.y=source.rotation.y;
+        const glass=add(shell,source.geometry,s*(a+.12),0,source.position.z);glass.rotation.y=source.rotation.y;
+        // Canvas 2D sorts by face centres: the glass hangs 0.02 off the courses, so it sorts in front of them.
+        if(lite)glass.depthBias=-GLASS_BIAS;
       }
       for(let j=0;j<=C.bayCount;j++)add(shell,pier,s*a,0,C.pier(r,s,j).z).rotation.y=s*Math.PI/2;
-      // Broad courses carry the shadows between the eight deep reveals.
-      for(let j=0;j<12;j++)parts.push(box(s*(a-.43),eave*(j+.5)/12,0,.81,eave/12-.024,r.d,masonry[j%4]));
-      for(let j=0;j<12;j++)parts.push(box(0,eave*(j+.5)/12,s*(b-.3),r.w,eave/12-.024,.60,masonry[(j+2)%4]));
+      // Broad courses carry the shadows between the eight deep reveals. They stand behind the nave's wall finish and its
+      // end glass (0.15 inside the wall lines) and in front of nothing the windows and murals hang on outside.
+      for(let j=0;j<12;j++)parts.push(box(s*(a-.01),eave*(j+.5)/12,0,.22,eave/12-.024,r.d+.1,masonry[j%4]));
+      for(let j=0;j<12;j++){
+        const y0=eave*j/12+.012,y1=eave*(j+1)/12-.012,color=masonry[(j+2)%4];
+        const course=(ya,yb,open)=>{
+          if(open<=0){parts.push(box(0,(ya+yb)/2,s*(b-.035),r.w,yb-ya,.17,color));return;}
+          for(const side of [-1,1])parts.push(box(side*(a+open)/2,(ya+yb)/2,s*(b-.035),a-open,yb-ya,.17,color));
+        };
+        if(s<0 || y0>=crownTop){course(y0,y1,0);continue;}
+        // The front's courses leave the doorway open: square to the spring, then in steps up the arch, each as wide as
+        // the arch at its foot, the surround covering what a step cuts past the arch.
+        let y=y0;
+        if(y<door.spring){const top=Math.min(y1,door.spring);course(y,top,door.half);y=top;}
+        while(y<y1 && y<crownTop){const top=Math.min(y1,y+.25,crownTop);course(y,top,archHalf(y));y=top;}
+        if(y<y1)course(y,y1,0);
+      }
       // Each gable takes a triangular piece from its own end of the vault painting.
       const gable=M.geometry(),hem=-s*depthInside/2;
       M.pushVert(gable,-widthInside/2,hem,0);
@@ -180,6 +260,7 @@
       const end=s>0?glasswork.entrance:glasswork.hearth;
       const mural=add(shell,end.geometry,0,0,s*(b+.065));
       mural.rotation.y=end.rotation.y;
+      if(lite)mural.depthBias=-GLASS_BIAS;
       if(s<0){
         // The rose belongs to the hearth end alone. Its marble chimney stands
         // in front of the handoff at the same width and height as seen inside.
@@ -212,7 +293,7 @@
     roofNode.scale.x=(r.w+1.1)/widthInside;roofNode.scale.y=(r.d+1.04)/depthInside;
     beam([0,ridge+.23,-b-.57],[0,ridge+.23,b+.57],.49,copper);
     add(shell,pack(M.merge(...parts)));
-    return root;
+    return {root,ground,wall};
   };
   BL.pokerLoungeExterior=Object.freeze({build});
 })();
