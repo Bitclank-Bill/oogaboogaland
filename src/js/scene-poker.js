@@ -646,7 +646,7 @@
       }
       if(salon<0){
         const stairs=BL.pokerVaultStairs,r=actor.bodyRadius;
-        if(y<-7 && (BL.pokerBasement.floorAt(ax,az,y)!==-Infinity || BL.pokerBasement.floorAt(bx,bz,y)!==-Infinity)){
+        if((BL.pokerBasement.floorAt(ax,az,y)!==-Infinity || BL.pokerBasement.floorAt(bx,bz,y)!==-Infinity)){
           if(BL.pokerBasement.clear(ax,az,bx,bz,y,r))return true;
           // The rear landing overlaps the doorway. It still supports lateral travel outside the wall.
           if(Math.max(az,bz)>-34-r)return false;
@@ -2948,6 +2948,9 @@
     const p = avatar.root.position, m = musicPlaque.position;
     return Math.hypot(p.x - m.x, p.z - m.z) <= 2.2;
   };
+  const buildSteps=function* (ctx){
+    basement=yield* BL.pokerBasement.buildSteps(ctx.renderer);
+  };
   const enter = ctx => {
     // The table views wait for the deferred models; nearly overhead, the dealer's side at the bottom, the eye below
     // the ceiling.
@@ -3116,7 +3119,7 @@
     factoryReady = BL.doorReady.create({ code: "factory-scene", scope: "factory" });
     cosmos = Themes.hang({ canvas: ctx.renderer.kind === "canvas2d", sparse: ctx.renderer.kind === "canvas2d" || ctx.renderer.quality === "low" });
     const terrace = BL.pokerTerrace.build(ctx.renderer.kind === "canvas2d");
-    terraceScope=terrace; S.addChild(root, terrace.root, room.hall.aquarium.root);
+    terraceScope=terrace; basement.visible=false; S.addChild(terrace.root,basement); S.addChild(root, terrace.root, room.hall.aquarium.root);
     for(const {node,seat} of terrace.seatNodes){input.add(node,{kind:"booth",seat});targets.push(node);}
     weather=BL.pokerClub.weather(root,ctx.renderer.kind==="canvas2d");
     const portrait=BL.pokerClub.portraitCourt(terrace.root,ctx.renderer.kind==="canvas2d");
@@ -3643,8 +3646,7 @@
     if(salon<=0)room.root.visible=true;
     terraceScope.root.visible=salon!==1;
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
-    if(inLowerCore && !basement){basement=BL.pokerBasement.build();S.addChild(terraceScope.root,basement);}
-    if(basement)basement.visible=inLowerCore;
+    basement.visible=inLowerCore;
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 || salon === 2;
     room.hall.aquarium.root.visible = salon < 0 || salon === 2;
     // Sample the hall's moving shadows at 20 Hz on phones; the visible figures still move every frame.
@@ -3707,7 +3709,7 @@
       lights.set(salons.heirlooms.hollowLights,flame+8);
       renderOpts.lightCount=(flame+8+salons.heirlooms.hollowLights.length)/8;
     }
-    if (salon < 0 && camera.position.x > 17 && Math.abs(camera.position.z) < 11) {
+    if (salon < 0 && !inLowerCore && camera.position.x > 17 && Math.abs(camera.position.z) < 11) {
       // Borrow the two far-end table lamps for the brass lanterns while looking out from this bay.
       const fade = clamp((camera.position.x - 17) / 5, 0, 1) * clamp((11 - Math.abs(camera.position.z)) / 4, 0, 1);
       // The west bank's first and last tables, across the room from the bay.
@@ -3959,7 +3961,7 @@
     if (cosmos) cosmos.liveGeometry(set); };
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };
   // Voice zone: the Ember Den, a portal of its own off the Bifrost chamber.
-  const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, enter, update, stay, overlay: dt => { photo.afterDraw(); if(!exterior)fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts,
+  const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, buildSteps, enter, update, stay, overlay: dt => { photo.afterDraw(); if(!exterior)fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts,
     onDonation(donation, counted = null) {
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));

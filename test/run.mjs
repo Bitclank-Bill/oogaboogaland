@@ -40876,6 +40876,25 @@ scene("poker", {label:"vault stair circuit",steps:[{name:"Walk the two vault sta
     }
     return views;
   })()`);
+  const hops=await b.evaluate(`(()=>{
+    const scene=BL.scenes.poker,d=scene.debug,a=d.pilot.player,rows=[];
+    for(const floor of [-7.8,-14.4]){
+      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:.02,dist:2.3});
+      __ooga.advance(.2,.04);
+      a.hopV=5;
+      let peak=floor,lamps=true;
+      for(let i=0;i<50;i++){
+        __ooga.advance(.025,.025);
+        peak=Math.max(peak,a.root.position.y-a.baseY);
+        const active=scene.renderOpts.lights,expected=BL.pokerBasement.lighting(floor);
+        for(let k=0;k<expected.length;k++)if(active[k]!==expected[k])lamps=false;
+      }
+      rows.push({floor,peak,land:a.root.position.y-a.baseY,lamps});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: jumping in either east suite lands on its own floor and keeps its underground lamps",
+    hops.every(v=>v.peak>v.floor+.4 && v.peak<v.floor+2 && Math.abs(v.land-v.floor)<.03 && v.lamps),JSON.stringify(hops));
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
 }}]});

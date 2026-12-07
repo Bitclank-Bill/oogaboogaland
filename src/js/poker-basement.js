@@ -40,14 +40,16 @@
     (east+6)/2,y+3.3,0,12,2.4,1.72,1.1,0
   ]));
   const lighting=feet=>floorLamps[feet<(upper+lower)/2?1:0];
+  // Select the supporting slab throughout the air above it. The center opens to the lower lounge.
+  const levelAt=y=>y<lower-.40 || y>=top ? -Infinity : y<upper-.40 ? lower : upper;
   const floorAt=(x,z,y)=>{
     if(x<west || x>east || z<rear || z>front)return -Infinity;
-    if(Math.abs(y-lower)<.40)return lower;
-    if(Math.abs(y-upper)<.40 && (x<=voidWest || x>=voidEast || z<=voidBack || z>=voidFront))return upper;
-    return -Infinity;
+    const level=levelAt(y);
+    return level===upper && x>voidWest && x<voidEast && z>voidBack && z<voidFront ? lower : level;
   };
   // Called on a supported private floor, with the walker's feet in hall coordinates.
   const areaAt=(x,z,y)=>{
+    y=floorAt(x,z,y);
     if(z>=28)return "Whale Gallery";
     for(const suite of suites){
       if(Math.abs(suite.y-y)<.4 && Math.abs(z)<12 && x>=suite.x0 && x<=suite.x1 &&
@@ -58,7 +60,8 @@
   };
   const doorway=(x,r)=>x>west+.4+r && x<west+3-r || x>east-3+r && x<east-.4-r;
   const clear=(ax,az,bx,bz,y,r)=>{
-    if(Math.abs(y-upper)>.4 && Math.abs(y-lower)>.4)return false;
+    y=floorAt(ax,az,y)===lower?lower:levelAt(y);
+    if(y===-Infinity)return false;
     const enters=(az<rear)!==(bz<rear);
     if(enters && !doorway(ax+(bx-ax)*(rear-az)/(bz-az),r))return false;
     if(Math.min(az,bz)<rear && (!doorway(az<rear?ax:bx,r) || Math.min(az,bz)<rear-1.9+r))return false;
@@ -67,7 +70,8 @@
     for(const f of solids)if(Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
   };
-  const build=()=>{
+  const buildSteps=function* (renderer){
+    const slice={budget:BL.buildTasks.SLICE_MS,until:0,work:0};
     const root=S.createNode(),g=BL.pokerModels.geometry(),parts=[],windows=[];
     const add=(geo,x=0,y=0,z=0,ry=0,sx=1,sz=1)=>{
       const n=S.createNode({geometry:geo,position:{x,y,z},rotation:{x:0,y:ry,z:0}});
@@ -87,6 +91,7 @@
       for(let i=0;i<n;i++){const t=i/n,px=x+(xx-x)*t,pz=z+(zz-z)*t;beam(px,upper,pz,px,upper+1.1,pz,.07,gold);}
     }
     for(const y of [upper,lower]){
+      yield* BL.buildTasks.pause(slice);
       const lid=y+6;
       // The suite windows look into the same basin as the public front gallery.
       // Fit the jambs, curtain pleats and rails inside the solid side-wall envelope.
@@ -141,6 +146,7 @@
     add(rug,-6,lower,0,0,7.4,6.8);
     chandelier(-6,0,top,1);
     for(const q of suites){
+      yield* BL.buildTasks.pause(slice);
       const {x,y,x0,x1,door,sign}=q,v=y+6,face=door+sign*.4;
       for(const z of [-12,12])box(x0,x1,y,v,z-.15,z+.15,green);
       for(const [a,b] of [[-12,-1.2],[1.2,12]]){
@@ -175,7 +181,13 @@
     for(const f of furniture)add(g[f.kind],f.x,f.y,f.z,f.yaw);
     add(BL.pokerMarble.staticMesh(M.merge(...parts)));
     const glass=M.merge(...windows);glass.glassOpacity=.18;glass.glassGrazing=.24;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
+    // Upload each distinct mesh during the scene transition, including the hidden suites.
+    const meshes=new Set(root.children.map(n=>n.geometry));
+    for(const geometry of meshes){
+      renderer.prepareGeometry(geometry);
+      yield* BL.buildTasks.pause(slice);
+    }
     return root;
   };
-  BL.pokerBasement=Object.freeze({floorAt,areaAt,clear,lighting,build});
+  BL.pokerBasement=Object.freeze({floorAt,areaAt,clear,lighting,buildSteps});
 })();
