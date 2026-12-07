@@ -72,8 +72,10 @@
         const dir=n?-1:(j%2?-1:1),reach=21+random()*1.9,drop=8+random()*9,turn=dir*(2.2+random()*4.1);
         const corner=(j===0?1:j===C.bayCount-1?-1:0)*(n?0:1);
         const toe=turn*.7+corner*7.1;
-        const path=spline([[Math.abs(anchor.x),-.18,0],[17,.47,offset+dir*.8],[reach-.8,.4,dir*1.8],
-          [reach+.15,-1.6,turn],[reach-.5,-4.2,turn+.5*dir+corner*2],[reach-2.1,-7.3,turn-.9*dir+corner*4],
+        // Across the apron a root lies sunk in the ground, its back a low hump (at most about 0.35 m up), so none
+        // stands between an island camera and the Ooga; past the edge it drops down the cliff.
+        const path=spline([[Math.abs(anchor.x),-.85,0],[17,-.78,offset+dir*.8],[reach-.8,-.82,dir*1.8],
+          [reach+.15,-2.2,turn],[reach-.5,-4.2,turn+.5*dir+corner*2],[reach-2.1,-7.3,turn-.9*dir+corner*4],
           [reach-4.6,-drop*.83,toe],[reach-6.7,-drop,toe+.9*dir]]);
         const world=t=>{const p=path(t);return {x:p.x*side,y:p.y,z:z+p.z};};
         const radius=t=>(n?.85:1.24)*Math.pow(1-t,.76)+.035;

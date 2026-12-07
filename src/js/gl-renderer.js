@@ -1567,6 +1567,11 @@ uniform bool uBlend;
 uniform float uBright;
 uniform float uDim;
 uniform float uClipMaxY;
+// The scene's distance fog over pictures, where it asks for it (pictureFog): rgb the fog's colour, a how much of it
+// this picture takes (0 none); the range and the eye it is measured from.
+uniform vec4 uPictureFog;
+uniform vec2 uPictureFogRange;
+uniform vec3 uPictureEye;
 #ifdef LEADED_GLASS
 in vec3 vGlassTangent;
 in vec3 vGlassDown;
@@ -1664,17 +1669,19 @@ void main() {
   texel=leadedGlass(texel);
 #endif
   // A blended picture (drawn after everything opaque, depth read but not written) is truly see-through.
+  float fog = uPictureFog.a > 0.0 ? uPictureFog.a * smoothstep(uPictureFogRange.x, uPictureFogRange.y, distance(vWorld, uPictureEye)) : 0.0;
   if (uBlend) {
     if (cutaway(vWorld)) discard;
     float alpha = texel.a * vOpacity;
-    oColor = vec4(texel.rgb * uDim, alpha);
-    oBright = vec4(texel.rgb * uBright * uDim, alpha);
+    // A see-through picture takes the fog's colour; light added to the view is passed black for its fog, so it fades.
+    oColor = vec4(mix(texel.rgb * uDim, uPictureFog.rgb, fog), alpha);
+    oBright = vec4(texel.rgb * uBright * uDim * (1.0 - fog), alpha);
     return;
   }
   if (uCutout && !uSoft && texel.a < 0.5) discard;
   if (cutaway(vWorld, uCutout ? (uSoft ? texel.a : 1.0) * vOpacity : 1.0)) discard;
-  oColor = vec4(texel.rgb * uDim, 1.0);
-  oBright = vec4(texel.rgb * uBright * uDim, 1.0);
+  oColor = vec4(mix(texel.rgb * uDim, uPictureFog.rgb, fog), 1.0);
+  oBright = vec4(texel.rgb * uBright * uDim * (1.0 - fog), 1.0);
 }`;
   const MIRROR_VS = `#version 300 es
 precision highp float;
@@ -2361,6 +2368,9 @@ void main() {
     const relitA = new Float32Array(RELIT_MAX * 4), relitTop = new Float32Array(RELIT_MAX);
     const canvasSurfaces = new WeakMap();
     let pictureDim = 1, pictureEye = null, pictureTime = 0;
+    // The frame's fog over pictures (`pictureFog`, only with `fog`): its colour and range, which pictures otherwise do
+    // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
+    let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
     let canvasSurfaceSerial = 0;
     const res = { programs: {}, fbo: null, shadow: null, bloom: null, quadVao: null, matrixTexture: null };
     const mirror = { node: null, record: null, geometry: null, program: null, programReady: false, fb: null, tex: null, depth: null, width: 0, height: 0, renderWidth: 0, renderHeight: 0, capturedWidth: 0, capturedHeight: 0, portal: false, reveal: 0, frontFacing: false, walkThrough: false, captureValid: false, readable: false, bodyTex: null, bodyState: null, bodyVersion: -1, shards: 0, query: null, queryPending: false, occluded: false, frame: 0, cadence: 1 };
@@ -2483,7 +2493,7 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       res.programs = {
-        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uBlend", "uBright", "uDim", "uClipMaxY"]),
+        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN"), MESH_UNIFORMS),
@@ -4460,6 +4470,12 @@ uniform float uDiffuseFloor;`)
       gl.uniform1f(p.u.uBright, surface.bright || 0);
       // Pictures, all but light added to the view, as dim as the scene asks (`pictureDim`).
       gl.uniform1f(p.u.uDim, surface.blend === "add" ? 1 : pictureDim);
+      const g = rec.geometry, fogged = pictureFog ? 1 - (g.fogPierce || 0) * (g.fogKeep ? 1 : 1 - fogVeil) : 0;
+      if (fogged > 0) {
+        const eye = cameraPass ? pictureEye : mirrorEye, c = surface.blend === "add" ? NO_FOG : pictureFogColor;
+        gl.uniform4f(p.u.uPictureFog, c[0], c[1], c[2], fogged);
+        gl.uniform2f(p.u.uPictureFogRange, pictureFogA, pictureFogB); gl.uniform3f(p.u.uPictureEye, eye.x, eye.y, eye.z);
+      } else gl.uniform4f(p.u.uPictureFog, 0, 0, 0, 0);
       applyCutaway(p, rec.geometry);
       gl.uniform1f(p.u.uClipMaxY, Math.min(rec.geometry.cutawayPreserve ? 1e6 : cutawayMaxY, rec.geometry.clipMaxY ?? 1e6));
       gl.bindVertexArray(rec.mesh.vao);
@@ -5322,6 +5338,7 @@ uniform float uDiffuseFloor;`)
       if(dsbGPU)dsbGPU.bind(programs.mesh);
       const fogColor = fog || NO_FOG, fogA = fog ? fogNear : FOG_OFF, fogB = fog ? fogFar : FOG_OFF + 1;
       fogVeil = fog && opts.fogVeil > 0 ? Math.min(1, opts.fogVeil) : 0;
+      pictureFog = !!fog && opts.pictureFog === true; pictureFogColor = fogColor; pictureFogA = fogA; pictureFogB = fogB;
       if (fogVeil > 0) for (let i = 0; i < 3; i++) veiledClear[i] = clearOpt[i] + (fog[i] - clearOpt[i]) * fogVeil;
       const clear = fogVeil > 0 ? veiledClear : clearOpt;
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.

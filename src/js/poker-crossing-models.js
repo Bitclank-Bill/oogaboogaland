@@ -21,24 +21,32 @@
     const s = i & 1 ? 1 : -1, k = (i >> 1) + 1;
     return Object.freeze({ x: C.X + s * (EDGE - 0.16), z: C.HEAD_Z - k * SPAN });
   }));
-  const body = lite => once("body:" + lite, () => {
+  // The deck in two parts, split at the fog bank's front face (`BANK.z1`, a span boundary): `far` false the part out
+  // of the bank, true the part inside it, which is drawn only once the view stands in the bank's fog.
+  const SPLIT = C.BANK.z1, NEAR_BAYS = Math.round((C.HEAD_Z - SPLIT) / SPAN);
+  const body = (lite, far) => once("body:" + lite + ":" + far, () => {
     const parts = [], y = C.DECK_Y, h = y - UNDER;
-    for (let k = 0; k < SEGMENTS; k++) {
+    for (let k = far ? NEAR_BAYS : 0; k < (far ? SEGMENTS : NEAR_BAYS); k++) {
       const z0 = k ? C.HEAD_Z - k * SPAN : START, z1 = C.HEAD_Z - (k + 1) * SPAN, d = z0 - z1, z = (z0 + z1) / 2;
       parts.push(K.slab({ w: 2 * C.HALF, h, d, seed: 83 + k, veins: 5, on: "top", offset: { x: C.X, y: y - h / 2, z } }));
       for (const s of [-1, 1]) parts.push(K.slab({ w: KERB - C.HALF, h, d, seed: 97 + k, color: K.SHADE, veins: 2, on: "top", offset: { x: C.X + s * (C.HALF + KERB) / 2, y: y - h / 2, z } }));
     }
-    const len = START - C.LAND_Z, mid = (START + C.LAND_Z) / 2;
+    const from = far ? SPLIT : START, to = far ? C.LAND_Z : SPLIT, len = from - to, mid = (from + to) / 2;
     for (const s of [-1, 1]) parts.push(box(0.05, 0.1, len, K.GOLD, C.X + s * (KERB + 0.02), y - 0.05, mid));
-    // The walkway's newels stand at the head already: the first bay runs without, the rest with newels at both ends.
+    // The walkway's newels stand at the head already: the first bay runs without, the rest with newels at both ends
+    // (the split's newel stands in both parts, in the same place).
     for (const s of [-1, 1]) {
-      G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z, C.HEAD_Z - SPAN, 1, false);
-      G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z - SPAN, C.LAND_Z, SEGMENTS - 1, true);
+      if (far) G.balustrade(parts, lite, true, C.X + s * EDGE, SPLIT, C.LAND_Z, SEGMENTS - NEAR_BAYS, true);
+      else {
+        G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z, C.HEAD_Z - SPAN, 1, false);
+        G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z - SPAN, SPLIT, NEAR_BAYS - 1, true);
+      }
     }
     // A bent every other span: two square piers under the kerbs from the pool's bed to a capping beam under the deck.
     const bed = BL.pokerAquarium.BED, tall = UNDER - 0.3 - bed;
     for (let k = 2; k < SEGMENTS; k += 2) {
       const z = C.HEAD_Z - k * SPAN;
+      if (z <= SPLIT !== far) continue;
       parts.push(box(2 * KERB + 0.4, 0.3, 0.8, K.SHADE, C.X, UNDER - 0.15, z));
       for (const s of [-1, 1]) parts.push(box(0.6, tall, 0.6, K.SHADE, C.X + s * (EDGE - 0.05), bed + tall / 2, z),
         box(0.7, 0.06, 0.7, K.GOLD, C.X + s * (EDGE - 0.05), UNDER - 0.33, z));
@@ -47,6 +55,7 @@
     // The lanterns' cages: a bronze foot, four posts (two on the lite set) and a pointed cap. Not moonlit: the flame alone glows.
     const cages = [];
     for (const p of LANTERNS) {
+      if (p.z <= SPLIT !== far) continue;
       cages.push(box(0.16, 0.03, 0.16, BRONZE, p.x, y + 0.015, p.z));
       for (const [dx, dz] of lite ? [[-1, -1], [1, 1]] : [[-1, -1], [1, -1], [1, 1], [-1, 1]]) cages.push(box(0.014, 0.2, 0.014, BRONZE, p.x + dx * 0.065, y + 0.13, p.z + dz * 0.065));
       cages.push(M.moved(M.lathe({ segments: 4, color: BRONZE, profile: [[0, 0], [0.105, 0], [0.11, 0.02], [0, 0.11]] }), p.x, y + 0.23, p.z));
@@ -60,19 +69,24 @@
     g.fogPierce = 1; g.castShadow = false;
     return g;
   });
-  // `root` holds the deck, rails, piers and cages as one node and a node a flame; `lanterns` are the flame nodes, in
-  // LANTERNS' order, for a later dimming or flicker.
+  // `root` holds the deck, rails, piers and cages as two nodes and a node a flame; `far` is the group of the part inside
+  // the fog bank (its stone and flames), for the scene to show only from inside the bank; `lanterns` are the flame
+  // nodes, in LANTERNS' order, for a later dimming or flicker.
   // Canvas 2D sorts faces by their centres, and the pool's cells under the deck run 9 m deep: on the lite set the
   // bridge sorts LITE_BIAS nearer, so the water it stands over cannot paint across it.
   const LITE_BIAS = 3;
   const bridge = lite => {
-    const root = S.createNode(), stone = S.createNode({ geometry: body(lite) }), lanterns = [], bias = lite ? -LITE_BIAS : 0;
-    stone.glow = 1; stone.depthBias = bias; S.addChild(root, stone);
+    const root = S.createNode(), far = S.createNode(), lanterns = [], bias = lite ? -LITE_BIAS : 0;
+    for (const inside of [false, true]) {
+      const stone = S.createNode({ geometry: body(lite, inside) });
+      stone.glow = 1; stone.depthBias = bias; S.addChild(inside ? far : root, stone);
+    }
+    S.addChild(root, far);
     for (const p of LANTERNS) {
       const n = S.createNode({ geometry: flame(), position: { x: p.x, y: C.DECK_Y + 0.06, z: p.z } });
-      n.glow = 1; n.depthBias = bias; S.addChild(root, n); lanterns.push(n);
+      n.glow = 1; n.depthBias = bias; S.addChild(p.z <= SPLIT ? far : root, n); lanterns.push(n);
     }
-    return { root, lanterns };
+    return { root, far, lanterns };
   };
 
   // The fog bank over the far bridge and the island (`pokerCrossing.BANK`): from the hall only a standing mass of fog
@@ -90,8 +104,9 @@
   const B = C.BANK, BX = C.X, NEAR = Object.freeze({ from: 3, to: 12 }), FLOATS = 20;
   // A sheet: x, z, yaw (0 faces the hall, +z), width, height (a share of TALL, so the bank swells to its middle and
   // falls away to its sides), drift amplitude (m), period (s), phase. Bottoms stand a metre under the water, so the
-  // water's line hides their foot. Every sheet across the bridge stands short of the chapel's front, which would
-  // otherwise cut its outline into the sheet. The first 8 are the low tier's, 16 medium, 28 high.
+  // water's line hides their foot. No sheet may stand behind the chapel from any vantage the bank serves: the chapel's
+  // depth would cut its outline into that sheet. The sheets across the bridge stand short of its front for that; the
+  // side sheets beside it are covered by the near layers' transmittance. The first 8 are the low tier's, 16 medium, 28 high.
   const F = B.z1, E = B.x1, W = B.x0, Q = Math.PI / 4, H = Math.PI / 2, TALL = B.top + 2;
   const SHEETS = Object.freeze([
     [BX - 17, F - 1.2, 0, 46, 0.93, 2.4, 97, 0.3], [BX + 17, F - 1.6, 0, 46, 0.9, 2.1, 113, 2.1],
