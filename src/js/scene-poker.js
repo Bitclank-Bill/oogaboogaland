@@ -697,7 +697,7 @@
       }
       if(salon>0) return BL.pokerSalons.clear(salons.solids[salon],currentSalon(),ax,az,bx,bz,actor.bodyRadius);
     }
-    return BL.pokerModels.walkable(ax,az,bx,bz,y,h,actor) && !BL.pokerModels.crosses(ax,az,bx,bz,actor?.bodyRadius || .4,salons.bookcase);
+    return BL.pokerModels.walkable(ax,az,bx,bz,y,h,actor);
   };
   const sectionalReach=1.9,seatedReach=1.55;
   let loungeChair=null,bridgeTime=0,bridgeHeight=0;
@@ -3229,10 +3229,7 @@
     for (const t of room.games.tables) { input.add(t.body, { kind: "game", index: t.index }); targets.push(t.body); }
     { const face = room.cashier.agent.visualHead && room.cashier.agent.visualHead.geometry ? room.cashier.agent.visualHead : room.cashier.agent.parts.torso; input.add(face, { kind: "cashier" }); targets.push(face); }
     // What a throw's line must clear besides the glass's own columns, mirror and sign: the bar's two wings and the cage.
-    // The Whitepaper bookcase's walk box stands for its case and arch to a throw too.
-    const shelf = salons.bookcase;
-    blockers = [...room.glazing.blockers(), ...BL.pokerModels.FURNITURE.filter(f => f.kind === "bar" || f.kind === "cage").map(f => Object.freeze(BL.pokerCarry.box(f.x - f.hx, f.x + f.hx, 0, 3.2, f.z - f.hz, f.z + f.hz))),
-      Object.freeze(BL.pokerCarry.box(shelf.x - shelf.hx, shelf.x + shelf.hx, 0, BL.pokerLoungeDoor.crown(0), shelf.z - shelf.hz, shelf.z + shelf.hz))];
+    blockers = [...room.glazing.blockers(), ...BL.pokerModels.FURNITURE.filter(f => f.kind === "bar" || f.kind === "cage").map(f => Object.freeze(BL.pokerCarry.box(f.x - f.hx, f.x + f.hx, 0, 3.2, f.z - f.hz, f.z + f.hz)))];
     reticle = Array.from({ length: 5 }, () => { const n = S.createNode({ geometry: marks().ok, sightHidden: true }); n.visible = false; S.addChild(hallSide, n); return n; });
     // The lounge music's brass plate on the front of the bar's left wing, by its inner end: a tap, or the act button
     // beside it, opens the credits. It stands inside the bar's walk block, so it blocks nobody.

@@ -43,8 +43,7 @@
     }));
     return wallImages.get(art);
   };
-  // The bar end from the floor to the vault: plain casino glass like every other wall, unbroken behind the Whitepaper
-  // bookcase. It closes the hall overhead and the slot between the bar end and the hall's panes behind it.
+  // The bar end from the floor to the vault: plain casino glass like every other wall, unbroken. It closes the hall overhead and the slot between the bar end and the hall's panes behind it.
   const facade=(parent,lite)=>{
     const root=S.createNode();S.addChild(parent,root);
     const vault=BL.pokerVault,{left,right,z}=BL.pokerGlazing.barGlass;

@@ -221,7 +221,7 @@
     const prism=shard(0,0,0,radius,length,length*(random()-.5)*.36,random);
     parts.push(M.moved(M.turnedZ(prism,angle),x,y,z));
   };
-  // Half-widths along the freeze front, in hall metres. The west sheet climbs over the Whitepaper bookcase
+  // Half-widths along the freeze front, in hall metres. The west sheet climbs high over the bar end
   // before breaking into the waterfront bays. The east sheet drops toward the bottle rail.
   const wallRime = (west, lite) => {
     const G = BL.pokerGlazing, glass = G.barGlass, clamp = BL.math.clamp;

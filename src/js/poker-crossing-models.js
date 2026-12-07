@@ -9,7 +9,7 @@
   const BL = window.BL, M = BL.models, S = BL.scene, K = BL.pokerMarble, G = BL.pokerGlazing, C = BL.pokerCrossing;
   const SPAN = 5, SEGMENTS = Math.round(C.LENGTH / SPAN);
   // The balustrade's line, on the gap's newels; the walk keeps to the deck's HALF inside the kerbs.
-  const EDGE = G.BOOK_HALF, KERB = EDGE + 0.1;
+  const EDGE = G.BRIDGE_HALF, KERB = EDGE + 0.1;
   // The first slab tucks its bevel under the walkway's gold nosing, so its top meets the nosing's outer face flush.
   const START = -(G.TERRACE.endOut - 0.015), UNDER = G.TERRACE.under, FLAME = "#ffd27a", BRONZE = "#5a4630";
   const box = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });

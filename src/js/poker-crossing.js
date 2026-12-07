@@ -3,16 +3,16 @@
 // so what a visitor sees and what holds them up cannot disagree.
 //
 // Metres, in the room's frame: the bridge leaves the terrace through the balustrade at z = HEAD_Z, on the line of the
-// bookcase door (x = X), and runs LENGTH out to the island's north edge at LAND_Z. The island is a rectangle round the
+// bridge head (x = X), and runs LENGTH out to the island's north edge at LAND_Z. The island is a rectangle round the
 // chapel: a FORECOURT before its door and an APRON along its other three sides, wide enough to pass the piers' plinths.
 // `clear` is the walk rule out there, round the chapel, its piers and its door's surround (`BLOCKS`); it
 // leaves moves wholly inside the chapel to the lounge's walk and moves wholly on the terrace to the promenade's.
 (() => {
   "use strict";
   const BL = window.BL, G = BL.pokerGlazing;
-  const X = -G.BOOK_X, HEAD_Z = -G.RAIL.z, LENGTH = 45, LAND_Z = HEAD_Z - LENGTH, HALF = 2, DECK_Y = G.TERRACE.top;
+  const X = -G.BRIDGE_X, HEAD_Z = -G.RAIL.z, LENGTH = 45, LAND_Z = HEAD_Z - LENGTH, HALF = 2, DECK_Y = G.TERRACE.top;
   const FORECOURT = 5, APRON = 6, CHAPEL = Object.freeze({ w: 32.5, d: 35.2 });
-  const FRONT_Z = LAND_Z - FORECOURT, CHAPEL_Z = FRONT_Z - CHAPEL.d / 2, BACK_Z = CHAPEL_Z - CHAPEL.d / 2, DOOR_HALF = G.BOOK_HALF;
+  const FRONT_Z = LAND_Z - FORECOURT, CHAPEL_Z = FRONT_Z - CHAPEL.d / 2, BACK_Z = CHAPEL_Z - CHAPEL.d / 2, DOOR_HALF = G.BRIDGE_HALF;
   const ISLAND = Object.freeze({ x0: X - CHAPEL.w / 2 - APRON, x1: X + CHAPEL.w / 2 + APRON, z0: BACK_Z - APRON, z1: LAND_Z });
   const ZONE = Object.freeze({ HALL: 0, BRIDGE: 1, ISLAND: 2, CHAPEL: 3 });
   const CW = CHAPEL.w / 2;

@@ -409,10 +409,8 @@
     liftPose(0,1);
     const roof=ROOMS[2], roofScope=BL.pokerTerrace.mount({x:roof.x,y:roof.y+1.62,z:roof.z-3});
     S.addChild(root,roofScope.root);
-    // The Whitepaper bookcase is furniture on the bar end, on the bridge head's line; the chapel's own door is no
-    // control of the hall's, so it keeps an empty place among the targets as the way back to the bar does.
-    const bookcase = BL.pokerSpeakeasy.shelf(lite, -BL.pokerGlazing.BOOK_X, BL.pokerGlazing.BOOK_Z);
-    S.addChild(root, bookcase.root);
+    // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back
+    // to the bar does.
     const facade=BL.pokerTimelineGlass.facade(root,lite);
     DOORS.forEach(([from, to, x, z, , , label], i) => {
       if (i === 0 || i === 3) { targets.push(S.createNode()); return; }
@@ -481,7 +479,7 @@
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
     return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
-      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, insideChapel, bookcase: bookcase.solid, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
+      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, insideChapel, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
   const clear = (set, r, ax, az, bx, bz, radius, bounds = true) => {

@@ -40582,24 +40582,25 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const out = { hearth, windows, slot0: Array.from(L.subarray(0, 4)), slot1: Array.from(L.subarray(8, 12)), window0: Array.from(win.subarray(0, 4)) };
     __ooga.renderer.setQuality(quality); __ooga.advance(.1, 1 / 30); return out;
   })()`);
-  // The Whitepaper bookcase is furniture: no control by it, an Ooga walking at it stops at its face, and the bar end's
-  // glass runs unbroken behind it, both tiers of panes across where its arch was.
+  // The bar end is plain glass where the Whitepaper bookcase stood: nothing built there, no control by it, an Ooga
+  // walking at it stops short of the glass, and the glass runs unbroken, both tiers of panes across the bridge head.
   const furniture = await b.evaluate(`(() => {
-    const D = BL.scenes.poker.debug, P = D.poker, G = BL.pokerGlazing, x = -G.BOOK_X, z = G.BOOK_Z;
+    const D = BL.scenes.poker.debug, P = D.poker, G = BL.pokerGlazing, x = -G.BRIDGE_X, z = G.barGlass.z;
+    const gone = !("shelf" in BL.pokerSpeakeasy) && !("bookcase" in P.salons);
     const controlNear = () => P.salons.targets.some(n => n.visible && Math.hypot(n.position.x - x, n.position.z - z) < 3);
-    const feet = D.pilot.player.root.position, r = D.pilot.player.bodyRadius, box = P.salons.bookcase;
-    D.pilot.navigate({ position: { x, y: 0, z: z + 3 }, yaw: 0, pitch: .17, dist: 3 });
+    const feet = D.pilot.player.root.position, r = D.pilot.player.bodyRadius;
+    D.pilot.navigate({ position: { x, y: 0, z: z + 3.4 }, yaw: 0, pitch: .17, dist: 3 });
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
     __ooga.advance(2, 1 / 30);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" })); __ooga.advance(.1, 1 / 30);
-    const reachedFace = feet.z - r < box.z + box.hz + .1, walkedThrough = feet.z - r < box.z + box.hz - 1e-6 || Math.abs(feet.x - x) > .5;
+    const walkedThrough = feet.z - r < z - 1e-6 || Math.abs(feet.x - x) > .5;
     D.pilot.action(); __ooga.advance(.5, 1 / 30);
     const noControl = !controlNear() && P.salon === -1;
     const lite = __ooga.renderer.kind === "canvas2d", panes = G.panes(lite).filter(p => p.wall === "-z");
     let intact = true;
-    for (const tier of [0, 1]) for (let u = x - G.BOOK_HALF; u <= x + G.BOOK_HALF; u += .1)
+    for (const tier of [0, 1]) for (let u = x - G.BRIDGE_HALF; u <= x + G.BRIDGE_HALF; u += .1)
       intact &&= panes.some(p => p.tier === tier && Math.abs(u - p.cx) <= p.halfW);
-    return { noControl, reachedFace, walkedThrough, intact, feet: { x: feet.x, z: feet.z }, face: box.z + box.hz + r };
+    return { gone, noControl, walkedThrough, intact, feet: { x: feet.x, z: feet.z }, glass: z };
   })()`);
   const route = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, route = [];
@@ -40837,7 +40838,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("low tier keeps the hearth and windows lit", lowTier.hearth && lowTier.windows, JSON.stringify(lowTier));
   record("poker bridge: the waterfront walkway and terrace railings are hidden behind the fog from the chapel and drawn again on the way back",route.railsDrawn && route.railsOutside,JSON.stringify(route));
   record("poker lounge: walking back to the hall puts the bar, cage, fountain and colonnade lamps back", route.hallLamps);
-  record("the Whitepaper bookcase is furniture", furniture.noControl && furniture.reachedFace && !furniture.walkedThrough && furniture.intact, JSON.stringify(furniture));
+  record("the bar end is plain glass where the bookcase stood", furniture.gone && furniture.noControl && !furniture.walkedThrough && furniture.intact, JSON.stringify(furniture));
   record("poker sky: the 83.2 m shadow and 1:100 donor advance on the scene clock and center in the eyepiece", route.sky);
   record("poker terrace: use the telescope, aim, magnify, reacquire the moon and leave the eyepiece", route.scope);
   record("poker rooms: the icy ₿IFRÖST core turns on its pedestal in Cold Storage and leaves the view on exit", route.icyCore && route.hidden);
@@ -45581,13 +45582,13 @@ const pokerGlazingChecks = (BL) => {
       S.updateWorld(b.root, null);
       const k = G.parts(l), panes = nodesOf(b.root).filter(n => n.geometry && clear(n.geometry)), kinds = l ? [k.pane] : [k.pane, k.paneLow];
       const facing = panes.every(n => tris(n).every(t => { const nn = normalOf(t), c = t[0]; return nn[0] * -c[0] + nn[2] * -c[2] > 0; }));
-      const frames = new Set([k.side, k.eastSide, k.end, k.westFrame, k.westApron, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
+      const frames = new Set([k.side, k.eastSide, k.end, k.westFrame, k.westApron, k.bridgeTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
       const quiet = nodesOf(b.root).filter(n => n.geometry && !clear(n.geometry) && n.geometry.castShadow === false && !frames.has(n.geometry))
         .every(n => { const g = n.geometry; for (let i = 0; i < faces(g); i++) if (!(faceAt(g, i).emissive >= 0.5)) return false; return true; });
       const low = k.paneLow, lowOk = low.glassOpacity > V.GLAZE.opacity && low.glassOpacity <= 0.2 && low.castShadow === false && [...Array(faces(low)).keys()].every(i => faceAt(low, i).emissive === 1);
       return panes.length >= 40 && panes.every(n => kinds.includes(n.geometry)) && kinds.every(g => panes.some(n => n.geometry === g)) && b.glass.length === kinds.length && kinds.every(g => b.glass.includes(g)) &&
         !k.pane.glass && k.pane.glassOpacity === V.GLAZE.opacity && k.pane.glassGrazing === V.GLAZE.wall && k.pane.castShadow === false && lowOk &&
-        faceAt(k.pane, 0).color.join() === V.parts(l).panes[0].faces[0].color.join() && facing && quiet && [k.side, k.eastSide, k.end, k.westFrame, k.westApron, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd].every(g => g.castShadow === false);
+        faceAt(k.pane, 0).color.join() === V.parts(l).panes[0].faces[0].color.join() && facing && quiet && [k.side, k.eastSide, k.end, k.westFrame, k.westApron, k.bridgeTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd].every(g => g.castShadow === false);
     }) && nodesOf(full.root).every((n, i) => n.geometry === nodesOf(again.root)[i].geometry) && G.parts(false).side === G.parts(false).side;
     record("poker glazing: every pane is one of two shared geometries (one on the lite set) of the vault's glass, casting no shadow and facing into the hall, and a rebuild shares all", glassOk);
     // Rule: the lite set (Canvas 2D) is lighter: fewer faces and nodes, fewer mullions, no sconces.
@@ -45608,7 +45609,7 @@ const pokerGlazingChecks = (BL) => {
       // standing height, level and upward in every direction (0, 15, 40, 65 and 90 degrees), all first meet glass, the
       // sill, the glazing's frame, a column, the cornice, the vault or a lunette, inside the glass line and under 17 m.
       // (What stands outside the glass, the terrace and balustrade, is left out: a ray must stop at the glass line.)
-      const walls = [], outside = new Set([G.parts(set).terraceSide, G.parts(set).eastTerrace, G.parts(set).terraceEnd, G.parts(set).bookTerrace, G.parts(set).westApron]);
+      const walls = [], outside = new Set([G.parts(set).terraceSide, G.parts(set).eastTerrace, G.parts(set).terraceEnd, G.parts(set).bridgeTerrace, G.parts(set).westApron]);
       trisUnder(vaultRoot, () => true, walls); trisUnder(glazing, n => !outside.has(n.geometry), walls); for (const c of columns) tris(c, walls);
       const facade=BL.pokerTimelineGlass.facade(S.createNode(),set);
       S.updateWorld(facade,null);
@@ -45769,7 +45770,7 @@ const pokerGlazingChecks = (BL) => {
       const room = rooms[0];
       // Rule: the terrace and balustrade outside catch the moon (every face glowing a share of its colour, the nodes lit
       // to show it), and the colonnade's eighteen candle flames are the ones the scene flickers.
-      const k = G.parts(false), terraces = nodesOf(room.glazing.root).filter(n => n.geometry === k.eastTerrace || n.geometry === k.terraceSide || n.geometry === k.bookTerrace || n.geometry === k.westApron || n.geometry === k.terraceEnd);
+      const k = G.parts(false), terraces = nodesOf(room.glazing.root).filter(n => n.geometry === k.eastTerrace || n.geometry === k.terraceSide || n.geometry === k.bridgeTerrace || n.geometry === k.westApron || n.geometry === k.terraceEnd);
       const moonlit = terraces.length === 5 && terraces.every(n => n.glow === 1) && [k.eastTerrace, k.terraceSide, k.terraceEnd, k.westApron].every(t => { for (let i = 0; i < faces(t); i++) if (!(faceAt(t, i).emissive >= 0.15)) return false; return true; });
       const flames = room.glazing.flames.length === 17 && room.glazing.flames.every(n => n.geometry === k.flame);
       record("poker glazing: the terrace and balustrade catch the moon, and the colonnade's seventeen flames are the scene's to flicker", moonlit && flames, JSON.stringify({ terraces: terraces.length, flames: room.glazing.flames.length }));
