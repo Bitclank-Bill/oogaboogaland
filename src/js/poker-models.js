@@ -931,8 +931,10 @@
     ...[-1, 1].flatMap(side => [-1, 1].map(s =>
       ({ kind: "wallSofa", x: sofaX(side), z: s * (side < 0 ? 13.5 : 12.5), hx: .6, hz: 2, solid: true }))),
     // Keep the west corner beside the Bitcoin book open. Its party sits at the arrival end of the wall.
+    // The east lounge backs onto its coping. The west lounge keeps its floor panel on the old wall line,
+    // clear of the waterfront blackjack aisle.
     ...[-1, 1].flatMap(side => {
-      const x = sofaX(side), z = BL.pokerFloor.loungeZ(side);
+      const x = side < 0 ? -22.6 : sofaX(side), z = BL.pokerFloor.loungeZ(side);
       return [
         { kind: "sofa", x, z, hx: .6, hz: 2, solid: true },
         { kind: "lowTable", x: x - side * 2, z, hx: .5, hz: .9, solid: true },

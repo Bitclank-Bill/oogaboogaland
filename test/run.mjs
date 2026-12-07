@@ -45634,10 +45634,11 @@ const pokerGlazingChecks = (BL) => {
       // glazing's; the rest stay 24.
       const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
       const couches = P.FURNITURE.filter(f => f.kind === "wallSofa");
-      const sofas = P.FURNITURE.filter(f => f.kind === "sofa" || f.kind === "wallSofa");
+      // The west lounge stays on its floor panel, clear of the waterfront aisle; the other five sofas follow the glass.
+      const sofas = P.FURNITURE.filter(f => f.kind === "wallSofa" || (f.kind === "sofa" && f.x > 0));
       const back = BL.scene.boundsOf(g.sofa).max[0];
-      record("poker couches: all six backs meet the trim on their own side of the current hall",
-        sofas.length === 6 && sofas.every(f => {
+      record("poker couches: the four wall couches and the east lounge sofa meet the trim on their own side of the current hall",
+        sofas.length === 5 && sofas.every(f => {
           const side = Math.sign(f.x), glass = side < 0 ? G.WEST_X : G.SIDE_X;
           const lip = glass - side*(G.SIDE_X-G.SILL.inner+G.SILL.copingOverhang);
           const gap = Math.abs(lip-f.x)-back;
