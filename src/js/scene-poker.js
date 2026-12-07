@@ -3597,8 +3597,8 @@
     room.hall.aquarium.root.visible = salon < 0 || salon === 2;
     // Sample the hall's moving shadows at 20 Hz on phones; the visible figures still move every frame.
     renderOpts.shadowSample = compactFloor.matches && salon < 0 && room.root.visible ? Math.floor(elapsed * 20) : undefined;
-    room.hall.update(dt, elapsed, calm, room.root.visible);
     room.hall.iceChain.update(dt,calm,sealNote);
+    room.hall.update(dt, elapsed, calm, room.root.visible);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
     cosmos.update(dt, elapsed, renderOpts);
     hud.updateBoard(elapsed);
