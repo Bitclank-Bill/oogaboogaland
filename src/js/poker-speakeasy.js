@@ -43,16 +43,16 @@
   };
   const bindings=["#633e30","#285048","#693e42","#9a7953","#373136"];
   const marble=BL.pokerMarble.mineralAtlas(()=>BL.pokerHearthMap,512,true);
+  // The Whitepaper bookcase: closed furniture on the bar end, its case standing in its arch for good. `solid` is the
+  // walk box round its arch and columns, from the glass behind it to its columns' front.
   const shelf = (lite, x, z) => {
-    const arch=BL.pokerLoungeDoor,half=arch.half,w=2*half,pivot=1.02;
+    const arch=BL.pokerLoungeDoor,half=arch.half,w=2*half;
     const shell=[],books=[],stone="#eee7d8",shadow="#918677";
     const finish=g=>{
       if(typeof Image!=="undefined")marble(g,[-half,0,-.3],[half,arch.crown(0),.3]);
       return g;
     };
-    const root=S.createNode(),target=add(root,finish(M.turnedY(arch.surround(),Math.PI)),x,0,z);
-    // An offset pivot keeps the heavy case balanced and the swing clear of the bar counter.
-    const hinge=add(target,null,pivot,0,.07);
+    const root=S.createNode(),frame=add(root,finish(M.turnedY(arch.surround(),Math.PI)),x,0,z);
     const lip=.055,count=lite?12:18,step=(w-.24)/count,column=Math.floor(count*.6);
     const bookX=-half+.12+(column+.5)*step;
     for(const s of [-1,1]){
@@ -83,104 +83,15 @@
       }
       for(const s of [-1,1])shell.push(M.beam(s*(span-.09),y-.15,-.016,s*(span-.09),y-.045,.16,.065,stone));
     }
-    add(hinge,finish(M.merge(...shell)),-pivot,0,0);
-    add(hinge,M.merge(...books),-pivot,0,0);
-    // The book that opens the case is dressed like its neighbours, a shade more orange with a faint ₿, so only a
-    // careful eye picks it out.
-    const book=add(hinge,M.merge(box(0,0,0,step*.94,.49,.34,"#7b4527"),
+    add(frame,finish(M.merge(...shell)),0,0,.07);
+    add(frame,M.merge(...books),0,0,.07);
+    // The gilt book is dressed like its neighbours, a shade more orange with a faint ₿, so only a careful eye picks it out.
+    add(frame,M.merge(box(0,0,0,step*.94,.49,.34,"#7b4527"),
       ...[-.145,.251].map(y=>box(0,y,.174,step*.79,.016,.013,brass,.12)),
       M.moved(BL.factoryModels.smoothBitcoin(.11,.024,"#9a6238",.05),0,0,.186)),
-      bookX-pivot,.20+2*.67+.05+.245,.12);
-    let progress=0, opening=false, closing=false;
-    const swing=t=>{
-      const v=Math.max(0,(t-.15)/.85);
-      return 1.61*v*v*(3-2*v);
-    };
-    // Include the gilt book as it tips out beyond the front edge of its shelf.
-    const bookFront=t=>{
-      const pull=Math.min(1,t/.24),tilt=.26*pull;
-      return .12+.115*pull+.245*Math.sin(tilt)+.21*Math.cos(tilt);
-    };
-    const leafBox={x:-pivot,z:-.031,hx:half,hz:.27};
-    const bookBox={x:book.position.x,z:0,hx:step*.47,hz:0};
-    const pose=()=>{
-      const u=Math.min(1,progress/.24);
-      book.rotation.x=u*.26;book.position.z=.12+.115*u;
-      hinge.rotation.y=swing(progress);
-    };
-    pose();
-    const clearAt=(angle,front,ax,az,bx,bz,r)=>{
-      const c=Math.cos(angle),s=Math.sin(angle);
-      const dx=ax-x-pivot,dz=az-z-.07,ex=bx-x-pivot,ez=bz-z-.07;
-      const a=dx*c-dz*s,b=dx*s+dz*c,e=ex*c-ez*s,f=ex*s+ez*c;
-      bookBox.z=bookBox.hz=front/2;
-      const crosses=BL.pokerModels.crosses;
-      return !crosses(a,b,e,f,r,leafBox) && !crosses(a,b,e,f,r,bookBox);
-    };
-    const clear=(ax,az,bx,bz,r)=>{
-      if(Math.min(az,bz)>z+w+.7+r || Math.min(ax,bx)>x+half+.7+r || Math.max(ax,bx)<x-half-.7-r)return true;
-      return clearAt(hinge.rotation.y,bookFront(progress),ax,az,bx,bz,r);
-    };
-    const advance=(dt,actor,walkable)=>{
-      const next=Math.min(1,progress+dt/.98),angle=swing(next);
-      if(actor){
-        const p=actor.root.position,r=actor.bodyRadius;
-        const mid=(angle+hinge.rotation.y)/2;
-        // Every point on the rotating, body-expanded boxes stays within this
-        // distance of its midpoint pose throughout the step, including the tip.
-        const pad=(w+.55+2*r)*(angle-hinge.rotation.y)/2;
-        const front=bookFront(next),sweptRadius=r+pad;
-        if(!clearAt(mid,front,p.x,p.z,p.x,p.z,sweptRadius)){
-          const c=Math.cos(mid),s=Math.sin(mid);
-          const side=(p.x-x-pivot)*s+(p.z-z-.07)*c>=0?1:-1;
-          const stride=5*dt,feet=p.y-actor.baseY;
-          const dodge=(dx,dz)=>{
-            const bx=p.x+dx*stride,bz=p.z+dz*stride;
-            if(!walkable(p.x,p.z,bx,bz,feet,actor.bodyHeight,actor))return false;
-            p.x=bx;p.z=bz;return true;
-          };
-          // Step back into the aisle first, or slide along the face when the
-          // jamb blocks that route. The leaf holds until the body has cleared.
-          if(!dodge(0,side) && !dodge(side*s,side*c))dodge(-c,s);
-          if(!clearAt(mid,front,p.x,p.z,p.x,p.z,sweptRadius))return;
-        }
-      }
-      progress=next;pose();opening=progress<1;
-    };
-    const pickRay=ray=>{
-      if (!ray.dz || opening || progress>0) return Infinity;
-      if (ray.dz>0) {
-        const t=(z+.07-.297-ray.oz)/ray.dz;
-        const u=ray.ox+t*ray.dx-x, y=ray.oy+t*ray.dy;
-        return t>=0 && Math.abs(u)<half && y>.04 && y<arch.crown(u) ? t : Infinity;
-      }
-      const t=(z+.21-ray.oz)/ray.dz;
-      if (t<0 || Math.abs(ray.ox+t*ray.dx-x-pivot-book.position.x)>step*.55+.08) return Infinity;
-      const y=ray.oy+t*ray.dy;
-      return Math.abs(y-book.position.y)<.32 ? t : Infinity;
-    };
-    return {root,target,hinge,pickRay,clear,open(){if (opening || progress===1) return false; closing=false;opening=true; return true;},get opened(){return opening || progress>0;},get ready(){return progress===1;},
-      update(dt,actor,walkable){
-        // Measure clearance from the whole passage, including the bookcase swing on
-        // the casino side. A returning Ooga reverses the leaves before reaching either sill.
-        if(progress>0 && !actor){opening=false;closing=true;}
-        if(actor && progress>0){
-          const p=actor.root.position,door=BL.pokerSalons.ROOMS[0];
-          const dx=Math.max(0,Math.abs(p.x-x)-half);
-          const dz=Math.max(door.z+door.d/2-p.z,p.z-(z+pivot+half),0);
-          const separation=Math.hypot(dx,dz)-actor.bodyRadius;
-          if(separation>=3.2){opening=false;closing=true;}
-          else if(closing && separation<1.8){closing=false;opening=true;}
-        }
-        if(closing){
-          progress=Math.max(0,progress-dt/.98);closing=progress>0;pose();return;
-        }
-        // Check moving geometry before publishing each pose, even on a long frame.
-        while(opening && dt>0){
-          const step=Math.min(dt,1/60);
-          advance(step,actor,walkable);dt-=step;
-        }
-      }};
+      bookX,.20+2*.67+.05+.245,.19);
+    const solid=Object.freeze({x,z:z+.075,hx:half+.7,hz:.445});
+    return {root,solid};
   };
   BL.pokerSpeakeasy=Object.freeze({interior,wallTile,passCard,shelf});
 })();
