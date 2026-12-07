@@ -46067,6 +46067,72 @@ const pokerRootsChecks = (BL) => {
     record("roots: one more entry in the list adds a root and its nodule, with no model code changed",
       more.roots.faces.length > R.build(false).roots.faces.length && more.nodules.faces.length > R.build(false).nodules.faces.length,
       JSON.stringify({ roots: [R.build(false).roots.faces.length, more.roots.faces.length], nodules: [R.build(false).nodules.faces.length, more.nodules.faces.length] }));
+    // Rule: a root added by hand shows on Canvas 2D and the low tiers too: lite keeps every entry past the seeded set.
+    const lessLite = R.build(true), moreLite = R.build(true, [...R.ROOTS, extra]);
+    record("roots: one more entry in the list adds a root and its nodule in the lite set as well",
+      moreLite.roots.faces.length > lessLite.roots.faces.length && moreLite.nodules.faces.length > lessLite.nodules.faces.length,
+      JSON.stringify({ roots: [lessLite.roots.faces.length, moreLite.roots.faces.length], nodules: [lessLite.nodules.faces.length, moreLite.nodules.faces.length] }));
+  }
+  pokerIsleChecks(BL);
+};
+// The floating island itself (poker-lounge-exterior.js): its ground, parapet and rock, built as the chapel's exterior
+// builds them, on both tiers.
+const pokerIsleChecks = (BL) => {
+  const C = BL.pokerCrossing, I = C.ISLE, P = C.PARAPET, R = BL.pokerRoots, room = BL.pokerSalons.ROOMS[0];
+  const ox = room.x, oz = room.z, faces = g => g.faces, vert = (g, i) => [g.verts[3 * i] + ox, g.verts[3 * i + 1], g.verts[3 * i + 2] + oz];
+  const tris = g => faces(g).flatMap(f => f.i.slice(1, -1).map((_, k) => [vert(g, f.i[0]), vert(g, f.i[k + 1]), vert(g, f.i[k + 2])]));
+  // Every distance along the unit ray (o, d) at which it meets a triangle of `list` (Moller-Trumbore).
+  const rayAt = (list, o, d) => {
+    const out = [];
+    for (const [a, b, c] of list) {
+      const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+      if (Math.abs(det) < 1e-12) continue;
+      const s = [o[0] - a[0], o[1] - a[1], o[2] - a[2]], u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det;
+      const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+      const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+      if (u >= 0 && v >= 0 && u + v <= 1 && t > 0) out.push(t);
+    }
+    return out;
+  };
+  // The true outline's area, summed on a fine grid.
+  let cells = 0;
+  for (let x = I.cx - I.a; x <= I.cx + I.a; x += .1) for (let z = I.cz - I.b; z <= I.cz + I.b; z += .1) if (C.rim(x, z, 0)) cells++;
+  const area = cells * .01;
+  for (const lite of [false, true]) {
+    const tier = lite ? "lite" : "full", { ground, parapet, rock } = BL.pokerLoungeExterior.isle(room, lite);
+    // Rule: nobody looks down through the island's top: its ground, with the chapel standing on the rest, covers the
+    // whole outline (each face counted by what it covers seen from above, so a slab's bevels count with its top).
+    let covered = 0;
+    for (const [a, b, c] of tris(ground)) {
+      const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+      if (up > 0 && Math.max(a[1], b[1], c[1]) > -.05) covered += up / 2;
+    }
+    const share = (covered + C.CHAPEL.w * C.CHAPEL.d) / area;
+    record(`island (${tier}): the ground and the chapel cover the island's outline to within 2%`, Math.abs(share - 1) <= .02,
+      JSON.stringify({ covered: +covered.toFixed(1), area: +area.toFixed(1), share: +share.toFixed(4) }));
+    // Rule: the parapet stands all round the rim and is open only where the deck lands: a level ray from the island's
+    // middle at half the parapet's height meets it at every bearing but those within the gap.
+    const wall = tris(parapet), y = P.h / 2, gap = [], missing = [];
+    for (let k = 0; k < 720; k++) {
+      const th = k * Math.PI / 360, d = [Math.sin(th), 0, Math.cos(th)];
+      const hit = rayAt(wall, [I.cx, y, I.cz], d).length > 0;
+      const inGap = Math.cos(th) > 0 && Math.abs(Math.tan(th)) * I.b < C.GAP_HALF;
+      if (inGap && hit) gap.push(k / 2); else if (!inGap && !hit) missing.push(k / 2);
+    }
+    record(`island (${tier}): the parapet runs all round the rim and opens only over the deck's landing`, !gap.length && !missing.length,
+      JSON.stringify({ hitInGap: gap.slice(0, 6), missing: missing.slice(0, 6) }));
+    // Rule: the island hangs in space with its rock tapering to a point about 35 m down, under the chapel, and the rock
+    // keeps to the roots' taper, so every hanging root leaves it from inside the rock and none hangs off thin air.
+    let low = [0, Infinity, 0];
+    for (let i = 0; i < rock.verts.length / 3; i++) { const v = vert(rock, i); if (v[1] < low[1]) low = v; }
+    const under = Math.abs(low[0] - C.X) < C.CHAPEL.w / 2 && Math.abs(low[2] - C.CHAPEL_Z) < C.CHAPEL.d / 2, shell = tris(rock), proud = [];
+    for (const r of R.ROOTS.filter(r => !r.parent && !r.cradle)) {
+      const [fx, fy, fz] = r.from, out = Math.hypot(fx - I.cx, fz - I.cz), d = [(fx - I.cx) / out, 0, (fz - I.cz) / out];
+      if (!(Math.max(0, ...rayAt(shell, [I.cx, fy, I.cz], d)) >= out)) proud.push(r.id);
+    }
+    record(`island (${tier}): the rock under the island reaches its lowest point between 30 and 40 m down, under the chapel, and every hanging root leaves it from inside`,
+      low[1] >= -40 && low[1] <= -30 && under && !proud.length, JSON.stringify({ lowest: low.map(v => +v.toFixed(2)), proud: proud.slice(0, 6) }));
   }
 };
 // BEGIN pokerEveningChecks

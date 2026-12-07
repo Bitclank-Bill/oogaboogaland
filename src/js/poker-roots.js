@@ -9,8 +9,8 @@
 // its top, a few of them forking, and six cradle roots leave its north underside and run out under the deck over
 // space, just under its truss (`pokerCrossingModels.TRUSS_Y`), toward the fog's front (`FOG_Z`).
 // `build(lite)` merges every root into one geometry and every nodule into another, cached per `lite`, built once and
-// never touched again. Lite keeps the cradle roots, every third root with no parent and their branches, on fewer
-// rings and sides.
+// never touched again. Lite keeps the cradle roots, every third seeded root with no parent and their branches, and every
+// entry past the seeded set (`HAND`, with the parents it names), on fewer rings and sides.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, C = BL.pokerCrossing, I = C.ISLE;
@@ -52,7 +52,10 @@
     return root.radius * (1 - (1 - TIP) * t) * (1 + 0.1 * Math.sin(t * 23 + p) + 0.06 * Math.sin(t * 61 + 2 * p));
   };
 
-  // Today's roots, from one seed.
+  // Roots added by hand, in the same shape, after the seeded set: lite keeps every one of them.
+  const HAND = [];
+  let SEEDED = 0;
+  // Today's roots, from one seed, then HAND.
   const ROOTS = (() => {
     const rand = BL.math.mulberry32(0x7007), between = (lo, hi) => lo + (hi - lo) * rand(), list = [];
     const round = v => Math.round(v * 1000) / 1000, pt = (x, y, z) => [round(x), round(y), round(z)];
@@ -103,6 +106,8 @@
       }
       list.push({ id: "cradle-" + c, cradle: true, from: pt(x0, -depth, z0), path, radius, nodules: nodulesOf(radius, 1 + Math.floor(rand() * 2), 0.3) });
     }
+    SEEDED = list.length;
+    list.push(...HAND);
     return Object.freeze(list.map(r => Object.freeze({ ...r, from: Object.freeze(r.from), path: Object.freeze(r.path.map(Object.freeze)),
       nodules: Object.freeze(r.nodules.map(Object.freeze)) })));
   })();
@@ -111,7 +116,8 @@
   const hex = (rgb, k) => "#" + rgb.map(v => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, "0")).join("");
   const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   // One root's tube. M.tube frames each ring off (ty, -tx), which collapses on a run along z; a root that runs more
-  // along z than it falls (the cradle roots) is drawn turned a quarter about x and turned back.
+  // along z than it falls (the cradle roots) is drawn turned a quarter about x and turned back. The turn is chosen once a
+  // root, so one path that both falls and runs along z (an L) can still twist its ring where it bends.
   const tubeOf = (root, lite) => {
     const { point, length } = curve(root), id = phase(root.id), bark = rgbOf(BARK[Math.floor(id * 1000) % BARK.length]);
     let flat = Infinity, run = Infinity;
@@ -135,13 +141,16 @@
     const profile = lite ? [[0, -r], [r, 0], [0, r]] : [[0, -r], [r * k, -r * k], [r, 0], [r * k, r * k], [0, r]];
     return M.moved(M.lathe({ profile, segments: lite ? 5 : 8, color: GLOW, emissive: 0.6 }), p[0], p[1], p[2]);
   };
-  // What `lite` keeps of a list: every cradle root, every third root with no parent, and the branches of those kept.
+  // What `lite` keeps of a list: every cradle root, every third seeded root with no parent, the branches of those kept,
+  // and every entry past the seeded set with the parents it names, so a root added by hand shows on Canvas 2D too.
   const keep = (list, lite) => {
     if (!lite) return list;
-    const kept = new Set();
+    const kept = new Set(), forced = new Set(), byId = new Map(list.map(root => [root.id, root]));
+    for (let i = SEEDED; i < list.length; i++) for (let root = list[i]; root && !forced.has(root.id); root = byId.get(root.parent)) forced.add(root.id);
     let trunk = 0;
-    return list.filter(root => {
-      const ok = root.cradle || (root.parent ? kept.has(root.parent) : trunk++ % 3 === 0);
+    return list.filter((root, i) => {
+      const seededTrunk = i < SEEDED && !root.cradle && !root.parent, third = seededTrunk && trunk++ % 3 === 0;
+      const ok = forced.has(root.id) || root.cradle || (root.parent ? kept.has(root.parent) : third);
       if (ok) kept.add(root.id);
       return ok;
     });
@@ -161,5 +170,5 @@
     if (!cache.has(key)) cache.set(key, make(lite, list));
     return cache.get(key);
   };
-  BL.pokerRoots = Object.freeze({ ROOTS, DEPTH, TIP, inset, at, build });
+  BL.pokerRoots = Object.freeze({ ROOTS, DEPTH, TIP, inset, reach, at, build });
 })();
