@@ -45835,6 +45835,73 @@ const pokerCrossingChecks = (BL) => {
     record("crossing: the parapet holds a walker on the island all round, and the deck lands through its gap alone",
       out.every(Boolean) && gap && sides, JSON.stringify({ out: out.map(Number).join(""), gap, sides }));
   }
+  {
+    // Regression: one long diagonal step from the island's ground outside the gap's column onto the gap, or onto the
+    // deck, passes within a body's radius of the parapet's end (its endpoints each stand clear, so only the step's line
+    // shows it); it is refused, while the same ground reaches the gap by two steps that keep to the column.
+    const P = C.PARAPET, rows = [-1, 1].map(s => {
+      const ax = C.X + s * (C.GAP_HALF + 1.2), az = C.LAND_Z - 1, gx = C.X + s * .5, gz = C.LAND_Z - .45, dx = C.X + s * .3, dz = C.LAND_Z + .8;
+      return { ground: C.rim(ax, az, P.t + r), gap: !C.clear(ax, az, gx, gz, r), deck: !C.clear(ax, az, dx, dz, r),
+        legs: C.clear(ax, az, gx, az, r) && C.clear(gx, az, gx, gz, r) && C.clear(gx, gz, dx, dz, r) };
+    });
+    record("crossing: a long diagonal step across the parapet's end, onto the gap or the deck, is refused",
+      rows.every(o => o.ground && o.gap && o.deck && o.legs), JSON.stringify(rows));
+  }
+  {
+    // Rule: the bridge stands where the water is and hangs where it is not: its bents stand only over the pool, each
+    // wholly short of the water's edge, the deck past them is carried by a truss no lower than a metre under its top,
+    // the deck runs from the terrace's edge to the island's rim, and its lanterns are the first bridge's sixteen, spread
+    // evenly out along it. Measured on the built geometry of both sets.
+    const CM = BL.pokerCrossingModels, T = BL.pokerGlazing.TERRACE, bed = BL.pokerAquarium.BED, rows = {};
+    for (const lite of [false, true]) {
+      const b = CM.bridge(lite), near = b.root.children[0].geometry.verts, far = b.far.children[0].geometry.verts;
+      // The truss's chord ends sit on span boundaries; a bent's gold collar shares the chord's lowest level, a span off one.
+      const ends = new Set();
+      let low = Infinity, wet = true, deepest = Infinity, deckLo = Infinity, deckHi = -Infinity, chordLo = Infinity;
+      for (const v of [near, far]) for (let i = 0; i < v.length; i += 3) {
+        const x = v[i], y = v[i + 1], z = v[i + 2];
+        if (v === far) low = Math.min(low, y);
+        if (y < CM.TRUSS_Y - .01) { deepest = Math.min(deepest, y); if (z <= C.WATER_EDGE_Z) wet = false; }
+        if (Math.abs(x - C.X) <= C.HALF - .05 && y > T.under + .01) { deckLo = Math.min(deckLo, z); deckHi = Math.max(deckHi, z); }
+        if (Math.abs(y - CM.TRUSS_Y) < 1e-6) { chordLo = Math.min(chordLo, z); const k = (C.HEAD_Z - z) / C.SPAN; if (Math.abs(k - Math.round(k)) < 1e-6) ends.add(Math.round(k)); }
+      }
+      const zs = CM.LANTERNS.filter((p, i) => !(i & 1)).map(p => p.z), gaps = zs.slice(1).map((z, i) => zs[i] - z);
+      rows[lite ? "lite" : "full"] = { piers: CM.PIERS.length, wet, bed: deepest <= bed + .01, low: +low.toFixed(3), deck: [+deckHi.toFixed(3), +deckLo.toFixed(6)],
+        truss: [Math.min(...ends), Math.max(...ends), ends.size, +chordLo.toFixed(2)], lanterns: [CM.LANTERNS.length, b.lanterns.length], even: gaps.every(g => Math.abs(g - gaps[0]) < 1e-9),
+        ok: CM.PIERS.length > 0 && CM.PIERS.every(z => z - .4 > C.WATER_EDGE_Z) && C.WATER_EDGE_Z - CM.PIERS[CM.PIERS.length - 1] > -2 * C.SPAN - .4 &&
+          wet && deepest <= bed + .01 && low >= C.DECK_Y - 1 - 1e-9 && CM.TRUSS_Y >= C.DECK_Y - 1 - 1e-9 &&
+          deckHi >= -T.endOut && deckHi < C.HEAD_Z + 1 && Math.abs(deckLo - C.LAND_Z) < 1e-6 &&
+          Math.min(...ends) === Math.round((C.HEAD_Z - CM.PIERS[CM.PIERS.length - 1]) / C.SPAN) && Math.max(...ends) === Math.round(C.LENGTH / C.SPAN) &&
+          ends.size === Math.max(...ends) - Math.min(...ends) + 1 && chordLo >= C.LAND_Z - 1e-6 &&
+          CM.LANTERNS.length === 16 && b.lanterns.length === 16 && gaps.every(g => Math.abs(g - gaps[0]) < 1e-9) &&
+          zs[0] < C.HEAD_Z && zs[zs.length - 1] > C.LAND_Z && zs[zs.length - 1] - C.LAND_Z <= 3 * C.SPAN && C.HEAD_Z - zs[0] <= 6 * C.SPAN };
+    }
+    record("rule: the bridge's bents stand only over the water, a truss carries it over space, and its sixteen lanterns spread along it",
+      rows.full.ok && rows.lite.ok, JSON.stringify(rows));
+  }
+  {
+    // Rule: the fog bank hides everything on and under the island from the hall and the near deck: every sheet, on
+    // each tier, stands from under the bank's bottom (the island's roots hang above it), the tallest up to its top, and
+    // the tiers keep their counts; Canvas 2D's shapes reach as deep. Read from the bank's own update.
+    const CM = BL.pokerCrossingModels, B = C.BANK, eye = { x: C.X, y: 2, z: C.HEAD_Z + 5 }, rows = {};
+    for (const tier of ["high", "medium", "low"]) {
+      const bank = CM.bank(tier, false), sheets = bank.root.children[0], d = sheets.instanceData;
+      let lowest = -Infinity, highest = -Infinity;
+      for (const t of [0, 37, 211]) {
+        bank.update(t, eye, 1, 1, false, 0);
+        for (let i = 0; i < sheets.instanceCount; i++) { const o = i * 20; lowest = Math.max(lowest, d[o + 13] - Math.abs(d[o + 5]) / 2); highest = Math.max(highest, d[o + 13] + Math.abs(d[o + 5]) / 2); }
+      }
+      rows[tier] = { count: sheets.instanceCount, bottom: +lowest.toFixed(2), top: +highest.toFixed(2) };
+      bank.dispose();
+    }
+    const lite = CM.bank("low", true);
+    lite.update(1, eye, 1, 1, false, 0);
+    const shapes = lite.root.children.slice(0, CM.SHAPES.length).map(n => { let lo = Infinity; const v = n.geometry.verts; for (let i = 1; i < v.length; i += 3) lo = Math.min(lo, v[i] + n.position.y); return +lo.toFixed(2); });
+    lite.dispose();
+    record("rule: the fog bank's sheets reach from under its bottom to its top on every tier, and Canvas 2D's shapes as deep",
+      rows.high.count === 28 && rows.medium.count === 16 && rows.low.count === 8 && Object.values(rows).every(o => o.bottom <= B.bottom && o.top >= B.top) &&
+      shapes.length === 4 && shapes.every(y => y <= B.bottom), JSON.stringify({ rows, shapes }));
+  }
   record("crossing: zones", C.zoneAt(C.X, -60) === C.ZONE.BRIDGE && C.zoneAt(C.X, C.LAND_Z - 2) === C.ZONE.ISLAND &&
     C.zoneAt(C.X, C.CHAPEL_Z) === C.ZONE.CHAPEL && C.zoneAt(C.X + 6, -60) === C.ZONE.HALL && C.zoneAt(0, 0) === C.ZONE.HALL);
   record("crossing: the deck holds a walker and the rails stop one",

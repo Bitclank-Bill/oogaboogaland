@@ -1,13 +1,16 @@
 // Ember Den's bridge to the chapel's island, laid out by `BL.pokerCrossing`. A white marble deck on the walkway's level
-// leaves the bar end's terrace through its balustrade's gap and runs out over the pool to the island's edge; the
-// walkway's own balustrade (`pokerGlazing.balustrade`) follows it out on darker kerbs either side, standing on the gap's
-// newels' line, and marble piers carry it down to the pool's bed. Low lanterns stand at the newels' inner feet every
-// SPAN: their flames are the only glowing faces, apart (one geometry), and light nothing, since the hall's point lights
-// are all spoken for. Outdoors under the moon alone, like the walkway: moonlit, and no shadow.
+// leaves the bar end's terrace through its balustrade's gap, runs out over the pool, past its far edge and on over open
+// space to the island's rim; the walkway's own balustrade (`pokerGlazing.balustrade`) follows it out on darker kerbs
+// either side, standing on the gap's newels' line. Over the water marble piers carry it down to the pool's bed, the
+// last short of the water's edge (`WATER_EDGE_Z`); from that last bent on, a shallow timber truss runs along under each
+// kerb, so the deck over space reads as a built span and not a plank in the air (the island's roots cradle it). Low
+// lanterns stand at the newels' inner feet, as many as the first 45 m bridge carried, spread along the longer deck:
+// their flames are the only glowing faces, apart (one geometry), and light nothing, since the hall's point lights are
+// all spoken for. Outdoors under the moon alone, like the walkway: moonlit, and no shadow.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene, K = BL.pokerMarble, G = BL.pokerGlazing, C = BL.pokerCrossing;
-  const SPAN = 5, SEGMENTS = Math.round(C.LENGTH / SPAN);
+  const SPAN = C.SPAN, SEGMENTS = Math.round(C.LENGTH / SPAN);
   // The balustrade's line, on the gap's newels; the walk keeps to the deck's HALF inside the kerbs.
   const EDGE = G.BRIDGE_HALF, KERB = EDGE + 0.1;
   // The first slab tucks its bevel under the walkway's gold nosing, so its top meets the nosing's outer face flush.
@@ -15,15 +18,22 @@
   const box = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
   const cache = M.scopedMap();
   const once = (key, make) => { if (cache.has(key)) return cache.get(key); const g = make(); cache.set(key, g); return g; };
-  // Where the lanterns stand: at every newel between the walkway's and the landing's, both sides; the landing's newels
-  // stand in the edge wall's opening posts.
-  const LANTERNS = Object.freeze(Array.from({ length: (SEGMENTS - 1) * 2 }, (_, i) => {
-    const s = i & 1 ? 1 : -1, k = (i >> 1) + 1;
+  // Where the lanterns stand: LANTERN_PAIRS pairs (the 45 m bridge's count, one at each of its eight inner newels a
+  // side), one pair at every LANTERN_EVERY-th newel out from the walkway's; the landing's newels stand in the parapet's gap.
+  const LANTERN_PAIRS = 8, LANTERN_EVERY = Math.floor((SEGMENTS - 1) / LANTERN_PAIRS);
+  const LANTERNS = Object.freeze(Array.from({ length: LANTERN_PAIRS * 2 }, (_, i) => {
+    const s = i & 1 ? 1 : -1, k = ((i >> 1) + 1) * LANTERN_EVERY;
     return Object.freeze({ x: C.X + s * (EDGE - 0.16), z: C.HEAD_Z - k * SPAN });
   }));
   // The deck in two parts, split at the fog bank's front face (`BANK.z1`, a span boundary): `far` false the part out
   // of the bank, true the part inside it, which is drawn only once the view stands in the bank's fog.
   const SPLIT = C.BANK.z1, NEAR_BAYS = Math.round((C.HEAD_Z - SPLIT) / SPAN);
+  // The bents' lines: every other span over the water, each wholly short of the water's edge (a bent is 0.8 m deep).
+  const PIERS = Object.freeze(Array.from({ length: SEGMENTS }, (_, k) => k).filter(k => k >= 2 && !(k & 1) && C.HEAD_Z - k * SPAN - 0.4 > C.WATER_EDGE_Z)
+    .map(k => C.HEAD_Z - k * SPAN));
+  // The truss under the kerbs, from the last bent to the landing: its chords' outer faces, its bottom at about a metre
+  // under the deck's top, and the first span it carries. TRUSS_Y is the lowest anything on the deck reaches over space.
+  const TRUSS_Y = C.DECK_Y - 1, TRUSS_TOP = C.DECK_Y - 0.36, TRUSS_FROM = Math.round((C.HEAD_Z - PIERS[PIERS.length - 1]) / SPAN), TIMBER = BRONZE;
   const body = (lite, far) => once("body:" + lite + ":" + far, () => {
     const parts = [], y = C.DECK_Y, h = y - UNDER;
     for (let k = far ? NEAR_BAYS : 0; k < (far ? SEGMENTS : NEAR_BAYS); k++) {
@@ -42,14 +52,32 @@
         G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z - SPAN, SPLIT, NEAR_BAYS - 1, true);
       }
     }
-    // A bent every other span: two square piers under the kerbs from the pool's bed to a capping beam under the deck.
+    // A bent on each of PIERS' lines (over the water, so all in the near part): two square piers under the kerbs from
+    // the pool's bed to a capping beam under the deck.
     const bed = BL.pokerAquarium.BED, tall = UNDER - 0.3 - bed;
-    for (let k = 2; k < SEGMENTS; k += 2) {
-      const z = C.HEAD_Z - k * SPAN;
-      if (z <= SPLIT !== far) continue;
+    for (const z of far ? [] : PIERS) {
       parts.push(box(2 * KERB + 0.4, 0.3, 0.8, K.SHADE, C.X, UNDER - 0.15, z));
       for (const s of [-1, 1]) parts.push(box(0.6, tall, 0.6, K.SHADE, C.X + s * (EDGE - 0.05), bed + tall / 2, z),
         box(0.7, 0.06, 0.7, K.GOLD, C.X + s * (EDGE - 0.05), UNDER - 0.33, z));
+    }
+    // From the last bent on, a girder a span along each kerb's outer face, the top chord beside the slab and the bottom
+    // chord under it, posts at the quarters and braces between them (posts at the halves alone on the lite set), and a
+    // floor beam across under the deck at each span's end.
+    const gx = KERB + 0.06, chord = 0.12, post = TRUSS_TOP - TRUSS_Y - 2 * chord, postY = (TRUSS_TOP + TRUSS_Y) / 2;
+    const panels = lite ? 2 : 4, panel = SPAN / panels, brace = Math.hypot(panel, post), lean = Math.atan2(post, panel);
+    for (let k = Math.max(TRUSS_FROM, far ? NEAR_BAYS : 0); k < (far ? SEGMENTS : NEAR_BAYS); k++) {
+      const z0 = C.HEAD_Z - k * SPAN, zm = z0 - SPAN / 2;
+      parts.push(box(2 * gx + chord, UNDER - TRUSS_Y - chord, 0.2, TIMBER, C.X, (UNDER + TRUSS_Y + chord) / 2, k + 1 === SEGMENTS ? z0 - SPAN + 0.1 : z0 - SPAN));
+      for (const s of [-1, 1]) {
+        const x = C.X + s * gx;
+        parts.push(box(chord, chord, SPAN, TIMBER, x, TRUSS_TOP - chord / 2, zm), box(chord, chord, SPAN, TIMBER, x, TRUSS_Y + chord / 2, zm));
+        for (let j = 0; j < panels; j++) {
+          const zp = z0 - j * panel;
+          parts.push(box(0.1, post, 0.1, TIMBER, x, postY, zp));
+          if (!lite) parts.push(M.moved(M.turnedX(box(0.07, 0.07, brace, TIMBER, 0, 0, 0), j & 1 ? lean : -lean), x, postY, zp - panel / 2));
+        }
+        if (k + 1 === SEGMENTS) parts.push(box(0.1, post, 0.1, TIMBER, x, postY, C.LAND_Z + 0.05));
+      }
     }
     const stone = G.moonlit(M.merge(...parts));
     // The lanterns' cages: a bronze foot, four posts (two on the lite set) and a pointed cap. Not moonlit: the flame alone glows.
@@ -91,7 +119,8 @@
   };
 
   // The fog bank over the far bridge and the island (`pokerCrossing.BANK`): from the hall only a standing mass of fog
-  // on the water shows, the bridge running into it and the chapel's light inside. Three parts, each one draw:
+  // past the water's edge shows, from high over the deck down past the island's hanging roots, the bridge running into
+  // it and the chapel's light inside. Three parts, each one draw:
   // - sheets: soft fog pictures stood upright in layers through the bank, denser at its front, along its sides and at
   //   its front corners, feathered at their edges and tops, in FOG_RGB. One batch on one quad; they drift slowly side
   //   to side, and fade out within NEAR of the eye, so a walker inside meets the scene's own fog, not quads.
@@ -103,12 +132,13 @@
   // glow as three stacked discs. Nothing here casts a shadow, is picked or lights anything.
   const FOG = "#3d4552", FOG_RGB = Object.freeze(BL.math.hexToRgb(FOG)), LIGHT = "#ffd69a";
   const B = C.BANK, BX = C.X, NEAR = Object.freeze({ from: 3, to: 12 }), FLOATS = 20;
-  // A sheet: x, z, yaw (0 faces the hall, +z), width, height (a share of TALL, so the bank swells to its middle and
-  // falls away to its sides), drift amplitude (m), period (s), phase. Bottoms stand a metre under the water, so the
-  // water's line hides their foot. No sheet may stand behind the chapel from any vantage the bank serves: the chapel's
+  // A sheet: x, z, yaw (0 faces the hall, +z), width, height (a share of TALL over the deck's level, so the bank swells
+  // to its middle and falls away to its sides, plus DROP under it), drift amplitude (m), period (s), phase. Every
+  // bottom stands at SKIRT, a metre under the bank's bottom, so nothing on or under the island (its roots hang to about
+  // 95 m under the deck) shows beneath the bank. No sheet may stand behind the chapel from any vantage the bank serves: the chapel's
   // depth would cut its outline into that sheet. The sheets across the bridge stand short of its front for that; the
   // side sheets beside it are covered by the near layers' transmittance. The first 8 are the low tier's, 16 medium, 28 high.
-  const F = B.z1, E = B.x1, W = B.x0, Q = Math.PI / 4, H = Math.PI / 2, TALL = B.top + 2;
+  const F = B.z1, E = B.x1, W = B.x0, Q = Math.PI / 4, H = Math.PI / 2, TALL = B.top + 2, SKIRT = B.bottom - 1, DROP = -1 - SKIRT;
   // The side sheets' depths, from the crossing's lines: beside the chapel's front, the forecourt, the far bridge and the bank's back.
   const FZ = C.FRONT_Z, LZ = C.LAND_Z, BZ = C.BACK_Z, RZ = B.z0;
   const SHEETS = Object.freeze([
@@ -123,9 +153,9 @@
     [W + 7, BZ + 7.6, -H, 44, 0.82, 2.4, 112, 4.1], [W + 1, RZ + 11.6, -H, 30, 0.7, 1.8, 101, 2.2],
     [E - 12, F - 10, Q, 32, 0.9, 1.6, 115, 0.4], [W + 12, F - 10, -Q, 32, 0.9, 1.6, 119, 3.6],
     [BX - 10, F - 29, 0, 44, 0.95, 1.5, 128, 1.7], [BX + 10, F - 31, 0, 44, 0.97, 1.5, 133, 5.9]
-  ].map(r => Object.freeze([r[0], r[1], r[2], r[3], r[4] * TALL, r[5], r[6], r[7]])));
+  ].map(r => Object.freeze([r[0], r[1], r[2], r[3], r[4] * TALL + DROP, r[5], r[6], r[7]])));
   const COUNTS = Object.freeze({ high: 28, medium: 16, low: 8 }), BACK = 14;
-  // The four Canvas 2D shapes, front to back: z, width, height, opacity.
+  // The four Canvas 2D shapes, front to back: z, width, height over the deck's level (each also reaches DROP under it), opacity.
   const SHAPES = Object.freeze([[F - 1, 78, 33, 0.55], [F - 6, 76, 35, 0.6], [F - 13, 74, 36, 0.7], [F - 22, 72, 37, 0.9]].map(Object.freeze));
   // The beams: from (x, y, z) to (x, y, z), and the width at the far end. Their far ends stop short of the
   // bank's front face. The rose window itself looks out of the hearth end, away from the bridge; the beams start on
@@ -149,19 +179,25 @@
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) paint(d, (y * w + x) * 4, (x + 0.5) / w, 1 - (y + 0.5) / h);
     return image;
   };
-  // A sheet: dense to 70% of its height, its top a heap of round billows feathering out above that, its sides
-  // feathered over their outer sixth, soft puffs of more and less density through it (a seeded scatter), and a faint
-  // moonlit lift toward the top. Billows are round in the metres of a typical sheet (about 5 wide to 4 high).
+  // A sheet: its upper UPPER of the height (its share over the deck's level on the tallest sheet) dense to 70%, its top
+  // a heap of round billows feathering out above that, a faint moonlit lift toward the top; the DROP under it dense
+  // through. Its sides feathered over their outer sixth, and soft puffs of more and less density through it all (two
+  // seeded scatters, the lower one kept off the upper picture). Billows are round in the metres of a typical sheet
+  // (about 5 wide to 4 high over the deck). Crests only matter over 70% of the upper picture, where `top` can fall below 1.
+  const UPPER = TALL / (TALL + DROP);
   const sheetImage = () => once("fog:sheet", () => {
-    const random = BL.math.mulberry32(5021), puffs = [], crests = [];
+    const random = BL.math.mulberry32(5021), puffs = [], crests = [], low = BL.math.mulberry32(5023), deep = [];
     for (let i = 0; i < 40; i++) puffs.push([random(), random() * 0.9, 0.06 + 0.12 * random(), random() < 0.5 ? -1 : 1]);
     for (let i = 0; i < 34; i++) crests.push([0.08 + 0.84 * random(), 0.68 + 0.24 * random(), 0.05 + 0.08 * random()]);
-    return picture(256, 160, (d, o, u, v) => {
+    for (let i = 0; i < 24; i++) deep.push([low(), (1 - UPPER) * low(), 0.06 + 0.12 * low(), low() < 0.5 ? -1 : 1]);
+    return picture(256, Math.round(160 / UPPER), (d, o, u, w) => {
+      const v = (w - 1 + UPPER) / UPPER;
       let crest = 0, billow = 0;
-      for (const [cu, cv, r] of crests) { const du = (u - cu) / (0.8 * r), dv = (v - cv) / r; crest = Math.max(crest, Math.exp(-2 * (du * du + dv * dv))); }
-      for (const [pu, pv, r, sign] of puffs) { const du = (u - pu) / r, dv = (v - pv) / (r * 1.6); billow += sign * Math.exp(-du * du - dv * dv); }
+      if (v > 0.7) for (const [cu, cv, r] of crests) { const du = (u - cu) / (0.8 * r), dv = (v - cv) / r; crest = Math.max(crest, Math.exp(-2 * (du * du + dv * dv))); }
+      if (v > -1) for (const [pu, pv, r, sign] of puffs) { const du = (u - pu) / r, dv = (v - pv) / (r * 1.6); billow += sign * Math.exp(-du * du - dv * dv); }
+      if (v < 1) for (const [pu, pw, r, sign] of deep) { const du = (u - pu) / r, dw = (w - pw) / (r * 1.6 * UPPER); billow += sign * Math.exp(-du * du - dw * dw); }
       const top = Math.min(1, 1 - smooth(v, 0.7, 0.9) + crest), side = smooth(u, 0, 0.15) * smooth(1 - u, 0, 0.15);
-      const lift = (0.82 + 0.34 * v) * (0.95 + 0.08 * billow), dense = Math.min(1, Math.max(0.9, 0.98 + 0.1 * billow));
+      const lift = (0.82 + 0.34 * Math.max(0, v)) * (0.95 + 0.08 * billow), dense = Math.min(1, Math.max(0.9, 0.98 + 0.1 * billow));
       d[o] = Math.min(255, FOG_RGB[0] * lift); d[o + 1] = Math.min(255, FOG_RGB[1] * lift); d[o + 2] = Math.min(255, FOG_RGB[2] * lift);
       d[o + 3] = Math.round(255 * 0.96 * top * side * dense);
     });
@@ -187,16 +223,19 @@
   const lit = g => { g.fogPierce = 1; g.fogKeep = true; return g; };
   const beamGeometry = () => lit(panel("fog:beams", beamImage, "add", 0.35));
   const glowGeometry = () => lit(panel("fog:glow", glowImage, "add", 0.2));
-  // Canvas 2D: a flat fog-coloured shape a unit wide and high, its top in lumps, and a flat warm disc.
-  const shapeGeometry = () => once("fog:shape", () => {
-    const g = M.geometry(), N = 16, bottom = [], top = [];
+  // Canvas 2D: a flat fog-coloured shape a unit wide, in metres up from the world's y 0: its top in lumps rising h over
+  // the deck's level (y -1), and under that a skirt the full width down to SKIRT, in a column of faces a lump's width
+  // (so the depth sort meets faces of a lump's size, not one sheet the height of the bank); and a flat warm disc.
+  const shapeGeometry = h => once("fog:shape:" + h, () => {
+    const g = M.geometry(), N = 16, bottom = [], foot = [], top = [];
     for (let i = 0; i <= N; i++) {
       const u = i / N, x = u - 0.5, lump = 0.06 * Math.sin(u * 19 + 1.3) + 0.04 * Math.sin(u * 41 + 0.4);
       const edge = Math.sin(Math.PI * u) ** 0.35;
-      bottom.push(M.pushVert(g, x, -0.5, 0));
-      top.push(M.pushVert(g, x, -0.5 + edge * (0.92 + lump), 0));
+      bottom.push(M.pushVert(g, x, SKIRT, 0));
+      foot.push(M.pushVert(g, x, -1, 0));
+      top.push(M.pushVert(g, x, -1 + h * edge * (0.92 + lump), 0));
     }
-    for (let i = 0; i < N; i++) M.face(g, [bottom[i], bottom[i + 1], top[i + 1], top[i]], FOG_RGB, { emissive: 1 });
+    for (let i = 0; i < N; i++) M.face(g, [bottom[i], bottom[i + 1], foot[i + 1], foot[i]], FOG_RGB, { emissive: 1 }), M.face(g, [foot[i], foot[i + 1], top[i + 1], top[i]], FOG_RGB, { emissive: 1 });
     g.twoSided = true; g.castShadow = false; g.fogPierce = 1;
     return g;
   });
@@ -246,7 +285,7 @@
     let glow = null;
     if (lite) {
       for (const [z, w, h] of SHAPES) {
-        const n = S.createNode({ geometry: shapeGeometry(), position: { x: BX, y: h / 2 - 1, z }, scale: { x: w, y: h, z: 1 }, sightHidden: true });
+        const n = S.createNode({ geometry: shapeGeometry(h), position: { x: BX, y: 0, z }, scale: { x: w, y: 1, z: 1 }, sightHidden: true });
         n.glow = 1; n.smokeOpacity = 1; S.addChild(root, n); shapes.push(n);
       }
       for (const k of [1, 0.66, 0.4]) {
@@ -299,7 +338,7 @@
         for (let i = 0; i < shapes.length; i++) {
           const n = shapes[i], p = SHAPES[i], z = p[0], w = p[1], h = p[2], x = BX + 1.6 * Math.sin(clock * 6.2832 / (90 + 17 * i) + i * 1.7);
           n.position.x = x;
-          n.smokeOpacity = Math.max(strength, back) * p[3] * smooth(toRect(eye, x, h / 2 - 1, z, 0, w, h), NEAR.from, NEAR.to);
+          n.smokeOpacity = Math.max(strength, back) * p[3] * smooth(toRect(eye, x, SKIRT + (h + DROP) / 2, z, 0, w, h + DROP), NEAR.from, NEAR.to);
           n.visible = n.smokeOpacity > 0.002;
         }
       } else {
@@ -307,7 +346,7 @@
         for (let i = 0; i < count; i++) {
           const p = SHEETS[i], x = p[0], z = p[1], yaw = p[2], w = p[3], h = p[4], period = p[6], phase = p[7];
           const swing = p[5] * Math.sin(clock * 6.2832 / period + phase);
-          const sx = x + swing * Math.cos(yaw), sz = z - swing * Math.sin(yaw), y = h / 2 - 1 + 0.3 * Math.sin(clock * 6.2832 / (period * 1.3) + phase * 2);
+          const sx = x + swing * Math.cos(yaw), sz = z - swing * Math.sin(yaw), y = SKIRT + h / 2 + 0.3 * Math.sin(clock * 6.2832 / (period * 1.3) + phase * 2);
           // Seen edge on, a sheet would show as a streak: it fades as the eye comes round past its nearest edge.
           const near = smooth(toRect(eye, sx, y, sz, yaw, w, h), NEAR.from, NEAR.to);
           const opacity = (yaw === 0 && z >= F - BACK ? Math.max(strength, back) : strength) * smooth(RECT.facing, 0.08, 0.4) * near;
@@ -339,5 +378,5 @@
     };
     return { root, update, dispose };
   };
-  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, COUNTS, bank });
+  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank });
 })();
