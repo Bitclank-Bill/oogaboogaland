@@ -68,6 +68,7 @@
     soundButton.dataset.muted = String(sound.muted);
   };
   BL.destinationMap = BL.destinationMap.create({ current: () => active, ready: () => !!active && !transition });
+  const minimap = BL.minimap.create({ current: () => active, ready: () => !!active && !transition });
   let helpHeld = false;
   // Both panels pause the scene. A pad keeps working inside them: its Menus context reaches no scene while they show.
   const controlsHelp = BL.controlsHelp.create({ current: () => active, ready: () => !!active && !transition,
@@ -704,6 +705,7 @@
   const step = (dt, now) => {
     gamepad.poll();
     BL.destinationMap.update(now);
+    minimap.update(now);
     elapsed += dt;
     if (transition) stepTransition(dt);
     // Hold the fully black frame while resumable pure builders run; the old visit keeps its graph and controls.
@@ -907,6 +909,8 @@
     if (key === "b" && !DEBUG) return;
     const used = active.onKey(e);
     if (key === "h" && plain && !used && window.BL.reactions.toggleHand()) e.preventDefault();
+    // I turns the minimap on and off where the scene had no use for it.
+    if (key === "i" && plain && !e.shiftKey && !used && !e.repeat) { e.preventDefault(); minimap.toggle(); }
   };
   const onVisibility = () => {
     // A hidden tab holds no sockets; the chain's REST polls already skip themselves while hidden.
@@ -1286,11 +1290,13 @@
     for (const key of ["slots", "drops", "core", "shell", "delivery", "spillEffect", "cavemen", "lab", "headquarters", "hud", "demoTip", "setPileLevel", "refreshStates", "trimPool", "shown", "island", "mouths", "labels", "camera", "cameraCave", "crew", "fx", "controls", "props", "altar", "path", "scenery", "jetpack", "magazine", "mirrorCave", "matrixCave", "matrixGate", "pilot", "renderOpts", "lamps", "lighting", "fireSeats", "critters", "storm", "daylight", "setHour", "track", "racers", "items", "race", "audio", "weather", "drop", "diver", "plane", "course", "jumbotron", "repoIsland", "physics", "fireworks", "fireworksPending", "orbit", "flight", "site", "agent", "poolIsland", "mine", "block", "dsb", "clankers", "clankerPlay", "factory", "hangar", "cleanroom", "bifrost", "arcade", "carnival", "npcSync", "footsteps", "timechain", "studio", "raid", "secretPortal", "halloween" /* HALLOWEEN */]) {
       Object.defineProperty(ooga, key, { get: () => active && active.debug && active.debug[key], enumerable: true });
     }
+    ooga.minimap = minimap;
     window.__ooga = ooga;
   }
   const destroy = () => {
     cabinetView.dispose();
     BL.destinationMap.dispose();
+    minimap.dispose();
     controlsHelp.dispose();
     destroyed = true;
     bootBuildController.abort();

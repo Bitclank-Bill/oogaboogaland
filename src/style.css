@@ -16973,3 +16973,145 @@ dialog.poker-chips > p:empty { display:none; }
 .poker-tab-tools-body input[type="checkbox"] { accent-color: #4fd08f; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
 /* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
+
+/* The minimap (minimap.js): a round radar in a brass rim, bottom left (the side panels open on the right); on a touch
+   screen top right under the banner, clear of the sticks. A visitor's choice, off until turned on with I or Controls. */
+.minimap {
+  position: fixed;
+  left: calc(16px + var(--safe-left, 0px));
+  bottom: calc(16px + var(--safe-bottom, 0px));
+  z-index: 40;
+  width: 200px;
+  pointer-events: none;
+}
+
+.minimap[hidden] {
+  display: none;
+}
+
+.minimap-canvas {
+  display: block;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 22px rgba(120, 230, 226, 0.18);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.minimap-zoom {
+  position: absolute;
+  top: 4px;
+  right: -2px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.minimap-zoom button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font: 700 15px/1 sans-serif;
+  cursor: pointer;
+}
+
+.minimap-zoom button:hover {
+  background: var(--stone-lt);
+}
+
+.minimap-zoom button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.minimap-zoom button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.minimap-caption {
+  margin: 6px 0 0;
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 0 6px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+
+.minimap-caption span + span::before {
+  content: " · ";
+}
+
+@media (pointer: coarse) {
+  .minimap-caption #minimap-title {
+    display: none;
+  }
+
+  .minimap-caption span + span::before {
+    content: none;
+  }
+
+  .minimap {
+    top: calc(120px + var(--safe-top, 0px));
+    bottom: auto;
+    left: auto;
+    right: calc(16px + var(--safe-right, 0px));
+    width: 132px;
+  }
+
+  .minimap-canvas {
+    width: 132px;
+    height: 132px;
+  }
+
+  .minimap-zoom {
+    right: -6px;
+  }
+
+  .minimap-zoom button {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+.controls-help-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 4px;
+}
+
+.controls-help-buttons .controls-help-pad {
+  margin: 0;
+}
+
+.controls-help-minimap {
+  min-width: 120px;
+  padding: 6px 12px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.controls-help-minimap[aria-pressed="true"] {
+  background: linear-gradient(#e2a04a, var(--accent));
+  color: #1b1006;
+}
+
+.controls-help-minimap:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}

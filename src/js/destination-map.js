@@ -228,6 +228,13 @@
     window.addEventListener("keydown", onDown, true); window.addEventListener("keyup", onUp, true); window.addEventListener("blur", onBlur);
     return {
       open, close,
+      // For the minimap (minimap.js): where the driven Ooga or gorilla stands, and the place Guide me leads to.
+      position: () => provider?.position?.() || null,
+      guiding(out) {
+        if (!waypointName || current() !== waypointOwner) return "";
+        out.x = waypointPoint.x; out.y = waypointPoint.y; out.z = waypointPoint.z;
+        return provider ? provider.label(waypointName) : "";
+      },
       connect(next) { close(); hideReceipt(); stopGuidance(); provider = next; },
       disconnect(previous) { if (provider === previous) { close(); hideReceipt(); stopGuidance(); returnButton.hidden = true; provider = null; } },
       update() {
