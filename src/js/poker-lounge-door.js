@@ -1,4 +1,4 @@
-// The cathedral end of the bookcase passage. All cuts follow the same two-centred arch.
+// The chapel's front door, opening onto the island's forecourt. All cuts follow the same two-centred arch.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;

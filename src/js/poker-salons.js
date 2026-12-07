@@ -454,11 +454,18 @@
       if(n.geometry)set.add(n.geometry);
       for(const child of n.children)gather(child,set);
     };
+    // The chapel is built a slice a frame from 8 m short of the bridge head on, and whatever is left in one step at
+    // 0.65 of the way over, so it stands complete before the island.
     const approach=(position,id)=>{
-      if(lounge.ready || id!==-1 || BL.offlineLoungePack)return;
-      const door=DOORS[0],dx=position.x-door[2],dz=position.z-door[3];
-      if(dx*dx+dz*dz<64 && Math.abs(position.y)<6)lounge.step(4);
+      if(lounge.ready || id!==-1 || BL.offlineLoungePack || Math.abs(position.y)>=6)return;
+      const C=BL.pokerCrossing,out=C.zoneAt(position.x,position.z)!==C.ZONE.HALL;
+      if(out && C.progress(position.z)>=.65)lounge.step(Infinity);
+      else if(out || Math.hypot(position.x-C.X,position.z-C.HEAD_Z)<8)lounge.step(4);
     };
+    // The chapel built at once, for a spawn inside it or out on the crossing.
+    const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};
+    // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
+    const nave=on=>{rooms[0].visible=on;};
     // Whether the eye stands inside the nave. The window light and the heirlooms' view follow it in the chapel.
     const insideChapel=(eye,id)=>{
       const r=ROOMS[0],x=Math.abs(eye.x-r.x),y=eye.y-r.y;
@@ -469,7 +476,7 @@
     };
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, dispose, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, dispose, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, insideChapel, bookcase: bookcase.solid, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
@@ -483,29 +490,26 @@
     }
     return true;
   };
-  // Clip the swept step to hall, narrow passage and lounge. A diagonal cannot cut either jamb.
-  const loungeWalk=(salons,ax,az,bx,bz,y,h,actor)=>{
-    const radius=actor.bodyRadius,r=ROOMS[0],hall=-35.5+radius,front=r.z+r.d/2-radius-.14;
-    if(BL.pokerModels.crosses(ax,az,bx,bz,radius,salons.bookcase)) return false;
-    if(Math.min(az,bz)>=hall) return BL.pokerModels.walkable(ax,az,bx,bz,y,h,actor);
-    if(Math.max(az,bz)>=hall) return false;
+  // The chapel's own walk, for a step inside it or through its door (the island and the bridge outside are the
+  // crossing's, poker-crossing.js): between the inner leaves while they stand part shut, through the door's slot in the
+  // front wall, then clear of the nave's furniture. A diagonal cannot cut either jamb.
+  const loungeWalk=(salons,ax,az,bx,bz,radius)=>{
+    const r=ROOMS[0],sill=r.z+r.d/2,front=sill-radius-.14,half=BL.pokerLoungeDoor.half,plane=sill+.085;
+    // A step wholly clear of the nave and of the doorway's mouth is the crossing's alone.
+    const near=(x,z)=>Math.abs(x-r.x)<r.w/2 && z<=sill && z>=sill-r.d || Math.abs(x-r.x)<half+radius && z>sill && z<=plane+radius+.14;
+    if(!near(ax,az) && !near(bx,bz))return true;
     const slope=az===bz?0:(bx-ax)/(bz-az);
-    const low=Math.max(front,Math.min(az,bz)),high=Math.min(hall,Math.max(az,bz));
-    if(low<=high){
-      const fits=x=>Math.abs(x-r.x)<=BL.pokerLoungeDoor.half-radius;
-      if(!fits(ax+slope*(low-az)) || !fits(ax+slope*(high-az)) || az===bz && !fits(bx))return false;
-      const plane=r.z+r.d/2+.085,near=Math.max(low,plane-radius-.14),far=Math.min(high,plane+radius+.14);
-      if(near<=far){
-        const limit=salons.entry.gap-radius;
-        if(Math.abs(ax+slope*(near-az)-r.x)>limit || Math.abs(ax+slope*(far-az)-r.x)>limit ||
-          az===bz && Math.abs(bx-r.x)>limit)return false;
-      }
+    // Whether `ok` holds where the step meets z0 and z1 (both ends of a step along x).
+    const span=(z0,z1,ok)=>az===bz?ok(ax)&&ok(bx):ok(ax+slope*(z0-az))&&ok(ax+slope*(z1-az));
+    const lo=Math.max(Math.min(az,bz),plane-radius-.14),hi=Math.min(Math.max(az,bz),plane+radius+.14);
+    if(lo<=hi){
+      const limit=(salons.entry?salons.entry.gap:0)-radius;
+      if(!span(lo,hi,x=>Math.abs(x-r.x)>=half || Math.abs(x-r.x)<=limit))return false;
     }
-    if(Math.max(az,bz)>hall){
-      const x=ax+slope*(hall-az);
-      if(!BL.pokerModels.walkable(az>hall?ax:x,Math.max(az,hall),bz>hall?bx:x,Math.max(bz,hall),y,h,actor)) return false;
-    }
-    return Math.min(az,bz)>=front || clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
+    const low=Math.max(front,Math.min(az,bz)),high=Math.min(sill,Math.max(az,bz));
+    if(low<=high && !span(low,high,x=>Math.abs(x-r.x)<=half-radius))return false;
+    if(Math.min(az,bz)>=front)return true;
+    return clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
       bz>front?ax+slope*(front-az):bx,Math.min(front,bz),radius);
   };
   BL.pokerSalons = Object.freeze({ ROOMS, DOORS, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge, onStair, stairX, stairHalf });

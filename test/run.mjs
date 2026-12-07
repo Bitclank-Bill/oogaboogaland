@@ -40412,33 +40412,33 @@ const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a tabl
 } };
 scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
-scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
+scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bridge approach", why: "regression: closed chapel doors occlude the nave and the chapel has a bounded texture draw cost from the bridge and its open door", run: async b => {
   const result=await b.evaluate(`(()=>{
-    const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,door=P.salons.targets[0].position;
-    D.pilot.navigate({position:{x:door.x,y:0,z:door.z+1.1},yaw:0,pitch:.17,dist:3});
-    B.advance(1/60,1/60);
-    const closed=B.renderer.stats.info.calls;
+    const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,C=BL.pokerCrossing;
     const ctx=document.getElementById("scene").getContext("2d"),draw=ctx.drawImage;
     let images=0,peak=0;
     ctx.drawImage=function(...args){images++;return draw.apply(this,args);};
     try{
-      D.pilot.action();B.advance(1/60,1/60);
-      const first=B.renderer.stats.info.calls,shut=P.salons.entry.gap===0;
-      const chair=P.salons.chairs[0];
-      const chairDrawn=()=>{let drawn=false;BL.scene.traverseVisible(P.salons.root,n=>{if(n===chair)drawn=true;});return drawn;};
-      const occluded=!chairDrawn();
-      peak=images;
-      for(let i=0;i<24 && !P.salons.shelf.ready;i++){
-        images=0;B.advance(.1,.1);peak=Math.max(peak,images);
-      }
-      return {kind:B.renderer.kind,closed,first,shut,occluded,open:P.salons.shelf.ready && chairDrawn(),peak};
+      const chair=()=>P.salons.chairs[0];
+      const chairDrawn=()=>{const c=chair();let drawn=false;if(c)BL.scene.traverseVisible(P.salons.root,n=>{if(n===c)drawn=true;});return drawn;};
+      // The first frame on the bridge's approach, the chapel out at the island with its doors shut.
+      D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:C.HEAD_Z-2},yaw:0,pitch:.17,dist:3});
+      images=0;B.advance(1/60,1/60);
+      const first=images,calls=B.renderer.stats.info.calls;
+      for(let i=0;i<4000 && !P.salons.heirlooms;i++)B.advance(1/60,1/60);
+      for(let i=0;i<600;i++)B.advance(1/60,1/60);
+      const shut=P.salons.entry.gap===0,occluded=!chairDrawn();
+      // On the forecourt before the open door the nave shows through it.
+      D.pilot.navigate({position:{x:C.X,y:0,z:C.FRONT_Z+1.6},yaw:0,pitch:.17,dist:3});
+      for(let i=0;i<12;i++){images=0;B.advance(.1,.1);peak=Math.max(peak,images);}
+      return {kind:B.renderer.kind,first,calls,shut,occluded,open:P.salons.entry.gap>0 && chairDrawn(),peak};
     }finally{delete ctx.drawImage;}
   })()`);
-  record("poker Canvas: the first opening frame draws the passage while the chapel doors still touch",
-    result.kind==="canvas2d" && result.shut && result.occluded && result.closed>0 && result.first<3*result.closed,JSON.stringify(result));
+  record("poker Canvas: the first frame on the bridge approach stays within its texture draw budget while the chapel doors stay shut",
+    result.kind==="canvas2d" && result.shut && result.occluded && result.calls>0 && result.first<50000,JSON.stringify(result));
   // Count texture draws to the scene canvas, independent of CPU speed. The old
   // fallback made millions in a single doorway frame at this fixed window size.
-  record("poker Canvas: the fully revealed chapel stays within its texture draw budget",
+  record("poker Canvas: the chapel seen through its open door stays within its texture draw budget",
     result.open && result.peak>0 && result.peak<50000,JSON.stringify(result));
 } }] });
 // Cold Storage's frozen coin, shared by the salons' exit check and the phone's: the room unlocked and entered by its
@@ -40523,25 +40523,44 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
     again.pay && !again.lock && arrived.scene === "factory" && arrived.ooga === at.ooga && !!at.ooga && arrived.conduit && arrived.fromConduit < 0.5
       && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
 } };
-scene("poker", { label: "lounge ready", query: "character=portlandhodl", steps: [{ name: "Bookcase opens on a readied lounge", why: "regression: the first frame after the bookcase opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
+scene("poker", { label: "lounge ready", query: "character=portlandhodl", steps: [{ name: "Bridge reaches a readied lounge", why: "regression: the first frame after the way into the chapel opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
   const result = await b.evaluate(`(() => {
-    const D = BL.scenes.poker.debug, P = D.poker, at = P.salons.targets[0].position, gl = document.getElementById("scene").getContext("webgl2");
-    D.pilot.navigate({ position: { x: at.x, y: 0, z: at.z + 1.45 }, yaw: 0, pitch: 0.17, dist: 3 });
+    const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, gl = document.getElementById("scene").getContext("webgl2"), feet = D.pilot.player.root.position;
+    D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - 2 }, yaw: 0, pitch: 0.17, dist: 3 });
     for (let i = 0; i < 4000 && !P.salons.heirlooms; i++) __ooga.advance(1 / 60, 1 / 60);
     for (let i = 0; i < 900; i++) __ooga.advance(1 / 60, 1 / 60);
-    const ready = !!P.salons.heirlooms, upload = gl.bufferData;
+    const ready = !!P.salons.heirlooms;
+    D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - .6 * C.LENGTH }, yaw: 0, pitch: 0.17, dist: 3 });
+    __ooga.advance(1 / 60, 1 / 60);
+    const upload = gl.bufferData;
     let bytes = 0;
     gl.bufferData = function (target, data, usage) { if (usage === gl.STATIC_DRAW) bytes += data.byteLength ?? data; return upload.apply(gl, arguments); };
-    D.pilot.action();
-    __ooga.advance(1 / 60, 1 / 60);
-    for (let i = 0; i < 120 && !P.salons.shelf.ready; i++) __ooga.advance(1 / 60, 1 / 60);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
+    for (let i = 0; i < 120 && P.crossing.t < .7; i++) __ooga.advance(1 / 60, 1 / 60);
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
+    for (let i = 0; i < 30; i++) __ooga.advance(1 / 60, 1 / 60);
     delete gl.bufferData;
-    return { ready, open: P.salons.shelf.opened, bytes };
+    return { ready, t: P.crossing.t, bytes };
   })()`);
-  record("poker lounge: opening the bookcase uploads no more than a mesh or two, the rest readied on approach",
-    result.ready && result.open && result.bytes < 2e6, JSON.stringify(result));
+  record("poker lounge: walking past 0.65 of the bridge uploads no more than a mesh or two, the rest readied on approach",
+    result.ready && result.t >= .65 && result.bytes < 2e6, JSON.stringify(result));
 } }] });
-scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
+// A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
+// Ember Den: on the chapel's island, on its apron beside the nave.
+const POKER_ISLAND_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
+  Object.defineProperty(window.BL, "visitSpot", { configurable: true, get: () => spot, set: v => { let held = true;
+    spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
+      const C = window.BL.pokerCrossing; return { scene, place: "", x: C.X + C.CHAPEL.w / 2 + 2, y: 0, z: C.CHAPEL_Z, yaw: 0, view: null }; } }; } }); })()`;
+scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: POKER_ISLAND_SPOT }, steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
+  const restored = await b.evaluate(`(() => { __ooga.advance(.1, 1 / 30); const P = BL.scenes.poker.debug.poker; return { restoredZone: P.crossing?.zone, restoredSalon: P.salon }; })()`);
+  // The lowest tier draws ten lights: out on the island those are the chapel's hearth and windows, once the windows'
+  // glass has installed (it does so between frames, so real time passes here).
+  const lowTierFirstLights = await b.evaluate(`(async () => {
+    const RO = BL.scenes.poker.renderOpts, quality = __ooga.renderer.quality; __ooga.renderer.setQuality("low");
+    const read = () => Array.from({ length: 10 }, (_, i) => ({ radius: RO.lights[i * 8 + 3] }));
+    for (let i = 0; i < 100 && !read().every(l => l.radius > 0); i++) { await new Promise(r => setTimeout(r, 100)); __ooga.advance(1 / 30, 1 / 30); }
+    const lights = read(); __ooga.renderer.setQuality(quality); __ooga.advance(.1, 1 / 30); return lights;
+  })()`);
   // The Whitepaper bookcase is furniture: no control by it, an Ooga walking at it stops at its face, and the bar end's
   // glass runs unbroken behind it, both tiers of panes across where its arch was.
   const furniture = await b.evaluate(`(() => {
@@ -40578,29 +40597,45 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
       route.push(P.salon);
     };
     use(1);
-    // Start in the side aisle alongside the last poker table, before the former seven-seat party.
-    const book={x:-BL.pokerGlazing.BOOK_X,z:BL.pokerGlazing.BOOK_Z}, feet=D.pilot.player.root.position;
-    D.pilot.navigate({position:{x:book.x,y:0,z:-23},yaw:0,pitch:.17,dist:3});
-    window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW"}));
-    for(let i=0;i<240 && feet.z>book.z+1.10;i++) __ooga.advance(1/30,1/30);
-    window.dispatchEvent(new KeyboardEvent("keyup",{key:"w",code:"KeyW"}));__ooga.advance(.1,1/30);
-    D.pilot.action();route.push(P.salon);
+    const C=BL.pokerCrossing, RO=BL.scenes.poker.renderOpts, feet=D.pilot.player.root.position, walker=D.pilot.player;
     const exterior=[P.room.glazing.walkway,P.terrace.root];
     const exteriorVisible=on=>exterior.every(group=>group.children.length>0 && group.visible===on);
     let railsOutside=exteriorVisible(true);
-    const entry=book;
+    const hallLightCount=RO.lightCount, hallFog=RO.fog?[...RO.fog]:[null];
+    // A key held down until its goal is met (or the time runs out), read every frame by \`watch\`.
+    const hold=(key,done,seconds,watch=null)=>{
+      const code="Key"+key.toUpperCase();
+      window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
+      for(let i=0;i<seconds*30 && !done();i++){__ooga.advance(1/30,1/30);if(watch)watch();}
+      window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
+      const reached=done();__ooga.advance(.1,1/30);return reached;
+    };
     const walk=(key,code,seconds)=>{
       window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
       __ooga.advance(seconds,1/30);
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       __ooga.advance(.1,1/30);
     };
-    walk("w","KeyW",2.2);route.push(P.salon);
-    const reached=D.pilot.player.root.position.z<entry.z-3.43;
-    const r=BL.pokerSalons.ROOMS[0],c=P.salons.chairs[0], walker=D.pilot.player;
-    // The lounge is built only once an Ooga nears the chapel; until then its chairs and heirlooms are not there to use.
+    // From the deck's first slab back onto the walkway's gap, then out along the bridge to the chapel's forecourt.
+    D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:C.HEAD_Z-1},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
+    hold("s",()=>feet.z>C.HEAD_Z+1.5,4);
+    const zoneAtHead=P.crossing.zone;route.push(P.salon);
+    hold("w",()=>P.crossing.t>=.5,30);
+    const zoneMid=P.crossing.zone,tMid=P.crossing.t;
+    hold("w",()=>P.crossing.zone===2 && feet.z<C.LAND_Z-2.5,30);
+    const zoneLanded=P.crossing.zone,salonOnForecourt=P.salon;
+    // A lap of the island, round the chapel on its apron, back to where it began on the forecourt.
+    const start={x:feet.x,z:feet.z},W=C.CHAPEL.w/2+2;let lapMinY=Infinity;
+    const low=()=>{lapMinY=Math.min(lapMinY,feet.y-walker.baseY);};
+    const lap=[hold("d",()=>feet.x>=C.X+W,20,low),hold("w",()=>feet.z<=C.BACK_Z-2,30,low),hold("a",()=>feet.x<=C.X-W,30,low),
+      hold("s",()=>feet.z>=start.z,30,low),hold("d",()=>feet.x>=start.x,20,low)];
+    const lapClosed=lap.every(Boolean) && Math.hypot(feet.x-start.x,feet.z-start.z)<.5 && P.crossing.zone===2;
+    // In through the chapel's door.
+    hold("w",()=>P.salon===0 && feet.z<C.FRONT_Z-3,10);
+    const salonInside=P.salon,denRecorded=__ooga.game.state.emberDen.lounge===true;route.push(P.salon);
+    const reached=feet.z<C.FRONT_Z-3;
+    const r=BL.pokerSalons.ROOMS[0],c=P.salons.chairs[0];
     let sitting=false,seatedPick=false,pickInfo=null,leftChaise=false,stood=false,rightChaise=false,leftByWalking=false;
-    if(c){
     D.pilot.navigate({position:{x:r.x+c.position.x,y:0,z:r.z+c.position.z+1.40},yaw:0,pitch:.17,dist:2});
     D.pilot.action();__ooga.advance(.2,1/30);
     sitting=Math.abs(walker.root.position.x-r.x-c.position.x)<.01 && Math.abs(walker.root.position.y-BL.pokerModels.sitY(walker.traits.height))<.02;
@@ -40626,18 +40661,23 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     rightChaise=lying();
     walk("s","KeyS",.1);
     leftByWalking=!walker.camp.seat && !walker.root.quaternion && Math.hypot(feet.x-foot.x,feet.z-foot.z)<1;
-    }
     const visiblePass=P.salons.targets[6].visible;
     use(6);
     const collected=visiblePass && !P.salons.targets[6].visible;
     __ooga.advance(1.1,1/30);
-    const railsHidden=exteriorVisible(false);
-    walk("s","KeyS",4);route.push(P.salon);
+    const railsDrawn=exteriorVisible(true);
+    // Back out of the door, round the sectional by the side aisle, over the bridge and onto the walkway.
+    hold("d",()=>feet.x>=C.X+6,10);hold("s",()=>feet.z>=C.FRONT_Z-1.5,20);hold("a",()=>feet.x<=C.X+.2,10);
+    hold("s",()=>feet.z>C.HEAD_Z+1.5,40);route.push(P.salon);
     __ooga.advance(1.2,1/30);
     railsOutside &&= exteriorVisible(true);
+    const salonBack=P.salon,lightCountBack=RO.lightCount,fogBack=RO.fog?[...RO.fog]:[null];
     // Back in the hall, the fixed lamps from slot 13 on are the hall's again, not the lounge's shrine lights.
     const M=BL.pokerModels,fixed=[...M.CLUB_LIGHTS,...M.COLONNADE,...M.LOUNGE_LIGHTS,...M.GAME_LIGHTS],L=BL.scenes.poker.renderOpts.lights;
     const hallLamps=P.salon===-1 && fixed.every((v,i)=>Math.abs(L[M.HALL_SLOTS*8+i]-v)<1e-4);
+    // Off the walkway by the terrace, the way in from the waterfront, before the next door.
+    const deckScope=BL.pokerTerrace.station;
+    D.pilot.navigate({position:{x:deckScope.x-1.4,y:0,z:deckScope.z},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
     use(1);
     const glyph = P.salons.glyph, before = glyph.rotation.y, core = BL.bifrostModels.coreGlyph().verts;
     const same = glyph.geometry.verts.length === core.length && core.every((v,i) => Math.abs(v * 2.48 / 1.9 - glyph.geometry.verts[i]) < 1e-6);
@@ -40676,11 +40716,18 @@ scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ nam
     __ooga.advance(.15,1/30);
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
-    return { route, rides, railsHidden, railsOutside, hallLamps, sky, reached, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
+    return { route, rides, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, zoneLanded, salonOnForecourt, salonInside, denRecorded,
+      lapClosed, lapMinY, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   record("poker lounge: recline from the left seat or the right chaise foot, stand by action or movement",route.leftChaise && route.rightChaise && route.stood && route.leftByWalking);
   record("poker lounge: the fireside sectional lets the seated player select the turntable",route.seatedPick,JSON.stringify(route.pickInfo));
-  record("poker bookcase: the waterfront walkway and terrace railings stay outside the chapel and return on exit",route.railsHidden && route.railsOutside,JSON.stringify(route));
+  record("a walk from the promenade crosses the bridge to the forecourt", route.zoneAtHead === 0 && route.zoneMid === 1 && route.tMid > .45 && route.tMid < .55 && route.zoneLanded === 2, JSON.stringify(route));
+  record("the chapel door is where the lounge begins", route.salonOnForecourt === -1 && route.salonInside === 0 && route.denRecorded, JSON.stringify(route));
+  record("a lap of the island returns to the forecourt without touching water", route.lapClosed && route.lapMinY >= 0, JSON.stringify(route));
+  record("walking back restores the hall", route.salonBack === -1 && route.lightCountBack === route.hallLightCount && route.fogBack[0] === route.hallFog[0], JSON.stringify(route));
+  record("a reload on the island stands on the island", restored.restoredZone === 2 && restored.restoredSalon === -1, JSON.stringify(restored));
+  record("low tier keeps the hearth and windows lit", lowTierFirstLights.every(i => i.radius > 0), JSON.stringify(lowTierFirstLights));
+  record("poker bridge: the waterfront walkway and terrace railings stay drawn from the chapel and on the way back",route.railsDrawn && route.railsOutside,JSON.stringify(route));
   record("poker lounge: walking back to the hall puts the bar, cage, fountain and colonnade lamps back", route.hallLamps);
   record("the Whitepaper bookcase is furniture", furniture.noControl && furniture.reachedFace && !furniture.walkedThrough && furniture.intact, JSON.stringify(furniture));
   record("poker sky: the 83.2 m shadow and 1:100 donor advance on the scene clock and center in the eyepiece", route.sky);
@@ -40808,6 +40855,10 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const atVault=step("a","x",0) && grounded() && D.poker.salon===-1 && D.poker.room.hall.aquarium.root.visible;
     __ooga.advance(.4,.04);
     const viewAtVault=D.camera.target.z < -36;
+    // The walkway's gap at the bridge head opens onto the deck: out a few metres and back to the lap's line.
+    const C=BL.pokerCrossing,toHead=step("a","x",C.X),onDeck=step("w","z",C.HEAD_Z-1.5) && D.poker.crossing.zone===1 && grounded(),
+      offDeck=step("s","z",-38.85) && D.poker.crossing.zone===0 && grounded();
+    const deck=toHead && onDeck && offDeck;
     const west=step("a","x",-26.45-BL.pokerFloor.WEST_EXTENSION),alongWater=step("s","z",0) && grounded();
     __ooga.advance(.4,.04);
     const viewAtWater=D.camera.target.x < -24-BL.pokerFloor.WEST_EXTENSION;
@@ -40825,7 +40876,7 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const fame=wall.z===-booth.z && Math.abs(wall.x-booth.x)<=1 && Math.cos(wall.yaw)<-.99 &&
       T.clear(wall.x,wall.z-2,wall.x,wall.z-1,r) && !T.clear(wall.x,wall.z-1,wall.x,wall.z,r);
     return {fame,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
-      rail:!T.promenadeClear(-26-BL.pokerFloor.WEST_EXTENSION,0,-29-BL.pokerFloor.WEST_EXTENSION,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),
+      rail:!T.promenadeClear(-26-BL.pokerFloor.WEST_EXTENSION,0,-29-BL.pokerFloor.WEST_EXTENSION,0,r),deck,
       widths:Math.abs(G.TERRACE.out-G.SILL.outer-3.5)<1e-6 && Math.abs(G.TERRACE.endOut-G.SILL.endOuter-3.4)<1e-6};
   })()`);
   record("poker waterfront: walk a full lap past the vault, bars and mirror, look out over the basin and return through the terrace, the camera steady across the seam onto the terrace",
