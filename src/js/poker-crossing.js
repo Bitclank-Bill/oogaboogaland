@@ -79,7 +79,7 @@
   // the hall's haze thickens to THICK by ENTER, where the hall drops from view; the chapel's set takes over unseen at
   // 0.5, under the thickest fog; from OPEN the bank thins to the chapel's own haze by the landing. `veil` is a pure
   // function of its arguments with no memory, so a walker turning round in the fog meets the fog they walked through.
-  const BANK = Object.freeze({ x0: X - 34, x1: X + 34, z0: ISLAND.z0 - 14, z1: HEAD_Z - 15, top: 34 });
+  const BANK = Object.freeze({ x0: X - 34, x1: X + 34, z0: ISLAND.z0 - 14, z1: HEAD_Z - 15, top: 40 });
   const THICK = Object.freeze({ near: 2, far: 15 }), ENTER = 0.3, OPEN = 0.65, ZOOM_MAX = 14, SWAP = 0.5;
   const OPEN_NEAR = 32, OPEN_FAR = 152, BEAMS_OPEN = 0.25;
   const inBank = (x, z) => x >= BANK.x0 && x <= BANK.x1 && z >= BANK.z0 && z <= BANK.z1;

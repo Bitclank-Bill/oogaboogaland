@@ -391,6 +391,13 @@
     const node=S.createNode({geometry:g,position,rotation,sightHidden:true});
     S.addChild(parent,node);return node;
   };
+  // A quad w by h in local xy with a face either way, for a picture of lit air: the shafts here, and the beams and
+  // fog sheets of the chapel's bank (poker-crossing-models.js).
+  const hazePanel=(w,h)=>{
+    const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff"});
+    M.face(g,g.faces[0].i.slice().reverse(),[255,255,255]);
+    return g;
+  };
   // A thin section of illuminated air through a real row of the glass. Local
   // horizontal runs along the wall. The tilt supplies the inward travel, and
   // shifting the coloured row along the sheet supplies the drift down the nave.
@@ -418,8 +425,7 @@
         c.globalAlpha=.19*(1-.66*t)*Math.min(1,(1-t)*12);
         c.drawImage(strip,(left-lo+drift*t)*pixels,row,width*pixels,1);
       }
-      const g=M.panel({w:span,h:reach,tilesX:1,tilesY:1,color:"#ffffff"});
-      M.face(g,g.faces[0].i.slice().reverse(),[255,255,255]);
+      const g=hazePanel(span,reach);
       receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
         {x:Math.atan(side*dx),y:-side*Math.PI/2,z:0},[-span/2,-reach/2,span,reach],haze);
     }
@@ -517,5 +523,5 @@
       }};
     });
   };
-  BL.pokerTimelineGlass={install,facade};
+  BL.pokerTimelineGlass={install,facade,hazePanel};
 })();
