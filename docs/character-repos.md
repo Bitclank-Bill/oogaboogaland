@@ -1,6 +1,26 @@
 # Characters from contributors' own repositories
 
-Status: proposal. Nothing here is built yet.
+Status: the baked format, its validator and the repository reader are built, and one character has moved: w-s-bitcoin's
+Ooga is read from [w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker reading
+repositories on sign-in, live swaps for nearby players and the studio's publish button are still to do.
+
+## What exists now
+
+- `src/js/character-baked.js`, shared unchanged by the page and the Worker: `validate` (the whole check),
+  `restore` (a baked file back into the template `models.templateFor` returns), `bake` and `entry`.
+- `npm run character:bake -- <handle> [out.json]`: builds a character from `src/characters/` in the suite's Chrome and
+  writes it baked, checked by the same validator.
+- `node scripts/character-repo.mjs <owner>/<repository>`: reads a repository at its head commit, checks the manifest,
+  each file and that every character belongs to the repository's owner, and writes `src/characters-baked/<handle>.json`
+  with its provenance in `src/characters-baked/sources.json` (repository and owner by numeric id, and the commit).
+- The build joins `src/characters-baked/` into the cast beside `src/characters/`, refusing a handle in both, and the
+  identity check counts baked owners.
+- All 70 characters of the cast bake, pass the validator and restore to the same nodes, meshes, heads and pixels as
+  their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
+  largest (Bitcoin-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
+- In this first version a baked character wears shared hats but not wardrobe body, colour or head pieces, which
+  rebuild an Ooga from its hooks.
+
 
 Today every character is a file in `src/characters/`, merged through the bundle
 PRs (`docs/character-bundles.md`). Plain data merges itself each night. Custom code,
@@ -113,12 +133,12 @@ One validator, shared unchanged by the Worker, the studio and a contributor's ow
 check, as `chat-policy.js` and `reaction-policy.js` are shared today. A contributor
 who passes it locally passes on the server. It checks:
 
-1. **Shape.** Exactly the listed fields and types; canonical JSON; total size at most
-   a fixed cap (256 KiB, say).
-2. **Geometry.** Per part: a vertex and face count cap, finite numbers, every vertex
-   inside the part's envelope for that body version, faces only indexing real
-   vertices, colours from the palette. Per character: a total triangle cap, so no
-   Ooga costs more to draw than the most detailed one today.
+1. **Shape.** Exactly the listed fields and types; total size at most 2 MiB (`LIMITS` in
+   `character-baked.js`).
+2. **Geometry.** Finite numbers, every vertex within 6 m of its part's origin (per-part
+   envelopes for each body version are still to come), faces only indexing real
+   vertices. Per character: at most 120,000 vertices and 80,000 faces, so no Ooga costs
+   much more to draw than the most detailed one today.
 3. **Behaviours.** Only listed switches, with their documented parameters in range.
 4. **Text.** `display` and voice lines pass the existing character text screen,
    lengths capped.
@@ -132,7 +152,22 @@ is handled after the fact, as chat is: a report button, and maintainer tools to 
 a revision, roll a character back, or ban an account's publishing. Rollback is cheap
 because every revision is kept by digest.
 
-## Versions
+## Budgets and tiers
+
+Every limit is a budget the validator checks, and budgets can differ by account: a free allowance, with paid
+subscriptions given more. What a budget should measure is what a character costs everyone else, since every player near
+it downloads it and every page draws it:
+
+- **Detail** (vertices and faces), which is the cost on every viewer's GPU. This is the budget worth tiering. Today's
+  median Ooga is a sensible free amount; the cap above, about Bitcoin-Bill, is the most any tier should reach.
+- **Bytes**, which follows detail closely and costs download and storage.
+- **Characters per account and versions per day**, which cost storage and review attention.
+
+Two things stay the same for every tier, so paying buys detail, not an advantage: the body's size and reach (its
+envelope), and the switches it may turn on. A crowded place can still draw distant or numerous Oogas at lower detail
+whatever their tier. The account's tier comes from the server, never from the file: the validator takes the budget as
+an argument.
+
 
 Bodies will change: more realistic proportions, more joints, new movement. A
 character is baked against one **body version**, and the island supports more than

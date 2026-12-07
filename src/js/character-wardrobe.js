@@ -20,6 +20,8 @@
   const supports = (cave, id, slim = cave?.template?.traits.slim) => {
     const slot = W.SLOT.get(id), dress = own(cave);
     if (!slot || id === "hat" || !cave?.template || !cave.parts?.head) return false;
+    // A baked character (character-baked.js) has no hooks to rebuild from, so it wears its own body as it was baked.
+    if (cave.template.baked) return false;
     if (id === "pet") return !!cave.parts.dog;
     if (id === "body" || id === "height") return !dress.model || REVIEWED_BODIES.has(cave.traits.name.toLowerCase());
     // An Ooga's own colours, where its file does not paint its body itself; eyes only where it draws none of its own.

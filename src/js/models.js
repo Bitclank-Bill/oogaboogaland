@@ -2327,6 +2327,14 @@
   const WARDROBE_TEMPLATES = 32, wardrobeRecent = new Set();
   const templateFor = (traits) => {
     const key = traits.name + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
+    // A baked character is restored, never built: its one template stands for every build of it, a worn wardrobe's
+    // and a bare head's included (character-wardrobe.js leaves it be, and its bare heads come with it).
+    if (traits.baked) {
+      const name = traits.name + "\0baked";
+      let baked = cavemen.get(name);
+      if (!baked) cavemen.set(name, baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined }));
+      return baked;
+    }
     let found = cavemen.get(key);
     if (!found) cavemen.set(key, found = buildCaveman(traits));
     if (traits.wardrobeKey) {
@@ -2360,6 +2368,7 @@
       // Only the same character's approved builder runs here; borrowed hats are archived geometry, never hooks.
       // The bare head of the build this clone shows, a worn wardrobe's (its height, its hair) included.
       bareHead() {
+        if (this.template.baked) return this.template.bare || { headOpen: this.template.headOpen, headClosed: this.template.headClosed, portraitHead: this.template.portraitHead };
         const worn = this.template.traits, key = traits.name + (worn.wardrobeKey ? "\0" + worn.wardrobeKey : "");
         let bare = bareHeads.get(key);
         if (!bare) {

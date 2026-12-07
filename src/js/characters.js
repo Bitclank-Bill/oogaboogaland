@@ -95,7 +95,9 @@
       height: 0.92 + rand() * 0.24,
       belly: (0.9 + rand() * 0.35) * (slim ? 0.8 : 1),
       rand: mulberry32(fnv1a(name + "/body")),
-      dress: character?.dress
+      dress: character?.dress,
+      // A baked character (character-baked.js) is shown from its data; its hooks are names only.
+      baked: character?.baked
     };
     // An explicit stature replaces the hashed one after every draw, so the
     // other hashed traits keep their sequence.
