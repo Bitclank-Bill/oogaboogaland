@@ -380,7 +380,7 @@
     }
     highLightCount = offset / 8;
   };
-  let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, basement = null, basementArea = "", updateWall = null, shownWins = null, nextMorningCheck = 0;
+  let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, basement = null, preparedBasement = null, basementArea = "", updateWall = null, shownWins = null, nextMorningCheck = 0;
   let tablePrompt, tableQuestion, tableSit, tableWatch, roomLeave = null, chipsBoard = null, den = null, roomFocus = null, roomCanvas = null;
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
   // The secret way's arrival in Cold Storage (`ctx.place === "cold-storage"`): `tubeRise` seconds left of the Ooga's rise
@@ -628,6 +628,10 @@
   const eastLimit = (p, inside) => Math.abs(p.z) < BL.pokerGlazing.OPEN || p.x > 25 && (Math.abs(p.z) <= BL.pokerTerrace.halfSpan || pilot?.player?.root.position.x > 25)
     ? BL.pokerTerrace.outer(p.z) - 0.2 : inside;
   const currentSalon = () => salon < 0 ? null : BL.pokerSalons.ROOMS[salon];
+  // Treads overlap vertically. During a hop, query under the walker using the support
+  // height from just before the crew step changes the hop and then the root position.
+  let supportBeforeStep=0, startedInAir=false;
+  const stairFeet=y=>avatar && (startedInAir || avatar.hop>0 || avatar.hopV>0) ? supportBeforeStep : y;
   const floorWalk = (ax,az,bx,bz,y,h,actor) => {
     if(actor===avatar){
       if(liftRide)return false;
@@ -645,14 +649,14 @@
         return !deck || y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false);
       }
       if(salon<0){
-        const stairs=BL.pokerVaultStairs,r=actor.bodyRadius;
+        const stairs=BL.pokerVaultStairs,r=actor.bodyRadius, treadFeet=stairFeet(y);
         if((BL.pokerBasement.floorAt(ax,az,y)!==-Infinity || BL.pokerBasement.floorAt(bx,bz,y)!==-Infinity)){
           if(BL.pokerBasement.clear(ax,az,bx,bz,y,r))return true;
           // The rear landing overlaps the doorway. It still supports lateral travel outside the wall.
           if(Math.max(az,bz)>-34-r)return false;
         }
-        if(stairs.heightAt(ax,az,y)!==-Infinity || stairs.heightAt(bx,bz,y)!==-Infinity){
-          if(stairs.clear(ax,az,bx,bz,y,r))return true;
+        if(stairs.heightAt(ax,az,treadFeet)!==-Infinity || stairs.heightAt(bx,bz,treadFeet)!==-Infinity){
+          if(stairs.clear(ax,az,bx,bz,treadFeet,r))return true;
           if(y<-.06 || stairs.cutout(bx,bz,r))return false;
           // A level top landing opens to the terrace on its hall and forward sides.
           if(stairs.inMouth(ax,az,r) && bz>=-27.5 && (stairs.inMouth(bx,bz,0) ||
@@ -901,7 +905,7 @@
       const feet=Number.isFinite(from)?from:avatar.root.position.y-avatar.baseY;
       const level=BL.pokerBasement.floorAt(x,z,feet);
       if(level!==-Infinity)return level;
-      const stair=BL.pokerVaultStairs.heightAt(x,z,feet);
+      const stair=BL.pokerVaultStairs.heightAt(x,z,stairFeet(feet));
       if(stair!==-Infinity)return stair;
     }
     if(promenade)return Math.max(BL.pokerGlazing.TERRACE.top,BL.pokerPromenade.heightAt(x,z));
@@ -1055,7 +1059,17 @@
       const atrium=feet<-13 && p.x>-16 && p.x<4 && p.z>-11 && p.z<11;
       p.y=clamp(p.y,feet+margin,(atrium?-1.8:feet+6)-margin);return;
     }
-    if(s.heightAt(p.x,p.z,feet)===-Infinity){p.x=a.x;p.z=a.z;}
+    const support=stairFeet(feet);
+    if(s.heightAt(p.x,p.z,support)===-Infinity){
+      const dx=p.x-a.x,dz=p.z-a.z;
+      let near=0,far=1;
+      for(let i=0;i<9;i++){
+        const mid=(near+far)/2;
+        if(s.heightAt(a.x+dx*mid,a.z+dz*mid,support)!==-Infinity)near=mid;
+        else far=mid;
+      }
+      p.x=a.x+dx*near;p.z=a.z+dz*near;
+    }
     p.y=clamp(p.y,feet+margin,feet+2.7-margin);
   };
   const clampTarget = p => { if(belowTerrace()){clampStairView(p,.40);return;} if(promenade){p.y=Math.max(.5,p.y);return;} if(upperView()){clampUpper(p);return;} if(outdoors()){p.y=Math.max(.5,p.y);return;} if (salon >= 0) { salonClamp(p, currentSalon(), 0.6); return; } p.x = clamp(p.x, -22 - BL.pokerFloor.WEST_EXTENSION, eastLimit(p, 22)); p.z = clamp(p.z, -34, 34); p.y = clamp(p.y, 0.5, onTerrace(p.x,p.z)?Infinity:7); };
@@ -2949,7 +2963,7 @@
     return Math.hypot(p.x - m.x, p.z - m.z) <= 2.2;
   };
   const buildSteps=function* (ctx){
-    basement=yield* BL.pokerBasement.buildSteps(ctx.renderer);
+    preparedBasement=yield* BL.pokerBasement.buildSteps(ctx.renderer);
   };
   const enter = ctx => {
     // The table views wait for the deferred models; nearly overhead, the dealer's side at the bottom, the eye below
@@ -3119,6 +3133,7 @@
     factoryReady = BL.doorReady.create({ code: "factory-scene", scope: "factory" });
     cosmos = Themes.hang({ canvas: ctx.renderer.kind === "canvas2d", sparse: ctx.renderer.kind === "canvas2d" || ctx.renderer.quality === "low" });
     const terrace = BL.pokerTerrace.build(ctx.renderer.kind === "canvas2d");
+    basement=preparedBasement; preparedBasement=null;
     terraceScope=terrace; basement.visible=false; S.addChild(terrace.root,basement); S.addChild(root, terrace.root, room.hall.aquarium.root);
     for(const {node,seat} of terrace.seatNodes){input.add(node,{kind:"booth",seat});targets.push(node);}
     weather=BL.pokerClub.weather(root,ctx.renderer.kind==="canvas2d");
@@ -3401,10 +3416,13 @@
     if(salon<0 && Math.abs(feet.y-avatar.baseY-bridgeFloor)<.06)promenade=true;
     const wasOnPromenade=promenade;
     const fromTerrace=onTerrace(avatar.root.position.x,avatar.root.position.z);
+    supportBeforeStep=feet.y-avatar.baseY-avatar.hop;
+    startedInAir=avatar.hop>0;
     people.update(dt, elapsed);
+    startedInAir=false;
     if(tubeRise>0)tubeHold(0);
     const pos=avatar.root.position;
-    const stair=salon<0 && BL.pokerVaultStairs.heightAt(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
+    const stair=salon<0 && BL.pokerVaultStairs.heightAt(pos.x,pos.z,stairFeet(pos.y-avatar.baseY))!==-Infinity;
     const privateFloor=salon<0 && BL.pokerBasement.floorAt(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
     promenade=privateFloor || stair || (promenade || fromTerrace) && salon<0 && !onTerrace(pos.x,pos.z) && (promenade || pos.y-avatar.baseY<.18) &&
       BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius);

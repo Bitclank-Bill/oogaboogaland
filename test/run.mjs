@@ -40876,6 +40876,18 @@ scene("poker", {label:"vault stair circuit",steps:[{name:"Walk the two vault sta
     }
     return views;
   })()`);
+  const stairHops=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
+    for(const [x,z,feet] of [[-6,-38.5,-3.2],[-39.6,-30,BL.pokerVaultStairs.heightAt(-39.6,-30,-1.4)]]){
+      d.pilot.navigate({position:{x,y:feet,z},yaw:0,pitch:.1,dist:2});
+      __ooga.advance(.2,.04);a.hopV=5;let peak=feet;
+      for(let i=0;i<50;i++){__ooga.advance(.025,.025);peak=Math.max(peak,a.root.position.y-a.baseY);}
+      rows.push({feet,peak,land:a.root.position.y-a.baseY});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: jumps in the dry gallery and on a stair tread return to the original support",
+    stairHops.every(v=>v.peak>v.feet+.42 && v.peak<v.feet+2 && Math.abs(v.land-v.feet)<.03),JSON.stringify(stairHops));
   const hops=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,d=scene.debug,a=d.pilot.player,rows=[];
     for(const floor of [-7.8,-14.4]){
