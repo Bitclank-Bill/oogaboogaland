@@ -786,7 +786,7 @@ test("rename migration preserves held custom submissions, revalidates provenance
 });
 
 // One owner's custom character queued from PR 6, and a newer version arriving in PR 7.
-const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual" } = {}) => {
+const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual", records = () => ({}), none = false } = {}) => {
   const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40), oldHead = "d".repeat(40);
   const path = "src/characters/cave-name.js", owner = { login: "owner", id: 42, type: "User" };
   const base = lane === "daily" ? safeCharacterSource({ handle: "cave-name", github: "owner", joined: 1, lastCommit: 2 }) : renameBase;
@@ -794,8 +794,9 @@ const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count
   const old = { pr: 6, head: oldHead, author, path, base: rock, hash: digest(v1), lane, queuedAt, versions, ...queued({ v2 }) };
   const files = new Map([[rock, new Map([[path, { source: base, sha: rock }]])], [sourceHead, new Map([[path, { source: v2, sha: sourceHead }]])]]);
   const prs = LANES.map((lane, i) => {
-    const head = String(i + 1).repeat(40), state = { version: 1, lane, openedOn: "2026-10-04", entries: lane === old.lane ? [old] : [] };
-    files.set(head, new Map([[manifestPath(lane), { source: JSON.stringify(state) }], ...(lane === old.lane ? [[path, { source: v1 }]] : [])]));
+    const record = records({ v1, v2, rock })[lane], head = String(i + 1).repeat(40);
+    const state = { version: 1, lane, openedOn: "2026-10-04", entries: lane === old.lane && !none ? [old] : [], ...(record ? { withdrawn: { [path]: { path, author: "owner", base: rock, lane, ...record } } } : {}) };
+    files.set(head, new Map([[manifestPath(lane), { source: JSON.stringify(state) }], ...(lane === old.lane && !none ? [[path, { source: v1 }]] : [])]));
     return { number: i + 1, state: "open", user: { login: bot }, head: { sha: head, ref: `automation/characters-${lane}-round`, repo: { full_name: repo } }, base: { ref: "rock", repo: { full_name: repo } } };
   });
   const sourcePr = { number: 7, state: "open", user: owner, head: { sha: sourceHead, ref: "ooga", repo: { full_name: "owner/land" } }, base: { ref: "rock", repo: { full_name: repo } } };
@@ -908,11 +909,30 @@ test("a held daily push crosses midnight without blocking the daily bundle", asy
   assert.equal(f.sourcePr.state, "closed");
 });
 
-test("a withdrawn version's bytes sent again the same day keep its settle time and count", async () => {
-  const queuedAt = "2026-10-04T02:00:00.000Z";
-  const f = pacingFixture({ versions: { day: "2026-10-04", count: 2 }, queuedAt, queued: ({ v2 }) => ({ pr: 7, hash: digest(v2) }) });
+test("a withdrawn version's bytes sent again keep its settle time, even the next day", async () => {
+  const queuedAt = "2026-10-03T22:00:00.000Z";
+  const f = pacingFixture({ versions: { day: "2026-10-03", count: 2 }, queuedAt, queued: ({ v2 }) => ({ pr: 7, hash: digest(v2) }) });
   await f.intake();
-  assert.deepEqual([f.entries()[0].queuedAt, f.entries()[0].versions], [queuedAt, { day: "2026-10-04", count: 2 }]);
+  assert.deepEqual([f.entries()[0].queuedAt, f.entries()[0].versions], [queuedAt, { day: "2026-10-03", count: 2 }]);
+});
+
+test("the newest withdrawn record counts, whichever lane holds it", async () => {
+  const f = pacingFixture({ none: true, records: ({ v1 }) => ({
+    daily: { pr: 7, head: "e".repeat(40), hash: digest(v1), queuedAt: "2026-10-04T01:00:00.000Z", versions: { day: "2026-10-04", count: 1 } },
+    manual: { pr: 7, head: "f".repeat(40), hash: digest(v1), queuedAt: "2026-10-04T09:00:00.000Z", versions: { day: "2026-10-04", count: 3 } } }) });
+  await f.intake();
+  assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
+  assert.deepEqual(f.entries(), []);
+});
+
+test("a version replaced by a withdrawn one is still refused, after midnight too", async () => {
+  const f = pacingFixture({ none: true, records: ({ v1, v2 }) => ({
+    manual: { pr: 6, head: "e".repeat(40), hash: digest(v1), replaced: [digest(v2)], queuedAt: "2026-10-03T09:00:00.000Z", versions: { day: "2026-10-03", count: 3 } } }) });
+  await f.intake();
+  assert.equal(f.intakeStatus().state, "failure");
+  assert.deepEqual(f.entries(), []);
+  assert.equal(f.writes.length, 0);
+  assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("replaced by your newer version from #6")));
 });
 
 test("the same bytes sent again from a new head take no daily slot and keep their settle time", async () => {

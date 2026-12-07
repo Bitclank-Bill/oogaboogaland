@@ -174,8 +174,8 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
   };
   // A PR's earlier entries leave as soon as it has a newer head (a queued entry
   // whose PR moved on fails validation). The lane's manifest keeps each withdrawn
-  // entry under withdrawn for the rest of the UTC day, so the day's count survives.
-  const todays = (withdrawn) => Object.fromEntries(Object.entries(withdrawn || {}).filter(([, entry]) => entry.versions?.day === dayOf(now())));
+  // entry under withdrawn until its path is queued again, so its day's count, its
+  // queuedAt for identical bytes and the versions it replaced all survive.
   const removeSuperseded = async (pr, rock) => {
     const diff = await gh.api(`compare/${rock}...${pr.head.sha}`);
     if (!diff.files || diff.files.length >= 300) throw new Error("Cannot reconcile a truncated submission diff");
@@ -191,7 +191,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         else deletions.push(entry.path);
       }
       const paths = new Set(removed.map((entry) => entry.path));
-      const next = { ...state, entries: state.entries.filter((entry) => !paths.has(entry.path)), withdrawn: todays(state.withdrawn) };
+      const next = { ...state, entries: state.entries.filter((entry) => !paths.has(entry.path)), withdrawn: { ...state.withdrawn } };
       for (const entry of removed) if (entry.versions) next.withdrawn[entry.path] = serializable(entry);
       if (!Object.keys(next.withdrawn).length) delete next.withdrawn;
       additions.push({ path: manifestPath(lane), source: manifestText(next) });
@@ -392,11 +392,6 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         migrations.add(entry.path); continue;
       }
       if ((entry.pr === submission.pr && entry.pr) || entry.head === submission.head) continue;
-      if (entry.replaced?.includes(incoming.hash)) {
-        await status(submission.head, STATUS, "failure", `A newer version of this character, from #${entry.pr}, replaced this one`);
-        if (pr) await comment(pr.number, `superseded-${submission.head}`, `This version of \`${entry.path}\` was already replaced by your newer version from #${entry.pr}, which waits in #${bundle.number}, so it is not queued again.${inspected.mixed ? " Remove the character changes from this PR (restore those paths to the PR base) before merging its other work." : ""} To change your Ooga again, send the finished version in a new PR.`);
-        return;
-      }
       // The same author's newer submission replaces their own queued version, in
       // whichever lane it lands. Another author's queued version is never displaced.
       if (entry.author?.toLowerCase() !== inspected.author.toLowerCase() || entry.base !== incoming.base) {
@@ -406,8 +401,20 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       }
       if (incoming.lane !== state.lane) released.add(entry.path);
     }
-    for (const { state } of bundles) for (const [path, old] of Object.entries(todays(state.withdrawn))) {
-      if (incomingPaths.has(path) && !previous.has(path) && old.author?.toLowerCase() === inspected.author.toLowerCase()) previous.set(path, old);
+    // With nothing queued for a path, the newest withdrawn record of the author's stands in.
+    const recorded = new Set();
+    for (const { state } of bundles) for (const [path, old] of Object.entries(state.withdrawn || {})) {
+      if (!incomingPaths.has(path) || old.author?.toLowerCase() !== inspected.author.toLowerCase()) continue;
+      if (previous.has(path) && !(recorded.has(path) && (old.queuedAt || "") > (previous.get(path).queuedAt || ""))) continue;
+      previous.set(path, old); recorded.add(path);
+    }
+    // A version that was replaced never comes back from another PR, at any head.
+    for (const incoming of inspected.entries) {
+      const old = previous.get(incoming.path);
+      if (!old || old.pr === submission.pr || !old.replaced?.includes(incoming.hash)) continue;
+      await status(submission.head, STATUS, "failure", `A newer version of this character, from #${old.pr}, replaced this one`);
+      if (pr) await comment(pr.number, `superseded-${submission.head}`, `This version of \`${incoming.path}\` was already replaced by your newer version from #${old.pr}, so it is not queued again.${inspected.mixed ? " Remove the character changes from this PR (restore those paths to the PR base) before merging its other work." : ""} To change your Ooga again, send the finished version in a new PR.`);
+      return;
     }
     // Prevent one file being represented in multiple lanes, except the rename
     // migration and the same author's replacements validated above.
@@ -447,7 +454,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       if (!additions.length && !removed.length) continue;
       const unchanged = !removed.length && additions.every((entry) => state.entries.some((old) => old.path === entry.path && old.head === entry.head && old.hash === entry.hash));
       if (!unchanged) {
-        const next = { ...state, entries: [...state.entries.filter((old) => !incomingPaths.has(old.path)), ...additions.map(serializable)], withdrawn: todays(state.withdrawn) };
+        const next = { ...state, entries: [...state.entries.filter((old) => !incomingPaths.has(old.path)), ...additions.map(serializable)], withdrawn: { ...state.withdrawn } };
         for (const path of incomingPaths) delete next.withdrawn[path];
         if (!Object.keys(next.withdrawn).length) delete next.withdrawn;
         // An empty placeholder reused tomorrow starts its day on the first entry.
