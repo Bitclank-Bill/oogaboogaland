@@ -1,4 +1,4 @@
-// Far view of the lounge. The shrine grid locates both the buttresses and their living foundations.
+// Shared exterior of the lounge. The shrine grid locates both the buttresses and their living foundations.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene,C=BL.pokerCathedral, tau=2*Math.PI;
@@ -10,13 +10,13 @@
   const rock=(r,lite)=>{
     const g=M.geometry(),N=lite?48:80;
     // Successive shelves pinch in under the lawn. The last ring leaves the city well open.
-    const rings=[[1,.05,"#69734a"],[1.015,-.45,"#493c33"],[.99,-1.3,"#966b51"],[.96,-2.5,"#745747"],
+    const rings=[[1,-.08,"#69734a"],[1.015,-.45,"#493c33"],[.99,-1.3,"#966b51"],[.96,-2.5,"#745747"],
       [.982,-2.8,"#bd8a66"],[.954,-3.7,"#96694f"],[.88,-5.6,"#765446"],[.9,-6.05,"#b47b58"],
       [.847,-7.8,"#8d6049"],[.73,-10.1,"#735448"],[.69,-11.3,"#946c55"],[.48,-13.8,"#584a42"],[.29,-15.8,"#58463e"]];
     const inner=[],rows=[];
     for(let i=0;i<N;i++){
       const a=tau*i/N;
-      inner.push(M.pushVert(g,5.2*Math.cos(a),.04,5.2*Math.sin(a)));
+      inner.push(M.pushVert(g,5.2*Math.cos(a),-.08,5.2*Math.sin(a)));
     }
     for(let k=0;k<rings.length;k++){
       const [scale,y,color]=rings[k],row=[],rgb=BL.math.hexToRgb(color);
@@ -118,7 +118,22 @@
     stalk([[x,1.7,z],[x-.75,2.05,z+.3],[x-.82,3.1,z+.3]],.22);
     grass.twoSided=true;return [grass,M.merge(tussocks,...plants)];
   };
-  const build=(r,glasswork,entry,lite)=>{
+  // The sea fog stays over the island. Lamp, rail and floor geometry belong to the bridge.
+  const seaFog=(parent,r,lite)=>{
+    const g=M.geometry(),rand=BL.math.mulberry32(1119);
+    const tones=["#576771","#637782","#758994","#869ba2"].map(BL.math.hexToRgb);
+    for(let i=0;i<12;i++){
+      const angle=i*tau/12;
+      BL.hubModels.puff(g,13*Math.cos(angle),3+2*rand(),15*Math.sin(angle),10+rand()*3,4+rand()*3,9+rand()*3,tones,rand,lite?3:4,lite?7:10);
+    }
+    g.castShadow=false;
+    return add(parent,BL.pokerMarble.staticMesh(g),r.x,r.y,r.z);
+  };
+  const revealAt=(x,z,doorX,doorZ)=>{
+    const t=Math.min(1,Math.max(0,(40-Math.hypot(x-doorX,z-doorZ))/25));
+    return t*t*(3-2*t);
+  };
+  const build=(r,glasswork,lite)=>{
     const root=S.createNode(),shell=add(root,null,r.x,r.y,r.z),a=r.w/2,b=r.d/2;
     const pack=g=>BL.pokerMarble.staticMesh(g);
     add(shell,pack(rock(r,lite)));add(shell,pack(rootWood(r,lite)));
@@ -163,7 +178,19 @@
       for(let j=0;j<=C.bayCount;j++)add(shell,pier,s*a,0,C.pier(r,s,j).z).rotation.y=s*Math.PI/2;
       // Broad courses carry the shadows between the eight deep reveals.
       for(let j=0;j<12;j++)parts.push(box(s*(a-.43),eave*(j+.5)/12,0,.81,eave/12-.024,r.d,masonry[j%4]));
-      for(let j=0;j<12;j++)parts.push(box(0,eave*(j+.5)/12,s*(b-.3),r.w,eave/12-.024,.60,masonry[(j+2)%4]));
+      const door=BL.pokerLoungeDoor;
+      for(let j=0;j<12;j++){
+        const y=eave*(j+.5)/12,h=eave/12-.024,color=masonry[(j+2)%4];
+        if(s<0 || y-h/2>=door.crown(0)) parts.push(box(0,y,s*(b-.3),r.w,h,.60,color));
+        else for(const side of [-1,1])parts.push(box(side*(a+door.half)/2,y,b-.3,a-door.half,h,.60,color));
+      }
+      if(s>0){
+        const top=eave*3/12-.012;
+        for(const side of [-1,1])for(let j=0;j<door.course;j++){
+          const p=door.point(side,j),q=door.point(side,j+1);
+          parts.push(door.prism([p,q,[q[0],top],[p[0],top]],b-.60,.60,stone));
+        }
+      }
       // Each gable takes a triangular piece from its own end of the vault painting.
       const gable=M.geometry(),hem=-s*depthInside/2;
       M.pushVert(gable,-widthInside/2,hem,0);
@@ -190,7 +217,6 @@
       }else{
         const doorway=add(shell,null,0,0,2*b+.45);doorway.rotation.y=Math.PI;
         add(doorway,BL.pokerLoungeDoor.surround(),0,0,b);
-        for(const leaf of entry.leaves)add(doorway,leaf.geometry).position=leaf.position;
       }
       for(const dir of [-1,1]){
         beam([dir*(a+.55),eave,s*(b+.52)],[0,ridge+.14,s*(b+.52)],.28,stone);
@@ -208,11 +234,11 @@
     }
     roof.castShadow=false;
     Object.defineProperty(roof,"imageSurface",{get:vaultSurface});
-    const roofNode=add(shell,roof);roofNode.rotation.x=-Math.PI/2;
+    const roofNode=add(shell,roof);roofNode.distantStructure=true;roofNode.rotation.x=-Math.PI/2;
     roofNode.scale.x=(r.w+1.1)/widthInside;roofNode.scale.y=(r.d+1.04)/depthInside;
     beam([0,ridge+.23,-b-.57],[0,ridge+.23,b+.57],.49,copper);
-    add(shell,pack(M.merge(...parts)));
+    add(shell,pack(M.merge(...parts))).distantStructure=true;
     return root;
   };
-  BL.pokerLoungeExterior=Object.freeze({build});
+  BL.pokerLoungeExterior=Object.freeze({build,seaFog,revealAt});
 })();
