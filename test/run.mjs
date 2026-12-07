@@ -5311,7 +5311,8 @@ const hudNoticeChecks = async () => {
     };
     runInNewContext(rosterSource, context);
     runInNewContext(source, context);
-    const expire = () => { const [id, timer] = timers.entries().next().value; timers.delete(id); timer.fn(); return timer.ms; };
+    // The oldest timer still set, or with `ms` the oldest of that length (a line's fade, set behind every other line's life).
+    const expire = (ms) => { const [id, timer] = [...timers.entries()].find(([, t]) => ms === undefined || t.ms === ms) || [...timers.entries()][0]; timers.delete(id); timer.fn(); return timer.ms; };
     return { hud: BL.hud, nodes, timers, expire, reloads: () => reloads };
   };
   const f = fixture(), log = f.nodes["message-log"], notice = f.nodes["reload-notice"], lines = () => log.children.map(li => li.textContent);
@@ -5332,7 +5333,7 @@ const hudNoticeChecks = async () => {
   for (let i = 0; i < 8; i++) f.hud.toast("line " + i);
   const capped = log.children.length === 10 && lines()[0] === "Bea and Cy are online" && lines()[9] === "line 7";
   // Each line fades after its life and is gone.
-  const life = f.expire(), fade = f.expire();
+  const life = f.expire(), fade = f.expire(300);
   const expired = life === 8000 && fade === 300 && log.children.length === 9;
   f.hud.offerReload();
   const persistent = notice.textContent === words && words === "Ooga Booga Land was updated · Reload" && !notice.hidden
