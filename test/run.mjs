@@ -45655,6 +45655,23 @@ const pokerGlazingChecks = (BL) => {
   record("poker glazing: dispose empties the root", full.root.children.length === 0 && lite.root.children.length === 0);
 };
 // END pokerGlazingChecks
+// poker crossing layout · rule: the bridge and island hold a walker on the deck and apron and never on the water
+const pokerCrossingChecks = (BL) => {
+  const C = BL.pokerCrossing, r = 0.4;
+  record("crossing: 45 m of bridge from the rail to the island",
+    C.HEAD_Z === -BL.pokerGlazing.RAIL.z && C.LAND_Z === C.HEAD_Z - 45 && C.progress(C.HEAD_Z) === 0 && C.progress(C.LAND_Z) === 1 && C.progress(C.HEAD_Z - 22.5) === 0.5);
+  record("crossing: zones", C.zoneAt(C.X, -60) === C.ZONE.BRIDGE && C.zoneAt(C.X, C.LAND_Z - 2) === C.ZONE.ISLAND &&
+    C.zoneAt(C.X, C.CHAPEL_Z) === C.ZONE.CHAPEL && C.zoneAt(C.X + 6, -60) === C.ZONE.HALL && C.zoneAt(0, 0) === C.ZONE.HALL);
+  record("crossing: the deck holds a walker and the rails stop one",
+    C.clear(C.X, -45, C.X, -80, r) && !C.clear(C.X, -60, C.X + 3, -60, r) && !C.clear(C.X + 1.7, -60, C.X + 1.7, -61, r));
+  record("crossing: the door is the only way through the chapel's walls",
+    C.clear(C.X, C.FRONT_Z + 1, C.X, C.FRONT_Z - 1, r) && !C.clear(C.X + 6, C.FRONT_Z + 1, C.X + 6, C.FRONT_Z - 1, r) &&
+    !C.clear(C.ISLAND.x0 + 2, C.CHAPEL_Z, C.X - 15, C.CHAPEL_Z, r));
+  record("crossing: a lap of the apron stays dry",
+    [[C.ISLAND.x0 + 2, C.LAND_Z - 2], [C.ISLAND.x0 + 2, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 2, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 2, C.LAND_Z - 2]]
+      .every((p, i, a) => C.clear(p[0], p[1], a[(i + 1) % 4][0], a[(i + 1) % 4][1], r)) &&
+    !C.clear(C.ISLAND.x0 + 2, C.CHAPEL_Z, C.ISLAND.x0 - 1, C.CHAPEL_Z, r));
+};
 // BEGIN pokerEveningChecks
 // Banana Club's evening light, the floor's checker and the orange runner (grand hall wave 1). The record of the evening
 // values themselves stands where the bright hall's did, among the poker light checks.
@@ -58192,6 +58209,7 @@ const pokerRoomChecks = async (BL) => {
   pokerFloorChecks(BL);
   pokerVaultChecks(BL);
   pokerGlazingChecks(BL);
+  pokerCrossingChecks(BL);
   pokerAquariumChecks(BL);
   // Every visitor sees the stained-glass light peak at the same UTC minute throughout the year.
   for (const month of [0, 6]) {
