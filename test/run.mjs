@@ -33245,11 +33245,27 @@ const partyRadioChecks = async () => {
 
 // Rule: every caption of every Genesis Museum show has its recorded clip in each voice, named as the engine names it
 // (`clipOf`: the show's key and the caption's hash), an MP3 of a sane length; no clip is left that no caption names.
+// Regression: every clip of #1079 decoded all but silent (a peak of a few steps in 32767), since at 32 kbps lamejs
+// resampled 24 kHz to 22.05 kHz and its resampler lost the line. Each clip's frames are read: all MPEG-2 Layer III,
+// mono, 24 kHz, 40 kbps, and its loudest frame's global gain (about 1.5 dB a step) at a spoken line's level.
 const genesisVoiceChecks = async () => {
   const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any });
   const BL = { scene: any, models: any, math: any }, context = { window: { BL }, location: { pathname: "/", protocol: "https:" } };
   for (const file of ["timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context);
-  const { SHOWS, VOICE, clipOf } = BL.timechainGenesisShows, folder = join(root, "src/media/genesis-voice"), missing = [], odd = [], stray = [], sizes = {};
+  const { SHOWS, VOICE, clipOf } = BL.timechainGenesisShows, folder = join(root, "src/media/genesis-voice"), missing = [], odd = [], quiet = [], stray = [], sizes = {};
+  // An MP3's frames: how many, how many are not MPEG-2 Layer III mono at 24 kHz and 40 kbps, and the largest global
+  // gain of any (side information: main_data_begin 8 bits, private 1, part2_3_length 12, big_values 9, global_gain 8).
+  const mp3Frames = (b) => {
+    let i = 0, frames = 0, wrong = 0, gain = 0;
+    while (i + 6 < b.length) {
+      if (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) return { frames, wrong: wrong + 1, gain };
+      const crc = !(b[i + 1] & 1), bits = 1000 * ([0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][b[i + 2] >> 4] || 8), rate = [22050, 24000, 16000][(b[i + 2] >> 2) & 3] || 1, length = Math.floor(72 * bits / rate) + ((b[i + 2] >> 1) & 1);
+      if ((b[i + 1] & 0xfe) !== 0xf2 || b[i + 2] >> 4 !== 5 || rate !== 24000 || b[i + 3] >> 6 !== 3) wrong++;
+      const at = i + 4 + (crc ? 2 : 0) + 3, g = ((b[at] & 0x03) << 6) | (b[at + 1] >> 2);
+      gain = Math.max(gain, g); frames++; i += length;
+    }
+    return { frames, wrong, gain };
+  };
   // What a caption's editor does about a failure here.
   const fix = "record them: node scripts/genesis-voice.mjs --tools <a folder outside the repository with kokoro-js and @breezystack/lamejs installed> (src/media/genesis-voice/README.md), then commit the new clips and the deletions";
   let lines = 0;
@@ -33263,15 +33279,18 @@ const genesisVoiceChecks = async () => {
       let bytes = null;
       try { bytes = readFileSync(join(folder, voice, name)); } catch (_) { missing.push(`${voice}/${name}`); continue; }
       sizes[voice] += bytes.length;
-      // MPEG audio's frame sync, and 32 kbps (4000 bytes a second): between 1 and 30 seconds, and no faster than 30 letters a second.
-      const seconds = bytes.length / 4000;
-      if (bytes[0] !== 0xff || (bytes[1] & 0xe0) !== 0xe0 || seconds < 1 || seconds > 30 || text.length / seconds > 30) odd.push(`${voice}/${name} ${seconds.toFixed(1)}s for ${text.length} letters`);
+      // Its frames (576 samples each at 24 kHz): between 1 and 30 seconds, and no faster than 30 letters a second.
+      const { frames, wrong, gain } = mp3Frames(bytes), seconds = frames * 576 / 24000;
+      if (!frames || wrong || seconds < 1 || seconds > 30 || text.length / seconds > 30) odd.push(`${voice}/${name} ${frames} frames, ${wrong} not mono 24 kHz 40 kbps Layer III, ${seconds.toFixed(1)}s for ${text.length} letters`);
+      else if (gain < 180) quiet.push(`${voice}/${name} loudest frame's global gain ${gain}`);
     }
     for (const name of readdirSync(join(folder, voice))) if (!want.has(name)) stray.push(`${voice}/${name}`);
   }
   record("genesis voice: every caption of every show has its clip in each voice under the name the engine asks for, each an MP3 of 1 to 30 seconds no faster than speech, no clip left over, and no voice over 12 MB",
     VOICE.voices.join() === "george,heart" && lines === 2 * Object.values(SHOWS).reduce((n, script) => n + script.captions.length, 0) && lines > 400 && !missing.length && !odd.length && !stray.length && Object.values(sizes).every((n) => n > 1e6 && n < 12e6),
     JSON.stringify({ ...(missing.length || stray.length ? { fix } : null), lines, sizes, missing: missing.slice(0, 8), odd: odd.slice(0, 8), stray: stray.slice(0, 8) }));
+  record("genesis voice: every clip is mono 24 kHz MPEG-2 Layer III at 40 kbps in every frame and loud enough to hear, none encoded all but silent",
+    lines > 400 && !missing.length && !odd.length && !quiet.length, JSON.stringify({ ...(odd.length || quiet.length ? { fix: "record them again: node scripts/genesis-voice.mjs --tools <folder> --force (src/media/genesis-voice/README.md)" } : null), odd: odd.slice(0, 8), quiet: quiet.slice(0, 8) }));
 };
 
 // Rule: every exhibit of the Genesis Museum has its show, and every show plays to its end by its own clock alone: the
