@@ -1040,6 +1040,8 @@
   // camera and its target, so stepping from one to the other moves neither (a camera trailing over the walkway was pulled
   // inside the terrace's end in a frame).
   const outdoors = () => promenade || !!avatar && onTerrace(avatar.root.position.x, avatar.root.position.z);
+  const undergroundCeiling=(x,z,feet,actor)=>actor===avatar && salon<0 && feet<-.07?
+    Math.min(BL.pokerBasement.ceilingAt(x,z,feet),BL.pokerVaultStairs.ceilingAt(x,z,feet)):Infinity;
   const belowTerrace=()=>salon<0 && avatar && avatar.root.position.y-avatar.baseY<-.07;
   const clampStairView=(p,margin)=>{
     const a=avatar.root.position,feet=a.y-avatar.baseY, s=BL.pokerVaultStairs;
@@ -1056,8 +1058,8 @@
         }
         p.x=a.x+dx*near;p.z=a.z+dz*near;
       }
-      const atrium=feet<-13 && p.x>-16 && p.x<4 && p.z>-11 && p.z<11;
-      p.y=clamp(p.y,feet+margin,(atrium?-1.8:feet+6)-margin);return;
+      const ceiling=Math.min(BL.pokerBasement.ceilingAt(a.x,a.z,feet),BL.pokerBasement.ceilingAt(p.x,p.z,feet));
+      p.y=clamp(p.y,feet+margin,ceiling-margin);return;
     }
     const support=stairFeet(feet);
     if(s.heightAt(p.x,p.z,support)===-Infinity){
@@ -1070,7 +1072,7 @@
       }
       p.x=a.x+dx*near;p.z=a.z+dz*near;
     }
-    p.y=clamp(p.y,feet+margin,feet+2.7-margin);
+    p.y=clamp(p.y,feet+margin,Math.min(feet+2.7,s.ceilingAt(a.x,a.z,support),s.ceilingAt(p.x,p.z,support))-margin);
   };
   const clampTarget = p => { if(belowTerrace()){clampStairView(p,.40);return;} if(promenade){p.y=Math.max(.5,p.y);return;} if(upperView()){clampUpper(p);return;} if(outdoors()){p.y=Math.max(.5,p.y);return;} if (salon >= 0) { salonClamp(p, currentSalon(), 0.6); return; } p.x = clamp(p.x, -22 - BL.pokerFloor.WEST_EXTENSION, eastLimit(p, 22)); p.z = clamp(p.z, -34, 34); p.y = clamp(p.y, 0.5, onTerrace(p.x,p.z)?Infinity:7); };
   const clampCamera = p => {
@@ -3052,7 +3054,7 @@
     input = BL.interact.create({ canvas: ctx.canvas, renderer: ctx.renderer, camera, hooks });
     pilot = BL.pilot.create({ renderer: ctx.renderer, canvas: ctx.canvas, camera, hud, presets, landing: "entrance", pitch: [-0.1, 1.3], dist: [3, 32],
       follow: { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] },
-      clampTarget, clampCamera, observeOrbit: keepCameraInside, jetpackStatus, ceilingAt: (x,z) => promenade || upperView() || onTerrace(x,z) ? Infinity : salon < 0 ? 8.5 : currentSalon().y + currentSalon().h - 0.2, coarse: matchMedia("(pointer: coarse)").matches, mayPossess,
+      clampTarget, clampCamera, observeOrbit: keepCameraInside, jetpackStatus, ceilingAt: (x,z,feet,cave) => Math.min(undergroundCeiling(x,z,feet,cave),promenade || upperView() || onTerrace(x,z) ? Infinity : salon < 0 ? 8.5 : currentSalon().y + currentSalon().h - 0.2), coarse: matchMedia("(pointer: coarse)").matches, mayPossess,
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt: ground } });
     Object.assign(hooks, pilot.hooks, {
       onZoom:(factor,gesture,x,y)=>{
@@ -3181,7 +3183,7 @@
     const name = [world.pilot, requested, BL.net.preferredCharacter()?.handle].find(n => BL.contributors.activeRoster.some(c => c.name === n && mayPick(c))) || (BL.contributors.activeRoster.find(mayPick) || BL.contributors.activeRoster[0]).name;
     world.pilot = null;
     const playerWorld = { level: 0, weapons: new Map(), magazine: { owned: false, count: 0, ammo: 0, carrier: null } };
-    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if(salon===0 && useLoungeItem())return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} if (avatar.jet && avatar.hop > .18) return false; const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (roofLevel()) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
+    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, ceilingAt: undergroundCeiling, walkable: floorWalk, jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if(salon===0 && useLoungeItem())return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} if (avatar.jet && avatar.hop > .18) return false; const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (roofLevel()) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
       // Walking to a chair, lifting, winding up and throwing, the scene poses the visitor's Ooga itself.
       if(cave===avatar && blackjack?.pose())return true;
       if(cave===avatar && (liftRide || tubeRise>0))return true;

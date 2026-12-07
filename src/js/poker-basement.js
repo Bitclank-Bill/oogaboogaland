@@ -47,6 +47,11 @@
     const level=levelAt(y);
     return level===upper && x>voidWest && x<voidEast && z>voidBack && z<voidFront ? lower : level;
   };
+  const ceilingAt=(x,z,feet)=>{
+    const floor=floorAt(x,z,feet);
+    if(floor===-Infinity)return Infinity;
+    return floor===lower && !(x>voidWest && x<voidEast && z>voidBack && z<voidFront)?upper-.60:top;
+  };
   // Called on a supported private floor, with the walker's feet in hall coordinates.
   const areaAt=(x,z,y)=>{
     y=floorAt(x,z,y);
@@ -189,5 +194,5 @@
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({floorAt,areaAt,clear,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
 })();

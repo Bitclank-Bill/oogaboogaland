@@ -40878,35 +40878,39 @@ scene("poker", {label:"vault stair circuit",steps:[{name:"Walk the two vault sta
   })()`);
   const stairHops=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
-    for(const [x,z,feet] of [[-6,-38.5,-3.2],[-39.6,-30,BL.pokerVaultStairs.heightAt(-39.6,-30,-1.4)]]){
-      d.pilot.navigate({position:{x,y:feet,z},yaw:0,pitch:.1,dist:2});
-      __ooga.advance(.2,.04);a.hopV=5;let peak=feet;
-      for(let i=0;i<50;i++){__ooga.advance(.025,.025);peak=Math.max(peak,a.root.position.y-a.baseY);}
-      rows.push({feet,peak,land:a.root.position.y-a.baseY});
+    for(const [x,z,feet] of [[-6,-38.5,-3.2],[27.6,-36.5,-3.2],[-39.6,-30,BL.pokerVaultStairs.heightAt(-39.6,-30,-1.4)]]){
+      d.pilot.navigate({position:{x,y:feet,z},yaw:0,pitch:.95,dist:6});
+      __ooga.advance(.2,.04);a.hopV=BL.crew.JUMP_SPEED;let peak=feet,eye=-Infinity;
+      for(let i=0;i<50;i++){__ooga.advance(.025,.025);peak=Math.max(peak,a.root.position.y-a.baseY);eye=Math.max(eye,d.camera.position.y);}
+      rows.push({feet,peak,head:peak+a.bodyHeight,eye,land:a.root.position.y-a.baseY});
     }
     return rows;
   })()`);
   record("Ember Den: jumps in the dry gallery and on a stair tread return to the original support",
     stairHops.every(v=>v.peak>v.feet+.42 && v.peak<v.feet+2 && Math.abs(v.land-v.feet)<.03),JSON.stringify(stairHops));
+  record("Ember Den: the Ooga and trailing camera stay under the gallery and connector roofs during a jump",
+    stairHops.slice(0,2).every(v=>v.head<=-.5+.001 && v.eye<=-.5-.21),JSON.stringify(stairHops));
   const hops=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,d=scene.debug,a=d.pilot.player,rows=[];
     for(const floor of [-7.8,-14.4]){
-      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:.02,dist:2.3});
+      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:.95,dist:6});
       __ooga.advance(.2,.04);
-      a.hopV=5;
-      let peak=floor,lamps=true;
+      a.hopV=BL.crew.JUMP_SPEED;
+      let peak=floor,eye=-Infinity,lamps=true;
       for(let i=0;i<50;i++){
         __ooga.advance(.025,.025);
-        peak=Math.max(peak,a.root.position.y-a.baseY);
+        peak=Math.max(peak,a.root.position.y-a.baseY);eye=Math.max(eye,d.camera.position.y);
         const active=scene.renderOpts.lights,expected=BL.pokerBasement.lighting(floor);
         for(let k=0;k<expected.length;k++)if(active[k]!==expected[k])lamps=false;
       }
-      rows.push({floor,peak,land:a.root.position.y-a.baseY,lamps});
+      rows.push({floor,peak,eye,land:a.root.position.y-a.baseY,lamps});
     }
     return rows;
   })()`);
   record("Ember Den: jumping in either east suite lands on its own floor and keeps its underground lamps",
     hops.every(v=>v.peak>v.floor+.4 && v.peak<v.floor+2 && Math.abs(v.land-v.floor)<.03 && v.lamps),JSON.stringify(hops));
+  record("Ember Den: a high trailing camera stays below each fixed suite ceiling during a jump",
+    hops.every(v=>v.eye<=v.floor+6-.21),JSON.stringify(hops));
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
 }}]});
