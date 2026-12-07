@@ -845,7 +845,7 @@ test("an owner's newer submission replaces their own queued version and reports 
   assert.equal(f.writes.length, 1);
   const [entry] = f.entries();
   assert.deepEqual([entry.pr, entry.head, entry.hash, entry.queuedAt, entry.versions], [7, f.sourceHead, digest(f.v2), new Date(NOW).toISOString(), { day: "2026-10-04", count: 2 }]);
-  assert.deepEqual(entry.supersedes, ["d".repeat(40)]);
+  assert.deepEqual(entry.replaced, [digest(renameBase.replace("lastCommit: 2", "lastCommit: 3"))]);
   assert.equal(f.files.get(f.manual.head.sha).get(f.path).source, f.v2);
   assert.equal(f.sourcePr.state, "closed");
   assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("replace your earlier version from #6") && c.body.includes("version 2 of 3")));
@@ -877,13 +877,20 @@ test("another account's queued version is never displaced, and the refusal is ex
   assert.equal(f.entries()[0].pr, 6);
 });
 
-test("a new push to the same PR counts toward the day's versions, though its old entry is withdrawn first", async () => {
+test("a new push to the same PR counts toward the day's versions, and stays held on every sweep that day", async () => {
   const f = pacingFixture({ versions: { day: "2026-10-04", count: 3 }, queued: () => ({ pr: 7 }) });
-  await f.intake();
-  assert.equal(f.intakeStatus().state, "pending");
-  assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
-  assert.deepEqual(f.entries(), []);
+  for (const minutes of [0, 20, 40]) {
+    f.clock.now = NOW + minutes * 60000;
+    await f.intake();
+    assert.equal(f.writes.length, 0);
+    assert.equal(f.intakeStatus().state, "pending");
+    assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
+    assert.deepEqual([f.entries()[0].pr, f.entries()[0].head], [7, "d".repeat(40)], "the earlier version waits in its place");
+  }
   assert.equal(f.sourcePr.state, "open");
+  f.clock.now = Date.parse("2026-10-05T00:20:00Z");
+  await f.intake();
+  assert.deepEqual([f.entries()[0].head, f.entries()[0].versions], [f.sourceHead, { day: "2026-10-05", count: 1 }]);
 });
 
 test("the same bytes sent again from a new head take no daily slot and keep their settle time", async () => {
@@ -891,11 +898,11 @@ test("the same bytes sent again from a new head take no daily slot and keep thei
   const f = pacingFixture({ versions: { day: "2026-10-04", count: 3 }, queuedAt, queued: ({ v2 }) => ({ hash: digest(v2) }) });
   await f.intake();
   const [entry] = f.entries();
-  assert.deepEqual([entry.pr, entry.queuedAt, entry.versions, entry.supersedes], [7, queuedAt, { day: "2026-10-04", count: 3 }, ["d".repeat(40)]]);
+  assert.deepEqual([entry.pr, entry.queuedAt, entry.versions, entry.replaced], [7, queuedAt, { day: "2026-10-04", count: 3 }, undefined]);
 });
 
-test("a version already replaced never comes back over its replacement", async () => {
-  const f = pacingFixture({ queued: () => ({ supersedes: ["b".repeat(40)] }) });
+test("a version already replaced never comes back over its replacement, from any head", async () => {
+  const f = pacingFixture({ queued: ({ v2 }) => ({ replaced: [digest(v2)] }) });
   await f.intake();
   assert.equal(f.writes.length, 0);
   assert.equal(f.intakeStatus().state, "failure");

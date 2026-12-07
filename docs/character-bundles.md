@@ -99,12 +99,14 @@ Contributors are asked to finish their changes locally and send one version
   author has queued that day. A fourth is held, not refused: **Character intake**
   stays pending, a comment explains, the PR stays open, and the first sweep after
   00:00 UTC queues it in place of the waiting version. A new push to the same PR
-  counts too. The same bytes sent again, from any head, count nothing and keep
-  their `queuedAt`.
-- **Replaced stays replaced.** An entry's `supersedes` lists the heads of the
-  versions it replaced (the last `SUPERSEDED_KEPT`, 16). A submission at one of
-  those heads, such as an open mixed PR swept again, fails **Character intake**
-  instead of putting its older version back.
+  counts too: that PR's earlier version stays queued until the new one lands in
+  its place, so a held push keeps both the waiting version and the day's count.
+  The same bytes sent again, from any head, count nothing and keep their
+  `queuedAt`.
+- **Replaced stays replaced.** An entry's `replaced` lists the content hashes of
+  the versions it replaced (the last `REPLACED_KEPT`, 16). A submission carrying
+  one of them, from any head, such as an open mixed PR swept again or pushed for
+  its other work, fails **Character intake** instead of putting it back.
 - **A day to settle.** **Character bundle safety** on the manual bundle stays pending,
   saying when it settles, until every entry has gone `SETTLE_HOURS` (24) without a
   new version, and then still needs the exact-head approval. Approving early is
