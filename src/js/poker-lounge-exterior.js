@@ -9,10 +9,9 @@
   };
   const box=(x,y,z,w,h,d,color)=>M.box({w,h,d,color,offset:{x,y,z}});
   // The outside's measures, shared with the island camera and its check (scene-poker.js, test/run.mjs): the roof's
-  // eave under the room's height and its ridge over the eave, and how far it hangs past the walls; the edge wall's
-  // thickness, height, posts and top; and the buttress piers (`pokerCrossing.PIER`, whose walk blocks are the same tiers).
+  // eave under the room's height and its ridge over the eave, and how far it hangs past the walls; and the buttress piers
+  // (`pokerCrossing.PIER`, whose walk blocks are the same tiers). The parapet's measures are `pokerCrossing.PARAPET`.
   const ROOF=Object.freeze({eaveDrop:.12,rise:7.8,hangX:.55,hangZ:.52});
-  const WALL=Object.freeze({T:.3,H:.9,P:.45,top:1.03});
   const PIER=BL.pokerCrossing.PIER;
   const GLASS_BIAS=.5,stone="#eee5cf",shadow="#b7aa95",copper="#9a724e",masonryTone="#e4dbc9";
   // The chapel's floating island (`BL.pokerCrossing.ISLE`), the chapel at its middle, so in the shell's frame the island's
@@ -27,12 +26,14 @@
   // the cliff roots hug it through `radiusAt`.
   const I=BL.pokerCrossing.ISLE,P=BL.pokerCrossing.PARAPET,R=BL.pokerRoots,rgb=BL.math.hexToRgb;
   const RIM=64,RIM_LITE=32,rimCount=lite=>lite?RIM_LITE:RIM,BOTTOM=-37;
+  // The underside's own faint glow at height y: from 0.08 under the lip to 0.4 deep down.
+  const EMBER=y=>Math.min(.4,.08+.01*-y);
   const shade=(hex,k)=>rgb(hex).map(v=>Math.round(v*k));
   // Strata, top down: a cliff band from `top` to `foot`, its face's colour and the pale seam along its top, in the
   // island's old bedding palette, darkening with depth.
   const STRATA=Object.freeze([[-1.4,-4.6,"#a8795c","#d8a87e"],[-5.2,-8.9,"#8a6853","#cf9a70"],[-9.6,-13.2,"#a07058","#dcaa80"],
     [-13.9,-17.8,"#8a6452","#c99470"],[-18.5,-22.1,"#86634f","#bd8c68"],[-22.8,-26.6,"#7a5c49","#a87c60"],
-    [-27.3,-30.7,"#6c5545","#9a7258"],[-31.4,-34.2,"#5f4c40","#8a6650"]].map(Object.freeze));
+    [-27.3,-30.7,"#7a604d","#a27a5e"],[-31.4,-34.2,"#6e5949","#94705a"]].map(Object.freeze));
   // Each ring: its height, the height whose taper sets its reach (`at`), a factor on that reach and metres further out,
   // its colour (the faces down to it take it), and its band (a stratum's rings share their small wobble); a face from
   // a band's foot to the next band's top is the step's dark underside.
@@ -135,7 +136,14 @@
       for(let k=0;k<sv.length;k+=3)if(Math.hypot(sv[k],sv[k+2])>1e-6){sv[k]+=(random()-.5)*w*.35;sv[k+2]+=(random()-.5)*w*.35;}
       spires.push(M.moved(spire,Math.sin(th)*out,top,Math.cos(th)*out));
     }
-    const out=M.merge(g,...spires);out.twoSided=true;return out;
+    // Below the moss lip the rock glows faintly in its own colours, more with depth, so the moon's far side still reads
+    // as rock against the night (`EMBER`): build-time only, honoured alike by both renderers.
+    const out=M.merge(g,...spires),ov=out.verts;
+    for(const f of out.faces){
+      let y=0;for(const i of f.i)y+=ov[3*i+1];y/=f.i.length;
+      if(y<RINGS[3].y)f.emissive=EMBER(y);
+    }
+    out.twoSided=true;return out;
   };
   // A cubic spine with a common tangent at each knot keeps the branching contours continuous.
   const spline=points=>t=>{
@@ -334,7 +342,8 @@
     add(shell,pack(rock(lite)));add(shell,pack(rootWood(r,lite)));
     for(const g of garden(r,lite)) add(shell,pack(g));
     const ground=add(shell,pack(islandTop(r,lite))),wall=add(shell,pack(parapet(lite)));
-    // The roots hanging under the island, in the room's frame, drawn whenever the island is (`pokerRoots`, cached).
+    // The roots hanging under the island, in the room's frame, drawn whenever the island is (`pokerRoots`, cached); its
+    // cradle roots hang under the far deck instead (scene-poker.js).
     const hanging=R.build(lite),roots=[add(root,hanging.roots),add(root,hanging.nodules)];
     const parts=[],eave=r.h-ROOF.eaveDrop,ridge=eave+ROOF.rise;
     // The doorway's two-centred arch: its half width at height y, and its crown.
@@ -483,5 +492,5 @@
   };
   // The island's own geometries, unpacked, for the checks (test/run.mjs): the ground, the parapet and the rock.
   const isle=(r,lite)=>({ground:islandTop(r,lite),parapet:parapet(lite),rock:rock(lite)});
-  BL.pokerLoungeExterior=Object.freeze({build,solids,isle,ROOF,WALL,PIER});
+  BL.pokerLoungeExterior=Object.freeze({build,solids,isle,ROOF,PIER});
 })();

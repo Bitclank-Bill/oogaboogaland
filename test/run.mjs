@@ -46111,7 +46111,7 @@ const pokerRootsChecks = (BL) => {
   // faces, and the full set stays under 60,000.
   // Rule: the list is the only source of the roots: one more entry, by hand, is one more root and its nodule.
   {
-    const faces = g => g.roots.faces.length + g.nodules.faces.length, full = faces(R.build(false)), lite = faces(R.build(true));
+    const faces = g => g.roots.faces.length + g.nodules.faces.length + g.cradle.faces.length + g.cradleNodules.faces.length, full = faces(R.build(false)), lite = faces(R.build(true));
     const extra = { id: "by-hand", from: [C.X, -20, C.ISLE.cz], path: [[C.X + 2, -40, C.ISLE.cz + 1], [C.X + 3, -60, C.ISLE.cz]], radius: .5, nodules: [{ at: .5, r: .6 }] };
     const more = R.build(false, [...R.ROOTS, extra]);
     record("roots: the lite roots cost under 40% of the full set's faces, and the full set under 60,000",

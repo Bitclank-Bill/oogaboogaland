@@ -8,12 +8,14 @@
 // leave the lower half of the island's underside (a taper DEPTH deep, `inset`) and droop to between 40 and 95 m under
 // its top, a few of them forking, and six cradle roots leave its north underside and run out under the deck over
 // space, just under its truss (`pokerCrossingModels.TRUSS_Y`), toward the fog's front (`FOG_Z`).
-// `build(lite)` merges every root into one geometry and every nodule into another, cached per `lite`, built once and
-// never touched again. Lite keeps the cradle roots, every third seeded root with no parent and their branches, and every
+// `build(lite)` merges the roots into geometries (the hanging set's bark and nodules, and the cradle set's, which go
+// under the far deck so they never pop in under a walker at the fog's SWAP), cached per `lite`, built once and never
+// touched again. Lite keeps the cradle roots, every third seeded root with no parent and their branches, and every
 // entry past the seeded set (`HAND`, with the parents it names), on fewer rings and sides.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, C = BL.pokerCrossing, I = C.ISLE;
+  const rgbOfHex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   const TRUSS_Y = BL.pokerCrossingModels.TRUSS_Y, GIRDER = BL.pokerCrossingModels.EDGE + 0.16;
   const DEPTH = 35, TIP = 0.3;
   // How far the underside's outline lies inside the rim at height y (0 at the top, nearly to a point at -DEPTH): a root
@@ -112,14 +114,17 @@
       nodules: Object.freeze(r.nodules.map(Object.freeze)) })));
   })();
 
-  const BARK = ["#4a3324", "#3f2b1f", "#563a27", "#45301f", "#5b4030", "#3a291d"], GLOW = "#ffb35c";
+  // The bark glows faintly in its own colour (WOOD_GLOW), and warms toward EMBER within NEAR of a nodule (up to
+  // WOOD_GLOW + NODULE_GLOW), so the network reads against the night on the moon's far side; the nodules (GLOW, at 0.6)
+  // stay the brightest points.
+  const BARK = ["#6b4a33", "#5e4130", "#7a5538", "#654630", "#82603f", "#584030"], GLOW = "#ffb35c";
+  const WOOD_GLOW = 0.28, NODULE_GLOW = 0.24, NEAR = 0.07, EMBER = rgbOfHex("#c8743c");
   const hex = (rgb, k) => "#" + rgb.map(v => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, "0")).join("");
-  const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   // One root's tube. M.tube frames each ring off (ty, -tx), which collapses on a run along z; a root that runs more
   // along z than it falls (the cradle roots) is drawn turned a quarter about x and turned back. The turn is chosen once a
   // root, so one path that both falls and runs along z (an L) can still twist its ring where it bends.
   const tubeOf = (root, lite) => {
-    const { point, length } = curve(root), id = phase(root.id), bark = rgbOf(BARK[Math.floor(id * 1000) % BARK.length]);
+    const { point, length } = curve(root), id = phase(root.id), bark = rgbOfHex(BARK[Math.floor(id * 1000) % BARK.length]);
     let flat = Infinity, run = Infinity;
     for (let k = 0; k <= 32; k++) {
       const a = point(Math.max(0, k / 32 - 0.01)), b = point(Math.min(1, k / 32 + 0.01)), dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
@@ -128,11 +133,18 @@
     }
     const turned = run > flat;
     const rings = Math.max(lite ? 3 : 6, Math.min(lite ? 16 : 64, Math.round(length / (lite ? 4 : 1.25))));
+    // How warm the bark is a fraction t along the root: 1 at a nodule, 0 past NEAR of every one.
+    const warm = t => { let w = 0; for (const n of root.nodules) w = Math.max(w, 1 - Math.abs(t - n.at) / NEAR); return w; };
+    const segments = lite ? 5 : 10;
     const geo = M.tube({
       path: t => { const p = point(t); return turned ? { x: p[0], y: -p[2], z: p[1] } : { x: p[0], y: p[1], z: p[2] }; },
-      radius: t => thickness(root, t), rings, segments: lite ? 5 : 10,
-      colorFn: t => hex(bark, (1 - 0.18 * t) * (0.9 + 0.2 * (0.5 + 0.5 * Math.sin(t * 37 + id * 3))))
+      radius: t => thickness(root, t), rings, segments,
+      colorFn: t => {
+        const k = (1 - 0.18 * t) * (0.9 + 0.2 * (0.5 + 0.5 * Math.sin(t * 37 + id * 3))), w = 0.6 * warm(t);
+        return hex(bark.map((v, i) => v * (1 - w) + EMBER[i] * w), k);
+      }
     });
+    for (let f = 0; f < geo.faces.length; f++) geo.faces[f].emissive = WOOD_GLOW + NODULE_GLOW * warm(Math.floor(f / segments) / rings);
     if (turned) { const v = geo.verts; for (let i = 0; i < v.length; i += 3) { const y = v[i + 1]; v[i + 1] = v[i + 2]; v[i + 2] = -y; } }
     return geo;
   };
@@ -155,15 +167,23 @@
       return ok;
     });
   };
-  const make = (lite, list) => {
-    const chosen = keep(list, lite), roots = M.merge(...chosen.map(root => tubeOf(root, lite)));
+  // A set of roots as two geometries, the bark and its nodules.
+  const pair = (chosen, lite) => {
+    const roots = M.merge(...chosen.map(root => tubeOf(root, lite)));
     const nodules = M.merge(...chosen.flatMap(root => root.nodules.map(n => noduleOf(root, n, lite))));
     roots.smooth = true; roots.castShadow = false;
     nodules.smooth = true; nodules.castShadow = false; nodules.fogPierce = 1;
-    return Object.freeze({ roots, nodules });
+    return [roots, nodules];
+  };
+  const make = (lite, list) => {
+    const chosen = keep(list, lite), [roots, nodules] = pair(chosen.filter(root => !root.cradle), lite);
+    const [cradle, cradleNodules] = pair(chosen.filter(root => root.cradle), lite);
+    return Object.freeze({ roots, nodules, cradle, cradleNodules });
   };
   const cache = M.scopedMap();
-  // `{ roots, nodules }`, two geometries; `list` defaults to ROOTS (cached per `lite`), any other is built fresh.
+  // `{ roots, nodules, cradle, cradleNodules }`: the hanging roots' bark and nodules, which hang under the island, and the
+  // cradle roots', which the scene hangs under the far deck so they show with it; `list` defaults to ROOTS (cached per
+  // `lite`), any other is built fresh.
   const build = (lite, list = ROOTS) => {
     if (list !== ROOTS) return make(lite, list);
     const key = lite ? "lite" : "full";

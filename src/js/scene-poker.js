@@ -3243,6 +3243,9 @@
     // The bridge from the bar end's walkway out to the chapel's island, and the fog bank over its far part: on the scene's
     // root, out of the hall's room, so they stand while the fog hides the hall.
     crossingBridge = BL.pokerCrossingModels.bridge(ctx.renderer.kind === "canvas2d"); S.addChild(root, crossingBridge.root);
+    // The cradle roots grip the far deck from below, so they hang under it and show with it (from ENTER), not with the
+    // island at SWAP, when the walker stands over them.
+    { const h = BL.pokerRoots.build(ctx.renderer.kind === "canvas2d"); for (const g of [h.cradle, h.cradleNodules]) S.addChild(crossingBridge.far, S.createNode({ geometry: g })); }
     bankTier = ""; buildBank();
     { const g = BL.pokerCrossingModels.FOG_RGB; bankFog[0] = g[0] / 255; bankFog[1] = g[1] / 255; bankFog[2] = g[2] / 255; }
     // The offline edition opens the chapel only once its art is chosen: until then a rope closes the landing, and a
@@ -3278,8 +3281,7 @@
     factoryReady = BL.doorReady.create({ code: "factory-scene", scope: "factory" });
     cosmos = Themes.hang({ canvas: ctx.renderer.kind === "canvas2d", sparse: ctx.renderer.kind === "canvas2d" || ctx.renderer.quality === "low" });
     const terrace = BL.pokerTerrace.build(ctx.renderer.kind === "canvas2d");
-    // The basin (poker-aquarium.js) is the only water, under the bridge and all round the chapel's island too, so it
-    // stays on the root with the island, out of the hall's side.
+    // The basin (poker-aquarium.js) is the only water, under the near bridge; it stays on the root, out of the hall's side.
     terraceScope=terrace; S.addChild(hallSide, terrace.root); S.addChild(root, room.hall.aquarium.root);
     for(const {node,seat} of terrace.seatNodes){input.add(node,{kind:"booth",seat});targets.push(node);}
     weather=BL.pokerClub.weather(hallSide,ctx.renderer.kind==="canvas2d");
