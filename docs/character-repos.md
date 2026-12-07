@@ -25,8 +25,13 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     by that name and then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;
     `POST /api/characters/repo/sync` is Check now.
-  - Reading: on sign-in, then from `/api/me` at most every five minutes in the background; an account with no such
-    repository is looked for again once a day, one request. An unchanged
+  - Reading: on sign-in; at once on a push, from the repository's webhook (`POST /api/characters/push`, unsigned and
+    used only as a nudge: it names a repository and the Worker reads it from GitHub as always, at most once every 10 s
+    an account); about once a minute from the island room's existing sweep for each connected player with a
+    repository; and from `/api/me` at most every five minutes. A known repository costs one conditional request for its
+    head commit by id (a 304 while nothing was pushed, which GitHub does not count against the token's limit); who owns
+    it and whether it is public is checked again when that moves and at least daily. An account with no such
+    repository is looked for again on sign-in or once a day, one request. An unchanged
     repository costs one conditional request (a 304). Each character must pass the validator, belong to the owner's
     login, already be in the island's cast as that login's (a new Ooga still joins through the usual pull request
     for now), and not be published by another account. A file that fails keeps its last good revision and the reason
@@ -99,7 +104,7 @@ characters/<handle>/
 
 ## When the island reads it
 
-On sign-in, and on a "Check now" press, the Worker makes one conditional
+On sign-in, on a push (its webhook), about once a minute while the contributor is on the island, and on a "Check now" press, the Worker makes one conditional
 request for the default branch's head commit (an ETag, so an unchanged repository
 costs nothing against the rate limit). Unchanged: done. Changed: it fetches
 `ooga.json` and each `character.json` at that commit, validates them, and stores each
@@ -107,8 +112,8 @@ valid one in R2 under its digest with a D1 row (account, handle, digest, body
 version, commit). An invalid file changes nothing: the last good revision stays, and
 the contributor sees the validator's message in the studio.
 
-Optionally, the repository's workflow template calls a publish hook after its own
-check passes, so a push shows up without signing in again.
+A plain repository webhook, which a contributor's agent adds with one `gh api` call, tells the Worker of a push at
+once. It carries no secret and is never believed: it only says which repository to read.
 
 ## Showing it to everyone
 

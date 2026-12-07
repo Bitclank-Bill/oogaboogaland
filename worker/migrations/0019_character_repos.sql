@@ -9,7 +9,7 @@ CREATE TABLE character_repos (
   repo_id    INTEGER UNIQUE,                  -- GitHub numeric repository id; NULL while none is found
   repo       TEXT,                            -- owner/name when last read, for showing only
   head       TEXT,                            -- the commit last read
-  etag       TEXT,                            -- the repository's ETag then, so an unchanged one costs a 304
+  verified_at INTEGER NOT NULL DEFAULT 0,     -- unix seconds GitHub last confirmed it public and the account's own
   checked_at INTEGER NOT NULL DEFAULT 0,      -- unix seconds of the last read or look
   error      TEXT                             -- what the last read refused, shown to its owner
 );

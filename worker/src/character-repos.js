@@ -3,7 +3,8 @@
 // Nothing is linked by hand. Once found it is followed by GitHub's numeric id, so a rename keeps it and a transfer drops
 // it. The Worker reads it at its default branch's head commit from a signed-in page's look at /api/me (a found one at
 // most every READ_EVERY_S, one conditional request when nothing was pushed; an account with none looked for again at
-// most every LOOK_EVERY_S) and on Check now. Each character the manifest names passes `character-baked.js`'s validator,
+// most every LOOK_EVERY_S), on Check now, from the island room's minute sweep while its owner is connected, and at once on
+// a push its webhook reports (POST /api/characters/push, a nudge only). Each character the manifest names passes `character-baked.js`'s validator,
 // the one the page and the bake tool run, and the ownership rule (its GitHub login is the repository owner's, and today
 // it must already be in the island's cast as that login's), then is kept gzipped in D1 by the SHA-256 of its JSON.
 // Nothing in a repository is run. A repository that goes away, turns private or changes hands withdraws everything it
@@ -16,7 +17,8 @@ import { fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 
 const baked = globalThis.BL.characterBaked;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]{40}$/, DIGEST = /^[a-f0-9]{64}$/;
-export const REPO_NAME = "ooga-characters", MANIFEST_BYTES = 4096, CHARACTERS_PER_REPO = 4, READ_EVERY_S = 300, LOOK_EVERY_S = 86400, CHECK_EVERY_S = 15, FETCH_MS = 8000;
+export const REPO_NAME = "ooga-characters", MANIFEST_BYTES = 4096, CHARACTERS_PER_REPO = 4, READ_EVERY_S = 300, LOOK_EVERY_S = 86400, CHECK_EVERY_S = 15,
+  SWEEP_EVERY_S = 55, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000;
 const LIST_KEY = "https://characters.invalid/published", LIST_S = 30;
 const CAST = new Map(CAST_ROWS.map((row) => [row.handle.toLowerCase(), row]));
 
@@ -24,15 +26,13 @@ export const characterReposEnabled = (env) => !!env.DB && env.CHARACTER_REPOS ==
 
 const refusal = (message) => Object.assign(new Error(message), { refusal: true });
 
-const github = async (env, path, etag) => {
+const github = async (env, path) => {
   const headers = { accept: "application/vnd.github+json", "user-agent": "oogaboogaland-character-repos", "x-github-api-version": "2022-11-28" };
   if (env.GITHUB_TOKEN) headers.authorization = `Bearer ${env.GITHUB_TOKEN}`;
-  if (etag) headers["if-none-match"] = etag;
   const reply = await fetch(`https://api.github.com/${path}`, { headers, redirect: "error", signal: AbortSignal.timeout(FETCH_MS) });
-  if (reply.status === 304) return { unchanged: true };
   if (reply.status === 404) return { missing: true };
   if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
-  return { body: await reply.json(), etag: reply.headers.get("etag") };
+  return { body: await reply.json() };
 };
 
 // A file at an exact commit from GitHub's raw host, read no further than `limit` bytes.
@@ -88,38 +88,61 @@ const withdrawAll = async (env, playerId) => {
   return results.map(({ handle }) => ({ handle, digest: null }));
 };
 
+// A repository's head commit by its id: one request, and with `head` a conditional one that GitHub answers 304 (not
+// counted against the token's limit) while nothing was pushed. `missing` for a repository gone or private.
+const headOf = async (env, repoId, head) => {
+  const headers = { accept: "application/vnd.github.sha", "user-agent": "oogaboogaland-character-repos", "x-github-api-version": "2022-11-28" };
+  if (env.GITHUB_TOKEN) headers.authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  if (head) headers["if-none-match"] = `"${head}"`;
+  const reply = await fetch(`https://api.github.com/repositories/${repoId}/commits/HEAD`, { headers, redirect: "error", signal: AbortSignal.timeout(FETCH_MS) });
+  if (reply.status === 304) return { unchanged: true };
+  if (reply.status === 404) return { missing: true };
+  if (reply.status === 409) throw refusal("The repository has no commits yet");
+  if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
+  const sha = (await reply.text()).trim();
+  if (!SHA.test(sha)) throw new Error("No head commit");
+  return { sha };
+};
+
 // Reads an account's repository, finding it first by the standard's name (`<login>/ooga-characters`) when none is known.
-// `force` skips the conditional request (Check now). Never throws for GitHub's sake: what went wrong is kept in `error`.
-export const syncRepository = async (env, player, force = false) => {
+// A known one costs one conditional request for its head commit; who owns it and whether it is public is checked again
+// when that moves, and at least every VERIFY_EVERY_S. `force` reads everything (Check now). `tell` hears what changed
+// (the island room passes its own broadcast). Never throws for GitHub's sake: what went wrong is kept in `error`.
+export const syncRepository = async (env, player, { force = false, tell = tellRoom } = {}) => {
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
-  const link = await env.DB.prepare("SELECT repo_id, repo, head, etag, error FROM character_repos WHERE player_id = ?").bind(playerId).first() || {};
-  let error = link.error ?? null, head = link.head ?? null, etag = link.etag ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null;
+  const link = await env.DB.prepare("SELECT repo_id, repo, head, verified_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first() || {};
+  let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   const changes = [];
+  const forget = async () => { changes.push(...await withdrawAll(env, playerId)); repoId = repo = head = null; verified = 0; };
   try {
-    const found = repoId ? await github(env, `repositories/${repoId}`, force ? null : etag) : await github(env, `repos/${player.login}/${REPO_NAME}`);
-    if (found.missing) {
-      // None by that name, or one that went away: nothing published from it any more.
-      changes.push(...await withdrawAll(env, playerId));
-      repoId = repo = head = etag = error = null;
-    } else if (!found.unchanged) {
+    let sha = null, missing = false, settled = false;
+    if (repoId && !force && now - verified < VERIFY_EVERY_S) {
+      const h = await headOf(env, repoId, head);
+      if (h.missing) missing = true;
+      else if (h.unchanged || h.sha === head) settled = true;
+      else sha = h.sha;
+    }
+    if (missing) { await forget(); error = null; }
+    else if (!settled) {
+      const found = repoId ? await github(env, `repositories/${repoId}`) : await github(env, `repos/${player.login}/${REPO_NAME}`);
       const info = found.body;
-      if (info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== playerId) {
-        changes.push(...await withdrawAll(env, playerId));
-        repoId = repo = head = etag = null;
+      if (found.missing) { await forget(); error = null; }
+      else if (info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== playerId) {
+        await forget();
         error = `${info.full_name} must be public and belong to your own account`;
       } else {
         const taken = await env.DB.prepare("SELECT player_id FROM character_repos WHERE repo_id = ? AND player_id <> ?").bind(info.id, playerId).first();
         if (taken) throw refusal(`${info.full_name} is already read for another account`);
         if (info.id !== repoId) head = null;
-        repoId = info.id; repo = info.full_name; etag = found.etag;
-        const commit = (await github(env, `repos/${info.full_name}/commits/${encodeURIComponent(info.default_branch)}`)).body;
-        if (!SHA.test(commit?.sha || "")) throw new Error("No head commit");
-        if (force || commit.sha !== head) {
-          const handles = parseManifest(await file(info.full_name, commit.sha, "ooga.json", MANIFEST_BYTES));
+        repoId = info.id; repo = info.full_name; verified = now;
+        if (!sha) sha = (await headOf(env, info.id, null)).sha;
+        if (!sha) throw refusal("The repository has no commits yet");
+        if (force || sha !== head) {
+          const handles = parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           const problems = [], kept = new Set();
           for (const handle of handles) {
             try {
-              const { text, body } = checkCharacter(await file(info.full_name, commit.sha, `characters/${handle}/character.json`, baked.LIMITS.bytes), handle, info.owner.login);
+              const { text, body } = checkCharacter(await file(info.full_name, sha, `characters/${handle}/character.json`, baked.LIMITS.bytes), handle, info.owner.login);
               const digest = await digestOf(text);
               const old = await env.DB.prepare("SELECT player_id, digest FROM character_published WHERE handle = ?").bind(handle).first();
               if (old && old.player_id !== playerId) throw refusal(`${handle}: published by another account`);
@@ -127,7 +150,7 @@ export const syncRepository = async (env, player, force = false) => {
               if (old?.digest === digest) continue;
               await env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at`)
-                .bind(handle, playerId, digest, body, commit.sha, await gzip(text), now).run();
+                .bind(handle, playerId, digest, body, sha, await gzip(text), now).run();
               changes.push({ handle, digest });
             } catch (e) {
               if (!e.refusal) throw e;
@@ -143,22 +166,63 @@ export const syncRepository = async (env, player, force = false) => {
             await env.DB.prepare("DELETE FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, playerId).run();
             changes.push({ handle, digest: null });
           }
-          head = commit.sha;
+          head = sha;
           error = problems.length ? problems.join("; ").slice(0, 500) : null;
         }
       }
     }
   } catch (e) {
     error = e.refusal ? e.message.slice(0, 500) : "GitHub could not be read just now; trying again later";
-    // Asked again in full next time.
-    etag = null;
   }
-  await env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, etag, checked_at, error) VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo, head = excluded.head, etag = excluded.etag,
-    checked_at = excluded.checked_at, error = excluded.error`).bind(playerId, repoId, repo, head, etag, now, error).run();
+  await env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo, head = excluded.head, verified_at = excluded.verified_at,
+    checked_at = excluded.checked_at, error = excluded.error`).bind(playerId, repoId, repo, head, verified, now, error).run();
   if (changes.length) await caches.default.delete(LIST_KEY).catch(() => false);
-  await tellRoom(env, changes);
+  await tell(env, changes);
   return { repo, head, error, checkedAt: now, changes };
+};
+
+// Claims an account's next read: true when it was last read at or before `before`, so two callers at once read it once.
+const claim = async (env, playerId, now, before) => !!(await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at) VALUES (?, ?)
+  ON CONFLICT(player_id) DO UPDATE SET checked_at = excluded.checked_at WHERE character_repos.checked_at <= ?`).bind(playerId, now, before).run()).meta?.changes;
+
+// The island room's one-minute sweep, while players are connected: each connected account with a repository is read
+// again (one conditional request) at most every SWEEP_EVERY_S, so a push shows for its owner and the players around
+// them within about a minute, with no timer of its own and nothing while the room is empty.
+export const sweepRepositories = async (env, ids, tell) => {
+  if (!characterReposEnabled(env) || !ids.length) return 0;
+  const now = Math.floor(Date.now() / 1000), list = ids.slice(0, 64);
+  const { results } = await env.DB.prepare(`SELECT r.player_id AS id, p.login FROM character_repos r JOIN players p ON p.id = r.player_id
+    WHERE r.repo_id IS NOT NULL AND r.checked_at <= ? AND r.player_id IN (${list.map(() => "?").join(",")})`).bind(now - SWEEP_EVERY_S, ...list).all();
+  let read = 0;
+  for (const row of results) if (await claim(env, row.id, now, now - SWEEP_EVERY_S)) { await syncRepository(env, { id: row.id, login: row.login }, { tell }); read++; }
+  return read;
+};
+
+// POST /api/characters/push: a repository webhook's nudge (docs/make-your-ooga.md section 10). Unsigned and never
+// believed: it only names a repository, by GitHub's own header, or a player whose ooga-characters it might be, and the
+// Worker reads that repository from GitHub as it always does, at most once every NUDGE_GAP_S for an account.
+const handlePush = async (request, env, ctx) => {
+  if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: "POST" });
+  const event = request.headers.get("x-github-event");
+  if (event === "ping") return json({ ok: true });
+  if (event !== "push") return json({ ignored: true }, 202);
+  const target = Number(request.headers.get("x-github-hook-installation-target-id"));
+  let row = Number.isSafeInteger(target) && target > 0
+    ? await env.DB.prepare("SELECT p.id, p.login FROM character_repos r JOIN players p ON p.id = r.player_id WHERE r.repo_id = ?").bind(target).first() : null;
+  if (!row) {
+    // A repository the Worker has not found yet: one named as the standard says, on a known player's account.
+    let body = null;
+    try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Not one. */ }
+    const r = body?.repository;
+    if (r?.name === REPO_NAME && Number.isSafeInteger(r.owner?.id))
+      row = await env.DB.prepare("SELECT id, login FROM players WHERE id = ?").bind(r.owner.id).first();
+  }
+  if (row) {
+    const now = Math.floor(Date.now() / 1000);
+    if (await claim(env, row.id, now, now - NUDGE_GAP_S)) ctx?.waitUntil(syncRepository(env, row).catch(() => {}));
+  }
+  return json({ ok: true }, 202);
 };
 
 // From /api/me: a found repository is read again at most every READ_EVERY_S, and an account without one is looked for
@@ -200,7 +264,7 @@ const handleRepo = async (request, env, url) => {
   const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at) VALUES (?, ?)
     ON CONFLICT(player_id) DO UPDATE SET checked_at = excluded.checked_at WHERE character_repos.checked_at <= ?`).bind(player.id, now, now - CHECK_EVERY_S).run();
   if (!claimed.meta?.changes) return json({ error: "Checked a moment ago; try again shortly" }, 429, { "retry-after": String(CHECK_EVERY_S) });
-  await syncRepository(env, player, true);
+  await syncRepository(env, player, { force: true });
   return json(await status(env, player.id));
 };
 
@@ -231,5 +295,6 @@ const handlePublished = async (request, env, url, ctx) => {
 export const handleCharacterRepos = (request, env, url, ctx) => {
   if (!characterReposEnabled(env)) return json({ error: "not found" }, 404);
   if (url.pathname === "/api/characters/published" || url.pathname.startsWith("/api/characters/published/")) return handlePublished(request, env, url, ctx);
+  if (url.pathname === "/api/characters/push") return handlePush(request, env, ctx);
   return handleRepo(request, env, url);
 };

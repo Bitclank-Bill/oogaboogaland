@@ -459,9 +459,10 @@ The island looks for exactly one repository per player and never anywhere else:
   everything it published: the island shows its own copy again.
 - **Branch:** the default branch (usually `main`). The island reads its newest commit and
   nothing else, so a change shows only once it is pushed there.
-- **Nothing else to set.** No collaborators, deploy keys, tokens, secrets, webhooks, GitHub
-  Apps or Actions. Do not add any for the island's sake, and never put a token or password
-  in the repository: it is public.
+- **One webhook, and nothing else.** The webhook below tells the island the moment the
+  player pushes. No collaborators, deploy keys, tokens, secrets, GitHub Apps or Actions: do
+  not add any for the island's sake, and never put a token or password in the repository,
+  or in the webhook: it is public.
 
 Renaming the repository later is harmless (the island remembers it by GitHub's id), but keep
 the name: it is how the island found it, and how it finds it again if it is ever recreated.
@@ -507,6 +508,24 @@ cd ..
 `gh repo create` with a bare name makes it on the signed-in account. Check the owner it
 printed is the player's login.
 
+Then add the webhook, so a push shows within seconds instead of within a minute. It needs no
+secret: the island treats it only as a nudge to go and read the repository itself, and
+believes nothing it says. One per island the player plays on (the address of each is in
+**Not everywhere yet** above):
+
+```bash
+gh api repos/<login>/ooga-characters/hooks -f name=web -F active=true -f 'events[]=push' \
+  -f config[url]=https://oogabooga.land/api/characters/push -f config[content_type]=json
+```
+
+For staging, the same with
+`config[url]=https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev/api/characters/push`.
+`gh` signed in as in section 1 is allowed to do this on the player's own repository. GitHub
+sends a `ping` straight away; `gh api repos/<login>/ooga-characters/hooks` lists the hooks, and
+each one's **Recent Deliveries** on GitHub (the repository's **Settings**, **Webhooks**) shows
+whether the island answered (`200` for the ping, `202` for a push). Without the webhook
+everything still works, a little slower.
+
 ### Bake and push a change
 
 1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
@@ -536,10 +555,10 @@ printed is the player's login.
 
 ### When the island shows it
 
-- **Signing in** makes the island look at once. Otherwise, while the player is signed in, it
-  reads the repository again at most every five minutes, and an account it found no
-  repository for is looked at again once a day. The quickest way to have a fresh push read is
-  to sign out and in again.
+- **With the webhook**, a push is read within seconds. Without it, the island reads the
+  repository about once a minute while the player is on the island, and on every sign-in.
+  An account it found no repository for is looked at again on sign-in or once a day, so the
+  first push of a new repository shows fastest with the webhook, or by signing out and in.
 - Players near them see the new look straight away when it has the same parts as before (new
   colours, meshes or proportions). A change that adds or removes parts shows from the next
   place they walk into, and for everyone else from their next visit.

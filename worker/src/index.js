@@ -136,7 +136,7 @@ export default {
     if (url.pathname.startsWith("/api/equipment/hats/")) return handleEquipmentHat(request, env, url);
     if (url.pathname === "/api/characters/catalog") return handleCharacterCatalog(request, env);
     if (url.pathname.startsWith("/api/characters/portraits/")) return handleCharacterPortrait(request, env);
-    if (url.pathname.startsWith("/api/characters/repo") || url.pathname.startsWith("/api/characters/published")) return handleCharacterRepos(request, env, url, ctx);
+    if (url.pathname.startsWith("/api/characters/repo") || url.pathname.startsWith("/api/characters/published") || url.pathname === "/api/characters/push") return handleCharacterRepos(request, env, url, ctx);
     if (url.pathname === "/api/world") return handleWorld(request, env, ctx);
     if (url.pathname === "/api/world/live") return handleWorldLive(request, env);
     if (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/")) return handleChats(request, env, url);
