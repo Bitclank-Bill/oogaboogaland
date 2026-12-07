@@ -81,7 +81,7 @@ A kind, in `games.js`:
   at once.
 - **Saving.** While the game runs, its record is saved every 5 s and on each change. A restarted object (every deploy
   restarts every object and drops every socket) picks the game up if the record is under 10 minutes old (or the
-  kind's own `resumeMs`), and deletes it otherwise. A game that has run down deletes its record, and an alarm set with the first save deletes one left
+  kind's own `keepMs`), and deletes it otherwise. A game that has run down deletes its record, and an alarm set with the first save deletes one left
   older than that.
 - **Durable kinds.** For a kind with `durable` (the poker tables) the game's record goes in one storage put with the
   accounts' records the game hands over, without `allowUnconfirmed`, and before the state that follows is sent, so the
@@ -102,7 +102,7 @@ A kind, in `games.js`:
   (`accountWrites()`, after every join, leave, message and tick; null deletes), and deleted by
   `forgetAccount(name, id)`, which DELETE /api/me calls on every venue of every such kind (game-summaries.js
   `forgetGameAccounts`, which asks a venue that fails twice more): the account's socket is kicked `deleted`, the game
-  lets go of it (`forget`), and its record goes. The alarm also sweeps any record 30 days past its stamp
+  lets go of it (`forget`), and its record goes. For kinds with the default account retention, the alarm also sweeps any record 30 days past its stamp
   (`ACCOUNT_KEEP_MS`), so a record a deletion never reached is gone within 30 days: nothing can refresh it once the
   account is gone.
 - **Summaries.** `summary(name)` (an RPC) answers the game's `summary(now)`. It binds and wakes the object but starts
@@ -209,7 +209,7 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   gunner a gun, the first claim keeping it) and each player's weapon (`arms`), so a page coming in sees them at once.
 - **The ships kept.** One ship and one rowboat a player, at most 80 in all, kept by `owner:kind` past their owner's page
   closing, for `TTL` (an hour) from their owner's last `helm` or `use`, checked as the land ticks and as a player
-  joins, never on a timer. They are saved with the record, and the kind's `resumeMs` (an hour, in place of
+  joins, never on a timer. They are saved with the record, and the kind's `keepMs` (an hour, in place of
   `RESUME_MS`) keeps that record and its sweep's alarm for as long; a restart picks the ships up within their hour,
   the quest's open passages only within 10 minutes of the last save (`RULES_MS`, `restore(data, now, at)`). Limits: 320
   characters a message; `ship` 24 a second, `gun` 2, `mend` 1, `shot` 12, `arm` 1, `atk` 10.
@@ -249,7 +249,7 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   (scene-keep.js `BL.keepLink`): it stays open across the switch between them and both send `here`, so what has
   been opened is kept however long a visitor stays inside.
 - **What stays on the room.** Presence, poses and voice, as for every scene. The land is far bigger than the room's
-  ±160 m bound on a position, so each pose is sent from the middle of the area it is in, under that area's zone
+  ±360 m bound on a position, so each pose is sent from the middle of the area it is in, under that area's zone
   (zone-map.js `FRAME_SETS`).
 
 ## Ember Den's tables (poker)
@@ -405,6 +405,8 @@ while it is awake. A four-player hunt is about 12,000 billed requests an hour. T
 longer relays the hunt.
 
 ## Privacy
+
+The hosted DSB rescue keeps its world checkpoint indefinitely, including stray routes and generations, simulation time, and outstanding piles. It contains no account ownership. Its private `account:<id>` record keeps the adopted dog (id, name and breed), scoop count, migration status, last drop time, and the last command, sequence and result for reconnects. It has no inactivity expiry. Account deletion closes rescue admission, evicts the socket and erases the record. Same-zone peers receive the dog and its current pose under a session identifier. Companion poses live only in memory.
 
 While a hunt runs, its object's storage holds the hunt as the rules snapshot it, which includes its players' numeric
 account ids. The record is deleted when the hunt ends. An alarm set with its first save deletes one left 10 minutes

@@ -26,7 +26,7 @@
 //
 // The ships are instances (docs: AGENTS.md, Valhodl): one ship and one rowboat a player at most, taken from a stand
 // that stays where it is. They outlast their owner's page: kept while they are used, and for `TTL` after their owner
-// last steered, rowed or stood aboard, and saved with the record so a restart keeps them (the kind's `resumeMs`); one
+// last steered, rowed or stood aboard, and saved with the record so a restart keeps them (the kind's `keepMs`); one
 // older than that goes, checked as the land ticks and as someone joins, never on a timer. Each row names its owner's
 // account and display name, as the island's presence does.
 //
@@ -286,7 +286,7 @@ const create = (at, env) => {
 export const keep = {
   id: "keep", code: 2, version: 1, venues: ["keep"], tickMs: 100, stateEvery: 2,
   // A record outlasts its players this long, for the ships left lying about (the quest's passages keep only RULES_MS).
-  resumeMs: TTL,
+  keepMs: TTL,
   limits: { sockets: 40, chars: 320 },
   buckets: { act: { rate: 4, burst: 8 }, here: { rate: 0.1, burst: 2 }, lv: { rate: 0.2, burst: 4 }, ship: { rate: 24, burst: 24 }, gun: { rate: 2, burst: 4 }, mend: { rate: 1, burst: 3 }, shot: { rate: 12, burst: 20 }, arm: { rate: 1, burst: 4 }, atk: { rate: 10, burst: 10 }, hit: { rate: 10, burst: 10 }, pos: { rate: 6, burst: 8 }, fhit: { rate: 20, burst: 30 } , swready: { rate: 2, burst: 6 }, swship: { rate: 24, burst: 24 }, swhit: { rate: 16, burst: 24 }, swmend: { rate: 1, burst: 3 }, swgun: { rate: 2, burst: 4 } },
   bucketOf: (t) => t === "here" || t === "lv" || t === "ship" || t === "gun" || t === "mend" || t === "shot" || t === "arm" || t === "atk" || t === "hit" || t === "pos" || t === "fhit" || t === "swready" || t === "swship" || t === "swhit" || t === "swmend" || t === "swgun" ? t : "act",

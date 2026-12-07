@@ -199,7 +199,7 @@ test("rule: one ship and one rowboat a player, kept an hour past their last use 
   assert.ok(data, "a ship lying about is a record");
   assert.equal(again.restore(data, now + 20 * 60000, now), true);
   assert.deepEqual(again.state().ships.map((r) => [r[0], r[1], r[8], r[9]]), [[1, "small", 0, "Ann"]]);
-  assert.equal(keep.resumeMs, 60 * 60000, "the record outlasts its players an hour");
+  assert.equal(keep.keepMs, 60 * 60000, "the record outlasts its players an hour");
 });
 
 test("rule: the Keep runs the land's raiders while anyone is in it, hunting whoever is afloat, and names whose guns sank one", () => {

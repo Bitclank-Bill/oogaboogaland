@@ -3260,12 +3260,18 @@
       travel.plan = null;
       travel.manual = false;
     };
+    const clearSeat = cave => {
+      const seat = cave.camp.seat;
+      if (!seat) return;
+      if (seat.sitter === cave) seat.sitter = null;
+      seat.poseLegs?.(cave.parts, false);
+      cave.camp.seat = null;
+    };
     const startSleep = (cave, settle = false) => {
       // A passive NPC beams into bed: no walk from the pile, no seat kept.
       settle = settle || cave.nonInteractive;
       if (cave.nonInteractive) {
-        if (cave.camp.seat?.sitter === cave) cave.camp.seat.sitter = null;
-        cave.camp.seat = null;
+        clearSeat(cave);
         cave.hop = cave.hopV = cave.jumps = 0;
         cave.leap.vx = cave.leap.vz = cave.leap.land = 0;
       }
@@ -3343,8 +3349,7 @@
       cave.parts.head.geometry = state === "sleeping" ? cave.headClosed : cave.headOpen;
       resetPose(cave);
       if (beam) {
-        if (cave.camp.seat?.sitter === cave) cave.camp.seat.sitter = null;
-        cave.camp.seat = null;
+        clearSeat(cave);
         cave.hop = cave.hopV = cave.jumps = 0;
         cave.leap.vx = cave.leap.vz = cave.leap.land = 0;
         cave.bedTravel.plan = cave.bedTravel.route = null;
@@ -4704,9 +4709,8 @@
       const finish = () => {
         if (cave.camp.seat !== seat || !walkable(seat.walkAt.x, exitZ, seat.walkAt.x, exitZ, seat.floor, cave.bodyHeight, cave)) return false;
         if (seat.releaseEquipment) seat.releaseEquipment(cave);
-        seat.sitter = null;
         seat.entry = seat.exit = null;
-        cave.camp.seat = null;
+        clearSeat(cave);
         cave.root.quaternion = null;
         cave.root.rotation.x = cave.root.rotation.z = 0;
         standPose(cave);
@@ -4734,7 +4738,7 @@
       cave.camp.seat = seat;
       seat.sitter = cave;
       cave.root.rotation.y = seat.ry;
-      setVec(cave.root.position, seat.x, seat.y + cave.traits.height * 0.08, seat.z);
+      setVec(cave.root.position, seat.x, seat.y + cave.traits.height * (seat.hipLift ?? .08), seat.z);
       return true;
     };
     const beginPanic = (cave) => {
@@ -4976,7 +4980,8 @@
       if (c.seat) {
         if (cave === player && !c.seat.lockMovement && Math.hypot(steer.x, steer.z) > 0.05 && standPlayer(cave, true) && !c.seat) return false;
         standPose(cave);
-        parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+        if (c.seat.poseLegs) c.seat.poseLegs(parts, true);
+        else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
         parts.armR.rotation.x = parts.armL.rotation.x = -0.75;
         // A modelled body lying in its seat has its elbows nearly straight, so its arms rest at its sides.
         if (cave.modelled) parts.forearmR.rotation.x = parts.forearmL.rotation.x = c.seat.lying ? -LYING_ELBOW : -cave.elbow.rest;
@@ -7815,7 +7820,7 @@
       if (ctx.onBody) ctx.onBody(body, false);
       stopBurst(body); stopReload(body);
       releaseBedroll(body);
-      if (body.camp.seat) { body.camp.seat.sitter = null; body.camp.seat = null; }
+      clearSeat(body);
       discardBody(body);
       for (const bullet of bulletPool) if (bullet.source === body) bullet.source = null;
       if (npc && npc.localBody === body) npc.localBody = null;
@@ -7946,10 +7951,7 @@
         disposeBody(cave);
         return;
       }
-      if (cave.camp.seat && !standPlayer(cave)) {
-        cave.camp.seat.sitter = null;
-        cave.camp.seat = null;
-      }
+      if (cave.camp.seat && !standPlayer(cave)) clearSeat(cave);
       if (cave.bedTravel.manual && cave.state === "sleeping") {
         cave.bedTravel.manual = false;
         player = null;
@@ -8025,7 +8027,7 @@
       if (cave.ladder) { cave.ladder.plane = null; cave.ladder.mix = 0; cave.ladder.cooldown = 0; }
       stopReload(cave);
       clearShoulder(cave);
-      if (cave.camp.seat) { cave.camp.seat.sitter = null; cave.camp.seat = null; }
+      clearSeat(cave);
       if (cave.camp.rolling) { cave.camp.rolling = false; cave.root.quaternion = null; }
       if (cave.bedTravel.manual) wakePlayer();
       elevatePlayer(0);
@@ -8788,7 +8790,7 @@
         stopBurst(cave);
         stopReload(cave);
         releaseBedroll(cave);
-        if (cave.camp.seat) cave.camp.seat.sitter = null;
+        clearSeat(cave);
         for (const node of cave.hitNodes) input.remove(node);
         removeChild(root, cave.root);
         removeChild(root, cave.sleepWeapons);

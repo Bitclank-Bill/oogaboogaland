@@ -16,7 +16,7 @@
 // at once too. While the game runs it saves the kind's record every `SAVE_MS` and on every change, so an instance
 // started again (a deploy drops every socket and restarts every object) picks the game up where it stopped; a game that
 // runs down deletes its own, and an alarm set with the first save deletes one left older than `RESUME_MS` (or the
-// kind's own `resumeMs`: the Keep's ships outlast their players an hour), so no record (it names its players' accounts)
+// kind's own `keepMs`: the Keep's ships outlast their players an hour), so no record (it names its players' accounts)
 // outlives its game, even when nobody comes back to wake the object. A kind's `restore(data, now, at)` hears when its
 // record was saved.
 //
@@ -59,6 +59,7 @@ export class GameHost extends DurableObject {
     this.name = "";
     this.timer = 0;
     this.ticks = 0;
+    this.forgetGeneration = 0;
     this.savedAt = 0;
     this.stored = false;
     this.sweeping = false;
@@ -79,7 +80,7 @@ export class GameHost extends DurableObject {
       const alarmAt = await ctx.storage.getAlarm();
       this.sweeping = alarmAt !== null;
       this.alarmAt = alarmAt || 0;
-      if (saved && typeof saved === "object" && this.bind(saved.name) && Date.now() - saved.at < this.resumeMs()) this.game.restore(saved.data, Date.now(), saved.at);
+      if (saved && typeof saved === "object" && this.bind(saved.name) && Date.now() - saved.at < this.keepMs()) this.game.restore(saved.data, Date.now(), saved.at);
       else if (saved) await ctx.storage.delete("game");
       // The sockets that slept with the object join its game again, so a kind that counts who follows it (a poker
       // table, the island's world) runs for them, each account with its record.
@@ -96,11 +97,11 @@ export class GameHost extends DurableObject {
   }
 
   // How long a record outlasts its last save: the kind's own, else `RESUME_MS`.
-  resumeMs() {
-    return this.kind && this.kind.resumeMs > 0 ? this.kind.resumeMs : RESUME_MS;
+  keepMs() {
+    return this.kind && this.kind.keepMs > 0 ? this.kind.keepMs : RESUME_MS;
   }
 
-  // The records' sweep: the game's left `resumeMs` after its last save goes, and each account's left `ACCOUNT_KEEP_MS`
+  // The records' sweep: the game's left `keepMs()` after its last save goes, and each account's left `ACCOUNT_KEEP_MS`
   // (or one with no stamp); the alarm is set again for the next to come due.
   async alarm() {
     this.sweeping = false;
@@ -116,14 +117,16 @@ export class GameHost extends DurableObject {
     const saved = await this.ctx.storage.get("game");
     if (saved) {
       if (saved.name && !this.kind) this.bind(saved.name);
-      if (now - saved.at >= this.resumeMs()) await this.ctx.storage.delete("game");
-      else next = Math.min(next, saved.at + this.resumeMs());
+      const keep = this.keepMs();
+      if (now - saved.at >= keep) await this.ctx.storage.delete("game");
+      else next = Math.min(next, saved.at + keep);
     }
     for (const [key, kept] of await this.ctx.storage.list({ prefix: ACCOUNT })) {
       const at = kept && Number.isFinite(kept.at) ? kept.at : 0;
       if (kept && kept.name && this.bind(kept.name) && this.game.owes && this.game.owes(Number(key.slice(ACCOUNT.length)), kept)) { next = Math.min(next, now + RETRY_MS); continue; }
-      if (now - at >= ACCOUNT_KEEP_MS) await this.ctx.storage.delete(key);
-      else next = Math.min(next, at + ACCOUNT_KEEP_MS);
+      const keep = this.kind?.accountKeepMs ?? ACCOUNT_KEEP_MS;
+      if (now - at >= keep) await this.ctx.storage.delete(key);
+      else next = Math.min(next, at + keep);
     }
     if (next < Infinity) this.sweep(next);
     await this.work();
@@ -187,9 +190,17 @@ export class GameHost extends DurableObject {
     if (who ? !who.contributor : !watching) return new Response("Contributors with an Ooga only", { status: 403 });
     if (!this.bind(name)) return new Response("No such game", { status: 404 });
     if (watching && !this.kind.watchers) return new Response("Sign in first", { status: 403 });
+    const generation = this.forgetGeneration;
+    if (who && this.kind.admit) {
+      try {
+        if (!await this.kind.admit(this.env, who.id, request.headers.get("x-game-session"))) return new Response("Session expired", {status:403});
+      } catch { return new Response("Account check unavailable", {status:503}); }
+    }
     const kept = who && this.kind.accounts ? (await this.ctx.storage.get(ACCOUNT + who.id)) ?? null : null;
+    // Reload the latest owner after admission, then fence deletion across both reads.
+    if (this.kind.admit && generation !== this.forgetGeneration) return new Response("Retry connection", {status:503});
     // A record's account came back: its sweep starts over.
-    if (kept) this.keepAccount(who.id, kept, Date.now());
+    if (kept && this.kind.accountKeepMs !== Infinity) this.keepAccount(who.id, kept, Date.now());
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -240,7 +251,7 @@ export class GameHost extends DurableObject {
     const said = this.game.message(p, msg, now), changed = !!said && !said.relay;
     if (changed) this.save(now);
     this.flush();
-    if (changed) this.broadcastState(now);
+    if (changed) { if (!this.kind.stateOnTick) this.broadcastState(now); }
     else if (said && said.relay) this.relay(p, said.relay);
     this.schedule();
     return this.work();
@@ -350,11 +361,12 @@ export class GameHost extends DurableObject {
   // goes. `name` is this object's, as the Worker named it; true once done.
   async forgetAccount(name, id) {
     if (!this.bind(name) || !this.kind.accounts || !Number.isSafeInteger(id) || id <= 0) return false;
+    this.forgetGeneration++;
     const p = this.sockets.get(id);
     if (p) this.evict(p, "deleted");
     const now = Date.now(), changed = this.game.forget ? this.game.forget(id, now) : false;
     if (!this.kind.durable) this.flush();
-    else if (!await this.save(now)) return false;
+    else if ((this.stored || changed || this.kind.keepMs !== Infinity) && !await this.save(now)) return false;
     await this.ctx.storage.delete(ACCOUNT + id);
     if (changed) this.broadcastState(now);
     this.schedule();
@@ -387,7 +399,7 @@ export class GameHost extends DurableObject {
     this.ticks++;
     this.inspect.count("ticks");
     this.inspect.peak("late", now - this.tickDue);
-    if (changed || now - this.savedAt >= SAVE_MS) this.save(now);
+    if (changed || now - this.savedAt >= (this.kind.saveMs ?? SAVE_MS)) this.save(now);
     this.flush();
     if (this.sockets.size) {
       if (this.game.motion(this.frame, now)) this.broadcast(this.bytes.slice(0, WIRE.encode(this.frame, this.bytes)));
@@ -422,7 +434,7 @@ export class GameHost extends DurableObject {
     const data = this.game.save(), put = {}, gone = [];
     for (const [id, kept] of writes) {
       if (kept === null) gone.push(ACCOUNT + id);
-      else { put[ACCOUNT + id] = { ...kept, name: this.name, at: now }; this.sweep(now + ACCOUNT_KEEP_MS); }
+      else { put[ACCOUNT + id] = { ...kept, name: this.name, at: now }; if (this.kind.accountKeepMs !== Infinity) this.sweep(now + (this.kind.accountKeepMs ?? ACCOUNT_KEEP_MS)); }
     }
     if (data !== null) put.game = { name: this.name, at: now, data };
     else if (this.stored) gone.push("game");
@@ -431,7 +443,7 @@ export class GameHost extends DurableObject {
     if (this.kind.durable) { if (Object.keys(put).length) jobs.push(this.ctx.storage.put(put)); }
     else if (data !== null) jobs.push(this.ctx.storage.put("game", put.game, { allowUnconfirmed: true }));
     if (gone.length) jobs.push(this.ctx.storage.delete(gone.length === 1 ? gone[0] : gone));
-    if (data !== null) this.sweep(now + this.resumeMs());
+    if (data !== null && this.keepMs() !== Infinity) this.sweep(now + this.keepMs());
     return Promise.all(jobs).then(() => true, (error) => {
       if (!this.kind.durable) return false;
       this.inspect.event("save failed", null, { error: String((error && error.message) || error || "") });
