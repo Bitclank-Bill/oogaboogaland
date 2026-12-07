@@ -46022,6 +46022,52 @@ const pokerCrossingChecks = (BL) => {
   }
   record("veil: the bank covers the island and the far bridge and nothing of the walkway",
     C.inBank(C.X, C.CHAPEL_Z) && C.inBank(C.X, C.LAND_Z) && !C.inBank(C.X, C.HEAD_Z) && !C.inBank(C.X, C.HEAD_Z - 10));
+  pokerRootsChecks(BL);
+};
+const pokerRootsChecks = (BL) => {
+  const C = BL.pokerCrossing, R = BL.pokerRoots, T = BL.pokerCrossingModels.TRUSS_Y, B = C.BANK;
+  // Rule: the roots come from a fixed seed, so every page (and every player in the room) sees the same island: a
+  // second load of the module in a fresh realm lists the same roots.
+  {
+    const again = { window: { BL: { math: BL.math, models: BL.models, pokerCrossing: C, pokerCrossingModels: BL.pokerCrossingModels } } };
+    runInNewContext(readFileSync(join(root, "src/js/poker-roots.js"), "utf8"), again);
+    const hang = R.ROOTS.filter(r => !r.cradle), cradle = R.ROOTS.filter(r => r.cradle);
+    record("roots: the island's roots are the same on every load, about sixty hanging and six cradling the deck",
+      JSON.stringify(again.window.BL.pokerRoots.ROOTS) === JSON.stringify(R.ROOTS) && hang.length >= 50 && hang.length <= 70 && cradle.length === 6,
+      JSON.stringify({ hang: hang.length, cradle: cradle.length }));
+  }
+  // Rule: nothing grows out of thin air or up through the ground: every root leaves the rock under the island's
+  // footprint (a branch on its parent's curve), a hanging root never rises above y -2 and stays in the fog bank, and a
+  // cradle root runs under the far deck below its truss, never past the fog's front.
+  {
+    const bad = [];
+    for (const r of R.ROOTS) {
+      const [fx, fy, fz] = r.from, sampled = Array.from({ length: 65 }, (_, k) => [k / 64, R.at(r, k / 64)]);
+      const fromOk = r.parent ? fy <= -2 : C.rim(fx, fz, 0) && fy < 0;
+      const onParent = !r.parent || Array.from({ length: 4001 }, (_, k) => R.at(R.ROOTS.find(p => p.id === r.parent), k / 4000)).some(p => Math.hypot(p[0] - fx, p[1] - fy, p[2] - fz) < .05);
+      const bodyOk = r.cradle
+        ? sampled.every(([t, p]) => p[2] <= C.LAND_Z || (Math.abs(p[0] - C.X) <= BL.pokerCrossingModels.EDGE + .5 && p[1] + 1.17 * r.radius * (1 - (1 - R.TIP) * t) <= T + .05 && p[2] <= C.FOG_Z))
+        : sampled.every(([, p]) => p[1] <= -2 && p[0] >= B.x0 && p[0] <= B.x1 && p[2] >= B.z0 && p[2] <= B.z1 && p[1] >= B.bottom);
+      if (!(fromOk && onParent && bodyOk)) bad.push(r.id + ":" + (fromOk ? "" : "from") + (onParent ? "" : "parent") + (bodyOk ? "" : "body"));
+    }
+    const reach = R.ROOTS.filter(r => !r.cradle).map(r => R.at(r, 1)[1]);
+    record("roots: every root leaves the rock under the island, hangs below it inside the fog, or cradles the deck under its truss",
+      !bad.length && Math.min(...reach) >= -96 && Math.max(...R.ROOTS.filter(r => !r.cradle && !r.parent).map(r => R.at(r, 1)[1])) <= -40,
+      JSON.stringify({ bad: bad.slice(0, 8), lowest: +Math.min(...reach).toFixed(1) }));
+  }
+  // Rule: the low tiers and Canvas 2D hold frame rate with the roots: the lite set has under 40% of the full set's
+  // faces, and the full set stays under 60,000.
+  // Rule: the list is the only source of the roots: one more entry, by hand, is one more root and its nodule.
+  {
+    const faces = g => g.roots.faces.length + g.nodules.faces.length, full = faces(R.build(false)), lite = faces(R.build(true));
+    const extra = { id: "by-hand", from: [C.X, -20, C.ISLE.cz], path: [[C.X + 2, -40, C.ISLE.cz + 1], [C.X + 3, -60, C.ISLE.cz]], radius: .5, nodules: [{ at: .5, r: .6 }] };
+    const more = R.build(false, [...R.ROOTS, extra]);
+    record("roots: the lite roots cost under 40% of the full set's faces, and the full set under 60,000",
+      lite < .4 * full && full < 60000 && R.build(false) === R.build(false), JSON.stringify({ full, lite, share: +(lite / full).toFixed(3) }));
+    record("roots: one more entry in the list adds a root and its nodule, with no model code changed",
+      more.roots.faces.length > R.build(false).roots.faces.length && more.nodules.faces.length > R.build(false).nodules.faces.length,
+      JSON.stringify({ roots: [R.build(false).roots.faces.length, more.roots.faces.length], nodules: [R.build(false).nodules.faces.length, more.nodules.faces.length] }));
+  }
 };
 // BEGIN pokerEveningChecks
 // Banana Club's evening light, the floor's checker and the orange runner (grand hall wave 1). The record of the evening
