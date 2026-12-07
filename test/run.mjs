@@ -47752,6 +47752,27 @@ const vacancyChecks = async BL => {
 // Cycle-safe JSON.stringify: an already-seen object becomes a fixed marker, so equal structures still stringify equal.
 const cycleSafe = value => { const seen=new Set(); return JSON.stringify(value,(key,v)=>v&&typeof v==="object"?seen.has(v)?"[cycle]":(seen.add(v),v):v); };
 
+// rule: a fog veil hides the sky and everything that pierced the fog, in both renderers. Measured through the Canvas 2D
+// renderer on a recording context: a far box that pierces the fog wholly, under a sky, with no veil, the whole veil, half
+// of it, and the whole veil on a `fogKeep` geometry. (WebGL's half takes the same factor in its sky pass and pierce.)
+const fogVeilChecks = BL => {
+  const fills = [], base = document.createElement("canvas").getContext("2d");
+  const ctx = { ...base, globalAlpha: 1, fillStyle: "", fill() { fills.push([this.fillStyle, this.globalAlpha]); }, fillRect() { fills.push([this.fillStyle, this.globalAlpha]); } };
+  const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 64, height: 48 });
+  const S = BL.scene, root = S.createNode(), geometry = BL.models.box({ w: 4, h: 4, d: 4, color: "#e54232" });
+  geometry.fogPierce = 1; S.addChild(root, S.createNode({ geometry, position: { x: 0, y: 0, z: -40 } }));
+  const camera = S.createCamera({ fov: 60, near: .1, far: 200 }); camera.position = { x: 0, y: 0, z: 0 }; camera.target = { x: 0, y: 0, z: -1 };
+  const FOG = "rgb(51,102,153)";
+  const frame = (fogVeil, keep) => { geometry.fogKeep = keep; fills.length = 0; R.render(root, camera, { clear: [0, 0, 0], horizon: [.9, .5, .2], zenith: [.1, .1, .4], fog: [.2, .4, .6], fogNear: 2, fogFar: 15, fogVeil });
+    // The background's fill, then the veil's over it when there is one, then the box's one face in view.
+    return { veil: fills.length === 3 && fills[1][0] === FOG ? fills[1][1] : null, box: fills[fills.length - 1][0], fills: fills.length }; };
+  const none = frame(0, false), whole = frame(1, false), half = frame(.5, false), kept = frame(1, true);
+  R.dispose();
+  record("fog veil: with no veil the sky stands unveiled and a piercing box keeps its colour; the whole veil paints the fog over the sky and takes the box into the fog's colour, half of it half, and a fogKeep geometry still pierces",
+    none.veil === null && none.box !== FOG && whole.veil === 1 && whole.box === FOG && half.veil === .5 && half.box !== FOG && half.box !== none.box && kept.veil === 1 && kept.box === none.box,
+    JSON.stringify({ none, whole, half, kept }));
+};
+
 // Rule: exterior dressing must preserve the exact support surface and usable routes at every tier.
 // rule: the visitor hears only their own Ooga's footsteps (#181): one on each foot plant of the driven Ooga's walk,
 // none standing, in the air, on a ladder or afloat, and none for an Ooga it does not drive.
@@ -58603,6 +58624,7 @@ const unitChecks = async () => {
   await integrationChecks(BL);
   walletShareChecks(BL);
   footstepChecks(BL);
+  fogVeilChecks(BL);
   await voiceAloneChecks();
   await voiceFailureChecks();
   await voiceReturnChecks();

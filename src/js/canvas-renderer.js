@@ -466,6 +466,10 @@
     // Fog toward a colour; fogNear/fogFar start at 1e8/1e8+1 so it stays off until a frame sets one.
     const fogRgb = [0, 0, 0];
     let fogNear = 1e8, fogFar = 1e8 + 1;
+    // The fog veil (`fogVeil`, only with `fog`): the background gives up that share to the fog's colour, painted over
+    // it in `veilStyle`, and so does every face's fogPierce but a `fogKeep` geometry's.
+    let fogVeil = 0, veilStyle = "";
+    const veilInts = [-1, -1, -1];
     const smooth = (value) => {
       const t = Math.max(0, Math.min(1, value));
       return t * t * (3 - 2 * t);
@@ -1013,7 +1017,7 @@
               const cb = lerp(b * scorch, heat * (0.01 + ember * ember * ember * 0.74), ember * 0.9);
               const tip = node.tip > 1.5 ? 0 : node.tip || 0;
               const fog = (localMatrixGlyph ? smooth((glyphDistance - fogNear) / (fogFar - fogNear)) : Math.min(1, Math.max(0, (-rec.depth - fogNear) / (fogFar - fogNear))))
-                * (1 - (node.geometry.fogPierce || 0));
+                * (1 - (node.geometry.fogPierce || 0) * (node.geometry.fogKeep ? 1 : 1 - fogVeil));
               const beam = localMatrixGlyph ? 0 : spotEnergy(centerX, centerY, centerZ, nx, ny, nz) * (1 - Math.min(1, emissive));
               let pointR = 0, pointG = 0, pointB = 0;
               if (characterProjection && (node.geometry.characterPart || node.geometry.receiveProjection)) {
@@ -2202,9 +2206,18 @@
         fogRgb[2] = fog[2] * 255;
         fogNear = near0;
         fogFar = Math.max(far0, near0 + 1);
+        fogVeil = opts.fogVeil > 0 ? Math.min(1, opts.fogVeil) : 0;
+        if (fogVeil > 0) {
+          const vr = Math.round(fogRgb[0]), vg = Math.round(fogRgb[1]), vb = Math.round(fogRgb[2]);
+          if (vr !== veilInts[0] || vg !== veilInts[1] || vb !== veilInts[2]) {
+            veilInts[0] = vr; veilInts[1] = vg; veilInts[2] = vb;
+            veilStyle = `rgb(${vr},${vg},${vb})`;
+          }
+        }
       } else {
       fogNear = 1e8;
       fogFar = 1e8 + 1;
+      fogVeil = 0;
       }
       const gradientSky = !!(horizon && zenith) && !opts.viewRoots;
       if (gradientSky) buildSky(horizon, zenith);
@@ -2382,6 +2395,13 @@
               ctx.restore();
             }
           }
+        }
+        // The fog veil takes the background (sky, moon, clear colour) into the fog by its share.
+        if (fogVeil > 0) {
+          ctx.globalAlpha = fogVeil;
+          ctx.fillStyle = veilStyle;
+          ctx.fillRect(0, 0, width, height);
+          ctx.globalAlpha = 1;
         }
       }
       ctx.lineJoin = "round";
