@@ -19,7 +19,6 @@
           if (rnd(x, y, z) < chance) v.set(x, y, z, grey);
   };
 
-  // Rock weapon
   const boulderGeometry = (h) => {
     const geo = geometry();
     const u = h / 16;
@@ -106,7 +105,6 @@
     },
 
     dress: {
-      // Head: red fur, grey tips, orange nose
       skull(k, v) {
         const red = k.color("#ed3025");
         const dark = k.color("#b91d18");
@@ -116,13 +114,11 @@
 
         v.fill(-1, 7, 0, 7, -1, 5, redJ);
 
-        // aged grey tips on top and sides
         greyTips(v, grey, 0, 6, 7, 7, -1, 5, 0.35);
         greyTips(v, grey, 0, 6, 0, 7, -1, -1, 0.22);
         greyTips(v, grey, -1, -1, 2, 7, 0, 5, 0.2);
         greyTips(v, grey, 7, 7, 2, 7, 0, 5, 0.2);
 
-        // orange nose
         v.set(3, 3, 6, orange);
         v.set(2, 3, 6, orange);
         v.set(4, 3, 6, orange);
@@ -137,14 +133,12 @@
         return true;
       },
 
-      // Big eyes, angry brows, black snarl, broken tooth
       eyes(k, v) {
         const white = k.color("#ffffff");
         const black = k.color("#080808");
         const tooth = k.color("#f0e6bd");
         const brokenTooth = k.color("#b8aa78");
 
-        // big white eyes
         for (const x0 of [1, 4]) {
           for (let dx = 0; dx < 2; dx++) {
             for (let y = 4; y <= 6; y++) {
@@ -154,11 +148,9 @@
           }
         }
 
-        // pupils
         v.set(1, 5, 6, black);
         v.set(5, 5, 6, black);
 
-      // angry brows slanting down toward the nose
         v.set(0, 7, 6, black);
         v.set(1, 7, 6, black);
         v.set(2, 6, 6, black);
@@ -166,14 +158,12 @@
         v.set(5, 7, 6, black);
         v.set(4, 6, 6, black);
 
-        // snarl: wide black mouth with turned-down corners
         v.fill(1, 5, 0, 1, 6, 6, black);
         v.set(0, 0, 6, black);
         v.set(6, 0, 6, black);
         v.set(0, 1, 6, black);
         v.set(6, 1, 6, black);
 
-        // teeth: two whole, one broken (shorter, darker)
         v.set(1, 1, 6, tooth);
         v.set(1, 0, 6, tooth);
         v.set(3, 1, 6, tooth);
@@ -183,7 +173,6 @@
         return true;
       },
 
-      // Body: red fur + leopard-print loincloth
       torso(k, v) {
         const red = k.color("#ed3025");
         const dark = k.color("#b91d18");
@@ -198,7 +187,6 @@
         const LOIN_TOP = 2;
         v.fill(0, 7, 0, LOIN_TOP, 0, 5, tan);
 
-        // leopard spots
         for (let x = 0; x <= 7; x++)
           for (let y = 0; y <= LOIN_TOP; y++)
             for (let z = 0; z <= 5; z++)
@@ -207,7 +195,6 @@
         return true;
       },
 
-      // Weapon: a rock
       club(k) {
         return {
           default: boulderGeometry(k.h),
