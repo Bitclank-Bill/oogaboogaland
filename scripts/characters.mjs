@@ -9,6 +9,7 @@
 // voice) and its look code (dress). --json prints exactly the row half, in the
 // column names a backend would use, so seeding or checking a table is one command;
 // dress has no column and stays in the repository.
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { dirname, join } from "node:path";
@@ -30,7 +31,9 @@ export const writeCharacters = () => {
     if (problem) throw new Error(`characters-baked/${f}: ${problem}`);
     if (handle !== f.slice(0, -5)) throw new Error(`characters-baked/${f}: names ${handle}`);
     if (coded.has(handle.toLowerCase())) throw new Error(`characters-baked/${f}: ${handle} also has a file in src/characters/`);
-    return `// ---- characters-baked/${f} ----\nwindow.BL.characters.add(window.BL.characterBaked.entry(${JSON.stringify(JSON.parse(text))}));`;
+    // Its digest is the one the Worker publishes it under (worker/src/character-repos.js), so a page knows it has it.
+    const json = JSON.stringify(JSON.parse(text)), digest = createHash("sha256").update(json).digest("hex");
+    return `// ---- characters-baked/${f} ----\nwindow.BL.characters.add(window.BL.characterBaked.entry(${json}, "${digest}"));`;
   });
   const body = [...files.map((f) => `// ---- characters/${f} ----\n${readFileSync(join(dir, f), "utf8").trim().replace(/\r\n/g, "\n")}`), ...bakedBody].join("\n\n");
   // Left alone when it already says this, and otherwise replaced whole by a rename, so a page or build reading it

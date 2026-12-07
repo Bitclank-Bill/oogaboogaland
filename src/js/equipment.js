@@ -185,6 +185,8 @@
   };
   const apply = (cave, value) => {
     if (!cave || !BL.characterEquipment) return;
+    // A character published anew from its owner's repository rebuilds this body first (character-live.js).
+    BL.characterLive?.refresh(cave);
     const old = applied.get(cave);
     // A body still waiting on the wardrobe's chunk asks again once its retry step has passed (`loadWardrobe` keeps it).
     if (old && old.value === value && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }

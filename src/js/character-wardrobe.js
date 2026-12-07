@@ -248,5 +248,8 @@
     return true;
   };
   const wearing = (cave) => { const state = worn.get(cave); return state && (state.key || state.maskKey || state.pet) ? state.key + "|" + state.maskKey + (state.pet ? "|pet@" + state.pet : "") : ""; };
-  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), supports, wearing };
+  // A body rebuilt from a new revision of its character (character-live.js): `base` the template its nodes were cloned
+  // from, false where the two builds differ in shape.
+  const rebuild = (cave, base, target) => swap(cave, { base, current: cave.template }, target);
+  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), supports, wearing, rebuild };
 })();

@@ -259,7 +259,8 @@
   };
 
   // The registry row a baked file stands for: its character with the hooks it was baked from, by name only.
-  const entry = (data) => ({ ...data.character, dress: Object.freeze(Object.fromEntries(data.hooks.map((h) => [h, true]))), baked: data });
+  // `digest`, the SHA-256 of its JSON, is what the Worker publishes it under (character-live.js compares it).
+  const entry = (data, digest) => ({ ...data.character, dress: Object.freeze(Object.fromEntries(data.hooks.map((h) => [h, true]))), baked: data, ...(digest ? { digest } : null) });
 
   BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, HOOKS, validate, bake, restore, entry });
 })();

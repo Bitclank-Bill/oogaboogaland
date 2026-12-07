@@ -1,0 +1,25 @@
+-- Characters read from contributors' own repositories (docs/character-repos.md). An account links one public
+-- repository, by GitHub's numeric repository id, so a rename cannot hand it to anyone else; each character it publishes
+-- is kept as its validated baked file, gzipped, by the SHA-256 of its JSON. Deleting the account deletes both.
+
+CREATE TABLE character_repos (
+  player_id  INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+  repo_id    INTEGER NOT NULL UNIQUE,         -- GitHub numeric repository id
+  repo       TEXT    NOT NULL,                -- owner/name when last read, for showing only
+  head       TEXT,                            -- the commit last read
+  etag       TEXT,                            -- the repository's ETag then, so an unchanged one costs a 304
+  checked_at INTEGER NOT NULL DEFAULT 0,      -- unix seconds of the last read
+  error      TEXT                             -- what the last read refused, shown to its owner
+);
+
+CREATE TABLE character_published (
+  handle       TEXT    PRIMARY KEY COLLATE NOCASE,
+  player_id    INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  digest       TEXT    NOT NULL,              -- SHA-256 hex of the baked JSON
+  body         TEXT    NOT NULL,              -- the body version it was baked against
+  commit_sha   TEXT    NOT NULL,
+  data         BLOB    NOT NULL,              -- the baked JSON, gzipped
+  published_at INTEGER NOT NULL
+);
+CREATE INDEX character_published_player ON character_published(player_id);
+CREATE INDEX character_published_digest ON character_published(digest);

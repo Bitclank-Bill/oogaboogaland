@@ -1,8 +1,9 @@
 # Characters from contributors' own repositories
 
-Status: the baked format, its validator and the repository reader are built, and one character has moved: w-s-bitcoin's
-Ooga is read from [w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker reading
-repositories on sign-in, live swaps for nearby players and the studio's publish button are still to do.
+Status: the baked format, its validator, the repository reader and the Worker's side are built, and one character has
+moved: w-s-bitcoin's Ooga is read from [w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters).
+The Worker's side is on in staging (`CHARACTER_REPOS`) and off in production. Still to do: a place in the page to link
+a repository (today only the API), new handles not yet in the cast, and the studio's publish button.
 
 ## What exists now
 
@@ -18,6 +19,24 @@ repositories on sign-in, live swaps for nearby players and the studio's publish 
 - All 70 characters of the cast bake, pass the validator and restore to the same nodes, meshes, heads and pixels as
   their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
   largest (Bitcoin-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
+- `worker/src/character-repos.js` (migration `0019_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
+  - `GET`, `POST {"repository": "owner/name"}` and `DELETE /api/characters/repo` for the signed-in account, and
+    `POST /api/characters/repo/sync`. Linking refuses a repository that is private or not the account's own (by numeric
+    ids) or already linked to another account.
+  - Reading: on linking, on Sync, and from `/api/me` at most every five minutes in the background. An unchanged
+    repository costs one conditional request (a 304). Each character must pass the validator, belong to the owner's
+    login, already be in the island's cast as that login's (a new Ooga still joins through the usual pull request
+    for now), and not be published by another account. A file that fails keeps its last good revision and the reason
+    is shown in `error`; a character the manifest stops naming is withdrawn.
+  - Storage: the canonical JSON gzipped in D1 by its SHA-256, not R2 (Bitcoin-Bill is 271 KB gzipped, well inside a
+    row). Deleting the account deletes the link and everything it published.
+  - Public: `GET /api/characters/published` (the list, at the edge for 30 s) and `/api/characters/published/<digest>`
+    (the file, gzipped and immutable). The room's `charactersPublished` tells every live page of a change.
+- `src/js/character-live.js`: a page whose Worker reads repositories reads the list once and the room's notices after,
+  fetches a revision it lacks by digest, checks it with the same validator and puts it in the registry. The page's
+  built copy carries its digest, so a page built from the published file fetches nothing. The visitor's own Ooga and
+  every other player's are rebuilt in place on their next equipment pass when the new build has the same shape (new
+  meshes, colours or proportions); a revision that adds or removes parts shows from the next scene, as do NPC copies.
 - In this first version a baked character wears shared hats but not wardrobe body, colour or head pieces, which
   rebuild an Ooga from its hooks.
 
@@ -215,7 +234,7 @@ one at a time.
 
 - **GitHub.** One conditional request per sign-in per linked account, a few more on a
   change, through the Worker's existing token.
-- **Storage.** A few tens of KB per revision in R2, a row in D1.
+- **Storage.** One D1 row per published character, its file gzipped (tens to a few hundred KB).
 - **Room.** One digest per body record, sent only on a change.
 - **Not covered:** a genuinely new kind of behaviour or movement still needs a game
   change from us. Looks, gear, colours, voice and existing behaviours never need a

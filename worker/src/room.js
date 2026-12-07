@@ -634,6 +634,15 @@ export class Room extends DurableObject {
     }, game);
   }
 
+  // Binding-only notification from character-repos.js: characters published (a digest) or withdrawn (null) from a
+  // contributor's repository. Every live page fetches the file once and swaps that Ooga in place (character-live.js).
+  async charactersPublished(changes) {
+    if (this.copy || !this.players.size || !Array.isArray(changes)) return;
+    const list = changes.filter((c) => c && typeof c.handle === "string" && (c.digest === null || /^[a-f0-9]{64}$/.test(c.digest))).slice(0, 8)
+      .map((c) => ({ handle: c.handle, digest: c.digest }));
+    if (list.length) this.broadcast({ t: "characters", list });
+  }
+
   // Binding-only account API. Saving in the hosted Studio never opens or replaces a room socket.
   equipmentFor(id, tokenHash, command = null) { return equipmentRoom.request(this, id, tokenHash, command); }
   equipmentCharacter(login, id) {

@@ -24,6 +24,17 @@
     list.sort((a, b) => a.joined - b.joined || (a.handle < b.handle ? -1 : 1));
   };
   const get = (handle) => byHandle.get(String(handle).toLowerCase()) || null;
+  // A character published from its owner's repository in place of the one this page was built with (character-live.js):
+  // the same handle and owner, in the same roster place.
+  const replace = (character) => {
+    const old = get(character.handle);
+    if (!old || old.handle !== character.handle || (old.github || old.handle).toLowerCase() !== (character.github || character.handle).toLowerCase())
+      throw new Error(`characters: ${character.handle} cannot replace another character`);
+    character.joined = old.joined; character.lastCommit = old.lastCommit;
+    for (const [key, value] of byHandle) if (value === old) byHandle.set(key, character);
+    list[list.indexOf(old)] = character;
+    return old;
+  };
   // External activity is keyed by current GitHub login, never by a permanent art handle.
   const ownedBy = (login) => { const c = get(login); return c && (c.github || c.handle).toLowerCase() === String(login).toLowerCase() ? c : null; };
   const displayOfLogin = (login) => { const c = ownedBy(login); return (c && (c.display || c.handle)) || String(login); };
@@ -104,5 +115,5 @@
     if (look.height) traits.height = look.height;
     return traits;
   };
-  BL.characters = { add, get, ownedBy, all, displayOf, displayOfLogin, applyCatalog, traitsFor };
+  BL.characters = { add, replace, get, ownedBy, all, displayOf, displayOfLogin, applyCatalog, traitsFor };
 })();
