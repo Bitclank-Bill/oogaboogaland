@@ -196,7 +196,7 @@
       }
     }
     frame.castShadow=false;
-    pane.glass=.065; pane.glassOpacity=.065; pane.glassGrazing=.38; pane.castShadow=false;
+    pane.glassOpacity=.065; pane.glassGrazing=.38; pane.castShadow=false;
     return {frame,pane,lining:channelLining(lite)};
   };
   // The brass fixes the shoreline. A fine surface above the orange bed carries the
@@ -234,7 +234,7 @@
       if(Math.abs((a+b)*.5-Math.PI)>Math.PI/8)
         M.face(g,[v,u,vertex(a,POOL.ro,GLASS_BOTTOM),vertex(b,POOL.ro,GLASS_BOTTOM)],edge,{emissive:.55});
     }
-    g.glass=.07;g.glassOpacity=.07;g.glassGrazing=.26;g.castShadow=false;
+    g.glassOpacity=.07;g.glassGrazing=.26;g.castShadow=false;
     return g;
   };
   // The two lanes turn beneath the vault leaf and feed the glazed indexing shelves.
@@ -376,7 +376,7 @@
     const runners=M.moved(M.merge(...rails),0,railY,0);
     runners.chrome=.62;
     for(const f of runners.faces)f.emissive=.38;
-    pane.glass=.065; pane.glassOpacity=.065; pane.glassGrazing=.32; pane.castShadow=false;
+    pane.glassOpacity=.065; pane.glassGrazing=.32; pane.castShadow=false;
     return { frame:M.merge(...frame), pane, runners, tray:cast(0,.026,0,.47,.044,.46,platinum,.009,.38) };
   };
   const packetMesh = () => {

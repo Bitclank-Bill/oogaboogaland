@@ -40452,8 +40452,11 @@ const coldStorageDialogs = `(() => { const l = document.getElementById("htlc-loc
     return { lock: l.open, pay: c.open, wrong: w.hidden ? null : w.textContent, tablet: c.querySelector("[data-sign]").getAttribute("aria-label"), note: c.querySelector("#htlc-pay-note").textContent,
       button: c.querySelector("[data-htlc=pay]").textContent, solved: BL.scenes.poker.debug.poker.htlc.solved, ice: BL.scenes.poker.debug.poker.salons.frozen.coinIce.visible }; })()`;
 const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the frozen coin opens only for the right preimage, the payment is pretend and sends nothing, and the same Ooga arrives on the Lightning Factory floor", run: async b => {
-  // Opened from clear floor between the coin's chair and the room's front, room to walk every way.
-  const at = await b.evaluate(coldStorageAt(3.6, 2.2));
+  const at = await b.evaluate(coldStorageAt(2.45, .65));
+  const hint = () => b.evaluate('document.querySelector("#hint").textContent');
+  const signerHint = await hint();
+  await b.evaluate(coldStorageAt(3.2, 1.2, false));
+  const coinHint = await hint();
   const key = (k, code, vk, down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: k.length === 1 ? k : undefined } : { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
   const press = async (k, code, vk) => { await key(k, code, vk, true); await key(k, code, vk, false); };
   const centre = sel => b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -40472,6 +40475,14 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
   try {
     await press(" ", "Space", 32);
     await until(`document.getElementById("htlc-lock").open`);
+    record("cold storage: the signer names its inspection and the overlapping coin prompt opens the padlock",
+      signerHint==="Offline signer · Space: inspect" && coinHint==="Frozen coin · Space: try the padlock",JSON.stringify({signerHint,coinHint}));
+    await press("Escape", "Escape", 27);
+    await until('!document.getElementById("htlc-lock").open');
+    // The movement check below needs clear floor between the chair and the front of the room.
+    await b.evaluate(coldStorageAt(3.6, 2.2, false));
+    await press(" ", "Space", 32);
+    await until('document.getElementById("htlc-lock").open');
     await unlock("satoshi");
     await until(`!document.querySelector("#htlc-lock [data-htlc=wrong]").hidden`);
     wrong = await b.evaluate(coldStorageDialogs);
@@ -45128,8 +45139,10 @@ const pokerFloorChecks = (BL) => {
     for(const liteSet of [false,true]){
       const hall=BL.pokerHall.build(liteSet);
       S.updateWorld(hall.root,null);
-      const glazing=nodesOf(hall.root).filter(n=>n.geometry?.glassOpacity)
-        .flatMap(n=>polys(n)).filter(p=>Math.abs(area(p))>1e-8 && p.every(v=>Math.abs(v[1]-Fl.TOP-.032)<1e-5));
+      const panes=nodesOf(hall.root).filter(n=>n.geometry?.glassOpacity && polys(n).some(p=>Math.abs(area(p))>1e-8 && p.every(v=>Math.abs(v[1]-Fl.TOP-.032)<1e-5)));
+      record("poker gallery: the channel, lake and vault panes draw in the reflective glass pass ("+(liteSet?"lite":"full")+")",
+        panes.length===3 && panes.every(n=>!n.geometry.glass && n.geometry.glassGrazing>0));
+      const glazing=panes.flatMap(n=>polys(n)).filter(p=>Math.abs(area(p))>1e-8 && p.every(v=>Math.abs(v[1]-Fl.TOP-.032)<1e-5));
       const blocks=hall.root.children.filter(n=>n.geometry?.frostZ || (n.scale.x>=.12 && n.scale.x<.5 && n.scale.x===n.scale.y && n.scale.x===n.scale.z));
       let maxError=0,missing=0,inside=0;
       for(let t=0;t<120;t++){

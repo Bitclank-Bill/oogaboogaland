@@ -1081,7 +1081,7 @@
                 }
               }
               // Clear panes pick up the key light and become brighter toward a glancing view.
-              if (node.geometry.glass && node.geometry.glassOpacity && node.geometry.glassGrazing) {
+              if (node.geometry.glassOpacity && node.geometry.glassGrazing) {
                 const dx=perspectiveWeight*(eye.x-centerX)+orthographicDepth*view[2];
                 const dy=perspectiveWeight*(eye.y-centerY)+orthographicDepth*view[6];
                 const dz=perspectiveWeight*(eye.z-centerZ)+orthographicDepth*view[10];
