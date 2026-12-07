@@ -44,7 +44,7 @@
 //
 // And ShipWars (src/js/keep-shipwars.js, imported unchanged): the faction sea battle run from the ShipWars dock. Its
 // lobby is whoever's page says it stands in a zone there (`pos`); a page sends `swready { on }`, and in a match
-// `swship { s, x, z, yaw, v }` (a captain's ship), `swhit { s, n }` (a ball of theirs that met an enemy ship, checked
+// `swship { s, x, z, yaw, v }` (a captain's ship), `swhit { s, n, f }` (a ball of theirs that met an enemy ship, `f` the ship it left from, checked
 // and taken off her hull here), `swmend { s, n }` and `swgun { s, g }` / `{ off }`. The state carries the match as
 // `sw` and the leaderboard as `swb` (worker/src/shipwars.js: each faction's wins and losses and its top captains),
 // read from D1 as the object starts and after each match, whose result is recorded there once. While a match runs
@@ -133,7 +133,7 @@ const parse = (m) => {
     const x = num(m.x, -SPAN, SPAN), z = num(m.z, -SPAN, SPAN), yaw = num(m.yaw, -10, 10), v = num(m.v, -40, 40);
     return !swShip(m.s) || x === null || z === null || yaw === null || v === null ? null : { t: "swship", s: m.s, x, z, yaw, v };
   }
-  if (m.t === "swhit") return swShip(m.s) && typeof m.n === "number" && m.n > 0 && m.n <= 2 ? { t: "swhit", s: m.s, n: m.n } : null;
+  if (m.t === "swhit") return swShip(m.s) && typeof m.n === "number" && m.n > 0 && m.n <= 2 && (m.f === undefined || swShip(m.f)) ? { t: "swhit", s: m.s, n: m.n, f: m.f } : null;
   if (m.t === "swmend") return swShip(m.s) && Number.isInteger(m.n) && m.n >= 1 && m.n <= 3 ? { t: "swmend", s: m.s, n: m.n } : null;
   if (m.t === "swgun") return m.off ? { t: "swgun", off: true } : swShip(m.s) && Number.isInteger(m.g) && m.g >= 0 && m.g < GUNS ? { t: "swgun", s: m.s, g: m.g } : null;
   if (m.t === "hit") return Number.isInteger(m.r) && m.r >= 0 && m.r < RAIDERS && typeof m.n === "number" && m.n > 0 && m.n <= 20 ? { t: "hit", r: m.r, n: m.n, mine: m.mine === true } : null;
@@ -228,7 +228,7 @@ const create = (at, env) => {
       sw.back(p.id);
       if (m.t === "swready") { sw.ready(p.id, m.on); return false; }
       if (m.t === "swship") { sw.move(p.id, m.s, m.x, m.z, m.yaw, m.v, now / 1000); return false; }
-      if (m.t === "swhit") { sw.hit(p.id, m.s, m.n); settle(); return false; }
+      if (m.t === "swhit") { sw.hit(p.id, m.s, m.n, m.f); settle(); return false; }
       if (m.t === "swmend") { sw.mend(p.id, m.s, m.n); return false; }
       if (m.t === "swgun") { if (m.off) sw.ungun(p.id); else sw.gun(p.id, m.s, m.g); return false; }
       if (m.t === "ship") return ship(p, m, now);

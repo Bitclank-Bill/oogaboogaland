@@ -1,6 +1,7 @@
 // A signed-in player's Valhodl progress (D1 `keep_progress`, migration 0020), so it follows the account to any device.
 // `GET /api/keep/progress` answers the record (`{ revision, data }`, revision 0 and no data before the first save);
-// `PUT` takes `{ revision, data }` and saves it if `revision` is the one stored, else answers 409 with what is stored.
+// `PUT` takes `{ revision, data, w }` and saves it if `revision` is the one stored, else answers 409 with what is stored;
+// `w`, the page's id for the write, is kept with the record so the same write sent again is answered, not merged twice.
 // Every answer with a record also carries its `summary` (the rules' own: level, rank, ship level and ship rank),
 // worked out here from what is stored, so the account's levels and ranks are the server's word, not the page's.
 // `data` is `{ p, purse, quests }`: the progress state the page's rules keep (src/js/keep-progress.js, imported here
@@ -80,6 +81,11 @@ export const creditOf = (raw) => {
   for (const k of CREDIT) out[k] = c && Number.isFinite(c[k]) ? Math.max(0, Math.min(P.POOL[k], c[k])) : P.POOL[k];
   return out;
 };
+/** The id the page gave the write that saved a record, kept beside its credit (`w`), or null. */
+const writeOf = (raw) => {
+  try { const c = typeof raw === "string" ? JSON.parse(raw) : null; return c && typeof c.w === "string" ? c.w : null; } catch { return null; }
+};
+const WRITE_ID = /^[A-Za-z0-9-]{8,40}$/;
 /** What the quests in `done` and not in `was` pay (keep-progress.js `QUEST_XP`, `SEA_QUESTS`, `QUEST_BANANAS`); nothing
  *  for a first write (`was` null), which `IMPORT` bounds. */
 const questReward = (was, done) => {
@@ -100,8 +106,14 @@ export const bound = (prev, next, seconds, credit = null) => {
   for (const k of CREDIT) A[k] = prev ? Math.min(P.POOL[k], have[k] + earned[k]) : IMPORT[k];
   // A quest done since `prev` pays its own reward on top of the pool, once: `done` records it, and the rules refuse to pay
   // a quest twice, so its experience and bananas are credited by the quest rather than by time.
-  const quest = questReward(prev ? base.p.done || [] : null, next.p.done);
   let cut = false;
+  // A quest once done stays done: a write that leaves one out has it put back, so no quest is paid twice by dropping
+  // it from one write and claiming it again in the next.
+  if (prev) {
+    const kept = base.p.done || [], lost = kept.filter((id) => !next.p.done.includes(id));
+    if (lost.length) { next.p.done = [...next.p.done, ...lost]; cut = true; }
+  }
+  const quest = questReward(prev ? base.p.done || [] : null, next.p.done);
   const cap = (now, was, most) => { if (now - was > most) { cut = true; return was + most; } return now; };
   next.p.xp = cap(next.p.xp, base.p.xp, A.xp + quest.xp);
   next.p.shipXp = cap(next.p.shipXp, base.p.shipXp, A.shipXp + quest.shipXp);
@@ -119,7 +131,7 @@ const read = async (db, id) => {
   if (!row) return null;
   let data = null;
   try { data = dataOf(JSON.parse(row.data)); } catch { data = null; }
-  return { data, revision: row.revision, updated: row.updated_at, credit: creditOf(row.credit) };
+  return { data, revision: row.revision, updated: row.updated_at, credit: creditOf(row.credit), write: writeOf(row.credit) };
 };
 
 export const createKeepProgressHandler = (session = getSessionFromRequest, now = () => Date.now()) => async (request, env) => {
@@ -139,14 +151,18 @@ export const createKeepProgressHandler = (session = getSessionFromRequest, now =
   let body;
   try { body = JSON.parse(raw); } catch { return json({ error: "invalid" }, 400); }
   const data = isObject(body) ? dataOf(body.data) : null;
-  if (!data || !int(body.revision, 0, Number.MAX_SAFE_INTEGER - 1)) return json({ error: "invalid" }, 400);
+  const write = body.w === undefined ? null : typeof body.w === "string" && WRITE_ID.test(body.w) ? body.w : false;
+  if (!data || write === false || !int(body.revision, 0, Number.MAX_SAFE_INTEGER - 1)) return json({ error: "invalid" }, 400);
   const have = stored ? stored.revision : 0;
+  // The same write again (its answer was lost on the way back, and the page tries it once more): it is already saved,
+  // so the record as saved is answered as its own, never merged in a second time.
+  if (write && stored && stored.data && stored.write === write && have === body.revision + 1) return json({ revision: have, data: stored.data, cut: false, again: true, summary: P.summary(stored.data.p) });
   if (body.revision !== have) return json({ error: "stale", revision: have, data: stored ? stored.data : null }, 409);
   const at = now(), { cut, left } = bound(stored && stored.data, data, stored ? (at - stored.updated) / 1000 : 0, stored ? stored.credit : null), revision = have + 1;
   try {
     const result = await env.DB.prepare(`INSERT INTO keep_progress (player_id, data, revision, updated_at, credit) VALUES (?1, ?2, ?3, ?4, ?6)
       ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, revision = excluded.revision, updated_at = excluded.updated_at, credit = excluded.credit
-      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify(left)).run();
+      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify(write ? { ...left, w: write } : left)).run();
     if (!result.meta || result.meta.changes !== 1) {
       const now2 = await read(env.DB, id);
       return json({ error: "stale", revision: now2 ? now2.revision : 0, data: now2 ? now2.data : null }, 409);

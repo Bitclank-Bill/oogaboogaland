@@ -194,16 +194,18 @@
   // levels and upgrades the higher, each quest the further step (`order(id, step)`, its index in the quest's steps),
   // and the weapon in hand and each weapon's chosen level `mine`'s where this page changed them. All three are whole
   // records `{ p, purse, quests }` and none is changed; the answer is a new one.
+  const BANANAS_MAX = 1e9;
   const merge = (base, mine, stored, order) => {
-    const B = base || { p: fresh(), purse: { bananas: 0 }, quests: {} }, gain = (b, m, st) => st + Math.max(0, m - b);
+    // Each count gains no further than the most it can hold, so the merge of two copies near it still loads.
+    const B = base || { p: fresh(), purse: { bananas: 0 }, quests: {} }, gain = (b, m, st, most) => Math.min(most, st + Math.max(0, m - b));
     const join = (a = [], b = []) => [...new Set([...a, ...b])];
     const highest = (a = {}, b = {}) => { const out = { ...a }; for (const k of Object.keys(b)) out[k] = Math.max(out[k] || 0, b[k]); return out; };
-    const p = { ...stored.p, xp: gain(B.p.xp, mine.p.xp, stored.p.xp), shipXp: gain(B.p.shipXp, mine.p.shipXp, stored.p.shipXp),
+    const p = { ...stored.p, xp: gain(B.p.xp, mine.p.xp, stored.p.xp, MAX_XP), shipXp: gain(B.p.shipXp, mine.p.shipXp, stored.p.shipXp, MAX_SHIP_XP),
       mastery: {}, ships: join(stored.p.ships, mine.p.ships), done: join(stored.p.done, mine.p.done), shot: join(stored.p.shot, mine.p.shot), gear: join(stored.p.gear, mine.p.gear), upgrades: {} };
-    for (const id of new Set([...Object.keys(stored.p.mastery || {}), ...Object.keys(mine.p.mastery || {})])) p.mastery[id] = gain((B.p.mastery || {})[id] || 0, (mine.p.mastery || {})[id] || 0, (stored.p.mastery || {})[id] || 0);
+    for (const id of new Set([...Object.keys(stored.p.mastery || {}), ...Object.keys(mine.p.mastery || {})])) p.mastery[id] = gain((B.p.mastery || {})[id] || 0, (mine.p.mastery || {})[id] || 0, (stored.p.mastery || {})[id] || 0, MAX_MASTERY);
     for (const c of new Set([...Object.keys(stored.p.upgrades || {}), ...Object.keys(mine.p.upgrades || {})])) p.upgrades[c] = highest((stored.p.upgrades || {})[c], (mine.p.upgrades || {})[c]);
     const BP = B.purse || {}, MP = mine.purse, SP = stored.purse;
-    const purse = { ...SP, bananas: Math.max(0, SP.bananas + (MP.bananas - (BP.bananas || 0))), owned: join(SP.owned, MP.owned), levels: highest(SP.levels, MP.levels),
+    const purse = { ...SP, bananas: Math.min(BANANAS_MAX, Math.max(0, SP.bananas + (MP.bananas - (BP.bananas || 0)))), owned: join(SP.owned, MP.owned), levels: highest(SP.levels, MP.levels),
       active: MP.active !== BP.active ? MP.active : SP.active, use: { ...SP.use } };
     for (const id of Object.keys(MP.use || {})) if ((BP.use || {})[id] !== MP.use[id]) purse.use[id] = MP.use[id];
     const quests = { ...stored.quests };

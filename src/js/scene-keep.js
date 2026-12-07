@@ -1118,7 +1118,7 @@
   // quest's step, and as they leave. The server bounds what a write may gain and answers what it kept, which is taken.
   const SYNC = { every: 10, soon: 1, retry: 15, url: "/api/keep/progress" };
   const sync = (() => {
-    let revision = 0, account = null, loaded = false, busy = false, pending = false, wait = 0, adopting = false, saved = null, retry = 0, failed = false, base = null, before = null;
+    let revision = 0, account = null, loaded = false, busy = false, pending = false, wait = 0, adopting = false, saved = null, retry = 0, failed = false, base = null, before = null, lost = null;
     const signedIn = () => !!(BL.net && BL.net.state.backend && BL.net.state.me);
     const data = () => ({ p: progress.state, purse: purse.snapshot(), quests: quests.snapshot() });
     // `base`: the copy the account holds at `revision`, as this page last heard it, which a copy written meanwhile by
@@ -1126,20 +1126,32 @@
     const clone = (d) => d ? JSON.parse(JSON.stringify(d)) : null;
     const order = (id, step) => { const q = QUEST_BY_ID.get(id); return q ? q.steps.indexOf(step) : -1; };
     const merged = (from, stored) => PROG.merge(from, clone(data()), stored, order);
+    // A copy whose progress does not load is never taken: this page keeps its own rather than an empty one.
     const adopt = (d) => {
+      const p = PROG.load(d.p);
+      if (!p) return false;
       adopting = true;
-      try { progress.replace(PROG.load(d.p) || PROG.fresh()); purse.replace(d.purse); quests.replace(d.quests); } finally { adopting = false; }
+      try { progress.replace(p); purse.replace(d.purse); quests.replace(d.quests); } finally { adopting = false; }
+      return true;
     };
+    // Each write carries an id (`w`). One whose answer never came back (`lost`) is sent again under the same id, so
+    // if it was saved after all the server answers it as saved rather than this page merging it in a second time.
+    const writeId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
     const push = async (keepalive = false) => {
       if (!loaded || busy || account === null) return;
       busy = true; pending = false;
-      const id = account;
+      const id = account, w = lost && lost.revision === revision ? lost.w : writeId();
+      lost = { w, revision };
       try {
-        const r = await fetch(SYNC.url, { method: "PUT", credentials: "same-origin", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify({ revision, data: data() }) });
+        const r = await fetch(SYNC.url, { method: "PUT", credentials: "same-origin", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify({ revision, data: data(), w }) });
         const b = await r.json().catch(() => null);
-        if (account !== id || !b) return;
+        if (account !== id) return;
+        if (!b) { pending = true; wait = SYNC.every; return; }
+        lost = null;
         if (b.summary !== undefined) saved = b.summary;
-        if (r.ok) { revision = b.revision; base = clone(b.data); if (b.cut) adopt(b.data); }
+        // Saved before (`again`): what this page played since that write is written next.
+        if (r.ok && b.again) { revision = b.revision; base = clone(b.data); pending = true; wait = SYNC.soon; }
+        else if (r.ok) { revision = b.revision; base = clone(b.data); if (b.cut) adopt(b.data); }
         // Written elsewhere meanwhile (another tab): what each copy added since the one both grew from is kept, the
         // merge taken here and written back at once (a purchase or a spend on either side stands).
         else if (r.status === 409) {
@@ -1147,13 +1159,15 @@
           if (b.data) { adopt(merged(base, b.data)); base = clone(b.data); }
           pending = true; wait = SYNC.soon;
         }
+        // Refused for now (the limiter, the server busy): nothing was saved, so it is written again later.
+        else { pending = true; wait = SYNC.retry; }
       } catch { pending = true; wait = SYNC.every; } finally { busy = false; }
     };
     const load = async () => {
       if (!signedIn()) { account = null; loaded = false; return; }
       const id = BL.net.state.me.id;
       if (account === id) return;
-      account = id; loaded = false; revision = 0; saved = null;
+      account = id; loaded = false; revision = 0; saved = null; lost = null;
       // This page's copy as the first try found it, so a read that comes only after a failure merges what was played
       // meanwhile into the account's copy rather than either taking the other's place.
       if (!failed) before = clone(data());
@@ -5251,7 +5265,7 @@
       addChild(root, node);
       const smoke = [];
       for (let k = 0; k < IRON_TRAIL.n; k++) { const p = createNode({ geometry: IRON_TRAIL.geo(), visible: false, sightHidden: true }); addChild(root, p); smoke.push({ node: p, age: IRON_TRAIL.life }); }
-      s.balls.push({ node, light, on: false, flash: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, trail: 0, from: null, hostile: false, mine: false, smoke, next: 0, run: 0 });
+      s.balls.push({ node, light, on: false, flash: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, trail: 0, from: null, sws: -1, hostile: false, mine: false, smoke, next: 0, run: 0 });
     }
     // The impacts' own pools, so a burst never takes the slam's: each an orb, rings, a ring of smoke and a fire.
     const smoke = impactSmoke(), blaze = BL.blaze.smooth();
@@ -5330,7 +5344,7 @@
     if (c.wait > 0 || leaving) return;
     const b = s.balls.find((q) => !q.on && q.flash <= 0);
     if (!b) return;
-    b.on = true; b.t = 0; b.trail = 0; b.from = c.t; b.hostile = false; b.mine = true; b.echo = false; b.g = TOWER_GUN.gravity;
+    b.on = true; b.t = 0; b.trail = 0; b.sws = -1; b.from = c.t; b.hostile = false; b.mine = true; b.echo = false; b.g = TOWER_GUN.gravity;
     loadShot(b, progress.fires("cannon"));
     muzzle(c, b);
     b.node.visible = true;
@@ -5579,7 +5593,7 @@
               // Give or take a little: the aim thrown off by up to `spread` at 100 m.
               const off = TOWER.spread * flat / 100, keepYaw = c.yaw, keepElev = c.elev, a = Math.random() * Math.PI * 2, m = Math.sqrt(Math.random()) * off;
               c.yaw += Math.sin(a) * m / flat; c.elev = towerLift(Math.max(4, flat + Math.cos(a) * m), f.y + 0.4 - gy - C.y) || c.elev;
-              b.on = true; b.t = 0; b.trail = 0; b.from = t; b.hostile = true; b.mine = false; b.g = TOWER_GUN.gravity;
+              b.on = true; b.t = 0; b.trail = 0; b.sws = -1; b.from = t; b.hostile = true; b.mine = false; b.g = TOWER_GUN.gravity;
               loadShot(b, PROG.SHOT.towerLevel >= PROG.SHOT.enemyFire);
               muzzle(c, b, TOWER.speed);
               c.yaw = keepYaw; c.elev = keepElev;
@@ -5622,7 +5636,7 @@
     // Give or take a little, as the towers' aim is.
     const off = TOWER.spread * flat / 100, keepYaw = c.yaw, keepElev = c.elev, a = Math.random() * Math.PI * 2, m = Math.sqrt(Math.random()) * off;
     c.yaw += Math.sin(a) * m / flat; c.elev = towerLift(Math.max(4, flat + Math.cos(a) * m), aimY - gy) || c.elev;
-    b.on = true; b.t = 0; b.trail = 0; b.from = t; b.hostile = false; b.mine = false; b.g = TOWER_GUN.gravity;
+    b.on = true; b.t = 0; b.trail = 0; b.sws = -1; b.from = t; b.hostile = false; b.mine = false; b.g = TOWER_GUN.gravity;
     loadShot(b, false);
     muzzle(c, b, TOWER.speed);
     c.yaw = keepYaw; c.elev = keepElev;
@@ -7781,7 +7795,7 @@
   const swHit = (s, w, b) => {
     if (!swIn() || w.sw.f === sw.f || w.sail.sink >= 0) return;
     audio.hull(b.x, b.y, b.z);
-    BL.keepLink.send("swhit", { s: w.sw.s, n: b.iron ? 1 : 1 });
+    BL.keepLink.send("swhit", b.sws >= 0 ? { s: w.sw.s, n: 1, f: b.sws } : { s: w.sw.s, n: 1 });
   };
   // A lightning bolt on the rig `w` (Thor's Hammer), on the fleet's own bolts (`thorUpdate` plays them out).
   const swBolt = (s, w) => {
@@ -8120,7 +8134,9 @@
     if (w.sw && w.sw.fx.ghost > 0) { hud.hint("A ghost ship cannot fire", 1500); return; }
     const b = s.balls.find((q) => !q.on && q.flash <= 0);
     if (!b) return;
-    b.on = true; b.t = 0; b.trail = 0; b.from = w.sail.from; b.hostile = false; b.mine = true; b.echo = false; b.g = GUN.gravity * GUN.arc;
+    b.on = true; b.t = 0; b.trail = 0; b.sws = -1; b.from = w.sail.from; b.hostile = false; b.mine = true; b.echo = false; b.g = GUN.gravity * GUN.arc;
+    // A match ship's ball says which ship it left from (ShipWars scores a hit from her).
+    if (w.sw) b.sws = w.sw.s;
     loadShot(b, w.sw ? w.sw.fx.fire > 0 : progress.fires("ship"));
     gunShot(w, gun, b);
     b.node.visible = true;
@@ -8345,7 +8361,7 @@
   const echoShot = (s, m) => {
     const b = s.balls.find((q) => !q.on && q.flash <= 0);
     if (!b) return;
-    b.on = true; b.t = 0; b.trail = 0; b.from = ECHO_FROM; b.hostile = false; b.mine = false; b.echo = true; b.g = m.g || GUN.gravity;
+    b.on = true; b.t = 0; b.trail = 0; b.sws = -1; b.from = ECHO_FROM; b.hostile = false; b.mine = false; b.echo = true; b.g = m.g || GUN.gravity;
     loadShot(b, !!m.f);
     b.x = m.x; b.y = m.y; b.z = m.z; b.vx = m.vx; b.vy = m.vy; b.vz = m.vz;
     b.node.visible = true;
@@ -8664,7 +8680,7 @@
     const tx = T.x + Math.sin(T.yaw) * T.v * time + Math.cos(a) * m, tz = T.z + Math.cos(T.yaw) * T.v * time + Math.sin(a) * m, flat = Math.hypot(tx - gx, tz - gz), lift = towerLift(Math.max(4, flat), T.y + 0.4 - gy, SHIP_SHOT, GUN.gravity);
     if (Number.isNaN(lift)) return;
     const dx = (tx - gx) / (flat || 1), dz = (tz - gz) / (flat || 1), ce = Math.cos(lift), se = Math.sin(lift), out = KM.CANNON.muzzle * gun.size;
-    b.on = true; b.t = 0; b.trail = 0; b.from = w.raid.from; b.hostile = true; b.mine = false; b.g = GUN.gravity;
+    b.on = true; b.t = 0; b.trail = 0; b.sws = -1; b.from = w.raid.from; b.hostile = true; b.mine = false; b.g = GUN.gravity;
     loadShot(b, PROG.enemyFires(shipClass(w)));
     b.x = gx + dx * ce * out; b.y = gy + se * out; b.z = gz + dz * ce * out; b.vx = dx * ce * SHIP_SHOT; b.vy = se * SHIP_SHOT; b.vz = dz * ce * SHIP_SHOT;
     b.node.visible = true;
@@ -8719,7 +8735,7 @@
     const tx = T.x + Math.sin(T.yaw) * T.v * time + Math.cos(a) * m, tz = T.z + Math.cos(T.yaw) * T.v * time + Math.sin(a) * m, flat = Math.hypot(tx - gx, tz - gz), lift = towerLift(Math.max(4, flat), T.y - gy, SHIP_SHOT, GUN.gravity);
     if (Number.isNaN(lift)) return;
     const dx = (tx - gx) / (flat || 1), dz = (tz - gz) / (flat || 1), ce = Math.cos(lift), se = Math.sin(lift), out = KM.CANNON.muzzle * gun.size;
-    b.on = true; b.t = 0; b.trail = 0; b.from = ESCORT_FROM; b.hostile = false; b.mine = false; b.g = GUN.gravity;
+    b.on = true; b.t = 0; b.trail = 0; b.sws = -1; b.from = ESCORT_FROM; b.hostile = false; b.mine = false; b.g = GUN.gravity;
     loadShot(b, false);
     b.x = gx + dx * ce * out; b.y = gy + se * out; b.z = gz + dz * ce * out; b.vx = dx * ce * SHIP_SHOT; b.vy = se * SHIP_SHOT; b.vz = dz * ce * SHIP_SHOT;
     b.node.visible = true;
@@ -8776,7 +8792,7 @@
       if (!b) return;
       const T = prey(s);
       if (T.on && Math.hypot(T.x - w.at.x, T.z - w.at.z) < RAID.lose) seaEngaged(w, false);
-      b.on = true; b.t = 0; b.trail = 0; b.from = w.raid.from; b.hostile = true; b.mine = false; b.g = GUN.gravity;
+      b.on = true; b.t = 0; b.trail = 0; b.sws = -1; b.from = w.raid.from; b.hostile = true; b.mine = false; b.g = GUN.gravity;
       loadShot(b, e[9] === 1);
       b.x = e[3]; b.y = e[4]; b.z = e[5]; b.vx = e[6]; b.vy = e[7]; b.vz = e[8];
       b.node.visible = true;

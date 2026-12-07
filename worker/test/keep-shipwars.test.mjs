@@ -317,9 +317,36 @@ test("regression: a gunner who stepped off a friendly ship's gun before the ball
   m.ungun(p3);
   run(m, 2);
   const hp = foe.hp, tokens = b.tokens;
-  assert.ok(m.hit(p3, foe.s, 1), "the ball in the air still counts from the ship it left");
+  assert.ok(m.hit(p3, foe.s, 1, b.s), "the ball in the air still counts from the ship it left");
   assert.equal(foe.hp, hp - 1);
   assert.ok(b.tokens <= tokens, "and from her guns");
   run(m, SW.T.respawn);
-  assert.equal(m.hit(p3, foe.s, 1), false, "long after, they fire from their own ship again, which lies far off, so nothing");
+  assert.equal(m.hit(p3, foe.s, 1, b.s), false, "long after, a ball from her is no longer theirs");
+});
+
+test("regression: for 8 s after letting go of a friendly ship's gun every hit counted from her, a broadside from the player's own helm too; the page now names the ship each ball left", () => {
+  const m = battle(4, 1), [a, b] = shipsOf(m, 0), foe = shipsOf(m, 1)[0];
+  sail(m, a, foe.x + 60, foe.z);
+  sail(m, b, foe.x - 60, foe.z);
+  // A's captain mans a gun of B, lets go and fires a broadside from A's own helm.
+  const cap = a.captain;
+  assert.ok(m.gun(cap, b.s, 2));
+  m.ungun(cap);
+  run(m, 1);
+  const ta = a.tokens, tb = b.tokens;
+  assert.ok(m.hit(cap, foe.s, 1, a.s), "the broadside counts from A, whose helm is theirs");
+  assert.equal(a.tokens, ta - 1);
+  assert.equal(b.tokens, tb, "B's guns are not spent");
+  // A gunner fires from B, then mans a gun of A before the ball lands: the ball still left B.
+  const p3 = b.crew.find((id) => id !== b.captain) ?? a.crew.find((id) => id !== cap);
+  run(m, 4);
+  assert.ok(m.gun(p3, b.s, 1));
+  assert.ok(m.gun(p3, a.s, 1));
+  const tb2 = b.tokens;
+  assert.ok(m.hit(p3, foe.s, 1, b.s), "scored from B, the ship the ball left");
+  assert.equal(b.tokens, tb2 - 1);
+  // A ship whose gun they never manned, nor whose helm is theirs, is no ship of theirs to fire from.
+  const other = shipsOf(m, 0).find((w) => w !== a && w !== b);
+  if (other) assert.equal(m.hit(p3, foe.s, 1, other.s), false);
+  assert.equal(m.hit(p3, foe.s, 1, foe.s), false, "nor the enemy's");
 });

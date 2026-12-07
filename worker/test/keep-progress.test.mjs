@@ -295,3 +295,49 @@ test("regression: two tabs' saves each kept one whole copy, so one tab's purchas
   assert.equal(m.quests.crystal, "report", "the further step");
   assert.equal(base.purse.bananas, 300, "nothing given is changed");
 });
+
+test("regression: a write could drop a done quest and the next claim it again, paid each time on top of the pool; a done quest now stays done", async () => {
+  const { call, wait } = setup();
+  const start = { ...record(5000, 100), p: { ...record(5000).p, shipXp: 20000, done: ["lanes", "outpost", "redgalleon", "wall"] } };
+  let r = await (await call("PUT", { revision: 0, data: start })).json();
+  wait(2);
+  const dropped = { ...r.data, p: { ...r.data.p, done: ["lanes", "outpost", "redgalleon"] } };
+  const two = await (await call("PUT", { revision: r.revision, data: dropped })).json();
+  assert.equal(two.cut, true, "a quest left out is put back, and the page told");
+  assert.ok(two.data.p.done.includes("wall"));
+  wait(2);
+  const claimed = { ...two.data, p: { ...two.data.p, xp: two.data.p.xp + 4000, shipXp: two.data.p.shipXp + 4000 }, purse: { ...two.data.purse, bananas: two.data.purse.bananas + 2000 } };
+  const three = await (await call("PUT", { revision: two.revision, data: claimed })).json();
+  assert.equal(three.cut, true, "the wall's reward is not paid again");
+  assert.ok(three.data.p.shipXp < two.data.p.shipXp + 4000);
+});
+
+test("regression: a write saved whose answer was lost, sent again, met a 409 and was merged in twice; the same write id is answered as saved", async () => {
+  const { call, wait } = setup();
+  const one = await (await call("PUT", { revision: 0, data: record(100, 50), w: "write-0001" })).json();
+  wait(5);
+  const spend = record(150, 10);
+  const two = await (await call("PUT", { revision: one.revision, data: spend, w: "write-0002" })).json();
+  assert.equal(two.revision, 2);
+  // Its answer never reached the page, which sends the same write (same id, same revision) once more.
+  const again = await call("PUT", { revision: one.revision, data: spend, w: "write-0002" });
+  assert.equal(again.status, 200, "no 409 for a write already saved");
+  const body = await again.json();
+  assert.equal(body.again, true);
+  assert.equal(body.revision, 2);
+  assert.equal(body.data.purse.bananas, 10, "the price spent once");
+  const other = await call("PUT", { revision: one.revision, data: spend, w: "write-0003" });
+  assert.equal(other.status, 409, "another write on the old revision is still stale");
+  assert.equal((await call("PUT", { revision: 2, data: spend, w: "bad id!" })).status, 400, "a write id is checked");
+});
+
+test("regression: two tabs at a count's most merged past it, the copy failed to load and the page put an empty record in its place; the merge now stops at the most", () => {
+  const order = () => 0;
+  const base = { p: { ...P.fresh(), xp: P.MAX_XP - 10, shipXp: P.MAX_SHIP_XP - 1, mastery: { sword: P.MAX_MASTERY - 1 } }, purse: { v: 2, bananas: 0, owned: ["sword"], active: "sword", levels: {}, use: {} }, quests: {} };
+  const tab = () => ({ ...base, p: { ...base.p, xp: P.MAX_XP, shipXp: P.MAX_SHIP_XP, mastery: { sword: P.MAX_MASTERY } }, purse: { ...base.purse } });
+  const m = P.merge(base, tab(), tab(), order);
+  assert.equal(m.p.xp, P.MAX_XP);
+  assert.equal(m.p.shipXp, P.MAX_SHIP_XP);
+  assert.equal(m.p.mastery.sword, P.MAX_MASTERY);
+  assert.ok(P.load(m.p), "the merge loads");
+});

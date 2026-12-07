@@ -25,7 +25,7 @@
 // The result, once (`takeResult`): the winning faction and the captains of its ships as the match ended, for the
 // leaderboard; a draw names nobody.
 //
-// `create({ seed })`, `step(dt, people)`, `ready(id, on)`, `move(id, s, x, z, yaw, v)`, `hit(id, s, n)`,
+// `create({ seed })`, `step(dt, people)`, `ready(id, on)`, `move(id, s, x, z, yaw, v)`, `hit(id, s, n, f)`,
 // `mend(id, s, n)`, `gun(id, s, g)` / `ungun(id)`, `gone(id)` / `back(id)`, `factionOf(id)`, `inMatch(id)`,
 // `active()` (a match under way), `state()` (what the pages get), `takeResult()`, `events`.
 (() => {
@@ -68,15 +68,21 @@
     const afloat = (w) => w && w.sink < 0;
     const has = (w, kind) => w.fx[kind] > t;
     const safe = (w) => has(w, "shield") || has(w, "ink") || has(w, "ghost");
-    // The ship a player fires from: the one of their faction whose gun they man; else the one they last let go of a gun
-    // on, for as long as a ball fired as they stepped off may still be in the air (`FLIGHT`); else their own.
-    const firing = (p) => {
-      for (const w of ships) if (w.f === p.f) for (const id of w.guns.values()) if (id === p.id) return w;
-      if (p.left >= 0 && t - p.leftAt < FLIGHT && ships[p.left] && ships[p.left].f === p.f) return ships[p.left];
+    // The ship a ball of a player's left from, named by their page (`from`): one of their faction whose helm is theirs,
+    // whose gun they man, or on which they let go of a gun no longer ago than a ball flies (`FLIGHT`). An older page
+    // names none: then the ship whose gun they man, else their own.
+    const manned = (p, w) => { for (const id of w.guns.values()) if (id === p.id) return true; return false; };
+    const firing = (p, from) => {
+      if (Number.isInteger(from)) {
+        const w = ships[from];
+        if (!w || w.f !== p.f) return null;
+        return w.captain === p.id || manned(p, w) || t - (p.let.get(w.s) ?? -Infinity) < FLIGHT ? w : null;
+      }
+      for (const w of ships) if (w.f === p.f && manned(p, w)) return w;
       return ships[p.s];
     };
     // Whoever lets go of a gun on ship `w` is remembered as having fired from her a moment longer.
-    const letGo = (id, w) => { const p = players.get(id); if (p) { p.left = w.s; p.leftAt = t; } };
+    const letGo = (id, w) => { const p = players.get(id); if (p) p.let.set(w.s, t); };
 
     // ---------- the lobby ----------
     const gather = (people) => {
@@ -135,7 +141,7 @@
           const k = crew.length > 1 ? "large" : "small", s = ships.length;
           const w = { s, f, slot, of: n, k, max: CLASS[k].hull, captain: crew[0].id, crew: crew.map((p) => p.id), fx: {}, guns: new Map(), x: 0, z: 0, yaw: 0, v: 0, hp: 0, sink: -1, down: 0, spawned: 0, movedAt: -1, burn: 0, burnNext: 0, burnBy: -1, tokens: 0, sinks: 0 };
           ships.push(w);
-          for (const p of crew) players.set(p.id, { id: p.id, name: p.name, f, s, away: -1, mended: -Infinity, left: -1, leftAt: -Infinity });
+          for (const p of crew) players.set(p.id, { id: p.id, name: p.name, f, s, away: -1, mended: -Infinity, let: new Map() });
         });
       }
       target = targetFor(most);
@@ -306,10 +312,9 @@
         w.x = x; w.z = z; w.yaw = yaw; w.v = v; w.movedAt = now;
         return true;
       },
-      /** A page's ball met ship `s`: `n` points, from the ship the player `id` fires from (the one whose gun they man,
-       *  else their own). True when it landed. */
-      hit(id, s, n) {
-        const p = phase === PHASE.battle ? players.get(id) : null, from = p ? firing(p) : null, w = ships[s];
+      /** A page's ball met ship `s`: `n` points, from ship `f`, the one the ball left from (`firing`). True when it landed. */
+      hit(id, s, n, f) {
+        const p = phase === PHASE.battle ? players.get(id) : null, from = p ? firing(p, f) : null, w = ships[s];
         if (!from || !w || !afloat(from) || !afloat(w) || from.f === w.f || !(n > 0)) return false;
         if (has(from, "ghost") || safe(w)) return false;
         if (Math.hypot(from.x - w.x, from.z - w.z) > RANGE) return false;
