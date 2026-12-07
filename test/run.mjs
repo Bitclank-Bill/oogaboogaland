@@ -45671,6 +45671,16 @@ const pokerCrossingChecks = (BL) => {
     [[C.ISLAND.x0 + 2, C.LAND_Z - 2], [C.ISLAND.x0 + 2, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 2, C.ISLAND.z0 + 2], [C.ISLAND.x1 - 2, C.LAND_Z - 2]]
       .every((p, i, a) => C.clear(p[0], p[1], a[(i + 1) % 4][0], a[(i + 1) % 4][1], r)) &&
     !C.clear(C.ISLAND.x0 + 2, C.CHAPEL_Z, C.ISLAND.x0 - 1, C.CHAPEL_Z, r));
+  record("crossing: the back wall has no door", !C.clear(C.X, C.BACK_Z - 1, C.X, C.BACK_Z + 1, r) && !C.clear(C.X, C.BACK_Z + 1, C.X, C.BACK_Z - 1, r));
+  // A walker's steps, 0.05 m a frame, from 2 m before the front wall to 2 m inside it and back: the first refused step's start, or null.
+  const walk = (x) => {
+    const at = k => C.FRONT_Z + 2 - 0.05 * (k <= 80 ? k : 160 - k);
+    for (let k = 0; k < 160; k++) if (!C.clear(x, at(k), x, at(k + 1), r)) return at(k);
+    return null;
+  };
+  const wide = walk(C.X + 6);
+  record("crossing: a walker steps through the door and back, and beside it is stopped before the wall",
+    walk(C.X) === null && wide !== null && wide > C.FRONT_Z, JSON.stringify({ door: walk(C.X), wide }));
 };
 // BEGIN pokerEveningChecks
 // Banana Club's evening light, the floor's checker and the orange runner (grand hall wave 1). The record of the evening

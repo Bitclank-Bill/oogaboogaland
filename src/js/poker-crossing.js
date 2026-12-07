@@ -28,16 +28,22 @@
   // reaches down to it and the island up to it, so a move between them splits there into two pieces, one in each.
   const onDeck = (x, z, r) => Math.abs(x - X) <= HALF - r && z >= LAND_Z - r && z <= HEAD_Z;
   const onIsland = (x, z, r) => x >= ISLAND.x0 + r && x <= ISLAND.x1 - r && z >= ISLAND.z0 + r && z <= LAND_Z - r;
-  // Whether the segment a-b meets the chapel's footprint grown by r (a slab test, closed at the walls' faces).
-  const meetsChapel = (ax, az, bx, bz, r) => {
+  // Whether the segment a-b meets the box x0..x1 by z0..z1 (a slab test, closed at its faces).
+  const meetsBox = (ax, az, bx, bz, x0, x1, z0, z1) => {
     let lo = 0, hi = 1;
-    const dx = bx - ax, dz = bz - az, x0 = X - CW - r, x1 = X + CW + r, z0 = BACK_Z - r, z1 = FRONT_Z + r;
+    const dx = bx - ax, dz = bz - az;
     if (dx === 0) { if (ax < x0 || ax > x1) return false; }
     else { let t0 = (x0 - ax) / dx, t1 = (x1 - ax) / dx; if (t0 > t1) { const t = t0; t0 = t1; t1 = t; } lo = Math.max(lo, t0); hi = Math.min(hi, t1); }
     if (dz === 0) { if (az < z0 || az > z1) return false; }
     else { let t0 = (z0 - az) / dz, t1 = (z1 - az) / dz; if (t0 > t1) { const t = t0; t0 = t1; t1 = t; } lo = Math.max(lo, t0); hi = Math.min(hi, t1); }
     return lo <= hi;
   };
+  // The chapel's front wall grown by r, either side of the door's slot (|x - X| <= DOOR_HALF - r), which stays open.
+  const meetsFront = (ax, az, bx, bz, r) => {
+    const open = DOOR_HALF - r;
+    return meetsBox(ax, az, bx, bz, X - CW - r, X - open, FRONT_Z, FRONT_Z + r) || meetsBox(ax, az, bx, bz, X + open, X + CW + r, FRONT_Z, FRONT_Z + r);
+  };
+  // A radius over HALF or DOOR_HALF closes the deck or the door (walkers use about 0.4).
   const clear = (ax, az, bx, bz, r) => {
     const aHall = az > HEAD_Z, bHall = bz > HEAD_Z;
     if (aHall && bHall) return true; // the promenade's to judge
@@ -45,11 +51,15 @@
       // Through the balustrade only where the deck meets it.
       return Math.abs(ax - X) <= HALF - r && Math.abs(bx - X) <= HALF - r && (aHall ? onDeck(bx, bz, r) : onDeck(ax, az, r));
     }
-    const aIn = inChapel(ax, az), bIn = inChapel(bx, bz);
+    // Inside here takes the sill's line itself, so a step to or from it is the door's to judge.
+    const aIn = Math.abs(ax - X) < CW && az > BACK_Z && az <= FRONT_Z, bIn = Math.abs(bx - X) < CW && bz > BACK_Z && bz <= FRONT_Z;
     if (aIn && bIn) return true; // the lounge's to judge
     if (aIn || bIn) {
-      // In or out of the chapel through its door in the front wall, from the island's ground.
-      return Math.abs(ax - X) <= DOOR_HALF - r && Math.abs(bx - X) <= DOOR_HALF - r && (aIn ? onIsland(bx, bz, r) : onIsland(ax, az, r));
+      // In or out only across the front wall within the door, to or from the island's ground before it.
+      const ox = aIn ? bx : ax, oz = aIn ? bz : az, ix = aIn ? ax : bx, iz = aIn ? az : bz;
+      if (oz <= FRONT_Z || !onIsland(ox, oz, r)) return false;
+      const x = ix + (ox - ix) * (FRONT_Z - iz) / (oz - iz);
+      return Math.abs(x - X) <= DOOR_HALF - r && !meetsFront(x, FRONT_Z, ox, oz, r);
     }
     const aDeck = onDeck(ax, az, r), bDeck = onDeck(bx, bz, r);
     if (aDeck && bDeck) return true;
@@ -60,7 +70,8 @@
       const j = LAND_Z - r, x = ax + (bx - ax) * (j - az) / (bz - az);
       if (Math.abs(x - X) > HALF - r) return false;
     }
-    return !meetsChapel(ax, az, bx, bz, r);
+    // The chapel grown by r, up to its front wall's face, and the front wall's band either side of the door.
+    return !meetsBox(ax, az, bx, bz, X - CW - r, X + CW + r, BACK_Z - r, FRONT_Z) && !meetsFront(ax, az, bx, bz, r);
   };
 
   BL.pokerCrossing = Object.freeze({ X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
