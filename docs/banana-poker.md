@@ -23,7 +23,7 @@ The local poker browser playthrough covers practice hands, the ₿IFRÖST return
 
 ## Exploring Banana Club
 
-Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. The west bar holds a copy of the whitepaper. Walk up and use the action button or select the book to find the Cypherpunk Lounge. Look on the front of the central lectern for the founder’s pass, then take it to the layered ice door to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
+Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. To reach the Cypherpunk Lounge, step out onto the west terrace and follow the lanterns along the promenade. The temple emerges from the fog as you approach. Walk across its threshold to enter. Look on the front of the central lectern for the founder’s pass, then take it to the layered ice door to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
 
 Once Cold Storage is open there is a second way in, from the island. A ring glows under the back of the ₿IFRÖST islet. Fly up into it on the jetpack and your Ooga rises out of an ice tube in Cold Storage, facing the room. While the room is locked, the ring says so once and the Ooga falls on. The founder’s pass, a big win and the twenty-first visit all open it, and the game reads them in one place, `game.coldStorageOpen()`.
 
