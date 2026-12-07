@@ -468,6 +468,8 @@
     const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};
     // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
     const nave=on=>{rooms[0].visible=on;};
+    // The rooftop and its telescope, hidden with the rest of the hall's side behind the fog bank.
+    const roofShown=on=>{rooms[2].visible=roofScope.root.visible=on;};
     // Whether the eye stands inside the nave. The window light and the heirlooms' view follow it in the chapel.
     const insideChapel=(eye,id)=>{
       const r=ROOMS[0],x=Math.abs(eye.x-r.x),y=eye.y-r.y;
@@ -478,7 +480,7 @@
     };
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, dispose, get ready(){return lounge.ready;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, insideChapel, bookcase: bookcase.solid, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.

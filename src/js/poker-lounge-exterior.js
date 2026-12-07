@@ -7,6 +7,14 @@
     const n=S.createNode({geometry,position:{x,y,z}});S.addChild(parent,n);return n;
   };
   const box=(x,y,z,w,h,d,color)=>M.box({w,h,d,color,offset:{x,y,z}});
+  // The outside's measures, shared with the island camera and its check (scene-poker.js, test/run.mjs): the roof's
+  // eave under the room's height and its ridge over the eave, and how far it hangs past the walls; the edge wall's
+  // thickness, height, posts and top; the buttress piers' tiers ([centre y, height, width along the wall, depth out]),
+  // each set out from the wall line by `pierOut(d)` to its middle, under a cap band `PIER.cap` wider all round.
+  const ROOF=Object.freeze({eaveDrop:.12,rise:7.8,hangX:.55,hangZ:.52});
+  const WALL=Object.freeze({T:.3,H:.9,P:.45,top:1.03});
+  const PIER=Object.freeze({cap:.18,tiers:Object.freeze([[.4,.8,1.85,3.7],[3.2,4.8,1.55,2.85],[7.6,4,1.32,2.35],[12.3,5.4,1,1.7],[16.95,3.9,.78,1.1]].map(Object.freeze)),
+    out:d=>Math.max(d*.39,(d+.18)/2-.11)});
   const GLASS_BIAS=.5,stone="#eee5cf",shadow="#b7aa95",copper="#9a724e",masonryTone="#e4dbc9";
   // The island under the chapel (`BL.pokerCrossing.ISLAND`, local to the room). Its flat top is the ground's, at y 0;
   // the rock is its flanks: a lip from the top's edge out past the pool's dry hole (the island grown by 0.65), so no
@@ -153,7 +161,7 @@
   // on the rock's lip outside; posts at its corners and every few metres, and either side of the bridge's landing,
   // which they leave open across the deck's walk.
   const edgeWall=(r,lite)=>{
-    const {A,B,cx,cz}=island(r),X=BL.pokerCrossing,ox=X.X-r.x,open=X.HALF,T=.3,H=.9,P=.45,parts=[],seen=new Set();
+    const {A,B,cx,cz}=island(r),X=BL.pokerCrossing,ox=X.X-r.x,open=X.HALF,T=WALL.T,H=WALL.H,P=WALL.P,parts=[],seen=new Set();
     const xm0=cx-A-T/2,xm1=cx+A+T/2,zm0=cz-B-T/2,zm1=cz+B+T/2;
     const post=(x,z)=>{
       const key=x.toFixed(3)+","+z.toFixed(3);if(seen.has(key))return;seen.add(key);
@@ -180,7 +188,7 @@
     add(shell,pack(rock(r,lite)));add(shell,pack(rootWood(r,lite)));
     for(const g of garden(r,lite)) add(shell,pack(g));
     const ground=add(shell,pack(islandTop(r,lite))),wall=add(shell,pack(edgeWall(r,lite)));
-    const parts=[],eave=r.h-.12,ridge=eave+7.8;
+    const parts=[],eave=r.h-ROOF.eaveDrop,ridge=eave+ROOF.rise;
     // The doorway's two-centred arch: its half width at height y, and its crown.
     const door=BL.pokerLoungeDoor,crownTop=door.crown(0),arc=Array.from({length:door.course+1},(_,i)=>door.point(1,i));
     const archHalf=y=>{
@@ -213,9 +221,9 @@
     for(const y of [.48,1,low-.35,low-.1,eave-.45,eave])bayParts.push(box(0,y,.25,width,.18,.72,stone));
     const bay=pack(M.merge(...bayParts));
     const pierParts=[];
-    for(const [level,height,w,d] of [[.4,.8,1.85,3.7],[3.2,4.8,1.55,2.85],[7.6,4,1.32,2.35],[12.3,5.4,1,1.7],[16.95,3.9,.78,1.1]]){
-      const z=Math.max(d*.39,(d+.18)/2-.11);
-      pierParts.push(box(0,level,z,w,height,d,shadow),box(0,level+height/2,z,w+.18,.23,d+.18,stone));
+    for(const [level,height,w,d] of PIER.tiers){
+      const z=PIER.out(d);
+      pierParts.push(box(0,level,z,w,height,d,shadow),box(0,level+height/2,z,w+PIER.cap,.23,d+PIER.cap,stone));
     }
     pierParts.push(M.moved(M.lathe({profile:[[.67,0],[.76,.16],[.5,.45],[.44,1],[.52,1.14],[.07,3.05],[0,3.32]],segments:8,color:stone}),0,18.9,.47));
     const pier=pack(M.merge(...pierParts));
@@ -279,11 +287,11 @@
         for(const leaf of entry.leaves)add(doorway,leaf.geometry).position=leaf.position;
       }
       for(const dir of [-1,1]){
-        beam([dir*(a+.55),eave,s*(b+.52)],[0,ridge+.14,s*(b+.52)],.28,stone);
+        beam([dir*(a+ROOF.hangX),eave,s*(b+ROOF.hangZ)],[0,ridge+.14,s*(b+ROOF.hangZ)],.28,stone);
       }
       for(let j=0;j<=C.bayCount;j++){
-        const z=(b+.52)*(2*j/C.bayCount-1);
-        beam([0,ridge+.06,z],[s*(a+.55),eave-.16,z],.13,copper);
+        const z=(b+ROOF.hangZ)*(2*j/C.bayCount-1);
+        beam([0,ridge+.06,z],[s*(a+ROOF.hangX),eave-.16,z],.13,copper);
       }
     }
     // Local X/Y match the interior vault plan (world X/-Z). Stretch the outer
@@ -300,5 +308,31 @@
     add(shell,pack(M.merge(...parts)));
     return {root,ground,wall};
   };
-  BL.pokerLoungeExterior=Object.freeze({build});
+  // What stands solid round the chapel for a camera on its island, in the world (`r` the chapel's room): `nave`, its
+  // walls up to the eave and the roof falling from the ridge over its middle (x = cx) to the eave at the wall line (the
+  // eaves' overhang, 27 m up, left out);
+  // `boxes`, six numbers a box (x0, y0, z0, x1, y1, z1): each buttress pier's tiers and finial, the island under its top
+  // (y 0) and the edge wall round it, open across the bridge's landing. Made once a page.
+  let solidCache=null;
+  const solids=r=>{
+    if(solidCache)return solidCache;
+    const I=BL.pokerCrossing.ISLAND,X=BL.pokerCrossing,a=r.w/2,b=r.d/2,eave=r.y+r.h-ROOF.eaveDrop,list=[];
+    const push=(x0,y0,z0,x1,y1,z1)=>list.push(Math.min(x0,x1),y0,Math.min(z0,z1),Math.max(x0,x1),y1,Math.max(z0,z1));
+    for(const s of [-1,1])for(let j=0;j<=C.bayCount;j++){
+      const wx=r.x+s*a,z=r.z+C.pier(r,s,j).z;
+      for(const [level,height,w,d] of PIER.tiers){
+        const half=(w+PIER.cap)/2,out=PIER.out(d)+(d+PIER.cap)/2;
+        push(wx,r.y+level-height/2,z-half,wx+s*out,r.y+level+height/2+.115,z+half);
+      }
+      push(wx,r.y+18.9,z-.76,wx+s*1.23,r.y+22.22,z+.76);
+    }
+    push(I.x0,r.y-30,I.z0,I.x1,r.y,I.z1);
+    const t=WALL.T,top=r.y+WALL.top,open=X.HALF+WALL.P/2;
+    push(I.x0-t,r.y,I.z0-t,I.x0,top,I.z1+t);push(I.x1,r.y,I.z0-t,I.x1+t,top,I.z1+t);push(I.x0-t,r.y,I.z0-t,I.x1+t,top,I.z0);
+    push(I.x0-t,r.y,I.z1,X.X-open,top,I.z1+t);push(X.X+open,r.y,I.z1,I.x1+t,top,I.z1+t);
+    solidCache=Object.freeze({nave:Object.freeze({x0:r.x-a,x1:r.x+a,z0:r.z-b,z1:r.z+b,y0:r.y-30,
+      eave,ridge:eave+ROOF.rise,cx:r.x}),boxes:Float64Array.from(list)});
+    return solidCache;
+  };
+  BL.pokerLoungeExterior=Object.freeze({build,solids,ROOF,WALL,PIER});
 })();

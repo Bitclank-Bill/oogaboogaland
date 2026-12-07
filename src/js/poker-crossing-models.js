@@ -73,7 +73,8 @@
   // the fog bank (its stone and flames), for the scene to show only from inside the bank; `lanterns` are the flame
   // nodes, in LANTERNS' order, for a later dimming or flicker.
   // Canvas 2D sorts faces by their centres, and the pool's cells under the deck run 9 m deep: on the lite set the
-  // bridge sorts LITE_BIAS nearer, so the water it stands over cannot paint across it.
+  // bridge sorts LITE_BIAS nearer, so the water it stands over cannot paint across it (and the scene sorts the Ooga walking
+  // it as much nearer with it, or the slab under its feet paints over its legs).
   const LITE_BIAS = 3;
   const bridge = lite => {
     const root = S.createNode(), far = S.createNode(), lanterns = [], bias = lite ? -LITE_BIAS : 0;
@@ -121,7 +122,7 @@
     [E - 12, F - 10, Q, 32, 0.9, 1.6, 115, 0.4], [W + 12, F - 10, -Q, 32, 0.9, 1.6, 119, 3.6],
     [BX - 10, F - 29, 0, 44, 0.95, 1.5, 128, 1.7], [BX + 10, F - 31, 0, 44, 0.97, 1.5, 133, 5.9]
   ].map(r => Object.freeze([r[0], r[1], r[2], r[3], r[4] * TALL, r[5], r[6], r[7]])));
-  const COUNTS = Object.freeze({ high: 28, medium: 16, low: 8 });
+  const COUNTS = Object.freeze({ high: 28, medium: 16, low: 8 }), BACK = 14;
   // The four Canvas 2D shapes, front to back: z, width, height, opacity.
   const SHAPES = Object.freeze([[F - 1, 78, 33, 0.55], [F - 6, 76, 35, 0.6], [F - 13, 74, 36, 0.7], [F - 22, 72, 37, 0.9]].map(Object.freeze));
   // The beams: from (x, y, z) to (x, y, z), and the width at the far end. Their far ends stop short of the
@@ -232,8 +233,10 @@
     d[o + 16] = 1; d[o + 17] = 0; d[o + 18] = -1 - opacity; d[o + 19] = 0;
   };
   // `tier` is the renderer's quality ("high", "medium" or "low"); `lite` Canvas 2D. `update(elapsed, eye, sheets,
-  // beams, calm)` runs each frame the bank is shown: `elapsed` the scene's clock (s), `eye` the camera's position,
-  // `sheets` and `beams` the strengths 0 to 1 (`pokerCrossing.veil`'s), `calm` reduced motion, which holds the drift.
+  // beams, calm, back)` runs each frame the bank is shown: `elapsed` the scene's clock (s), `eye` the camera's position,
+  // `sheets` and `beams` the strengths 0 to 1 (`pokerCrossing.veil`'s), `calm` reduced motion, which holds the drift,
+  // `back` 0 to 1 the front layers (the sheets facing the hall within `BACK` of the front face, every Canvas 2D shape)
+  // held at least that strong once the hall is hidden behind them, so from the island the bridge runs back into fog.
   const bank = (tier, lite) => {
     const root = S.createNode({ sightHidden: true }), count = lite ? 0 : COUNTS[tier] || COUNTS.low;
     let sheets = null, beams = null, last = 0, clock = 0;
@@ -286,7 +289,7 @@
       }
       beams.instanceVersion++;
     };
-    const update = (elapsed, eye, strength, light, calm) => {
+    const update = (elapsed, eye, strength, light, calm, back = 0) => {
       // The drift's own clock, held while calm; a restarted scene clock never runs it back.
       const dt = elapsed - last; last = elapsed;
       if (!calm && dt > 0) clock += Math.min(dt, 0.25);
@@ -294,7 +297,7 @@
         for (let i = 0; i < shapes.length; i++) {
           const n = shapes[i], p = SHAPES[i], z = p[0], w = p[1], h = p[2], x = BX + 1.6 * Math.sin(clock * 6.2832 / (90 + 17 * i) + i * 1.7);
           n.position.x = x;
-          n.smokeOpacity = strength * p[3] * smooth(toRect(eye, x, h / 2 - 1, z, 0, w, h), NEAR.from, NEAR.to);
+          n.smokeOpacity = Math.max(strength, back) * p[3] * smooth(toRect(eye, x, h / 2 - 1, z, 0, w, h), NEAR.from, NEAR.to);
           n.visible = n.smokeOpacity > 0.002;
         }
       } else {
@@ -305,12 +308,12 @@
           const sx = x + swing * Math.cos(yaw), sz = z - swing * Math.sin(yaw), y = h / 2 - 1 + 0.3 * Math.sin(clock * 6.2832 / (period * 1.3) + phase * 2);
           // Seen edge on, a sheet would show as a streak: it fades as the eye comes round past its nearest edge.
           const near = smooth(toRect(eye, sx, y, sz, yaw, w, h), NEAR.from, NEAR.to);
-          const opacity = strength * smooth(RECT.facing, 0.08, 0.4) * near;
+          const opacity = (yaw === 0 && z >= F - BACK ? Math.max(strength, back) : strength) * smooth(RECT.facing, 0.08, 0.4) * near;
           // Every other sheet mirrored, so neighbours do not repeat the picture.
           writeUpright(d, i * FLOATS, sx, y, sz, yaw, i & 1 ? -w : w, h, opacity);
         }
         sheets.instanceVersion++;
-        sheets.visible = strength > 0.002;
+        sheets.visible = Math.max(strength, back) > 0.002;
         beams.visible = light > 0.002;
         if (beams.visible) writeBeams(eye, light);
       }
@@ -334,5 +337,5 @@
     };
     return { root, update, dispose };
   };
-  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, bridge, FOG, FOG_RGB, SHEETS, COUNTS, bank });
+  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, COUNTS, bank });
 })();

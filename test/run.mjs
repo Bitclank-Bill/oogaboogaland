@@ -40534,7 +40534,10 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
     again.pay && !again.lock && arrived.scene === "factory" && arrived.ooga === at.ooga && !!at.ooga && arrived.conduit && arrived.fromConduit < 0.5
       && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
 } };
-scene("poker", { label: "lounge ready", query: "character=portlandhodl", steps: [{ name: "Bridge reaches a readied lounge", why: "regression: the first frame after the way into the chapel opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
+scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
+  const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,kind:__ooga.renderer.kind}))()`);
+  record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > .4, JSON.stringify(first));
+} }, { name: "Bridge reaches a readied lounge", why: "regression: the first frame after the way into the chapel opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
   const result = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, gl = document.getElementById("scene").getContext("webgl2"), feet = D.pilot.player.root.position;
     D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - 2 }, yaw: 0, pitch: 0.17, dist: 3 });
@@ -40617,7 +40620,9 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     use(1);
     const C=BL.pokerCrossing, RO=BL.scenes.poker.renderOpts, feet=D.pilot.player.root.position, walker=D.pilot.player;
     const exterior=[P.room.glazing.walkway,P.terrace.root];
-    const exteriorVisible=on=>exterior.every(group=>group.children.length>0 && group.visible===on);
+    // Drawn: the group and every parent up to the scene's root shown.
+    const shown=n=>{for(;n;n=n.parent)if(!n.visible)return false;return true;};
+    const exteriorVisible=on=>exterior.every(group=>group.children.length>0 && shown(group)===on);
     let railsOutside=exteriorVisible(true);
     const hallLightCount=RO.lightCount, hallFog=RO.fog?[...RO.fog]:[null];
     // A key held down until its goal is met (or the time runs out), read every frame by \`watch\`.
@@ -40655,8 +40660,15 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:C.HEAD_Z-1},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
     hold("w",()=>P.crossing.t>=.4,30);
     const camDistMid=camDist(),fogFarMid=RO.fogFar,fogVeilMid=RO.fogVeil,lightCountAt04=RO.lightCount,hallDrawnMid=drawn(P.room.root);
-    D.pilot.orbit.tDist=30;__ooga.advance(.5,1/30);
-    const orbitDistMid=D.pilot.orbit.dist,birdsEyeRefusedMid=D.pilot.view!=="birds-eye";
+    // Zoomed out on the bridge: the pilot's damping settles on the held distance, no jump the frame it is asked.
+    const distBefore=D.pilot.orbit.dist;D.pilot.orbit.tDist=30;__ooga.advance(1/30,1/30);const distStep=Math.abs(D.pilot.orbit.dist-distBefore);
+    __ooga.advance(1.5,1/30);
+    const orbitDistMid=D.pilot.orbit.dist;
+    // Bird's-eye tried through the pilot: combat, then zoomed out past the shoulder twice, as the ghost hunt enters it.
+    const Pl=D.pilot,wasAiming=Pl.aiming;if(!wasAiming)Pl.modeAction("mode-toggle");
+    Pl.hooks.onZoom(2,{});__ooga.advance(.5,1/30);Pl.hooks.onZoom(2,{});__ooga.advance(1,1/30);
+    const birdsEyeRefusedMid=Pl.mode!=="birds-eye" && !(D.camera.orthoMix>0),modeMid=Pl.mode,aimedMid=Pl.aiming;
+    if(Pl.aiming!==wasAiming)Pl.modeAction("mode-toggle");__ooga.advance(.3,1/30);
     // Stood at the bridge's middle, then again there after walking on into the fog and back.
     const half={x:C.X,y:C.DECK_Y,z:C.HEAD_Z-.5*C.LENGTH};
     const state=()=>({...P.veil,lightCount:RO.lightCount,past:+fogPast().toFixed(6),hall:drawn(P.room.root),chapel:drawn(P.salons.exterior)});
@@ -40670,19 +40682,29 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const chapelDrawnLanded=drawn(P.salons.exterior),fogVeilLanded=RO.fogVeil,camDistLanded=camDist(),fogFarLanded=RO.fogFar,lightCountLanded=RO.lightCount,remoteShownFromIsland=peerShown();
     BL.net.remotes.delete(peer.id);__ooga.advance(.1,1/30);
     const fog={chapelDrawnAtHead,bankDrawnAtHead,hallLightsAtHead,hallLightCount,remoteShownFromHall,chapelDrawnFromAir,camDistMid,fogFarMid,fogVeilMid,lightCountAt04,hallDrawnMid,
-      orbitDistMid,birdsEyeRefusedMid,stateAt05First,stateAt05Again,chapelDrawnLanded,fogVeilLanded,camDistLanded,fogFarLanded,lightCountLanded,remoteShownFromIsland};
+      orbitDistMid,distStep,birdsEyeRefusedMid,modeMid,aimedMid,stateAt05First,stateAt05Again,chapelDrawnLanded,fogVeilLanded,camDistLanded,fogFarLanded,lightCountLanded,remoteShownFromIsland};
     // A lap of the island, round the chapel on its apron, back to where it began on the forecourt.
     const start={x:feet.x,z:feet.z},W=C.CHAPEL.w/2+2;let lapMinY=Infinity;
-    // The camera every frame of the lap, zoomed all the way out: never inside the chapel or one of the buttress piers
-    // that stand out across the apron at each bay line (2.85 m out, 1.74 m wide, from 0.8 m up), never past the edge.
-    const K=BL.pokerCathedral,bay=K.bayWidth(C.CHAPEL),cw=C.CHAPEL.w/2,camLap={checks:0,bad:null};
+    // The camera every frame of the lap, zoomed all the way out: the line from the Ooga's head to it never passes through
+    // what the island's exterior exports as solid (the chapel to its roof, the piers to their tops, the edge wall, the rock
+    // under the island's top), sampled along the line, and it never comes nearer the head than 3.5 m.
+    const K=BL.pokerCathedral,bay=K.bayWidth(C.CHAPEL),solid=BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]),camLap={checks:0,bad:null,drift:0};
+    // A solid the head itself stands in (a corner pier the walk lets the Ooga into) is passed by, as the camera passes it.
+    const inSolid=(x,y,z,skip=null)=>{
+      const n=solid.nave,half=(n.x1-n.x0)/2;
+      if(x>n.x0&&x<n.x1&&z>n.z0&&z<n.z1&&y>n.y0&&y<n.ridge-(n.ridge-n.eave)*Math.abs(x-n.cx)/half)return "chapel";
+      const B=solid.boxes;
+      for(let i=0;i<B.length;i+=6)if(!(skip&&skip.has(i))&&x>B[i]&&x<B[i+3]&&y>B[i+1]&&y<B[i+4]&&z>B[i+2]&&z<B[i+5])return B[i+1]<-1?"rock":"pier or wall "+i/6;
+      return "";
+    };
     const camCheck=()=>{
-      const c=D.camera.position,ax=Math.abs(c.x-C.X);camLap.checks++;
-      const inChapel=ax<cw && c.z>C.BACK_Z && c.z<C.FRONT_Z;
-      let inPier=false;
-      for(let j=0;j<=K.bayCount;j++)if(Math.abs(c.z-C.CHAPEL_Z-(K.bayCount/2-j)*bay)<.87 && ax>cw && ax<cw+2.85 && c.y>.8)inPier=true;
-      const off=c.x<C.ISLAND.x0-.45 || c.x>C.ISLAND.x1+.45 || c.z<C.ISLAND.z0-.45;
-      if((inChapel||inPier||off) && !camLap.bad)camLap.bad={x:c.x,y:c.y,z:c.z,inChapel,inPier,off,feet:{x:feet.x,z:feet.z}};
+      const c=D.camera.position,hx=feet.x,hy=feet.y+1.2,hz=feet.z;camLap.checks++;
+      const B=solid.boxes,skip=new Set();
+      for(let i=0;i<B.length;i+=6)if(hx>B[i]&&hx<B[i+3]&&hy>B[i+1]&&hy<B[i+4]&&hz>B[i+2]&&hz<B[i+5])skip.add(i);
+      let hit="";
+      for(let i=1;i<=60&&!hit;i++){const t=i/60;hit=inSolid(hx+(c.x-hx)*t,hy+(c.y-hy)*t,hz+(c.z-hz)*t,skip);}
+      const near=Math.hypot(c.x-hx,c.y-hy,c.z-hz);
+      if((hit||near<3.4) && !camLap.bad)camLap.bad={x:c.x,y:c.y,z:c.z,hit,near,feet:{x:feet.x,y:feet.y,z:feet.z}};
     };
     const low=()=>{lapMinY=Math.min(lapMinY,feet.y-walker.baseY);camCheck();};
     D.pilot.orbit.tDist=32;__ooga.advance(.5,1/30);
@@ -40692,7 +40714,12 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     // Then, at each side's middle, the camera turned all the way round, at the furthest zoom and at 6 m.
     const back={x:feet.x,y:feet.y-walker.baseY,z:feet.z},view={yaw:D.pilot.orbit.yaw,pitch:D.pilot.orbit.pitch};
     for(const [x,z] of [[C.ISLAND.x1-2,C.CHAPEL_Z-bay/2],[C.X,C.ISLAND.z0+2],[C.ISLAND.x0+2,C.CHAPEL_Z+bay/2],[C.X+6,C.FRONT_Z+2.5]])
-      for(const dist of [32,6])for(let k=0;k<8;k++){D.pilot.navigate({position:{x,y:0,z},yaw:k*Math.PI/4,pitch:.17,dist});__ooga.advance(.4,1/30);camCheck();}
+      for(const dist of [32,6])for(let k=0;k<4;k++){
+        D.pilot.navigate({position:{x,y:0,z},yaw:k*Math.PI/2,pitch:.17,dist});__ooga.advance(.2,1/30);camCheck();
+        // Held still, the camera stays where it settled.
+        const c=D.camera.position,was=[c.x,c.y,c.z];__ooga.advance(.1,1/30);
+        camLap.drift=Math.max(camLap.drift,Math.hypot(c.x-was[0],c.y-was[1],c.z-was[2]));
+      }
     D.pilot.navigate({position:back,yaw:view.yaw,pitch:view.pitch,dist:3});__ooga.advance(.2,1/30);
     // In through the chapel's door.
     hold("w",()=>P.salon===0 && feet.z<C.FRONT_Z-3,10);
@@ -40729,7 +40756,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     use(6);
     const collected=visiblePass && !P.salons.targets[6].visible;
     __ooga.advance(1.1,1/30);
-    const railsDrawn=exteriorVisible(true);
+    const railsDrawn=exteriorVisible(false);
     // Back out of the door, round the sectional by the side aisle, over the bridge and onto the walkway.
     hold("d",()=>feet.x>=C.X+6,10);hold("s",()=>feet.z>=C.FRONT_Z-1.5,20);hold("a",()=>feet.x<=C.X+.2,10);
     hold("s",()=>feet.z>C.HEAD_Z+1.5,40);route.push(P.salon);
@@ -40791,7 +40818,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     record("mid-bridge the fog is at its thickest with neither light set", near(f.fogFarMid - f.camDistMid, 15) && f.fogVeilMid === 1 && f.lightCountAt04 === 0 && !f.hallDrawnMid, fj);
     record("the chapel stands clear at the landing", f.chapelDrawnLanded && f.fogVeilLanded === 0 && near(f.fogFarLanded - f.camDistLanded, 152) && f.lightCountLanded === 19, fj);
     record("turning round in the fog changes nothing twice", JSON.stringify(f.stateAt05First) === JSON.stringify(f.stateAt05Again), fj);
-    record("the zoom is held on the bridge", f.orbitDistMid <= 14 && f.birdsEyeRefusedMid, fj);
+    record("the zoom is held on the bridge", f.orbitDistMid <= 14.01 && f.distStep < 2 && f.birdsEyeRefusedMid, fj);
     record("a player in the chapel is hidden from the hall and shown on the island", !f.remoteShownFromHall && f.remoteShownFromIsland, fj);
     record("a flight over the bank never shows the chapel", !f.chapelDrawnFromAir, fj);
   }
@@ -40801,11 +40828,11 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("the chapel door is where the lounge begins", route.salonOnForecourt === -1 && route.salonInside === 0 && route.denRecorded, JSON.stringify(route));
   record("a lap of the island returns to the forecourt without touching water", route.lapClosed && route.lapMinY >= 0, JSON.stringify(route));
   // rule: on the island the camera never ends inside the chapel or behind the island's rock
-  record("on the island the camera never ends inside the chapel or behind the island's rock", route.camLap.checks > 64 && !route.camLap.bad, JSON.stringify(route.camLap));
+  record("on the island the camera never ends inside the chapel or behind the island's rock", route.camLap.checks > 64 && !route.camLap.bad && route.camLap.drift < .01, JSON.stringify(route.camLap));
   record("walking back restores the hall", route.salonBack === -1 && route.lightCountBack === route.hallLightCount && route.fogBack[0] === route.hallFog[0], JSON.stringify(route));
   record("a reload on the island stands on the island", restored.restoredZone === 2 && restored.restoredSalon === -1, JSON.stringify(restored));
   record("low tier keeps the hearth and windows lit", lowTier.hearth && lowTier.windows, JSON.stringify(lowTier));
-  record("poker bridge: the waterfront walkway and terrace railings stay drawn from the chapel and on the way back",route.railsDrawn && route.railsOutside,JSON.stringify(route));
+  record("poker bridge: the waterfront walkway and terrace railings are hidden behind the fog from the chapel and drawn again on the way back",route.railsDrawn && route.railsOutside,JSON.stringify(route));
   record("poker lounge: walking back to the hall puts the bar, cage, fountain and colonnade lamps back", route.hallLamps);
   record("the Whitepaper bookcase is furniture", furniture.noControl && furniture.reachedFace && !furniture.walkedThrough && furniture.intact, JSON.stringify(furniture));
   record("poker sky: the 83.2 m shadow and 1:100 donor advance on the scene clock and center in the eyepiece", route.sky);
@@ -47865,22 +47892,42 @@ const cycleSafe = value => { const seen=new Set(); return JSON.stringify(value,(
 // rule: a fog veil hides the sky and everything that pierced the fog, in both renderers. Measured through the Canvas 2D
 // renderer on a recording context: a far box that pierces the fog wholly, under a sky, with no veil, the whole veil, half
 // of it, and the whole veil on a `fogKeep` geometry. (WebGL's half takes the same factor in its sky pass and pierce.)
+// Fills are told apart by their style, never by their place in the frame.
+// rule: `pictureFog` takes a picture into the fog as a face is taken, and leaves light added to the view alone.
 const fogVeilChecks = BL => {
-  const fills = [], base = document.createElement("canvas").getContext("2d");
-  const ctx = { ...base, globalAlpha: 1, fillStyle: "", fill() { fills.push([this.fillStyle, this.globalAlpha]); }, fillRect() { fills.push([this.fillStyle, this.globalAlpha]); } };
+  const fills = [], base = document.createElement("canvas").getContext("2d"), noop = () => {};
+  const ctx = { ...base, canvas: { width: 64, height: 48 }, globalAlpha: 1, fillStyle: "", save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop, drawImage: noop,
+    fill() { fills.push([this.fillStyle, this.globalAlpha]); }, fillRect() { fills.push([this.fillStyle, this.globalAlpha]); } };
   const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 64, height: 48 });
-  const S = BL.scene, root = S.createNode(), geometry = BL.models.box({ w: 4, h: 4, d: 4, color: "#e54232" });
-  geometry.fogPierce = 1; S.addChild(root, S.createNode({ geometry, position: { x: 0, y: 0, z: -40 } }));
+  const S = BL.scene, M = BL.models, root = S.createNode(), geometry = M.box({ w: 4, h: 4, d: 4, color: "#e54232" });
+  geometry.fogPierce = 1; const box = S.createNode({ geometry, position: { x: 0, y: 0, z: -40 } }); S.addChild(root, box);
   const camera = S.createCamera({ fov: 60, near: .1, far: 200 }); camera.position = { x: 0, y: 0, z: 0 }; camera.target = { x: 0, y: 0, z: -1 };
-  const FOG = "rgb(51,102,153)";
-  const frame = (fogVeil, keep) => { geometry.fogKeep = keep; fills.length = 0; R.render(root, camera, { clear: [0, 0, 0], horizon: [.9, .5, .2], zenith: [.1, .1, .4], fog: [.2, .4, .6], fogNear: 2, fogFar: 15, fogVeil });
-    // The background's fill, then the veil's over it when there is one, then the box's one face in view.
-    return { veil: fills.length === 3 && fills[1][0] === FOG ? fills[1][1] : null, box: fills[fills.length - 1][0], fills: fills.length }; };
+  const FOG = "rgb(51,102,153)", BOX = "#e54232";
+  const opts = (fogVeil, extra) => ({ clear: [0, 0, 0], horizon: [.9, .5, .2], zenith: [.1, .1, .4], fog: [.2, .4, .6], fogNear: 2, fogFar: 15, fogVeil, ...extra });
+  const frame = (fogVeil, keep) => { geometry.fogKeep = keep; fills.length = 0; R.render(root, camera, opts(fogVeil));
+    // The veil is the fog-coloured fill; the box's one face in view is the frame's last fill.
+    const veil = fills.slice(0, -1).filter(f => f[0] === FOG);
+    return { veil: veil.length === 1 ? veil[0][1] : veil.length ? -1 : null, box: fills[fills.length - 1][0], fills: fills.length }; };
   const none = frame(0, false), whole = frame(1, false), half = frame(.5, false), kept = frame(1, true);
-  R.dispose();
   record("fog veil: with no veil the sky stands unveiled and a piercing box keeps its colour; the whole veil paints the fog over the sky and takes the box into the fog's colour, half of it half, and a fogKeep geometry still pierces",
     none.veil === null && none.box !== FOG && whole.veil === 1 && whole.box === FOG && half.veil === .5 && half.box !== FOG && half.box !== none.box && kept.veil === 1 && kept.box === none.box,
     JSON.stringify({ none, whole, half, kept }));
+  // A picture 8.5 m off (the fog half way in at that depth) instead of the box, with and without `pictureFog`, and as light.
+  S.removeChild(root, box);
+  const pane = M.geometry(), a = M.pushVert(pane, -1, -1, 0), b = M.pushVert(pane, 1, -1, 0), c = M.pushVert(pane, 1, 1, 0), d = M.pushVert(pane, -1, 1, 0);
+  M.face(pane, [a, b, c, d], [200, 200, 200]);
+  const picture = { width: 4, height: 4 };
+  pane.imageSurface = { rect: [-1, -1, 2, 2], fallback: () => picture };
+  S.addChild(root, S.createNode({ geometry: pane, position: { x: 0, y: 0, z: -8.5 } }));
+  // The alphas of the frame's fog-coloured fills (under the whole veil the background's comes first, at 1).
+  const fogged = extra => { fills.length = 0; R.render(root, camera, opts(0, extra)); return fills.filter(x => x[0] === FOG).map(x => +x[1].toFixed(3)); };
+  const pic = { off: fogged({}), on: fogged({ pictureFog: true }) };
+  pane.fogPierce = 1; pic.pierced = fogged({ pictureFog: true }); pic.veiledPierce = fogged({ pictureFog: true, fogVeil: 1 }); pane.fogPierce = 0;
+  pane.imageSurface.blend = "add"; pic.light = fogged({ pictureFog: true });
+  R.dispose();
+  const halfIn = x => Math.abs(x - .5) < .05;
+  record("picture fog: off a picture keeps its colour; on it takes the fog by its depth (half way in, half of it), a picture that pierces the fog none until the whole veil cuts its pierce; light added to the view takes none",
+    pic.off.length === 0 && pic.on.length === 1 && halfIn(pic.on[0]) && pic.pierced.length === 0 && pic.veiledPierce.length === 2 && pic.veiledPierce[0] === 1 && halfIn(pic.veiledPierce[1]) && pic.light.length === 0, JSON.stringify(pic));
 };
 
 // Rule: exterior dressing must preserve the exact support surface and usable routes at every tier.
