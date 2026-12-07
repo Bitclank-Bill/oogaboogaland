@@ -786,15 +786,16 @@ test("rename migration preserves held custom submissions, revalidates provenance
 });
 
 // One owner's custom character queued from PR 6, and a newer version arriving in PR 7.
-const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}) } = {}) => {
+const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual" } = {}) => {
   const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40), oldHead = "d".repeat(40);
   const path = "src/characters/cave-name.js", owner = { login: "owner", id: 42, type: "User" };
-  const v1 = renameBase.replace("lastCommit: 2", "lastCommit: 3"), v2 = renameBase.replace("lastCommit: 2", "lastCommit: 4");
-  const old = { pr: 6, head: oldHead, author, path, base: rock, hash: digest(v1), lane: "manual", queuedAt, versions, ...queued({ v2 }) };
-  const files = new Map([[rock, new Map([[path, { source: renameBase, sha: rock }]])], [sourceHead, new Map([[path, { source: v2, sha: sourceHead }]])]]);
+  const base = lane === "daily" ? safeCharacterSource({ handle: "cave-name", github: "owner", joined: 1, lastCommit: 2 }) : renameBase;
+  const v1 = base.replace("lastCommit: 2", "lastCommit: 3"), v2 = base.replace("lastCommit: 2", "lastCommit: 4");
+  const old = { pr: 6, head: oldHead, author, path, base: rock, hash: digest(v1), lane, queuedAt, versions, ...queued({ v2 }) };
+  const files = new Map([[rock, new Map([[path, { source: base, sha: rock }]])], [sourceHead, new Map([[path, { source: v2, sha: sourceHead }]])]]);
   const prs = LANES.map((lane, i) => {
-    const head = String(i + 1).repeat(40), state = { version: 1, lane, openedOn: "2026-10-04", entries: lane === "manual" ? [old] : [] };
-    files.set(head, new Map([[manifestPath(lane), { source: JSON.stringify(state) }], ...(lane === "manual" ? [[path, { source: v1 }]] : [])]));
+    const head = String(i + 1).repeat(40), state = { version: 1, lane, openedOn: "2026-10-04", entries: lane === old.lane ? [old] : [] };
+    files.set(head, new Map([[manifestPath(lane), { source: JSON.stringify(state) }], ...(lane === old.lane ? [[path, { source: v1 }]] : [])]));
     return { number: i + 1, state: "open", user: { login: bot }, head: { sha: head, ref: `automation/characters-${lane}-round`, repo: { full_name: repo } }, base: { ref: "rock", repo: { full_name: repo } } };
   });
   const sourcePr = { number: 7, state: "open", user: owner, head: { sha: sourceHead, ref: "ooga", repo: { full_name: "owner/land" } }, base: { ref: "rock", repo: { full_name: repo } } };
@@ -830,9 +831,9 @@ const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count
     }
   };
   const coordinator = createCoordinator(gh, bot, () => new Date(clock.now));
-  const manual = prs[1];
+  const manual = prs[LANES.indexOf(lane)];
   return { coordinator, manual, sourcePr, sourceHead, path, v2, files, writes, statuses, comments, clock,
-    entries: () => JSON.parse(files.get(manual.head.sha).get(manifestPath("manual")).source).entries,
+    entries: () => JSON.parse(files.get(manual.head.sha).get(manifestPath(lane)).source).entries,
     intake: () => coordinator.intake({ pr: 7, head: sourceHead }),
     review: (on) => { reviews = on ? [{ user: { ...OPERATORS[0], type: "User" }, state: "APPROVED", commit_id: manual.head.sha }] : []; },
     gate: () => statuses.get(`${manual.head.sha}:Character bundle safety`),
@@ -877,20 +878,41 @@ test("another account's queued version is never displaced, and the refusal is ex
   assert.equal(f.entries()[0].pr, 6);
 });
 
-test("a new push to the same PR counts toward the day's versions, and stays held on every sweep that day", async () => {
+test("a new push to the same PR withdraws its stale version but keeps the day's count on every sweep", async () => {
   const f = pacingFixture({ versions: { day: "2026-10-04", count: 3 }, queued: () => ({ pr: 7 }) });
+  const manifest = () => JSON.parse(f.files.get(f.manual.head.sha).get(manifestPath("manual")).source);
   for (const minutes of [0, 20, 40]) {
     f.clock.now = NOW + minutes * 60000;
     await f.intake();
-    assert.equal(f.writes.length, 0);
     assert.equal(f.intakeStatus().state, "pending");
     assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
-    assert.deepEqual([f.entries()[0].pr, f.entries()[0].head], [7, "d".repeat(40)], "the earlier version waits in its place");
+    assert.deepEqual(f.entries(), [], "a queued entry whose PR moved on would fail bundle validation");
+    assert.deepEqual(manifest().withdrawn[f.path].versions, { day: "2026-10-04", count: 3 });
   }
+  assert.equal(f.writes.length, 1, "withdrawn once, then held without further writes");
   assert.equal(f.sourcePr.state, "open");
   f.clock.now = Date.parse("2026-10-05T00:20:00Z");
   await f.intake();
   assert.deepEqual([f.entries()[0].head, f.entries()[0].versions], [f.sourceHead, { day: "2026-10-05", count: 1 }]);
+  assert.equal(manifest().withdrawn, undefined, "yesterday's record is pruned as the version lands");
+});
+
+test("a held daily push crosses midnight without blocking the daily bundle", async () => {
+  const f = pacingFixture({ lane: "daily", versions: { day: "2026-10-04", count: 3 }, queued: () => ({ pr: 7 }) });
+  await f.intake();
+  assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
+  assert.deepEqual(f.entries(), []);
+  f.clock.now = Date.parse("2026-10-05T00:20:00Z");
+  await f.intake();
+  assert.deepEqual([f.entries()[0].head, f.entries()[0].lane, f.entries()[0].versions], [f.sourceHead, "daily", { day: "2026-10-05", count: 1 }]);
+  assert.equal(f.sourcePr.state, "closed");
+});
+
+test("a withdrawn version's bytes sent again the same day keep its settle time and count", async () => {
+  const queuedAt = "2026-10-04T02:00:00.000Z";
+  const f = pacingFixture({ versions: { day: "2026-10-04", count: 2 }, queuedAt, queued: ({ v2 }) => ({ pr: 7, hash: digest(v2) }) });
+  await f.intake();
+  assert.deepEqual([f.entries()[0].queuedAt, f.entries()[0].versions], [queuedAt, { day: "2026-10-04", count: 2 }]);
 });
 
 test("the same bytes sent again from a new head take no daily slot and keep their settle time", async () => {

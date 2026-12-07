@@ -172,15 +172,17 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     await gh.api(`pulls/${pr.number}/update-branch`, "PUT", { expected_head_sha: pr.head.sha });
     return true; // New head needs fresh checks (and a new manual approval).
   };
-  // A path in keep stays queued: the new version replaces it only once it lands,
-  // so a held version leaves the earlier one waiting and its daily count intact.
-  const removeSuperseded = async (pr, rock, keep = new Set()) => {
+  // A PR's earlier entries leave as soon as it has a newer head (a queued entry
+  // whose PR moved on fails validation). The lane's manifest keeps each withdrawn
+  // entry under withdrawn for the rest of the UTC day, so the day's count survives.
+  const todays = (withdrawn) => Object.fromEntries(Object.entries(withdrawn || {}).filter(([, entry]) => entry.versions?.day === dayOf(now())));
+  const removeSuperseded = async (pr, rock) => {
     const diff = await gh.api(`compare/${rock}...${pr.head.sha}`);
     if (!diff.files || diff.files.length >= 300) throw new Error("Cannot reconcile a truncated submission diff");
     const changed = new Set(diff.files.map((file) => file.filename));
     for (const lane of LANES) {
       const { pr: bundle, state } = await load(lane);
-      const removed = state.entries.filter((entry) => entry.pr === pr.number && entry.head !== pr.head.sha && changed.has(entry.path) && !keep.has(entry.path));
+      const removed = state.entries.filter((entry) => entry.pr === pr.number && entry.head !== pr.head.sha && changed.has(entry.path));
       if (!removed.length) continue;
       const additions = [], deletions = [];
       for (const entry of removed) {
@@ -189,7 +191,9 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         else deletions.push(entry.path);
       }
       const paths = new Set(removed.map((entry) => entry.path));
-      const next = { ...state, entries: state.entries.filter((entry) => !paths.has(entry.path)) };
+      const next = { ...state, entries: state.entries.filter((entry) => !paths.has(entry.path)), withdrawn: todays(state.withdrawn) };
+      for (const entry of removed) if (entry.versions) next.withdrawn[entry.path] = serializable(entry);
+      if (!Object.keys(next.withdrawn).length) delete next.withdrawn;
       additions.push({ path: manifestPath(lane), source: manifestText(next) });
       await gh.commit(bundle.head.ref, bundle.head.sha, additions, deletions, `Withdraw superseded character revisions from PR #${pr.number}`);
       await gh.api(`pulls/${bundle.number}`, "PATCH", describe(lane, next));
@@ -347,13 +351,12 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     if (pr) submission = { pr: pr.number, head: pr.head.sha };
     await status(submission.head, BUNDLE_STATUS, "success", "Source PR; character extraction is gated by Character intake");
     await status(submission.head, STATUS, "pending", "Scanning character revisions and GitHub ownership");
+    if (pr) await removeSuperseded(pr, rock);
     let inspected;
     try { inspected = await inspectSubmission(gh, submission, rock); }
     catch (error) {
-      if (pr) await removeSuperseded(pr, rock);
       return rejectSubmission(pr, submission, error);
     }
-    if (pr) await removeSuperseded(pr, rock, inspected.entries.length ? new Set(inspected.entries.map((entry) => entry.path)) : undefined);
     if (!inspected.entries.length) {
       const remaining = inspected.hasCharacters && inspected.mixed;
       await status(submission.head, STATUS, remaining ? "failure" : "success", remaining ? "Character changes already included: remove them from this mixed PR" : "No unbundled character changes");
@@ -388,8 +391,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         if (!file || digest(file.source) !== incoming.hash) throw new Error("Queued rename differs from its verified source");
         migrations.add(entry.path); continue;
       }
-      // This PR's own earlier version stays queued until the new one lands in its place.
-      if ((entry.pr === submission.pr && entry.pr) || entry.head === submission.head) { if (incoming.lane !== state.lane) released.add(entry.path); continue; }
+      if ((entry.pr === submission.pr && entry.pr) || entry.head === submission.head) continue;
       if (entry.replaced?.includes(incoming.hash)) {
         await status(submission.head, STATUS, "failure", `A newer version of this character, from #${entry.pr}, replaced this one`);
         if (pr) await comment(pr.number, `superseded-${submission.head}`, `This version of \`${entry.path}\` was already replaced by your newer version from #${entry.pr}, which waits in #${bundle.number}, so it is not queued again.${inspected.mixed ? " Remove the character changes from this PR (restore those paths to the PR base) before merging its other work." : ""} To change your Ooga again, send the finished version in a new PR.`);
@@ -403,6 +405,9 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         return;
       }
       if (incoming.lane !== state.lane) released.add(entry.path);
+    }
+    for (const { state } of bundles) for (const [path, old] of Object.entries(todays(state.withdrawn))) {
+      if (incomingPaths.has(path) && !previous.has(path) && old.author?.toLowerCase() === inspected.author.toLowerCase()) previous.set(path, old);
     }
     // Prevent one file being represented in multiple lanes, except the rename
     // migration and the same author's replacements validated above.
@@ -433,7 +438,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       existing.push({ ...entry, source: file.source });
     }
     try { await checkRegistry(gh, rock, [...existing, ...inspected.entries]); }
-    catch (error) { if (pr) await removeSuperseded(pr, rock); return rejectSubmission(pr, submission, error); }
+    catch (error) { return rejectSubmission(pr, submission, error); }
     if (pr && (await gh.api(`pulls/${pr.number}`)).head.sha !== submission.head) throw new Error("PR changed during scan; retry");
     const destinations = [];
     for (const { pr: bundle, state } of bundles) {
@@ -442,7 +447,9 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       if (!additions.length && !removed.length) continue;
       const unchanged = !removed.length && additions.every((entry) => state.entries.some((old) => old.path === entry.path && old.head === entry.head && old.hash === entry.hash));
       if (!unchanged) {
-        const next = { ...state, entries: [...state.entries.filter((old) => !incomingPaths.has(old.path)), ...additions.map(serializable)] };
+        const next = { ...state, entries: [...state.entries.filter((old) => !incomingPaths.has(old.path)), ...additions.map(serializable)], withdrawn: todays(state.withdrawn) };
+        for (const path of incomingPaths) delete next.withdrawn[path];
+        if (!Object.keys(next.withdrawn).length) delete next.withdrawn;
         // An empty placeholder reused tomorrow starts its day on the first entry.
         if (!state.entries.length) next.openedOn = dayOf(now());
         // A version leaving this lane takes the file back to rock's copy, or out of
@@ -450,7 +457,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         const restored = [], dropped = [];
         for (const entry of removed) {
           const original = await gh.file(rock, entry.path);
-          if ((original?.sha || null) !== entry.base && entry.pr !== submission.pr) throw new Error("Queued character's base changed before it could leave its lane");
+          if ((original?.sha || null) !== entry.base) throw new Error("Queued character's base changed before it could leave its lane");
           if (original) restored.push({ path: entry.path, source: original.source }); else dropped.push(entry.path);
         }
         await gh.commit(bundle.head.ref, bundle.head.sha, [
