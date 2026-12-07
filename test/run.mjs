@@ -39370,6 +39370,31 @@ const pokerTiming = async (b, label) => {
     const g = B.renderer.stats || {}; return { renderer: B.renderer.kind, quality: B.renderer.quality, buildMs: m.ready - m.renderer, frameCpuMs: +ms.toFixed(2), records: g.records, drawn: g.drawn, culled: g.culled, visibleNodes: B.stats().visibleNodes }; })()`);
   console.log(`TIMING ${label} ${JSON.stringify(t)}`);
 };
+for (const mobile of [false, true]) {
+  const name = "vault replay pad " + (mobile ? "touch" : "keyboard");
+  scene("poker", { label: name, query: "character=portlandhodl", opts: mobile ? PHONE_SIZE : {}, steps: [{
+    name, why: "regression: the replay prompt and action must follow the visible assembly pad when it moves", run: async b => {
+      const atPad = await b.evaluate(`(() => {
+        const D=BL.scenes.poker.debug, chain=D.poker.room.hall.iceChain, pad=chain.socket.position;
+        D.pilot.navigate({position:{x:pad.x,y:0,z:pad.z},yaw:0,pitch:.25,dist:4});
+        __ooga.advance(.2,1/30);
+        const act=document.getElementById("act"), rect=act.getBoundingClientRect();
+        return {cycle:chain.cycle, label:act.textContent, hint:document.getElementById("hint").textContent,
+          x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+      })()`);
+      if (mobile) {
+        await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:atPad.x,y:atPad.y}]});
+        await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      } else {
+        await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",text:" "});
+        await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space"});
+      }
+      const after=await b.evaluate("BL.scenes.poker.debug.poker.room.hall.iceChain.cycle");
+      record(name+": the labelled action starts one replay", (mobile ? atPad.label==="REPLAY" : atPad.hint.includes("Space: replay")) &&
+        after===atPad.cycle+1, JSON.stringify({atPad,after}));
+    }
+  }] });
+}
 scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor and play", why: "playthrough: a visitor walks the floor, fills a table, plays to settlement and stands without exposing hidden cards", run: async b => {
   // This step plays through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);

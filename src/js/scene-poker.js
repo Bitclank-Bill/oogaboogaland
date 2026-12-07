@@ -429,8 +429,8 @@
   };
   const nearIce=()=>{
     if (!pilot.player || seated || exterior || !avatar) return "";
-    const p=avatar.root.position;
-    if(salon<0 && Math.abs(p.y-avatar.baseY)<.5 && Math.hypot(p.x-1.25,p.z+29.6)<1.45)return "replay";
+    const p=avatar.root.position, pad=room.hall.iceChain.socket.position;
+    if(salon<0 && Math.abs(p.y-avatar.baseY)<.5 && Math.hypot(p.x-pad.x,p.z-pad.z)<1.45)return "replay";
     const r=BL.pokerSalons.ROOMS[1];
     if(salon===1 && Math.hypot(p.x-r.x-1.75,p.z-r.z-1.30)<1.65)return p.x-r.x>1.75?"signer":"record";
     return "";
