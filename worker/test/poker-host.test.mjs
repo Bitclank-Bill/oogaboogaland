@@ -53,7 +53,7 @@ const KINDS = new Map([[poker.id, poker], [ghostHunt.id, ghostHunt], [rescue.id,
 const TABLE = "poker:table-1:v1";
 
 // The host in a context of its own, as game-host.test.mjs builds it, with storage, timers and sockets stood in for.
-const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now = 1.7e12, bank = memoryBank() } = {}) => {
+const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now = 1.7e12, bank = memoryBank(), db = database("fixture") } = {}) => {
   const clock = { now };
   const timers = [], accepted = [];
   const socket = () => ({
@@ -92,14 +92,14 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
   const aborts = [];
   const ctx = { abort: (reason) => aborts.push(reason), setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed && ws.store), storage };
-  const host = new context.GameHost(ctx, {});
+  const host = new context.GameHost(ctx, {DB:db});
   const connect = async (headers) => {
     await ready;
     const before = accepted.length;
     const res = await host.fetch({ headers: new Headers({ upgrade: "websocket", "x-game-name": TABLE, ...headers }) });
     return { res, ws: accepted[before] };
   };
-  const player = (id, name = TABLE) => connect({ "x-player-id": String(id), "x-player-login": `p${id}`, "x-player-display": `Name${id}`, "x-player-contributor": "1", "x-game-name": name });
+  const player = (id, name = TABLE) => connect({ "x-game-session":"fixture-hash", "x-player-id": String(id), "x-player-login": `p${id}`, "x-player-display": `Name${id}`, "x-player-contributor": "1", "x-game-name": name });
   const watcher = (name = TABLE) => connect({ "x-game-watcher": "1", "x-game-name": name });
   const send = (ws, m) => host.webSocketMessage(ws, JSON.stringify(m));
   // Runs every timer due by `ms` from now, in order, the clock moving to each; `each` after every one, stopping there
@@ -2089,6 +2089,58 @@ test("DSB rescue commits contested actions with ownership, survives long idle, a
   assert.equal(last(again).owner.dog,null);
   assert.equal(last(again).owner.result.reason,"already migrated");
   await restart.host.forgetAccount(name,1);assert.equal(restart.stored.has("account:1"),false);
+});
+
+test("DSB forwards session-scoped companion ids for both existing and new desk adoptions", async () => {
+  const name=gameName(rescue.id,"dsb"), h=harness(), id=728115;
+  const legacy={id:"adopted:"+id+":1:1",name:"Buddy",breed:1};
+  h.stored.set("account:"+id,{dog:legacy,sequence:1,scooped:0,migrated:true});
+  const a=(await h.player(id,name)).ws, b=(await h.player(938514,name)).ws;
+  for (const sequence of [1,3]) {
+    const dog=last(a).owner.dog;
+    h.send(a,{t:"pose",dog:dog.id,zone:"dsb-outside",pose:{sequence,x:1,y:0,z:2,yaw:0,activity:"follow"}});
+    h.run(1000);
+    const row=last(b).companions.companions[0];
+    assert.equal(row.dog.name,"Buddy");assert.match(row.dog.id,/^adopted:[0-9a-f-]{36}$/);
+    assert.equal(JSON.stringify(row).includes(String(id)),false);
+    if(sequence===1){
+      h.send(a,{t:"release",sequence:2,dog:dog.id});h.run(1000);
+      h.send(a,{t:"adopt",stray:null,sequence:3,name:"Buddy",breed:1});h.run(1000);
+    }
+  }
+});
+
+test("account deletion fences rescue joins before erasure, including an earlier session after a fresh sign-in", async () => {
+  const DB=equipmentDatabase(), env={DB,SITE_ORIGIN:SITE};
+  try {
+    DB.sql.exec(readFileSync(new URL("../migrations/0019_rescue_deletion.sql",import.meta.url),"utf8"));
+    const {token,session}=await equipmentAccount(DB,42);
+    assert.equal(await rescue.admit(env,42,session.token_hash),true);
+    let fenced=false;
+    env.GAMES={idFromName:name=>({name}),get:()=>({forgetAccount:async(name)=>{
+      if(name===gameName(rescue.id,"dsb"))fenced=!await rescue.admit(env,42,session.token_hash);
+      return true;
+    }})};
+    const {worker}=routeFixture();
+    const r=await worker.fetch(new Request(SITE+"/api/me",{method:"DELETE",headers:{origin:SITE,cookie:"__Host-obl_session="+token}}),env);
+    assert.equal(r.status,204);assert.equal(fenced,true);
+    const fresh=await equipmentAccount(DB,42);
+    assert.equal(await rescue.admit(env,42,session.token_hash),false);
+    assert.equal(await rescue.admit(env,42,fresh.session.token_hash),true);
+  } finally {DB.sql.close();}
+});
+
+test("permanent rescue admission honors account removal during a session check", async () => {
+  let complete, started;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  const db={prepare:()=>({bind:()=>({first:()=>{started();return new Promise(resolve=>{complete=resolve;});}})})};
+  const h=harness({db}), name=gameName(rescue.id,"dsb");
+  const joining=h.player(42,name);await waiting;
+  assert.equal(await h.host.forgetAccount(name,42),true);
+  complete({});assert.equal((await joining).res.status,503);
+  db.prepare=()=>({bind:()=>({first:async()=>null})});
+  assert.equal((await h.player(42,name)).res.status,403);
+  assert.equal(h.host.sockets.size,0);assert.equal(h.stored.has("account:42"),false);
 });
 
 test("DSB rescue write failure withholds the receipt and cannot commit half an adoption", async () => {

@@ -110,13 +110,13 @@ test('real DSB scene seam migrates once per visit, never once per snapshot, and 
   assert.equal(r.targets.size, 0); assert.equal(r.root.children.length, 0);
 });
 
-const companionRow = (accountId = 2, changes = {}) => ({ accountId, generation: 1, bodyId: `player:${accountId}`, zone: 'dsb',
-  dog: { id: `adopted:${accountId}:1:1`, name: 'Buddy', breed: 0 },
+const companionRow = (sessionId = 2, changes = {}) => ({ sessionId, generation: 1, bodyId: `player:${sessionId}`, zone: 'dsb',
+  dog: { id: `adopted:00000000-0000-4000-8000-${String(sessionId).padStart(12,"0")}`, name: 'Buddy', breed: 0 },
   pose: { sequence: 1, x: 0, y: 0, z: 0, yaw: 0, activity: 'follow' }, at: 100000, ...changes });
 const companionFrame = (companions = [companionRow()], changes = {}) => ({ v: 1, world: 'fixture-renderer', epoch: 1,
   revision: 1, rescueRevision: 1, zone: 'dsb', at: 100000, companions, ...changes });
 const companionContext = f => ({ world: f.world, epoch: f.epoch, revision: f.revision, rescueRevision: f.rescueRevision,
-  accountId: 1, generation: 1, bodyId: 'player:1', zone: f.zone });
+  sessionId: 1, generation: 1, bodyId: 'player:1', zone: f.zone });
 
 test('private rescue companions reject unauthenticated, foreign, malformed and stale frames atomically', () => {
   const r = rig({ shared: true }), dogs = r.B.rescueDogs.create(r.options), good = companionFrame();
@@ -135,7 +135,7 @@ test('private rescue companions reject unauthenticated, foreign, malformed and s
     assert.equal(dogs.acceptCompanions(bad, companionContext(bad)), false);
     assert.equal(dogs.stats().companions, 1);
   }
-  for (const key of ['world', 'zone', 'accountId', 'generation', 'bodyId', 'epoch', 'revision', 'rescueRevision']) {
+  for (const key of ['world', 'zone', 'sessionId', 'generation', 'bodyId', 'epoch', 'revision', 'rescueRevision']) {
     const context = companionContext(good); context[key] = typeof context[key] === 'number' ? 0 : '';
     assert.equal(dogs.acceptCompanions(good, context), false, key);
   }
@@ -175,6 +175,22 @@ test('private rescue companions use bounded real batches, all poses, no picks an
   assert.equal(dogs.stats().companions, 63, 'public stray slots cannot evict private companion slots');
   dogs.dispose(); assert.equal(r.root.children.length, 0); assert.equal(r.targets.size, 0);
   assert.equal(dogs.acceptCompanions(f, companionContext(f)), false);
+});
+
+test('a public rescue tick preserves the interpolation of a matching companion', () => {
+  const r = rig({ shared: true }), dogs = r.B.rescueDogs.create(r.options);
+  const first = companionFrame();
+  assert.equal(dogs.acceptCompanions(first, companionContext(first)), true);
+  dogs.update(.05, 0, 1, r.B.rescueDogs.CHORA);
+  const body = r.root.children.find(n => n.instanceCount === 1);
+  assert.equal(dogs.acceptShared({...frame(2),dogs:[],piles:[]}), true);
+  assert.equal(dogs.stats().companions, 1);
+  const row = companionRow(2, {pose:{...first.companions[0].pose, sequence:2, x:1}, at:101000});
+  const next = companionFrame([row], {at:101000, rescueRevision:2});
+  assert.equal(dogs.acceptCompanions(next, companionContext(next)), true);
+  dogs.update(.05, 1, 1, r.B.rescueDogs.CHORA);
+  assert.ok(body.instanceData[12] > 0 && body.instanceData[12] < 1);
+  dogs.dispose();
 });
 
 test('private rescue companions reconcile sequence, release, travel, generation, epoch and timeout fences', () => {
@@ -263,7 +279,8 @@ test('actual DSB scene waits for shared adoption/release acknowledgements and ne
   B.dsbCoast = { LEVEL: -1 }; B.net = { state: { me: { id: 1, login: 'owner' }, room: 'live', connectionToken: 'fixture-connection', zone: 'dsb-outside' },
     ownCharacter: () => ({ handle: 'owner' }), mayDrive: () => false };
   B.rescueRoom = { YARD: r.options.yard, PICK: r.options.pickGeometry }; let releaseDog;
-  B.rescueMenu = { NAME_MAX: 16, create: () => ({ setLine: noop, dispose: noop, close: noop, isOpen: false }),
+  let choose;
+  B.rescueMenu = { NAME_MAX: 16, create: options => { choose=options.onAdopt; return {open:noop,setLine:noop,dispose:noop,close:noop,isOpen:false}; },
     createButton: options => { releaseDog = options.onRelease; return { setDog: noop, update: noop, dispose: noop }; } };
   r.load('rescue-dsb');
   B.net.state.games = ['dsb-rescue'];
@@ -279,10 +296,12 @@ test('actual DSB scene waits for shared adoption/release acknowledgements and ne
   const receive=(seq,dog,reason)=>{
     const f=frame(seq+1); f.world='dsb-rescue:dsb:v1';
     incoming({s:{frame:f,owner:{sequence:seq,command:JSON.stringify(sent.at(-1)),dog,scooped:0,migrated:seq>0,result:{ok:true,reason}},
-      context:{accountId:1,zone:'other'}}});
+      context:{sessionId:1,zone:'other'}}});
   };
   receive(0,null,'');
-  assert.equal(visit.debug.adopt(0,'Buddy'),false);
+  visit.debug.open('adopt',0,3,null);
+  assert.equal(choose({breed:0,name:'Buddy',stray:3}),false);
+  assert.equal(sent.at(-1).stray,null);
   assert.equal(sent.at(-1).t,'adopt');
   assert.equal(visit.debug.dogs.dog(),null);
   const dog={id:'adopted:1:1:1',breed:0,name:'Buddy'};
@@ -291,5 +310,8 @@ test('actual DSB scene waits for shared adoption/release acknowledgements and ne
   releaseDog();assert.equal(sent.at(-1).dog,dog.id);
   assert.equal(visit.debug.dogs.dog().name,'Buddy');
   receive(2,null,'released');assert.equal(visit.debug.dogs.dog(),null);
+  visit.debug.open('adopt',0,3,[7,1]);
+  choose({breed:2,name:'Pup',stray:3});
+  assert.equal(sent.at(-1).breed,2);assert.equal(sent.at(-1).stray,null);
   visit.dispose();assert.deepEqual(JSON.parse(r.entries.get(B.rescueDsb.KEY)).dogs,{});
 });

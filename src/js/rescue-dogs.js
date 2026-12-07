@@ -89,8 +89,8 @@
     const wire = BL.rescueShared;
     if (!wire) return false;
     const { exact, integer, worldId } = wire;
-    if (!exact(context, ["world", "epoch", "revision", "rescueRevision", "accountId", "generation", "bodyId", "zone"])
-      || !worldId(context.world) || !integer(context.accountId) || !context.accountId
+    if (!exact(context, ["world", "epoch", "revision", "rescueRevision", "sessionId", "generation", "bodyId", "zone"])
+      || !worldId(context.world) || !integer(context.sessionId) || !context.sessionId
       || !integer(context.generation) || !context.generation || !worldId(context.bodyId)
       || !exact(frame, ["v", "world", "epoch", "revision", "rescueRevision", "zone", "at", "companions"])
       || frame.v !== 1 || frame.world !== context.world || frame.zone !== context.zone
@@ -101,12 +101,12 @@
       || !integer(frame.at) || !Array.isArray(frame.companions) || frame.companions.length > COMPANION_CAP) return false;
     const accounts = new Set(), bodies = new Set(), dogs = new Set();
     for (const row of frame.companions) {
-      if (!exact(row, ["accountId", "generation", "bodyId", "zone", "dog", "pose", "at"])
-        || !integer(row.accountId) || !row.accountId || accounts.has(row.accountId)
+      if (!exact(row, ["sessionId", "generation", "bodyId", "zone", "dog", "pose", "at"])
+        || !integer(row.sessionId) || !row.sessionId || accounts.has(row.sessionId)
         || !integer(row.generation) || !row.generation || !worldId(row.bodyId) || bodies.has(row.bodyId)
         || row.zone !== frame.zone || !integer(row.at) || row.at > frame.at || frame.at - row.at > COMPANION_AGE
         || !exact(row.dog, ["id", "name", "breed"])
-        || typeof row.dog.id !== "string" || row.dog.id.length > 80 || !/^(?:stray:[0-9]+:[0-9]+|adopted:[0-9]+:[0-9]+:[0-9]+)$/.test(row.dog.id) || dogs.has(row.dog.id)
+        || typeof row.dog.id !== "string" || row.dog.id.length > 80 || !/^(?:stray:[0-9]+:[0-9]+|adopted:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(row.dog.id) || dogs.has(row.dog.id)
         || typeof row.dog.name !== "string" || !row.dog.name.length || row.dog.name.length > 16 || /[\x00-\x1f\x7f<>]/.test(row.dog.name)
         || !integer(row.dog.breed) || row.dog.breed >= 6
         || !exact(row.pose, ["sequence", "x", "y", "z", "yaw", "activity"])
@@ -114,8 +114,8 @@
         || ![row.pose.x, row.pose.y, row.pose.z].every(n => Number.isFinite(n) && Math.abs(n) <= 200)
         || !Number.isFinite(row.pose.yaw) || Math.abs(row.pose.yaw) > Math.PI * 2
         || !Object.hasOwn(COMPANION_POSE, row.pose.activity)
-        || (row.accountId === context.accountId ? row.generation !== context.generation || row.bodyId !== context.bodyId : row.bodyId === context.bodyId)) return false;
-      accounts.add(row.accountId); bodies.add(row.bodyId); dogs.add(row.dog.id);
+        || (row.sessionId === context.sessionId ? row.generation !== context.generation || row.bodyId !== context.bodyId : row.bodyId === context.bodyId)) return false;
+      accounts.add(row.sessionId); bodies.add(row.bodyId); dogs.add(row.dog.id);
     }
     return new TextEncoder().encode(JSON.stringify(frame)).byteLength <= 64 * 1024;
   };
@@ -1138,7 +1138,7 @@
       pick.visible = true;
       updateWorld(pick);
     };
-    const sameCompanion = (a, b) => a.accountId === b.accountId && a.generation === b.generation
+    const sameCompanion = (a, b) => a.sessionId === b.sessionId && a.generation === b.generation
       && a.bodyId === b.bodyId && a.zone === b.zone && a.dog.id === b.dog.id && a.dog.name === b.dog.name && a.dog.breed === b.dog.breed;
     const dropCompanion = k => {
       const i = LOCAL_DOG_CAP + k;
@@ -1168,13 +1168,13 @@
       if (sameWorld && (frame.epoch < before.epoch || frame.at < before.at
         || frame.epoch === before.epoch && (frame.revision < before.revision || frame.rescueRevision < before.rescueRevision))) return false;
       const sameFence = sameWorld && frame.epoch === before.epoch && frame.revision === before.revision && frame.rescueRevision === before.rescueRevision;
-      const text = JSON.stringify(frame), contextText = JSON.stringify([context.world, context.accountId, context.generation, context.bodyId, context.zone]);
+      const text = JSON.stringify(frame), contextText = JSON.stringify([context.world, context.sessionId, context.generation, context.bodyId, context.zone]);
       if (sameFence && frame.at === before.at) return text === companionText && contextText === companionContext;
       // A complete pose frame may omit an idle/expired owner. Remember identities
       // for this roster fence so a later packet cannot change that owner's dog.
       const known = sameFence ? new Map(companionKnown) : new Map();
       for (const row of frame.companions) {
-        const previous = companionKnown.get(row.accountId);
+        const previous = companionKnown.get(row.sessionId);
         if (sameWorld && frame.epoch === before.epoch && previous) {
           const same = sameCompanion(previous, row);
           if (sameFence && !same) return false;
@@ -1185,21 +1185,21 @@
           if (same && (row.at < previous.at || !freshStream && (row.pose.sequence < previous.pose.sequence
             || row.pose.sequence === previous.pose.sequence && (row.at !== previous.at || JSON.stringify(row.pose) !== JSON.stringify(previous.pose))))) return false;
         }
-        known.set(row.accountId, row);
+        known.set(row.sessionId, row);
       }
       if (known.size > COMPANION_CAP) return false;
       // Copy at the boundary; caller-owned objects never reach animation arrays.
       const accepted = JSON.parse(text);
       if (accepted.companions.length) prepareCompanions();
-      for (const row of accepted.companions) known.set(row.accountId, row);
+      for (const row of accepted.companions) known.set(row.sessionId, row);
       const reset = !sameWorld || before.epoch !== frame.epoch || companionContext !== contextText;
       companionSeen.fill(0);
       for (let k = 0; k < COMPANION_CAP; k++) {
         const row = companionRows[k];
-        if (row && (reset || !accepted.companions.some(next => next.accountId !== context.accountId && sameCompanion(row, next)))) dropCompanion(k);
+        if (row && (reset || !accepted.companions.some(next => next.sessionId !== context.sessionId && sameCompanion(row, next)))) dropCompanion(k);
       }
       for (const row of accepted.companions) {
-        if (row.accountId === context.accountId || own >= 0 && entries[own]?.id === row.dog.id) continue;
+        if (row.sessionId === context.sessionId || own >= 0 && entries[own]?.id === row.dog.id) continue;
         let k = companionRows.findIndex(previous => previous && sameCompanion(previous, row));
         const fresh = k < 0 || row.pose.sequence <= companionRows[k].pose.sequence && row.at > companionRows[k].at;
         if (k < 0) k = companionRows.indexOf(null);
@@ -1257,8 +1257,7 @@
         sharedMode = true;
       }
       sharedReceiver = receiver; sharedFrame = receiver.current; sharedSeen.fill(0);
-      if (companionFence && (companionFence.world !== sharedFrame.world || companionFence.epoch !== sharedFrame.epoch
-        || companionFence.rescueRevision < sharedFrame.revision)) clearCompanions();
+      if (companionFence && (companionFence.world !== sharedFrame.world || companionFence.epoch !== sharedFrame.epoch)) clearCompanions();
       for (const d of sharedFrame.dogs) sharedSeen[d[0]] = 1;
       for (let h = 0; h < STRAY_CAP; h++) {
         const i = homeDog[h];

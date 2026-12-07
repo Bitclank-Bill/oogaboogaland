@@ -49,7 +49,10 @@ const me = async (request, env) => {
   if (request.method === "DELETE") {
     // Rescue ownership outlives an empty world. Confirm its erasure while the caller
     // still has a session with which to retry an unavailable object.
-    try { await forgetGameAccounts(env, found.player.id, undefined, true); }
+    try {
+      if (env.GAMES) await env.DB.prepare("UPDATE players SET rescue_deleting = 1 WHERE id = ?1").bind(found.player.id).run();
+      await forgetGameAccounts(env, found.player.id, undefined, true);
+    }
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
     await deletePlayer(env.DB, found.player.id);
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.

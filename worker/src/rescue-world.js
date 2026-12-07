@@ -110,7 +110,7 @@ export function validAction(input) {
     && input.stray.length === 2 && input.stray.every(integer) && input.stray[0] < RESCUE.dogs && input.stray[1] > 0);
 }
 const result = (ok, reason, dog = null) => ({ ok, reason, dog });
-export function rescueCommand(s, owner, accountId, input) {
+export function rescueCommand(s, owner, input) {
   if (input.sequence !== owner.sequence + 1) return false;
   let out;
   if (input.t === 'adopt' || input.t === 'import') {
@@ -119,7 +119,7 @@ export function rescueCommand(s, owner, accountId, input) {
     else if (owner.dog) out = result(false, 'already adopted');
     else if (d && (!d[AVAILABLE] || d[G] !== input.stray[1] || d[BREED] !== input.breed)) out = result(false, 'stray unavailable');
     else {
-      const dog = { id: d ? `stray:${input.stray[0]}:${d[G]}` : `adopted:${accountId}:1:${input.sequence}`, name: input.name, breed: input.breed };
+      const dog = { id: d ? `stray:${input.stray[0]}:${d[G]}` : `adopted:${crypto.randomUUID()}`, name: input.name, breed: input.breed };
       if (d) { d[AVAILABLE] = 0; d[RESPAWN] = s.clock + RESCUE.respawnMs; }
       owner.dog = dog; owner.migrated = true; out = result(true, 'adopted', dog);
     }

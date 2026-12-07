@@ -85,7 +85,9 @@ const handleGame = async (request, env, url, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "game" });
     return text("Too many reconnects", 429);
   }
-  return object().fetch(asPlayer(request, found, { "x-game-name": name }));
+  const extra = { "x-game-name": name };
+  if (GAME_KINDS.get(kind).admit) extra["x-game-session"] = found.session.token_hash;
+  return object().fetch(asPlayer(request, found, extra));
 };
 
 // A voice call's body: a session description, however many tracks it carries.

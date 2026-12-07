@@ -34,7 +34,10 @@ function create(start, env, world) {
   return {
     join(p, now, kept) {
       const owner = kept ? { dog: kept.dog, sequence: kept.sequence, command: kept.command, result: kept.result, scooped: kept.scooped, migrated: kept.migrated, lastDrop:kept.lastDrop || 0 } : emptyOwner();
-      peers.set(p.id, {owner, generation: ++generation, zone: "dsb-outside", pose: null, at: 0, sent: 0});
+      // Earlier private saves used an account-derived desk dog id. Keep outstanding
+      // owner commands valid and give visiting peers a separate public dog id.
+      const legacyDog = /^adopted:[0-9]+:/.test(owner.dog?.id) ? {...owner.dog, id:"adopted:"+crypto.randomUUID()} : null;
+      peers.set(p.id, {owner, legacyDog, generation: ++generation, zone: "dsb-outside", pose: null, at: 0, sent: 0});
       if (peers.size === 1) advanceRescue(sim, routes, now, true);
       roster++;
     },
@@ -70,10 +73,10 @@ function create(start, env, world) {
         }
         return false;
       }
-      if (!rescueCommand(sim, peer.owner, p.id, m)) return false;
+      if (!rescueCommand(sim, peer.owner, m)) return false;
       writes.set(p.id, {...peer.owner});
       if (peer.owner.result.ok) {
-        if (m.t !== "scoop") { peer.pose = null; roster++; }
+        if (m.t !== "scoop") { peer.pose = null; peer.legacyDog = null; roster++; }
         if (m.t === "scoop" || m.stray) invalidate();
       }
       return true;
@@ -82,9 +85,10 @@ function create(start, env, world) {
       const peer = peers.get(p.id), snapshot = frame(now), companions = [];
       for (const [id, other] of peers) {
         if (id === p.id || !other.owner.dog || !other.pose || other.zone !== peer.zone || now-other.at > 2000) continue;
-        companions.push({accountId:id, generation:other.generation, bodyId:"player:"+id, zone:other.zone, dog:other.owner.dog, pose:other.pose, at:other.at});
+        const dog = other.legacyDog || other.owner.dog;
+        companions.push({sessionId:other.generation, generation:other.generation, bodyId:"player:"+other.generation, zone:other.zone, dog, pose:other.pose, at:other.at});
       }
-      const context = {world, epoch, revision:roster, rescueRevision:revision, accountId:p.id, generation:peer.generation, bodyId:"player:"+p.id, zone:peer.zone};
+      const context = {world, epoch, revision:roster, rescueRevision:revision, sessionId:peer.generation, generation:peer.generation, bodyId:"player:"+peer.generation, zone:peer.zone};
       const state = {owner:peer.owner, context, companions:{v:1, world, epoch, revision:roster, rescueRevision:revision, zone:peer.zone, at:now, companions}};
       if (peer.sent !== revision) {
         if (patch && peer.sent === patch.base) state.delta = patch;
@@ -109,6 +113,10 @@ function create(start, env, world) {
 
 export const rescue = {
   id:"dsb-rescue", venues:["dsb"], version:1, accounts:true, durable:true,
+  // The edge authenticated this hash. Check it against the primary again when the socket actually arrives.
+  admit: async (env, id, hash) => !!(hash && await env.DB.prepare(
+    "SELECT 1 FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.token_hash = ?1 AND p.id = ?2 AND p.rescue_deleting = 0 AND s.expires_at > ?3"
+  ).bind(hash,id,Math.floor(Date.now()/1000)).first()),
   enabled: env => env.DSB_RESCUE === "1", keepMs:Infinity, accountKeepMs:Infinity, saveMs:60000,
   stateOnTick:true, tickMs:1000, stateEvery:1, limits:{sockets:64, chars:512},
   buckets:{action:{rate:2, burst:3}, pose:{rate:4, burst:5}, zone:{rate:2, burst:3}},

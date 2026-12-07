@@ -92,7 +92,7 @@
       interiors.rooms.get("puppy-rescue")?.setLine(!who?"SIGN IN TO ADOPT A PUPPY":mine?"YOUR DOG IS WITH YOU":"A PUPPY IS WAITING FOR YOU");
     };
     const open=(route="adopt",breed=-1,stray=-1,identity=null)=>{
-      sharedSelected=identity;
+      sharedSelected=identity ? {identity,breed} : null;
       if(route==="feed")return dogs.feedOwn()||true;
       const who=login(),cave=ownOoga();
       if(!who||!cave){menu.setLine(SIGN_IN);return menu.open({signIn:true});}
@@ -116,7 +116,11 @@
     };
     const adopted=({breed,name,stray})=>{
       const who=login(),cave=ownOoga();
-      if(client||dogs.shared){if(!who||!cave||!BL.net.state.me)return false;if(stray>=0&&!sharedSelected){hud.toast("That stray is no longer available.");return false;}if(client)return sharedSend({kind:"adopt",stray:sharedSelected&&[...sharedSelected],breed,name});hud.toast("Shared adoption is waiting for its server connection.");return false;}
+      if(client||dogs.shared){
+        if(!who||!cave||!BL.net.state.me)return false;
+        if(client)return sharedSend({kind:"adopt",stray:sharedSelected?.breed===breed?sharedSelected.identity:null,breed,name});
+        hud.toast("Shared adoption is waiting for its server connection.");return false;
+      }
       if(!who||!cave||store.dogs[who]){hud.toast(who&&cave?"You already have a dog.":SIGN_IN);return false;}
       const entry={name,breed,adoptedAt:Date.now(),hunger:0};
       rememberDog(who,entry);dogs.adopt(cave,entry,stray);shownFor=who;persist();line();
@@ -196,7 +200,10 @@
         if(sharedAccount!=null||account!=null)clearPrivate();
         sharedAccount=account;
         dogs.setHosted(account!==null);
-        if(account!==null)client=BL.gameNet.open("dsb-rescue","dsb",{state:receive});
+        if(account!==null){
+          const connection=BL.gameNet.open("dsb-rescue","dsb",{state:message=>{if(client===connection)receive(message);}});
+          client=connection;
+        }
         else {shownFor=undefined;follow();}
       }
       if(!client)return;
@@ -220,7 +227,7 @@
       }
       if(!dogs.sharedSource?.current)return;
       const owner=s.owner,zone=BL.net.state.zone;
-      if(s.context?.accountId!==sharedAccount)return;
+      if(!s.context)return;
       ready=wasLive=true;sequence=owner.sequence;scoops=owner.scooped;
       if(s.context.zone===zone)dogs.acceptCompanions(s.companions,s.context);
       const cave=ownOoga(),dog=owner.dog,who=login(),cached=store.dogs[who];
