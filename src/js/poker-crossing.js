@@ -74,6 +74,36 @@
     return !meetsBox(ax, az, bx, bz, X - CW - r, X + CW + r, BACK_Z - r, FRONT_Z) && !meetsFront(ax, az, bx, bz, r);
   };
 
+  // The fog bank: a box over the far bridge and the island, from 15 m out along the deck to 14 m past the island's back
+  // edge, `top` m high. Out on the bridge the fog follows the walker's progress t (0 at the rail, 1 at the landing):
+  // the hall's haze thickens to THICK by ENTER, where the hall drops from view; the chapel's set takes over unseen at
+  // 0.5, under the thickest fog; from OPEN the bank thins to the chapel's own haze by the landing. `veil` is a pure
+  // function of its arguments with no memory, so a walker turning round in the fog meets the fog they walked through.
+  const BANK = Object.freeze({ x0: X - 34, x1: X + 34, z0: ISLAND.z0 - 14, z1: HEAD_Z - 15, top: 34 });
+  const THICK = Object.freeze({ near: 2, far: 15 }), ENTER = 0.3, OPEN = 0.65, ZOOM_MAX = 14, SWAP = 0.5;
+  const OPEN_NEAR = 32, OPEN_FAR = 152, BEAMS_OPEN = 0.25;
+  const inBank = (x, z) => x >= BANK.x0 && x <= BANK.x1 && z >= BANK.z0 && z <= BANK.z1;
+  // Smoothstep of t across a..b: 0 before, 1 after, monotonic between.
+  const ease = (t, a, b) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+  // Writes into `out`: near and far (before the camera-distance offset), mix (0 the hall's fog colour, 1 the chapel's),
+  // sky (the fog veil over the sky), sheets (the bank's near sheets' opacity), chapel (draw the chapel, the island and
+  // the far bridge), hallShown, set (0 the hall's, 1 none, 2 the chapel's) and beams (0 to 1). An unready chapel never
+  // passes the OPEN state, and is neither drawn nor lit.
+  const veil = (t, ready, hall, out) => {
+    if (!ready && t > OPEN) t = OPEN;
+    const shut = ease(t, 0, ENTER), open = ease(t, OPEN, 1);
+    out.near = t < OPEN ? hall.near + (THICK.near - hall.near) * shut : THICK.near + (OPEN_NEAR - THICK.near) * open;
+    out.far = t < OPEN ? hall.far + (THICK.far - hall.far) * shut : THICK.far + (OPEN_FAR - THICK.far) * open;
+    out.mix = shut;
+    out.sky = t < OPEN ? shut : 1 - open;
+    out.sheets = 1 - shut;
+    out.chapel = ready && t >= SWAP;
+    out.hallShown = t < ENTER;
+    out.set = t < ENTER ? 0 : out.chapel ? 2 : 1;
+    out.beams = 1 + (BEAMS_OPEN - 1) * open;
+    return out;
+  };
+
   BL.pokerCrossing = Object.freeze({ X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
-    ISLAND, ZONE, progress, zoneAt, clear });
+    ISLAND, ZONE, progress, zoneAt, clear, BANK, THICK, ENTER, OPEN, ZOOM_MAX, inBank, veil });
 })();

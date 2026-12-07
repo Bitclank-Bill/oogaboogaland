@@ -45670,7 +45670,7 @@ const pokerGlazingChecks = (BL) => {
   record("poker glazing: dispose empties the root", full.root.children.length === 0 && lite.root.children.length === 0);
 };
 // END pokerGlazingChecks
-// poker crossing layout · rule: the bridge and island hold a walker on the deck and apron and never on the water
+// poker crossing layout · rule: the bridge and island hold a walker on the deck and apron and never on the water, and the fog bank closes and opens across the bridge the same either way
 const pokerCrossingChecks = (BL) => {
   const C = BL.pokerCrossing, r = 0.4;
   record("crossing: 45 m of bridge from the rail to the island",
@@ -45696,6 +45696,34 @@ const pokerCrossingChecks = (BL) => {
   const wide = walk(C.X + 6);
   record("crossing: a walker steps through the door and back, and beside it is stopped before the wall",
     walk(C.X) === null && wide !== null && wide > C.FRONT_Z, JSON.stringify({ door: walk(C.X), wide }));
+  // The fog's curve across the bridge: the hall's haze at the head, the bank's thickest through the middle (where the
+  // hall's set gives way to the chapel's unseen), open at the landing; a pure function of progress, so turning round
+  // in the fog gives back the same fog.
+  const o = {}, hall = { near: 20, far: 120 };
+  record("veil: the hall's fog at the bridge head, thickest through the middle, open at the landing",
+    C.veil(0, true, hall, o).near === 20 && o.set === 0 && !o.chapel &&
+    C.veil(.5, true, hall, o).near === 2 && o.far === 15 && o.sky === 1 && o.set === 2 && o.chapel && !o.hallShown &&
+    C.veil(.4, true, hall, o).set === 1 && !o.chapel &&
+    C.veil(1, true, hall, o).far === 152 && o.sky === 0 && o.chapel);
+  record("veil: an unready chapel keeps the fog shut", C.veil(1, false, hall, o).far === 15 && o.sky === 1);
+  record("veil: an unready chapel is neither drawn nor lit", C.veil(.8, false, hall, o).chapel === false && o.set === 1);
+  // Every field at each t, asked fresh and again after asking at the opposite end of the bridge.
+  record("veil: the same answer walking either way", [0, .1, .3, .5, .65, .8, 1].every(t => {
+    const a = { ...C.veil(t, true, hall, {}) };
+    C.veil(1 - t, true, hall, o); C.veil(t, true, hall, o);
+    return Object.keys(a).length === 9 && Object.keys(a).every(k => a[k] === o[k]);
+  }));
+  {
+    let floor = true, closing = true, near = Infinity, far = Infinity;
+    for (let i = 0; i <= 100; i++) {
+      const t = i / 100; C.veil(t, true, hall, o);
+      if (o.near < C.THICK.near || o.far < C.THICK.far) floor = false;
+      if (t <= C.ENTER) { if (o.near > near || o.far > far) closing = false; near = o.near; far = o.far; }
+    }
+    record("veil: the fog never thins past the bank's thickest and only closes on the way in", floor && closing, JSON.stringify({ floor, closing }));
+  }
+  record("veil: the bank covers the island and the far bridge and nothing of the walkway",
+    C.inBank(C.X, C.CHAPEL_Z) && C.inBank(C.X, C.LAND_Z) && !C.inBank(C.X, C.HEAD_Z) && !C.inBank(C.X, C.HEAD_Z - 10));
 };
 // BEGIN pokerEveningChecks
 // Banana Club's evening light, the floor's checker and the orange runner (grand hall wave 1). The record of the evening
