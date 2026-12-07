@@ -4,10 +4,12 @@
   const BL = window.BL, M = BL.models, S = BL.scene;
   const GOLD = "#b8893b", LACQUER = "#191713", IVORY = "#efe6d2", WALNUT = "#3c271e", ICE = "#9cc9e3";
   const ROOMS = [
-    { name: "Cypherpunk Lounge", x: -BL.pokerGlazing.BOOK_X, z: -56.9, y: 0, w: 32.5, d: 35.2, h: 27 },
+    { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, w: 32.5, d: 35.2, h: 27 },
     { name: "Cold Storage", x: 1, z: -43, y: 0, w: 13, d: 11, h: 5 },
     { name: "21 Club", x: 10, z: -28, y: 17, w: 18, d: 15, h: 6 }
   ];
+  // The Whitepaper bookcase still stands on the bar end where the chapel's door was, on the bridge head's line.
+  const BOOK_Z = -35.87;
   // Where the secret way's tube comes up in Cold Storage, local to ROOMS[1]: near the front wall, clear of the plinth.
   const TUBE = Object.freeze({ x: -4.3, z: 3.2 });
   // Cold Storage's two alcoves, local to ROOMS[1]: each mouth on the side arch's collider line, set into the wall
@@ -32,7 +34,7 @@
   };
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
-    [-1, 0, ROOMS[0].x, -35.87, 0, 3.5, "Whitepaper"],
+    [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
     [-1, 1, 0, -35.8, 0, 3.5, "Genesis Vault"],
     [-1, 2, shaft.x-shaft.half-.3, shaft.z, east-club.x-.85, shaft.z-club.z, "21 Club lift"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
@@ -403,7 +405,7 @@
     liftPose(0,1);
     const roof=ROOMS[2], roofScope=BL.pokerTerrace.mount({x:roof.x,y:roof.y+1.62,z:roof.z-3});
     S.addChild(root,roofScope.root);
-    const shelf = BL.pokerSpeakeasy.shelf(lite, DOORS[0][2], DOORS[0][3]);
+    const shelf = BL.pokerSpeakeasy.shelf(lite, DOORS[0][2], BOOK_Z);
     S.addChild(root, shelf.root);
     const facade=BL.pokerTimelineGlass.facade(root,DOORS[0][2],lite);
     DOORS.forEach(([from, to, x, z, , , label], i) => {

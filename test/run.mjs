@@ -57165,11 +57165,13 @@ const pokerAquariumChecks = BL => {
       return [Math.min(...x),Math.max(...x),Math.min(...z),Math.max(...z)];
     }) : [];
     const wet=(x,z)=>cells.some(c=>x>=c[0] && x<=c[1] && z>=c[2] && z<=c[3]);
-    const lounge=BL.pokerSalons.ROOMS[0];
-    record("Whale Watch: pool meets the marble, wraps the bookshelf, extends 1800 m from the waterfront wall and 90 m behind the bar, and clears the rooms",
+    const lounge=BL.pokerSalons.ROOMS[0], C=BL.pokerCrossing, I=C.ISLAND;
+    record("Whale Watch: pool meets the marble, wraps the bookshelf, extends 1800 m from the waterfront wall and 150 m behind the bar, and clears the island and the vault",
       wet(westWall-1,rear+1) && [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
-      wet(1,rear-89.99) && !wet(1,rear-90.01) && wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
-      !wet(lounge.x,lounge.z) && !wet(vault.x,vault.z));
+      wet(westWall-1,rear-149.99) && !wet(westWall-1,rear-150.01) && wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
+      wet(C.X,-60) && wet(C.X+4,-60) && wet(C.X,I.z0-10) &&
+      [[(I.x0+I.x1)/2,(I.z0+I.z1)/2],[I.x0+.01,I.z0+.01],[I.x1-.01,I.z1-.01]].every(([x,z])=>!wet(x,z)) &&
+      !wet(vault.x,vault.z));
     let sequence = true, previous = 0, liveFish = 0, fed = 0;
     let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
