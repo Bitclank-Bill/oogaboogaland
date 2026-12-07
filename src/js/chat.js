@@ -54,6 +54,8 @@
     if (epoch !== logoutEpoch) {
       logoutEpoch = epoch;
       conversation.clear();
+      // The Commons' lines in the page's message list go too (hud.js `clearChat`).
+      if (BL.hud && BL.hud.clearChat) BL.hud.clearChat();
       setUnread(0);
       conversation.announce("Signed out. Local chat and draft cleared.");
     }

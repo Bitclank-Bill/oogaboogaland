@@ -2367,9 +2367,11 @@ void main() {
     let reducedCapture = false, cameraFeedCapture = false, cameraFeedRoom = false, cameraFeedSource = null, cameraFeedTurn = 0;
     const viewNodes = new WeakMap();
     let scopedView = false, collectingCapture = false, viewInstances = 0, captureOnlyInstances = 0;
-    // A frame with fog draws nothing whose bound lies wholly past its end (`fogFar`), where the fog has made it
-    // the fog's own colour: its sphere's nearest point beyond `fogCull` from the eye (`fogEye`), in no pass. A geometry
-    // that shows through the fog (`fogPierce`) or is a picture is drawn as before.
+    // A frame with fog that asks for it (`fogCull: true`) draws nothing whose bound lies wholly past the fog's end
+    // (`fogFar`), where the fog has made it the fog's own colour: its sphere's nearest point beyond `fogCull` from the eye
+    // (`fogEye`), in no pass. A geometry that shows through the fog (`fogPierce`) or is a picture is drawn as before. It
+    // is the scene's to ask: only where nothing past the fog shows either (a fogged sky, `seaFog`, and no stars or
+    // pierce geometry beyond), or a fogged wall dropped would let what lay behind it show.
     let fogCull = Infinity;
     const fogEye = [0, 0, 0];
     const pastFog = (geometry, s, o) => {
@@ -5404,7 +5406,7 @@ uniform float uDiffuseFloor;`)
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
       stableCasters=opts.stableShadowCasters===true;
-      fogCull = fog && fogFar > fogNear && !projection ? fogFar : Infinity;
+      fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       scopedView = !!opts.viewRoots;
       if (scopedView) {

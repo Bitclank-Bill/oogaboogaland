@@ -67,7 +67,9 @@
     if (i >= 0) logLive.splice(i, 1);
     li.remove();
     li.removeAttribute("data-gone");
-    li.key = ""; li.text = ""; li.count = 0; li.style.color = "";
+    // Its words go with it, so a pooled line keeps nobody's chat.
+    li.key = ""; li.text = ""; li.name = ""; li.count = 0; li.chat = false; li.style.color = "";
+    for (const c of li.children) c.textContent = "";
     logFree.push(li);
   };
   const logLife = (li) => {
@@ -103,7 +105,9 @@
   const toast = (text, key) => logPush("", text, key);
   const toastShown = (key, text) => logLive.some((li) => li.key === key && li.text === text && !li.dataset.gone);
   /** A Commons line in the list too, its speaker's name before it, in `color` (another player's own, chat.js). */
-  const chatLine = (name, text, color) => logPush(String(name || ""), text, "", color || "");
+  const chatLine = (name, text, color) => { logPush(String(name || ""), text, "", color || ""); const li = logLive[logLive.length - 1]; if (li) li.chat = true; };
+  /** Every Commons line out of the list at once, timers and words and all (a sign-out clears this page's transcript). */
+  const clearChat = () => { for (let i = logLive.length - 1; i >= 0; i--) if (logLive[i].chat) logDrop(logLive[i]); };
   // Page-owned recovery stays through scene visits, beside ordinary toasts such as payment notices.
   let reloadOffered = false;
   const offerReload = (message = "Ooga Booga Land was updated") => {
@@ -2436,5 +2440,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { toastShown, chat: chatLine, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

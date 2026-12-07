@@ -465,7 +465,7 @@
     };
     // Fog toward a colour; fogNear/fogFar start at 1e8/1e8+1 so it stays off until a frame sets one.
     const fogRgb = [0, 0, 0];
-    let fogNear = 1e8, fogFar = 1e8 + 1;
+    let fogNear = 1e8, fogFar = 1e8 + 1, fogCulling = false;
     const smooth = (value) => {
       const t = Math.max(0, Math.min(1, value));
       return t * t * (3 - 2 * t);
@@ -576,12 +576,12 @@
       return outside !== 0;
     };
     const outsideView = node => canCullBox(node) && boxOutsideView(node.world, BL.scene.boundsOf(node.geometry), node.geometry.lines?.length ? 8 : 3);
-    // As the WebGL renderer: with fog on, a node whose bound lies wholly deeper than the fog's end is the fog's own
-    // colour, and is not drawn (one that shows through the fog, or a picture, still is).
+    // As the WebGL renderer: with fog on and the frame asking (`fogCull: true`), a node whose bound lies wholly deeper
+    // than the fog's end is the fog's own colour, and is not drawn (one that shows through the fog, or a picture, still is).
     const FOG_CENTER = [0, 0, 0];
     const pastFog = (node) => {
       const g = node.geometry;
-      if (fogNear >= 1e8 || environmentCapture || g.fogPierce || g.imageSurface) return false;
+      if (!fogCulling || fogNear >= 1e8 || environmentCapture || g.fogPierce || g.imageSurface) return false;
       const b = BL.scene.boundsOf(g), w = node.world;
       mat4.transformPoint(FOG_CENTER, w, b.center[0], b.center[1], b.center[2]);
       const scale = Math.sqrt(Math.max(w[0] * w[0] + w[1] * w[1] + w[2] * w[2], w[4] * w[4] + w[5] * w[5] + w[6] * w[6], w[8] * w[8] + w[9] * w[9] + w[10] * w[10]));
@@ -2208,6 +2208,7 @@
       matrixLivingGlobal = matrix ? matrix.livingGlobal ?? 1 : 1;
       matrixSurfaces = matrixLivingSurfaces = matrixArea = matrixSamples = matrixCulled = 0;
       matrixFrame++;
+      fogCulling = opts.fogCull === true;
       if (fog) {
         fogRgb[0] = fog[0] * 255;
         fogRgb[1] = fog[1] * 255;

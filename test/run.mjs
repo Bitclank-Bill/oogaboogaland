@@ -5340,12 +5340,17 @@ const hudNoticeChecks = async () => {
     && notice.classList.contains("show") && notice.children[1] === reload && f.nodes["message-stack"].children.length === 1;
   reload.click(); reload.click();
   const singleReload = reload.type === "button" && reload.textContent === "Reload" && f.reloads() === 1;
+  // Signing out takes the Commons' lines out of the list, and their words out of the pooled elements.
+  f.hud.chat("Ann", "bye");
+  const chatLi = log.children[log.children.length - 1];
+  f.hud.clearChat();
+  const cleared = !lines().some((l) => l.startsWith("Ann:")) && chatLi.children.every((c) => c.textContent === "") && lines().length > 0;
   const failed = fixture();
   failed.hud.offerReload("Ooga Booga Land could not be opened");
   const accurate = failed.nodes["reload-notice"].textContent === "Ooga Booga Land could not be opened · Reload" && !failed.timers.size;
-  record("HUD messages: notices go to the message list (newest at the foot, a repeat counted on its line, a keyed line written over in place, chat lines with their speaker, ten at most, each gone after its life) beside a lasting reload offer with one Reload action and accurate entry-failure wording",
-    previous && seen && counted && keyed && chatted && capped && expired && persistent && singleReload && accurate,
-    JSON.stringify({ previous, seen, counted, keyed, chatted, capped, expired, persistent, singleReload, accurate, lines: lines() }));
+  record("HUD messages: notices go to the message list (newest at the foot, a repeat counted on its line, a keyed line written over in place, chat lines with their speaker and gone at sign-out, ten at most, each gone after its life) beside a lasting reload offer with one Reload action and accurate entry-failure wording",
+    previous && seen && counted && keyed && chatted && capped && expired && persistent && singleReload && accurate && cleared,
+    JSON.stringify({ previous, seen, counted, keyed, chatted, capped, expired, persistent, singleReload, accurate, cleared, lines: lines() }));
 };
 // Every file in src/characters/ must register once and build a whole Ooga, so a
 // new contributor is covered without editing this suite.
@@ -22802,7 +22807,7 @@ const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: 
 // here). Space goes down the real key path.
 const SECRET_LINES = { SEALED: "Cold Storage is still sealed", FAILED: "Cold Storage could not be opened · try again" };
 const secretSpace = (b) => (down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: " ", code: "Space", text: " " } : { type: "keyUp", key: " ", code: "Space" });
-const secretToastWatch = `(() => { window.__secretToasts = []; new MutationObserver((rows) => { for (const r of rows) for (const n of r.addedNodes) if (n.nodeType === 3) window.__secretToasts.push(n.data); }).observe(document.getElementById("message-log"), { childList: true, subtree: true }); })()`;
+const secretToastWatch = `(() => { window.__secretToasts = []; new MutationObserver((rows) => { for (const r of rows) for (const n of r.addedNodes) { if (n.nodeType === 3) window.__secretToasts.push(n.data); else if (n.classList && n.classList.contains("message-line")) window.__secretToasts.push(n.children[1].textContent); } }).observe(document.getElementById("message-log"), { childList: true, subtree: true }); })()`;
 const secretToasts = (b) => (text) => b.evaluate(`(async () => { await 0; return window.__secretToasts.filter((t) => t === ${JSON.stringify(text)}).length; })()`);
 // Under the ring's middle, 1.7 m below it, hanging over the abyss; thrust carries the body's middle up through it. A
 // debug go back to the island drives nobody, so the visitor takes portlandhodl again first; J puts its jetpack on once

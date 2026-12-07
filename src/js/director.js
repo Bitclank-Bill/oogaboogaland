@@ -694,7 +694,10 @@
       battery.addEventListener("chargingchange", follow);
     }).catch(() => {});
   }
-  let lastRender = 0;
+  // `capAt`: when the next frame is due under the cap. It moves on by the interval, keeping the remainder, so a display
+  // whose refresh does not divide the cap still averages it (a 144 Hz screen draws on its second or third callback by
+  // turns, 60 a second, rather than every third, 48); one that falls behind starts again from now.
+  let lastRender = 0, capAt = 0;
   let renderedFrames = 0;
   let firstDraw = false, firstPlayable = false;
   // A first visit opens the Bananas panel a beat after the black curtain (0.9 s) has faded (`sheet.welcome`),
@@ -832,7 +835,10 @@
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
     const interval = frameInterval();
-    if (interval && now - lastRender < interval - 1) return;
+    if (interval) {
+      if (now < capAt - 1) return;
+      capAt = now - capAt > interval ? now + interval : capAt + interval;
+    }
     const delivered = now - lastRender;
     lastRender = now;
     renderedFrames++;
@@ -843,8 +849,9 @@
     skipTime(now);
     lastTime = now;
     // Only a displayed frame carries a real interval; `advance` must not tier. A step resizes the canvas, which
-    // clears it, so it comes before this frame's draw: after it, the browser presented one black frame.
-    if (interval !== UNFOCUSED_INTERVAL) autoTier(delivered, now);
+    // clears it, so it comes before this frame's draw: after it, the browser presented one black frame. Every displayed
+    // frame is judged (an unfocused one `autoTier` itself sets aside), so a laptop capped at 30 on battery still steps down.
+    autoTier(delivered, now);
     // A throw every frame stops the picture while the panels, chat and voice carry on: report it once, and after a
     // moment offer the way out rather than leave the visitor with a frozen screen.
     try { step(dt, now); frameErrors = 0; }
