@@ -201,14 +201,17 @@
     // write merged against a copy that already held it (one taken as saved) brings back neither its spend nor what it bought.
     const B = base || { p: fresh(), purse: { bananas: 0 }, quests: {} }, gain = (b, m, st, most) => Math.min(most, st + Math.max(0, m - b));
     const join = (st = [], m = [], b = []) => [...new Set([...st, ...m.filter((id) => !b.includes(id))])];
-    const raised = (st = {}, m = {}, b = {}) => { const out = { ...st }; for (const k of Object.keys(m)) if (m[k] > (b[k] || 0)) out[k] = Math.max(out[k] || 0, m[k]); return out; };
+    // A rank `mine` raised past `base`'s: the higher of the two where the stored copy holds `base`'s, else only the
+    // ranks raised since, on top of what is stored, as the price paid for them is the only one counted.
+    // `floor`: what an absent rank stands at (a weapon's level 1, a ship's upgrade 0).
+    const raised = (st = {}, m = {}, b = {}, floor = 0) => { const out = { ...st }; for (const k of Object.keys(m)) { const was = b[k] || floor, has = out[k] || floor; if (m[k] > was) out[k] = has >= was ? Math.max(has, m[k]) : has + m[k] - was; } return out; };
     const BU = B.p.upgrades || {}, BQ = B.quests || {};
     const p = { ...stored.p, xp: gain(B.p.xp, mine.p.xp, stored.p.xp, MAX_XP), shipXp: gain(B.p.shipXp, mine.p.shipXp, stored.p.shipXp, MAX_SHIP_XP),
       mastery: {}, ships: join(stored.p.ships, mine.p.ships, B.p.ships), done: join(stored.p.done, mine.p.done, B.p.done), shot: join(stored.p.shot, mine.p.shot, B.p.shot), gear: join(stored.p.gear, mine.p.gear, B.p.gear), upgrades: { ...(stored.p.upgrades || {}) } };
     for (const id of new Set([...Object.keys(stored.p.mastery || {}), ...Object.keys(mine.p.mastery || {})])) p.mastery[id] = gain((B.p.mastery || {})[id] || 0, (mine.p.mastery || {})[id] || 0, (stored.p.mastery || {})[id] || 0, MAX_MASTERY);
     for (const c of Object.keys(mine.p.upgrades || {})) p.upgrades[c] = raised((stored.p.upgrades || {})[c], mine.p.upgrades[c], BU[c]);
     const BP = B.purse || {}, MP = mine.purse, SP = stored.purse;
-    const purse = { ...SP, bananas: Math.min(BANANAS_MAX, Math.max(0, SP.bananas + (MP.bananas - (BP.bananas || 0)))), owned: join(SP.owned, MP.owned, BP.owned), levels: raised(SP.levels, MP.levels, BP.levels),
+    const purse = { ...SP, bananas: Math.min(BANANAS_MAX, Math.max(0, SP.bananas + (MP.bananas - (BP.bananas || 0)))), owned: join(SP.owned, MP.owned, BP.owned), levels: raised(SP.levels, MP.levels, BP.levels, 1),
       active: MP.active !== BP.active ? MP.active : SP.active, use: { ...SP.use } };
     if (purse.active !== null && purse.active !== undefined && !purse.owned.includes(purse.active)) purse.active = SP.active;
     for (const id of Object.keys(MP.use || {})) if ((BP.use || {})[id] !== MP.use[id] && purse.owned.includes(id)) purse.use[id] = MP.use[id];
@@ -217,10 +220,23 @@
     for (const id of Object.keys(mine.quests || {})) { const a = mine.quests[id], b = quests[id]; if (a !== BQ[id] && (b === undefined || order(id, a) > order(id, b))) quests[id] = a; }
     return { p, purse, quests };
   };
+  // Whether `stored` holds everything `sent` added since `base`: each thing owned, done, bought or fitted, each rank
+  // raised and each quest step taken. Nothing of those is ever taken away once saved, so a stored copy that lacks any
+  // shows `sent` was never saved (a write the server could not vouch for, scene-keep.js `sync`).
+  const holds = (stored, sent, base, order) => {
+    const B = base || { p: fresh(), purse: {}, quests: {} };
+    const all = (st = [], s = [], b = []) => s.every((id) => b.includes(id) || st.includes(id));
+    const ranks = (st = {}, s = {}, b = {}, floor = 0) => Object.keys(s).every((k) => s[k] <= (b[k] || floor) || (st[k] || floor) >= s[k]);
+    const SU = stored.p.upgrades || {}, BU = B.p.upgrades || {}, SQ = stored.quests || {}, BQ = B.quests || {};
+    return all(stored.p.ships, sent.p.ships, B.p.ships) && all(stored.p.done, sent.p.done, B.p.done) && all(stored.p.shot, sent.p.shot, B.p.shot) && all(stored.p.gear, sent.p.gear, B.p.gear)
+      && all(stored.purse.owned, sent.purse.owned, (B.purse || {}).owned) && ranks(stored.purse.levels, sent.purse.levels, (B.purse || {}).levels, 1)
+      && Object.keys(sent.p.upgrades || {}).every((c) => ranks(SU[c], sent.p.upgrades[c], BU[c]))
+      && Object.keys(sent.quests || {}).every((id) => sent.quests[id] === BQ[id] || (SQ[id] !== undefined && order(id, SQ[id]) >= order(id, sent.quests[id])));
+  };
 
   BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
     QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
-    fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL, merge };
+    fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL, merge, holds };
 })();

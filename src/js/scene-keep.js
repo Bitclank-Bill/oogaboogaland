@@ -1139,9 +1139,10 @@
     // the same id, until a 200 or a 409 answers it; if it was saved after all, the server says so (`again`, the record
     // as it stands, whatever was saved since), and what this page played after the copy it sent is merged onto that,
     // never the write itself a second time. A 409 to it merges it in once when the server can say it was never saved
-    // (`unsaved`, nearly always); unsure (what would show it saved has been dropped), it is taken as saved, the merge
-    // then keeping neither its spend nor what it bought or finished, so that one write's play is lost whole and
-    // nothing is counted twice.
+    // (`unsaved`, nearly always). Unsure (what would show it saved has been dropped), the stored copy decides: lacking
+    // anything the write bought, finished or raised (`holds`), it was never saved and is merged in once; holding it
+    // all, it is taken as saved, so at worst that write's counts (experience earned, no spend) are lost and nothing is
+    // counted twice.
     const PAGE = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => (n % 36).toString(36)).join("");
     let writes = 0;
     const writeId = () => `${PAGE}.${++writes}`;
@@ -1169,7 +1170,8 @@
         // merge taken here and written back at once (a purchase or a spend on either side stands).
         else if (r.status === 409) {
           lost = null; revision = b.revision;
-          if (b.data) { adopt(merged(resend && !b.unsaved ? send.data : base, b.data)); base = clone(b.data); }
+          const saved = resend && !b.unsaved && b.data && PROG.holds(b.data, send.data, base, order);
+          if (b.data) { adopt(merged(saved ? send.data : base, b.data)); base = clone(b.data); }
           pending = true; wait = SYNC.soon;
         }
         // Refused for now (the limiter, the server busy): it is sent again later, under the same id.
