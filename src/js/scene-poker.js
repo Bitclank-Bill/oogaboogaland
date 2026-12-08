@@ -721,6 +721,12 @@
         const C=BL.pokerCrossing,r=actor.bodyRadius,za=C.zoneAt(ax,az),zb=C.zoneAt(bx,bz);
         if(y+h>chapelCeiling(bx,bz,r))return false;
         if(za===C.ZONE.CHAPEL && zb===C.ZONE.CHAPEL)return BL.pokerSalons.loungeWalk(salons,ax,az,bx,bz,r);
+        const walk=BL.pokerPromenade;
+        // Through the side opening the new deck overlaps the original bridge's body-radius inset.
+        if((za===C.ZONE.BRIDGE || zb===C.ZONE.BRIDGE) && Math.min(ax,bx)<=walk.joinX+r &&
+          Math.max(ax,bx)<=C.X && Math.min(ax,bx)>=walk.joinX-2 &&
+          Math.max(Math.abs(az-walk.joinZ),Math.abs(bz-walk.joinZ))<=walk.half-.10-r)
+          return walk.railsClear(ax,az,bx,bz,r);
         if(za!==C.ZONE.HALL || zb!==C.ZONE.HALL){
           if(BL.offlineLoungePack && Math.min(az,bz)<C.LAND_Z+1)return false;
           return C.clear(ax,az,bx,bz,r) && BL.pokerSalons.loungeWalk(salons,ax,az,bx,bz,r);
@@ -973,6 +979,10 @@
       const C=BL.pokerCrossing,zone=C.zoneAt(x,z);
       if(zone===C.ZONE.BRIDGE)return C.DECK_Y;
       if(zone!==C.ZONE.HALL)return 0;
+    }
+    if(salon<0){
+      const height=BL.pokerPromenade.heightAt(x,z);
+      if(height!==-Infinity)return height;
     }
     if(promenade || salon<0 && barThreshold(x,z))return BL.pokerGlazing.TERRACE.top;
     return salon>=0?currentSalon().y:0;
@@ -3465,7 +3475,8 @@
     const stood = ctx.from === null ? BL.visitSpot.take("poker", "") : null;
     const lowerSpot=stood && (Math.abs(BL.pokerVaultStairs.heightAt(stood.x,stood.z,stood.y)-stood.y)<.005 ||
       Math.abs(BL.pokerBasement.floorAt(stood.x,stood.z,stood.y)-stood.y)<.005);
-    promenade=!!stood && !loungeStart && (lowerSpot || Math.abs(stood.y-BL.pokerGlazing.TERRACE.top)<.005 &&
+    const westWalk=stood && Math.abs(BL.pokerPromenade.heightAt(stood.x,stood.z)-stood.y)<.005;
+    promenade=!!stood && !loungeStart && (lowerSpot || (westWalk || Math.abs(stood.y-BL.pokerGlazing.TERRACE.top)<.005) &&
       !onTerrace(stood.x,stood.z) && BL.pokerTerrace.promenadeClear(stood.x,stood.z,stood.x,stood.z,avatar.bodyRadius));
     entranceView = false;
     if (tubeArrival) {
@@ -3490,7 +3501,7 @@
       const r = currentSalon();
       pilot.navigate({ position: { x: r.x, y: r.y, z: r.z + 4.9 }, yaw: 0, pitch: .18, dist: 3 });
       hud.setAreaLabel(r.name);
-    } else if (stood && (lowerSpot || Math.abs(stood.y) < 0.05 || stood.z < BL.pokerCrossing.HEAD_Z && Math.abs(stood.y - BL.pokerCrossing.DECK_Y) < 0.05) && BL.visitSpot.holds(stood, floorWalk, avatar)) {
+    } else if (stood && (lowerSpot || westWalk || Math.abs(stood.y) < 0.05 || stood.z < BL.pokerCrossing.HEAD_Z && Math.abs(stood.y - BL.pokerCrossing.DECK_Y) < 0.05) && BL.visitSpot.holds(stood, floorWalk, avatar)) {
       // A spot out on the crossing builds the chapel at once, as a lounge spawn does.
       if (stood.z < BL.pokerCrossing.HEAD_Z) salons.finish();
       if (BL.pokerCrossing.zoneAt(stood.x,stood.z)===BL.pokerCrossing.ZONE.CHAPEL){

@@ -49,7 +49,13 @@
       if (far) G.balustrade(parts, lite, true, C.X + s * EDGE, SPLIT, C.LAND_Z, SEGMENTS - NEAR_BAYS, true);
       else {
         G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z, C.HEAD_Z - SPAN, 1, false);
-        G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z - SPAN, SPLIT, NEAR_BAYS - 1, true);
+        const x=C.X+s*EDGE, start=C.HEAD_Z-SPAN;
+        if(s>0) G.balustrade(parts,lite,true,x,start,SPLIT,NEAR_BAYS-1,true);
+        else {
+          const walk=BL.pokerPromenade, before=walk.joinZ+walk.half, after=walk.joinZ-walk.half;
+          G.balustrade(parts,lite,true,x,start,before,Math.round((start-before)/SPAN),true);
+          G.balustrade(parts,lite,true,x,after,SPLIT,Math.round((after-SPLIT)/SPAN),true);
+        }
       }
     }
     // A bent on each of PIERS' lines (over the water, so all in the near part): two square piers under the kerbs from

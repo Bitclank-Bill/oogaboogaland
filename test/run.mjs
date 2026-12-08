@@ -41507,6 +41507,28 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   record("rule: Escape on foot asks before leaving the Ember Den, Stay focused; Escape, Stay or a press outside keeps the player in the room with focus back, and Leave goes to ₿IFRÖST",
     asked.open && asked.stay && asked.room && [escaped, stayed, outside].every(s => !s.open && s.room && s.back) && left === "bifrost", JSON.stringify({ asked, escaped, stayed, outside, left }));
 } }] });
+scene("poker", {label:"west lantern walk",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
+  name:"West terrace to the island crossing and back",why:"playthrough: the lit deck clears the stairs and joins the same bridge on both trips",run:async b=>{
+    const route=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,C=BL.pokerCrossing;
+      d.pilot.navigate({position:{x:-38.4,y:.04,z:-21},yaw:0,pitch:.15,dist:3});
+      const trace=[];
+      for(const [key,goal] of [["a",-47],["w",-45],["d",-30.5],["w",-104.9],["d",C.X],["w",-112],
+        ["s",-104.9],["a",-30.5],["s",-45],["a",-47],["s",-21],["d",-38.4]]){
+        const axis=key==="a" || key==="d"?"x":"z",sign=key==="w" || key==="a"?-1:1,code="Key"+key.toUpperCase();
+        window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
+        for(let i=0;i<500 && sign*(goal-p[axis])>.02;i++)__ooga.advance(.06,.06);
+        window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
+        const ground=BL.pokerPromenade.heightAt(p.x,p.z);
+        const reached=Math.abs(p[axis]-goal)<.4 && Math.abs(p.y-a.baseY-(ground===-Infinity?C.DECK_Y:ground))<.08;
+        trace.push({key,x:+p.x.toFixed(2),z:+p.z.toFixed(2),y:+(p.y-a.baseY).toFixed(2),reached});
+        if(!reached)break;
+      }
+      return trace;
+    })()`);
+    record("west lantern walk: all five stations, both ramps and the island bridge can be walked in both directions",
+      route.length===12 && route.every(s=>s.reached),JSON.stringify(route));
+  }}]});
 scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-6,y:-3.2,z:-38.5})},steps:[{name:"Walk the two vault stair cores",why:"playthrough: both terrace stairs connect through the dry gallery and their switchbacks reach both private floor landings",run:async b=>{
   const restored=await b.evaluate(`(()=>{
     const a=BL.scenes.poker.debug.pilot.player,p=a.root.position;

@@ -221,7 +221,10 @@
     const rail=(a,b)=>run(parts,lite,true,RAIL.x,sign*a,sign*b,Math.max(1,Math.round(RAIL.sideSegments*(b-a)/(2*RAIL.z))),true);
     rail(-RAIL.z,-35.9);
     if(east){rail(-24.9,-BL.pokerTerrace.halfSpan);rail(BL.pokerTerrace.halfSpan,RAIL.z);}
-    else rail(-24.9,RAIL.z);
+    else {
+      const walk=BL.pokerPromenade;
+      rail(-24.9,walk.exitZ-walk.half);rail(walk.exitZ+walk.half,RAIL.z);
+    }
     return noShadow(moonlit(M.merge(...parts)));
   });
   // What lies outside an end wall, built at +z, fitted between the long sides' pieces.
