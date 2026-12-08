@@ -24,6 +24,10 @@
     "EQUIPMENT_ENABLED": "1",
     // Characters read from contributors' own repositories (worker/src/character-repos.js, docs/character-repos.md).
     "CHARACTER_REPOS": "1",
+    // The island's GitHub App for saving from the studio (worker/src/character-app.js), github.com/apps/obl-characters-staging;
+    // its private key is the CHARACTER_APP_KEY secret.
+    "CHARACTER_APP_ID": "6119953",
+    "CHARACTER_APP_SLUG": "obl-characters-staging",
     // Independent character catalogs stay off until the runtime and publisher acceptance checks pass.
     // Enabling also requires CHARACTER_CATALOGS, CHARACTER_CATALOG_ENGINE and CHARACTER_CATALOG_BASELINE.
     "CHARACTER_CATALOG_ENABLED": "0",

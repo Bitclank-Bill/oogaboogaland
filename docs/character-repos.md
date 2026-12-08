@@ -83,9 +83,11 @@ Setting up the App (once, by the maintainer):
    `CHARACTER_APP_SLUG`), homepage the site, no callback URL, webhook active with URL
    `<site>/api/characters/push` (no secret: a push is only a nudge), and Repository permissions **Contents: Read and
    write** (Metadata read-only comes with it); subscribe to **Push** events; installable on **Any account**.
-2. Generate a private key. Put the App's id and key in the Worker:
-   `wrangler secret put CHARACTER_APP_ID` and `wrangler secret put CHARACTER_APP_KEY` (the .pem as GitHub gives it,
-   PKCS#1 or PKCS#8), and `CHARACTER_APP_SLUG` as a var, in staging first. The App's own webhook means a player who
+2. Generate a private key and put it in the Worker: `wrangler secret put CHARACTER_APP_KEY` (the .pem as GitHub gives
+   it, PKCS#1 or PKCS#8). The App's id and slug are not secret: they are vars in the environment's Wrangler config
+   (`CHARACTER_APP_ID`, `CHARACTER_APP_SLUG`). Each environment has its own App, since an App has one webhook URL:
+   staging's is [obl-characters-staging](https://github.com/apps/obl-characters-staging), under the OogaBoogaX
+   organization. The App's own webhook means a player who
    installs it needs no repository webhook of their own.
 
 
