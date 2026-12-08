@@ -14,6 +14,8 @@ import { handleApi } from "./api.js";
 import { handleCharacterRepos } from "./character-repos.js";
 import { handleChats } from "./chats.js";
 import { handleEquipment, handleEquipmentCatalog, handleEquipmentHat, handleWardrobeCatalog } from "./equipment.js";
+import { handleKeepProgress } from "./keep-progress.js";
+import { handleShipWars } from "./shipwars.js";
 import { handleAuth } from "./auth.js";
 import { purgeExpiredSessions } from "./db.js";
 import { handleDonations } from "./donations.js";
@@ -133,6 +135,8 @@ export default {
     if (url.pathname === "/api/connection-reports") return handleConnectionReports(request, env);
     if (url.pathname.startsWith("/api/avatar/")) return handleAvatar(request, env, url, ctx);
     if (url.pathname === "/api/equipment") return handleEquipment(request, env);
+    if (url.pathname === "/api/keep/progress") return handleKeepProgress(request, env);
+    if (url.pathname === "/api/shipwars") return handleShipWars(request, env, ctx);
     if (url.pathname === "/api/equipment/catalog") return handleEquipmentCatalog(request);
     if (url.pathname === "/api/equipment/wardrobe/catalog") return handleWardrobeCatalog(request);
     if (url.pathname.startsWith("/api/equipment/hats/")) return handleEquipmentHat(request, env, url);
