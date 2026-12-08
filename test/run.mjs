@@ -34758,6 +34758,21 @@ const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY si
       phone.size.join() === "375,812" && phone.text && /sideways/.test(phone.kicker) && inside(phone.off.strip) && inside(phone.off.caption) && !phone.off.caption.clipped && finger(phone.off.stop) && finger(phone.off.voice) && phone.off.who.hidden && apart(phone.off.stop, phone.off.voice) && apart(phone.off.caption, phone.off.stop)
         && inside(phone.on.strip) && inside(phone.on.caption) && !phone.on.caption.clipped && finger(phone.on.stop) && finger(phone.on.voice) && finger(phone.on.who) && apart(phone.on.stop, phone.on.voice) && apart(phone.on.who, phone.on.voice) && apart(phone.on.who, phone.on.stop) && apart(phone.on.caption, phone.on.who),
       JSON.stringify(phone));
+    // At the middle on the same phone: both signs whole on the screen (their corners, by PLAY.mid's half width and
+    // height), a press on Satoshi's plays its show, and the hologram (the stage's SIZE: 12 by 5.4, its foot 0.65 under
+    // the group) stands whole between the bar at the top and the strip.
+    const midPhone = await b.evaluate(`(() => { const K = __shows; K.middle(); const R = K.B.renderer, N = K.N();
+      return ["showPlayPaper", "showPlaySatoshi"].map((k) => { const n = N[k], m = n.world, s = n.scale.x, c = Math.cos(n.rotation.y), z = Math.sin(n.rotation.y);
+        return { ...K.sign(k), corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => R.project(m[12] + u * 0.22 * s * c, m[13] + v * 0.1 * s, m[14] - u * 0.22 * s * z)) }; }); })()`);
+    await b.click(midPhone[1].x, midPhone[1].y);
+    const midHolo = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const s = K.G.showing(); if (!s) return { key: "" };
+      const st = s.stats, R = K.B.renderer, hw = st.wide / 2 * st.scale, y0 = st.foot - 0.65 * st.scale, y1 = y0 + 5.4 * st.scale, pts = [];
+      for (const u of [-1, 1]) for (const y of [y0, y1]) pts.push(R.project(hw * u, y, 0));
+      const out = { key: s.key, pts, strip: document.getElementById("genesis-show").getBoundingClientRect().top }; s.end(); K.play(1); return out; })()`);
+    const onPhone = (p, top = 0, foot = 812) => !!p && p.x >= 0 && p.x <= 375 && p.y >= top && p.y <= foot;
+    record("timechain shows: on a phone held upright, at the middle both PLAY signs stand whole on the screen and a press on Satoshi's plays its show, the hologram whole on the screen between the bar at the top and the strip",
+      midPhone.every((m) => m.shown && m.corners.every((p) => onPhone(p))) && midHolo.key === "satoshi" && midHolo.pts.every((p) => onPhone(p, 40, midHolo.strip)),
+      JSON.stringify({ midPhone, midHolo }));
   } finally { await b.send("Emulation.clearDeviceMetricsOverride"); await b.evaluate(`delete window.__shows`); }
 } };
 // Every entry's show at its own plinth (timechain-room-genesis.js `plinthIndex`, `watch`): a shared plinth's entries
