@@ -683,6 +683,31 @@ test("Studio wake migrates old snapshots, clamps catalogue edits and rechecks co
   assert.equal(removed.studio.source, studio.STUDIO_SOURCES[0].id); assert.equal(removed.studio.playing, false); assert.equal(removed.studio.position, 0);
 });
 
+test("treasury visitors share one timed machine movement, including arrivals and cancellation", () => {
+  const Room=roomClass(), room=Object.create(Room.prototype);
+  room.env={};room.sockets=new Map();room.players=new Map();room.chatBuckets=new Map();room.pinTries=new Map();
+  const add=(id,zone)=>{
+    const heard=[],ws={send:text=>heard.push(JSON.parse(text)),serializeAttachment() {}};
+    const p=room.record(ws,{id,zone,login:"YellowBrokeIt",body:"YellowBrokeIt",x:-21.5,y:0,z:-47});
+    room.players.set(id,p);room.sockets.set(ws,p);
+    return {p,heard};
+  };
+  const a=add(1,"emberden"), b=add(2,"emberden"), outside=add(3,"outside");
+  const activate=p=>room.webSocketMessage(p.ws,JSON.stringify({t:"treasury",index:0}));
+  activate(outside.p);assert.equal(a.heard.length,0);
+  a.p.y=-7.8;activate(a.p);assert.equal(a.heard.length,0);
+  a.p.y=0;activate(a.p);assert.equal(a.heard.length,1);assert.deepEqual(a.heard,b.heard);
+  activate(a.p);activate(b.p);assert.equal(a.heard.length,1);assert.equal(outside.heard.length,0);
+  const late=add(4,"emberden");room.showExhibits(late.p);assert.deepEqual(late.heard,a.heard);
+  const action=a.heard[0];
+  assert.deepEqual(Object.keys(action).sort(),["at","index","on","t"]);
+  assert.equal(room.record(a.p.ws,room.attachment(a.p)).exhibit.at,action.at);
+  room.scheduleFlush=()=>{};a.p.savedAt=0;
+  room.webSocketMessage(a.p.ws,JSON.stringify({t:"pose",x:0,y:0,z:-31,yaw:0}));
+  assert.deepEqual(b.heard.at(-1),{...action,on:false});assert.deepEqual(late.heard,b.heard);
+  assert.equal(a.p.exhibit,null);
+});
+
 // Regression: a table voice choice survives hibernation, but never a scene change.
 test("room scopes poker voice to Ember Den and clears it on departure", () => {
   const Room = roomClass(), room = Object.create(Room.prototype);

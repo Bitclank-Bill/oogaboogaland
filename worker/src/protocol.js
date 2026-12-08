@@ -3,6 +3,8 @@ export { tessQueue };
 import "../../src/js/arcade-cabinets.js";
 export const CABINETS = globalThis.BL.arcadeCabinets;
 export { hockey } from "./hockey.js";
+import "../../src/js/poker-treasury-layout.js";
+export const TREASURY=globalThis.BL.pokerTreasuryLayout;
 import "../../src/js/hockey-wire.js";
 export const HOCKEY = globalThis.BL.hockeyWire;
 export { block } from "./block.js";
@@ -474,6 +476,7 @@ export const parseClientMessage = (text) => {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
   }
+  if (msg.t === "treasury") return Number.isInteger(msg.index) && msg.index>=0 && msg.index<TREASURY.stations.length ? {t:msg.t,index:msg.index} : null;
   if (msg.t === "prop") return PROP_KINDS.has(msg.k) && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= PROP_RANGE) ? { t: "prop", k: msg.k, a: msg.a } : null;
   if (msg.t === "visible") return typeof msg.on === "boolean" ? { t: "visible", on: msg.on } : null;
   if (msg.t === "mute") return typeof msg.on === "boolean" ? { t: "mute", on: msg.on } : null;

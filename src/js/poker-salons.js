@@ -5,7 +5,7 @@
   const GOLD = "#b8893b", LACQUER = "#191713", IVORY = "#efe6d2", WALNUT = "#3c271e", ICE = "#9cc9e3";
   const ROOMS = [
     { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, ...BL.pokerCrossing.CHAPEL },
-    { name: "Cold Storage", x: 1, z: -43, y: 0, w: 13, d: 11, h: 5 },
+    { name: "Cold Storage", x: 1, z: 0, y: -23, w: 13, d: 11, h: 5 },
     { name: "21 Club", x: 10, z: -28, y: 17, w: 18, d: 15, h: 6 }
   ];
   // Where the secret way's tube comes up in Cold Storage, local to ROOMS[1]: near the front wall, clear of the plinth.
@@ -35,10 +35,10 @@
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
-    [-1, 1, 0, -35.8, 0, 3.5, "Genesis Vault"],
+    [-1, 1, -6, -68.35, 0, 3.5, "Cold Storage"],
     [-1, 2, shaft.x-shaft.half-.3, shaft.z, east-club.x-.85, shaft.z-club.z, "21 Club lift"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
-    [1, -1, 0, 5.1, 0, -33, "Back to the hall"],
+    [1, -1, 0, 5.1, -6, -66, "Back to the treasury"],
     [2, -1, east-club.x-.4, shaft.z-club.z, shaft.x-shaft.half-1.05, shaft.z, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
@@ -270,7 +270,7 @@
     };
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
-  const build = (lite, vaultDoor, den, onLoungeReady, prepare) => {
+  const build = (lite, storageDoor, den, onLoungeReady, prepare) => {
     let iceExhibit, glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, gardenLife;
     const glasswork={};
     const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
@@ -416,7 +416,7 @@
     const facade=BL.pokerTimelineGlass.facade(root,lite);
     DOORS.forEach(([from, to, x, z, , , label], i) => {
       if (i === 0 || i === 3) { targets.push(S.createNode()); return; }
-      if (i === 1) { targets.push(vaultDoor); return; }
+      if (i === 1) { targets.push(storageDoor); return; }
       const p = origin(from);
       if (i === 6) {
         const card = add(root, BL.pokerSpeakeasy.passCard(), p.x + x, p.y + .539, p.z + z);

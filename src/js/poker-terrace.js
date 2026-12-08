@@ -576,7 +576,7 @@
     };
     for(const side of [-1,1]){
       for(let j=0;j<(lite?1:2);j++){
-        const x=side*(6.9+j*6.05), z=-31.67+j*.18, beat=j*2.3+(side+1)*.8;
+        const x=side<0?-18+j*2.9:6.9+j*6.05, z=side<0?-60.6:-31.67+j*.18, beat=j*2.3+(side+1)*.8;
         const first=person(x-.65,z,1.72,cast[(j+(side+1))%cast.length],"talk",beat);
         const second=person(x+.65,z-.13,-1.78,guests[(j+(side+1))%guests.length],"talk",beat+Math.PI);
         couples.push([first,second]);
@@ -587,7 +587,7 @@
           j%2?guests[(j+(side+1))%guests.length]:cast[(j+(side+1))%cast.length],"rail",j*1.73+side);
       }
     }
-    person(-11.4,-34.81,.06,guests[0],"serve",2.12);
+    person(8.1,-34.81,.06,guests[0],"serve",2.12);
     const lines=[["You saved me a seat?","Only if you stay for the next set."],
       ["One more dance?","I thought you’d never ask."],["You know the pianist?","Only his favorite request."]];
     let nextLine=0,partner=null,exchange=0;
