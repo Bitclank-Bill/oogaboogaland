@@ -411,12 +411,30 @@
     return pack(M.shaded(round, flat));
   };
 
+  // How many of the eight lights burn on the hanukkiah at `date` (the shamash always does), on the player's own calendar
+  // and clock: the first at nightfall (NIGHTFALL, 17:00) on 24 Kislev, the eve of Hanukkah's first day, one more at each
+  // nightfall after, all eight through the eighth day, none from its nightfall. `kislev` is the days since 24 Kislev,
+  // or -1 away from Kislev and early Tevet, whose day is counted on from Kislev's last.
+  const NIGHTFALL = 17, hebrew = new Intl.DateTimeFormat("en-u-ca-hebrew", { day: "numeric", month: "long" });
+  const kislev = date => {
+    let day = 0, month = "";
+    for (const part of hebrew.formatToParts(date)) if (part.type === "day") day = +part.value; else if (part.type === "month") month = part.value;
+    if (month === "Kislev") return day - 24;
+    if (month !== "Tevet" || day > 3) return -1;
+    return kislev(new Date(date.getFullYear(), date.getMonth(), date.getDate() - day, 12)) + day;
+  };
+  const candlesLit = (date = new Date()) => {
+    const n = kislev(date) + (date.getHours() >= NIGHTFALL ? 1 : 0);
+    return n >= 1 && n <= 8 ? n : 0;
+  };
+
   // A nine-light hanukkiah in polished gold, a showpiece for the bar: a stepped foot set with sapphires inside a bead
   // ring, a knopped stem with a Star of David medallion front and back, four pairs of nested beaded arms ending in
-  // knops, flared tulip cups with drip pans, glowing cream and pale blue candles and two-tone flames; the shamash raised
-  // in the middle. Flame tips stand at the cups' height + 0.42.
+  // knops, flared tulip cups with drip pans, cream and pale blue candles, each with its wick; the shamash raised in the
+  // middle. The shamash and the night's `lit` candles burn with two-tone flames whose tips stand at the cups' height +
+  // 0.42: the candles at the right of a guest at the bar (+x, seen from the stools), as candles are set from the right.
   const MENORAH_LIFT = .06;
-  const menorah = lite => {
+  const menorah = (lite, lit) => {
     const brass = "#e0b862", deep = "#b8893a", round = [], flat = [];
     const knop = (x, y, z, r, color = brass, glow = .18) => round.push(M.moved(lathe([[0, -r], [.75 * r, -.6 * r], [r, 0], [.75 * r, .6 * r], [0, r]], color, lite ? 6 : 10, glow), x, y, z));
     round.push(lathe([[0, 0], [.34, 0], [.35, .025], [.33, .04], [.31, .05], [.31, .07], [.27, .085], [.24, .1], [.22, .13], [.15, .155],
@@ -464,9 +482,10 @@
       round.push(M.moved(lathe([[.02, 0], [.045, .012], [.072, .035], [.092, .062], [.104, .08], [.098, .088], [.06, .082]], brass, lite ? 8 : 16, .2), x, cupY, 0));
       if (!lite) for (let k = 0; k < 6; k++) { const a = k * tau / 6; knop(x + .1 * Math.cos(a), cupY + .08, .1 * Math.sin(a), .009, deep, .3); }
       round.push(M.moved(lathe([[0, 0], [.044, 0], [.046, .2], [.04, .218], [.02, .222], [0, .222]], i % 2 ? "#e9f2ff" : "#fff7e6", lite ? 8 : 12, .5), x, cupY + .08, 0));
-      // The wick, then the flame: a white body under an amber tip that closes at cupY + 0.42.
-      flat.push(M.beam(x, cupY + .298, 0, x, cupY + .318, 0, .006, "#3a2a1c"),
-        M.moved(lathe([[0, .0], [.024, .016], [.03, .034], [.025, .055], [.014, .072], [0, .08]], "#fffbe6", 7, 1), x, cupY + .3, 0),
+      // The wick, then on a burning candle the flame: a white body under an amber tip that closes at cupY + 0.42.
+      flat.push(M.beam(x, cupY + .298, 0, x, cupY + .318, 0, .006, "#3a2a1c"));
+      if (d && (i < 0 ? i + 4 : i + 3) < 8 - lit) continue;
+      flat.push(M.moved(lathe([[0, .0], [.024, .016], [.03, .034], [.025, .055], [.014, .072], [0, .08]], "#fffbe6", 7, 1), x, cupY + .3, 0),
         M.moved(lathe([[0, .05], [.02, .062], [.019, .08], [.011, .1], [0, .12]], "#ffb340", 7, 1), x, cupY + .3, 0));
     }
     return pack(M.shaded(round, flat));
@@ -486,7 +505,7 @@
     ]));
   };
 
-  const build = (trees, lite) => {
+  const build = (trees, lite, date = new Date()) => {
     const root = S.createNode();
     if (!trees.length) return root;
     const put = (geometry, x, y, z, yaw = 0) => {
@@ -505,9 +524,9 @@
         if (bay === -2 || bay === 2) put(ring, wall - side * .28, 4.27, z, yaw);
       }
     }
-    // A single nine-light hanukkiah, between the trays on the green marble bar.
+    // A single nine-light hanukkiah, between the trays on the green marble bar, lit for the night the room is built in.
     put(menorahPlinth(lite), 9.15, 1.02 - MENORAH_BASE, -33.52);
-    put(menorah(lite), 9.15, 1.02 + MENORAH_LIFT, -33.52);
+    put(menorah(lite, candlesLit(date)), 9.15, 1.02 + MENORAH_LIFT, -33.52);
     return root;
   };
 
@@ -560,5 +579,5 @@
     return { node, update, count: N };
   };
 
-  BL.pokerHoliday = Object.freeze({ treesFor, build, snow });
+  BL.pokerHoliday = Object.freeze({ treesFor, candlesLit, build, snow });
 })();
