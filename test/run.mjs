@@ -40600,7 +40600,10 @@ scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandho
         return inside;
       });
       const portraitClear=!!mural && !masked;
-      return {portraitClear,kind:B.renderer.kind,first,calls,shut,occluded,open:P.salons.entry.gap>0 && chairDrawn(),peak};
+      // Both copies of the rose (exterior and nave) must be visible while the Ooga is still outside.
+      let roses=0;const rose=BL.pokerCathedral.roseGlass();
+      BL.scene.traverseVisible(P.salons.root,n=>{if(n.geometry===rose)roses++;});
+      return {portraitClear,kind:B.renderer.kind,first,calls,shut,occluded,open:P.salon===-1 && P.salons.entry.gap>0 && chairDrawn() && roses===2,peak};
     }finally{delete ctx.drawImage;}
   })()`);
   record("poker Canvas: the first frame on the bridge approach stays within its texture draw budget while the chapel doors stay shut",
@@ -40858,10 +40861,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const peerShown=()=>!!BL.remotePlayers.body(peer.id)?.root.visible;
     const bankRoot=P.fogBank.root,bankDrawnAtHead=drawn(bankRoot)&&bankRoot.children.some(n=>n.visible);
     const chapelDrawnAtHead=drawn(P.salons.exterior),hallLightsAtHead=RO.lightCount,remoteShownFromHall=peerShown();
-    // A flight from the walkway high over the bank: the Ooga's feet leave the ground there, so its zone is still the hall's.
+    // High over the near span, the fog still hides the chapel from the flyer.
     D.pilot.navigate({position:{x:C.X,y:25,z:C.HEAD_Z-30},yaw:0,pitch:.6,dist:10});__ooga.advance(1/30,1/30);
     const chapelDrawnFromAir=drawn(P.salons.exterior);
-    // Back down on the deck's first slab (a teleport onto the walkway would leave it the hall's floor, not the promenade).
+    // Back down on the deck's first slab.
     D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:C.HEAD_Z-1},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
     // The fog at its thickest, midway between the hall's leaving (ENTER) and the chapel's set (SWAP).
     const tm=(C.ENTER+C.SWAP)/2;
@@ -41088,6 +41091,20 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     document.getElementById("jetpack-hud").click(); const back = !!cave.jet;
     const throttle = !D.pilot.action(); __ooga.advance(.1,1/30);
     const climbed = cave.root.position.y > cave.baseY+.1;
+    const C = BL.pokerCrossing, launches = [];
+    // Return from the bridge onto the walkway, then launch on the island and inside the nave.
+    for (const z of [C.HEAD_Z-8, C.HEAD_Z+1.5, C.LAND_Z-6, C.FRONT_Z-5]) {
+      at(C.X,z);
+      const feet = cave.root.position.y;
+      // Exercise held Space, including the small step down from the bridge deck onto the island.
+      const equipped = !!cave.jet;
+      window.dispatchEvent(new KeyboardEvent("keydown",{key:" ",code:"Space"}));
+      __ooga.advance(.25,1/30);
+      const rose = cave.root.position.y > feet+.1;
+      window.dispatchEvent(new KeyboardEvent("keyup",{key:" ",code:"Space"}));
+      __ooga.advance(.1,1/30);
+      launches.push(equipped && rose);
+    }
     at(0,12); const indoors = !cave.jet && document.getElementById("jetpack-hud").hidden;
     D.pilot.action(); const aisle = !focused() && prompt.hidden;
     const chair = M.SEATS[P.session.tables[2].snapshot().seats.findIndex(s => !s)], gap = cave.bodyRadius + .45;
@@ -41095,9 +41112,9 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
     D.pilot.action(); const jumped = !focused() && cave.hopV > 0;
     at(0,12); const passed = prompt.hidden && !focused();
-    return {pack,off,back,throttle,climbed,indoors,aisle,offered,jumped,passed};
+    return {pack,off,back,throttle,climbed,launches,indoors,aisle,offered,jumped,passed};
   })()`);
-  record("poker terrace: the visitor can equip, launch, and return indoors with the jetpack stowed",floor.pack && floor.off && floor.back && floor.throttle && floor.climbed && floor.indoors,JSON.stringify(floor));
+  record("poker jetpack: launch on the terrace, bridge, walkway, island and inside the chapel, then stow on the gaming floor",floor.pack && floor.off && floor.back && floor.throttle && floor.climbed && floor.launches.every(Boolean) && floor.indoors,JSON.stringify(floor));
   await b.key(" ");
   const walking=await b.evaluate(`document.querySelector('[data-poker="focus"]').hidden`);
   record("poker floor: Action jumps past tables, and an empty chair faced offers its seat until the visitor walks on",floor.aisle && floor.offered && floor.jumped && floor.passed && walking,JSON.stringify({floor,walking}));
