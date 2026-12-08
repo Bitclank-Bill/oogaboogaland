@@ -3,7 +3,7 @@
   "use strict";
 
   const BL = window.BL;
-  const { makeVox, geometry, pushVert, face } = BL.models;
+  const { geometry, pushVert, face } = BL.models;
   const { hexToRgb } = BL.math;
 
   const RED = "#e53935";
@@ -87,6 +87,7 @@
       hairless: true,
       cleanShaven: true,
       noBrow: true,
+      noPupils: true,
       face: "none",
       height: 1
     },
@@ -106,16 +107,20 @@
     },
 
     dress: {
-    eyes(k, v) {
-  k.eyeCells.push(
-    [1, 4, 5],
-    [2, 4, 5],
-    [4, 4, 5],
-    [5, 4, 5]
-  );
+      eyes(k, v) {
+        k.eyeCells.push(
+          [1, 4, 5],
+          [1, 5, 5],
+          [2, 4, 5],
+          [2, 5, 5],
+          [4, 4, 5],
+          [4, 5, 5],
+          [5, 4, 5],
+          [5, 5, 5]
+        );
 
-  return true;
-},
+        return true;
+      },
 
       skull(k, v) {
         const red = k.color(RED);
@@ -124,10 +129,8 @@
         const black = k.color(BLACK);
         const dark = k.color(DARK);
 
-        // Big rounded red head.
         v.fill(0, 6, 0, 6, 0, 5, red);
 
-        // Round off the corners.
         for (const x of [0, 6]) {
           v.del(x, 0, 0);
           v.del(x, 6, 0);
@@ -135,18 +138,14 @@
           v.del(x, 6, 5);
         }
 
-        // White square eyes.
         v.fill(1, 2, 4, 5, 5, 5, white);
         v.fill(4, 5, 4, 5, 5, 5, white);
 
-        // Black pupils centred inside the eyes.
-        v.set(2, 4, 6, black);
-        v.set(4, 4, 6, black);
+        v.set(2, 4, 5, black);
+        v.set(4, 4, 5, black);
 
-        // Large square orange nose in the centre.
         v.fill(2, 4, 2, 3, 6, 7, orange);
 
-        // Angry mouth underneath the nose.
         v.set(1, 1, 6, dark);
         v.fill(2, 4, 0, 0, 6, 6, dark);
         v.set(5, 1, 6, dark);
