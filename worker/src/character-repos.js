@@ -72,7 +72,7 @@ export const checkCharacter = (text, handle, login) => {
   if (c.handle !== handle) throw refusal(`${handle}: its file names ${c.handle}`);
   if ((c.github || c.handle).toLowerCase() !== login.toLowerCase()) throw refusal(`${handle}: belongs to ${c.github || c.handle}, not ${login}`);
   const row = CAST.get(handle.toLowerCase());
-  if (!row) throw refusal(`${handle}: not in the island's cast yet; a new Ooga still joins through the usual pull request`);
+  if (!row) throw refusal(`${handle}: not in the island's cast yet; a new Ooga joins with its joining pull request (docs/make-your-ooga.md, section 8)`);
   if (row.handle !== handle || (row.github_login || row.handle).toLowerCase() !== login.toLowerCase()) throw refusal(`${handle}: the island's cast has it as someone else's`);
   return { text: JSON.stringify(data), body: data.body };
 };

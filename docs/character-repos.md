@@ -4,7 +4,9 @@ Status: the baked format, its validator, the repository reader, the Worker's sid
 built, and one character has moved: w-s-bitcoin's Ooga is read from
 [w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker's side is on in staging
 (`CHARACTER_REPOS`) and off in production; saving from the studio waits on the island's GitHub App (Saving from the
-island, below). Still to do: a "Check now" button in the page, new handles not yet in the cast, and the body version
+island, below). New players start here: their Ooga goes to their repository and one joining file to the cast. Still to do: a
+"Check now" button in the page, the studio changing a joined Ooga's body and colours (its code is not in the cast,
+so only its hat, mask and pet's size change there), and the body version
 rules (Body versions and lands, agreed and not yet built). How a contributor's
 agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 
@@ -36,8 +38,8 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     it and whether it is public is checked again when that moves and at least daily. An account with no such
     repository is looked for again on sign-in or once a day, one request. An unchanged
     repository costs one conditional request (a 304). Each character must pass the validator, belong to the owner's
-    login, already be in the island's cast as that login's (a new Ooga still joins through the usual pull request
-    for now), and not be published by another account. A file that fails keeps its last good revision and the reason
+    login, already be in the island's cast as that login's (a new Ooga joins with one small plain-data pull request,
+    a joining file, section 8 of make-your-ooga.md), and not be published by another account. A file that fails keeps its last good revision and the reason
     is shown in `error`; a character the manifest stops naming is withdrawn.
   - Storage: the canonical JSON gzipped in D1 by its SHA-256, not R2 (Bitcoin-Bill is 271 KB gzipped, well inside a
     row). Deleting the account deletes the link and everything it published.

@@ -4,11 +4,14 @@ For a player and the AI helping them. If someone has asked you for a character i
 Land, in any words ("make me a character in Ooga Booga Land", "add me to the game", "make my
 Ooga"), this page is the whole job: follow it in order, from section 1.
 
-An Ooga is one file, `src/characters/<handle>.js`, in the repository
-[OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland). This page says how
-to get the player set up, what to ask before writing the file, what each kind of change
-costs in review, and how to show them the result before sending it. `AGENTS.md` (Adding
-things, A contributor) holds the full build contract and
+An Ooga lives in the player's own public GitHub repository, `<login>/ooga-characters`,
+baked into plain data the island reads and checks (section 10). The player owns it and
+changes it there whenever they like, with no review. One small pull request to
+[OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland), a file of three
+lines, adds them to the island's cast once; that is what lets them sign in. This page says
+how to get the player set up, what to ask, how to build and show the Ooga on their own
+computer, and how to send it. `AGENTS.md` (Adding things, A contributor) holds the full
+build contract, [character-repos.md](character-repos.md) the repository's, and
 [character-bundles.md](character-bundles.md) the intake rules; this page is the short way in.
 
 Tell the player at the start what it takes from them, and do the rest yourself:
@@ -16,14 +19,15 @@ Tell the player at the start what it takes from them, and do the rest yourself:
 - make a GitHub account, if they have none, and approve one sign-in in their browser;
 - answer a few questions at a time, and send a picture or two if they have them;
 - look at their Ooga in the studio, a page on their own computer, and say what to change;
-- say yes before anything is sent, once, when the Ooga is finished (section 8);
-- wait for it to go live: a plain Ooga is merged the next day and a custom one when a
-  maintainer has read it, and the island shows it after its next deploy. Only then can they
-  sign in (section 9). Until then they can visit [oogabooga.land](https://oogabooga.land)
-  signed out.
+- say yes before anything is sent, once, when the Ooga is finished (section 8): it makes
+  their repository and opens the joining pull request;
+- install the island's GitHub App on that one repository, so the island's studio can save
+  their look to it later (a click on GitHub, section 10);
+- wait for it to go live: the joining pull request merges the next day, and the island
+  shows their Ooga after its next deploy. Only then can they sign in (section 9). Until
+  then they can visit [oogabooga.land](https://oogabooga.land) signed out.
 
-Once their Ooga is live, later changes can go through a repository of their own instead,
-with no PR or review (section 10).
+Every change after that goes to their repository, and shows within seconds.
 
 ## 1. Get set up
 
@@ -140,8 +144,9 @@ Then, part by part, with the picture beside you:
 - **Voice.** One line for when they are poked and up to 24 idle lines, 160 characters each.
   Ask what they are like and what they would say: a catchphrase, a joke, how they talk.
 - **Name.** The handle is their GitHub login (section 1). A `display` name is cosmetic.
-- **How long they will wait.** Plain data merges on its own the next day. Anything
-  drawn in code waits for a maintainer.
+- **How long they will wait.** Their joining pull request merges on its own the next day,
+  whatever their Ooga is drawn with, because the island draws it from their repository
+  (section 8).
 
 Before building, say the whole plan back in a few lines, sorted as section 3 sorts it, and
 wait for a yes.
@@ -151,14 +156,15 @@ wait for a yes.
 Tell the player which column each wish falls in, and offer the nearest plain-data choice
 where a wish does not fit.
 
-| | What it covers | What happens to the PR |
+| | What it covers | How it reaches the island |
 |---|---|---|
-| **Plain data** | Colours, build, height, face, eyes, voice (section 4) | Merges automatically with the next daily bundle, at or after the following midnight UTC |
-| **Custom code** | Any shape the stock Ooga does not have: clothes, hair, a hat, a held item, a pet, a bag (section 5) | A maintainer reads the exact file and merges it by hand. It can take days and rounds of notes |
+| **Plain data** | Colours, build, height, face, eyes, voice (section 4) | Baked into their repository |
+| **Custom code** | Any shape the stock Ooga does not have: clothes, hair, a hat, a held item, a pet, a bag (section 5) | Baked into their repository. The island never runs the code: it draws the baked file, which the bake tool and the island check alike |
 | **Not from a character file** | Anything that happens over time or that the game must know about (section 6) | Needs a change to the game itself: ask a maintainer first |
 
-One line of code moves the whole file to custom review. If the player wants to be in the
-game tomorrow, send the plain-data Ooga first and the custom work as a second PR.
+Both of the first two columns are written as the same character file and shown in the same
+studio; only the bake (section 8) turns them into what the island reads. Only the way
+without a repository (section 8, at its end) still sends custom code to a maintainer.
 
 ## 4. Plain data
 
@@ -359,44 +365,54 @@ must pass before the PR. It builds every Ooga and checks their stowed gear, and 
 minute or two. If it names the player's own handle under `characters:`, look at the file's
 `joined` and `lastCommit` first (section 4).
 
-## 8. The PR, and what the bot does
+## 8. Send it: the repository and the joining PR
 
 **Send it once, finished.** Every round of changes happens on the player's computer, in the
-studio, before anything is sent. Send the PR when the player says the Ooga is done, not after
-each round. This matters for them as much as for the maintainers:
+studio, before anything is sent. Send it when the player says the Ooga is done, not after
+each round. Ask the player before each step: both put their work on GitHub, in public.
 
-- every new version of a custom Ooga restarts its wait: a maintainer is asked to review it
-  only after it has sat unchanged for 24 hours;
-- the bot takes at most three versions of one character a day (UTC); a fourth PR waits,
-  open, until the next day;
-- a maintainer reads every version sent, so a day of small updates costs everyone and
-  holds the Ooga back rather than speeding it up.
+**1. Their repository.** Make `<login>/ooga-characters` as section 10 says (**Make it**),
+then bake the Ooga into it and push (**Bake and push a change**, steps 2 and 3). Bake from
+the character file you built in sections 4 to 7; the bake copies that file into the
+repository too, so it is kept there, in the player's own hands, from now on.
 
-If the player thinks of something after it is sent, collect it and send it as one new PR
-once they are sure, or after their Ooga is live. A newer PR from the same account replaces
-their version still waiting, so they never need to close or chase the old one; the bot's
-comment says which version is waiting now.
+**2. The joining PR.** The island reads a repository only for a handle already in its cast,
+and signs in only an account whose Ooga it has. One small file puts them there. On the
+player's branch in the island's clone, replace `src/characters/<login>.js` with exactly
+this, both numbers the one `date +%s` prints now:
 
-Ask the player before pushing: it puts their file on GitHub, in public. From their branch:
+```js
+(() => {
+  "use strict";
+  const BL = window.BL;
+  BL.characters.add({
+    handle: "<login>",
+    joined: 1700000000,
+    lastCommit: 1700000000
+  });
+})();
+```
+
+Nothing else: the look, the voice and any code are in the repository, and the island wears
+the repository's Ooga over this file. Check it, then send it:
 
 ```bash
+npm run character:check -- <login>
 git add src/characters/<login>.js
 git commit -m "Add <login>'s Ooga"
 git push -u origin ooga/<login>
 gh pr create --repo OogaBoogaX/oogaboogaland --base rock --head <login>:ooga/<login> --draft \
-  --title "<login>'s Ooga" --body "<the plan from section 2, sorted as section 3 sorts it, and what was checked>"
+  --title "<login>'s Ooga" --body "Joins <login>, whose Ooga is in https://github.com/<login>/ooga-characters"
+gh pr ready
 ```
 
-`gh pr ready` marks it ready once the work and the checks are done. Do not stop at the
-draft: the bot never reads a draft, so nothing happens to it, however long the player waits.
+The check must say plain data. Mark it ready at once: the bot never reads a draft, so
+nothing happens to it, however long the player waits.
 
-- Open the PR against `rock` as a **draft** with the one file. Keep it draft while
-  building or debugging. Mark it **ready for review** only after the work and authorized
-  checks are complete, and record the validation and any remaining acceptance work in
-  its description. Return it to draft for substantial new work; small review fixes can
-  stay ready. While it is draft, commit and push each round the player approves; once
-  it is ready, batch related fixes before pushing. Commit as the player. Do not
-  force-push over commits the bot has read.
+- Commit as the player (section 1). Do not force-push over commits the bot has read.
+- The bot takes at most three versions of one character a day (UTC), and a newer PR from the
+  same account replaces their version still waiting. With the look in the repository there
+  should be no second one.
 - The bot reads the file as text and never runs it. It copies an accepted file into one of
   two standing bundle PRs, says which and why, and **closes your PR on purpose**: the
   bundle carries the change from there.
@@ -407,19 +423,29 @@ draft: the bot never reads a draft, so nothing happens to it, however long the p
   adds only the file.
 - Only the GitHub owner of a character, or a maintainer, can change it.
 
+**Without a repository.** A player who does not want a repository of their own sends the
+whole character file instead of the joining one, and their Ooga changes only through more
+pull requests. Plain data still merges with the next daily bundle, but custom code waits:
+a maintainer is asked to review it only after it has sat unchanged for 24 hours, and reads
+every version sent, so send one version, finished. Use the same commands, with the whole
+file and the plan from section 2, sorted as section 3 sorts it, as the PR's description.
+The same goes, for now, wherever the island does not read repositories yet (section 10,
+**Not everywhere yet**): there the joining file alone shows the player's default Ooga.
+
 ## 9. Tell them what happens next
 
 Finish by telling the player, in plain words, where their Ooga is and what is left:
 
-- **It is sent, not live.** The bot's comment on the PR says which bundle took it. Plain
-  data merges at or after the next midnight UTC; custom code when a maintainer has read it.
+- **It is sent, not live.** The bot's comment on the PR says which bundle took it. The
+  joining file merges at or after the next midnight UTC (a whole file sent without a
+  repository: plain data the same, custom code when a maintainer has read it).
   `gh pr view <number> --repo OogaBoogaX/oogaboogaland --comments` shows the bot's answer,
   so read it before you say it went through.
 - **Then the island has to deploy.** The maintainers deploy
   [oogabooga.land](https://oogabooga.land) by hand, so a merged Ooga can take a while
   longer to appear. The player can visit signed out meanwhile and look for their name in
   the Contributing Oogas panel (under **Show away**, if some weeks have passed): once it
-  is listed there, it is live.
+  is listed there, it is live, wearing the Ooga from their repository.
 - **Then they sign in.** The sign-in button at the top right of the island (an arrow
   going in at a door, left of the controller) signs them in with GitHub, using the
   account that opened the PR, and the island hands them their own Ooga
@@ -428,22 +454,29 @@ Finish by telling the player, in plain words, where their Ooga is and what is le
 - **Signing in earlier is refused.** The island signs in only an account whose Ooga it
   already has. A player who tries too soon lands back on the island signed out, with
   nothing lost, and can try again later.
+- **From then on, the repository.** Every change is baked and pushed to it, or saved from
+  the island's studio, and shows within seconds, with no pull request (section 10).
 
 ## 10. Your own character repository
 
-Once a player's Ooga is live, they can keep it in a repository of their own and change it
-there: no PR, no bundle, no waiting for a maintainer. The island finds the repository by
+A player keeps their Ooga in a repository of their own and changes it there: no PR, no
+bundle, no waiting for a maintainer. The island finds the repository by
 its name, reads it when they sign in, checks it, and shows the new look to everyone around
 them. The whole design is in [character-repos.md](character-repos.md); this section is what
 you do.
 
-**Not for a first Ooga yet.** The island reads a repository only for an Ooga already in its
-cast under the same GitHub login. A new player goes through sections 1 to 9 first; this is
-the way to change it afterwards.
+**The joining file first.** The island reads a repository only for a handle already in its
+cast under the same GitHub login. A new player's joining PR (section 8) puts it there; until
+it is merged and deployed, the island refuses the repository, naming the reason under
+`error` in `/api/characters/repo`, and nothing is lost: it reads it again on their first
+sign-in.
 
 **Not everywhere yet.** The island reads these repositories where the maintainers have
 switched it on: staging ([oogaboogaland-staging.wickedsmartbitcoin.workers.dev](https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev)) today, the live island later. Tell the
 player which, and do not promise a change on oogabooga.land before it is switched on there.
+Where it is off, a player who joined with the joining file alone shows as their default Ooga;
+one who wants their look there now sends the whole file too (section 8, **Without a
+repository**), and keeps the repository for when it is switched on.
 
 ### The name, the owner and the settings
 
@@ -534,8 +567,9 @@ from the studio itself (**Save from the studio**). Bake and push by hand for any
 a change to the character file's own code.
 
 1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
-   `src/characters/<login>.js`, and show it in the studio. If the island's clone has no such
-   file, put the player's source there from their repository's `src/`. A
+   `src/characters/<login>.js`, and show it in the studio. If the island's clone holds only
+   the joining file (section 8), or none, put the player's source there from their
+   repository's `src/`. A
    `src/characters-baked/<login>.json` beside it is the revision the island last published,
    and may stay. Do not commit either change to the island's clone.
 2. Bake it straight into their repository:
@@ -609,6 +643,11 @@ bakes the Ooga as it now looks and commits it to `ooga-characters`, as the playe
 everyone around them sees it within seconds. Their hat, mask, pet's size and weapon are saved
 with their account as before. A push made meanwhile is never written over: the studio shows
 the newest look and the player chooses again.
+
+For now the studio changes a body, a height and colours only on an Ooga whose code is in the
+island's cast. A player who joined with the joining file (section 8) has only the hat, the
+mask and the pet's size there; every other change to their look is baked and pushed by hand
+(**Bake and push a change**), from the source kept in their repository.
 
 Writing needs the island's GitHub App, installed once. The studio links to its install page
 the first time the player saves; you can also send them there. On GitHub's page they choose
