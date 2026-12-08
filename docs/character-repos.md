@@ -2,9 +2,9 @@
 
 Status: the baked format, its validator, the repository reader, the Worker's side and saving from the studio are
 built, and one character has moved: w-s-bitcoin's Ooga is read from
-[w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker's side is on in staging
-(`CHARACTER_REPOS`) and off in production; saving from the studio waits on the island's GitHub App (Saving from the
-island, below). New players start here: their Ooga goes to their repository and one joining file to the cast. Still to do: a
+[w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker's side is on in staging and
+production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
+below). New players start here: their Ooga goes to their repository and one joining file to the cast. Still to do: a
 "Check now" button in the page, the studio changing a joined Ooga's body and colours (its code is not in the cast,
 so only its hat, mask and pet's size change there), and the body version
 rules (Body versions and lands, agreed and not yet built). How a contributor's
@@ -25,7 +25,7 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 - All 70 characters of the cast bake, pass the validator and restore to the same nodes, meshes, heads and pixels as
   their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
   largest (Bitcoin-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
-- `worker/src/character-repos.js` (migration `0020_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
+- `worker/src/character-repos.js` (migration `0022_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
   - Nothing is linked by hand: the repository is `<login>/ooga-characters`, public, on the player's own account, found
     by that name and then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;

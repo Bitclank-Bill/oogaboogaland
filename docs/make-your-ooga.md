@@ -436,8 +436,6 @@ pull requests. Plain data still merges with the next daily bundle, but custom co
 a maintainer is asked to review it only after it has sat unchanged for 24 hours, and reads
 every version sent, so send one version, finished. Use the same commands, with the whole
 file and the plan from section 2, sorted as section 3 sorts it, as the PR's description.
-The same goes, for now, wherever the island does not read repositories yet (section 10,
-**Not everywhere yet**): there the joining file alone shows the player's default Ooga.
 
 ## 9. Tell them what happens next
 
@@ -478,12 +476,9 @@ it is merged and deployed, the island refuses the repository, naming the reason 
 `error` in `/api/characters/repo`, and nothing is lost: it reads it again on their first
 sign-in.
 
-**Not everywhere yet.** The island reads these repositories where the maintainers have
-switched it on: staging ([oogaboogaland-staging.wickedsmartbitcoin.workers.dev](https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev)) today, the live island later. Tell the
-player which, and do not promise a change on oogabooga.land before it is switched on there.
-Where it is off, a player who joined with the joining file alone shows as their default Ooga;
-one who wants their look there now sends the whole file too (section 8, **Without a
-repository**), and keeps the repository for when it is switched on.
+**Where it is read.** The live island, [oogabooga.land](https://oogabooga.land), and staging
+([oogaboogaland-staging.wickedsmartbitcoin.workers.dev](https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev))
+both read these repositories, each through its own GitHub App (below).
 
 ### The name, the owner and the settings
 
@@ -499,11 +494,11 @@ The island looks for exactly one repository per player and never anywhere else:
   everything it published: the island shows its own copy again.
 - **Branch:** the default branch (usually `main`). The island reads its newest commit and
   nothing else, so a change shows only once it is pushed there.
-- **One webhook, and optionally the island's App.** The webhook below tells the island the
-  moment the player pushes. The island's own GitHub App, installed on this repository alone,
-  lets the studio's Save commit to it (**Save from the studio**, below). Nothing else: no
-  collaborators, deploy keys, tokens, secrets, other Apps or Actions for the island's sake,
-  and never a token or password in the repository or in the webhook: it is public.
+- **The island's App.** The island's own GitHub App, installed on this repository alone
+  (**Make it**, below), tells the island the moment the player pushes and lets the studio's
+  Save commit to it. Nothing else: no collaborators, deploy keys, tokens, secrets, other
+  Apps or Actions for the island's sake, and never a token or password in the repository:
+  it is public.
 
 Renaming the repository later is harmless (the island remembers it by GitHub's id), but keep
 the name: it is how the island found it, and how it finds it again if it is ever recreated.
@@ -549,10 +544,18 @@ cd ..
 `gh repo create` with a bare name makes it on the signed-in account. Check the owner it
 printed is the player's login.
 
-Then add the webhook, so a push shows within seconds instead of within a minute. It needs no
-secret: the island treats it only as a nudge to go and read the repository itself, and
-believes nothing it says. One per island the player plays on (the address of each is in
-**Not everywhere yet** above):
+Then the player installs the island's GitHub App on this one repository:
+[github.com/apps/obl-characters/installations/new](https://github.com/apps/obl-characters/installations/new),
+choosing their own account, **Only select repositories** and `ooga-characters` alone. It is
+their own click on GitHub; you cannot do it for them. The App tells the island the moment
+they push, so a change shows within seconds instead of within a minute, and it lets the
+island's studio save their look (**Save from the studio**). A player who plays on staging
+too installs its App the same way:
+[github.com/apps/obl-characters-staging/installations/new](https://github.com/apps/obl-characters-staging/installations/new).
+
+A player who will not install the App can add a webhook instead, for the speed alone (the
+studio's Save still needs the App). It needs no secret: the island treats it only as a
+nudge to go and read the repository itself, and believes nothing it says. One per island:
 
 ```bash
 gh api repos/<login>/ooga-characters/hooks -f name=web -F active=true -f 'events[]=push' \
@@ -564,8 +567,8 @@ For staging, the same with
 `gh` signed in as in section 1 is allowed to do this on the player's own repository. GitHub
 sends a `ping` straight away; `gh api repos/<login>/ooga-characters/hooks` lists the hooks, and
 each one's **Recent Deliveries** on GitHub (the repository's **Settings**, **Webhooks**) shows
-whether the island answered (`200` for the ping, `202` for a push). Without the webhook
-everything still works, a little slower.
+whether the island answered (`200` for the ping, `202` for a push). With neither the App nor
+a webhook everything still works, a little slower. A repository with the App needs no webhook.
 
 ### Bake and push a change
 
@@ -607,10 +610,10 @@ a change to the character file's own code.
 
 ### When the island shows it
 
-- **With the webhook**, a push is read within seconds. Without it, the island reads the
+- **With the App** (or a webhook), a push is read within seconds. Without either, the island reads the
   repository about once a minute while the player is on the island, and on every sign-in.
   An account it found no repository for is looked at again on sign-in or once a day, so the
-  first push of a new repository shows fastest with the webhook, or by signing out and in.
+  first push of a new repository shows fastest with the App, or by signing out and in.
 - Players near them see the new look straight away when it has the same parts as before (new
   colours, meshes or proportions). A change that adds or removes parts shows from the next
   place they walk into, and for everyone else from their next visit.
