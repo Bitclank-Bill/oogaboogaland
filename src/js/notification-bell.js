@@ -217,11 +217,13 @@
       if (reviews.length !== before) { paintButton(); render(); }
     };
 
-    // Under the button, its right edge on the button's as the sound panel hangs, kept on screen on a narrow one.
+    // Under the button, its right edge on the button's as the sound panel hangs, kept on screen on a narrow one; in the
+    // new layout's rail, on the rail's right edge (the menu button's), where all its pop-ups stand.
     const place = () => {
-      const r = button.getBoundingClientRect(), width = Math.min(380, window.innerWidth - 16);
+      const r = button.getBoundingClientRect(), edge = button.closest(".rail") && document.getElementById("rail-menu");
+      const right = (edge || button).getBoundingClientRect().right, width = Math.min(380, window.innerWidth - 16);
       panel.style.setProperty("--notifications-top", `${Math.round(r.bottom + 8)}px`);
-      panel.style.setProperty("--notifications-right", `${Math.round(Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - width - 8)))}px`);
+      panel.style.setProperty("--notifications-right", `${Math.round(Math.max(8, Math.min(window.innerWidth - right, window.innerWidth - width - 8)))}px`);
     };
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
     const open = () => {

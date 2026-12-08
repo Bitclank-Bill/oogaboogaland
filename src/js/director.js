@@ -388,6 +388,9 @@
     for (const el of intros) el.hidden = el.dataset.intro !== next.id || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
     // Arcade games share the hall's controls and start with folded social panels.
     document.body.dataset.activeScene = next.id;
+    // Until `arrived`: a scene entering in slices has its HUD made before its pilot has said who it drives, so its
+    // face button would show the empty roster icon over the black hold (style.css hides it meanwhile).
+    document.body.dataset.entering = "";
     soundPanel.close(); notificationBell.close(); gameMenu.close();
     document.body.classList.toggle("arcade-game", arcadeScenes.has(next.id) || next.id === "hub" && place === "cloud-hopper");
     window.BL.net.setBody(null);
@@ -400,6 +403,7 @@
     return retainedTime;
   };
   const arrived = (next, place, retainedTime) => {
+    delete document.body.dataset.entering;
     activeMeshRigs = next.renderOpts?.meshRigs === true;
     active = next;
     gamepad.setContext(next.padContext || "foot");

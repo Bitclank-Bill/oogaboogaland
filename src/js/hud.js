@@ -293,7 +293,7 @@
       subtitle: $("subtitle"),
       topbar: document.querySelector(".topbar"), brand: document.querySelector(".brand"), stage: $("stage"),
       clock: $("world-clock"), block: $("world-block"),
-      equipment: $("equipment-hud"), equipmentRow: document.querySelector(".weapon-equipment-row"), leave: $("leave-hud"),
+      equipment: $("equipment-hud"), equipmentRow: document.querySelector(".weapon-equipment-row"), attack: $("attack-hud"),
       micNote: $("mic-note"),
       actions: [...document.querySelectorAll("[data-action]")],
       board: $("board-modal"), boardTitle: $("board-title"), boardScreen: $("board-screen"), boardCaption: $("board-caption"), boardNote: $("board-note"),
@@ -380,14 +380,6 @@
     // Fit each environment's controls between the title and clock when their actual visible widths allow it.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
     const bannerScene = document.body.dataset.activeScene;
-    // The way out, left of the Ooga's face: where this place's banner has a Leave button, the wordless one stands in for
-    // it, named by it (`leaveTo` renames both), and the banner's own is kept out of sight (style.css).
-    {
-      const text = el.topbar.querySelector(`[data-scene="${bannerScene}"] [data-action="leave"], [data-scene="${bannerScene}"][data-action="leave"]`);
-      el.leave.hidden = !text;
-      if (text) { nameLeave(text.textContent); document.body.dataset.leaveHud = "true"; }
-      listeners.push(() => { el.leave.hidden = true; delete document.body.dataset.leaveHud; });
-    }
     {
       const presets = el.topbar.querySelector(`.presets[data-scene="${bannerScene}"]`);
       let bannerFrame = 0;
@@ -408,20 +400,23 @@
       const fitNext = () => {
         const box = el.stage.getBoundingClientRect();
         stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
-        const rail = inStage($("rail")), phone = window.innerWidth <= 720, scale = phone ? 0.8 : 0.9, gutter = phone ? 8 : 14;
+        // The edges keep the same gap as the rail does (style.css `--ui-gap`).
+        const rail = inStage($("rail")), phone = window.innerWidth <= 720, scale = phone ? 0.8 : 0.9;
+        const gutter = parseFloat(getComputedStyle(document.body).getPropertyValue("--ui-gap")) || 6;
         let count = 0;
         for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") count++;
         const banner = phone ? "compact" : "full";
         if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
         bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
         const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
-        let rowBottom = rail.bottom, rowRight = gutter, inRow = true;
+        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, inRow = true;
         if (count) {
           const width = el.equipmentRow.offsetWidth * scale;
           inRow = width <= rail.left - gutter * 2;
           const top = inRow ? (rail.top + rail.bottom - equipmentHeight) / 2 : rail.bottom + 8;
           bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
           bannerStyle(el.equipment, "--hub-equipment-left", `${gutter}px`);
+          rowTop = Math.min(rowTop, top);
           rowBottom = Math.max(rail.bottom, top + equipmentHeight);
           rowRight = Math.ceil(gutter + width);
         }
@@ -440,9 +435,11 @@
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
         bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
         bannerStyle(document.body, "--banner-controls-bottom", bottom);
-        const foot = Math.round(controlsBottom + 8);
+        // As high as a panel may reach: as far under the buttons as the highest of them stands under the screen's top
+        // (under the rail alone, as far as the rail stands).
+        const foot = Math.round(controlsBottom + rowTop);
         bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        sheet.setBanner(foot, Math.round(rail.bottom + 8), controlsRight);
+        sheet.setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
       };
       const fitBanner = () => {
         bannerFrame = 0;
@@ -792,6 +789,24 @@
       if (el.weapon.hasPointerCapture(pointer)) el.weapon.releasePointerCapture(pointer);
       if (actionHandler) actionHandler(cancel ? "weapon-secondary-cancel" : "weapon-secondary-up");
     };
+    // The attack button's press (`#attack-hud`, under the right stick on a phone on its side), held as the weapon
+    // button it stands for is: the AK in hand fires while it is held, the club charges its swing (pilot.js
+    // `weapon-attack-down`). Shown while either weapon button is, and named for what it does.
+    let attackPointer = -1, attackLabel = "";
+    const finishAttack = (cancel) => {
+      if (attackPointer < 0) return;
+      const pointer = attackPointer;
+      attackPointer = -1;
+      if (el.attack.hasPointerCapture(pointer)) el.attack.releasePointerCapture(pointer);
+      if (actionHandler) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
+    };
+    const syncAttack = () => {
+      const shown = !el.primary.hidden || !el.weapon.hidden;
+      if (el.attack.hidden === shown) el.attack.hidden = !shown;
+      if (!shown) finishAttack(true);
+      const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";
+      if (label !== attackLabel) { attackLabel = label; el.attack.textContent = label; el.attack.setAttribute("aria-label", label === "Shoot!" ? "Shoot" : "Hit"); }
+    };
     const setPrimary = (available, selected, geometry, charge = 0, held = false, power = 1, aiming = false, ownerName = "") => {
       if (!available || !selected && primarySelected || geometry !== primaryGeometry) finishPrimary(true);
       if (available !== primaryShown) {
@@ -820,6 +835,7 @@
         el.primaryStrength.setAttribute("aria-valuenow", String(strength));
         el.primaryStrength.setAttribute("aria-valuetext", `${strength}% of normal swing damage`);
       }
+      syncAttack();
     };
     let weaponShown = false, weaponEquipped = false, weaponAmmo = -1, weaponDisplayAmmo = -1, weaponReloading = false, weaponCanReload = false, weaponUnlimited = false;
     let magazineCount = 0, magazineHigh = -1, magazineLow = -1, magazineCanSwap = false;
@@ -841,6 +857,7 @@
         weaponLabelAmmo = labelAmmo; weaponLabelEquipped = weaponEquipped;
         el.weaponToggle.setAttribute("aria-label", weaponUnlimited ? `${weaponEquipped ? "Fire" : "Equip"} ${weaponName}; unlimited ammunition` : weaponEquipped ? `Fire ${weaponName}; ammo ${labelAmmo} of 30 rounds` : `Equip ${weaponName}; ${total} rounds total`);
       }
+      syncAttack();
     };
     // HALLOWEEN: the ghost hunt's gun shows its own icon and name on the one weapon button ("" is the AK's).
     const setWeaponSkin = (skin) => {
@@ -1847,6 +1864,26 @@
     on(window, "blur", () => finishWeapon(true));
     on(document, "visibilitychange", () => { if (document.hidden) finishWeapon(true); });
     on(el.weapon, "contextmenu", (e) => e.preventDefault());
+    const attackPointerEvent = (e) => {
+      if (e.button !== 0) return;
+      if (e.type === "pointerdown") {
+        if (attackPointer >= 0 || el.attack.hidden) return;
+        e.preventDefault(); e.stopPropagation();
+        attackPointer = e.pointerId;
+        if (e.isTrusted) el.attack.setPointerCapture(e.pointerId);
+        if (actionHandler) actionHandler("weapon-attack-down");
+      } else if (e.pointerId === attackPointer) {
+        e.preventDefault(); e.stopPropagation();
+        finishAttack(false);
+      }
+    };
+    on(el.attack, "pointerdown", attackPointerEvent);
+    on(el.attack, "pointerup", attackPointerEvent);
+    on(el.attack, "pointercancel", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
+    on(el.attack, "lostpointercapture", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
+    on(window, "blur", () => finishAttack(true));
+    on(document, "visibilitychange", () => { if (document.hidden) finishAttack(true); });
+    on(el.attack, "contextmenu", (e) => e.preventDefault());
     const pressMode = () => {
       if (modeSelected) { if (actionHandler) actionHandler("mode-toggle"); }
       else {
@@ -2111,6 +2148,7 @@
       sheet.dispose();
       finishPrimary(true);
       finishWeapon(true);
+      finishAttack(true);
       window.clearTimeout(hintTimer);
       window.clearTimeout(hintHideTimer);
       window.clearTimeout(copyTimer);
@@ -2141,7 +2179,9 @@
       window.clearTimeout(destinationLabelTimer);
       el.modeDestinationName.classList.remove("show");
     };
-    setMode(null);
+    // Hidden until a scene's pilot shows it (pilot.js `syncModeHud`): a game with no pilot (Drop, Orbit, Mine, the hall's
+    // machines and cabinets) has no carry or combat to switch between.
+    setMode(null, false, "detached", false);
     return {
       // Engines keep this facade while a retained scene takes a fresh visit signal and sheet state.
       renew(signal) {
@@ -2425,16 +2465,9 @@
     }
     if (name) list.append(rows.get(name).parentElement);
   };
-  // The wordless way out's name, from the banner's Leave button it stands in for: its words, or for a place's name alone
-  // ("Arcade", "Factory"), back to it.
-  const nameLeave = (words) => {
-    const button = document.getElementById("leave-hud"), text = words.trim(), name = /^(leave|back|exit)\b/i.test(text) ? text : `Back to the ${text}`;
-    button.setAttribute("aria-label", name);
-    button.title = name;
-  };
   // A game's exits say where they go: back to the arcade when one of its cabinets started it, else the island. A
-  // header button names the place in its span (a phone shows only "Back"); a card's button says it all; the wordless
-  // way out by the face takes the header's name.
+  // header button names the place in its span (a phone shows only "Back"), and the new layout's menu reads it from
+  // there; a card's button says it all.
   const leaveTo = (scene, home) => {
     const place = home === "arcade" ? "arcade" : "the island";
     for (const b of document.querySelectorAll(`[data-scene="${scene}"] [data-action="leave"]`)) {
@@ -2442,7 +2475,6 @@
       if (span) span.textContent = ` to ${place}`;
       else b.textContent = `Back to ${place}`;
     }
-    if (document.body.dataset.activeScene === scene) nameLeave(`Back to ${place}`);
   };
   // A scoreboard of faces in `list` (HALLOWEEN: the ghost hunt's hunters; Block Frenzy's live tally). `set(rows, count)`
   // shows the first `count` of `rows` (`cave` the Ooga whose face shows, `name`, `points`, `lead` for the leader); null

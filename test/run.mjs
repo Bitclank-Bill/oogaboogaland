@@ -23775,7 +23775,7 @@ for (const mobile of [false, true]) {
   // Rally is out of order for visitors; its panel rule is still checked through the retained maintenance opt-in.
   scene("arcade", { label: "shared panel gameplay", query: "wip=race", opts, steps: [sharedPanelGameplay] });
 }
-const hubSheetPersistence = { name: "side panel persistence", why: "rule: panels dock to left, right or bottom, slide their panels and rails together when closed, restore each open or closed layout, merge without duplicate ownership or losing account controls, and return keyboard control on a canvas press", run: async (b) => {
+const hubSheetPersistence = { name: "side panel persistence", why: "rule: the panel docks to left, right or bottom, slides with its rail when closed, restores each open or closed layout, keeps account controls, and returns keyboard control on a canvas press", run: async (b) => {
   const url = hubPage(src, "pos=0");
   const settled = () => untilPage(b, `[...document.querySelectorAll(".sheet")].every(node => !node.getAnimations({ subtree: true }).some(animation => animation.transitionProperty && (animation.playState === "running" || animation.playState === "pending")))`);
   const motions = [];
@@ -23844,7 +23844,7 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: panels
     bars.first.checked && bars.first.saved === null && !bars.off.checked && bars.off.saved === "0" && !bars.keptOff.checked && bars.keptOff.saved === "0"
       && bars.on.checked && bars.on.saved === "1" && bars.keptOn.checked && bars.keptOn.saved === "1", JSON.stringify(bars));
   record("side panel: first load has no selection, reloads restore its open tab, and closing slides the panel offscreen with its rail still reachable", first.open === "false" && first.tab === null && !first.panel && first.panels.length === 0 && first.shown.length === 0
-    && (first.saved === null || first.saved.open === false && first.saved.tab === "roster" && first.saved.rect === null && first.saved.windows.length === 0)
+    && (first.saved === null || first.saved.open === false && first.saved.tab === "roster" && first.saved.rect === null && !("windows" in first.saved))
     && opened.open === "true" && opened.tab === "bananas" && opened.saved?.open && opened.saved.tab === "bananas"
     && restored.open === "true" && restored.tab === "bananas" && restored.panel
     && closed.open === "false" && closed.tab === null && closed.panels.length === 0 && closed.shown.length === 0 && !closed.hidden
@@ -23871,43 +23871,32 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: panels
     && !kept.opened && kept.open === "false" && kept.saved === "roster"
     && !chosen.opened && chosen.open === "true" && chosen.tab === "roster"
     && !blocked.opened && blocked.open === "false", JSON.stringify({ fresh, kept, chosen, blocked }));
-  const layout ={ open: true, tab: "bananas", rect: { x: 900, y: 90, width: 420, height: 480 },
+  // A layout saved before panels could only dock still lists a separate window: it loads into the one panel.
+  const layout = { open: true, tab: "bananas", rect: { x: 900, y: 90, width: 420, height: 480 },
     windows: [{ tab: "roster", rect: { x: 140, y: 130, width: 360, height: 430 } }] };
   await openWithSheetState(b, url, layout);
-  const multiple = await b.evaluate(read);
-  await toggle(".sheet:not(#sheet) [aria-selected='true']");
-  const one = await b.evaluate(read);
+  const placed = await b.evaluate(read);
   await toggle("#sheet-bananas");
   const last = await b.evaluate(read);
-  const matches = (tab, rect) => near(multiple.shown.find(panel => panel.tab === tab)?.rect, rect);
-  record("side panel: old free rectangles migrate to the nearest allowed edge, and closing either or both panels keeps the rail level and tab ownership at the corresponding edge",
-    multiple.shown.length === 2 && matches("bananas", { ...layout.rect, x: multiple.width - layout.rect.width }) && matches("roster", { ...layout.windows[0].rect, x: 0 })
-    && multiple.shown.every(panel => panel.tabs.includes(panel.tab) && !panel.tabs.includes(panel.tab === "bananas" ? "roster" : "bananas"))
-    && one.shown.length === 1 && one.tab === "bananas" && !one.tabs.includes("roster") && one.saved.windows.length === 1 && !one.saved.windows[0].open
+  record("side panel: an old free rectangle migrates to the nearest allowed edge, an older save's separate window is dropped with its tab on the one rail, and closing keeps the rail level at that edge",
+    placed.all.length === 1 && placed.shown.length === 1 && near(placed.shown[0].rect, { ...layout.rect, x: placed.width - layout.rect.width })
+    && placed.tabs.includes("roster") && placed.tabs.includes("bananas")
     && last.shown.length === 0 && last.panels.length === 0 && last.tab === null && !last.hidden && last.dock === first.dock
-    && last.all.every((panel, i) => !panel.hidden && panel.body === "hidden" && panel.inert && railAtEdge(panel, multiple.all[i], last))
-    && !last.saved.open && last.saved.tab === "bananas" && last.saved.dock === "right" && last.saved.windows[0].dock === "left", JSON.stringify({ multiple, one, last }));
+    && last.all[0].body === "hidden" && last.all[0].inert && railAtEdge(last.all[0], placed.all[0], last)
+    && !last.saved.open && last.saved.tab === "bananas" && last.saved.dock === "right" && !("windows" in last.saved), JSON.stringify({ placed, last }));
   await b.open(url); await untilReady(b);
   const closedReload = await b.evaluate(read);
-  const uniqueTabs = state => {
-    const tabs = state.all.filter(panel => !panel.hidden).flatMap(panel => panel.tabs.map(tab => tab.name));
-    return tabs.length === new Set(tabs).size && state.all.filter(panel => panel.id !== "sheet").every(panel => panel.tabs.length === 1);
-  };
-  record("side panel: unowned tabs appear only on the main rail, including when detached panels close and reload",
-    [multiple, one, last, closedReload].every(uniqueTabs), JSON.stringify({ multiple: multiple.all, closed: last.all, restored: closedReload.all }));
-  await toggle(".sheet:not(#sheet) [data-tab='roster']");
   await toggle("#sheet-bananas");
   const reopened = await b.evaluate(read);
-  record("side panel: reloading closed rails and reopening their tabs restores both windows at their previous positions",
-    closedReload.shown.length === 0 && closedReload.all.every((panel, i) => !panel.hidden && near(panel.rect, last.all[i].rect))
-    && reopened.shown.length === 2 && reopened.all.every((panel, i) => near(panel.rect, multiple.all[i].rect)), JSON.stringify({ closedReload, reopened }));
+  record("side panel: reloading a closed rail and reopening its tab restores the panel at its previous position",
+    closedReload.shown.length === 0 && !closedReload.all[0].hidden && near(closedReload.all[0].rect, last.all[0].rect)
+    && reopened.shown.length === 1 && near(reopened.all[0].rect, placed.all[0].rect), JSON.stringify({ closedReload, reopened }));
   const clickHandle = async selector => {
     const point = await b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await b.click(point.x, point.y);
     return b.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`);
   };
   const mainFocus = await clickHandle("#sheet .sheet-drag"), mainKeys = await sheetMovementKeys(b);
-  const detachedFocus = await clickHandle(".sheet:not(#sheet) .sheet-drag"), detachedKeys = await sheetMovementKeys(b);
   await b.evaluate(`(() => {
     __ooga.pilot.freeCursor();
     const canvas = document.getElementById("scene");
@@ -23933,23 +23922,23 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: panels
     await b.evaluate('window.__sheetRetryCursor?.dispose(); delete window.__sheetRetryCursor; delete window.__sheetLockRequests; delete window.__sheetCanvasPress;');
   }
   const afterFocus = await b.evaluate(read), idleKeys = '[[0,0],[0,0],[0,0],[0,0]]', walkingKeys = '[[0,1],[-1,0],[0,-1],[1,0]]';
-  record("side panel: either panel owns keyboard focus until a canceled canvas press or denied-lock retry restores WASD, without closing or moving panels",
-    mainFocus && detachedFocus && backToPanel && mainKeys === idleKeys && detachedKeys === idleKeys && panelKeys === idleKeys
+  record("side panel: the panel owns keyboard focus until a canceled canvas press or denied-lock retry restores WASD, without closing or moving it",
+    mainFocus && backToPanel && mainKeys === idleKeys && panelKeys === idleKeys
     && canvasFocus && retriedFocus && canvasKeys === walkingKeys && retryKeys === walkingKeys
-    && afterFocus.shown.length === 2 && afterFocus.all.every((panel, i) => panel.open && near(panel.rect, reopened.all[i].rect))
-    && JSON.stringify(afterFocus.saved) === JSON.stringify(reopened.saved), JSON.stringify({ mainFocus, detachedFocus, backToPanel, mainKeys, detachedKeys, panelKeys, canvasFocus, retriedFocus, canvasKeys, retryKeys, afterFocus }));
+    && afterFocus.shown.length === 1 && afterFocus.all.every((panel, i) => panel.open && near(panel.rect, reopened.all[i].rect))
+    && JSON.stringify(afterFocus.saved) === JSON.stringify(reopened.saved), JSON.stringify({ mainFocus, backToPanel, mainKeys, panelKeys, canvasFocus, retriedFocus, canvasKeys, retryKeys, afterFocus }));
   const held = await b.evaluate(`(() => {
     const H = __ooga.hud, before = localStorage.getItem("oogaboogaland.sheet.v1");
     H.setPanelsHidden(true); window.dispatchEvent(new Event("resize"));
     const hidden = [...document.querySelectorAll(".sheet")].every(node => node.hidden);
     H.setPanelsHidden(false); H.foldPanels(); window.dispatchEvent(new Event("resize"));
     const folded = [...document.querySelectorAll(".sheet")].every(node => node.dataset.open === "false") && !document.getElementById("sheet").hidden;
-    H.selectTab("roster");
+    H.selectTab("bananas");
     const same = before === localStorage.getItem("oogaboogaland.sheet.v1");
-    document.getElementById("sheet-bananas").click();
+    H.selectTab("roster");
     BL.hud.showAccount({ backend: true, me: null, room: "off", online: 0 });
     const login = document.getElementById("account-login"), feed = document.querySelector('.sheet [data-action="feed"]'), owner = login.closest(".sheet");
-    const account = owner.id !== "sheet" && !owner.hidden && owner.dataset.open === "true" && !!login.getClientRects().length && getComputedStyle(login).visibility === "visible"
+    const account = owner.id === "sheet" && !owner.hidden && owner.dataset.open === "true" && !!login.getClientRects().length && getComputedStyle(login).visibility === "visible"
       && login.closest("[data-panel]").dataset.panel === "roster" && feed.closest("[data-panel]").dataset.panel === "bananas"
       && document.querySelectorAll("#account-login").length === 1 && document.querySelectorAll('.sheet [data-action="feed"]').length === 1
       && !document.querySelector('.sheet-foot, #quality, .sheet [data-action="reset"]');
@@ -23966,60 +23955,46 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: panels
     return { hidden, folded, same, account, returned, count: document.querySelectorAll(".sheet").length, feet };
   })()`);
   const { feet } = held; delete held.feet;
-  record("side panel: temporary suppression and folding survive resize, reopening restores the saved layout, and donation/account actions stay with their own panels at the same button height", Object.values(held).every(Boolean) && held.count === 2, JSON.stringify(held));
+  record("side panel: temporary suppression and folding survive resize, reopening restores the saved layout, and donation/account actions stay with their own panels at the same button height", Object.values(held).every(Boolean) && held.count === 1, JSON.stringify(held));
   record("side panel: Feed the Oogas, Contributor sign-in and the signed-in name, online and Join voice row leave as much room under them as above them, but for a button's shadow",
     footMatches(feet.login) && footMatches(feet.signedIn) && footMatches(feet.feed), JSON.stringify(feet));
   if (!await settled()) throw Error("The restored panels did not finish opening");
-  // A closed source rail can be merged into another panel, focusing its tab and removing only its own rail.
-  await toggle(".sheet:not(#sheet) [data-tab='roster']");
-  await dragSheet(b, ".sheet:not(#sheet) [data-tab='roster']", multiple.width - 180, 260);
-  if (!await settled()) throw Error("The merged panel did not finish opening");
-  const merged = await b.evaluate(read);
-  record("side panel: dragging a closed detached tab onto the other panel removes its old rail and focuses that tab",
-    merged.all.length === 1 && merged.shown.length === 1 && merged.tab === "roster" && merged.saved.windows.length === 0
-    && await b.evaluate(`document.activeElement === document.getElementById("sheet-toggle")`), JSON.stringify(merged));
-  await dragSheet(b, "#sheet [data-tab='bananas']", 60, 180);
-  if (!await settled()) throw Error("The detached panel did not finish opening");
-  const torn = await b.evaluate(read);
-  record("side panel: dragging an unselected tab creates one panel on the nearest edge with unique tab ownership",
-    torn.all.length === 2 && torn.shown.length === 2 && torn.shown.find(panel => panel.tab === "bananas")?.dock === "left"
-    && torn.shown.every(panel => !panel.tabs.includes(panel.tab === "bananas" ? "roster" : "bananas")), JSON.stringify(torn));
   const fits = state => state.all.every(panel => panel.rect.x >= -0.01 && panel.rect.y >= -0.01 && panel.rect.x + panel.rect.width <= state.width + 0.01 && panel.rect.y + panel.rect.height <= state.height + 0.01
     && (panel.dock === "left" ? Math.abs(panel.rect.x) < 0.01 : panel.dock === "right" ? Math.abs(panel.rect.x + panel.rect.width - state.width) < 0.01 : panel.dock === "bottom" && Math.abs(panel.rect.y + panel.rect.height - state.height) < 0.01)
     && panel.tabs.every(tab => tab.rect.x >= -0.01 && tab.rect.y >= -0.01 && tab.rect.x + tab.rect.width <= state.width + 0.01 && tab.rect.y + tab.rect.height <= state.height + 0.01));
-  const beforeEdges = torn.all.find(panel => panel.id !== "sheet");
-  await dragSheet(b, ".sheet:not(#sheet) [data-edge='e']", beforeEdges.rect.x + beforeEdges.rect.width + 80, beforeEdges.rect.y + beforeEdges.rect.height / 2);
-  const eastResized = await b.evaluate(read), east = eastResized.all.find(panel => panel.id !== "sheet");
-  await dragSheet(b, ".sheet:not(#sheet) [data-edge='n']", east.rect.x + east.rect.width / 2, east.rect.y - 30);
-  const northResized = await b.evaluate(read), north = northResized.all.find(panel => panel.id !== "sheet");
-  await dragSheet(b, ".sheet:not(#sheet) .sheet-corner-se", 700, 500);
+  const beforeEdges = (await b.evaluate(read)).all[0];
+  await dragSheet(b, "#sheet [data-edge='w']", beforeEdges.rect.x - 80, beforeEdges.rect.y + beforeEdges.rect.height / 2);
+  const westResized = await b.evaluate(read), west = westResized.all[0];
+  await dragSheet(b, "#sheet [data-edge='n']", west.rect.x + west.rect.width / 2, west.rect.y - 30);
+  const northResized = await b.evaluate(read), north = northResized.all[0];
+  await dragSheet(b, "#sheet .sheet-corner-sw", north.rect.x - 40, north.rect.y + north.rect.height + 20);
   const resized = await b.evaluate(read);
-  await dragSheet(b, ".sheet:not(#sheet) .sheet-drag", 650, resized.height - 260);
+  await dragSheet(b, "#sheet .sheet-drag", 650, resized.height - 260);
   const bottomDocked = await b.evaluate(read);
-  const bottomPanel = bottomDocked.all.find(panel => panel.id !== "sheet");
-  await toggle(".sheet:not(#sheet) [data-tab='bananas']");
+  const bottomPanel = bottomDocked.all[0];
+  await toggle("#sheet-bananas");
   const bottomClosed = await b.evaluate(read);
-  const bottomRail = bottomClosed.all.find(panel => panel.id !== "sheet");
+  const bottomRail = bottomClosed.all[0];
   record("side panel: side and top edges resize one dimension, corners keep the dock, and bottom closing brings its horizontal rail to the edge",
-    east.rect.width > beforeEdges.rect.width && east.rect.height === beforeEdges.rect.height && east.dock === "left" && fits(eastResized)
-    && north.rect.height > east.rect.height && north.rect.width === east.rect.width && north.dock === "left" && fits(northResized)
-    && resized.all.find(panel => panel.id !== "sheet").dock === "left" && fits(resized) && fits(bottomDocked)
+    west.rect.width > beforeEdges.rect.width && west.rect.height === beforeEdges.rect.height && west.dock === "right" && fits(westResized)
+    && north.rect.height > west.rect.height && north.rect.width === west.rect.width && north.dock === "right" && fits(northResized)
+    && resized.all[0].dock === "right" && fits(resized) && fits(bottomDocked)
     && bottomPanel.dock === "bottom" && railAtEdge(bottomRail, bottomPanel, bottomClosed) && bottomRail.inert
-    && await b.evaluate(`getComputedStyle(document.querySelector(".sheet:not(#sheet)")).pointerEvents === "none"`), JSON.stringify({ beforeEdges, eastResized, northResized, resized, bottomDocked, bottomClosed }));
+    && await b.evaluate(`getComputedStyle(document.getElementById("sheet")).pointerEvents === "none"`), JSON.stringify({ beforeEdges, westResized, northResized, resized, bottomDocked, bottomClosed }));
   await b.open(url); await untilReady(b);
   const bottomReload = await b.evaluate(read);
-  await toggle(".sheet:not(#sheet) [data-tab='bananas']");
+  await toggle("#sheet-bananas");
   const bottomReopened = await b.evaluate(read);
   record("side panel: a closed bottom panel reloads at the edge and reopens at its saved rectangle",
-    near(bottomReload.all.find(panel => panel.id !== "sheet").rect, bottomRail.rect) && !bottomReload.all.find(panel => panel.id !== "sheet").open
-    && near(bottomReopened.all.find(panel => panel.id !== "sheet").rect, bottomPanel.rect) && bottomReopened.shown.length === 2 && fits(bottomReopened), JSON.stringify({ bottomReload, bottomReopened }));
-  await b.evaluate(`__ooga.hud.foldPanels()`);
-  if (!await settled()) throw Error("The temporary fold did not finish closing");
-  await dragSheet(b, "#sheet [data-tab='bananas']", 80, 180);
-  if (!await settled()) throw Error("The dragged panel did not finish opening");
-  const unfoldedDrag = await b.evaluate(read);
-  record("side panel: dragging an existing tab from a temporary fold reuses its owner without duplicating the tab or panel",
-    unfoldedDrag.all.length === 2 && unfoldedDrag.shown.length === 2 && unfoldedDrag.shown.filter(panel => panel.tab === "bananas").length === 1 && fits(unfoldedDrag), JSON.stringify(unfoldedDrag));
+    near(bottomReload.all[0].rect, bottomRail.rect) && !bottomReload.all[0].open
+    && near(bottomReopened.all[0].rect, bottomPanel.rect) && bottomReopened.shown.length === 1 && fits(bottomReopened), JSON.stringify({ bottomReload, bottomReopened }));
+  // To the left edge, for its own closing and opening.
+  const toLeft = bottomReopened.all[0].rect;
+  await dragSheet(b, "#sheet .sheet-drag", toLeft.width / 2, Math.max(80, (bottomReopened.height - toLeft.height) / 2) + 12);
+  const leftDocked = await b.evaluate(read);
+  await toggle("#sheet-bananas");
+  await toggle("#sheet-bananas");
+  if (leftDocked.dock !== "left") throw Error("The panel did not dock at the left edge: " + JSON.stringify(leftDocked.all[0]));
   try {
     await b.send("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: false });
     await openWithSheetState(b, url, null);
@@ -28980,6 +28955,8 @@ const hubShoulderReplay = { name: "shoulder replay", why: "contract: supported s
     && kept.every((k, i) => k.exact && k.held && Math.abs(k.side - (i ? -0.6 : 0.6)) < 1e-9), JSON.stringify(kept));
 } };
 
+// A place's way out on a phone: its banner's Leave button.
+const PHONE_LEAVE = '.presets [data-action="leave"]';
 const PHONE = (required) => `((required) => {
   const W = innerWidth, H = innerHeight, bad = [];
   const name = (el) => el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + [...el.classList].join('.');
@@ -38210,7 +38187,7 @@ scene("cleanroom", { label: "staff", query: CLEAN_QUERY, opts: { motion: true },
 scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
-const caveDirectory = (mobile = false) => ({ name: "cave directory", why: "rule: browsing connected projects loads no external code, holds movement, closes safely and disposes on travel; external travel sends no OBL payload or referrer", run: async (b) => {
+const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rule: ₿IFRÖST's Map lists the lands beyond it, loads no external code, holds movement, closes safely and leaves with the scene; an independent site's link sends no OBL payload or referrer", run: async (b) => {
   const click = async selector => {
     await b.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "center", behavior: "instant" })`);
     await b.sleep(80);
@@ -38218,35 +38195,39 @@ const caveDirectory = (mobile = false) => ({ name: "cave directory", why: "rule:
     if (mobile) { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] }); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
     else await b.click(point.x, point.y);
   };
-  await click("#cave-directory-button");
-  if (!await untilPage(b, 'document.getElementById("cave-directory").open', 3000)) throw Error("Cave directory did not open after its pointer activation");
+  const openMap = async () => {
+    await click("#destination-hud");
+    if (!await untilPage(b, 'document.getElementById("destination-map").open', 3000)) throw Error("Map did not open after its pointer activation");
+  };
+  await openMap();
+  await click("[data-land='entropylab']");
   const shown = await b.evaluate(`(() => {
-    const d = document.getElementById("cave-directory"), a = d.querySelector("[data-external-land]"), r = d.getBoundingClientRect(), p = __ooga.pilot.player.root.position;
-    window.__directoryStart = { x:p.x, y:p.y, z:p.z };
-    return { open:d.open, modal:d.matches(":modal"), count:document.querySelectorAll("#cave-directory").length, href:a.href, referrer:a.referrerPolicy, rel:a.rel, target:a.target,
-      fit:r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight, overflow:d.scrollWidth<=d.clientWidth,
-      focus:d.contains(document.activeElement), integrated:d.textContent.includes("Mainland caves") && d.textContent.includes("DSB Land"), requests:performance.getEntriesByType("resource").filter(r=>r.name.startsWith("https://entropylab.online/")).length };
+    const d = document.getElementById("destination-map"), a = document.getElementById("destination-map-visit"), s = document.getElementById("destination-map-source"), r = d.getBoundingClientRect(), p = __ooga.pilot.player.root.position;
+    window.__mapStart = { x:p.x, y:p.y, z:p.z };
+    return { open:d.open, modal:d.matches(":modal"), shown:!a.hidden, land:a.dataset.externalLand, href:a.href, referrer:a.referrerPolicy, rel:a.rel, target:a.target, source:!s.hidden && s.href, sourceTarget:s.target,
+      fit:r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight, focus:d.contains(document.activeElement),
+      lands:d.textContent.includes("Other lands") && d.textContent.includes("DSB Land") && d.textContent.includes("Independent sites"), caves:document.querySelectorAll("#destination-map-list [data-land^='cave']").length,
+      requests:performance.getEntriesByType("resource").filter(r=>r.name.startsWith("https://entropylab.online/")).length };
   })()`);
   await b.key("w");
-  const held = await b.evaluate(`(() => { __ooga.advance(.5,1/60); const p=__ooga.pilot.player.root.position, a=__directoryStart; return Math.hypot(p.x-a.x,p.z-a.z)<.01; })()`);
+  const held = await b.evaluate(`(() => { __ooga.advance(.5,1/60); const p=__ooga.pilot.player.root.position, a=__mapStart; return Math.hypot(p.x-a.x,p.z-a.z)<.01; })()`);
   await b.key("Escape");
   await b.sleep(50);
-  const cancelled = await b.evaluate(`!document.getElementById("cave-directory").open && document.activeElement.id === "cave-directory-button" && __ooga.scene === "bifrost"`);
-  await click("#cave-directory-button");
+  const cancelled = await b.evaluate(`!document.getElementById("destination-map").open && __ooga.scene === "bifrost"`);
+  await openMap();
   // A native close event is queued: reopening before it arrives must not close the new view.
-  const repeated = await b.evaluate(`(() => { const d=document.getElementById("cave-directory"); d.querySelector(".modal-close").click(); document.getElementById("cave-directory-button").click(); document.getElementById("cave-directory-button").click(); return d.open; })()`);
+  const repeated = await b.evaluate(`(() => { const d=document.getElementById("destination-map"); document.getElementById("destination-map-close").click(); document.getElementById("destination-hud").click(); document.getElementById("destination-hud").click(); return d.open; })()`);
   await b.sleep(50);
-  const staysOpen = await b.evaluate(`document.getElementById("cave-directory").open && document.querySelectorAll("#cave-directory").length===1`);
-  record("cave directory: modal keyboard/touch entry, bounded layout and safe links, movement hold, Escape focus and immediate reopen", shown.open && shown.modal && shown.count===1 && shown.href==="https://entropylab.online/" && shown.referrer==="no-referrer" && shown.rel.includes("noopener") && !shown.target && shown.fit && shown.overflow && shown.focus && shown.integrated && shown.requests===0 && held && cancelled && repeated && staysOpen, JSON.stringify({shown,held,cancelled,repeated,staysOpen}));
+  const staysOpen = await b.evaluate(`document.getElementById("destination-map").open && document.querySelectorAll("[data-land='entropylab']").length===1`);
+  record("bifrost map lands: keyboard/touch entry, the lands listed without the island's caves, bounded layout and safe links, movement hold, Escape and immediate reopen", shown.open && shown.modal && shown.shown && shown.land==="entropylab" && shown.href==="https://entropylab.online/" && shown.referrer==="no-referrer" && shown.rel.includes("noopener") && !shown.target && shown.source==="https://github.com/OogaBoogaX/entropylab" && shown.sourceTarget==="_blank" && shown.fit && shown.focus && shown.lands && shown.caves===0 && shown.requests===0 && held && cancelled && repeated && staysOpen, JSON.stringify({shown,held,cancelled,repeated,staysOpen}));
   mkdirSync(join(root,"untracked"),{recursive:true});
-  await b.screenshot(join(root,"untracked",mobile?"cave-directory-phone.png":"cave-directory-desktop.png"));
+  await b.screenshot(join(root,"untracked",mobile?"bifrost-map-lands-phone.png":"bifrost-map-lands-desktop.png"));
   await tourGo(b,"lab");
-  const disposed=await b.evaluate(`!document.getElementById("cave-directory") && document.getElementById("cave-directory-button").getAttribute("aria-expanded")==="false"`);
+  const disposed=await b.evaluate(`!document.getElementById("destination-map").open && !document.querySelector("#destination-map-list [data-land]")`);
   await tourGo(b,"bifrost");
-  await click("#cave-directory-button");
-  await untilPage(b, 'document.getElementById("cave-directory").open', 3000);
-  const restored=await b.evaluate(`document.querySelectorAll("#cave-directory").length===1 && document.getElementById("cave-directory").open`);
-  record("cave directory: scene departure removes the modal and the next visit owns exactly one working directory",disposed&&restored,JSON.stringify({disposed,restored}));
+  await openMap();
+  const restored=await b.evaluate(`document.querySelectorAll("[data-land='entropylab']").length===1 && document.getElementById("destination-map").open`);
+  record("bifrost map lands: scene departure closes Map and drops the lands, and the next visit lists them once",disposed&&restored,JSON.stringify({disposed,restored}));
   if (!mobile) {
     let request = null, interceptionError = null;
     b.on("Fetch.requestPaused", event => {
@@ -38254,29 +38235,20 @@ const caveDirectory = (mobile = false) => ({ name: "cave directory", why: "rule:
       b.send("Fetch.fulfillRequest",{requestId:event.requestId,responseCode:200,responseHeaders:[{name:"Content-Type",value:"text/html"}],body:Buffer.from('<!doctype html><title>Local external-land fixture</title><p id="land-fixture">Independent document</p>').toString("base64")}).catch(error=>{interceptionError=String(error);});
     });
     await b.send("Fetch.enable",{patterns:[{urlPattern:"https://entropylab.online/*",resourceType:"Document",requestStage:"Request"}]});
-    await b.evaluate(`(() => { let voice=0,net=0; const v=BL.voice.dispose,n=BL.net.dispose; BL.voice.dispose=()=>{voice++;v();}; BL.net.dispose=()=>{net++;n();}; addEventListener("pagehide",e=>sessionStorage.setItem("cave-directory-departure",JSON.stringify({persisted:e.persisted,voice,net})),{once:true}); })()`);
-    await click("[data-external-land='entropylab']");
+    await b.evaluate(`(() => { let voice=0,net=0; const v=BL.voice.dispose,n=BL.net.dispose; BL.voice.dispose=()=>{voice++;v();}; BL.net.dispose=()=>{net++;n();}; addEventListener("pagehide",e=>sessionStorage.setItem("map-land-departure",JSON.stringify({persisted:e.persisted,voice,net})),{once:true}); })()`);
+    await click("[data-land='entropylab']");
+    await click("#destination-map-visit");
     for(let n=0;n<100;n++){if(await b.evaluate(`!!document.getElementById("land-fixture")`).catch(()=>false))break;await b.sleep(50);}
     const away=await b.evaluate(`({fixture:!!document.getElementById("land-fixture"),url:location.href,referrer:document.referrer,obl:!!window.BL})`);
     await b.evaluate("history.back()"); await b.sleep(200); await untilReady(b);
-    const back=await b.evaluate(`({scene:__ooga.scene,departure:JSON.parse(sessionStorage.getItem("cave-directory-departure")),count:document.querySelectorAll("#cave-directory").length})`);
+    const back=await b.evaluate(`({scene:__ooga.scene,departure:JSON.parse(sessionStorage.getItem("map-land-departure")),open:document.getElementById("destination-map").open})`);
     await b.send("Fetch.disable"); b.on("Fetch.requestPaused",null);
-    record("cave directory: same-tab cross-origin navigation carries only the registered URL, suppresses referrer, leaves the old runtime and supports browser Back",!interceptionError&&request?.url==="https://entropylab.online/"&&!Object.keys(request.headers).some(k=>k.toLowerCase()==="referer")&&away.fixture&&!away.referrer&&!away.obl&&back.scene==="bifrost"&&back.count===1&&back.departure&&(back.departure.persisted||back.departure.voice===1&&back.departure.net===1),JSON.stringify({away,back,interceptionError}));
+    record("bifrost map lands: same-tab cross-origin navigation carries only the registered URL, suppresses referrer, leaves the old runtime and supports browser Back",!interceptionError&&request?.url==="https://entropylab.online/"&&!Object.keys(request.headers).some(k=>k.toLowerCase()==="referer")&&away.fixture&&!away.referrer&&!away.obl&&back.scene==="bifrost"&&!back.open&&back.departure&&(back.departure.persisted||back.departure.voice===1&&back.departure.net===1),JSON.stringify({away,back,interceptionError}));
   }
-  if (!mobile) {
-    // Visit in OBL on a hub cave hands the Ooga back to the island at that cave's mouth, not at the bridge.
-    await click("#cave-directory-button");
-    await untilPage(b, 'document.getElementById("cave-directory").open', 3000);
-    await b.evaluate(`[...document.querySelectorAll("#cave-directory li")].find(li => li.querySelector("strong")?.textContent === "EntropyLab").querySelector("button").click()`);
-    await untilPage(b, '__ooga.scene === "hub" && !__ooga.transitioning', 20000);
-    const arrival = await b.evaluate(`(() => { const B = __ooga, p = B.pilot.player.root.position, m = B.island.mouths.find(m => m.id === "c11");
-      return { scene: B.scene, path: location.pathname + location.hash, lab: Math.round(Math.hypot(p.x - m.x, p.z - m.z) * 10) / 10 }; })()`);
-    record("cave directory: Visit in OBL on a hub cave brings the driven Ooga back to the island at that cave's mouth, not the bridge", arrival.scene === "hub" && arrival.path.endsWith("/entropylab") && arrival.lab < 12, JSON.stringify(arrival));
-  }
-  await b.evaluate(`document.getElementById("cave-directory")?.close()`);
+  await b.evaluate(`document.getElementById("destination-map")?.close()`);
 } });
-scene("bifrost", { label: "cave directory", query: "solo=1&character=portlandhodl", steps: [caveDirectory()] });
-scene("bifrost", { label: "cave directory phone", query: "solo=1&character=portlandhodl", opts: PHONE_SIZE, steps: [caveDirectory(true)] });
+scene("bifrost", { label: "map lands", query: "solo=1&character=portlandhodl&pos=0", steps: [bifrostLands()] });
+scene("bifrost", { label: "map lands phone", query: "solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [bifrostLands(true)] });
 scene("bifrost", { url: hubPage(src, "solo=1&character=portlandhodl"), opts: { motion: true }, steps: [bifrostEntrance, bifrostWalking, bifrostExit, trip("bifrost")] });
 scene("bifrost", { label: "dsb round trip", query: "character=portlandhodl", steps: [bifrostDsb] });
 scene("bifrost", { label: "poker round trip", query: "character=portlandhodl", steps: [bifrostPoker] });
@@ -43089,7 +43061,7 @@ scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required
   const staged = readFileSync(join(root, "scripts/site.mjs"), "utf8").includes('rel="manifest" href="manifest.webmanifest"');
   record("hub home screen: the installed name is OogaBoogaLand, with a same-origin icon; the manifest link is added only for the hosted site", meta.title === "OogaBoogaLand" && meta.capable === "yes" && meta.icon === "apple-touch-icon.png" && !meta.manifestLink && meta.manifestSrc && manifest.short_name === "OogaBoogaLand" && manifest.display === "standalone" && staged, JSON.stringify({ meta, short: manifest.short_name, staged }));
 } }] });
-scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
+scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
 // On a phone the move stick (controls.js, the same in every scene with the sticks) lets go however a press ends, not
 // only on a clean lift: iOS Safari hands a touch to a system gesture or to the toolbar under the sticks with a cancel,
 // a hidden or cached page never hears the lift, and two thumbs (walk and look, or walk and JUMP!) end in either order.
@@ -43184,8 +43156,8 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
       && thumbs[0].afterWalk.look && !thumbs[2].afterWalk.look, JSON.stringify(thumbs));
 } };
 scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: !ONLY || onlyMatches(touchRelease.name) ? { ...PHONE_SIZE, initScript: `(${touchEndEater.toString()})()` } : PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#joy-look", "#act"] }), touchRelease] });
-scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("race", { card: '[data-intro="race"]', play: "window.__ooga.race.startRace()", required: ["#joy-move", "#act", "#item-btn", "#race-garage-btn", "#leave-hud"] })] });
-scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", "#leave-hud"] })] });
+scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("race", { card: '[data-intro="race"]', play: "window.__ooga.race.startRace()", required: ["#joy-move", "#act", "#item-btn", "#race-garage-btn", PHONE_LEAVE] })] });
+scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", PHONE_LEAVE] })] });
 scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#joy-look", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
   name: "block phone actions and results", why: "regression: Throw overlapped Jump and the sticks, and small results cards clipped names and action labels", run: async b => {
     if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
@@ -43225,13 +43197,13 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
     record("block phone: portrait, landscape and narrow screens keep the controls reachable, real Throw taps fire, held Jump climbs with flame and fuel use, release/cancel cuts thrust, and the results names and actions fit", rows.every(r => r.bad ? !r.bad.length : r.fired), JSON.stringify(rows));
   }
 }, blockThrowScore, blockMirage] });
-scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", "#leave-hud"] })] });
-scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#joy-look", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", "#leave-hud"] })] });
-scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#joy-look", "#leave-hud"] }), factoryGreeter] });
-scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
-scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
-scene("bifrost", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
-scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
+scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#joy-look", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", PHONE_LEAVE] })] });
+scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] }), factoryGreeter] });
+scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("bifrost", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
 // The keypad's controls are its physical keys: from the first person a phone shows, each is on screen with nothing of
 // the page's over it (the hint over the view takes no pointer, so it is checked as text, not as a control).
 const sphereKeypadPhone = phone("hub", { play: `(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} T.gate.engage(); B.advance(0.6, 1 / 60); })()`, required: [] });
@@ -43294,9 +43266,9 @@ scene("hub", { label: "sphere keypad", query: "solo=1&character=portlandhodl&vie
       return { key: k.key, x: Math.round(out.x), y: Math.round(out.y), on: out.x > 0 && out.x < innerWidth && out.y > 0 && out.y < innerHeight, free: !!hit && hit.id === "scene" }; }); })()`);
   record("timechain keypad phone: in first person every physical key, 1–9, 0, Back, Enter and Directory, is on screen with nothing over it", keys.length === 13 && keys.every((k) => k.on && k.free), JSON.stringify(keys));
 } }] });
-scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
+scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
 // pos=0 hides the debug position readout, which otherwise stands over the nav's Pause.
-scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phone("raid", { card: '[data-intro="raid"]', required: ["#joy-move", "#act", "#raid-fire", "#raid-pause-btn", "#leave-hud"] })] });
+scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phone("raid", { card: '[data-intro="raid"]', required: ["#joy-move", "#act", "#raid-fire", "#raid-pause-btn", PHONE_LEAVE] })] });
 
 // Focused component fixtures enter DSB directly with the selected Ooga.
 // The Bifrost entrance playthrough separately exercises the real travel windows.
@@ -56394,43 +56366,9 @@ const caveDirectoryProof = () => {
       { url: "https://example.invalid/#identity" }, { url: "https://example.invalid:8443/" }, { url: " https://example.invalid/" }
     ].map(change => ({ ...data, entries: [{ ...row, ...change }] }))];
   const rejected = invalid.every(value => { try { api.validate(value); return false; } catch { return true; } });
-  const tasks = [], nodes = [], holds = [];
-  const document = { activeElement:null, pointerLockElement:null, querySelector:()=>nodes.find(node=>node.tag==="dialog"&&node.open)||null };
-  const make = tag => {
-    const node = { tag, children:[], dataset:{}, attributes:{}, listeners:{}, open:false, isConnected:true,
-      append(child){this.children.push(child);child.parent=this;}, replaceChildren(){this.children=[];},
-      setAttribute(k,v){this.attributes[k]=v;}, focus(){document.activeElement=this;},
-      addEventListener(k,fn,options){(this.listeners[k]||=[]).push(fn);options?.signal?.addEventListener("abort",()=>this.listeners[k]=this.listeners[k].filter(f=>f!==fn),{once:true});},
-      emit(k,event={}){for(const fn of this.listeners[k]||[])fn(event);}, showModal(){this.open=true;},
-      close(){if(!this.open)return;this.open=false;tasks.push(()=>this.emit("close"));},
-      remove(){this.isConnected=false;this.parent.children=this.parent.children.filter(c=>c!==this);} };
-    nodes.push(node);return node;
-  };
-  document.createElement=make;document.body=make("body");
-  Object.assign(context,{document,AbortController});
-  Object.assign(context.window.BL,{controls:{resetAll(){}},caves:{slots:[]},routes:{list:[]},bifrostModels:{WINDOWS:[]},scenes:{}});
-  const button=make("button"), ui=api.create({button,hold:on=>holds.push(on),travel:()=>true});
-  const first=ui.open(),duplicate=ui.open(),dialog=document.body.children[0];
-  let prevented=false;
-  dialog.emit("keydown",{key:"Escape",preventDefault(){prevented=true;},stopPropagation(){}});
-  const escape=prevented&&!dialog.open&&!ui.opened&&document.activeElement===button;
-  const reopen=ui.open();while(tasks.length)tasks.shift()();
-  const staleClose=dialog.open&&ui.opened;
-  ui.dispose();ui.dispose();while(tasks.length)tasks.shift()();
-  const lifecycle=first&&!duplicate&&escape&&reopen&&staleClose&&!document.body.children.length&&!ui.open()&&holds.join(",")==="true,false,true,false";
-  // Visit in OBL hands each mainland row's own hub place to travel: the lab and B.C.A. through their routes, the
-  // mirror (no route of its own) by its navigation name, so none falls back to a bare hub arrival at the bridge.
-  Object.assign(context.window.BL,{caves:{slots:[{name:"EntropyLab",status:"open",scene:"lab"},{name:"B.C.A.",status:"open",scene:null,place:"bca"},
-    {name:"Ooga Booga Land",status:"mirror",scene:null},{name:"Lightning Factory",status:"open",scene:"factory"}]},
-    routes:{list:[{scene:"hub",place:"lab"},{scene:"hub",place:"bca"},{scene:"factory",place:null}]},scenes:{lab:{},factory:{}}});
-  const trips=[], placesUi=api.create({button:make("button"),hold:()=>{},travel:(id,place)=>{trips.push(`${id}:${place}`);return false;}});
-  placesUi.open();
-  for(const node of nodes.filter(node=>node.tag==="button"&&node.textContent==="Visit in OBL"&&node.isConnected))node.emit("click");
-  const mainlandPlaces=trips.slice(0,4).join(",")==="hub:lab,hub:bca,hub:mirror,factory:null";
-  placesUi.dispose();while(tasks.length)tasks.shift()();
   const empty = api.validate({ schema: 1, entries: [] }).entries.length === 0;
   const statuses = ["open", "unavailable", "retired"].every(status => api.validate({ schema: 1, entries: [{ ...row, status }] }).entries[0].status === status);
-  return { rejected, empty, statuses, lifecycle, mainlandPlaces, existingDestination: row.url === "https://entropylab.online/" && row.repository === "OogaBoogaX/entropylab",
+  return { rejected, empty, statuses, existingDestination: row.url === "https://entropylab.online/" && row.repository === "OogaBoogaX/entropylab",
     immutable: Object.isFrozen(api) && Object.isFrozen(data) && Object.isFrozen(data.entries) && data.entries.every(Object.isFrozen) };
 };
 
