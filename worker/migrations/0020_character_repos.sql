@@ -4,7 +4,7 @@
 -- for. Each character it publishes is kept as its validated baked file, gzipped, by the SHA-256 of its JSON. Deleting
 -- the account deletes both.
 
-CREATE TABLE character_repos (
+CREATE TABLE IF NOT EXISTS character_repos (
   player_id  INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
   repo_id    INTEGER UNIQUE,                  -- GitHub numeric repository id; NULL while none is found
   repo       TEXT,                            -- owner/name when last read, for showing only
@@ -14,7 +14,7 @@ CREATE TABLE character_repos (
   error      TEXT                             -- what the last read refused, shown to its owner
 );
 
-CREATE TABLE character_published (
+CREATE TABLE IF NOT EXISTS character_published (
   handle       TEXT    PRIMARY KEY COLLATE NOCASE,
   player_id    INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   digest       TEXT    NOT NULL,              -- SHA-256 hex of the baked JSON
@@ -23,5 +23,5 @@ CREATE TABLE character_published (
   data         BLOB    NOT NULL,              -- the baked JSON, gzipped
   published_at INTEGER NOT NULL
 );
-CREATE INDEX character_published_player ON character_published(player_id);
-CREATE INDEX character_published_digest ON character_published(digest);
+CREATE INDEX IF NOT EXISTS character_published_player ON character_published(player_id);
+CREATE INDEX IF NOT EXISTS character_published_digest ON character_published(digest);

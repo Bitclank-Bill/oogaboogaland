@@ -22,7 +22,7 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 - All 70 characters of the cast bake, pass the validator and restore to the same nodes, meshes, heads and pixels as
   their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
   largest (Bitcoin-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
-- `worker/src/character-repos.js` (migration `0019_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
+- `worker/src/character-repos.js` (migration `0020_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
   - Nothing is linked by hand: the repository is `<login>/ooga-characters`, public, on the player's own account, found
     by that name and then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;

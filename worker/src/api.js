@@ -27,7 +27,7 @@ const me = async (request, env, ctx) => {
   if (request.method === "GET" && found && ctx && characterReposEnabled(env)) ctx.waitUntil(syncOnVisit(env, found.player).catch(() => {}));
   if (request.method === "GET") return json({ player: found ? publicPlayer(found.player) : null,
     character: found ? found.character : null, donations: !!env.DONATIONS, tess: !!env.ANTHROPIC_API_KEY, highscores: !!env.DB, highscoreSnapshots: !!env.DB, arcadePlays: !!env.DB, connectionReports: !!env.DB && !!env.CONNECTION_REPORT_LIMITER,
-    games: env.GAMES ? [...GAME_KINDS.keys()] : [], equipment: equipmentEnabled(env), characterRepos: characterReposEnabled(env),
+    games: env.GAMES ? [...GAME_KINDS.values()].filter(k => !k.enabled || k.enabled(env)).map(k => k.id) : [], equipment: equipmentEnabled(env), characterRepos: characterReposEnabled(env),
     ...(found && turnConfigured(env) ? { voiceTurn: true } : {}) });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
   if (!found) return json({ error: "unauthenticated" }, 401);
@@ -50,6 +50,13 @@ const me = async (request, env, ctx) => {
   }
 
   if (request.method === "DELETE") {
+    // Rescue ownership outlives an empty world. Confirm its erasure while the caller
+    // still has a session with which to retry an unavailable object.
+    try {
+      if (env.GAMES) await env.DB.prepare("UPDATE players SET rescue_deleting = 1 WHERE id = ?1").bind(found.player.id).run();
+      await forgetGameAccounts(env, found.player.id, undefined, true);
+    }
+    catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
     await deletePlayer(env.DB, found.player.id);
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.
     await Promise.resolve().then(() => env.ROOM.getByName("island").forgetVoiceLinks(found.player.id)).catch(() => {});
@@ -58,7 +65,7 @@ const me = async (request, env, ctx) => {
     if (equipmentEnabled(env)) await Promise.resolve().then(() => env.ROOM.getByName("island").forgetEquipment(found.player.id)).catch(() => {});
     // Its chips at Ember Den's hosted tables (game-summaries.js): a table that fails is asked again, and one that still
     // cannot be reached sweeps the record itself within game-host.js's ACCOUNT_KEEP_MS.
-    await forgetGameAccounts(env, found.player.id).catch(() => 0);
+    await forgetGameAccounts(env, found.player.id, undefined, false).catch(() => 0);
     const clear = serializeCookie(cookieNames(env.SITE_ORIGIN).session, "", { maxAge: 0, secure: isSecureOrigin(env.SITE_ORIGIN) });
     return new Response(null, { status: 204, headers: { "set-cookie": clear, "cache-control": "no-store" } });
   }
