@@ -37882,6 +37882,23 @@ const hangarFire = { name: "hangar static fire", why: "playthrough: the static f
   record("hangar static fire: a press runs armed, spool-up, fire, warning, blast, out cold and result, the presser's W does nothing until the result hands the controls back, and the booth is ready after its cooldown",
     r.pressed && order.every((phase, i) => r.seen[i] === phase) && r.held < 0.05 && r.free > 1 && r.ready === "ready", JSON.stringify(r));
 } };
+// Exercise the director's actual pacing decision on a visible tab after it loses focus.
+for (const fps of [60, 20]) {
+  scene("hangar", { label: "unfocused pacing " + fps, query: "fps=" + fps + "&character=portlandhodl",
+    steps: [{ name: "unfocused static-fire pacing " + fps, why: "regression: the idle room saves frames and an active engine test respects the visitor's cap", run: async b => {
+      const timing = await b.evaluate(`(() => {
+        const B = __ooga;
+        B.advance(9, .1);
+        document.hasFocus = () => false;
+        try {
+          const idle = B.frameInterval, pressed = B.hangar.fire.press();
+          return { idle, pressed, running: B.frameInterval };
+        } finally { delete document.hasFocus; }
+      })()`);
+      record("hangar: idle and static-fire intervals at " + fps + " fps", timing.pressed &&
+        Math.abs(timing.idle - 1000 / Math.min(30, fps)) < .01 && Math.abs(timing.running - 1000 / fps) < .01, JSON.stringify(timing));
+    } }] });
+}
 scene("factory", { query: "character=portlandhodl", steps: [factoryWalking, factoryGreeter, factoryLadders, factoryRailingJump, factoryWeapons, factoryForward, factoryForge, factoryShields, factoryKortik, trip("factory")] });
 scene("factory", { label: "cooker", query: "character=portlandhodl", steps: [donation("factory", { stat: "cooker.out", seconds: 14, where: "the cooker sends its bananas up through the ceiling tube" }), donationDetails, factoryCooker, trip("factory")] });
 scene("factory", { label: "entrance", url: hubPage(src, "character=portlandhodl"), opts: { motion: true }, steps: [factoryFloor, factoryEntrance] });
