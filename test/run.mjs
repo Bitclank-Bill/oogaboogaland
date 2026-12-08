@@ -43529,9 +43529,14 @@ for (const ready of [false, true]) scene("dsb", { label: "entrance audio " + rea
         AudioContext.prototype.createBufferSource = function() { if (__ooga.scene === "dsb" && !__ooga.transitioning) window.__entranceLeave.context = this; return original.call(this); };
         audio.fade = seconds => { window.__entranceLeave.fade = seconds; fade(seconds); };
       })()`);
+      const skipAt = `(() => { const r = document.querySelector('[data-action="dsb-skip-entry"]').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`;
+      const before = await b.evaluate(skipAt);
       const p = await b.evaluate(`(() => { const r = document.getElementById("dsb-start-audio").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       await b.click(p.x, p.y);
       record("dsb entrance: Enter with sound decodes audio", await untilPage(b, "B.audio.ready && B.audio.musicDuration > 0", 10000));
+      // The sound button goes once the recordings are ready; Skip must not move out from under a finger on its way.
+      const after = await b.evaluate(skipAt);
+      record("dsb entrance: Skip stays put when the recordings become ready", before.x === after.x && before.y === after.y, JSON.stringify({ before, after }));
     } else {
       // Fault injection: decoding never becomes ready and playback never finishes.
       await b.evaluate(`Object.defineProperty(__ooga.audio, "ready", { get: () => false });`);
