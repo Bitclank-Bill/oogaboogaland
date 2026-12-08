@@ -532,9 +532,17 @@
 
   // Light snow outside the glass. Each flake keeps its own spot in a shell round the pavilion (most of them close to the
   // glass, where they are seen from inside, a fifth over the vault, falling onto it), drifts a little as it falls and
-  // starts again at the top; nothing falls inside. One instanced batch written in place each frame, as many flakes as
-  // the tier carries.
-  const FLAKES = { high: 1400, medium: 900, low: 450, canvas2d: 120 }, TOP = 24, FALL = .8, REACH = 14, DRIFT = .35;
+  // starts again at the top; nothing falls inside. One instanced batch written in place each frame, at most as many
+  // flakes as the tier carries. The fall comes and goes: every half minute to a minute and a half it eases toward a new
+  // strength (`strength`), and the flakes fall faster and swing wider as it thickens. A flake's index is its turn to
+  // join, so a thickening fall fades flakes in from the front of the batch and a thinning one fades them out from the
+  // back; each visit starts at a strength of its own.
+  const FLAKES = { high: 2200, medium: 1400, low: 700, canvas2d: 160 }, TOP = 24, FALL = .8, REACH = 14, DRIFT = .35;
+  // A near lull a fifth of the time, a heavy spell one time in six, otherwise a steady fall.
+  const strength = () => {
+    const r = Math.random();
+    return r < .2 ? .03 + .09 * Math.random() : r < .83 ? .35 + .35 * Math.random() : .8 + .2 * Math.random();
+  };
   const flake = M.cached(() => {
     const g = M.geometry();
     spark(g, 0, 0, 0, .045, rgb("#f4f8ff"), .75);
@@ -545,7 +553,8 @@
     const canvas = renderer.kind === "canvas2d", N = canvas ? FLAKES.canvas2d : FLAKES[renderer.quality] || FLAKES.medium, rand = seeded(1207);
     const west = G.WEST_X, east = G.SIDE_X, end = G.END_Z, gap = DRIFT + .25;
     const data = new Float32Array(N * 20), fx = new Float32Array(N), fz = new Float32Array(N), floor = new Float32Array(N);
-    const fy = new Float32Array(N), ph = new Float32Array(N), sp = new Float32Array(N);
+    const fy = new Float32Array(N), ph = new Float32Array(N), sp = new Float32Array(N), size = new Float32Array(N);
+    const fade = Math.max(4, N * .04);
     // The four sides by length, then a distance out from the glass weighted toward it.
     const sides = [end - west + 2 * REACH, end - west + 2 * REACH, 2 * end, 2 * end], total = sides[0] * 2 + sides[2] * 2;
     for (let i = 0; i < N; i++) {
@@ -563,17 +572,28 @@
         floor[i] = .05;
       }
       fy[i] = rand(); ph[i] = rand() * tau; sp[i] = .7 + .6 * rand();
-      const o = i * 20, s = .7 + .5 * rand();
-      data[o] = data[o + 5] = data[o + 10] = s; data[o + 15] = 1; data[o + 16] = 1;
+      const o = i * 20;
+      size[i] = .7 + .5 * rand();
+      data[o + 15] = 1; data[o + 16] = 1;
     }
-    const node = S.createNode({ geometry: flake(), instanceData: data, instanceCount: N, instanceVersion: 0, fixedInstanceCapacity: true, sightHidden: true });
+    const node = S.createNode({ geometry: flake(), instanceData: data, instanceCount: N, drawInstanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true, sightHidden: true });
+    // The strength eases from `from` to `to` over `span` seconds; `fallen` is the distance a flake of speed 1 has fallen.
+    let from = strength(), to = strength(), since = 0, span = 30 + 60 * Math.random(), last = -1, fallen = 0;
     const update = time => {
-      for (let i = 0; i < N; i++) {
-        const o = i * 20, tall = TOP - floor[i];
-        data[o + 12] = fx[i] + Math.sin(time * .6 + ph[i]) * DRIFT;
-        data[o + 13] = TOP - ((fy[i] * tall + time * FALL * sp[i]) % tall);
-        data[o + 14] = fz[i] + Math.cos(time * .45 + ph[i] * 1.7) * DRIFT;
+      const dt = last < 0 ? 0 : Math.min(Math.max(time - last, 0), .25);
+      last = time; since += dt;
+      if (since >= span) { since -= span; from = to; to = strength(); span = 30 + 60 * Math.random(); }
+      const u = since / span, level = from + (to - from) * u * u * (3 - 2 * u), shown = level * N;
+      const count = Math.min(N, Math.ceil(shown)), drift = DRIFT * (.6 + .8 * level);
+      fallen += dt * FALL * (.7 + .6 * level);
+      for (let i = 0; i < count; i++) {
+        const o = i * 20, tall = TOP - floor[i], s = size[i] * Math.min(1, (shown - i) / fade);
+        data[o] = data[o + 5] = data[o + 10] = s;
+        data[o + 12] = fx[i] + Math.sin(time * .6 + ph[i]) * drift;
+        data[o + 13] = TOP - ((fy[i] * tall + fallen * sp[i]) % tall);
+        data[o + 14] = fz[i] + Math.cos(time * .45 + ph[i] * 1.7) * drift;
       }
+      node.drawInstanceCount = count;
       node.instanceVersion++;
     };
     return { node, update, count: N };
