@@ -91,7 +91,7 @@ unheld connection. Push errors are swallowed: the notice is already stored, and 
 
 ### Storage
 
-D1 `review_notices` (migration `0022_review_notices.sql`). A row is one review:
+D1 `review_notices` (migration `0024_review_notices.sql`). A row is one review:
 
 - GitHub's review id
 - the author's numeric account id, as `player_id` (`ON DELETE CASCADE`)
