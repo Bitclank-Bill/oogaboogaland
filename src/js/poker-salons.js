@@ -474,7 +474,7 @@
     };
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && !!glasswork.entrance?.geometry.imageSurface?.canvas;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, insideChapel, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.

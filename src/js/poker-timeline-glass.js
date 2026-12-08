@@ -92,11 +92,23 @@
     }
     const bars=S.createNode({geometry:M.merge(...supports)});S.addChild(node,bars);
     const image=wallTile(art);
-    image.then(tile=>{
+    const install=async tile=>{
       if(!tile)return;
-      glass.imageSurface={canvas:tile,rect:[-width/2,base,width,height-base],smooth:true,version:1};
-      return fitGlass(glass.imageSurface,entrance?"entrance":"hearth").then(()=>{node.visible=true;});
-    });
+      const surface={canvas:tile,rect:[-width/2,base,width,height-base],smooth:true,version:1};
+      await fitGlass(surface,entrance?"entrance":"hearth");
+      glass.imageSurface=surface;
+      node.visible=true;
+    };
+    const installed=image.then(install);
+    if(entrance){
+      // Both elevations use the same fitted glass. If decoding or fitting fails,
+      // reveal the masonry and let visitors pass in either direction.
+      const settled=()=>{
+        if(surfaces.outerPortrait)surfaces.outerPortrait.visible=node.visible;
+        surfaces.entranceSettled=true;
+      };
+      installed.then(settled,settled);
+    }
     return image;
   };
   // Transmission follows the opaque profile of the hearth and the rose above it.

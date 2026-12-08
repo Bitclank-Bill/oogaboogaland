@@ -40459,6 +40459,87 @@ const POKER_FOG_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
       queueMicrotask(() => { const P = window.BL.scenes.poker; window.__fogFirst = { veil: P.renderOpts.fogVeil, hall: P.debug.poker.room.root.visible }; });
       const C = window.BL.pokerCrossing; return { scene, place: "", x: C.X, y: C.DECK_Y, z: C.HEAD_Z - (C.ENTER + C.SWAP) / 2 * C.LENGTH, yaw: 0, view: null }; } }; } }); })()`;
+// Hold just the entrance portrait. Other artwork and the normal scene loader run as usual.
+function chapelPortraitFixture(failed){
+  const gate=window.__portrait={requests:0,releaseFit:false,fitting:false};
+  const src=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src");
+  Object.defineProperty(HTMLImageElement.prototype,"src",{...src,set(value){
+    if(value!==window.BL?.satoshiGlassArt)return src.set.call(this,value);
+    gate.requests++;
+    if(failed)queueMicrotask(()=>this.dispatchEvent(new Event("error")));
+    else gate.decode=()=>src.set.call(this,value);
+  }});
+  if(failed)return;
+  window.BL=window.BL || {};
+  let material;
+  Object.defineProperty(BL,"pokerGlassMaterial",{configurable:true,get:()=>material,set(value){
+    material={...value,*fitSteps(surface,kind,slice){
+      if(kind==="entrance"){
+        gate.fitting=true;
+        while(!gate.releaseFit)yield;
+      }
+      yield* value.fitSteps(surface,kind,slice);
+    }};
+  }});
+}
+for(const failed of [true,false]){
+  const label=failed?"chapel portrait failure":"chapel portrait fit";
+  scene("poker",{label,query:"room=lounge&character=portlandhodl",opts:{w:480,h:320,
+    initScript:`(${chapelPortraitFixture.toString()})(${failed})`},steps:[{name:label,
+    why:"regression: a portrait decode failure trapped visitors and a delayed material fit revealed unfinished glass",
+    run:async b=>{
+      const result=await b.evaluate(`(async()=>{
+        const B=__ooga,C=BL.pokerCrossing,gate=window.__portrait;
+        const debug=()=>BL.scenes.poker.debug,P=()=>debug().poker;
+        const wait=async test=>{
+          const deadline=performance.now()+30000;
+          while(!test() && performance.now()<deadline){
+            B.advance(1/30,1/30);await new Promise(resolve=>setTimeout(resolve,16));
+          }
+          return !!test();
+        };
+        const at=dz=>{debug().pilot.navigate({framed:true,position:{x:C.X,y:0,z:C.FRONT_Z+dz},yaw:0,pitch:.17,dist:3});B.advance(.15,1/30);};
+        const walk=out=>{
+          const feet=debug().pilot.player.root.position,key=out?"s":"w",e={key,code:"Key"+key.toUpperCase()};
+          window.dispatchEvent(new KeyboardEvent("keydown",e));
+          try{
+            for(let i=0;i<90 && (out?feet.z<C.FRONT_Z+1.4:feet.z>C.FRONT_Z-1.4);i++)B.advance(1/30,1/30);
+          }finally{window.dispatchEvent(new KeyboardEvent("keyup",e));}
+          return out?feet.z>=C.FRONT_Z+1.4 && P().salon===-1:feet.z<=C.FRONT_Z-1.4 && P().salon===0;
+        };
+        const spawned=P().salon===0;
+        at(-1.5);
+        let delayed=true,cached=true,painted=false,revisited=true;
+        const held=()=>!P().salons.facadeReady && !P().salons.exterior.visible && P().salons.entry.gap===0;
+        if(!${failed}){
+          delayed=held();gate.decode();
+          delayed=await wait(()=>gate.fitting) && held() && delayed;
+          gate.releaseFit=true;
+        }
+        await wait(()=>P().salons.facadeReady);B.advance(.15,1/30);
+        const inspect=()=>{
+          let fitted=false;
+          BL.scene.traverseVisible(P().salons.exterior,n=>{
+            if(n.rotation.y===Math.PI && n.position.z>C.CHAPEL.d/2 && n.geometry?.imageSurface?.glazing?.map)fitted=true;
+          });
+          return fitted;
+        };
+        painted=inspect();
+        const shown=P().salons.exterior.visible && P().salons.entry.gap>0;
+        const left=walk(true),entered=walk(false);
+        if(${failed}){
+          // Re-enter in the same page. The wall tile cache now holds the failed decode.
+          B.go("lab");revisited=await wait(()=>B.scene==="lab" && !B.transitioning);
+          B.go("poker");revisited=await wait(()=>B.scene==="poker" && !B.transitioning) && revisited;
+          at(1.5);await wait(()=>P().salons.facadeReady);B.advance(.15,1/30);
+          cached=gate.requests===1 && P().salons.exterior.visible && !inspect() && walk(false) && walk(true);
+        }
+        return {spawned,delayed,shown,painted,left,entered,cached,revisited,requests:gate.requests};
+      })()`);
+      record(label,result.spawned && result.delayed && result.shown && result.painted===!failed &&
+        result.left && result.entered && result.cached && result.revisited && result.requests===1,JSON.stringify(result));
+    }}]});
+}
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640,initScript:POKER_FOG_SPOT}, steps: [{ name: "Canvas bridge approach", why: "regression: closed chapel doors occlude the nave and the chapel has a bounded texture draw cost from the bridge and its open door", run: async b => {
   // rule: a reload inside the fog paints fog first, before the hall could show
   const first=await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP}))()`);
@@ -40691,7 +40772,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const centred=x===BL.pokerCrossing.X && Math.abs(G.barDoor.crown[0][0]+G.barDoor.crown.at(-1)[0])<1e-6;
     const gone=!("shelf" in BL.pokerSpeakeasy) && !("bookcase" in P.salons);
     const noControl=!P.salons.targets.some(n=>n.visible && Math.hypot(n.position.x-x,n.position.z-z)<3);
-    const feet=D.pilot.player.root.position, start=dx=>D.pilot.navigate({position:{x:x+dx,y:0,z:z+3.4},yaw:0,pitch:.17,dist:3});
+    const feet=D.pilot.player.root.position, start=dx=>D.pilot.navigate({framed:true,position:{x:x+dx,y:0,z:z+3.4},yaw:0,pitch:.17,dist:3});
     const walk=(key,until)=>{
       const event={key,code:"Key"+key.toUpperCase()};
       window.dispatchEvent(new KeyboardEvent("keydown",event));
@@ -44766,7 +44847,7 @@ const pokerMarbleHallChecks = (BL) => {
         for (const section of g.bars) for (const f of section.faces) {
           const sv = vertsOf(section), v = f.i.map(i => [sv[3*i],sv[3*i+1],sv[3*i+2]]);
           if (!v.every(q => Math.abs(q[0]-bar.x)<bar.hx && Math.abs(q[2]-bar.z)<bar.hz && Math.abs(q[1]-v[0][1])<1e-6)) continue;
-          if (Math.max(...v.map(q=>q[0]))-Math.min(...v.map(q=>q[0]))>14 && Math.max(...v.map(q=>q[2]))-Math.min(...v.map(q=>q[2]))>.8) counter=Math.max(counter,v[0][1]);
+          if (Math.max(...v.map(q=>q[0]))-Math.min(...v.map(q=>q[0]))>2*bar.hx-1.5 && Math.max(...v.map(q=>q[2]))-Math.min(...v.map(q=>q[2]))>.8) counter=Math.max(counter,v[0][1]);
         }
         // Each chair's front edge's middle, from its spot toward the table by the chair's own depth, to the rail's outer
         // edge: where it stands with an Ooga seated (`gaps`) and pushed in, empty (`tucked`).
@@ -49436,7 +49517,8 @@ const pokerCarryChecks = (BL) => {
     // The arrival mirror and the bar's permanent stained glass stand in front of the breakable panes.
     for (const tier of [0, 1]) {
       const list = panes.filter(p => p.wall === wall && p.tier === tier && p.halfW > 2 &&
-        !(p.uz && Math.abs(p.cz)>29) && !(wall === "+z" && Math.abs(p.cx)<6) && !(wall === "-z" && p.cx-p.halfW<6.75));
+        (!p.uz || G.COLUMN_Z.every(z=>Math.abs(p.cz-z)>1.5 && Math.abs(spotOn(p,.5).z-z)>1.5)) &&
+        !(wall === "+z" && Math.abs(p.cx)<6) && !(wall === "-z" && p.cx-p.halfW<6.75));
       for (const p of [list[0], list.at(-1)]) {
         const q = spotOn(p, tier === 0 ? 0.55 : 0.2), o = intoHall(p, 5), from = { x: o.x, y: 1.7, z: o.z }, d = [q.x - from.x, q.y - from.y, q.z - from.z], L = Math.hypot(...d);
         const ok = C.aimAt(panes, from, { x: d[0] / L, y: d[1] / L, z: d[2] / L }, aim, blockers);
