@@ -81,7 +81,8 @@
     if(!cave||!cave.jetpackOwned)return false;
     if(cave.jet){crew.removeJetpack(cave);hud.toast("Jetpack off");}
     else if(!jetpackAllowed()){hud.toast("No jetpacks indoors");return false;}
-    else if(!crew.wearJetpack(cave,BL.hubModels.jetpack(),BL.hubModels.jetFlame()))return false;
+    else if(crew.wearJetpack(cave,BL.hubModels.jetpack(),BL.hubModels.jetFlame()))hud.toast("Jetpack!");
+    else return false;
     pilot.showAct();return true;
   };
   // DSB Land's outdoor scope (outdoor-scope.js): no room active, no entry or exit fading, the arrival done, an Ooga driven.
