@@ -2885,6 +2885,10 @@
     // it was. What it wore comes off first and goes back on at its next equipment pass (equipment.js `clear`).
     const renewBody = (cave) => {
       BL.equipment?.clear(cave);
+      // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
+      // swap, and the fresh build's go down there again after it.
+      const atBed = cave.parts.gun.parent === cave.sleepWeapons;
+      if (atBed) takeBedWeapons(cave);
       const fresh = !cave.npc && ctx.characterModel ? ctx.characterModel(cave.contributor.name) : models.caveman(contributors.traitsFor(cave.contributor.name));
       const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
       for (const node of cave.hitNodes) input.remove(node);
@@ -2912,6 +2916,7 @@
       breatheFor(cave);
       refreshBody(cave);
       registerHits(cave);
+      if (atBed && cave.bedroll) putBedWeapons(cave);
     };
     // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
     // the top of the next update: the roster's and any separate body of the same character.
