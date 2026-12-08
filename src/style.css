@@ -17471,6 +17471,8 @@ dialog.poker-chips > p:empty { display:none; }
    (carved lettering, nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row. */
 body[data-ui="next"] {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px;
+  /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
+  --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
   /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
      them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
   --ui-gap: 6px;
@@ -17614,10 +17616,10 @@ body[data-ui="next"] .sheet .sheet-corner-ne { right: -7px; top: -7px; }
 body[data-ui="next"] .sheet .sheet-corner-sw { left: -7px; bottom: -7px; }
 body[data-ui="next"] .sheet .sheet-corner-se { right: -7px; bottom: -7px; }
 body[data-ui="next"] .sheet .sheet-corner::after { inset: auto; width: 22px; height: 22px; border-color: var(--ui-on); opacity: 0; transition: opacity 0.12s; }
-body[data-ui="next"] .sheet .sheet-corner-nw::after { left: 6px; top: 6px; border-top-left-radius: calc(var(--ui-r) + 1px); }
-body[data-ui="next"] .sheet .sheet-corner-ne::after { right: 6px; top: 6px; border-top-right-radius: calc(var(--ui-r) + 1px); }
-body[data-ui="next"] .sheet .sheet-corner-sw::after { left: 6px; bottom: 6px; border-bottom-left-radius: calc(var(--ui-r) + 1px); }
-body[data-ui="next"] .sheet .sheet-corner-se::after { right: 6px; bottom: 6px; border-bottom-right-radius: calc(var(--ui-r) + 1px); }
+body[data-ui="next"] .sheet .sheet-corner-nw::after { left: 6px; top: 6px; border-top-left-radius: var(--ui-r-glow); }
+body[data-ui="next"] .sheet .sheet-corner-ne::after { right: 6px; top: 6px; border-top-right-radius: var(--ui-r-glow); }
+body[data-ui="next"] .sheet .sheet-corner-sw::after { left: 6px; bottom: 6px; border-bottom-left-radius: var(--ui-r-glow); }
+body[data-ui="next"] .sheet .sheet-corner-se::after { right: 6px; bottom: 6px; border-bottom-right-radius: var(--ui-r-glow); }
 @media (hover: hover) { body[data-ui="next"] .sheet .sheet-corner:not([data-let-go]):hover::after { opacity: 0.6; } }
 body[data-ui="next"] .sheet .sheet-corner:is(:active, :focus-visible)::after { opacity: 1; }
 body[data-ui="next"] .sheet :is(.sheet-edge-n, .sheet-edge-s) { left: 0; right: 0; height: 10px; }
@@ -17627,7 +17629,7 @@ body[data-ui="next"] .sheet :is(.sheet-edge-w, .sheet-edge-e) { top: 0; bottom: 
 body[data-ui="next"] .sheet .sheet-edge-w { left: -5px; }
 body[data-ui="next"] .sheet .sheet-edge-e { right: -5px; }
 body[data-ui="next"] .sheet .sheet-edge::after {
-  content: ""; position: absolute; border-radius: 2px; background: var(--ui-on); opacity: 0; transition: opacity 0.12s;
+  content: ""; position: absolute; border-radius: var(--ui-r-line); background: var(--ui-on); opacity: 0; transition: opacity 0.12s;
 }
 body[data-ui="next"] .sheet :is(.sheet-edge-n, .sheet-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
 body[data-ui="next"] .sheet :is(.sheet-edge-w, .sheet-edge-e)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
@@ -17669,16 +17671,16 @@ body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opa
   body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-sw { left: -7px; bottom: calc(-7px - var(--poker-under, 0px)); cursor: nesw-resize; }
   body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-se { right: -7px; bottom: calc(-7px - var(--poker-under, 0px)); cursor: nwse-resize; }
   body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip)::after {
-    content: ""; position: absolute; inset: auto; width: auto; height: auto; margin: 0; border: 0 solid var(--ui-on); border-radius: 2px;
+    content: ""; position: absolute; inset: auto; width: auto; height: auto; margin: 0; border: 0 solid var(--ui-on); border-radius: var(--ui-r-line);
     background: var(--ui-on); opacity: 0; transition: opacity 0.12s; pointer-events: none;
   }
   body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-grip, .poker-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
   body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-wgrip, .poker-edge-w)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
   body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se)::after { width: 22px; height: 22px; border-radius: 0; background: none; }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-nw::after { left: 6px; top: 6px; border-left-width: 2px; border-top-width: 2px; border-top-left-radius: calc(var(--ui-r) + 1px); }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-ne::after { right: 6px; top: 6px; border-right-width: 2px; border-top-width: 2px; border-top-right-radius: calc(var(--ui-r) + 1px); }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-sw::after { left: 6px; bottom: 6px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: calc(var(--ui-r) + 1px); }
-  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-se::after { right: 6px; bottom: 6px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: calc(var(--ui-r) + 1px); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-nw::after { left: 6px; top: 6px; border-left-width: 2px; border-top-width: 2px; border-top-left-radius: var(--ui-r-glow); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-ne::after { right: 6px; top: 6px; border-right-width: 2px; border-top-width: 2px; border-top-right-radius: var(--ui-r-glow); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-sw::after { left: 6px; bottom: 6px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: var(--ui-r-glow); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-se::after { right: 6px; bottom: 6px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: var(--ui-r-glow); }
   @media (hover: hover) { body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip):not([data-let-go]):hover::after { opacity: 0.6; } }
   body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip):is([data-drag], :focus-visible)::after { opacity: 1; }
   /* The list folded to its heading has no height to change: only the sides resize it then. */
