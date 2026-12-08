@@ -9,12 +9,18 @@
 // game sounds' level and is read out politely; the island's own notices already toast. Other tabs of this browser
 // follow the reviews over a BroadcastChannel. Nothing runs on a timer: reviews are read on sign-in, on each room welcome
 // (a page back from a dropped socket picks up what it missed) and when a tab shown again has not read them for a minute.
+// On a desktop in the new layout (`popsUp`) each new one also pops up as a card under the rail (`#notification-pops`), at
+// most POP_MAX, newest on top, each gone after POP_MS unless the pointer rests on them: a click opens it as its row in the
+// list would (a review is then seen), × puts the card away and leaves it unread under the bell, and opening the list puts
+// every card away. The join line the players' tab would toast at the top left (players.js) is left to its card there.
 // `create({ button })` wires the button and the `#notifications` markup once a page; `receive`, `open`, `close`,
 // `dispose`, `read`, `stats`. Under `debug=1&reviews=fixture` it shows sample reviews and reads none.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const KEEP = 30, ISLAND_KEEP = 12, STALE_MS = 60000, RING_MS = 1400;
+  const KEEP = 30, ISLAND_KEEP = 12, STALE_MS = 60000, RING_MS = 1400, POP_MAX = 3, POP_MS = 6000, POP_FADE_MS = 300;
+  let desktop = null;
+  const popsUp = () => document.body.dataset.ui === "next" && (desktop = desktop || window.matchMedia("(min-width: 721px) and (pointer: fine)")).matches;
   const STATES = new Set(["approved", "changes", "commented", "watchtower"]);
   const HEARD = { approved: "approved", changes: "asked for changes", commented: "commented" };
   const CHIP = { approved: "Approved", changes: "Changes requested", commented: "Commented" };
@@ -57,7 +63,7 @@
     const net = BL.net, sheet = BL.sheet, $ = (id) => document.getElementById(id);
     const panel = $("notifications"), islandHead = $("notifications-island-head"), islandList = $("notifications-island");
     const reviewHead = $("notifications-reviews-head"), reviewList = $("notifications-reviews"), empty = $("notifications-empty");
-    const clear = $("notifications-clear"), count = $("notification-bell-count"), live = $("notification-bell-live");
+    const clear = $("notifications-clear"), count = $("notification-bell-count"), live = $("notification-bell-live"), pops = $("notification-pops");
     const params = new URLSearchParams(location.search);
     const fixture = params.get("debug") === "1" && params.get("reviews") === "fixture";
     const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("ooga-reviews") : null;
@@ -65,6 +71,9 @@
     // `fresh`: the reviews that were unread as the list opened, or came while it was open, which keep their dot meanwhile.
     const fresh = new Set();
     let reviews = [], island = [], account = 0, readAt = 0, reading = null, ringTimer = 0, audio = null, disposed = false;
+    // The cards showing, newest first: { key, li, review, timer }.
+    const popped = [];
+    let hovering = false, popSeq = 0;
     const stats = { reads: 0, pushes: 0, chimes: 0 };
     const unseen = () => { let n = 0; for (const x of reviews) if (!x.seen) n++; return n; };
     const api = (path, init) => fetch(path, { credentials: "same-origin", headers: { accept: "application/json", ...(init && init.body ? { "content-type": "application/json" } : {}) }, ...init });
@@ -127,6 +136,31 @@
       islandHead.hidden = !shown.length; reviewHead.hidden = !reviews.length;
       empty.hidden = shown.length + reviews.length > 0;
       clear.disabled = !reviews.length;
+    };
+    const unpop = (card) => {
+      window.clearTimeout(card.timer);
+      popped.splice(popped.indexOf(card), 1);
+      card.li.remove();
+    };
+    const unpopAll = () => { while (popped.length) unpop(popped[0]); };
+    const fade = (card) => {
+      window.clearTimeout(card.timer);
+      if (hovering) return;
+      card.timer = window.setTimeout(() => { card.li.dataset.gone = "true"; card.timer = window.setTimeout(() => unpop(card), POP_FADE_MS); }, POP_MS);
+    };
+    // A row of the list as a card of its own; one with the same key (a run of messages growing) gives way to it.
+    const pop = (key, li, review = 0) => {
+      if (!popsUp() || !panel.hidden) return;
+      const was = popped.find((c) => c.key === key);
+      if (was) unpop(was);
+      li.querySelector(".notification-drop")?.remove();
+      const x = document.createElement("button");
+      x.type = "button"; x.className = "notification-pop-close"; x.textContent = "×"; x.setAttribute("aria-label", "Put this notification away");
+      li.classList.add("notification-pop"); li.append(x);
+      const card = { key, li, review, timer: 0 };
+      popped.unshift(card); pops.prepend(li);
+      while (popped.length > POP_MAX) unpop(popped[popped.length - 1]);
+      fade(card);
     };
     // The open list reads what it shows: the panels' notices move into `island`, and the reviews are marked seen.
     let acknowledging = false;
@@ -207,11 +241,14 @@
       else if (!quiet) {
         ring(); chime();
         live.textContent = `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
+        pop(`review${n.id}`, reviewRow(n, Math.floor(Date.now() / 1000)), n.id);
       }
       paintButton(); render();
       return true;
     };
     const remove = (id) => {
+      const card = popped.find((c) => c.review === id);
+      if (card) unpop(card);
       const before = reviews.length;
       reviews = reviews.filter((x) => x.id !== id);
       if (reviews.length !== before) { paintButton(); render(); }
@@ -228,7 +265,7 @@
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
     const open = () => {
       if (!panel.hidden || button.hidden) return;
-      place();
+      place(); unpopAll();
       panel.hidden = false;
       button.setAttribute("aria-expanded", "true");
       readAll(); paintButton(); render();
@@ -266,7 +303,7 @@
       if (e.target.closest("a.notification-link")) window.setTimeout(close, 0);
     };
     const onClear = () => {
-      reviews = []; island = [];
+      reviews = []; island = []; unpopAll();
       paintButton(); render();
       channel?.postMessage({ account, cleared: true });
       if (!fixture) api("/api/reviews", { method: "DELETE" }).catch(() => {});
@@ -285,7 +322,7 @@
     const onNet = () => {
       const me = net.state.me, id = me ? me.id : 0;
       if (id !== account && !fixture) {
-        account = id; reviews = []; island = [];
+        account = id; reviews = []; island = []; unpopAll();
         if (account) read();
       }
       paintButton();
@@ -295,11 +332,34 @@
       if (notice === null) read();
       else receive(notice);
     };
-    // A panel's notice while the list is open is read at once; otherwise it only counts.
-    const onNotices = () => {
+    // A panel's notice while the list is open is read at once; otherwise it counts, and a line it adds pops up.
+    const onNotices = (line) => {
       if (!panel.hidden) { readAll(); render(); }
+      else if (line && !acknowledging) {
+        pop(line.kind === "chat" ? "chat" : `island${++popSeq}`, islandRow(line));
+        if (popsUp() && line.kind !== "chat") live.textContent = line.text;
+      }
       paintButton();
     };
+    // A card's click does what its row in the list would; a review opened there is seen.
+    const onPops = (e) => {
+      const li = e.target.closest(".notification-pop"), card = li && popped.find((c) => c.li === li);
+      if (!card) return;
+      if (e.target.closest(".notification-pop-close")) { unpop(card); return; }
+      const tab = e.target.closest("[data-tab]");
+      if (tab) { unpop(card); sheet.selectTab(tab.dataset.tab); return; }
+      if (!e.target.closest("a.notification-link")) return;
+      unpop(card);
+      const n = reviews.find((x) => x.id === card.review);
+      if (!n || n.seen) return;
+      n.seen = true;
+      channel?.postMessage({ account, seen: [n.id] });
+      if (!fixture) api("/api/reviews/seen", { method: "POST", body: JSON.stringify({ ids: [n.id] }) }).catch(() => {});
+      paintButton(); render();
+    };
+    // While the pointer rests on the cards none of them goes.
+    const onEnter = () => { hovering = true; for (const c of popped) { window.clearTimeout(c.timer); delete c.li.dataset.gone; } };
+    const onLeave = () => { hovering = false; for (const c of popped) fade(c); };
     const onVisible = () => { if (document.visibilityState === "visible" && account && Date.now() - readAt > STALE_MS) read(); };
 
     button.addEventListener("click", onClick);
@@ -307,6 +367,9 @@
     panel.addEventListener("click", onList);
     $("notifications-close").addEventListener("click", close);
     clear.addEventListener("click", onClear);
+    pops.addEventListener("click", onPops);
+    pops.addEventListener("pointerenter", onEnter);
+    pops.addEventListener("pointerleave", onLeave);
     channel?.addEventListener("message", onChannel);
     document.addEventListener("visibilitychange", onVisible);
     const offNet = net.subscribe(onNet), offPush = net.subscribeReviews(onPush), offNotices = sheet.subscribeNotices(onNotices);
@@ -315,20 +378,23 @@
 
     const dispose = () => {
       disposed = true;
-      close(); offNet(); offPush(); offNotices();
+      close(); unpopAll(); offNet(); offPush(); offNotices();
       window.clearTimeout(ringTimer);
       button.removeEventListener("click", onClick);
       panel.removeEventListener("keydown", onKey);
       panel.removeEventListener("click", onList);
       $("notifications-close").removeEventListener("click", close);
       clear.removeEventListener("click", onClear);
+      pops.removeEventListener("click", onPops);
+      pops.removeEventListener("pointerenter", onEnter);
+      pops.removeEventListener("pointerleave", onLeave);
       channel?.close();
       document.removeEventListener("visibilitychange", onVisible);
       if (audio) audio.close().catch(() => {});
       audio = null;
     };
-    return { receive, open, close, dispose, read, stats, get shown() { return !panel.hidden; },
+    return { receive, open, close, dispose, read, stats, get shown() { return !panel.hidden; }, get popped() { return popped.map((c) => c.key); },
       get reviews() { return reviews.map((n) => ({ ...n })); }, get island() { return island.map((l) => ({ ...l })); } };
   };
-  BL.notificationBell = { create, accept, chipOf };
+  BL.notificationBell = { create, accept, chipOf, popsUp };
 })();

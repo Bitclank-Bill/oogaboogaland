@@ -42,6 +42,13 @@ The panels' own bells are gone. A closed tab still shows its own count.
 - **A new review** rings the bell (no animation under reduced motion) and plays a soft two-note chime. The chime plays only
   after the page has had a gesture, at the game sounds' level, and never while muted. An `aria-live` line says it
   politely, for example "New review on #1125: 10 required fixes". Island notices do not ring, because they already toast.
+- **Pop-ups.** On a desktop in the new layout (`popsUp`: `ui=next`, wider than 720px, a fine pointer) each new review
+  and each island line the panels add (`sheet.subscribeNotices` hands the bell the line it added or grew) also pops up
+  under the rail as a card made from its list row (`#notification-pops`): at most three, newest on top, each gone after
+  six seconds unless the pointer rests on them, a run of messages in The Commons growing in its one card. A click does
+  what the row would (a review opened there is marked seen), × puts the card away and leaves it unread, and opening the
+  list puts every card away. An island line is said on the `aria-live` line too, and `players.js` leaves its "… is
+  online" toast to the card there.
 - **Other tabs** of the same browser follow reviews arriving, being seen, removed and cleared over the `ooga-reviews`
   BroadcastChannel.
 - **When reviews are read.** There is no timer. The page reads them on sign-in, on each room welcome (a page back from a

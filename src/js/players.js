@@ -620,7 +620,8 @@
     if (now - shownAt > TOAST_MS || !BL.hud.toastShown("joins", shownText)) { shown.names.length = 0; shown.extra = 0; }
     add(shown, rec.display);
     shownAt = now; shownText = words(shown);
-    BL.hud.toast(shownText, "joins");
+    // On a desktop in the new layout the bell's card says it at the top right instead (notification-bell.js `popsUp`).
+    if (!BL.notificationBell.popsUp()) BL.hud.toast(shownText, "joins");
     say(rec.display);
   });
   BL.sheet.watchViews(panel, () => { if (unread) setUnread(0); });

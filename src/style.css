@@ -17575,6 +17575,34 @@ body[data-ui="next"].dsb-entry #dsb-start-audio { margin: -4px 0; vertical-align
    lines (four on a phone), the oldest leaving first. A phone's hint or notice there stands above them. */
 body[data-ui="next"] .message-log { top: var(--banner-controls-bottom, calc(64px + var(--safe-top))); bottom: auto; justify-content: flex-start; left: calc(var(--ui-gap) + var(--safe-left)); }
 body[data-ui="next"] .message-log > :nth-last-child(n+7) { display: none; }
+
+/* New notifications pop up under the rail on a desktop (notification-bell.js `pop`): the bell list's rows as cards of
+   their own in the rail's glass, newest on top, over the panels and under the bell's list and the menu. */
+.notification-pops { display: none; }
+@media (min-width: 721px) and (pointer: fine) {
+  body[data-ui="next"] .notification-pops {
+    position: fixed; top: calc(var(--ui-gap) + var(--safe-top) + 52px); right: calc(var(--ui-gap) + var(--safe-right)); z-index: 94;
+    display: flex; flex-direction: column; gap: 6px; width: min(340px, calc(100vw - 24px)); margin: 0; padding: 0; list-style: none;
+    pointer-events: none;
+  }
+  body[data-ui="next"] .notification-pop {
+    padding: 2px 6px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--ui-text);
+    box-shadow: 0 10px 28px #0008; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); pointer-events: auto;
+    animation: notification-pop-in 0.22s ease; transition: opacity 0.3s ease;
+  }
+  body[data-ui="next"] .notification-pop + .notification-pop { border-top: 1px solid var(--ui-edge); }
+  body[data-ui="next"] .notification-pop[data-gone] { opacity: 0; }
+  body[data-ui="next"] .notification-pop .notification-link { padding-right: 30px; }
+  body[data-ui="next"] .notification-pop-close {
+    position: absolute; top: 8px; right: 6px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--ui-r-in);
+    background: none; color: var(--ui-muted); font-size: 16px; line-height: 1; cursor: pointer;
+  }
+  body[data-ui="next"] .notification-pop-close:hover { background: var(--ui-face-hover); color: var(--ui-text); }
+  body[data-ui="next"] .notification-pop :is(button, a):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+}
+@keyframes notification-pop-in { from { opacity: 0; transform: translateX(12px); } }
+@media (prefers-reduced-motion: reduce) { .notification-pop { animation: none; transition: none; } }
+body.game-mode .notification-pops { display: none; }
 @media (max-width: 720px) {
   body[data-ui="next"] .message-log { width: min(300px, calc(100vw - 2 * var(--ui-gap) - var(--safe-left) - var(--safe-right))); }
   body[data-ui="next"] .message-log > :nth-last-child(n+5) { display: none; }

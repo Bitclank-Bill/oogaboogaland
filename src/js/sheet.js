@@ -27,9 +27,13 @@
   const notices = [], earlier = { players: 0, chat: 0, cloud: 0 };
   let paintBadges = null;
   const noticeSubscribers = new Set();
-  const changed = () => {
+  // A line as the bell words it: a run of messages counted, any other line its own text.
+  const worded = (n) => ({ name: n.name, kind: n.kind, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
+  // Subscribers hear the line a change added or grew (the bell's pop-ups), or null for any other change.
+  const changed = (added = null) => {
     if (paintBadges) paintBadges();
-    for (const fn of noticeSubscribers) fn();
+    const line = added && worded(added);
+    for (const fn of noticeSubscribers) fn(line);
   };
   // Runs of messages left side by side, once the line between them has gone, are one run.
   const mend = () => {
@@ -48,20 +52,22 @@
     const more = count - badges[name];
     if (!more) return;
     badges[name] = count;
+    let added = null;
     if (!count) forget(name);
     else if (name === "chat" && more > 0) {
-      const last = notices[notices.length - 1];
-      if (last && last.name === "chat") last.count += more;
-      else { notices.push({ name, key: null, kind: "chat", text: "", count: more }); trim(); }
+      added = notices[notices.length - 1];
+      if (added && added.name === "chat") added.count += more;
+      else { added = { name, key: null, kind: "chat", text: "", count: more }; notices.push(added); trim(); }
     }
-    changed();
+    changed(added);
   };
   // One event on a tab, counted and listed. `key` names a line that `unnote` may take back, count and all.
   const note = (name, text, key = null, kind = "") => {
-    notices.push({ name, key, kind, text, count: 1 });
+    const n = { name, key, kind, text, count: 1 };
+    notices.push(n);
     badges[name]++;
     trim();
-    changed();
+    changed(n);
   };
   const unnote = (name, key) => {
     let i = notices.length - 1;
@@ -78,13 +84,10 @@
   const attending = (panel) => visible(panel) && document.hasFocus() && panel.contains(document.activeElement);
   const COUNTED = ["players", "chat", "cloud"];
   // The bell's view of them: the lines newest first (a run of messages worded), how many earlier ones there were and the
-  // three counts' sum. `subscribeNotices` hears every change.
+  // three counts' sum. `subscribeNotices` hears every change, with the line it added or grew (`changed`).
   const noticeList = () => {
     const lines = [];
-    for (let i = notices.length - 1; i >= 0; i--) {
-      const n = notices[i];
-      lines.push({ name: n.name, kind: n.kind, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
-    }
+    for (let i = notices.length - 1; i >= 0; i--) lines.push(worded(notices[i]));
     return { lines, earlier: earlier.players + earlier.chat + earlier.cloud, unread: badges.players + badges.chat + badges.cloud };
   };
   const subscribeNotices = (fn) => { noticeSubscribers.add(fn); return () => noticeSubscribers.delete(fn); };

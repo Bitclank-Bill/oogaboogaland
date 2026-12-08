@@ -25,6 +25,12 @@ the choice. Without either, a page runs the classic banner, as the suite does.
   - the panels' button, a people icon with no name (its hidden label, for screen readers, is Panels), which opens the
     list of the panels, or puts the list away; the panels that are up stay up
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile
+- **New notifications**, on a desktop (wider than 720px, with a mouse), pop up under the rail as cards in its glass,
+  newest on top, at most three: whatever the bell would list (someone signing in or out, a run of new lines in The
+  Commons, a review of the visitor's pull request). Each goes after six seconds, or stays while the pointer rests on
+  the cards; a click opens it as its row under the bell would, × puts the card away and leaves it unread there, and
+  opening the bell puts every card away. The bell stays the place for what was missed. The "… is online" line that
+  would also come down at the top left does not there. A phone, a tablet and the classic layout have no cards.
 - **The menu**, under its button. Its header names the place, carved in the island's letters as the panels' titles
   are, and gives the time and block height. Below that it lists:
   - Map, which in ₿IFRÖST also lists the other lands and the independent sites
