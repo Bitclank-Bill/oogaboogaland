@@ -41379,6 +41379,32 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   const walking=await b.evaluate(`document.querySelector('[data-poker="focus"]').hidden`);
   record("poker floor: Action jumps past tables, and an empty chair faced offers its seat until the visitor walks on",floor.aisle && floor.offered && floor.jumped && floor.passed && walking,JSON.stringify({floor,walking}));
 } }, coldStorageExit] });
+scene("poker", { label: "terrace frame pacing", query: "fps=60&character=portlandhodl", steps: [{
+  name: "terrace frame pacing", why: "regression: idle practice hands on the floor must let the quiet terrace use the unfocused frame cap", run: async b => {
+    const result = await b.evaluate(`(() => {
+      const B = __ooga, D = BL.scenes.poker.debug, P = D.poker;
+      const move = (x, z) => D.pilot.navigate({position:{x, y:0, z}, yaw:0, pitch:.2, dist:4});
+      move(BL.pokerTerrace.inner + 2, 0);
+      B.advance(15, .1);
+      document.hasFocus = () => false;
+      try {
+        const terrace = { interval: B.frameInterval, played: P.played, warm: P.session.tables.filter(t => t.playing).length };
+        const table = BL.pokerModels.TABLES[0];
+        P.room.tables[0].deal.chipGesture("push", 0, table.x, table.z, .3);
+        const dealing = B.frameInterval;
+        B.advance(1, .05);
+        const settled = B.frameInterval;
+        move(table.x, table.z + 2);
+        B.advance(.2, .04);
+        return { terrace, dealing, settled, floor: B.frameInterval, played: P.played };
+      } finally { delete document.hasFocus; }
+    })()`);
+    record("poker: frozen practice hands allow 30 fps on the unfocused terrace and the played table gets 60 fps",
+      result.terrace.played === -1 && result.terrace.warm > 0 && Math.abs(result.terrace.interval - 1000/30) < .01 &&
+      Math.abs(result.dealing - 1000/60) < .01 && Math.abs(result.settled - 1000/30) < .01 &&
+      result.played >= 0 && Math.abs(result.floor - 1000/60) < .01, JSON.stringify(result));
+  }
+}] });
 scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace firepit", why: "playthrough: the terrace seats face circular firepits and return their visitor to clear floor", run: async b => {
   const booths=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,T=BL.pokerTerrace,terrace=D.poker.terrace,player=D.pilot.player,p=player.root.position;

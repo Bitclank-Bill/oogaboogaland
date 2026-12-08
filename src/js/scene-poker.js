@@ -4351,7 +4351,8 @@
           pilot?.controls.axes.x || pilot?.controls.axes.y || avatar?.hop) return true;
       for (let i = 0; i < TABLE_N; i++) {
         const hand = snapshots[i];
-        if (hand && (hand.result ? stageOf(i) > 0 : hand.phase !== "waiting")) return true;
+        if (hand && !hand.result && hand.phase !== "waiting" && ((i === played && !session.paused) || !localTable(i))) return true;
+        if (room.tables[i].deal.animating) return true;
       }
       return false;
     },
