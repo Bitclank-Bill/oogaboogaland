@@ -40,6 +40,16 @@
     }
     return best;
   };
+  const galleryRoof=gallery.y+2.7;
+  const ceilingAt=(x,z,feet)=>{
+    if(feet>=galleryRoof || z<gallery.z0 || z>shells[0].z0)return Infinity;
+    if(z<=gallery.z1 && x>=gallery.x0 && x<=gallery.x1)return galleryRoof;
+    for(const core of cores){
+      const link=core.connector;
+      if(z>=link.z0 && x>=link.x0 && x<=link.x1)return galleryRoof;
+    }
+    return Infinity;
+  };
   const inMouth=(x,z,r)=>z>=-27.5-r && z<=-24.9+r &&
     (Math.abs(x-cores[0].x)<=half+r || Math.abs(x-cores[1].x)<=half+r);
   const cutout=(x,z,r)=>z> -35.9-r && z< -27.5+r &&
@@ -106,9 +116,9 @@
       pane(shell.x0,link.x0,shell.z0-.025,shell.z0+.025,bottom,top);
       pane(link.x1,shell.x1,shell.z0-.025,shell.z0+.025,bottom,top);
       pane(link.x0,link.x1,shell.z0-.025,shell.z0+.025,bottom,link.y);
-      pane(link.x0,link.x1,shell.z0-.025,shell.z0+.025,link.y+2.7,top);
-      for(const x of [link.x0,link.x1])pane(x-.025,x+.025,link.z0,shell.z0,link.y,link.y+2.7);
-      box(parts,link.x0,link.x1,link.z0,shell.z0,link.y+2.7,link.y+2.8,stone);
+      pane(link.x0,link.x1,shell.z0-.025,shell.z0+.025,galleryRoof,top);
+      for(const x of [link.x0,link.x1])pane(x-.025,x+.025,link.z0,shell.z0,link.y,galleryRoof);
+      box(parts,link.x0,link.x1,link.z0,shell.z0,galleryRoof,galleryRoof+.10,stone);
       for(const x of [shell.x0,shell.x1])for(let z=shell.z0;z<=shell.z1;z+=2.68){
         if(x===inner && z<=core.landings[0].z1)continue;
         box(parts,x-.045,x+.045,z-.045,z+.045,bottom,top,bronze);
@@ -118,7 +128,7 @@
     }
     const p=gallery, frame=[];
     box(frame,p.x0,p.x1,p.z0,p.z1,p.y-.18,p.y,stone);
-    box(frame,p.x0,p.x1,p.z0,p.z1,-.5,-.36,stone);
+    box(frame,p.x0,p.x1,p.z0,p.z1,galleryRoof,galleryRoof+.14,stone);
     const wall=(x0,x1,z)=>{
       box(glass,x0,x1,z-.025,z+.025,p.y,-.5,"#7bada6");
       for(let x=x0;x<x1;x+=3.8)box(frame,x,x+.065,z-.05,z+.05,p.y,-.5,bronze);
@@ -128,5 +138,5 @@
     for(const x of [p.x0,p.x1])box(glass,x-.025,x+.025,p.z0,p.z1,p.y,-.5,"#7bada6");
     install(frame);install(glass,true);return root;
   };
-  BL.pokerVaultStairs=Object.freeze({heightAt,clear,inMouth,cutout,shells,build});
+  BL.pokerVaultStairs=Object.freeze({heightAt,ceilingAt,clear,inMouth,cutout,shells,build});
 })();
