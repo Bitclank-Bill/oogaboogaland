@@ -22265,13 +22265,10 @@ const BANANA_LISTS = `(() => {
 // under it. However few entries either list holds, even none, the donors keep the window five donor rows fill and the
 // latest tips one at least as tall.
 const bananaWindowsMatch = (short, full) => short.visible && short.window > 0 && Math.abs(short.window - full.window) <= 0.5 && short.recentWindow >= full.window - 0.5;
-// A signed-in contributor's sheet, whose notification bell (40px on a touch screen) makes every panel's title as tall:
-// the account the sheet reads its bell and tabs from, laid out again through its own resize path, and put back after.
+// A signed-in contributor's sheet: the account the sheet reads its tabs from, laid out again through its own resize
+// path, and put back after.
 const BANANA_SIGN_IN = `window.__bananaAccount = BL.net.state.me; BL.net.state.me = { id: 5, login: "footer", display: "Footer" }; window.dispatchEvent(new Event("resize"))`;
 const BANANA_SIGN_OUT = `BL.net.state.me = window.__bananaAccount; delete window.__bananaAccount; window.dispatchEvent(new Event("resize"))`;
-const BANANA_BELL = `(() => { const bell = document.querySelector("#bananas-panel .sheet-bell"), r = bell.getBoundingClientRect(), t = document.querySelector("#bananas-panel > .panel-title").getBoundingClientRect();
-  return { bell: !bell.closest("[hidden]") && bell.checkVisibility({ visibilityProperty: true, opacityProperty: true }), bellSize: Math.round(r.width) + "x" + Math.round(r.height), title: Math.round(t.height) }; })()`;
-const bananaBelled = (s) => s.bell && s.bellSize === "40x40" && s.title >= 40;
 const bananaFeedFooted = (s) => s.visible && s.feedFirst && s.feedScrolled && s.noteReached && !s.panelScrolls && s.slabRoom > 0;
 const bananaListsHold = (s) => s.visible && s.rows === s.donors && s.rows > 5 && s.names && s.ordered && s.latest === s.retained && s.latest > 5
   && Math.abs(s.fifth - s.window) <= 1 && s.sixth >= s.window - 1 && s.recentWindow >= s.window - 0.5 && s.fills && s.scrolls && s.lastDonor && s.lastTip && bananaFeedFooted(s);
@@ -29105,8 +29102,8 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     seen.empty = await b.evaluate(BANANA_LISTS);
     await b.evaluate(SEED_DONORS(12, "phone"));
     seen.lists = await b.evaluate(BANANA_LISTS);
-    // Signed in, the title carries the 40px bell, and Feed the Oogas still stands whole under the slab.
-    const signedIn = `(() => { ${BANANA_SIGN_IN}; try { __ooga.hud.selectTab("bananas"); return { ...${BANANA_BELL}, lists: ${BANANA_LISTS} }; } finally { ${BANANA_SIGN_OUT}; } })()`;
+    // Signed in, with the players' and The Commons' tabs beside it, Feed the Oogas still stands whole under the slab.
+    const signedIn = `(() => { ${BANANA_SIGN_IN}; try { __ooga.hud.selectTab("bananas"); return { lists: ${BANANA_LISTS} }; } finally { ${BANANA_SIGN_OUT}; } })()`;
     seen.signedIn = await b.evaluate(signedIn);
     // The same phone on its side, 844x390, where the default drawer is 94px: the Bananas panel's drawer stands 200px
     // tall, Feed the Oogas whole under the slab, the sticks and act button put away rather than over the topbar;
@@ -29120,7 +29117,7 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
           return { coarse: matchMedia("(pointer: coarse)").matches, open: s.dataset.open === "true", sized: s.dataset.sized, drawer: Math.round(r.height), top: Math.round(r.top), width: innerWidth, height: innerHeight,
             stick: stick.getClientRects().length > 0, act: !!act && act.getClientRects().length > 0, stickClear: sr.bottom <= r.top - 39 + 0.5 && sr.top >= 0 }; })()`;
         seen.landscape = await b.evaluate(`(() => { __ooga.hud.selectTab("bananas"); return { ...${read}, lists: ${BANANA_LISTS} }; })()`);
-        seen.landscapeIn = await b.evaluate(`(() => { ${BANANA_SIGN_IN}; try { __ooga.hud.selectTab("bananas"); return { ...${read}, ...${BANANA_BELL}, lists: ${BANANA_LISTS} }; } finally { ${BANANA_SIGN_OUT}; } })()`);
+        seen.landscapeIn = await b.evaluate(`(() => { ${BANANA_SIGN_IN}; try { __ooga.hud.selectTab("bananas"); return { ...${read}, lists: ${BANANA_LISTS} }; } finally { ${BANANA_SIGN_OUT}; } })()`);
         seen.landscapeOther = await b.evaluate(`(() => { __ooga.hud.selectTab("roster"); return ${read}; })()`);
         // A drawer resized to its shortest (the top edge's arrow key, as a resize writes and a reload restores the
         // saved rectangle): the Bananas panel still stands 200px tall from the screen's foot over the saved size,
@@ -29134,7 +29131,7 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
           const bananas = { ...${read}, sticks: s.dataset.sticks, bottom: Math.round(s.getBoundingClientRect().bottom), saved: savedHeight(), lists: ${BANANA_LISTS} };
           let bananasIn;
           ${BANANA_SIGN_IN};
-          try { H.selectTab("bananas"); bananasIn = { ...${read}, ...${BANANA_BELL}, sticks: s.dataset.sticks, bottom: Math.round(s.getBoundingClientRect().bottom), saved: savedHeight(), lists: ${BANANA_LISTS} }; }
+          try { H.selectTab("bananas"); bananasIn = { ...${read}, sticks: s.dataset.sticks, bottom: Math.round(s.getBoundingClientRect().bottom), saved: savedHeight(), lists: ${BANANA_LISTS} }; }
           finally { ${BANANA_SIGN_OUT}; }
           H.selectTab("roster");
           const after = { ...${read}, saved: savedHeight() };
@@ -29150,9 +29147,9 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
   }
   const ok = (!card || seen.card.touch.coarse && seen.card.touch.touchWording && seen.card.bad.length === 0 && seen.card.closed) && seen.play.length === 0 && (!sheet || seen.sheet.length === 0 && seen.planted.some(line => line.startsWith("ellipsis ")) && seen.actions
     && footMatches(seen.feet.login) && footMatches(seen.feet.signedIn) && footMatches(seen.feet.feed) && bananaListsHold(seen.lists) && seen.lists.slabScrolls && bananaFeedFooted(seen.empty)
-    && bananaBelled(seen.signedIn) && bananaListsHold(seen.signedIn.lists) && bananaWindowsMatch(seen.signedIn.lists, seen.lists)
-    && (id !== "hub" || bananaBelled(seen.landscapeIn) && seen.landscapeIn.drawer >= 200 && seen.landscapeIn.top >= 39 && !seen.landscapeIn.stick && !seen.landscapeIn.act && bananaListsHold(seen.landscapeIn.lists)
-      && bananaBelled(seen.resized.bananasIn) && seen.resized.bananasIn.sized === "true" && seen.resized.bananasIn.drawer >= 200 && seen.resized.bananasIn.bottom === 390
+    && bananaListsHold(seen.signedIn.lists) && bananaWindowsMatch(seen.signedIn.lists, seen.lists)
+    && (id !== "hub" || seen.landscapeIn.drawer >= 200 && seen.landscapeIn.top >= 39 && !seen.landscapeIn.stick && !seen.landscapeIn.act && bananaListsHold(seen.landscapeIn.lists)
+      && seen.resized.bananasIn.sized === "true" && seen.resized.bananasIn.drawer >= 200 && seen.resized.bananasIn.bottom === 390
       && seen.resized.bananasIn.sticks === "false" && !seen.resized.bananasIn.stick && seen.resized.bananasIn.saved === seen.resized.before.saved && bananaListsHold(seen.resized.bananasIn.lists))
     && (id !== "hub" || seen.landscape.coarse && seen.landscape.open && seen.landscape.sized === "false" && seen.landscape.width === 844
       && seen.landscape.drawer >= 200 && seen.landscape.top >= 39 && !seen.landscape.stick && !seen.landscape.act && bananaListsHold(seen.landscape.lists)
@@ -42470,22 +42467,18 @@ scene("hub", { label: "reset storage race", steps: [{ name: "reset storage race"
     record("browser reset: the same pooled browser clears final timer and pagehide writes before the next task", reused && kept.marker === null && kept.timer === null && kept.pagehide === null, JSON.stringify({ reused, ...kept }));
   } finally { next?.close(true); first?.close(true); rmSync(dir, { recursive: true, force: true }); }
 } }] });
-// The notification bells as rendered: which panels carry one, how many show, how many are expanded, and, while the
-// Players panel's shows, its button's size and how far its drawn bell sits from the middle of the circle's inside.
+// The banner's bell as rendered: whether it shows, its count, whether its list is open, and that no panel carries a bell
+// of its own any more.
 const bellState = `(() => {
-  const views = [...document.querySelectorAll(".panel .sheet-notifications")], bell = document.querySelector("#players-panel .sheet-bell");
-  const r = bell.getBoundingClientRect(), icon = bell.querySelector("svg path").getBoundingClientRect(), drawn = r.width > 0 && icon.width > 0;
-  return { panels: views.map(v => v.closest(".panel").dataset.panel).sort().join(), shown: views.filter(v => !v.hidden).length,
-    expanded: views.filter(v => !v.querySelector(".sheet-unread").hidden || v.querySelector("button").getAttribute("aria-expanded") !== "false").length,
-    coarse: matchMedia("(pointer: coarse)").matches, size: drawn ? Math.round(r.width) + "x" + Math.round(r.height) : "",
-    dx: drawn ? Math.abs(icon.left + icon.width / 2 - (r.left + bell.clientLeft + bell.clientWidth / 2)) : null,
-    dy: drawn ? Math.abs(icon.top + icon.height / 2 - (r.top + bell.clientTop + bell.clientHeight / 2)) : null };
+  const bell = document.getElementById("notification-bell"), count = document.getElementById("notification-bell-count"), r = bell.getBoundingClientRect();
+  return { shown: r.width > 0 && bell.checkVisibility({ visibilityProperty: true, opacityProperty: true }), count: count.hidden ? "" : count.textContent,
+    expanded: !document.getElementById("notifications").hidden || bell.getAttribute("aria-expanded") !== "false",
+    panelBells: document.querySelectorAll(".panel .sheet-bell, .sheet-notifications").length };
 })()`;
-const BELL_PANELS = "bananas,chat,cloud,players,poker,roster";
-// Every panel's bell shows, closed, with the drawn bell within half a pixel of its circle's middle at the pointer's size.
-const bellsCentred = (s) => s.panels === BELL_PANELS && s.shown === 6 && s.expanded === 0 && s.size === (s.coarse ? "40x40" : "26x26") && s.dx <= 0.5 && s.dy <= 0.5;
+// Shown in the banner, closed, with no bell left on any panel.
+const bellReady = (s) => s.shown && !s.expanded && s.panelBells === 0;
 // #430: joins named and counted, chat lines counted, each count cleared only by looking at its tab, joins read aloud on request.
-const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes online is named on screen and counted on the Players tab, new chat lines are counted on the Ooga Chat tab, each count clears only when its tab is looked at, and joins are read aloud only when asked", run: async (b) => {
+const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes online is named on screen and counted on the Players tab, new chat lines are counted on the Ooga Chat tab, both in the banner's bell, each count clears when its tab is looked at or the bell is opened, and joins are read aloud only when asked", run: async (b) => {
   // The Players panel is the saved selection, so it shows as soon as the visitor is signed in, without being looked at.
   await openWithSheetState(b, hubPage(src, "pos=0"), { open: true, tab: "players" });
   const signedOutBells = await b.evaluate(bellState);
@@ -42504,18 +42497,18 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     W.line = (id, login) => W.room({ t: "chat", id, at: 0, login, name: login, text: "hi" });
     W.welcome = () => W.room({ t: "welcome", you: { id: 71 }, now: Date.now(), features: ["chat-unicode-v1"], players: [{ id: 2, login: "anna", display: "Anna", zone: "outside" }] });
     W.read = () => {
-      const bell = document.querySelector(".panel:not([hidden]) .sheet-bell"), detail = bell?.nextElementSibling;
-      // The bell lists the events, newest first: a line a sign-in or sign-out and one a run of chat lines, each with
-      // its kind's mark. The counts are the tabs' own.
-      const rows = detail ? [...detail.children].filter((row) => !row.hidden) : [];
-      const list = rows.map((row) => row.textContent), kinds = rows.map((row) => row.dataset.kind).join("|");
+      // What the banner's bell has unread, newest first: a line a sign-in or sign-out and one a run of chat lines, each
+      // with its kind; and, while its list is open, the island's rows it shows. The counts are the tabs' own.
+      const unread = BL.sheet.notices(), list = unread.lines.map((l) => l.text), kinds = unread.lines.map((l) => l.kind).join("|");
+      const bell = document.getElementById("notification-bell"), panel = document.getElementById("notifications");
       const players = String(BL.players.stats.unread), chat = String(BL.chat.stats.unread);
       // The joins' own line in the message list, by its key (it is written over in place, so not always the last).
       const joins = () => [...document.querySelectorAll("#message-log li")].find((l) => l.key === "joins" && !l.dataset.gone) || null;
-      const total = bell?.querySelector(".tab-count"), line = joins(), toast = { hidden: !line, textContent: line ? line.children[1].textContent : "", children: line ? line.children[1].children : [] };
+      const total = document.getElementById("notification-bell-count"), line = joins(), toast = { hidden: !line, textContent: line ? line.children[1].textContent : "", children: line ? line.children[1].children : [] };
       const tab = document.querySelector("#players-tab .tab-count");
       return { list, kinds, players: players === "0" ? "" : players, chat: chat === "0" ? "" : chat, tabBadge: tab.hidden ? "" : tab.textContent,
-        total: !total || total.hidden ? "" : total.textContent, breakdown: !!detail && !detail.hidden, bell: bell?.getAttribute("aria-label"),
+        total: total.hidden ? "" : total.textContent, breakdown: !panel.hidden, bell: bell.getAttribute("aria-label"),
+        rows: panel.hidden ? [] : [...document.querySelectorAll("#notifications-island li")].map((li) => li.textContent),
         toast: toast.hidden ? "" : toast.textContent, toastTags: toast.children.length,
         shown: BL.sheet.visible(document.getElementById("players-panel")), said: W.said.slice() };
     };
@@ -42524,15 +42517,15 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   })()`);
   const arrived = await b.evaluate(`__joins.read()`);
   const signedInBells = await b.evaluate(bellState);
-  record("join alerts: a signed-out arrival shows no notification bell on any panel, and signing in puts one on all five panels, centred in its circle",
-    signedOutBells.panels === BELL_PANELS && signedOutBells.shown === 0 && bellsCentred(signedInBells), JSON.stringify({ signedOutBells, signedInBells }));
+  record("join alerts: a signed-out arrival shows no notification bell, and signing in puts one in the banner, closed, with none on any panel",
+    !signedOutBells.shown && signedOutBells.panelBells === 0 && bellReady(signedInBells), JSON.stringify({ signedOutBells, signedInBells }));
   const joins = await b.evaluate(`(() => { const W = __joins, out = {};
     W.join(3, "<b>Bea</b>"); out.one = W.read();
     W.join(3, "<b>Bea</b>"); W.room({ t: "leave", id: 3 }); out.left = W.read(); W.join(3, "<b>Bea</b>"); out.again = W.read();
     W.join(4, "Cy"); out.two = W.read();
     return out; })()`);
   record("join alerts: a join after arrival is named on screen as plain text and counted and listed on the bell while the panel shows, as a leave is until a quick rejoin takes it back; those already there and a repeat are not, and close joins share one message",
-    arrived.players === "" && arrived.chat === "" && arrived.list.join("|") === "No new notifications" && arrived.shown && arrived.bell === "Notifications" && arrived.total === "" && !arrived.toast.includes("online") && joins.one.toast === "<b>Bea</b> is online" && joins.one.toastTags === 0
+    arrived.players === "" && arrived.chat === "" && arrived.list.join("|") === "" && arrived.shown && arrived.bell === "Notifications" && arrived.total === "" && !arrived.toast.includes("online") && joins.one.toast === "<b>Bea</b> is online" && joins.one.toastTags === 0
       && joins.one.players === "1" && joins.one.total === "1" && joins.one.tabBadge === "" && joins.left.list.join("|") === "<b>Bea</b> signed out|<b>Bea</b> signed in" && joins.left.kinds === "out|in" && joins.left.total === "2"
       && joins.again.list.join("|") === "<b>Bea</b> signed in" && joins.again.total === "1" && joins.two.players === "2" && joins.two.toast === "<b>Bea</b> and Cy are online",
     JSON.stringify({ arrived, joins }));
@@ -42545,26 +42538,23 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   const back = await b.evaluate(`__joins.read()`);
   record("join alerts: chat lines from others count on the Ooga Chat tab, the visitor's own and a rejoin's lines already had do not, and both counts survive a rejoin and a trip to another scene",
     lines.live.chat === "1" && lines.rejoin.chat === "2" && lines.rejoin.players === "2" && back.players === "2" && back.chat === "2" && back.shown && back.total === "4" && back.tabBadge === "", JSON.stringify({ lines, back }));
+  // The bell is where they are read: opening it lists them, newest first, and reads them all, as opening each tab would.
   const notifications = await b.evaluate(`(() => {
-    const W = __joins, bell = document.querySelector("#players-panel .sheet-bell");
-    bell.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
-    const hovered = W.read();
-    bell.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
-    const restored = W.read();
-    bell.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "touch" }));
-    bell.click(); const tapped = W.read();
-    bell.click();
+    const W = __joins, bell = document.getElementById("notification-bell");
     document.getElementById("players-tab").click();
     const closed = W.read();
+    bell.click(); const opened = W.read();
+    bell.click(); const read = W.read();
     document.getElementById("players-tab").click();
     const reopened = W.read();
-    return { hovered, restored, tapped, closed, reopened };
+    return { closed, opened, read, reopened };
   })()`);
-  const { hovered, restored, tapped, closed, reopened } = notifications;
-  record("join alerts: hover and tap list the unread events, newest first, without acknowledgement, and closing restores the tab badge",
-    hovered.breakdown && hovered.list.join("|") === "2 new messages|Cy signed in|<b>Bea</b> signed in" && hovered.total === ""
-      && !restored.breakdown && restored.total === "4" && tapped.breakdown && tapped.total === ""
-      && closed.tabBadge === "2" && reopened.players === "" && reopened.chat === "2" && reopened.total === "2",
+  const { closed, opened, read, reopened } = notifications;
+  record("join alerts: a closed tab shows its own count, and opening the bell lists every unread event, newest first, and reads them all: the counts and badges clear and nothing is left unread",
+    closed.tabBadge === "2" && closed.total === "4" && !closed.breakdown
+      && opened.breakdown && opened.rows.join("|") === "2 new messages in The Commons|Cy signed in|<b>Bea</b> signed in" && opened.total === ""
+      && opened.players === "" && opened.chat === "" && opened.tabBadge === "" && opened.bell === "Notifications"
+      && !read.breakdown && read.list.length === 0 && read.total === "" && reopened.players === "" && reopened.chat === "" && reopened.total === "",
     JSON.stringify(notifications));
   // A line heard between two joins is a run of its own, apart from the two heard before them.
   const split = await b.evaluate(`(() => { const W = __joins; W.join(26, "Flo"); W.line(14, "anna"); W.join(27, "Gus"); return W.read(); })()`);
@@ -42581,8 +42571,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     await b.click(at.x, at.y);
     viewed = { split, chatViewed, typing, playersViewed: await b.evaluate(`__joins.read()`) };
   } finally { await b.focus(false); }
-  record("join alerts: chat lines heard one after another share a line under the bell and a notice between them starts another, each line with its kind's mark; looking at a tab clears its count alone, and a line heard while typing in the chat needs no count",
-    viewed.split.list.join("|") === "Gus signed in|1 new message|Flo signed in|2 new messages" && viewed.split.kinds === "in|chat|in|chat" && viewed.split.chat === "3" && viewed.chatViewed.list.join("|") === "Gus signed in|Flo signed in"
+  record("join alerts: chat lines heard one after another share a line in the bell and a notice between them starts another, each line with its kind's mark; looking at a tab clears its count alone, and a line heard while typing in the chat needs no count",
+    viewed.split.list.join("|") === "Gus signed in|1 new message in The Commons|Flo signed in" && viewed.split.kinds === "in|chat|in" && viewed.split.chat === "1" && viewed.chatViewed.list.join("|") === "Gus signed in|Flo signed in"
       && viewed.chatViewed.chat === "" && viewed.chatViewed.players === "2" && viewed.typing.inPanel === "" && viewed.typing.away === "1" && viewed.playersViewed.players === "" && viewed.playersViewed.chat === "1",
     JSON.stringify(viewed));
   const settings = await b.evaluate(`(() => {
@@ -42620,8 +42610,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     const W = __joins, unread = W.read().players;
     document.getElementById("players-speak-input").focus(); W.join(24, "Pat"); W.join(25, "Quin");
     const before = W.read(), stale = W.lines.at(-1), count = W.said.length;
-    // A breakdown tapped open before signing out closes with every bell; signing back in returns them all, closed.
-    document.querySelector("#players-panel .sheet-bell").click(); const bellsPinned = ${bellState};
+    // The bell's list open before signing out closes with the bell; signing back in returns it, closed.
+    document.getElementById("notification-bell").click(); const bellsPinned = ${bellState};
     await BL.net.logout(); const bellsOut = ${bellState};
     if (stale.onend) stale.onend(); const r = { ...W.read(), stoppedWithoutNewBadge: before.players === unread && W.cancelled === 2 && W.said.length === count };
     BL.net.state.resolved = false; await BL.net.recheck(); r.bells = { pinned: bellsPinned, out: bellsOut, back: ${bellState}, me: !!BL.net.state.me };
@@ -42635,8 +42625,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && spoken.said.join("|") === "Joins will be read aloud|Eve is online|Fay and Gus are online|Hal is online|Ivy is online|Joins will be read aloud|Lou is online"
       && spoken.muted.toast === "Dee, Eve, Fay and 3 others are online" && out.players === "" && out.chat === "" && out.stoppedWithoutNewBadge, JSON.stringify({ box, spoken, out }));
   const { pinned, out: bellsOut, back: bellsBack, again } = out.bells;
-  record("join alerts: signing out hides and closes every panel's bell, even one tapped open, and signing back in returns all six closed and centred",
-    pinned.expanded === 1 && pinned.shown === 6 && bellsOut.shown === 0 && bellsOut.expanded === 0 && out.bells.me && bellsCentred(bellsBack) && again.shown === 0, JSON.stringify(out.bells));
+  record("join alerts: signing out hides and closes the banner's bell, even with its list open, and signing back in returns it closed",
+    pinned.expanded && pinned.shown && !bellsOut.shown && !bellsOut.expanded && out.bells.me && bellReady(bellsBack) && !again.shown, JSON.stringify(out.bells));
   await b.open(hubPage(src, "pos=0")); await untilReady(b);
   record("join alerts: the enabled reading choice survives reload", await b.evaluate('BL.players.stats.speakOn&&document.getElementById("players-speak-input").checked'));
 
@@ -42644,7 +42634,6 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
 // #443: operate the real controls with native keyboard/touch events while voice has never connected.
 const hubPlayerPreferences = { name: "player preferences", why: "regression: hearing range and individual mute were hidden before voice, and player names had no independent volume disclosure", run: async b => {
   await openWithSheetState(b, hubPage(src, "pos=0"), { open: true, tab: "players" });
-  const signedOutBells = await b.evaluate(bellState);
   await b.evaluate(`(async () => {
     const W = window.__playerPrefs = { fetch: window.fetch, WebSocket: window.WebSocket, gum: navigator.mediaDevices.getUserMedia, aim: BL.pilot.turnToward, captures: 0, voiceCalls: 0, turns: 0, sockets: [], activations: [] };
     window.fetch = (url, options) => String(url) === "/api/me" ? Promise.resolve({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "listener", display: "Listener" } }) })
@@ -42660,9 +42649,6 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
     W.peer = (id, zone) => ({ id, login: "peer" + id, display: "Peer " + id, zone, x: 2, y: 0, z: 3, yaw: 0, voice: true });
     W.mobile = matchMedia("(pointer: coarse)").matches;
   })()`);
-  const signedInBells = await b.evaluate(bellState);
-  record("player preferences: the bell is hidden on every panel signed out, and signed in shows on all five at the pointer's size (26px, or 40px on a touch screen), centred in its circle",
-    signedOutBells.panels === BELL_PANELS && signedOutBells.shown === 0 && bellsCentred(signedInBells), JSON.stringify({ signedOutBells, signedInBells }));
   await b.evaluate(`document.getElementById("players-settings").open = true`);
   const alone = await b.evaluate(`(() => { const e = document.getElementById("players-hearing-range"); return { shown: !document.getElementById("players-hearing").hidden, enabled: !e.disabled, voice: BL.voice.stats.enabled, peers: BL.net.remotes.size }; })()`);
   await b.focus(true);
@@ -52618,22 +52604,17 @@ const sheetRailChecks = async () => {
   const make = tab => ({ tab, rect: {}, open: false, tabs: names.map(name => ({ dataset: { tab: name }, setAttribute() {}, style: { setProperty() {} } })),
     node: { dataset: { dock: "right" } }, body: { setAttribute() {} }, nav: { setAttribute() {} } });
   const main = make("roster"), detached = make("players"), windows = [main, detached];
-  // Every panel carries a bell, the signed-out Bananas and Contributing Oogas panels among them.
-  const bells = names.map(name => ({ panel: name, view: { hidden: true }, resets: 0, reset() { this.resets++; } }));
-  const context = { panels: [], notificationViews: bells, windows, main, folded: false, hidden: false, signedIn: true, phone: { matches: false },
+  const context = { panels: [], windows, main, folded: false, hidden: false, signedIn: true, phone: { matches: false },
     available: name => name !== "players" && name !== "chat" || context.signedIn, ownerOf: name => windows.find(w => w.tab === name),
-    belled: () => context.signedIn, visible: () => true,
+    visible: () => true,
     isOpen: w => !context.folded && w.open, fit() {}, showCounts() {}, showExpand() {}, notify() {} };
   runInNewContext(refresh + ";this.refresh = refresh;", context);
   const read = () => windows.filter(w => !w.node.hidden).map(w => w.tabs.filter(t => !t.hidden).map(t => t.dataset.tab));
-  const rung = () => bells.filter(b => !b.view.hidden).map(b => b.panel).join();
-  context.refresh(); const closed = read(), bellIn = rung();
+  context.refresh(); const closed = read();
   detached.open = true; context.refresh(); const opened = read();
   context.folded = true; context.refresh(); const folded = read();
-  const before = bells.map(b => b.resets);
-  context.folded = false; context.signedIn = false; context.refresh(); const signedOut = read(), bellOut = rung();
-  const closedOut = bells.every((b, i) => b.resets > before[i]);
-  context.signedIn = true; context.refresh(); const signedIn = read(), bellBack = rung();
+  context.folded = false; context.signedIn = false; context.refresh(); const signedOut = read();
+  context.signedIn = true; context.refresh(); const signedIn = read();
   const unique = rows => rows.flat().length === new Set(rows.flat()).size;
   record("side panel rails: unowned tabs stay on main, detached Players keeps only its own tab, folding gathers tabs, and sign-out/in restores ownership without duplicates",
     [closed, opened, folded, signedOut, signedIn].every(unique) && closed[0].join() === "bananas,roster,chat" && closed[1].join() === "players"
@@ -52644,7 +52625,7 @@ const sheetRailChecks = async () => {
   // audience protocol, and The Commons keeps its own signed-in rule whatever the audience says.
   const NAMES = JSON.parse(source.match(/NAMES = (\[[^\]]*\])/)[1]);
   const gate = { BL: { net: { state: { me: null } }, cloudPanel: { on: false, available() { return this.on; } } } };
-  runInNewContext(`const NAMES = ${JSON.stringify(NAMES)};` + source.slice(source.indexOf("    const available = "), source.indexOf("    const belled = ")) + "this.available = available;", gate);
+  runInNewContext(`const NAMES = ${JSON.stringify(NAMES)};` + source.slice(source.indexOf("    const available = "), source.indexOf("    const isOpen = ")) + "this.available = available;", gate);
   const offer = () => ["chat", "cloud"].map(name => gate.available(name)).join();
   const gates = [offer()];
   gate.BL.net.state.me = { login: "tester" }; gates.push(offer());
@@ -52654,8 +52635,6 @@ const sheetRailChecks = async () => {
   record("side panel rails: Ooga Chat's cloud tab is last after The Commons, older saved tabs keep their names, the cloud shows only where the room speaks the audience protocol, and The Commons stays signed-in only",
     NAMES.join() === "bananas,roster,players,chat,poker,cloud" && rail.join() === NAMES.join() && gates.join("|") === "false,false|true,false|true,true|false,true",
     JSON.stringify({ NAMES, rail, gates }));
-  record("side panel bells: every panel's notification bell shows for a signed-in contributor, all of them hide and close when signed out (Bananas and Contributing Oogas too), and they return on sign-in",
-    bellIn === names.join() && bellOut === "" && closedOut && bellBack === names.join(), JSON.stringify({ bellIn, bellOut, closedOut, bellBack }));
 };
 const playersTabChecks = async BL => {
   const context = { window: { BL: {} } };

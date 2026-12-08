@@ -348,6 +348,18 @@
         </svg>
         <span class="banner-label" aria-hidden="true"></span>
       </button>
+      <!-- Every notification for a signed-in visitor, left of the Sign in button (notification-bell.js): the island's, which
+           the panels count, and reviews on their own pull requests. Its press opens #notifications under it. -->
+      <button type="button" class="mode-hud notification-bell" id="notification-bell" aria-label="Notifications" title="Notifications"
+        aria-haspopup="dialog" aria-controls="notifications" aria-expanded="false" data-unseen="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.9H4.4z"/>
+          <path d="M10 21a2.1 2.1 0 0 0 4 0"/>
+        </svg>
+        <span class="notification-count" id="notification-bell-count" hidden></span>
+        <span class="banner-label" aria-hidden="true">Alerts</span>
+      </button>
+      <p class="notification-live" id="notification-bell-live" aria-live="polite"></p>
       <nav class="presets" aria-label="Timechain Sphere room" data-scene="timechain" hidden>
         <button type="button" data-action="lecture-programme" id="lecture-programme" hidden>Lectures</button>
         <button type="button" data-action="lecture-start" id="lecture-start" hidden>Start lecture 1</button>
@@ -714,16 +726,6 @@
       </div>
       </div>
     </aside>
-
-    <template id="sheet-notifications">
-      <div class="sheet-notifications" hidden>
-        <button type="button" class="sheet-bell" aria-label="Notifications" title="Notifications" aria-expanded="false">
-          <svg viewBox="0 0.25 16 16" aria-hidden="true" focusable="false"><path d="M3 11h10l-1.5-2V6a3.5 3.5 0 0 0-7 0v3L3 11Zm3.5 2a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-linejoin="round"/></svg>
-          <span class="tab-count" aria-hidden="true" hidden></span>
-        </button>
-        <ul class="sheet-unread" hidden></ul>
-      </div>
-    </template>
 
     <template id="sheet-chrome">
       <button type="button" class="sheet-drag" aria-label="Move panel" title="Drag top edge to move · arrow keys move · double-click to reset"></button>
@@ -2661,6 +2663,24 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
         <button type="button" class="sound-mixer-reset" id="sound-mixer-reset">Reset all</button>
       </div>
     </section>
+    <!-- The banner bell's list (notification-bell.js): the island's notices, then reviews on the visitor's pull requests. -->
+    <section class="notifications" id="notifications" role="dialog" aria-labelledby="notifications-title" tabindex="-1" hidden>
+      <div class="notifications-head">
+        <h2 id="notifications-title">Notifications</h2>
+        <button type="button" class="notifications-close" id="notifications-close" aria-label="Close notifications">&times;</button>
+      </div>
+      <div class="slab notifications-slab">
+        <h3 class="notifications-here" id="notifications-island-head" hidden>On the island</h3>
+        <ul class="notifications-list" id="notifications-island"></ul>
+        <h3 class="notifications-here" id="notifications-reviews-head" hidden>Your pull requests</h3>
+        <ul class="notifications-list" id="notifications-reviews"></ul>
+        <p class="notifications-empty" id="notifications-empty" hidden>Nothing new. Players coming online, new lines in The Commons and reviews of your pull requests show here.</p>
+      </div>
+      <div class="notifications-foot">
+        <p>Reviews are kept a week</p>
+        <button type="button" class="notifications-clear" id="notifications-clear">Clear all</button>
+      </div>
+    </section>
     <section class="hangar-sound" id="hangar-sound" aria-label="Hangar sound" hidden>
       <div class="hangar-sound-head">
         <h3>Sound</h3>
@@ -3325,6 +3345,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/destination-atlas.js"></script>
   <script src="js/destination-map.js"></script>
   <script src="js/sound-panel.js"></script>
+  <script src="js/notification-bell.js"></script>
   <script src="js/pad-focus.js"></script>
   <script src="js/pad-settings.js"></script>
   <script src="js/arcade-view.js"></script>

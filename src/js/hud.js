@@ -284,7 +284,7 @@
     // The Bananas panel's markup (banana-panel.js, shared with the Ooga Chat app): built and lettered on the first visit,
     // then kept for the page life, before the panel's actions are gathered.
     if (!$("bananas-panel").querySelector(".banana-slab")) for (const sign of BL.bananaPanel.build($("bananas-panel"), { ids: true }).querySelectorAll("[data-sign]")) letterSign(sign);
-    // So too the title, Sorted by and list of Contributing Oogas (roster-panel.js), before the sheet's bells join the titles.
+    // So too the title, Sorted by and list of Contributing Oogas (roster-panel.js), once a page.
     if (!$("roster-panel").querySelector("[data-roster]")) for (const sign of BL.rosterPanel.build($("roster-panel"), { ids: true }).querySelectorAll("[data-sign]:not([aria-label])")) letterSign(sign);
     const el = {
       rosterPanel: $("roster-panel"),
@@ -406,8 +406,11 @@
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
-        // The Sign in button's room, set before the clock is measured: the clock stands clear of it.
-        bannerStyle(el.topbar, "--hub-banner-account", `${accountTop().offsetWidth ? accountTop().offsetWidth + 8 : 0}px`);
+        // The Sign in button's and the bell's room, set before the clock is measured: the clock stands clear of them. The
+        // bell stands left of the Sign in button where that shows (`--hub-banner-bell-slot`, the buttons right of it).
+        const accountWidth = accountTop().offsetWidth, bellWidth = bellTop().offsetWidth;
+        bannerStyle(el.topbar, "--hub-banner-account", `${(accountWidth ? accountWidth + 8 : 0) + (bellWidth ? bellWidth + 8 : 0)}px`);
+        bannerStyle(el.topbar, "--hub-banner-bell-slot", accountWidth ? "3" : "2");
         const box = el.stage.getBoundingClientRect();
         stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
         const brand = inStage(el.brand), clock = inStage(el.clock), block = inStage(el.block);
@@ -420,7 +423,7 @@
         const topEdge = Math.min(brand.top, clock.top, block.top), bottomEdge = Math.max(brand.bottom, clock.bottom, block.bottom);
         const narrowSide = Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge))), wideSide = Math.round(78 * scale);
         const shownWidth = parseFloat(topbar.getPropertyValue("--hub-banner-button-w")) || parseFloat(topbar.getPropertyValue("--hub-banner-button")) || 36;
-        const buttons = 2 + (accountTop().offsetWidth ? 1 : 0);
+        const buttons = 2 + (accountWidth ? 1 : 0) + (bellWidth ? 1 : 0);
         const narrowRoom = measured + buttons * (shownWidth - narrowSide), wideRoom = measured + buttons * (shownWidth - wideSide);
         let presetWidth = 0, presetCount = 0;
         if (presets && !presets.hidden && getComputedStyle(presets).display !== "none") {
@@ -493,7 +496,7 @@
       };
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
-      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop()]) bannerResize.observe(node);
+      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop()]) bannerResize.observe(node);
       if (presets) {
         bannerResize.observe(presets);
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });
@@ -513,7 +516,7 @@
         el.micNote.style.removeProperty("--hub-equipment-bottom");
         document.body.style.removeProperty("--banner-controls-bottom");
         document.body.style.removeProperty("--banner-foot");
-        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account"]) el.topbar.style.removeProperty(property);
+        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account", "--hub-banner-bell-slot"]) el.topbar.style.removeProperty(property);
         delete el.topbar.dataset.bannerLabels;
       });
       scheduleBanner();
@@ -2145,6 +2148,8 @@
   // nothing here reads the document at load.
   let accountTopNode = null;
   const accountTop = () => accountTopNode || (accountTopNode = $("account-top"));
+  let bellTopNode = null;
+  const bellTop = () => bellTopNode || (bellTopNode = $("notification-bell"));
   // Add an Ooga, with its note when a sign-in was refused for want of an Ooga: a scene's HUD opens it, and the director
   // with no HUD at hand.
   const showRecipe = (refused) => {

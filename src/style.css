@@ -792,61 +792,6 @@ body[data-active-scene="block"] .mode-hud {
   letter-spacing: 0;
 }
 
-.sheet-notifications { position: relative; flex: none; }
-.sheet-bell {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  /* The browser's button padding would leave the bell's track 12px wide and push the 16px bell right. */
-  padding: 0;
-  border: 1px solid rgba(243, 239, 228, 0.28);
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.25);
-  color: var(--accent-text);
-  cursor: pointer;
-}
-/* The viewBox starts a quarter unit down, lifting the stroked bell (2 to 14.5) onto the circle's middle. */
-.sheet-bell svg { display: block; width: 16px; height: 16px; pointer-events: none; }
-.sheet-bell .tab-count { position: absolute; top: -5px; right: -8px; pointer-events: none; }
-.sheet-bell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sheet-unread {
-  position: absolute;
-  z-index: 3;
-  top: calc(100% + 5px);
-  right: 0;
-  width: max-content;
-  max-width: min(240px, calc(100vw - 32px));
-  margin: 0;
-  padding: 4px 9px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: #241810;
-  color: #f3efe4;
-  font-size: 11px;
-  line-height: 1.6;
-  list-style: none;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
-.sheet-unread li { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; }
-.sheet-unread li[hidden] { display: none; }
-.sheet-unread li + li { border-top: 1px solid rgba(243, 239, 228, 0.14); }
-/* A line's mark, in a column as tall as its first line of text: a dot for a sign-in or sign-out, The Commons' icon for
-   messages. The count of earlier lines keeps the column, empty, and the empty list has none. */
-.sheet-unread-mark { flex: none; display: grid; place-items: center; width: 10px; height: 1.6em; }
-.sheet-unread-mark::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
-.sheet-unread-mark svg { display: none; width: 10px; height: 10px; }
-.sheet-unread [data-kind="in"] .sheet-unread-mark::before { background: #22c55e; }
-.sheet-unread [data-kind="out"] .sheet-unread-mark::before { background: var(--danger); }
-.sheet-unread [data-kind="chat"] .sheet-unread-mark::before { content: none; }
-.sheet-unread [data-kind="chat"] .sheet-unread-mark svg { display: block; }
-.sheet-unread [data-kind="none"] .sheet-unread-mark { display: none; }
-@media (pointer: coarse) {
-  .sheet-bell { width: 40px; height: 40px; }
-}
-
 .roster-hint:not(:has(> :not([hidden]))) { display: none; }
 
 /* A phone on its side leaves the default drawer under 100px: too short to stack the title, a row of the slab and a
@@ -9949,6 +9894,205 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   .sound-mixer-row { grid-template-columns: minmax(0, 1fr) 38px; gap: 0 10px; padding: 6px 0 2px; }
   .sound-mixer-row input[type="range"] { grid-row: 2; grid-column: 1 / -1; }
 }
+/* The banner's bell (notification-bell.js): left of the Sign in button where that shows, else of the controls button;
+   hud.js counts the buttons right of it (`--hub-banner-bell-slot`). Its count stands on its corner, so it may overhang. */
+.notification-bell {
+  position: absolute;
+  top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
+  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + (var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)) * var(--hub-banner-bell-slot, 3));
+  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
+  height: var(--hub-banner-button, 36px);
+  justify-content: center;
+  touch-action: manipulation;
+}
+.mode-hud.notification-bell { overflow: visible; }
+/* A phone's banner has room for four buttons beside the title and clock only without the Sign out button, which
+   Contributing Oogas' account row still offers. */
+@media (max-width: 640px) {
+  .topbar:has(.notification-bell:not([hidden])) .account-top { display: none; }
+}
+.notification-bell[hidden], body:not([data-active-scene]) .notification-bell, body[data-active-scene="studio"] .notification-bell { display: none; }
+.notification-bell svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); transform-origin: 50% 15%; }
+.notification-bell[data-unseen="true"] { color: var(--accent-text); }
+.notification-bell[data-ring="true"] svg { animation: notification-ring 0.9s ease-in-out 1; }
+@keyframes notification-ring {
+  0%, 100% { transform: rotate(0); }
+  12% { transform: rotate(18deg); }
+  26% { transform: rotate(-15deg); }
+  40% { transform: rotate(11deg); }
+  54% { transform: rotate(-7deg); }
+  68% { transform: rotate(4deg); }
+  82% { transform: rotate(-2deg); }
+}
+.notification-count {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--slab-dark);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 19px;
+  text-align: center;
+  letter-spacing: 0;
+  pointer-events: none;
+}
+.notification-count[hidden] { display: none; }
+.notification-bell[data-ring="true"] .notification-count { animation: notification-pop 0.5s ease-out 1; }
+@keyframes notification-pop { 0% { transform: scale(0.4); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .notification-bell[data-ring="true"] :is(svg, .notification-count) { animation: none; }
+}
+.notification-live { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The bell's list, hung under it as the sound panel hangs under the speaker (`--notifications-top`, `-right`). */
+.notifications {
+  position: fixed;
+  top: var(--notifications-top, calc(58px + var(--safe-top)));
+  right: max(8px, var(--notifications-right, 16px));
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 16px));
+  max-height: calc(100dvh - var(--notifications-top, 58px) - 12px - var(--safe-bottom));
+  padding: 10px 12px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: var(--paper);
+  pointer-events: auto;
+  outline: none;
+}
+.notifications[hidden] { display: none; }
+.notifications-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.notifications-head h2 { margin: 0 auto 0 0; font-size: 14px; font-weight: 700; line-height: 1; letter-spacing: 0.06em; white-space: nowrap; color: var(--paper); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
+.notifications-close, .notifications-clear {
+  flex: none;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.notifications-close { width: 28px; padding: 0; font-size: 16px; line-height: 1; }
+.notifications-close:hover, .notifications-clear:hover:not(:disabled) { background: var(--stone-lt); }
+.notifications-clear:disabled { opacity: 0.45; cursor: default; }
+.notifications :is(button, a):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.notifications-slab { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 8px 6px 14px; scrollbar-width: thin; scrollbar-color: rgba(243, 239, 228, 0.2) transparent; }
+.notifications-here { margin: 8px 0 4px; font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; color: rgba(243, 239, 228, 0.5); }
+.notifications-here[hidden], .notifications-empty[hidden] { display: none; }
+.notifications-list { margin: 0; padding: 0; list-style: none; }
+.notifications-list:empty { display: none; }
+.notification-row { position: relative; display: flex; }
+.notification-row + .notification-row { border-top: 1px solid rgba(243, 239, 228, 0.07); }
+.notification-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 2px 0;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+:is(a, button).notification-link { cursor: pointer; }
+:is(a, button).notification-link:hover { background: rgba(243, 239, 228, 0.07); }
+.notification-review .notification-link { padding-right: 30px; }
+/* A review not yet read: an amber dot in the margin, as the list opens. */
+.notification-review[data-seen="false"]::before { content: ""; position: absolute; left: -11px; top: 21px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.notification-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 2px solid var(--wood-edge);
+  border-radius: 50%;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 700;
+}
+.notification-face img { width: 100%; height: 100%; object-fit: cover; }
+.notification-face[data-watchtower="true"] { background: #2a1d0e; color: var(--accent-text); }
+.notification-face svg { width: 18px; height: 18px; }
+.notification-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.notification-top { display: flex; align-items: baseline; gap: 8px; }
+.notification-who { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; line-height: 1.25; color: var(--paper); overflow-wrap: anywhere; }
+.notification-when { flex: none; font-family: var(--mono); font-size: 10px; line-height: 1.25; color: rgba(243, 239, 228, 0.55); }
+.notification-title { font-size: 12px; line-height: 1.35; color: rgba(243, 239, 228, 0.82); overflow-wrap: anywhere; }
+.notification-chip {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border: 1px solid rgba(243, 239, 228, 0.25);
+  border-radius: 5px;
+  background: rgba(243, 239, 228, 0.06);
+  color: rgba(243, 239, 228, 0.85);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.notification-chip[data-tone="fix"] { border-color: var(--warn); background: rgba(201, 164, 74, 0.16); color: var(--accent-text); }
+.notification-chip[data-tone="good"] { border-color: #22c55e; background: rgba(34, 197, 94, 0.14); color: #a6f0bf; }
+.notification-chip[data-tone="bad"] { border-color: var(--danger); background: rgba(229, 83, 61, 0.18); color: #ffc0b4; }
+.notification-review[data-seen="true"] :is(.notification-face, .notification-chip) { opacity: 0.72; }
+.notification-drop {
+  position: absolute;
+  top: 8px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: rgba(243, 239, 228, 0.55);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.notification-drop:hover { background: rgba(243, 239, 228, 0.1); color: var(--paper); }
+/* An island row's mark, a column as tall as its line: a dot for a sign-in or sign-out, The Commons' icon for messages. */
+.notification-island .notification-link { align-items: center; gap: 9px; padding: 6px; font-size: 12px; line-height: 1.35; }
+.notification-mark { flex: none; display: grid; place-items: center; width: 12px; height: 16px; }
+.notification-mark::before { content: ""; width: 8px; height: 8px; border-radius: 50%; }
+.notification-mark svg { width: 12px; height: 12px; }
+.notification-island[data-kind="in"] .notification-mark::before { background: #22c55e; }
+.notification-island[data-kind="out"] .notification-mark::before { background: var(--danger); }
+.notification-island[data-kind="chat"] .notification-mark::before, .notification-island[data-kind="earlier"] .notification-mark::before { content: none; }
+.notification-island[data-kind="earlier"] .notification-text { color: rgba(243, 239, 228, 0.55); }
+.notification-text { min-width: 0; overflow-wrap: anywhere; }
+.notifications-empty { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.7); }
+.notifications-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.notifications-foot p { margin: 0; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--accent-text); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
+@media (pointer: coarse) {
+  .notification-drop { width: 36px; height: 36px; top: 4px; right: 0; }
+  .notification-review .notification-link { padding-right: 40px; }
+  .notification-link { min-height: 40px; }
+}
 body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: default; }
 .dsb-panel { position: absolute; z-index: 5; right: 20px; top: 104px; width: 300px; max-height: calc(100% - 230px); overflow: auto; padding: 18px; background: rgba(25, 15, 42, 0.92); border: 1px solid #8863a5; border-radius: 10px; box-shadow: 0 8px 35px #0005; }
 .dsb-panel h2 { margin: 4px 0 12px; color: #ffdf38; font-size: 25px; }
@@ -15423,8 +15567,8 @@ body[data-active-scene] #controls-help-button { display: flex; align-items: cent
 /* On a wide screen (hud.js `data-banner-labels`) the three top buttons stand as large as the equipment row's, a smaller
    icon over its name in small capitals; elsewhere the name stays in the tooltip alone. */
 .banner-label { display: none; }
-.topbar[data-banner-labels="true"] :is(.account-top, .controls-help-button, .environment-sound) { flex-direction: column; gap: 3px; }
-.topbar[data-banner-labels="true"] :is(.account-top, .controls-help-button, .environment-sound) svg {
+.topbar[data-banner-labels="true"] :is(.account-top, .notification-bell, .controls-help-button, .environment-sound) { flex-direction: column; gap: 3px; }
+.topbar[data-banner-labels="true"] :is(.account-top, .notification-bell, .controls-help-button, .environment-sound) svg {
   width: calc(var(--hub-banner-button, 36px) * 0.46);
   height: calc(var(--hub-banner-button, 36px) * 0.46);
 }

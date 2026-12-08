@@ -17,13 +17,18 @@
   // (cloud-panel.js), belong to the page, not to one scene's sheet: those files keep them, and whichever sheet is up
   // paints them.
   const badges = { players: 0, chat: 0, cloud: 0 };
-  // What the counts are of, oldest first, for the bell's list: a line for each sign-in and sign-out (`note`, its `kind`
+  // What the counts are of, oldest first, for the banner's bell (notification-bell.js): a line for each sign-in and sign-out (`note`, its `kind`
   // "in" or "out" choosing the line's mark), and for The Commons a line a run of messages, "3 new messages": lines
   // heard one after another with no other notice between them share one. At most NOTICES_KEPT lines; older ones are
   // only counted (`earlier`). A tab's lines go with its count.
   const NOTICES_KEPT = 8;
   const notices = [], earlier = { players: 0, chat: 0, cloud: 0 };
   let paintBadges = null;
+  const noticeSubscribers = new Set();
+  const changed = () => {
+    if (paintBadges) paintBadges();
+    for (const fn of noticeSubscribers) fn();
+  };
   // Runs of messages left side by side, once the line between them has gone, are one run.
   const mend = () => {
     for (let i = notices.length - 1; i > 0; i--) if (notices[i].kind === "chat" && notices[i - 1].kind === "chat") {
@@ -47,14 +52,14 @@
       if (last && last.name === "chat") last.count += more;
       else { notices.push({ name, key: null, kind: "chat", text: "", count: more }); trim(); }
     }
-    if (paintBadges) paintBadges();
+    changed();
   };
   // One event on a tab, counted and listed. `key` names a line that `unnote` may take back, count and all.
   const note = (name, text, key = null, kind = "") => {
     notices.push({ name, key, kind, text, count: 1 });
     badges[name]++;
     trim();
-    if (paintBadges) paintBadges();
+    changed();
   };
   const unnote = (name, key) => {
     let i = notices.length - 1;
@@ -63,12 +68,29 @@
     else if (earlier[name]) earlier[name]--;
     else return;
     badges[name]--;
-    if (paintBadges) paintBadges();
+    changed();
   };
-  // Only an explicit tab opening acknowledges that tab. Layout and notification inspection leave counts alone.
+  // Opening a tab acknowledges that tab, and opening the banner's bell all of them (`acknowledge`). Layout changes leave
+  // counts alone.
   const watchViews = (panel, fn) => panel.addEventListener("sheetview", fn);
-  const attending = (panel) => visible(panel) && document.hasFocus() && panel.contains(document.activeElement)
-    && !document.activeElement.closest(".sheet-notifications");
+  const attending = (panel) => visible(panel) && document.hasFocus() && panel.contains(document.activeElement);
+  const COUNTED = ["players", "chat", "cloud"];
+  // The bell's view of them: the lines newest first (a run of messages worded), how many earlier ones there were and the
+  // three counts' sum. `subscribeNotices` hears every change.
+  const noticeList = () => {
+    const lines = [];
+    for (let i = notices.length - 1; i >= 0; i--) {
+      const n = notices[i];
+      lines.push({ name: n.name, kind: n.kind, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
+    }
+    return { lines, earlier: earlier.players + earlier.chat + earlier.cloud, unread: badges.players + badges.chat + badges.cloud };
+  };
+  const subscribeNotices = (fn) => { noticeSubscribers.add(fn); return () => noticeSubscribers.delete(fn); };
+  // The visitor read them in the bell: each counted tab hears what opening it says (`sheetview`), so the file that keeps
+  // its count clears it, as it does when the tab opens.
+  const acknowledge = () => {
+    for (const name of COUNTED) if (badges[name]) document.querySelector(`.panel[data-panel="${name}"]`)?.dispatchEvent(new Event("sheetview"));
+  };
   const readRect = (rect) => rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
     && Math.abs(rect.x) <= 100000 && Math.abs(rect.y) <= 100000 && rect.width > 0 && rect.width <= 10000
     && rect.height > 0 && rect.height <= 10000 ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
@@ -113,7 +135,6 @@
     // where the room speaks its audience protocol (cloud-panel.js), so an older backend keeps the panels it had.
     const available = (name) => NAMES.includes(name) && (name === "cloud" ? !!BL.cloudPanel && BL.cloudPanel.available()
       : name === "poker" ? offered.has(name) : name !== "players" && name !== "chat" || !!BL.net.state.me);
-    const belled = () => !!BL.net.state.me;
     const isOpen = (w) => !folded && w.open && available(w.tab);
     // On a phone every tab folds into the main drawer; separate panels stay saved, hidden, for a larger screen.
     const ownerOf = (name) => windows.find((w) => (w.node === root || !phone.matches) && w.tab === name && (w.open || w.rect || w.kept));
@@ -231,81 +252,14 @@
       // Keep those saved panels so a temporary absence never deletes a layout.
       if (rect && NAMES.includes(entry.tab) && !ownerOf(entry.tab)) addWindow(entry.tab, rect, entry.dock, entry.open !== false);
     }
-    const notificationTemplate = document.getElementById("sheet-notifications");
     const badgeText = (count) => count > 99 ? "99+" : String(count);
     const showBadge = (badge, count) => {
       const text = badgeText(count);
       if (badge.hidden !== !count) badge.hidden = !count;
       if (badge.textContent !== text) badge.textContent = text;
     };
-    const notificationViews = panels.map((panel) => {
-      const view = notificationTemplate.content.firstElementChild.cloneNode(true);
-      const button = view.querySelector("button"), detail = view.querySelector(".sheet-unread"), badge = view.querySelector(".tab-count");
-      detail.id = panel.id + "-unread";
-      button.setAttribute("aria-describedby", detail.id);
-      panel.querySelector(".panel-title").append(view);
-      let hovered = false, focused = false, pinned = false;
-      // A row a line, made as the list first reaches it and kept: at most NOTICES_KEPT and the count of earlier ones.
-      // Each carries its mark, drawn by its kind (style.css): a green dot for a sign-in, a red one for a sign-out, The
-      // Commons' own icon for messages.
-      const rows = [];
-      const addRow = () => {
-        const node = document.createElement("li"), mark = document.createElement("span"), text = document.createElement("span");
-        mark.className = "sheet-unread-mark"; mark.setAttribute("aria-hidden", "true");
-        mark.append(BL.nativeIcons.svg("chat"));
-        node.append(mark, text); detail.append(node);
-        return { node, text };
-      };
-      const list = (lines, kinds) => {
-        for (let i = 0; i < lines.length; i++) {
-          const row = rows[i] || (rows[i] = addRow());
-          if (row.text.textContent !== lines[i]) row.text.textContent = lines[i];
-          if (row.node.dataset.kind !== kinds[i]) row.node.dataset.kind = kinds[i];
-          if (row.node.hidden) row.node.hidden = false;
-        }
-        for (let i = lines.length; i < rows.length; i++) if (!rows[i].node.hidden) rows[i].node.hidden = true;
-      };
-      const paint = () => {
-        const shown = hovered || focused || pinned;
-        if (detail.hidden === shown) {
-          button.setAttribute("aria-expanded", String(shown));
-          detail.hidden = !shown;
-        }
-        showBadge(badge, shown ? 0 : badges.players + badges.chat + badges.cloud);
-      };
-      const reset = () => { hovered = focused = pinned = false; paint(); };
-      on(button, "pointerenter", (e) => { if (e.pointerType !== "touch") { hovered = true; paint(); } });
-      on(button, "pointerleave", () => { hovered = false; paint(); });
-      on(button, "focus", () => { focused = button.matches(":focus-visible"); paint(); });
-      on(button, "blur", reset);
-      on(button, "click", () => {
-        if (hovered || focused) return;
-        pinned = !pinned;
-        paint();
-      });
-      on(button, "keydown", (e) => {
-        if (e.key !== "Escape" || detail.hidden) return;
-        e.preventDefault(); e.stopPropagation();
-        reset();
-      });
-      return { panel, view, list, paint, reset };
-    });
-    on(document, "pointerdown", (e) => {
-      for (const item of notificationViews) if (!item.view.contains(e.target)) item.reset();
-    }, { capture: true });
-    const lines = [], kinds = [];
+    // Each closed tab's own count; the banner's bell lists them all.
     const showCounts = () => {
-      // The bell lists the events, newest first.
-      lines.length = kinds.length = 0;
-      for (let i = notices.length - 1; i >= 0; i--) {
-        const notice = notices[i];
-        lines.push(notice.kind === "chat" ? `${badgeText(notice.count)} new ${notice.count === 1 ? "message" : "messages"}` : notice.text);
-        kinds.push(notice.kind);
-      }
-      const older = earlier.players + earlier.chat + earlier.cloud;
-      if (older) { lines.push(`${badgeText(older)} earlier`); kinds.push("earlier"); }
-      if (!lines.length) { lines.push("No new notifications"); kinds.push("none"); }
-      for (const item of notificationViews) { item.list(lines, kinds); item.paint(); }
       for (const w of windows) for (const badge of w.nav.querySelectorAll(".tab-count")) {
         const tab = badge.closest("[data-tab]"), name = tab.dataset.tab;
         const count = isOpen(w) ? 0 : badges[name] || 0;
@@ -351,12 +305,6 @@
         w.node.hidden = hidden || (folded || phone.matches) && w !== main || !index || w !== main && !available(w.tab);
         w.body.inert = !open || w.node.hidden;
         w.body.setAttribute("aria-hidden", String(w.body.inert));
-      }
-      // The bell counts Online Oogas and The Commons, so it shows on every panel for signed-in contributors alone.
-      const bell = belled();
-      for (const item of notificationViews) {
-        if (item.view.hidden === bell) item.view.hidden = !bell;
-        if (!bell || !visible(item.panel)) item.reset();
       }
       showCounts(); showExpand();
       notify();
@@ -631,7 +579,6 @@
         if (paintBadges === showCounts) paintBadges = null;
         for (const off of listeners) off();
         listeners.length = 0;
-        for (const { view } of notificationViews) view.remove();
         for (const panel of panels) { content.append(panel); panel.hidden = !available(panel.dataset.panel) || panel.dataset.panel !== main.tab; }
         main.body.inert = false; main.body.removeAttribute("aria-hidden");
         for (const w of windows) if (w !== main) w.node.remove();
@@ -655,5 +602,5 @@
   const selectTab = (name) => { if (live) live.selectTab(name); };
   // Offers or takes back a scene's own tab on the live sheet (poker-seated.js's `poker`).
   const offer = (name, on, open) => { if (live) live.offer(name, on, open); else if (on) offered.add(name); else offered.delete(name); };
-  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab, offer };
+  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab, offer, notices: noticeList, subscribeNotices, acknowledge };
 })();
