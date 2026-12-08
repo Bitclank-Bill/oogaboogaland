@@ -163,8 +163,8 @@
         if (!disposed && buffer && musicVersion === 0) startMusic(buffer);
       } catch { failed(); }
     };
-    const ensure = () => {
-      if (context || disposed || !window.AudioContext || navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    const ensure = (requested = false) => {
+      if (context || disposed || muted || (navigator.connection?.saveData && !requested) || !window.AudioContext || navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
       context = new AudioContext(); master = context.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(BL.sound.output(context)); fx = soundChannel.node(context, master);
       musicGain = context.createGain(); musicGain.gain.value = 0; musicGain.connect(musicChannel.node(context, master));
       speechGain = context.createGain(); speechGain.connect(fx);
@@ -174,7 +174,7 @@
       if (outdoors) ambience = createAmbience(context, fx);
       preload();
     };
-    const gesture = () => { ensure(); if (context && context.state === "suspended") context.resume().catch(() => {}); };
+    const gesture = (requested = false) => { ensure(requested === true); if (context && context.state === "suspended") context.resume().catch(() => {}); };
     const playNext = () => {
       if (!context || !ready || voice || disposed || muted) return;
       while (next < queued) {
@@ -211,21 +211,22 @@
     window.addEventListener("pointerup", gesture); window.addEventListener("touchend", gesture);
     const offSound = BL.sound.subscribe(on => {
       muted = on;
+      if (!muted) gesture(true);
       if (muted && voice) { voice.onended = null; voice.stop(); voice.disconnect(); voice = null; next = queued; }
       if (master) master.gain.setTargetAtTime(muted ? 0 : 0.5, context.currentTime, 0.03);
       syncRadio();
     });
     // A fetch needs no gesture, so the hosted voices start downloading on arrival and are in hand when the visitor
     // turns sound on. The music waits for that; a failed warm-up is evicted and fetched again when decode asks.
-    if (BL.dsbAudioData.external) for (const url of BL.dsbAudioData.voices) recording(url, heldRecordings).catch(() => {});
+    if (!muted && !navigator.connection?.saveData && BL.dsbAudioData.external) for (const url of BL.dsbAudioData.voices) recording(url, heldRecordings).catch(() => {});
     // A click through the hub has already activated audio; direct visits wait for input.
     ensure();
-    return { update, gesture, fired, get radioVolume() { return radioVolume; }, environment: (camera, boat, dt = 1 / 60, source = null) => {
+    return { update, gesture: () => { if (muted) BL.sound.toggle(); gesture(true); }, fired, get radioVolume() { return radioVolume; }, environment: (camera, boat, dt = 1 / 60, source = null) => {
       const p = camera.position, distance = source ? Math.hypot(p.x - source.x, p.y - source.y, p.z - source.z) : Infinity;
       const volume = 0.04 + 0.16 / (1 + (distance / 12) ** 2);
       radioVolume += (volume - radioVolume) * (1 - Math.exp(-Math.max(0, dt) * 4));
       if (radio) { radio.volume = radioVolume * musicChannel.gain; radio.muted = musicChannel.gain <= 0; }
-      if (ambience) ambience.update(camera, boat, outdoors && ambientEnabled, muted); }, get ambience() { return ambience ? ambience.stats : null; }, arrive: () => { outdoors = true; if (context) { if (!ambience) ambience = createAmbience(context, fx); mix(); } syncRadio(); }, toggleMusic: () => { gesture(); musicEnabled = !musicEnabled; if (context) mix(); syncRadio(); }, toggleAmbient: () => { gesture(); ambientEnabled = !ambientEnabled; }, playRadio: () => { gesture(); musicEnabled = true; syncRadio(); }, get musicEnabled() { return musicEnabled; }, get ambientEnabled() { return ambientEnabled; }, get radioStatus() { return radioStatus; }, get cue() { return cue; }, get musicDuration() { return music ? music.buffer.duration : 0; }, get levels() { return { music: musicGain ? musicGain.gain.value : 0, speech: speechGain ? speechGain.gain.value : 0, footsteps: footGain ? footGain.gain.value : 0, steps }; }, get ready() { return ready; }, get duration() { return duration; }, get durations() { return clips.map((clip) => clip ? clip.duration : 0); }, get failure() { return failure; }, get pending() { return !muted && (!!voice || next < queued && !!context); }, get muted() { return muted; }, fade: (seconds) => { if (master) master.gain.setTargetAtTime(0, context.currentTime, seconds / 3); }, toggle: () => {
+      if (ambience) ambience.update(camera, boat, outdoors && ambientEnabled, muted); }, get ambience() { return ambience ? ambience.stats : null; }, arrive: () => { outdoors = true; if (context) { if (!ambience) ambience = createAmbience(context, fx); mix(); } syncRadio(); }, toggleMusic: () => { gesture(); musicEnabled = !musicEnabled; if (context) mix(); syncRadio(); }, toggleAmbient: () => { gesture(); ambientEnabled = !ambientEnabled; }, playRadio: () => { gesture(true); musicEnabled = true; syncRadio(); }, get musicEnabled() { return musicEnabled; }, get ambientEnabled() { return ambientEnabled; }, get radioStatus() { return radioStatus; }, get cue() { return cue; }, get musicDuration() { return music ? music.buffer.duration : 0; }, get levels() { return { music: musicGain ? musicGain.gain.value : 0, speech: speechGain ? speechGain.gain.value : 0, footsteps: footGain ? footGain.gain.value : 0, steps }; }, get ready() { return ready; }, get duration() { return duration; }, get durations() { return clips.map((clip) => clip ? clip.duration : 0); }, get failure() { return failure; }, get pending() { return !muted && (!!voice || next < queued && !!context); }, get muted() { return muted; }, fade: (seconds) => { if (master) master.gain.setTargetAtTime(0, context.currentTime, seconds / 3); }, toggle: () => {
       gesture(); return BL.sound.toggle();
     }, dispose: () => {
       offSound(); soundChannel.release(); musicChannel.release();

@@ -33111,6 +33111,50 @@ const modelResidencyChecks = BL => {
 // second on a grid of 100 onsets a second favoured some tempos (a house track at 126 read as 150); a bassline's
 // off-beat figure read as 4/3 of the beat; and beatless noise could pass for one. Kicks at 128 BPM through the page's
 // own low-pass, meter and tracker lock to the same beat at 60 and 144 frames a second, and noise and silence never do.
+const dsbRecordingChecks = async () => {
+  const dsbSource = await readFile(new URL("../src/js/dsb-audio.js", import.meta.url), "utf8");
+  const dsbCase = async (muted, saveData, activate) => {
+    const requests = [], decodes = [];
+    let contexts = 0, soundChanged = null, pointer;
+    const param = () => ({ value: 0, setTargetAtTime() {}, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+    const node = () => ({ gain: param(), frequency: param(), connect() {}, disconnect() {}, start() {}, stop() {} });
+    const audio = { currentTime: 0, sampleRate: 48000, state: "running", destination: {}, createGain: node, createOscillator: node,
+      createBufferSource: () => ({ ...node(), buffer: null, loop: false, onended: null }), close: async () => {},
+      decodeAudioData: async (bytes) => { decodes.push(bytes.byteLength); return { duration: 1 }; } };
+    const AudioContext = function () { contexts++; return audio; };
+    const connection = { saveData };
+    const context = {
+      window: { BL: {
+        sound: { muted, output: () => audio.destination, subscribe: (fn) => { soundChanged = fn; return () => {}; },
+          channel: () => ({ gain: 1, node: (ctx, to) => to || audio.destination, release() {} }) },
+        dsbAudioData: { external: true, voices: ["/voice-0", "/voice-1", "/voice-2", "/voice-3"], music: "/music" }
+      }, AudioContext, addEventListener(name, fn) { if (name === "pointerdown") pointer = fn; }, removeEventListener() {} },
+      navigator: { userActivation: { hasBeenActive: true }, connection }, AudioContext,
+      fetch: async (url) => { requests.push(url); return { ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }; },
+      AbortController: class { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } },
+      setTimeout, clearTimeout, Date, Map, Set, Promise, Uint8Array
+    };
+    runInNewContext(dsbSource, context);
+    const player = context.window.BL.dsbAudio.create();
+    pointer({ type: "pointerdown" });
+    const initial = { requests: requests.length, decodes: decodes.length, contexts };
+    if (activate === "unmute") { context.window.BL.sound.muted = false; soundChanged(false); }
+    else player.gesture();
+    await new Promise(setImmediate); await new Promise(setImmediate);
+    player.gesture(); await new Promise(setImmediate);
+    const after = { requests: [...requests], decodes: decodes.length, contexts };
+    player.dispose();
+    return { initial, after };
+  };
+  const muted = await dsbCase(true, false, "unmute"), saver = await dsbCase(false, true, "gesture");
+  const lazy = (row) => row.initial.requests === 0 && row.initial.decodes === 0 && row.initial.contexts === 0
+    && row.after.requests.length === 5 && new Set(row.after.requests).size === 5
+    && row.after.requests.slice(0, 4).join() === "/voice-0,/voice-1,/voice-2,/voice-3" && row.after.requests[4] === "/music"
+    && row.after.decodes === 5 && row.after.contexts === 1;
+  record("lifecycle media: DSB recordings and decoding respect mute and data saver until sound is requested, then load once",
+    lazy(muted) && lazy(saver), JSON.stringify({ muted, saver }));
+};
+
 const partyRadioChecks = async () => {
   const context = { window: { BL: {} } };
   runInNewContext(await readFile(new URL("../src/js/timechain-party-radio.js", import.meta.url), "utf8"), context);
@@ -59756,7 +59800,7 @@ const unitChecks = async () => {
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await dsbRecordingChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.
