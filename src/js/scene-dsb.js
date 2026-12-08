@@ -81,7 +81,7 @@
     if(!cave||!cave.jetpackOwned)return false;
     if(cave.jet){crew.removeJetpack(cave);hud.toast("Jetpack off");}
     else if(!jetpackAllowed()){hud.toast("No jetpacks indoors");return false;}
-    else if(crew.wearJetpack(cave,BL.hubModels.jetpack(),BL.hubModels.jetFlame()))hud.toast("Jetpack!");
+    else if(crew.wearJetpack(cave,BL.hubModels.jetpack(),BL.hubModels.jetFlame()))hud.toast("Jetpack on!");
     else return false;
     pilot.showAct();return true;
   };
