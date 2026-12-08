@@ -11,7 +11,8 @@ the choice. Without either, a page runs the classic banner, as the suite does.
   views, a game's buttons), the strip follows it on the same row, or goes under it. The title, the zone line, the clock
   and the block height are gone from the screen; the menu says where the visitor is and when. No shade runs behind
   the buttons: the view goes up to the screen's top edge. The buttons stand one small gap (6px, style.css `--ui-gap`)
-  in from the screen's top and sides, and the messages line up with them. The face, which switches between carry and
+  in from the screen's top and sides, and the messages line up with them. On a screen wider than a phone they are as
+  tall as the rail's buttons (hud.js `fitNext`); on a phone a little shorter. The face, which switches between carry and
   combat, shows only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it. In either layout.

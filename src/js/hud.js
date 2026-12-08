@@ -401,7 +401,9 @@
         const box = el.stage.getBoundingClientRect();
         stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
         // The edges keep the same gap as the rail does (style.css `--ui-gap`).
-        const rail = inStage($("rail")), phone = window.innerWidth <= 720, scale = phone ? 0.8 : 0.9;
+        // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
+        const rail = inStage($("rail")), phone = window.innerWidth <= 720, rowHeight = el.equipmentRow.offsetHeight;
+        const scale = phone || !rowHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / rowHeight);
         const gutter = parseFloat(getComputedStyle(document.body).getPropertyValue("--ui-gap")) || 6;
         let count = 0;
         for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") count++;
