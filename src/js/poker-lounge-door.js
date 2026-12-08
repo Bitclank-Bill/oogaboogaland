@@ -1,4 +1,4 @@
-// The cathedral entrance at the west lantern promenade. All cuts follow the same two-centred arch.
+// The chapel's front door, opening onto the island's forecourt. All cuts follow the same two-centred arch.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
@@ -96,13 +96,14 @@
       door.geometry.tintedMetal=.62;
       leaves.push(door);
     }
-    // The barrel of the passage retains the same pointed section at both thresholds.
-    const reveal=M.geometry();
-    const quad=(coords,color)=>{
-      const ids=coords.map(p=>M.pushVert(reveal,...p)),rgb=BL.math.hexToRgb(color);
-      M.face(reveal,ids,rgb);M.face(reveal,ids.slice().reverse(),rgb);
-    };
-    if(throat>0){
+    // A door set back in a thick wall (throat over 0) lines its reveal with the same pointed section at
+    // both faces. A door set straight into its wall (throat 0) has no reveal, only the surround and the leaves.
+    if(throat>.001){
+      const reveal=M.geometry();
+      const quad=(coords,color)=>{
+        const ids=coords.map(p=>M.pushVert(reveal,...p)),rgb=BL.math.hexToRgb(color);
+        M.face(reveal,ids,rgb);M.face(reveal,ids.slice().reverse(),rgb);
+      };
       for(const s of [-1,1]){
         quad([[s*half,0,0],[s*half,spring,0],[s*half,spring,throat],[s*half,0,throat]],stone);
         for(let i=0;i<course;i++){

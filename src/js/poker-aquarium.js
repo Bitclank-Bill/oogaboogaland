@@ -3,12 +3,10 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
-  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-90, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
-  const [lounge,vault]=BL.pokerSalons.ROOMS;
-  // The vault meets the rear wall. The lounge stands offshore, with open water
-  // between its entrance and the hall, and its back extends beyond the basin.
+  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=BL.pokerCrossing.WATER_EDGE_Z, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
+  const vault=BL.pokerSalons.ROOMS[1];
+  // The vault meets the rear wall. The chapel stands on its own island out past the water (poker-crossing.js).
   const vaultHalf=vault.w/2+.65,vaultBack=vault.z-vault.d/2-.65;
-  const loungeHalf=lounge.w/2+.65,loungeFront=lounge.z+lounge.d/2+.65,loungeBack=lounge.z-lounge.d/2-.65;
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.
   const outline=[[48,rear],[outerEast,rear],[outerEast,outerRear],[outerWest,outerRear],
@@ -48,15 +46,14 @@
       face(surface,[[x0,TOP,z0],[x0,TOP,z1],[x1,TOP,z1],[x1,TOP,z0]],[29,91,103],.50);
     };
     // Slice the concave footprint between successive shoreline corners. Each strip is wholly wet
-    // or dry, so the return has no diagonal crossing the hall, the cathedral or the ice cave.
-    const levels=[...new Set([...outline.map(p=>p[1]),...shore.map(p=>p[1]),Math.max(outerRear,loungeBack),Math.min(rear,loungeFront)])].sort((a,b)=>a-b), patches=[];
+    // or dry, so the return has no diagonal crossing the hall or the ice cave.
+    const levels=[...new Set([...outline.map(p=>p[1]),...shore.map(p=>p[1])])].sort((a,b)=>a-b), patches=[];
     for(let k=1;k<levels.length;k++){
       const back=levels[k-1],front=levels[k],mid=(back+front)/2,cuts=[];
       for(const ring of shores)for(let i=0;i<ring.length;i++){
         const a=ring[i],b=ring[(i+1)%ring.length];
         if((a[1]>mid)!==(b[1]>mid))cuts.push(a[0]);
       }
-      if(mid>loungeBack && mid<loungeFront)cuts.push(lounge.x-loungeHalf,lounge.x+loungeHalf);
       cuts.sort((a,b)=>a-b);
       for(let j=0;j<cuts.length;j+=2){
         const left=cuts[j],right=cuts[j+1];
@@ -352,5 +349,5 @@
     };
     update(0,0,false);return {root,visit,update,residents,galleryWhale,breach,get impactAge(){return clock<INTERVAL?Infinity:clock%INTERVAL-15;}};
   };
-  BL.pokerAquarium=Object.freeze({build});
+  BL.pokerAquarium=Object.freeze({build,BED});
 })();
