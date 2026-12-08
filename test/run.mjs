@@ -33113,7 +33113,7 @@ const modelResidencyChecks = BL => {
 // own low-pass, meter and tracker lock to the same beat at 60 and 144 frames a second, and noise and silence never do.
 const dsbRecordingChecks = async () => {
   const dsbSource = await readFile(new URL("../src/js/dsb-audio.js", import.meta.url), "utf8");
-  const dsbCase = async (muted, saveData, activate) => {
+  const dsbCase = async (muted, saveData, activate, startAt) => {
     const requests = [], decodes = [];
     let contexts = 0, soundChanged = null, pointer;
     const param = () => ({ value: 0, setTargetAtTime() {}, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
@@ -33138,21 +33138,29 @@ const dsbRecordingChecks = async () => {
     const player = context.window.BL.dsbAudio.create();
     pointer({ type: "pointerdown" });
     const initial = { requests: requests.length, decodes: decodes.length, contexts };
+    player.update(startAt, 1);
     if (activate === "unmute") { context.window.BL.sound.muted = false; soundChanged(false); }
     else player.gesture();
     await new Promise(setImmediate); await new Promise(setImmediate);
     player.gesture(); await new Promise(setImmediate);
     const after = { requests: [...requests], decodes: decodes.length, contexts };
+    player.update(startAt, 2);
+    const firstCue = player.cue, skipped = [...player.fired];
+    player.update(1, 3);
+    const lastCue = player.cue;
     player.dispose();
-    return { initial, after };
+    return { initial, after, firstCue, lastCue, skipped };
   };
-  const muted = await dsbCase(true, false, "unmute"), saver = await dsbCase(false, true, "gesture");
+  const muted = await dsbCase(true, false, "unmute", .7), saver = await dsbCase(false, true, "gesture", 1);
   const lazy = (row) => row.initial.requests === 0 && row.initial.decodes === 0 && row.initial.contexts === 0
     && row.after.requests.length === 5 && new Set(row.after.requests).size === 5
     && row.after.requests.slice(0, 4).join() === "/voice-0,/voice-1,/voice-2,/voice-3" && row.after.requests[4] === "/music"
     && row.after.decodes === 5 && row.after.contexts === 1;
   record("lifecycle media: DSB recordings and decoding respect mute and data saver until sound is requested, then load once",
     lazy(muted) && lazy(saver), JSON.stringify({ muted, saver }));
+  record("DSB narration: starting sound partway plays only the remaining cue, and starting on arrival plays none",
+    muted.firstCue === -1 && muted.skipped.join() === "1,1,1,0" && muted.lastCue === 3 &&
+    saver.firstCue === -1 && saver.skipped.join() === "1,1,1,1" && saver.lastCue === -1, JSON.stringify({ muted, saver }));
 };
 
 const partyRadioVisibilityChecks = async () => {

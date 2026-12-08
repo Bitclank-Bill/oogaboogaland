@@ -88,7 +88,7 @@
     let context = null, master = null, musicGain = null, speechGain = null, voice = null, music = null, disposed = false;
     let muted = BL.sound.muted, progress = 0, next = 0, queued = 0, musicVersion = 0, cue = -1, outdoors = false, stepAt = 0, stepSide = 0, steps = 0, ready = false, duration = 7, failure = "";
     let foot = null, footGain = null, ambience = null;
-    let radioVolume = 0.075;
+    let quietProgress = 0, radioVolume = 0.075;
     const soundChannel = BL.sound.channel("dsb"), musicChannel = BL.sound.channel("music");
     let fx = null;
     let musicEnabled = true, ambientEnabled = true, radio = null, radioTimer = 0, radioWatchdog = 0, radioEpoch = 0, radioStatus = "Radio starts outdoors";
@@ -157,7 +157,11 @@
       }));
       if (results.some((result) => result.status === "rejected")) failed();
       if (disposed) return;
-      schedule(); ready = true;
+      schedule();
+      // Use the decoded durations to skip narration already passed during the silent walk.
+      while (next < clips.length && triggers[next] <= quietProgress) fired[next++] = 1;
+      queued = next;
+      ready = true;
       try {
         const buffer = await decode(decoder, BL.dsbAudioData.music);
         if (!disposed && buffer && musicVersion === 0) startMusic(buffer);
@@ -187,6 +191,7 @@
     };
     const update = (p, elapsed, walking = false) => {
       progress = p;
+      if (!ready && (quietProgress > 0 || muted || (!context && navigator.connection?.saveData))) quietProgress = Math.max(quietProgress, p);
       if (ready || !window.AudioContext) for (let i = 0; i < 4; i++) if (p >= triggers[i] && !fired[i]) { fired[i] = 1; queued = i + 1; }
       if (muted) next = queued;
       if (!context) return;
