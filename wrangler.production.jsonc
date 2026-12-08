@@ -107,6 +107,8 @@
     { "name": "EQUIPMENT_LIMITER", "namespace_id": "1017", "simple": { "limit": 30, "period": 60 } },
     // Valhodl progress reads and saves per signed-in account (worker/src/keep-progress.js).
     { "name": "KEEP_PROGRESS_LIMITER", "namespace_id": "1019", "simple": { "limit": 30, "period": 60 } },
+    // Character repository push nudges per address (worker/src/character-repos.js); GitHub's own deliveries are far fewer.
+    { "name": "CHARACTER_PUSH_LIMITER", "namespace_id": "1020", "simple": { "limit": 60, "period": 60 } },
     // Opt-in dropout reports per signed-in account, with additional D1 retention and volume caps.
     { "name": "CONNECTION_REPORT_LIMITER", "namespace_id": "1008", "simple": { "limit": 6, "period": 60 } },
     // Poker API and worker delivery per signed-in account.

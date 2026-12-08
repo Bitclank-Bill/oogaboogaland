@@ -30,10 +30,12 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     by that name and then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;
     `POST /api/characters/repo/sync` is Check now.
-  - Reading: on sign-in; at once on a push, from the repository's webhook (`POST /api/characters/push`, unsigned and
-    used only as a nudge: it names a repository and the Worker reads it from GitHub as always, at most once every 10 s
-    an account); about once a minute from the island room's existing sweep for each connected player with a
-    repository; and from `/api/me` at most every five minutes. A known repository costs one conditional request for its
+  - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
+    (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
+    Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; a
+    repository not found yet is found on sign-in, never from a nudge); about once a minute from the island room's
+    existing sweep for connected players with a repository (at most four a sweep, the longest unread first, after the
+    sweep's evictions); and from `/api/me` at most every five minutes. A known repository costs one conditional request for its
     head commit by id (a 304 while nothing was pushed, which GitHub does not count against the token's limit); who owns
     it and whether it is public is checked again when that moves and at least daily. An account with no such
     repository is looked for again on sign-in or once a day, one request. An unchanged

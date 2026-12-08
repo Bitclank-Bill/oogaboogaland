@@ -2568,8 +2568,6 @@ export class Room extends DurableObject {
       if (this.catalog.enabled) { await this.restoring(null, () => this.catalog.refresh(this.ctx.storage)); this.catalogChanged(); }
       const cast = this.catalog.current();
       try { await this.refreshHighscores(); } catch { /* Pending D1 revisions survive until the next sweep. */ }
-      // Connected players' character repositories, one conditional request each at most every minute (character-repos.js).
-      if (!this.copy && this.players.size) try { await sweepRepositories(this.env, [...this.players.keys()], (_env, changes) => this.charactersPublished(changes)); } catch { /* Read again at the next sweep. */ }
       if (this.env.EQUIPMENT_ENABLED === "1") {
         try { await equipmentRoom.refreshAll(this); } catch { /* Durable choices survive a failed read; retry at the next sweep. */ }
       }
@@ -2605,6 +2603,9 @@ export class Room extends DurableObject {
     }
     const next = this.nextAlarm();
     if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
+    // Connected players' character repositories, a few conditional requests at most (character-repos.js), last of all:
+    // evictions, the other sweeps and the next alarm never wait behind a GitHub slow to answer.
+    if (sweepDue && !this.copy && this.players.size) try { await sweepRepositories(this.env, [...this.players.keys()], (_env, changes) => this.charactersPublished(changes)); } catch { /* Read again at the next sweep. */ }
     this.alarmFinished = Date.now();
     this.inspect.tick();
     this.world.tick();

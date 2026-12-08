@@ -159,9 +159,13 @@ const push = (env, headers, body = "{}") => {
 
 test("character repos: a push's webhook nudge reads the repository at once, believing nothing it says", async (t) => {
   const { DB, env, gh, told, me } = setup(t);
-  // Pushed before the Worker had found it: the payload names a player's ooga-characters, and the Worker looks by name.
-  const first = await push(env, { "x-github-hook-installation-target-id": "555" }, JSON.stringify({ repository: { id: 555, name: "ooga-characters", owner: { id: 100 } } }));
-  assert.equal(first.status, 202);
+  // Pushed before the Worker had found it: a nudge naming any player's ooga-characters asks GitHub nothing (finding a
+  // repository costs the island's token; sign-in does it), so nobody can spend the token by naming accounts.
+  const unknown = await push(env, {}, JSON.stringify({ repository: { id: 555, name: "ooga-characters", owner: { id: 100 } } }));
+  assert.equal(unknown.status, 202);
+  assert.deepEqual(gh.calls, []);
+  assert.deepEqual(told, []);
+  await syncRepository(env, me);
   assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest: DIGEST }]);
   // A later push, named by GitHub's header: read again from GitHub, by its head commit.
   DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 11").run();
@@ -175,6 +179,28 @@ test("character repos: a push's webhook nudge reads the repository at once, beli
   await push(env, { "x-github-hook-installation-target-id": "777" }, JSON.stringify({ repository: { name: "other", owner: { id: 100 } } }));
   assert.deepEqual(gh.calls, []);
   assert.equal((await push(env, { "x-github-event": "ping" })).status, 200);
+  // The App's own delivery names the App in its header and the repository in its body, by id.
+  DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 11").run();
+  told.length = 0;
+  const later = revise(gh, 6);
+  await push(env, { "x-github-hook-installation-target-id": "6122782" }, JSON.stringify({ repository: { id: 555 } }));
+  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest: later }]);
+  // Too many nudges from one address are refused before anything is read.
+  let left = 1;
+  const limited = { ...env, CHARACTER_PUSH_LIMITER: { limit: async () => ({ success: left-- > 0 }) } };
+  assert.equal((await push(limited, { "x-github-hook-installation-target-id": "555" })).status, 202);
+  assert.equal((await push(limited, { "x-github-hook-installation-target-id": "555" })).status, 429);
+});
+
+test("character repos: nudges never keep a player's Save or Check now refusing", async (t) => {
+  const { DB, env, me } = setup(t);
+  await syncRepository(env, me, { force: true });
+  // A nudge moves checked_at to now; the player's own throttles keep a timestamp of their own.
+  DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 11").run();
+  await push(env, { "x-github-hook-installation-target-id": "555" });
+  const row = DB.raw.prepare("SELECT checked_at, acted_at FROM character_repos WHERE player_id = 100").get();
+  assert.ok(row.checked_at >= Math.floor(Date.now() / 1000) - 1, "the nudge read it");
+  assert.equal(row.acted_at, 0, "and left the player's own throttle alone");
 });
 
 test("character repos: the room's minute sweep reads connected players' repositories, each at most once a minute", async (t) => {
@@ -189,6 +215,19 @@ test("character repos: the room's minute sweep reads connected players' reposito
   gh.calls.length = 0;
   assert.equal(await sweepRepositories(env, [100], tell), 0);
   assert.deepEqual(gh.calls, []);
+});
+
+test("character repos: a sweep reads at most a few accounts, the longest unread first", async (t) => {
+  const { DB, env } = setup(t);
+  const now = Math.floor(Date.now() / 1000);
+  for (let i = 1; i <= 7; i++) {
+    DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (?, ?, 0, 0)").run(1000 + i, `p${i}`);
+    DB.raw.prepare("INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at) VALUES (?, ?, ?, ?, ?, ?)").run(1000 + i, 9000 + i, `p${i}/ooga-characters`, SHA(1), now, now - 100 - i);
+  }
+  const read = await sweepRepositories(env, [1001, 1002, 1003, 1004, 1005, 1006, 1007], () => {});
+  assert.equal(read, 4);
+  const untouched = DB.raw.prepare("SELECT player_id FROM character_repos WHERE player_id > 1000 AND checked_at < ? ORDER BY player_id").all(now - 50).map((r) => r.player_id);
+  assert.deepEqual(untouched, [1001, 1002, 1003], "the four read longest ago went first");
 });
 
 // The island's GitHub App, stood in for: its JWT checked, a token for one repository, the contents API written to.
@@ -252,7 +291,7 @@ test("character repos: Save refuses a stale base, a push the island has not read
   const s = setup(t), { DB, env, gh, me } = s;
   withApp(t, s);
   await syncRepository(env, me, { force: true });
-  const again = () => DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 60").run();
+  const again = () => DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 60, acted_at = acted_at - 60").run();
   const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
   again();
   assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: "0".repeat(64), character: next })).status, 409);

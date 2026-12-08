@@ -19,7 +19,7 @@ import { appConfigured, branchOf, installUrl, readFile, repositoryToken, writeFi
 const baked = globalThis.BL.characterBaked;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]{40}$/, DIGEST = /^[a-f0-9]{64}$/;
 export const REPO_NAME = "ooga-characters", MANIFEST_BYTES = 4096, CHARACTERS_PER_REPO = 4, READ_EVERY_S = 300, LOOK_EVERY_S = 86400, CHECK_EVERY_S = 15,
-  SWEEP_EVERY_S = 55, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000, SAVE_EVERY_S = 10;
+  SWEEP_EVERY_S = 55, SWEEP_MAX = 4, SWEEP_BUDGET_MS = 20000, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000, SAVE_EVERY_S = 10;
 const LIST_KEY = "https://characters.invalid/published", LIST_S = 30;
 const CAST = new Map(CAST_ROWS.map((row) => [row.handle.toLowerCase(), row]));
 
@@ -189,22 +189,34 @@ const claim = async (env, playerId, now, before) => !!(await env.DB.prepare(`INS
 
 // The island room's one-minute sweep, while players are connected: each connected account with a repository is read
 // again (one conditional request) at most every SWEEP_EVERY_S, so a push shows for its owner and the players around
-// them within about a minute, with no timer of its own and nothing while the room is empty.
+// them within about a minute, with no timer of its own and nothing while the room is empty. A sweep reads at most
+// SWEEP_MAX accounts, the longest unread first, and starts none past SWEEP_BUDGET_MS, so a slow GitHub never holds
+// the room's alarm for long.
 export const sweepRepositories = async (env, ids, tell) => {
   if (!characterReposEnabled(env) || !ids.length) return 0;
-  const now = Math.floor(Date.now() / 1000), list = ids.slice(0, 64);
+  const started = Date.now(), now = Math.floor(started / 1000), list = ids.slice(0, 64);
   const { results } = await env.DB.prepare(`SELECT r.player_id AS id, p.login FROM character_repos r JOIN players p ON p.id = r.player_id
-    WHERE r.repo_id IS NOT NULL AND r.checked_at <= ? AND r.player_id IN (${list.map(() => "?").join(",")})`).bind(now - SWEEP_EVERY_S, ...list).all();
+    WHERE r.repo_id IS NOT NULL AND r.checked_at <= ? AND r.player_id IN (${list.map(() => "?").join(",")})
+    ORDER BY r.checked_at LIMIT ${SWEEP_MAX}`).bind(now - SWEEP_EVERY_S, ...list).all();
   let read = 0;
-  for (const row of results) if (await claim(env, row.id, now, now - SWEEP_EVERY_S)) { await syncRepository(env, { id: row.id, login: row.login }, { tell }); read++; }
+  for (const row of results) {
+    if (Date.now() - started > SWEEP_BUDGET_MS) break;
+    if (await claim(env, row.id, now, now - SWEEP_EVERY_S)) { await syncRepository(env, { id: row.id, login: row.login }, { tell }); read++; }
+  }
   return read;
 };
 
-// POST /api/characters/push: a repository webhook's nudge (docs/make-your-ooga.md section 10). Unsigned and never
-// believed: it only names a repository, by GitHub's own header, or a player whose ooga-characters it might be, and the
-// Worker reads that repository from GitHub as it always does, at most once every NUDGE_GAP_S for an account.
+// POST /api/characters/push: a repository webhook's or the island App's nudge (docs/make-your-ooga.md section 10).
+// Unsigned and never believed: it only names a repository the Worker already reads, by its id, and the Worker reads
+// it from GitHub as it always does (a conditional request, free while nothing was pushed), at most once every
+// NUDGE_GAP_S for an account. A repository the Worker has not found yet is found on sign-in, never from a nudge, so
+// nobody can spend the island's GitHub token by naming accounts.
 const handlePush = async (request, env, ctx) => {
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: "POST" });
+  if (env.CHARACTER_PUSH_LIMITER) {
+    const { success } = await env.CHARACTER_PUSH_LIMITER.limit({ key: request.headers.get("cf-connecting-ip") || "unknown" });
+    if (!success) return json({ error: "Too many nudges" }, 429, { "retry-after": "60" });
+  }
   const event = request.headers.get("x-github-event");
   if (event === "ping") return json({ ok: true });
   if (event !== "push") return json({ ignored: true }, 202);
@@ -212,15 +224,12 @@ const handlePush = async (request, env, ctx) => {
   let row = Number.isSafeInteger(target) && target > 0
     ? await env.DB.prepare("SELECT p.id, p.login FROM character_repos r JOIN players p ON p.id = r.player_id WHERE r.repo_id = ?").bind(target).first() : null;
   if (!row) {
-    // The island's App's own webhook names the App, not the repository, and so does one the Worker has not found yet:
-    // the body names it, by its id or as the standard says on a known player's account.
+    // The island's App's own webhook names the App, not the repository: the body names it, by its id.
     let body = null;
     try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Not one. */ }
     const r = body?.repository;
     if (Number.isSafeInteger(r?.id) && r.id > 0)
       row = await env.DB.prepare("SELECT p.id, p.login FROM character_repos c JOIN players p ON p.id = c.player_id WHERE c.repo_id = ?").bind(r.id).first();
-    if (!row && r?.name === REPO_NAME && Number.isSafeInteger(r.owner?.id))
-      row = await env.DB.prepare("SELECT id, login FROM players WHERE id = ?").bind(r.owner.id).first();
   }
   if (row) {
     const now = Math.floor(Date.now() / 1000);
@@ -260,9 +269,10 @@ const status = async (env, playerId) => {
 export const saveCharacter = async (request, env, player) => {
   if (!appConfigured(env)) return json({ error: "Saving to repositories is not set up here" }, 503);
   const now = Math.floor(Date.now() / 1000);
-  // At most one save every SAVE_EVERY_S an account, claimed so two tabs at once save once.
-  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at) VALUES (?, ?)
-    ON CONFLICT(player_id) DO UPDATE SET checked_at = excluded.checked_at WHERE character_repos.checked_at <= ?`).bind(player.id, now, now - SAVE_EVERY_S).run();
+  // At most one save every SAVE_EVERY_S an account, claimed so two tabs at once save once. Its own timestamp, which
+  // only the player's own saves and checks move, so nothing anyone else sends can keep it refusing.
+  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at, acted_at) VALUES (?, 0, ?)
+    ON CONFLICT(player_id) DO UPDATE SET acted_at = excluded.acted_at WHERE character_repos.acted_at <= ?`).bind(player.id, now, now - SAVE_EVERY_S).run();
   if (!claimed.meta?.changes) return json({ error: "Saved a moment ago; try again shortly" }, 429, { "retry-after": String(SAVE_EVERY_S) });
   let body;
   try { body = JSON.parse(await readBody(request, baked.LIMITS.bytes + 4096) || "null"); } catch { body = null; }
@@ -322,8 +332,8 @@ const handleRepo = async (request, env, url) => {
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
   if (url.pathname === "/api/characters/repo/save") return saveCharacter(request, env, player);
   const now = Math.floor(Date.now() / 1000);
-  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at) VALUES (?, ?)
-    ON CONFLICT(player_id) DO UPDATE SET checked_at = excluded.checked_at WHERE character_repos.checked_at <= ?`).bind(player.id, now, now - CHECK_EVERY_S).run();
+  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at, acted_at) VALUES (?, 0, ?)
+    ON CONFLICT(player_id) DO UPDATE SET acted_at = excluded.acted_at WHERE character_repos.acted_at <= ?`).bind(player.id, now, now - CHECK_EVERY_S).run();
   if (!claimed.meta?.changes) return json({ error: "Checked a moment ago; try again shortly" }, 429, { "retry-after": String(CHECK_EVERY_S) });
   await syncRepository(env, player, { force: true });
   return json(await status(env, player.id));

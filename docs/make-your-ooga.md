@@ -612,8 +612,9 @@ a change to the character file's own code.
 
 - **With the App** (or a webhook), a push is read within seconds. Without either, the island reads the
   repository about once a minute while the player is on the island, and on every sign-in.
-  An account it found no repository for is looked at again on sign-in or once a day, so the
-  first push of a new repository shows fastest with the App, or by signing out and in.
+  An account it found no repository for is looked at again on sign-in or once a day, so a
+  new repository shows first when the player signs in (or signs out and in) after pushing it;
+  from then on, every push shows within seconds.
 - Players near them see the new look straight away when it has the same parts as before (new
   colours, meshes or proportions). A change that adds or removes parts shows from the next
   place they walk into, and for everyone else from their next visit.
