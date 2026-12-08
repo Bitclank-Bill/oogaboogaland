@@ -17150,3 +17150,190 @@ dialog.poker-chips > p:empty { display:none; }
 .poker-tab-tools-body input[type="checkbox"] { accent-color: #4fd08f; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
 /* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
+
+/* The new layout (game-menu.js, docs/hud-layout.md), only under ui=next. Its look is the Ember Den's (the poker tab's
+   den pages): dark glass with a hairline edge, system lettering, quiet translucent buttons, green for what is on and
+   gold for the one thing to press. The wood and stone the classic look is made of turn to that glass through their own
+   tokens, so every panel follows without a rule of its own; the rules below only take off what glass has no use for
+   (carved lettering, nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row. */
+body[data-ui="next"] {
+  --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px;
+  --ui-glass: #0f1211eb; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-text: #ece9e2; --ui-muted: #a9a59c; --ui-face: #ffffff0f; --ui-face-edge: #ffffff26; --ui-face-hover: #ffffff1a;
+  --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
+  --ui-gold: #dfbe77; --ui-gold-bright: #f4dda2; --ui-gold-ink: #213023;
+  --planks: var(--ui-glass); --plank: #1c201e; --wood: #161a18; --wood-dk: #111413; --wood-edge: var(--ui-edge); --nail: transparent;
+  --stone: #171a19; --stone-dk: #ffffff14; --stone-lt: #1f2422; --slab-dark: #ffffff08; --tablet: #121514;
+  --ink: var(--ui-text); --ink-muted: #ece9e2b8; --ink-faint: #ece9e280;
+  --tablet-shadow: none;
+}
+
+/* The banner: no title, zone line, clock or block height; the controls and sound buttons live in the menu. */
+body[data-ui="next"] .topbar > :is(.brand, .world-clock, .world-block) { display: none; }
+body[data-ui="next"] :is(#controls-help-button, #environment-sound) { display: none; }
+body[data-ui="next"] #destination-hud { display: none; }
+body[data-ui="next"] .rail {
+  position: absolute;
+  top: calc(10px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+body[data-ui="next"] .rail[hidden] { display: none; }
+body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top) {
+  position: relative;
+  inset: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 6px 18px #0006;
+  color: var(--ui-text);
+  cursor: pointer;
+  transform: none;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+body[data-ui="next"] .rail > [hidden] { display: none !important; }
+body[data-ui="next"] .rail > * > svg { width: 22px; height: 22px; filter: none; }
+body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):hover { background: #1a1f1d; border-color: #ffffff4d; }
+body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+body[data-ui="next"] .rail > :is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--ui-on-text); background: #13241c; border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
+body[data-ui="next"] .rail .banner-label { display: none; }
+body[data-ui="next"] .rail .notification-count { top: -6px; right: -6px; }
+/* Signed out, Sign in stands first in the rail as its one gold button; signed in, Sign out is in the menu. */
+body[data-ui="next"] .rail > .account-top[data-signed="true"] { display: none; }
+body[data-ui="next"] .rail > .account-top[data-signed="false"] { width: auto; padding: 0 14px 0 10px; gap: 6px; color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
+body[data-ui="next"] .rail > .account-top[data-signed="false"]::after { content: "Sign in"; font: 700 13px var(--ui-font); }
+body[data-ui="next"] .rail > .account-top[data-signed="false"] .account-out { display: none; }
+
+/* The place's own strip at the top left (its views, its game's buttons), as quiet glass buttons. */
+body[data-ui="next"] .topbar > .presets { gap: 6px; }
+body[data-ui="next"] .presets button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-face-edge);
+  border-radius: var(--ui-r-btn);
+  background: var(--ui-glass);
+  box-shadow: none;
+  color: var(--ui-text);
+  font: 700 12px var(--ui-font);
+  letter-spacing: 0;
+  text-transform: none;
+  text-shadow: none;
+}
+body[data-ui="next"] .presets button:hover { background: #1a1f1d; border-color: #ffffff4d; }
+body[data-ui="next"] .presets [data-action="leave"] { display: none; }
+
+/* The equipment row (the Ooga's face, its weapons, the jetpack, the exit sign) at the top left on every screen, on the
+   rail's row where it fits and under it where it does not (hud.js `fitNext`). */
+body[data-ui="next"][data-active-scene] #equipment-hud { top: var(--hub-equipment-top, calc(10px + var(--safe-top))); left: calc(var(--hub-equipment-left, 14px) + var(--safe-left)); }
+
+/* The messages come down from the top left, under the equipment and the place's strip: newest at the foot, at most six
+   lines (four on a phone), the oldest leaving first. A phone's hint or notice there stands above them. */
+body[data-ui="next"] .message-log { top: var(--banner-controls-bottom, calc(64px + var(--safe-top))); bottom: auto; justify-content: flex-start; }
+body[data-ui="next"] .message-log > :nth-last-child(n+7) { display: none; }
+@media (max-width: 720px) {
+  body[data-ui="next"] .message-log { width: min(300px, calc(100vw - 16px - var(--safe-left) - var(--safe-right))); left: calc(8px + var(--safe-left)); }
+  body[data-ui="next"] .message-log > :nth-last-child(n+5) { display: none; }
+  body[data-ui="next"]:has(#message-stack > :not([hidden])) .message-log { top: calc(var(--banner-controls-bottom, 64px) + 52px); }
+}
+body[data-ui="next"] :is(.mode-hud, .leave-hud, .chips-hud, .gorilla-hud, .primary-hud, .weapon-hud, .rescue-hud, .magazine-hud, .jetpack-hud) {
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 6px 18px #0006;
+}
+
+/* The people drawer: the panels' tabs show only while it is open; People in the rail opens and closes it. */
+body[data-ui="next"] .sheet[data-open="false"] :is(.sheet-toggle, .sheet-expand) { display: none; }
+body[data-ui="next"] .sheet[data-open="true"] { --sheet-tab-slide: 0px; --sheet-tab-opacity: 1; }
+body[data-ui="next"] .sheet-body { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+body[data-ui="next"] .sheet-tab-face { border-width: 1px; border-right: 0; background: var(--ui-glass); box-shadow: none; }
+body[data-ui="next"] .sheet-toggle:is(:hover, .virtual-hover, :focus-visible) .sheet-tab-face { background: #1a1f1d; }
+body[data-ui="next"] .sheet[data-open="true"] .sheet-toggle[aria-selected="true"] .sheet-tab-face { background: #13241c; border-color: var(--ui-on); }
+body[data-ui="next"] .sheet-toggle svg { filter: none; }
+
+/* Glass needs no carved lettering, nail heads or drop shadows: titles read as plain text. */
+body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label] > svg.sign { display: none; }
+body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label]::after { content: attr(aria-label); }
+body[data-ui="next"] :is(.panel .panel-title h2, .notifications-head h2, .sound-mixer-head h2, .panel-head h3) {
+  font: 700 15px/1.2 var(--ui-font);
+  letter-spacing: 0;
+  text-transform: none;
+  text-shadow: none;
+  filter: none;
+  color: var(--ui-text);
+}
+body[data-ui="next"] :is(.slab-head, .notifications-here, .sound-mixer-here, .section-head) { font-family: var(--ui-font); filter: none; text-shadow: none; color: var(--ui-muted); letter-spacing: 0.1em; }
+body[data-ui="next"] .sheet .panel { font-family: var(--ui-font); }
+body[data-ui="next"] .slab { border-width: 1px; border-radius: var(--ui-r-btn); }
+body[data-ui="next"] :is(.feed-open, .panel-primary) { border: 1px solid var(--ui-gold-bright); border-radius: var(--ui-r-btn); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); color: var(--ui-gold-ink); box-shadow: none; }
+body[data-ui="next"] :is(.notifications, .sound-mixer) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+
+/* The menu: under its button, one column of rows, the account and the way out at its foot. */
+.game-menu { display: none; }
+body[data-ui="next"] .game-menu {
+  position: fixed;
+  top: var(--game-menu-top, calc(62px + var(--safe-top)));
+  right: var(--game-menu-right, 12px);
+  z-index: 96;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - var(--game-menu-top, 62px) - 12px - var(--safe-bottom));
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 14px 40px #0009;
+  color: var(--ui-text);
+  font: 500 13px/1.4 var(--ui-font);
+  outline: none;
+  pointer-events: auto;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+body[data-ui="next"] .game-menu[hidden] { display: none; }
+.game-menu-head { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0 4px; }
+.game-menu-head > div { flex: 1; min-width: 0; }
+.game-menu-place { margin: 0; font: 700 16px/1.25 var(--ui-font); color: var(--ui-text); overflow-wrap: anywhere; }
+.game-menu-time { margin: 2px 0 0; font-size: 12px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.game-menu-time:empty { display: none; }
+.game-menu-close { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text); font-size: 18px; line-height: 1; cursor: pointer; }
+.game-menu-list { display: grid; gap: 4px; padding: 4px; border-radius: var(--ui-r-btn); background: #ffffff08; }
+.game-menu-list > button { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; align-items: center; min-height: 52px; padding: 6px 10px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); text-align: left; font: inherit; cursor: pointer; }
+.game-menu-list > button[hidden] { display: none; }
+.game-menu-list > button > svg { grid-row: 1 / 3; width: 22px; height: 22px; color: var(--ui-muted); }
+.game-menu-list > button > span { font-weight: 700; font-size: 14px; }
+.game-menu-list > button > small { font-size: 11.5px; color: var(--ui-muted); }
+.game-menu-list > button:hover { background: var(--ui-face-hover); }
+.game-menu-list > button:hover > svg { color: var(--ui-text); }
+.game-menu-account { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r-btn); }
+.game-menu-account[hidden] { display: none; }
+.game-menu-account p { flex: 1; min-width: 0; margin: 0; display: grid; }
+.game-menu-account small { font-size: 11px; color: var(--ui-muted); }
+.game-menu-account b { font-size: 13px; overflow-wrap: anywhere; }
+.game-menu-account button, .game-menu-leave { min-height: 40px; padding: 6px 12px; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--ui-text); font: 700 12px var(--ui-font); white-space: nowrap; cursor: pointer; }
+.game-menu-account button:hover, .game-menu-leave:hover { background: var(--ui-face-hover); border-color: #ffffff4d; }
+.game-menu-account button[data-primary="true"] { color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
+.game-menu-leave { width: 100%; color: #ffb4a6; background: transparent; border-color: #e5533d99; }
+.game-menu-leave:hover { background: #e5533d1f; border-color: #e5533d; }
+.game-menu-leave[hidden] { display: none; }
+.game-menu :is(button):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .game-menu-list > button { min-height: 56px; }
+  .game-menu-close { width: 44px; height: 44px; }
+}

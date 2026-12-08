@@ -7,6 +7,8 @@
   const { clearTweens, tweenCount } = scene;
   const params = new URLSearchParams(location.search);
   const DEBUG = params.has("debug");
+  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js) under `ui=next`, remembered after.
+  document.body.dataset.ui = window.BL.gameMenu.choose(params);
   // Local play-tests can run the donation show without emitting a paid event or changing the tally.
   const TEST_DONATIONS = params.get("testdonations") === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   // A game still being built sets `wip: true` on its scene and stays unregistered, so nothing can enter it
@@ -100,6 +102,8 @@
   const soundPanel = window.BL.soundPanel.create({ button: soundButton });
   // Every notification in one place, the banner's bell (notification-bell.js).
   const notificationBell = window.BL.notificationBell.create({ button: document.getElementById("notification-bell") });
+  // The new layout's rail and menu (game-menu.js); nothing under the classic one.
+  const gameMenu = window.BL.gameMenu.create();
   showSound();
   // Reserve M before scene capture listeners and transition holds; editable fields keep it for typing. In a hosted chat
   // (chat-call.js) the island's voice is stopped and the chat's own controller holds the microphone, so M is a speaker's
@@ -384,7 +388,7 @@
     for (const el of intros) el.hidden = el.dataset.intro !== next.id || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
     // Arcade games share the hall's controls and start with folded social panels.
     document.body.dataset.activeScene = next.id;
-    soundPanel.close(); notificationBell.close();
+    soundPanel.close(); notificationBell.close(); gameMenu.close();
     document.body.classList.toggle("arcade-game", arcadeScenes.has(next.id) || next.id === "hub" && place === "cloud-hopper");
     window.BL.net.setBody(null);
     window.BL.net.setBlend(null, 0);
@@ -1261,6 +1265,7 @@
       game,
       cabinet: cabinetView,
       notifications: notificationBell,
+      menu: gameMenu,
       renderer,
       startLevel: START_BANANAS,
       get bootCPU() { return bootCPU; },
@@ -1355,7 +1360,7 @@
     window.BL.highscores.dispose();
     unsubscribeChair(); chairButtons[0].removeEventListener("click", inspectChair); chairButtons[1].removeEventListener("click", dismissChair); dismissChair();
     net.dispose();
-    offSound(); soundPanel.dispose(); notificationBell.dispose();
+    offSound(); soundPanel.dispose(); notificationBell.dispose(); gameMenu.dispose();
     window.removeEventListener("keydown", onVoiceMuteKey, true);
     offPad();
     padSettings.dispose();

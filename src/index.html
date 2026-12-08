@@ -360,6 +360,25 @@
         <span class="banner-label" aria-hidden="true">Alerts</span>
       </button>
       <p class="notification-live" id="notification-bell-live" aria-live="polite"></p>
+      <!-- The new layout's rail at the top right (game-menu.js, only under ui=next): the bell and, while signed out, Sign in
+           move into it beside People (the panels' drawer), Map and the menu. -->
+      <div class="rail" id="rail" hidden>
+        <button type="button" class="rail-button" id="rail-people" aria-label="People" title="People" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M15.5 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/>
+          </svg>
+        </button>
+        <button type="button" class="rail-button" id="rail-map" aria-label="Map" title="Map">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/>
+          </svg>
+        </button>
+        <button type="button" class="rail-button" id="rail-menu" aria-label="Menu" title="Menu" aria-haspopup="dialog" aria-controls="game-menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
       <nav class="presets" aria-label="Timechain Sphere room" data-scene="timechain" hidden>
         <button type="button" data-action="lecture-programme" id="lecture-programme" hidden>Lectures</button>
         <button type="button" data-action="lecture-start" id="lecture-start" hidden>Start lecture 1</button>
@@ -2663,6 +2682,39 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
         <button type="button" class="sound-mixer-reset" id="sound-mixer-reset">Reset all</button>
       </div>
     </section>
+    <!-- The new layout's menu (game-menu.js, only under ui=next): where the visitor is, then everything the banner held. -->
+    <section class="game-menu" id="game-menu" role="dialog" aria-labelledby="game-menu-place" tabindex="-1" hidden>
+      <div class="game-menu-head">
+        <div>
+          <h2 class="game-menu-place" id="game-menu-place"></h2>
+          <p class="game-menu-time" id="game-menu-time"></p>
+        </div>
+        <button type="button" class="game-menu-close" id="game-menu-close" aria-label="Close menu">&times;</button>
+      </div>
+      <div class="game-menu-list">
+        <button type="button" data-menu="map" id="game-menu-map">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+          <span>Map</span><small>Go anywhere</small>
+        </button>
+        <button type="button" data-menu="people">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M15.5 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>
+          <span>People</span><small>Oogas, players, chat and bananas</small>
+        </button>
+        <button type="button" data-menu="controls">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="11" rx="4"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11.5" r="1"/><circle cx="18" cy="14" r="1"/></svg>
+          <span>Controls</span><small>Keys, touch and controller</small>
+        </button>
+        <button type="button" data-menu="sound">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+          <span>Sound</span><small id="game-menu-sound-note">Levels for music, the world and voices</small>
+        </button>
+      </div>
+      <div class="game-menu-account" id="game-menu-account" hidden>
+        <p><small id="game-menu-account-label">Signed in as</small><b id="game-menu-account-name"></b></p>
+        <button type="button" id="game-menu-account-button"></button>
+      </div>
+      <button type="button" class="game-menu-leave" data-menu="leave" id="game-menu-leave" hidden></button>
+    </section>
     <!-- The banner bell's list (notification-bell.js): the island's notices, then reviews on the visitor's pull requests. -->
     <section class="notifications" id="notifications" role="dialog" aria-labelledby="notifications-title" tabindex="-1" hidden>
       <div class="notifications-head">
@@ -3346,6 +3398,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/destination-map.js"></script>
   <script src="js/sound-panel.js"></script>
   <script src="js/notification-bell.js"></script>
+  <script src="js/game-menu.js"></script>
   <script src="js/pad-focus.js"></script>
   <script src="js/pad-settings.js"></script>
   <script src="js/arcade-view.js"></script>

@@ -547,6 +547,13 @@
         refresh();
       },
       selectTab(name) { select(ownerOf(name) || main, name); },
+      // The new layout's People button (game-menu.js): the main panel opens on its last tab, or closes.
+      toggle() {
+        finish();
+        if (isOpen(main)) close(main);
+        else select(main, available(main.tab) ? main.tab : "roster", true);
+      },
+      opened: () => isOpen(main),
       // A scene's tab comes and goes with what it needs: offered, it shows on the rail and, with `open`, opens at once on
       // the panel that holds it; taken back, that panel goes back to the tab and the open or closed state it had before.
       offer(name, on, open = false) {
@@ -600,7 +607,10 @@
   };
   // Opens a tab on the live sheet (cloud-panel.js asks a chat's host there before the banner's Sign out).
   const selectTab = (name) => { if (live) live.selectTab(name); };
+  // The new layout's People button (game-menu.js) opens or closes the live sheet; `opened` says which it is.
+  const toggle = () => { if (live) live.toggle(); };
+  const opened = () => !!live && live.opened();
   // Offers or takes back a scene's own tab on the live sheet (poker-seated.js's `poker`).
   const offer = (name, on, open) => { if (live) live.offer(name, on, open); else if (on) offered.add(name); else offered.delete(name); };
-  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab, offer, notices: noticeList, subscribeNotices, acknowledge };
+  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab, toggle, opened, offer, notices: noticeList, subscribeNotices, acknowledge };
 })();

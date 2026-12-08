@@ -403,9 +403,51 @@
         return { left: (r.left - stage.left) / stage.k, right: (r.right - stage.left) / stage.k,
           top: (r.top - stage.top) / stage.k, bottom: (r.bottom - stage.top) / stage.k, width: r.width / stage.k };
       };
+      // The new layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
+      // when it fits, else under it) with the place's own strip after it or under it; the messages stand under them all.
+      const fitNext = () => {
+        const box = el.stage.getBoundingClientRect();
+        stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
+        const rail = inStage($("rail")), phone = window.innerWidth <= 720, scale = phone ? 0.8 : 0.9, gutter = phone ? 8 : 14;
+        let count = 0;
+        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") count++;
+        const banner = phone ? "compact" : "full";
+        if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
+        bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
+        const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
+        let rowBottom = rail.bottom, rowRight = gutter, inRow = true;
+        if (count) {
+          const width = el.equipmentRow.offsetWidth * scale;
+          inRow = width <= rail.left - gutter * 2;
+          const top = inRow ? (rail.top + rail.bottom - equipmentHeight) / 2 : rail.bottom + 8;
+          bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
+          bannerStyle(el.equipment, "--hub-equipment-left", `${gutter}px`);
+          rowBottom = Math.max(rail.bottom, top + equipmentHeight);
+          rowRight = Math.ceil(gutter + width);
+        }
+        let controlsBottom = rowBottom, controlsRight = rowRight;
+        if (presets && !presets.hidden && getComputedStyle(presets).display !== "none" && presets.offsetHeight) {
+          // After the equipment on the rail's row where both fit, else on a row of its own under them.
+          const beside = inRow && rowRight + 12 + presets.offsetWidth <= rail.left - gutter;
+          const top = beside ? (rail.top + rail.bottom - presets.offsetHeight) / 2 : rowBottom + 8, left = beside ? rowRight + (count ? 12 : 0) : gutter;
+          bannerStyle(presets, "--banner-presets-top", `${top}px`);
+          bannerStyle(presets, "--banner-presets-left", `${left}px`);
+          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, (beside ? rail.left : window.innerWidth) - left - gutter)}px`);
+          controlsBottom = Math.max(controlsBottom, top + presets.offsetHeight);
+          controlsRight = Math.max(controlsRight, Math.ceil(left + presets.offsetWidth));
+        }
+        const bottom = `${controlsBottom + 8}px`;
+        bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
+        bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
+        bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        const foot = Math.round(controlsBottom + 8);
+        bannerStyle(document.body, "--banner-foot", `${foot}px`);
+        sheet.setBanner(foot, Math.round(rail.bottom + 8), controlsRight);
+      };
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
+        if (document.body.dataset.ui === "next") { fitNext(); return; }
         // The Sign in button's and the bell's room, set before the clock is measured: the clock stands clear of them. The
         // bell stands left of the Sign in button where that shows (`--hub-banner-bell-slot`, the buttons right of it).
         const accountWidth = accountTop().offsetWidth, bellWidth = bellTop().offsetWidth;
@@ -496,7 +538,7 @@
       };
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
-      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop()]) bannerResize.observe(node);
+      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
       if (presets) {
         bannerResize.observe(presets);
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });
