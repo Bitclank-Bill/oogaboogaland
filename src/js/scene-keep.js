@@ -1138,9 +1138,10 @@
     // (`lost`: a throw, a reply that is not JSON, the limiter or a busy server) is sent again exactly as it was, under
     // the same id, until a 200 or a 409 answers it; if it was saved after all, the server says so (`again`, the record
     // as it stands, whatever was saved since), and what this page played after the copy it sent is merged onto that,
-    // never the write itself a second time. A 409 to it merges it in once only when the server can say it was never
-    // saved (`unsaved`); unsure (the page's writes no longer kept), it is taken as saved, so at worst that one write's
-    // play is lost and nothing is counted twice.
+    // never the write itself a second time. A 409 to it merges it in once when the server can say it was never saved
+    // (`unsaved`, nearly always); unsure (what would show it saved has been dropped), it is taken as saved, the merge
+    // then keeping neither its spend nor what it bought or finished, so that one write's play is lost whole and
+    // nothing is counted twice.
     const PAGE = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => (n % 36).toString(36)).join("");
     let writes = 0;
     const writeId = () => `${PAGE}.${++writes}`;

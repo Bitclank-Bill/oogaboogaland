@@ -5,7 +5,10 @@
 // for each page (`PAGES_KEPT` pages, none older than `PAGE_KEEP_MS`). A page has one write unanswered at most and
 // sends the next only once it is answered, so its newest saved write tells how any write it sends again stands: the
 // same id is saved (answered as saved, `again`, never merged twice, however many writes came since), another means it
-// never was (the 409 says so, `unsaved`), and none kept leaves it unsure, which the page takes as saved.
+// never was (the 409 says so, `unsaved`). With none kept for its page, the record's `gone` (the highest revision of
+// any entry dropped, kept beside them) decides: a write sent on revision R is saved only as R + 1, so with nothing
+// past R dropped it never was (`unsaved`); only otherwise is it unsure, which the page takes as saved, its merge then
+// bringing back neither the write's spend nor what it bought (keep-progress.js `merge`).
 // Every answer with a record also carries its `summary` (the rules' own: level, rank, ship level and ship rank),
 // worked out here from what is stored, so the account's levels and ranks are the server's word, not the page's.
 // `data` is `{ p, purse, quests }`: the progress state the page's rules keep (src/js/keep-progress.js, imported here
@@ -85,11 +88,18 @@ export const creditOf = (raw) => {
   for (const k of CREDIT) out[k] = c && Number.isFinite(c[k]) ? Math.max(0, Math.min(P.POOL[k], c[k])) : P.POOL[k];
   return out;
 };
-/** Each page's newest saved write, kept beside the record's credit (`ws`): `[page, write id, revision, saved at]`. */
+/** Each page's newest saved write, kept beside the record's credit (`ws`): `[page, write id, revision, saved at]`; and
+ *  `gone`, the highest revision of any entry dropped (past `PAGES_KEPT`, older than `PAGE_KEEP_MS`, or of a shape no
+ *  longer read). */
 const writesOf = (raw) => {
   let c = null;
   try { c = typeof raw === "string" ? JSON.parse(raw) : null; } catch { c = null; }
-  return c && Array.isArray(c.ws) ? c.ws.filter((e) => Array.isArray(e) && e.length === 4 && typeof e[0] === "string" && typeof e[1] === "string" && Number.isInteger(e[2]) && Number.isFinite(e[3])).slice(-PAGES_KEPT) : [];
+  const all = c && Array.isArray(c.ws) ? c.ws : [], ok = (e) => Array.isArray(e) && e.length === 4 && typeof e[0] === "string" && typeof e[1] === "string" && Number.isInteger(e[2]) && Number.isFinite(e[3]);
+  let gone = c && Number.isInteger(c.gone) && c.gone >= 0 ? c.gone : 0;
+  for (const e of all) if (!ok(e) && Array.isArray(e) && Number.isInteger(e[1])) gone = Math.max(gone, e[1]);
+  const writes = all.filter(ok);
+  for (const e of writes.slice(0, -PAGES_KEPT)) gone = Math.max(gone, e[2]);
+  return { writes: writes.slice(-PAGES_KEPT), gone };
 };
 const WRITE_ID = /^([A-Za-z0-9]{8,32})\.[0-9]{1,9}$/, PAGES_KEPT = 32, PAGE_KEEP_MS = 7 * 86400e3;
 /** What the quests in `done` and not in `was` pay (keep-progress.js `QUEST_XP`, `SEA_QUESTS`, `QUEST_BANANAS`); nothing
@@ -137,7 +147,7 @@ const read = async (db, id) => {
   if (!row) return null;
   let data = null;
   try { data = dataOf(JSON.parse(row.data)); } catch { data = null; }
-  return { data, revision: row.revision, updated: row.updated_at, credit: creditOf(row.credit), writes: writesOf(row.credit) };
+  return { data, revision: row.revision, updated: row.updated_at, credit: creditOf(row.credit), ...writesOf(row.credit) };
 };
 
 export const createKeepProgressHandler = (session = getSessionFromRequest, now = () => Date.now()) => async (request, env) => {
@@ -163,21 +173,29 @@ export const createKeepProgressHandler = (session = getSessionFromRequest, now =
   // The same write again (its answer was lost on the way back, and the page sends it once more, as it sent it): it is
   // already saved, at `at`, so the record as it stands is answered (`again`), whatever was saved since, and the page
   // merges onto it only what it played after that write, never the write itself a second time. Its page's newest write
-  // being another, it was never saved, and a 409 says so (`unsaved`), so the page merges it in once.
+  // being another, or none kept and nothing past the revision it was sent on dropped (`gone`), it was never saved, and a
+  // 409 says so (`unsaved`), so the page merges it in once.
   const known = (rec) => {
     const mine = page && rec ? rec.writes.find((e) => e[0] === page) : null;
     if (mine && mine[1] === write && rec.data) return json({ revision: rec.revision, data: rec.data, cut: false, again: true, at: mine[2], summary: P.summary(rec.data.p) });
-    return json({ error: "stale", revision: rec ? rec.revision : 0, data: rec ? rec.data : null, unsaved: !!mine }, 409);
+    const unsaved = !write || !rec || !!mine || rec.gone <= body.revision;
+    return json({ error: "stale", revision: rec ? rec.revision : 0, data: rec ? rec.data : null, unsaved }, 409);
   };
   const have = stored ? stored.revision : 0;
   if (body.revision !== have) return known(stored);
   const at = now(), { cut, left } = bound(stored && stored.data, data, stored ? (at - stored.updated) / 1000 : 0, stored ? stored.credit : null), revision = have + 1;
-  const writes = (stored ? stored.writes : []).filter((e) => e[0] !== page && at - e[3] < PAGE_KEEP_MS);
+  let gone = stored ? stored.gone : 0;
+  const writes = [];
+  for (const e of stored ? stored.writes : []) {
+    if (e[0] === page) continue;
+    if (at - e[3] < PAGE_KEEP_MS) writes.push(e); else gone = Math.max(gone, e[2]);
+  }
   if (write) writes.push([page, write, revision, at]);
+  for (const e of writes.slice(0, -PAGES_KEPT)) gone = Math.max(gone, e[2]);
   try {
     const result = await env.DB.prepare(`INSERT INTO keep_progress (player_id, data, revision, updated_at, credit) VALUES (?1, ?2, ?3, ?4, ?6)
       ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, revision = excluded.revision, updated_at = excluded.updated_at, credit = excluded.credit
-      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify({ ...left, ws: writes.slice(-PAGES_KEPT) })).run();
+      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify({ ...left, ws: writes.slice(-PAGES_KEPT), gone })).run();
     if (!result.meta || result.meta.changes !== 1) return known(await read(env.DB, id));
   } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   return json({ revision, data, cut, summary: P.summary(data.p) });

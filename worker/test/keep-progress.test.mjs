@@ -394,10 +394,36 @@ test("regression: only the last eight write ids were kept, so a lost write resen
   assert.equal(stale.status, 409);
   assert.equal((await stale.json()).unsaved, true);
 
-  // A page none of whose writes is kept: unsure, which the page takes as saved, so nothing is counted twice.
-  const unsure = await call("PUT", { revision: one.revision, data: lost, w: "tabccccc.1" });
-  assert.equal(unsure.status, 409);
-  const u = await unsure.json();
-  assert.equal(u.unsaved, false);
-  assert.equal(P.merge(lost, record(100, 200), u.data, order).purse.bananas, 240, "never spent twice");
+  // A new page's first write, lost and sent again after another device saved: nothing past the revision it was sent
+  // on has been dropped, so it was never saved either.
+  const first = await call("PUT", { revision: one.revision, data: lost, w: "tabccccc.1" });
+  assert.equal(first.status, 409);
+  assert.equal((await first.json()).unsaved, true, "a first write is known as never saved");
+});
+
+test("regression: a new page's lost first write was taken as saved, keeping what it bought and refunding its price; it is known as never saved, and one truly unsure drops whole", async () => {
+  const { call, wait } = setup();
+  const order = () => 0;
+  const start = { ...record(100, 300), purse: { bananas: 300, owned: ["sword"], active: "sword", levels: {}, use: {} } };
+  const one = await (await call("PUT", { revision: 0, data: start, w: "tabaaaaa.1" })).json();
+  // A new page buys the maul for 200; its first write never arrives.
+  const bought = { ...one.data, purse: { ...one.data.purse, bananas: 100, owned: ["sword", "axe"] } };
+  wait(5);
+  // Another device saves meanwhile.
+  const b = await (await call("PUT", { revision: one.revision, data: { ...one.data, p: { ...one.data.p, xp: 150 } }, w: "tabbbbbb.1" })).json();
+  const resent = await call("PUT", { revision: one.revision, data: bought, w: "tabccccc.1" });
+  assert.equal(resent.status, 409);
+  const r = await resent.json();
+  assert.equal(r.unsaved, true);
+  const merged = P.merge(one.data, bought, r.data, order);
+  assert.deepEqual([merged.purse.bananas, merged.purse.owned], [100, ["sword", "axe"]], "bought once, paid once");
+  // Thirty-three other pages save after it: what would show it saved is dropped, and it is unsure.
+  let rev = b.revision;
+  for (let i = 0; i < 33; i++) { wait(1); rev = (await (await call("PUT", { revision: rev, data: r.data, w: `page${String(i).padStart(4, "0")}.1` })).json()).revision; }
+  const lone = await (await call("PUT", { revision: one.revision, data: bought, w: "tabddddd.1" })).json();
+  assert.equal(lone.unsaved, false, "with entries past its revision dropped, unsure");
+  // Taken as saved, its merge brings back neither the price nor the maul.
+  const taken = P.merge(bought, { ...bought, p: { ...bought.p, xp: bought.p.xp + 5 } }, lone.data, order);
+  assert.deepEqual([taken.purse.bananas, taken.purse.owned], [300, ["sword"]], "neither the spend nor what it bought");
+  assert.equal(taken.p.xp, lone.data.p.xp + 5, "what was played after it is kept");
 });
