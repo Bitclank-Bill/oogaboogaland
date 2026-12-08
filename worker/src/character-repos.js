@@ -30,7 +30,7 @@ const refusal = (message) => Object.assign(new Error(message), { refusal: true }
 const github = async (env, path) => {
   const headers = { accept: "application/vnd.github+json", "user-agent": "oogaboogaland-character-repos", "x-github-api-version": "2022-11-28" };
   if (env.GITHUB_TOKEN) headers.authorization = `Bearer ${env.GITHUB_TOKEN}`;
-  const reply = await fetch(`https://api.github.com/${path}`, { headers, redirect: "error", signal: AbortSignal.timeout(FETCH_MS) });
+  const reply = await fetch(`https://api.github.com/${path}`, { headers, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) });
   if (reply.status === 404) return { missing: true };
   if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
   return { body: await reply.json() };
@@ -38,7 +38,7 @@ const github = async (env, path) => {
 
 // A file at an exact commit from GitHub's raw host, read no further than `limit` bytes.
 const file = async (full, sha, path, limit) => {
-  const reply = await fetch(`https://raw.githubusercontent.com/${full}/${sha}/${path}`, { redirect: "error", signal: AbortSignal.timeout(FETCH_MS) });
+  const reply = await fetch(`https://raw.githubusercontent.com/${full}/${sha}/${path}`, { redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) });
   if (reply.status === 404) throw refusal(`${path} is missing`);
   if (!reply.ok) throw new Error(`${path}: GitHub answered ${reply.status}`);
   const text = await readBody(reply, limit);
@@ -95,7 +95,7 @@ const headOf = async (env, repoId, head) => {
   const headers = { accept: "application/vnd.github.sha", "user-agent": "oogaboogaland-character-repos", "x-github-api-version": "2022-11-28" };
   if (env.GITHUB_TOKEN) headers.authorization = `Bearer ${env.GITHUB_TOKEN}`;
   if (head) headers["if-none-match"] = `"${head}"`;
-  const reply = await fetch(`https://api.github.com/repositories/${repoId}/commits/HEAD`, { headers, redirect: "error", signal: AbortSignal.timeout(FETCH_MS) });
+  const reply = await fetch(`https://api.github.com/repositories/${repoId}/commits/HEAD`, { headers, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) });
   if (reply.status === 304) return { unchanged: true };
   if (reply.status === 404) return { missing: true };
   if (reply.status === 409) throw refusal("The repository has no commits yet");

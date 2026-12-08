@@ -37,7 +37,7 @@ export const appJwt = async (env, now = Math.floor(Date.now() / 1000)) => {
   return `${head}.${body}.${b64url(signature)}`;
 };
 
-const call = async (path, token, init = {}) => fetch(`https://api.github.com/${path}`, { ...init, redirect: "error", signal: AbortSignal.timeout(FETCH_MS),
+const call = async (path, token, init = {}) => fetch(`https://api.github.com/${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS),
   headers: { accept: "application/vnd.github+json", "user-agent": AGENT, "x-github-api-version": "2022-11-28", authorization: `Bearer ${token}`,
     ...(init.body ? { "content-type": "application/json" } : null) } });
 
