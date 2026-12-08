@@ -1134,11 +1134,16 @@
       try { progress.replace(p); purse.replace(d.purse); quests.replace(d.quests); } finally { adopting = false; }
       return true;
     };
-    // Each write carries an id (`w`). One whose answer never came back (`lost`: a throw, a reply that is not JSON, the
-    // limiter or a busy server) is sent again exactly as it was, under the same id, until a 200 or a 409 answers it; if
-    // it was saved after all, the server says so (`again`, the record as it stands, whatever was saved since), and
-    // what this page played after the copy it sent is merged onto that, never the write itself a second time.
-    const writeId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+    // Each write carries an id (`w`, this page's token and its count of writes). One whose answer never came back
+    // (`lost`: a throw, a reply that is not JSON, the limiter or a busy server) is sent again exactly as it was, under
+    // the same id, until a 200 or a 409 answers it; if it was saved after all, the server says so (`again`, the record
+    // as it stands, whatever was saved since), and what this page played after the copy it sent is merged onto that,
+    // never the write itself a second time. A 409 to it merges it in once only when the server can say it was never
+    // saved (`unsaved`); unsure (the page's writes no longer kept), it is taken as saved, so at worst that one write's
+    // play is lost and nothing is counted twice.
+    const PAGE = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => (n % 36).toString(36)).join("");
+    let writes = 0;
+    const writeId = () => `${PAGE}.${++writes}`;
     const push = async (keepalive = false) => {
       if (!loaded || busy || account === null) return;
       busy = true; pending = false;
@@ -1163,7 +1168,7 @@
         // merge taken here and written back at once (a purchase or a spend on either side stands).
         else if (r.status === 409) {
           lost = null; revision = b.revision;
-          if (b.data) { adopt(merged(base, b.data)); base = clone(b.data); }
+          if (b.data) { adopt(merged(resend && !b.unsaved ? send.data : base, b.data)); base = clone(b.data); }
           pending = true; wait = SYNC.soon;
         }
         // Refused for now (the limiter, the server busy): it is sent again later, under the same id.

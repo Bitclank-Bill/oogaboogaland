@@ -1,8 +1,11 @@
 // A signed-in player's Valhodl progress (D1 `keep_progress`, migration 0020), so it follows the account to any device.
 // `GET /api/keep/progress` answers the record (`{ revision, data }`, revision 0 and no data before the first save);
 // `PUT` takes `{ revision, data, w }` and saves it if `revision` is the one stored, else answers 409 with what is stored;
-// `w`, the page's id for the write, is kept with the record (its last `WRITES_KEPT`, each with its revision) so the
-// same write sent again is answered as saved, not merged twice, even after other writes.
+// `w`, the write's id (`<page>.<n>`: the page's own token and its count of writes), is kept with the record, the newest
+// for each page (`PAGES_KEPT` pages, none older than `PAGE_KEEP_MS`). A page has one write unanswered at most and
+// sends the next only once it is answered, so its newest saved write tells how any write it sends again stands: the
+// same id is saved (answered as saved, `again`, never merged twice, however many writes came since), another means it
+// never was (the 409 says so, `unsaved`), and none kept leaves it unsure, which the page takes as saved.
 // Every answer with a record also carries its `summary` (the rules' own: level, rank, ship level and ship rank),
 // worked out here from what is stored, so the account's levels and ranks are the server's word, not the page's.
 // `data` is `{ p, purse, quests }`: the progress state the page's rules keep (src/js/keep-progress.js, imported here
@@ -82,13 +85,13 @@ export const creditOf = (raw) => {
   for (const k of CREDIT) out[k] = c && Number.isFinite(c[k]) ? Math.max(0, Math.min(P.POOL[k], c[k])) : P.POOL[k];
   return out;
 };
-/** The ids the page gave the record's last writes, each with the revision it saved, kept beside its credit (`ws`). */
+/** Each page's newest saved write, kept beside the record's credit (`ws`): `[page, write id, revision, saved at]`. */
 const writesOf = (raw) => {
   let c = null;
   try { c = typeof raw === "string" ? JSON.parse(raw) : null; } catch { c = null; }
-  return c && Array.isArray(c.ws) ? c.ws.filter((e) => Array.isArray(e) && typeof e[0] === "string" && Number.isInteger(e[1])).slice(-WRITES_KEPT) : [];
+  return c && Array.isArray(c.ws) ? c.ws.filter((e) => Array.isArray(e) && e.length === 4 && typeof e[0] === "string" && typeof e[1] === "string" && Number.isInteger(e[2]) && Number.isFinite(e[3])).slice(-PAGES_KEPT) : [];
 };
-const WRITE_ID = /^[A-Za-z0-9-]{8,40}$/, WRITES_KEPT = 8;
+const WRITE_ID = /^([A-Za-z0-9]{8,32})\.[0-9]{1,9}$/, PAGES_KEPT = 32, PAGE_KEEP_MS = 7 * 86400e3;
 /** What the quests in `done` and not in `was` pay (keep-progress.js `QUEST_XP`, `SEA_QUESTS`, `QUEST_BANANAS`); nothing
  *  for a first write (`was` null), which `IMPORT` bounds. */
 const questReward = (was, done) => {
@@ -156,22 +159,26 @@ export const createKeepProgressHandler = (session = getSessionFromRequest, now =
   const data = isObject(body) ? dataOf(body.data) : null;
   const write = body.w === undefined ? null : typeof body.w === "string" && WRITE_ID.test(body.w) ? body.w : false;
   if (!data || write === false || !int(body.revision, 0, Number.MAX_SAFE_INTEGER - 1)) return json({ error: "invalid" }, 400);
-  const have = stored ? stored.revision : 0;
+  const page = write ? write.slice(0, write.indexOf(".")) : null;
   // The same write again (its answer was lost on the way back, and the page sends it once more, as it sent it): it is
   // already saved, at `at`, so the record as it stands is answered (`again`), whatever was saved since, and the page
-  // merges onto it only what it played after that write, never the write itself a second time.
-  const before = write && stored && stored.data ? stored.writes.find((e) => e[0] === write) : null;
-  if (before && before[1] === body.revision + 1) return json({ revision: have, data: stored.data, cut: false, again: true, at: before[1], summary: P.summary(stored.data.p) });
-  if (body.revision !== have) return json({ error: "stale", revision: have, data: stored ? stored.data : null }, 409);
+  // merges onto it only what it played after that write, never the write itself a second time. Its page's newest write
+  // being another, it was never saved, and a 409 says so (`unsaved`), so the page merges it in once.
+  const known = (rec) => {
+    const mine = page && rec ? rec.writes.find((e) => e[0] === page) : null;
+    if (mine && mine[1] === write && rec.data) return json({ revision: rec.revision, data: rec.data, cut: false, again: true, at: mine[2], summary: P.summary(rec.data.p) });
+    return json({ error: "stale", revision: rec ? rec.revision : 0, data: rec ? rec.data : null, unsaved: !!mine }, 409);
+  };
+  const have = stored ? stored.revision : 0;
+  if (body.revision !== have) return known(stored);
   const at = now(), { cut, left } = bound(stored && stored.data, data, stored ? (at - stored.updated) / 1000 : 0, stored ? stored.credit : null), revision = have + 1;
+  const writes = (stored ? stored.writes : []).filter((e) => e[0] !== page && at - e[3] < PAGE_KEEP_MS);
+  if (write) writes.push([page, write, revision, at]);
   try {
     const result = await env.DB.prepare(`INSERT INTO keep_progress (player_id, data, revision, updated_at, credit) VALUES (?1, ?2, ?3, ?4, ?6)
       ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, revision = excluded.revision, updated_at = excluded.updated_at, credit = excluded.credit
-      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify({ ...left, ws: write ? [...(stored ? stored.writes : []), [write, revision]].slice(-WRITES_KEPT) : stored ? stored.writes : [] })).run();
-    if (!result.meta || result.meta.changes !== 1) {
-      const now2 = await read(env.DB, id);
-      return json({ error: "stale", revision: now2 ? now2.revision : 0, data: now2 ? now2.data : null }, 409);
-    }
+      WHERE keep_progress.revision = ?5`).bind(id, JSON.stringify(data), revision, at, have, JSON.stringify({ ...left, ws: writes.slice(-PAGES_KEPT) })).run();
+    if (!result.meta || result.meta.changes !== 1) return known(await read(env.DB, id));
   } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   return json({ revision, data, cut, summary: P.summary(data.p) });
 };
