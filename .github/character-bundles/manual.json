@@ -1,22 +1,7 @@
 {
   "version": 1,
   "lane": "manual",
-  "openedOn": "2026-12-07",
-  "round": "d8255a0b29b54b4aaa41adba08a64e95a8f284de",
-  "entries": [
-    {
-      "pr": 1112,
-      "head": "e459c75d241555e43c69e915e9fca66f447f6174",
-      "author": "Bitclank-Bill",
-      "path": "src/characters/Bitcoin-Bill.js",
-      "base": "4451a91e0ba9f8d68226f5e18521ba9afc09e7d7",
-      "hash": "d83e7085e6f4467d336a198da809df463c588d273bfc144fb11f327e333b9564",
-      "lane": "manual",
-      "queuedAt": "2026-12-07T01:16:52.290Z",
-      "versions": {
-        "day": "2026-12-07",
-        "count": 1
-      }
-    }
-  ]
+  "openedOn": "2026-12-08",
+  "round": "b879ab92b8b895b8945760c22b52492d218ecaf1",
+  "entries": []
 }
