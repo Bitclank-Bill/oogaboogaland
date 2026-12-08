@@ -375,8 +375,11 @@
 
   // ---------- the engine ----------
   // `play(key, o)`: o.root the room's root node, o.az the plinth's azimuth (degrees, the room's: from the front toward
-  // +x), o.eye where the visitor's eye stands, o.aspect the view's width over its height and o.fov its vertical field
-  // (degrees), o.window the wall's window where it is not the stage's own ({ low, high } in degrees over the eye, top the height in metres it stays under), o.from where the visitor stands, o.turn(x, y, z) turning their view to a point (the pilot's, once:
+  // +x), or o.at the point ({ x, z }) it stands over in place of the wall, turned to face where the visitor stands as
+  // it starts; o.eye where the visitor's eye stands, o.aspect the view's width over its height and o.fov its vertical field
+  // (degrees), o.window the window where it is not the stage's own ({ low, high } in degrees over the eye, top the
+  // height in metres it stays under, floor the height its foot never goes under: the window then rises to start
+  // there, as tall in degrees), o.from where the visitor stands, o.turn(x, y, z) turning their view to a point (the pilot's, once:
   // pressing WATCH asked for it), o.holo whether the hologram's glass and
   // light are drawn (WebGL), o.lights the scene's render options (dimmed in place, given back), o.ui the caption
   // strip's elements (`voice` its read-aloud toggle, `who` the button that changes the voice), o.sound the game's sound (`muted`, `subscribe`, `channel`), o.done
@@ -384,14 +387,15 @@
   const play = (key, o) => {
     const script = SHOWS[key], W = o.window || STAGE;
     if (!script) throw new Error(`No Genesis show "${key}"`);
-    const a = o.az * DEG, holo = !!o.holo, geos = [], labels = [];
+    const at = o.at || null, a = at ? Math.atan2(at.x - o.eye.x, o.eye.z - at.z) : o.az * DEG, holo = !!o.holo, geos = [], labels = [];
     const group = createNode({ rotation: { x: 0, y: -a, z: 0 } }), parts = createNode();
     addChild(group, parts);
     // The stage's size: from where the visitor stands, the window of the wall between STAGE.low and STAGE.high over
     // their eye, the hologram filling its height (or STAGE.wide of the view's width on a narrow screen).
-    const cx = STAGE.R * Math.sin(a), cz = -STAGE.R * Math.cos(a), dist = Math.max(4, Math.hypot(cx - o.eye.x, cz - o.eye.z));
+    const cx = at ? at.x : STAGE.R * Math.sin(a), cz = at ? at.z : -STAGE.R * Math.cos(a), dist = Math.max(4, Math.hypot(cx - o.eye.x, cz - o.eye.z));
     const hHalf = Math.atan(Math.tan(o.fov / 2 * DEG) * o.aspect), Z = script.size || SIZE;
-    const y0 = Math.max(STAGE.floor, o.eye.y + dist * Math.tan(W.low * DEG)), y1 = Math.min(W.top || Infinity, W.under ? o.eye.y + (W.under.y - o.eye.y) * dist / (dist + W.under.r - STAGE.R) - W.under.gap : Infinity, o.eye.y + dist * Math.tan(W.high * DEG));
+    const low = W.floor ? Math.max(W.low * DEG, Math.atan2(W.floor - o.eye.y, dist)) : W.low * DEG, high = low + (W.high - W.low) * DEG;
+    const y0 = Math.max(STAGE.floor, o.eye.y + dist * Math.tan(low)), y1 = Math.min(W.top || Infinity, W.under ? o.eye.y + (W.under.y - o.eye.y) * dist / (dist + W.under.r - STAGE.R) - W.under.gap : Infinity, o.eye.y + dist * Math.tan(high));
     const scale = Math.min((y1 - y0) / Z.h, 2 * dist * Math.tan(hHalf) * STAGE.wide / Z.w);
     const foot = y0 - Z.foot * scale;
     group.position.x = cx; group.position.y = foot; group.position.z = cz;
