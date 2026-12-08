@@ -1170,7 +1170,7 @@
         // merge taken here and written back at once (a purchase or a spend on either side stands).
         else if (r.status === 409) {
           lost = null; revision = b.revision;
-          const saved = resend && !b.unsaved && b.data && PROG.holds(b.data, send.data, base, order);
+          const saved = resend && !b.unsaved && b.data && PROG.holds(b.data, send.data, base);
           if (b.data) { adopt(merged(saved ? send.data : base, b.data)); base = clone(b.data); }
           pending = true; wait = SYNC.soon;
         }

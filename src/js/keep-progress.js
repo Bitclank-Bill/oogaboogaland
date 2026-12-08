@@ -220,18 +220,18 @@
     for (const id of Object.keys(mine.quests || {})) { const a = mine.quests[id], b = quests[id]; if (a !== BQ[id] && (b === undefined || order(id, a) > order(id, b))) quests[id] = a; }
     return { p, purse, quests };
   };
-  // Whether `stored` holds everything `sent` added since `base`: each thing owned, done, bought or fitted, each rank
-  // raised and each quest step taken. Nothing of those is ever taken away once saved, so a stored copy that lacks any
-  // shows `sent` was never saved (a write the server could not vouch for, scene-keep.js `sync`).
-  const holds = (stored, sent, base, order) => {
+  // Whether `stored` holds everything `sent` added since `base`: each thing owned, done, bought or fitted and each rank
+  // raised. Nothing of those is ever taken away once saved, so a stored copy that lacks any shows `sent` was never saved
+  // (a write the server could not vouch for, scene-keep.js `sync`). Quest steps are left out: play moves some back
+  // (Cannon Basics `battle` to `tower`, Siege of Outpost `battle` to `sail`), and what a quest pays is in `done`.
+  const holds = (stored, sent, base) => {
     const B = base || { p: fresh(), purse: {}, quests: {} };
     const all = (st = [], s = [], b = []) => s.every((id) => b.includes(id) || st.includes(id));
     const ranks = (st = {}, s = {}, b = {}, floor = 0) => Object.keys(s).every((k) => s[k] <= (b[k] || floor) || (st[k] || floor) >= s[k]);
-    const SU = stored.p.upgrades || {}, BU = B.p.upgrades || {}, SQ = stored.quests || {}, BQ = B.quests || {};
+    const SU = stored.p.upgrades || {}, BU = B.p.upgrades || {};
     return all(stored.p.ships, sent.p.ships, B.p.ships) && all(stored.p.done, sent.p.done, B.p.done) && all(stored.p.shot, sent.p.shot, B.p.shot) && all(stored.p.gear, sent.p.gear, B.p.gear)
       && all(stored.purse.owned, sent.purse.owned, (B.purse || {}).owned) && ranks(stored.purse.levels, sent.purse.levels, (B.purse || {}).levels, 1)
-      && Object.keys(sent.p.upgrades || {}).every((c) => ranks(SU[c], sent.p.upgrades[c], BU[c]))
-      && Object.keys(sent.quests || {}).every((id) => sent.quests[id] === BQ[id] || (SQ[id] !== undefined && order(id, SQ[id]) >= order(id, sent.quests[id])));
+      && Object.keys(sent.p.upgrades || {}).every((c) => ranks(SU[c], sent.p.upgrades[c], BU[c]));
   };
 
   BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,

@@ -433,17 +433,29 @@ test("regression: an unsure write taken as saved kept a rank bought on top of it
   const at = (hull, bananas, sword) => ({ ...record(100, bananas), p: { ...record(100).p, upgrades: hull ? { small: { hull } } : {} }, purse: { bananas, owned: ["sword"], active: "sword", levels: sword ? { sword } : {}, use: {} } });
   // The account holds hull rank 0 and 1,000 bananas; the lost write bought rank 1 for 200 and the page then rank 2 for 600.
   const stored = at(0, 1000), sent = at(1, 800), mine = at(2, 200);
-  assert.equal(P.holds(stored, sent, stored, order), false, "the stored copy lacks rank 1: never saved");
+  assert.equal(P.holds(stored, sent, stored), false, "the stored copy lacks rank 1: never saved");
   const once = P.merge(stored, mine, stored, order);
   assert.deepEqual([once.p.upgrades.small.hull, once.purse.bananas], [2, 200], "both ranks, both paid");
   // Merged against the copy it sent anyway, a rank stacked past one the stored copy lacks is credited only as raised.
   const shy = P.merge(sent, mine, stored, order);
   assert.deepEqual([shy.p.upgrades.small.hull, shy.purse.bananas], [1, 400], "one rank, one price");
   // Weapon levels the same.
-  assert.equal(P.holds(at(0, 1000), at(0, 800, 2), at(0, 1000), order), false, "a level the stored copy lacks: never saved");
+  assert.equal(P.holds(at(0, 1000), at(0, 800, 2), at(0, 1000)), false, "a level the stored copy lacks: never saved");
   const lv = P.merge(at(0, 800, 2), at(0, 200, 3), at(0, 1000), order);
   assert.equal(lv.purse.levels.sword, 2, "only the level raised since, on level 1");
   assert.ok(purseOf(lv.purse), "and the purse still loads");
   // Saved after all, the stored copy holds it.
-  assert.equal(P.holds(at(1, 800), sent, stored, order), true);
+  assert.equal(P.holds(at(1, 800), sent, stored), true);
+});
+
+test("regression: a quest step another device moved back made a saved write look never saved, counting its XP twice; quest steps no longer decide", () => {
+  const STEPS = { cannon: ["tower", "battle", "report", "done"], outpost: ["sail", "battle", "report", "done"] };
+  const order = (id, step) => (STEPS[id] || []).indexOf(step);
+  const at = (xp, cannon, outpost) => ({ ...record(xp), quests: { cannon, outpost } });
+  // The lost write took both quests to `battle` and earned 50 XP; another device then lost the tower and the siege,
+  // moving both back, and saved 20 XP more. The write was saved.
+  const base = at(100, "tower", "sail"), sent = at(150, "battle", "battle"), stored = at(170, "tower", "sail");
+  assert.equal(P.holds(stored, sent, base), true, "a step moved back is no proof the write was never saved");
+  const merged = P.merge(sent, { ...sent, p: { ...sent.p, xp: 155 } }, stored, order);
+  assert.equal(merged.p.xp, 175, "the write's 50 XP counted once, with what was played after it");
 });
