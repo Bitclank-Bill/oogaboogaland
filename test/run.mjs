@@ -40665,7 +40665,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const gone = !("shelf" in BL.pokerSpeakeasy) && !("bookcase" in P.salons);
     const controlNear = () => P.salons.targets.some(n => n.visible && Math.hypot(n.position.x - x, n.position.z - z) < 3);
     const feet = D.pilot.player.root.position, r = D.pilot.player.bodyRadius;
-    D.pilot.navigate({ position: { x, y: 0, z: z + 3.4 }, yaw: 0, pitch: .17, dist: 3 });
+    D.pilot.navigate({ framed: true, position: { x, y: 0, z: z + 3.4 }, yaw: 0, pitch: .17, dist: 3 });
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
     __ooga.advance(2, 1 / 30);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" })); __ooga.advance(.1, 1 / 30);
@@ -54065,7 +54065,13 @@ const integrationChecks = async BL => {
   const pool=BL.remotePlayers.create({root:sceneRoot,crew,visible:r=>r.zone==="dsb-outside"});
   records.set(72,{id:72,login:"peer",display:"Peer",body:"w-s-bitcoin",zone:"outside",x:1,y:0,z:2,yaw:0});pool.update(.1);
   record("integration remotes: hub actors stay out of DSB",pool.stats().remotePlayers===0&&sceneRoot.children.every(n=>!n.visible));
+  // A reserved peer can be hidden by the scene or have no head in the camera's view.
+  let fontWrites = 0;
+  const quietOverlay = { save() {}, restore() {}, set font(value) { fontWrites++; } };
+  pool.drawNames(quietOverlay, () => null);
   records.get(72).zone="dsb-outside";pool.update(.1);
+  pool.drawNames(quietOverlay, () => null);
+  record("remote nameplates: hidden and unprojectable peers leave the canvas font alone", fontWrites === 0 && !pool.nameplate(72));
   record("integration remotes: exterior shares one body and collision actor",pool.stats().remotePlayers===1&&pool.actors().length===1);
   const jetNodes=()=>{const out=[],walk=n=>{if(n.geometry===BL.hubModels.jetpack())out.push(n);for(const c of n.children)walk(c);};walk(sceneRoot);return out;};
   records.get(72).jet=5;pool.update(.1);
