@@ -4,7 +4,8 @@ Status: the baked format, its validator, the repository reader, the Worker's sid
 built, and one character has moved: w-s-bitcoin's Ooga is read from
 [w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker's side is on in staging
 (`CHARACTER_REPOS`) and off in production; saving from the studio waits on the island's GitHub App (Saving from the
-island, below). Still to do: a "Check now" button in the page and new handles not yet in the cast. How a contributor's
+island, below). Still to do: a "Check now" button in the page, new handles not yet in the cast, and the body version
+rules (Body versions and lands, agreed and not yet built). How a contributor's
 agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 
 ## What exists now
@@ -127,7 +128,7 @@ characters/<handle>/
 ```json
 {
   "standard": 1,
-  "characters": ["satoshi-ooga", "satoshi-ooga-winter"]
+  "characters": ["satoshi-ooga"]
 }
 ```
 
@@ -135,9 +136,8 @@ characters/<handle>/
   own account, so nothing is linked by hand: making it is the opt-in. The Worker finds it
   by that name, then records its numeric repository id and checks the owner's numeric
   account id, so a rename keeps it and a transfer cannot hand a character to someone else.
-- **Handles.** A handle is reserved to the account the first time it is published,
-  checked against the existing cast and reserved names. An account holds at most a
-  few characters (four, say), one of which it plays as its own Ooga.
+- **One character.** An account publishes exactly one character, its own Ooga, under the
+  handle the island's cast keys to its login (Body versions and lands, rule 1).
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
 
@@ -175,7 +175,7 @@ once. It carries no secret and is never believed: it only says which repository 
 `character.json` is canonical JSON, a few rules wide:
 
 - `standard` and `body`: the repository standard and the **body version** it was
-  baked against (see Versions).
+  baked against (see Body versions and lands).
 - `handle`, `display`, `joined`: as today's character files.
 - `look`: the documented look fields only (skin, hair, fur, height, build and the
   listed flags).
@@ -227,7 +227,7 @@ it downloads it and every page draws it:
 - **Detail** (vertices and faces), which is the cost on every viewer's GPU. This is the budget worth tiering. Today's
   median Ooga is a sensible free amount; the cap above, about Bitcoin-Bill, is the most any tier should reach.
 - **Bytes**, which follows detail closely and costs download and storage.
-- **Characters per account and versions per day**, which cost storage and review attention.
+- **Revisions per day**, which cost storage and review attention. Characters per account are not a budget: every account has one.
 
 Two things stay the same for every tier, so paying buys detail, not an advantage: the body's size and reach (its
 envelope), and the switches it may turn on. A crowded place can still draw distant or numerous Oogas at lower detail
@@ -235,21 +235,82 @@ whatever their tier. The account's tier comes from the server, never from the fi
 an argument.
 
 
-Bodies will change: more realistic proportions, more joints, new movement. A
-character is baked against one **body version**, and the island supports more than
-one at a time.
+## Body versions and lands
 
-- Each body version is a published spec: its parts, their frames and envelopes, its
-  attachment points and the behaviours it offers.
-- When we ship a new body version, the old one keeps working for a stated window (a
-  few months). During it, old characters are drawn on the old rig, mapped onto the new
-  animation where the new rig adds joints (an extra joint moves with its parent).
-- Each new version comes with a migration guide: what moved, what is new, and for the
-  kit's builders what changed. A contributor who builds from source re-runs the bake
-  against the new kit and fixes what the guide lists. One who edits in the studio
-  presses "Upgrade" and checks the result.
-- After the window, a character still on the old version falls back to the hashed
-  default look until its owner upgrades. The studio warns them well before that.
+This is the rule every character and every land follows. It is agreed; the parts marked *to build* are not code yet.
+
+### Terms
+
+- A **body version** is the contract a character is baked against: its parts, their frames and envelopes, its
+  attachment points and the behaviours it offers. Versions are named `hero-1`, `hero-2`, ... and ordered by that
+  number. `hero-1` is today's modelled body (`BODY` in `character-baked.js`).
+- A **revision** is one published `character.json`, stored by its digest. It names exactly one body version.
+- A **land** is anything that draws players' Oogas: each scene of the island, an integrated scene, and an independent
+  land that chooses to draw OBL characters from the public published files.
+- The **default Ooga** of a body version is the look hashed from the account's login at that version, as a new
+  player's is today. It is never stored, so every land can make it.
+
+### The rules
+
+1. **One character per account.** `ooga.json` names exactly one character, the one the island's cast keys to that
+   login. Pets, costumes and seasonal looks are the wardrobe's, not extra characters. The validator refuses a manifest
+   that names more than one.
+2. **The island keeps one revision per body version.** For each account it keeps the current revision and the last
+   good revision at every older body version that account ever published (its **shelf**). Publishing at `hero-3`
+   never deletes the `hero-2` revision; a newer `hero-2` push replaces the old `hero-2` one. Withdrawing the character
+   (the manifest stops naming it, the repository goes private, is deleted or is transferred) withdraws the whole shelf.
+3. **A land declares which body versions it can draw, and two choices.** Nothing else about versions is a land's to
+   decide or to code:
+
+   ```js
+   bodies: {
+     oldest: "hero-1",      // the oldest body version it draws
+     newest: "hero-2",      // the newest
+     older: "upgrade",      // a character older than "oldest": "upgrade" (default) or "default"
+     newer: "previous",     // a character newer than "newest": "previous" (default) or "default"
+   }
+   ```
+
+   An island scene sets it on its scene object (a scene without one draws what the island draws). An independent land
+   that draws OBL characters puts it in its `cave-connection.json` and its directory entry.
+4. **One shared function decides what is shown.** `resolve(shelf, land)` (*to build*, in a shared module both the page
+   and the Worker load, as `character-baked.js` is) returns the revision to draw and why:
+
+   | The account's current revision is... | The land draws... |
+   |---|---|
+   | within `oldest`..`newest` | the current revision |
+   | newer than `newest`, `newer: "previous"` | the newest revision on the shelf within the range; if there is none, the default Ooga at `newest` |
+   | newer than `newest`, `newer: "default"` | the default Ooga at `newest` |
+   | older than `oldest`, `older: "upgrade"` | the current revision run through the upgrade steps up to the newest version within the range; if a step is missing, the default Ooga at `newest` |
+   | older than `oldest`, `older: "default"` | the default Ooga at `newest` |
+
+   No land writes its own fallback. Every land showing the same player the same way is the point: a player who walks
+   from one land into another sees their Ooga change only where those lands' ranges differ.
+5. **Whoever ships a new body version ships its upgrade step.** A new version `hero-N+1` comes with
+   `upgrade["hero-N"]`, a pure function from a `hero-N` revision to a `hero-N+1` one (an extra joint moves with its
+   parent, a moved attachment point is moved), or with an explicit `null` and the reason in its spec, in which case
+   older characters fall to the default Ooga in lands that no longer draw `hero-N`. Steps chain. There are no downgrade
+   steps; the shelf covers a land that is behind.
+6. **The island's support window.** The main island draws a body version for at least six months after its successor
+   ships, and the version's spec states the date it ends. The studio warns an owner from 60 days before, and offers
+   Upgrade. Other lands set their own range, and say so in their declaration.
+7. **A player is told.** Where a land draws a fallback, the player's own tooltip and the studio say which (shown as
+   your `hero-1` Ooga here; shown as your default Ooga here, and why), so nobody wonders where their look went.
+
+### What changes where (to build)
+
+- **Shared module** (`character-versions.js`): `BODIES` in order, each with the date it shipped, its support end and
+  its upgrade step; `resolve(shelf, land)`; the land declaration's validator.
+- **Validator** (`character-baked.js`): accept any body version in `BODIES`, not only `hero-1`; refuse a manifest with
+  more than one character.
+- **Worker** (`character-repos.js`): keep one row per account and body version in `character_published`; the published
+  list gives each handle its shelf (`{ handle, current, shelf: { "hero-1": digest, ... } }`); the room carries the
+  shelf's digests rather than one.
+- **Page** (`character-live.js`): resolve each Ooga against the active scene's declaration, and resolve again when the
+  scene changes.
+- **Checks:** a suite check that every scene's declaration (or the island's) is valid and that `resolve` is the only
+  path from a shelf to a drawn Ooga; a check that each body version but the first has an upgrade step or a stated
+  `null`; the directory's validator refuses an entry that draws OBL characters without a declaration.
 
 ## The kit and the studio
 
@@ -288,10 +349,5 @@ one at a time.
 
 ## Open questions
 
-- How many characters may one account hold, and may one be a character that is not
-  their own Ooga (a pet, a costume)?
 - Does a contributor's own Ooga still need to be a contributor (a merged PR), or is
   linking a repository enough?
-- Should the studio commit for the contributor, which needs a GitHub permission we do
-  not ask for today, or only hand them the file?
-- How long should an old body version keep working?

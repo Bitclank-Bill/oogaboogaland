@@ -483,8 +483,8 @@ README.md                             optional
 { "standard": 1, "characters": ["<login>"] }
 ```
 
-No other fields. Up to four handles may be listed, but today the island accepts only the
-one its cast already has for this login, so list just that.
+No other fields, and exactly one handle: an account has one character, its own Ooga. Pets,
+costumes and seasonal looks go on it through the wardrobe, never as a second character.
 
 `character.json` is the Ooga **baked**: plain data the bake tool writes from the character
 file, never code. Never write it by hand. The island never runs anything in the repository;
@@ -580,6 +580,26 @@ a change to the character file's own code.
   file changes nothing: the last good version stays up.
 - To go back to the island's own copy, remove the handle from `ooga.json` (or delete the
   repository) and push.
+
+### Body versions
+
+Every baked file names the **body version** it was baked against (`hero-1` today). When the
+island ships a new body, the player's file keeps working on the old one for at least six
+months; the studio warns them 60 days before that ends and offers Upgrade, and an agent
+re-bakes with the new kit and fixes what its migration guide lists.
+
+Each place in the world says which body versions it draws. Tell the player what that means
+for them, in these words:
+
+- **A place behind them** (it does not draw their new body yet) shows their last Ooga from a
+  body it does draw, kept by the island automatically; never delete old versions to "clean
+  up", there is nothing to delete.
+- **A place ahead of them** (it no longer draws their old body) upgrades their Ooga where the
+  new body allows it, and otherwise shows their default Ooga until they upgrade.
+- Wherever a fallback shows, their tooltip and the studio say so.
+
+The whole rule is Body versions and lands in [character-repos.md](character-repos.md). Never
+work round it in a character file: no hook, data or file layout changes what a place draws.
 
 ### Save from the studio
 
