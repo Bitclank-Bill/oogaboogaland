@@ -177,7 +177,10 @@ const gif = (frames, w, h, delay) => {
       else { put(256); codes = new Map(); next = 258; size = 9; }
       prefix = k;
     }
-    put(prefix); put(257);
+    put(prefix);
+    // The reader adds a code for that last one and widens as it would after any other, before it reads the end.
+    if (next === 1 << size && size < 12) size++;
+    put(257);
     if (bits) bytes.push(acc & 255);
     for (let i = 0; i < bytes.length; i += 255) { const block = bytes.slice(i, i + 255); out.push(block.length, ...block); }
     out.push(0);
