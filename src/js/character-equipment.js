@@ -330,7 +330,8 @@
           node.rotation.x = 0.55; node.position.y = -0.7 * h / 16; node.position.z = 0.45 * h / 16;
         }
       }
-      if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R") node.position.y = 2 * h / 16;
+      // Bill's lift sets the hats drawn for other heads on his; his mail helm was drawn on his own head, as his own is.
+      if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R" && selected.item !== "bitcoin-bill-mail-helm") node.position.y = 2 * h / 16;
       const seat = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       if (seat) {
         // Seat the crown on the measured top, centred over it, grown or narrowed to its width and depth.
