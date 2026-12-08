@@ -217,6 +217,15 @@ test("character repos: the room's minute sweep reads connected players' reposito
   assert.deepEqual(gh.calls, []);
 });
 
+test("character repos: deleting the account deletes what was kept for its repository", async (t) => {
+  const { DB, env, me } = setup(t);
+  await syncRepository(env, me, { force: true });
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_published WHERE player_id = 100").get().n, 1);
+  DB.raw.prepare("DELETE FROM players WHERE id = 100").run();
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_repos WHERE player_id = 100").get().n, 0);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_published WHERE player_id = 100").get().n, 0);
+});
+
 test("character repos: a sweep reads at most a few accounts, the longest unread first", async (t) => {
   const { DB, env } = setup(t);
   const now = Math.floor(Date.now() / 1000);
