@@ -33155,7 +33155,59 @@ const dsbRecordingChecks = async () => {
     lazy(muted) && lazy(saver), JSON.stringify({ muted, saver }));
 };
 
+const partyRadioVisibilityChecks = async () => {
+  let nextTimer = 1;
+  const timers = new Map(), elements = [], metadata = [];
+  const fakeSetTimeout = (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; };
+  const fakeClearTimeout = (id) => { timers.delete(id); };
+  const timerCount = (ms) => [...timers.values()].filter((timer) => timer.ms === ms).length;
+  const listeners = {};
+  const document = { hidden: false, addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); }, removeEventListener: (name, fn) => { listeners[name] = (listeners[name] || []).filter((f) => f !== fn); } };
+  const visibility = () => { for (const fn of [...(listeners.visibilitychange || [])]) fn(); };
+  const param = () => ({ value: 0, setTargetAtTime() {}, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} });
+  const node = () => ({ gain: param(), frequency: {}, delayTime: {}, connect() {}, disconnect() {} });
+  const audio = { currentTime: 0, sampleRate: 48000, state: "running", destination: {}, suspends: 0, resumes: 0,
+    createGain: node, createBiquadFilter: node, createDelay: node, createMediaElementSource: node, close: async () => {},
+    suspend: async () => { audio.suspends++; audio.state = "suspended"; }, resume: async () => { audio.resumes++; audio.state = "running"; },
+    createAnalyser: () => ({ ...node(), getFloatTimeDomainData(a) { a.fill(0); }, getByteFrequencyData() {} }) };
+  const page = {
+    window: { BL: { sound: { muted: false, subscribe: () => () => {}, channel: () => ({ gain: 1, node: (ctx, to) => to || audio.destination, subscribe: () => () => {}, show() {}, release() {} }) } } },
+    location: { search: "" }, navigator: { userActivation: { hasBeenActive: true } }, URLSearchParams, Date, performance, document,
+    setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+    AbortController: class { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } },
+    fetch: (url, options) => { metadata.push(options.signal); return new Promise(() => {}); },
+    AudioContext: function () { return audio; },
+    Audio: function () {
+      const element = { currentTime: 0, pauses: 0, plays: 0, play: async () => { element.plays++; }, pause() { element.pauses++; },
+        removeAttribute(name) { if (name === "src") element.src = ""; }, load() {} };
+      elements.push(element); return element;
+    }
+  };
+  runGame(await readFile(new URL("../src/js/timechain-party-radio.js", import.meta.url), "utf8"), page);
+  const radio = page.window.BL.timechainPartyRadio.create();
+  elements[0].onplaying();
+  document.hidden = true; visibility();
+  const hidden = { pauses: elements[0].pauses, suspends: audio.suspends, aborted: metadata[0]?.aborted,
+    metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000), stats: radio.stats };
+  document.hidden = false; visibility(); visibility();
+  const shown = { elements: elements.length, resumes: audio.resumes, metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000) };
+  elements[1]?.onplaying();
+  const resumed = { metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000), starts: radio.stats.starts };
+  radio.dispose();
+  const waiting = page.window.BL.timechainPartyRadio.create(), beforeWaiting = elements.length;
+  document.hidden = true; visibility(); document.hidden = false; visibility();
+  const notPlaying = { newElements: elements.length - beforeWaiting, starts: waiting.stats.starts, watchdog: timerCount(12000), metaTimer: timerCount(20000) };
+  waiting.dispose();
+  record("lifecycle media: hidden party radio aborts metadata and suspends its stream, resuming once only after it was playing",
+    hidden.pauses === 1 && hidden.suspends === 1 && hidden.aborted === true && hidden.metadata === 1
+      && hidden.watchdog === 0 && hidden.metaTimer === 0 && hidden.stats.elements === 0
+      && shown.elements === 2 && shown.resumes === 1 && shown.metadata === 1 && shown.watchdog === 1 && shown.metaTimer === 0
+      && resumed.metadata === 2 && resumed.watchdog === 0 && resumed.metaTimer === 1 && resumed.starts === 2
+      && notPlaying.newElements === 0 && notPlaying.starts === 1 && notPlaying.watchdog === 0 && notPlaying.metaTimer === 0,
+    JSON.stringify({ hidden, shown, resumed, notPlaying }));
+};
 const partyRadioChecks = async () => {
+  await partyRadioVisibilityChecks();
   const context = { window: { BL: {} } };
   runInNewContext(await readFile(new URL("../src/js/timechain-party-radio.js", import.meta.url), "utf8"), context);
   const P = context.window.BL.timechainPartyRadio, SR = 48000, BPM = 128, T0 = 0.2, SECS = 12;
