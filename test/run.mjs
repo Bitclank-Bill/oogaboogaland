@@ -42968,8 +42968,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   })()`);
   const arrived = await b.evaluate(`__joins.read()`);
   const signedInBells = await b.evaluate(bellState);
-  record("join alerts: a signed-out arrival shows no notification bell, and signing in puts one in the banner, closed, with none on any panel",
-    !signedOutBells.shown && signedOutBells.panelBells === 0 && bellReady(signedInBells), JSON.stringify({ signedOutBells, signedInBells }));
+  record("join alerts: a signed-out arrival shows the notification bell closed with nothing counted, and signing in keeps it in the banner, closed, with none on any panel",
+    bellReady(signedOutBells) && signedOutBells.count === "" && bellReady(signedInBells), JSON.stringify({ signedOutBells, signedInBells }));
   const joins = await b.evaluate(`(() => { const W = __joins, out = {};
     W.join(3, "<b>Bea</b>"); out.one = W.read();
     W.join(3, "<b>Bea</b>"); W.room({ t: "leave", id: 3 }); out.left = W.read(); W.join(3, "<b>Bea</b>"); out.again = W.read();
@@ -43076,8 +43076,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && spoken.said.join("|") === "Joins will be read aloud|Eve is online|Fay and Gus are online|Hal is online|Ivy is online|Joins will be read aloud|Lou is online"
       && spoken.muted.toast === "Dee, Eve, Fay and 3 others are online" && out.players === "" && out.chat === "" && out.stoppedWithoutNewBadge, JSON.stringify({ box, spoken, out }));
   const { pinned, out: bellsOut, back: bellsBack, again } = out.bells;
-  record("join alerts: signing out hides and closes the banner's bell, even with its list open, and signing back in returns it closed",
-    pinned.expanded && pinned.shown && !bellsOut.shown && !bellsOut.expanded && out.bells.me && bellReady(bellsBack) && !again.shown, JSON.stringify(out.bells));
+  record("join alerts: signing out closes the banner's bell's list, even open, and leaves the bell; signing back in or out again finds it closed",
+    pinned.expanded && pinned.shown && bellReady(bellsOut) && out.bells.me && bellReady(bellsBack) && bellReady(again), JSON.stringify(out.bells));
   await b.open(hubPage(src, "pos=0")); await untilReady(b);
   record("join alerts: the enabled reading choice survives reload", await b.evaluate('BL.players.stats.speakOn&&document.getElementById("players-speak-input").checked'));
 

@@ -10228,7 +10228,9 @@ body[data-active-scene] :is(.world-clock, .world-block) {
 /* A phone's banner has room for four buttons beside the title and clock only without the Sign out button, which
    Contributing Oogas' account row still offers. */
 @media (max-width: 640px) {
-  .topbar:has(.notification-bell:not([hidden])) .account-top { display: none; }
+  .topbar:has(.notification-bell:not([hidden])) .account-top[data-signed="true"] { display: none; }
+  /* Signed out there is no room for both: Sign in stays, and the bell, which would only offer the same, steps aside. */
+  body:not([data-ui="next"]) .topbar:has(.account-top[data-signed="false"]:not([hidden])) .notification-bell { display: none; }
 }
 .notification-bell[hidden], body:not([data-active-scene]) .notification-bell, body[data-active-scene="studio"] .notification-bell { display: none; }
 .notification-bell svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); transform-origin: 50% 15%; }
@@ -10405,6 +10407,17 @@ body[data-active-scene] :is(.world-clock, .world-block) {
 .notification-island[data-kind="earlier"] .notification-text { color: rgba(243, 239, 228, 0.55); }
 .notification-text { min-width: 0; overflow-wrap: anywhere; }
 .notifications-empty { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.7); }
+/* Signed out: what the bell would hold, and Sign in where the page has a backend. */
+.notifications-signin[hidden], .notifications-signin-go[hidden], .notifications-foot[hidden] { display: none; }
+.notifications-signin p { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.7); }
+.notifications-signin-go {
+  min-height: 32px; margin: 0 0 8px; padding: 0 14px; border: 2px solid var(--wood-edge); border-radius: 6px;
+  background: var(--accent); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+body[data-ui="next"] .notifications-signin-go {
+  border: 1px solid var(--ui-gold-bright); border-radius: var(--ui-r-btn); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold));
+  color: var(--ui-gold-ink); font: 700 13px var(--ui-font);
+}
 .notifications-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .notifications-foot p { margin: 0; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--accent-text); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
 @media (pointer: coarse) {

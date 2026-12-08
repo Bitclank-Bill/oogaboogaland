@@ -21,7 +21,8 @@ the choice. Without either, a page runs the classic banner, as the suite does.
   same corner stands above them.
 - **Top right**, the rail, left to right:
   - Sign in, a gold button, shown only while signed out where the page has a backend
-  - the bell, with every notification (`docs/review-notices.md`)
+  - the bell, with every notification (`docs/review-notices.md`); signed out it shows too, and its list says what signing
+    in brings, with Sign in where the page can
   - the panels' button, a people icon with no name (its hidden label, for screen readers, is Panels), which opens the
     list of the panels, or puts the list away; the panels that are up stay up
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile

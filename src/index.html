@@ -349,7 +349,8 @@
         <span class="banner-label" aria-hidden="true"></span>
       </button>
       <!-- Every notification for a signed-in visitor, left of the Sign in button (notification-bell.js): the island's, which
-           the panels count, and reviews on their own pull requests. Its press opens #notifications under it. -->
+           the panels count, and reviews on their own pull requests. Its press opens #notifications under it; signed out,
+           it shows too, and its list says what signing in brings. -->
       <button type="button" class="mode-hud notification-bell" id="notification-bell" aria-label="Notifications" title="Notifications"
         aria-haspopup="dialog" aria-controls="notifications" aria-expanded="false" data-unseen="false" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2766,8 +2767,13 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
         <h3 class="notifications-here" id="notifications-reviews-head" hidden>Your pull requests</h3>
         <ul class="notifications-list" id="notifications-reviews"></ul>
         <p class="notifications-empty" id="notifications-empty" hidden>Nothing new. Players coming online, new lines in The Commons and reviews of your pull requests show here.</p>
+        <!-- Signed out: what the bell would hold, and Sign in where the page can (notification-bell.js `render`). -->
+        <div class="notifications-signin" id="notifications-signin" hidden>
+          <p id="notifications-signin-text"></p>
+          <button type="button" class="notifications-signin-go" id="notifications-signin-go">Sign in with GitHub</button>
+        </div>
       </div>
-      <div class="notifications-foot">
+      <div class="notifications-foot" id="notifications-foot">
         <p>Reviews are kept a week</p>
         <button type="button" class="notifications-clear" id="notifications-clear">Clear all</button>
       </div>

@@ -13,8 +13,10 @@ The panels' own bells are gone. A closed tab still shows its own count.
 
 ## The bell (`src/js/notification-bell.js`)
 
-- **When it shows.** The bell shows while the visitor is signed in, in every scene but the character studio. Its badge is the number of
+- **When it shows.** The bell shows in every scene but the character studio, signed in or out. Its badge is the number of
   everything unread: unseen reviews plus the panels' counts (`sheet.notices().unread`), written "99+" past 99.
+- **Signed out**, which has none of them, its list holds only a line on what signing in brings and Sign in with GitHub
+  (`net.login`), or, on a page with no backend, a line saying this copy can't sign in; no rows, Clear all or foot.
 - **Opening it reads everything.** Pressing the bell opens the list under it. Unseen reviews are marked seen on the
   page, and each one gets an orange dot while the list stays open. Each counted tab hears `sheetview`
   (`sheet.acknowledge`), just as opening the tab would, so `players.js`, `chat.js` and `cloud-panel.js` clear their own
@@ -54,7 +56,8 @@ The panels' own bells are gone. A closed tab still shows its own count.
 - **When reviews are read.** There is no timer. The page reads them on sign-in, on each room welcome (a page back from a
   dropped socket picks up what it missed), and when a tab that is shown again has not read them for a minute.
 - **Placement.** The list opens under the bell and stays inside the window. On a phone (640 px or narrower) the banner's
-  Sign out button stays hidden while the bell shows; Sign out is still in Contributing Oogas.
+  Sign out button stays hidden while the bell shows; Sign out is still in Contributing Oogas. Signed out there, the classic banner's Sign in
+  button stays and the bell steps aside, since it would only offer the same.
 - **Controller.** A pad drives the list through `pad-focus.js` (`#notifications` is one of its layers).
 - **Fixture.** `?debug=1&reviews=fixture` shows four sample reviews, signed in or not, and reads none.
 

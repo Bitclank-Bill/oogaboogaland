@@ -2,8 +2,9 @@
 // what happens on the island while they are not looking, which the panels count (sheet.js `notices`: players coming
 // online and going, runs of new lines in The Commons, requests to speak in Ooga Chat), and reviews on their own pull
 // requests, which the Worker keeps a week (worker/src/review-notices.js) and its room pushes as each comes
-// (`net.subscribeReviews`). The bell shows while signed in, with the count of everything unread; its press opens the
-// list under it, which reads them all: the reviews are marked seen and each counted tab is told it was looked at
+// (`net.subscribeReviews`). The bell shows with the count of everything unread; its press opens the list under it,
+// which reads them all (signed out, which has none of them, the list says what signing in brings, with Sign in where
+// the page has a backend): the reviews are marked seen and each counted tab is told it was looked at
 // (`sheet.acknowledge`), as opening it would. An island row opens its tab; a review row opens the review on GitHub in a
 // new tab; × removes a review and Clear all removes every review. A new review rings the bell, chimes softly at the
 // game sounds' level and is read out politely; the island's own notices already toast. Other tabs of this browser
@@ -19,6 +20,8 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const KEEP = 30, ISLAND_KEEP = 12, STALE_MS = 60000, RING_MS = 1400, POP_MAX = 3, POP_MS = 6000, POP_FADE_MS = 300;
+  const SIGN_IN = "Sign in to see here when players come online, new lines in The Commons and reviews of your pull requests.";
+  const NO_SIGN_IN = "Notifications come with signing in, which this copy of the page can't do.";
   let desktop = null;
   const popsUp = () => document.body.dataset.ui === "next" && (desktop = desktop || window.matchMedia("(min-width: 721px) and (pointer: fine)")).matches;
   const STATES = new Set(["approved", "changes", "commented", "watchtower"]);
@@ -64,6 +67,7 @@
     const panel = $("notifications"), islandHead = $("notifications-island-head"), islandList = $("notifications-island");
     const reviewHead = $("notifications-reviews-head"), reviewList = $("notifications-reviews"), empty = $("notifications-empty");
     const clear = $("notifications-clear"), count = $("notification-bell-count"), live = $("notification-bell-live"), pops = $("notification-pops");
+    const signin = $("notifications-signin"), signinText = $("notifications-signin-text"), signinGo = $("notifications-signin-go"), foot = $("notifications-foot");
     const params = new URLSearchParams(location.search);
     const fixture = params.get("debug") === "1" && params.get("reviews") === "fixture";
     const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("ooga-reviews") : null;
@@ -80,13 +84,12 @@
 
     const paintButton = () => {
       const n = unseen() + sheet.notices().unread;
-      button.hidden = !(fixture || net.state.me);
+      button.hidden = false;
       button.dataset.unseen = String(n > 0);
       count.textContent = n > 99 ? "99+" : String(n);
       count.hidden = n === 0;
       button.title = n ? `Notifications · ${n} new` : "Notifications";
       button.setAttribute("aria-label", n ? `Notifications, ${n} new` : "Notifications");
-      if (button.hidden) close();
     };
     const islandRow = (line) => {
       const li = document.createElement("li"), row = document.createElement(line.name ? "button" : "span"), mark = document.createElement("span"), text = document.createElement("span");
@@ -128,6 +131,15 @@
     // The rows, made afresh while the list shows: at most ISLAND_KEEP and KEEP of them.
     const render = () => {
       if (panel.hidden) return;
+      const out = !fixture && !net.state.me;
+      signin.hidden = !out; foot.hidden = out;
+      if (out) {
+        signinText.textContent = net.state.backend ? SIGN_IN : NO_SIGN_IN;
+        signinGo.hidden = !net.state.backend;
+        islandList.replaceChildren(); reviewList.replaceChildren();
+        islandHead.hidden = reviewHead.hidden = empty.hidden = true;
+        return;
+      }
       const now = Math.floor(Date.now() / 1000);
       // A count its tab keeps unread (The Commons in its private view) leads the island's rows.
       const shown = sheet.notices().lines.concat(island).slice(0, ISLAND_KEEP);
@@ -283,6 +295,7 @@
       document.removeEventListener("pointerdown", onOutside, true);
     }
     const onClick = () => { if (panel.hidden) open(); else close(); };
+    const onSignIn = () => net.login();
     const onKey = (e) => {
       if (e.key !== "Escape") return;
       e.preventDefault(); e.stopPropagation();
@@ -318,14 +331,14 @@
       else if (positive(m.removed)) remove(m.removed);
       else if (m.cleared === true) { reviews = []; paintButton(); render(); }
     };
-    // Signed in, out or as someone else: a new account starts empty and reads its own.
+    // Signed in, out or as someone else: a new account starts empty, with the list closed, and reads its own.
     const onNet = () => {
       const me = net.state.me, id = me ? me.id : 0;
       if (id !== account && !fixture) {
-        account = id; reviews = []; island = []; unpopAll();
+        account = id; reviews = []; island = []; unpopAll(); close();
         if (account) read();
       }
-      paintButton();
+      paintButton(); render();
     };
     const onPush = (notice) => {
       if (!account || fixture) return;
@@ -367,6 +380,7 @@
     panel.addEventListener("click", onList);
     $("notifications-close").addEventListener("click", close);
     clear.addEventListener("click", onClear);
+    signinGo.addEventListener("click", onSignIn);
     pops.addEventListener("click", onPops);
     pops.addEventListener("pointerenter", onEnter);
     pops.addEventListener("pointerleave", onLeave);
@@ -385,6 +399,7 @@
       panel.removeEventListener("click", onList);
       $("notifications-close").removeEventListener("click", close);
       clear.removeEventListener("click", onClear);
+      signinGo.removeEventListener("click", onSignIn);
       pops.removeEventListener("click", onPops);
       pops.removeEventListener("pointerenter", onEnter);
       pops.removeEventListener("pointerleave", onLeave);
