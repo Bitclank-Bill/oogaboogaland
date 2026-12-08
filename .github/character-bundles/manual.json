@@ -3,5 +3,20 @@
   "lane": "manual",
   "openedOn": "2026-12-08",
   "round": "b879ab92b8b895b8945760c22b52492d218ecaf1",
-  "entries": []
+  "entries": [
+    {
+      "pr": 1146,
+      "head": "dc7a8fe9f652a3b2781475db4c980a0d2b637a53",
+      "author": "hotpixelgroup",
+      "path": "src/characters/hotpixelgroup.js",
+      "base": "93c0a87e901a9b8e43d1faf1382ecbb0f0e83776",
+      "hash": "538ec2b09145169e3f03ac47b3caf50a9d1910a26ad21446325c4aae0b85766f",
+      "lane": "manual",
+      "queuedAt": "2026-12-08T18:08:27.911Z",
+      "versions": {
+        "day": "2026-12-08",
+        "count": 1
+      }
+    }
+  ]
 }
