@@ -33256,7 +33256,59 @@ const modelResidencyChecks = BL => {
 // second on a grid of 100 onsets a second favoured some tempos (a house track at 126 read as 150); a bassline's
 // off-beat figure read as 4/3 of the beat; and beatless noise could pass for one. Kicks at 128 BPM through the page's
 // own low-pass, meter and tracker lock to the same beat at 60 and 144 frames a second, and noise and silence never do.
+const partyRadioVisibilityChecks = async () => {
+  let nextTimer = 1;
+  const timers = new Map(), elements = [], metadata = [];
+  const fakeSetTimeout = (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; };
+  const fakeClearTimeout = (id) => { timers.delete(id); };
+  const timerCount = (ms) => [...timers.values()].filter((timer) => timer.ms === ms).length;
+  const listeners = {};
+  const document = { hidden: false, addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); }, removeEventListener: (name, fn) => { listeners[name] = (listeners[name] || []).filter((f) => f !== fn); } };
+  const visibility = () => { for (const fn of [...(listeners.visibilitychange || [])]) fn(); };
+  const param = () => ({ value: 0, setTargetAtTime() {}, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} });
+  const node = () => ({ gain: param(), frequency: {}, delayTime: {}, connect() {}, disconnect() {} });
+  const audio = { currentTime: 0, sampleRate: 48000, state: "running", destination: {}, suspends: 0, resumes: 0,
+    createGain: node, createBiquadFilter: node, createDelay: node, createMediaElementSource: node, close: async () => {},
+    suspend: async () => { audio.suspends++; audio.state = "suspended"; }, resume: async () => { audio.resumes++; audio.state = "running"; },
+    createAnalyser: () => ({ ...node(), getFloatTimeDomainData(a) { a.fill(0); }, getByteFrequencyData() {} }) };
+  const page = {
+    window: { BL: { sound: { muted: false, subscribe: () => () => {}, channel: () => ({ gain: 1, node: (ctx, to) => to || audio.destination, subscribe: () => () => {}, show() {}, release() {} }) } } },
+    location: { search: "" }, navigator: { userActivation: { hasBeenActive: true } }, URLSearchParams, Date, performance, document,
+    setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+    AbortController: class { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } },
+    fetch: (url, options) => { metadata.push(options.signal); return new Promise(() => {}); },
+    AudioContext: function () { return audio; },
+    Audio: function () {
+      const element = { currentTime: 0, pauses: 0, plays: 0, play: async () => { element.plays++; }, pause() { element.pauses++; },
+        removeAttribute(name) { if (name === "src") element.src = ""; }, load() {} };
+      elements.push(element); return element;
+    }
+  };
+  runGame(await readFile(new URL("../src/js/timechain-party-radio.js", import.meta.url), "utf8"), page);
+  const radio = page.window.BL.timechainPartyRadio.create();
+  elements[0].onplaying();
+  document.hidden = true; visibility();
+  const hidden = { pauses: elements[0].pauses, suspends: audio.suspends, aborted: metadata[0]?.aborted,
+    metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000), stats: radio.stats };
+  document.hidden = false; visibility(); visibility();
+  const shown = { elements: elements.length, resumes: audio.resumes, metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000) };
+  elements[1]?.onplaying();
+  const resumed = { metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000), starts: radio.stats.starts };
+  radio.dispose();
+  const waiting = page.window.BL.timechainPartyRadio.create(), beforeWaiting = elements.length;
+  document.hidden = true; visibility(); document.hidden = false; visibility();
+  const notPlaying = { newElements: elements.length - beforeWaiting, starts: waiting.stats.starts, watchdog: timerCount(12000), metaTimer: timerCount(20000) };
+  waiting.dispose();
+  record("lifecycle media: hidden party radio aborts metadata and suspends its stream, resuming once only after it was playing",
+    hidden.pauses === 1 && hidden.suspends === 1 && hidden.aborted === true && hidden.metadata === 1
+      && hidden.watchdog === 0 && hidden.metaTimer === 0 && hidden.stats.elements === 0
+      && shown.elements === 2 && shown.resumes === 1 && shown.metadata === 1 && shown.watchdog === 1 && shown.metaTimer === 0
+      && resumed.metadata === 2 && resumed.watchdog === 0 && resumed.metaTimer === 1 && resumed.starts === 2
+      && notPlaying.newElements === 0 && notPlaying.starts === 1 && notPlaying.watchdog === 0 && notPlaying.metaTimer === 0,
+    JSON.stringify({ hidden, shown, resumed, notPlaying }));
+};
 const partyRadioChecks = async () => {
+  await partyRadioVisibilityChecks();
   const context = { window: { BL: {} } };
   runInNewContext(await readFile(new URL("../src/js/timechain-party-radio.js", import.meta.url), "utf8"), context);
   const P = context.window.BL.timechainPartyRadio, SR = 48000, BPM = 128, T0 = 0.2, SECS = 12;
@@ -38700,6 +38752,36 @@ const raidMusic = { name: "raid music", why: "rule: the music follows the campai
 } };
 // A stage that places a type with no look throws as it is prepared (under the stage card), naming the type: a fixture
 // copy of Bifrost Pass under its own art entry (a fresh look table) with the ICICLE look taken out of the registry.
+const raidCharacterScale = { name: "raid character scale", why: "regression: a pose and the big-head toggle must preserve an authored rig's dimensions", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const make = BL.models.caveman, root = BL.scene.createNode();
+    let parts, crew;
+    try {
+      BL.models.caveman = traits => {
+        const model = make(traits);
+        parts = model.parts;
+        Object.assign(parts.head.scale, { x: .8, y: 1.2, z: 1.4 });
+        parts.armR.scale.y = .75;
+        return model;
+      };
+      crew = BL.raidCrew.create({ root, name: "hotpixelgroup" });
+      crew.bigHead(true);
+      const head = parts.head.scale, enlarged = [head.x, head.y, head.z];
+      crew.bigHead(false);
+      const state = Object.create(__ooga.raid.sim.state);
+      state.pState = [BL.raidSim.PSTATE.DROP];
+      crew.pose(1/60, state, 0, { time: 0 }, false);
+      return { enlarged, restored: [head.x, head.y, head.z], arm: parts.armR.scale.y };
+    } finally {
+      BL.models.caveman = make;
+      crew?.dispose();
+    }
+  })()`);
+  const scales = [.8, 1.2, 1.4], factor = result.enlarged[0] / scales[0];
+  record("raid character scale: a big head keeps its proportions and the unarmed pose restores the authored arm",
+    factor > 1 && scales.every((v,i) => Math.abs(result.enlarged[i] - v * factor) < 1e-6 && result.restored[i] === v)
+      && result.arm === .75, JSON.stringify(result));
+} };
 const raidLooks = { name: "raid looks", why: "rule: a stage holding a type with no look must fail as it starts, naming the type, not minutes into play when one is first drawn; and a printer's wind-up and its dollar bills, and every attacker's wind-up, which warn a player of its shots, must show", run: async (b) => {
   const r = await b.evaluate(`(() => { const A = BL.raidArt, st = BL.raidStages.STAGES.find((x) => x.id === "bifrost"), icicle = A.types.ICICLE; let message = "";
     A.stages["fixture-no-icicle"] = Object.assign({}, A.stages.bifrost);
@@ -39118,7 +39200,7 @@ const raidTrip = { ...trip("raid"), run: async (b) => {
   const r = await b.evaluate(`(() => { const c = window.__raidMusicContext; delete window.__raidMusicContext; return { taken: !!c, state: c ? c.state : null, fresh: __ooga.raid.audio.context !== c }; })()`);
   record("raid music: leaving closes the music's audio context", r.taken && r.state === "closed" && r.fresh, JSON.stringify(r));
 } };
-scene("raid", { steps: [raidPlay, raidMusic, raidLooks,raidKeys, raidPause, raidPad, raidHeap, raidContinue, raidGate, raidSecrets, raidPadConnect, raidPadRetry, raidTrip, raidTwo, raidIdle] });
+scene("raid", { steps: [raidCharacterScale, raidPlay, raidMusic, raidLooks,raidKeys, raidPause, raidPad, raidHeap, raidContinue, raidGate, raidSecrets, raidPadConnect, raidPadRetry, raidTrip, raidTwo, raidIdle] });
 scene("skee", { steps: [carnivalPlay("skee", 0.5), trip("skee")] });
 scene("hoops", { steps: [carnivalPlay("hoops", 0.2), trip("hoops")] });
 scene("shy", { steps: [carnivalPlay("shy", 0.7), trip("shy")] });
@@ -40745,7 +40827,10 @@ scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandho
         return inside;
       });
       const portraitClear=!!mural && !masked;
-      return {portraitClear,kind:B.renderer.kind,first,calls,shut,occluded,open:P.salons.entry.gap>0 && chairDrawn(),peak};
+      // Both copies of the rose (exterior and nave) must be visible while the Ooga is still outside.
+      let roses=0;const rose=BL.pokerCathedral.roseGlass();
+      BL.scene.traverseVisible(P.salons.root,n=>{if(n.geometry===rose)roses++;});
+      return {portraitClear,kind:B.renderer.kind,first,calls,shut,occluded,open:P.salon===-1 && P.salons.entry.gap>0 && chairDrawn() && roses===2,peak};
     }finally{delete ctx.drawImage;}
   })()`);
   record("poker Canvas: the first frame on the bridge approach stays within its texture draw budget while the chapel doors stay shut",
@@ -40911,7 +40996,16 @@ const pokerSavedSpot = (position = null) => `(() => { window.BL = window.BL || {
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
       const C = window.BL.pokerCrossing, at = ${JSON.stringify(position)} || { x: C.X, y: 0, z: C.FRONT_Z + C.FORECOURT / 2 };
       return { scene, place: "", ...at, yaw: 0, view: null }; } }; } }); })()`;
-scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: pokerSavedSpot() }, steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
+scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: pokerSavedSpot() + `;(() => {
+  let interact;
+  Object.defineProperty(BL, "interact", { configurable: true, get: () => interact, set: value => {
+    interact = { ...value, create(options) {
+      const input = value.create(options);
+      (window.__salonHooks ||= new WeakMap()).set(input, options.hooks);
+      return input;
+    } };
+  } });
+})()` }, steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
   const restored = await b.evaluate(`(() => { __ooga.advance(.1, 1 / 30); const P = BL.scenes.poker.debug.poker; return { restoredZone: P.crossing?.zone, restoredSalon: P.salon }; })()`);
   // The lowest tier draws ten lights: out on the island those are the chapel's hearth, then its windows, once the
   // windows' glass has installed (it does so between frames, so real time passes here).
@@ -41003,10 +41097,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const peerShown=()=>!!BL.remotePlayers.body(peer.id)?.root.visible;
     const bankRoot=P.fogBank.root,bankDrawnAtHead=drawn(bankRoot)&&bankRoot.children.some(n=>n.visible);
     const chapelDrawnAtHead=drawn(P.salons.exterior),hallLightsAtHead=RO.lightCount,remoteShownFromHall=peerShown();
-    // A flight from the walkway high over the bank: the Ooga's feet leave the ground there, so its zone is still the hall's.
+    // High over the near span, the fog still hides the chapel from the flyer.
     D.pilot.navigate({position:{x:C.X,y:25,z:C.HEAD_Z-30},yaw:0,pitch:.6,dist:10});__ooga.advance(1/30,1/30);
     const chapelDrawnFromAir=drawn(P.salons.exterior);
-    // Back down on the deck's first slab (a teleport onto the walkway would leave it the hall's floor, not the promenade).
+    // Back down on the deck's first slab.
     D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:C.HEAD_Z-1},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
     // The fog at its thickest, midway between the hall's leaving (ENTER) and the chapel's set (SWAP).
     const tm=(C.ENTER+C.SWAP)/2;
@@ -41096,6 +41190,12 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const r=BL.pokerSalons.ROOMS[0],c=P.salons.chairs[0];
     let sitting=false,seatedPick=false,pickInfo=null,leftChaise=false,stood=false,rightChaise=false,leftByWalking=false;
     D.pilot.navigate({position:{x:r.x+c.position.x,y:0,z:r.z+c.position.z+1.40},yaw:0,pitch:.17,dist:2});
+    const floorY=feet.y;
+    walker.hop=15;feet.y=floorY+walker.hop;
+    D.pilot.action();
+    window.__salonHooks.get(BL.scenes.poker.input).onTap({owner:{kind:"loungeChair",chair:c}});
+    const airborneSeatRefused=feet.y===floorY+15 && !walker.camp.seat && Math.abs(feet.z-r.z-c.position.z-1.40)<.02;
+    walker.hop=walker.hopV=0;feet.y=floorY;
     D.pilot.action();__ooga.advance(.2,1/30);
     sitting=Math.abs(walker.root.position.x-r.x-c.position.x)<.01 && Math.abs(walker.root.position.y-BL.pokerModels.sitY(walker.traits.height))<.02;
     const deck=P.salons.heirlooms.items[0].node,cam=D.camera;
@@ -41177,7 +41277,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
     return { fog, route, rides, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
-      lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
+      lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   {
     // rule: the chapel is never seen until the fog has closed, and the hall is never seen after
@@ -41191,6 +41291,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     record("a flight over the bank never shows the chapel", !f.chapelDrawnFromAir, fj);
   }
   record("poker lounge: recline from the left seat or the right chaise foot, stand by action or movement",route.leftChaise && route.rightChaise && route.stood && route.leftByWalking);
+  record("poker lounge: a visitor above the sectional stays airborne when using the seat",route.airborneSeatRefused);
   record("poker lounge: the fireside sectional lets the seated player select the turntable",route.seatedPick,JSON.stringify(route.pickInfo));
   record("a walk from the promenade crosses the bridge to the forecourt", route.zoneAtHead === 0 && route.zoneMid === 1 && Math.abs(route.tMid - route.tm) < .05 && route.zoneLanded === 2, JSON.stringify(route));
   record("the chapel door is where the lounge begins", route.salonOnForecourt === -1 && route.salonInside === 0 && route.denRecorded, JSON.stringify(route));
@@ -41233,6 +41334,20 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     document.getElementById("jetpack-hud").click(); const back = !!cave.jet;
     const throttle = !D.pilot.action(); __ooga.advance(.1,1/30);
     const climbed = cave.root.position.y > cave.baseY+.1;
+    const C = BL.pokerCrossing, launches = [];
+    // Return from the bridge onto the walkway, then launch on the island and inside the nave.
+    for (const z of [C.HEAD_Z-8, C.HEAD_Z+1.5, C.LAND_Z-6, C.FRONT_Z-5]) {
+      at(C.X,z);
+      const feet = cave.root.position.y;
+      // Exercise held Space, including the small step down from the bridge deck onto the island.
+      const equipped = !!cave.jet;
+      window.dispatchEvent(new KeyboardEvent("keydown",{key:" ",code:"Space"}));
+      __ooga.advance(.25,1/30);
+      const rose = cave.root.position.y > feet+.1;
+      window.dispatchEvent(new KeyboardEvent("keyup",{key:" ",code:"Space"}));
+      __ooga.advance(.1,1/30);
+      launches.push(equipped && rose);
+    }
     at(0,12); const indoors = !cave.jet && document.getElementById("jetpack-hud").hidden;
     D.pilot.action(); const aisle = !focused() && prompt.hidden;
     const chair = M.SEATS[P.session.tables[2].snapshot().seats.findIndex(s => !s)], gap = cave.bodyRadius + .45;
@@ -41240,9 +41355,9 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
     D.pilot.action(); const jumped = !focused() && cave.hopV > 0;
     at(0,12); const passed = prompt.hidden && !focused();
-    return {pack,off,back,throttle,climbed,indoors,aisle,offered,jumped,passed};
+    return {pack,off,back,throttle,climbed,launches,indoors,aisle,offered,jumped,passed};
   })()`);
-  record("poker terrace: the visitor can equip, launch, and return indoors with the jetpack stowed",floor.pack && floor.off && floor.back && floor.throttle && floor.climbed && floor.indoors,JSON.stringify(floor));
+  record("poker jetpack: launch on the terrace, bridge, walkway, island and inside the chapel, then stow on the gaming floor",floor.pack && floor.off && floor.back && floor.throttle && floor.climbed && floor.launches.every(Boolean) && floor.indoors,JSON.stringify(floor));
   await b.key(" ");
   const walking=await b.evaluate(`document.querySelector('[data-poker="focus"]').hidden`);
   record("poker floor: Action jumps past tables, and an empty chair faced offers its seat until the visitor walks on",floor.aisle && floor.offered && floor.jumped && floor.passed && walking,JSON.stringify({floor,walking}));
