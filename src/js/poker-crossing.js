@@ -13,13 +13,13 @@
 (() => {
   "use strict";
   const BL = window.BL, G = BL.pokerGlazing;
-  const X = -G.BRIDGE_X, HEAD_Z = -G.RAIL.z, HALF = 2, DECK_Y = G.TERRACE.top;
+  const X = -G.BRIDGE_X, HEAD_Z = -G.RAIL.z-12*5, HALF = 2, DECK_Y = G.TERRACE.top;
   const WATER_EDGE_Z = -G.END_Z - 150, SPAN = 5, FOG_Z = HEAD_Z - SPAN * Math.ceil((HEAD_Z - WATER_EDGE_Z) / SPAN);
   const SPACE = 60, LENGTH = HEAD_Z - FOG_Z + SPACE, LAND_Z = HEAD_Z - LENGTH;
   // The island's outline, |dx/a|^n + |dz/b|^n <= 1 about (cx, cz), its north rim at LAND_Z; the parapet stands on it,
   // `t` thick inside the rim and `h` high.
   const ISLE = Object.freeze({ cx: X, cz: LAND_Z - 41.5, a: 40, b: 41.5, n: 4 }), PARAPET = Object.freeze({ h: 0.9, t: 0.5 });
-  const CHAPEL = Object.freeze({ w: 32.5, d: 35.2 }), CHAPEL_Z = ISLE.cz;
+  const CHAPEL = Object.freeze({ w: 32.5, d: 35.2, h: 27 }), CHAPEL_Z = ISLE.cz;
   const FRONT_Z = CHAPEL_Z + CHAPEL.d / 2, BACK_Z = CHAPEL_Z - CHAPEL.d / 2, DOOR_HALF = G.BRIDGE_HALF, FORECOURT = LAND_Z - FRONT_Z;
   const ISLAND = Object.freeze({ x0: ISLE.cx - ISLE.a, x1: ISLE.cx + ISLE.a, z0: ISLE.cz - ISLE.b, z1: ISLE.cz + ISLE.b });
   const GAP_HALF = HALF;
@@ -110,10 +110,7 @@
   const clear = (ax, az, bx, bz, r) => {
     const aHall = az > HEAD_Z, bHall = bz > HEAD_Z;
     if (aHall && bHall) return true; // the promenade's to judge
-    if (aHall || bHall) {
-      // Through the balustrade only where the deck meets it.
-      return Math.abs(ax - X) <= HALF - r && Math.abs(bx - X) <= HALF - r && (aHall ? onDeck(bx, bz, r) : onDeck(ax, az, r));
-    }
+    if (aHall || bHall) return false;
     // Inside here takes the sill's line itself, so a step to or from it is the door's to judge.
     const aIn = Math.abs(ax - X) < CW && az > BACK_Z && az <= FRONT_Z, bIn = Math.abs(bx - X) < CW && bz > BACK_Z && bz <= FRONT_Z;
     if (aIn && bIn) return true; // the lounge's to judge
@@ -125,7 +122,7 @@
       return Math.abs(x - X) <= DOOR_HALF - r && !meetsFront(x, FRONT_Z, ox, oz, r) && !blocked(x, FRONT_Z, ox, oz, r);
     }
     const aDeck = onDeck(ax, az, r), bDeck = onDeck(bx, bz, r);
-    if (aDeck && bDeck) return true;
+    if (aDeck && bDeck) return Math.max(az,bz)<=HEAD_Z-r-.1;
     const aIsle = onIsland(ax, az, r), bIsle = onIsland(bx, bz, r);
     if (!(aDeck || aIsle) || !(bDeck || bIsle)) return false;
     // The ground inside the parapet is convex, and so is it with the gap's column; a move with an end off it (on the
@@ -165,8 +162,11 @@
     if (!ready && t > OPEN) t = OPEN;
     const shut = ease(t, START, ENTER), open = ease(t, OPEN, LIFTED);
     out.near = t < OPEN ? hall.near + (THICK.near - hall.near) * shut : THICK.near + (OPEN_NEAR - THICK.near) * open;
-    out.far = t < OPEN ? hall.far + (THICK.far - hall.far) * shut : THICK.far + (OPEN_FAR - THICK.far) * open;
-    out.mix = shut;
+    // Interpolate extinction (inverse visibility) so the last few metres of approach do not suddenly go opaque.
+    out.far = t < OPEN ? hall.far * THICK.far / (THICK.far + (hall.far - THICK.far) * shut)
+      : THICK.far * OPEN_FAR / (OPEN_FAR + (THICK.far - OPEN_FAR) * open);
+    // Leave the hall's warm ambient haze on the first spans. The bank has one colour throughout the approach.
+    out.mix = ease(t, 0, .12);
     out.sky = t < OPEN ? shut : 1 - open;
     out.sheets = 1 - shut;
     out.chapel = ready && t >= SWAP;

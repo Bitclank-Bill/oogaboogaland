@@ -284,7 +284,7 @@
     // The Bananas panel's markup (banana-panel.js, shared with the Ooga Chat app): built and lettered on the first visit,
     // then kept for the page life, before the panel's actions are gathered.
     if (!$("bananas-panel").querySelector(".banana-slab")) for (const sign of BL.bananaPanel.build($("bananas-panel"), { ids: true }).querySelectorAll("[data-sign]")) letterSign(sign);
-    // So too the title, Sorted by and list of Contributing Oogas (roster-panel.js), before the sheet's bells join the titles.
+    // So too the title, Sorted by and list of Contributing Oogas (roster-panel.js), once a page.
     if (!$("roster-panel").querySelector("[data-roster]")) for (const sign of BL.rosterPanel.build($("roster-panel"), { ids: true }).querySelectorAll("[data-sign]:not([aria-label])")) letterSign(sign);
     const el = {
       rosterPanel: $("roster-panel"),
@@ -293,7 +293,7 @@
       subtitle: $("subtitle"),
       topbar: document.querySelector(".topbar"), brand: document.querySelector(".brand"), stage: $("stage"),
       clock: $("world-clock"), block: $("world-block"),
-      equipment: $("equipment-hud"), equipmentRow: document.querySelector(".weapon-equipment-row"), leave: $("leave-hud"),
+      equipment: $("equipment-hud"), equipmentRow: document.querySelector(".weapon-equipment-row"), attack: $("attack-hud"),
       micNote: $("mic-note"),
       actions: [...document.querySelectorAll("[data-action]")],
       board: $("board-modal"), boardTitle: $("board-title"), boardScreen: $("board-screen"), boardCaption: $("board-caption"), boardNote: $("board-note"),
@@ -310,8 +310,6 @@
       modeDestinationName: $("detached-destination-name"),
       primary: $("primary-hud"),
       primaryIcon: $("primary-icon"),
-      primaryStrength: $("primary-strength"),
-      primaryStrengthFill: $("primary-strength-fill"),
       gorillaSmash: $("gorilla-smash-hud"),
       gorillaStrength: $("gorilla-strength"),
       gorillaStrengthFill: $("gorilla-strength-fill"),
@@ -380,14 +378,6 @@
     // Fit each environment's controls between the title and clock when their actual visible widths allow it.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
     const bannerScene = document.body.dataset.activeScene;
-    // The way out, left of the Ooga's face: where this place's banner has a Leave button, the wordless one stands in for
-    // it, named by it (`leaveTo` renames both), and the banner's own is kept out of sight (style.css).
-    {
-      const text = el.topbar.querySelector(`[data-scene="${bannerScene}"] [data-action="leave"], [data-scene="${bannerScene}"][data-action="leave"]`);
-      el.leave.hidden = !text;
-      if (text) { nameLeave(text.textContent); document.body.dataset.leaveHud = "true"; }
-      listeners.push(() => { el.leave.hidden = true; delete document.body.dataset.leaveHud; });
-    }
     {
       const presets = el.topbar.querySelector(`.presets[data-scene="${bannerScene}"]`);
       let bannerFrame = 0;
@@ -403,11 +393,85 @@
         return { left: (r.left - stage.left) / stage.k, right: (r.right - stage.left) / stage.k,
           top: (r.top - stage.top) / stage.k, bottom: (r.bottom - stage.top) / stage.k, width: r.width / stage.k };
       };
+      // The new layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
+      // when it fits, else under it) with the place's own strip after it or under it; the messages stand under them all.
+      const fitNext = () => {
+        const box = el.stage.getBoundingClientRect();
+        stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
+        // The edges keep the same gap as the rail does (style.css `--ui-gap`).
+        // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
+        const railNode = $("rail"), phone = window.innerWidth <= 720;
+        let rail = inStage(railNode), count = 0, buttonHeight = 0;
+        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") { count++; buttonHeight = Math.max(buttonHeight, button.offsetHeight); }
+        const scale = phone || !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
+        // The rail's buttons stand as far apart as the equipment's do on screen (their gap at the row's scale), measured
+        // again after, so everything placed from the rail's edge sees it.
+        bannerStyle(railNode, "--rail-gap", `${(parseFloat(getComputedStyle(el.equipmentRow).columnGap) || 8) * scale}px`);
+        rail = inStage(railNode);
+        const gutter = parseFloat(getComputedStyle(document.body).getPropertyValue("--ui-gap")) || 6;
+        const banner = phone ? "compact" : "full";
+        if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
+        bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
+        // As many of the equipment's buttons as fit left of the rail stand on its row, and the rest wrap onto rows under
+        // them, as far apart down as across (style.css: `--hub-equipment-wrap` is that room in the row's own pixels).
+        bannerStyle(el.equipmentRow, "--hub-equipment-wrap", `${Math.max(0, (rail.left - gutter * 2) / scale)}px`);
+        // `free`: where the rail's row is free from, left of the rail (the mic note stands there where it fits, `placeMic`);
+        // `last…`: the last row of buttons, where the place's own strip goes on where it fits.
+        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, free = gutter, rows = 0;
+        let lastTop = rail.top, lastBottom = rail.bottom, lastRight = gutter;
+        if (count) {
+          const top = (rail.top + rail.bottom - buttonHeight * scale) / 2;
+          bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
+          bannerStyle(el.equipment, "--hub-equipment-left", `${gutter}px`);
+          rowTop = Math.min(rowTop, top);
+          for (const button of el.equipmentRow.children) {
+            if (button.hidden || getComputedStyle(button).display === "none") continue;
+            const at = inStage(button);
+            if (!rows || at.top > lastBottom - 1) { rows++; lastTop = at.top; lastBottom = at.bottom; lastRight = gutter; }
+            lastBottom = Math.max(lastBottom, at.bottom); lastRight = Math.max(lastRight, Math.ceil(at.right));
+            if (rows === 1) free = lastRight;
+            rowRight = Math.max(rowRight, lastRight); rowBottom = Math.max(rowBottom, at.bottom);
+          }
+        }
+        let controlsBottom = rowBottom, controlsRight = rowRight;
+        if (presets && !presets.hidden && getComputedStyle(presets).display !== "none" && presets.offsetHeight) {
+          // After the equipment's last row where it fits there (left of the rail on the rail's row), else on a row of its
+          // own under them.
+          const onRail = rows <= 1, left = lastRight + (count ? 12 : 0);
+          const beside = left + presets.offsetWidth <= (onRail ? rail.left : el.stage.offsetWidth) - gutter;
+          const top = !beside ? rowBottom + 8 : onRail ? (rail.top + rail.bottom - presets.offsetHeight) / 2 : (lastTop + lastBottom - presets.offsetHeight) / 2;
+          const from = beside ? left : gutter;
+          bannerStyle(presets, "--banner-presets-top", `${top}px`);
+          bannerStyle(presets, "--banner-presets-left", `${from}px`);
+          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, (beside && onRail ? rail.left : window.innerWidth) - from - gutter)}px`);
+          controlsBottom = Math.max(controlsBottom, top + presets.offsetHeight);
+          controlsRight = Math.max(controlsRight, Math.ceil(from + presets.offsetWidth));
+          if (beside && onRail) free = Math.ceil(from + presets.offsetWidth);
+        }
+        const bottom = `${controlsBottom + 8}px`;
+        bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
+        bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
+        bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: el.stage.offsetWidth };
+        placeMic();
+        // The rail's corner, from its left edge to the screen's right, which a screen over the banner leaves it (the
+        // Ember Den's table view, poker-panel.css).
+        bannerStyle(document.body, "--rail-room", `${Math.ceil(el.stage.offsetWidth - rail.left)}px`);
+        // As high as a panel may reach: as far under the buttons as the highest of them stands under the screen's top
+        // (under the rail alone, as far as the rail stands).
+        const foot = Math.round(controlsBottom + rowTop);
+        bannerStyle(document.body, "--banner-foot", `${foot}px`);
+        sheet.setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
+      };
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
-        // The Sign in button's room, set before the clock is measured: the clock stands clear of it.
-        bannerStyle(el.topbar, "--hub-banner-account", `${accountTop().offsetWidth ? accountTop().offsetWidth + 8 : 0}px`);
+        if (document.body.dataset.ui === "next") { fitNext(); return; }
+        // The Sign in button's and the bell's room, set before the clock is measured: the clock stands clear of them. The
+        // bell stands left of the Sign in button where that shows (`--hub-banner-bell-slot`, the buttons right of it).
+        const accountWidth = accountTop().offsetWidth, bellWidth = bellTop().offsetWidth;
+        bannerStyle(el.topbar, "--hub-banner-account", `${(accountWidth ? accountWidth + 8 : 0) + (bellWidth ? bellWidth + 8 : 0)}px`);
+        bannerStyle(el.topbar, "--hub-banner-bell-slot", accountWidth ? "3" : "2");
         const box = el.stage.getBoundingClientRect();
         stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
         const brand = inStage(el.brand), clock = inStage(el.clock), block = inStage(el.block);
@@ -420,7 +484,7 @@
         const topEdge = Math.min(brand.top, clock.top, block.top), bottomEdge = Math.max(brand.bottom, clock.bottom, block.bottom);
         const narrowSide = Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge))), wideSide = Math.round(78 * scale);
         const shownWidth = parseFloat(topbar.getPropertyValue("--hub-banner-button-w")) || parseFloat(topbar.getPropertyValue("--hub-banner-button")) || 36;
-        const buttons = 2 + (accountTop().offsetWidth ? 1 : 0);
+        const buttons = 2 + (accountWidth ? 1 : 0) + (bellWidth ? 1 : 0);
         const narrowRoom = measured + buttons * (shownWidth - narrowSide), wideRoom = measured + buttons * (shownWidth - wideSide);
         let presetWidth = 0, presetCount = 0;
         if (presets && !presets.hidden && getComputedStyle(presets).display !== "none") {
@@ -493,7 +557,7 @@
       };
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
-      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop()]) bannerResize.observe(node);
+      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
       if (presets) {
         bannerResize.observe(presets);
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });
@@ -513,7 +577,7 @@
         el.micNote.style.removeProperty("--hub-equipment-bottom");
         document.body.style.removeProperty("--banner-controls-bottom");
         document.body.style.removeProperty("--banner-foot");
-        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account"]) el.topbar.style.removeProperty(property);
+        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account", "--hub-banner-bell-slot"]) el.topbar.style.removeProperty(property);
         delete el.topbar.dataset.bannerLabels;
       });
       scheduleBanner();
@@ -729,7 +793,7 @@
       }
     };
     setDetachedView(detachedPreset);
-    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false, primaryPower = 100;
+    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false;
     let primaryGeometry = null, primaryPointer = -1, primaryKey = "";
     const finishPrimary = (cancel) => {
       if (primaryPointer < 0 && !primaryKey) return;
@@ -747,6 +811,25 @@
       if (el.weapon.hasPointerCapture(pointer)) el.weapon.releasePointerCapture(pointer);
       if (actionHandler) actionHandler(cancel ? "weapon-secondary-cancel" : "weapon-secondary-up");
     };
+    // The attack button's press (`#attack-hud`, under the right stick on a phone on its side), held as the weapon
+    // button it stands for is: the AK in hand fires while it is held, the club charges its swing (pilot.js
+    // `weapon-attack-down`). Shown while either weapon button is, and named for what it does.
+    let attackPointer = -1, attackLabel = "";
+    const finishAttack = (cancel) => {
+      if (attackPointer < 0) return;
+      const pointer = attackPointer;
+      attackPointer = -1;
+      if (el.attack.hasPointerCapture(pointer)) el.attack.releasePointerCapture(pointer);
+      if (actionHandler) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
+    };
+    const syncAttack = () => {
+      const shown = !el.primary.hidden || !el.weapon.hidden;
+      if (el.attack.hidden === shown) el.attack.hidden = !shown;
+      if (!shown) finishAttack(true);
+      const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";
+      if (label !== attackLabel) { attackLabel = label; el.attack.textContent = label; el.attack.setAttribute("aria-label", label === "Shoot!" ? "Shoot" : "Hit"); }
+    };
+    // (`power`, a swing's strength, is no longer shown: the club's button is the club alone)
     const setPrimary = (available, selected, geometry, charge = 0, held = false, power = 1, aiming = false, ownerName = "") => {
       if (!available || !selected && primarySelected || geometry !== primaryGeometry) finishPrimary(true);
       if (available !== primaryShown) {
@@ -768,13 +851,7 @@
         primaryHeld = held;
         el.primary.dataset.charging = String(held);
       }
-      const strength = Math.round(Math.max(0.25, Math.min(2, power)) * 100);
-      if (strength !== primaryPower) {
-        primaryPower = strength;
-        el.primaryStrengthFill.style.transform = `scaleY(${strength / 200})`;
-        el.primaryStrength.setAttribute("aria-valuenow", String(strength));
-        el.primaryStrength.setAttribute("aria-valuetext", `${strength}% of normal swing damage`);
-      }
+      syncAttack();
     };
     let weaponShown = false, weaponEquipped = false, weaponAmmo = -1, weaponDisplayAmmo = -1, weaponReloading = false, weaponCanReload = false, weaponUnlimited = false;
     let magazineCount = 0, magazineHigh = -1, magazineLow = -1, magazineCanSwap = false;
@@ -796,6 +873,7 @@
         weaponLabelAmmo = labelAmmo; weaponLabelEquipped = weaponEquipped;
         el.weaponToggle.setAttribute("aria-label", weaponUnlimited ? `${weaponEquipped ? "Fire" : "Equip"} ${weaponName}; unlimited ammunition` : weaponEquipped ? `Fire ${weaponName}; ammo ${labelAmmo} of 30 rounds` : `Equip ${weaponName}; ${total} rounds total`);
       }
+      syncAttack();
     };
     // HALLOWEEN: the ghost hunt's gun shows its own icon and name on the one weapon button ("" is the AK's).
     const setWeaponSkin = (skin) => {
@@ -1802,6 +1880,26 @@
     on(window, "blur", () => finishWeapon(true));
     on(document, "visibilitychange", () => { if (document.hidden) finishWeapon(true); });
     on(el.weapon, "contextmenu", (e) => e.preventDefault());
+    const attackPointerEvent = (e) => {
+      if (e.button !== 0) return;
+      if (e.type === "pointerdown") {
+        if (attackPointer >= 0 || el.attack.hidden) return;
+        e.preventDefault(); e.stopPropagation();
+        attackPointer = e.pointerId;
+        if (e.isTrusted) el.attack.setPointerCapture(e.pointerId);
+        if (actionHandler) actionHandler("weapon-attack-down");
+      } else if (e.pointerId === attackPointer) {
+        e.preventDefault(); e.stopPropagation();
+        finishAttack(false);
+      }
+    };
+    on(el.attack, "pointerdown", attackPointerEvent);
+    on(el.attack, "pointerup", attackPointerEvent);
+    on(el.attack, "pointercancel", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
+    on(el.attack, "lostpointercapture", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
+    on(window, "blur", () => finishAttack(true));
+    on(document, "visibilitychange", () => { if (document.hidden) finishAttack(true); });
+    on(el.attack, "contextmenu", (e) => e.preventDefault());
     const pressMode = () => {
       if (modeSelected) { if (actionHandler) actionHandler("mode-toggle"); }
       else {
@@ -2069,6 +2167,7 @@
       sheet.dispose();
       finishPrimary(true);
       finishWeapon(true);
+      finishAttack(true);
       window.clearTimeout(hintTimer);
       window.clearTimeout(hintHideTimer);
       window.clearTimeout(copyTimer);
@@ -2099,7 +2198,9 @@
       window.clearTimeout(destinationLabelTimer);
       el.modeDestinationName.classList.remove("show");
     };
-    setMode(null);
+    // Hidden until a scene's pilot shows it (pilot.js `syncModeHud`): a game with no pilot (Drop, Orbit, Mine, the hall's
+    // machines and cabinets) has no carry or combat to switch between.
+    setMode(null, false, "detached", false);
     return {
       // Engines keep this facade while a retained scene takes a fresh visit signal and sheet state.
       renew(signal) {
@@ -2148,6 +2249,8 @@
   // nothing here reads the document at load.
   let accountTopNode = null;
   const accountTop = () => accountTopNode || (accountTopNode = $("account-top"));
+  let bellTopNode = null;
+  const bellTop = () => bellTopNode || (bellTopNode = $("notification-bell"));
   // Add an Ooga, with its note when a sign-in was refused for want of an Ooga: a scene's HUD opens it, and the director
   // with no HUD at hand.
   const showRecipe = (refused) => {
@@ -2251,6 +2354,19 @@
   // `keyed` is whether the page reserves M for voice mute outside editable fields.
   const MIC_ON_MS = 1500, MIC_COARSE = window.matchMedia("(pointer: coarse)").matches;
   let micShown = "", micTimer = 0;
+  // Under the new layout the note stands up in the rail's row (`micRow`, from `fitNext`: the free stretch between the
+  // controls on the left and the rail), in the screen's middle where it fits there, else in the middle of that stretch;
+  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change.
+  let micRow = null;
+  const placeMic = () => {
+    const note = $("mic-note");
+    if (!micRow || note.hidden || document.body.dataset.ui !== "next") return;
+    const w = note.offsetWidth, { left, right, width } = micRow, gap = 12, mid = width / 2;
+    const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
+    note.dataset.row = fits ? "banner" : "below";
+    note.style.setProperty("--mic-x", `${fits && !centred ? (left + right) / 2 : mid}px`);
+    note.style.setProperty("--mic-top", `${fits ? (micRow.top + micRow.bottom - note.offsetHeight) / 2 : micRow.below}px`);
+  };
   const showMic = (voice, keyed) => {
     // Listen-only visitors (never opted in to speak, unlike one back from an earlier session) see no microphone status at all.
     const speaker = !!voice.micWanted || !!voice.returning;
@@ -2267,6 +2383,7 @@
     if (muted || alone) note.hidden = false;
     else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; }, MIC_ON_MS);
     else note.hidden = true;
+    placeMic();
   };
   // The roster's marks are page-level too: whichever scene's roster is up, each signed-in player's row
   // (their own Ooga, else the one they drive) shows the host dot and their voice. The director hands every
@@ -2381,16 +2498,9 @@
     }
     if (name) list.append(rows.get(name).parentElement);
   };
-  // The wordless way out's name, from the banner's Leave button it stands in for: its words, or for a place's name alone
-  // ("Arcade", "Factory"), back to it.
-  const nameLeave = (words) => {
-    const button = document.getElementById("leave-hud"), text = words.trim(), name = /^(leave|back|exit)\b/i.test(text) ? text : `Back to the ${text}`;
-    button.setAttribute("aria-label", name);
-    button.title = name;
-  };
   // A game's exits say where they go: back to the arcade when one of its cabinets started it, else the island. A
-  // header button names the place in its span (a phone shows only "Back"); a card's button says it all; the wordless
-  // way out by the face takes the header's name.
+  // header button names the place in its span (a phone shows only "Back"), and the new layout's menu reads it from
+  // there; a card's button says it all.
   const leaveTo = (scene, home) => {
     const place = home === "arcade" ? "arcade" : "the island";
     for (const b of document.querySelectorAll(`[data-scene="${scene}"] [data-action="leave"]`)) {
@@ -2398,7 +2508,6 @@
       if (span) span.textContent = ` to ${place}`;
       else b.textContent = `Back to ${place}`;
     }
-    if (document.body.dataset.activeScene === scene) nameLeave(`Back to ${place}`);
   };
   // A scoreboard of faces in `list` (HALLOWEEN: the ghost hunt's hunters; Block Frenzy's live tally). `set(rows, count)`
   // shows the first `count` of `rows` (`cave` the Ooga whose face shows, `name`, `points`, `lead` for the leader); null

@@ -7,6 +7,8 @@
   const { clearTweens, tweenCount } = scene;
   const params = new URLSearchParams(location.search);
   const DEBUG = params.has("debug");
+  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js), or the classic one under `ui=classic`.
+  document.body.dataset.ui = window.BL.gameMenu.choose(params);
   // Local play-tests can run the donation show without emitting a paid event or changing the tally.
   const TEST_DONATIONS = params.get("testdonations") === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   // A game still being built sets `wip: true` on its scene and stays unregistered, so nothing can enter it
@@ -98,6 +100,10 @@
   const offSound = sound.subscribe(showSound);
   // The button's press opens each sound's level (sound-panel.js); M mutes.
   const soundPanel = window.BL.soundPanel.create({ button: soundButton });
+  // Every notification in one place, the banner's bell (notification-bell.js).
+  const notificationBell = window.BL.notificationBell.create({ button: document.getElementById("notification-bell") });
+  // The new layout's rail and menu (game-menu.js); nothing under the classic one.
+  const gameMenu = window.BL.gameMenu.create();
   showSound();
   // Reserve M before scene capture listeners and transition holds; editable fields keep it for typing. In a hosted chat
   // (chat-call.js) the island's voice is stopped and the chat's own controller holds the microphone, so M is a speaker's
@@ -382,7 +388,10 @@
     for (const el of intros) el.hidden = el.dataset.intro !== next.id || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
     // Arcade games share the hall's controls and start with folded social panels.
     document.body.dataset.activeScene = next.id;
-    soundPanel.close();
+    // Until `arrived`: a scene entering in slices has its HUD made before its pilot has said who it drives, so its
+    // face button would show the empty roster icon over the black hold (style.css hides it meanwhile).
+    document.body.dataset.entering = "";
+    soundPanel.close(); notificationBell.close(); gameMenu.close();
     document.body.classList.toggle("arcade-game", arcadeScenes.has(next.id) || next.id === "hub" && place === "cloud-hopper");
     window.BL.net.setBody(null);
     window.BL.net.setBlend(null, 0);
@@ -394,6 +403,7 @@
     return retainedTime;
   };
   const arrived = (next, place, retainedTime) => {
+    delete document.body.dataset.entering;
     activeMeshRigs = next.renderOpts?.meshRigs === true;
     active = next;
     gamepad.setContext(next.padContext || "foot");
@@ -712,7 +722,10 @@
     });
     curtain.dataset.open = "true";
   };
-  const frameInterval = () => (elapsed > WARMUP && !document.hasFocus() && !(active && active.inMotion) ? UNFOCUSED_INTERVAL : fpsCap > 0 ? 1000 / fpsCap : 0);
+  const frameInterval = () => {
+    const interval = fpsCap > 0 ? 1000 / fpsCap : 0;
+    return elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
+  };
 
   const housekeep = () => { if (active) renderer.releaseUnused(liveGeometry()); };
 
@@ -961,6 +974,9 @@
   // checks drive the hub's weather through emit and apply, and the jumbotron through refreshData.
   const mempool = window.BL.mempool;
   const chain = window.BL.chain;
+  // A tab opened in the background waits for its first look before it holds any public-feed transport.
+  mempool.setHidden(document.hidden);
+  chain.setHidden(document.hidden);
   let shownBlockHeight = -1;
   const showBlockHeight = (snapshot) => {
     const height = Number.isInteger(snapshot.height) && snapshot.height > 0 ? snapshot.height : 0;
@@ -1034,11 +1050,6 @@
   const unsubscribeVoiceLevels = window.BL.voice.subscribeLevels(window.BL.hud.showLevels);
   const unsubscribeMic = window.BL.voice.subscribe(showMic);
   const accountReady = !params.has("nosim") && params.get("net") !== "0" ? net.start() : Promise.resolve();
-  // A tab opened in the background waits for its first look before it holds any socket.
-  if (document.hidden) {
-    mempool.setHidden(true);
-    chain.setHidden(true);
-  }
   // Each donation goes to the active scene with the API's banana count (null when simulated); in real mode the pile
   // follows the API's. The page's own Worker turns real mode on in the account's look at /api/me, so the subscription
   // waits for that look (bounded, as the boot's wait is) and a page about to go real never plays a simulated tip. A
@@ -1258,6 +1269,8 @@
     const ooga = {
       game,
       cabinet: cabinetView,
+      notifications: notificationBell,
+      menu: gameMenu,
       renderer,
       startLevel: START_BANANAS,
       get bootCPU() { return bootCPU; },
@@ -1352,7 +1365,7 @@
     window.BL.highscores.dispose();
     unsubscribeChair(); chairButtons[0].removeEventListener("click", inspectChair); chairButtons[1].removeEventListener("click", dismissChair); dismissChair();
     net.dispose();
-    offSound(); soundPanel.dispose();
+    offSound(); soundPanel.dispose(); notificationBell.dispose(); gameMenu.dispose();
     window.removeEventListener("keydown", onVoiceMuteKey, true);
     offPad();
     padSettings.dispose();
