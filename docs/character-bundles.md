@@ -111,17 +111,18 @@ Contributors are asked to finish their changes locally and send one version
   keeps the list. A submission from another PR carrying
   one of them, from any head, such as an open mixed PR swept again or pushed for
   its other work, fails **Character intake** instead of putting it back.
-- **A day to settle.** **Character bundle safety** on the manual bundle stays pending,
-  saying when it settles, until every entry has gone `SETTLE_HOURS` (24) without a
-  new version, and then still needs the exact-head approval. Approving early is
-  allowed; the merge waits for both. Sweeps flip the status once it settles.
-  Entries queued before these rules have no `queuedAt` and count as settled.
+- **A day to settle.** Until every entry on the manual bundle has gone
+  `SETTLE_HOURS` (24) without a new version, **Character bundle safety** stays
+  pending saying when it settles, so nobody is asked to review a character still
+  being changed; after that it asks for the exact-head approval. The approval is
+  the review and never waits on the settle: a maintainer who approves the exact head
+  early passes the status at once and can merge. Entries queued before these rules
+  have no `queuedAt` and count as settled.
 
 Both numbers are `DAILY_VERSIONS` and `SETTLE_HOURS` in
 `scripts/character-bundles.mjs`. The settle covers the whole bundle, so one
-author changing their character daily delays the others' review too. A maintainer
-can then land that character on its own through an override PR, whose merge takes
-its entry out of the bundle.
+author changing their character daily delays the others' review request too; a
+maintainer can approve and merge the bundle whenever they have read it.
 
 An operator with Maintain/Admin permission can submit a cosmetic GitHub-name
 update independently of pending custom characters. Every revision must change
@@ -281,7 +282,18 @@ base blob SHA and SHA-256 of queued output. Signed commits use an expected-head
 comparison; concurrent changes fail instead of being overwritten. Before merging,
 the coordinator re-reads source history, ownership permissions, current `rock`, registry
 and the entire bundle diff. It rejects unexpected paths, changed sources/output,
-duplicate identities, changed base character files and non-bot bundle heads.
+duplicate identities, changed base character files and bundle heads anyone else moved.
+
+A bundle head is the bot's signed commit, or a maintainer's **Update branch** on top
+of it (`trustedHead` in `scripts/character-submissions.mjs`): a merge GitHub made
+(committer `web-flow`, signed) by w-s-bitcoin or 2140data with current
+Maintain/Admin permission, its first parent the bot's head (or another such merge,
+at most `MAINTAINER_UPDATES`, 8, stacked) and its second already in `rock`. That
+proves only who moved the branch; the bundle's whole diff is still validated against
+`rock` as above. So a maintainer can merge a bundle early: press Update branch,
+wait for its checks, and merge (a manual bundle's new head needs its approval
+again). A merge pushed from a machine, a commit of anyone's own, or a rock side not
+on `rock` is still refused, and the bot's next write goes on top of a trusted head.
 
 The schedule targets `00:00 UTC`, with recovery attempts at minutes 17, 37 and 57.
 GitHub schedules can be delayed or dropped: midnight is a target, not an exact
@@ -294,7 +306,7 @@ GitHub's expected-head update API and waits for fresh checks. A manual bundle's
 new head also requires a new approval.
 
 Contributor onboarding reserves the handles and GitHub aliases in open bundles
-before generating defaults. It reads signed bot heads and checks manifest hashes
+before generating defaults. It reads trusted bundle heads and checks manifest hashes
 as text; it never executes queued character code. The artifact writer rechecks
 these reservations while sharing the coordinator's concurrency group, with
 pending runs queued so intake events cannot cancel an artifact commit.
