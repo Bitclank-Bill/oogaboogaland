@@ -7,7 +7,8 @@
   "use strict";
   const BL = window.BL, M = BL.models;
   // Far left corner, as seen walking in from the portal; the tree turns to face the room's centre.
-  const POS = { x: -20.4, z: -32.3 }, RADIUS = 1.75;
+  // SCALE 1.4 brings the star's tip to about 6.8 m, level with the tops of the room's framed wall panels.
+  const POS = { x: -20.2, z: -32.0 }, SCALE = 1.4, RADIUS = 1.75 * SCALE;
   const YAW = Math.atan2(-POS.x, -POS.z);
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const b = (w, h, d, color, x = 0, y = 0, z = 0, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -107,7 +108,7 @@
     return at(M.turnedY(geo, yaw), x, y, z);
   };
 
-  // Tiers from the bottom: [base height, tip height, radius]. The tree stands about 4.6 m with its star.
+  // Tiers from the bottom: [base height, tip height, radius]. The tree stands about 4.85 m with its star before `SCALE`.
   const TIERS = [[1.0, 2.25, 1.55], [1.6, 2.8, 1.3], [2.15, 3.3, 1.05], [2.7, 3.72, 0.8], [3.2, 4.1, 0.55]];
   const GREENS = ["#1f5a32", "#236238", "#1d5530", "#256a3c", "#21603a"];
   const SEG = 12, JAG = 0.8;
@@ -166,7 +167,7 @@
   };
   const build = () => {
     const g = geometry(), S = BL.scene;
-    const root = S.createNode({ position: { x: POS.x, y: 0, z: POS.z }, rotation: { x: 0, y: YAW, z: 0 } });
+    const root = S.createNode({ position: { x: POS.x, y: 0, z: POS.z }, rotation: { x: 0, y: YAW, z: 0 }, scale: { x: SCALE, y: SCALE, z: SCALE } });
     const glow = S.createNode({ geometry: g.glow }); glow.glow = 1;
     const greeting = S.createNode({ geometry: g.greeting }); greeting.glow = 1;
     S.addChild(root, S.createNode({ geometry: g.tree }), glow, greeting);
@@ -174,7 +175,7 @@
   };
   const blocks = (x, z, r) => (x - POS.x) ** 2 + (z - POS.z) ** 2 < (RADIUS + r) ** 2;
   // An Ooga on the floor within arm's reach of the tree's branches may read the greeting (the act button's READ).
-  const REACH = RADIUS + 1.1;
+  const REACH = RADIUS + 0.9;
   const near = (x, z, feet = 0) => feet < 0.5 && (x - POS.x) ** 2 + (z - POS.z) ** 2 < REACH * REACH;
   // The greeting the hat opens, painted once as a western plank sign for the shared board dialog.
   const GREETING = "Merry Christmas, from the AZ Bitcoiners!";
