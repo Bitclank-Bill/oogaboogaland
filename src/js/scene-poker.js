@@ -1274,7 +1274,8 @@
     const glyphs=!!rollerBeam && !rollerBeam.still;
     for(let i=0;i<s.guards.length;i++){
       const g=s.guards[i],rig=salons.guards[i],p=rig.root.position,code=guardCode[i];
-      if(!rig.root.visible)continue;
+      // (the guard holding an Ooga is posed even when hidden from this floor: the Ooga it drags and throws follows its pose)
+      if(!rig.root.visible && !(live && a.guard===i))continue;
       const catching=live && a.guard===i,want=glyphs && (!!g.target || catching);
       if(want!==code.on){code.on=want;code.t=0;if(want && rig.form!=="code"){code.form=rig.form || "ape";rig.setForm("code");}}
       code.t+=dt;

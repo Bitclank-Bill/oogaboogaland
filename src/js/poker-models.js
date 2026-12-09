@@ -1040,6 +1040,11 @@
   const CLIMB = BL.pilot.WALK.step, PLINTH_TOP = 0.56;
   let climber = null, tableOpen = null;
   const setClimber = (actor, open) => { climber = actor || null; tableOpen = open || null; };
+  // A table counts while the scene has it open, and stays ground under the climber standing on it after it closes (a live
+  // player sitting down at it), so the Ooga up there is never dropped inside it: it walks or jumps off as from any table.
+  const onTop = (i) => { if (!climber || !climber.root) return false; const p = climber.root.position, t = TABLES[i], u = (p.x - t.x) / TOP_A, w = (p.z - t.z) / TOP_B;
+    return u * u + w * w <= 1 && p.y - (climber.baseY || 0) >= RAIL_TOP - CLIMB; };
+  const tableGround = (i) => tableOpen(i) || onTop(i);
   const plinthTop = (x, z) => {
     const dx = x - F.X, dz = z - F.Z;
     return dx * dx + dz * dz > F.RADIUS * F.RADIUS ? -Infinity : Math.max(PLINTH_TOP, BL.pokerBull.worldTop(dx, dz));
@@ -1053,7 +1058,7 @@
     if (!tableOpen) return -Infinity;
     for (let i = 0; i < TABLES.length; i++) {
       const t = TABLES[i], u = (x - t.x) / TOP_A, w = (z - t.z) / TOP_B;
-      if (u * u + w * w > 1 || !tableOpen(i)) continue;
+      if (u * u + w * w > 1 || !tableGround(i)) continue;
       const fu = (x - t.x) / FELT_A, fw = (z - t.z) / FELT_B;
       return fu * fu + fw * fw <= 1 ? FELT_Y : RAIL_TOP;
     }
@@ -1081,7 +1086,7 @@
     for (let i = 0; i < TABLES.length; i++) {
       const t = TABLES[i];
       if (t.x < left || t.x > right || t.z < near || t.z > far) continue;
-      if (climbing && y >= RAIL_TOP - CLIMB && tableOpen && tableOpen(i)) continue;
+      if (climbing && y >= RAIL_TOP - CLIMB && tableOpen && tableGround(i)) continue;
       const x = (ax - t.x) / rx, z = (az - t.z) / rz;
       const u = d ? Math.max(0, Math.min(1, -(x * dx + z * dz) / d)) : 0;
       if ((x + u * dx) ** 2 + (z + u * dz) ** 2 < 1) return false;

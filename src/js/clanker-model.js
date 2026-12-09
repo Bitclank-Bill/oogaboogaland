@@ -1317,8 +1317,12 @@
         const node = createNode({ geometry: characterGeometry(g) }); node.quaternion = [0, 0, 0, 1]; node.visible = false; addChild(r.abdomen, node);
         const shown = new Int8Array(cells.length).fill(-1), byKey = new Map(); cells.forEach((c, n) => { let m = byKey.get(c.key); if (!m) byKey.set(c.key, m = new Map()); m.set(c.k, n); });
         // a point on the sleeve: around its column a from u 0 to 1, up its rings from v 0 (the belly's edge) to 1, lifted off it
-        const P = [0, 0, 0], PUSH = [0, 0, 0], at = (a, u, v) => { const R = S.ring, b = (a + 1) % T, h = v * N, k = Math.min(N - 1, Math.floor(h)), w = h - k;
-          for (let m = 0; m < 3; m++) { const p00 = R[(k * T + a) * 3 + m], p01 = R[(k * T + b) * 3 + m], p10 = R[((k + 1) * T + a) * 3 + m], p11 = R[((k + 1) * T + b) * 3 + m];
+        // (read from the sleeve's own corners, as drawn: pose() writes them, and so does clankerBody.sync for a drawn gorilla,
+        // which never runs pose(), so its ring is not the shape shown; ring k, column a is face k's corner 0, the top ring
+        // the last face's corner 3)
+        const RV = S.g.verts, ri = (k, a) => (k < N ? (k * T + a) * 4 : ((N - 1) * T + a) * 4 + 3) * 3;
+        const P = [0, 0, 0], PUSH = [0, 0, 0], at = (a, u, v) => { const b = (a + 1) % T, h = v * N, k = Math.min(N - 1, Math.floor(h)), w = h - k;
+          for (let m = 0; m < 3; m++) { const p00 = RV[ri(k, a) + m], p01 = RV[ri(k, b) + m], p10 = RV[ri(k + 1, a) + m], p11 = RV[ri(k + 1, b) + m];
             P[m] = (p00 * (1 - u) + p01 * u) * (1 - w) + (p10 * (1 - u) + p11 * u) * w; } return P; };
         const V = g.verts, put = (o, p) => { V[o] = p[0]; V[o + 1] = p[1]; V[o + 2] = p[2]; }, U0 = 0.5 - SLEEVERAINW / 2, U1 = 0.5 + SLEEVERAINW / 2;
         const place = () => { node.visible = r.sleeveNode.visible; if (!node.visible) return;

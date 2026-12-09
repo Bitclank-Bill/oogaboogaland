@@ -25,7 +25,11 @@ export async function qualifies(env,id){
   }
   throw new Error("Wallet changed during admission");
 }
-export const fresh=()=>({revision:0,floor:0,trip:null,calls:[],grants:[],chase:[],guardAt:0,
+// The deck's layout the saved state was made in: the lift's floors, the guards' posts and the trips between them. A state
+// saved under another (an older deploy) is dropped for a fresh one rather than restored, as its cab, trips and guards
+// stand where the deck no longer is. Bump it whenever the deck moves.
+export const LAYOUT=2;
+export const fresh=()=>({layout:LAYOUT,revision:0,floor:0,trip:null,calls:[],grants:[],chase:[],guardAt:0,
   guards:[{x:0,z:-48.5,patrol:true},{x:0,z:-61.5,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
 export const over=p=>p.x>=-20 && p.x<=20 && p.z>=-69.5 && p.z<=-37 && p.y>=H-.35;
 export const deck=p=>over(p) && p.y<H+2.75;

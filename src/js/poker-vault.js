@@ -182,7 +182,7 @@
         if (Math.abs(d) < 1e-9) { if (p < a || p > b) { lo = 1; hi = 0; } continue; }
         const t0 = (a - p) / d, t1 = (b - p) / d; lo = Math.max(lo, Math.min(t0, t1)); hi = Math.min(hi, Math.max(t0, t1));
       }
-      const spans = lo < hi ? [[0, lo], [hi, 1]] : [[0, 1]];
+      const spans = door && lo < hi ? [[0, lo], [hi, 1]] : [[0, 1]];
       for (const [a, b] of spans) if (b - a > 0.01) frame.push(M.beam(fx + (x - fx) * a, fy + (y - fy) * a, z - 0.05, fx + (x - fx) * b, fy + (y - fy) * b, z - 0.05, 0.1, GOLD));
     }
     if (door) frame.push(M.box({ w: 0.12, h: DOORWAY.head, d: 0.16, color: GOLD, offset: { x: dx0 - 0.06, y: FOOT + DOORWAY.head / 2, z: z - 0.02 } }),

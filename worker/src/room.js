@@ -189,7 +189,7 @@ export class Room extends DurableObject {
         this.cloudsRev = clouds && Number.isSafeInteger(clouds.revision) ? clouds.revision : 0;
       }, () => { this.clouds = []; this.cloudsRev = 0; });
       await this.restoring("rollers",state=>{
-        if(!state)return;
+        if(!state || state.layout!==rollers.LAYOUT)return;
         this.rollers=state;
         for(const g of state.grants.slice())if(!this.players.has(g.id) && !g.until)rollers.disconnect(state,g.id,Date.now());
         if(state.catch && !this.players.has(state.catch.id))rollers.disconnect(state,state.catch.id,Date.now());

@@ -146,3 +146,7 @@ test("guards reach the outside aisles without crossing a table, including after 
     }
   }
 });
+test("a saved state carries the deck's layout, so an older deploy's is dropped",()=>{
+  assert.equal(R.fresh().layout,R.LAYOUT);
+  assert.ok(Number.isSafeInteger(R.LAYOUT) && R.LAYOUT>1);
+});
