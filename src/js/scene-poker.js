@@ -244,7 +244,7 @@
       clampTarget, clampCamera, observeOrbit: keepCameraInside, ceilingAt: () => 8.5, coarse: matchMedia("(pointer: coarse)").matches, mayPossess,
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt: () => 0 } });
     Object.assign(hooks, pilot.hooks, {
-      onHover: (hit, p) => { if (hit?.owner.kind === "western-tree") hud.tooltip.show("Merry Christmas! · select to read", p.x, p.y); else if (hit?.owner.kind === "poker") hud.tooltip.show(`Table ${hit.owner.index + 1} · select to play or watch`, p.x, p.y); else hud.tooltip.hide(); },
+      onHover: (hit, p) => { if (hit?.owner.kind === "western-tree") hud.tooltip.show("Read this merry message", p.x, p.y); else if (hit?.owner.kind === "poker") hud.tooltip.show(`Table ${hit.owner.index + 1} · select to play or watch`, p.x, p.y); else hud.tooltip.hide(); },
       onTap: hit => { if (hit?.owner.kind === "western-tree") readGreeting(); else if (hit?.owner.kind === "poker") select(hit.owner.index); else if (hit?.owner.kind === "poker-exit") leaveFloor(); }
     });
     hud.setDestinations(Object.keys(VIEW_NAMES), VIEW_NAMES);
@@ -323,9 +323,11 @@
     if (drivenHere) { const p = drivenHere.root.position; BL.net.sendPose(p.x, p.y - drivenHere.baseY, p.z, drivenHere.root.rotation.y, null, 0, 0, BL.crew.visualState(drivenHere)); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
     remotes.update(dt);
     footsteps.update(drivenHere);
-    // READ on the act button within reach of the western tree, as other rooms' objects name their act.
+    // READ THIS MERRY MESSAGE on the act button within reach of the western tree, as other rooms' objects name their act.
     const treeAct = !!drivenHere && BL.pokerWesternTree.near(drivenHere.root.position.x, drivenHere.root.position.z, drivenHere.root.position.y - drivenHere.baseY);
-    if (treeAct) { hud.setAct("READ"); treePrompt = true; }
+    // The act button is a touch control, so arriving in reach also says it in the hint pill, once each time.
+    if (treeAct && !treePrompt) hud.hint(matchMedia("(pointer: coarse)").matches ? "READ THIS MERRY MESSAGE" : "READ THIS MERRY MESSAGE · press Space");
+    if (treeAct) { hud.setAct("READ THIS MERRY MESSAGE"); treePrompt = true; }
     else if (treePrompt) { treePrompt = false; pilot.showAct(); }
     mirror.phase.update(dt, elapsed); mirror.body.update(dt); mirror.body.time = mirror.phase.ripples.time;
     if (pilot.player && (seatTable < 0 || pendingStand) && Math.abs(avatar.root.position.x) < BL.bifrostModels.WINDOW.halfW

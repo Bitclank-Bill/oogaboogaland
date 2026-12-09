@@ -68,6 +68,22 @@
       ...[-0.065, 0.065].flatMap(x => [-0.09, -0.15].map(y => b(0.012, 0.012, 0.01, "#5c6066", x, y, 0.018)))],
     lasso: () => [at(M.turnedX(M.torus(0.1, 0.016, TAN, 0, 16, 6), Math.PI / 2), 0, -0.14, 0), b(0.02, 0.09, 0.02, TAN, 0.04, -0.27)]
   };
+  // A plank shouting YEEHAW! in gold letters (the carved signs' 3x5 alphabet), hung on two cords from one hook.
+  ORNAMENTS.yeehaw = () => {
+    // The alphabet's three-wide W reads as an H at this size, so the plank takes the five-wide carved M upside down.
+    const glyphs = { ...BL.hubModels.SIGN_GLYPHS, W: BL.hubModels.CARVED_M.slice().reverse() }, cell = 0.02, parts = [], text = "YEEHAW!";
+    const width = [...text].reduce((w, ch) => w + glyphs[ch][0].length + 1, -1) * cell;
+    let cursor = -width / 2;
+    for (const ch of text) {
+      const g = glyphs[ch];
+      for (let row = 0; row < 5; row++) for (let col = 0; col < g[row].length; col++)
+        if (g[row][col] === "1") parts.push(b(cell, cell, 0.012, "#ffd36b", cursor + (col + 0.5) * cell, -0.1 - row * cell, 0.026, 0.55));
+      cursor += (g[0].length + 1) * cell;
+    }
+    const w = width + 0.07;
+    return [b(w, 0.15, 0.04, "#8a5a2e", 0, -0.14), b(w + 0.02, 0.018, 0.045, "#5b3a1e", 0, -0.065), b(w + 0.02, 0.018, 0.045, "#5b3a1e", 0, -0.215),
+      M.turnedZ(b(0.012, 0.12, 0.012, TAN), 1.05), M.turnedZ(b(0.012, 0.12, 0.012, TAN), -1.05)].map((g, i) => i > 2 ? at(g, (i === 3 ? 1 : -1) * 0.05, -0.03, 0) : g).concat(parts);
+  };
   const ORNAMENT_ORDER = ["hat", "boot", "guitar", "star", "cowboy", "cactus", "chaps", "horse", "tumbleweed", "cowgirl", "horseshoe", "lasso"];
   // Each ornament carries a little brass hanger at its hook.
   const ornament = (name, scale, x, y, z, yaw, greeting = false) => {
@@ -146,6 +162,10 @@
           // The front of the bottom tier, at an Ooga's reach: the greeting hat, its own node so a tap finds it.
           const f = 0.12, rr = tip * (1 - f) + 0.2;
           special.push(ornament("hat", 1.9, ca * rr, y0 + (y1 - y0) * f + 0.12, sa * rr, out, true));
+        } else if (t === 1 && k === 3) {
+          // Front and centre one tier up: the YEEHAW! plank, big enough to read across the room.
+          const f = 0.12, rr = tip * (1 - f) + 0.18;
+          deco.push(ornament("yeehaw", 1.5, ca * rr, y0 + (y1 - y0) * f + 0.1, sa * rr, out));
         } else {
           // Low on the tier, just inside the tips, so the tier above never hides them.
           const f = 0.12, rr = tip * (1 - f) + 0.16;
