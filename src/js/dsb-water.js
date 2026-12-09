@@ -72,7 +72,10 @@
     for(let z=0;z<B;z++)for(let x=0;x<B;x++){
       const i=(z*B+x)*4,d=depthAt(((x+.5)/B-.5)*SIZE,((z+.5)/B-.5)*SIZE);
       depths[i]=Math.round(d/30*255);
-      depths[i+1]=Math.round(BL.dsbCoast.beach(((x+.5)/B-.5)*SIZE,((z+.5)/B-.5)*SIZE)*255);depths[i+3]=255;
+      const sx=((x+.5)/B-.5)*SIZE,sz=((z+.5)/B-.5)*SIZE;
+      // Preserve the stronger original Chora sand treatment; give newly wadeable
+      // rocky shores softer shoaling foam without painting them as new beaches.
+      depths[i+1]=Math.round(Math.max(BL.dsbCoast.beach(sx,sz),.5*BL.dsbCoast.wade(land.coast,sx,sz))*255);depths[i+3]=255;
     }
     // A static mean surface retains the exact approved waterline. FFT height
     // drives optical normals/caustics, without flooding paths or moving piers.
@@ -90,11 +93,17 @@
       const at=geometry.verts.length/3;for(const p of clipped)geometry.verts.push(p[0],LEVEL,p[1]);
       for(let i=1;i<clipped.length-1;i++)geometry.faces.push({i:[at,at+i,at+i+1],color,water:"aegean"});
     };
+    const nearShore={};
     for(let z=0;z<G;z++)for(let x=0;x<G;x++){
       const x0=(x/G-.5)*SIZE,z0=(z/G-.5)*SIZE,cell=SIZE/G;
       // Small faces at the playable sand belt let Canvas painter sorting resolve a wading body and the wet edge.
       // This is static tessellation of the SAME mean surface; FFT, spectrum and displacement policy do not change.
-      const cuts=x0<56&&x0+cell>-6&&z0<99&&z0+cell>60?12:1,step=cell/cuts;
+      const originalBeach=x0<56&&x0+cell>-6&&z0<99&&z0+cell>60;
+      const mx=x0+cell/2,mz=z0+cell/2;
+      // On Canvas, subdivide only the newly reachable wet edges. Clip those
+      // triangles against the real bed, but keep offshore faces inexpensive.
+      const accessible=!originalBeach&&BL.dsbCoast.wade(land.coast,mx,mz,nearShore)>.05&&nearShore.distance<cell*1.7;
+      const cuts=originalBeach?12:accessible?6:1,step=cell/cuts;
       for(let j=0;j<cuts;j++)for(let i=0;i<cuts;i++){
         const px=x0+i*step,pz=z0+j*step,at=geometry.verts.length/3,depth=depthAt(px+step/2,pz+step/2),k=Math.min(1,depth/12);
         const color=[Math.round(45-31*k),Math.round(165-91*k),Math.round(175-58*k)];
@@ -206,7 +215,43 @@ vec3 dsbWaterShade(out vec3 bright) {
   float shoreWave=.5+.5*sin(depth*7.0-uWindTime*1.7+vnoise(p*.6)*1.5);
   float foam=bed.g*smoothstep(.06,.22,depth)*(1.0-smoothstep(.4,1.15,depth))*smoothstep(.88,.99,shoreWave)*.16*uDSBEnvironment.w;
   vec3 col=mix(body,reflection,fres)+uSun*glint*1.5+vec3(foam*lightLevel);
-  bright=uSun*glint*.65;
+  // Eight bounded nightlife samples, with irregular glints driven by the existing FFT surface.
+  // Break the streaks across wave crests, not into evenly spaced bright bars.
+  // No geometric mirror, new render target or light pass: 8 bounded samples.
+  vec3 neonReflection=vec3(0.0);
+  // Frustum culling compacts the light array, so find nightlife samples by tag.
+  if(uLightCount>0){
+    vec2 waveWarp=slope*2.8;
+    float waveGrain=0.0,crestGrain=0.0;
+    int samples=0;
+    for(int i=0;i<32;i++){
+      if(i>=uLightCount||samples>=8)break;
+      vec4 source=uLights[i*2],color=uLights[i*2+1];
+      if(abs(color.a-.25)>=.01)continue;
+      vec2 delta=p-source.xz;
+      float sq=dot(delta,delta);
+      if(sq>400.0)continue;
+      if(samples==0){
+        waveGrain=vnoise(p*vec2(.85,2.4)+vec2(uWindTime*.17,-uWindTime*.29));
+        crestGrain=vnoise(p*vec2(2.6,5.1)+vec2(-uWindTime*.34,uWindTime*.21));
+      }
+      samples++;
+      vec2 toward=normalize(uEye.xz-source.xz+vec2(.001));
+      float across=dot(delta,vec2(-toward.y,toward.x));
+      float along=dot(delta,toward);
+      // The streak widens and breaks up with distance, bending with the surface normal.
+      float spread=1.15+.10*max(along,0.0);
+      float warpedAcross=across+dot(waveWarp,vec2(-toward.y,toward.x))+(waveGrain-.5)*1.1;
+      float stripe=exp(-warpedAcross*warpedAcross/(spread*spread))*exp(-abs(along)/10.0);
+      float forward=.28+.72*smoothstep(-3.0,3.0,along);
+      float ripples=.5+.5*sin(along*7.0+across*2.1+uWindTime*2.1+waveGrain*8.0);
+      float shards=smoothstep(.35,.81,ripples*.55+crestGrain*.45);
+      float falloff=1.0-smoothstep(8.0,20.0,sqrt(sq));
+      neonReflection+=color.rgb*(.035+.20*shards)*stripe*forward*falloff;
+    }
+  }
+  col+=neonReflection;
+  bright=uSun*glint*.65+neonReflection*.32;
   return col;
 }
 `;

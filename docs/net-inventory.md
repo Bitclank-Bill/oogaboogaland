@@ -53,6 +53,10 @@ Caveats noted there: `webSocketClose` must not call `ws.close()` on its compatib
 - Gain per peer falls to silence at twice the fire radius.
 - Gap: nothing closes SFU sessions when a player leaves or a socket closes.
 
+Shared Tess adds bounded `tess-guide` messages on the existing room socket, with no new network endpoint; see [Shared Tess](shared-tess.md).
+
+The island's optional TURN fallback adds one same-origin route, `POST /api/voice/ice`. The Worker calls `https://rtc.live.cloudflare.com/v1/turn/keys/{id}/credentials/generate-ice-servers` with its own bearer token. The browser can then reach `turn.cloudflare.com:443` over TLS for WebRTC media. See [Voice](auth-and-presence.md#voice) for the gates and lifecycle.
+
 ## The campfire loop
 
 An `HTMLAudioElement` looping `audio/campfire.wav` (from `scripts/fetch-audio.sh`, licence unverified). Time-aligned: the room's persisted `audioStartedAt` goes out in `welcome`, clients play at `(serverNow − startedAt) mod duration` and re-seek past 250 ms of drift. Gain is 1 inside radius 120 and eases as (1−t)² to 0 at 461.
@@ -64,7 +68,7 @@ An `HTMLAudioElement` looping `audio/campfire.wav` (from `scripts/fetch-audio.sh
 | Access JWT, `sub`, email name | D1 session, GitHub id, login or display name |
 | 2D positions, no validation | 3D pose on the island, bounds from `terrain.js` `RADIUS` 30 (grid ±31), rate capped |
 | campfire circle | the banana pile at the origin (its footprint grows: `pile.visualFootprintFor`) |
-| `.wav` in an `<audio>` element | a synthesized loop in Web Audio: `media-src` allows only the radio host, and AGENTS.md allows no audio files |
+| `.wav` in an `<audio>` element | a synthesized loop in Web Audio: `media-src` allows only `'self'`, the two radio hosts and `blob:` (the Genesis Museum's read-aloud clips, fetched and played from memory), and AGENTS.md allows no audio files beyond its listed exceptions |
 | 15 Hz interval, 5 s stale alarm, kick then 4000 | kick then 4000 kept; the interval became a one-shot flush per pose burst and the alarm runs once a minute (90 s stale), so the room can hibernate |
 | hearing rule inside the circle, checked on `pull` | kept, anchored on the pile |
 | SFU sessions never closed | closed on leave, sign-out and socket close |

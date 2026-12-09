@@ -17,7 +17,7 @@ them. Every duplicate has its own record.
 
 | Game | IDs / records | Comparison |
 |---|---|---|
-| Cloud Hopper | One board per level, `cloud-hopper-l1` to `cloud-hopper-l4` (each its own game and machine); fastest distinct runs, with repeated GitHub usernames allowed in the top ten | Lowest completion time, integer milliseconds; levels never compared |
+| Cloud Hopper | One board per level, `cloud-hopper-l1` to `cloud-hopper-l5` (each its own game and machine; Level 5's from migration `0015_cloud_hopper_level_5.sql`); fastest distinct runs, with repeated GitHub usernames allowed in the top ten | Lowest completion time, integer milliseconds; levels never compared |
 | Cloud Hopper, before levels | `cloud-hopper` / `cloud-hopper-1`, retired: read, never written | As above |
 | Ooga Rally | One cabinet; `race-1-{bay,gorge,peak}[-m]-{lap,race}` | Lowest time, integer milliseconds; each track, mirror and metric separate |
 | Ooga Drop | `drop-1` | Highest eligible landing score |
@@ -99,6 +99,23 @@ transaction. Non-record finishes can enter the leaderboard and increment its rev
 notifying live clients through the same durable outbox. Names follow renames, reused names
 lose the prior account's attribution, and account deletion removes its runs while retaining
 the unattributed machine record. No scores are uploaded from local saves.
+
+## The cave's cabinets and what is played (#554)
+
+The Arcade's cave on the island shows the four most played of the twelve seat cabinets. Score data cannot answer that:
+`game_highscores` keeps only each machine's record and `cabinet_runs`/`cloud_hopper_runs` only each board's best 1,024
+distinct finishes, so a play that does not reach a board leaves no trace, and signed-out plays leave none at all. So
+`0010_cabinet_plays.sql` adds `cabinet_plays(game, day, plays)`: one counter per game per UTC day, nothing about who
+played. `POST /api/arcade-plays/<id>` counts one when a cabinet leaves its menu for a run, from a same-site page, under
+`HIGHSCORE_LIMITER` per address; `GET /api/arcade-plays` returns the last 30 days as `{plays, windowDays}`, shared through
+the edge cache for 30 seconds. Each write is one atomic upsert in a D1 batch that also drops days past the window, so
+the table stays bounded and simultaneous plays never lose a count. `/api/me` advertises `arcadePlays`.
+
+A game's cave cabinet and its hall cabinet are two machines of one game: separate seats (`<id>@out` beside `<id>`, see
+Arcade cabinets in `auth-and-presence.md`) that submit to the one shared board and machine ID. Scores from players
+finishing at nearly the same time are compared and replaced inside SQL as described below; a run's replay pointer is
+published in the same transaction as its score and only for the current winner, so two near-simultaneous winners cannot
+pair the wrong recording (`worker/test/cloud-hopper-replays.test.mjs`).
 
 ## API and client lifecycle
 
@@ -237,8 +254,8 @@ browser networking; they do not replace a two-player staging smoke test or CI at
 ## Wrangler and rollout
 
 The existing migration directory and deploy workflows apply `0004_highscore_notifications.sql` and
-`0005_cloud_hopper_levels.sql`, `0006_cloud_hopper_replays.sql`, `0007_cloud_hopper_runs.sql` and
-`0008_cabinet_runs.sql`
+`0005_cloud_hopper_levels.sql`, `0006_cloud_hopper_replays.sql`, `0007_cloud_hopper_runs.sql`,
+`0008_cabinet_runs.sql`, `0010_cabinet_plays.sql` and `0015_cloud_hopper_level_5.sql`
 before the Worker. These add the level rows, replay registry and bounded run history. No
 `d1 create`, new database binding, secret, Durable Object or scheduled job is needed.
 The configs add limiter namespaces `2006` on staging and `1006` in production; the local
@@ -251,12 +268,35 @@ npm run migrate:local
 npm run dev
 ```
 
-After review, use the existing **Deploy Cloudflare staging** workflow, which applies D1
+After review, use the existing **Deploy OBL staging** workflow, which applies D1
 migrations before deploying. Verify signed-out reads, signed-in improvements, both dart
 boards and other duplicate machines, Cloud Hopper's username/times, and account deletion.
-Then use **Deploy Cloudflare production** from `rock`. Merging alone does not deploy.
+Then use **Deploy OBL production** from `rock`. Merging alone does not deploy.
 The migration is additive; rolling back the Worker code can leave this table and its
 identity-cleanup triggers in place without changing existing account/session columns.
+
+### Level 5's board (`0015_cloud_hopper_level_5.sql`)
+
+Cloud Hopper's fifth level gets its own board, `cloud-hopper-l5`. The migration adds the board's
+`game_highscores` row and rebuilds `cloud_hopper_runs`, `cloud_hopper_replay_objects` and
+`cloud_hopper_replay_winners` row for row, because SQLite cannot alter a CHECK in place: their checks
+then list `cloud-hopper-l1` to `cloud-hopper-l5` and no more. Every Level 1–4 row, run, replay object,
+current winner pointer, index and trigger is kept as it stood; the replay tickets table has no level check
+and is not touched. A later level needs its own migration.
+
+Order:
+
+1. The migration lands with the Worker and page changes that name `cloud-hopper-l5`, in the same PR.
+2. Each merge to `rock` runs **Deploy OBL staging**, which applies D1 migrations (`0015`) and only then
+   deploys the Worker, so the schema is ready before any Worker accepts a Level 5 score or replay. Verify there:
+   Levels 1–4 boards and replays read as before, and once the level itself is merged a signed-in Level 5 finish
+   is saved and read back and its replay publishes where replays are bound.
+3. **Deploy OBL production**, by hand from `rock`, does the same in the same order. Merging alone never
+   deploys production.
+
+A Worker from before `0015` never names Level 5, so it runs unchanged on the rebuilt tables; rolling the Worker
+back leaves the board row and any Level 5 runs stored but unserved. A Worker that accepts Level 5 on a database
+without `0015` would refuse those writes at the CHECK, which is why the migration goes first.
 
 `worker/test/highscores.test.mjs` exercises the actual migration and SQL against SQLite,
 including public reads, authentication, invalid values, machine isolation, concurrent

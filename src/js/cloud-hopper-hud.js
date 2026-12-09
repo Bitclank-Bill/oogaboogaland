@@ -22,12 +22,13 @@
     ["jetpack", "Jetpacks", "Press J to wear a jetpack, then hold Space to fly up. Fuel never refills, so grab another pack for more."],
     ["finish", "Banana pile", "Land on the banana pile to stop the clock. Toggle the global record ghost in the timer to compare runs. Clouds change each run; the ghost shows its original route."]
   ];
-  // Bounce clouds (from Level 2), Aurora Heights' gusts, Thunderhead's tornadoes and the power-ups, each introduced the
-  // first time a session plays a level that carries it.
+  // Bounce clouds (from Level 2), Aurora Heights' gusts, Thunderhead's tornadoes, Flipside's portal clouds and the
+  // power-ups, each introduced the first time a session plays a level that carries it.
   const ITEMS = {
     bounce: ["bounce", "Bounce clouds", "Touch a purple cloud anywhere to bounce high. Steer to your next cloud on the way down."],
-    gust: ["gust", "Gusts of wind", "Twice a run the wind blows across the course. Arrows at the screen's edge warn where it comes from. It pushes you sideways, so lean into it."],
+    gust: ["gust", "Gusts of wind", "Now and then the wind blows across the course. Arrows at the screen's edge warn where it comes from. It pushes you sideways, so lean into it."],
     tornado: ["tornado", "Tornadoes", "A tornado comes down where a glowing cap gathers, and it grows stronger as it goes. Dash through it fast or it sweeps you away."],
+    portal: ["portal", "Portal clouds", "Touch a gold cloud and it throws you 50 metres down the course, still moving. It flies fast across your jump and never stays long, so time it."],
     xray: ["xray", "X-ray goggles", "For 30 seconds, see how long each cloud has before it fades. A gold ∞ never fades."],
     updraft: ["updraft", "Sky feather", "Out of jumps? Press Space and the feather throws you high into the air."],
     hook: ["hook", "Grappling hook", "Aim at a cloud and hold click (RT on a pad) to reel yourself in. Let go to fly on. Miss, and it's gone."]
@@ -80,12 +81,16 @@
     record.setAttribute("role", "status"); record.append(recordText, recordTail);
     const toggleGhost = event => { event.stopPropagation(); onGhost?.(); };
     recordGhost.addEventListener("click", toggleGhost);
+    // The ghost is set before a run, so its button rests while one runs (`syncGhost` from `show`).
+    let replayState = "unavailable";
+    const syncGhost = () => { recordGhost.disabled = replayState === "unavailable" || phase === "running"; };
     const setReplayState = state => {
-      recordGhost.disabled = state === "unavailable";
+      replayState = state; syncGhost();
       recordGhost.setAttribute("aria-pressed", String(state === "on" || state === "loading"));
       recordGhost.setAttribute("aria-busy", String(state === "loading"));
-      recordGhost.title = state === "unavailable" ? "No winning replay yet" : state === "error" ? "Replay unavailable · retry"
-        : state === "loading" ? "Loading winning replay · click to cancel" : state === "on" ? "Hide global record ghost" : "Show global record ghost · historical route";
+      // The button shows only under a record, so unavailable means that record's run left no replay to race.
+      recordGhost.title = state === "unavailable" ? "This record has no saved replay" : state === "error" ? "Replay unavailable · retry"
+        : state === "loading" ? "Loading winning replay · click to cancel" : state === "on" ? "Hide global record ghost · G" : "Show global record ghost · historical route · G";
       recordGhost.setAttribute("aria-label", recordGhost.title);
     };
     const help = node("p", "cloud-hopper-help"), panel = node("dialog", "race-results game-intro cloud-hopper-panel");
@@ -184,6 +189,7 @@
     for (let i = 0; i < 3; i++) gustArrows.append(node("i", ""));
     gustCue.append(node("span", "cloud-hopper-gust-word", "GUST"), gustArrows);
     gustCue.setAttribute("aria-hidden", "true"); gustCue.hidden = true;
+
     // The lines under the clock (what to do, the ghost, the keys), folded up into the clock once the run starts.
     const brief = node("div", "cloud-hopper-brief"), briefLines = node("div");
     const instructions = node("div", "cloud-hopper-brief"), instructionLines = node("div");
@@ -225,11 +231,21 @@
         else panelHelp.textContent = phase === "intro" ? COPY.intro[1] : `${LEVELS[selected - 1].name} · ${Math.round(LEVELS[selected - 1].route)} m`;
       }
     };
+    // The row of cards scrolls (the stylesheet shows four at a time): the selected card is scrolled into it, and a
+    // card that had focus hands it to the selected one, so the ring is always on a card in view.
+    const showSelected = () => {
+      if (levels.hidden) return;
+      const card = cards[selected - 1].card, had = levels.contains(document.activeElement) && document.activeElement !== card;
+      if (had) card.focus({ preventScroll: true });
+      card.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
     const setLevels = (state) => {
       if (disposed) return;
-      if (selected !== state.selected) { sharedScores = null; submissions = []; sharedStatus = "loading"; }
+      const moved = selected !== state.selected;
+      if (moved) { sharedScores = null; submissions = []; sharedStatus = "loading"; }
       ({ selected, unlocked, bests } = state);
       paintLevels();
+      if (moved) showSelected();
       // The board under the cards follows the level chosen.
       if (phase === "intro" || picking) showScores(localScores, localLatest);
     };
@@ -308,6 +324,12 @@
       if (e.key.toLowerCase() === "m") return;
       e.stopPropagation();
       if (e.key === "Shift") { clearActivation(); e.preventDefault(); return; }
+      // G sets the record ghost for the next run from the cards too.
+      if (e.key.toLowerCase() === "g" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+        e.preventDefault();
+        if (e.type === "keydown" && !e.repeat) onGhost?.(true);
+        return;
+      }
       if (e.key === "Enter" || e.key === " ") {
         // A fresh Enter or Space on a level card plays that level, as Play would (a locked one stays put).
         const card = e.target.closest?.(".cloud-hopper-level"), modifiedCard = e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing;
@@ -360,7 +382,10 @@
       if (!panel.open) return;
       panel.close();
       panel.hidden = true;
-      if (previousFocus?.isConnected && typeof previousFocus.focus === "function") previousFocus.focus({ preventScroll: true });
+      // Starting a run hands the keyboard to the world. Restoring a sheet control here makes
+      // controls.uiKey consume Escape and movement throughout the ascent.
+      const focus = (phase === "lifting" || phase === "ready" || phase === "running" ? document.getElementById("scene") : null) || previousFocus;
+      if (focus?.isConnected && typeof focus.focus === "function") focus.focus({ preventScroll: true });
       previousFocus = null;
     };
     let sharedScores = null, submissions = [], sharedStatus = "loading", localScores = [], localLatest = null;
@@ -451,6 +476,7 @@
         resultHelp();
       }
       (on ? play : nextOpen() ? next : play).focus({ preventScroll: true });
+      if (on) showSelected();
     };
     let helpText = "";
     // How the next lost run was lost: "water" or "tornado" (`setDq`).
@@ -476,6 +502,7 @@
       help.textContent = copy[1];
       hud.hidden = intro || to === "lifting" || briefing || ended;
       hud.classList.toggle("cloud-hopper-running", to === "running");
+      syncGhost();
       if (briefing) {
         // The ascent frames for the ready HUD even while the guide covers it.
         // This synchronous measurement never paints the waiting race clock.
@@ -530,6 +557,7 @@
         if (briefing) fitGuide();
         else panelTitle.style.minHeight = panelHelp.style.minHeight = "";
         (nextOpen() ? next : play).focus({ preventScroll: true });
+        if (intro) showSelected();
       } else closePanel();
       measureFraming();
     };

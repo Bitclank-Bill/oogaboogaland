@@ -11,11 +11,11 @@ import { routeFixture } from "./routes.mjs";
 import { deliverHighscores } from "../src/highscore-store.js";
 
 const SITE = "https://site.test", RULES = globalThis.BL.highscoreRules;
-const { createHighscoreHandler } = routeFixture();
-const database = (runs = true, cabinets = true, guard = runs && cabinets) => {
+const { createHighscoreHandler, createPlaysHandler, readPlays, countPlay } = routeFixture();
+const database = (runs = true, cabinets = true, guard = runs && cabinets, level5 = guard) => {
   const sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys = ON");
-  for (const name of ["0001_init.sql", "0002_tess.sql", "0003_highscores.sql", "0004_highscore_notifications.sql", "0005_cloud_hopper_levels.sql", "0006_cloud_hopper_replays.sql", ...(runs ? ["0007_cloud_hopper_runs.sql"] : []), ...(cabinets ? ["0008_cabinet_runs.sql"] : []), ...(guard ? ["0009_identity_collision_guard.sql"] : [])]) {
+  for (const name of ["0001_init.sql", "0002_tess.sql", "0003_highscores.sql", "0004_highscore_notifications.sql", "0005_cloud_hopper_levels.sql", "0006_cloud_hopper_replays.sql", ...(runs ? ["0007_cloud_hopper_runs.sql"] : []), ...(cabinets ? ["0008_cabinet_runs.sql"] : []), ...(guard ? ["0009_identity_collision_guard.sql"] : []), "0010_cabinet_plays.sql", ...(level5 ? ["0015_cloud_hopper_level_5.sql"] : [])]) {
     sql.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
   }
   const statement = (query, args = []) => {
@@ -655,4 +655,88 @@ test("cabinet migration leaves unattributed historical records intact and starts
   const board = await scores(handler, { DB }, "mine");
   assert.deepEqual(board.highscores, { "mine-1": 15000 });
   assert.deepEqual(board.runs, []);
+});
+
+// #554: the cave's cabinets and the hall's are one game's two machines, played at once on one shared board.
+test("players finishing the same game on its hall and cave cabinets at once both land on the one shared board", async (t) => {
+  const { DB, handler, env } = await setup(t, 1, "hall-player");
+  const other = await authenticated(DB, await player(DB, 2, "cave-player"));
+  const before = (await scores(handler, env, "invaders")).revision;
+  // Both reach the Worker together, the slower one first; a retried upload of either must not count twice.
+  await Promise.all([
+    other(write("invaders", "invaders-1", 900, { playerId: 2, runId: runId(21) }), env),
+    handler(write("invaders", "invaders-1", 1500, { runId: runId(22) }), env),
+    other(write("invaders", "invaders-1", 900, { playerId: 2, runId: runId(21) }), env)
+  ]);
+  const board = await scores(handler, env, "invaders");
+  assert.deepEqual(board.runs.map(r => [r.username, r.score]), [["hall-player", 1500], ["cave-player", 900]]);
+  assert.equal(board.highscores["invaders-1"], 1500);
+  assert.equal(board.revision > before, true);
+});
+
+const plays = (game = "", method = game ? "POST" : "GET", headers = { "sec-fetch-site": "same-origin" }) => new Request(`${SITE}/api/arcade-plays${game ? `/${game}` : ""}`, { method, headers });
+const playsHandler = () => createPlaysHandler(() => null);
+
+test("cabinet plays count every opening atomically, read as the last 30 days and refuse anything else", async (t) => {
+  const { DB, env } = await setup(t), handler = playsHandler();
+  await Promise.all(Array.from({ length: 12 }, () => handler(plays("mine"), env)));
+  assert.equal((await handler(plays("drop"), env)).status, 204);
+  const body = await (await handler(plays(), env)).json();
+  assert.deepEqual(body.plays, { mine: 12, drop: 1 });
+  assert.equal(body.windowDays, 30);
+  // Nothing about who played is stored.
+  assert.deepEqual(DB.sql.prepare("PRAGMA table_info(cabinet_plays)").all().map(c => c.name), ["game", "day", "plays"]);
+  // A day past the window leaves the reading, and the next play drops it.
+  const today = Math.floor(Date.now() / 86400000);
+  await countPlay(DB, "orbit", today - 31);
+  assert.equal((await readPlays(DB, today)).orbit, undefined);
+  await countPlay(DB, "drop", today);
+  assert.equal(DB.sql.prepare("SELECT count(*) AS n FROM cabinet_plays WHERE game = 'orbit'").get().n, 0);
+  for (const [request, status] of [[plays("not-a-game"), 404], [plays("mine@out"), 404], [plays("mine", "GET"), 405], [plays("", "POST"), 405],
+    [new Request(`${SITE}/api/arcade-plays?x=1`), 404], [plays("mine", "POST", { "sec-fetch-site": "cross-site" }), 403]]) {
+    assert.equal((await handler(request, env)).status, status);
+  }
+  assert.equal((await handler(plays(), { SITE_ORIGIN: SITE })).status, 503);
+});
+
+test("Level 5's migration keeps every Level 1-4 run, replay and pointer, its triggers and indexes, and opens the Level 5 board alone", async t => {
+  const DB = database(true, true, true, false); t.after(() => DB.sql.close());
+  // Production's order: every migration before it applied, 0011-0014 included.
+  for (const name of ["0011_connection_reports.sql", "0012_player_equipment.sql", "0013_player_equipment_size.sql", "0014_player_wardrobe.sql"])
+    DB.sql.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
+  const handler = await authenticated(DB, await player(DB, 1, "record-holder"));
+  for (const [n, game] of ["cloud-hopper-l1", "cloud-hopper-l2", "cloud-hopper-l3", "cloud-hopper-l4"].entries()) {
+    assert.equal((await handler(write(game, game, 47000 + n, { runId: runId(n + 1) }), { DB, SITE_ORIGIN: SITE })).status, 200);
+    const hash = String(n + 1).repeat(64);
+    DB.sql.prepare("INSERT INTO cloud_hopper_replay_objects(hash,game,player_id,score,bytes,course_version,expires_at,state) VALUES (?,?,1,?,100,1,9999999999999,'ready')").run(hash, game, 47000 + n);
+    DB.sql.prepare("INSERT INTO cloud_hopper_replay_winners(game,player_id,score,achieved,hash) VALUES (?,1,?,10,?)").run(game, 47000 + n, hash);
+  }
+  const tables = ["game_highscores", "cloud_hopper_runs", "cloud_hopper_replay_objects", "cloud_hopper_replay_winners"];
+  const snapshot = () => tables.map(table => DB.sql.prepare(`SELECT * FROM ${table} ORDER BY 1, 2`).all());
+  const schema = () => DB.sql.prepare("SELECT type, name, tbl_name FROM sqlite_schema WHERE type IN ('index','trigger') AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
+  const before = snapshot(), shape = schema();
+  DB.sql.exec(readFileSync(new URL("../migrations/0015_cloud_hopper_level_5.sql", import.meta.url), "utf8"));
+  const after = snapshot();
+  assert.deepEqual(after.slice(1), before.slice(1));
+  assert.deepEqual(after[0].filter(row => row.game_id !== "cloud-hopper-l5"), before[0]);
+  assert.deepEqual(schema(), shape);
+  assert.deepEqual(DB.sql.prepare("PRAGMA foreign_key_check").all(), []);
+  const env = { DB, SITE_ORIGIN: SITE };
+  assert.equal((await handler(write("cloud-hopper-l5", "cloud-hopper-l5", 90000, { runId: runId(9) }), env)).status, 200);
+  assert.deepEqual((await scores(handler, env, "cloud-hopper-l5")).highscores, { "record-holder": 90000 });
+  for (const game of ["cloud-hopper-l1", "cloud-hopper-l2", "cloud-hopper-l3", "cloud-hopper-l4"])
+    assert.equal((await scores(handler, env, game)).highscores["record-holder"], 47000 + Number(game.at(-1)) - 1);
+  assert.throws(() => DB.sql.prepare("INSERT INTO cloud_hopper_replay_winners(game,player_id,score,achieved,hash) VALUES ('drop',1,1,1,?)").run("1".repeat(64)), /CHECK/);
+  // Level 5 alone is admitted: no board, run, replay or pointer for a level past it.
+  DB.sql.prepare("INSERT INTO cloud_hopper_replay_objects(hash,game,player_id,score,bytes,course_version,expires_at,state) VALUES (?,'cloud-hopper-l5',1,90000,100,1,9999999999999,'ready')").run("5".repeat(64));
+  DB.sql.prepare("INSERT INTO cloud_hopper_replay_winners(game,player_id,score,achieved,hash) VALUES ('cloud-hopper-l5',1,90000,10,?)").run("5".repeat(64));
+  assert.equal(DB.sql.prepare("SELECT count(*) AS n FROM game_highscores WHERE game_id GLOB 'cloud-hopper-l[6-9]'").get().n, 0);
+  DB.sql.exec("PRAGMA foreign_keys = OFF");
+  for (const insert of ["INSERT INTO cloud_hopper_runs(game,run_id,player_id,score,achieved) VALUES ('cloud-hopper-l6','r',1,1,1)",
+    "INSERT INTO cloud_hopper_replay_objects(hash,game,player_id,score,bytes,course_version,expires_at,state) VALUES ('" + "6".repeat(64) + "','cloud-hopper-l6',1,1,1,1,1,'ready')",
+    "INSERT INTO cloud_hopper_replay_winners(game,player_id,score,achieved,hash) VALUES ('cloud-hopper-l6',1,1,1,'" + "5".repeat(64) + "')"])
+    assert.throws(() => DB.sql.exec(insert), /CHECK/);
+  DB.sql.exec("PRAGMA foreign_keys = ON");
+  await player(DB, 1, "renamed-holder");
+  assert.deepEqual((await scores(handler, env, "cloud-hopper-l5")).highscores, { "renamed-holder": 90000 });
 });

@@ -1,14 +1,15 @@
-// The Ember Den's western Christmas tree, an ode to the Arizona Bitcoiners: a smaller tree in the far left
-// corner, kept well under the room's main tree. Green tiers in a whiskey barrel, red bandanas knotted evenly
+// The Ember Den's western Christmas tree, an ode to the Arizona Bitcoiners: a second December tree in the far west
+// corner, diagonally across the floor from the display's main tree (poker-holiday.js) and well under its height. Green tiers in a whiskey barrel, red bandanas knotted evenly
 // round the branch tips, strings of white lights, western ornaments (hats, boots, guitars, stars, chaps,
 // tumbleweeds, cacti, cowboys, cowgirls, horses, horseshoes, lassos) and a sheriff's star on top.
-// Decoration only: cached geometry, built once, and one round footprint the floor's `walkable` keeps clear.
+// Decoration only: scene-scoped cached geometry (`M.cached`), and one footprint the floor's `walkable` keeps clear.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models;
-  // Far left corner, as seen walking in from the portal; the tree turns to face the room's centre.
-  // SCALE 1.6 brings the star's tip to about 7.8 m, above the framed wall panels and clear of the ceiling beams (8.5 m).
-  const POS = { x: -20.1, z: -31.9 }, SCALE = 1.6, RADIUS = 1.75 * SCALE;
+  // The far west corner, across the floor from the arrival corner's main tree; the tree turns to face the room's centre.
+  // SCALE 1.6 brings the star's tip to about 7.8 m. `FOOT` is its box for the floor's `walkable` and the crowd's lattice.
+  const POS = { x: -26.3, z: -32.2 }, SCALE = 1.6, RADIUS = 1.75 * SCALE;
+  const FOOT = Object.freeze({ x: POS.x, z: POS.z, hx: 2.2, hz: 2.2 });
   const YAW = Math.atan2(-POS.x, -POS.z);
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const b = (w, h, d, color, x = 0, y = 0, z = 0, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -146,10 +147,10 @@
     M.turnedX(g, Math.PI / 2 + droop);
     return at(M.turnedY(g, yaw), x, y, z);
   };
-  let built = null;
-  const geometry = () => {
-    if (built) return built;
+  const geometry = M.cached(() => {
     const body = [], lights = [], deco = [], special = [], boughs = [];
+    // Ornaments hang in turn round and up the tree, so every kind in ORNAMENT_ORDER is hung.
+    let hung = 0;
     // A whiskey barrel for a stand, with iron hoops and a sand top, and a short trunk.
     body.push(M.lathe({ segments: 16, color: "#8a5a2e", profile: [[0, 0], [0.5, 0], [0.585, 0.37], [0.5, 0.74], [0, 0.74]] }));
     for (const y of [0.13, 0.6]) body.push(M.lathe({ segments: 16, color: "#3b3b3d", profile: [[0.52, y - 0.04], [0.56, y - 0.035], [0.56, y + 0.035], [0.52, y + 0.04]] }));
@@ -196,7 +197,7 @@
         } else {
           // Low on the tier, just inside the tips, so the tier above never hides them.
           const f = 0.12, rr = tip * (1 - f) + 0.28;
-          deco.push(ornament(ORNAMENT_ORDER[(t * 6 + (k >> 1) * 5 + t) % ORNAMENT_ORDER.length], size * 1.3, ca * rr, y0 + (y1 - y0) * f + 0.06, sa * rr, out));
+          deco.push(ornament(ORNAMENT_ORDER[hung++ % ORNAMENT_ORDER.length], size * 1.3, ca * rr, y0 + (y1 - y0) * f + 0.06, sa * rr, out));
         }
       }
     });
@@ -209,9 +210,8 @@
     const tree = M.merge(...body, ...boughs, ...deco);
     const glow = M.merge(...lights, ...topper);
     glow.castShadow = false;
-    built = { tree, glow, greeting: M.merge(...special) };
-    return built;
-  };
+    return { tree, glow, greeting: M.merge(...special) };
+  });
   const build = () => {
     const g = geometry(), S = BL.scene;
     const root = S.createNode({ position: { x: POS.x, y: 0, z: POS.z }, rotation: { x: 0, y: YAW, z: 0 }, scale: { x: SCALE, y: SCALE, z: SCALE } });
@@ -220,7 +220,6 @@
     S.addChild(root, S.createNode({ geometry: g.tree }), glow, greeting);
     return { root, greeting };
   };
-  const blocks = (x, z, r) => (x - POS.x) ** 2 + (z - POS.z) ** 2 < (RADIUS + r) ** 2;
   // An Ooga on the floor within arm's reach of the tree's branches may read the greeting (the act button's READ).
   const REACH = RADIUS + 0.9;
   const near = (x, z, feet = 0) => feet < 0.5 && (x - POS.x) ** 2 + (z - POS.z) ** 2 < REACH * REACH;
@@ -242,5 +241,5 @@
     board = { title: "Merry Christmas", help: "", canvas, count: 1, index: 0, version: 1, caption: "", hideCaption: true, note: "", go() {} };
     return board;
   };
-  BL.pokerWesternTree = { POS, RADIUS, GREETING, geometry, build, blocks, near, greetingBoard };
+  BL.pokerWesternTree = { POS, RADIUS, FOOT, GREETING, geometry, build, near, greetingBoard };
 })();

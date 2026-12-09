@@ -5,6 +5,14 @@
   const BL = window.BL = window.BL || {};
   const { clamp, damp, mulberry32, fnv1a } = BL.math;
   const { addChild } = BL.scene;
+  // Cached object shapes must not own a getter closure over a departed world.
+  // Keep the dynamic policy behind its receiver's weak key instead.
+  const interactionPolicies = new WeakMap();
+  const interactionProperty = { get() { return interactionPolicies.get(this)(); } };
+  const interactionGetter = (object, name, read) => {
+    interactionPolicies.set(object, read);
+    Object.defineProperty(object, name, interactionProperty);
+  };
   // The tallest shootable meadow rocks reach 1.11; a prop step must clear their real mesh.
   const SCALE = 1, SPEED = 2.7, CHILL_SPEED = 0.9, STEP = 0.52, PROP_STEP = 1.16, JUMP_BUFFER = 0.18, PLAYER_SMASH_RECOVER = 0.12;
   const RAGE_SPEED = 12, RAGE_STEP = 0.1;
@@ -25,6 +33,14 @@
   const JUMP_SAMPLES = 20, MAX_JUMP = 8.5;
   const CLIMB_POINTS = 128, CLIMB_RADIUS = 1.05, CLIMB_HEIGHT = 3.1, CLIMB_STANDOFF = 0.87;
   const CLIMB_SPEED = 2.1, CLIMB_APPROACH_SPEED = 3.15, CLIMB_CREST_SPEED = 2.75, CLIMB_TURN_TIME = 0.24, CLIMB_MOUNT_DISTANCE = 0.75;
+  // The driven gorilla takes hold only of a large wall (the clanker studio's rule, docs/clanker-port.md): rock that
+  // rises WALL_RISE over its footing within WALL_SPAN of where it first stands taller than WALL_STEP (out of a jump's
+  // reach, and steeper than the voxel terraces of a hill), so a low ledge is jumped onto and a hill it can walk is
+  // walked, never climbed; from the air, rock rising WALL_AIR_RISE over its feet. It climbs down only over a drop of
+  // WALL_RISE within WALL_SPAN past an edge. Walking up to a wall it rises into the climb from WALL_APPROACH out.
+  const WALL_RISE = 2.5, WALL_SPAN = 2, WALL_STEP = 0.45, WALL_AIR_RISE = 2, WALL_APPROACH = 1.2, WALL_REACH = 2.4;
+  // Where the hands are on the rock over the root, for the lean into rock set back above a lip (at most 30 degrees).
+  const CLIMB_HAND_RISE = 2;
   const WALL_RECT_SAMPLES = 4, WALL_ENTER_SHARE = 0.25, TOP_EXIT_SHARE = 0.75;
   const ROLL_SECONDS = 3, ROLL_ENTRY_SECONDS = 0.45, ROLL_RECOVER_SECONDS = 0.8, SOOT_SECONDS = 10, MOTION_RADIUS = BL.agent.MANAGED_MOTION_RADIUS, MOTION_HEIGHT = BL.agent.MANAGED_MOTION_HEIGHT;
   const FIRE_FLEE_REACH = 8, FIRE_FLEE_CLEAR = 10, FIRE_MEMORY = 1.5;
@@ -50,6 +66,8 @@
   const OFFICE_WORK = { type: [5, 9], look: [1, 2], abacus: [3, 5] }, OFFICE_NEXT = { type: "look", look: "abacus", abacus: "type" };
   const create = (ctx) => {
     const { crew, sites, groundAt, clear } = ctx;
+    // The Hub opts its crew into passive NPCs; their companions follow suit.
+    const passiveNpcs = ctx.npcPassive === true || crew.passiveNpcs === true;
     let combatEnabled = ctx.combatEnabled === true;
     const footprint = BL.agent.footprint, torso = BL.agent.torso;
     const pointSupportAt = ctx.pointSupportAt || groundAt;
@@ -140,6 +158,12 @@
       e.portal = -1;
     };
     const claimPortal = (e, site) => {
+      // A passive companion passes through every doorway at once: it never takes,
+      // holds or waits on the shared portal, and drops any stale claim of its own.
+      if (e.nonInteractive && !e.controlled) {
+        releasePortal(e); e.portalWait = false;
+        return true;
+      }
       if (portals[site] === e) {
         if (e.route !== "exit" && e.route !== "enter" && !e.jump.active && caveAt(e.root.position.x, e.root.position.y, e.root.position.z) !== site
           && elapsed - e.portalSince > 18) {
@@ -283,6 +307,241 @@
       // Satellite floors and underground platforms use the same support as
       // walking. A separate point ray loses a tread before the core clears it.
       && (landing(x, y, z) || Number.isFinite(y) && Math.abs(support(e, x, z, y, 0.02) - y) < 0.05);
+    // A chilling companion reaches a cave top only up the vertical wall its mound turns to the meadow, and comes down
+    // it the same way. The stepped slopes at a mound's corners are no footing of its own (`slopeFooting`): a step or
+    // a hop onto one is refused, and one already standing there may only go level or down. A roof's lanes are the
+    // lines up the flat middle of that wall, read once a visit from the terrain: `foot` on the meadow in front of
+    // it, `top` on the roof behind its edge, and the bearing into the rock between them.
+    const LANE_STEP = 0.5, LANE_REACH = 4, LANE_SIDE = 2, LANE_OUT = 2.4, LANE_IN = 1.4, LANE_RUN = 3.6, LANE_MARCH = 0.25;
+    const MOUND_REACH = 14, ROOF_BAND = 1.6, SLOPE_FLOOR = 0.8;
+    // A wall that is leapt from is beamed up, in the sleep beam's glyphs: this many at once, each half this long.
+    const ROOF_BEAMS = 4, ROOF_BEAM = 0.5;
+    const roofList = ctx.climbRoofs || ctx.loungeRoofs || [];
+    const roofFloor = (roof) => Number.isFinite(roof.floor) ? roof.floor : 0;
+    const roofBeam = roofList.length && BL.sleepBeam ? BL.sleepBeam.create({ root: ctx.root, capacity: ROOF_BEAMS }) : null;
+    const roofBeamSlots = new Array(ROOF_BEAMS).fill(null);
+    const laneEdges = new Float64Array(Math.round(LANE_REACH * 2 / LANE_STEP) + 1), laneTops = new Float64Array(laneEdges.length), laneSolid = new Uint8Array(laneEdges.length);
+    const roofLanes = (roof) => {
+      if (roof.lanes) return roof.lanes;
+      const lanes = roof.lanes = [], distance = Math.hypot(roof.x, roof.z);
+      if (!ctx.surfaceAt || !climbSolidAt || distance < 1) return lanes;
+      const ux = -roof.x / distance, uz = -roof.z / distance, floor = roofFloor(roof), count = laneEdges.length;
+      for (let i = 0; i < count; i++) {
+        const side = -LANE_REACH + i * LANE_STEP, x = roof.x + uz * side, z = roof.z - ux * side;
+        let top = NaN, foot = NaN;
+        laneEdges[i] = laneTops[i] = NaN;
+        if (!(ctx.surfaceAt(x, z) >= roof.y - 1)) continue;
+        for (let d = 0; d <= 12; d += LANE_MARCH) {
+          const height = ctx.surfaceAt(x + ux * d, z + uz * d);
+          if (height >= roof.y - 1 && !Number.isFinite(foot)) top = d;
+          else if (!Number.isFinite(foot)) { if (!(d - top <= 2)) break; if (height <= floor + 0.6) foot = d; }
+          else if (!(Math.abs(height - floor) <= 0.6)) { foot = NaN; break; }
+          else if (d >= foot + LANE_OUT + 1.2) break;
+        }
+        if (!Number.isFinite(foot)) continue;
+        laneEdges[i] = foot; laneTops[i] = top;
+      }
+      const reach = Math.round(LANE_SIDE / LANE_STEP);
+      // Flat for a body's width either side; and square to the wall those stretches make, which need not face the
+      // island's middle: the least-squares line through their feet.
+      let faced = false, sheer = false, flats = 0, sumS = 0, sumE = 0, sumSS = 0, sumSE = 0;
+      for (let i = reach; i < count - reach; i++) {
+        let flat = Number.isFinite(laneEdges[i]);
+        for (let n = -reach; flat && n <= reach; n++) flat = Math.abs(laneEdges[i + n] - laneEdges[i]) <= 0.75;
+        laneTops[i] = flat ? laneTops[i] : NaN;
+        if (!flat) continue;
+        const side = -LANE_REACH + i * LANE_STEP;
+        flats++; sumS += side; sumE += laneEdges[i]; sumSS += side * side; sumSE += side * laneEdges[i];
+      }
+      const spread = flats * sumSS - sumS * sumS, lean = spread > 1e-6 ? (flats * sumSE - sumS * sumE) / spread : 0, length = Math.hypot(1, lean);
+      const nx = (ux - uz * lean) / length, nz = (uz + ux * lean) / length;
+      // Rock at the wall's foot is a face to climb; a hollow there (a nook, a doorway) is climbed over only where the
+      // mound offers nothing else, and either way a lane keeps a body's width from where one turns into the other
+      // (a nook's jamb).
+      for (let i = 0; i < count; i++) {
+        laneSolid[i] = 0;
+        if (!Number.isFinite(laneEdges[i])) continue;
+        const side = -LANE_REACH + i * LANE_STEP, wx = roof.x + uz * side + ux * laneEdges[i], wz = roof.z - ux * side + uz * laneEdges[i];
+        for (let d = -0.6; !laneSolid[i] && d <= 0.31; d += 0.15) laneSolid[i] = climbSolidAt(wx + nx * d, floor + 1, wz + nz * d) ? 1 : 0;
+      }
+      for (let i = reach; i < count - reach; i++) {
+        if (!Number.isFinite(laneTops[i])) continue;
+        let even = true;
+        for (let n = -reach; even && n <= reach; n++) even = laneSolid[i + n] === laneSolid[i];
+        if (!even) continue;
+        const side = -LANE_REACH + i * LANE_STEP, x = roof.x + uz * side, z = roof.z - ux * side;
+        const wx = x + ux * laneEdges[i], wz = z + uz * laneEdges[i], depth = laneEdges[i] - laneTops[i] + LANE_IN;
+        const fx = wx + nx * LANE_OUT, fz = wz + nz * LANE_OUT, fy = groundAt(fx, fz, floor + 0.5);
+        const tx = wx - nx * depth, tz = wz - nz * depth, ty = groundAt(tx, tz, roof.y + 0.5);
+        if (!(Math.abs(fy - floor) <= 0.6) || !(ty >= roof.y - 1) || !landing(fx, fy, fz) || !chillCaveClear(fx, fy, fz)) continue;
+        const solid = laneSolid[i] === 1;
+        if (solid && !faced) { lanes.length = 0; faced = true; }
+        if (solid !== faced) continue;
+        // Where a run at the edge starts from: farther in than `top`, while the roof is that deep.
+        let rx = wx - nx * (depth - LANE_IN + LANE_RUN), rz = wz - nz * (depth - LANE_IN + LANE_RUN), ry = groundAt(rx, rz, roof.y + 0.5);
+        if (!(Math.abs(ry - ty) <= 0.6)) { rx = tx; ry = ty; rz = tz; }
+        if (solid && laneEdges[i] - laneTops[i] <= 1) sheer = true;
+        lanes.push({ fx, fy, fz, tx, ty, tz, rx, ry, rz, heading: Math.atan2(-nx, -nz), fails: 0, until: 0 });
+      }
+      // A wall that is not sheer rock from top to foot (a battered bluff, a nook's front) is never climbed: its
+      // companions beam up from its foot, and leave at a run and jump off it.
+      roof.leap = lanes.length > 0 && !sheer;
+      return lanes;
+    };
+    // The mound whose top a point stands on (its roof's index), or -1: the meadow, or a slope.
+    const moundTop = (x, y, z) => {
+      let index = -1, nearest = 9.5 * 9.5;
+      for (let i = 0; i < roofList.length; i++) {
+        const roof = roofList[i], distance2 = (roof.x - x) ** 2 + (roof.z - z) ** 2;
+        if (y >= roof.y - ROOF_BAND && distance2 < nearest) { nearest = distance2; index = i; }
+      }
+      return index;
+    };
+    const slopeFooting = (x, y, z) => {
+      if (moundTop(x, y, z) >= 0) return false;
+      let mound = false;
+      for (let i = 0; !mound && i < roofList.length; i++) {
+        const roof = roofList[i];
+        mound = y > roofFloor(roof) + SLOPE_FLOOR && (roof.x - x) ** 2 + (roof.z - z) ** 2 < MOUND_REACH * MOUND_REACH;
+      }
+      // A rock or crate on the meadow is a prop to step off (the ground is well under it), and authored stairs are a walk.
+      return mound && Math.abs(groundAt(x, z, y) - y) < 0.6 && !(ctx.stairAt && ctx.stairAt(x, y, z));
+    };
+    const slopeStepClear = (e, x, y, z, nx, ny, nz) => !autonomousChill(e) || !roofList.length
+      || !slopeFooting(nx, ny, nz) || ny <= y + 0.02 && slopeFooting(x, y, z);
+    // An outing between the meadow and a roof, or between two roofs, goes by a lane in two legs, each an ordinary
+    // goal of the walker and climber: to the lane's near end, then straight through the wall to its far end. The
+    // outing's own destination waits in `final` and still holds its resting place (`restX`). A lane an outing gave
+    // up on is passed over by everyone for a while, longer each time, and a lane another companion is on counts as
+    // farther away.
+    const restX = (e) => e.roam.viaCount ? e.roam.finalX : e.goalX;
+    const restY = (e) => e.roam.viaCount ? e.roam.finalY : e.goalY;
+    const restZ = (e) => e.roam.viaCount ? e.roam.finalZ : e.goalZ;
+    // Room for the walking body at both ends of a lane, clear of the trees and rocks that stand on a roof's edge.
+    const laneClear = (e, lane) => {
+      const compact = e.compact, mode = e.footprintMode, radius = e.radius, height = e.height, planning = e.planningRoam;
+      e.compact = e.planningRoam = true; e.footprintMode = "walk"; e.radius = WALK_RADIUS; e.height = WALK_HEIGHT;
+      const fits = staticClear(e, lane.fx, lane.fy, lane.fz, lane.fx, lane.fy, lane.fz, lane.heading, lane.heading)
+        && staticClear(e, lane.tx, lane.ty, lane.tz, lane.tx, lane.ty, lane.tz, lane.heading, lane.heading);
+      e.compact = compact; e.footprintMode = mode; e.radius = radius; e.height = height; e.planningRoam = planning;
+      return fits;
+    };
+    const pickLane = (e, index, up) => {
+      const lanes = roofLanes(roofList[index]), p = e.root.position;
+      let best = -1, least = Infinity;
+      for (let i = 0; i < lanes.length; i++) {
+        const lane = lanes[i];
+        if (elapsed < lane.until || !laneClear(e, lane)) continue;
+        let cost = up ? Math.hypot(lane.fx - p.x, lane.fz - p.z) + Math.hypot(lane.tx - e.goalX, lane.tz - e.goalZ) * 0.5
+          : Math.hypot(lane.tx - p.x, lane.tz - p.z) + Math.hypot(lane.fx - e.goalX, lane.fz - e.goalZ) * 0.5;
+        for (let n = 0; n < list.length; n++) {
+          const other = list[n];
+          if (other !== e && other.active && other.roam.viaCount && other.roam.viaRoof === index
+            && Math.abs(other.roam.viaLane - i) * LANE_STEP < 2) { cost += 6; break; }
+        }
+        if (cost < least) { least = cost; best = i; }
+      }
+      return best;
+    };
+    // The leg's end: the lane's foot, or its top, or on the way down a wall that is leapt from, the start of the run.
+    const VIA = { x: 0, y: 0, z: 0 };
+    const viaPoint = (r) => {
+      const roof = roofList[r.viaRoof], lane = roof.lanes[r.viaLane], top = (r.viaIndex === 0) !== r.viaUp, run = top && !r.viaUp && roof.leap;
+      VIA.x = !top ? lane.fx : run ? lane.rx : lane.tx; VIA.y = !top ? lane.fy : run ? lane.ry : lane.ty; VIA.z = !top ? lane.fz : run ? lane.rz : lane.tz;
+      return top;
+    };
+    const viaGoal = (e) => { viaPoint(e.roam); setGoal(e, VIA.x, VIA.y, VIA.z); };
+    const viaLeap = (e) => e.roam.viaCount > 0 && e.roam.viaIndex === 1 && !e.roam.viaUp && roofList[e.roam.viaRoof].leap;
+    const endVia = (e, failed) => {
+      const r = e.roam;
+      if (!r.viaCount) return;
+      if (failed) { const lane = roofList[r.viaRoof].lanes[r.viaLane]; lane.until = elapsed + 60 * ++lane.fails * lane.fails; }
+      r.viaCount = r.viaIndex = 0;
+      e.goalX = r.finalX; e.goalY = r.finalY; e.goalZ = r.finalZ;
+    };
+    const finishVia = (e) => {
+      const r = e.roam;
+      roofList[r.viaRoof].lanes[r.viaLane].fails = 0;
+      r.viaCount = r.viaIndex = 0; r.viaGoalX = NaN; r.viaSince = Infinity;
+      setGoal(e, r.finalX, r.finalY, r.finalZ);
+      // The resting place was proved for the bearing of a straight walk to it, which a lane's last leg is not:
+      // the arrival turns before it settles, to that bearing or the nearest to it that its rest fits (a spot by a
+      // roof's edge or a tree takes the body only some ways round), sitting if its own pose fits none.
+      if (!Number.isFinite(e.loungeHeading) && Number.isFinite(r.restHeading)) {
+        e.loungeHeading = r.restHeading;
+        for (let n = 0; n < 16; n++) {
+          const heading = r.restHeading + ((n & 7) + 1 >> 1) * (n & 1 ? -1 : 1) * Math.PI / 4;
+          if (restSpace(e, n < 8 && r.pose ? r.pose : "sit", r.finalX, r.finalY, r.finalZ, heading)) { e.loungeHeading = heading; break; }
+        }
+      }
+    };
+    // The beam up a wall that is not climbed: out at the lane's foot, then in at its top, the body in its code
+    // form meanwhile as a sleeper's is. The top is checked as the body leaves; one that is taken gives the outing up.
+    const endRoofBeam = (e) => {
+      const r = e.roam;
+      if (!r.beam) return;
+      sleepBeamLook(e, false);
+      if (r.beamSlot >= 0) { roofBeam.hide(r.beamSlot); roofBeamSlots[r.beamSlot] = null; }
+      r.beam = 0; r.beamSlot = -1; r.beamTime = 0;
+    };
+    const beginRoofBeam = (e) => {
+      const r = e.roam, slot = roofBeam ? roofBeamSlots.indexOf(null) : -1;
+      if (slot < 0) return false;
+      roofBeamSlots[slot] = e; r.beamSlot = slot; r.beam = 1; r.beamTime = 0; e.speed = 0;
+      return true;
+    };
+    const updateRoofBeam = (e, dt) => {
+      const r = e.roam, p = e.root.position, lane = roofList[r.viaRoof].lanes[r.viaLane];
+      r.beamTime += dt; e.speed = 0;
+      if (r.beam === 1 && r.beamTime >= ROOF_BEAM) {
+        if (!laneClear(e, lane)) { endRoofBeam(e); abandonRoam(e); return; }
+        // A deliberate discontinuity, as a sleeper's is: never a walk swept from the foot to the top.
+        p.x = lane.tx; p.y = lane.ty; p.z = lane.tz; e.heading = lane.heading;
+        e.motion.supportOffset = e.motion.takeoff = e.motion.landing = 0;
+        r.beam = 2; r.beamTime -= ROOF_BEAM;
+      }
+      if (r.beam === 2 && r.beamTime >= ROOF_BEAM) { endRoofBeam(e); finishVia(e); return; }
+      e.gorilla.poseManaged(dt, p.x, p.y, p.z, e.heading, 0, false, false, "", e.motion);
+      // Reduced motion (read live) keeps both the glyphs and the colour off.
+      sleepBeamLook(e, !roofBeam.still);
+      roofBeam.show(r.beamSlot, p.x, p.y, p.z, e.heading, r.beamTime / ROOF_BEAM, r.beam === 2, e.gorilla.root);
+    };
+    const followVia = (e) => {
+      const r = e.roam, p = e.root.position;
+      if (!roofList.length || r.beam) return;
+      if (e.climb.active || e.jump.active || e.drive.airborne) { r.viaSince = Infinity; return; }
+      if (!r.viaCount) {
+        // Decided once for a goal: the same level is a walk, and a mound without a lane keeps its direct approach.
+        if (r.viaGoalX === e.goalX && r.viaGoalY === e.goalY && r.viaGoalZ === e.goalZ) return;
+        r.viaGoalX = e.goalX; r.viaGoalY = e.goalY; r.viaGoalZ = e.goalZ;
+        if (!autonomousChill(e) || r.viaStages >= 3 || caveAt(p.x, p.y, p.z) >= 0) return;
+        const here = moundTop(p.x, p.y, p.z), there = moundTop(e.goalX, e.goalY, e.goalZ);
+        if (here === there) return;
+        const up = here < 0, index = up ? there : here, lane = pickLane(e, index, up);
+        if (lane < 0) return;
+        r.finalX = e.goalX; r.finalY = e.goalY; r.finalZ = e.goalZ;
+        r.viaRoof = index; r.viaLane = lane; r.viaUp = up; r.viaCount = 2; r.viaIndex = 0; r.viaStages++;
+        viaGoal(e);
+        return;
+      }
+      const roof = roofList[r.viaRoof], lane = roof.lanes[r.viaLane], top = viaPoint(r);
+      // Any other goal ends the trip where it stands: a new outing, or a stroll given up.
+      if (e.goalX !== VIA.x || e.goalZ !== VIA.z || !autonomousChill(e)) { r.viaCount = r.viaIndex = 0; return; }
+      const near = Math.hypot(e.goalX - p.x, e.goalZ - p.z);
+      // The near end is walked up to; the far end is reached once the wall is behind: standing on the roof, or on
+      // the meadow, for a moment, so a climb that turns back at the top has not arrived.
+      if (r.viaIndex === 0 ? near > 0.35 || Math.abs(e.goalY - p.y) > 0.6
+        : top ? moundTop(p.x, p.y, p.z) !== r.viaRoof : p.y > roofFloor(roof) + SLOPE_FLOOR || near > (roof.leap ? 12 : 5)) { r.viaSince = Infinity; return; }
+      if (r.viaIndex) {
+        if (!(r.viaSince <= elapsed)) r.viaSince = elapsed;
+        if (elapsed - r.viaSince < 0.4) return;
+      }
+      r.viaSince = Infinity;
+      // At the foot of a wall that is not climbed, the second leg is the beam (a moment's wait while every beam is busy).
+      if (r.viaIndex === 0 && r.viaUp && roof.leap && roofBeam) { beginRoofBeam(e); return; }
+      if (++r.viaIndex < r.viaCount) { viaGoal(e); return; }
+      finishVia(e);
+    };
     // A cave departure can fly over the reserved apron. Its destination is
     // outside that zone, and scenery/peer clearance still certifies the arc.
     const staticClear = (e, x, y, z, nx = x, ny = y, nz = z, fromHeading = e.heading, toHeading = fromHeading) =>
@@ -340,6 +599,7 @@
     // Surface NPCs reserve their trunks against peers, leaving arms and
     // shoulders free to overlap. Player movement keeps centre clearance.
     const occupied = (e, x, y, z, destinations = true, heading = e.heading) => {
+      if (e.nonInteractive) return false;
       // Workers pass companions through the entrance and shared lab aisles.
       // Equipment claims keep their work positions distinct; scenery stays solid.
       if (enteringCave(e) || labWorker(e)) return false;
@@ -350,7 +610,7 @@
       if (!e.motion.lab && !e.planningLabTraffic && !e.climb.active) {
         for (let i = 0; i < list.length; i++) {
           const other = list[i];
-          if (other === e || !other.active) continue;
+          if (other.nonInteractive || other === e || !other.active) continue;
           const p = other.root.position, dx = x - p.x, dz = z - p.z;
           if (!e.controlled) {
             const shape = torso || footprint;
@@ -367,7 +627,7 @@
       }
       for (let i = 0; i < list.length; i++) {
         const other = list[i];
-        if (other === e || !other.active) continue;
+        if (other.nonInteractive || other === e || !other.active) continue;
         const p = e.planningLabTraffic ? labFuture(other, e.labPlanTime, labFuturePoint) : other.root.position;
         const otherHeading = e.planningLabTraffic ? p.heading : other.heading;
         const margin = e.motion.lab || other.motion.lab ? 0.03 : SPACE, radius = e.radius + other.radius + margin;
@@ -732,6 +992,13 @@
     };
     const labGoal = (e, x, y, z, heading, partial = false) => {
       const job = e.lab, p = e.root.position;
+      // A passive companion walks straight to its authored lab point: no
+      // route search around benches, equipment or coworkers.
+      if (e.nonInteractive && !e.controlled) {
+        job.pathCount = job.pathIndex = 0; job.pathFixed = false; job.targetX = x; job.targetY = y; job.targetZ = z;
+        setGoal(e, x, y, z);
+        return true;
+      }
       if (job.targetX !== x || job.targetY !== y || job.targetZ !== z) {
         job.pathCount = job.pathIndex = 0; job.pathAt = job.coordinationUntil = job.trafficWait = 0; job.pathPartial = false;
       }
@@ -876,6 +1143,7 @@
       e.speed = step / dt * (dx * Math.sin(heading) + dz * Math.cos(heading) < 0 ? -1 : 1); e.blocked = 0;
     };
     const requestLabPass = (requester, tx, tz) => {
+      if (requester.nonInteractive) return false;
       if (enteringCave(requester) || labWorker(requester) || elapsed < labPassAt || labSite < 0) return false;
       // Ask for clearance along the route actually being walked. The straight
       // chord to a distant workstation may cross an unrelated occupied desk.
@@ -887,7 +1155,7 @@
       let nearest = Infinity, blocker = null;
       for (let i = 0; i < list.length; i++) {
         const other = list[i], q = other.root.position;
-        if (other === requester || !other.active || other.controlled || other === labEscape || other.site !== labSite || other.phase !== "work"
+        if (other.nonInteractive || other === requester || !other.active || other.controlled || other === labEscape || other.site !== labSite || other.phase !== "work"
           || other.lab.yielding || !other.motion.lab || other.climb.active || other.fire.rolling) continue;
         // A worker already following its reservation is about to clear this
         // space. Do not cancel that plan by asking it to yield mid-crossing.
@@ -980,6 +1248,12 @@
     };
     const yieldLab = (e, dt) => {
       const job = e.lab, p = e.root.position, point = job.yieldPoint;
+      // A passive companion yields to nobody: clear any stale request, no route search.
+      if (e.nonInteractive && !e.controlled) {
+        job.yielding = 0; job.yieldFor = null; job.yieldStation = -1; job.yieldReady = false;
+        job.coordinationUntil = job.trafficWait = 0;
+        return;
+      }
       if (job.item >= 0) { workLab(e, dt); return; }
       e.motion.labWork = ""; e.motion.labReach = 0; e.motion.labSqueeze = false;
       if (!e.gorilla.labWalkCompact) { e.speed = 0; return; }
@@ -1059,20 +1333,10 @@
         const at = Math.floor(e.random() * (i + 1)), value = labStationOrder[i];
         labStationOrder[i] = labStationOrder[at]; labStationOrder[at] = value;
       }
-      // All six regular claims precede the middle computer. A current regular
-      // worker keeps its station rather than manufacturing an overflow shift.
-      let full = previous < 0 || labStations[previous].overflow;
-      for (let i = 0; i < labStations.length && full; i++) {
-        if (labStations[i].enabled === false || labStations[i].overflow) continue;
-        let claimed = false;
-        for (const other of list) if (other.active && other.site === labSite && other.lab.station === i) { claimed = true; break; }
-        if (!claimed) full = false;
-      }
       let chosen = -1, chosenPickup = -1;
-      for (let i = 0; i < labStations.length * 2; i++) {
-        const index = labStationOrder[i % labStations.length], station = labStations[index];
+      for (let i = 0; i < labStations.length; i++) {
+        const index = labStationOrder[i], station = labStations[index];
         if (station.enabled === false) continue;
-        if (i < labStations.length ? station.overflow : !station.overflow || !full) continue;
         if (moving && (index === previous || Math.hypot(station.x - p.x, station.z - p.z) < 0.65)) continue;
         let claimed = false;
         for (let j = 0; j < list.length; j++) {
@@ -1097,7 +1361,8 @@
         // Changing jobs is optional. Keep the current desk productive until a
         // complete route is reserved; staging in its aisle would release the
         // old job before we know how to reach the new one.
-        if (moving && !planLabPath(e, destination.x, destination.y, destination.z, destination.heading)) continue;
+        // A passive companion walks lab points directly, so it needs no route proof.
+        if (moving && !(e.nonInteractive && !e.controlled) && !planLabPath(e, destination.x, destination.y, destination.z, destination.heading)) continue;
         chosen = index; chosenPickup = pickup; break;
       }
       e.radius = radius; e.height = height; e.compact = compact; e.footprintMode = mode; e.planningLab = false; e.planningLabWork = ""; e.planningLabStation = -1;
@@ -1454,20 +1719,41 @@
         const at = loungeCount++ * 3;
         loungeSpots[at] = x; loungeSpots[at + 1] = y; loungeSpots[at + 2] = z;
       }
+      // The outer meadow ring can be fully reserved while the rest of an
+      // inactive cave's grassy clearing is empty. Include that same allowed
+      // ground in the bounded cache; all traffic and body checks still apply.
+      for (const area of loungeAreas) {
+        const cells = Math.ceil(area.radius / 0.75), width = cells * 2 + 1;
+        for (let n = 0; n < width * width && loungeCount < 320; n++) {
+          const x = area.x + (n % width - cells) * 0.75, z = area.z + (Math.floor(n / width) - cells) * 0.75;
+          const y = groundAt(x, z, 0);
+          if (!grass(x, y, z) || trafficAt(x, y, z) || caveAt(x, y, z) >= 0) continue;
+          let crowded = false;
+          for (let seat = roofCount; seat < loungeCount; seat++) {
+            const at = seat * 3;
+            if ((loungeSpots[at] - x) ** 2 + (loungeSpots[at + 2] - z) ** 2 < 1.5 ** 2) { crowded = true; break; }
+          }
+          if (crowded) continue;
+          const at = loungeCount++ * 3;
+          loungeSpots[at] = x; loungeSpots[at + 1] = y; loungeSpots[at + 2] = z;
+        }
+      }
     };
     const loungeReserved = (e, x, y, z, radius = WALK_RADIUS, partner = null) => {
       for (let i = 0; i < list.length; i++) {
         const other = list[i];
         if (other === e || other === partner || !other.active || other.phase !== "chill"
-          || other.loungePartner === e || Math.abs(other.goalY - y) > 1.5) continue;
+          || other.loungePartner === e || Math.abs(restY(other) - y) > 1.5) continue;
         // A settled body still owns room to rise. Only its explicitly paired
         // grooming guest shares that space; ordinary walking uses torso bounds.
         const space = radius + (other.loungePartner ? 1.25 : WALK_RADIUS) + SPACE;
-        if ((other.goalX - x) ** 2 + (other.goalZ - z) ** 2 < space * space) return true;
+        if ((restX(other) - x) ** 2 + (restZ(other) - z) ** 2 < space * space) return true;
       }
       return false;
     };
     const loungeGoal = (e, x, y, z, roof, partner = null, heading = NaN, pose = "") => {
+      endRoofBeam(e);
+      e.roam.viaCount = e.roam.viaIndex = e.roam.viaStages = 0; e.roam.viaGoalX = e.roam.restHeading = NaN;
       setGoal(e, x, y, z);
       // Try direct travel first; discard any detour from the previous outing.
       e.roam.count = e.roam.index = 0; e.roam.wall = e.roam.detour = false;
@@ -1483,7 +1769,7 @@
       e.motion.sitLookTarget = e.motion.sitShiftTarget = 0;
       if (!e.loungeDepart) e.lounge = "";
       e.phase = "chill"; e.motion.groom = 0; e.roam.arrived = false; e.roam.failedChoices = 0; e.roam.pose = partner ? "sit" : pose || loungePose(e);
-      e.roam.departPending = false;
+      e.roam.departPending = false; e.roam.fromPile = false;
     };
     const loungeSeatSpace = (e, x, y, z, heading, partner = e.loungePartner) => {
       const compact = e.compact, mode = e.footprintMode, radius = e.radius, height = e.height;
@@ -1499,6 +1785,7 @@
         || elapsed < r.wallFailedUntil && (x - r.wallFailedX) ** 2 + (z - r.wallFailedZ) ** 2 < 4;
     };
     const nearbyLounge = (e, roof, spawn, stayLevel = false) => {
+      if (e.nonInteractive) return false;
       const first = Math.floor(e.random() * Math.max(1, list.length));
       for (let i = 0; i < list.length; i++) {
         const other = list[(first + i) % list.length];
@@ -1554,6 +1841,10 @@
       const roofTour = !spawn && onRoof && wantsRoof && !stayLevel && e.random() < 0.5;
       const currentRoof = roofTour ? roofAt(p.x, p.y, p.z) : -1;
       const pose = loungePose(e);
+      // A crowded frontage can have no free seat within the normal stroll
+      // radius. After two failed local choices, reuse the full meadow search
+      // instead of waiting in an invalid resting spot until relocation.
+      const walkingRange = stayLevel && e.roam.failedChoices >= 2 ? roamRadius * 2 : 12;
       e.compact = false; e.height = Math.max(height, 2.7);
       // Prefer a small group on some visits; a crowded group always falls back
       // to another empty resting spot instead of blocking a walk indefinitely.
@@ -1562,6 +1853,9 @@
       }
       for (let pass = 0; pass < 2; pass++) {
         const roof = pass ? !wantsRoof : wantsRoof;
+        // A rejected climb's walking-only cooldown also applies to the
+        // fallback pass; otherwise it immediately chooses another roof.
+        if (stayLevel && roof !== onRoof) continue;
         const count = roof ? roofCount : loungeCount - roofCount, from = roof ? 0 : roofCount;
         const local = !spawn ? 48 : 0, candidates = count + local;
         if (!candidates) continue;
@@ -1585,16 +1879,17 @@
           }
           // A walking-only outing may step off a rock or follow a sloped roof.
           // Its supported route, not equal endpoint heights, excludes climbs.
-          if (stayLevel && Math.hypot(x - p.x, z - p.z) > 12) continue;
+          if (stayLevel && Math.hypot(x - p.x, z - p.z) > walkingRange) continue;
           // Worker assignments can change after the resting-spot cache was
           // built. Recheck the live firing lanes for cached candidates too.
           if (trafficAt(x, y, z) || !chillCaveClear(x, y, z)) continue;
           const distance = Math.hypot(x - p.x, z - p.z);
           if (roofTour && !pass && roof && roofAt(x, y, z) === currentRoof) continue;
           // A former worker may start on the opposite side of the island.
-          // Let it reach the inactive frontage before choosing shorter outings.
-          const tripLimit = !stayLevel && !onRoof && !roof && loungeAreas.length ? roamRadius * 2
-            : roofTour && roof ? 24 : !stayLevel && roof !== onRoof ? 18 : 12;
+          // Let it reach the inactive frontage before choosing shorter outings,
+          // and from the pile any lounge: a roof's included, or none is in reach.
+          const tripLimit = e.roam.fromPile || !stayLevel && !onRoof && !roof && loungeAreas.length ? roamRadius * 2
+            : roofTour && roof ? 24 : !stayLevel && roof !== onRoof ? 18 : walkingRange;
           if (!spawn && (distance < 2 || distance > tripLimit || loungeFailed(e, x, z))) continue;
           // Filter a future walking arrival, not the current reclining body's
           // large fallback circle. The exact new rest and rise are proved by
@@ -1608,6 +1903,7 @@
           if (!clearSpot || ctx.restSiteClear && !ctx.restSiteClear(e, x, y, z, arrivalHeading)) continue;
           if (spawn && !restSpace(e, pose, x, y, z, e.heading)) continue;
           loungeGoal(e, x, y, z, roof, null, NaN, pose);
+          e.roam.restHeading = arrivalHeading;
           if (spawn) e.lounge = e.roam.pose;
           e.compact = compact; e.radius = radius; e.height = height; return true;
         }
@@ -1621,6 +1917,7 @@
       // A supported nearby rest replaces its unreachable goal, so the same
       // wall is not retried as soon as the short grip cooldown expires.
       e.loungePartner = null; e.loungeHeading = NaN; e.motion.groom = 0;
+      endVia(e, true);
       if (e.roam.wall) {
         e.roam.wallFailedX = e.goalX; e.roam.wallFailedZ = e.goalZ; e.roam.wallFailedUntil = elapsed + 60;
       }
@@ -1640,6 +1937,7 @@
     };
     const spawnLounge = (e) => chooseChill(e, true);
     const groomLounge = (e, dt) => {
+      if (e.nonInteractive) { e.loungePartner = null; e.motion.groom = 0; }
       const partner = e.loungePartner, p = e.root.position;
       const seated = e.lounge === "sit" && Math.abs(e.speed) < 0.05 && !e.fire.burning;
       let near = false;
@@ -2017,6 +2315,7 @@
     };
     const activate = (e, atPosition = false) => {
       if (e.remoteControlled) return;
+      e.pileFirst = false;
       if (rage) rage.cancel(e, "respawn");
       if (ctx.rageRelease) ctx.rageRelease(e);
       clearWallSearch(e);
@@ -2033,8 +2332,10 @@
       e.climb.debugTraverse = e.climb.debugStuck = false; e.climb.debugRole = -1;
       e.debugMove.active = e.debugMove.cancelled = e.debugMove.wallPending = false; e.debugMove.status = "";
       e.climb.traverseStart = e.climb.traverseEnd = 0;
-      e.climb.retry = e.climb.airAttachAfter = e.climb.handoffDirection = d.climbAxis = d.climbSide = 0; e.roam.count = e.roam.index = 0; e.roam.departPending = e.roam.propDeparture = false;
-      e.actionControlled = e.motion.smash = false; e.startled.active = false;
+      e.climb.stallX = NaN; e.climb.stallTime = 0;
+      e.climb.retry = e.climb.airAttachAfter = e.climb.handoffDirection = d.climbAxis = d.climbSide = 0; e.roam.count = e.roam.index = e.roam.viaCount = e.roam.viaIndex = 0; e.roam.departPending = e.roam.propDeparture = e.roam.fromPile = false;
+      endRoofBeam(e);
+      e.actionControlled = e.motion.smash = false;
       releaseLab(e); e.motion.lab = false; releaseOffice(e);
       e.mode = e.owner.state; e.site = e.owner.work.plannedSite >= 0 ? e.owner.work.plannedSite : e.owner.work.site;
       e.parked = e.mode === "working"; e.parkFor = 0; e.exitFootprint = false;
@@ -2084,8 +2385,8 @@
       if (ctx.track && !e.tracked) { ctx.track(e); e.tracked = true; }
       if (e === debugShuttle) { debugShuttleAt = elapsed + 4; debugShuttleUntil = 0; }
     };
-    for (let i = 0; i < crew.list.length; i++) {
-      const owner = crew.list[i], seed = fnv1a(`office/${owner.traits.name || i}`);
+    const makeEntry = (owner, i) => {
+      const seed = fnv1a(`office/${owner.traits.name || i}`);
       const gorilla = BL.agent.create({ managed: true, groundAt, groundPlaneAt: ctx.groundPlaneAt, torsoClearAt: ctx.climbTorsoClear, scale: SCALE, coatClip,
         suitClip, suitColor: seed % BL.agent.SUIT_COLORS });
       gorilla.poseManaged(0.6, 0, 0, 0, i * 2.39996323, 0, false, false);
@@ -2094,7 +2395,6 @@
         animation: { due: true, dt: 0, pending: 0, at: 0, interval: 0, settle: 0, phase: "", lounge: "", work: "", office: "", updates: 0 },
         health: { value: BL.crew.HEALTH_MAX * 2, max: BL.crew.HEALTH_MAX * 2, delay: 0 }, index: i,
         rage: BL.clankerRage.state(),
-        startled: { active: false, planned: false, time: 0, heading: 0, fromY: 0 },
         radius: WALK_RADIUS, height: 2.7, foot: FOOT, minY: 0, biped: false, compact: owner.state === "working" && gorilla.compact, footprintMode: "walk",
         active: false, tracked: false, mode: "", phase: "", route: "", entryTurn: false, planningEntry: false, site: -1, fromSite: -1, portal: -1,
         hasSlot: false, slotIndex: -1, slotX: 0, slotY: 0, slotZ: 0, goalX: 0, goalY: 0, goalZ: 0,
@@ -2120,7 +2420,9 @@
           targetX: NaN, targetY: NaN, targetZ: NaN, order: 0, waitUntil: 0, blocked: 0, obstacle: null, waitPeer: null, waitX: 0, waitZ: 0,
           plans: 0, arrived: false, pose: "", poseWait: 0, lastPose: "", transition: 0, nextChoice: 0, failedChoices: 0, runUp: 0, jumpRetry: 0,
           departPending: false, departAt: 0, departX: 0, departY: 0, departZ: 0, riseAdmitted: false,
-          wallFailedX: NaN, wallFailedZ: NaN, wallFailedUntil: 0,
+          wallFailedX: NaN, wallFailedZ: NaN, wallFailedUntil: 0, fromPile: false,
+          viaCount: 0, viaIndex: 0, viaStages: 0, viaRoof: -1, viaLane: -1, viaUp: false, viaGoalX: NaN, viaGoalY: NaN, viaGoalZ: NaN,
+          finalX: 0, finalY: 0, finalZ: 0, viaSince: Infinity, restHeading: NaN, beam: 0, beamTime: 0, beamSlot: -1,
           levelOnlyUntil: 0, planAt: 0, progressTime: 0, progressX: NaN, progressZ: NaN, progressDistance: Infinity, progressTurn: Infinity, progressCursor: -1, progressClaim: 0, backoutX: NaN, backoutZ: NaN, alignTime: 0, failedX: NaN, failedZ: NaN, failedUntil: 0 },
         controlled: false, remoteControlled: false, pendingSite: -1, actionControlled: false,
         debugMove: { active: false, cancelled: false, status: "", reason: "", target: { x: 0, y: 0, z: 0 },
@@ -2143,6 +2445,7 @@
           groundRects: { flat: { x: 0, y: 0, z: 0, heading: 0 }, angled: { x: 0, y: 0, z: 0, heading: 0, groundX: 0, groundZ: 0, steep: false, walkable: true } },
           walkPhase: NaN, roll: 0, rollAngle: 0, rollSide: 0, smash: false, dragging: false, throwProgress: 0,
           climb: 0, climbBlend: NaN, openingSettle: 0, climbStride: 0, climbDirection: 0, climbSide: 0, mantle: 0, groom: 0, groomSide: 1, groomPhase: 0,
+          climbApproach: 0, climbLean: 0, haul: NaN, haulTop: 0,
           sitWait: 3, sitTime: 0, sitLook: 0, sitShift: 0, sitLookTarget: 0, sitShiftTarget: 0,
           office: false, officeRise: 0, officeSeat: 0, officeWork: "", officePhase: i * 0.53, officeLook: 0, officeSide: 1, officeHands: new Float64Array(6),
           lab: false, labRunIn: false, workExit: false, labWork: "", labPhase: i * 0.71, labSide: 1, labDt: 1 / 30, labReach: 0, labGripY: 0.53105, labItemGeometry: null, labSqueeze: false,
@@ -2150,7 +2453,7 @@
         climb: { active: false,
           panel: { x: 0, y: 0, z: 0, heading: 0, nx: 0, nz: 1, u: 0, v: 0, depth: 0 },
           autoDirection: -1, descending: false, progress: 0, length: 0, lowerY: 0, upperY: 0, climbs: 0,
-          count: 0, index: 0, heading: 0, topHeading: 0, exitHeading: 0, fromTop: false, basePrepEnd: 0, lowerGroundDistance: 0, bottomTurn: 0, mount: 0, finish: 0, retry: 0, blocked: 0, mantleStart: 0, mantleRiseEnd: 0, autoTo: -1, waitRelease: false, lowerExit: true, minimum: 0, attempts: 0, failure: "", blockX: 0, blockY: 0, blockZ: 0,
+          count: 0, index: 0, heading: 0, topHeading: 0, exitHeading: 0, fromTop: false, basePrepEnd: 0, lowerGroundDistance: 0, bottomTurn: 0, mount: 0, finish: 0, retry: 0, blocked: 0, mantleStart: 0, mantleRiseEnd: 0, autoTo: -1, stallX: NaN, stallY: NaN, stallZ: NaN, stallTime: 0, waitRelease: false, lowerExit: true, minimum: 0, attempts: 0, failure: "", blockX: 0, blockY: 0, blockZ: 0,
           searchPending: false, searchDeferred: false, searchCursor: 0, searchIndex: 0, searchBudget: 0,
           searchX: 0, searchY: 0, searchZ: 0, searchHeading: 0, searchDescending: false,
           searchGoalX: 0, searchGoalY: 0, searchGoalZ: 0,
@@ -2173,18 +2476,30 @@
           toX: 0, toY: 0, toZ: 0, lift: 0, wall: false, caveExit: false,
           points: new Float64Array((JUMP_SAMPLES + 1) * 3) }
       };
+      // Non-enumerable, like the crew's: a driven or remote gorilla keeps normal interactions.
+      // A separate player body (`entry.npc`) is never a passive companion, from its first placement check on.
+      interactionGetter(entry, "nonInteractive", () => passiveNpcs && !entry.npc && !entry.controlled && !entry.remoteControlled);
       entry.motion.supportEntry = entry;
       gorilla.root.visible = false;
       gorilla.root.matrixNative = false;
       gorilla.root.matrixLiving = true;
       addChild(ctx.root, gorilla.root);
+      return entry;
+    };
+    for (let i = 0; i < crew.list.length; i++) {
+      const owner = crew.list[i], entry = makeEntry(owner, i);
       list.push(entry); byOwner.set(owner, entry);
     }
     const sync = () => {
       if (disposed) return;
-      for (let i = 0; i < list.length; i++) if (!list[i].active && alive(list[i].owner)) activate(list[i]);
+      if (passiveNpcs && ctx.sleep) bedsToday();
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].nonInteractive) beamStatus(list[i], 0);
+        else if (!list[i].active && alive(list[i].owner)) activate(list[i]);
+      }
     };
-    sync();
+    // Passive companions are placed by their first update's status beam.
+    if (!passiveNpcs) sync();
     const startLabShuttle = (owner) => {
       const e = byOwner.get(owner);
       if (labSite < 0 || !e) return false;
@@ -2218,7 +2533,7 @@
       const p = e.root.position, jump = e.jump, distance = Math.hypot(x - p.x, z - p.z);
       if (distance > MAX_JUMP || y > p.y + (running ? ROOF_JUMP_HEIGHT : 1.7) || y < p.y - 7.5
         || (wall ? wallContactShare(e, x, y, z, e.heading) < WALL_ENTER_SHARE
-          || !climbClear(e, x, y, z, x, y, z, e.heading) : !landing(x, y, z))
+          || !climbClear(e, x, y, z, x, y, z, e.heading) : !landing(x, y, z) || !slopeStepClear(e, p.x, p.y, p.z, x, y, z))
         || e.phase === "work" && caveAt(x, y, z, AIR_RADIUS) !== e.site) return false;
       let duration = running ? distance / SPEED : Math.max(vault ? 1 : 0.52, distance / (vault ? 2.4 : 3.3));
       const rageAscent = running && e.rageTraversal && y > p.y;
@@ -2269,6 +2584,11 @@
       jump.active = true; jump.wall = wall; jump.caveExit = false; jump.progress = 0; jump.reverse = false; jump.blocked = 0; e.jumps++;
       return true;
     };
+    // Ground more than a terrace lower within a metre past a landing, sampled finer than the half-metre voxels.
+    const saddleAhead = (x, y, z, sx, sz) => {
+      for (let d = 0.2; d <= 1.001; d += 0.2) if (ctx.surfaceAt(x + sx * d, z + sz * d) < y - 0.3) return true;
+      return false;
+    };
     const tryRoofHop = (e, heading, destination) => {
       const p = e.root.position, previousHeading = e.heading;
       if (Math.cos(heading - previousHeading) < 0.85) return false;
@@ -2278,8 +2598,11 @@
       // bounds the gravity arc and sweeps every segment against live scenery.
       for (let distance = 2; distance <= MAX_JUMP; distance += 0.4) {
         const x = p.x + sx * distance, z = p.z + sz * distance, y = ctx.surfaceAt(x, z);
+        // A landing on the saddle's last step, lower ground just ahead, would step back down into the saddle:
+        // land past it, on the upper level.
         if (roofAt(x, y, z) !== destination
-          || Math.abs(pointSupportAt(x, z, y + 0.02, e) - y) > 0.05) continue;
+          || Math.abs(pointSupportAt(x, z, y + 0.02, e) - y) > 0.05
+          || saddleAhead(x, y, z, sx, sz)) continue;
         if (prepareJump(e, x, y, z, 0, false, true)) {
           e.roam.runUp = 0; e.motion.takeoff = 1; return true;
         }
@@ -2456,6 +2779,7 @@
       return CLIMB_GROUND_POINT;
     };
     const climbClaimOccupied = (e, x, y, z, heading, owner) => {
+      if (e.nonInteractive || owner.nonInteractive) return false;
       const c = owner.climb;
       if (!c.active || c.free) return false;
       const planning = owner.planningRoam, height = owner.height;
@@ -3294,6 +3618,27 @@
       }
       return false;
     };
+    // How far along a heading the first rock taller than a step stands, from a point at a height, when it is a large
+    // wall (rising `rise` over that height within WALL_SPAN of it); -1 when there is none within reach or it is no wall.
+    const largeWallAhead = (x, z, y, heading, reach, rise = WALL_RISE) => {
+      const sx = Math.sin(heading), sz = Math.cos(heading);
+      for (let d = 0; d <= reach; d += 0.05) {
+        if (!(climbSurfaceAt(x + sx * d, z + sz * d) > y + WALL_STEP)) continue;
+        for (let f = d; f <= d + WALL_SPAN; f += 0.1) if (climbSurfaceAt(x + sx * f, z + sz * f) >= y + rise) return d;
+        return -1;
+      }
+      return -1;
+    };
+    // Whether the ground falls WALL_RISE under a height within WALL_SPAN past a point along a heading.
+    const largeDropAt = (x, z, y, sx, sz) => {
+      for (let f = 0; f <= WALL_SPAN; f += 0.1) if (climbSurfaceAt(x + sx * f, z + sz * f) <= y - WALL_RISE) return true;
+      return false;
+    };
+    // The first rock along a heading at a height, within 1.6 m; -1 for none.
+    const faceDepthAt = (x, y, z, sx, sz) => {
+      for (let d = 0; d <= 1.6; d += 0.04) if (climbSolidAt(x + sx * d, y, z + sz * d)) return d;
+      return -1;
+    };
     const roofEdgeCrossing = (e, x, z, heading) => {
       if (!climbSurfaceAt || !inClimbArea(e)) return false;
       const p = e.root.position, side = e.root.scale.x * 0.7;
@@ -3518,6 +3863,25 @@
         }
         return;
       }
+      if (c.mountPending && e.controlled && c.fromTop && !c.waitRelease && vertical > 0.05) {
+        // The driven gorilla's haul down over the edge goes by the keys both ways, as its haul up does: W takes it back
+        // up the way it came (raised first, then back over the edge) to stand on the top again, and no key holds it.
+        const startY = c.handoffStartY, back = Math.hypot(c.handoffStartX - p.x, c.handoffStartZ - p.z);
+        const y = p.y < startY - 0.001 ? Math.min(startY, p.y + distance) : p.y;
+        const step = y === p.y ? Math.min(back, distance) : 0;
+        const x = back > 0 ? p.x + (c.handoffStartX - p.x) * step / back : p.x;
+        const z = back > 0 ? p.z + (c.handoffStartZ - p.z) * step / back : p.z;
+        if (climbClear(e, p.x, p.y, p.z, x, y, z, heading, true, true)) { p.x = x; p.y = y; p.z = z; c.blocked = 0; }
+        m.climb = m.climbBlend = handoffProgress(c, p); m.climbDirection = m.climbSide = 0;
+        if (back - step < 0.03 && Math.abs(p.y - startY) < 0.03) {
+          const floor = support(e, p.x, p.z, p.y, STEP);
+          if (Number.isFinite(floor) && Math.abs(floor - p.y) < 0.1) finishRectangleClimb(e, floor, heading + Math.PI);
+        }
+        return;
+      }
+      if (c.mountPending && e.controlled && c.fromTop && !c.waitRelease && vertical > -0.05) {
+        m.climb = m.climbBlend = handoffProgress(c, p); m.climbDirection = m.climbSide = 0; return;
+      }
       if (c.mountPending) {
         // Slide the ground rectangle over the rim until the wall rectangle
         // carries it. No mantle pose or precomputed arc changes the root.
@@ -3583,6 +3947,26 @@
             break;
           }
           if (Number.isFinite(c.freeTargetY)) c.handoffDirection = 1;
+        }
+        if (c.handoffDirection === 1 && e.controlled && vertical < 0.05) {
+          // The driven gorilla's haul over the top goes by W and S both ways (the clanker studio's): S takes it back
+          // the way it came (back off the edge, then down) onto the wall again, and no key holds it where it is.
+          m.climb = m.climbBlend = 1 - Math.sqrt(handoffProgress(c, p));
+          if (vertical > -0.05) return;
+          // Its way up came straight up, then up and over together: back the same way where it can, else back off the
+          // edge level or straight down, each step swept as every climbing step is.
+          const out = (p.x - c.handoffStartX) * sx + (p.z - c.handoffStartZ) * sz;
+          const retreat = out > 0.001 ? Math.min(out, distance) : 0;
+          let x = p.x - sx * retreat, z = p.z - sz * retreat, y = Math.max(c.handoffStartY, p.y - (retreat || distance));
+          let clear = climbClear(e, p.x, p.y, p.z, x, y, z, heading, true, true);
+          if (!clear && retreat) { y = p.y; clear = climbClear(e, p.x, p.y, p.z, x, y, z, heading, true, true); }
+          if (!clear && retreat) { x = p.x; z = p.z; y = Math.max(c.handoffStartY, p.y - distance); clear = y < p.y && climbClear(e, p.x, p.y, p.z, x, y, z, heading, true, true); }
+          if (clear) {
+            p.x = x; p.y = y; p.z = z; c.blocked = 0;
+            m.climb = m.climbBlend = 1 - Math.sqrt(handoffProgress(c, p));
+            if ((p.x - c.handoffStartX) * sx + (p.z - c.handoffStartZ) * sz < 0.001 && p.y - c.handoffStartY < 0.001) { c.handoffDirection = 0; m.climb = m.climbBlend = 1; }
+          } else if ((c.blocked += dt) > 0.5) { c.handoffDirection = 0; c.blocked = 0; }
+          return;
         }
         if (c.handoffDirection === 1) {
           m.climb = m.climbBlend = 1 - Math.sqrt(handoffProgress(c, p));
@@ -4137,6 +4521,28 @@
       // heights/angles describe the actual footing available at a handoff.
       if (ctx.groundPlaneAt) ctx.groundPlaneAt(p.x, p.y, p.z, e.heading, m.groundRects.angled, m);
       if (c.debugStuck) { c.holdPose = true; e.speed = 0; return; }
+      // A resting gorilla's climb that makes no headway (a crest it cannot mount, a blocked or held step, either way
+      // up the wall) releases outward onto clear ground below, as a blocked descent does, rather than hanging until the
+      // stall recovery moves it. A lounge it was climbing to is given up for another; it is not caught again in the fall.
+      if (autonomousChill(e)) {
+        if (!(Math.hypot(p.x - c.stallX, p.y - c.stallY, p.z - c.stallZ) < 0.1)) {
+          c.stallX = p.x; c.stallY = p.y; c.stallZ = p.z; c.stallTime = 0;
+        } else if ((c.stallTime += dt) > 2) {
+          const sx = Math.sin(e.heading), sz = Math.cos(e.heading);
+          const x = p.x - sx * 1.5, z = p.z - sz * 1.5, floor = pointSupportAt(x, z, p.y + 0.02, e);
+          if (Number.isFinite(floor) && floor <= p.y && floor >= p.y - 12 && actorLanding(e, x, floor, z)
+            && chillCaveClear(p.x, p.y, p.z, x, floor, z, true)
+            && climbClear(e, p.x, p.y, p.z, x, p.y, z, e.heading, true, true)) {
+            const r = e.roam;
+            if (e.goalY > p.y + 0.55) { r.failedX = e.goalX; r.failedZ = e.goalZ; r.failedUntil = elapsed + 60; }
+            r.count = r.index = 0; r.detour = false;
+            c.stallTime = 0;
+            dropRectangleClimb(e, true, 4); c.airAttachAfter = Infinity; d.resume = false;
+            setGoal(e, x, floor, z); e.rest = 0;
+            return;
+          }
+        }
+      }
       if (c.free) { updateRectangleClimb(e, dt); return; }
       // An autonomous route may walk up to the wall, but the upright
       // rectangle owns travel once stone actually supports it. The old rail
@@ -4401,9 +4807,26 @@
             setGoal(e, POINT.x, POINT.y, POINT.z);
             return true;
           }
+          // A passive walk from work visits its Ooga's pile slot before a lounge.
+          if (e.pileFirst) {
+            e.pileFirst = false; e.route = "pile";
+            // Its Ooga's loading slot; else the pile's loading ring, in its own direction.
+            const slot = e.owner.slot, angle = Math.atan2(p.x, p.z), ring = ctx.pileRingRadius ? ctx.pileRingRadius() : 6;
+            const x = slot ? slot.x : Math.sin(angle) * ring, z = slot ? slot.z : Math.cos(angle) * ring;
+            const y = groundAt(x, z, Infinity);
+            setGoal(e, x, Number.isFinite(y) ? y : p.y, z);
+            return true;
+          }
           e.phase = "chill"; e.route = ""; e.exitFootprint = true;
           return chooseChill(e, true);
         }
+      }
+      if (e.route === "pile") {
+        if (Math.hypot(e.goalX - p.x, e.goalZ - p.z) > 0.5) return true;
+        e.phase = "chill"; e.route = ""; e.exitFootprint = true;
+        // The pile is the island's middle, farther from every rooftop lounge than an ordinary outing's reach.
+        e.roam.fromPile = true;
+        return chooseChill(e, true);
       }
       if (e.route === "island") {
         if (Math.hypot(e.goalX - p.x, e.goalZ - p.z) > 0.3) return true;
@@ -4504,6 +4927,7 @@
       return true;
     };
     const groundStepClear = (e, x, y, z, nx, ny, nz, fromHeading, toHeading) => {
+      if (!slopeStepClear(e, x, y, z, nx, ny, nz)) return false;
       if (staticClear(e, x, y, z, nx, ny, nz, fromHeading, toHeading)) return true;
       // A legal tread crosses at the higher floor: lift before moving up,
       // move across before lowering down. Terrain and mesh floors share this proof.
@@ -4523,6 +4947,7 @@
           p.x + sx * 2, p.y, p.z + sz * 2, e.heading, heading);
     };
     const separateSurfacePeers = (e, dt) => {
+      if (e.nonInteractive) return false;
       if (enteringCave(e) || e.controlled || e.motion.lab || e.climb.active || e.jump.active || e.drive.airborne
         || e.lounge || e.loungeDepart || e.fire.burning || e.fire.rolling || e.pound || e.beat
         || e.gorilla.motionActive) return false;
@@ -4574,6 +4999,44 @@
       }
       setSupportY(e, y, x, z, heading, dt * 3); p.x = x; p.z = z; e.heading = heading;
       e.speed = step / dt; e.blocked = 0;
+    };
+    // A passive companion's travel steps straight at its authored goal (exit,
+    // apron, entry, slot or pile). A working gorilla heading for a work cave
+    // walks straight to its apron wherever it set out from (another cave or the
+    // meadow), retargets and retries included, and a gorilla leaving work walks
+    // straight to its Ooga's pile slot, over the pile itself, so no lane aims it
+    // round the pile ring while the ordinary controller aims at the slot. Only
+    // an apron leg outside work travel follows the authored spokes and pile
+    // ring (`ctx.npcFixedPaths`, `passivePlanned`). Support and clearance are
+    // terrain and cave walls only. A step a wall refuses goes to the ordinary
+    // controller, which owns wall climbs and roof descents.
+    const PASSIVE_WALKER = { pathing: null, root: null };
+    const passivePlanned = (e) => e.route === "apron" && !(e.phase === "travel" && e.mode === "working");
+    const movePassive = (e, dt, speed, planned) => {
+      const p = e.root.position;
+      let tx = e.goalX, tz = e.goalZ;
+      if (planned && ctx.npcFixedPaths && ctx.npcPathState) {
+        e.pathing = e.pathing || ctx.npcPathState();
+        PASSIVE_WALKER.pathing = e.pathing; PASSIVE_WALKER.root = e.root;
+        ctx.npcFixedPaths.target(PASSIVE_WALKER, e.goalX, e.goalZ);
+        tx = e.pathing.targetX; tz = e.pathing.targetZ;
+      } else if (e.pathing) {
+        // A straight leg leaves the planned lane behind: the next planned leg plans afresh from wherever the
+        // gorilla then stands, even to the same goal (`fixed.target` replans only on a new goal or map), in
+        // the same state and buffers.
+        e.pathing.tx = NaN;
+      }
+      const dx = tx - p.x, dz = tz - p.z, distance = Math.hypot(dx, dz);
+      if (distance < 0.02) { e.speed = 0; return; }
+      const desired = Math.atan2(dx, dz), turn = Math.atan2(Math.sin(desired - e.heading), Math.cos(desired - e.heading));
+      const heading = e.heading + clamp(turn, -dt * 7, dt * 7), step = Math.min(distance, speed * dt);
+      const x = p.x + dx / distance * step, z = p.z + dz / distance * step;
+      const y = support(e, x, z, p.y, PROP_STEP, heading);
+      if (!Number.isFinite(y) || Math.abs(y - p.y) > PROP_STEP || !groundStepClear(e, p.x, p.y, p.z, x, y, z, e.heading, heading)) {
+        move(e, dt, speed); return;
+      }
+      setSupportY(e, y, x, z, heading, dt * 3); p.x = x; p.z = z; e.heading = heading;
+      e.speed = step / dt; e.blocked = e.stuckTime = 0;
     };
     const move = (e, dt, speed) => {
       if (e.recover > 0) { e.speed = 0; return; }
@@ -4733,6 +5196,7 @@
     const abandonRoam = (e) => {
       if (e.debugMove.active) { resetDebugRoute(e, true); return; }
       const r = e.roam, p = e.root.position;
+      endVia(e, true);
       // A rejected wall approach should lead to a nearby rest, not another
       // roof destination behind the same obstruction on the next decision.
       if (r.wall) {
@@ -4933,61 +5397,18 @@
       c.departurePlanning = departurePlanning;
       d.x = d.z = 0; d.run = false;
     };
-    // A nearby lightning strike sends rooftop NPCs towards a clear lower landing. The existing running ledge
-    // controller owns takeoff, the swept body, gravity and landing; this never moves a player-controlled gorilla.
-    const startleHill = (x, y, z, heading) => {
-      const roof = roofAt(x, y, z);
-      for (const e of list) {
-        const p = e.root.position, s = e.startled;
-        if (!e.active || !e.root.visible || e.controlled || e.remoteControlled || e.sleep.stage || sleeps(e.owner)
-          || e.rage.active || e.fire.burning || e.fire.rolling || e.climb.active || e.jump.active || e.drive.airborne
-          || e.actionControlled || (p.x - x) ** 2 + (p.z - z) ** 2 > 12 ** 2
-          || (roof >= 0 ? roofAt(p.x, p.y, p.z) !== roof : Math.abs(p.y - y) > 2)) continue;
-        s.active = true; s.planned = false; s.time = 0; s.heading = heading; s.fromY = p.y;
-        e.rest = e.pound = e.beat = e.stand = 0;
-        if (e.lounge) leaveLounge(e);
-      }
-    };
-    const updateStartled = (e, dt) => {
-      const s = e.startled, p = e.root.position;
-      s.time += dt;
-      if (!e.drive.airborne && (p.y < s.fromY - 1.5 || s.time > 20)) {
-        s.active = false; e.drive.x = e.drive.z = 0; e.drive.run = false;
-        resumeEntry(e); return;
-      }
-      if (!s.planned) {
-        // Share the ordinary planning budget so a crowd does not all search in the strike's frame.
-        if (!roamBudget) { e.speed = 0; return; }
-        roamBudget--;
-        let best = Infinity, gx = 0, gy = 0, gz = 0;
-        for (const turn of STEERING) {
-          const heading = s.heading + turn, sx = Math.sin(heading), sz = Math.cos(heading);
-          for (let distance = 6; distance <= 16; distance += 2) {
-            const x = p.x + sx * distance, z = p.z + sz * distance, y = ctx.surfaceAt(x, z);
-            const cost = distance + Math.abs(turn) * 4;
-            if (cost >= best || !Number.isFinite(y) || y > p.y - 2 || !ctx.onLand(x, z)
-              || !actorLanding(e, x, y, z) || !staticClear(e, x, y, z, x, y, z, heading, heading)
-              || ctx.fireClear && !ctx.fireClear(e, p.x, p.y, p.z, x, y, z, e.heading, heading)) continue;
-            best = cost; gx = x; gy = y; gz = z;
-          }
-        }
-        if (!Number.isFinite(best)) { s.active = false; resumeEntry(e); return; }
-        cancelDebugMove(e); clearWallSearch(e);
-        releasePortal(e); releaseLab(e); releaseOffice(e);
-        e.hasSlot = false; e.parked = false; e.phase = "startled"; e.route = "";
-        e.roam.count = e.roam.index = 0; e.roam.departPending = false;
-        setGoal(e, gx, gy, gz); s.planned = true;
-      }
-      e.motion.walkGait = "gallop";
-      if (e.loungeDepart) { departLounge(e, dt); return; }
-      if (e.drive.airborne) updateDriven(e, dt);
-      else runDownhill(e, dt, Math.atan2(e.goalX - p.x, e.goalZ - p.z));
-    };
     const moveRoam = (e, dt) => {
       const p = e.root.position, r = e.roam;
       if (r.targetX !== e.goalX || r.targetY !== e.goalY || r.targetZ !== e.goalZ) {
         r.targetX = e.goalX; r.targetY = e.goalY; r.targetZ = e.goalZ;
         r.progressDistance = Infinity; r.progressTime = 0; r.detour = false;
+      }
+      if (viaLeap(e)) {
+        // Off a wall that is not climbed down: straight out along its lane at a run, and over the edge.
+        runDownhill(e, dt, roofList[r.viaRoof].lanes[r.viaLane].heading + Math.PI);
+        r.progressTime = e.drive.airborne || Math.abs(e.speed) > 0.3 ? 0 : r.progressTime + dt;
+        if (r.progressTime > 4) abandonRoam(e);
+        return;
       }
       const roofTrip = !e.debugMove.active && e.mode === "chilling" && e.loungeRoof
         && e.goalY > p.y + 0.8 && caveAt(p.x, p.y, p.z) < 0;
@@ -5011,6 +5432,12 @@
       if (inClimbArea(e) && (!roofTrip || roofWall && wallRectangleShare(e, p.x, p.y, p.z, heading) >= WALL_ENTER_SHARE)
         && Math.abs(e.goalY - p.y) >= 1 && caveAt(p.x, p.y, p.z) < 0) {
         if (tryClimb(e, heading, e.goalY < p.y) || holdClimbSearch(e)) { e.speed = 0; return; }
+        // A completed search that cannot fit the starting body has rejected
+        // this approach. Do not keep walking up its narrow risers and retry
+        // from a footing that cannot support a lounge or a climb.
+        if (roofTrip && e.climb.failure === "start") {
+          r.wall = true; e.climb.failure = ""; abandonRoam(e); return;
+        }
       }
       if (roofWall && r.runUp >= ROOF_RUN_UP && !r.jumpRetry && !e.fire.burning) {
         r.jumpRetry = 0.4;
@@ -5219,10 +5646,52 @@
       player.climb.searchPending = player.climb.searchDeferred = player.climb.claimPending = player.climb.crestPending = false;
       player.climb.claimFor = -1; player.climb.claimOwnerOrder = player.climb.claimOrder = 0;
     };
+    // Separate bodies (the hub, `ctx.separateBodies`): driving a companion builds the visitor a gorilla of its own with
+    // the same constructor, where the NPC stands and as it faces, never in the roster list. The NPC keeps its track,
+    // office desk, lab station and bed. The body goes, with everything it held, when it is let go.
+    const separateBodies = ctx.separateBodies === true;
+    const BODY_RING = [0, 1.2, 2];
+    // Null when no candidate is clear (checked as a driven gorilla is, never with the passive shortcuts): nothing is
+    // activated, tracked or announced, and the NPC is untouched.
+    const spawnBody = (npc) => {
+      // Its own scheduling and claim identity (`index`): one past the roster, never its NPC's, so neither consumes the
+      // other's wall-search, lab-route or roam turn or climb claim. The roster list itself is unchanged.
+      const body = makeEntry(npc.owner, list.length);
+      body.npc = npc;
+      const from = npc.root.position, heading = npc.heading;
+      let placed = false;
+      for (let r = 0; r < BODY_RING.length && !placed; r++) for (let k = 0; k < (r ? 8 : 1) && !placed; k++) {
+        const a = heading + k * Math.PI / 4, x = from.x + Math.sin(a) * BODY_RING[r], z = from.z + Math.cos(a) * BODY_RING[r];
+        const y = support(body, x, z, from.y + STEP, STEP, heading);
+        if (!Number.isFinite(y) || ctx.clear && !ctx.clear(x, y, z, x, y, z, WALK_RADIUS, WALK_HEIGHT, body)) continue;
+        Object.assign(body.root.position, { x, y, z }); placed = true;
+      }
+      if (!placed) { body.npc = null; body.gorilla.dispose(); return null; }
+      npc.localBody = body;
+      body.heading = heading;
+      activate(body, true);
+      if (ctx.onBody) ctx.onBody(body, true);
+      return body;
+    };
+    const disposeBody = (body) => {
+      if (rage) rage.cancel(body, "respawn");
+      if (ctx.rageRelease) ctx.rageRelease(body);
+      releasePortal(body); releaseLab(body); releaseOffice(body); releaseBed(body);
+      clearWallSearch(body);
+      if (body.tracked && ctx.untrack) ctx.untrack(body);
+      body.tracked = body.active = false;
+      if (ctx.onBody) ctx.onBody(body, false);
+      sleepBeamLook(body, false);
+      body.gorilla.dispose();
+      if (body.npc && body.npc.localBody === body) body.npc.localBody = null;
+    };
     const release = () => {
       if (!player) return false;
       const e = player;
+      // Released into the passive Hub policy: nothing it carried may keep burning or raging.
+      if (passiveNpcs) clearCombatEffects(e, true);
       cancelInput(); player = null; e.controlled = false;
+      if (e.npc) { disposeBody(e); return true; }
       if (sleeping(e)) { e.drive.resume = false; return true; }
       if (e.sleep.slot >= 0 && !sleeps(e.owner)) releaseBed(e);
       e.drive.resume = true;
@@ -5318,9 +5787,19 @@
       return true;
     };
     const possess = (value) => {
-      const e = entryFor(value);
+      let e = entryFor(value);
       if (!e || e.remoteControlled || !e.active || !e.root.visible) return false;
-      if (player === e) return true;
+      if (player === e || player && player.npc === e) return true;
+      if (separateBodies && !e.npc && list.includes(e)) {
+        // Someone else's driven companion (a ghost track) is never taken over.
+        if (e.ghostTrack && !e.localBody) return false;
+        const body = spawnBody(e);
+        if (!body) return false;
+        if (!body.active) { disposeBody(body); return false; }
+        // The previous driven body goes only once this one has a checked place.
+        release();
+        e = body;
+      }
       if (rage) rage.cancel(e, "possession");
       if (ctx.rageRelease) ctx.rageRelease(e);
       release(); player = e; e.controlled = true; e.drive.resume = false;
@@ -5439,25 +5918,27 @@
       e.climb.searchPending = e.climb.searchDeferred = e.climb.claimPending = e.climb.crestPending = false;
       return true;
     };
+    const supportLost = (e) => {
+      if (!e.active || !e.root.visible || e.climb.active || e.jump.active || e.drive.airborne) return;
+      const p = e.root.position, floor = support(e, p.x, p.z, p.y, PROP_STEP);
+      if (floor >= p.y - 0.05) return;
+      const d = e.drive;
+      // A controlled walker keeps its horizontal pace while the destroyed
+      // support falls away; gravity handles the short drop separately.
+      if (!e.controlled) d.vx = d.vz = 0;
+      d.vy = 0;
+      d.airborne = d.passiveFall = true; d.grounded = d.motionEnvelope = false;
+      d.motionRecover = 0; d.resume = !e.controlled;
+      e.lounge = ""; e.motion.takeoff = 0;
+    };
     const supportRemoved = () => {
-      for (let i = 0; i < list.length; i++) {
-        const e = list[i];
-        if (!e.active || !e.root.visible || e.climb.active || e.jump.active || e.drive.airborne) continue;
-        const p = e.root.position, floor = support(e, p.x, p.z, p.y, PROP_STEP);
-        if (floor >= p.y - 0.05) continue;
-        const d = e.drive;
-        // A controlled walker keeps its horizontal pace while the destroyed
-        // support falls away; gravity handles the short drop separately.
-        if (!e.controlled) d.vx = d.vz = 0;
-        d.vy = 0;
-        d.airborne = d.passiveFall = true; d.grounded = d.motionEnvelope = false;
-        d.motionRecover = 0; d.resume = !e.controlled;
-        e.lounge = ""; e.motion.takeoff = 0;
-      }
+      for (let i = 0; i < list.length; i++) supportLost(list[i]);
+      // The visitor's separate body is no roster entry, but stands on scenery all the same.
+      if (player && player.npc) supportLost(player);
     };
     const ignite = (value) => {
       const e = entryFor(value);
-      if (!combatEnabled || !e || !e.active || !e.root.visible || e.fire.burning || e.fire.rolling || e.fire.cooldown > 0) return false;
+      if (!combatEnabled || !e || e.nonInteractive || !e.active || !e.root.visible || e.fire.burning || e.fire.rolling || e.fire.cooldown > 0) return false;
       const f = e.fire;
       f.burning = true; f.requested = f.escaping = false; f.retry = f.escapeRetry = 0; f.age = 0; f.heat = 0.05; f.reaction = 1 + e.random() * 2;
       f.panic.active = false; fireThreatsActive = true;
@@ -5555,6 +6036,9 @@
             || !cliffRiserAhead(baseX, baseZ, outward, -1, 3.2))) continue;
           for (let edge = 0.2; edge <= 3.2; edge += 0.2) {
             if (climbSurfaceAt(baseX + sx * edge, baseZ + sz * edge) >= p.y - 0.8) continue;
+            // The driven gorilla climbs down only over a large wall: a drop of WALL_RISE just past the edge. Any other edge
+            // it walks off.
+            if (e.controlled && !largeDropAt(baseX + sx * edge, baseZ + sz * edge, p.y, sx, sz)) break;
             const distance = edge + CLIMB_STANDOFF;
             let x = baseX + sx * distance, z = baseZ + sz * distance;
             const y = p.y - (autonomousChill(e) ? 1.8 : 0.7);
@@ -5588,8 +6072,11 @@
       const d = e.drive, c = e.climb, p = e.root.position;
       if (!inClimbArea(e) || (!e.controlled && !d.airborne) || elapsed < c.airAttachAfter || !climbSolidAt || !climbSurfaceAt) return false;
       const speed = Math.hypot(d.vx, d.vz);
-      if (speed < 0.2) return false;
-      const travelHeading = Math.atan2(d.vx, d.vz);
+      // The driven gorilla in the air takes hold of a wall it is falling past with the keys let go, as well as one it
+      // jumps at: unless the keys point away from it.
+      const drifting = e.controlled && d.airborne && speed < 0.2;
+      if (speed < 0.2 && !drifting) return false;
+      const travelHeading = drifting ? e.heading : Math.atan2(d.vx, d.vz);
       if (ctx.stairAt && ctx.stairAt(p.x, p.y, p.z)
         || !d.airborne && walkingRampAt(p.x, p.y, p.z, travelHeading)
           && !cliffRiserAhead(p.x, p.z, travelHeading, 1)) return false;
@@ -5607,14 +6094,18 @@
       const sx = Math.sin(heading), sz = Math.cos(heading);
       // Ground travel along a room wall must keep sliding. Only a terrain
       // riser starts a grounded climb; airborne contact can attach directly.
-      if (!descending && (d.vx * sx + d.vz * sz < 0.2
+      const keys = Math.hypot(d.x, d.z), away = e.controlled && d.airborne && keys > 0.05 && (d.x * sx + d.z * sz) / keys < -0.2;
+      if (!descending && ((e.controlled && d.airborne ? away : d.vx * sx + d.vz * sz < 0.2)
         || !d.airborne && !cliffRiserAhead(p.x, p.z, heading, 1)
         || wallContactShare(e, p.x, p.y, p.z, heading) < WALL_ENTER_SHARE)) return false;
+      // Only a large wall: on the ground one rising WALL_RISE sheer, in the air one rising WALL_AIR_RISE over the feet.
+      if (e.controlled && !d.airborne && largeWallAhead(p.x, p.z, p.y, heading, WALL_REACH) < 0) return false;
       let wall = NaN;
       for (let distance = 0.35; distance <= 1.3; distance += 0.08) {
         if (climbSolidAt(p.x + sx * distance, p.y + (descending ? 0.25 : 0.85), p.z + sz * distance)) { wall = distance; break; }
       }
       if (!Number.isFinite(wall)) return false;
+      if (e.controlled && d.airborne && largeWallAhead(p.x, p.z, p.y, heading, wall + 0.6, WALL_AIR_RISE) < 0) return false;
       for (let offset = 0; offset < 3; offset++) {
         // Move only the short distance from airborne contact to a real grip.
         // Trying a little farther out handles projecting voxel edges.
@@ -5950,6 +6441,9 @@
             const floor = support(e, p.x + dx, p.z + dz, p.y, PROP_STEP, facing);
             const deepDrop = !Number.isFinite(floor) || floor < p.y - PROP_STEP
               || climbSurfaceAt && climbSurfaceAt(p.x + Math.sin(direction) * 2.2, p.z + Math.cos(direction) * 2.2) < p.y - PROP_STEP;
+            // Running off an edge it jumps from it, its run carrying it out; walking off a large wall climbs down.
+            if (e.controlled && d.run && !backing && (!Number.isFinite(floor) || floor < p.y - PROP_STEP)
+              && beginDrivenJump(e)) return;
             if (deepDrop ? (!d.run || backing) && beginEdgeClimb(e, direction) : attachContactWall(e)) return;
           }
           if (holdClimbSearch(e)) return;
@@ -6036,6 +6530,31 @@
       if (e.speed > 0 && (p.x - oldX) * Math.sin(e.heading) + (p.z - oldZ) * Math.cos(e.heading) < 0) e.speed = -e.speed;
       if (!d.airborne && d.resume && !e.controlled) resumeEntry(e);
     };
+    // What the new body shows of the driven gorilla's climb (clanker-body.js, through agent.js), shown only: the
+    // driver's pose and every clearance check stay as they were. The rise into the climb while walking up to a large
+    // wall; the lean into rock set back at the hands' height, above a lip; and the haul over a top, from hanging on the
+    // wall (0) to standing on the top (1), with the top's height. NPC gorillas show none of it.
+    const climbPresentation = (e, dt) => {
+      const m = e.motion, c = e.climb, d = e.drive, p = e.root.position;
+      m.haul = NaN; m.haulTop = p.y;
+      if (!e.controlled || !climbSurfaceAt || !climbSolidAt) { m.climbApproach = m.climbLean = 0; return; }
+      if (c.active && c.free && c.handoffDirection === 1) { m.haul = handoffProgress(c, p); m.haulTop = c.freeTargetY; }
+      else if (c.active && c.free && c.mountPending && c.fromTop) { m.haul = 1 - handoffProgress(c, p); m.haulTop = c.handoffStartY; }
+      let lean = 0;
+      if (c.active && c.free && !c.handoffDirection && !c.mountPending) {
+        const sx = Math.sin(e.heading), sz = Math.cos(e.heading);
+        const low = faceDepthAt(p.x, p.y + 0.5, p.z, sx, sz), high = faceDepthAt(p.x, p.y + CLIMB_HAND_RISE, p.z, sx, sz);
+        if (low >= 0 && high >= 0) lean = clamp(Math.atan2(high - low, CLIMB_HAND_RISE) * 180 / Math.PI, 0, 30);
+      }
+      m.climbLean = damp(m.climbLean, lean, 9, dt);
+      let near = 0;
+      if (!c.active && !d.airborne && !e.jump.active && Math.abs(e.speed) > 0.1 && d.x * d.x + d.z * d.z > 0.0025 && inClimbArea(e) && caveAt(p.x, p.y, p.z) < 0
+        && Math.cos(Math.atan2(d.x, d.z) - e.heading) > 0.5) {
+        const gap = largeWallAhead(p.x, p.z, p.y, e.heading, WALL_REACH);
+        if (gap >= 0) near = clamp(1 - (gap - CLIMB_STANDOFF) / WALL_APPROACH, 0, 1);
+      }
+      m.climbApproach = damp(m.climbApproach, near, 10, dt);
+    };
     const poseEntry = (e, dt, beforeX, beforeY, beforeZ) => {
       const p = e.root.position;
       if (e.climb.active && e.climb.holdPose) {
@@ -6102,6 +6621,7 @@
         p.x = beforeX; p.y = beforeY; p.z = beforeZ;
         e.heading = e.root.rotation.y; e.speed = 0; return false;
       }
+      climbPresentation(e, dt);
       // Route/contact transitions stay at the simulation rate. Only settled,
       // stationary rests and desk gestures can sample their rig less often.
       const animation = e.animation, work = e.motion.labWork, office = e.motion.officeWork;
@@ -6165,8 +6685,8 @@
       if (e.drive.motionEnvelope && !e.gorilla.motionActive && !e.drive.airborne
         && !e.drive.motionRecover && !e.fire.rolling && !e.fire.rollRecover) e.drive.motionEnvelope = false;
       labEnvelope(e);
-      if (combatEnabled && ctx.fireContact && ctx.fireContact(e, beforeX, beforeY, beforeZ)) ignite(e);
-      if (ctx.onMove && (beforeX !== p.x || beforeY !== p.y || beforeZ !== p.z)) ctx.onMove(e, beforeX, beforeY, beforeZ, dt);
+      if (combatEnabled && !e.nonInteractive && ctx.fireContact && ctx.fireContact(e, beforeX, beforeY, beforeZ)) ignite(e);
+      if (!e.nonInteractive && ctx.onMove && (beforeX !== p.x || beforeY !== p.y || beforeZ !== p.z)) ctx.onMove(e, beforeX, beforeY, beforeZ, dt);
     };
     const shareLabStation = (e) => {
       // A completed job releases its desk for an interior coworker. Keep the
@@ -6180,7 +6700,7 @@
         if (!next || other.lab.waitSince < next.lab.waitSince) next = other;
       }
       if (!next) return false;
-      // Fill an unused regular/overflow station before interrupting anyone.
+      // Fill an unused station before interrupting anyone.
       if (reserveLab(next, false)) { setGoal(next, next.slotX, next.slotY, next.slotZ); return false; }
       if (!reserveFloor(e)) return false;
       e.lab.time = 3; e.lab.cycles++; e.workCycle++;
@@ -6437,6 +6957,10 @@
       s.beamTime = 0;
     };
     const cancelSleepBeams = () => {
+      // A roof beam ends here too (updates may stop for a while, as through a Cloud Hopper run, and its glyphs
+      // would stand frozen): one that has reached the top has arrived, and one still at the foot beams again later.
+      for (const e of list) if (e.roam.beam) { const arrived = e.roam.beam === 2; endRoofBeam(e); if (arrived) finishVia(e); }
+      if (roofBeam) roofBeam.clear();
       for (const e of list) if (e.sleep.beamForm || e.sleep.stage === "beamOut" || e.sleep.stage === "beamIn") cancelSleepBeam(e);
       if (sleepBeam) sleepBeam.clear();
     };
@@ -6852,15 +7376,81 @@
         syncLab(e);
       }
     });
+    // A passive companion's status change is a relocation, never a journey:
+    // straight into its bed, out of sight while away, or onto the pile's
+    // ground for work. The scene's status beams present the move.
+    const beamStatus = (e, dt) => {
+      if (!e.nonInteractive || e.remoteControlled || e.controlled) return false;
+      const state = allAway ? "away" : e.owner.state, s = e.sleep, p = e.root.position;
+      if (state === "away") {
+        if (e.mode === "away" && !e.active && !s.stage) return true;
+        releaseBed(e); releasePortal(e); releaseLab(e); releaseOffice(e); clearWallSearch(e);
+        e.mode = "away"; e.active = e.root.visible = e.hasSlot = false;
+        e.jump.active = e.climb.active = e.drive.airborne = false;
+        e.drive.vx = e.drive.vy = e.drive.vz = e.speed = 0;
+        if (e.tracked && ctx.untrack) ctx.untrack(e);
+        e.tracked = false;
+        return true;
+      }
+      if (state === "sleeping" && s.stage === "asleep" && e.active) return false;
+      // Clanking to chilling in view is a walk, not a beam: out of its cave by the
+      // authored exit (climbs and wall descents included), to its Ooga's pile
+      // slot, then a lounge (travelGoal's "pile" route). A climb, jump or fall
+      // in progress finishes first.
+      if (state === "chilling" && e.mode === "working" && e.active && e.root.visible && !s.stage) {
+        if (e.climb.active || e.jump.active || e.drive.airborne || e.fire.rolling) return false;
+        releaseLab(e); releaseOffice(e); releasePortal(e); clearWallSearch(e);
+        e.mode = "chilling"; e.fromSite = caveAt(p.x, p.y, p.z); e.phase = "leave"; e.route = "exit";
+        e.pileFirst = true; e.hasSlot = false; e.entryTurn = false; e.pound = e.beat = e.stand = e.rest = 0;
+        return false;
+      }
+      if (state !== "sleeping" && !s.stage && e.active && e.mode === state) return false;
+      if (e.retry > 0) { e.retry = Math.max(0, e.retry - dt); return true; }
+      releasePortal(e); releaseLab(e); releaseOffice(e); clearWallSearch(e);
+      if (state === "sleeping") {
+        if (!ctx.sleep || !reserveBed(e)) { e.active = e.root.visible = false; e.retry = 1; return true; }
+        activate(e, true);
+        if (!sleepLandingClear(e)) { e.active = e.root.visible = false; e.retry = 1; return true; }
+        const bed = ctx.sleep.slots[s.slot];
+        p.x = bed.x; p.y = bed.y; p.z = bed.z;
+        s.count = s.leg = 0; s.retrying = false; s.beamWait = 0;
+        e.mode = "sleeping"; e.phase = "sleep"; e.route = ""; e.parked = e.biped = false;
+        layDown(e);
+        e.gorilla.poseManaged(2, p.x, p.y, p.z, e.heading, 0, false, false, e.lounge, e.motion);
+        return true;
+      }
+      releaseBed(e);
+      if (state === "chilling") { activate(e); return true; }
+      // Working starts at the pile, including an away actor returning. Use a
+      // bounded endpoint search with the actual body/terrain clearance, never
+      // a sweep across the entire island or another actor's saved position.
+      activate(e, true);
+      const slot = e.owner.slot;
+      let placed = false;
+      for (let i = 0; slot && i < 33; i++) {
+        const a = (i - 1) * Math.PI / 8 + e.index * 0.61803398875;
+        const r = i ? 0.75 + Math.floor((i - 1) / 16) * 0.75 : 0;
+        const x = slot.x + Math.sin(a) * r, z = slot.z + Math.cos(a) * r;
+        const y = groundAt(x, z, Infinity);
+        if (!Number.isFinite(y) || !landing(x, y, z) || !staticClear(e, x, y, z)) continue;
+        p.x = x; p.y = y; p.z = z; placed = true; break;
+      }
+      if (!placed) { e.active = e.root.visible = false; e.retry = 1; return true; }
+      e.phase = "chill"; e.route = ""; e.rest = 0;
+      if (sites[e.site]) beginTravel(e, e.site);
+      e.gorilla.poseManaged(2, p.x, p.y, p.z, e.heading, 0, false, false, "", e.motion);
+      return true;
+    };
     const updateEntry = (e, dt) => {
+      if (e.roam.beam && (!e.active || !autonomousChill(e) || e.fire.burning || e.fire.rolling || e.rage.active)) endRoofBeam(e);
+      if (beamStatus(e, dt)) return;
       if ((e.sleep.stage === "beamOut" || e.sleep.stage === "beamIn")
         && (e.remoteControlled || e.controlled || allAway || !sleeps(e.owner) || e.fire.burning || e.fire.rolling
           || e.climb.active || e.jump.active || e.drive.airborne || e.rage.active)) cancelSleepBeam(e);
-      if (e.remoteControlled) { e.startled.active = false; return; }
-      if (e.controlled || e.rage.active || e.fire.burning || e.fire.rolling || !e.active) e.startled.active = false;
+      if (e.remoteControlled) return;
       // Expiry, health and account/activity cancellation precede regeneration
       // and every movement controller, including swimming or climbing.
-      if (combatEnabled && rage) rage.check(e, elapsed);
+      if (combatEnabled && !e.nonInteractive && rage) rage.check(e, elapsed);
       // A certified cliff warp during check starts a new local movement step;
       // its final pose must not sweep or roll back to the previous location.
       const p = e.root.position, beforeX = p.x, beforeY = p.y, beforeZ = p.z;
@@ -6909,7 +7499,7 @@
         || e.jump.active || e.drive.airborne || e.debugMove.active)) releaseOffice(e);
       if (e.sleep.stage && !sleeps(e.owner) && alive(e.owner) && !e.controlled && !e.drive.airborne && !e.fire.rolling && !e.fire.burning && !e.climb.active
         && updateWake(e, dt, beforeX, beforeY, beforeZ)) return;
-      if (combatEnabled && ctx.fireContact && ctx.fireContact(e, p.x, p.y, p.z)) ignite(e);
+      if (combatEnabled && !e.nonInteractive && ctx.fireContact && ctx.fireContact(e, p.x, p.y, p.z)) ignite(e);
       if (combatEnabled) updateFire(e, dt);
       if (rage && e.rage.active && e.fire.burning) rage.check(e, elapsed);
       if (rage && e.rage.active && e.rage.warpWaiting && !e.climb.active && !e.jump.active && !e.drive.airborne) {
@@ -6927,9 +7517,8 @@
         } else updateClimb(e, dt);
         poseEntry(e, dt, beforeX, beforeY, beforeZ); return;
       }
-      if (e.startled.active) {
-        updateStartled(e, dt); poseEntry(e, dt, beforeX, beforeY, beforeZ); return;
-      }
+      // Off the wall the no-headway watch forgets its spot, so a later climb from the same place gets its full time.
+      e.climb.stallX = NaN;
       if (e.controlled || e.drive.airborne || e.drive.resume) {
         updateDriven(e, dt); poseEntry(e, dt, beforeX, beforeY, beforeZ); return;
       }
@@ -6950,7 +7539,7 @@
           && liveFloor >= p.y - STEP && liveFloor <= p.y + PROP_STEP) setSupportY(e, liveFloor, p.x, p.z, e.heading, dt * 3);
       }
       if (e.fire.rolling || escapeForRoll(e, dt)) { poseEntry(e, dt, beforeX, beforeY, beforeZ); return; }
-      if (combatEnabled && fleeFire(e, dt)) { poseEntry(e, dt, beforeX, beforeY, beforeZ); return; }
+      if (combatEnabled && !e.nonInteractive && fleeFire(e, dt)) { poseEntry(e, dt, beforeX, beforeY, beforeZ); return; }
       if (rage && e.rage.active) {
         e.phase = "rage"; e.biped = false;
         let advanced = false;
@@ -7088,7 +7677,9 @@
           if (!e.jump.active) {
             // A short prop can lift the feet above the ground-level goal too.
             // Keep its supported exit on the ordinary steered walker.
-            if (e.route === "apron" && p.y > e.goalY + 0.8 && !raisedSupport(e) && caveAt(p.x, p.y, p.z) < 0)
+            if (e.nonInteractive && !e.climb.active && !e.drive.airborne)
+              movePassive(e, dt, e.mode === "chilling" ? CHILL_SPEED : SPEED, passivePlanned(e));
+            else if (e.route === "apron" && p.y > e.goalY + 0.8 && !raisedSupport(e) && caveAt(p.x, p.y, p.z) < 0)
               runDownhill(e, dt, Math.atan2(e.goalX - p.x, e.goalZ - p.z));
             else if (enteringAisle(e)) moveEntryAisle(e, dt);
             else if (e.motion.lab && !e.motion.labRunIn && (e.fromSite === labSite && e.route === "exit"
@@ -7152,12 +7743,15 @@
           }
         }
       } else {
+        followVia(e);
+        // A beam owns the body until it has arrived: no walker, and no pose swept between its two ends.
+        if (e.roam.beam) { updateRoofBeam(e, dt); return; }
         if (Math.hypot(e.goalX - p.x, e.goalZ - p.z) > 0.025 || Math.abs(e.goalY - p.y) > 0.55) moveRoam(e, dt);
         else if (raisedSupport(e) && choosePropExit(e)) move(e, dt, CHILL_SPEED);
         else {
           e.speed = damp(e.speed, 0, 12, dt);
           if (!e.roam.departPending && !e.exitFootprint && !e.lounge
-            && (!ctx.restSiteClear || ctx.restSiteClear(e, p.x, p.y, p.z, e.heading))
+            && (!ctx.restSiteClear || ctx.restSiteClear(e, p.x, p.y, p.z, Number.isFinite(e.loungeHeading) ? e.loungeHeading : e.heading))
             && grass(p.x, p.y, p.z, e.loungePartner ? 0.9 : FOOT) && alignLounge(e, dt)) {
             let pose = e.loungePartner ? "sit" : e.roam.pose || loungePose(e);
             let fits = restTransitionClear(e, pose, dt);
@@ -7345,12 +7939,17 @@
         list[i].climb.searchBudget = 2;
         if (!list[i].remoteControlled && !list[i].rage.warpWaiting) pendingClimbSearch(list[i]);
       }
-      for (let i = 0; i < list.length; i++) {
-        const index = (climbNext + i) % list.length, e = list[index], c = e.climb;
+      // The visitor's separate body steps as a driven roster companion would, with its own turn key (`index`).
+      const body = player && player.npc ? player : null;
+      if (body) { body.climb.searchBudget = 2; if (!body.rage.warpWaiting) pendingClimbSearch(body); }
+      // The separate body takes its place in the same rotation, after the roster, so its wall searches get their turn.
+      const turns = list.length + (body ? 1 : 0);
+      for (let i = 0; i < turns; i++) {
+        const index = (climbNext + i) % turns, e = index < list.length ? list[index] : body, c = e.climb;
         if (!e.active || e.rage.warpWaiting || c.active || !c.searchPending || c.retry > remaining || e.recover > 0 || e.jump.active || e.drive.airborne
           || e.pound || e.beat || e.parked || e.fire.rolling) continue;
         if (e.controlled ? Math.hypot(e.drive.x, e.drive.z) <= 0.05 : Math.hypot(e.goalX - e.root.position.x, e.goalZ - e.root.position.z) <= 0.18) continue;
-        climbTurn = index; climbNext = (index + 1) % list.length;
+        climbTurn = e.index; climbNext = (index + 1) % turns;
         break;
       }
       while (remaining > 1e-8) {
@@ -7369,7 +7968,11 @@
         }
         for (let i = 0; i < list.length; i++) {
           updateEntry(list[i], step);
-          if (!list[i].remoteControlled && !list[i].rage.active && !list[i].startled.active) recoverStall(list[i], step);
+          if (!list[i].remoteControlled && !list[i].rage.active) recoverStall(list[i], step);
+        }
+        if (body && player === body) {
+          updateEntry(body, step);
+          if (!body.rage.active) recoverStall(body, step);
         }
       }
     };
@@ -7397,41 +8000,48 @@
     };
     const hit = (cave) => {
       const e = byOwner.get(cave);
-      if (!e || !e.active) return false;
+      if (!e || !e.active || e.nonInteractive) return false;
       e.activity = Math.min(9, e.activity + 1); e.hits++;
       if (e.site !== labSite && !officeOf[e.site] && e.activity >= 3) e.rest = Math.min(e.rest, 0.7);
       return true;
     };
     const damage = (entry, power) => {
-      if (!combatEnabled || !entry || !entry.active || !(power > 0)) return false;
+      if (!combatEnabled || !entry || entry.nonInteractive || !entry.active || !(power > 0)) return false;
       entry.health.value = Math.max(0, entry.health.value - power * 4);
       entry.health.delay = BL.crew.HEALTH_REGEN_DELAY;
       if (rage && entry.health.value === 0) rage.cancel(entry, "health");
       return true;
     };
-    const bananaHit = (entry, source, serial) => combatEnabled && !!rage && !!entry && rage.bananaHit(entry, source, serial);
-    const debugRage = (entry, on = true) => !disposed && (!on || combatEnabled) && !!rage && rage.debugRage(entryFor(entry), on);
+    const bananaHit = (entry, source, serial) => combatEnabled && !!rage && !!entry && !entry.nonInteractive && rage.bananaHit(entry, source, serial);
+    const debugRage = (entry, on = true) => !disposed && !entryFor(entry)?.nonInteractive && (!on || combatEnabled) && !!rage && rage.debugRage(entryFor(entry), on);
+    // Ends rage, smash and fire at once. A passive release also drops the
+    // flame look, since the Hub no longer runs a passive gorilla's fire effects.
+    const clearCombatEffects = (e, visuals = false) => {
+      if (rage) rage.cancel(e, "game-ended");
+      if (ctx.rageRelease) ctx.rageRelease(e);
+      e.health.value = e.health.max; e.health.delay = 0;
+      if (e.actionControlled || e.motion.smash) {
+        e.pound = e.recover = 0; e.poundHit = true;
+        e.actionControlled = e.motion.smash = false;
+        e.gorilla.cancelSmash();
+      }
+      const f = e.fire, m = e.motion;
+      f.burning = f.contactBurning = f.rolling = f.requested = f.escaping = f.panic.active = false;
+      f.retry = f.escapeRetry = f.age = f.heat = f.soot = f.cooldown = f.rollRecover = 0;
+      m.poundCharge = m.throwProgress = m.roll = m.rollAngle = m.rollSide = 0;
+      m.dragging = m.rage = false;
+      if (!visuals) return;
+      if (e.renderParts) for (const part of e.renderParts) part.ember = part.scorch = 0;
+      if (e.fireFX.spread) e.fireFX.spread.fill(0);
+      e.fireFX.burning = false;
+    };
     const setCombatEnabled = (on) => {
       on = on === true;
       if (on === combatEnabled) return;
       combatEnabled = on;
       if (on) return;
       fireThreatsActive = false;
-      for (const e of list) {
-        if (rage) rage.cancel(e, "game-ended");
-        if (ctx.rageRelease) ctx.rageRelease(e);
-        e.health.value = e.health.max; e.health.delay = 0;
-        if (e.actionControlled || e.motion.smash) {
-          e.pound = e.recover = 0; e.poundHit = true;
-          e.actionControlled = e.motion.smash = false;
-          e.gorilla.cancelSmash();
-        }
-        const f = e.fire, m = e.motion;
-        f.burning = f.contactBurning = f.rolling = f.requested = f.escaping = f.panic.active = false;
-        f.retry = f.escapeRetry = f.age = f.heat = f.soot = f.cooldown = f.rollRecover = 0;
-        m.poundCharge = m.throwProgress = m.roll = m.rollAngle = m.rollSide = 0;
-        m.dragging = m.rage = false;
-      }
+      for (const e of list) clearCombatEffects(e);
     };
     const stats = () => {
       let active = 0, working = 0, chilling = 0, overflow = 0, airborne = 0, hits = 0, pounds = 0, beats = 0, stuck = 0, replans = 0, recoveries = 0;
@@ -7446,9 +8056,16 @@
       }
       return { capacity: list.length, active, working, chilling, overflow, airborne, hits, pounds, beats, stuck, replans, recoveries, elapsed };
     };
-    const liveGeometry = (set) => { if (sleepBeam) sleepBeam.liveGeometry(set); for (let i = 0; i < list.length; i++) if (list[i].active) list[i].gorilla.liveGeometry(set); };
+    const liveGeometry = (set) => {
+      if (sleepBeam) sleepBeam.liveGeometry(set);
+      if (roofBeam) roofBeam.liveGeometry(set);
+      for (let i = 0; i < list.length; i++) if (list[i].active) list[i].gorilla.liveGeometry(set);
+      if (player && player.npc) player.gorilla.liveGeometry(set);
+    };
     const dispose = () => {
+      if (player && player.npc) { const body = player; player = null; body.controlled = false; disposeBody(body); }
       if (sleepBeam) sleepBeam.dispose();
+      if (roofBeam) { roofBeam.dispose(); roofBeamSlots.fill(null); }
       if (rage) rage.dispose();
       disposed = true; player = null;
       if (wallSearch) wallSearch.owner = null;
@@ -7476,7 +8093,7 @@
       }
       return spots;
     };
-    return { list, sync, update, startleHill, target, companionTarget, hit, damage, bananaHit, debugRage, setCombatEnabled, plan, startLabShuttle, debugMove, cancelDebugMove, stats, liveGeometry, dispose, contactAt,
+    return { list, sync, update, target, companionTarget, hit, damage, bananaHit, debugRage, setCombatEnabled, plan, startLabShuttle, debugMove, cancelDebugMove, stats, liveGeometry, dispose, contactAt,
       debugLoungeSpots, wallSupported,
       possess, release, sleeping, wake, setAway, cancelSleepBeams, setRemote, createRemote, respawn, travelRefusal, travel, control, cancelInput, smash, smashPower, quickSmash, chestBeat, ignite, dropRoll, supportRemoved,
       get combatEnabled() { return combatEnabled; }, get player() { return player; } };

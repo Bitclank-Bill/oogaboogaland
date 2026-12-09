@@ -13,12 +13,12 @@ vm.runInNewContext(readFileSync(join(root, "src", "js", "routes.js"), "utf8"), c
 const { list } = context.window.BL.routes;
 mkdirSync(join(root, "cards"), { recursive: true });
 
-// Midday on a fixed day with the clock frozen at noon UTC, no rain, no simulator and no position readout,
+// Midday on a fixed day with the clock frozen at noon UTC, no rain, no simulator, no first-visit panel and no position readout,
 // so every run frames the same scene and no card shows when or in which timezone it was taken. The Mempool
 // cave is its live feed, so its card keeps the feeds on and waits for a real chain snapshot. The Timechain
 // Sphere's card is its closed doors and keypad; its rooms have no cards of their own and show home's.
 process.env.TZ = "UTC";
-const page = `file://${join(root, "oogaboogaland.html")}?debug=1&pos=0&hour=12&time=1200&day=80&rain=0&timechain=1`;
+const page = `file://${join(root, "oogaboogaland.html")}?debug=1&pos=0&welcome=0&hour=12&time=1200&day=80&rain=0&timechain=1`;
 const LIVE = new Set(["mempool"]);
 const b = await launch({ w: 1200, h: 630 });
 try {
@@ -41,7 +41,7 @@ try {
       // ticker after it, so the card is taken in the quiet before the next one.
       for (const showing of [true, false]) {
         const t2 = Date.now();
-        while ((await b.evaluate(`!document.getElementById("toast").hidden`)) !== showing && Date.now() - t2 < 12000) await b.sleep(250);
+        while ((await b.evaluate(`!!document.querySelector("#message-log li:not([data-gone])")`)) !== showing && Date.now() - t2 < 12000) await b.sleep(250);
       }
       await b.sleep(2500);
     }

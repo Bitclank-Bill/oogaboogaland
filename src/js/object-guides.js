@@ -2,7 +2,7 @@
 //
 // The registry behind every object outline. Camera silhouettes are baked once per vertex array and never
 // written again; the queries are exact local-space visibility, proximity, occlusion and actor tests:
-// `register`, `collect`, `refresh`, `cameraClear`, `perceptionClear`, `perceived`, `concealed`, `distance`,
+// `register`, `body`, `collect`, `refresh`, `cameraClear`, `perceptionClear`, `perceived`, `concealed`, `distance`,
 // `inView`, `actorVisible`, `ownerBoundaryAt`. Providers (the pile, the platform, the mirror) join the same
 // registry through `create({ providers })`. Faces tagged `visibility: false`
 // are render-only decoration, omitted from all registry queries. sight-guides.js draws the result.
@@ -13,7 +13,10 @@
   // A bake reads only verts and each face's index list and is never written after build; shared vertex arrays
   // reuse one bake per page instead of per registry.
   const bakes = new WeakMap();
-  const create = ({ roots, crew, actorRoots = [], exclude = [], providers = [], propsBlockActor = true, perceptionThrough = null }) => {
+  // Scene coordinates and transforms are bounded. The fixed-arity norm avoids
+  // the temporary numeric arguments in Chrome's variadic hypot hot path.
+  const length3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
+  const create = ({ roots, crew, actorRoots = [], bodies: initialBodies = [], exclude = [], providers = [], propsBlockActor = true, perceptionThrough = null }) => {
     const excluded = new Set(exclude), geometries = new Map(), registered = [], seen = new Set(), entries = new Map(), ownerEntries = new Map(), ownerGroups = [];
     const aliases = new Map(), providerOwners = new Map(), descriptorUsers = new Map();
     for (const provider of providers) {
@@ -73,6 +76,9 @@
       if (!cursor) { cursor = BL.compactGeometry.createCursor(geometry); compactCursors.set(geometry, cursor); }
       return BL.compactGeometry.readFace(geometry, index, cursor);
     };
+    // What the registry bakes for a node: its geometry's `outline` stand-in where it has one (a clanker's smooth body:
+    // clanker-body.js), else the geometry itself.
+    const shapeOf = (node) => { const g = node.geometry; return g && g.outline !== undefined ? g.outline : g; };
     const geometryOf = (geometry) => {
       if (!geometry || excluded.has(geometry) || geometry.matrixGlyph || !geometry.faces || !geometry.faces.length) return null;
       let cached = geometries.get(geometry);
@@ -132,7 +138,7 @@
         const face = readFace(geometry, index);
         if (face.visibility !== false && face.i.length > 2) slots += face.i.length - 2;
       }
-      const v = geometry.verts, triangleIndices = new Uint32Array(slots * 3), triangleBounds = new Float64Array(slots * 6), triangleCoverFaces = new Int32Array(slots), coverFaces = [], edgeMap = new Map(), planes = new Map();
+      const v = geometry.verts, triangleCoverFaces = new Int32Array(slots), coverFaces = [], edgeMap = new Map(), planes = new Map();
       let count = 0;
       // Witnesses dedupe by rounded coordinates, first point kept, in insertion order: an open-addressing table of
       // id + 1 over each id's rounded key triplet, doubled at half load.
@@ -187,7 +193,7 @@
         const ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2], vx = v[c] - v[a], vy = v[c + 1] - v[a + 1], vz = v[c + 2] - v[a + 2];
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         const length = Math.hypot(nx, ny, nz);
-        if (length < EPS) continue;
+        if (length < EPS) { triangleCoverFaces.fill(-1, count, count + face.i.length - 2); count += face.i.length - 2; continue; }
         nx /= length; ny /= length; nz /= length;
         let convex = true;
         for (let j = 0; j < face.i.length && convex; j++) {
@@ -219,13 +225,7 @@
         const nu = Math.max(1, Math.ceil((bounds[u + 3] - bounds[u]) / SURFACE_STEP)), nw = Math.max(1, Math.ceil((bounds[w + 3] - bounds[w]) / SURFACE_STEP));
         interior((u === 0 ? centerX : u === 1 ? centerY : centerZ) / face.i.length, (w === 0 ? centerX : w === 1 ? centerY : centerZ) / face.i.length);
         for (let iu = 0; iu < nu; iu++) for (let iw = 0; iw < nw; iw++) interior(bounds[u] + (bounds[u + 3] - bounds[u]) * (iu + 0.5) / nu, bounds[w] + (bounds[w + 3] - bounds[w]) * (iw + 0.5) / nw);
-        for (let j = 1; j < face.i.length - 1; j++, count++) {
-          const b = face.i[j] * 3, c = face.i[j + 1] * 3, t = count * 3, box = count * 6;
-          triangleIndices[t] = a; triangleIndices[t + 1] = b; triangleIndices[t + 2] = c;
-          triangleCoverFaces[count] = coverIndex;
-          triangleBounds[box] = Math.min(v[a], v[b], v[c]); triangleBounds[box + 1] = Math.min(v[a + 1], v[b + 1], v[c + 1]); triangleBounds[box + 2] = Math.min(v[a + 2], v[b + 2], v[c + 2]);
-          triangleBounds[box + 3] = Math.max(v[a], v[b], v[c]); triangleBounds[box + 4] = Math.max(v[a + 1], v[b + 1], v[c + 1]); triangleBounds[box + 5] = Math.max(v[a + 2], v[b + 2], v[c + 2]);
-        }
+        for (let j = 1; j < face.i.length - 1; j++, count++) triangleCoverFaces[count] = coverIndex;
         for (let j = 0; j < face.i.length; j++) {
           const a = face.i[j] * 3, b = face.i[(j + 1) % face.i.length] * 3, ak = vertexIds[a / 3], bk = vertexIds[b / 3], key = ak < bk ? ak * 67108864 + bk : bk * 67108864 + ak;
           const existing = edgeMap.get(key);
@@ -333,23 +333,15 @@
         }
       }
       if (!count) return null;
-      const indices = Uint32Array.from({ length: count }, (_, i) => i), scratch = BL.math.sortScratch(count), bounds = [], left = [], right = [], starts = [], counts = [];
-      // Centroid sort keys computed once rather than inside every comparison.
-      const keys = new Float64Array(count * 3);
-      for (let i = 0; i < count; i++) for (let axis = 0; axis < 3; axis++) keys[i * 3 + axis] = triangleBounds[i * 6 + axis] + triangleBounds[i * 6 + axis + 3];
-      const build = (lo, hi) => {
-        const id = left.length, b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-        for (let n = lo; n < hi; n++) { const at = indices[n] * 6; for (let axis = 0; axis < 3; axis++) { b[axis] = Math.min(b[axis], triangleBounds[at + axis]); b[axis + 3] = Math.max(b[axis + 3], triangleBounds[at + axis + 3]); } }
-        bounds.push(...b); left.push(-1); right.push(-1); starts.push(lo); counts.push(hi - lo);
-        if (hi - lo <= 8) return id;
-        let axis = 0; if (b[4] - b[1] > b[3] - b[0]) axis = 1; if (b[5] - b[2] > b[axis + 3] - b[axis]) axis = 2;
-        BL.math.sortByKey(indices, lo, hi, keys, 3, axis, scratch);
-        const middle = (lo + hi) >> 1;
-        left[id] = build(lo, middle); right[id] = build(middle, hi); counts[id] = 0;
-        return id;
-      };
-      if (count) build(0, count);
-      cached = { lines: edgeLines, samples, sampleBounds, coverFaces: new Uint32Array(coverFaces), triangleCoverFaces: count === slots ? triangleCoverFaces : triangleCoverFaces.slice(0, count), edgeStarts, edgeNormals: new Float64Array(edgeNormals), vertices: v, triangleIndices: count === slots ? triangleIndices : triangleIndices.slice(0, count * 3), indices, bounds: new Float64Array(bounds), left: new Int32Array(left), right: new Int32Array(right), starts: new Uint32Array(starts), counts: new Uint32Array(counts), sphere: BL.scene.boundsOf(geometry) };
+      const shared = BL.characterVisibility.meshOf(geometry), bounds = [], left = [], right = [], starts = [], counts = [];
+      count = shared.indices.length / 3;
+      for (const node of shared.nodes) {
+        bounds.push(...node.box);
+        left.push(node.left); right.push(node.right);
+        starts.push(node.from); counts.push(node.to - node.from);
+      }
+      const indices = shared.order, triangleIndices = shared.indices;
+      cached = { lines: edgeLines, samples, sampleBounds, coverFaces: new Uint32Array(coverFaces), triangleCoverFaces: count === slots ? triangleCoverFaces : triangleCoverFaces.slice(0, count), edgeStarts, edgeNormals: new Float64Array(edgeNormals), vertices: v, triangleIndices, indices, bounds: new Float64Array(bounds), left: new Int32Array(left), right: new Int32Array(right), starts: new Uint32Array(starts), counts: new Uint32Array(counts), sphere: BL.scene.boundsOf(geometry) };
       const bake = { faces: BL.compactGeometry?.storageOf(geometry) ? null : geometry.faces.map((face) => face.visibility === false ? null : face.i), compact: BL.compactGeometry?.storageOf(geometry) || null, record: cached };
       if (baked) baked.push(bake); else bakes.set(geometry.verts, [bake]);
       stats.triangles += count; stats.triangleBytes += cached.triangleIndices.byteLength; stats.samples += samples.length / 3;
@@ -379,23 +371,24 @@
         group.actorView = new Float64Array(20); group.actorView.fill(NaN);
         group.witnessEntry = group.witnessSource = null; group.witnessAt = -1;
         group.cameraWitnessEntry = group.cameraWitnessSource = null; group.cameraWitnessAt = -1;
-        group.boundaryStamp = -1; group.boundaryDepth = 0; group.boundaryEntries = [null, null]; group.boundaryGrid = null;
+        group.boundaryStamp = -1; group.boundaryDefer = false; group.boundaryDepth = 0; group.boundaryEntries = [null, null]; group.boundaryGrid = null;
         ownerEntries.set(owner, group); ownerGroups.push(group);
       }
       return group;
     };
-    const registerNode = (node, owner = node, character = -1) => {
-      if (node.sightHidden) return;
+    // `force` takes a separate body's own sightHidden root (and bed gear); its sightHidden effects below stay out.
+    const registerNode = (node, owner = node, character = -1, force = false) => {
+      if (node.sightHidden && !force) return;
       seen.add(node);
       if (aliases.has(node)) owner = aliases.get(node);
       if (character < 0 && characterRoots.has(owner)) character = characterRoots.get(owner);
       if (node.geometry && !node.instanceData) {
-        const geometry = geometryOf(node.geometry);
+        const geometry = geometryOf(shapeOf(node));
         if (geometry) {
           let entry = entries.get(node);
           if (!entry) {
             const group = groupOf(owner);
-            entry = { node, owner, group, character, geometry, hitTriangle: -1, capacity: 0, source: node.geometry, inverse: BL.math.mat4.create(), world: new Float64Array(16), visible: false, shown: false, clipMinY: -Infinity, worldMinY: -Infinity, worldMaxY: Infinity, x: 0, y: 0, z: 0, radius: 0, hx: 0, hy: 0, hz: 0, scaleX: 0, scaleY: 0, scaleZ: 0, centerY: 0, halfY: 0, boundsGeometry: null, boundaryBounds: new Float64Array(4), boundaryTriangles: new Float64Array(0), boundaryBoxes: new Float64Array(0), boundaryNodes: new Float64Array(0), boundaryRay: new Float64Array(12), boundaryHits: new Int32Array([-1, -1]), boundaryGrid: null, boundaryReserve: 0, boundaryNodeReserve: 0 };
+            entry = { node, owner, group, character, geometry, hitTriangle: -1, capacity: 0, source: shapeOf(node), inverse: BL.math.mat4.create(), world: new Float64Array(16), visible: false, shown: false, clipMinY: -Infinity, worldMinY: -Infinity, worldMaxY: Infinity, x: 0, y: 0, z: 0, radius: 0, hx: 0, hy: 0, hz: 0, scaleX: 0, scaleY: 0, scaleZ: 0, centerY: 0, halfY: 0, boundsGeometry: null, coarseStamp: -1, coarseBounds: new Float64Array(4), boundaryStamp: -1, boundaryBounds: new Float64Array(4), boundaryTriangles: new Float64Array(0), boundaryBoxes: new Float64Array(0), boundaryNodes: new Float64Array(0), boundaryRay: new Float64Array(12), boundaryHits: new Int32Array([-1, -1]), boundaryGrid: null, boundaryReserve: 0, boundaryNodeReserve: 0 };
             registered.push(entry); entries.set(node, entry); group.push(entry);
             descriptorUsers.get(geometry)?.add(entry);
           }
@@ -445,6 +438,7 @@
       let capacity = 0;
       stats.boundaryGridBytes = stats.boundaryGridReferences = 0;
       for (const entry of registered) {
+        entry.coarseStamp = entry.boundaryStamp = -1;
         if (!entry.group.provider) capacity += entry.capacity;
         const grid = entry.boundaryGrid;
         if (grid) {
@@ -486,10 +480,73 @@
       if (!characterRoots.has(node)) characterRoots.set(node, characterIndex++);
       registerNode(node, node, characterRoots.get(node));
     }
+    // Separate bodies (crew.js/clankers.js `separateBodies`): the driven Ooga or gorilla, a character as a roster one
+    // is, though never in the roster. Its root stays sightHidden so no scenery pass takes it; `body` registers it while
+    // it exists and forgets it before it is detached. A body made before this registry is passed in as `bodies`.
+    const bodies = new Set();
+    const registerBody = (body) => {
+      const root = body.root, character = characterRoots.get(root);
+      if (body.sleepWeapons) registerNode(body.sleepWeapons, root, character, true);
+      registerNode(root, root, character, true);
+      if (body.headOpen) reserveHead(body);
+    };
+    const addBody = (body) => {
+      if (!body || !body.root || bodies.has(body)) return false;
+      bodies.add(body);
+      if (!characterRoots.has(body.root)) characterRoots.set(body.root, characterIndex++);
+      registerBody(body);
+      return true;
+    };
+    for (const body of initialBodies) addBody(body);
     for (const node of roots) registerNode(node);
     for (const cave of crew.cavemen.values()) reserveHead(cave);
     resize();
     const register = (node, owner = node, character = -1) => { registerNode(node, owner, character); resize(); };
+    // Bakes count as they are made; after descriptors are pruned the metrics are taken again from those still held.
+    const measureBakes = () => {
+      stats.geometries = geometries.size; stats.triangles = stats.triangleBytes = stats.samples = 0;
+      for (const geometry of geometries.values()) if (geometry.ready) { stats.triangles += geometry.triangleIndices.length / 3; stats.triangleBytes += geometry.triangleIndices.byteLength; stats.samples += geometry.samples.length / 3; }
+    };
+    // Every entry the body's root owns goes, including one whose node left the body before this (only a refresh drops
+    // those otherwise). A descriptor stays while another entry or head still holds it, by identity: a ghost track's
+    // nodes wear their painted copies between frames, so their current geometry proves nothing.
+    const forgetBody = (body) => {
+      const root = body.root, dropped = new Set();
+      const unsee = (node) => { seen.delete(node); for (const child of node.children) unsee(child); };
+      unsee(root);
+      if (body.sleepWeapons) unsee(body.sleepWeapons);
+      if (body.headOpen) { dropped.add(geometries.get(body.headOpen)); dropped.add(geometries.get(body.headClosed)); }
+      let kept = 0;
+      for (let i = 0; i < registered.length; i++) {
+        const entry = registered[i];
+        if (entry.owner === root) {
+          dropped.add(entry.geometry); dropped.add(entry.boundsGeometry);
+          setEntryGeometry(entry, "geometry", null); setEntryGeometry(entry, "boundsGeometry", null);
+          entries.delete(entry.node); seen.delete(entry.node);
+        } else registered[kept++] = entry;
+      }
+      registered.length = kept;
+      for (let i = 0; i < kept; i++) { dropped.delete(registered[i].geometry); dropped.delete(registered[i].boundsGeometry); }
+      const keepHeads = (cave) => { dropped.delete(geometries.get(cave.headOpen)); dropped.delete(geometries.get(cave.headClosed)); };
+      for (const cave of crew.cavemen.values()) keepHeads(cave);
+      for (const other of bodies) if (other.headOpen) keepHeads(other);
+      for (const [geometry, descriptor] of geometries) if (dropped.has(descriptor)) {
+        descriptorUsers.get(descriptor)?.clear(); descriptorUsers.delete(descriptor); geometries.delete(geometry);
+      }
+      measureBakes();
+      const group = ownerEntries.get(root);
+      if (group) { ownerEntries.delete(root); ownerGroups.splice(ownerGroups.indexOf(group), 1); }
+      characterRoots.delete(root);
+      contoursPending = false; contourActor = contourRetained = null; contourRetainedCount = 0;
+      cameraPropEntry = cameraPropSource = null; cameraPropFace = cameraPropStamp = -1; cameraPropCount = 0;
+      emissionMembership.fill(null); emissionActor = null;
+    };
+    const body = (actor, on) => {
+      if (on ? !addBody(actor) : !actor || !bodies.delete(actor)) return false;
+      if (!on) forgetBody(actor);
+      resize();
+      return true;
+    };
     const visible = (node) => {
       if (!node.parent) return false;
       for (let p = node; p; p = p.parent) { if (!p.visible) return false; if (p === sceneRoot) return true; }
@@ -669,16 +726,16 @@
       if (camera) {
         BL.math.mat4.lookAt(cameraView, camera.position, camera.target, camera.up || worldUp);
         near = camera.near; far = camera.far; tanY = Math.tan(camera.fov / 2); tanX = tanY * aspect;
-        planeX = Math.hypot(1, tanX); planeY = Math.hypot(1, tanY);
+        planeX = Math.sqrt(1 + tanX * tanX); planeY = Math.sqrt(1 + tanY * tanY);
       }
       for (let n = 0; n < registered.length; n++) {
-        const entry = registered[n], node = entry.node, geometry = geometries.get(node.geometry), w = node.world;
+        const entry = registered[n], node = entry.node, shape = shapeOf(node), geometry = geometries.get(shape), w = node.world;
         // Initialized hidden entries cannot block rays; reappearing ones refresh through the shown transition.
-        if (!entry.shown && entry.source === node.geometry && entry.boundsGeometry === geometry && !visible(node)) continue;
+        if (!entry.shown && entry.source === shape && entry.boundsGeometry === geometry && !visible(node)) continue;
         let worldChanged = false;
         for (let i = 0; i < 16; i++) if (entry.world[i] !== w[i]) { worldChanged = true; entry.world[i] = w[i]; }
         // Scale and vertical bounds follow the matrix and geometry only; visibility is still read every frame.
-        if (worldChanged) { entry.scaleX = Math.hypot(w[0], w[1], w[2]); entry.scaleY = Math.hypot(w[4], w[5], w[6]); entry.scaleZ = Math.hypot(w[8], w[9], w[10]); }
+        if (worldChanged) { entry.scaleX = length3(w[0], w[1], w[2]); entry.scaleY = length3(w[4], w[5], w[6]); entry.scaleZ = length3(w[8], w[9], w[10]); }
         if (worldChanged || entry.boundsGeometry !== geometry) {
           const b = geometry && geometry.sphere, p = b && b.center;
           entry.centerY = b ? w[1] * p[0] + w[5] * p[1] + w[9] * p[2] + w[13] : 0;
@@ -693,14 +750,14 @@
         const worldMinY = node.geometry?.clipMinY ?? -Infinity, worldMaxY = node.geometry?.clipMaxY ?? Infinity;
         const shown = !!geometry && centerY + halfY >= worldMinY && centerY - halfY <= worldMaxY && worldMinY <= worldMaxY && !node.mirrorPortal && reveal < 1 && scaleX * scaleY * scaleZ > 1e-12 && visible(node) && (!entry.group.provider || !entry.group.provider.includes || entry.group.provider.includes(node)), active = shown && entry.owner !== actorRoot;
         const wasActive = entry.visible, wasShown = entry.shown;
-        const moved = worldChanged || wasShown !== shown || entry.source !== node.geometry || entry.clipMinY !== clipMinY || entry.worldMinY !== worldMinY || entry.worldMaxY !== worldMaxY;
+        const moved = worldChanged || wasShown !== shown || entry.source !== shape || entry.clipMinY !== clipMinY || entry.worldMinY !== worldMinY || entry.worldMaxY !== worldMaxY;
         if ((moved || active !== wasActive) && entry.owner !== actorRoot) emissionDirty = true;
         if (node.sightSolid && (moved || active !== wasActive) && (active || wasActive)) structuralChanged = true;
         // Both the departed and newly occupied volumes can affect cached sight rays; distant moving scenery cannot
         // invalidate either.
         const perceptionMoved = entry.character < 0 && (moved || active !== wasActive);
         if (perceptionMoved && wasActive) invalidatePerception(entry);
-        entry.visible = active; entry.shown = shown; entry.source = node.geometry; entry.clipMinY = clipMinY; entry.worldMinY = worldMinY; entry.worldMaxY = worldMaxY;
+        entry.visible = active; entry.shown = shown; entry.source = shape; entry.clipMinY = clipMinY; entry.worldMinY = worldMinY; entry.worldMaxY = worldMaxY;
         if (geometry && entry.geometry !== geometry) { setEntryGeometry(entry, "geometry", geometry); entry.hitTriangle = -1; entry.boundaryHits.fill(-1); }
         if (moved) {
           if (active || wasActive) { occlusionChanged = true; if (entry.character < 0) perceptionChanged = true; }
@@ -718,7 +775,7 @@
             entry.hz = Math.abs(w[2]) * hx + Math.abs(w[6]) * hy + Math.abs(w[10]) * hz;
             if (worldMinY !== -Infinity || worldMaxY !== Infinity) {
               const low = Math.max(entry.y - entry.hy, worldMinY), high = Math.min(entry.y + entry.hy, worldMaxY);
-              entry.y = (low + high) / 2; entry.hy = (high - low) / 2; entry.radius = Math.hypot(entry.hx, entry.hy, entry.hz);
+              entry.y = (low + high) / 2; entry.hy = (high - low) / 2; entry.radius = length3(entry.hx, entry.hy, entry.hz);
             }
           }
         }
@@ -731,7 +788,10 @@
         const dx = entry.x - ex, dy = entry.y - ey, dz = entry.z - ez;
         const group = entry.group;
         group.active = true;
-        if (Math.hypot(dx, dy, dz) - entry.radius <= RANGE) group.near = true;
+        // Once one piece establishes relevance the owner's remaining pieces
+        // need no further range tests. Keep the exact norm at the boundary.
+        if (!group.near && Math.abs(dx) <= RANGE + entry.radius && Math.abs(dy) <= RANGE + entry.radius
+          && Math.abs(dz) <= RANGE + entry.radius && length3(dx, dy, dz) - entry.radius <= RANGE) group.near = true;
       }
       let nearCount = 0, nearChanged = false;
       for (let n = 0; n < ownerGroups.length; n++) {
@@ -749,7 +809,7 @@
       let guideRange = RANGE;
       for (let n = 0; n < occluderCount; n++) {
         const entry = occluders[n];
-        if (entry.group.near) guideRange = Math.max(guideRange, Math.hypot(entry.x - ex, entry.y - ey, entry.z - ez) + entry.radius);
+        if (entry.group.near) guideRange = Math.max(guideRange, length3(entry.x - ex, entry.y - ey, entry.z - ez) + entry.radius);
       }
       for (let n = 0; n < occluderCount; n++) {
         const entry = occluders[n];
@@ -820,7 +880,7 @@
       while (top) {
         const id = stack[--top];
         if (!boxHit(g.bounds, id * 6, x, y, z, dx, dy, dz)) continue;
-        if (!g.counts[id]) { stack[top++] = g.left[id]; stack[top++] = g.right[id]; continue; }
+        if (g.left[id] >= 0) { stack[top++] = g.left[id]; stack[top++] = g.right[id]; continue; }
         for (let i = g.starts[id], end = i + g.counts[id]; i < end; i++) {
           const at = g.indices[i] * 9;
           if (triangleBlocks(e, at, x, y, z, dx, dy, dz, ay, vy)) { e.hitTriangle = at; return false; }
@@ -912,8 +972,8 @@
         const e = group[n];
         if (!e.visible) continue;
         const dx = x - e.x, dy = y - e.y, dz = z - e.z;
-        const box = Math.hypot(Math.max(0, Math.abs(dx) - e.hx), Math.max(0, Math.abs(dy) - e.hy), Math.max(0, Math.abs(dz) - e.hz));
-        nearest = Math.min(nearest, Math.max(0, box, Math.hypot(dx, dy, dz) - e.radius));
+        const box = length3(Math.max(0, Math.abs(dx) - e.hx), Math.max(0, Math.abs(dy) - e.hy), Math.max(0, Math.abs(dz) - e.hz));
+        nearest = Math.min(nearest, Math.max(0, box, length3(dx, dy, dz) - e.radius));
       }
       if (group && group.providerActive) nearest = Math.min(nearest, group.provider.distance(x, y, z));
       return nearest;
@@ -1298,7 +1358,7 @@
     let cameraPropEntry = null, cameraPropSource = null, cameraPropFace = -1, cameraPropStamp = -1, cameraPropAll = false, cameraPropCount = 0;
     let cameraPropClip = -Infinity, cameraPropMin = -Infinity, cameraPropMax = Infinity;
     const cameraPropFaceBlocked = (e, faceIndex, dx, dy, dz, hx, hy, hz, ex, ey, ez, allProps) => {
-      const g = e.node.geometry;
+      const g = shapeOf(e.node);
       const cached = cameraPropEntry === e && cameraPropSource === g && cameraPropFace === faceIndex && cameraPropStamp === collectStamp && cameraPropAll === allProps
         && cameraPropClip === e.clipMinY && cameraPropMin === e.worldMinY && cameraPropMax === e.worldMaxY;
       let nx = 0, ny = 0, nz = 0, front, wx, wy, wz, retreat, v, m, face;
@@ -1376,7 +1436,7 @@
       // still searches every blocker.
       for (let n = -1; n < cameraOccluderCount; n++) {
         const e = n < 0 ? cameraCoverEntry : cameraOccluders[n];
-        if (!e || !e.visible || n < 0 && (e.source !== cameraCoverSource || e.node.geometry !== cameraCoverSource) || e.owner === actor.root || e.owner === owner || !allProps && !propsBlockActor && !e.node.sightSolid) continue;
+        if (!e || !e.visible || n < 0 && (e.source !== cameraCoverSource || shapeOf(e.node) !== cameraCoverSource) || e.owner === actor.root || e.owner === owner || !allProps && !propsBlockActor && !e.node.sightSolid) continue;
         const t = length ? Math.max(0, Math.min(1, ((e.x - cameraX) * dx + (e.y - cameraY) * dy + (e.z - cameraZ) * dz) / length)) : 0;
         if ((e.x - cameraX - dx * t) ** 2 + (e.y - cameraY - dy * t) ** 2 + (e.z - cameraZ - dz * t) ** 2 > (radius + e.radius) ** 2) continue;
         // A face covering the whole box must also block its center ray: reject clear candidates before scanning every
@@ -1441,7 +1501,7 @@
         const entry = group[n];
         if (!entry.shown) continue;
         present = true;
-        const vertices = entry.node.geometry.verts, samples = entry.geometry.samples, w = entry.node.world, m = cameraView;
+        const vertices = shapeOf(entry.node).verts, samples = entry.geometry.samples, w = entry.node.world, m = cameraView;
         // The frustum is convex, so its six planes need only the actual mesh vertices; a clipped part means the whole
         // character is not visible.
         for (let i = 0; i < vertices.length; i += 3) {
@@ -1458,6 +1518,28 @@
       }
       group.actorResult = present;
       return group.actorResult;
+    };
+    const coarseBounds = (entry) => {
+      const bounds = entry.coarseBounds, box = entry.geometry.sphere, m = boundaryView;
+      BL.math.mat4.multiply(m, cameraView, entry.world);
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, front = false, crosses = false;
+      // A positive denominator makes each projected coordinate extremal at an AABB corner. Any near-plane crossing
+      // stays unbounded instead of guessing a finite intersection rectangle; wholly behind boxes stay empty.
+      for (let corner = 0; corner < 8; corner++) {
+        const x = corner & 1 ? box.max[0] : box.min[0], y = corner & 2 ? box.max[1] : box.min[1], z = corner & 4 ? box.max[2] : box.min[2];
+        const depth = -(m[2] * x + m[6] * y + m[10] * z + m[14]);
+        if (depth <= near) { crosses = true; continue; }
+        front = true;
+        const px = (m[0] * x + m[4] * y + m[8] * z + m[12]) / depth, py = (m[1] * x + m[5] * y + m[9] * z + m[13]) / depth;
+        minX = Math.min(minX, px); minY = Math.min(minY, py); maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
+      }
+      if (!front) { bounds[0] = bounds[1] = Infinity; bounds[2] = bounds[3] = -Infinity; }
+      else if (crosses) { bounds[0] = bounds[1] = -Infinity; bounds[2] = bounds[3] = Infinity; }
+      else {
+        const pad = Math.max(1, Math.abs(minX), Math.abs(minY), Math.abs(maxX), Math.abs(maxY)) * EPS;
+        bounds[0] = minX - pad; bounds[1] = minY - pad; bounds[2] = maxX + pad; bounds[3] = maxY + pad;
+      }
+      entry.coarseStamp = collectStamp;
     };
     const boundaryBounds = (entry) => {
       stats.boundaryBuilds++;
@@ -1521,7 +1603,7 @@
       const nodes = entry.boundaryNodes, boxes = entry.boundaryBoxes;
       for (let id = geometry.counts.length - 1; id >= 0; id--) {
         const at = id * 4;
-        if (geometry.counts[id]) {
+        if (geometry.left[id] < 0) {
           let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
           for (let n = geometry.starts[id], end = n + geometry.counts[id]; n < end; n++) {
             const box = geometry.indices[n] * 4;
@@ -1576,13 +1658,13 @@
       }
       grid.active = true; stats.boundaryGridBuilds++;
     };
-    const indexBoundary = (group) => {
+    const indexBoundary = (group, deferTriangles) => {
       const grid = group.boundaryGrid;
       if (!grid) return;
       grid.active = false;
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (let i = 0; i < group.length; i++) if (group[i].visible) {
-        const b = group[i].boundaryBounds;
+        const b = deferTriangles ? group[i].coarseBounds : group[i].boundaryBounds;
         minX = Math.min(minX, b[0]); minY = Math.min(minY, b[1]); maxX = Math.max(maxX, b[2]); maxY = Math.max(maxY, b[3]);
       }
       const width = maxX - minX, height = maxY - minY;
@@ -1594,7 +1676,7 @@
       // Each bucket can hold every part. Registration reserves this fixed
       // capacity, and insertion keeps the original owner-part order.
       for (let i = 0; i < group.length; i++) if (group[i].visible) {
-        const b = group[i].boundaryBounds;
+        const b = deferTriangles ? group[i].coarseBounds : group[i].boundaryBounds;
         const x0 = Math.max(0, Math.min(BOUNDARY_GRID - 1, Math.floor((b[0] - minX) * scaleX))), x1 = Math.min(BOUNDARY_GRID - 1, Math.floor((b[2] - minX) * scaleX));
         const y0 = Math.max(0, Math.min(BOUNDARY_GRID - 1, Math.floor((b[1] - minY) * scaleY))), y1 = Math.min(BOUNDARY_GRID - 1, Math.floor((b[3] - minY) * scaleY));
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -1622,9 +1704,14 @@
       const worldY = cameraY + (cameraView[4] * sx + cameraView[5] * sy - cameraView[6]) * depth;
       return y >= entry.clipMinY && worldY >= entry.worldMinY && worldY <= entry.worldMaxY;
     };
-    const entryBoundaryHit = (e, sx, sy, side) => {
+    const entryBoundaryHit = (e, sx, sy, side, deferTriangles) => {
       stats.boundaryEntries++;
       if (!e.visible) return false;
+      if (deferTriangles) {
+        const coarse = e.coarseBounds;
+        if (sx < coarse[0] || sx > coarse[2] || sy < coarse[1] || sy > coarse[3]) return false;
+        if (e.boundaryStamp !== collectStamp) { boundaryBounds(e); e.boundaryStamp = collectStamp; }
+      }
       const b = e.boundaryBounds, g = e.geometry;
       if (sx < b[0] || sx > b[2] || sy < b[1] || sy > b[3]) return false;
       const nodes = e.boundaryNodes, boxes = e.boundaryBoxes, previous = e.boundaryHits[side];
@@ -1647,7 +1734,7 @@
         const size = grid.size, x = Math.min(size - 1, Math.floor((sx - b[0]) * grid.scaleX)), y = Math.min(size - 1, Math.floor((sy - b[1]) * grid.scaleY)), cell = y * size + x;
         for (let n = grid.offsets[cell], end = grid.offsets[cell + 1]; n < end; n++) {
           const triangle = grid.indices[n];
-          if (triangle === previous) continue;
+          if (triangle === previous || triangle === opposite) continue;
           const box = triangle * 4;
           if (sx < boxes[box] || sx > boxes[box + 2] || sy < boxes[box + 1] || sy > boxes[box + 3]) continue;
           if (boundaryTriangle(e, triangle * 10, sx, sy)) {
@@ -1665,12 +1752,12 @@
         const id = stack[--top], at = id * 4;
         stats.boundaryNodes++;
         if (sx < nodes[at] || sx > nodes[at + 2] || sy < nodes[at + 1] || sy > nodes[at + 3]) continue;
-        if (!g.counts[id]) { stack[top++] = g.left[id]; stack[top++] = g.right[id]; continue; }
+        if (g.left[id] >= 0) { stack[top++] = g.left[id]; stack[top++] = g.right[id]; continue; }
         // The exact triangle query checks finite depth and every clip plane;
         // a second local-space ray/box query adds no hit information here.
         for (let n = g.starts[id], end = n + g.counts[id]; n < end; n++) {
           const triangle = g.indices[n];
-          if (triangle === previous) continue;
+          if (triangle === previous || triangle === opposite) continue;
           const box = triangle * 4;
           if (sx < boxes[box] || sx > boxes[box + 2] || sy < boxes[box + 1] || sy > boxes[box + 3]) continue;
           if (boundaryTriangle(e, triangle * 10, sx, sy)) { e.boundaryHits[side] = triangle; return true; }
@@ -1678,12 +1765,12 @@
       }
       return false;
     };
-    const ownerHit = (group, sx, sy, side) => {
+    const ownerHit = (group, sx, sy, side, deferTriangles) => {
       const previous = group.boundaryEntries[side];
       // Adjacent union rays usually cross the same part. This is only a hint:
       // its current visibility, clipping and triangles are still tested. Each
       // side keeps its own hint so the two offset rays cannot evict each other.
-      if (previous && entryBoundaryHit(previous, sx, sy, side)) return true;
+      if (previous && entryBoundaryHit(previous, sx, sy, side, deferTriangles)) return true;
       const grid = group.boundaryGrid;
       if (grid && grid.active) {
         const b = grid.bounds;
@@ -1691,17 +1778,17 @@
         const x = Math.min(BOUNDARY_GRID - 1, Math.floor((sx - b[0]) * grid.scaleX)), y = Math.min(BOUNDARY_GRID - 1, Math.floor((sy - b[1]) * grid.scaleY)), cell = y * BOUNDARY_GRID + x;
         for (let n = cell * grid.stride, end = n + grid.counts[cell]; n < end; n++) {
           const entry = group[grid.indices[n]];
-          if (entry !== previous && entryBoundaryHit(entry, sx, sy, side)) { group.boundaryEntries[side] = entry; return true; }
+          if (entry !== previous && entryBoundaryHit(entry, sx, sy, side, deferTriangles)) { group.boundaryEntries[side] = entry; return true; }
         }
         return false;
       }
       for (let i = 0; i < group.length; i++) {
         const entry = group[i];
-        if (entry !== previous && entryBoundaryHit(entry, sx, sy, side)) { group.boundaryEntries[side] = entry; return true; }
+        if (entry !== previous && entryBoundaryHit(entry, sx, sy, side, deferTriangles)) { group.boundaryEntries[side] = entry; return true; }
       }
       return false;
     };
-    const ownerBoundaryAt = (owner, x, y, z, dx, dy, dz) => {
+    const ownerBoundaryAt = (owner, x, y, z, dx, dy, dz, deferTriangles = false) => {
       const group = ownerEntries.get(owner);
       if (!hasCamera || !group) return false;
       const m = cameraView, vx = x - cameraX, vy = y - cameraY, vz = z - cameraZ;
@@ -1709,29 +1796,30 @@
       if (depth < near || depth > far) return false;
       const rx = m[0] * vx + m[4] * vy + m[8] * vz, ry = m[1] * vx + m[5] * vy + m[9] * vz;
       const dd = -(m[2] * dx + m[6] * dy + m[10] * dz);
-      const tx = (m[0] * dx + m[4] * dy + m[8] * dz) * depth - rx * dd, ty = (m[1] * dx + m[5] * dy + m[9] * dz) * depth - ry * dd, length = Math.hypot(tx, ty);
+      const tx = (m[0] * dx + m[4] * dy + m[8] * dz) * depth - rx * dd, ty = (m[1] * dx + m[5] * dy + m[9] * dz) * depth - ry * dd, length = Math.sqrt(tx * tx + ty * ty);
       if (length < 1e-9) return false;
       // Quarter of a pixel in a fixed 1024-wide view (depth * tanX / 2048): sample the projected owner union on
       // both sides, so a limb or pillow contour over another part has two solid sides.
       const epsilon = Math.max(1e-5, depth * tanX / 2048), px = -ty / length * epsilon, py = tx / length * epsilon;
-      if (group.boundaryStamp !== collectStamp) {
+      if (group.boundaryStamp !== collectStamp || group.boundaryDefer !== deferTriangles) {
         let endDepth = near;
         for (let i = 0; i < group.length; i++) {
           const e = group[i];
           if (e.visible) {
-            boundaryBounds(e);
+            if (deferTriangles) { if (e.coarseStamp !== collectStamp) coarseBounds(e); }
+            else { boundaryBounds(e); e.boundaryStamp = collectStamp; }
             endDepth = Math.max(endDepth, -(m[2] * (e.x - cameraX) + m[6] * (e.y - cameraY) + m[10] * (e.z - cameraZ)) + e.radius + 0.01);
           }
         }
-        indexBoundary(group);
-        group.boundaryDepth = Math.min(far, endDepth); group.boundaryStamp = collectStamp;
+        indexBoundary(group, deferTriangles);
+        group.boundaryDepth = Math.min(far, endDepth); group.boundaryStamp = collectStamp; group.boundaryDefer = deferTriangles;
       }
       const endDepth = group.boundaryDepth;
       // Both rays and every triangle share these limits; this query has no callbacks.
       boundarySpan = endDepth - near;
       boundaryFirstDepth = near + boundarySpan * 1e-5; boundaryLastDepth = endDepth - boundarySpan * 1e-5;
       if (!(endDepth > near)) return false;
-      const left = ownerHit(group, (rx + px) / depth, (ry + py) / depth, 0);
+      const left = ownerHit(group, (rx + px) / depth, (ry + py) / depth, 0, deferTriangles);
       const sx = (rx - px) / depth, sy = (ry - py) / depth;
       if (left) {
         // The first ray already validated this entry. Test its triangle directly for the adjacent ray.
@@ -1741,18 +1829,22 @@
           return false;
         }
       }
-      return left !== ownerHit(group, sx, sy, 1);
+      return left !== ownerHit(group, sx, sy, 1, deferTriangles);
     };
     const refresh = () => {
       contoursPending = false; contourActor = contourRetained = null; contourRetainedCount = 0;
       // Registration boundaries size every reused buffer from actual scene contents; the frame path never grows
       // them or discards visible items.
       const live = new Set(), wanted = new Set();
-      const visit = (node) => { if (live.has(node)) return; live.add(node); if (node.geometry) wanted.add(node.geometry); for (const child of node.children) visit(child); };
+      const visit = (node) => { if (live.has(node)) return; live.add(node); if (node.geometry) { wanted.add(node.geometry); wanted.add(shapeOf(node)); } for (const child of node.children) visit(child); };
       for (const node of roots) visit(node);
       for (const cave of crew.cavemen.values()) {
         visit(cave.root);
         if (cave.sleepWeapons) visit(cave.sleepWeapons);
+      }
+      for (const body of bodies) {
+        visit(body.root);
+        if (body.sleepWeapons) visit(body.sleepWeapons);
       }
       for (let i = registered.length - 1; i >= 0; i--) if (!live.has(registered[i].node)) {
         const entry = registered[i];
@@ -1770,14 +1862,18 @@
         registerNode(cave.root, cave.root, characterRoots.get(cave.root));
         wanted.add(cave.headOpen); wanted.add(cave.headClosed);
       }
+      // A body's head keeps both its open and closed descriptors, as a roster head does.
+      for (const body of bodies) {
+        registerBody(body);
+        if (body.headOpen) { wanted.add(body.headOpen); wanted.add(body.headClosed); }
+      }
       for (const node of roots) registerNode(node);
       for (const cave of crew.cavemen.values()) reserveHead(cave);
       for (const geometry of geometries.keys()) if (!wanted.has(geometry)) {
         const descriptor = geometries.get(geometry);
         descriptorUsers.get(descriptor)?.clear(); descriptorUsers.delete(descriptor); geometries.delete(geometry);
       }
-      stats.geometries = geometries.size; stats.triangles = stats.triangleBytes = stats.samples = 0;
-      for (const geometry of geometries.values()) if (geometry.ready) { stats.triangles += geometry.triangleIndices.length / 3; stats.triangleBytes += geometry.triangleIndices.byteLength; stats.samples += geometry.samples.length / 3; }
+      measureBakes();
       resize();
       stats.candidates = stats.occluders = stats.cameraOccluders = stats.nearOwners = 0;
     };
@@ -1785,7 +1881,7 @@
       contoursPending = false; contourActor = contourRetained = null; contourRetainedCount = 0;
       for (const users of descriptorUsers.values()) users.clear();
       descriptorUsers.clear();
-      registered.length = ownerGroups.length = 0; seen.clear(); entries.clear(); ownerEntries.clear(); aliases.clear(); providerOwners.clear(); geometries.clear(); characterRoots.clear();
+      registered.length = ownerGroups.length = 0; seen.clear(); entries.clear(); ownerEntries.clear(); aliases.clear(); providerOwners.clear(); geometries.clear(); characterRoots.clear(); bodies.clear();
       cameraCoverEntry = cameraCoverSource = null; cameraCoverFace = -1;
       cameraPropEntry = cameraPropSource = null; cameraPropFace = cameraPropStamp = -1; cameraPropCount = 0;
       ignoredPerceptionOwner = null;
@@ -1796,7 +1892,7 @@
       stats.geometries = stats.registered = stats.candidates = stats.occluders = stats.cameraOccluders = stats.triangles = stats.triangleBytes = stats.samples = stats.owners = stats.nearOwners = 0;
       stats.boundaryGridBytes = stats.boundaryGridReferences = 0;
     };
-    return { collect, clear, perceptionClear, cameraClear, cameraBoundsState, perceived, concealed, distance, inView, getProvider, ownerClear, actorVisible, actorFullyVisible, ownerBoundaryAt, register, refresh, dispose, stats, result };
+    return { collect, clear, perceptionClear, cameraClear, cameraBoundsState, perceived, concealed, distance, inView, getProvider, ownerClear, actorVisible, actorFullyVisible, ownerBoundaryAt, register, body, refresh, dispose, stats, result };
   };
   BL.objectGuides = { create };
 })();

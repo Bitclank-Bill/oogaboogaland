@@ -5,7 +5,7 @@
   const BL = window.BL, C = BL.pokerCrypto, R = BL.pokerRules;
   const copy = x => JSON.parse(JSON.stringify(x));
   const active = phase => !["idle", "complete", "aborted"].includes(phase);
-  const validIndex = n => Number.isInteger(n) && n >= 0 && n < 10;
+  const validIndex = n => Number.isInteger(n) && n >= 0 && n < R.TABLES;
   const create = (table, initial = null) => {
     if (!validIndex(table)) throw new Error("Invalid table");
     const game = R.createSealed(initial?.game);
@@ -58,7 +58,7 @@
       if (op === "join" || op === "leave" || op === "refill") {
         if (active(phase)) throw new Error("Wait until this hand finishes");
         if (op !== "join" && !game.snapshot().seats.some(s => s?.id === signer)) throw new Error("Take a seat first");
-        if (op === "join") { C.math.decode(signer, true); if (counters.size >= 256 && !counters.has(signer)) throw new Error("Table session limit reached"); game.join(signer, String(data.name || "Ooga").slice(0, 32), false, data.seat ?? -1); }
+        if (op === "join") { C.math.decode(signer, true); if (counters.size >= 256 && !counters.has(signer)) throw new Error("Table session limit reached"); game.join(signer, String(data.name || "Ooga").slice(0, 32), false, data.seat ?? -1, data.style); }
         if (op === "leave") game.leave(signer);
         if (op === "refill") game.refill(signer);
         phase = "idle"; header = null; events = []; root = ""; return;

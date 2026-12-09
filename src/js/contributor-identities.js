@@ -11,7 +11,7 @@
     "email:56537ddd43347582": "MrHodlX",
     "harry": "hotpixelgroup"
   });
-  const METRICS = ["commits", "prs", "reviews", "issues", "comments"];
+  const METRICS = ["commits", "prs", "reviews", "issues", "comments", "merges"];
   const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
   const ownerOf = (login) => typeof login === "string" && Object.hasOwn(OWNERS, login.toLowerCase()) ? OWNERS[login.toLowerCase()] : login;
   const number = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -105,7 +105,14 @@
     if (Array.isArray(recent) && recent.some(mapped)) recent = recent.map((row) => mapped(row) ? { ...row, login: ownerOf(row.login) } : row);
     return repos === input.repos && recent === input.recent ? result : { ...result, repos, recent };
   };
-  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats };
+  // Invited guests: GitHub accounts the maintainer has given a custom character without their having contributed. Their
+  // character files are bundled like anyone's, so the Worker lets them sign in as the owner of that Ooga, but the page
+  // keeps them off the contributor roster: their Ooga joins only as its owner's own avatar (contributors.js
+  // `addInvited`), with no NPC copy, bed or work of its own. Only the maintainer adds a login here; a character file
+  // cannot mark itself invited.
+  const INVITED = Object.freeze(new Set(["callebtc", "jcarlasare2186", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
+  const invited = (login) => typeof login === "string" && INVITED.has(login.toLowerCase());
+  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, invited };
   // Verified with GitHub /user/185141343 on 2026-11-04. Keep the authored handle;
   // no proposed login is authorized here. Only an authenticated numeric ID matches.
   const ACCOUNTS = Object.freeze([Object.freeze({ id: 185141343, handle: "Bitcoin-Bill", legacyLogin: "bitcoin-bill" })]);
