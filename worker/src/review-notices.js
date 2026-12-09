@@ -7,6 +7,7 @@
 // replaces one not yet seen, so a run of replies to review threads is one notice, not many.
 // A pull request merged (a `pull_request` event, `closed` and merged) is a notice for its author too, unless they merged it
 // themselves, with who merged it and into which branch; its id is MERGED_BASE plus the pull request's, apart from reviews'.
+// Character publication receipts share the private bell API and room signal, using negative IDs (character-repos.js).
 // The page reads them with `GET /api/reviews`, marks those it showed seen (`POST /api/reviews/seen`, `{ ids }`) and
 // removes one (`DELETE /api/reviews/<id>`) or all (`DELETE /api/reviews`).
 

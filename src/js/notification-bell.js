@@ -123,7 +123,7 @@
         img.alt = ""; img.width = img.height = 32; img.loading = "lazy"; img.decoding = "async"; img.src = `/api/avatar/${n.reviewerId}`;
         img.addEventListener("error", () => { img.remove(); face.textContent = (n.reviewer[0] || "?").toUpperCase(); }, { once: true });
         face.append(img);
-      } else face.textContent = (n.reviewer[0] || "?").toUpperCase();
+      } else face.textContent = n.state === "character" ? "✓" : (n.reviewer[0] || "?").toUpperCase();
       body.className = "notification-body"; top.className = "notification-top"; who.className = "notification-who"; who.textContent = heading(n);
       when.className = "notification-when"; when.dateTime = new Date(n.at * 1000).toISOString(); when.textContent = ago(n.at, now);
       title.className = "notification-title"; title.textContent = n.state === "character" ? n.title : `${where(n)} ${n.title}`;
