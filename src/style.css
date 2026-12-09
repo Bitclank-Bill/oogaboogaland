@@ -17749,12 +17749,14 @@ body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opa
 /* A phone upright: with the club or the gun to use, the attack button stands under the jump button, the two as wide as
    a stick, 8px apart and together centred between the sticks on their middle line; over an open drawer they ride up
    with the sticks. Neither is ever wider than the gap between the sticks, less 8px a side (`--pair-room`), so no part
-   of a stick is under a button on the narrowest phones; their padding is slight so SHOOT! still fits that gap at 320px. */
+   of a stick is under a button on the narrowest phones; their padding is slight so SHOOT! still fits that gap at 320px,
+   and a longer label (RELOAD +6, DROP & ROLL!) wraps onto a second line there, the button growing up from its foot. */
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
   body[data-ui="next"] { --pair-room: calc(100vw - 2 * (20px + var(--stick-size)) - var(--safe-left) - var(--safe-right) - 16px); }
   body[data-ui="next"] .joysticks > .attack-hud,
   body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .bottom-hud > .act {
-    min-width: min(var(--stick-size), var(--pair-room)); max-width: var(--pair-room); padding: 0 4px; white-space: nowrap;
+    min-width: min(var(--stick-size), var(--pair-room)); max-width: var(--pair-room); padding: 0 4px;
+    white-space: normal; overflow-wrap: anywhere; line-height: 1.2;
   }
   body[data-ui="next"] .joysticks > .attack-hud {
     display: block; touch-action: none;
