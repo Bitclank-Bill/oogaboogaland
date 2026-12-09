@@ -32,7 +32,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import {
-  TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
+  pokerSuites, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
   GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE,
@@ -44,7 +44,7 @@ import {
   BLEND, BLEND_HZ, seenTogether, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
   copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
 } from "./protocol.js";
-import { sha256Hex } from "./crypto.js";
+import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
@@ -78,6 +78,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
     this.copy = copyRoom.of(ctx && ctx.id && ctx.id.name);
+    this.suiteViews=[];
     this.catalog = roomCatalog.create(env, CAST_ROWS, castIndex, () => Date.now());
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
@@ -187,6 +188,7 @@ export class Room extends DurableObject {
         this.clouds = audienceRoom.cleanClouds(this, clouds && clouds.list);
         this.cloudsRev = clouds && Number.isSafeInteger(clouds.revision) ? clouds.revision : 0;
       }, () => { this.clouds = []; this.cloudsRev = 0; });
+      await this.restoring("suiteViews",views=>{if(Array.isArray(views))this.suiteViews=views;});
       await this.restoring("voiceLinks", (links) => { this.links = restoreLinks(links); });
       if (this.copy) await this.restoring("copy", (saved) => copyRoom.restore(this, saved));
       else await this.restoring("away", (stored) => copyRoom.restoreAway(this, stored), () => { this.away = new Map(); });
@@ -313,7 +315,7 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
   view(p) {
@@ -381,6 +383,94 @@ export class Room extends DurableObject {
   broadcastZone(zone, msg) {
     const text = JSON.stringify(msg);
     for (const p of this.players.values()) if (p.zone === zone) this.send(p.ws, text);
+  }
+
+  suitePresent(id,index,generation) {
+    const p=this.players.get(id);
+    return !!p && !!p.body && !p.held && p.zone==="emberden" && p.suite?.index===index &&
+      p.suite.generation===generation && pokerSuites.atSuite(p)===index;
+  }
+
+  sendSuite(p,view) {
+    const {index,generation,revision,available,opened}=view;
+    this.send(p.ws,{t:"suite",index,generation,revision,available,opened,host:view.host===p.id,
+      admitted:view.members.includes(p.id)});
+  }
+
+  showSuites(p) {
+    if(p.zone!=="emberden")return;
+    for(const view of this.suiteViews || [])if(view)this.sendSuite(p,view);
+  }
+
+  async suiteChanged(view) {
+    const i=view.index,prior=this.suiteViews[i];
+    if(prior && prior.revision>=view.revision)return;
+    this.suiteViews[i]=view;
+    let changed=false;
+    for(const p of this.players.values()){
+      if(p.zone!=="emberden")continue;
+      if((p.suite?.index===i || p.suiteEntry?.index===i) && !view.members.includes(p.id)){
+        p.suite=p.suiteEntry=null;changed=true;this.saveAttachment(p);
+      }
+      this.sendSuite(p,view);
+    }
+    if(changed)this.updateVoice();
+    await this.ctx.storage.put("suiteViews",this.suiteViews);
+  }
+
+  async suiteCommand(p,msg) {
+    const {op,index,generation}=msg, token=p.connectionToken;
+    const internal=op==="disconnect" || op==="leave";
+    if(!this.env.GAMES || this.copy)return;
+    if(!internal && (p.zone!=="emberden" || !p.body || p.held || p.cabinet))return;
+    const crossing=op==="claim" || op==="enter";
+    if(crossing && (p.suiteEntry && p.suiteEntry.index!==index || p.suite && p.suite.index!==index || !pokerSuites.atDoor(p,index) || p.pokerVoice!=null)){
+      this.send(p.ws,{t:"suite",error:"Stand at the suite entrance with a free Ooga."});return;
+    }
+    if(crossing)p.suitePending=true;
+    try{
+      const link=op==="invite"?randomToken():typeof msg.arg==="string"?msg.arg:null;
+      const arg=link?await sha256Hex(link):msg.arg;
+      const name="poker:"+pokerSuites.privateVenues[index]+":v1";
+      const host=this.env.GAMES.get(this.env.GAMES.idFromName(name));
+      const result=await host.changeSuite(name,p.id,generation,op,arg);
+      if(!result)return;
+      const {ok,...view}=result;
+      if(crossing && ok && (this.players.get(p.id)!==p || p.held || !p.body || p.connectionToken!==token || p.zone!=="emberden" || !pokerSuites.atDoor(p,index))){
+        const cancelled=await host.changeSuite(name,p.id,view.generation,"disconnect");
+        if(cancelled)await this.suiteChanged(cancelled);
+        return;
+      }
+      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.saveAttachment(p);}
+      await this.suiteChanged(view);
+      if(internal || p.connectionToken!==token || p.held || this.players.get(p.id)!==p)return;
+      if(!ok)this.send(p.ws,{t:"suite",error:"Suite access was declined or the session changed."});
+      else if(op==="invite")this.send(p.ws,{t:"suite",index,generation,link});
+      else if(!crossing)this.send(p.ws,{t:"suite",confirmed:op,index,generation});
+    } finally {if(crossing)p.suitePending=false;}
+  }
+
+  releaseSuite(p,op) {
+    const old=p.suite || p.suiteEntry;
+    if(!old)return;
+    p.suite=p.suiteEntry=null;
+    this.background(this.suiteCommand(p,{op,index:old.index,generation:old.generation}));
+  }
+
+  suitePose(p,msg) {
+    if(p.zone!=="emberden")return true;
+    const index=pokerSuites.atSuite(msg), view=this.suiteViews?.[index];
+    if(p.suiteEntry && index!==p.suiteEntry.index && !pokerSuites.atDoor(msg,p.suiteEntry.index))this.releaseSuite(p,"leave");
+    if(index>=0 && (!view || view.available || !view.members.includes(p.id)))return false;
+    if(p.suite && p.suite.index!==index){
+      this.releaseSuite(p,"leave");this.updateVoice();
+    }
+    if(index>=0 && view && !view.available && !p.suite){
+      if(!pokerSuites.atDoor(p,index) || !pokerSuites.atDoor(msg,index) || p.suiteEntry?.generation!==view.generation || p.suiteEntry.index!==index || msg.j)return false;
+      p.suiteEntry=null;p.suite={index,generation:view.generation};
+      this.saveAttachment(p);this.updateVoice();
+    }
+    return true;
   }
 
   exhibitInReach(p,index) {
@@ -835,6 +925,7 @@ export class Room extends DurableObject {
     if (this.players.get(p.id) !== p || p.held) return;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
     this.finishExhibit(p);
+    this.releaseSuite(p,"disconnect");
     this.sockets.delete(p.ws);
     // A wake never rebuilds the player from the socket it lost (the constructor reads attachments).
     try { p.ws.serializeAttachment(null); } catch { /* already closed */ }
@@ -903,6 +994,7 @@ export class Room extends DurableObject {
   // while the room is still locked, the air hockey tables, a Block Frenzy match, and a doorway crossing under way.
   rearrive(p) {
     this.showExhibits(p);
+    this.showSuites(p);
     const lock = p.roomLock && this.roomOf(p.zone) === p.roomLock.room ? this.roomLocks.get(p.roomLock.room) : null;
     if (lock) this.send(p.ws, { t: "door", op: "room-pin", room: p.roomLock.room, pin: lock.pin });
     hockey.arrive(this, p);
@@ -1013,10 +1105,11 @@ export class Room extends DurableObject {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
+    if(msg.t==="suite"){if(!p.suitePending)return this.suiteCommand(p,msg);return;}
     if (msg.t === "studio") {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
-      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt)) return;
+      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.suitePose(p,msg)) return;
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
       if (msg.g && p.body && p.body.startsWith("gorilla:")) { p.g = msg.g; p.gx = msg.gx || null; }
@@ -1072,8 +1165,10 @@ export class Room extends DurableObject {
       if (msg.name !== "arcade.hall") hockey.leave(this, p.id);
       if (msg.name !== BLOCK.ZONE) block.leave(this, p.id);
       this.finishExhibit(p);
+      this.releaseSuite(p,"leave");
       p.zone = msg.name;
       this.showExhibits(p);
+    this.showSuites(p);
       duel.check(this, p);
       tessQueue.presence(this, p);
       this.inspect.event("zone", p, { from, to: p.zone });
@@ -1201,6 +1296,7 @@ export class Room extends DurableObject {
       return;
     } else if (msg.t === "body") {
       if (msg.name === p.body) return;
+      this.releaseSuite(p,"leave");
       this.finishExhibit(p);
       if (msg.name !== null && !cast) { this.send(ws, { t: "release", name: msg.name, reason: "catalog-unavailable" }); return; }
       hockey.leave(this, p.id);
@@ -1326,6 +1422,7 @@ export class Room extends DurableObject {
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
     this.finishExhibit(p);
+    this.releaseSuite(p,"disconnect");
     if (p.held) { clearTimeout(p.held.timer); p.held = null; }
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("drop", p, error, { t }); } };
     if (this.inspect.on) step("inspect", () => this.inspect.event("leave", p, { reason, ...detail, zone: p.zone, on: Date.now() - p.joinedAt, heard: Date.now() - this.heardAt(p), voice: inVoice(p) }));

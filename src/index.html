@@ -2252,6 +2252,12 @@
       </dialog>
       <!-- Cold Storage's frozen coin (scene-poker.js, poker-hud.js `htlc`): the padlock opens for the words whose SHA-256 it
            shows, checked on this page; the card after it is pretend, carved words with nothing a wallet could read. -->
+      <dialog class="htlc-card" id="den-suite" aria-labelledby="den-suite-title">
+        <h3 id="den-suite-title"></h3>
+        <section data-suite-body></section>
+        <p role="status"></p>
+        <div><button type="button" data-suite-close>Close</button></div>
+      </dialog>
       <dialog class="htlc-card" id="htlc-lock" aria-labelledby="htlc-lock-title" aria-describedby="htlc-lock-help">
         <h3 id="htlc-lock-title">Frosted padlock</h3>
         <p id="htlc-lock-help">It opens for the word whose SHA-256 is frosted on it.</p>
@@ -3387,6 +3393,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-holiday.js" data-defer="poker"></script>
   <script src="js/poker-models.js" data-defer="poker"></script>
   <script src="js/poker-basement.js" data-defer="poker"></script>
+  <script src="js/poker-suites.js" data-defer="poker"></script>
   <script src="js/poker-deal.js" data-defer="poker"></script>
   <script src="js/blackjack-dealer.js" data-defer="poker"></script>
   <script src="js/poker-block-light.js" data-defer="poker"></script>

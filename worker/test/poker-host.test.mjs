@@ -415,7 +415,7 @@ test("a table that fails to let go of an account on deletion is asked again", as
     if (id.name === TABLE && n === 1) throw new Error("overloaded");
     return true;
   } }) };
-  assert.equal(await forgetGameAccounts({ GAMES }, 123, [0]), TABLE_COUNT + blackjack.venues.length + rescue.venues.length, "every table confirmed in the end");
+  assert.equal(await forgetGameAccounts({ GAMES }, 123, [0]), poker.venues.length + blackjack.venues.length + rescue.venues.length, "every table confirmed in the end");
   assert.equal(tries.get(TABLE), 2);
   assert.equal(tries.get("poker:table-2:v1"), 1);
 });
@@ -549,14 +549,14 @@ test("the lobby reads every table's public summary once, then serves it from the
 test("deleting an account reaches every table that keeps chips", async () => {
   const forgotten = [];
   const GAMES = { idFromName: (name) => ({ name }), get: (id) => ({ forgetAccount: async (name, who) => { assert.equal(name, id.name); forgotten.push([name, who]); return true; } }) };
-  assert.equal(await forgetGameAccounts({ GAMES }, 123), TABLE_COUNT + blackjack.venues.length + rescue.venues.length);
-  assert.deepEqual(forgotten.map(([name]) => name), [...VENUES.map(v => gameName("poker", v)), ...blackjack.venues.map(v => gameName("blackjack", v)), gameName(rescue.id, "dsb")]);
+  assert.equal(await forgetGameAccounts({ GAMES }, 123), poker.venues.length + blackjack.venues.length + rescue.venues.length);
+  assert.deepEqual(forgotten.map(([name]) => name), [...poker.venues.map(v => gameName("poker", v)), ...blackjack.venues.map(v => gameName("blackjack", v)), gameName(rescue.id, "dsb")]);
   assert.ok(forgotten.every(([, who]) => who === 123));
   const { worker } = routeFixture({ cast: CAST });
   forgotten.length = 0;
   const response = await worker.fetch(new Request(`${SITE}/api/me`, { method: "DELETE", headers: { origin: SITE, cookie: "__Host-obl_session=held" } }), { SITE_ORIGIN: SITE, DB: database("new-ooga"), GAMES });
   assert.equal(response.status, 204);
-  assert.equal(forgotten.length, TABLE_COUNT + blackjack.venues.length + rescue.venues.length, "DELETE /api/me asked every table");
+  assert.equal(forgotten.length, poker.venues.length + blackjack.venues.length + rescue.venues.length, "DELETE /api/me asked every table");
 });
 
 // ---------- review findings (#967) ----------
@@ -2191,4 +2191,61 @@ test("legacy adoption imports once, and the host creates a single pile for a com
   assert.equal(h.host.game.save().sim.nextPile,before+1);
   assert.deepEqual(h.stored.get("game").data.sim.piles.at(-1),[before,1250,100,0]);
   assert.equal(h.stored.get("account:1").dog.id,dog.id);
+});
+
+test("private suite claims serialize, grants bind once, and a revoked watch ends before another hand", async () => {
+  const h=harness(),name=gameName("poker","suite-p1");
+  await h.ready();
+  const command=(id,op,arg,generation=1)=>h.host.changeSuite(name,id,generation,op,arg);
+  const [first,second]=await Promise.all([command(1,"claim",null,0),command(2,"claim",null,0)]);
+  assert.equal(first.ok,true);assert.equal(second.ok,false);
+  assert.equal((await h.watcher(name)).res.status,403);
+  assert.equal((await h.player(2,name)).res.status,403);
+  const token="c".repeat(64);
+  assert.equal((await command(1,"invite",token)).ok,true);
+  assert.equal((await command(2,"redeem",token)).ok,true);
+  assert.equal((await command(3,"redeem",token)).ok,false);
+  assert.equal((await h.player(2,name)).res.status,403);
+  assert.equal((await command(2,"enter")).ok,true);
+  let crossed=false;
+  h.host.env.ROOM={getByName:()=>({suitePresent:(id,index,generation)=>crossed && id===2 && index===0 && generation===1})};
+  assert.equal((await h.player(2,name)).res.status,403);
+  crossed=true;
+  const {ws}=await h.player(2,name);
+  assert.ok(ws && states(ws).length);
+  assert.equal(await h.host.summary(name),null);
+  assert.equal(h.host.inspectState().game,undefined);
+  assert.equal((await command(1,"revoke",token)).ok,true);
+  assert.equal(ws.closed.reason,"suite closed");
+  assert.equal((await h.player(2,name)).res.status,403);
+  assert.equal((await command(1,"leave")).available,true);
+  assert.equal((await command(3,"claim")).generation,2);
+  assert.equal((await command(2,"redeem",token)).ok,false);
+  assert.equal((await command(2,"enter",null,2)).ok,false);
+});
+
+test("suite host transfer waits for the original lease through restart and preserves the longest admitted guest", async () => {
+  const h=harness(),name=gameName("poker","suite-p3");
+  await h.ready();
+  await h.host.changeSuite(name,1,0,"claim");
+  for(const guest of [3,2]){
+    await h.host.changeSuite(name,1,1,"allow",guest);
+    await h.host.changeSuite(name,guest,1,"enter");h.run(1);
+  }
+  await h.host.changeSuite(name,1,1,"disconnect");
+  const resumed=harness({stored:h.stored,now:h.clock.now+59999});
+  await resumed.ready();
+  const s=resumed.host.suite;
+  protocol.pokerSuites.reconcile(s,resumed.clock.now,true);assert.equal(s.host,1);
+  protocol.pokerSuites.reconcile(s,resumed.clock.now+1,true);assert.equal(s.host,3);
+  assert.equal(protocol.pokerSuites.suiteAdmin(s,1),false);
+  assert.deepEqual(Object.keys(protocol.pokerSuites.summary(s,2)).sort(),["available","generation","index","opened","revision"]);
+});
+
+test("private voice stays inside an admitted generation, even for linked accounts", () => {
+  const players=[1,2,3,4].map(id=>({id,body:"p"+id,zone:"emberden",voice:{track:"mic",sub:"sub"},
+    suite:id===4?null:{index:0,generation:id===3?2:1}}));
+  const links=new Map([[1,new Set([4])],[4,new Set([1])]]);
+  const peers=protocol.voicePeers(players,null,links);
+  assert.deepEqual(peers.get(1),[2]);assert.deepEqual(peers.get(2),[1]);assert.deepEqual(peers.get(3),[]);assert.deepEqual(peers.get(4),[]);
 });

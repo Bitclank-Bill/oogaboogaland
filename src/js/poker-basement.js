@@ -150,9 +150,23 @@
     };
     add(rug,-6,lower,0,0,7.4,6.8);
     chandelier(-6,0,top,1);
+    root.suiteDoors=[];
     for(const q of suites){
       yield* BL.buildTasks.pause(slice);
       const {x,y,x0,x1,door,sign}=q,v=y+6,face=door+sign*.4;
+      // The hinge sits on the room side. At ninety degrees both leaves clear the gallery.
+      const leaves=[],signs=[];
+      for(const side of [-1,1]){
+        const leaf=M.merge(M.box({w:.10,h:3.14,d:1.18,color:walnut,offset:{x:0,y:1.57,z:-side*.59}}),
+          M.box({w:.12,h:2.74,d:.94,color:gold,offset:{x:0,y:1.57,z:-side*.59}}),
+          M.box({w:.14,h:2.62,d:.82,color:green,offset:{x:0,y:1.57,z:-side*.59}}));
+        leaves.push(add(leaf,face,y,side*1.2,-side*sign*Math.PI/2));
+      }
+      for(const text of ["AVAILABLE","PRIVATE"]){
+        const plaque=BL.pokerIce.line("P"+(root.suiteDoors.length+1)+" "+text,.053,gold,renderer.kind==="canvas2d");
+        const n=add(plaque.geometry,face-sign*.16,y+3.68,0,-sign*Math.PI/2);n.visible=!signs.length;signs.push(n);
+      }
+      root.suiteDoors.push({leaves,signs});
       for(const z of [-12,12])box(x0,x1,y,v,z-.15,z+.15,green);
       for(const [a,b] of [[-12,-1.2],[1.2,12]]){
         box(face-.10,face+.10,y,v,a,b,green);
@@ -194,5 +208,5 @@
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
 })();

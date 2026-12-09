@@ -683,6 +683,37 @@ test("Studio wake migrates old snapshots, clamps catalogue edits and rechecks co
   assert.equal(removed.studio.source, studio.STUDIO_SOURCES[0].id); assert.equal(removed.studio.playing, false); assert.equal(removed.studio.position, 0);
 });
 
+test("suite grants permit a doorway crossing, never a direct jump, another guest or a stale generation",async()=>{
+  const Room=roomClass(),room=Object.create(Room.prototype),saved=[];
+  room.players=new Map();room.sockets=new Map();room.suiteViews=[];room.updateVoice=()=>{};room.saveAttachment=()=>{};
+  room.ctx={storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
+  const add=id=>{
+    const messages=[],ws={send:t=>messages.push(JSON.parse(t))};
+    const p={ws,id,messages,x:-17.5,z:0,y:-7.8,zone:"emberden",body:"visitor"};
+    room.players.set(id,p);room.sockets.set(ws,p);return p;
+  };
+  const host=add(1),visitor=add(2);
+  const view={index:0,revision:2,generation:1,available:false,opened:123,host:1,members:[1]};
+  await room.suiteChanged(view);
+  assert.equal(visitor.messages[0].admitted,false);
+  assert.equal(visitor.messages[0].members,undefined);
+  assert.equal(visitor.messages[0].host,false);
+  const door={x:-18.5,y:-7.8,z:0};
+  host.suiteEntry={index:0,generation:1};
+  assert.equal(room.suitePose(visitor,door),false);
+  assert.equal(room.suitePose(host,{...door,x:-27}),false);
+  assert.equal(room.suitePose(host,{...door,j:1}),false);
+  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(room.suitePose(host,door),true);
+  Object.assign(host,door);
+  assert.equal(room.suitePresent(1,0,1),true);
+  assert.equal(room.suitePresent(1,0,2),false);
+  await room.suiteChanged({...view,members:[],revision:3});
+  await room.suiteChanged(view);
+  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(saved.length,2);
+});
+
 test("treasury visitors share one timed machine movement, including arrivals and cancellation", () => {
   const Room=roomClass(), room=Object.create(Room.prototype);
   room.env={};room.sockets=new Map();room.players=new Map();room.chatBuckets=new Map();room.pinTries=new Map();

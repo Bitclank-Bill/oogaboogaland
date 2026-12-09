@@ -41134,9 +41134,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       __ooga.advance(.1,1/30);
     };
-    // From the deck's first slab back onto the walkway's gap, then out along the bridge to the chapel's forecourt.
-    D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:C.HEAD_Z-1},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
-    hold("s",()=>feet.z>C.HEAD_Z+1.5,4);
+    // Step through the west junction onto the lantern walk before crossing to the forecourt.
+    const junction=BL.pokerPromenade;
+    D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:junction.joinZ},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
+    hold("a",()=>feet.x<junction.joinX-1.5,4);
     const zoneAtHead=P.crossing.zone;route.push(P.salon);
     // The fog: what is drawn (\`drawn\`, through the visible graph), the fog past the Ooga, the light set, at each stage.
     const drawn=n=>{let on=false;if(n)BL.scene.traverseVisible(BL.scenes.poker.root,x=>{if(x===n)on=true;});return on;};
@@ -41278,7 +41279,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const railsDrawn=exteriorVisible(false);
     // Back out of the door, round the sectional by the side aisle, over the bridge and onto the walkway.
     hold("d",()=>feet.x>=C.X+6,10);hold("s",()=>feet.z>=C.FRONT_Z-1.5,20);hold("a",()=>feet.x<=C.X+.2,10);
-    hold("s",()=>feet.z>C.HEAD_Z+1.5,40);route.push(P.salon);
+    hold("s",()=>feet.z>=junction.joinZ,40);hold("a",()=>feet.x<junction.joinX-1.5,5);route.push(P.salon);
     __ooga.advance(1.2,1/30);
     railsOutside &&= exteriorVisible(true);
     const salonBack=P.salon,lightCountBack=RO.lightCount,fogBack=RO.fog?[...RO.fog]:[null];
@@ -41387,8 +41388,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const climbed = cave.root.position.y > cave.baseY+.1;
     const C = BL.pokerCrossing, launches = [];
     // Return from the bridge onto the walkway, then launch on the island and inside the nave.
-    for (const z of [C.HEAD_Z-8, C.HEAD_Z+1.5, C.LAND_Z-6, C.FRONT_Z-5]) {
-      at(C.X,z);
+    for (const [x,z] of [[C.X,C.HEAD_Z-8],[-30.5,-80],[C.X,C.LAND_Z-6],[C.X,C.FRONT_Z-5]]) {
+      at(x,z);
       const feet = cave.root.position.y;
       // Exercise held Space, including the small step down from the bridge deck onto the island.
       const equipped = !!cave.jet;
@@ -41667,15 +41668,14 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       return dir*(destination-p[axis])<=.01;
     };
-    const grounded=()=>player.hop===0 && Math.abs(p.y-player.baseY-G.TERRACE.top)<.015;
+    const grounded=()=>player.hop===0 && Math.abs(p.y-player.baseY-(BL.pokerTreasury.inside(p.x,p.z)?0:G.TERRACE.top))<.015;
     const east=step("d","x",25.55),north=step("w","z",-38.85);
     const atVault=step("a","x",0) && grounded() && D.poker.salon===-1 && D.poker.room.hall.aquarium.root.visible;
     __ooga.advance(.4,.04);
     const viewAtVault=D.camera.target.z < -36;
-    // The walkway's gap at the bridge head opens onto the deck: out a few metres and back to the lap's line.
-    const C=BL.pokerCrossing,toHead=step("a","x",C.X),onDeck=step("w","z",C.HEAD_Z-1.5) && D.poker.crossing.zone===1 && grounded(),
-      offDeck=step("s","z",-38.85) && D.poker.crossing.zone===0 && grounded();
-    const deck=toHead && onDeck && offDeck;
+    // The public treasury interrupts the old waterside lap. Cross its spine and rejoin the terrace through its west opening.
+    const deck=step("a","x",-6) && step("w","z",-45) && grounded() && D.poker.crossing.zone===0 &&
+      step("s","z",-38.85) && grounded();
     const west=step("a","x",-25.55-BL.pokerFloor.WEST_EXTENSION),alongWater=step("s","z",0) && grounded();
     __ooga.advance(.4,.04);
     const viewAtWater=D.camera.target.x < -24-BL.pokerFloor.WEST_EXTENSION;
