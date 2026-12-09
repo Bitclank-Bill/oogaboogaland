@@ -32,7 +32,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import {
-  pokerSuites, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
+  rollers, pokerSuites, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
   GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE,
@@ -78,7 +78,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
     this.copy = copyRoom.of(ctx && ctx.id && ctx.id.name);
-    this.suiteViews=[];
+    this.suiteViews=[];this.rollers=rollers.fresh();
     this.catalog = roomCatalog.create(env, CAST_ROWS, castIndex, () => Date.now());
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
@@ -188,6 +188,13 @@ export class Room extends DurableObject {
         this.clouds = audienceRoom.cleanClouds(this, clouds && clouds.list);
         this.cloudsRev = clouds && Number.isSafeInteger(clouds.revision) ? clouds.revision : 0;
       }, () => { this.clouds = []; this.cloudsRev = 0; });
+      await this.restoring("rollers",state=>{
+        if(!state)return;
+        this.rollers=state;
+        for(const g of state.grants)if(!this.players.has(g.id) && !g.until)rollers.disconnect(state,g.id,Date.now());
+        state.chase=state.chase.filter(a=>this.players.has(a.id));
+        this.advanceRollers();
+      });
       await this.restoring("suiteViews",views=>{if(Array.isArray(views))this.suiteViews=views;});
       await this.restoring("voiceLinks", (links) => { this.links = restoreLinks(links); });
       if (this.copy) await this.restoring("copy", (saved) => copyRoom.restore(this, saved));
@@ -383,6 +390,83 @@ export class Room extends DurableObject {
   broadcastZone(zone, msg) {
     const text = JSON.stringify(msg);
     for (const p of this.players.values()) if (p.zone === zone) this.send(p.ws, text);
+  }
+
+  deckGuest(id) {
+    const p=this.players.get(id),s=this.rollers;
+    return !!p && !!p.body && !p.held && p.zone==="emberden" && rollers.deck(p) &&
+      !!rollers.guest(s,id) && !rollers.controlled(s,id);
+  }
+
+  showRollers(p) {
+    if(!this.rollers || p.zone!=="emberden")return;
+    const {revision,floor,trip,guards,catch:held,pane}=this.rollers;
+    this.send(p.ws,{t:"rollers",revision,floor,trip,guards,held,pane,admitted:!!rollers.guest(this.rollers,p.id)});
+  }
+
+  advanceRollers() {
+    const s=this.rollers,now=Date.now();
+    clearTimeout(this.rollerTimer);
+    const prior=s.catch,trip=s.trip;
+    rollers.advance(s,this.players,now);
+    s.revision++;
+    for(const p of this.players.values()){
+      if(p.zone!=="emberden")continue;
+      if(prior && !s.catch && prior.id===p.id || trip && trip!==s.trip && trip.riders.some(r=>r.id===p.id)){
+        this.saveAttachment(p);this.dirty=true;this.scheduleFlush();
+      }
+      this.showRollers(p);
+    }
+    // A pursuit can be reconstructed from saved poses. Commit phase transitions and trips,
+    // never write storage for each step along a patrol route.
+    if(!s.chase.length || s.catch!==prior || trip!==s.trip || !this.rollerSaved || now-this.rollerSaved>=1000){
+      this.rollerSaved=now;this.background(this.ctx.storage.put("rollers",s));
+    }
+    const wait=rollers.delay(s,now);
+    if(Number.isFinite(wait))this.rollerTimer=setTimeout(()=>this.advanceRollers(),wait);
+  }
+
+  async rollerEntry(p,floor) {
+    const s=this.rollers,token=p.connectionToken;
+    if(!s || this.copy || p.suite || p.suiteEntry || p.rollerCheck || p.held || !p.body || p.zone!=="emberden" || p.cabinet ||
+      rollers.controlled(s,p.id) || (floor==null?!rollers.deck(p):!rollers.near(p,floor)))return;
+    p.rollerCheck=true;
+    try{
+      const qualified=floor===15.2 || !!rollers.guest(s,p.id) || await rollers.qualifies(this.env,p.id);
+      if(this.players.get(p.id)!==p || p.connectionToken!==token || !p.body || p.held || p.zone!=="emberden")return;
+      if(floor==null){
+        if(!rollers.deck(p))return;
+        rollers.visit(s,p,qualified,Date.now());
+      }else{
+        const error=rollers.request(s,p,floor,qualified,Date.now());
+        if(error)this.send(p.ws,{t:"rollers",error});
+      }
+      this.advanceRollers();
+    }catch{
+      this.send(p.ws,{t:"rollers",error:"Chip account unavailable. Please try again."});
+    }finally{p.rollerCheck=false;}
+  }
+
+  rollerPose(p,msg) {
+    if(!this.rollers || p.zone!=="emberden")return true;
+    const s=this.rollers;
+    if(rollers.controlled(s,p.id))return false;
+    const grant=rollers.guest(s,p.id),chasing=s.chase.some(a=>a.id===p.id);
+    if(rollers.deck(msg)){
+      if(grant)grant.until=0;
+      else if(!chasing && !p.rollerCheck)this.background(Promise.resolve().then(()=>this.rollerEntry(p,null)));
+    }else if((grant || chasing) && !rollers.near(msg,15.2)){
+      rollers.leave(s,p.id);this.advanceRollers();
+    }
+    return true;
+  }
+
+  exitRollers(p,lost) {
+    const s=this.rollers;
+    if(!s || !rollers.guest(s,p.id) && !s.chase.some(a=>a.id===p.id) && !rollers.controlled(s,p.id))return;
+    if(lost)rollers.disconnect(s,p.id,Date.now());
+    else rollers.leave(s,p.id);
+    this.advanceRollers();
   }
 
   suitePresent(id,index,generation) {
@@ -925,7 +1009,7 @@ export class Room extends DurableObject {
     if (this.players.get(p.id) !== p || p.held) return;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
     this.finishExhibit(p);
-    this.releaseSuite(p,"disconnect");
+    this.releaseSuite(p,"disconnect");this.exitRollers(p,true);
     this.sockets.delete(p.ws);
     // A wake never rebuilds the player from the socket it lost (the constructor reads attachments).
     try { p.ws.serializeAttachment(null); } catch { /* already closed */ }
@@ -994,7 +1078,7 @@ export class Room extends DurableObject {
   // while the room is still locked, the air hockey tables, a Block Frenzy match, and a doorway crossing under way.
   rearrive(p) {
     this.showExhibits(p);
-    this.showSuites(p);
+    this.showSuites(p);this.showRollers(p);
     const lock = p.roomLock && this.roomOf(p.zone) === p.roomLock.room ? this.roomLocks.get(p.roomLock.room) : null;
     if (lock) this.send(p.ws, { t: "door", op: "room-pin", room: p.roomLock.room, pin: lock.pin });
     hockey.arrive(this, p);
@@ -1105,11 +1189,12 @@ export class Room extends DurableObject {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
+    if(msg.t==="lift")return this.rollerEntry(p,msg.floor);
     if(msg.t==="suite"){if(!p.suitePending)return this.suiteCommand(p,msg);return;}
     if (msg.t === "studio") {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
-      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.suitePose(p,msg)) return;
+      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
       if (msg.g && p.body && p.body.startsWith("gorilla:")) { p.g = msg.g; p.gx = msg.gx || null; }
@@ -1165,10 +1250,10 @@ export class Room extends DurableObject {
       if (msg.name !== "arcade.hall") hockey.leave(this, p.id);
       if (msg.name !== BLOCK.ZONE) block.leave(this, p.id);
       this.finishExhibit(p);
-      this.releaseSuite(p,"leave");
+      this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.zone = msg.name;
       this.showExhibits(p);
-    this.showSuites(p);
+      this.showSuites(p);this.showRollers(p);
       duel.check(this, p);
       tessQueue.presence(this, p);
       this.inspect.event("zone", p, { from, to: p.zone });
@@ -1422,7 +1507,7 @@ export class Room extends DurableObject {
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
     this.finishExhibit(p);
-    this.releaseSuite(p,"disconnect");
+    this.releaseSuite(p,"disconnect");this.exitRollers(p,true);
     if (p.held) { clearTimeout(p.held.timer); p.held = null; }
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("drop", p, error, { t }); } };
     if (this.inspect.on) step("inspect", () => this.inspect.event("leave", p, { reason, ...detail, zone: p.zone, on: Date.now() - p.joinedAt, heard: Date.now() - this.heardAt(p), voice: inVoice(p) }));

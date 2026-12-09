@@ -105,7 +105,7 @@ export const HAND_GAP_MS = RULES.PACES[0] * 1000, FIRST_DEAL_MS = 2000, AWAY_MS 
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
 const THINK_EASY = [400, 1200], THINK_CALL = [800, 2000], THINK_BIG = [1600, 4000], TANK = [4000, 5800], TANK_CHANCE = 0.08;
 const ACTIONS = new Set(["fold", "check", "call", "raise"]);
-const allVenues=Object.freeze([...VENUES,...privateVenues]);
+const allVenues=Object.freeze([...VENUES,...privateVenues,"hr-p1","hr-p2","hr-p3","hr-p4"]);
 /** The action clocks a table's host may choose, seconds; the default is ACTION_MS's. */
 export const ACT_CHOICES = Object.freeze([10, 15, 20, 30, 45]);
 const ACT_DEFAULT = ACTION_MS / 1000;
@@ -757,6 +757,11 @@ const create = (now, env, name = "") => {
       // Moved with nobody here (an alarm): the pause a return shifts by is from now, not from when the last page left.
       if (changed && !connected) pausedAt = at;
       return changed;
+    },
+    ownedStack(id,sid){
+      const q=people.get(id);
+      if(!q || q.sid!==sid || q.job || seatOf(q)<0)return null;
+      return stackOf(q);
     },
     suiteSettled: () => !peopleInHand() && !held.size && !debts.size && ![...people.values()].some(q=>q.pending>=0 || seatOf(q)>=0 || q.want),
     running: () => connected > 0,

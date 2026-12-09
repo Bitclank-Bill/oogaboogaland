@@ -188,6 +188,7 @@ export class GameHost extends DurableObject {
     if (!kind) return false;
     this.name = name;
     this.kind = kind;
+    this.highRoller=/^(poker:hr-p|blackjack:hr-b)[1-4]:v1$/.test(name);
     this.suiteIndex=pokerSuites.suiteIndex(name);
     if(this.suiteIndex>=0)this.suite=pokerSuites.emptySuite();
     this.game = kind.create(Date.now(), this.env, name);
@@ -206,6 +207,7 @@ export class GameHost extends DurableObject {
     if (!this.bind(name)) return new Response("No such game", { status: 404 });
     if (watching && !this.kind.watchers) return new Response("Sign in first", { status: 403 });
     if(this.suite && (!who || !pokerSuites.insideSuite(this.suite,who.id)))return new Response("Private suite",{status:403});
+    if(this.highRoller && (!who || !await this.env.ROOM.getByName("island").deckGuest(who.id)))return new Response("High Rollers guests only",{status:403});
     const generation = this.forgetGeneration, suiteGeneration=this.suite?.generation;
     if(this.suite){
       const room=this.env.ROOM.getByName("island");
@@ -267,6 +269,17 @@ export class GameHost extends DurableObject {
     const now = Date.now(), name = this.kind.bucketOf(msg.t), b = this.kind.buckets[name];
     const bucket = p.buckets[name] || (p.buckets[name] = { tokens: b.burst, at: now });
     if (!takeToken(bucket, b.rate, now, b.burst)) return;
+    if(this.highRoller && msg.t==="sit"){
+      return this.env.ROOM.getByName("island").deckGuest(p.id).then(ok=>{
+        if(this.byWs(ws)!==p)return;
+        if(ok)return this.applyMessage(p,msg,Date.now());
+        else this.evict(p,"visit ended");
+      });
+    }
+    return this.applyMessage(p,msg,now);
+  }
+
+  applyMessage(p,msg,now) {
     // Saved before the state goes out, so a durable kind's page hears only what storage holds.
     // `{ relay }` hands what one page said on to the others (`relay`), nothing kept and no state sent.
     const said = this.game.message(p, msg, now), changed = !!said && !said.relay;
@@ -396,6 +409,11 @@ export class GameHost extends DurableObject {
 
   // Trusted RPC from the island room. Occupancy gates the socket at the same object that sends cards.
   // Only the room gets member ids. Its hallway broadcast uses the public fields alone.
+  ownedStack(name,id,sid) {
+    if(!this.bind(name) || !this.game.ownedStack || !Number.isSafeInteger(id) || !sid)return null;
+    return this.game.ownedStack(id,sid);
+  }
+
   suiteView() {
     const s=this.suite;
     return {...pokerSuites.summary(s,this.suiteIndex),host:s.host,members:s.occupants.filter(p=>p.present).map(p=>p.id)};
@@ -422,7 +440,7 @@ export class GameHost extends DurableObject {
 
   // Called by the Worker for the lobby (game-summaries.js): the game's short public summary, or null.
   async summary(name, named = false) {
-    if (!this.bind(name) || this.suite || !this.game.summary) return null;
+    if (!this.bind(name) || this.highRoller || this.suite || !this.game.summary) return null;
     return this.game.summary(Date.now(), named);
   }
 
