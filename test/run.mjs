@@ -45669,6 +45669,27 @@ const pokerMarbleHallChecks = (BL) => {
     const up = x => Math.ceil(x / 0.05 - 1e-9) * 0.05;
     record("poker statues: every statue's baked bounds lie inside the exported walk-block footprint, measured from the bakes and rounded up to 0.05 m",
       inFootprint && Math.abs(P.PLINTH.reach - up(reach)) < 1e-9 && Math.abs(P.PLINTH.side - up(side)) < 1e-9, JSON.stringify({ reach, side }));
+    // Rule: in December (`build(lite, true)`) each figure wears a Santa hat and the glass a holly wreath; the hats stay
+    // inside the same walk-block footprint, the groups keep their shape, and the plain bakes are the same objects as before.
+    const festive = { ok: true, hats: 0 };
+    for (const lite of [false, true]) {
+      const plain = P.build(lite), dressed = P.build(lite, true), red = BL.math.hexToRgb("#b3192d").join();
+      dressed.root.children.forEach((group, i) => {
+        const [, statue] = group.children, before = plain.root.children[i].children[1];
+        festive.ok = festive.ok && group.children.length === 3;
+        if (i === 6) { festive.ok = festive.ok && statue.children.length === before.children.length + 1; return; }
+        const g = statue.geometry, v = g.verts;
+        for (let k = 0; k < v.length; k += 3) if (Math.abs(v[k]) > P.PLINTH.side || v[k + 2] > P.PLINTH.reach || v[k + 2] < -P.PLINTH.w / 2) festive.ok = false;
+        const hat = g.faces.some(f => f.color.join() === red);
+        if (hat) festive.hats++;
+        festive.ok = festive.ok && hat && g !== before.geometry && g.faces.length > before.geometry.faces.length && statue.children.length === 0
+          && !before.geometry.faces.some(f => f.color.join() === red);
+      });
+      festive.ok = festive.ok && P.build(lite).root.children.every((group, i) => group.children[1].geometry === plain.root.children[i].children[1].geometry);
+      plain.dispose(); dressed.dispose();
+    }
+    record("poker statues: in December each figure wears a Santa hat and the glass a holly wreath, inside the same footprint, and the plain bakes are untouched",
+      festive.ok && festive.hats === 14, JSON.stringify(festive));
     record("poker statues: each of the seven figures is one cached geometry on its plinth under 3.2 m, with the same invented face", statuesOk && names.size === 1 && !names.has(undefined));
     record("poker gallery: the seventh plinth holds a full-length live mirror inside a flowing border of original Hub glyphs that settles under reduced motion", mirrorOk);
     // Rule: each plaque carries its figure's name, first name over surname, in carved cells on the shared plate and inside it.
