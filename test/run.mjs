@@ -22091,6 +22091,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         const pet = data.nodes[data.parts.dog], mesh = data.geometries[pet.geometry], colors = atob(mesh.colors);
         mesh.colors = btoa(String.fromCharCode(5, 211, 245) + colors.slice(3));
         pet.position[0] += 0.025;
+        pet.rotation[0] = 0.11;
         data.nodes[pet.legs[0]].rotation[1] = 0.18;
         data.nodes[pet.legs[0]].rotation[2] = 0.09;
         data.nodes[pet.tail].rotation[2] = -0.24;
@@ -22129,7 +22130,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
           && mesh.faces[0].color.join(",") === "5,211,245",
         styled: !!rendered.restyled === !!c.ghostTrack, ghost: !!c.ghostTrack,
         newSide: Math.abs(pet.side - side - 0.025) < 0.000001,
-        authoredAxes: pet.node.legs[0].rotation.y === 0.18 && pet.node.legs[0].rotation.z === 0.09
+        authoredAxes: pet.node.rotation.x === 0.11 && pet.node.legs[0].rotation.y === 0.18 && pet.node.legs[0].rotation.z === 0.09
           && pet.node.tail.rotation.z === -0.24,
         shown: shown(c)
       };

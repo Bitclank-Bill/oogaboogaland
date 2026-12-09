@@ -162,7 +162,10 @@
               if (!tail && !leg) node.rotation.x = b.rotation.x;
               if (!tail) node.rotation.y = b.rotation.y;
               node.rotation.z = b.rotation.z;
-            } else if ((!petRoot || !cave.pet) && resting(node.rotation, a.rotation)) follow(node.rotation, b.rotation);
+            } else if (petRoot && cave.pet) {
+              // The follower drives yaw/roll and a ride uses a quaternion. The model still owns its pitch.
+              node.rotation.x = b.rotation.x;
+            } else if (resting(node.rotation, a.rotation)) follow(node.rotation, b.rotation);
           }
         }
       }
