@@ -45673,7 +45673,7 @@ const pokerMarbleHallChecks = (BL) => {
     // inside the same walk-block footprint, the groups keep their shape, and the plain bakes are the same objects as before.
     const festive = { ok: true, hats: 0 };
     for (const lite of [false, true]) {
-      const plain = P.build(lite), dressed = P.build(lite, true), red = BL.math.hexToRgb("#b3192d").join();
+      const plain = P.build(lite), dressed = P.build(lite, true), red = BL.math.hexToRgb("#c8162e").join();
       dressed.root.children.forEach((group, i) => {
         const [, statue] = group.children, before = plain.root.children[i].children[1];
         festive.ok = festive.ok && group.children.length === 3;

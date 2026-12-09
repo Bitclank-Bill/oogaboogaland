@@ -162,8 +162,9 @@
 
   // December's Santa hat on the head's bounds, in the head's frame as the wreath is: a fur band round the brow over the
   // laurel, a red cone swept along a curve that rises and then droops back (away from the room, -z) and a little to the
-  // right, and a pompom on its tip. Its pieces keep their colours, as the gold does.
-  const HAT_RED = hexToRgb("#b3192d"), HAT_FOLD = hexToRgb("#981325"), FUR = "#f2ede4";
+  // right, and a pompom on its tip, in the gorillas' hat colours (poker-holiday.js `santaHat`, fitted to a clanker's head
+  // and not a caveman's). Its pieces keep their colours, as the gold does.
+  const HAT_RED = hexToRgb("#c8162e"), HAT_FOLD = hexToRgb("#a8122a"), FUR = "#f5f0e8";
   const santaHat = (b, lite) => {
     const segments = lite ? 8 : 14, rings = lite ? 6 : 10, cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
     const h = b.max[1] - b.min[1], r = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2 + 0.035;
@@ -371,7 +372,7 @@
   const holly = (lite) => {
     if (hollyKit.has(lite)) return hollyKit.get(lite);
     const { R } = HOLLY, n = lite ? 10 : 16, parts = [];
-    const leaf = (color) => M.prism([[-0.03, 0], [-0.012, 0.011], [0.012, 0.011], [0.03, 0], [0.012, -0.011], [-0.012, -0.011]], 0.006, color);
+    const leaf = (color) => M.prism([[-0.03, 0], [-0.012, -0.011], [0.012, -0.011], [0.03, 0], [0.012, 0.011], [-0.012, 0.011]], 0.006, color);
     for (let i = 0; i < n; i++) {
       for (const [row, off] of [[-1, 0], [1, 0.5]]) {
         const a = (i + off) / n * Math.PI * 2, rr = R + row * 0.016;
