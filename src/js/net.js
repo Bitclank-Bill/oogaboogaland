@@ -1393,11 +1393,18 @@
     rosterChanged();
   };
   // Voice changes without moving or hiding anybody on the shared floor. `near` is a table, null, or a list of tables in
-  // reach (sorted, as the room keeps it); a list of one is that table, and an empty one none.
-  const sameNear = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((t, i) => t === b[i]);
+  // reach, sorted ascending as the room keeps it (the caller's own, read in place every frame and copied only on a
+  // change); a list of one is that table, and an empty one none.
+  const sameNear = (a, b) => {
+    if (a === b) return true;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  };
   const setPokerVoice = (table, near = null) => {
-    if (Array.isArray(near)) near = near.length > 1 ? [...near].sort((a, b) => a - b) : near.length ? near[0] : null;
+    if (Array.isArray(near) && near.length < 2) near = near.length ? near[0] : null;
     if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 15) || pokerVoice === table && sameNear(pokerNear, near)) return;
+    if (Array.isArray(near)) near = near.slice();
     const moved = pokerVoice !== table;
     pokerVoice = state.pokerVoice = table; pokerNear = near;
     // Walking up to a table or away changes only whose players are heard: the floor's other voices play on.

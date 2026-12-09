@@ -1083,6 +1083,9 @@ test("a poker table hears a spectator on the floor: the player is told which voi
 // seated at other tables only when their chair changes; elsewhere every snapshot holds everyone, as before.
 test("Ember Den snapshots go by distance and table, and stop once everyone stands still", async () => {
   const { POSE_EVERY } = await import("../src/protocol.js");
+  // This harness hands the room every protocol export, so check the room imports the ones it reads.
+  const imports = readFileSync(new URL("../src/room.js", import.meta.url), "utf8").match(/import\s*\{([\s\S]*?)\}\s*from\s*"\.\/protocol\.js"/)[1];
+  for (const name of ["poseTier", "TIERED_GROUPS", "POSE_FULL", "POSE_REDUCED", "POSE_HELD", "POSE_EVERY"]) assert.match(imports, new RegExp(`\\b${name}\\b`), `room.js imports ${name}`);
   const { room, add } = studioRoom();
   room.inspect = { count() {}, peak() {}, tick() {} }; room.scheduleFlush = () => {};
   const me = add(1, { zone: "emberden", x: 0, y: 0, z: 0 });

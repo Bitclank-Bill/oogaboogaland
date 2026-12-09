@@ -1625,6 +1625,8 @@
   const HEAR_IN = 9, HEAR_OUT = 11, HEAR_MAX = 3, FADE_FULL = 4.5, FADE_GONE = 10.5;
   const heardNear = [], nearDist = new Float64Array(15), nearPick = [];
   let followedTable = -1;
+  // Hoisted, so the per-frame sorts allocate nothing: nearest first, then the list sent in ascending order.
+  const byDistance = (a, b) => nearDist[a] - nearDist[b], ascending = (a, b) => a - b;
   const tableCentre = i => i < TABLE_N ? BL.pokerModels.TABLES[i] : BL.pokerModels.BLACKJACK[i - TABLE_N];
   const tableShare = i => {
     if (i === followedTable) return 1;
@@ -1653,15 +1655,16 @@
         nearDist[i] = d;
         if (i !== followedTable && d < (heardNear.includes(i) ? HEAR_OUT : HEAR_IN)) nearPick.push(i);
       }
-      nearPick.sort((a, b) => nearDist[a] - nearDist[b]);
+      nearPick.sort(byDistance);
     }
     if (followedTable >= 0) nearPick.unshift(followedTable);
     if (nearPick.length > HEAR_MAX) nearPick.length = HEAR_MAX;
     heardNear.length = 0;
     let people = false;
-    for (const i of nearPick) { heardNear.push(i); if (peopleAt(i)) people = true; }
+    for (let k = 0; k < nearPick.length; k++) { const i = nearPick[k]; heardNear.push(i); if (peopleAt(i)) people = true; }
+    heardNear.sort(ascending);
     BL.net.setPokerVoice(null, heardNear.length ? heardNear : null);
-    BL.voice.overhearTable(people, followed, tableShare);
+    BL.voice.overhearTable(people, followed, tableShare, followedTable);
   };
   // The table played for real this frame (`playedTable`), or -1: the floor's tables cost little to play, but every
   // hand event a table syncs (its dealer, chips and figures) is a stall on a slow computer, so only one plays at a time.
