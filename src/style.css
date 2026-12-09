@@ -9383,6 +9383,8 @@ body[data-active-scene] .equipment-hud:is([data-banner="compact"], [data-banner=
 
 body[data-active-scene] .sheet[data-dock="right"][data-sized="false"] { top: calc(72px + var(--safe-top)); }
 body[data-active-scene] .mic-note { top: var(--hub-equipment-bottom, calc(72px + var(--safe-top))); }
+/* The new layout: up in the rail's row where it fits, else under the controls (hud.js `placeMic`). */
+body[data-ui="next"][data-active-scene] .mic-note { left: var(--mic-x, 50%); top: var(--mic-top, var(--hub-equipment-bottom, calc(72px + var(--safe-top)))); }
 
 @media (max-width: 720px) {
   body[data-active-scene] #equipment-hud~.bottom-hud>#message-stack {

@@ -411,7 +411,8 @@
         if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
         bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
         const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
-        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, inRow = true;
+        // `free`: where the rail's row is free from, left of the rail (the mic note stands there where it fits, `placeMic`).
+        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, inRow = true, free = gutter;
         if (count) {
           const width = el.equipmentRow.offsetWidth * scale;
           inRow = width <= rail.left - gutter * 2;
@@ -421,6 +422,7 @@
           rowTop = Math.min(rowTop, top);
           rowBottom = Math.max(rail.bottom, top + equipmentHeight);
           rowRight = Math.ceil(gutter + width);
+          if (inRow) free = rowRight;
         }
         let controlsBottom = rowBottom, controlsRight = rowRight;
         if (presets && !presets.hidden && getComputedStyle(presets).display !== "none" && presets.offsetHeight) {
@@ -432,11 +434,14 @@
           bannerStyle(presets, "--banner-presets-width", `${Math.max(0, (beside ? rail.left : window.innerWidth) - left - gutter)}px`);
           controlsBottom = Math.max(controlsBottom, top + presets.offsetHeight);
           controlsRight = Math.max(controlsRight, Math.ceil(left + presets.offsetWidth));
+          if (beside) free = Math.ceil(left + presets.offsetWidth);
         }
         const bottom = `${controlsBottom + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
         bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
         bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: el.stage.offsetWidth };
+        placeMic();
         // The rail's corner, from its left edge to the screen's right, which a screen over the banner leaves it (the
         // Ember Den's table view, poker-panel.css).
         bannerStyle(document.body, "--rail-room", `${Math.ceil(el.stage.offsetWidth - rail.left)}px`);
@@ -2343,6 +2348,19 @@
   // `keyed` is whether the page reserves M for voice mute outside editable fields.
   const MIC_ON_MS = 1500, MIC_COARSE = window.matchMedia("(pointer: coarse)").matches;
   let micShown = "", micTimer = 0;
+  // Under the new layout the note stands up in the rail's row (`micRow`, from `fitNext`: the free stretch between the
+  // controls on the left and the rail), in the screen's middle where it fits there, else in the middle of that stretch;
+  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change.
+  let micRow = null;
+  const placeMic = () => {
+    const note = $("mic-note");
+    if (!micRow || note.hidden || document.body.dataset.ui !== "next") return;
+    const w = note.offsetWidth, { left, right, width } = micRow, gap = 12, mid = width / 2;
+    const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
+    note.dataset.row = fits ? "banner" : "below";
+    note.style.setProperty("--mic-x", `${fits && !centred ? (left + right) / 2 : mid}px`);
+    note.style.setProperty("--mic-top", `${fits ? (micRow.top + micRow.bottom - note.offsetHeight) / 2 : micRow.below}px`);
+  };
   const showMic = (voice, keyed) => {
     // Listen-only visitors (never opted in to speak, unlike one back from an earlier session) see no microphone status at all.
     const speaker = !!voice.micWanted || !!voice.returning;
@@ -2359,6 +2377,7 @@
     if (muted || alone) note.hidden = false;
     else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; }, MIC_ON_MS);
     else note.hidden = true;
+    placeMic();
   };
   // The roster's marks are page-level too: whichever scene's roster is up, each signed-in player's row
   // (their own Ooga, else the one they drive) shows the host dot and their voice. The director hands every
