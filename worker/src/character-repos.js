@@ -11,7 +11,7 @@
 // published. GET /api/characters/published lists what is published, GET /api/characters/published/<digest> serves one
 // (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
-import { CAP, characterNotice, pushNoticeToRoom } from "./review-notices.js";
+import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
 import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { fromSite, getSessionFromRequest, json, readBody } from "./http.js";
@@ -163,8 +163,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                   ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
                   .bind(handle, playerId, digest, body, sha, await gzip(text), now),
-                env.DB.prepare(`DELETE FROM character_update_notices WHERE player_id = ?1 AND id NOT IN
-                  (SELECT id FROM character_update_notices WHERE player_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2)`).bind(playerId, CAP),
+                ...retainNoticeStatements(env.DB, playerId, now),
               ]);
               if (result[1].meta.changes) changes.push({ handle, digest });
               if (result[0].meta.changes) {

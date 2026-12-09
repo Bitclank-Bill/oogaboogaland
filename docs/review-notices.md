@@ -69,8 +69,8 @@ The panels' own bells are gone. A closed tab still shows its own count.
 
 The character publisher stores one receipt transactionally with an accepted revision, deduped by player, handle,
 commit and digest. Its signed-in owner can read, mark seen and dismiss it through the same bell endpoints; other
-accounts cannot. The numeric API ID is negative to keep it distinct from GitHub IDs. The one-week/30-notice limits also
-apply to character receipts, and account deletion removes them.
+accounts cannot. The numeric API ID is negative to keep it distinct from GitHub IDs. The most recent 30 total notices per account (reviews,
+merges and character updates together) stay for up to one week. Account deletion removes them.
 
 ### Webhook: `POST /api/github/webhook`
 

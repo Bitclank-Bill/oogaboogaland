@@ -75,12 +75,21 @@ export const mergedFrom = (event) => {
 const shape = (row) => ({ id: row.id, repo: row.repo, number: row.number, title: row.title, reviewer: row.reviewer,
   reviewerId: row.reviewer_id, state: row.state, verdict: row.verdict, url: row.url, at: row.created_at, seen: !!row.seen });
 
-const list = async (db, player) => (await db.prepare(`SELECT * FROM (
-    SELECT *, id AS tie FROM review_notices WHERE player_id = ?1 AND created_at >= ?2
-    UNION ALL
-    SELECT -id, player_id, created_at, seen, '', 0, handle, '', 0, 'character', '', url, id
-    FROM character_update_notices WHERE player_id = ?1 AND created_at >= ?2
-  ) ORDER BY created_at DESC, tie DESC LIMIT ?3`).bind(player, Math.floor(Date.now() / 1000) - RETAIN, CAP).all()).results.map(shape);
+// A single newest-first order and cap for listing and both writers. The signed ID breaks a tie between
+// a GitHub ID and the local sequence, which can have the same absolute value in the same second.
+const timeline = `SELECT *, id AS tie FROM review_notices WHERE player_id = ?1 AND created_at >= ?2
+  UNION ALL
+  SELECT -id, player_id, created_at, seen, '', 0, handle, '', 0, 'character', '', url, id
+  FROM character_update_notices WHERE player_id = ?1 AND created_at >= ?2`;
+const newest = `FROM (${timeline}) ORDER BY created_at DESC, tie DESC, id DESC LIMIT ?3`;
+const list = async (db, player) => (await db.prepare(`SELECT * ${newest}`)
+  .bind(player, Math.floor(Date.now() / 1000) - RETAIN, CAP).all()).results.map(shape);
+
+// Run inside the writer's batch. Deleting only rows outside the shared top 30 leaves that set unchanged for the
+// second deletion, so neither table can hide a backlog that resurfaces after a user dismisses a newer notice.
+export const retainNoticeStatements = (db, player, now) =>
+  [["review_notices", "id"], ["character_update_notices", "-id"]].map(([table, signedId]) => db.prepare(`DELETE FROM ${table}
+    WHERE player_id = ?1 AND ${signedId} NOT IN (SELECT id ${newest})`).bind(player, now - RETAIN, CAP));
 
 export const characterNotice = ({ id, handle, url, created_at }) => ({
   id: -id, repo: "", number: 0, title: handle, reviewer: "", reviewerId: 0,
@@ -101,11 +110,12 @@ export const storeNotice = async (db, n) => {
       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
       WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2 AND last_login_at > 0 AND banned_at IS NULL)`)
       .bind(n.id, n.player, now, n.repo, n.number, n.title, n.reviewer, n.reviewerId, n.state, n.verdict, n.url),
-    db.prepare(`DELETE FROM review_notices WHERE player_id = ?1 AND id NOT IN
-      (SELECT id FROM review_notices WHERE player_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2)`).bind(n.player, CAP),
+    ...retainNoticeStatements(db, n.player, now),
   ]);
   if (!result[2].meta.changes) return null;
-  return shape({ ...n, reviewer_id: n.reviewerId, created_at: now, seen: 0 });
+  // An insertion can be outside the retained set in a burst; do not push a row the bell cannot read.
+  const row = await db.prepare("SELECT * FROM review_notices WHERE id = ?1 AND player_id = ?2").bind(n.id, n.player).first();
+  return row ? shape(row) : null;
 };
 
 export const pruneReviewNotices = (db) => db
