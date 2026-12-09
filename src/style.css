@@ -17746,6 +17746,22 @@ body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opa
   /* (lifted over a drawer, a little shorter, to fit the strip between the stick and the drawer's top) */
   body[data-ui="next"] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .joysticks > .attack-hud { min-height: 40px; bottom: calc(var(--stick-bottom) - 46px); }
 }
+/* A phone upright: with the club or the gun to use, the attack button stands under the jump button, the two as wide as
+   a stick, 8px apart and together centred between the sticks on their middle line; over an open drawer they ride up
+   with the sticks. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  body[data-ui="next"] .joysticks > .attack-hud {
+    display: block; min-width: var(--stick-size); padding: 0 12px; white-space: nowrap; touch-action: none;
+    bottom: calc(var(--stick-bottom) + var(--stick-size) / 2 - 48px);
+  }
+  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .bottom-hud > .act {
+    min-width: var(--stick-size); padding: 0 12px;
+    bottom: calc(max(48px, var(--act-inset) - var(--home-chrome)) + var(--safe-bottom) + 26px);
+  }
+  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act {
+    bottom: calc(var(--drawer-lift) + var(--act-inset) - var(--stick-inset) + 26px);
+  }
+}
 
 /* The list of the panels (#people-menu, game-menu.js), with no title: the panels' button opens it under itself, sized
    to its rows, never resized. The rows keep the tabs' pixel icons and the panels' carved titles, the panels that are up
