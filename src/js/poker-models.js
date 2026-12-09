@@ -230,7 +230,7 @@
     setTheme(theme.id);
     // The western Christmas tree stands in the far left corner whatever the theme.
     const westernTree = BL.pokerWesternTree.build();
-    S.addChild(root, westernTree);
+    S.addChild(root, westernTree.root);
     return { root, tables, fixtures, westernTree, setTheme, get theme() { return current; } };
   };
   const walkable = (ax, az, bx, bz, y, height, actor) => {

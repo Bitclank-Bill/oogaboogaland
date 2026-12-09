@@ -69,18 +69,42 @@
   };
   const ORNAMENT_ORDER = ["hat", "boot", "guitar", "star", "cowboy", "cactus", "chaps", "horse", "tumbleweed", "cowgirl", "horseshoe", "lasso"];
   // Each ornament carries a little brass hanger at its hook.
-  const ornament = (name, scale, x, y, z, yaw) => {
-    const parts = M.merge(b(0.02, 0.05, 0.02, GOLD, 0, 0.015), ...ORNAMENTS[name]());
+  const ornament = (name, scale, x, y, z, yaw, greeting = false) => {
+    const extra = greeting ? [b(0.2, 0.035, 0.16, GOLD, 0, -0.14, 0, 0.6), at(star(0.03, 0.013, 0.01, GOLD, 0.8), 0, -0.14, 0.085)] : [];
+    const parts = M.merge(b(0.02, 0.05, 0.02, GOLD, 0, 0.015), ...ORNAMENTS[name](), ...extra);
     for (let i = 0; i < parts.verts.length; i++) parts.verts[i] *= scale;
     return at(M.turnedY(parts, yaw), x, y, z);
   };
-  // A red bandana knotted round a branch tip: a wrap, a knot and its folded triangle hanging, with white dots.
+  // A red bandana tied onto a branch tip: wrapped once round the branch (a cuff along it, +z being out along the
+  // branch), one end swooped through the other in a knot on top, and both ends left hanging floppy, folding and
+  // drooping a little more with each piece toward their pointed tips, dotted white.
+  const DOT = "#f6f1e7", DEEP = "#8f1820";
+  const tail = (side, parts) => {
+    // Each piece: [length, width, angle from straight down, outward drift, twist]; a floppy end bends as it falls.
+    const pieces = [[0.07, 0.075, 0.8, 0.012, 0.15], [0.075, 0.068, 0.38, 0.03, -0.2], [0.07, 0.058, 0.1, 0.045, 0.25]];
+    let x = side * 0.035, y = 0.06, z = 0.01;
+    pieces.forEach(([len, w, a, drift, twist], i) => {
+      const cx = x + side * Math.sin(a) * len / 2, cy = y - Math.cos(a) * len / 2, cz = z + drift / 2;
+      const flap = M.turnedY(M.turnedZ(b(w, len, 0.014, i % 2 ? DEEP : RED), side * a), twist * side);
+      parts.push(at(flap, cx, cy, cz));
+      parts.push(at(M.turnedZ(b(0.014, 0.014, 0.008, DOT), side * a), cx + side * 0.008, cy, cz + 0.011));
+      x += side * Math.sin(a) * len; y -= Math.cos(a) * len; z += drift;
+    });
+    // The pointed corner at the very end.
+    const tip = M.prism([[-0.028, 0], [0, -0.05], [0.028, 0]], 0.014, RED);
+    parts.push(at(M.turnedY(M.turnedZ(tip, side * 0.2), 0.25 * side), x, y + 0.004, z));
+  };
   const bandana = (scale, x, y, z, yaw) => {
-    const tri = M.prism([[-0.16, 0], [0, -0.2], [0.16, 0]], 0.025, RED);
-    const parts = M.merge(b(0.1, 0.06, 0.12, RED, 0, 0.0), b(0.06, 0.05, 0.05, "#8f1820", 0, -0.02, 0.05), at(tri, 0, -0.03, 0.06),
-      ...[[-0.08, -0.06], [0, -0.07], [0.08, -0.06], [-0.04, -0.12], [0.04, -0.12], [0, -0.17]].map(([dx, dy]) => b(0.018, 0.018, 0.01, "#f6f1e7", dx, dy, 0.077)));
-    for (let i = 0; i < parts.verts.length; i++) parts.verts[i] *= scale;
-    return at(M.turnedY(parts, yaw), x, y, z);
+    // The wrap: a short cuff round the branch, its axis along z, with a darker fold at its edge.
+    const cuff = M.turnedX(M.lathe({ segments: 8, color: RED, profile: [[0.055, -0.035], [0.062, -0.02], [0.062, 0.02], [0.055, 0.035]] }), Math.PI / 2);
+    const fold = M.turnedX(M.lathe({ segments: 8, color: DEEP, profile: [[0.063, -0.008], [0.066, -0.004], [0.066, 0.004], [0.063, 0.008]] }), Math.PI / 2);
+    const parts = [cuff, at(fold, 0, 0, 0.02), b(0.012, 0.012, 0.006, DOT, 0.03, 0.05, 0), b(0.012, 0.012, 0.006, DOT, -0.035, 0.045, -0.015)];
+    // The knot where one end went through the other, a little lumpy, on top of the branch.
+    parts.push(at(M.turnedZ(b(0.06, 0.045, 0.05, DEEP), 0.3), 0, 0.07, 0.005), at(M.turnedZ(b(0.035, 0.03, 0.045, RED), -0.4), 0.018, 0.085, 0.012));
+    tail(-1, parts); tail(1, parts);
+    const geo = M.merge(...parts);
+    for (let i = 0; i < geo.verts.length; i++) geo.verts[i] *= scale;
+    return at(M.turnedY(geo, yaw), x, y, z);
   };
 
   // Tiers from the bottom: [base height, tip height, radius]. The tree stands about 4.6 m with its star.
@@ -90,7 +114,7 @@
   let built = null;
   const geometry = () => {
     if (built) return built;
-    const body = [], lights = [], deco = [];
+    const body = [], lights = [], deco = [], special = [];
     // A whiskey barrel for a stand, with iron hoops and a sand top, and a short trunk.
     body.push(M.lathe({ segments: 16, color: "#8a5a2e", profile: [[0, 0], [0.5, 0], [0.585, 0.37], [0.5, 0.74], [0, 0.74]] }));
     for (const y of [0.13, 0.6]) body.push(M.lathe({ segments: 16, color: "#3b3b3d", profile: [[0.52, y - 0.04], [0.56, y - 0.035], [0.56, y + 0.035], [0.52, y + 0.04]] }));
@@ -116,8 +140,12 @@
         }
         lights.push(b(0.04, 0.04, 0.04, "#fffbea", Math.cos(a + 0.26) * r * 0.86, y0 + 0.04, Math.sin(a + 0.26) * r * 0.86, 1));
         // Bandanas on every branch tip; ornaments hang in the hollows between them.
-        if (k % 2 === 0) deco.push(bandana(size, ca * (tip + 0.02), y0 + 0.02, sa * (tip + 0.02), out));
-        else {
+        if (k % 2 === 0) deco.push(bandana(size * 1.15, ca * (tip - 0.06), y0 + 0.01, sa * (tip - 0.06), out));
+        else if (t === 0 && k === 3) {
+          // The front of the bottom tier, at an Ooga's reach: the greeting hat, its own node so a tap finds it.
+          const f = 0.12, rr = tip * (1 - f) + 0.2;
+          special.push(ornament("hat", 1.9, ca * rr, y0 + (y1 - y0) * f + 0.12, sa * rr, out, true));
+        } else {
           // Low on the tier, just inside the tips, so the tier above never hides them.
           const f = 0.12, rr = tip * (1 - f) + 0.16;
           deco.push(ornament(ORNAMENT_ORDER[(t * 6 + (k >> 1) * 5 + t) % ORNAMENT_ORDER.length], size * 1.3, ca * rr, y0 + (y1 - y0) * f + 0.06, sa * rr, out));
@@ -130,23 +158,41 @@
       const a = Math.PI / 2 + i * Math.PI * 2 / 5;
       topper.push(at(ball(0.055, GOLD, 0.35), Math.cos(a) * 0.39, 4.42 + Math.sin(a) * 0.39, 0));
     }
-    // A little plank sign out front: ARIZONA BITCOINERS.
-    const plank = [b(1.5, 0.5, 0.07, "#8a5a2e", 0, 0.55, 1.95), b(0.08, 0.8, 0.08, "#5b3a1e", -0.6, 0.4, 1.9), b(0.08, 0.8, 0.08, "#5b3a1e", 0.6, 0.4, 1.9)];
-    const line = (text, y) => { const c = BL.poolModels.carve(text, { cell: 0.032, color: "#f3d27a", emissive: 0.25 }); return at(c.geometry, -c.width / 2, y, 1.95); };
-    const lettering = [line("ARIZONA", 0.72), line("BITCOINERS", 0.5)];
-    const tree = M.merge(...body, ...deco, ...plank);
-    const glow = M.merge(...lights, ...topper, ...lettering);
+    const tree = M.merge(...body, ...deco);
+    const glow = M.merge(...lights, ...topper);
     glow.castShadow = false;
-    built = { tree, glow };
+    built = { tree, glow, greeting: M.merge(...special) };
     return built;
   };
   const build = () => {
     const g = geometry(), S = BL.scene;
     const root = S.createNode({ position: { x: POS.x, y: 0, z: POS.z }, rotation: { x: 0, y: YAW, z: 0 } });
     const glow = S.createNode({ geometry: g.glow }); glow.glow = 1;
-    S.addChild(root, S.createNode({ geometry: g.tree }), glow);
-    return root;
+    const greeting = S.createNode({ geometry: g.greeting }); greeting.glow = 1;
+    S.addChild(root, S.createNode({ geometry: g.tree }), glow, greeting);
+    return { root, greeting };
   };
   const blocks = (x, z, r) => (x - POS.x) ** 2 + (z - POS.z) ** 2 < (RADIUS + r) ** 2;
-  BL.pokerWesternTree = { POS, RADIUS, geometry, build, blocks };
+  // An Ooga on the floor within arm's reach of the tree's branches may read the greeting (the act button's READ).
+  const REACH = RADIUS + 1.1;
+  const near = (x, z, feet = 0) => feet < 0.5 && (x - POS.x) ** 2 + (z - POS.z) ** 2 < REACH * REACH;
+  // The greeting the hat opens, painted once as a western plank sign for the shared board dialog.
+  const GREETING = "Merry Christmas, from the AZ Bitcoiners!";
+  let board = null;
+  const greetingBoard = () => {
+    if (board) return board;
+    const canvas = document.createElement("canvas"); canvas.width = 960; canvas.height = 400;
+    const c = canvas.getContext("2d");
+    c.fillStyle = "#6b4122"; c.fillRect(0, 0, 960, 400);
+    for (let i = 0; i < 5; i++) { c.fillStyle = i % 2 ? "#7a4b28" : "#73461f"; c.fillRect(0, i * 80, 960, 78); c.fillStyle = "#4a2c15"; c.fillRect(0, i * 80 + 78, 960, 2); }
+    c.strokeStyle = "#3a2210"; c.lineWidth = 14; c.strokeRect(7, 7, 946, 386);
+    c.fillStyle = "#c9ccd1"; for (const [x, y] of [[26, 26], [934, 26], [26, 374], [934, 374]]) { c.beginPath(); c.arc(x, y, 7, 0, Math.PI * 2); c.fill(); }
+    c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#f3d27a"; c.shadowColor = "#2a170a"; c.shadowOffsetX = 3; c.shadowOffsetY = 3;
+    c.font = "bold 92px Georgia, 'Times New Roman', serif"; c.fillText("Merry Christmas,", 480, 150);
+    c.font = "bold 62px Georgia, 'Times New Roman', serif"; c.fillText("from the AZ Bitcoiners!", 480, 255);
+    c.shadowColor = "transparent"; c.fillStyle = "#b3202a"; c.fillRect(300, 318, 360, 8);
+    board = { title: "Merry Christmas", help: "", canvas, count: 1, index: 0, version: 1, caption: "", hideCaption: true, note: "", go() {} };
+    return board;
+  };
+  BL.pokerWesternTree = { POS, RADIUS, GREETING, geometry, build, blocks, near, greetingBoard };
 })();
