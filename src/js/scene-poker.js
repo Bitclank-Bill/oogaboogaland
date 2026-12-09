@@ -3525,7 +3525,7 @@
   // (`cashTops`: the server's answers as they asked, so the next is theirs)
   let cashAsked = 0, cashTops = 0;
   // The Arizona Bitcoiners' western tree, standing with the December display: its greeting is read from beside it.
-  const nearWesternTree = () => !seated && seatTable < 0 && !!avatar && pilot.player === avatar && salon < 0 && !roofLevel() && !!room.westernTree &&
+  const nearWesternTree = () => !seated && (seatTable < 0 || holding()) && !!avatar && pilot.player === avatar && salon < 0 && !roofLevel() && !!room.westernTree &&
     BL.pokerWesternTree.near(avatar.root.position.x, avatar.root.position.z, avatar.root.position.y - avatar.baseY);
   const readGreeting = () => hud.openBoard(BL.pokerWesternTree.greetingBoard());
   const nearCashier = () => !seated && !!avatar && pilot.player === avatar && salon < 0 && !roofLevel() && room.cashier.near(avatar.root.position.x, avatar.root.position.z);
