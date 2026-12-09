@@ -41,7 +41,7 @@ import {
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  BLEND, BLEND_HZ, seenTogether, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
+  BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
   copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
 } from "./protocol.js";
 import { sha256Hex } from "./crypto.js";
@@ -991,6 +991,7 @@ export class Room extends DurableObject {
       p.r = ooga ? msg.r : undefined;
       p.d = ooga ? msg.d : undefined;
       if (p.duelRec) duel.pose(this, p);
+      p.poseSeq = (p.poseSeq || 0) + 1;
       const seatLost = Number.isInteger(p.studioSeat) && !studioSeatAllowed(p, p.studioSeat, this.players.values());
       if (seatLost) { delete p.studioSeat; this.removeStudioSpeaker(p.id); this.studio.revision++; this.persistStudio(); this.enforceStudio(); }
       if (this.chalkEditor && this.chalkEditor.id === p.id && this.chalkRefusal(p)) this.chalkLetGo(p);
@@ -1076,7 +1077,7 @@ export class Room extends DurableObject {
       if (replan) this.updateVoice();
     } else if (msg.t === "poker-voice") {
       const near = msg.near ?? null;
-      if (BLEND.group(p.zone) !== "emberden" || msg.table === p.pokerVoice && near === p.pokerNear) return;
+      if (BLEND.group(p.zone) !== "emberden" || msg.table === p.pokerVoice && String(near) === String(p.pokerNear ?? null)) return;
       p.pokerVoice = msg.table; p.pokerNear = near;
       p.sent = null;
       // Also closes the receiver's tracks for players at the table it left.
@@ -1380,8 +1381,53 @@ export class Room extends DurableObject {
     if (!this.dirty) return;
     this.dirty = false;
     this.inspect.count("snapshots");
+    const all = [...this.players.values()];
+    let tiered = false;
+    for (const r of all) if (TIERED_GROUPS.has(BLEND.group(r.zone))) { tiered = true; break; }
+    if (!tiered) this.broadcast(this.stateOf(all));
+    else this.tieredSnapshot(all);
+    // The chat's island view hears where its walkers stand and, when it changes, how they look (room-copy.js).
+    if (this.copy) { copyRoom.walked(this); copyRoom.looked(this); }
+  }
+
+  // With anyone in a tiered group (`poseTier`, #1025), a snapshot of its own for each of them: everyone near, the ones
+  // further off every POSE_EVERY-th snapshot and the ones seated at other tables only when their chair changes. Each
+  // listener's `seen` keeps what it last got of each player, so a far walker's last step is still sent (`owed` keeps
+  // the snapshots coming until it is) and nothing is sent again once everyone stands still.
+  tieredSnapshot(all) {
+    const tick = this.snapTick = (this.snapTick || 0) + 1, pick = [];
+    let full = null, owed = false;
+    for (const r of all) {
+      if (!TIERED_GROUPS.has(BLEND.group(r.zone))) {
+        full ??= JSON.stringify(this.stateOf(all));
+        this.send(r.ws, full);
+        continue;
+      }
+      const seen = r.seen ??= new Map();
+      if (seen.size > all.length * 2) for (const id of seen.keys()) if (!this.players.has(id)) seen.delete(id);
+      pick.length = 0;
+      for (const p of all) {
+        const tier = poseTier(r, p), s = seen.get(p.id), seq = p.poseSeq || 0;
+        let take = tier === POSE_FULL || !s;
+        if (!take && tier === POSE_REDUCED && s.seq !== seq) {
+          if (tick % POSE_EVERY === 0) take = true;
+          else owed = true;
+        }
+        if (!take && tier === POSE_HELD) take = s.x !== p.x || s.y !== p.y || s.z !== p.z;
+        if (!take) continue;
+        pick.push(p);
+        if (s) { s.seq = seq; s.x = p.x; s.y = p.y; s.z = p.z; } else seen.set(p.id, { seq, x: p.x, y: p.y, z: p.z });
+      }
+      if (pick.length) this.send(r.ws, JSON.stringify(this.stateOf(pick)));
+    }
+    this.inspect.count("tieredSnapshots");
+    if (owed) { this.dirty = true; this.scheduleFlush(); }
+  }
+
+  // The `state` frame for these players: each one's pose and what it carries (see the wire format in protocol.js).
+  stateOf(players) {
     const ps = [], gs = [], gxs = [], js = [], weapons = [], visuals = [], rests = [], dances = [];
-    for (const p of this.players.values()) {
+    for (const p of players) {
       ps.push(p.id, p.x, p.y, p.z, p.yaw);
       if (p.g) gs.push(p.id, ...p.g);
       if (p.g && p.gx) gxs.push(p.id, ...p.gx);
@@ -1399,9 +1445,7 @@ export class Room extends DurableObject {
     if (visuals.length) state.vs = visuals;
     if (rests.length) state.rs = rests;
     if (dances.length) state.ds = dances;
-    this.broadcast(state);
-    // The chat's island view hears where its walkers stand and, when it changes, how they look (room-copy.js).
-    if (this.copy) { copyRoom.walked(this); copyRoom.looked(this); }
+    return state;
   }
 
   // A line from a player, named by the session's login and display name; over the rate its sender is told.
@@ -1729,12 +1773,14 @@ export class Room extends DurableObject {
       const rail = peers.filter((id) => { const q = this.players.get(id); return !!q && fromRail(p, q) && !voiceLinked(this.links, p.id, id); });
       // (and from the floor, which of the peers play at the table stood by or watched)
       const table = peers.filter((id) => { const q = this.players.get(id); return !!q && toRail(p, q); });
+      // Which table each of those plays at, for the page's fade by distance; only with more than one table in reach.
+      const tables = Array.isArray(p.pokerNear) && table.length ? table.map((id) => this.players.get(id).pokerVoice) : [];
       const near = tableListeners(this.players.values(), p);
-      const sig = peers.map((id, i) => `${id}:${gens[i]}`).join(",") + (listeners === undefined ? "" : `|${listeners}`) + (ears ? `+${ears}` : "") + (rail.length ? `r${rail.join()}` : "") + (near ? `n${near}` : "") + (table.length ? `t${table.join()}` : "");
+      const sig = peers.map((id, i) => `${id}:${gens[i]}`).join(",") + (listeners === undefined ? "" : `|${listeners}`) + (ears ? `+${ears}` : "") + (rail.length ? `r${rail.join()}` : "") + (near ? `n${near}` : "") + (table.length ? `t${table.join()}` : "") + (tables.length ? `T${tables.join()}` : "");
       if (p.sent === sig) continue;
       p.sent = sig;
       p.ws.serializeAttachment(this.attachment(p));
-      this.send(p.ws, { t: "voice", peers, gens, ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}) });
+      this.send(p.ws, { t: "voice", peers, gens, ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
     }
   }
 
