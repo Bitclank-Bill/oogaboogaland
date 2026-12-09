@@ -41401,7 +41401,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     let revision=0,now=serverNow();
     BL.net.serverNow=()=>now;
     const ride=up=>{
-      const from=up?0:15.2,to=up?15.2:0,body=D.pilot.player,at=body.root.position;
+      const H=BL.rollerMotion.height,from=up?0:H,to=up?H:0,body=D.pilot.player,at=body.root.position;
       const rider={id:BL.net.state.selfId,x:at.x,z:at.z,dx:-.85,dz:-.83,start:now};
       const trip={from,to,close:now+3000,arrive:now+10500,end:now+11800,riders:[rider]};
       const state={revision:++revision,trip,guards:[],pane:{broken:false},admitted:true};
@@ -41613,9 +41613,9 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     D.pilot.navigate({position:{x:roof.x+1.2,z:roof.z,y:roof.y-1.62},yaw:0,pitch:.17,dist:3});
     D.pilot.action(); __ooga.advance(.1,1/30);
     const rooftop=document.querySelector(".den-eyepiece");
-    const roofOpened=rooftop.open && D.camera.position.y>17;
+    const roofOpened=rooftop.open && D.camera.position.y>BL.rollerMotion.height+1;
     rooftop.querySelector('[aria-label="Leave telescope"]').click();
-    D.pilot.navigate({position:{x:-16,y:15.2,z:-36},yaw:Math.PI,pitch:.17,dist:3});
+    D.pilot.navigate({position:{x:-10,y:BL.rollerMotion.height,z:-36},yaw:Math.PI,pitch:.17,dist:3});
     ride(false);BL.net.serverNow=serverNow;
     const scope = BL.pokerTerrace.station;
     D.pilot.navigate({position:{x:scope.x - 1.4,y:0,z:scope.z},yaw:0,pitch:.17,dist:3});
@@ -41822,7 +41822,7 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
 scene("poker",{label:"public treasury",steps:[{name:"Walk into the public Genesis treasury",why:"playthrough: a fresh visitor reaches the seaward wall and all eight machines from the gaming floor",run:async b=>{
   const state=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,v=BL.pokerTreasury;
-    d.pilot.navigate({position:{x:-6,y:0,z:-31},yaw:0,pitch:.15,dist:3});
+    d.pilot.navigate({position:{x:0,y:0,z:-31},yaw:0,pitch:.15,dist:3});
     window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW"}));
     for(let i=0;i<300 && p.z>-66;i++)__ooga.advance(.05,.05);
     window.dispatchEvent(new KeyboardEvent("keyup",{key:"w",code:"KeyW"}));
@@ -41969,7 +41969,7 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
 }}]});
-scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfront", why: "playthrough: the marble promenade makes a continuous circuit from either end of the terrace", run: async b => {
+scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfront", why: "playthrough: the marble promenade runs from either end of the terrace to the vault's sealed walls", run: async b => {
   const lap=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,player=D.pilot.player,p=player.root.position,G=BL.pokerGlazing;
     D.pilot.navigate({position:{x:21,y:0,z:0},yaw:0,pitch:.15,dist:3});
@@ -41980,14 +41980,16 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       return dir*(destination-p[axis])<=.01;
     };
-    const grounded=()=>player.hop===0 && Math.abs(p.y-player.baseY-(BL.pokerTreasury.inside(p.x,p.z)?0:G.TERRACE.top))<.015;
+    const grounded=()=>player.hop===0 && Math.abs(p.y-player.baseY-G.TERRACE.top)<.015;
     const east=step("d","x",25.55),north=step("w","z",-38.85);
-    const atVault=step("a","x",0) && grounded() && D.poker.salon===-1 && D.poker.room.hall.aquarium.root.visible;
+    // The vault's doorway in the hall is its only way in: its outer walls stop the terrace on both sides.
+    const V=BL.pokerTreasury.bounds;
+    const atVault=!step("a","x",0) && p.x>V.x1 && grounded() && D.poker.salon===-1 && D.poker.room.hall.aquarium.root.visible;
     __ooga.advance(.4,.04);
     const viewAtVault=D.camera.target.z < -36;
-    // The public treasury interrupts the old waterside lap. Cross its spine and rejoin the terrace through its west opening.
-    const deck=step("a","x",-6) && step("w","z",-45) && grounded() && D.poker.crossing.zone===0 &&
-      step("s","z",-38.85) && grounded();
+    D.pilot.navigate({position:{x:-25.55-BL.pokerFloor.WEST_EXTENSION,y:G.TERRACE.top,z:-38.85},yaw:0,pitch:.15,dist:3});
+    __ooga.advance(.2,.04);
+    const deck=!step("d","x",0) && p.x<V.x0 && grounded();
     const west=step("a","x",-25.55-BL.pokerFloor.WEST_EXTENSION),alongWater=step("s","z",0) && grounded();
     __ooga.advance(.4,.04);
     const viewAtWater=D.camera.target.x < -24-BL.pokerFloor.WEST_EXTENSION;
@@ -42008,7 +42010,7 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
       rail:!T.promenadeClear(-26-BL.pokerFloor.WEST_EXTENSION,0,-29-BL.pokerFloor.WEST_EXTENSION,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),deck,
       widths:Math.abs(G.TERRACE.out-G.SILL.outer-3.5)<1e-6 && Math.abs(G.TERRACE.endOut-G.SILL.endOuter-3.4)<1e-6};
   })()`);
-  record("poker waterfront: walk a full lap past the vault, bars and mirror, look out over the basin and return through the terrace, the camera steady across the seam onto the terrace",
+  record("poker waterfront: walk from either end of the terrace to the vault's sealed walls, past the bars and mirror, look out over the basin and return through the terrace, the camera steady across the seam onto the terrace",
     Object.values(lap).every(Boolean),JSON.stringify(lap));
 } }] });
 scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ name: "First visit to the main casino roof", why: "playthrough: walk across the roof and check the protected deck boundary", run: async b => {
@@ -42036,9 +42038,9 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const furnished=high.seats.length===64 && high.blackjack.length===4 &&
       tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===64;
     const clear=(x,z,xx,zz)=>R.clear(D.poker.salons.solids[2],R.ROOMS[2],x,z,xx,zz,player.bodyRadius,false);
-    const aisles=clear(-6,-39,-6,-65) && clear(-24,-53.5,12,-53.5) && clear(-16,-37,-16,-40);
-    const upper=R.ROOMS[2],bridge=R.onBridge(-16,-36) && R.roofHeight(-16,-36,false)===15.2;
-    const fixed=upper.y===15.2 && upper.w*upper.d===1300 && V.LIFT.x===-16 && V.LIFT.z===-32 && V.LIFT.half===2.5;
+    const aisles=clear(0,-39,0,-65) && clear(-18,-53.5,18,-53.5) && clear(-10,-37,-10,-40);
+    const upper=R.ROOMS[2],bridge=R.onBridge(-10,-36) && R.roofHeight(-10,-36,false)===R.ROOMS[2].y;
+    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && upper.w*upper.d===1300 && V.LIFT.x===-10 && V.LIFT.z===-32 && V.LIFT.half===2.5;
     return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed};
   })()`);
   record("poker rooftop: fly from the terrace, traverse the main roof, check the closed stair route, 64 seats and three clear deck aisles",
@@ -46742,7 +46744,7 @@ const pokerGlazingChecks = (BL) => {
         // A ray may leave through the ice arch only if it fits at both glass planes.
         if(d[2]<0 && [G.barGlass.z,-G.END_Z].every(plane=>{
           const t=(plane-z)/d[2];
-          const xx=x+t*d[0], head=Math.abs(xx+6)<3?6:G.barHeadroom(xx);
+          const xx=x+t*d[0], head=Math.abs(xx)<3?6:G.barHeadroom(xx);
           return t>=0 && o[1]+t*d[1]<=head;
         }))continue;
         // The car passes through a rectangle cut into the last planar facet.
@@ -46847,10 +46849,10 @@ const pokerGlazingChecks = (BL) => {
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
       const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-34.3,18;22.3,18;-34.3,7;22.3,7;-34.3,-7;22.3,-7;-34.3,-18;22.3,-18";
       const bars=P.FURNITURE.filter(f=>f.kind==="bar"),eastBar=bars[0],cage=P.FURNITURE.find(f=>f.kind==="cage");
-      const boxes=bars.length===1 && eastBar.x===10 && eastBar.z===-34.55 && eastBar.hx===8 && eastBar.hz===1.65 &&
+      const boxes=bars.length===1 && eastBar.x===11.25 && eastBar.z===-34.55 && eastBar.hx===6.75 && eastBar.hz===1.65 &&
         cage.x===22.4 && cage.z===31 && cage.hx===1 && cage.hz===2.5 &&
-        P.walkable(-6,-31,-6,-35,0,2,{bodyRadius:.4}) && P.walkable(-16,-26,-16,-28.8,0,2,{bodyRadius:.4}) &&
-        !P.walkable(-16,-28.8,-16,-31,0,2,{bodyRadius:.4});
+        P.walkable(0,-31,0,-35,0,2,{bodyRadius:.4}) && P.walkable(-10,-26,-10,-28.8,0,2,{bodyRadius:.4}) &&
+        !P.walkable(-10,-28.8,-10,-31,0,2,{bodyRadius:.4});
       record("poker glazing: the east service bar and cage remain and the public foyer clears both approaches",
         colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,boxes}));
       // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room
