@@ -2109,6 +2109,25 @@ test("a seated player changes chairs once every ten minutes, to an empty one or 
   assert.equal(g.message(b, poker.parse({ t: "move", seat: g.stateFor(a).you.seat }), now), false);
 });
 
+test("a seat change takes the last result off the table, even when the next deal cannot start", () => {
+  const g = create(1.7e12, {}, TABLE), rules = g.debug.rules, seats = () => rules.snapshot(null).seats;
+  const a = { id: 1, login: "a", display: "A" };
+  let now = 1.7e12;
+  g.join(a, now);
+  g.message(a, { t: "sit", seat: seats().indexOf(null), plan: "post", style: -1 }, now);
+  g.message(a, { t: "setup", ...g.stateFor(a).setup, bots: 1 }, now);
+  for (let guard = 0; guard < 4000 && rules.playing; guard++) { now += 250; g.step(now); }
+  assert.ok(rules.snapshot(null).result && !rules.playing);
+  // Heads-up, sitting out: the only other player is the NPC, so the next deal fails.
+  g.message(a, poker.parse({ t: "walk" }), now);
+  const npc = seats().findIndex((x) => x && x.bot);
+  g.message(a, poker.parse({ t: "move", seat: npc }), now);
+  for (let i = 0; i < 400; i++) { now += 250; g.step(now); }
+  assert.equal(rules.playing, false, "no hand could be dealt");
+  assert.equal(g.stateFor(a).you.seat, npc, "moved");
+  assert.equal(rules.snapshot(null).result, null, "the old result is gone with the chairs that held it");
+});
+
 test("an NPC waiting to sit again after its chair was taken leaves with the rest when the host asks for no NPCs", () => {
   const g = create(1.7e12, {}, TABLE), rules = g.debug.rules, seats = () => rules.snapshot(null).seats;
   const a = { id: 1, login: "a", display: "A" }, c = { id: 3, login: "c", display: "C" };
