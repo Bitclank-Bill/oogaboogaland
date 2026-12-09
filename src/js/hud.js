@@ -437,6 +437,9 @@
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
         bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
         bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        // The rail's corner, from its left edge to the screen's right, which a screen over the banner leaves it (the
+        // Ember Den's table view, poker-panel.css).
+        bannerStyle(document.body, "--rail-room", `${Math.ceil(el.stage.offsetWidth - rail.left)}px`);
         // As high as a panel may reach: as far under the buttons as the highest of them stands under the screen's top
         // (under the rail alone, as far as the rail stands).
         const foot = Math.round(controlsBottom + rowTop);
