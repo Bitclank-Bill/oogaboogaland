@@ -480,12 +480,14 @@
     }
     ctx.putImageData(image,0,0);return canvas;
   };
+  const amberRain=(columns,rows,rect,lite)=>codeRain(columns,rows,192,1749,rect,
+    "#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"],!lite);
   const lineChannel = (root,panels,lite) => {
     const rect=[-CODE_WIDTH*DIAGONAL/2,0,CODE_WIDTH*DIAGONAL,CODE_LENGTH];
     // The two palettes have identical glyphs and scroll phases, so only their ink changes.
     const stream=(back,ink)=>codeRain(72,192,192,1749,rect,back,ink,!lite);
     const warm=typeof CanvasRenderingContext2D==="undefined"?null:
-      stream("#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"]);
+      amberRain(72,192,rect,lite);
     const cold=warm && stream(ICE_BACK,ICE_INK);
     const skins=new Map(), blends=[], outflows=[], half=Math.PI/8;
     const wash=warm && outletWash(warm.surface.canvas.width,2*warm.ctx.canvas.height);
@@ -564,6 +566,8 @@
       }
     };
   };
+  // The bull's resting yaw, and its carousel turn: one revolution a minute.
+  const BULL_YAW = -0.72, BULL_SPIN = 2 * Math.PI / 60;
   const build = lite => {
     const g = gallery(lite), root = S.createNode(), packets = [], backlog=[];
     const count=CAPACITY+(lite?16:40);
@@ -611,7 +615,8 @@
     const bronze = child(root, g.bronze, 0, 0.56, 0);
     bronze.scale.x = bronze.scale.z = 1.04;
     bronze.scale.y = 1.10;
-    bronze.rotation.y = -0.72;
+    bronze.rotation.y = BULL_YAW;
+    let bullTurn = 0;
     const quote=bullQuote(root);
     const vaultDoor = child(root,g.safe,-9.65,0,-33.28);
     vaultDoor.rotation.y=Math.PI/2;vaultDoor.scale.x=.89;vaultDoor.scale.z=.69;
@@ -679,6 +684,9 @@
       const step=dt*(fresh?1+chain.gale*2:.65), assembly=iceChain.assembly;
       const settle=1-Math.exp(-dt*5);
       if(floorVisible)quote(chain,now);
+      // The bronze turns on its plinth like a carousel; reduced motion holds it where it stands.
+      if(!calm)bullTurn=(bullTurn+dt*BULL_SPIN)%(2*Math.PI);
+      bronze.rotation.y=BULL_YAW+bullTurn;
       waves.count=0;
       waves.surface[3]=time*.75;
       waves.basin[1]=calm?0:.075;
@@ -761,5 +769,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, clock, vaultDoor, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ build, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ amberRain, build, hangMoon, lunarSurface });
 })();
