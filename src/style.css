@@ -17748,14 +17748,19 @@ body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opa
 }
 /* A phone upright: with the club or the gun to use, the attack button stands under the jump button, the two as wide as
    a stick, 8px apart and together centred between the sticks on their middle line; over an open drawer they ride up
-   with the sticks. */
+   with the sticks. Neither is ever wider than the gap between the sticks, less 8px a side (`--pair-room`), so no part
+   of a stick is under a button on the narrowest phones; their padding is slight so SHOOT! still fits that gap at 320px. */
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  body[data-ui="next"] { --pair-room: calc(100vw - 2 * (20px + var(--stick-size)) - var(--safe-left) - var(--safe-right) - 16px); }
+  body[data-ui="next"] .joysticks > .attack-hud,
+  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .bottom-hud > .act {
+    min-width: min(var(--stick-size), var(--pair-room)); max-width: var(--pair-room); padding: 0 4px; white-space: nowrap;
+  }
   body[data-ui="next"] .joysticks > .attack-hud {
-    display: block; min-width: var(--stick-size); padding: 0 12px; white-space: nowrap; touch-action: none;
+    display: block; touch-action: none;
     bottom: calc(var(--stick-bottom) + var(--stick-size) / 2 - 48px);
   }
   body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .bottom-hud > .act {
-    min-width: var(--stick-size); padding: 0 12px;
     bottom: calc(max(48px, var(--act-inset) - var(--home-chrome)) + var(--safe-bottom) + 26px);
   }
   body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act {

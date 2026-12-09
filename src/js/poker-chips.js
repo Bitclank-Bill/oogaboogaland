@@ -780,12 +780,14 @@
     // settles on those before it as low as it will lie, flat or leaning on a neighbour's edge.
     const messy = (b, q, shares, k) => {
       const key = b * 16 + shares, w = q.hw * 2 / shares, a = first[b], n = size[b];
-      // A pot's plaques stand squared up to one side of its chips.
+      // A pot's plaques stand squared up to one side of its chips, turned a quarter (their narrow side across) where its
+      // share is narrower than a plaque, so the plaques of up to POTS pots stand apart.
       let cu = -q.hw + (k + 0.5) * w, squared = 0;
       if (b >= POT) for (let i = a; i < a + n; i++) if (den[list[i]] === PLAQUE) squared++;
       if (squared) {
-        const aside = Math.max(0, Math.min(0.24, w / 2 - P.PLAQUE_HW)), x = toX(q, cu - aside, 0), z = toZ(q, cu - aside, 0);
-        for (let i = a, up = 0; i < a + n; i++) if (den[list[i]] === PLAQUE) target(list[i], x, FELT + up++ * STEP, z, q.yaw + Math.PI, 0, 0);
+        const turned = w / 2 < P.PLAQUE_HW, half = turned ? P.PLAQUE_HD : P.PLAQUE_HW;
+        const aside = Math.max(0, Math.min(0.24, w / 2 - half)), x = toX(q, cu - aside, 0), z = toZ(q, cu - aside, 0);
+        for (let i = a, up = 0; i < a + n; i++) if (den[list[i]] === PLAQUE) target(list[i], x, FELT + up++ * STEP, z, q.yaw + Math.PI + (turned ? Math.PI / 2 : 0), 0, 0);
         cu += Math.min(aside, w / 2 - CHIP_R);
       }
       const spread = CHIP_R * 1.2 * Math.sqrt(n), ru = Math.min(w / 2 - CHIP_R, spread * 1.25), rv = Math.min(q.hd - CHIP_R, spread * 0.85);
@@ -1181,8 +1183,8 @@
       // How many plaques seat j's pile holds, 0 while any of them is on its way.
       plaques: j => { const n = cnt[j * N + PLAQUE]; if (n && busy) for (let c = 0; c < CAP; c++) if (bucket[c] === j && den[c] === PLAQUE && mode[c] !== REST) return 0; return n; },
       counts: (b, out) => { for (let d = 0; d < N; d++) out[d] = cnt[b * N + d]; return out; },
-      // A chip's bucket, colour and resting place, for the checks; null for a free one.
-      chip: c => bucket[c] >= 0 ? { bucket: bucket[c], den: den[c], sorted: !!sorted[c], x: qx[c], y: qy[c], z: qz[c], ...slopeOf(c) } : null,
+      // A chip's bucket, colour, resting place and turn, for the checks; null for a free one.
+      chip: c => bucket[c] >= 0 ? { bucket: bucket[c], den: den[c], sorted: !!sorted[c], x: qx[c], y: qy[c], z: qz[c], yaw: qw[c], ...slopeOf(c) } : null,
       dispose: () => S.removeChild(root, holder),
       get used() { return used; }, get busy() { return busy; }, get landed() { return flown; }, get potN() { return potN; }, get dense() { return dense; }, get stagePending() { return stagePending; }, get loose() { return loose; }, holder
     };

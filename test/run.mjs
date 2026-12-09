@@ -43009,7 +43009,8 @@ scene("hub", { label: "reset storage race", steps: [{ name: "reset storage race"
   const open = async browser => {
     await browser.open(url);
     for (let i = 0; i < 80; i++) {
-      if (await browser.evaluate('location.href === ' + JSON.stringify(url) + ' && document.readyState === "complete"')) return;
+      // (the address as the runner opens it: every page gets the classic banner's `ui=classic`, `classicBanner`)
+      if (await browser.evaluate('location.href === ' + JSON.stringify(classicBanner(url)) + ' && document.readyState === "complete"')) return;
       await browser.sleep(25);
     }
     throw driverError("Reset fixture did not finish loading");
@@ -58965,7 +58966,25 @@ const pokerChipChecks = (BL) => {
       const got = placed(tb); if (got.bad.length || tb.potN < 7) bad.push({ pots: tb.potN, bad: got.bad.slice(0, 3) });
       if (audit(tb, s)) bad.push({ pots: audit(tb, s) });
     }
-    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, and higher values stand nearer the middle or on top",
+    {
+      // Regression: eight side pots of 100K or more, each with its plaques (a dense table builds its pots greedy). No two
+      // pots' plaques meet, as wide as a plaque is and however narrow a pot's share of the pot zone.
+      const s = table([12000, 26000, 41000, 59000, 80000, 107000, 143000, 197000, 197000].map((v, j) => seat("S" + j, 0, { totalBet: v, inHand: true })), { phase: "turn" });
+      chips.sync(0, s, null, true); tb.settle();
+      const plates = [];
+      for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h && h.den === C.PLAQUE && h.bucket >= C.POT) plates.push(h); }
+      const corners = h => { const co = Math.cos(h.yaw), si = Math.sin(h.yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [h.x + co * a * P.PLAQUE_HW + si * b * P.PLAQUE_HD, h.z - si * a * P.PLAQUE_HW + co * b * P.PLAQUE_HD]); };
+      // (two rectangles are apart when an edge of either separates them)
+      const apart = (A, B) => [A, B].some(pl => pl.some((p, i) => {
+        const q = pl[(i + 1) % 4], nx = q[1] - p[1], nz = p[0] - q[0], pa = A.map(v => v[0] * nx + v[1] * nz), pb = B.map(v => v[0] * nx + v[1] * nz);
+        return Math.max(...pa) <= Math.min(...pb) + 1e-9 || Math.max(...pb) <= Math.min(...pa) + 1e-9;
+      }));
+      let meet = 0;
+      for (let i = 0; i < plates.length; i++) for (let k = i + 1; k < plates.length; k++) if (plates[i].bucket !== plates[k].bucket && !apart(corners(plates[i]), corners(plates[k]))) meet++;
+      const pots = new Set(plates.map(h => h.bucket)).size;
+      if (pots < 8 || meet) bad.push({ plaquePots: pots, meet });
+    }
+    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it (eight pots' plaques included), and higher values stand nearer the middle or on top",
       !bad.length && !order.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4) }));
     chips.dispose();
   }
