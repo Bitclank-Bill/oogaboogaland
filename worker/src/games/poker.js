@@ -255,6 +255,8 @@ const create = (now, env, name = "") => {
 
   // An NPC out of the hand under way (or with none under way) gives its chair to whoever sits down in it.
   const idle = (s) => !rules.playing || !s.inHand || s.folded;
+  // The last hand's result still on show (`shown.over`): its seats stay as they were until it has been seen.
+  const resultShown = (now) => !rules.playing && !!shown.over && now < shown.over.seen;
   // And one the table shows out of it: a hand that is over is still the NPC's until its result has been seen.
   const finished = (s, now) => !s.inHand || s.folded || !rules.playing && !(shown.over && now < shown.over.seen);
   // Who else has claimed a chair.
@@ -274,8 +276,8 @@ const create = (now, env, name = "") => {
   const chipsOf = (s) => s.stack + (s.rack || 0);
   const displace = (s) => { displaced.push({ stack: chipsOf(s), style: s.style }); if (rules.playing) rules.quit(s.id); else rules.leave(s.id); };
   const asked = (k) => !!claimant(k, null) || [...people.values()].some((o) => o.moveTo === k);
-  const reseat = () => {
-    if (rules.playing) return;
+  const reseat = (now) => {
+    if (rules.playing || resultShown(now)) return;
     // (one NPC fewer: the host's count is those now seated, so none comes back into a chair a person has taken)
     let fewer = false;
     while (displaced.length) {
@@ -300,7 +302,7 @@ const create = (now, env, name = "") => {
   const moveSeat = (q, now) => {
     const to = q.moveTo, from = seatOf(q);
     q.moveTo = -1;
-    if (from < 0 || to < 0 || to === from || rules.playing || q.movedAt && now - q.movedAt < MOVE_MS) return false;
+    if (from < 0 || to < 0 || to === from || rules.playing || resultShown(now) || q.movedAt && now - q.movedAt < MOVE_MS) return false;
     const there = rules.snapshot(null).seats[to];
     if (there && !there.bot || claimant(to, q)) return false;
     const npc = there ? { stack: chipsOf(there), style: there.style } : null;
@@ -324,7 +326,7 @@ const create = (now, env, name = "") => {
     if (at < 0) return false;
     rules.join(q.seatId, label(at), false, at, undefined, 0, "post");
     rules.sitOut(q.seatId);
-    reseat();
+    reseat(now);
     q.pending = NONE; q.standing = false; q.since = ++sat; q.out = 0; q.look = true;
     q.sid = crypto.randomUUID(); q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1;
     // (a host choosing the table's rules takes as long as they like)
@@ -407,11 +409,12 @@ const create = (now, env, name = "") => {
         const list = CARRY.npcSeats[index % CARRY.npcSeats.length];
         rules.snapshot(null).seats.forEach((s, k) => { if (s && s.bot && (!list.includes(k) || s.stack + (s.rack || 0) !== BUY_IN)) rules.leave(s.id); });
       }
-      CARRY.preseat(rules, index); return;
+      displaced.length = 0; CARRY.preseat(rules, index); return;
     }
     // NPCs past the count leave; more sit down only as the host asks for them (`applied`), so the chair of a player who has
     // left stays open for the next player. The count is then those seated.
-    const bots = () => rules.snapshot(null).seats.filter((x) => x && x.bot).length;
+    // (an NPC moved out of its chair and waiting to sit again, `displaced`, counts as seated)
+    const bots = () => rules.snapshot(null).seats.filter((x) => x && x.bot).length + displaced.length;
     for (let n = bots(); n > setup.bots; n--) if (!CARRY.removeBot(rules, index)) break;
     if (asked && bots() < setup.bots) CARRY.addBots(rules, index, setup.bots - bots(), setup.stack);
     setup.bots = setup.applied = bots();
@@ -484,7 +487,7 @@ const create = (now, env, name = "") => {
     }
     // Chairs changed during the last hand, then NPCs moved out of theirs sit again.
     for (const q of people.values()) if (q.moveTo >= 0 && seatOf(q) >= 0) moveSeat(q, now);
-    reseat();
+    reseat(now);
     // A post or wait chosen during the last hand, applied before this one is dealt.
     for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
     applySetup();
@@ -764,7 +767,8 @@ const create = (now, env, name = "") => {
         const there = rules.snapshot(null).seats[m.seat];
         if (m.seat === seatOf(q) || there && !there.bot || claimant(m.seat, q)) return false;
         q.moveTo = m.seat;
-        if (!rules.playing) { still(() => moveSeat(q, at)); dealNow(at); }
+        // (nor while the last hand's result is still on show: its seats are the players' who played it)
+        if (!rules.playing && !resultShown(at)) { still(() => moveSeat(q, at)); dealNow(at); }
         return true;
       }
       // Sitting out to walk the Ember Den, the seat held SIT_OUT_MS (`keptOut`): at once between hands; in one, the hand

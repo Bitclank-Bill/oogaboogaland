@@ -2074,12 +2074,17 @@ test("a seated player changes chairs once every ten minutes, to an empty one or 
   chooseG(g, [a], now);
   const between = () => { for (let guard = 0; guard < 4000 && rules.playing; guard++) { now += 250; g.step(now); } };
   between();
-  const from = g.stateFor(b).you.seat, npc = seats().findIndex((x) => x && x.bot), chips = seats()[npc].stack, mine = seats()[from].stack;
-  // An NPC's chair, between hands: they swap, each with its own chips.
+  const from = g.stateFor(b).you.seat, npc = seats().findIndex((x) => x && x.bot), held = (k) => seats()[k].stack + seats()[k].totalBet + (seats()[k].rack || 0), chips = held(npc), mine = held(from);
+  // An NPC's chair, asked for while the last hand's result is still on show: made as the next hand starts, so the result
+  // still names the players who played it. They swap, each with its own chips.
+  assert.ok(g.stateFor(b).play.some((e) => e[2] === RULES.PLAY.RESULT) && !rules.playing);
   g.message(b, poker.parse({ t: "move", seat: npc }), now);
-  between();
+  assert.deepEqual([g.stateFor(b).you.seat, g.stateFor(b).you.moveTo], [from, npc], "waits for the result to be seen");
+  const shown = rules.snapshot(null).hand;
+  for (let guard = 0; guard < 4000 && rules.snapshot(null).hand === shown; guard++) { now += 250; g.step(now); }
   assert.equal(g.stateFor(b).you.seat, npc);
-  assert.deepEqual([seats()[from].bot, seats()[from].stack + (seats()[from].rack || 0), seats()[npc].stack + (seats()[npc].rack || 0)], [true, chips, mine]);
+  assert.deepEqual([seats()[from].bot, held(from), held(npc)], [true, chips, mine]);
+  between();
   // Their seat's name follows the chair, so a newcomer at the old one is never the same name.
   assert.deepEqual([seats()[npc].name, seats()[from].name], [`Player ${npc + 1}`, `Bot ${from + 1}`]);
   // Again within ten minutes: refused, a restart included.
