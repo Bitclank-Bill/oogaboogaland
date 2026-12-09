@@ -22078,8 +22078,9 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
   const out = await b.evaluate(`(async () => {
     const B = __ooga, crew = B.crew, errors = [], heard = (e) => errors.push(String(e.message));
     window.addEventListener("error", heard);
-    const donor = B.cavemen.get("Bitcoin-Bill");
-    const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && c !== donor && BL.characters.get(c.traits.name)?.source);
+    const donor = BL.models.caveman(BL.contributors.traitsFor("reardencode"));
+    if (donor.parts.dog?.legs?.length !== 4 || !donor.parts.dog.tail) throw new Error("live-pet revision donor needs four legs and a tail");
+    const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && BL.characters.get(c.traits.name)?.source);
     const datas = new Map(), real = window.fetch;
     window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
     BL.characterLive.start();
@@ -22090,6 +22091,9 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         const pet = data.nodes[data.parts.dog], mesh = data.geometries[pet.geometry], colors = atob(mesh.colors);
         mesh.colors = btoa(String.fromCharCode(5, 211, 245) + colors.slice(3));
         pet.position[0] += 0.025;
+        data.nodes[pet.legs[0]].rotation[1] = 0.18;
+        data.nodes[pet.legs[0]].rotation[2] = 0.09;
+        data.nodes[pet.tail].rotation[2] = -0.24;
       }
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
     };
@@ -22112,6 +22116,8 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const remote = { rebuilt: !!before && after !== before && !before.root.parent && !!after.root.parent, shown: shown(after), stood: Math.hypot(after.root.position.x - rec.x, after.root.position.z - rec.z) < 0.5 };
     const pets = [me, npc, after].map((c) => ({ c, pet: c.pet, parent: c.pet.node.parent, geometry: c.pet.node.geometry, pack: c.pet.pack,
       side: c.pet.side }));
+    // Put each shown pet into a non-rest stride, so matching the whole rotation vector would miss authored axes.
+    for (const { pet } of pets) BL.models.poseQuadruped(pet.node, -0.2, 0.2, 0.35, 0.13, -0.17);
     await publish(me.traits.name, "e".repeat(64), true);
     await publish(other.traits.name, "f".repeat(64), true);
     B.advance(0.5, 1 / 60);
@@ -22123,6 +22129,8 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
           && mesh.faces[0].color.join(",") === "5,211,245",
         styled: !!rendered.restyled === !!c.ghostTrack, ghost: !!c.ghostTrack,
         newSide: Math.abs(pet.side - side - 0.025) < 0.000001,
+        authoredAxes: pet.node.legs[0].rotation.y === 0.18 && pet.node.legs[0].rotation.z === 0.09
+          && pet.node.tail.rotation.z === -0.24,
         shown: shown(c)
       };
     });
@@ -22136,9 +22144,9 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
   record("hub live rebuild: an Ooga asleep in a bed is rebuilt with its new club and gun standing at the bed in place of the old pair",
     !!s && s.rebuilt && s.atBed && s.oldGone && s.count, JSON.stringify(s));
-  record("hub live rebuild: changing an existing pet updates its mesh and follower offset without replacing the owner, NPC or remote pet or its pack",
+  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles without replacing the owner, NPC or remote pet or its pack",
     out.sameRemote && out.edited.length === 3 && out.edited[1].ghost &&
-    out.edited.every((p) => p.samePet && p.newGeometry && p.styled && p.newSide && p.shown) && !out.errors.length, JSON.stringify(out.edited));
+    out.edited.every((p) => p.samePet && p.newGeometry && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
 } };
 const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a body at rest hopped to the lying body's heel spot, landed on the cloth and stood stuck at its edge, on the owner's page and every other", run: async (b) => {
   const setup = `const B=__ooga,D=BL.scenes.hub.debug,H=D.hammock,s=H.seats[0],M=BL.math.mat4,bill=B.crew.player,pet=bill.pet,dog=pet.node;

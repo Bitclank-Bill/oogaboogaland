@@ -154,7 +154,15 @@
           if (node !== cave.root) {
             if ((!petRoot || !cave.pet) && resting(node.position, a.position)) follow(node.position, b.position);
             if (resting(node.scale, a.scale)) follow(node.scale, b.scale);
-            if ((!petRoot || !cave.pet) && resting(node.rotation, a.rotation)) follow(node.rotation, b.rotation);
+            if (petBranch && !petRoot) {
+              // The gait drives leg pitch and tail pitch/yaw. Keep those moving angles, but apply
+              // the authored axes even when the rest of the rotation vector is no longer at rest.
+              const walking = cave.pet && dog.legs, tail = walking && node === dog.tail;
+              const leg = walking && dog.legs.includes(node);
+              if (!tail && !leg) node.rotation.x = b.rotation.x;
+              if (!tail) node.rotation.y = b.rotation.y;
+              node.rotation.z = b.rotation.z;
+            } else if ((!petRoot || !cave.pet) && resting(node.rotation, a.rotation)) follow(node.rotation, b.rotation);
           }
         }
       }
