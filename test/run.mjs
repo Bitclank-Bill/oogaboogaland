@@ -22078,12 +22078,26 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
   const out = await b.evaluate(`(async () => {
     const B = __ooga, crew = B.crew, errors = [], heard = (e) => errors.push(String(e.message));
     window.addEventListener("error", heard);
-    const donor = B.cavemen.get("Bitcoin-Bill");
-    const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && c !== donor && BL.characters.get(c.traits.name)?.source);
+    const donor = BL.models.caveman(BL.contributors.traitsFor("reardencode"));
+    if (donor.parts.dog?.legs?.length !== 4 || !donor.parts.dog.tail) throw new Error("live-pet revision donor needs four legs and a tail");
+    const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && BL.characters.get(c.traits.name)?.source);
     const datas = new Map(), real = window.fetch;
     window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
     BL.characterLive.start();
-    const publish = async (handle, digest) => { const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {}); Object.assign(data.character, { handle: A.handle, github: A.github, display: A.display }); datas.set(digest, data); await BL.characterLive.want(A.handle, digest); };
+    const publish = async (handle, digest, editPet = false) => {
+      const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {});
+      Object.assign(data.character, { handle: A.handle, github: A.github, display: A.display });
+      if (editPet) {
+        const pet = data.nodes[data.parts.dog], mesh = data.geometries[pet.geometry], colors = atob(mesh.colors);
+        mesh.colors = btoa(String.fromCharCode(5, 211, 245) + colors.slice(3));
+        pet.position[0] += 0.025;
+        pet.rotation[0] = 0.11;
+        data.nodes[pet.legs[0]].rotation[1] = 0.18;
+        data.nodes[pet.legs[0]].rotation[2] = 0.09;
+        data.nodes[pet.tail].rotation[2] = -0.24;
+      }
+      datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
+    };
     const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
     const me = crew.player, root = me.root, torso = me.parts.torso, npcTorso = npc.parts.torso, hits = me.hitNodes.slice(), x = me.root.position.x, z = me.root.position.z;
     await publish(me.traits.name, "b".repeat(64)); B.advance(0.5, 1 / 60);
@@ -22101,15 +22115,120 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     await publish(other.traits.name, "c".repeat(64)); B.advance(0.5, 1 / 60);
     const after = BL.remotePlayers.body(rec.id);
     const remote = { rebuilt: !!before && after !== before && !before.root.parent && !!after.root.parent, shown: shown(after), stood: Math.hypot(after.root.position.x - rec.x, after.root.position.z - rec.z) < 0.5 };
+    const pets = [me, npc, after].map((c) => ({ c, pet: c.pet, parent: c.pet.node.parent, geometry: c.pet.node.geometry, pack: c.pet.pack,
+      side: c.pet.side }));
+    // Put each shown pet into a non-rest stride, so matching the whole rotation vector would miss authored axes.
+    for (const { pet } of pets) BL.models.poseQuadruped(pet.node, -0.2, 0.2, 0.35, 0.13, -0.17);
+    await publish(me.traits.name, "e".repeat(64), true);
+    await publish(other.traits.name, "f".repeat(64), true);
+    B.advance(0.5, 1 / 60);
+    const edited = pets.map(({ c, pet, parent, geometry, pack, side }) => {
+      const rendered = pet.node.geometry, mesh = rendered.restyled || rendered;
+      return {
+        samePet: c.pet === pet && c.parts.dog === pet.node && pet.node.parent === parent && pet.pack === pack && pack.parent === pet.node,
+        newGeometry: mesh !== (geometry.restyled || geometry) && mesh === c.template.parts.dog.geometry
+          && mesh.faces[0].color.join(",") === "5,211,245",
+        styled: !!rendered.restyled === !!c.ghostTrack, ghost: !!c.ghostTrack,
+        newSide: Math.abs(pet.side - side - 0.025) < 0.000001,
+        authoredAxes: pet.node.rotation.x === 0.11 && pet.node.legs[0].rotation.y === 0.18 && pet.node.legs[0].rotation.z === 0.09
+          && pet.node.tail.rotation.z === -0.24,
+        shown: shown(c)
+      };
+    });
+    const sameRemote = BL.remotePlayers.body(rec.id) === after;
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
     window.fetch = real; window.removeEventListener("error", heard);
-    return { driven, remote, bed, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { driven, remote, bed, edited, sameRemote, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
   record("hub live rebuild: an Ooga asleep in a bed is rebuilt with its new club and gun standing at the bed in place of the old pair",
     !!s && s.rebuilt && s.atBed && s.oldGone && s.count, JSON.stringify(s));
+  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles without replacing the owner, NPC or remote pet or its pack",
+    out.sameRemote && out.edited.length === 3 && out.edited[1].ghost &&
+    out.edited.every((p) => p.samePet && p.newGeometry && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
+} };
+const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
+  const out = await b.evaluate(`(() => {
+    const { createNode, addChild } = BL.scene, dt = 1 / 60, walk = BL.pilot.WALK.speed, sprint = walk * BL.pilot.WALK.run;
+    const make = (name, blocked = false) => {
+      const root = createNode(), cave = BL.models.caveman(BL.contributors.traitsFor(name));
+      addChild(root, cave.root);
+      cave.baseY = cave.root.position.y; cave.root.visible = true;
+      const pets = BL.crew.createPets({ groundAt: () => 0, walkable: (x, z, nx, nz) => !blocked || x === nx && z === nz }, root);
+      pets.attach(cave);
+      const step = (speed = 0) => { cave.root.position.z += speed * dt; pets.update(cave, dt); };
+      step();
+      const pet = cave.pet;
+      const gap = () => cave.root.position.z - pet.back - pet.z;
+      return { cave, pet, step, gap };
+    };
+    const runner = make("timechainb"), small = make("reardencode"), legless = make("Bitcoin-Bill");
+    let foreSwing = 0, speed = 0, maxGap = 0;
+    for (let i = 0; i < 240; i++) {
+      const oldZ = runner.pet.z; runner.step(sprint);
+      if (i > 45) {
+        speed = Math.max(speed, (runner.pet.z - oldZ) / dt);
+        maxGap = Math.max(maxGap, runner.gap());
+        const legs = runner.pet.node.legs;
+        foreSwing = Math.max(foreSwing, Math.abs(legs[0].rotation.x + legs[1].rotation.x));
+      }
+    }
+    const sprinting = !!runner.pet.running;
+    for (let i = 0; i < 210; i++) runner.step(walk);
+    const walking = !runner.pet.running && runner.gap() < 1.5;
+    const catchup = make("timechainb");
+    catchup.pet.z -= 6;
+    const before = catchup.pet.z; catchup.step(walk);
+    const caughtByRunning = !!catchup.pet.running && catchup.pet.z > before && catchup.pet.z - before < 0.5;
+    for (let i = 0; i < 135; i++) catchup.step(walk);
+    const easedToWalk = !catchup.pet.running && catchup.gap() < 1.5;
+    catchup.pet.z -= 7.3;
+    const pastOldLimit = catchup.pet.z;
+    catchup.step(walk);
+    const graceBeforeSnap = catchup.pet.running && catchup.pet.z > pastOldLimit && catchup.pet.z - pastOldLimit < 0.5;
+    const blocked = make("timechainb", true);
+    blocked.pet.z -= 4.5;
+    const stuckZ = blocked.pet.z;
+    for (let i = 0; i < 32; i++) blocked.step();
+    const gaveItTime = blocked.pet.z === stuckZ && !!blocked.pet.running;
+    for (let i = 0; i < 40; i++) blocked.step();
+    const snappedSafely = Math.abs(blocked.gap()) < 0.01;
+    blocked.cave.root.position.z += 20; blocked.step();
+    const relocated = Math.abs(blocked.gap()) < 0.01 && !blocked.pet.running;
+    for (const fixture of [small, legless]) { fixture.pet.z -= 6; fixture.step(walk); }
+
+    // No keyboard controls on this copy: its ordinary remote player rig follows the room's sampled poses.
+    const observer = BL.remotePlayers.create({ root: createNode(), visible: () => true });
+    const id = 930005, rec = { id, login: "timechainb", body: "timechainb", display: "Lion", zone: "outside",
+      x: 0, y: 0, z: 0, yaw: 0, jet: 0, weapon: 0 };
+    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity;
+    try {
+      BL.net.remotes.set(id, rec);
+      observer.update(dt);
+      for (let i = 0; i < 180; i++) {
+        if (i % 6 === 0) rec.z += sprint * 6 * dt;
+        observer.update(dt);
+      }
+      const remote = observer.body(id), pet = remote.pet;
+      remoteSprint = pet.running && pet.runMix > 0.7;
+      remoteGap = Math.abs(remote.root.position.z - pet.back - pet.z);
+      for (let i = 0; i < 180; i++) {
+        if (i % 6 === 0) rec.z += walk * 6 * dt;
+        observer.update(dt);
+      }
+      remoteWalk = !pet.running && pet.runMix < 0.05;
+    } finally { BL.net.remotes.delete(id); observer.dispose(); }
+    return { sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
+  })()`);
+  record("hub large pet run: actual sprint speed produces a distinct running gait and the dog eases to walking on foot",
+    out.sprinting && out.speed > out.sprint - 0.1 && out.speed < 14.41 && out.foreSwing > 0.6 && out.maxGap < 3 && out.walking, JSON.stringify(out));
+  record("hub large pet run: catch up before snapping, allow blocked-path recovery and preserve small pets and door relocations",
+    out.caughtByRunning && out.easedToWalk && out.graceBeforeSnap && out.gaveItTime && out.snappedSafely && out.relocated && out.smallUnchanged && out.leglessUnchanged, JSON.stringify(out));
+  record("hub large pet run: an observer sees the run and return to walking from sampled remote poses alone",
+    out.remoteSprint && out.remoteWalk && out.remoteGap < 3, JSON.stringify(out));
 } };
 const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a body at rest hopped to the lying body's heel spot, landed on the cloth and stood stuck at its edge, on the owner's page and every other", run: async (b) => {
   const setup = `const B=__ooga,D=BL.scenes.hub.debug,H=D.hammock,s=H.seats[0],M=BL.math.mat4,bill=B.crew.player,pet=bill.pet,dog=pet.node;
@@ -33118,7 +33237,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
 } }] });
 scene("hub", { query: "ooga=portlandhodl:clank:lab,obl,lf&ooga=w-s-bitcoin:clank:lab,obl,lf&ooga=bc1gui:clank:lab,obl,lf&ooga=DrNeski:clank:lab,obl,lf&ooga=2140data:clank:lab,obl,lf&islandworld=0", steps: [{ name: "work movement cave trips", why: "regression: cave traffic aimed through obstacles, started backwards detours and got trapped behind players by short lane hints", run: workCaveTrips }] });
 scene("hub", { label: "hammock", query: "solo=1&character=portlandhodl&pos=0", steps: [hubHammockEntry, hubHammockGetUp, hubHammockRopes, hubHammockEnds, hubHammock, hubHammockCamera, hubHammockRemoval] });
-scene("hub", { label: "pet rides", opts: !ONLY || onlyMatches(hubPetRides.name) ? { initScript: `(${petOptInWire.toString()})()` } : {}, query: "character=Bitcoin-Bill&jetpack=1&pos=0", steps: [hubPetOptIn, hubPetRides, hubLiveRebuild] });
+scene("hub", { label: "pet rides", opts: !ONLY || onlyMatches(hubPetRides.name) ? { initScript: `(${petOptInWire.toString()})()` } : {}, query: "character=Bitcoin-Bill&jetpack=1&pos=0", steps: [hubPetOptIn, hubPetRides, hubLiveRebuild, hubLargePetRun] });
 scene("hub", { label: "hammock exit", query: "solo=1&character=portlandhodl&pos=0&hubcache=release", steps: [hubHammockExit, trip("hub")] });
 scene("hub", { label: "room sign", query: "pos=0", steps: [{ name: "room sign copies hash", why: "rule: tapping a room sign swings it and copies its displayed eight-character code with visible confirmation", run: async (b) => {
   const point = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], n = sign.node; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (value) => { window.__roomHash = value; return Promise.resolve(); } } }); window.__roomSignBefore = sign.hits; B.pilot.release(true); B.pilot.navigate({ position: { x: n.position.x, y: n.position.y, z: n.position.z }, target: { x: n.position.x, y: n.position.y - 0.2, z: n.position.z }, yaw: n.rotation.y, pitch: 0, dist: 4 }); B.advance(0.6, 1 / 60); return B.project(n.position.x, n.position.y - 0.2, n.position.z, {}); })()`);
