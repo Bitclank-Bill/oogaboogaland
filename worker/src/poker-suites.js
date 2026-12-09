@@ -88,6 +88,19 @@ export function reconcile(s,now,settled) {
 }
 
 
+// Account deletion bypasses the reconnect lease. A closing session without a
+// successor stays private until the table has finished returning chips.
+export function forget(s,id,now,settled) {
+  const before=s.occupants.length+s.whitelist.length+s.invites.length;
+  s.occupants=s.occupants.filter(p=>p.id!==id);
+  s.whitelist=s.whitelist.filter(account=>account!==id);
+  s.invites=s.invites.filter(invite=>invite.account!==id);
+  if(s.host!==id && before===s.occupants.length+s.whitelist.length+s.invites.length)return;
+  if(s.host===id)s.host=-1;
+  s.revision++;
+  reconcile(s,now,settled);
+}
+
 export const privateVenues=Object.freeze(["suite-p1","suite-p2","suite-p3","suite-p4"]);
 export const suiteIndex=name=>typeof name==="string" && name.startsWith("poker:")?privateVenues.indexOf(name.split(":")[1]):-1;
 

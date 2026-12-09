@@ -1021,7 +1021,9 @@ export class Room extends DurableObject {
     if (this.players.get(p.id) !== p || p.held) return;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
     this.finishExhibit(p);
-    this.releaseSuite(p,"disconnect");this.exitRollers(p,true);
+    // The resume key carries the same body and voice through HOLD_MS. Keep its suite
+    // partition too. A revocation still reaches the held record, and expiry calls drop.
+    this.exitRollers(p,true);
     this.sockets.delete(p.ws);
     // A wake never rebuilds the player from the socket it lost (the constructor reads attachments).
     try { p.ws.serializeAttachment(null); } catch { /* already closed */ }

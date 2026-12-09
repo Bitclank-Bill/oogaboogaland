@@ -399,9 +399,18 @@ export class GameHost extends DurableObject {
     const p = this.sockets.get(id);
     if (p) this.evict(p, "deleted");
     const now = Date.now(), changed = this.game.forget ? this.game.forget(id, now) : false;
+    const privateSession=this.suite?.revision>0;
+    if(privateSession)pokerSuites.forget(this.suite,id,now,this.game.suiteSettled());
     if (!this.kind.durable) this.flush();
     else if ((this.stored || changed || this.kind.keepMs !== Infinity) && !await this.save(now)) return false;
     await this.ctx.storage.delete(ACCOUNT + id);
+    if(privateSession){
+      await this.ctx.storage.put("privateSuite",{name,state:this.suite});
+      const deadline=pokerSuites.nextDeadline(this.suite,now);
+      if(Number.isFinite(deadline))this.sweep(deadline);
+      // Retry the publication even when a previous attempt already removed the id.
+      await this.env.ROOM.getByName("island").suiteChanged(this.suiteView());
+    }
     if (changed) this.broadcastState(now);
     this.schedule();
     return true;

@@ -91,7 +91,7 @@
         blackjack=BL.gameNet.open("blackjack",q.name,{state:msg=>{
           if(!blackjack || deckTable!==q)return;
           const {seat,game:s,setup,pending,leaving}=msg.s;
-          const key=[seat,s.version,setup.awaiting,pending,leaving].join("/");
+          const key=[seat,s.version,setup.host,setup.awaiting,setup.waiting,pending,leaving].join("/");
           if(key===lastState)return;
           lastState=key;body.replaceChildren();
           const send=m=>blackjack.send(m);

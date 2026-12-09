@@ -2293,3 +2293,27 @@ test("a private hand uses the shared wallet, hides hole cards from admitted spec
   assert.equal(wallets.reduce((n,w)=>n+w.chips,0),300000);
   assert.ok(wallets.every(w=>!Object.keys(w.play).length));
 });
+
+test("forgetAccount erases suite grants and redeemed invitations and publishes the successor",async()=>{
+  const h=harness(),name=gameName("poker","suite-p2"),views=[];
+  await h.ready();
+  h.host.env.ROOM={getByName:()=>({suiteChanged:view=>views.push(view)})};
+  const change=(id,op,arg)=>h.host.changeSuite(name,id,op==="claim"?0:1,op,arg);
+  const digest="a".repeat(64);
+  await change(1,"claim");
+  await change(1,"allow",2);await change(1,"allow",3);
+  await change(1,"invite",digest);await change(2,"redeem",digest);
+  await change(2,"enter");await change(3,"enter");
+  assert.equal(await h.host.forgetAccount(name,2),true);
+  const saved=h.stored.get("privateSuite").state;
+  assert.deepEqual(saved.whitelist,[3]);
+  assert.deepEqual(saved.invites,[]);
+  assert.deepEqual(views.at(-1).members,[1,3]);
+  assert.equal((await change(2,"enter")).ok,false);
+  assert.equal(await h.host.forgetAccount(name,1),true);
+  assert.equal(views.at(-1).host,3);
+  assert.deepEqual(views.at(-1).members,[3]);
+  assert.equal(h.stored.get("privateSuite").state.host,3);
+  assert.equal(await h.host.forgetAccount(name,3),true);
+  assert.equal(views.at(-1).available,true);
+});
