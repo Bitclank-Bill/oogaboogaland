@@ -222,7 +222,8 @@
   };
   // An Ooga on the floor within arm's reach of the tree's branches may read the greeting (the act button's READ).
   const REACH = RADIUS + 0.9;
-  const near = (x, z, feet = 0) => feet < 0.5 && (x - POS.x) ** 2 + (z - POS.z) ** 2 < REACH * REACH;
+  // Only on the hall floor: the private floors under it share these x and z.
+  const near = (x, z, feet = 0) => feet > -0.07 && feet < 0.5 && (x - POS.x) ** 2 + (z - POS.z) ** 2 < REACH * REACH;
   // The greeting the hat opens, painted once as a western plank sign for the shared board dialog.
   const GREETING = "Merry Christmas, from the AZ Bitcoiners!";
   let board = null;
