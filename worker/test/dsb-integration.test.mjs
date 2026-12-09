@@ -1117,4 +1117,9 @@ test("Ember Den snapshots go by distance and table, and stop once everyone stand
   assert.equal(room.players.get(1).seen.get(3).x, far.x, "the far walker's last spot was sent");
   room.snapshot();
   assert.equal(room.dirty, false, "nothing owed once everyone was sent where they stand");
+  // A seated player reconnecting to the same chair (a new record) is sent again, though the chair matches what was sent.
+  tick(); ids(me);
+  const back = add(4, { zone: "emberden", x: seated.x, y: seated.y, z: seated.z, pokerVoice: 3 });
+  assert.notEqual(back, seated);
+  tick(); assert.ok(ids(me).includes(4), "a new record is sent fresh");
 });

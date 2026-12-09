@@ -1393,7 +1393,8 @@ export class Room extends DurableObject {
   // With anyone in a tiered group (`poseTier`, #1025), a snapshot of its own for each of them: everyone near, the ones
   // further off every POSE_EVERY-th snapshot and the ones seated at other tables only when their chair changes. Each
   // listener's `seen` keeps what it last got of each player, so a far walker's last step is still sent (`owed` keeps
-  // the snapshots coming until it is) and nothing is sent again once everyone stands still.
+  // the snapshots coming until it is) and nothing is sent again once everyone stands still. An entry holds the record it
+  // was for, so a player's new record is never mistaken for its old one.
   tieredSnapshot(all) {
     const tick = this.snapTick = (this.snapTick || 0) + 1, pick = [];
     let full = null, owed = false;
@@ -1407,7 +1408,9 @@ export class Room extends DurableObject {
       if (seen.size > all.length * 2) for (const id of seen.keys()) if (!this.players.has(id)) seen.delete(id);
       pick.length = 0;
       for (const p of all) {
-        const tier = poseTier(r, p), s = seen.get(p.id), seq = p.poseSeq || 0;
+        // What this listener last got of this record: a player's new record (a reconnect, a replacing tab) starts fresh,
+        // so its first pose is always sent, even to the same chair.
+        const tier = poseTier(r, p), was = seen.get(p.id), s = was && was.rec === p ? was : null, seq = p.poseSeq || 0;
         let take = tier === POSE_FULL || !s;
         if (!take && tier === POSE_REDUCED && s.seq !== seq) {
           if (tick % POSE_EVERY === 0) take = true;
@@ -1416,7 +1419,7 @@ export class Room extends DurableObject {
         if (!take && tier === POSE_HELD) take = s.x !== p.x || s.y !== p.y || s.z !== p.z;
         if (!take) continue;
         pick.push(p);
-        if (s) { s.seq = seq; s.x = p.x; s.y = p.y; s.z = p.z; } else seen.set(p.id, { seq, x: p.x, y: p.y, z: p.z });
+        if (s) { s.seq = seq; s.x = p.x; s.y = p.y; s.z = p.z; } else seen.set(p.id, { rec: p, seq, x: p.x, y: p.y, z: p.z });
       }
       if (pick.length) this.send(r.ws, JSON.stringify(this.stateOf(pick)));
     }
