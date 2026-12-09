@@ -6213,8 +6213,10 @@ body.game-mode .weapon-hud[data-skin="ghost"] {
 
 body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none; }
 
+/* The club alone, in the middle of a button as wide as the others. */
 .primary-hud {
   flex: none;
+  justify-content: center;
   padding: 0;
   cursor: pointer;
   touch-action: none;
@@ -6306,14 +6308,6 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 
 .rescue-hunger[data-level="full"] .jetpack-compact-fuel-fill {
   background: var(--ok);
-}
-
-.primary-hud:not([data-equipped="true"]) .primary-strength-fill {
-  opacity: 0.45;
-}
-
-.primary-hud[data-charging="true"] .primary-strength-fill {
-  background: #ffd84a;
 }
 
 .magazine-hud {
@@ -17515,7 +17509,8 @@ body[data-ui="next"] .rail {
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 8px;
+  /* The equipment row's gap as drawn (hud.js `fitNext`). */
+  gap: var(--rail-gap, 8px);
   pointer-events: auto;
 }
 body[data-ui="next"] .rail[hidden] { display: none; }

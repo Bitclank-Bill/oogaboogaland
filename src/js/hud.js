@@ -310,8 +310,6 @@
       modeDestinationName: $("detached-destination-name"),
       primary: $("primary-hud"),
       primaryIcon: $("primary-icon"),
-      primaryStrength: $("primary-strength"),
-      primaryStrengthFill: $("primary-strength-fill"),
       gorillaSmash: $("gorilla-smash-hud"),
       gorillaStrength: $("gorilla-strength"),
       gorillaStrengthFill: $("gorilla-strength-fill"),
@@ -402,8 +400,13 @@
         stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
         // The edges keep the same gap as the rail does (style.css `--ui-gap`).
         // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
-        const rail = inStage($("rail")), phone = window.innerWidth <= 720, rowHeight = el.equipmentRow.offsetHeight;
+        const railNode = $("rail"), phone = window.innerWidth <= 720, rowHeight = el.equipmentRow.offsetHeight;
+        let rail = inStage(railNode);
         const scale = phone || !rowHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / rowHeight);
+        // The rail's buttons stand as far apart as the equipment's do on screen (their gap at the row's scale), measured
+        // again after, so everything placed from the rail's edge sees it.
+        bannerStyle(railNode, "--rail-gap", `${(parseFloat(getComputedStyle(el.equipmentRow).columnGap) || 8) * scale}px`);
+        rail = inStage(railNode);
         const gutter = parseFloat(getComputedStyle(document.body).getPropertyValue("--ui-gap")) || 6;
         let count = 0;
         for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") count++;
@@ -781,7 +784,7 @@
       }
     };
     setDetachedView(detachedPreset);
-    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false, primaryPower = 100;
+    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false;
     let primaryGeometry = null, primaryPointer = -1, primaryKey = "";
     const finishPrimary = (cancel) => {
       if (primaryPointer < 0 && !primaryKey) return;
@@ -817,6 +820,7 @@
       const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";
       if (label !== attackLabel) { attackLabel = label; el.attack.textContent = label; el.attack.setAttribute("aria-label", label === "Shoot!" ? "Shoot" : "Hit"); }
     };
+    // (`power`, a swing's strength, is no longer shown: the club's button is the club alone)
     const setPrimary = (available, selected, geometry, charge = 0, held = false, power = 1, aiming = false, ownerName = "") => {
       if (!available || !selected && primarySelected || geometry !== primaryGeometry) finishPrimary(true);
       if (available !== primaryShown) {
@@ -837,13 +841,6 @@
       if (held !== primaryHeld) {
         primaryHeld = held;
         el.primary.dataset.charging = String(held);
-      }
-      const strength = Math.round(Math.max(0.25, Math.min(2, power)) * 100);
-      if (strength !== primaryPower) {
-        primaryPower = strength;
-        el.primaryStrengthFill.style.transform = `scaleY(${strength / 200})`;
-        el.primaryStrength.setAttribute("aria-valuenow", String(strength));
-        el.primaryStrength.setAttribute("aria-valuetext", `${strength}% of normal swing damage`);
       }
       syncAttack();
     };
