@@ -7,8 +7,8 @@
   "use strict";
   const BL = window.BL, M = BL.models;
   // Far left corner, as seen walking in from the portal; the tree turns to face the room's centre.
-  // SCALE 1.4 brings the star's tip to about 6.8 m, level with the tops of the room's framed wall panels.
-  const POS = { x: -20.2, z: -32.0 }, SCALE = 1.4, RADIUS = 1.75 * SCALE;
+  // SCALE 1.6 brings the star's tip to about 7.8 m, above the framed wall panels and clear of the ceiling beams (8.5 m).
+  const POS = { x: -20.1, z: -31.9 }, SCALE = 1.6, RADIUS = 1.75 * SCALE;
   const YAW = Math.atan2(-POS.x, -POS.z);
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const b = (w, h, d, color, x = 0, y = 0, z = 0, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
