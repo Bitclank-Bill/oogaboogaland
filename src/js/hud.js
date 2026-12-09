@@ -400,44 +400,53 @@
         stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
         // The edges keep the same gap as the rail does (style.css `--ui-gap`).
         // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
-        const railNode = $("rail"), phone = window.innerWidth <= 720, rowHeight = el.equipmentRow.offsetHeight;
-        let rail = inStage(railNode);
-        const scale = phone || !rowHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / rowHeight);
+        const railNode = $("rail"), phone = window.innerWidth <= 720;
+        let rail = inStage(railNode), count = 0, buttonHeight = 0;
+        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") { count++; buttonHeight = Math.max(buttonHeight, button.offsetHeight); }
+        const scale = phone || !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
         // The rail's buttons stand as far apart as the equipment's do on screen (their gap at the row's scale), measured
         // again after, so everything placed from the rail's edge sees it.
         bannerStyle(railNode, "--rail-gap", `${(parseFloat(getComputedStyle(el.equipmentRow).columnGap) || 8) * scale}px`);
         rail = inStage(railNode);
         const gutter = parseFloat(getComputedStyle(document.body).getPropertyValue("--ui-gap")) || 6;
-        let count = 0;
-        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") count++;
         const banner = phone ? "compact" : "full";
         if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
         bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
-        const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
-        // `free`: where the rail's row is free from, left of the rail (the mic note stands there where it fits, `placeMic`).
-        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, inRow = true, free = gutter;
+        // As many of the equipment's buttons as fit left of the rail stand on its row, and the rest wrap onto rows under
+        // them, as far apart down as across (style.css: `--hub-equipment-wrap` is that room in the row's own pixels).
+        bannerStyle(el.equipmentRow, "--hub-equipment-wrap", `${Math.max(0, (rail.left - gutter * 2) / scale)}px`);
+        // `free`: where the rail's row is free from, left of the rail (the mic note stands there where it fits, `placeMic`);
+        // `last…`: the last row of buttons, where the place's own strip goes on where it fits.
+        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, free = gutter, rows = 0;
+        let lastTop = rail.top, lastBottom = rail.bottom, lastRight = gutter;
         if (count) {
-          const width = el.equipmentRow.offsetWidth * scale;
-          inRow = width <= rail.left - gutter * 2;
-          const top = inRow ? (rail.top + rail.bottom - equipmentHeight) / 2 : rail.bottom + 8;
+          const top = (rail.top + rail.bottom - buttonHeight * scale) / 2;
           bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
           bannerStyle(el.equipment, "--hub-equipment-left", `${gutter}px`);
           rowTop = Math.min(rowTop, top);
-          rowBottom = Math.max(rail.bottom, top + equipmentHeight);
-          rowRight = Math.ceil(gutter + width);
-          if (inRow) free = rowRight;
+          for (const button of el.equipmentRow.children) {
+            if (button.hidden || getComputedStyle(button).display === "none") continue;
+            const at = inStage(button);
+            if (!rows || at.top > lastBottom - 1) { rows++; lastTop = at.top; lastBottom = at.bottom; lastRight = gutter; }
+            lastBottom = Math.max(lastBottom, at.bottom); lastRight = Math.max(lastRight, Math.ceil(at.right));
+            if (rows === 1) free = lastRight;
+            rowRight = Math.max(rowRight, lastRight); rowBottom = Math.max(rowBottom, at.bottom);
+          }
         }
         let controlsBottom = rowBottom, controlsRight = rowRight;
         if (presets && !presets.hidden && getComputedStyle(presets).display !== "none" && presets.offsetHeight) {
-          // After the equipment on the rail's row where both fit, else on a row of its own under them.
-          const beside = inRow && rowRight + 12 + presets.offsetWidth <= rail.left - gutter;
-          const top = beside ? (rail.top + rail.bottom - presets.offsetHeight) / 2 : rowBottom + 8, left = beside ? rowRight + (count ? 12 : 0) : gutter;
+          // After the equipment's last row where it fits there (left of the rail on the rail's row), else on a row of its
+          // own under them.
+          const onRail = rows <= 1, left = lastRight + (count ? 12 : 0);
+          const beside = left + presets.offsetWidth <= (onRail ? rail.left : el.stage.offsetWidth) - gutter;
+          const top = !beside ? rowBottom + 8 : onRail ? (rail.top + rail.bottom - presets.offsetHeight) / 2 : (lastTop + lastBottom - presets.offsetHeight) / 2;
+          const from = beside ? left : gutter;
           bannerStyle(presets, "--banner-presets-top", `${top}px`);
-          bannerStyle(presets, "--banner-presets-left", `${left}px`);
-          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, (beside ? rail.left : window.innerWidth) - left - gutter)}px`);
+          bannerStyle(presets, "--banner-presets-left", `${from}px`);
+          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, (beside && onRail ? rail.left : window.innerWidth) - from - gutter)}px`);
           controlsBottom = Math.max(controlsBottom, top + presets.offsetHeight);
-          controlsRight = Math.max(controlsRight, Math.ceil(left + presets.offsetWidth));
-          if (beside) free = Math.ceil(left + presets.offsetWidth);
+          controlsRight = Math.max(controlsRight, Math.ceil(from + presets.offsetWidth));
+          if (beside && onRail) free = Math.ceil(from + presets.offsetWidth);
         }
         const bottom = `${controlsBottom + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);

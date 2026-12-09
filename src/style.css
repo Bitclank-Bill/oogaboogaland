@@ -9359,6 +9359,9 @@ body[data-active-scene] .weapon-equipment-row {
 body[data-active-scene] .weapon-equipment-row .magazine-hud { margin-right: 0; }
 body[data-active-scene] .weapon-hud { transition: background 0.15s ease, transform 0.15s ease; }
 
+/* The new layout: the buttons fill the rail's row up to the rail and wrap onto rows under it (hud.js `fitNext`). */
+body[data-ui="next"][data-active-scene] .weapon-equipment-row { width: var(--hub-equipment-wrap, max-content); flex-wrap: wrap; }
+
 body[data-active-scene] .equipment-hud[data-banner="below"] .weapon-equipment-row {
   width: var(--hub-equipment-width);
   flex-wrap: wrap;
