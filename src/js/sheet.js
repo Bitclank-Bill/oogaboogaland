@@ -673,7 +673,7 @@
         for (const off of listeners) off();
         listeners.length = 0;
         for (const panel of panels) { content.append(panel); panel.hidden = !available(panel.dataset.panel) || panel.dataset.panel !== main.tab; }
-        for (const w of windows) if (w !== main) w.node.remove();
+        for (const w of windows) if (w !== main) { if (boxWatch) boxWatch.unobserve(w.node); w.node.remove(); }
         main.body.inert = false; main.body.removeAttribute("aria-hidden");
         root.querySelector(".sheet-drag").remove();
         for (const handle of root.querySelectorAll(".sheet-corner, .sheet-edge")) handle.remove();

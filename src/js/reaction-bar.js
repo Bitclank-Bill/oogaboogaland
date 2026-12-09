@@ -187,7 +187,7 @@
         offset = left;
         for (const other of bars) if (other.grid !== grid) follow(other.grid);
       }, { passive: true });
-      if (typeof ResizeObserver === "function") new ResizeObserver(() => { follow(grid); syncMore(); }).observe(grid);
+      if (typeof ResizeObserver === "function") new ResizeObserver(() => { scrolled.delete(grid); follow(grid); syncMore(); }).observe(grid);
       for (const type of ["pointerdown", "focusin", "wheel"]) scroller.addEventListener(type, () => lead(grid), { passive: true });
       card.append(scroller, divider, hand);
       host.append(card);
