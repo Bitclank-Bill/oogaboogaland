@@ -312,7 +312,7 @@
         <button type="button" data-action="arcade-mute">Sound</button>
         <!-- HALLOWEEN: out of the ghost hunt under way, back to the arena's hallway (scene-arcade.js shows it while hunting). -->
         <button type="button" class="leave" data-action="ghost-exit" id="ghost-exit" hidden>Exit<span> hunt</span></button>
-        <button type="button" class="leave" data-action="leave">Leave<span> cave</span></button>
+        <button type="button" class="leave" data-action="leave">Leave<span> arcade</span></button>
       </nav>
       <nav class="presets" aria-label="Race" data-scene="race" hidden>
         <button type="button" data-action="garage" id="race-garage-btn">Garage</button>
@@ -348,6 +348,33 @@
         </svg>
         <span class="banner-label" aria-hidden="true"></span>
       </button>
+      <!-- Every notification for a signed-in visitor, left of the Sign in button (notification-bell.js): the island's, which
+           the panels count, and reviews on their own pull requests. Its press opens #notifications under it; signed out,
+           it shows too, and its list says what signing in brings. -->
+      <button type="button" class="mode-hud notification-bell" id="notification-bell" aria-label="Notifications" title="Notifications"
+        aria-haspopup="dialog" aria-controls="notifications" aria-expanded="false" data-unseen="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.9H4.4z"/>
+          <path d="M10 21a2.1 2.1 0 0 0 4 0"/>
+        </svg>
+        <span class="notification-count" id="notification-bell-count" hidden></span>
+        <span class="banner-label" aria-hidden="true">Alerts</span>
+      </button>
+      <p class="notification-live" id="notification-bell-live" aria-live="polite"></p>
+      <!-- The new layout's rail at the top right (game-menu.js, only under ui=next): the bell and, while signed out, Sign in
+           move into it beside the panels' button (its icon alone, no name), Map and the menu. -->
+      <div class="rail" id="rail" hidden>
+        <button type="button" class="rail-button" id="rail-people" aria-label="Panels" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M15.5 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/>
+          </svg>
+        </button>
+        <button type="button" class="rail-button" id="rail-menu" aria-label="Menu" title="Menu" aria-haspopup="dialog" aria-controls="game-menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
       <nav class="presets" aria-label="Timechain Sphere room" data-scene="timechain" hidden>
         <button type="button" data-action="lecture-programme" id="lecture-programme" hidden>Lectures</button>
         <button type="button" data-action="lecture-start" id="lecture-start" hidden>Start lecture 1</button>
@@ -359,7 +386,6 @@
         <button type="button" class="leave" data-action="leave">Leave<span> room</span></button>
       </nav>
       <nav class="presets" aria-label="₿IFRÖST" data-scene="bifrost" hidden>
-        <button type="button" data-action="cave-directory" id="cave-directory-button">Caves and lands</button>
         <button type="button" data-preset="core">Core</button>
         <button type="button" data-preset="dsb">DSB</button>
         <button type="button" data-preset="poker">Poker</button>
@@ -453,6 +479,7 @@
           </div>
           <a class="link" href="/auth/login?next=%2F%3Fscene%3Dstudio" id="studio-hat-signin" hidden>Sign in with GitHub to save</a>
           <a class="link" href="/?scene=studio" id="studio-hat-link" hidden>Open the hosted studio to save</a>
+          <a class="link" href="https://github.com/" id="studio-repo-link" target="_blank" rel="noopener noreferrer" hidden>Install the island's GitHub App</a>
         </div>
         <h3 class="section-head">File</h3>
         <div class="studio-file">
@@ -473,7 +500,7 @@
       <p id="equipment-update-status" role="status"></p>
     </section>
 
-    <aside class="sheet" id="sheet" data-open="false" data-dock="side" data-paired="false">
+    <aside class="sheet" id="sheet" data-open="false" data-dock="side">
       <nav class="sheet-panels" role="tablist" aria-label="Island panels">
         <button type="button" class="sheet-toggle sheet-toggle-bananas" id="sheet-bananas" role="tab"
           data-tab="bananas" aria-selected="false" aria-controls="bananas-panel" aria-label="Bananas and top donors">
@@ -715,16 +742,6 @@
       </div>
     </aside>
 
-    <template id="sheet-notifications">
-      <div class="sheet-notifications" hidden>
-        <button type="button" class="sheet-bell" aria-label="Notifications" title="Notifications" aria-expanded="false">
-          <svg viewBox="0 0.25 16 16" aria-hidden="true" focusable="false"><path d="M3 11h10l-1.5-2V6a3.5 3.5 0 0 0-7 0v3L3 11Zm3.5 2a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-linejoin="round"/></svg>
-          <span class="tab-count" aria-hidden="true" hidden></span>
-        </button>
-        <ul class="sheet-unread" hidden></ul>
-      </div>
-    </template>
-
     <template id="sheet-chrome">
       <button type="button" class="sheet-drag" aria-label="Move panel" title="Drag top edge to move · arrow keys move · double-click to reset"></button>
       <button type="button" class="sheet-edge sheet-edge-n" data-edge="n" aria-label="Resize panel from top" title="Drag to change height · arrow keys resize"></button>
@@ -746,12 +763,6 @@
 
     <div class="equipment-hud" id="equipment-hud">
       <div class="weapon-equipment-row">
-      <button type="button" class="leave-hud" id="leave-hud" data-action="leave" aria-label="Leave" title="Leave" hidden>
-        <svg class="leave-icon" viewBox="0 0 34 21" shape-rendering="crispEdges" aria-hidden="true">
-          <path fill="#e8891a" d="M17 3h1v1H17zM17 4h2v1H17zM13 5h7v1H13zM13 6h8v1H13zM13 7h7v1H13zM17 8h2v1H17zM17 9h1v1H17z" />
-          <path fill="#f2efe4" d="M8 12h4v1H8zM13 12h1v1H13zM16 12h1v1H16zM18 12h3v1H18zM22 12h5v1H22zM8 13h1v1H8zM13 13h1v1H13zM16 13h1v1H16zM19 13h1v1H19zM24 13h1v1H24zM8 14h3v1H8zM14 14h2v1H14zM19 14h1v1H19zM24 14h1v1H24zM8 15h1v1H8zM14 15h2v1H14zM19 15h1v1H19zM24 15h1v1H24zM8 16h1v1H8zM13 16h1v1H13zM16 16h1v1H16zM19 16h1v1H19zM24 16h1v1H24zM8 17h4v1H8zM13 17h1v1H13zM16 17h1v1H16zM18 17h3v1H18zM24 17h1v1H24z" />
-        </svg>
-      </button>
       <button type="button" class="mode-hud" id="destination-hud" data-action="mode-preset" data-selected="false"
         aria-labelledby="detached-destination-name destination-hud-label" title="Map · choose a destination" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" hidden>
         <img class="freeroam-icon" id="freeroam-icon" alt="" aria-hidden="true">
@@ -983,6 +994,7 @@
     <div class="joysticks">
       <div class="joystick" id="joy-move" aria-hidden="true"><span></span></div>
       <div class="joystick" id="joy-look" aria-hidden="true"><span></span></div>
+      <button type="button" class="act attack-hud" id="attack-hud" hidden>Hit!</button>
     </div>
     <div class="race" id="race" data-scene="race" hidden>
       <section class="garage" id="garage" aria-label="Garage">
@@ -2294,7 +2306,7 @@
       </div>
       <div class="destination-map-preview">
         <div><p class="destination-map-eyebrow" id="destination-map-phase">SELECT A ZONE</p><h3 id="destination-map-selection">Where next?</h3><p id="destination-map-detail">Choose a numbered place on the map or in the list.</p></div>
-        <div class="destination-map-actions"><button type="button" id="destination-map-guide" disabled>Guide me there</button><button type="button" id="destination-map-go" disabled>Choose a zone</button></div>
+        <div class="destination-map-actions"><a id="destination-map-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a><button type="button" id="destination-map-guide" disabled>Guide me there</button><button type="button" id="destination-map-go" disabled>Choose a zone</button><a id="destination-map-visit" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden></a></div>
       </div>
       <p class="help" id="destination-map-status" role="status" aria-live="polite" aria-atomic="true"></p>
     </dialog>
@@ -2496,20 +2508,16 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
     </dialog>
     <div class="bottom-hud">
       <div class="keep-status" id="keep-status" hidden>
-        <div class="keep-health keep-boat" id="keep-boat" role="meter" aria-label="Boat hull" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" hidden><svg viewBox="0 0 16 10" aria-hidden="true" shape-rendering="crispEdges"><path fill="#8a5a2c" d="M0 3h16v2h-1v2h-1v2H2V7H1V5H0z"/><path fill="#5a3a20" d="M1 5h14v1H1z"/></svg><i></i><i></i><i></i></div>
-        <div class="keep-helm" id="keep-helm" hidden>
-          <button type="button" class="keep-helm-side" id="keep-helm-port" data-on="false" title="Look to port"><span>Port</span><b></b></button>
-          <button type="button" class="keep-helm-side" id="keep-helm-star" data-on="false" title="Look to starboard"><span>Starboard</span><b></b></button>
-        </div>
+        <div class="keep-health keep-boat" id="keep-boat" role="meter" aria-label="Boat hull" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" hidden><svg viewBox="0 0 16 10" aria-hidden="true" shape-rendering="crispEdges"><path fill="#8a5a2c" d="M0 3h16v2h-1v2h-1v2H2V7H1V5H0z"/><path fill="#5a3a20" d="M1 5h14v1H1z"/></svg><svg class="keep-hull-arc" viewBox="0 0 80 46" aria-hidden="true"><defs><linearGradient id="keep-hull-grad" x1="8" y1="0" x2="72" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#d8432f"/><stop offset="0.5" stop-color="#f0a830"/><stop offset="1" stop-color="#4caf50"/></linearGradient></defs><path class="keep-hull-track" d="M8 40 A32 32 0 0 1 72 40"/><path class="keep-hull-fill" d="M8 40 A32 32 0 0 1 72 40" pathLength="100" stroke-dasharray="100 100"/><text class="keep-hull-text" x="40" y="38" text-anchor="middle">0/0</text></svg><i></i><i></i><i></i></div>
       </div>
       <button type="button" class="act" id="act" data-action="act" hidden>JUMP!</button>
       <div class="message-stack" id="message-stack">
         <output class="toast" id="reload-notice" data-reload="true" hidden></output>
         <output class="toast show" id="diagnostics-notice" data-diagnostics="true" role="status" aria-live="polite" hidden></output>
-        <output class="toast" id="toast" hidden></output>
         <div class="hint" id="hint" hidden></div>
       </div>
     </div>
+    <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
     <output class="mic-note" id="mic-note" data-muted="false" hidden></output>
     <!-- Duels on the island (duel.js shows and hides these; the hub alone creates it). -->
     <div class="duel-target" id="duel-target" role="group" aria-label="Target" hidden>
@@ -2583,6 +2591,49 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
       <ul class="keep-shop-list slab" id="keep-shop-list"></ul>
       <p class="keep-shop-note">Bananas here are the Keep's own.</p>
     </dialog>
+    <dialog class="modal keep-map" id="keep-map" aria-labelledby="keep-map-title">
+      <div class="keep-shop-head">
+        <h3 id="keep-map-title">Map of Valhodl</h3>
+        <button type="button" class="modal-close" id="keep-map-close" aria-label="Close">✕</button>
+      </div>
+      <div class="keep-map-view">
+        <canvas class="keep-map-canvas" id="keep-map-canvas" aria-label="A map of Valhodl's islands, your place marked. Drag to pan, scroll or pinch to zoom." role="img"></canvas>
+        <div class="keep-map-tools">
+          <button type="button" id="keep-map-in" aria-label="Zoom in">+</button>
+          <button type="button" id="keep-map-out" aria-label="Zoom out">−</button>
+          <button type="button" id="keep-map-me" aria-label="Centre on me">◎</button>
+        </div>
+      </div>
+      <p class="keep-shop-note">Drag to pan · scroll or pinch to zoom · ◎ finds you</p>
+    </dialog>
+    <dialog class="modal keep-shop keep-player" id="keep-player" aria-labelledby="keep-player-title">
+      <div class="keep-shop-head">
+        <h3 id="keep-player-title">Your player</h3>
+        <button type="button" class="modal-close" id="keep-player-close" aria-label="Close">✕</button>
+      </div>
+      <div class="keep-player-top">
+        <canvas class="keep-player-face" id="keep-player-face" width="128" height="128" aria-hidden="true"></canvas>
+        <div class="keep-player-who">
+          <span class="keep-player-name" id="keep-player-name"></span>
+          <span class="keep-player-saved" id="keep-player-saved"></span>
+        </div>
+      </div>
+      <ul class="keep-shop-list keep-player-list slab" id="keep-player-list"></ul>
+    </dialog>
+    <dialog class="modal keep-shop keep-yard" id="keep-yard" aria-labelledby="keep-yard-title">
+      <div class="keep-shop-head">
+        <h3 id="keep-yard-title">Old Gunnar's Shipwright's Hall</h3>
+        <button type="button" class="modal-close" id="keep-yard-close" aria-label="Close">✕</button>
+      </div>
+      <div class="keep-wright-tabs" role="tablist" aria-label="Old Gunnar's stations">
+        <button type="button" role="tab" data-station="ships" aria-selected="true">Ships</button>
+        <button type="button" role="tab" data-station="upgrades" aria-selected="false">Upgrades</button>
+        <button type="button" role="tab" data-station="quests" aria-selected="false">Quests</button>
+      </div>
+      <p class="keep-shop-purse" id="keep-yard-purse"></p>
+      <ul class="keep-shop-list keep-yard-list slab" id="keep-yard-list" role="tabpanel"></ul>
+      <p class="keep-shop-note" id="keep-yard-note"></p>
+    </dialog>
     <dialog class="modal keep-talk" id="keep-talk" aria-labelledby="keep-talk-name">
       <div class="keep-shop-head">
         <h3 id="keep-talk-name">Eryk</h3>
@@ -2604,6 +2655,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
     </dialog>
     <div class="keep-hurt" id="keep-hurt" aria-hidden="true" hidden></div>
     <div class="keep-area" id="keep-area" role="status" aria-live="polite" hidden></div>
+    <div class="keep-shipwars" id="keep-shipwars" role="status" aria-live="polite" hidden></div>
     <div class="keep-weapon-reveal" id="keep-weapon-reveal" role="status" aria-live="polite" hidden>
       <span class="keep-weapon-reveal-kicker" id="keep-weapon-reveal-kicker">New weapon</span>
       <div class="keep-weapon-reveal-picture" id="keep-weapon-reveal-picture"></div>
@@ -2621,7 +2673,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
       <span class="keep-quest-banner-name" id="keep-quest-banner-name"></span>
     </div>
     <div class="keep-side" id="keep-side" hidden>
-      <div class="keep-bananas" id="keep-bananas" role="img" aria-label="0 bananas"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="banana" alt=""><b id="keep-bananas-count">0</b></span><span class="keep-side-name">Bananas</span></div>
+      <div class="keep-life" id="keep-health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="health" alt=""><b id="keep-health-count">10</b></span><span class="keep-side-name">Health</span></div>
       <nav class="keep-arms" id="keep-arms" aria-label="Weapons" hidden>
         <button type="button" class="keep-arm keep-arms-open" id="keep-arms-open" aria-expanded="false" aria-controls="keep-arms-fan"></button>
         <div class="keep-arms-fan" id="keep-arms-fan" role="group" aria-label="Choose a weapon"></div>
@@ -2631,10 +2683,15 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
         <button type="button" class="keep-arm keep-ship-act" data-act="1" data-state="ready" title="Quick repair: half her hull back at once"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#9aa0a8" d="M3 2h9v2h1v2h-1v1H3z"/><path fill="#6c7178" d="M3 6h9v1H3z"/><path fill="#7a4a26" d="M6 7h3v7H6z"/><path fill="#5a3a20" d="M8 7h1v7H8z"/></svg></span><span>Repair · 2</span><b></b></button>
         <button type="button" class="keep-arm keep-ship-act" data-act="2" data-state="ready" title="Smoke screen: the enemy cannot see to fire"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#2c2a2e" d="M3 7h3V5h5v2h3v2h1v4H1V9h2z"/><path fill="#4a474d" d="M6 6h4v1h3v2H3V8h3z"/><path fill="#66636a" d="M7 4h3v1H7zM11 3h2v1h-2z"/></svg></span><span>Smoke · 3</span><b></b></button>
         <button type="button" class="keep-arm keep-ship-act" data-act="3" data-state="ready" title="Ram: drive her bow into an enemy's hull"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#7a4a26" d="M1 6h8v4H1z"/><path fill="#5a3a20" d="M1 9h8v1H1z"/><path fill="#c9ccd2" d="M9 5h2v6H9zM11 6h2v4h-2zM13 7h2v2h-2z"/><path fill="#f7931a" d="M2 3h3v1H2zM3 12h4v1H3z"/></svg></span><span>Ram · 4</span><b></b></button>
+        <button type="button" class="keep-arm keep-ship-act" data-act="4" data-state="ready" title="Thor's Light: lightning on every enemy ship in range"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#e8dcc0" d="M9 1h3L9 7h3l-6 8 2-6H5z"/></svg></span><span>Thor's Light · 5</span><b></b></button>
       </nav>
       <button type="button" class="keep-quests-open" id="keep-quests-open" aria-label="Quests" title="Quests" data-active="false"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="quests" alt=""></span><span class="keep-side-name">Quests</span></button>
-      <div class="keep-life" id="keep-health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="health" alt=""><b id="keep-health-count">10</b></span><span class="keep-side-name">Health</span></div>
+      <div class="keep-bananas" id="keep-bananas" role="img" aria-label="0 bananas"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="banana" alt=""><b id="keep-bananas-count">0</b></span><span class="keep-side-name">Bananas</span></div>
+      <button type="button" class="keep-level-card" id="keep-level-card" aria-label="Level 1, Thrall: your player" title="Your player" aria-expanded="false" aria-controls="keep-player"><span class="keep-side-face keep-level-face"><img class="keep-side-icon" data-keep-icon="level" alt=""><canvas class="keep-level-head" id="keep-level-head" width="96" height="96" aria-hidden="true"></canvas></span><span class="keep-side-name" id="keep-level-rank">Thrall</span><span class="keep-level-bar" aria-hidden="true"><i id="keep-level-fill"></i></span><span class="keep-level-gain" id="keep-level-gain" aria-hidden="true"></span></button>
+      <button type="button" class="keep-map-open" id="keep-map-open" aria-label="Map" title="Map" aria-expanded="false" aria-controls="keep-map"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="map" alt=""></span><span class="keep-side-name">Map</span></button>
     </div>
+    <!-- While sailing, Quests, the player card and Map stand here, down the left (scene-keep.js `shipBar`). -->
+    <div class="keep-side keep-sail-side" id="keep-sail-side" hidden></div>
     <button type="button" class="keep-cannon-leave" id="keep-cannon-leave" hidden>Leave cannon</button>
     <div class="ghost-spectate" id="ghost-spectate" role="group" aria-label="Watch while you're down" hidden>
       <span class="ghost-spectate-head">You're down · watching</span>
@@ -2659,6 +2716,66 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
       <div class="sound-mixer-foot">
         <p>Saved in this browser</p>
         <button type="button" class="sound-mixer-reset" id="sound-mixer-reset">Reset all</button>
+      </div>
+    </section>
+    <!-- The new layout's menu (game-menu.js, only under ui=next): where the visitor is, then everything the banner held. -->
+    <section class="game-menu" id="game-menu" role="dialog" aria-labelledby="game-menu-place" tabindex="-1" hidden>
+      <div class="game-menu-head">
+        <div>
+          <h2 class="game-menu-place" id="game-menu-place"></h2>
+          <p class="game-menu-time" id="game-menu-time"></p>
+        </div>
+        <button type="button" class="game-menu-close" id="game-menu-close" aria-label="Close menu">&times;</button>
+      </div>
+      <div class="game-menu-list">
+        <button type="button" data-menu="map" id="game-menu-map">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+          <span>Map</span><small>Go anywhere</small>
+        </button>
+        <button type="button" data-menu="controls">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="11" rx="4"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11.5" r="1"/><circle cx="18" cy="14" r="1"/></svg>
+          <span>Controls</span><small>Keys, touch and controller</small>
+        </button>
+        <button type="button" data-menu="sound">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+          <span>Sound</span><small id="game-menu-sound-note">Levels for music, the world and voices</small>
+        </button>
+      </div>
+      <button type="button" class="game-menu-leave" data-menu="leave" id="game-menu-leave" hidden></button>
+      <div class="game-menu-account" id="game-menu-account" hidden>
+        <p><small id="game-menu-account-label">Signed in as</small><b id="game-menu-account-name"></b></p>
+        <button type="button" id="game-menu-account-button"></button>
+      </div>
+    </section>
+    <!-- The new layout's list of the panels (game-menu.js, only under ui=next), in place of the drawer's tabs, with no title: the
+         panels' button opens it under itself, a row opens its panel in the drawer, and each panel's back button comes back
+         to it. -->
+    <section class="people-menu" id="people-menu" role="dialog" aria-label="Panels" tabindex="-1" hidden>
+      <div class="people-menu-list" id="people-menu-list"></div>
+    </section>
+    <!-- The banner bell's list (notification-bell.js): the island's notices, then reviews on the visitor's pull requests. -->
+    <!-- New notifications as cards under the rail, on a desktop in the new layout (notification-bell.js `pop`). -->
+    <ol class="notification-pops" id="notification-pops" aria-label="New notifications"></ol>
+    <section class="notifications" id="notifications" role="dialog" aria-labelledby="notifications-title" tabindex="-1" hidden>
+      <div class="notifications-head">
+        <h2 id="notifications-title">Notifications</h2>
+        <button type="button" class="notifications-close" id="notifications-close" aria-label="Close notifications">&times;</button>
+      </div>
+      <div class="slab notifications-slab">
+        <h3 class="notifications-here" id="notifications-island-head" hidden>On the island</h3>
+        <ul class="notifications-list" id="notifications-island"></ul>
+        <h3 class="notifications-here" id="notifications-reviews-head" hidden>Your pull requests</h3>
+        <ul class="notifications-list" id="notifications-reviews"></ul>
+        <p class="notifications-empty" id="notifications-empty" hidden>Nothing new. Players coming online, new lines in The Commons and reviews of your pull requests show here.</p>
+        <!-- Signed out: what the bell would hold, and Sign in where the page can (notification-bell.js `render`). -->
+        <div class="notifications-signin" id="notifications-signin" hidden>
+          <p id="notifications-signin-text"></p>
+          <button type="button" class="notifications-signin-go" id="notifications-signin-go">Sign in with GitHub</button>
+        </div>
+      </div>
+      <div class="notifications-foot" id="notifications-foot">
+        <p>Reviews are kept a week</p>
+        <button type="button" class="notifications-clear" id="notifications-clear">Clear all</button>
       </div>
     </section>
     <section class="hangar-sound" id="hangar-sound" aria-label="Hangar sound" hidden>
@@ -2781,6 +2898,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/caves.js"></script>
   <script src="js/character-catalog-schema.js"></script>
   <script src="js/characters.js"></script>
+  <script src="js/character-baked.js"></script>
   <script src="js/characters.gen.js"></script>
   <script src="js/character-catalog.js"></script>
   <script src="js/roster-panel.js"></script>
@@ -2835,6 +2953,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/duel-listening.js"></script>
   <script src="js/net.js"></script>
   <script src="js/equipment.js"></script>
+  <script src="js/character-live.js"></script>
   <script src="js/game-net.js"></script>
   <script src="js/highscores.js"></script>
   <script src="js/cloud-hopper-replays.js"></script>
@@ -3115,6 +3234,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/svrn-models.js" data-defer="dsb"></script>
   <script src="js/svrn-room.js" data-defer="dsb"></script>
   <script src="js/svrn-menu.js" data-defer="dsb"></script>
+  <script src="js/rescue-shared.js" data-defer="dsb"></script>
   <script src="js/rescue-dogs.js" data-defer="dsb"></script>
   <script src="js/rescue-models.js" data-defer="dsb"></script>
   <script src="js/rescue-room.js" data-defer="dsb"></script>
@@ -3204,7 +3324,9 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/cosmos.js" data-defer="poker"></script>
   <script src="js/poker-vault.js" data-defer="poker"></script>
   <script src="js/poker-lounge-door.js" data-defer="poker"></script>
+  <script src="js/poker-vault-stairs.js" data-defer="poker"></script>
   <script src="js/poker-glazing.js" data-defer="poker"></script>
+  <script src="js/poker-crossing.js" data-defer="poker"></script>
   <script src="js/poker-games.js" data-defer="poker"></script>
   <script src="js/poker-cashier.js" data-defer="poker"></script>
   <script src="js/poker-chips-board.js" data-defer="poker"></script>
@@ -3235,6 +3357,8 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-timeline-art.js" data-defer="poker"></script>
   <script src="js/poker-family-glass-art.js" data-defer="poker"></script>
   <script src="js/poker-timeline-glass.js" data-defer="poker"></script>
+  <script src="js/poker-crossing-models.js" data-defer="poker"></script>
+  <script src="js/poker-roots.js" data-defer="poker"></script>
   <script src="js/poker-desert-throw-art.js" data-defer="poker"></script>
   <script src="js/poker-lounge-stone.js" data-defer="poker"></script>
   <script src="js/poker-lounge-grass.js" data-defer="poker"></script>
@@ -3257,7 +3381,9 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/blackjack-floor.js" data-defer="poker"></script>
   <script src="js/blackjack-directory.js" data-defer="poker"></script>
   <script src="js/blackjack-table.js" data-defer="poker"></script>
+  <script src="js/poker-holiday.js" data-defer="poker"></script>
   <script src="js/poker-models.js" data-defer="poker"></script>
+  <script src="js/poker-basement.js" data-defer="poker"></script>
   <script src="js/poker-deal.js" data-defer="poker"></script>
   <script src="js/blackjack-dealer.js" data-defer="poker"></script>
   <script src="js/poker-block-light.js" data-defer="poker"></script>
@@ -3283,7 +3409,10 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/scene-poker.js" data-defer="poker-scene"></script>
   <!-- Valhodl (the Byzantine Keep), behind ₿IFRÖST's west window: nothing of it loads until that window is walked through. -->
   <script src="js/keep-rules.js" data-defer="keep-scene"></script>
+  <script src="js/keep-progress.js" data-defer="keep-scene"></script>
   <script src="js/keep-layout.js" data-defer="keep-scene"></script>
+  <script src="js/keep-foes-sim.js" data-defer="keep-scene"></script>
+  <script src="js/keep-shipwars.js" data-defer="keep-scene"></script>
   <script src="js/keep-font-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-snapshot.js" data-defer="keep-scene"></script>
   <script src="js/keep-models.js" data-defer="keep-scene"></script>
@@ -3294,7 +3423,6 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/scene-keep.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-layout.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-models.js" data-defer="keep-scene"></script>
-  <script src="js/keep-art-data.js" data-defer="keep-scene"></script>
   <script src="js/scene-keep-halls.js" data-defer="keep-scene"></script>
   <!-- HALLOWEEN: only the herald is present at entry; the hunt loads when a player starts or joins. -->
   <script src="js/ghost-herald-data.js" data-defer="arcade-scene"></script>
@@ -3318,6 +3446,8 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/destination-atlas.js"></script>
   <script src="js/destination-map.js"></script>
   <script src="js/sound-panel.js"></script>
+  <script src="js/notification-bell.js"></script>
+  <script src="js/game-menu.js"></script>
   <script src="js/pad-focus.js"></script>
   <script src="js/pad-settings.js"></script>
   <script src="js/arcade-view.js"></script>

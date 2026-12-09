@@ -50,6 +50,7 @@ import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
+import { sweepRepositories } from "./character-repos.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -634,6 +635,15 @@ export class Room extends DurableObject {
     }, game);
   }
 
+  // Binding-only notification from character-repos.js: characters published (a digest) or withdrawn (null) from a
+  // contributor's repository. Every live page fetches the file once and swaps that Ooga in place (character-live.js).
+  async charactersPublished(changes) {
+    if (this.copy || !this.players.size || !Array.isArray(changes)) return;
+    const list = changes.filter((c) => c && typeof c.handle === "string" && (c.digest === null || /^[a-f0-9]{64}$/.test(c.digest))).slice(0, 8)
+      .map((c) => ({ handle: c.handle, digest: c.digest }));
+    if (list.length) this.broadcast({ t: "characters", list });
+  }
+
   // Binding-only account API. Saving in the hosted Studio never opens or replaces a room socket.
   equipmentFor(id, tokenHash, command = null) { return equipmentRoom.request(this, id, tokenHash, command); }
   equipmentCharacter(login, id) {
@@ -647,6 +657,15 @@ export class Room extends DurableObject {
     // must not keep the deleted choice. A newer socket caught by delayed cleanup reconnects.
     const p = this.players.get(id);
     if (p) this.evict(p, "revoked");
+  }
+
+  // A review on a pull request this player opened (review-notices.js), already stored: their page hears it now if it is
+  // here, and reads the rest from /api/reviews. Binding-only, as refreshHighscores is; no page can send it.
+  notifyReview(id, notice) {
+    const p = this.players.get(id);
+    if (!p || p.held) return false;
+    this.send(p.ws, { t: "review", notice });
+    return true;
   }
 
   async fetch(request) {
@@ -2593,6 +2612,9 @@ export class Room extends DurableObject {
     }
     const next = this.nextAlarm();
     if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
+    // Connected players' character repositories, a few conditional requests at most (character-repos.js), last of all:
+    // evictions, the other sweeps and the next alarm never wait behind a GitHub slow to answer.
+    if (sweepDue && !this.copy && this.players.size) try { await sweepRepositories(this.env, [...this.players.keys()], (_env, changes) => this.charactersPublished(changes)); } catch { /* Read again at the next sweep. */ }
     this.alarmFinished = Date.now();
     this.inspect.tick();
     this.world.tick();

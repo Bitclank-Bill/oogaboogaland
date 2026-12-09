@@ -3,7 +3,7 @@
 Copy this into the independent land's repository and replace every placeholder.
 Follow the [connection contract](../cave-connections.md). OBL does not discover
 or execute this file remotely: submit its reviewed entry to the registry in
-`src/js/cave-directory.js`. The build validates it and the directory renders it.
+`src/js/cave-directory.js`. The build validates it and ₿IFRÖST's Map lists it.
 
 A land is a place in the Ooga Booga Land world that a visitor explores, running
 on its own site. A project website, landing page, dashboard, or download or
@@ -20,6 +20,7 @@ donation page is out of scope, and so is a page that mainly links on to one.
 - Mode: independent land (separate origin) or integrated OBL scene:
 - Requested parent/placement; leave physical slot unassigned until agreed:
 - Proposed existing OBL return route:
+- Draws OBL players' Oogas? If so, its body versions (`oldest`, `newest`) and its `older` and `newer` choices ([Body versions and lands](../character-repos.md#body-versions-and-lands)):
 
 ## Minimal independent repository
 
@@ -89,7 +90,7 @@ cookie scope, Worker bindings or service-worker control.
 
 Replace the placeholder hostname before submitting. Add the approved object to
 `registry.entries` in `src/js/cave-directory.js`; the enclosing registry already
-has `schema: 1`. This puts the land in the ₿IFRÖST directory at the stable ID
+has `schema: 1`. This lists the land in ₿IFRÖST's Map at the stable ID
 without allocating a physical cave or changing NPC work. The field names must
 match exactly. No remote manifest fetch or runtime registration call is needed.
 

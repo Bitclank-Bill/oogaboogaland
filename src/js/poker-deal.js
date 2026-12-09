@@ -339,6 +339,8 @@
     const geo = P.geometry(), back = geo.back, root = S.createNode(), agent = table.agent, index = table.index;
     S.addChild(table.root, root);
     agent.chest.rotation.x = LEAN;
+    // (its suit's chest cloth fitted to that lean now, while the room builds: clanker-dress.js)
+    if (agent.wear?.fitted && BL.clankerDress) BL.clankerDress.prepareLean("poker", LEAN);
     // The pool: each card's geometry while it flies (`face`: its face's, or -1 for a back), and its state.
     const nodes = new Array(POOL), FREE = 0, FLYING = 1, RESTING = 2, MUCKED = 3, SPREADC = 4;
     for (let n = 0; n < POOL; n++) { const c = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } }); c.visible = false; nodes[n] = c; S.addChild(root, c); }
@@ -1102,6 +1104,12 @@
       /** The last hand's cards gathered and the deck shuffled at once, with no motion: the next hand is wanted now. */
       hurry: () => { clearAll(); qClear = true; },
       get ready() { return !count && !playing && deckN === 52; },
+      // A hand event or its cards and chips still moving after the table clock stops.
+      get animating() {
+        if (count || chip[CDUR] > 0 || (F[IDLE] >= 0 && idleOut)) return true;
+        for (let n = 0; n < POOL; n++) if (state[n] === FLYING) return true;
+        return false;
+      },
       /** Whether a card is being dealt or is queued to be (bots wait for it before acting). */
       get dealing() { for (let k = 0; k < count; k++) if (deckDraw(qKind[(head + k) % Q])) return true; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] !== L_DECK && land[n] !== L_PILE) return true; return false; },
       /** Whether the hand's result is still to come: its hold is queued behind events not yet played (poker-chips.js waits

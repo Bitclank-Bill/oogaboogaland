@@ -44,6 +44,13 @@
   // the bottom, where it stops dead (`strikeEase`), as a blow lands; the pose and a hit's stop alike, so a contact
   // stops it where it shows.
   const strikeTime = () => MELEE_STRIKE;
+  /** The swing of step `step` of `cave`'s weapon as its own page swings it, for another page to play it on its body
+   *  (scene-keep.js's other players): its kind (a chain's step), how long its strike lasts and its whole time. */
+  const strikeOf = (cave, step) => {
+    const kind = cave.wandChain ? cave.chain[Math.max(0, Math.min(cave.chain.length - 1, step))] : cave.clubSwing;
+    const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? chargeOf(cave).time : MELEE_STRIKE;
+    return { kind, strike, total: strike + MELEE_RECOVER };
+  };
   const strikeEase = (t) => t * (0.6 + 0.4 * t);
   const MELEE_CHARGE_DELAY = 0.24, MELEE_CHARGE_TIME = 1;
   const MELEE_READY_HOLD = 0.5, MELEE_CARRY_BLEND = 0.25;
@@ -1332,7 +1339,7 @@
   // stick's blade) out along the hand, so it lies in the hand's own plane.
   const SWING_LOW = 1.4, SWING_HIGH = 2.6, SWING_ELBOW = Math.PI / 2;
   const SWING_BACK = 0.35, SWING_BACK_CHARGE = 0.3, SWING_BACK_ELBOW = 2.6, SWING_THRUST = 0.22, SWING_THRUST_ELBOW = 0;
-  // A `stab` (the Byzantine Keep's dagger): the fist drawn back to the hip, the elbow folded, then driven straight out
+  // A `stab`, for a short blade: the fist drawn back to the hip, the elbow folded, then driven straight out
   // ahead at chest height with the arm level and the blade pointing on along it.
   const STAB_DRAW = -0.3, STAB_DRAW_CHARGE = 0.2, STAB_DRAW_ELBOW = 2.1, STAB_OUT = 2.05, STAB_OUT_ELBOW = 0.12, STAB_TIP = -Math.PI / 2;
   // A `cast` (the Byzantine Keep's wand) is thrown as a pitcher throws: drawn up, the body leans back and turns its upper
@@ -1357,12 +1364,15 @@
   // the cast's throw, its pulse let go as the thrust lands (the crew's `onSpell(cave, "blast")`, after `"charge"` as it
   // starts), held to `hold` s and lowered back to its carry by `time` s; `shake` the tremble's lift and rate.
   const SPELL = Object.freeze(["cast", "combo", "combo", "charge"]);
-  // A weapon set to swing as `frost` (the Byzantine Keep's sword at its fourth level) chains the same way: the sword's
+  // A weapon set to swing as `frost` (the Byzantine Keep's sword at its top level) chains the same way: the sword's
   // first three cuts, the spin coiled after the backhand as it is in a combo, and the wand's charge for its fourth.
   const FROST_CHAIN = Object.freeze(["combo", "combo", "combo", "charge"]);
   // A weapon set to swing as `staff` (the Byzantine Keep's staff) casts twice, then whirls (the sword's spin taken
   // round `WHIRL_SPIN` instead, fast) and charges as the wand does.
   const STAFF_CHAIN = Object.freeze(["cast", "cast", "whirl", "charge"]);
+  // A weapon set to swing as a `volley` (the Byzantine Keep's wand from its second level) casts three times (the scene
+  // makes the second three balls in a V and the third a ball lobbed in an arc) and charges as the wand does.
+  const VOLLEY = Object.freeze(["cast", "cast", "cast", "charge"]);
   const WHIRL_SPIN = Math.PI * 6;
   const CHARGE = Object.freeze({ raise: 0.2, fire: 0.7, thrust: 0.12, hold: 2.32, time: 2.6, right: [2.95, 0.12, 0.12, -Math.PI / 2], left: [0.45, 0.15, 0.5], look: 0.75, tip: -0.12, shake: [0.05, 38] });
   // The frost chain's charge holds its thrust while its lightning strikes, 5 s past the thrust.
@@ -2632,6 +2642,8 @@
       const maps = body ? world : npcWorld;
       const cave = !body && ctx.characterModel ? ctx.characterModel(contributor.name) : models.caveman(contributors.traitsFor(contributor.name));
       const h = cave.traits.height;
+      // The model's own nodes, which a renewed build swaps (`renewBody`), apart from what the crew hangs on the root.
+      cave.modelNodes = cave.root.children.slice();
       let health = maps.health.get(contributor.name);
       if (!health) { health = { value: HEALTH_MAX, delay: 0, stunned: false, recovering: false }; maps.health.set(contributor.name, health); }
       health.max = HEALTH_MAX;
@@ -2828,7 +2840,13 @@
       addChild(root, cave.sleepWeapons);
       // A pet a character builds (`parts.dog`) walks at its heel rather than riding on the body.
       if (cave.parts.dog) attachPet(cave);
-      if (cave.traits.gasMask) {
+      breatheFor(cave);
+      registerHits(cave);
+      return cave;
+    };
+    // The mask's breath for a character that wears one (`gasMask`), once a body.
+    const breatheFor = (cave) => {
+      if (cave.traits.gasMask && !cave.breathBatch) {
         // Fixed-capacity reusable puffs keep normal and huge exhales from growing the FX pool; geometry stays resident.
         cave.breathBatch = createNode({ geometry: MASK_SMOKE, sightHidden: true, instanceData: new Float32Array(MASK_SMOKE_CAP * 20), instanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true });
         cave.breathClusters = new Uint16Array(MASK_SMOKE_CAP);
@@ -2841,6 +2859,9 @@
           });
         }
       }
+    };
+    // Its body's parts as pick and hit targets.
+    const registerHits = (cave) => {
       cave.hitNodes = [];
       const registerHead = (node, owner) => {
         if (node.geometry) { cave.hitNodes.push(node); input.add(node, owner); }
@@ -2857,7 +2878,59 @@
         const owner = { kind: "caveman", cave, priority: 1, hitRegion: "body" };
         for (const key of MODELLED_ARMS) { cave.hitNodes.push(cave.parts[key]); input.add(cave.parts[key], owner); }
       }
-      return cave;
+    };
+    // A body whose character was published anew with parts the old build lacks (character-live.js `outdated`): the
+    // model's own nodes swapped for a fresh build's under the same root, in the same frame, and everything the crew
+    // measured or hung on them taken over, so the Ooga goes on with its routine, its seat, its weapon and its pet where
+    // it was. What it wore comes off first and goes back on at its next equipment pass (equipment.js `clear`).
+    const renewBody = (cave) => {
+      BL.equipment?.clear(cave);
+      // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
+      // swap, and the fresh build's go down there again after it.
+      const atBed = cave.parts.gun.parent === cave.sleepWeapons;
+      if (atBed) takeBedWeapons(cave);
+      const fresh = !cave.npc && ctx.characterModel ? ctx.characterModel(cave.contributor.name) : models.caveman(contributors.traitsFor(cave.contributor.name));
+      const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
+      for (const node of cave.hitNodes) input.remove(node);
+      if (cave.pet) { removeChild(cave.pet.node.parent, cave.pet.node); cave.pet = null; }
+      if (cave.jet && cave.jet.node === old.jetpack) cave.jet = null;
+      removeChild(flash.parent, flash);
+      for (const node of cave.modelNodes) removeChild(root, node);
+      cave.modelNodes = fresh.root.children.slice();
+      for (const node of cave.modelNodes) { removeChild(fresh.root, node); addChild(root, node); }
+      for (const key of Object.keys(fresh)) if (key !== "root") Object.defineProperty(cave, key, Object.getOwnPropertyDescriptor(fresh, key));
+      BL.characterWardrobe?.forget(cave); BL.characterLive?.forget(cave);
+      const parts = cave.parts, h = cave.traits.height;
+      parts.gunFlash = flash;
+      addChild(parts.gun, flash);
+      cave.gunViewNodes = [parts.armR, parts.fingersR, parts.gunBody, flash, ...parts.gunBananas];
+      cave.baseY += lift; root.position.y += lift;
+      cave.armRZ = parts.armR.rotation.z; cave.armLZ = parts.armL.rotation.z;
+      const stunBirds = cave.stunBirds;
+      cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z, equipment: root.children.filter((node) => node !== stunBirds && !BODY_PARTS.some((key) => parts[key] === node)) };
+      cave.weapon.axeIdle = cave.traits.stoneAxe ? AXE_STICK_DELAY + AXE_STICK_BLEND : 0;
+      cave.weapon.stick = cave.traits.stoneAxe ? 1 : 0;
+      cave.slingRoll = undefined;
+      if (parts.jetpack && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+      if (parts.dog) { attachPet(cave); cave.pet.node.visible = root.visible; }
+      breatheFor(cave);
+      refreshBody(cave);
+      registerHits(cave);
+      if (atBed && cave.bedroll) putBedWeapons(cave);
+    };
+    // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
+    // the top of the next update: the roster's and any separate body of the same character.
+    const renewed = new Set();
+    const stopRenewing = BL.characterLive ? BL.characterLive.subscribe((handle) => renewed.add(handle.toLowerCase())) : null;
+    const renewNamed = () => {
+      for (const name of renewed) for (const cave of members) {
+        if (cave.traits.name.toLowerCase() !== name) continue;
+        BL.equipment?.clear(cave);
+        BL.characterLive.refresh(cave);
+        if (BL.characterLive.outdated(cave)) renewBody(cave);
+        if (ctx.fx) BL.characterLive.sparkle(ctx.fx, cave);
+      }
+      renewed.clear();
     };
     contributors.roster.forEach((contributor, i) => {
       if (ctx.playerName ? contributor.name !== ctx.playerName : !contributors.activeRoster.includes(contributor)) return;
@@ -3250,12 +3323,18 @@
       travel.plan = null;
       travel.manual = false;
     };
+    const clearSeat = cave => {
+      const seat = cave.camp.seat;
+      if (!seat) return;
+      if (seat.sitter === cave) seat.sitter = null;
+      seat.poseLegs?.(cave.parts, false);
+      cave.camp.seat = null;
+    };
     const startSleep = (cave, settle = false) => {
       // A passive NPC beams into bed: no walk from the pile, no seat kept.
       settle = settle || cave.nonInteractive;
       if (cave.nonInteractive) {
-        if (cave.camp.seat?.sitter === cave) cave.camp.seat.sitter = null;
-        cave.camp.seat = null;
+        clearSeat(cave);
         cave.hop = cave.hopV = cave.jumps = 0;
         cave.leap.vx = cave.leap.vz = cave.leap.land = 0;
       }
@@ -3333,8 +3412,7 @@
       cave.parts.head.geometry = state === "sleeping" ? cave.headClosed : cave.headOpen;
       resetPose(cave);
       if (beam) {
-        if (cave.camp.seat?.sitter === cave) cave.camp.seat.sitter = null;
-        cave.camp.seat = null;
+        clearSeat(cave);
         cave.hop = cave.hopV = cave.jumps = 0;
         cave.leap.vx = cave.leap.vz = cave.leap.land = 0;
         cave.bedTravel.plan = cave.bedTravel.route = null;
@@ -3658,6 +3736,17 @@
       const node = melee ? cave.parts.armR : cave.parts.gun, h = cave.traits.height;
       math.mat4.transformPoint(MUZZLE, node.world, 0, melee ? 0 : GUN_MUZZLE_Y * h, melee ? 0 : GUN_MUZZLE_Z * h);
       return setVec(out, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
+    };
+    // The frost chain's charge (the Byzantine Keep's level 3 sword's fourth strike) cut short: its hold over the sky
+    // brought to an end now, the blade lowered back to its carry over the rest of its time, as it would be at `hold`.
+    // False when it is not held there.
+    const endCharge = (cave) => {
+      const w = cave && cave.weapon;
+      if (!w || cave.clubSwing !== "charge" || cave.chain !== FROST_CHAIN || w.meleeTime <= MELEE_RECOVER) return false;
+      const release = w.meleeStrikeTime + MELEE_RECOVER, stroke = (release - w.meleeTime) / w.meleeStrikeTime * FROST_CHARGE.time;
+      if (stroke >= FROST_CHARGE.hold) return false;
+      w.meleeTime = release - FROST_CHARGE.hold / FROST_CHARGE.time * w.meleeStrikeTime;
+      return true;
     };
     const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + BL.scene.boundsOf(cave.parts.club.geometry).max[1];
     const findMeleeTarget = (cave) => {
@@ -4051,8 +4140,8 @@
       const use = club || cave.ownClub;
       parts.club.geometry = use.geometry; cave.clubRest = use.rest; cave.clubCarry = use.carry || use.rest; cave.clubSwing = club ? club.swing : undefined;
       // A `spell` chains its steps (`SPELL`), each swung as its own kind; it starts on the cast.
-      cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "staff";
-      cave.chain = cave.clubSwing === "frost" ? FROST_CHAIN : cave.clubSwing === "staff" ? STAFF_CHAIN : SPELL;
+      cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "staff" || cave.clubSwing === "volley";
+      cave.chain = cave.clubSwing === "frost" ? FROST_CHAIN : cave.clubSwing === "staff" ? STAFF_CHAIN : cave.clubSwing === "volley" ? VOLLEY : SPELL;
       if (cave.wandChain) cave.clubSwing = cave.chain[0];
       // `steps`: how many moves of its chain it swings (the first ones, 0 for all), and a held strike goes over to the
       // spin only once the chain reaches it.
@@ -4273,6 +4362,9 @@
       math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
       setVec(gun.position, px - MUZZLE[0], py - MUZZLE[1], pz - MUZZLE[2]);
       cave.weapon.aimPitch = pitch;
+      // That places the rifle for a one-piece arm; a modelled body (every Ooga's) then reaches its own arm, elbow and
+      // hand straight out to the grip, as its aim does anywhere else, keeping the rifle's line on the target.
+      if (cave.modelled) gripRifle(cave, false, true);
     };
     const weaponPoseHooks = { syncMagazine: (cave) => syncMagazine(cave), posePeek: (cave, dt) => posePeek(cave, dt),
       aimPeek: (cave) => aimPeek(cave), poseWorkAim: (cave) => poseWorkAim(cave), workBodyTarget };
@@ -4683,9 +4775,8 @@
       const finish = () => {
         if (cave.camp.seat !== seat || !walkable(seat.walkAt.x, exitZ, seat.walkAt.x, exitZ, seat.floor, cave.bodyHeight, cave)) return false;
         if (seat.releaseEquipment) seat.releaseEquipment(cave);
-        seat.sitter = null;
         seat.entry = seat.exit = null;
-        cave.camp.seat = null;
+        clearSeat(cave);
         cave.root.quaternion = null;
         cave.root.rotation.x = cave.root.rotation.z = 0;
         standPose(cave);
@@ -4713,7 +4804,7 @@
       cave.camp.seat = seat;
       seat.sitter = cave;
       cave.root.rotation.y = seat.ry;
-      setVec(cave.root.position, seat.x, seat.y + cave.traits.height * 0.08, seat.z);
+      setVec(cave.root.position, seat.x, seat.y + cave.traits.height * (seat.hipLift ?? .08), seat.z);
       return true;
     };
     const beginPanic = (cave) => {
@@ -4955,7 +5046,8 @@
       if (c.seat) {
         if (cave === player && !c.seat.lockMovement && Math.hypot(steer.x, steer.z) > 0.05 && standPlayer(cave, true) && !c.seat) return false;
         standPose(cave);
-        parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+        if (c.seat.poseLegs) c.seat.poseLegs(parts, true);
+        else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
         parts.armR.rotation.x = parts.armL.rotation.x = -0.75;
         // A modelled body lying in its seat has its elbows nearly straight, so its arms rest at its sides.
         if (cave.modelled) parts.forearmR.rotation.x = parts.forearmL.rotation.x = c.seat.lying ? -LYING_ELBOW : -cave.elbow.rest;
@@ -7794,7 +7886,7 @@
       if (ctx.onBody) ctx.onBody(body, false);
       stopBurst(body); stopReload(body);
       releaseBedroll(body);
-      if (body.camp.seat) { body.camp.seat.sitter = null; body.camp.seat = null; }
+      clearSeat(body);
       discardBody(body);
       for (const bullet of bulletPool) if (bullet.source === body) bullet.source = null;
       if (npc && npc.localBody === body) npc.localBody = null;
@@ -7925,10 +8017,7 @@
         disposeBody(cave);
         return;
       }
-      if (cave.camp.seat && !standPlayer(cave)) {
-        cave.camp.seat.sitter = null;
-        cave.camp.seat = null;
-      }
+      if (cave.camp.seat && !standPlayer(cave)) clearSeat(cave);
       if (cave.bedTravel.manual && cave.state === "sleeping") {
         cave.bedTravel.manual = false;
         player = null;
@@ -8004,7 +8093,7 @@
       if (cave.ladder) { cave.ladder.plane = null; cave.ladder.mix = 0; cave.ladder.cooldown = 0; }
       stopReload(cave);
       clearShoulder(cave);
-      if (cave.camp.seat) { cave.camp.seat.sitter = null; cave.camp.seat = null; }
+      clearSeat(cave);
       if (cave.camp.rolling) { cave.camp.rolling = false; cave.root.quaternion = null; }
       if (cave.bedTravel.manual) wakePlayer();
       elevatePlayer(0);
@@ -8643,6 +8732,7 @@
     };
     const update = (dt, now) => {
       elapsed = now;
+      if (renewed.size) renewNamed();
       // Solo island games retain their roster, but only the driven Ooga advances.
       const npcPaused = !!(ctx.npcPaused && ctx.npcPaused());
       if (!npcPaused) {
@@ -8747,6 +8837,7 @@
     };
     const dispose = () => {
       pause();
+      if (stopRenewing) stopRenewing();
       sleepTracing = false; sleepHistory.length = 0;
       planQueue.length = 0;
       player = null;
@@ -8767,7 +8858,7 @@
         stopBurst(cave);
         stopReload(cave);
         releaseBedroll(cave);
-        if (cave.camp.seat) cave.camp.seat.sitter = null;
+        clearSeat(cave);
         for (const node of cave.hitNodes) input.remove(node);
         removeChild(root, cave.root);
         removeChild(root, cave.sleepWeapons);
@@ -8799,7 +8890,7 @@
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
       throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
-      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
+      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, endCharge, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
       get steering() { return steer; },
@@ -8808,5 +8899,5 @@
       }
     };
   };
-  BL.crew = { create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();
