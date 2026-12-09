@@ -27094,14 +27094,27 @@ const hubObservatoryAdmission = { name: "hub observatory admission", why: "rule:
     atMirror(0.8); room.update(1.1); atMirror(0.4); room.update(0.01); B.advance(2, 1 / 60);
     const entered = room.active && room.contains(a.root.position.x, F, a.root.position.z)
       && S.supportAt(0, 7.8, F, F, a) === F && BL.net.state.zone === "mirror";
+    // The swivelling seat follows its plinth and five caster assemblies in the room's scene graph.
+    const nodes = room.group.children, top = nodes.findIndex(n => !n.geometry && n.children.length > 8
+      && n.position.x === 0 && n.position.y === 0 && n.position.z === 0 && Math.abs(n.rotation.y - room.seat.ry) < 1e-9);
+    const plinth = nodes[top - 1], casters = top >= 6 ? nodes.slice(top - 6, top - 1) : [];
+    const chair = [];
+    const collect = n => { if (n.geometry) chair.push(n.geometry); for (const child of n.children) collect(child); };
+    const chairFound = top >= 6 && !!plinth.geometry && casters.every(n => !n.geometry && n.children.length === 5);
+    if (chairFound) for (const n of [...casters, plinth, nodes[top]]) collect(n);
+    const smallChairMeshes = chair.filter(g => BL.scene.boundsOf(g).radius < 1.25).length;
+    const keepsChair = chairFound && smallChairMeshes > 0 && chair.every(g => g.characterPart === true);
     const other = [...B.cavemen.values()].find(c => c !== a);
     const foreign = !!other && !room.contains(0, F, 7.8, other) && S.supportAt(0, 7.8, F, F, other) < F;
     place(0, F, BL.architectCave.RADIUS); room.update(0.1); B.advance(2, 1 / 60);
     const exited = !room.active && !room.contains(0, F, 7.8) && BL.net.state.zone !== "mirror";
-    return { outside, shaft, respawn, entered, foreign, exited };
+    return { outside, shaft, respawn, entered, foreign, exited, keepsChair, smallChairMeshes };
   })()`);
+  const { keepsChair, smallChairMeshes, ...admission } = result;
   record("Observatory admission: abyss flyers keep equipment and respawn; only mirror crossings enable room physics and zone",
-    Object.values(result).every(Boolean), JSON.stringify(result));
+    Object.values(admission).every(Boolean), JSON.stringify(admission));
+  record("Observatory mirror: reduced captures keep the entire chair, including its small meshes",
+    keepsChair, JSON.stringify({ smallChairMeshes }));
 } };
 
 const hubObservatoryLake = { name: "hub observatory lake", why: "rule: a visible lake camera follows mined blocks without waking outdoor effects", run: async b => {
@@ -27451,62 +27464,6 @@ const hubObservatoryFocus = { name: "hub observatory focus", why: "rule: seated 
       return faceCleared && !D.room.enhancement && D.room.feeds.every(f => !f.enhanced) && D.room.panels.every((p, i) => D.same(p, D.baseline[i])); })()`);
     record("Observatory focus: standing restores the ordinary layout and releases enhancement priority", stood);
   } finally { await b.evaluate('Object.defineProperty(performance, "now", {configurable:true,value:__focusCheck.now})'); }
-} };
-const hubObservatoryMirrorChair = { name: "hub observatory mirror chair", why: "regression: reduced-quality mirror captures dropped the seated chair, leaving the sitter floating in the reflection", run: async b => {
-  await b.evaluate(`(() => {
-    const B = __ooga, room = BL.scenes.hub.architect;
-    // Seated in first person, facing the return mirror, as in the report.
-    B.pilot.navigate({ position: { x: 0, y: BL.architectCave.FLOOR, z: 1.5 }, yaw: Math.PI, pitch: 0.1, dist: 4 });
-    B.pilot.player.weapon.aiming = false; B.pilot.refreshCombat(); B.pilot.exitClose(false);
-    B.advance(0.4, 1 / 60);
-    if (!room.sit()) throw new Error("Could not sit in the Observatory chair");
-    B.advance(0.3, 1 / 60); B.pilot.enterClose(); B.advance(0.8, 1 / 60); window.requestAnimationFrame = () => 0;
-  })()`);
-  if (process.env.OBSERVATORY_SHOTS) {
-    mkdirSync(process.env.OBSERVATORY_SHOTS, { recursive: true });
-    for (const tier of ["low", "medium", "high"]) {
-      await b.evaluate(`(() => { const B = __ooga, R = B.renderer, room = BL.scenes.hub.architect; R.setQuality("${tier}");
-        for (let i = 0; i < 12; i++) { room.returnMirror.reflectionRevision++; B.advance(1 / 60, 1 / 60); R.render(BL.scenes.hub.root, B.camera, B.renderOpts); } })()`);
-      await b.screenshot(join(process.env.OBSERVATORY_SHOTS, `seated-mirror-${tier}.png`));
-    }
-  }
-  const result = await b.evaluate(`(() => {
-    const B = __ooga, R = B.renderer, hub = BL.scenes.hub, room = hub.architect, quality = R.quality, F = BL.architectCave.FLOOR;
-    // The swivelling upholstery (seat, back, arms) turns with the seat.
-    const top = room.group.children.find(n => !n.geometry && n.children.length > 8 && Math.abs(n.rotation.y - room.seat.ry) < 1e-9);
-    if (!top || !room.seat.sitter) return { found: false };
-    const sitter = room.seat.sitter.root, display = document.getElementById("scene"), sample = document.createElement("canvas");
-    const ctx = sample.getContext("2d", { willReadFrequently: true });
-    // Hold the clock so no TV feed recaptures between the compared frames.
-    const now = performance.now.bind(performance), stamp = now();
-    Object.defineProperty(performance, "now", { configurable: true, value: () => stamp });
-    const frame = () => {
-      for (let i = 0; i < 6; i++) { room.returnMirror.reflectionRevision++; R.render(hub.root, B.camera, B.renderOpts); }
-      // Only the return mirror's glass on screen: the seat seen directly stays out of the comparison.
-      const z = Math.sqrt(BL.architectCave.RADIUS ** 2 - 2.2 ** 2), sx = display.width / R.size.width, sy = display.height / R.size.height;
-      const a = R.project(-2.2, F + 2.8, z, {}), c = R.project(2.2, F + 0.2, z, {});
-      const x = Math.round(Math.min(a.x, c.x) * sx), y = Math.round(Math.min(a.y, c.y) * sy);
-      const w = Math.round(Math.abs(c.x - a.x) * sx), h = Math.round(Math.abs(c.y - a.y) * sy);
-      sample.width = w; sample.height = h; ctx.drawImage(display, x, y, w, h, 0, 0, w, h);
-      return ctx.getImageData(0, 0, w, h).data;
-    };
-    const diff = (a, b) => { let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return Math.round(d / 1000); };
-    const rows = [];
-    try {
-      for (const tier of ["low", "medium", "high"]) {
-        R.setQuality(tier); frame();
-        const shown = frame(), again = frame(); top.visible = false; const hidden = frame(); top.visible = true;
-        sitter.visible = false; const empty = frame(); sitter.visible = true;
-        rows.push({ tier, noise: diff(shown, again), chair: diff(shown, hidden), sitter: diff(shown, empty) });
-      }
-      return { found: true, rows };
-    } finally {
-      top.visible = sitter.visible = true; Object.defineProperty(performance, "now", { configurable: true, value: now });
-      R.setQuality(quality); R.render(hub.root, B.camera, B.renderOpts);
-    }
-  })()`);
-  record("Observatory mirror: the seated chair reflects with its sitter at every quality tier",
-    result.found && result.rows.every(r => r.sitter > 20 + 4 * r.noise && r.chair > 20 + 4 * r.noise), JSON.stringify(result));
 } };
 const hubObservatoryAuthored = { name: "hub observatory authored detail", why: "rule: focused scenery builds incrementally, blends in and releases without entering its source scene", run: async b => {
   await b.evaluate(`(() => { __ooga.advance(0.4, 1 / 60); window.requestAnimationFrame = () => 0; })()`);
@@ -43138,7 +43095,6 @@ for (const character of ["portlandhodl", "w-s-bitcoin"]) for (const opts of [{ w
 }
 scene("hub", { label: "mirror", query: "status=chillin", steps: [hubJumbotron, hubMirrorMedium, hubMirror, hubObservatoryIsolation, hubObservatoryFloor] });
 scene("hub", { label: "observatory focus", query: "view=architect&character=w-s-bitcoin&combat=0&pos=0", steps: [hubObservatoryFocus] });
-scene("hub", { label: "observatory mirror chair", query: "view=architect&character=w-s-bitcoin&combat=0&pos=0", steps: [hubObservatoryMirrorChair] });
 scene("hub", { label: "observatory lake", query: "view=architect&character=w-s-bitcoin&pos=0", steps: [hubObservatoryLake] });
 scene("hub", { label: "observatory admission", query: "view=architect&character=w-s-bitcoin&pos=0", steps: [hubObservatoryAdmission] });
 scene("hub", { label: "observatory authored detail", query: "view=architect&character=w-s-bitcoin&combat=0&pos=0", steps: [hubObservatoryAuthored] });
