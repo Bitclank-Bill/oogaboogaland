@@ -41200,11 +41200,14 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const RO = BL.scenes.poker.renderOpts, quality = __ooga.renderer.quality, S = BL.scenes.poker.debug.poker.salons;
     const r = BL.pokerSalons.ROOMS[0], h = BL.pokerSalons.HEARTH_LIGHT, win = S.windowLights;
     __ooga.renderer.setQuality("low");
-    for (let i = 0; i < 100 && !(win[3] > 0); i++) { await new Promise(res => setTimeout(res, 100)); __ooga.advance(1 / 30, 1 / 30); }
+    // Glass is installed one pane at a time. Wait for the final light's radius.
+    for (let i = 0; i < 100 && !(win[win.length - 5] > 0); i++) { await new Promise(res => setTimeout(res, 100)); __ooga.advance(1 / 30, 1 / 30); }
     __ooga.advance(.2, 1 / 30);
     const L = RO.lights, near = (a, b) => Math.abs(a - b) < 1e-4;
     const hearth = near(L[0], r.z - r.d / 2 + h.z) && near(L[1], r.y + h.y) && near(L[2], -r.x - h.x) && L[3] > 0;
     let windows = win[3] > 0;
+    // Matching positions alone miss a window whose two faces cancel in the transmission mask.
+    for (let i = 0; i < win.length; i += 8) windows &&= win[i+4] + win[i+5] + win[i+6] > 0;
     for (let i = 0; i < win.length; i++) windows &&= near(L[8 + i], i%8===0?win[i+2]:i%8===2?-win[i-2]:win[i]);
     const out = { hearth, windows, slot0: Array.from(L.subarray(0, 4)), slot1: Array.from(L.subarray(8, 12)), window0: Array.from(win.subarray(0, 4)) };
     __ooga.renderer.setQuality(quality); __ooga.advance(.1, 1 / 30); return out;

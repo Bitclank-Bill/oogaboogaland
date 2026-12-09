@@ -1037,25 +1037,27 @@
               let pointR = 0, pointG = 0, pointB = 0;
               if (characterProjection && (node.geometry.characterPart || node.geometry.receiveProjection)) {
                 const {origin,shape,direction,map,pixels,hearth,vault}=characterProjection;
+                // Trace in the chapel's frame, then dot the world normal with the rotated light.
+                const chapelX=-centerZ, chapelZ=centerX;
                 const wallPanes=map.width/map.height-2;
-                const dist=(origin[0]-centerX)*shape[3], along=centerZ+dist*direction[2]-origin[2];
+                const dist=(origin[0]-chapelX)*shape[3], along=chapelZ+dist*direction[2]-origin[2];
                 let bay=Math.round(along/origin[3]), u=.5+shape[2]*(along-bay*origin[3])/shape[0];
                 let v=1-(centerY+dist*direction[1]-origin[1])/shape[1];
-                const roofU=.5+(centerX-vault[0])/vault[2],roofV=.5+(centerZ-vault[1])/vault[3];
+                const roofU=.5+(chapelX-vault[0])/vault[2],roofV=.5+(chapelZ-vault[1])/vault[3];
                 if(ny>0 && roofU>=0 && roofU<1 && roofV>=0 && roofV<1){
                   const w=map.height,at=4*(Math.floor(roofV*w)*map.width+(wallPanes+1)*w+Math.floor(roofU*w));
                   const gain=.60*ny*(1-Math.min(1,emissive))/255;
                   pointR+=pixels[at]*gain;pointG+=pixels[at+1]*gain;pointB+=pixels[at+2]*gain;
                 }
-                const hearthDist=(hearth[1]-centerZ)/direction[2];
+                const hearthDist=(hearth[1]-chapelZ)/direction[2];
                 const onHearth=hearthDist>0 && hearthDist<dist;
                 if(onHearth){
-                  bay=wallPanes;u=.5+(centerX+hearthDist*direction[0]-hearth[0])/hearth[2];
+                  bay=wallPanes;u=.5+(chapelX+hearthDist*direction[0]-hearth[0])/hearth[2];
                   v=1-(centerY+hearthDist*direction[1]-.02)/hearth[3];
                 }
                 if(dist>0 && bay>=0 && (bay<wallPanes || onHearth) && u>=0 && u<1 && v>=0 && v<1){
                   const w=map.height,at=4*(Math.floor(v*w)*map.width+bay*w+Math.floor(u*w));
-                  const gain=1.36*Math.max(0,nx*direction[0]+ny*direction[1]+nz*direction[2])*(1-Math.min(1,emissive))/255;
+                  const gain=1.36*Math.max(0,nx*direction[2]+ny*direction[1]-nz*direction[0])*(1-Math.min(1,emissive))/255;
                   pointR+=pixels[at]*gain;pointG+=pixels[at+1]*gain;pointB+=pixels[at+2]*gain;
                 }
               }
