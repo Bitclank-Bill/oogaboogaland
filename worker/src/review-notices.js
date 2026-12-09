@@ -19,6 +19,7 @@ const STATES = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: 
 const COUNT = / \(\d+ required fix(?:es)?\)$/;
 const clean = (value, max) => String(value ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max);
 const id = (value) => Number.isSafeInteger(value) && value > 0;
+const noticeId = (value) => Number.isSafeInteger(value) && value !== 0;
 
 /** True when `header` is GitHub's `sha256=` HMAC of `body` under `secret`, compared in constant time. */
 export const signedBy = async (secret, body, header) => {
@@ -73,8 +74,17 @@ export const mergedFrom = (event) => {
 const shape = (row) => ({ id: row.id, repo: row.repo, number: row.number, title: row.title, reviewer: row.reviewer,
   reviewerId: row.reviewer_id, state: row.state, verdict: row.verdict, url: row.url, at: row.created_at, seen: !!row.seen });
 
-const list = async (db, player) => (await db.prepare(`SELECT * FROM review_notices WHERE player_id = ?1 AND created_at >= ?2
-  ORDER BY created_at DESC, id DESC LIMIT ?3`).bind(player, Math.floor(Date.now() / 1000) - RETAIN, CAP).all()).results.map(shape);
+const list = async (db, player) => (await db.prepare(`SELECT * FROM (
+    SELECT *, id AS tie FROM review_notices WHERE player_id = ?1 AND created_at >= ?2
+    UNION ALL
+    SELECT -id, player_id, created_at, seen, '', 0, handle, '', 0, 'character', '', url, id
+    FROM character_update_notices WHERE player_id = ?1 AND created_at >= ?2
+  ) ORDER BY created_at DESC, tie DESC LIMIT ?3`).bind(player, Math.floor(Date.now() / 1000) - RETAIN, CAP).all()).results.map(shape);
+
+export const characterNotice = ({ id, handle, url, created_at }) => ({
+  id: -id, repo: "", number: 0, title: handle, reviewer: "", reviewerId: 0,
+  state: "character", verdict: "", url, at: created_at, seen: false
+});
 
 /** Keeps `n` for its author if they have an island account; the stored notice as the page reads it, or null. */
 export const storeNotice = async (db, n) => {
@@ -98,13 +108,13 @@ export const storeNotice = async (db, n) => {
 };
 
 export const pruneReviewNotices = (db) => db
-  ? db.prepare("DELETE FROM review_notices WHERE created_at < ?1").bind(Math.floor(Date.now() / 1000) - RETAIN).run()
+  ? db.batch(["review_notices", "character_update_notices"].map((table) => db.prepare(`DELETE FROM ${table} WHERE created_at < ?1`).bind(Math.floor(Date.now() / 1000) - RETAIN)))
   : Promise.resolve();
 
 // The island's room tells the author's page now, if it is there; a page elsewhere reads it at its next look.
-const pushToRoom = (env, player, notice) => env.ROOM.getByName("island").notifyReview(player, notice);
+export const pushNoticeToRoom = (env, player, notice) => env.ROOM.getByName("island").notifyReview(player, notice);
 
-export const createWebhookHandler = (push = pushToRoom) => async (request, env) => {
+export const createWebhookHandler = (push = pushNoticeToRoom) => async (request, env) => {
   if (request.method !== "POST") return text("Method not allowed", 405, { allow: "POST" });
   if (!env.GITHUB_WEBHOOK_SECRET || !env.DB) return text("Not configured", 503);
   const raw = await readBody(request, BODY_MAX);
@@ -141,17 +151,24 @@ export const createReviewsHandler = (session = getSessionFromRequest) => async (
     let body;
     try { body = JSON.parse(raw); } catch { return json({ error: "bad json" }, 400); }
     const ids = body && Array.isArray(body.ids) ? body.ids : null;
-    if (!ids || ids.length > CAP || !ids.every(id)) return json({ error: "bad ids" }, 400);
-    await env.DB.prepare("UPDATE review_notices SET seen = 1 WHERE player_id = ?1 AND id IN (SELECT value FROM json_each(?2))")
-      .bind(player, JSON.stringify(ids)).run();
+    if (!ids || ids.length > CAP || !ids.every(noticeId)) return json({ error: "bad ids" }, 400);
+    const statements = [];
+    for (const [table, list] of [["review_notices", ids.filter((n) => n > 0)], ["character_update_notices", ids.filter((n) => n < 0).map((n) => -n)]]) {
+      if (list.length) statements.push(env.DB.prepare(`UPDATE ${table} SET seen = 1 WHERE player_id = ?1 AND id IN (SELECT value FROM json_each(?2))`)
+        .bind(player, JSON.stringify(list)));
+    }
+    if (statements.length) await env.DB.batch(statements);
     return json({ ok: true });
   }
   if (method === "DELETE" && rest === "") {
-    await env.DB.prepare("DELETE FROM review_notices WHERE player_id = ?1").bind(player).run();
+    await env.DB.batch(["review_notices", "character_update_notices"].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE player_id = ?1`).bind(player)));
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
-  if (method === "DELETE" && /^\/[1-9]\d{0,15}$/.test(rest)) {
-    await env.DB.prepare("DELETE FROM review_notices WHERE player_id = ?1 AND id = ?2").bind(player, Number(rest.slice(1))).run();
+  if (method === "DELETE" && /^\/-?[1-9]\d{0,15}$/.test(rest)) {
+    const n = Number(rest.slice(1));
+    if (!noticeId(n)) return json({ error: "not found" }, 404);
+    const table = n < 0 ? "character_update_notices" : "review_notices";
+    await env.DB.prepare(`DELETE FROM ${table} WHERE player_id = ?1 AND id = ?2`).bind(player, Math.abs(n)).run();
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
   if (rest === "" || rest === "/seen") return json({ error: "method not allowed" }, 405);
