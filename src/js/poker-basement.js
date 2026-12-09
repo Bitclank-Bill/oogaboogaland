@@ -122,7 +122,24 @@
       box(west,east,y,y+.52,front-.18,front,green);
       box(west,east,y+.52,lid-.4,front-.09,front-.04,"#73aaa5",windows);
       box(west,east,lid-.4,lid,front-.18,front,green);
-      for(let x=west;x<east;x+=4.8)box(x,x+.13,y+.5,lid-.39,front-.21,front,gold);
+      for(const h of [y+.46,lid-.43])box(west,east,h,h+.11,front-.29,front,gold);
+      for(let x=west;x<east;x+=4.8){
+        box(x,x+.13,y+.5,lid-.39,front-.21,front,gold);
+        // Tie the pleats at the mullions, keeping the middle of each whale window clear.
+        if(x<west+1 || x>east-1)continue;
+        for(let j=-3;j<=3;j++){
+          const xx=x+j*.13,depth=j%2?.31:.38;
+          box(xx-.07,xx+.07,y+.54,lid-.42,front-depth,front-.17,j%2?"#7c2033":"#b33c46");
+          box(xx-.075,xx+.075,y+2.1,y+2.24,front-depth-.03,front-.16,gold);
+        }
+        box(x-.61,x+.61,lid-.77,lid-.44,front-.42,front-.19,red);
+        box(x-.64,x+.64,lid-.82,lid-.76,front-.44,front-.18,gold);
+      }
+      for(let x=west+4;x<east-4;x+=3.2){
+        for(const h of [.35,1.24,5.42])box(x,x+3.13,y+h,y+h+.07,rear+.18,rear+.26,gold);
+        for(const xx of [x,x+3.08])box(xx,xx+.05,y+.35,lid-.51,rear+.18,rear+.25,gold);
+        box(x+.21,x+2.91,y+1.47,lid-.77,rear+.18,rear+.22,"#2a5045");
+      }
     }
     // Reuse a single woven field for the four rooms and the public conversation group.
     // The flat motifs sit a few millimetres apart to keep both renderers free of z-fighting.
@@ -140,6 +157,11 @@
       diamond(sign*.91,i*.195,.032,.068,.026,gold);
     }
     for(const size of [.66,.51,.34])diamond(0,0,size,size,.028+(.66-size)*.02,size===.51?"#632f39":"#bf955e");
+    for(const x of [-.62,.62])for(const z of [-.62,.62]){
+      diamond(x,z,.19,.19,.032,"#542435");
+      diamond(x,z,.14,.14,.035,gold);
+      diamond(x,z,.09,.09,.038,red);
+    }
     const rug=BL.pokerMarble.staticMesh(cloth);
     const lightTop=S.boundsOf(g.chandelier).max[1];
     const chandelier=(x,z,ceiling,scale)=>{

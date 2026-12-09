@@ -764,7 +764,7 @@
   // The act button shows only with touch sticks, so a desktop visitor reads the same action as a line: "Space: sit",
   // or "<heirloom> · Space: look". Written on a change only; `actTitle` names the heirloom the label is about.
   let actPrompt=false,actShown="",actTitle="";
-  const ACT_WORDS={"LIFT":"use the elevator","SIT":"sit","LIE DOWN":"lie down","STAND UP!":"stand up","TAKE PASS":"take the founder’s pass","LOOK":"look",
+  const ACT_WORDS={"OPEN":"open","LIFT":"use the elevator","SIT":"sit","LIE DOWN":"lie down","STAND UP!":"stand up","TAKE PASS":"take the founder’s pass","LOOK":"look",
     "BUILD":"build","TAKE APART":"take apart","WET THE STONES":"wet the stones","CHOOSE ART":"choose the art","OPEN DOORS":"open the doors","TO THE BAR":"back to the bar",
     "TOP UP":"top up your chips for free","CHIPS":"ask about your chips","REPLAY":"replay","INSPECT":"inspect","UNLOCK":"try the padlock","PAY":"pay the pretend sat"};
   const showLoungeAct=act=>{
@@ -1113,6 +1113,11 @@
   const receiveRollers=msg=>{
     if(msg?.error){hud.toast(msg.error);return;}
     if(msg && rollerState && msg.revision<=rollerState.revision)return;
+    const previous=rollerState?.held;
+    if(previous && previous.id!==msg?.held?.id){
+      const body=remotes.body(previous.id);
+      if(body)body.root.rotation.x=0;
+    }
     rollerState=msg;
     if(!msg)return;
     const id=BL.net.state.selfId,passenger=msg.trip?.riders.find(r=>r.id===id);
@@ -1136,7 +1141,7 @@
     else m.rider(ride.trip,ride.passenger,now,motionPose);
     avatar.hop=avatar.hopV=0;applyMotion(avatar,motionPose);
   };
-  const showRollers=()=>{
+  const showRollers=dt=>{
     const s=rollerState;
     if(!s)return;
     const now=BL.net.serverNow(),m=BL.rollerMotion;
@@ -1151,14 +1156,24 @@
     for(const n of room.vault.impact)n.visible=!s.pane.broken;
     for(let i=0;i<s.guards.length;i++){
       const g=s.guards[i],rig=salons.guards[i],p=rig.root.position;
-      if(s.held?.guard===i && now<s.held.release){
+      if(!rig.root.visible)continue;
+      const held=s.held?.guard===i && now<s.held.release;
+      if(held){
         m.caught(s.held,now,motionPose);
         p.x=motionPose.x-.5;p.z=motionPose.z;rig.root.rotation.y=Math.PI/2;
       }else{
-        if(p.x!==g.x || p.z!==g.z)rig.root.rotation.y=Math.atan2(g.x-p.x,g.z-p.z);
-        p.x=g.x;p.z=g.z;
+        const z=m.patrol(g,i,now);
+        if(p.x!==g.x || p.z!==z)rig.root.rotation.y=Math.atan2(g.x-p.x,z-p.z);
+        p.x=g.x;p.z=z;
       }
-      p.y=m.height;
+      let speed=g.target ? 3.8 : g.patrol ? .37 : 0;
+      if(held)speed=now-s.held.start>1150 && now<s.held.release-550 ? 4 : 0;
+      rig.poseManaged(dt,p.x,m.height,p.z,rig.root.rotation.y,speed,false,true);
+      if(held){
+        const lift=clamp((now-s.held.start)/350,0,1),throwing=clamp((now-s.held.release+550)/550,0,1);
+        rig.parts.armR.rotation.x=-.6-1.71*lift-.64*throwing;
+        rig.parts.armL.rotation.x=-.6-1.71*lift-.64*throwing;
+      }
     }
     if(s.held){
       const body=remotes.body(s.held.id);
@@ -3770,7 +3785,10 @@
       // would mostly redraw the hall for a strip hidden behind the sill.
       const g = BL.pokerGlazing, p = camera.position;
       const inset = Math.min(g.SIDE_X - p.x, p.x - g.WEST_X, g.END_Z - Math.abs(p.z));
-      const clear = veil.sheets * clamp((15 - inset) / 9, 0, 1);
+      // The arrival portal and the indoor floor already use both reflection captures.
+      // The north bridge is behind a visitor looking south at the portal.
+      const portalView=p.z>0 && p.z<g.END_Z && camera.target.z>p.z && Math.abs(p.x)<12;
+      const clear = portalView?0:veil.sheets * clamp((15 - inset) / 9, 0, 1);
       polish.visible = clear > .01;
       if (polish.visible) polish.geometry.gloss = BL.pokerFloor.GLOSS * clear * clear;
     }
@@ -3948,7 +3966,7 @@
     // Which remote each chair is honoured for, before the pool poses them by it.
     presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO; presenceInput.followed = session.live ? session.live.table : -1;
     BL.pokerPresence.resolve(presenceInput, owner);
-    headDt = dt; remotes.update(dt); blackjack.figures();showRollers();
+    headDt = dt; remotes.update(dt); blackjack.figures();showRollers(dt);
     // A remote the pool draws no body for (its cap, the visitor's own Ooga, any other it hides) holds no chair: that
     // seat keeps its stand-in and face. `posed` never hides a chair's owner, so this settles the same way every frame.
     for (let k = 0; k < owner.length; k++) { const r = owner[k]; if (r) { const b = remotes.body(r.id); if (!b || !b.root.visible) owner[k] = null; } }
@@ -4095,13 +4113,16 @@
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
     basement.visible=inLowerCore;
     if(inLowerCore)suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
-    treasury.root.visible=!inLowerCore && salon!==1;
+    treasury.root.visible=salon!==1 && (!inLowerCore || camera.position.z< -30);
+    treasury.furnishings.visible=!inLowerCore && camera.position.z< -12 && camera.position.y<14.6;
+    salons.showStaff(!hallHidden && !inLowerCore && salon!==1 &&
+      (camera.position.z< -6 || !!rollerState?.trip));
     // The thick ice occludes deck furniture from the treasury. Moving bodies remain
     // separate, so a passing visitor can still be seen through the slab.
     const elevated=camera.position.y>14.55 || upperView();
     salons.roofShown(!hallHidden && salon!==1 && !inLowerCore && (elevated ||
       camera.position.z< -34 && !inTreasury()));
-    for(const guard of salons.guards)guard.root.visible=!hallHidden && !inLowerCore && salon!==1;
+    for(const guard of salons.guards)guard.root.visible=salons.high.deck.visible || inTreasury() && !inLowerCore;
     if(stationActive>=0 && nearbyStation()!==stationActive){
       treasury.started[stationActive]=0;stationActive=-1;
     }
@@ -4111,7 +4132,7 @@
       if(!start && !n.rotation.z && !n.rotation.y)continue;
       const remaining=Math.max(0,Math.min(duration,start+duration-exhibitNow))/1000;
       if(!remaining)treasury.started[i]=0;
-      if(i===4)n.rotation.y=Math.sin(remaining*Math.PI/2)*1.15;
+      if(i===4)n.rotation.y=-Math.sin(remaining*Math.PI/2)*.32;
       else n.rotation.z=.32*Math.sin(remaining*Math.PI*4);
     }
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 || salon === 2;
@@ -4412,6 +4433,7 @@
     fogBank.dispose(); fogBank = crossingBridge = null; bankTier = ""; chapelForced = null; chapelShown = false; delete renderOpts.fogVeil; delete renderOpts.pictureFog;
     // The hall's own haze back (none on Canvas 2D), as the next visit's enter starts from it.
     Themes.light(renderOpts, renderer.kind);
+    if(room.floor.gloss?.parent===hallSide)S.removeChild(hallSide,room.floor.gloss);
     hud.closeBoard(); room.hall.dispose(); room.statues.dispose(); room.floor.dispose(); cosmos.dispose();
     BL.pokerModels.setLite(false);
     remotes.dispose(); remotes = null; footsteps.dispose(); footsteps = null;

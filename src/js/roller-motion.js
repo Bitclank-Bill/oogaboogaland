@@ -6,6 +6,8 @@
   const clamp=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{t=clamp(t);return t*t*(3-2*t);};
   const mix=(a,b,t)=>a+(b-a)*t;
+  // Idle patrols use the shared clock. The room samples the same path once when pursuit starts.
+  const patrol=(guard,index,now)=>guard.z+(guard.patrol ? .82*Math.sin(now/2200+index*Math.PI):0);
   const cabin=(trip,now,out)=>{
     const moving=now-trip.close-doors,progress=ease(moving/travel);
     out.y=mix(trip.from,trip.to,progress);
@@ -44,5 +46,5 @@
       out.tilt=Math.PI*.5*ease(u)*(1-rise);
     }
   };
-  BL.rollerMotion={height,board,doors,travel,exit,cabin,rider,caught};
+  BL.rollerMotion={height,board,doors,travel,exit,patrol,cabin,rider,caught};
 })();

@@ -1,7 +1,7 @@
 // One instance of a game the Worker hosts (games.js): a Durable Object per kind and venue, named only by the Worker
 // (index.js `handleGame`, which also decides who each player is), holding the sockets of the pages that follow it and
-// running the kind's rules on the server's clock. Nothing here touches the island's room: a busy game slows no one
-// else's presence, voice or chat, and each instance runs on its own.
+// running the kind's rules on the server's clock. Restricted Ember Den tables verify admission with the room
+// and publish suite changes. Each game's ticks and dealing stay local to its instance.
 //
 // From the room's patterns (room.js): hibernatable sockets with attachments, one socket per account (a newer one kicks
 // the older with `replaced`), a cap on sockets (`full`), per-socket token buckets (protocol.js `takeToken`), and the

@@ -760,7 +760,7 @@ const create = (now, env, name = "") => {
     },
     ownedStack(id,sid){
       const q=people.get(id);
-      if(!q || q.sid!==sid || q.job || seatOf(q)<0)return null;
+      if(!q || q.sid!==sid || q.want || seatOf(q)<0)return null;
       return stackOf(q);
     },
     suiteSettled: () => !peopleInHand() && !held.size && !debts.size && ![...people.values()].some(q=>q.pending>=0 || seatOf(q)>=0 || q.want),

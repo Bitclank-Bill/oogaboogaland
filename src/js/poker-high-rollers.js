@@ -176,9 +176,14 @@
       usher.root.position.x=x+(boarding?1.75:0);
       lever.rotation.x=y>0 && y<height?.67:-.3;
       operator.root.rotation.y=Math.PI/2+lever.rotation.x*.18;
+      operator.parts.armR.rotation.x=-1.36-lever.rotation.x*.38;
+      usher.parts.armL.rotation.x=boarding?-1.42:-.16;
+      usher.parts.armL.rotation.z=boarding ? .58 : 0;
     };
     liftPose(0,1);
-    return {car,liftPose,guards};
+    const disposeStaff=()=>{operator.dispose();usher.dispose();for(const guard of guards)guard.dispose();};
+    const showStaff=on=>{operator.root.visible=usher.root.visible=on;};
+    return {car,liftPose,guards,showStaff,disposeStaff};
   };
   BL.highRollers={build,lift,near,places};
 })();

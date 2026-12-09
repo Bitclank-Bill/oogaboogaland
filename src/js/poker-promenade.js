@@ -9,7 +9,7 @@
   const at = (s, offset) => [s[0]+offset*s[3],s[1],s[2]+offset*s[4]];
   const surface = [], rails = [];
   const strips = [-half,-1.61,-1.56,-1.45,0,1.45,1.56,1.61,half];
-  const colors = ["#79533b","#d7aa63","#813f39","#36574d","#36574d","#813f39","#d7aa63","#79533b"];
+  const colors = ["#d6bd92","#d7aa63","#813f39","#36574d","#36574d","#813f39","#d7aa63","#d6bd92"];
   const point = (a,b,t) => a.map((v,i)=>v+(b[i]-v)*t);
   for (let i=1;i<stations.length;i++) {
     const start=stations[i-1], end=stations[i];
@@ -61,21 +61,38 @@
         M.face(slab,ids,BL.math.hexToRgb(color),{emissive:.21});
       }
       const underside=[at(stations[leg-1],-half),at(stations[leg-1],half),at(stations[leg],half),at(stations[leg],-half)];
-      M.face(slab,underside.map(p=>M.pushVert(slab,p[0],p[1]-.42,p[2])),BL.math.hexToRgb("#453a34"));
+      M.face(slab,underside.map(p=>M.pushVert(slab,p[0],p[1]-.24,p[2])),BL.math.hexToRgb("#453a34"));
       for(const side of [-1,1]){
         const a=at(stations[leg-1],side*half), b=at(stations[leg],side*half);
-        const edge=[a,b,[b[0],b[1]-.42,b[2]],[a[0],a[1]-.42,a[2]]];
+        const edge=[a,b,[b[0],b[1]-.24,b[2]],[a[0],a[1]-.24,a[2]]];
         if(side<0) edge.reverse();
-        M.face(slab,edge.map(p=>M.pushVert(slab,...p)),BL.math.hexToRgb("#53463e"));
+        M.face(slab,edge.map(p=>M.pushVert(slab,...p)),BL.math.hexToRgb("#c7ac87"));
+        for(const [drop,width,color] of [[.06,.055,"#efc579"],[.23,.08,"#83562f"]])
+          parts.push(M.beam(a[0],a[1]-drop,a[2],b[0],b[1]-drop,b[2],width,color,.25));
       }
       for(const rail of rails) if(rail.leg===leg){
-        const {a,b}=rail,n=Math.ceil(Math.hypot(a[0]-b[0],a[2]-b[2])/3);
-        for(const y of [.16,.52,railY-.035]) parts.push(M.beam(a[0],a[1]+y,a[2],b[0],b[1]+y,b[2],.07,"#98724a",.24));
+        const {a,b}=rail,n=Math.ceil(Math.hypot(a[0]-b[0],a[2]-b[2])/2.5);
+        const dx=(b[0]-a[0])/n,dz=(b[2]-a[2])/n;
+        // A single merged bronze roundel per bay, with the diamond picked out in gold.
+        for(let i=0;i<n;i++){
+          const [x,y,z]=point(a,b,(i+.5)/n);
+          const vertex=(angle,r)=>[x+dx*r*Math.cos(angle),y+.61+.32*Math.sin(angle),z+dz*r*Math.cos(angle)];
+          for(const count of [8,4]){
+            const r=count===8?.18:.14;
+            for(let k=0;k<count;k++){
+              parts.push(M.beam(...vertex(k*2*Math.PI/count,r),...vertex((k+1)*2*Math.PI/count,r),
+                count===8?.047:.035,count===8?"#815332":"#ebb864",.31));
+            }
+          }
+        }
+        for(const y of [.16,railY-.035]) parts.push(M.beam(a[0],a[1]+y,a[2],b[0],b[1]+y,b[2],.07,"#98724a",.24));
         for(let i=0;i<=n;i++){
           if(leg>1 && i===0)continue;
           const [x,y,z]=point(a,b,i/n);
           parts.push(M.beam(x,y,z,x,y+railY,z,.12,"#af8952",.25));
-          if(i%3===0 || i===n){
+          parts.push(M.box({w:.19,h:.21,d:.19,color:"#64422f",offset:{x,y:y+.105,z},emissive:.24}));
+          parts.push(M.box({w:.19,h:.06,d:.19,color:"#eabb66",offset:{x,y:y+.22,z},emissive:.33}));
+          if(i%2===0 || i===n){
             parts.push(M.moved(M.merge(lantern),x,y+railY,z));
           }
         }

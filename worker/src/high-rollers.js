@@ -23,7 +23,7 @@ export async function qualifies(env,id){
   throw new Error("Wallet changed during admission");
 }
 export const fresh=()=>({revision:0,floor:0,trip:null,calls:[],grants:[],chase:[],guardAt:0,
-  guards:[{x:-6,z:-48.5},{x:-6,z:-61.5}],catch:null,pane:{broken:false,event:0,repair:0}});
+  guards:[{x:-6,z:-48.5,patrol:true},{x:-6,z:-61.5,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
 export const deck=p=>p.x>=-26 && p.x<=14 && p.z>=-69.5 && p.z<=-37 && p.y>=H-.35 && p.y<H+2.75;
 export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x+16)<3.3 && Math.abs(p.z-(floor?-35.8:-28.4))<2;
 export const guest=(s,id)=>s.grants.find(g=>g.id===id);
@@ -39,8 +39,10 @@ export function visit(s,p,qualified,now){
   if(qualified)grant(s,p.id,now);
   else if(!s.chase.some(a=>a.id===p.id))s.chase.push({id:p.id});
 }
-export function leave(s,id){
+export function leave(s,id,now=Date.now()){
   remove(s.grants,id);remove(s.chase,id);
+  if(s.trip)remove(s.trip.riders,id);
+  if(s.catch?.id===id && now<s.catch.release)s.catch=null;
   s.calls=s.calls.filter(c=>c.id!==id);
 }
 function start(s,to,now,empty){
@@ -58,20 +60,44 @@ export function request(s,p,floor,qualified,now){
     return "Wait for the lift to empty, then board.";
   }
   if(trip.riders.length>=4)return "The cabin is full.";
-  const i=trip.riders.length;
-  trip.riders.push({id:p.id,start:now,x:p.x,z:p.z,dx:i%2?.45:-.85,dz:(i<2?-.83:.83)*(floor?-1:1)});
+  let i=0;
+  while(trip.riders.some(r=>r.slot===i))i++;
+  trip.riders.push({id:p.id,slot:i,start:now,x:p.x,z:p.z,dx:i%2?.45:-.85,dz:(i<2?-.83:.83)*(floor?-1:1)});
   if(!floor)grant(s,p.id,now);
   remove(s.chase,p.id);
   return "";
 }
-// Both rows of tables have full-width aisles above and below. The spine connects those aisles.
-function carryPath(p){
-  const path=[];
-  if(Math.abs(p.x+6)>2.25){
-    const row=p.z<-60?-66:p.z<-47?-53.5:-40;
-    path.push([p.x,row],[-6,row]);
+// Walk the longitudinal aisles between chair banks, changing lanes only in a cross aisle.
+// A player beside a chair can be reached from the nearest aisle without crossing the felt.
+const lanes=[-23.85,-15.8,-6,3.8,11.85],rows=[-65,-53.5,-40];
+function nearest(values,x){
+  let best=values[0];
+  for(const value of values)if(Math.abs(x-value)<Math.abs(x-best))best=value;
+  return best;
+}
+function route(from,to){
+  const start=nearest(lanes,from.x),end=nearest(lanes,to.x),path=[];
+  const add=(x,z)=>{
+    const last=path.at(-1);
+    if(last?last[0]!==x || last[1]!==z:from.x!==x || from.z!==z)path.push([x,z]);
+  };
+  if(Math.abs(from.z-to.z)<1 && Math.abs(from.z-nearest(rows,from.z))<1.5){
+    add(to.x,to.z);return path;
   }
-  path.push([-6,-39],[4.1,-39]);
+  if(start===end){
+    add(start,from.z);add(end,to.z);
+  }else{
+    const row=nearest(rows,(from.z+to.z)/2);
+    if(Math.abs(from.z-row)>1.6)add(start,from.z);
+    add(Math.abs(from.z-row)>1.6?start:from.x,row);
+    if(Math.abs(to.z-row)>1.6){add(end,row);add(end,to.z);}
+    else add(to.x,row);
+  }
+  add(to.x,to.z);return path;
+}
+function carryPath(p){
+  const path=route(p,{x:-6,z:-39});
+  path.push([4.1,-39]);
   return path;
 }
 function capture(s,p,index,now){
@@ -95,16 +121,24 @@ function pursue(s,players,now){
     for(const a of s.chase){
       const p=players.get(a.id);
       if(!p || p.held || !deck(p) || p.cabinet || p.pokerVoice!=null || controlled(s,p.id))continue;
-      const d=Math.hypot(g.x-p.x,g.z-p.z);
+      const d=Math.hypot(g.x-p.x,M.patrol(g,index,now)-p.z);
       if(d<distance){distance=d;target=p;}
     }
+    if(target && g.patrol){g.z=M.patrol(g,index,now);g.patrol=false;}
     g.target=target?.id || 0;
     if(!target)continue;
     if(distance<=1.08 && target.y<=H+1.25 && !s.catch){
       capture(s,target,index,now);continue;
     }
-    const t=Math.min(1,step/Math.max(.001,distance));
-    g.x+=(target.x-g.x)*t;g.z+=(target.z-g.z)*t;
+    let remaining=step;
+    if(distance<1.08)continue;
+    for(const [x,z] of route(g,target)){
+      const length=Math.hypot(x-g.x,z-g.z);
+      if(length>remaining){
+        g.x+=(x-g.x)*remaining/length;g.z+=(z-g.z)*remaining/length;break;
+      }
+      g.x=x;g.z=z;remaining-=length;
+    }
   }
 }
 export function advance(s,players,now){
@@ -119,8 +153,17 @@ export function advance(s,players,now){
     const call=s.calls.shift();
     if(call && call.floor!==s.floor && players.has(call.id))start(s,call.floor,now,true);
   }
+  for(let i=s.chase.length-1;i>=0;i--){
+    const p=players.get(s.chase[i].id);
+    if(!p || p.held || !p.body || p.zone!=="emberden" || !deck(p))s.chase.splice(i,1);
+  }
   if(s.chase.length)pursue(s,players,now);
+  else for(const g of s.guards)g.target=0;
   const a=s.catch;
+  if(a && now>=a.release){
+    const guard=s.guards[a.guard];
+    guard.x=3.6;guard.z=-39;guard.target=0;
+  }
   if(a && now>=a.impact && !a.hit){
     if(!s.pane.broken)s.pane.event=a.event;
     s.pane.broken=true;s.pane.repair=a.impact+12000;a.hit=true;
@@ -138,6 +181,9 @@ export function advance(s,players,now){
   for(const g of s.grants.slice())if(g.until && g.until<=now && !controlled(s,g.id))leave(s,g.id);
 }
 export function disconnect(s,id,now){
+  if(passenger(s,id) && now<s.trip.close){leave(s,id,now);return;}
+  if(s.catch?.id===id && now<s.catch.release)s.catch=null;
+  s.calls=s.calls.filter(c=>c.id!==id);
   const g=guest(s,id);
   if(g)g.until=now+GRACE;
   remove(s.chase,id);

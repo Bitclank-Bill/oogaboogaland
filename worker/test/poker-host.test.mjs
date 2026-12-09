@@ -49,7 +49,7 @@ const create = (now, env, name, bank = memoryBank()) => {
   }
   return g;
 };
-const KINDS = new Map([[poker.id, poker], [ghostHunt.id, ghostHunt], [rescue.id,rescue]]);
+const KINDS = new Map([[poker.id, poker], [blackjack.id, blackjack], [ghostHunt.id, ghostHunt], [rescue.id,rescue]]);
 const TABLE = "poker:table-1:v1";
 
 // The host in a context of its own, as game-host.test.mjs builds it, with storage, timers and sockets stood in for.
@@ -2248,4 +2248,48 @@ test("private voice stays inside an admitted generation, even for linked account
   const links=new Map([[1,new Set([4])],[4,new Set([1])]]);
   const peers=protocol.voicePeers(players,null,links);
   assert.deepEqual(peers.get(1),[2]);assert.deepEqual(peers.get(2),[1]);assert.deepEqual(peers.get(3),[]);assert.deepEqual(peers.get(4),[]);
+});
+
+test("eight High Rollers venues require the current visit for admission and again when taking a seat",async()=>{
+  for(const kind of ["poker","blackjack"])for(let i=1;i<=4;i++){
+    const h=harness({bank:rich(1)}),name=gameName(kind,"hr-"+(kind==="poker"?"p":"b")+i);
+    await h.ready();
+    let allowed=false;
+    h.host.env.ROOM={getByName:()=>({deckGuest:id=>Promise.resolve(allowed && id===1)})};
+    assert.equal((await h.watcher(name)).res.status,403);
+    assert.equal((await h.player(1,name)).res.status,403);
+    allowed=true;
+    const {ws}=await h.player(1,name);
+    assert.ok(ws);assert.equal(await h.host.summary(name),null);
+    if(kind==="poker")assert.equal(last(ws).table,TABLE_COUNT+3+i);
+    allowed=false;await h.send(ws,{t:"sit",seat:0});
+    assert.equal(ws.closed.reason,"visit ended");
+  }
+});
+
+test("a private hand uses the shared wallet, hides hole cards from admitted spectators and settles a revoked seat",async()=>{
+  const bank=rich(1,2,3),h=harness({bank}),name=gameName("poker","suite-p4");
+  await h.ready();
+  const views=[];
+  h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:v=>views.push(v)})};
+  const change=(id,op,arg)=>h.host.changeSuite(name,id,op==="claim"?0:1,op,arg);
+  await change(1,"claim");
+  for(const id of [2,3]){await change(1,"allow",id);await change(id,"enter");}
+  const a=(await h.player(1,name)).ws,b=(await h.player(2,name)).ws,c=(await h.player(3,name)).ws;
+  await h.send(a,{t:"sit",plan:"post"});
+  await h.send(a,{t:"setup",blinds:0,act:30,bots:0,stack:1000});
+  await h.send(b,{t:"sit",plan:"post"});
+  h.run(25000,()=>last(a).game.phase==="preflop");
+  const spectated=last(c).game;
+  assert.equal(spectated.phase,"preflop");
+  assert.ok(spectated.seats.filter(s=>s && !s.bot).every(s=>s.cards.length===2 && s.cards.every(v=>v===null)));
+  assert.equal((await change(1,"revoke",2)).ok,true);
+  assert.equal(b.closed.reason,"suite closed");
+  await change(1,"leave");await change(3,"leave");
+  await h.alarms(180000);
+  await h.settle();
+  assert.equal(views.at(-1).available,true);
+  const wallets=[...bank.wallets.values()];
+  assert.equal(wallets.reduce((n,w)=>n+w.chips,0),300000);
+  assert.ok(wallets.every(w=>!Object.keys(w.play).length));
 });

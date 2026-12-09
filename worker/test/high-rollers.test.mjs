@@ -88,3 +88,43 @@ test("low intruders can evade, two guards reserve only one target, recovery surv
   assert.equal(restored.pane.broken,false);
   assert.equal(R.delay(restored,held.end+30000),Infinity);
 });
+
+test("a cancelled boarding frees only its own place and an abandoned hold releases control",()=>{
+  const s=R.fresh(),a=player(1),b=player(2),c=player(3);
+  for(const p of [a,b])assert.equal(R.request(s,p,0,true,1000),"");
+  R.disconnect(s,a.id,1200);
+  assert.equal(R.guest(s,a.id),undefined);
+  assert.equal(R.request(s,c,0,true,1300),"");
+  assert.notEqual(R.passenger(s,b.id).slot,R.passenger(s,c.id).slot);
+  R.advance(s,new Map([[2,b],[3,c]]),s.trip.end);
+  const intruder=player(4,-6,15.2,-48.5);
+  R.visit(s,intruder,false,15000);
+  R.advance(s,new Map([[4,intruder]]),15000);
+  assert.ok(s.catch);
+  R.disconnect(s,4,15500);
+  assert.equal(s.catch,null);assert.equal(R.delay(s,15500),Infinity);
+  assert.equal(s.pane.broken,false);
+});
+
+test("guards reach the outside aisles without crossing a table, including after a room restart",()=>{
+  for(const x of [-23.85,-15.8,3.8,11.85])for(const z of [-47,-60]){
+    let state=R.fresh();
+    const p=player(1,x,15.2,z),players=new Map([[1,p]]);
+    R.visit(state,p,false,0);
+    for(let t=125;t<15000 && !state.catch;t+=125){
+      if(t===1250)state=structuredClone(state);
+      R.advance(state,players,t);
+      for(const g of state.guards)for(const row of [-47,-60])for(const center of [-19.635,-12,0,7.635]){
+        assert.ok(Math.abs(g.z-row)>3.8 || Math.abs(g.x-center)>2.55);
+      }
+    }
+    assert.equal(state.catch?.id,1);
+    const pose={},a=state.catch;
+    for(let t=a.start;t<a.release;t+=100){
+      M.caught(a,t,pose);
+      for(const row of [-47,-60])for(const center of [-19.635,-12,0,7.635]){
+        assert.ok(Math.abs(pose.z-row)>3.8 || Math.abs(pose.x-center)>2.55);
+      }
+    }
+  }
+});

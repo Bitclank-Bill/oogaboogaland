@@ -30,9 +30,12 @@
   };
   const buildSteps=function* (renderer){
     const lite=renderer.kind==="canvas2d",root=S.createNode(),slice={budget:BL.buildTasks.SLICE_MS,until:0,work:0};
+    const furnishings=S.createNode();
+    S.addChild(root,furnishings);
+    let parent=root;
     const node=(g,x=0,y=0,z=0,yaw=0)=>{
       const n=S.createNode({geometry:g,position:{x,y,z},rotation:{x:0,y:yaw,z:0}});
-      n.glow=1;S.addChild(root,n);return n;
+      n.glow=1;S.addChild(parent,n);return n;
     };
     const box=(x,y,z,w,h,d,color,glow=.30)=>M.box({w,h,d,color,emissive:glow,offset:{x,y,z}});
     const bevel=(x,y,z,w,h,d,color,cut=.09)=>M.bevelBox({w,h,d,color,bevel:cut,emissive:.34,offset:{x,y,z}});
@@ -90,6 +93,12 @@
       for(const y of [.18,3.85,6.02])parts.push(bevel(x,y,-35.8,.93,.16,.98,brass));
       parts.push(bevel(x,4.94,-35.33,.31,.63,.30,"#ffca80"));
     }
+    // The radial door stands open on the west jamb, on two collared barrel hinges.
+    for(const y of [1.06,3.54]){
+      parts.push(bevel(-9.59,y,-35.65,.77,.55,.96,brass));
+      parts.push(M.moved(M.lathe({segments:lite?8:16,color:gold,emissive:.36,
+        profile:[[0,-.54],[.19,-.54],[.25,-.45],[.25,-.31],[.18,-.3],[.18,.3],[.25,.31],[.25,.45],[.19,.54],[0,.54]]}),-9.34,y,-35.34));
+    }
     for(let band=0;band<3;band++){
       const r=2.44+band*.23,z=-35.83+band*.14;
       for(let i=0;i<24;i++){
@@ -108,11 +117,20 @@
     for(const z of [-43,-59])parts.push(box(-6,14.51,z,38,.18,.18,brass));
     for(const x of [-10.5,-1.5])parts.push(box(x,.002,-53.25,.035,.004,30,brass));
     install();
+    parent=furnishings;
     for(const x of [-17.2,5.2]){
       parts.push(bevel(x,.54,-44,6.98,1.08,1.1,green),bevel(x,1.09,-44,7,.12,1.16,walnut));
       for(let j=-3;j<=3;j++){
         const xx=x+j;parts.push(box(xx,.56,-43.44,.87,.74,.02,walnut),box(xx,.56,-43.42,.74,.60,.02,green));
         parts.push(box(xx,4.85,-44,.065,2.9,.09,brass));
+      }
+      for(let j=-3;j<=3;j++){
+        const xx=x+j;
+        for(let level=0;level<3;level++){
+          const yy=1.21+level*.13;
+          parts.push(bevel(xx,yy,-44.13,.67,.12,.36,level===1?brass:gold,.03));
+        }
+        for(const dx of [-.33,.33])parts.push(box(xx+dx,2.22,-44.34,.046,2.19,.055,gold));
       }
       for(const dx of [-3.42,0,3.42])parts.push(bevel(x+dx,3.73,-44,.13,5.15,.16,brass));
       for(const y of [3.43,5.28,6.30])parts.push(bevel(x,y,-44,7,.15,.25,gold));
@@ -139,6 +157,16 @@
       const [name,x,z,w,d,h]=stations[i],top=Math.min(h-.48,.95);
       parts.push(bevel(x,top/2,z,w,top,d,walnut),bevel(x,top,z,w,.09,d,brass),
         box(x,top*.48,z+d/2,.78*w,.58*top,.04,green));
+      for(const side of [-1,1]){
+        const xx=x+side*(w*.5-.11);
+        parts.push(box(xx,top*.5,z+d*.5,.12,top,.09,brass),box(xx,top+.08,z-d*.36,.12,.17,.12,gold));
+        for(const yy of [.08,top-.09])parts.push(box(x,yy,z+d*.5,w,.044,.075,gold));
+        for(let j=0;j<3;j++){
+          const count=lite?1:2+(i+j)%3;
+          for(let k=0;k<count;k++)parts.push(box(x+side*(w*.5-.32),top+.09+k*.063,z+.24*j-.14,
+            .28,.058,.18,["#c89544","#923f38","#4a8477"][j]));
+        }
+      }
       const brassWheel=(radius,wire)=>M.turnedX(M.torus(radius,wire,gold,.39,20,6),Math.PI/2);
       let mechanism;
       if(i===0 || i===1){
@@ -151,11 +179,23 @@
       }else if(i===3){
         parts.push(box(x-.5,top+.31,z,.14,.64,.30,brass),box(x,top+.59,z,1.1,.10,.30,brass));
         mechanism=bevel(0,0,0,.49,.21,.46,gold);
+      }else if(i===4){
+        // The hinged leaf and the stored bars stay above the counter, inside its walk block.
+        const y=(top+h)/2;
+        parts.push(bevel(x,y,z-.31,1.9,h-top,.24,green));
+        for(const dx of [-.87,.87])parts.push(box(x+dx,y,z,.13,h-top,.78,brass));
+        for(const yy of [top+.09,y, h-.09]){
+          parts.push(box(x,yy,z,1.79,.1,.81,brass));
+          if(yy<h-.1)for(let j=-1;j<=1;j++)for(let k=0;k<2;k++)
+            parts.push(bevel(x+j*.47,yy+.14+k*.14,z+.13,.42,.13,.36,gold,.025));
+        }
+        mechanism=M.merge(bevel(.83,0,0,1.65,h-top-.12,.12,green),M.moved(brassWheel(.28,.05),.83,0,.1),
+          box(.83,0,.12,.57,.06,.06,gold),box(.83,0,.12,.06,.57,.06,gold));
       }else{
         parts.push(bevel(x,top+(h-top)/2,z,2,h-top,.87,green));
         mechanism=M.merge(brassWheel(.33,.055),box(0,0,0,.68,.06,.05,brass),box(0,0,0,.06,.68,.05,brass));
       }
-      const n=node(mechanism,x,i===4 || i===7?(top+h)/2:Math.min(h-.12,top+.51),z+(i===4 || i===7?.47:0));
+      const n=node(mechanism,i===4?x-.83:x,i===4 || i===7?(top+h)/2:Math.min(h-.12,top+.51),z+(i===4 || i===7?.47:0));
       moving.push(n);label(name.toUpperCase(),x,top*.50,z+d/2+.05,.037);install();
     }
     const furniture=BL.pokerModels.geometry();
@@ -164,6 +204,14 @@
       for(const dx of [-2.04,2.04])node(furniture.sofa,x+dx,.025,-62.3,Math.PI/2);
       node(furniture.lowTable,x,.025,-64.5,Math.PI/2);
       parts.push(bevel(x,6.25,-68.40,6,8.5,.35,brass),bevel(x,6.25,-68.18,5.66,8.05,.12,green));
+      for(const dx of [-2.62,2.62]){
+        parts.push(box(x+dx,6.25,-68.07,.08,7.74,.09,gold));
+        for(const y of [2.5,10])parts.push(box(x,y,-68.07,5.33,.08,.09,gold));
+      }
+      for(let j=-3;j<=3;j++)for(const side of [-1,1]){
+        const xx=x+j*.88;
+        parts.push(M.moved(M.turnedY(box(0,0,0,.18,.014,.18,gold),Math.PI/4),xx,.032,-63.2+side*2.13));
+      }
       if(x>0)label("BTC",x,6,-68.10,.25);
       else for(const [dx,y,w,h] of [[0,7.6,1.55,1.42],[0,5.98,2.1,1.83],[-.62,4.45,.69,1.35],[.62,4.45,.69,1.35],[-1.27,6.15,.45,1.45],[1.27,6.15,.45,1.45]])
         parts.push(bevel(x+dx,y,-68.02,w,h,.24,"#b29269"));
@@ -174,7 +222,7 @@
       bevel(0,1.34,0,2.05,2.68,.29,brass),bevel(0,1.34,.15,1.82,2.48,.12,green),
       box(.63,1.15,.26,.13,.32,.12,gold)),access[2],0,access[3]);
     label("COLD STORAGE",access[2],2.15,access[3]+.25,.038);
-    return {root,moving,storageDoor,started:new Float64Array(stations.length),promptAfter:0};
+    return {root,furnishings,moving,storageDoor,started:new Float64Array(stations.length),promptAfter:0};
   };
   BL.pokerTreasury=Object.freeze({bounds,stations,inside,throat,clear,near,buildSteps});
 })();

@@ -191,11 +191,20 @@ export class Room extends DurableObject {
       await this.restoring("rollers",state=>{
         if(!state)return;
         this.rollers=state;
-        for(const g of state.grants)if(!this.players.has(g.id) && !g.until)rollers.disconnect(state,g.id,Date.now());
+        for(const g of state.grants.slice())if(!this.players.has(g.id) && !g.until)rollers.disconnect(state,g.id,Date.now());
+        if(state.catch && !this.players.has(state.catch.id))rollers.disconnect(state,state.catch.id,Date.now());
         state.chase=state.chase.filter(a=>this.players.has(a.id));
         this.advanceRollers();
       });
-      await this.restoring("suiteViews",views=>{if(Array.isArray(views))this.suiteViews=views;});
+      await this.restoring("suiteViews",views=>{
+        if(!Array.isArray(views))return;
+        this.suiteViews=views;
+        for(const view of views)if(view)for(const id of view.members){
+          const p=this.players.get(id);
+          if(p?.suite?.index===view.index || p?.suiteEntry?.index===view.index)continue;
+          this.background(this.suiteCommand({id},{op:"disconnect",index:view.index,generation:view.generation}));
+        }
+      });
       await this.restoring("voiceLinks", (links) => { this.links = restoreLinks(links); });
       if (this.copy) await this.restoring("copy", (saved) => copyRoom.restore(this, saved));
       else await this.restoring("away", (stored) => copyRoom.restoreAway(this, stored), () => { this.away = new Map(); });
@@ -531,6 +540,9 @@ export class Room extends DurableObject {
       if(!ok)this.send(p.ws,{t:"suite",error:"Suite access was declined or the session changed."});
       else if(op==="invite")this.send(p.ws,{t:"suite",index,generation,link});
       else if(!crossing)this.send(p.ws,{t:"suite",confirmed:op,index,generation});
+    } catch(error){
+      if(internal)throw error;
+      if(this.players.get(p.id)===p)this.send(p.ws,{t:"suite",error:"Suite unavailable. Try again."});
     } finally {if(crossing)p.suitePending=false;}
   }
 
@@ -1381,7 +1393,7 @@ export class Room extends DurableObject {
       return;
     } else if (msg.t === "body") {
       if (msg.name === p.body) return;
-      this.releaseSuite(p,"leave");
+      this.releaseSuite(p,"leave");this.exitRollers(p,false);
       this.finishExhibit(p);
       if (msg.name !== null && !cast) { this.send(ws, { t: "release", name: msg.name, reason: "catalog-unavailable" }); return; }
       hockey.leave(this, p.id);
