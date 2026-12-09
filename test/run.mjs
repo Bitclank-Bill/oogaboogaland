@@ -15,8 +15,22 @@ import v8 from "node:v8";
 import { createHash, webcrypto } from "node:crypto";
 import { externalizeAudio } from "../scripts/distribution-audio.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "../scripts/distribution-modules.mjs";
-import { launch, acquire, dispose, driverError } from "./browser.mjs";
+import { launch as launchChrome, acquire as acquireChrome, dispose, driverError } from "./browser.mjs";
 import { writeCharacters } from "../scripts/characters.mjs";
+// Every page the suite opens runs the classic banner (`ui=classic`), which its checks measure, unless the address names a
+// layout itself; visitors get the new one (game-menu.js `choose`, docs/hud-layout.md).
+// (added to the address as written, before any hash, so the rest of its query reaches the page unchanged)
+const classicBanner = (url) => {
+  const hash = url.indexOf("#"), head = hash < 0 ? url : url.slice(0, hash);
+  if (!/^(https?|file):/.test(url) || /[?&]ui=/.test(head)) return url;
+  return `${head}${!head.includes("?") ? "?" : /[?&]$/.test(head) ? "" : "&"}ui=classic${hash < 0 ? "" : url.slice(hash)}`;
+};
+const pinClassic = (b) => {
+  if (!b.classicBanner) { const open = b.open; b.open = (url) => open(classicBanner(url)); b.classicBanner = true; }
+  return b;
+};
+const launch = async (opts) => pinClassic(await launchChrome(opts));
+const acquire = async (opts) => pinClassic(await acquireChrome(opts));
 import { previewResponse } from "../scripts/preview-response.mjs";
 const emptyPeerPreviewProof = async () => {
   const context={window:{}};
@@ -41190,17 +41204,27 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   const route = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, route = [];
     const rides=[];
+    const serverNow=BL.net.serverNow;
+    let revision=0,now=serverNow();
+    BL.net.serverNow=()=>now;
+    const ride=up=>{
+      const from=up?0:15.2,to=up?15.2:0,body=D.pilot.player,at=body.root.position;
+      const rider={id:BL.net.state.selfId,x:at.x,z:at.z,dx:-.85,dz:-.83,start:now};
+      const trip={from,to,close:now+3000,arrive:now+10500,end:now+11800,riders:[rider]};
+      const state={revision:++revision,trip,guards:[],pane:{broken:false},admitted:true};
+      P.receiveRollers(state);
+      now+=6750;__ooga.advance(.1,1/30);
+      const car=P.salons.car.position;
+      rides.push(Math.abs(car.y-7.6)<.01 && Math.hypot(at.x-car.x-rider.dx,at.y-body.baseY-car.y,at.z-car.z-rider.dz)<.01);
+      now=trip.end;__ooga.advance(.1,1/30);
+      P.receiveRollers({...state,revision:++revision,trip:null,floor:to,admitted:up});
+      __ooga.advance(.2,1/30);route.push(P.salon);
+    };
     const use = i => {
       const d = BL.pokerSalons.DOORS[i], r = BL.pokerSalons.ROOMS[d[0]], t = P.salons.targets[i].position;
       D.pilot.navigate({ position: { x: t.x, y: r ? r.y : 0, z: t.z + (i === 3 || i === 4 || i === 6 ? -1.45 : 1.45) }, yaw: 0, pitch: 0.17, dist: 3 });
       __ooga.advance(.1,1/30);D.pilot.action();
       __ooga.advance(0.1, 1 / 30);
-      if(i===5 || i===2 && __ooga.game.state.emberDen.visits>=21){
-        __ooga.advance(2.25,1/30);
-        const car=P.salons.car.position, body=D.pilot.player, at=body.root.position;
-        rides.push(car.y>1 && car.y<16 && Math.hypot(at.x-car.x,at.y-body.baseY-car.y,at.z-car.z)<.01);
-        __ooga.advance(2.6,1/30);
-      }
       route.push(P.salon);
     };
     use(1);
@@ -41225,9 +41249,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       __ooga.advance(.1,1/30);
     };
-    // From the deck's first slab back onto the walkway's gap, then out along the bridge to the chapel's forecourt.
-    D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:C.HEAD_Z-1},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
-    hold("s",()=>feet.z>C.HEAD_Z+1.5,4);
+    // Step through the west junction onto the lantern walk before crossing to the forecourt.
+    const junction=BL.pokerPromenade;
+    D.pilot.navigate({position:{x:C.X,y:C.DECK_Y,z:junction.joinZ},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
+    hold("a",()=>feet.x<junction.joinX-1.5,4);
     const zoneAtHead=P.crossing.zone;route.push(P.salon);
     // The fog: what is drawn (\`drawn\`, through the visible graph), the fog past the Ooga, the light set, at each stage.
     const drawn=n=>{let on=false;if(n)BL.scene.traverseVisible(BL.scenes.poker.root,x=>{if(x===n)on=true;});return on;};
@@ -41369,7 +41394,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const railsDrawn=exteriorVisible(false);
     // Back out of the door, round the sectional by the side aisle, over the bridge and onto the walkway.
     hold("d",()=>feet.x>=C.X+6,10);hold("s",()=>feet.z>=C.FRONT_Z-1.5,20);hold("a",()=>feet.x<=C.X+.2,10);
-    hold("s",()=>feet.z>C.HEAD_Z+1.5,40);route.push(P.salon);
+    hold("s",()=>feet.z>=junction.joinZ,40);hold("a",()=>feet.x<junction.joinX-1.5,5);route.push(P.salon);
     __ooga.advance(1.2,1/30);
     railsOutside &&= exteriorVisible(true);
     const salonBack=P.salon,lightCountBack=RO.lightCount,fogBack=RO.fog?[...RO.fog]:[null];
@@ -41389,13 +41414,16 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const game = __ooga.game;
     for (let i = game.state.emberDen.visits; i < 21; i++) game.recordDen("visit");
     use(2);
+    const visitsLocked=route.pop()===-1;
+    ride(true);
     const roof=P.salons.roofScope.station;
     D.pilot.navigate({position:{x:roof.x+1.2,z:roof.z,y:roof.y-1.62},yaw:0,pitch:.17,dist:3});
     D.pilot.action(); __ooga.advance(.1,1/30);
     const rooftop=document.querySelector(".den-eyepiece");
     const roofOpened=rooftop.open && D.camera.position.y>17;
     rooftop.querySelector('[aria-label="Leave telescope"]').click();
-    use(5);
+    D.pilot.navigate({position:{x:-16,y:15.2,z:-36},yaw:Math.PI,pitch:.17,dist:3});
+    ride(false);BL.net.serverNow=serverNow;
     const scope = BL.pokerTerrace.station;
     D.pilot.navigate({position:{x:scope.x - 1.4,y:0,z:scope.z},yaw:0,pitch:.17,dist:3});
     D.pilot.action(); __ooga.advance(.1,1/30);
@@ -41418,7 +41446,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     __ooga.advance(.15,1/30);
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
-    return { fog, route, rides, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
+    return { fog, route, rides, visitsLocked, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
       lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   {
@@ -41450,8 +41478,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("poker terrace: use the telescope, aim, magnify, reacquire the moon and leave the eyepiece", route.scope);
   record("poker rooms: the icy ₿IFRÖST core turns on its pedestal in Cold Storage and leaves the view on exit", route.icyCore && route.hidden);
   record("poker lift: the cabin carries the visitor between floors in both directions",route.rides.length===2 && route.rides.every(Boolean),JSON.stringify(route.rides));
-  record("poker rooms: whitepaper, founder's pass, vault and lift lead to their rooms, the upward lift unlocks on visit 21, and all routes return",
-    route.reached && route.sitting && route.stood && route.collected && route.route.join() === "-1,-1,0,0,-1,1,-1,-1,2,-1" && route.saved.visits === 21 && route.saved.lounge && route.saved.pass && !route.saved.bigWin, JSON.stringify(route));
+  record("poker rooms: whitepaper, founder's pass, vault and lift lead to their rooms, 21 visits alone cannot grant entry, and all routes return",
+    route.reached && route.sitting && route.stood && route.collected && route.route.join() === "-1,-1,0,0,-1,1,-1,-1,2,-1" && route.visitsLocked && route.saved.visits === 21 && route.saved.lounge && route.saved.pass && !route.saved.bigWin, JSON.stringify(route));
   const portrait=await b.evaluate(`(async()=>{
     const D=BL.scenes.poker.debug, booth=BL.pokerClub.booth;
     D.pilot.navigate({position:{x:booth.x+.85,y:0,z:booth.z+3.3},yaw:0,pitch:.17,dist:3});
@@ -41478,8 +41506,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const climbed = cave.root.position.y > cave.baseY+.1;
     const C = BL.pokerCrossing, launches = [];
     // Return from the bridge onto the walkway, then launch on the island and inside the nave.
-    for (const z of [C.HEAD_Z-8, C.HEAD_Z+1.5, C.LAND_Z-6, C.FRONT_Z-5]) {
-      at(C.X,z);
+    for (const [x,z] of [[C.X,C.HEAD_Z-8],[-30.5,-80],[C.X,C.LAND_Z-6],[C.X,C.FRONT_Z-5]]) {
+      at(x,z);
       const feet = cave.root.position.y;
       // Exercise held Space, including the small step down from the bridge deck onto the island.
       const equipped = !!cave.jet;
@@ -41598,6 +41626,47 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   record("rule: Escape on foot asks before leaving the Ember Den, Stay focused; Escape, Stay or a press outside keeps the player in the room with focus back, and Leave goes to ₿IFRÖST",
     asked.open && asked.stay && asked.room && [escaped, stayed, outside].every(s => !s.open && s.room && s.back) && left === "bifrost", JSON.stringify({ asked, escaped, stayed, outside, left }));
 } }] });
+scene("poker",{label:"public treasury",steps:[{name:"Walk into the public Genesis treasury",why:"playthrough: a fresh visitor reaches the seaward wall and all eight machines from the gaming floor",run:async b=>{
+  const state=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,v=BL.pokerTreasury;
+    d.pilot.navigate({position:{x:-6,y:0,z:-31},yaw:0,pitch:.15,dist:3});
+    window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW"}));
+    for(let i=0;i<300 && p.z>-66;i++)__ooga.advance(.05,.05);
+    window.dispatchEvent(new KeyboardEvent("keyup",{key:"w",code:"KeyW"}));
+    const rear=[p.x,p.y-a.baseY,p.z],stations=[];
+    for(let i=0;i<v.stations.length;i++){
+      const s=v.stations[i],z=s[2]+s[4]/2+.65;
+      d.pilot.navigate({position:{x:s[1],y:0,z},yaw:0,pitch:.15,dist:3});
+      __ooga.advance(.12,.04);d.pilot.action();__ooga.advance(.12,.04);
+      stations.push({i:v.near(p.x,p.z),floor:p.y-a.baseY,free:v.clear(p.x,p.z,p.x,p.z,a.bodyRadius)});
+    }
+    return {rear,stations};
+  })()`);
+  record("Genesis treasury: a fresh visitor walks from the foyer along the unobstructed central aisle",state.rear[2]<-65.9 && Math.abs(state.rear[1])<.06,JSON.stringify(state.rear));
+  record("Genesis treasury: all eight mechanisms have a distinct public action at a clear standing position",state.stations.every((s,i)=>s.i===i && Math.abs(s.floor)<.06 && s.free),JSON.stringify(state.stations));
+}}]});
+scene("poker", {label:"west lantern walk",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
+  name:"West terrace to the island crossing and back",why:"playthrough: the lit deck clears the stairs and joins the same bridge on both trips",run:async b=>{
+    const route=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,C=BL.pokerCrossing;
+      d.pilot.navigate({position:{x:-38.4,y:.04,z:-21},yaw:0,pitch:.15,dist:3});
+      const trace=[];
+      for(const [key,goal] of [["a",-47],["w",-45],["d",-30.5],["w",-104.9],["d",C.X],["w",-112],
+        ["s",-104.9],["a",-30.5],["s",-45],["a",-47],["s",-21],["d",-38.4]]){
+        const axis=key==="a" || key==="d"?"x":"z",sign=key==="w" || key==="a"?-1:1,code="Key"+key.toUpperCase();
+        window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
+        for(let i=0;i<500 && sign*(goal-p[axis])>.02;i++)__ooga.advance(.06,.06);
+        window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
+        const ground=BL.pokerPromenade.heightAt(p.x,p.z);
+        const reached=Math.abs(p[axis]-goal)<.4 && Math.abs(p.y-a.baseY-(ground===-Infinity?C.DECK_Y:ground))<.08;
+        trace.push({key,x:+p.x.toFixed(2),z:+p.z.toFixed(2),y:+(p.y-a.baseY).toFixed(2),reached});
+        if(!reached)break;
+      }
+      return trace;
+    })()`);
+    record("west lantern walk: all five stations, both ramps and the island bridge can be walked in both directions",
+      route.length===12 && route.every(s=>s.reached),JSON.stringify(route));
+  }}]});
 scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-6,y:-3.2,z:-38.5})},steps:[{name:"Walk the two vault stair cores",why:"playthrough: both terrace stairs connect through the dry gallery and their switchbacks reach both private floor landings",run:async b=>{
   const restored=await b.evaluate(`(()=>{
     const a=BL.scenes.poker.debug.pilot.player,p=a.root.position;
@@ -41717,15 +41786,14 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       return dir*(destination-p[axis])<=.01;
     };
-    const grounded=()=>player.hop===0 && Math.abs(p.y-player.baseY-G.TERRACE.top)<.015;
+    const grounded=()=>player.hop===0 && Math.abs(p.y-player.baseY-(BL.pokerTreasury.inside(p.x,p.z)?0:G.TERRACE.top))<.015;
     const east=step("d","x",25.55),north=step("w","z",-38.85);
     const atVault=step("a","x",0) && grounded() && D.poker.salon===-1 && D.poker.room.hall.aquarium.root.visible;
     __ooga.advance(.4,.04);
     const viewAtVault=D.camera.target.z < -36;
-    // The walkway's gap at the bridge head opens onto the deck: out a few metres and back to the lap's line.
-    const C=BL.pokerCrossing,toHead=step("a","x",C.X),onDeck=step("w","z",C.HEAD_Z-1.5) && D.poker.crossing.zone===1 && grounded(),
-      offDeck=step("s","z",-38.85) && D.poker.crossing.zone===0 && grounded();
-    const deck=toHead && onDeck && offDeck;
+    // The public treasury interrupts the old waterside lap. Cross its spine and rejoin the terrace through its west opening.
+    const deck=step("a","x",-6) && step("w","z",-45) && grounded() && D.poker.crossing.zone===0 &&
+      step("s","z",-38.85) && grounded();
     const west=step("a","x",-25.55-BL.pokerFloor.WEST_EXTENSION),alongWater=step("s","z",0) && grounded();
     __ooga.advance(.4,.04);
     const viewAtWater=D.camera.target.x < -24-BL.pokerFloor.WEST_EXTENSION;
@@ -41749,7 +41817,7 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
   record("poker waterfront: walk a full lap past the vault, bars and mirror, look out over the basin and return through the terrace, the camera steady across the seam onto the terrace",
     Object.values(lap).every(Boolean),JSON.stringify(lap));
 } }] });
-scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ name: "First visit by terrace and rooftop elevator", why: "playthrough: walk across the roof and call the lift down before the upward ride unlocks", run: async b => {
+scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ name: "First visit to the main casino roof", why: "playthrough: walk across the roof and check the protected deck boundary", run: async b => {
   const rooftop=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug, player=D.pilot.player, p=player.root.position, V=BL.pokerVault, R=BL.pokerSalons;
     D.pilot.navigate({position:{x:29,y:0,z:0},yaw:0,pitch:.15,dist:3});
@@ -41768,37 +41836,18 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       hold(key,code,true);const reached=until(done,seconds);hold(key,code,false);return reached;
     };
     const landingY=p.y;
-    const traversed=walk("a",()=>p.x<=R.stairX+.1,8) && p.y>landingY+2 && !player.jet && player.hop===0;
-    const entered=walk("w",()=>p.z<=-23,12) && R.onDeck(p.x,p.z) && D.poker.salon===2 &&
-      Math.abs(p.y-player.baseY-R.ROOMS[2].y)<.03;
-    const before = {x:p.x,y:R.ROOMS[2].y,z:p.z};
-    const seats = D.poker.salons.roofSeats;
-    const satUpstairs = seats.length === 7 && seats.every(seat => {
-      const x = seat.x - 1.25 * Math.sin(seat.yaw), z = seat.z - 1.25 * Math.cos(seat.yaw);
-      D.pilot.navigate({position:{x,y:seat.floor,z},yaw:0,pitch:.15,dist:3});
-      __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
-      const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
-        Math.abs(p.y-seat.floor-seat.top-BL.pokerModels.SIT_HIP*player.traits.height)<.02;
-      D.pilot.action(); __ooga.advance(.12,.04);
-      return sat && !player.camp.seat && Math.abs(p.y-player.baseY-seat.floor)<.03;
-    });
-    D.pilot.navigate({position:before,yaw:0,pitch:.15,dist:3});
-    // Walk between the Wall of Fame and the fireside seats to the upper call panel.
-    const panel=D.poker.salons.targets[5].position;
-    const reached=walk("d",()=>p.x>=panel.x-.55,8) && walk("w",()=>p.z<=panel.z+.7,5);
-    const firstVisit=__ooga.game.state.emberDen.visits<21 && !__ooga.game.state.emberDen.bigWin;
-    D.pilot.action();__ooga.advance(.8,1/30);
-    const car=D.poker.salons.car.position;
-    const called=car.y>0 && car.y<17 && Math.abs(p.y-player.baseY-17)<.03;
-    __ooga.advance(3.2,1/30);
-    const riding=car.y>0 && car.y<17 && Math.hypot(p.x-car.x,p.z-car.z,p.y-player.baseY-car.y)<.03;
-    __ooga.advance(3,1/30);
-    const returned=D.poker.salon===-1 && car.y===0 && Math.abs(p.y-player.baseY)<.03;
-    D.pilot.action();__ooga.advance(2,1/30);
-    return {climbed,crossed,landed,traversed,entered,satUpstairs,reached,firstVisit,called,riding,returned,locked:car.y===0 && D.poker.salon===-1};
-
+    const traversed=walk("a",()=>p.x<=-5.95,10) && p.y>landingY+2 && !player.jet && player.hop===0;
+    const stopped=!walk("w",()=>p.z<=-37,12) && !R.onDeck(p.x,p.z);
+    const high=D.poker.salons.high,tables=BL.highRollers.places;
+    const furnished=high.seats.length===64 && high.blackjack.length===4 &&
+      tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===64;
+    const clear=(x,z,xx,zz)=>R.clear(D.poker.salons.solids[2],R.ROOMS[2],x,z,xx,zz,player.bodyRadius,false);
+    const aisles=clear(-6,-39,-6,-65) && clear(-24,-53.5,12,-53.5) && clear(-16,-37,-16,-40);
+    const upper=R.ROOMS[2],bridge=R.onBridge(-16,-36) && R.roofHeight(-16,-36,false)===15.2;
+    const fixed=upper.y===15.2 && upper.w*upper.d===1300 && V.LIFT.x===-16 && V.LIFT.z===-32 && V.LIFT.half===2.5;
+    return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed};
   })()`);
-  record("poker rooftop: fly from the terrace, land, walk across the vault into the club and call the elevator down on a first visit",
+  record("poker rooftop: fly from the terrace, traverse the main roof, check the closed stair route, 64 seats and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
 } }] });
 scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker canvas2d", why: "rule: the floor and table controls work on the fallback renderer", run: async b => {
@@ -42995,7 +43044,8 @@ scene("hub", { label: "reset storage race", steps: [{ name: "reset storage race"
   const open = async browser => {
     await browser.open(url);
     for (let i = 0; i < 80; i++) {
-      if (await browser.evaluate('location.href === ' + JSON.stringify(url) + ' && document.readyState === "complete"')) return;
+      // (the address as the runner opens it: every page gets the classic banner's `ui=classic`, `classicBanner`)
+      if (await browser.evaluate('location.href === ' + JSON.stringify(classicBanner(url)) + ' && document.readyState === "complete"')) return;
       await browser.sleep(25);
     }
     throw driverError("Reset fixture did not finish loading");
@@ -45109,20 +45159,42 @@ const pokerMarbleHallChecks = (BL) => {
       // button and the middle's board, pot, deck and burn pile lie wholly ZONES.edge inside the felt's edge (inside the
       // rail's inner edge, clear of its piping), ZONES.gap from every other seat's and the middle's (a seat's own zones at
       // least 2 cm apart); the board's five slots a centimetre apart, never overlapping, each card in the board's zone;
-      // each hole card in its seat's cards zone.
+      // each hole card in its seat's cards zone. A seat's 100K plaques have a spot for each stacking style, only one
+      // showing at a time, each before the stack nearest the player's middle exactly 2 cm past that style's front row,
+      // however much of the stack's zone the style leaves empty.
       {
         const Z = P.ZONES, poly = q => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [q.x + c * a * q.hw + s * b * q.hd, q.z - s * a * q.hw + c * b * q.hd]); };
         const gapOf = (A, B) => { let best = -Infinity; for (const pl of [A, B]) for (let i = 0; i < 4; i++) { const a = pl[i], b = pl[(i + 1) % 4], nx = b[1] - a[1], nz = a[0] - b[0], l = Math.hypot(nx, nz); let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity; for (const p of A) { const d = (p[0] * nx + p[1] * nz) / l; p0 = Math.min(p0, d); p1 = Math.max(p1, d); } for (const q of B) { const d = (q[0] * nx + q[1] * nz) / l; q0 = Math.min(q0, d); q1 = Math.max(q1, d); } best = Math.max(best, q0 - p1, p0 - q1); } return best; };
         const inZone = (q, x, z, hw, hd) => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw), dx = x - q.x, dz = z - q.z; return Math.abs(dx * c - dz * s) + hw <= q.hw + 1e-9 && Math.abs(dx * s + dz * c) + hd <= q.hd + 1e-9; };
         const all = [];
-        Z.seats.forEach((st, j) => { for (const k of ["cards", "stack", "bet", "sort", "button", "plaque"]) all.push({ name: k + j, seat: j, q: st[k] }); all.push({ name: "allin" + j, seat: j, q: st.allIn[1] }); });
+        Z.seats.forEach((st, j) => {
+          for (const k of ["cards", "stack", "bet", "sort", "button"]) all.push({ name: k + j, seat: j, q: st[k] });
+          all.push({ name: "allin" + j, seat: j, q: st.allIn[1] });
+          st.plaques.forEach((q, n) => all.push({ name: `plaque${n}-${j}`, seat: j, q, stacks: n }));
+        });
+        // A style's own columns as a zone in its seat's stack frame, which its plaque is measured against.
+        const columns = (st, n) => {
+          const cols = Z.styles[BL.pokerRules.STYLE_STACKS.indexOf(n)], r = P.CHIP_R, q = st.stack, c = Math.cos(q.yaw), s = Math.sin(q.yaw);
+          const u0 = Math.min(...cols.map(p => p.side)) - r, u1 = Math.max(...cols.map(p => p.side)) + r, v0 = Math.min(...cols.map(p => p.fwd)) - r, v1 = Math.max(...cols.map(p => p.fwd)) + r, u = (u0 + u1) / 2, v = (v0 + v1) / 2;
+          return { x: q.x + c * u + s * v, z: q.z - s * u + c * v, yaw: q.yaw, hw: (u1 - u0) / 2, hd: (v1 - v0) / 2, front: v1, side: cols[0].side };
+        };
         for (const k of ["board", "pot", "deck", "burn"]) all.push({ name: k, seat: -1, q: Z[k] });
         const bad = [];
         for (const z of all) if (poly(z.q).some(([x, zz]) => (x / (P.FELT_A - Z.edge)) ** 2 + (zz / (P.FELT_B - Z.edge)) ** 2 > 1 + 1e-9)) bad.push("out " + z.name);
         for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) {
-          const own = all[i].seat === all[k].seat && all[i].seat >= 0, gap = gapOf(poly(all[i].q), poly(all[k].q));
-          if (gap < (own ? 0.02 : Z.gap) - 1e-9) bad.push(all[i].name + "/" + all[k].name + " " + gap.toFixed(3));
+          const own = all[i].seat === all[k].seat && all[i].seat >= 0, a = all[i], b = all[k];
+          // (only one plaque spot shows at a time; and the winnings' zone is only where they heap from, on open felt that
+          // keeps off the plaques, as the winnings check below holds)
+          if (own && (a.stacks && b.stacks || a.stacks && b.name === "sort" + a.seat || b.stacks && a.name === "sort" + b.seat)) continue;
+          const plaque = own && (a.stacks && b.name === "stack" + a.seat ? a : b.stacks && a.name === "stack" + b.seat ? b : null);
+          const gap = plaque ? gapOf(poly(plaque.q), poly(columns(Z.seats[plaque.seat], plaque.stacks))) : gapOf(poly(a.q), poly(b.q));
+          if (gap < (own ? 0.02 : Z.gap) - 1e-9) bad.push(a.name + "/" + b.name + " " + gap.toFixed(3));
         }
+        // Each plaque before the column nearest the cards, its edge on that column's outer edge, 2 cm past its style's front row.
+        Z.seats.forEach((st, j) => st.plaques.forEach((q, n) => {
+          const k = columns(st, n), dx = q.x - st.stack.x, dz = q.z - st.stack.z, c = Math.cos(st.stack.yaw), s = Math.sin(st.stack.yaw), u = dx * c - dz * s, v = dx * s + dz * c;
+          if (Math.abs(u - (k.side - P.CHIP_R + P.PLAQUE_HW)) > 1e-9 || Math.abs(v - q.hd - k.front - 0.02) > 1e-9 || q.yaw !== st.stack.yaw) bad.push(`plaque${n}-${j} at ${u.toFixed(3)},${v.toFixed(3)}`);
+        }));
         const slots = Z.slots, cardGaps = slots.slice(1).map((sl, j) => slots[j].x - sl.x - P.CARD_W);
         const board = cardGaps.every(gp => Math.abs(gp - P.BOARD_GAP) < 1e-9) && P.BOARD_GAP === 0.01 && slots.every(sl => inZone(Z.board, sl.x, sl.z, P.CARD_W / 2, P.CARD_L / 2));
         const holes = Z.seats.every(st => st.hole.length === 2 && st.hole.every(h => inZone(st.cards, h.x, h.z, 0, 0)));
@@ -45131,7 +45203,7 @@ const pokerMarbleHallChecks = (BL) => {
         let laid = false;
         try { laid = built.tables.every(tb => tb.board.every((n, j) => n.position.x === slots[j].x && n.position.z === slots[j].z && n.scale.x === P.CARD_K) && tb.chips.every((n, j) => n.position.x === Z.seats[j].stack.x && n.position.z === Z.seats[j].stack.z) && tb.backs.every((n, j) => n.position.x === Z.seats[j].cards.x && n.position.z === Z.seats[j].cards.z)); }
         finally { for (const tb of built.tables) tb.agent.dispose(); }
-        record("poker felt zones (#958): every seat's cards, stacks, bet, sorting pile and button and the middle's board, pot, deck and burn pile stay inside the felt and apart, the board's cards a centimetre apart, and the room lays them there",
+        record("poker felt zones (#958): every seat's cards, stacks, bet, sorting pile, button and plaques (2 cm past each stacking style's front row, before the stack nearest the cards) and the middle's board, pot, deck and burn pile stay inside the felt and apart, the board's cards a centimetre apart, and the room lays them there",
           !bad.length && board && holes && laid, JSON.stringify({ bad: bad.slice(0, 8), cardGaps: cardGaps.map(gp => +gp.toFixed(4)), board, holes, laid }));
       }
       // Rule (#958, #957 owner placement): each seat's zones follow its seated Ooga's posed hands, in the Ooga's own frame.
@@ -46239,11 +46311,11 @@ const pokerVaultChecks = (BL) => {
     };
     const p = V.parts(false), pl = V.parts(true), c = share(full), cl = share(lite), rows = V.JOINS.full.length - 1, rowsLite = V.JOINS.lite.length - 1;
     const bays = V.RIBS.length - 1;
-    const shared = p.panes.length === rows && p.panes.every((g,i) => c.get(g) === 2 * bays + (i===rows-1?3:0)) && c.get(p.rib) === V.RIBS.length && c.get(p.purlin) === 2 * (rows - 1) * bays &&
-      pl.panes.length === rowsLite && pl.panes.every((g,i) => cl.get(g) === 2 * bays + (i===rowsLite-1?3:0)) && cl.get(pl.rib) === V.RIBS.length && cl.get(pl.purlin) === 2 * (rowsLite - 1) * bays &&
+    const shared = p.panes.length === rows && p.panes.every((g,i) => c.get(g) === 2 * bays + [4,0,2,2,0][i]) && c.get(p.rib) === V.RIBS.length-1 && full.impact.length===1 && c.get(p.purlin) === 2 * (rows - 1) * bays &&
+      pl.panes.length === rowsLite && pl.panes.every((g,i) => cl.get(g) === 2 * bays + [4,2,2][i]) && cl.get(pl.rib) === V.RIBS.length-1 && lite.impact.length===1 && cl.get(pl.purlin) === 2 * (rowsLite - 1) * bays &&
       rows >= 8 / 2 && rows <= 10 / 2 && V.parts(false).rib === p.rib &&
       nodesOf(full.root).every((n, i) => n.geometry === nodesOf(again.root)[i].geometry);
-    record("poker vault: one pane geometry a facet row (8 to 10 across), one rib and one purlin geometry, each instanced along the hall, and a rebuild shares all",
+    record("poker vault: one pane geometry a facet row (8 to 10 across), one cut lift rib and shared ribs and purlins, each instanced along the hall, and a rebuild shares all",
       shared, JSON.stringify({ rows, rowsLite, ribs: c.get(p.rib), purlins: c.get(p.purlin), panes: p.panes.map(g => c.get(g)) }));
     // Rule: the lite set (Canvas 2D) is lighter: fewer faces, fewer nodes, fewer facets and purlins.
     record("poker vault: the lite set has fewer faces, nodes, facets and purlins", facesUnder(lite.root) < facesUnder(full.root) && nodesOf(lite.root).length < nodesOf(full.root).length && rowsLite < rows,
@@ -46359,7 +46431,7 @@ const pokerGlazingChecks = (BL) => {
       const edges=new Set(),bases=new Set(),v=geo.verts;
       for(let i=0;i<v.length;i+=3){
         const y=v[i+1],atHead=Math.abs(y-G.HEAD)<1e-5;
-        if(!atHead && Math.abs(y-G.SILL_TOP)>1e-5 && Math.abs(y-G.barDoor.top)>1e-5)continue;
+        if(!atHead && Math.abs(y-G.SILL_TOP)>1e-5 && Math.abs(y-G.barDoor.top)>1e-5 && Math.abs(y-6)>1e-5)continue;
         const d=v[i+normal]-line;
         if(Math.abs(d-.08)<1e-5 || Math.abs(d-.05)<1e-5)(atHead?edges:bases).add(v[i+axis]*(bar?-1:1));
       }
@@ -46452,7 +46524,8 @@ const pokerGlazingChecks = (BL) => {
         // A ray may leave through the ice arch only if it fits at both glass planes.
         if(d[2]<0 && [G.barGlass.z,-G.END_Z].every(plane=>{
           const t=(plane-z)/d[2];
-          return t>=0 && o[1]+t*d[1]<=G.barHeadroom(x+t*d[0]);
+          const xx=x+t*d[0], head=Math.abs(xx+6)<3?6:G.barHeadroom(xx);
+          return t>=0 && o[1]+t*d[1]<=head;
         }))continue;
         // The car passes through a rectangle cut into the last planar facet.
         const V=BL.pokerVault, lift=V.LIFT, slope=V.surfaceAt(lift.x+1,set)-V.surfaceAt(lift.x,set);
@@ -46539,7 +46612,7 @@ const pokerGlazingChecks = (BL) => {
         return [low,high];
       };
       const centred = n => Math.abs(span(n,0).reduce((a,b)=>a+b,0) / 2 - frame.position.x) < 1e-6;
-      const field = !!frame && !!title && centred(title) &&
+      const field = !!frame && frame.position.x===-6 && !!title && centred(title) &&
         Math.abs((span(title,1)[1] + span(title,1)[0]) / 2 - frame.position.y) < 1e-6 &&
         span(title,0)[0] > span(frame,0)[0] + 0.4 && span(title,0)[1] < span(frame,0)[1] - 0.4;
       const BM = BL.bifrostModels, glz = trisUnder(room.glazing.root).flat();
@@ -46555,14 +46628,13 @@ const pokerGlazingChecks = (BL) => {
       const colsOk = cols.length === 17 && [-1, 1].every(s => G.COLUMN_Z.filter(z => s < 0 || z !== 0).every(z => cols.some(n => n.position.x === G.columnX(s,z) && n.position.y === 0 && n.position.z === z))) &&
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
       const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-34.3,18;22.3,18;-34.3,7;22.3,7;-34.3,-7;22.3,-7;-34.3,-18;22.3,-18";
-      const [westBar,eastBar]=P.FURNITURE.filter(f=>f.kind==="bar"),cage=P.FURNITURE.find(f=>f.kind==="cage");
-      const barTip=westBar.x-westBar.hx;
-      const boxes=barTip>BL.pokerCrossing.X+BL.pokerCrossing.HALF && barTip<G.barDoor.x+G.barDoor.crown.at(-1)[0] &&
-        Math.abs(westBar.x+westBar.hx+2)<1e-6 && westBar.z===-34.55 && westBar.z-westBar.hz<G.barGlass.z-.14 &&
-        eastBar.x===10 && eastBar.z===-34.55 && eastBar.hx===8 && eastBar.hz===1.65 &&
-        cage.x===22.4 && cage.z===31 && cage.hx===1 && cage.hz===2.5;
-      record("poker glazing: the bar meets the ice jamb and clears the bridge approach, columns, statues and cage",
-        colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,barTip}));
+      const bars=P.FURNITURE.filter(f=>f.kind==="bar"),eastBar=bars[0],cage=P.FURNITURE.find(f=>f.kind==="cage");
+      const boxes=bars.length===1 && eastBar.x===10 && eastBar.z===-34.55 && eastBar.hx===8 && eastBar.hz===1.65 &&
+        cage.x===22.4 && cage.z===31 && cage.hx===1 && cage.hz===2.5 &&
+        P.walkable(-6,-31,-6,-35,0,2,{bodyRadius:.4}) && P.walkable(-16,-26,-16,-28.8,0,2,{bodyRadius:.4}) &&
+        !P.walkable(-16,-28.8,-16,-31,0,2,{bodyRadius:.4});
+      record("poker glazing: the east service bar and cage remain and the public foyer clears both approaches",
+        colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,boxes}));
       // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room
       // keeps its three top-level parts, the club's furniture and lights are the same list, the walk bounds hold at the
       // glass, and every sconce flame and cup glows with no light of its own.
@@ -46615,7 +46687,7 @@ const pokerGlazingChecks = (BL) => {
       const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
         couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
         couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.seats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
-      const quiet = westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
+      const quiet = westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 23 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===0);
@@ -46656,7 +46728,7 @@ const pokerGlazingChecks = (BL) => {
 const pokerCrossingChecks = (BL) => {
   const C = BL.pokerCrossing, r = 0.4;
   record("crossing: the bridge runs from the rail over the water, past its far edge, and 60 m on over space to the island",
-    C.HEAD_Z === -BL.pokerGlazing.RAIL.z && C.WATER_EDGE_Z === -BL.pokerGlazing.END_Z - 150 &&
+    Math.abs(C.HEAD_Z-(BL.pokerPromenade.joinZ+4.5))<1e-8 && C.WATER_EDGE_Z === -BL.pokerGlazing.END_Z - 150 &&
     C.FOG_Z <= C.WATER_EDGE_Z && C.WATER_EDGE_Z - C.FOG_Z < C.SPAN && Math.abs((C.HEAD_Z - C.FOG_Z) / C.SPAN - Math.round((C.HEAD_Z - C.FOG_Z) / C.SPAN)) < 1e-9 &&
     Math.abs(C.LAND_Z - (C.FOG_Z - 60)) < 1e-9 && C.progress(C.HEAD_Z) === 0 && C.progress(C.LAND_Z) === 1 && Math.abs(C.progress((C.HEAD_Z + C.LAND_Z) / 2) - 0.5) < 1e-9,
     JSON.stringify({ head: C.HEAD_Z, edge: C.WATER_EDGE_Z, fog: C.FOG_Z, land: C.LAND_Z }));
@@ -46725,7 +46797,7 @@ const pokerCrossingChecks = (BL) => {
         truss: [Math.min(...ends), Math.max(...ends), ends.size, +chordLo.toFixed(2)], lanterns: [CM.LANTERNS.length, b.lanterns.length], even: gaps.every(g => Math.abs(g - gaps[0]) < 1e-9),
         ok: CM.PIERS.length > 0 && CM.PIERS.every(z => z - .4 > C.WATER_EDGE_Z) && C.WATER_EDGE_Z - CM.PIERS[CM.PIERS.length - 1] > -2 * C.SPAN - .4 &&
           wet && deepest <= bed + .01 && low >= C.DECK_Y - 1 - 1e-9 && CM.TRUSS_Y >= C.DECK_Y - 1 - 1e-9 &&
-          deckHi >= -T.endOut && deckHi < C.HEAD_Z + 1 && Math.abs(deckLo - C.LAND_Z) < 1e-6 &&
+          Math.abs(deckHi-C.HEAD_Z)<.1 && Math.abs(deckLo - C.LAND_Z) < 1e-6 &&
           Math.min(...ends) === Math.round((C.HEAD_Z - CM.PIERS[CM.PIERS.length - 1]) / C.SPAN) && Math.max(...ends) === Math.round(C.LENGTH / C.SPAN) &&
           ends.size === Math.max(...ends) - Math.min(...ends) + 1 && chordLo >= C.LAND_Z - 1e-6 &&
           CM.LANTERNS.length === 16 && b.lanterns.length === 16 && gaps.every(g => Math.abs(g - gaps[0]) < 1e-9) &&
@@ -46757,10 +46829,10 @@ const pokerCrossingChecks = (BL) => {
       rows.high.count === 28 && rows.medium.count === 16 && rows.low.count === 8 && Object.values(rows).every(o => o.bottom <= B.bottom && o.top >= B.top) &&
       shapes.length === 4 && shapes.every(y => y <= B.bottom), JSON.stringify({ rows, shapes }));
   }
-  record("crossing: zones", C.zoneAt(C.X, -60) === C.ZONE.BRIDGE && C.zoneAt(C.X, C.LAND_Z - 2) === C.ZONE.ISLAND &&
-    C.zoneAt(C.X, C.CHAPEL_Z) === C.ZONE.CHAPEL && C.zoneAt(C.X + 6, -60) === C.ZONE.HALL && C.zoneAt(0, 0) === C.ZONE.HALL);
+  record("crossing: zones", C.zoneAt(C.X, C.HEAD_Z-20) === C.ZONE.BRIDGE && C.zoneAt(C.X, C.LAND_Z - 2) === C.ZONE.ISLAND &&
+    C.zoneAt(C.X, C.CHAPEL_Z) === C.ZONE.CHAPEL && C.zoneAt(C.X + 6,C.HEAD_Z-20) === C.ZONE.HALL && C.zoneAt(0, 0) === C.ZONE.HALL);
   record("crossing: the deck holds a walker and the rails stop one",
-    C.clear(C.X, -45, C.X, -80, r) && !C.clear(C.X, -60, C.X + 3, -60, r) && !C.clear(C.X + 1.7, -60, C.X + 1.7, -61, r));
+    C.clear(C.X,C.HEAD_Z-5,C.X,C.HEAD_Z-40,r) && !C.clear(C.X,C.HEAD_Z-20,C.X+3,C.HEAD_Z-20,r) && !C.clear(C.X+1.7,C.HEAD_Z-20,C.X+1.7,C.HEAD_Z-21,r) && !C.clear(C.X,C.HEAD_Z-1,C.X,C.HEAD_Z,r));
   // Between two piers, where only the wall stands in the way.
   const bayMid = C.CHAPEL_Z + (C.PIER.z[1] + C.PIER.z[2]) / 2;
   record("crossing: the door is the only way through the chapel's walls",
@@ -47844,7 +47916,7 @@ const pokerChecks = (BL) => {
     const downMiddle = legs(R.find(0, 30, 0, -30, out));
     record("poker crowd routes: the lattice reaches the bar, crosses the rows and passes the fountain on legs a walker can take",
       // Rail spots: two rings of four a table since the shrink in plan (a second watcher a step behind each), eight a table.
-      toBar && acrossRows && downMiddle && walled && rail.length === 8 * P.TABLES.length && club.filter(s => s.kind === "stool").length === 8, JSON.stringify({ toBar, acrossRows, downMiddle, walled, rail: rail.length }));
+      toBar && acrossRows && downMiddle && walled && rail.length === 8 * P.TABLES.length && club.filter(s => s.kind === "stool").length === 5, JSON.stringify({ toBar, acrossRows, downMiddle, walled, rail: rail.length }));
     // Rule: a page held open across 1 December or 1 January lays the crowd's lattice again with the room's new tree set,
     // so routes close round the tree when it stands and reopen its corner when it goes.
     {
@@ -56647,7 +56719,8 @@ const studioPreviewRangeProof = async () => {
 
 // Listen-only visitors never opted in to speak, so the HUD shows them no microphone status; an opted-in speaker still does.
 const listenOnlyMicStatusProof = async () => {
-  const source=await readFile(join(root,"src/js/hud.js"),"utf8"),start=source.indexOf("  const MIC_ON_MS"),end=source.indexOf("\n  };\n",start)+5;
+  // (through the end of showMic, so the note's placement, `placeMic`, which waits for the banner's first fit, comes too)
+  const source=await readFile(join(root,"src/js/hud.js"),"utf8"),start=source.indexOf("  const MIC_ON_MS"),end=source.indexOf("\n  };\n",source.indexOf("  const showMic",start))+5;
   if(start<0||end<5)throw Error("showMic missing");
   const note={hidden:true,textContent:"",dataset:{}},ctx={window:{matchMedia:()=>({matches:false}),setTimeout:()=>1,clearTimeout(){}},$:()=>note};
   runInNewContext("const $=globalThis.$;"+source.slice(start,end)+";globalThis.showMic=showMic;",ctx);
@@ -58514,7 +58587,7 @@ const islandWorldProof = async () => {
 };
 // A full circuit must actually take a whale into the water behind the Genesis Vault.
 const pokerAquariumChecks = BL => {
-  const vault = BL.pokerSalons.ROOMS[1], west = vault.x - vault.w / 2, east = vault.x + vault.w / 2;
+  const vault=BL.pokerTreasury.bounds, west=vault.x0, east=vault.x1;
   const top=BL.pokerFloor.TOP, westWall=BL.pokerGlazing.WEST_X, rear=-BL.pokerGlazing.END_Z;
   for (const lite of [false, true]) {
     const tank = BL.pokerAquarium.build(lite);
@@ -58531,13 +58604,13 @@ const pokerAquariumChecks = BL => {
       wet(westWall-1,rear+1) && [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
       C.WATER_EDGE_Z===rear-150 && wet(westWall-1,C.WATER_EDGE_Z+.01) && !wet(westWall-1,C.WATER_EDGE_Z-.01) && wet(C.X,C.WATER_EDGE_Z+.01) && !wet(C.X,C.WATER_EDGE_Z-.01) &&
       wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
-      wet(C.X,-60) && wet(C.X+4,-60) && I.z1<C.WATER_EDGE_Z &&
+      wet(west-2,-60) && wet(east+2,-60) && I.z1<C.WATER_EDGE_Z &&
       [[(I.x0+I.x1)/2,(I.z0+I.z1)/2],[I.x0+.01,I.z0+.01],[I.x1-.01,I.z1-.01]].every(([x,z])=>!wet(x,z)) &&
-      !wet(vault.x,vault.z));
+      !wet((west+east)/2,(vault.z0+vault.z1)/2));
     record("Whale Watch: the same water reaches both suite sides and the front gallery, with the two poker floors dry",
       wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
       wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-6,81));
-    let galleryClear=true,westPass=0,eastPass=0,frontPass=false;
+    let galleryHit=null,galleryClear=true,westPass=0,eastPass=0,frontPass=false;
     let sequence = true, previous = 0, liveFish = 0, fed = 0;
     let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
@@ -58589,12 +58662,12 @@ const pokerAquariumChecks = BL => {
           const {min,max}=BL.scene.boundsOf(n.geometry);
           for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]]){
             BL.math.mat4.transformPoint(point,n.world,x,y,z);
-            if(point[1]>=top || point[1]<=top-26 || !wet(point[0],point[2]))galleryClear=false;
+            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || point[0]>=west && point[0]<=east && point[2]>=vault.z0 && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
           }
         }
       }
       for (const n of residents) {
-        if (n.position.x < west && n.position.z < vault.z - vault.d / 2) pastWest = true;
+        if (n.position.x < west && n.position.z < vault.z0) pastWest = true;
         // Check the skin as well as the centre. A broadside turn can send a nose or fluke through the wall.
         for (const part of [n, ...n.children, ...n.children[0].children]) {
           const v = part.geometry.verts;
@@ -58604,14 +58677,14 @@ const pokerAquariumChecks = BL => {
                 (point[0]>westWall && point[2]>rear) || (point[0]>I.x0-.65 && point[0]<I.x1+.65 &&
                 point[2]>I.z0-.65 && point[2]<I.z1+.65)) clear=false;
             if (point[0] >= west - 1 && point[0] <= east + 1 &&
-                point[2] >= vault.z - vault.d / 2 - 1 && point[2] <= vault.z + vault.d / 2 + 1) clear = false;
+                point[2] >= vault.z0 - 1 && point[2] <= vault.z1 + 1 && point[1]>=-.5) clear = false;
             if (!clear && !firstContact) firstContact = { resident: residents.indexOf(n), time, point: Array.from(point) };
           }
         }
       }
     }
     record("Whale Watch: the gallery whale passes both suites and the public window and stays submerged around its full circuit ("+
-      (lite?"lite":"full")+")",galleryClear && westPass===3 && eastPass===3 && frontPass,JSON.stringify({galleryClear,westPass,eastPass,frontPass}));
+      (lite?"lite":"full")+")",galleryClear && westPass===3 && eastPass===3 && frontPass,JSON.stringify({galleryClear,galleryHit,westPass,eastPass,frontPass}));
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
       (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
@@ -58681,20 +58754,26 @@ const pokerChipChecks = (BL) => {
   }
   // Rule: a seat's chips stand in as many stacks as it chose, none over 16 chips, with at least ten chips in all unless it
   // holds less than ten of the table's smallest. One or two stacks are even and mix colours; from three on each stack is one colour, only
-  // the front one or two sharing when there are more colours than stacks, and none stands far over the rest. Past one stack of
-  // 10Ks, plaques pile on their own.
+  // the front one or two sharing when there are more colours than stacks, and none stands far over the rest; in every stack
+  // the low values lie at the bottom and the high ones on top. Past one stack of 10Ks, plaques pile on their own.
   {
-    const { chips } = make(), tb = chips.tables[0], bad = [], q = P.ZONES.seats[0];
+    const { chips } = make(), tb = chips.tables[0], bad = [];
     let plaques = 0, shared = 0, varied = 0, worst = 0;
     for (const blinds of [[5, 10], [10, 20], [50, 100]]) for (let style = 0; style < R.STYLES; style++) for (const stack of [5, 7, 10, 12, 45, 50, 95, 100, 130, 250, 640, 1000, 1995, 2735, 9950, 9999, 10000, 12340, 23455, 99999, 190000, 345675, 999995]) {
       const least = R.chipOf(blinds[0]), chosen = R.STYLE_STACKS[style];
       chips.sync(0, { hand: 1, blinds, result: null, seats: [{ id: "a", name: "A", stack, style, roundBet: 0, totalBet: 0, inHand: false, folded: false, lastAction: "" }, ...new Array(8).fill(null)] }, null, true);
-      const spots = new Map(); let n = 0;
+      const spots = new Map(), rises = new Map(); let n = 0;
       for (let c = 0; c < C.CAP; c++) {
         const h = tb.chip(c); if (!h) continue;
-        if (h.den === C.PLAQUE) { plaques++; if (Math.hypot(h.x - q.plaque.x, h.z - q.plaque.z) > 0.001) bad.push({ stack, what: "plaque" }); continue; }
-        const at = h.x.toFixed(4) + "," + h.z.toFixed(4); if (!spots.has(at)) spots.set(at, []); spots.get(at).push(h.den); n++;
+        if (h.den === C.PLAQUE) { plaques++; const at = tb.plaqueZone(0); if (Math.hypot(h.x - at.x, h.z - at.z) > 0.001) bad.push({ stack, what: "plaque" }); continue; }
+        const at = h.x.toFixed(4) + "," + h.z.toFixed(4); if (!spots.has(at)) { spots.set(at, []); rises.set(at, []); } spots.get(at).push(h.den); rises.get(at).push([h.y, h.den]); n++;
       }
+      // Every stack low values at the bottom, high on top.
+      for (const [at, l] of rises) if (l.sort((p, r) => p[0] - r[0]).some((p, k) => k && p[1] < l[k - 1][1])) bad.push({ stack, style, what: "order", at, dens: l.map(p => p[1]).join("") });
+      // The plaques' spot is the one for the columns the chips stand in, so they lie just past that style's front row.
+      const st = P.ZONES.seats[0], ps = st.plaques.indexOf(tb.plaqueZone(0)), q = st.stack, co = Math.cos(q.yaw), si = Math.sin(q.yaw);
+      const columns = ps > 0 ? P.ZONES.styles[R.STYLE_STACKS.indexOf(ps)].map(c => [q.x + co * c.side + si * c.fwd, q.z - si * c.side + co * c.fwd]) : [];
+      if (ps < 0 || [...spots.keys()].some(at => { const [x, z] = at.split(",").map(Number); return !columns.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 2e-4); })) bad.push({ stack, style, what: "plaque spot", ps });
       const piles = [...spots.values()], high = piles.map(l => l.length), gap = Math.max(...high) - Math.min(...high), colours = new Set(piles.flat()).size, mixed = piles.filter(l => new Set(l).size > 1);
       const apart = chosen < 3 ? gap <= 1 : mixed.length <= (colours > chosen ? 2 : 0) && mixed.every(l => Math.min(...l) >= Math.max(...piles.filter(p => !mixed.includes(p)).flat()));
       if (chosen > 2) { worst = Math.max(worst, gap); if (gap) varied++; shared += mixed.length; }
@@ -58702,7 +58781,7 @@ const pokerChipChecks = (BL) => {
       const tidy = piles.length === Math.min(n, Math.max(chosen, chosen < 3 ? Math.ceil(n / 16) : 0)) && gap <= 12 && apart;
       if (tb.value(0) !== stack || Math.max(...high) > 16 || !tidy && !(chosen > 2 && stack > 99000 && stack % 1000 > 900) || n < 10 && stack >= 10 * least) bad.push({ blinds, chosen, stack, piles: piles.map(l => l.join("")) });
     }
-    record("poker chips: a seat's chips stand in the one to six stacks it chose, at most 16 high, from three on each one colour but the front one and none far over the rest, with ten chips or more unless they are worth less than ten of the smallest, and past 100K with plaques in a pile of their own", C.TALL === 16 && !bad.length && plaques > 0 && shared > 0 && varied > 0, JSON.stringify({ count: bad.length, bad: bad.slice(0, 6), plaques, shared, varied, worst }));
+    record("poker chips: a seat's chips stand in the one to six stacks it chose, at most 16 high, from three on each one colour but the front one and none far over the rest, each low to high from the felt up, with ten chips or more unless they are worth less than ten of the smallest, and past 100K with plaques in a pile of their own, before the columns the chips stand in", C.TALL === 16 && !bad.length && plaques > 0 && shared > 0 && varied > 0, JSON.stringify({ count: bad.length, bad: bad.slice(0, 6), plaques, shared, varied, worst }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });
@@ -58737,7 +58816,7 @@ const pokerChipChecks = (BL) => {
       // Winnings lie on the open felt before their seat, over nobody's zone.
       if (ch.bucket < SEATS && !ch.sorted) {
         const s = zones.seats[ch.bucket].sort, over = t => { const a = Math.cos(t.yaw), b = Math.sin(t.yaw), ex = ch.x - t.x, ez = ch.z - t.z; return Math.hypot(Math.max(0, Math.abs(ex * a - ez * b) - t.hw), Math.max(0, Math.abs(ex * b + ez * a) - t.hd)) < r; };
-        if (Math.hypot(ch.x - s.x, ch.z - s.z) > 0.4 || [zones.board, zones.pot, zones.deck, zones.burn, ...zones.seats.flatMap(t => [t.cards, t.stack, t.bet, t.button, t.allIn[1], t.plaque])].some(over)) bad.push("winnings " + ch.bucket);
+        if (Math.hypot(ch.x - s.x, ch.z - s.z) > 0.4 || [zones.board, zones.pot, zones.deck, zones.burn, ...zones.seats.flatMap(t => [t.cards, t.stack, t.bet, t.button, t.allIn[1], ...t.plaques.filter(Boolean)])].some(over)) bad.push("winnings " + ch.bucket);
       } else if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
       for (let a = 0; a < 16; a++) { const x = ch.x + r * Math.cos(a * Math.PI / 8), z = ch.z + r * Math.sin(a * Math.PI / 8); if ((x / (P.FELT_A - zones.edge)) ** 2 + (z / (P.FELT_B - zones.edge)) ** 2 > 1 + 1e-9) { bad.push("felt " + ch.bucket); break; } }
       if (ch.y - ch.tilt < P.FELT_Y) bad.push("under " + ch.bucket);
@@ -58922,7 +59001,25 @@ const pokerChipChecks = (BL) => {
       const got = placed(tb); if (got.bad.length || tb.potN < 7) bad.push({ pots: tb.potN, bad: got.bad.slice(0, 3) });
       if (audit(tb, s)) bad.push({ pots: audit(tb, s) });
     }
-    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, and higher values stand nearer the middle or on top",
+    {
+      // Regression: eight side pots of 100K or more, each with its plaques (a dense table builds its pots greedy). No two
+      // pots' plaques meet, as wide as a plaque is and however narrow a pot's share of the pot zone.
+      const s = table([12000, 26000, 41000, 59000, 80000, 107000, 143000, 197000, 197000].map((v, j) => seat("S" + j, 0, { totalBet: v, inHand: true })), { phase: "turn" });
+      chips.sync(0, s, null, true); tb.settle();
+      const plates = [];
+      for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h && h.den === C.PLAQUE && h.bucket >= C.POT) plates.push(h); }
+      const corners = h => { const co = Math.cos(h.yaw), si = Math.sin(h.yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [h.x + co * a * P.PLAQUE_HW + si * b * P.PLAQUE_HD, h.z - si * a * P.PLAQUE_HW + co * b * P.PLAQUE_HD]); };
+      // (two rectangles are apart when an edge of either separates them)
+      const apart = (A, B) => [A, B].some(pl => pl.some((p, i) => {
+        const q = pl[(i + 1) % 4], nx = q[1] - p[1], nz = p[0] - q[0], pa = A.map(v => v[0] * nx + v[1] * nz), pb = B.map(v => v[0] * nx + v[1] * nz);
+        return Math.max(...pa) <= Math.min(...pb) + 1e-9 || Math.max(...pb) <= Math.min(...pa) + 1e-9;
+      }));
+      let meet = 0;
+      for (let i = 0; i < plates.length; i++) for (let k = i + 1; k < plates.length; k++) if (plates[i].bucket !== plates[k].bucket && !apart(corners(plates[i]), corners(plates[k]))) meet++;
+      const pots = new Set(plates.map(h => h.bucket)).size;
+      if (pots < 8 || meet) bad.push({ plaquePots: pots, meet });
+    }
+    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it (eight pots' plaques included), and higher values stand nearer the middle or on top",
       !bad.length && !order.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4) }));
     chips.dispose();
   }
