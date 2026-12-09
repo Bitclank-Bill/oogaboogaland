@@ -1219,4 +1219,5 @@ test("Ember Den snapshots go by distance and table, and stop once everyone stand
   const back = add(4, { zone: "emberden", x: seated.x, y: seated.y, z: seated.z, pokerVoice: 3 });
   assert.notEqual(back, seated);
   tick(); assert.ok(ids(me).includes(4), "a new record is sent fresh");
+  assert.ok(![...room.players.get(1).seen.values()].some(v => typeof v.key !== "number"), "an entry keeps a key, never a record");
 });
