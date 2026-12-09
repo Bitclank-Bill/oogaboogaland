@@ -128,17 +128,44 @@
   const TIERS = [[1.0, 2.25, 1.55], [1.6, 2.8, 1.3], [2.15, 3.3, 1.05], [2.7, 3.72, 0.8], [3.2, 4.1, 0.55]];
   const GREENS = ["#1f5a32", "#236238", "#1d5530", "#256a3c", "#21603a"];
   const SEG = 12, JAG = 0.8;
+  // Fir boughs: flat, tapering fronds of needles reaching out and drooping from each tier's core, each with two
+  // lighter needle tufts along it, in five greens so the tree reads as real branches rather than a cone.
+  const BOUGH_GREENS = ["#1f5a32", "#2a6b3c", "#245f36", "#30764a", "#1b4f2c"], TUFT_GREENS = ["#3a8650", "#347c49", "#2f7343"];
+  const bough = (len, droop, yaw, x, y, z, rand) => {
+    const w = 0.09 + len * 0.13;
+    const parts = [M.lathe({ segments: 5, color: BOUGH_GREENS[(rand() * BOUGH_GREENS.length) | 0],
+      profile: [[0, 0], [w * 0.7, len * 0.08], [w, len * 0.45], [w * 0.65, len * 0.8], [0, len]] })];
+    for (const t of [0.55, 0.88]) {
+      const tuft = M.lathe({ segments: 6, color: TUFT_GREENS[(rand() * TUFT_GREENS.length) | 0],
+        profile: [[0, -0.06], [w * 0.75, -0.035], [w * 0.9, 0], [w * 0.6, 0.04], [0, 0.06]] });
+      parts.push(at(tuft, 0, len * t, 0));
+    }
+    const g = M.merge(...parts);
+    // Wide and flat like a fir frond: spread across, thin top to bottom once laid out along the branch.
+    for (let i = 0; i < g.verts.length; i += 3) { g.verts[i] *= 1.5; g.verts[i + 2] *= 0.42; }
+    M.turnedX(g, Math.PI / 2 + droop);
+    return at(M.turnedY(g, yaw), x, y, z);
+  };
   let built = null;
   const geometry = () => {
     if (built) return built;
-    const body = [], lights = [], deco = [], special = [];
+    const body = [], lights = [], deco = [], special = [], boughs = [];
     // A whiskey barrel for a stand, with iron hoops and a sand top, and a short trunk.
     body.push(M.lathe({ segments: 16, color: "#8a5a2e", profile: [[0, 0], [0.5, 0], [0.585, 0.37], [0.5, 0.74], [0, 0.74]] }));
     for (const y of [0.13, 0.6]) body.push(M.lathe({ segments: 16, color: "#3b3b3d", profile: [[0.52, y - 0.04], [0.56, y - 0.035], [0.56, y + 0.035], [0.52, y + 0.04]] }));
     body.push(M.lathe({ segments: 16, color: "#c9a878", profile: [[0.49, 0.735], [0.49, 0.76], [0, 0.76]] }));
     body.push(M.lathe({ segments: 8, color: "#4a2e18", profile: [[0.14, 0.74], [0.11, 1.2], [0, 1.2]] }));
+    const rand = BL.math.mulberry32(1225);
     TIERS.forEach(([y0, y1, r], t) => {
-      const tier = M.lathe({ segments: SEG, color: GREENS[t], profile: [[0.12, y0 + 0.14], [r, y0], [0, y1]] });
+      // The tier's core, darker and a little smaller, the shade between the boughs.
+      const tier = M.lathe({ segments: SEG, color: "#173f25", profile: [[0.12, y0 + 0.14], [r * 0.82, y0 + 0.05], [0, y1]] });
+      for (const [f, droop] of [[0.02, 0.32], [0.3, 0.26], [0.56, 0.2], [0.8, 0.12]]) {
+        const rc = r * (1 - f), y = y0 + (y1 - y0) * f, n = Math.max(6, Math.round(rc * 15));
+        for (let i = 0; i < n; i++) {
+          const a = (i + (f * 7 % 1) + (rand() - 0.5) * 0.5) * Math.PI * 2 / n, len = (rc * 0.58 + 0.12) * (0.85 + rand() * 0.3), start = rc * 0.42;
+          boughs.push(bough(len, droop + (rand() - 0.5) * 0.15, Math.PI / 2 - a, Math.cos(a) * start, y + 0.04, Math.sin(a) * start, rand));
+        }
+      }
       // Alternate rim vertices in and out so the tier's edge reads as branch tips, not a cone; turned per tier.
       const twist = t * Math.PI / SEG;
       for (let i = 0; i < tier.verts.length; i += 3) {
@@ -152,23 +179,23 @@
         const a = k * Math.PI * 2 / SEG + twist, tip = k % 2 ? r * JAG : r, ca = Math.cos(a), sa = Math.sin(a), out = Math.PI / 2 - a;
         // White lights strung round each tier in two rows, on every ridge and hollow.
         for (const f of [0.2, 0.55]) {
-          const rr = tip * (1 - f) + 0.05, y = y0 + (y1 - y0) * f + 0.03;
+          const rr = tip * (1 - f) + 0.16, y = y0 + (y1 - y0) * f + 0.03;
           lights.push(b(0.045, 0.045, 0.045, "#fffbea", ca * rr, y, sa * rr, 1));
         }
-        lights.push(b(0.04, 0.04, 0.04, "#fffbea", Math.cos(a + 0.26) * r * 0.86, y0 + 0.04, Math.sin(a + 0.26) * r * 0.86, 1));
+        lights.push(b(0.04, 0.04, 0.04, "#fffbea", Math.cos(a + 0.26) * r * 0.98, y0 + 0.02, Math.sin(a + 0.26) * r * 0.98, 1));
         // Bandanas on every branch tip; ornaments hang in the hollows between them.
-        if (k % 2 === 0) deco.push(bandana(size * 1.15, ca * (tip - 0.06), y0 + 0.01, sa * (tip - 0.06), out));
+        if (k % 2 === 0) deco.push(bandana(size * 1.15, ca * (tip + 0.02), y0 - 0.06, sa * (tip + 0.02), out));
         else if (t === 0 && k === 3) {
           // The front of the bottom tier, at an Ooga's reach: the greeting hat, its own node so a tap finds it.
-          const f = 0.12, rr = tip * (1 - f) + 0.2;
+          const f = 0.12, rr = tip * (1 - f) + 0.32;
           special.push(ornament("hat", 1.9, ca * rr, y0 + (y1 - y0) * f + 0.12, sa * rr, out, true));
         } else if (t === 1 && k === 3) {
           // Front and centre one tier up: the YEEHAW! plank, big enough to read across the room.
-          const f = 0.12, rr = tip * (1 - f) + 0.18;
+          const f = 0.12, rr = tip * (1 - f) + 0.3;
           deco.push(ornament("yeehaw", 1.5, ca * rr, y0 + (y1 - y0) * f + 0.1, sa * rr, out));
         } else {
           // Low on the tier, just inside the tips, so the tier above never hides them.
-          const f = 0.12, rr = tip * (1 - f) + 0.16;
+          const f = 0.12, rr = tip * (1 - f) + 0.28;
           deco.push(ornament(ORNAMENT_ORDER[(t * 6 + (k >> 1) * 5 + t) % ORNAMENT_ORDER.length], size * 1.3, ca * rr, y0 + (y1 - y0) * f + 0.06, sa * rr, out));
         }
       }
@@ -179,7 +206,7 @@
       const a = Math.PI / 2 + i * Math.PI * 2 / 5;
       topper.push(at(ball(0.055, GOLD, 0.35), Math.cos(a) * 0.39, 4.42 + Math.sin(a) * 0.39, 0));
     }
-    const tree = M.merge(...body, ...deco);
+    const tree = M.merge(...body, ...boughs, ...deco);
     const glow = M.merge(...lights, ...topper);
     glow.castShadow = false;
     built = { tree, glow, greeting: M.merge(...special) };
