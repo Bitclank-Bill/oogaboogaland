@@ -8,6 +8,27 @@
   // by choice, `ooga-roster-sort`), Show away and the stats strip. This file hands it the island's contributors and their
   // faces, and keeps the presence, host and voice marks on its rows.
   const { STATE_LABELS } = BL.rosterPanel;
+  // The free-mode icon, the favicon with its black keyed out, made once a page (hud `create`).
+  let freeIcon = "", freeIconPending = false;
+  const keyFavicon = (favicon) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = favicon.width;
+    canvas.height = favicon.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(favicon, 0, 0);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < image.data.length; i += 4) {
+      const brightness = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
+      const alpha = Math.max(0, Math.min(1, (brightness - 24) / 56));
+      image.data[i + 3] = Math.round(alpha * 255);
+      if (alpha > 0 && alpha < 1) for (let color = 0; color < 3; color++) image.data[i + color] = Math.min(255, image.data[i + color] / alpha);
+    }
+    ctx.putImageData(image, 0, 0);
+    freeIcon = canvas.toDataURL("image/png");
+    // Whichever HUD is up now wears it; a later one takes it from `freeIcon`.
+    const free = document.getElementById("freeroam-icon");
+    if (free) free.src = freeIcon;
+  };
   const stampOf = (contributor) => contributor.lastContributionAt || contributor.lastCommitAt;
   // Local control is online only while signed in; remote presence remains independent. An NPC ghost track
   // (npc-ghosts.js) shows its own activity (a gorilla its Ooga's), never online: the player driving that character
@@ -310,8 +331,6 @@
       modeDestinationName: $("detached-destination-name"),
       primary: $("primary-hud"),
       primaryIcon: $("primary-icon"),
-      primaryStrength: $("primary-strength"),
-      primaryStrengthFill: $("primary-strength-fill"),
       gorillaSmash: $("gorilla-smash-hud"),
       gorillaStrength: $("gorilla-strength"),
       gorillaStrengthFill: $("gorilla-strength-fill"),
@@ -344,24 +363,15 @@
       recipe: $("recipe"),
       recipeText: $("recipe-text")
     };
-    const favicon = new Image();
-    favicon.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = favicon.width;
-      canvas.height = favicon.height;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(favicon, 0, 0);
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      for (let i = 0; i < image.data.length; i += 4) {
-        const brightness = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
-        const alpha = Math.max(0, Math.min(1, (brightness - 24) / 56));
-        image.data[i + 3] = Math.round(alpha * 255);
-        if (alpha > 0 && alpha < 1) for (let color = 0; color < 3; color++) image.data[i + color] = Math.min(255, image.data[i + color] / alpha);
-      }
-      ctx.putImageData(image, 0, 0);
-      el.modeFree.src = canvas.toDataURL("image/png");
-    };
-    favicon.src = document.querySelector('link[rel="icon"][sizes="64x64"]').href;
+    // The free-mode icon is the favicon keyed out of its black: worked once a page (`freeIcon`, kept across scenes) in an
+    // idle moment, as its pixel pass and PNG encoding cost a long task when they ran in the image's load.
+    if (freeIcon) el.modeFree.src = freeIcon;
+    else if (!freeIconPending) {
+      freeIconPending = true;
+      const favicon = new Image();
+      favicon.onload = () => (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(() => keyFavicon(favicon), { timeout: 2000 });
+      favicon.src = document.querySelector('link[rel="icon"][sizes="64x64"]').href;
+    }
     const sheet = BL.sheet.create({ signal });
     sheet.setPlaying(document.body.classList.contains("arcade-game"));
     el.primary.hidden = true;
@@ -377,6 +387,10 @@
       target.addEventListener(type, fn, typeof opts === "boolean" ? { capture: opts, signal } : { ...opts, signal });
       listeners.push(() => target.removeEventListener(type, fn, opts));
     };
+    // The window's size for the nameplate, read on resize: `innerWidth` read each frame after the HUD's writes forces a
+    // layout on a phone's viewport.
+    let viewW = window.innerWidth, viewH = window.innerHeight;
+    on(window, "resize", () => { viewW = window.innerWidth; viewH = window.innerHeight; });
     // Fit each environment's controls between the title and clock when their actual visible widths allow it.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
     const bannerScene = document.body.dataset.activeScene;
@@ -398,45 +412,71 @@
       // The new layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
       // when it fits, else under it) with the place's own strip after it or under it; the messages stand under them all.
       const fitNext = () => {
-        const box = el.stage.getBoundingClientRect();
-        stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
+        // Read before any write below: the stage's width does not move with the banner, and reading it after them forced a
+        // second layout.
+        const box = el.stage.getBoundingClientRect(), stageWidth = el.stage.offsetWidth;
+        stage.left = box.left; stage.top = box.top; stage.k = stageWidth ? box.width / stageWidth : 1;
         // The edges keep the same gap as the rail does (style.css `--ui-gap`).
         // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
-        const rail = inStage($("rail")), phone = window.innerWidth <= 720, rowHeight = el.equipmentRow.offsetHeight;
-        const scale = phone || !rowHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / rowHeight);
+        const railNode = $("rail"), phone = window.innerWidth <= 720;
+        let rail = inStage(railNode), count = 0, buttonHeight = 0;
+        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") { count++; buttonHeight = Math.max(buttonHeight, button.offsetHeight); }
+        const scale = phone || !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
+        // The rail's buttons stand as far apart as the equipment's do on screen (their gap at the row's scale), measured
+        // again after, so everything placed from the rail's edge sees it.
+        bannerStyle(railNode, "--rail-gap", `${(parseFloat(getComputedStyle(el.equipmentRow).columnGap) || 8) * scale}px`);
+        rail = inStage(railNode);
         const gutter = parseFloat(getComputedStyle(document.body).getPropertyValue("--ui-gap")) || 6;
-        let count = 0;
-        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") count++;
         const banner = phone ? "compact" : "full";
         if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
         bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
-        const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
-        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, inRow = true;
+        // As many of the equipment's buttons as fit left of the rail stand on its row, and the rest wrap onto rows under
+        // them, as far apart down as across (style.css: `--hub-equipment-wrap` is that room in the row's own pixels).
+        bannerStyle(el.equipmentRow, "--hub-equipment-wrap", `${Math.max(0, (rail.left - gutter * 2) / scale)}px`);
+        // `free`: where the rail's row is free from, left of the rail (the mic note stands there where it fits, `placeMic`);
+        // `last…`: the last row of buttons, where the place's own strip goes on where it fits.
+        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, free = gutter, rows = 0;
+        let lastTop = rail.top, lastBottom = rail.bottom, lastRight = gutter;
         if (count) {
-          const width = el.equipmentRow.offsetWidth * scale;
-          inRow = width <= rail.left - gutter * 2;
-          const top = inRow ? (rail.top + rail.bottom - equipmentHeight) / 2 : rail.bottom + 8;
+          const top = (rail.top + rail.bottom - buttonHeight * scale) / 2;
           bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
           bannerStyle(el.equipment, "--hub-equipment-left", `${gutter}px`);
           rowTop = Math.min(rowTop, top);
-          rowBottom = Math.max(rail.bottom, top + equipmentHeight);
-          rowRight = Math.ceil(gutter + width);
+          for (const button of el.equipmentRow.children) {
+            if (button.hidden || getComputedStyle(button).display === "none") continue;
+            const at = inStage(button);
+            if (!rows || at.top > lastBottom - 1) { rows++; lastTop = at.top; lastBottom = at.bottom; lastRight = gutter; }
+            lastBottom = Math.max(lastBottom, at.bottom); lastRight = Math.max(lastRight, Math.ceil(at.right));
+            if (rows === 1) free = lastRight;
+            rowRight = Math.max(rowRight, lastRight); rowBottom = Math.max(rowBottom, at.bottom);
+          }
         }
         let controlsBottom = rowBottom, controlsRight = rowRight;
         if (presets && !presets.hidden && getComputedStyle(presets).display !== "none" && presets.offsetHeight) {
-          // After the equipment on the rail's row where both fit, else on a row of its own under them.
-          const beside = inRow && rowRight + 12 + presets.offsetWidth <= rail.left - gutter;
-          const top = beside ? (rail.top + rail.bottom - presets.offsetHeight) / 2 : rowBottom + 8, left = beside ? rowRight + (count ? 12 : 0) : gutter;
+          // After the equipment's last row where it fits there (left of the rail on the rail's row), else on a row of its
+          // own under them.
+          const onRail = rows <= 1, left = lastRight + (count ? 12 : 0);
+          const beside = left + presets.offsetWidth <= (onRail ? rail.left : stageWidth) - gutter;
+          const top = !beside ? rowBottom + 8 : onRail ? (rail.top + rail.bottom - presets.offsetHeight) / 2 : (lastTop + lastBottom - presets.offsetHeight) / 2;
+          const from = beside ? left : gutter;
           bannerStyle(presets, "--banner-presets-top", `${top}px`);
-          bannerStyle(presets, "--banner-presets-left", `${left}px`);
-          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, (beside ? rail.left : window.innerWidth) - left - gutter)}px`);
+          bannerStyle(presets, "--banner-presets-left", `${from}px`);
+          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, (beside && onRail ? rail.left : window.innerWidth) - from - gutter)}px`);
           controlsBottom = Math.max(controlsBottom, top + presets.offsetHeight);
-          controlsRight = Math.max(controlsRight, Math.ceil(left + presets.offsetWidth));
+          controlsRight = Math.max(controlsRight, Math.ceil(from + presets.offsetWidth));
+          if (beside && onRail) free = Math.ceil(from + presets.offsetWidth);
         }
+        // The mic note is measured while the layout is still clean, before the writes after it: the body's properties
+        // restyle the whole page, and a read after them forced it again.
+        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: stageWidth };
+        placeMic();
         const bottom = `${controlsBottom + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
         bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
         bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        // The rail's corner, from its left edge to the screen's right, which a screen over the banner leaves it (the
+        // Ember Den's table view, poker-panel.css).
+        bannerStyle(document.body, "--rail-room", `${Math.ceil(stageWidth - rail.left)}px`);
         // As high as a panel may reach: as far under the buttons as the highest of them stands under the screen's top
         // (under the rail alone, as far as the rail stands).
         const foot = Math.round(controlsBottom + rowTop);
@@ -773,7 +813,7 @@
       }
     };
     setDetachedView(detachedPreset);
-    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false, primaryPower = 100;
+    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false;
     let primaryGeometry = null, primaryPointer = -1, primaryKey = "";
     const finishPrimary = (cancel) => {
       if (primaryPointer < 0 && !primaryKey) return;
@@ -809,6 +849,7 @@
       const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";
       if (label !== attackLabel) { attackLabel = label; el.attack.textContent = label; el.attack.setAttribute("aria-label", label === "Shoot!" ? "Shoot" : "Hit"); }
     };
+    // (`power`, a swing's strength, is no longer shown: the club's button is the club alone)
     const setPrimary = (available, selected, geometry, charge = 0, held = false, power = 1, aiming = false, ownerName = "") => {
       if (!available || !selected && primarySelected || geometry !== primaryGeometry) finishPrimary(true);
       if (available !== primaryShown) {
@@ -829,13 +870,6 @@
       if (held !== primaryHeld) {
         primaryHeld = held;
         el.primary.dataset.charging = String(held);
-      }
-      const strength = Math.round(Math.max(0.25, Math.min(2, power)) * 100);
-      if (strength !== primaryPower) {
-        primaryPower = strength;
-        el.primaryStrengthFill.style.transform = `scaleY(${strength / 200})`;
-        el.primaryStrength.setAttribute("aria-valuenow", String(strength));
-        el.primaryStrength.setAttribute("aria-valuetext", `${strength}% of normal swing damage`);
       }
       syncAttack();
     };
@@ -1956,7 +1990,7 @@
       // (body.orbit-dragging / mine-dragging): never cached, so the first real hover measures again.
       const tipSizeCache = new Map();
       const measureTooltip = () => {
-        tipViewport = window.innerWidth;
+        tipViewport = viewW;
         const key = `${tipName}\0${tipNoStatusDot}\0${tipViewport}\0${tipText}`, size = tipSizeCache.get(key);
         if (size) {
           tipW = size.w; tipH = size.h;
@@ -1970,7 +2004,7 @@
       };
       const placeTooltip = (left, top) => {
         // A scene with a menu along the foot of the view keeps the label over it (`BL.hud.tooltipFloor`, its height).
-        const floor = BL.hud.tooltipFloor ? window.innerHeight - BL.hud.tooltipFloor : Infinity;
+        const floor = BL.hud.tooltipFloor ? viewH - BL.hud.tooltipFloor : Infinity;
         if (top + tipH > floor) top = floor - tipH;
         left = Math.round(left); top = Math.round(top);
         if (left === tipLeft && top === tipTop) return;
@@ -2013,8 +2047,8 @@
             return;
           }
           const w = tipW, h = tipH;
-          const left = above ? Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2)) : Math.min(window.innerWidth - w - 8, x + 14);
-          const top = above ? Math.max(8, y - h - 10) : y + 18 + h > window.innerHeight ? y - h - 10 : y + 18;
+          const left = above ? Math.max(8, Math.min(viewW - w - 8, x - w / 2)) : Math.min(viewW - w - 8, x + 14);
+          const top = above ? Math.max(8, y - h - 10) : y + 18 + h > viewH ? y - h - 10 : y + 18;
           placeTooltip(left, top);
         },
         setVisibility: (visibility) => {
@@ -2056,11 +2090,11 @@
           }
           element.hidden = !tipVisibility || !tipVisibility.anchor(tipCave, tipScreen);
           if (element.hidden) return;
-          if (tipViewport !== window.innerWidth) measureTooltip();
+          if (tipViewport !== viewW) measureTooltip();
           if (!place) return;
           // Speech can push the name down at the top edge, where the bubble has no room to rise.
           const top = Math.max(8, tipScreen.y - 2 - tipH, tipSpeechBottom + 6);
-          placeTooltip(Math.max(8, Math.min(window.innerWidth - tipW - 8, tipScreen.x - tipW / 2)), top);
+          placeTooltip(Math.max(8, Math.min(viewW - tipW - 8, tipScreen.x - tipW / 2)), top);
         },
         // Speech sits above the name, which stays anchored to the head.
         speechSpace: (cave) => cave && cave === tipCave && !element.hidden ? tipH + 6 : 0,
@@ -2340,6 +2374,21 @@
   // `keyed` is whether the page reserves M for voice mute outside editable fields.
   const MIC_ON_MS = 1500, MIC_COARSE = window.matchMedia("(pointer: coarse)").matches;
   let micShown = "", micTimer = 0;
+  // Under the new layout the note stands up in the rail's row (`micRow`, from `fitNext`: the free stretch between the
+  // controls on the left and the rail), in the screen's middle where it fits there, else in the middle of that stretch;
+  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change.
+  let micRow = null;
+  const placeMic = () => {
+    const note = $("mic-note");
+    if (!micRow || note.hidden || document.body.dataset.ui !== "next") return;
+    // Both sizes read before any write, so the second read forces no layout of its own.
+    const w = note.offsetWidth, h = note.offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
+    const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
+    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`, top = `${fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below}px`;
+    if (note.dataset.row !== row) note.dataset.row = row;
+    if (note.style.getPropertyValue("--mic-x") !== x) note.style.setProperty("--mic-x", x);
+    if (note.style.getPropertyValue("--mic-top") !== top) note.style.setProperty("--mic-top", top);
+  };
   const showMic = (voice, keyed) => {
     // Listen-only visitors (never opted in to speak, unlike one back from an earlier session) see no microphone status at all.
     const speaker = !!voice.micWanted || !!voice.returning;
@@ -2356,6 +2405,7 @@
     if (muted || alone) note.hidden = false;
     else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; }, MIC_ON_MS);
     else note.hidden = true;
+    placeMic();
   };
   // The roster's marks are page-level too: whichever scene's roster is up, each signed-in player's row
   // (their own Ooga, else the one they drive) shows the host dot and their voice. The director hands every

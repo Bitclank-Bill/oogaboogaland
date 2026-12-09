@@ -7,7 +7,7 @@
   const { clearTweens, tweenCount } = scene;
   const params = new URLSearchParams(location.search);
   const DEBUG = params.has("debug");
-  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js) under `ui=next`, remembered after.
+  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js), or the classic one under `ui=classic`.
   document.body.dataset.ui = window.BL.gameMenu.choose(params);
   // Local play-tests can run the donation show without emitting a paid event or changing the tally.
   const TEST_DONATIONS = params.get("testdonations") === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -1241,6 +1241,18 @@
         if (destroyed) { models.release(first.id, []); return; }
         bootFailed(error); return;
       }
+      // Its meshes too, in slices behind the curtain, so the first frame does not build every one of them at once.
+      // Out of the boot measure as before, when that first frame built them unmeasured.
+      const beforeUpload = window.BL.buildTasks.cpu;
+      try {
+        holdInput(true);
+        await window.BL.buildTasks.run(renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }), first.id, bootBuildController.signal);
+        holdInput(false);
+      } catch (error) {
+        if (destroyed) { models.release(first.id, []); return; }
+        bootFailed(error); return;
+      }
+      uploadCPU = window.BL.buildTasks.cpu - beforeUpload;
     }
     mark("core-ready");
     mark("ready");

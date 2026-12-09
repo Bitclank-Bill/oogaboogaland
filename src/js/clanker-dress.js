@@ -96,8 +96,9 @@
     let out = per.get(plane); if (!out) per.set(plane, out = { ...geo, clipPlane: plane }); return out; };
   // Every mesh of a rig through `fn(geometry, region)`: its parts, the chest's two meshes, the belly's pieces and the
   // torso welds, those made already and those made later (the rig's onWeld, chained after the body's own).
+  const regionOf = (r, n) => n === r.weldNode || n === r.abdomenMesh || n === r.abdomenFour ? "belly" : REGION[Object.keys(r).find((k) => r[k] === n)] || null;
   const recolour = (r, fn) => {
-    const walk = (n) => { const region = REGION[Object.keys(r).find((k) => r[k] === n)] || null; if (n.geometry && n !== r.sleeveNode) n.geometry = fn(n.geometry, n === r.weldNode || n === r.abdomenMesh || n === r.abdomenFour ? "belly" : region); for (const c of n.children) walk(c); };
+    const walk = (n) => { if (n.geometry && n !== r.sleeveNode) n.geometry = fn(n.geometry, regionOf(r, n)); for (const c of n.children) walk(c); };
     walk(r.root);
     if (r.chestGeo) r.chestGeo = fn(r.chestGeo, "chest"); if (r.chestWeld) r.chestWeld = fn(r.chestWeld, "chest");
     if (r.weldGeos) { for (let k = 0; k < r.weldGeos.length; k++) if (r.weldGeos[k]) r.weldGeos[k] = fn(r.weldGeos[k], "belly");
@@ -404,7 +405,8 @@
     "2424:3434.2404:349.0868|9624:9759.9776:336.2238": [0.9133412286804714,0,0.005851671496948874,0.06559727912248557],
     "2820:3966.5643:428.6844|9624:9759.9776:336.2238": [0.9407414655408856,0,-0.016751575215354253,0.05952003972867406],
     "768:706.1088:132.4177|9624:9759.9776:336.2238": [0.8114918520100001,0,0.03367948139449989,0.10554048887940004],
-    "348:61.1200:3.6874|9624:9759.9776:336.2238": [0.9407414655408856,0,0.49881482931081766,0.10484107305910355]
+    "348:61.1200:3.6874|9624:9759.9776:336.2238": [0.9407414655408856,0,0.49881482931081766,0.10484107305910355],
+    "750:94.6000:29.8856|9624:9759.9776:336.2238": [0.8114918520100001,0,0.5043447555603,0.19480459260050004]
   };
   // HATS-END
   const print = (geo) => { const V = geo.verts; let a = 0, b = 0; for (let i = 0; i < V.length; i += 3) { a += V[i] + V[i + 1] * 3 + V[i + 2] * 7; b += V[i + 1] * V[i + 1]; } return V.length + ":" + a.toFixed(4) + ":" + b.toFixed(4); };
@@ -528,6 +530,25 @@
   // hub's, behind its curtain: each piece runs longer than a frame, so it is never fitted between frames).
   const prepareNow = () => { warmed = true; for (const _ of warmSteps(null)); };
   const prepareSteps = function* (slice) { warmed = true; yield* warmSteps(slice); };
+  // An outfit worn for good (`outfit`) made ready a piece a slice (BL.buildTasks), ahead of the first body put in it: the
+  // form's meshes painted in it, as the standing fitting rig shows them, and its pieces, so the step that dresses the
+  // body (its rig painted, then `dressUp`) only finds them cached. The Ember Den's crowd readies its staff's so.
+  const outfitsReady = new Set();
+  const outfitSteps = function* (name, slice, form = "ape") { const pause = BL.buildTasks ? BL.buildTasks.pause : function* () {}, key = form + ":" + name;
+    if (outfitsReady.has(key)) return; if (!OUTFITS[name]) throw new Error(`clanker-dress: no outfit ${name}`);
+    const r = ref(form), stack = [r.root]; yield* pause(slice);
+    while (stack.length) { const n = stack.pop(); for (const c of n.children) stack.push(c); const region = n.geometry && n !== r.sleeveNode ? regionOf(r, n) : null;
+      if (region) { painted(n.geometry, region, name); yield* pause(slice); } }
+    for (const g of [r.chestGeo, r.chestWeld]) if (g) painted(g, "chest", name);
+    if (r.weldGeos) for (const g of r.weldGeos) if (g) painted(g, "belly", name);
+    yield* pause(slice);
+    // the pieces: a suit's or jacket's one at a time (as `suitPieces` puts them on), any other outfit's together
+    if (LEAN_PIECES[name]) { const k = name.startsWith("suit") ? Number(name.slice(4)) : name, P = palette(k), jacket = name !== "waiter";
+      for (const make of LEAN_PIECES[name](form)) { make(1); yield* pause(slice); }
+      for (const bone of ["legR", "legL", "shinR", "shinL"]) { trouser(form, bone, k); yield* pause(slice); }
+      if (jacket) { belt(form, { y: SUIT_BELT, color: P[6], brass: P[7], h: 0.04 }); yield* pause(slice); for (const bone of FORES) { sleeve(form, bone, k); yield* pause(slice); } } }
+    else if (PIECES[name]) PIECES[name](ref(form), form, () => {});
+    outfitsReady.add(key); };
   // How far either side of a veil's plane a body reaches (m): at a run its arms 1.64 ahead of its root, its legs 0.44
   // behind, with a margin.
   const STRADDLE = 1.8;
@@ -635,5 +656,5 @@
   const box = (form, bone) => boundsOf(ref(form)[bone].geometry);
   // An unclipped look's rig with its pieces on, off any body (the suite's reflection check).
   const look = (key, outlines) => { const r = rig(key, outlines, () => null); dressUp(r, () => null); return r; };
-  BL.clankerDress = { attach, look, print, prepareNow, prepareSteps, prepareLean, FACE, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
+  BL.clankerDress = { attach, look, print, prepareNow, prepareSteps, prepareLean, outfitSteps, FACE, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
 })();

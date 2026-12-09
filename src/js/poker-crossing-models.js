@@ -1,5 +1,5 @@
 // Ember Den's bridge to the chapel's island, laid out by `BL.pokerCrossing`. A white marble deck on the walkway's level
-// leaves the bar end's terrace through its balustrade's gap, runs out over the pool, past its far edge and on over open
+// leaves the west terrace through its balustrade's gap, runs out over the pool, past its far edge and on over open
 // space to the island's rim; the walkway's own balustrade (`pokerGlazing.balustrade`) follows it out on darker kerbs
 // either side, standing on the gap's newels' line. Over the water marble piers carry it down to the pool's bed, the
 // last short of the water's edge (`WATER_EDGE_Z`); from that last bent on, a shallow timber truss runs along under each
@@ -14,15 +14,15 @@
   // The balustrade's line, on the gap's newels; the walk keeps to the deck's HALF inside the kerbs.
   const EDGE = G.BRIDGE_HALF, KERB = EDGE + 0.1;
   // The first slab tucks its bevel under the walkway's gold nosing, so its top meets the nosing's outer face flush.
-  const START = -(G.TERRACE.endOut - 0.015), UNDER = G.TERRACE.under, FLAME = "#ffd27a", BRONZE = "#5a4630";
+  const START = C.HEAD_Z, UNDER = G.TERRACE.under, FLAME = "#ffd27a", BRONZE = "#5a4630";
   const box = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
   const cache = M.scopedMap();
   const once = (key, make) => { if (cache.has(key)) return cache.get(key); const g = make(); cache.set(key, g); return g; };
   // Where the lanterns stand: LANTERN_PAIRS pairs (the 45 m bridge's count, one at each of its eight inner newels a
   // side), one pair at every LANTERN_EVERY-th newel out from the walkway's; the landing's newels stand in the parapet's gap.
-  const LANTERN_PAIRS = 8, LANTERN_EVERY = Math.floor((SEGMENTS - 1) / LANTERN_PAIRS);
+  const LANTERN_PAIRS = 8, LANTERN_EVERY = Math.floor((SEGMENTS - 2) / (LANTERN_PAIRS-1));
   const LANTERNS = Object.freeze(Array.from({ length: LANTERN_PAIRS * 2 }, (_, i) => {
-    const s = i & 1 ? 1 : -1, k = ((i >> 1) + 1) * LANTERN_EVERY;
+    const s = i & 1 ? 1 : -1, k = Math.floor((SEGMENTS-(LANTERN_PAIRS-1)*LANTERN_EVERY)/2)+(i >> 1)*LANTERN_EVERY;
     return Object.freeze({ x: C.X + s * (EDGE - 0.16), z: C.HEAD_Z - k * SPAN });
   }));
   // The deck in two parts, split at the fog bank's front face (`BANK.z1`, a span boundary): `far` false the part out
@@ -48,8 +48,13 @@
     for (const s of [-1, 1]) {
       if (far) G.balustrade(parts, lite, true, C.X + s * EDGE, SPLIT, C.LAND_Z, SEGMENTS - NEAR_BAYS, true);
       else {
-        G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z, C.HEAD_Z - SPAN, 1, false);
-        G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z - SPAN, SPLIT, NEAR_BAYS - 1, true);
+        const x=C.X+s*EDGE;
+        if(s<0)G.balustrade(parts,lite,true,x,START,SPLIT,NEAR_BAYS,true);
+        else {
+          const walk=BL.pokerPromenade,before=walk.joinX+walk.half,after=walk.joinX-walk.half;
+          G.balustrade(parts,lite,true,x,START,before,Math.max(1,Math.round((START-before)/SPAN)),true);
+          G.balustrade(parts,lite,true,x,after,SPLIT,Math.round((after-SPLIT)/SPAN),true);
+        }
       }
     }
     // A bent on each of PIERS' lines (over the water, so all in the near part): two square piers under the kerbs from
@@ -122,11 +127,29 @@
     for(let k=0;k<SEGMENTS;k++){
       const z1=k?C.HEAD_Z-k*SPAN:START,z0=C.HEAD_Z-(k+1)*SPAN;
       const clear=smooth((z0+z1)/2,SPLIT-12,SPLIT+18);
-      if(clear>0)strip(C.X-C.HALF+.04,C.X+C.HALF-.04,z0+.018,z1-.018,clear);
+      if(clear>0)strip(z0+.018,z1-.018,-C.HALF+.04,C.HALF-.04,clear);
     }
     g.reflector=true; g.gloss=BL.pokerFloor.GLOSS; g.trimReflectionInstances=true; g.castShadow=false;
     return g;
   });
+  // One scrolling atlas and one mesh repeated down the centre in five-metre spans.
+  const runner=(root,far,lite)=>{
+    if(typeof CanvasRenderingContext2D==="undefined")return null;
+    const half=C.HALF*.66, g=M.geometry();
+    const rain=BL.pokerHall.amberRain(16,192,[-half,0,2*half,SPAN],lite);
+    const rows=lite?8:1;
+    for(let j=0;j<rows;j++){
+      const a=j*SPAN/rows,b=(j+1)*SPAN/rows;
+      M.face(g,[[-half,a],[half,a],[half,b],[-half,b]].map(([x,y])=>M.pushVert(g,x,y,0)),[255,255,255],{emissive:1});
+    }
+    g.castShadow=false;g.imageSurface=rain.surface;
+    for(let k=0;k<SEGMENTS;k++){
+      const n=S.createNode({geometry:g,position:{x:C.X,y:C.DECK_Y+.009,z:START-k*SPAN},
+        rotation:{x:-Math.PI/2,y:0,z:0},sightHidden:true});
+      n.glow=1;n.depthBias=lite?-LITE_BIAS-.02:0;S.addChild(k<NEAR_BAYS?root:far,n);
+    }
+    return rain.scroll;
+  };
   const bridge = lite => {
     const root = S.createNode(), far = S.createNode(), lanterns = [], bias = lite ? -LITE_BIAS : 0;
     for (const inside of [false, true]) {
@@ -140,8 +163,8 @@
     }
     const polish = lite ? null : S.createNode({ geometry: { ...promenadePolish() }, position: {x:0,y:C.DECK_Y+.012,z:0},
       rotation:{x:-Math.PI/2,y:0,z:0}, sightHidden:true });
-    if(polish)S.addChild(root,polish);
-    return { root, far, lanterns, polish };
+    root.rotation.y=Math.PI/2;
+    return { root, far, lanterns, polish, scroll:runner(root,far,lite) };
   };
 
   // Deep layers enclose the island. Detached banks roll over the water closer to the casino.
@@ -263,11 +286,13 @@
         (255*(right-left)*(bottom-top));
     };
   });
-  const scatterImage = (side, diffuse) => once("fog:scatter:"+side+":"+diffuse, () => {
+  // Each fan's picture, painted a few rows at a time (`pause` between them): the scene paints all four behind its curtain
+  // (`prepareSteps`), and a picture asked for before that is painted in one go.
+  const scatterSteps = function* (side, diffuse, pause) {
     const size=256,c=document.createElement("canvas"); c.width=c.height=size;
     const ctx=c.getContext("2d"), raster=ctx.createImageData(size,size), data=raster.data;
     const sample=beamAperture(), noise=makeNoise(731);
-    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    for(let y=0;y<size;y++){ if (pause && (y & 15) === 0) yield* pause(); for(let x=0;x<size;x++){
       const u=(x+.5)/size,v=(y+.5)/size;
       const curl=noise(5*u,4*v), roll=noise(3*u+.8*curl,8*v+.7*curl);
       const fold=noise(9*u+1.7*roll,13*v+curl);
@@ -289,9 +314,18 @@
       const i=(y*size+x)*4;
       data[i]=255;data[i+1]=185+49*light;data[i+2]=111+78*light;
       data[i+3]=Math.round(255*light*share);
-    }
+    } }
     ctx.putImageData(raster,0,0);return c;
-  });
+  };
+  const scatterKey = (side, diffuse) => "fog:scatter:"+side+":"+diffuse;
+  const scatterImage = (side, diffuse) => once(scatterKey(side, diffuse), () => { const g = scatterSteps(side, diffuse, null); let r; while (!(r = g.next()).done); return r.value; });
+  const prepareSteps = function* (slice) {
+    const pause = () => BL.buildTasks.pause(slice);
+    for (const side of [0, 1]) for (const diffuse of [false, true]) {
+      const key = scatterKey(side, diffuse);
+      if (!cache.has(key)) { const c = yield* scatterSteps(side, diffuse, pause); if (!cache.has(key)) cache.set(key, c); }
+    }
+  };
   // Seen obliquely beside the mural, each fan has a continuous, softly feathered profile
   // between the pupil and the last illuminated mist. Its axis follows the same sweep as the rays.
   const shaftImage = () => once("fog:lamp-shaft", () => {
@@ -362,6 +396,7 @@
   // held at least that strong once the hall is hidden behind them, so from the island the bridge runs back into fog.
   const bank = (tier, lite, phase = 0) => {
     const root = S.createNode({ sightHidden: true }), count = lite ? 0 : COUNTS[tier] || COUNTS.low;
+    root.rotation.y=Math.PI/2;
     let sheets = null, last = 0, clock = phase;
     const shapes = [];
     if (lite) {
@@ -450,7 +485,7 @@
           const sideWeight = Math.abs(yaw) === H ? 1 - .95 * frontView : 1;
           const opacity = sideWeight * (yaw === 0 && z >= F - BACK ? Math.min(1, strength + back) : strength) * smooth(RECT.facing, 0.08, 0.4) * near;
           // Every other sheet mirrored, so neighbours do not repeat the picture.
-          writeUpright(d, i * FLOATS, sx, y, sz, yaw, i & 1 ? -w : w, h, opacity);
+          writeUpright(d, i * FLOATS, sz, y, -sx, yaw+H, i & 1 ? -w : w, h, opacity);
         }
         sheets.instanceVersion++;
         sheets.visible = Math.max(strength, back) > 0.002;
@@ -513,5 +548,5 @@
     };
     return { root, update, dispose, get clock(){return clock;} };
   };
-  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank });
+  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
 })();

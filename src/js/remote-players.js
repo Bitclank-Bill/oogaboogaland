@@ -78,7 +78,30 @@
     return Math.max(EDGE, Math.min(Math.max(EDGE, viewH - boxH - EDGE), top));
   };
   // The font, and where its baseline falls in the name's line as the tooltip's CSS lays it out: read once.
-  let nameFont = "", nameBaseline = 0;
+  // The tooltip's hidden copy forces a layout, so it is measured in an idle moment after the first pool is made (`create`),
+  // never in a frame unless a plate draws before then.
+  let nameFont = "", nameBaseline = 0, plateQueued = false;
+  const measurePlate = () => {
+    if (nameFont) return;
+    const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
+    nameFont = `bold ${NAME_SIZE}px ${mono}`;
+    // Measured on a hidden copy of the tooltip itself, once: a zero-size inline block stands on the line's baseline.
+    const box = document.createElement("div"), text = document.createElement("span"), probe = document.createElement("span");
+    box.className = "tooltip tooltip--name"; box.style.visibility = "hidden";
+    probe.style.cssText = "display:inline-block;width:0;height:0";
+    text.textContent = "Mg"; text.appendChild(probe); box.appendChild(text); document.body.appendChild(box);
+    nameBaseline = probe.getBoundingClientRect().bottom - text.getBoundingClientRect().top;
+    box.remove();
+    if (!(nameBaseline > 0 && nameBaseline < NAME_LINE)) {
+      const ctx = document.createElement("canvas").getContext("2d");
+      ctx.font = nameFont;
+      const metrics = ctx.measureText("Mg");
+      nameBaseline = (NAME_LINE - metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2 + metrics.fontBoundingBoxAscent;
+    }
+  };
+  // The window's size for the plates, read on resize rather than in the frame, where it can force a layout.
+  let winW = window.innerWidth, winH = window.innerHeight;
+  window.addEventListener("resize", () => { winW = window.innerWidth; winH = window.innerHeight; });
   const NAME_STROKE = "rgba(20, 14, 8, 0.85)", NAME_FILL = "#f3efe4", BAR_TRACK = "rgba(0, 0, 0, 0.55)", ONLINE = "#22c55e", CLOUD_DOT = "#b18aff";
   // A reaction's emoji and the raised hand, in CSS pixels over the nameplate's box (or the head's top): how long a
   // reaction shows, how far it rises (further from a raised hand, to clear it), its pop and fade.
@@ -120,6 +143,11 @@
   // `unarmed` is a place with no weapons: however a body's last pose reads, it shows neither club nor gun there.
   const create = ({ root, crew = null, fx = null, player = null, posed = null, visible = sameZone, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
     const net = BL.net;
+    // (Node's checks make pools with no document to measure in.)
+    if (!nameFont && !plateQueued && typeof document !== "undefined" && typeof getComputedStyle === "function") {
+      plateQueued = true;
+      (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(measurePlate, { timeout: 3000 });
+    }
     const bodies = new Map();
     const pets = crew?.pets || BL.crew.createPets({ fx }, root);
     // The chat subscription, taken on the first update and again after a kept hub's suspend disposed it; the
@@ -256,6 +284,51 @@
 
     // A character as the registry names it (claims are case-insensitive), which the crew's map is keyed by.
     const canonical = (name) => { const c = BL.characters.get(name); return c ? c.handle : name; };
+    // An Ooga's body for a remote player, built from its character as this page has it now, placed under the pool.
+    const oogaBody = (name, x, y, z) => {
+      const cave = BL.models.caveman(BL.contributors.traitsFor(name));
+      BL.crew.preparePresentation(cave);
+      const parts = cave.parts;
+      for (const key of ["snack", "gun", "jetpack", "jetFlame"]) if (parts[key]) parts[key].visible = false;
+      // Remote rigs arrive after the hub's outline registry is built. Like Tess, their attached UI uses
+      // the overlay's exact visibility test instead of requiring an entry in that static registry.
+      cave.root.sightHidden = true;
+      // Measured as built, before it is placed: feet at the root's own height, as the crew measures its Oogas.
+      const height = BL.crew.bodyHeightOf(cave);
+      addChild(root, cave.root);
+      cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
+      if (cave.parts.dog) {
+        // The shared terrain queries read the owner's standing envelope and passenger origin.
+        cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
+        cave.riding = { support: null, outside: null, x, y: y + cave.baseY, z };
+        cave.sleepParts = { headX: cave.parts.head.position.x, headZ: cave.parts.head.position.z };
+        pets.attach(cave);
+        // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
+        cave.pet.node.sightHidden = true;
+      }
+      return cave;
+    };
+    // The body taken off the pool: its rest equipment, speech, root and pet.
+    const unbody = (cave) => {
+      if (cave.restEquipment) cave.restEquipment.release(cave);
+      if (fx) fx.hush(cave);
+      removeChild(root, cave.root);
+      if (cave.pet) removeChild(cave.pet.node.parent, cave.pet.node);
+    };
+    // A player whose character was published anew with parts its body lacks (character-live.js `outdated`): a body
+    // built afresh where the old one stands, in the same frame, with the entry's motion, beam and plate kept, so it
+    // goes on walking, sitting or flying from the room's next pose as before, with a brief sparkle for the change.
+    const renew = (entry) => {
+      const old = entry.cave, cave = oogaBody(entry.name, entry.x, entry.y, entry.z);
+      cave.root.position.x = old.root.position.x; cave.root.position.z = old.root.position.z;
+      cave.root.position.y += old.root.position.y - old.baseY;
+      cave.root.rotation.y = old.root.rotation.y; cave.root.visible = old.root.visible;
+      if (old.hammockRest) cave.hammockRest = old.hammockRest;
+      unbody(old);
+      entry.cave = cave; entry.pickOwner.cave = cave; entry.jetNode = entry.jetFlame = null;
+      idlePicks(0); pickCount = 0;
+      BL.characterLive.sparkle(fx, cave);
+    };
     const build = (rec) => {
       // A land's areas report from their own middles (zone-map.js `offsetOf`); this scene's coordinates add it back.
       const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), rx = rec.x + o.x, rz = rec.z + o.z;
@@ -265,33 +338,11 @@
       const owner = gorilla && BL.characters.get(decoded), name = owner ? owner.handle : decoded;
       const cave = gorilla
         ? (createGorilla && createGorilla(name, rec)) || BL.agent.create({ managed: true, groundAt: () => rec.y, x: rx, z: rz, heading: rec.yaw })
-        : BL.models.caveman(BL.contributors.traitsFor(name));
-      if (!gorilla) {
-        BL.crew.preparePresentation(cave);
-        const parts = cave.parts;
-        for (const key of ["snack", "gun", "jetpack", "jetFlame"]) if (parts[key]) parts[key].visible = false;
-      }
-      // Remote rigs arrive after the hub's outline registry is built. Like Tess, their attached UI uses
-      // the overlay's exact visibility test instead of requiring an entry in that static registry.
-      cave.root.sightHidden = true;
-      // Measured as built, before it is placed: feet at the root's own height, as the crew measures its Oogas.
-      const height = gorilla ? 0 : BL.crew.bodyHeightOf(cave);
-      addChild(root, cave.root);
+        : oogaBody(name, rx, rec.y, rz);
       const motion = gorilla ? { walkPhase: NaN, walkGait: "knuckle", climb: 0, climbStride: 0, climbDirection: 0, climbSide: 0, swim: 0, lab: false, labRunIn: false, office: false, officeRise: 0, climbApproach: 0, climbLean: 0, haul: NaN, haulTop: 0, dragging: false, throwProgress: 0 } : null;
-      if (!gorilla) {
-        cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
-        if (cave.parts.dog) {
-          // The shared terrain queries read the owner's standing envelope and passenger origin.
-          cave.bodyHeight = height; cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
-          cave.riding = { support: null, outside: null, x: rx, y: rec.y + cave.baseY, z: rz };
-          cave.sleepParts = { headX: cave.parts.head.position.x, headZ: cave.parts.head.position.z };
-          pets.attach(cave);
-          // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
-          cave.pet.node.sightHidden = true;
-        }
-      }
+      if (gorilla) { cave.root.sightHidden = true; addChild(root, cave.root); }
       // Its hip over its feet is the body's own (`cave.baseY`), which a worn height moves (character-wardrobe.js).
-      const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : cave.baseY; }, get height() { return gorilla ? 0 : cave.bodyHeight; }, top: NaN, dTop: 0,
+      const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.bodyHeight; }, top: NaN, dTop: 0,
         // The walk's step from the last sample, when it came and how fast it turned since the one before.
         gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: rec.y, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
         react: "", reactT: 0, beamOut: 0, beamIn: 0, beamSlot: -1, screenX: NaN, plateLeft: NaN, plateTop: NaN, plateW: 0, plateH: 0, plateTextX: NaN, plateBaseline: NaN, plateBarLeft: NaN, plateBarTop: NaN, pickOwner: { kind: "player", id: rec.id, cave, weaponType: "none" } };
@@ -302,16 +353,14 @@
 
     const drop = (entry) => {
       beamEnd(entry);
-      if (entry.cave.restEquipment) entry.cave.restEquipment.release(entry.cave);
       // Its slots let go of its parts now, not at the next pick.
       idlePicks(0);
       pickCount = 0;
-      if (fx) fx.hush(entry.cave);
-      if (entry.gorilla) entry.cave.dispose();
-      else {
-        removeChild(root, entry.cave.root);
-        if (entry.cave.pet) removeChild(entry.cave.pet.node.parent, entry.cave.pet.node);
-      }
+      if (entry.gorilla) {
+        if (entry.cave.restEquipment) entry.cave.restEquipment.release(entry.cave);
+        if (fx) fx.hush(entry.cave);
+        entry.cave.dispose();
+      } else unbody(entry.cave);
       restoreLocal(entry);
       bodies.delete(entry.id);
     };
@@ -669,6 +718,7 @@
           entry = build(rec);
           if (arriving.delete(rec.id)) entry.beamIn = BEAM_S;
         }
+        if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
         if (!entry.gorilla) BL.equipment?.applyRemote(entry.cave, rec.id);
         // A copy this page drove when the body arrived (another tab's takeover) becomes its ghost once let go.
         if (ghost && crew && !entry.gorilla && !entry.ghosted) {
@@ -874,22 +924,7 @@
       ctx.restore();
     };
     const setPlateType = ctx => {
-      if (!nameFont) {
-        const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
-        nameFont = `bold ${NAME_SIZE}px ${mono}`;
-        // Measured on a hidden copy of the tooltip itself, once: a zero-size inline block stands on the line's baseline.
-        const box = document.createElement("div"), text = document.createElement("span"), probe = document.createElement("span");
-        box.className = "tooltip tooltip--name"; box.style.visibility = "hidden";
-        probe.style.cssText = "display:inline-block;width:0;height:0";
-        text.textContent = "Mg"; text.appendChild(probe); box.appendChild(text); document.body.appendChild(box);
-        nameBaseline = probe.getBoundingClientRect().bottom - text.getBoundingClientRect().top;
-        box.remove();
-        if (!(nameBaseline > 0 && nameBaseline < NAME_LINE)) {
-          ctx.font = nameFont;
-          const metrics = ctx.measureText("Mg");
-          nameBaseline = (NAME_LINE - metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2 + metrics.fontBoundingBoxAscent;
-        }
-      }
+      measurePlate();
       ctx.font = nameFont;
       ctx.letterSpacing = NAME_SPACING;
       ctx.textAlign = "left";
@@ -932,7 +967,7 @@
         if (headTop === Infinity) continue;
         // A speaker seated on a cloud whose head is wholly out of the view has no plate: clamped to the edge, a bench's
         // names would float there in a stack over nobody. (A walking player's plate keeps to the edge, as an NPC's does.)
-        if (viewW === undefined) { viewW = window.innerWidth; viewH = window.innerHeight; }
+        if (viewW === undefined) { viewW = winW; viewH = winH; }
         if (entry.cloud && (headMaxX < 0 || headMinX > viewW || headTop > viewH)) continue;
         // Setting a canvas font can force style resolution. Wait until a plate will actually draw.
         if (!placedN) { ctx.save(); setPlateType(ctx); }

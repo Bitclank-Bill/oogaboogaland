@@ -3,16 +3,15 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
-  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=BL.pokerCrossing.WATER_EDGE_Z, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
-  const vault=BL.pokerSalons.ROOMS[1];
+  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-150, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
+  const vault=BL.pokerTreasury.bounds;
   // The vault meets the rear wall. The chapel stands on its own island out past the water (poker-crossing.js).
-  const vaultHalf=vault.w/2+.65,vaultBack=vault.z-vault.d/2-.65;
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.
   const outline=[[48,rear],[outerEast,rear],[outerEast,outerRear],[outerWest,outerRear],
     [outerWest,G.END_Z],[-88,G.END_Z],[-88,80],[48,80]];
-  const shore=[[west,G.END_Z],[G.SIDE_X,G.END_Z],[G.SIDE_X,rear],[vault.x+vaultHalf,rear],
-    [vault.x+vaultHalf,vaultBack],[vault.x-vaultHalf,vaultBack],[vault.x-vaultHalf,rear],[west,rear]];
+  const shore=[[west,G.END_Z],[G.SIDE_X,G.END_Z],[G.SIDE_X,rear],[vault.x1,rear],
+    [vault.x1,vault.z0],[vault.x0,vault.z0],[vault.x0,rear],[west,rear]];
   const shores=[outline,shore];
   const spillX=54, spillWidth=12;
   const cache = M.scopedMap();
@@ -32,8 +31,10 @@
     const random=BL.math.mulberry32(60138);
     // Clip the water sheet to the stair-core frames. Keep the existing Canvas tile grid and
     // the continuous bed below; only tiles crossed by an enclosure need shorter faces.
+    // The crossing runs west. Leave open space under its truss and the floating island.
+    const C=BL.pokerCrossing;
+    const dry=[...BL.pokerVaultStairs.shells,{x0:C.BANK.z0,x1:C.WATER_EDGE_Z,z0:-C.BANK.x1,z1:-C.BANK.x0}];
     const waterTile=(x0,x1,z0,z1,at=0)=>{
-      const dry=BL.pokerVaultStairs.shells;
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
         if(a>=b || c>=d)continue;
@@ -69,13 +70,13 @@
         }
       }
     }
-    // Water outside the vault window disappears when the visitor enters the room.
+    // Sea and bed continue beneath the ice slab. Keep the water surface below its underside.
     {
-      const left=vault.x-vaultHalf,right=vault.x+vaultHalf,back=vaultBack;
+      const left=vault.x0,right=vault.x1,back=vault.z0;
       for(let x=left;x<right;x+=4)for(let z=back;z<rear;z+=4){
         const xx=Math.min(right,x+4),zz=Math.min(rear,z+4);
         const quad=y=>[[x,y,z],[x,y,zz],[xx,y,zz],[xx,y,z]];
-        face(roomWater,quad(TOP),[29,91,103],.50);
+        face(roomWater,quad(-.52),[29,91,103],.50);
         face(reef,quad(BED),[24,71,83],.60);
       }
     }
@@ -241,7 +242,10 @@
     }else if(dist<2*laneLength+arcLength){x=-52;z=laneFront-(dist-laneLength-arcLength);yaw=Math.PI/2;}
     else{
       const a=(dist-2*laneLength-arcLength)/laneRadius;
-      x=-6-laneRadius*Math.cos(a);z=laneBack-laneRadius*Math.sin(a);yaw=Math.PI/2-a;
+      // Bow the seaward turn under the public ice floor, keeping its ends tangent to the suite lanes.
+      const sin=Math.sin(a),cos=Math.cos(a);
+      x=-6-laneRadius*cos;z=laneBack-laneRadius*sin+16*sin*sin*sin;
+      yaw=Math.atan2(cos*(laneRadius-48*sin*sin),laneRadius*sin);
     }
     // Alternate the depth of successive passes so each window sees the whale
     // at both levels. The velocity sets the pitch on the descent and ascent.
