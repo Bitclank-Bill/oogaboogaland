@@ -422,7 +422,8 @@
         if (!search.value.trim()) for (const emoji of recent) {
           const b = recentButtons[n++], name = names.get(emoji) || emoji;
           b.dataset.e = emoji; b.title = name; b.setAttribute("aria-label", name);
-          if (light.has(emoji)) b.textContent = P.toned(emoji, tone); else P.show(b, emoji);
+          // Through `show` alone, so a button that held an Ooga picture before lets go of it.
+          P.show(b, light.has(emoji) ? P.toned(emoji, tone) : emoji);
           b.hidden = false;
         }
         for (let i = n; i < RECENT_MAX; i++) recentButtons[i].hidden = true;
@@ -478,7 +479,8 @@
       const letGo = () => { if (holdTimer) { window.clearTimeout(holdTimer); holdTimer = 0; } };
       grid.addEventListener("pointerdown", (e) => {
         const b = e.target.closest(".reaction-choice");
-        letGo();
+        // A hold that ended off its button, or in a scroll, swallowed no click: a new press starts afresh.
+        letGo(); swallowGrid = false;
         if (!b || e.button !== 0) return;
         holdX = e.clientX; holdY = e.clientY;
         holdTimer = window.setTimeout(() => { holdTimer = 0; if (hold(b)) swallowGrid = true; }, HOLD_MS);
