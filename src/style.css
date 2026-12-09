@@ -1233,7 +1233,9 @@ body[data-active-scene="block"] .mode-hud {
     --drawer-height: min(50dvh, calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
   }
 
-  #chat-panel { overflow: hidden; gap: 6px; padding: 8px 10px 6px; }
+  /* The log takes the spare height; a screen too short for the whole panel (a phone on its side with its keyboard up)
+     scrolls the panel instead, so the title's buttons can always be swiped back into view. */
+  #chat-panel { overflow-x: hidden; overflow-y: auto; gap: 6px; padding: 8px 10px 6px; }
   #chat-panel > .panel-title { flex: none; gap: 6px; min-height: 40px; }
   #chat-panel > .panel-title .panel-chip { margin-left: auto; }
   #chat-panel .chat-tool:not([hidden]) {

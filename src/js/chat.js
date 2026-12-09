@@ -15,7 +15,8 @@
 // While the panel shows its private view (#188), the island's lines are out of sight and still count.
 // On a phone the drawer folds the name editor behind the title's pencil, and the title's full-screen button turns the
 // whole screen over to the conversation, for a visitor who would rather chat than walk (sheet `data-chat-full`). It
-// lets go when the panel leaves the screen or the screen stops being a phone's.
+// lets go when the panel leaves the screen, the scene changes (the director's `body[data-active-scene]`) or the screen
+// stops being a phone's.
 // Exports account (fed `BL.net.state`), heard (fed the room's lines) and stats.
 (() => {
   "use strict";
@@ -138,6 +139,8 @@
   });
   fullButton.addEventListener("click", () => { setFull(!full); fullButton.blur(); });
   phone.addEventListener("change", () => { if (!phone.matches) setFull(false); });
+  // The sheet outlives a scene with its panel still up, so a new scene would arrive under the full-screen chat.
+  new MutationObserver(() => setFull(false)).observe(document.body, { attributes: true, attributeFilter: ["data-active-scene"] });
   // The phone's keyboard covers the drawer's foot: lift the sheet by what it hides while the input has focus.
   let keyboardSheet = null;
   const clearFit = () => {
