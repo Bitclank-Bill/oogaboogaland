@@ -56592,7 +56592,8 @@ const studioPreviewRangeProof = async () => {
 
 // Listen-only visitors never opted in to speak, so the HUD shows them no microphone status; an opted-in speaker still does.
 const listenOnlyMicStatusProof = async () => {
-  const source=await readFile(join(root,"src/js/hud.js"),"utf8"),start=source.indexOf("  const MIC_ON_MS"),end=source.indexOf("\n  };\n",start)+5;
+  // (through the end of showMic, so the note's placement, `placeMic`, which waits for the banner's first fit, comes too)
+  const source=await readFile(join(root,"src/js/hud.js"),"utf8"),start=source.indexOf("  const MIC_ON_MS"),end=source.indexOf("\n  };\n",source.indexOf("  const showMic",start))+5;
   if(start<0||end<5)throw Error("showMic missing");
   const note={hidden:true,textContent:"",dataset:{}},ctx={window:{matchMedia:()=>({matches:false}),setTimeout:()=>1,clearTimeout(){}},$:()=>note};
   runInNewContext("const $=globalThis.$;"+source.slice(start,end)+";globalThis.showMic=showMic;",ctx);
