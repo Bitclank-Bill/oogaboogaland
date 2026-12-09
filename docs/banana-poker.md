@@ -705,7 +705,7 @@ leaving the room stops it.
 
 - No-limit Texas Hold'em; blinds 5/10, free starting stack 1,000.
 - Best five of seven cards, including ace-low straights; heads-up blind/action order.
-- Integer chip accounting, side pots, uncalled excess refunds, ties and odd chips
+- Integer chip accounting, side pots, uncalled excess refunds (an all in called by shorter stacks gets its uncalled part back as the betting closes, before the runout), ties and odd chips
   clockwise from the dealer button. Zero rake.
 - The Raise input is the **total contribution for this betting round**, not the
   additional amount. A short raise is allowed only when all in. A short all-in

@@ -1572,7 +1572,9 @@ test("hands with NPCs taken out at any moment always finish, every chip in the p
     t.start();
     const out = new Set();
     for (let guard = 0; guard < 300 && t.playing; guard++) {
-      if (Math.random() < 0.12) { const id = `s${2 + Math.floor(Math.random() * 4)}`; if (!out.has(id)) { out.add(id); const pot = t.snapshot().pot; t.quit(id); gone++; if (t.playing) assert.ok(t.snapshot().pot >= pot); else assert.ok(t.snapshot().lastPot >= pot); continue; } }
+      // (a leaver's chips in the pot stay there and every other chip on the table with them, its stack gone with it; a bet
+      // the leaving leaves uncalled goes back to its owner as the betting closes)
+      if (Math.random() < 0.12) { const id = `s${2 + Math.floor(Math.random() * 4)}`; if (!out.has(id)) { out.add(id); const on = (x) => x.seats.reduce((n, p) => n + (p ? p.stack : 0), 0) + (t.playing ? x.pot : 0), left = t.snapshot().seats.find((x) => x && x.id === id).stack, before = on(t.snapshot()); t.quit(id); gone++; assert.equal(on(t.snapshot()), before - left); continue; } }
       const s = t.snapshot(), who = s.seats[s.turn], l = t.snapshot(who.id).legal;
       assert.ok(who.inHand && !who.folded && who.stack > 0);
       const dice = Math.random();

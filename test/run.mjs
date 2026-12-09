@@ -47521,6 +47521,16 @@ const pokerChecks = (BL) => {
   const stolen = steal.snapshot(null), at = stolen.seats.findIndex(s => s && s.id === thief);
   record("poker pots: uncalled excess is refunded, and is no part of what was won", refund.awards[2] === 100 && refund.pots.at(-1).refund && refund.pots.at(-1).amount === 100 && R.won(refund, 2) === 0
     && stolen.result.awards[at] === 515 && R.won(stolen.result, at) === 25 && stolen.seats[at].stack === R.BUY_IN + 15 && stolen.history.some(line => line.endsWith("+25")), JSON.stringify(stolen.result));
+  // An all in called by a shorter stack: the part nobody can call goes straight back as the betting closes, before the
+  // board runs out, so the table shows it back in its owner's stack while the runout plays (scene-poker.js `presented`).
+  const shove = R.create();
+  shove.join("a", "A", false, 0, undefined, 1000); shove.join("b", "B", false, 1, undefined, 300); shove.start();
+  const opener = shove.snapshot(null).seats[shove.snapshot(null).turn].id;
+  shove.act(opener, "raise", shove.snapshot(opener).legal.max);
+  shove.act(shove.snapshot(null).seats[shove.snapshot(null).turn].id, "call");
+  const shoved = shove.snapshot(null), log = shoved.history, back = log.indexOf(`${opener.toUpperCase()} takes back 700 uncalled`);
+  record("poker pots: an all in's uncalled part goes back as the betting closes, before the runout", back >= 0 && back < log.indexOf("Flop") && shoved.lastPot === 600
+    && !shoved.result.pots.some(p => p.refund) && shoved.seats[0].stack + shoved.seats[1].stack === 1300, JSON.stringify(log));
   const tieSeats = new Array(R.SEATS).fill(null);
   for (let i = 0; i < 3; i++) tieSeats[i] = { cards: cards(hands[i]), totalBet: 1, inHand: true, folded: i === 1 };
   const tie = R.settle(tieSeats, cards("Ts Js Qs Ks As"), 0);

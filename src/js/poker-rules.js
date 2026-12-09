@@ -272,6 +272,18 @@
       for (const s of seats) if (s) { s.roundBet = 0; s.acted = false; s.lastActedBet = 0; if (!s.folded && s.stack > 0) s.lastAction = ""; }
       log(phase[0].toUpperCase() + phase.slice(1));
     };
+    // Betting over with chips nobody else can match (an all in called by shorter stacks): the bet's uncalled part goes
+    // straight back to its owner, before the board runs out, as a card room hands it back; `finish` then has none to return.
+    const giveBack = () => {
+      const live = s => s.totalBet - (s.dead || 0), all = seats.concat(gone).filter(Boolean);
+      let top = null;
+      for (const s of all) if (!top || live(s) > live(top)) top = s;
+      if (!top || !seats.includes(top) || !top.inHand || top.folded) return;
+      const x = Math.min(top.roundBet, live(top) - Math.max(0, ...all.filter(s => s !== top).map(live)));
+      if (x <= 0) return;
+      top.totalBet -= x; top.roundBet -= x; top.stack += x;
+      log(`${top.name} takes back ${x} uncalled`);
+    };
     const advance = from => {
       if (contenders().length === 1) { finish(); return; }
       const funded = contenders().filter(s => s.stack > 0);
@@ -282,6 +294,7 @@
         // Betting is over with the board still to come: the hands are turned up now, before the runout, as a card room
         // does (a sealed table's hole cards open only at the showdown, so it turns them there).
         if (!sealed && !turnedEarly && phase !== "river") { turnOver(); turnedEarly = true; }
+        giveBack();
         while (playing() && phase !== "reveal") street();
         return;
       }
