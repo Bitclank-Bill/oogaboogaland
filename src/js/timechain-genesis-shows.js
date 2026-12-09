@@ -507,7 +507,7 @@
       if (played) played.catch((error) => { if (error && error.name === "AbortError" || speaking !== voice || saying !== url) return; speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); });
     };
     // A clip's object address, if it is in hand; else "" and its fetch begun (once), its line started when it comes.
-    // A fetch the network failed is asked for once more after `retry` seconds; one that fails again, or answers
+    // A fetch the network failed (the answer or its body) is asked for once more after `retry` seconds; one that fails again, or answers
     // anything but OK, is a failed clip. The blob is typed as the MP3 it is, whatever type the server named (Safari
     // refuses a blob whose type it cannot play). The page opened from disk cannot fetch its own files, so there the
     // element is given the clip's address.
@@ -518,7 +518,9 @@
       got.set(url, k);
       if (k.src) return k.src;
       const signal = pull.signal;
-      const pulled = (again) => fetch(url, { signal }).then((r) => { if (!r.ok) throw new Error(`clip ${r.status}`); return r.arrayBuffer(); }, (error) => { if (again || signal.aborted) throw error; return new Promise((done) => setTimeout(done, VOICE.retry * 1000)).then(() => pulled(true)); });
+      // The network failing the answer or its body (a 200 whose connection drops mid-read) is tried again; an answer
+      // other than OK, carrying its status, and a fetch given up are not.
+      const pulled = (again) => fetch(url, { signal }).then((r) => { if (!r.ok) throw Object.assign(new Error(`clip ${r.status}`), { status: r.status }); return r.arrayBuffer(); }).catch((error) => { if (again || signal.aborted || error.status) throw error; return new Promise((done) => setTimeout(done, VOICE.retry * 1000)).then(() => pulled(true)); });
       pulled(false).then((bytes) => {
         if (signal.aborted) return;
         k.src = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));

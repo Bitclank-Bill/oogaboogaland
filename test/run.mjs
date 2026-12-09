@@ -34489,12 +34489,13 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
     }
     const tail = (url) => url.slice(url.indexOf("media/genesis-voice/") + 20), of = (voice, i) => tail(S.clipOf(voice, "merkle", C[i][1]));
     // A clip's fetch: answered at once (or, while slow, when owed answers are paid), OK under a generic type with bytes
-    // that know their clip (as does the blob made of them), or refused by its status or by the network (a "blip" once).
+    // that know their clip (as does the blob made of them), or refused by its status or by the network (a "blip" once;
+    // a "body" once by the connection dropping as the 200 answer's body is read).
     window.fetch = (url, init) => {
       const u = String(url);
       if (!u.includes("media/genesis-voice/")) return RealFetch(url, init);
       asked.push(tail(u)); signals.push(init && init.signal);
-      const answer = () => { const why = refuse.get(tail(u)); if (why === "blip") refuse.delete(tail(u)); if (why === "network" || why === "blip") return Promise.reject(new TypeError("Failed to fetch")); if (why === "status") return Promise.resolve({ ok: false, status: 404 }); return Promise.resolve({ ok: true, status: 200, headers: new Headers({ "Content-Type": "application/octet-stream" }), arrayBuffer: () => { const bytes = new ArrayBuffer(4); bytes.clip = tail(u); return Promise.resolve(bytes); } }); };
+      const answer = () => { const why = refuse.get(tail(u)); if (why === "blip") refuse.delete(tail(u)); if (why === "network" || why === "blip") return Promise.reject(new TypeError("Failed to fetch")); if (why === "status") return Promise.resolve({ ok: false, status: 404 }); if (why === "body") refuse.delete(tail(u)); return Promise.resolve({ ok: true, status: 200, headers: new Headers({ "Content-Type": "application/octet-stream" }), arrayBuffer: () => { if (why === "body") return Promise.reject(new TypeError("network error")); const bytes = new ArrayBuffer(4); bytes.clip = tail(u); return Promise.resolve(bytes); } }); };
       return slow ? new Promise((done) => owed.push(() => done(answer()))) : answer();
     };
     window.Blob = class extends RealBlob { constructor(parts, options) { super(parts, options); if (parts && parts[0] && parts[0].clip) this.clip = parts[0].clip; } };
@@ -34601,7 +34602,7 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
       // voice, the button stays, and the second line's clip, fetched ahead, plays from a blob: address; a clip the
       // network drops once is asked for again after the pause and plays.
       const v = localStorage.getItem(V.who) || "george", o0 = asked.length, lines1 = said().length, pause = () => new Promise((done) => setTimeout(done, V.retry * 1000 + 150));
-      V.found = null; localStorage.setItem(V.key, "on"); refuse.set(of(v, 0), "network"); refuse.set(of(v, 2), "blip"); G.watch("merkle"); B.advance(0.3, 1 / 30); await tick();
+      V.found = null; localStorage.setItem(V.key, "on"); refuse.set(of(v, 0), "network"); refuse.set(of(v, 2), "blip"); refuse.set(of(v, 3), "body"); G.watch("merkle"); B.advance(0.3, 1 / 30); await tick();
       const first = { tries: asked.slice(o0).filter((u) => u === of(v, 0)).length, spoken: said().length - lines1 }; await pause();
       const tries = (i) => asked.slice(o0).filter((u) => u === of(v, i)).length;
       out.one = { first, found: V.found, who: who.hidden, spoken: said().length - lines1, saying: show().stats.saying, tries: tries(0), want: of(v, 1) };
@@ -34611,6 +34612,11 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
       finish(); B.advance(C[2][0] - show().t + 0.3, 1 / 30); await tick();
       const e2 = made.find((a) => a.on && !a.muted);
       out.one.third = { playing: playing(), want: of(v, 2), blob: !!e2 && e2.url.startsWith("blob:"), tries: tries(2), found: V.found, spoken: said().length - lines1 };
+      // The fourth line's clip, fetched ahead, answered 200 and its body's read dropped by the network: asked for again
+      // after the pause and played, not given to the device's voice.
+      await pause(); finish(); B.advance(C[3][0] - show().t + 0.3, 1 / 30); await tick();
+      const e3 = made.find((a) => a.on && !a.muted);
+      out.one.fourth = { playing: playing(), want: of(v, 3), blob: !!e3 && e3.url.startsWith("blob:"), tries: tries(3), found: V.found, spoken: said().length - lines1 };
       show().end(); refuse.clear(); localStorage.setItem(V.key, "off");
       // A page without the clips (the single file, opened from disk): the first clip fails in the element before any
       // has sounded, so the voice's button goes, no more clips are asked for and the device's voice reads that line;
@@ -34660,9 +34666,10 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
     r.stale.waiting.saying === r.stale.waiting.want && r.stale.waiting.playing === 0 && r.stale.playing.join() === r.stale.want && r.stale.fresh.length > 0 && r.stale.fresh.every((c) => c.startsWith("george/")) && r.stale.late.saying === r.stale.late.want && r.stale.late.playing === 0 && r.stale.stopped.playing === 0 && r.stale.stopped.played === 0 && r.stale.stopped.saying === "" && r.stale.stopped.came, JSON.stringify(r.stale));
   record("timechain show voice: STOP pressed while a line holds the clock just short of the next caption starts no new line: as the hologram folds the clock passes that caption's time, the caption up stays, and no clip is asked for, played or spoken",
     r.stopHeld.holding.t < r.stopHeld.holding.next && r.stopHeld.holding.t > r.stopHeld.holding.next - 0.2 && r.stopHeld.holding.playing.join() === r.stopHeld.holding.want && r.stopHeld.running && r.stopHeld.t > r.stopHeld.holding.next && r.stopHeld.asked === 0 && r.stopHeld.played === 0 && r.stopHeld.spoken === 0 && r.stopHeld.playing === 0 && r.stopHeld.saying === "" && r.stopHeld.caption && r.stopHeld.ended && r.stopHeld.after.asked === 0 && r.stopHeld.after.played === 0, JSON.stringify(r.stopHeld));
-  record("timechain show voice: on the site, the page's first clip failing to come (the network, tried again after a pause) gives only that line to the device's own voice, the button staying, and the second line's clip still plays from a blob: address; a clip the network drops once is asked for again after the pause and plays",
+  record("timechain show voice: on the site, the page's first clip failing to come (the network, tried again after a pause) gives only that line to the device's own voice, the button staying, and the second line's clip still plays from a blob: address; a clip the network drops once, before its answer or while its 200 answer's body is read, is asked for again after the pause and plays",
     r.one.first.tries === 1 && r.one.first.spoken === 0 && r.one.found === null && !r.one.who && r.one.spoken === 1 && r.one.saying === "speech" && r.one.tries === 2 && r.one.second.playing.join() === r.one.want && r.one.second.blob && r.one.second.saying === r.one.want && r.one.second.found !== false && !r.one.second.who && r.one.second.spoken === 1
-      && r.one.third.playing.join() === r.one.third.want && r.one.third.blob && r.one.third.tries === 2 && r.one.third.found === true && r.one.third.spoken === 1, JSON.stringify(r.one));
+      && r.one.third.playing.join() === r.one.third.want && r.one.third.blob && r.one.third.tries === 2 && r.one.third.found === true && r.one.third.spoken === 1
+      && r.one.fourth.playing.join() === r.one.fourth.want && r.one.fourth.blob && r.one.fourth.tries === 2 && r.one.fourth.found === true && r.one.fourth.spoken === 1, JSON.stringify(r.one));
   record("timechain show voice: on a page opened from disk without the clips the first clip's failure in the element takes the voice's button away and asks for no more, the device's own voice reading that line and each line after; with no English voice of its own there the lines are shown and not said and nothing holds the clock",
     r.none.shown && r.none.given && r.none.fetches === 0 && r.none.found === false && r.none.who && !r.none.toggle && r.none.spoken === 1 && r.none.next.asked === 0 && r.none.next.spoken === 2 && r.none.next.saying === "speech" && r.none.mute.spoken === 0 && r.none.mute.t >= r.none.mute.at && r.none.mute.saying === "", JSON.stringify(r.none));
   record("timechain show voice: a recorded clip of each voice loads from beside the page under its content policy, a few seconds long",
