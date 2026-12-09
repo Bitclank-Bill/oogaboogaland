@@ -2154,10 +2154,14 @@
         ctx.restore();
         return;
       }
+      // A face can cover just a sliver of the image (the chapel inlay's radial
+      // wedges). Reject tiles outside its clip, allowing a pixel for antialiasing.
+      const left = Math.max(0, rec.scrMinX - 1), top = Math.max(0, rec.scrMinY - 1);
+      const right = Math.min(width, rec.scrMaxX + 1), bottom = Math.min(height, rec.scrMaxY + 1);
       for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
         const a = (y * (columns + 1) + x) * 5, b = a + 5, c = a + (columns + 1) * 5, d = c + 5;
-        drawImageTriangle(image, imageVertices, a, b, d, 0, 0, width, height);
-        drawImageTriangle(image, imageVertices, a, d, c, 0, 0, width, height);
+        drawImageTriangle(image, imageVertices, a, b, d, left, top, right, bottom);
+        drawImageTriangle(image, imageVertices, a, d, c, left, top, right, bottom);
       }
       dimPicture(surface);
       fogPicture(node, rec, image, columns, rows);
@@ -2201,8 +2205,8 @@
         t.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
         for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
           const a = (y * (columns + 1) + x) * 5, b = a + 5, c = a + (columns + 1) * 5, d = c + 5;
-          drawImageTriangle(image, imageVertices, a, b, d, 0, 0, width, height, false, t);
-          drawImageTriangle(image, imageVertices, a, d, c, 0, 0, width, height, false, t);
+          drawImageTriangle(image, imageVertices, a, b, d, left, top, left + w, top + h, false, t);
+          drawImageTriangle(image, imageVertices, a, d, c, left, top, left + w, top + h, false, t);
         }
         t.globalCompositeOperation = "source-in"; t.fillStyle = veilStyle; t.fillRect(left, top, w, h);
         t.globalCompositeOperation = "source-over";
