@@ -1281,6 +1281,9 @@
       code.t+=dt;
       if(!code.on && code.form && code.t>=m.BEAM/1000){if(rig.form==="code")rig.setForm(code.form);code.form="";}
       if(catching){
+        // (shown for its own world update, which skips a hidden node, so its hand is where the Ooga is dragged from;
+        // hidden again once it has gripped)
+        const hidden=!rig.root.visible;rig.root.visible=true;
         guardHeading=Number.isFinite(guardHeading)?turnToward(guardHeading,mp.gh,Math.min(1,dt*9)):mp.gh;
         rig.root.rotation.y=guardHeading;
         dragMotion.dragging=mp.drag;dragMotion.hugging=mp.hug;dragMotion.throwProgress=mp.throw;
@@ -1292,6 +1295,7 @@
           p.y+=((body.bodyHeight||1.5)-head)/2;S.updateWorld(rig.root,rig.root.parent.world);
         }
         rig.grip("armL",dragHand);
+        if(hidden)rig.root.visible=false;
       }else{
         // A chase gallops on all fours, eased toward the room's steps so it runs smoothly between them.
         const z=m.patrol(g,i,now),k=g.target?Math.min(1,dt*12):1,x=p.x+(g.x-p.x)*k,zz=p.z+(z-p.z)*k;

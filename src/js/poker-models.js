@@ -1088,8 +1088,11 @@
       if (t.x < left || t.x > right || t.z < near || t.z > far) continue;
       if (climbing && y >= RAIL_TOP - CLIMB && tableOpen && tableGround(i)) continue;
       const x = (ax - t.x) / rx, z = (az - t.z) / rz;
+      // (the climber already inside a table's reach, come down off one that closed under it, walks out of it: any step
+      // that takes it no further in)
+      const ex = (bx - t.x) / rx, ez = (bz - t.z) / rz, inside = actor && actor === climber && x * x + z * z < 1 && ex * ex + ez * ez >= x * x + z * z;
       const u = d ? Math.max(0, Math.min(1, -(x * dx + z * dz) / d)) : 0;
-      if ((x + u * dx) ** 2 + (z + u * dz) ** 2 < 1) return false;
+      if (!inside && (x + u * dx) ** 2 + (z + u * dz) ** 2 < 1) return false;
       for (let j = 0; j < SEATS.length; j++) {
         const s = SEATS[j], at = live ? chairOut[i * SEATS.length + j] : CHAIR_OUT;
         const sx = t.x + s.edgeX + s.nx * at, sz = t.z + s.edgeZ + s.nz * at;

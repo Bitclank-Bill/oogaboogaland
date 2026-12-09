@@ -2089,15 +2089,15 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // b112: the sleeve live, one mesh of this gorilla's own, its points worked out from the belly's and the chest's
         // poses every time pose() runs (dynamic: the renderer re-reads its positions when its revision moves), so it
         // joins the two exactly in every pose and the chest moves smoothly; its colours and windings are the first weld's
-        const L0 = MERGED.get(form + ":0").live, N = form === "code" ? SLEEVEROWS : ${+(process.env.WELDRINGS || 6)}, T = TSIDES, F = N * T, g = { verts: new Array(F * 12).fill(0), faces: [], lines: [], dynamic: true, smooth: true, revision: 0 };
+        const L0 = MERGED.get(form + ":0").live, W = Math.round(L0.faces.length / TSIDES), N = form === "code" ? SLEEVEROWS : ${+(process.env.WELDRINGS || 6)}, T = TSIDES, F = N * T, g = { verts: new Array(F * 12).fill(0), faces: [], lines: [], dynamic: true, smooth: true, revision: 0 };
         const map = new Int32Array(F * 4); r.sleeveLive = { g, map, b: L0.b, tan: L0.tan, ring: new Float64Array((N + 1) * T * 3), N, T };
         for (let k = 0; k < N; k++) for (let a = 0; a < T; a++) { const f = k * T + a, b = (a + 1) % T, corners = [k * T + a, k * T + b, (k + 1) * T + b, (k + 1) * T + a];
-          for (let c = 0; c < 4; c++) map[f * 4 + c] = corners[c]; const f0 = Math.min(5, Math.round(k * 6 / N)) * T + a; g.faces.push({ i: [f * 4, f * 4 + 1, f * 4 + 2, f * 4 + 3], color: L0.faces[f0].color.slice(), emissive: L0.faces[f0].emissive }); }
+          for (let c = 0; c < 4; c++) map[f * 4 + c] = corners[c]; const f0 = Math.min(W - 1, Math.round(k * W / N)) * T + a; g.faces.push({ i: [f * 4, f * 4 + 1, f * 4 + 2, f * 4 + 3], color: L0.faces[f0].color.slice(), emissive: L0.faces[f0].emissive }); }
         r.sleeveNode = createNode({ geometry: characterGeometry(g) }); r.sleeveNode.quaternion = [0, 0, 0, 1]; r.sleeveNode.visible = false; addChild(r.abdomen, r.sleeveNode);
         // the windings: each face turned to match the first weld's at its own pose
         pose(r, 0, null, null, 0); const V = g.verts;
         g.faces.forEach((f, n) => { let nx = 0, ny = 0, nz = 0; for (let c = 0; c < 4; c++) { const a = f.i[c] * 3, e = f.i[(c + 1) % 4] * 3; nx += (V[a + 1] - V[e + 1]) * (V[a + 2] + V[e + 2]); ny += (V[a + 2] - V[e + 2]) * (V[a] + V[e]); nz += (V[a] - V[e]) * (V[a + 1] + V[e + 1]); }
-          const R = L0.faces[Math.min(5, Math.round(Math.floor(n / T) * 6 / N)) * T + n % T].n; if (nx * R[0] + ny * R[1] + nz * R[2] < 0) f.i.reverse(); });
+          const R = L0.faces[Math.min(W - 1, Math.round(Math.floor(n / T) * W / N)) * T + n % T].n; if (nx * R[0] + ny * R[1] + nz * R[2] < 0) f.i.reverse(); });
         // (in the code form the sleeve is SLEEVEROWS rows a block tall on the torso's columns, the grid the belly's tiles lie on, and each tile is the colour and glow of a tile at its angle round
         // the body from the belly's top SLEEVEPOOL or the chest's bottom CHESTPOOL, the chest's the more often the higher the
         // row, so the silver widens from the belly's into the chest's, a row
@@ -2123,7 +2123,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
           const sAng = oval(V);
           g.faces.forEach((f, n) => { let cx = 0, cz = 0; for (const i of f.i) { cx += V[i * 3]; cz += V[i * 3 + 2]; } const ang = sAng(cx / 4, cz / 4);
             const k = Math.floor(n / T), pool = chestTop.length && rmix(n, 73) < (k + 0.5) / N ? chestTop : top;
-            const L = L0.faces[Math.min(5, Math.round(Math.floor(n / T) * 6 / N)) * T + n % T].n, l = Math.hypot(L[0], L[1], L[2]) || 1, kb = Math.max(0, Math.min(1, (-L[2] / l - 0.2) / 0.25));
+            const L = L0.faces[Math.min(W - 1, Math.round(Math.floor(n / T) * W / N)) * T + n % T].n, l = Math.hypot(L[0], L[1], L[2]) || 1, kb = Math.max(0, Math.min(1, (-L[2] / l - 0.2) / 0.25));
             let dmin = 1e9, ymax = -1e9; for (const q of pool) dmin = Math.min(dmin, dang(q.ang, ang)); const near = (q) => dang(q.ang, ang) <= dmin + 0.03;
             for (const q of pool) if (near(q)) ymax = Math.max(ymax, q.cy); const depth = pool === top ? SLEEVEPOOL : CHESTPOOL, ok = (q) => near(q) && q.cy >= ymax - depth; let c = 0; for (const q of pool) if (ok(q)) c++;
             let pick = Math.floor(rmix(n, 61) * c); for (const q of pool) if (ok(q) && pick-- === 0) {
