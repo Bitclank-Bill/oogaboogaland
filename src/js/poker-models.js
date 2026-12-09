@@ -199,13 +199,15 @@
       S.addChild(root, group);
       tables.push({ root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, agent, dealCard, actors: new Array(SEATS.length).fill(null), version: -1, pulse: 0 });
     }
+    // The western Christmas tree stands in the far left corner whatever the theme: one node, put back with the scenery.
+    const westernTree = BL.pokerWesternTree.build();
     let current = null;
     const setTheme = id => {
       const next = BL.pokerThemes.get(id); if (current === next.id) return;
       const geo = geometry(next.id);
       while (environment.children.length) S.removeChild(environment, environment.children[environment.children.length - 1]);
       while (fixtures.children.length) S.removeChild(fixtures, fixtures.children[fixtures.children.length - 1]);
-      S.addChild(environment, node(geo.shell), ...BL.dressing.nodes(geo.dressing, { glow: 1 }));
+      S.addChild(environment, node(geo.shell), ...BL.dressing.nodes(geo.dressing, { glow: 1 }), westernTree.root);
       S.addChild(fixtures, ...BL.dressing.nodes(geo.lamps, { glow: 1 }));
       if (geo.veins) { const n = node(geo.veins); n.glow = 1; S.addChild(environment, n); }
       if (next.id === "gatsby") {
@@ -228,9 +230,6 @@
       current = next.id;
     };
     setTheme(theme.id);
-    // The western Christmas tree stands in the far left corner whatever the theme.
-    const westernTree = BL.pokerWesternTree.build();
-    S.addChild(root, westernTree.root);
     return { root, tables, fixtures, westernTree, setTheme, get theme() { return current; } };
   };
   const walkable = (ax, az, bx, bz, y, height, actor) => {
