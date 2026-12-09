@@ -228,13 +228,17 @@
       current = next.id;
     };
     setTheme(theme.id);
-    return { root, tables, fixtures, setTheme, get theme() { return current; } };
+    // The western Christmas tree stands in the far left corner whatever the theme.
+    const westernTree = BL.pokerWesternTree.build();
+    S.addChild(root, westernTree);
+    return { root, tables, fixtures, westernTree, setTheme, get theme() { return current; } };
   };
   const walkable = (ax, az, bx, bz, y, height, actor) => {
     const r = actor?.bodyRadius || 0.4;
     // Leave room to reach the glass, but never continue through the wall behind it.
     const rear = Math.abs(bx) < BL.bifrostModels.WINDOW.halfW - r ? REAR_WALL_Z - 0.01 : 35.5 - r;
     if (Math.abs(bx) > 23 - r || bz < -35.5 + r || bz > rear) return false;
+    if (BL.pokerWesternTree.blocks(bx, bz, r)) return false;
     // A swept ellipse catches a fast step through a table, not just its endpoint.
     for (const t of TABLES) {
       const rx = 4.85 + r, rz = 3.25 + r, x = (ax - t.x) / rx, z = (az - t.z) / rz;
