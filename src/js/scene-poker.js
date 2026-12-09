@@ -2594,7 +2594,8 @@
     hidePanels();
     panel.setPracticeRules(!session.live && seatTable >= 0 && seatTable === selected ? session.rules[seatTable] : null);
     panel.setLive(session.live ? { ...(session.live.fairness || { phase: "connecting" }), connection: session.live.connection, busy: session.live.busy,
-      serverDeals: !!session.live.serverDeals, host: !!session.live.host, setup: session.live.setup, chips: session.live.purse } : null);
+      serverDeals: !!session.live.serverDeals, host: !!session.live.host, setup: session.live.setup, chips: session.live.purse,
+      moveTo: session.live.serverDeals ? session.live.moveTo : -1, moveAt: session.live.serverDeals ? session.live.moveAt : 0, now: session.live.now } : null);
     panel.update(selected, shownList, seatTable >= 0 && (!pendingStand || session.live) ? HERO : null, pendingStand, session.paused, session.autoDeal[selected]);
     panel.setPre(preAction && seatTable === selected ? preAction.kind : "");
     shownCountdown = null;
@@ -2717,6 +2718,11 @@
         sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true);
       }
       else if (claim >= 0) sendClaim(live);
+      // Moved to another chair at the same table (`move`): the Ooga, its view and its peek go with it.
+      if (seatTable >= 0 && previous === seatTable && seated && claim < 0) {
+        const k = live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO);
+        if (k >= 0 && seatTable * 9 + k !== heroChair) { sit(k); setView(true); }
+      }
       // Back in a chair stood up from during the hand, its leaving taken back (`sit-chair`).
       if (retake && !live.departing) { retake = false; if (seatTable >= 0 && pendingStand) { pendingStand = false; selected = seatTable; sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true); } }
       if (live.departing && seatTable >= 0 && !pendingStand) { pendingStand = true; placeInAisle(); setView(false); }
@@ -3794,7 +3800,7 @@
       balanceChanged: showChipTotal, cashReturned: () => session.live?.refreshBank?.(),
       sound: kind => panel.tableSound(kind, 1), seatedAudio: on => audio.setSeated(on), calm: () => calm,
       allowed: (quiet = false) => {
-        if (seatTable >= 0 || claim >= 0 || quickWait >= 0 || pendingStand || panel.focused || watching) { if (!quiet) hud.toast("Walk away from your poker table first."); return false; }
+        if (seatTable >= 0 && !holding() || claim >= 0 || quickWait >= 0 || pendingStand || panel.focused || watching) { if (!quiet) hud.toast("Walk away from your poker table first."); return false; }
         if (salon >= 0 || promenade || onCrossing() || leaving || liftRide || upperView() || carry.phase !== IDLE || photo.active || telescope.active || avatar.camp.seat) { if (!quiet) hud.toast("Return to the gaming floor to play blackjack."); return false; }
         return true;
       } });

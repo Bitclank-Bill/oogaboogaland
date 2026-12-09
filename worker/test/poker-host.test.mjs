@@ -2078,8 +2078,13 @@ test("a seated player changes chairs once every ten minutes, to an empty one or 
   between();
   assert.equal(g.stateFor(b).you.seat, npc);
   assert.deepEqual([seats()[from].bot, seats()[from].stack + (seats()[from].rack || 0), seats()[npc].stack + (seats()[npc].rack || 0)], [true, chips, mine]);
-  // Again within ten minutes: refused.
+  // Their seat's name follows the chair, so a newcomer at the old one is never the same name.
+  assert.deepEqual([seats()[npc].name, seats()[from].name], [`Player ${npc + 1}`, `Bot ${from + 1}`]);
+  // Again within ten minutes: refused, a restart included.
   const empty = seats().indexOf(null);
+  const again = restarted(g.save(), now);
+  again.join(b, now);
+  assert.equal(again.message(b, poker.parse({ t: "move", seat: empty }), now), false);
   assert.equal(g.message(b, poker.parse({ t: "move", seat: empty }), now), false);
   assert.ok(g.stateFor(b).you.moveAt > now);
   // Past them, asked during a hand: made as the next starts.
@@ -2122,6 +2127,19 @@ test("an NPC whose chair a person takes at a full table sits in the chair of the
   assert.equal(g.stateFor(a).setup.bots, 7);
 });
 
+test("a kept table with nobody seated keeps nobody's id or name in its record", () => {
+  const g = create(1.7e12, {}, TABLE), rules = g.debug.rules, a = { id: 1, login: "a", display: "A" };
+  let now = 1.7e12;
+  g.join(a, now); g.message(a, { t: "sit", seat: rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now);
+  chooseG(g, [a], now);
+  g.message(a, { t: "stand" }, now);
+  for (let guard = 0; guard < 4000 && rules.snapshot(null).seats.some((x) => x && !x.bot); guard++) { now += 250; g.step(now); }
+  const data = g.save();
+  assert.ok(data, "kept");
+  assert.deepEqual(data.people, []);
+  assert.ok(!JSON.stringify(data).includes('"A"'));
+});
+
 test("a player who sits out to walk keeps their chair its whole ten minutes though their page goes, giving up the hand under way; then it is let go", () => {
   for (const mid of [false, true]) {
     const g = create(1.7e12, {}, TABLE), rules = g.debug.rules;
@@ -2145,6 +2163,22 @@ test("a player who sits out to walk keeps their chair its whole ten minutes thou
     for (; now < start + 11 * 60000; now += 1000) g.step(now);
     assert.equal(rules.snapshot(null).seats[chair], null, "let go after ten minutes");
   }
+});
+
+test("a walk during a hand at a table that is not kept, by the last page there, holds the seat its ten minutes", () => {
+  const g = create(1.7e12, {}, "poker:suite-p1:v1"), rules = g.debug.rules, b = { id: 2, login: "b", display: "B" };
+  let now = 1.7e12;
+  g.join(b, now); g.message(b, { t: "sit", seat: rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now);
+  chooseG(g, [b], now);
+  for (let guard = 0; guard < 4000 && !g.stateFor(b).game.legal; guard++) { now += 250; g.step(now); }
+  assert.ok(g.stateFor(b).game.legal, "in the hand, on turn");
+  const chair = g.stateFor(b).you.seat;
+  g.message(b, poker.parse({ t: "walk" }), now); g.leave(b, now);
+  const start = now;
+  for (; now < start + 9 * 60000; now += 1000) g.step(now);
+  assert.ok(rules.snapshot(null).seats[chair] && !rules.snapshot(null).seats[chair].bot, "held past EMPTY_MS");
+  for (; now < start + 11 * 60000; now += 1000) g.step(now);
+  assert.equal(rules.snapshot(null).seats[chair], null, "let go after ten minutes");
 });
 
 test("DSB rescue commits contested actions with ownership, survives long idle, and never publishes companion tracks to guests", async () => {

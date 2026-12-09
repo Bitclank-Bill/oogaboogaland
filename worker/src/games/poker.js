@@ -148,7 +148,7 @@ const within = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
 const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "style", "since", "out", "outAt", "look",
-  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "ends", "given"];
+  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "ends", "given", "walking", "moveTo", "movedAt"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, allVenues.indexOf(venue));
@@ -305,7 +305,7 @@ const create = (now, env, name = "") => {
     if (there && !there.bot || claimant(to, q)) return false;
     const npc = there ? { stack: chipsOf(there), style: there.style } : null;
     if (there) rules.leave(there.id);
-    rules.move(q.seatId, to);
+    rules.move(q.seatId, to, label(to));
     if (npc && npc.stack > 0) rules.join(CARRY.botId(index, from), `Bot ${from + 1}`, true, from, npc.style, npc.stack);
     q.movedAt = now;
     return true;
@@ -434,7 +434,7 @@ const create = (now, env, name = "") => {
   // Anyone gone EMPTY_MS from a table nobody follows is too, where no next hand comes to stand them. A seat sitting out
   // (`keptOut`) is kept its whole SIT_OUT_MS however long its page is gone: its player is walking the Ember Den, maybe at
   // another table or the blackjack, and comes back to it.
-  const keptOut = (q) => !!q.outAt && q.out !== 2 && !q.look && sittingOut(q);
+  const keptOut = (q) => !!q.outAt && q.out !== 2 && !q.look && (sittingOut(q) || !!q.walking);
   const releaseOf = (q) => keptOut(q) ? q.outAt + SIT_OUT_MS : Math.min(q.outAt && q.out !== 2 ? q.outAt + SIT_OUT_MS : Infinity, q.connected ? Infinity : q.look ? q.awayAt + AWAY_MS : connected ? Infinity : q.awayAt + EMPTY_MS);
   const release = (now) => {
     let any = false;
@@ -773,7 +773,7 @@ const create = (now, env, name = "") => {
       if (m.t === "walk") {
         if (!seated || q.look) return false;
         if (!dealtIn(q)) { if (q.out === 2) q.out = 0; if (sittingOut(q)) return false; sitOutNow(q, true, at); dealNow(at); return true; }
-        q.out = 1; q.walking = true;
+        q.out = 1; q.walking = true; if (!q.outAt) q.outAt = at;
         if (turn.id === q.seatId) turn.dueAt = at;
         return true;
       }
@@ -781,7 +781,7 @@ const create = (now, env, name = "") => {
       if (m.t === "sitout" || m.t === "back") {
         if (!seated) return false;
         const on = m.t === "sitout";
-        if (q.out) { q.out = 0; q.walking = false; return true; }
+        if (q.out) { if (q.walking && !sittingOut(q)) q.outAt = 0; q.out = 0; q.walking = false; return true; }
         if (sittingOut(q) === on) return false;
         if (rules.playing) { q.out = on ? 1 : 2; return true; }
         sitOutNow(q, on, at); dealNow(at);
@@ -896,7 +896,9 @@ const create = (now, env, name = "") => {
     /** The table's record while a person is seated or the table is kept (null otherwise): enough to carry on the same hand after a restart. */
     save() {
       if (!setup.kept && ![...people.values()].some((q) => seatOf(q) >= 0)) return null;
-      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, held: [...held], debts: [...debts] };
+      // (a kept table with nobody seated keeps no one's id or name: its people's rows go, the chips owed stay to be paid)
+      const seated = [...people.values()].some((q) => seatOf(q) >= 0);
+      return { v: 1, rules: rules.dump(), people: seated ? [...people.values()].map((q) => PERSON.map((k) => q[k])) : [], turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, held: [...held], debts: [...debts], displaced: [...displaced] };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
@@ -913,6 +915,8 @@ const create = (now, env, name = "") => {
       // (a record from before a turn kept the version it opened at)
       if (!Number.isSafeInteger(data.turn.from)) turn.from = turn.version;
       if (data.shown) shown.load(data.shown);
+      displaced.length = 0;
+      if (Array.isArray(data.displaced)) displaced.push(...data.displaced);
       nextHandAt = data.nextHandAt; live = data.live; pausedAt = data.pausedAt || at;
       // A record from before tables had rules: nobody hosts, and the first to sit again does.
       if (data.setup) Object.assign(setup, data.setup);
@@ -929,6 +933,8 @@ const create = (now, env, name = "") => {
         if (!q.full) q.full = FREE;
         if (!Array.isArray(q.ends)) q.ends = [];
         if (q.out !== 1 && q.out !== 2) q.out = 0; if (!Number.isSafeInteger(q.outAt)) q.outAt = 0;
+        // (a record from before seat changes and walks: none asked for, none made)
+        q.walking = q.walking === true; if (!Number.isInteger(q.moveTo)) q.moveTo = -1; if (!Number.isSafeInteger(q.movedAt)) q.movedAt = 0;
         // Seated since before players had a total (their chips there go with the seat), or a draw under way: asked for again.
         if (typeof q.sid !== "string" || !q.sid) { q.sid = crypto.randomUUID(); q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1; }
         if (seatOf(q) >= 0) { if (q.want) job("buy", q, { want: q.want }); else if (q.purse < 0) job("read", q); }
