@@ -416,11 +416,12 @@
     // the caption strip at the foot, the strip measured once holding the script's longest caption.
     const kicker = o.aspect < 1 ? `${script.title} · turn the screen sideways to see it larger` : script.title;
     const strip = o.ui ? stripHeight(o.ui, script, kicker) + STRIP.gap + STRIP.margin : 0;
-    const half = innerHeight / 2, k = half / Math.tan(o.fov / 2 * DEG), roomTop = Math.atan((half - STRIP.top) / k), roomFoot = Math.atan((strip - half) / k);
+    // With no screen (the unit tier plays it in Node, with no `ui`) there is no room to keep to.
+    const half = o.ui ? innerHeight / 2 : 0, k = half / Math.tan(o.fov / 2 * DEG), roomTop = o.ui ? Math.atan((half - STRIP.top) / k) : 0, roomFoot = o.ui ? Math.atan((strip - half) / k) : 0;
     const y0 = Math.max(STAGE.floor, o.eye.y + dist * Math.tan(low)), a0 = Math.atan2(y0 - o.eye.y, dist);
     // A screen too short for the window and the strip under it: the window as tall as the room it has; one with
     // next to no room (or none: the strip taller than the screen leaves under the bar) the whole window.
-    const room = roomTop - roomFoot, roomy = room >= (high - low) * STRIP.least;
+    const room = roomTop - roomFoot, roomy = !!o.ui && room >= (high - low) * STRIP.least;
     const y1 = Math.min(W.top || Infinity, W.under ? o.eye.y + (W.under.y - o.eye.y) * dist / (dist + W.under.r - STAGE.R) - W.under.gap : Infinity, o.eye.y + dist * Math.tan(roomy ? Math.min(high, a0 + room) : high));
     const scale = Math.min((y1 - y0) / Z.h, 2 * dist * Math.tan(hHalf) * STAGE.wide / Z.w);
     const foot = y0 - Z.foot * scale;
