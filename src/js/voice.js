@@ -405,8 +405,9 @@
     // A player at a table heard from the floor: that table's share by the spectator's distance to it, then the hearing
     // range as for anyone, unless the table is followed from anywhere in the room.
     let share = 1;
-    if (BL.net.state.tableVoices.has(id)) {
-      const t = BL.net.state.tableOf.get(id);
+    const tableVoices = BL.net.state.tableVoices;
+    if (tableVoices && tableVoices.has(id)) {
+      const t = BL.net.state.tableOf?.get(id);
       share = tableGain && t !== undefined ? tableGain(t) : 1;
       if (!share || tableWatched) return share;
     }
