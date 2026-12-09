@@ -3314,6 +3314,8 @@
   };
   const buildSteps=function* (ctx){
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
+    // The chip pool's bounds sweep every amount: worked out here, a slice at a time, before any table's chips are made.
+    yield* BL.pokerChips.limitsSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
     preparedBasement=yield* BL.pokerBasement.buildSteps(ctx.renderer);
     preparedTreasury=yield* BL.pokerTreasury.buildSteps(ctx.renderer);
   };
