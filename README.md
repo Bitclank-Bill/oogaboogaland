@@ -4,7 +4,7 @@ A WebGL2 floating island whose cliff caves hold projects and an arcade of games.
 
 ## Make your own Ooga
 
-Ask an AI coding agent: **"Make me a character in Ooga Booga Land."** [docs/make-your-ooga.md](docs/make-your-ooga.md) is its script. It signs you in with GitHub, asks what you want (send it a picture), shows your Ooga on your own computer in the character studio while it builds it, and sends it as a pull request from your account. Once it is merged and the island has next deployed, the sign-in button at the top right of [oogabooga.land](https://oogabooga.land) signs you in with GitHub and hands you your Ooga to drive.
+Ask an AI coding agent: **"Make me a character in Ooga Booga Land."** [docs/make-your-ooga.md](docs/make-your-ooga.md) is its script. It signs you in with GitHub, asks what you want (send it a picture), shows your Ooga on your own computer in the character studio while it builds it, keeps it in a repository of your own (`<you>/ooga-characters`), and sends one small pull request from your account that joins you to the cast. Once that is merged and the island has next deployed, the sign-in button at the top right of [oogabooga.land](https://oogabooga.land) signs you in with GitHub and hands you your Ooga to drive.
 
 ## Run it
 
@@ -220,7 +220,7 @@ Secrets take effect at once, without a redeploy.
 - **"GitHub did not answer"** means a missing or wrong `GITHUB_CLIENT_SECRET`.
 - **"Voice unavailable"** means a missing `REALTIME_SECRET` or `REALTIME_APP_ID`.
 
-To add your Ooga, add one file to `src/characters/` named after your GitHub handle. [docs/make-your-ooga.md](docs/make-your-ooga.md) is the guide for you and your coding agent: what to decide first, what merges on its own and what a maintainer reviews, and how to see your Ooga before you send it (`npm run character:studio -- <handle>` opens it in your browser on a bare pad with a chair, a bed, a hammock and a fire, and reloads as you save; `npm run character:preview` draws a still; `npm run character:check` says what the intake will make of the file). Click **2140data** on the island for a prompt that starts your agent on it.
+Your Ooga lives in a public repository of your own, `<you>/ooga-characters`, which you change whenever you like; one small file in `src/characters/` named after your GitHub handle joins you to the cast. [docs/make-your-ooga.md](docs/make-your-ooga.md) is the guide for you and your coding agent: what to decide first, how to make the repository and the joining pull request, and how to see your Ooga before you send it (`npm run character:studio -- <handle>` opens it in your browser on a bare pad with a chair, a bed, a hammock and a fire, and reloads as you save; `npm run character:preview` draws a still; `npm run character:check` says what the intake will make of the file). Click **2140data** on the island for a prompt that starts your agent on it.
 
 ## Privacy
 
@@ -242,7 +242,7 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md): what the project is for, what nee
 
 Then read [AGENTS.md](AGENTS.md): the module layout, the engine patterns, how to add things, and the checks every change must pass.
 
-For a new project cave or independently hosted land, use the [connection contract](docs/cave-connections.md) and [submission template](docs/templates/cave-connection.md). The **Caves and lands** directory in ₿IFRÖST (also at `/bifrost`) lists the integrated caves and independent sites. External sites open in the same tab without transferring OBL account, inventory or voice data; browser Back returns to OBL.
+For a new project cave or independently hosted land, use the [connection contract](docs/cave-connections.md) and [submission template](docs/templates/cave-connection.md). Map in ₿IFRÖST (also at `/bifrost`) lists the other lands and the independent sites, and the island's Map links each project cave's repository. External sites open in the same tab without transferring OBL account, inventory or voice data; browser Back returns to OBL.
 
 Open your PR as a **draft** as soon as the work has its first commit, and tell your
 AI assistant to keep it draft while the work is in progress, committing and pushing
