@@ -34825,6 +34825,20 @@ const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY si
     record("timechain shows: on a phone held upright, at the middle both PLAY signs stand whole on the screen and a press on Satoshi's plays its show, the hologram whole on the screen between the bar at the top and the strip",
       midPhone.every((m) => m.shown && m.corners.every((p) => onPhone(p))) && midHolo.key === "satoshi" && midHolo.pts.every((p) => onPhone(p, 40, midHolo.strip)),
       JSON.stringify({ midPhone, midHolo }));
+    // A phone on its side under its browser's bars (812 by 200), too short for the window and the strip both, with
+    // Satoshi's long caption at the middle and Hashcash's at its plinth: the hologram stands upright (its scale over
+    // nothing, its top over its foot on the screen), never turned upside down by a stage of negative height.
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 812, height: 200, deviceScaleFactor: 1, mobile: false });
+    const short = await b.evaluate(`(async () => { const K = __shows, R = K.B.renderer, out = [];
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      for (const [key, at] of [["satoshi", () => { K.middle(); return -1; }], ["hashcash", () => K.stand("hashcash")]]) {
+        const plinth = at(); K.G.watch(key, plinth); K.play(1.6); const s = K.G.showing(); if (!s) { out.push({ key, playing: false }); continue; }
+        const st = s.stats, y0 = st.foot - 0.65 * st.scale, y1 = y0 + 5.4 * st.scale, lo = R.project(st.aim.x, y0, st.aim.z), hi = R.project(st.aim.x, y1, st.aim.z);
+        out.push({ key, playing: st.key === key, scale: st.scale, y0, y1, foot: lo ? lo.y : null, top: hi ? hi.y : null }); s.end(); K.play(1); }
+      return { size: [innerWidth, innerHeight], out }; })()`);
+    record("timechain shows: on a phone on its side under its browser's bars (812 by 200), Satoshi's show at the middle and Hashcash's at its plinth stand upright, the stage's height over nothing and the hologram's top over its foot on the screen",
+      short.size.join() === "812,200" && short.out.length === 2 && short.out.every((h) => h.playing && h.scale > 0 && h.y1 > h.y0 && h.foot !== null && h.top !== null && h.top < h.foot),
+      JSON.stringify(short));
   } finally { await b.send("Emulation.clearDeviceMetricsOverride"); await b.evaluate(`delete window.__shows`); }
 } };
 // Every entry's show at its own plinth (timechain-room-genesis.js `plinthIndex`, `watch`): a shared plinth's entries

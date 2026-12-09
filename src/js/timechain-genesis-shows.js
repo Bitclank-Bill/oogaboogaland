@@ -211,7 +211,10 @@
   const LABEL = { perUnit: 0.185, min: 9, max: 24 };
   // The caption strip's place under the hologram: pixels between the hologram's foot and it, and the least it stands
   // off the screen's foot. `top` the pixels the room's bar takes at the screen's top, which the hologram stays under.
-  const STRIP = { gap: 8, margin: 6, top: 68 };
+  // `least` the share of the window's height the room between the bar and the strip must have for the hologram to
+  // keep to it: on a screen shorter than that (a phone on its side under its browser's bars) it takes the whole window
+  // as it did before the strip was measured, the strip over its foot.
+  const STRIP = { gap: 8, margin: 6, top: 68, least: 1 / 3 };
   // The strip's height holding a script's longest caption (and its name over it) beside every button it may show,
   // measured in place and put back as it was, within one task, so nothing of it is ever drawn.
   const stripHeight = (ui, script, kicker) => {
@@ -415,14 +418,16 @@
     const strip = o.ui ? stripHeight(o.ui, script, kicker) + STRIP.gap + STRIP.margin : 0;
     const half = innerHeight / 2, k = half / Math.tan(o.fov / 2 * DEG), roomTop = Math.atan((half - STRIP.top) / k), roomFoot = Math.atan((strip - half) / k);
     const y0 = Math.max(STAGE.floor, o.eye.y + dist * Math.tan(low)), a0 = Math.atan2(y0 - o.eye.y, dist);
-    // A screen too short for the window and the strip under it: the window as tall as the room it has.
-    const y1 = Math.min(W.top || Infinity, W.under ? o.eye.y + (W.under.y - o.eye.y) * dist / (dist + W.under.r - STAGE.R) - W.under.gap : Infinity, o.eye.y + dist * Math.tan(Math.min(high, a0 + roomTop - roomFoot)));
+    // A screen too short for the window and the strip under it: the window as tall as the room it has; one with
+    // next to no room (or none: the strip taller than the screen leaves under the bar) the whole window.
+    const room = roomTop - roomFoot, roomy = room >= (high - low) * STRIP.least;
+    const y1 = Math.min(W.top || Infinity, W.under ? o.eye.y + (W.under.y - o.eye.y) * dist / (dist + W.under.r - STAGE.R) - W.under.gap : Infinity, o.eye.y + dist * Math.tan(roomy ? Math.min(high, a0 + room) : high));
     const scale = Math.min((y1 - y0) / Z.h, 2 * dist * Math.tan(hHalf) * STAGE.wide / Z.w);
     const foot = y0 - Z.foot * scale;
     group.position.x = cx; group.position.y = foot; group.position.z = cz;
     // The view turns to a little under the hologram's middle, so it stands clear of the caption at the screen's foot;
     // or, where that would put its top under the bar or its foot behind the strip, as near to that as keeps it clear.
-    const a1 = Math.atan2(y0 + Z.h * scale - o.eye.y, dist), look = Math.max(a1 - roomTop, Math.min(a0 - roomFoot, Math.atan2(foot + (Z.foot + Z.h * 0.4) * scale - o.eye.y, dist)));
+    const a1 = Math.atan2(y0 + Z.h * scale - o.eye.y, dist), mid = Math.atan2(foot + (Z.foot + Z.h * 0.4) * scale - o.eye.y, dist), look = roomy ? Math.max(a1 - roomTop, Math.min(a0 - roomFoot, mid)) : mid;
     const aim = { x: cx, y: o.eye.y + dist * Math.tan(look), z: cz };
     let turned = !o.turn;
     const sway = STAGE.sway * DEG;
