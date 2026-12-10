@@ -554,8 +554,9 @@
     return x<BL.pokerTerrace.inner && !inWalls(x,z) && Math.abs(z)<=G.RAIL.z+grow && x>=-G.RAIL.x-BL.pokerFloor.WEST_EXTENSION-grow; };
   const walkGround = (x,z) => {
     const P=BL.pokerPromenade,r=avatar?avatar.bodyRadius:.4,h=P.heightAt(x,z);
-    if(h>-Infinity)return P.heightAt(x-r,z)>-Infinity && P.heightAt(x+r,z)>-Infinity && P.heightAt(x,z-r)>-Infinity &&
-      P.heightAt(x,z+r)>-Infinity && P.railsClear(x,z,x,z,r)?h:-Infinity;
+    // On the lantern walk with room all round, its own height; else (its last metres over the walkway too) the walkway's.
+    if(h>-Infinity && P.heightAt(x-r,z)>-Infinity && P.heightAt(x+r,z)>-Infinity && P.heightAt(x,z-r)>-Infinity &&
+      P.heightAt(x,z+r)>-Infinity && P.railsClear(x,z,x,z,r))return h;
     return walkwayBand(x,z,-.1-r)?BL.pokerGlazing.TERRACE.top:-Infinity;
   };
   const nearGround = (x,z) => { const P=BL.pokerPromenade;
