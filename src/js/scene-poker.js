@@ -687,8 +687,6 @@
     if(pilot.player && !seated && carry.phase===IDLE && !panel.focused && seatTable<0 && nearPhoto())photo.open();
     else hud.toast("Walk up to the brass portrait camera.");
   };
-  const eastLimit = (p, inside) => Math.abs(p.z) < BL.pokerGlazing.OPEN || p.x > 25 && (Math.abs(p.z) <= BL.pokerTerrace.halfSpan || pilot?.player?.root.position.x > 25)
-    ? BL.pokerTerrace.outer(p.z) - 0.2 : inside;
   const currentSalon = () => salon < 0 ? null : BL.pokerSalons.ROOMS[salon];
   // Treads overlap vertically. During a hop, query under the walker using the support
   // height from just before the crew step changes the hop and then the root position.
@@ -1178,7 +1176,7 @@
     atClub=salon===2;
     const position = { x: d[4] + (r ? r.x : 0), y: r ? r.y : 0, z: d[5] + (r ? r.z : 0) };
     pilot.navigate({ position, yaw: salon < 0 || i === 2 ? Math.PI : 0, pitch: 0.2, dist: 3 });
-    keepCameraInside(); hud.setAreaLabel(r ? r.name : "Ember Den"); hud.toast(r ? r.name : "Ember Den");
+    constrainOrbit(); hud.setAreaLabel(r ? r.name : "Ember Den"); hud.toast(r ? r.name : "Ember Den");
   };
   const motionPose={},carPose={};
   // A lying body rests on its back: the root comes down from its standing height as the body tips over.
@@ -1398,18 +1396,6 @@
     c.save();BL.duel.birds(c,at.x,at.y,40,10,5,now/1000);c.restore();
   };
   const upperView = () => liftRide || roofLevel() || roofApproach();
-  // Over the glass roof the view stays above it; from the High Rollers deck and its bridge, level with the cornice, a
-  // view drawn back into the hall stays under it.
-  const clampUpper = p => {
-    if(liftRide || p.x>BL.pokerVault.WALL_X || Math.abs(p.z)>BL.pokerVault.WALL_Z)return;
-    const roof=BL.pokerVault.surfaceAt(p.x,renderer.kind==="canvas2d"),a=avatar.root.position;
-    if(a.y-avatar.baseY<BL.rollerMotion.height+1 && (BL.pokerSalons.onDeck(a.x,a.z) || BL.pokerSalons.onBridge(a.x,a.z)))p.y=Math.min(p.y,roof-.35);
-    else p.y=Math.max(p.y,roof+.26);
-  };
-  // The walkway and the terrace are one outdoors to the camera: while the Ooga stands on either, only the floor holds the
-  // camera and its target, so stepping from one to the other moves neither (a camera trailing over the walkway was pulled
-  // inside the terrace's end in a frame).
-  // The bridge and the island are outdoors too, and so is the forecourt to a view the Ooga has walked in ahead of.
   const onCrossing = () => { const Z = BL.pokerCrossing.ZONE; return crossing === Z.BRIDGE || crossing === Z.ISLAND; };
   const inTreasury=()=>salon<0 && avatar && avatar.root.position.y-avatar.baseY>=-.06 && BL.pokerTreasury.inside(avatar.root.position.x,avatar.root.position.z);
   const outdoors = () => inTreasury() || promenade || onCrossing() || !!avatar && (onTerrace(avatar.root.position.x, avatar.root.position.z) || salon<0 && westThreshold(avatar.root.position.x,avatar.root.position.z));
@@ -1447,7 +1433,14 @@
     }
     p.y=clamp(p.y,feet+margin,Math.min(feet+2.7,s.ceilingAt(a.x,a.z,support),s.ceilingAt(p.x,p.z,support))-margin);
   };
-  const clampTarget = p => { if(belowTerrace()){clampStairView(p,.40);return;} if(promenade){p.y=Math.max(.5,p.y);return;} if(upperView()){clampUpper(p);return;} if(outdoors() || salon===0 && p.x >= BL.pokerCrossing.FRONT_Z){p.y=Math.max(.5,p.y);return;} if (salon > 0 || salon===0) { salonClamp(p, currentSalon(), 0.6); return; } p.x = clamp(p.x, -22 - BL.pokerFloor.WEST_EXTENSION, eastLimit(p, 22)); p.z = clamp(p.z, -34, 34); p.y = clamp(p.y, 0.5, onTerrace(p.x,p.z)?Infinity:7); };
+  // The gaming floor, vault and roof deck share one orbit space, including the air
+  // outside the hall. Cold Storage and the chapel have their own interior framing.
+  const insideCameraRoom = p => salon === 1 || salon === 0 && !outdoors() && p.x < BL.pokerCrossing.FRONT_Z;
+  const clampTarget = p => {
+    if (belowTerrace()) clampStairView(p,.40);
+    else if (insideCameraRoom(p)) salonClamp(p,currentSalon(),.6);
+    else p.y=Math.max(.5,p.y);
+  };
   // On the island the camera keeps the ray from the Ooga's head (or the target, with no Ooga driven) to itself clear of
   // what stands solid there in 3D (`pokerLoungeExterior.solids`): the chapel to its eaves and roof, the buttress piers to
   // their tops, the parapet round the rim and the newels at its gap, and the island under its top, so the rock only where
@@ -1628,18 +1621,15 @@
   };
   const clampCamera = (p, mix) => {
     const x = p.x, y = p.y, z = p.z;
-    if(belowTerrace()){clampStairView(p,.22);return x!==p.x || y!==p.y || z!==p.z;}
-    if(promenade){p.y=Math.max(.35,y);return p.y!==y;}
-    if(upperView()){clampUpper(p);return p.y!==y;}
-    if(outdoors() || salon===0 && x >= BL.pokerCrossing.FRONT_Z){p.y=Math.max(.35,y);if(islandView())islandPull(p,mix);return p.x!==x||p.y!==y||p.z!==z;}
-    // Stay inside the wall finishes and columns, with clearance for the camera's near plane.
-    if (salon >= 0) { salonClamp(p, currentSalon(), 0.24); return p.x !== x || p.y !== y || p.z !== z; }
-    p.x = clamp(x, -23 - BL.pokerFloor.WEST_EXTENSION, eastLimit(p, 23)); const edge = p.x > 25 ? BL.pokerTerrace.halfSpan - .2 : 35.7;
-    // Over the terrace, as the Ooga walks in through the bay, the camera keeps the terrace's floor.
-    p.z = clamp(z, -edge, edge); p.y = onTerrace(p.x,p.z) ? Math.max(.35, y) : clamp(y, 0.8, 8.5);
+    if (belowTerrace()) clampStairView(p,.22);
+    else if (insideCameraRoom(p)) salonClamp(p,currentSalon(),.24);
+    else {
+      p.y=Math.max(.35,y);
+      if (islandView()) islandPull(p,mix);
+    }
     return p.x !== x || p.y !== y || p.z !== z;
   };
-  const keepCameraInside = () => {
+  const constrainOrbit = () => {
     const p = camera.position, x = p.x, y = p.y, z = p.z;
     if (!clampCamera(p) || islandView()) return;
     // Orbit/overhead views supply their own look direction; retain it when stopping at a wall.
@@ -2100,7 +2090,7 @@
       camera.target.x = T.x + (p.x - T.x) * 0.3; camera.target.z = T.z + (p.z - T.z) * 0.3;
       camera.target.y = BL.pokerModels.FELT_Y + 0.05 + 0.5 * seatPitch;
       camera.fov = 0.96;
-      keepCameraInside();
+      constrainOrbit();
     }
   };
   // Each frame: the peek eased in and out, the near tables (with a margin so one at the edge does not flicker), their
@@ -3727,7 +3717,7 @@
     input = BL.interact.create({ canvas: ctx.canvas, renderer: ctx.renderer, camera, hooks });
     pilot = BL.pilot.create({ renderer: ctx.renderer, canvas: ctx.canvas, camera, hud, presets, landing: "entrance", pitch: [-0.1, 1.3], dist: [3, 32],
       follow: { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] },
-      clampTarget, clampCamera, observeOrbit: keepCameraInside, jetpackStatus, ceilingAt: (x,z,feet,cave) => Math.min(undergroundCeiling(x,z,feet,cave),salon===0 ? chapelCeiling(x,z,0) : promenade || upperView() || onTerrace(x,z) || salon < 0 && crossing !== BL.pokerCrossing.ZONE.HALL ? Infinity : salon < 0 ? 8.5 : currentSalon().y + currentSalon().h - 0.2), coarse: matchMedia("(pointer: coarse)").matches, mayPossess,
+      clampTarget, clampCamera, observeOrbit: constrainOrbit, jetpackStatus, ceilingAt: (x,z,feet,cave) => salon===0 ? chapelCeiling(x,z,0) : salon===1 ? currentSalon().y+currentSalon().h-.2 : undergroundCeiling(x,z,feet,cave), coarse: matchMedia("(pointer: coarse)").matches, mayPossess,
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt: ground } });
     Object.assign(hooks, pilot.hooks, {
       onOrbit:(dx,dy)=>{
@@ -3964,7 +3954,7 @@
       entranceView = true;
       pilot.navigate({ position: { x: 3.8, y: 0, z: 31.9 }, yaw: -.16, pitch: .09, dist: 4.5, framed: true });
     }
-    keepCameraInside();
+    constrainOrbit();
     // Where the visit begins on the crossing, and its fog, before the first frame paints.
     { const C = BL.pokerCrossing, p = avatar.root.position; crossing = salon > 0 ? C.ZONE.HALL : C.worldZone(p.x, p.z); }
     stepVeil(0); fogFill(0);
@@ -4332,7 +4322,7 @@
         if(angle<closest){best=j;closest=angle;}
       }
       panel.showChairPlayer(best);
-    } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else keepCameraInside();
+    } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else constrainOrbit();
     stepSeated(dt, elapsed);
     blackjack.step(dt, (seatTable < 0 || holding()) && claim < 0 && !pendingStand && pilot.player === avatar && salon < 0 && !promenade &&
       !panel.focused && !watching && !leaving && carry.phase === IDLE && !liftRide && !photo.active && !telescope.active && Math.abs(avatar.root.position.y - avatar.baseY) < .18, elapsed, compactFloor.matches);
