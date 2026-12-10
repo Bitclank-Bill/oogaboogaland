@@ -260,6 +260,15 @@ What tends to go wrong, from the Oogas already here:
   with four modelled legs and a body at least 0.64 m tall and 0.52 m long at its current
   scale also runs with a distinct gait when its Ooga sprints or when it falls behind on
   foot. It goes back to walking once it catches up. No extra character flag is needed.
+  For a sprawling reptile, set `parts.dog.reptile = true`. List the fore left, fore right,
+  hind left and hind right hip nodes in that order. Each hip has one knee or elbow child
+  and that joint has one ankle child. Model the bend in their positions with neutral rotations
+  and unit joint scales. The optional tail is a chain of up to eight segments. The follower
+  plants its feet on the walk and raises its body into a diagonal trot at speed.
+  To bend the trunk, set `dog.spine = [pelvis, chest, neck]`. The pelvis and chest are
+  children of the pet root, with the neck under the chest. Attach the rear legs and
+  tail to the pelvis and the front legs to the chest. Put the pivots inside overlapping
+  body rings. The tail follows the stride with a delay that increases toward its tip.
 - **A face that does not match the body.** A block head carries the renderer's block detail;
   the modelled body is one flat colour.
 - **Random detail that moves other Oogas.** Vary by a fixed hash of the cell, never by

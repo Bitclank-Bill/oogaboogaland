@@ -63230,8 +63230,8 @@ const equipmentAppChecks = async () => {
       BL.characterWardrobe.apply(bill,{height:{item:'custom',version:null,height:118},pet:{item:'custom',version:null,size:150}});
       const petSized=Math.abs(dog.scale.x-petScale*1.5)<1e-9&&dog.geometry===petGeo;
       BL.characterWardrobe.apply(bill,null);
-      const petBack=dog.scale.x===petScale&&!BL.characterWardrobe.supports(cave,'pet')&&BL.characterWardrobe.supports(bill,'pet');
-      return {own,hidden,back,recent,evicted,petKept,petSized,petBack,noPetTile:!document.querySelector('.studio-tile[data-slot=pet]')};
+      const petBack=dog.scale.x===petScale&&BL.characterWardrobe.supports(cave,'pet')&&BL.characterWardrobe.supports(bill,'pet');
+      return {own,hidden,back,recent,evicted,petKept,petSized,petBack,sharedPetTile:!!document.querySelector('.studio-tile[data-slot=pet]')};
     })()`);
     record("equipment wardrobe: what a character hung on its own club stays off a borrowed weapon, outfit builds are kept to the most recent 32, and a pet keeps its size at any height and takes the Pet slot's alone",
       Object.values(borrowed).every(Boolean), JSON.stringify(borrowed));
@@ -63447,6 +63447,21 @@ const equipmentAppChecks = async () => {
     })()`));
     await b.screenshot(join(shots, "hat-variants-phone.png"));
     record("equipment catalog: duplicate and fork save/update checks keep a clean console", b.logs.length === 0, b.logs.join("\n"));
+    for (const [species, sizeClass] of [["crocodile","large"],["bearded-dragon","small"]]) {
+      await choose(species,"pet");
+      await wait(`__ooga.studio.cave.pet?.node.petSize===${JSON.stringify(sizeClass)}`, "Shared pet did not appear");
+      await b.evaluate("(()=>{const range=document.getElementById('studio-slot-pet-range');range.value='110';range.dispatchEvent(new Event('change'))})()");
+      const revision = saved.revision;
+      await b.evaluate("document.getElementById('studio-hat-save').click()");
+      await wait(`!BL.equipment.state.busy && BL.equipment.state.record.revision===${revision+1}`, "Pet choice did not save");
+      await b.open(address); await untilReady(b,30000);
+      await wait(`__ooga.studio.cave.pet?.node.petSize===${JSON.stringify(sizeClass)}`, "Saved pet did not return");
+      record("shared pets: " + species + " saves, reloads and keeps its individual scale",
+        saved.wardrobe?.pet.species === species && saved.wardrobe?.pet.size === 110
+        && await b.evaluate(`${chosen("pet")}.dataset.value===${JSON.stringify(species)} && document.getElementById('studio-slot-pet-range').value==='110'`));
+    }
+    await choose("original","pet");
+    await wait("!__ooga.studio.cave.pet","Original did not restore a previously petless avatar");
     writeFileSync(join(shots, "acceptance.json"), JSON.stringify({ fixture: true, network, versions: [item.current, second, third], screenshots: ["studio.png", "apple-hat.png", "apple-helmet-minimum.png", "hat-variants-phone.png"] }, null, 2) + "\n");
   } finally {
     releaseArchive?.();
