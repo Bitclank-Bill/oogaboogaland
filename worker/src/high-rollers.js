@@ -43,7 +43,7 @@ export function vacantEntry(s,from,to,now){
   if(!inside(to) || inside(from))return false;
   const floor=Math.abs(to.y)<.40?0:Math.abs(to.y-H)<.40?H:null;
   if(floor===null)return false;
-  return s.trip?!M.canBoard(s.trip,floor,now):s.floor!==floor;
+  return s.trip?!M.canBoard(s.trip,floor,now) && !(floor===H && M.upperDocked(s.trip,now)):s.floor!==floor;
 }
 export const guest=(s,id)=>s.grants.find(g=>g.id===id);
 export const passenger=(s,id)=>s.trip?.riders.find(r=>r.id===id);
@@ -224,9 +224,9 @@ export function advance(s,players,now){
   if(s.chase.length)pursue(s,players,now);
   else for(const g of s.guards)g.target=0;
   const a=s.catch;
-  if(a && now>=a.release){
+  if(a && now>=a.release && !s.guards[a.guard].patrol){
     const guard=s.guards[a.guard],[x,z]=a.path.at(-1);
-    guard.x=x;guard.z=z;guard.patrol=false;guard.target=0;
+    guard.x=x;guard.z=z;resume(guard,a.release);
   }
   if(a && now>=a.impact && !a.hit){
     if(!s.pane.broken)s.pane.event=a.event;
@@ -237,7 +237,7 @@ export function advance(s,players,now){
     if(p)M.caught(a,now,p);
     s.catch=null;
   }
-  if(!s.chase.length)for(const [index,g] of s.guards.entries())if(!g.patrol && s.catch?.guard!==index)resume(g,now);
+  for(const [index,g] of s.guards.entries())if(!g.patrol && s.catch?.guard!==index && (!s.chase.length || !g.target))resume(g,now);
   if(s.pane.broken && now>=s.pane.repair){
     const occupied=Array.from(players.values()).some(p=>p.zone==="emberden" && Math.abs(p.x-4.1)<1.8 && Math.abs(p.z+27)<1.8 && p.y>13 && p.y<18);
     if(occupied)s.pane.repair=now+1000;
@@ -257,7 +257,10 @@ export function delay(s,now){
   let due=Infinity;
   if(s.trip)due=Math.min(due,s.trip.end);
   if(s.chase.length)due=Math.min(due,now+125);
-  if(s.catch)due=Math.min(due,s.catch.hit?s.catch.end:s.catch.impact);
+  if(s.catch){
+    if(!s.guards[s.catch.guard].patrol)due=Math.min(due,s.catch.release);
+    due=Math.min(due,s.catch.hit?s.catch.end:s.catch.impact);
+  }
   if(s.pane.broken)due=Math.min(due,s.pane.repair);
   for(const g of s.grants)if(g.until && !controlled(s,g.id))due=Math.min(due,g.until);
   return Math.max(1,due-now);

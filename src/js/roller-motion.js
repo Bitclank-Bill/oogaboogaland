@@ -13,30 +13,25 @@
     return {from,to,start,close,arrive,end:arrive+exit,riders:[]};
   };
   const canBoard=(trip,floor,now)=>trip.from===floor && now<trip.close-(floor===0?0:950);
+  const upperDocked=(trip,now)=>trip.to===height && now>=trip.close+doors+travel;
   const clamp=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{t=clamp(t);return t*t*(3-2*t);};
   const mix=(a,b,t)=>a+(b-a)*t;
-  // Idle patrols walk the deck's outer aisles upright on the shared clock, round and round, stopping a while now and then
-  // to look out (`LOOP`: each corner or stop, how long it stops there in ms and which way it faces meanwhile), the two
-  // guards half a lap apart. A guard back from a chase (the room's `resume`: `back`, when it set off, and `ax`, `az`, the
-  // loop's point it walks to, along its aisle and then its cross aisle) picks the loop up there (`phase`). The room
-  // samples the same path once when pursuit starts.
-  const {lanes,centerX,crossAisles}=BL.pokerTreasuryLayout.deck;
+  // Both guards walk the outer aisles on the shared clock, half a lap apart.
+  // Returning from a chase, a guard rejoins the same loop at its saved phase.
+  const {lanes,crossAisles}=BL.pokerTreasuryLayout.deck;
   const [backAisle,,frontAisle]=crossAisles;
-  const WALK=.0011,LOOP=[[lanes[0],frontAisle,0,NaN],[centerX,frontAisle,7000,0],[lanes[4],frontAisle,0,NaN],[lanes[4],backAisle,6000,Math.PI/2],[lanes[0],backAisle,0,NaN]];
+  const WALK=.0011,LOOP=[[lanes[0],frontAisle],[lanes[4],frontAisle],[lanes[4],backAisle],[lanes[0],backAisle]];
   const legs=[];let PERIOD=0;
   for(let i=0;i<LOOP.length;i++){
-    const [x,z,hold,face]=LOOP[i],[nx,nz]=LOOP[(i+1)%LOOP.length],walk=Math.hypot(nx-x,nz-z)/WALK;
-    legs.push({x,z,hold,face,nx,nz,at:PERIOD,walk});PERIOD+=hold+walk;
+    const [x,z]=LOOP[i],[nx,nz]=LOOP[(i+1)%LOOP.length],walk=Math.hypot(nx-x,nz-z)/WALK;
+    legs.push({x,z,nx,nz,at:PERIOD,walk,face:Math.atan2(nx-x,nz-z)});PERIOD+=walk;
   }
   const loopAt=(t,out)=>{
     t=(t%PERIOD+PERIOD)%PERIOD;
-    for(const l of legs){
-      if(t<l.at+l.hold){out.x=l.x;out.z=l.z;out.moving=false;out.face=l.face;return out;}
-      if(t<l.at+l.hold+l.walk){
-        const k=(t-l.at-l.hold)/l.walk;
-        out.x=mix(l.x,l.nx,k);out.z=mix(l.z,l.nz,k);out.moving=true;out.face=Math.atan2(l.nx-l.x,l.nz-l.z);return out;
-      }
+    for(const l of legs)if(t<l.at+l.walk){
+      const k=(t-l.at)/l.walk;
+      out.x=mix(l.x,l.nx,k);out.z=mix(l.z,l.nz,k);out.moving=true;out.face=l.face;break;
     }
     return out;
   };
@@ -45,7 +40,7 @@
     let best=Infinity,time=0;
     for(const l of legs){
       const dx=l.nx-l.x,dz=l.nz-l.z,k=clamp(((x-l.x)*dx+(z-l.z)*dz)/(dx*dx+dz*dz)),d=Math.hypot(l.x+dx*k-x,l.z+dz*k-z);
-      if(d<best){best=d;time=l.at+l.hold+k*l.walk;}
+      if(d<best){best=d;time=l.at+k*l.walk;}
     }
     return time;
   };
@@ -73,9 +68,9 @@
     out.gate=trip.from===0?1-ease((elapsed-reach)/pull):out.y===0?out.open:0;
     out.grab=trip.from===0?ease(elapsed/reach)*(1-ease((elapsed-reach-pull)/460)):0;
     // On the terrace the loose clip travels from the side keeper to the receiving post before descent.
-    // On ascent the guard waits for the car to reach deck height before unhooking it.
-    const departing=trip.from===height,ropeTime=departing?elapsed:moving-travel;
-    const ropePull=departing?Math.min(2400,trip.close+doors-start-reach):1450;
+    // On ascent the guard parks the clip just as the cabin meets the landing.
+    const departing=trip.from===height,ropePull=departing?Math.min(2400,trip.close+doors-start-reach):1450;
+    const ropeTime=departing?elapsed:moving-travel+reach+ropePull;
     const sweep=ease((ropeTime-reach)/ropePull);
     out.ropeClosed=departing?sweep:1-sweep;
     out.ropeGrip=ease(ropeTime/reach)*(1-ease((ropeTime-reach-ropePull)/380));
@@ -185,5 +180,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,toss,board,doors,travel,exit,createTrip,canBoard,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
+  BL.rollerMotion={height,toss,board,doors,travel,exit,createTrip,canBoard,upperDocked,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
 })();

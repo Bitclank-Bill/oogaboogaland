@@ -399,13 +399,14 @@
   };
   let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, basement = null, preparedBasement = null, preparedTreasury = null, treasury = null, suiteVisit = null, stationActive = -1, unlistenExhibits = null, basementArea = "", updateWall = null, shownWins = null, nextMorningCheck = 0;
   let tablePrompt, tableQuestion, tableSit, tableWatch, roomLeave = null, chipsBoard = null, den = null, roomFocus = null, roomCanvas = null;
+  const defaultPatrol=Object.freeze({patrol:true});
   let rollerState=null,unlistenRollers=null;
   let liftTestChips=null,liftEligible=null,liftCheckAt=0,liftRequestAt=0,localTrip=null;
   let leftLift=null,localCall=null;
   const soloLift=()=>BL.net.state.room!=="live" && !BL.net.state.me;
   const entryAllowed=()=>soloLift()?(liftTestChips??savedChips())>=100000:liftEligible===true;
   const liftOpenAt=floor=>!rollerState?.trip?(rollerState?.floor??0)===floor:
-    BL.rollerMotion.canBoard(rollerState.trip,floor,BL.net.serverNow());
+    BL.rollerMotion.canBoard(rollerState.trip,floor,BL.net.serverNow()) || floor===BL.rollerMotion.height && BL.rollerMotion.upperDocked(rollerState.trip,BL.net.serverNow());
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
   // Out on the crossing (poker-crossing.js): `crossing` is the zone the visitor's Ooga stands in this frame (`ZONE`: the
   // hall, the bridge, the island, the chapel), `doorSlide` how far the chapel's inner leaves stand open (by the Ooga's
@@ -735,7 +736,7 @@
         if(Math.abs(bx-lift.x)>lift.doorHalf-r)return false;
         const dz=bz-lift.z;
         if(dz>1)return y+h<=lift.doorTop && gate>0 && dz<=lift.half+r+1;
-        return dz< -1 && y>=m.height && (y>=m.height+1.16 || m.ropeClear(bx-lift.x,dz,r,carPose.ropeClosed));
+        return dz< -1 && (y>=m.height || m.upperDocked(liftRide.trip,BL.net.serverNow())) && (y>=m.height+1.16 || m.ropeClear(bx-lift.x,dz,r,carPose.ropeClosed));
       }
       // The fixed shaft stays solid except for the open landing and the car behind it.
       const upper=salon===2,floor=upper?BL.rollerMotion.height:0;
@@ -1340,7 +1341,7 @@
   const stepLiftDoor=(dt,now)=>{
     const L=BL.pokerVault.LIFT,m=BL.rollerMotion,p=avatar.root.position;
     if(localTrip && now>=localTrip.end){
-      const floor=localTrip.to,admitted=floor===m.height && localTrip.riders.length>0;localTrip=null;
+      const floor=localTrip.to,admitted=floor===m.height && (localTrip.riders.length>0 || leftLift===localTrip.close && salon===2);localTrip=null;
       receiveRollers({revision:-1,floor,trip:null,guards:[],pane:{broken:false},admitted},true);
       if(localCall!==null){const call=localCall;localCall=null;if(call.floor!==floor)boardLift(call.floor,call.at);}
     }
@@ -1450,9 +1451,8 @@
     stepLiftDoor(dt,now);
     stepShards(dt);
     const s=rollerState;
-    if(!s)return;
     const m=BL.rollerMotion;
-    if(s.trip){
+    if(s?.trip){
       salons.liftPose(carPose.y,carPose.open,(s.trip.to>s.trip.from?1:-1)*(1-carPose.open),carPose.gate);
       for(const r of s.trip.riders){
         const body=remotes.body(r.id);
@@ -1465,14 +1465,14 @@
           m.rider(s.trip,r,now,motionPose);applyMotion(body,motionPose);
         }
       }
-    }else salons.liftPose(s.floor,1);
-    for(const n of room.vault.impact)n.visible=!s.pane.broken;
-    const a=s.held,live=!!a && now<a.release,mp=motionPose,body=a?heldBody(a.id):null;
+    }else if(s)salons.liftPose(s.floor,1);
+    if(s)for(const n of room.vault.impact)n.visible=!s.pane.broken;
+    const a=s?.held,live=!!a && now<a.release,mp=motionPose,body=a?heldBody(a.id):null;
     if(a)m.caught(a,now,mp);
     if(!live)guardHeading=NaN;
     const glyphs=!!rollerBeam && !rollerBeam.still;
-    for(let i=0;i<s.guards.length;i++){
-      const g=s.guards[i],rig=salons.guards[i],p=rig.root.position,code=guardCode[i];
+    for(let i=0;i<salons.guards.length;i++){
+      const g=s?.guards?.[i] ?? defaultPatrol,rig=salons.guards[i],p=rig.root.position,code=guardCode[i];
       // (the guard holding an Ooga is posed even when hidden from this floor: the Ooga it drags and throws follows its pose)
       if(!rig.root.visible && !(live && a.guard===i))continue;
       const catching=live && a.guard===i,want=glyphs && (!!g.target || catching);
@@ -1496,11 +1496,10 @@
         rig.grip("armL",dragHand);
         if(hidden)rig.root.visible=false;
       }else{
-        // A chase gallops on all fours, eased toward the room's steps so it runs smoothly between them.
-        // Patrolling it walks upright round the deck's outer aisles, turning to look out where it stops.
+        // Pursuit follows the room's steps. Between calls both guards walk the shared loop.
         const at=m.patrol(g,i,now,guardAt),k=g.target?Math.min(1,dt*12):1,x=p.x+(at.x-p.x)*k,zz=p.z+(at.z-p.z)*k;
-        if(Math.hypot(x-p.x,zz-p.z)>1e-4)rig.root.rotation.y=Math.atan2(x-p.x,zz-p.z);
-        else if(!g.target && Number.isFinite(at.face))rig.root.rotation.y=turnToward(rig.root.rotation.y,at.face,Math.min(1,dt*3));
+        if(at.moving)rig.root.rotation.y=turnToward(rig.root.rotation.y,at.face,Math.min(1,dt*12));
+        else if(Math.hypot(x-p.x,zz-p.z)>1e-4)rig.root.rotation.y=Math.atan2(x-p.x,zz-p.z);
         const speed=g.target ? 7.6 : at.moving ? m.WALK*1000 : 0;
         // its head turned to the Ooga it chases, as far as a neck turns, and tipped back to look up at one overhead, easing
         // back once it has none
@@ -1508,7 +1507,7 @@
         const look=to?Math.max(-1.2,Math.min(1.2,Math.atan2(Math.sin(Math.atan2(to.x-x,to.z-zz)-rig.root.rotation.y),Math.cos(Math.atan2(to.x-x,to.z-zz)-rig.root.rotation.y)))):0;
         const up=to?Math.max(0,Math.min(1.25,Math.atan2(to.y-(m.height+1),Math.hypot(to.x-x,to.z-zz)))):0;
         code.look+=(look-code.look)*Math.min(1,dt*10);code.up+=(up-code.up)*Math.min(1,dt*10);chaseMotion.headYaw=code.look;chaseMotion.headPitch=code.up;
-        rig.poseManaged(dt,x,m.height,zz,rig.root.rotation.y,speed,false,!g.target,"",chaseMotion);
+        rig.poseManaged(dt,x,m.height,zz,rig.root.rotation.y,speed,false,true,"",chaseMotion);
       }
       if(!glyphs)continue;
       if(catching && mp.beam>=0)rollerBeam.show(i,p.x,p.y,p.z,guardHeading,mp.beam,mp.beamIn,rig.root);

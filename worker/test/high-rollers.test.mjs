@@ -105,15 +105,15 @@ test("the fixed lift front admits a body only through the open cutout below the 
   assert.equal(M.frontClear(lift.x-4,face-.1,lift.x+4,face-.1,6,h,r,0),false);
   assert.equal(M.frontClear(lift.x-4,face-2,lift.x+4,face+2,6,h,r,0),false);
 });
-test("the terrace rope waits for the car, clears the aisle when parked, and closes before descent",()=>{
+test("the upper exit opens at docking and the rope closes before descent",()=>{
   const {z,x}=M.stanchion,pose={},start=1000;
   for(const boarding of [0,M.board]){
     const trip={from:0,to:M.height,start,close:start+boarding},dock=trip.close+M.doors+M.travel;
-    M.cabin(trip,dock-900,pose);assert.ok(pose.ropeWalk>0 && pose.ropeWalk<1);assert.equal(pose.ropeGrip,0);
-    M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.ropeWalk,1);
-    M.cabin(trip,dock+900,pose);assert.equal(pose.ropeGrip,1);assert.equal(pose.y,M.height);
-    assert.ok(pose.ropeClosed>0 && pose.ropeClosed<1);
-    M.cabin(trip,dock+2000,pose);assert.equal(pose.ropeClosed,0);assert.equal(pose.ropeWalk,0);
+    M.cabin(trip,dock-900,pose);assert.ok(pose.y<M.height && pose.ropeClosed>0 && pose.ropeClosed<1);assert.equal(pose.ropeGrip,1);
+    const outside=player(1,lift.x,M.height,lift.deckExitZ),inside=player(1,lift.x,M.height,lift.z);
+    assert.equal(R.vacantEntry({trip},outside,inside,dock-1),true);
+    assert.equal(R.vacantEntry({trip},outside,inside,dock),false);
+    M.cabin(trip,dock,pose);assert.equal(pose.y,M.height);assert.equal(pose.ropeClosed,0);assert.equal(pose.ropeWalk,0);
     assert.equal(M.ropeClear(0,z,.3,pose.ropeClosed),true);
     assert.equal(M.ropeClear(x,z,.3,pose.ropeClosed),false);
     trip.from=M.height;trip.to=0;
@@ -121,6 +121,22 @@ test("the terrace rope waits for the car, clears the aisle when parked, and clos
     M.cabin(trip,trip.close+M.doors,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.y,M.height);
     assert.equal(M.ropeClear(0,z,.3,pose.ropeClosed),false);
     M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.ropeWalk,0);assert.equal(pose.ropeGrip,0);
+  }
+});
+test("both guards walk without pauses through every corner of a full patrol",()=>{
+  const {guards}=R.fresh(),[back,,front]=globalThis.BL.pokerTreasuryLayout.deck.crossAisles;
+  const lap=2*(lanes[4]-lanes[0]+front-back)/M.WALK;
+  for(const [index,g] of guards.entries()){
+    const start=M.patrol(g,index,0,{}),p={},step=250;
+    let last=start;
+    for(let t=step;t<=lap+step;t+=step){
+      M.patrol(g,index,t,p);
+      const distance=Math.hypot(p.x-last.x,p.z-last.z);
+      assert.ok(p.moving && distance>=M.WALK*step/Math.SQRT2-1e-8 && distance<=M.WALK*step+1e-8);
+      last={...p};
+    }
+    M.patrol(g,index,lap,p);
+    assert.ok(Math.hypot(p.x-start.x,p.z-start.z)<1e-8);
   }
 });
 test("low intruders can evade, two guards reserve only one target, recovery survives a wake and clears the pane",()=>{
@@ -139,6 +155,7 @@ test("low intruders can evade, two guards reserve only one target, recovery surv
   R.advance(s,players,5000);
   const held=s.catch;assert.equal(held.id,7);
   const pose={},late={};
+  R.advance(s,players,held.release);assert.ok(s.guards.every(g=>g.patrol));
   M.caught(held,held.release,pose);
   assert.deepEqual([pose.x,pose.z],[0,-42.2]);
   R.disconnect(s,p.id,held.release+1);
