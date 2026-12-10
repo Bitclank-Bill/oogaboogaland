@@ -155,7 +155,7 @@
     parts.push(M.moved(M.turnedX(M.merge(...sign), -.35), -1.9, .796, -.64));
     return M.merge(...parts);
   };
-  const build = (places, kit, lite) => {
+  const build = (places, kit, lite, hallFixtures = true) => {
     const PM = BL.pokerModels, felt = top(lite), chips = BL.pokerChips;
     const chipsByDetail = chips.geometry();
     const tray = floatTray(lite);
@@ -181,7 +181,7 @@
       }
       return columns.get(key);
     };
-    const cable = M.merge(M.beam(0, 3.8, 0, 0, BL.pokerVault.FOOT, 0, .035, "#b49252"),
+    const cable = hallFixtures && M.merge(M.beam(0, 3.8, 0, 0, BL.pokerVault.FOOT, 0, .035, "#b49252"),
       M.box({ w: 1.34, h: .55, d: .11, color: "#16423e", offset: { x: 0, y: 4.17, z: 0 } }),
       wave(0, 4.17, .077, .88), wave(0, 4.17, -.077, .88));
     const node = (root, geometry, x=0, y=0, z=0) => {
@@ -197,9 +197,11 @@
         marker.visible = j >= 0;
         if (marker.visible) { marker.position.x = seats[j].x; marker.position.z = seats[j].z; }
       };
-      const numerals = BL.poolModels.carve(String(i + 1), { joined: true, cell: .09, color: "#ffe1a1", emissive: .55 });
-      const digit = M.moved(numerals.geometry, -numerals.width / 2 + .09, 4.76, 0);
-      node(root, M.merge(M.box({ w: .66, h: .62, d: .12, color: "#16423e", offset: { x: 0, y: 4.57, z: 0 } }), digit, M.turnedY(M.merge(digit), Math.PI)));
+      if (hallFixtures) {
+        const numerals = BL.poolModels.carve(String(i + 1), { joined: true, cell: .09, color: "#ffe1a1", emissive: .55 });
+        const digit = M.moved(numerals.geometry, -numerals.width / 2 + .09, 4.76, 0);
+        node(root, M.merge(M.box({ w: .66, h: .62, d: .12, color: "#16423e", offset: { x: 0, y: 4.57, z: 0 } }), digit, M.turnedY(M.merge(digit), Math.PI)));
+      }
       node(root, kit.base);
       // The float behind the betting arc uses the same denominations as the wagers on the felt.
       let colours = lite ? chipsByDetail.lite : chipsByDetail.full;
@@ -212,8 +214,8 @@
         for (const pile of stacks) for (const n of pile) n.geometry = column(next, n.denom, n.chips);
         for (const pile of [...wagers, ...gives]) for (const chip of pile) chip.geometry = next[chip.denom];
       };
-      const shade = node(root, kit.shade);
-      node(root, cable);
+      const shade = hallFixtures ? node(root, kit.shade) : null;
+      if (hallFixtures) node(root, cable);
       for (const s of seats) {
         const chair = node(root, kit.chair, s.x, 0, s.z); chair.rotation.y = s.yaw; chairs.push(chair);
         wagers.push([]);

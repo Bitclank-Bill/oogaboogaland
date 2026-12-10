@@ -46,20 +46,33 @@
       return g;
     };
     // One continuous material on each slab, subdivided for local Canvas face ordering.
+    const floorThickness=.50;
     const slab=(y,h)=>{
       const g=M.geometry(),tone=BL.math.hexToRgb("#497892"),light=BL.math.hexToRgb("#628da6");
       for(let j=0;j<5;j++)for(let i=0;i<8;i++){
         const x=bounds.x0+i*5,z=bounds.z0+j*6.5;
-        for(const side of [-1,1]){
-          const yy=side>0?y:y-h,ids=[[x,z],[x,z+6.5],[x+5,z+6.5],[x+5,z]].map(([xx,zz])=>M.pushVert(g,xx,yy,zz));
-          M.face(g,side>0?ids:ids.reverse(),(i+j)%3?tone:light,{emissive:.32});
-        }
+        const corners=[[x,z],[x,z+6.5],[x+5,z+6.5],[x+5,z]];
+        const top=corners.map(([xx,zz])=>M.pushVert(g,xx,y,zz));
+        const bottom=corners.map(([xx,zz])=>M.pushVert(g,xx,y-h,zz));
+        const color=(i+j)%3?tone:light,finish={emissive:.32};
+        M.face(g,top,color,finish);
+        M.face(g,[bottom[3],bottom[2],bottom[1],bottom[0]],color,finish);
+        // Close only the perimeter. Its narrow facets use the same ice atlas and frost as the broad faces.
+        const rim=(a,b)=>M.face(g,[top[a],bottom[a],bottom[b],top[b]],color,finish);
+        if(i===0)rim(0,1);
+        if(j===4)rim(1,2);
+        if(i===7)rim(2,3);
+        if(j===0)rim(3,0);
       }
-      node(ice(g,true));
-      for(const x of [bounds.x0,bounds.x1])parts.push(box(x,y-h/2,-53.25,.05,h,32.5,"#47758b"));
-      for(const z of [bounds.z0,bounds.z1])parts.push(box(0,y-h/2,z,40,h,.05,"#47758b"));
+      ice(g,true);
+      if(g.imageSurface){
+        // Sample a narrow course of the wall-height ice grain along the rim.
+        g.imageSurface.atlasMin[1]=-floorThickness;
+        g.imageSurface.atlasMax[1]=bounds.deck;
+      }
+      node(g);
     };
-    slab(0,.50);slab(bounds.deck,.6);install();
+    slab(0,floorThickness);slab(bounds.deck,.6);
     const COURSES=4,course=bounds.ceiling/COURSES,depth=(bounds.z1-bounds.z0)/9;
     for(const x of [bounds.x0+.45,bounds.x1-.45]){
       const side=x<0?1:-1;

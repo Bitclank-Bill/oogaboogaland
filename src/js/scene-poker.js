@@ -6,10 +6,11 @@
   const presets = { entrance: { yaw: 0, pitch: 0.48, dist: 18, target: { x: 0, y: 1, z: 17 } } };
   const VIEW_NAMES = { entrance: "Overview" };
   let tableView = false, entranceView = false, blackjack = null;
+  const hallLights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
   const renderOpts = { clear: [0.1, 0.12, 0.09], sky: [0.62, 0.57, 0.45], ground: [0.31, 0.36, 0.27],
     direct: [0.88, 0.77, 0.58], directStrength: 0.38, ambientFloor: 0.48, sun: { x: 0.2, y: 1, z: 0.3 },
     shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, stableShadowCasters: true, bloomStrength: 0.24,
-    lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 11 };
+    lights: hallLights, lightCount: 11 };
   let root, camera, input, hud, panel, pilot, fx, people, avatar, room, mirror, game, world, session, go;
   let leaving = false, timer = 0, selected = 0, pendingStand = false, seatTable = -1, shownCountdown = null;
   // The tables' count (pokerRules.TABLES) arrives with the deferred rules, so everything sized by it is made on the first
@@ -387,7 +388,7 @@
   // lamps follow in tier order, put in on `enter` and again on walking back from the lounge, whose shrine lights take
   // slots past them.
   const installHallLamps = () => {
-    const models = BL.pokerModels, lights = renderOpts.lights;
+    const models = BL.pokerModels, lights = hallLights;
     let offset = models.HALL_SLOTS * 8;
     lights.set(models.CLUB_LIGHTS, offset); offset += models.CLUB_LIGHTS.length;
     hallLightCount = offset / 8;
@@ -4433,7 +4434,7 @@
       && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z;
     if (!inExit) exitHeld = false; else if (!leaving && !exitHeld) leaveFloor();
     // Every table's light fits the lowest renderer tier; selected table goes first.
-    const near = selected, lights = renderOpts.lights;
+    const near = selected, lights = hallLights;
     if (room.root.visible) {
       terraceScope.updateService(elapsed,calm,salon<0?pilot.player:null,fx,engineBlockAge);
       room.updateInstruments(elapsed,calm,BL.chain.snapshot);
@@ -4553,14 +4554,10 @@
       lights[0]=b.x-.9; lights[1]=2.55; lights[2]=b.z+2.65; lights[3]=5.6;
       lights[4]=2.7; lights[5]=2.18; lights[6]=1.68;
     }
+    renderOpts.lights=salon===2 ? salons.high.lights : hallLights;
     if (salon === 2) {
-      for(let k=0;k<8;k++){
-        const o=k*8,q=BL.highRollers.places[k];
-        lights[o]=q.x;lights[o+1]=18.35;lights[o+2]=q.z;
-        lights[o+3]=10;lights[o+4]=2.46;lights[o+5]=1.78;lights[o+6]=1.02;
-      }
       renderOpts.ambientFloor=Math.max(renderOpts.ambientFloor,.47);
-      renderOpts.lightCount=8;
+      renderOpts.lightCount=salons.high.lights.length/8;
     }
     if(inLowerCore && avatar.root.position.y-avatar.baseY< -5.3){
       const lamps=BL.pokerBasement.lighting(avatar.root.position.y-avatar.baseY);
@@ -4847,6 +4844,7 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
+    renderOpts.lights=hallLights;
     scene.input = scene.debug = null;
     hallSide = null; hallHidden = false;
     hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = snow = null;

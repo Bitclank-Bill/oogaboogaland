@@ -295,8 +295,8 @@
       }
     });
     const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,mesh);
-    const roofScope=BL.pokerTerrace.mount({x:0,y:club.y+1.62,z:-68});
-    high.solids.push({x:0,z:-14.75,w:.62,d:.62});
+    const roofScope=BL.pokerTerrace.mount({x:0,y:club.y+1.62,z:high.scopeZ});
+    high.solids.push({x:0,z:high.scopeZ-club.z,w:.62,d:.62});
     S.addChild(root,roofScope.root);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back
     // to the bar does.
