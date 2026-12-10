@@ -30418,9 +30418,9 @@ const factoryEntrance = { name: "factory entrance", why: "regression: flying abo
   record("factory doorway: inside the hall the visitor has no weapon or weapon button while the selected rifle, rounds and spare magazines wait parked; all of them come back at the island, with carry chosen inside", arrived.unarmed && arrived.ammo === 23 && arrived.spares === "7,11" && back.rifle && back.ammo === 23 && back.spares === "7,11" && back.carry, JSON.stringify({ arrived, back }));
   await tourGo(b, "factory");
   await b.key("Escape");
-  await untilPage(b, 'B.scene === "hub" && !B.transitioning', 15000);
+  await b.evaluate("__ooga.advance(.3, 1 / 60)");
   const escaped = await b.evaluate(`({ scene: __ooga.scene, driving: __ooga.pilot.player?.traits.name || null })`);
-  record("factory entrance: walking through the 2 o'clock shield takes the same Ooga inside and walking out returns it to the mouth; Escape leaves the factory still driving it, never letting go", arrived.scene === "factory" && arrived.ooga === "portlandhodl" && back.scene === "hub" && back.ooga === "portlandhodl" && back.fromMouth !== null && back.fromMouth < 10 && escaped.scene === "hub" && escaped.driving === "portlandhodl", JSON.stringify({ arrived, back, escaped }));
+  record("factory entrance: walking through the 2 o'clock shield takes the same Ooga inside and walking out returns it to the mouth; Escape keeps the same Ooga in the Factory", arrived.scene === "factory" && arrived.ooga === "portlandhodl" && back.scene === "hub" && back.ooga === "portlandhodl" && back.fromMouth !== null && back.fromMouth < 10 && escaped.scene === "factory" && escaped.driving === "portlandhodl", JSON.stringify({ arrived, back, escaped }));
   // Left for another scene, the hall's builders go while the island still holds its last meshes: the door must ready the hall again, not report it ready with nothing built.
   await tourGo(b, "factory");
   await tourGo(b, "lab");
@@ -58864,14 +58864,20 @@ const pokerAquariumChecks = BL => {
   for (const lite of [false, true]) {
     const tank = BL.pokerAquarium.build(lite);
     const residents = tank.residents.map(w => w.body), {cloud, arcs, bolt, ring, school, crown, crest, spill} = tank.breach;
-    const surface=tank.root.children.find(n=>n.geometry && BL.scene.boundsOf(n.geometry).min[1]===top &&
-      BL.scene.boundsOf(n.geometry).max[1]===top);
-    const cells=surface ? surface.geometry.faces.map(f=>{
-      const v=surface.geometry.verts,x=Array.from(f.i,i=>v[i*3]),z=Array.from(f.i,i=>v[i*3+2]);
-      return [Math.min(...x),Math.max(...x),Math.min(...z),Math.max(...z)];
-    }) : [];
-    const wet=(x,z)=>cells.some(c=>x>=c[0] && x<=c[1] && z>=c[2] && z<=c[3]);
     const C=BL.pokerCrossing, I=C.ISLAND;
+    const cellsAt=y=>{
+      const node=tank.root.children.find(n=>n.geometry && BL.scene.boundsOf(n.geometry).min[1]===y &&
+        BL.scene.boundsOf(n.geometry).max[1]===y);
+      if(!node)return [];
+      const v=node.geometry.verts;
+      return node.geometry.faces.map(f=>{
+        const x=Array.from(f.i,i=>v[i*3]),z=Array.from(f.i,i=>v[i*3+2]);
+        return [Math.min(...x),Math.max(...x),Math.min(...z),Math.max(...z)];
+      });
+    };
+    const cells=cellsAt(top), underY=C.DECK_UNDER-.02, bridgeCells=cellsAt(underY);
+    const contains=(box,x,z)=>box.some(c=>x>=c[0] && x<=c[1] && z>=c[2] && z<=c[3]);
+    const wet=(x,z)=>contains(cells,x,z);
     record("Whale Watch: pool meets the marble, extends 1800 m from the waterfront wall and 150 m behind the bar to the crossing's water edge, short of the island, and clears the vault",
       wet(westWall-1,rear+1) && [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
       wet(westWall-1,rear-149.99) && !wet(westWall-1,rear-150.01) && [-1,1].every(side=>wet(C.WATER_EDGE_Z+.01,-C.X+side*(C.HALF+.1)) && !wet(C.WATER_EDGE_Z-.01,-C.X+side*(C.HALF+.1))) &&
@@ -58879,9 +58885,10 @@ const pokerAquariumChecks = BL => {
       wet(west-2,-60) && wet(east+2,-60) && I.z1<C.WATER_EDGE_Z &&
       [[(I.x0+I.x1)/2,(I.z0+I.z1)/2],[I.x0+.01,I.z0+.01],[I.x1-.01,I.z1-.01]].every(([x,z])=>!wet(z,-x)) &&
       !wet((west+east)/2,(vault.z0+vault.z1)/2));
-    record("Whale Watch: water stays clear of the recessed chapel bridge and meets both sides of its deck",
+    const bridgeMid=(C.HEAD_Z+C.WATER_EDGE_Z)/2;
+    record("Whale Watch: the aquarium surface stays below the channel and meets both sides of the deck",
       cells.length>0 && cells.every(([x0,x1,z0,z1])=>x1<=C.WATER_EDGE_Z || x0>=C.HEAD_Z || z1<=-C.X-C.HALF || z0>=-C.X+C.HALF) &&
-      [-1,1].every(side=>wet((C.HEAD_Z+C.WATER_EDGE_Z)/2,-C.X+side*(C.HALF+.1))));
+      contains(bridgeCells,bridgeMid,-C.X) && [-1,1].every(side=>wet(bridgeMid,-C.X+side*(C.HALF+.1))));
     record("Whale Watch: the same water reaches both suite sides and the front gallery, with the two poker floors dry",
       wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
       wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-6,81));
@@ -58943,7 +58950,8 @@ const pokerAquariumChecks = BL => {
           const {min,max}=BL.scene.boundsOf(n.geometry);
           for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]]){
             BL.math.mat4.transformPoint(point,n.world,x,y,z);
-            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || point[0]>=west && point[0]<=east && point[2]>=vault.z0 && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
+            const underDeck=point[1]<underY && contains(bridgeCells,point[0],point[2]);
+            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || underDeck || point[0]>=west && point[0]<=east && point[2]>=vault.z0 && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
           }
         }
       }

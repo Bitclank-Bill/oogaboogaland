@@ -12,7 +12,7 @@
   // The balustrade's line, on the gap's newels; the walk keeps to the deck's HALF inside the kerbs.
   const EDGE = G.BRIDGE_HALF, KERB = G.BRIDGE_KERB;
   // The slab and transverse beams sit below the channel lining, including at the pier caps.
-  const RUNNER = BL.pokerFloor.gallery.CHANNEL_HALF, UNDER = C.DECK_Y + BL.pokerFloor.gallery.CODE_BED - .04;
+  const RUNNER = BL.pokerFloor.gallery.CHANNEL_HALF, UNDER = C.DECK_UNDER;
   const CAP = .04, RETURN = CAP + .005;
   const START = C.HEAD_Z, FLAME = "#ffd27a", BRONZE = "#5a4630";
   const box = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
