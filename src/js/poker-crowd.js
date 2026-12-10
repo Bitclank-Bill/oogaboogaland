@@ -523,7 +523,8 @@
         m.agent = BL.agent.create({ groundAt: ground, walkable: gorillaWalkable, form: "ape", x: s.x, z: s.z, heading: s.yaw, scale: GORILLA_SCALE });
         m.root = m.agent.root; m.parts = m.agent.parts; m.bodyRadius = GORILLA.bodyRadius;
         dressStaff(m);
-        BL.pokerHoliday.santa(m.agent);
+        // (the floor's watchers, security and the pit boss, keep a bare head; the waiters wear December's hat)
+        if (m.type !== "security" && m.type !== "pitBoss") BL.pokerHoliday.santa(m.agent);
       } else {
         dressed(m, m.traits);
         const p = m.parts, r = m.rest;
@@ -782,7 +783,12 @@
     };
     const slideIn = (m, x, z, yaw, seconds, next) => { m.backX = m.x; m.backZ = m.z; slideTo(m, x, z, yaw, seconds, next); };
     const slideOut = (m, seconds, next) => slideTo(m, m.backX, m.backZ, Math.atan2(m.backX - m.x, m.backZ - m.z), seconds, next);
-    const walkAgent = m => { m.waypoint[0].x = m.route[m.i * 2]; m.waypoint[0].z = m.route[m.i * 2 + 1]; m.agent.walk(m.waypoint); m.agent.setGait("upright"); };
+    const walkAgent = m => {
+      m.waypoint[0].x = m.route[m.i * 2]; m.waypoint[0].z = m.route[m.i * 2 + 1];
+      m.agent.walk(m.waypoint);
+      // As in the Arcade, gallop keeps steer from re-rolling the gait mid-stride. Staff walk upright over it.
+      m.agent.setGait("gallop"); m.agent.setGait("upright");
+    };
     // Sitting down blends from where the route ended onto the seat in 0.4 s, and standing up back the same way.
     const sitDown = (m, s, seconds) => {
       // `seatY` is where the hip comes to rest: the seat's top and the sitter's lift over it.
@@ -1070,8 +1076,6 @@
         if (blocked(m, wx / w, wz / w)) { if (a.walking) a.place(m.x, m.z, a.heading); hold(m, dt); }
         // Not walking short of its waypoint: walled in on the last step, or let go after giving way. It tries again.
         else if (!a.walking) { hold(m, dt); if (!m.pending && m.state === "walk") walkAgent(m); }
-        // The agent re-rolls its gait as it goes; staff keep upright.
-        if (a.walking) a.setGait("upright");
       }
       a.update(dt);
       const p = a.root.position;

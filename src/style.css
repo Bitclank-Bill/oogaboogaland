@@ -1034,6 +1034,19 @@ body[data-active-scene="block"] .mode-hud {
   cursor: default;
 }
 
+/* The Commons' emoji button, the Ember Den's Emote button (#poker .poker-seated-plan [data-seated-act="emote"]) as it
+   is: a quiet translucent square with the line smiley, ringed and lit green while its picker is open. */
+.commons-emoji {
+  flex: none; display: grid; place-items: center; width: 44px; min-height: 38px; padding: 0;
+  color: #f5efdf; background: color-mix(in srgb, #f5efdf 6%, transparent);
+  border: 1px solid color-mix(in srgb, #f5efdf 16%, transparent); border-radius: 10px; box-shadow: none; cursor: pointer;
+}
+.commons-emoji:not(:disabled):hover { background: color-mix(in srgb, #f5efdf 11%, transparent); border-color: color-mix(in srgb, #f5efdf 32%, transparent); }
+.commons-emoji:focus-visible { outline: 3px solid #f4dda2; outline-offset: 3px; }
+.commons-emoji[aria-expanded="true"] { background: #2e7d5b4d; border-color: #6fe0a4; }
+.commons-emoji[aria-expanded="true"] .poker-emote-line { color: #6fe0a4; }
+.commons-emoji:disabled { opacity: 0.45; cursor: default; }
+
 /* Private conversations (#188): a switch between the island's chat and the private one, which has its own blue tint
    and lock, so a line meant for one person is never typed into the island's by mistake. */
 .pm-switch { display: flex; flex: none; gap: 6px; }
@@ -1253,12 +1266,8 @@ body[data-active-scene="block"] .mode-hud {
   #chat-panel > .panel-title .people-close { flex: none; min-width: 40px; height: 40px; }
   #chat-panel > .panel-title h2 { min-width: 0; }
 
-  /* The drawer's room goes to the conversation: the about note waits for full screen, and the account's voice buttons
-     and name share one row under the composer. */
+  /* The drawer's room goes to the conversation: the about note waits for full screen. */
   #chat-panel > .panel-title > .chat-about { display: none; }
-  #chat-panel > .panel-foot > .account { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
-  #chat-panel > .panel-foot > .account > .account-actions { flex: 0 1 auto; min-width: 0; }
-  #chat-panel > .panel-foot > .account > .account-who { flex: 0 1 auto; justify-content: flex-end; gap: 8px; }
 
   /* Folded until the pencil opens it, or a keyboard or script focuses its field. */
   #chat-panel:not([data-naming]) > .chat-identity:not(:focus-within) { height: 0; margin-bottom: -6px; overflow: hidden; }
@@ -1277,6 +1286,7 @@ body[data-active-scene="block"] .mode-hud {
   #chat-panel .chat-form input,
   #chat-panel .chat-display-form input { min-height: 48px; font-size: 16px; }
   #chat-panel .chat-left { font-size: 11px; }
+  #chat-panel .commons-emoji { min-height: 48px; }
   #chat-panel .chat-send { min-width: 76px; min-height: 48px; padding: 0 16px; font-size: 13px; font-weight: 700; }
   #chat-panel .chat-display-save { min-height: 48px; padding: 0 14px; font-size: 11px; }
   #chat-panel .pm-switch-button { min-height: 40px; font-size: 11px; }
@@ -1310,7 +1320,7 @@ body[data-active-scene="block"] .mode-hud {
   .sheet[data-dock="bottom"][data-open="true"]:not([hidden]):has(#chat-panel:not([hidden])) ~ :is(.joysticks, .bottom-hud > .act) { display: none !important; }
   #chat-panel > .panel-title { min-height: 36px; }
   #chat-panel .chat-tool:not([hidden]), #chat-panel > .panel-title .people-close { height: 36px; min-width: 36px; }
-  #chat-panel .chat-form input, #chat-panel .chat-display-form input, #chat-panel .chat-send, #chat-panel .chat-display-save { min-height: 44px; }
+  #chat-panel .chat-form input, #chat-panel .chat-display-form input, #chat-panel .chat-send, #chat-panel .commons-emoji, #chat-panel .chat-display-save { min-height: 44px; }
   #chat-panel .chat-row { padding: 6px 0; }
 }
 
@@ -2413,46 +2423,28 @@ body[data-active-scene="block"] .mode-hud {
 
 .reaction-picker-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 
-.reaction-tones { display: flex; gap: 4px; }
 
-.reaction-tone {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  background: #ffcc4d;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-}
-
-.reaction-tone[data-tone="1"] { background: #f7dece; }
-.reaction-tone[data-tone="2"] { background: #f3d2a2; }
-.reaction-tone[data-tone="3"] { background: #d5ab88; }
-.reaction-tone[data-tone="4"] { background: #af7e57; }
-.reaction-tone[data-tone="5"] { background: #7c533e; }
-.reaction-tone[aria-checked="true"] { border-color: var(--accent); }
-.reaction-tone:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-.reaction-hearts {
+/* The slot's emoji in each of its colours, under the search (reaction-bar.js `paintColours`). */
+.reaction-colours {
   display: flex;
-  flex-wrap: wrap;
   gap: 2px;
 }
+.reaction-colours[hidden], .reaction-colour[hidden] { display: none; }
 
-.reaction-heart {
-  width: 24px;
-  height: 24px;
+.reaction-colour {
+  flex: 0 1 30px;
+  min-width: 0;
+  height: 30px;
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
   background: none;
-  font: 14px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font: 18px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   cursor: pointer;
 }
 
-.reaction-heart[aria-checked="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); }
-.reaction-heart:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.reaction-colour[aria-checked="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); }
+.reaction-colour:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .reaction-picker-nav {
   display: flex;
@@ -2473,7 +2465,12 @@ body[data-active-scene="block"] .mode-hud {
   cursor: pointer;
 }
 
-.reaction-picker-jump { flex: 1; height: 26px; font-size: 16px; }
+/* The group bar, as on the iPhone's emoji keyboard: white line icons, dimmed but for the group in view, which a rounded
+   highlight stands behind (reaction-bar.js `spy`). */
+.reaction-picker-jump { flex: 1; display: grid; place-items: center; height: 30px; color: rgba(243, 239, 228, 0.5); }
+.reaction-picker-jump[hidden] { display: none; }
+.reaction-picker-jump svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.reaction-picker-jump[data-active] { color: #fff; background: rgba(243, 239, 228, 0.16); }
 
 .reaction-picker-jump:hover,
 .reaction-choice:hover,
@@ -2509,7 +2506,7 @@ body[data-active-scene="block"] .mode-hud {
   grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
 }
 
-.reaction-choice { height: 34px; font-size: 22px; }
+.reaction-choice { height: 34px; font-size: 22px; -webkit-touch-callout: none; user-select: none; }
 
 .reaction-picker-foot { display: flex; justify-content: flex-end; }
 .reaction-picker .reaction-picker-reset { color: var(--muted); font-size: 10px; }
@@ -2518,8 +2515,7 @@ body[data-active-scene="block"] .mode-hud {
   .reaction { height: 44px; }
   .reaction-choice { height: 40px; }
   .reaction-picker-set { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
-  .reaction-tone { width: 26px; height: 26px; }
-  .reaction-heart { width: 32px; height: 32px; font-size: 18px; }
+  .reaction-colour { flex-basis: 36px; height: 36px; font-size: 20px; }
 }
 
 /* Dropout consent stays compact; its explanation opens from the adjacent question mark. */
@@ -13435,8 +13431,8 @@ body[data-raid-mirror] #overlay {
 #poker button[aria-pressed="true"]:not(:disabled):hover { background: #2e7d5b4d; border-color: #6fe0a4; }
 #poker .poker-primary:not(:disabled):hover { filter: brightness(1.08); }
 /* Leaving (the leave dialogs' Leave, the seat's Stand up) is an outline in red: easy to find, never the loudest thing. */
-#poker dialog:is(.poker-leave, .poker-sheet) :is([data-poker="confirm-leave"], [data-poker="room-confirm"]) { color: #ffb4a6; background: transparent; border-color: #e5533d99; }
-#poker dialog:is(.poker-leave, .poker-sheet) :is([data-poker="confirm-leave"], [data-poker="room-confirm"]):not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
+#poker dialog:is(.poker-leave, .poker-sheet) :is([data-poker="confirm-leave"], [data-poker="room-confirm"], [data-bj="leave-confirm"]) { color: #ffb4a6; background: transparent; border-color: #e5533d99; }
+#poker dialog:is(.poker-leave, .poker-sheet) :is([data-poker="confirm-leave"], [data-poker="room-confirm"], [data-bj="leave-confirm"]):not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
 /* The Ember Den tab's pages (poker-den.js): the tables, the visitor's seat, how to play and their settings, one at a time. */
 .den-nav { display: flex; gap: 3px; margin: 0; padding: 3px; border-radius: var(--ui-r-btn); background: #1b1713; }
 .den-nav button { flex: 1 1 auto; min-height: 36px; padding: 4px 6px; border: 0; border-radius: var(--ui-r-in); background: none; color: #cfc6b4; font: 700 12px var(--ui-font); white-space: nowrap; cursor: pointer; }
@@ -13512,11 +13508,10 @@ dialog.poker-rules > details.bj-rules { margin: 0 20px 14px; font-size: 13.5px; 
 #blackjack-panel .poker-seated-own { overflow-y: auto; overscroll-behavior: contain; }
 #blackjack-panel .poker-seated-own > * { flex: none; }
 #blackjack-panel .poker-seated-own > .poker-players { flex: 0 1 auto; }
-#blackjack-panel .poker-players-list { height: auto; flex: 0 1 auto; max-height: none; }
+#blackjack-panel .poker-players-list { height: auto; flex: 0 1 auto; max-height: none; grid-auto-rows: max-content; }
 #blackjack-panel .poker-seated-plan > div { flex-wrap: nowrap; }
 #blackjack-panel .poker-seated-plan > div > button { flex: 1 1 0; min-width: 0; padding-inline: 4px; }
 #blackjack-panel .poker-players-five .poker-seated-card { width: 100%; }
-#blackjack-panel .poker-players-board[data-turn] .poker-players-stage { color: var(--ui-on-text); }
 #blackjack-panel .bj-total { font-size: calc(15px * var(--lk)); color: var(--pk-bright); }
 /* A row's third card on overlaps the last, so any hand keeps the room of two. */
 #blackjack-panel .poker-players-cards[data-more] { gap: 0; }
@@ -13526,13 +13521,31 @@ dialog.poker-rules > details.bj-rules { margin: 0 20px 14px; font-size: 13.5px; 
    (a narrow panel) takes its key to a second line. */
 #blackjack-panel .poker-seated-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 #blackjack-panel .poker-seated-buttons > button { grid-column: span 2; white-space: normal; }
-#blackjack-panel .poker-seated-buttons > :is([data-bj="hit"], [data-bj="stand"]) { grid-column: span 3; }
+#blackjack-panel .poker-seated-buttons > :is([data-bj="hit"], [data-bj="stand"], [data-bj="insure"], [data-bj="decline"]) { grid-column: span 3; }
+/* Coloured as poker's betting actions are: Stand holds as Call does (green), Surrender gives up as Fold does (red); Hit is
+   the gold primary. Labels stay on one line. */
+#poker #blackjack-panel [data-bj-moves] > button { white-space: nowrap; }
+#poker #blackjack-panel [data-bj="stand"] { color: #d4f7e2; background: #2e7d5b40; border-color: #4fd08f80; }
+#poker #blackjack-panel [data-bj="stand"]:not(:disabled):hover { background: #2e7d5b66; border-color: #4fd08f; }
+#poker #blackjack-panel [data-bj="surrender"] { color: #ffd2c8; background: #b8393933; border-color: #e5533d80; }
+#poker #blackjack-panel [data-bj="surrender"]:not(:disabled):hover { background: #b839394d; border-color: #e5533d; }
 #blackjack-panel .poker-seated-buttons > [data-bj="bet"] { grid-column: 1 / -1; }
 #blackjack-panel .bj-sides { margin-top: 6px; grid-template-columns: 1fr 1fr; }
-/* Three or four hands split from one sit two to a row, their cards smaller. */
-#blackjack-panel .bj-hands { display: contents; }
-#blackjack-panel .bj-hands:has(> [data-bj-hand="third"]:not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
-#blackjack-panel .bj-hands:has(> [data-bj-hand="third"]:not([hidden])) .poker-players-five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+/* Every player's hands under their row in the players' list (blackjack-table.js `paintHands`), each a row of card places
+   (five to start, `--slots` once it has drawn more) with its total beside it; the hand being played lit as a turn is. */
+#blackjack-panel .poker-players-row > .poker-players-chips { grid-column: -2; }
+#blackjack-panel .bj-own-hands[hidden] { display: none; }
+#blackjack-panel .bj-own-hands { grid-column: 1 / -1; display: grid; gap: 3px; padding: 2px 0 1px; }
+#blackjack-panel .bj-own-hand { display: grid; grid-template-columns: calc(22px * var(--lk)) minmax(0, 1fr) calc(58px * var(--lk)); align-items: center; gap: 5px; padding: 2px 0; }
+#blackjack-panel .bj-own-hand[hidden] { display: none; }
+#blackjack-panel .bj-own-hand .poker-players-five { grid-template-columns: repeat(var(--slots, 5), minmax(0, calc(40px * var(--rk)))); gap: 4px; padding: 0; }
+#blackjack-panel .bj-own-mark { justify-self: center; display: grid; place-items: center; min-width: calc(18px * var(--lk)); height: calc(18px * var(--lk)); border-radius: var(--ui-r-pill); font-size: calc(9.5px * var(--lk)); font-weight: 800; color: var(--pk-muted); }
+#blackjack-panel .bj-own-mark:empty { visibility: hidden; }
+#blackjack-panel .bj-own-total { display: grid; justify-items: end; line-height: 1.15; padding-right: 2px; }
+#blackjack-panel .bj-own-total small { font-size: calc(9.5px * var(--lk)); font-weight: 700; color: var(--pk-muted); white-space: nowrap; }
+#blackjack-panel .bj-own-total small:empty { display: none; }
+#blackjack-panel .bj-own-hand[data-turn] .bj-own-mark { color: #10251a; background: #4fd08f; }
+#blackjack-panel .bj-own-hand[data-turn] .bj-total { color: #c9f5dd; }
 #blackjack-panel .bj-recap { font-size: 11px; color: var(--pk-text); padding: 0 5px; }
 #blackjack-panel .bj-recap ul { margin: 6px 0 0; padding-left: 16px; line-height: 1.45; }
 #blackjack-panel .bj-signal { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -13548,7 +13561,11 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
   #poker #blackjack-panel > * { position: static; width: auto; max-height: none; overflow: visible; border-radius: 0; }
   /* The cards side by side over the moves, and only what the moment needs: nothing to scroll to before acting. */
   #blackjack-panel .poker-seated-own { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
-  #blackjack-panel .poker-players, #blackjack-panel .poker-seated-own:not(:has([data-rank])), #blackjack-panel:has([data-bj="bet"][hidden]) .poker-seated-size { display: none; }
+  #blackjack-panel .poker-seated-own:not(:has([data-rank])), #blackjack-panel:has([data-bj="bet"][hidden]) .poker-seated-size { display: none; }
+  /* Of the players' list only the visitor's own hands, beside the dealer's. */
+  #blackjack-panel :is(.poker-players-head, .poker-players-row:not(.yours), .poker-players-row.yours > :not(.bj-own-hands)) { display: none; }
+  #blackjack-panel .poker-players { order: 1; min-height: 0; }
+  #blackjack-panel .poker-players-row.yours { display: block; min-height: 0; padding: 0; border: 0; background: none; }
   #blackjack-panel .poker-players-five { gap: 2px; padding: 0; }
   #blackjack-panel .bj-recap { grid-column: 1 / -1; }
 }
@@ -13654,6 +13671,20 @@ body[data-poker-suits] .poker-seated-card[data-suit="♣"], body[data-poker-suit
 .poker-tab-body [data-seated-act="stand"]:not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
 .poker-tab-body button:focus-visible { outline: 3px solid var(--pk-bright); outline-offset: 2px; }
 .poker-tab-body .poker-seated-emotes { display: none; }
+/* Seated at blackjack, the same tab holds its table's options (blackjack-table.js `showSeatTab`) in poker's look: the poker
+   seat's contents stand aside, and each group is labelled as poker's View and Your cards are. */
+.poker-tab-body[data-bj] > :not(.bj-seat) { display: none !important; }
+.bj-seat { display: grid; align-content: start; gap: 14px; }
+.bj-seat[hidden] { display: none; }
+.bj-seat .poker-seated-info { display: grid; gap: 3px; font-size: 11px; line-height: 1.35; color: var(--pk-muted); }
+.bj-seat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 6px; }
+.bj-seat-row[hidden] { display: none; }
+.bj-seat-row::before { content: attr(data-label); grid-column: 1 / -1; font-size: 9px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: var(--pk-muted); }
+.bj-seat-invite { grid-template-columns: 1fr; font-size: 11px; color: var(--pk-text); }
+.bj-seat-invite label { display: grid; gap: 4px; }
+.bj-seat-invite select { min-height: 36px; color: #e9e4d6; background: #ffffff0f; border: 1px solid #ffffff26; border-radius: var(--ui-r-btn); font: inherit; }
+.bj-seat-invite p { margin: 0; color: var(--pk-muted); }
+.bj-seat .bj-rules { font-size: 11px; line-height: 1.45; color: var(--pk-text); }
 #poker input[type="checkbox"] { accent-color: #4fd08f; }
 /* The emotes at the top of the betting panel in 3D (poker-seated.js), one panel with it under a divider: the emoji bar's
    row, scrolling under its chevrons, without a card of its own, and the bar's own buttons, not Ember Den's. On a phone
