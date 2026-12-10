@@ -334,7 +334,7 @@
     }));
   };
   // One closed slab. Its end cuts run from the outside corners to the inset inside corners.
-  const shaftSlab=(half,height,thickness,color,door,cap=null)=>{
+  const shaftSlab=(half,height,thickness,color,door)=>{
     const g=M.geometry(),rgb=BL.math.hexToRgb(color),finish={emissive:.32};
     const ring=depth=>{
       const w=half-depth;
@@ -351,10 +351,7 @@
     }
     for(let i=0;i<outer.length;i++){
       const j=(i+1)%outer.length;
-      const edge=[outer[j],outer[i],inner[i],inner[j]];
-      if(cap && edge.every(k=>g.verts[k*3+1]===height)){
-        M.face(cap,edge.map(k=>M.pushVert(cap,g.verts[k*3],height,g.verts[k*3+2])),rgb,finish);
-      }else M.face(g,edge,rgb,finish);
+      M.face(g,[outer[j],outer[i],inner[i],inner[j]],rgb,finish);
     }
     return g;
   };
@@ -366,13 +363,11 @@
       const ice=BL.pokerMarble.staticMesh(BL.pokerIce.material(g,lite));
       ice.reflectAtlas=true;return ice;
     };
-    // Four separate faces allow the rider's orbit camera to look through the near one.
     const width=2*(half-thickness);
     const iceFloor=solidIce(M.box({w:width,h:thickness,d:width,color:blue,emissive:.32,offset:{y:-thickness/2}}));
     const car=add(root,iceFloor,x,0,z);
     const rug=add(car,cabinRug(lite?1:0),0,.014,0);
     rug.scale.x=rug.scale.y=width-.40;rug.rotation.x=-Math.PI/2;
-    const sides=[];
     // The casino landing owns the gate. Its eight bays stack inside the right reveal, flush with the front face of the ice.
     const gate=add(root,null,x,0,z+half-.11),bays=8,pocket=1.60,latch=-1.65;
     const steel="#6a7578",brass="#b6a17d",strapLength=1.06;
@@ -406,13 +401,7 @@
       }
     };
     const wall=solidIce(shaftSlab(half,height,thickness,blue,false));
-    const rearCap=M.geometry(),rear=solidIce(shaftSlab(half,height,thickness,blue,false,rearCap));
-    // The fixed tread stays visible when the camera cuts away the vertical face below.
-    add(root,solidIce(rearCap),x,0,z).rotation.y=Math.PI;
-    for(const [axis,side,yaw] of [["x",-1,-Math.PI/2],["x",1,Math.PI/2],["z",-1,Math.PI]]){
-      const fixed=add(root,axis==="z"?rear:wall,x,0,z);
-      fixed.rotation.y=yaw;sides.push({axis,side,fixed});
-    }
+    for(const yaw of [-Math.PI/2,Math.PI/2,Math.PI])add(root,wall,x,0,z).rotation.y=yaw;
     const portal=add(root,null,x,0,z),slab=solidIce(shaftSlab(half,height,thickness,blue,true));
     const lettering=liftInscription();
     const frontIce=add(portal,slab);
@@ -420,7 +409,6 @@
     const reveal=[cut(3.30,.055,.16,"#f1dcb3",0,3.025,2.38,.012,.88)];
     for(const side of [-1,1])reveal.push(cut(.055,3.05,.22,metal,side*1.64,1.52,2.36,.014));
     add(portal,M.merge(...reveal));
-    sides.push({axis:"z",side:1,fixed:portal});
     add(portal,solidIce(M.box({w:3.30,h:thickness,d:thickness,color:blue,emissive:.32,
       offset:{y:-thickness/2,z:half-thickness/2}})));
     const staff=BL.pokerCrowdModels.houseAgent;
@@ -569,13 +557,8 @@
       if(drive===lastDrive)return;
       lastDrive=drive;crank.rotation.z=restAngle-drive*throwAngle;poseArm(drive);
     };
-    const liftPose=(y,open,drive=0,eye=null,landingOpen=open)=>{
+    const liftPose=(y,open,drive=0,landingOpen=open)=>{
       car.position.y=y;foldGate(y===0?landingOpen:0);setLever(drive);
-      for(const wall of sides){
-        const away=eye?wall.side*(eye[wall.axis]-(wall.axis==="x"?x:z)):0;
-        // Orbit cutaways affect the eye only. The polished floor still captures the physical ice.
-        wall.fixed.cameraHidden=away>=2.24 && eye.y<=height+2.8;
-      }
     };
     liftPose(0,1);
     const disposeStaff=()=>{operator.dispose();for(const porter of porters)porter.dispose();for(const guard of guards)guard.dispose();};
