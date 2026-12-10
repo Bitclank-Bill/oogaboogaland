@@ -581,8 +581,8 @@ promenade, places at the side glass looking out at the planets, the cashier
 cage and the ropes. They sit by a short slide, watch, talk and move on. The
 waiters collect a Pizza Day Negroni and a HODL Old Fashioned at Whale Watch, deliver
 them at free rail places at two tables, and go straight back for more; a table they cannot
-reach is passed over, and while every place at the bar is taken they wait a step from it. The pit boss keeps the middle
-of the floor, and security stands at the doors and ropes.
+reach is passed over, and while every place at the bar is taken they wait a step from it. Two guards stand at the Bifröst entrance, one on each side. Floor security patrols
+the aisles continuously, and the pit boss makes rounds between table calls.
 
 The crowd reads only what every player sees of a table: its pot, phase, hand
 number, winner and whether anyone is all in. It never sees a card. A big pot

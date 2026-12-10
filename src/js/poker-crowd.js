@@ -301,8 +301,6 @@
     lady: dest([["stool", 3], ["rail", 2], ["stroll", 1], ["group", 4], ["glass", 3], ["bar", 1], ["game", 5]]),
     drunk: dest([["stool", 3], ["rail", 2], ["stroll", 4], ["bar", 2], ["game", 3]])
   });
-  // The pit boss's post in the middle of the floor.
-  const POST = Object.freeze({ kind: "post", x: 0, z: 0, yaw: 0, table: -1 });
   const KINDS = ["rail", "stool", "cage", "rope", "door", "stroll", "group", "glass", "bar", "lounge", "game"];
 
   // `create` keeps a fixed pool of everyone the day could put on the floor (`castFor(day, Infinity)`), built as the
@@ -311,7 +309,7 @@
   // a time budget), gives way to `others()` and to members ahead of it in `TYPES`, and arrives `reached` or short of
   // its target. Seats are reached by `approach(spot)` and a straight scripted move (`slideIn`, then `slideOut` the
   // same way). What a member does there is its state: `watch` a table, the cage, a rope or the view through the
-  // glass, `chat` in a group or at the bar, `sit`, staff at a `post` or a `serve` stop, the drunk waiting for his
+  // glass, `chat` in a group or at the bar, `sit`, staff on patrol or at a `serve` stop, the drunk waiting for his
   // `escort`. Its only view of a table is `publicState(table, out)`, read from the `out` it passed in: `pot`, `phase`,
   // `hand`, `winner` and `allIn`, nothing else. The lounges' seats (`lounge` spots) hold residents, outside the cap:
   // one a seat (on the lite set the sofas' seats only), seated for good, sipping and watching the room. The smokers
@@ -330,7 +328,7 @@
         rest: new Float32Array(8), sway: 0, backX: 0, backZ: 0, trailing: false, smoke: null, gesture: rand() * TAU,
         slide: { fromX: 0, fromZ: 0, toX: 0, toZ: 0, fromYaw: 0, toYaw: 0, t: 0, time: 0, next: "", seat: 0 },
         waypoint: [wp], gait: 0, gaitPhase: 0, gaitMix: 0, closeSide: 0, closeBack: false,
-        // What it is about: `job` (serve, post, boss, and the escort's fetch, await, escort and escorted), the table it
+        // What it is about: `job` (serve, patrol, boss, and the escort's fetch, await, escort and escorted), the table it
         // watches and the hand it waits out, its escort partner, the seat's height, the waiter's round of stops.
         job: "", table: -1, hand: -1, partner: null, seatY: 0, loop: 0, stops: [null, null, null],
         lean: 0, cheer: 0, gasp: 0, armUp: 0, handUp: 0, talk: 0, greet: 0, mutter: 12 + 13 * rand(),
@@ -513,6 +511,9 @@
         const rail=quietRail(m);
         if(rail){ standAt(m,rail); m.game=rail.game; settle(m,rail.yaw,"watch",24+32*m.rand()); return; }
       }
+      if(m.type==="security" || m.type==="pitBoss"){
+        place(m,s.x,s.z,s.yaw);m.spot=s;next(m);return;
+      }
       standAt(m,s);
     };
     // A gorilla's own steps, at its radius.
@@ -677,7 +678,8 @@
         m.pending = false; routes++;
         m.n = paths.find(m.x, m.z, m.tx, m.tz, m.route); m.i = 0;
         // No route: it goes somewhere else instead, letting go of an escort.
-        if (m.n === 0) { if (m.partner) cancelEscort(m); m.spot = null; m.job = m.job === "boss" ? "" : m.job; idle(m, 0.5); }
+        if (m.n === 0 && m.job === "patrol") next(m);
+        else if (m.n === 0) { if (m.partner) cancelEscort(m); m.spot = null; m.job = m.job === "boss" ? "" : m.job; idle(m, 0.5); }
         else { m.state = "walk"; if (m.agent) walkAgent(m); }
         return true;
       }
@@ -727,12 +729,6 @@
       m.stops[k] = s;
       return s;
     };
-    // Security's post: a free door or rope, else a stroll.
-    const postSpot = m => {
-      const doors = byKind.door, ropes = byKind.rope, n = doors.length + ropes.length, start = Math.floor(m.rand() * n);
-      for (let k = 0; k < n; k++) { const i = (start + k) % n, s = i < doors.length ? doors[i] : ropes[i - doors.length]; if (s !== m.spot && spotFree(s, m)) return s; }
-      return freeStroll(m);
-    };
     // Where to go next, by type.
     const next = m => {
       m.stuck = 0; m.game = -1;
@@ -742,10 +738,9 @@
       let s;
       // With no bar place free it waits a step from the bar, not where its last stop left it.
       if (m.type === "waiter") { m.job = "serve"; s = serveStop(m) || (m.loop === 0 && barWait && !near(m.x, m.z, barWait.x, barWait.z, REACH) ? barWait : null); }
-      else if (m.type === "security") { m.job = "post"; s = postSpot(m); }
-      else if (m.type === "pitBoss") {
-        s = m.job === "boss" ? freeIn(m, railsBy[m.table]) || railsBy[m.table][0] || null : null;
-        if (!s) { m.job = "post"; s = POST; }
+      else if (m.type === "security" || m.type === "pitBoss") {
+        if (m.job === "boss") s = freeIn(m, railsBy[m.table]) || railsBy[m.table][0];
+        if (!s) { m.job = "patrol"; s = freeStroll(m); }
       } else { m.job = ""; s = guestSpot(m); }
       if(s) go(m, s); else idle(m,2+m.rand());
     };
@@ -753,6 +748,7 @@
     const arrive = m => {
       const last = (m.n - 1) * 2, s = m.spot;
       m.reached = near(m.route[last], m.route[last + 1], m.tx, m.tz, REACH);
+      if (m.job === "patrol") { next(m); return; }
       if (m.job === "fetch") { escortGo(m); return; }
       if (m.away) { if (m.reached && m.job === "leave") m.state = "out"; else idle(m, 0.5); return; }
       if (m.job === "escort") { if (m.partner) m.partner.partner = null; m.partner = null; m.job = ""; next(m); return; }
@@ -766,7 +762,6 @@
         if (s !== m.stops[m.loop]) idle(m, 1 + m.rand());
         else { m.loop = (m.loop + 1) % 3; m.stops[m.loop] = null; settle(m, s.yaw, "serve", SERVE); }
       }
-      else if (m.job === "post") settle(m, s.yaw, "post", m.type === "security" ? 60 + 30 * m.rand() : Infinity);
       else if (m.job === "boss") { m.table = s.table; settle(m, s.yaw, "watch", Infinity); }
       else if (m.job === "escorted" || SEAT_Y[s.kind] !== undefined) sitDown(m, s, m.job === "escorted" ? ESCORT_SIT : 15 + 25 * m.rand());
       else if (s.kind === "game") { m.table = -1; m.game = s.game; settle(m, s.yaw, "watch", 18 + 24 * m.rand()); }
@@ -801,7 +796,7 @@
     };
 
     // ---- the drunk's escort ----
-    // After his third stumble the nearest security comes over, walks him to a bar stool to sober up, and goes back to its post once he is on his way to the seat's end of the route.
+    // After his third stumble the nearest security comes over, walks him to a bar stool to sober up, and resumes its patrol once he is on his way to the seat's end of the route.
     // It comes up on his far side from that seat, so he never walks through it as they set off.
     const escortTo = d => nearest(byKind.stool, d.x, d.z);
     const startEscort = d => {
@@ -859,6 +854,8 @@
     };
     // Stopped: after `WAIT` it asks for the route again, after twice that it goes somewhere else.
     const hold = (m, dt) => {
+      // A patrol takes another aisle as soon as a body or a drawn-out chair blocks this one.
+      if (m.job === "patrol") { next(m); return; }
       const was = m.stuck;
       m.stuck += dt;
       if (m.stuck >= 2 * WAIT) {
@@ -1215,7 +1212,7 @@
           if (m.job === "boss" && (!live[m.table] || hands[m.table] !== m.hand || winners[m.table] >= 0)) { m.job = ""; next(m); }
           else if (m.clock <= 0 && !m.pending) next(m);
           standing(m, dt, poseDue);
-        } else if (st === "post" || st === "serve" || st === "chat") {
+        } else if (st === "serve" || st === "chat") {
           const handoff=st==="serve" && m.clock>SERVE-1;
           m.clock -= dt;
           if(handoff && m.clock<=SERVE-1){
