@@ -546,8 +546,9 @@
     // Standing up while a hand of theirs is in play costs the visitor its bets: ask first (`forfeit`, what it costs).
     const forfeit = () => {
       const s = current(), p = s?.seats[mine];
-      if (!p || live?.leaving || !(s.phase === "players" || s.phase === "dealer" || s.phase === "insurance") || p.hands.every(h => h.lost)) return 0;
-      return p.hands.reduce((n, h) => n + h.bet, 0);
+      // (a hand already settled, a bust, a blackjack or a surrender, has nothing left to lose)
+      if (!p || live?.leaving || !(s.phase === "players" || s.phase === "dealer" || s.phase === "insurance")) return 0;
+      return p.hands.reduce((n, h) => n + (h.lost || h.settled ? 0 : h.bet), 0);
     };
     const leave = () => {
       const n = forfeit();

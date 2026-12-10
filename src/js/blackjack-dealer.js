@@ -278,9 +278,10 @@
         if (!p) return;
         const first = 1 + j*H, n = p.hands.length;
         p.hands.forEach((h, k) => {
-          // A hand split off: the second card of the one it came from moves over to start it, before either draws.
+          // A hand split off: the second card of the one it came from moves over to start it, before either draws. (Its lane is
+          // empty again once a settled hand's cards have been taken: that is not a new split.)
           const from = lanes[first + (h.from ?? 0)];
-          if (k && !lanes[first+k].length && from.length === 2) lanes[first+k].push(from.pop());
+          if (k && swept[first+k] !== s.round && !lanes[first+k].length && from.length === 2) lanes[first+k].push(from.pop());
         });
         p.hands.forEach((h, part) => {
           // A hand settled before the round's end (a bust, a blackjack, even money, a surrender) has its cards taken to the

@@ -248,7 +248,7 @@
     const forfeit = (index, now) => {
       const p = s.seats[index];
       if (!playing(p)) return false;
-      for (const h of p.hands) { h.done = true; h.lost = true; }
+      for (const h of p.hands) if (!h.settled) { h.done = true; h.lost = true; }
       if (s.phase === "insurance" && p.insure === null) { p.insure = false; if (!s.seats.some(q => q && q.insure === null)) s.due = Math.max(now, s.dealt || 0); }
       if (s.phase === "players" && s.turn === index) next(now);
       return touch();
