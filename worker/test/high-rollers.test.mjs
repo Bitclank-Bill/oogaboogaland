@@ -43,15 +43,17 @@ test("lift calls coalesce, seats are exclusive and a visit survives losing chips
     M.rider(trip,rider,mid,pose);assert.equal(pose.y,M.height/2);
     assert.equal(pose.x,lift.x+rider.dx);
   }
+  const first=trip.riders[0];first.walkX=lift.x-.4;first.walkZ=lift.z+.6;
   R.disconnect(restored,2,mid);
   R.advance(restored,players,trip.end);
   assert.equal(restored.floor,9.9);
   const guest=players.get(1);
-  assert.ok(R.deck(guest));assert.ok(R.guest(restored,1));
+  assert.equal(guest.x,first.walkX);assert.equal(guest.z,first.walkZ);assert.ok(R.guest(restored,1));
   guest.z=lift.deckExitZ;
   assert.equal(R.request(restored,guest,9.9,false,trip.end),"");
+  const returning=restored.trip.riders[0];
   R.advance(restored,players,restored.trip.end);
-  assert.equal(guest.y,0);assert.equal(guest.z,lift.floorExitZ);assert.equal(R.guest(restored,1),undefined);
+  assert.equal(guest.y,0);assert.equal(guest.z,lift.z+returning.dz);assert.equal(R.guest(restored,1),undefined);
   assert.match(R.request(restored,guest,0,false,trip.end+14000),/100,000/);
   R.advance(restored,players,mid+30000);
   assert.equal(R.guest(restored,2),undefined);

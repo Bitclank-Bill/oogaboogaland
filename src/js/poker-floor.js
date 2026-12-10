@@ -455,7 +455,9 @@
   // The gloss sheet: the hall's floor inside its walls less the sculpture’s plinth, in its node's xy plane
   // facing +z (the node lays it face up, so its y runs along the room's -z).
   const glossGeometry = () => once("gloss", () => {
-    const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, trimReflectionInstances: true };
+    const lift=BL.pokerTreasuryLayout.lift;
+    const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, trimReflectionInstances: true,
+      polishRegion:[lift.x,lift.z+lift.half,5.2,11] };
     const add = (pts, glossScale = 1) => {
       let area = 0;
       for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
@@ -465,11 +467,12 @@
       geo.faces.push({ i: ids, color: [0, 0, 0], emissive: 0, glossScale });
     };
     const G=BL.pokerGlazing;
-    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]);
-    const zs = new Set([-36.4, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34,LOCK_WELL.near,LOCK_WELL.far]);
+    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, lift.x-lift.half,lift.x+lift.half, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]);
+    const zs = new Set([-36.4, lift.z+lift.half, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34,LOCK_WELL.near,LOCK_WELL.far]);
     const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
     const bare = (x, z) => (Math.abs(x) < 6 && (Math.abs(z) < 6 || (z>26 && z<34))) ||
       (Math.abs(x)<LOCK_WELL.half && z>LOCK_WELL.far && z<LOCK_WELL.near) ||
+      (Math.abs(x-lift.x)<lift.half && z<lift.z+lift.half) ||
       (x<G.westDoor.sillInner && Math.abs(z)<G.OPEN);
     for (let k = 0; k + 1 < Z.length; k++) {
       const z0 = Z[k], z1 = Z[k + 1], mz = (z0 + z1) / 2;

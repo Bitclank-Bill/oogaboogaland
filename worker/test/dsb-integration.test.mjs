@@ -732,7 +732,9 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   assert.equal(last(c).trip.riders[0].id,1);
   room.rollers=structuredClone(saved.get("rollers"));
   now=room.rollers.trip.end;room.advanceRollers();
-  assert.ok(room.deckGuest(1));
+  assert.equal(a.p.z,step.z);assert.equal(a.p.y,globalThis.BL.rollerMotion.height);
+  assert.equal(room.deckGuest(1),false);
+  a.p.z=lift.deckExitZ;assert.ok(room.deckGuest(1));
   const at=globalThis.BL.rollerMotion.patrol(room.rollers.guards[0],0,now+3000);
   Object.assign(b.p,{x:at.x,y:9.9,z:at.z});
   await room.rollerEntry(b.p,null);

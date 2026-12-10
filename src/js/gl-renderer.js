@@ -1749,6 +1749,7 @@ uniform sampler2D uMatrixGlyphTex;
 uniform vec3 uTint;
 // A glossy reflector (a polished floor): the eye's position and how strong its reflection is; w 0 for a mirror.
 uniform vec4 uGloss;
+uniform vec4 uPolishRegion;
 uniform float uPortal;
 uniform float uReveal;
 uniform float uRippleOnly;
@@ -1859,7 +1860,10 @@ void main() {
       vec3 soft = (reflected * 2.0 + texture(uReflection, uv + vec2(texel.x, 0.0)).rgb + texture(uReflection, uv - vec2(texel.x, 0.0)).rgb
         + texture(uReflection, uv + vec2(0.0, texel.y)).rgb + texture(uReflection, uv - vec2(0.0, texel.y)).rgb) / 6.0;
       float facing = clamp(dot(normalize(uGloss.xyz - vWorld), vMirrorNormal), 0.0, 1.0);
-      oColor = vec4(soft * vGlossScale * uGloss.w * (0.45 + 0.55 * pow(1.0 - facing, 4.0)), 1.0);
+      float sheen = uGloss.w * (0.45 + 0.55 * pow(1.0 - facing, 4.0));
+      float polish = uPolishRegion.w > 0.0 ? 1.0 - smoothstep(uPolishRegion.z, uPolishRegion.w, distance(vWorld.xz, uPolishRegion.xy)) : 0.0;
+      float weight = vGlossScale * mix(sheen, 0.64 + 0.23 * pow(1.0 - facing, 4.0), polish);
+      oColor = vec4(soft * weight, polish * weight);
       oBright = vec4(0.0);
       return;
     }
@@ -2546,7 +2550,7 @@ void main() {
     };
     const ensureMirrorProgram = () => {
       if (!mirror.program) {
-        mirror.program = compile(MIRROR_VS, MIRROR_FS, ["uViewProj", "uReflectionViewProj", "uMirrorWorld", "uShard", "uReflection", "uReflectionScale", "uTint", "uPortal", "uReveal", "uRippleOnly", "uCrestTint", "uMatrixGlyphTex", "uRippleActive", "uRippleTime", "uRipples", "uBodyField", "uBodyBounds", "uBodyTexel", "uBodyContacts", "uBodyActive", "uBodyWaves", "uClipMaxY", "uGloss"]);
+        mirror.program = compile(MIRROR_VS, MIRROR_FS, ["uViewProj", "uReflectionViewProj", "uMirrorWorld", "uShard", "uReflection", "uReflectionScale", "uTint", "uPortal", "uReveal", "uRippleOnly", "uCrestTint", "uMatrixGlyphTex", "uRippleActive", "uRippleTime", "uRipples", "uBodyField", "uBodyBounds", "uBodyTexel", "uBodyContacts", "uBodyActive", "uBodyWaves", "uClipMaxY", "uGloss", "uPolishRegion"]);
         mirrorDebug.resources++;
       }
       if (mirror.programReady) return true;
@@ -4656,7 +4660,7 @@ uniform float uDiffuseFloor;`)
         // Observatory TVs reuse their captured textures; keep their images and per-instance flashes in cheap mirrors too.
         if (reducedCapture && (g.projective || (cameraFeedCapture
           ? g.imageSurface && !g.imageSurface.atlas && !g.cameraFeedPicture && !(cameraFeedRoom && g.architectRoom && g.imageSurface.feed)
-          : g.sway || g.foliageVisibility === false || g.imageSurface && !(g.architectRoom && g.imageSurface.feed)))) continue;
+          : g.sway || g.foliageVisibility === false || g.imageSurface && !(g.reflectAtlas && g.imageSurface.atlas) && !(g.architectRoom && g.imageSurface.feed)))) continue;
         if (captureProfile) captureGeometry = g;
         const part = rec[kind], n = cameraFeedCapture ? rec.batch && rec.batch.drawInstanceCount !== undefined ? rec.batch.drawInstanceCount : rec.count
           : rec.batch && rec.batch.drawInstanceCount !== undefined ? rec.drawCount : cull ? rec.drawCount : excludeMirror ? rec.mirrorCount : rec.viewCount;
@@ -5186,7 +5190,10 @@ uniform float uDiffuseFloor;`)
         // A glossy one adds its reflection over what is already drawn there, writing no depth.
         const gloss = rec.geometry.gloss || 0;
         gl.uniform4f(pg.u.uGloss, camera.position.x, camera.position.y, camera.position.z, gloss);
-        if (gloss) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); }
+        const polish=node.geometry.polishRegion;
+        if (polish) gl.uniform4fv(pg.u.uPolishRegion, polish);
+        else gl.uniform4f(pg.u.uPolishRegion, 0, 0, 0, 0);
+        if (gloss) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, polish ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE); gl.depthMask(false); }
         gl.uniform2f(pg.u.uReflectionScale, t.renderWidth / t.size, t.renderHeight / t.size);
         const tint = node.rippleTint, ripples = node.mirrorRipples, body = node.mirrorBody;
         const bodyActive = body && (body.contacts || body.active);
