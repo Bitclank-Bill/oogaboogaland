@@ -30,6 +30,83 @@
     for(const f of solids)if(BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
   };
+  // The terrace continues the marble's grid in hall coordinates. Each groove replaces part
+  // of the slab's upper face, so the cut catches light from either side and never floats over a rug.
+  const carveDeck=(g,body)=>{
+    const F=BL.pokerFloor,{x0,x1,z0,z1,deck}=bounds,r=F.REACH;
+    const rgb=BL.math.hexToRgb,facet=rgb("#6c91a3"),lip=rgb("#abc4ce"),well=rgb("#608195");
+    const poly=(points,color)=>{
+      let area=0;
+      for(let i=0;i<points.length;i++){
+        const a=points[i],b=points[(i+1)%points.length];area+=a[0]*b[1]-b[0]*a[1];
+      }
+      const ids=points.map(([x,z,depth=0])=>M.pushVert(g,x,deck-depth,z));
+      M.face(g,area>0?ids.reverse():ids,color,{emissive:.34});
+    };
+    const rect=(a,b,c,d,tone)=>poly([[a,b],[c,b],[c,d],[a,d]],tone);
+    // Outline diamonds at the same half-cell offsets as the nero corner stones below.
+    const firstRow=Math.ceil(z0/r)*r,lastRow=Math.floor(z1/r)*r;
+    const diamond=(a,b)=>{
+      const sx=a%(2*r)===0?-1:1,sz=b%(2*r)===0?-1:1,x=sx<0?a+r:a,z=sz<0?b+r:b;
+      const patch=(points,color)=>poly(points.map(([u,v,h=0])=>{
+        const px=x+sx*u,pz=z+sz*v;
+        const border=px===west || F.seamX.includes(px) || pz===firstRow || pz===lastRow;
+        return [px,pz,border?0:h];
+      }),color);
+      const w=.095,h=.032;
+      patch([[0,0],[r-w,0],[0,r-w]],facet);
+      patch([[r-w,0],[r,0,h],[0,r,h],[0,r-w]],lip);
+      patch([[r,0,h],[r,w],[w,r],[0,r,h]],well);
+      patch([[r,w],[r,r],[w,r]],body);
+    };
+    const strip=F.STRIP[0][2],west=F.seamX[0]-F.WEST_EXTENSION;
+    const cuts=[x0,x1,west,...F.seamX],channels=[];
+    for(const [a,b] of [[-F.RUNNER_HALF,F.RUNNER_HALF],...F.INLAYS.map(q=>[q[0],q[2]])]){
+      const inner=a===-F.RUNNER_HALF?strip:F.TILE/2,mid=(a+b)/2;
+      for(const x of [a,mid-inner,mid+inner,b]){
+        channels.push(x);cuts.push(x-.07,x,x+.07);
+      }
+    }
+    // Leave the centre of the main runner in a single band for its cut-glass compass.
+    const compass=F.MEDALLIONS[0],cz=Math.round(BL.pokerTreasuryLayout.deck.centerZ/r)*r;
+    const compassFace=()=>{
+      const count=compass.points*2,rows=[[],[],[],[],[]];
+      for(let i=0;i<count;i++){
+        const t=i*2*Math.PI/count,dx=Math.sin(t),dz=Math.cos(t);
+        const tip=i%2?compass.rIn:compass.tips[(i/2)%compass.tips.length];
+        for(const [j,rad,h] of [[0,tip*.90,.036],[1,compass.ro,.006],[2,compass.r-.10,0],[3,compass.r-.055,.036],[4,compass.r,0]])
+          rows[j].push([dx*rad,cz+dz*rad,h]);
+      }
+      const half=strip-.07,frame=rows[4].map(([x,z])=>{
+        const scale=half/Math.max(Math.abs(x),Math.abs(z-cz));return [x*scale,cz+(z-cz)*scale];
+      });
+      for(let i=0;i<count;i++){
+        const j=(i+1)%count;poly([[0,cz,.012],rows[0][i],rows[0][j]],i%2?facet:lip);
+        for(let k=0;k<4;k++)poly([rows[k][i],rows[k+1][i],rows[k+1][j],rows[k][j]],[facet,body,lip,well][k]);
+        poly([rows[4][i],frame[i],frame[j],rows[4][j]],body);
+      }
+    };
+    const field=x=>x>west && x<F.seamX[0] || x>F.seamX[1] && x<F.seamX[2] || x>F.seamX[3] && x<F.seamX[4];
+    for(let x=Math.ceil(x0/r)*r;x<x1;x+=r)if(field(x))cuts.push(x);
+    const xs=[...new Set(cuts)].sort((a,b)=>a-b),zs=[z0];
+    for(let z=firstRow;z<z1;z+=r)if(z>z0)zs.push(z);
+    zs.push(z1);
+    const depth=x=>channels.includes(x)?.036:0;
+    for(let i=1;i<xs.length;i++){
+      const a=xs[i-1],c=xs[i],mid=(a+c)/2,da=depth(a),dc=depth(c);
+      const center=a===-strip+.07 && c===strip-.07;
+      const rows=center?[...zs.filter(z=>Math.abs(z-cz)>strip-.07),cz-strip+.07,cz+strip-.07].sort((l,r)=>l-r):zs;
+      for(let j=1;j<rows.length;j++){
+        const b=rows[j-1],d=rows[j];
+        if(center && b<cz && d>cz){compassFace();continue;}
+        if(field(mid) && c-a===r && d-b===r){diamond(a,b);continue;}
+        if(da || dc){
+          const near=b===z0?0:1,far=d===z1?0:1;
+          poly([[a,b,da*near],[c,b,dc*near],[c,d,dc*far],[a,d,da*far]],da?well:lip);
+        }else rect(a,b,c,d,body);
+      }
+    }
+  };
   const buildSteps=function* (renderer){
     const lite=renderer.kind==="canvas2d",root=S.createNode(),slice={budget:BL.buildTasks.SLICE_MS,until:0,work:0};
     const furnishings=S.createNode();
@@ -87,7 +164,9 @@
         if(!filled(i,j))continue;
         const cell=r=>[r[j][i],r[j][i+1],r[j+1][i+1],r[j+1][i]];
         const a=cell(outerRing),b=cell(innerRing);
-        quad(a.slice(),body);quad(b.slice().reverse(),body);
+        if(axis===1 && sign===1)carveDeck(g,body);
+        else quad(a.slice(),body);
+        quad(b.slice().reverse(),body);
         const exposed=[!filled(i,j-1),!filled(i+1,j),!filled(i,j+1),!filled(i-1,j)];
         for(let k=0;k<4;k++)if(exposed[k]){
           const next=(k+1)%4;quad([a[next],a[k],b[k],b[next]],cut);

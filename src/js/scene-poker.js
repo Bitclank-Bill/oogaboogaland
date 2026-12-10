@@ -739,6 +739,7 @@
       }
       // The fixed shaft stays solid except for the open landing and the car behind it.
       const upper=salon===2,floor=upper?BL.rollerMotion.height:0;
+      if(upper && y>=BL.highRollerIce.topY-.02 && BL.highRollerIce.onTop(bx,bz))return true;
       if(upper && y>=floor-.12 && y<floor+1.16 &&
         !BL.rollerMotion.ropeClear(bx-lift.x,bz-lift.z,actor.bodyRadius,rollerState?.trip?carPose.ropeClosed:rollerState?.floor===floor?0:1))return false;
       const toward=(upper?-1:1)*(az-bz),depth=(upper?-1:1)*(bz-lift.z);
@@ -1085,6 +1086,8 @@
     if(liftRide?.passenger)return salons.car.position.y;
     if(liftRide || tubeRise>0)return avatar.root.position.y-avatar.baseY;
     if(roofLevel() || roofApproach()){
+      const rail=BL.highRollerIce,feet=from ?? avatar.root.position.y-avatar.baseY;
+      if(feet>=rail.topY-.02 && rail.onTop(x,z))return rail.topY;
       // The casino walkway runs underneath the front of the ice slab and the lift bridge.
       const r=BL.pokerSalons;
       if(r.onDeck(x,z) || r.onBridge(x,z))return r.ROOMS[2].y;

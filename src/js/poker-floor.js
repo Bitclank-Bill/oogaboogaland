@@ -411,6 +411,7 @@
   // Gold lines on the seams: the band's edges, every third seam, and a fillet round the field at the border, broken
   // wherever they would cross an inlay or a medallion's block.
   const LINE_ZONES = [[-LOCK_WELL.half,LOCK_WELL.far,LOCK_WELL.half,LOCK_WELL.near], ...RUNS.map(([a, b]) => [-RUNNER_HALF, a, RUNNER_HALF, b]), ...MEDALLIONS.map(m => m.block), ...INLAYS];
+  const seamX = Object.freeze([-22, -18, -6, 6, 18, 22]);
   const goldLines = () => {
     const parts = [], W = 0.04;
     const run = (along, at, from, to) => {
@@ -428,7 +429,7 @@
         a = Math.max(a, c1);
       }
     };
-    for (const x of [-22, -18, -6, 6, 18, 22]) run("z", x, -34, 34);
+    for (const x of seamX) run("z", x, -34, 34);
     for (const z of [-34, -30, -18, -6, 6, 18, 30, 34]) run("x", z, -22, 22);
     const g = M.merge(...parts); g.castShadow = false;
     return g;
@@ -561,5 +562,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, build, tiles, tilesSteps, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, seamX, RUNNER_HALF, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, build, tiles, tilesSteps, mark, rosette });
 })();

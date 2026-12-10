@@ -3,9 +3,25 @@
   "use strict";
   const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb;
   const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),frost=rgb("#d2e7e8");
+  const {bounds,lift}=BL.pokerTreasuryLayout;
+  const top=1.115,topHalf=.178,topY=bounds.deck+top;
+  const west=bounds.x0+.15,east=bounds.x1-.15,near=bounds.z1-.15,far=bounds.z0+.15;
+  const left=lift.x-lift.half,right=lift.x+lift.half,front=lift.z+lift.half;
+  const path=[[left,front],[left,near],[west,near],[west,far],[east,far],[east,near],[right,near],[right,front]];
+  const spans=path.map(([x,z],i)=>{
+    const [xx,zz]=path[(i+1)%path.length];
+    return [Math.min(x,xx)-topHalf,Math.min(z,zz)-topHalf,Math.max(x,xx)+topHalf,Math.max(z,zz)+topHalf];
+  });
+  const onTop=(x,z)=>{
+    for(let i=0;i<spans.length;i++){
+      const s=spans[i];if(x>=s[0] && z>=s[1] && x<=s[2] && z<=s[3])return true;
+    }
+    return false;
+  };
   const finish=(g,lite,opacity)=>{
     BL.pokerIce.material(g,lite);
-    g.glassOpacity=opacity;g.glassGrazing=.045;g.castShadow=false;
+    if(opacity){g.glassOpacity=opacity;g.glassGrazing=.045;}
+    g.castShadow=false;
     return BL.pokerMarble.staticMesh(g);
   };
   const mount=(deck,geometry,x=0,z=0,yaw=0)=>{
@@ -56,15 +72,22 @@
     M.face(g,prev.slice().reverse(),clear,{emissive:.35});
     return finish(g,lite,.96);
   };
-  const build=(deck,path,lite)=>{
+  const build=(deck,lite)=>{
     const {turns,dirs}=sections(path),g=M.geometry();
     const foot=[[-.21,.005,deep,.22],[.21,.005,deep,.22],[.222,.047,blue,.29],
       [.222,.12,blue,.32],[.183,.16,clear,.39],[-.183,.16,clear,.39],[-.222,.12,blue,.32],[-.222,.047,blue,.28]];
     const crown=[[-.153,.94,deep,.24],[.153,.94,deep,.24],[.182,.965,blue,.29],[.182,.995,blue,.32],
-      [.221,1.017,blue,.36],[.226,1.071,clear,.39],[.178,1.115,frost,.45],
-      [-.178,1.115,clear,.42],[-.226,1.071,blue,.36],[-.221,1.017,blue,.33],[-.182,.995,blue,.3],[-.182,.965,deep,.26]];
-    loft(g,turns,foot);loft(g,turns,crown);
-    mount(deck,finish(g,lite,.985));
+      [.221,1.017,blue,.36],[.226,1.071,clear,.39],[topHalf,top,frost,.45],
+      [-topHalf,top,clear,.42],[-.226,1.071,blue,.36],[-.221,1.017,blue,.33],[-.182,.995,blue,.3],[-.182,.965,deep,.26]];
+    loft(g,turns,foot);mount(deck,finish(g,lite,.985));
+    // Render the solid crown into depth before the translucent column capitals.
+    const cap=M.geometry(),stations=[];
+    for(let i=0;i<dirs.length;i++){
+      const [dx,dz,len]=dirs[i],[x,z]=path[i];stations.push(turns[i]);
+      // The Canvas painter sorts faces individually. Keep a face local to its baluster bay.
+      if(lite)for(let j=1,n=Math.ceil(len/.66);j<n;j++)stations.push([x+dx*len*j/n,z+dz*len*j/n,-dz,dx]);
+    }
+    stations.push(turns[0]);loft(cap,stations,crown);mount(deck,finish(cap,lite));
     const spindle=shaft([[.145,.132,.128,deep],[.194,.132,.128,clear],[.223,.10,.096,blue],
       [.277,.084,.081,blue],[.347,.133,.121,clear],[.43,.127,.111,blue],
       [.665,.068,.064,blue],[.773,.054,.055,deep],[.842,.075,.071,clear],
@@ -80,5 +103,5 @@
       }
     }
   };
-  BL.highRollerIce=Object.freeze({build,finish});
+  BL.highRollerIce=Object.freeze({build,finish,onTop,topY});
 })();

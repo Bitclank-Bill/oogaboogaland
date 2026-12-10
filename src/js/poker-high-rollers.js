@@ -303,10 +303,9 @@
       const plate=BL.pokerIce.line((poker?"P":"B")+(index+1),.044,cream,lite);
       for(const face of [-1,1])add(deck,plate.geometry,mx,2.51,mz+face*.085,face<0?Math.PI:0);
     }
-    const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT,left=liftX-half,right=liftX+half;
+    const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
     const west=bounds.x0+.15,east=bounds.x1-.15,near=bounds.z1-.15,far=bounds.z0+.15;
-    BL.highRollerIce.build(deck,[[left,liftZ+half],[left,near],[west,near],[west,far],
-      [east,far],[east,near],[right,near],[right,liftZ+half]],lite);
+    BL.highRollerIce.build(deck,lite);
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");

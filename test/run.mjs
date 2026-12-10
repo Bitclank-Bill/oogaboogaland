@@ -42048,7 +42048,19 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
     const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36.85) && R.roofHeight(V.LIFT.x,-36.85,false)===R.ROOMS[2].y;
     const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===35.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.half===2.5;
-    return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed};
+    const {x0,z0}=BL.pokerTreasuryLayout.bounds,rail=BL.highRollerIce;
+    const west=x0+.15,rear=z0+.15,y=()=>p.y-player.baseY;
+    D.pilot.navigate({position:{x:west+1,y:upper.y,z:rear+4.8},yaw:0,pitch:.12,dist:3});
+    __ooga.advance(.2,1/30);
+    hold("a","KeyA",true);__ooga.advance(.48,1/30);
+    const blocked=p.x>west+.18 && Math.abs(y()-upper.y)<.03;
+    hold(" ","Space",true);const reached=until(()=>p.x<=west+.10,1);
+    hold(" ","Space",false);hold("a","KeyA",false);
+    const perched=reached && until(()=>player.hop===0 && Math.abs(y()-rail.topY)<.025,3);
+    const corner=walk("w",()=>p.z<rear+.08,3) && Math.abs(y()-rail.topY)<.025;
+    const along=walk("d",()=>p.x>west+3,2) && Math.abs(y()-rail.topY)<.025;
+    const dismounted=walk("s",()=>p.z>rear+1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
+    return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed,blocked,perched,corner,along,dismounted};
   })()`);
   record("poker rooftop: fly from the terrace, traverse the main roof, check the closed stair route, 50 seats and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
@@ -58950,15 +58962,20 @@ const pokerAquariumChecks = BL => {
     const strikes=new Set();
     // The island's local z is world x, and its local x is negative world z.
     const stormBounds=[cloud,...arcs].map(n=>BL.scene.boundsOf(n.geometry));
-    let cloudClear=true;
+    const lift=BL.pokerTreasuryLayout.lift;
+    let cloudClear=true,terraceClear=true;
     const point = [0, 0, 0];
     for (let time = 0; time <= 60*(residents.length+1)+30; time += .25) {
       tank.update(time - previous, time, false); previous = time;
       sequence &&= Math.hypot(cloud.position.x-cloudX,cloud.position.z-cloudZ)<1.2;
       cloudX=cloud.position.x;cloudZ=cloud.position.z;
       // More clearance than the maximum movement between quarter-second samples.
-      for(const {min,max} of stormBounds)cloudClear &&= cloudX+max[0]<I.z0-2 || cloudX+min[0]>I.z1+2 ||
-        cloudZ+max[2]<-I.x1-2 || cloudZ+min[2]>-I.x0+2;
+      for(const {min,max} of stormBounds){
+        cloudClear &&= cloudX+max[0]<I.z0-2 || cloudX+min[0]>I.z1+2 ||
+          cloudZ+max[2]<-I.x1-2 || cloudZ+min[2]>-I.x0+2;
+        terraceClear &&= cloudX+max[0]<west-2 || cloudX+min[0]>east+2 ||
+          cloudZ+max[2]<vault.z0-2 || cloudZ+min[2]>lift.z+lift.half+2;
+      }
       const turn = Math.floor(time / 60) - 1, since = time - 60 * (turn + 1);
       if (since === 59.75) sequence &&= arcs.some(arc => arc.visible) && !bolt.visible && !school.visible;
       if (turn < 0) sequence &&= residents.every(n => n.position.y < top) && !school.visible && !spill.visible;
@@ -59028,6 +59045,7 @@ const pokerAquariumChecks = BL => {
       (lite?"lite":"full")+")",galleryClear && westPass===3 && eastPass===3 && frontPass,JSON.stringify({galleryClear,galleryHit,westPass,eastPass,frontPass}));
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
       (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
+    record("Whale Watch: the cloud and its arcs clear the High Rollers roof and lift ("+(lite?"lite":"full")+")",terraceClear);
     record("Whale Watch: the cloud and its arcs clear the whole chapel island on every leg ("+(lite?"lite":"full")+")",cloudClear);
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);

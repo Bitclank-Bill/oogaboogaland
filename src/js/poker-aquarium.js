@@ -344,11 +344,19 @@
       }
       const since=clock-(turn+1)*INTERVAL,u=since/INTERVAL,blend=u*u*(3-2*u);
       const from=turn<0?residents[1]:residents[active],to=residents[(turn+1)%residents.length];
-      const wind=Math.sin(Math.PI*u)**2;
-      const x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*2*Math.sin(2*Math.PI*u);
-      // Bow the outbound leg around the island. The wind and its slope vanish at both strikes.
-      const bow=from===residents[2]?46:-8;
-      const z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend+wind*bow;
+      let x,z;
+      if((from.offsetX===0)!==(to.offsetX===0)){
+        // At the bar, round the vault's east corner before crossing behind the rear rail.
+        // Run the same curve backwards on the return, reaching each strike at rest.
+        const leaving=from.offsetX===0,offshore=leaving?to:from,t=leaving?u:1-u,smooth=BL.pokerWhaleBreach.smooth;
+        x=offshore.offsetX*smooth(.125,1,t);
+        z=offshore.offsetZ*smooth(0,.36,t);
+      }else{
+        const wind=Math.sin(Math.PI*u)**2;
+        x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*2*Math.sin(2*Math.PI*u);
+        const bow=from===residents[2]?46:-8;
+        z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend+wind*bow;
+      }
       const w=residents[active];
       breach.update(since-10,w,calm,x,z,w?w.spillZ-w.offsetZ:rear);
       rays.position.x=calm?0:.38*Math.sin(time*.16);
