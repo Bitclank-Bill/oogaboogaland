@@ -1,91 +1,85 @@
-// The Treasury balustrade: reeded cast ice under a continuous polished edge.
+// Faceted ice balusters and mitred rails for the roof of the Genesis Treasury.
 (() => {
   "use strict";
-  const BL=window.BL,M=BL.models,pack=BL.pokerMarble.staticMesh,rgb=BL.math.hexToRgb;
-  const ice=(g,lite,opacity,grazing)=>{
+  const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb;
+  const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),frost=rgb("#d2e7e8");
+  const finish=(g,lite,opacity)=>{
     BL.pokerIce.material(g,lite);
-    g.glassOpacity=opacity;g.glassGrazing=grazing;g.castShadow=false;
-    return pack(g);
+    g.glassOpacity=opacity;g.glassGrazing=.28;g.castShadow=false;
+    return BL.pokerMarble.staticMesh(g);
   };
-  // Flutes are cut into the two faces of one panel. They deepen toward the
-  // foot and die into the plane below the handrail, leaving the sightline clear.
-  const panel=lite=>{
-    const g=M.geometry(),face=rgb("#aec7cc"),edge=rgb("#93b5bd");
-    const flutes=lite?12:20,samples=lite?4:6,cols=flutes*samples;
-    const levels=[[.097,0,.071],[.125,1,.103],[.36,1,.103],[.59,.58,.103],[.77,0,.103],[1.025,0,.103]];
-    const fluteTones=[rgb("#88aab2"),face,rgb("#cee0db")];
-    const ends=[];
-    for(const side of [-1,1]){
-      let prev;
-      const rows=[];
-      for(const [y,depth,half] of levels){
-        const row=[];
-        for(let i=0;i<=cols;i++){
-          const x=(i/cols-.5)*3.6;
-          const cut=.032*(1-Math.cos(2*Math.PI*i/samples))*.5;
-          row.push(M.pushVert(g,x,y,side*(half-depth*cut)));
-          if(prev && i){
-            const quad=[prev[i-1],prev[i],row[i],row[i-1]];
-            const slope=Math.sin(2*Math.PI*(i-.5)/samples);
-            const tone=depth>.5?fluteTones[slope>.4?2:slope<-.4?0:1]:face;
-            M.face(g,side<0?quad.reverse():quad,tone,{emissive:.27});
-          }
-        }
-        rows.push(row);prev=row;
+  const mount=(deck,geometry,x=0,z=0,yaw=0)=>{
+    const n=BL.scene.createNode({geometry,position:{x,y:0,z},rotation:{x:0,y:yaw,z:0}});
+    BL.scene.addChild(deck,n);
+  };
+  // The lateral axis bisects a turn. Its length places every course on the
+  // same mitre, from the foot on the deck to the crown above it.
+  const sections=path=>{
+    const dirs=path.slice(1).map(([x,z],i)=>{
+      const dx=x-path[i][0],dz=z-path[i][1],len=Math.hypot(dx,dz);
+      return [dx/len,dz/len,len];
+    });
+    const turns=path.map(([x,z],i)=>{
+      const [ax,az]=dirs[Math.max(0,i-1)],[bx,bz]=dirs[Math.min(i,dirs.length-1)];
+      const k=1+ax*bx+az*bz;
+      return [x,z,-(az+bz)/k,(ax+bx)/k];
+    });
+    return {turns,dirs};
+  };
+  const loft=(g,stations,section)=>{
+    let prev;
+    for(let i=0;i<stations.length;i++){
+      const [x,z,nx,nz]=stations[i];
+      const row=section.map(([d,y])=>M.pushVert(g,x+d*nx,y,z+d*nz));
+      if(prev)for(let k=0;k<row.length;k++){
+        const j=(k+1)%row.length;
+        M.face(g,[prev[k],row[k],row[j],prev[j]],section[k][2],{emissive:section[k][3]});
       }
-      ends.push(rows);
+      if(i===0)M.face(g,row,blue,{emissive:.30});
+      if(i===stations.length-1)M.face(g,row.slice().reverse(),blue,{emissive:.30});
+      prev=row;
     }
-    const [back,front]=ends;
-    for(const i of [0,cols])for(let j=1;j<levels.length;j++){
-      const q=[back[j-1][i],front[j-1][i],front[j][i],back[j][i]];
-      M.face(g,i?q.reverse():q,edge,{emissive:.15});
-    }
-    for(const j of [0,levels.length-1])for(let i=1;i<=cols;i++){
-      const q=[front[j][i-1],front[j][i],back[j][i],back[j][i-1]];
-      M.face(g,j?q:q.reverse(),edge,{emissive:.15});
-    }
-    return ice(g,lite,.49,.54);
   };
-  // Carry the same cross section through every turn. Both straight runs end
-  // on the bisector, making a true mitre at the deck corners and lift returns.
+  // A square-cut baluster: broad diagonal planes catch warm table light,
+  // and the deep neck under its capital leaves an open view between piers.
+  const shaft=(rings,lite)=>{
+    const g=M.geometry(),plan=[[1,.53],[.53,1],[-.53,1],[-1,.53],[-1,-.53],[-.53,-1],[.53,-1],[1,-.53]];
+    let prev;
+    for(const [y,w,d,tone] of rings){
+      const row=plan.map(([x,z])=>M.pushVert(g,x*w,y,z*d));
+      if(prev)for(let k=0;k<row.length;k++){
+        const j=(k+1)%row.length;
+        M.face(g,[prev[k],row[k],row[j],prev[j]],k%2?tone:clear,{emissive:k%2?.34:.38});
+      }
+      else M.face(g,row,deep,{emissive:.22});
+      prev=row;
+    }
+    M.face(g,prev.slice().reverse(),clear,{emissive:.35});
+    return finish(g,lite,.83);
+  };
   const build=(deck,path,lite)=>{
-    const trim=M.geometry(),pane=panel(lite),directions=[];
-    const cut=rgb("#d8e5e1"),body=rgb("#a6bfc4"),foot=rgb("#647f87");
-    const node=(geometry,x=0,z=0,yaw=0)=>{
-      const n=BL.scene.createNode({geometry,position:{x,y:0,z},rotation:{x:0,y:yaw,z:0}});
-      BL.scene.addChild(deck,n);return n;
-    };
-    for(let i=1;i<path.length;i++){
-      const [x,z]=path[i-1],[xx,zz]=path[i],dx=xx-x,dz=zz-z,length=Math.hypot(dx,dz);
-      const nx=dx/length,nz=dz/length;
-      directions.push([nx,nz]);
-      const count=Math.max(1,Math.round(length/3.6));
-      for(let j=0;j<count;j++){
-        const start=j*length/count+(i>1 && j===0?.112:.010);
-        const end=(j+1)*length/count-(i<path.length-1 && j===count-1?.112:.010);
-        const mid=(start+end)/2;
-        node(pane,x+nx*mid,z+nz*mid,Math.atan2(-nz,nx)).scale.x=(end-start)/3.6;
+    const {turns,dirs}=sections(path),g=M.geometry();
+    const foot=[[-.21,.005,deep,.22],[.21,.005,deep,.22],[.222,.047,blue,.29],
+      [.222,.12,blue,.32],[.183,.16,clear,.39],[-.183,.16,clear,.39],[-.222,.12,blue,.32],[-.222,.047,blue,.28]];
+    const crown=[[-.153,.94,deep,.24],[.153,.94,deep,.24],[.182,.965,blue,.29],[.182,.995,blue,.32],
+      [.221,1.017,blue,.36],[.226,1.071,clear,.39],[.178,1.115,frost,.45],
+      [-.178,1.115,clear,.42],[-.226,1.071,blue,.36],[-.221,1.017,blue,.33],[-.182,.995,blue,.3],[-.182,.965,deep,.26]];
+    loft(g,turns,foot);loft(g,turns,crown);
+    mount(deck,finish(g,lite,.86));
+    const spindle=shaft([[.145,.132,.128,deep],[.194,.132,.128,clear],[.223,.10,.096,blue],
+      [.277,.084,.081,blue],[.347,.133,.121,clear],[.43,.127,.111,blue],
+      [.665,.068,.064,blue],[.773,.054,.055,deep],[.842,.075,.071,clear],
+      [.893,.113,.106,blue],[.952,.113,.106,clear]],lite);
+    const pier=shaft([[.135,.19,.18,blue],[.218,.19,.18,blue],[.255,.153,.144,clear],
+      [.842,.141,.135,blue],[.884,.179,.167,clear],[.955,.179,.167,blue]],lite);
+    for(const [x,z] of path)mount(deck,pier,x,z);
+    for(let i=0;i<dirs.length;i++){
+      const [dx,dz,len]=dirs[i],[x,z]=path[i],count=Math.max(1,Math.round(len/.66)),yaw=Math.atan2(-dz,dx);
+      for(let j=1;j<count;j++){
+        const d=len*j/count;
+        mount(deck,spindle,x+dx*d,z+dz*d,yaw);
       }
     }
-    // The first two profile points form the underside; each following edge has its own finish.
-    const sweep=(section,emissive)=>{
-      let prev;
-      for(let i=0;i<path.length;i++){
-        const [ax,az]=directions[Math.max(0,i-1)],[bx,bz]=directions[Math.min(i,directions.length-1)];
-        const divisor=1+ax*bx+az*bz;
-        const row=section.map(([d,y])=>M.pushVert(trim,path[i][0]-(az+bz)*d/divisor,y,path[i][1]+(ax+bx)*d/divisor));
-        if(prev)for(let k=0;k<row.length;k++){
-          const j=(k+1)%row.length;
-          M.face(trim,[prev[k],row[k],row[j],prev[j]],section[k][2],{emissive});
-        }
-        if(!i)M.face(trim,row,body,{emissive:.18});
-        if(i===path.length-1)M.face(trim,row.slice().reverse(),body,{emissive:.18});
-        prev=row;
-      }
-    };
-    sweep([[-.079,.002,foot],[.079,.002,foot],[.098,.020,body],[.098,.085,cut],[.077,.11,body],[-.077,.11,cut],[-.098,.085,body],[-.098,.020,foot]],.34);
-    sweep([[-.093,1.008,body],[.093,1.008,body],[.138,1.042,body],[.138,1.075,cut],[.094,1.107,cut],[-.094,1.107,cut],[-.138,1.075,body],[-.138,1.042,body]],.52);
-    node(ice(trim,lite,.81,.28));
   };
   BL.highRollerIce=Object.freeze({build});
 })();
