@@ -92,7 +92,7 @@
           const next=(k+1)%4;quad([a[next],a[k],b[k],b[next]],cut);
         }
       }
-      ice(g);g.glassOpacity=.958;g.glassGrazing=.012;
+      ice(g);g.glassOpacity=.897;g.glassGrazing=.012;
       // Inward distance from this face orders the six convex pieces along a ray.
       g.frostPlane=[0,0,0,sign*outer];g.frostPlane[axis]=-sign;
       if(g.imageSurface){

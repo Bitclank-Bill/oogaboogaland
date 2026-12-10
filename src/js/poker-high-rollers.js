@@ -259,23 +259,10 @@
       const plate=BL.pokerIce.line((poker?"P":"B")+(index+1),.044,cream,lite);
       for(const face of [-1,1])add(deck,plate.geometry,mx,2.51,mz+face*.085,face<0?Math.PI:0);
     }
-    const railing=BL.highRollerIce.railing(lite);
-    const rail=(x,z,xx,zz)=>{
-      const dx=xx-x,dz=zz-z,length=Math.hypot(dx,dz),count=Math.ceil(length/2.9),yaw=Math.atan2(-dz,dx);
-      for(let i=0;i<count;i++){
-        const t=(i+.5)/count,bay=add(deck,railing.bay,x+dx*t,0,z+dz*t,yaw);
-        bay.scale.x=length/(count*2.8);
-        add(bay,railing.ribs);
-      }
-    };
-    const liftX=BL.pokerVault.LIFT.x;
-    const west=bounds.x0+.15,east=bounds.x1-.15;
-    rail(west,-69.35,east,-69.35);rail(west,-37.15,liftX-2.25,-37.15);rail(liftX+2.25,-37.15,east,-37.15);
-    for(const x of [west,east])rail(x,-69.35,x,-37.15);
-    for(const x of [liftX-2.25,liftX+2.25])rail(x,-37.15,x,-34.25);
-    for(const [xs,zs] of [[[west,east],[-69.35,-37.15]],[[liftX-2.25,liftX+2.25],[-37.15,-34.25]]]){
-      for(const x of xs)for(const z of zs)add(add(deck,railing.end,x,0,z),railing.crown);
-    }
+    const liftX=BL.pokerVault.LIFT.x,left=liftX-2.25,right=liftX+2.25;
+    const west=bounds.x0+.15,east=bounds.x1-.15,near=bounds.z1-.15,far=bounds.z0+.15;
+    BL.highRollerIce.build(deck,[[left,-34.25],[left,near],[west,near],[west,far],
+      [east,far],[east,near],[right,near],[right,-34.25]],lite);
     box(liftX,-.06,-35.625,4.5,.12,2.75,stone);
     for(const dx of [-1.9,-1.7,1.7,1.9])box(liftX+dx,.014,-35.625,.065,.024,2.75,gold);
     const heater=radiantHeater(lite);
