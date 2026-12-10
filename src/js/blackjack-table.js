@@ -2,11 +2,11 @@
 (() => {
   "use strict";
   const BL = window.BL, R = BL.blackjackRules, F = BL.blackjackFloor;
-  const nearChair = (places, x, z, reach) => {
+  const nearChair = (places, x, z, reach, feet = 0) => {
     let found = -1, best = reach * reach;
     for (let i = 0; i < places.length; i++) {
       const t = places[i];
-      if (Math.abs(x-t.x) > 3+reach || Math.abs(z-t.z) > 4+reach) continue;
+      if (Math.abs(feet-(t.y || 0)) > 1 || Math.abs(x-t.x) > 3+reach || Math.abs(z-t.z) > 4+reach) continue;
       for (let j = 0; j < F.hallSeats.length; j++) {
         const p = F.hallSeats[j], d = (x-t.x-p.x)**2 + (z-t.z-p.z)**2;
         if (d <= best) { best = d; found = i * R.SEATS + j; }
@@ -14,9 +14,9 @@
     }
     return found;
   };
-  const create = ({ takeInvite, dealerStep, tableAudio, models, avatar, pilot, hud, camera, allowed, saved, save, sound, seatedAudio, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
-    const PM = BL.pokerModels, places = PM.BLACKJACK, rules = places.map(() => R.create());
-    const views = [], summaries = [], lobby = [], masks = new Uint8Array(R.TABLES), revisions = new Int32Array(R.TABLES).fill(-1);
+  const create = ({ takeInvite, dealerStep, tableAudio, models, places = BL.pokerModels.BLACKJACK, avatar, pilot, hud, camera, allowed, saved, save, sound, seatedAudio, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
+    const PM = BL.pokerModels, rules = places.map(p => R.create(!!p.y));
+    const views = [], summaries = [], lobby = [], masks = new Uint8Array(places.length), revisions = new Int32Array(places.length).fill(-1);
     const panel = document.getElementById("blackjack-panel"), prompt = document.getElementById("blackjack-approach"), list = document.getElementById("blackjack-list");
     const rulesDialog = document.getElementById("blackjack-rules"), seatOptions = document.getElementById("blackjack-options"), leaveDialog = document.getElementById("blackjack-leave");
     const status = panel.querySelector("[data-bj-status]"), note = panel.querySelector("[data-bj-note]"), actions = panel.querySelector(".poker-seated-actions");
@@ -105,8 +105,21 @@
           (currentSetup()?.waiting ? "Another player is waiting: start within a minute, or they set the table up." : "Everyone plays the dealer, not each other.");
     };
     const openRules = on => {
-      const { min, max, stack, act, pace, bots } = on ? lastRules || currentSetup() : currentSetup();
-      Object.assign(draft, { min, max, stack, act, pace, bots }); first = on;
+      const high=!!places[table].y, stacks=high ? BL.pokerRules.HIGH_STACKS : R.STACKS;
+      const choices={min:high?R.HIGH_MINS:R.MINS,max:high?R.HIGH_MAXS:R.MAXS,stack:stacks};
+      const indices={min:0,max:0,stack:0};
+      for (const button of rulePicks) {
+        const key=button.dataset.bjRule;
+        if(!choices[key])continue;
+        const value=choices[key][indices[key]++];
+        button.value=String(value);button.textContent=say(value);
+      }
+      const setup=on && lastRules && stacks.includes(lastRules.stack) ? lastRules : currentSetup();
+      Object.assign(draft,setup);
+      if(!choices.min.includes(draft.min))draft.min=choices.min[0];
+      if(!choices.max.includes(draft.max))draft.max=choices.max[2];
+      if(!stacks.includes(draft.stack))draft.stack=stacks[0];
+      first=on;
       rulesDialog.querySelector('[data-bj="rules-done"]').textContent = on ? "Start game" : "Play with these rules";
       rulesDialog.querySelector('[data-bj="rules-cancel"]').textContent = on ? "Stand up" : "Cancel";
       rulesDialog.querySelector("#blackjack-rules-detail").textContent = on ? "You host this table. Choose its rules to start the game." : "You host this table. Changes start with the next hand.";
@@ -143,7 +156,7 @@
     const followFloor = () => {
       let wanted = -1, distance = 8*8;
       if (table < 0 && !document.hidden && offered()) for (let i=0;i<places.length;i++) {
-        if (!summaries[i]) continue;
+        if (i>=R.TABLES || !summaries[i]) continue;
         const p = places[i], d = (p.x-camera.position.x)**2 + (p.z-camera.position.z)**2;
         if (d < distance) { wanted = i; distance = d; }
       }
@@ -174,6 +187,7 @@
     pick.replaceChildren(...seatButtons);
     const directory = BL.blackjackDirectory.create(list, (i,j,check) => open(i,j,check));
     const directoryAt = i => {
+      if (i >= R.TABLES) return;
       const me = presence(), online = offered();
       if (me && online) {
         const state = table === i && link && live ? live.game : lobby[i];
@@ -181,10 +195,16 @@
       } else if (online && summaries[i]) directory.update(i,summaries[i],"watch");
       else directory.update(i,views[i],"practice");
     };
-    for (let i = 0; i < R.TABLES; i++) {
+    for (let i = 0; i < places.length; i++) {
       rules[i].setBots(2, botName(i));
       views[i] = rules[i].snapshot(); models[i].sync(views[i], true); directoryAt(i);
     }
+    const observe = (i, state) => {
+      if (i<R.TABLES || !places[i] || i===table) return;
+      const hosted=state?.seats.some(p=>p && !p.bot) ? state : null;
+      if (!hosted && !summaries[i]) return;
+      models[i].sync(hosted || views[i],!hosted || !summaries[i] || calm());summaries[i]=hosted;
+    };
     const current = () => link ? live?.game : views[table];
     const SUITS = ["♣","♦","♥","♠"], RANKS = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
     // One card's place, drawn as the poker seat draws them: none yet (undefined), face down (null) or its face.
@@ -418,7 +438,7 @@
       balanceChanged();
       const s = current(), set = currentSetup(), ready = !link || link.state === "live", p = s?.seats[mine];
       const dealer = models[table].dealer;
-      for (const el of [panel, rulesDialog, seatOptions]) text(el.querySelector("[data-bj-name]"), "Blackjack " + (table+1));
+      for (const el of [panel, rulesDialog, seatOptions]) text(el.querySelector("[data-bj-name]"), places[table].label || "Blackjack " + (table+1));
       // The host chooses the rules once, as they sit; a table handed on closes the dialog it was open in.
       if (!set?.awaiting) chosen = false;
       const choosing = ready && mine >= 0 && !!set?.host && set.awaiting && !live?.leaving;
@@ -481,7 +501,7 @@
     const pose = () => {
       if (mine < 0 || table < 0) return false;
       const t = places[table], s = F.hallSeats[mine], r = avatar.root;
-      r.position.x = t.x + s.x - s.nx*.08; r.position.z = t.z + s.z - s.nz*.08; r.position.y = PM.sitY(avatar.traits.height);
+      r.position.x = t.x + s.x - s.nx*.08; r.position.z = t.z + s.z - s.nz*.08; r.position.y = (t.y || 0) + PM.sitY(avatar.traits.height);
       r.rotation.y = s.yaw; PM.sitPose(avatar); models[table].dealer.poseSignal(avatar,mine); return true;
     };
     const setGlance = n => {
@@ -513,7 +533,7 @@
         const dx = t.x + (portrait || sideTray ? -.38 : models[table].agent.root.position.z) - c.x, dz = t.z - c.z;
         const inset = sideTray ? Math.atan(.35 * aspect * Math.tan(camera.fov / 2)) : 0;
         const heading = Math.atan2(dx, dz) + inset + yaw;
-        const focusY = F.FELT_Y + (sideTray ? .48 : 0);
+        const focusY = (t.y || 0) + F.FELT_Y + (sideTray ? .48 : 0);
         const tilt = (portrait || sideTray ? Math.atan2(focusY - c.y, Math.hypot(dx, dz)) : -.22) + pitch;
         let dyaw = 0, dpitch = 0;
         if (glance) {
@@ -524,7 +544,7 @@
           const dz = t.z - (card ? card.x : glance === 1 ? seat.cardX : -.09) - c.z;
           const turn = Math.atan2(dx,dz) - heading;
           dyaw = Math.atan2(Math.sin(turn),Math.cos(turn));
-          dpitch = Math.atan2((card?.y ?? .808)-c.y,Math.hypot(dx,dz)) - tilt;
+          dpitch = Math.atan2((t.y || 0)+(card?.y ?? .808)-c.y,Math.hypot(dx,dz)) - tilt;
         }
         const blend = calm() ? 1 : 1 - Math.exp(-14*dt);
         const delta = dyaw-glanceYaw;
@@ -537,7 +557,7 @@
       } else {
         const angle = t.yaw + yaw;
         c.x = t.x + 4.5*Math.sin(angle); c.z = t.z + 4.5*Math.cos(angle);
-        c.y = (mode === "2d" ? 7 : 3.2) + pitch; aim.x = t.x; aim.y = .8; aim.z = t.z; camera.fov = 1.04;
+        c.y = (t.y || 0) + (mode === "2d" ? 7 : 3.2) + pitch; aim.x = t.x; aim.y = (t.y || 0) + .8; aim.z = t.z; camera.fov = 1.04;
       }
     };
     const send = msg => {
@@ -598,7 +618,7 @@
     };
     const open = (i, chair=-1, check=null) => {
       if (table >= 0) { if (i !== table) hud.toast("Leave your blackjack table first."); return false; }
-      if (!allowed() || !places[i]) return false;
+      if (!places[i] || !allowed(false,i)) return false;
       if (!BL.net.state.me && !secure && !(offered() && chair < 0)) { hud.toast("Secure shuffling is unavailable in this browser."); return false; }
       if (BL.net.state.me && !BL.gameNet.offers("blackjack")) { hud.toast("Live blackjack is unavailable on this server."); return false; }
       fold(portraitTray.matches); recap.hidden = true; chosen = false; recap.open = false; settled = null; displayedRound = -1;
@@ -607,7 +627,7 @@
       prompt.hidden = true; nearby = -1; panel.hidden = false; showSeatTab(true); hud.tooltip.hide();
       pilot.controls.reset(); pilot.setActive(false); seatedAudio(true);
       if (account || offered() && summaries[i] && chair < 0) {
-        link = BL.gameNet.open("blackjack", "blackjack-" + (i+1), { keep: () => mine >= 0, state: m => {
+        link = BL.gameNet.open("blackjack", places[i].name || "blackjack-" + (i+1), { keep: () => mine >= 0, state: m => {
           if (dead || !m.s?.game) return;
           if (token !== epoch) {
             const old = departures.get(token);
@@ -636,7 +656,7 @@
       paint(); panel.focus({preventScroll:true}); return true;
     };
     const resetDemo = i => {
-      const t = R.create();
+      const t = R.create(!!places[i].y);
       t.setBots(2, botName(i));
       rules[i] = t; sync(i, true);
     };
@@ -664,8 +684,9 @@
       }
       if (j >= 0) {
         const p = places[i], s = F.hallSeats[j];
-        PM.nearestClear(p.x+s.x+s.nx*1.35, p.z+s.z+s.nz*1.35, avatar, clear);
-        Object.assign(avatar.root.position, { x: clear.x, y: avatar.baseY, z: clear.z });
+        clear.x = p.x+s.x+s.nx*1.35; clear.z = p.z+s.z+s.nz*1.35;
+        if (!p.y) PM.nearestClear(clear.x, clear.z, avatar, clear);
+        Object.assign(avatar.root.position, { x: clear.x, y: (p.y || 0) + avatar.baseY, z: clear.z });
         if (avatar.blackjackSign) { BL.pokerTells.settle(avatar); avatar.blackjackSign = false; }
         PM.standPose(avatar);
       }
@@ -778,7 +799,7 @@
         if (mine >= 0 || table >= 0 && table !== invited.table) hud.toast("Your chair invitation will open when you leave this table.");
         else if (table < 0) allowed();
       }
-      if (waitingInvite && mine < 0 && (table < 0 || table === waitingInvite.table) && presence() && (table === waitingInvite.table || allowed(true))) {
+      if (waitingInvite && mine < 0 && (table < 0 || table === waitingInvite.table) && presence() && (table === waitingInvite.table || allowed(true,waitingInvite.table))) {
         const offer = waitingInvite; waitingInvite = null;
         if (table === offer.table || open(offer.table)) { invitation = offer; paintChair(); }
       }
@@ -786,10 +807,10 @@
       if (table >= 0 && account !== presence()) close();
       followFloor();
       for (const [token, old] of departures) if (old.refused) { departures.delete(token); old.close(); cashReturned(); }
-      const p = avatar.root.position, next = canWalk && table < 0 ? nearChair(places,p.x,p.z,avatar.bodyRadius+.94) : -1;
+      const p = avatar.root.position, next = canWalk && table < 0 ? nearChair(places,p.x,p.z,avatar.bodyRadius+.94,p.y-avatar.baseY) : -1;
       if (next !== nearby) {
         nearby = next; prompt.hidden = next < 0;
-        if (next >= 0) prompt.querySelector("p").textContent = "Blackjack " + (Math.floor(next/R.SEATS)+1) +
+        if (next >= 0) prompt.querySelector("p").textContent = (places[Math.floor(next/R.SEATS)].label || "Blackjack " + (Math.floor(next/R.SEATS)+1)) +
           " · Seat " + (next%R.SEATS+1);
       }
       if (next >= 0) {
@@ -799,12 +820,12 @@
         const taken = !!seats[next%R.SEATS] && !own;
         if (sitPrompt.hidden !== taken) sitPrompt.hidden = taken;
       }
-      for (let i = 0; i < R.TABLES; i++) {
+      for (let i = 0; i < places.length; i++) {
         const dealer = models[i].dealer, changed = dealer.changed, cards = dealer.cards, riffles = dealer.riffles;
         const distance2 = (camera.position.x - places[i].x) ** 2 + (camera.position.z - places[i].z) ** 2;
         const focused = i === table || i === railAt;
         models[i].chipDetail(compact && !focused && distance2 > 14*14);
-        const advance = dealerStep(BL.pokerRules.TABLES + i, dt, elapsed, distance2, focused);
+        const advance = dealerStep(BL.pokerTableHud.tables.length + i, dt, elapsed, distance2, focused);
         if (advance) dealer.update(advance, !focused && distance2 > 25 * 25);
         if (i === table) {
           if (dealer.cards !== cards) sound("card");
@@ -865,7 +886,7 @@
       } finally { polling = false; }
     };
     const remotePose = (cave,rec) => {
-      const chair = nearChair(places,rec.x,rec.z,.3);
+      const chair = nearChair(places,rec.x,rec.z,.3,rec.y);
       if (chair < 0 || !cave.root.visible) return false;
       const i = Math.floor(chair/R.SEATS), j = chair % R.SEATS;
       masks[i] |= 1 << j; PM.sitPose(cave); models[i].dealer.poseSignal(cave,j); return true;
@@ -874,7 +895,7 @@
     const build = { left: 0 };
     const figures = () => {
       build.left = 1;
-      for (let i=0;i<R.TABLES;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
+      for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
       masks.fill(0);
     };
     const inPlay = () => {
@@ -886,7 +907,7 @@
       if (link && live) { models[table].sync(live.game, true); paint(); }
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
-    return { open, close, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
+    return { open, close, observe, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
       get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
       accountChanged() { if (directoryAccount !== presence()) waitingInvite = null; if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;

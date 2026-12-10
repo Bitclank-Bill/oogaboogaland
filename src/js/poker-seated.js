@@ -1282,7 +1282,7 @@
       c.save();
       c.textAlign = "left"; c.textBaseline = "alphabetic"; c.lineJoin = "round";
       if (labelsWanted && shown && tableAt >= 0) {
-        const T = BL.pokerModels.TABLES[tableAt], seats = BL.pokerModels.SEATS;
+        const T = BL.pokerModels.TABLES[tableAt] || BL.highRollers.places[tableAt-BL.pokerRules.TABLES], seats = BL.pokerModels.SEATS;
         for (let j = 0; j < 9; j++) {
           if (!labelOn[j]) continue;
           const at = project(T.x + seats[j].x, LABEL_Y, T.z + seats[j].z);

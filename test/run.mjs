@@ -41400,10 +41400,22 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       P.receiveRollers(state);
       now=trip.close+BL.rollerMotion.doors+BL.rollerMotion.travel/2;__ooga.advance(.1,1/30);
       const car=P.salons.car.position;
-      const aboard=Math.abs(car.y-H/2)<.01 && Math.hypot(at.x-car.x-rider.dx,at.y-body.baseY-car.y,at.z-car.z-rider.dz)<.01;
+      const rug=P.salons.car.children.find(n=>n.geometry?.imageSurface?.pile);
+      const onRug=()=>{
+        BL.scene.updateWorld(BL.scenes.poker.root);
+        let sole=Infinity;
+        for(const leg of [body.parts.legL,body.parts.legR])BL.scene.traverseVisible(leg,n=>{
+          if(!n.geometry)return;
+          const m=n.world,v=n.geometry.verts;
+          for(let i=0;i<v.length;i+=3)sole=Math.min(sole,m[1]*v[i]+m[5]*v[i+1]+m[9]*v[i+2]+m[13]);
+        });
+        return Math.abs(sole-rug.world[13])<.001;
+      };
+      const aboard=Math.abs(car.y-H/2)<.01 && Math.hypot(at.x-car.x-rider.dx,at.z-car.z-rider.dz)<.01 && onRug();
       const wasX=at.x,wasZ=at.z;
-      walk("d","KeyD",.45);
-      rides.push(aboard && Math.hypot(at.x-wasX,at.z-wasZ)>.25 && BL.rollerMotion.cabinClear(at.x,at.z) && Math.abs(at.y-body.baseY-car.y)<.01);
+      let grounded=true;
+      hold("d",()=>false,.45,()=>{grounded &&=onRug();});
+      rides.push(aboard && Math.hypot(at.x-wasX,at.z-wasZ)>.25 && BL.rollerMotion.cabinClear(at.x,at.z) && grounded);
       now=trip.end;__ooga.advance(.1,1/30);
       P.receiveRollers({...state,revision:++revision,trip:null,floor:to,admitted:up});
       __ooga.advance(.2,1/30);route.push(P.salon);
@@ -41611,12 +41623,11 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
         ()=>{lowest=Math.min(lowest,feet.y-walker.baseY);});
       deckWalks.push(reached && P.salon===2 && Math.abs(feet.y-walker.baseY-deckY)<.02 && lowest>=deckY-.02);
     }
-    const roof=P.salons.roofScope.station;
-    D.pilot.navigate({position:{x:roof.x+1.2,z:roof.z,y:roof.y-1.62},yaw:0,pitch:.17,dist:3});
+    const roof=BL.pokerSalons.ROOMS[2],rear=BL.pokerTreasuryLayout.bounds.z0+2.5;
+    D.pilot.navigate({position:{x:roof.x-1.2,z:rear,y:deckY},yaw:0,pitch:.17,dist:3});
     D.pilot.action(); __ooga.advance(.1,1/30);
-    const rooftop=document.querySelector(".den-eyepiece");
-    const roofOpened=rooftop.open && D.camera.position.y>BL.rollerMotion.height+1;
-    rooftop.querySelector('[aria-label="Leave telescope"]').click();
+    const roofClear=!document.querySelector(".den-eyepiece[open]") &&
+      BL.pokerSalons.clear(P.salons.solids[2],roof,roof.x-1.2,rear,roof.x+1.2,rear,walker.bodyRadius);
     D.pilot.navigate({position:{x:liftX,y:BL.rollerMotion.height,z:BL.pokerVault.LIFT.deckExitZ},yaw:Math.PI,pitch:.17,dist:3});
     ride(false);BL.net.serverNow=serverNow;
     const scope = BL.pokerTerrace.station;
@@ -41642,7 +41653,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
     return { fog, route, rides, deckWalks, visitsLocked, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
-      lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
+      lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofClear && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   {
     // rule: the chapel is never seen until the fog has closed, and the hall is never seen after
@@ -42044,12 +42055,27 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const poker=tables.filter(q=>q.kind==="poker"),bear=high.bear.pedestal.position;
     const rugs=high.deck.children.filter(n=>n.geometry?.imageSurface?.pile && n.position.y===.030);
     const centered=poker.every(t=>poker.some(q=>q.x+t.x===2*bear.x && q.z+t.z===2*bear.z));
-    const furnished=centered && rugs.length===6 && rugs.every(n=>Math.abs(n.geometry.imageSurface.rect[2]-11.4)<1e-6 &&
+    const lamps=high.lights.length===tables.length*8 && tables.every((q,i)=>high.lights[i*8]===Math.fround(q.x) && high.lights[i*8+2]===Math.fround(q.z));
+    const furnished=centered && lamps && rugs.length===6 && rugs.every(n=>Math.abs(n.geometry.imageSurface.rect[2]-11.4)<1e-6 &&
       Math.abs(n.geometry.imageSurface.rect[3]-8.775)<1e-6 && tables.some(q=>q.x===n.position.x && q.z===n.position.z)) && high.seats.length===50 && high.blackjack.length===2 &&
       tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===50 && tables.filter(q=>q.kind==="poker").every((q,i)=>q.x===BL.pokerModels.TABLES[i].x && !q.yaw) && tables.filter(q=>q.kind==="blackjack").every(q=>q.yaw===Math.PI/2 && q.x===BL.pokerModels.BLACKJACK[0].x);
+    const mount=high.bear.pedestal.children.at(-1),skin=mount.children[0].geometry.verts,soles=[Infinity,Infinity];
+    let crown=-Infinity,px=0,pz=0;
+    for(let i=0;i<skin.length;i+=3){
+      const y=mount.position.y+mount.scale.y*skin[i+1],side=skin[i]<0?0:1;
+      soles[side]=Math.min(soles[side],y);
+      if(y>crown){crown=y;px=mount.scale.x*skin[i];pz=mount.position.z+mount.scale.z*skin[i+2];}
+    }
+    const yaw=high.bear.pedestal.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+    const head=high.bear.surfaceAt(px*c+pz*s,bear.z+pz*c-px*s,Infinity)-V.FOOT;
+    const rim=BL.pokerFloor.MEDALLIONS[0].r;
+    const bearFooting=soles.every(y=>Math.abs(y-.54)<.001) && Math.abs(head-crown)<.05 &&
+      Math.abs(high.bear.surfaceAt(0,bear.z-rim+.35,V.FOOT)-V.FOOT-.54)<.001 &&
+      high.bear.surfaceAt(0,bear.z-rim-.1,V.FOOT)===-Infinity &&
+      high.bear.surfaceAt(0,bear.z,V.FOOT+.54,V.FOOT+2)===Infinity;
     const clear=(x,z,xx,zz)=>R.clear(D.poker.salons.solids[2],R.ROOMS[2],x,z,xx,zz,player.bodyRadius,false);
-    const aisleX=R.ROOMS[2].x+1.3; // Walk past the central telescope.
-    const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && [-2.7,2.7].every(dz=>clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z+dz,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z+dz)) && !clear(-3,R.ROOMS[2].z,3,R.ROOMS[2].z) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
+    const aisleX=R.ROOMS[2].x+1.3;
+    const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && [-2.7,2.7].every(dz=>clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z+dz,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z+dz)) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
     const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36.85) && R.roofHeight(V.LIFT.x,-36.85,false)===R.ROOMS[2].y;
     const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===35.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.half===2.5;
     const {x0,z0}=BL.pokerTreasuryLayout.bounds,rail=BL.highRollerIce;
@@ -42064,7 +42090,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const corner=walk("w",()=>p.z<rear+.08,3) && Math.abs(y()-rail.topY)<.025;
     const along=walk("d",()=>p.x>west+3,2) && Math.abs(y()-rail.topY)<.025;
     const dismounted=walk("s",()=>p.z>rear+1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
-    return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed,blocked,perched,corner,along,dismounted};
+    return {climbed,crossed,landed,traversed,stopped,furnished,bearFooting,aisles,bridge,fixed,blocked,perched,corner,along,dismounted};
   })()`);
   record("poker rooftop: fly from the terrace, traverse the main roof, check the closed stair route, 50 seats and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));

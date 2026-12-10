@@ -269,7 +269,7 @@ export class GameHost extends DurableObject {
     if (typeof message !== "string" || message.length > this.kind.limits.chars) { this.close(p, "unreadable message"); return; }
     let raw;
     try { raw = JSON.parse(message); } catch { this.close(p, "unreadable message"); return; }
-    const msg = this.kind.parse(raw);
+    const msg = this.kind.parse(raw, this.highRoller);
     if (msg === false) { this.close(p, "unreadable message"); return; }
     if (!msg) return;
     const now = Date.now(), name = this.kind.bucketOf(msg.t), b = this.kind.buckets[name];

@@ -104,7 +104,7 @@
   // A figure that stops being posed at a chair keeps its own arms' x (sitting or standing): only what a tell turned goes back.
   const unbend = cave => { const p = cave.parts; BL.pokerTells.unreach(cave); if (p.armL) p.armL.rotation.y = 0; if (p.armR) p.armR.rotation.y = 0; if (p.head) { p.head.rotation.x = 0; p.head.rotation.y = 0; } };
   // Whoever sits at table i's seat j as drawn: the visitor's Ooga, a signed-in player's own, else the bot or stand-in.
-  const figureAt = (i, j) => { const k = i * 9 + j; if (seated && k === heroChair) return avatar; const r = owner[k], b = r ? remotes.body(r.id) : null; return b || room.tables[i].actors[j]; };
+  const figureAt = (i, j) => { const k = i * 9 + j; if (seated && k === heroChair) return avatar; const r = owner[k], b = r ? remotes.body(r.id) : null; return b || gameTables[i].actors[j]; };
   const lookFor = k => {
     if (tells.fidget[k] !== BL.pokerTells.FIDGET.LOOK) return 0;
     const i = (k / 9) | 0, j = k - i * 9, turn = tellViews[i].turn;
@@ -120,12 +120,12 @@
   };
   // Table i's tells place no props of their own: a fold's cards go to the dealer's burn pile (poker-deal.js) and an all
   // in's push moves the table's own chips (poker-chips.js), so the tossed pair stays hidden.
-  const placeProps = i => { room.tables[i].hideToss(); };
+  const placeProps = i => { gameTables[i].hideToss(); };
   // A chair's tell cleared at once, its bead and any prop it showed with it, so nothing lingers while the table is not
   // stepped (a paused practice game).
   const resetChair = k => {
     const i = (k / 9) | 0;
-    BL.pokerTells.reset(tells, k); room.tables[i].setBeads(k - i * 9, 0); placeProps(i);
+    BL.pokerTells.reset(tells, k); gameTables[i].setBeads(k - i * 9, 0); placeProps(i);
   };
   // A chair whose sitter changed: the one leaving, if a tell turned it and it is still here, is put back; the chair starts clean.
   const dropTell = k => {
@@ -136,7 +136,7 @@
   // A table the page stops stepping (the session switched, a live table went down): its figures settle, its props hide,
   // and when it comes back its next step takes it in afresh, replaying nothing.
   const forgetTable = i => {
-    const view = room.tables[i];
+    const view = gameTables[i];
     for (let j = 0; j < 9; j++) { if (tells.posed[i * 9 + j]) { const f = figureAt(i, j); if (f) BL.pokerTells.settle(f); } view.setBeads(j, 0); }
     view.hideToss(); BL.pokerTells.forget(tells, i); tellFresh[i] = 0; botUntil[i] = 0; botFor[i] = -1; botPot[i] = -1; botPlan[i] = null;
   };
@@ -162,15 +162,15 @@
     // The result's tells (a cheer, a slump) wait for the dealer to show it, as the pot does: a runout still being dealt
     // gives nothing away.
     const over = snapshots[i].result ? 1 : 0;
-    v.ended = !!over && !room.tables[i].deal.beforeResult;
+    v.ended = !!over && !gameTables[i].deal.beforeResult;
     if (!(tellFresh[i] || v.turn >= 0 || tells.busy[i] || tells.hand[i] === -1 || over !== tells.ended[i])) return;
     tellFresh[i] = 0;
     // A look at its hand waits for the hand to be dealt.
-    tells.hold[i] = room.tables[i].deal.dealing ? 1 : 0;
+    tells.hold[i] = gameTables[i].deal.dealing ? 1 : 0;
     T.step(tells, i, v, dt, Math.random, calm);
     // A table off in the distance keeps its tells' state, so they fire on time, but poses nobody (#959 part 14).
     if (!nearTable[i]) return;
-    const view = room.tables[i];
+    const view = gameTables[i];
     for (let j = 0; j < 9; j++) {
       const k = i * 9 + j, level = tells.sweat[k], f = level ? figureAt(i, j) : null;
       if (f) {
@@ -198,20 +198,20 @@
       const d = botPlan[i] = BL.pokerRules.botDecide(t, p.id);
       if (!d) return false;
       const allIn = d.action === "raise" ? d.amount === p.roundBet + p.stack : d.action === "call" && s.currentBet - p.roundBet >= p.stack;
-      const T = BL.pokerTells, actor = room.tables[i].actors[c.seat], name = actor ? actor.traits.name : p.name;
+      const T = BL.pokerTells, actor = gameTables[i].actors[c.seat], name = actor ? actor.traits.name : p.name;
       botUntil[i] = now + T.think(T.thinkKind(tellViews[i], d.action, allIn), name, Math.random(), Math.random(), Math.random(), c.actEnd - now, c.bankEnd - c.actEnd);
     }
     const d = botPlan[i];
     // A computer opponent waits for the cards being dealt to land before it acts.
-    if (!d || now < botUntil[i] || room.tables[i].deal.dealing) return false;
+    if (!d || now < botUntil[i] || gameTables[i].deal.dealing) return false;
     botPlan[i] = null;
     try { t.act(p.id, d.action, d.amount); } catch (error) { session.autoDeal[i] = false; panel.notice(error.message); }
-    if (t.version === room.tables[i].version) return false;
+    if (t.version === gameTables[i].version) return false;
     syncTable(i); return true;
   };
   // The time the deal needs between hands, where the table's dealer says (the collect, shuffle and chip sorting), and
   // whether it is ready to deal: with neither said, the five seconds and ready.
-  const dealReady = i => { const d = room.tables[i].deal; if (!d || d.ready === undefined) return true; return typeof d.ready === "function" ? !!d.ready() : !!d.ready; };
+  const dealReady = i => { const d = gameTables[i].deal; if (!d || d.ready === undefined) return true; return typeof d.ready === "function" ? !!d.ready() : !!d.ready; };
   // The room's music and sound (poker-audio.js): where the visitor hears from, written in place each frame, the crowd's
   // footfalls handed on to it, and whether a table's result may dip the music (not on the visit's first refresh).
   let market = null, weather = null, sunrise = 0;
@@ -246,8 +246,8 @@
   let seatSmokes = null;
   const smokeSeats = elapsed => {
     let found = 0;
-    for (let i = 0; i < room.tables.length; i++) {
-      const view = room.tables[i];
+    for (let i = 0; i < gameTables.length; i++) {
+      const view = gameTables[i];
       for (let j = 0; j < view.actors.length; j++) {
         const a = view.actors[j];
         if (!a || !a.parts.cigar || !a.root.visible) continue;
@@ -262,7 +262,7 @@
     }
     for (let k = 0; k < SEAT_SMOKES; k++) {
       if (k >= found) { seatSmokes[k].hide(); seatSmoked[k] = null; continue; }
-      seatSmokes[k].update(elapsed, seatSmoked[k].parts.cigar, camera, room.tables[seatSmokedT[k]].root);
+      seatSmokes[k].update(elapsed, seatSmoked[k].parts.cigar, camera, gameTables[seatSmokedT[k]].root);
     }
   };
   const NO_ACTORS = [], CLEAR = { x: 0, z: 0 };
@@ -308,7 +308,7 @@
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (mine >= 0) {
       const R = BL.pokerRules, t = R.create({ racks: true, draw: true }), felt = p => p.stack + p.totalBet, me = from.seats[mine];
-      t.setStack(R.STACKS[R.STACKS.length - 1]);
+      t.setStack(at>=hallCount?R.HIGH_STACKS.at(-1):R.STACKS.at(-1));
       const seat = (p, k, stack, racked) => k === mine ? t.join(HERO, "You", false, k, panel.chipStyle, stack, "post", racked) : t.join(BL.pokerCarry.botId(at, k), "Bot " + (k + 1), true, k, undefined, stack, "post", racked);
       // A seat with nothing on the felt sits with nothing on it (its rack, if any, racked), which needs no room either:
       // the visitor out of chips as they were, with practice's free refill to come.
@@ -549,6 +549,54 @@
   };
   const roofLevel = () => salon===2;
   const highTerrace = (x,y,z) => salon<0 && x>=BL.pokerVault.WALL_X && Math.abs(z)<=BL.pokerTerrace.halfSpan && y>=BL.pokerVault.FOOT-.02;
+  let observedTable=null,tableObserver=null,observedSeats=null;
+  const stopTableObserver=()=>{
+    if(observedTable?.kind==="blackjack")blackjack?.observe(BL.blackjackRules.TABLES+observedTable.index,null);
+    tableObserver?.close();tableObserver=observedTable=observedSeats=null;
+  };
+  const terraceLanding=()=>{
+    const p=avatar.root.position,floor=BL.rollerMotion.height,feet=p.y-avatar.baseY-floor;
+    const q=roofLevel() && !liftRide && !seated && !watching && !blackjack?.active && BL.highRollers.near(p.x,p.z);
+    const watch=q && !(q.kind==="poker" && session.live?.serverDeals) && BL.net.state.me && rollerState?.admitted && BL.gameNet.offers(q.kind)?q:null;
+    if(watch!==observedTable){
+      stopTableObserver();
+      if(watch){
+        observedTable=watch;
+        tableObserver=BL.gameNet.open(watch.kind,watch.name,{state:m=>{
+          if(observedTable!==watch || !m.s?.game)return;
+          observedSeats=m.s.game;
+          if(watch.kind==="blackjack")blackjack.observe(BL.blackjackRules.TABLES+watch.index,observedSeats);
+        }});
+      }
+    }
+    if(!q || avatar.hopV>0)return;
+    const top=BL.highRollers.tableTop(q,p.x,p.z);
+    if(!Number.isFinite(top) || feet<top-.18 || feet>top+.15)return;
+    let occupied=observedSeats?.seats.some(s=>s && !s.bot);
+    if(q.kind==="poker"){
+      const i=hallCount+q.index,t=session.tables[i];
+      occupied ||= gameTables[i].version===t.version ? humanAt[i] : t.snapshot().seats.some(s=>s && !s.bot);
+    }
+    if(!occupied)for(const rec of remotes.actors()){
+      const y=rec.y-floor;
+      if(y<.02 || y>.38)continue;
+      const chair=q.kind==="poker"?BL.pokerPresence.seatAt(pokerPlaces,BL.pokerModels.SEATS,rec.x,rec.y,rec.z):
+        BL.blackjackTable.nearChair(blackjackPlaces,rec.x,rec.z,.30,rec.y);
+      if(chair>=0 && (q.kind==="poker"?Math.floor(chair/9)===hallCount+q.index:Math.floor(chair/BL.blackjackRules.SEATS)===BL.blackjackRules.TABLES+q.index)){
+        occupied=true;break;
+      }
+    }
+    if(!occupied)return;
+    // Start toward the nearest aisle, then search around the table for a clear landing beside the chairs.
+    const R=BL.pokerSalons,room=R.ROOMS[2],angle=Math.atan2(p.z-q.z,p.x-q.x);
+    for(let radius=3;radius<=7;radius+=.5)for(let n=0;n<24;n++){
+      const a=angle+(n%2?1:-1)*Math.ceil(n/2)*Math.PI/12,x=q.x+radius*Math.cos(a),z=q.z+radius*Math.sin(a);
+      if(!R.clear(salons.solids[2],room,x,z,x,z,avatar.bodyRadius) ||
+        salons.high.bear.surfaceAt(x,z,floor,floor+avatar.traits.height)===Infinity ||
+        remotes.actors().some(o=>Math.abs(o.y-floor)<1 && Math.hypot(x-o.x,z-o.z)<avatar.bodyRadius+.45))continue;
+      p.x=x;p.z=z;p.y=floor+avatar.baseY;avatar.hop=avatar.hopV=0;return;
+    }
+  };
   const roofApproach = () => avatar && highTerrace(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
   const roofHeight = (x,z) => BL.pokerSalons.roofHeight(x,z,renderer.kind==="canvas2d",salons.car.position.y);
   // Out past the hall's roof, the High Rollers' ice and its bridge, up on the rooftop: open water a flyer may cross,
@@ -592,13 +640,14 @@
     return true;
   };
   const nearbyTable = () => {
-    if (pilot.player !== avatar || panel.focused || seated || salon >= 0 || leaving || carry.phase !== IDLE || photo.active || telescope.active) return -1;
+    if (pilot.player !== avatar || panel.focused || seated || salon >= 0 && !roofLevel() || leaving || carry.phase !== IDLE || photo.active || telescope.active) return -1;
     const p = avatar.root.position, models = BL.pokerModels;
-    if (Math.abs(p.y - avatar.baseY) > .18) return -1;
+    if (Math.abs(p.y - avatar.baseY - (roofLevel()?BL.rollerMotion.height:0)) > .18) return -1;
     // Allow half a metre of open floor between the walker's body and a chair's collision shell.
     const gap = avatar.bodyRadius + .55, reach = models.CHAIR_RADIUS + gap;
-    for (let i = 0; i < models.TABLES.length; i++) {
-      const t = models.TABLES[i], dx = p.x - t.x, dz = p.z - t.z;
+    for (let i = 0; i < pokerPlaces.length; i++) {
+      if (!onGamingFloor(i)) continue;
+      const t = pokerPlaces[i], dx = p.x - t.x, dz = p.z - t.z;
       if ((seatTable >= 0 && i !== seatTable) || Math.abs(dx) > models.TABLE_HX + gap || Math.abs(dz) > models.TABLE_HZ + gap) continue;
       for (const chair of models.SEATS) if ((dx - chair.x) ** 2 + (dz - chair.z) ** 2 <= reach * reach) return i;
     }
@@ -626,7 +675,7 @@
     const i = nearbyTable();
     const own = (leavingSeat() || holding()) && seatTable === i;
     if (i < 0 || (seatTable >= 0 || pendingStand) && !own || !snapshots[i]) return -1;
-    const models = BL.pokerModels, T = models.TABLES[i], p = avatar.root.position, ry = avatar.root.rotation.y, fx = Math.sin(ry), fz = Math.cos(ry);
+    const models = BL.pokerModels, T = pokerPlaces[i], p = avatar.root.position, ry = avatar.root.rotation.y, fx = Math.sin(ry), fz = Math.cos(ry);
     const reach = models.CHAIR_RADIUS + avatar.bodyRadius + .55, seats = snapshots[i].seats;
     let best = -1, top = FACE_COS;
     for (let j = 0; j < models.SEATS.length; j++) {
@@ -652,7 +701,7 @@
     tableSit.firstChild.data = !pick ? "Sit down" : served(index) ? "Claim seat" : "Pick up"; offeredPick = pick;
     offeredChair = chair; offeredTable = table; tablePrompt.hidden = chair < 0 && table < 0;
     tableSit.hidden = chair < 0; tableWatch.hidden = table < 0;
-    if (index >= 0) tableQuestion.textContent = `Table ${index + 1} · ${BL.pokerEraTables.names[index]}` + (chair < 0 ? "" : `, seat ${chair % 9 + 1}`);
+    if (index >= 0) tableQuestion.textContent = `Table ${index + 1} · ${BL.pokerTableHud.tables[index][0]}` + (chair < 0 ? "" : `, seat ${chair % 9 + 1}`);
   };
   // A table's game followed from anywhere in the room (poker-seated.js `watch`): the one selected, while `watching`.
   let watching = false;
@@ -677,14 +726,14 @@
     if (!seated && nearbyTable() !== index) hud.toast("Walk up to this table to sit down or watch.");
   };
   const nearScope = () => {
-    const mount=salon===2?salons.roofScope:terraceScope, p=avatar.root.position;
-    return !liftRide && Math.abs(p.y-avatar.baseY-(mount.station.y-1.62))<.4 && (salon===-1 || salon===2) && Math.hypot(p.x-mount.station.x,p.z-mount.station.z)<=2.65;
+    const mount=terraceScope, p=avatar.root.position;
+    return !liftRide && Math.abs(p.y-avatar.baseY-(mount.station.y-1.62))<.4 && salon===-1 && Math.hypot(p.x-mount.station.x,p.z-mount.station.z)<=2.65;
   };
   const useScope = () => {
     if (!pilot.player || seated || carry.phase !== IDLE || panel.focused || seatTable >= 0 || !nearScope()) {
       hud.toast("Walk up to the brass telescope on the terrace."); return;
     }
-    telescope.open(salon===2?salons.roofScope:terraceScope);
+    telescope.open(terraceScope);
   };
   const nearPhoto = () => {
     const at=BL.pokerClub.booth,p=avatar.root.position;
@@ -725,6 +774,8 @@
     const L=BL.pokerVault.LIFT,front=L.z+L.half;
     return feet<L.doorTop && Math.abs(x-L.x)<=L.doorHalf+r && z>=front-L.thickness-r && z<=front+r?L.doorTop:Infinity;
   };
+  const atUpperLanding=(ride,feet,now)=>BL.rollerMotion.upperDocked(ride.trip,now) ||
+    carPose.y===BL.rollerMotion.height || avatar.hop>0 && feet>=BL.rollerMotion.height;
   const floorWalk = (ax,az,bx,bz,y,h,actor) => {
     if(actor===avatar){
       const lift=BL.pokerVault.LIFT,m=BL.rollerMotion,r=actor.bodyRadius;
@@ -736,7 +787,7 @@
         if(Math.abs(bx-lift.x)>lift.doorHalf-r)return false;
         const dz=bz-lift.z;
         if(dz>1)return y+h<=lift.doorTop && gate>0 && dz<=lift.half+r+1;
-        return dz< -1 && (y>=m.height || m.upperDocked(liftRide.trip,BL.net.serverNow())) && (y>=m.height+1.16 || m.ropeClear(bx-lift.x,dz,r,carPose.ropeClosed));
+        return dz< -1 && atUpperLanding(liftRide,y,BL.net.serverNow()) && (y>=m.height+1.16 || m.ropeClear(bx-lift.x,dz,r,carPose.ropeClosed));
       }
       // The fixed shaft stays solid except for the open landing and the car behind it.
       const upper=salon===2,floor=upper?BL.rollerMotion.height:0;
@@ -778,7 +829,8 @@
             if(deck && R.onDeck(ax,az) && (Math.abs(bx-c.x)>c.w/2-r-.18 || bz<c.z-c.d/2+.18+r ||
               bz>c.z+c.d/2-.18-r && Math.abs(bx-shaft.x)>2.15-r))return false;
           }
-          return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false);
+          if(salons.high.bear.surfaceAt(bx,bz,y,y+h)===Infinity)return false;
+          return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false,y-c.y);
         }
         if(overWater(bx,bz))return true;
         // Over the walkways a flyer above the rails passes; lower, the hall's walkway rules judge it (see the update).
@@ -943,10 +995,6 @@
     const floor=cabinFloor();
     if(floor!==null){actTitle="Lift operator";return floor?"GO DOWN":"GO UP";}
     if(salon!==0){
-      if(roofLevel()){
-        const q=BL.highRollers.near(avatar.root.position.x,avatar.root.position.z);
-        if(q){actTitle=q.label;return "OPEN";}
-      }
       const feet=avatar.root.position,suite=suiteVisit?.near(feet.x,feet.y-avatar.baseY,feet.z)??-1;
       if(suite>=0 && seatTable<0 && !seated){actTitle=BL.pokerBasement.suites[suite].label;return "OPEN";}
       if(avatar.camp.seat?.kind==="booth" || avatar.camp.seat?.kind==="spectator")return "STAND UP!";
@@ -1091,7 +1139,8 @@
       if(feet>=rail.topY-.02 && rail.onTop(x,z))return rail.topY;
       // The casino walkway runs underneath the front of the ice slab and the lift bridge.
       const r=BL.pokerSalons;
-      if(r.onDeck(x,z) || r.onBridge(x,z))return r.ROOMS[2].y;
+      if(r.onDeck(x,z))return Math.max(r.ROOMS[2].y,salons.high.bear.surfaceAt(x,z,feet),BL.highRollers.furnitureTop(x,z,feet));
+      if(r.onBridge(x,z))return r.ROOMS[2].y;
       if(r.inShaft(x,z))return salons.car.position.y;
       if(x>=BL.pokerTerrace.inner)return 0;
       if(overWater(x,z))return BL.pokerFloor.TOP;
@@ -1432,7 +1481,7 @@
     if(ride.walking){
       const L=BL.pokerVault.LIFT,p=avatar.root.position;
       if(p.z>=L.z+L.half+avatar.bodyRadius){leaveCar(false);return;}
-      if(p.z<=L.sillZ && p.y-avatar.baseY>=m.height){leaveCar(true);return;}
+      if(p.z<=L.sillZ && atUpperLanding(ride,p.y-avatar.baseY,now)){leaveCar(true);return;}
     }
     if(now>=(ride.held?.end ?? ride.trip.end)){finishRide();return;}
     // A catch poses the visitor's Ooga with everyone else's, after the crew (showRollers).
@@ -1462,10 +1511,13 @@
             const pos=body.root.position;
             if(m.cabinClear(pos.x,pos.z)){r.walkX=pos.x;r.walkZ=pos.z;}
           }
-          m.rider(s.trip,r,now,motionPose);applyMotion(body,motionPose);
+          m.rider(s.trip,r,now,motionPose);applyMotion(body,motionPose);salons.plantFeet(body);
         }
       }
     }else if(s)salons.liftPose(s.floor,1);
+    const pos=avatar.root.position,L=BL.pokerVault.LIFT;
+    if(liftRide?.passenger || (!liftRide && pilot.player===avatar && Math.abs(pos.x-L.x)<L.half &&
+      Math.abs(pos.z-L.z)<L.half && Math.abs(pos.y-avatar.baseY-salons.car.position.y)<.22))salons.plantFeet(avatar);
     if(s)for(const n of room.vault.impact)n.visible=!s.pane.broken;
     const a=s?.held,live=!!a && now<a.release,mp=motionPose,body=a?heldBody(a.id):null;
     if(a)m.caught(a,now,mp);
@@ -1839,7 +1891,7 @@
   const onChairUp = e => {
     if (tapAt < 0 || performance.now() - tapAt > TAP_MS || Math.hypot(e.clientX - tapX, e.clientY - tapY) > TAP_MOVE || !seated || !in3d()) { tapAt = -1; return; }
     tapAt = -1;
-    const box = ctx.canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, models = BL.pokerModels, T = models.TABLES[seatTable];
+    const box = ctx.canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, models = BL.pokerModels, T = pokerPlaces[seatTable];
     let best = -1, bestD = CHAIR_TAP;
     for (let j = 0; j < 9; j++) {
       if (j === heroChair % 9) continue;
@@ -1883,11 +1935,11 @@
     drawn: i => !!nearTable[i],
     listen: (i, k) => {
       if (i !== soundTable) return 0;
-      const T = BL.pokerModels.TABLES[i], j = k * 3, dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z;
+      const T = pokerPlaces[i], j = k * 3, dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z;
       return 1 / (1 + (dx * dx + dz * dz) / 4);
     },
     panOf: k => {
-      const T = BL.pokerModels.TABLES[(k / 9) | 0], j = k * 3;
+      const T = pokerPlaces[(k / 9) | 0], j = k * 3;
       const fx = camera.target.x - camera.position.x, fz = camera.target.z - camera.position.z, fl = Math.hypot(fx, fz) || 1;
       const dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z, dl = Math.hypot(dx, dz) || 1;
       return BL.math.clamp((dx * -fz + dz * fx) / (fl * dl), -0.8, 0.8);
@@ -1969,7 +2021,7 @@
   // Each card bends by its own share (`e1` the second's, else as the first): a card that lands during a peek eases up
   // into it (`heroBend`) while the other stays where it is.
   const liftCards = (i, j, e, e1 = e) => {
-    const k = i * 9 + j, C = BL.pokerCards, group = room.tables[i].backs[j], s0 = Math.round(e * C.BENDS), s1 = Math.round(e1 * C.BENDS);
+    const k = i * 9 + j, C = BL.pokerCards, group = gameTables[i].backs[j], s0 = Math.round(e * C.BENDS), s1 = Math.round(e1 * C.BENDS);
     liftE[k * 2] = e; liftE[k * 2 + 1] = e1;
     if (!s0 && !s1) {
       if (!lifted[k]) return;
@@ -2015,7 +2067,7 @@
   };
   const PEEK_AHEAD = 0.2, PEEK_EYE = 0.52, PEEK_AIM = 0.19, PEEK_AT = 0.07;
   const reachPair = (cave, i, j, e, atTable = false, side = REACH_SIDE) => {
-    const T = BL.pokerModels.TABLES[i], z = BL.pokerModels.ZONES.seats[j].cards, r = cave.root, h = cave.traits.height;
+    const T = pokerPlaces[i], z = BL.pokerModels.ZONES.seats[j].cards, r = cave.root, h = cave.traits.height;
     const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), k = r.scale.y || 1;
     const back = side === REACH_SIDE ? REACH_BACK : REACH_BACK_HIDE;
     const x = (atTable ? 0 : T.x) + z.x - Math.sin(z.yaw) * back - r.position.x, wz = (atTable ? 0 : T.z) + z.z - Math.cos(z.yaw) * back - r.position.z;
@@ -2023,7 +2075,7 @@
   };
   // A table leaving the view's reach: its figures sit plainly, its beads and props go, its tells' state runs on.
   const stillTable = i => {
-    const view = room.tables[i];
+    const view = gameTables[i];
     for (let j = 0; j < 9; j++) { const k = i * 9 + j; if (tells.posed[k]) { const f = figureAt(i, j); if (f) BL.pokerTells.settle(f); tells.posed[k] = 0; } view.setBeads(j, 0); }
     view.hideToss();
   };
@@ -2038,7 +2090,7 @@
     if (!shown || !s) return;
     const own = s.seats.findIndex(p => p?.id === HERO), me = s.seats[own];
     seatedUi.update(s, own, selected, { autoDeal: session.autoDeal[selected], live: !!session.live, labels: BL.pokerPrefs.state.names, held: !!session.paused || pendingStand,
-      dealing: seatDealing = seatTable >= 0 && room.tables[seatTable].deal.dealing,
+      dealing: seatDealing = seatTable >= 0 && gameTables[seatTable].deal.dealing,
       pre: preAction && seatTable === selected ? preAction.kind : "", preAmount: preAction ? preAction.amount : 0,
       claim: claim < 0 || own >= 0 ? "" : !session.live?.connected ? "connect" : session.live.asked ? "wait" : "seat", looking: !!session.live?.looking && own >= 0,
       // The chips they may bring here, how many of those free, and the most this table seats with.
@@ -2097,7 +2149,10 @@
   let followedTable = -1;
   // Hoisted, so the per-frame sorts allocate nothing: nearest first, then the list sent in ascending order.
   const byDistance = (a, b) => nearDist[a] - nearDist[b], ascending = (a, b) => a - b;
-  const tableCentre = i => i < TABLE_N ? BL.pokerModels.TABLES[i] : BL.pokerModels.BLACKJACK[i - TABLE_N];
+  let hallCount,pokerPlaces,blackjackPlaces;
+  const onGamingFloor=i=>i>=hallCount ? roofLevel() && rollerState?.admitted : salon<0 && !upperView();
+  let gameTables;
+  const tableCentre = i => i < hallCount ? pokerPlaces[i] : blackjackPlaces[i - hallCount];
   const tableShare = i => {
     if (i === followedTable) return 1;
     if (!avatar) return 0;
@@ -2107,9 +2162,12 @@
     return k <= 0 ? 1 : k >= 1 ? 0 : Math.cos(k * Math.PI / 2);
   };
   // Whether anyone's own Ooga plays live at table i, counted as voice counts them: the poker tables, then the blackjack ones.
-  const peopleAt = i => i < TABLE_N ? !!session.live?.serverDeals && humanAt[i] === 1 : !!blackjack?.people(i - TABLE_N);
+  const peopleAt = i => i < hallCount ? !!session.live?.serverDeals && humanAt[i] === 1 : !!blackjack?.people(i - hallCount);
   const tableVoice = () => {
-    const at = blackjack?.active ? TABLE_N + blackjack.table : selected;
+    if ((blackjack?.active && blackjack.table>=BL.blackjackRules.TABLES) || (seated || watching || panel.focused) && selected>=hallCount){
+      BL.net.setPokerVoice(null);BL.voice.overhearTable(false);return;
+    }
+    const at = blackjack?.active ? hallCount + blackjack.table : selected;
     if (seated || blackjack?.seat >= 0) {
       heardNear.length = 0; followedTable = -1; BL.net.setPokerVoice(at);
       BL.voice.overhearTable(peopleAt(at)); if (seated) seatedUi.setListening(session.live ? BL.net.state.tableListeners : 0);
@@ -2119,7 +2177,7 @@
     followedTable = on ? at : -1;
     nearPick.length = 0;
     if (avatar && !leaving && salon < 0 && !liftRide && !outdoors() && Math.abs(avatar.root.position.y - avatar.baseY) < 1) {
-      const p = avatar.root.position, n = TABLE_N + BL.pokerModels.BLACKJACK.length;
+      const p = avatar.root.position, n = hallCount + BL.pokerModels.BLACKJACK.length;
       for (let i = 0; i < n && i < 15; i++) {
         const t = tableCentre(i), d = Math.hypot(t.x - p.x, t.z - p.z);
         nearDist[i] = d;
@@ -2152,11 +2210,11 @@
     if (quickWait >= 0) return quickWait;
     if (carry.phase !== IDLE && carry.table >= 0) return carry.table;
     if (panel.focused || watching) return selected;
-    if (!avatar || salon >= 0 || liftRide || outdoors()) return nearPlayed = -1;
-    const x = avatar.root.position.x, z = avatar.root.position.z, T = BL.pokerModels.TABLES;
+    if (!avatar || salon >= 0 && !roofLevel() || liftRide || outdoors() && !roofLevel()) return nearPlayed = -1;
+    const x = avatar.root.position.x, z = avatar.root.position.z, T = pokerPlaces;
     let best = -1, bestD = Infinity;
-    for (let i = 0; i < TABLE_N; i++) { const d = Math.hypot(T[i].x - x, T[i].z - z); if (d < bestD) { bestD = d; best = i; } }
-    if (nearPlayed >= 0 && best !== nearPlayed && Math.hypot(T[nearPlayed].x - x, T[nearPlayed].z - z) < bestD + PLAY_SWITCH) best = nearPlayed;
+    for (let i = 0; i < TABLE_N; i++) { if(!onGamingFloor(i))continue; const d = Math.hypot(T[i].x - x, T[i].z - z); if (d < bestD) { bestD = d; best = i; } }
+    if (nearPlayed >= 0 && onGamingFloor(nearPlayed) && best !== nearPlayed && Math.hypot(T[nearPlayed].x - x, T[nearPlayed].z - z) < bestD + PLAY_SWITCH) best = nearPlayed;
     return nearPlayed = best;
   };
   // A practice table of computer opponents alone, between hands, given a hand part played (a few of its bots' moves made
@@ -2232,24 +2290,24 @@
       // under a bent card: PEEK_AHEAD of the hip and PEEK_EYE over the felt, the view turned to the bent half (PEEK_AT
       // toward the chair from the pair's middle, PEEK_AIM up it), where the faces are.
       const lean = smooth(peekK), ahead = 0.24 + (PEEK_AHEAD - 0.24) * lean, eye = p.y + 0.85 * h;
-      const T = BL.pokerModels.TABLES[(heroChair / 9) | 0], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards;
+      const T = pokerPlaces[(heroChair / 9) | 0], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards;
       const sf = Math.sin(facing), cf = Math.cos(facing);
       camera.position.x = p.x + ahead * sf; camera.position.z = p.z + ahead * cf;
-      camera.position.y = eye + (Math.min(eye, BL.pokerModels.FELT_Y + PEEK_EYE) - eye) * lean;
+      camera.position.y = eye + (Math.min(eye, (T.y || 0) + BL.pokerModels.FELT_Y + PEEK_EYE) - eye) * lean;
       // Peeking, the view turns square onto the pair's middle, so the cards stand in the middle of the screen across.
       const px = T.x + z.x - Math.sin(z.yaw) * PEEK_AT - camera.position.x, pz = T.z + z.z - Math.cos(z.yaw) * PEEK_AT - camera.position.z;
-      const down = Math.atan2(BL.pokerModels.FELT_Y + PEEK_AIM - camera.position.y, Math.hypot(px, pz));
+      const down = Math.atan2((T.y || 0) + BL.pokerModels.FELT_Y + PEEK_AIM - camera.position.y, Math.hypot(px, pz));
       const look = facing - seatYaw, turn = Math.atan2(Math.sin(Math.atan2(px, pz) - look), Math.cos(Math.atan2(px, pz) - look));
       const aim = look + turn * lean, pitch = seatPitch + (down - seatPitch) * lean;
       camera.target.x = camera.position.x + Math.sin(aim); camera.target.z = camera.position.z + Math.cos(aim);
       camera.target.y = camera.position.y + Math.tan(pitch);
       camera.fov = Math.max(1.08, pilot.eyeFov());
     } else {
-      const T = BL.pokerModels.TABLES[(heroChair / 9) | 0], yaw = facing + BL.math.clamp(seatYaw, -0.9, 0.9);
+      const T = pokerPlaces[(heroChair / 9) | 0], yaw = facing + BL.math.clamp(seatYaw, -0.9, 0.9);
       camera.position.x = p.x - 1.25 * Math.sin(yaw) + 0.3 * Math.cos(yaw); camera.position.z = p.z - 1.25 * Math.cos(yaw) - 0.3 * Math.sin(yaw);
       camera.position.y = p.y + 1.1 * h + 0.2 + 0.5 * seatPitch;
       camera.target.x = T.x + (p.x - T.x) * 0.3; camera.target.z = T.z + (p.z - T.z) * 0.3;
-      camera.target.y = BL.pokerModels.FELT_Y + 0.05 + 0.5 * seatPitch;
+      camera.target.y = (T.y || 0) + BL.pokerModels.FELT_Y + 0.05 + 0.5 * seatPitch;
       camera.fov = 0.96;
       constrainOrbit();
     }
@@ -2258,13 +2316,13 @@
   // cards bent by whoever peeks (the visitor, a remote player by their pose's flag, a chair's own look on its turn), the turn markers
   // over the acting heads of the near tables, and the HUD's countdown and press area. Allocates nothing.
   const stepSeated = (dt, elapsed) => {
-    if (seatedUi && seatTable >= 0 && room.tables[seatTable].deal.dealing !== seatDealing) refreshSeated();
+    if (seatedUi && seatTable >= 0 && gameTables[seatTable].deal.dealing !== seatDealing) refreshSeated();
     // There is a peek only while the visitor holds cards: dealt in, not folded, the hand not over, and a card landed in
     // front of them (the first may be looked at before the second comes). Without them the HUD offers none and one that
     // was held lets go.
-    const mine = seated && heroChair >= 0 ? snapshots[seatTable] : null, me = mine ? mine.seats[heroChair % 9] : null, pair = me ? room.tables[seatTable].backs[heroChair % 9] : null;
+    const mine = seated && heroChair >= 0 ? snapshots[seatTable] : null, me = mine ? mine.seats[heroChair % 9] : null, pair = me ? gameTables[seatTable].backs[heroChair % 9] : null;
     // (a card lying there for the draw for the button is no hole card: nothing to peek at yet)
-    const drawCard = !!pair && room.tables[seatTable].deal.drawn(heroChair % 9);
+    const drawCard = !!pair && gameTables[seatTable].deal.drawn(heroChair % 9);
     const holding = !!me && me.inHand && !me.folded && !mine.result && pair.visible && !drawCard && (pair.children[0].visible || pair.children[1].visible);
     // Which of the visitor's two cards lie in front of them now (bit k for card k), for the inset to show as they land.
     const landed = pair && pair.visible && !drawCard ? (pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0) : 0;
@@ -2272,7 +2330,7 @@
     peekK = want ? Math.min(1, peekK + dt / 0.22) : Math.max(0, peekK - dt / 0.18);
     let focusTable = atOwnTable() ? seatTable : panel.focused ? selected : -1, best = Infinity;
     for (let i = 0; i < TABLE_N; i++) {
-      const T = BL.pokerModels.TABLES[i], d = Math.hypot(T.x - camera.position.x, T.z - camera.position.z);
+      const T = pokerPlaces[i], d = Math.hypot(T.x - camera.position.x, T.z - camera.position.z);
       const near = i === seatTable || panel.focused && i === selected || d < (nearTable[i] ? NEAR_OUT : NEAR_IN);
       if (!near && nearTable[i]) {
         // Leaving the view's reach: its figures settle and its cards lie flat, its marker goes.
@@ -2297,7 +2355,7 @@
         if (mine) {
           // The visitor's own: each card follows the peek once it lies in front of them, one landing mid-peek rising into
           // it at the peek's own pace.
-          const pair = room.tables[i].backs[j];
+          const pair = gameTables[i].backs[j];
           for (let c = 0; c < 2; c++) heroBend[c] = live && pair.visible && pair.children[c].visible ? Math.min(e, heroBend[c] + dt / 0.22) : 0;
           liftCards(i, j, heroBend[0], heroBend[1]);
         } else liftCards(i, j, live ? e * OTHERS_BEND : 0);
@@ -2305,7 +2363,7 @@
       const m = markers[i], turn = s.turn;
       m.visible = turn >= 0 && !s.result;
       if (m.visible) {
-        const T = BL.pokerModels.TABLES[i], seat = BL.pokerModels.SEATS[turn], f = figureAt(i, turn), h = f ? f.traits.height : 1;
+        const T = pokerPlaces[i], seat = BL.pokerModels.SEATS[turn], f = figureAt(i, turn), h = f ? f.traits.height : 1;
         // Over the figure's own head (hair and hats too), else where a head of its height would be; coloured as the clock.
         const top = f && f.parts && f.parts.head ? headTop(f.parts.head) : -Infinity;
         m.position.x = T.x + seat.hipX; m.position.z = T.z + seat.hipZ;
@@ -2323,12 +2381,12 @@
     if (focusTable >= 0 && markers[focusTable].visible) { const m = markers[focusTable]; on = true; mx = m.position.x; my = m.position.y; mz = m.position.z; seconds = clockSeconds(snapshots[focusTable]);
       // While the dealer deals, no clock runs: the hole cards are counted down as a deal, and while the flop, turn or
       // river comes the first player's clock stands set up, full, until the cards are down (`boardDeal`).
-      if (room.tables[focusTable].deal.stage === 2 || room.tables[focusTable].deal.dealing) { if (boardDeal(focusTable)) { const c = snapshots[focusTable].clock; seconds = Math.ceil(c && c.span || BL.pokerRules.ACT_TIME); clockBank = false; clockShare = 1; } else seconds = -1; } }
+      if (gameTables[focusTable].deal.stage === 2 || gameTables[focusTable].deal.dealing) { if (boardDeal(focusTable)) { const c = snapshots[focusTable].clock; seconds = Math.ceil(c && c.span || BL.pokerRules.ACT_TIME); clockBank = false; clockShare = 1; } else seconds = -1; } }
     // The pair's own footprint on the felt (`ZONES.seats[].cards`, both cards and nothing round them), projected corner
     // by corner, so a press peeks only on the cards themselves.
     let quad = null;
     if (in3d() && heroChair >= 0 && holding) {
-      const T = BL.pokerModels.TABLES[seatTable], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards, c = Math.cos(z.yaw), sn = Math.sin(z.yaw);
+      const T = pokerPlaces[seatTable], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards, c = Math.cos(z.yaw), sn = Math.sin(z.yaw);
       quad = CARDS_QUAD;
       for (let k = 0; k < 4 && quad; k++) {
         const a = k === 0 || k === 3 ? -1 : 1, b = k < 2 ? -1 : 1;
@@ -2337,7 +2395,7 @@
       }
     }
     seatedUi.frame(on, mx, my, mz, seconds, clockBank, quad, holding, landed, clockShare);
-    if (watching && snapshots[selected]) { const d = room.tables[selected].deal, left = d.stage === 2 || d.dealing ? -1 : clockSeconds(snapshots[selected]); seatedUi.clock(left, clockBank, clockShare); }
+    if (watching && snapshots[selected]) { const d = gameTables[selected].deal, left = d.stage === 2 || d.dealing ? -1 : clockSeconds(snapshots[selected]); seatedUi.clock(left, clockBank, clockShare); }
     const tm = seatedUi.paintTimer();
     lineTimer.visible = tm.on;
     if (tm.on) { lineTimer.position.x = tm.x; lineTimer.position.y = tm.y; lineTimer.position.z = tm.z; lineTimer.rotation.y = tm.yaw; lineTimer.geometry.imageSurface.version = tm.version; }
@@ -2347,7 +2405,7 @@
       const s = snapshots[seatTable];
       // What the dealer is at, with its seconds: shuffling between hands (in the result card), dealing the hole cards (over
       // the visitor's own numbers).
-      const dl = room.tables[seatTable].deal, stage = dl.stage, left = stage ? Math.ceil(dl.stageLeft()) : -1;
+      const dl = gameTables[seatTable].deal, stage = dl.stage, left = stage ? Math.ceil(dl.stageLeft()) : -1;
       // (and before a practice table's first hand, with Auto deal off and two players funded, its Deal button: nothing
       // else deals it, in either view)
       let funded = 0;
@@ -2386,11 +2444,11 @@
     // lies there face up, never ahead of the deal.
     const railed = seatedUi.shown ? seatTable : watching ? selected : -1;
     if (railed >= 0) {
-      const s = snapshots[railed], board = room.tables[railed].board, backs = room.tables[railed].backs;
+      const s = snapshots[railed], board = gameTables[railed].board, backs = gameTables[railed].backs;
       // And each seat's two cards as they lie in front of it (two bits a seat), for the rail beside the view.
       let down = 0;
       // (a seat's draw for the button is no hole card: it counts as neither landed nor turned up)
-      const dl = room.tables[railed].deal;
+      const dl = gameTables[railed].deal;
       for (let j = 0; j < 9; j++) { const pair = backs[j]; if (pair.visible && !dl.drawn(j)) down |= ((pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0)) << 2 * j; }
       seatedUi.setLanded(down);
       // And each hand the dealer has turned face up at the showdown, as it turns it (the rail shows it then, not once the
@@ -2426,11 +2484,13 @@
   // felt). Free ones only ever bring it up to a buy-in. Signed-in players' are the server's (worker/src/games/poker-bank.js).
   const CHIPS_KEY = "ooga-poker-total", CHIPS_MAX = 1000000000;
   const savedChips = () => {
+    if(liftTestChips!==null && soloLift())return liftTestChips;
     let n = session.chips;
     if (n === undefined) { try { n = Number(localStorage.getItem(CHIPS_KEY)); } catch { /* storage refused: the total lasts the page */ } }
     return Number.isSafeInteger(n) && n > 0 ? Math.min(n, CHIPS_MAX) : 0;
   };
   const setChips = n => {
+    if(liftTestChips!==null && soloLift()){liftTestChips=Math.min(n,CHIPS_MAX);return;}
     session.chips = Math.min(n, CHIPS_MAX);
     try { localStorage.setItem(CHIPS_KEY, String(session.chips)); } catch { /* storage refused: the total lasts the page */ }
   };
@@ -2463,9 +2523,9 @@
     const index = t.join(HERO, "You", false, chair, panel.chipStyle, 0, seatPlan(), savedChips());
     topUp(t, null);
     seatTable = selected = i; pendingStand = false; quickWait = -1;
-    const R = BL.pokerRules, blinds = t.snapshot().blinds, last = session.lastRules;
-    session.rules[i] = { blinds: last ? last.blinds : Math.max(0, R.BLINDS.findIndex(b => b[0] === blinds[0] && b[1] === blinds[1])), act: last ? last.act : R.ACT_TIME,
-      bots: BL.pokerCarry.botCounter(t.snapshot().seats, false).count, stack: last ? last.stack : R.BUY_IN, pace: last ? last.pace || 0 : 0, awaiting: true, chips: Math.max(savedChips(), R.BUY_IN) };
+    const R = BL.pokerRules, blinds = t.snapshot().blinds, last = i>=hallCount?session.lastRoofRules:session.lastRules;
+    session.rules[i] = { blinds: last ? last.blinds : Math.max(0, (i>=hallCount?R.HIGH_BLINDS:R.BLINDS).findIndex(b => b[0] === blinds[0] && b[1] === blinds[1])), act: last ? last.act : R.ACT_TIME,
+      bots: BL.pokerCarry.botCounter(t.snapshot().seats, false).count, stack: last ? last.stack : i>=hallCount?R.HIGH_STACKS[0]:R.BUY_IN, pace: last ? last.pace || 0 : 0, awaiting: true, chips: Math.max(savedChips(), R.BUY_IN) };
     session.autoDeal[i] = false; session.bustStop[i] = 0;
     sit(index); setView(true);
     panel.setPracticeRules(session.rules[i]); panel.openRules(session.rules[i], true, 1);
@@ -2479,7 +2539,7 @@
     t.setStack(r.stack); t.setActTime(r.act);
     if (t.playing) { r.dirty = true; return; }
     r.dirty = false;
-    const b = BL.pokerRules.BLINDS[r.blinds]; t.setBlinds(b[0], b[1]);
+    const b = (i>=hallCount?BL.pokerRules.HIGH_BLINDS:BL.pokerRules.BLINDS)[r.blinds]; t.setBlinds(b[0], b[1]);
     for (let n = C.botCounter(t.snapshot().seats, false).count; n > r.bots; n--) if (!C.removeBot(t, i)) break;
     const have = C.botCounter(t.snapshot().seats, false).count;
     if (have < r.bots) C.addBots(t, i, r.bots - have, r.stack);
@@ -2497,7 +2557,7 @@
     const r = session.rules[i], t = session.tables[i];
     if (!r || seatTable !== i) return;
     r.blinds = value.blinds; r.act = value.act; r.bots = value.bots; r.stack = value.stack; r.pace = value.pace || 0;
-    session.lastRules = { blinds: r.blinds, act: r.act, stack: r.stack, pace: r.pace };
+    session[i>=hallCount?"lastRoofRules":"lastRules"] = { blinds: r.blinds, act: r.act, stack: r.stack, pace: r.pace };
     const first = r.awaiting;
     r.awaiting = false; panel.closeRules();
     applyPractice(i, first);
@@ -2516,10 +2576,11 @@
     // floor nearest that. Otherwise today's spot in the aisle beside the table (the fountain fills the middle).
     let p, yaw = Math.PI;
     if (seated && heroChair >= 0) {
-      const i = (heroChair / 9) | 0, T = BL.pokerModels.TABLES[i], c = BL.pokerModels.SEATS[heroChair - i * 9];
-      p = BL.pokerModels.nearestClear(T.x + c.x + c.nx * CHAIR_BACK, T.z + c.z + c.nz * CHAIR_BACK, avatar, CLEAR); yaw = c.yaw;
-    } else p = BL.pokerModels.nearestClear(0, BL.pokerModels.TABLES[selected].z, avatar, CLEAR);
-    avatar.root.position.x = p.x; avatar.root.position.y = avatar.baseY; avatar.root.position.z = p.z;
+      const i = (heroChair / 9) | 0, T = pokerPlaces[i], c = BL.pokerModels.SEATS[heroChair - i * 9];
+      CLEAR.x=T.x+c.x+c.nx*CHAIR_BACK;CLEAR.z=T.z+c.z+c.nz*CHAIR_BACK;
+      p=T.y?CLEAR:BL.pokerModels.nearestClear(CLEAR.x,CLEAR.z,avatar,CLEAR); yaw = c.yaw;
+    } else p = BL.pokerModels.nearestClear(0, pokerPlaces[selected].z, avatar, CLEAR);
+    avatar.root.position.x = p.x; avatar.root.position.y = avatar.baseY+(pokerPlaces[selected].y || 0); avatar.root.position.z = p.z;
     avatar.root.rotation.y = yaw; avatar.root.visible = true;
     pilot.setActive(true); pilot.controls.reset();
     if (seated && heroChair >= 0 && lifted) { const i = (heroChair / 9) | 0; seated = false; liftCards(i, heroChair - i * 9, 0); }
@@ -2550,9 +2611,9 @@
   // Into chair `index` of the selected table, in `view` (the visitor's choice of 3D or 2D, kept from their last seat).
   const sit = (index, view = BL.pokerSeated.savedView()) => {
     if (avatar.camp.seat?.kind === "spectator") people.standPlayer(avatar);
-    const p = BL.pokerModels.TABLES[selected], s = BL.pokerModels.SEATS[index], hip = BL.pokerModels.chairHip(index, room.tables[selected].chairAt[index], BL.pokerModels.seatFwd(avatar), HIP);
+    const p = pokerPlaces[selected], s = BL.pokerModels.SEATS[index], hip = BL.pokerModels.chairHip(index, gameTables[selected].chairAt[index], BL.pokerModels.seatFwd(avatar), HIP);
     avatar.root.position.x = p.x + hip.x; avatar.root.position.z = p.z + hip.z;
-    avatar.root.position.y = BL.pokerModels.sitY(avatar.traits.height); avatar.root.rotation.y = s.yaw;
+    avatar.root.position.y = (p.y || 0) + BL.pokerModels.sitY(avatar.traits.height); avatar.root.rotation.y = s.yaw;
     pilot.controls.reset(); pilot.setActive(false); seated = true; watching = false; heroChair = index >= 0 ? selected * 9 + index : -1;
     document.body.dataset.pokerSeated = "true";
     seatView = view; if (seatView !== "2d") lastThree = seatView;
@@ -2585,13 +2646,13 @@
     const k = calm ? 1 : 1 - Math.exp(-MARK_EASE * dt);
     n.position.x += (at.x - n.position.x) * k; n.position.z += (at.z - n.position.z) * k; n.rotation.y = at.yaw;
   };
-  const otherMark = (i, j) => room.tables[i].missed[j].visible || allInT[i * 9 + j] >= 0;
+  const otherMark = (i, j) => gameTables[i].missed[j].visible || allInT[i * 9 + j] >= 0;
   const ALLIN_FLY = 0.55, ALLIN_ARC = 0.32, ALLIN_SPIN = 3 * Math.PI;
   let allInT = null;
   const stepAllIns = dt => {
     const M = BL.pokerModels, deck = M.ZONES.deck;
     for (let i = 0; i < TABLE_N; i++) {
-      const s = presented(i), view = room.tables[i], markers = view.allIns;
+      const s = presented(i), view = gameTables[i], markers = view.allIns;
       for (let j = 0; j < 9; j++) {
         // A seat that owes a missed blind (the rules' `owe`) has the MISSED BLIND button lying where the button would.
         const p = s && s.seats[j], k = i * 9 + j, n = markers[j], miss = view.missed[j], owes = !!p && !!p.owe && !p.inHand;
@@ -2622,16 +2683,16 @@
     const C = BL.pokerChips, tb = seated && heroChair >= 0 ? chips.tables[(heroChair / 9) | 0] : null, n = tb ? tb.plaques(heroChair % 9) : 0;
     plaqueShine.visible = n > 0;
     if (!n) return;
-    const T = BL.pokerModels.TABLES[(heroChair / 9) | 0], q = tb.plaqueZone(heroChair % 9), p = plaqueShine.position;
+    const T = pokerPlaces[(heroChair / 9) | 0], q = tb.plaqueZone(heroChair % 9), p = plaqueShine.position;
     p.x = T.x + q.x; p.z = T.z + q.z; p.y = C.FELT + n * C.STEP + 0.0012; plaqueShine.rotation.y = q.yaw + Math.PI;
   };
   const stepButtons = dt => {
     // (a button that waited out a draw for the button goes to the seat that drew highest once the draw is done)
-    for (let i = 0; i < TABLE_N; i++) { const s = snapshots[i]; if (s && s.dealer >= 0 && btnSeat[i] !== (room.tables[i].deal.drawAhead && !room.tables[i].deal.drawDealt ? BUTTON_HOME : s.dealer)) placeButton(i, s, true); }
+    for (let i = 0; i < TABLE_N; i++) { const s = snapshots[i]; if (s && s.dealer >= 0 && btnSeat[i] !== (gameTables[i].deal.drawAhead && !gameTables[i].deal.drawDealt ? BUTTON_HOME : s.dealer)) placeButton(i, s, true); }
     for (let i = 0; i < TABLE_N; i++) {
       const k = i * 7;
-      if (btnSlide[k + 6] >= 1) { const j = btnSeat[i]; if (j >= 0) slideMark(room.tables[i].button, markSpot(i, j, 0, true, otherMark(i, j)), dt); continue; }
-      const u = btnSlide[k + 6] = Math.min(1, btnSlide[k + 6] + dt / BUTTON_SLIDE), e = smooth(u), n = room.tables[i].button;
+      if (btnSlide[k + 6] >= 1) { const j = btnSeat[i]; if (j >= 0) slideMark(gameTables[i].button, markSpot(i, j, 0, true, otherMark(i, j)), dt); continue; }
+      const u = btnSlide[k + 6] = Math.min(1, btnSlide[k + 6] + dt / BUTTON_SLIDE), e = smooth(u), n = gameTables[i].button;
       const x0 = btnSlide[k], z0 = btnSlide[k + 1], x1 = btnSlide[k + 3], z1 = btnSlide[k + 4];
       const a0 = Math.atan2(x0, z0), a1 = Math.atan2(x1, z1), r0 = Math.hypot(x0, z0), r1 = Math.hypot(x1, z1);
       const da = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)), dy = Math.atan2(Math.sin(btnSlide[k + 5] - btnSlide[k + 2]), Math.cos(btnSlide[k + 5] - btnSlide[k + 2]));
@@ -2645,7 +2706,7 @@
   // What a dealer takes to collect the cards and shuffle, once the result has been shown.
   const GATHER_S = 6.6;
   const syncTable = i => {
-    const t = session.tables[i], view = room.tables[i], s = t.snapshot(i === seatTable && !pendingStand ? HERO : null), was = snapshots[i];
+    const t = session.tables[i], view = gameTables[i], s = t.snapshot(i === seatTable && !pendingStand ? HERO : null), was = snapshots[i];
     if (panel && i === selected && was) {
       // Sample the previous live deadline before replacing it with the next actor's clock.
       if (session.live?.connection === "live" && was.hand === s.hand && (panel.focused || seatTable === selected)) panel.clock(was.clock, clockNow(), seatTable === selected && !pendingStand, false);
@@ -2683,11 +2744,11 @@
           if(amount<100 || !seat || seat.bot)return;
           const name=s.result.names?.[j] || seat.name;
           game.recordDenWin(seat?.id===HERO ? avatar?.traits.display || name : name,amount,i);
-          if(i===seatTable || panel.focused && i===selected)room.hall.halving.award(i);
+          if(i<hallCount && (i===seatTable || panel.focused && i===selected))room.hall.halving.award(i);
         });
       }
       // A table of computer opponents more than FAR_DEAL metres from the view deals its next hand later.
-      const p = BL.pokerModels.TABLES[i], far = !human && Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > FAR_DEAL;
+      const p = pokerPlaces[i], far = !human && Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > FAR_DEAL;
       if (was && !was.result && was.hand === s.hand && seatTable === i && !game.state.emberDen.bigWin) {
         const chair = was.seats.findIndex(seat => seat && seat.id === HERO);
         if (chair >= 0 && s.result.pots.some(pot => !pot.refund && pot.amount >= 100 && pot.winners.includes(chair))) {
@@ -2719,7 +2780,7 @@
   let homeSpot = null;
   const HOME_SPOT = () => homeSpot || (homeSpot = Object.freeze({ x: 0.72, z: BL.pokerModels.ZONES.deck.z + 0.04, yaw: 0 }));
   const placeButton = (i, s, seen) => {
-    const view = room.tables[i], waits = view.deal.drawAhead && !view.deal.drawDealt;
+    const view = gameTables[i], waits = view.deal.drawAhead && !view.deal.drawDealt;
     view.button.visible = s.dealer >= 0;
     if (s.dealer < 0) { btnSeat[i] = -1; return; }
     const to = waits ? BUTTON_HOME : s.dealer;
@@ -2774,7 +2835,7 @@
   const NOTE_Y = 1.75;
   const drawNotes = (c, project) => {
     if (salon >= 0 || !session.live) return;
-    const i = session.live.table, T = BL.pokerModels.TABLES[i];
+    const i = session.live.table, T = pokerPlaces[i];
     for (let j = 0; j < 9; j++) {
       const text = noteText[i * 9 + j];
       if (!text) continue;
@@ -2829,7 +2890,7 @@
     for (const c of node.children) ghostly(c);
   };
   const seatFigures = (i, snap = false) => {
-    const s = snapshots[i], view = room.tables[i];
+    const s = snapshots[i], view = gameTables[i];
     for (let j = 0; j < BL.pokerModels.SEATS.length; j++) {
       const p = s.seats[j], slot = BL.pokerModels.SEATS[j];
 
@@ -2878,7 +2939,7 @@
   // The seated figures this page poses ride their chairs as they slide (bit j of `moving` for chair j): a computer
   // opponent's or stand-in's. The visitor's own is `seatHero`'s, a remote player's the pool's `posed`.
   const followChairs = (i, moving) => {
-    const view = room.tables[i];
+    const view = gameTables[i];
     for (let j = 0; j < 9; j++) {
       if (!(moving & (1 << j))) continue;
       const a = view.actors[j], d = view.chairAt[j];
@@ -2888,8 +2949,8 @@
   // The visitor's own Ooga on its chair, every frame while seated: a chair put in place at once (a first look at the
   // table, reduced motion) never counts as moving, and an Ooga left where an empty chair stood sits 0.3 m into the rail.
   const seatHero = () => {
-    const i = (heroChair / 9) | 0, j = heroChair - i * 9, t = BL.pokerModels.TABLES[i];
-    const hip = BL.pokerModels.chairHip(j, room.tables[i].chairAt[j], BL.pokerModels.seatFwd(avatar), HIP);
+    const i = (heroChair / 9) | 0, j = heroChair - i * 9, t = pokerPlaces[i];
+    const hip = BL.pokerModels.chairHip(j, gameTables[i].chairAt[j], BL.pokerModels.seatFwd(avatar), HIP);
     avatar.root.position.x = t.x + hip.x; avatar.root.position.z = t.z + hip.z;
   };
   // The panel's face at each seat of the selected table, from one record a seat reused every update: the visitor's
@@ -2904,7 +2965,7 @@
       if (f.cave !== body || f.tag !== rec) { f.cave = body; f.tag = rec; f.key = "remote:" + rec.id + ":" + rec.body; }
       return f;
     }
-    const cave = mine ? avatar : room.tables[selected].actors[i] || (p.login && onFloor(p.login));
+    const cave = mine ? avatar : gameTables[selected].actors[i] || (p.login && onFloor(p.login));
     if (!cave) return null;
     const f = faces[i], tag = mine ? HERO : p.bot ? "" : p.id;
     if (f.cave !== cave || f.tag !== tag) { f.cave = cave; f.tag = tag; f.key = mine ? "me:" + cave.traits.name : p.bot ? "bot:" + cave.traits.name : "live:" + p.id; }
@@ -2921,8 +2982,8 @@
   // that plays the game (the bots, the pre-action, the next deal) reads the real snapshot.
   const STREET = ["preflop", "preflop", "preflop", "flop", "turn", "river"];
   let staged = null, stagedKey = null, shownList = null, histWas = null, resultIds = null, shownStage = 0;
-  const boardShown = i => { let n = 0; const b = room.tables[i].board; for (let k = 0; k < 5; k++) if (b[k].visible) n++; return n; };
-  const stageOf = i => { const s = snapshots[i]; return room && s && s.result && room.tables[i].deal.beforeResult ? 1 + Math.min(boardShown(i), s.board.length) : 0; };
+  const boardShown = i => { let n = 0; const b = gameTables[i].board; for (let k = 0; k < 5; k++) if (b[k].visible) n++; return n; };
+  const stageOf = i => { const s = snapshots[i]; return room && s && s.result && gameTables[i].deal.beforeResult ? 1 + Math.min(boardShown(i), s.board.length) : 0; };
   const presented = i => {
     const s = snapshots[i], stage = stageOf(i);
     if (!stage) return s;
@@ -2977,7 +3038,6 @@
   };
   const showChipTotal = () => {
     chipTotal();
-    if(liftTestChips!==null && soloLift()){chipRest=liftTestChips;chipSeat=chipOut=0;}
     countNet();
     const full = session.live?.full || 0;
     if (full) { if (fullWas && full > fullWas) hud.toast(`You've had ${full.toLocaleString("en-US")} chips! From now on you can top up to ${full.toLocaleString("en-US")} for free.`); fullWas = full; }
@@ -3012,11 +3072,11 @@
     den?.update({ seat: pendingStand ? -1 : seatTable, me: HERO, ooga: avatar ? avatar.traits.name : "", live: !!session.live, watching: watching ? selected : -1 });
   };
   const refresh = (force = false) => {
-    for (let i = 0; i < TABLE_N; i++) if (force || !snapshots[i] || room.tables[i].version !== session.tables[i].version) syncTable(i);
+    for (let i = 0; i < TABLE_N; i++) if (force || !snapshots[i] || gameTables[i].version !== session.tables[i].version) syncTable(i);
     updatePanel();
   };
   const select = i => {
-    if (blackjack?.active || liftRide || salon >= 0 || !Number.isInteger(i) || i < 0 || i >= TABLE_N) return;
+    if (blackjack?.active || liftRide || !onGamingFloor(i) || !Number.isInteger(i) || i < 0 || i >= TABLE_N) return;
     if (seatTable >= 0 && i !== seatTable) { panel.notice("Stand from your current table before switching tables."); return; }
     if (session.live && i !== selected) { try { session.live.action("watch", i); } catch (e) { panel.notice(e.message); return; } }
     // A table view while carrying puts the guest down; a walk to a chair stops; a seat saved elsewhere is let go.
@@ -3083,16 +3143,17 @@
   const WARM_REACH = 6, WARM_KEEP = 1;
   const warmTable = () => {
     const live = session.live;
-    if (!live || blackjack?.active || seated || watching || seatTable >= 0 || carry.phase === QUEUED || carry.phase === WALK || claim >= 0 || panel.focused || !avatar || pilot.player !== avatar || salon >= 0) return;
+    if (!live || blackjack?.active || seated || watching || seatTable >= 0 || carry.phase === QUEUED || carry.phase === WALK || claim >= 0 || panel.focused || !avatar || pilot.player !== avatar || salon >= 0 && !roofLevel()) return;
     const p = avatar.root.position, models = BL.pokerModels;
     let best = -1, bestD = 1e9;
-    for (let i = 0; i < models.TABLES.length; i++) {
-      const t = models.TABLES[i], dx = Math.max(0, Math.abs(p.x - t.x) - models.TABLE_HX), dz = Math.max(0, Math.abs(p.z - t.z) - models.TABLE_HZ), d = dx * dx + dz * dz;
+    for (let i = 0; i < pokerPlaces.length; i++) {
+      if (!onGamingFloor(i)) continue;
+      const t = pokerPlaces[i], dx = Math.max(0, Math.abs(p.x - t.x) - models.TABLE_HX), dz = Math.max(0, Math.abs(p.z - t.z) - models.TABLE_HZ), d = dx * dx + dz * dz;
       if (d < bestD) { bestD = d; best = i; }
     }
     if (best < 0 || best === selected || bestD > WARM_REACH * WARM_REACH) return;
-    const cur = models.TABLES[selected];
-    if (cur) {
+    const cur = pokerPlaces[selected];
+    if (cur && onGamingFloor(selected)) {
       const dx = Math.max(0, Math.abs(p.x - cur.x) - models.TABLE_HX), dz = Math.max(0, Math.abs(p.z - cur.z) - models.TABLE_HZ);
       if (Math.sqrt(dx * dx + dz * dz) < Math.sqrt(bestD) + WARM_KEEP) return;
     }
@@ -3171,7 +3232,7 @@
     if (blackjack?.active) { if (name === "den-sit" || name === "watch") hud.toast("Leave the blackjack table first."); return; }
     if(liftRide)return;
     if (name === "watch-close") { watch(-1); return; }
-    if (salon >= 0) { hud.toast("Return to the gaming floor to use a table."); return; }
+    if (salon >= 0 && !(roofLevel() && rollerState?.admitted)) { hud.toast("Return to the gaming floor to use a table."); return; }
     if (name === "redraw") { updatePanel(); return; }
     if (name === "watch") { watch(value); return; }
     if (name === "watch-near") { if (offeredTable >= 0) watch(offeredTable); return; }
@@ -3368,7 +3429,7 @@
         if (r && r.awaiting) setupPractice(selected, { blinds: r.blinds, act: r.act, bots: BL.pokerCarry.botCounter(table.snapshot().seats, false).count, stack: r.stack, pace: r.pace });
         else {
           // (Deal now, over a wait that would have dealt by itself: the dealer's shuffle is cut short)
-          if (session.autoDeal[selected] && seatTable === selected && !table.playing && !stageOf(selected)) room.tables[selected].deal.hurry();
+          if (session.autoDeal[selected] && seatTable === selected && !table.playing && !stageOf(selected)) gameTables[selected].deal.hurry();
           if (r && r.dirty) applyPractice(selected, false);
           else if (r) { for (const p of table.snapshot().seats) if (p && p.bot && p.stack === 0) table.refill(p.id, r.stack); }
           else BL.pokerCarry.refillBots(table);
@@ -3429,13 +3490,13 @@
   // A seated guest's figure on a live table that seats no NPCs of its own (the external service's): one of the table's
   // pattern seats the visitor has not cleared this visit.
   const guests = () => !!session.live && !session.live.serverDeals;
-  const liveFigure = (t, j) => guests() && !cleared[t * 9 + j] && BL.pokerCarry.npcSeats[t].includes(j);
+  const liveFigure = (t, j) => guests() && !cleared[t * 9 + j] && BL.pokerCarry.npcSeats[t%hallCount].includes(j);
   // 1 where the seat holds a computer opponent (practice) or a guest's figure (live), 2 when that one is asked to move
   // after this hand, else 0. Reads only who sits where, never a seat's private hand.
   const npcAt = (t, j) => {
     const s = snapshots[t];
     if (!s || !carry) return 0;
-    const p = s.seats[j], npc = guests() ? !p && liveFigure(t, j) && !!room.tables[t].actors[j] : !!p && p.bot;
+    const p = s.seats[j], npc = guests() ? !p && liveFigure(t, j) && !!gameTables[t].actors[j] : !!p && p.bot;
     if (!npc) return 0;
     return carry.table === t && carry.seat === j && carry.phase === QUEUED ? 2 : 1;
   };
@@ -3484,7 +3545,7 @@
   // Between hands: the visitor stands (a practice seat given up, as Leave seat does between hands, so the next hand
   // cannot deal them in while they carry) and walks to just behind the chair.
   const begin = () => {
-    const t = carry.table, T = BL.pokerModels.TABLES[t], chair = BL.pokerModels.SEATS[carry.seat];
+    const t = carry.table, T = pokerPlaces[t], chair = BL.pokerModels.SEATS[carry.seat];
     if (!session.live && seatTable >= 0) {
       if (session.tables[seatTable].playing) pendingStand = true;
       else { cashOut(session.tables[seatTable]); seatTable = -1; pendingStand = false; }
@@ -3506,7 +3567,7 @@
   };
   // At the chair: the guest's figure leaves the table for the room's root, its seat freed, and the lift begins.
   const startLift = () => {
-    const t = carry.table, view = room.tables[t], actor = view.actors[carry.seat], T = BL.pokerModels.TABLES[t], chair = BL.pokerModels.SEATS[carry.seat];
+    const t = carry.table, view = gameTables[t], actor = view.actors[carry.seat], T = pokerPlaces[t], chair = BL.pokerModels.SEATS[carry.seat];
     if (!actor) { dropRequest(); return; }
     if (guests() ? !!snapshots[t].seats[carry.seat] : !BL.pokerCarry.isBot(session.tables[t], carry.seat)) { dropRequest(); return; }
     avatar.root.rotation.y = Math.atan2(T.x + chair.x - avatar.root.position.x, T.z + chair.z - avatar.root.position.z);
@@ -3555,21 +3616,21 @@
     else if (walker.n * 2 + 1 < walker.route.length) { walker.route[walker.n * 2] = 0; walker.route[walker.n * 2 + 1] = BL.pokerModels.EXIT_Z + 0.7; walker.n++; }
   };
   const hideFigure = (t, j) => {
-    const view = room.tables[t], actor = view.actors[j];
+    const view = gameTables[t], actor = view.actors[j];
     if (!actor) return;
     if (tells.posed[t * 9 + j]) BL.pokerTells.settle(actor);
     view.actors[j] = null; S.removeChild(view.root, actor.root); resetChair(t * 9 + j);
   };
   // The NPC in a chair somebody sits down in gets up and leaves.
   const getUp = (t, j) => {
-    const view = room.tables[t], actor = view.actors[j], k = t * 9 + j;
+    const view = gameTables[t], actor = view.actors[j], k = t * 9 + j;
     if (!actor) return;
     if (tells.posed[k]) BL.pokerTells.settle(actor);
     view.actors[j] = null; S.removeChild(view.root, actor.root); resetChair(k);
     if (calm || !avatar) return;
     S.addChild(root, actor.root);
-    actor.root.position.x += BL.pokerModels.TABLES[t].x; actor.root.position.z += BL.pokerModels.TABLES[t].z;
-    const T = BL.pokerModels.TABLES[t], c = BL.pokerModels.SEATS[j], p = BL.pokerModels.nearestClear(T.x + c.x + c.nx * CHAIR_BACK, T.z + c.z + c.nz * CHAIR_BACK, avatar, SPOT);
+    actor.root.position.x += pokerPlaces[t].x; actor.root.position.z += pokerPlaces[t].z;
+    const T = pokerPlaces[t], c = BL.pokerModels.SEATS[j], p = BL.pokerModels.nearestClear(T.x + c.x + c.nx * CHAIR_BACK, T.z + c.z + c.nz * CHAIR_BACK, avatar, SPOT);
     walkOut(actor, p.x, p.z, RISE);
   };
   // Put down: the guest stands in front of the carrier and walks out through the mirror (the walker); the carrier stands.
@@ -3794,23 +3855,27 @@
     yield* BL.pokerCrossingModels.prepareSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
   };
   const enter = ctx => {
+    hallCount=BL.pokerRules.TABLES;
+    const deckPlaces=kind=>BL.highRollers.places.filter(q=>q.kind===kind).map(q=>({...q,y:BL.rollerMotion.height}));
+    pokerPlaces=BL.pokerModels.TABLES.concat(deckPlaces("poker"));
+    blackjackPlaces=BL.pokerModels.BLACKJACK.concat(deckPlaces("blackjack"));
     const flags=new URLSearchParams(location.search),test=flags.get("liftChips");
     const local=["127.0.0.1","localhost","[::1]"].includes(location.hostname);
     liftTestChips=local && flags.has("debug") && flags.get("net")==="0" && (test==="0" || test==="100000")?Number(test):null;
     liftEligible=null;liftCheckAt=liftRequestAt=0;localTrip=null;localCall=leftLift=null;
     // The table views wait for the deferred models; nearly overhead, the dealer's side at the bottom, the eye below
     // the ceiling.
-    if (!presets["table-1"]) for (let i = 0; i < BL.pokerModels.TABLES.length; i++) {
-      const table = BL.pokerModels.TABLES[i], name = `table-${i + 1}`;
+    if (!presets["table-1"]) for (let i = 0; i < pokerPlaces.length; i++) {
+      const table = pokerPlaces[i], name = `table-${i + 1}`;
       // The view's distance comes in with the table's plan (7.1 m over the full-size table), so the felt fills it as before.
-      presets[name] = { yaw: Math.PI, pitch: 1.48, dist: 7.1 * BL.pokerModels.TABLE_K, target: { x: table.x, y: BL.pokerModels.FELT_Y + 0.03, z: table.z } };
+      presets[name] = { yaw: Math.PI, pitch: 1.48, dist: 7.1 * BL.pokerModels.TABLE_K, target: { x: table.x, y: (table.y || 0) + BL.pokerModels.FELT_Y + 0.03, z: table.z } };
       VIEW_NAMES[name] = `Table ${i + 1}`;
     }
     visit++; if (btnSeat) btnSeat.fill(-1); if (btnSlide) for (let k = 6; k < btnSlide.length; k += 7) btnSlide[k] = 1;
     claim = -1; claimSent = false; unclaim = false; ghostSeat = false; retake = false; seated = false; salon = -1; bullHold=null; liftRide=null; atClub=false; promenade=false; tubeRise=0; tubeFx=false; crossing=0; doorSlide=0;
     tableView = false; botsHeld = false;
     if (!snapshots) {
-      TABLE_N = BL.pokerRules.TABLES; CHAIRS = TABLE_N * BL.pokerRules.SEATS; snapshots = new Array(TABLE_N);
+      TABLE_N = pokerPlaces.length; CHAIRS = TABLE_N * BL.pokerRules.SEATS; snapshots = new Array(TABLE_N);
       lookSeat = new Int8Array(TABLE_N).fill(-1); lookUntil = new Float64Array(TABLE_N); played = nearPlayed = lastPlayed = -1;
       holeDealing = new Uint8Array(TABLE_N); botUntil = new Float64Array(TABLE_N); botFor = new Float64Array(TABLE_N); botPot = new Float64Array(TABLE_N); botPlan = new Array(TABLE_N).fill(null);
       nextHand = new Float64Array(TABLE_N); completed = new Int32Array(TABLE_N); humanAt = new Uint8Array(TABLE_N);
@@ -3818,7 +3883,7 @@
       staged = new Array(TABLE_N).fill(null); stagedKey = new Float64Array(TABLE_N).fill(-1); shownList = new Array(TABLE_N).fill(null); histWas = new Array(TABLE_N).fill(null); resultIds = new Array(TABLE_N).fill(null); shownStage = 0;
     }
     owner = new Array(CHAIRS).fill(null); lastOwner = new Array(CHAIRS).fill(null); lastBody = new Array(CHAIRS).fill(null);
-    presenceInput = { tables: BL.pokerModels.TABLES, seats: BL.pokerModels.SEATS, remotes: BL.net.remotes, zone: null, live: false, heroId: null, followed: -1, seatOf, npcIdle: (t, j) => !guests() && !npcPlays(t, j) };
+    presenceInput = { tables: pokerPlaces, seats: BL.pokerModels.SEATS, remotes: BL.net.remotes, zone: null, live: false, heroId: null, followed: -1, seatOf, npcIdle: (t, j) => !guests() && !npcPlays(t, j) };
     sat = new Uint8Array(CHAIRS); arriving = new Float64Array(CHAIRS);
     joinAt = new Float64Array(CHAIRS); floorAt = new Uint8Array(CHAIRS); noteCode = new Uint8Array(CHAIRS); noteText = new Array(CHAIRS).fill(""); claimedBy = new Array(CHAIRS).fill(""); playerTraits.clear();
     emoteBy = new Array(CHAIRS).fill(null); emoteEmoji = new Array(CHAIRS).fill(""); emoteTime = new Float32Array(CHAIRS); emoteCount = new Int32Array(CHAIRS);
@@ -3826,11 +3891,11 @@
     nearTable = new Uint8Array(TABLE_N); lifted = new Float32Array(CHAIRS); liftE = new Float32Array(CHAIRS * 2); flatGeo = new Array(CHAIRS * 2).fill(null); bentGeo = new Array(CHAIRS * 2).fill(null);
     allInT = new Float32Array(CHAIRS).fill(-1); betIdle = new Float32Array(CHAIRS).fill(BET_GONE); remotePeek = new Float32Array(CHAIRS); remotePosed = new Uint8Array(CHAIRS); remoteHead = new Float32Array(CHAIRS * 2); peekK = 0; peekPosed = false;
     const chairs = BL.pokerModels.SEATS;
-    tells = BL.pokerTells.create(BL.pokerModels.TABLES, chairs); tellViews = BL.pokerModels.TABLES.map(() => BL.pokerTells.makeView(chairs));
-    tellFresh = new Uint8Array(BL.pokerModels.TABLES.length); tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null); preAction = null;
+    tells = BL.pokerTells.create(pokerPlaces, chairs); tellViews = pokerPlaces.map(() => BL.pokerTells.makeView(chairs));
+    tellFresh = new Uint8Array(pokerPlaces.length); tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null); preAction = null;
     motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
     motionChanged(); motionPreference.addEventListener("change",motionChanged);
-    dealerLag = new Float64Array(BL.pokerRules.TABLES + BL.blackjackRules.TABLES);
+    dealerLag = new Float64Array(TABLE_N + blackjackPlaces.length);
     compactFloor = matchMedia("(max-width: 720px), (pointer: coarse)"); coarsePointer = matchMedia("(pointer: coarse)");
     for (let j = 0; j < 9; j++) for (let s = 0; s < 9; s++) { const a = Math.atan2(chairs[s].x - chairs[j].x, chairs[s].z - chairs[j].z) - chairs[j].yaw; LOOK_YAW[j * 9 + s] = Math.atan2(Math.sin(a), Math.cos(a)); }
     game = ctx.game; world = ctx.world; go = ctx.go; renderer = ctx.renderer; crowdTimer = 0; leaving = false; timer = 0; HERO = "local-player"; connecting = false;
@@ -3857,7 +3922,13 @@
     if (!session.paused) for (let i = 0; i < TABLE_N; i++) {
       const t = session.tables[i];
       if (t.playing || t.snapshot().seats.some(p => p && !p.bot)) continue;
-      BL.pokerCarry.preseat(t, i); session.autoDeal[i] = true; nextHand[i] = 5 + 1.5 * i;
+      BL.pokerCarry.preseat(t, i);
+      if(i>=hallCount){
+        const R=BL.pokerRules, stack=R.HIGH_STACKS[0];
+        t.setStack(stack);t.setBlinds(...R.HIGH_BLINDS[0]);
+        for(const p of t.snapshot().seats)if(p?.bot)t.rebuy(p.id,stack);
+      }
+      session.autoDeal[i] = true; nextHand[i] = 5 + 1.5 * i;
       warmTableHand(i);
     }
     const C = BL.pokerCarry;
@@ -3895,7 +3966,7 @@
         pilot.hooks.onOrbit(dx,dy);
       },
       onHover: (hit, p) => { if(blackjack?.active)return;
-        if(hit?.owner.kind==="vaultIce"){hud.tooltip.show(hit.owner.action==="replay"?"Replay block "+room.hall.iceChain.headers[0].height:hit.owner.action==="signer"?"Inspect offline signer":"Read block record",p.x,p.y);return;} if (salon < 0 && hit?.owner.kind === "blackjack") { hud.tooltip.show("Blackjack " + (hit.owner.index + 1), p.x, p.y); return; } if(salon===0){hud.tooltip.hide();return;} if(hit?.owner.kind==="western-tree"){hud.tooltip.show("Read this merry message",p.x,p.y);return;} if(hit?.owner.kind==="spectatorSeat") { if(avatar.camp.seat?.place?.node===hit.node)hud.tooltip.show("Stand up",p.x,p.y); else if(nearbyVisitorSeat(hit.node))hud.tooltip.show("Sit · "+hit.owner.label,p.x,p.y); else hud.tooltip.hide(); } else if(hit?.owner.kind==="htlc" && bolt<0)hud.tooltip.show(world.htlc.solved?"Frozen coin · pay the pretend sat":"Frosted padlock · walk up and try it",p.x,p.y); else if(hit?.owner.kind==="booth" && salon<0)hud.tooltip.show(avatar.camp.seat?.kind==="booth"?"Stand up":"Sit in the booth",p.x,p.y); else if (hit?.owner.kind === "portrait") hud.tooltip.show("Take a moon portrait",p.x,p.y); else if (hit?.owner.kind === "telescope") hud.tooltip.show("Look through the telescope", p.x, p.y); else if (hit?.owner.kind === "salon" && doorAvailable(hit.owner.index)) hud.tooltip.show(doorHint(hit.owner.index), p.x, p.y); else if (salon >= 0) hud.tooltip.hide(); else if (hit?.owner.kind === "poker" && seated) hud.tooltip.hide(); else if (hit?.owner.kind === "poker") hud.tooltip.show(`Table ${hit.owner.index + 1} · ${pilot.player ? "walk up to a chair" : "select to watch"}`, p.x, p.y); else if (hit?.owner.kind === "placard") hud.tooltip.show(BL.pokerStatues.tip(hit.owner.index), p.x, p.y); else if (hit?.owner.kind === "music") hud.tooltip.show("Lounge music · select for credits", p.x, p.y); else if (hit?.owner.kind === "game") hud.tooltip.show(BL.pokerGames.TOOLTIP[BL.pokerModels.GAMES[hit.owner.index].kind], p.x, p.y); else hud.tooltip.hide(); },
+        if(hit?.owner.kind==="vaultIce"){hud.tooltip.show(hit.owner.action==="replay"?"Replay block "+room.hall.iceChain.headers[0].height:hit.owner.action==="signer"?"Inspect offline signer":"Read block record",p.x,p.y);return;} if ((salon < 0 || roofLevel()) && hit?.owner.kind === "blackjack") { hud.tooltip.show("Blackjack " + (hit.owner.index + 1), p.x, p.y); return; } if(salon===0){hud.tooltip.hide();return;} if(hit?.owner.kind==="western-tree"){hud.tooltip.show("Read this merry message",p.x,p.y);return;} if(hit?.owner.kind==="spectatorSeat") { if(avatar.camp.seat?.place?.node===hit.node)hud.tooltip.show("Stand up",p.x,p.y); else if(nearbyVisitorSeat(hit.node))hud.tooltip.show("Sit · "+hit.owner.label,p.x,p.y); else hud.tooltip.hide(); } else if(hit?.owner.kind==="htlc" && bolt<0)hud.tooltip.show(world.htlc.solved?"Frozen coin · pay the pretend sat":"Frosted padlock · walk up and try it",p.x,p.y); else if(hit?.owner.kind==="booth" && salon<0)hud.tooltip.show(avatar.camp.seat?.kind==="booth"?"Stand up":"Sit in the booth",p.x,p.y); else if (hit?.owner.kind === "portrait") hud.tooltip.show("Take a moon portrait",p.x,p.y); else if (hit?.owner.kind === "telescope") hud.tooltip.show("Look through the telescope", p.x, p.y); else if (hit?.owner.kind === "salon" && doorAvailable(hit.owner.index)) hud.tooltip.show(doorHint(hit.owner.index), p.x, p.y); else if (salon >= 0) hud.tooltip.hide(); else if (hit?.owner.kind === "poker" && seated) hud.tooltip.hide(); else if (hit?.owner.kind === "poker") hud.tooltip.show(`Table ${hit.owner.index + 1} · ${pilot.player ? "walk up to a chair" : "select to watch"}`, p.x, p.y); else if (hit?.owner.kind === "placard") hud.tooltip.show(BL.pokerStatues.tip(hit.owner.index), p.x, p.y); else if (hit?.owner.kind === "music") hud.tooltip.show("Lounge music · select for credits", p.x, p.y); else if (hit?.owner.kind === "game") hud.tooltip.show(BL.pokerGames.TOOLTIP[BL.pokerModels.GAMES[hit.owner.index].kind], p.x, p.y); else hud.tooltip.hide(); },
       onTap: hit => { if (blackjack?.active) return; if (hit?.owner.kind === "blackjack") { blackjack.open(hit.owner.index, hit.owner.seat ?? -1); return; } if(liftRide || bolt>=0)return; if(hit?.owner.kind==="loungePack"){if(BL.offlineLoungePack)chooseLoungePack();return;} if(hit?.owner.kind==="chapelDoor"){hud.toast("The cathedral doors · walk up to them to go back out to the bridge");return;} if(hit?.owner.kind==="vaultIce"){useIce(hit.owner.action);return;} if(hit?.owner.kind==="western-tree"){readGreeting();return;} if(hit?.owner.kind==="spectatorSeat")tapFurniture(hit.node); else if(hit?.owner.kind==="htlc")openHtlc(); else if(hit?.owner.kind==="booth" && salon<0)sitAtBooth(hit.owner.seat); else if(hit?.owner.kind==="landscape" && salon===0) salons.heirlooms.open(hit.owner.prop,pilot); else if(hit?.owner.kind==="heirloom") useHeirloom(hit.owner.prop); else if(hit?.owner.kind==="loungeChair") sitLounge(hit.owner.chair); else if(hit?.owner.kind === "portrait") usePhoto(); else if (hit?.owner.kind === "telescope") useScope(); else if (hit?.owner.kind === "salon") { const i=hit.owner.index; if(i===2 || i===5 || i===6)useDoor(i); else hud.toast("Walk up to the door and use Action."); } else if (salon >= 0) return; else if (hit?.owner.kind === "poker") pickFloorTable(hit.owner.index); else if (hit?.owner.kind === "placard") openPlacard(hit.owner.index); else if (hit?.owner.kind === "music") openCredits(); else if (hit?.owner.kind === "poker-exit") exitHint(); else if (hit?.owner.kind === "game") hud.toast(BL.pokerGames.WATCH_ONLY); else if (hit?.owner.kind === "cashier") { if (nearCashier()) useCashier(); else hud.toast("Cashier · walk up to the window."); } }
     });
     hud.setDestinations(Object.keys(VIEW_NAMES), VIEW_NAMES);
@@ -3921,12 +3992,8 @@
     hallSide = S.createNode(); hallHidden = false; S.addChild(root, hallSide);
     // The card backs' geometry, which a face shown for a peek or a showdown gives back; one turn marker a table.
     backGeo = room.tables[0].backs[0].children[0].geometry;
-    markers = BL.pokerModels.TABLES.map(() => { const n = S.createNode({ geometry: markGeometry("other"), sightHidden: true }); n.visible = false; S.addChild(hallSide, n); return n; });
+    markers = pokerPlaces.map(() => { const n = S.createNode({ geometry: markGeometry("other"), sightHidden: true }); n.visible = false; S.addChild(hallSide, n); return n; });
 
-    chips = BL.pokerChips.create(room.tables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
-    shuffle = BL.pokerChipShuffle.create({ chips: chips.tables, sound: (kind, level, pan) => panel.tableSound(kind, 1, level, pan) });
-    shuffleMine = shuffleOn = false; shuffleClock = 0; shuffleAsked = -Infinity; shuffleBy = new Array(CHAIRS).fill(null); ctx.canvas.addEventListener("pointerdown", onShufflePress); ctx.canvas.addEventListener("pointerdown", onChairDown); ctx.canvas.addEventListener("pointerup", onChairUp);
-    for (const t of room.tables) t.deal.register();
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{
       // Tabletop objects within reach take precedence over the player’s body pick spheres (priority 1).
       heirlooms.items.forEach(prop=>{
@@ -3944,6 +4011,11 @@
     };
     treasury=preparedTreasury;preparedTreasury=null;renderOpts.iceAt=treasury.iceAt;
     salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", treasury.storageDoor, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry); S.addChild(root, salons.root);
+    gameTables=room.tables.concat(salons.high.poker);
+    chips = BL.pokerChips.create(gameTables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
+    shuffle = BL.pokerChipShuffle.create({ chips: chips.tables, sound: (kind, level, pan) => panel.tableSound(kind, 1, level, pan) });
+    shuffleMine = shuffleOn = false; shuffleClock = 0; shuffleAsked = -Infinity; shuffleBy = new Array(CHAIRS).fill(null); ctx.canvas.addEventListener("pointerdown", onShufflePress); ctx.canvas.addEventListener("pointerdown", onChairDown); ctx.canvas.addEventListener("pointerup", onChairUp);
+    for (const t of gameTables) t.deal.register();
     rollerBeam = BL.sleepBeam ? BL.sleepBeam.create({ root, capacity: 3 }) : null;
     const shard = BL.pokerGlazing.parts(ctx.renderer.kind === "canvas2d").shard;
     if (shard) for (let i = 0; i < SHARDS; i++) { const n = S.createNode({ geometry: shard, visible: false, sightHidden: true }); n.quaternion = BL.math.quat.create(); S.addChild(root, n); shardNodes.push(n); }
@@ -4000,14 +4072,14 @@
     weather=BL.pokerClub.weather(hallSide,ctx.renderer.kind==="canvas2d");
     const portrait=BL.pokerClub.portraitCourt(terrace.root,ctx.renderer.kind==="canvas2d");
     input.add(portrait,{kind:"portrait"});targets.push(portrait);
-    input.add(salons.roofScope.target,{kind:"telescope"});targets.push(salons.roofScope.target);
     photo=BL.pokerPhoto.create(camera,pilot,document.getElementById("scene"),portrait);
     updateWall=BL.pokerClub.fameWall(terrace.root);shownWins=null;nextMorningCheck=0;
     input.add(terrace.target, { kind: "telescope" }); targets.push(terrace.target);
     telescope = BL.pokerTelescope.create(camera, pilot, terrace, cosmos.parts.planets.find(p => p.key === "giant").node, cosmos.parts.blackHole);
-    for (let i = 0; i < TABLE_N; i++) { input.add(room.tables[i].top, { kind: "poker", index: i }); targets.push(room.tables[i].top); }
+    for (let i = 0; i < TABLE_N; i++) { input.add(gameTables[i].top, { kind: "poker", index: i }); targets.push(gameTables[i].top); }
     for (const p of room.statues.plaques) { input.add(p.node, { kind: "placard", index: p.index }); targets.push(p.node); }
-    room.blackjack.forEach((t, index) => {
+    const blackjackModels = room.blackjack.concat(salons.high.blackjack);
+    blackjackModels.forEach((t, index) => {
       input.add(t.body, { kind: "blackjack", index }); targets.push(t.body);
       t.chairs.forEach((n, seat) => { input.add(n, { kind: "blackjack", index, seat }); targets.push(n); });
     });
@@ -4043,7 +4115,7 @@
     const name = [world.pilot, requested, BL.net.preferredCharacter()?.handle].find(n => BL.contributors.activeRoster.some(c => c.name === n && mayPick(c))) || (BL.contributors.activeRoster.find(mayPick) || BL.contributors.activeRoster[0]).name;
     world.pilot = null;
     const playerWorld = { level: 0, weapons: new Map(), magazine: { owned: false, count: 0, ammo: 0, carrier: null } };
-    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, ceilingAt: (x,z,feet,cave) => Math.min(liftLintel(x,z,feet,cave.bodyRadius),undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(roofLevel() && suiteVisit.openDeck(BL.highRollers.near(feet.x,feet.z),rollerState?.admitted))return true; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
+    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, ceilingAt: (x,z,feet,cave) => Math.min(liftLintel(x,z,feet,cave.bodyRadius),undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
       // Walking to a chair, lifting, winding up and throwing, the scene poses the visitor's Ooga itself.
       if(cave===avatar && blackjack?.pose())return true;
       if(cave===avatar && (liftRide && !liftRide.walking || tubeRise>0))return true;
@@ -4158,15 +4230,15 @@
         boothSeatAt(rec.x,rec.z,.10)){
         BL.pokerModels.sitPose(cave);return;
       }
-      if (rec.x < -20 && Math.abs(rec.y - (BL.pokerModels.sitY(cave.traits.height) - cave.baseY)) < .035 && rec.y >= .02 &&
+      if (Math.abs(rec.y - (rec.y > BL.rollerMotion.height/2 ? BL.rollerMotion.height : 0) - (BL.pokerModels.sitY(cave.traits.height) - cave.baseY)) < .035 && rec.y >= .02 &&
           blackjack?.remotePose(cave,rec)) return;
       if (cave.blackjackSign) { BL.pokerTells.settle(cave); cave.blackjackSign = false; }
-      const state = BL.pokerPresence.stateOf(BL.pokerModels.TABLES, BL.pokerModels.SEATS, owner, rec);
+      const state = BL.pokerPresence.stateOf(pokerPlaces, BL.pokerModels.SEATS, owner, rec);
       if (state === 1) {
         BL.pokerModels.sitPose(cave);
-        const k = BL.pokerPresence.seatAt(BL.pokerModels.TABLES, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
+        const k = BL.pokerPresence.seatAt(pokerPlaces, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
         if (k >= 0) {
-          const t=Math.floor(k/9), table=BL.pokerModels.TABLES[t], hip=BL.pokerModels.chairHip(k%9,room.tables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
+          const t=Math.floor(k/9), table=pokerPlaces[t], hip=BL.pokerModels.chairHip(k%9,gameTables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
           // Square to its chair, whatever yaw its pose carried (a pose sent mid-walk to the chair faces the way it walked).
           cave.root.position.x=table.x+hip.x; cave.root.position.z=table.z+hip.z; cave.root.rotation.y=BL.pokerModels.SEATS[k%9].yaw;
           seatPose(cave,k,rec);
@@ -4205,7 +4277,7 @@
     mirror.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
     if (seatTable >= 0 && !pendingStand) sit(session.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO));
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
-    panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAsk); panel.setDealer(room.tables[0].agent);
+    panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAsk); panel.setDealer(gameTables[0].agent);
     seatedUi = BL.pokerSeated.create({ act: action, emote, shuffle: toggleShuffle, setView: setSeatView, seat: on => den?.seated(on), peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, faceFor, personAt });
     lineTimer = timerNode(seatedUi.paintTimer().canvas); S.addChild(hallSide, lineTimer);
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
@@ -4214,21 +4286,22 @@
     chipsBoard = BL.pokerChipsBoard.create(hud, () => session.live?.refreshBank?.());
     den = BL.pokerDen.create({ action, hud, room: presented, resize: k => seatedUi.size(k), view: seatedView, recolor: geometry => renderer.releaseGeometry(geometry) });
     den.seated(seatedUi.shown);
-    blackjack = BL.blackjackTable.create({ seatTab: on => den?.seated(on), takeInvite: ctx.takeChairInvite, dealerStep, tableAudio:panel, models: room.blackjack, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
+    blackjack = BL.blackjackTable.create({ seatTab: on => den?.seated(on), takeInvite: ctx.takeChairInvite, dealerStep, tableAudio:panel, models: blackjackModels, places: blackjackPlaces, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
       won: (i, name, amount, own) => {
         if (own) audio.win();
         if (amount < 100) return;
         game.recordDenWin(own ? avatar.traits.display || name : name, amount, i, "blackjack");
-        room.hall.halving.award(i, BL.pokerModels.BLACKJACK);
+        if(i<BL.blackjackRules.TABLES)room.hall.halving.award(i, BL.pokerModels.BLACKJACK);
         if (own && !game.state.emberDen.bigWin) {
           game.recordDen("bigWin"); hud.toast("Cold Storage is open to you.");
         }
       },
       balanceChanged: showChipTotal, cashReturned: () => session.live?.refreshBank?.(),
       sound: kind => panel.tableSound(kind, 1), seatedAudio: on => audio.setSeated(on), calm: () => calm,
-      allowed: (quiet = false) => {
+      allowed: (quiet = false, i = 0) => {
         if (seatTable >= 0 && !holding() || claim >= 0 || quickWait >= 0 || pendingStand || panel.focused || watching) { if (!quiet) hud.toast("Walk away from your poker table first."); return false; }
-        if (salon >= 0 || promenade || onCrossing() || leaving || liftRide || upperView() || carry.phase !== IDLE || photo.active || telescope.active || avatar.camp.seat) { if (!quiet) hud.toast("Return to the gaming floor to play blackjack."); return false; }
+        const upstairs = !!blackjackPlaces[i]?.y;
+        if ((upstairs ? !roofLevel() || !rollerState?.admitted : salon >= 0 || upperView()) || promenade || onCrossing() || leaving || liftRide || carry.phase !== IDLE || photo.active || telescope.active || avatar.camp.seat) { if (!quiet) hud.toast("Return to the gaming floor to play blackjack."); return false; }
         return true;
       } });
     Themes.light(renderOpts, renderer.kind); Themes.light(hallFill, renderer.kind); fillShown = 0; chapelLit = false;
@@ -4492,8 +4565,8 @@
       panel.showChairPlayer(best);
     } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else constrainOrbit();
     stepSeated(dt, elapsed);
-    blackjack.step(dt, (seatTable < 0 || holding()) && claim < 0 && !pendingStand && pilot.player === avatar && salon < 0 && !promenade &&
-      !panel.focused && !watching && !leaving && carry.phase === IDLE && !liftRide && !photo.active && !telescope.active && Math.abs(avatar.root.position.y - avatar.baseY) < .18, elapsed, compactFloor.matches);
+    blackjack.step(dt, (seatTable < 0 || holding()) && claim < 0 && !pendingStand && pilot.player === avatar && (salon < 0 || roofLevel() && rollerState?.admitted) && !promenade &&
+      !panel.focused && !watching && !leaving && carry.phase === IDLE && !liftRide && !photo.active && !telescope.active && Math.abs(avatar.root.position.y - avatar.baseY - (roofLevel()?BL.rollerMotion.height:0)) < .18, elapsed, compactFloor.matches);
     if (blackjack.active) blackjack.view(dt);
     if (carry.phase === HOLD) aimStep();
     // A guest thrown out or walked out comes back in through the mirror a while later.
@@ -4512,7 +4585,7 @@
     // Which remote each chair is honoured for, before the pool poses them by it.
     presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO; presenceInput.followed = session.live ? session.live.table : -1;
     BL.pokerPresence.resolve(presenceInput, owner);
-    headDt = dt; remotes.update(dt); blackjack.figures();showRollers(dt,liftNow);
+    headDt = dt; remotes.update(dt); terraceLanding(); blackjack.figures();showRollers(dt,liftNow);
     // A remote the pool draws no body for (its cap, the visitor's own Ooga, any other it hides) holds no chair: that
     // seat keeps its stand-in and face. `posed` never hides a chair's owner, so this settles the same way every frame.
     for (let k = 0; k < owner.length; k++) { const r = owner[k]; if (r) { const b = remotes.body(r.id); if (!b || !b.root.visible) owner[k] = null; } }
@@ -4595,7 +4668,7 @@
       && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z;
     if (!inExit) exitHeld = false; else if (!leaving && !exitHeld) leaveFloor();
     // Every table's light fits the lowest renderer tier; selected table goes first.
-    const near = selected, lights = hallLights;
+    const near = selected%hallCount, lights = hallLights;
     if (room.root.visible) {
       terraceScope.updateService(elapsed,calm,salon<0?pilot.player:null,fx,engineBlockAge);
       room.updateInstruments(elapsed,calm,BL.chain.snapshot);
@@ -4604,12 +4677,14 @@
     const jubilee = room.hall.halving.update(dt,elapsed,calm,BL.chain.snapshot,now);
     blockLight.update(now, elapsed, calm, compactFloor.matches, salon, camera, panel.focused ? selected : -1);
     for (let slot = 0; slot < TABLE_N; slot++) {
-      const i = (near + slot) % TABLE_N, p = BL.pokerModels.TABLES[i], o = slot * 8;
-      const ease = blockLight.tables[i];
-      lights[o] = p.x; lights[o + 1] = theme.tableY; lights[o + 2] = p.z; lights[o + 3] = theme.tableRange;
-      lights[o + 4] = theme.tableLight[0] + 0.85 * ease + .61 * jubilee;
-      lights[o + 5] = theme.tableLight[1] - 0.14 * ease + .27 * jubilee; lights[o + 6] = theme.tableLight[2] - 0.2 * ease;
-      const v = room.tables[i];
+      const i = slot<hallCount ? (near+slot)%hallCount : slot, p = pokerPlaces[i], o = slot * 8;
+      if(slot<hallCount){
+        const ease = blockLight.tables[i];
+        lights[o] = p.x; lights[o + 1] = theme.tableY; lights[o + 2] = p.z; lights[o + 3] = theme.tableRange;
+        lights[o + 4] = theme.tableLight[0] + 0.85 * ease + .61 * jubilee;
+        lights[o + 5] = theme.tableLight[1] - 0.14 * ease + .27 * jubilee; lights[o + 6] = theme.tableLight[2] - 0.2 * ease;
+      }
+      const v = gameTables[i];
       const moving = BL.pokerModels.stepChairs(v, dt);
       if (moving) followChairs(i, moving);
       // Far tables' cards stand taller, so their print layers keep apart in the depth buffer (poker-models.js).
@@ -4633,8 +4708,8 @@
     // On the waterfront, use the four far-side poker lamp slots for the blackjack pendants.
     if (camera.position.x < -21 && salon < 0) {
       const row = BL.pokerModels.BLACKJACK;
-      for (let slot = 0; slot < TABLE_N; slot++) {
-        const i = (near + slot) % TABLE_N;
+      for (let slot = 0; slot < hallCount; slot++) {
+        const i = (near + slot) % hallCount;
         if (i % 2) {
           const p = row[i >> 1], o = slot * 8;
           lights[o] = p.x; lights[o + 2] = p.z;
@@ -4687,7 +4762,16 @@
     renderOpts.shadowSample = compactFloor.matches && salon < 0 && room.root.visible ? Math.floor(elapsed * 20) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
-    if(salons.high.deck.visible)salons.high.bear.update(BL.pokerBull.pose.yaw,BL.chain.snapshot,now,camera);
+    if(salons.high.deck.visible){
+      const bear=salons.high.bear,yaw=BL.pokerBull.pose.yaw,turn=yaw-bear.pedestal.rotation.y;
+      const p=avatar.root.position,feet=p.y-avatar.baseY;
+      if(turn && salon===2 && pilot.player===avatar && !avatar.hop && !liftRide &&
+        Math.abs(bear.surfaceAt(p.x,p.z,feet)-feet)<.025){
+        const z=bear.pedestal.position.z,dx=p.x,dz=p.z-z,c=Math.cos(turn),s=Math.sin(turn);
+        p.x=dx*c+dz*s;p.z=z+dz*c-dx*s;avatar.root.rotation.y+=turn;
+      }
+      bear.update(yaw,BL.chain.snapshot,now,camera);
+    }
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
     cosmos.update(dt, elapsed, renderOpts);
     if (snow) { snow.node.visible = cosmos.root.visible; if (snow.node.visible) snow.update(elapsed); }
@@ -4767,9 +4851,9 @@
       // Borrow the two far-end table lamps for the brass lanterns while looking out from this bay.
       const fade = clamp((camera.position.x - 17) / 5, 0, 1) * clamp((11 - Math.abs(camera.position.z)) / 4, 0, 1);
       // The west bank's first and last tables, across the room from the bay.
-      for (let slot = 0; slot < TABLE_N; slot++) {
-        const i = (near + slot) % TABLE_N;
-        if (i !== 0 && i !== TABLE_N - 2) continue;
+      for (let slot = 0; slot < hallCount; slot++) {
+        const i = (near + slot) % hallCount;
+        if (i !== 0 && i !== hallCount - 2) continue;
         const off = slot * 8, s = i === 0 ? 1 : -1;
         lights[off] += (28 - lights[off]) * fade; lights[off+1] += (1.7 - lights[off+1]) * fade;
         lights[off+2] += (s * 4.9 - lights[off+2]) * fade; lights[off+3] += (7.4 - lights[off+3]) * fade;
@@ -4805,7 +4889,7 @@
         // turn, the river), not as they are dealt: restamped when the deal ends with nobody yet acted on the street (the rules'
         // `restamp` refuses once anyone has).
         // (a game's draw for the button, its hold, collect and shuffle included, is dealing too: hole cards still to come)
-        const dealing = room.tables[i].deal.stage === 2 || room.tables[i].deal.dealing, s = snapshots[i];
+        const dealing = gameTables[i].deal.stage === 2 || gameTables[i].deal.dealing, s = snapshots[i];
         if (holeDealing[i] && !dealing && s && s.turn >= 0 && t.restamp(clockNow)) { syncTable(i); moved = true; }
         holeDealing[i] = dealing ? 1 : 0;
         // (and no clock runs out while the dealer still deals: the turn is restamped once the cards are down)
@@ -4820,7 +4904,7 @@
       const s = seatTable >= 0 && !pendingStand ? snapshots[seatTable] : null, take = s ? BL.pokerHud.preDecision(preAction, s) : "void";
       if (take === "void") { preAction = null; updatePanel(); }
       // (and only once the dealer has the cards down: a turn come during the deal waits for it)
-      else if (take !== "keep" && !session.paused && !(session.live && session.live.busy) && !room.tables[seatTable].deal.dealing) { const amount = preAction.amount; preAction = null; action(take, take === "raise" ? amount : undefined, s.version); }
+      else if (take !== "keep" && !session.paused && !(session.live && session.live.busy) && !gameTables[seatTable].deal.dealing) { const amount = preAction.amount; preAction = null; action(take, take === "raise" ? amount : undefined, s.version); }
     }
     if (timer >= 0.8) {
       timer %= 0.8;
@@ -4831,14 +4915,14 @@
         // One between hands, once its dealer has shown the last, is given a hand under way, so it still looks played.
         if (i !== played) {
           const t = session.tables[i];
-          if (!t.playing && session.autoDeal[i] && dealReady(i) && !room.tables[i].deal.beforeResult) warmTableHand(i);
-          if (t.version !== room.tables[i].version) { syncTable(i); changed = true; }
+          if (!t.playing && session.autoDeal[i] && dealReady(i) && !gameTables[i].deal.beforeResult) warmTableHand(i);
+          if (t.version !== gameTables[i].version) { syncTable(i); changed = true; }
           continue;
         }
         const t = session.tables[i], s = snapshots[i], player = s.seats[s.turn];
         try {
           // (a hand is dealt only once the dealer has the whole deck back and shuffled)
-          if ((s.result || dealsWaiting(i) && s.phase === "waiting") && session.autoDeal[i] && nextHand[i] === 0 && room.tables[i].deal.ready) {
+          if ((s.result || dealsWaiting(i) && s.phase === "waiting") && session.autoDeal[i] && nextHand[i] === 0 && gameTables[i].deal.ready) {
             // (the visitor out of chips is dealt no cards until they refill: the computer opponents play on without them,
             // and a refill asked for meanwhile comes now, so the visitor is dealt in)
             if (session.rules[i] && session.rules[i].awaiting) nextHand[i] = 5;
@@ -4859,7 +4943,7 @@
         if (i === seatTable && pendingStand && !t.playing) { cashOut(t); seatTable = -1; pendingStand = false; }
         // A seat saved by Quick seat while every table was mid-hand: taken the moment this table's hand ends.
         if (i === quickWait && !t.playing && seatTable < 0) { quickWait = -1; selected = i; action("quick"); }
-        if (t.version !== room.tables[i].version) { syncTable(i); changed = true; }
+        if (t.version !== gameTables[i].version) { syncTable(i); changed = true; }
       }
       if (changed) updatePanel();
     }
@@ -4877,7 +4961,7 @@
     // visitor sits at or looks at did since the last frame. A table first heard is taken as it stands.
     const soundAt = panel.focused || seatedUi.shown ? selected : -1;
     if (soundAt >= 0) {
-      const dl = room.tables[soundAt].deal, landed = chips.tables[soundAt].landed;
+      const dl = gameTables[soundAt].deal, landed = chips.tables[soundAt].landed;
       if (soundAt !== soundTable) { soundTable = soundAt; soundRiffles = dl.riffles; soundCards = dl.cards; soundChips = landed; }
       if (dl.riffles !== soundRiffles) { panel.tableSound("riffle", dl.riffles - soundRiffles); soundRiffles = dl.riffles; }
       if (dl.cards !== soundCards) { panel.tableSound("card", dl.cards - soundCards); soundCards = dl.cards; }
@@ -4923,7 +5007,7 @@
     // (at a practice table the visitor is always its host)
     const host = !live || live.host, k = live ? live.setup.hostSeat : -1, p = Number.isInteger(k) && k >= 0 ? snapshots[selected].seats[k] : null;
     const key = host ? "\u0001" : p ? p.name : "";
-    const T = BL.pokerModels.TABLES[selected], at = project(T.x, BL.pokerModels.FELT_Y + 0.6, T.z);
+    const T = pokerPlaces[selected], at = project(T.x, BL.pokerModels.FELT_Y + 0.6, T.z);
     if (!at) return;
     c.save();
     c.font = STARTING_FONT;
@@ -4975,7 +5059,7 @@
     if(liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if(salons?.heirlooms?.modal)return true; if(photo.active){if(e.key==="Escape")photo.close();return true;} if (telescope.active) { if (e.key === "Escape") telescope.close(); return true; } if (BL.controls.matches(e,"jetpack") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && toggleTerracePack()) {e.preventDefault();return true;} if (BL.controls.matches(e, "view") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && modeAction("mode-toggle")) { e.preventDefault(); return true; } if (BL.controls.matches(e, "escape")) { if (panel.closeEmoteMenu()) return true; if (carry.phase >= LIFT) { if (carry.npc) putDown(); return true; } if (carry.phase === WALK) { dropRequest(); return true; } if (panel.focused) panel.requestWalk(); else if (seatTable >= 0 && !pendingStand) action("stand"); else if (!pilot.escape()) { e.preventDefault(); askLeave(); } return true; } if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) return pilot.resetCamera(); return false; };
   const leave = () => {
     ghostTwins.clear(); heldText.length = heldLeft.length = 0; heldRec = null;
-    blackjack.dispose(); blackjack = null;
+    stopTableObserver(); blackjack.dispose(); blackjack = null;
     for (const t of room.blackjack) t.agent.dispose();
     visit++; pendingLive?.dispose(); pendingLive = null;
     abortCarry(); panel.nowPlaying(null);
@@ -4985,7 +5069,7 @@
     BL.net.setPokerVoice(null); BL.voice.overhearTable(false);
     world.pilot = pilot.player ? pilot.player.traits.name : null;
     unsubscribeAccount(); unsubscribeAccount = null; unsubscribeReactions(); unsubscribeReactions = null; BL.net.setBody(null);
-    for (const t of room.tables) { t.agent.dispose(); t.deal.dispose(); }
+    for (const t of gameTables) { t.agent.dispose(); t.deal.dispose(); }
     chips.dispose(); chips = sortPosed = null;
     shuffle = shuffleBy = null; shuffleMine = shuffleOn = false; roomCanvas.removeEventListener("pointerdown", onShufflePress); roomCanvas.removeEventListener("pointerdown", onChairDown); roomCanvas.removeEventListener("pointerup", onChairUp);
     room.games.dispose(); room.cashier.dispose(); cashAsked = 0; gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
@@ -5031,7 +5115,7 @@
     hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = snow = null;
     carry = flyer = walker = returns = cleared = blockers = reticle = musicPlaque = shownTrack = packGate = packControl = null; quickWait = -1;
     tablePrompt.hidden=true;tablePrompt=tableQuestion=tableSit=tableWatch=null;offeredChair=-1;preAction=null;
-    salons = null; salon = -1; tubeRise = 0; tubeFx = false; loungeChair=null; actPrompt=false; actShown=""; actTitle="";
+    salons = null; gameTables=null; salon = -1; tubeRise = 0; tubeFx = false; loungeChair=null; actPrompt=false; actShown=""; actTitle="";
     snapshots.fill(null);
     owner = lastOwner = lastBody = presenceInput = null;
     emoteBy = emoteEmoji = emoteTime = emoteCount = gestureKind = gestureT = shownChair = shownCount = null; heroChair = -1;
@@ -5041,7 +5125,7 @@
     for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
     return { targets: count };
   };
-  const liveGeometry = set => { if (rollerBeam) rollerBeam.liveGeometry(set); if (room) { for (const t of room.tables) t.agent.liveGeometry(set); for (const t of room.blackjack) t.agent.liveGeometry(set); room.games.liveGeometry(set); room.cashier.liveGeometry(set); } if (chips) chips.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set); if (crowd) crowd.liveGeometry(set);
+  const liveGeometry = set => { if (rollerBeam) rollerBeam.liveGeometry(set); if (room) { for (const t of gameTables || room.tables) t.agent.liveGeometry(set); for (const t of room.blackjack) t.agent.liveGeometry(set); room.games.liveGeometry(set); room.cashier.liveGeometry(set); } if (chips) chips.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set); if (crowd) crowd.liveGeometry(set);
     // The night's ship, its puffs and the shooting stars hidden between their runs.
     if (cosmos) cosmos.liveGeometry(set); };
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };
@@ -5072,7 +5156,7 @@
       for (let i = 0; i < TABLE_N; i++) {
         const hand = snapshots[i];
         if (hand && !hand.result && hand.phase !== "waiting" && ((i === played && !session.paused) || !localTable(i))) return true;
-        if (room.tables[i].deal.animating) return true;
+        if (gameTables[i].deal.animating) return true;
       }
       return false;
     },

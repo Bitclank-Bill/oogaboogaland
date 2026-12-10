@@ -297,10 +297,7 @@
         frozen.bolts.visible = false;
       }
     });
-    const {car,liftPose,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
-    const roofScope=BL.pokerTerrace.mount({x:club.x,y:club.y+1.62,z:high.scopeZ});
-    high.solids.push({x:0,z:high.scopeZ-club.z,w:.62,d:.62});
-    S.addChild(root,roofScope.root);
+    const {car,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back
     // to the bar does.
     const facade=BL.pokerTimelineGlass.facade(root,lite);
@@ -329,7 +326,7 @@
       if(id===0 && !BL.offlineLoungePack && !lounge.ready)lounge.step(Infinity);
       if(id!==0)windowLight.visible=false;
       facade.visible=id<=0;
-      rooms[2].visible = roofScope.root.visible = id !== 1;
+      rooms[2].visible = id !== 1;
       for (let i = 0; i < 2; i++) rooms[i].visible = i === id;
       for (let i = 0; i < targets.length; i++) targets[i].visible = i===2 || i===5 ? id===-1 || id===2 : i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
     };
@@ -343,23 +340,23 @@
     const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};
     // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
     const nave=on=>{rooms[0].visible=windowLight.visible=on;};
-    // The rooftop and its telescope, hidden with the rest of the hall's side behind the fog bank.
-    const roofShown=on=>{rooms[2].visible=roofScope.root.visible=on;};
+    // The rooftop, hidden with the rest of the hall's side behind the fog bank.
+    const roofShown=on=>{rooms[2].visible=on;};
     const chapelView=eye=>{if(windowLight.visible)heirlooms?.view(eye);};
     show(-1);
     const dispose=()=>{
       lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();
       for(const table of high.blackjack)table.agent.dispose();
-      for(const dealer of high.dealers)dealer.dispose();
     };
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, guardDoor, porters, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
-      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, roofScope, high, guards, show };
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
+      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, high, guards, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
-  const clear = (set, r, ax, az, bx, bz, radius, bounds = true) => {
+  const clear = (set, r, ax, az, bx, bz, radius, bounds = true, feet = 0) => {
     ax -= r.x; az -= r.z; bx -= r.x; bz -= r.z;
     if (bounds && (Math.abs(bx) > r.w / 2 - radius - 0.14 || bz < -r.d / 2 + radius + .14 || r !== ROOMS[0] && bz > r.d / 2 - radius - .14)) return false;
     for (const f of set) {
+      if (feet >= f.top - BL.pilot.WALK.step) continue;
       const dx = bx - ax, dz = bz - az, w = f.w + radius, d = f.d + radius;
       if (Math.max(ax, bx) <= f.x - w || Math.min(ax, bx) >= f.x + w || Math.max(az, bz) <= f.z - d || Math.min(az, bz) >= f.z + d) continue;
       if (Math.abs(dx * (az - f.z) - dz * (ax - f.x)) < Math.abs(dx) * d + Math.abs(dz) * w || !dx && !dz) return false;

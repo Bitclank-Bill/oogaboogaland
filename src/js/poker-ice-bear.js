@@ -2,7 +2,7 @@
 // into the swipe. Both renderers draw the same continuous casting and swept crystal claws.
 (() => {
   "use strict";
-  const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb,radius=1.86,scale=2.10;
+  const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb,radius=BL.pokerFloor.MEDALLIONS[0].r,scale=2.10;
   const lean=y=>{const t=Math.max(0,y-1.2);return .34*t+.08*t*t;};
   const model=M.variants(lite=>{
     const step=lite?.065:.034,ox=-1.18,oy=.22,oz=-.83;
@@ -118,6 +118,22 @@
         sweep(claws,[[x,y,.935-i*.008,.010,.011],[x,y-.036,.941-i*.008,.003,.003]],"#d6edf2",[1,0,0]);
       }
     }
+    // Plane both soles at the same height before extracting the skin. Read the
+    // occupied spans of each vertical column so a walker can pass under a paw.
+    const soleY=.405,columns=new Uint32Array(nx*nz+1),edges=[];
+    for(let k=0;k<nz;k++)for(let i=0;i<nx;i++){
+      const column=i+nx*k;
+      columns[column]=edges.length;
+      let prev=1;
+      for(let j=0;j<ny;j++){
+        const at=i+nx*(j+ny*k),y=oy+j*step;
+        const d=field[at]=Math.max(field[at],soleY-y);
+        if((prev<0)!==(d<0))edges.push(y-step+step*prev/(prev-d));
+        prev=d;
+      }
+    }
+    columns[nx*nz]=edges.length;
+    const spans=Float32Array.from(edges);
     const skin=BL.pokerBull.surface(field,nx,ny,nz,ox,oy,oz,step,rgb("#89c0d2"));
     skin.smooth=true;
     // Preserve the sculpting field for the optical pass. Each tile holds one z slice.
@@ -141,7 +157,7 @@
     for(const g of [skin,claws,features]){
       g.carvedIce=true;g.glassGrazing=.70;g.glassOpacity=g===skin?.66:.52;
     }
-    return [skin,claws,features].map(BL.pokerMarble.staticMesh);
+    return {meshes:[skin,claws,features].map(BL.pokerMarble.staticMesh),soleY,ox,oz,nx,nz,step,columns,spans};
   });
   const build=(deck,add,lite,z)=>{
     const pedestal=add(deck,null,0,0,z),n=lite?24:56;
@@ -152,15 +168,37 @@
     };
     course([[0,.012],[radius-.10,.012],[radius,.08],[radius,.16],[radius-.13,.22]],"#4c829a");
     course([[radius-.13,.22],[radius-.16,.27],[radius-.08,.33],[radius-.08,.47],[radius-.19,.54],[0,.54]],"#a4ccda",lite?16:32);
-    const mount=add(pedestal,null,0,.54-.37*scale,-.39);
+    const cast=model(lite),mount=add(pedestal,null,0,.54-cast.soleY*scale,-.39);
     mount.scale.x=mount.scale.y=mount.scale.z=scale;
-    for(const mesh of model(lite))add(mount,mesh);
+    for(const mesh of cast.meshes)add(mount,mesh);
     const quote=BL.pokerHall.floatingQuote(deck,0,6.36,z);
+    let cosine=1,sine=0;
+    // World-space heights. A finite head asks whether the body intersects the
+    // casting above stepping height. Ground queries consider only reachable tops.
+    const surfaceAt=(x,worldZ,feet,head=-Infinity)=>{
+      const dz=worldZ-z;
+      if(Math.abs(x)>4 || Math.abs(dz)>4)return -Infinity;
+      const lx=cosine*x-sine*dz,lz=sine*x+cosine*dz,base=deck.position.y;
+      const r=Math.hypot(lx,lz),stepTop=feet+BL.pilot.WALK.step;
+      const platform=r<=radius-.19?.54:r<=radius-.08?.47+.07*(radius-.08-r)/.11:
+        r<=radius?.16+.06*(radius-r)/.13:-Infinity;
+      let top=base+platform;
+      if(top>stepTop){if(head>base)return Infinity;top=-Infinity;}
+      const i=Math.round((lx/scale-cast.ox)/cast.step),k=Math.round(((lz-mount.position.z)/scale-cast.oz)/cast.step);
+      if(i<0 || k<0 || i>=cast.nx || k>=cast.nz)return top;
+      const column=i+k*cast.nx,origin=base+mount.position.y;
+      for(let j=cast.columns[column];j<cast.columns[column+1];j+=2){
+        const hi=origin+scale*cast.spans[j+1];
+        if(hi<=stepTop)top=Math.max(top,hi);
+        else if(origin+scale*cast.spans[j]<head)return Infinity;
+      }
+      return top;
+    };
     const update=(yaw,snap,now,camera)=>{
-      pedestal.rotation.y=yaw;
+      pedestal.rotation.y=yaw;cosine=Math.cos(yaw);sine=Math.sin(yaw);
       quote(snap,now,camera,yaw+Math.PI);
     };
-    return {pedestal,update};
+    return {pedestal,surfaceAt,update};
   };
   BL.pokerIceBear={radius,build};
 })();

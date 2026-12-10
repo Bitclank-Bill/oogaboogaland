@@ -151,11 +151,17 @@
     const sign = [M.box({ w: .46, h: .17, d: .018, color: "#1d2a27", offset: { x: 0, y: .085, z: 0 } }),
       ...[[.46, .012, 0, .006], [.46, .012, 0, .164], [.012, .17, -.224, .085], [.012, .17, .224, .085]].map(([w, h, x, y]) =>
         M.box({ w, h, d: .024, color: "#c9a35a", emissive: .12, offset: { x, y, z: 0 } }))];
-    for (const [words, y] of [["DEALER STANDS", .095], ["ON ALL 17S", .035]]) {
+    // The font origin sits on its first row. Center the visible strokes of each line on the plaque.
+    for (const [words, centerY] of [["DEALER STANDS", .115], ["ON ALL 17S", .055]]) {
       const line = BL.poolModels.carve(words, { joined: true, cell: .0085, color: "#f2dc9b", emissive: .4 });
-      const flat = line.geometry.verts;
-      for (let k = 2; k < flat.length; k += 3) flat[k] = (flat[k] - .16) * .02 + .012;
-      sign.push(M.moved(line.geometry, -line.width / 2, y, 0));
+      const v = line.geometry.verts;
+      let left=Infinity, right=-Infinity, bottom=Infinity, top=-Infinity;
+      for (let k=0; k<v.length; k+=3) {
+        left=Math.min(left,v[k]); right=Math.max(right,v[k]);
+        bottom=Math.min(bottom,v[k+1]); top=Math.max(top,v[k+1]);
+        v[k+2]=(v[k+2]-.16)*.02+.012;
+      }
+      sign.push(M.moved(line.geometry, -(left+right)/2, centerY-(bottom+top)/2, 0));
     }
     parts.push(M.moved(M.turnedX(M.merge(...sign), -.35), -1.9, .796, -.64));
     return M.merge(...parts);
@@ -366,5 +372,5 @@
       return { root, body, chairs, shade, agent, dealer, markChair, figures, chipDetail, sync };
     });
   };
-  BL.blackjackFloor = { FELT_Y, seats, hallSeats, layout, blocks, build, wayfinder };
+  BL.blackjackFloor = { DEALER_Z:DEALER, FELT_Y, seats, hallSeats, layout, blocks, build, wayfinder };
 })();

@@ -13,7 +13,7 @@
   const blackjackPlaces=[1,-1].map((row,i)=>tablePlace("blackjack",i,blackjackX,centerZ+row*rowGap/2,Math.PI/2));
   places.push(...blackjackPlaces);
   const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<(q.yaw?3.65:4.25) && Math.abs(q.z-z)<(q.yaw?4.25:3.65));
-  const bronze="#4e403c",champagne="#c2a778",walnut="#543c36",parchment="#f6e4bb";
+  const bronze="#4e403c",champagne="#c2a778",walnut="#543c36";
   const oval=(a,b,profile,color,segments,emissive=0)=>{
     const g=M.lathe({profile,segments,color,emissive});
     for(let i=0;i<g.verts.length;i+=3){g.verts[i]*=a;g.verts[i+2]*=b;}
@@ -210,34 +210,93 @@
       oval(1.44,.72,[[.94,.12],[.95,.145],[.92,.16]],champagne,n),
       oval(1.44,.72,[[.92,.16],[.73,.23],[.63,.42],[.82,.54],[0,.54]],walnut,n));
   };
-  // The lamp standard is bolted to the deck just behind one end of the dealer's station.
-  const readingLamp=(lite,poker)=>{
-    const x=-1.35,z=poker?-2.93:-2.08,n=lite?8:16,parts=[];
-    parts.push(M.moved(oval(1,1,[[0,0],[.32,0],[.32,.09],[.25,.15],[.17,.32],[.12,.37],
-      [.10,2.86],[.085,3.38]],bronze,n),x,0,z));
-    for(const y of [.17,.34,2.85])parts.push(M.moved(oval(1,1,[[.14,y],[.14,y+.047]],champagne,n),x,0,z));
-    const path=[[x,3.24,z],[x+.035,3.60,z+.10],[x+.18,3.91,z+.40],[x+.43,4.06,z+.86],[0,4.06,0],[0,3.78,0]];
-    for(let i=1;i<path.length;i++)parts.push(M.beam(...path[i-1],...path[i],i===path.length-1?.065:.105,bronze));
-    // A flattened opal diffuser and a lipped metal crown share a visible stem.
-    parts.push(oval(.97,.45,[[0,3.56],[.83,3.56],[1,3.62],[1,3.7],[.77,3.77],[.22,3.79],[0,3.79]],"#8b7761",n),
-      oval(.97,.45,[[0,3.36],[.62,3.39],[.88,3.47],[.94,3.58]],parchment,n,.64),
-      oval(.97,.45,[[.88,3.47],[.9,3.49]],bronze,n));
-    return M.merge(...parts);
-  };
-  const radiantHeater=lite=>{
-    const n=lite?8:16;
-    const parts=[oval(1,1,[[0,0],[.40,0],[.40,.085],[.34,.13],[.26,.25],[.24,.36],[.16,.48],
-      [.125,1.24],[.24,1.33],[.25,1.42]],bronze,n),
-      oval(1,1,[[.23,1.42],[.23,1.48],[.21,1.50]],champagne,n),
-      oval(1,1,[[0,1.48],[.08,1.48],[.11,2.21],[.08,2.34],[0,2.34]],"#f59051",n,.78),
-      oval(1,1,[[0,2.36],[.49,2.36],[.48,2.42],[.29,2.51],[.14,2.55],[0,2.55]],bronze,n),
-      oval(1,1,[[.49,2.36],[.49,2.385]],champagne,n)];
-    for(let k=0;k<8;k++){
-      const t=k*Math.PI/4,c=Math.cos(t),s=Math.sin(t);
-      parts.push(M.beam(.23*c,1.46,.23*s,.20*c,2.38,.20*s,.024,bronze));
+  // A double cantilever carries the oval lantern from the numbered dealer standard.
+  // Two ranks of cut-glass prisms surround the opal lens, with a bronze gallery above.
+  const lampSpan=1.48,lampRise=1.18;
+  // Footprints follow the mesh in table-local coordinates, including the flat dealer edge of blackjack.
+  const tableTop=(q,x,z)=>{
+    const PM=BL.pokerModels,dx=x-q.x,dz=z-q.z;
+    if(q.kind==="blackjack"){
+      const depth=dx+.70;
+      if(depth<0 || (dz/3.05)**2+(depth/2.75)**2>1)return -Infinity;
+      return (dz/2.89)**2+(depth/2.59)**2<=1?BL.blackjackFloor.FELT_Y:.89;
     }
-    for(let k=0;k<4;k++)parts.push(oval(1,1,[[.224-k*.005,1.59+k*.19],[.224-k*.005,1.607+k*.19]],champagne,n));
-    return M.merge(...parts);
+    if((dx/PM.TOP_A)**2+(dz/PM.TOP_B)**2>1)return -Infinity;
+    return (dx/PM.FELT_A)**2+(dz/PM.FELT_B)**2<=1?PM.FELT_Y:PM.RAIL_TOP;
+  };
+  const furnitureTop=(x,z,feet)=>{
+    const q=near(x,z);
+    if(!q)return -Infinity;
+    const base=BL.rollerMotion.height,limit=feet-base+BL.pilot.WALK.step;
+    const dx=x-q.x,dz=z-q.z,a=q.yaw?dz:dx,b=q.yaw?dx:dz;
+    const radius=(a/(1.68*lampSpan))**2+(b/(.86*lampSpan))**2;
+    if(radius<=1){
+      const top=(4.1-.10*Math.max(0,(Math.sqrt(radius)-.76)/.24))*lampRise;
+      if(top<=limit)return base+top;
+    }
+    const top=tableTop(q,x,z);
+    return top<=limit?base+top:-Infinity;
+  };
+  const readingLamp=(lite,standZ)=>{
+    const z=standZ/lampSpan,n=lite?24:48,parts=[];
+    const frame="#544842",edge="#bfaa83",opal="#f9e6bd",recess="#3c3431";
+    const turned=(profile,color,glow=0)=>oval(1,1,profile,color,n,glow);
+    const ring=(a,b,profile,color,glow=0)=>parts.push(oval(a,b,profile,color,n,glow));
+    const beam=(a,b,w,tone)=>parts.push(M.beam(...a,...b,w,tone));
+    const standard=turned([[0,.015],[.31,.015],[.34,.065],[.32,.115],[.24,.15],[.18,.25],
+      [.15,.30],[.15,.38],[.10,.44],[.095,3.54],[.14,3.60],[.14,3.74],[.095,3.80]],frame);
+    parts.push(M.moved(standard,0,0,z));
+    for(const y of [.12,.31,2.86,3.58,3.72])parts.push(M.moved(turned([[.15,y],[.158,y+.016],[.15,y+.038]],edge),0,0,z));
+    const point=(t,y)=>[0,y,z*(1-t)];
+    const crown=point(1,4.62);
+    const upper=[point(0,3.73),point(.08,4.12),point(.19,4.40),point(.34,4.56),point(.52,4.62),crown];
+    for(let i=1;i<upper.length;i++)beam(upper[i-1],upper[i],.103,frame);
+    const brace=[point(0,3.02),point(.08,3.39),point(.22,3.84),point(.43,4.18),point(.66,4.45),point(.84,4.62)];
+    for(let i=1;i<brace.length;i++)beam(brace[i-1],brace[i],.048,edge);
+    for(const side of [-1,1]){
+      const end=[side*1.12,4.48,0];
+      beam(crown,end,.072,frame);
+      beam(end,[side*1.12,4.12,0],.043,edge);
+      parts.push(M.moved(turned([[.055,4.09],[.075,4.12],[.065,4.17],[.04,4.19]],edge),end[0],0,0));
+    }
+    // Each baguette has its own bevel, a long face and a sloped toe. Recessed
+    // joints divide the glass even when the lamp is seen from the far railing.
+    const prisms=M.geometry(),count=lite?24:40;
+    const tier=(rx,rz,top,bottom)=>{
+      const glass=["#b8bfaf","#f8e5bd","#e4cc9f","#fff2d3"].map(BL.math.hexToRgb);
+      for(let i=0;i<count;i++){
+        const t=2*Math.PI*i/count,half=Math.PI/count;
+        const rows=[];
+        for(const [fraction,y] of [[.974,top],[1,top-.052],[1,bottom+.063],[.956,bottom]]){
+          const row=[];
+          for(const [offset,ridge] of [[-.96,0],[-.70,.012],[.22,.043],[.88,0]]){
+            const angle=t+offset*half;
+            row.push(M.pushVert(prisms,rx*(fraction+ridge)*Math.cos(angle),y,rz*(fraction+ridge)*Math.sin(angle)));
+          }
+          rows.push(row);
+        }
+        for(let j=0;j<3;j++)for(let k=0;k<3;k++)
+          M.face(prisms,[rows[j][k],rows[j][k+1],rows[j+1][k+1],rows[j+1][k]],glass[j===1?k:(j+k)%4],{emissive:j===1?.48:.34});
+      }
+    };
+    ring(1.68,.86,[[.96,3.93],[1,3.95],[1,4.00],[.91,4.06],[.76,4.10],[0,4.10]],frame);
+    ring(1.68,.86,[[.92,4.065],[.94,4.067],[.94,4.09],[.90,4.09]],edge);
+    ring(1.68,.86,[[.99,3.95],[1.01,3.956],[1.01,3.977],[.99,3.982]],edge);
+    tier(1.64,.84,3.94,3.59);
+    ring(1.64,.84,[[.88,3.52],[.99,3.54],[.99,3.57],[.97,3.59]],edge);
+    tier(1.40,.68,3.55,3.33);
+    ring(1.42,.69,[[.84,3.28],[.97,3.29],[1,3.315],[.99,3.34]],frame);
+    ring(1.40,.67,[[0,3.19],[.50,3.20],[.83,3.24],[.93,3.29],[.94,3.33]],opal,.68);
+    // Reticulated fan ribs catch the light below the lens; the dark rail gives
+    // each casting a crisp outline against the illuminated glass.
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6,c=Math.cos(a),s=Math.sin(a);
+      beam([.20*c,3.178,.098*s],[1.10*c,3.226,.53*s],.023,edge);
+      beam([1.10*c,3.226,.53*s],[1.38*c,3.313,.67*s],.024,frame);
+      beam([1.60*c,3.57,.82*s],[1.65*c,3.95,.85*s],.031,recess);
+    }
+    parts.push(turned([[0,3.12],[.083,3.14],[.15,3.18],[.13,3.20],[0,3.21]],edge),prisms);
+    return BL.pokerMarble.staticMesh(M.merge(...parts));
   };
   const build=(root,lite)=>{
     const PM=BL.pokerModels,kit=PM.geometry(),solids=[],parts=[],seats=[],dealers=[];
@@ -248,15 +307,14 @@
     const box=(x,y,z,w,h,d,color,emissive=0)=>parts.push(M.box({w,h,d,color,emissive,offset:{x,y,z}}));
     const block=(x,z,w,d)=>solids.push({x:x-BL.pokerSalons.ROOMS[2].x,z:z-centerZ,w,d});
     const deck=add(root,null,0,BL.rollerMotion.height,0);
-    block(0,centerZ,BL.pokerIceBear.radius,BL.pokerIceBear.radius);
-    const lampHeight=deck.position.y+3.31;
+    const lampHeight=deck.position.y+3.16*lampRise;
     const lights=places.flatMap(q=>[q.x,lampHeight,q.z,9,2.12,1.71,1.23,0]);
-    const chips=["#aa4145","#e1bd74","#287664","#e6d9c2"].map(color=>
-      M.lathe({segments:8,color,profile:[[.08,0],[.08,lite?.09:.028]]}));
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
     const blackjack=BL.blackjackFloor.build(blackjackPlaces,{...kit,chair:bjChair,base},lite,false);
+    const pokerTables=[];
     const rugs=[false,true].map(blue=>carpet(4.56*1.25,3.51*1.25,blue,lite));
-    const lamps=[readingLamp(lite,true),readingLamp(lite,false)];
+    const standZ=[PM.DEALER_Z-1.2,BL.blackjackFloor.DEALER_Z-1.2];
+    const lamps=standZ.map(z=>readingLamp(lite,z));
     const apron=oval(PM.TOP_A,PM.TOP_B,[[.984,.686],[1.002,.69],[1.002,.716],[.986,.724]],champagne,lite?24:48);
     const bjApron=[];
     for(let i=0,n=lite?18:36;i<n;i++){
@@ -265,7 +323,7 @@
     }
     const blackjackBand=M.merge(...bjApron);
     for(const q of places){
-      const {x,z,yaw,index}=q;
+      const {x,z,yaw,index}=q,firstBlock=solids.length;
       if(q.kind==="blackjack"){
         const table=blackjack[index];
         S.addChild(deck,table.root);
@@ -273,53 +331,37 @@
         add(table.root,blackjackBand);
         for(const b of BL.blackjackFloor.blocks([q]))block(b.x,b.z,b.hx,b.hz);
       }else{
-        const table=add(deck,null,x,0,z,yaw);
-        add(table,base);
-        add(table,apron);
-        const braid=add(table,kit.pinstripe);braid.scale.x=4.02*PM.TABLE_K;braid.scale.z=2.44*PM.TABLE_K;
-        dealers.push(BL.pokerCrowdModels.houseAgent(table,0,PM.DEALER_Z,0));
+        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,kit,{rim:kit.rim,felt:kit.felt},pokerChair,base);
+        view.highRoller=true;view.stand.visible=false;
+        pokerTables.push(view);dealers.push(view.agent);
+        add(view.root,apron);
         block(x,z+PM.DEALER_Z,.45,.46);
-        for(const [mesh,a,b] of [[kit.stone,PM.TOP_A,PM.TOP_B],[kit.rim,4.5*PM.TABLE_K,2.92*PM.TABLE_K],[kit.felt,PM.FELT_A,PM.FELT_B]]){
-          const n=add(table,mesh);n.scale.x=a;n.scale.z=b;
-        }
-        for(const side of [-1,1]){
-          for(let c=0;c<4;c++)for(let level=0;level<(lite?1:3);level++){
-            add(table,chips[c],side*(.24+c*.17),PM.FELT_Y+.03*level,.36);
-          }
-        }
         block(x,z,PM.TABLE_HX,PM.TABLE_HZ);
-        for(const s of PM.SEATS){
-          seats.push(add(table,pokerChair,s.tuckX,0,s.tuckZ,s.yaw));
-          block(x+s.tuckX,z+s.tuckZ,.36,.36);
+        for(const chair of view.chairs){
+          seats.push(chair);block(x+chair.position.x,z+chair.position.z,.36,.36);
         }
       }
+      for(let i=firstBlock;i<solids.length;i++)solids[i].top=.89;
       const poker=q.kind==="poker",which=poker?0:1;
       add(deck,rugs[which],x,.030,z,yaw).rotation.x=-Math.PI/2;
-      add(deck,lamps[which],x,0,z,yaw);
-      const mx=x+(poker?-1.35:-2.08),mz=z+(poker?-2.93:1.35);
-      block(mx,mz,.23,.23);
-      // The enamel number is fixed to the lamp standard, legible from either approach.
-      box(mx,2.51,mz,.90,.42,.13,champagne);
-      box(mx,2.51,mz,.84,.36,.15,green);
+      const lamp=add(deck,lamps[which],x,0,z,yaw);
+      lamp.scale.x=lamp.scale.z=lampSpan;lamp.scale.y=lampRise;
+      const mx=x+Math.sin(yaw)*standZ[which],mz=z+Math.cos(yaw)*standZ[which];
+      block(mx,mz,.34*lampSpan,.34*lampSpan);
+      // The enamel number faces the players on the same axis as the dealer.
+      box(mx,2.89,mz,poker?.90:.13,.42,poker?.13:.90,champagne);
+      box(mx,2.89,mz,poker?.84:.15,.36,poker?.15:.84,green);
       const plate=BL.pokerIce.line((poker?"P":"B")+(index+1),.044,cream,lite);
-      for(const face of [-1,1])add(deck,plate.geometry,mx,2.51,mz+face*.085,face<0?Math.PI:0);
+      for(const face of [-1,1])add(deck,plate.geometry,mx+face*.085*Math.sin(yaw),2.89,mz+face*.085*Math.cos(yaw),yaw+(face<0?Math.PI:0));
     }
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
-    const west=bounds.x0+.15,east=bounds.x1-.15,near=bounds.z1-.15,far=bounds.z0+.15;
     BL.highRollerIce.build(deck,lite);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
-    // Keep the bridge clear across the landing, with the heaters equally inset at each corner.
-    const heater=radiantHeater(lite),inset=2.2;
-    for(const side of [-1,1])for(const end of [-1,1]){
-      const x=side<0?west+inset:east-inset,z=end<0?far+1.38:near-1.38;
-      add(deck,heater,x,0,z);block(x,z,.36,.36);
-      lights.push(x,deck.position.y+1.98,z,5.4,2.05,1.02,.47,0);
-    }
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
-    return {deck,bear,seats,solids,blackjack,dealers,scopeZ:bounds.z0+2.5,lights:Float32Array.from(lights)};
+    return {deck,bear,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
   };
   // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
   const liftInscription=()=>{
@@ -370,6 +412,36 @@
     const car=add(root,iceFloor,x,0,z);
     const rug=add(car,cabinRug(lite?1:0),0,.014,0);
     rug.scale.x=rug.scale.y=width-.40;rug.rotation.x=-Math.PI/2;
+    // Test the posed leg vertices against the surface directly under each one. Shoes
+    // can straddle the edge of the pile, and a swinging toe can dip below its ankle.
+    const floorHalf=width/2,rugHalf=rug.scale.x/2;
+    const soleLift=node=>{
+      if(!node.visible)return 0;
+      let lift=0;
+      if(node.geometry){
+        const m=node.world,v=node.geometry.verts;
+        for(let i=0;i<v.length;i+=3){
+          const vx=v[i],vy=v[i+1],vz=v[i+2],y=m[1]*vx+m[5]*vy+m[9]*vz+m[13]-car.position.y;
+          if(y>=rug.position.y-lift)continue;
+          const dx=Math.abs(m[0]*vx+m[4]*vy+m[8]*vz+m[12]-x);
+          const dz=Math.abs(m[2]*vx+m[6]*vy+m[10]*vz+m[14]-z);
+          const reach=Math.max(dx,dz);
+          if(reach<=floorHalf)lift=Math.max(lift,(reach<=rugHalf?rug.position.y:0)-y);
+        }
+      }
+      for(const child of node.children)lift=Math.max(lift,soleLift(child));
+      return lift;
+    };
+    const plantFeet=body=>{
+      // Both leg pivots are children of the body root. Only their subtrees need
+      // fresh matrices between posing the rider and rendering the car.
+      const root=body.root;
+      S.updateLocal(root);
+      BL.math.mat4.multiply(root.world,root.parent.world,root.local);
+      const {legL,legR}=body.parts;
+      S.updateWorld(legL,root.world);S.updateWorld(legR,root.world);
+      root.position.y+=Math.max(soleLift(legL),soleLift(legR));
+    };
     // The casino landing owns the gate. Its eight bays stack inside the right reveal, flush with the front face of the ice.
     const gate=add(root,null,x,0,z+half-.11),bays=8,pocket=1.60,latch=-1.65;
     const steel="#6a7578",brass="#b6a17d",strapLength=1.06;
@@ -588,7 +660,7 @@
     liftPose(0,1);
     const disposeStaff=()=>{operator.dispose();for(const porter of porters)porter.dispose();for(const guard of guards)guard.dispose();};
     const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
-    return {car,liftPose,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
+    return {car,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
   };
-  BL.highRollers={build,lift,near,places};
+  BL.highRollers={build,lift,near,places,tableTop,furnitureTop};
 })();

@@ -67,25 +67,6 @@
         channels.push(x);cuts.push(x-.07,x,x+.07);
       }
     }
-    // Leave the centre of the main runner in a single band for its cut-glass compass.
-    const compass=F.MEDALLIONS[0],cz=BL.pokerTreasuryLayout.deck.centerZ;
-    const compassFace=()=>{
-      const count=compass.points*2,rows=[[],[],[],[],[]];
-      for(let i=0;i<count;i++){
-        const t=i*2*Math.PI/count,dx=Math.sin(t),dz=Math.cos(t);
-        const tip=i%2?compass.rIn:compass.tips[(i/2)%compass.tips.length];
-        for(const [j,rad,h] of [[0,tip*.90,.036],[1,compass.ro,.006],[2,compass.r-.10,0],[3,compass.r-.055,.036],[4,compass.r,0]])
-          rows[j].push([dx*rad,cz+dz*rad,h]);
-      }
-      const half=strip-.07,frame=rows[4].map(([x,z])=>{
-        const scale=half/Math.max(Math.abs(x),Math.abs(z-cz));return [x*scale,cz+(z-cz)*scale];
-      });
-      for(let i=0;i<count;i++){
-        const j=(i+1)%count;poly([[0,cz,.012],rows[0][i],rows[0][j]],i%2?facet:lip);
-        for(let k=0;k<4;k++)poly([rows[k][i],rows[k+1][i],rows[k+1][j],rows[k][j]],[facet,body,lip,well][k]);
-        poly([rows[4][i],frame[i],frame[j],rows[4][j]],body);
-      }
-    };
     const field=x=>x>west && x<F.seamX[0] || x>F.seamX[1] && x<F.seamX[2] || x>F.seamX[3] && x<F.seamX[4];
     for(let x=Math.ceil(x0/r)*r;x<x1;x+=r)if(field(x))cuts.push(x);
     const xs=[...new Set(cuts)].sort((a,b)=>a-b),zs=[z0];
@@ -94,11 +75,8 @@
     const depth=x=>channels.includes(x)?.036:0;
     for(let i=1;i<xs.length;i++){
       const a=xs[i-1],c=xs[i],mid=(a+c)/2,da=depth(a),dc=depth(c);
-      const center=a===-strip+.07 && c===strip-.07;
-      const rows=center?[...zs.filter(z=>Math.abs(z-cz)>strip-.07),cz-strip+.07,cz+strip-.07].sort((l,r)=>l-r):zs;
-      for(let j=1;j<rows.length;j++){
-        const b=rows[j-1],d=rows[j];
-        if(center && b<cz && d>cz){compassFace();continue;}
+      for(let j=1;j<zs.length;j++){
+        const b=zs[j-1],d=zs[j];
         if(field(mid) && c-a===r && d-b===r){diamond(a,b);continue;}
         if(da || dc){
           const near=b===z0?0:1,far=d===z1?0:1;
