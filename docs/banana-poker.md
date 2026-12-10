@@ -68,9 +68,10 @@ it shows a picture of the room. The same Ooga appears directly in the room,
 without a title card or transition animation. Opening the room's address
 directly puts the player straight into the room too; the room has no title card,
 and its tips are in the Controls dialog. The return mirror brings them
-back to ₿IFRÖST, in front of that window, as does the HUD's Leave. Escape on foot,
-with nothing else to close, asks first: **Stay** (the default) keeps the player in
-the room, as do Escape and a press outside the question; **Leave** goes.
+back to ₿IFRÖST, in front of that window; it is the only way out. The HUD's Leave
+says so. Escape on foot, with nothing else to close, asks first: **Stay** (the
+default) keeps the player in the room, as do Escape and a press outside the
+question; **Got it** also keeps them there and points them to the mirror.
 
 On the gaming floor, walk up to a chair to see its table number and name. Facing an empty one, **Sit down** (Y on a keyboard) takes that seat. **Watch** (V, or on the Ember Den tab) keeps that table's players, board and pot in a panel at the left while you walk the room; press its name to fold it, or the cross to stop. Jump lets you move past tables.
 

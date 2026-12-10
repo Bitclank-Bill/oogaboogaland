@@ -545,23 +545,15 @@
   const roofHeight = (x,z) => BL.pokerSalons.roofHeight(x,z,renderer.kind==="canvas2d");
   // Out past the hall's roof, the High Rollers' ice and its bridge, up on the rooftop: open water a flyer may cross,
   // west only as far as the crossing's water and never past the basin's far reaches.
-  // The ground outside the glass a flyer may come down on: the west lantern walk, and the marble walkway round the hall
+  // The ground outside the glass a flyer may come down on: the marble walkway round the hall
   // between the glass and its balustrade (the east terrace is the terrace's own). `walkGround` is its floor's height where
   // the visitor's Ooga stands wholly inside the rails, or -Infinity; `nearGround` takes in its rails too, and what stands
   // over that is never the water. Over the rails themselves a flyer stays on the rooftop, and comes down into the water.
   const inWalls = (x,z) => Math.abs(z)<=BL.pokerVault.WALL_Z && x>=-BL.pokerVault.WALL_X-BL.pokerFloor.WEST_EXTENSION && x<=BL.pokerVault.WALL_X;
   const walkwayBand = (x,z,grow) => { const G=BL.pokerGlazing;
     return x<BL.pokerTerrace.inner && !inWalls(x,z) && Math.abs(z)<=G.RAIL.z+grow && x>=-G.RAIL.x-BL.pokerFloor.WEST_EXTENSION-grow; };
-  const walkGround = (x,z) => {
-    const P=BL.pokerPromenade,r=avatar?avatar.bodyRadius:.4,h=P.heightAt(x,z);
-    // On the lantern walk with room all round, its own height; else (its last metres over the walkway too) the walkway's.
-    if(h>-Infinity && P.heightAt(x-r,z)>-Infinity && P.heightAt(x+r,z)>-Infinity && P.heightAt(x,z-r)>-Infinity &&
-      P.heightAt(x,z+r)>-Infinity && P.railsClear(x,z,x,z,r))return h;
-    return walkwayBand(x,z,-.1-r)?BL.pokerGlazing.TERRACE.top:-Infinity;
-  };
-  const nearGround = (x,z) => { const P=BL.pokerPromenade;
-    return walkwayBand(x,z,.6) || P.heightAt(x,z)>-Infinity || P.heightAt(x-1,z)>-Infinity || P.heightAt(x+1,z)>-Infinity ||
-      P.heightAt(x,z-1)>-Infinity || P.heightAt(x,z+1)>-Infinity; };
+  const walkGround = (x,z) => walkwayBand(x,z,-.1-(avatar?avatar.bodyRadius:.4))?BL.pokerGlazing.TERRACE.top:-Infinity;
+  const nearGround = (x,z) => walkwayBand(x,z,.6);
   // Over that ground, the height a flyer must keep to pass over its rails.
   const railTop = (x,z) => { const h=walkGround(x,z); return (h>-Infinity?h:BL.pokerGlazing.TERRACE.top)+BL.pokerGlazing.RAIL.h+.25; };
   const overWater = (x,z) => {
