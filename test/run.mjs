@@ -63450,7 +63450,22 @@ const equipmentAppChecks = async () => {
     for (const [species, sizeClass] of [["crocodile","large"],["bearded-dragon","small"]]) {
       await choose(species,"pet");
       await wait(`__ooga.studio.cave.pet?.node.petSize===${JSON.stringify(sizeClass)}`, "Shared pet did not appear");
-      await b.evaluate("(()=>{const range=document.getElementById('studio-slot-pet-range');range.value='110';range.dispatchEvent(new Event('change'))})()");
+      const replanted = await b.evaluate(`(() => {
+        const cave=__ooga.studio.cave, pet=cave.pet, rig=pet.reptile;
+        const range=document.getElementById('studio-slot-pet-range');
+        BL.reptileGait.pose(cave,0,1/60);
+        const leg=rig.legs.find(l=>l.stance), phase=rig.phase;
+        const lateral=()=>Math.abs((leg.x-pet.x)*Math.cos(pet.heading)-(leg.z-pet.z)*Math.sin(pet.heading));
+        const before=lateral(), percent=Number(range.value);
+        range.value='50'; range.dispatchEvent(new Event('change'));
+        BL.reptileGait.pose(cave,0,1/60);
+        const half=lateral();
+        range.value='110'; range.dispatchEvent(new Event('change'));
+        BL.reptileGait.pose(cave,0,1/60);
+        return rig===pet.reptile && phase===rig.phase && before>0
+          && Math.abs(half-before*50/percent)<1e-6 && Math.abs(lateral()-before*110/percent)<1e-6;
+      })()`);
+      record("shared pets: " + species + " replants standing feet when shrunk or grown", replanted);
       const revision = saved.revision;
       await b.evaluate("document.getElementById('studio-hat-save').click()");
       await wait(`!BL.equipment.state.busy && BL.equipment.state.record.revision===${revision+1}`, "Pet choice did not save");

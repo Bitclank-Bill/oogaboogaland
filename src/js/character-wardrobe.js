@@ -22,7 +22,7 @@
     if (!slot || id === "hat" || !cave?.template || !cave.parts?.head) return false;
     if (id === "pet") return true;
     // A baked character (character-baked.js) made from code this page does not have can be built no other way, so it
-    // wears only what goes on over it: a pet's size, and a mask on a head it did not shape itself.
+    // can choose a companion, size it, and wear a mask on a head it did not shape itself.
     if (cave.template.baked && !BL.characterBaked.reproducible(cave.traits)) return id === "mask" && !(dress.model || dress.skull);
     if (id === "body" || id === "height") return !dress.model || REVIEWED_BODIES.has(cave.traits.name.toLowerCase());
     // An Ooga's own colours, where its file does not paint its body itself; eyes only where it draws none of its own.
@@ -224,6 +224,8 @@
     if (!node) return;
     if (!state.petScale) state.petScale = { x: node.scale.x, y: node.scale.y, z: node.scale.z };
     const k = size ? size / 100 : 1;
+    // Planted feet are stored in world space. Replant them at the new reach on the next pose.
+    if (cave.pet?.reptile && node.scale.x !== state.petScale.x * k) BL.reptileGait.release(cave.pet.reptile);
     node.scale.x = state.petScale.x * k; node.scale.y = state.petScale.y * k; node.scale.z = state.petScale.z * k;
     if (cave.pet && node.legs) cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
   };
