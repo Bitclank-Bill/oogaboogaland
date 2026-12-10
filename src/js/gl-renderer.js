@@ -1188,9 +1188,9 @@ void main() {
       vec3 eye = normalize(viewTowardEye(vWorld));
       float grazing = 1.0 - clamp(abs(dot(n, eye)), 0.0, 1.0);
       float nap = 0.5 + 0.5 * dot(eye, warp);
-      float sheen = grazing * grazing * (0.24 + 0.56 * nap);
-      vec3 fiber = sqrt(base);
-      base = mix(base, fiber + 0.36 * fiber * (1.0 - base), sheen);
+      // At grazing angles the pile returns more light in the color of its dye.
+      float sheen = grazing * grazing * grazing * (0.14 + 0.56 * nap * nap);
+      base *= 1.0 + sheen;
     }
     if (uCanvasSurface > 1.5) canvasAlpha = pigment.a;
     // The optical path through a flame vanishes at the tangent to its shell.

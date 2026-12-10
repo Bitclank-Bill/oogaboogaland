@@ -21,8 +21,8 @@
   // A broad change of nap across the loom gives the short yarn strokes a soft undercoat.
   const brushedPile=(c,half)=>{
     const wash=c.createLinearGradient(-half,-half*.28,half,half*.28);
-    for(const [at,tone] of [[0,"rgba(38,22,41,.12)"],[.24,"rgba(250,222,203,.11)"],
-      [.51,"rgba(54,28,44,.055)"],[.77,"rgba(255,234,212,.12)"],[1,"rgba(38,22,41,.08)"]])wash.addColorStop(at,tone);
+    for(const [at,tone] of [[0,"rgba(38,22,41,.12)"],[.24,"rgba(250,222,203,.018)"],
+      [.51,"rgba(54,28,44,.055)"],[.77,"rgba(255,234,212,.025)"],[1,"rgba(38,22,41,.08)"]])wash.addColorStop(at,tone);
     c.fillStyle=wash;c.fillRect(-half,-half,half*2,half*2);
   };
   // Draw the jacquard in a round loom space. Mapping that circle onto the carpet
@@ -31,8 +31,8 @@
     const canvas=document.createElement("canvas"),size=lite?512:1024;
     canvas.width=canvas.height=size;
     const c=canvas.getContext("2d"),tau=Math.PI*2,rand=BL.math.mulberry32(green?191:392);
-    const ground=green?"#355853":"#754b56",ink=green?"#193939":"#402d3b";
-    const leaf=green?"#829d88":"#bd9190",silk=green?"#d0bc8f":"#ceaf87",shade=green?"#486f64":"#895d66";
+    const ground=green?"#214b3d":"#692c42",ink=green?"#132e29":"#342033";
+    const leaf=green?"#69856c":"#a47276",silk=green?"#b29c71":"#b29673",shade=green?"#365c49":"#793c50";
     c.scale(size/1024,size/1024);c.translate(512,512);
     const disc=(r,color)=>{c.beginPath();c.arc(0,0,r,0,tau);c.fillStyle=color;c.fill();};
     for(const [r,color] of [[513,ink],[506,silk],[502,ground],[496,leaf],[492,ink],[432,silk],[428,ground],
@@ -80,7 +80,7 @@
     brushedPile(c,512);
     // Short yarn slubs break the flat dye without introducing a noisy distant pattern.
     for(let y=-510;y<511;y+=2.6){
-      c.fillStyle=y%5<2.5?"rgba(243,225,190,.075)":"rgba(29,22,30,.08)";
+      c.fillStyle=y%5<2.5?"rgba(243,225,190,.035)":"rgba(29,22,30,.08)";
       c.fillRect(-512,y,1024,.65);
       for(let k=0;k<14;k++)c.fillRect(rand()*1024-512,y+.9,3+rand()*11,.85);
     }
@@ -89,7 +89,7 @@
   const carpet=(a,b,green,lite)=>{
     const g=M.geometry(),n=lite?48:80,textured=typeof CanvasRenderingContext2D!=="undefined";
     let last;
-    for(const [r,color] of [[1,"#40323b"],[.985,"#bcab88"],[.965,"#574949"],[.86,green?"#365953":"#704653"],[.84,"#baa588"],[.81,green?"#385a52":"#77525e"]]){
+    for(const [r,color] of [[1,"#40323b"],[.985,"#bcab88"],[.965,"#574949"],[.86,green?"#214b3d":"#692c42"],[.84,"#baa588"],[.81,green?"#214b3d":"#692c42"]]){
       const ring=[];
       for(let i=0;i<n;i++){
         const t=2*Math.PI*i/n;ring.push(M.pushVert(g,a*r*Math.cos(t),b*r*Math.sin(t),0));
@@ -98,7 +98,7 @@
       if(last)for(let i=0;i<n;i++){const j=(i+1)%n;M.face(g,[last[i],last[j],ring[j],ring[i]],dye);}
       last=ring;
     }
-    const center=M.pushVert(g,0,0,0),dye=BL.math.hexToRgb(textured?"#fffdf8":green?"#385a52":"#77525e");
+    const center=M.pushVert(g,0,0,0),dye=BL.math.hexToRgb(textured?"#fffdf8":green?"#214b3d":"#692c42");
     for(let i=0;i<n;i++)M.face(g,[last[i],last[(i+1)%n],center],dye);
     if(textured)g.imageSurface={canvas:rugWeave(green,lite),rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
     g.castShadow=false;g.receiveProjection="matte";return g;
@@ -107,7 +107,7 @@
   const cabinRug=M.variants(lite=>{
     const canvas=document.createElement("canvas"),size=lite?512:1024,c=canvas.getContext("2d");
     canvas.width=canvas.height=size;c.scale(size/768,size/768);c.translate(384,384);
-    const claret="#8f5057",navy="#384851",silk="#dbc495",ochre="#b68b65",sage="#93a29a";
+    const claret="#792f3d",navy="#2b3740",silk="#bea074",ochre="#9d7453",sage="#72867b";
     for(const [r,color] of [[384,navy],[380,silk],[377,claret],[370,ochre],[368,navy],[334,ochre],[331,claret],
       [324,silk],[322,navy],[318,claret]]){
       c.fillStyle=color;c.fillRect(-r,-r,2*r,2*r);
@@ -115,7 +115,7 @@
     const sprig=new Path2D("M0 0 Q-16 -5 -19 -17 Q-5 -16 0 0 M0 0 Q16 -5 19 -17 Q5 -16 0 0 M0 -2 Q-7 -19 0 -26 Q7 -19 0 -2");
     const vine=new Path2D("M-24 0 Q-12 -15 0 0 T24 0"),bud=new Path2D("M0 -8 Q10 0 0 8 Q-10 0 0 -8");
     c.save();c.beginPath();c.rect(-318,-318,636,636);c.clip();
-    c.fillStyle="#a76062";
+    c.fillStyle="#89404b";
     for(let row=-5;row<=5;row++)for(let col=-5;col<=5;col++){
       c.save();c.translate(col*74+(row%2)*37,row*48);c.scale(.56,.56);c.fill(sprig);c.restore();
     }
@@ -140,10 +140,10 @@
     brushedPile(c,384);
     const rand=BL.math.mulberry32(7351);
     for(let y=-384;y<384;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-384,y,768,.65);
-      c.fillStyle="rgba(255,231,194,.13)";for(let k=0;k<10;k++)c.fillRect(rand()*768-384,y,3+rand()*9,.85);}
+      c.fillStyle="rgba(255,231,194,.07)";for(let k=0;k<10;k++)c.fillRect(rand()*768-384,y,3+rand()*9,.85);}
     const g=M.geometry();
     for(const [x,y] of [[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]])M.pushVert(g,x,y,0);
-    M.face(g,[0,1,2,3],[255,251,242],{emissive:.38});g.castShadow=false;
+    M.face(g,[0,1,2,3],[255,251,242],{emissive:.22});g.castShadow=false;
     g.receiveProjection="matte";g.imageSurface={canvas,rect:[-.5,-.5,1,1],smooth:true,pile:true,version:1};return g;
   });
   const clubChair=(leather,light,lite)=>{
