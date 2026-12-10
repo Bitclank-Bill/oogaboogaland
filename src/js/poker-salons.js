@@ -30,10 +30,10 @@
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
     [-1, 1, 0, -67.83, 0, 3.5, "Cold Storage"],
-    [-1, 2, shaft.x-1.9, shaft.z+2.53, shaft.x-club.x, -38.7-club.z, "High Rollers"],
+    [-1, 2, shaft.x-shaft.half, shaft.z+2.56, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
     [1, -1, 0, 5.1, 0, -66, "Back to the treasury"],
-    [2, -1, shaft.x-club.x-1.9, shaft.z-2.65-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
+    [2, -1, shaft.x-club.x-shaft.half, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
   const mesh = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -42,6 +42,18 @@
   };
   const letters = (text, cell, color, x, y, z) => {
     const g = BL.poolModels.carve(text, { joined:true, cell, color, emissive: 0.5 }); return M.moved(g.geometry, x - g.width / 2, y, z);
+  };
+  // One destination and one direction on the face of each landing's left pier.
+  const liftPlate=(label,up)=>{
+    const ink="#dadcd2",face="#273d47",nickel="#91a7a8",arrow=up?1:-1;
+    const plate=M.bevelBox({w:1.68,h:.36,d:.075,bevel:.024,color:nickel,emissive:.16});
+    const enamel=M.bevelBox({w:1.63,h:.31,d:.032,bevel:.012,color:face,emissive:.15,offset:{x:0,y:0,z:.044}});
+    const {geometry,width}=BL.poolModels.carve(label,{cell:.027,joined:true,color:ink,emissive:.34});
+    // Set the lettering just proud of the enamel.
+    for(let i=2;i<geometry.verts.length;i+=3)geometry.verts[i]=.064+(geometry.verts[i]-.12)*.10;
+    return M.merge(plate,enamel,M.moved(geometry,.13-width/2,.054,0),
+      M.beam(-.69,-arrow*.035,.07,-.618,arrow*.039,.07,.024,ink,.37),
+      M.beam(-.618,arrow*.039,.07,-.546,-arrow*.035,.07,.024,ink,.37));
   };
   const cache = M.scopedMap();
   const interior = (id, lite) => {
@@ -297,7 +309,7 @@
         frozen.bolts.visible = false;
       }
     });
-    const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,mesh,lite);
+    const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
     const roofScope=BL.pokerTerrace.mount({x:club.x,y:club.y+1.62,z:high.scopeZ});
     high.solids.push({x:0,z:high.scopeZ-club.z,w:.62,d:.62});
     S.addChild(root,roofScope.root);
@@ -313,12 +325,11 @@
         card.rotation.x=-Math.PI/2;card.rotation.y=Math.PI/2+.20;
         targets.push(card); return;
       }
-      if(i===5){
-        const post=add(root,BL.highRollerIce.finish(M.bevelBox({w:.28,h:1.24,d:.28,bevel:.045,color:"#8db5c6",emissive:.32}),lite,.9),
-          p.x+x,p.y+.62,p.z+z);
-        add(post,M.merge(mesh(1.18,.28,.11,"#294955",0,0,0),
-          letters(label,.026,IVORY,0,.025,-.06)),0,.48,-.12).rotation.y=Math.PI;
-        targets.push(post);return;
+      if(i===2 || i===5){
+        const up=i===2;
+        const n=add(root,liftPlate(label,up),p.x+x,p.y+(up?1.48:.85),p.z+z);
+        if(!up)n.rotation.y=Math.PI;
+        targets.push(n);return;
       }
       const parts = [mesh(1.9, 0.51, 0.12, LACQUER, 0, 0, 0), mesh(1.94, 0.045, 0.15, GOLD, 0, 0.27, 0),
         letters(label, Math.min(0.072, 0.44 / label.length), IVORY, 0, 0.09, -0.055)];
@@ -326,8 +337,6 @@
       if (i === 3 || i === 4) n.rotation.y = Math.PI;
       targets.push(n);
     });
-    const gate=targets[2], meter=add(gate,mesh(1.92,.26,.13,LACQUER,0,-.42,0));
-    BL.pokerClub.line(meter,0,-.44,1.74,16,.075)("100000 CHIPS");
     // The two closed rooms have opaque walls behind the bar. The rooftop is visible from outside.
     const show = id => {
       if(id===0 && !BL.offlineLoungePack && !lounge.ready)lounge.step(Infinity);
@@ -335,7 +344,7 @@
       facade.visible=id<=0;
       rooms[2].visible = roofScope.root.visible = id !== 1;
       for (let i = 0; i < 2; i++) rooms[i].visible = i === id;
-      for (let i = 0; i < targets.length; i++) targets[i].visible = i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
+      for (let i = 0; i < targets.length; i++) targets[i].visible = i===2 || i===5 ? id===-1 || id===2 : i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
     };
     // Build in slices even if a flying visitor reaches the far end before the chapel is ready.
     const approach=(position,id)=>{

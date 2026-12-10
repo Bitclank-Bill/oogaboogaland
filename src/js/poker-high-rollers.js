@@ -274,7 +274,7 @@
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     return {deck,seats,solids,blackjack,dealers,scopeZ:-65.3,lights:Float32Array.from(lights)};
   };
-  const lift=(root,add,mesh,lite)=>{
+  const lift=(root,add,lite)=>{
     const {x,z,half}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
     const blue="#719fb4",clear="#b9d7de",frost="#dfedec",core="#426b80";
     const cut=(w,h,d,color,x,y,z,bevel=.035)=>M.bevelBox({w,h,d,color,bevel,emissive:.32,offset:{x,y,z}});
@@ -288,16 +288,18 @@
           cut(.46,.31,.36,clear,dx,.155,dz,.05));
       }
       frame.push(cut(4.62,.35,.32,blue,0,4.06,side*2.32,.06));
-      cab.push(cut(.11,.47,4.32,blue,side*2.17,.26,0),
-        cut(.14,.10,4.32,frost,side*2.11,1.02,0));
-      for(const end of [-1,1])cab.push(cut(.13,1.04,.13,clear,side*2.14,.52,end*2.08));
+      // Polished plinth and a continuous grip, with clear sightlines above the rail.
+      cab.push(cut(.15,.34,4.32,blue,side*2.16,.18,0),
+        cut(.10,.09,4.18,frost,side*2.07,.99,0));
+      for(const dz of [-1.97,0,1.97])cab.push(cut(.105,.99,.14,clear,side*2.14,.50,dz),
+        cut(.14,.075,.09,core,side*2.10,.93,dz));
     }
-    cab.push(cut(4.5,.22,4.5,blue,0,-.11,0,.06));
-    const car=add(root,ice(M.merge(...cab),.91),x,0,z);
+    const car=add(root,ice(cut(4.5,.22,4.5,blue,0,-.11,0,.06),.95),x,0,z);
+    add(car,ice(M.merge(...cab),.84));
+    // A thin brushed sill marks both thresholds flush with the walking surface.
+    const sill=cut(4.22,.025,.14,"#8fa7ac",0,0,0,.009);
+    for(const end of [-1,1])add(car,sill,0,.004,end*2.11);
     add(root,ice(M.merge(...frame),.88),x,0,z);
-    add(root,cut(3.15,.42,.14,"#264453",0,0,0),x,3.99,z+2.42);
-    const label=BL.pokerIce.line("HIGH ROLLERS",.054,"#e7f4ed",lite);
-    add(root,label.geometry,x,3.99,z+half);
     const leaves=[];
     const gate=ice(M.merge(cut(2.18,.11,.15,frost,0,1.015,0),
       cut(2.18,.14,.12,blue,0,.14,0),
@@ -307,12 +309,13 @@
       leaves.push({end,side,leaf});
     }
     const landingGates=[add(root,gate,x-1.1,height,z-half),add(root,gate,x+1.1,height,z-half)];
-    const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x,z+3.3,0);
+    const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x+2.65,z+3.25,-.48);
     const guards=[staff(root,centerX,-48.5,0,true),staff(root,centerX,-61.5,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
-    add(car,ice(cut(.42,.75,.61,core,0,.38,0),.94),1.89,0,-.72);
-    const lever=add(car,mesh(.1,.78,.1,clear,0,.39,0),1.9,.78,-.72);
-    add(lever,cut(.21,.19,.21,blue,0,.8,0,.06));
+    // A palm-sized control fits into the right rail beside the attendant.
+    add(car,cut(.26,.095,.48,"#344b53",0,0,0),1.99,1,-.88);
+    add(car,cut(.095,.018,.14,"#acc8c9",0,0,0,.006),1.94,1.053,-.88);
+    operator.parts.armR.rotation.x=-.88;
     const liftPose=(y,open,boarding=false)=>{
       car.position.y=y;
       for(const d of leaves){
@@ -326,10 +329,6 @@
         const gate=landingGates[i];
         gate.position.x=x+(i?1:-1)*(1.11+gap*1.06);gate.scale.x=1-gap*.94;
       }
-      usher.root.position.x=x+(boarding?1.75:0);
-      lever.rotation.x=y>0 && y<height?.67:-.3;
-      operator.root.rotation.y=Math.PI/2+lever.rotation.x*.18;
-      operator.parts.armR.rotation.x=-1.36-lever.rotation.x*.38;
       usher.parts.armL.rotation.x=boarding?-1.42:-.16;
       usher.parts.armL.rotation.z=boarding ? .58 : 0;
     };
