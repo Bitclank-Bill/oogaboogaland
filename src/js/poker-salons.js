@@ -17,10 +17,11 @@
   const ALCOVES = Object.freeze({ satoshi: Object.freeze({ x: -5.5, z: 1, yaw: Math.PI / 2 }), coin: Object.freeze({ x: 5.5, z: 1, yaw: -Math.PI / 2 }) });
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
   const onDeck = (x,z) => Math.abs(x-club.x)<=club.w/2 && Math.abs(z-club.z)<=club.d/2;
-  const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=-37 && z<=-34.25;
-  const roofHeight = (x,z,lite) => {
+  const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=bounds.z1 && z<=shaft.sillZ;
+  const inShaft=(x,z)=>Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half;
+  const roofHeight = (x,z,lite,carY=0) => {
     if (onDeck(x,z) || onBridge(x,z)) return club.y;
-    if(Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half)return shaft.top;
+    if(inShaft(x,z))return carY;
     return BL.pokerVault.surfaceAt(x,lite);
   };
   // The hearth's light in the chapel, from the middle of the hearth wall: across, up from the floor, out into the nave.
@@ -29,10 +30,10 @@
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
     [-1, 1, 0, -67.83, 0, 3.5, "Cold Storage"],
-    [-1, 2, shaft.x-1.9, -29.47, shaft.x-club.x, -38.7-club.z, "High Rollers"],
+    [-1, 2, shaft.x-1.9, shaft.z+2.53, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
     [1, -1, 0, 5.1, 0, -66, "Back to the treasury"],
-    [2, -1, shaft.x-club.x-1.9, -34.65-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
+    [2, -1, shaft.x-club.x-1.9, shaft.z-2.65-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
   const mesh = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -296,7 +297,7 @@
         frozen.bolts.visible = false;
       }
     });
-    const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,mesh);
+    const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,mesh,lite);
     const roofScope=BL.pokerTerrace.mount({x:club.x,y:club.y+1.62,z:high.scopeZ});
     high.solids.push({x:0,z:high.scopeZ-club.z,w:.62,d:.62});
     S.addChild(root,roofScope.root);
@@ -312,10 +313,17 @@
         card.rotation.x=-Math.PI/2;card.rotation.y=Math.PI/2+.20;
         targets.push(card); return;
       }
+      if(i===5){
+        const post=add(root,BL.highRollerIce.finish(M.bevelBox({w:.28,h:1.24,d:.28,bevel:.045,color:"#8db5c6",emissive:.32}),lite,.9),
+          p.x+x,p.y+.62,p.z+z);
+        add(post,M.merge(mesh(1.18,.28,.11,"#294955",0,0,0),
+          letters(label,.026,IVORY,0,.025,-.06)),0,.48,-.12).rotation.y=Math.PI;
+        targets.push(post);return;
+      }
       const parts = [mesh(1.9, 0.51, 0.12, LACQUER, 0, 0, 0), mesh(1.94, 0.045, 0.15, GOLD, 0, 0.27, 0),
         letters(label, Math.min(0.072, 0.44 / label.length), IVORY, 0, 0.09, -0.055)];
       const n = add(root, M.merge(...parts), p.x + x, p.y + 1.55, p.z + z);
-      if (i === 3 || i === 4 || i===5) n.rotation.y = Math.PI;
+      if (i === 3 || i === 4) n.rotation.y = Math.PI;
       targets.push(n);
     });
     const gate=targets[2], meter=add(gate,mesh(1.92,.26,.13,LACQUER,0,-.42,0));
@@ -384,5 +392,5 @@
     return clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
       bz>front?ax+slope*(front-az):bx,Math.min(front,bz),radius);
   };
-  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge });
+  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge, inShaft });
 })();

@@ -691,9 +691,10 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   room.env={DB:{prepare:()=>({bind:id=>({first:async()=>({chips:accounts.get(id),play:"{}",revision:1})})})}};
   room.ctx={storage:{put:async(k,v)=>saved.set(k,structuredClone(v))}};
   room.sockets=new Map();room.players=new Map();room.rollers=protocol.rollers.fresh();room.pinTries=new Map();room.chatBuckets=new Map();
+  const lift=globalThis.BL.pokerTreasuryLayout.lift;
   const join=id=>{
     const sent=[],ws={serializeAttachment(){},send:raw=>sent.push(JSON.parse(raw))};
-    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:globalThis.BL.pokerTreasuryLayout.lift.x,y:0,z:-28});
+    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:lift.x,y:0,z:lift.floorExitZ});
     room.players.set(id,p);room.sockets.set(ws,p);
     return {p,sent,call:()=>room.webSocketMessage(ws,JSON.stringify({t:"lift",floor:0}))};
   };
@@ -702,10 +703,16 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   await a.call();await a.call();
   assert.equal(room.rollers.trip.riders.length,1);
   assert.equal(room.rollerPose(a.p,{x:4,y:1,z:5}),false);
+  now=room.rollers.trip.close+3750;
+  const step={x:lift.x-1,y:99,z:lift.z+.5,j:2};
+  assert.ok(room.rollerPose(a.p,step));
+  assert.equal(step.y,globalThis.BL.rollerMotion.height/2);assert.equal(step.j,0);
+  assert.equal(room.rollerPose(a.p,{...step,z:lift.z+3}),false);
   accounts.set(1,20);
   const c=join(3);room.showRollers(c.p);
   const last=who=>who.sent.filter(m=>m.t==="rollers" && m.trip).at(-1);
-  assert.deepEqual(last(a).trip,last(b).trip);assert.deepEqual(last(a).trip,last(c).trip);
+  assert.deepEqual(last(a).trip,last(b).trip);
+  assert.equal(last(c).trip.riders[0].walkX,step.x);assert.equal(last(c).trip.riders[0].walkZ,step.z);
   assert.ok(last(a).admitted && !last(b).admitted);
   assert.ok(!JSON.stringify(last(b)).includes("chips"));
   room.rollers=structuredClone(saved.get("rollers"));

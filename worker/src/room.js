@@ -465,7 +465,9 @@ export class Room extends DurableObject {
   rollerPose(p,msg) {
     if(!this.rollers || p.zone!=="emberden")return true;
     const s=this.rollers;
-    if(rollers.controlled(s,p.id))return false;
+    const rider=rollers.passenger(s,p.id);
+    if(rider)return rollers.walkPose(s,rider,msg,Date.now());
+    if(s.catch?.id===p.id)return false;
     const grant=rollers.guest(s,p.id),chasing=s.chase.some(a=>a.id===p.id);
     if(rollers.over(msg)){
       if(grant)grant.until=0;

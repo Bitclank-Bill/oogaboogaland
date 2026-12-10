@@ -30,16 +30,23 @@ export async function qualifies(env,id){
 // The deck's layout the saved state was made in: the lift's floors, the guards' posts and the trips between them. A state
 // saved under another (an older deploy) is dropped for a fresh one rather than restored, as its cab, trips and guards
 // stand where the deck no longer is. Bump it whenever the deck moves.
-export const LAYOUT=4;
+export const LAYOUT=5;
 export const fresh=()=>({layout:LAYOUT,revision:0,floor:0,trip:null,calls:[],grants:[],chase:[],guardAt:0,
   guards:[{x:centerX,z:-48.5,patrol:true},{x:centerX,z:-61.5,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
 export const over=p=>p.x>=bounds.x0 && p.x<=bounds.x1 && p.z>=bounds.z0 && p.z<=bounds.z1 && p.y>=H-.35;
 export const deck=p=>over(p) && p.y<H+2.75;
 const hovering=p=>p.y>H+1.25;
-export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x-lift.x)<3.3 && Math.abs(p.z-(floor?-35.8:lift.floorExitZ))<2;
+export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x-lift.x)<3.3 && Math.abs(p.z-(floor?lift.deckExitZ:lift.floorExitZ))<2;
 export const guest=(s,id)=>s.grants.find(g=>g.id===id);
 export const passenger=(s,id)=>s.trip?.riders.find(r=>r.id===id);
 export const controlled=(s,id)=>!!passenger(s,id) || s.catch?.id===id;
+export function walkPose(s,r,msg,now){
+  if(!M.walking(s.trip,r,now) || !M.cabinClear(msg.x,msg.z))return false;
+  r.walkX=msg.x;r.walkZ=msg.z;
+  M.rider(s.trip,r,now,msg);
+  msg.j=0;
+  return true;
+}
 const remove=(list,id)=>{const i=list.findIndex(p=>p.id===id);if(i>=0)list.splice(i,1);};
 const grant=(s,id,now)=>{
   if(!guest(s,id))s.grants.push({id,start:now,visit:s.revision+1});

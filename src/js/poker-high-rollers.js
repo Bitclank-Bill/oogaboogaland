@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
-  const gold="#cf9f55",cream="#ffe4a1",green="#154438",brass="#856036",red="#762936",stone="#28393c";
+  const cream="#ffe4a1",green="#154438";
   // The two table rows mirror about the midpoint of the Treasury ceiling.
   const {bounds,deck:{centerX,centerZ,columnPitch}}=BL.pokerTreasuryLayout;
   const rowPitch=10.7,places=[];
@@ -259,12 +259,11 @@
       const plate=BL.pokerIce.line((poker?"P":"B")+(index+1),.044,cream,lite);
       for(const face of [-1,1])add(deck,plate.geometry,mx,2.51,mz+face*.085,face<0?Math.PI:0);
     }
-    const liftX=BL.pokerVault.LIFT.x,left=liftX-2.25,right=liftX+2.25;
+    const {x:liftX,z:liftZ,half,sillZ}=BL.pokerVault.LIFT,left=liftX-half,right=liftX+half;
     const west=bounds.x0+.15,east=bounds.x1-.15,near=bounds.z1-.15,far=bounds.z0+.15;
-    BL.highRollerIce.build(deck,[[left,-34.25],[left,near],[west,near],[west,far],
-      [east,far],[east,near],[right,near],[right,-34.25]],lite);
-    box(liftX,-.06,-35.625,4.5,.12,2.75,stone);
-    for(const dx of [-1.9,-1.7,1.7,1.9])box(liftX+dx,.014,-35.625,.065,.024,2.75,gold);
+    BL.highRollerIce.build(deck,[[left,liftZ+half],[left,near],[west,near],[west,far],
+      [east,far],[east,near],[right,near],[right,liftZ+half]],lite);
+    box(liftX,-.06,(sillZ+bounds.z1)/2,4.5,.12,sillZ-bounds.z1,"#86b5c8");
     // Keep the bridge clear across both door leaves, with the heaters equally inset at each corner.
     const heater=radiantHeater(lite),inset=2.2;
     for(const side of [-1,1])for(const end of [-1,1]){
@@ -275,71 +274,57 @@
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     return {deck,seats,solids,blackjack,dealers,scopeZ:-65.3,lights:Float32Array.from(lights)};
   };
-  const lift=(root,add,mesh)=>{
-    // The frame crosses the flat roof and carries its glazed cap above the upper landing.
-    const {x,z,top}=BL.pokerVault.LIFT,height=BL.rollerMotion.height,frame=[],cab=[];
+  const lift=(root,add,mesh,lite)=>{
+    const {x,z,half}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
+    const blue="#719fb4",clear="#b9d7de",frost="#dfedec",core="#426b80";
+    const cut=(w,h,d,color,x,y,z,bevel=.035)=>M.bevelBox({w,h,d,color,bevel,emissive:.32,offset:{x,y,z}});
+    const ice=(g,opacity)=>BL.highRollerIce.finish(g,lite,opacity);
+    const frame=[],cab=[];
     for(const side of [-1,1]){
       for(const end of [-1,1]){
-        const dx=side*2.32,dz=end*2.32;
-        frame.push(mesh(.21,top,.21,green,dx,top/2,dz),mesh(.08,top,.08,gold,dx-side*.11,top/2,dz-end*.11));
-        for(const y of [.25,3.75,4.2,height,top-.1])frame.push(mesh(.37,.19,.37,gold,dx,y,dz));
-        for(let y=5;y<height;y+=1.2)frame.push(mesh(.1,.53,.1,cream,dx,y,dz+.11,.72));
+        // The back faces of the two rear piers land exactly in the wall plane.
+        const dx=side*2.32,dz=end*(half-.18);
+        frame.push(cut(.36,height,.36,blue,dx,height/2,dz,.09),
+          cut(.46,.31,.36,clear,dx,.155,dz,.05));
       }
-      cab.push(mesh(.13,1,4.43,green,side*2.16,.5,0),mesh(.16,.09,4.48,gold,side*2.16,1,0));
-      for(let k=-2;k<=2;k++)cab.push(mesh(.09,4.2,.07,brass,side*2.17,2.1,k));
-      for(const y of [0,height])for(const end of [-1,1]){
-        frame.push(mesh(4.84,.31,.34,green,0,y+4.13,2.3*end),mesh(4.88,.075,.37,gold,0,y+3.95,2.3*end));
-      }
+      frame.push(cut(4.62,.35,.32,blue,0,4.06,side*2.32,.06));
+      cab.push(cut(.11,.47,4.32,blue,side*2.17,.26,0),
+        cut(.14,.10,4.32,frost,side*2.11,1.02,0));
+      for(const end of [-1,1])cab.push(cut(.13,1.04,.13,clear,side*2.14,.52,end*2.08));
     }
-    for(const side of [-1,1]){
-      for(let i=-2;i<=2;i++)frame.push(mesh(.035,top-.04,.035,gold,side*2.44,top/2,2.32+i*.039));
-      for(const end of [-1,1]){
-        const xx=side*2.31;
-        for(let k=0;4.56+1.66*(k+1)<=height;k++){
-          const y=4.56+1.66*k;
-          frame.push(M.beam(xx,y,end*2.23,xx,y+1.66,end*.55,.065,brass),
-            M.beam(xx,y,end*.55,xx,y+1.66,end*2.23,.065,gold));
-        }
-        for(const y of [2.6,height+2.6])frame.push(mesh(.32,.74,.29,cream,xx,y,end*2.44,.91));
-      }
-      cab.push(mesh(.15,.7,4.22,"#653d28",side*2.12,.48,0),mesh(.09,.08,4.32,gold,side*1.96,1.14,0));
-    }
-    for(const side of [-1,1])frame.push(mesh(5.14,.21,.20,gold,0,top,side*2.47),
-      mesh(.20,.21,4.74,gold,side*2.47,top,0));
-    for(const y of [0,height]){
-      const side=y?-1:1;
-      frame.push(mesh(3.2,.46,.18,stone,0,y+3.67,side*2.39));
-      const label=BL.pokerIce.line(y?"CASINO":"HIGH ROLLERS",.055,cream,false);
-      add(root,label.geometry,x,y+3.67,z+side*2.51).rotation.y=y?Math.PI:0;
-    }
-    for(const y of [0,4.21])cab.push(mesh(4.5,.12,4.5,stone,0,y-.06,0),mesh(4.53,.04,4.53,gold,0,y-.11,0));
-    const car=add(root,M.merge(...cab),x,0,z);
-    add(root,M.merge(...frame),x,0,z);
-    const glass=mesh(.085,3.1,4.3,"#a2c5c1",0,2.57,0);
-    glass.glassOpacity=.26;glass.glassGrazing=.56;glass.castShadow=false;
-    for(const side of [-1,1])add(car,glass,side*2.17);
-    // A brass pointer follows the car between the two landing marks on both jambs.
-    for(const side of [-1,1]){
-      add(car,mesh(.32,.23,.21,cream,0,0,0,.94),side*2.31,2.95,2.45);
-    }
+    cab.push(cut(4.5,.22,4.5,blue,0,-.11,0,.06));
+    const car=add(root,ice(M.merge(...cab),.91),x,0,z);
+    add(root,ice(M.merge(...frame),.88),x,0,z);
+    add(root,cut(3.15,.42,.14,"#264453",0,0,0),x,3.99,z+2.42);
+    const label=BL.pokerIce.line("HIGH ROLLERS",.054,"#e7f4ed",lite);
+    add(root,label.geometry,x,3.99,z+half);
     const leaves=[];
+    const gate=ice(M.merge(cut(2.18,.11,.15,frost,0,1.015,0),
+      cut(2.18,.14,.12,blue,0,.14,0),
+      ...[-1.025,-.53,0,.53,1.025].map(dx=>cut(.075,.78,.085,clear,dx,.585,0))),.86);
     for(const end of [-1,1])for(const side of [-1,1]){
-      const leaf=add(car,M.merge(mesh(2.21,4.13,.08,green,0,2.07,0),mesh(2.05,3.8,.10,gold,0,2.07,0),
-        mesh(1.96,3.69,.12,red,0,2.07,0),mesh(.10,3.5,.14,brass,side*.75,2.07,0)),0,0,end*2.17);
+      const leaf=add(car,gate,0,0,end*2.17);
       leaves.push({end,side,leaf});
     }
-    const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x,-28.7,0);
+    const landingGates=[add(root,gate,x-1.1,height,z-half),add(root,gate,x+1.1,height,z-half)];
+    const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x,z+3.3,0);
     const guards=[staff(root,centerX,-48.5,0,true),staff(root,centerX,-61.5,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
-    add(car,mesh(.42,.75,.61,brass,0,.38,0),1.89,0,-.72);
-    const lever=add(car,mesh(.1,.78,.1,gold,0,.39,0),1.9,.78,-.72);
-    add(lever,mesh(.25,.25,.25,red,0,.8,0));
+    add(car,ice(cut(.42,.75,.61,core,0,.38,0),.94),1.89,0,-.72);
+    const lever=add(car,mesh(.1,.78,.1,clear,0,.39,0),1.9,.78,-.72);
+    add(lever,cut(.21,.19,.21,blue,0,.8,0,.06));
     const liftPose=(y,open,boarding=false)=>{
       car.position.y=y;
       for(const d of leaves){
         const gap=d.end>0?y===0:y===height;
         d.leaf.position.x=d.side*(1.11+(gap?open:0)*1.06);
         d.leaf.scale.x=gap?1-open*.94:1;
+      }
+      // The upper gate guards the empty shaft and folds into the jambs as the car opens.
+      const gap=y===height?open:0;
+      for(let i=0;i<2;i++){
+        const gate=landingGates[i];
+        gate.position.x=x+(i?1:-1)*(1.11+gap*1.06);gate.scale.x=1-gap*.94;
       }
       usher.root.position.x=x+(boarding?1.75:0);
       lever.rotation.x=y>0 && y<height?.67:-.3;

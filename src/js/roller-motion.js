@@ -61,11 +61,17 @@
     out.phase=now<trip.close?"boarding":moving<0?"closing":moving<travel?"travel":moving<travel+doors?"opening":"exiting";
     return out;
   };
+  const walking=(trip,p,now)=>now>=p.start+900 && now<trip.arrive;
+  // The handrails and doors bound the walking floor. Keep the operator's corner clear.
+  const cabinClear=(x,z,r=.30)=>{
+    const lift=BL.pokerTreasuryLayout.lift,dx=x-lift.x,dz=z-lift.z;
+    return Math.abs(dx)<=1.94-r && Math.abs(dz)<=2.10-r && Math.hypot(dx-1.2,dz+1)>.31+r;
+  };
   const rider=(trip,p,now,out)=>{
     const walk=ease((now-p.start)/900),leave=ease((now-trip.arrive)/exit);
     const lift=BL.pokerTreasuryLayout.lift,x=lift.x+p.dx,z=lift.z+p.dz;
-    out.x=mix(mix(p.x,x,walk),x,leave);
-    out.z=mix(mix(p.z,z,walk),trip.to?lift.deckExitZ:lift.floorExitZ,leave);
+    out.x=mix(mix(p.x,p.walkX ?? x,walk),x,leave);
+    out.z=mix(mix(p.z,p.walkZ ?? z,walk),trip.to?lift.deckExitZ:lift.floorExitZ,leave);
     out.y=mix(trip.from,trip.to,ease((now-trip.close-doors)/travel));
     out.tilt=0;
   };
@@ -134,5 +140,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,toss,board,doors,travel,exit,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,rider,caught};
+  BL.rollerMotion={height,toss,board,doors,travel,exit,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,cabinClear,rider,caught};
 })();

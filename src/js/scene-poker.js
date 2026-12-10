@@ -543,7 +543,7 @@
   const roofLevel = () => salon===2;
   const highTerrace = (x,y,z) => salon<0 && x>=BL.pokerVault.WALL_X && Math.abs(z)<=BL.pokerTerrace.halfSpan && y>=BL.pokerVault.FOOT-.02;
   const roofApproach = () => avatar && highTerrace(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
-  const roofHeight = (x,z) => BL.pokerSalons.roofHeight(x,z,renderer.kind==="canvas2d");
+  const roofHeight = (x,z) => BL.pokerSalons.roofHeight(x,z,renderer.kind==="canvas2d",salons.car.position.y);
   // Out past the hall's roof, the High Rollers' ice and its bridge, up on the rooftop: open water a flyer may cross,
   // west only as far as the crossing's water and never past the basin's far reaches.
   // The ground outside the glass a flyer may come down on: the marble walkway round the hall
@@ -716,7 +716,7 @@
   const headGap = (x,z,r) => { const C=BL.pokerCrossing; return x>C.HEAD_Z && x<C.HEAD_Z+1 && Math.abs(z)<=C.HALF-r; };
   const floorWalk = (ax,az,bx,bz,y,h,actor) => {
     if(actor===avatar){
-      if(liftRide)return false;
+      if(liftRide)return !!liftRide.walking && BL.rollerMotion.cabinClear(bx,bz,Math.max(.32,actor.bodyRadius));
       // A flyer can follow the walkway round the hall just as a walker can. The open terrace
       // still leads up onto the roof and its ground-level opening still leads into the casino.
       if(y>.18 && onTerrace(ax,az) && !onTerrace(bx,bz) && BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius))return true;
@@ -742,7 +742,7 @@
         }
         if(bx>V.WALL_X && (Math.abs(bz)>BL.pokerTerrace.halfSpan-r || bx>BL.pokerTerrace.outer(bz)-r))return false;
         if(bx>=BL.pokerTerrace.inner)return true;
-        if(Math.abs(bx-shaft.x)<shaft.half+r && Math.abs(bz-shaft.z)<shaft.half+r && y<c.y+4.2)return false;
+        if(Math.abs(bx-shaft.x)<shaft.half+r && Math.abs(bz-shaft.z)<shaft.half+r && y<c.y+1.115)return false;
         if(roofHeight(bx,bz)>y+.24)return false;
         return y>c.y+1.05 || !R.onDeck(ax,az) && !R.onBridge(ax,az);
       }
@@ -1038,6 +1038,7 @@
       // The casino walkway runs underneath the front of the ice slab and the lift bridge.
       const r=BL.pokerSalons;
       if(r.onDeck(x,z) || r.onBridge(x,z))return r.ROOMS[2].y;
+      if(r.inShaft(x,z))return salons.car.position.y;
       if(x>=BL.pokerTerrace.inner)return 0;
       if(overWater(x,z))return BL.pokerFloor.TOP;
       if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
@@ -1259,7 +1260,11 @@
     rollerState=msg;
     if(!msg)return;
     const id=BL.net.state.selfId,passenger=msg.trip?.riders.find(r=>r.id===id);
-    if(passenger)liftRide={trip:msg.trip,passenger};
+    if(passenger){
+      if(liftRide?.passenger?.start===passenger.start && liftRide.trip.close===msg.trip.close){
+        liftRide.trip=msg.trip;
+      }else liftRide={trip:msg.trip,passenger:{...passenger},walking:false};
+    }
     else if(msg.held?.id===id){if(!liftRide && avatar.jet)people.cutJet(avatar);liftRide={held:msg.held};}
     else if(liftRide)finishRide();
   };
@@ -1289,6 +1294,12 @@
     avatar.hop=avatar.hopV=0;
     // A catch poses the visitor's Ooga with everyone else's, after the crew (showRollers).
     if(ride.held)return;
+    const walk=m.walking(ride.trip,ride.passenger,now);
+    if(ride.walking){
+      const pos=avatar.root.position;
+      ride.passenger.walkX=pos.x;ride.passenger.walkZ=pos.z;
+    }
+    ride.walking=walk;
     m.rider(ride.trip,ride.passenger,now,motionPose);
     applyMotion(avatar,motionPose);
   };
@@ -1302,7 +1313,14 @@
       salons.liftPose(carPose.y,carPose.open,carPose.phase==="boarding" && s.trip.riders.length>0);
       for(const r of s.trip.riders){
         const body=remotes.body(r.id);
-        if(body){m.rider(s.trip,r,now,motionPose);applyMotion(body,motionPose);}
+        if(body){
+          const peer=BL.net.remotes.get(r.id);
+          if(peer && m.walking(s.trip,r,now) && m.cabinClear(peer.x,peer.z)){
+            const pos=body.root.position;
+            if(m.cabinClear(pos.x,pos.z)){r.walkX=pos.x;r.walkZ=pos.z;}
+          }
+          m.rider(s.trip,r,now,motionPose);applyMotion(body,motionPose);
+        }
       }
     }else salons.liftPose(s.floor,1);
     for(const n of room.vault.impact)n.visible=!s.pane.broken;
@@ -3880,7 +3898,7 @@
     const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, ceilingAt: (x,z,feet,cave) => Math.min(undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(roofLevel() && suiteVisit.openDeck(BL.highRollers.near(feet.x,feet.z),rollerState?.admitted))return true; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
       // Walking to a chair, lifting, winding up and throwing, the scene poses the visitor's Ooga itself.
       if(cave===avatar && blackjack?.pose())return true;
-      if(cave===avatar && (liftRide || tubeRise>0))return true;
+      if(cave===avatar && (liftRide && !liftRide.walking || tubeRise>0))return true;
       if(cave===avatar && bridgeTime){
         const u=Math.min(1,(1.24-bridgeTime)/.30,bridgeTime/.28);
         const p=cave.parts;

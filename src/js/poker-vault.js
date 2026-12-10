@@ -40,7 +40,7 @@
   const rgbs = new Map(), rgb = hex => { if (!rgbs.has(hex)) rgbs.set(hex, hexToRgb(hex)); return rgbs.get(hex); };
   // A point on the arch at angle a from the ridge (positive toward +x), r from the centre: [x, y].
   const at = (a, r = RADIUS) => [r * Math.sin(a), CENTRE_Y + r * Math.cos(a)];
-  const LIFT = BL.pokerTreasuryLayout.lift, DOORWAY = Object.freeze({ half: 2.35, head: 3.2 });
+  const LIFT = BL.pokerTreasuryLayout.lift;
   const facets = {};
   for (const tier of ["full", "lite"]) facets[tier] = JOINS[tier].map(a => at(a));
   const surfaceAt = (x, lite) => {
@@ -160,21 +160,15 @@
   });
   const waterfrontPane = () => once("waterfront-pane", () => {
     const g = M.merge(), wall = BL.pokerGlazing, left = wall.WEST_X, right = -wall.SIDE_X, z = wall.END_Z;
-    // Glaze up to the shaft on all sides. The upper landing opens toward the ice bridge.
-    const {x,z:cz,half,top}=LIFT,x0=x-half,x1=x+half,z0=cz-half,z1=cz+half;
+    // The end wall meets the back of the shaft. The other three faces meet the wing roof.
+    const {x,z:cz,half}=LIFT,x0=x-half,x1=x+half,z0=cz-half,z1=cz+half;
     const pane=(pts,out)=>{
       quad(g,pts,GLAZE.color,out);
       M.face(g,g.faces[g.faces.length-1].i.slice().reverse(),rgb(GLAZE.color));
     };
     const flat=(a,b,c,d,y)=>pane([[a,y,c],[b,y,c],[b,y,d],[a,y,d]],[0,-1,0]);
-    flat(left,right,-z,z0,FOOT);flat(left,right,z1,z,FOOT);
+    flat(left,right,z1,z,FOOT);
     flat(left,x0,z0,z1,FOOT);flat(x1,right,z0,z1,FOOT);
-    flat(x0,x1,z0,z1,top);
-    for(const xx of [x0,x1])pane([[xx,FOOT,z0],[xx,top,z0],[xx,top,z1],[xx,FOOT,z1]],[1,0,0]);
-    const end=(a,b,bottom,zz)=>pane([[a,bottom,zz],[b,bottom,zz],[b,top,zz],[a,top,zz]],[0,0,1]);
-    end(x0,x1,FOOT,z1);
-    end(x0,x-DOORWAY.half,FOOT,z0);end(x+DOORWAY.half,x1,FOOT,z0);
-    end(x-DOORWAY.half,x+DOORWAY.half,FOOT+DOORWAY.head,z0);
     return glaze(g, GLAZE.roof);
   });
   // Every geometry of one set, for the room's record and the checks.
@@ -234,5 +228,5 @@
   };
   /** The underside of the purlin over the lamp rows, at x on that row (|x| near LAMP_X). */
   const lampHang = x => CENTRE_Y + Math.sqrt((RADIUS - PURLIN.depth + 0.01) ** 2 - x * x) - 0.01;
-  BL.pokerVault = Object.freeze({ WALL_X, WALL_Z, LIFT, DOORWAY, surfaceAt, SPRING, FOOT, RIDGE, RADIUS, CENTRE_Y, HALF_SPAN, LAMP_X, END_Z, RIBS, BAYS, JOINS, GLAZE, glaze, build, parts, hang, lampHang, feet });
+  BL.pokerVault = Object.freeze({ WALL_X, WALL_Z, LIFT, surfaceAt, SPRING, FOOT, RIDGE, RADIUS, CENTRE_Y, HALF_SPAN, LAMP_X, END_Z, RIBS, BAYS, JOINS, GLAZE, glaze, build, parts, hang, lampHang, feet });
 })();

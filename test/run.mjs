@@ -41400,7 +41400,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       P.receiveRollers(state);
       now+=6750;__ooga.advance(.1,1/30);
       const car=P.salons.car.position;
-      rides.push(Math.abs(car.y-H/2)<.01 && Math.hypot(at.x-car.x-rider.dx,at.y-body.baseY-car.y,at.z-car.z-rider.dz)<.01);
+      const aboard=Math.abs(car.y-H/2)<.01 && Math.hypot(at.x-car.x-rider.dx,at.y-body.baseY-car.y,at.z-car.z-rider.dz)<.01;
+      const wasX=at.x,wasZ=at.z;
+      walk("d","KeyD",.45);
+      rides.push(aboard && Math.hypot(at.x-wasX,at.z-wasZ)>.25 && BL.rollerMotion.cabinClear(at.x,at.z) && Math.abs(at.y-body.baseY-car.y)<.01);
       now=trip.end;__ooga.advance(.1,1/30);
       P.receiveRollers({...state,revision:++revision,trip:null,floor:to,admitted:up});
       __ooga.advance(.2,1/30);route.push(P.salon);
@@ -41600,7 +41603,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const visitsLocked=route.pop()===-1;
     ride(true);
     const deckY=BL.rollerMotion.height, liftX=BL.pokerVault.LIFT.x, deckWalks=[];
-    for(const [x,start,end] of [[-5,-42,-38],[6,-42,-38],[liftX,-42,-35.65],[liftX,-35.65,-42]]){
+    for(const [x,start,end] of [[-5,-42,-38],[6,-42,-38],[liftX,-42,-36.85],[liftX,-36.85,-42]]){
       D.pilot.navigate({position:{x,y:deckY,z:start},yaw:0,pitch:.17,dist:3});
       const forward=end<start;
       let lowest=deckY;
@@ -41614,7 +41617,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const rooftop=document.querySelector(".den-eyepiece");
     const roofOpened=rooftop.open && D.camera.position.y>BL.rollerMotion.height+1;
     rooftop.querySelector('[aria-label="Leave telescope"]').click();
-    D.pilot.navigate({position:{x:liftX,y:BL.rollerMotion.height,z:-36},yaw:Math.PI,pitch:.17,dist:3});
+    D.pilot.navigate({position:{x:liftX,y:BL.rollerMotion.height,z:BL.pokerVault.LIFT.deckExitZ},yaw:Math.PI,pitch:.17,dist:3});
     ride(false);BL.net.serverNow=serverNow;
     const scope = BL.pokerTerrace.station;
     D.pilot.navigate({position:{x:scope.x - 1.4,y:0,z:scope.z},yaw:0,pitch:.17,dist:3});
@@ -41671,7 +41674,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("poker rooms: the icy ₿IFRÖST core turns on its pedestal in Cold Storage and leaves the view on exit", route.icyCore && route.hidden);
   record("poker roof: both sides of the casino-facing ice strip and both directions across the lift bridge support a walking player at deck height",
     route.deckWalks.every(Boolean),JSON.stringify(route.deckWalks));
-  record("poker lift: the cabin carries the visitor between floors in both directions",route.rides.length===2 && route.rides.every(Boolean),JSON.stringify(route.rides));
+  record("poker lift: the visitor can walk across the moving cabin in both directions of travel",route.rides.length===2 && route.rides.every(Boolean),JSON.stringify(route.rides));
   record("poker rooms: whitepaper, founder's pass, vault and lift lead to their rooms, 21 visits alone cannot grant entry, and all routes return",
     route.reached && route.sitting && route.stood && route.collected && route.route.join() === "-1,-1,0,0,-1,1,-1,-1,2,-1" && route.visitsLocked && route.saved.visits === 21 && route.saved.lounge && route.saved.pass && !route.saved.bigWin, JSON.stringify(route));
   const portrait=await b.evaluate(`(async()=>{
@@ -42043,8 +42046,8 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const clear=(x,z,xx,zz)=>R.clear(D.poker.salons.solids[2],R.ROOMS[2],x,z,xx,zz,player.bodyRadius,false);
     const aisleX=R.ROOMS[2].x+1.3; // Walk past the central telescope.
     const aisles=clear(aisleX,-39,aisleX,-65) && clear(BL.pokerGlazing.WEST_X+2,-53.5,BL.pokerGlazing.SIDE_X-2,-53.5) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
-    const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36) && R.roofHeight(V.LIFT.x,-36,false)===R.ROOMS[2].y;
-    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===32.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && V.LIFT.z===-32 && V.LIFT.half===2.5;
+    const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36.85) && R.roofHeight(V.LIFT.x,-36.85,false)===R.ROOMS[2].y;
+    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===32.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.half===2.5;
     return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed};
   })()`);
   record("poker rooftop: fly from the terrace, traverse the main roof, check the closed stair route, 64 seats and three clear deck aisles",
@@ -46742,7 +46745,7 @@ const pokerGlazingChecks = (BL) => {
         const top = d[1] > 1e-9 ? (17 - o[1]) / d[1] : Infinity, side = ts.indexOf(Math.min(...ts));
         return top < ts[side] ? high : near[side];
       };
-      const escaped = [];
+      const lift=BL.pokerVault.LIFT,escaped=[];
       let rays = 0;
       for (let x = -33; x <= 22; x += 5.5) for (let z = -34; z <= 34; z += 8.5) for (const e of [0, 15, 40, 65, 90]) for (let k = 0; k < (e === 90 ? 1 : 8); k++) {
         const el = e * Math.PI / 180, az = k * Math.PI / 4, d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)], o = [x, 1.7, z];
@@ -46752,6 +46755,11 @@ const pokerGlazingChecks = (BL) => {
         if (d[0] > 0 && Math.abs(atZ) < G.OPEN && atY < G.HEAD) continue;
         const westT=(G.WEST_X-x)/d[0];
         if(d[0]<0 && Math.abs(z+westT*d[2])<G.OPEN-1.56 && o[1]+westT*d[1]<G.OPEN_TOP-.55)continue;
+        // The lift opens through the wing roof. A ray can escape only inside its footprint.
+        if(d[1]>0){
+          const t=(V.FOOT-o[1])/d[1];
+          if(t>=0 && Math.abs(x+d[0]*t-lift.x)<lift.half && Math.abs(z+d[2]*t-lift.z)<lift.half)continue;
+        }
         // A ray may leave through the vault's doorway only if it fits at both glass planes.
         // (the inner bar glass stands only from its left to its right edge: past it the hall is open to the end wall)
         if(d[2]<0 && [G.barGlass.z,-G.END_Z].every(plane=>{
@@ -46762,10 +46770,11 @@ const pokerGlazingChecks = (BL) => {
         }))continue;
         if (!(s < Infinity) || p[1] >= 17 || (p[0] > LX || p[0] < west) || Math.abs(p[2]) > G.SILL.endOuter + 0.1) escaped.push([x, z, e, k]);
       }
-      const lift=BL.pokerVault.LIFT, roofRay=(x,z)=>first([x,8,z],[0,1,0],high).s;
-      // The shaft crosses the wing's flat roof. Its glass cap clears the cab, with flat glazing around it.
-      record(`poker lift: raised glazing over the shaft and flat roof on all four sides (${tag})`,
-        Math.abs(roofRay(lift.x,lift.z)+8-lift.top)<1e-6 && [[-1,0],[1,0],[0,-1],[0,1]].every(([dx,dz])=>
+      const roofRay=(x,z)=>first([x,8,z],[0,1,0],high).s;
+      // The shaft is open to the sky, and glazing meets its three edges inside the hall.
+      record(`poker lift: open shaft against the end wall and flat roof on the three casino sides (${tag})`,
+        roofRay(lift.x,lift.z)===Infinity && G.COLUMN_Z.filter(z=>Math.abs(z-lift.z)<lift.half).every(z=>roofRay(lift.x,z)===Infinity) &&
+        Math.abs(lift.z-lift.half+G.END_Z)<1e-8 && [[-1,0],[1,0],[0,1]].every(([dx,dz])=>
           Math.abs(roofRay(lift.x+dx*(lift.half+.08),lift.z+dz*(lift.half+.08))+8-V.FOOT)<1e-6));
       // ... and the slab and flat beams are gone: no face of the shell at or over the wall tops reaches 40 m across.
       let slab = 0;
@@ -46862,7 +46871,7 @@ const pokerGlazingChecks = (BL) => {
       const boxes=bars.length===1 && eastBar.x===11.25 && eastBar.z===-34.55 && eastBar.hx===6.75 && eastBar.hz===1.65 &&
         cage.x===22.4 && cage.z===31 && cage.hx===1 && cage.hz===2.5 &&
         P.walkable(0,-31,0,-35,0,2,{bodyRadius:.4}) && P.walkable(lift.x-2,lift.floorExitZ,lift.x,lift.floorExitZ,0,2,{bodyRadius:.4}) &&
-        !P.walkable(lift.x,-28.8,lift.x,-31,0,2,{bodyRadius:.4});
+        !P.walkable(lift.x,lift.floorExitZ,lift.x,lift.z,0,2,{bodyRadius:.4});
       record("poker glazing: the east service bar and cage remain and the public foyer clears both approaches",
         colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,boxes}));
       // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room

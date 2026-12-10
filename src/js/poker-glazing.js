@@ -13,7 +13,7 @@
   const BL = window.BL, M = BL.models, S = BL.scene, K = BL.pokerMarble, V = BL.pokerVault, BM = BL.bifrostModels, hexToRgb = BL.math.hexToRgb, Q = BL.math.quat;
   // The glass planes: the long sides at x +-SIDE_X (under the cornice, whose outer face is at 24.45), the ends at
   // z +-END_Z, outside the arrival mirror's backing (which reaches z 36.9). The glass runs from SILL_TOP to HEAD.
-  const WALL_Z = 36.5, SIDE_X = BL.pokerTreasuryLayout.bounds.x1, END_Z = 36.97, SILL_TOP = 0.68, HEAD = V.SPRING, TRANSOM_Y = (SILL_TOP + HEAD) / 2;
+  const WALL_Z = 36.5, SIDE_X = BL.pokerTreasuryLayout.bounds.x1, END_Z = BL.pokerTreasuryLayout.endZ, SILL_TOP = 0.68, HEAD = V.SPRING, TRANSOM_Y = (SILL_TOP + HEAD) / 2;
   // The sill: inner faces clear of the columns' bases (which reach x 24.35) and of the mirror's back (36.91).
   const SILL = Object.freeze({ inner: 24.38, outer: 24.85, endInner: 36.91, endOuter: 37.3, body: 0.56, bead: 0.6, coping: 0.33, copingOverhang: .03 });
   // The terrace, its top just over the floor's: out to x +-TERRACE.out and z +-TERRACE.endOut, on a stepped podium.
@@ -344,7 +344,13 @@
   const waterfront = lite => once(lite ? "waterfront-lite" : "waterfront", () => {
     const frame = [], apron = [], centre = WEST_X + extension / 2;
     frame.push(box(.23, V.FOOT - HEAD, END_Z * 2, WHITE, WEST_X, (HEAD + V.FOOT) / 2, 0));
-    for (const z of COLUMN_Z) frame.push(box(extension, .18, .14, GOLD, centre, V.FOOT - .08, z));
+    const lift=V.LIFT;
+    for(const z of COLUMN_Z){
+      if(Math.abs(z-lift.z)>lift.half+.07)frame.push(box(extension,.18,.14,GOLD,centre,V.FOOT-.08,z));
+      else for(const [a,b] of [[WEST_X,lift.x-lift.half],[lift.x+lift.half,-SIDE_X]]){
+        frame.push(box(b-a,.18,.14,GOLD,(a+b)/2,V.FOOT-.08,z));
+      }
+    }
     for (const s of [-1, 1]) {
       const z = s * END_Z;
       frame.push(box(extension, V.FOOT - HEAD, .22, WHITE, centre, (V.FOOT + HEAD) / 2, z));

@@ -15,15 +15,16 @@
   // The lateral axis bisects a turn. Its length places every course on the
   // same mitre, from the foot on the deck to the crown above it.
   const sections=path=>{
-    const dirs=path.slice(1).map(([x,z],i)=>{
-      const dx=x-path[i][0],dz=z-path[i][1],len=Math.hypot(dx,dz);
+    const dirs=path.map(([x,z],i)=>{
+      const [nextX,nextZ]=path[(i+1)%path.length],dx=nextX-x,dz=nextZ-z,len=Math.hypot(dx,dz);
       return [dx/len,dz/len,len];
     });
     const turns=path.map(([x,z],i)=>{
-      const [ax,az]=dirs[Math.max(0,i-1)],[bx,bz]=dirs[Math.min(i,dirs.length-1)];
+      const [ax,az]=dirs[(i+dirs.length-1)%dirs.length],[bx,bz]=dirs[i];
       const k=1+ax*bx+az*bz;
       return [x,z,-(az+bz)/k,(ax+bx)/k];
     });
+    turns.push(turns[0]);
     return {turns,dirs};
   };
   const loft=(g,stations,section)=>{
@@ -35,8 +36,6 @@
         const j=(k+1)%row.length;
         M.face(g,[prev[k],row[k],row[j],prev[j]],section[k][2],{emissive:section[k][3]});
       }
-      if(i===0)M.face(g,row,blue,{emissive:.30});
-      if(i===stations.length-1)M.face(g,row.slice().reverse(),blue,{emissive:.30});
       prev=row;
     }
   };
@@ -81,5 +80,5 @@
       }
     }
   };
-  BL.highRollerIce=Object.freeze({build});
+  BL.highRollerIce=Object.freeze({build,finish});
 })();

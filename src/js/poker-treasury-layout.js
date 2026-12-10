@@ -9,7 +9,8 @@
   const columnPitch=width/5;
   const lanes=Object.freeze([-2,-1,0,1,2].map(i=>centerX+i*columnPitch));
   const deck=Object.freeze({width,centerX,centerZ,columnPitch,lanes});
-  const lift=Object.freeze({x:bounds.x0+westExtension/2,z:-32,half:2.5,top:bounds.deck+4.3,floorExitZ:-28.4,deckExitZ:-38.5});
+  const endZ=36.97,half=2.5,liftZ=-endZ+half;
+  const lift=Object.freeze({x:bounds.x0+westExtension/2,z:liftZ,half,sillZ:liftZ-2.25,floorExitZ:liftZ+3.6,deckExitZ:-38.5});
   const stations=[
     ["Counting machine",-15.5,-49,3.2,2,1.6,"The rollers count a demonstration batch of 21 chips."],
     ["Sorting bench",-8.2,-49,3.4,2,1.2,"The sorter separates chips into three denominations."],
@@ -27,5 +28,5 @@
     }
     return -1;
   };
-  BL.pokerTreasuryLayout=Object.freeze({bounds,westExtension,deck,lift,stations,near,duration:2000});
+  BL.pokerTreasuryLayout=Object.freeze({bounds,westExtension,endZ,deck,lift,stations,near,duration:2000});
 })();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as R from "../src/high-rollers.js";
 const M=globalThis.BL.rollerMotion;
 const {bounds,lift,deck:{lanes,centerX,centerZ,columnPitch}}=globalThis.BL.pokerTreasuryLayout;
-const player=(id,x=lift.x,y=0,z=-28)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
+const player=(id,x=lift.x,y=0,z=lift.floorExitZ)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
 test("100k includes live stacks once, excludes pots and retries a racing cash-out",async()=>{
   const row={chips:99999,play:"{}",revision:1};
   const env={DB:{prepare:()=>({bind:()=>({first:async()=>({...row})})})},GAMES:{
@@ -48,7 +48,7 @@ test("lift calls coalesce, seats are exclusive and a visit survives losing chips
   assert.equal(restored.floor,9.9);
   const guest=players.get(1);
   assert.ok(R.deck(guest));assert.ok(R.guest(restored,1));
-  guest.z=-36;
+  guest.z=lift.deckExitZ;
   assert.equal(R.request(restored,guest,9.9,false,trip.end),"");
   R.advance(restored,players,restored.trip.end);
   assert.equal(guest.y,0);assert.equal(guest.z,lift.floorExitZ);assert.equal(R.guest(restored,1),undefined);
