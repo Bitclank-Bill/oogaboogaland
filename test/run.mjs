@@ -48495,13 +48495,14 @@ const pokerChecks = (BL) => {
     const crowd = BL.pokerCrowd.create({ root: S.createNode(), fx: quietFx, walkable: P.walkable, spots: list, publicState: (t, out) => out,
       others: () => others, visitor: () => null, day: 20000, cap: 64 });
     const dt = 1 / 15, last = new Map(), empty = new Map(), idle = new Map(), served = new Map(), dry = [];
-    let longestEmpty = 0, longestIdle = 0, thrown = null;
+    let longestEmpty = 0, longestIdle = 0, bent = null, thrown = null;
     try {
       for (let f = 0; f < 270 / dt; f++) {
         if (f === Math.round(60 / dt)) others = none;
         crowd.update(dt, f * dt);
         for (const m of crowd.members) {
           if (m.type !== "waiter" || !m.on || !m.root) continue;
+          if (m.agent.walking && m.agent.debug.gait !== "upright") bent ??= m.id + "@" + (f * dt).toFixed(1);
           const tray = m.drinks.filter(g => g.visible).length, was = last.get(m) || "";
           if (m.state === "serve" && was !== "serve") {
             if (m.spot?.kind === "rail" && tray === 0) dry.push(m.id + "@" + (f * dt).toFixed(1));
@@ -48519,8 +48520,8 @@ const pokerChecks = (BL) => {
     } catch (e) { thrown = e.message; } finally { crowd.dispose(); }
     const waiters = [...last.keys()];
     record("regression: a waiter keeps serving its round with a drink for every table, through a held bar and a table it can't reach, never left standing at a rail with an empty tray",
-      thrown === null && waiters.length === 4 && dry.length === 0 && longestEmpty <= 4.5 && longestIdle <= 10 && waiters.every(m => (served.get(m) || 0) >= 3),
-      JSON.stringify({ thrown, dry: dry.slice(0, 6), longestEmpty: +longestEmpty.toFixed(1), longestIdle: +longestIdle.toFixed(1), served: waiters.map(m => served.get(m) || 0) }));
+      thrown === null && waiters.length === 4 && !bent && dry.length === 0 && longestEmpty <= 4.5 && longestIdle <= 10 && waiters.every(m => (served.get(m) || 0) >= 3),
+      JSON.stringify({ thrown, bent, dry: dry.slice(0, 6), longestEmpty: +longestEmpty.toFixed(1), longestIdle: +longestIdle.toFixed(1), served: waiters.map(m => served.get(m) || 0) }));
   }
   performance.now = wallClock;
   {
