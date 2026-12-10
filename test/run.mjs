@@ -34955,6 +34955,10 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
     const show = () => G.showing(), tick = () => new Promise((done) => setTimeout(done, 0)), pay = () => { slow = false; for (const f of owed.splice(0)) f(); };
     const clip = (url) => blobs.get(url) || (url.startsWith("blob:") ? "silence" : tail(url)), playing = () => made.filter((a) => a.on && !a.muted).map((a) => clip(a.url));
     const finish = () => { for (const a of made) if (a.on) { a.on = false; a.dispatchEvent(new Event("ended")); } }, said = () => spoken.filter((u) => u.text).map((u) => u.text), row = () => BL.sound.channels().filter((c) => c.id === V.channel).map((c) => c.label).join();
+    // The lines' own waits (\`wait\`, the show slowed while reading aloud) are taken off for the checks of the clock
+    // holding, and put back for their own check at the end.
+    const waits = C.map((c) => c[2] && c[2].wait);
+    for (const c of C) if (c[2]) delete c[2].wait;
     const out = {};
     try {
       G.watch("merkle");
@@ -35079,7 +35083,12 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
       spoken[spoken.length - 1].onend(); voices = []; const quiet = said().length; B.advance(C[3][0] - show().t + 0.3, 0.1);
       out.none.mute = { spoken: said().length - quiet, t: show().t, at: C[3][0], saying: show().stats.saying };
       show().end(); V.fetched = true;
+      // A line marked \`wait\`: read aloud, the show's clock runs slower over its gap by that much; not read aloud, at its own pace.
+      C.forEach((c, i) => { if (waits[i]) c[2].wait = waits[i]; });
+      const pace = (on) => { localStorage.setItem(V.key, on ? "on" : "off"); G.watch("merkle"); B.advance(0.5, 1 / 30); const t0 = show().t; B.advance(1, 1 / 30); const ran = show().t - t0; show().end(); return ran; };
+      out.wait = { marked: waits[0], due: C[1][0] / (C[1][0] + (waits[0] || 0)), aloud: pace(true), silent: pace(false) };
     } finally {
+      C.forEach((c, i) => { if (waits[i]) c[2].wait = waits[i]; });
       if (show()) show().end();
       window.Audio = RealAudio; window.SpeechSynthesisUtterance = RealUtterance; window.fetch = RealFetch; window.Blob = RealBlob; URL.createObjectURL = RealCreate; URL.revokeObjectURL = RealRevoke;
       delete speechSynthesis.speak; delete speechSynthesis.cancel; delete speechSynthesis.getVoices; BL.sound.setMuted(kept.muted); V.found = kept.found; V.fetched = kept.fetched;
@@ -35097,6 +35106,8 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
       && r.button.shown && r.button.text === "VOICE: GEORGE" && r.button.pressed === "true" && r.first.named && r.first.playing.join() === r.first.want && r.first.blob && r.first.asked.join() === `${r.first.want},${r.first.next}` && r.first.plays.join() === "true,false" && r.first.made === 1 && r.first.volume === r.first.master, JSON.stringify({ unlock: r.unlock, waiting: r.waiting, button: r.button, first: r.first }));
   record("timechain show voice: the voice has its own row in the sound panel while a show plays, a line being said takes a new level at once, and the row goes with the show; its choices are kept under the game's own names",
     r.level.row === "Museum voice" && Math.abs(r.level.volume - 0.5 * r.level.master) < 1e-9 && r.ended.row === "" && r.keys.join() === "oogaboogaland.genesis-read-aloud,oogaboogaland.genesis-voice", JSON.stringify({ level: r.level, row: r.ended.row, keys: r.keys }));
+  record("timechain show voice: read aloud, a line marked wait slows the show's clock evenly over its gap by that many seconds, and with reading aloud off the show keeps its own pace",
+    r.wait.marked > 0 && Math.abs(r.wait.aloud - r.wait.due) < 0.03 && Math.abs(r.wait.silent - 1) < 1e-6, JSON.stringify(r.wait));
   record("timechain show voice: a line still being said holds the show's clock short of the next caption, the next line's clip, fetched ahead, playing through the same element once it ends; a line that never ends holds it no longer than the limit",
     r.held.line && r.held.t < r.held.next && r.held.t > r.held.next - 0.2 && r.second.playing.join() === r.second.want && r.second.ahead === r.second.next && r.second.t >= r.held.next && r.second.found === true && r.third.elements === 1 && r.limit.t > r.limit.next && r.limit.first > 0, JSON.stringify({ held: r.held, second: r.second, third: r.third, limit: r.limit }));
   record("timechain show voice: the voice's button changes George for Heart, the line begun again in her voice and George's stopped, his clips let go and the one still on the way never made, and the choice is kept for the next show",
