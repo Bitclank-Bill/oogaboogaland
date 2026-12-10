@@ -644,7 +644,7 @@
     // What it wears and holds: { bone, node, kind, hand }, put on whichever rig shows (moved across as the look changes).
     const worn = [];
     let on = null;
-    const bends = { foreR: 0, foreL: 0 }, bent = { foreR: 0, foreL: 0 };
+    const twists = { foreR: 0, foreL: 0 }, bends = { foreR: 0, foreL: 0 }, bent = { foreR: 0, foreL: 0 };
     // the lab item's holder on the left fist (its transform makes the item, as the driver poses it, land in the fist)
     const holder = createNode(); holder.quaternion = [0, 0, 0, 1];
     worn.push({ bone: "foreL", node: holder, kind: "item" });
@@ -661,6 +661,13 @@
       bent.foreL = bends.foreL - 1.15 * itemK; bent.foreR = bends.foreR;
       if (r.armL && (bent.foreL || bent.foreR)) { const axes = elbowAxes(form);
         for (let i = 0; i < 2; i++) { const fore = FORES[i], a = bent[fore]; if (!a) continue; const k = axes[fore], s = Math.sin(a / 2); qa[0] = k[0] * s; qa[1] = k[1] * s; qa[2] = k[2] * s; qa[3] = Math.cos(a / 2); const q = r[fore].quaternion; qmul(q, qa, q); } }
+      // Roll around the forearm's own length after flexion so the cuff and the hand turn together.
+      if (twists.foreR || twists.foreL) for (const fore of FORES) {
+        const a = twists[fore] / 2;
+        if (!a) continue;
+        qa[0] = qa[2] = 0; qa[1] = Math.sin(a); qa[3] = Math.cos(a);
+        const q = r[fore].quaternion; qmul(q, q, qa);
+      }
       // On a stool the thighs keep the seated pose, while the calves and shoes hang as they do standing.
       if (state.stool) {
         const standing = ref(form);
@@ -734,7 +741,7 @@
       // a rigid piece on a bone, at its place there (or `place(box)`, from the bone's box in its own frame)
       piece: (bone, geometry, place) => wear(bone, geometry, "", typeof place === "function" ? place(box(form(), bone)) : place),
       // an elbow bent by `angle` (radians, negative bringing the forearm up ahead) over whatever the body's pose has
-      bend: (hand, angle) => { bends[hand === "R" ? "foreR" : "foreL"] = angle; },
+      bend: (hand, angle, twist = 0) => { const fore = hand === "R" ? "foreR" : "foreL"; bends[fore] = angle; twists[fore] = twist; },
       liveGeometry: (set) => { for (const w of worn) { if (w.node.geometry) set.add(w.node.geometry); for (const c of w.node.children) if (c.geometry) set.add(c.geometry); } } };
   };
   // The new head's and forearm's boxes, for pieces placed against them by hand.

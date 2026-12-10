@@ -1181,6 +1181,17 @@ void main() {
     }
     vec4 pigment = canvasColor();
     base *= pigment.rgb;
+    if (uCanvasCurve.x == -3.0) {
+      // The warp follows the rug's local x even when two rugs face different ways.
+      vec3 warp = dFdx(vWorld) * dFdy(vLocal.y) - dFdy(vWorld) * dFdx(vLocal.y);
+      warp *= inversesqrt(max(dot(warp, warp), 1.e-18));
+      vec3 eye = normalize(viewTowardEye(vWorld));
+      float grazing = 1.0 - clamp(abs(dot(n, eye)), 0.0, 1.0);
+      float nap = 0.5 + 0.5 * dot(eye, warp);
+      float sheen = grazing * grazing * (0.24 + 0.56 * nap);
+      vec3 fiber = sqrt(base);
+      base = mix(base, fiber + 0.36 * fiber * (1.0 - base), sheen);
+    }
     if (uCanvasSurface > 1.5) canvasAlpha = pigment.a;
     // The optical path through a flame vanishes at the tangent to its shell.
     if (uCanvasSurface > 2.5) canvasAlpha *= smoothstep(0.05, 0.93, abs(dot(n, normalize(viewTowardEye(vWorld)))));
@@ -4382,6 +4393,7 @@ uniform float uDiffuseFloor;`)
           const bg = surface.background;
           gl.uniform3f(program.u.uCanvasBackground, bg ? bg[0] / 255 : 0, bg ? bg[1] / 255 : 0, bg ? bg[2] / 255 : 0);
           if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,-2,surface.rain.washStart||0,surface.rain.washScale||0);
+          else if (surface.pile) gl.uniform3f(program.u.uCanvasCurve, -3, 0, 0);
           else if (surface.lunar) gl.uniform3f(program.u.uCanvasCurve, -1, 0, 0);
           else if (surface.curve) gl.uniform3fv(program.u.uCanvasCurve, surface.curve);
           else gl.uniform3f(program.u.uCanvasCurve, 0, 0, 0);

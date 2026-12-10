@@ -1753,7 +1753,7 @@
       // a rigid piece on a new bone at `place`, on the old `oldPart` at `old`
       piece: (bone, geometry, place, oldPart, old) => fitted ? fitted.piece(bone, geometry, place) : oldOn(parts[oldPart], geometry, old),
       // an elbow bent over the pose (the new body's alone)
-      bend: (hand, angle) => { if (fitted) fitted.bend(hand, angle); },
+      bend: (hand, angle, twist = 0) => { if (fitted) fitted.bend(hand, angle, twist); },
       get fitted() { return !!fitted; }
     };
     const agent = {

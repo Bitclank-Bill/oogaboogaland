@@ -18,6 +18,13 @@
     for(let i=0;i<g.verts.length;i+=3){g.verts[i]*=a;g.verts[i+2]*=b;}
     return g;
   };
+  // A broad change of nap across the loom gives the short yarn strokes a soft undercoat.
+  const brushedPile=(c,half)=>{
+    const wash=c.createLinearGradient(-half,-half*.28,half,half*.28);
+    for(const [at,tone] of [[0,"rgba(38,22,41,.12)"],[.24,"rgba(250,222,203,.11)"],
+      [.51,"rgba(54,28,44,.055)"],[.77,"rgba(255,234,212,.12)"],[1,"rgba(38,22,41,.08)"]])wash.addColorStop(at,tone);
+    c.fillStyle=wash;c.fillRect(-half,-half,half*2,half*2);
+  };
   // Draw the jacquard in a round loom space. Mapping that circle onto the carpet
   // follows the oval through every border, including the small counterturned vines.
   const rugWeave=(green,lite)=>{
@@ -70,6 +77,7 @@
       path("M0 27 C-9 18 -8 10 0 5 C8 10 9 18 0 27 M-8 20 Q-23 18 -28 9 Q-14 9 -8 20 M8 20 Q23 18 28 9 Q14 9 8 20",leaf);
       c.restore();
     }
+    brushedPile(c,512);
     // Short yarn slubs break the flat dye without introducing a noisy distant pattern.
     for(let y=-510;y<511;y+=2.6){
       c.fillStyle=y%5<2.5?"rgba(243,225,190,.075)":"rgba(29,22,30,.08)";
@@ -92,7 +100,7 @@
     }
     const center=M.pushVert(g,0,0,0),dye=BL.math.hexToRgb(textured?"#fffdf8":green?"#385a52":"#77525e");
     for(let i=0;i<n;i++)M.face(g,[last[i],last[(i+1)%n],center],dye);
-    if(textured)g.imageSurface={canvas:rugWeave(green,lite),rect:[-a,-b,2*a,2*b],smooth:true,version:1};
+    if(textured)g.imageSurface={canvas:rugWeave(green,lite),rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
     g.castShadow=false;g.receiveProjection="matte";return g;
   };
   // The cabin carpet has four folded corner borders and an exposed central medallion.
@@ -129,13 +137,14 @@
       c.save();c.rotate(i*Math.PI/4);c.translate(0,-46);c.fillStyle=i%2?sage:silk;c.fill(sprig);c.restore();
     }
     c.save();c.scale(.23,.23);c.fillStyle=ochre;c.fill(flower);c.restore();
+    brushedPile(c,384);
     const rand=BL.math.mulberry32(7351);
     for(let y=-384;y<384;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-384,y,768,.65);
       c.fillStyle="rgba(255,231,194,.13)";for(let k=0;k<10;k++)c.fillRect(rand()*768-384,y,3+rand()*9,.85);}
     const g=M.geometry();
     for(const [x,y] of [[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]])M.pushVert(g,x,y,0);
     M.face(g,[0,1,2,3],[255,251,242],{emissive:.38});g.castShadow=false;
-    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-.5,-.5,1,1],smooth:true,version:1};return g;
+    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-.5,-.5,1,1],smooth:true,pile:true,version:1};return g;
   });
   const clubChair=(leather,light,lite)=>{
     const pieces=[],back=M.geometry(),steps=lite?16:32,end=1.94;
@@ -517,16 +526,16 @@
     const stoolPose={stool:true};
     operator.poseManaged(1,ox,.58,oz,facing,0,false,false,"sit",stoolPose);
     const grip=operator.wear.hold("R",null,"tool",{position:{x:0,y:-1.08,z:.10}});
-    const restBend=-1.08,throwAngle=.36;
+    const restBend=-.63,throwAngle=.32;
     const poseArm=drive=>{
-      operator.wear.bend("R",restBend-drive*.18);
+      operator.wear.bend("R",restBend-drive*throwAngle/2,1.16);
       operator.poseManaged(.03,ox,.58,oz,facing,0,false,false,"sit",stoolPose);
-      if(!operator.wear.fitted)operator.parts.armR.rotation.x=-1.02-drive*.10;
+      if(!operator.wear.fitted)operator.parts.armR.rotation.x=-.66-drive*.12;
     };
     poseArm(0);S.updateWorld(operator.root);
     // The spindle is beside the elbow. The crank and its cross-grip turn together as one rigid piece.
-    const px=operatorAt.controlX,pz=operatorAt.controlZ,hx=grip.world[12],hy=grip.world[13],hz=grip.world[14];
-    const py=hy-.052,length=Math.hypot(hx-px,hy-py),restAngle=Math.atan2(px-hx,hy-py);
+    const px=operatorAt.controlX,pz=operatorAt.controlZ,hx=grip.world[12],hy=grip.world[13]-.025,hz=grip.world[14];
+    const py=hy+.086,length=Math.hypot(hx-px,hy-py),restAngle=Math.atan2(px-hx,hy-py);
     const gunmetal="#474344",nickel="#b5aaa0",wood="#58372c";
     const spindle=add(car,null,px,py,pz);
     const axial=(profile,color)=>M.turnedX(turned(profile,color,.29),Math.PI/2);
@@ -540,7 +549,7 @@
     const crank=add(spindle,arm),gripZ=hz-pz;
     add(crank,M.merge(axial([[0,-.036],[.035,-.036],[.043,-.020],[.043,.042],[.036,.052]],gunmetal),
       axial([[.032,.047],[.038,.055],[.039,.068]],nickel),
-      axial([[.033,.064],[.045,.082],[.048,gripZ],[.041,gripZ+.069],[.023,gripZ+.081],[0,gripZ+.083]],wood)),0,length);
+      axial([[.033,.064],[.045,.082],[.048,gripZ],[.041,gripZ+.109],[.023,gripZ+.121],[0,gripZ+.123]],wood)),0,length);
     let lastDrive=0;
     crank.rotation.z=restAngle;
     const setLever=drive=>{
