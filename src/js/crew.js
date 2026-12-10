@@ -528,7 +528,7 @@
         node.quaternion = null; node.cameraHidden = false;
         node.rotation.x = pet.pitch; node.rotation.z = 0;
         node.rotation.y = Math.atan2(ride.ex - p.x, ride.ez - p.z);
-        pet.mode = 5;
+        pet.mode = 5; ride.kind = 0;
       } else if (kind && (pet.mode !== 3 && pet.mode !== 4 || kind !== ride.kind)) {
         ride.sx = p.x; ride.sy = p.y; ride.sz = p.z;
         ride.t = pet.warm && node.visible && !CALM.matches ? 0 : 1;
@@ -543,7 +543,7 @@
         p.y += ride.vy * dt; ride.vy -= BL.pilot.WALK.gravity * dt;
         if (ride.t < 1 && p.y - cave.baseY - pet.lift > groundAt(p.x, p.z, feet, feet, cave)) return true;
         pet.x = p.x; pet.z = p.z; pet.feet = Math.max(p.y - cave.baseY - pet.lift, feet); pet.heading = node.rotation.y;
-        pet.fall = Math.min(0, ride.vy); pet.stuck = 0; pet.warm = true; pet.mode = 2; ride.kind = 0;
+        pet.fall = Math.min(0, ride.vy); pet.stuck = 0; pet.warm = true; pet.mode = 2;
         return false;
       }
       if (pet.mode !== 3 && pet.mode !== 4) return false;
@@ -600,8 +600,11 @@
       if (pet.ride) {
         if (rideHat(cave, dt, equipped, tx, tz, resting)) {
           const ride = pet.ride;
-          if (pet.reptile) BL.reptileGait.release(pet.reptile, ride.kind === 1 && ride.seat.tailBend,
-            pet.mode === 5 ? 1 - ride.t : ride.t);
+          if (pet.reptile) {
+            const hoppingDown = pet.mode === 5;
+            const drape = hoppingDown ? pet.reptile.perched : ride.kind === 1;
+            BL.reptileGait.release(pet.reptile, drape && ride.seat.tailBend, hoppingDown ? 1 - ride.t : ride.t);
+          }
           resetPetRun(pet);
           return;
         }
