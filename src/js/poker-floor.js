@@ -30,7 +30,9 @@
   // (`AISLE_FRAME`), the panel two by two (`PANEL_FRAME`), whole tiles only.
   const WEST_EXTENSION = BL.pokerTreasuryLayout.westExtension;
   const CELL = 4, RUNNER_HALF = 3.65, END = 0.08, RUNS = [[6, 26], [-26, -6]];
-  const AISLE = { x0: 18.4, x1: 21.0, z0: -26, z1: 26 }, RUG_AT = { x0: 19.4, x1: 23.2, z0: -33.4, z1: -28.6 }, AISLE_FRAME = 0.55, PANEL_FRAME = 0.3;
+  const AISLE_X = 5 * CELL, AISLE_FRAME = 0.55, AISLE_HALF = TILE / 2 + AISLE_FRAME;
+  const AISLE = { x0: AISLE_X - AISLE_HALF, x1: AISLE_X + AISLE_HALF, z0: -26, z1: 26 };
+  const RUG_AT = { x0: 19.4, x1: 23.2, z0: -33.4, z1: -28.6 }, PANEL_FRAME = 0.3;
   const loungeZ = side => side * (RUG_AT.z0 + RUG_AT.z1) / 2;
   const LOCK_WELL = Object.freeze({ half:2, near:-26, far:-35.8, depth:1.46 });
   const MEDALLIONS = Object.freeze([
@@ -527,8 +529,8 @@
       field: lite ? [liteTile(3.98, 3.98)] : yield* each([0, 1, 2, 3, 4, 5], i => tile(3.98, 3.98, 11 + i, WHITE, tf, 8, FINE)),
       border: yield* each([0, 1], i => tile(3.98, 3.98, 21 + i, NERO, tb, nb)),
       band: yield* each([0, 1, 2], i => tile(6 - RUNNER_HALF - 0.02, 3.98, 51 + i, WHITE, tf, lite ? 1 : 4, wl)),
-      narrow: tile(AISLE.x0 - 18 - 0.02, 3.98, 61, WHITE, tf, lite ? 1 : 2, wl),
-      wide: yield* each([0, 1], i => tile(22 - AISLE.x1 - 0.02, 3.98, 62 + i, WHITE, tf, lite ? 1 : 3, wl)),
+      aisleInner: tile(AISLE.x0 - 18 - 0.02, 3.98, 61, WHITE, tf, lite ? 1 : 2, wl),
+      aisleOuter: yield* each([0, 1], i => tile(22 - AISLE.x1 - 0.02, 3.98, 62 + i, WHITE, tf, lite ? 1 : 3, wl)),
       lounge: yield* at(() => lounge(lite)), runner: yield* at(() => inset(runner(RUNS[0][0], RUNS[0][1], lite), spans, lite)), rosette: lite ? null : yield* at(rosette),
       aisle: yield* at(() => inlay(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME, lite, 903)),
       panel: yield* at(() => inlay(RUG_AT.x1 - RUG_AT.x0, RUG_AT.z1 - RUG_AT.z0, PANEL_FRAME, lite, 905)),
@@ -552,8 +554,8 @@
       else if (kind === "band" && col !== 6 && runnerRow(row)) put(p.band[(row + col) % 3], Math.sign(x) * (RUNNER_HALF + (6 - RUNNER_HALF) / 2), TILE_Y, z, (row & 1) * Math.PI);
       else if (kind === "aisle") {
         const s = Math.sign(x);
-        put(p.narrow, s * (18 + AISLE.x0) / 2, TILE_Y, z, (row & 1) * Math.PI);
-        put(p.wide[row & 1], s * (22 + AISLE.x1) / 2, TILE_Y, z, (row >> 1 & 1) * Math.PI);
+        put(p.aisleInner, s * (18 + AISLE.x0) / 2, TILE_Y, z, (row & 1) * Math.PI);
+        put(p.aisleOuter[row & 1], s * (22 + AISLE.x1) / 2, TILE_Y, z, (row >> 1 & 1) * Math.PI);
       }
     }
     for (let col = 1; col <= WEST_EXTENSION / CELL; col++) for (let row = 0; row < 19; row++) {
@@ -564,11 +566,11 @@
     put(p.lounge, 0, 0, 0);
     put(p.runner, 0, 0, 0); put(p.runner, 0, 0, 0, Math.PI);
     if (p.rosette) for (const [a, b] of RUNS) for (const [x, z] of tilesAlong(a, b)) put(p.rosette, x, Math.abs(x)<CHANNEL_HALF ? TRACK_Y-.09 : 0, z);
-    const aisleX = (AISLE.x0 + AISLE.x1) / 2, aisleZ = (AISLE.z0 + AISLE.z1) / 2, panelX = (RUG_AT.x0 + RUG_AT.x1) / 2;
+    const aisleZ = (AISLE.z0 + AISLE.z1) / 2, panelX = (RUG_AT.x0 + RUG_AT.x1) / 2;
     for (const s of [-1, 1]) {
-      put(p.aisle, s * aisleX, 0, aisleZ, s < 0 ? Math.PI : 0); put(p.panel, s * panelX, 0, loungeZ(s), s < 0 ? Math.PI : 0);
+      put(p.aisle, s * AISLE_X, 0, aisleZ, s < 0 ? Math.PI : 0); put(p.panel, s * panelX, 0, loungeZ(s), s < 0 ? Math.PI : 0);
       if (!p.rosette) continue;
-      for (const [x, z] of inlayTiles(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME)) put(p.rosette, s * aisleX + x, 0, aisleZ + z);
+      for (const [x, z] of inlayTiles(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME)) put(p.rosette, s * AISLE_X + x, 0, aisleZ + z);
       for (const [x, z] of inlayTiles(RUG_AT.x1 - RUG_AT.x0, RUG_AT.z1 - RUG_AT.z0, PANEL_FRAME)) put(p.rosette, s * panelX + x, 0, loungeZ(s) + z);
     }
     for (const g of p.medallions) medallions.push(put(g, 0, 0, 0));

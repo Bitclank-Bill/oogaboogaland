@@ -46232,9 +46232,14 @@ const pokerFloorChecks = (BL) => {
     const sheetPolys = polys(sheet).map((p,i)=>({p,gain:g.faces[i].glossScale})).filter(({p})=>Math.abs(area(p))>1e-8);
     const shiny = (x,z) => sheetPolys.some(({p,gain})=>gain===1 && covers(p,x,z));
     const glassSheen = (x,z) => sheetPolys.some(({p,gain})=>gain>.2 && gain<.7 && covers(p,x,z)) && !shiny(x,z);
+    record("poker floor: both side runners leave equal white marble borders in their four-metre aisle",
+      Fl.INLAYS.slice(0, 2).every(([x0, , x1], i) => {
+        const center = i === 0 ? 20 : -20;
+        return Math.abs((x0 + x1) / 2 - center) < 1e-8 && Math.abs(x1 - x0 - 2.6) < 1e-8;
+      }));
     const clothAt = [];
     for (const s of [-1, 1]) {
-      for (let z = -25.9; z <= 25.9; z += 0.5) for (const x of [18.45, 19.7, 20.95]) clothAt.push([s * x, z]);
+      for (let z = -25.9; z <= 25.9; z += 0.5) for (const x of [18.75, 20, 21.25]) clothAt.push([s * x, z]);
       for (let z = -33.35; z <= -28.65; z += 0.4) for (const x of [19.45, 21.3, 23.15]) clothAt.push([s * x, s * z]);
     }
     const stoneAt = [[-35, 33], [-29, -24], [4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [2.2, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
