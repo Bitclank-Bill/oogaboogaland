@@ -26,7 +26,7 @@
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
-    [-1, 1, 0, -68.35, 0, 3.5, "Cold Storage"],
+    [-1, 1, 0, -67.83, 0, 3.5, "Cold Storage"],
     [-1, 2, shaft.x-1.9, -29.47, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
     [1, -1, 0, 5.1, 0, -66, "Back to the treasury"],

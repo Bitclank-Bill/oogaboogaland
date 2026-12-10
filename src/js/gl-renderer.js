@@ -2149,6 +2149,24 @@ void main() {
   oColor = vec4(col + (sun + moon + stars) * skyMask, 1.0);
   oBright = vec4((uSun * sunDisc * 0.6 + moonBright + stars * 0.35) * skyMask, 1.0);
 }`;
+  // Draw the low-frequency background only where a frost surface passes scene depth.
+  const FROST_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uBackdrop;
+uniform vec2 uPixel;
+layout(location=0) out vec4 oColor;
+layout(location=1) out vec4 oBright;
+void main() {
+  vec2 uv=gl_FragCoord.xy*uPixel;
+  vec2 radius=vec2(0.012*uPixel.x/uPixel.y,0.012);
+  vec3 sum=4.0*texture(uBackdrop,uv).rgb;
+  for(int i=0;i<8;i++){
+    float angle=float(i)*0.78539816;
+    vec2 offset=radius*vec2(cos(angle),sin(angle));
+    sum+=2.0*texture(uBackdrop,uv+offset).rgb+texture(uBackdrop,uv+1.8*offset).rgb;
+  }
+  oColor=vec4(sum/28.0,1.0);oBright=vec4(0.0,0.0,0.0,1.0);
+}`;
   const BLUR_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -2358,10 +2376,10 @@ void main() {
     const activeRecords = [];
     // Keep collect order for translucent layers. Each camera and reflection can then visit only
     // records that participate in its sparse material passes.
-    const glassRecords = [], blendRecords = [], lineRecords = [], stageRecords = [null, [], [], []];
+    const glassRecords = [], blendRecords = [], lineRecords = [], stageRecords = [null, [], [], [], []];
     const clearPassRecords = () => {
       glassRecords.length = blendRecords.length = lineRecords.length = 0;
-      stageRecords[1].length = stageRecords[2].length = stageRecords[3].length = 0;
+      stageRecords[1].length = stageRecords[2].length = stageRecords[3].length = stageRecords[4].length = 0;
     };
     let activeCount = 0;
     // scene.js's three ancestor-flag walks, memoised per render: the flags they read are set by scene updates and
@@ -2554,6 +2572,7 @@ void main() {
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
         line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
         sky: compile(QUAD_VS, SKY_FS, ["uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
+        frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
       };
@@ -4668,7 +4687,7 @@ uniform float uDiffuseFloor;`)
         if (meshPass && !g.glass !== !glassPass) continue;
         if (meshPass && !(g.imageSurface && g.imageSurface.blend) !== !blendPass) continue;
         // A record drawn by another stage's pass drops out before any per-record uniform moves.
-        const stage = kind === "mesh" && meshPass ? g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.glassOpacity ? 3 : 0 : 0;
+        const stage = kind === "mesh" && meshPass ? g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.frostPlane ? 4 : g.glassOpacity ? 3 : 0 : 0;
         if (stage !== matrixStage) continue;
         applyCutaway(program, g);
         if(meshPass && program.u.uReceiveProjection){
@@ -5282,6 +5301,47 @@ uniform float uDiffuseFloor;`)
       gl.blitFramebuffer(0, 0, pw, ph, 0, 0, pw, ph, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.drawBuffers(DRAW_BOTH);
     };
+    const fartherFrostFirst=(a,b)=>b.frostOrder-a.frostOrder;
+    const drawFrost=(f,shadow)=>{
+      const pieces=stageRecords[4];
+      if(!pieces.length)return;
+      // Resolve before reducing: WebGL requires a same-size nearest blit from MSAA.
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,f.scene);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      if(f.samples){
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,f.resolve);
+        gl.drawBuffers(DRAW_COLOR);
+        gl.blitFramebuffer(0,0,pw,ph,0,0,pw,ph,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+        gl.drawBuffers(DRAW_BOTH);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,f.resolve);
+        gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      }
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,f.ping[0].fb);
+      gl.blitFramebuffer(0,0,pw,ph,0,0,f.bloomW,f.bloomH,gl.COLOR_BUFFER_BIT,gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,f.scene);
+      const pg=programs.frost;
+      gl.useProgram(pg.prog);
+      gl.uniformMatrix4fv(pg.u.uViewProj,false,viewProj);
+      gl.uniform2f(pg.u.uPixel,1/pw,1/ph);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D,f.ping[0].tex);
+      gl.uniform1i(pg.u.uBackdrop,0);
+      gl.depthMask(false);
+      for(const rec of pieces){
+        gl.bindVertexArray(rec.mesh.vao);
+        drawPart(rec.mesh,0,rec.mesh.count,rec.drawCount);
+      }
+      // The first slab leaves only diffuse light. The next transmits less than
+      // one 8-bit colour step. Depth writes also occlude later line and glass passes.
+      gl.bindTexture(gl.TEXTURE_2D,shadow);
+      gl.depthMask(true);
+      pieces.sort(fartherFrostFirst);
+      gl.useProgram(programs.mesh.prog);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      drawParts("mesh","mesh",true,true,4);
+      gl.disable(gl.BLEND);
+    };
     const fullscreen = (program, fb, w, h) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.viewport(0, 0, w, h);
@@ -5644,8 +5704,14 @@ uniform float uDiffuseFloor;`)
         if (rec.line) lineRecords.push(rec);
         if (rec.count && g.glass) glassRecords.push(rec);
         if (rec.count && g.imageSurface?.blend) blendRecords.push(rec);
-        const stage = g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.glassOpacity ? 3 : 0;
-        if (stage) stageRecords[stage].push(rec);
+        const stage = g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.frostPlane ? 4 : g.glassOpacity ? 3 : 0;
+        if (stage === 4) {
+          if (rec.drawCount && !rec.offscreen) {
+            const p=g.frostPlane, eye=camera.position;
+            rec.frostOrder=p[0]*eye.x+p[1]*eye.y+p[2]*eye.z+p[3];
+            stageRecords[4].push(rec);
+          }
+        } else if (stage) stageRecords[stage].push(rec);
         viewInstances += rec.viewCount; captureOnlyInstances += rec.count - rec.viewCount;
         if (rec.offscreen) culled += rec.drawCount; else drawn += rec.drawCount;
         if (rec.geometry.mirrorSource && !rec.offscreen) mirror.shards += rec.drawCount;
@@ -5957,6 +6023,7 @@ uniform float uDiffuseFloor;`)
       drawMirrorSurface(camera);
       drawReflectors(camera);
       if (skyOn) drawSky(invViewProj, camera.position.y);
+      drawFrost(f,sh.tex);
       drawGlass(true, plainFrame);
       drawBlended(true);
       // Ordinary surfaces first, then the effect-only black liner and native voxel glyphs; alpha follows the backing
@@ -6058,6 +6125,10 @@ uniform float uDiffuseFloor;`)
       gl.uniform1i(pg.composite.u.uDepth, 4);
       gl.uniform1f(pg.composite.u.uBloomStrength, settings.bloom ? bloomStrength : 0);
       fullscreen(pg.composite, null, pw, ph);
+      if(strength){
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D,res.matrixTexture);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);
       glStats?.end();

@@ -3,6 +3,7 @@
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
   const {bounds,stations,near}=BL.pokerTreasuryLayout;
+  const thickness=bounds.deck-bounds.ceiling;
   const brass="#ad8147",gold="#e3bd75",walnut="#4d3024",green="#234337",red="#773641";
   const solids=[],rect=(x,z,w,d)=>solids.push({x,z,hx:w/2,hz:d/2});
   for(const [,x,z,w,d] of stations)rect(x,z,w,d);
@@ -22,8 +23,8 @@
   const throat=(x,z)=>Math.abs(x)<=3 && z>=-37 && z<=-34.65;
   const clear=(ax,az,bx,bz,r)=>{
     if(!inside(bx,bz) && !throat(bx,bz))return throat(ax,az) && bz>=-35 && Math.abs(bx)<3-r;
-    if((bz>-37-r || az>-37-r) && Math.max(Math.abs(ax),Math.abs(bx))>2.95-r)return false;
-    if(bz<bounds.z0+.9+r || bx<bounds.x0+.9+r || bx>bounds.x1-.9-r)return false;
+    if((bz>bounds.z1-thickness-r || az>bounds.z1-thickness-r) && Math.max(Math.abs(ax),Math.abs(bx))>2.95-r)return false;
+    if(bz<bounds.z0+thickness+r || bx<bounds.x0+thickness+r || bx>bounds.x1-thickness-r)return false;
     for(const f of solids)if(BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
   };
@@ -40,54 +41,74 @@
     const bevel=(x,y,z,w,h,d,color,cut=.09)=>M.bevelBox({w,h,d,color,bevel:cut,emissive:.34,offset:{x,y,z}});
     const parts=[],install=()=>{if(parts.length){node(BL.pokerMarble.staticMesh(M.merge(...parts)));parts.length=0;}};
     const label=(word,x,y,z,cell)=>node(BL.pokerIce.line(word,cell,gold,lite).geometry,x,y,z);
-    const ice=(g,frost=false)=>{
-      BL.pokerIce.material(g,lite);g.castShadow=false;
-      if(frost){g.glassOpacity=.86;g.glassGrazing=.12;}
-      return g;
-    };
-    // Cut each architectural piece from one solid. Split only its long faces
-    // for Canvas painter ordering; all facets sample the same world-space grain.
+    const ice=g=>{BL.pokerIce.material(g,lite);g.castShadow=false;return g;};
+    const {x0,x1,z0,z1,ceiling,deck}=bounds;
+    const outerMin=[x0,-thickness,z0],outerMax=[x1,deck,z1];
+    const doorHalf=3.9,lintel=5.45;
+    const body=BL.math.hexToRgb("#779caf"),cut=BL.math.hexToRgb("#a6c4d0");
     let grain=null;
-    const slabs=[],thickness=bounds.deck-bounds.ceiling;
-    const slab=(x0,y0,z0,x1,y1,z1)=>{
-      const w=x1-x0,h=y1-y0,d=z1-z0,cut=.065;
-      const block=bevel((x0+x1)/2,(y0+y1)/2,(z0+z1)/2,w,h,d,"#6891a9",cut);
-      const g=M.geometry(),v=block.verts;
-      const frost=BL.math.hexToRgb("#abcbd4");
-      for(const f of block.faces){
-        const ids=f.i.map(i=>i*3);
-        if(ids.length!==4){M.face(g,ids.map(i=>M.pushVert(g,v[i],v[i+1],v[i+2])),frost,f);continue;}
-        const [a,b,,e]=ids,ux=v[b]-v[a],uy=v[b+1]-v[a+1],uz=v[b+2]-v[a+2];
-        const vx=v[e]-v[a],vy=v[e+1]-v[a+1],vz=v[e+2]-v[a+2];
-        const bevelled=Number(ux!==0)+Number(uy!==0)+Number(uz!==0)>1 ||
-          Number(vx!==0)+Number(vy!==0)+Number(vz!==0)>1;
-        const nx=Math.ceil(Math.hypot(ux,uy,uz)/5),ny=Math.ceil(Math.hypot(vx,vy,vz)/5);
-        for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
-          const u=i/nx,t=j/ny;
-          const k=M.pushVert(g,v[a]+u*ux+t*vx,v[a+1]+u*uy+t*vy,v[a+2]+u*uz+t*vz);
-          if(i && j)M.face(g,[k-nx-2,k-nx-1,k,k-1],bevelled?frost:f.color,f);
+    // The outer and inner boxes share eight corner pairs. Joining corresponding
+    // edges cuts every slab back by its thickness on both axes of each mitre.
+    const makeSlab=(axis,sign)=>{
+      const g=M.geometry(),u=(axis+1)%3,v=(axis+2)%3,door=axis===2 && sign===1;
+      const outer=sign>0?outerMax[axis]:outerMin[axis];
+      const ring=(depth)=>{
+        const us=door?[outerMin[u]+depth,-doorHalf,doorHalf,outerMax[u]-depth]:[outerMin[u]+depth,outerMax[u]-depth];
+        const vs=door?[outerMin[v]+depth,0,lintel,outerMax[v]-depth]:[outerMin[v]+depth,outerMax[v]-depth];
+        return vs.map(h=>us.map(w=>{
+          const xyz=[0,0,0];xyz[axis]=outer-sign*depth;xyz[u]=w;xyz[v]=h;return xyz;
+        }));
+      };
+      const outerRing=ring(0),innerRing=ring(thickness);
+      const quad=(corners,color)=>{
+        if(sign<0)corners.reverse();
+        const [a,b,c,d]=corners;
+        // The sill ends flush with the floor. Its inner edge collapses to a line.
+        const equal=(p,q)=>p.every((n,i)=>n===q[i]);
+        const distinct=corners.filter((p,i)=>!equal(p,corners[(i+3)%4]));
+        if(distinct.length<3)return;
+        if(distinct.length===3){M.face(g,distinct.map(p=>M.pushVert(g,...p)),color,{emissive:.34});return;}
+        const distance=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
+        // Only the painter needs smaller faces to sort against nearby furniture.
+        const cols=lite?Math.ceil(Math.max(distance(a,b),distance(d,c))/5):1;
+        const rows=lite?Math.ceil(Math.max(distance(a,d),distance(b,c))/5):1;
+        for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+          const t=i/cols,r=j/rows;
+          const xyz=a.map((n,k)=>(1-r)*((1-t)*n+t*b[k])+r*((1-t)*d[k]+t*c[k]));
+          const n=M.pushVert(g,...xyz);
+          if(i && j)M.face(g,[n-cols-2,n-cols-1,n,n-1],color,{emissive:.34});
+        }
+      };
+      const rows=outerRing.length-1,cols=outerRing[0].length-1;
+      const filled=(i,j)=>i>=0 && i<cols && j>=0 && j<rows && !(door && i===1 && j===1);
+      for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+        if(!filled(i,j))continue;
+        const cell=r=>[r[j][i],r[j][i+1],r[j+1][i+1],r[j+1][i]];
+        const a=cell(outerRing),b=cell(innerRing);
+        quad(a.slice(),body);quad(b.slice().reverse(),body);
+        const exposed=[!filled(i,j-1),!filled(i+1,j),!filled(i,j+1),!filled(i-1,j)];
+        for(let k=0;k<4;k++)if(exposed[k]){
+          const next=(k+1)%4;quad([a[next],a[k],b[k],b[next]],cut);
         }
       }
-      ice(g,true);
+      ice(g);g.glassOpacity=.958;g.glassGrazing=.012;
+      // Inward distance from this face orders the six convex pieces along a ray.
+      g.frostPlane=[0,0,0,sign*outer];g.frostPlane[axis]=-sign;
       if(g.imageSurface){
-        g.imageSurface.atlasMin=[bounds.x0,-thickness,bounds.z0];
-        g.imageSurface.atlasMax=[bounds.x1,bounds.deck,bounds.z1];
+        g.imageSurface.atlasMin=outerMin;g.imageSurface.atlasMax=outerMax;
+        if(grain)g.imageSurface.owner=grain;
       }
       if(!grain)grain=g;
-      else if(g.imageSurface)g.imageSurface.owner=grain;
       node(g);
-      slabs.push({min:[x0,y0,z0],max:[x1,y1,z1]});
     };
-    const {x0,x1,z0,z1,ceiling,deck}=bounds,wall=.90;
-    slab(x0,ceiling,z0,x1,deck,z1);
-    slab(x0,-thickness,z0,x1,0,z1);
-    slab(x0,0,z0,x0+wall,ceiling,z1);
-    slab(x1-wall,0,z0,x1,ceiling,z1);
-    slab(x0+wall,0,z0,x1-wall,ceiling,z0+wall);
-    // Leave the brass arch and the approach from the gaming floor open.
-    slab(x0+wall,0,z1-wall,-3.9,ceiling,z1);
-    slab(3.9,0,z1-wall,x1-wall,ceiling,z1);
-    slab(-3.9,5.45,z1-wall,3.9,ceiling,z1);
+    for(let axis=0;axis<3;axis++)for(const sign of [-1,1])makeSlab(axis,sign);
+    // The optical medium is the union. A join inside solid ice has no air gap.
+    const slabs=[],volume=(min,max)=>slabs.push({min,max});
+    volume([x0,ceiling,z0],[x1,deck,z1]);volume([x0,-thickness,z0],[x1,0,z1]);
+    volume([x0,0,z0],[x0+thickness,ceiling,z1]);volume([x1-thickness,0,z0],[x1,ceiling,z1]);
+    volume([x0,0,z0],[x1,ceiling,z0+thickness]);
+    volume([x0,0,z1-thickness],[-doorHalf,ceiling,z1]);volume([doorHalf,0,z1-thickness],[x1,ceiling,z1]);
+    volume([-doorHalf,lintel,z1-thickness],[doorHalf,ceiling,z1]);
     yield* BL.buildTasks.pause(slice);
     for(const side of [-1,1]){
       const x=side*3.48;
@@ -198,23 +219,21 @@
       const n=node(mechanism,i===4?x-.83:x,i===4 || i===7?(top+h)/2:Math.min(h-.12,top+.51),z+(i===4 || i===7?.47:0));
       moving.push(n);label(name.toUpperCase(),x,top*.50,z+d/2+.05,.037);install();
     }
-    const furniture=BL.pokerModels.geometry();
+    const furniture=BL.pokerModels.geometry(),backWall=z0+thickness;
     for(const x of [-12,12]){
       for(const [w,d,y,c] of [[9,4.75,.008,gold],[8.84,4.59,.014,red],[8.3,4.10,.020,"#63313b"]])parts.push(box(x,y,-63.2,w,.006,d,c));
       for(const dx of [-2.04,2.04])node(furniture.sofa,x+dx,.025,-62.3,Math.PI/2);
       node(furniture.lowTable,x,.025,-64.5,Math.PI/2);
-      parts.push(bevel(x,6.25,-68.40,6,8.5,.35,brass),bevel(x,6.25,-68.18,5.66,8.05,.12,green));
-      for(const dx of [-2.62,2.62]){
-        parts.push(box(x+dx,6.25,-68.07,.08,7.74,.09,gold));
-        for(const y of [2.5,10])parts.push(box(x,y,-68.07,5.33,.08,.09,gold));
-      }
+      parts.push(bevel(x,4.45,backWall+.16,6,6.9,.35,brass),bevel(x,4.45,backWall+.38,5.66,6.54,.12,green));
+      for(const dx of [-2.62,2.62])parts.push(box(x+dx,4.45,backWall+.49,.08,6.18,.09,gold));
+      for(const y of [1.36,7.54])parts.push(box(x,y,backWall+.49,5.33,.08,.09,gold));
       for(let j=-3;j<=3;j++)for(const side of [-1,1]){
         const xx=x+j*.88;
         parts.push(M.moved(M.turnedY(box(0,0,0,.18,.014,.18,gold),Math.PI/4),xx,.032,-63.2+side*2.13));
       }
-      if(x>0)label("BTC",x,6,-68.10,.25);
+      if(x>0)label("BTC",x,4.2,backWall+.50,.25);
       else for(const [dx,y,w,h] of [[0,7.6,1.55,1.42],[0,5.98,2.1,1.83],[-.62,4.45,.69,1.35],[.62,4.45,.69,1.35],[-1.27,6.15,.45,1.45],[1.27,6.15,.45,1.45]])
-        parts.push(bevel(x+dx,y,-68.02,w,h,.24,"#b29269"));
+        parts.push(bevel(x+dx,y-1.45,backWall+.54,w,h,.24,"#b29269"));
       install();
     }
     label("GENESIS PUBLIC TREASURY",0,11.5,-68.35,.17);
