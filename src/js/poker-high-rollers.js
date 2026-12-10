@@ -302,11 +302,13 @@
       const plate=BL.pokerIce.line((poker?"P":"B")+(index+1),.044,cream,lite);
       for(const face of [-1,1])add(deck,plate.geometry,mx,2.51,mz+face*.085,face<0?Math.PI:0);
     }
-    const {x:liftX,z:liftZ,half,sillZ}=BL.pokerVault.LIFT,left=liftX-half,right=liftX+half;
+    const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT,left=liftX-half,right=liftX+half;
     const west=bounds.x0+.15,east=bounds.x1-.15,near=bounds.z1-.15,far=bounds.z0+.15;
     BL.highRollerIce.build(deck,[[left,liftZ+half],[left,near],[west,near],[west,far],
       [east,far],[east,near],[right,near],[right,liftZ+half]],lite);
-    box(liftX,-.06,(sillZ+bounds.z1)/2,4.5,.12,sillZ-bounds.z1,"#86b5c8");
+    // The rear shaft wall supplies the rest of the sill, right up to the car floor.
+    const rearZ=liftZ-half;
+    box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
     // Keep the bridge clear across the landing, with the heaters equally inset at each corner.
     const heater=radiantHeater(lite),inset=2.2;
     for(const side of [-1,1])for(const end of [-1,1]){
@@ -319,7 +321,7 @@
   };
   // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
   const liftInscription=()=>{
-    const rows=[["HIGH ROLLERS",.078,.125],["MINIMUM 100K CHIPS",.044,-.218]];
+    const rows=[["HIGH ROLLERS",.078,.285],["MINIMUM 100K CHIPS",.044,-.218]];
     return M.merge(...rows.map(([words,cell,y])=>{
       const g=BL.pokerIce.line(words,cell,"#e4ffff",true).geometry,v=g.verts;
       let front=0;
@@ -332,11 +334,12 @@
     }));
   };
   // One closed slab. Its end cuts run from the outside corners to the inset inside corners.
-  const shaftSlab=(half,height,thickness,color,door)=>{
+  const shaftSlab=(half,height,thickness,color,door,cap=null)=>{
     const g=M.geometry(),rgb=BL.math.hexToRgb(color),finish={emissive:.32};
     const ring=depth=>{
       const w=half-depth;
-      const outline=door?[[-w,0],[-1.65,0],[-1.65,3.05],[1.65,3.05],[1.65,0],[w,0],[w,height],[-w,height]]:
+      const {doorHalf,doorTop}=BL.pokerVault.LIFT;
+      const outline=door?[[-w,0],[-doorHalf,0],[-doorHalf,doorTop],[doorHalf,doorTop],[doorHalf,0],[w,0],[w,height],[-w,height]]:
         [[-w,0],[w,0],[w,height],[-w,height]];
       return outline.map(([x,y])=>M.pushVert(g,x,y,w));
     };
@@ -348,12 +351,15 @@
     }
     for(let i=0;i<outer.length;i++){
       const j=(i+1)%outer.length;
-      M.face(g,[outer[j],outer[i],inner[i],inner[j]],rgb,finish);
+      const edge=[outer[j],outer[i],inner[i],inner[j]];
+      if(cap && edge.every(k=>g.verts[k*3+1]===height)){
+        M.face(cap,edge.map(k=>M.pushVert(cap,g.verts[k*3],height,g.verts[k*3+2])),rgb,finish);
+      }else M.face(g,edge,rgb,finish);
     }
     return g;
   };
   const lift=(root,add,lite)=>{
-    const {x,z,half}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
+    const {x,z,half,thickness}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
     const blue="#81aeba",metal="#ab9675";
     const cut=(w,h,d,color,x,y,z,bevel=.035,e=.32)=>M.bevelBox({w,h,d,color,bevel,emissive:e,offset:{x,y,z}});
     const solidIce=g=>{
@@ -361,7 +367,7 @@
       ice.reflectAtlas=true;return ice;
     };
     // Four separate faces allow the rider's orbit camera to look through the near one.
-    const thickness=.26,width=2*(half-thickness);
+    const width=2*(half-thickness);
     const iceFloor=solidIce(M.box({w:width,h:thickness,d:width,color:blue,emissive:.32,offset:{y:-thickness/2}}));
     const car=add(root,iceFloor,x,0,z);
     const rug=add(car,cabinRug(lite?1:0),0,.014,0);
@@ -400,14 +406,15 @@
       }
     };
     const wall=solidIce(shaftSlab(half,height,thickness,blue,false));
+    const rearCap=M.geometry(),rear=solidIce(shaftSlab(half,height,thickness,blue,false,rearCap));
+    // The fixed tread stays visible when the camera cuts away the vertical face below.
+    add(root,solidIce(rearCap),x,0,z).rotation.y=Math.PI;
     for(const [axis,side,yaw] of [["x",-1,-Math.PI/2],["x",1,Math.PI/2],["z",-1,Math.PI]]){
-      const fixed=add(root,wall,x,0,z);
+      const fixed=add(root,axis==="z"?rear:wall,x,0,z);
       fixed.rotation.y=yaw;sides.push({axis,side,fixed});
     }
     const portal=add(root,null,x,0,z),slab=solidIce(shaftSlab(half,height,thickness,blue,true));
     const lettering=liftInscription();
-    // The whole carved face rises for a mid-ride exit. Both the stone and its lettering stop at the roofline.
-    slab.clipPlane=lettering.clipPlane=[0,1,0,-height];
     const frontIce=add(portal,slab);
     add(frontIce,lettering,0,3.52,half+.012);
     const reveal=[cut(3.30,.055,.16,"#f1dcb3",0,3.025,2.38,.012,.88)];
@@ -445,7 +452,7 @@
         if(t<=slack){
           const u=t/slack,loop=Math.sin(2*Math.PI*u);
           bx=-.072+slack*(.144*u+.14*Math.sin(Math.PI*u)+.044*loop);
-          by=-slack*.80*Math.abs(loop)+lift*(closed?0:u);
+          by=-slack*.96*Math.abs(loop)+lift*(closed?0:u);
           bz=slack*(-.035*u+.15*loop);
         }else{
           const u=(t-slack)/closed;
@@ -463,49 +470,55 @@
     };
     hangRope(1,0);
     const operatorAt=BL.rollerMotion.operator,facing=-Math.PI/2,operator=staff(car,operatorAt.x,operatorAt.z,facing);
-    const porters=[staff(root,x+2.65,z+3.25,-.48,true),staff(root,x+2.65,z-4.10,Math.PI+.48,true)];
-    porters[1].root.position.y=height;
-    const intercept=[0,0],looks=[{headYaw:0},{headYaw:0}];
-    const gateHand=porters[0].wear.hold("R",null,"tool",{position:{x:0,y:-1.08,z:.10}});
-    const ropeHand=porters[1].wear.hold("R",null,"tool",{position:{x:0,y:-1.08,z:.10}});
-    const lastGrab=[0,0];
-    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1)=>{
-      const upper=index===1,sign=upper?-1:1,prev=intercept[index];
-      const next=prev+Math.sign(Number(block)-prev)*Math.min(Math.abs(Number(block)-prev),dt*2.4);
-      intercept[index]=next;
-      const stopX=Math.max(-.95,Math.min(.95,visitorX-x)),px=x+2.65+(stopX-2.65)*next;
-      const pz=upper?z-4.10+.42*next:z+3.25-.42*next;
-      const py=upper?height:0,porter=porters[index];
-      if(upper && !grab)hangRope(ropeClosed,0);
-      const dx=visitor.x-px,dz=visitor.z-pz,d2=dx*dx+dz*dz;
-      const yaw=upper?Math.PI+.48*(1-next):-.48*(1-next),look=looks[index];
-      const ahead=sign*dz>=0 && sign*(visitor.z-z)>half && Math.abs(visitor.x-x)<4.0;
-      const watch=ahead && Math.abs(feet-py)<1.45 && d2>.04 && d2<4.8**2;
+    const homeX=x+rail.x+.69,homeZ=z+rail.z-.62;
+    const porters=[staff(root,x+2.65,z+3.25,-.48,true),staff(root,homeX,homeZ,Math.PI,true)];
+    const [lower,upper]=porters;
+    upper.root.position.y=height;
+    const gateHand=lower.wear.hold("R",null,"tool",{position:{x:0,y:-1.08,z:.10}});
+    const ropeHand=upper.wear.hold("L",null,"tool",{position:{x:0,y:-1.08,z:.10}});
+    let lastWalk=0,lastGrip=0,wasWalking=false;
+    const terraceDoor=(dt,grab,closed,walk)=>{
+      const stride=Math.abs(walk-lastWalk)*cordSpan;
+      if(!stride && !wasWalking && grab===lastGrip && closed===lastClosed)return;
+      lastWalk=walk;lastGrip=grab;wasWalking=stride>0;
+      // Stay on the terrace side. Reach behind the left hip without turning away from the visitor.
+      upper.wear.bend("L",-.54*grab,0,1.22*grab);
+      upper.poseManaged(dt,homeX-cordSpan*walk,height,homeZ,Math.PI,Math.min(.9,stride/Math.max(dt,.001)),false,true);
+      if(!upper.wear.fitted)upper.parts.armL.rotation.x=.85*grab;
+      if(!grab){hangRope(closed,0);return;}
+      S.updateWorld(upper.root);
+      const hand=ropeHand.world;
+      hangRope(closed,grab*(hand[13]-height-rail.hook));
+      upper.root.position.x+=(x+rail.x+clip.position.x-hand[12])*grab;
+      upper.root.position.z+=(z+rail.z+clip.position.z-hand[14])*grab;
+    };
+    let intercept=0,lastGrab=0;
+    const look={headYaw:0};
+    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=0)=>{
+      if(index===1){terraceDoor(dt,grab,ropeClosed,ropeWalk);return;}
+      const prev=intercept,next=prev+Math.sign(Number(block)-prev)*Math.min(Math.abs(Number(block)-prev),dt*2.4);
+      intercept=next;
+      const stopX=Math.max(-.95,Math.min(.95,visitorX-x)),px=x+2.65+(stopX-2.65)*next,pz=z+3.25-.42*next;
+      const dx=visitor.x-px,dz=visitor.z-pz,d2=dx*dx+dz*dz,yaw=-.48*(1-next);
+      const ahead=dz>=0 && visitor.z-z>half && Math.abs(visitor.x-x)<4.0;
+      const watch=ahead && Math.abs(feet)<1.45 && d2>.04 && d2<4.8**2;
       const angle=watch?Math.atan2(dx,dz)-yaw:0;
       const target=Math.max(-.60,Math.min(.60,Math.atan2(Math.sin(angle),Math.cos(angle))));
       const delta=target-look.headYaw;
-      if(next===prev && Math.abs(px-porter.root.position.x)<.004 && !delta && !grab && !lastGrab[index])return;
+      if(next===prev && Math.abs(px-lower.root.position.x)<.004 && !delta && !grab && !lastGrab)return;
       look.headYaw=Math.abs(delta)<.002?target:look.headYaw+delta*(1-Math.exp(-7*dt));
-      porter.wear.bend("R",-1.05*grab);
-      const heading=upper?yaw+(3.85-ropeClosed*1.25-yaw)*grab:yaw+(-2.40-yaw)*grab;
-      const speed=grab?1.15*grab:Math.abs(next-prev)/Math.max(dt,.001);
-      porter.poseManaged(dt,px,py,pz,heading,speed,false,true,"",look);
-      lastGrab[index]=grab;
+      lower.wear.bend("R",-1.05*grab);
+      lower.poseManaged(dt,px,0,pz,yaw+(-2.40-yaw)*grab,grab?1.15*grab:Math.abs(next-prev)/Math.max(dt,.001),false,true,"",look);
+      lastGrab=grab;
       if(grab){
-        if(!porter.wear.fitted)porter.parts.armR.rotation.x=-.95*grab;
-        S.updateWorld(porter.root);
-        const hand=upper?ropeHand.world:gateHand.world;
-        if(upper){
-          hangRope(ropeClosed,grab*(hand[13]-height-rail.hook));
-          porter.root.position.x+=(x+rail.x+clip.position.x-hand[12])*grab;
-          porter.root.position.z+=(z+rail.z+clip.position.z-hand[14])*grab;
-        }else{
-          foldGate(gateOpen);
-          porter.root.position.x+=(x+stile.position.x-hand[12])*grab;
-          porter.root.position.z+=(z+half+.06-hand[14])*grab;
-        }
+        if(!lower.wear.fitted)lower.parts.armR.rotation.x=-.95*grab;
+        S.updateWorld(lower.root);
+        const hand=gateHand.world;
+        foldGate(gateOpen);
+        lower.root.position.x+=(x+stile.position.x-hand[12])*grab;
+        lower.root.position.z+=(z+half+.06-hand[14])*grab;
       }
-      if(!porter.wear.fitted)porter.parts.head.rotation.y=look.headYaw;
+      if(!lower.wear.fitted)lower.parts.head.rotation.y=look.headYaw;
     };
     const guards=[staff(root,centerX,-48.5,0,true),staff(root,centerX,-61.5,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
@@ -556,8 +569,7 @@
       if(drive===lastDrive)return;
       lastDrive=drive;crank.rotation.z=restAngle-drive*throwAngle;poseArm(drive);
     };
-    const liftPose=(y,open,drive=0,eye=null,release=0,landingOpen=open)=>{
-      frontIce.position.y=release*height;frontIce.visible=release<1;
+    const liftPose=(y,open,drive=0,eye=null,landingOpen=open)=>{
       car.position.y=y;foldGate(y===0?landingOpen:0);setLever(drive);
       for(const wall of sides){
         const away=eye?wall.side*(eye[wall.axis]-(wall.axis==="x"?x:z)):0;

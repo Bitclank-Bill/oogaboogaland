@@ -70,10 +70,14 @@
     const sweep=ease((ropeTime-reach)/ropePull);
     out.ropeClosed=departing?sweep:1-sweep;
     out.ropeGrip=ease(ropeTime/reach)*(1-ease((ropeTime-reach-ropePull)/380));
+    // Walk to the far clip ahead of arrival, or return to the keeper after letting go.
+    out.ropeWalk=departing?sweep*(1-ease((ropeTime-reach-ropePull-380)/1800)):
+      (1-sweep)*ease((ropeTime+1800)/1800);
     out.phase=now<trip.close?"boarding":moving<0?"closing":moving<travel?"travel":moving<travel+doors?"opening":"exiting";
     return out;
   };
-  const stanchion=Object.freeze({x:1.70,z:-3.12,span:3.40,hook:1.05});
+  const postX=BL.pokerTreasuryLayout.lift.half-.38;
+  const stanchion=Object.freeze({x:postX,z:-BL.pokerTreasuryLayout.lift.half-.36,span:2*postX,hook:1.05});
   const ropeClear=(dx,dz,r,closed)=>{
     const {x,z,span}=stanchion;
     if(Math.abs(dz-z)>r+.20 || dx<x-span-r-.20 || dx>x+r+.24)return true;
@@ -84,6 +88,16 @@
   const walking=(trip,p,now)=>now>=p.start+900 && now<trip.end;
   // The handrails and doors bound the walking floor. Keep the operator's corner clear.
   const operator=Object.freeze({x:1.50,z:0,controlX:1.26,controlZ:-.74}),gateEdge=1.12;
+  // Sweep the body's width through the fixed ice and the folding gate, in either direction.
+  const frontClear=(ax,az,bx,bz,y,h,r,gate)=>{
+    const L=BL.pokerTreasuryLayout.lift,front=L.z+L.half,near=front-L.thickness-r,far=front+r;
+    if(y>=height || y+h<=0 || Math.max(az,bz)<near || Math.min(az,bz)>far)return true;
+    const dz=bz-az,dx=bx-ax;
+    const x0=dz?ax+dx*clamp((near-az)/dz):ax,x1=dz?ax+dx*clamp((far-az)/dz):bx;
+    const left=Math.min(x0,x1)-L.x-r,right=Math.max(x0,x1)-L.x+r;
+    if(left>=L.half || right<=-L.half)return true;
+    return y>=0 && y+h<=L.doorTop && left>=-L.doorHalf && right<=mix(-L.doorHalf,gateEdge,gate);
+  };
   const cabinClear=(x,z,r=.30)=>{
     const lift=BL.pokerTreasuryLayout.lift,dx=x-lift.x,dz=z-lift.z;
     return Math.abs(dx)<=1.94-r && Math.abs(dz)<=2.10-r && Math.hypot(dx-operator.x,dz-operator.z)>.49+r &&
@@ -162,5 +176,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,toss,board,doors,travel,exit,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,cabinClear,rider,caught};
+  BL.rollerMotion={height,toss,board,doors,travel,exit,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
 })();

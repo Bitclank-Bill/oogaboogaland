@@ -72,20 +72,35 @@ test("the lower guard grips and shuts the gate on the shared clock before the ca
   M.cabin(call.trip,t+500,pose);assert.equal(pose.grab,1);assert.ok(pose.gate<1 && pose.gate>0);
   M.cabin(call.trip,t+M.doors,pose);assert.equal(pose.gate,0);
 });
+test("the fixed lift front admits a body only through the open cutout below the lintel",()=>{
+  const face=lift.z+lift.half,r=.32,h=1.75;
+  for(const dir of [-1,1]){
+    const cross=(dx,y,gate=1)=>M.frontClear(lift.x+dx,face-dir,lift.x+dx,face+dir,y,h,r,gate);
+    assert.ok(cross(0,0));assert.ok(cross(-.8,0,.55));
+    assert.equal(cross(0,0,0),false);assert.equal(cross(0,0,.55),false);
+    for(const dx of [-1.6,1.3,2])assert.equal(cross(dx,0),false);
+    for(const y of [lift.doorTop-h+.01,4.5,M.height-.01])assert.equal(cross(0,y),false);
+    assert.ok(cross(0,M.height));assert.ok(cross(3,5));
+  }
+  assert.equal(M.frontClear(lift.x-4,face-.1,lift.x+4,face-.1,6,h,r,0),false);
+  assert.equal(M.frontClear(lift.x-4,face-2,lift.x+4,face+2,6,h,r,0),false);
+});
 test("the terrace rope waits for the car, clears the aisle when parked, and closes before descent",()=>{
   const {z,x}=M.stanchion,pose={},start=1000;
   for(const boarding of [0,M.board]){
     const trip={from:0,to:M.height,start,close:start+boarding},dock=trip.close+M.doors+M.travel;
-    M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);
+    M.cabin(trip,dock-900,pose);assert.ok(pose.ropeWalk>0 && pose.ropeWalk<1);assert.equal(pose.ropeGrip,0);
+    M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.ropeWalk,1);
     M.cabin(trip,dock+900,pose);assert.equal(pose.ropeGrip,1);assert.equal(pose.y,M.height);
     assert.ok(pose.ropeClosed>0 && pose.ropeClosed<1);
-    M.cabin(trip,dock+2000,pose);assert.equal(pose.ropeClosed,0);
+    M.cabin(trip,dock+2000,pose);assert.equal(pose.ropeClosed,0);assert.equal(pose.ropeWalk,0);
     assert.equal(M.ropeClear(0,z,.3,pose.ropeClosed),true);
     assert.equal(M.ropeClear(x,z,.3,pose.ropeClosed),false);
     trip.from=M.height;trip.to=0;
     M.cabin(trip,start+550,pose);assert.equal(pose.ropeGrip,1);assert.equal(pose.y,M.height);
     M.cabin(trip,trip.close+M.doors,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.y,M.height);
     assert.equal(M.ropeClear(0,z,.3,pose.ropeClosed),false);
+    M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.ropeWalk,0);assert.equal(pose.ropeGrip,0);
   }
 });
 test("low intruders can evade, two guards reserve only one target, recovery survives a wake and clears the pane",()=>{

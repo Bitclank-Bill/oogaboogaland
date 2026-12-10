@@ -5,7 +5,7 @@
   const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),frost=rgb("#d2e7e8");
   const finish=(g,lite,opacity)=>{
     BL.pokerIce.material(g,lite);
-    g.glassOpacity=opacity;g.glassGrazing=.28;g.castShadow=false;
+    g.glassOpacity=opacity;g.glassGrazing=.045;g.castShadow=false;
     return BL.pokerMarble.staticMesh(g);
   };
   const mount=(deck,geometry,x=0,z=0,yaw=0)=>{
@@ -54,7 +54,7 @@
       prev=row;
     }
     M.face(g,prev.slice().reverse(),clear,{emissive:.35});
-    return finish(g,lite,.83);
+    return finish(g,lite,.96);
   };
   const build=(deck,path,lite)=>{
     const {turns,dirs}=sections(path),g=M.geometry();
@@ -64,7 +64,7 @@
       [.221,1.017,blue,.36],[.226,1.071,clear,.39],[.178,1.115,frost,.45],
       [-.178,1.115,clear,.42],[-.226,1.071,blue,.36],[-.221,1.017,blue,.33],[-.182,.995,blue,.3],[-.182,.965,deep,.26]];
     loft(g,turns,foot);loft(g,turns,crown);
-    mount(deck,finish(g,lite,.86));
+    mount(deck,finish(g,lite,.985));
     const spindle=shaft([[.145,.132,.128,deep],[.194,.132,.128,clear],[.223,.10,.096,blue],
       [.277,.084,.081,blue],[.347,.133,.121,clear],[.43,.127,.111,blue],
       [.665,.068,.064,blue],[.773,.054,.055,deep],[.842,.075,.071,clear],

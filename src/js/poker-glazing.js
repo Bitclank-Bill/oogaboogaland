@@ -353,7 +353,9 @@
     }
     for (const s of [-1, 1]) {
       const z = s * END_Z;
-      frame.push(box(extension, V.FOOT - HEAD, .22, WHITE, centre, (V.FOOT + HEAD) / 2, z));
+      // Tuck the vault-side header under the ice sill and roof where they cross the end wall.
+      const top=s<0?V.FOOT-.025:V.FOOT;
+      frame.push(box(extension, top - HEAD, .22, WHITE, centre, (top + HEAD) / 2, z));
       const depth = TERRACE.endOut - SILL.endOuter;
       apron.push(box(extension, TERRACE.top - TERRACE.podium, depth, WHITE, -SILL.outer - extension / 2,
         (TERRACE.top + TERRACE.podium) / 2, s * (SILL.endOuter + depth / 2)));
