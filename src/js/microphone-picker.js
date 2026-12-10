@@ -1,5 +1,6 @@
 // One device picker for the island and Ooga Chat. The controller owns capture and switching; opening this dialog
-// only enumerates devices already permitted by Join voice. Nothing is saved or sent to the server.
+// only enumerates devices already permitted by Join voice. The choice is kept in this browser by voice.js and never
+// sent to the server.
 (() => {
   "use strict";
   const BL = window.BL;
