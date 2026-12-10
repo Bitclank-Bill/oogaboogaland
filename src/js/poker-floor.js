@@ -455,9 +455,9 @@
   // The gloss sheet: the hall's floor inside its walls less the sculpture’s plinth, in its node's xy plane
   // facing +z (the node lays it face up, so its y runs along the room's -z).
   const glossGeometry = () => once("gloss", () => {
-    const lift=BL.pokerTreasuryLayout.lift;
+    const {lift,bounds}=BL.pokerTreasuryLayout;
     const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, trimReflectionInstances: true,
-      polishRegion:[lift.x,lift.z+lift.half,5.2,11] };
+      polishRegion:[bounds.x0,bounds.x1,lift.z+lift.half,11] };
     const add = (pts, glossScale = 1) => {
       let area = 0;
       for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }

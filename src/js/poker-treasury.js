@@ -42,7 +42,7 @@
     const bevel=(x,y,z,w,h,d,color,cut=.09)=>M.bevelBox({w,h,d,color,bevel:cut,emissive:.34,offset:{x,y,z}});
     const parts=[],install=()=>{if(parts.length){node(BL.pokerMarble.staticMesh(M.merge(...parts)));parts.length=0;}};
     const label=(word,x,y,z,cell)=>node(BL.pokerIce.line(word,cell,gold,lite).geometry,x,y,z);
-    const ice=g=>{BL.pokerIce.material(g,lite);g.castShadow=false;return g;};
+    const ice=g=>{BL.pokerIce.material(g,lite);g.reflectAtlas=true;g.castShadow=false;return g;};
     const {x0,x1,z0,z1,ceiling,deck}=bounds;
     const outerMin=[x0,-thickness,z0],outerMax=[x1,deck,z1];
     const doorHalf=3.9,lintel=5.45;

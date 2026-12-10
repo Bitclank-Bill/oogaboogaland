@@ -58,12 +58,32 @@
     const moving=now-trip.close-doors,progress=ease(moving/travel);
     out.y=mix(trip.from,trip.to,progress);
     out.open=1-ease((now-trip.close)/doors)+ease((moving-travel)/doors);
+    // The casino guard starts on the departure command, including the boarding window for fellow riders.
+    const start=trip.start ?? trip.riders?.[0]?.start ?? trip.close;
+    const elapsed=now-start,reach=210,pull=Math.min(1250,trip.close+doors-start-reach);
+    out.gate=trip.from===0?1-ease((elapsed-reach)/pull):out.y===0?out.open:0;
+    out.grab=trip.from===0?ease(elapsed/reach)*(1-ease((elapsed-reach-pull)/460)):0;
+    // On the terrace the loose clip travels from the side keeper to the receiving post before descent.
+    // On ascent the guard waits for the car to reach deck height before unhooking it.
+    const departing=trip.from===height,ropeTime=departing?elapsed:moving-travel;
+    const ropePull=departing?Math.min(2400,trip.close+doors-start-reach):1450;
+    const sweep=ease((ropeTime-reach)/ropePull);
+    out.ropeClosed=departing?sweep:1-sweep;
+    out.ropeGrip=ease(ropeTime/reach)*(1-ease((ropeTime-reach-ropePull)/380));
     out.phase=now<trip.close?"boarding":moving<0?"closing":moving<travel?"travel":moving<travel+doors?"opening":"exiting";
     return out;
   };
+  const stanchion=Object.freeze({x:1.70,z:-3.12,span:3.40,hook:1.05});
+  const ropeClear=(dx,dz,r,closed)=>{
+    const {x,z,span}=stanchion;
+    if(Math.abs(dz-z)>r+.20 || dx<x-span-r-.20 || dx>x+r+.24)return true;
+    const px=dx-x,pz=dz-z;
+    const end=.072-span*closed,nearest=Math.max(Math.min(-.072,end),Math.min(Math.max(-.072,end),px));
+    return Math.hypot(px-nearest,pz)>r+.04 && Math.hypot(px,pz)>r+.19 && Math.hypot(px+span,pz)>r+.17;
+  };
   const walking=(trip,p,now)=>now>=p.start+900 && now<trip.end;
   // The handrails and doors bound the walking floor. Keep the operator's corner clear.
-  const operator=Object.freeze({x:1.50,z:0,controlX:1.03,controlZ:-1.44}),gateEdge=1.12;
+  const operator=Object.freeze({x:1.50,z:0,controlX:1.26,controlZ:-.74}),gateEdge=1.12;
   const cabinClear=(x,z,r=.30)=>{
     const lift=BL.pokerTreasuryLayout.lift,dx=x-lift.x,dz=z-lift.z;
     return Math.abs(dx)<=1.94-r && Math.abs(dz)<=2.10-r && Math.hypot(dx-operator.x,dz-operator.z)>.49+r &&
@@ -142,5 +162,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,toss,board,doors,travel,exit,gateEdge,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,cabinClear,rider,caught};
+  BL.rollerMotion={height,toss,board,doors,travel,exit,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,cabinClear,rider,caught};
 })();

@@ -733,6 +733,8 @@
       }
       // The fixed shaft stays solid except for the open landing and the car behind it.
       const lift=BL.pokerVault.LIFT,upper=salon===2,floor=upper?BL.rollerMotion.height:0;
+      if(upper && y>=floor-.12 && y<floor+1.16 &&
+        !BL.rollerMotion.ropeClear(bx-lift.x,bz-lift.z,actor.bodyRadius,rollerState?.trip?carPose.ropeClosed:rollerState?.floor===floor?0:1))return false;
       const toward=(upper?-1:1)*(az-bz),depth=(upper?-1:1)*(bz-lift.z);
       if((upper || salon===-1) && Math.abs(y-floor)<.45 && toward>0 && Math.abs(bx-lift.x)<1.62 &&
         depth>lift.half-.1 && depth<(upper?4.17:3.32)+actor.bodyRadius &&
@@ -747,7 +749,8 @@
         const r=actor.bodyRadius,sign=upper?-1:1,dz=sign*(bz-lift.z),azDoor=sign*(az-lift.z);
         if(dz< -lift.half || !liftOpenAt(floor) || !upper && !entryAllowed() ||
           Math.abs(y-floor)>.2 || actor.jet?.thrust)return false;
-        if(!upper && bx-lift.x>BL.rollerMotion.gateEdge-r && Math.abs(bz-lift.z-lift.half)<r+.16)return false;
+        const gate=rollerState?.trip?carPose.gate:1;
+        if(!upper && bx-lift.x>-1.65+(BL.rollerMotion.gateEdge+1.65)*gate-r && Math.abs(bz-lift.z-lift.half)<r+.16)return false;
         if(Math.abs(bx-lift.x)>1.62-r && (dz>1.6-r || azDoor>1.6-r))return false;
         if(azDoor>=lift.half+r && Math.abs(ax-lift.x)>1.62-r)return false;
         return dz>=1.6-r || BL.rollerMotion.cabinClear(bx,bz,r);
@@ -1315,7 +1318,7 @@
     const close=now+(boarding?m.board:0),arrive=close+2*m.doors+m.travel,p=avatar.root.position,L=BL.pokerVault.LIFT;
     if(!boarding)hud.toast("The guard has called the lift.");
     const riders=boarding?[{id:BL.net.state.selfId,start:now,x:p.x,z:p.z,dx:p.x-L.x,dz:p.z-L.z}]:[];
-    localTrip={from,to:boarding?(floor?0:m.height):floor,close,arrive,end:arrive+m.exit,riders};
+    localTrip={from,start:now,to:boarding?(floor?0:m.height):floor,close,arrive,end:arrive+m.exit,riders};
     receiveRollers({revision:-1,floor:from,trip:localTrip,guards:[],pane:{broken:false},admitted:boarding&&!floor},true);
   };
   const stepLiftDoor=dt=>{
@@ -1329,18 +1332,19 @@
     const near=!liftRide && (salon===-1 || upper) && pilot.player===avatar && !seated && !panel.focused &&
       seatTable<0 && carry.phase===IDLE && !avatar.jet?.thrust && Math.abs(p.y-avatar.baseY-floor)<.2 && dx<3.2 && dz> -2.25 && dz<5.45;
     const blocked=near && !upper && (soloLift()?!entryAllowed():liftEligible===false);
+    const trip=rollerState?.trip;
+    if(trip)m.cabin(trip,now,carPose);
     // Each landing closes as the car departs, even when the local visitor is elsewhere.
     for(let i=0;i<2;i++){
       const level=i?m.height:0,arriving=rollerState?.trip?.to===level && now>=rollerState.trip.arrive-m.doors;
       const away=!liftOpenAt(level) && !arriving;
-      salons.guardDoor(dt,i,away || !i && blocked,!i && blocked && !away?p.x:L.x,p,p.y-avatar.baseY);
+      salons.guardDoor(dt,i,away || !i && (blocked || trip?.from===0),!i && blocked && !away?p.x:L.x,p,p.y-avatar.baseY,trip?(i?carPose.ropeGrip:carPose.grab):0,carPose.gate,trip?carPose.ropeClosed:rollerState?.floor===m.height?0:1);
     }
     if(!near){liftRequestAt=0;liftEligible=null;liftCheckAt=0;return;}
     if(!upper && BL.net.state.room==="live" && now>=liftCheckAt){
       liftCheckAt=now+5000;BL.net.callLift(0,true);
     }
     // A passenger already inside joins a trip another player has started. An idle car waits for Action.
-    const trip=rollerState?.trip;
     if(trip && !localTrip && leftLift!==trip.close && trip.from===floor && !blocked && (upper || entryAllowed()))
       startCabin();
   };
@@ -1382,7 +1386,7 @@
     // Clear the front lintel before moving out over the casino floor. A docked, open gate is a level exit.
     if(jump && !deck){
       const m=BL.rollerMotion,pose=m.cabin(ride.trip,BL.net.serverNow(),carPose);
-      liftVault=feet>.05 || pose.open<.99 || p.x>L.x+m.gateEdge-avatar.bodyRadius;
+      liftVault=feet>.05 || pose.gate<.99 || p.x>L.x+m.gateEdge-avatar.bodyRadius;
       if(liftVault)iceHold=BL.net.serverNow()+1900;
       avatar.leap.vx=0;
       avatar.leap.vz=liftVault?0:Math.max(BL.pilot.WALK.ledgeSpeed,2.2*(L.z+L.half+.5-p.z));
@@ -1438,8 +1442,7 @@
     const now=BL.net.serverNow(),m=BL.rollerMotion;
     iceSlide=clamp(iceSlide+(now<iceHold?4.8:-2.8)*dt,0,1);
     if(s.trip){
-      m.cabin(s.trip,now,carPose);
-      salons.liftPose(carPose.y,carPose.open,(s.trip.to>s.trip.from?1:-1)*(1-carPose.open),liftRide?.passenger?camera.position:null,iceSlide);
+      salons.liftPose(carPose.y,carPose.open,(s.trip.to>s.trip.from?1:-1)*(1-carPose.open),liftRide?.passenger?camera.position:null,iceSlide,carPose.gate);
       for(const r of s.trip.riders){
         const body=remotes.body(r.id);
         if(body){
@@ -4014,16 +4017,16 @@
     const frame = S.createNode({ position: { x: 0, y: 0, z: portalZ }, rotation: { x: 0, y: Math.PI, z: 0 } });
     const stone = S.createNode({ geometry: BM.archStone() });
     const glass = S.createNode({ geometry: face.glass, position: { x: 0, y: 0, z: -BM.MIRROR_Z }, sightHidden: true, rippleTint: [0.3, 0.62, 1] });
-    const label = BL.factoryModels.label("BIFROST", "", { height: 1.1 });
-    const board = S.createNode({ position: { x: 0, y: BM.WINDOW_TOP + BM.FRAME.band + 1.15, z: portalZ - BL.pokerModels.REAR_WALL_Z + 0.07 } });
-    S.addChild(board, S.createNode({ geometry: label.back }), S.createNode({ geometry: label.face }));
+    const board = S.createNode({ geometry: BL.pokerTerrace.entranceSign("BIFROST"), position: { x: 0, y: BL.pokerGlazing.BOARD_Y, z: portalZ - BL.pokerGlazing.BOARD_Z } });
+    const doorGuards=[-1,1].map(side=>BL.pokerCrowdModels.houseAgent(hallSide,side*(BM.WINDOW.halfW+BM.FRAME.band+.35),
+      portalZ-BM.FRAME.front-.65,Math.PI+side*.16,true));
     S.addChild(frame, stone, S.createNode({ geometry: BM.archGlow(), sightHidden: true }), S.createNode({ geometry: face.backing }), glass, board);
     S.addChild(hallSide, frame);
     const opening = { minX: -BM.WINDOW.halfW, maxX: BM.WINDOW.halfW, floorY: 0, ceilingY: BM.WINDOW_TOP };
     const phase = BL.labPhase.create(frame, { x: 0, z: portalZ, ry: Math.PI, floorY: 0, room: { w: 2 * BM.WINDOW.halfW, h: BM.WINDOW_TOP, from: 0, to: 1 } }, opening, -BM.MIRROR_Z, [0.3, 0.62, 1]);
     phase.node.visible = false;
     glass.mirrorRipples = phase.ripples;
-    mirror = { phase, glass, body: BL.mirrorBody.create(glass, new Map()) };
+    mirror = { phase, glass, doorGuards, body: BL.mirrorBody.create(glass, new Map()) };
     input.add(stone, { kind: "poker-exit" }); targets.push(stone);
     const requested = new URLSearchParams(location.search).get("character");
     // The Ooga walked in with or asked for, else the visitor's own or assigned one (`preferredCharacter`).
@@ -5008,6 +5011,7 @@
     chipsBoard.dispose(); den.dispose(); chipsBoard = den = null;
     people.dispose(); fx.dispose(); pilot.dispose();
     for (const n of targets) input.remove(n); targets.length = 0;
+    for(const guard of mirror.doorGuards)guard.dispose();
     mirror.phase.dispose(); mirror.body.dispose(); mirror.glass.mirrorRipples = null;
     seatedUi.dispose(); seatedUi = null; panel.dispose(); hud.dispose();
     while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]);

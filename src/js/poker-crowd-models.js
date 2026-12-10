@@ -429,5 +429,13 @@
     drunk: Object.freeze(["Was it red? It was red.", "Who moved the floor?", "I'm fine. The room isn't.", "Where did my hat go? Oh.", "One more hand. Or two.", "Hic. Excuse me, chair."])
   });
 
-  BL.pokerCrowdModels = { watcher, CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
+  const houseAgent=(parent,x,z,yaw,watch=false)=>{
+    const rig=BL.agent.create({groundAt:()=>0,x,z,managed:true,scale:BL.pokerModels.DEALER_SCALE});
+    rig.poseManaged(1,x,0,z,yaw,0,false,true);
+    if(rig.wear.fitted){rig.wear.outfit(watch?"security":"poker");
+      // a guard watching the deck wears the floor's sunglasses and earpiece
+      if(watch)rig.wear.piece("head",watcher(),BL.clankerDress.FACE,"head");}
+    BL.scene.addChild(parent,rig.root);return rig;
+  };
+  BL.pokerCrowdModels = { houseAgent, watcher, CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
 })();

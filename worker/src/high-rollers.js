@@ -73,7 +73,7 @@ export function leave(s,id,now=Date.now()){
 }
 function start(s,to,now,empty){
   const close=now+(empty?0:M.board),arrive=close+2*M.doors+M.travel;
-  s.trip={from:s.floor,to,close,arrive,end:arrive+M.exit,riders:[]};
+  s.trip={from:s.floor,to,start:now,close,arrive,end:arrive+M.exit,riders:[]};
 }
 // A delayed exit from an earlier ride cannot remove anyone from a later manifest.
 export function exitTrip(s,p,close,now){

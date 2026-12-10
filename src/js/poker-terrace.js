@@ -24,6 +24,11 @@
       box(x-r*.41,y+h*.48,z+r*.93,.018,h*.21,.017,"#ffde9a",.62));
   };
   const goblet = (x,y,z,n) => turned(x,y,z,[[0,0],[.08,0],[.07,.018],[.016,.028],[.016,.14],[.075,.20],[.089,.29],[.079,.29],[.06,.225]],"#bbe2dc",n,.38);
+  const entranceSign=words=>{
+    const ins=BL.poolModels.carve(words,{joined:true,cell:.092,color:opal,emissive:.67});
+    return M.merge(box(0,0,0,Math.max(3.6,ins.width+.34),.6,.27,dark),
+      M.moved(ins.geometry,-ins.width/2,.185,.155));
+  };
   const lamp = (x,y,z,h) => M.merge(turned(x,y,z,[[0,0],[.19,0],[.16,.05],[.042,.1],[.034,h*.69],[.2,h*.72]],brass),
     turned(x,y,z,[[.23,h*.72],[.21,h*.86],[.13,h],[0,h]],opal,10,.92));
   const ring = (x,y,z,r,wire,color=brass) => M.moved(M.torus(r,wire,color,.24,20,5),x,y,z);
@@ -668,8 +673,7 @@
       install();
     }
     p.push(beam(24.4,4.26,-4.6,24.4,4.26,4.6,.22,brass));
-    const ins=BL.poolModels.carve("TERRACE",{ joined:true,cell:.092,color:opal,emissive:.67});
-    p.push(box(24.4,4.42,0,.27,.6,3.6,dark),M.moved(M.turnedY(M.moved(ins.geometry,-ins.width/2,0,0),-Math.PI/2),24.245,4.605,0));
+    p.push(M.moved(M.turnedY(entranceSign("TERRACE"),-Math.PI/2),24.4,4.42,0));
     // Brass compass in the marble marks the observation court from the threshold.
     install();
     const court=station.x-3.8;
@@ -715,5 +719,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,mount,terraceLamp,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,mount,terraceLamp,entranceSign,build});
 })();

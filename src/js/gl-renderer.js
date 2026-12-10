@@ -1861,7 +1861,9 @@ void main() {
         + texture(uReflection, uv + vec2(0.0, texel.y)).rgb + texture(uReflection, uv - vec2(0.0, texel.y)).rgb) / 6.0;
       float facing = clamp(dot(normalize(uGloss.xyz - vWorld), vMirrorNormal), 0.0, 1.0);
       float sheen = uGloss.w * (0.45 + 0.55 * pow(1.0 - facing, 4.0));
-      float polish = uPolishRegion.w > 0.0 ? 1.0 - smoothstep(uPolishRegion.z, uPolishRegion.w, distance(vWorld.xz, uPolishRegion.xy)) : 0.0;
+      // The polished strip follows the vault frontage, fading into the regular hall finish.
+      vec2 nearest = vec2(clamp(vWorld.x, uPolishRegion.x, uPolishRegion.y), uPolishRegion.z);
+      float polish = uPolishRegion.w > 0.0 ? 1.0 - smoothstep(0.47, 1.0, distance(vWorld.xz, nearest) / uPolishRegion.w) : 0.0;
       float weight = vGlossScale * mix(sheen, 0.64 + 0.23 * pow(1.0 - facing, 4.0), polish);
       oColor = vec4(soft * weight, polish * weight);
       oBright = vec4(0.0);
@@ -2380,9 +2382,9 @@ void main() {
     const activeRecords = [];
     // Keep collect order for translucent layers. Each camera and reflection can then visit only
     // records that participate in its sparse material passes.
-    const glassRecords = [], blendRecords = [], lineRecords = [], stageRecords = [null, [], [], [], []];
+    const reflectedFrost = [], glassRecords = [], blendRecords = [], lineRecords = [], stageRecords = [null, [], [], [], []];
     const clearPassRecords = () => {
-      glassRecords.length = blendRecords.length = lineRecords.length = 0;
+      reflectedFrost.length = glassRecords.length = blendRecords.length = lineRecords.length = 0;
       stageRecords[1].length = stageRecords[2].length = stageRecords[3].length = stageRecords[4].length = 0;
     };
     let activeCount = 0;
@@ -4646,10 +4648,10 @@ uniform float uDiffuseFloor;`)
         if (shifted) bindInstanceAttribs(rec.instanceBuffer, rec.instanceFirst, false);
       }
     };
-    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0) => {
+    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain";
-      const drawRecords = cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
+      const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
       for (let i = 0; i < drawRecords.length; i++) {
         const rec = drawRecords[i], g = rec.geometry, program = programs[useProgram];
@@ -4943,6 +4945,7 @@ uniform float uDiffuseFloor;`)
       gl.depthMask(true);
       gl.depthFunc(gl.LESS);
     };
+    const fartherMirrorFrostFirst = (a, b) => b.mirrorFrostOrder - a.mirrorFrostOrder;
     const renderMirrorCapture = (clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, lightCount, skyOn, fog, fogNear, fogFar, matrix, spotLight, blacklight, environmentFace = -1, target = mirror) => {
       const cube = environmentFace >= 0;
       if (target !== mirror) ensureReflectorTarget(target);
@@ -5011,6 +5014,20 @@ uniform float uDiffuseFloor;`)
       try {
       drawParts("mesh", "mesh", true);
       if (skyOn) drawSky(mirrorInvViewProj, mirrorEye.y);
+      if (reflectedFrost.length && !cameraFeedCapture) {
+        // The virtual eye can see slabs outside the main view. Composite their ice grain
+        // over this capture's own background and write depth before the glass passes.
+        for (const rec of reflectedFrost) {
+          const p = rec.geometry.frostPlane;
+          rec.mirrorFrostOrder = p[0] * mirrorEye.x + p[1] * mirrorEye.y + p[2] * mirrorEye.z + p[3];
+        }
+        reflectedFrost.sort(fartherMirrorFrostFirst);
+        gl.useProgram(pg.mesh.prog);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        drawParts("mesh", "mesh", true, false, 4, reflectedFrost);
+        gl.disable(gl.BLEND);
+      }
       drawGlass(false);
       drawBlended(false);
       gl.useProgram(pg.mesh.prog);
@@ -5713,6 +5730,7 @@ uniform float uDiffuseFloor;`)
         if (rec.count && g.imageSurface?.blend) blendRecords.push(rec);
         const stage = g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.frostPlane ? 4 : g.glassOpacity ? 3 : 0;
         if (stage === 4) {
+          if (rec.count && g.reflectAtlas) reflectedFrost.push(rec);
           if (rec.drawCount && !rec.offscreen) {
             const p=g.frostPlane, eye=camera.position;
             rec.frostOrder=p[0]*eye.x+p[1]*eye.y+p[2]*eye.z+p[3];

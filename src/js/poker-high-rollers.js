@@ -12,14 +12,6 @@
       name:"hr-"+(poker?"p":"b")+(index+1),label:(poker?"Poker":"Blackjack")+" "+(index+1)});
   }
   const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<3.65 && Math.abs(q.z-z)<4.25);
-  const staff=(parent,x,z,yaw,watch=false)=>{
-    const rig=BL.agent.create({groundAt:()=>0,x,z,managed:true,scale:BL.pokerModels.DEALER_SCALE});
-    rig.poseManaged(1,x,0,z,yaw,0,false,true);
-    if(rig.wear.fitted){rig.wear.outfit(watch?"security":"poker");
-      // a guard watching the deck wears the floor's sunglasses and earpiece
-      if(watch)rig.wear.piece("head",BL.pokerCrowdModels.watcher(),BL.clankerDress.FACE,"head");}
-    S.addChild(parent,rig.root);return rig;
-  };
   const bronze="#4e403c",champagne="#c2a778",walnut="#543c36",parchment="#f6e4bb";
   const oval=(a,b,profile,color,segments,emissive=0)=>{
     const g=M.lathe({profile,segments,color,emissive});
@@ -103,6 +95,48 @@
     if(textured)g.imageSurface={canvas:rugWeave(green,lite),rect:[-a,-b,2*a,2*b],smooth:true,version:1};
     g.castShadow=false;g.receiveProjection="matte";return g;
   };
+  // The cabin carpet has four folded corner borders and an exposed central medallion.
+  const cabinRug=M.variants(lite=>{
+    const canvas=document.createElement("canvas"),size=lite?512:1024,c=canvas.getContext("2d");
+    canvas.width=canvas.height=size;c.scale(size/768,size/768);c.translate(384,384);
+    const claret="#8f5057",navy="#384851",silk="#dbc495",ochre="#b68b65",sage="#93a29a";
+    for(const [r,color] of [[384,navy],[380,silk],[377,claret],[370,ochre],[368,navy],[334,ochre],[331,claret],
+      [324,silk],[322,navy],[318,claret]]){
+      c.fillStyle=color;c.fillRect(-r,-r,2*r,2*r);
+    }
+    const sprig=new Path2D("M0 0 Q-16 -5 -19 -17 Q-5 -16 0 0 M0 0 Q16 -5 19 -17 Q5 -16 0 0 M0 -2 Q-7 -19 0 -26 Q7 -19 0 -2");
+    const vine=new Path2D("M-24 0 Q-12 -15 0 0 T24 0"),bud=new Path2D("M0 -8 Q10 0 0 8 Q-10 0 0 -8");
+    c.save();c.beginPath();c.rect(-318,-318,636,636);c.clip();
+    c.fillStyle="#a76062";
+    for(let row=-5;row<=5;row++)for(let col=-5;col<=5;col++){
+      c.save();c.translate(col*74+(row%2)*37,row*48);c.scale(.56,.56);c.fill(sprig);c.restore();
+    }
+    c.restore();
+    for(let i=0;i<4;i++){
+      c.save();c.rotate(i*Math.PI/2);
+      for(let k=-7;k<=7;k++){
+        c.save();c.translate(k*46,-351);c.strokeStyle=ochre;c.lineWidth=2.3;c.stroke(vine);
+        c.fillStyle=k%2?sage:silk;c.fill(bud);c.restore();
+      }
+      c.fillStyle=navy;c.fill(new Path2D("M-318 -318 L-188 -318 Q-204 -301 -242 -291 Q-243 -262 -260 -260 Q-261 -243 -291 -242 Q-301 -204 -318 -188 Z"));
+      c.save();c.translate(-287,-287);c.rotate(Math.PI*3/4);c.fillStyle=silk;c.fill(sprig);c.restore();c.restore();
+    }
+    const flower=new Path2D("M0 -119 C34 -95 13 -81 53 -75 Q62 -39 94 -37 Q92 -14 119 0 Q92 14 94 37 Q62 39 53 75 C13 81 34 95 0 119 C-34 95 -13 81 -53 75 Q-62 39 -94 37 Q-92 14 -119 0 Q-92 -14 -94 -37 Q-62 -39 -53 -75 C-13 -81 -34 -95 0 -119Z");
+    for(const [scale,color] of [[1.18,silk],[1.15,navy],[1.07,ochre],[1.04,navy]]){
+      c.save();c.scale(scale,scale);c.fillStyle=color;c.fill(flower);c.restore();
+    }
+    for(let i=0;i<8;i++){
+      c.save();c.rotate(i*Math.PI/4);c.translate(0,-46);c.fillStyle=i%2?sage:silk;c.fill(sprig);c.restore();
+    }
+    c.save();c.scale(.23,.23);c.fillStyle=ochre;c.fill(flower);c.restore();
+    const rand=BL.math.mulberry32(7351);
+    for(let y=-384;y<384;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-384,y,768,.65);
+      c.fillStyle="rgba(255,231,194,.13)";for(let k=0;k<10;k++)c.fillRect(rand()*768-384,y,3+rand()*9,.85);}
+    const g=M.geometry();
+    for(const [x,y] of [[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]])M.pushVert(g,x,y,0);
+    M.face(g,[0,1,2,3],[255,251,242],{emissive:.38});g.castShadow=false;
+    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-.5,-.5,1,1],smooth:true,version:1};return g;
+  });
   const clubChair=(leather,light,lite)=>{
     const pieces=[],back=M.geometry(),steps=lite?16:32,end=1.94;
     const point=(angle,y,r)=>{
@@ -232,7 +266,7 @@
         add(table,base);
         add(table,apron);
         const braid=add(table,kit.pinstripe);braid.scale.x=4.02*PM.TABLE_K;braid.scale.z=2.44*PM.TABLE_K;
-        dealers.push(staff(table,0,PM.DEALER_Z,0));
+        dealers.push(BL.pokerCrowdModels.houseAgent(table,0,PM.DEALER_Z,0));
         block(x+Math.sign(yaw)*PM.DEALER_Z,z,.45,.46);
         for(const [mesh,a,b] of [[kit.stone,PM.TOP_A,PM.TOP_B],[kit.rim,4.5*PM.TABLE_K,2.92*PM.TABLE_K],[kit.felt,PM.FELT_A,PM.FELT_B]]){
           const n=add(table,mesh);n.scale.x=a;n.scale.z=b;
@@ -311,14 +345,18 @@
   };
   const lift=(root,add,lite)=>{
     const {x,z,half}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
-    const blue="#81aeba",deep="#3d646f",metal="#ab9675",ebony="#39312f";
+    const blue="#81aeba",metal="#ab9675";
     const cut=(w,h,d,color,x,y,z,bevel=.035,e=.32)=>M.bevelBox({w,h,d,color,bevel,emissive:e,offset:{x,y,z}});
     const solidIce=g=>{
       const ice=BL.pokerMarble.staticMesh(BL.pokerIce.material(g,lite));
       ice.reflectAtlas=true;return ice;
     };
     // Four separate faces allow the rider's orbit camera to look through the near one.
-    const car=add(root,solidIce(cut(4.5,.22,4.5,deep,0,-.11,0,.06)),x,0,z);
+    const thickness=.26,width=2*(half-thickness);
+    const iceFloor=solidIce(M.box({w:width,h:thickness,d:width,color:blue,emissive:.32,offset:{y:-thickness/2}}));
+    const car=add(root,iceFloor,x,0,z);
+    const rug=add(car,cabinRug(lite?1:0),0,.014,0);
+    rug.scale.x=rug.scale.y=width-.40;rug.rotation.x=-Math.PI/2;
     const sides=[];
     // The casino landing owns the gate. Its eight bays stack inside the right reveal, flush with the front face of the ice.
     const gate=add(root,null,x,0,z+half-.11),bays=8,pocket=1.60,latch=-1.65;
@@ -326,7 +364,8 @@
     const strap=cut(.040,strapLength,.025,steel,0,0,0,.008,.46);
     const picket=cut(.045,2.92,.041,steel,0,1.50,0,.009,.44);
     const stile=add(gate,M.merge(cut(.072,2.94,.075,steel,0,1.50,0,.015),
-      cut(.046,.34,.11,brass,.014,1.09,.052,.014,.50)));
+      cut(.060,.84,.085,brass,0,1.08,.17,.023,.50),
+      cut(.060,.055,.16,steel,0,.68,.098,.012),cut(.060,.055,.16,steel,0,1.48,.098,.012)));
     add(gate,M.merge(cut(3.40,.073,.13,steel,0,2.988,0,.014),
       cut(3.40,.024,.12,steel,0,.014,0,.007),
       cut(.074,2.97,.084,steel,latch-.025,1.50,0,.010)));
@@ -351,18 +390,7 @@
         for(const [a,b] of bars){a.rotation.z=angle;b.rotation.z=-angle;}
       }
     };
-    const floor=BL.pokerMarble.slab({w:4.20,h:.05,d:4.24,color:"#385967",veins:8,seed:807,on:"top"});
-    add(car,floor,0,-.021);
-    const inlay=[];
-    // Two fine metal fillets turn together through the clipped corners of the stone floor.
-    for(const edge of [1.82,1.89]){
-      const inner=edge-.33,ring=[[-inner,-edge],[inner,-edge],[edge,-inner],[edge,inner],[inner,edge],[-inner,edge],[-edge,inner],[-edge,-inner]];
-      ring.forEach(([a,b],i)=>{const [c,d]=ring[(i+1)%8];inlay.push(M.beam(a,.014,b,c,.014,d,.014,metal,.38));});
-    }
-    for(const end of [-1,1])inlay.push(cut(4.24,.026,.13,metal,0,.002,end*2.14,.008));
-    add(car,M.merge(...inlay));
-    // Only the shaft has side walls. The platform carries the seat, lever and rider between them.
-    const thickness=.26,wall=solidIce(shaftSlab(half,height,thickness,blue,false));
+    const wall=solidIce(shaftSlab(half,height,thickness,blue,false));
     for(const [axis,side,yaw] of [["x",-1,-Math.PI/2],["x",1,Math.PI/2],["z",-1,Math.PI]]){
       const fixed=add(root,wall,x,0,z);
       fixed.rotation.y=yaw;sides.push({axis,side,fixed});
@@ -377,17 +405,69 @@
     for(const side of [-1,1])reveal.push(cut(.055,3.05,.22,metal,side*1.64,1.52,2.36,.014));
     add(portal,M.merge(...reveal));
     sides.push({axis:"z",side:1,fixed:portal});
-    add(car,cut(4.20,.035,.065,"#b5edf4",0,.012,2.16,.012,.86));
+    add(portal,solidIce(M.box({w:3.30,h:thickness,d:thickness,color:blue,emissive:.32,
+      offset:{y:-thickness/2,z:half-thickness/2}})));
+    const staff=BL.pokerCrowdModels.houseAgent;
+    // A pair of snap hooks share the parking post. A keeper under its finial takes the middle fold.
+    const rail=BL.rollerMotion.stanchion,cordSpan=rail.span;
+    const post=M.lathe({segments:lite?12:24,color:metal,emissive:.36,profile:[[0,.004],[.168,.004],[.172,.024],
+      [.157,.043],[.082,.068],[.047,.093],[.035,.14],[.031,.96],[.048,1.01],[.060,1.032],[.062,1.061],[.049,1.09],[0,1.113]]});
+    post.chrome=.12;
+    const ropeBase=add(root,null,x+rail.x,height,z+rail.z);
+    add(ropeBase,post);add(ropeBase,post,-cordSpan);
+    add(ropeBase,M.merge(cut(.32,.028,.074,metal,.055,rail.hook-.035,0,.012),
+      cut(.13,.028,.074,metal,-cordSpan+.049,rail.hook-.035,0,.012)));
+    const rope=add(ropeBase,null,0,rail.hook,0),linksN=lite?24:40;
+    const cordLink=M.lathe({segments:lite?6:10,color:"#752b3e",emissive:.36,profile:[[.034,-.5],[.034,.5]]});
+    const chain=Array.from({length:linksN},()=>add(rope,cordLink));
+    const snap=M.lathe({segments:12,color:champagne,emissive:.42,profile:[[0,-.008],[.016,-.008],[.023,.010],
+      [.019,.035],[.037,.058],[.039,.098],[.034,.107],[0,.107]]});
+    const anchor=add(rope,snap,-.072),clip=add(rope,snap);
+    let lastClosed=-1,lastLift=-1;
+    const hangRope=(closed,lift)=>{
+      if(closed===lastClosed && lift===lastLift)return;
+      lastClosed=closed;lastLift=lift;
+      const slack=1-closed,endX=.072-(cordSpan)*closed,endZ=-.035*slack;
+      clip.position.x=endX;clip.position.y=lift;clip.position.z=endZ;
+      let ax=-.072,ay=0,az=0;
+      for(let i=0;i<linksN;i++){
+        const t=(i+1)/linksN;
+        let bx,by,bz;
+        if(t<=slack){
+          const u=t/slack,loop=Math.sin(2*Math.PI*u);
+          bx=-.072+slack*(.144*u+.14*Math.sin(Math.PI*u)+.044*loop);
+          by=-slack*.80*Math.abs(loop)+lift*(closed?0:u);
+          bz=slack*(-.035*u+.15*loop);
+        }else{
+          const u=(t-slack)/closed;
+          bx=-.072+.144*slack+(endX+.072-.144*slack)*u;
+          by=lift*u-1.52*closed*u*(1-u);bz=endZ;
+        }
+        const dx=bx-ax,dy=by-ay,dz=bz-az,n=chain[i];
+        n.position.x=(ax+bx)/2;n.position.y=(ay+by)/2;n.position.z=(az+bz)/2;
+        n.rotation.x=Math.atan2(dz,dy);n.rotation.z=-Math.atan2(dx,Math.hypot(dy,dz));
+        n.scale.y=Math.hypot(dx,dy,dz)+.012;
+        if(i===0){anchor.rotation.x=n.rotation.x;anchor.rotation.z=n.rotation.z;}
+        if(i===linksN-1){clip.rotation.x=Math.atan2(-dz,-dy);clip.rotation.z=-Math.atan2(-dx,Math.hypot(dy,dz));}
+        ax=bx;ay=by;az=bz;
+      }
+    };
+    hangRope(1,0);
     const operatorAt=BL.rollerMotion.operator,facing=-Math.PI/2,operator=staff(car,operatorAt.x,operatorAt.z,facing);
     const porters=[staff(root,x+2.65,z+3.25,-.48,true),staff(root,x+2.65,z-4.10,Math.PI+.48,true)];
     porters[1].root.position.y=height;
     const intercept=[0,0],looks=[{headYaw:0},{headYaw:0}];
-    const guardDoor=(dt,index,block,visitorX,visitor,feet)=>{
+    const gateHand=porters[0].wear.hold("R",null,"tool",{position:{x:0,y:-1.08,z:.10}});
+    const ropeHand=porters[1].wear.hold("R",null,"tool",{position:{x:0,y:-1.08,z:.10}});
+    const lastGrab=[0,0];
+    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1)=>{
       const upper=index===1,sign=upper?-1:1,prev=intercept[index];
       const next=prev+Math.sign(Number(block)-prev)*Math.min(Math.abs(Number(block)-prev),dt*2.4);
       intercept[index]=next;
       const stopX=Math.max(-.95,Math.min(.95,visitorX-x)),px=x+2.65+(stopX-2.65)*next;
-      const pz=z+sign*((upper?4.10:3.25)-.42*next),py=upper?height:0,porter=porters[index];
+      const pz=upper?z-4.10+.42*next:z+3.25-.42*next;
+      const py=upper?height:0,porter=porters[index];
+      if(upper && !grab)hangRope(ropeClosed,0);
       const dx=visitor.x-px,dz=visitor.z-pz,d2=dx*dx+dz*dz;
       const yaw=upper?Math.PI+.48*(1-next):-.48*(1-next),look=looks[index];
       const ahead=sign*dz>=0 && sign*(visitor.z-z)>half && Math.abs(visitor.x-x)<4.0;
@@ -395,45 +475,81 @@
       const angle=watch?Math.atan2(dx,dz)-yaw:0;
       const target=Math.max(-.60,Math.min(.60,Math.atan2(Math.sin(angle),Math.cos(angle))));
       const delta=target-look.headYaw;
-      if(next===prev && Math.abs(px-porter.root.position.x)<.004 && !delta)return;
+      if(next===prev && Math.abs(px-porter.root.position.x)<.004 && !delta && !grab && !lastGrab[index])return;
       look.headYaw=Math.abs(delta)<.002?target:look.headYaw+delta*(1-Math.exp(-7*dt));
-      porter.poseManaged(dt,px,py,pz,yaw,Math.abs(next-prev)/Math.max(dt,.001),false,true,"",look);
+      porter.wear.bend("R",-1.05*grab);
+      const heading=upper?yaw+(3.85-ropeClosed*1.25-yaw)*grab:yaw+(-2.40-yaw)*grab;
+      const speed=grab?1.15*grab:Math.abs(next-prev)/Math.max(dt,.001);
+      porter.poseManaged(dt,px,py,pz,heading,speed,false,true,"",look);
+      lastGrab[index]=grab;
+      if(grab){
+        if(!porter.wear.fitted)porter.parts.armR.rotation.x=-.95*grab;
+        S.updateWorld(porter.root);
+        const hand=upper?ropeHand.world:gateHand.world;
+        if(upper){
+          hangRope(ropeClosed,grab*(hand[13]-height-rail.hook));
+          porter.root.position.x+=(x+rail.x+clip.position.x-hand[12])*grab;
+          porter.root.position.z+=(z+rail.z+clip.position.z-hand[14])*grab;
+        }else{
+          foldGate(gateOpen);
+          porter.root.position.x+=(x+stile.position.x-hand[12])*grab;
+          porter.root.position.z+=(z+half+.06-hand[14])*grab;
+        }
+      }
       if(!porter.wear.fitted)porter.parts.head.rotation.y=look.headYaw;
     };
     const guards=[staff(root,centerX,-48.5,0,true),staff(root,centerX,-61.5,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
     // A leather perch on a bronze pedestal; the operator's right fist rides the brass controller.
     const ox=operatorAt.x,oz=operatorAt.z;
-    const seat=add(car,M.merge(cut(.50,.38,.46,metal,0,.19,0,.04),
-      cut(.90,.14,.76,ebony,0,.45,0,.05),cut(.89,.12,.75,"#715444",0,.56,0,.05),
-      cut(.87,.54,.12,ebony,0,.79,-.34,.045)),ox,0,oz);
+    const turned=(profile,color,glow=.38)=>M.lathe({profile,color,segments:lite?12:24,emissive:glow});
+    const leather="#693d38",piping="#935e4c";
+    const seat=add(car,M.merge(
+      turned([[.37,.012],[.40,.028],[.38,.070],[.24,.10],[.21,.14],[.14,.17],[.115,.32],[.18,.39],[.32,.42]],bronze),
+      turned([[.37,.058],[.38,.066],[.37,.077]],champagne),
+      turned([[.123,.19],[.14,.202],[.13,.225],[.118,.235]],metal),
+      M.beam(-.085,.22,.04,-.34,.307,.46,.039,bronze),M.beam(.085,.22,.04,.34,.307,.46,.039,bronze),
+      M.beam(-.38,.307,.46,.38,.307,.46,.064,champagne),
+      oval(.53,.43,[[.65,.39],[.94,.414],[1,.448],[.99,.47]],walnut,24),
+      oval(.53,.43,[[.98,.465],[1,.485],[1,.514],[.97,.554],[.85,.585],[0,.601]],leather,24),
+      oval(.53,.43,[[.992,.482],[1.008,.49],[.997,.5]],piping,24)),ox,0,oz);
     seat.rotation.y=facing;
-    operator.poseManaged(1,ox,.58,oz,facing,0,false,false,"sit");
+    const stoolPose={stool:true};
+    operator.poseManaged(1,ox,.58,oz,facing,0,false,false,"sit",stoolPose);
     const grip=operator.wear.hold("R",null,"tool",{position:{x:0,y:-1.08,z:.10}});
-    const handle=add(car,cut(.24,.09,.10,ebony,0,0,0,.034));
-    const pivot=add(car,null),lever=add(pivot,cut(.071,1,.071,brass,0,.5,0,.018));
-    let lastDrive=NaN;
-    const setLever=drive=>{
-      if(lastDrive===drive)return;
-      operator.poseManaged(.03,ox,.58,oz,facing,0,false,false,"sit");
-      operator.wear.bend("R",-.71-drive*.64);
-      if(!operator.wear.fitted)operator.parts.armR.rotation.x=-.84-drive*.36;
-      S.updateWorld(operator.root);
-      const hand=grip.world;
-      if(Number.isNaN(lastDrive)){
-        pivot.position.x=operatorAt.controlX;pivot.position.y=.72;pivot.position.z=operatorAt.controlZ;
-        add(pivot,M.merge(cut(.29,.72,.31,ebony,0,-.36,0,.036),
-          cut(.33,.12,.35,metal,0,.01,0,.04)));
-      }
-      lastDrive=drive;
-      const dx=hand[12]-pivot.position.x,dy=hand[13]-pivot.position.y,dz=hand[14]-pivot.position.z;
-      lever.rotation.x=Math.atan2(dz,dy);lever.rotation.z=-Math.atan2(dx,Math.hypot(dy,dz));
-      lever.scale.y=Math.hypot(dx,dy,dz);
-      handle.position.x=hand[12];handle.position.y=hand[13];handle.position.z=hand[14];
+    const restBend=-1.08,throwAngle=.36;
+    const poseArm=drive=>{
+      operator.wear.bend("R",restBend-drive*.18);
+      operator.poseManaged(.03,ox,.58,oz,facing,0,false,false,"sit",stoolPose);
+      if(!operator.wear.fitted)operator.parts.armR.rotation.x=-1.02-drive*.10;
     };
-    const liftPose=(y,open,drive=0,eye=null,release=0)=>{
+    poseArm(0);S.updateWorld(operator.root);
+    // The spindle is beside the elbow. The crank and its cross-grip turn together as one rigid piece.
+    const px=operatorAt.controlX,pz=operatorAt.controlZ,hx=grip.world[12],hy=grip.world[13],hz=grip.world[14];
+    const py=hy-.052,length=Math.hypot(hx-px,hy-py),restAngle=Math.atan2(px-hx,hy-py);
+    const gunmetal="#474344",nickel="#b5aaa0",wood="#58372c";
+    const spindle=add(car,null,px,py,pz);
+    const axial=(profile,color)=>M.turnedX(turned(profile,color,.29),Math.PI/2);
+    const body=M.merge(axial([[0,-.083],[.094,-.083],[.113,-.065],[.116,-.045],[.116,.036],[.099,.053],[0,.053]],gunmetal),
+      axial([[.080,-.084],[.083,-.089],[.085,-.082]],nickel),
+      M.tube({path:t=>({x:.19*(1-t)*(1-t),y:(.43-py)*(1-t),z:.48*(1-t)*(1-t)}),
+        radius:t=>.045+.024*(1-t),rings:12,segments:12,colorFn:()=>gunmetal,emissive:.32}));
+    body.chrome=.13;add(spindle,body);
+    const arm=turned([[.049,0],[.051,.025],[.038,.067],[.025,length*.66],[.026,length-.034],[.037,length-.02],[.037,length]],nickel,.26);
+    arm.chrome=.18;
+    const crank=add(spindle,arm),gripZ=hz-pz;
+    add(crank,M.merge(axial([[0,-.036],[.035,-.036],[.043,-.020],[.043,.042],[.036,.052]],gunmetal),
+      axial([[.032,.047],[.038,.055],[.039,.068]],nickel),
+      axial([[.033,.064],[.045,.082],[.048,gripZ],[.041,gripZ+.069],[.023,gripZ+.081],[0,gripZ+.083]],wood)),0,length);
+    let lastDrive=0;
+    crank.rotation.z=restAngle;
+    const setLever=drive=>{
+      if(drive===lastDrive)return;
+      lastDrive=drive;crank.rotation.z=restAngle-drive*throwAngle;poseArm(drive);
+    };
+    const liftPose=(y,open,drive=0,eye=null,release=0,landingOpen=open)=>{
       frontIce.position.y=release*height;frontIce.visible=release<1;
-      car.position.y=y;foldGate(y===0?open:0);setLever(drive);
+      car.position.y=y;foldGate(y===0?landingOpen:0);setLever(drive);
       for(const wall of sides){
         const away=eye?wall.side*(eye[wall.axis]-(wall.axis==="x"?x:z)):0;
         // Orbit cutaways affect the eye only. The polished floor still captures the physical ice.

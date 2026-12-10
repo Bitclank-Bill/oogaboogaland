@@ -580,7 +580,7 @@
     o[0] = aw * bx + ax * bw + ay * bz - az * by; o[1] = aw * by - ax * bz + ay * bw + az * bx; o[2] = aw * bz + ax * by - ay * bx + az * bw; o[3] = aw * bw - ax * bx - ay * by - az * bz; return o; };
   const qrot = (o, q, x, y, z) => { const qx = q[0], qy = q[1], qz = q[2], qw = q[3], tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
     o[0] = x + qw * tx + qy * tz - qz * ty; o[1] = y + qw * ty + qz * tx - qx * tz; o[2] = z + qw * tz + qx * ty - qy * tx; return o; };
-  const ID = [0, 0, 0, 1], FORES = ["foreR", "foreL"];
+  const ID = [0, 0, 0, 1], FORES = ["foreR", "foreL"], SHINS = ["shinR", "shinL"];
   // A bone's turn in its rig's frame (below the rig's root), into `out`.
   const turnOf = (bone, r, out, chain) => { out[0] = out[1] = out[2] = 0; out[3] = 1; chain.length = 0;
     for (let n = bone; n && n !== r.root; n = n.parent) chain.push(n);
@@ -661,6 +661,16 @@
       bent.foreL = bends.foreL - 1.15 * itemK; bent.foreR = bends.foreR;
       if (r.armL && (bent.foreL || bent.foreR)) { const axes = elbowAxes(form);
         for (let i = 0; i < 2; i++) { const fore = FORES[i], a = bent[fore]; if (!a) continue; const k = axes[fore], s = Math.sin(a / 2); qa[0] = k[0] * s; qa[1] = k[1] * s; qa[2] = k[2] * s; qa[3] = Math.cos(a / 2); const q = r[fore].quaternion; qmul(q, qa, q); } }
+      // On a stool the thighs keep the seated pose, while the calves and shoes hang as they do standing.
+      if (state.stool) {
+        const standing = ref(form);
+        for (const shin of SHINS) {
+          turnOf(r[shin].parent, r, qa, chain);
+          qa[0] = -qa[0]; qa[1] = -qa[1]; qa[2] = -qa[2];
+          turnOf(standing[shin], standing, qb, chain);
+          qmul(r[shin].quaternion, qa, qb);
+        }
+      }
       // the second rig (the outfit's side of a veil) in the same pose
       const r2 = second && rigs[second] ? rigs[second].r : null;
       lean(r, weld, host.swap);

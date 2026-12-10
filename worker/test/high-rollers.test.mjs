@@ -59,6 +59,35 @@ test("lift calls coalesce, seats are exclusive and a visit survives losing chips
   assert.equal(R.guest(restored,2),undefined);
   assert.equal(R.delay(restored,mid+30000),Infinity);
 });
+test("the lower guard grips and shuts the gate on the shared clock before the car moves",()=>{
+  const s=R.fresh(),t=1000,pose={};
+  R.request(s,player(1),0,true,t);
+  const trip=s.trip;
+  M.cabin(trip,t+100,pose);assert.ok(pose.grab>0);assert.equal(pose.gate,1);
+  M.cabin(trip,t+500,pose);assert.equal(pose.grab,1);assert.ok(pose.gate<1 && pose.gate>0);assert.equal(pose.y,0);
+  M.cabin(trip,t+1500,pose);assert.equal(pose.gate,0);assert.equal(pose.y,0);
+  trip.riders.length=0;
+  M.cabin(trip,trip.close+M.doors+100,pose);assert.equal(pose.gate,0);assert.ok(pose.y>0);
+  const call=R.fresh();R.request(call,player(2,lift.x,M.height,lift.deckExitZ),M.height,true,t);
+  M.cabin(call.trip,t+500,pose);assert.equal(pose.grab,1);assert.ok(pose.gate<1 && pose.gate>0);
+  M.cabin(call.trip,t+M.doors,pose);assert.equal(pose.gate,0);
+});
+test("the terrace rope waits for the car, clears the aisle when parked, and closes before descent",()=>{
+  const {z,x}=M.stanchion,pose={},start=1000;
+  for(const boarding of [0,M.board]){
+    const trip={from:0,to:M.height,start,close:start+boarding},dock=trip.close+M.doors+M.travel;
+    M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);
+    M.cabin(trip,dock+900,pose);assert.equal(pose.ropeGrip,1);assert.equal(pose.y,M.height);
+    assert.ok(pose.ropeClosed>0 && pose.ropeClosed<1);
+    M.cabin(trip,dock+2000,pose);assert.equal(pose.ropeClosed,0);
+    assert.equal(M.ropeClear(0,z,.3,pose.ropeClosed),true);
+    assert.equal(M.ropeClear(x,z,.3,pose.ropeClosed),false);
+    trip.from=M.height;trip.to=0;
+    M.cabin(trip,start+550,pose);assert.equal(pose.ropeGrip,1);assert.equal(pose.y,M.height);
+    M.cabin(trip,trip.close+M.doors,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.y,M.height);
+    assert.equal(M.ropeClear(0,z,.3,pose.ropeClosed),false);
+  }
+});
 test("low intruders can evade, two guards reserve only one target, recovery survives a wake and clears the pane",()=>{
   const s=R.fresh(),p=player(7,0,22,-30),players=new Map([[7,p]]);
   R.visit(s,p,false,1000);assert.equal(s.chase.length,0);
