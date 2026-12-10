@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL=globalThis.BL=globalThis.BL || {};
-  const bounds=Object.freeze({x0:-20,x1:20,z0:-69.5,z1:-37,ceiling:9.3,deck:9.9});
+  const bounds=Object.freeze({x0:-20,x1:20,z0:-69.5,z1:-37,ceiling:8.4,deck:9.9});
   const stations=[
     ["Counting machine",-15.5,-49,3.2,2,1.6,"The rollers count a demonstration batch of 21 chips."],
     ["Sorting bench",-8.2,-49,3.4,2,1.2,"The sorter separates chips into three denominations."],

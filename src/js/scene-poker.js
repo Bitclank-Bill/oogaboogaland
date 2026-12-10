@@ -3785,7 +3785,7 @@
       // The doors open to a walker; a tap on them from inside says so.
       input.add(entry.target,{kind:"chapelDoor",pickRay:ray=>salon===0?entry.pickRay(chapelRay(ray)):Infinity});targets.push(entry.target);
     };
-    treasury=preparedTreasury;preparedTreasury=null;
+    treasury=preparedTreasury;preparedTreasury=null;renderOpts.iceAt=treasury.iceAt;
     salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", treasury.storageDoor, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry); S.addChild(root, salons.root);
     rollerBeam = BL.sleepBeam ? BL.sleepBeam.create({ root, capacity: 3 }) : null;
     const shard = BL.pokerGlazing.parts(ctx.renderer.kind === "canvas2d").shard;
@@ -4780,7 +4780,15 @@
     c.fillStyle = "#f4dda2"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(startingText, Math.round(at.x), y + 17);
     c.restore();
   };
-  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project); drawStarting(c, project); drawNotes(c, project); drawHeld(c, project); drawCaught(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };
+  const extra = (c, project) => {
+    if(renderer.kind==="canvas2d"){
+      const ice=treasury.iceAt(camera.position);
+      if(ice){
+        c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=ice.strength*.72;
+        c.fillStyle="#518da1";c.fillRect(0,0,c.canvas.width,c.canvas.height);c.restore();
+      }
+    }
+    remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project); drawStarting(c, project); drawNotes(c, project); drawHeld(c, project); drawCaught(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };
   const onKey = e => {
     if (blackjack?.active) return blackjack.key(e);
     if (blackjack?.nearby >= 0 && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && ["y","v"].includes(e.key.toLowerCase())) {
@@ -4832,7 +4840,7 @@
     unlistenRollers();unlistenRollers=null;rollerState=null;
     endBeam();if(rollerBeam){rollerBeam.dispose();rollerBeam=null;}shardNodes.length=0;guardHeading=NaN;shownImpact=launchFrom.event=-1;
     suiteVisit.dispose();suiteVisit=null;
-    unlistenExhibits();unlistenExhibits=null;treasury=null;stationActive=-1;
+    unlistenExhibits();unlistenExhibits=null;delete renderOpts.iceAt;treasury=null;stationActive=-1;
     photo.dispose();photo=null;basement=terraceScope=updateWall=shownWins=null;
     telescope.dispose(); telescope = null; byScope = false;
     roomLeave.removeEventListener("close", roomLeaveClosed); roomLeave.removeEventListener("click", onRoomLeave);

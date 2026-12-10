@@ -2178,9 +2178,50 @@ uniform float uBloomStrength;
 uniform sampler2D uDepth;
 uniform vec4 uShaft;
 uniform vec3 uShaftColor;
+// Optional solid ice around the lens. The scene supplies the cut piece containing
+// the camera; the ordinary composite samples its scene texture once outside it.
+uniform float uIce;
+uniform vec3 uIceMin, uIceMax, uIceEye;
+uniform mat4 uIceInverse;
 out vec4 oColor;
+uniform sampler2D uIceGrain;
+float iceGrain(vec2 p) {
+  // Mirror the mineral photograph at each tile edge. Sample the first of the
+  // three atlas views with a small inset so filtering stays within that view.
+  vec2 uv=.002+.996*(1.0-abs(mod(p,2.0)-1.0));
+  return dot(texture(uIceGrain,vec2(uv.x/3.0,uv.y)).rgb,vec3(.24,.58,.18));
+}
+vec3 throughIce(vec3 scene) {
+  vec4 a=uIceInverse*vec4(vUv*2.0-1.0,-1.0,1.0);
+  vec4 b=uIceInverse*vec4(vUv*2.0-1.0, 1.0,1.0);
+  vec3 ray=normalize(b.xyz/b.w-a.xyz/a.w);
+  vec3 side=mix(uIceMin,uIceMax,step(vec3(0),ray));
+  vec3 steps=abs(side-uIceEye)/max(abs(ray),vec3(.00001));
+  float travel=clamp(min(steps.x,min(steps.y,steps.z)),.0,5.0);
+  // Integrate intersecting sheets of grain along the sightline. Anchoring both
+  // cuts in world space gives the mineral depth as the lens travels through it.
+  float cloud=0.0, vein=0.0;
+  vec2 slope=vec2(0);
+  for(int i=0;i<4;i++){
+    float t=(float(i)+.5)*.25;
+    vec3 q=uIceEye+ray*t*travel;
+    vec2 cut=q.xz*.31+q.y*vec2(.46,-.28);
+    float g=iceGrain(cut),crossGrain=iceGrain(q.zy*.41+q.x*vec2(.15,.39));
+    cloud+=.25*(.65*g+.35*crossGrain);
+    vein=max(vein,smoothstep(.56,.92,g)*(.35+.65*crossGrain)*(1.0-.55*t));
+    slope+=vec2(iceGrain(cut+vec2(.009,0))-g,iceGrain(cut+vec2(0,.009))-g);
+  }
+  float scatter=uIce*(1.0-exp(-1.3*travel));
+  vec2 uv=clamp(vUv+scatter*(.024*slope+.003*vec2(ray.z,-ray.x)),.003,.997);
+  vec2 spread=vec2(.0018,.0011)*scatter;
+  vec3 refracted=(texture(uScene,uv).rgb*2.0+texture(uScene,uv+spread).rgb+texture(uScene,uv-spread).rgb)*.25;
+  vec3 transmission=exp(-travel*(.66+.95*cloud)*vec3(1.50,.66,.42));
+  vec3 frost=mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.22,.74,cloud));
+  return mix(scene,refracted*transmission+(frost+vec3(.26,.37,.40)*vein)*(1.0-transmission),uIce);
+}
 void main() {
   vec3 col = texture(uScene, vUv).rgb;
+  if(uIce>0.0) col=throughIce(col);
   // Sun shafts: open sky marched toward the sun's place on screen, so the light streams past every
   // silhouette standing in front of it.
   if (uShaft.z > 0.0) {
@@ -2514,7 +2555,7 @@ void main() {
         line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
         sky: compile(QUAD_VS, SKY_FS, ["uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
-        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor"])
+        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
       };
       programs = res.programs;
       rigPrograms = null; rigProgramsReady = false; rigFailure = null;
@@ -5970,6 +6011,19 @@ uniform float uDiffuseFloor;`)
         fullscreen(pg.blur, f.wide[1].fb, ww, wh);
       }
       gl.useProgram(pg.composite.prog);
+      const ice=opts.iceAt && opts.iceAt(camera.position), strength=ice?ice.strength:0;
+      if(pg.composite.iceStrength!==strength){
+        gl.uniform1f(pg.composite.u.uIce,strength);pg.composite.iceStrength=strength;
+      }
+      if(strength){
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D,recordFor(ice.grain).imageTexture || res.matrixTexture);
+        gl.uniform1i(pg.composite.u.uIceGrain,3);
+        mat4.invert(invViewProj,viewProj);
+        gl.uniformMatrix4fv(pg.composite.u.uIceInverse,false,invViewProj);
+        gl.uniform3f(pg.composite.u.uIceEye,camera.position.x,camera.position.y,camera.position.z);
+        gl.uniform3fv(pg.composite.u.uIceMin,ice.min);gl.uniform3fv(pg.composite.u.uIceMax,ice.max);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, f.color);
       gl.uniform1i(pg.composite.u.uScene, 0);

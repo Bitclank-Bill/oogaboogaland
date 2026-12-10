@@ -45,65 +45,50 @@
       if(frost){g.glassOpacity=.86;g.glassGrazing=.12;}
       return g;
     };
-    // One continuous material on each slab, subdivided for local Canvas face ordering.
-    const floorThickness=.50;
-    const slab=(y,h)=>{
-      const g=M.geometry(),tone=BL.math.hexToRgb("#497892"),light=BL.math.hexToRgb("#628da6");
-      for(let j=0;j<5;j++)for(let i=0;i<8;i++){
-        const x=bounds.x0+i*5,z=bounds.z0+j*6.5;
-        const corners=[[x,z],[x,z+6.5],[x+5,z+6.5],[x+5,z]];
-        const top=corners.map(([xx,zz])=>M.pushVert(g,xx,y,zz));
-        const bottom=corners.map(([xx,zz])=>M.pushVert(g,xx,y-h,zz));
-        const color=(i+j)%3?tone:light,finish={emissive:.32};
-        M.face(g,top,color,finish);
-        M.face(g,[bottom[3],bottom[2],bottom[1],bottom[0]],color,finish);
-        // Close only the perimeter. Its narrow facets use the same ice atlas and frost as the broad faces.
-        const rim=(a,b)=>M.face(g,[top[a],bottom[a],bottom[b],top[b]],color,finish);
-        if(i===0)rim(0,1);
-        if(j===4)rim(1,2);
-        if(i===7)rim(2,3);
-        if(j===0)rim(3,0);
+    // Cut each architectural piece from one solid. Split only its long faces
+    // for Canvas painter ordering; all facets sample the same world-space grain.
+    let grain=null;
+    const slabs=[],thickness=bounds.deck-bounds.ceiling;
+    const slab=(x0,y0,z0,x1,y1,z1)=>{
+      const w=x1-x0,h=y1-y0,d=z1-z0,cut=.065;
+      const block=bevel((x0+x1)/2,(y0+y1)/2,(z0+z1)/2,w,h,d,"#6891a9",cut);
+      const g=M.geometry(),v=block.verts;
+      const frost=BL.math.hexToRgb("#abcbd4");
+      for(const f of block.faces){
+        const ids=f.i.map(i=>i*3);
+        if(ids.length!==4){M.face(g,ids.map(i=>M.pushVert(g,v[i],v[i+1],v[i+2])),frost,f);continue;}
+        const [a,b,,e]=ids,ux=v[b]-v[a],uy=v[b+1]-v[a+1],uz=v[b+2]-v[a+2];
+        const vx=v[e]-v[a],vy=v[e+1]-v[a+1],vz=v[e+2]-v[a+2];
+        const bevelled=Number(ux!==0)+Number(uy!==0)+Number(uz!==0)>1 ||
+          Number(vx!==0)+Number(vy!==0)+Number(vz!==0)>1;
+        const nx=Math.ceil(Math.hypot(ux,uy,uz)/5),ny=Math.ceil(Math.hypot(vx,vy,vz)/5);
+        for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
+          const u=i/nx,t=j/ny;
+          const k=M.pushVert(g,v[a]+u*ux+t*vx,v[a+1]+u*uy+t*vy,v[a+2]+u*uz+t*vz);
+          if(i && j)M.face(g,[k-nx-2,k-nx-1,k,k-1],bevelled?frost:f.color,f);
+        }
       }
       ice(g,true);
       if(g.imageSurface){
-        // Sample a narrow course of the wall-height ice grain along the rim.
-        g.imageSurface.atlasMin[1]=-floorThickness;
-        g.imageSurface.atlasMax[1]=bounds.deck;
+        g.imageSurface.atlasMin=[bounds.x0,-thickness,bounds.z0];
+        g.imageSurface.atlasMax=[bounds.x1,bounds.deck,bounds.z1];
       }
+      if(!grain)grain=g;
+      else if(g.imageSurface)g.imageSurface.owner=grain;
       node(g);
+      slabs.push({min:[x0,y0,z0],max:[x1,y1,z1]});
     };
-    slab(0,floorThickness);slab(bounds.deck,.6);
-    const COURSES=4,course=bounds.ceiling/COURSES,depth=(bounds.z1-bounds.z0)/9;
-    for(const x of [bounds.x0+.45,bounds.x1-.45]){
-      const side=x<0?1:-1;
-      const blocks=[];
-      for(let i=0;i<9;i++)for(let j=0;j<COURSES;j++){
-        const z=bounds.z0+(i+.5)*depth,y=(j+.5)*course;
-        blocks.push(bevel(x,y,z,.90,course+.02,depth,(i+j)%2?"#436e89":"#527e98",.18));
-        if((i+j)%3===0)blocks.push(M.beam(x+side*.44,y-course*.44,z-.8,x+side*.44,y+course*.45,z+.9,.045,"#90bdd0",.54));
-      }
-      node(ice(M.merge(...blocks)));
-    }
-    const back=[];
-    for(let i=0;i<10;i++)for(let j=0;j<COURSES;j++)back.push(bevel(bounds.x0+2+i*4,(j+.5)*course,-69.05,4.02,course+.02,.9,
-      (i+j)%2?"#46758b":"#365d76",.15));
-    node(ice(M.merge(...back)));
-    // Solid ice from the west wall to the west jamb, behind the High Rollers lift too, just inside the hall's glass, so
-    // the vault is closed all along that side of its doorway.
-    const beside=[],from=bounds.x0+.9,to=-3.9;
-    for(let j=0;j<COURSES;j++)beside.push(bevel((from+to)/2,(j+.5)*course,-37.6,to-from,course+.02,.9,j%2?"#46758b":"#365d76",.15));
-    node(ice(M.merge(...beside)));yield* BL.buildTasks.pause(slice);
-    // The lower casino roof meets a solid ice return along its actual faceted elevation.
-    const returnWall=M.geometry();
-    for(let x=bounds.x0;x<bounds.x1;x+=.5){
-      const a=Math.min(bounds.ceiling,BL.pokerVault.surfaceAt(x,lite)),b=Math.min(bounds.ceiling,BL.pokerVault.surfaceAt(x+.5,lite));
-      if(a===bounds.ceiling && b===bounds.ceiling)continue;
-      for(const z of [-37,-37.9]){
-        const v=[[x,a],[x+.5,b],[x+.5,bounds.ceiling],[x,bounds.ceiling]].map(([xx,y])=>M.pushVert(returnWall,xx,y,z));
-        M.face(returnWall,z===-37?v:v.reverse(),BL.math.hexToRgb("#59879d"),{emissive:.32});
-      }
-    }
-    node(ice(returnWall));
+    const {x0,x1,z0,z1,ceiling,deck}=bounds,wall=.90;
+    slab(x0,ceiling,z0,x1,deck,z1);
+    slab(x0,-thickness,z0,x1,0,z1);
+    slab(x0,0,z0,x0+wall,ceiling,z1);
+    slab(x1-wall,0,z0,x1,ceiling,z1);
+    slab(x0+wall,0,z0,x1-wall,ceiling,z0+wall);
+    // Leave the brass arch and the approach from the gaming floor open.
+    slab(x0+wall,0,z1-wall,-3.9,ceiling,z1);
+    slab(3.9,0,z1-wall,x1-wall,ceiling,z1);
+    slab(-3.9,5.45,z1-wall,3.9,ceiling,z1);
+    yield* BL.buildTasks.pause(slice);
     for(const side of [-1,1]){
       const x=side*3.48;
       parts.push(bevel(x,3.01,-35.88,.84,6.02,.91,"#578299",.17));
@@ -130,8 +115,6 @@
       for(const y of [.25,bounds.ceiling*.34,bounds.ceiling*.66,bounds.ceiling-.3])parts.push(bevel(x,y,z,1.70,.17,1.70,brass));
       const xx=x+(x<0?.84:-.84);parts.push(box(xx,4.45,z,.25,.67,.38,"#ffc27e",.93));
     }
-    for(const x of [-4.5,4.5])parts.push(box(x,bounds.ceiling-.09,-53.25,.18,.18,31,brass));
-    for(const z of [-43,-59])parts.push(box(0,bounds.ceiling-.09,z,38,.18,.18,brass));
     for(const x of [-4.5,4.5])parts.push(box(x,.002,-53.25,.035,.004,30,brass));
     install();
     parent=furnishings;
@@ -239,7 +222,36 @@
       bevel(0,1.34,0,2.05,2.68,.29,brass),bevel(0,1.34,.15,1.82,2.48,.12,green),
       box(.63,1.15,.26,.13,.32,.12,gold)),access[2],0,access[3]);
     label("COLD STORAGE",access[2],2.15,access[3]+.25,.038);
-    return {root,furnishings,moving,storageDoor,started:new Float64Array(stations.length),promptAfter:0};
+    const medium={min:[0,0,0],max:[0,0,0],strength:0,grain},at=[0,0,0];
+    const iceAt=p=>{
+      if(!root.visible || p.x<x0 || p.x>x1 || p.y>deck || p.y< -thickness || p.z<z0 || p.z>z1)return null;
+      at[0]=p.x;at[1]=p.y;at[2]=p.z;
+      for(const slab of slabs){
+        const lo=slab.min,hi=slab.max;
+        if(p.x<lo[0] || p.x>hi[0] || p.y<lo[1] || p.y>hi[1] || p.z<lo[2] || p.z>hi[2])continue;
+        let depth=Infinity;
+        for(let axis=0;axis<3;axis++){
+          const u=(axis+1)%3,v=(axis+2)%3;
+          let low=lo[axis],high=hi[axis],previous;
+          // Follow touching intervals on this axis. An internal joint between
+          // the wall and the lid is still ice, even exactly on their common face.
+          do{
+            previous=high-low;
+            for(const other of slabs){
+              const l=other.min,h=other.max;
+              if(at[u]<l[u] || at[u]>h[u] || at[v]<l[v] || at[v]>h[v] || l[axis]>high || h[axis]<low)continue;
+              low=Math.min(low,l[axis]);high=Math.max(high,h[axis]);
+            }
+          }while(high-low>previous);
+          medium.min[axis]=low;medium.max[axis]=high;
+          depth=Math.min(depth,at[axis]-low,high-at[axis]);
+        }
+        const t=Math.min(1,depth/.19);
+        medium.strength=t*t*(3-2*t);return medium;
+      }
+      return null;
+    };
+    return {root,furnishings,iceAt,moving,storageDoor,started:new Float64Array(stations.length),promptAfter:0};
   };
   BL.pokerTreasury=Object.freeze({bounds,stations,inside,walled,throat,clear,near,buildSteps});
 })();
