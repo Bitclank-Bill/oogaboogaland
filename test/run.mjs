@@ -41599,6 +41599,15 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     use(2);
     const visitsLocked=route.pop()===-1;
     ride(true);
+    const deckY=BL.rollerMotion.height, deckWalks=[];
+    for(const [x,start,end] of [[-5,-42,-38],[6,-42,-38],[-10,-42,-35.65],[-10,-35.65,-42]]){
+      D.pilot.navigate({position:{x,y:deckY,z:start},yaw:0,pitch:.17,dist:3});
+      const forward=end<start;
+      let lowest=deckY;
+      const reached=hold(forward?"w":"s",()=>forward?feet.z<=end:feet.z>=end,4,
+        ()=>{lowest=Math.min(lowest,feet.y-walker.baseY);});
+      deckWalks.push(reached && P.salon===2 && Math.abs(feet.y-walker.baseY-deckY)<.02 && lowest>=deckY-.02);
+    }
     const roof=P.salons.roofScope.station;
     D.pilot.navigate({position:{x:roof.x+1.2,z:roof.z,y:roof.y-1.62},yaw:0,pitch:.17,dist:3});
     D.pilot.action(); __ooga.advance(.1,1/30);
@@ -41629,7 +41638,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     __ooga.advance(.15,1/30);
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
-    return { fog, route, rides, visitsLocked, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
+    return { fog, route, rides, deckWalks, visitsLocked, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
       lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   {
@@ -41660,6 +41669,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("poker sky: the 83.2 m shadow and 1:100 donor advance on the scene clock and center in the eyepiece", route.sky);
   record("poker terrace: use the telescope, aim, magnify, reacquire the moon and leave the eyepiece", route.scope);
   record("poker rooms: the icy ₿IFRÖST core turns on its pedestal in Cold Storage and leaves the view on exit", route.icyCore && route.hidden);
+  record("poker roof: both sides of the casino-facing ice strip and both directions across the lift bridge support a walking player at deck height",
+    route.deckWalks.every(Boolean),JSON.stringify(route.deckWalks));
   record("poker lift: the cabin carries the visitor between floors in both directions",route.rides.length===2 && route.rides.every(Boolean),JSON.stringify(route.rides));
   record("poker rooms: whitepaper, founder's pass, vault and lift lead to their rooms, 21 visits alone cannot grant entry, and all routes return",
     route.reached && route.sitting && route.stood && route.collected && route.route.join() === "-1,-1,0,0,-1,1,-1,-1,2,-1" && route.visitsLocked && route.saved.visits === 21 && route.saved.lounge && route.saved.pass && !route.saved.bigWin, JSON.stringify(route));

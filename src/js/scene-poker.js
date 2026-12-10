@@ -1037,6 +1037,9 @@
     if(actor && actor!==avatar)return 0;
     if(liftRide || tubeRise>0)return avatar.root.position.y-avatar.baseY;
     if(roofLevel() || roofApproach()){
+      // The casino walkway runs underneath the front of the ice slab and the lift bridge.
+      const r=BL.pokerSalons;
+      if(r.onDeck(x,z) || r.onBridge(x,z))return r.ROOMS[2].y;
       if(x>=BL.pokerTerrace.inner)return 0;
       if(overWater(x,z))return BL.pokerFloor.TOP;
       if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
