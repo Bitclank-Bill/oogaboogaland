@@ -403,7 +403,7 @@
     length: 84,
     captions: [
       [0, "The whitepaper · Satoshi Nakamoto, 31 October 2008", { wait: 4.3 }],
-      [3, "Nine pages, posted to the cryptography mailing list: \"a purely peer-to-peer version of electronic cash\".", { wait: 2.3 }],
+      [3, "Nine pages, posted to the cryptography mailing list: \"a purely peer-to-peer version of electronic cash\".", { wait: 3.9 }],
       [11, "It joins pieces that already stood in this room. First, signatures: a coin is a chain of them, each owner signing it over to the next.", { wait: 1.3 }],
       [21, "But a signature cannot stop the same coin being signed over twice. Something has to say which transfer came first.", { wait: 1.5 }],
       [29, "So, second, a timestamp chain. Nodes gather transactions into a block and stamp it by proof of work, each block holding the hash of the one before.", { wait: 2.6 }],

@@ -50,11 +50,11 @@ A caption may carry a third element of marks. All but `wait` are read by the rec
 [46, "Its hash changes, and every hash above it, up to the root. Tampering shows.", { land: true }],
 ```
 
-A mark changes no clip's name: record the line again with `--force`.
+A mark, like a wording in `EAR` or a spoken form, changes no clip's name (the name hashes the screen text alone), so no check sees the old recording: record the line again with `--force`.
 
 ## Timing
 
-A slower voice says many lines in longer than the show leaves them before the next caption. The engine holds the show's clock for a line still being said, which stands the hologram still. So a caption whose recording, in its longer voice, runs past the next caption carries `wait`: the seconds it needs, with 0.3 s to spare. While reading aloud is on, the show runs evenly slower over that line's gap by that much (`update` in the engine), its parts and its words keeping step, and the line ends as the next one is due; with it off the show runs at its own pace. After recording, set `wait` from the recorder's log, the longer of the two voices' clip, less the gap to the next caption (or to the show's last 2.5 s), plus 0.3 s, rounded up to a tenth. Each line of the log is the voice, the clip, its seconds, its bytes and what was said.
+A slower voice says many lines in longer than the show leaves them before the next caption. The engine holds the show's clock for a line still being said, which stands the hologram still. So a caption whose recording, in its longer voice, runs past the next caption carries `wait`: the seconds it needs, with 0.3 s to spare. While reading aloud is on in a recorded voice and the game's sound is not muted, the show runs evenly slower over that line's gap by that much (`update` in the engine), its parts and its words keeping step, and the line ends as the next one is due; otherwise the show runs at its own pace. The unit check `genesis voice` fails when a clip, after a re-recording, no longer fits its gap as its `wait` slows it. After recording, set `wait` from the recorder's log, the longer of the two voices' clip, less the gap to the next caption (or to the show's last 2.5 s), plus 0.3 s, rounded up to a tenth. Each line of the log is the voice, the clip, its seconds, its bytes and what was said.
 
 ## Wording for the ear
 

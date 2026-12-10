@@ -292,7 +292,7 @@
       [22, "Now add one point, G, to itself again and again: G, 2G, 3G… The point jumps about the curve.", { wait: 1.7 }],
       [31, "Going forward is easy. Given only where it landed, finding how many jumps it took is hard.", { wait: 1.1 }],
       [38, "So the count is a private key, and the landing point its public key. A 256-bit key matches a 3,072-bit RSA key.", { wait: 4.5 }],
-      [47, "In Bitcoin: this very equation, secp256k1, over a 256-bit prime field. Small keys keep every transaction short.", { wait: 5.7 }],
+      [47, "In Bitcoin: this very equation, secp256k1, over a 256-bit prime field. Small keys keep every transaction short.", { wait: 7.4 }],
       [55, "A private key is a number; the public key is that many additions of G. Every spend is signed with it: ECDSA, and Schnorr since Taproot in 2021.", { wait: 4.9 }]
     ],
     build(S) {

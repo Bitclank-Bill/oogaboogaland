@@ -686,13 +686,14 @@
       get t() { return t; },
       update(dt, px, pz) {
         if (ended) return;
-        // Reading aloud, a line marked `wait` (seconds) slows the show evenly over its gap, so its recording, longer
-        // than the gap, ends as the next line is due and the hologram never stands still waiting for it. A line still
+        // Reading aloud in a recorded voice that is heard (the game's sound not muted), a line marked `wait` (seconds)
+        // slows the show evenly over its gap, so its recording, longer than the gap, ends as the next line is due and
+        // the hologram never stands still waiting for it. A line still
         // being said holds the clock just short of the next one (or of the last one's going).
         let pass = dt;
         if (line >= 0 && stopping < 0) {
           const next = line + 1 < script.captions.length ? script.captions[line + 1][0] : script.length - 2.5, marks = script.captions[line][2];
-          if (aloud && marks && marks.wait) pass *= (next - script.captions[line][0]) / (next - script.captions[line][0] + marks.wait);
+          if (aloud && marks && marks.wait && clips() && !(o.sound && o.sound.muted)) pass *= (next - script.captions[line][0]) / (next - script.captions[line][0] + marks.wait);
           if (speaking && t + pass >= next - VOICE.lead) { held += dt; if (held < VOICE.hold) pass = Math.max(0, next - VOICE.lead - t); else hush(); }
         }
         t += pass;
