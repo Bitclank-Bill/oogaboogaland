@@ -37,6 +37,14 @@ export const over=p=>p.x>=bounds.x0 && p.x<=bounds.x1 && p.z>=bounds.z0 && p.z<=
 export const deck=p=>over(p) && p.y<H+2.75;
 const hovering=p=>p.y>H+1.25;
 export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x-lift.x)<3.3 && (Math.abs(p.z-(floor?lift.deckExitZ:lift.floorExitZ))<2 || M.cabinClear(p.x,p.z,0));
+// The shaft has two guarded thresholds. A person already inside can always move out.
+export function vacantEntry(s,from,to,now){
+  const inside=p=>Math.abs(p.x-lift.x)<2.22 && Math.abs(p.z-lift.z)<2.22;
+  if(!inside(to) || inside(from))return false;
+  const floor=Math.abs(to.y)<.40?0:Math.abs(to.y-H)<.40?H:null;
+  if(floor===null)return false;
+  return s.trip?s.trip.from!==floor || now>=s.trip.close-950:s.floor!==floor;
+}
 export const guest=(s,id)=>s.grants.find(g=>g.id===id);
 export const passenger=(s,id)=>s.trip?.riders.find(r=>r.id===id);
 export const controlled=(s,id)=>!!passenger(s,id) || s.catch?.id===id;
@@ -67,15 +75,24 @@ function start(s,to,now,empty){
   const close=now+(empty?0:M.board),arrive=close+2*M.doors+M.travel;
   s.trip={from:s.floor,to,close,arrive,end:arrive+M.exit,riders:[]};
 }
+// A delayed exit from an earlier ride cannot remove anyone from a later manifest.
+export function exitTrip(s,p,close,now){
+  const id=p.id,rider=passenger(s,id);
+  if(!rider || s.trip.close!==close)return false;
+  M.rider(s.trip,rider,now,p);
+  remove(s.trip.riders,id);
+  s.calls=s.calls.filter(call=>call.id!==id);
+  return true;
+}
 export function request(s,p,floor,qualified,now){
   if(!near(p,floor) || controlled(s,p.id) || p.pokerVoice!=null || p.cabinet || p.j>1)return "Use the lift on foot with a free Ooga.";
-  if(!floor && !qualified)return "High Rollers requires 100,000 chips.";
-  if(!s.trip && s.floor!==floor){start(s,floor,now,true);return "Lift called. Board when the doors open.";}
+  if(!qualified && (!floor || s.floor!==floor || s.trip) && !guest(s,p.id))return "High Rollers requires 100,000 chips.";
+  if(!s.trip && s.floor!==floor){start(s,floor,now,true);return "Lift called. Step aboard when it arrives.";}
   if(!s.trip)start(s,floor?0:H,now,false);
   const trip=s.trip;
   if(trip.from!==floor || now>trip.close-950){
     if(trip.to!==floor && !s.calls.some(c=>c.floor===floor))s.calls.push({floor,id:p.id});
-    return "Wait for the lift to empty, then board.";
+    return trip.to===floor?"The lift is on its way.":"The guard will call the lift back after this trip.";
   }
   if(trip.riders.length>=4)return "The cabin is full.";
   let i=0;

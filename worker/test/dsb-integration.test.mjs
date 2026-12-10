@@ -708,6 +708,9 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   await a.call();await a.call();
   assert.equal(room.rollers.trip.riders.length,1);
   assert.equal(room.rollerPose(a.p,{x:4,y:1,z:5}),false);
+  accounts.set(4,120000);
+  const jumper=join(4);await jumper.call();
+  assert.equal(room.rollers.trip.riders.length,2);
   now=room.rollers.trip.close+3750;
   const step={x:lift.x-1,y:99,z:lift.z+.5,j:2};
   assert.ok(room.rollerPose(a.p,step));
@@ -720,6 +723,13 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   assert.equal(last(c).trip.riders[0].walkX,step.x);assert.equal(last(c).trip.riders[0].walkZ,step.z);
   assert.ok(last(a).admitted && !last(b).admitted);
   assert.ok(!JSON.stringify(last(b)).includes("chips"));
+  const close=room.rollers.trip.close;
+  const release=stamp=>room.webSocketMessage(jumper.p.ws,JSON.stringify({t:"lift",exit:stamp}));
+  await release(close-1);assert.equal(room.rollers.trip.riders.length,2);
+  await release(close);assert.equal(room.rollers.trip.riders.length,1);
+  assert.equal(jumper.p.y,globalThis.BL.rollerMotion.height/2);
+  assert.deepEqual(last(a).trip,last(c).trip);
+  assert.equal(last(c).trip.riders[0].id,1);
   room.rollers=structuredClone(saved.get("rollers"));
   now=room.rollers.trip.end;room.advanceRollers();
   assert.ok(room.deckGuest(1));
@@ -737,6 +747,18 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   now=held.end;room.advanceRollers();
   assert.equal(b.p.y,0);assert.equal(b.p.x,4.5);
   assert.ok(room.rollerPose(b.p,{x:4.5,y:0,z:-26}));
+  // The lower guard protects the vacancy; a call sends one empty car shared by both visitors.
+  const H=globalThis.BL.rollerMotion.height;
+  assert.equal(room.rollerPose(c.p,{x:lift.x,y:0,z:lift.z,j:0}),false);
+  await c.call();const down=room.rollers.trip;
+  assert.ok(down && down.to===0 && down.riders.length===0);
+  assert.deepEqual(last(a).trip,last(c).trip);
+  now=down.end;room.advanceRollers();
+  Object.assign(a.p,{x:lift.x,y:H,z:lift.deckExitZ});
+  assert.equal(room.rollerPose(a.p,{x:lift.x,y:H,z:lift.z,j:0}),false);
+  await room.webSocketMessage(a.p.ws,JSON.stringify({t:"lift",floor:H}));
+  assert.equal(last(c).trip.to,H);assert.equal(last(c).trip.riders.length,0);
+  assert.deepEqual(last(a).trip,last(c).trip);
 });
 
 test("suite grants permit a doorway crossing, never a direct jump, another guest or a stale generation",async()=>{

@@ -447,7 +447,7 @@ export class Room extends DurableObject {
       rollers.controlled(s,p.id) || (floor==null?!rollers.over(p):!rollers.near(p,floor)))return;
     p.rollerCheck=true;
     try{
-      const qualified=floor===rollers.HEIGHT || !!rollers.guest(s,p.id) || await rollers.qualifies(this.env,p.id);
+      const qualified=floor===rollers.HEIGHT && !s.trip && s.floor===floor || !!rollers.guest(s,p.id) || await rollers.qualifies(this.env,p.id);
       if(this.players.get(p.id)!==p || p.connectionToken!==token || !p.body || p.held || p.zone!=="emberden")return;
       if(check){
         this.send(p.ws,{t:"rollers",eligible:qualified});return;
@@ -470,7 +470,7 @@ export class Room extends DurableObject {
     const s=this.rollers;
     const rider=rollers.passenger(s,p.id);
     if(rider)return rollers.walkPose(s,rider,msg,Date.now());
-    if(s.catch?.id===p.id)return false;
+    if(s.catch?.id===p.id || rollers.vacantEntry(s,p,msg,Date.now()))return false;
     const grant=rollers.guest(s,p.id),chasing=s.chase.some(a=>a.id===p.id);
     if(rollers.over(msg)){
       if(grant)grant.until=0;
@@ -1214,7 +1214,15 @@ export class Room extends DurableObject {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
-    if(msg.t==="lift")return this.rollerEntry(p,msg.floor,msg.check);
+    if(msg.t==="lift"){
+      if(msg.exit!==undefined){
+        if(this.rollers && rollers.exitTrip(this.rollers,p,msg.exit,Date.now())){
+          this.saveAttachment(p);this.dirty=true;this.advanceRollers();this.scheduleFlush();
+        }
+        return;
+      }
+      return this.rollerEntry(p,msg.floor,msg.check);
+    }
     if(msg.t==="suite"){if(!p.suitePending)return this.suiteCommand(p,msg);return;}
     if (msg.t === "studio") {
       this.studioMessage(p, msg);

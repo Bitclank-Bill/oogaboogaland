@@ -486,6 +486,7 @@ export const parseClientMessage = (text) => {
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
   }
   if(msg.t==="lift"){
+    if(msg.exit!==undefined)return Number.isSafeInteger(msg.exit) && msg.exit>=0?{t:"lift",exit:msg.exit}:null;
     if(msg.floor!==0 && msg.floor!==rollers.HEIGHT)return null;
     if(msg.check===true)return msg.floor===0?{t:"lift",floor:0,check:true}:null;
     return {t:"lift",floor:msg.floor};

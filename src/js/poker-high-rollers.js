@@ -264,7 +264,7 @@
     BL.highRollerIce.build(deck,[[left,liftZ+half],[left,near],[west,near],[west,far],
       [east,far],[east,near],[right,near],[right,liftZ+half]],lite);
     box(liftX,-.06,(sillZ+bounds.z1)/2,4.5,.12,sillZ-bounds.z1,"#86b5c8");
-    // Keep the bridge clear across both door leaves, with the heaters equally inset at each corner.
+    // Keep the bridge clear across the landing, with the heaters equally inset at each corner.
     const heater=radiantHeater(lite),inset=2.2;
     for(const side of [-1,1])for(const end of [-1,1]){
       const x=side<0?west+inset:east-inset,z=centerZ+end*14.72;
@@ -295,24 +295,51 @@
     const solidIce=g=>BL.pokerMarble.staticMesh(BL.pokerIce.material(g,lite));
     // Four separate faces allow the rider's orbit camera to look through the near one.
     const car=add(root,solidIce(cut(4.5,.22,4.5,deep,0,-.11,0,.06)),x,0,z);
-    const sides=[],doors=[],uppers=[];
-    const landingGate=BL.highRollerIce.finish(M.merge(cut(2.18,.11,.15,clear,0,1.015,0),
-      cut(2.18,.14,.12,blue,0,.14,0),
-      ...[-1.025,-.53,0,.53,1.025].map(dx=>cut(.075,.78,.085,clear,dx,.585,0))),lite,.86);
-    const floor=BL.pokerMarble.slab({w:4.20,h:.05,d:4.24,color:"#365355",veins:13,seed:807,on:"top"});
+    const sides=[],uppers=[];
+    // The casino landing owns the gate. Its eight bays run into the pocket behind the right ice jamb.
+    const gate=add(root,null,x,0,z+half-.12),bays=8,pocket=2.02,latch=-1.65;
+    const steel="#6a7578",brass="#b6a17d",strapLength=1.06;
+    const strap=cut(.040,strapLength,.025,steel,0,0,0,.008,.46);
+    const picket=cut(.045,2.92,.041,steel,0,1.50,0,.009,.44);
+    const stile=add(gate,M.merge(cut(.072,2.94,.075,steel,0,1.50,0,.015),
+      cut(.046,.34,.11,brass,.014,1.09,.052,.014,.50)));
+    add(gate,M.merge(cut(3.75,.073,.13,steel,.19,2.988,0,.014),
+      cut(3.75,.024,.12,steel,.19,.014,0,.007),
+      cut(.074,2.97,.084,steel,latch-.025,1.50,0,.010)));
+    const pin=cut(.063,.063,.032,brass,0,0,0,.018,.60),pinRows=[.53,1.50,2.47];
+    const pivots=M.merge(...pinRows.map(y=>M.moved(pin,0,y,.054)));
+    const links=[];
+    for(let i=0;i<bays;i++){
+      const bay=add(gate,pivots),bars=[];
+      for(const y of pinRows)bars.push([add(bay,strap,0,y,.029),add(bay,strap,0,y,-.004)]);
+      links.push({bay,bars,post:add(gate,picket)});
+    }
+    let lastOpen=-1;
+    const foldGate=open=>{
+      if(open===lastOpen)return;
+      lastOpen=open;
+      const pitch=(pocket-latch)/bays*(1-open)+.043*open,angle=Math.asin(pitch/strapLength);
+      stile.position.x=pocket-bays*pitch;
+      for(let i=0;i<bays;i++){
+        const {bay,bars,post}=links[i];
+        post.position.x=pocket-i*pitch;
+        bay.position.x=post.position.x-.5*pitch;
+        for(const [a,b] of bars){a.rotation.z=angle;b.rotation.z=-angle;}
+      }
+    };
+    const floor=BL.pokerMarble.slab({w:4.20,h:.05,d:4.24,color:"#385967",veins:8,seed:807,on:"top"});
     add(car,floor,0,-.021);
     const inlay=[];
     // Two fine metal fillets turn together through the clipped corners of the stone floor.
-    for(const edge of [1.82,1.90]){
+    for(const edge of [1.82,1.89]){
       const inner=edge-.33,ring=[[-inner,-edge],[inner,-edge],[edge,-inner],[edge,inner],[inner,edge],[-inner,edge],[-edge,inner],[-edge,-inner]];
       ring.forEach(([a,b],i)=>{const [c,d]=ring[(i+1)%8];inlay.push(M.beam(a,.014,b,c,.014,d,.014,metal,.38));});
     }
     for(const end of [-1,1])inlay.push(cut(4.24,.026,.13,metal,0,.002,end*2.14,.008));
     add(car,M.merge(...inlay));
-    const doorSkin=M.merge(cut(2.18,2.67,.095,"#776a58",0,1.335,0,.022),
-      cut(2.09,2.52,.10,"#887a67",0,1.34,0,.016),
-      ...[-.87,-.84,.84,.87].map(dx=>cut(.011,2.43,.109,metal,dx,1.34,0,.003)));
-    for(const side of [-1,1]){
+    // The hall side stays open from sill to roof, giving the platform a continuous exit.
+    {
+      const side=-1;
       const fixed=add(root,solidIce(cut(.26,height,5,blue,side*(half-.13),height/2,0,.065)),x,0,z);
       const dado=add(car,null),upper=add(dado,null);
       const lining=[cut(.13,.93,4.28,ebony,side*2.15,.47,0),
@@ -330,6 +357,11 @@
           cut(.085,1.20,.074,"#f2deb3",side*2.008,1.83,dz,.024,.95));
         for(const end of [-1,1])trim.push(cut(.10,.048,.095,metal,side*2.004,1.83+end*.61,dz,.01));
       }
+      // Frosted flutes catch the light between the sconces, above the continuous bronze rail.
+      for(let i=-8;i<=8;i++){
+        const at=i*.22;
+        if(Math.abs(Math.abs(at)-.75)>.15)trim.push(cut(.045,1.50,.035,"#b6d6dd",side*2.065,1.82,at,.012,.53));
+      }
       add(upper,M.merge(...trim));uppers.push(upper);
       sides.push({axis:"x",side,fixed,moving:dado});
     }
@@ -339,40 +371,41 @@
         // The header and its two full-depth returns form a portal in the solid casino-facing wall.
         const jambs=[];
         for(const side of [-1,1])jambs.push(cut(.71,3.10,.31,clear,side*1.99,1.55,half-.155,.068));
-        jambs.push(cut(4.48,.96,.33,deep,0,3.52,half-.165,.065),
-          cut(4.50,height-3.98,.26,blue,0,(height+3.98)/2,half-.13,.055));
+        jambs.push(cut(4.48,.96,.33,deep,0,3.52,half-.165,.065));
+        for(const side of [-1,1])jambs.push(cut(.25,height-3.98,.26,blue,side*2.12,(height+3.98)/2,half-.13,.035));
         add(fixed,solidIce(M.merge(...jambs)));
         const reveal=[cut(3.30,.055,.16,"#f1dcb3",0,3.025,2.38,.012,.88)];
         for(const side of [-1,1])reveal.push(cut(.055,3.05,.22,metal,side*1.64,1.52,2.36,.014));
         add(fixed,M.merge(...reveal));
         add(fixed,liftInscription(),0,3.52,half+.012);
       }else add(fixed,solidIce(cut(4.48,height,.26,blue,0,height/2,-half+.13,.055)));
-      for(const side of [-1,1]){
-        const leaf=add(moving,landingGate,0,0,end*2.17);
-        const panel=add(leaf,doorSkin,0,0,-end*.077);
-        uppers.push(panel);doors.push({end,side,leaf});
-      }
       sides.push({axis:"z",side:end,fixed,moving});
     }
-    const landingGates=[add(root,landingGate,x-1.1,height,z-half),add(root,landingGate,x+1.1,height,z-half)];
-    const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x+2.65,z+3.25,-.48,true);
-    let intercept=0;
-    const guardDoor=(dt,block,visitorX)=>{
-      const target=block?1:0,prev=intercept;
-      intercept+=Math.sign(target-intercept)*Math.min(Math.abs(target-intercept),dt*2.4);
-      if(!intercept && !prev)return;
-      const stopX=Math.max(-.95,Math.min(.95,visitorX-x));
-      const px=x+2.65+(stopX-2.65)*intercept,pz=z+3.25-.42*intercept;
-      usher.poseManaged(dt,px,0,pz,-.48*(1-intercept),Math.abs(intercept-prev)/Math.max(dt,.001),false,true);
+    // Low ice returns finish the open ends, with a lit sill along the jump-off side.
+    const sill=[cut(.065,.035,4.20,"#b5edf4",2.16,.012,0,.012,.86)];
+    for(const end of [-1,1])sill.push(cut(.27,.86,.11,blue,-1.99,.43,end*2.10,.045));
+    add(car,solidIce(M.merge(...sill)));
+    const operatorAt=BL.rollerMotion.operator,operator=staff(car,operatorAt.x,operatorAt.z,-Math.PI/2);
+    const porters=[staff(root,x+2.65,z+3.25,-.48,true),staff(root,x+2.65,z-4.10,Math.PI+.48,true)];
+    porters[1].root.position.y=height;
+    const intercept=[0,0];
+    const guardDoor=(dt,index,block,visitorX)=>{
+      const upper=index===1,sign=upper?-1:1,prev=intercept[index];
+      const next=prev+Math.sign(Number(block)-prev)*Math.min(Math.abs(Number(block)-prev),dt*2.4);
+      if(next===prev && (!next || Math.abs(porters[index].root.position.x-(x+Math.max(-.95,Math.min(.95,visitorX-x))))<.005))return;
+      intercept[index]=next;
+      const stopX=Math.max(-.95,Math.min(.95,visitorX-x)),px=x+2.65+(stopX-2.65)*next;
+      const pz=z+sign*((upper?4.10:3.25)-.42*next),yaw=upper?Math.PI+.48*(1-next):-.48*(1-next);
+      porters[index].poseManaged(dt,px,upper?height:0,pz,yaw,Math.abs(next-prev)/Math.max(dt,.001),false,true);
     };
     const guards=[staff(root,centerX,-48.5,0,true),staff(root,centerX,-61.5,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
-    // A palm-sized control fits into the right rail beside the attendant.
-    add(car,cut(.26,.095,.48,"#344b53",0,0,0),1.99,1,-.88);
-    add(car,cut(.095,.018,.14,"#acc8c9",0,0,0,.006),1.94,1.053,-.88);
+    // A palm-sized control fits into the left rail beside the attendant.
+    add(car,cut(.26,.095,.48,"#344b53",0,0,0),-1.99,1,-1.48);
+    add(car,cut(.095,.018,.14,"#acc8c9",0,0,0,.006),-1.94,1.053,-1.48);
     operator.parts.armR.rotation.x=-.88;
     const liftPose=(y,open,boarding=false,eye=null)=>{
-      car.position.y=y;
+      car.position.y=y;foldGate(y===0?open:0);
       // Upper panels descend behind the fixed-height rails as the car opens onto the terrace.
       const recess=Math.min(0,height+.90-y-2.75);
       for(const panel of uppers){panel.position.y=recess;panel.visible=recess> -1.85;}
@@ -381,23 +414,12 @@
         wall.fixed.visible=away<2.24 || eye.y>height+2.8;
         wall.moving.visible=away<2.02 || eye.y>y+3.5;
       }
-      for(const d of doors){
-        const gap=d.end>0?y===0:y===height;
-        d.leaf.position.x=d.side*(1.11+(gap?open:0)*1.06);
-        d.leaf.scale.x=gap?1-open*.94:1;
-      }
-      // The upper gate guards the empty shaft and folds into the jambs as the car opens.
-      const gap=y===height?open:0;
-      for(let i=0;i<2;i++){
-        const gate=landingGates[i];
-        gate.position.x=x+(i?1:-1)*(1.11+gap*1.06);gate.scale.x=1-gap*.94;
-      }
       operator.parts.armL.rotation.x=boarding?-.7:-.16;
     };
     liftPose(0,1);
-    const disposeStaff=()=>{operator.dispose();usher.dispose();for(const guard of guards)guard.dispose();};
-    const showStaff=on=>{operator.root.visible=usher.root.visible=on;};
-    return {car,liftPose,guardDoor,guards,showStaff,disposeStaff};
+    const disposeStaff=()=>{operator.dispose();for(const porter of porters)porter.dispose();for(const guard of guards)guard.dispose();};
+    const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
+    return {car,liftPose,guardDoor,porters,guards,showStaff,disposeStaff};
   };
   BL.highRollers={build,lift,near,places};
 })();

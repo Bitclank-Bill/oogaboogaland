@@ -63,9 +63,10 @@
   };
   const walking=(trip,p,now)=>now>=p.start+900 && now<trip.arrive;
   // The handrails and doors bound the walking floor. Keep the operator's corner clear.
+  const operator=Object.freeze({x:-1.24,z:-1.62});
   const cabinClear=(x,z,r=.30)=>{
     const lift=BL.pokerTreasuryLayout.lift,dx=x-lift.x,dz=z-lift.z;
-    return Math.abs(dx)<=1.94-r && Math.abs(dz)<=2.10-r && Math.hypot(dx-1.2,dz+1)>.31+r;
+    return Math.abs(dx)<=1.94-r && Math.abs(dz)<=2.10-r && Math.hypot(dx-operator.x,dz-operator.z)>.31+r;
   };
   const rider=(trip,p,now,out)=>{
     const walk=ease((now-p.start)/900),leave=ease((now-trip.arrive)/exit);
@@ -140,5 +141,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,toss,board,doors,travel,exit,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,cabinClear,rider,caught};
+  BL.rollerMotion={height,toss,board,doors,travel,exit,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,cabinClear,rider,caught};
 })();
