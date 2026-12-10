@@ -546,14 +546,17 @@
   // Out past the hall's roof, the High Rollers' ice and its bridge, up on the rooftop: open water a flyer may cross,
   // west only as far as the crossing's water and never past the basin's far reaches.
   // The ground outside the glass a flyer may come down on: the west lantern walk, and the marble walkway round the hall
-  // between the glass and its balustrade (the east terrace is the terrace's own). `walkGround` is its floor's height
-  // inside the rails, or -Infinity; `nearGround` takes in its rails too, and what stands over that is never the water.
+  // between the glass and its balustrade (the east terrace is the terrace's own). `walkGround` is its floor's height where
+  // the visitor's Ooga stands wholly inside the rails, or -Infinity; `nearGround` takes in its rails too, and what stands
+  // over that is never the water. Over the rails themselves a flyer stays on the rooftop, and comes down into the water.
   const inWalls = (x,z) => Math.abs(z)<=BL.pokerVault.WALL_Z && x>=-BL.pokerVault.WALL_X-BL.pokerFloor.WEST_EXTENSION && x<=BL.pokerVault.WALL_X;
   const walkwayBand = (x,z,grow) => { const G=BL.pokerGlazing;
     return x<BL.pokerTerrace.inner && !inWalls(x,z) && Math.abs(z)<=G.RAIL.z+grow && x>=-G.RAIL.x-BL.pokerFloor.WEST_EXTENSION-grow; };
   const walkGround = (x,z) => {
-    const h=BL.pokerPromenade.heightAt(x,z);
-    return h>-Infinity?h:walkwayBand(x,z,-.1)?BL.pokerGlazing.TERRACE.top:-Infinity;
+    const P=BL.pokerPromenade,r=avatar?avatar.bodyRadius:.4,h=P.heightAt(x,z);
+    if(h>-Infinity)return P.heightAt(x-r,z)>-Infinity && P.heightAt(x+r,z)>-Infinity && P.heightAt(x,z-r)>-Infinity &&
+      P.heightAt(x,z+r)>-Infinity && P.railsClear(x,z,x,z,r)?h:-Infinity;
+    return walkwayBand(x,z,-.1-r)?BL.pokerGlazing.TERRACE.top:-Infinity;
   };
   const nearGround = (x,z) => { const P=BL.pokerPromenade;
     return walkwayBand(x,z,.6) || P.heightAt(x,z)>-Infinity || P.heightAt(x-1,z)>-Infinity || P.heightAt(x+1,z)>-Infinity ||
@@ -4246,7 +4249,7 @@
       if(roofLevel() && feet<=BL.pokerFloor.TOP+.3 && (overWater(p.x,p.z) || nearGround(p.x,p.z) && walkGround(p.x,p.z)===-Infinity))splashHome();
       // Over a walkway it keeps the rooftop while over the rails, and below them is the hall's, on the walkway.
       const upper=p.x<BL.pokerTerrace.inner && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
-        nearGround(p.x,p.z) && feet>railTop(p.x,p.z))) && (roofLevel() || tookOffOutside);
+        nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity))) && (roofLevel() || tookOffOutside);
       if(upper!==roofLevel()){
         if(!upper && walkGround(p.x,p.z)>-Infinity)promenade=true;
         salon=upper?2:-1;showSalon(salon);atClub=false;hud.setAreaLabel(upper?"Casino rooftop":"Ember Den");
