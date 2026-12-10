@@ -7,7 +7,7 @@
   // even, so a blackjack's 3:2 is always whole chips. `PACES`: seconds from a round's result to the next deal, at most.
   const MINS = Object.freeze([10, 20, 50, 100]), MAXS = Object.freeze([100, 500, 1000, 5000]), STACKS = BL.pokerRules.STACKS;
   const highValues = values => Object.freeze(values.map(n => n * BL.pokerRules.HIGH_MULTIPLIER));
-  const HIGH_MINS = highValues(MINS), HIGH_MAXS = highValues(MAXS);
+  const HIGH_MINS = highValues(MINS), HIGH_MAXS = Object.freeze([5000, 25000, 50000, 100000]);
   const ACTS = Object.freeze([10, 15, 20, 30, 45]), PACES = Object.freeze([15, 20, 30]), BOTS_MAX = SEATS - 2;
   const DEFAULTS = Object.freeze({ min: 10, max: 1000, stack: BUY, act: 30, pace: 15 });
   const validSetup = (r, high = false) => !!r && (high ? HIGH_MINS : MINS).includes(r.min) && (high ? HIGH_MAXS : MAXS).includes(r.max) && (high ? BL.pokerRules.HIGH_STACKS : STACKS).includes(r.stack) &&
@@ -82,6 +82,7 @@
   const create = (high = false) => {
     const defaults = high ? { ...DEFAULTS, min: HIGH_MINS[0], max: DEFAULTS.max * BL.pokerRules.HIGH_MULTIPLIER, stack: BL.pokerRules.HIGH_STACKS[0] } : DEFAULTS;
     let s = { seats: Array(SEATS).fill(null), dealer: [], deck: [], phase: "bets", round: 0, version: 0, turn: -1, part: 0, due: 0, called: false, rules: { ...defaults }, shoes: 0, cut: CUT, ready: 0 };
+    const betLimit = max => high ? Math.min(max, HIGH_MAXS.at(-1)) : max;
     const touch = () => { s.version++; return true; };
     // A new shoe, its first card burned. The table can be bet on while it is shuffled.
     const newShoe = now => {
@@ -103,7 +104,7 @@
     const setRules = r => {
       if (s.phase !== "bets" || s.seats.some(p => p?.wager)) return false;
       const { min, max, stack, act, pace } = r;
-      s.rules = { min, max, stack, act, pace };
+      s.rules = { min, max: betLimit(max), stack, act, pace };
       for (const p of s.seats) if (p?.bot) p.stack = stack;
       return touch();
     };
@@ -307,6 +308,7 @@
     return { join, leave, forfeit, setRules, setBots, bet, act, insure, step, botsBet, credit, snapshot, get state() { return s; },
       dump: () => structuredClone(s), restore: data => {
         s = { called: false, rules: { ...defaults }, shoes: 0, cut: CUT, ready: 0, ...structuredClone(data) };
+        s.rules.max = betLimit(s.rules.max);
         s.seats = s.seats.map(p => p && { sides: [0, 0], extras: [], ...p });
         // (a round saved by a host from before insurance was offered again closes at once)
         if (s.phase === "insurance" && !s.seats.some(p => p && "insure" in p)) s.due = Math.min(s.due || Infinity, s.dealt || 1);
