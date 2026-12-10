@@ -548,6 +548,9 @@
   const overWater = (x,z) => {
     const V=BL.pokerVault,R=BL.pokerSalons;
     if(R.onDeck(x,z) || R.onBridge(x,z) || x>=BL.pokerTerrace.inner)return false;
+    // The west lantern walk and a metre round it (its rails) stand over the water: that is ground, not the water.
+    const P=BL.pokerPromenade;
+    if(P.heightAt(x,z)>-Infinity || P.heightAt(x-1,z)>-Infinity || P.heightAt(x+1,z)>-Infinity || P.heightAt(x,z-1)>-Infinity || P.heightAt(x,z+1)>-Infinity)return false;
     if(Math.abs(z)<=V.WALL_Z && x>=-V.WALL_X-BL.pokerFloor.WEST_EXTENSION)return false;
     return x>=-80 && z>=-180 && z<=75 && BL.pokerCrossing.worldZone(x,z)===BL.pokerCrossing.ZONE.HALL;
   };
@@ -4195,7 +4198,7 @@
     // While the Ooga is up on the bull's plinth its pet waits on the floor just outside it, sitting, facing the bull,
     // where it already was round the plinth, until the Ooga comes back off.
     if(avatar.pet){
-      const F=BL.pokerFountain,dx=feet.x-F.X,dz=feet.z-F.Z,on=salon<0 && dx*dx+dz*dz<F.RADIUS**2;
+      const F=BL.pokerFountain,dx=feet.x-F.X,dz=feet.z-F.Z,on=salon<0 && feet.y-avatar.baseY>.4 && dx*dx+dz*dz<F.RADIUS**2;
       if(on && !bullHold){
         const q=avatar.pet.node.position,a=q.x-F.X || q.z-F.Z?Math.atan2(q.x-F.X,q.z-F.Z):Math.atan2(dx,dz);
         bullHold={x:F.X+Math.sin(a)*(F.RADIUS+.7),y:0,z:F.Z+Math.cos(a)*(F.RADIUS+.7),yaw:a+Math.PI,sit:true};
