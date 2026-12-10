@@ -42499,7 +42499,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         try {
           BL.pokerSeated.saveView("first"); table.open(0,3); document.querySelector('#blackjack-rules [data-bj="rules-done"]').click(); advance(.1);
           G.setFeel("look",1); G.setFeel("invertY",false); G.setFeel("swap",false); G.setFeel("dead",.18);
-          const chair=BL.blackjackFloor.seats[3], tablePos=D.poker.room.blackjack[0].root.position;
+          const chair=BL.blackjackFloor.hallSeats[3], tablePos=D.poker.room.blackjack[0].root.position;
           const eyeOffset=Math.hypot(c.position.x-(tablePos.x+chair.x-.30*chair.nx),c.position.z-(tablePos.z+chair.z-.30*chair.nz));
           const normal=push(3,-1);
           G.setFeel("invertY",true); const inverted=push(3,-1);
@@ -42521,7 +42521,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
 }, {
   name: "blackjack felt shuffle", why: "regression: the riffle packets floated above the blackjack felt", run: async b => {
     const seen = await b.evaluate(`(() => {
-      const floor = BL.scenes.poker.debug.poker.room.blackjack[5];
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[3];
       const [deck,left,right] = floor.root.children.filter(n=>n.body && n.top);
       const half = BL.pokerModels.CARD_L / 2;
       const gap = n => n.position.y - half * Math.abs(Math.sin(n.rotation.x)) - BL.blackjackFloor.FELT_Y;
@@ -42545,7 +42545,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
 }, {
   name: "blackjack suspended dealer", why: "regression: receiving hands while the animation clock is stopped must release old cards", run: async b => {
     const seen = await b.evaluate(`(() => {
-      const floor = BL.scenes.poker.debug.poker.room.blackjack[5], game = BL.blackjackRules.create();
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[3], game = BL.blackjackRules.create();
       const idle = game.snapshot(), state = game.snapshot();
       state.phase = "players"; state.turn = 3; state.dealer = [9,null];
       state.seats[3] = {name:"Guest",stack:90,wager:0,hands:[{cards:[5,7],bet:10,paid:0}]};
@@ -46412,14 +46412,14 @@ const pokerFloorChecks = (BL) => {
       const hall = room.root.children[0].children.includes(room.floor.root) && room.root.children.length === 2 + room.tables.length;
       const blackjack = room.blackjack, actor = { bodyRadius: .4 };
       const aisleX = BL.pokerGlazing.WEST_X + 4.33;
-      const row = P.walkable(aisleX, -30, aisleX, 30, 0, 2, {bodyRadius:1.15}) && blackjack.length === 7 && room.tables.length === 8 && blackjack.every((t, i) => {
-        const p = t.root.position, edge = BL.blackjackFloor.seats[3];
+      const row = P.walkable(aisleX, -30, aisleX, 30, 0, 2, {bodyRadius:1.15}) && blackjack.length === 4 && room.tables.length === 8 && blackjack.every((t, i) => {
+        const p = t.root.position, edge = BL.blackjackFloor.hallSeats[3];
         return p.x === P.BLACKJACK[0].x && p.x < P.TABLES[0].x && p.x > BL.pokerGlazing.WEST_X &&
-          p.z === (3 - i) * 9 && t.chairs.length === 7 && !!t.agent &&
+          p.z === [21.5,9.5,-9.5,-21.5][i] && t.root.rotation.y===Math.PI/2 && t.chairs.length === 7 && !!t.agent &&
           !P.walkable(p.x, p.z, p.x, p.z, 0, 2, actor) &&
-          P.walkable(p.x, p.z + edge.z + 1.1, p.x, p.z + edge.z + 1, 0, 2, actor);
+          P.walkable(p.x + edge.x + 1.1, p.z, p.x + edge.x + 1, p.z, 0, 2, actor);
       });
-      record("blackjack: seven tables stand nine metres apart with seven chairs each and a clear waterfront approach", row);
+      record("blackjack: two inward-facing pairs flank the temple exit with seven chairs each and a clear waterfront approach", row);
       const dealer = blackjack[0].dealer, seats = Array(7).fill(null);
       seats[0] = { hands: [{cards:[2,3]}] }; seats[4] = { hands: [{cards:[7,8]}] };
       const round = { round:1, phase:"players", dealer:[10,null], turn:0, seats, shoe:{n:1,left:305} };
@@ -46925,7 +46925,7 @@ const pokerGlazingChecks = (BL) => {
         nights.join() === "0,0,1,4,5,8,8,0,0,0,1", nights.join());
       const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
         couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
-        couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.seats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
+        couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.hallSeats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
       const quiet = westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 23 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);

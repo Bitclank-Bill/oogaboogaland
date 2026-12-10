@@ -1310,7 +1310,7 @@
     const now=BL.net.serverNow(),m=BL.rollerMotion;
     if(s.trip){
       m.cabin(s.trip,now,carPose);
-      salons.liftPose(carPose.y,carPose.open,carPose.phase==="boarding" && s.trip.riders.length>0);
+      salons.liftPose(carPose.y,carPose.open,carPose.phase==="boarding" && s.trip.riders.length>0,liftRide?.passenger?camera.position:null);
       for(const r of s.trip.riders){
         const body=remotes.body(r.id);
         if(body){
@@ -4483,12 +4483,11 @@
     }
     // On the waterfront, use the four far-side poker lamp slots for the blackjack pendants.
     if (camera.position.x < -21 && salon < 0) {
-      const row = BL.pokerModels.BLACKJACK, count = TABLE_N / 2;
-      const first = Math.max(0, Math.min(row.length - count, Math.round((row[0].z - camera.position.z) / (row[0].z - row[1].z) - (count - 1) / 2)));
+      const row = BL.pokerModels.BLACKJACK;
       for (let slot = 0; slot < TABLE_N; slot++) {
         const i = (near + slot) % TABLE_N;
         if (i % 2) {
-          const p = row[first + (i >> 1)], o = slot * 8;
+          const p = row[i >> 1], o = slot * 8;
           lights[o] = p.x; lights[o + 2] = p.z;
         }
       }

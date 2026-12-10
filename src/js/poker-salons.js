@@ -30,7 +30,7 @@
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
     [-1, 1, 0, -67.83, 0, 3.5, "Cold Storage"],
-    [-1, 2, shaft.x-shaft.half, shaft.z+2.56, shaft.x-club.x, -38.7-club.z, "High Rollers"],
+    [-1, 2, shaft.x-2.04, shaft.z+2.52, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
     [1, -1, 0, 5.1, 0, -66, "Back to the treasury"],
     [2, -1, shaft.x-club.x-shaft.half, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
@@ -43,17 +43,13 @@
   const letters = (text, cell, color, x, y, z) => {
     const g = BL.poolModels.carve(text, { joined:true, cell, color, emissive: 0.5 }); return M.moved(g.geometry, x - g.width / 2, y, z);
   };
-  // One destination and one direction on the face of each landing's left pier.
-  const liftPlate=(label,up)=>{
-    const ink="#dadcd2",face="#273d47",nickel="#91a7a8",arrow=up?1:-1;
-    const plate=M.bevelBox({w:1.68,h:.36,d:.075,bevel:.024,color:nickel,emissive:.16});
-    const enamel=M.bevelBox({w:1.63,h:.31,d:.032,bevel:.012,color:face,emissive:.15,offset:{x:0,y:0,z:.044}});
-    const {geometry,width}=BL.poolModels.carve(label,{cell:.027,joined:true,color:ink,emissive:.34});
-    // Set the lettering just proud of the enamel.
-    for(let i=2;i<geometry.verts.length;i+=3)geometry.verts[i]=.064+(geometry.verts[i]-.12)*.10;
-    return M.merge(plate,enamel,M.moved(geometry,.13-width/2,.054,0),
-      M.beam(-.69,-arrow*.035,.07,-.618,arrow*.039,.07,.024,ink,.37),
-      M.beam(-.618,arrow*.039,.07,-.546,-arrow*.035,.07,.024,ink,.37));
+  // A flush call switch on the pier. The destination is cut into the entrance lintel.
+  const liftSwitch=up=>{
+    const tip=up?1:-1;
+    return M.merge(M.bevelBox({w:.20,h:.34,d:.055,bevel:.022,color:"#786755",emissive:.22}),
+      mesh(.157,.285,.020,"#293536",0,0,.03),
+      M.beam(-.046,-tip*.021,.049,0,tip*.025,.049,.012,"#e8d7ac",.74),
+      M.beam(0,tip*.025,.049,.046,-tip*.021,.049,.012,"#e8d7ac",.74));
   };
   const cache = M.scopedMap();
   const interior = (id, lite) => {
@@ -327,7 +323,7 @@
       }
       if(i===2 || i===5){
         const up=i===2;
-        const n=add(root,liftPlate(label,up),p.x+x,p.y+(up?1.48:.85),p.z+z);
+        const n=add(root,liftSwitch(up),p.x+x,p.y+(up?1.30:.85),p.z+z);
         if(!up)n.rotation.y=Math.PI;
         targets.push(n);return;
       }

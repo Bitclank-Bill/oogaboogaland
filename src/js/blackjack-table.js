@@ -6,9 +6,9 @@
     let found = -1, best = reach * reach;
     for (let i = 0; i < places.length; i++) {
       const t = places[i];
-      if (Math.abs(x-t.x) > 4+reach || Math.abs(z-t.z) > 3+reach) continue;
-      for (let j = 0; j < F.seats.length; j++) {
-        const p = F.seats[j], d = (x-t.x-p.x)**2 + (z-t.z-p.z)**2;
+      if (Math.abs(x-t.x) > 3+reach || Math.abs(z-t.z) > 4+reach) continue;
+      for (let j = 0; j < F.hallSeats.length; j++) {
+        const p = F.hallSeats[j], d = (x-t.x-p.x)**2 + (z-t.z-p.z)**2;
         if (d <= best) { best = d; found = i * R.SEATS + j; }
       }
     }
@@ -480,7 +480,7 @@
     };
     const pose = () => {
       if (mine < 0 || table < 0) return false;
-      const t = places[table], s = F.seats[mine], r = avatar.root;
+      const t = places[table], s = F.hallSeats[mine], r = avatar.root;
       r.position.x = t.x + s.x - s.nx*.08; r.position.z = t.z + s.z - s.nz*.08; r.position.y = PM.sitY(avatar.traits.height);
       r.rotation.y = s.yaw; PM.sitPose(avatar); models[table].dealer.poseSignal(avatar,mine); return true;
     };
@@ -504,13 +504,13 @@
           yaw -= pad.state.lookX * BL.pilot.YAW_RATE * gain;
           pitch = BL.math.clamp(pitch + pad.state.lookY * BL.pilot.PITCH_RATE * gain, -.65, .65);
         }
-        const s = F.seats[mine], eye = avatar.root.position;
+        const s = F.hallSeats[mine], eye = avatar.root.position;
         c.x = eye.x - .22*s.nx; c.z = eye.z - .22*s.nz; c.y = eye.y + avatar.traits.height*.87;
         // Keep the shuffle in the exposed part of the screen at every seat, including the ends of the arc.
         const portrait = portraitTray.matches, sideTray = !portrait && innerWidth <= 1050;
         const aspect = innerWidth / Math.max(1, innerHeight);
         camera.fov = Math.max(1.08, pilot.eyeFov(), portrait ? Math.min(1.5, 2 * Math.atan(.34 / aspect)) : 0);
-        const dx = t.x - c.x, dz = t.z + (portrait || sideTray ? -.38 : models[table].agent.root.position.z) - c.z;
+        const dx = t.x + (portrait || sideTray ? -.38 : models[table].agent.root.position.z) - c.x, dz = t.z - c.z;
         const inset = sideTray ? Math.atan(.35 * aspect * Math.tan(camera.fov / 2)) : 0;
         const heading = Math.atan2(dx, dz) + inset + yaw;
         const focusY = F.FELT_Y + (sideTray ? .48 : 0);
@@ -519,8 +519,9 @@
         if (glance) {
           const state = current(), part = state?.turn === mine ? state.part : 0;
           const card = models[table].dealer.glanceAt(glance === 1 ? 1+mine*R.HANDS+part : 0);
-          const dx = t.x + (card ? card.x : glance === 1 ? s.cardX : -.09) - c.x;
-          const dz = t.z + (card ? card.z : glance === 1 ? s.cardZ : -.38) - c.z;
+          const seat=F.seats[mine];
+          const dx = t.x + (card ? card.z : glance === 1 ? seat.cardZ : -.38) - c.x;
+          const dz = t.z - (card ? card.x : glance === 1 ? seat.cardX : -.09) - c.z;
           const turn = Math.atan2(dx,dz) - heading;
           dyaw = Math.atan2(Math.sin(turn),Math.cos(turn));
           dpitch = Math.atan2((card?.y ?? .808)-c.y,Math.hypot(dx,dz)) - tilt;
@@ -534,7 +535,7 @@
         aim.x = c.x + Math.sin(heading+glanceYaw); aim.z = c.z + Math.cos(heading+glanceYaw);
         aim.y = c.y + Math.tan(tilt+glancePitch);
       } else {
-        const angle = yaw;
+        const angle = t.yaw + yaw;
         c.x = t.x + 4.5*Math.sin(angle); c.z = t.z + 4.5*Math.cos(angle);
         c.y = (mode === "2d" ? 7 : 3.2) + pitch; aim.x = t.x; aim.y = .8; aim.z = t.z; camera.fov = 1.04;
       }
@@ -662,7 +663,7 @@
         save(practiceRest + left); practice = null; practiceRest = 0;
       }
       if (j >= 0) {
-        const p = places[i], s = F.seats[j];
+        const p = places[i], s = F.hallSeats[j];
         PM.nearestClear(p.x+s.x+s.nx*1.35, p.z+s.z+s.nz*1.35, avatar, clear);
         Object.assign(avatar.root.position, { x: clear.x, y: avatar.baseY, z: clear.z });
         if (avatar.blackjackSign) { BL.pokerTells.settle(avatar); avatar.blackjackSign = false; }

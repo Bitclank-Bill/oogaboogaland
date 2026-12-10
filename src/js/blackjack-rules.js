@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window, BL = scope.BL;
-  const TABLES = 7, SEATS = 7, BUY = BL.pokerRules.BUY_IN;
+  const TABLES = 4, SEATS = 7, BUY = BL.pokerRules.BUY_IN;
   // What a table's host chooses from, poker's own choices where the two games share one. Every minimum and maximum is
   // even, so a blackjack's 3:2 is always whole chips. `PACES`: seconds from a round's result to the next deal, at most.
   const MINS = Object.freeze([10, 20, 50, 100]), MAXS = Object.freeze([100, 500, 1000, 5000]), STACKS = BL.pokerRules.STACKS;
