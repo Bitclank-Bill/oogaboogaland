@@ -4013,7 +4013,7 @@
     const stone = S.createNode({ geometry: BM.archStone() });
     const glass = S.createNode({ geometry: face.glass, position: { x: 0, y: 0, z: -BM.MIRROR_Z }, sightHidden: true, rippleTint: [0.3, 0.62, 1] });
     const board = S.createNode({ geometry: BL.pokerTerrace.entranceSign("BIFROST"), position: { x: 0, y: BL.pokerGlazing.BOARD_Y, z: portalZ - BL.pokerGlazing.BOARD_Z } });
-    const doorGuards=[-1,1].map(side=>BL.pokerCrowdModels.houseAgent(hallSide,side*(BM.WINDOW.halfW+BM.FRAME.band+.35),
+    const doorGuards=[-1,1].map(side=>BL.pokerCrowdModels.houseAgent(hallSide,side*(BM.WINDOW.halfW+BM.FRAME.course),
       portalZ-BM.FRAME.front-.65,Math.PI+side*.16,true));
     S.addChild(frame, stone, S.createNode({ geometry: BM.archGlow(), sightHidden: true }), S.createNode({ geometry: face.backing }), glass, board);
     S.addChild(hallSide, frame);
