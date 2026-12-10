@@ -375,7 +375,7 @@ const destinationMapPadEscapeProof = () => {
   runInNewContext(readFileSync(join(root, "src/js/destination-map.js"), "utf8"), context);
   const scene = { id: "hub" }, map = window.BL.destinationMap.create({ current: () => scene, ready: () => true });
   let available = true;
-  map.connect({ available: () => available, travels: () => true, selected: () => null, names: () => ["pile"], label: n => n, travel: () => true });
+  map.connect({ available: () => available, directionsOnly: () => false, selected: () => null, names: () => ["pile"], label: n => n, travel: () => true });
   const press = (key, pad) => { const e = { key, code: key, pad, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }; listeners.get("keydown")(e); return e; };
   const dialog = el("destination-map");
   // The Controls panel (or a board, Add an Ooga, the donation popup) is the open layer: B's Escape is its own.
@@ -424,7 +424,7 @@ const destinationMapControlsHintProof = () => {
     const context = { window, document, localStorage: { getItem: () => store.value, setItem: (k, v) => { if (k === "ooga-explore-coach-v1") store.value = v; } } };
     runInNewContext(readFileSync(join(root, "src/js/destination-map.js"), "utf8"), context);
     const scene = { id: "hub", coachingReady: true }, map = window.BL.destinationMap.create({ current: () => scene, ready: () => true });
-    map.connect({ available: () => true, travels: () => true, selected: () => null, names: () => ["pile"], label: n => n, travel: () => true, position: () => null });
+    map.connect({ available: () => true, directionsOnly: () => false, selected: () => null, names: () => ["pile"], label: n => n, travel: () => true, position: () => null });
     const button = el("controls-help-button");
     const press = target => { for (const fn of [...presses]) fn({ target }); };
     return { map, scene, button, press, presses, timers, store, controls: el("controls-help") };
@@ -37495,7 +37495,8 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
           const after = mapState(), delta = after.actor.map((n, i) => n - before.actor[i]);
           const stayed = after.controlled && after.view === view && after.combat === combat
             && Math.hypot(...delta) < 1e-6 && document.getElementById("destination-map-go").disabled
-            && !document.getElementById("destination-map-guide").disabled;
+            && document.getElementById("destination-map-go").hidden && !document.getElementById("destination-map-guide").disabled
+            && document.getElementById("destination-map-status").textContent.includes("Guide me there");
           document.getElementById("destination-map-close").click();
           if (P.birdsEye) P.zoom(1.15, {}); else P.orbit(30, -20); P.update(1);
           const keyboardBefore = mapState();
