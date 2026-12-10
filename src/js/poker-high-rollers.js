@@ -3,8 +3,7 @@
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
   const gold="#cf9f55",cream="#ffe4a1",green="#154438",brass="#856036",red="#762936",stone="#28393c";
-  // The treasury ceiling spans z -69.5 to -37. Both table rows and the corner
-  // lounges mirror about its midpoint. The 2.1 m pitch difference follows the oval rugs.
+  // The two table rows mirror about the midpoint of the Treasury ceiling.
   const centerZ=-53.25,columnPitch=8.6,rowPitch=10.7,places=[];
   for(const kind of ["poker","blackjack"])for(const row of [1,-1])for(const side of [-1,1]){
     const index=places.length%4,poker=kind==="poker",z=centerZ+row*rowPitch/2;
@@ -21,51 +20,142 @@
     S.addChild(parent,rig.root);return rig;
   };
   const bronze="#4e403c",champagne="#c2a778",walnut="#543c36",parchment="#f6e4bb";
-  const upholstered=(x,y,z,w,h,d,color)=>M.bevelBox({w,h,d,color,bevel:Math.min(h,d,w)*.23,offset:{x,y,z}});
   const oval=(a,b,profile,color,segments,emissive=0)=>{
     const g=M.lathe({profile,segments,color,emissive});
     for(let i=0;i<g.verts.length;i+=3){g.verts[i]*=a;g.verts[i+2]*=b;}
     return g;
   };
-  // The carpet is one surface. Its border, lozenges and stepped field meet edge to edge.
-  const carpet=(a,b,blue,lite)=>{
-    const g=M.geometry(),n=lite?32:64;
-    const yarn=(c)=>BL.math.hexToRgb(c);
-    const dark=yarn(blue?"#233c43":"#432936"),field=yarn(blue?"#375958":"#743e4b");
-    const weave=yarn(blue?"#64807a":"#99616a"),edge=yarn("#bc9a74"),line=yarn("#ceb593");
-    let outer=null;
-    for(const [radius,color] of [[1,dark],[.986,dark],[.976,edge],[.952,field],[.939,line],[.856,dark],[.845,edge],[.824,field],[.816,weave],[.795,field]]){
+  // Draw the jacquard in a round loom space. Mapping that circle onto the carpet
+  // follows the oval through every border, including the small counterturned vines.
+  const rugWeave=(green,lite)=>{
+    const canvas=document.createElement("canvas"),size=lite?512:1024;
+    canvas.width=canvas.height=size;
+    const c=canvas.getContext("2d"),tau=Math.PI*2,rand=BL.math.mulberry32(green?191:392);
+    const ground=green?"#355853":"#754b56",ink=green?"#193939":"#402d3b";
+    const leaf=green?"#829d88":"#bd9190",silk=green?"#d0bc8f":"#ceaf87",shade=green?"#486f64":"#895d66";
+    c.scale(size/1024,size/1024);c.translate(512,512);
+    const disc=(r,color)=>{c.beginPath();c.arc(0,0,r,0,tau);c.fillStyle=color;c.fill();};
+    for(const [r,color] of [[513,ink],[506,silk],[502,ground],[496,leaf],[492,ink],[432,silk],[428,ground],
+      [422,leaf],[419,ink],[411,shade],[404,ground]])disc(r,color);
+    const motifs=new Map();
+    const path=(d,color,width)=>{
+      let p=motifs.get(d);
+      if(!p){p=new Path2D(d);motifs.set(d,p);}
+      if(width){c.lineWidth=width;c.strokeStyle=color;c.stroke(p);}
+      else{c.fillStyle=color;c.fill(p);}
+    };
+    c.lineCap="round";c.lineJoin="round";
+    // A floral damask in the field is most visible where the chairs part.
+    c.save();c.beginPath();c.arc(0,0,404,0,tau);c.clip();
+    for(let row=-5;row<=5;row++)for(let col=-5;col<=5;col++){
+      c.save();c.translate(col*87+(row%2)*43.5,row*53);
+      path("M0 -17 Q9 -7 0 0 Q-9 -7 0 -17 M-16 -5 Q-5 -7 -1 5 Q-12 5 -16 -5 M16 -5 Q5 -7 1 5 Q12 5 16 -5",shade);
+      path("M-20 9 Q0 25 20 9",shade,1.6);c.restore();
+    }
+    c.restore();
+    for(let i=0;i<32;i++){
+      c.save();c.rotate(tau*i/32);c.translate(0,-464);
+      for(const side of [-1,1]){
+        c.save();c.scale(side,1);
+        if(green){
+          path("M0 16 L10 7 L10 0 L19 0 L19 -8 L29 -8 L29 -15 L44 -15",silk,2.7);
+          path("M8 16 L18 8 L25 8 L25 1 L35 1 L35 -6 L45 -6",leaf,2);
+        }else{
+          path("M0 18 C9 9 12 -9 26 -12 C37 -15 42 -7 39 -2 C36 3 29 2 30 -3",silk,2.7);
+          path("M11 5 Q13 -15 22 -18 Q22 -5 11 5 M20 -9 Q28 -7 32 -12 Q23 -14 20 -9",leaf);
+        }
+        c.restore();
+      }
+      path(green?"M0 -22 L6 -12 L0 2 L-6 -12 Z":"M0 -21 C8 -12 9 -5 0 6 C-9 -5 -8 -12 0 -21",i%2?silk:leaf);
+      path("M0 -15 L0 -2",ink,1.6);c.restore();
+    }
+    // Eight scalloped cartouches sit just inside the principal border.
+    for(let i=0;i<8;i++){
+      c.save();c.rotate(tau*i/8);c.translate(0,-405);
+      path("M-65 0 C-38 7 -38 22 -18 26 Q-5 28 0 42 Q5 28 18 26 C38 22 38 7 65 0",ink);
+      path("M-61 1 C-36 10 -38 23 -15 26 Q-5 28 0 38 Q5 28 15 26 C38 23 36 10 61 1",silk,2.4);
+      path("M0 27 C-9 18 -8 10 0 5 C8 10 9 18 0 27 M-8 20 Q-23 18 -28 9 Q-14 9 -8 20 M8 20 Q23 18 28 9 Q14 9 8 20",leaf);
+      c.restore();
+    }
+    // Short yarn slubs break the flat dye without introducing a noisy distant pattern.
+    for(let y=-510;y<511;y+=2.6){
+      c.fillStyle=y%5<2.5?"rgba(243,225,190,.075)":"rgba(29,22,30,.08)";
+      c.fillRect(-512,y,1024,.65);
+      for(let k=0;k<14;k++)c.fillRect(rand()*1024-512,y+.9,3+rand()*11,.85);
+    }
+    return canvas;
+  };
+  const carpet=(a,b,green,lite)=>{
+    const g=M.geometry(),n=lite?48:80,textured=typeof CanvasRenderingContext2D!=="undefined";
+    let last;
+    for(const [r,color] of [[1,"#40323b"],[.985,"#bcab88"],[.965,"#574949"],[.86,green?"#365953":"#704653"],[.84,"#baa588"],[.81,green?"#385a52":"#77525e"]]){
       const ring=[];
-      for(let i=0;i<n;i++){const t=i*2*Math.PI/n;ring.push(M.pushVert(g,a*radius*Math.cos(t),.027,b*radius*Math.sin(t)));}
-      if(outer)for(let i=0;i<n;i++){const j=(i+1)%n;M.face(g,[outer[i],ring[i],ring[j],outer[j]],color);}
-      outer=ring;
+      for(let i=0;i<n;i++){
+        const t=2*Math.PI*i/n;ring.push(M.pushVert(g,a*r*Math.cos(t),b*r*Math.sin(t),0));
+      }
+      const dye=BL.math.hexToRgb(textured?"#fffdf8":color);
+      if(last)for(let i=0;i<n;i++){const j=(i+1)%n;M.face(g,[last[i],last[j],ring[j],ring[i]],dye);}
+      last=ring;
     }
-    const center=M.pushVert(g,0,.027,0);
-    for(let i=0;i<n;i++)M.face(g,[outer[i],center,outer[(i+1)%n]],field);
-    // Elongated seed diamonds woven into the dark border.
-    for(let i=0;i<n/2;i++){
-      const t=(2*i+.5)*2*Math.PI/n,dt=4.4/n;
-      const v=(r,u)=>M.pushVert(g,a*r*Math.cos(u),.031,b*r*Math.sin(u));
-      M.face(g,[v(.898,t-dt),v(.864,t),v(.898,t+dt),v(.932,t)],i%2?weave:edge);
-    }
-    g.castShadow=false;return g;
+    const center=M.pushVert(g,0,0,0),dye=BL.math.hexToRgb(textured?"#fffdf8":green?"#385a52":"#77525e");
+    for(let i=0;i<n;i++)M.face(g,[last[i],last[(i+1)%n],center],dye);
+    if(textured)g.imageSurface={canvas:rugWeave(green,lite),rect:[-a,-b,2*a,2*b],smooth:true,version:1};
+    g.castShadow=false;g.receiveProjection="matte";return g;
   };
   const clubChair=(leather,light,lite)=>{
-    const pieces=[],n=lite?8:14;
-    pieces.push(oval(.35,.31,[[0,.03],[1,.03],[.94,.075],[0,.075]],bronze,n),
-      oval(1,1,[[.18,.07],[.11,.12],[.09,.33],[.24,.38]],walnut,n),
-      upholstered(0,.38,0,.77,.09,.60,champagne),upholstered(0,.445,.012,.78,.095,.61,leather));
-    // A low wraparound back: five upholstered flutes on a continuous walnut shell.
-    for(let k=-2;k<=2;k++){
-      const a=k*.255,h=.45-.045*Math.abs(k);
-      const petal=M.merge(upholstered(0,.49+h/2,-.36,.19,h+.09,.13,walnut),
-        upholstered(0,.52+h/2,-.29,.163,h,.115,k%2?leather:light),
-        upholstered(0,.54+h,-.34,.177,.027,.095,champagne));
-      pieces.push(M.moved(M.turnedY(petal,-a),.46*Math.sin(a),0,-.32*(Math.cos(a)-1)));
+    const pieces=[],back=M.geometry(),steps=lite?16:32,end=1.94;
+    const point=(angle,y,r)=>{
+      const flare=(y-.43)*.063;
+      return [(.365+flare+r)*Math.sin(angle),y,-.020-(.285+flare+r)*Math.cos(angle)];
+    };
+    const crown=a=>1.16-.48*(Math.abs(a)/end)**2.25;
+    // The rolled crest drops into the arms. The outer leather panel sits in a
+    // continuous walnut frame, while the vertical channels face the player.
+    let previous;
+    for(let i=0;i<=steps;i++){
+      const a=end*(2*i/steps-1),h=crown(a),channel=(i%2)*.021,row=[];
+      const profile=[[.39,0,walnut],[.47,.017,walnut],[.506,.021,champagne],[.523,.017,leather],
+        [h-.075,.019,leather],[h-.055,.026,walnut],[h-.024,.032,walnut],[h-.016,.030,champagne],
+        [h,.013,light],[h-.014,-.023,leather],[h-.056,-.055-channel,light],
+        [.51,-.071-channel,leather],[.415,-.050,walnut]];
+      for(const [y,r] of profile)row.push(M.pushVert(back,...point(a,y,r)));
+      if(previous)for(let k=0;k<row.length;k++){
+        const j=(k+1)%row.length;
+        M.face(back,[previous[k],previous[j],row[j],row[k]],BL.math.hexToRgb(profile[k][2]));
+      }
+      if(!i)M.face(back,row.slice().reverse(),BL.math.hexToRgb(walnut));
+      if(i===steps)M.face(back,row,BL.math.hexToRgb(walnut));
+      previous=row;
     }
-    for(const side of [-1,1]){
-      pieces.push(M.beam(side*.34,.42,.16,side*.34,.60,.16,.041,bronze),
-        upholstered(side*.35,.62,-.03,.082,.08,.44,leather));
+    // Individual raised diamonds on the aisle side. The staggered courses
+    // meet at recessed seams and follow the curvature of the shell.
+    const panels=lite?8:12,half=1.73/panels,tones=[leather,light,light,leather].map(BL.math.hexToRgb);
+    const quilt=(a,v,relief)=>M.pushVert(back,...point(a,.528+(crown(a)-.612)*v,.021+relief));
+    for(let row=0;row<3;row++)for(let j=0;j<panels-(row%2);j++){
+      const a=-1.73+(2*j+1+row%2)*half,v=(row+1)/4;
+      const q=[quilt(a-half,v,0),quilt(a,v+.246,0),quilt(a+half,v,0),quilt(a,v-.246,0)];
+      const tuft=quilt(a,v,.020);
+      for(let k=0;k<4;k++)M.face(back,[q[k],q[(k+1)%4],tuft],tones[k]);
+    }
+    const cushion=[[0,.372],[.87,.372],[.98,.392],[.99,.419],[1.008,.425],[1.008,.436],
+      [.994,.441],[.989,.461],[.935,.482],[.70,.498],[0,.503]];
+    const seat=oval(.395,.320,cushion,t=>t>=.30 && t<.60?light:leather,lite?16:32);
+    // Broaden the cushion's shoulders while keeping its corners soft.
+    for(let i=0;i<seat.verts.length;i+=3)for(const [axis,r] of [[0,.395],[2,.320]]){
+      const t=seat.verts[i+axis]/r;seat.verts[i+axis]=r*Math.sign(t)*Math.abs(t)**.72;
+    }
+    pieces.push(back,seat);
+    for(const x of [-1,1])for(const z of [-1,1]){
+      const leg=(profile,color)=>{
+        const g=M.lathe({segments:8,profile,color});
+        for(let i=0;i<g.verts.length;i+=3){
+          const t=g.verts[i+1]/.40;
+          g.verts[i]+=x*(.306-.047*t);g.verts[i+2]+=z*(.246-.048*t);
+        }
+        return g;
+      };
+      pieces.push(leg([[.035,.028],[.035,.12],[.041,.23],[.059,.38],[.056,.41]],walnut),
+        leg([[.031,.012],[.036,.024],[.037,.087],[.036,.096]],champagne));
     }
     return BL.pokerMarble.staticMesh(M.merge(...pieces));
   };
@@ -89,40 +179,6 @@
       oval(.97,.45,[[.88,3.47],[.9,3.49]],bronze,n));
     return M.merge(...parts);
   };
-  // The back, welt and seat all follow the same arc, so the banquette reads as one piece.
-  const banquette=(lite)=>{
-    const parts=[],steps=lite?12:24;
-    const arc=(inner,outer,y0,y1,color)=>{
-      const g=M.geometry(),rows=[],c=BL.math.hexToRgb(color);
-      for(let i=0;i<=steps;i++){
-        const t=(i/steps-.5)*2.58,point=(r,y)=>M.pushVert(g,2.35*r*Math.sin(t),y,-1.52*r*Math.cos(t));
-        rows.push([point(inner,y0),point(outer,y0),point(outer,y1),point(inner,y1)]);
-        if(i)for(let k=0;k<4;k++){const j=(k+1)%4;M.face(g,[rows[i-1][j],rows[i][j],rows[i][k],rows[i-1][k]],c);}
-      }
-      M.face(g,rows[0].slice().reverse(),c);M.face(g,rows[steps],c);
-      return g;
-    };
-    parts.push(arc(.69,.96,.025,.14,walnut),arc(.64,1,.10,.25,bronze),arc(.64,1.015,.25,.29,champagne),arc(.61,1,.29,.49,"#855656"),
-      arc(.93,1.04,.49,1.23,walnut),arc(.92,1.05,1.23,1.27,champagne));
-    for(let i=0;i<13;i++){
-      const t=(i-6)*.194;
-      const yaw=-Math.atan2(1.52*Math.sin(t),2.35*Math.cos(t));
-      const pad=upholstered(0,0,0,Math.hypot(2.35*Math.cos(t),1.52*Math.sin(t))*.174,.71,.17,i%2?"#935f60":"#a16d68");
-      parts.push(M.moved(M.turnedY(pad,yaw),2.35*.922*Math.sin(t),.856,-1.52*.922*Math.cos(t)));
-    }
-    return M.merge(...parts);
-  };
-  const drinksTable=lite=>{
-    const n=lite?12:24;
-    const parts=[oval(.65,.33,[[0,.03],[1,.03],[1,.07],[.8,.11]],bronze,n),
-      oval(.26,.17,[[1,.09],[.75,.21],[.75,.47],[1,.54]],walnut,n),
-      oval(1.04,.53,[[.9,.51],[1,.55],[1,.58],[0,.58]],champagne,n),
-      oval(1.04,.53,[[1,.58],[1,.612],[.98,.624],[0,.624]],"#455f59",n)];
-    // A low serving tray and two cut tumblers leave most of the stone top bare.
-    parts.push(M.moved(oval(.32,.21,[[0,0],[1,0],[1,.027],[.93,.027],[.93,.015],[0,.015]],bronze,n),.25,.624,0));
-    for(const dx of [.12,.37])parts.push(M.moved(oval(1,1,[[.064,0],[.080,.16],[.072,.16],[.069,.13],[0,.13]],"#a4bec0",8,.12),dx,.645,dx-.24));
-    return M.merge(...parts);
-  };
   const radiantHeater=lite=>{
     const n=lite?8:16;
     const parts=[oval(1,1,[[0,0],[.40,0],[.40,.085],[.34,.13],[.26,.25],[.24,.36],[.16,.48],
@@ -138,13 +194,6 @@
     for(let k=0;k<4;k++)parts.push(oval(1,1,[[.224-k*.005,1.59+k*.19],[.224-k*.005,1.607+k*.19]],champagne,n));
     return M.merge(...parts);
   };
-  const sculpturePlinth=(halfWidth,lite)=>{
-    const n=lite?16:32,depth=.51;
-    return BL.pokerMarble.staticMesh(M.merge(
-      oval(halfWidth,depth,[[0,0],[.96,0],[1,.075],[1,.14],[.96,.17],[.94,.31],[.98,.34],[.96,.40],[0,.40]],stone,n),
-      oval(halfWidth,depth,[[.963,.161],[.963,.184]],champagne,n),
-      oval(halfWidth,depth,[[.977,.345],[.977,.365]],"#d8f3eb",n,.53)));
-  };
   const build=(root,lite)=>{
     const PM=BL.pokerModels,kit=PM.geometry(),solids=[],parts=[],seats=[],dealers=[];
     const add=(parent,geometry,x=0,y=0,z=0,yaw=0)=>{
@@ -158,7 +207,7 @@
     const lights=places.flatMap(q=>[q.x,lampHeight,q.z,9,2.12,1.71,1.23,0]);
     const chips=["#aa4145","#e1bd74","#287664","#e6d9c2"].map(color=>
       M.lathe({segments:8,color,profile:[[.08,0],[.08,lite?.09:.028]]}));
-    const base=tableBase(lite),pokerChair=clubChair("#703f46","#86505a",lite),bjChair=clubChair("#345954","#456963",lite);
+    const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
     const blackjack=BL.blackjackFloor.build(places.slice(4),{...kit,chair:bjChair,base},lite,false);
     const rugs=[false,true].map(blue=>carpet(4.56,3.51,blue,lite));
     const lamps=[readingLamp(lite,true),readingLamp(lite,false)];
@@ -199,7 +248,7 @@
         }
       }
       const poker=q.kind==="poker",which=poker?0:1;
-      add(deck,rugs[which],x,0,z,yaw);
+      add(deck,rugs[which],x,.030,z,yaw).rotation.x=-Math.PI/2;
       add(deck,lamps[which],x,0,z,yaw);
       const sign=Math.sign(yaw),mx=x+sign*(poker?-2.93:-2.08),mz=z+sign*1.35;
       block(mx,mz,.23,.23);
@@ -227,53 +276,14 @@
     }
     box(liftX,-.06,-35.625,4.5,.12,2.75,stone);
     for(const dx of [-1.9,-1.7,1.7,1.9])box(liftX+dx,.014,-35.625,.065,.024,2.75,gold);
-    const sofa=banquette(lite),cocktail=drinksTable(lite),heater=radiantHeater(lite);
-    // Quieter borders on the lounge carpets leave the card tables as the focus.
-    const loungeRug=M.merge(oval(3.65,1.92,[[1,.027],[.979,.027]],"#66504c",40),
-      oval(3.65,1.92,[[.979,.027],[.966,.027]],"#bc9a74",40),
-      oval(3.65,1.92,[[.966,.027],[.92,.027]],"#806763",40),
-      oval(3.65,1.92,[[.92,.027],[.907,.027]],"#a68a77",40),
-      oval(3.65,1.92,[[.907,.027],[0,.027]],"#705956",40));
-    for(const side of [-1,1]){
-      for(const rear of [true,false]){
-        // Each booth sits the same distance inside both cap rails, facing the corner bisector.
-        const end=rear?-1:1,setback=1.84,x=side*(19.85-setback),z=centerZ+end*(16.1-setback);
-        const yaw=Math.atan2(-side,-end),scale=.76;
-        const nook=add(deck,null,x,0,z,yaw);
-        nook.scale.x=nook.scale.z=scale;
-        const rug=add(nook,loungeRug);
-        rug.scale.x=.82;rug.scale.z=.78;
-        add(nook,sofa);add(nook,cocktail,0,0,.055);
-        // Rotate each footprint with the corner booth, including the five short collision spans around its back.
-        const c=Math.cos(yaw),s=Math.sin(yaw);
-        const nookBlock=(u,v,w,d)=>block(x+scale*(c*u+s*v),z+scale*(c*v-s*u),
-          scale*(Math.abs(c)*w+Math.abs(s)*d),scale*(Math.abs(s)*w+Math.abs(c)*d));
-        block(x+scale*s*.055,z+scale*c*.055,
-          scale*Math.hypot(c*1.04,s*.53),scale*Math.hypot(s*1.04,c*.53));
-        for(let k=-2;k<=2;k++){
-          const a=k*.50;
-          nookBlock(2.02*Math.sin(a),-1.23*Math.cos(a),.52,.41);
-        }
-        const hx=x-side*2.70,hz=z+end*.46;
-        add(deck,heater,hx,0,hz);block(hx,hz,.36,.36);
-        lights.push(hx,deck.position.y+1.98,hz,5.4,2.05,1.02,.47,0);
-      }
-    }
-    const splitBase=sculpturePlinth(.65,lite),wideBase=sculpturePlinth(2.10,lite);
-    const setback=3.30,rearZ=-69.35+setback,frontZ=-37.15-setback,sideX=19.85-setback;
-    for(const [name,x,z,yaw] of [["armillary",0,rearZ,0],["phoenix",0,frontZ,Math.PI],
-      ["nautilus",-sideX,centerZ,Math.PI/2],["whale",sideX,centerZ,-Math.PI/2]]){
-      const mount=add(deck,null,x,0,z,yaw),split=name==="armillary",c=Math.cos(yaw),s=Math.sin(yaw);
-      for(const dx of split?[-1.48,1.48]:[0]){
-        add(mount,split?splitBase:wideBase,dx);
-        const w=split?.65:2.10;
-        block(x+dx*c,z-dx*s,Math.abs(c)*w+Math.abs(s)*.51,Math.abs(s)*w+Math.abs(c)*.51);
-      }
-      for(const mesh of BL.highRollerIce.build(name,lite))add(mount,mesh);
-      lights.push(x+s*.65,deck.position.y+.58,z+c*.65,5.3,.74,1.31,1.54,0);
+    const heater=radiantHeater(lite);
+    for(const side of [-1,1])for(const end of [-1,1]){
+      const x=side*15.31,z=centerZ+end*14.72;
+      add(deck,heater,x,0,z);block(x,z,.36,.36);
+      lights.push(x,deck.position.y+1.98,z,5.4,2.05,1.02,.47,0);
     }
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
-    return {deck,seats,solids,blackjack,dealers,scopeZ:rearZ+.75,lights:Float32Array.from(lights)};
+    return {deck,seats,solids,blackjack,dealers,scopeZ:-65.3,lights:Float32Array.from(lights)};
   };
   const lift=(root,add,mesh)=>{
     // The frame stands from the floor to just over the cab at the deck, under the glass roof.
