@@ -33,7 +33,10 @@
     // the continuous bed below; only tiles crossed by an enclosure need shorter faces.
     // The crossing runs west. Leave open space under its truss and the floating island.
     const C=BL.pokerCrossing;
-    const dry=[...BL.pokerVaultStairs.shells,{x0:C.BANK.z0,x1:C.WATER_EDGE_Z,z0:-C.BANK.x1,z1:-C.BANK.x0}];
+    // The deck sits above the water, but its glazed channel extends below the waterline.
+    const dry=[...BL.pokerVaultStairs.shells,
+      {x0:C.BANK.z0,x1:C.WATER_EDGE_Z,z0:-C.BANK.x1,z1:-C.BANK.x0},
+      {x0:C.WATER_EDGE_Z,x1:C.HEAD_Z,z0:-C.X-C.HALF,z1:-C.X+C.HALF}];
     const waterTile=(x0,x1,z0,z1,at=0)=>{
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
@@ -305,7 +308,8 @@
     const rays=add(root,g.shafts);
     // Offsets from the bar feeding site, ordered as one outward and returning storm track.
     // Each resident swims locally while the single school, wave and waterfall surge follow the cloud.
-    const sites=[[0,0],[-127,3],[-110,70],[-265,71],[-430,69],[-595,65],
+    // The two stops flanking the island keep the lightning and the feeding site together over water.
+    const sites=[[0,0],[-127,3],[-170,70],[-350,71],[-430,69],[-595,65],
       [-550,8],[-417,4],[-288,7],[-151,4],[0,0],[0,0]];
     const sizes=[1.43,1.32,1.01];
     const residents=sites.map(([x,z],i)=>{
@@ -340,7 +344,9 @@
       const from=turn<0?residents[1]:residents[active],to=residents[(turn+1)%residents.length];
       const wind=Math.sin(Math.PI*u)**2;
       const x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*3*Math.sin(2*Math.PI*u);
-      const z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend-wind*8;
+      // Bow the outbound leg around the island. The wind and its slope vanish at both strikes.
+      const bow=from===residents[2]?46:-8;
+      const z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend+wind*bow;
       const w=residents[active];
       breach.update(since-10,w,calm,x,z,w?w.spillZ-w.offsetZ:rear);
       rays.position.x=calm?0:.38*Math.sin(time*.16);

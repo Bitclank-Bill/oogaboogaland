@@ -1,6 +1,6 @@
 // Named destinations reuse each scene's own look or guarded travel action. The page owns the dialog;
 // a visit lends it a provider, which is forgotten before the visit leaves. A scene may also list lands beyond it
-// (`navigationLands`, ₿IFRÖST's: other worlds to travel to and independent sites to visit), after its own places, and
+// (`navigationLands`, ₿IFRÖST's: other worlds reached on foot and independent sites to visit), after its own places, and
 // an island cave's preview links its source repository.
 (() => {
   "use strict";
@@ -65,7 +65,7 @@
     };
     const phase = $("destination-map-phase"), receipt = $("destination-map-receipt"), effect = $("destination-map-effect"), survey = $("destination-atlas");
     const atlas = BL.destinationAtlas?.create($("destination-atlas-ground"), $("destination-atlas-overlay"), $("destination-atlas-pins"));
-    let mapData = null, selectedName = "", selectedLand = null, selectedTravels = false, acting = false, receiptTimer = 0;
+    let mapData = null, selectedName = "", selectedTravels = false, acting = false, receiptTimer = 0;
     const hideReceipt = () => { if (receiptTimer) window.clearTimeout(receiptTimer); receiptTimer = 0; receipt.hidden = true; effect.hidden = true; receipt.textContent = ""; };
     const KEY = "ooga-explore-coach-v1", down = new Set(), swallowed = new Set();
     let provider = null, owner = null, rows = [], seen = false, hinted = false, hinting = false, hintTimer = 0;
@@ -91,7 +91,7 @@
       if (chosen) $("scene").focus({ preventScroll: true });
       else if (!button.hidden) button.focus({ preventScroll: true });
       rows = []; list.replaceChildren(); status.textContent = "";
-      atlas?.clear(); mapData = null; selectedName = ""; selectedLand = null; acting = false; go.disabled = guide.disabled = true; guide.hidden = true;
+      atlas?.clear(); mapData = null; selectedName = ""; acting = false; go.disabled = guide.disabled = true; guide.hidden = true;
       go.hidden = false; visit.hidden = true; showSource("");
       dialog.setAttribute("aria-busy", "false");
     };
@@ -100,17 +100,17 @@
     const onClose = () => { if (!dialog.open) finish(); };
     const select = name => {
       if (acting || !provider || !provider.names().includes(name)) return;
-      selectedName = name; selectedLand = null; selectedTravels = provider.travels();
+      selectedName = name; selectedTravels = provider.travels();
       go.hidden = false; visit.hidden = true; showSource(current().id === "hub" ? repoOf(name) : "");
       const outside = current().id === "dsb" && name === "outside", point = mapData?.points.find(p => p.name === name);
       selection.textContent = provider.label(name);
       phase.textContent = outside ? "RETURN TO TOWN" : selectedTravels ? "WARP PREVIEW" : "VIEW PREVIEW";
       const place = current().id === "hub" ? PLACES[name] : null;
-      detail.textContent = [point?.level, outside ? "Leave this room before choosing another town view." : place ? place[1] : "Look around this part of DSB Land.",
+      detail.textContent = [point?.level, outside ? "Walk up to the exit and use the door." : place ? place[1] : "Look around this part of DSB Land.",
         outside ? "" : selectedTravels ? "Heading and equipment stay. Landing must be clear." : "Camera only. Move, Escape or Return to my Ooga to resume."].filter(Boolean).join(" · ");
-      go.textContent = outside ? "Return outside" : `${selectedTravels ? "Warp to" : "View"} ${provider.label(name)}`;
+      go.textContent = outside ? "Use the doorway" : `${selectedTravels ? "Warp to" : "View"} ${provider.label(name)}`;
       const refusal = current().navigationStatus?.(name) || "";
-      go.disabled = !!refusal;
+      go.disabled = outside || !!refusal;
       guide.hidden = !current().navigationWaypoint;
       guide.disabled = !current().navigationWaypoint?.(name, waypointPoint);
       if (refusal) detail.textContent += ` · ${refusal}`;
@@ -119,34 +119,25 @@
       for (const row of rows) row.setAttribute("aria-pressed", String(row.dataset.destination === name));
       const position = provider.position?.() || mapData?.origin;
       atlas?.select(name, position ? { x: position.x, z: position.z } : null);
-      status.textContent = `${provider.label(name)} selected. ${outside ? "Confirm to return outside." : selectedTravels ? "Confirm to warp your gorilla." : "Confirm to change the view; your Ooga stays in place."}`;
+      status.textContent = `${provider.label(name)} selected. ${outside ? "Use the door to return to town." : selectedTravels ? "Confirm to warp your gorilla." : "Confirm to change the view; your Ooga stays in place."}`;
     };
-    // A land beyond the scene: a world travelled to, or an independent site, whose link opens it in this tab.
+    // A land beyond the scene: directions to its window or a link to its independent site.
     const selectLand = land => {
       if (acting) return;
-      selectedName = ""; selectedLand = land;
+      selectedName = "";
       selection.textContent = land.label;
-      phase.textContent = land.href ? "INDEPENDENT SITE" : land.travel ? "TRAVEL PREVIEW" : "UNAVAILABLE";
+      phase.textContent = land.href ? "INDEPENDENT SITE" : land.walk ? "ON FOOT" : "UNAVAILABLE";
       detail.textContent = land.about;
-      go.hidden = !!land.href; visit.hidden = !land.href; guide.hidden = true;
+      go.hidden = !!land.href || !!land.walk; visit.hidden = !land.href; guide.hidden = true;
       if (land.href) { visit.href = land.href; visit.dataset.externalLand = land.id; visit.textContent = `Visit ${land.label} ↗`; }
-      else { go.textContent = land.travel ? `Travel to ${land.label}` : "Unavailable"; go.disabled = !land.travel; }
+      else go.disabled = true;
       showSource(land.repo);
       for (const row of rows) row.setAttribute("aria-pressed", String(row.dataset.land === land.id));
       if (mapData) atlas?.select("", null);
-      status.textContent = land.href ? `${land.label} selected. It opens in this tab.` : land.travel ? `${land.label} selected. Confirm to travel there.` : "";
-    };
-    const travelLand = land => {
-      acting = true; go.disabled = true; dialog.setAttribute("aria-busy", "true");
-      const result = land.travel();
-      if (result === true) { close(true); return; }
-      acting = false; go.disabled = false; dialog.setAttribute("aria-busy", "false");
-      status.textContent = typeof result === "string" ? result : "That land is unavailable right now. Choose another or close the map.";
-      phase.textContent = "NOT MOVED";
+      status.textContent = land.href ? `${land.label} selected. It opens in this tab.` : "";
     };
     const choose = () => {
-      if (!acting && selectedLand?.travel) { travelLand(selectedLand); return; }
-      if (acting || !selectedName) return;
+      if (acting || !selectedName || go.disabled) return;
       if (!provider || !ready() || current() !== owner) { close(); return; }
       if (!canOpen()) { status.textContent = "That destination is unavailable right now. Close the map to continue."; return; }
       // A change of controlled body while browsing needs a fresh preview, never an accidental warp.
@@ -178,7 +169,7 @@
       mapData = owner.navigationMap?.() || null;
       title.textContent = mapData?.title || "Explore the world";
       mode.textContent = owner.id === "dsb" && provider.names().length === 1 && provider.names()[0] === "outside" ? "RETURN TO TOWN · Leave this room to explore CHORA." : travels ? "GORILLA WARP · Choose a zone, preview, then warp." : "CAMERA VIEW · Your Ooga stays where it is.";
-      selectedName = ""; selectedLand = null; acting = false; go.disabled = guide.disabled = true; guide.hidden = !owner.navigationWaypoint; go.textContent = "Choose a zone";
+      selectedName = ""; acting = false; go.disabled = guide.disabled = true; guide.hidden = !owner.navigationWaypoint; go.textContent = "Choose a zone";
       go.hidden = false; visit.hidden = true; showSource("");
       selection.textContent = "Where next?"; phase.textContent = "SELECT A ZONE";
       detail.textContent = "Choose a landmark on the map or in the list.";
