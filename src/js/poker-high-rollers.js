@@ -265,9 +265,10 @@
       [east,far],[east,near],[right,near],[right,-34.25]],lite);
     box(liftX,-.06,-35.625,4.5,.12,2.75,stone);
     for(const dx of [-1.9,-1.7,1.7,1.9])box(liftX+dx,.014,-35.625,.065,.024,2.75,gold);
-    const heater=radiantHeater(lite);
+    // Keep the bridge clear across both door leaves, with the heaters equally inset at each corner.
+    const heater=radiantHeater(lite),inset=2.2;
     for(const side of [-1,1])for(const end of [-1,1]){
-      const x=side<0?west+4.54:east-4.54,z=centerZ+end*14.72;
+      const x=side<0?west+inset:east-inset,z=centerZ+end*14.72;
       add(deck,heater,x,0,z);block(x,z,.36,.36);
       lights.push(x,deck.position.y+1.98,z,5.4,2.05,1.02,.47,0);
     }
@@ -275,8 +276,8 @@
     return {deck,seats,solids,blackjack,dealers,scopeZ:-65.3,lights:Float32Array.from(lights)};
   };
   const lift=(root,add,mesh)=>{
-    // The frame stands from the floor to just over the cab at the deck, under the glass roof.
-    const {x,z}=BL.pokerVault.LIFT,height=BL.rollerMotion.height,top=height+4.3,frame=[],cab=[];
+    // The frame crosses the flat roof and carries its glazed cap above the upper landing.
+    const {x,z,top}=BL.pokerVault.LIFT,height=BL.rollerMotion.height,frame=[],cab=[];
     for(const side of [-1,1]){
       for(const end of [-1,1]){
         const dx=side*2.32,dz=end*2.32;
@@ -303,7 +304,8 @@
       }
       cab.push(mesh(.15,.7,4.22,"#653d28",side*2.12,.48,0),mesh(.09,.08,4.32,gold,side*1.96,1.14,0));
     }
-    frame.push(mesh(5.14,.21,5.14,gold,0,top,0));
+    for(const side of [-1,1])frame.push(mesh(5.14,.21,.20,gold,0,top,side*2.47),
+      mesh(.20,.21,4.74,gold,side*2.47,top,0));
     for(const y of [0,height]){
       const side=y?-1:1;
       frame.push(mesh(3.2,.46,.18,stone,0,y+3.67,side*2.39));

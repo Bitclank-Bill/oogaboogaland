@@ -1,7 +1,7 @@
 import "../../src/js/poker-treasury-layout.js";
 import "../../src/js/roller-motion.js";
 const M=globalThis.BL.rollerMotion;
-const {bounds,deck:{centerX,lanes}}=globalThis.BL.pokerTreasuryLayout;
+const {bounds,lift,deck:{centerX,lanes}}=globalThis.BL.pokerTreasuryLayout;
 // The guards give chase only once an Ooga has been over the deck, on it or on a jetpack above it, for CHASE; then they
 // run it down at RUN metres a millisecond, or beam up to it if it hovers.
 const H=M.height,GRACE=15000,CHASE=3000,RUN=.0076;
@@ -30,13 +30,13 @@ export async function qualifies(env,id){
 // The deck's layout the saved state was made in: the lift's floors, the guards' posts and the trips between them. A state
 // saved under another (an older deploy) is dropped for a fresh one rather than restored, as its cab, trips and guards
 // stand where the deck no longer is. Bump it whenever the deck moves.
-export const LAYOUT=3;
+export const LAYOUT=4;
 export const fresh=()=>({layout:LAYOUT,revision:0,floor:0,trip:null,calls:[],grants:[],chase:[],guardAt:0,
   guards:[{x:centerX,z:-48.5,patrol:true},{x:centerX,z:-61.5,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
 export const over=p=>p.x>=bounds.x0 && p.x<=bounds.x1 && p.z>=bounds.z0 && p.z<=bounds.z1 && p.y>=H-.35;
 export const deck=p=>over(p) && p.y<H+2.75;
 const hovering=p=>p.y>H+1.25;
-export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x+10)<3.3 && Math.abs(p.z-(floor?-35.8:-28.4))<2;
+export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x-lift.x)<3.3 && Math.abs(p.z-(floor?-35.8:lift.floorExitZ))<2;
 export const guest=(s,id)=>s.grants.find(g=>g.id===id);
 export const passenger=(s,id)=>s.trip?.riders.find(r=>r.id===id);
 export const controlled=(s,id)=>!!passenger(s,id) || s.catch?.id===id;

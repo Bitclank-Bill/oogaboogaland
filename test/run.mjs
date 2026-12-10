@@ -41400,7 +41400,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       P.receiveRollers(state);
       now+=6750;__ooga.advance(.1,1/30);
       const car=P.salons.car.position;
-      rides.push(Math.abs(car.y-7.6)<.01 && Math.hypot(at.x-car.x-rider.dx,at.y-body.baseY-car.y,at.z-car.z-rider.dz)<.01);
+      rides.push(Math.abs(car.y-H/2)<.01 && Math.hypot(at.x-car.x-rider.dx,at.y-body.baseY-car.y,at.z-car.z-rider.dz)<.01);
       now=trip.end;__ooga.advance(.1,1/30);
       P.receiveRollers({...state,revision:++revision,trip:null,floor:to,admitted:up});
       __ooga.advance(.2,1/30);route.push(P.salon);
@@ -41599,8 +41599,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     use(2);
     const visitsLocked=route.pop()===-1;
     ride(true);
-    const deckY=BL.rollerMotion.height, deckWalks=[];
-    for(const [x,start,end] of [[-5,-42,-38],[6,-42,-38],[-10,-42,-35.65],[-10,-35.65,-42]]){
+    const deckY=BL.rollerMotion.height, liftX=BL.pokerVault.LIFT.x, deckWalks=[];
+    for(const [x,start,end] of [[-5,-42,-38],[6,-42,-38],[liftX,-42,-35.65],[liftX,-35.65,-42]]){
       D.pilot.navigate({position:{x,y:deckY,z:start},yaw:0,pitch:.17,dist:3});
       const forward=end<start;
       let lowest=deckY;
@@ -41614,7 +41614,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const rooftop=document.querySelector(".den-eyepiece");
     const roofOpened=rooftop.open && D.camera.position.y>BL.rollerMotion.height+1;
     rooftop.querySelector('[aria-label="Leave telescope"]').click();
-    D.pilot.navigate({position:{x:-10,y:BL.rollerMotion.height,z:-36},yaw:Math.PI,pitch:.17,dist:3});
+    D.pilot.navigate({position:{x:liftX,y:BL.rollerMotion.height,z:-36},yaw:Math.PI,pitch:.17,dist:3});
     ride(false);BL.net.serverNow=serverNow;
     const scope = BL.pokerTerrace.station;
     D.pilot.navigate({position:{x:scope.x - 1.4,y:0,z:scope.z},yaw:0,pitch:.17,dist:3});
@@ -42042,9 +42042,9 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===64;
     const clear=(x,z,xx,zz)=>R.clear(D.poker.salons.solids[2],R.ROOMS[2],x,z,xx,zz,player.bodyRadius,false);
     const aisleX=R.ROOMS[2].x+1.3; // Walk past the central telescope.
-    const aisles=clear(aisleX,-39,aisleX,-65) && clear(BL.pokerGlazing.WEST_X+2,-53.5,BL.pokerGlazing.SIDE_X-2,-53.5) && clear(-10,-37,-10,-40);
-    const upper=R.ROOMS[2],bridge=R.onBridge(-10,-36) && R.roofHeight(-10,-36,false)===R.ROOMS[2].y;
-    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===32.5 && V.LIFT.x===-10 && V.LIFT.z===-32 && V.LIFT.half===2.5;
+    const aisles=clear(aisleX,-39,aisleX,-65) && clear(BL.pokerGlazing.WEST_X+2,-53.5,BL.pokerGlazing.SIDE_X-2,-53.5) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
+    const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36) && R.roofHeight(V.LIFT.x,-36,false)===R.ROOMS[2].y;
+    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===32.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && V.LIFT.z===-32 && V.LIFT.half===2.5;
     return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed};
   })()`);
   record("poker rooftop: fly from the terrace, traverse the main roof, check the closed stair route, 64 seats and three clear deck aisles",
@@ -46533,18 +46533,18 @@ const pokerVaultChecks = (BL) => {
     record("poker vault: its panes and lunettes are nearly clear reflective glass that casts no shadow, paler toward a glancing view on the lunettes than on the roof, and every gold member but the purlins casts one", glassOk, JSON.stringify(GZ));
     // Rule: instance by geometry: one pane geometry a facet row, one rib and one purlin geometry, each placed along the
     // hall many times, and a second build shares every geometry. Only the east opening cuts panes (four more strips on
-    // the first row); the west lift stands under whole glass, only its rib cut and its purlins stopped either side.
+    // the first row); the lift stands in the flat-roofed blackjack wing.
     const share = b => {
       const counts = new Map(); for (const n of nodesOf(b.root)) if (n.geometry) counts.set(n.geometry, (counts.get(n.geometry) || 0) + 1);
       return counts;
     };
     const p = V.parts(false), pl = V.parts(true), c = share(full), cl = share(lite), rows = V.JOINS.full.length - 1, rowsLite = V.JOINS.lite.length - 1;
     const bays = V.RIBS.length - 1;
-    const shared = p.panes.length === rows && p.panes.every((g,i) => c.get(g) === 2 * bays + [4,0,0,0,0][i]) && c.get(p.rib) === V.RIBS.length-1 && full.impact.length===1 && c.get(p.purlin) === 2 * (rows - 1) * bays &&
-      pl.panes.length === rowsLite && pl.panes.every((g,i) => cl.get(g) === 2 * bays + [4,0,0][i]) && cl.get(pl.rib) === V.RIBS.length-1 && lite.impact.length===1 && cl.get(pl.purlin) === 2 * (rowsLite - 1) * bays &&
+    const shared = p.panes.length === rows && p.panes.every((g,i) => c.get(g) === 2 * bays + [4,0,0,0,0][i]) && c.get(p.rib) === V.RIBS.length && full.impact.length===1 && c.get(p.purlin) === 2 * (rows - 1) * bays &&
+      pl.panes.length === rowsLite && pl.panes.every((g,i) => cl.get(g) === 2 * bays + [4,0,0][i]) && cl.get(pl.rib) === V.RIBS.length && lite.impact.length===1 && cl.get(pl.purlin) === 2 * (rowsLite - 1) * bays &&
       rows >= 8 / 2 && rows <= 10 / 2 && V.parts(false).rib === p.rib &&
       nodesOf(full.root).every((n, i) => n.geometry === nodesOf(again.root)[i].geometry);
-    record("poker vault: one pane geometry a facet row (8 to 10 across), one cut lift rib and shared ribs and purlins, each instanced along the hall, and a rebuild shares all",
+    record("poker vault: one pane geometry a facet row (8 to 10 across), shared ribs and purlins, each instanced along the hall, and a rebuild shares all",
       shared, JSON.stringify({ rows, rowsLite, ribs: c.get(p.rib), purlins: c.get(p.purlin), panes: p.panes.map(g => c.get(g)), panesLite: pl.panes.map(g => cl.get(g)) }));
     // Rule: the lite set (Canvas 2D) is lighter: fewer faces, fewer nodes, fewer facets and purlins.
     record("poker vault: the lite set has fewer faces, nodes, facets and purlins", facesUnder(lite.root) < facesUnder(full.root) && nodesOf(lite.root).length < nodesOf(full.root).length && rowsLite < rows,
@@ -46763,11 +46763,10 @@ const pokerGlazingChecks = (BL) => {
         if (!(s < Infinity) || p[1] >= 17 || (p[0] > LX || p[0] < west) || Math.abs(p[2]) > G.SILL.endOuter + 0.1) escaped.push([x, z, e, k]);
       }
       const lift=BL.pokerVault.LIFT, roofRay=(x,z)=>first([x,8,z],[0,1,0],high).s;
-      // Rule (replaces "the shaft clears the glass"): the lift stops at the High Rollers deck under the vault, so the glass
-      // over its shaft and on all four sides round it is whole.
-      record(`poker lift: the shaft stands under whole glass, over it and on all four sides (${tag})`,
-        Number.isFinite(roofRay(lift.x,lift.z)) && [[-1,0],[1,0],[0,-1],[0,1]].every(([dx,dz])=>
-          Number.isFinite(roofRay(lift.x+dx*(lift.half+.08),lift.z+dz*(lift.half+.08)))));
+      // The shaft crosses the wing's flat roof. Its glass cap clears the cab, with flat glazing around it.
+      record(`poker lift: raised glazing over the shaft and flat roof on all four sides (${tag})`,
+        Math.abs(roofRay(lift.x,lift.z)+8-lift.top)<1e-6 && [[-1,0],[1,0],[0,-1],[0,1]].every(([dx,dz])=>
+          Math.abs(roofRay(lift.x+dx*(lift.half+.08),lift.z+dz*(lift.half+.08))+8-V.FOOT)<1e-6));
       // ... and the slab and flat beams are gone: no face of the shell at or over the wall tops reaches 40 m across.
       let slab = 0;
       for (const t of tris(shell)) { const ys = t.map(q => q[1]), xs = t.map(q => q[0]); if (Math.min(...ys) > 8.2 && Math.max(...xs) - Math.min(...xs) > 40 && t.some(q => Math.abs(q[2]) < 36)) slab++; }
@@ -46862,8 +46861,8 @@ const pokerGlazingChecks = (BL) => {
       const bars=P.FURNITURE.filter(f=>f.kind==="bar"),eastBar=bars[0],cage=P.FURNITURE.find(f=>f.kind==="cage");
       const boxes=bars.length===1 && eastBar.x===11.25 && eastBar.z===-34.55 && eastBar.hx===6.75 && eastBar.hz===1.65 &&
         cage.x===22.4 && cage.z===31 && cage.hx===1 && cage.hz===2.5 &&
-        P.walkable(0,-31,0,-35,0,2,{bodyRadius:.4}) && P.walkable(-10,-26,-10,-28.8,0,2,{bodyRadius:.4}) &&
-        !P.walkable(-10,-28.8,-10,-31,0,2,{bodyRadius:.4});
+        P.walkable(0,-31,0,-35,0,2,{bodyRadius:.4}) && P.walkable(lift.x-2,lift.floorExitZ,lift.x,lift.floorExitZ,0,2,{bodyRadius:.4}) &&
+        !P.walkable(lift.x,-28.8,lift.x,-31,0,2,{bodyRadius:.4});
       record("poker glazing: the east service bar and cage remain and the public foyer clears both approaches",
         colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,boxes}));
       // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room

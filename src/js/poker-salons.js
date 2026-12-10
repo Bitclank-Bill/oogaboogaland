@@ -20,6 +20,7 @@
   const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=-37 && z<=-34.25;
   const roofHeight = (x,z,lite) => {
     if (onDeck(x,z) || onBridge(x,z)) return club.y;
+    if(Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half)return shaft.top;
     return BL.pokerVault.surfaceAt(x,lite);
   };
   // The hearth's light in the chapel, from the middle of the hearth wall: across, up from the floor, out into the nave.
@@ -31,7 +32,7 @@
     [-1, 2, shaft.x-1.9, -29.47, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
     [1, -1, 0, 5.1, 0, -66, "Back to the treasury"],
-    [2, -1, shaft.x-club.x-1.9, -34.65-club.z, shaft.x, -27.5, "Gaming floor"],
+    [2, -1, shaft.x-club.x-1.9, -34.65-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
   const mesh = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });

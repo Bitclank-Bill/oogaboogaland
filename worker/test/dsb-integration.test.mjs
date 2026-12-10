@@ -693,7 +693,7 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   room.sockets=new Map();room.players=new Map();room.rollers=protocol.rollers.fresh();room.pinTries=new Map();room.chatBuckets=new Map();
   const join=id=>{
     const sent=[],ws={serializeAttachment(){},send:raw=>sent.push(JSON.parse(raw))};
-    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:-10,y:0,z:-28});
+    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:globalThis.BL.pokerTreasuryLayout.lift.x,y:0,z:-28});
     room.players.set(id,p);room.sockets.set(ws,p);
     return {p,sent,call:()=>room.webSocketMessage(ws,JSON.stringify({t:"lift",floor:0}))};
   };

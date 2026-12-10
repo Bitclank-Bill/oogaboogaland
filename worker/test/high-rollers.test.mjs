@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../src/high-rollers.js";
 const M=globalThis.BL.rollerMotion;
-const {bounds,deck:{lanes,centerX,centerZ,columnPitch}}=globalThis.BL.pokerTreasuryLayout;
-const player=(id,x=-10,y=0,z=-28)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
+const {bounds,lift,deck:{lanes,centerX,centerZ,columnPitch}}=globalThis.BL.pokerTreasuryLayout;
+const player=(id,x=lift.x,y=0,z=-28)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
 test("100k includes live stacks once, excludes pots and retries a racing cash-out",async()=>{
   const row={chips:99999,play:"{}",revision:1};
   const env={DB:{prepare:()=>({bind:()=>({first:async()=>({...row})})})},GAMES:{
@@ -25,6 +25,7 @@ test("lift calls coalesce, seats are exclusive and a visit survives losing chips
   const p=player(1),start=1000;
   assert.match(R.request(s,p,0,false,start),/100,000/);
   assert.equal(s.trip,null);
+  assert.equal(R.near(player(1,-10),0),false);
   for(let i=1;i<=4;i++){
     const r=player(i);
     players.set(i,r);
@@ -40,7 +41,7 @@ test("lift calls coalesce, seats are exclusive and a visit survives losing chips
   M.cabin(trip,mid,pose);assert.equal(pose.y,M.height/2);assert.equal(pose.open,0);
   for(const rider of trip.riders){
     M.rider(trip,rider,mid,pose);assert.equal(pose.y,M.height/2);
-    assert.equal(pose.x,-10+rider.dx);
+    assert.equal(pose.x,lift.x+rider.dx);
   }
   R.disconnect(restored,2,mid);
   R.advance(restored,players,trip.end);
@@ -50,7 +51,7 @@ test("lift calls coalesce, seats are exclusive and a visit survives losing chips
   guest.z=-36;
   assert.equal(R.request(restored,guest,9.9,false,trip.end),"");
   R.advance(restored,players,restored.trip.end);
-  assert.equal(guest.y,0);assert.equal(R.guest(restored,1),undefined);
+  assert.equal(guest.y,0);assert.equal(guest.z,lift.floorExitZ);assert.equal(R.guest(restored,1),undefined);
   assert.match(R.request(restored,guest,0,false,trip.end+14000),/100,000/);
   R.advance(restored,players,mid+30000);
   assert.equal(R.guest(restored,2),undefined);

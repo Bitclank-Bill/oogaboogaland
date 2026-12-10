@@ -63,9 +63,9 @@
   };
   const rider=(trip,p,now,out)=>{
     const walk=ease((now-p.start)/900),leave=ease((now-trip.arrive)/exit);
-    const x=-10+p.dx,z=-32+p.dz;
+    const lift=BL.pokerTreasuryLayout.lift,x=lift.x+p.dx,z=lift.z+p.dz;
     out.x=mix(mix(p.x,x,walk),x,leave);
-    out.z=mix(mix(p.z,z,walk),trip.to?-38.5:-27.5,leave);
+    out.z=mix(mix(p.z,z,walk),trip.to?lift.deckExitZ:lift.floorExitZ,leave);
     out.y=mix(trip.from,trip.to,ease((now-trip.close-doors)/travel));
     out.tilt=0;
   };

@@ -1269,7 +1269,8 @@
     if(ride.held)people.recoverDragged(avatar);
     const upper=ride.trip?.to===BL.rollerMotion.height;
     salon=upper?2:-1;atClub=upper;showSalon(salon);
-    const x=ride.held?4.5:BL.pokerVault.LIFT.x+ride.passenger.dx,z=ride.held?-26:upper?-38.5:-27.5;
+    const lift=BL.pokerVault.LIFT,x=ride.held?4.5:lift.x+ride.passenger.dx;
+    const z=ride.held?-26:upper?lift.deckExitZ:lift.floorExitZ;
     pilot.navigate({position:{x,y:upper?BL.rollerMotion.height:0,z},yaw:upper?0:Math.PI,pitch:.18,dist:3});
     hud.setAreaLabel(upper?"High Rollers":"Ember Den");
   };
