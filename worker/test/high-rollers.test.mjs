@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../src/high-rollers.js";
 const M=globalThis.BL.rollerMotion;
+const {bounds,deck:{lanes,centerX,centerZ,columnPitch}}=globalThis.BL.pokerTreasuryLayout;
 const player=(id,x=-10,y=0,z=-28)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
 test("100k includes live stacks once, excludes pots and retries a racing cash-out",async()=>{
   const row={chips:99999,play:"{}",revision:1};
@@ -94,17 +95,17 @@ test("low intruders can evade, two guards reserve only one target, recovery surv
 });
 
 test("an intruder hovering over the deck is chased once three seconds in, beamed up to from under it, and dragged to the launch spot",()=>{
-  const s=R.fresh(),p=player(9,6,15,-55),players=new Map([[9,p]]);
+  const s=R.fresh(),p=player(9,lanes[3]-3.8,15,-55),players=new Map([[9,p]]);
   R.visit(s,p,false,1000);assert.equal(s.chase.length,1);
   R.advance(s,players,1000);R.advance(s,players,3900);assert.equal(s.catch,null);
   R.advance(s,players,4100);assert.equal(s.catch,null);assert.equal(s.guards[0].target||s.guards[1].target,9);
-  for(let t=4225;t<20000 && !s.catch;t+=125)R.advance(s,players,t);
-  const a=s.catch;assert.equal(a.id,9);assert.ok(a.beam);assert.deepEqual([a.gx,a.gz],[9.8,-55]);
+  for(let t=4350;t<20000 && !s.catch;t+=250)R.advance(s,players,t);
+  const a=s.catch;assert.equal(a.id,9);assert.ok(a.beam);assert.deepEqual([a.gx,a.gz],[lanes[3],-55]);
   const pose={};
   M.caught(a,a.start+M.BEAM*1.5,pose);assert.ok(pose.hug && pose.air);assert.equal(pose.gy,15);
-  assert.ok(Math.abs(Math.hypot(pose.gx-6,pose.gz+55)-M.HUG)<1e-9);assert.ok(Math.abs(pose.gh-Math.atan2(6-pose.gx,-55-pose.gz))<1e-9);
+  assert.ok(Math.abs(Math.hypot(pose.gx-p.x,pose.gz+55)-M.HUG)<1e-9);assert.ok(Math.abs(pose.gh-Math.atan2(p.x-pose.gx,-55-pose.gz))<1e-9);
   M.caught(a,a.start+M.BEAM*3.5,pose);assert.ok(pose.drag && pose.carry && pose.beamIn);
-  assert.deepEqual([pose.gx,pose.gz],[9.8,-55]);
+  assert.deepEqual([pose.gx,pose.gz],[lanes[3],-55]);
   M.caught(a,a.release-1,pose);assert.deepEqual([pose.gx,pose.gz,pose.gh],[0,-42.6,0]);assert.ok(pose.throw>.99);
 });
 
@@ -126,14 +127,15 @@ test("a cancelled boarding frees only its own place and an abandoned hold releas
 });
 
 test("guards reach the outside aisles without crossing a table, including after a room restart",()=>{
-  for(const x of [-17.85,-9.8,9.8,17.85])for(const z of [-47,-60]){
+  const centers=[-1.5,-.5,.5,1.5].map(i=>centerX+i*columnPitch),rows=[centerZ-5.35,centerZ+5.35];
+  for(const x of [lanes[0],lanes[1],lanes[3],lanes[4]])for(const z of rows){
     let state=R.fresh();
     const p=player(1,x,9.9,z),players=new Map([[1,p]]);
     R.visit(state,p,false,0);
     for(let t=125;t<15000 && !state.catch;t+=125){
       if(t===1250)state=structuredClone(state);
       R.advance(state,players,t);
-      for(const g of state.guards)for(const row of [-47,-60])for(const center of [-13.635,-6,6,13.635]){
+      for(const g of state.guards)for(const row of rows)for(const center of centers){
         assert.ok(Math.abs(g.z-row)>3.8 || Math.abs(g.x-center)>2.55);
       }
     }
@@ -141,10 +143,17 @@ test("guards reach the outside aisles without crossing a table, including after 
     const pose={},a=state.catch;
     for(let t=a.start;t<a.release;t+=100){
       M.caught(a,t,pose);
-      for(const row of [-47,-60])for(const center of [-13.635,-6,6,13.635]){
+      for(const row of rows)for(const center of centers){
         assert.ok(Math.abs(pose.z-row)>3.8 || Math.abs(pose.x-center)>2.55);
       }
     }
+  }
+});
+test("deck admission reaches the glass on both wings",()=>{
+  for(const [x,direction] of [[bounds.x0,-1],[bounds.x1,1]]){
+    const p=player(1,x-direction*.02,M.height,centerZ),s=R.fresh();
+    assert.ok(R.deck(p));R.visit(s,p,true,0);assert.ok(R.guest(s,p.id));
+    p.x=x+direction*.02;assert.equal(R.over(p),false);
   }
 });
 test("a saved state carries the deck's layout, so an older deploy's is dropped",()=>{

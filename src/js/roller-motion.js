@@ -13,7 +13,8 @@
   // guards half a lap apart. A guard back from a chase (the room's `resume`: `back`, when it set off, and `ax`, `az`, the
   // loop's point it walks to, along its aisle and then its cross aisle) picks the loop up there (`phase`). The room
   // samples the same path once when pursuit starts.
-  const WALK=.0011,LOOP=[[-17.85,-40,0,NaN],[0,-40,7000,0],[17.85,-40,0,NaN],[17.85,-65,6000,Math.PI/2],[-17.85,-65,0,NaN]];
+  const {lanes,centerX}=BL.pokerTreasuryLayout.deck;
+  const WALK=.0011,LOOP=[[lanes[0],-40,0,NaN],[centerX,-40,7000,0],[lanes[4],-40,0,NaN],[lanes[4],-65,6000,Math.PI/2],[lanes[0],-65,0,NaN]];
   const legs=[];let PERIOD=0;
   for(let i=0;i<LOOP.length;i++){
     const [x,z,hold,face]=LOOP[i],[nx,nz]=LOOP[(i+1)%LOOP.length],walk=Math.hypot(nx-x,nz-z)/WALK;

@@ -4,10 +4,11 @@
   const BL=window.BL,M=BL.models,S=BL.scene;
   const gold="#cf9f55",cream="#ffe4a1",green="#154438",brass="#856036",red="#762936",stone="#28393c";
   // The two table rows mirror about the midpoint of the Treasury ceiling.
-  const centerZ=-53.25,columnPitch=8.6,rowPitch=10.7,places=[];
+  const {bounds,deck:{centerX,centerZ,columnPitch}}=BL.pokerTreasuryLayout;
+  const rowPitch=10.7,places=[];
   for(const kind of ["poker","blackjack"])for(const row of [1,-1])for(const side of [-1,1]){
     const index=places.length%4,poker=kind==="poker",z=centerZ+row*rowPitch/2;
-    places.push({kind,index,x:side*columnPitch*(poker?.5:1.5),z,yaw:side*Math.PI/2,
+    places.push({kind,index,x:centerX+side*columnPitch*(poker?.5:1.5),z,yaw:side*Math.PI/2,
       name:"hr-"+(poker?"p":"b")+(index+1),label:(poker?"Poker":"Blackjack")+" "+(index+1)});
   }
   const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<3.65 && Math.abs(q.z-z)<4.25);
@@ -268,17 +269,18 @@
       }
     };
     const liftX=BL.pokerVault.LIFT.x;
-    rail(-19.85,-69.35,19.85,-69.35);rail(-19.85,-37.15,liftX-2.25,-37.15);rail(liftX+2.25,-37.15,19.85,-37.15);
-    for(const x of [-19.85,19.85])rail(x,-69.35,x,-37.15);
+    const west=bounds.x0+.15,east=bounds.x1-.15;
+    rail(west,-69.35,east,-69.35);rail(west,-37.15,liftX-2.25,-37.15);rail(liftX+2.25,-37.15,east,-37.15);
+    for(const x of [west,east])rail(x,-69.35,x,-37.15);
     for(const x of [liftX-2.25,liftX+2.25])rail(x,-37.15,x,-34.25);
-    for(const [xs,zs] of [[[-19.85,19.85],[-69.35,-37.15]],[[liftX-2.25,liftX+2.25],[-37.15,-34.25]]]){
+    for(const [xs,zs] of [[[west,east],[-69.35,-37.15]],[[liftX-2.25,liftX+2.25],[-37.15,-34.25]]]){
       for(const x of xs)for(const z of zs)add(add(deck,railing.end,x,0,z),railing.crown);
     }
     box(liftX,-.06,-35.625,4.5,.12,2.75,stone);
     for(const dx of [-1.9,-1.7,1.7,1.9])box(liftX+dx,.014,-35.625,.065,.024,2.75,gold);
     const heater=radiantHeater(lite);
     for(const side of [-1,1])for(const end of [-1,1]){
-      const x=side*15.31,z=centerZ+end*14.72;
+      const x=side<0?west+4.54:east-4.54,z=centerZ+end*14.72;
       add(deck,heater,x,0,z);block(x,z,.36,.36);
       lights.push(x,deck.position.y+1.98,z,5.4,2.05,1.02,.47,0);
     }
@@ -338,7 +340,7 @@
       leaves.push({end,side,leaf});
     }
     const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x,-28.7,0);
-    const guards=[staff(root,0,-48.5,0,true),staff(root,0,-61.5,Math.PI,true)];
+    const guards=[staff(root,centerX,-48.5,0,true),staff(root,centerX,-61.5,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
     add(car,mesh(.42,.75,.61,brass,0,.38,0),1.89,0,-.72);
     const lever=add(car,mesh(.1,.78,.1,gold,0,.39,0),1.9,.78,-.72);

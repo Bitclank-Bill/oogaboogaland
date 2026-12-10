@@ -5,11 +5,12 @@
   const {bounds,stations,near}=BL.pokerTreasuryLayout;
   const thickness=bounds.deck-bounds.ceiling;
   const brass="#ad8147",gold="#e3bd75",walnut="#4d3024",green="#234337",red="#773641";
+  const columns=[bounds.x0+1.25,bounds.x1-1.25],cabinets=[bounds.x0+2.375,bounds.x1-2.375];
   const solids=[],rect=(x,z,w,d)=>solids.push({x,z,hx:w/2,hz:d/2});
   for(const [,x,z,w,d] of stations)rect(x,z,w,d);
-  for(const x of [-18.75,18.75])for(const z of [-42.5,-53.25,-66.3])rect(x,z,1.65,1.65);
+  for(const x of columns)for(const z of [-42.5,-53.25,-66.3])rect(x,z,1.65,1.65);
   for(const x of [-11.2,11.2])rect(x,-44,7,1.16);
-  for(const x of [-17.625,17.625])for(const [a,b] of [[-51.9,-45.1],[-57.8,-54.3]])rect(x,(a+b)/2,1.25,b-a+.5);
+  for(const x of cabinets)for(const [a,b] of [[-51.9,-45.1],[-57.8,-54.3]])rect(x,(a+b)/2,1.25,b-a+.5);
   for(const x of [-12,12]){
     for(const dx of [-2.04,2.04])rect(x+dx,-62.3,3.9,1.18);
     rect(x,-64.5,2.55,1.15);
@@ -131,7 +132,7 @@
       }
     }
     install();
-    for(const x of [-18.75,18.75])for(const z of [-42.5,-53.25,-66.3]){
+    for(const x of columns)for(const z of [-42.5,-53.25,-66.3]){
       node(ice(bevel(x,bounds.ceiling/2,z,1.65,bounds.ceiling,1.65,"#47758e",.27)));
       for(const y of [.25,bounds.ceiling*.34,bounds.ceiling*.66,bounds.ceiling-.3])parts.push(bevel(x,y,z,1.70,.17,1.70,brass));
       const xx=x+(x<0?.84:-.84);parts.push(box(xx,4.45,z,.25,.67,.38,"#ffc27e",.93));
@@ -157,7 +158,7 @@
       for(const y of [3.43,5.28,6.30])parts.push(bevel(x,y,-44,7,.15,.25,gold));
       install();
     }
-    for(const x of [-17.625,17.625]){
+    for(const x of cabinets){
       for(const [a,b] of [[-51.9,-45.1],[-57.8,-54.3]]){
         const side=x<0?1:-1,span=b-a,mid=(a+b)/2,n=Math.round(span/.90);
         parts.push(bevel(x,3.4,mid,.70,6.8,span,walnut));

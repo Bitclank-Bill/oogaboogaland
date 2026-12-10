@@ -3,10 +3,11 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const GOLD = "#b8893b", LACQUER = "#191713", IVORY = "#efe6d2", WALNUT = "#3c271e", ICE = "#9cc9e3";
+  const {bounds,deck}=BL.pokerTreasuryLayout;
   const ROOMS = [
     { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, ...BL.pokerCrossing.CHAPEL },
     { name: "Cold Storage", x: 1, z: 0, y: -23, w: 13, d: 11, h: 5 },
-    { name: "High Rollers", x: 0, z: -53.25, y: BL.rollerMotion.height, w: 40, d: 32.5, h: 6 }
+    { name: "High Rollers", x: deck.centerX, z: deck.centerZ, y: BL.rollerMotion.height, w: deck.width, d: bounds.z1-bounds.z0, h: 6 }
   ];
   // Where the secret way's tube comes up in Cold Storage, local to ROOMS[1]: near the front wall, clear of the plinth.
   const TUBE = Object.freeze({ x: -4.3, z: 3.2 });
@@ -295,7 +296,7 @@
       }
     });
     const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,mesh);
-    const roofScope=BL.pokerTerrace.mount({x:0,y:club.y+1.62,z:high.scopeZ});
+    const roofScope=BL.pokerTerrace.mount({x:club.x,y:club.y+1.62,z:high.scopeZ});
     high.solids.push({x:0,z:high.scopeZ-club.z,w:.62,d:.62});
     S.addChild(root,roofScope.root);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back

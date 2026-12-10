@@ -28,7 +28,7 @@
   // either side of x = 0 and its frame reaches RUNNER_HALF. The bronze-edged aisles lie between the tables' chairs and the
   // statues' plinths, the orange panels under the far corners' lounges; each frames one rosette tile across its stone
   // (`AISLE_FRAME`), the panel two by two (`PANEL_FRAME`), whole tiles only.
-  const WEST_EXTENSION = 12;
+  const WEST_EXTENSION = BL.pokerTreasuryLayout.westExtension;
   const CELL = 4, RUNNER_HALF = 3.65, END = 0.08, RUNS = [[6, 26], [-26, -6]];
   const AISLE = { x0: 18.4, x1: 21.0, z0: -26, z1: 26 }, RUG_AT = { x0: 19.4, x1: 23.2, z0: -33.4, z1: -28.6 }, AISLE_FRAME = 0.55, PANEL_FRAME = 0.3;
   const loungeZ = side => side * (RUG_AT.z0 + RUG_AT.z1) / 2;

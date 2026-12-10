@@ -1,5 +1,7 @@
+import "../../src/js/poker-treasury-layout.js";
 import "../../src/js/roller-motion.js";
 const M=globalThis.BL.rollerMotion;
+const {bounds,deck:{centerX,lanes}}=globalThis.BL.pokerTreasuryLayout;
 // The guards give chase only once an Ooga has been over the deck, on it or on a jetpack above it, for CHASE; then they
 // run it down at RUN metres a millisecond, or beam up to it if it hovers.
 const H=M.height,GRACE=15000,CHASE=3000,RUN=.0076;
@@ -28,10 +30,10 @@ export async function qualifies(env,id){
 // The deck's layout the saved state was made in: the lift's floors, the guards' posts and the trips between them. A state
 // saved under another (an older deploy) is dropped for a fresh one rather than restored, as its cab, trips and guards
 // stand where the deck no longer is. Bump it whenever the deck moves.
-export const LAYOUT=2;
+export const LAYOUT=3;
 export const fresh=()=>({layout:LAYOUT,revision:0,floor:0,trip:null,calls:[],grants:[],chase:[],guardAt:0,
-  guards:[{x:0,z:-48.5,patrol:true},{x:0,z:-61.5,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
-export const over=p=>p.x>=-20 && p.x<=20 && p.z>=-69.5 && p.z<=-37 && p.y>=H-.35;
+  guards:[{x:centerX,z:-48.5,patrol:true},{x:centerX,z:-61.5,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
+export const over=p=>p.x>=bounds.x0 && p.x<=bounds.x1 && p.z>=bounds.z0 && p.z<=bounds.z1 && p.y>=H-.35;
 export const deck=p=>over(p) && p.y<H+2.75;
 const hovering=p=>p.y>H+1.25;
 export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x+10)<3.3 && Math.abs(p.z-(floor?-35.8:-28.4))<2;
@@ -78,7 +80,7 @@ export function request(s,p,floor,qualified,now){
 }
 // Walk the longitudinal aisles between chair banks, changing lanes only in a cross aisle.
 // A player beside a chair can be reached from the nearest aisle without crossing the felt.
-const lanes=[-17.85,-9.8,0,9.8,17.85],rows=[-65,-53.5,-40];
+const rows=[-65,-53.5,-40];
 function nearest(values,x){
   let best=values[0];
   for(const value of values)if(Math.abs(x-value)<Math.abs(x-best))best=value;
@@ -110,16 +112,16 @@ function resume(g,now){
   g.ax=nearest(lanes,g.x);g.az=Math.abs(g.z+40)<Math.abs(g.z+65)?-40:-65;g.back=now;g.patrol=true;g.target=0;
   g.phase=now+(Math.abs(g.ax-g.x)+Math.abs(g.az-g.z))/M.WALK-M.loopTime(g.ax,g.az);
 }
-// From where the drag starts, along the aisles to the launch spot in the middle aisle between the front tables, set
+// From where the drag starts, along the aisles to the launch spot beyond the front tables, set
 // back from the ledge, the last leg facing the hall.
 function carryPath(p){
-  const path=[[p.x,p.z],...route(p,{x:0,z:-44})];
+  const path=[[p.x,p.z],...route(p,{x:0,z:-43.25})];
   path.push([0,-42.6]);
   return path;
 }
 // The deck under a hovering Ooga where a guard can stand: right under it in an aisle, else the nearest aisle beside it.
 function under(p){
-  const x=Math.max(-17.85,Math.min(17.85,p.x)),lane=nearest(lanes,x);
+  const x=Math.max(lanes[0],Math.min(lanes[4],p.x)),lane=nearest(lanes,x);
   return {x:Math.abs(x-lane)<1.2?x:lane,z:Math.max(-67,Math.min(-41,p.z))};
 }
 // A guard grabs the Ooga by the ankle where they stand, or, standing under one hovering, beams up to it and down again.

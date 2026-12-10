@@ -42041,9 +42041,10 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const furnished=high.seats.length===64 && high.blackjack.length===4 &&
       tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===64;
     const clear=(x,z,xx,zz)=>R.clear(D.poker.salons.solids[2],R.ROOMS[2],x,z,xx,zz,player.bodyRadius,false);
-    const aisles=clear(0,-39,0,-65) && clear(-18,-53.5,18,-53.5) && clear(-10,-37,-10,-40);
+    const aisleX=R.ROOMS[2].x+1.3; // Walk past the central telescope.
+    const aisles=clear(aisleX,-39,aisleX,-65) && clear(BL.pokerGlazing.WEST_X+2,-53.5,BL.pokerGlazing.SIDE_X-2,-53.5) && clear(-10,-37,-10,-40);
     const upper=R.ROOMS[2],bridge=R.onBridge(-10,-36) && R.roofHeight(-10,-36,false)===R.ROOMS[2].y;
-    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && upper.w*upper.d===1300 && V.LIFT.x===-10 && V.LIFT.z===-32 && V.LIFT.half===2.5;
+    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===32.5 && V.LIFT.x===-10 && V.LIFT.z===-32 && V.LIFT.half===2.5;
     return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed};
   })()`);
   record("poker rooftop: fly from the terrace, traverse the main roof, check the closed stair route, 64 seats and three clear deck aisles",

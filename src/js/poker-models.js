@@ -895,7 +895,7 @@
     for (const p of [...TABLES, ...GAMES]) S.addChild(fixtures, node(geo.shade, p.x, 0, p.z));
     S.addChild(environment, floor.root, vault.root, glazing.root);
     if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite, date instanceof Date ? date : undefined));
-    // The Arizona Bitcoiners' western tree stands with the December display, in the far west corner.
+    // The Arizona Bitcoiners' western tree stands with the December display, in the west corner by the Bifröst entrance.
     const westernTree = trees.length ? BL.pokerWesternTree.build() : null;
     if (westernTree) S.addChild(environment, westernTree.root);
     // A colonnade of round columns before the glass.
