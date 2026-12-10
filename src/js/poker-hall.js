@@ -468,8 +468,8 @@
   // Turned with the bull and laid along it, nose to tail (its model faces +x). From the flank where the head is on the
   // left it reads BTC / USD and the dollar price; from the other flank, USD / BTC and what a dollar buys in bitcoin,
   // to eight places. Only the side toward the eye shows.
-  const bullQuote = root => {
-    const MAX = 14, SIZE = .5, HEAD = SIZE * .5, board = child(root, null, 0, 4.6, 0);
+  const floatingQuote = (root, x, y, z) => {
+    const MAX = 14, SIZE = .5, HEAD = SIZE * .5, board = child(root, null, x, y, z);
     const side = (turn, head) => {
       const n = child(board, null), cells = [];
       n.rotation.y = turn;
@@ -494,8 +494,7 @@
     const usd = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const day = 86400000;
     let shown, shownInk;
-    return (snap, now, camera) => {
-      const yaw = BL.pokerBull.pose.yaw;
+    return (snap, now, camera, yaw) => {
       board.rotation.y = yaw;
       const headLeft = !camera || (camera.position.x - board.position.x) * Math.sin(yaw) + (camera.position.z - board.position.z) * Math.cos(yaw) < 0;
       dollars.node.visible = headLeft; sats.node.visible = !headLeft;
@@ -716,7 +715,7 @@
     bronze.rotation.y = BULL_YAW;
     Object.assign(BL.pokerBull.pose, { yaw: BULL_YAW, y: 0.56, sx: 1.04, sy: 1.10 });
     let bullTurn = 0;
-    const quote=bullQuote(root);
+    const quote=floatingQuote(root,0,4.6,0);
     // Swung a quarter turn out on the west jamb's barrel hinges (-3.34, -35.34): its own hinge collars on their pins,
     // the leaf out into the hall, its face to the west.
     const vaultDoor = child(root,g.safe,-3.0,0,-33.39);
@@ -785,11 +784,11 @@
       const step=dt*(fresh?1+chain.gale*2:.65), assembly=iceChain.assembly;
       if(!calm)channel.travel+=step;
       const settle=1-Math.exp(-dt*5);
-      if(floorVisible)quote(chain,now,camera);
       // The bronze turns on its plinth like a carousel, a turn a minute on the room's clock, so every live player sees it
       // (and anyone riding it) at the same angle; reduced motion holds it where it stands.
       if(!calm)bullTurn=(BL.net.serverNow()%BULL_PERIOD)/BULL_PERIOD*2*Math.PI;
       bronze.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;
+      if(floorVisible)quote(chain,now,camera,bronze.rotation.y);
       waves.count=0;
       waves.surface[3]=time*.75;
       waves.basin[1]=calm?0:.075;
@@ -872,5 +871,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, vaultDoor, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ CODE_LENGTH, bridgeChannel, bridgeEnd, build, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ CODE_LENGTH, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
 })();

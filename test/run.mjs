@@ -42041,11 +42041,15 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const traversed=walk("a",()=>p.x<=-5.95,10) && p.y>landingY+2 && !player.jet && player.hop===0;
     const stopped=!walk("w",()=>p.z<=-37,12) && !R.onDeck(p.x,p.z);
     const high=D.poker.salons.high,tables=BL.highRollers.places;
-    const furnished=high.seats.length===50 && high.blackjack.length===2 &&
+    const poker=tables.filter(q=>q.kind==="poker"),bear=high.bear.pedestal.position;
+    const rugs=high.deck.children.filter(n=>n.geometry?.imageSurface?.pile && n.position.y===.030);
+    const centered=poker.every(t=>poker.some(q=>q.x+t.x===2*bear.x && q.z+t.z===2*bear.z));
+    const furnished=centered && rugs.length===6 && rugs.every(n=>Math.abs(n.geometry.imageSurface.rect[2]-11.4)<1e-6 &&
+      Math.abs(n.geometry.imageSurface.rect[3]-8.775)<1e-6 && tables.some(q=>q.x===n.position.x && q.z===n.position.z)) && high.seats.length===50 && high.blackjack.length===2 &&
       tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===50 && tables.filter(q=>q.kind==="poker").every((q,i)=>q.x===BL.pokerModels.TABLES[i].x && !q.yaw) && tables.filter(q=>q.kind==="blackjack").every(q=>q.yaw===Math.PI/2 && q.x===BL.pokerModels.BLACKJACK[0].x);
     const clear=(x,z,xx,zz)=>R.clear(D.poker.salons.solids[2],R.ROOMS[2],x,z,xx,zz,player.bodyRadius,false);
     const aisleX=R.ROOMS[2].x+1.3; // Walk past the central telescope.
-    const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
+    const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && [-2.7,2.7].every(dz=>clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z+dz,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z+dz)) && !clear(-3,R.ROOMS[2].z,3,R.ROOMS[2].z) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
     const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36.85) && R.roofHeight(V.LIFT.x,-36.85,false)===R.ROOMS[2].y;
     const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===35.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.half===2.5;
     const {x0,z0}=BL.pokerTreasuryLayout.bounds,rail=BL.highRollerIce;
@@ -55552,7 +55556,8 @@ const raceRigChecks = async () => {
     // The dealer basin shades displaced water and feathers the opacity at its viewing point.
     // Gallery code samples the static glyph atlas with per-column offsets and world-space cooling.
     // The amber outlet samples the fixed water-to-code wash from the same atlas.
-    "2b48bb748f3cbf19bc95dbaa49fd6c0a75a458bfca860d90403ab8aec0f67729",
+    // The carved-ice pass samples the bear casting for optical thickness and the exit normal.
+    "59a416af957dd7733622020c363218fae24ad2155e0a99857ed9f1b16c26ee45",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

@@ -68,7 +68,7 @@
       }
     }
     // Leave the centre of the main runner in a single band for its cut-glass compass.
-    const compass=F.MEDALLIONS[0],cz=Math.round(BL.pokerTreasuryLayout.deck.centerZ/r)*r;
+    const compass=F.MEDALLIONS[0],cz=BL.pokerTreasuryLayout.deck.centerZ;
     const compassFace=()=>{
       const count=compass.points*2,rows=[[],[],[],[],[]];
       for(let i=0;i<count;i++){

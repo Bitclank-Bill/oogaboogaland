@@ -190,7 +190,7 @@ float portalHeight(vec2 p, float time, float surge, float rectangular) {
     // Keep special surfaces in their original draws; the core racer parts use ordinary colored faces.
     for (const node of nodes) {
       const g = node.geometry;
-      if (!g || g.lines.length || g.mirrorSource || g.imageSurface || g.reflector || g.clipPlane || g.clipSlab || g.clipSlab2 || g.clipMinY !== undefined || g.clipMaxY !== undefined || g.sway || g.swing || g.glass || g.lakeBody || g.lakeWaves || g.lakeChargeRise || g.lightBeam || g.matrixGlyph || g.portalSurface || g.projective || g.cutawayHide || g.cutawayPreserve || g.matrixRevealBacking || g.matrixLocalGlyphSurface || g.glassOpacity || g.chrome || g.depthOffset) return null;
+      if (!g || g.lines.length || g.mirrorSource || g.imageSurface || g.reflector || g.clipPlane || g.clipSlab || g.clipSlab2 || g.clipMinY !== undefined || g.clipMaxY !== undefined || g.sway || g.swing || g.glass || g.lakeBody || g.lakeWaves || g.lakeChargeRise || g.lightBeam || g.matrixGlyph || g.portalSurface || g.projective || g.cutawayHide || g.cutawayPreserve || g.matrixRevealBacking || g.matrixLocalGlyphSurface || g.glassOpacity || g.chrome || g.carvedIce || g.depthOffset) return null;
     }
     const rig = { nodes: nodes.slice(), sources: nodes.map(node => node.geometry), matrices: new Float32Array(RIG_JOINTS * 16), params: new Float32Array(RIG_JOINTS * 4), voxels: new Float32Array(RIG_JOINTS * 4), visibility: new Float32Array(RIG_JOINTS * 3) };
     for (const node of nodes) node.meshRigSource = rig;
@@ -623,6 +623,7 @@ uniform float uGlassOpacity;
 uniform float uGlassGrazing;
 // Polished interior metal: an analytic ceiling/wall/floor environment, no capture.
 uniform float uChrome;
+uniform bool uCarvedIce;
 uniform vec2 uFrostZ;
 flat in vec4 vVoxel;
 uniform float uWindTime;
@@ -881,6 +882,25 @@ float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// Trilinear distance in a sculpted volume packed as a tiled stack of xy slices.
+float iceDistance(vec3 p) {
+  vec3 size=uCanvasAtlasMax, cell=clamp((p-uCanvasAtlasMin)/uCanvasCurve.y,vec3(0.),size-1.);
+  float z=floor(cell.z),next=min(z+1.,size.z-1.),cols=uCanvasCurve.z;
+  vec2 uv=cell.xy+.5,texel=1./vec2(textureSize(uCanvasImage,0));
+  vec2 lo=vec2(mod(z,cols),floor(z/cols))*size.xy;
+  vec2 hi=vec2(mod(next,cols),floor(next/cols))*size.xy;
+  return (mix(textureLod(uCanvasImage,(lo+uv)*texel,0.).r,textureLod(uCanvasImage,(hi+uv)*texel,0.).r,fract(cell.z))*255.-128.)*.005;
+}
+vec3 iceLight(vec3 ray) {
+  // Night sky, the lit terrace below, and broad and narrow reflections across polished cuts.
+  vec3 c=mix(vec3(.014,.045,.091),vec3(.19,.34,.45),smoothstep(.05,.94,ray.y));
+  c+=vec3(.19,.27,.31)*(1.-smoothstep(-.63,-.11,ray.y));
+  float band=abs(ray.y-.29+.12*ray.x);
+  c+=vec3(.58,.72,.82)*(1.-smoothstep(.025,.13,band));
+  float key=smoothstep(.72,.97,dot(ray,normalize(vec3(-.52,.74,.54))));
+  float rim=smoothstep(.75,.98,dot(ray,normalize(vec3(.64,.57,-.52))));
+  return c+vec3(.88,.97,1.)*key+vec3(.64,.86,1.)*rim;
 }
 // Frost grows from several cold corners. The warped crystal field is in model space so
 // a moving block carries its grain around bevels. Only its distance down the track changes.
@@ -1160,7 +1180,7 @@ void main() {
   vec3 n = normalize(vNormal);
   vec3 base = vColor.rgb;
   float canvasAlpha = 1.0;
-  if (uCanvasSurface > 0.5) {
+  if (uCanvasSurface > 0.5 && uCanvasCurve.x != -4.0) {
     // Spherical lunar reflectance. Crater floors and rims share the same fixed sunlight as the rest of the globe.
     if (uCanvasCurve.x == -1.0) {
       vec3 local = normalize(vLocal);
@@ -1348,7 +1368,52 @@ void main() {
   else if (nl > 12.0 && nl < 20.0) col = lavaShade(surfaceBright);
   else if (nl > 6.0 && nl < 12.0) col = waterShade(col, n, surfaceBright);
 #endif
-  if (uChrome != 0.0) {
+  float icePath=0.;
+  if (uCarvedIce) {
+    vec3 eye=normalize(viewTowardEye(vWorld));
+    vec2 q=vec2(vLocal.x+.49*vLocal.z,vLocal.y-.71*vLocal.z);
+    vec2 cell=floor(q*7.5+vec2(vnoise(q*3.8),vnoise(q.yx*4.1)));
+    vec3 facet=normalize(n+.12*vec3(hash21(cell)-.5,hash21(cell+18.2)-.5,hash21(cell-7.6)-.5));
+    float facing=clamp(dot(facet,eye),0.,1.);
+    vec3 inside=refract(-eye,facet,1./1.31);
+    vec3 exitNormal=normalize(eye*1.05-facet*.67);
+    vec2 core=q+.1*inside.xy;
+    if(uCanvasSurface>.5 && uCanvasCurve.x==-4.) {
+      // Recover the rotation between world and sculpture from corresponding tangent frames.
+      vec3 tx=normalize(dFdx(vWorld)),tz=normalize(cross(tx,dFdy(vWorld)));
+      vec3 lx=normalize(dFdx(vLocal)),lz=normalize(cross(lx,dFdy(vLocal)));
+      mat3 world=mat3(tx,cross(tz,tx),tz)*transpose(mat3(lx,cross(lz,lx),lz));
+      vec3 ray=transpose(world)*inside,p=vLocal;
+      float stepSize=uCanvasCurve.y;
+      icePath=stepSize*.66;
+      for(int i=0;i<24;i++) {
+        p=vLocal+ray*icePath;
+        float d=iceDistance(p);
+        if(d>-.0025) break;
+        icePath+=max(.004,-d*.89);
+      }
+      vec2 h=vec2(stepSize*.55,0.);
+      vec3 grad=vec3(iceDistance(p+h.xyy)-iceDistance(p-h.xyy),
+        iceDistance(p+h.yxy)-iceDistance(p-h.yxy),iceDistance(p+h.yyx)-iceDistance(p-h.yyx));
+      if(dot(grad,grad)>.00001)exitNormal=-world*normalize(grad);
+      vec3 mid=mix(vLocal,p,.47);
+      core=vec2(mid.x+.54*mid.z,mid.y-.42*mid.z);
+    }
+    vec3 through=refract(inside,exitNormal,1.31);
+    bool trapped=dot(through,through)<.001;
+    if(trapped)through=reflect(inside,exitNormal);
+    vec3 absorb=exp(-vec3(1.28,.54,.30)*icePath);
+    float cloud=vnoise(core*5.3)*.68+vnoise(core*17.2)*.32;
+    float seam=abs(vnoise(core*4.5+9.)-.47);
+    float crack=1.-smoothstep(.002,.014+fwidth(seam),seam);
+    float grain=vnoise(core*57.);
+    float bubbles=smoothstep(.81,.91,grain)*(1.-smoothstep(.15,.65,length(fwidth(core))*57.));
+    float frost=smoothstep(.38,.71,cloud)*(.54+.28*grain)+crack*.52+bubbles*.85;
+    vec3 crystal=iceLight(through)*absorb*(trapped?.76:1.);
+    crystal+=vec3(.72,.84,.91)*frost*(1.-exp(-4.*icePath));
+    float fresnel=.018+.982*pow(1.-facing,5.);
+    col=mix(crystal,iceLight(reflect(-eye,facet)),.16+.82*fresnel)+col*.19;
+  } else if (uChrome != 0.0) {
     vec3 eye = normalize(viewTowardEye(vWorld));
     vec3 reflected = reflect(-eye, n);
     float ceiling = smoothstep(0.06, 0.38, reflected.y);
@@ -1397,6 +1462,7 @@ void main() {
     float glint = pow(max(dot(reflect(-uLightDir, n), view), 0.0), 36.0);
     normalColor = mix(normalColor, vec3(0.88, 1.0, 0.98), grazing * 0.7 + glint * 0.35);
     glassAlpha = mix(uGlassOpacity, 0.72, grazing) + glint * 0.12;
+    if(uCarvedIce)glassAlpha=clamp(glassAlpha+.21*(1.-exp(-icePath*2.)),0.,1.);
   }
   if (uBlacklight.w > 0.0) {
     // Fade around the Ooga, never the orbit camera; dim bloom as well as the surface.
@@ -1455,7 +1521,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uChrome", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uChrome", "uCarvedIce", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -4387,7 +4453,7 @@ uniform float uDiffuseFloor;`)
         program.canvasSurfaceVersion = canvas ? version : -1;
         if (canvas) {
           gl.uniform1f(program.u.uCanvasAtlas, surface.atlas ? 1 : 0);
-          if (surface.atlas) { gl.uniform3fv(program.u.uCanvasAtlasMin, surface.atlasMin); gl.uniform3fv(program.u.uCanvasAtlasMax, surface.atlasMax); }
+          if (surface.atlasMin) { gl.uniform3fv(program.u.uCanvasAtlasMin, surface.atlasMin); gl.uniform3fv(program.u.uCanvasAtlasMax, surface.atlasMax); }
           gl.uniform4fv(program.u.uCanvasRect, surface.rect);
           gl.uniform2f(program.u.uCanvasScale, (surface.width || canvas.width) / canvas.width, (surface.height || canvas.height) / canvas.height);
           const bg = surface.background;
@@ -4777,6 +4843,11 @@ uniform float uDiffuseFloor;`)
           if (frost !== mesh.frostZ) {
             gl.uniform2f(mesh.u.uFrostZ, frost ? frost[0] : 0, frost ? frost[1] : 0);
             mesh.frostZ = frost;
+          }
+          const carvedIce = !!g.carvedIce;
+          if (carvedIce !== mesh.carvedIce) {
+            gl.uniform1i(mesh.u.uCarvedIce, carvedIce ? 1 : 0);
+            mesh.carvedIce = carvedIce;
           }
           const chrome = g.tintedMetal ? -g.tintedMetal : g.chrome || 0;
           if (chrome !== mesh.chrome) {

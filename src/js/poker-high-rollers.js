@@ -248,13 +248,14 @@
     const box=(x,y,z,w,h,d,color,emissive=0)=>parts.push(M.box({w,h,d,color,emissive,offset:{x,y,z}}));
     const block=(x,z,w,d)=>solids.push({x:x-BL.pokerSalons.ROOMS[2].x,z:z-centerZ,w,d});
     const deck=add(root,null,0,BL.rollerMotion.height,0);
+    block(0,centerZ,BL.pokerIceBear.radius,BL.pokerIceBear.radius);
     const lampHeight=deck.position.y+3.31;
     const lights=places.flatMap(q=>[q.x,lampHeight,q.z,9,2.12,1.71,1.23,0]);
     const chips=["#aa4145","#e1bd74","#287664","#e6d9c2"].map(color=>
       M.lathe({segments:8,color,profile:[[.08,0],[.08,lite?.09:.028]]}));
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
     const blackjack=BL.blackjackFloor.build(blackjackPlaces,{...kit,chair:bjChair,base},lite,false);
-    const rugs=[false,true].map(blue=>carpet(4.56,3.51,blue,lite));
+    const rugs=[false,true].map(blue=>carpet(4.56*1.25,3.51*1.25,blue,lite));
     const lamps=[readingLamp(lite,true),readingLamp(lite,false)];
     const apron=oval(PM.TOP_A,PM.TOP_B,[[.984,.686],[1.002,.69],[1.002,.716],[.986,.724]],champagne,lite?24:48);
     const bjApron=[];
@@ -306,6 +307,7 @@
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
     const west=bounds.x0+.15,east=bounds.x1-.15,near=bounds.z1-.15,far=bounds.z0+.15;
     BL.highRollerIce.build(deck,lite);
+    const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
@@ -317,7 +319,7 @@
       lights.push(x,deck.position.y+1.98,z,5.4,2.05,1.02,.47,0);
     }
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
-    return {deck,seats,solids,blackjack,dealers,scopeZ:bounds.z0+2.5,lights:Float32Array.from(lights)};
+    return {deck,bear,seats,solids,blackjack,dealers,scopeZ:bounds.z0+2.5,lights:Float32Array.from(lights)};
   };
   // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
   const liftInscription=()=>{
