@@ -545,13 +545,24 @@
   const roofHeight = (x,z) => BL.pokerSalons.roofHeight(x,z,renderer.kind==="canvas2d");
   // Out past the hall's roof, the High Rollers' ice and its bridge, up on the rooftop: open water a flyer may cross,
   // west only as far as the crossing's water and never past the basin's far reaches.
+  // The ground outside the glass a flyer may come down on: the west lantern walk, and the marble walkway round the hall
+  // between the glass and its balustrade (the east terrace is the terrace's own). `walkGround` is its floor's height
+  // inside the rails, or -Infinity; `nearGround` takes in its rails too, and what stands over that is never the water.
+  const inWalls = (x,z) => Math.abs(z)<=BL.pokerVault.WALL_Z && x>=-BL.pokerVault.WALL_X-BL.pokerFloor.WEST_EXTENSION && x<=BL.pokerVault.WALL_X;
+  const walkwayBand = (x,z,grow) => { const G=BL.pokerGlazing;
+    return x<BL.pokerTerrace.inner && !inWalls(x,z) && Math.abs(z)<=G.RAIL.z+grow && x>=-G.RAIL.x-BL.pokerFloor.WEST_EXTENSION-grow; };
+  const walkGround = (x,z) => {
+    const h=BL.pokerPromenade.heightAt(x,z);
+    return h>-Infinity?h:walkwayBand(x,z,-.1)?BL.pokerGlazing.TERRACE.top:-Infinity;
+  };
+  const nearGround = (x,z) => { const P=BL.pokerPromenade;
+    return walkwayBand(x,z,.6) || P.heightAt(x,z)>-Infinity || P.heightAt(x-1,z)>-Infinity || P.heightAt(x+1,z)>-Infinity ||
+      P.heightAt(x,z-1)>-Infinity || P.heightAt(x,z+1)>-Infinity; };
+  // Over that ground, the height a flyer must keep to pass over its rails.
+  const railTop = (x,z) => { const h=walkGround(x,z); return (h>-Infinity?h:BL.pokerGlazing.TERRACE.top)+BL.pokerGlazing.RAIL.h+.25; };
   const overWater = (x,z) => {
-    const V=BL.pokerVault,R=BL.pokerSalons;
-    if(R.onDeck(x,z) || R.onBridge(x,z) || x>=BL.pokerTerrace.inner)return false;
-    // The west lantern walk and a metre round it (its rails) stand over the water: that is ground, not the water.
-    const P=BL.pokerPromenade;
-    if(P.heightAt(x,z)>-Infinity || P.heightAt(x-1,z)>-Infinity || P.heightAt(x+1,z)>-Infinity || P.heightAt(x,z-1)>-Infinity || P.heightAt(x,z+1)>-Infinity)return false;
-    if(Math.abs(z)<=V.WALL_Z && x>=-V.WALL_X-BL.pokerFloor.WEST_EXTENSION)return false;
+    const R=BL.pokerSalons;
+    if(R.onDeck(x,z) || R.onBridge(x,z) || x>=BL.pokerTerrace.inner || inWalls(x,z) || nearGround(x,z))return false;
     return x>=-80 && z>=-180 && z<=75 && BL.pokerCrossing.worldZone(x,z)===BL.pokerCrossing.ZONE.HALL;
   };
   const onTerrace = (x, z) => salon < 0 && BL.pokerTerrace.contains(x, z);
@@ -728,7 +739,12 @@
           return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false);
         }
         if(overWater(bx,bz))return true;
-        if(Math.abs(bz)>V.WALL_Z-r || bx < -V.WALL_X-BL.pokerFloor.WEST_EXTENSION+r)return false;
+        // Over the walkways a flyer above the rails passes; lower, the hall's walkway rules judge it (see the update).
+        if(nearGround(bx,bz))return y>railTop(bx,bz) || walkGround(ax,az)>-Infinity && walkGround(bx,bz)>-Infinity;
+        // A walker stops a body's width short of the roof's edge; a flyer a metre over it passes out over the edge.
+        if(Math.abs(bz)>V.WALL_Z-r || bx < -V.WALL_X-BL.pokerFloor.WEST_EXTENSION+r){
+          if(y<V.FOOT+1 || !inWalls(bx,bz))return false;
+        }
         if(bx>V.WALL_X && (Math.abs(bz)>BL.pokerTerrace.halfSpan-r || bx>BL.pokerTerrace.outer(bz)-r))return false;
         if(bx>=BL.pokerTerrace.inner)return true;
         if(Math.abs(bx-shaft.x)<shaft.half+r && Math.abs(bz-shaft.z)<shaft.half+r && y<c.y+4.2)return false;
@@ -1022,7 +1038,12 @@
   const ground = (x,z,from,to,actor) => {
     if(actor && actor!==avatar)return 0;
     if(liftRide || tubeRise>0)return avatar.root.position.y-avatar.baseY;
-    if(roofLevel() || roofApproach())return x>=BL.pokerTerrace.inner?0:overWater(x,z)?BL.pokerFloor.TOP:roofHeight(x,z);
+    if(roofLevel() || roofApproach()){
+      if(x>=BL.pokerTerrace.inner)return 0;
+      if(overWater(x,z))return BL.pokerFloor.TOP;
+      if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
+      return roofHeight(x,z);
+    }
     if(salon<0 && avatar){
       const feet=Number.isFinite(from)?from:avatar.root.position.y-avatar.baseY;
       const level=BL.pokerBasement.floorAt(x,z,feet);
@@ -4222,9 +4243,12 @@
     else if(pilot.player && (salon<0 || roofLevel())){
       const p=avatar.root.position, feet=p.y-avatar.baseY;
       // A flyer out over the water stays up on the rooftop until it falls in, and then comes back beside the bull.
-      if(roofLevel() && overWater(p.x,p.z) && feet<=BL.pokerFloor.TOP+.3)splashHome();
-      const upper=p.x<BL.pokerTerrace.inner && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && overWater(p.x,p.z)) && (roofLevel() || tookOffOutside);
+      if(roofLevel() && feet<=BL.pokerFloor.TOP+.3 && (overWater(p.x,p.z) || nearGround(p.x,p.z) && walkGround(p.x,p.z)===-Infinity))splashHome();
+      // Over a walkway it keeps the rooftop while over the rails, and below them is the hall's, on the walkway.
+      const upper=p.x<BL.pokerTerrace.inner && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
+        nearGround(p.x,p.z) && feet>railTop(p.x,p.z))) && (roofLevel() || tookOffOutside);
       if(upper!==roofLevel()){
+        if(!upper && walkGround(p.x,p.z)>-Infinity)promenade=true;
         salon=upper?2:-1;showSalon(salon);atClub=false;hud.setAreaLabel(upper?"Casino rooftop":"Ember Den");
       }
       const insideClub=upper && BL.pokerSalons.onDeck(p.x,p.z);
