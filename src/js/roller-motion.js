@@ -5,6 +5,14 @@
   // The deck's floor, level with the casino's cornice; a caught Ooga is tossed `toss` metres over the straight line
   // from the deck's ledge to the roof pane, up over the end of the hall's glass roof and down through it.
   const height=9.9,toss=11,board=3000,doors=1000,travel=5500,exit=1300;
+  const gateReach=210,gatePull=1250;
+  const createTrip=(from,to,start,boarding)=>{
+    // close starts the final door interval. On ascent it ends as the guard finishes the pull.
+    const close=start+(boarding?(from===0?gateReach+gatePull-doors:board):0);
+    const arrive=close+doors+travel+doors;
+    return {from,to,start,close,arrive,end:arrive+exit,riders:[]};
+  };
+  const canBoard=(trip,floor,now)=>trip.from===floor && now<trip.close-(floor===0?0:950);
   const clamp=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{t=clamp(t);return t*t*(3-2*t);};
   const mix=(a,b,t)=>a+(b-a)*t;
@@ -61,7 +69,7 @@
     out.open=1-ease((now-trip.close)/doors)+ease((moving-travel)/doors);
     // The casino guard starts on the departure command, including the boarding window for fellow riders.
     const start=trip.start ?? trip.riders?.[0]?.start ?? trip.close;
-    const elapsed=now-start,reach=210,pull=Math.min(1250,trip.close+doors-start-reach);
+    const elapsed=now-start,reach=gateReach,pull=Math.min(gatePull,trip.close+doors-start-reach);
     out.gate=trip.from===0?1-ease((elapsed-reach)/pull):out.y===0?out.open:0;
     out.grab=trip.from===0?ease(elapsed/reach)*(1-ease((elapsed-reach-pull)/460)):0;
     // On the terrace the loose clip travels from the side keeper to the receiving post before descent.
@@ -177,5 +185,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,toss,board,doors,travel,exit,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
+  BL.rollerMotion={height,toss,board,doors,travel,exit,createTrip,canBoard,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
 })();

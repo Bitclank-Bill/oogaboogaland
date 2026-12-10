@@ -41395,10 +41395,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const ride=up=>{
       const H=BL.rollerMotion.height,from=up?0:H,to=up?H:0,body=D.pilot.player,at=body.root.position;
       const rider={id:BL.net.state.selfId,x:at.x,z:at.z,dx:-.85,dz:-.83,start:now};
-      const trip={from,to,close:now+3000,arrive:now+10500,end:now+11800,riders:[rider]};
+      const trip=BL.rollerMotion.createTrip(from,to,now,true);trip.riders.push(rider);
       const state={revision:++revision,trip,guards:[],pane:{broken:false},admitted:true};
       P.receiveRollers(state);
-      now+=6750;__ooga.advance(.1,1/30);
+      now=trip.close+BL.rollerMotion.doors+BL.rollerMotion.travel/2;__ooga.advance(.1,1/30);
       const car=P.salons.car.position;
       const aboard=Math.abs(car.y-H/2)<.01 && Math.hypot(at.x-car.x-rider.dx,at.y-body.baseY-car.y,at.z-car.z-rider.dz)<.01;
       const wasX=at.x,wasZ=at.z;

@@ -65,12 +65,19 @@ test("the lower guard grips and shuts the gate on the shared clock before the ca
   const trip=s.trip;
   M.cabin(trip,t+100,pose);assert.ok(pose.grab>0);assert.equal(pose.gate,1);
   M.cabin(trip,t+500,pose);assert.equal(pose.grab,1);assert.ok(pose.gate<1 && pose.gate>0);assert.equal(pose.y,0);
-  M.cabin(trip,t+1500,pose);assert.equal(pose.gate,0);assert.equal(pose.y,0);
-  trip.riders.length=0;
-  M.cabin(trip,trip.close+M.doors+100,pose);assert.equal(pose.gate,0);assert.ok(pose.y>0);
+  const checkDeparture=trip=>{
+    const departure=trip.close+M.doors;
+    M.cabin(trip,departure-1,pose);assert.ok(pose.gate>0);assert.equal(pose.y,0);
+    M.cabin(trip,departure,pose);assert.equal(pose.gate,0);assert.equal(pose.y,0);
+    M.cabin(trip,departure+1,pose);assert.equal(pose.gate,0);assert.ok(pose.y>0);
+    return pose.y;
+  };
+  const rising=checkDeparture(trip);
+  M.rider(trip,trip.riders[0],trip.close+M.doors+1,pose);assert.equal(pose.y,rising);
+  assert.match(R.request(s,player(3),0,true,trip.close+M.doors),/call the lift back/);
   const call=R.fresh();R.request(call,player(2,lift.x,M.height,lift.deckExitZ),M.height,true,t);
   M.cabin(call.trip,t+500,pose);assert.equal(pose.grab,1);assert.ok(pose.gate<1 && pose.gate>0);
-  M.cabin(call.trip,t+M.doors,pose);assert.equal(pose.gate,0);
+  checkDeparture(call.trip);
 });
 test("the landing guard presses once for a lower call, including a queued return",()=>{
   const s=R.fresh(),caller=player(9),rider=player(1),players=new Map([[1,rider],[9,caller]]);

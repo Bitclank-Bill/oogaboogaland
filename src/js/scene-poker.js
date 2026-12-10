@@ -405,7 +405,7 @@
   const soloLift=()=>BL.net.state.room!=="live" && !BL.net.state.me;
   const entryAllowed=()=>soloLift()?(liftTestChips??savedChips())>=100000:liftEligible===true;
   const liftOpenAt=floor=>!rollerState?.trip?(rollerState?.floor??0)===floor:
-    rollerState.trip.from===floor && BL.net.serverNow()<rollerState.trip.close-950;
+    BL.rollerMotion.canBoard(rollerState.trip,floor,BL.net.serverNow());
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
   // Out on the crossing (poker-crossing.js): `crossing` is the zone the visitor's Ooga stands in this frame (`ZONE`: the
   // hall, the bridge, the island, the chapel), `doorSlide` how far the chapel's inner leaves stand open (by the Ooga's
@@ -1329,10 +1329,11 @@
       hud.toast(localTrip.to===floor?"The lift is on its way.":"The guard will call the lift back after this trip.");return;
     }
     const m=BL.rollerMotion,now=BL.net.serverNow(),from=rollerState?.floor??0,boarding=from===floor;
-    const close=now+(boarding?m.board:0),arrive=close+2*m.doors+m.travel,p=avatar.root.position,L=BL.pokerVault.LIFT;
-    if(!boarding)hud.toast("The guard has called the lift.");
-    const riders=boarding?[{id:BL.net.state.selfId,start:now,x:p.x,z:p.z,dx:p.x-L.x,dz:p.z-L.z}]:[];
-    localTrip={from,start:now,to:boarding?(floor?0:m.height):floor,close,arrive,end:arrive+m.exit,riders};
+    localTrip=m.createTrip(from,boarding?(floor?0:m.height):floor,now,boarding);
+    if(boarding){
+      const p=avatar.root.position,L=BL.pokerVault.LIFT;
+      localTrip.riders.push({id:BL.net.state.selfId,start:now,x:p.x,z:p.z,dx:p.x-L.x,dz:p.z-L.z});
+    }else hud.toast("The guard has called the lift.");
     if(!boarding && floor===0)localTrip.lowerCallAt=calledAt;
     receiveRollers({revision:-1,floor:from,trip:localTrip,guards:[],pane:{broken:false},admitted:boarding&&!floor},true);
   };

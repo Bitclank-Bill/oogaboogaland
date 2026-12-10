@@ -43,7 +43,7 @@ export function vacantEntry(s,from,to,now){
   if(!inside(to) || inside(from))return false;
   const floor=Math.abs(to.y)<.40?0:Math.abs(to.y-H)<.40?H:null;
   if(floor===null)return false;
-  return s.trip?s.trip.from!==floor || now>=s.trip.close-950:s.floor!==floor;
+  return s.trip?!M.canBoard(s.trip,floor,now):s.floor!==floor;
 }
 export const guest=(s,id)=>s.grants.find(g=>g.id===id);
 export const passenger=(s,id)=>s.trip?.riders.find(r=>r.id===id);
@@ -72,8 +72,7 @@ export function leave(s,id,now=Date.now()){
   s.calls=s.calls.filter(c=>c.id!==id);
 }
 function start(s,to,now,empty,calledAt=now){
-  const close=now+(empty?0:M.board),arrive=close+2*M.doors+M.travel;
-  s.trip={from:s.floor,to,start:now,close,arrive,end:arrive+M.exit,riders:[]};
+  s.trip=M.createTrip(s.floor,to,now,!empty);
   if(empty && to===0)s.trip.lowerCallAt=calledAt;
 }
 // A delayed exit from an earlier ride cannot remove anyone from a later manifest.
@@ -91,7 +90,7 @@ export function request(s,p,floor,qualified,now){
   if(!s.trip && s.floor!==floor){start(s,floor,now,true);return "Lift called. Step aboard when it arrives.";}
   if(!s.trip)start(s,floor?0:H,now,false);
   const trip=s.trip;
-  if(trip.from!==floor || now>trip.close-950){
+  if(!M.canBoard(trip,floor,now)){
     if(trip.to!==floor && !s.calls.some(c=>c.floor===floor))s.calls.push({floor,id:p.id,at:now});
     if(floor===0 && trip.to===0 && now<trip.arrive-M.doors)trip.lowerCallAt??=now;
     return trip.to===floor?"The lift is on its way.":"The guard will call the lift back after this trip.";
