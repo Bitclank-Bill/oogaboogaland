@@ -400,6 +400,11 @@
   let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, basement = null, preparedBasement = null, preparedTreasury = null, treasury = null, suiteVisit = null, stationActive = -1, unlistenExhibits = null, basementArea = "", updateWall = null, shownWins = null, nextMorningCheck = 0;
   let tablePrompt, tableQuestion, tableSit, tableWatch, roomLeave = null, chipsBoard = null, den = null, roomFocus = null, roomCanvas = null;
   let rollerState=null,unlistenRollers=null;
+  let liftTestChips=null,liftEligible=null,liftCheckAt=0,liftRequestAt=0,localTrip=null;
+  const soloLift=()=>BL.net.state.room!=="live" && !BL.net.state.me;
+  const entryAllowed=()=>soloLift()?(liftTestChips??savedChips())>=100000:liftEligible===true;
+  const liftOpenAt=floor=>!rollerState?.trip?(rollerState?.floor??0)===floor:
+    rollerState.trip.from===floor && BL.net.serverNow()<rollerState.trip.close-950;
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
   // Out on the crossing (poker-crossing.js): `crossing` is the zone the visitor's Ooga stands in this frame (`ZONE`: the
   // hall, the bridge, the island, the chapel), `doorSlide` how far the chapel's inner leaves stand open (by the Ooga's
@@ -717,6 +722,24 @@
   const floorWalk = (ax,az,bx,bz,y,h,actor) => {
     if(actor===avatar){
       if(liftRide)return !!liftRide.walking && BL.rollerMotion.cabinClear(bx,bz,Math.max(.32,actor.bodyRadius));
+      // The fixed shaft stays solid except for the open landing and the car behind it.
+      const lift=BL.pokerVault.LIFT,upper=salon===2,floor=upper?BL.rollerMotion.height:0;
+      if(!upper && salon===-1 && y>=-.12 && y<2.7 && bz<az &&
+        Math.abs(bx-lift.x)<1.62 && bz<lift.z+3.32+actor.bodyRadius && az>lift.z+lift.half && !entryAllowed())return false;
+      // A visitor who changes direction at the sill can step back onto the landing.
+      const outward=upper?-1:1,edge=lift.half+actor.bodyRadius;
+      if((upper || salon===-1) && Math.abs(y-floor)<.2 && Math.abs(ax-lift.x)<1.62-actor.bodyRadius &&
+        Math.abs(bx-lift.x)<1.62-actor.bodyRadius && outward*(az-lift.z)>1 && outward*(az-lift.z)<edge &&
+        outward*(bz-lift.z)>=edge && outward*(bz-lift.z)<edge+1)return true;
+      if((upper || salon===-1) && y>=floor-.12 && y<floor+2.7 &&
+        Math.abs(bx-lift.x)<lift.half+actor.bodyRadius && Math.abs(bz-lift.z)<lift.half+actor.bodyRadius){
+        const r=actor.bodyRadius,sign=upper?-1:1,dz=sign*(bz-lift.z),azDoor=sign*(az-lift.z);
+        if(dz< -lift.half || !liftOpenAt(floor) || !upper && !entryAllowed() ||
+          Math.abs(y-floor)>.2 || actor.jet?.thrust)return false;
+        if(Math.abs(bx-lift.x)>1.62-r && (dz>1.6-r || azDoor>1.6-r))return false;
+        if(azDoor>=lift.half+r && Math.abs(ax-lift.x)>1.62-r)return false;
+        return dz>=1.6-r || BL.rollerMotion.cabinClear(bx,bz,r);
+      }
       // A flyer can follow the walkway round the hall just as a walker can. The open terrace
       // still leads up onto the roof and its ground-level opening still leads into the casino.
       if(y>.18 && onTerrace(ax,az) && !onTerrace(bx,bz) && BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius))return true;
@@ -1129,7 +1152,7 @@
   const doorHint = i => {
     const den = game.state.emberDen;
     if (i === 1 && !game.coldStorageOpen()) return "Cold Storage · find the founder’s pass or win a 100-chip pot or 100 chips at blackjack";
-    if(i===2)return "High Rollers · 100,000 chips";
+    if(i===2 || i===5)return liftOpenAt(i===2?0:BL.rollerMotion.height)?"Walk in to ride":"Call the lift";
     if (i === 6) return den.pass ? "Founder’s pass · Cold Storage unlocked" : "Pick up the founder’s pass";
     return BL.pokerSalons.DOORS[i][6];
   };
@@ -1143,8 +1166,7 @@
     if (i === 6) { game.recordDen("pass"); showSalon(salon); hud.toast(doorHint(i)); return; }
     if(i===1 && !game.coldStorageOpen()){hud.toast(doorHint(i));return;}
     if(i===2 || i===5){
-      if(BL.net.state.room!=="live"){hud.toast("Sign in to ride the High Rollers lift.");return;}
-      BL.net.callLift(i===2?0:BL.rollerMotion.height);
+      boardLift(i===2?0:BL.rollerMotion.height);
       return;
     }
     arrive(i);
@@ -1249,16 +1271,52 @@
       n.scale.x=n.scale.y=n.scale.z=shardMotion[m+9]*Math.min(1,(SHARD_LIFE-t)/.32);
     }
   };
-  const receiveRollers=msg=>{
+  const boardLift=floor=>{
+    if(BL.net.state.room==="live"){BL.net.callLift(floor);return;}
+    if(!soloLift()){hud.toast("Reconnect to use the lift.");return;}
+    if(!floor && !entryAllowed()){hud.toast("High Rollers requires 100,000 chips.");return;}
+    if(localTrip)return;
+    const m=BL.rollerMotion,now=BL.net.serverNow(),from=rollerState?.floor??0,boarding=from===floor;
+    const close=now+(boarding?m.board:0),arrive=close+2*m.doors+m.travel,p=avatar.root.position,L=BL.pokerVault.LIFT;
+    const riders=boarding?[{id:BL.net.state.selfId,start:now,x:p.x,z:p.z,dx:clamp(p.x-L.x,-1,1),dz:floor?.83:-.83}]:[];
+    localTrip={from,to:boarding?(floor?0:m.height):floor,close,arrive,end:arrive+m.exit,riders};
+    receiveRollers({revision:-1,floor:from,trip:localTrip,guards:[],pane:{broken:false},admitted:boarding&&!floor},true);
+  };
+  const stepLiftDoor=dt=>{
+    const L=BL.pokerVault.LIFT,m=BL.rollerMotion,now=BL.net.serverNow(),p=avatar.root.position;
+    if(localTrip && now>=localTrip.end){
+      const floor=localTrip.to;localTrip=null;
+      receiveRollers({revision:-1,floor,trip:null,guards:[],pane:{broken:false},admitted:floor===m.height},true);
+    }
+    const upper=salon===2,floor=upper?m.height:0,dx=Math.abs(p.x-L.x),dz=(upper?-1:1)*(p.z-L.z);
+    const near=!liftRide && (salon===-1 || upper) && pilot.player===avatar && !seated && !panel.focused &&
+      seatTable<0 && carry.phase===IDLE && !avatar.jet?.thrust && Math.abs(p.y-avatar.baseY-floor)<.2 && dx<3.2 && dz>0 && dz<5.45;
+    if(!near){liftRequestAt=0;liftEligible=null;liftCheckAt=0;salons.guardDoor(dt,false,p.x);return;}
+    if(!upper && BL.net.state.room==="live" && now>=liftCheckAt){
+      liftCheckAt=now+5000;BL.net.callLift(0,true);
+    }
+    const denied=!upper && (soloLift()?!entryAllowed():liftEligible===false);
+    salons.guardDoor(dt,denied,p.x);
+    if(dx>1.62-avatar.bodyRadius || now<liftRequestAt)return;
+    const open=liftOpenAt(floor);
+    if(denied || !upper && liftEligible===null && !soloLift())return;
+    if(dz>(open?2.05:L.half+avatar.bodyRadius+.18))return;
+    if(rollerState?.trip && !open)return;
+    liftRequestAt=now+1800;
+    boardLift(floor);
+  };
+  const receiveRollers=(msg,local=false)=>{
+    if(typeof msg?.eligible==="boolean"){liftEligible=msg.eligible;return;}
     if(msg?.error){hud.toast(msg.error);return;}
-    if(msg && rollerState && msg.revision<=rollerState.revision)return;
+    if(!local && msg && rollerState && msg.revision<=rollerState.revision)return;
+    if(!local)localTrip=null;
     const previous=rollerState?.held;
     if(previous && previous.id!==msg?.held?.id){
       const body=heldBody(previous.id);
       if(body)body.root.rotation.x=body.root.rotation.z=0;
     }
     rollerState=msg;
-    if(!msg)return;
+    if(!msg){localTrip=null;liftEligible=null;return;}
     const id=BL.net.state.selfId,passenger=msg.trip?.riders.find(r=>r.id===id);
     if(passenger){
       if(liftRide?.passenger?.start===passenger.start && liftRide.trip.close===msg.trip.close){
@@ -1304,6 +1362,7 @@
     applyMotion(avatar,motionPose);
   };
   const showRollers=dt=>{
+    stepLiftDoor(dt);
     stepShards(dt);
     const s=rollerState;
     if(!s)return;
@@ -2834,7 +2893,9 @@
     netWas = net;
   };
   const showChipTotal = () => {
-    chipTotal(); countNet();
+    chipTotal();
+    if(liftTestChips!==null && soloLift()){chipRest=liftTestChips;chipSeat=chipOut=0;}
+    countNet();
     const full = session.live?.full || 0;
     if (full) { if (fullWas && full > fullWas) hud.toast(`You've had ${full.toLocaleString("en-US")} chips! From now on you can top up to ${full.toLocaleString("en-US")} for free.`); fullWas = full; }
     const n = chipRest < 0 ? -1 : chipRest + chipSeat;
@@ -3650,6 +3711,10 @@
     yield* BL.pokerCrossingModels.prepareSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
   };
   const enter = ctx => {
+    const flags=new URLSearchParams(location.search),test=flags.get("liftChips");
+    const local=["127.0.0.1","localhost","[::1]"].includes(location.hostname);
+    liftTestChips=local && flags.has("debug") && flags.get("net")==="0" && (test==="0" || test==="100000")?Number(test):null;
+    liftEligible=null;liftCheckAt=liftRequestAt=0;localTrip=null;
     // The table views wait for the deferred models; nearly overhead, the dealer's side at the bottom, the eye below
     // the ceiling.
     if (!presets["table-1"]) for (let i = 0; i < BL.pokerModels.TABLES.length; i++) {
@@ -4798,6 +4863,13 @@
     }
     remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project); drawStarting(c, project); drawNotes(c, project); drawHeld(c, project); drawCaught(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };
   const onKey = e => {
+    if(liftTestChips!==null && soloLift() && e.shiftKey && e.code==="KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey){
+      if(!e.repeat){
+        liftTestChips=liftTestChips?0:100000;liftRequestAt=0;showChipTotal();
+        hud.toast("Lift test · "+liftTestChips.toLocaleString("en-US")+" chips");
+      }
+      e.preventDefault();return true;
+    }
     if (blackjack?.active) return blackjack.key(e);
     if (blackjack?.nearby >= 0 && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && ["y","v"].includes(e.key.toLowerCase())) {
       e.preventDefault(); return blackjack.approach(e.key.toLowerCase() === "y");

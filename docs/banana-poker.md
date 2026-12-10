@@ -39,7 +39,9 @@ Use **Act** by a booth cushion or select it to sit facing its circular firepit. 
 
 At either corner stair, descend through the dry gallery to the public aquarium lounge. Two poker suites open off each level. Sign in and use **Act** at an available door to start a private session. At the door you can issue a single-use invitation, allow a guest by account or online login, or revoke access. A guest redeems the link at the matching door, walks in, then chooses a chair and buy-in at the table. The lounge and stairs are public.
 
-Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, sign in and use **Act** by the staffed lift west of the vault entrance. If the car is upstairs, call it and board when the doors open. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit.
+Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, walk into the staffed lift west of the vault entrance. If the car is upstairs, approach the doorway or use **Act** to call it. The Agent Clanker steps into the doorway for visitors below the admission threshold. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit.
+
+For a local lift play-test, open the poker scene on localhost with `debug=1&net=0&liftChips=0` or `liftChips=100000` alongside the same debug and network flags. **Shift+B** switches the test balance during the visit. Saved chips and live accounts keep their own balances.
 
 Upstairs are four poker and four blackjack tables, the telescope and two seating areas overlooking the water. Use **Act** near a table to join. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Guards chase unauthorized visitors and can send them back through the glass to the main floor.
 

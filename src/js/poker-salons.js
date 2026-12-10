@@ -305,7 +305,7 @@
         frozen.bolts.visible = false;
       }
     });
-    const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
+    const {car,liftPose,guardDoor,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
     const roofScope=BL.pokerTerrace.mount({x:club.x,y:club.y+1.62,z:high.scopeZ});
     high.solids.push({x:0,z:high.scopeZ-club.z,w:.62,d:.62});
     S.addChild(root,roofScope.root);
@@ -361,7 +361,7 @@
       for(const table of high.blackjack)table.agent.dispose();
       for(const dealer of high.dealers)dealer.dispose();
     };
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, guardDoor, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, roofScope, high, guards, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.

@@ -36,7 +36,7 @@ export const fresh=()=>({layout:LAYOUT,revision:0,floor:0,trip:null,calls:[],gra
 export const over=p=>p.x>=bounds.x0 && p.x<=bounds.x1 && p.z>=bounds.z0 && p.z<=bounds.z1 && p.y>=H-.35;
 export const deck=p=>over(p) && p.y<H+2.75;
 const hovering=p=>p.y>H+1.25;
-export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x-lift.x)<3.3 && Math.abs(p.z-(floor?lift.deckExitZ:lift.floorExitZ))<2;
+export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x-lift.x)<3.3 && (Math.abs(p.z-(floor?lift.deckExitZ:lift.floorExitZ))<2 || M.cabinClear(p.x,p.z,0));
 export const guest=(s,id)=>s.grants.find(g=>g.id===id);
 export const passenger=(s,id)=>s.trip?.riders.find(r=>r.id===id);
 export const controlled=(s,id)=>!!passenger(s,id) || s.catch?.id===id;

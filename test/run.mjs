@@ -46225,15 +46225,14 @@ const pokerFloorChecks = (BL) => {
       !!g && g.reflector === true && g.gloss === Fl.GLOSS && g.castShadow === false && sheet.sightHidden === true && sheet.children.length === 0 && flatSheet &&
       Fl.GLOSS >= 0.3 && Fl.GLOSS <= 0.6 && Fl.Y > 0 && Fl.Y < 0.05 && nodesOf(full.root).every(n => !n.geometry || (!n.geometry.reflector && n.geometry !== g)),
       JSON.stringify({ fullFaces, liteFaces, gloss: Fl.GLOSS, y: Fl.Y, flatSheet, up, sightHidden: sheet?.sightHidden, reflector: g?.reflector }));
-    // Rule (re-pinned, wave 3: the owner had the aisle carpets and lounge rugs made Bitcoin-orange marble): the sheet
-    // covers the whole polished floor, the two orange aisles and the two lounge panels (sampled on a grid inside each,
+    // The gloss sheet covers the polished floor, including the side aisles and the tiled lounge corners (sampled
     // from the hall's own layout) as well as the stone round them, the border and the runner, and only the fountain's
     // basin is bare.
     const sheetPolys = polys(sheet).map((p,i)=>({p,gain:g.faces[i].glossScale})).filter(({p})=>Math.abs(area(p))>1e-8);
     const shiny = (x,z) => sheetPolys.some(({p,gain})=>gain===1 && covers(p,x,z));
     const glassSheen = (x,z) => sheetPolys.some(({p,gain})=>gain>.2 && gain<.7 && covers(p,x,z)) && !shiny(x,z);
     record("poker floor: both side runners leave equal white marble borders in their four-metre aisle",
-      Fl.INLAYS.slice(0, 2).every(([x0, , x1], i) => {
+      Fl.INLAYS.length === 2 && Fl.INLAYS.every(([x0, , x1], i) => {
         const center = i === 0 ? 20 : -20;
         return Math.abs((x0 + x1) / 2 - center) < 1e-8 && Math.abs(x1 - x0 - 2.6) < 1e-8;
       }));
@@ -46888,7 +46887,7 @@ const pokerGlazingChecks = (BL) => {
       // glazing's; the rest stay 24.
       const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
       const couches = P.FURNITURE.filter(f => f.kind === "wallSofa");
-      // The west lounge stays on its floor panel, clear of the waterfront aisle; the other five sofas follow the glass.
+      // The west lounge stays clear of the waterfront aisle; the other five sofas follow the glass.
       const sofas = P.FURNITURE.filter(f => f.kind === "wallSofa" || (f.kind === "sofa" && f.x > 0));
       const back = BL.scene.boundsOf(g.sofa).max[0];
       record("poker couches: the four wall couches and the east lounge sofa meet the trim on their own side of the current hall",

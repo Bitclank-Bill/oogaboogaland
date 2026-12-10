@@ -699,6 +699,11 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
     return {p,sent,call:()=>room.webSocketMessage(ws,JSON.stringify({t:"lift",floor:0}))};
   };
   const a=join(1),b=join(2);
+  for(const [visitor,eligible] of [[a,true],[b,false]]){
+    await room.webSocketMessage(visitor.p.ws,JSON.stringify({t:"lift",floor:0,check:true}));
+    assert.equal(visitor.sent.at(-1).eligible,eligible);
+    assert.equal(room.rollers.trip,null);
+  }
   await b.call();assert.ok(b.sent.some(m=>m.error?.includes("100,000")));
   await a.call();await a.call();
   assert.equal(room.rollers.trip.riders.length,1);

@@ -274,23 +274,19 @@
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     return {deck,seats,solids,blackjack,dealers,scopeZ:-65.3,lights:Float32Array.from(lights)};
   };
+  // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
   const liftInscription=()=>{
-    if(typeof CanvasRenderingContext2D==="undefined")return BL.pokerIce.line("HIGH ROLLERS",.055,cream,true).geometry;
-    const w=3.42,h=.47,canvas=document.createElement("canvas");
-    canvas.width=1152;canvas.height=160;
-    const c=canvas.getContext("2d"),word="HIGH ROLLERS",space=13;
-    c.font='86px Georgia, "Times New Roman", serif';c.textBaseline="middle";
-    let width=(word.length-1)*space;
-    for(const ch of word)width+=c.measureText(ch).width;
-    let x=(canvas.width-width)/2;
-    for(const ch of word){
-      c.fillStyle="#152f38";c.fillText(ch,x+1,85);
-      c.fillStyle="#f1e5c9";c.fillText(ch,x,82);
-      x+=c.measureText(ch).width+space;
-    }
-    const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:.45});
-    g.imageSurface={rect:[-w/2,-h/2,w,h],fallback:()=>canvas,cutout:true,soft:true,blend:"alpha"};
-    g.castShadow=false;return g;
+    const rows=[["HIGH ROLLERS",.078,.125],["100k Chips only",.044,-.218]];
+    return M.merge(...rows.map(([words,cell,y])=>{
+      const g=BL.pokerIce.line(words,cell,"#e4ffff",true).geometry,v=g.verts;
+      let front=0;
+      for(let i=2;i<v.length;i+=3)front=Math.max(front,v[i]);
+      for(const f of g.faces){
+        const face=f.i.every(i=>v[i*3+2]>=front-.0001);
+        f.color=face?[166,235,255]:[76,170,212];f.emissive=face?1:.78;
+      }
+      return M.moved(g,0,y,0);
+    }));
   };
   const lift=(root,add,lite)=>{
     const {x,z,half}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
@@ -343,13 +339,13 @@
         // The header and its two full-depth returns form a portal in the solid casino-facing wall.
         const jambs=[];
         for(const side of [-1,1])jambs.push(cut(.71,3.10,.31,clear,side*1.99,1.55,half-.155,.068));
-        jambs.push(cut(4.48,.72,.33,deep,0,3.40,half-.165,.065),
-          cut(4.50,height-3.74,.26,blue,0,(height+3.74)/2,half-.13,.055));
+        jambs.push(cut(4.48,.96,.33,deep,0,3.52,half-.165,.065),
+          cut(4.50,height-3.98,.26,blue,0,(height+3.98)/2,half-.13,.055));
         add(fixed,solidIce(M.merge(...jambs)));
         const reveal=[cut(3.30,.055,.16,"#f1dcb3",0,3.025,2.38,.012,.88)];
         for(const side of [-1,1])reveal.push(cut(.055,3.05,.22,metal,side*1.64,1.52,2.36,.014));
         add(fixed,M.merge(...reveal));
-        add(fixed,liftInscription(),0,3.40,half+.012);
+        add(fixed,liftInscription(),0,3.52,half+.012);
       }else add(fixed,solidIce(cut(4.48,height,.26,blue,0,height/2,-half+.13,.055)));
       for(const side of [-1,1]){
         const leaf=add(moving,landingGate,0,0,end*2.17);
@@ -359,7 +355,16 @@
       sides.push({axis:"z",side:end,fixed,moving});
     }
     const landingGates=[add(root,landingGate,x-1.1,height,z-half),add(root,landingGate,x+1.1,height,z-half)];
-    const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x+2.65,z+3.25,-.48);
+    const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x+2.65,z+3.25,-.48,true);
+    let intercept=0;
+    const guardDoor=(dt,block,visitorX)=>{
+      const target=block?1:0,prev=intercept;
+      intercept+=Math.sign(target-intercept)*Math.min(Math.abs(target-intercept),dt*2.4);
+      if(!intercept && !prev)return;
+      const stopX=Math.max(-.95,Math.min(.95,visitorX-x));
+      const px=x+2.65+(stopX-2.65)*intercept,pz=z+3.25-.42*intercept;
+      usher.poseManaged(dt,px,0,pz,-.48*(1-intercept),Math.abs(intercept-prev)/Math.max(dt,.001),false,true);
+    };
     const guards=[staff(root,centerX,-48.5,0,true),staff(root,centerX,-61.5,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
     // A palm-sized control fits into the right rail beside the attendant.
@@ -387,13 +392,12 @@
         const gate=landingGates[i];
         gate.position.x=x+(i?1:-1)*(1.11+gap*1.06);gate.scale.x=1-gap*.94;
       }
-      usher.parts.armL.rotation.x=boarding?-1.42:-.16;
-      usher.parts.armL.rotation.z=boarding ? .58 : 0;
+      operator.parts.armL.rotation.x=boarding?-.7:-.16;
     };
     liftPose(0,1);
     const disposeStaff=()=>{operator.dispose();usher.dispose();for(const guard of guards)guard.dispose();};
     const showStaff=on=>{operator.root.visible=usher.root.visible=on;};
-    return {car,liftPose,guards,showStaff,disposeStaff};
+    return {car,liftPose,guardDoor,guards,showStaff,disposeStaff};
   };
   BL.highRollers={build,lift,near,places};
 })();
