@@ -41365,10 +41365,9 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     }finally{P.calm=calm;}
   })()`);
   record("the bridge scrolls one shared code texture across every span and up both end walls",rain);
-  // Leave the bar on foot, return through the same ice arch, and try the glass beside it.
+  // Rule: the bar end is glass all along where the ice arch once let a walker out to the terrace.
   const furniture = await b.evaluate(`(() => {
     const D=BL.scenes.poker.debug,P=D.poker,G=BL.pokerGlazing,x=G.barDoor.x,z=G.barGlass.z;
-    const centred=x===-G.BRIDGE_X && Math.abs(G.barDoor.crown[0][0]+G.barDoor.crown.at(-1)[0])<1e-6;
     const gone=!("shelf" in BL.pokerSpeakeasy) && !("bookcase" in P.salons);
     const noControl=!P.salons.targets.some(n=>n.visible && Math.hypot(n.position.x-x,n.position.z-z)<3);
     const feet=D.pilot.player.root.position, start=dx=>D.pilot.navigate({framed:true,position:{x:x+dx,y:0,z:z+3.4},yaw:0,pitch:.17,dist:3});
@@ -41378,15 +41377,13 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       for(let i=0;i<100 && !until();i++)__ooga.advance(1/30,1/30);
       window.dispatchEvent(new KeyboardEvent("keyup",event)); __ooga.advance(.1,1/30);
     };
-    start(0);walk("w",()=>feet.z < -G.SILL.endOuter-.6);
-    const outside=feet.z < -G.SILL.endOuter-.6 && Math.abs(feet.x-x)<.5;
-    walk("s",()=>feet.z>z+2);
-    const inside=feet.z>z+2 && Math.abs(feet.x-x)<.5 && P.salon===-1;
+    start(0);walk("w",()=>false);
+    const stopped=feet.z>z && feet.z<z+2 && P.salon===-1;
     start(-G.barDoor.cut-1);walk("w",()=>false);
     const beside=feet.z>z && feet.z<z+2;
     const panes=G.panes(__ooga.renderer.kind==="canvas2d").filter(p=>p.wall==="-z");
     const covers=(px,y)=>panes.some(p=>Math.abs(px-p.cx)<p.halfW && y>=p.y0 && y<=p.y1);
-    return {centred,gone,noControl,outside,inside,beside,glass:!covers(x,1.7) && !covers(x,6) && covers(x,G.barDoor.top+.3) && covers(x-G.barDoor.cut-.5,1.7)};
+    return {gone,noControl,stopped,beside,glass:covers(x,1.7) && covers(x,6) && covers(x-G.barDoor.cut-.5,1.7)};
   })()`);
   const route = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, route = [];
@@ -41658,7 +41655,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("low tier keeps the hearth and windows lit", lowTier.hearth && lowTier.windows, JSON.stringify(lowTier));
   record("poker bridge: the waterfront walkway and terrace railings are hidden behind the fog from the chapel and drawn again on the way back",route.railsDrawn && route.railsOutside,JSON.stringify(route));
   record("poker lounge: walking back to the hall puts the bar, cage, fountain and colonnade lamps back", route.hallLamps);
-  record("the ice arch connects the bar to the terrace both ways and the adjacent glass stops a walker", furniture.centred && furniture.gone && furniture.noControl && furniture.outside && furniture.inside && furniture.beside && furniture.glass, JSON.stringify(furniture));
+  record("the bar end is whole glass where the ice arch was, and it stops a walker", furniture.gone && furniture.noControl && furniture.stopped && furniture.beside && furniture.glass, JSON.stringify(furniture));
   record("poker sky: the 83.2 m shadow and 1:100 donor advance on the scene clock and center in the eyepiece", route.sky);
   record("poker terrace: use the telescope, aim, magnify, reacquire the moon and leave the eyepiece", route.scope);
   record("poker rooms: the icy ₿IFRÖST core turns on its pedestal in Cold Storage and leaves the view on exit", route.icyCore && route.hidden);
@@ -42567,9 +42564,9 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         choose('[data-bj-rule="min"][value="20"]'); choose('[data-bj-rule="max"][value="500"]'); choose('[data-bj-bots="1"]'); choose('[data-bj="rules-done"]');
         const ready=asked && !setup.open && !action("bet").disabled && !action("bet").hidden && action("bet").textContent.startsWith("Bet 20") &&
           panel.querySelector("[data-bj-slider]").max==="500" && panel.querySelector("[data-bj-count]").textContent==="4 seated";
-        action("options").click(); const options=document.getElementById("blackjack-options"), rules=options.querySelector(".bj-rules"); rules.open=true;
-        const terms=options.open && rules.textContent.includes("3:2") && rules.textContent.includes("all 17s");
-        options.querySelector('[data-bj="options-done"]').click();
+        // The table's options and terms are in the den's My seat tab while seated, as at poker.
+        const options=document.getElementById("blackjack-options"), rules=options.querySelector(".bj-rules"); rules.open=true;
+        const terms=!options.hidden && rules.textContent.includes("3:2") && rules.textContent.includes("all 17s"); rules.open=false;
         action("bet").click();
         for (let i=0;i<400 && !(recap.hidden===false && status.textContent==="Place your bet");i++) {
           tick(.25); if (!action("stand").hidden && !action("stand").disabled) action("stand").click();
@@ -42603,7 +42600,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         const saved=game.dump(); saved.deck=[6,8,6,7,12,0,4].reverse(); game.restore(saved); game.step(4001);
         table.open(0); push();
         const split=btn("split").getAttribute("aria-label"); move("split");
-        const soft=panel.querySelector("[data-bj-hand][data-turn] .bj-total")?.getAttribute("aria-label"), first=state();
+        const soft=panel.querySelector(".bj-own-hand[data-turn] .bj-total")?.getAttribute("aria-label"), first=state();
         move("stand"); const second=state(), double=btn("double").getAttribute("aria-label");
         move("double"); game.step(game.state.due); push(); advance();
         const items=[...panel.querySelectorAll(".bj-recap li")].map(n=>n.textContent);
@@ -46742,11 +46739,11 @@ const pokerGlazingChecks = (BL) => {
         if (d[0] > 0 && Math.abs(atZ) < G.OPEN && atY < G.HEAD) continue;
         const westT=(G.WEST_X-x)/d[0];
         if(d[0]<0 && Math.abs(z+westT*d[2])<G.OPEN-1.56 && o[1]+westT*d[1]<G.OPEN_TOP-.55)continue;
-        // A ray may leave through the ice arch only if it fits at both glass planes.
+        // A ray may leave through the vault's doorway only if it fits at both glass planes.
         // (the inner bar glass stands only from its left to its right edge: past it the hall is open to the end wall)
         if(d[2]<0 && [G.barGlass.z,-G.END_Z].every(plane=>{
           const t=(plane-z)/d[2];
-          const xx=x+t*d[0], head=Math.abs(xx)<3?6:G.barHeadroom(xx);
+          const xx=x+t*d[0], head=Math.abs(xx)<3?6:0;
           if(plane===G.barGlass.z && (xx<G.barGlass.left || xx>G.barGlass.right))return t>=0;
           return t>=0 && o[1]+t*d[1]<=head;
         }))continue;
