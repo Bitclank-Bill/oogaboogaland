@@ -271,8 +271,8 @@
   })();
   // Two banks at x +-11 of four rows ROW_GAP apart about the room's middle: 15 m, so each cross aisle between rows is
   // 15 m less two TABLE_HZ (8.5 m) wide, and holds a gaming table with 2.3 m and more each side.
-  const ROW_GAP = 15;
-  const TABLES = Array.from({ length: BL.pokerRules.TABLES }, (_, i) => ({ x: i % 2 ? 11 : -11, z: (BL.pokerRules.TABLES / 2 - 1) / 2 * ROW_GAP - Math.floor(i / 2) * ROW_GAP }));
+  const {pokerX,rowGap:ROW_GAP}=BL.pokerTreasuryLayout.deck;
+  const TABLES = Array.from({ length: BL.pokerRules.TABLES }, (_, i) => ({ x: i % 2 ? pokerX : -pokerX, z: (BL.pokerRules.TABLES / 2 - 1) / 2 * ROW_GAP - Math.floor(i / 2) * ROW_GAP }));
   // The gaming floor's set dressing (poker-games.js): two roulette and two craps tables, one in each bank's outer cross
   // aisles, midway between the first two rows and between the last two, on the bank's line, the kinds alternating corner
   // to corner. The middle aisle (z 0) is left to the fountain and the walk round it, and a straight walk across the room

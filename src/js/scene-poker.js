@@ -765,13 +765,16 @@
       if(roofLevel() || highTerrace(ax,y,az)){
         const V=BL.pokerVault,R=BL.pokerSalons,c=R.ROOMS[2],r=actor.bodyRadius,shaft=V.LIFT;
         const deck=R.onDeck(bx,bz),bridge=R.onBridge(bx,bz);
+        // The end of the casino roof overlooks the lower ice deck. Stop a grounded walker at its lip.
+        if(az>r-V.WALL_Z && bz<=r-V.WALL_Z && inWalls(ax,az) && !R.inShaft(ax,az) &&
+          Math.abs(y-V.surfaceAt(ax,renderer.kind==="canvas2d"))<.12)return false;
         if(deck || bridge){
           if(y<c.y-.24)return false;
           // A flyer comes down onto the ice from anywhere round it; a walker on it keeps inside its rails.
           if(y<c.y+1.05 && (R.onDeck(ax,az) || R.onBridge(ax,az))){
             if(bridge && Math.abs(bx-shaft.x)>2.15-r)return false;
-            if(deck && R.onDeck(ax,az) && (Math.abs(bx-c.x)>c.w/2-r-.18 || bz< -69.32+r ||
-              bz> -37.18-r && Math.abs(bx-shaft.x)>2.15-r))return false;
+            if(deck && R.onDeck(ax,az) && (Math.abs(bx-c.x)>c.w/2-r-.18 || bz<c.z-c.d/2+.18+r ||
+              bz>c.z+c.d/2-.18-r && Math.abs(bx-shaft.x)>2.15-r))return false;
           }
           return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false);
         }
@@ -1160,7 +1163,10 @@
   const doorDistance=(i,p)=>{
     const t=i===2 || i===5?salons.porters[i===2?0:1].root.position:salons.targets[i].position;
     if(Math.abs(p.y-avatar.baseY-(currentSalon()?.y || 0))>1)return Infinity;
-    return Math.hypot(p.x-t.x,p.z-t.z);
+    const distance=Math.hypot(p.x-t.x,p.z-t.z);
+    if(i!==2)return distance;
+    const button=salons.targets[2].position;
+    return Math.min(distance,Math.hypot(p.x-button.x,p.z-button.z));
   };
   const nearDoor = () => {
     if (seated || !avatar || !salons) return -1;
@@ -1310,12 +1316,13 @@
     if(now>=liftRequestAt){liftRequestAt=now+600;boardLift(floor);}
     return true;
   };
-  const boardLift=floor=>{
+  const boardLift=(floor,calledAt=BL.net.serverNow())=>{
     if(BL.net.state.room==="live"){BL.net.callLift(floor);return;}
     if(!soloLift()){hud.toast("Reconnect to use the lift.");return;}
     if((!floor || (rollerState?.floor??0)!==floor && !rollerState?.admitted) && !entryAllowed()){hud.toast("High Rollers requires 100,000 chips.");return;}
     if(localTrip){
-      if(localTrip.to!==floor)localCall=floor;
+      if(localTrip.to!==floor)localCall??={floor,at:calledAt};
+      else if(floor===0 && calledAt<localTrip.arrive-BL.rollerMotion.doors)localTrip.lowerCallAt??=calledAt;
       hud.toast(localTrip.to===floor?"The lift is on its way.":"The guard will call the lift back after this trip.");return;
     }
     const m=BL.rollerMotion,now=BL.net.serverNow(),from=rollerState?.floor??0,boarding=from===floor;
@@ -1323,6 +1330,7 @@
     if(!boarding)hud.toast("The guard has called the lift.");
     const riders=boarding?[{id:BL.net.state.selfId,start:now,x:p.x,z:p.z,dx:p.x-L.x,dz:p.z-L.z}]:[];
     localTrip={from,start:now,to:boarding?(floor?0:m.height):floor,close,arrive,end:arrive+m.exit,riders};
+    if(!boarding && floor===0)localTrip.lowerCallAt=calledAt;
     receiveRollers({revision:-1,floor:from,trip:localTrip,guards:[],pane:{broken:false},admitted:boarding&&!floor},true);
   };
   const stepLiftDoor=(dt,now)=>{
@@ -1330,7 +1338,7 @@
     if(localTrip && now>=localTrip.end){
       const floor=localTrip.to,admitted=floor===m.height && localTrip.riders.length>0;localTrip=null;
       receiveRollers({revision:-1,floor,trip:null,guards:[],pane:{broken:false},admitted},true);
-      if(localCall!==null){const call=localCall;localCall=null;if(call!==floor)boardLift(call);}
+      if(localCall!==null){const call=localCall;localCall=null;if(call.floor!==floor)boardLift(call.floor,call.at);}
     }
     const upper=salon===2,floor=upper?m.height:0,dx=Math.abs(p.x-L.x),dz=(upper?-1:1)*(p.z-L.z);
     const near=!liftRide && (salon===-1 || upper) && pilot.player===avatar && !seated && !panel.focused &&
@@ -1338,11 +1346,15 @@
     const blocked=near && !upper && (soloLift()?!entryAllowed():liftEligible===false);
     const trip=rollerState?.trip;
     if(trip)m.cabin(trip,now,carPose);
+    const callAt=localCall?.floor===0?localCall.at:rollerState?.lowerCallAt??trip?.lowerCallAt;
+    const calling=callAt!=null && trip && (trip.to!==0 || now<trip.arrive-m.doors);
+    // A queued call can arrive while the same hand is still pulling the scissor gate shut.
+    const pressAt=calling && trip.from===0?Math.max(callAt,trip.start+1950):callAt;
     // Each landing closes as the car departs, even when the local visitor is elsewhere.
     for(let i=0;i<2;i++){
       const level=i?m.height:0,arriving=rollerState?.trip?.to===level && now>=rollerState.trip.arrive-m.doors;
       const away=!liftOpenAt(level) && !arriving;
-      salons.guardDoor(dt,i,away || !i && (blocked || trip?.from===0),!i && blocked && !away?p.x:L.x,p,p.y-avatar.baseY,trip?(i?carPose.ropeGrip:carPose.grab):0,carPose.gate,trip?carPose.ropeClosed:rollerState?.floor===m.height?0:1,trip?carPose.ropeWalk:0);
+      salons.guardDoor(dt,i,away || !i && (blocked || trip?.from===0),!i && blocked && !away?p.x:L.x,p,p.y-avatar.baseY,trip?(i?carPose.ropeGrip:carPose.grab):0,carPose.gate,trip?carPose.ropeClosed:rollerState?.floor===m.height?0:1,trip?carPose.ropeWalk:0,calling?(now-pressAt)/1000:-1);
     }
     if(!near){liftRequestAt=0;liftEligible=null;liftCheckAt=0;return;}
     if(!upper && BL.net.state.room==="live" && now>=liftCheckAt){

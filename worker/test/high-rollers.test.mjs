@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../src/high-rollers.js";
 const M=globalThis.BL.rollerMotion;
-const {bounds,lift,deck:{lanes,centerX,centerZ,columnPitch}}=globalThis.BL.pokerTreasuryLayout;
+const {bounds,lift,deck:{lanes,centerZ,pokerX,rowGap,blackjackX}}=globalThis.BL.pokerTreasuryLayout;
 const player=(id,x=lift.x,y=0,z=lift.floorExitZ)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
 test("100k includes live stacks once, excludes pots and retries a racing cash-out",async()=>{
   const row={chips:99999,play:"{}",revision:1};
@@ -72,6 +72,19 @@ test("the lower guard grips and shuts the gate on the shared clock before the ca
   M.cabin(call.trip,t+500,pose);assert.equal(pose.grab,1);assert.ok(pose.gate<1 && pose.gate>0);
   M.cabin(call.trip,t+M.doors,pose);assert.equal(pose.gate,0);
 });
+test("the landing guard presses once for a lower call, including a queued return",()=>{
+  const s=R.fresh(),caller=player(9),rider=player(1),players=new Map([[1,rider],[9,caller]]);
+  s.floor=M.height;
+  R.request(s,caller,0,false,400);assert.equal(s.trip,null);
+  R.request(s,caller,0,true,500);assert.equal(s.trip.lowerCallAt,500);
+  R.request(s,caller,0,true,700);assert.equal(s.trip.lowerCallAt,500);
+  R.advance(s,players,s.trip.end);
+  R.request(s,rider,0,true,20000);const queuedAt=s.trip.close+1500;
+  R.request(s,caller,0,true,queuedAt);R.request(s,caller,0,true,queuedAt+250);
+  assert.equal(s.calls.length,1);assert.equal(s.calls[0].at,queuedAt);
+  R.advance(s,players,s.trip.end);
+  assert.equal(s.trip.to,0);assert.equal(s.trip.lowerCallAt,queuedAt);
+});
 test("the fixed lift front admits a body only through the open cutout below the lintel",()=>{
   const face=lift.z+lift.half,r=.32,h=1.75;
   for(const dir of [-1,1]){
@@ -109,7 +122,7 @@ test("low intruders can evade, two guards reserve only one target, recovery surv
   p.y=9.9;p.z=-54;
   R.visit(s,p,false,1000);R.advance(s,players,1100);
   assert.equal(s.catch,null);
-  p.z=-72;R.leave(s,p.id);R.advance(s,players,1200);
+  p.z=bounds.z0-2;R.leave(s,p.id);R.advance(s,players,1200);
   assert.equal(s.catch,null);assert.equal(R.delay(s,1200),Infinity);
   s.guards[1].phase=0;
   ({x:p.x,z:p.z}=M.patrol(s.guards[0],0,5000));
@@ -174,7 +187,7 @@ test("a cancelled boarding frees only its own place and an abandoned hold releas
 });
 
 test("guards reach the outside aisles without crossing a table, including after a room restart",()=>{
-  const centers=[-1.5,-.5,.5,1.5].map(i=>centerX+i*columnPitch),rows=[centerZ-5.35,centerZ+5.35];
+  const centers=[blackjackX,-pokerX,pokerX],rows=[centerZ-rowGap/2,centerZ+rowGap/2];
   for(const x of [lanes[0],lanes[1],lanes[3],lanes[4]])for(const z of rows){
     let state=R.fresh();
     const p=player(1,x,9.9,z),players=new Map([[1,p]]);
@@ -183,7 +196,7 @@ test("guards reach the outside aisles without crossing a table, including after 
       if(t===1250)state=structuredClone(state);
       R.advance(state,players,t);
       for(const g of state.guards)for(const row of rows)for(const center of centers){
-        assert.ok(Math.abs(g.z-row)>3.8 || Math.abs(g.x-center)>2.55);
+        assert.ok(Math.abs(g.z-row)>(center===blackjackX?3.8:2.55) || Math.abs(g.x-center)>(center===blackjackX?2.55:3.8));
       }
     }
     assert.equal(state.catch?.id,1);
@@ -191,7 +204,7 @@ test("guards reach the outside aisles without crossing a table, including after 
     for(let t=a.start;t<a.release;t+=100){
       M.caught(a,t,pose);
       for(const row of rows)for(const center of centers){
-        assert.ok(Math.abs(pose.z-row)>3.8 || Math.abs(pose.x-center)>2.55);
+        assert.ok(Math.abs(pose.z-row)>(center===blackjackX?3.8:2.55) || Math.abs(pose.x-center)>(center===blackjackX?2.55:3.8));
       }
     }
   }

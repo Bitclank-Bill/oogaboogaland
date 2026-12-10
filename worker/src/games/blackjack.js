@@ -258,7 +258,7 @@ const create = (now, env, name) => {
     }
   };
 };
-export const blackjack = { id: "blackjack", version: 1, code: 5, publicVenues:venues, venues:[...venues,"blackjack-5","blackjack-6","blackjack-7","hr-b1","hr-b2","hr-b3","hr-b4"], tickMs: 500, stateEvery: 40,
+export const blackjack = { id: "blackjack", version: 1, code: 5, publicVenues:venues, venues:[...venues,"blackjack-5","blackjack-6","blackjack-7","hr-b1","hr-b2"], retiredVenues:["hr-b3","hr-b4"], tickMs: 500, stateEvery: 40,
   watchers: true, accounts: true, lobby: true, durable: true, limits: { sockets: 48, watchers: 24, chars: 120 },
   buckets: { table: { rate: 4, burst: 8 } }, bucketOf: () => "table", parse, create,
   run: (env, job) => run(env.DB, job) };

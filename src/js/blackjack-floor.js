@@ -24,7 +24,7 @@
   });
   // The dealer's local +z points east into the casino. The two pairs flank the temple door at z=0.
   const hallYaw=Math.PI/2;
-  const layout=()=>[21.5,9.5,-9.5,-21.5].map(z=>({x:BL.pokerGlazing.WEST_X+8.5,z,yaw:hallYaw}));
+  const layout=()=>[21.5,9.5,-9.5,-21.5].map(z=>({x:BL.pokerTreasuryLayout.deck.blackjackX,z,yaw:hallYaw}));
   const hallSeats=seats.map(s=>({x:s.z,z:-s.x,nx:s.nz,nz:-s.nx,yaw:s.yaw+hallYaw}));
   const footprint=[
     {x:0,z:BACK+B*.225,hx:A,hz:B*.225},
@@ -33,7 +33,7 @@
     {x:0,z:DEALER,hx:.5,hz:.43},
     ...seats.map(s=>({x:s.x,z:s.z,hx:.38,hz:.36}))
   ];
-  // All four hall tables and both banks on the terrace turn a quarter-turn.
+  // The hall and terrace tables both face east into the casino.
   const blocks=tables=>tables.flatMap(t=>footprint.map(b=>({
     x:t.x+Math.sign(t.yaw)*b.z,z:t.z-Math.sign(t.yaw)*b.x,hx:b.hz,hz:b.hx
   })));

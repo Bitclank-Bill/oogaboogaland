@@ -29,10 +29,10 @@
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
-    [-1, 1, 0, -67.83, 0, 3.5, "Cold Storage"],
+    [-1, 1, 0, bounds.z0+1.67, 0, 3.5, "Cold Storage"],
     [-1, 2, shaft.x-2.04, shaft.z+2.52, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
-    [1, -1, 0, 5.1, 0, -66, "Back to the treasury"],
+    [1, -1, 0, 5.1, 0, bounds.z0+3.5, "Back to the treasury"],
     [2, -1, shaft.x-club.x-shaft.half, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
@@ -297,7 +297,7 @@
         frozen.bolts.visible = false;
       }
     });
-    const {car,liftPose,guardDoor,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
+    const {car,liftPose,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
     const roofScope=BL.pokerTerrace.mount({x:club.x,y:club.y+1.62,z:high.scopeZ});
     high.solids.push({x:0,z:high.scopeZ-club.z,w:.62,d:.62});
     S.addChild(root,roofScope.root);
@@ -313,9 +313,9 @@
         card.rotation.x=-Math.PI/2;card.rotation.y=Math.PI/2+.20;
         targets.push(card); return;
       }
-      if(i===2 || i===5){
-        // An invisible landing target keeps the floor's interaction slots stable.
-        const guard=porters[i===2?0:1].root;
+      if(i===2){targets.push(callButton);return;}
+      if(i===5){
+        const guard=porters[1].root;
         targets.push(add(root,null,guard.position.x,p.y,guard.position.z));return;
       }
       const parts = [mesh(1.9, 0.51, 0.12, LACQUER, 0, 0, 0), mesh(1.94, 0.045, 0.15, GOLD, 0, 0.27, 0),

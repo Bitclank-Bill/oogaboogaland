@@ -4,11 +4,12 @@
   const BL=globalThis.BL=globalThis.BL || {};
   // The ice follows both side elevations of the casino, including its blackjack wing.
   const sideX=24.42,westExtension=12;
-  const bounds=Object.freeze({x0:-sideX-westExtension,x1:sideX,z0:-69.5,z1:-37,ceiling:8.4,deck:9.9});
+  const bounds=Object.freeze({x0:-sideX-westExtension,x1:sideX,z0:-72.5,z1:-37,ceiling:8.4,deck:9.9});
   const width=bounds.x1-bounds.x0,centerX=(bounds.x0+bounds.x1)/2,centerZ=(bounds.z0+bounds.z1)/2;
-  const columnPitch=width/5;
-  const lanes=Object.freeze([-2,-1,0,1,2].map(i=>centerX+i*columnPitch));
-  const deck=Object.freeze({width,centerX,centerZ,columnPitch,lanes});
+  const pokerX=11,rowGap=15,blackjackX=bounds.x0+8.5;
+  const lanes=Object.freeze([bounds.x0+3.4,(blackjackX-pokerX)/2,centerX,pokerX/2,(pokerX+bounds.x1)/2]);
+  const crossAisles=Object.freeze([bounds.z0+4.5,centerZ,bounds.z1-3]);
+  const deck=Object.freeze({width,centerX,centerZ,pokerX,rowGap,blackjackX,lanes,crossAisles});
   const endZ=36.97,half=2.5,liftZ=-endZ+half;
   const lift=Object.freeze({x:bounds.x0+westExtension/2,z:liftZ,half,thickness:.26,doorHalf:1.65,doorTop:3.05,sillZ:liftZ-2.25,floorExitZ:liftZ+3.6,deckExitZ:-38.5});
   const stations=[

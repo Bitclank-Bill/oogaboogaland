@@ -78,6 +78,8 @@ export const forgetGameAccounts = async (env, id, retry = FORGET_RETRY_MS, perma
   for (const kind of GAME_KINDS.values()) {
     if (!kind.accounts || permanent !== null && (kind.accountKeepMs === Infinity) !== permanent) continue;
     for (const venue of kind.venues) calls.push(forget(gameName(kind.id, venue)));
+    // Removed tables can still hold a stack or an account record from an earlier visit.
+    for (const venue of kind.retiredVenues || []) calls.push(forget(`${kind.id}:${venue}:v${kind.version}`));
   }
   return (await Promise.all(calls)).filter(Boolean).length;
 };

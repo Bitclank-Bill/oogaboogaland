@@ -415,8 +415,8 @@ export class Room extends DurableObject {
 
   showRollers(p) {
     if(!this.rollers || p.zone!=="emberden")return;
-    const {revision,floor,trip,guards,catch:held,pane}=this.rollers;
-    this.send(p.ws,{t:"rollers",revision,floor,trip,guards,held,pane,admitted:!!rollers.guest(this.rollers,p.id)});
+    const {revision,floor,trip,calls,guards,catch:held,pane}=this.rollers;
+    this.send(p.ws,{t:"rollers",revision,floor,trip,lowerCallAt:calls.find(c=>c.floor===0)?.at,guards,held,pane,admitted:!!rollers.guest(this.rollers,p.id)});
   }
 
   advanceRollers() {

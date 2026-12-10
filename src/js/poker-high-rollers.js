@@ -3,15 +3,16 @@
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
   const cream="#ffe4a1",green="#154438";
-  // The two table rows mirror about the midpoint of the Treasury ceiling.
-  const {bounds,deck:{centerX,centerZ,columnPitch}}=BL.pokerTreasuryLayout;
-  const rowPitch=10.7,places=[];
-  for(const kind of ["poker","blackjack"])for(const row of [1,-1])for(const side of [-1,1]){
-    const index=places.length%4,poker=kind==="poker",z=centerZ+row*rowPitch/2;
-    places.push({kind,index,x:centerX+side*columnPitch*(poker?.5:1.5),z,yaw:side*Math.PI/2,
-      name:"hr-"+(poker?"p":"b")+(index+1),label:(poker?"Poker":"Blackjack")+" "+(index+1)});
-  }
-  const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<3.65 && Math.abs(q.z-z)<4.25);
+  // Two rows continue the hall's poker banks, with a blackjack dealer against the chapel side of each row.
+  const {bounds,deck:{centerX,centerZ,pokerX,rowGap,blackjackX}}=BL.pokerTreasuryLayout;
+  const places=[];
+  const tablePlace=(kind,index,x,z,yaw)=>({kind,index,x,z,yaw,name:"hr-"+(kind==="poker"?"p":"b")+(index+1),
+    label:(kind==="poker"?"Poker":"Blackjack")+" "+(index+1)});
+  for(const row of [1,-1])for(const x of [-pokerX,pokerX])
+    places.push(tablePlace("poker",places.length,x,centerZ+row*rowGap/2,0));
+  const blackjackPlaces=[1,-1].map((row,i)=>tablePlace("blackjack",i,blackjackX,centerZ+row*rowGap/2,Math.PI/2));
+  places.push(...blackjackPlaces);
+  const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<(q.yaw?3.65:4.25) && Math.abs(q.z-z)<(q.yaw?4.25:3.65));
   const bronze="#4e403c",champagne="#c2a778",walnut="#543c36",parchment="#f6e4bb";
   const oval=(a,b,profile,color,segments,emissive=0)=>{
     const g=M.lathe({profile,segments,color,emissive});
@@ -252,7 +253,7 @@
     const chips=["#aa4145","#e1bd74","#287664","#e6d9c2"].map(color=>
       M.lathe({segments:8,color,profile:[[.08,0],[.08,lite?.09:.028]]}));
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
-    const blackjack=BL.blackjackFloor.build(places.slice(4),{...kit,chair:bjChair,base},lite,false);
+    const blackjack=BL.blackjackFloor.build(blackjackPlaces,{...kit,chair:bjChair,base},lite,false);
     const rugs=[false,true].map(blue=>carpet(4.56,3.51,blue,lite));
     const lamps=[readingLamp(lite,true),readingLamp(lite,false)];
     const apron=oval(PM.TOP_A,PM.TOP_B,[[.984,.686],[1.002,.69],[1.002,.716],[.986,.724]],champagne,lite?24:48);
@@ -276,7 +277,7 @@
         add(table,apron);
         const braid=add(table,kit.pinstripe);braid.scale.x=4.02*PM.TABLE_K;braid.scale.z=2.44*PM.TABLE_K;
         dealers.push(BL.pokerCrowdModels.houseAgent(table,0,PM.DEALER_Z,0));
-        block(x+Math.sign(yaw)*PM.DEALER_Z,z,.45,.46);
+        block(x,z+PM.DEALER_Z,.45,.46);
         for(const [mesh,a,b] of [[kit.stone,PM.TOP_A,PM.TOP_B],[kit.rim,4.5*PM.TABLE_K,2.92*PM.TABLE_K],[kit.felt,PM.FELT_A,PM.FELT_B]]){
           const n=add(table,mesh);n.scale.x=a;n.scale.z=b;
         }
@@ -285,16 +286,16 @@
             add(table,chips[c],side*(.24+c*.17),PM.FELT_Y+.03*level,.36);
           }
         }
-        block(x,z,PM.TABLE_HZ,PM.TABLE_HX);
+        block(x,z,PM.TABLE_HX,PM.TABLE_HZ);
         for(const s of PM.SEATS){
           seats.push(add(table,pokerChair,s.tuckX,0,s.tuckZ,s.yaw));
-          block(x+Math.sign(yaw)*s.tuckZ,z-Math.sign(yaw)*s.tuckX,.36,.36);
+          block(x+s.tuckX,z+s.tuckZ,.36,.36);
         }
       }
       const poker=q.kind==="poker",which=poker?0:1;
       add(deck,rugs[which],x,.030,z,yaw).rotation.x=-Math.PI/2;
       add(deck,lamps[which],x,0,z,yaw);
-      const sign=Math.sign(yaw),mx=x+sign*(poker?-2.93:-2.08),mz=z+sign*1.35;
+      const mx=x+(poker?-1.35:-2.08),mz=z+(poker?-2.93:1.35);
       block(mx,mz,.23,.23);
       // The enamel number is fixed to the lamp standard, legible from either approach.
       box(mx,2.51,mz,.90,.42,.13,champagne);
@@ -312,12 +313,12 @@
     // Keep the bridge clear across the landing, with the heaters equally inset at each corner.
     const heater=radiantHeater(lite),inset=2.2;
     for(const side of [-1,1])for(const end of [-1,1]){
-      const x=side<0?west+inset:east-inset,z=centerZ+end*14.72;
+      const x=side<0?west+inset:east-inset,z=end<0?far+1.38:near-1.38;
       add(deck,heater,x,0,z);block(x,z,.36,.36);
       lights.push(x,deck.position.y+1.98,z,5.4,2.05,1.02,.47,0);
     }
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
-    return {deck,seats,solids,blackjack,dealers,scopeZ:-65.3,lights:Float32Array.from(lights)};
+    return {deck,seats,solids,blackjack,dealers,scopeZ:bounds.z0+2.5,lights:Float32Array.from(lights)};
   };
   // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
   const liftInscription=()=>{
@@ -480,10 +481,27 @@
       upper.root.position.x+=(x+rail.x+clip.position.x-hand[12])*grab;
       upper.root.position.z+=(z+rail.z+clip.position.z-hand[14])*grab;
     };
-    let intercept=0,lastGrab=0;
+    // Set the lower landing plate at the guard's knuckle height in his pressing pose.
+    const pressYaw=Math.PI,pressBend=-1.30;
+    lower.wear.bend("R",pressBend);
+    lower.poseManaged(1,x,0,z,pressYaw,0,false,true);
+    if(!lower.wear.fitted)lower.parts.armR.rotation.x=pressBend;
+    S.updateWorld(lower.root);
+    const buttonY=gateHand.world[13],callButton=add(root,cut(.32,.45,.065,metal,0,0,0,.025),x-2.04,buttonY,z+half+.037);
+    const push=add(callButton,cut(.24,.32,.045,"#263640",0,0,0,.024),0,0,.048);
+    const chevron=(color,glow)=>M.merge(...[-1,1].map(side=>M.beam(side*.069,-.014,0,0,.062,0,.025,color,glow)));
+    add(push,chevron("#aec6c8",.42),0,0,.025);
+    const lit=add(push,chevron("#c5ffff",1),0,0,.029);
+    lit.visible=false;
+    lower.wear.bend("R",0);lower.poseManaged(1,x+2.65,0,z+3.25,-.48,0,false,true);
+    const easePress=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+    let intercept=0,lastGrab=0,lastPress=0;
     const look={headYaw:0};
-    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=0)=>{
+    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=0,callTime=-1)=>{
       if(index===1){terraceDoor(dt,grab,ropeClosed,ropeWalk);return;}
+      const press=callTime<0?0:easePress(callTime/.70)*(1-easePress((callTime-.92)/.78));
+      lit.visible=callTime>=.70;
+      push.position.z=.048-.014*(press===1?1:0);
       const prev=intercept,next=prev+Math.sign(Number(block)-prev)*Math.min(Math.abs(Number(block)-prev),dt*2.4);
       intercept=next;
       const stopX=Math.max(-.95,Math.min(.95,visitorX-x)),px=x+2.65+(stopX-2.65)*next,pz=z+3.25-.42*next;
@@ -493,12 +511,18 @@
       const angle=watch?Math.atan2(dx,dz)-yaw:0;
       const target=Math.max(-.60,Math.min(.60,Math.atan2(Math.sin(angle),Math.cos(angle))));
       const delta=target-look.headYaw;
-      if(next===prev && Math.abs(px-lower.root.position.x)<.004 && !delta && !grab && !lastGrab)return;
+      if(next===prev && Math.abs(px-lower.root.position.x)<.004 && !delta && !grab && !lastGrab && !press && !lastPress)return;
       look.headYaw=Math.abs(delta)<.002?target:look.headYaw+delta*(1-Math.exp(-7*dt));
-      lower.wear.bend("R",-1.05*grab);
-      lower.poseManaged(dt,px,0,pz,yaw+(-2.40-yaw)*grab,grab?1.15*grab:Math.abs(next-prev)/Math.max(dt,.001),false,true,"",look);
-      lastGrab=grab;
-      if(grab){
+      lower.wear.bend("R",press?pressBend*press:-1.05*grab);
+      lower.poseManaged(dt,px,0,pz,press?yaw+(pressYaw-yaw)*press:yaw+(-2.40-yaw)*grab,press?Math.abs(press-lastPress)/Math.max(dt,.001):grab?1.15*grab:Math.abs(next-prev)/Math.max(dt,.001),false,true,"",look);
+      lastGrab=grab;lastPress=press;
+      if(press){
+        if(!lower.wear.fitted)lower.parts.armR.rotation.x=pressBend*press;
+        S.updateWorld(lower.root);
+        const hand=gateHand.world,button=callButton.position;
+        lower.root.position.x+=(button.x-hand[12])*press;
+        lower.root.position.z+=(button.z+push.position.z+.029-hand[14])*press;
+      }else if(grab){
         if(!lower.wear.fitted)lower.parts.armR.rotation.x=-.95*grab;
         S.updateWorld(lower.root);
         const hand=gateHand.world;
@@ -508,7 +532,7 @@
       }
       if(!lower.wear.fitted)lower.parts.head.rotation.y=look.headYaw;
     };
-    const guards=[staff(root,centerX,-48.5,0,true),staff(root,centerX,-61.5,Math.PI,true)];
+    const guards=[staff(root,centerX,centerZ+4.75,0,true),staff(root,centerX,centerZ-8.25,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
     // A leather perch on a bronze pedestal; the operator's right fist rides the brass controller.
     const ox=operatorAt.x,oz=operatorAt.z;
@@ -563,7 +587,7 @@
     liftPose(0,1);
     const disposeStaff=()=>{operator.dispose();for(const porter of porters)porter.dispose();for(const guard of guards)guard.dispose();};
     const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
-    return {car,liftPose,guardDoor,porters,guards,showStaff,disposeStaff};
+    return {car,liftPose,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
   };
   BL.highRollers={build,lift,near,places};
 })();
