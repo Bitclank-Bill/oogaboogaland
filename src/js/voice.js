@@ -115,8 +115,9 @@
     && typeof window.AudioWorkletNode === "function" && typeof window.AudioContext === "function" ? BL.micFilter.url : "";
   // Every other player's voice at once (the speaker button's panel, sound-panel.js), for this browser on every visit.
   const PLAYERS_KEY = "oogaboogaland.voice-players-level";
-  // The microphone last picked (`selectDevice`), for this browser on every visit: asked for as an `ideal` whenever no
-  // device is named, so a reload opens the same one, and a device that is gone falls back to the browser's choice.
+  // The microphone last picked (`selectDevice`), for this browser on every visit: a join, where nothing has been chosen
+  // this page, asks for it as an `ideal`, so a reload opens the same one and a device that is gone falls back to the
+  // browser's choice. A pick of the default (`""`) clears it and means the browser's default.
   const MIC_KEY = "oogaboogaland.voice-mic";
   // Gains support a modest +6 dB boost on desktop as well as iOS, whose elements ignore their volume.
   // Without Web Audio, keep the element path and expose only the volume range it can actually play.
@@ -799,8 +800,8 @@
       // Storage off: the choice lasts this page.
     }
   };
-  const micConstraints = (deviceId = stats.deviceId) => {
-    const saved = deviceId ? "" : savedMic();
+  const micConstraints = (deviceId = stats.deviceId, useSaved = false) => {
+    const saved = !deviceId && useSaved ? savedMic() : "";
     return { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
       ...(deviceId ? { deviceId: { exact: deviceId } } : saved ? { deviceId: { ideal: saved } } : {}) } };
   };
@@ -971,9 +972,12 @@
     emit();
     let openingReceiver = false, openingPublisher = false;
     try {
-      const stream = mic || await navigator.mediaDevices.getUserMedia(micConstraints());
+      const stream = mic || await navigator.mediaDevices.getUserMedia(micConstraints(stats.deviceId, true));
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) { for (const track of stream.getTracks()) track.stop(); return; }
       mic = stream; stats.permission = "granted";
+      // Opened on the saved pick: name it, so the pickers show it and a later capture asks for it again.
+      const opened = mic.getAudioTracks()[0]?.getSettings?.().deviceId;
+      if (!stats.deviceId && opened && opened === savedMic()) stats.deviceId = opened;
       for (const track of mic.getAudioTracks()) { track.enabled = !stats.muted; track.onended = micLost; }
       micMeter = micMeter || ownMeter(mic);
       // Never awaited: the join publishes the raw track and changes over once the filter stands.
