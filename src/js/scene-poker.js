@@ -1325,8 +1325,8 @@
     localTrip={from,start:now,to:boarding?(floor?0:m.height):floor,close,arrive,end:arrive+m.exit,riders};
     receiveRollers({revision:-1,floor:from,trip:localTrip,guards:[],pane:{broken:false},admitted:boarding&&!floor},true);
   };
-  const stepLiftDoor=dt=>{
-    const L=BL.pokerVault.LIFT,m=BL.rollerMotion,now=BL.net.serverNow(),p=avatar.root.position;
+  const stepLiftDoor=(dt,now)=>{
+    const L=BL.pokerVault.LIFT,m=BL.rollerMotion,p=avatar.root.position;
     if(localTrip && now>=localTrip.end){
       const floor=localTrip.to,admitted=floor===m.height && localTrip.riders.length>0;localTrip=null;
       receiveRollers({revision:-1,floor,trip:null,guards:[],pane:{broken:false},admitted},true);
@@ -1409,8 +1409,8 @@
     pilot.navigate({position:{x:F.X,y:0,z:F.Z+F.RADIUS+1.4},yaw:0,pitch:.18,dist:4});
     hud.setAreaLabel("Ember Den");hud.toast("Splash! Back beside the bull");
   };
-  const stepLift=()=>{
-    const now=BL.net.serverNow(),ride=liftRide,m=BL.rollerMotion;
+  const stepLift=now=>{
+    const ride=liftRide,m=BL.rollerMotion;
     if(!ride)return;
     if(ride.walking){
       const L=BL.pokerVault.LIFT,p=avatar.root.position;
@@ -1430,12 +1430,12 @@
     motionPose.y+=avatar.hop;
     applyMotion(avatar,motionPose);
   };
-  const showRollers=dt=>{
-    stepLiftDoor(dt);
+  const showRollers=(dt,now)=>{
+    stepLiftDoor(dt,now);
     stepShards(dt);
     const s=rollerState;
     if(!s)return;
-    const now=BL.net.serverNow(),m=BL.rollerMotion;
+    const m=BL.rollerMotion;
     if(s.trip){
       salons.liftPose(carPose.y,carPose.open,(s.trip.to>s.trip.from?1:-1)*(1-carPose.open),liftRide?.passenger?camera.position:null,carPose.gate);
       for(const r of s.trip.riders){
@@ -4392,7 +4392,8 @@
       (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
-    if(riding)stepLift();
+    const liftNow=BL.net.serverNow();
+    if(riding)stepLift(liftNow);
     else if(pilot.player && (salon<0 || roofLevel())){
       const p=avatar.root.position, feet=p.y-avatar.baseY;
       // A flyer out over the water stays up on the rooftop until it falls in, and then comes back beside the bull.
@@ -4496,7 +4497,7 @@
     // Which remote each chair is honoured for, before the pool poses them by it.
     presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO; presenceInput.followed = session.live ? session.live.table : -1;
     BL.pokerPresence.resolve(presenceInput, owner);
-    headDt = dt; remotes.update(dt); blackjack.figures();showRollers(dt);
+    headDt = dt; remotes.update(dt); blackjack.figures();showRollers(dt,liftNow);
     // A remote the pool draws no body for (its cap, the visitor's own Ooga, any other it hides) holds no chair: that
     // seat keeps its stand-in and face. `posed` never hides a chair's owner, so this settles the same way every frame.
     for (let k = 0; k < owner.length; k++) { const r = owner[k]; if (r) { const b = remotes.body(r.id); if (!b || !b.root.visible) owner[k] = null; } }
