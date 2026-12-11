@@ -533,9 +533,13 @@
     const p = parts(lite), root = S.createNode(), medallions = [];
     const put = (geo, x, y, z, yaw = 0) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); n.rotation.y = yaw; S.addChild(root, n); return n; };
     // Cut the last marble course at the vault face. Full squares protrude through the glass into the ice.
-    const vaultZ = BL.pokerTreasuryLayout.bounds.z1;
-    const vaultTile = (x, end, seed) => put(tile(CELL - .02, end - vaultZ - .02, seed, NERO, VEINS.border, lite ? 1 : 2),
-      x, TILE_Y, (vaultZ + end) / 2, seed & 1 ? Math.PI : 0);
+    const { x0, x1, z1: vaultZ } = BL.pokerTreasuryLayout.bounds;
+    const vaultTile = (x, end, seed) => {
+      // At the two corners the course also ends under the side sills.
+      const left = Math.max(x0, x - CELL / 2), right = Math.min(x1, x + CELL / 2);
+      put(tile(right - left - .02, end - vaultZ - .02, seed, NERO, VEINS.border, lite ? 1 : 2),
+        (left + right) / 2, TILE_Y, (vaultZ + end) / 2, seed & 1 ? Math.PI : 0);
+    };
     for (let row = 0; row < 19; row++) for (let col = 0; col < 13; col++) {
       const x = (col - 6) * CELL, z = (row - 9) * CELL, kind = kindOf(col, row), turn = ((row * 5 + col * 3) & 3) * Math.PI / 2;
       if (kind === "field") put(p.field[(row * 7 + col * 3) % p.field.length], x, TILE_Y, z, turn);

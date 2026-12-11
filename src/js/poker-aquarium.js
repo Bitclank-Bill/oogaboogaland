@@ -186,19 +186,24 @@
   // continuous with ordinary swimming. The opening leg passes the bar and the return clears the dry vault.
   const PERIOD=180, INTERVAL=60;
   // This circuit fits the rear basin. Offshore pods follow the same lunge at their own feeding sites.
-  const course=[[0,29,-6,-52],[11,37,-5.8,-52],[24,55,-9.8,-55],[36,47,-13.8,-58],[47,29,-17.8,-53],
+  const offshore=[[0,29,-6,-52],[11,37,-5.8,-52],[24,55,-9.8,-55],[36,47,-13.8,-58],[47,29,-17.8,-53],
     [52,28,-17.8,-53],[56,32,-16,-52.5],[58.5,35.9,-13.25,-51.4],[60,38.2,-8.55,-50.9],
     [61.7,41.6,1.1,-50.3],[63.1,45.2,5.8,-50],[64,47.8,4.2,-49.9],[65.1,50.9,.2,-50],
     [66.2,53.1,-6.3,-50.3],[68.5,57,-11.8,-51.4],[76,66,-13.8,-53],[85,67,-14.8,-53.5],
     [95,58,-13,-56],[110,47,-11,-57],[127,36,-10,-55],[143,30,-7,-52],
     [153,32,-11,-51.5],[165,38,-9,-51],[174,31,-7,-53]];
   // Hermite velocities are in metres per second, including across the loop seam.
-  const tangents=course.map((p,i)=>{
+  const velocities=course=>course.map((p,i)=>{
     const a=course[(i+course.length-1)%course.length],b=course[(i+1)%course.length];
     const dt=(b[0]-a[0]+PERIOD)%PERIOD;
     return [(b[1]-a[1])/dt,(b[2]-a[2])/dt,(b[3]-a[3])/dt];
   });
+  // Leave room for the largest whale's flukes on the shallow return beside the vault.
+  // Only the bar pod rounds this corner. Its deep dive and timed feeding stay on the shared course.
+  const bar=offshore.map(([t,x,y,z])=>[t,x+(t>=127 || t<=11 ? 13 : t===110 ? 6 : 0),y,z]);
+  const barVel=velocities(bar),offshoreVel=velocities(offshore);
   const swim=(w,phase,time,turn,calm)=>{
+    const course=w.offsetX===0?bar:offshore,tangents=w.offsetX===0?barVel:offshoreVel;
     let i=course.length-1;
     while(i && phase<course[i][0])i--;
     const j=(i+1)%course.length,a=course[i],b=course[j],duration=(b[0]-a[0]+PERIOD)%PERIOD;
