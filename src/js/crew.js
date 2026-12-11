@@ -347,11 +347,18 @@
   const refreshHatRide = (cave) => { if (cave.pet?.ride) cave.pet.ride.seat = hatSeatOf(cave); };
   // Use the authored pack anchor or sit on top of the rendered mesh.
   const fitPetPack = (node, pack) => {
-    const at = node.packAt, size = at ? at.scale : 0.25;
+    const at = node.packAt, authored = at ? at.scale : 0.25;
+    // Published crocodiles can still carry the miniature dragon's pack dimensions.
+    // Enlarge the tanks about their centre so the exhaust stays behind the shoulders.
+    const size = at && node.reptile && node.petSize === "large" ? Math.max(authored, 1.5) : authored;
     let top = 0;
     if (!at) for (let i = 1; i < node.geometry.verts.length; i += 3) top = Math.max(top, node.geometry.verts[i]);
     pack.position.y = at ? at.y : top;
     pack.position.z = at ? at.z : 0;
+    if (size > authored) {
+      const bounds = BL.scene.boundsOf(pack.geometry);
+      pack.position.z -= (size - authored) * (bounds.min[1] + bounds.max[1]) / 2;
+    }
     pack.scale.x = pack.scale.y = pack.scale.z = size;
   };
   // Only substantial pets with four modelled legs use the ground run; measure the body without its tail or pack.

@@ -22234,6 +22234,10 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       f.cave.root.position.y += 2; f.cave.hopV = 0;
       for (let i = 0; i < 60; i++) f.step();
     }
+    const tanks = BL.scene.boundsOf(pet.pack.geometry), centre = (tanks.min[1] + tanks.max[1]) / 2;
+    const anchor = pet.node.packAt, scale = pet.pack.scale;
+    const fitted = scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
+      && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
     const flies = !pet.ride && pet.pack.parent === pet.node && pet.pack.visible && pet.flame.visible && pet.mode === 1 && pet.feet > 1;
     const rides = !!dragon.pet.ride && dragon.pet.mode === 4 && !dragon.pet.pack.visible && !dragon.pet.flame.visible;
 
@@ -22258,10 +22262,11 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { gait, flies, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { gait, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
   record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
+  record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
