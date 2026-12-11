@@ -83,9 +83,13 @@ Both ways, with the repository the one place the look is kept:
 - **Publishing a pet while signed in.** When the owner's connected island page receives a live publication that
   adds a pet or changes its meshes, it saves **Original look** over an older species selection. The room shares
   that equipment change as usual. A size-only adjustment stays, as do all other slots. The save uses the equipment
-  revision at the time of the notice so a newer wardrobe choice wins. Opening a page never clears a saved choice.
-  If the owner missed the notice while offline, the two records have no shared revision to compare. In the studio,
-  choose **Pet → Original look → Save my look** to follow the published companion.
+  revision at the time of the notice so a newer wardrobe choice wins.
+- **Catching up after time offline.** While a species is selected, the owner's browser remembers one publication
+  in `ooga-pet-publication` (the publication time and digest, a pet fingerprint and a hash of the account, character,
+  equipment revision and pet choice). On reload or reconnect it checks the owner's uncached repository status.
+  Only a newer publication with a changed pet and the same saved choice can clear that choice. On another device,
+  after clearing site data or when the order is unknown, the save stays. To follow the published pet immediately,
+  choose **Pet → Original look → Save my look**.
 - **Writing needs the island's GitHub App.** The Worker reads public repositories with its own token, which writes
   nothing. To save from the studio a player installs the App once on `ooga-characters` alone (GitHub asks which
   repositories; nothing else is touched). Each save asks GitHub for a token good for an hour, limited to that one

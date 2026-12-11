@@ -41,6 +41,7 @@
 
   // Compare just the authored companion, including its legs and tail. Node and mesh numbers can shift when
   // the owner changes clothes. Compare the mesh strings directly, without decoding or serializing them again.
+  const PET_FIELDS = ["verts", "colors", "index", "sizes", "emissive", "normals"];
   const petMeshes = (data) => {
     const root = data.parts.dog, family = new Set(), meshes = [];
     for (let i = root; i < data.nodes.length; i++) {
@@ -58,8 +59,7 @@
     if (!before.baked) return !BL.models.templateFor((BL.contributors || BL.characters).traitsFor(before.handle)).parts.dog;
     if (!Number.isInteger(before.baked.parts.dog)) return true;
     const a = petMeshes(before.baked);
-    return a.length !== b.length || a.some((mesh, i) => mesh.verts !== b[i].verts || mesh.colors !== b[i].colors
-      || mesh.index !== b[i].index || mesh.sizes !== b[i].sizes || mesh.emissive !== b[i].emissive || mesh.normals !== b[i].normals);
+    return a.length !== b.length || a.some((mesh, i) => PET_FIELDS.some((key) => mesh[key] !== b[i][key]));
   };
 
   const want = async (handle, digest, live = false) => {
@@ -140,13 +140,65 @@
     }
   };
 
+  // The equipment API has revisions but no save time. Remember which publication this browser
+  // actually saw with this exact choice. A first visit or a different save only establishes a baseline.
+  const PET_KEY = "ooga-pet-publication";
+  let observed, check = 0, connected = false;
+  const observePet = async ({ record, busy }) => {
+    if (busy || observed === record) return;
+    observed = record;
+    const ticket = ++check, owner = BL.net.ownCharacter();
+    const follow = owner && BL.equipment.onPetPublication(owner);
+    if (!follow) return;
+    try {
+      const { sha256 } = BL.characterCatalogSchema;
+      const choice = await sha256(JSON.stringify([BL.net.state.me.id, owner.handle, record.revision, record.wardrobe.pet]));
+      // The public list can still be cached from before the save. Only the owner's uncached status
+      // establishes order. A newer room notice or equipment change cancels this read.
+      const status = JSON.parse(await fetchText("/api/characters/repo", 64 * 1024));
+      if (ticket !== check || !Array.isArray(status.characters)) return;
+      const row = status.characters.find((r) => r.handle === owner.handle);
+      if (!row || !DIGEST.test(row.digest) || !Number.isSafeInteger(row.publishedAt) || row.publishedAt <= 0) return;
+      await want(owner.handle, row.digest);
+      const current = BL.net.ownCharacter();
+      if (ticket !== check || current?.digest !== row.digest || !current.baked) return;
+      // A mesh can be shared by many nodes. Hash its bytes only once, preserving the order of references.
+      const meshes = petMeshes(current.baked), unique = [...new Set(meshes)];
+      const fields = unique.map((mesh) => PET_FIELDS.map((key) => mesh[key]));
+      const pet = meshes.length ? await sha256(JSON.stringify([fields, meshes.map((m) => unique.indexOf(m))])) : null;
+      if (ticket !== check || BL.net.ownCharacter() !== current) return;
+      let prior;
+      try { prior = JSON.parse(localStorage.getItem(PET_KEY)); } catch { /* No usable observation. */ }
+      if (prior?.choice === choice && Number.isSafeInteger(prior.at) && prior.at > 0 && DIGEST.test(prior.digest)
+        && (prior.pet === null || DIGEST.test(prior.pet))) {
+        if (row.publishedAt < prior.at) return;
+        if (row.publishedAt > prior.at && prior.digest !== row.digest && pet && prior.pet !== pet) return await follow();
+      }
+      localStorage.setItem(PET_KEY, JSON.stringify({ choice, at: row.publishedAt, digest: row.digest, pet }));
+    } catch { /* Without reliable history keep the saved choice. Try again on refresh or reconnect. */ }
+  };
+
   const start = () => {
     if (started) return;
     started = true;
     read();
-    BL.net.subscribeCharacters((list) => { for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") want(row.handle, row.digest, true); });
+    BL.net.subscribeCharacters((list) => {
+      for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") {
+        if (row.handle === BL.net.ownCharacter()?.handle) check++;
+        want(row.handle, row.digest, true);
+      }
+    });
+    if (BL.equipment) {
+      BL.equipment.subscribe(observePet);
+      observePet(BL.equipment.state);
+    }
   };
-  BL.net?.subscribe((net) => { if (net.characterRepos) start(); });
+  BL.net?.subscribe((net) => {
+    if (net.characterRepos) start();
+    if (connected && net.room !== "live") observed = null;
+    if (started && !connected && net.room === "live" && BL.equipment) observePet(BL.equipment.state);
+    connected = net.room === "live";
+  });
   // `subscribe(fn)` hears each handle whose revision this page shows anew (the studio redraws its Ooga).
   // `forget` drops what `refresh` kept of a body its holder has built anew in place (crew.js `renewBody`).
   BL.characterLive = { start, refresh, want, outdated, sparkle, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };

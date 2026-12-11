@@ -156,8 +156,8 @@
   };
   const accept = () => state.record.update ? save(state.record.update) : Promise.resolve(false);
   const decline = () => state.record.update ? write({ decline: state.record.update.version }) : Promise.resolve(false);
-  // Only the owner's live page can return an older species choice to Original. Capture the choice when the
-  // room announces the publication, before its file downloads. A later save wins, here or in another tab.
+  // Only the owner's page can return an older species choice to Original. Capture the choice before
+  // looking up a publication or downloading its file. A later save wins, here or in another tab.
   const onPetPublication = (character) => {
     if (!account || !state.supported || state.busy || !state.record.wardrobe?.pet?.species || BL.net.ownCharacter() !== character) return null;
     const own = epoch, ticket = intent, revision = state.record.revision, wardrobe = savedWardrobe;

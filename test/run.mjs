@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import { isDeepStrictEqual } from "node:util";
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { PerformanceObserver } from "node:perf_hooks";
 import { dirname, extname, join, resolve, sep } from "node:path";
@@ -63588,6 +63589,44 @@ const equipmentAppChecks = async () => {
       && writes.length === prior + 3 && JSON.stringify(writes[prior].wardrobe) === JSON.stringify(look)
       && !Object.hasOwn(writes[prior], "selection") && saved.selection?.version === pinBefore.version && saved.size === sizeBefore
       && saved.wardrobe?.pet?.size === 105 && !b.logs.length, JSON.stringify({ publication, writes: writes.slice(prior), logs: b.logs }));
+    // Reload the actual hosted page with the same account and browser storage, missing the room notice.
+    const offline = async (key, publishedAt, recolor) => {
+      await b.open(address); await untilReady(b,30000);
+      await wait(`BL.equipment.state.record.revision===${saved.revision}`, "Offline wardrobe did not load");
+      await b.evaluate(`(() => {
+        const handle = BL.net.ownCharacter().handle, real = window.fetch;
+        const data = BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("reardencode")), {});
+        data.character.handle = handle; delete data.character.github;
+        data.character.display = "Edition " + ${publishedAt};
+        const mesh = data.geometries[data.nodes[data.nodes[data.parts.dog].tail].geometry];
+        if (${recolor}) mesh.colors = btoa(String.fromCharCode(5, 211, 245) + atob(mesh.colors).slice(3));
+        const row = { handle, digest: "${key}".repeat(64), publishedAt: ${publishedAt} };
+        window.fetch = (u, o) => {
+          if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
+          if (u === "/api/characters/published/json/" + row.digest) return Promise.resolve(Response.json(data));
+          return real(u, o);
+        };
+        BL.characterLive.start();
+      })()`);
+    };
+    const beforeOffline = writes.length;
+    await offline("a", 1, false);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 1", "First visit did not remember the published pet");
+    await offline("b", 2, false);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 2", "Unrelated revision did not preserve the pet");
+    saved = { ...saved, revision: saved.revision + 1 };
+    await offline("c", 3, true);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 3", "Newer equipment did not take precedence");
+    record("shared pets: first visit, unrelated publication and a newer offline wardrobe save all preserve the choice",
+      writes.length === beforeOffline && saved.wardrobe.pet.size === 105);
+    const { pet: priorPet, ...remaining } = saved.wardrobe;
+    const expected = { ...saved, revision: saved.revision + 1, wardrobe: remaining };
+    await offline("d", 4, false);
+    await wait("!BL.equipment.state.busy && !BL.equipment.state.record.wardrobe?.pet", "Missed publication did not restore Original");
+    record("shared pets: a changed pet published offline clears just the previously observed species on return",
+      priorPet.species === "bearded-dragon" && isDeepStrictEqual(remaining, look) && isDeepStrictEqual(saved, expected)
+      && isDeepStrictEqual(writes.slice(beforeOffline), [{ revision: expected.revision - 1, wardrobe: remaining }])
+      && !b.logs.length, JSON.stringify({ saved, expected, writes: writes.slice(beforeOffline), logs: b.logs }));
     writeFileSync(join(shots, "acceptance.json"), JSON.stringify({ fixture: true, network, versions: [item.current, second, third], screenshots: ["studio.png", "apple-hat.png", "apple-helmet-minimum.png", "hat-variants-phone.png"] }, null, 2) + "\n");
   } finally {
     releaseArchive?.();
