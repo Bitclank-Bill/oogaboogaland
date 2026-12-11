@@ -684,7 +684,10 @@
         const walk = BL.pilot.WALK.speed;
         pet.ownerPace += (Math.min(walk * 2, Math.hypot(mx, mz) / dt) - pet.ownerPace) * Math.min(1, dt * 9);
         pet.ownerRunning = pet.ownerPace > walk * (pet.ownerRunning ? 1.045 : 1.12);
-        pet.running = pet.ownerRunning || d > (pet.running ? RUN.stop : RUN.start);
+        // A long reptile's eased follow gap at walking speed is about 1.5 m. Let it
+        // switch back to walking once it has closed that gap after a turn or sprint.
+        const caughtUp = longBody ? 1.8 : RUN.stop;
+        pet.running = pet.ownerRunning || d > (pet.running ? caughtUp : RUN.start);
         along = d > 0.12 ? Math.max(0, (mx * dx + mz * dz) / (d * dt)) : 0;
         // A real relocation is still immediate. A normal follow gap gets a chance while the pet is closing it.
         pet.runDelay = d > PET_SNAP && d >= pet.previousGap - 0.01 ? pet.runDelay + dt : 0;

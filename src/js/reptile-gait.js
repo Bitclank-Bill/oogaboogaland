@@ -11,7 +11,10 @@
   const sizeOf = (node, traits) => {
     if (node.petSize) return node.petSize;
     const knee = node.legs?.[0]?.children[0], foot = knee?.children[0];
-    return traits.petRidesHat && foot && (length(knee.position) + length(foot.position)) * node.scale.y < 0.3 ? "small" : "large";
+    if (!traits.petRidesHat || !foot || (length(knee.position) + length(foot.position)) * node.scale.y >= 0.3) return "large";
+    // Short legs alone do not make a long or broad body fit on the hat.
+    const body = node.geometry && BL.scene.boundsOf(node.geometry);
+    return body && (body.max[0] - body.min[0]) * node.scale.x < 0.5 && (body.max[2] - body.min[2]) * node.scale.z < 0.5 ? "small" : "large";
   };
   // A live geometry revision can change the sole and bone lengths without replacing a contact.
   const measure = (rig) => {

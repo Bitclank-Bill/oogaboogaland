@@ -22211,21 +22211,24 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const croc = make("timechainb", false, "crocodile"), dragon = make("timechainb", false, "bearded-dragon");
     const { pet, cave, pets } = croc, rig = pet.reptile, chest = rig.spine[1];
     let turn = 0, bend = 0, lateral = 0, beat = 0, follows = true;
-    for (const pace of [walk, sprint, 0]) {
+    for (const pace of [walk, sprint, walk, 0]) {
       if (pace === sprint) cave.root.rotation.y = Math.PI / 2;
       for (let i = 0; i < 180; i++) {
-        const yaw = pet.heading, angle = chest.rotation.y, phase = rig.phase, x = pet.node.position.x;
+        const yaw = pet.heading, angle = chest.rotation.y, phase = rig.phase, x = pet.node.position.x, z = pet.node.position.z;
         cave.root.position.x += Math.sin(cave.root.rotation.y) * pace * dt;
         cave.root.position.z += Math.cos(cave.root.rotation.y) * pace * dt;
         pets.update(cave, dt);
         turn = Math.max(turn, Math.abs(pet.heading - yaw));
         bend = Math.max(bend, Math.abs(chest.rotation.y - angle));
         beat = Math.max(beat, (rig.phase - phase) / dt);
-        if (pace === walk) lateral = Math.max(lateral, Math.abs(pet.node.position.x - x));
+        if (pace === walk) lateral = Math.max(lateral, Math.abs((pet.node.position.x - x) * Math.cos(yaw) - (pet.node.position.z - z) * Math.sin(yaw)));
       }
-      follows &&= Math.abs(pet.speed - pace) < 0.1;
+      follows &&= Math.abs(pet.speed - pace) < 0.1 && (pace === sprint ? pet.runMix > 0.95 : pet.runMix < 0.05);
     }
     const gait = { turn, bend, lateral, beat, follows };
+    const low = BL.reptilePets.create("crocodile", cave);
+    delete low.petSize; low.scale.y = 0.2;
+    const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
     for (const f of [croc, dragon]) {
       f.cave.jet = { power: 1, thrust: true }; f.cave.jetFuel = 1;
       f.cave.root.position.y += 2; f.cave.hopV = 0;
@@ -22255,10 +22258,10 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { gait, flies, rides, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { gait, flies, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
-  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides, JSON.stringify(out));
+  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
