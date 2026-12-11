@@ -2081,6 +2081,13 @@
     <div id="poker" data-scene="poker" hidden>
       <button type="button" class="poker-return" data-poker="return" data-poker-action="return" hidden><span data-poker="return-label">Back to your table</span><small data-poker="floor-turn"></small></button>
       <button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up" hidden>Give up seat</button>
+      <div id="roller-warning" hidden>
+        <svg aria-hidden="true" viewBox="0 0 48 44" fill="currentColor">
+          <path fill-rule="evenodd" d="M20.5 4a4 4 0 0 1 7 0l19 33a4 4 0 0 1-3.5 6H5a4 4 0 0 1-3.5-6zM21 14l1 14h4l1-14zm3 17a3 3 0 1 0 0 6 3 3 0 1 0 0-6"/>
+        </svg>
+        <div role="alert"><strong>Leave the rooftop</strong>High Rollers requires 100,000 chips</div>
+        <div role="timer"><span></span><b></b></div>
+      </div>
       <div id="blackjack-approach" class="poker-carry" role="group" aria-labelledby="blackjack-approach-title" hidden>
         <p class="poker-carry-hint" id="blackjack-approach-title"></p>
         <div class="poker-carry-actions"><button type="button" data-bj="sit" class="poker-primary" aria-keyshortcuts="Y">Sit down<span class="poker-open-key"> (Y)</span></button><button type="button" data-bj="watch" aria-keyshortcuts="V">Watch<span class="poker-open-key"> (V)</span></button></div>
@@ -2275,7 +2282,7 @@
         <p id="controls-help-context"></p>
         <p id="controls-help-note">Try the keys here. Your character stays still while this panel is open.</p>
       </div>
-      <button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button>
+      <div class="controls-help-buttons"><button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button><button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="I turns the minimap on or off">Minimap: off</button></div>
       <div class="controls-list" id="controls-help-list"></div>
     </dialog>
     <dialog class="modal destination-map" id="destination-map" aria-labelledby="destination-map-title">
@@ -2308,6 +2315,34 @@
     <div id="destination-map-effect" aria-hidden="true" hidden></div>
     <aside id="destination-map-receipt" class="destination-map-receipt" role="status" aria-live="polite" aria-atomic="true" hidden></aside>
     <button type="button" id="destination-return" hidden>Return to my Ooga</button>
+    <div class="minimap" id="minimap" hidden>
+      <canvas class="minimap-canvas" id="minimap-canvas" role="img" aria-label="Minimap. Click to open the full map"></canvas>
+      <div class="minimap-zoom" role="group" aria-label="Minimap controls">
+        <button type="button" id="minimap-expand" aria-label="Open the full map" title="Full map" aria-haspopup="dialog" aria-controls="minimap-full">&#x2922;</button>
+        <button type="button" id="minimap-zoom-in" aria-label="Zoom the minimap in">+</button>
+        <button type="button" id="minimap-zoom-out" aria-label="Zoom the minimap out">&minus;</button>
+      </div>
+      <p class="minimap-caption" aria-hidden="true"><span id="minimap-title"></span><span id="minimap-scale"></span></p>
+    </div>
+    <dialog class="minimap-full" id="minimap-full" aria-labelledby="minimap-full-title">
+      <canvas class="minimap-full-canvas" id="minimap-full-canvas" role="img" aria-label="Full map. Drag to pan, scroll or pinch to zoom, tap a player or place"></canvas>
+      <div class="minimap-full-bar">
+        <h2 id="minimap-full-title">Map</h2>
+        <div class="minimap-full-tools" role="group" aria-label="Map controls">
+          <button type="button" id="minimap-full-center" title="Follow me again (C)">Recenter</button>
+          <button type="button" id="minimap-full-orient" aria-pressed="true" title="North up or heading up (N)">North up</button>
+          <button type="button" id="minimap-full-out" aria-label="Zoom out">&minus;</button>
+          <button type="button" id="minimap-full-in" aria-label="Zoom in">+</button>
+        </div>
+        <button type="button" class="modal-close" id="minimap-full-close" aria-label="Close the full map">&times;</button>
+      </div>
+      <p class="minimap-full-help">Drag to pan · scroll or pinch to zoom · tap a player, a place or the ground</p>
+      <div class="minimap-full-scale" id="minimap-full-scale" aria-hidden="true"></div>
+      <section class="minimap-card" id="minimap-card" aria-live="polite" hidden>
+        <div class="slab"><h3 id="minimap-card-title"></h3><p id="minimap-card-text"></p></div>
+        <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button></div>
+      </section>
+    </dialog>
     <aside id="destination-waypoint" aria-label="Walking directions" hidden><span id="destination-waypoint-arrow" aria-hidden="true">↑</span><span id="destination-waypoint-text"></span><button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions">×</button></aside>
     <dialog class="modal pad-settings" id="pad-settings" aria-labelledby="pad-settings-title">
       <div class="panel-head">
@@ -3319,6 +3354,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-themes.js"></script>
   <script src="js/poker-marble.js" data-defer="poker"></script>
   <script src="js/poker-fountain.js" data-defer="poker"></script>
+  <script src="js/poker-treasury-layout.js" data-defer="poker"></script>
   <script src="js/poker-floor.js" data-defer="poker"></script>
   <script src="js/poker-statues.js" data-defer="poker"></script>
   <script src="js/cosmos.js" data-defer="poker"></script>
@@ -3366,10 +3402,13 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-chapel-lights.js" data-defer="poker"></script>
   <script src="js/poker-lounge-exterior.js" data-defer="poker"></script>
   <script src="js/roller-motion.js" data-defer="poker"></script>
+  <script src="js/roller-guards.js" data-defer="poker"></script>
+  <script src="js/poker-high-roller-ice.js" data-defer="poker"></script>
+  <script src="js/poker-bull.js" data-defer="poker"></script>
+  <script src="js/poker-ice-bear.js" data-defer="poker"></script>
   <script src="js/poker-high-rollers.js" data-defer="poker"></script>
   <script src="js/poker-salons.js" data-defer="poker"></script>
   <script src="js/poker-moon-map.js" data-defer="poker"></script>
-  <script src="js/poker-bull.js" data-defer="poker"></script>
   <script src="js/poker-hourglass.js" data-defer="poker"></script>
   <script src="js/poker-black-hole.js" data-defer="poker"></script>
   <script src="js/poker-market.js" data-defer="poker"></script>
@@ -3377,7 +3416,6 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-blue-whale.js" data-defer="poker"></script>
   <script src="js/poker-onyx-map.js" data-defer="poker"></script>
   <script src="js/poker-whale-breach.js" data-defer="poker"></script>
-  <script src="js/poker-treasury-layout.js" data-defer="poker"></script>
   <script src="js/poker-treasury.js" data-defer="poker"></script>
   <script src="js/poker-aquarium.js" data-defer="poker"></script>
   <script src="js/poker-ice-chain.js" data-defer="poker"></script>
@@ -3453,6 +3491,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/controls-help.js"></script>
   <script src="js/destination-atlas.js"></script>
   <script src="js/destination-map.js"></script>
+  <script src="js/minimap.js"></script>
   <script src="js/sound-panel.js"></script>
   <script src="js/notification-bell.js"></script>
   <script src="js/game-menu.js"></script>
