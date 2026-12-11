@@ -495,7 +495,7 @@
         // it could not take has kept it from its spot by the bed.
         down: 0, sit: 0, pitch: node.rotation.x, drop: node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0, wait: 0,
         // Where its Ooga stood last frame, for the lead in flight and the drift in a fall, and how long it has been held up.
-        ownX: NaN, ownY: NaN, ownZ: NaN, lag: 0,
+        ownX: NaN, ownY: NaN, ownZ: NaN, ownYaw: NaN, turnedInPlace: false, lag: 0,
         // A spot a scene holds it at in place of its trailing one (`hold`: x, z and the way it faces, as the Ember Den's
         // portrait booth sets it, null to let go), and the hold it last answered, so a new one or a let-go snaps it there.
         // A hold on another floor than its Ooga's names that floor's height too (`y`, as the EntropyLab clean room's
@@ -609,6 +609,15 @@
       const equipped = !!cave.jet, powered = equipped && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.jet.power > 0);
       const ownerFloor = groundAt(r.position.x, r.position.z, feet, feet, cave);
       const airborne = equipped && feet > ownerFloor + (powered ? 0.02 : 1.2);
+      // A long reptile chasing a rotating heel sweeps through its owner. Once the Ooga
+      // turns on the spot, keep the pet planted through the pause until the Ooga moves.
+      // A straight stop without a turn still lets the pet finish easing to its spot.
+      const longBody = pet.reptile && node.petSize === "large";
+      if (longBody) {
+        pet.turnedInPlace = pet.warm && !pet.mode && !airborne && !rehold && !hold && !seat && !resting && !beside
+          && Math.abs(mx) + Math.abs(mz) < 1e-7 && (pet.turnedInPlace || h !== pet.ownYaw);
+        pet.ownYaw = h;
+      }
       // A pet riding the hat never wears its own little jetpack.
       pet.pack.visible = equipped && !pet.ride;
       if (pet.ride) {
@@ -676,13 +685,12 @@
       pet.flame.visible = false;
       // A grounded pet stays where it is while its owner aims from a fixed spot.
       // A scene's assigned mark, a landing or a relocation still gets its normal placement.
-      const planted = dt > 0 && cave.weapon?.aiming && pet.warm && !rehold && !hold && !seat && !resting && !beside
+      const planted = pet.turnedInPlace || dt > 0 && cave.weapon?.aiming && pet.warm && !rehold && !hold && !seat && !resting && !beside
         && Math.abs(mx) + Math.abs(my) + Math.abs(mz) < 1e-7;
       if (planted) { tx = pet.x; tz = pet.z; pet.speed = 0; }
       const dx = tx - pet.x, dz = tz - pet.z, d = Math.hypot(dx, dz);
       let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
-      const longBody = pet.reptile && node.petSize === "large";
       const canRun = large && !hold && !resting && !seat && !beside && !airborne;
       const reset = !pet.warm || relocated || rehold;
       pet.lag = 0;
@@ -794,6 +802,8 @@
       if (!old?.warm || !pet || old.mode || !(old.reptile || pet.reptile)) return;
       pet.x = old.x; pet.z = old.z; pet.feet = old.feet; pet.heading = old.heading;
       pet.ownX = old.ownX; pet.ownY = old.ownY; pet.ownZ = old.ownZ;
+      pet.ownYaw = old.ownYaw;
+      pet.turnedInPlace = pet.node.petSize === "large" && old.turnedInPlace;
       pet.speed = old.speed; pet.warm = true; pet.hold = old.hold; pet.held = old.held;
     };
     return { attach: attachPet, update: updatePet, resume };

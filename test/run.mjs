@@ -22226,6 +22226,25 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       follows &&= Math.abs(pet.speed - pace) < 0.1 && (pace === sprint ? pet.runMix > 0.95 : pet.runMix < 0.05);
     }
     const gait = { turn, bend, lateral, beat, follows };
+    // A slow circle, a quick reversal and a pause, all without taking a step. The
+    // crocodile stays put even after the heading stops changing, then follows again.
+    const fixed = { x: pet.x, z: pet.z, yaw: pet.heading, phase: rig.phase, step: pet.step };
+    const startYaw = cave.root.rotation.y;
+    let still = true;
+    for (let i = 1; i <= 360; i++) {
+      cave.root.rotation.y = startYaw + Math.PI * (i <= 240 ? i / 120 : i <= 270 ? 2 - (i - 240) / 30 : 1);
+      pets.update(cave, dt);
+      still &&= pet.x === fixed.x && pet.z === fixed.z && pet.heading === fixed.yaw
+        && rig.phase === fixed.phase && pet.step === fixed.step && pet.speed === 0;
+    }
+    for (let i = 0; i < 120; i++) {
+      cave.root.position.x -= walk * dt;
+      pets.update(cave, dt);
+    }
+    const resumed = pet.x < fixed.x - 5 && rig.phase > fixed.phase && pet.speed > walk - 0.1;
+    cave.root.rotation.y += Math.PI;
+    pets.update(cave, dt);
+    const stopped = pet.speed === 0;
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
     const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
@@ -22262,9 +22281,11 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { gait, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { gait, still, resumed, stopped, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
+  record("hub large pet run: a crocodile stays put through stationary turns and pauses, then follows the next step",
+    out.still && out.resumed && out.stopped, JSON.stringify(out));
   record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
   record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
   const g = out.gait;
