@@ -548,7 +548,8 @@
       if (s.error) s.error = "";
       const on = !!s.id || s.mine, began = on && !shareWasOn;
       shareWasOn = on;
-      if (began && player.playing) { player.toggle(); pausedForShare = true; label(); }
+      // A lecture still loading its recording for a play counts as playing: paused, it no longer starts once loaded.
+      if (began && (player.playing || player.loading)) { player.pause(); pausedForShare = true; label(); }
       shareAt = -1; shareCloseAt = -1;
       if (!on) {
         // The lecture's own screens come back as they were, and a lecture the share paused plays on.
