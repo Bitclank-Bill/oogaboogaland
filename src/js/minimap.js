@@ -47,6 +47,7 @@
     const $ = id => document.getElementById(id);
     const glass = document.body.dataset.ui === "next";
     const root = $("minimap"), title = $("minimap-title"), scaleLabel = $("minimap-scale");
+    const ghostMap = $("ghost-minimap");
     const zoomIn = $("minimap-zoom-in"), zoomOut = $("minimap-zoom-out"), expand = $("minimap-expand"), toggle = $("minimap-toggle");
     const fullBar = document.querySelector(".minimap-full-bar"), full = $("minimap-full"), fullTitle = $("minimap-full-title"), fullScale = $("minimap-full-scale");
     const fullClose = $("minimap-full-close"), fullCenter = $("minimap-full-center"), fullOrient = $("minimap-full-orient");
@@ -888,6 +889,8 @@
       if (fullOpen && scene !== owner) closeFull();
       if (scene !== lastScene) { releaseScene(); lastScene = scene; }
       if (!scene?.camera) { show(false); return; }
+      // Ghost Hunt keeps its own radar through dawn, after game mode ends.
+      if (!fullOpen && !ghostMap.hidden) { show(false); return; }
       const p = BL.destinationMap.position?.() || scene.camera.target;
       at.x = p.x; at.y = p.y; at.z = p.z;
       const zone = BL.net?.state.zone || "";
