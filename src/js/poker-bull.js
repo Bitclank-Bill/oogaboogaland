@@ -10,6 +10,11 @@
     POLISH = rgb("#ffa849"),
     CREASE = rgb("#74340f");
 
+  // Hoof centres, shared by the leg casting and its cloven toes. The near foreleg
+  // braces the chest while the opposite hind hoof stands forward under the belly.
+  const foreX = side => side > 0 ? .88 : .27;
+  const hindX = side => side > 0 ? -1.54 : -1.15;
+
   // Sculpt the barrel, brisket, bent legs and muscles as a single skin. Each ellipsoid touches only its
   // own grid bounds. The zero crossing of an edge is shared by its four neighbouring surface cells.
   const casting = lite => {
@@ -55,6 +60,10 @@
           }
         }
     };
+    const limb = (x0, y0, x1, y1, z, width, depth, blend) => {
+      const dx = x1 - x0, dy = y1 - y0;
+      clay((x0 + x1) / 2, (y0 + y1) / 2, z, Math.hypot(dx, dy) / 2 + width * 0.55, width, depth, Math.atan2(dy, dx), blend);
+    };
     clay(-0.25, 1.5, -0.04, 1.32, 0.61, 0.5, -0.04);
     clay(-1.04, 1.53, -0.13, 0.74, 0.71, 0.56, 0.14);
     clay(0.49, 1.62, 0.065, 0.78, 0.91, 0.65, -0.2);
@@ -64,29 +73,44 @@
     clay(1.93, 0.76, 0.145, 0.26, 0.2, 0.315, -0.32, 0.065);
     clay(1.77, 0.69, 0.14, 0.3, 0.14, 0.25, -0.38, 0.06);
     clay(0.92, 1.04, 0.07, 0.49, 0.18, 0.16, -0.8);
+    // The scrotal neck gathers into two offset lobes beneath the rump.
+    clay(-1.36, 1.04, -0.1, 0.27, 0.38, 0.22, -0.24, 0.08);
     for (const side of [-1, 1]) {
-      const f = side > 0 ? 0.2 : -0.37,
-        h = side > 0 ? -0.2 : 0.18;
+      clay(-1.44 + side * 0.025, 0.70 + side * 0.034, -0.10 + side * 0.14, 0.285, 0.365, 0.19, -0.22, 0.034);
       clay(0.82, 1.68, 0.07 + side * 0.46, 0.52, 0.15, 0.18, -0.63, 0.055);
       clay(-0.79, 1.62, -0.09 + side * 0.45, 0.49, 0.19, 0.14, 1.05, 0.065);
       clay(1.44, 1.01, 0.14 + side * 0.31, 0.28, 0.16, 0.14, -0.64, 0.06);
       clay(1.95, 0.76, 0.145 + side * 0.19, 0.223, 0.17, 0.161, -0.34, 0.04);
-      // Scapula, triceps, and the taut extensor above the split hoof.
-      clay(0.48, 1.7, 0.075 + side * 0.4, 0.74, 0.31, 0.29, -0.91);
-      clay(0.48, 1.14, side * 0.44, 0.52, 0.235, 0.215, 1.23);
-      clay(0.54 + f * 0.43, 0.74, side * 0.48, 0.44, 0.148, 0.142, 1.36 - f * 1.4);
-      clay(0.6 + f * 0.7, 0.5, side * 0.5, 0.165, 0.16, 0.15);
-      clay(0.64 + f, 0.3, side * 0.52, 0.28, 0.092, 0.105, 1.69 + f);
-      // The thigh sweeps forward to the stifle, back to the hock, then down onto the pastern.
-      clay(-1.03, 1.52, -0.1 + side * 0.36, 0.69, 0.37, 0.3, 1.28);
-      clay(-1.0 + h * 0.4, 1.08, -0.1 + side * 0.39, 0.55, 0.255, 0.21, 1.93);
-      clay(-1.14 + h, 0.74, -0.1 + side * 0.43, 0.45, 0.145, 0.15, 0.87);
-      clay(-1.41 + h, 0.49, -0.1 + side * 0.45, 0.17, 0.115, 0.13, 1.18);
-      clay(-1.4 + h, 0.29, -0.1 + side * 0.46, 0.26, 0.086, 0.1, 1.49);
+      const foot = foreX(side), foreZ = side*.50, knee = side > 0 ? .78 : .39;
+      // Scapula buried in the barrel; a broad triceps runs into a narrower, braced forearm.
+      clay(.46,1.66,.06+side*.40,.77,.36,.33,-.94);
+      limb(.56,1.58,.37,1.08,foreZ,.30,.245,.11);
+      limb(.40,1.12,knee,.62,foreZ,.21,.185,.085);
+      clay(knee+.025,.62,foreZ,.173,.16,.165,1.22,.057);
+      limb(knee,.59,foot-.075,.235,foreZ,.126,.132,.05);
+      clay(foot-.075,.226,foreZ,.145,.137,.146,-.85,.043);
+      limb(foot-.075,.22,foot,.115,foreZ,.112,.129,.045);
+
+      // The broad haunch folds forward at the stifle and back to the point of the hock.
+      // Keep the cannon narrower below it so the joint reads in silhouette.
+      const hind = hindX(side), rearZ = -.10+side*.46;
+      const stifle = side > 0 ? -.91 : -.73, hock = hind-.10;
+      clay(-1.08,1.53,-.1+side*.37,.72,.44,.355,1.28);
+      limb(-1.19,1.57,stifle,1.02,rearZ,.31,.252,.10);
+      limb(stifle,1.03,hock,.55,rearZ,.212,.18,.075);
+      clay(hock-.032,.565,rearZ,.182,.13,.144,-1.20,.046);
+      limb(hock,.51,hind-.055,.216,rearZ,.119,.125,.05);
+      clay(hind-.058,.209,rearZ,.137,.127,.14,-.86,.044);
+      limb(hind-.055,.205,hind,.105,rearZ,.109,.122,.045);
       clay(1.51, 1.17, 0.13 + side * 0.3, 0.245, 0.116, 0.135, -0.44, 0.055);
       clay(2.12, 0.82, 0.145 + side * 0.17, 0.11, 0.069, 0.073, -0.43, 0.024, true);
     }
-    const g = M.geometry(),
+    return surface(field,nx,ny,nz,ox,oy,oz,step,ORANGE);
+  };
+
+  // Surface nets shared by the two animal castings. One vertex per boundary cell.
+  const surface = (field,nx,ny,nz,ox,oy,oz,step,color) => {
+    const plane = nx * ny, g = M.geometry(),
       // A quad reads back at most one z plane and one row from its current surface cell.
       cells = new Int32Array(plane + nx + 1),
       strides = [1, nx, plane];
@@ -121,7 +145,7 @@
             const u = strides[(a + 1) % 3],
               v = strides[(a + 2) % 3];
             const quad = [cells[i % cells.length], cells[(i - u) % cells.length], cells[(i - u - v) % cells.length], cells[(i - v) % cells.length]];
-            M.face(g, inside ? quad : quad.reverse(), ORANGE);
+            M.face(g, inside ? quad : quad.reverse(), color);
           }
         }
     return g;
@@ -216,20 +240,27 @@
         [0, 1, 0]
       );
       paired([[1.76,0.745,0.256,0.006,0.005],[1.90,0.672,0.302,0.014,0.012],[2.038,0.647,0.269,0.014,0.011],[2.14,0.668,0.185,0.003,0.005]],CREASE,[0,1,0]);
-      // Cloven hooves: two separately cast toes, flattened at the bottom against the marble.
-      for (const [x, z] of [[0.64 + (side > 0 ? 0.2 : -0.37), side * 0.52], [-1.4 + (side > 0 ? -0.2 : 0.18), -0.1 + side * 0.46]]) {
-        for (const toe of [-1, 1]) {
-          const zz = z + toe * 0.058;
-          along(
-            [
-              [x - 0.08, 0.08, zz, 0.049, 0.063],
-              [x, 0.098, zz, 0.064, 0.097],
-              [x + 0.105, 0.078, zz + toe * 0.009, 0.064, 0.077],
-              [x + 0.17, 0.046, zz + toe * 0.011, 0.043, 0.045]
-            ],
-            COPPER,
-            [0, 0, 1]
-          );
+      // Each claw has a short heel, a sloping toe wall and a level bearing surface.
+      // The two toes meet at the coronet but separate toward the front of the hoof.
+      for (const [x,z] of [[foreX(side),side*.50],[hindX(side),-.10+side*.46]]) {
+        for (const toe of [-1,1]) {
+          const ring = (y,heel,tip,width,splay) => {
+            const outline = [[heel,.02],[heel+.023,width*.79],[.07,width],
+              [tip-.033,width*.91],[tip,width*.42],[tip-.017,.012],[.025,0]];
+            const row = outline.map(([dx,dz]) => M.pushVert(g,x+dx,y,z+toe*(dz+splay*Math.max(0,dx))));
+            return toe > 0 ? row : row.reverse();
+          };
+          const sole = ring(0,-.135,.235,.153,.14);
+          const wall = ring(.045,-.139,.238,.155,.14);
+          const crown = ring(.154,-.106,.128,.128,.07);
+          for (const [lo,hi,tone] of [[sole,wall,CREASE],[wall,crown,COPPER]]) {
+            for (let j=0;j<lo.length;j++) {
+              const k=(j+1)%lo.length;
+              M.face(g,[lo[j],lo[k],hi[k],hi[j]],tone);
+            }
+          }
+          M.face(g,sole.slice().reverse(),CREASE);
+          M.face(g,crown,COPPER);
         }
       }
     }
@@ -252,5 +283,41 @@
     g.tintedMetal = 0.8;
     return g;
   };
-  BL.pokerBull = { build };
+  // The top of the casting as walkers meet it: the highest vertex over each CELL-metre column of model space, widened by a
+  // cell so the smooth skin has no gaps between its vertices. `survey` reads a built casting once a page; `topAt` answers
+  // in model space (-Infinity where nothing stands). The hall sets `pose` (its yaw and scale) each frame.
+  const CELL = 0.1, X0 = -2.4, Z0 = -1.4, NX = 50, NZ = 28;
+  let tops = null;
+  const survey = g => {
+    if (tops) return;
+    const raw = new Float32Array(NX * NZ).fill(-Infinity), v = g.verts;
+    for (let i = 0; i < v.length; i += 3) {
+      const cx = Math.floor((v[i] - X0) / CELL), cz = Math.floor((v[i + 2] - Z0) / CELL);
+      if (cx < 0 || cz < 0 || cx >= NX || cz >= NZ) continue;
+      const k = cx + cz * NX;
+      if (v[i + 1] > raw[k]) raw[k] = v[i + 1];
+    }
+    tops = new Float32Array(NX * NZ).fill(-Infinity);
+    for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) {
+      let top = -Infinity;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const a = x + dx, b = z + dz;
+        if (a >= 0 && b >= 0 && a < NX && b < NZ && raw[a + b * NX] > top) top = raw[a + b * NX];
+      }
+      tops[x + z * NX] = top;
+    }
+  };
+  const topAt = (x, z) => {
+    if (!tops) return -Infinity;
+    const cx = Math.floor((x - X0) / CELL), cz = Math.floor((z - Z0) / CELL);
+    return cx < 0 || cz < 0 || cx >= NX || cz >= NZ ? -Infinity : tops[cx + cz * NX];
+  };
+  const pose = { yaw: 0, y: 0, sx: 1, sy: 1 };
+  // The casting's top at a world point about the plinth's centre (x, z from it), or -Infinity.
+  const worldTop = (x, z) => {
+    const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+    const h = topAt((x * c - z * s) / pose.sx, (x * s + z * c) / pose.sx);
+    return h === -Infinity ? h : pose.y + h * pose.sy;
+  };
+  BL.pokerBull = { build, survey, topAt, worldTop, pose, surface, detail };
 })();

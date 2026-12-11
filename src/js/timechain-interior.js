@@ -591,7 +591,7 @@
     let holdingsDirty = true;
     // The kind's own targets (its furniture and exhibits) and the doorway's.
     for (const t of built.targets) {
-      const owner = target(t.node, { kind: t.kind, tip: t.tip, index: t.index, data: t.data }, t.radius);
+      const owner = target(t.node, { kind: t.kind, tip: t.tip, index: t.index, data: t.data, priority: t.priority || 0 }, t.radius);
       if (!t.pick) continue;
       for (const name of t.pick === true ? [""] : t.pick) sharp.add(name ? built.nodes[name] : t.node, owner);
       owner.pickRay = sharp.pickRay(owner);
@@ -987,7 +987,9 @@
     let musicOut = false;
     const walkOut = () => {
       if (guide.stage || leaving) return;
-      if (!avatar || !nearExit() && Math.hypot(avatar.root.position.x - L.doorStep.x, avatar.root.position.z - L.doorStep.z) > 3) { handOff(); return; }
+      if (!avatar) { handOff(); return; }
+      // Out of reach of the doors, the visitor walks there first: no exit moves an Ooga without a walk.
+      if (!nearExit() && Math.hypot(avatar.root.position.x - L.doorStep.x, avatar.root.position.z - L.doorStep.z) > 3) { hud.toast("Walk up to the Exit button, then press it"); return; }
       // The doorway hands the island an eye pose, even when the room was explored in orbit or detached.
       if (pilot.player !== avatar && !pilot.possess(avatar)) return;
       exitView = pilot.viewState();
@@ -1162,8 +1164,8 @@
       if (owner) hud.tooltip.hide();
     };
     Object.assign(hooks, {
-      onHover: (hit, p) => { if (hit && !guide.stage && !lock.on && !(motion && motion.question)) hud.tooltip.show(tipFor(hit), p.x, p.y); else hud.tooltip.hide(); },
-      onHoverMove: (hit, p) => { if (!guide.stage && !lock.on && !(motion && motion.question)) hud.tooltip.show(tipFor(hit), p.x, p.y); },
+      onHover: (hit, p) => { if (hit && !guide.stage && !lock.on && !(motion && (motion.question || motion.noTips))) hud.tooltip.show(tipFor(hit), p.x, p.y); else hud.tooltip.hide(); },
+      onHoverMove: (hit, p) => { if (!guide.stage && !lock.on && !(motion && (motion.question || motion.noTips))) hud.tooltip.show(tipFor(hit), p.x, p.y); },
       onTap: (hit, p, ray = null) => {
         if (!hit || guide.stage) return;
         const o = hit.owner;
@@ -1188,8 +1190,9 @@
         else if (o.data && o.data.say) hud.toast(o.data.say);
       },
       ...pilot.hooks,
-      // A key pressed twice quickly is pressed twice (a PIN may repeat a digit), never a double tap.
-      onDoubleTap: (hit, p) => { if (hit && (hit.owner.kind === "lockkey" || motion && motion.interactive)) hooks.onTap(hit, p); else pilot.hooks.onDoubleTap(hit, p); },
+      // A key pressed twice quickly is pressed twice (a PIN may repeat a digit), never a double tap; so is the Genesis
+      // Museum's PLAY sign, pressed again just after a show stopped.
+      onDoubleTap: (hit, p) => { if (hit && (hit.owner.kind === "lockkey" || hit.owner.kind === "genesis-play" || motion && motion.interactive)) hooks.onTap(hit, p); else pilot.hooks.onDoubleTap(hit, p); },
       onZoom: (factor, gesture, px, py) => { if (!guide.stage) pilot.hooks.onZoom(factor, gesture, px, py); }
     });
     // The jetpack on or off the visitor's Ooga where the room allows it; elsewhere in the Sphere a word that it doesn't.

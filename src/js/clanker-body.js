@@ -61,7 +61,7 @@
   const samplers = {};
   const sampler = (form) => { let s = samplers[form]; if (s) return s; const M = BL.clankerModel, r = M.rig(M.sets.B, form), nodes = walk(r);
     const sleeve = r.sleeveLive ? r.sleeveLive.g.verts.length : 0;
-    s = samplers[form] = { r, nodes, sleeve, size: nodes.length * FIELDS + 2 + sleeve, cache: new Map(), made: 0, rest: null }; return s; };
+    s = samplers[form] = { r, nodes, sleeve, size: nodes.length * FIELDS + 2 + sleeve, cache: new Map(), short: new Map(), made: 0, rest: null }; return s; };
   const record = (s, out) => { const N = s.nodes, r = s.r; let k = 0;
     for (let i = 0; i < N.length; i++) { const n = N[i], q = n.quaternion;
       if (q) { out[k] = q[0]; out[k + 1] = q[1]; out[k + 2] = q[2]; out[k + 3] = q[3]; } else { out[k] = 0; out[k + 1] = 0; out[k + 2] = 0; out[k + 3] = 1; }
@@ -82,7 +82,7 @@
   // The moves, and the rig's act fields each is sampled with (u its amount, ph its phase in radians). A smash runs one
   // path through u: the fists rising overhead to a third of the way, struck down onto the ground to two thirds, and the
   // body recovering from the blow to 1.
-  const K_SMASH = 1, K_TAP = 2, K_BEAT = 3, K_DRAG = 4, K_SWIM = 5, K_GROOM = 6, K_REST = 7, K_EAT = 8, K_OFFICE = 9, K_LAB = 10, K_ROLL = 11, KINDS = 12, SUBS = 8;
+  const K_SMASH = 1, K_TAP = 2, K_BEAT = 3, K_DRAG = 4, K_SWIM = 5, K_GROOM = 6, K_REST = 7, K_EAT = 8, K_OFFICE = 9, K_LAB = 10, K_ROLL = 11, K_HUG = 12, KINDS = 13, SUBS = 8;
   const W_TYPE = 1, W_ABACUS = 2, W_LOOK = 3, W_TOUCH = 2, W_CARRY = 3;
   // a carried lab item's arm, its swing in degrees from straight down (negative ahead), over u
   const CARRY0 = -130, CARRY1 = 20;
@@ -91,6 +91,7 @@
     else if (kind === K_TAP) act.pound = 0.6 * u;
     else if (kind === K_BEAT) act.beat = u;
     else if (kind === K_DRAG) { act.drag = 1; act.throw = u; }
+    else if (kind === K_HUG) act.hug = u;
     else if (kind === K_SWIM) act.swim = u;
     else if (kind === K_GROOM) act.groom = u;
     else if (kind === K_REST) act.rest = u;
@@ -103,14 +104,19 @@
   const sample = (s, ti, pi, ui) => { const ki = q4(IN.k), ri = q4(IN.run), ai = q4(IN.air), li = q4(IN.land), ci = q4(IN.climb), si = q4(IN.sit), yi = q4(IN.lay), ly = yi ? IN.layPose * 2 + IN.layTop : 0, kind = IN.kind, sub = kind ? IN.sub : 0, periodic = kind > 0 && IN.periodic;
     const climbing = ci > 0 && IN.hold > 0, mi = ci > 0 ? q4(climbing ? IN.move : 0) : 0, moving = ki > 0 && ai === 0 && !climbing && si === 0 && yi === 0, p = moving || climbing || periodic ? pi % PHASES : 0;
     const key = ((((((((((((((ti * PHASES + p) * 5 + ki) * 5 + ri) * 5 + ai) * 5 + li) * 5 + ci) * 5 + si) * 5 + yi) * 5 + mi) * 2 + (climbing ? 1 : 0)) * KINDS + kind) * SUBS + sub) * (AS + 1) + (kind ? ui : 0)) * 2 + (periodic ? 1 : 0)) * 32 + ly;
-    let out = s.cache.get(key); if (out) return out;
+    // (a sample posed while its torso weld was still being made shows the nearest made (poseSoon), and is posed again
+    // into the same record once its own is made)
+    let out = s.cache.get(key);
+    if (out) { const w = s.short.size ? s.short.get(key) : undefined; if (w === undefined || !BL.clankerModel.weldMade(s.r, w)) return out; s.short.delete(key); }
     // full: the older half goes (a Map keeps its keys in the order they came)
-    if (s.cache.size >= LIMIT) { let n = LIMIT >> 1; for (const old of s.cache.keys()) { s.cache.delete(old); if (--n <= 0) break; } }
+    else if (s.cache.size >= LIMIT) { let n = LIMIT >> 1; for (const old of s.cache.keys()) { s.cache.delete(old); s.short.delete(old); if (--n <= 0) break; } }
     const ph = p / PHASES * Math.PI * 2, k = ki / 4;
     const gait = moving ? { phase: ph, amp: 24 * k, lift: 28 * k, sway: 3 * k, run: ri / 4 } : null;
     const act = { air: ai / 4, land: li / 4, climb: ci / 4, climbPhase: climbing ? ph : 0, climbMove: mi / 4, sit: si / 4, lay: yi / 4, layPose: IN.layPose, layTop: IN.layTop ? "L" : "R" };
     if (kind) fill(act, kind, sub, ui / AS, periodic ? ph : 0);
-    BL.clankerModel.pose(s.r, ti / TS, gait, act);
+    BL.clankerModel.poseSoon(s.r, ti / TS, gait, act);
+    if (s.r.weldShort >= 0) s.short.set(key, s.r.weldShort);
+    if (out) return record(s, out);
     out = record(s, new Float32Array(s.size)); s.cache.set(key, out); s.made++; return out; };
   // The pose at IN, blended between the samples either side in stance, phase and a move's amount, into `out`; the
   // visibility flags and the chest's weld from the nearest sample.
@@ -206,7 +212,7 @@
     const socket = (name) => { let s = sockets[name]; if (!s) { s = sockets[name] = createNode(); s.quaternion = [0, 0, 0, 1]; addChild(root, s); } return s; };
     // One rig a form, made as the form is first shown.
     const rigs = {};
-    let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0, fistLift = 0;
+    let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0, fistLift = 0, leaning = false;
     let onRig = null;
     // A change of move eases from the pose last shown (`from`) over a fifth of a second.
     let move = -1, fade = 1;
@@ -234,6 +240,7 @@
     const moveOf = (lounge) => { let kind = 0, sub = 0, u = 0, ph = 0, periodic = false;
       const lab = managed && state.lab && !state.labRunIn && !lounge && !state.air && state.rollBlend <= 0.001 && state.climbBlend <= 0.001 && state.pound <= 0 && !state.poundCharge ? state.labWork : "";
       if (managed && state.dragging) { kind = K_DRAG; u = state.throwProgress; }
+      else if (managed && state.hugging) { kind = K_HUG; u = 1; }
       else if (managed && state.rollBlend > 0.001) { kind = K_ROLL; u = state.rollBlend; }
       else if (lounge === "sit" && state.groomBlend > 0.05) { kind = K_GROOM; u = state.groomBlend; sub = state.groomSide < 0 ? 1 : 0; ph = state.groomTime * 10.5; periodic = true; }
       else if (lounge === "sit") { kind = K_REST; u = restMotion(); ph = restTime() * 0.9; periodic = true; }
@@ -257,11 +264,15 @@
     const restTime = () => state.groomTime + droot.position.x * 0.61 + droot.position.z * 0.37;
     const restMotion = () => { const c = ((restTime() % 9) + 9) % 9; return c > 2 ? Math.sin((c - 2) * Math.PI / 7) ** 2 * (1 - state.groomBlend) : 0; };
     // The head's own turn, as the driver turns it seated or at a desk, laid over the rig's (its look about the vertical,
-    // and seated its nod), into the pose's head
-    const turnHead = (kind) => { if (kind !== K_GROOM && kind !== K_REST && kind !== K_OFFICE) return; const k = rig.headAt, y = d.parts.head.rotation.y;
-      const x = kind === K_REST ? Math.sin(restTime() * 0.65) * 0.055 * restMotion() - Math.abs(state.sitLook || 0) * 0.065 : 0;
+    // and seated its nod), into the pose's head; and in any move the scene's own turn of the head from the body's heading
+    // (`motion.headYaw`, and `motion.headPitch` up: a guard watching the Ooga it chases)
+    const turnHead = (kind) => { const own = kind === K_GROOM || kind === K_REST || kind === K_OFFICE, aim = managed ? state.headYaw || 0 : 0, up = managed ? state.headPitch || 0 : 0;
+      if (!own && !aim && !up) return;
+      const k = rig.headAt, y = (own ? d.parts.head.rotation.y : 0) + aim;
+      const x = (kind === K_REST ? Math.sin(restTime() * 0.65) * 0.055 * restMotion() - Math.abs(state.sitLook || 0) * 0.065 : 0) - up;
       qh[0] = Math.sin(x / 2); qh[1] = 0; qh[2] = 0; qh[3] = Math.cos(x / 2); qp[0] = 0; qp[1] = Math.sin(y / 2); qp[2] = 0; qp[3] = Math.cos(y / 2);
-      qmul(qa, qh, qp); qc[0] = pose[k]; qc[1] = pose[k + 1]; qc[2] = pose[k + 2]; qc[3] = pose[k + 3]; qmul(qb, qa, qc);
+      // (the scene's aim tips the head about its own side axis, then turns it: up at a target off to one side)
+      if (aim || up) qmul(qa, qp, qh); else qmul(qa, qh, qp); qc[0] = pose[k]; qc[1] = pose[k + 1]; qc[2] = pose[k + 2]; qc[3] = pose[k + 3]; qmul(qb, qa, qc);
       pose[k] = qb[0]; pose[k + 1] = qb[1]; pose[k + 2] = qb[2]; pose[k + 3] = qb[3]; };
     let clock = typeof performance !== "undefined" ? performance.now() : 0;
     // The driver's parts as last synced (each one's rotation, position and scale), to tell whether anything moved them.
@@ -292,7 +303,7 @@
       // Native inputs from the driver.
       const lounge = managed ? state.lounge : "", onSide = lounge === "left" || lounge === "right" || lounge === "back";
       // (the driver's chest as it stands, which is its pitch unless a scene has leant it itself)
-      IN.t = Math.max(0, Math.min(1, (QUAD - d.chest.rotation.x) / (QUAD - UPRIGHT)));
+      IN.t = stance(d.chest.rotation.x);
       const pace = state.gait === "gallop" ? 1 : 0, still = state.air || lounge || (managed && state.climbBlend > 0.05);
       IN.k = still ? 0 : Math.max(0, Math.min(1, state.speed / 1.2)); IN.run = still ? 0 : pace;
       IN.phase = (state.phase || 0) * Math.PI * 2;
@@ -345,7 +356,9 @@
       if (r.weldGeos) swap(r.weldNode, BL.clankerModel.weld(r, pose[nodes.length * FIELDS + 1] | 0));
       if (r.sleeveLive) { const g = r.sleeveLive.g, V = g.verts; for (let i = 0; i < V.length; i++) V[i] = pose[sleeveAt + i]; g.revision = (g.revision || 0) + 1;
         // a look painted over the sleeve (the NPC ghost's twin) takes its live shape too
-        const shown = r.sleeveNode.geometry; if (shown !== g && shown.verts.length === V.length) { const W = shown.verts; for (let i = 0; i < V.length; i++) W[i] = V[i]; shown.revision = (shown.revision || 0) + 1; } }
+        const shown = r.sleeveNode.geometry; if (shown !== g && shown.verts.length === V.length) { const W = shown.verts; for (let i = 0; i < V.length; i++) W[i] = V[i]; shown.revision = (shown.revision || 0) + 1; }
+        // and the glyph form's rain on it laid on that shape
+        if (r.sleeveLive.rainPlace) r.sleeveLive.rainPlace(); }
       if (r.rain) r.rain((typeof performance !== "undefined" ? performance.now() : 0) / 1000);
       // The driver's whole-body turn at its hips, but for lying and sitting, which the new rig poses itself.
       if (lounge) { tilt.quaternion[0] = tilt.quaternion[1] = tilt.quaternion[2] = 0; tilt.quaternion[3] = 1; } else qset(tilt.quaternion, dq.hips);
@@ -393,8 +406,14 @@
           worldOf(bone.parent, r, qp); qinv(qc, qp); qmul(qa, qc, qb);
           qlerp(bone.quaternion, bone.quaternion, qa, retargetK);
           if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lowerLocal], retargetK); }
+        // Leaning back on its hands, the driver's hips are down on the ground while the new rig is still at its
+        // standing height with its legs folded out in front of it: the body is let down until its seat and legs
+        // rest on the ground (and back up as it rises, while the lean eases out), before the arms reach.
+        if (acting()) leaning = true;
+        if (leaning) { updateWorld(tilt, IDENT); const low = lowestOf(rig); if (low < Infinity) tilt.position.y -= low - supportY; }
         // and each fist brought to where the driver's hand is, the elbow bending to reach it
         updateWorld(tilt, IDENT); reach(r.armR, r.foreR, dparts.armR, retargetK); reach(r.armL, r.foreL, dparts.armL, retargetK); }
+      else leaning = false;
       // What it wears (clanker-dress.js): the elbows a held thing bends, the outfit's side of a veil in the same pose, and
       // each worn piece where it goes.
       if (dress) dress.after(rig, rigs, dtSync, pose[nodes.length * FIELDS] > 0.5, pose[nodes.length * FIELDS + 1] | 0);
@@ -469,6 +488,15 @@
       FP[0] += n.position.x; FP[1] += n.position.y; FP[2] += n.position.z; if (n === r.root) break; }
     FP[0] *= K; FP[1] *= K; FP[2] *= K; rotate(FP, tilt.quaternion);
     return droot.position.y + (droot.scale.y || 1) * (tilt.position.y + FP[1]) - FIST_HALF; };
+  // The lowest drawn point of a rig's trunk and legs in the body root's frame, their world matrices up to date: what
+  // a body with no feet under it rests on. The arms are left out, since they reach for the ground from wherever it is.
+  const RESTS_ON = ["torso", "legR", "legL"];
+  const lowestOf = (e) => { let low = Infinity;
+    for (let k = 0; k < RESTS_ON.length; k++) { const part = e.regions[RESTS_ON[k]];
+      for (let i = 0; i < part.length; i++) { const n = part[i], g = n.geometry; if (!g || n.visible === false) continue;
+        const v = g.verts, w = n.world, a = w[1], b = w[5], c = w[9], d = w[13];
+        for (let j = 0; j + 2 < v.length; j += 3) { const y = a * v[j] + b * v[j + 1] + c * v[j + 2] + d; if (y < low) low = y; } } }
+    return low; };
   // A swapped mesh (the chest's weld, the belly's) keeps whatever look is painted over it: a geometry painted on (the NPC
   // ghost's twin) carries `restyle`, which gives the same look of the next one.
   const swap = (node, src) => { const g = node.geometry; node.geometry = g && g !== src && g.restyle ? g.restyle(src) : src; };
@@ -514,5 +542,7 @@
       for (let i = chain.length - 1; i >= 0; i--) qmul(out, out, local(chain[i])); return out; };
     for (const [, nn, lower, lowerLocal] of LIMBS) { if (r[nn]) rest[nn] = world(r[nn]); if (lower && r[lower]) { rest[lowerLocal] = local(r[lower]); rest[lower + "WorldInv"] = qinv([0, 0, 0, 1], world(r[lower])); } }
     return s.rest = rest; };
-  BL.clankerBody = { on, attach, K, prepareNow, stats: () => ({ time: { ...TIME }, forms: Object.fromEntries(Object.entries(samplers).map(([f, s]) => [f, { samples: s.cache.size, made: s.made, bytes: s.cache.size * s.size * 4 }])) }) };
+  // a driver's chest pitch as the body's stance (1 standing, 0 on all fours), as pose() reads it
+  const stance = (pitch) => Math.max(0, Math.min(1, (QUAD - pitch) / (QUAD - UPRIGHT)));
+  BL.clankerBody = { on, attach, K, stance, prepareNow, stats: () => ({ time: { ...TIME }, forms: Object.fromEntries(Object.entries(samplers).map(([f, s]) => [f, { samples: s.cache.size, made: s.made, bytes: s.cache.size * s.size * 4 }])) }) };
 })();

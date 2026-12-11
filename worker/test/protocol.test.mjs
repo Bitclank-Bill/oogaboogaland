@@ -12,6 +12,10 @@ test("poses inside the bounds are accepted, rounded and their yaw wrapped", () =
     assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: BOUND_XZ, y, z: -BOUND_XZ, yaw: 0 })).y, y,
       "climbing and airborne companions use the existing body's full height bounds");
   }
+  // regression: the Ember Den's floating chapel island reaches z -333.4 (poker-crossing.js ISLE.cz - ISLE.b); a pose
+  // there was refused, freezing its walker at the old 160 m edge on other pages.
+  assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: -19.6, y: 0.6, z: -333.4, yaw: 0 })).z, -333.4,
+    "a walker on the chapel island's far rim is accepted");
   const g = parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, g: [127, 30, -2e6, 2, -2, 3] }));
   assert.deepEqual(g.g, [127, 20, -1e6, 1, -1, 1], "gorilla locomotion, including sleep, is bounded independently of position");
   const gx = (v) => parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, g: [4, 0, 1, 1, 0, 0], gx: v }));
@@ -53,7 +57,7 @@ test("presentation phases are bounded integers and fit the existing pose envelop
     assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, r })), null, "malformed rest never reserves a seat");
   assert.equal("v" in parseClientMessage('{"t":"pose","x":0,"y":0,"z":0,"yaw":0}'), false);
   assert.deepEqual(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, v: v.slice(0, VISUAL_BODY) })).v, v.slice(0, VISUAL_BODY), "an older page's pose, without the body's own, still rides");
-  for (const bad of [null, [], v.slice(1), [...v, 0], v.slice(0, VISUAL_BODY + 1), v.map((n, i) => i === 3 ? 8192 : n), v.map((n, i) => i === 4 ? -1 : n), v.map((n, i) => i === 0 ? 150.5 : n),
+  for (const bad of [null, [], v.slice(1), [...v, 0], v.slice(0, VISUAL_BODY + 1), v.map((n, i) => i === 3 ? 16384 : n), v.map((n, i) => i === 4 ? -1 : n), v.map((n, i) => i === 0 ? 150.5 : n),
     v.map((n, i) => i === 17 ? 2629 : n), v.map((n, i) => i === 18 ? -51 : n)]) {
     assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, v: bad })), null);
   }
@@ -267,21 +271,50 @@ test("health: a driven Ooga's health is clamped to 0-100 and needs its knocked-o
   assert.equal(parseClientMessage('{"t":"hp","v":50}'), null);
 });
 
-// Contract: spectators keep floor visibility while hearing only the table they selected.
+// Contract: a table hears itself and the floor's spectators; a spectator hears the one table they stand by, and no table another.
 test("Ember Den voice separates ten tables and the walking floor without changing zones", async () => {
-  const { voicePeers } = await import("../src/protocol.js");
+  const { voicePeers, tableListeners } = await import("../src/protocol.js");
   const player = (id, pokerVoice) => ({ id, pokerVoice, zone: "emberden", body: `fixture-${id}`, voice: { sub: "receive", track: "mic" } });
   const players = [player(1, 0), player(2, 0), player(3, 1), player(4, null), player(5, null), player(6, 9)];
   const peers = voicePeers(players);
-  assert.deepEqual(peers.get(1), [2]);
-  assert.deepEqual(peers.get(3), []);
+  assert.deepEqual(peers.get(1), [2, 4, 5]);
+  assert.deepEqual(peers.get(3), [4, 5]);
   assert.deepEqual(peers.get(4), [5]);
-  assert.deepEqual(peers.get(6), []);
+  assert.deepEqual(peers.get(6), [4, 5]);
+  players[3].pokerNear = 0;
+  assert.deepEqual([voicePeers(players).get(4), voicePeers(players).get(5), voicePeers(players).get(3)], [[1, 2, 5], [4], [4, 5]], "walking up to a table, a spectator hears its players");
+  // Without joining voice (a receive session of the page's own): the players at the table sat at or stood by, nobody on the floor.
+  players[3].voice = { sub: "receive", passive: true };
+  assert.deepEqual(voicePeers(players).get(4), [1, 2]);
+  players[3].pokerNear = null;
+  assert.deepEqual(voicePeers(players).get(4), []);
+  players[3].pokerVoice = 1;
+  assert.deepEqual(voicePeers(players).get(4), [3]);
+  Object.assign(players[3], { pokerVoice: null, pokerNear: 0, voice: { sub: "receive", track: "mic" } });
+  assert.deepEqual([1, 3, 4].map((id) => tableListeners(players, players[id - 1])), [1, 0, 0]);
   players[2].pokerVoice = 0;
-  assert.deepEqual(voicePeers(players).get(3), [1, 2]);
+  assert.deepEqual(voicePeers(players).get(3), [1, 2, 4, 5]);
   assert.ok(players.every(p => p.zone === "emberden"));
-  for (const table of [null, 0, 9]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
-  for (const table of [-1, 10, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
+  for (const table of [null, 0, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":null,"near":3}'), { t: "poker-voice", table: null, near: 3 });
+  for (const msg of ['{"t":"poker-voice","table":null,"near":15}', '{"t":"poker-voice","table":null,"near":"3"}']) assert.deepEqual(parseClientMessage(msg), { t: "poker-voice", table: null });
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":2,"near":3}'), { t: "poker-voice", table: 2 });
+  for (const table of [-1, 15, 22, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
+});
+
+// Contract (#1025): a spectator between tables hears the players of every table in reach, and seated players still only their own.
+test("Ember Den voice reaches every table near a spectator, and no further", async () => {
+  const { voicePeers, parseClientMessage, POKER_NEAR_MAX } = await import("../src/protocol.js");
+  const player = (id, pokerVoice) => ({ id, pokerVoice, zone: "emberden", body: `fixture-${id}`, voice: { sub: "receive", track: "mic" } });
+  const players = [player(1, 0), player(2, 1), player(3, 2), player(4, null)];
+  players[3].pokerNear = [0, 1];
+  const peers = voicePeers(players);
+  assert.deepEqual(peers.get(4), [1, 2], "both tables in reach");
+  assert.deepEqual([peers.get(1), peers.get(2), peers.get(3)], [[4], [4], [4]], "a seated player hears the floor (the page keeps to the near ones), never another table");
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":null,"near":[3,1,3,15,"2"]}'), { t: "poker-voice", table: null, near: [1, 3] }, "valid and distinct, sorted");
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":null,"near":[5]}'), { t: "poker-voice", table: null, near: 5 }, "one table is the number an older page sends");
+  assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":null,"near":[]}'), { t: "poker-voice", table: null });
+  assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table: null, near: [0, 1, 2, 3, 4] })).near.length, POKER_NEAR_MAX);
 });
 
 test("NPC host: the sitting host while it shows the island, else the page longest in the room among those that do; nobody when none does", async () => {
@@ -400,4 +433,12 @@ test("hub roster handshake accepts only a bounded SHA256 digest while preserving
   for (const roster of [null, false, "A".repeat(64), "a".repeat(63), "a".repeat(65), []]) {
     assert.equal(parseClientMessage(JSON.stringify({ t: "hub", on: true, roster })), null);
   }
+});
+
+test("chair invitations name one recipient, table, chair, sitting and table minimum", () => {
+  const message = { t: "chair-invite", to: 18, table: 6, seat: 0, friend: "807aa743-4a31-4bbb-a7cf-41aa83755413", min: 20 };
+  const parse = change => parseClientMessage(JSON.stringify({ ...message, ...change }));
+  assert.deepEqual(parse({}), message);
+  for (const table of [7,8]) assert.deepEqual(parse({table,min:2500}), {...message,table,min:2500});
+  for (const change of [{ to: 0 }, { seat: -1 }, { table: 9, min:500 }, { table: 7 }, { min: 15 }, { friend: "Juniper" }]) assert.equal(parse(change), null);
 });

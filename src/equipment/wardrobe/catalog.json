@@ -428,12 +428,12 @@
       "label": "Chestnut cap of hair",
       "creators": [
         "shitnobi",
-        "itme-brain",
         "j25dunn",
         "hero-gamer",
         "beeforbacon",
         "fractalencrypt",
-        "defenwycke"
+        "defenwycke",
+        "marc26z"
       ],
       "version": "133898a22d1a23e59a336ba390514cb1a326f20f277a762f3ff5314a38d8a36c"
     },
@@ -445,7 +445,6 @@
         "miguelmedeiros",
         "jdelg718",
         "mhodl",
-        "csuwildcat",
         "zmeyer44",
         "kaloudis",
         "fabu-rex",
@@ -478,7 +477,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "2657e045c17a55c0f9ae038ab077e5e52a0b77e93b60bb97c86fff19a10ba637"
+      "version": "2657e045c17a55c0f9ae038ab077e5e52a0b77e93b60bb97c86fff19a10ba637",
+      "retired": true
     },
     {
       "id": "hair-5031261de5cdbf1a",
@@ -494,8 +494,6 @@
       "slot": "hair",
       "label": "Light brown cap of hair",
       "creators": [
-        "hodldee",
-        "rob1ham",
         "korg1970",
         "knorrium",
         "bortlesboat",
@@ -511,6 +509,15 @@
         "dplusplus1024"
       ],
       "version": "8a9336069e1d891a147bf5fa4981c850352864541d1e8fe20fc81ee1566c2d25"
+    },
+    {
+      "id": "hair-03440528ca08efd8",
+      "slot": "hair",
+      "label": "White cap of hair",
+      "creators": [
+        "rot13maxi"
+      ],
+      "version": "03440528ca08efd8b94d92d235608f779d5c06df6b1d08382bbfd0fc02be0908"
     },
     {
       "id": "eyes-84a54c0f3d2061ec",
@@ -582,7 +589,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "223f1b9e1f119d8351e87afd60cd84d26e6dc422652893b2bccff5dc4b530477"
+      "version": "223f1b9e1f119d8351e87afd60cd84d26e6dc422652893b2bccff5dc4b530477",
+      "retired": true
     },
     {
       "id": "eyes-956f6e4f03cd5a1a",
@@ -631,6 +639,33 @@
       "version": "4e2007cc607de4310c33351e39732278fb0466c5250cb55d90355db3f9c24055"
     },
     {
+      "id": "mask-b27f7a236d7000d5",
+      "slot": "mask",
+      "label": "Bryan's mask",
+      "creators": [
+        "itme-brain"
+      ],
+      "version": "b27f7a236d7000d529b6b6082c8c5a317e76809457ef811817cdccee5ba31ee4"
+    },
+    {
+      "id": "mask-9e2e037efa81901a",
+      "slot": "mask",
+      "label": "Calle's mask",
+      "creators": [
+        "callebtc"
+      ],
+      "version": "9e2e037efa81901ad790f442b2336d3d10608080203039bef5b8bd86aee100c0"
+    },
+    {
+      "id": "mask-02d45833a2360db3",
+      "slot": "mask",
+      "label": "Daniel Buchner's mask",
+      "creators": [
+        "csuwildcat"
+      ],
+      "version": "02d45833a2360db3ae1bfb82a4defbf588b3ef88d634953416ca2783fc2b8fe4"
+    },
+    {
       "id": "mask-743efa19c9a4c770",
       "slot": "mask",
       "label": "Dental mouthpiece",
@@ -640,13 +675,50 @@
       "version": "743efa19c9a4c770451d6be24100da660c4398a2c7e744d5b51705bf07af69fa"
     },
     {
+      "id": "mask-c4b05fd3a4656398",
+      "slot": "mask",
+      "label": "Gas mask (MrHodlX)",
+      "creators": [
+        "MrHodlX"
+      ],
+      "version": "c4b05fd3a4656398ad99ba4e165f14dc8355ff54b9fa57f39e9215669deba906"
+    },
+    {
       "id": "mask-dafda4959b10cd8b",
       "slot": "mask",
       "label": "Gas mask",
       "creators": [
         "MrHodlX"
       ],
-      "version": "dafda4959b10cd8b43fa4d7ce948465d7043cd4cb2135ff267e984233640ee9d"
+      "version": "dafda4959b10cd8b43fa4d7ce948465d7043cd4cb2135ff267e984233640ee9d",
+      "retired": true
+    },
+    {
+      "id": "mask-2bdd74c63b7f6276",
+      "slot": "mask",
+      "label": "Joe Carlasare's mask",
+      "creators": [
+        "joecarlasare"
+      ],
+      "version": "2bdd74c63b7f627670dfc4b1920b0ccd843242fb1633e637103fc05ab0dbbdd1"
+    },
+    {
+      "id": "mask-4fc8a55492ed00f9",
+      "slot": "mask",
+      "label": "mononaut's mask",
+      "creators": [
+        "mononaut"
+      ],
+      "version": "4fc8a55492ed00f9371350b491b5b06ad3dc7980419dc83871ca900b1da01699"
+    },
+    {
+      "id": "mask-4ebfd96412f4fb8d",
+      "slot": "mask",
+      "label": "moonsettler's mask",
+      "creators": [
+        "moonsettler"
+      ],
+      "version": "4ebfd96412f4fb8d212201ad48329e8a269cd36f677d2c91b66ac634b717f71f"
     },
     {
       "id": "mask-290d78f6916b615a",
@@ -656,6 +728,24 @@
         "Tmmmemcee"
       ],
       "version": "290d78f6916b615a654b406610ed30041916fb72ba88045494b60cce6db5b413"
+    },
+    {
+      "id": "mask-a65b4ca9887bbb0b",
+      "slot": "mask",
+      "label": "Rearden's mask",
+      "creators": [
+        "reardencode"
+      ],
+      "version": "a65b4ca9887bbb0b6590e745dcdc37edeedb374dcf8abd6703bfee368225f5cf"
+    },
+    {
+      "id": "mask-a0482d8fd4bb608d",
+      "slot": "mask",
+      "label": "Rob Hamilton's mask",
+      "creators": [
+        "rob1ham"
+      ],
+      "version": "a0482d8fd4bb608d19b8a28a9eba28e323cbd160166bacf2f829f7da55f66dd2"
     },
     {
       "id": "mouth-0053c61fcd5d1011",
@@ -668,10 +758,20 @@
       "version": "0053c61fcd5d10116ca2aa049edabe496f29e1667ecccf4984db121053ba0af3"
     },
     {
+      "id": "mouth-c5c123beab63a5f7",
+      "slot": "mouth",
+      "label": "Plain mouth",
+      "creators": [
+        "mononaut"
+      ],
+      "version": "c5c123beab63a5f70a03e13aa5e2ba8efc57bdc0539c85942d67c9282c024c31"
+    },
+    {
       "id": "mouth-bc753e9ef320b800",
       "slot": "mouth",
       "label": "Smirk",
       "creators": [
+        "csuwildcat",
         "bc1gui",
         "RandyMcMillan"
       ],
@@ -690,15 +790,6 @@
       "version": "4c68414c16b6c6f0e57350aee1dff448f1cf361b362650bef99cf658c1b76ec6"
     },
     {
-      "id": "beard-f3e132d4d66b4525",
-      "slot": "beard",
-      "label": "Black beard (hotpixelgroup)",
-      "creators": [
-        "hotpixelgroup"
-      ],
-      "version": "f3e132d4d66b452519e148e1be35a6b733b9cee98a35f1772a5f0a6761c8c041"
-    },
-    {
       "id": "beard-1f02701ee03f5a2e",
       "slot": "beard",
       "label": "Black beard (NEEDcreations)",
@@ -706,6 +797,16 @@
         "NEEDcreations"
       ],
       "version": "1f02701ee03f5a2e6334b6c43d8b49c96c528bcc28d603fe0d0c7f819e955fbe"
+    },
+    {
+      "id": "beard-f3e132d4d66b4525",
+      "slot": "beard",
+      "label": "Black beard (hotpixelgroup)",
+      "creators": [
+        "hotpixelgroup"
+      ],
+      "version": "f3e132d4d66b452519e148e1be35a6b733b9cee98a35f1772a5f0a6761c8c041",
+      "retired": true
     },
     {
       "id": "beard-6915633cf2b62085",
@@ -743,12 +844,12 @@
       "label": "Chestnut beard",
       "creators": [
         "shitnobi",
-        "itme-brain",
         "j25dunn",
         "hero-gamer",
         "beeforbacon",
         "fractalencrypt",
-        "defenwycke"
+        "defenwycke",
+        "marc26z"
       ],
       "version": "a15b866a96ee32537dfef808b31d7ce760384c434391a9341f3408e5b8dadab6"
     },
@@ -760,7 +861,6 @@
         "miguelmedeiros",
         "jdelg718",
         "mhodl",
-        "csuwildcat",
         "zmeyer44",
         "kaloudis",
         "fabu-rex",
@@ -801,8 +901,6 @@
       "slot": "beard",
       "label": "Light brown beard",
       "creators": [
-        "hodldee",
-        "rob1ham",
         "Tmmmemcee",
         "korg1970",
         "knorrium",
@@ -810,6 +908,15 @@
         "payals"
       ],
       "version": "043705e6b1b5bddc41b5a61792a31dfa78f860036bdc6c69dc9a5110e998b21f"
+    },
+    {
+      "id": "beard-08069f5a871981fd",
+      "slot": "beard",
+      "label": "White beard",
+      "creators": [
+        "rot13maxi"
+      ],
+      "version": "08069f5a871981fd0ae429ad8fa2474e125a6173404523f98963b05b06a7df22"
     },
     {
       "id": "shirt-73936b4403a651c9",
@@ -837,6 +944,15 @@
         "2140data"
       ],
       "version": "4203628788e9028b756937f811ecad396c06fe4456e78041e103633b93f8f36c"
+    },
+    {
+      "id": "shirt-7ebbf2d4d2fa8221",
+      "slot": "shirt",
+      "label": "Daniel Buchner's shirt",
+      "creators": [
+        "csuwildcat"
+      ],
+      "version": "7ebbf2d4d2fa8221c1f59876f518a5b615ae12434737411c49fa3441069b1873"
     },
     {
       "id": "shirt-cab463d6e749f218",
@@ -873,7 +989,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "019ad98c7181687f2bcec83c8e4b77575cebb90a45517ae13dd5cc93d806bf78"
+      "version": "019ad98c7181687f2bcec83c8e4b77575cebb90a45517ae13dd5cc93d806bf78",
+      "retired": true
     },
     {
       "id": "shirt-4d58bf6f50dc648f",
@@ -894,6 +1011,24 @@
       "version": "923fd87e771aa14d4064d79089935a869abec8ca101fab3148460abb6a578ac4"
     },
     {
+      "id": "shirt-70aa63b6b6630715",
+      "slot": "shirt",
+      "label": "mononaut's shirt",
+      "creators": [
+        "mononaut"
+      ],
+      "version": "70aa63b6b6630715a5071f9e8e484121a757d46fe54f2fdb1d37e0d821ed34f5"
+    },
+    {
+      "id": "shirt-1364e3e5148130de",
+      "slot": "shirt",
+      "label": "MrHodlX's shirt",
+      "creators": [
+        "MrHodlX"
+      ],
+      "version": "1364e3e5148130de69187b022c91d80c77dff0f637601283462571cd860f8182"
+    },
+    {
       "id": "shirt-ff5b8abb84bba7a6",
       "slot": "shirt",
       "label": "Optimus Ooga's shirt",
@@ -912,15 +1047,6 @@
       "version": "abd30424d896210659a0cf5c0e10c02a0cc33c082b06ef2f3aaca5bbcccb4157"
     },
     {
-      "id": "shirt-902c5473195a27ad",
-      "slot": "shirt",
-      "label": "Red fur with hide vest (Global-DSB)",
-      "creators": [
-        "Global-DSB"
-      ],
-      "version": "902c5473195a27ad816047b870b9984e2e52fbeecdc877d04fe3d80b64f1070c"
-    },
-    {
       "id": "shirt-c89e96b6e4e6d225",
       "slot": "shirt",
       "label": "Red fur with hide vest",
@@ -929,6 +1055,35 @@
       ],
       "version": "c89e96b6e4e6d2255f6bd76afc3ad9d2db9fd910851becb921e638ae3c6e36eb",
       "retired": true
+    },
+    {
+      "id": "shirt-796f740b30ab6c69",
+      "slot": "shirt",
+      "label": "Red fur with hide vest (Global-DSB)",
+      "creators": [
+        "Global-DSB"
+      ],
+      "version": "796f740b30ab6c696023899e8379fae159f1c521b5dbe4a13d0d17564079674b",
+      "retired": true
+    },
+    {
+      "id": "shirt-902c5473195a27ad",
+      "slot": "shirt",
+      "label": "Red fur with hide vest (Global-DSB)",
+      "creators": [
+        "Global-DSB"
+      ],
+      "version": "902c5473195a27ad816047b870b9984e2e52fbeecdc877d04fe3d80b64f1070c",
+      "retired": true
+    },
+    {
+      "id": "shirt-5c34e9f40957b54c",
+      "slot": "shirt",
+      "label": "Rijndael's shirt",
+      "creators": [
+        "rot13maxi"
+      ],
+      "version": "5c34e9f40957b54cf46d28eb61266a4c74ba0535502f28be572755cf76b018d2"
     },
     {
       "id": "shirt-f1caf2743baadc47",
@@ -968,6 +1123,15 @@
       "version": "1f431556f6b35a5444fdadbe23d1dd7cb947a4682550ff8e0ff4b65efa5ef826"
     },
     {
+      "id": "gloves-5eee0853938d9cc8",
+      "slot": "gloves",
+      "label": "mononaut's gloves",
+      "creators": [
+        "mononaut"
+      ],
+      "version": "5eee0853938d9cc8ffdff478ec84974303d29f3a75da79113393482fe21cb4bc"
+    },
+    {
       "id": "belt-bb27251af447531c",
       "slot": "belt",
       "label": "Hide belt with stone buckle",
@@ -995,13 +1159,24 @@
       "version": "441cb6a0d97f8f1248165a064193084afaf1b85e627b386ea80fb9eabea4e2f7"
     },
     {
+      "id": "belt-94ad10aaa555af4b",
+      "slot": "belt",
+      "label": "Global-DSB's belt",
+      "creators": [
+        "Global-DSB"
+      ],
+      "version": "94ad10aaa555af4b422e851a3f6cba761fd77087995bcd3edfc06c4471a08d61",
+      "retired": true
+    },
+    {
       "id": "belt-f311d03d951fed28",
       "slot": "belt",
       "label": "hotpixelgroup's belt",
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "f311d03d951fed28d116547f8332e15c17680ea3c047e12d4d3646e10215c85c"
+      "version": "f311d03d951fed28d116547f8332e15c17680ea3c047e12d4d3646e10215c85c",
+      "retired": true
     },
     {
       "id": "belt-f2742625b739ac0d",
@@ -1058,6 +1233,15 @@
       "version": "5080c3173a07b14826affe5f9e74e20084039d04474d2870d2f5c7aea068fb8e"
     },
     {
+      "id": "pants-b40e2ae9b11e30b1",
+      "slot": "pants",
+      "label": "Daniel Buchner's pants",
+      "creators": [
+        "csuwildcat"
+      ],
+      "version": "b40e2ae9b11e30b11c4ab5dacccf631ee31d2434e344ed2d8db37786bf42957f"
+    },
+    {
       "id": "pants-84ae61e18bb68ef7",
       "slot": "pants",
       "label": "Doggo's pants",
@@ -1092,7 +1276,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "3defbb3620421dacba6846a5dc05f1f57f910c68e0f7144f89d6a19846bfe029"
+      "version": "3defbb3620421dacba6846a5dc05f1f57f910c68e0f7144f89d6a19846bfe029",
+      "retired": true
     },
     {
       "id": "pants-1c9f51915f0fda8c",
@@ -1113,6 +1298,24 @@
       "version": "812ee67939b0936c0cd4a25c2af88315fc44b0f904c1c22fb94ed55430172014"
     },
     {
+      "id": "pants-5cfa8884fedb3217",
+      "slot": "pants",
+      "label": "mononaut's pants",
+      "creators": [
+        "mononaut"
+      ],
+      "version": "5cfa8884fedb321769b98913274210f49a37de59038798a6a32474f92332c3bc"
+    },
+    {
+      "id": "pants-c4210ceceb31a0e1",
+      "slot": "pants",
+      "label": "MrHodlX's pants",
+      "creators": [
+        "MrHodlX"
+      ],
+      "version": "c4210ceceb31a0e1a7d4da2cfce5d54b4a01034a4fc9d4bcb1e7759a3e121688"
+    },
+    {
       "id": "pants-14364aa1b437721d",
       "slot": "pants",
       "label": "Optimus Ooga's pants",
@@ -1120,15 +1323,6 @@
         "ibrihamturay-coder"
       ],
       "version": "14364aa1b437721d82a7f50b1ac17f97760a221848d38fc6ce7b691036d2559f"
-    },
-    {
-      "id": "pants-86e08154d7d03c5f",
-      "slot": "pants",
-      "label": "Red fur pants (Global-DSB)",
-      "creators": [
-        "Global-DSB"
-      ],
-      "version": "86e08154d7d03c5f4d1c74d416a12c6f2726c354c8a2bffc7a76a549b2a4d79d"
     },
     {
       "id": "pants-9f9cc3eb6f12b4ea",
@@ -1139,6 +1333,35 @@
       ],
       "version": "9f9cc3eb6f12b4eabff780788b84f7eba66c01fa0a71eef243f272d93839dd52",
       "retired": true
+    },
+    {
+      "id": "pants-690ae94c60ecb479",
+      "slot": "pants",
+      "label": "Red fur pants (Global-DSB)",
+      "creators": [
+        "Global-DSB"
+      ],
+      "version": "690ae94c60ecb47964872f6a1245f531be6f003dff8e98571cd0cfc33e5a8d87",
+      "retired": true
+    },
+    {
+      "id": "pants-86e08154d7d03c5f",
+      "slot": "pants",
+      "label": "Red fur pants (Global-DSB)",
+      "creators": [
+        "Global-DSB"
+      ],
+      "version": "86e08154d7d03c5f4d1c74d416a12c6f2726c354c8a2bffc7a76a549b2a4d79d",
+      "retired": true
+    },
+    {
+      "id": "pants-244ebddf1c8f2868",
+      "slot": "pants",
+      "label": "Rijndael's pants",
+      "creators": [
+        "rot13maxi"
+      ],
+      "version": "244ebddf1c8f2868cc4ad1d8b0d65feba6d02bb056a0eef5ec686371798415f2"
     },
     {
       "id": "pants-40cbb1fafdbe9e44",
@@ -1169,6 +1392,15 @@
       "version": "556840e156b8b4a891da12db740fc2cb881511f17c2750d23ffdd76602c4fac5"
     },
     {
+      "id": "shoes-7d06700304360da4",
+      "slot": "shoes",
+      "label": "Daniel Buchner's shoes",
+      "creators": [
+        "csuwildcat"
+      ],
+      "version": "7d06700304360da48665f6fa0f2bc6d2d5814361332f33114b834a0e0fe1faff"
+    },
+    {
       "id": "shoes-0a8197a981980889",
       "slot": "shoes",
       "label": "Doggo's shoes",
@@ -1196,6 +1428,33 @@
       "version": "f01954dfe007758308a62467e006c39fd8bcb594770a65aa4f530ae90b995de7"
     },
     {
+      "id": "shoes-769521ebf4000fe9",
+      "slot": "shoes",
+      "label": "mononaut's shoes",
+      "creators": [
+        "mononaut"
+      ],
+      "version": "769521ebf4000fe9ee33cd40e6e18beda4582f65df948780d4f9a7a4641c4ca6"
+    },
+    {
+      "id": "shoes-3305b44226337a58",
+      "slot": "shoes",
+      "label": "MrHodlX's shoes",
+      "creators": [
+        "MrHodlX"
+      ],
+      "version": "3305b44226337a583a649db96bd110f28543cb9be563b9a670368a3e3b98d358"
+    },
+    {
+      "id": "shoes-38a692a9ede69ef9",
+      "slot": "shoes",
+      "label": "Rijndael's shoes",
+      "creators": [
+        "rot13maxi"
+      ],
+      "version": "38a692a9ede69ef9b8080ed58239e31e4b66b30d48338dffd7cb297661d9cee6"
+    },
+    {
       "id": "shoes-245ee343f3ddf8ff",
       "slot": "shoes",
       "label": "stacktoshi's shoes",
@@ -1211,7 +1470,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "60fd0d09da54c5221df1a388354b8773aa1b5ca7bff8226693b4ec1d4be1a405"
+      "version": "60fd0d09da54c5221df1a388354b8773aa1b5ca7bff8226693b4ec1d4be1a405",
+      "retired": true
     },
     {
       "id": "back-1c175c70f3572c8b",
@@ -1247,7 +1507,18 @@
       "creators": [
         "Bitcoin-Bill"
       ],
-      "version": "f5cdd21ab4c0de8c4e8c3eb7102c84b4dbf9daa8fafd69b1eb2be2ceb65dcabf"
+      "version": "f5cdd21ab4c0de8c4e8c3eb7102c84b4dbf9daa8fafd69b1eb2be2ceb65dcabf",
+      "retired": true
+    },
+    {
+      "id": "weapon-c0cbe0659e6a5f18",
+      "slot": "weapon",
+      "label": "Acoustic guitar (Bitclank-Bill)",
+      "creators": [
+        "Bitcoin-Bill"
+      ],
+      "version": "c0cbe0659e6a5f18f88cba90003ea65e1937573314a99814fd1c852120bd695b",
+      "retired": true
     },
     {
       "id": "weapon-cc2bd4b44799571f",
@@ -1266,6 +1537,24 @@
         "natalievarty"
       ],
       "version": "4bc4348a8ffaba2530f37104ffb842a77b0e55fa618f9bc472a4896256aa6a9d"
+    },
+    {
+      "id": "weapon-bf671a2850a566a4",
+      "slot": "weapon",
+      "label": "Calle's weapon",
+      "creators": [
+        "callebtc"
+      ],
+      "version": "bf671a2850a566a4816625a25d4ae9cffb97ca4b2eb61fe92cc6139169914706"
+    },
+    {
+      "id": "weapon-c193ac61ce485a73",
+      "slot": "weapon",
+      "label": "Daniel Buchner's weapon",
+      "creators": [
+        "csuwildcat"
+      ],
+      "version": "c193ac61ce485a7392f36ab534ab064e8948675ef7d691584b47eefc81563d1d"
     },
     {
       "id": "weapon-8bc6e1e21a679211",
@@ -1295,6 +1584,15 @@
       "version": "8ac8422313b6b28259d28e09eae4eb729ab79aa20360c7fbe078892f285ad817"
     },
     {
+      "id": "weapon-df9e3abc5e118fbc",
+      "slot": "weapon",
+      "label": "Gold key",
+      "creators": [
+        "hodldee"
+      ],
+      "version": "df9e3abc5e118fbc295e9e08b673c694dc9170cb069d8f63fd31aa5e360ff75f"
+    },
+    {
       "id": "weapon-f33a585f802acf2a",
       "slot": "weapon",
       "label": "Gold SVRN sword",
@@ -1302,6 +1600,15 @@
         "SVRNSociety"
       ],
       "version": "f33a585f802acf2ac911cbc11766b020c0371d8161beb2536affb1ffcd70d68e"
+    },
+    {
+      "id": "weapon-7aeb7de598b0fed9",
+      "slot": "weapon",
+      "label": "Hash Brown's weapon",
+      "creators": [
+        "hashbooga"
+      ],
+      "version": "7aeb7de598b0fed95e353c72f20d51631376be9c6a53765d27bcdd580c529ef7"
     },
     {
       "id": "weapon-c613e3d3ce156d6c",
@@ -1313,13 +1620,23 @@
       "version": "c613e3d3ce156d6c3b069c8260819b3d19e061494eb0db797b7d33b039a7a3ee"
     },
     {
+      "id": "weapon-06d21993173a0c9d",
+      "slot": "weapon",
+      "label": "hotpixelgroup's weapon (hotpixelgroup)",
+      "creators": [
+        "hotpixelgroup"
+      ],
+      "version": "06d21993173a0c9de1c4be6b7fafc0331cbf408dca843644a9ee3ef68ad60b4f"
+    },
+    {
       "id": "weapon-838746bd59babb14",
       "slot": "weapon",
       "label": "hotpixelgroup's weapon",
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "838746bd59babb14584068807802b83d075cdf15e83cdf1b3f91a8786e481d84"
+      "version": "838746bd59babb14584068807802b83d075cdf15e83cdf1b3f91a8786e481d84",
+      "retired": true
     },
     {
       "id": "weapon-299350c0d7cd2115",
@@ -1329,6 +1646,24 @@
         "SatsMason"
       ],
       "version": "299350c0d7cd21155ee51f5865dd6c2540e8c2e305d8221650f4ce3e91a93a03"
+    },
+    {
+      "id": "weapon-68369ae210645cf7",
+      "slot": "weapon",
+      "label": "Joe Carlasare's weapon",
+      "creators": [
+        "joecarlasare"
+      ],
+      "version": "68369ae210645cf7808927c55dbd6e62703334a5c2ec3d8d3be0e36c27d90679"
+    },
+    {
+      "id": "weapon-db5114ba69096bcf",
+      "slot": "weapon",
+      "label": "Longsword",
+      "creators": [
+        "Bitcoin-Bill"
+      ],
+      "version": "db5114ba69096bcf191dd3cb2111cac94f56cf45e3197b962ac2d6bd9b84057f"
     },
     {
       "id": "weapon-09b2fa171e7248b8",
@@ -1349,6 +1684,24 @@
       "version": "f7e1d98e7153f5a937cc8ef5dbb0200e18717e9302a63d33fb52ce7d539f9713"
     },
     {
+      "id": "weapon-7e6bdd1ec3229dfa",
+      "slot": "weapon",
+      "label": "mononaut's weapon",
+      "creators": [
+        "mononaut"
+      ],
+      "version": "7e6bdd1ec3229dfa1e364d945a6c3e5def8cf42bf4789bc4566d9784dd164ea4"
+    },
+    {
+      "id": "weapon-e7c44c3bd898c586",
+      "slot": "weapon",
+      "label": "moonsettler's weapon",
+      "creators": [
+        "moonsettler"
+      ],
+      "version": "e7c44c3bd898c58665a06727a2ba17616f527754b9137307720d21a7b284ff23"
+    },
+    {
       "id": "weapon-d00386c951bed0be",
       "slot": "weapon",
       "label": "Propeller club",
@@ -1356,6 +1709,33 @@
         "btcmcboatface"
       ],
       "version": "d00386c951bed0be96280e021404e203af0ba1ac47e7871aff82fcdcd4bd97ee"
+    },
+    {
+      "id": "weapon-a353e0a0f712ebce",
+      "slot": "weapon",
+      "label": "Rearden's weapon",
+      "creators": [
+        "reardencode"
+      ],
+      "version": "a353e0a0f712ebceb4bd5ad1e3a50f3b6520330bab796367a702fba7a3c855d2"
+    },
+    {
+      "id": "weapon-ee603afa24fb3604",
+      "slot": "weapon",
+      "label": "Rijndael's weapon",
+      "creators": [
+        "rot13maxi"
+      ],
+      "version": "ee603afa24fb36041269f6c57b5d99233fbe885e194dc4c9ea455073c46a0386"
+    },
+    {
+      "id": "weapon-cbddef1242816889",
+      "slot": "weapon",
+      "label": "Rob Hamilton's weapon",
+      "creators": [
+        "rob1ham"
+      ],
+      "version": "cbddef1242816889f906bf60f735e109be1d9c4cfa2505a5c66481c577b55a98"
     },
     {
       "id": "weapon-14725383bff4864b",

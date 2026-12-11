@@ -47,9 +47,14 @@ const fixture = (options = {}) => {
     AbortController, setTimeout, clearTimeout, fetch: options.fetch || (() => { throw new Error("unexpected fetch"); }) });
   vm.runInContext("window = globalThis", context);
   const script = (name) => vm.runInContext(read(`src/js/${name}.js`), context);
-  for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters"]) script(name);
+  for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked"]) script(name);
   for (const [, , handle] of HAT_SOURCES) vm.runInContext(options.reviewedHeads ? reviewedHeads.sources[handle] : read(`src/characters/${handle}.js`), context);
-  for (const handle of ["natalievarty", "MrHodlX", "w-s-bitcoin"]) vm.runInContext(read(`src/characters/${handle}.js`), context);
+  // A character moved to its owner's repository (docs/character-repos.md) comes baked, from src/characters-baked/.
+  for (const handle of ["natalievarty", "MrHodlX", "RandyMcMillan", "moonsettler", "mononaut", "w-s-bitcoin"]) {
+    let source;
+    try { source = read(`src/characters/${handle}.js`); } catch { source = `BL.characters.add(BL.characterBaked.entry(${read(`src/characters-baked/${handle}.json`)}))`; }
+    vm.runInContext(source, context);
+  }
   vm.runInContext("BL.characters.add({handle:'Normal',joined:1,lastCommit:1}); BL.characters.add({handle:'Slim',joined:1,lastCommit:1,look:{build:'slim'}})", context);
   for (const name of ["roster-panel", "contributors", "equipment-hats"]) script(name);
   if (options.registry) {
@@ -58,6 +63,7 @@ const fixture = (options = {}) => {
   } else script("equipment-hats.gen");
   script("character-equipment");
   if (options.seed !== false) script("equipment-hat-data.gen");
+  if (options.wardrobe) for (const name of ["equipment-wardrobe", "equipment-wardrobe.gen", "equipment-wardrobe-data.gen", "character-wardrobe"]) script(name);
   if (options.pets) {
     vm.runInContext("BL.pilot = { WALK: { speed: 7.75, gravity: 9.8 } }", context);
     for (const name of ["sign-glyphs", "hub-models", "crew"]) script(name);
@@ -178,7 +184,7 @@ test("normal and slim recipients share immutable hats, while live roots, poses a
   for (const row of catalog.items) {
     const selected = { item: row.id, version: row.current };
     assert.equal(render.apply(a, selected), true); assert.equal(render.apply(b, selected), true);
-    assert.equal(a.root, rootNode); assert.equal(a.parts.head, head); assert.equal(a.parts.face, face); assert.equal(a.headOpen, open);
+    assert.equal(a.root, rootNode); assert.equal(a.parts.head, head); assert.equal(a.parts.face, face); assert.equal(a.headOpen === open, f.BL.equipmentHats.get(row.id, row.current).profile !== "hood", row.id + " leaves the head alone unless it is a hood");
     assert.equal(a.root.position.x, 9); assert.equal(a.root.rotation.y, 1.2); assert.equal(a.parts.head.rotation.x, 0.2);
     assert.equal(a.health.value, 31); assert.equal(a.weapon.ammo, 7);
     assert.equal(a.equipmentHatNode.children[0].geometry, b.equipmentHatNode.children[0].geometry);
@@ -213,9 +219,9 @@ test("no hat and borrowed hats remove native headwear and restore exact authored
   }
 });
 
-test("unreviewed custom heads and unknown versions leave the existing appearance untouched", () => {
+test("gas masks and unknown versions leave the existing appearance untouched", () => {
   const f = fixture(), render = f.BL.characterEquipment, selected = { item: catalog.items[0].id, version: catalog.items[0].current };
-  for (const name of ["natalievarty", "MrHodlX"]) {
+  for (const name of ["MrHodlX"]) {
     const a = f.cave(name), before = JSON.stringify(headTree(a.parts.head));
     assert.equal(render.supports(a), false); assert.equal(render.apply(a, selected), false);
     assert.equal(render.apply(a, { item: "none", version: null }), false); assert.equal(JSON.stringify(headTree(a.parts.head)), before);
@@ -224,13 +230,69 @@ test("unreviewed custom heads and unknown versions leave the existing appearance
   assert.equal(f.BL.equipmentHats.has("none", undefined), false); assert.equal(normal.equipmentHatNode, undefined);
 });
 
+test("unreviewed custom heads wear every hat seated on their measured crown, over any headgear, and take it off exactly", () => {
+  const f = fixture(), render = f.BL.characterEquipment;
+  for (const name of ["natalievarty", "RandyMcMillan", "moonsettler"]) {
+    const a = f.cave(name), head = a.parts.head, open = a.headOpen, closed = a.headClosed, unit = a.traits.height / 16;
+    const before = headGolden(head), crown = bounds(points(open, unit)), count = head.children.length;
+    const gear = a.parts.nativeHeadgear.some((node) => node.visible);
+    assert.equal(render.supports(a), true, name);
+    for (const row of catalog.items) {
+      assert.equal(render.apply(a, { item: row.id, version: row.current }), true, name + " " + row.id);
+      const node = a.equipmentHatNode, scale = node.scale.x / a.traits.height;
+      between(scale, 0.85, 1.25, name + " " + row.id + " scale");
+      assert.equal(node.scale.y, node.scale.x); assert.equal(node.scale.z, node.scale.x);
+      // The hat's crown (seven cells up its own grid, less a straw hat's two-cell seat) lands on the head: never above its
+      // top, nor under its middle.
+      between(node.position.y / unit + 7 * scale, crown.max[1] / 2 - 2, crown.max[1] + (gear ? 3 : 0), name + " " + row.id + " seat");
+      // Headgear stood on the head (moonsettler's space helmet) stays on, so the hat goes over it, not inside it.
+      // Three hats are authored to sit lower than the crown (character-equipment.js `SEAT`); take that back off.
+      const lowered = { straw: -2, "ruby-crown": -1, "top-hat": -0.5 }[f.BL.equipmentHats.get(row.id, row.current).profile] || 0;
+      if (gear) assert.ok(node.position.y / unit + (7 - lowered) * scale >= crown.max[1] + 1, name + " " + row.id + " sits on its headgear");
+      for (const percent of [80, 120, 100]) assert.equal(render.apply(a, { item: row.id, version: row.current }, percent), true);
+      if (f.BL.equipmentHats.get(row.id, row.current).profile !== "hood") { assert.equal(a.headOpen, open); assert.equal(a.headClosed, closed); }
+    }
+    assert.equal(render.apply(a, null), true);
+    assert.equal(head.children.length, count); assert.equal(a.headOpen, open); assert.equal(a.headClosed, closed);
+    assert.equal(headGolden(head), before, name);
+  }
+});
+
+test("a mask hiding a head's headgear refits the hat it wears, in either order", () => {
+  const f = fixture({ wardrobe: true }), render = f.BL.characterEquipment, wardrobe = f.BL.characterWardrobe;
+  const row = catalog.items.find((item) => item.id === "rules-without-rulers-top-hat"), selected = { item: row.id, version: row.current };
+  const masked = { mask: { item: "none", version: null, size: 100 } }, pose = (a) => ({ ...a.equipmentHatNode.position });
+  // mononaut's helmet is `headgear`: shown bare, hidden under any mask, "No mask" too.
+  const helmet = f.cave("mononaut"), bare = f.cave("mononaut");
+  assert.ok(helmet.parts.nativeHeadgear.some((node) => node.visible));
+  assert.equal(render.apply(helmet, selected), true);
+  assert.equal(wardrobe.apply(bare, masked), true); assert.ok(bare.parts.nativeHeadgear.every((node) => !node.visible));
+  assert.equal(render.apply(bare, selected), true);
+  const over = pose(helmet), under = pose(bare);
+  assert.ok(over.y > under.y, "a hat over the helmet sits higher than one on the bare head");
+  // Hat first, then the mask: the hat comes down onto the head the helmet left.
+  const a = f.cave("mononaut");
+  assert.equal(render.apply(a, selected, 110), true); assert.equal(wardrobe.apply(a, masked), true);
+  assert.equal(JSON.stringify(render.selection(a)), JSON.stringify(selected)); assert.equal(render.size(a), 110);
+  assert.equal(render.apply(a, selected), true); assert.deepEqual(pose(a), under);
+  // Mask first, then the hat, then the mask off: the helmet comes back and the hat goes back over it.
+  const b = f.cave("mononaut");
+  assert.equal(wardrobe.apply(b, masked), true); assert.equal(render.apply(b, selected), true); assert.deepEqual(pose(b), under);
+  assert.equal(wardrobe.apply(b, null), true); assert.ok(b.parts.nativeHeadgear.some((node) => node.visible));
+  assert.equal(JSON.stringify(render.selection(b)), JSON.stringify(selected)); assert.deepEqual(pose(b), over);
+  assert.equal(b.parts.head.children.filter((node) => node === b.equipmentHatNode).length, 1);
+});
+
 test("closed apple hats cover the stalk and leaf while open crowns and removal restore the exact authored head", () => {
   const f = fixture(), a = f.cave("w-s-bitcoin"), render = f.BL.characterEquipment;
   const head = a.parts.head, open = a.headOpen, closed = a.headClosed, portrait = a.portraitHead, unit = a.traits.height / 16;
-  // Captured before the equipmentBare branch was added to the apple's approved builder.
-  assert.equal(headGolden(head), "46cea00c8da2f0e3002fd5c3cf0b0290a79171af8929a1a9e788d6e0a1452964");
-  assert.equal(geometryGolden(open), "68675887b7f8f5b9da2da39a3c496856a3eee5827c01f1804297842549f34e89");
-  assert.equal(geometryGolden(closed), "37cd989d1d2d85471ce72bf1389d37d62177b0bac308c0d2347dddd9e18e1855");
+  // Captured before the equipmentBare branch was added to the apple's approved builder. A baked apple (moved to its
+  // owner's repository) keeps its vertices at the 32 bits the renderer draws, so these exact hashes guard the builder alone.
+  if (!a.template.baked) {
+    assert.equal(headGolden(head), "46cea00c8da2f0e3002fd5c3cf0b0290a79171af8929a1a9e788d6e0a1452964");
+    assert.equal(geometryGolden(open), "68675887b7f8f5b9da2da39a3c496856a3eee5827c01f1804297842549f34e89");
+    assert.equal(geometryGolden(closed), "37cd989d1d2d85471ce72bf1389d37d62177b0bac308c0d2347dddd9e18e1855");
+  }
   assert.equal(geometryGolden(portrait), geometryGolden(open));
   const originals = [lowerFace(open, unit), lowerFace(closed, unit)], rootNode = a.root, face = a.parts.face, torso = a.parts.torso;
   const openCrowns = new Set(["hotpixelgroup-flame-crown", "midy-machete-crown"]);
@@ -272,14 +334,14 @@ test("closed apple hats cover the stalk and leaf while open crowns and removal r
 
 test("apple fittings keep practical crown clearance and authored hat proportions", () => {
   const f = fixture(), a = f.cave("w-s-bitcoin"), normal = f.cave("Normal"), render = f.BL.characterEquipment;
-  const caps = new Set(["global-dsb-spiked-helmet", "bc1gui-green-beanie", "hotpixelgroup-flame-crown", "itsliran-taproot-cap", "timechainb-gold-crown"]);
+  const caps = new Set(["closed-cap", "open-cap"]), profileOf = (row) => f.BL.equipmentHats.get(row.id, row.current).profile;
   for (const row of catalog.items) {
     const selected = { item: row.id, version: row.current };
     assert.equal(render.apply(a, selected), true); assert.equal(render.apply(normal, selected), true);
     const nodes = fittedPoints(f, a), full = bounds(nodes.flat()), shell = bounds(nodes[0]);
     for (let i = 0; i < nodes.length; i++) assert.equal(a.equipmentHatNode.children[i].geometry, normal.equipmentHatNode.children[i].geometry,
       row.id + " keeps the original immutable mesh shared with ordinary recipients");
-    if (caps.has(row.id)) {
+    if (caps.has(profileOf(row))) {
       // The apple is nine cells wide and eight deep, centered at z=-0.5. Measure the shell near the crown;
       // the cap's projecting bill and the beanie's hanging tip are deliberately outside this region.
       const rim = bounds(nodes[0].filter((p) => p[1] >= 7 && p[1] <= 8.5 && p[2] < 4.5));
@@ -305,7 +367,28 @@ test("apple fittings keep practical crown clearance and authored hat proportions
       between(center[1], 3.75, 4.25, "space dome vertical center"); between(center[2], -0.75, -0.25, "space dome depth center");
       for (const p of points(a.headOpen, a.traits.height / 16).filter((p) => p[1] >= 6))
         assert.ok(Math.hypot(...p.map((n, i) => n - center[i])) < radius - 0.2, "apple crown clears the dome lining");
+    } else if (profileOf(row) === "hood") {
+      assert.ok(shell.min[0] < -4.7 && shell.max[0] > 4.7 && shell.min[2] < -5 && shell.max[1] > 9, "the hood closes round the apple's shell");
+    } else if (profileOf(row) === "standard") {
+      between(full.size[0], 10, 18, row.id + " brim covers the apple's width"); between(full.size[2], 9, 18, row.id + " brim covers the apple's depth");
+      between(full.min[1], 7.5, 8.5, row.id + " brim rests on the crown");
+      between((full.min[2] + full.max[2]) / 2, -0.75, -0.25, row.id + " is centered on the apple");
     } else assert.fail("Every reviewed apple hat requires a physical fitting check");
+  }
+});
+
+test("a hood keeps every head's hair inside it and gives the same head back when it comes off", () => {
+  const f = fixture(), render = f.BL.characterEquipment, row = catalog.items.find((item) => item.id === "hodldee-hood"), selected = { item: row.id, version: row.current };
+  for (const name of ["Normal", "Slim", "midy-machete", "hotpixelgroup"]) {
+    const cave = f.cave(name), open = cave.headOpen, closed = cave.headClosed, before = geometryGolden(open);
+    assert.equal(render.apply(cave, selected, 80), true); assert.equal(render.size(cave), 100, "a hood never shrinks into the head");
+    const { position: p, scale: s } = cave.equipmentHatNode, v = cave.headOpen.verts;
+    for (let i = 0; i < v.length; i += 3) {
+      const x = (v[i] - p.x) / s.x * 16, y = (v[i + 1] - p.y) / s.y * 16, z = (v[i + 2] - p.z) / s.z * 16;
+      if (y >= -2 && z <= 4.5) assert.ok(Math.abs(x) < 4.5 && y < 9 && z > -3.7, `${name}'s hair stays under the hood`);
+    }
+    assert.equal(render.apply(cave, null), true);
+    assert.equal(cave.headOpen, open); assert.equal(cave.headClosed, closed); assert.equal(geometryGolden(open), before);
   }
 });
 
@@ -331,7 +414,7 @@ test("hat sizing preserves its fitting point and proportions without replacing n
         M.invert(inverse, node.world); M.transformPoint(local, inverse, ...anchor);
       }
       for (const percent of [80, 100, 120]) {
-        const expected = name === "w-s-bitcoin" && row.id === "johnstackton21m-helmet" ? Math.max(100, percent) : percent;
+        const expected = f.BL.equipmentHats.get(row.id, row.current).profile === "hood" || name === "w-s-bitcoin" && row.id === "johnstackton21m-helmet" ? Math.max(100, percent) : percent;
         assert.equal(render.apply(cave, selected, percent), true); assert.equal(render.size(cave), expected);
         assert.equal(cave.equipmentHatNode, node); assert.equal(render.selection(cave), selection);
         assert.equal(cave.root, rootNode); assert.equal(cave.parts.head, head);
@@ -358,7 +441,7 @@ test("the apple space helmet keeps its reviewed minimum for legacy sizes without
   const f = fixture(), render = f.BL.characterEquipment, hats = f.BL.equipmentHats;
   const row = catalog.items.find((item) => item.id === "johnstackton21m-helmet"), selected = { item: row.id, version: row.current };
   for (const name of ["w-s-bitcoin", "W-S-BITCOIN", "W-s-Bitcoin"]) {
-    for (const item of catalog.items) assert.equal(hats.minimumSize(name, item.id), item === row ? 100 : 80);
+    for (const item of catalog.items) assert.equal(hats.minimumSize(name, item.id), item === row || hats.get(item.id, item.current).profile === "hood" ? 100 : 80);
     assert.equal(hats.minimumSize(name, "none"), 80);
   }
   for (const name of ["Normal", "Slim", "Bitcoin-Bill", "midy-machete", "johnstackton21m", "w-s-bitcoin-other"])

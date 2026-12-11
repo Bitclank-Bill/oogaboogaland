@@ -1,8 +1,14 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+import * as pokerSuites from "./poker-suites.js";
+export {pokerSuites};
+import * as rollers from "./high-rollers.js";
+export {rollers};
 import "../../src/js/arcade-cabinets.js";
 export const CABINETS = globalThis.BL.arcadeCabinets;
 export { hockey } from "./hockey.js";
+import "../../src/js/poker-treasury-layout.js";
+export const TREASURY=globalThis.BL.pokerTreasuryLayout;
 import "../../src/js/hockey-wire.js";
 export const HOCKEY = globalThis.BL.hockeyWire;
 export { block } from "./block.js";
@@ -41,7 +47,9 @@ import "../../src/js/reaction-policy.js";
 // Client → room:  { t: "pose", x, y, z, yaw }   the driven body's feet and heading, at most MOVE_HZ
 //                 { t: "body", name }            Ooga handle, `gorilla:<handle>` for its companion, or null
 //                 { t: "zone", name }            where that body is (see Zones below)
-//                 { t: "poker-voice", table }   0-9 while watching a table, null for the Ember Den floor
+//                 { t: "poker-voice", table, near? }   0-14 in the hall or 16-21 on the terrace while seated at a casino table, null for the Ember Den floor, where
+//                                                `near` is the table stood by or watched, whose players are heard, or a
+//                                                list of up to POKER_NEAR_MAX such tables (the page fades each by distance)
 //                 { t: "blend", to, k }          crossing toward voice group `to`, k of BLEND.STEPS along (null, 0: none)
 //                 { t: "hub", on, props? }       this page shows the island and is visible (host candidates); `props`: it reads prop frames
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
@@ -115,7 +123,11 @@ import "../../src/js/reaction-policy.js";
 //                                            microphone published again, to be pulled again); in the Studio also
 //                                            `listeners`, the other receive sessions there and linked partners'
 //                                            anywhere; `ears` elsewhere, how many can hear this page without
-//                                            publishing, so it hears none of them
+//                                            publishing, or hear it without its hearing them; `rail`, at a poker
+//                                            table, which of the peers are spectators on the floor round it, and
+//                                            `near`, how many people there hear the table; on the
+//                                            floor, `table`, which of the peers play at a table stood by or watched,
+//                                            and `tables`, the table each of those plays at, in the same order
 //                 studio-state { state }     the Studio's host, mode, program anchor, seats and this page's own
 //                                            rights; studio-result { action, commandId, ok, error, revision }
 //                                            answers a command; studio-mic-revoked: drop the microphone now
@@ -181,6 +193,9 @@ import "../../src/js/reaction-policy.js";
 export const TICK_HZ = 15;
 export const MOVE_HZ = 20;
 export const MAX_PLAYERS = 32;
+// The most tables a spectator on the Ember Den's floor hears at once (`poker-voice`'s `near`): tables stand 15 m apart in
+// a column and 22 m across, so from anywhere at most two are in reach, and a third covers a blackjack table beside them.
+export const POKER_NEAR_MAX = 3;
 export const MESSAGE_MAX = 256;
 // The sweep only catches half-open sockets (a clean disconnect closes at once), and every alarm wakes the
 // room, so it runs once a minute; three missed 10 s pings make a socket stale.
@@ -192,8 +207,9 @@ export const SWEEP_MS = 60000;
 export const MEMBER_SWEEP_MS = 240000;
 // Voice cleanup the SFU keeps refusing is given up after an hour, so a room nobody is in stops waking for it.
 export const CLEANUP_MS = 3600000;
-// Generous bounds around the hub: jetpack flight reaches about 140 out and 72 up, falls end at -120.
-export const BOUND_XZ = 160;
+// Generous bounds around the hub: jetpack flight reaches about 140 out and 72 up, falls end at -120. Across the plane they
+// reach 360 because the Ember Den's floating chapel island stands out to about 333 m from the room's middle.
+export const BOUND_XZ = 360;
 export const BOUND_Y_MIN = -130;
 export const BOUND_Y_MAX = 100;
 export const BODY_NAME = /^(?:gorilla:)?[A-Za-z0-9_.-]{1,40}$/;
@@ -314,7 +330,7 @@ export const SWING_HZ = 4;
 export const SWING_BURST = 4;
 // The frames that change who sees and hears whom, each fanned out to the whole room: well over anything a page sends,
 // and low enough that one account cannot saturate the island's only room.
-export const CONTROL_FRAMES = new Set(["hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
+export const CONTROL_FRAMES = new Set(["lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
 export const TRAVEL_FEATURE = "travel-v1";
 // A page in a hosted chat's voice (docs/ooga-chat-hosts.md) says so, and its Ooga carries the mark on every page.
 export const CALL_FEATURE = "call-v1";
@@ -370,7 +386,7 @@ const round = (v) => Math.round(v * 1000) / 1000;
 // pose (its gait, the peek's lean, a close walk's step sideways and back, the shoulder's turn, how far onto a ladder),
 // each between its low and high. A page from before the body's pose sends the first VISUAL_BODY numbers alone.
 export const VISUAL_LOWS = [-157, -157, -314, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -50, -100, 0, -157, 0];
-export const VISUAL_LIMITS = [157, 157, 314, 8191, 240, 1200, 560, 440, 320, 1240, 100, 750, 1300, 280, 2000, 31, 31, 2628, 50, 100, 1, 157, 100];
+export const VISUAL_LIMITS = [157, 157, 314, 16383, 240, 1200, 560, 440, 320, 1240, 100, 750, 1300, 280, 2000, 31, 31, 2628, 50, 100, 1, 157, 100];
 export const VISUAL_BODY = 17;
 export const validVisual = (v) => Array.isArray(v) && (v.length === VISUAL_LIMITS.length || v.length === VISUAL_BODY)
   && v.every((n, i) => Number.isInteger(n) && n >= VISUAL_LOWS[i] && n <= VISUAL_LIMITS[i]);
@@ -412,6 +428,13 @@ export const parseClientMessage = (text) => {
   if (msg.t === "outdoor") return audienceRoom.parseOutdoor(msg);
   if (msg.t === "hockey") return HOCKEY.parse(msg);
   if (msg.t === "bf") return BLOCK.parse(msg);
+  if (msg.t === "chair-invite") {
+    const { to, table, seat, friend, min } = msg;
+    if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 9 ||
+        !Number.isInteger(seat) || seat < 0 || seat >= 7 || !(table < 7 ? [10, 20, 50, 100] : [500, 1000, 2500, 5000]).includes(min) ||
+        typeof friend !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(friend)) return null;
+    return { t: msg.t, to, table, seat, friend, min };
+  }
   if (msg.t === "duel") return DUEL.parse(msg);
   if (msg.t === "studio") return parseStudioCommand(msg);
   if (msg.t === "pose") {
@@ -462,6 +485,14 @@ export const parseClientMessage = (text) => {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
   }
+  if(msg.t==="lift"){
+    if(msg.exit!==undefined)return Number.isSafeInteger(msg.exit) && msg.exit>=0?{t:"lift",exit:msg.exit}:null;
+    if(msg.floor!==0 && msg.floor!==rollers.HEIGHT)return null;
+    if(msg.check===true)return msg.floor===0?{t:"lift",floor:0,check:true}:null;
+    return {t:"lift",floor:msg.floor};
+  }
+  if (msg.t === "suite")return pokerSuites.parse(msg);
+  if (msg.t === "treasury") return Number.isInteger(msg.index) && msg.index>=0 && msg.index<TREASURY.stations.length ? {t:msg.t,index:msg.index} : null;
   if (msg.t === "prop") return PROP_KINDS.has(msg.k) && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= PROP_RANGE) ? { t: "prop", k: msg.k, a: msg.a } : null;
   if (msg.t === "visible") return typeof msg.on === "boolean" ? { t: "visible", on: msg.on } : null;
   if (msg.t === "mute") return typeof msg.on === "boolean" ? { t: "mute", on: msg.on } : null;
@@ -547,7 +578,17 @@ export const parseClientMessage = (text) => {
   // browser saw (0 when there was none) and how long it was out of the room.
   if (msg.t === "back") return BACK_WHY.includes(msg.why) && Number.isInteger(msg.code) && msg.code >= 0 && msg.code <= 4999 && typeof msg.clean === "boolean"
     && Number.isInteger(msg.down) && msg.down >= 0 && msg.down <= 86400000 ? { t: "back", why: msg.why, code: msg.code, clean: msg.clean, down: msg.down } : null;
-  if (msg.t === "poker-voice") return msg.table === null || Number.isInteger(msg.table) && msg.table >= 0 && msg.table < 10 ? { t: "poker-voice", table: msg.table } : null;
+  if (msg.t === "poker-voice") {
+    const table = (v) => Number.isInteger(v) && v >= 0 && v !== 15 && v < 22;
+    if (msg.table !== null) return table(msg.table) ? { t: "poker-voice", table: msg.table } : null;
+    // A list of tables in reach, nearest first: kept to the first POKER_NEAR_MAX valid, distinct ones, sorted so the same
+    // set always reads the same; one alone stays the single number an older page sends.
+    if (Array.isArray(msg.near)) {
+      const near = [...new Set(msg.near.filter(table))].slice(0, POKER_NEAR_MAX).sort((a, b) => a - b);
+      return near.length > 1 ? { t: "poker-voice", table: null, near } : near.length ? { t: "poker-voice", table: null, near: near[0] } : { t: "poker-voice", table: null };
+    }
+    return table(msg.near) ? { t: "poker-voice", table: null, near: msg.near } : { t: "poker-voice", table: null };
+  }
   return null;
 };
 
@@ -656,7 +697,9 @@ const sharesPlace = (p, group, q) => p.blendTo || q.blendTo || BLEND.world(p.zon
   : zoneGroup(q.zone) === group;
 // The three halves of who hears whom, for `voicePeers`. Both restrictions hold together: a
 // bodiless listener counts only inside the Studio, a Studio speaker only while permitted, and Ember Den voice only
-// between players at the same poker table.
+// between players at the same poker table, who also hear the spectators on the floor (`fromRail`; the page keeps to the
+// near ones). A spectator hears the players of the tables they stand by or watch (`pokerNear`: one table, or a list of
+// up to POKER_NEAR_MAX the page keeps in reach and fades by distance), and no other.
 /** Whether `p` is a voice participant who can hear anyone: a receive session, driving (or in the Studio), not `none`. */
 export const voiceListener = (p, studio = null) => !!((p.body || (studio && p.zone === STUDIO_ZONE)) && p.voice && p.voice.sub && zoneGroup(p.zone) !== NOWHERE);
 /** Whether `q` may be heard where they are, microphone aside. */
@@ -665,7 +708,45 @@ export const voiceAudible = (q, studio = null) => !!((q.body || (studio && q.zon
  *  table. Read from the listener's side: a crossing need not share both ways. */
 export const voiceTogether = (p, q) => {
   const group = zoneGroup(p.zone);
-  return sharesPlace(p, group, q) && (group !== "emberden" || (p.pokerVoice ?? null) === (q.pokerVoice ?? null));
+  return sharesPlace(p, group, q) && (group !== "emberden" || (p.pokerVoice ?? null) === (q.pokerVoice ?? null) || fromRail(p, q) || toRail(p, q));
+};
+/** Whether `p`, at a poker table, hears `q` as a spectator on the Ember Den's floor. */
+export const fromRail = (p, q) => zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (p.pokerVoice ?? null) !== null && (q.pokerVoice ?? null) === null;
+/** Whether `near` (a `pokerNear`: a table, a list of them, or null) holds table `t`. */
+export const nearTable = (near, t) => Array.isArray(near) ? near.includes(t) : near === t;
+/** Whether `p`, on the Ember Den's floor, stands by or watches the table `q` plays at. */
+export const toRail = (p, q) => zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (p.pokerVoice ?? null) === null && (q.pokerVoice ?? null) !== null && nearTable(p.pokerNear ?? null, q.pokerVoice);
+
+/** Whether `p` hears `q` across an Ember Den table without having joined voice: at that table, or standing by it. */
+const tableHeard = (p, q) => !!p.body && zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (q.pokerVoice ?? null) !== null && (p.pokerVoice === q.pokerVoice || toRail(p, q));
+/** How many people on the floor hear the table `p` plays at. */
+export const tableListeners = (players, p) => {
+  let n = 0;
+  if ((p.pokerVoice ?? null) !== null) for (const q of players) if (q !== p && q.body && q.voice && q.voice.sub && toRail(q, p)) n++;
+  return n;
+};
+
+// Movement by distance (#1025): the room's snapshot sends each player's pose to everyone, which grows with the square of
+// the crowd. In a tiered group (`TIERED_GROUPS`, the Ember Den for now; the plaza can join once it is measured) what a
+// listener `r` gets of player `p` goes by `poseTier`:
+//   POSE_FULL     every snapshot: anyone near (NEAR_POSE_M, measured on the floor), anyone seated at a table `r` sits at,
+//                 stands by or watches, and `r` itself if it has no position yet
+//   POSE_REDUCED  every POSE_EVERY-th snapshot: walkers further off
+//   POSE_HELD     only when its spot changes: anyone seated at another table, whose chair is the spot. A player who
+//                 sits down is sent the chair it settles on; one who stands up is a walker again, so its first steps
+//                 off the chair arrive and the page clears that chair from the movement itself
+// Outside a tiered group, and between groups, everything stays as it was: every snapshot to everyone.
+export const TIERED_GROUPS = new Set(["emberden"]);
+export const NEAR_POSE_M = 12, POSE_EVERY = 3;
+export const POSE_FULL = 2, POSE_REDUCED = 1, POSE_HELD = 0;
+/** What listener `r` gets of player `p`'s pose: POSE_FULL, POSE_REDUCED or POSE_HELD. */
+export const poseTier = (r, p) => {
+  if (r === p || !TIERED_GROUPS.has(zoneGroup(r.zone)) || zoneGroup(p.zone) !== zoneGroup(r.zone)) return POSE_FULL;
+  const seat = p.pokerVoice ?? null;
+  if (seat !== null) return seat === (r.pokerVoice ?? null) || nearTable(r.pokerNear ?? null, seat) ? POSE_FULL : POSE_HELD;
+  if (!Number.isFinite(r.x) || !Number.isFinite(p.x)) return POSE_FULL;
+  const dx = p.x - r.x, dz = p.z - r.z;
+  return dx * dx + dz * dz <= NEAR_POSE_M * NEAR_POSE_M ? POSE_FULL : POSE_REDUCED;
 };
 
 /** Whether accounts `a` and `b` have each asked for a voice link with the other. */
@@ -696,16 +777,21 @@ export const linkView = (links, id) => {
 };
 
 /** Map of player id → sorted ids that player should hear. A voice link needs only a receive session and a live microphone.
- *  A player overhearing (room-audience.js `overhearing`) hears no place: only what `addSources` lists, and a linked partner. */
+ *  A player overhearing (room-audience.js `overhearing`) hears no place: only what `addSources` lists, a linked partner, and
+ *  in the Ember Den the table they sit at or stand by. */
 export const voicePeers = (players, studio = null, links = null) => {
   const out = new Map();
   for (const p of players) {
     const ids = [];
     if (p.voice && p.voice.sub) {
-      const listens = voiceListener(p, studio) && !overhearing(p);
+      const passive = overhearing(p), listens = voiceListener(p, studio) && !passive;
       for (const q of players) {
         if (q === p || !q.voice || !q.voice.track) continue;
-        if (voiceLinked(links, p.id, q.id) || listens && voiceAudible(q, studio) && voiceTogether(p, q)) ids.push(q.id);
+        if(p.suite || q.suite){
+          if(p.suite && q.suite && p.suite.index===q.suite.index && p.suite.generation===q.suite.generation && p.body && q.body && p.zone==="emberden" && q.zone==="emberden")ids.push(q.id);
+          continue;
+        }
+        if (voiceLinked(links, p.id, q.id) || listens && voiceAudible(q, studio) && voiceTogether(p, q) || passive && voiceAudible(q, studio) && tableHeard(p, q)) ids.push(q.id);
       }
       ids.sort((a, b) => a - b);
     }

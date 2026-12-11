@@ -10,7 +10,9 @@
 // seed; nothing allocates once the caller's objects exist. Loads in Node beside math.js; touches no scene or DOM.
 (() => {
   "use strict";
-  const BL = window.BL, Q = BL.math.quat;
+  // Also read by the Worker's hosted tables (worker/src/games/poker.js: the NPC seats and the table count).
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL, Q = BL.math.quat;
   const TAU = Math.PI * 2, UP = -Math.PI;
   // Timings, seconds: the lift from the chair to overhead (the hands grip at GRIP_AT of it, the figure leaves the
   // chair from HOIST_FROM), the wind-up and the release (the figure leaves the hands at RELEASE_AT of it).
@@ -393,14 +395,17 @@
   // Every practice table nobody is playing at is pre-seated with NPC_COUNTS[i % 4] of the rules' own computer players
   // (2 to 5, never the same at two tables whose indexes are one or two apart: the pair across the aisle and the next
   // down the bank), in seats spread round it from a start that turns with the table. No table ever holds more than
-  // NPC_MAX of them, so at least SEATS - NPC_MAX (four) seats stay free of NPCs for real players. These read only
+  // NPC_MAX of them: every seat but one, the one a player needs. These read only
   // which seats are taken and by a bot: never a seat's private hand.
-  const NPC_MAX = 5, NPC_COUNTS = Object.freeze([2, 4, 5, 3]), SEAT_COUNT = 9;
+  const NPC_MAX = 8, NPC_COUNTS = Object.freeze([2, 4, 5, 3]), SEAT_COUNT = 9;
   const npcSeats = Object.freeze(Array.from({ length: BL.pokerRules.TABLES }, (_, t) => {
     const n = NPC_COUNTS[t % 4], start = (t * 2) % SEAT_COUNT;
     return Object.freeze(Array.from({ length: n }, (_, k) => (start + Math.round(k * SEAT_COUNT / n)) % SEAT_COUNT));
   }));
   const botId = (table, seat) => `bot-${table}-${seat}`;
+  // The order each table's computer opponents sat down in, by rules table, so the counter's − takes back the latest.
+  const order = new WeakMap();
+  const seated = (table, id) => { let list = order.get(table); if (!list) order.set(table, list = []); const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); list.push(id); };
   const botsAt = seats => { let n = 0; for (let i = 0; i < seats.length; i++) if (seats[i] && seats[i].bot) n++; return n; };
   // Seats table `t`'s pattern opponents (rules table `table`) in its free pattern seats, skipping a seat `skip(seat)`
   // names, while it holds fewer than NPC_MAX; only between hands. Returns how many sat down.
@@ -411,20 +416,47 @@
     for (let k = 0; k < list.length && bots < NPC_MAX; k++) {
       const s = list[k];
       if (seats[s] || skip && skip(s)) continue;
-      table.join(botId(t, s), `Bot ${s + 1}`, true, s); bots++; added++;
+      table.join(botId(t, s), `Bot ${s + 1}`, true, s); seated(table, botId(t, s)); bots++; added++;
     }
     return added;
   };
   // Up to `count` more opponents at table `t` (the "Quick seat" and "Add bots" buttons), its pattern seats first, then
   // any free seat, never past NPC_MAX. The rules refuse it during a hand. Returns how many sat down.
-  const addBots = (table, t, count) => {
+  // `stack`, optional: the chips each sits down with (a hosted table's starting stack), else a buy-in.
+  const addBots = (table, t, count, stack = null) => {
     const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length];
     let bots = botsAt(seats), added = 0;
-    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s); seats[s] = true; bots++; added++; } };
+    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s, undefined, stack); seated(table, botId(t, s)); seats[s] = true; bots++; added++; } };
     for (let k = 0; k < list.length; k++) sit(list[k]);
     for (let s = 0; s < SEAT_COUNT; s++) sit(s);
     return added;
   };
+  // The opponent seated last at table `t` (the order preseat and addBots seated them in, past any that has stood since),
+  // so "−" takes back what "+" added; one this page never seated is taken in the reverse of addBots' seat order (the
+  // free seats past the pattern from the top, then the pattern's own from its end). Between hands only, with the rules'
+  // own `leave`: true when one stood.
+  const removeBot = (table, t) => {
+    if (table.playing) return false;
+    const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length], ids = order.get(table) || [];
+    while (ids.length) { const id = ids.pop(); if (seats.some(p => p && p.bot && p.id === id)) { table.leave(id); return true; } }
+    const take = s => { const p = seats[s]; if (!p || !p.bot) return false; table.leave(p.id); return true; };
+    for (let s = SEAT_COUNT - 1; s >= 0; s--) if (!list.includes(s) && take(s)) return true;
+    for (let k = list.length - 1; k >= 0; k--) if (take(list[k])) return true;
+    return false;
+  };
+  // The bot counter's state, for the table panel's and the seated tab's "Computer opponents − N +", from a table's
+  // seats and whether a hand is under way: the count, whether each end may be pressed and why not (the buttons' titles),
+  // and a note under them only for a limit, never for the hand under way.
+  const BETWEEN = "Change bots between hands", MOST = NPC_MAX + " is the most \u00b7 one seat stays open for a player";
+  const botCounter = (seats, playing) => {
+    const count = botsAt(seats), full = seats.every(Boolean);
+    const addWhy = playing ? BETWEEN : count >= NPC_MAX ? MOST : full ? "No open seat" : "";
+    const removeWhy = playing ? BETWEEN : count === 0 ? "No bots at this table" : "";
+    return { count, add: !addWhy, remove: !removeWhy, addWhy, removeWhy, note: playing ? "" : count >= NPC_MAX ? MOST : full ? addWhy : "" };
+  };
+  // Every busted computer opponent refilled, between hands. A table too near pokerRules.TABLE_MAX for a full refill makes
+  // the room itself (`makeRoom` there): its richest computer opponent cashes out, or the visitor racks chips.
+  const refillBots = table => { for (const p of table.snapshot().seats) if (p && p.bot && p.stack === 0) table.refill(p.id); };
   // Ask Ooga To Move at a practice table: whether the request can wait for the seat (a bot sits there), and whether
   // it has to wait for the hand to end first (the rules empty no seat during a hand).
   const isBot = (table, seat) => { const p = table.snapshot().seats[seat]; return !!p && p.bot; };
@@ -438,7 +470,7 @@
   };
 
   BL.pokerCarry = Object.freeze({
-    NPC_MAX, NPC_COUNTS, npcSeats, botId, preseat, addBots, isBot, mustWait, freeSeat,
+    NPC_MAX, NPC_COUNTS, npcSeats, botId, preseat, addBots, removeBot, botCounter, refillBots, isBot, mustWait, freeSeat,
     LIFT_TIME, GRIP_AT, HOIST_FROM, WIND_TIME, RELEASE_TIME, RELEASE_AT, LEG_SHARE, HANDS, LIE_DEPTH, MIDDLE,
     STAND_ARMS, SIT_ARMS, SIT_LEGS, HOLD_HEAD, CARRIED_ARMS, CARRIED_LEGS, CARRIED_HEAD, CARRY_SPEED, CARRY_SPEED_SHARE, BOB,
     FIXED, MAX_SUBSTEPS, GRAVITY, SPEED_MIN, SPEED_MAX, MAX_THROW, REMOVE_DIST, TUMBLE, BODY_CLEAR,

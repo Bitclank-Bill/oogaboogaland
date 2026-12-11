@@ -1,0 +1,205 @@
+// Characters published from their owners' own repositories (docs/character-repos.md), on a page whose Worker reads them
+// (`/api/me`'s `characterRepos`). Once a page life it reads the published list, and the island room tells it of each
+// change after (`net.subscribeCharacters`). A revision the page lacks is fetched once by its digest, checked with the
+// same validator the Worker runs, and takes its character's place in the registry; a withdrawn one gives the page's own
+// back. A character this page has the code of keeps it, with the revision worn over it (characters.js `publish`), so one
+// made from that code can be dressed again on this page. Bodies already shown follow on their next equipment pass
+// (equipment.js calls `refresh` for the visitor's own Ooga and every other player's, the crew for its own): rebuilt in
+// place where the two builds have the same shape, else built anew where they stand (`outdated`), with a brief sparkle.
+(() => {
+  "use strict";
+  const BL = window.BL;
+  const LIST = "/api/characters/published", DIGEST = /^[a-f0-9]{64}$/, LIMIT = 2 * 1024 * 1024;
+  const original = new Map(), wanted = new Map(), bases = new WeakMap(), refused = new WeakMap();
+  const listeners = new Set();
+  let started = false;
+
+  const fetchText = async (url, limit) => {
+    const reply = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+    if (!reply.ok) throw new Error(`${url}: ${reply.status}`);
+    const text = await reply.text();
+    if (text.length > limit) throw new Error(`${url}: too large`);
+    return text;
+  };
+
+  // The page's own code of a character, with no revision over it; null where it has only a baked one.
+  const codeOf = (own) => own && own.source ? { ...own, baked: undefined, digest: undefined } : null;
+  // A revision as this page shows it: over its code where it has that, else on its own.
+  // Its name, look and lines are the revision's own; its code stays the page's.
+  const revision = (own, data, digest) => own && own.source ? { ...own, ...data.character, dress: own.dress, source: own.source, baked: data, digest } : BL.characterBaked.entry(data, digest);
+  // The registry back to the page's own character, or on to a published revision of it.
+  const show = (handle, character) => {
+    const current = BL.characters.get(handle);
+    if (!current || current === character) return;
+    if (!original.has(handle.toLowerCase())) original.set(handle.toLowerCase(), current);
+    BL.characters.replace(character);
+    BL.models.forgetBaked(character.handle);
+    // Its build made now, outside the frame, so a body renewed from it on the next one is a clone (models.js caches it).
+    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); } catch { /* Built when first shown. */ }
+    for (const fn of listeners) fn(character.handle);
+  };
+
+  // Compare just the authored companion, including its legs and tail. Node and mesh numbers can shift when
+  // the owner changes clothes. Compare the mesh strings directly, without decoding or serializing them again.
+  const PET_FIELDS = ["verts", "colors", "index", "sizes", "emissive", "normals"];
+  const petMeshes = (data) => {
+    const root = data.parts.dog, family = new Set(), meshes = [];
+    for (let i = root; i < data.nodes.length; i++) {
+      const node = data.nodes[i];
+      if (i !== root && !family.has(node.parent)) continue;
+      family.add(i);
+      if (node.geometry !== undefined) meshes.push(data.geometries[node.geometry]);
+    }
+    return meshes;
+  };
+  const changedPet = (before, after) => {
+    if (!Number.isInteger(after.parts.dog)) return false;
+    const b = petMeshes(after);
+    if (!b.length) return false;
+    if (!before.baked) return !BL.models.templateFor((BL.contributors || BL.characters).traitsFor(before.handle)).parts.dog;
+    if (!Number.isInteger(before.baked.parts.dog)) return true;
+    const a = petMeshes(before.baked);
+    return a.length !== b.length || a.some((mesh, i) => PET_FIELDS.some((key) => mesh[key] !== b[i][key]));
+  };
+
+  const want = async (handle, digest, live = false) => {
+    const key = String(handle).toLowerCase(), current = BL.characters.get(key);
+    if (!current || (digest !== null && !DIGEST.test(digest))) return;
+    wanted.set(key, digest);
+    if (digest === null) { const own = original.get(key) || current; if (current.baked) show(current.handle, codeOf(own) || own); return; }
+    if (current.digest === digest) return;
+    const own = original.get(key), follow = live && BL.equipment?.onPetPublication?.(current);
+    const publish = (next) => {
+      const reset = follow && changedPet(current, next.baked);
+      show(current.handle, next);
+      if (reset) return follow();
+    };
+    if (own && own.digest === digest) return publish(own);
+    let data;
+    try {
+      const text = await fetchText(`${LIST}/json/${digest}`, LIMIT);
+      data = JSON.parse(text);
+      const problem = BL.characterBaked.validate(data);
+      if (problem) throw new Error(problem);
+    } catch { return; }
+    const c = data.character, base = own || current;
+    // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner.
+    if (wanted.get(key) !== digest || c.handle !== base.handle || (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase()) return;
+    return publish(revision(own || current, data, digest));
+  };
+
+  const read = async () => {
+    try {
+      const list = JSON.parse(await fetchText(LIST, 64 * 1024));
+      // A late, cached startup list must not supersede a room notice received while it was in flight.
+      if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) {
+        if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) want(row.handle, row.digest);
+      }
+    } catch { /* The page keeps what it was built with. */ }
+  };
+
+  // A shown body whose character has changed since it was built: rebuilt in place from the new revision, whatever it
+  // wore taken off first (equipment.js puts it back on: true says so). Cheap when nothing changed (one lookup), so it
+  // runs on every equipment pass.
+  const refresh = (cave) => {
+    const traits = cave && cave.traits, name = traits && traits.name;
+    if (!name || !started) return false;
+    const character = BL.characters.get(name);
+    if (!character || (character.baked || null) === (traits.baked || null) || refused.get(cave) === character) return false;
+    if (BL.characterWardrobe && !BL.characterWardrobe.reset(cave)) { refused.set(cave, character); return false; }
+    const fresh = (BL.contributors || BL.characters).traitsFor(name), target = BL.models.templateFor(fresh);
+    const base = bases.get(cave) || cave.template, hat = BL.characterEquipment?.detach(cave);
+    const done = BL.characterWardrobe.rebuild(cave, base, target);
+    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
+    if (!done) { refused.set(cave, character); return true; }
+    bases.set(cave, base);
+    // At the height the revision was drawn at (a worn height), which the swap has already stood it on.
+    cave.traits = { ...fresh, display: traits.display, height: target.traits.height, slim: target.traits.slim };
+    BL.crew?.refreshBody(cave);
+    return true;
+  };
+
+  // A shown body that an in-place rebuild could not take to its character's newest revision (one with parts the old
+  // build lacks, or lacks parts it had: a hat drawn on, a pet): its holder builds the body anew where it stands
+  // (remote-players.js `renew`, crew.js `renewBody`). False until `refresh` has tried it.
+  const outdated = (cave) => {
+    const name = cave && cave.traits && cave.traits.name, character = name && BL.characters.get(name);
+    return !!character && refused.get(cave) === character && (character.baked || null) !== (cave.traits.baked || null);
+  };
+  // A brief rise of sparks over a body built anew in front of others, so the change reads as one; none under reduced
+  // motion. `fx` is the scene's own particle pool, which caps it.
+  let sparks = null;
+  const sparkle = (fx, cave) => {
+    if (!fx || !cave || !cave.root.visible) return;
+    try { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return; } catch { /* Shown. */ }
+    sparks ||= ["#fff6d8", "#f5c542", "#9fe7ff"].map((c) => BL.models.particleGeometry(c, 0.05, 1));
+    const p = cave.root.position, h = cave.bodyHeight || cave.traits.height || 1, base = p.y - (cave.baseY || 0);
+    for (let i = 0; i < 18; i++) {
+      const a = i / 18 * Math.PI * 2 + Math.random() * 0.3, r = 0.25 + Math.random() * 0.2, y = base + h * (0.1 + Math.random() * 0.85);
+      fx.spawnParticle(sparks[i % sparks.length], p.x + Math.cos(a) * r, y, p.z + Math.sin(a) * r, Math.cos(a) * 0.3, 0.6 + Math.random() * 0.6, Math.sin(a) * 0.3, 0.7 + Math.random() * 0.4, 4, 0, -Infinity);
+    }
+  };
+
+  // The equipment API has revisions but no save time. Remember which publication this browser
+  // actually saw with this exact choice. A first visit or a different save only establishes a baseline.
+  const PET_KEY = "ooga-pet-publication";
+  let observed, check = 0, connected = false;
+  const observePet = async ({ record, busy }) => {
+    if (busy || observed === record) return;
+    observed = record;
+    const ticket = ++check, owner = BL.net.ownCharacter();
+    const follow = owner && BL.equipment.onPetPublication(owner);
+    if (!follow) return;
+    try {
+      const { sha256 } = BL.characterCatalogSchema;
+      const choice = await sha256(JSON.stringify([BL.net.state.me.id, owner.handle, record.revision, record.wardrobe.pet]));
+      // The public list can still be cached from before the save. Only the owner's uncached status
+      // establishes order. A newer room notice or equipment change cancels this read.
+      const status = JSON.parse(await fetchText("/api/characters/repo", 64 * 1024));
+      if (ticket !== check || !Array.isArray(status.characters)) return;
+      const row = status.characters.find((r) => r.handle === owner.handle);
+      if (!row || !DIGEST.test(row.digest) || !Number.isSafeInteger(row.publishedAt) || row.publishedAt <= 0) return;
+      await want(owner.handle, row.digest);
+      const current = BL.net.ownCharacter();
+      if (ticket !== check || current?.digest !== row.digest || !current.baked) return;
+      // A mesh can be shared by many nodes. Hash its bytes only once, preserving the order of references.
+      const meshes = petMeshes(current.baked), unique = [...new Set(meshes)];
+      const fields = unique.map((mesh) => PET_FIELDS.map((key) => mesh[key]));
+      const pet = meshes.length ? await sha256(JSON.stringify([fields, meshes.map((m) => unique.indexOf(m))])) : null;
+      if (ticket !== check || BL.net.ownCharacter() !== current) return;
+      let prior;
+      try { prior = JSON.parse(localStorage.getItem(PET_KEY)); } catch { /* No usable observation. */ }
+      if (prior?.choice === choice && Number.isSafeInteger(prior.at) && prior.at > 0 && DIGEST.test(prior.digest)
+        && (prior.pet === null || DIGEST.test(prior.pet))) {
+        if (row.publishedAt < prior.at) return;
+        if (row.publishedAt > prior.at && prior.digest !== row.digest && pet && prior.pet !== pet) return await follow();
+      }
+      localStorage.setItem(PET_KEY, JSON.stringify({ choice, at: row.publishedAt, digest: row.digest, pet }));
+    } catch { /* Without reliable history keep the saved choice. Try again on refresh or reconnect. */ }
+  };
+
+  const start = () => {
+    if (started) return;
+    started = true;
+    read();
+    BL.net.subscribeCharacters((list) => {
+      for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") {
+        if (row.handle === BL.net.ownCharacter()?.handle) check++;
+        want(row.handle, row.digest, true);
+      }
+    });
+    if (BL.equipment) {
+      BL.equipment.subscribe(observePet);
+      observePet(BL.equipment.state);
+    }
+  };
+  BL.net?.subscribe((net) => {
+    if (net.characterRepos) start();
+    if (connected && net.room !== "live") observed = null;
+    if (started && !connected && net.room === "live" && BL.equipment) observePet(BL.equipment.state);
+    connected = net.room === "live";
+  });
+  // `subscribe(fn)` hears each handle whose revision this page shows anew (the studio redraws its Ooga).
+  // `forget` drops what `refresh` kept of a body its holder has built anew in place (crew.js `renewBody`).
+  BL.characterLive = { start, refresh, want, outdated, sparkle, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+})();

@@ -65,7 +65,7 @@
 // an outdoor speaker from being alone with no other player near, and `sources` names the bodyless public speakers the room
 // lists to be heard, who play at full whatever the hearing range or a crossing, as a voice link does.
 // Exports support, probe, ICE_BLOCKED, enable, listen, dropMic, preflight, cancelPreflight, devices, selectDevice, setReceiveLevel, setPlayersLevel, setMuted, toggle, leave, restart, resumed, stop,
-// setPeers, setOutdoor, subscribe, dispose, inspect, speaking, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setRadius, setKeyFilter, falloff, fades,
+// setPeers, setOutdoor, overhearTable, subscribe, dispose, inspect, speaking, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setRadius, setRail, setKeyFilter, falloff, fades,
 // RADIUS_MIN, RADIUS_MAX and stats.
 (() => {
   "use strict";
@@ -115,6 +115,10 @@
     && typeof window.AudioWorkletNode === "function" && typeof window.AudioContext === "function" ? BL.micFilter.url : "";
   // Every other player's voice at once (the speaker button's panel, sound-panel.js), for this browser on every visit.
   const PLAYERS_KEY = "oogaboogaland.voice-players-level";
+  // The microphone last picked (`selectDevice`), for this browser on every visit: a join, where nothing has been chosen
+  // this page, asks for it as an `ideal`, so a reload opens the same one and a device that is gone falls back to the
+  // browser's choice. A pick of the default (`""`) clears it and means the browser's default.
+  const MIC_KEY = "oogaboogaland.voice-mic";
   // Gains support a modest +6 dB boost on desktop as well as iOS, whose elements ignore their volume.
   // Without Web Audio, keep the element path and expose only the volume range it can actually play.
   const volumeProbe = document.createElement("audio");
@@ -125,7 +129,7 @@
   const subs = new Map();
   // Each wanted voice's publication count from the room: a new count is a microphone published again.
   const wantedGen = new Map();
-  const stats = { enabled: false, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
+  const stats = { enabled: false, rail: true, passive: false, muted: false, alone: false, micWanted: false, returning: false, speaking: false, joining: false, peers: 0, hearing: 0, error: "", micError: "", publishing: false, blocked: false, ready: false, preflight: false, preflightPending: false, permission: "unknown", deviceId: "", receiveLevel: 1, playersLevel: 1, micLevel: 0, receiveState: "off", radius: 0, held: false, reconnecting: false, yielded: 0, keyFilter: false, keyFilterOffered: !!KEY_FILTER_URL };
   const samples = new Float32Array(SAMPLES);
   const preferences = new Map();
   const duels = BL.duelListening.create();
@@ -140,6 +144,11 @@
   // Overhearing (below, `overhear`): a receive session this page opened by itself to hear the main island's public
   // conversation without joining voice. `passive` while it is up, `passiveWanted` while the bridge says the body
   // stands in that conversation, `passiveOpening` while it connects, `passiveArmed` while it waits for a first press.
+  // (so is a table in the Ember Den, for whoever sits at it or stands by it: `overhearTable`)
+  let outdoorHeard = false, tableHeard = false, tableWatched = false, tableTried = -Infinity;
+  // The Ember Den's fade by table (`overhearTable`'s `gain`): from a table's index, how loud its players play for a
+  // spectator on the floor where they stand now (0 to 1), or null to hear them at full.
+  let tableGain = null, watchedTable = -1;
   let passive = false, passiveWanted = false, passiveOpening = false, passiveArmed = false, soundWatched = false;
   // A session is up: the visitor's own voice, or the overheard conversation.
   const up = () => stats.enabled || passive;
@@ -380,9 +389,35 @@
     }
     return share;
   };
+  const RAIL_M = 8, RAIL_KEY = "oogaboogaland.voice-rail";
+  const railRange = (id) => {
+    const me = BL.net.state.self, rec = BL.net.remotes.get(id);
+    if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return 0;
+    return falloff(Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z), stats.radius ? Math.min(RAIL_M, stats.radius) : RAIL_M);
+  };
+  // Whether the visitor hears spectators at a poker table (the table's Options; on until turned off, this browser's choice).
+  try { stats.rail = localStorage.getItem(RAIL_KEY) !== "0"; } catch { /* storage refused: on */ }
+  const setRail = (on) => {
+    stats.rail = !!on;
+    try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch { /* the choice holds this page */ }
+  };
   // Two zones a crossing joins share coordinates, so a voice across it is measured too.
   const withinRange = (id) => {
-    if (!stats.radius || BL.net.voiceLink(id) === "linked" || outdoorSource(id)) return 1;
+    // At a poker table a spectator on the floor is heard from near it alone, and only while this visitor wants them.
+    const rail = BL.net.state.rail;
+    if (rail && rail.has(id)) return stats.rail ? railRange(id) : 0;
+    // A linked partner plays at full from anywhere, a table or not.
+    if (BL.net.voiceLink(id) === "linked") return 1;
+    // A player at a table heard from the floor: that table's share by the spectator's distance to it, then the hearing
+    // range as for anyone, unless it is the table followed from anywhere in the room.
+    let share = 1;
+    const tableVoices = BL.net.state.tableVoices;
+    if (tableVoices && tableVoices.has(id)) {
+      const t = BL.net.state.tableOf?.get(id);
+      share = tableGain && t !== undefined ? tableGain(t) : 1;
+      if (!share || tableWatched && (t === undefined || t === watchedTable)) return share;
+    }
+    if (!stats.radius || BL.net.voiceLink(id) === "linked" || outdoorSource(id)) return share;
     const s = BL.net.state, zone = s.zone, me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
     const frame = BL.voiceBlend.sameFrame, Z = BL.zoneMap;
@@ -390,7 +425,7 @@
     if (!across || rec.poseZone !== rec.zone) return 0;
     // An area of a land reports from its own middle (zone-map.js `offsetOf`), added back for the distance.
     const oa = Z.offsetOf(rec.zone), ob = Z.offsetOf(zone);
-    return falloff(Math.hypot(rec.x + oa.x - me.x - ob.x, rec.y - me.y, rec.z + oa.z - me.z - ob.z), stats.radius);
+    return share * falloff(Math.hypot(rec.x + oa.x - me.x - ob.x, rec.y - me.y, rec.z + oa.z - me.z - ob.z), stats.radius);
   };
   // Whether this visitor could hear player `id` where both stand now: a voice link, or one place by the room's rule
   // (`sharesPlace` in worker/src/protocol.js) and inside the hearing range. For the Online Oogas panel's faded mark.
@@ -425,8 +460,9 @@
     else s.el.muted = !on;
   };
   const nearSub = (s, id) => {
-    const want = nearness(id), near = s.near, inRange = withinRange(id), cutoff = inRange !== s.inRange;
-    if (want === near && !cutoff) return;
+    // Heard or not changes at once; a level in between (a table's fade) glides there, as the crossing's share does.
+    const want = nearness(id), near = s.near, inRange = withinRange(id), cutoff = (inRange > 0) !== (s.inRange > 0);
+    if (want === near && inRange === s.inRange) return;
     s.inRange = inRange;
     s.near = want > near ? Math.min(want, near + NEAR_STEP) : Math.max(want, near - NEAR_STEP);
     setLevel(s, cutoff);
@@ -753,8 +789,22 @@
       if (token === lifecycle) { stats.joining = false; emit(); }
     }
   };
-  const micConstraints = (deviceId = stats.deviceId) => ({ audio: { echoCancellation: true, noiseSuppression: true,
-    autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } });
+  const savedMic = () => {
+    try { return localStorage.getItem(MIC_KEY) || ""; } catch { return ""; }
+  };
+  const rememberMic = (deviceId) => {
+    try {
+      if (deviceId) localStorage.setItem(MIC_KEY, deviceId);
+      else localStorage.removeItem(MIC_KEY);
+    } catch {
+      // Storage off: the choice lasts this page.
+    }
+  };
+  const micConstraints = (deviceId = stats.deviceId, useSaved = false) => {
+    const saved = !deviceId && useSaved ? savedMic() : "";
+    return { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : saved ? { deviceId: { ideal: saved } } : {}) } };
+  };
   const devices = async () => {
     const list = await navigator.mediaDevices.enumerateDevices();
     return list.filter((device) => device.kind === "audioinput").map((device) => ({ deviceId: device.deviceId, label: device.label }));
@@ -807,7 +857,12 @@
   // the new one. A leave, reconnect or revoked microphone invalidates both awaits; a late capture is stopped.
   const selectDevice = async (deviceId) => {
     if (switchingMic || stats.joining || stats.reconnecting) return false;
-    if (!mic) return microphoneWanted ? false : preflight(deviceId);
+    if (!mic) {
+      if (microphoneWanted) return false;
+      const ok = await preflight(deviceId);
+      if (ok) rememberMic(String(deviceId || ""));
+      return ok;
+    }
     if (!stats.publishing && !stats.preflight) return false;
     const old = mic, sender = pubPc && pubSender, pc = pubPc, token = lifecycle, generation = micGeneration;
     const valid = () => mic === old && lifecycle === token && micGeneration === generation && pubPc === pc;
@@ -828,6 +883,7 @@
       dropFilter(); dropMeter();
       mic = stream; stream = null;
       stats.deviceId = String(deviceId || "");
+      rememberMic(stats.deviceId);
       track.onended = micLost;
       micMeter = ownMeter(mic);
       gate();
@@ -916,9 +972,12 @@
     emit();
     let openingReceiver = false, openingPublisher = false;
     try {
-      const stream = mic || await navigator.mediaDevices.getUserMedia(micConstraints());
+      const stream = mic || await navigator.mediaDevices.getUserMedia(micConstraints(stats.deviceId, true));
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) { for (const track of stream.getTracks()) track.stop(); return; }
       mic = stream; stats.permission = "granted";
+      // Opened on the saved pick: name it, so the pickers show it and a later capture asks for it again.
+      const opened = mic.getAudioTracks()[0]?.getSettings?.().deviceId;
+      if (!stats.deviceId && opened && opened === savedMic()) stats.deviceId = opened;
       for (const track of mic.getAudioTracks()) { track.enabled = !stats.muted; track.onended = micLost; }
       micMeter = micMeter || ownMeter(mic);
       // Never awaited: the join publishes the raw track and changes over once the filter stands.
@@ -1020,8 +1079,19 @@
     gate();
     subs.forEach(nearSub);
     if (stats.alone !== was || stats.held !== wasHeld) emit();
-    passiveWanted = scope === "main";
+    outdoorHeard = scope === "main"; passiveWanted = outdoorHeard || tableHeard;
     if (passiveWanted) overhear();
+  };
+  // Every frame from the Ember Den: whether players sit at the table the visitor is at or by. Tried again now and then, for
+  // a room or connection that was not ready.
+  // `watched`: the table is followed from anywhere in the room, so the visitor's own hearing range does not cut it off.
+  // `gain`: from a table's index, its players' share where the visitor stands (the scene's fade by distance), or null;
+  // `table`, the followed table's index, whose players alone skip the hearing range.
+  const overhearTable = (on, watched = false, gain = null, table = -1) => {
+    if (watched !== tableWatched || gain !== tableGain || table !== watchedTable) { tableWatched = watched; tableGain = gain; watchedTable = table; subs.forEach(nearSub); }
+    if (on === tableHeard && !(on && !passive && !stats.enabled && performance.now() - tableTried > 5000)) return;
+    tableHeard = on; tableTried = performance.now(); passiveWanted = outdoorHeard || on;
+    if (on) overhear();
   };
 
   // Overhearing: a signed-in player standing in the main island's public conversation hears its speakers (island
@@ -1515,5 +1585,5 @@
     playback: GAIN_PLAY ? "gain" : "element", context: audio ? audio.state : "none", relay: relayConfig !== ICE, bare,
     relayRenewals: relayRenewals.map(sample => ({ ...sample })) });
 
-  BL.voice = { support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
+  BL.voice = { overhearTable, support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
 })();

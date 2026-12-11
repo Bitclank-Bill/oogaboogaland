@@ -30,7 +30,7 @@ const app = join(root, "src", "ooga-chat");
 export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "../js/native-icons.js", "../js/donations.js", "../js/banana-panel.js", "../js/qr.js", "../js/banana-icon.js",
   "../js/jumbotron-font.js", "../js/factory-kiosk-core.js", "../js/factory-kiosk.js", "../js/donation-popup.js", "../js/chat-policy.js", "../js/emoji-data.js", "../js/reaction-policy.js",
   "../js/zone-map.js", "../js/commons-log.js", "../js/format-large.js", "../js/roster-panel.js", "../js/contributor-identities.js", "../js/activity-repos.js",
-  "../js/audience-tiles.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-throws.js", "../js/chat-hosts.js",
+  "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-throws.js", "../js/chat-hosts.js",
   // The island view (island-view.js, with the hosted chats), and its 3D view: the game's own renderer, its models and the
   // cast to build each speaker's Ooga from, what dresses it as the island does (the hat and wardrobe catalogs and the
   // modules that put them on a body), and the baked scenery's reader (OPT_IN, fetched only for a device that can carry
@@ -38,9 +38,9 @@ export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "..
   // wardrobe's pieces (`wardrobe`) and the island's props for a jetpack (`gear`).
   "../js/island-view-data.js", "../js/island-view.js", "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",
   "../js/mirror-ripples.js", "../js/mirror-body.js", "../js/dsb-water.js", "../js/gl-renderer.js", "../js/build-tasks.js", "../js/models.js", "../js/blaze.js",
-  "../js/hero-body.js", "../js/characters.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/island-scene.js", "../js/equipment-hats.js",
+  "../js/hero-body.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/island-scene.js", "../js/equipment-hats.js",
   "../js/equipment-hats.gen.js", "../js/character-equipment.js", "../js/equipment-wardrobe.js", "../js/equipment-wardrobe.gen.js",
-  "../js/character-wardrobe.js", "../js/island-view-live.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
+  "../js/reptile-pets.js", "../js/character-wardrobe.js", "../js/island-view-live.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
   "../js/hub-models.js"];
 // Deferred groups a visit fetches only on the visitor's word, never ahead of it: kept out of the idle prefetch
 // (ooga-chat-chunks.js) and the service worker's shell, so an install never downloads them either.

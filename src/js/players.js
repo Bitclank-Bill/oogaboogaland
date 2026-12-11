@@ -27,10 +27,10 @@
 // The persistent slot (reactions.js, `rec.hand` and `net.state.hand`) shows in its own column after the player's name:
 // `handEmoji`, or the raised hand in their skin tone. Each transient reaction pops up there, over the persistent one.
 // Joins (#430, `net.subscribePresence`): a player who comes online while the visitor is in the room is named on screen
-// (`hud.toast`, read out by assistive technology) and counted on the tab until the visitor looks at it
-// (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
+// (`hud.toast`, read out by assistive technology) and counted on the tab and the banner's bell until the visitor looks at the
+// tab or opens the bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
 // not named, nor is one who comes back within REJOIN_QUIET of leaving (a reconnect, a reload, a newer tab). Joins close
-// together share one message while it shows. Each counted join is a line under the panels' bell, "Bea signed in"
+// together share one message while it shows. Each counted join is a line in the banner's bell, "Bea signed in"
 // (`sheet.note`), and so is each leave, "Bea signed out", counted with the joins and never said in a message or aloud; a
 // return within REJOIN_QUIET takes that leave's line and count back (`sheet.unnote`). With "Read joins aloud" ticked (this browser's choice, in localStorage) the names are
 // spoken too, one utterance at a time: names that arrive while one plays wait and are said together after it, and the
@@ -45,7 +45,7 @@
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet"), panel = $("players-panel"), list = $("players-list"), status = $("players-status"), count = $("players-count");
   const hearing = $("players-hearing"), range = $("players-hearing-range"), rangeValue = $("players-hearing-value"), V = BL.voice;
-  const speak = $("players-speak"), speakBox = $("players-speak-input"), synth = window.speechSynthesis || null, toastBox = $("toast");
+  const speak = $("players-speak"), speakBox = $("players-speak-input"), synth = window.speechSynthesis || null;
   const muteDuels = $("players-mute-duels");
   muteDuels.addEventListener("change", () => V.setMuteDuels(muteDuels.checked));
   net.subscribeDuel(V.duel);
@@ -153,7 +153,7 @@
     presence.setAttribute("aria-label", "Online"); presence.title = "Online";
     name.className = "players-name"; label.className = "roster-label"; label.id = id;
     host.className = "roster-host"; host.hidden = true; host.setAttribute("role", "img");
-    host.setAttribute("aria-label", "Host: runs the Oogas for everyone"); host.title = "Host: runs the Oogas for everyone";
+    host.setAttribute("aria-label", "Host: keeps the island's props in step"); host.title = "Host: keeps the island's props in step";
     const mark = document.createElement("span"), hand = document.createElement("span"), react = document.createElement("span");
     mark.className = "players-mark";
     hand.className = "players-hand"; hand.hidden = true; hand.setAttribute("role", "img"); hand.setAttribute("aria-label", "Hand raised"); hand.title = "Hand raised";
@@ -259,8 +259,8 @@
   const paintCall = (row, on) => { if (row.callOn !== on) { row.callOn = on; row.call.hidden = !on; } };
   const paintMark = (row, look, login, self, host, hand = "") => {
     if (row.handShown !== hand) {
-      row.handShown = hand; row.hand.textContent = hand; row.hand.hidden = !hand;
-      const words = hand && BL.reactionPolicy.HANDS.includes(hand) ? "Hand raised" : `Pinned emoji ${hand}`;
+      row.handShown = hand; BL.reactionPolicy.show(row.hand, hand); row.hand.hidden = !hand;
+      const words = hand && BL.reactionPolicy.HANDS.includes(hand) ? "Hand raised" : `Pinned emoji ${BL.reactionPolicy.name(hand)}`;
       row.hand.title = words; row.hand.setAttribute("aria-label", words);
     }
     const blocked = !!login && BL.voice.mutedLocally(row.id), duelMuted = !self && V.mutedByDuel(row.id);
@@ -293,7 +293,7 @@
   const popRow = (row, emoji) => {
     if (!row || !row.li.isConnected) return;
     if (row.reacting) row.reacting.cancel();
-    row.react.textContent = emoji; row.react.hidden = false;
+    BL.reactionPolicy.show(row.react, emoji); row.react.hidden = false;
     const run = row.reacting = BL.reactionBar.pop(row.react);
     run.onfinish = () => {
       if (row.reacting !== run) return;
@@ -617,10 +617,11 @@
     }
     if (!BL.sheet.attending(panel)) note(`${rec.display} signed in`, "in");
     // A join adds to the message only while it is still the one on screen.
-    if (now - shownAt > TOAST_MS || toastBox.hidden || toastBox.textContent !== shownText) { shown.names.length = 0; shown.extra = 0; }
+    if (now - shownAt > TOAST_MS || !BL.hud.toastShown("joins", shownText)) { shown.names.length = 0; shown.extra = 0; }
     add(shown, rec.display);
     shownAt = now; shownText = words(shown);
-    BL.hud.toast(shownText);
+    // On a desktop in the new layout the bell's card says it at the top right instead (notification-bell.js `popsUp`).
+    if (!BL.notificationBell.popsUp()) BL.hud.toast(shownText, "joins");
     say(rec.display);
   });
   BL.sheet.watchViews(panel, () => { if (unread) setUnread(0); });

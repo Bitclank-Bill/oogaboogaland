@@ -40,8 +40,7 @@
   const rgbs = new Map(), rgb = hex => { if (!rgbs.has(hex)) rgbs.set(hex, hexToRgb(hex)); return rgbs.get(hex); };
   // A point on the arch at angle a from the ridge (positive toward +x), r from the centre: [x, y].
   const at = (a, r = RADIUS) => [r * Math.sin(a), CENTRE_Y + r * Math.cos(a)];
-  // The lift passes through the easternmost pane between two ribs on both mesh tiers.
-  const LIFT = Object.freeze({ x: 21.65, z: -26.9, half: 1.3 });
+  const LIFT = BL.pokerTreasuryLayout.lift;
   const facets = {};
   for (const tier of ["full", "lite"]) facets[tier] = JOINS[tier].map(a => at(a));
   const surfaceAt = (x, lite) => {
@@ -84,7 +83,7 @@
   const noShadow = g => { g.castShadow = false; return g; };
   const glaze = (geo, grazing) => { geo.glassOpacity = GLAZE.opacity; geo.glassGrazing = grazing; geo.fogPierce = GLAZE.pierce; return noShadow(geo); };
   // The rib: an arched gold web with a broader flange under it, foot to foot over every facet join, built at z 0.
-  const rib = lite => once(lite ? "rib-lite" : "rib", () => {
+  const rib = lite => once("rib:"+lite, () => {
     const geo = M.merge(), js = both(JOINS[lite ? "lite" : "full"]);
     band(geo, js, RADIUS - RIB.depth, RADIUS + 0.02, -RIB.web / 2, RIB.web / 2, GOLD);
     band(geo, js, RADIUS - RIB.depth - RIB.lip, RADIUS - RIB.depth, -RIB.flange / 2, RIB.flange / 2, PALE_GOLD);
@@ -153,8 +152,24 @@
       quad(glass, pts.map(([x, y]) => [x, y, z]), GLAZE.color, toward);
     }
     glaze(glass, GLAZE.wall);
-    for (const i of spokes) { const [fx, fy] = foot(i), [x, y] = arc[i]; frame.push(M.beam(fx, fy, z - 0.05, x, y, z - 0.05, 0.1, GOLD)); }
+    for (const i of spokes) {
+      const [fx, fy] = foot(i), [x, y] = arc[i];
+      frame.push(M.beam(fx, fy, z-.05, x, y, z-.05, .1, GOLD));
+    }
     return { glass, frame: M.merge(...frame) };
+  });
+  const waterfrontPane = () => once("waterfront-pane", () => {
+    const g = M.merge(), wall = BL.pokerGlazing, left = wall.WEST_X, right = -wall.SIDE_X, z = wall.END_Z;
+    // The end wall meets the back of the shaft. The other three faces meet the wing roof.
+    const {x,z:cz,half}=LIFT,x0=x-half,x1=x+half,z0=cz-half,z1=cz+half;
+    const pane=(pts,out)=>{
+      quad(g,pts,GLAZE.color,out);
+      M.face(g,g.faces[g.faces.length-1].i.slice().reverse(),rgb(GLAZE.color));
+    };
+    const flat=(a,b,c,d,y)=>pane([[a,y,c],[b,y,c],[b,y,d],[a,y,d]],[0,-1,0]);
+    flat(left,right,z1,z,FOOT);
+    flat(left,x0,z0,z1,FOOT);flat(x1,right,z0,z1,FOOT);
+    return glaze(g, GLAZE.roof);
   });
   // Every geometry of one set, for the room's record and the checks.
   const parts = (lite = false) => ({ rib: rib(lite), purlin: purlin(), ridge: ridge(), boss: lite ? null : boss(), cornice: cornice(lite), panes: panes(lite), lunette: lunette(lite) });
@@ -164,37 +179,45 @@
     return Object.freeze([(a + b) / 2, b - a]);
   }));
   const build = (lite = false) => {
-    const p = parts(lite), js = JOINS[lite ? "lite" : "full"], root = S.createNode(), glass = [...p.panes, p.lunette.glass];
+    const p = parts(lite), js = JOINS[lite ? "lite" : "full"], root = S.createNode(), glass = [...p.panes, p.lunette.glass, waterfrontPane()];
     const put = (geo, x, y, z) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); S.addChild(root, n); return n; };
+    put(waterfrontPane(), 0, 0, 0);
     put(p.cornice, 0, 0, 0); put(p.ridge, 0, 0, 0);
+    const impact=[];
     for (const z of RIBS) put(p.rib, 0, 0, z);
     if (p.boss) for (const z of RIBS.slice(1, -1)) put(p.boss, 0, 0, z);
     for (const [z, length] of BAYS) {
       p.panes.forEach((geo, k) => { for (const side of [1, -1]) {
-        if (side < 0 || k !== p.panes.length-1 || Math.abs(LIFT.z-z) >= length/2) {
-          const n = put(geo, 0, 0, z); n.scale.z = length; if (side < 0) n.rotation.y = Math.PI;
-          continue;
-        }
-        const [x0,y0] = at(js[k]), [x1,y1] = at(js[k+1]);
-        // A uniform scale in the cross section keeps each strip on the original glass plane.
-        const strip = (left,right,near,far) => {
-          const scale=(right-left)/(x1-x0);
-          const y=y0+(y1-y0)*(left-x0)/(x1-x0);
-          const n=put(geo,left-scale*x0,y-scale*y0,(near+far)/2);
-          n.scale.x=n.scale.y=scale; n.scale.z=far-near;
+        const [x0,y0]=at(js[k]),[x1,y1]=at(js[k+1]);
+        const start=z-length/2,end=z+length/2;
+        const opening={x:4.1,z:-27,half:1.28};
+        const left=Math.max(x0,Math.abs(opening.x)-opening.half),right=Math.min(x1,Math.abs(opening.x)+opening.half);
+        const near=Math.max(start,opening.z-opening.half),far=Math.min(end,opening.z+opening.half);
+        // Scale the actual facet in its own plane, including the reflected west half.
+        const strip=(a,b,lo,hi)=>{
+          if(b<=a || hi<=lo)return;
+          const scale=(b-a)/(x1-x0),y=y0+(y1-y0)*(a-x0)/(x1-x0);
+          const n=put(geo,side*(a-scale*x0),y-scale*y0,(lo+hi)/2);
+          n.scale.x=n.scale.y=scale;n.scale.z=hi-lo;
+          if(side<0)n.rotation.y=Math.PI;
+          return n;
         };
-        const near=LIFT.z-LIFT.half, far=LIFT.z+LIFT.half;
-        strip(x0,x1,z-length/2,near); strip(x0,x1,far,z+length/2);
-        strip(x0,LIFT.x-LIFT.half,near,far); strip(LIFT.x+LIFT.half,x1,near,far);
+        if(side<0 || right<=left || far<=near){strip(x0,x1,start,end);continue;}
+        strip(x0,x1,start,near);strip(x0,x1,far,end);
+        strip(x0,left,near,far);strip(right,x1,near,far);
+        if(side>0)impact.push(strip(left,right,near,far));
       } });
       // Purlins on every join between the ridge and the foot, stopping at the ribs' webs.
       for (let k = 1; k < js.length - 1; k++) for (const s of [1, -1]) {
-        const n = put(p.purlin, 0, CENTRE_Y, z); n.scale.z = length - RIB.web; n.rotation.z = -s * js[k];
+        const start=z-length/2+RIB.web/2,end=z+length/2-RIB.web/2;
+        const n=put(p.purlin,0,CENTRE_Y,(start+end)/2);n.scale.z=end-start;n.rotation.z=-s*js[k];
       }
     }
-    for (const s of [1, -1]) for (const geo of [p.lunette.glass, p.lunette.frame]) { const n = put(geo, 0, 0, 0); if (s < 0) n.rotation.y = Math.PI; }
+    for (const geo of [p.lunette.glass,p.lunette.frame]) {
+      put(geo,0,0,0);put(geo,0,0,0).rotation.y=Math.PI;
+    }
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
-    return { root, glass, dispose };
+    return { root, glass, impact, dispose };
   };
   /** Where the lunettes' mullions meet the cornice, x > 0 in order outward: the glass end walls' posts stand under them. */
   const feet = (lite = false) => JOINS[lite ? "lite" : "full"].slice(1, -1).map(a => { const [x, y] = at(a); return x * (FOOT - FAN_Y) / (y - FAN_Y); });

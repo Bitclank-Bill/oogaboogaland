@@ -872,7 +872,7 @@
       return true;
     }
     if (BL.controls.matches(e, "escape")) {
-      if (!pilot.escape()) leaveCave();
+      pilot.escape();
       return true;
     }
     return false;
@@ -2087,7 +2087,7 @@
         if (o.kind === "cabinet") return play(o.game);
         if (o.kind === "retro") return open(AM.RETRO[o.retro].id, 0);
         if (o.kind === "machine") return open(o.station.game.kind, o.station.index);
-        if (o.kind === "door") return openRaid();
+        if (o.kind === "door") return hud.toast("Walk up to the back door and use Action.");
         if (o.kind === "snack") return order();
         if (o.kind === "prizes") return openPrizes();
         const sound = TAP_SOUNDS[o.kind];
@@ -2109,7 +2109,7 @@
     };
     hud.onPreset(presetView);
     hud.onAction((action, value) => {
-      if (action === "leave") leaveCave();
+      if (action === "leave") hud.toast("Walk through the front doors to return to the island.");
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "mode-preset") return presetView(value);
       else if (action === "arcade-mute") toggleMute();
@@ -2588,5 +2588,6 @@
   BL.scenes = BL.scenes || {};
   arcadeScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch, ["attack"]); help.title = "Ooga Arcade · " + help.title; return help; };
   arcadeScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
+  arcadeScene.wayOut = () => null;
   BL.scenes.arcade = arcadeScene;
 })();

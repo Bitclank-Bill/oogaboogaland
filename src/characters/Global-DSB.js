@@ -6,6 +6,12 @@
   const { geometry, pushVert, face } = BL.models;
   const { hexToRgb } = BL.math;
 
+  const RED = "#e53935";
+  const ORANGE = "#ff7900";
+  const WHITE = "#ffffff";
+  const BLACK = "#111111";
+  const DARK = "#8b1717";
+
   const boulderGeometry = (h) => {
     const geo = geometry();
     const u = h / 16;
@@ -46,11 +52,7 @@
     for (let i = 0; i < segments; i++) {
       const next = (i + 1) % segments;
 
-      face(
-        geo,
-        [bottom, vertices[0][i], vertices[0][next]],
-        hexToRgb(colors[i % 4])
-      );
+      face(geo, [bottom, vertices[0][i], vertices[0][next]], hexToRgb(colors[i % 4]));
 
       for (let r = 0; r < rings.length - 1; r++) {
         face(geo, [
@@ -61,15 +63,11 @@
         ], hexToRgb(colors[(i + r) % 4]));
       }
 
-      face(
-        geo,
-        [
-          vertices[rings.length - 1][i],
-          top,
-          vertices[rings.length - 1][next]
-        ],
-        hexToRgb(colors[(i + 2) % 4])
-      );
+      face(geo, [
+        vertices[rings.length - 1][i],
+        top,
+        vertices[rings.length - 1][next]
+      ], hexToRgb(colors[(i + 2) % 4]));
     }
 
     return geo;
@@ -77,71 +75,80 @@
 
   BL.characters.add({
     handle: "Global-DSB",
+    github: "Global-DSB",
+    display: "Global-DSB",
+
     joined: 1761945600,
-    lastCommit: 1795350000,
+    lastCommit: 1761945600,
 
     look: {
+      skin: RED,
       bald: true,
       hairless: true,
       cleanShaven: true,
       noBrow: true,
       noPupils: true,
       face: "none",
-      height: 1.10,
-      skin: "#ed3025",
-      hair: "#ed3025",
-      fur: "#ed3025",
-      eyeColor: "#ffffff",
-      eyeGlow: 0
+      height: 1
     },
 
     voice: {
-      poke: "GLOBAL LOVES CAVEMAN LAND!",
+      poke: "OOGA BOOGA! That's my ROCCO!",
       idle: [
-        "Global loves rocks!",
-        "Global is happy!",
-        "Where is Global's boulder?",
-        "Global likes red!",
-        "Global smash big rock!",
-        "Global wants cookies!",
-        "Caveman Global is here!"
+        "Me Stone Age Global!",
+        "OOGA BOOGA!",
+        "Me love shiny Bitcoin!",
+        "Who take my boulder?",
+        "Rock is best weapon!",
+        "Rocco's not an NFT",
+        "DSB4LIFE",
+        "LVBV",
       ]
     },
 
     dress: {
-      skull(k, v) {
-        const red = k.color("#ed3025");
-        const dark = k.color("#b91d18");
-        const orange = k.color("#ff8c00");
-
-        const redJ = k.jit(red, dark, 0.08);
-
-        v.fill(-1, 7, 0, 7, -1, 5, redJ);
-
-        v.fill(2, 4, 5, 7, 6, 7, orange);
+      eyes(k, v) {
+        k.eyeCells.push(
+          [1, 4, 5],
+          [1, 5, 5],
+          [2, 4, 5],
+          [2, 5, 5],
+          [4, 4, 5],
+          [4, 5, 5],
+          [5, 4, 5],
+          [5, 5, 5]
+        );
 
         return true;
       },
 
-      eyes(k, v) {
-        const white = k.color("#ffffff");
-        const black = k.color("#080808");
+      skull(k, v) {
+        const red = k.color(RED);
+        const orange = k.color(ORANGE);
+        const white = k.color(WHITE);
+        const black = k.color(BLACK);
+        const dark = k.color(DARK);
 
-        for (const x of [1, 5]) {
-          v.set(x, 5, 5, white);
-          v.set(x, 5, 6, black);
-          k.eyeCells.push([x, 5]);
+        v.fill(0, 6, 0, 6, 0, 5, red);
+
+        for (const x of [0, 6]) {
+          v.del(x, 0, 0);
+          v.del(x, 6, 0);
+          v.del(x, 0, 5);
+          v.del(x, 6, 5);
         }
 
-        return true;
-      },
+        v.fill(1, 2, 4, 5, 5, 5, white);
+        v.fill(4, 5, 4, 5, 5, 5, white);
 
-      torso(k, v) {
-        const red = k.color("#ed3025");
-        const dark = k.color("#b91d18");
-        const redJ = k.jit(red, dark, 0.08);
+        v.set(2, 4, 5, black);
+        v.set(4, 4, 5, black);
 
-        v.fill(0, 7, 0, 7, 0, 5, redJ);
+        v.fill(2, 4, 2, 3, 6, 7, orange);
+
+        v.set(1, 1, 6, dark);
+        v.fill(2, 4, 0, 0, 6, 6, dark);
+        v.set(5, 1, 6, dark);
 
         return true;
       },

@@ -150,6 +150,28 @@
     const environmentVertices = new Float64Array((ENVIRONMENT_GRID + 1) ** 2 * 5), environmentClip = new Float64Array(40), environmentClipped = new Float64Array(40);
     const imageVertices = new Float64Array(13 * 9 * 5), imageView = mat4.create();
     let canvasMatrix = null, canvasMatrixContext = null;
+    let frostTile = null;
+    // Downsample the painted background under a frosted face before tinting it.
+    // Snap to one screen grid so neighboring faces share the same filter footprint.
+    const defocusFace = rec => {
+      const step=Math.max(6,Math.round(height*.014));
+      const x=Math.max(0,(Math.floor(rec.scrMinX/step)-1)*step), y=Math.max(0,(Math.floor(rec.scrMinY/step)-1)*step);
+      const w=Math.min(width,(Math.ceil(rec.scrMaxX/step)+1)*step)-x;
+      const h=Math.min(height,(Math.ceil(rec.scrMaxY/step)+1)*step)-y;
+      if(w<=0 || h<=0)return;
+      const cols=Math.ceil(w/step),rows=Math.ceil(h/step);
+      if(!frostTile)frostTile=document.createElement("canvas").getContext("2d");
+      if(frostTile.canvas.width<cols)frostTile.canvas.width=cols;
+      if(frostTile.canvas.height<rows)frostTile.canvas.height=rows;
+      frostTile.imageSmoothingQuality="high";
+      frostTile.drawImage(canvas,x*dpr,y*dpr,w*dpr,h*dpr,0,0,cols,rows);
+      ctx.save();ctx.clip();ctx.globalAlpha=1;
+      ctx.drawImage(frostTile.canvas,0,0,cols,rows,x,y,w,h);
+      ctx.restore();
+    };
+    // `fogPicture`'s scratch for a picture with clear parts: the picture drawn again, then filled in the fog's colour
+    // over what it covers alone. Made the first time one is fogged, grown to the canvas.
+    let fogShape = null, fogShapeContext = null;
     let canvasCoverage = new WeakMap();
     const active = [];
     let sortCapacity = 0, sortIds = new Uint32Array(0), sortKeys = new Float64Array(0), sortWork = sortScratch(0);
@@ -206,7 +228,7 @@
       if (poolUsed === pool.length) {
         const start = (pool.length % FACES_PER_PAGE) * FACE_COORDS;
         if (!start) coordinatePage = new Float32Array(FACES_PER_PAGE * FACE_COORDS);
-        pool.push({ pts: coordinatePage.subarray(start, start + FACE_COORDS), n: 0, depth: 0, depthOffset: false, style: "", coreStyle: "", line: false, lineGlow: 0, smokeOpacity: 1, mirror: false, mirrorNode: null, imageNode: null, imageA: 0, imageB: 0, imageC: 0, imageD: 0, canvasR: 1, canvasG: 1, canvasB: 1, canvasAddR: 0, canvasAddG: 0, canvasAddB: 0, mirrorMinX: 0, mirrorMaxX: 0, mirrorMinY: 0, mirrorMaxY: 0, portal: false, matrix: 0, matrixGlyph: false, matrixGlyphOpacity: 1, matrixWall: 0, matrixNx: 0, matrixNy: 0, matrixNz: 0, matrixPlane: 0, matrixCenterDepth: 0, matrixMinX: 0, matrixMaxX: 0, matrixMinY: 0, matrixMaxY: 0, matrixRed: 0, matrixGreen: 0, matrixBlue: 0, matrixCave: 0, matrixLocal: false, matrixLiving: false, matrixDynamic: false, matrixPermanentOnly: false, matrixPartial: false, matrixBacking: false, matrixFaceNx: 0, matrixFaceNy: 0, matrixFaceNz: 0, matrixFacePlane: 0, scrMinX: 0, scrMinY: 0, scrMaxX: 0, scrMaxY: 0 });
+        pool.push({ pts: coordinatePage.subarray(start, start + FACE_COORDS), n: 0, depth: 0, depthOffset: false, style: "", coreStyle: "", line: false, lineGlow: 0, smokeOpacity: 1, frost: false, mirror: false, mirrorNode: null, imageNode: null, imageA: 0, imageB: 0, imageC: 0, imageD: 0, canvasR: 1, canvasG: 1, canvasB: 1, canvasAddR: 0, canvasAddG: 0, canvasAddB: 0, mirrorMinX: 0, mirrorMaxX: 0, mirrorMinY: 0, mirrorMaxY: 0, portal: false, matrix: 0, matrixGlyph: false, matrixGlyphOpacity: 1, matrixWall: 0, matrixNx: 0, matrixNy: 0, matrixNz: 0, matrixPlane: 0, matrixCenterDepth: 0, matrixMinX: 0, matrixMaxX: 0, matrixMinY: 0, matrixMaxY: 0, matrixRed: 0, matrixGreen: 0, matrixBlue: 0, matrixCave: 0, matrixLocal: false, matrixLiving: false, matrixDynamic: false, matrixPermanentOnly: false, matrixPartial: false, matrixBacking: false, matrixFaceNx: 0, matrixFaceNy: 0, matrixFaceNz: 0, matrixFacePlane: 0, scrMinX: 0, scrMinY: 0, scrMaxX: 0, scrMaxY: 0 });
       }
       const rec = pool[poolUsed++];
       if (rec.pts.length < vertices * 2) rec.pts = new Float32Array(Math.min(CLIP_VERTICES * 2, Math.max(vertices * 2, rec.pts.length * 2)));
@@ -465,7 +487,11 @@
     };
     // Fog toward a colour; fogNear/fogFar start at 1e8/1e8+1 so it stays off until a frame sets one.
     const fogRgb = [0, 0, 0];
-    let fogNear = 1e8, fogFar = 1e8 + 1;
+    let fogNear = 1e8, fogFar = 1e8 + 1, fogCulling = false;
+    // The fog veil (`fogVeil`, only with `fog`): the background gives up that share to the fog's colour, painted over
+    // it in `veilStyle` (the fog's colour, kept as well for `pictureFog`), and so does every face's fogPierce but a `fogKeep` geometry's.
+    let fogVeil = 0, veilStyle = "";
+    const veilInts = [-1, -1, -1];
     const smooth = (value) => {
       const t = Math.max(0, Math.min(1, value));
       return t * t * (3 - 2 * t);
@@ -576,6 +602,18 @@
       return outside !== 0;
     };
     const outsideView = node => canCullBox(node) && boxOutsideView(node.world, BL.scene.boundsOf(node.geometry), node.geometry.lines?.length ? 8 : 3);
+    // As the WebGL renderer: with fog on and the frame asking (`fogCull: true`), a node whose bound lies wholly deeper
+    // than the fog's end is the fog's own colour, and is not drawn (one that shows through the fog, or a picture, still is).
+    const FOG_CENTER = [0, 0, 0];
+    const pastFog = (node) => {
+      const g = node.geometry;
+      if (!fogCulling || fogNear >= 1e8 || environmentCapture || g.fogPierce || g.imageSurface) return false;
+      const b = BL.scene.boundsOf(g), w = node.world;
+      mat4.transformPoint(FOG_CENTER, w, b.center[0], b.center[1], b.center[2]);
+      const scale = Math.sqrt(Math.max(w[0] * w[0] + w[1] * w[1] + w[2] * w[2], w[4] * w[4] + w[5] * w[5] + w[6] * w[6], w[8] * w[8] + w[9] * w[9] + w[10] * w[10]));
+      const depth = -(view[2] * FOG_CENTER[0] + view[6] * FOG_CENTER[1] + view[10] * FOG_CENTER[2] + view[14]);
+      return depth - b.radius * scale > fogFar;
+    };
     // The terrace and hall each merge hundreds of props into a single mesh.
     // Adjacent faces in these immutable meshes still belong to nearby pieces.
     // Their small bounds reject whole offscreen runs without reordering faces.
@@ -949,11 +987,12 @@
               rec.depthOffset = !!node.geometry.depthOffset;
               rec.line = false;
               rec.smokeOpacity = faceOpacity;
+              rec.frost = !!node.geometry.frostPlane;
               rec.mirror = mirrorFace;
               rec.mirrorNode = mirrorFace ? node : null;
               rec.imageNode = node.geometry.imageSurface ? node : null;
               if (node.geometry.imageSurface?.canvas) {
-                rec.imageA = face.i[0]; rec.imageB = face.i[1]; rec.imageC = face.i[2]; rec.imageD = face.i[3];
+                rec.imageA = face.i[0]; rec.imageB = face.i[1]; rec.imageC = face.i[2]; rec.imageD = count === 3 ? rec.imageC : face.i[3];
               }
               rec.scrMinX = minX; rec.scrMinY = minY; rec.scrMaxX = maxX; rec.scrMaxY = maxY;
               if (mirrorFace) {
@@ -1013,30 +1052,32 @@
               const cb = lerp(b * scorch, heat * (0.01 + ember * ember * ember * 0.74), ember * 0.9);
               const tip = node.tip > 1.5 ? 0 : node.tip || 0;
               const fog = (localMatrixGlyph ? smooth((glyphDistance - fogNear) / (fogFar - fogNear)) : Math.min(1, Math.max(0, (-rec.depth - fogNear) / (fogFar - fogNear))))
-                * (1 - (node.geometry.fogPierce || 0));
+                * (1 - (node.geometry.fogPierce || 0) * (node.geometry.fogKeep ? 1 : 1 - fogVeil));
               const beam = localMatrixGlyph ? 0 : spotEnergy(centerX, centerY, centerZ, nx, ny, nz) * (1 - Math.min(1, emissive));
               let pointR = 0, pointG = 0, pointB = 0;
               if (characterProjection && (node.geometry.characterPart || node.geometry.receiveProjection)) {
                 const {origin,shape,direction,map,pixels,hearth,vault}=characterProjection;
+                // Trace in the chapel's frame, then dot the world normal with the rotated light.
+                const chapelX=-centerZ, chapelZ=centerX;
                 const wallPanes=map.width/map.height-2;
-                const dist=(origin[0]-centerX)*shape[3], along=centerZ+dist*direction[2]-origin[2];
+                const dist=(origin[0]-chapelX)*shape[3], along=chapelZ+dist*direction[2]-origin[2];
                 let bay=Math.round(along/origin[3]), u=.5+shape[2]*(along-bay*origin[3])/shape[0];
                 let v=1-(centerY+dist*direction[1]-origin[1])/shape[1];
-                const roofU=.5+(centerX-vault[0])/vault[2],roofV=.5+(centerZ-vault[1])/vault[3];
+                const roofU=.5+(chapelX-vault[0])/vault[2],roofV=.5+(chapelZ-vault[1])/vault[3];
                 if(ny>0 && roofU>=0 && roofU<1 && roofV>=0 && roofV<1){
                   const w=map.height,at=4*(Math.floor(roofV*w)*map.width+(wallPanes+1)*w+Math.floor(roofU*w));
                   const gain=.60*ny*(1-Math.min(1,emissive))/255;
                   pointR+=pixels[at]*gain;pointG+=pixels[at+1]*gain;pointB+=pixels[at+2]*gain;
                 }
-                const hearthDist=(hearth[1]-centerZ)/direction[2];
+                const hearthDist=(hearth[1]-chapelZ)/direction[2];
                 const onHearth=hearthDist>0 && hearthDist<dist;
                 if(onHearth){
-                  bay=wallPanes;u=.5+(centerX+hearthDist*direction[0]-hearth[0])/hearth[2];
+                  bay=wallPanes;u=.5+(chapelX+hearthDist*direction[0]-hearth[0])/hearth[2];
                   v=1-(centerY+hearthDist*direction[1]-.02)/hearth[3];
                 }
                 if(dist>0 && bay>=0 && (bay<wallPanes || onHearth) && u>=0 && u<1 && v>=0 && v<1){
                   const w=map.height,at=4*(Math.floor(v*w)*map.width+bay*w+Math.floor(u*w));
-                  const gain=1.36*Math.max(0,nx*direction[0]+ny*direction[1]+nz*direction[2])*(1-Math.min(1,emissive))/255;
+                  const gain=1.36*Math.max(0,nx*direction[2]+ny*direction[1]-nz*direction[0])*(1-Math.min(1,emissive))/255;
                   pointR+=pixels[at]*gain;pointG+=pixels[at+1]*gain;pointB+=pixels[at+2]*gain;
                 }
               }
@@ -1080,11 +1121,39 @@
                   rec.canvasAddB = lerp(fogRgb[2], rec.canvasAddB, visibility);
                 }
               }
+              // Clear panes pick up the key light and become brighter toward a glancing view.
+              if (node.geometry.glassOpacity && node.geometry.glassGrazing) {
+                const dx=perspectiveWeight*(eye.x-centerX)+orthographicDepth*view[2];
+                const dy=perspectiveWeight*(eye.y-centerY)+orthographicDepth*view[6];
+                const dz=perspectiveWeight*(eye.z-centerZ)+orthographicDepth*view[10];
+                const inv=1/(Math.hypot(dx,dy,dz)||1), nv=(nx*dx+ny*dy+nz*dz)*inv;
+                const grazing=(1-Math.min(1,Math.abs(nv)))**3*node.geometry.glassGrazing;
+                const nl=nx*lightDir[0]+ny*lightDir[1]+nz*lightDir[2];
+                const glint=Math.max(0,2*nl*nv-(lightDir[0]*dx+lightDir[1]*dy+lightDir[2]*dz)*inv)**36;
+                const shine=.7*grazing+.35*glint;
+                red=lerp(red,224,shine); green=lerp(green,255,shine); blue=lerp(blue,250,shine);
+                const base=node.geometry.glassOpacity;
+                rec.smokeOpacity=faceOpacity/base*(base+(.72-base)*grazing+.12*glint);
+              }
               if (face.water === "moonlit") {
                 const range=Math.hypot(eye.x-centerX,eye.z-centerZ);
                 const swell=(.5+.5*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)) / (1+range*.027);
                 red=25+17*swell; green=54+26*swell; blue=65+27*swell;
                 rec.smokeOpacity=Math.min(.98,opacity+.44*range/(range+8));
+              } else if (face.lake && node.geometry.lakeWaves?.basin) {
+                BL.poolWater.sampleWaves(waterWave,centerX,centerZ,node.geometry.lakeWaves);
+                const sx=-waterWave[1], sz=-waterWave[2], len=Math.hypot(sx,1,sz);
+                const light=Math.max(0,(-.46*sx+.95+.64*sz)/(1.234*len));
+                const ex=eye.x-centerX, ey=eye.y-centerY, ez=eye.z-centerZ, el=Math.hypot(ex,ey,ez)||1;
+                const hx=ex/el-.46/1.234, hy=ey/el+.95/1.234, hz=ez/el+.64/1.234;
+                const glint=Math.pow(Math.max(0,(sx*hx+hy+sz*hz)/(len*(Math.hypot(hx,hy,hz)||1))),30);
+                const grazing=(1-Math.min(1,Math.abs(sx*ex+ey+sz*ez)/(len*el)))**2;
+                const shine=255*(.62*glint+.16*grazing), shade=.52+.52*light;
+                red=lerp(c[colorStart]*shade+shine,fogRgb[0],fog);
+                green=lerp(c[colorStart+1]*shade+.84*shine,fogRgb[1],fog);
+                blue=lerp(c[colorStart+2]*shade+.58*shine,fogRgb[2],fog);
+                const clear=node.geometry.lakeClear;
+                rec.smokeOpacity=clear ? opacity-clear[3]*(1-smooth(Math.min(1,Math.hypot(centerX-clear[0],centerZ-clear[1])/clear[2]))) : opacity;
               } else if (face.lake) {
                 // Match the WebGL waterfall palette and rectangular cells, including displaced wave lighting.
                 const flow = node.geometry.lakeFlow, curve = node.geometry.lakeFlowCurve;
@@ -1344,7 +1413,7 @@
       }
       if (!hiddenFromCutaway(node) && (environmentCapture || !hiddenFromCamera(node))) {
         if (node.instanceData) shadeBatch(node);
-        else if (node.geometry && !outsideView(node)) shadeNode(node);
+        else if (node.geometry && !outsideView(node) && !pastFog(node)) shadeNode(node);
       }
     };
     // Integrate each voxel face over the sample footprint: keeps small distant pixels, no screen-size cutoff.
@@ -2047,6 +2116,7 @@
         drawImageTriangle(shaded, imageVertices, a, b, d, 0, 0, width, height);
         drawImageTriangle(shaded, imageVertices, a, d, c, 0, 0, width, height);
       }
+      // No `fogPicture` here: `shaded` already carries the fog, from its record's colour (`canvasAddR` and the rest).
       ctx.restore();
       if (rec.matrix && (matrixDensity > 0 || rec.matrixPartial)) {
         // The old sampler drew only over real pigment quads. Mask its unchanged screen-space result through
@@ -2073,7 +2143,7 @@
         ctx.drawImage(canvasMatrix, left, top, w, h, left, top, w, h);
       }
     };
-    const drawImageSurface = (node) => {
+    const drawImageSurface = (node, rec) => {
       const surface = node.geometry.imageSurface, asset = surface.asset, image = surface.fallback ? surface.fallback() : asset.load();
       const dynamic = surface.dynamic === true;
       if (!surface.fallback && (dynamic ? image.readyState < 2 || image.seeking || !image.videoWidth || !image.videoHeight : !image.complete || !image.naturalWidth)) return;
@@ -2102,15 +2172,21 @@
           -(imageVertices[11] - imageVertices[1]) * scale / imageHeight, x, y);
         ctx.drawImage(image, 0, 0);
         dimPicture(surface);
+        fogPicture(node, rec, image, 1, 1);
         ctx.restore();
         return;
       }
+      // A face can cover just a sliver of the image (the chapel inlay's radial
+      // wedges). Reject tiles outside its clip, allowing a pixel for antialiasing.
+      const left = Math.max(0, rec.scrMinX - 1), top = Math.max(0, rec.scrMinY - 1);
+      const right = Math.min(width, rec.scrMaxX + 1), bottom = Math.min(height, rec.scrMaxY + 1);
       for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
         const a = (y * (columns + 1) + x) * 5, b = a + 5, c = a + (columns + 1) * 5, d = c + 5;
-        drawImageTriangle(image, imageVertices, a, b, d, 0, 0, width, height);
-        drawImageTriangle(image, imageVertices, a, d, c, 0, 0, width, height);
+        drawImageTriangle(image, imageVertices, a, b, d, left, top, right, bottom);
+        drawImageTriangle(image, imageVertices, a, d, c, left, top, right, bottom);
       }
       dimPicture(surface);
+      fogPicture(node, rec, image, columns, rows);
       ctx.restore();
     };
     // A picture, all but light added to the view, as dim as the scene asks (`pictureDim`): darkened inside its clip.
@@ -2123,7 +2199,52 @@
       ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       ctx.globalAlpha = alpha;
     };
-    let pictureDim = 1;
+    // The scene's distance fog over a picture (`pictureFog`, only with `fog`), as the WebGL renderer's picture program
+    // takes it: the fog's colour over it inside its clip, by its record's depth, less its fogPierce (a `fogKeep` one's
+    // kept, anyone else's cut by the veil). Light added to the view fades by its own alpha and takes none. A picture
+    // with clear parts (a cutout, or one blended by its alpha) takes the fog only over what it paints: `image` drawn
+    // again through `imageVertices` (`columns` by `rows` cells, as the caller just drew it) into `fogShape`, filled in
+    // the fog's colour over its own coverage, and laid over the picture. An opaque picture takes a fill over its clip.
+    // A canvas-backed picture never comes here: its shade takes the fog with the rest of its light.
+    const fogPicture = (node, rec, image, columns, rows) => {
+      if (!pictureFog) return;
+      const g = node.geometry, surface = g.imageSurface;
+      if (surface.blend === "add") return;
+      const k = Math.min(1, Math.max(0, (-rec.depth - fogNear) / (fogFar - fogNear))) * (1 - (g.fogPierce || 0) * (g.fogKeep ? 1 : 1 - fogVeil));
+      if (k <= 0) return;
+      const alpha = ctx.globalAlpha;
+      if (surface.cutout || surface.blend) {
+        const left = Math.max(0, Math.floor(rec.scrMinX) - 1), top = Math.max(0, Math.floor(rec.scrMinY) - 1);
+        const w = Math.min(width, Math.ceil(rec.scrMaxX) + 1) - left, h = Math.min(height, Math.ceil(rec.scrMaxY) + 1) - top;
+        if (w <= 0 || h <= 0) return;
+        if (!fogShape) { fogShape = document.createElement("canvas"); fogShapeContext = fogShape.getContext("2d"); }
+        // In device pixels, as the canvas is: the same CSS-pixel drawing under the same `dpr` transform, laid over 1:1.
+        const dw = Math.round(width * dpr), dh = Math.round(height * dpr);
+        if (fogShape.width < dw) fogShape.width = dw;
+        if (fogShape.height < dh) fogShape.height = dh;
+        const t = fogShapeContext;
+        t.setTransform(dpr, 0, 0, dpr, 0, 0); t.globalCompositeOperation = "source-over"; t.globalAlpha = 1; t.clearRect(left, top, w, h);
+        t.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
+        for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
+          const a = (y * (columns + 1) + x) * 5, b = a + 5, c = a + (columns + 1) * 5, d = c + 5;
+          drawImageTriangle(image, imageVertices, a, b, d, left, top, left + w, top + h, false, t);
+          drawImageTriangle(image, imageVertices, a, d, c, left, top, left + w, top + h, false, t);
+        }
+        t.globalCompositeOperation = "source-in"; t.fillStyle = veilStyle; t.fillRect(left, top, w, h);
+        t.globalCompositeOperation = "source-over";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalAlpha = alpha * k;
+        ctx.drawImage(fogShape, left * dpr, top * dpr, w * dpr, h * dpr, left, top, w, h);
+        ctx.globalAlpha = alpha;
+        return;
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = alpha * k;
+      ctx.fillStyle = veilStyle;
+      ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.globalAlpha = alpha;
+    };
+    let pictureDim = 1, pictureFog = false;
     const render = (root, camera, opts = {}) => {
       canvasShades.frame();
       pictureDim = opts.pictureDim === undefined ? 1 : Math.max(0, Math.min(1, opts.pictureDim));
@@ -2168,15 +2289,27 @@
       matrixLivingGlobal = matrix ? matrix.livingGlobal ?? 1 : 1;
       matrixSurfaces = matrixLivingSurfaces = matrixArea = matrixSamples = matrixCulled = 0;
       matrixFrame++;
+      fogCulling = opts.fogCull === true;
       if (fog) {
         fogRgb[0] = fog[0] * 255;
         fogRgb[1] = fog[1] * 255;
         fogRgb[2] = fog[2] * 255;
         fogNear = near0;
         fogFar = Math.max(far0, near0 + 1);
+        fogVeil = opts.fogVeil > 0 ? Math.min(1, opts.fogVeil) : 0;
+        pictureFog = opts.pictureFog === true;
+        if (fogVeil > 0 || pictureFog) {
+          const vr = Math.round(fogRgb[0]), vg = Math.round(fogRgb[1]), vb = Math.round(fogRgb[2]);
+          if (vr !== veilInts[0] || vg !== veilInts[1] || vb !== veilInts[2]) {
+            veilInts[0] = vr; veilInts[1] = vg; veilInts[2] = vb;
+            veilStyle = `rgb(${vr},${vg},${vb})`;
+          }
+        }
       } else {
       fogNear = 1e8;
       fogFar = 1e8 + 1;
+      fogVeil = 0;
+      pictureFog = false;
       }
       const gradientSky = !!(horizon && zenith) && !opts.viewRoots;
       if (gradientSky) buildSky(horizon, zenith);
@@ -2355,6 +2488,13 @@
             }
           }
         }
+        // The fog veil takes the background (sky, moon, clear colour) into the fog by its share.
+        if (fogVeil > 0) {
+          ctx.globalAlpha = fogVeil;
+          ctx.fillStyle = veilStyle;
+          ctx.fillRect(0, 0, width, height);
+          ctx.globalAlpha = 1;
+        }
       }
       ctx.lineJoin = "round";
       let glyphBlend = false, glyphComposite = "";
@@ -2397,6 +2537,7 @@
         } else {
           for (let k = 1; k < rec.n; k++) ctx.lineTo(rec.pts[k * 2], rec.pts[k * 2 + 1]);
           ctx.closePath();
+          if (rec.frost) defocusFace(rec);
           // A cut-out picture (a sprite) has no face of its own behind it.
           const canvasImage = rec.imageNode?.geometry.imageSurface.canvas;
           if (!canvasImage && (!rec.matrixBacking || !rec.matrixPartial) && !(rec.mirrorNode && (rec.mirrorNode.mirrorRippleOnly || rec.mirrorNode.mirrorShard && environment.valid === 63)) && !(rec.imageNode && rec.imageNode.geometry.imageSurface.cutout)) {
@@ -2414,7 +2555,7 @@
             const additive = rec.imageNode.geometry.imageSurface.blend === "add";
             if (additive) ctx.globalCompositeOperation = "lighter";
             if (rec.imageNode.geometry.imageSurface.canvas) drawCanvasSurface(rec.imageNode, rec);
-            else drawImageSurface(rec.imageNode);
+            else drawImageSurface(rec.imageNode, rec);
             rec.imageNode = null;
             if (additive) ctx.globalCompositeOperation = "source-over";
             if (lastAlpha !== 1) { ctx.globalAlpha = 1; lastAlpha = 1; }
@@ -2496,6 +2637,8 @@
         destroyEnvironment();
         canvasShades.dispose();
         if (canvasMatrix) canvasMatrix.width = canvasMatrix.height = 0;
+        if (fogShape) fogShape.width = fogShape.height = 0;
+        if (frostTile) frostTile.canvas.width = frostTile.canvas.height = 0;
         canvasCoverage = new WeakMap();
         if (!fixedW) {
           window.removeEventListener("resize", onResize);

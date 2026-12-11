@@ -2,17 +2,6 @@
   "format": 1,
   "items": [
     {
-      "id": "bitcoin-bill-straw",
-      "label": "Straw hat",
-      "creator": "Bitcoin-Bill",
-      "profile": "straw",
-      "parent": null,
-      "source": {
-        "kind": "character",
-        "handle": "Bitcoin-Bill"
-      }
-    },
-    {
       "id": "bc1gui-green-beanie",
       "label": "Green Bitcoin beanie",
       "creator": "bc1gui",
@@ -87,6 +76,94 @@
       "source": {
         "kind": "character",
         "handle": "timechainb"
+      }
+    },
+    {
+      "id": "hodldee-hood",
+      "label": "Navy hood",
+      "creator": "HodlDee",
+      "profile": "hood",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "hodldee"
+      }
+    },
+    {
+      "id": "callebtc-black-snapback",
+      "label": "Black snapback",
+      "creator": "callebtc",
+      "profile": "closed-cap",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "callebtc"
+      }
+    },
+    {
+      "id": "csuwildcat-white-snapback",
+      "label": "White snapback",
+      "creator": "csuwildcat",
+      "profile": "closed-cap",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "csuwildcat"
+      }
+    },
+    {
+      "id": "joecarlasare-red-trapper",
+      "label": "Red plaid trapper hat",
+      "creator": "joecarlasare",
+      "profile": "closed-cap",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "joecarlasare"
+      }
+    },
+    {
+      "id": "reardencode-black-hood",
+      "label": "Black hood",
+      "creator": "reardencode",
+      "profile": "hood",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "reardencode"
+      }
+    },
+    {
+      "id": "rob1ham-big-bitcoin-snapback",
+      "label": "Big Bitcoin snapback",
+      "creator": "rob1ham",
+      "profile": "closed-cap",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "rob1ham"
+      }
+    },
+    {
+      "id": "rot13maxi-wizard-hat",
+      "label": "Purple wizard hat",
+      "creator": "rot13maxi",
+      "profile": "standard",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "rot13maxi"
+      }
+    },
+    {
+      "id": "bitcoin-bill-mail-helm",
+      "label": "Mail helm",
+      "creator": "Bitcoin-Bill",
+      "profile": "hood",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "Bitcoin-Bill"
       }
     }
   ]
