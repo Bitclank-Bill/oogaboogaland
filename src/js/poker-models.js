@@ -929,7 +929,7 @@
       }
     }
     for (const f of FURNITURE) {
-      if (f.kind === "bar") for (const dx of f.stools) S.addChild(environment, node(f.x < 0 ? geo.stool : geo.tealStool, f.x + dx, 0, f.z + f.hz + .32));
+      if (f.kind === "bar") for (const dx of f.stools) S.addChild(environment, node(f.x < 0 ? geo.stool : geo.tealStool, f.x + dx, 0, f.z + f.hz + .4));
       else if (f.kind === "sofa" || f.kind === "wallSofa") {
         const n = node(geo.sofa, f.x, 0, f.z), inward = -Math.sign(f.x);
         n.rotation.y = f.x < 0 ? Math.PI : 0; S.addChild(environment, n);

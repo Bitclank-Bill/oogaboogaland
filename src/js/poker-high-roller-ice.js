@@ -3,21 +3,7 @@
   "use strict";
   const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb;
   const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),frost=rgb("#d2e7e8");
-  const {bounds,lift}=BL.pokerTreasuryLayout;
-  const top=1.115,topHalf=.178,topY=bounds.deck+top;
-  const west=bounds.x0+.15,east=bounds.x1-.15,near=bounds.z1-.15,far=bounds.z0+.15;
-  const left=lift.x-lift.half,right=lift.x+lift.half,front=lift.z+lift.half;
-  const path=[[left,front],[left,near],[west,near],[west,far],[east,far],[east,near],[right,near],[right,front]];
-  const spans=path.map(([x,z],i)=>{
-    const [xx,zz]=path[(i+1)%path.length];
-    return [Math.min(x,xx)-topHalf,Math.min(z,zz)-topHalf,Math.max(x,xx)+topHalf,Math.max(z,zz)+topHalf];
-  });
-  const onTop=(x,z)=>{
-    for(let i=0;i<spans.length;i++){
-      const s=spans[i];if(x>=s[0] && z>=s[1] && x<=s[2] && z<=s[3])return true;
-    }
-    return false;
-  };
+  const {path,top,topHalf,topY,onTop}=BL.pokerTreasuryLayout.rail;
   const finish=(g,lite,opacity)=>{
     BL.pokerIce.material(g,lite);
     if(opacity){g.glassOpacity=opacity;g.glassGrazing=.045;}

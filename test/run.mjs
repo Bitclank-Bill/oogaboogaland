@@ -11963,6 +11963,16 @@ const gameRulesChecks = async () => {
       r.fresh === false && r.pass === true && r.pot === true && r.visits === true && r.twenty === false && r.lounge === false && r.malformed === false, JSON.stringify(r));
   }
   {
+    store.clear();
+    const g = BL.game.create();
+    const saved = g.recordDenWin("Third", 500, 10) && g.recordDenWin("Fourth", 600, 11);
+    const rejected = !g.recordDenWin("Off the deck", 700, 12);
+    const wins = BL.game.create().state.emberDen.wins;
+    record("wins wall: both far rooftop poker tables survive a reload and an out-of-range table is refused",
+      saved && rejected && wins.length === 2 && wins[0].table === 11 && wins[1].table === 10, JSON.stringify(wins));
+    store.clear();
+  }
+  {
     // rule: the frozen coin's hash is the SHA-256 of the word carved on the Satoshi plinth, so the word opens it.
     // poker-ice.js needs the room's atlas to load, so its two constants are read from the source.
     const src = readFileSync(new URL("../src/js/poker-ice.js", import.meta.url), "utf8");
@@ -46111,7 +46121,8 @@ const pokerMarbleHallChecks = (BL) => {
     const ctx2d = { fillStyle: "", strokeStyle: "", lineWidth: 1, fillRect() {}, strokeRect() {} };
     const context = { window: { location: { search: "" } }, URLSearchParams, location: { search: "" }, console, performance,
       document: { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) } };
-    const sources = ["math", "scene", "compact-geometry", "models", "hero-body", "sign-glyphs", "hub-models", "jumbotron-font", "poker-marble", "poker-floor", "poker-statues"];
+    context.BL = context.window.BL = {};
+    const sources = ["math", "scene", "compact-geometry", "models", "hero-body", "sign-glyphs", "hub-models", "jumbotron-font", "poker-marble", "poker-treasury-layout", "poker-floor", "poker-statues"];
     const statueSource = readFileSync(join(root, "src/js/poker-statues.js"), "utf8");
     for (const name of sources) runInNewContext(name === "poker-statues" ? statueSource : readFileSync(join(root, `src/js/${name}.js`), "utf8"), context);
     const BL = context.window.BL, P = BL.pokerStatues, font = BL.jumbotronFont;

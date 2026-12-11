@@ -6,11 +6,12 @@
   // from the deck's ledge to the roof pane, up over the end of the hall's glass roof and down through it.
   const height=9.9,toss=11,board=3000,doors=1000,travel=5500,exit=1300;
   const warningMs=5000;
-  const {bounds,lift}=BL.pokerTreasuryLayout;
+  const {bounds,lift,rail}=BL.pokerTreasuryLayout;
   // Network poses report the height of the feet, including while the camera is above the ice.
   const overDeck=(x,y,z)=>y>=height-.001 && x>=bounds.x0 && x<=bounds.x1 && z>=bounds.z0 && z<=bounds.z1;
-  // A guest crossing the sill into the upper cabin is still on the same visit.
-  const atLanding=(x,y,z)=>Math.abs(y-height)<.45 && Math.abs(x-lift.x)<=lift.half && z>=bounds.z1 && z<=lift.z+lift.half;
+  // Keep an existing visit through a jump on the sill or a walk along the crown outside the slab.
+  const atLanding=(x,y,z)=>y>=height-.001 && y<height+2.75 &&
+    ((Math.abs(x-lift.x)<=lift.half && z>=bounds.z1 && z<=lift.z+lift.half) || rail.onTop(x,z));
   // A seated pose can place the body origin below its standing height, still atop the 1.5 m slab.
   const withinVisit=(x,y,z)=>overDeck(x,y+.35,z) || atLanding(x,y,z);
   const gateReach=210,gatePull=1250;

@@ -741,6 +741,12 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   Object.assign(low.p,{x:edge+1,y:12,z:-49});
   await room.rollerEntry(low.p,null);assert.ok(low.sent.at(-1).admitted);
   accounts.set(5,99999);room.advanceRollers();assert.ok(low.sent.at(-1).admitted);
+  const {rail,bounds}=globalThis.BL.pokerTreasuryLayout;
+  for(const pos of [{x:lift.x,y:bounds.deck+1.1,z:lift.sillZ},
+    {x:lift.x-lift.half-.1,y:rail.topY,z:lift.z},{x:lift.x+lift.half+.1,y:rail.topY,z:lift.z},
+    {x:lift.x,y:rail.topY,z:lift.z+lift.half+.1},{x:edge-.02,y:rail.topY,z:-49}]){
+    assert.ok(room.rollerPose(low.p,pos));assert.ok(protocol.rollers.guest(room.rollers,5));
+  }
   assert.ok(room.rollerPose(low.p,{x:edge-1,y:12,z:-49}));assert.equal(low.sent.at(-1).admitted,false);
   await room.rollerEntry(low.p,null);
   assert.equal(low.sent.at(-1).warningUntil,now+5000);assert.equal(a.sent.at(-1).warningUntil,0);
