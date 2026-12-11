@@ -22,6 +22,12 @@
   const SHOE = 312, CUT = 65, CUT_SPAN = 27, RIFFLES = 6, D = BL.pokerRules.DEAL;
   const SHUFFLE_S = D.GATHER + RIFFLES * (D.SPLIT + D.RIFFLE + D.BRIDGE + D.SQUARE) + D.CUT + D.HOME;
   // Seat numbers run along an open semicircle. The two ends are separated by the dealer.
+  const inRound = (phase,p) => p && (p.wager || phase !== "bets" && phase !== "result" && p.hands?.length);
+  const canTake = (state,j,practice) => {
+    if (!state || !Number.isInteger(j) || j < 0 || j >= SEATS) return false;
+    const p = state.seats[j];
+    return !p || !!p.bot && (practice || !inRound(state.phase,p));
+  };
   const fits = (seats, j, friend = 0, pair = false) => {
     if (!Number.isInteger(j) || j < 0 || j >= seats.length || seats[j]) return false;
     const left = seats[j-1], right = seats[j+1];
@@ -95,7 +101,7 @@
       if (!bot && !s.deck.length) newShoe(now);
       return touch();
     };
-    const occupied = p => p && (p.wager || s.phase !== "bets" && s.phase !== "result" && p.hands.length);
+    const occupied = p => inRound(s.phase,p);
     const leave = index => {
       if (!s.seats[index] || occupied(s.seats[index])) return false;
       s.seats[index] = null; return touch();
@@ -314,5 +320,5 @@
         if (s.phase === "insurance" && !s.seats.some(p => p && "insure" in p)) s.due = Math.min(s.due || Infinity, s.dealt || 1);
       } };
   };
-  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, HIGH_MINS, HIGH_MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, INSURE_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, value, score, totalLabel, create });
+  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, HIGH_MINS, HIGH_MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, INSURE_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, canTake, value, score, totalLabel, create });
 })();

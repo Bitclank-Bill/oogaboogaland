@@ -336,9 +336,11 @@
         pokerTables.push(view);dealers.push(view.agent);
         add(view.root,apron);
         block(x,z+PM.DEALER_Z,.45,.46);
-        block(x,z,PM.TABLE_HX,PM.TABLE_HZ);
+        block(x,z,PM.WALK_A,PM.WALK_B);
+        solids[solids.length-1].oval=true;
         for(const chair of view.chairs){
-          seats.push(chair);block(x+chair.position.x,z+chair.position.z,.36,.36);
+          seats.push(chair);block(x,z,PM.CHAIR_RADIUS,PM.CHAIR_RADIUS);
+          const solid=solids[solids.length-1];solid.oval=true;solid.chair=chair;
         }
       }
       for(let i=firstBlock;i<solids.length;i++)solids[i].top=.89;

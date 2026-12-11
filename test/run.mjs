@@ -40805,23 +40805,30 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
 } };
 // An NPC's chair at a live table claimed while it plays its hand (the link faked, as above): the visitor watches from it, and
 // what everyone else there sees meanwhile and as it changes hands.
-const pokerClaimStep = { name: "poker live claim", why: "rule: an NPC at a live table is never taken out of its hand; its chair is claimed, the claimer watching from it unseen until the NPC is done, and everyone told whose it is next", run: async b => {
+const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC at a live table is never taken out of its hand; its chair is claimed, the claimer watching from it unseen until the NPC is done, and everyone told whose it is next", run: async b => {
   const r = await b.evaluate(`(async () => {
-    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch }, sent = [], B = __ooga, M = BL.pokerModels, i = 2, t = BL.pokerRules.create();
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch }, sent = [], B = __ooga, M = BL.pokerModels, i = ${roof ? 8 : 2}, t = BL.pokerRules.create();
     let hooks = null, at = -1, pending = false, claimed = "";
     window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
-    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} });
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = venue.startsWith("hr-p") ? 11 + Number(venue.slice(4)) : Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} });
     N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
     try {
       B.go("poker"); const t0 = performance.now();
       while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
-      const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i], p = cave.root.position;
+      const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i] || BL.highRollers.places[0], p = cave.root.position;
+      const floor = ${roof} ? BL.rollerMotion.height : 0;
+      if (floor) {
+        const trip = BL.rollerMotion.createTrip(0,floor,BL.net.serverNow(),true);
+        trip.riders.push({id:N.selfId,x:p.x,z:p.z,dx:0,dz:0,start:trip.start});
+        P.receiveRollers({revision:1000,trip,guards:[],pane:{broken:false},admitted:true});
+        P.receiveRollers({revision:1001,trip:null,floor,guards:[],pane:{broken:false},admitted:true});
+      }
       t.join("u8", "Bea", false, 0); for (const [k, id] of ["a", "b", "c"].entries()) t.join("bot-" + id, "Bot " + id, true, k + 1); t.start();
       const j = t.snapshot().turn > 0 ? t.snapshot().turn : 1, c = M.SEATS[j], d = cave.bodyRadius + 0.45;
       const state = (seat = -1) => { const game = t.snapshot(seat >= 0 ? "u7" : null); game.seats[0].id = "seat-0"; if (claimed && game.seats[j].bot) game.seats[j].claimed = claimed; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat, standing: false, look: seat >= 0, pending }, clock: null } }); B.advance(1 / 30, 1 / 30); };
-      const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
+      const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = floor + cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
       p.x = T.x; p.z = T.z + M.TABLE_HZ + 1.2; B.advance(0.1, 1 / 30); stand(); B.advance(0.1, 1 / 30); state(); stand();
-      const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), word = button.firstChild.data, actor = () => P.room.tables[i].actors[j], npc = !!actor();
+      const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), word = button.firstChild.data, actor = () => (floor ? P.salons.high.poker[0] : P.room.tables[i]).actors[j], npc = !!actor();
       // Someone else's claim, as everyone else sees it: said over the chair, the NPC still in it, and nothing to press.
       claimed = "Cy"; state(); stand(); B.advance(0.1, 1 / 30);
       const theirs = { note: P.noteAt(i * 9 + j), npc: !!actor(), offered: !button.hidden && button.firstChild.data === "Claim seat" };
@@ -40846,7 +40853,7 @@ const pokerClaimStep = { name: "poker live claim", why: "rule: an NPC at a live 
   record("poker live claim: an NPC playing its hand offers its chair to claim, the claimer watches from it with the NPC playing on, the others are told whose it is next, and standing up puts the NPC back in sight",
     r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
     r.card.label === "Claim this seat" && r.card.sat && !r.card.npc && r.card.sit && r.card.told === "stand" && r.card.back && r.card.quick === "stand", JSON.stringify(r));
-} };
+} });
 // A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.
 const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a live table tops up between hands, by the button or by itself, never during a hand, and is told when they unlock 10,000", run: async b => {
   const r = await b.evaluate(`(async () => {
@@ -40926,7 +40933,45 @@ const pokerBoardStep = { name: "poker live leaderboard", why: "regression: the v
 scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
 scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });
 scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
-scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep] });
+scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(false)] });
+scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{
+  name: "terrace occupied seats", why: "regression: a player can watch, take an NPC's exact chair, open setup and stand back on the deck at every terrace table",
+  run: async b => {
+    const results = await b.evaluate(`(() => {
+      const B = __ooga, scene = BL.scenes.poker, D = scene.debug, P = D.poker, player = D.pilot.player, p = player.root.position;
+      const floor = BL.rollerMotion.height, trip = BL.rollerMotion.createTrip(0, floor, BL.net.serverNow(), true);
+      trip.riders.push({id: BL.net.state.selfId, x:p.x, z:p.z, dx:0, dz:0, start:trip.start});
+      P.receiveRollers({revision:1000, trip, guards:[], pane:{broken:false}, admitted:true});
+      P.receiveRollers({revision:1001, trip:null, floor, guards:[], pane:{broken:false}, admitted:true});
+      const frame = seconds => B.advance(seconds, 1/30);
+      // Use the visible controls, including the watch prompt a standing player gets for this very chair.
+      return BL.highRollers.places.map(q => {
+        const poker = q.kind === "poker", i = (poker ? 8 : 4) + q.index, bj = P.blackjack;
+        const j = poker ? P.session.tables[i].snapshot().seats.findIndex(s => s?.bot) : 1;
+        const seat = (poker ? BL.pokerModels.SEATS : BL.blackjackFloor.hallSeats)[j];
+        p.x = q.x + seat.x + seat.nx * 1.03; p.z = q.z + seat.z + seat.nz * 1.03; p.y = player.baseY + floor;
+        player.root.rotation.y = Math.atan2(-seat.nx,-seat.nz); frame(.2);
+        const prompt = document.querySelector(poker ? '[data-poker="approach"]' : '#blackjack-approach');
+        const watch = prompt.querySelector(poker ? '[data-poker-action="watch-near"]' : '[data-bj="watch"]');
+        const sit = prompt.querySelector(poker ? '[data-poker-action="sit-chair"]' : '[data-bj="sit"]');
+        const offered = !prompt.hidden && !sit.hidden && !watch.hidden;
+        watch.click(); frame(.1); if (poker) P.action("watch-close"); else bj.close(); frame(.2);
+        const npc = poker && P.salons.high.poker[q.index].actors[j];
+        sit.click(); frame(.15);
+        const done = document.querySelector(poker ? '[data-poker="rules-done"]' : '[data-bj="rules-done"]');
+        const seated = poker ? P.seated.heroChair === 9*i+j : bj.table === i && bj.seat === j;
+        const setup = done.closest("dialog").open, pos = npc && npc.root.position, x = pos?.x, z = pos?.z;
+        done.click(); frame(1.25);
+        const leftChair = !poker || !!npc && P.walker.npc === npc && pos.y >= floor && Math.hypot(pos.x-x,pos.z-z) > .2;
+        if (poker) P.action("depart"); else bj.close(); frame(.2);
+        return {table:i, offered, seated, setup, leftChair, stood:!bj.active && !document.body.hasAttribute("data-poker-seated") && Math.abs(p.y-player.baseY-floor) < .15};
+      });
+    })()`);
+    record("terrace occupied seats: both games offer watch and sit, give the player the selected chair, and return them to the deck; the displaced poker NPC walks away",
+      results.length === 6 && results.every(r => r.offered && r.seated && r.setup && r.leftChair && r.stood), JSON.stringify(results));
+  }
+}] });
+scene("poker", { label: "terrace live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(true)] });
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
   const show = await b.evaluate(`(() => {

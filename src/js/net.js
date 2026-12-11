@@ -1428,7 +1428,7 @@
   };
   const setPokerVoice = (table, near = null) => {
     if (Array.isArray(near) && near.length < 2) near = near.length ? near[0] : null;
-    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 15) || pokerVoice === table && sameNear(pokerNear, near)) return;
+    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table === 15 || table >= 22) || pokerVoice === table && sameNear(pokerNear, near)) return;
     if (Array.isArray(near)) near = near.slice();
     const moved = pokerVoice !== table;
     pokerVoice = state.pokerVoice = table; pokerNear = near;

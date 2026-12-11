@@ -1118,8 +1118,7 @@
   const planWalkable = (ax, az, bx, bz, y, height, actor) => walkableAt(ax, az, bx, bz, actor, false);
   /** Writes into `out` the nearest point, on rings 0.5 m apart out to 4 m in sixteen directions, where a body may stand
    *  (`plan`: whatever the chairs do). */
-  const nearestClear = (x, z, actor, out, plan = false) => {
-    const walkable = plan ? planWalkable : walkableNow;
+  const nearestClear = (x, z, actor, out, plan = false, walkable = plan ? planWalkable : walkableNow) => {
     out.x = x; out.z = z;
     if (walkable(x, z, x, z, 0, 2, actor)) return out;
     for (let ring = 1; ring <= 8; ring++) {

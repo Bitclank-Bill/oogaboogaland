@@ -454,8 +454,8 @@ export class GameHost extends DurableObject {
   }
 
   // Called by the Worker for the lobby (game-summaries.js): the game's short public summary, or null.
-  async summary(name, named = false) {
-    if (!this.bind(name) || this.highRoller || this.suite || !this.game.summary) return null;
+  async summary(name, named = false, terrace = false) {
+    if (!this.bind(name) || this.highRoller && !(terrace && named) || this.suite || !this.game.summary) return null;
     return this.game.summary(Date.now(), named);
   }
 

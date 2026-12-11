@@ -1200,7 +1200,8 @@ export class Room extends DurableObject {
     // Duels save their own attachments as they change (duel.js).
     if (msg.t === "chair-invite") {
       const q = this.players.get(msg.to);
-      const ok = q && q !== p && BLEND.group(p.zone) === "emberden" && p.pokerVoice === 8 + msg.table &&
+      const ok = q && q !== p && BLEND.group(p.zone) === "emberden" && p.pokerVoice === (msg.table < 7 ? 8 + msg.table : 20 + msg.table - 7) &&
+        (msg.table < 7 || this.deckGuest(p.id)) &&
         !p.pm.blocked.includes(q.id) && !q.pm.blocked.includes(p.id) &&
         takeToken(this.pmAccount(p).invite, PM_INVITE_HZ, p.seenAt, PM_INVITE_BURST);
       if (ok) this.send(q.ws, { t: msg.t, from: p.login, name: p.display || p.login, table: msg.table, seat: msg.seat, friend: msg.friend, min: msg.min });
@@ -1330,6 +1331,7 @@ export class Room extends DurableObject {
     } else if (msg.t === "poker-voice") {
       const near = msg.near ?? null;
       if (BLEND.group(p.zone) !== "emberden" || msg.table === p.pokerVoice && String(near) === String(p.pokerNear ?? null)) return;
+      if ((msg.table >= 16 || (Array.isArray(near) ? near.some(id => id >= 16) : near >= 16)) && !this.deckGuest(p.id)) return;
       p.pokerVoice = msg.table; p.pokerNear = near;
       p.sent = null;
       // Also closes the receiver's tracks for players at the table it left.

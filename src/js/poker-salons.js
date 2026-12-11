@@ -358,6 +358,13 @@
     for (const f of set) {
       if (feet >= f.top - BL.pilot.WALK.step) continue;
       const dx = bx - ax, dz = bz - az, w = f.w + radius, d = f.d + radius;
+      if (f.oval) {
+        const x=(ax-f.x-(f.chair?.position.x || 0))/w, z=(az-f.z-(f.chair?.position.z || 0))/d;
+        const vx=dx/w, vz=dz/d, len=vx*vx+vz*vz;
+        const t=len ? Math.max(0,Math.min(1,-(x*vx+z*vz)/len)) : 0;
+        if ((x+t*vx)**2+(z+t*vz)**2 < 1) return false;
+        continue;
+      }
       if (Math.max(ax, bx) <= f.x - w || Math.min(ax, bx) >= f.x + w || Math.max(az, bz) <= f.z - d || Math.min(az, bz) >= f.z + d) continue;
       if (Math.abs(dx * (az - f.z) - dz * (ax - f.x)) < Math.abs(dx) * d + Math.abs(dz) * w || !dx && !dz) return false;
     }

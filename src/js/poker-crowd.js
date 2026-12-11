@@ -5,27 +5,25 @@
 (() => {
   "use strict";
   const BL = window.BL, S = BL.scene;
-  const CELL = 0.5, X0 = -23 - BL.pokerFloor.WEST_EXTENSION, Z0 = -35.5, GW = 92 + BL.pokerFloor.WEST_EXTENSION / CELL, GH = 142, GN = GW * GH, NEAR = 3, WAYPOINTS = 24;
+  const CELL = 0.5, X0 = -23 - BL.pokerFloor.WEST_EXTENSION, Z0 = -35.5, GW = 92 + BL.pokerFloor.WEST_EXTENSION / CELL, GH = 142, NEAR = 3, WAYPOINTS = 24;
   const PROBE = { bodyRadius: 0.7 }, LEG = { bodyRadius: 0.4 };
   // The staff are full-sized gorillas (clankers.js's scale, 1), which step and give way at GORILLA's radius: the 0.4 they
   // kept at nine tenths of that size, grown with them.
   const GORILLA_SCALE = 1, GORILLA = { bodyRadius: 0.45 }, GORILLA_SAY_Y = 2.33;
   const DI = [1, -1, 0, 0, 1, 1, -1, -1], DJ = [0, 0, 1, -1, 1, -1, 1, -1], DC = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
-  const cellX = c => X0 + (c % GW + 0.5) * CELL, cellZ = c => Z0 + (Math.floor(c / GW) + 0.5) * CELL;
 
   // Only the casino's permanent collision layout can share a grid across visits. Custom walkability
   // functions used by callers may change between searches made with separate routers.
   // The December tree is the one seasonal blocker: the grid is laid again when the room's tree set changes (a page held
   // open across 1 December or 1 January), so routes neither pass through the tree nor avoid its empty corner.
   let hallGrid = null, hallTrees = null;
-  const gridFor = walkable => {
-    const permanent = walkable === BL.pokerModels?.walkable;
+  const gridFor = (walkable, permanent, size, cellX, cellZ) => {
     const trees = permanent ? BL.pokerModels.holidays() : null;
     if (permanent && hallGrid && hallTrees === trees) return hallGrid;
     // The hall's lattice lasts the page, so it is laid with every chair drawn out (`planWalkable`), whatever the tables do.
-    const open = new Uint8Array(GN), test = permanent ? BL.pokerModels.planWalkable : walkable;
+    const open = new Uint8Array(size), test = permanent ? BL.pokerModels.planWalkable : walkable;
     let cells = 0;
-    for (let c = 0; c < GN; c++) {
+    for (let c = 0; c < size; c++) {
       const x = cellX(c), z = cellZ(c);
       open[c] = test(x, z, x, z, 0, 2, PROBE) ? 1 : 0;
       cells += open[c];
@@ -35,19 +33,23 @@
     return grid;
   };
 
-  const router = walkable => {
-    // The 13,064 cell indices fit in 16 bits. A search stamps discovered cells positive and closed cells negative.
-    const { open, cells } = gridFor(walkable);
-    const cost = new Float32Array(GN), from = new Int16Array(GN), mark = new Int32Array(GN);
-    const heap = new Uint16Array(GN * 3), f = new Float32Array(GN * 3);
+  const router = (walkable, bounds = null) => {
+    const x0 = bounds ? bounds.x0 : X0, z0 = bounds ? bounds.z0 : Z0;
+    const width = bounds ? Math.ceil((bounds.x1-x0)/CELL) : GW;
+    const height = bounds ? Math.ceil((bounds.z1-z0)/CELL) : GH, size = width * height;
+    const cellX = c => x0 + (c % width + .5) * CELL, cellZ = c => z0 + (Math.floor(c / width) + .5) * CELL;
+    // The room and terrace grids both fit in 16 bits. A search stamps discovered cells positive and closed cells negative.
+    const { open, cells } = gridFor(walkable, !bounds && walkable === BL.pokerModels?.walkable, size, cellX, cellZ);
+    const cost = new Float32Array(size), from = new Int16Array(size), mark = new Int32Array(size);
+    const heap = new Uint16Array(size * 3), f = new Float32Array(size * 3);
     let search = 0, heapN = 0;
     // The open cell nearest (x, z) within 1.5 m, or -1.
     const nearOpen = (x, z) => {
-      const i0 = Math.floor((x - X0) / CELL), j0 = Math.floor((z - Z0) / CELL);
+      const i0 = Math.floor((x - x0) / CELL), j0 = Math.floor((z - z0) / CELL);
       let best = -1, bestD = (NEAR * CELL) ** 2;
       for (let j = j0 - NEAR; j <= j0 + NEAR; j++) for (let i = i0 - NEAR; i <= i0 + NEAR; i++) {
-        if (i < 0 || j < 0 || i >= GW || j >= GH || !open[j * GW + i]) continue;
-        const c = j * GW + i, d = (cellX(c) - x) ** 2 + (cellZ(c) - z) ** 2;
+        if (i < 0 || j < 0 || i >= width || j >= height || !open[j * width + i]) continue;
+        const c = j * width + i, d = (cellX(c) - x) ** 2 + (cellZ(c) - z) ** 2;
         if (d <= bestD) { bestD = d; best = c; }
       }
       return best;
@@ -73,7 +75,7 @@
     // A* from cell s to cell t; `from` then leads back from t to s.
     const findPath = (s, t) => {
       if (search === 0x7fffffff) { mark.fill(0); search = 0; }
-      const id = ++search, ti = t % GW, tj = Math.floor(t / GW), cap = heap.length - 8;
+      const id = ++search, ti = t % width, tj = Math.floor(t / width), cap = heap.length - 8;
       heapN = 0;
       mark[s] = id; cost[s] = 0; from[s] = -1;
       heapPush(s, 0);
@@ -82,13 +84,13 @@
         if (mark[c] === -id) continue;
         mark[c] = -id;
         if (c === t) return true;
-        const ci = c % GW, cj = Math.floor(c / GW);
+        const ci = c % width, cj = Math.floor(c / width);
         for (let k = 0; k < 8; k++) {
           const ni = ci + DI[k], nj = cj + DJ[k];
-          if (ni < 0 || nj < 0 || ni >= GW || nj >= GH) continue;
-          const nc = nj * GW + ni, g = cost[c] + DC[k];
+          if (ni < 0 || nj < 0 || ni >= width || nj >= height) continue;
+          const nc = nj * width + ni, g = cost[c] + DC[k];
           if (mark[nc] === -id || (mark[nc] === id && cost[nc] <= g) || !open[nc]) continue;
-          if (k >= 4 && (!open[cj * GW + ni] || !open[nj * GW + ci])) continue;
+          if (k >= 4 && (!open[cj * width + ni] || !open[nj * width + ci])) continue;
           mark[nc] = id; cost[nc] = g; from[nc] = c;
           const di = Math.abs(ni - ti), dj = Math.abs(nj - tj);
           if (heapN < cap) heapPush(nc, g + Math.max(di, dj) + (Math.SQRT2 - 1) * Math.min(di, dj));

@@ -185,12 +185,12 @@
     };
     const seatButtons = Array.from({length:R.SEATS}, (_,j) => button("Seat " + (j+1), "seat", j));
     pick.replaceChildren(...seatButtons);
-    const directory = BL.blackjackDirectory.create(list, (i,j,check) => open(i,j,check));
+    let roofDirectory=false;
+    const directory = BL.blackjackDirectory.create(list, (i,j,check) => open(i,j,check), places);
     const directoryAt = i => {
-      if (i >= R.TABLES) return;
       const me = presence(), online = offered();
       if (me && online) {
-        const state = table === i && link && live ? live.game : lobby[i];
+        const state = table === i && link && live ? live.game : lobby[i] || (places[i].y ? summaries[i] : null);
         directory.update(i,state,state ? "live" : lobby[i] === undefined ? "loading" : "unavailable");
       } else if (online && summaries[i]) directory.update(i,summaries[i],"watch");
       else directory.update(i,views[i],"practice");
@@ -203,7 +203,7 @@
       if (i<R.TABLES || !places[i] || i===table) return;
       const hosted=state?.seats.some(p=>p && !p.bot) ? state : null;
       if (!hosted && !summaries[i]) return;
-      models[i].sync(hosted || views[i],!hosted || !summaries[i] || calm());summaries[i]=hosted;
+      models[i].sync(hosted || views[i],!hosted || !summaries[i] || calm());summaries[i]=hosted;directoryAt(i);
     };
     const current = () => link ? live?.game : views[table];
     const SUITS = ["♣","♦","♥","♠"], RANKS = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
@@ -477,7 +477,7 @@
       showDecision(s, ready && p, dealer);
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
       text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
-      s.seats.forEach((seat, j) => { if (seatButtons[j].disabled !== !!seat) seatButtons[j].disabled = !!seat; });
+      s.seats.forEach((_, j) => { seatButtons[j].disabled = !R.canTake(s,j,!link); });
       paintRows(s, dealer); paintHands(s, dealer); marks.paint(); follow(s, dealer);
       showBoard(boards.house, dealer.shown(0), "Dealer", false, s.phase === "result");
       const hands = p ? Math.max(1, p.hands.length) : 0, split = hands > 1;
@@ -591,7 +591,7 @@
       resetDemo(table); if (rules[table].state.seats[j]?.bot) rules[table].leave(j);
       if (!rules[table].join(j, avatar.traits.name, false, 0, clock)) { hud.toast("That chair is occupied."); return; }
       // The visitor hosts: chips come to the table once they have chosen its rules.
-      practice = { awaiting: true, waiting: false, bots: 2 }; practiceRest = saved();
+      practice = { awaiting: true, waiting: false, bots: rules[table].state.seats.filter(p => p?.bot).length }; practiceRest = saved();
       mine = j; pose(); sync(table);
     };
     const award = (i, s) => {
@@ -644,7 +644,7 @@
             if (mine < 0 && !live.pending) movedSeat();
           }
           wins(i, live.game, previous?.game);
-          if (request >= 0) { const j = request; request = -1; if (live.leaving) send({ t: "sit", seat: j }); else if (mine < 0) { if (live.game.seats[j]) movedSeat(); else sit(j,seatCheck); } }
+          if (request >= 0) { const j = request; request = -1; if (live.leaving) send({ t: "sit", seat: j }); else if (mine < 0) { if (!R.canTake(live.game,j,false)) movedSeat(); else sit(j,seatCheck); } }
           paint();
         } });
       } else {
@@ -760,7 +760,7 @@
       if (a === "invite") {
         const seat = offeredSeat(), host = live?.game?.seats[mine], to = Number(invitePeer.value);
         if (seat < 0 || !host?.person || !BL.net.remotes.has(to)) { inviteOptions(); return; }
-        if (!BL.net.inviteChair(to, table, seat, host.person, live.game.rules.min)) hud.toast("Reconnect to invite a friend.");
+        if (!BL.net.inviteChair(to, places[table].y ? 7+table-R.TABLES : table, seat, host.person, live.game.rules.min)) hud.toast("Reconnect to invite a friend.");
         return;
       }
       if (a === "accept-chair") {
@@ -794,10 +794,10 @@
     const approach = sitDown => nearby >= 0 && (!sitDown || !sitPrompt.hidden) && open(Math.floor(nearby / R.SEATS), sitDown ? nearby % R.SEATS : -1);
     const step = (dt, canWalk, elapsed, compact) => {
       const invited = takeInvite?.();
-      if (invited) {
-        waitingInvite = invited;
-        if (mine >= 0 || table >= 0 && table !== invited.table) hud.toast("Your chair invitation will open when you leave this table.");
-        else if (table < 0) allowed();
+      if (invited && (invited.table < R.TABLES || invited.table >= 7)) {
+        waitingInvite = invited.table >= 7 ? { ...invited, table: R.TABLES+invited.table-7 } : invited;
+        if (mine >= 0 || table >= 0 && table !== waitingInvite.table) hud.toast("Your chair invitation will open when you leave this table.");
+        else if (table < 0) allowed(false,waitingInvite.table);
       }
       if (waitingInvite && mine < 0 && (table < 0 || table === waitingInvite.table) && presence() && (table === waitingInvite.table || allowed(true,waitingInvite.table))) {
         const offer = waitingInvite; waitingInvite = null;
@@ -814,10 +814,10 @@
           " · Seat " + (next%R.SEATS+1);
       }
       if (next >= 0) {
-        const i = Math.floor(next/R.SEATS), seats = (railAt === i && railView || summaries[i] || views[i]).seats;
+        const i = Math.floor(next/R.SEATS), state = railAt === i && railView || summaries[i] || lobby[i] || views[i];
         // (the visitor's own chair, still held for them, is theirs to sit back down in)
         const own = held?.seat === next && departures.has(held.token) || !!BL.net.state.me && lobby[i]?.seats[next%R.SEATS]?.login === BL.net.state.me.login;
-        const taken = !!seats[next%R.SEATS] && !own;
+        const taken = !own && !R.canTake(state,next%R.SEATS,state === views[i]);
         if (sitPrompt.hidden !== taken) sitPrompt.hidden = taken;
       }
       for (let i = 0; i < places.length; i++) {
@@ -869,20 +869,20 @@
     };
     const poll = async () => {
       polling = true;
-      const who = presence();
+      const who = presence(), roof=roofDirectory && !!who, start=roof ? R.TABLES : 0, end=roof ? places.length : R.TABLES;
       try {
-        const res = await fetch("/api/games/blackjack" + (who ? "?seating=1" : ""));
+        const res = await fetch("/api/games/blackjack" + (roof ? "?seating=high-rollers" : who ? "?seating=1" : ""));
         if (!res.ok) throw new Error("directory unavailable");
-        const data = await res.json(); if (dead || who !== presence() || !data.venues || !offered()) return;
-        for (let i = 0; i < R.TABLES; i++) {
-          const state = data.venues["blackjack-" + (i+1)];
+        const data = await res.json(); if (dead || who !== presence() || roof !== (roofDirectory && !!who) || !data.venues || !offered()) return;
+        for (let i = start; i < end; i++) {
+          const state = data.venues[places[i].name || "blackjack-"+(i+1)];
           const wasHosted = !!summaries[i]; lobby[i] = state || null;
           summaries[i] = state?.seats?.some(s => s && !s.bot) ? state : null;
           if (i !== table && (i !== railAt || !summaries[i]) && (summaries[i] || wasHosted)) models[i].sync(summaries[i] || views[i], true);
           directoryAt(i);
         }
       } catch {
-        if (!dead && who === presence()) for (let i=0;i<R.TABLES;i++) { lobby[i] = null; directoryAt(i); }
+        if (!dead && who === presence()) for (let i=start;i<end;i++) { lobby[i] = null; directoryAt(i); }
       } finally { polling = false; }
     };
     const remotePose = (cave,rec) => {
@@ -907,11 +907,11 @@
       if (link && live) { models[table].sync(live.game, true); paint(); }
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
-    return { open, close, observe, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
+    return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
       get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
       accountChanged() { if (directoryAccount !== presence()) waitingInvite = null; if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;
-        for (let i=0;i<R.TABLES;i++) directoryAt(i);
+        for (let i=0;i<places.length;i++) directoryAt(i);
       } },
       orbit(dx, dy) {
         if (glance) setGlance(0);

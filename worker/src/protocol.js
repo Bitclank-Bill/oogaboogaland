@@ -47,7 +47,7 @@ import "../../src/js/reaction-policy.js";
 // Client → room:  { t: "pose", x, y, z, yaw }   the driven body's feet and heading, at most MOVE_HZ
 //                 { t: "body", name }            Ooga handle, `gorilla:<handle>` for its companion, or null
 //                 { t: "zone", name }            where that body is (see Zones below)
-//                 { t: "poker-voice", table, near? }   0-14 while seated at a casino table, null for the Ember Den floor, where
+//                 { t: "poker-voice", table, near? }   0-14 in the hall or 16-21 on the terrace while seated at a casino table, null for the Ember Den floor, where
 //                                                `near` is the table stood by or watched, whose players are heard, or a
 //                                                list of up to POKER_NEAR_MAX such tables (the page fades each by distance)
 //                 { t: "blend", to, k }          crossing toward voice group `to`, k of BLEND.STEPS along (null, 0: none)
@@ -430,8 +430,8 @@ export const parseClientMessage = (text) => {
   if (msg.t === "bf") return BLOCK.parse(msg);
   if (msg.t === "chair-invite") {
     const { to, table, seat, friend, min } = msg;
-    if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 7 ||
-        !Number.isInteger(seat) || seat < 0 || seat >= 7 || ![10, 20, 50, 100].includes(min) ||
+    if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 9 ||
+        !Number.isInteger(seat) || seat < 0 || seat >= 7 || !(table < 7 ? [10, 20, 50, 100] : [500, 1000, 2500, 5000]).includes(min) ||
         typeof friend !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(friend)) return null;
     return { t: msg.t, to, table, seat, friend, min };
   }
@@ -579,7 +579,7 @@ export const parseClientMessage = (text) => {
   if (msg.t === "back") return BACK_WHY.includes(msg.why) && Number.isInteger(msg.code) && msg.code >= 0 && msg.code <= 4999 && typeof msg.clean === "boolean"
     && Number.isInteger(msg.down) && msg.down >= 0 && msg.down <= 86400000 ? { t: "back", why: msg.why, code: msg.code, clean: msg.clean, down: msg.down } : null;
   if (msg.t === "poker-voice") {
-    const table = (v) => Number.isInteger(v) && v >= 0 && v < 15;
+    const table = (v) => Number.isInteger(v) && v >= 0 && v !== 15 && v < 22;
     if (msg.table !== null) return table(msg.table) ? { t: "poker-voice", table: msg.table } : null;
     // A list of tables in reach, nearest first: kept to the first POKER_NEAR_MAX valid, distinct ones, sorted so the same
     // set always reads the same; one alone stays the single number an older page sends.
