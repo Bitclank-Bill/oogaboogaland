@@ -4,10 +4,11 @@
 //
 // Memory. `create()` makes a table's mind; the host hands it what the table does in public (`hear`, from the rules'
 // `watch`): who is dealt in, every action, and the hands turned up at a showdown. From those it keeps, for each seat id
-// it has seen (an NPC's, or `u<account>` for a person, so a person is remembered across sittings at that table), how
+// it has seen (an NPC's, or `u<account>` for a person), how
 // often they put chips in preflop (VPIP), raise preflop (PFR) and reraise a raise, how often they fold to a bet after the
 // flop, how much of their postflop play is betting and raising rather than calling, and, from what they showed down
-// after betting, how often that betting was a bluff. Each reads as its count blended with a prior until it has enough
+// after betting, how often that betting was a bluff. The host lets go of a person's counts when their account is
+// deleted (`forget`), and its saved record holds a person's only while they sit at the table (`dump`'s `keep`). Each reads as its count blended with a prior until it has enough
 // hands to stand alone (`read`). It keeps at most MEMORY people, forgetting whoever it saw least recently, and goes
 // into the table's saved record (`dump`, `load`), so a restarted table remembers.
 //
@@ -317,7 +318,22 @@
       return fold;
     };
 
-    const dump = () => ({ v: 1, seq, people: [...people].map(([id, p]) => [id, FIELDS.map(k => p[k])]), hand: hand ? JSON.parse(JSON.stringify(hand)) : null });
+    // Everything kept about `id` let go: its counts and its part in the hand under way, which it no longer learns from.
+    const forget = id => {
+      people.delete(id);
+      if (!hand) return;
+      delete hand.pre[id]; delete hand.acts[id]; delete hand.flags[id];
+      if (hand.preAgg === id) hand.preAgg = "";
+    };
+    // The memory for the table's record, holding only the ids `keep` allows (the host keeps a person only while seated).
+    const dump = (keep = () => true) => {
+      const h = hand ? JSON.parse(JSON.stringify(hand)) : null;
+      if (h) {
+        for (const id of Object.keys(h.acts)) if (!keep(id)) { delete h.pre[id]; delete h.acts[id]; delete h.flags[id]; }
+        if (h.preAgg && !keep(h.preAgg)) h.preAgg = "";
+      }
+      return { v: 1, seq, people: [...people].filter(([id]) => keep(id)).map(([id, p]) => [id, FIELDS.map(k => p[k])]), hand: h };
+    };
     // A record put back, checked as it comes: anything not as `dump` made it is left out.
     const load = d => {
       people.clear(); hand = null; seq = 0;
@@ -333,7 +349,7 @@
       if (x && typeof x === "object" && Array.isArray(x.raises) && x.raises.length === 4 && typeof x.preAgg === "string" && x.pre && x.acts && x.flags
         && Object.values(x.acts).every(a => Array.isArray(a) && a.length === 4)) hand = x;
     };
-    return { hear, decide, dump, load, read: readOf, get size() { return people.size; } };
+    return { hear, decide, forget, dump, load, read: readOf, get size() { return people.size; } };
   };
   BL.pokerMind = { create, MEMORY, ROLLOUTS, standing, fit };
 })();

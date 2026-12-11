@@ -2531,3 +2531,32 @@ test("a high roller table's NPCs play from its own memory, which goes into its r
   plain.message({ id: 2, login: "p2", display: "Two" }, { t: "sit", seat: [0, 1, 2, 3, 4, 5, 6, 7, 8].find((k) => !plain.debug.rules.snapshot(null).seats[k]) }, 1.7e12);
   assert.equal("mind" in (plain.save() || {}), false, "a table downstairs keeps no mind");
 });
+
+test("a high roller table's mind keeps a person in its record only while they sit there, and an account deleted is erased from it at once", () => {
+  const HIGH = "poker:hr-p1:v1";
+  const g = create(1.7e12, {}, HIGH, rich(1, 2)), rules = g.debug.rules, mind = g.debug.mind;
+  const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
+  const freeSeat = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].find((k) => !rules.snapshot(null).seats[k]);
+  const seated = (id) => rules.snapshot(null).seats.some((s) => s && s.id === id);
+  const kept = () => g.save().mind.people.map(([id]) => id);
+  let now = 1.7e12;
+  const until = (done) => { for (let n = 0; n < 3000 && !done(); n++) { now += 1000; g.step(now); } assert.ok(done()); };
+  g.join(p1, now); g.join(p2, now);
+  g.message(p1, { t: "sit", seat: freeSeat() }, now);
+  g.message(p1, { t: "setup", blinds: 0, act: 30, bots: 3, stack: RULES.HIGH_STACKS[0] }, now);
+  g.message(p2, { t: "sit", seat: freeSeat() }, now);
+  until(() => rules.snapshot(null).hand >= 4 && mind.read("u2").hands > 0);
+  assert.ok(kept().includes("u1") && kept().includes("u2"), "both seated players are kept");
+  g.message(p2, { t: "stand" }, now);
+  until(() => !seated("u2"));
+  assert.ok(!kept().includes("u2"), "one who stood is left out of the record");
+  assert.ok(!JSON.stringify(g.save().mind.hand || {}).includes('"u2"'), "and out of the hand it holds");
+  g.forget(2, now);
+  assert.equal(mind.read("u2").hands, 0, "a deleted account is forgotten by the object too");
+  until(() => rules.playing && rules.snapshot(null).seats.some((s) => s && s.id === "u1" && s.inHand));
+  g.forget(1, now);
+  assert.equal(mind.read("u1").hands, 0);
+  assert.ok(!JSON.stringify(mind.dump()).includes('"u1"'), "a deleted account dealt into the hand under way leaves no trace in the mind");
+  const record = g.save();
+  assert.ok(!record || !JSON.stringify(record.mind).includes('"u1"'), "nor in the record");
+});

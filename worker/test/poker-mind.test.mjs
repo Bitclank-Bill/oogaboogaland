@@ -92,3 +92,18 @@ test("a hand's standing and its fit to a board", () => {
   assert.equal(MIND.fit(c(10, 0), c(4, 0), [c(13, 0), c(8, 0), c(3, 2)], 3), 1, "four to a flush is a draw");
   assert.equal(MIND.fit(c(10, 0), c(4, 0), [c(13, 0), c(8, 0), c(3, 2), c(2, 3), c(5, 1)], 5), 0, "a missed draw on the river is nothing");
 });
+
+test("a mind forgets a seat whole, its part in the hand under way too, and dumps only the ids it is told to keep", () => {
+  const mind = MIND.create();
+  mind.hear({ t: "deal", ids: ["u9", "bot-1", "u8"], big: 10 });
+  mind.hear({ t: "act", id: "u9", street: 0, kind: "raise", call: 10, pot: 15 });
+  mind.hear({ t: "act", id: "bot-1", street: 0, kind: "call", call: 20, pot: 45 });
+  const kept = mind.dump((id) => id !== "u8");
+  assert.deepEqual(kept.people.map(([id]) => id).sort(), ["bot-1", "u9"]);
+  assert.ok(!JSON.stringify(kept).includes("u8"), "a seat not kept is in neither the counts nor the hand");
+  mind.forget("u9");
+  assert.equal(mind.read("u9").hands, 0);
+  assert.ok(!JSON.stringify(mind.dump()).includes("u9"), "nor anywhere after it is forgotten, though it raised");
+  mind.hear({ t: "act", id: "u9", street: 0, kind: "raise", call: 10, pot: 60 });
+  assert.equal(mind.read("u9").hands, 0, "and it learns nothing more of that seat in the hand");
+});

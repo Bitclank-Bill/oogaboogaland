@@ -90,10 +90,11 @@ has nine player seats plus a suited gorilla dealer.
 
 The computer opponents at the High Rollers tables play a stronger game than the
 ones downstairs, and each table remembers who it has played (`src/js/poker-mind.js`).
-It counts, for every seat it deals in (a person by their account, so across
-visits while the table keeps its record), how often they put chips in and raise
+It counts, for every seat it deals in, how often they put chips in and raise
 before the flop, reraise, fold to a bet, bet rather than call, and, from the hands
-turned up at a showdown, how often their betting was a bluff. Its opponents play
+turned up at a showdown, how often their betting was a bluff. A person's counts
+go into the table's saved record only while they sit at it, and deleting your
+account erases them at once. Its opponents play
 position-based ranges, put everyone on a range narrowed by those counts and by
 how each street's betting fit the board, and from their equity against those
 ranges they value-bet thinner against players who never fold, bluff those who

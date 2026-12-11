@@ -920,10 +920,12 @@ const create = (now, env, name = "") => {
     },
     /** The table's record while a person is seated or the table is kept (null otherwise): enough to carry on the same hand after a restart. */
     save() {
+      // (the mind's counts on a person go into it only while they sit here and have not deleted their account; an NPC's always)
+      const remembered = (seatId) => { const q = personAt(seatId); return seatId[0] !== "u" || !!q && !q.forgotten && seatOf(q) >= 0; };
       if (!setup.kept && ![...people.values()].some((q) => seatOf(q) >= 0)) return null;
       // (a kept table with nobody seated keeps no one's id or name: its people's rows go, the chips owed stay to be paid)
       const seated = [...people.values()].some((q) => seatOf(q) >= 0);
-      return { v: 1, rules: rules.dump(), people: seated ? [...people.values()].map((q) => PERSON.map((k) => q[k])) : [], turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, held: [...held], debts: [...debts], displaced: [...displaced], ...(mind ? { mind: mind.dump() } : null) };
+      return { v: 1, rules: rules.dump(), people: seated ? [...people.values()].map((q) => PERSON.map((k) => q[k])) : [], turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, held: [...held], debts: [...debts], displaced: [...displaced], ...(mind ? { mind: mind.dump(remembered) } : null) };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
@@ -1006,6 +1008,8 @@ const create = (now, env, name = "") => {
      * checked or folded meanwhile, and nothing more written for it. True when the table changed. */
     forget(id, at) {
       writes.delete(id); held.delete(id); debts.delete(id);
+      // (and everything the table's mind learned of them, at once, seated or not)
+      if (mind) mind.forget("u" + id);
       const q = people.get(id);
       if (!q) return false;
       q.forgotten = true; q.pending = NONE;
@@ -1034,7 +1038,7 @@ const create = (now, env, name = "") => {
       const s = rules.snapshot(null);
       return { hand: s.hand, phase: s.phase, people: s.seats.filter((x) => x && !x.bot).length, npcs: s.seats.filter((x) => x && x.bot).length, watching: connected };
     },
-    debug: { rules, people, turn, setup }
+    debug: { rules, people, turn, setup, mind }
   };
 };
 
