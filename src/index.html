@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' https://stream.noderunnersradio.com https://s2.radio.co; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+    content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: https://stream.noderunnersradio.com https://s2.radio.co; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0a0a0b">
@@ -24,6 +24,7 @@
 </head>
 
 <body>
+  <aside id="chair-invitation" aria-label="Blackjack invitation" hidden><p role="status"></p><button type="button">View chair</button><button type="button">Dismiss</button></aside>
   <main class="stage" id="stage">
     <canvas id="scene"
       aria-label="3D view of a floating island of caves and, inside the lab cave, EntropyLab contributors eating a pile of donated bananas"></canvas>
@@ -170,6 +171,7 @@
         <p data-scene="studio" hidden>Studio</p>
         <p data-scene="factory" data-zone-line hidden>Lightning Factory</p>
         <p data-scene="hangar" data-zone-line hidden>Lightning Jet Hangar</p>
+        <p data-scene="cleanroom" data-zone-line hidden>EntropyLab</p>
         <p data-scene="bifrost" data-zone-line hidden>₿IFRÖST</p>
         <p data-scene="keep" data-zone-line hidden>VALHODL</p>
         <p data-scene="keephalls" data-zone-line hidden>VALHODL</p>
@@ -227,6 +229,12 @@
         <button type="button" data-preset="runway">Runway</button>
         <button type="button" data-action="hangar-mute">Sound</button>
         <button type="button" class="leave" data-action="leave">Factory</button>
+      </nav>
+      <nav class="presets" aria-label="EntropyLab" data-scene="cleanroom" hidden>
+        <button type="button" data-preset="lobby">Lobby</button>
+        <button type="button" data-preset="airlock">Airlock</button>
+        <button type="button" data-preset="floor">Lab floor</button>
+        <button type="button" class="leave" data-action="leave">Island</button>
       </nav>
       <nav class="presets" aria-label="Thro-ball" data-scene="skee" hidden>
         <button type="button" data-action="carnival-mute">Sound</button>
@@ -304,7 +312,7 @@
         <button type="button" data-action="arcade-mute">Sound</button>
         <!-- HALLOWEEN: out of the ghost hunt under way, back to the arena's hallway (scene-arcade.js shows it while hunting). -->
         <button type="button" class="leave" data-action="ghost-exit" id="ghost-exit" hidden>Exit<span> hunt</span></button>
-        <button type="button" class="leave" data-action="leave">Leave<span> cave</span></button>
+        <button type="button" class="leave" data-action="leave">Leave<span> arcade</span></button>
       </nav>
       <nav class="presets" aria-label="Race" data-scene="race" hidden>
         <button type="button" data-action="garage" id="race-garage-btn">Garage</button>
@@ -319,6 +327,7 @@
           <circle cx="15" cy="12.25" r="1" fill="currentColor" stroke="none"/>
           <circle cx="17" cy="10.25" r="1" fill="currentColor" stroke="none"/>
         </svg>
+        <span class="banner-label" aria-hidden="true">Controls</span>
       </button>
       <button type="button" class="mode-hud environment-sound" id="environment-sound"
         aria-label="Sound levels" title="Sound levels · M mutes game sounds" data-muted="false"
@@ -328,6 +337,7 @@
           <path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
           <path class="sound-muted" d="m16 9 6 6m0-6-6 6"/>
         </svg>
+        <span class="banner-label" aria-hidden="true">Sound</span>
       </button>
       <!-- Sign in with GitHub, and out again, left of the controls button wherever the page has a backend (hud.js
            showAccount, which sets its action): the same two actions as the Contributing Oogas panel's account row. -->
@@ -336,7 +346,30 @@
           <path class="account-in" d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M3 12h11m-4-4 4 4-4 4"/>
           <path class="account-out" d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M9 12h12m-4-4 4 4-4 4"/>
         </svg>
+        <span class="banner-label" aria-hidden="true"></span>
       </button>
+      <!-- Every notification for a signed-in visitor, left of the Sign in button (notification-bell.js): the island's, which
+           the panels count, and reviews on their own pull requests. Its press opens #notifications under it; signed out,
+           it shows too, and its list says what signing in brings. -->
+      <button type="button" class="mode-hud notification-bell" id="notification-bell" aria-label="Notifications" title="Notifications"
+        aria-haspopup="dialog" aria-controls="notifications" aria-expanded="false" data-unseen="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.9H4.4z"/>
+          <path d="M10 21a2.1 2.1 0 0 0 4 0"/>
+        </svg>
+        <span class="notification-count" id="notification-bell-count" hidden></span>
+        <span class="banner-label" aria-hidden="true">Alerts</span>
+      </button>
+      <p class="notification-live" id="notification-bell-live" aria-live="polite"></p>
+      <!-- The new layout's rail at the top right (game-menu.js, only under ui=next): the bell and, while signed out, Sign in
+           move into it beside the menu, which holds Map and the panels. -->
+      <div class="rail" id="rail" hidden>
+        <button type="button" class="rail-button" id="rail-menu" aria-label="Menu" title="Menu" aria-haspopup="dialog" aria-controls="game-menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
       <nav class="presets" aria-label="Timechain Sphere room" data-scene="timechain" hidden>
         <button type="button" data-action="lecture-programme" id="lecture-programme" hidden>Lectures</button>
         <button type="button" data-action="lecture-start" id="lecture-start" hidden>Start lecture 1</button>
@@ -350,7 +383,6 @@
         <button type="button" class="leave" data-action="leave">Leave<span> room</span></button>
       </nav>
       <nav class="presets" aria-label="₿IFRÖST" data-scene="bifrost" hidden>
-        <button type="button" data-action="cave-directory" id="cave-directory-button">Caves and lands</button>
         <button type="button" data-preset="core">Core</button>
         <button type="button" data-preset="dsb">DSB</button>
         <button type="button" data-preset="poker">Poker</button>
@@ -444,6 +476,7 @@
           </div>
           <a class="link" href="/auth/login?next=%2F%3Fscene%3Dstudio" id="studio-hat-signin" hidden>Sign in with GitHub to save</a>
           <a class="link" href="/?scene=studio" id="studio-hat-link" hidden>Open the hosted studio to save</a>
+          <a class="link" href="https://github.com/" id="studio-repo-link" target="_blank" rel="noopener noreferrer" hidden>Install the island's GitHub App</a>
         </div>
         <h3 class="section-head">File</h3>
         <div class="studio-file">
@@ -464,7 +497,7 @@
       <p id="equipment-update-status" role="status"></p>
     </section>
 
-    <aside class="sheet" id="sheet" data-open="false" data-dock="side" data-paired="false">
+    <aside class="sheet" id="sheet" data-open="false" data-dock="side">
       <nav class="sheet-panels" role="tablist" aria-label="Island panels">
         <button type="button" class="sheet-toggle sheet-toggle-bananas" id="sheet-bananas" role="tab"
           data-tab="bananas" aria-selected="false" aria-controls="bananas-panel" aria-label="Bananas and top donors">
@@ -486,6 +519,11 @@
           <span class="sheet-tab-face" data-native-icon="chat"><span class="tab-count" hidden></span>
           </span>
         </button>
+        <button type="button" class="sheet-toggle sheet-toggle-poker" role="tab" data-tab="poker"
+          aria-selected="false" id="poker-tab" aria-controls="poker-panel" aria-label="Ember Den" hidden>
+          <span class="sheet-tab-face" data-native-icon="poker">
+          </span>
+        </button>
         <button type="button" class="sheet-toggle sheet-toggle-cloud" role="tab" data-tab="cloud"
           aria-selected="false" id="cloud-tab" aria-controls="cloud-panel" aria-label="Ooga Chat" hidden>
           <span class="sheet-tab-face" data-native-icon="cloud"><span class="tab-count" hidden></span>
@@ -495,6 +533,66 @@
       <button type="button" class="sheet-expand" id="sheet-expand" data-dir="up" aria-label="Open panel" title="Open panel"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 6l4-4 4 4M2 10.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       <div class="sheet-body">
       <div class="sheet-content">
+      <!-- The Ember Den tab (poker-den.js): the tables, the visitor's seat (poker-seated.js moves its groups into it), how to play, and settings. -->
+      <section class="panel poker-tab" data-panel="poker" id="poker-panel" role="tabpanel" aria-labelledby="poker-tab" hidden>
+        <header class="panel-title">
+          <h2><span data-sign>Ember Den</span></h2>
+        </header>
+        <div class="den-nav" role="tablist" aria-label="Ember Den">
+          <button type="button" role="tab" data-den="seat" hidden>My seat</button><button type="button" role="tab" data-den="tables" aria-selected="true">Tables</button><button type="button" role="tab" data-den="help">How to play</button><button type="button" role="tab" data-den="settings">Settings</button>
+        </div>
+        <div class="slab den-page" data-den-page="tables" role="tabpanel" aria-label="Tables">
+          <div class="den-games" role="group" aria-label="Choose a table game">
+            <button type="button" data-den="game" aria-controls="den-poker" aria-pressed="true"><b>Poker</b><small>Texas hold’em</small></button>
+            <button type="button" data-den="game" aria-controls="blackjack-list" aria-pressed="false"><b>Blackjack</b><small><span aria-hidden="true">≈</span> Waterfront</small></button>
+          </div>
+          <div id="den-poker">
+            <button type="button" class="poker-primary den-play" data-den="play"><b></b><small></small></button>
+            <h3 hidden>People playing</h3><ul class="den-list"></ul>
+            <h3 hidden>Open tables</h3><ul class="den-list"></ul>
+          </div>
+          <div id="blackjack-list" hidden>
+            <label>Find a player <input type="search" maxlength="64" placeholder="Player name" autocomplete="off"></label>
+            <label><input type="checkbox"> Two open seats together</label>
+            <div data-bj-rows></div><p data-bj-empty hidden>No tables match these filters.</p>
+          </div>
+          <button type="button" class="den-login" data-action="account-login" hidden>Sign in to play with people</button>
+          <button type="button" data-den="chips">Chips and leaderboard</button>
+        </div>
+        <div class="slab poker-tab-body" data-den-page="seat" data-poker-tab="body" role="tabpanel" aria-label="My seat">
+          <!-- Seated at blackjack (blackjack-table.js): the table's own options in poker's My seat tab, which hide the poker seat's while shown. -->
+          <div class="bj-seat" id="blackjack-options" hidden>
+            <div class="poker-seated-info"><p class="poker-seated-head"><span data-bj-name></span><span data-bj-limits></span></p><p data-bj-facts></p></div>
+            <div class="bj-seat-row" role="group" aria-label="View" data-label="View"><button type="button" data-bj-view="first">3D</button><button type="button" data-bj-view="2d">2D</button></div>
+            <div class="bj-seat-row" role="group" aria-label="Look at" data-label="Look at (G)" data-bj-glances><button type="button" data-bj="own-cards">My cards</button><button type="button" data-bj="upcard">Dealer’s card</button><button type="button" data-bj="free-look">Free look</button></div>
+            <div class="bj-seat-row" role="group" aria-label="Sound and vibration" data-label="Sound and vibration"><button type="button" data-bj="sound">Table sounds</button><button type="button" data-bj="pulse">Turn vibration</button></div>
+            <div class="bj-seat-row bj-seat-invite" data-bj-invite data-label="Invite a friend" hidden><label>Online Ooga <select aria-label="Friend to invite"></select></label><button type="button" data-bj="invite">Invite to my table</button><p></p></div>
+            <div class="bj-seat-row" data-label="Table"><button type="button" data-bj="rules-open">Table rules</button></div>
+            <details class="bj-rules"><summary>How to play</summary><p>Blackjack pays 3:2. The dealer stands on all 17s, and checks for blackjack under an ace or a ten before anyone plays. Six decks are dealt from a shoe, hand after hand. When the cut card comes out, the dealer finishes the hand and shuffles.</p><p>Double your opening bet for one more card, including after a split. Split equal-value cards up to four hands; split aces get one card each. Surrender your first two cards for half your bet back.</p><p>When the dealer shows an ace, everyone is offered insurance at once: half your bet, paid 2 to 1 if the dealer has blackjack. With a blackjack of your own you are offered even money instead, paid 1 to 1 at once. A bust, a blackjack and a surrender are settled as they happen. Side bets, each the table's minimum: Perfect Pairs pays 6, 12 or 25 to 1 on a mixed, coloured or perfect pair in your first two cards; 21+3 pays 5 to 100 to 1 on a flush, straight, three of a kind, straight flush or suited trips in those two and the dealer's first card.</p></details>
+          </div>
+        </div>
+        <div class="slab den-page" data-den-page="help" role="tabpanel" aria-label="How to play">
+          <h3>Blackjack</h3>
+          <p>Beat the dealer without going over 21. Aces count as 1 or 11. A two-card blackjack pays 3:2. The dealer stands on every 17. Double on your first two cards, or split equal-value cards once. Split aces receive one card each.</p>
+          <h3>Poker</h3>
+          <p>You get two cards only you can see. Five more are shared on the table. The best five-card hand wins the pot, or the last player left if everyone else folds.</p>
+          <h3>Your turn</h3>
+          <dl class="den-moves"><div><dt>Check</dt><dd>Pass for free, when nobody has bet</dd></div><div><dt>Call</dt><dd>Match the bet to stay in</dd></div><div><dt>Raise</dt><dd>Bet more, so others must match it</dd></div><div><dt>Fold</dt><dd>Give up this hand</dd></div></dl>
+          <h3>Hands, best first</h3>
+          <ol class="den-hands"></ol>
+          <p>Chips are free and have no cash value. Run out and the cashier tops you up to 1,000. Once you have had 10,000, signed in, it's 10,000 from then on.</p>
+        </div>
+        <div class="slab den-page" data-den-page="settings" role="tabpanel" aria-label="Settings">
+          <h3>View</h3>
+          <div class="den-group"><div class="den-set" role="group" aria-label="Play in"><span>Play in</span><span class="den-pick"><button type="button" data-den-view="first">3D</button><button type="button" data-den-view="2d">2D</button></span></div><label class="den-set"><span>Names over players</span><input type="checkbox" data-pref="names"></label><div class="den-set" role="group" aria-label="Player list size"><span>Player list</span><span class="den-pick"><button type="button" data-den-size="1" aria-label="Small">S</button><button type="button" data-den-size="1.25" aria-label="Medium">M</button><button type="button" data-den-size="1.5" aria-label="Large">L</button></span></div></div>
+          <h3>Cards and chips</h3>
+          <div class="den-group"><div class="den-set" role="group" aria-label="Suit colours"><span>Suit colours</span><span class="den-pick"><button type="button" data-pref="suits" value="0">2</button><button type="button" data-pref="suits" value="1">4</button></span></div><div class="den-set" role="group" aria-label="Show bets in"><span>Show bets in</span><span class="den-pick"><button type="button" data-pref="blinds" value="0">Chips</button><button type="button" data-pref="blinds" value="1">Blinds</button></span></div><div class="den-set"><span>Chip stacks</span><div class="poker-chip-styles" role="group" aria-label="How your chips stack"><button type="button" data-poker-chips="2" aria-pressed="false" aria-label="One stack" title="One stack">1</button><button type="button" data-poker-chips="1" aria-pressed="false" aria-label="Two stacks" title="Two stacks">2</button><button type="button" data-poker-chips="3" aria-pressed="false" aria-label="Three stacks" title="Three stacks">3</button><button type="button" data-poker-chips="4" aria-pressed="false" aria-label="Four stacks" title="Four stacks">4</button><button type="button" data-poker-chips="0" aria-pressed="false" aria-label="Five stacks" title="Five stacks">5</button><button type="button" data-poker-chips="5" aria-pressed="false" aria-label="Six stacks" title="Six stacks">6</button></div></div></div>
+          <h3>Play</h3>
+          <div class="den-group"><label class="den-set"><span>Hold Fold to fold on my turn</span><input type="checkbox" data-pref="holdFold"></label><label class="den-set"><span>Auto top up between hands</span><input type="checkbox" data-poker-option="topup"></label><label class="den-set"><span>Refill when I'm out of chips</span><input type="checkbox" data-poker-option="refill"></label><label class="den-set"><span>Deal the next practice hand</span><input type="checkbox" data-poker-option="auto" checked></label></div>
+          <h3>Sound</h3>
+          <div class="den-group"><label class="den-set"><span>Table sounds</span><input type="checkbox" data-poker-option="sound"></label><label class="den-set"><span>Table volume</span><input type="range" min="0" max="100" step="5" data-den-level="poker"></label><label class="den-set"><span>Music volume</span><input type="range" min="0" max="100" step="5" data-den-level="music"></label><label class="den-set"><span>Hear spectators nearby</span><input type="checkbox" data-poker-option="rail" checked></label></div>
+        </div>
+      </section>
       <section class="panel" data-panel="roster" id="roster-panel" role="tabpanel" aria-labelledby="sheet-toggle">
         <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
         <div class="panel-foot">
@@ -561,6 +659,8 @@
             <p class="chat-retention">Shared while the room is awake. Your page keeps up to 100 lines until reload or sign-out. No chat database.</p>
           </details>
           <span class="panel-chip" id="chat-room" data-tone="idle">Offline</span>
+          <button type="button" class="chat-tool" id="chat-name-toggle" aria-expanded="false" aria-controls="chat-identity" aria-label="Change your name" title="Change your name" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.4l3 3L5.8 13.2 2 14l.8-3.8z" /><path d="M9.2 3.8l3 3" /></svg></button>
+          <button type="button" class="chat-tool chat-full-toggle" id="chat-full" aria-pressed="false" aria-label="Chat full screen" title="Chat full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="chat-full-open" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /><path class="chat-full-shut" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" /></svg><span class="chat-full-label">Back to game</span></button>
         </header>
         <div class="pm-switch" id="pm-switch" role="group" aria-label="Which conversation" hidden>
           <button type="button" class="pm-switch-button" data-pm-view="island" aria-pressed="true">Island</button>
@@ -619,12 +719,9 @@
             <input type="text" id="chat-input" aria-label="Say something to everyone on the island" aria-describedby="chat-left chat-status-text" maxlength="320" enterkeyhint="send" spellcheck="true" disabled>
             <span class="chat-left" id="chat-left" title="Characters left">160</span>
           </span>
+          <button type="button" class="commons-emoji" id="chat-emoji" aria-haspopup="dialog" aria-expanded="false" aria-label="Insert emoji" title="Insert emoji" disabled><svg class="poker-emote-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8.2 14.2q3.8 3.6 7.6 0"/><path d="M9 9.4v.9M15 9.4v.9"/></svg></button>
           <button type="submit" class="chat-send" id="chat-send" disabled>Send</button>
         </form>
-        <div class="panel-foot">
-          <div class="reactions" id="chat-reactions" hidden></div>
-          <div data-account-copy="chat"></div>
-        </div>
       </section>
       <section class="panel" data-panel="cloud" id="cloud-panel" role="tabpanel" aria-labelledby="cloud-tab" hidden>
         <header class="panel-title">
@@ -652,16 +749,6 @@
       </div>
     </aside>
 
-    <template id="sheet-notifications">
-      <div class="sheet-notifications" hidden>
-        <button type="button" class="sheet-bell" aria-label="Notifications" title="Notifications" aria-expanded="false">
-          <svg viewBox="0 0.25 16 16" aria-hidden="true" focusable="false"><path d="M3 11h10l-1.5-2V6a3.5 3.5 0 0 0-7 0v3L3 11Zm3.5 2a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-linejoin="round"/></svg>
-          <span class="tab-count" aria-hidden="true" hidden></span>
-        </button>
-        <ul class="sheet-unread" hidden></ul>
-      </div>
-    </template>
-
     <template id="sheet-chrome">
       <button type="button" class="sheet-drag" aria-label="Move panel" title="Drag top edge to move · arrow keys move · double-click to reset"></button>
       <button type="button" class="sheet-edge sheet-edge-n" data-edge="n" aria-label="Resize panel from top" title="Drag to change height · arrow keys resize"></button>
@@ -683,12 +770,6 @@
 
     <div class="equipment-hud" id="equipment-hud">
       <div class="weapon-equipment-row">
-      <button type="button" class="leave-hud" id="leave-hud" data-action="leave" aria-label="Leave" title="Leave" hidden>
-        <svg class="leave-icon" viewBox="0 0 34 21" shape-rendering="crispEdges" aria-hidden="true">
-          <path fill="#e8891a" d="M17 3h1v1H17zM17 4h2v1H17zM13 5h7v1H13zM13 6h8v1H13zM13 7h7v1H13zM17 8h2v1H17zM17 9h1v1H17z" />
-          <path fill="#f2efe4" d="M8 12h4v1H8zM13 12h1v1H13zM16 12h1v1H16zM18 12h3v1H18zM22 12h5v1H22zM8 13h1v1H8zM13 13h1v1H13zM16 13h1v1H16zM19 13h1v1H19zM24 13h1v1H24zM8 14h3v1H8zM14 14h2v1H14zM19 14h1v1H19zM24 14h1v1H24zM8 15h1v1H8zM14 15h2v1H14zM19 15h1v1H19zM24 15h1v1H24zM8 16h1v1H8zM13 16h1v1H13zM16 16h1v1H16zM19 16h1v1H19zM24 16h1v1H24zM8 17h4v1H8zM13 17h1v1H13zM16 17h1v1H16zM18 17h3v1H18zM24 17h1v1H24z" />
-        </svg>
-      </button>
       <button type="button" class="mode-hud" id="destination-hud" data-action="mode-preset" data-selected="false"
         aria-labelledby="detached-destination-name destination-hud-label" title="Map · choose a destination" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" hidden>
         <img class="freeroam-icon" id="freeroam-icon" alt="" aria-hidden="true">
@@ -730,6 +811,14 @@
         </svg>
         <canvas class="mode-face-icon" id="mode-face-icon" width="48" height="48" aria-hidden="true" hidden></canvas>
         <span class="mode-health" id="mode-health" role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="25" aria-valuenow="25" hidden><span id="mode-health-fill"></span></span>
+      </button>
+      <button type="button" class="chips-hud" id="chips-hud" data-action="chips-total" hidden>
+        <svg class="chips-icon" viewBox="0 0 13 9" shape-rendering="crispEdges" aria-hidden="true">
+          <path fill="#7c1f1d" d="M0 3h6v5H0z" /><path fill="#c8382f" d="M1 2h4v1H1zM0 3h6v1H0zM0 5h6v1H0zM0 7h6v1H0z" /><path fill="#f4eed6" d="M2 2h2v1H2zM1 3h1v1H1zM4 3h1v1H4zM1 5h1v1H1zM4 5h1v1H4zM1 7h1v1H1zM4 7h1v1H4z" />
+          <path fill="#1d5a40" d="M7 1h6v7H7z" /><path fill="#34966a" d="M8 0h4v1H8zM7 1h6v1H7zM7 3h6v1H7zM7 5h6v1H7zM7 7h6v1H7z" /><path fill="#f4eed6" d="M9 0h2v1H9zM8 1h1v1H8zM11 1h1v1H11zM8 3h1v1H8zM11 3h1v1H11zM8 5h1v1H8zM11 5h1v1H11zM8 7h1v1H8zM11 7h1v1H11z" />
+        </svg>
+        <span class="chips-count" id="chips-count"></span>
+        <span class="chips-tip" id="chips-tip" aria-hidden="true"></span>
       </button>
       <button type="button" class="jetpack-hud" id="jetpack-hud" data-action="jetpack-toggle"
         data-equipped="false" aria-label="Put on jetpack" aria-pressed="false" hidden>
@@ -788,12 +877,6 @@
       <button type="button" class="primary-hud" id="primary-hud" data-action="weapon-primary" data-equipped="false" data-charging="false"
         aria-label="Equip primary melee weapon" aria-pressed="false" title="Equip primary melee weapon (1)" hidden>
         <span class="weapon-toggle"><canvas class="primary-icon" id="primary-icon" width="48" height="48" aria-hidden="true"></canvas></span>
-        <span class="equipment-compact primary-readout">
-          <span class="primary-strength" id="primary-strength" role="meter" aria-label="Melee hit strength"
-            aria-valuemin="25" aria-valuemax="200" aria-valuenow="100" aria-valuetext="100% of normal swing damage">
-            <span class="primary-strength-fill" id="primary-strength-fill"></span>
-          </span>
-        </span>
       </button>
       <button type="button" class="weapon-hud" id="weapon-hud" data-action="weapon-secondary" data-equipped="false" data-reloading="false"
         aria-label="Equip AK-47" aria-pressed="false" aria-expanded="false" aria-controls="weapon-readout" title="Equip AK-47 (2)" hidden>
@@ -912,6 +995,7 @@
     <div class="joysticks">
       <div class="joystick" id="joy-move" aria-hidden="true"><span></span></div>
       <div class="joystick" id="joy-look" aria-hidden="true"><span></span></div>
+      <button type="button" class="act attack-hud" id="attack-hud" hidden>Hit!</button>
     </div>
     <div class="race" id="race" data-scene="race" hidden>
       <section class="garage" id="garage" aria-label="Garage">
@@ -1203,8 +1287,8 @@
       </div>
       <section class="block-watch" id="block-watch" hidden aria-label="Watch deck" aria-live="polite">
         <span id="block-watch-line"></span>
-        <button type="button" data-action="block-live-reg" id="block-watch-reg">Join next round</button>
-        <button type="button" data-action="block-board">Main menu</button>
+        <button type="button" class="foot-button foot-primary" data-action="block-live-reg" id="block-watch-reg">Join next round</button>
+        <button type="button" class="foot-button" data-action="block-board">Main menu</button>
       </section>
       <div class="block-viewer-board" id="block-viewer-board" hidden aria-live="off"><div class="block-board-side" data-side="blue"><span>Blue</span><b id="block-viewer-blue">0</b></div><div class="block-board-mid"><small id="block-viewer-goal"></small><small id="block-viewer-clock"></small></div><div class="block-board-side" data-side="red"><span>Red</span><b id="block-viewer-red">0</b></div><table class="block-board-stats" id="block-viewer-captures" hidden></table></div>
       <div class="race-center" id="block-center" hidden>GO!</div>
@@ -1998,9 +2082,21 @@
     </dialog>
     <div id="poker" data-scene="poker" hidden>
       <button type="button" class="poker-return" data-poker="return" data-poker-action="return" hidden><span data-poker="return-label">Back to your table</span><small data-poker="floor-turn"></small></button>
+      <button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up" hidden>Give up seat</button>
+      <div id="roller-warning" hidden>
+        <svg aria-hidden="true" viewBox="0 0 48 44" fill="currentColor">
+          <path fill-rule="evenodd" d="M20.5 4a4 4 0 0 1 7 0l19 33a4 4 0 0 1-3.5 6H5a4 4 0 0 1-3.5-6zM21 14l1 14h4l1-14zm3 17a3 3 0 1 0 0 6 3 3 0 1 0 0-6"/>
+        </svg>
+        <div role="alert"><strong>Leave the rooftop</strong>High Rollers requires 100,000 chips</div>
+        <div role="timer"><span></span><b></b></div>
+      </div>
+      <div id="blackjack-approach" class="poker-carry" role="group" aria-labelledby="blackjack-approach-title" hidden>
+        <p class="poker-carry-hint" id="blackjack-approach-title"></p>
+        <div class="poker-carry-actions"><button type="button" data-bj="sit" class="poker-primary" aria-keyshortcuts="Y">Sit down<span class="poker-open-key"> (Y)</span></button><button type="button" data-bj="watch" aria-keyshortcuts="V">Watch<span class="poker-open-key"> (V)</span></button></div>
+      </div>
       <div class="poker-carry" data-poker="approach" role="group" aria-labelledby="poker-approach-title" hidden>
         <p class="poker-carry-hint" id="poker-approach-title"></p>
-        <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="open-nearby" aria-keyshortcuts="Y">Open table<span class="poker-open-key"> (Y)</span></button><button type="button" data-poker-action="pass-table">Keep walking</button></div>
+        <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="sit-chair" aria-keyshortcuts="Y">Sit down<span class="poker-open-key"> (Y)</span></button><button type="button" data-poker-action="watch-near" aria-keyshortcuts="V">Watch<span class="poker-open-key"> (V)</span></button></div>
       </div>
       <div class="poker-carry" data-poker="carry" role="group" aria-label="Carrying a guest" hidden>
         <p class="poker-carry-hint" data-poker="carry-hint" role="status" aria-live="polite"></p>
@@ -2008,13 +2104,52 @@
         <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="throw">Throw</button><button type="button" data-poker-action="put-down">Put down</button></div>
       </div>
       <button type="button" class="poker-now" data-poker="now-playing" data-poker-action="credits" aria-label="Now playing. Open the music credits" hidden></button>
+      <section class="poker-seated" data-seated="root" aria-label="Seated at the table" hidden>
+        <div class="poker-seated-info"><p class="poker-seated-head"><span data-seated="table">Table 1</span> · <span data-seated="blinds">Blinds 5 / 10</span><span data-seated="street" hidden>Between hands</span></p><p class="poker-seated-turn" data-seated="turn" role="status" aria-live="polite"></p></div>
+        <div class="poker-seated-corner">
+          <div class="poker-seated-views" role="group" aria-label="View"><button type="button" data-seated-view="first" aria-pressed="true">3D</button><button type="button" data-seated-view="2d" aria-pressed="false">2D</button><button type="button" data-seated-act="stand">Stand up</button></div>
+          <div class="poker-seated-tools" role="group" aria-label="Table options"><button type="button" data-seated-act="peek" aria-pressed="false">Peek</button><button type="button" data-seated-act="sitout" aria-pressed="false" title="Sit out next hand">Sit out</button><button type="button" data-seated-act="emote" aria-expanded="false" aria-label="Emote" title="Emote"><svg class="poker-emote-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8.2 14.2q3.8 3.6 7.6 0"/><path d="M9 9.4v.9M15 9.4v.9"/></svg></button><div class="poker-seated-emotes" data-seated="emotes" role="group" aria-label="Emotes" hidden></div></div>
+        </div>
+        <div class="poker-seated-board" data-seated="board" role="img" aria-label="Board" hidden></div>
+        <div class="poker-seated-between" data-seated="between" role="status" hidden><p class="poker-seated-between-title" data-seated="between-title"></p><p class="poker-seated-between-sub" data-seated="between-sub"></p><div class="poker-seated-between-cards" data-seated="between-cards" role="img" hidden></div><p class="poker-seated-between-next" data-seated="between-next"></p><div class="poker-seated-clock poker-seated-between-clock" data-seated="between-clock" data-stage="deal" hidden><span class="poker-seated-between-word" data-seated="between-clock-word"></span><span class="poker-seated-clock-bar"><i data-seated="between-clock-bar"></i></span><b data-seated="between-clock-num"></b></div><button type="button" class="poker-seated-show" data-seated-act="show" hidden>Show cards (S)</button><button type="button" class="poker-primary poker-seated-deal" data-seated-act="start" hidden>Deal next hand (D)</button></div>
+        <div class="poker-seated-own"><div class="poker-seated-clock" data-seated="clock" hidden><span class="poker-seated-clock-bar"><i data-seated="clock-bar"></i></span><b data-seated="clock-num"></b></div><div class="poker-seated-hand" data-seated="hand" aria-label="Your hand" hidden></div><p class="poker-seated-hand-name" data-seated="hand-name" role="status"></p><dl><div><dt>Stack</dt><dd data-seated="stack">—</dd></div><div><dt>Pot</dt><dd data-seated="pot">0</dd></div><div><dt>To call</dt><dd data-seated="call">—</dd></div></dl><p class="poker-seated-result" data-seated="result" role="status"></p><div class="poker-seated-plan" data-seated="plan" role="group" aria-label="How you join the next hand" hidden><p data-seated="plan-note"></p><div><button type="button" data-seated-act="post" aria-pressed="false" aria-label="Post the big blind" title="Post the big blind">Post BB</button><button type="button" data-seated-act="wait" aria-pressed="false" aria-label="Wait for the big blind" title="Wait for the big blind">Wait for BB</button><button type="button" data-seated-act="topup" hidden>Top up</button><button type="button" class="poker-primary" data-seated-act="back" hidden>Deal me in</button><button type="button" class="poker-primary" data-seated-act="refill" hidden>Refill chips (free)</button></div></div></div>
+        <div class="poker-seated-actions" data-seated="actions" role="group" aria-label="Your move" hidden>
+          <div class="reactions poker-seated-emote-row"><div class="reaction-bar"><div class="reaction-scroll"><div class="reaction-grid" data-seated="emote-row" role="group" aria-label="Emotes"></div></div></div></div>
+          <div class="poker-seated-ask" data-seated="ask" aria-live="polite" hidden><strong>How many chips?</strong><span data-seated="ask-note"></span></div>
+          <div class="poker-seated-size"><div class="poker-seated-presets"><button type="button" data-seated-size="min">Min</button><button type="button" data-seated-size="half">½ pot</button><button type="button" data-seated-size="pot">Pot</button><button type="button" data-seated-size="all">All in</button></div><label><input type="range" data-seated="slider" min="0" max="1000" step="1" aria-label="Bet total for this round"><input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" spellcheck="false" data-seated="amount" data-own-escape value="0" aria-label="Bet total for this round: type an amount"></label></div>
+          <div class="poker-seated-buttons"><button type="button" data-seated-act="fold" aria-pressed="false">Fold (F)</button><button type="button" data-seated-act="call" aria-pressed="false">Check (C)</button><button type="button" class="poker-primary" data-seated-act="raise" aria-pressed="false">Raise (R)</button></div>
+          <button type="button" class="poker-primary poker-seated-deal-row" data-seated-act="start" hidden>Deal next hand (D)</button>
+        </div>
+      </section>
+      <!-- Seated at blackjack (blackjack-table.js): the poker seat's own panel, with the dealer's cards where the board is. -->
+      <section class="poker-seated" id="blackjack-panel" aria-label="Blackjack table" tabindex="-1" hidden>
+        <div class="poker-seated-own" data-rail>
+          <section class="poker-players" aria-label="Players at the table"><button type="button" class="poker-players-head" data-bj="fold" aria-expanded="true"><span data-bj-name></span><b data-bj-count></b><i aria-hidden="true"></i></button><ol class="poker-players-list" data-bj-rows></ol></section>
+          <section class="poker-players-board" data-bj-hand="house" aria-label="Dealer's hand"><p class="poker-players-stage"><span>Dealer</span><b class="bj-total"></b></p><div class="poker-players-five"></div></section>
+          <details class="bj-recap" hidden><summary></summary><ul></ul></details>
+        </div>
+        <div class="poker-seated-actions" role="group" aria-label="Your move">
+          <div class="poker-seated-presets" data-bj-seats hidden></div>
+          <div class="bj-invited-seat" hidden><span role="status"></span><button type="button" class="poker-primary" data-bj="accept-chair">Take this chair</button></div>
+          <div class="bj-decision" hidden><small data-bj-dealer-card></small><strong data-bj-active-hand></strong><div class="bj-decision-cards"><span data-bj-active-cards></span><b data-bj-active-total></b></div><small data-bj-other-hands></small></div>
+          <div class="poker-seated-size"><div class="poker-seated-presets"><button type="button" data-bj-size="min">Min</button><button type="button" data-bj-size="half">½</button><button type="button" data-bj-size="double">2×</button><button type="button" data-bj-size="max">Max</button></div><label><input type="range" data-bj-slider min="10" max="1000" step="2" aria-label="Your bet"><input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" spellcheck="false" data-seated="amount" data-own-escape aria-label="Your bet: type an amount"></label><div class="poker-seated-presets bj-sides" role="group" aria-label="Side bets"><button type="button" data-bj-side="0" aria-pressed="false">Perfect Pairs</button><button type="button" data-bj-side="1" aria-pressed="false">21+3</button></div></div>
+          <div class="poker-seated-buttons" data-bj-moves><button type="button" class="poker-primary" data-bj="bet" aria-keyshortcuts="B">Bet</button><button type="button" class="poker-primary" data-bj="hit" aria-keyshortcuts="H">Hit (H)</button><button type="button" data-bj="stand" aria-keyshortcuts="S">Stand (S)</button><button type="button" data-bj="double" aria-keyshortcuts="D">Double (D)</button><button type="button" data-bj="split" aria-keyshortcuts="P">Split (P)</button><button type="button" data-bj="surrender" aria-keyshortcuts="R">Surrender (R)</button><button type="button" class="poker-primary" data-bj="insure" aria-keyshortcuts="I">Insurance (I)</button><button type="button" data-bj="decline" aria-keyshortcuts="N">No insurance (N)</button></div>
+          <div class="poker-seated-mine">
+            <p class="poker-seated-turn" data-bj-status role="status"></p>
+            <div class="poker-seated-clock" data-bj-clock data-off><span class="poker-seated-clock-bar"><i></i></span><b></b></div>
+            <div class="poker-seated-plan"><p data-bj-note></p><div><button type="button" data-bj="refill">Top up</button><button type="button" data-seated-act="stand" data-bj="leave">Stand up</button></div></div>
+            <p class="bj-signal" data-bj-signal role="status" hidden></p>
+          </div>
+        </div>
+      </section>
       <section class="poker-focus" data-poker="focus" hidden aria-label="Poker table">
         <header class="poker-table-head">
           <canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas>
           <div><p class="poker-kicker">THE EMBER DEN <span aria-hidden="true">/</span> <span data-poker="edition">Banana Club</span></p><div class="poker-table-title"><h3 data-poker="title" tabindex="-1">Table 01</h3><span class="poker-mode-badge" data-poker="mode-badge">PRACTICE</span></div><p data-poker="status">No-limit Hold’em · blinds 5 / 10</p></div>
-          <div class="poker-table-tools"><button type="button" data-poker="tools" aria-haspopup="dialog">Table tools</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button><button type="button" data-poker-action="walk">Walk the floor</button><div class="poker-emote-menu" data-poker="emote-menu" role="group" aria-label="Emotes" hidden></div></div>
+          <div class="poker-table-tools"><button type="button" data-poker="tools" aria-haspopup="dialog">Table tools</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden aria-label="Emote" title="Emote"><svg class="poker-emote-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8.2 14.2q3.8 3.6 7.6 0"/><path d="M9 9.4v.9M15 9.4v.9"/></svg></button><button type="button" data-poker-action="seat-3d" hidden>Back to 3D</button><button type="button" data-poker-action="walk">Walk the floor</button><div class="poker-emote-menu" data-poker="emote-menu" role="group" aria-label="Emotes" hidden></div></div>
+          <div class="poker-head-seat" role="group" aria-label="Table options"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button><span class="poker-head-gap" aria-hidden="true"></span><button type="button" data-poker-action="seat-3d" data-menu-label="3D view" data-menu-pair="view">3D</button><button type="button" data-poker-action="seat-2d" aria-pressed="true" data-menu-label="2D table" data-menu-pair="view">2D</button><button type="button" class="poker-head-stand" data-poker-action="walk">Stand up</button></div>
         </header>
-        <div class="poker-status-strip"><button type="button" data-poker="chair-view" aria-pressed="false" hidden>Chair view</button><span class="poker-connection" data-poker="connection">Practice · on your device</span><span class="poker-timer idle" data-poker="countdown" aria-label="Hand timing"></span><button type="button" data-poker="reconnect" data-poker-action="reconnect" hidden>Reconnect</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button></div>
+        <div class="poker-status-strip"><button type="button" data-poker="chair-view" aria-pressed="false" hidden>Chair view</button><span class="poker-connection" data-poker="connection">Practice · on your device</span><span class="poker-timer idle" data-poker="countdown" aria-label="Hand timing"></span><button type="button" data-poker="reconnect" data-poker-action="reconnect" hidden>Reconnect</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden aria-label="Emote" title="Emote"><svg class="poker-emote-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8.2 14.2q3.8 3.6 7.6 0"/><path d="M9 9.4v.9M15 9.4v.9"/></svg></button></div>
         <div class="poker-chair-look" data-poker="chair-look" role="group" tabindex="0" aria-label="Look around the table. Drag or use the arrow keys. Home faces the board." hidden>
           <output data-poker="chair-player" hidden></output>
           <span aria-hidden="true">Drag to look<span class="poker-look-keys"> · arrow keys</span></span>
@@ -2041,7 +2176,10 @@
                   <div class="poker-sizing"><div class="poker-presets" role="group" aria-label="Choose a bet size"><button type="button" data-poker-size="min">Min</button><button type="button" data-poker-size="third">⅓ pot</button><button type="button" data-poker-size="half">½ pot</button><button type="button" data-poker-size="all">All in</button></div><label class="poker-amount"><span data-poker="range">Raise to</span><input data-poker="amount" type="number" min="0" step="1" inputmode="numeric" aria-describedby="poker-bet-help"></label><input data-poker="slider" type="range" min="0" max="1000" step="1" aria-label="Bet total for this round" aria-describedby="poker-bet-help"></div>
                   <p class="poker-bet-help" id="poker-bet-help" data-poker="bet-help">Choose a size, then press Bet or Raise to send it.</p>
                 </div>
-                <div class="poker-setup" data-poker="setup"><div class="poker-buttons"><button type="button" data-sheet="history">Hand history</button><button class="poker-primary" type="button" data-poker="join" data-poker-action="join">Take a seat</button><button class="poker-primary" type="button" data-poker="start" data-poker-action="start">Deal hand</button><button type="button" data-poker="bots" data-poker-action="bots">Add 3 bots</button><button type="button" data-poker="refill" data-poker-action="refill" hidden>Get 1,000 free chips</button></div></div>
+                <div class="poker-pre" data-poker="pre" role="group" aria-label="Act in turn: taken the moment your turn comes" hidden><button type="button" data-pre="checkFold" aria-pressed="false">Check/<wbr>Fold</button><button type="button" data-pre="check" aria-pressed="false">Check</button><button type="button" data-pre="callAny" aria-pressed="false">Call Any</button></div>
+                <div class="poker-seat-plan" data-poker="seat-plan" role="group" aria-label="How you join the next hand" hidden><p class="poker-plan-note" data-poker="plan-note"></p><div class="poker-buttons"><button type="button" data-poker="plan-post" data-poker-action="post" aria-pressed="false">Post the big blind</button><button type="button" data-poker="plan-wait" data-poker-action="wait" aria-pressed="false">Wait for the big blind</button><button type="button" class="poker-primary" data-poker="plan-back" data-poker-action="back" hidden>Deal me in</button></div></div>
+                <div class="poker-setup" data-poker="setup"><div class="poker-buttons"><button type="button" data-sheet="history">Hand history</button><button class="poker-primary" type="button" data-poker="join" data-poker-action="join">Take a seat</button><button class="poker-primary" type="button" data-poker="start" data-poker-action="start">Deal hand</button><button type="button" data-poker="rules-open" hidden>Table rules</button><button type="button" data-poker="refill" data-poker-action="refill" hidden>Get 1,000 free chips</button></div></div>
+                <div class="poker-bots" data-poker="bots" role="group" aria-label="Computer opponents"><span class="poker-bots-label">Computer opponents</span><button type="button" data-poker-action="bot-remove" aria-label="Remove a computer opponent">−</button><output data-poker="bots-count" aria-live="polite">0</output><button type="button" data-poker-action="bot-add" aria-label="Add a computer opponent">+</button><p class="poker-bots-note" data-poker="bots-note"></p></div>
                 <p class="poker-notice" data-poker="notice" role="status" aria-live="polite"></p>
               </div>
             </div>
@@ -2051,17 +2189,49 @@
       </section>
       <dialog class="poker-leave" aria-labelledby="poker-leave-title" aria-describedby="poker-leave-detail">
         <h3 id="poker-leave-title">Leave this table?</h3><p id="poker-leave-detail"></p>
-        <div><button type="button" data-poker="stay" autofocus>Stay at table</button><button type="button" data-poker="confirm-leave">Leave table</button></div>
+        <div><button type="button" data-poker="stay" autofocus>Stay at table</button><button type="button" data-poker="hold-leave" hidden>Sit out and walk around</button><button type="button" data-poker="confirm-leave">Leave table</button></div>
+      </dialog>
+      <dialog class="poker-leave poker-rules" data-poker="rules" aria-labelledby="poker-rules-title" aria-describedby="poker-rules-detail">
+        <header class="poker-rules-head"><canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas><div><span class="poker-rules-table" data-poker-table-name>Table 1</span><h3 id="poker-rules-title">Set up your table</h3></div></header>
+        <p id="poker-rules-detail" data-poker="rules-detail">You sat down first, so this table plays by your rules.</p>
+        <fieldset><legend>Blinds</legend><div role="group" aria-label="Blinds"><button type="button" data-rules-blinds="0">5 / 10</button><button type="button" data-rules-blinds="1">10 / 20</button><button type="button" data-rules-blinds="2">25 / 50</button><button type="button" data-rules-blinds="3">50 / 100</button></div></fieldset>
+        <fieldset><legend>Starting stack</legend><div role="group" aria-label="Starting stack"><button type="button" data-rules-stack="1000">1,000</button><button type="button" data-rules-stack="2500">2,500</button><button type="button" data-rules-stack="5000">5,000</button><button type="button" data-rules-stack="10000">10,000</button></div></fieldset>
+        <fieldset><legend>Time to act</legend><div role="group" aria-label="Time to act"><button type="button" data-rules-act="10">10s</button><button type="button" data-rules-act="15">15s</button><button type="button" data-rules-act="20">20s</button><button type="button" data-rules-act="30">30s</button><button type="button" data-rules-act="45">45s</button></div></fieldset>
+        <fieldset><legend>Time between hands</legend><div role="group" aria-label="Time between hands"><button type="button" data-rules-pace="0">10s</button><button type="button" data-rules-pace="1">15s</button><button type="button" data-rules-pace="2">20s</button></div></fieldset>
+        <fieldset><legend>Computer opponents</legend><div class="poker-rules-bots" role="group" aria-label="Computer opponents"><button type="button" data-rules-bots="-1" aria-label="One fewer computer opponent">−</button><output data-poker="rules-bots" aria-live="polite">0</output><button type="button" data-rules-bots="1" aria-label="One more computer opponent">+</button></div><p class="poker-rules-note" data-poker="rules-note"></p></fieldset>
+        <div class="poker-rules-foot"><button type="button" data-poker="rules-cancel">Cancel</button><button type="button" class="poker-primary" data-poker="rules-done" autofocus>Play with these rules</button></div>
+      </dialog>
+      <dialog class="poker-leave poker-rules" id="blackjack-rules" aria-labelledby="blackjack-rules-title" aria-describedby="blackjack-rules-detail">
+        <header class="poker-rules-head"><span class="bj-crest" aria-hidden="true">21</span><div><span class="poker-rules-table" data-bj-name></span><h3 id="blackjack-rules-title">Set up your table</h3></div></header>
+        <p id="blackjack-rules-detail"></p>
+        <fieldset><legend>Minimum bet</legend><div role="group" aria-label="Minimum bet"><button type="button" data-bj-rule="min" value="10">10</button><button type="button" data-bj-rule="min" value="20">20</button><button type="button" data-bj-rule="min" value="50">50</button><button type="button" data-bj-rule="min" value="100">100</button></div></fieldset>
+        <fieldset><legend>Maximum bet</legend><div role="group" aria-label="Maximum bet"><button type="button" data-bj-rule="max" value="100">100</button><button type="button" data-bj-rule="max" value="500">500</button><button type="button" data-bj-rule="max" value="1000">1,000</button><button type="button" data-bj-rule="max" value="5000">5,000</button></div></fieldset>
+        <fieldset><legend>Starting stack</legend><div role="group" aria-label="Starting stack"><button type="button" data-bj-rule="stack" value="1000">1,000</button><button type="button" data-bj-rule="stack" value="2500">2,500</button><button type="button" data-bj-rule="stack" value="5000">5,000</button><button type="button" data-bj-rule="stack" value="10000">10,000</button></div></fieldset>
+        <fieldset><legend>Time to act</legend><div role="group" aria-label="Time to act"><button type="button" data-bj-rule="act" value="10">10s</button><button type="button" data-bj-rule="act" value="15">15s</button><button type="button" data-bj-rule="act" value="20">20s</button><button type="button" data-bj-rule="act" value="30">30s</button><button type="button" data-bj-rule="act" value="45">45s</button></div></fieldset>
+        <fieldset><legend>Time between hands</legend><div role="group" aria-label="Time between hands"><button type="button" data-bj-rule="pace" value="15">15s</button><button type="button" data-bj-rule="pace" value="20">20s</button><button type="button" data-bj-rule="pace" value="30">30s</button></div></fieldset>
+        <fieldset><legend>Computer players</legend><div class="poker-rules-bots" role="group" aria-label="Computer players"><button type="button" data-bj-bots="-1" aria-label="One fewer computer player">−</button><output aria-live="polite">0</output><button type="button" data-bj-bots="1" aria-label="One more computer player">+</button></div><p class="poker-rules-note"></p></fieldset>
+        <div class="poker-rules-foot"><button type="button" data-bj="rules-cancel">Cancel</button><button type="button" class="poker-primary" data-bj="rules-done" autofocus>Play with these rules</button></div>
+      </dialog>
+      <!-- Standing up from a hand in play (blackjack-table.js `leave`): its bets are forfeited. -->
+      <dialog class="poker-leave" id="blackjack-leave" aria-labelledby="blackjack-leave-title" aria-describedby="blackjack-leave-detail">
+        <h3 id="blackjack-leave-title">Leave this hand?</h3><p id="blackjack-leave-detail"></p>
+        <div><button type="button" data-bj="leave-stay" autofocus>Stay at table</button><button type="button" data-bj="leave-confirm">Leave and lose the bet</button></div>
+      </dialog>
+      <dialog class="poker-leave poker-rules poker-chips" data-poker="chips-board" aria-labelledby="poker-chips-title" aria-describedby="poker-chips-detail" tabindex="-1">
+        <header class="poker-rules-head"><div><h3 id="poker-chips-title">Chip leaderboard</h3><span id="poker-chips-detail">Net winnings after each hand</span></div><button type="button" aria-label="Close">×</button></header>
+        <ol></ol>
+        <p role="status"></p>
+        <footer><span>Your chips</span><output></output><small></small></footer>
       </dialog>
       <dialog class="poker-leave" data-poker="room-leave" aria-labelledby="poker-room-leave-title" aria-describedby="poker-room-leave-detail">
-        <h3 id="poker-room-leave-title">Leave the Ember Den?</h3><p id="poker-room-leave-detail">You go back through the mirror to ₿IFRÖST.</p>
-        <div><button type="button" data-poker="room-stay" autofocus>Stay</button><button type="button" data-poker="room-confirm">Leave</button></div>
+        <h3 id="poker-room-leave-title">Return to ₿IFRÖST</h3><p id="poker-room-leave-detail">Walk through the entrance mirror to return to the chamber.</p>
+        <div><button type="button" data-poker="room-stay" autofocus>Stay</button><button type="button" data-poker="room-confirm">Got it</button></div>
       </dialog>
       <dialog class="poker-sheet" aria-labelledby="poker-sheet-title"><header><h3 id="poker-sheet-title"></h3><button type="button" data-poker="close-sheet" aria-label="Return to table" autofocus>×</button></header>
         <nav class="poker-sheet-nav" aria-label="Table tools"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button></nav>
         <p class="poker-sheet-turn" data-poker="sheet-turn" hidden><span data-poker="sheet-turn-label" role="status"></span><span data-poker="sheet-clock"></span></p>
         <section data-table-pane="history" hidden><div class="poker-activity"><h4>This hand</h4><div class="poker-log" data-poker="log" aria-label="Public action history">Take a seat to get started.</div></div><details class="poker-history"><summary>Recent hands</summary><ol data-poker="history"></ol></details></section>
-        <section data-table-pane="options" hidden><div class="poker-rail-title"><span class="poker-kicker">AT THE TABLE</span><span data-poker="seat-count">0 / 9</span></div><dl class="poker-table-facts"><div><dt>Blinds</dt><dd>5 / 10</dd></div><div><dt>Starting stack</dt><dd>1,000</dd></div><div><dt>Hand</dt><dd data-poker="hand-number">—</dd></div></dl><p><span data-poker="voice-label">Table voice</span></p><div class="poker-table-footer"><div><div class="poker-preferences"><label><input type="checkbox" data-poker-option="auto" checked>Auto deal in practice</label><label><input type="checkbox" data-poker-option="sound">Table sounds</label></div><div class="poker-buttons"><button type="button" data-poker="pause" data-poker-action="pause" aria-pressed="false">Pause practice</button><button type="button" data-poker="stand" data-poker-action="stand" hidden>Leave seat</button></div></div>
+        <section data-table-pane="options" hidden><div class="poker-rail-title"><span class="poker-kicker">AT THE TABLE</span><span data-poker="seat-count">0 / 9</span></div><dl class="poker-table-facts"><div><dt>Blinds</dt><dd data-poker="blinds">5 / 10</dd></div><div data-poker="act-fact" hidden><dt>Time to act</dt><dd data-poker="act">15s</dd></div><div><dt>Starting stack</dt><dd data-poker="stack-fact">1,000</dd></div><div><dt>Hand</dt><dd data-poker="hand-number">—</dd></div></dl><p><span data-poker="voice-label">Table voice</span></p><div class="poker-table-footer"><div><div class="poker-buttons"><button type="button" data-poker="pause" data-poker-action="pause" aria-pressed="false">Pause practice</button><button type="button" data-poker="stand" data-poker-action="stand" hidden>Leave seat</button></div></div>
 
         <div class="poker-mode-picker" aria-label="Choose how to play">
           <button class="poker-primary" type="button" data-poker-action="quick"><span>Play a practice hand</span><small>Take a seat with computer opponents</small></button>
@@ -2078,6 +2248,29 @@
               <details class="poker-rules"><summary>How to play</summary><p>Make the best five-card hand from your two private cards and the five community cards. Check when no bet is owed, call to match, raise to increase the bet, or fold to leave this hand.</p><p>The bet amount is your total for this round. Presets only choose an amount. All-ins create side pots; ties split pots. Banana chips are free, have no cash value and cannot be bought, transferred or redeemed. No rake.</p><p>Walk the floor asks before giving up your seat. In practice, Leave seat during a hand checks or folds your remaining turns and releases the seat afterward. Live players must stay connected after folding and leave between hands.</p><p>Live contributions and betting turns have a 90-second deadline. If it expires, the hand cancels and committed chips return. Signed-in recovery works on the same browser and device: reconnect before the deadline. Anonymous local-service keys are lost on reload. Use Forget recovery after standing to remove saved keys.</p><p>Voice follows the table you watch. Walking returns to floor voice. Spectators can join table conversations; private cards remain hidden.</p></details></div></section>
         <div class="poker-sheet-content"></div>
       </dialog>
+      <dialog class="htlc-card" id="den-suite" aria-labelledby="den-suite-title">
+        <h3 id="den-suite-title"></h3>
+        <section data-suite-body></section>
+        <p role="status"></p>
+        <div><button type="button" data-suite-close>Close</button></div>
+      </dialog>
+      <!-- Cold Storage's frozen coin (scene-poker.js, poker-hud.js `htlc`): the padlock opens for the words whose SHA-256 it
+           shows, checked on this page; the card after it is pretend, carved words with nothing a wallet could read. -->
+      <dialog class="htlc-card" id="htlc-lock" aria-labelledby="htlc-lock-title" aria-describedby="htlc-lock-help">
+        <h3 id="htlc-lock-title">Frosted padlock</h3>
+        <p id="htlc-lock-help">It opens for the word whose SHA-256 is frosted on it.</p>
+        <p class="htlc-hash" data-htlc="hash"></p>
+        <form data-htlc="form" autocomplete="off">
+          <input data-htlc="input" type="text" maxlength="64" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Preimage" placeholder="Preimage">
+          <p class="htlc-wrong" data-htlc="wrong" role="status" aria-live="polite" hidden></p>
+          <div><button type="submit" class="poker-primary">Unlock</button><button type="button" data-htlc="close">Close</button></div>
+        </form>
+      </dialog>
+      <dialog class="htlc-card" id="htlc-pay" tabindex="-1" aria-labelledby="htlc-pay-title" aria-describedby="htlc-pay-note">
+        <h3 class="htlc-tablet" id="htlc-pay-title"><span data-sign>PAY 1 SAT</span></h3>
+        <p id="htlc-pay-note">Pretend payment · nothing is sent</p>
+        <div><button type="button" class="poker-primary" data-htlc="pay">Pay 1 pretend sat</button></div>
+      </dialog>
     </div>
     <!-- The donation dialog (#donation-popup) is built here by donation-popup.js, shared with Ooga Chat. -->
     <div id="factory-donation-fields" hidden></div>
@@ -2091,7 +2284,7 @@
         <p id="controls-help-context"></p>
         <p id="controls-help-note">Try the keys here. Your character stays still while this panel is open.</p>
       </div>
-      <button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button>
+      <div class="controls-help-buttons"><button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button><button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="I turns the minimap on or off">Minimap: off</button></div>
       <div class="controls-list" id="controls-help-list"></div>
     </dialog>
     <dialog class="modal destination-map" id="destination-map" aria-labelledby="destination-map-title">
@@ -2117,13 +2310,41 @@
       </div>
       <div class="destination-map-preview">
         <div><p class="destination-map-eyebrow" id="destination-map-phase">SELECT A ZONE</p><h3 id="destination-map-selection">Where next?</h3><p id="destination-map-detail">Choose a numbered place on the map or in the list.</p></div>
-        <div class="destination-map-actions"><button type="button" id="destination-map-guide" disabled>Guide me there</button><button type="button" id="destination-map-go" disabled>Choose a zone</button></div>
+        <div class="destination-map-actions"><a id="destination-map-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a><button type="button" id="destination-map-guide" disabled>Guide me there</button><button type="button" id="destination-map-go" disabled>Choose a zone</button><a id="destination-map-visit" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden></a></div>
       </div>
       <p class="help" id="destination-map-status" role="status" aria-live="polite" aria-atomic="true"></p>
     </dialog>
     <div id="destination-map-effect" aria-hidden="true" hidden></div>
     <aside id="destination-map-receipt" class="destination-map-receipt" role="status" aria-live="polite" aria-atomic="true" hidden></aside>
     <button type="button" id="destination-return" hidden>Return to my Ooga</button>
+    <div class="minimap" id="minimap" hidden>
+      <canvas class="minimap-canvas" id="minimap-canvas" role="img" aria-label="Minimap. Click to open the full map"></canvas>
+      <div class="minimap-zoom" role="group" aria-label="Minimap controls">
+        <button type="button" id="minimap-expand" aria-label="Open the full map" title="Full map" aria-haspopup="dialog" aria-controls="minimap-full">&#x2922;</button>
+        <button type="button" id="minimap-zoom-in" aria-label="Zoom the minimap in">+</button>
+        <button type="button" id="minimap-zoom-out" aria-label="Zoom the minimap out">&minus;</button>
+      </div>
+      <p class="minimap-caption" aria-hidden="true"><span id="minimap-title"></span><span id="minimap-scale"></span></p>
+    </div>
+    <dialog class="minimap-full" id="minimap-full" aria-labelledby="minimap-full-title">
+      <canvas class="minimap-full-canvas" id="minimap-full-canvas" role="img" aria-label="Full map. Drag to pan, scroll or pinch to zoom, tap a player or place"></canvas>
+      <div class="minimap-full-bar">
+        <h2 id="minimap-full-title">Map</h2>
+        <div class="minimap-full-tools" role="group" aria-label="Map controls">
+          <button type="button" id="minimap-full-center" title="Follow me again (C)">Recenter</button>
+          <button type="button" id="minimap-full-orient" aria-pressed="true" title="North up or heading up (N)">North up</button>
+          <button type="button" id="minimap-full-out" aria-label="Zoom out">&minus;</button>
+          <button type="button" id="minimap-full-in" aria-label="Zoom in">+</button>
+        </div>
+        <button type="button" class="modal-close" id="minimap-full-close" aria-label="Close the full map">&times;</button>
+      </div>
+      <p class="minimap-full-help">Drag to pan · scroll or pinch to zoom · tap a player, a place or the ground</p>
+      <div class="minimap-full-scale" id="minimap-full-scale" aria-hidden="true"></div>
+      <section class="minimap-card" id="minimap-card" aria-live="polite" hidden>
+        <div class="slab"><h3 id="minimap-card-title"></h3><p id="minimap-card-text"></p></div>
+        <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button></div>
+      </section>
+    </dialog>
     <aside id="destination-waypoint" aria-label="Walking directions" hidden><span id="destination-waypoint-arrow" aria-hidden="true">↑</span><span id="destination-waypoint-text"></span><button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions">×</button></aside>
     <dialog class="modal pad-settings" id="pad-settings" aria-labelledby="pad-settings-title">
       <div class="panel-head">
@@ -2286,6 +2507,12 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
       <div class="gp-head"><span class="gp-kicker">MINING MUSEUM · PROOF OF KNOWLEDGE</span><button type="button" class="gp-x" data-action="genesis-portal-close" aria-label="Hide">&times;</button></div>
       <div class="gp-body" id="genesis-portal-body"></div>
     </aside>
+    <aside class="genesis-show" id="genesis-show" aria-label="Show" hidden>
+      <div class="gs-words"><span class="gs-kicker" id="genesis-show-kicker"></span><p class="gs-caption" id="genesis-show-caption" aria-live="polite"></p></div>
+      <button type="button" class="gs-who" id="genesis-show-who" hidden>VOICE: GEORGE</button>
+      <button type="button" class="gs-voice" id="genesis-show-voice" aria-pressed="false" aria-label="Read the captions aloud" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path class="gs-waves" d="M15.5 8.6a5 5 0 0 1 0 6.8M18.2 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="gs-cross" d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="gs-voice-off">READ ALOUD</span><span class="gs-voice-on">READING ALOUD</span></button>
+      <button type="button" class="gs-stop" id="genesis-show-close" aria-label="Stop the show"><i aria-hidden="true"></i>STOP</button>
+    </aside>
     <dialog class="wp-reader" id="wp-reader" aria-label="The Bitcoin whitepaper">
       <div class="wpr-panel">
         <div class="wpr-view" id="wp-reader-view" tabindex="0" aria-label="The pages: drag, swipe or scroll to read"><img class="wpr-strip" id="wp-reader-strip" alt="The whitepaper's nine pages, one below the other" draggable="false"><i class="wpr-thumb" id="wp-reader-thumb"></i></div>
@@ -2313,20 +2540,16 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
     </dialog>
     <div class="bottom-hud">
       <div class="keep-status" id="keep-status" hidden>
-        <div class="keep-health keep-boat" id="keep-boat" role="meter" aria-label="Boat hull" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" hidden><svg viewBox="0 0 16 10" aria-hidden="true" shape-rendering="crispEdges"><path fill="#8a5a2c" d="M0 3h16v2h-1v2h-1v2H2V7H1V5H0z"/><path fill="#5a3a20" d="M1 5h14v1H1z"/></svg><i></i><i></i><i></i></div>
-        <div class="keep-helm" id="keep-helm" hidden>
-          <button type="button" class="keep-helm-side" id="keep-helm-port" data-on="false" title="Look to port"><span>Port</span><b></b></button>
-          <button type="button" class="keep-helm-side" id="keep-helm-star" data-on="false" title="Look to starboard"><span>Starboard</span><b></b></button>
-        </div>
+        <div class="keep-health keep-boat" id="keep-boat" role="meter" aria-label="Boat hull" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" hidden><svg viewBox="0 0 16 10" aria-hidden="true" shape-rendering="crispEdges"><path fill="#8a5a2c" d="M0 3h16v2h-1v2h-1v2H2V7H1V5H0z"/><path fill="#5a3a20" d="M1 5h14v1H1z"/></svg><svg class="keep-hull-arc" viewBox="0 0 80 46" aria-hidden="true"><defs><linearGradient id="keep-hull-grad" x1="8" y1="0" x2="72" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#d8432f"/><stop offset="0.5" stop-color="#f0a830"/><stop offset="1" stop-color="#4caf50"/></linearGradient></defs><path class="keep-hull-track" d="M8 40 A32 32 0 0 1 72 40"/><path class="keep-hull-fill" d="M8 40 A32 32 0 0 1 72 40" pathLength="100" stroke-dasharray="100 100"/><text class="keep-hull-text" x="40" y="38" text-anchor="middle">0/0</text></svg><i></i><i></i><i></i></div>
       </div>
       <button type="button" class="act" id="act" data-action="act" hidden>JUMP!</button>
       <div class="message-stack" id="message-stack">
         <output class="toast" id="reload-notice" data-reload="true" hidden></output>
         <output class="toast show" id="diagnostics-notice" data-diagnostics="true" role="status" aria-live="polite" hidden></output>
-        <output class="toast" id="toast" hidden></output>
         <div class="hint" id="hint" hidden></div>
       </div>
     </div>
+    <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
     <output class="mic-note" id="mic-note" data-muted="false" hidden></output>
     <!-- Duels on the island (duel.js shows and hides these; the hub alone creates it). -->
     <div class="duel-target" id="duel-target" role="group" aria-label="Target" hidden>
@@ -2394,16 +2617,59 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
     <dialog class="modal keep-shop" id="keep-shop" aria-labelledby="keep-shop-title">
       <div class="keep-shop-head">
         <h3 id="keep-shop-title">Aras-Son's armory</h3>
-        <button type="button" class="modal-close" id="keep-shop-close" aria-label="Close">✕</button>
+        <button type="button" class="modal-close" id="keep-shop-close" aria-label="Close">×</button>
       </div>
       <p class="keep-shop-purse" id="keep-shop-purse"></p>
       <ul class="keep-shop-list slab" id="keep-shop-list"></ul>
       <p class="keep-shop-note">Bananas here are the Keep's own.</p>
     </dialog>
+    <dialog class="modal keep-map" id="keep-map" aria-labelledby="keep-map-title">
+      <div class="keep-shop-head">
+        <h3 id="keep-map-title">Map of Valhodl</h3>
+        <button type="button" class="modal-close" id="keep-map-close" aria-label="Close">×</button>
+      </div>
+      <div class="keep-map-view">
+        <canvas class="keep-map-canvas" id="keep-map-canvas" aria-label="A map of Valhodl's islands, your place marked. Drag to pan, scroll or pinch to zoom." role="img"></canvas>
+        <div class="keep-map-tools">
+          <button type="button" id="keep-map-in" aria-label="Zoom in">+</button>
+          <button type="button" id="keep-map-out" aria-label="Zoom out">−</button>
+          <button type="button" id="keep-map-me" aria-label="Centre on me">◎</button>
+        </div>
+      </div>
+      <p class="keep-shop-note">Drag to pan · scroll or pinch to zoom · ◎ finds you</p>
+    </dialog>
+    <dialog class="modal keep-shop keep-player" id="keep-player" aria-labelledby="keep-player-title">
+      <div class="keep-shop-head">
+        <h3 id="keep-player-title">Your player</h3>
+        <button type="button" class="modal-close" id="keep-player-close" aria-label="Close">×</button>
+      </div>
+      <div class="keep-player-top">
+        <canvas class="keep-player-face" id="keep-player-face" width="128" height="128" aria-hidden="true"></canvas>
+        <div class="keep-player-who">
+          <span class="keep-player-name" id="keep-player-name"></span>
+          <span class="keep-player-saved" id="keep-player-saved"></span>
+        </div>
+      </div>
+      <ul class="keep-shop-list keep-player-list slab" id="keep-player-list"></ul>
+    </dialog>
+    <dialog class="modal keep-shop keep-yard" id="keep-yard" aria-labelledby="keep-yard-title">
+      <div class="keep-shop-head">
+        <h3 id="keep-yard-title">Old Gunnar's Shipwright's Hall</h3>
+        <button type="button" class="modal-close" id="keep-yard-close" aria-label="Close">×</button>
+      </div>
+      <div class="keep-wright-tabs" role="tablist" aria-label="Old Gunnar's stations">
+        <button type="button" role="tab" data-station="ships" aria-selected="true">Ships</button>
+        <button type="button" role="tab" data-station="upgrades" aria-selected="false">Upgrades</button>
+        <button type="button" role="tab" data-station="quests" aria-selected="false">Quests</button>
+      </div>
+      <p class="keep-shop-purse" id="keep-yard-purse"></p>
+      <ul class="keep-shop-list keep-yard-list slab" id="keep-yard-list" role="tabpanel"></ul>
+      <p class="keep-shop-note" id="keep-yard-note"></p>
+    </dialog>
     <dialog class="modal keep-talk" id="keep-talk" aria-labelledby="keep-talk-name">
       <div class="keep-shop-head">
         <h3 id="keep-talk-name">Eryk</h3>
-        <button type="button" class="modal-close" id="keep-talk-close" aria-label="Close">✕</button>
+        <button type="button" class="modal-close" id="keep-talk-close" aria-label="Close">×</button>
       </div>
       <p class="keep-talk-line slab" id="keep-talk-line" aria-live="polite"></p>
       <div class="keep-talk-actions" id="keep-talk-actions"></div>
@@ -2411,7 +2677,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
     <dialog class="modal keep-quests" id="keep-quests" aria-labelledby="keep-quests-title">
       <div class="keep-shop-head">
         <h3 id="keep-quests-title">Quests</h3>
-        <button type="button" class="modal-close" id="keep-quests-close" aria-label="Close">✕</button>
+        <button type="button" class="modal-close" id="keep-quests-close" aria-label="Close">×</button>
       </div>
       <ul class="keep-quests-list slab" id="keep-quests-list"></ul>
       <div class="keep-quests-foot">
@@ -2421,6 +2687,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
     </dialog>
     <div class="keep-hurt" id="keep-hurt" aria-hidden="true" hidden></div>
     <div class="keep-area" id="keep-area" role="status" aria-live="polite" hidden></div>
+    <div class="keep-shipwars" id="keep-shipwars" role="status" aria-live="polite" hidden></div>
     <div class="keep-weapon-reveal" id="keep-weapon-reveal" role="status" aria-live="polite" hidden>
       <span class="keep-weapon-reveal-kicker" id="keep-weapon-reveal-kicker">New weapon</span>
       <div class="keep-weapon-reveal-picture" id="keep-weapon-reveal-picture"></div>
@@ -2438,7 +2705,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
       <span class="keep-quest-banner-name" id="keep-quest-banner-name"></span>
     </div>
     <div class="keep-side" id="keep-side" hidden>
-      <div class="keep-bananas" id="keep-bananas" role="img" aria-label="0 bananas"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="banana" alt=""><b id="keep-bananas-count">0</b></span><span class="keep-side-name">Bananas</span></div>
+      <div class="keep-life" id="keep-health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="health" alt=""><b id="keep-health-count">10</b></span><span class="keep-side-name">Health</span></div>
       <nav class="keep-arms" id="keep-arms" aria-label="Weapons" hidden>
         <button type="button" class="keep-arm keep-arms-open" id="keep-arms-open" aria-expanded="false" aria-controls="keep-arms-fan"></button>
         <div class="keep-arms-fan" id="keep-arms-fan" role="group" aria-label="Choose a weapon"></div>
@@ -2448,10 +2715,15 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
         <button type="button" class="keep-arm keep-ship-act" data-act="1" data-state="ready" title="Quick repair: half her hull back at once"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#9aa0a8" d="M3 2h9v2h1v2h-1v1H3z"/><path fill="#6c7178" d="M3 6h9v1H3z"/><path fill="#7a4a26" d="M6 7h3v7H6z"/><path fill="#5a3a20" d="M8 7h1v7H8z"/></svg></span><span>Repair · 2</span><b></b></button>
         <button type="button" class="keep-arm keep-ship-act" data-act="2" data-state="ready" title="Smoke screen: the enemy cannot see to fire"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#2c2a2e" d="M3 7h3V5h5v2h3v2h1v4H1V9h2z"/><path fill="#4a474d" d="M6 6h4v1h3v2H3V8h3z"/><path fill="#66636a" d="M7 4h3v1H7zM11 3h2v1h-2z"/></svg></span><span>Smoke · 3</span><b></b></button>
         <button type="button" class="keep-arm keep-ship-act" data-act="3" data-state="ready" title="Ram: drive her bow into an enemy's hull"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#7a4a26" d="M1 6h8v4H1z"/><path fill="#5a3a20" d="M1 9h8v1H1z"/><path fill="#c9ccd2" d="M9 5h2v6H9zM11 6h2v4h-2zM13 7h2v2h-2z"/><path fill="#f7931a" d="M2 3h3v1H2zM3 12h4v1H3z"/></svg></span><span>Ram · 4</span><b></b></button>
+        <button type="button" class="keep-arm keep-ship-act" data-act="4" data-state="ready" title="Thor's Light: lightning on every enemy ship in range"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#e8dcc0" d="M9 1h3L9 7h3l-6 8 2-6H5z"/></svg></span><span>Thor's Light · 5</span><b></b></button>
       </nav>
       <button type="button" class="keep-quests-open" id="keep-quests-open" aria-label="Quests" title="Quests" data-active="false"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="quests" alt=""></span><span class="keep-side-name">Quests</span></button>
-      <div class="keep-life" id="keep-health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="health" alt=""><b id="keep-health-count">10</b></span><span class="keep-side-name">Health</span></div>
+      <div class="keep-bananas" id="keep-bananas" role="img" aria-label="0 bananas"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="banana" alt=""><b id="keep-bananas-count">0</b></span><span class="keep-side-name">Bananas</span></div>
+      <button type="button" class="keep-level-card" id="keep-level-card" aria-label="Level 1, Thrall: your player" title="Your player" aria-expanded="false" aria-controls="keep-player"><span class="keep-side-face keep-level-face"><img class="keep-side-icon" data-keep-icon="level" alt=""><canvas class="keep-level-head" id="keep-level-head" width="96" height="96" aria-hidden="true"></canvas></span><span class="keep-side-name" id="keep-level-rank">Thrall</span><span class="keep-level-bar" aria-hidden="true"><i id="keep-level-fill"></i></span><span class="keep-level-gain" id="keep-level-gain" aria-hidden="true"></span></button>
+      <button type="button" class="keep-map-open" id="keep-map-open" aria-label="Map" title="Map" aria-expanded="false" aria-controls="keep-map"><span class="keep-side-face"><img class="keep-side-icon" data-keep-icon="map" alt=""></span><span class="keep-side-name">Map</span></button>
     </div>
+    <!-- While sailing, Quests, the player card and Map stand here, down the left (scene-keep.js `shipBar`). -->
+    <div class="keep-side keep-sail-side" id="keep-sail-side" hidden></div>
     <button type="button" class="keep-cannon-leave" id="keep-cannon-leave" hidden>Leave cannon</button>
     <div class="ghost-spectate" id="ghost-spectate" role="group" aria-label="Watch while you're down" hidden>
       <span class="ghost-spectate-head">You're down · watching</span>
@@ -2478,6 +2750,68 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
         <button type="button" class="sound-mixer-reset" id="sound-mixer-reset">Reset all</button>
       </div>
     </section>
+    <!-- The new layout's menu (game-menu.js, only under ui=next): where the visitor is, then everything the banner held. -->
+    <section class="game-menu" id="game-menu" role="dialog" aria-labelledby="game-menu-place" tabindex="-1" hidden>
+      <div class="game-menu-head">
+        <div>
+          <h2 class="game-menu-place" id="game-menu-place"></h2>
+          <p class="game-menu-time" id="game-menu-time"></p>
+        </div>
+        <button type="button" class="game-menu-close" id="game-menu-close" aria-label="Close menu">&times;</button>
+      </div>
+      <!-- The place's own items (game-menu.js `menuItems`), such as the 2D poker table's buttons, filled as the menu opens. -->
+      <div class="game-menu-list game-menu-here" id="game-menu-here" role="group" hidden></div>
+      <div class="game-menu-list">
+        <button type="button" data-menu="map" id="game-menu-map">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+          <span>Map</span><small>Go anywhere</small>
+        </button>
+        <button type="button" data-menu="controls">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="11" rx="4"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11.5" r="1"/><circle cx="18" cy="14" r="1"/></svg>
+          <span>Controls</span><small>Keys, touch and controller</small>
+        </button>
+        <button type="button" data-menu="sound">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+          <span>Sound</span><small id="game-menu-sound-note">Levels for music, the world and voices</small>
+        </button>
+      </div>
+      <!-- The panels (game-menu.js), each opening its window as its tab did, under Map, Controls and Sound; the place's own
+           (the Ember Den's) first. -->
+      <div class="game-menu-list game-menu-panels" id="game-menu-panels" role="group" aria-label="Panels" hidden></div>
+      <button type="button" class="game-menu-leave" data-menu="leave" id="game-menu-leave" hidden></button>
+      <div class="game-menu-account" id="game-menu-account" hidden>
+        <p><small id="game-menu-account-label">Signed in as</small><b id="game-menu-account-name"></b></p>
+        <button type="button" id="game-menu-account-button"></button>
+      </div>
+    </section>
+    <!-- The new layout's list of the panels (game-menu.js, only under ui=next), in place of the drawer's tabs, with no title: the
+         panels' button opens it under itself, a row opens its panel in the drawer, and each panel's back button comes back
+         to it. -->
+    <!-- The banner bell's list (notification-bell.js): the island's notices, then reviews on the visitor's pull requests. -->
+    <!-- New notifications as cards under the rail, on a desktop in the new layout (notification-bell.js `pop`). -->
+    <ol class="notification-pops" id="notification-pops" aria-label="New notifications"></ol>
+    <section class="notifications" id="notifications" role="dialog" aria-labelledby="notifications-title" tabindex="-1" hidden>
+      <div class="notifications-head">
+        <h2 id="notifications-title">Notifications</h2>
+        <button type="button" class="notifications-close" id="notifications-close" aria-label="Close notifications">&times;</button>
+      </div>
+      <div class="slab notifications-slab">
+        <h3 class="notifications-here" id="notifications-island-head" hidden>On the island</h3>
+        <ul class="notifications-list" id="notifications-island"></ul>
+        <h3 class="notifications-here" id="notifications-reviews-head" hidden>Your updates</h3>
+        <ul class="notifications-list" id="notifications-reviews"></ul>
+        <p class="notifications-empty" id="notifications-empty" hidden>Nothing new. Players coming online, new lines in The Commons and reviews of your pull requests show here.</p>
+        <!-- Signed out: what the bell would hold, and Sign in where the page can (notification-bell.js `render`). -->
+        <div class="notifications-signin" id="notifications-signin" hidden>
+          <p id="notifications-signin-text"></p>
+          <button type="button" class="notifications-signin-go" id="notifications-signin-go">Sign in with GitHub</button>
+        </div>
+      </div>
+      <div class="notifications-foot" id="notifications-foot">
+        <p>Updates are kept a week</p>
+        <button type="button" class="notifications-clear" id="notifications-clear">Clear all</button>
+      </div>
+    </section>
     <section class="hangar-sound" id="hangar-sound" aria-label="Hangar sound" hidden>
       <div class="hangar-sound-head">
         <h3>Sound</h3>
@@ -2492,7 +2826,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
     <dialog class="hangar-keypad" id="hangar-keypad" aria-label="Door keypad" data-state="idle" tabindex="-1">
       <div class="hangar-keypad-head">
         <h3 id="hangar-keypad-name">Control room</h3>
-        <button type="button" class="hangar-keypad-close" id="hangar-keypad-close" aria-label="Close keypad">✕</button>
+        <button type="button" class="hangar-keypad-close" id="hangar-keypad-close" aria-label="Close keypad">×</button>
       </div>
       <p class="hangar-keypad-screen" id="hangar-keypad-screen" aria-live="polite">ENTER CODE</p>
       <div class="hangar-keypad-keys"><button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button><button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button><button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button><button type="button" class="hangar-keypad-go" data-key="clear" aria-label="Clear">CLR</button><button type="button" data-key="0">0</button><button type="button" class="hangar-keypad-go" data-key="enter" aria-label="Enter">ENT</button></div>
@@ -2560,6 +2894,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/icon-renderer.js"></script>
   <script src="js/canvas-renderer.js" data-defer="canvas"></script>
   <script src="js/models.js"></script>
+  <script src="js/reptile-pets.js"></script>
   <script src="js/hero-body.js"></script>
   <script src="js/blaze.js"></script>
   <script src="js/banana-icon.js"></script>
@@ -2586,6 +2921,8 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/jumbotron.js"></script>
   <script src="js/headquarters-models.js"></script>
   <script src="js/headquarters-sleep.js"></script>
+  <script src="js/headquarters-den.js" data-defer="hq-den"></script>
+  <script src="js/headquarters-den-shell.js" data-defer="hq-den"></script>
   <script src="js/hole-guides.js"></script>
   <script src="js/wall-apertures.js"></script>
   <script src="js/slope-guides.js"></script>
@@ -2596,6 +2933,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/caves.js"></script>
   <script src="js/character-catalog-schema.js"></script>
   <script src="js/characters.js"></script>
+  <script src="js/character-baked.js"></script>
   <script src="js/characters.gen.js"></script>
   <script src="js/character-catalog.js"></script>
   <script src="js/roster-panel.js"></script>
@@ -2650,6 +2988,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/duel-listening.js"></script>
   <script src="js/net.js"></script>
   <script src="js/equipment.js"></script>
+  <script src="js/character-live.js"></script>
   <script src="js/game-net.js"></script>
   <script src="js/highscores.js"></script>
   <script src="js/cloud-hopper-replays.js"></script>
@@ -2665,6 +3004,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/private-chat.js"></script>
   <script src="js/connection-reports.js"></script>
   <script src="js/players.js"></script>
+  <script src="js/emoji-keywords.js"></script>
   <script src="js/reaction-bar.js"></script>
   <script src="js/reactions.js"></script>
   <script src="js/audience-tiles.js"></script>
@@ -2682,6 +3022,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/cloud-panel.js"></script>
   <script src="js/fx.js"></script>
   <script src="js/camera-cover.js"></script>
+  <script src="js/reptile-gait.js"></script>
   <script src="js/crew.js"></script>
   <script src="js/npc-paths.js"></script>
   <script src="js/island-layout.js"></script>
@@ -2772,6 +3113,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/factory-window.js"></script>
   <script src="js/arcade-doors.js"></script>
   <script src="js/arcade-entrance.js"></script>
+  <script src="js/lab-doors.js"></script>
   <script src="js/tess.js"></script>
   <script src="js/hub-guide.js"></script>
   <script src="js/scene-deferred.js"></script>
@@ -2800,6 +3142,14 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/hangar-guide.js" data-defer="hangar-scene"></script>
   <script src="js/hangar-audio.js" data-defer="hangar-scene"></script>
   <script src="js/scene-hangar.js" data-defer="hangar-scene"></script>
+  <script src="js/cleanroom-models.js" data-defer="cleanroom-scene"></script>
+  <script src="js/cleanroom-suit.js" data-defer="cleanroom-scene"></script>
+  <script src="js/cleanroom-kit.js" data-defer="cleanroom-scene"></script>
+  <script src="js/cleanroom-lessons.js" data-defer="cleanroom-scene"></script>
+  <script src="js/cleanroom-stations.js" data-defer="cleanroom-scene"></script>
+  <script src="js/cleanroom-audio.js" data-defer="cleanroom-scene"></script>
+  <script src="js/cleanroom-staff.js" data-defer="cleanroom-scene"></script>
+  <script src="js/scene-cleanroom.js" data-defer="cleanroom-scene"></script>
   <script src="js/ghost-gear.js" data-defer="arcade"></script>
   <script src="js/zipline-models.js" data-defer="arcade"></script>
   <script src="js/zipline.js" data-defer="arcade"></script>
@@ -2921,6 +3271,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/svrn-models.js" data-defer="dsb"></script>
   <script src="js/svrn-room.js" data-defer="dsb"></script>
   <script src="js/svrn-menu.js" data-defer="dsb"></script>
+  <script src="js/rescue-shared.js" data-defer="dsb"></script>
   <script src="js/rescue-dogs.js" data-defer="dsb"></script>
   <script src="js/rescue-models.js" data-defer="dsb"></script>
   <script src="js/rescue-room.js" data-defer="dsb"></script>
@@ -2953,6 +3304,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/timechain-data.js" data-defer="timechain"></script>
   <script src="js/timechain-blocks.js" data-defer="timechain"></script>
   <script src="js/timechain-charts.js" data-defer="timechain"></script>
+  <script src="js/satoshi-figure.js"></script>
   <script src="js/timechain-room-models.js" data-defer="timechain"></script>
   <script src="js/model-viewer.js" data-defer="timechain"></script>
   <script src="js/timechain-room-planetarium.js" data-defer="timechain"></script>
@@ -2976,6 +3328,10 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/timechain-genesis-first.js" data-defer="timechain-genesis"></script>
   <script src="js/timechain-genesis-map.js" data-defer="timechain-genesis"></script>
   <script src="js/timechain-genesis-models.js" data-defer="timechain-genesis"></script>
+  <script src="js/timechain-genesis-shows.js" data-defer="timechain-genesis"></script>
+  <script src="js/timechain-genesis-shows-keys.js" data-defer="timechain-genesis"></script>
+  <script src="js/timechain-genesis-shows-cash.js" data-defer="timechain-genesis"></script>
+  <script src="js/timechain-genesis-shows-chain.js" data-defer="timechain-genesis"></script>
   <script src="js/timechain-room-genesis.js" data-defer="timechain-genesis"></script>
   <script src="js/lecture-btc-01.js" data-defer="lecture-btc-a"></script>
   <script src="js/lecture-btc-01.timing.js" data-defer="lecture-btc-a"></script>
@@ -2995,18 +3351,27 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/routes.js"></script>
   <script src="js/router.js"></script>
   <script src="js/poker-rules.js" data-defer="poker"></script>
+  <script src="js/blackjack-rules.js" data-defer="poker"></script>
   <script src="js/poker-live.js" data-defer="poker"></script>
   <script src="js/poker-cards.js" data-defer="poker"></script>
   <script src="js/poker-themes.js"></script>
   <script src="js/poker-marble.js" data-defer="poker"></script>
   <script src="js/poker-fountain.js" data-defer="poker"></script>
-  <script src="js/poker-statues.js" data-defer="poker"></script>
+  <script src="js/poker-treasury-layout.js" data-defer="poker"></script>
   <script src="js/poker-floor.js" data-defer="poker"></script>
+  <script src="js/poker-statues.js" data-defer="poker"></script>
   <script src="js/cosmos.js" data-defer="poker"></script>
   <script src="js/poker-vault.js" data-defer="poker"></script>
   <script src="js/poker-lounge-door.js" data-defer="poker"></script>
+  <script src="js/poker-vault-stairs.js" data-defer="poker"></script>
   <script src="js/poker-glazing.js" data-defer="poker"></script>
+  <script src="js/poker-crossing.js" data-defer="poker"></script>
+  <script src="js/poker-promenade.js" data-defer="poker"></script>
   <script src="js/poker-games.js" data-defer="poker"></script>
+  <script src="js/poker-cashier.js" data-defer="poker"></script>
+  <script src="js/poker-chips-board.js" data-defer="poker"></script>
+  <script src="js/poker-prefs.js" data-defer="poker"></script>
+  <script src="js/poker-den.js" data-defer="poker"></script>
   <script src="js/poker-ice-map.js" data-defer="poker"></script>
   <script src="js/poker-ice.js" data-defer="poker"></script>
   <script src="js/poker-club.js" data-defer="poker"></script>
@@ -3032,36 +3397,60 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-timeline-art.js" data-defer="poker"></script>
   <script src="js/poker-family-glass-art.js" data-defer="poker"></script>
   <script src="js/poker-timeline-glass.js" data-defer="poker"></script>
+  <script src="js/poker-crossing-models.js" data-defer="poker"></script>
+  <script src="js/poker-roots.js" data-defer="poker"></script>
   <script src="js/poker-desert-throw-art.js" data-defer="poker"></script>
   <script src="js/poker-lounge-stone.js" data-defer="poker"></script>
   <script src="js/poker-lounge-grass.js" data-defer="poker"></script>
+  <script src="js/poker-chapel-lights.js" data-defer="poker"></script>
   <script src="js/poker-lounge-exterior.js" data-defer="poker"></script>
+  <script src="js/roller-motion.js" data-defer="poker"></script>
+  <script src="js/roller-guards.js" data-defer="poker"></script>
+  <script src="js/poker-high-roller-ice.js" data-defer="poker"></script>
+  <script src="js/poker-bull.js" data-defer="poker"></script>
+  <script src="js/poker-ice-bear.js" data-defer="poker"></script>
+  <script src="js/poker-high-rollers.js" data-defer="poker"></script>
   <script src="js/poker-salons.js" data-defer="poker"></script>
   <script src="js/poker-moon-map.js" data-defer="poker"></script>
-  <script src="js/poker-bull.js" data-defer="poker"></script>
   <script src="js/poker-hourglass.js" data-defer="poker"></script>
   <script src="js/poker-black-hole.js" data-defer="poker"></script>
   <script src="js/poker-market.js" data-defer="poker"></script>
-  <script src="js/poker-bandstand.js" data-defer="poker"></script>
+  <script src="js/poker-halving.js" data-defer="poker"></script>
   <script src="js/poker-blue-whale.js" data-defer="poker"></script>
   <script src="js/poker-onyx-map.js" data-defer="poker"></script>
   <script src="js/poker-whale-breach.js" data-defer="poker"></script>
+  <script src="js/poker-treasury.js" data-defer="poker"></script>
   <script src="js/poker-aquarium.js" data-defer="poker"></script>
+  <script src="js/poker-ice-chain.js" data-defer="poker"></script>
   <script src="js/poker-hall.js" data-defer="poker"></script>
   <script src="js/poker-satoshi.js" data-defer="poker"></script>
   <script src="js/poker-era-tables.js" data-defer="poker"></script>
+  <script src="js/blackjack-floor.js" data-defer="poker"></script>
+  <script src="js/blackjack-directory.js" data-defer="poker"></script>
+  <script src="js/blackjack-table.js" data-defer="poker"></script>
+  <script src="js/poker-holiday.js" data-defer="poker"></script>
+  <script src="js/poker-western-tree.js" data-defer="poker"></script>
   <script src="js/poker-models.js" data-defer="poker"></script>
+  <script src="js/poker-basement.js" data-defer="poker"></script>
+  <script src="js/poker-suites.js" data-defer="poker"></script>
+  <script src="js/poker-deal.js" data-defer="poker"></script>
+  <script src="js/blackjack-dealer.js" data-defer="poker"></script>
   <script src="js/poker-block-light.js" data-defer="poker"></script>
+  <script src="js/poker-chips.js" data-defer="poker"></script>
   <script src="js/poker-presence.js" data-defer="poker"></script>
   <script src="js/poker-emotes.js" data-defer="poker"></script>
   <script src="js/poker-carry.js" data-defer="poker"></script>
   <script src="js/poker-tells.js" data-defer="poker"></script>
+  <script src="js/poker-chip-shuffle.js" data-defer="poker"></script>
   <script src="js/poker-crowd-models.js" data-defer="poker"></script>
   <script src="js/poker-crowd.js" data-defer="poker"></script>
+  <script src="js/poker-foley.js" data-defer="poker"></script>
+  <script src="js/poker-foley-data.js" data-defer="poker-foley"></script>
   <script src="js/poker-audio.js" data-defer="poker"></script>
   <script src="js/poker-table-art.js" data-defer="poker"></script>
   <script src="js/poker-table-hud.js" data-defer="poker"></script>
   <script src="js/poker-hud.js" data-defer="poker"></script>
+  <script src="js/poker-seated.js" data-defer="poker"></script>
   <script src="js/lounge-track-lobby.js" data-defer="lounge-track-lobby"></script>
   <script src="js/lounge-track-cool.js" data-defer="lounge-track-cool"></script>
   <script src="js/lounge-track-venus.js" data-defer="lounge-track-venus"></script>
@@ -3069,7 +3458,10 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/scene-poker.js" data-defer="poker-scene"></script>
   <!-- Valhodl (the Byzantine Keep), behind ₿IFRÖST's west window: nothing of it loads until that window is walked through. -->
   <script src="js/keep-rules.js" data-defer="keep-scene"></script>
+  <script src="js/keep-progress.js" data-defer="keep-scene"></script>
   <script src="js/keep-layout.js" data-defer="keep-scene"></script>
+  <script src="js/keep-foes-sim.js" data-defer="keep-scene"></script>
+  <script src="js/keep-shipwars.js" data-defer="keep-scene"></script>
   <script src="js/keep-font-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-snapshot.js" data-defer="keep-scene"></script>
   <script src="js/keep-models.js" data-defer="keep-scene"></script>
@@ -3080,7 +3472,6 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/scene-keep.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-layout.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-models.js" data-defer="keep-scene"></script>
-  <script src="js/keep-art-data.js" data-defer="keep-scene"></script>
   <script src="js/scene-keep-halls.js" data-defer="keep-scene"></script>
   <!-- HALLOWEEN: only the herald is present at entry; the hunt loads when a player starts or joins. -->
   <script src="js/ghost-herald-data.js" data-defer="arcade-scene"></script>
@@ -3103,7 +3494,10 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/controls-help.js"></script>
   <script src="js/destination-atlas.js"></script>
   <script src="js/destination-map.js"></script>
+  <script src="js/minimap.js"></script>
   <script src="js/sound-panel.js"></script>
+  <script src="js/notification-bell.js"></script>
+  <script src="js/game-menu.js"></script>
   <script src="js/pad-focus.js"></script>
   <script src="js/pad-settings.js"></script>
   <script src="js/arcade-view.js"></script>

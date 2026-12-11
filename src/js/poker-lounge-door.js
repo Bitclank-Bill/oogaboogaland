@@ -1,4 +1,4 @@
-// The cathedral end of the bookcase passage. All cuts follow the same two-centred arch.
+// The chapel's front door, opening onto the island's forecourt. All cuts follow the same two-centred arch.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
@@ -45,7 +45,7 @@
     return M.merge(...frame);
   };
   const build=(room,r,throat)=>{
-    const b=r.d/2, frame=[],leaves=[];
+    const b=r.d/2, frame=[],leaves=[],hinge=b+.225;
     const node=(parts,z)=>{
       const n=S.createNode({geometry:M.merge(...parts),position:{x:0,y:0,z}});
       S.addChild(room,n);return n;
@@ -92,31 +92,56 @@
       }
       leaf.push(block(side*.264,1.41,-.073,.145,.28,.075,copper),
         M.moved(M.turnedX(M.torus(.113,.024,polished,0,18,8),Math.PI/2),side*.264,1.32,-.134));
-      const door=node(leaf,b+.085);
+      // The two carved faces meet halfway through the wall. Pivot there at the jamb.
+      const door=node(leaf,hinge);
+      door.position.x=side*half;
+      M.moved(door.geometry,-door.position.x,0,-.14);
       door.geometry.tintedMetal=.62;
       leaves.push(door);
     }
-    // The barrel of the passage retains the same pointed section at both thresholds.
-    const reveal=M.geometry();
-    const quad=(coords,color)=>{
-      const ids=coords.map(p=>M.pushVert(reveal,...p)),rgb=BL.math.hexToRgb(color);
-      M.face(reveal,ids,rgb);M.face(reveal,ids.slice().reverse(),rgb);
-    };
-    for(const s of [-1,1]){
-      quad([[s*half,0,0],[s*half,spring,0],[s*half,spring,throat],[s*half,0,throat]],stone);
-      for(let i=0;i<course;i++){
-        const a=point(s,i),c=point(s,i+1);
-        quad([[...a,0],[...c,0],[...c,throat],[...a,throat]],stone);
+    // A door set back in a thick wall (throat over 0) lines its reveal with the same pointed section at
+    // both faces. A door set straight into its wall (throat 0) has no reveal, only the surround and the leaves.
+    if(throat>.001){
+      const reveal=M.geometry();
+      const quad=(coords,color)=>{
+        const ids=coords.map(p=>M.pushVert(reveal,...p)),rgb=BL.math.hexToRgb(color);
+        M.face(reveal,ids,rgb);M.face(reveal,ids.slice().reverse(),rgb);
+      };
+      for(const s of [-1,1]){
+        quad([[s*half,0,0],[s*half,spring,0],[s*half,spring,throat],[s*half,0,throat]],stone);
+        for(let i=0;i<course;i++){
+          const a=point(s,i),c=point(s,i+1);
+          quad([[...a,0],[...c,0],[...c,throat],[...a,throat]],stone);
+        }
       }
+      quad([[-half,.012,0],[half,.012,0],[half,.012,throat],[-half,.012,throat]],"#584139");
+      frame.push(reveal);
     }
-    quad([[-half,.012,0],[half,.012,0],[half,.012,throat],[-half,.012,throat]],"#584139");
-    frame.push(reveal);
     const target=node(frame,b);
-    let gap=0;
-    return {target,leaves,get gap(){return gap;},slide(t){
-      const next=(half+.10)*Math.min(1,Math.max(0,t));
-      if(next===gap)return;
-      gap=next;leaves[0].position.x=-gap;leaves[1].position.x=gap;
+    let gap=0,phase=0,opening=false,sin=0,cos=1;
+    return {target,leaves,get gap(){return gap;},swing(distance,dt){
+      // A little extra range on departure keeps the pair steady near the trigger.
+      opening=distance<(opening?8.6:8);
+      const next=distance===Infinity?0:Math.max(0,Math.min(1,phase+(opening?dt/1.05:-dt/1.35)));
+      const amount=next*next*(3-2*next);
+      if(next!==phase){
+        phase=next;
+        const angle=amount*Math.PI/2;
+        leaves[0].rotation.y=angle;leaves[1].rotation.y=-angle;
+        sin=Math.sin(angle);cos=Math.cos(angle);
+        gap=half*(1-cos);
+      }
+      return amount;
+    },clear(ax,az,bx,bz,radius){
+      // In each hinge's frame the leaf runs from zero to half along the inward axis.
+      const za=az-r.z-hinge,zb=bz-r.z-hinge,pad=.14+radius;
+      if(Math.min(za,zb)>pad || Math.max(za,zb)<-half-pad)return true;
+      for(let side=-1;side<=1;side+=2){
+        const xa=half-side*(ax-r.x),xb=half-side*(bx-r.x);
+        if(BL.pokerCrossing.meetsBox(xa*cos-za*sin,xa*sin+za*cos,xb*cos-zb*sin,xb*sin+zb*cos,
+          -radius,half+radius,-pad,pad))return false;
+      }
+      return true;
     },pickRay(ray){
       if(ray.dz<=0 || gap>0)return Infinity;
       const t=(r.z+b+.085-ray.oz)/ray.dz,x=ray.ox+t*ray.dx-r.x,y=ray.oy+t*ray.dy;

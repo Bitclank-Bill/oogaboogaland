@@ -20,7 +20,7 @@
 // A body is its Ooga's canonical handle, or `gorilla:<handle>` for that Ooga's companion. Signed-in
 // visitors drive only their own gorilla; signed-out pages use only their assigned companion locally.
 // The NPC host: the room elects one page showing the island (`setHub`, which also counts a hidden tab
-// out) to run the Oogas for everyone. `state.hostId` names it; the host sends its binary pose frames with
+// out) to keep the loose props in step, and to run the Oogas for a page off the island's server world (island-world.js). `state.hostId` names it; the host sends its binary pose frames with
 // `sendNpc`, and every other page reads the latest one from `npcFrame` (with `state.npcVersion` counting).
 // `state.followers` is how many pages follow the host; with none, the host sends nothing.
 // A tab hidden for HIDDEN_PAUSE_MS leaves the room (`paused`, voice stopped) and comes back when it is
@@ -65,7 +65,8 @@
 // room's own doors, which nobody reserves. `subscribeDoor` hears all of it, and `{ t: "door", op: "lost" }` when the
 // socket goes. Without the feature these send nothing and return false, and the sphere crosses on this page alone.
 // `recheck` looks at /api/me again after a look that went unanswered (the keypad's Retry), bounded as the first.
-// `setPokerVoice(table)` scopes Ember Den voice to one table, or the floor when null, without moving the body; `state.pokerVoice`
+// `poseNow()` sends the next pose at once, for a body just put somewhere else.
+// `setPokerVoice(table, near)` scopes Ember Den voice to one table, or the floor when null, hearing there the players of table `near` too (one table, or a list of up to three the page fades by distance), without moving the body; `state.pokerVoice`, `state.tableVoices` the players heard from the floor at a table stood by or watched, `state.tableOf` the table each of them plays at, `state.tableListeners` how many people on the floor hear the table played at, `state.rail` the spectators round it whom a player there hears;
 // holds it and the roster subscribers hear the change.
 // Where players stand, for the live players tab (players.js): a remote's `poseZone` is the zone its position was reported
 // in, so a player who changed zone has none there until they move (the room re-sends the last pose it holds, from the
@@ -122,7 +123,7 @@
 // lecture-share.js's, over `/api/voice/share-*`. While the page presents (`setPresenting`), a hidden tab keeps the room.
 // Exports travel, sendDuel, subscribeDuel, voiceLink, toggleVoiceLink, linkEveryone, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, setBody, setZone, setBlend, setPokerVoice, setHub,
 // sendProps, sendPropInput, subscribeProps (the loose props' host frames and followers' inputs, prop-sync.js),
-// setMuted, setHealth, sendNpc, sendChat, sendPrivate, npcFrame, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla,
+// setMuted, setHealth, sendNpc, sendChat, sendPrivate, npcFrame, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid,
 // ownCharacter, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX and CHAT_KEEP.
 (() => {
   "use strict";
@@ -141,9 +142,11 @@
     catch { /* A denied cookie leaves this visit's authenticated account usable. */ }
   };
   let localCharacter = null;
+  // Set once prepareLocalCharacter has fixed the cast the scenes build their crews from.
+  let castFixed = false;
   const POSE_MS = 1000 / 10;
   // Health in steps of the smallest hit, a few reports a second at most; the room's own bounds for poses.
-  const HP_MS = 250, HP_STEP = 4, BOUND_XZ = 160, BOUND_Y_MIN = -130, BOUND_Y_MAX = 100;
+  const HP_MS = 250, HP_STEP = 4, BOUND_XZ = 360, BOUND_Y_MIN = -130, BOUND_Y_MAX = 100;
   const PING_MS = 10000, PING_MISSES = 3;
   // A network change (below, `probe`): how long a pong may take, and how long a socket may sit opening on a dead network.
   const PROBE_MS = 3000, OPENING_MS = 4000;
@@ -193,7 +196,10 @@
     });
   };
   const subscribers = new Set();
-  const highscoreSubscribers = new Set();
+  const highscoreSubscribers = new Set(), characterSubscribers = new Set();
+  // A review on one of this account's pull requests (notification-bell.js): the room's pushed notice, or null when a welcome
+  // means the page should read the list again for any it missed while away.
+  const reviewSubscribers = new Set();
   const doorSubscribers = new Set();
   const rosterSubscribers = new Set();
   const moveSubscribers = new Set();
@@ -226,6 +232,16 @@
   const chalkSubscribers = new Set(), chalkOut = [];
   const chalkEmit = (kind, detail) => { for (const fn of chalkSubscribers) fn(kind, detail); };
   const walletSubscribers = new Set();
+  const chairInvites = new Set(), exhibitSubscribers=new Set(), suiteSubscribers=new Set();
+  const suites=[],rollerListeners=new Set();
+  let rollerState=null;
+  const leaveLift=close=>send(JSON.stringify({t:"lift",exit:close}));
+  const callLift=(floor,check=false)=>send(JSON.stringify(check?{t:"lift",floor,check:true}:{t:"lift",floor}));
+  const subscribeRollers=fn=>{
+    rollerListeners.add(fn);
+    if(rollerState)fn(rollerState);
+    return ()=>rollerListeners.delete(fn);
+  };
   const duelSubscribers = new Set();
   // The island's loose props (prop-sync.js): the host's frames by their magic word, and followers' inputs.
   const PROP_MAGIC = 0x31504f52, PROP_FEATURE = "props-v1", propSubscribers = new Set();
@@ -309,9 +325,9 @@
   // room: "off" (signed out or no backend), "connecting", "live", "paused" (hidden a while), or a kick that
 // stopped it ("replaced", "full").
   const offline = new URLSearchParams(location.search);
-  const state = { share: null, presenting: false, roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, logoutEpoch: 0, started: false,
+  const state = { share: null, presenting: false, roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, reviews: false, logoutEpoch: 0, started: false,
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
-    room: "off", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null,
+    room: "off", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
     voiceLinks: false, linkWants: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
     travel: false, copy: null, target: null, copyLeft: 0, copyReason: "", away: new Map(),
@@ -429,7 +445,7 @@
   const DANCE_FEATURE = "dance-v1", DANCE_MAX = 9;
   const danceOf = (d) => Number.isInteger(d) && d >= 0 && d <= DANCE_MAX ? d : -1;
   const VISUAL_LOWS = [-157, -157, -314, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -50, -100, 0, -157, 0];
-  const VISUAL_LIMITS = [157, 157, 314, 8191, 240, 1200, 560, 440, 320, 1240, 100, 750, 1300, 280, 2000, 31, 31, 2628, 50, 100, 1, 157, 100];
+  const VISUAL_LIMITS = [157, 157, 314, 16383, 240, 1200, 560, 440, 320, 1240, 100, 750, 1300, 280, 2000, 31, 31, 2628, 50, 100, 1, 157, 100];
   const VISUAL_SIZE = VISUAL_LIMITS.length, VISUAL_BODY = 17;
   const visualSent = new Int16Array(VISUAL_SIZE);
   const validVisual = (v) => {
@@ -463,7 +479,7 @@
     rec.visualBody = v.length === VISUAL_SIZE;
   };
   let clockOffset = 0, clockKnown = false;
-  let pokerVoice = null;
+  let pokerVoice = null, pokerNear = null;
   // A server timestamp minus the arrival time is the true offset less the trip; the largest such
   // sample is the one that travelled fastest, so it is the best estimate yet.
   const clockSample = (serverMs) => {
@@ -505,6 +521,7 @@
     if (room !== "live") { hockeyTables.fill(null); hockeyEmit({ k: "lost" }); state.hockey = false; }
     if (room !== "live") { for (const fn of bfSubscribers) fn({ k: "lost" }); state.blockLive = false; }
     if (room !== "live" && state.duel) { state.duel = false; for (const fn of duelSubscribers) fn({ op: "lost" }); }
+    if(room!=="live"){rollerState=null;for(const fn of rollerListeners)fn(null);suites.length=0;for(const fn of suiteSubscribers)fn(null);}
     if (room !== "live") { state.studio = null; state.connectionToken = ""; studioEmit({t:"studio-state",state:null}); }
     if (room !== "live" && state.share) { state.share = null; shareEmit({ t: "share", id: 0, ended: "disconnected", lost: true }); }
     state.online = room === "live" ? remotes.size + 1 : 0;
@@ -539,7 +556,7 @@
     state.blendT = on ? Math.min(1, t) : 0;
     sendBlend();
   };
-  const sendPokerVoice = () => { if (zone === "emberden") send(JSON.stringify({ t: "poker-voice", table: pokerVoice })); };
+  const sendPokerVoice = () => { if (zone === "emberden") send(JSON.stringify(pokerNear === null ? { t: "poker-voice", table: pokerVoice } : { t: "poker-voice", table: pokerVoice, near: pokerNear })); };
   const sendMute = () => send(muted ? '{"t":"mute","on":true}' : '{"t":"mute","on":false}');
   const sendCall = () => { if (state.chats) send(call ? '{"t":"call","on":true}' : '{"t":"call","on":false}'); };
   // What the room hears is "showing the island now": the hub scene, in a visible tab.
@@ -692,8 +709,12 @@
         if (msg.ok) { const slot = cabinetRequest.slot; cabinetSeat = { id: msg.id, q: msg.q, slot }; cabinetAnchor = slot === undefined ? BL.arcadeCabinets.get(msg.id) : BL.arcadeCabinets.slot(slot); }
         finishCabinetRequest(msg.ok ? null : msg.reason || "This cabinet is occupied");
       } else if (msg.ok) send(JSON.stringify({ t: "cabinet", op: "leave", id: msg.id, q: msg.q, ...(Number.isInteger(msg.slot) ? { slot: msg.slot } : {}) }));
+    } else if (msg.t === "characters") {
+      if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
     } else if (msg.t === "highscore") {
       if (state.room === "live") for (const fn of highscoreSubscribers) fn(msg.board);
+    } else if (msg.t === "review") {
+      if (msg.notice && typeof msg.notice === "object") for (const fn of reviewSubscribers) fn(msg.notice);
     } else if (msg.t === "studio-mic-revoked") {
       BL.voice.dropMic();
     } else if (msg.t === "studio-state") {
@@ -837,6 +858,7 @@
       if (target && !state.copy) { leaveCopy("not-copy"); return; }
       setRoom("live");
       traceConnection("welcome");
+      for (const fn of reviewSubscribers) fn(null);
       const transit = transitOf(msg.transit);
       if (transit && transit.actor !== state.selfId) doorHeard(transit);
       // A reconnect picks up where the page is: the actor still driven and where it stands, and voice,
@@ -953,12 +975,29 @@
     } else if (msg.t === "prop") {
       // A follower's own round, blow or poke at a loose prop, for this page as host (prop-sync.js).
       if (typeof msg.k === "string" && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every(Number.isFinite)) for (const fn of propSubscribers) fn(null, msg);
+    } else if(msg.t==="rollers"){
+      if(!msg.error && typeof msg.eligible!=="boolean"){
+        if(!Number.isSafeInteger(msg.revision) || rollerState && rollerState.revision>=msg.revision)return;
+        rollerState=msg;
+      }
+      for(const fn of rollerListeners)fn(msg);
+    } else if(msg.t==="suite"){
+      if(Number.isInteger(msg.revision) && msg.index>=0 && msg.index<4){
+        if(suites[msg.index]?.revision>msg.revision)return;
+        suites[msg.index]=msg;
+      }
+      for(const fn of suiteSubscribers)fn(msg);
+    } else if(msg.t==="treasury"){
+      if(Number.isInteger(msg.index) && Number.isSafeInteger(msg.at) && typeof msg.on==="boolean")
+        for(const fn of exhibitSubscribers)fn(msg.index,msg.at,msg.on);
     } else if (msg.t === "shot") {
       const a = msg.a;
       if (Number.isSafeInteger(msg.id) && Array.isArray(a) && a.length === 6 && a.every(Number.isFinite))
         for (const fn of shotSubscribers) fn(msg.id, a);
     } else if (msg.t === "swing") {
       if (Number.isSafeInteger(msg.id)) for (const fn of swingSubscribers) fn(msg.id);
+    } else if (msg.t === "chair-invite") {
+      for (const fn of chairInvites) fn(msg);
     } else if (msg.t === "duel") {
       // Checked field by field where it is read (duel.js).
       if (state.duel && typeof msg.op === "string") for (const fn of duelSubscribers) fn(msg);
@@ -1038,6 +1077,18 @@
       if (chatIdValid(msg.cycle)) doorHeard({ t: "transit-end", cycle: msg.cycle });
     } else if (msg.t === "voice") {
       if (Array.isArray(msg.peers)) {
+        state.rail.clear();
+        state.tableVoices.clear(); state.tableOf.clear();
+        // Each one's table: the room's `tables` beside them, or the one table this page asked to hear.
+        const one = Number.isInteger(pokerNear) ? pokerNear : -1, tables = Array.isArray(msg.tables) ? msg.tables : null;
+        if (Array.isArray(msg.table)) msg.table.forEach((id, i) => {
+          if (!Number.isSafeInteger(id)) return;
+          state.tableVoices.add(id);
+          const t = tables ? tables[i] : one;
+          if (Number.isInteger(t) && t >= 0) state.tableOf.set(id, t);
+        });
+        state.tableListeners = Number.isSafeInteger(msg.near) && msg.near > 0 ? msg.near : 0;
+        if (Array.isArray(msg.rail)) for (const id of msg.rail) if (Number.isSafeInteger(id)) state.rail.add(id);
         peersHeard = msg.peers; gensHeard = Array.isArray(msg.gens) ? msg.gens : null;
         // Linked partners who only listen hold the microphone open as the Studio's audience does there.
         const ears = Number.isSafeInteger(msg.ears) && msg.ears > 0 ? msg.peers.length + msg.ears : undefined;
@@ -1240,14 +1291,23 @@
       state.highscoreSnapshots = data.highscoreSnapshots === true;
       state.arcadePlays = data.arcadePlays === true;
       state.connectionReports = data.connectionReports === true;
+      state.reviews = data.reviews === true;
       state.equipment = data.equipment === true;
+      state.characterRepos = data.characterRepos === true;
       // The games the Worker hosts itself (worker/src/games.js), each followed over its own socket (game-net.js).
       state.games = Array.isArray(data.games) ? data.games.filter((g) => typeof g === "string").slice(0, 8) : [];
       state.resolved = data.player === null || !!state.me;
       if (state.me) {
-        BL.contributors.addTemporary(data.character, state.me.login);
+        const joined = BL.contributors.addTemporary(data.character, state.me.login);
         rememberLogin(state.me.login);
         localCharacter = ownCharacter();
+        // A newcomer's default Ooga (`addTemporary`) and an invited guest's bundled one (`addInvited`, as their own
+        // avatar) join the roster only now. A crew already built (an account found late, by `recheck`) has no actor for
+        // either, and the room lets them drive no other, so the page loads again, with the Ooga in its cast. A recheck
+        // comes only from a visitor's Retry (the Sphere's keypad), so this never loops by itself.
+        const had = localCharacter && BL.contributors.roster.some((entry) => entry.name === localCharacter.handle);
+        const invitedNow = localCharacter && BL.contributors.addInvited(localCharacter.handle) && !had;
+        if ((joined || invitedNow) && castFixed) location.reload();
       }
     } catch {
       return false;
@@ -1363,7 +1423,7 @@
       state.blendT = back ? 1 - state.blendT : 0;
     }
     zone = state.zone = name;
-    pokerVoice = state.pokerVoice = null;
+    pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
     if (moved) keepLinkedVoices();
     sendZone();
@@ -1372,12 +1432,25 @@
     blendSent = null; blendAt = -Infinity;
     rosterChanged();
   };
-  // Voice changes without moving or hiding anybody on the shared floor.
-  const setPokerVoice = table => {
-    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 10) || pokerVoice === table) return;
-    pokerVoice = state.pokerVoice = table;
-    keepLinkedVoices();
+  // Voice changes without moving or hiding anybody on the shared floor. `near` is a table, null, or a list of tables in
+  // reach, sorted ascending as the room keeps it (the caller's own, read in place every frame and copied only on a
+  // change); a list of one is that table, and an empty one none.
+  const sameNear = (a, b) => {
+    if (a === b) return true;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  };
+  const setPokerVoice = (table, near = null) => {
+    if (Array.isArray(near) && near.length < 2) near = near.length ? near[0] : null;
+    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table === 15 || table >= 22) || pokerVoice === table && sameNear(pokerNear, near)) return;
+    if (Array.isArray(near)) near = near.slice();
+    const moved = pokerVoice !== table;
+    pokerVoice = state.pokerVoice = table; pokerNear = near;
+    // Walking up to a table or away changes only whose players are heard: the floor's other voices play on.
+    if (moved) keepLinkedVoices();
     sendPokerVoice();
+    if (!moved) return;
     rosterChanged();
   };
 
@@ -1510,6 +1583,14 @@
     for (const fn of reactSubscribers) fn(0, emoji);
     return true;
   };
+  const suiteCommand=(op,index,generation,arg)=>send(JSON.stringify({t:"suite",op,index,generation,arg}));
+  const subscribeSuites=fn=>{
+    suiteSubscribers.add(fn);
+    for(const s of suites)if(s)fn(s);
+    return ()=>suiteSubscribers.delete(fn);
+  };
+  const useExhibit = index => send(JSON.stringify({t:"treasury",index}));
+  const subscribeExhibits = fn => {exhibitSubscribers.add(fn);return ()=>exhibitSubscribers.delete(fn);};
   const subscribeReactions = (fn) => {
     reactSubscribers.add(fn);
     return () => reactSubscribers.delete(fn);
@@ -1616,6 +1697,8 @@
 
   // Throttled to POSE_MS and skipped while nothing moved; a changed gorilla pose, jetpack or weapon also earns a report.
   // `dance` is the driven Ooga's dance number (0 to DANCE_MAX, the Block Party's), sent where the room takes it.
+  // The next pose goes out without waiting its turn: a body that has just been put somewhere else (sat down in a chair).
+  const poseNow = () => { poseAt = -Infinity; };
   const sendPose = (x, y, z, yaw, g = null, jet = 0, weapon = 0, visual = null, rest = 0, dance = 0, gx = null) => {
     if (cabinetAnchor) {
       const at = cabinetAnchor;
@@ -1704,6 +1787,11 @@
     else send(`{"t":"duel","op":"${op}","to":${to}}`);
     return true;
   };
+  const inviteChair = (to, table, seat, friend, min) => {
+    if (state.room !== "live") return false;
+    send(JSON.stringify({ t: "chair-invite", to, table, seat, friend, min })); return true;
+  };
+  const subscribeChairInvites = fn => { chairInvites.add(fn); return () => chairInvites.delete(fn); };
   const subscribeDuel = (fn) => {
     duelSubscribers.add(fn);
     return () => duelSubscribers.delete(fn);
@@ -1742,9 +1830,15 @@
   // A local control preference only: never used by room, microphone or sign-in checks.
   const preferredCharacter = () => ownCharacter() || localCharacter;
   const prepareLocalCharacter = () => {
+    castFixed = true;
     const own = ownCharacter();
-    if (own) return localCharacter = own;
+    if (own) {
+      BL.contributors.addInvited(own.handle);
+      return localCharacter = own;
+    }
     const login = rememberedLogin(), known = login && characterOf(login);
+    // A remembered invited guest's bundled Ooga joins as their avatar, as a signed-in one's does.
+    if (known) BL.contributors.addInvited(known.handle);
     localCharacter = known;
     if (!known || mayDrive(known.handle)) {
       // An unbundled remembered login gets its own likeness, unless that name is already another Ooga's.
@@ -1760,16 +1854,19 @@
     return own && list.some((entry) => entry.name === own.handle) ? own.handle : null;
   };
 
+  // The refusal a tap on someone else's Ooga or gorilla meets: nothing happens, and nothing is said (`unsaid`).
+  const NOT_YOURS = "Drive your own Ooga", NOT_YOUR_GORILLA = "Drive your own gorilla";
+  const unsaid = (refusal) => refusal === NOT_YOURS || refusal === NOT_YOUR_GORILLA;
   /** null when this visitor may drive the Ooga named `name`; otherwise the words that say why not. */
   const mayDrive = (name) => {
     const owner = BL.characters.get(name);
-    if (state.me) return owner && ownCharacter() === owner ? null : "Drive your own Ooga";
+    if (state.me) return owner && ownCharacter() === owner ? null : NOT_YOURS;
     // Explicit debug fixtures prepare no local identity and keep their chosen cast: any bundled Ooga, locally.
     // Normal arrivals always prepare one.
     if (!localCharacter) {
       if (!state.backend || !owner) return null;
       if (owner.temporary) return "Sign in to drive your Ooga";
-    } else if (String(owner ? owner.handle : name).toLowerCase() !== localCharacter.handle.toLowerCase()) return "Drive your own Ooga";
+    } else if (String(owner ? owner.handle : name).toLowerCase() !== localCharacter.handle.toLowerCase()) return NOT_YOURS;
     if (!owner) return null;
     const who = owner.display || owner.handle;
     const wanted = owner.handle.toLowerCase();
@@ -1781,7 +1878,7 @@
   };
 
   const mayDriveGorilla = (name) => {
-    if (mayDrive(name)) return "Drive your own gorilla";
+    if (mayDrive(name)) return NOT_YOUR_GORILLA;
     const owner = BL.characters.get(name);
     if (state.me || !owner) return null;
     const who = owner.display || owner.handle, wanted = gorillaBody(owner.handle).toLowerCase();
@@ -1906,7 +2003,9 @@
     return () => presenceSubscribers.delete(fn);
   };
 
+  const subscribeCharacters = fn => { characterSubscribers.add(fn); return () => characterSubscribers.delete(fn); };
   const subscribeHighscores = fn => { highscoreSubscribers.add(fn); return () => highscoreSubscribers.delete(fn); };
+  const subscribeReviews = fn => { reviewSubscribers.add(fn); return () => reviewSubscribers.delete(fn); };
   const subscribeStudio = fn => { studioSubscribers.add(fn); return () => studioSubscribers.delete(fn); };
   const studioCommand = (action, fields = {}) => {
     if (state.room !== "live") return false;
@@ -1925,6 +2024,7 @@
     window.clearTimeout(hiddenTimer);
     subscribers.clear();
     highscoreSubscribers.clear();
+    reviewSubscribers.clear();
     rosterSubscribers.clear();
     moveSubscribers.clear();
     studioSubscribers.clear();
@@ -1940,5 +2040,5 @@
     diagnostic = null;
   };
 
-  BL.net = { travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeStudio, studioCommand, subscribeShare, setPresenting, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, subscribeShare, setPresenting, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

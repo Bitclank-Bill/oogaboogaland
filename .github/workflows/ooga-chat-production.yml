@@ -1,4 +1,4 @@
-name: Deploy Ooga Chat production
+name: Deploy OC production
 
 # Ooga Chat's production edge (docs/ooga-chat-backend.md), by hand. It never redeploys the island's Worker: deploy
 # oogaboogaland-production (its ChatBridge entrypoint) first with cloudflare-production.yml when the bridge changed.
@@ -17,6 +17,7 @@ jobs:
     # Production only from rock, as the island's own production deploy.
     if: github.ref == 'refs/heads/rock'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,23 +30,23 @@ jobs:
       # a placeholder page, so the edge still deploys and answers its API (worker/chat/stage.mjs).
       - name: Build and stage the app
         run: node worker/chat/stage.mjs
-      # The Worker checks import the island's generated cast and Tess's fact sheet (gitignored), which build:site
-      # writes, as the island's workflows and the unit lane do.
-      - name: Build the island's generated files
-        run: npm run build:site
+      # The Worker checks import the island's generated cast and Tess's fact sheet (gitignored), as the pull
+      # request checks do.
+      - name: Write the Worker's data
+        run: npm run build:worker-data
       - name: Install Worker dependencies
         run: npm ci --prefix worker --omit=dev
       - name: Worker checks
         run: node --test "worker/test/*.test.mjs"
       - name: Apply D1 migrations
-        uses: cloudflare/wrangler-action@v4
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
           wranglerVersion: '4.153.0'
           command: d1 migrations apply DB --remote --config wrangler.ooga-chat.production.jsonc
       - name: Deploy production edge
-        uses: cloudflare/wrangler-action@v4
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6

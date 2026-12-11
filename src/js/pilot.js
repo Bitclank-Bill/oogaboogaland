@@ -408,6 +408,9 @@
     let rightDownAt = -Infinity, rightTapAt = -Infinity, rightTravel = 0, rightExitHeld = false;
     // The Ooga whose AK the HUD's button holds the trigger of (full auto until let go), or null.
     let primaryButtonCave = null, triggerButtonCave = null;
+    // The weapon button the touch attack button stands for while it is held ("primary", "secondary"), or "scene" when the
+    // scene's own primary action took it (`weapon-attack-down`).
+    let attackWith = "";
     // A scene flying a camera of its own with the pilot held (the studio's free camera) still lets the weapon buttons
     // and the mode's switch reach the Ooga (`setButtonsHeld`).
     let buttonsHeld = false;
@@ -1725,11 +1728,17 @@
     // neither can touch the head from 6 m out. Judged fresh each frame from
     // the placed camera; a hidden head never skips, so it always restores.
     const HEAD_HIDE_RANGE = 6;
+    // The frame this camera is set in, as a matrix to the world as drawn, while a scene draws the world turned from
+    // it and has not yet turned the view to match (Cloud Hopper's flip: `setViewFrame`); null while the camera is the
+    // drawn one. Every head is judged where it is drawn, so the camera is taken into the drawn world by it first.
+    let viewFrame = null;
+    const setViewFrame = (m) => { viewFrame = m || null; };
     // Whether the camera's eye or near plane touches a head (the whole subtree under it, so hats and masks
     // count): the one test for hiding a driven body's head, the pilot's Ooga's and a driven gorilla's.
     const headInView = (root, head) => {
       updateWorld(root, root.parent ? root.parent.world : undefined);
       mat4.invert(headInverse, head.world);
+      if (viewFrame) mat4.multiply(headInverse, headInverse, viewFrame);
       headBounds[0] = headBounds[1] = headBounds[2] = Infinity;
       headBounds[3] = headBounds[4] = headBounds[5] = -Infinity;
       includeHeadPart(head);
@@ -1756,8 +1765,17 @@
       return true;
     };
     // Past this the test is provably idle (see HEAD_HIDE_RANGE); a hidden head is always judged, so it always shows again.
+    // Both sides where they are drawn: the body by its parent's world (a turned scene root moves it), the camera by
+    // `viewFrame` when one is set.
     const headInRange = (root) => {
-      const dx = camera.position.x - root.position.x, dy = camera.position.y - root.position.y, dz = camera.position.z - root.position.z;
+      const w = root.parent ? root.parent.world : null, p = root.position, c = camera.position, f = viewFrame;
+      const bx = w ? w[0] * p.x + w[4] * p.y + w[8] * p.z + w[12] : p.x;
+      const by = w ? w[1] * p.x + w[5] * p.y + w[9] * p.z + w[13] : p.y;
+      const bz = w ? w[2] * p.x + w[6] * p.y + w[10] * p.z + w[14] : p.z;
+      const cx = f ? f[0] * c.x + f[4] * c.y + f[8] * c.z + f[12] : c.x;
+      const cy = f ? f[1] * c.x + f[5] * c.y + f[9] * c.z + f[13] : c.y;
+      const cz = f ? f[2] * c.x + f[6] * c.y + f[10] * c.z + f[14] : c.z;
+      const dx = cx - bx, dy = cy - by, dz = cz - bz;
       return dx * dx + dy * dy + dz * dz <= HEAD_HIDE_RANGE * HEAD_HIDE_RANGE;
     };
     const syncHeadVisibility = (cave) => {
@@ -1909,9 +1927,11 @@
       else hud.setJetpack(!!(cave && cave.jet), !!(cave && cave.jet), cave ? cave.jetFuel : 0);
     };
     const syncModeHud = () => {
-      // With no weapon to its name the mode button only changes how the view looks around.
+      // With no weapon to its name the mode button only changes how the view looks around; while a game keeps the Ooga
+      // in combat (`combatOnly`: the ghost hunt), or flies a camera with no Ooga at all (`fly`: Ooga Mine), it has
+      // nothing to switch, and stands aside.
       const w = player()?.weapon;
-      if (hud.setMode) hud.setMode(player(), armed(), viewMode(), true, !!crew?.weaponsEnabled && (!w || w.primaryOwned || w.secondaryOwned));
+      if (hud.setMode) hud.setMode(player(), armed(), viewMode(), !fly && !ctx.combatOnly?.(), !!crew?.weaponsEnabled && (!w || w.primaryOwned || w.secondaryOwned));
     };
     let reloadPrompt = false;
     const syncWeaponHud = () => {
@@ -1966,6 +1986,26 @@
       return buttonTarget;
     };
     const weaponAction = (action, held = false) => {
+      // The touch attack button (hud.js `#attack-hud`, under the right stick on a phone on its side) is the weapon in
+      // hand's own button, held as that one is: the AK fires full auto, the club charges its swing; with neither in hand
+      // it takes the club out and swings (the AK with no club). A scene's own primary action (Cloud Hopper's hook) takes
+      // it first, as it does the pad's trigger.
+      if (action === "weapon-attack-up" || action === "weapon-attack-cancel") {
+        const was = attackWith;
+        attackWith = "";
+        if (was === "scene") { ctx.primaryAction(false); return true; }
+        return was ? weaponAction(`weapon-${was}-${action === "weapon-attack-up" ? "up" : "cancel"}`) : true;
+      }
+      if (action === "weapon-attack-down") {
+        attackWith = "";
+        if (active && !menuOpen && ctx.primaryAction?.(true)) { attackWith = "scene"; return true; }
+        const w = player()?.weapon;
+        if (!w) return false;
+        const gun = w.equipped || !w.primaryOwned ? "secondary" : "primary";
+        if (!weaponAction(`weapon-${gun}-down`)) return false;
+        attackWith = gun;
+        return true;
+      }
       if (action === "weapon-primary-up" || action === "weapon-primary-cancel") {
         if (primaryButtonCave) {
           if (action === "weapon-primary-cancel") crew.releaseSwing(primaryButtonCave, true);
@@ -2216,7 +2256,7 @@
       // A scene may refuse an Ooga (whose it is, who is here): the refusal says why and nothing changes.
       const refusal = mayPossess && mayPossess(cave);
       if (refusal) {
-        hud.toast(refusal);
+        if (!BL.net.unsaid(refusal)) hud.toast(refusal);
         return false;
       }
       // A ghost track (npc-ghosts.js) is someone else's driven Ooga's NPC: never taken over here.
@@ -2759,7 +2799,10 @@
       if (shoulderCombat && a.shiftTap) shoulderSideTarget = -shoulderSideTarget;
       peekTarget = shoulderCombat && a.peek && !a.sprint ? a.x : 0;
       const planted = shoulderCombat && !!a.peek && !a.sprint;
-      const moveX = planted ? 0 : a.x, moveY = planted ? 0 : a.y;
+      // A scene may hold the Ooga where it stands for a while (`holdMove(cave)`: Valhodl's weapon loadups), the view
+      // and the jetpack still its own.
+      const held = !!cave && !!ctx.holdMove && ctx.holdMove(cave);
+      const moveX = planted || held ? 0 : a.x, moveY = planted || held ? 0 : a.y;
       if (restoredPose) {
         if (a.x || a.y || a.up || a.yaw || a.pitch || a.orbitYaw) resumePose();
         else return;
@@ -4065,6 +4108,7 @@
     return { orbit, hooks, controls, controlsHelp, cursor: carryCursor, cameraHandoff: handoff, captureControl, capturePose, arrive, restorePose, focusAim, setMenuOpen, setExternalControl,
       // The first person's field of view at this canvas's shape (unaimed), for a view held from outside to match it.
       eyeFov: () => Math.min(MAX_FOV, Math.max(BASE_FOV, 2 * Math.atan(Math.tan(MIN_HFOV / 2) / (renderer.size.width / Math.max(1, renderer.size.height))))),
+      get ownsCamera() { return !externalControl || externalCamera; },
       get poseHeld() { return !!restoredPose; }, get aiming() { return armed(); },
       get aimFocused() { return softAimFocused || document.pointerLockElement === canvas; },
       // Scenery follows the displayed blend, not the entry's local clock:
@@ -4074,7 +4118,7 @@
       get shoulderEntryMix() { return aimMix; },
       // The view being kept: "first-person", "shoulder", "birds-eye", "orbit", or "detached" with nobody driven.
       get view() { return viewMode(); },
-      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, onSettle, judgeHead, turnToward, goPreset, look, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
+      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, setViewFrame, onSettle, judgeHead, turnToward, goPreset, look, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
       return player();
     }, get assistedTarget() {
       if (birdsEye() && assistedTargetActive) return assistedTargetHit;
@@ -4103,7 +4147,7 @@
       return viewPitch;
     } };
   };
-  BL.pilot = { get carried() { return carried; }, create, WALK, combatEntryView, BIRDS_EYE_FIXTURE,
+  BL.pilot = { get carried() { return carried; }, create, WALK, YAW_RATE, PITCH_RATE, combatEntryView, BIRDS_EYE_FIXTURE,
     turnToward: (x, y, z) => turnActive ? turnActive(x, y, z) : false,
     // The director's last word before each draw: every live pilot judges the heads its camera shows (`settle`).
     settle: (camera) => { for (let i = 0; i < livePilots.length; i++) livePilots[i](camera); } };

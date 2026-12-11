@@ -8,6 +8,27 @@
   // by choice, `ooga-roster-sort`), Show away and the stats strip. This file hands it the island's contributors and their
   // faces, and keeps the presence, host and voice marks on its rows.
   const { STATE_LABELS } = BL.rosterPanel;
+  // The free-mode icon, the favicon with its black keyed out, made once a page (hud `create`).
+  let freeIcon = "", freeIconPending = false;
+  const keyFavicon = (favicon) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = favicon.width;
+    canvas.height = favicon.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(favicon, 0, 0);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < image.data.length; i += 4) {
+      const brightness = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
+      const alpha = Math.max(0, Math.min(1, (brightness - 24) / 56));
+      image.data[i + 3] = Math.round(alpha * 255);
+      if (alpha > 0 && alpha < 1) for (let color = 0; color < 3; color++) image.data[i + color] = Math.min(255, image.data[i + color] / alpha);
+    }
+    ctx.putImageData(image, 0, 0);
+    freeIcon = canvas.toDataURL("image/png");
+    // Whichever HUD is up now wears it; a later one takes it from `freeIcon`.
+    const free = document.getElementById("freeroam-icon");
+    if (free) free.src = freeIcon;
+  };
   const stampOf = (contributor) => contributor.lastContributionAt || contributor.lastCommitAt;
   // Local control is online only while signed in; remote presence remains independent. An NPC ghost track
   // (npc-ghosts.js) shows its own activity (a gorilla its Ooga's), never online: the player driving that character
@@ -42,23 +63,72 @@
     return donatedValueText;
   };
   const MESSAGE_FADE_MS = 300;
-  // The page's one toast, which every scene's HUD and the director share: a new one replaces the last.
-  let toastTimer = 0, toastHideTimer = 0;
-  const toast = (text) => {
-    const box = $("toast");
-    window.clearTimeout(toastTimer);
-    window.clearTimeout(toastHideTimer);
-    box.textContent = text;
-    box.hidden = false;
-    $("message-stack").append(box);
-    box.classList.add("show");
-    toastTimer = window.setTimeout(() => {
-      box.classList.remove("show");
-      toastHideTimer = window.setTimeout(() => {
-        if (!box.classList.contains("show")) box.hidden = true;
-      }, MESSAGE_FADE_MS);
-    }, 2800);
+  // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
+  const WIDE_BANNER = 1100;
+  // The page's one message list (`#message-log`), which every scene's HUD, the director and The Commons share: plain
+  // text at the lower left, each new line coming in at the bottom and pushing the older up, at most `LOG_MAX` at once
+  // (the oldest going as another comes), each fading after `LOG_LIFE_MS`. The same text as the newest line counts up
+  // on it (×2) instead of adding one, and a line given a `key` (`toast(text, key)`) is written over in place while it
+  // shows (`toastShown`). Its elements are a pool of `LOG_MAX`, reused.
+  const LOG_MAX = 10, LOG_LIFE_MS = 8000;
+  const logFree = [], logLive = [];
+  const logLine = () => {
+    let li = logFree.pop();
+    if (!li) {
+      li = document.createElement("li");
+      li.className = "message-line";
+      li.append(document.createElement("b"), document.createElement("span"), document.createElement("i"));
+      li.timer = 0; li.gone = 0;
+    }
+    return li;
   };
+  const logDrop = (li) => {
+    window.clearTimeout(li.timer); window.clearTimeout(li.gone);
+    const i = logLive.indexOf(li);
+    if (i >= 0) logLive.splice(i, 1);
+    li.remove();
+    li.removeAttribute("data-gone");
+    // Its words go with it, so a pooled line keeps nobody's chat.
+    li.key = ""; li.text = ""; li.name = ""; li.count = 0; li.chat = false; li.style.color = "";
+    for (const c of li.children) c.textContent = "";
+    logFree.push(li);
+  };
+  const logLife = (li) => {
+    window.clearTimeout(li.timer); window.clearTimeout(li.gone);
+    li.removeAttribute("data-gone");
+    li.timer = window.setTimeout(() => { li.dataset.gone = "true"; li.gone = window.setTimeout(() => logDrop(li), MESSAGE_FADE_MS); }, LOG_LIFE_MS);
+  };
+  const logWrite = (li, name, text) => {
+    li.children[0].textContent = name ? name + ": " : "";
+    li.children[0].hidden = !name;
+    li.children[1].textContent = text;
+    li.children[2].textContent = li.count > 1 ? ` ×${li.count}` : "";
+  };
+  const logPush = (name, text, key, color = "") => {
+    const box = $("message-log");
+    if (!box) return;
+    const label = String(text == null ? "" : text), last = logLive[logLive.length - 1];
+    if (key) {
+      const was = logLive.find((li) => li.key === key);
+      if (was) { was.text = label; was.count = 1; logWrite(was, name, label); logLife(was); return; }
+    } else if (last && !last.key && last.text === label && last.name === name) {
+      last.count++; logWrite(last, name, label); logLife(last); return;
+    }
+    while (logLive.length >= LOG_MAX) logDrop(logLive[0]);
+    const li = logLine();
+    li.key = key || ""; li.text = label; li.name = name; li.count = 1;
+    li.style.color = color;
+    logWrite(li, name, label);
+    box.append(li);
+    logLive.push(li);
+    logLife(li);
+  };
+  const toast = (text, key) => logPush("", text, key);
+  const toastShown = (key, text) => logLive.some((li) => li.key === key && li.text === text && !li.dataset.gone);
+  /** A Commons line in the list too, its speaker's name before it, in `color` (another player's own, chat.js). */
+  const chatLine = (name, text, color) => { logPush(String(name || ""), text, "", color || ""); const li = logLive[logLive.length - 1]; if (li) li.chat = true; };
+  /** Every Commons line out of the list at once, timers and words and all (a sign-out clears this page's transcript). */
+  const clearChat = () => { for (let i = logLive.length - 1; i >= 0; i--) if (logLive[i].chat) logDrop(logLive[i]); };
   // Page-owned recovery stays through scene visits, beside ordinary toasts such as payment notices.
   let reloadOffered = false;
   const offerReload = (message = "Ooga Booga Land was updated") => {
@@ -235,7 +305,7 @@
     // The Bananas panel's markup (banana-panel.js, shared with the Ooga Chat app): built and lettered on the first visit,
     // then kept for the page life, before the panel's actions are gathered.
     if (!$("bananas-panel").querySelector(".banana-slab")) for (const sign of BL.bananaPanel.build($("bananas-panel"), { ids: true }).querySelectorAll("[data-sign]")) letterSign(sign);
-    // So too the title, Sorted by and list of Contributing Oogas (roster-panel.js), before the sheet's bells join the titles.
+    // So too the title, Sorted by and list of Contributing Oogas (roster-panel.js), once a page.
     if (!$("roster-panel").querySelector("[data-roster]")) for (const sign of BL.rosterPanel.build($("roster-panel"), { ids: true }).querySelectorAll("[data-sign]:not([aria-label])")) letterSign(sign);
     const el = {
       rosterPanel: $("roster-panel"),
@@ -244,7 +314,7 @@
       subtitle: $("subtitle"),
       topbar: document.querySelector(".topbar"), brand: document.querySelector(".brand"), stage: $("stage"),
       clock: $("world-clock"), block: $("world-block"),
-      equipment: $("equipment-hud"), equipmentRow: document.querySelector(".weapon-equipment-row"), leave: $("leave-hud"),
+      equipment: $("equipment-hud"), equipmentRow: document.querySelector(".weapon-equipment-row"), attack: $("attack-hud"),
       micNote: $("mic-note"),
       actions: [...document.querySelectorAll("[data-action]")],
       board: $("board-modal"), boardTitle: $("board-title"), boardScreen: $("board-screen"), boardCaption: $("board-caption"), boardNote: $("board-note"),
@@ -261,8 +331,6 @@
       modeDestinationName: $("detached-destination-name"),
       primary: $("primary-hud"),
       primaryIcon: $("primary-icon"),
-      primaryStrength: $("primary-strength"),
-      primaryStrengthFill: $("primary-strength-fill"),
       gorillaSmash: $("gorilla-smash-hud"),
       gorillaStrength: $("gorilla-strength"),
       gorillaStrengthFill: $("gorilla-strength-fill"),
@@ -285,7 +353,6 @@
       jetpackCompactFuel: $("jetpack-fuel-compact"),
       jetpackCompactFill: $("jetpack-fuel-compact-fill"),
       messageStack: $("message-stack"),
-      toast: $("toast"),
       tooltip: $("tooltip"),
       tooltipText: $("tooltip-text"),
       tooltipHealth: $("tooltip-health"),
@@ -296,24 +363,15 @@
       recipe: $("recipe"),
       recipeText: $("recipe-text")
     };
-    const favicon = new Image();
-    favicon.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = favicon.width;
-      canvas.height = favicon.height;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(favicon, 0, 0);
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      for (let i = 0; i < image.data.length; i += 4) {
-        const brightness = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
-        const alpha = Math.max(0, Math.min(1, (brightness - 24) / 56));
-        image.data[i + 3] = Math.round(alpha * 255);
-        if (alpha > 0 && alpha < 1) for (let color = 0; color < 3; color++) image.data[i + color] = Math.min(255, image.data[i + color] / alpha);
-      }
-      ctx.putImageData(image, 0, 0);
-      el.modeFree.src = canvas.toDataURL("image/png");
-    };
-    favicon.src = document.querySelector('link[rel="icon"][sizes="64x64"]').href;
+    // The free-mode icon is the favicon keyed out of its black: worked once a page (`freeIcon`, kept across scenes) in an
+    // idle moment, as its pixel pass and PNG encoding cost a long task when they ran in the image's load.
+    if (freeIcon) el.modeFree.src = freeIcon;
+    else if (!freeIconPending) {
+      freeIconPending = true;
+      const favicon = new Image();
+      favicon.onload = () => (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(() => keyFavicon(favicon), { timeout: 2000 });
+      favicon.src = document.querySelector('link[rel="icon"][sizes="64x64"]').href;
+    }
     const sheet = BL.sheet.create({ signal });
     sheet.setPlaying(document.body.classList.contains("arcade-game"));
     el.primary.hidden = true;
@@ -329,17 +387,13 @@
       target.addEventListener(type, fn, typeof opts === "boolean" ? { capture: opts, signal } : { ...opts, signal });
       listeners.push(() => target.removeEventListener(type, fn, opts));
     };
+    // The window's size for the nameplate, read on resize: `innerWidth` read each frame after the HUD's writes forces a
+    // layout on a phone's viewport.
+    let viewW = window.innerWidth, viewH = window.innerHeight;
+    on(window, "resize", () => { viewW = window.innerWidth; viewH = window.innerHeight; });
     // Fit each environment's controls between the title and clock when their actual visible widths allow it.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
     const bannerScene = document.body.dataset.activeScene;
-    // The way out, left of the Ooga's face: where this place's banner has a Leave button, the wordless one stands in for
-    // it, named by it (`leaveTo` renames both), and the banner's own is kept out of sight (style.css).
-    {
-      const text = el.topbar.querySelector(`[data-scene="${bannerScene}"] [data-action="leave"], [data-scene="${bannerScene}"][data-action="leave"]`);
-      el.leave.hidden = !text;
-      if (text) { nameLeave(text.textContent); document.body.dataset.leaveHud = "true"; }
-      listeners.push(() => { el.leave.hidden = true; delete document.body.dataset.leaveHud; });
-    }
     {
       const presets = el.topbar.querySelector(`.presets[data-scene="${bannerScene}"]`);
       let bannerFrame = 0;
@@ -355,18 +409,103 @@
         return { left: (r.left - stage.left) / stage.k, right: (r.right - stage.left) / stage.k,
           top: (r.top - stage.top) / stage.k, bottom: (r.bottom - stage.top) / stage.k, width: r.width / stage.k };
       };
+      // The new layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
+      // when it fits, else under it) with the place's own strip after it or under it; the messages stand under them all.
+      const fitNext = () => {
+        // Read before any write below: the stage's width does not move with the banner, and reading it after them forced a
+        // second layout.
+        const box = el.stage.getBoundingClientRect(), stageWidth = el.stage.offsetWidth;
+        stage.left = box.left; stage.top = box.top; stage.k = stageWidth ? box.width / stageWidth : 1;
+        // The edges keep the same gap as the rail does (style.css `--ui-gap`).
+        // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
+        const railNode = $("rail"), phone = window.innerWidth <= 720;
+        let rail = inStage(railNode), count = 0, buttonHeight = 0;
+        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") { count++; buttonHeight = Math.max(buttonHeight, button.offsetHeight); }
+        const scale = phone || !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
+        // The rail's buttons stand as far apart as the equipment's do on screen (their gap at the row's scale), measured
+        // again after, so everything placed from the rail's edge sees it.
+        bannerStyle(railNode, "--rail-gap", `${(parseFloat(getComputedStyle(el.equipmentRow).columnGap) || 8) * scale}px`);
+        rail = inStage(railNode);
+        const gutter = parseFloat(getComputedStyle(document.body).getPropertyValue("--ui-gap")) || 6;
+        const banner = phone ? "compact" : "full";
+        if (el.equipment.dataset.banner !== banner) el.equipment.dataset.banner = banner;
+        bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
+        // As many of the equipment's buttons as fit left of the rail stand on its row, and the rest wrap onto rows under
+        // them, as far apart down as across (style.css: `--hub-equipment-wrap` is that room in the row's own pixels).
+        bannerStyle(el.equipmentRow, "--hub-equipment-wrap", `${Math.max(0, (rail.left - gutter * 2) / scale)}px`);
+        // `free`: where the rail's row is free from, left of the rail (the mic note stands there where it fits, `placeMic`);
+        // `last…`: the last row of buttons, where the place's own strip goes on where it fits.
+        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, free = gutter, rows = 0;
+        let lastTop = rail.top, lastBottom = rail.bottom, lastRight = gutter;
+        if (count) {
+          const top = (rail.top + rail.bottom - buttonHeight * scale) / 2;
+          bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
+          bannerStyle(el.equipment, "--hub-equipment-left", `${gutter}px`);
+          rowTop = Math.min(rowTop, top);
+          for (const button of el.equipmentRow.children) {
+            if (button.hidden || getComputedStyle(button).display === "none") continue;
+            const at = inStage(button);
+            if (!rows || at.top > lastBottom - 1) { rows++; lastTop = at.top; lastBottom = at.bottom; lastRight = gutter; }
+            lastBottom = Math.max(lastBottom, at.bottom); lastRight = Math.max(lastRight, Math.ceil(at.right));
+            if (rows === 1) free = lastRight;
+            rowRight = Math.max(rowRight, lastRight); rowBottom = Math.max(rowBottom, at.bottom);
+          }
+        }
+        let controlsBottom = rowBottom, controlsRight = rowRight;
+        if (presets && !presets.hidden && getComputedStyle(presets).display !== "none" && presets.offsetHeight) {
+          // After the equipment's last row where it fits there (left of the rail on the rail's row), else on a row of its
+          // own under them.
+          const onRail = rows <= 1, left = lastRight + (count ? 12 : 0);
+          const beside = left + presets.offsetWidth <= (onRail ? rail.left : stageWidth) - gutter;
+          const top = !beside ? rowBottom + 8 : onRail ? (rail.top + rail.bottom - presets.offsetHeight) / 2 : (lastTop + lastBottom - presets.offsetHeight) / 2;
+          const from = beside ? left : gutter;
+          bannerStyle(presets, "--banner-presets-top", `${top}px`);
+          bannerStyle(presets, "--banner-presets-left", `${from}px`);
+          bannerStyle(presets, "--banner-presets-width", `${Math.max(0, (beside && onRail ? rail.left : window.innerWidth) - from - gutter)}px`);
+          controlsBottom = Math.max(controlsBottom, top + presets.offsetHeight);
+          controlsRight = Math.max(controlsRight, Math.ceil(from + presets.offsetWidth));
+          if (beside && onRail) free = Math.ceil(from + presets.offsetWidth);
+        }
+        // The mic note is measured while the layout is still clean, before the writes after it: the body's properties
+        // restyle the whole page, and a read after them forced it again.
+        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: stageWidth };
+        placeMic();
+        const bottom = `${controlsBottom + 8}px`;
+        bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
+        bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
+        bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        // The rail's corner, from its left edge to the screen's right, which a screen over the banner leaves it (the
+        // Ember Den's table view, poker-panel.css).
+        bannerStyle(document.body, "--rail-room", `${Math.ceil(stageWidth - rail.left)}px`);
+        // As high as a panel may reach: as far under the buttons as the highest of them stands under the screen's top
+        // (under the rail alone, as far as the rail stands).
+        const foot = Math.round(controlsBottom + rowTop);
+        bannerStyle(document.body, "--banner-foot", `${foot}px`);
+        sheet.setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
+      };
       const fitBanner = () => {
         bannerFrame = 0;
         if (document.body.dataset.activeScene !== bannerScene) return;
-        // The Sign in button's room, set before the clock is measured: the clock stands clear of it.
-        bannerStyle(el.topbar, "--hub-banner-account", `${accountTop().offsetWidth ? accountTop().offsetWidth + 8 : 0}px`);
+        if (document.body.dataset.ui === "next") { fitNext(); return; }
+        // The Sign in button's and the bell's room, set before the clock is measured: the clock stands clear of them. The
+        // bell stands left of the Sign in button where that shows (`--hub-banner-bell-slot`, the buttons right of it).
+        const accountWidth = accountTop().offsetWidth, bellWidth = bellTop().offsetWidth;
+        bannerStyle(el.topbar, "--hub-banner-account", `${(accountWidth ? accountWidth + 8 : 0) + (bellWidth ? bellWidth + 8 : 0)}px`);
+        bannerStyle(el.topbar, "--hub-banner-bell-slot", accountWidth ? "3" : "2");
         const box = el.stage.getBoundingClientRect();
         stage.left = box.left; stage.top = box.top; stage.k = el.stage.offsetWidth ? box.width / el.stage.offsetWidth : 1;
         const brand = inStage(el.brand), clock = inStage(el.clock), block = inStage(el.block);
         const topbar = getComputedStyle(el.topbar), row = getComputedStyle(el.equipmentRow);
         const fontSize = parseFloat(getComputedStyle(el.clock).fontSize) || 22;
         const scale = Math.max(0.7, Math.min(0.85, 0.7 + (fontSize - 13) / 60));
-        const leftEdge = brand.right + 12, available = Math.min(clock.left, block.width ? block.left : clock.left) - 12 - leftEdge;
+        const leftEdge = brand.right + 12, measured = Math.min(clock.left, block.width ? block.left : clock.left) - 12 - leftEdge;
+        // The clock stands left of the two buttons and the Sign in button, so it moves with their width. Work out the room
+        // there would be beside the small buttons and beside the wide ones, so the choice never depends on the last one.
+        const topEdge = Math.min(brand.top, clock.top, block.top), bottomEdge = Math.max(brand.bottom, clock.bottom, block.bottom);
+        const narrowSide = Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge))), wideSide = Math.round(78 * scale);
+        const shownWidth = parseFloat(topbar.getPropertyValue("--hub-banner-button-w")) || parseFloat(topbar.getPropertyValue("--hub-banner-button")) || 36;
+        const buttons = 2 + (accountWidth ? 1 : 0) + (bellWidth ? 1 : 0);
+        const narrowRoom = measured + buttons * (shownWidth - narrowSide), wideRoom = measured + buttons * (shownWidth - wideSide);
         let presetWidth = 0, presetCount = 0;
         if (presets && !presets.hidden && getComputedStyle(presets).display !== "none") {
           for (const button of presets.children) {
@@ -384,10 +523,11 @@
         }
         compactWidth += Math.max(0, count - 1) * (parseFloat(row.columnGap) || 0);
         const presetSpace = presetWidth + (presetCount && count ? 12 : 0);
-        const banner = (compactWidth + (expanded ? 140 : 0)) * scale + presetSpace <= available ? "full"
-          : compactWidth * scale + presetSpace <= available ? "compact" : "below";
+        // On a wide screen with the row in the banner the top buttons stand as large as the row's, each named inside it.
+        const fullWidth = (compactWidth + (expanded ? 140 : 0)) * scale + presetSpace;
+        const wide = window.innerWidth >= WIDE_BANNER && fullWidth <= wideRoom;
+        const banner = wide || fullWidth <= narrowRoom ? "full" : compactWidth * scale + presetSpace <= narrowRoom ? "compact" : "below";
         const paddingLeft = parseFloat(topbar.paddingLeft) || 0, paddingRight = parseFloat(topbar.paddingRight) || 0;
-        const topEdge = Math.min(brand.top, clock.top, block.top), bottomEdge = Math.max(brand.bottom, clock.bottom, block.bottom);
         // Below the title (a phone), the row sits close under the banner's text and near the screen's left edge, still
         // inside a notch's safe area.
         const belowLeft = Math.max(4, paddingLeft - 4);
@@ -397,8 +537,10 @@
         // area. Otherwise they stand in line with the row: as tall as the banner's text (28 to 36px), their tops level with
         // the row's buttons' tops, 8px from the right edge (past any safe area) and from each other.
         const below = banner === "below", paddingTop = parseFloat(topbar.paddingTop) || 0;
-        const side = below ? Math.round(52 * scale) : Math.round(Math.max(28, Math.min(36, bottomEdge - topEdge)));
+        const side = below || wide ? Math.round(52 * scale) : narrowSide;
         bannerStyle(el.topbar, "--hub-banner-button", `${side}px`);
+        bannerStyle(el.topbar, "--hub-banner-button-w", `${wide ? wideSide : side}px`);
+        if (el.topbar.dataset.bannerLabels !== String(wide)) el.topbar.dataset.bannerLabels = String(wide);
         bannerStyle(el.topbar, "--hub-banner-button-top", `${below ? Math.max(4, paddingTop - 6) : Math.round(top * 10) / 10}px`);
         bannerStyle(el.topbar, "--hub-banner-button-right", below ? `${Math.max(4, paddingRight - 4)}px` : "calc(var(--safe-right) + 8px)");
         bannerStyle(el.topbar, "--hub-banner-button-gap", `${below ? 4 : 8}px`);
@@ -408,7 +550,7 @@
         bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
         bannerStyle(el.equipment, "--hub-equipment-width", `${Math.max(0, window.innerWidth - paddingLeft - paddingRight) / scale}px`);
         const equipmentHeight = count ? el.equipmentRow.offsetHeight * scale : 0;
-        let controlsBottom = top + equipmentHeight;
+        let controlsBottom = top + equipmentHeight, controlsRight = Math.ceil(leftEdge + (compactWidth + (expanded ? 140 : 0)) * scale);
         if (presets && presetCount) {
           const presetTop = banner === "below" ? top + equipmentHeight + (count ? 8 : 0) : (topEdge + bottomEdge - 28) / 2;
           const equipmentWidth = (compactWidth + (banner === "full" && expanded ? 140 : 0)) * scale;
@@ -418,19 +560,24 @@
           bannerStyle(presets, "--banner-presets-left", `${presetLeft}px`);
           bannerStyle(presets, "--banner-presets-width", `${Math.max(0, window.innerWidth - presetLeft - paddingRight)}px`);
           controlsBottom = Math.max(controlsBottom, presetTop + presets.offsetHeight);
+          controlsRight = Math.ceil(presetLeft + presetWidth);
         }
         const bottom = `${Math.max(bottomEdge, controlsBottom) + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
         bannerStyle(el.micNote, "--hub-equipment-bottom", bottom);
         // Where the banner's controls end, for a scene's own strip under them (Ooga Mine's).
         bannerStyle(document.body, "--banner-controls-bottom", bottom);
+        // As high as a panel may reach: as far under the banner's buttons as they stand under the screen's top.
+        const foot = Math.round(Math.max(bottomEdge, controlsBottom) + (below ? 4 : top));
+        bannerStyle(document.body, "--banner-foot", `${foot}px`);
+        sheet.setBanner(foot, below ? foot : Math.round(Math.max(clock.bottom, block.bottom, top + side + top)), controlsRight);
       };
       const scheduleBanner = () => {
         if (!bannerFrame) bannerFrame = window.requestAnimationFrame(fitBanner);
       };
       const bannerResize = new ResizeObserver(scheduleBanner), bannerEquipment = new MutationObserver(scheduleBanner);
       // Cabinet zooms resize the stage without changing the viewport or the title's own size.
-      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop()]) bannerResize.observe(node);
+      for (const node of [el.topbar, el.brand, el.clock, el.block, el.equipmentRow, accountTop(), bellTop(), $("rail")]) bannerResize.observe(node);
       if (presets) {
         bannerResize.observe(presets);
         bannerEquipment.observe(presets, { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "disabled"] });
@@ -449,7 +596,9 @@
         el.messageStack.style.removeProperty("--hub-equipment-bottom");
         el.micNote.style.removeProperty("--hub-equipment-bottom");
         document.body.style.removeProperty("--banner-controls-bottom");
-        for (const property of ["--hub-banner-button", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account"]) el.topbar.style.removeProperty(property);
+        document.body.style.removeProperty("--banner-foot");
+        for (const property of ["--hub-banner-button", "--hub-banner-button-w", "--hub-banner-button-top", "--hub-banner-button-right", "--hub-banner-button-gap", "--hub-banner-account", "--hub-banner-bell-slot"]) el.topbar.style.removeProperty(property);
+        delete el.topbar.dataset.bannerLabels;
       });
       scheduleBanner();
     }
@@ -461,8 +610,9 @@
       for (const c of BL.net.state.clouds) if (c.character === name) return true;
       return false;
     };
+    // An invited guest's avatar (contributors.js `addInvited`) is no contributor's, so it is left off the list.
     const rosterPanel = BL.rosterPanel.create(el.rosterPanel, {
-      roster, stamp: stampOf, login: (contributor) => loginOf(contributor), joinedAt: (contributor) => joinedAt(contributor, BL.characters.get(contributor.name)),
+      roster: roster.filter((contributor) => !contributor.invited), stamp: stampOf, login: (contributor) => loginOf(contributor), joinedAt: (contributor) => joinedAt(contributor, BL.characters.get(contributor.name)),
       stateFor: (contributor) => BL.contributors.contributionStateFor(contributor), ageLabel: (contributor) => BL.contributors.contributionAgeLabel(contributor),
       stats: () => liveStats || BL.jumbotronData, face: faceOf,
       // A scene's local driver needs a signed-in account; remote drivers and the room's signed-in identities remain
@@ -558,7 +708,7 @@
     const mapProvider = {
       names: () => destinationNames, label: name => destinationLabels[name], selected: () => detachedPreset,
       controlled: () => document.body.dataset.activeScene === "hub" && !!(modeActor || gorillaEntry),
-      travels: () => document.body.dataset.activeScene === "hub" && !!gorillaEntry,
+      directionsOnly: () => !!gorillaEntry,
       available: () => modeVisible && destinationNames.length > 0 && !el.modeDestination.hidden,
       position: () => (gorillaEntry || modeActor)?.root.position || null,
       travel: name => actionHandler ? actionHandler("mode-preset", name) : false
@@ -663,7 +813,7 @@
       }
     };
     setDetachedView(detachedPreset);
-    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false, primaryPower = 100;
+    let primaryShown = false, primarySelected = false, primaryAiming = false, primaryHeld = false;
     let primaryGeometry = null, primaryPointer = -1, primaryKey = "";
     const finishPrimary = (cancel) => {
       if (primaryPointer < 0 && !primaryKey) return;
@@ -681,6 +831,25 @@
       if (el.weapon.hasPointerCapture(pointer)) el.weapon.releasePointerCapture(pointer);
       if (actionHandler) actionHandler(cancel ? "weapon-secondary-cancel" : "weapon-secondary-up");
     };
+    // The attack button's press (`#attack-hud`, under the right stick on a phone on its side), held as the weapon
+    // button it stands for is: the AK in hand fires while it is held, the club charges its swing (pilot.js
+    // `weapon-attack-down`). Shown while either weapon button is, and named for what it does.
+    let attackPointer = -1, attackLabel = "";
+    const finishAttack = (cancel) => {
+      if (attackPointer < 0) return;
+      const pointer = attackPointer;
+      attackPointer = -1;
+      if (el.attack.hasPointerCapture(pointer)) el.attack.releasePointerCapture(pointer);
+      if (actionHandler) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
+    };
+    const syncAttack = () => {
+      const shown = !el.primary.hidden || !el.weapon.hidden;
+      if (el.attack.hidden === shown) el.attack.hidden = !shown;
+      if (!shown) finishAttack(true);
+      const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";
+      if (label !== attackLabel) { attackLabel = label; el.attack.textContent = label; el.attack.setAttribute("aria-label", label === "Shoot!" ? "Shoot" : "Hit"); }
+    };
+    // (`power`, a swing's strength, is no longer shown: the club's button is the club alone)
     const setPrimary = (available, selected, geometry, charge = 0, held = false, power = 1, aiming = false, ownerName = "") => {
       if (!available || !selected && primarySelected || geometry !== primaryGeometry) finishPrimary(true);
       if (available !== primaryShown) {
@@ -702,13 +871,7 @@
         primaryHeld = held;
         el.primary.dataset.charging = String(held);
       }
-      const strength = Math.round(Math.max(0.25, Math.min(2, power)) * 100);
-      if (strength !== primaryPower) {
-        primaryPower = strength;
-        el.primaryStrengthFill.style.transform = `scaleY(${strength / 200})`;
-        el.primaryStrength.setAttribute("aria-valuenow", String(strength));
-        el.primaryStrength.setAttribute("aria-valuetext", `${strength}% of normal swing damage`);
-      }
+      syncAttack();
     };
     let weaponShown = false, weaponEquipped = false, weaponAmmo = -1, weaponDisplayAmmo = -1, weaponReloading = false, weaponCanReload = false, weaponUnlimited = false;
     let magazineCount = 0, magazineHigh = -1, magazineLow = -1, magazineCanSwap = false;
@@ -730,6 +893,7 @@
         weaponLabelAmmo = labelAmmo; weaponLabelEquipped = weaponEquipped;
         el.weaponToggle.setAttribute("aria-label", weaponUnlimited ? `${weaponEquipped ? "Fire" : "Equip"} ${weaponName}; unlimited ammunition` : weaponEquipped ? `Fire ${weaponName}; ammo ${labelAmmo} of 30 rounds` : `Equip ${weaponName}; ${total} rounds total`);
       }
+      syncAttack();
     };
     // HALLOWEEN: the ghost hunt's gun shows its own icon and name on the one weapon button ("" is the AK's).
     const setWeaponSkin = (skin) => {
@@ -986,7 +1150,8 @@
       // A board is any object with `title`, `help`, `canvas`, `count`, `index`, `caption`, `note`, `version` and
       // `go(index)`, plus optional `wide` and `captionAbove` layouts and a `link` out ({ href, label }, opened in a new tab). The dialog copies the canvas, captions the page, lays one dot per page and pages with the
       // chevrons, the dots and the arrow keys; it never learns what a board shows, so a board can change freely.
-      // `updateBoard` repaints whenever the open board's version moves. `expanded` gives a screen more viewport space.
+      // `updateBoard` repaints whenever the open board's version moves. `expanded` gives a screen more viewport space,
+      // and `plain` with it gives a page that says its own note nearly all of it (the note stays for a screen reader).
       // Optional `hover(x,y)`, `dragStart(x,y)`, `dragMove(x,y)`, `dragEnd(cancelled)` and `onClose()` keep interactive
       // canvases in their own pixel coordinates; a captured drag suppresses its following click.
       // A `floating` board also supplies `paused` and `setPaused`, and keeps island input available.
@@ -1369,6 +1534,7 @@
         letterSign(el.boardTitle, board.title);
         el.board.classList.toggle("board-wide", !!board.wide);
         el.board.classList.toggle("board-expanded", !!board.expanded);
+        el.board.classList.toggle("board-plain", !!board.plain);
         el.board.classList.toggle("board-floating", !!board.floating);
         el.board.classList.toggle("board-caption-above", !!board.captionAbove);
         el.board.classList.toggle("board-carousel", !!board.carousel);
@@ -1734,6 +1900,26 @@
     on(window, "blur", () => finishWeapon(true));
     on(document, "visibilitychange", () => { if (document.hidden) finishWeapon(true); });
     on(el.weapon, "contextmenu", (e) => e.preventDefault());
+    const attackPointerEvent = (e) => {
+      if (e.button !== 0) return;
+      if (e.type === "pointerdown") {
+        if (attackPointer >= 0 || el.attack.hidden) return;
+        e.preventDefault(); e.stopPropagation();
+        attackPointer = e.pointerId;
+        if (e.isTrusted) el.attack.setPointerCapture(e.pointerId);
+        if (actionHandler) actionHandler("weapon-attack-down");
+      } else if (e.pointerId === attackPointer) {
+        e.preventDefault(); e.stopPropagation();
+        finishAttack(false);
+      }
+    };
+    on(el.attack, "pointerdown", attackPointerEvent);
+    on(el.attack, "pointerup", attackPointerEvent);
+    on(el.attack, "pointercancel", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
+    on(el.attack, "lostpointercapture", (e) => { if (e.pointerId === attackPointer) finishAttack(true); });
+    on(window, "blur", () => finishAttack(true));
+    on(document, "visibilitychange", () => { if (document.hidden) finishAttack(true); });
+    on(el.attack, "contextmenu", (e) => e.preventDefault());
     const pressMode = () => {
       if (modeSelected) { if (actionHandler) actionHandler("mode-toggle"); }
       else {
@@ -1804,7 +1990,7 @@
       // (body.orbit-dragging / mine-dragging): never cached, so the first real hover measures again.
       const tipSizeCache = new Map();
       const measureTooltip = () => {
-        tipViewport = window.innerWidth;
+        tipViewport = viewW;
         const key = `${tipName}\0${tipNoStatusDot}\0${tipViewport}\0${tipText}`, size = tipSizeCache.get(key);
         if (size) {
           tipW = size.w; tipH = size.h;
@@ -1817,6 +2003,9 @@
         }
       };
       const placeTooltip = (left, top) => {
+        // A scene with a menu along the foot of the view keeps the label over it (`BL.hud.tooltipFloor`, its height).
+        const floor = BL.hud.tooltipFloor ? viewH - BL.hud.tooltipFloor : Infinity;
+        if (top + tipH > floor) top = floor - tipH;
         left = Math.round(left); top = Math.round(top);
         if (left === tipLeft && top === tipTop) return;
         tipLeft = left; tipTop = top;
@@ -1858,8 +2047,8 @@
             return;
           }
           const w = tipW, h = tipH;
-          const left = above ? Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2)) : Math.min(window.innerWidth - w - 8, x + 14);
-          const top = above ? Math.max(8, y - h - 10) : y + 18 + h > window.innerHeight ? y - h - 10 : y + 18;
+          const left = above ? Math.max(8, Math.min(viewW - w - 8, x - w / 2)) : Math.min(viewW - w - 8, x + 14);
+          const top = above ? Math.max(8, y - h - 10) : y + 18 + h > viewH ? y - h - 10 : y + 18;
           placeTooltip(left, top);
         },
         setVisibility: (visibility) => {
@@ -1901,11 +2090,11 @@
           }
           element.hidden = !tipVisibility || !tipVisibility.anchor(tipCave, tipScreen);
           if (element.hidden) return;
-          if (tipViewport !== window.innerWidth) measureTooltip();
+          if (tipViewport !== viewW) measureTooltip();
           if (!place) return;
           // Speech can push the name down at the top edge, where the bubble has no room to rise.
           const top = Math.max(8, tipScreen.y - 2 - tipH, tipSpeechBottom + 6);
-          placeTooltip(Math.max(8, Math.min(window.innerWidth - tipW - 8, tipScreen.x - tipW / 2)), top);
+          placeTooltip(Math.max(8, Math.min(viewW - tipW - 8, tipScreen.x - tipW / 2)), top);
         },
         // Speech sits above the name, which stays anchored to the head.
         speechSpace: (cave) => cave && cave === tipCave && !element.hidden ? tipH + 6 : 0,
@@ -1961,6 +2150,8 @@
       if (e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       // Chat owns IME state and first returns focus from its editor to its tab.
       if (e.target.id === "chat-input" || e.target.id === "chat-display") return;
+      // A field marked `data-own-escape` (the seated HUD's typed bet) takes Escape itself, to put back what was typed.
+      if (e.target.closest && e.target.closest("[data-own-escape]")) return;
       if (document.querySelector("dialog:modal") || e.target.closest && e.target.closest('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       let closed = false;
       if (!panelsHidden && floatingBoards.length) {
@@ -1996,8 +2187,7 @@
       sheet.dispose();
       finishPrimary(true);
       finishWeapon(true);
-      window.clearTimeout(toastTimer);
-      window.clearTimeout(toastHideTimer);
+      finishAttack(true);
       window.clearTimeout(hintTimer);
       window.clearTimeout(hintHideTimer);
       window.clearTimeout(copyTimer);
@@ -2007,8 +2197,6 @@
       if (liveRows === rosterRows) liveRows = liveOnline = null;
       if (liveDonors === bananas.refresh) liveDonors = null;
       // Page-owned roster and donation rows remain attached; the next visit reconciles their contents.
-      el.toast.classList.remove("show");
-      el.toast.hidden = true;
       el.hint.classList.remove("show");
       el.hint.hidden = true;
       tooltip.hide();
@@ -2030,7 +2218,9 @@
       window.clearTimeout(destinationLabelTimer);
       el.modeDestinationName.classList.remove("show");
     };
-    setMode(null);
+    // Hidden until a scene's pilot shows it (pilot.js `syncModeHud`): a game with no pilot (Drop, Orbit, Mine, the hall's
+    // machines and cabinets) has no carry or combat to switch between.
+    setMode(null, false, "detached", false);
     return {
       // Engines keep this facade while a retained scene takes a fresh visit signal and sheet state.
       renew(signal) {
@@ -2040,7 +2230,7 @@
         Object.defineProperties(this, Object.getOwnPropertyDescriptors(next));
         return this;
       },
-      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, tooltip, hint, hideHint, letterSign, selectTab, onPreset, setPileValueVisible, dispose };
+      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, onPreset, setPileValueVisible, dispose };
   };
   // Detached panels can be visible together. Each has a view of the same account and voice state.
   const ROOM_WORDS = { replaced: "open in another tab", full: "island full" };
@@ -2079,6 +2269,8 @@
   // nothing here reads the document at load.
   let accountTopNode = null;
   const accountTop = () => accountTopNode || (accountTopNode = $("account-top"));
+  let bellTopNode = null;
+  const bellTop = () => bellTopNode || (bellTopNode = $("notification-bell"));
   // Add an Ooga, with its note when a sign-in was refused for want of an Ooga: a scene's HUD opens it, and the director
   // with no HUD at hand.
   const showRecipe = (refused) => {
@@ -2182,6 +2374,21 @@
   // `keyed` is whether the page reserves M for voice mute outside editable fields.
   const MIC_ON_MS = 1500, MIC_COARSE = window.matchMedia("(pointer: coarse)").matches;
   let micShown = "", micTimer = 0;
+  // Under the new layout the note stands up in the rail's row (`micRow`, from `fitNext`: the free stretch between the
+  // controls on the left and the rail), in the screen's middle where it fits there, else in the middle of that stretch;
+  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change.
+  let micRow = null;
+  const placeMic = () => {
+    const note = $("mic-note");
+    if (!micRow || note.hidden || document.body.dataset.ui !== "next") return;
+    // Both sizes read before any write, so the second read forces no layout of its own.
+    const w = note.offsetWidth, h = note.offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
+    const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
+    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`, top = `${fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below}px`;
+    if (note.dataset.row !== row) note.dataset.row = row;
+    if (note.style.getPropertyValue("--mic-x") !== x) note.style.setProperty("--mic-x", x);
+    if (note.style.getPropertyValue("--mic-top") !== top) note.style.setProperty("--mic-top", top);
+  };
   const showMic = (voice, keyed) => {
     // Listen-only visitors (never opted in to speak, unlike one back from an earlier session) see no microphone status at all.
     const speaker = !!voice.micWanted || !!voice.returning;
@@ -2198,6 +2405,7 @@
     if (muted || alone) note.hidden = false;
     else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; }, MIC_ON_MS);
     else note.hidden = true;
+    placeMic();
   };
   // The roster's marks are page-level too: whichever scene's roster is up, each signed-in player's row
   // (their own Ooga, else the one they drive) shows the host dot and their voice. The director hands every
@@ -2312,16 +2520,9 @@
     }
     if (name) list.append(rows.get(name).parentElement);
   };
-  // The wordless way out's name, from the banner's Leave button it stands in for: its words, or for a place's name alone
-  // ("Arcade", "Factory"), back to it.
-  const nameLeave = (words) => {
-    const button = document.getElementById("leave-hud"), text = words.trim(), name = /^(leave|back|exit)\b/i.test(text) ? text : `Back to the ${text}`;
-    button.setAttribute("aria-label", name);
-    button.title = name;
-  };
   // A game's exits say where they go: back to the arcade when one of its cabinets started it, else the island. A
-  // header button names the place in its span (a phone shows only "Back"); a card's button says it all; the wordless
-  // way out by the face takes the header's name.
+  // header button names the place in its span (a phone shows only "Back"), and the new layout's menu reads it from
+  // there; a card's button says it all.
   const leaveTo = (scene, home) => {
     const place = home === "arcade" ? "arcade" : "the island";
     for (const b of document.querySelectorAll(`[data-scene="${scene}"] [data-action="leave"]`)) {
@@ -2329,7 +2530,6 @@
       if (span) span.textContent = ` to ${place}`;
       else b.textContent = `Back to ${place}`;
     }
-    if (document.body.dataset.activeScene === scene) nameLeave(`Back to ${place}`);
   };
   // A scoreboard of faces in `list` (HALLOWEEN: the ghost hunt's hunters; Block Frenzy's live tally). `set(rows, count)`
   // shows the first `count` of `rows` (`cave` the Ooga whose face shows, `name`, `points`, `lead` for the leader); null
@@ -2374,5 +2574,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

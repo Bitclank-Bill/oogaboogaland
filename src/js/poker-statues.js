@@ -14,11 +14,9 @@
     { id: "satoshi", name: "Satoshi Nakamoto", attribute: "a looking glass", lines: ["Signed the whitepaper under a pen name.", "Mined the genesis block on 3 January 2009.", "To this day, nobody knows who that is."] },
     { id: "hanyecz", name: "Laszlo Hanyecz", attribute: "two pizza boxes", lines: ["Paid 10,000 bitcoin for two pizzas in 2010.", "22 May is Bitcoin Pizza Day."] }
   ].map(f => Object.freeze({ ...f, lines: Object.freeze(f.lines.slice()) })));
-  // Four a side, walking from the mirror toward the bar, each facing the room's centre line (a node's yaw turns +z to
-  // (sin yaw, cos yaw), as the seats' `atan2(-x, -z)` does). The middle pair stand at z +-7 so a 2.3 m walkway passes
-  // between the west pair's plinths and the bandstand.
-  const SLOTS = Object.freeze([[-22.3, 18], [22.3, 18], [-22.3, 7], [22.3, 7], [-22.3, -7], [22.3, -7], [-22.3, -18], [22.3, -18]]
-    .map(([x, z]) => Object.freeze({ x, z, yaw: Math.atan2(-x, 0) })));
+  // Keep each plinth the same distance from its wall, facing into the room.
+  const SLOTS = Object.freeze([18, 7, -7, -18].flatMap(z =>
+    [-22.3 - BL.pokerFloor.WEST_EXTENSION, 22.3].map(x => Object.freeze({ x, z, yaw: Math.atan2(-x, 0) }))));
   // The plinth, and the footprint a walk block must cover: `reach` is how far any statue's baked geometry stands in
   // front of its slot's centre toward the room, `side` how far to either side, measured across the figures and frame
   // (1.032 and 0.774 m, on both sets) and rounded up to 0.05 m. The suite checks them against the bakes.
@@ -162,6 +160,40 @@
       box(0.13, 0.035, tb.max[2] - tb.min[2] + 0.05, STONE, tb.max[0] * 0.55, tb.max[1] + 0.005, (tb.min[2] + tb.max[2]) / 2));
   };
 
+  // December's Santa hat: the gorillas' own (poker-holiday.js `santaHat`, in the frame clanker-dress.js seats a hat in:
+  // its rim at y 0, the face toward +z) remade here flat for the bake: a thick rolled fur band, a red cap that rises and
+  // flops over to the right and back, away from the room, and a round pompom. It is fitted to the head's bounds in the
+  // head's frame as the wreath is, the band over the laurel at the brow and a little wider than the head, and its pieces
+  // keep their colours, as the gold does.
+  const HAT_RED = hexToRgb("#c8162e"), HAT_FOLD = hexToRgb("#b8122a"), FUR = "#f5f0e8", HAT_BAND = 0.4, HAT_BROW = 0.76;
+  const HAT_SPINE = [[0, .1, 0, .37], [0, .26, -.02, .33], [.02, .42, -.05, .26], [.07, .55, -.09, .19], [.16, .62, -.13, .13],
+    [.26, .6, -.16, .09], [.34, .52, -.18, .065], [.39, .42, -.19, .045]];
+  const clankerHat = M.cached(() => {
+    const cap = M.geometry(), sides = 12, ring = [];
+    for (let i = 0; i < HAT_SPINE.length; i++) {
+      const [x, y, z, r] = HAT_SPINE[i], a = HAT_SPINE[Math.max(0, i - 1)], b = HAT_SPINE[Math.min(HAT_SPINE.length - 1, i + 1)];
+      const tx = b[0] - a[0], ty = b[1] - a[1], tl = Math.hypot(tx, ty) || 1, nx = ty / tl, ny = -tx / tl;
+      ring.push(Array.from({ length: sides }, (_, k) => {
+        const t = k * Math.PI * 2 / sides;
+        return M.pushVert(cap, x + nx * r * Math.cos(t), y + ny * r * Math.cos(t), z + r * Math.sin(t));
+      }));
+    }
+    for (let i = 0; i + 1 < ring.length; i++) for (let k = 0; k < sides; k++) {
+      const q = (k + 1) % sides;
+      M.face(cap, [ring[i][k], ring[i + 1][k], ring[i + 1][q], ring[i][q]], i % 2 ? HAT_RED : HAT_FOLD, { emissive: .08 });
+    }
+    const [tx, ty, tz] = HAT_SPINE[HAT_SPINE.length - 1];
+    return M.merge(cap,
+      M.lathe({ segments: 14, color: FUR, emissive: .1, profile: [[0, -.03], [.34, -.03], [.43, -.02], [.47, .06], [.45, .14], [.36, .17], [.3, .16]] }),
+      M.moved(M.lathe({ segments: 10, color: FUR, emissive: .1, profile: Array.from({ length: 7 }, (_, k) => [Math.sin(Math.PI * k / 6) * .1, -Math.cos(Math.PI * k / 6) * .1]) }), tx + .02, ty - .1, tz));
+  });
+  const santaHat = (b) => {
+    const hat = M.merge(clankerHat()), v = hat.verts, cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
+    const s = (Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2 + 0.035) / HAT_BAND, y = b.min[1] + (b.max[1] - b.min[1]) * HAT_BROW;
+    for (let i = 0; i < v.length; i += 3) { v[i] = cx + v[i] * s; v[i + 1] = y + v[i + 1] * s; v[i + 2] = cz + v[i + 2] * s; }
+    return hat;
+  };
+
   // ---- baking ----------------------------------------------------------------------------------------------------
 
   // Appends a node's geometry, moved by its world matrix and scaled to the statue, into `out`; `own` marks the pieces
@@ -199,8 +231,8 @@
     return geo;
   };
   const cache = M.scopedMap();
-  const statueGeometry = (index, lite) => {
-    const key = index + ":" + (lite ? 1 : 0);
+  const statueGeometry = (index, lite, festive) => {
+    const key = index + ":" + (lite ? 1 : 0) + (festive ? ":x" : "");
     if (cache.has(key)) return cache.get(key);
     const pose = POSES[index], fig = M.caveman(traits()), p = fig.parts, own = new Set(), root = fig.root;
     const add = (parent, geo, x = 0, y = 0, z = 0) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); own.add(n); S.addChild(parent, n); return n; };
@@ -227,6 +259,7 @@
     }
     const headBounds = S.boundsOf(fig.headOpen), seg = lite ? 8 : 14;
     add(p.head, wreath(headBounds, lite));
+    if (festive) add(p.head, santaHat(headBounds));
     add(root, skirt(lite));
     add(p.torso, sash(S.boundsOf(p.torso.geometry)));
     // The piece held, at its grip in the figure's frame, upright and toward the room.
@@ -331,7 +364,34 @@
     };
     update(0,true);return update;
   };
-  const build = (lite) => {
+  // December's holly wreath for the looking glass, hung on the frame's crown before its fan: pointed leaves laid along
+  // the ring in two rows, clusters of three red berries, and a red bow with two loops and two tails at its foot.
+  const HOLLY = Object.freeze({ R: 0.17, y: 1.24, z: 0.14 }), LEAVES = ["#1d553a", "#256446", "#2f7451"], BERRY = "#c8102e", BOW = "#b3192d";
+  const hollyKit = M.scopedMap();
+  const holly = (lite) => {
+    if (hollyKit.has(lite)) return hollyKit.get(lite);
+    const { R } = HOLLY, n = lite ? 10 : 16, parts = [];
+    const leaf = (color) => M.prism([[-0.03, 0], [-0.012, -0.011], [0.012, -0.011], [0.03, 0], [0.012, 0.011], [-0.012, 0.011]], 0.006, color);
+    for (let i = 0; i < n; i++) {
+      for (const [row, off] of [[-1, 0], [1, 0.5]]) {
+        const a = (i + off) / n * Math.PI * 2, rr = R + row * 0.016;
+        parts.push(M.moved(M.turnedZ(leaf(LEAVES[(i + (row > 0 ? 1 : 0)) % 3]), a + Math.PI / 2 + row * 0.35), Math.cos(a) * rr, Math.sin(a) * rr, row > 0 ? 0.004 : 0));
+      }
+      if (i % 2 === 0) for (const [dx, dy] of [[-0.008, 0], [0.008, 0], [0, 0.009]]) {
+        const a = (i + 0.25) / n * Math.PI * 2;
+        parts.push(box(0.011, 0.011, 0.011, BERRY, Math.cos(a) * R + dx, Math.sin(a) * R + dy, 0.011));
+      }
+    }
+    parts.push(box(0.03, 0.026, 0.018, BOW, 0, -R, 0.016));
+    for (const s of [-1, 1]) {
+      parts.push(M.moved(M.turnedZ(box(0.05, 0.03, 0.01, BOW), s * 0.35), s * 0.035, -R + 0.008, 0.013));
+      parts.push(M.moved(M.turnedZ(box(0.014, 0.06, 0.007, BOW), s * 0.4), s * 0.018, -R - 0.035, 0.012));
+    }
+    const geo = M.merge(...parts);
+    hollyKit.set(lite, geo);
+    return geo;
+  };
+  const build = (lite, festive) => {
     const root = S.createNode(), plaques = [];
     let mirror, update;
     for (let i = 0; i < FIGURES.length; i++) {
@@ -342,8 +402,9 @@
         const kit=mirrorKit(), frame=node(kit.frame,0,MIRROR_Y,0);
         mirror=node(kit.glass,0,0,MIRROR_Z);
         S.addChild(frame,mirror);update=codeBorder(frame);
+        if (festive) S.addChild(frame, node(holly(!!lite), 0, HOLLY.y, HOLLY.z));
         S.addChild(group,node(K.plinth({w:PLINTH.w,h:FOOT_H})),frame,plaque);
-      } else S.addChild(group, node(K.plinth(PLINTH)), node(statueGeometry(i, !!lite), 0, PLINTH.h, 0), plaque);
+      } else S.addChild(group, node(K.plinth(PLINTH)), node(statueGeometry(i, !!lite, !!festive), 0, PLINTH.h, 0), plaque);
       S.addChild(root, group);
       plaques.push(Object.freeze({ node: plaque, index: i }));
     }

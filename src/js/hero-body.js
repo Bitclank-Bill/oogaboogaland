@@ -325,17 +325,20 @@
   const BUILD = {
     regular: {
       // `shoulder` is the height the trunk's clothes reach: over it is the neck.
-      armX: 5.3, handScale: 1, shoulder: 8.45, skirt: [3.85, 2.3], thigh: 3.85,
-      leg: [[0, 1.75, 1.9, 0.5], [-1.6, 1.85, 2, 0.55, 0, 0.05], [-2.8, 1.65, 1.8, 0.5, 0, 0.1], [-3.4, 1.6, 1.8, 0.5, 0, 0.15], [-3.8, 1.64, 1.82, 0.45, 0, 0.06],
-        [-4.6, 1.5, 1.64, 0.45, 0, -0.03], [-5.6, 1.4, 1.5, 0.4], [-6.1, 1.35, 1.45, 0.4]],
+      // The legs just touch (`legX`, each leg's middle from the body's) and are no wider than that, so their outer
+      // edges stand only a little past the trunk's bottom edge. The thigh's top ring is drawn in toward the other leg
+      // (its `cx`), so the inner thigh runs straight up from where the legs touch while the outer one still tapers.
+      armX: 5.3, handScale: 1, legX: 1.75, shoulder: 8.45, skirt: [3.85, 2.3], thigh: 3.5,
+      leg: [[0, 1.705, 1.9, 0.5, 0.045], [-1.6, 1.75, 2, 0.55, 0, 0.05], [-2.8, 1.56, 1.8, 0.5, 0, 0.1], [-3.4, 1.51, 1.8, 0.5, 0, 0.15], [-3.8, 1.55, 1.82, 0.45, 0, 0.06],
+        [-4.6, 1.42, 1.64, 0.45, 0, -0.03], [-5.6, 1.32, 1.5, 0.4], [-6.1, 1.28, 1.45, 0.4]],
       // The anklet stands clear of the calf above it and the instep below, so its wraps cover the ankle whole.
-      knee: [-3.95, -2.85, 1, 2], ankle: [-5.05, 1.68, 1.84],
+      knee: [-3.95, -2.85, 0.95, 2], ankle: [-5.05, 1.59, 1.84],
       // The foot is a block its whole length: as tall at the toes as a toe, its top rising from them to the instep,
       // and drawn in a little toward the heel.
       // `toe` is how tall the foot is at the toes and `sole` how thick a boot's sole is. A bare foot's toes run back
       // toward its outer side (`toes`: how far its front falls back from the big toe to the last toe, and how far the
       // last toe's outer corner is cut back), so the little toe is the shortest, as a foot's is.
-      foot: [[-7, 1.9, 2.75, 0.4, 0, 0.8, [0.65, 1.7]], [-6.15, 1.9, 2.75, 0.45, 0, 0.8, [0.65, 1.7]], [-5.55, 1.5, 1.75, 0.45, 0, -0.05]], toe: 0.85, sole: 0.28, toes: [0.3, 0.95],
+      foot: [[-7, 1.7, 2.75, 0.4, 0, 0.8, [0.65, 1.7]], [-6.15, 1.7, 2.75, 0.45, 0, 0.8, [0.65, 1.7]], [-5.55, 1.42, 1.75, 0.45, 0, -0.05]], toe: 0.85, sole: 0.28, toes: [0.3, 0.95],
       // The shoulder's rings are tilted as a sleeve's are (SLEEVE), so its top and bottom are level when the arm hangs
       // at rest.
       arm: [[-0.55, 0.95, 1.05, 0.45, 0, 0, null, SLEEVE], [-0.9, 1.5, 1.55, 0.55, 0, 0, null, SLEEVE], [-1.8, 1.75, 1.8, 0.65, 0, 0, null, SLEEVE],
@@ -347,7 +350,7 @@
       // front corners cut wide, and runs back to the collar.
       // The trunk widens a little toward its foot, so the thighs meet its sides there rather than standing out past it.
       torso: [[-0.4, 3.8, 2.15, 0.65], [1, 3.6, 2.15, 0.65], [2, 3.45, 2.15, 0.65], [4, 3.4, 2.15, 0.65], [5.15, 3.7, 2.25, 0.7], [5.4, 3.9, 2.38, 0.95, 0, 0.13],
-        [5.72, 4.05, 2.47, 1.1, 0, 0.22], [7.05, 4.3, 2.48, 1.15, 0, 0.2], [7.85, 4.05, 2.35, 0.9, 0, 0.05], [8.45, 2.6, 2, 0.7], [9.05, 2, 1.7, 0.6]],
+        [5.72, 4.05, 2.47, 1.1, 0, 0.22], [7.05, 4.3, 2.48, 1.15, 0, 0.2], [7.85, 4.05, 2.35, 0.9, 0, 0.05], [8.45, 2.6, 2, 0.7], [9.05, 2, 1.7, 0.6], [9.65, 2, 1.7, 0.6]],
       nipple: [2.65, 6.15],
       chest: [5.72, 7.05, 2.69, 2.68], belt: [0.72, 2.28, 3.92, 2.55]
     },
@@ -375,7 +378,7 @@
       // them as a column, drawing in only a little to her chin.
       torso: [[-0.4, 2.9, 1.9, 0.6], [1.2, 3.1, 2.05, 0.6], [2.6, 2.25, 1.6, 0.5], [4.2, 2.55, 1.7, 0.55], [4.75, 2.72, 1.8, 0.6, 0, 0.03], [5.05, 2.85, 1.95, 0.68, 0, 0.16],
         [5.4, 2.95, 2.15, 0.76, 0, 0.35], [5.75, 3, 2.2, 0.8, 0, 0.4], [6.2, 3, 2.215, 0.8, 0, 0.415], [6.6, 3, 2.19, 0.78, 0, 0.39], [6.95, 3, 2.09, 0.74, 0, 0.29],
-        [7.25, 3, 1.93, 0.7, 0, 0.13], [7.8, 2.85, 1.65, 0.7], [8.1, 1.7, 1.38, 0.54], [9.05, 1.4, 1.3, 0.5]],
+        [7.25, 3, 1.93, 0.7, 0, 0.13], [7.8, 2.85, 1.65, 0.7], [8.1, 1.7, 1.38, 0.54], [9.05, 1.4, 1.3, 0.5], [9.65, 1.4, 1.3, 0.5]],
       chest: [5.45, 6.65, 2.56, 2.62], belt: [1.4, 2.7, 3.08, 2.14]
     }
   };
@@ -398,13 +401,70 @@
     lean: { w: 0.82, d: 0.84, bellyW: 0.95, bellyD: 0.95, chestW: 0.97, chestD: 0.97, arm: 0.76, leg: 0.72, armOut: -0.75, foot: 0.82 },
     // Big-boned: a bigger frame all over and softer, not fat.
     big: { w: 1.22, d: 1.2, bellyW: 1.1, bellyD: 1.14, chestW: 1, chestD: 1, neck: 1.15, arm: 1.08, fore: 1.08, thigh: 1.27, shin: 1.06, slimThigh: 1.6, slimShin: 1.18, legGap: 0.1, armOut: 0.62,
-      soft: 1, slope: 0.8, round: 2.1, cap: 0.35, drop: 0.35, dome: true }
+      soft: 1, slope: 0.8, round: 2.1, cap: 0.35, drop: 0.35, dome: true },
+    // A beer belly (YellowBrokeIt's, #1096): a broad frame whose belly is a ball, round from every side, hanging over the
+    // belt and curving under it to hips (`hipW`) narrower than it, the legs slimmer to fit under them, the chest and neck as `big` leaves them square. `reshape` (below) redraws the trunk's
+    // front to that ball once the build is made, and keeps the waist's back corners and the legs' backs clear of each other.
+    "beer-belly": { w: 1.16, d: 1.25, bellyW: 1.85, hipW: 1.2, bellyD: 2.8, chestW: 1.4, chestD: 1.3, neck: 1, arm: 1, fore: 1, thigh: 1.3, shin: 1.08, legGap: 0.08,
+      armOut: 2.7, soft: 0, round: 1 }
+  };
+  // Runs once a regular build of the shape, on the build `buildOf` keeps.
+  SHAPES["beer-belly"].reshape = (B) => {
+    const rings = B.torso;
+    const at = (rows, y, i) => {
+      let n = 1;
+      while (n < rows.length - 1 && rows[n][0] < y) n++;
+      const a = rows[n - 1], b = rows[n], t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0])));
+      return (a[i] || 0) + ((b[i] || 0) - (a[i] || 0)) * t;
+    };
+    const oldFront = y => at(rings, y, 2) + at(rings, y, 5);
+    const profile = [[-0.4, oldFront(-0.4)], [0.4, 6.6], [1, 7.9], [1.5, 8.2], [2, 8], [2.5, 7.6],
+      [3.2, 6.5], [4, 4.7], [5.15, 3.25], [5.4, 3.15], [5.72, 3.05], [7.05, 3.05], [7.85, 2.7], [8.45, 2.25]];
+    const MID = 1.9, TOP = 5.15, arc = (d, r) => Math.sqrt(Math.max(0, 1 - (d / r) ** 2));
+    const ball = y => y < MID ? 3 + 4.4 * arc(MID - y, 2.4) : 1.45 + 5.95 * arc(y - MID, 3.8);
+    const front = y => y > B.shoulder ? oldFront(y) : y <= TOP ? ball(y) : (oldFront(y) + at(profile, y, 1)) / 2;
+    const steps = Array.from({ length: 23 }, (_, i) => -0.4 + i * 0.25).filter(y => y < TOP);
+    const heights = [...new Set([...rings.map(r => r[0]).filter(y => y < -0.4 || y >= TOP), ...steps, ...profile.map(r => r[0]).filter(y => y >= TOP)])].sort((a, b) => a - b);
+    B.torso = heights.map(y => {
+      const r = [y, ...[1, 2, 3, 4, 5].map(i => at(rings, y, i))];
+      if (y <= B.shoulder) {
+        const back = r[5] - r[2], f = front(y);
+        r[2] = (f - back) / 2;
+        r[5] = (f + back) / 2;
+      }
+      return r;
+    });
+    const legBack = new Map([[0, -2.45], [-1.6, -2.15], [-2.8, -1.9], [-3.4, -1.75], [-5.6, -1.5], [-6.1, -1.5]]);
+    const corner = Math.max(...B.leg.slice(0, 2).map(l => B.legX + l[1] - l[3] - Math.max((l[5] || 0) - l[2], legBack.get(l[0]) ?? -Infinity))) + 0.25;
+    B.torso = B.torso.map(r => {
+      if (r[0] > TOP) return r;
+      r[1] = Math.max(B.thigh + 0.25, r[1] * (r[0] < MID ? 0.62 + 0.38 * arc(MID - r[0], 2.4) : 0.96 + 0.04 * arc(r[0] - MID, 3.8)));
+      r[3] = Math.max(r[3], 0.55 * Math.min(r[1], r[2]));
+      // Its back corners are cut no deeper than keeps them clear of the legs' backs; its front corners round with the
+      // belly, so no square corner stands out from under it.
+      if (r[0] < MID) { const c = Math.max(0.6, Math.min(r[3], r[1] + r[2] - r[5] - corner + 2.5 * Math.max(0, r[0] - 0.1))); if (c < r[3]) r[6] = [c, c]; }
+      return r;
+    });
+    const base = BUILD.regular.torso;
+    B.depthAt = y => front(y) / (at(base, y, 2) + at(base, y, 5));
+    B.chest = [B.chest[0], B.chest[1], front(B.chest[0]), front(B.chest[1])];
+    B.belt = [-0.35, 0.3, B.belt[2], Math.max(front(-0.35), front(0.3), ...steps.filter(y => y >= -0.35 && y <= 0.3).map(front)) + 0.2];
+    const capBack = (r, back) => {
+      if (back === undefined || (r[5] || 0) - r[2] >= back) return r;
+      const out = r.slice(), f = (r[5] || 0) + r[2];
+      out[2] = (f - back) / 2;
+      out[5] = (f + back) / 2;
+      return out;
+    };
+    B.leg = B.leg.map(r => capBack(r, legBack.get(r[0])));
+    B.foot = B.foot.map(r => capBack(r, -1.5));
+    B.skirtAt = B.torso[0][0];
   };
   const shapedBuilds = new Map();
-  // A factor along the trunk's height: half the belly's at the hips, the belly's round the middle, the chest's under the
+  // A factor along the trunk's height: half the belly's at the hips (or a shape's own `hipW`), the belly's round the middle, the chest's under the
   // shoulders, eased linearly between, and the neck's over the shoulders.
-  const along = (y, belly, chest, top, neck) => {
-    const pts = [[-0.4, 1 + (belly - 1) * 0.45], [3, belly], [5.2, (belly + chest) / 2], [Math.min(6.6, top - 0.6), chest], [top, chest], [top + 0.01, neck]];
+  const along = (y, belly, chest, top, neck, hip = 1 + (belly - 1) * 0.45) => {
+    const pts = [[-0.4, hip], [3, belly], [5.2, (belly + chest) / 2], [Math.min(6.6, top - 0.6), chest], [top, chest], [top + 0.01, neck]];
     if (y <= pts[0][0]) return pts[0][1];
     for (let i = 1; i < pts.length; i++) if (y <= pts[i][0]) { const [y0, a] = pts[i - 1], [y1, b] = pts[i]; return a + (b - a) * (y - y0) / (y1 - y0); }
     return neck;
@@ -433,6 +493,7 @@
         knee: B.knee && [B.knee[0], B.knee[1], B.knee[2] * k, B.knee[3] * k],
         foot: B.foot.map((r) => { const o = r.slice(); o[1] *= feet; o[3] *= feet; return o; }) };
     }
+    if (!slim && SHAPES[shape].reshape) SHAPES[shape].reshape(T);
     tuckedBuilds.set(key, T);
     return T;
   };
@@ -443,7 +504,7 @@
     let B = shapedBuilds.get(key);
     if (B) return B;
     const top = base.shoulder, neck = s.neck ?? 1, soft = s.soft || 0;
-    const wAt = (y) => y > top ? neck : s.w * along(y, s.bellyW, s.chestW, top, neck);
+    const wAt = (y) => y > top ? neck : s.w * along(y, s.bellyW, s.chestW, top, neck, s.hipW);
     const dAt = (y) => y > top ? neck : s.d * along(y, s.bellyD, s.chestD, top, neck);
     // A ring is [height, half width, half depth, corner cut, ...] with its middle's depth at [5]: each scales by the
     // shape's factors at its height, its middle's step forward (the chest's) eased by `soft`.
@@ -618,7 +679,7 @@
     // trunk where the trunk swells nor stands off it where the trunk draws in, on any build or shape.
     // The belt goes round the trunk's own rings, `BELT_OUT` proud of them all the way, so it sits snug at the waist on
     // every build and shape, neither sinking in where the trunk swells nor standing off where it draws in.
-    const T = trunk(slim, k.traits.bodyShape), round = (y, out) => { const [hx, hz, cut, cz] = T.ring(y); return [y, hx + out, hz + out, cut + out * 0.4, 0, cz]; };
+    const T = trunk(slim, k.traits.bodyShape), round = (y, out) => { const [hx, hz, cut, cz, back] = T.ring(y); return back === undefined ? [y, hx + out, hz + out, cut + out * 0.4, 0, cz] : [y, hx + out, hz + out, cut + out * 0.4, 0, cz, [back + out * 0.4, back + out * 0.4]]; };
     if (o.belt) {
       const mid = (B.belt[0] + B.belt[1]) / 2;
       loft(torso, [round(B.belt[0], BELT_OUT), round(mid, BELT_OUT), round(B.belt[1], BELT_OUT)], o.belt.color);
@@ -644,7 +705,7 @@
       // shorts or a loincloth end at their own hem over it.
       const f = B.torso[0], tx = Math.min(f[1], lx + Math.max(B.leg[0][1], B.leg[1][1])), tz = Math.min(f[2], Math.max(B.leg[0][2], B.leg[1][2]));
       // It runs straight down a little first (`SEAT_BAND`), as a pair of shorts does, then slopes in.
-      const foot = [f[1], f[2], f[3], 0, f[5] || 0], seat = [[low + 0.01, ...foot], [low - SEAT_BAND, ...foot], [low - SEAT, tx, tz, Math.min(0.6 * Math.min(tx, tz), Math.max(f[3], 0.8)), 0, 0]];
+      const foot = f[6] ? [f[1], f[2], f[3], 0, f[5] || 0, f[6]] : [f[1], f[2], f[3], 0, f[5] || 0], seat = [[low + 0.01, ...foot], [low - SEAT_BAND, ...foot], [low - SEAT, tx, tz, Math.min(0.6 * Math.min(tx, tz), Math.max(f[3], 0.8)), 0, 0]];
       // Over bare thighs it wears what the hips wear (shorts, a loincloth), so no skin shows over the garment's hem.
       const bareLegs = !paint ? same(worn, skin) : paint.leg[0].pick(0, -0.6, 1) === paint.skinKey;
       const at = (xn, zn) => bareLegs ? paint.torso.pick(xn, low + 0.05, zn) : paint.leg[0].pick(xn, -0.6, zn);
@@ -658,7 +719,17 @@
       // Under a belt it hangs from the trunk's own ring there, just inside the belt, so it lies flat on the hips.
       // It clears the trunk just below where it hangs too (a slim build's hips swell under the belt), within the
       // shards' top (`SKIRT_CLEAR`): further down their own lean carries them clear, and the trunk's foot is not met.
-      const hang = B.belt[0] + 0.15, clear = (ring) => { for (const r of B.torso) if (r[0] < hang && r[0] >= hang - SKIRT_CLEAR) { ring[1] = Math.max(ring[1], r[1] + SKIRT_OUT); ring[2] = Math.max(ring[2], r[2] + Math.abs(r[5] || 0) + SKIRT_OUT); } return ring; };
+      // A trunk whose middle stands forward of the spine (a belly) is cleared at its front and its back apart, so the
+      // skirt's back keeps to the body's back. Under a belly that hangs over the belt (`skirtAt`) it hangs from the
+      // trunk's foot, tucked under the belly, rather than falling straight from the belly's round.
+      const hang = B.skirtAt ?? B.belt[0] + 0.15, clear = (ring) => {
+        for (const r of B.torso) if (r[0] < hang && r[0] >= hang - SKIRT_CLEAR) {
+          ring[1] = Math.max(ring[1], r[1] + SKIRT_OUT);
+          const front = Math.max(ring[2] + ring[5], r[2] + (r[5] || 0) + SKIRT_OUT), back = Math.max(ring[2] - ring[5], r[2] - (r[5] || 0) + SKIRT_OUT);
+          ring[2] = (front + back) / 2; ring[5] = (front - back) / 2;
+        }
+        return ring;
+      };
       const low = B.torso[0], ring = o.hem ? [low[0], low[1] + 0.01, low[2] + 0.01, low[3]] : clear(round(hang, SKIRT_OUT));
       fur(torso, ring, o.skirt, slim ? 1.05 : 1.25, 3, [Math.max(0, B.thigh + 0.05 - ring[1]), 0]);
     }
@@ -687,10 +758,12 @@
     // How far behind the body's middle its back lies, half way up it: where a weapon slung across it rests.
     const upper = B.torso.findIndex((ring) => ring[0] > 4.5), below = B.torso[upper - 1], above = B.torso[upper], part = (4.5 - below[0]) / (above[0] - below[0]);
     const spine = below[2] - (below[5] || 0) + (above[2] - (above[5] || 0) - below[2] + (below[5] || 0)) * part;
+    // A ring's sideways offset (`cx`) is toward the other leg on the right one, so the left one mirrors it.
+    const legRings = [B.leg, B.leg.map((r) => r[4] ? [r[0], r[1], r[2], r[3], -r[4], ...r.slice(5)] : r)];
     const leg = (side = 0) => {
-      const g = geometry();
-      if (paint) paintedLoft(g, B.leg, paint.leg[side].breaks, paint.leg[side].pick, paint.tone, skin, paint.print);
-      else loft(g, B.leg, o.legs || skin);
+      const g = geometry(), rings = legRings[side];
+      if (paint) paintedLoft(g, rings, paint.leg[side].breaks, paint.leg[side].pick, paint.tone, skin, paint.print);
+      else loft(g, rings, o.legs || skin);
       if (B.knee) {
         // The kneecap is in whatever the leg wears there, so a trouser leg has a knee in its own cloth.
         const [worn, lit] = paint ? paint.tone(paint.leg[side].pick(0, (B.knee[0] + B.knee[1]) / 2, 1)) : [o.legs || skin, 0];
@@ -700,10 +773,11 @@
       // below (a boot, its sole and foot, anklets, toes) goes down whole, never taller.
       const shinFrom = g.verts.length, longer = slim ? 0 : SHIN;
       if (o.boot) {
-        // A boot: a shaft up the shin, a sole, and a foot as blunt and tall at the toe as a bare one.
-        const a = B.ankle, f = B.foot;
-        if (o.boot.shaft !== false) loft(g, [[a[0] + 1.1, a[1] + 0.3, a[2] + 0.3, 0.35], [-6, a[1] + 0.3, a[2] + 0.3, 0.35]], o.boot.color);
-        loft(g, [[-7, f[0][1] + 0.06, f[0][2] + 0.06, 0.35, 0, f[0][5]], [-7 + B.sole, f[0][1] + 0.06, f[0][2] + 0.06, 0.35, 0, f[0][5]]], o.boot.sole);
+        // A boot: a shaft up the shin, a sole, and a foot as blunt and tall at the toe as a bare one, none of it wider
+        // than leaves the two boots `FEET_GAP` apart (`wide`), as legs standing close together put them.
+        const a = B.ankle, f = B.foot, wide = (B.legX || 2) - FEET_GAP / 2;
+        if (o.boot.shaft !== false) loft(g, [[a[0] + 1.1, Math.min(a[1] + 0.3, wide), a[2] + 0.3, 0.35], [-6, Math.min(a[1] + 0.3, wide), a[2] + 0.3, 0.35]], o.boot.color);
+        loft(g, [[-7, Math.min(f[0][1] + 0.06, wide), f[0][2] + 0.06, 0.35, 0, f[0][5]], [-7 + B.sole, Math.min(f[0][1] + 0.06, wide), f[0][2] + 0.06, 0.35, 0, f[0][5]]], o.boot.sole);
         loft(g, [[-7 + B.sole, f[0][1], f[0][2], 0.35, 0, f[0][5]], [f[1][0] + 0.05, f[1][1], f[1][2], 0.4, 0, f[1][5]], [f[2][0] + 0.05, f[2][1] + 0.12, f[2][2] + 0.12, 0.4, 0, f[2][5]]], o.boot.color);
         if (o.boot.detail) o.boot.detail(g, B);
       } else {
@@ -724,7 +798,7 @@
     // feet are a left and a right (`sided`), each with its little toe on its outer side.
     const alike = (a, b) => a.faces.length === b.faces.length && a.faces.every((f, i) => { const c = b.faces[i].color; return f.color[0] === c[0] && f.color[1] === c[1] && f.color[2] === c[2]; });
     const pair = (make, sided = false) => { const right = scaled(make(0), u), left = paint || sided ? scaled(make(1), u) : right; return [right, !sided && alike(right, left) ? right : left]; };
-    const [armR, armL] = pair(arm), [forearmR, forearmL] = pair(forearm), [legR, legL] = pair(leg, !o.boot), hands = o.hands || [skin, skin];
+    const [armR, armL] = pair(arm), [forearmR, forearmL] = pair(forearm), [legR, legL] = pair(leg, true), hands = o.hands || [skin, skin];
     const handR = scaled(hand(-1, hands[0], hs, wristOf), u), handL = scaled(hand(1, hands[1], hs, wristOf), u);
     // Each hand's twin with its first finger out straight (`hand`'s `point`), made only when something first asks for
     // it (the Block Party's disco point) and kept with the hand from then on.
@@ -1001,7 +1075,9 @@
       const a = rings[n - 1], b = rings[n], t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0])));
       return (a[i] || 0) + ((b[i] || 0) - (a[i] || 0)) * t;
     };
-    const ring = (y) => [at(y, 1), at(y, 2), at(y, 3), at(y, 5)];
+    // A trunk whose rear corners are cut apart from its front ones (`back`) gives that cut too, fifth.
+    const backs = rings.some((r) => r[6]), ring = (y) => [at(y, 1), at(y, 2), at(y, 3), at(y, 5), backs ? backCut(y) : undefined];
+    const backCut = (y) => { let n = 1; while (n < rings.length - 1 && rings[n][0] < y) n++; const a = rings[n - 1], b = rings[n], t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0]))), of = (r) => r[6] ? r[6][0] : r[3]; return of(a) + (of(b) - of(a)) * t; };
     // How far outside the trunk's outline at its own height a point is, level with it.
     const gap = (x, y, z) => { const [hx, hz, cut, cz] = ring(y), ax = Math.abs(x), az = Math.abs(z - cz); return Math.max(ax - hx, az - hz, (ax + az - (hx + hz - cut)) * Math.SQRT1_2); };
     const clear = (x, y, z) => {

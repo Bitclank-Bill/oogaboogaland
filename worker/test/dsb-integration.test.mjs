@@ -683,6 +683,186 @@ test("Studio wake migrates old snapshots, clamps catalogue edits and rechecks co
   assert.equal(removed.studio.source, studio.STUDIO_SOURCES[0].id); assert.equal(removed.studio.playing, false); assert.equal(removed.studio.position, 0);
 });
 
+test("High Rollers room sends two visitors and a late arrival the same manifest and authoritative recovery",async()=>{
+  let now=10000;
+  const Room=roomClass({Date:class extends Date{static now(){return now;}},setTimeout:()=>1,clearTimeout:()=>{}});
+  const room=Object.create(Room.prototype),saved=new Map();
+  const accounts=new Map([[1,100000],[2,99999],[3,150000]]);
+  room.env={DB:{prepare:()=>({bind:id=>({first:async()=>({chips:accounts.get(id),play:"{}",revision:1})})})}};
+  room.ctx={storage:{put:async(k,v)=>saved.set(k,structuredClone(v))}};
+  room.sockets=new Map();room.players=new Map();room.rollers=protocol.rollers.fresh();room.pinTries=new Map();room.chatBuckets=new Map();
+  const lift=globalThis.BL.pokerTreasuryLayout.lift;
+  const join=id=>{
+    const sent=[],ws={serializeAttachment(){},send:raw=>sent.push(JSON.parse(raw))};
+    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:lift.x,y:0,z:lift.floorExitZ});
+    room.players.set(id,p);room.sockets.set(ws,p);
+    return {p,sent,call:()=>room.webSocketMessage(ws,JSON.stringify({t:"lift",floor:0}))};
+  };
+  const a=join(1),b=join(2);
+  for(const [visitor,eligible] of [[a,true],[b,false]]){
+    await room.webSocketMessage(visitor.p.ws,JSON.stringify({t:"lift",floor:0,check:true}));
+    assert.equal(visitor.sent.at(-1).eligible,eligible);
+    assert.equal(room.rollers.trip,null);
+  }
+  await b.call();assert.ok(b.sent.some(m=>m.error?.includes("100,000")));
+  await a.call();await a.call();
+  assert.equal(room.rollers.trip.riders.length,1);
+  assert.equal(room.rollerPose(a.p,{x:4,y:1,z:5}),false);
+  accounts.set(4,120000);
+  const jumper=join(4);await jumper.call();
+  assert.equal(room.rollers.trip.riders.length,2);
+  now=room.rollers.trip.close+3750;
+  const step={x:lift.x-1,y:99,z:lift.z+.5,j:2};
+  assert.ok(room.rollerPose(a.p,step));
+  assert.equal(step.y,globalThis.BL.rollerMotion.height/2);assert.equal(step.j,0);
+  assert.equal(room.rollerPose(a.p,{...step,z:lift.z+3}),false);
+  accounts.set(1,20);
+  const c=join(3);room.showRollers(c.p);
+  const last=who=>who.sent.filter(m=>m.t==="rollers" && m.trip).at(-1);
+  assert.deepEqual(last(a).trip,last(b).trip);
+  assert.equal(last(c).trip.riders[0].walkX,step.x);assert.equal(last(c).trip.riders[0].walkZ,step.z);
+  assert.ok(last(a).admitted && !last(b).admitted);
+  assert.ok(!JSON.stringify(last(b)).includes("chips"));
+  const close=room.rollers.trip.close;
+  const release=stamp=>room.webSocketMessage(jumper.p.ws,JSON.stringify({t:"lift",exit:stamp}));
+  await release(close-1);assert.equal(room.rollers.trip.riders.length,2);
+  await release(close);assert.equal(room.rollers.trip.riders.length,1);
+  assert.equal(jumper.p.y,globalThis.BL.rollerMotion.height/2);assert.equal(protocol.rollers.guest(room.rollers,4),undefined);
+  assert.deepEqual(last(a).trip,last(c).trip);
+  assert.equal(last(c).trip.riders[0].id,1);
+  room.rollers=structuredClone(saved.get("rollers"));
+  now=room.rollers.trip.end;room.advanceRollers();
+  assert.equal(a.p.z,step.z);assert.equal(a.p.y,globalThis.BL.rollerMotion.height);
+  assert.equal(room.deckGuest(1),false);
+  a.p.z=lift.deckExitZ;assert.ok(room.deckGuest(1));
+  // The losing player keeps their current visit. Crossing the side edge ends it, even at jetpack height.
+  const edge=globalThis.BL.pokerTreasuryLayout.bounds.x0, low=join(5);
+  accounts.set(5,110000);
+  Object.assign(low.p,{x:edge+1,y:12,z:-49});
+  await room.rollerEntry(low.p,null);assert.ok(low.sent.at(-1).admitted);
+  accounts.set(5,99999);room.advanceRollers();assert.ok(low.sent.at(-1).admitted);
+  const {rail,bounds}=globalThis.BL.pokerTreasuryLayout;
+  for(const pos of [{x:lift.x,y:bounds.deck+1.1,z:lift.sillZ},
+    {x:lift.x-lift.half-.1,y:rail.topY,z:lift.z},{x:lift.x+lift.half+.1,y:rail.topY,z:lift.z},
+    {x:lift.x,y:rail.topY,z:lift.z+lift.half+.1},{x:edge-.02,y:rail.topY,z:-49}]){
+    assert.ok(room.rollerPose(low.p,pos));assert.ok(protocol.rollers.guest(room.rollers,5));
+  }
+  assert.ok(room.rollerPose(low.p,{x:edge-1,y:12,z:-49}));assert.equal(low.sent.at(-1).admitted,false);
+  await room.rollerEntry(low.p,null);
+  assert.equal(low.sent.at(-1).warningUntil,now+5000);assert.equal(a.sent.at(-1).warningUntil,0);
+  const vault={x:edge+1,y:8.39,z:-49};
+  assert.ok(room.rollerPose(low.p,vault));Object.assign(low.p,vault);await room.rollerEntry(low.p,null);
+  assert.equal(low.sent.at(-1).warningUntil,0);assert.equal(room.rollers.chase.length,0);
+  accounts.set(5,100000);low.p.y=9.9;await room.rollerEntry(low.p,null);
+  assert.ok(low.sent.at(-1).admitted);assert.equal(low.sent.at(-1).warningUntil,0);
+  const at=globalThis.BL.rollerMotion.patrol(room.rollers.guards[0],0,now+5000);
+  Object.assign(b.p,{x:at.x,y:9.9,z:at.z});
+  await room.rollerEntry(b.p,null);
+  assert.equal(b.sent.at(-1).held,null);assert.equal(b.sent.at(-1).warningUntil,now+5000);
+  now+=4999;room.advanceRollers();assert.equal(room.rollers.catch,null);
+  now++;room.advanceRollers();
+  const held=b.sent.at(-1).held;
+  assert.equal(held.id,2);
+  assert.deepEqual(a.sent.at(-1).held,c.sent.at(-1).held);
+  now=held.impact;room.advanceRollers();
+  assert.equal(c.sent.at(-1).pane.broken,true);
+  assert.equal(room.rollerPose(b.p,{x:0,y:15,z:0}),false);
+  now=held.end;room.advanceRollers();
+  assert.equal(b.p.y,0);assert.equal(b.p.x,4.5);
+  assert.ok(room.rollerPose(b.p,{x:4.5,y:0,z:-26}));
+  // The lower guard protects the vacancy; a call sends one empty car shared by both visitors.
+  const H=globalThis.BL.rollerMotion.height;
+  assert.equal(room.rollerPose(c.p,{x:lift.x,y:0,z:lift.z,j:0}),false);
+  await c.call();const down=room.rollers.trip;
+  assert.ok(down && down.to===0 && down.riders.length===0);
+  assert.deepEqual(last(a).trip,last(c).trip);
+  now=down.end;room.advanceRollers();
+  Object.assign(a.p,{x:lift.x,y:H,z:lift.deckExitZ});
+  assert.equal(room.rollerPose(a.p,{x:lift.x,y:H,z:lift.z,j:0}),false);
+  await room.webSocketMessage(a.p.ws,JSON.stringify({t:"lift",floor:H}));
+  assert.equal(last(c).trip.to,H);assert.equal(last(c).trip.riders.length,0);
+  assert.deepEqual(last(a).trip,last(c).trip);
+  now=room.rollers.trip.end;room.advanceRollers();
+  const move=(visitor,y,x=lift.x,z=lift.z)=>{
+    const pose={x,y,z,j:0};
+    assert.ok(room.rollerPose(visitor.p,pose));Object.assign(visitor.p,pose);
+  };
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  const fallen=join(6),rich=join(7);
+  accounts.set(6,99999);accounts.set(7,100000);
+  move(fallen,5,lift.x+5);move(fallen,0,lift.x+5);await settle();
+  assert.equal(room.rollers.shaft,null);
+  for(const visitor of [rich,fallen]){
+    move(visitor,H-1);move(visitor,4);move(visitor,1);
+    await settle();
+    if(visitor===rich)assert.equal(room.rollers.shaft,null);
+  }
+  const catchAtDoor=fallen.sent.at(-1).shaft;
+  assert.equal(catchAtDoor.id,6);assert.deepEqual(catchAtDoor,rich.sent.at(-1).shaft);
+  assert.equal(room.rollerPose(fallen.p,{x:0,y:0,z:0}),false);
+  now=catchAtDoor.end;room.advanceRollers();
+  assert.equal(room.rollers.shaft,null);
+  const landing=globalThis.BL.rollerMotion.shaftLanding;
+  assert.deepEqual([fallen.p.x,fallen.p.y,fallen.p.z],[landing.x,landing.y,landing.z]);
+  move(fallen,0,landing.x+1,landing.z);
+});
+
+test("suite grants permit a doorway crossing, never a direct jump, another guest or a stale generation",async()=>{
+  const Room=roomClass(),room=Object.create(Room.prototype),saved=[];
+  room.players=new Map();room.sockets=new Map();room.suiteViews=[];room.updateVoice=()=>{};room.saveAttachment=()=>{};
+  room.ctx={storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
+  const add=id=>{
+    const messages=[],ws={send:t=>messages.push(JSON.parse(t))};
+    const p={ws,id,messages,x:-17.5,z:0,y:-7.8,zone:"emberden",body:"visitor"};
+    room.players.set(id,p);room.sockets.set(ws,p);return p;
+  };
+  const host=add(1),visitor=add(2);
+  const view={index:0,revision:2,generation:1,available:false,opened:123,host:1,members:[1]};
+  await room.suiteChanged(view);
+  assert.equal(visitor.messages[0].admitted,false);
+  assert.equal(visitor.messages[0].members,undefined);
+  assert.equal(visitor.messages[0].host,false);
+  const door={x:-18.5,y:-7.8,z:0};
+  host.suiteEntry={index:0,generation:1};
+  assert.equal(room.suitePose(visitor,door),false);
+  assert.equal(room.suitePose(host,{...door,x:-27}),false);
+  assert.equal(room.suitePose(host,{...door,j:1}),false);
+  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(room.suitePose(host,door),true);
+  Object.assign(host,door);
+  assert.equal(room.suitePresent(1,0,1),true);
+  assert.equal(room.suitePresent(1,0,2),false);
+  await room.suiteChanged({...view,members:[],revision:3});
+  await room.suiteChanged(view);
+  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(saved.length,2);
+});
+
+test("treasury visitors share one timed machine movement, including arrivals and cancellation", () => {
+  const Room=roomClass(), room=Object.create(Room.prototype);
+  room.env={};room.sockets=new Map();room.players=new Map();room.chatBuckets=new Map();room.pinTries=new Map();
+  const add=(id,zone)=>{
+    const heard=[],ws={send:text=>heard.push(JSON.parse(text)),serializeAttachment() {}};
+    const p=room.record(ws,{id,zone,login:"YellowBrokeIt",body:"YellowBrokeIt",x:-15.5,y:0,z:-47});
+    room.players.set(id,p);room.sockets.set(ws,p);
+    return {p,heard};
+  };
+  const a=add(1,"emberden"), b=add(2,"emberden"), outside=add(3,"outside");
+  const activate=p=>room.webSocketMessage(p.ws,JSON.stringify({t:"treasury",index:0}));
+  activate(outside.p);assert.equal(a.heard.length,0);
+  a.p.y=-7.8;activate(a.p);assert.equal(a.heard.length,0);
+  a.p.y=0;activate(a.p);assert.equal(a.heard.length,1);assert.deepEqual(a.heard,b.heard);
+  activate(a.p);activate(b.p);assert.equal(a.heard.length,1);assert.equal(outside.heard.length,0);
+  const late=add(4,"emberden");room.showExhibits(late.p);assert.deepEqual(late.heard,a.heard);
+  const action=a.heard[0];
+  assert.deepEqual(Object.keys(action).sort(),["at","index","on","t"]);
+  assert.equal(room.record(a.p.ws,room.attachment(a.p)).exhibit.at,action.at);
+  room.scheduleFlush=()=>{};a.p.savedAt=0;
+  room.webSocketMessage(a.p.ws,JSON.stringify({t:"pose",x:0,y:0,z:-31,yaw:0}));
+  assert.deepEqual(b.heard.at(-1),{...action,on:false});assert.deepEqual(late.heard,b.heard);
+  assert.equal(a.p.exhibit,null);
+});
+
 // Regression: a table voice choice survives hibernation, but never a scene change.
 test("room scopes poker voice to Ember Den and clears it on departure", () => {
   const Room = roomClass(), room = Object.create(Room.prototype);
@@ -702,6 +882,10 @@ test("room scopes poker voice to Ember Den and clears it on departure", () => {
   send({ t: "zone", name: "outside" });
   assert.equal(attachment.pokerVoice, null);
   send({ t: "zone", name: "emberden" }); assert.equal(player.pokerVoice, null);
+  // The table a spectator stands by survives a hibernation, and goes with the zone.
+  send({ t: "poker-voice", table: null, near: 4 });
+  assert.deepEqual([attachment.pokerVoice, attachment.pokerNear, room.record(ws, attachment).pokerNear], [null, 4, 4]);
+  send({ t: "zone", name: "outside" }); assert.equal(attachment.pokerNear, null);
 });
 
 // The merged rules: the Studio's bodiless listeners and permitted speakers, and Ember Den table voice, hold together.
@@ -722,15 +906,15 @@ test("voicePeers keeps Studio listener and speaker rules and Ember Den table iso
   assert.deepEqual(peers.get(2), [1], "a bodiless Studio listener hears the host only, not an unpermitted attendee");
   assert.deepEqual(peers.get(3), [1]);
   assert.deepEqual(peers.get(1), [], "a presentation attendee microphone is not heard");
-  assert.deepEqual(peers.get(4), [6], "same table hears each other");
-  assert.deepEqual(peers.get(5), [], "a player at another table is not heard");
+  assert.deepEqual(peers.get(4), [6, 7], "same table hears each other, and the floor's spectators");
+  assert.deepEqual(peers.get(5), [7], "a player at another table is not heard");
   assert.deepEqual(peers.get(7), [], "the walking floor does not hear the tables");
   assert.deepEqual(peers.get(8), [], "outside the Studio a bodiless page hears nobody");
   assert.ok(!peers.get(6).includes(8));
   s.mode = "discussion";
   assert.deepEqual(protocol.voicePeers(players, s).get(2), [1, 3], "a seated attendee is heard once discussion permits it");
   players[2].zone = "emberden"; players[2].pokerVoice = 2;
-  assert.deepEqual(protocol.voicePeers(players, s).get(5), [3], "Studio permission never widens Ember Den table voice");
+  assert.deepEqual(protocol.voicePeers(players, s).get(5), [3, 7], "Studio permission never widens Ember Den table voice");
 });
 
 test("a pull keeps still-eligible tracks, closes the rest through cleanup and records only kept MIDs", async () => {
@@ -1055,4 +1239,68 @@ test("a speaker the room closed on a listener reads as new when it comes back, s
   speaker.zone = "outside";
   room.updateVoice();
   assert.deepEqual(gens(), [2], "the same publication, but no longer the track this page holds");
+});
+
+test("a poker table hears a spectator on the floor: the player is told which voice is the rail's, and the spectator, hearing nobody, that someone hears them", () => {
+  const { room, add } = studioRoom(), voice = id => ({ pub: `pub-${id}`, sub: `sub-${id}`, track: "mic", gen: 1, mids: {}, pubMid: "0" });
+  const seated = add(1, { zone: "emberden", pokerVoice: 2 }), floor = add(2, { zone: "emberden", pokerVoice: null });
+  seated.voice = voice(1); floor.voice = voice(2);
+  room.updateVoice();
+  const heard = p => p.ws.sent.filter(m => m.t === "voice").at(-1);
+  assert.deepEqual([heard(seated).peers, heard(seated).rail, heard(seated).ears], [[2], [2], undefined]);
+  assert.deepEqual([heard(floor).peers, heard(floor).rail, heard(floor).ears], [[], undefined, 1]);
+  // Beside the table, the spectator hears the player, and the player still hears them as the rail's.
+  floor.pokerNear = 2; room.updateVoice();
+  assert.deepEqual([heard(seated).rail, heard(floor).peers, heard(floor).rail, heard(floor).ears], [[2], [1], undefined, undefined]);
+  assert.deepEqual([heard(seated).near, heard(floor).table, heard(floor).near], [1, [1], undefined], "the player is told how many hear them, the spectator whose voices are the table's");
+  // Sitting down at the same table, the spectator is a tablemate like any other.
+  floor.pokerVoice = 2; floor.sent = null;
+  room.updateVoice();
+  assert.deepEqual([heard(seated).peers, heard(seated).rail, heard(floor).peers, heard(floor).ears], [[2], undefined, [1], undefined]);
+});
+
+// Rule (#1025): in the Ember Den a listener gets near players every snapshot, far walkers every POSE_EVERY-th, players
+// seated at other tables only when their chair changes; elsewhere every snapshot holds everyone, as before.
+test("Ember Den snapshots go by distance and table, and stop once everyone stands still", async () => {
+  const { POSE_EVERY } = await import("../src/protocol.js");
+  // This harness hands the room every protocol export, so check the room imports the ones it reads.
+  const imports = readFileSync(new URL("../src/room.js", import.meta.url), "utf8").match(/import\s*\{([\s\S]*?)\}\s*from\s*"\.\/protocol\.js"/)[1];
+  for (const name of ["poseTier", "TIERED_GROUPS", "POSE_FULL", "POSE_REDUCED", "POSE_HELD", "POSE_EVERY"]) assert.match(imports, new RegExp(`\\b${name}\\b`), `room.js imports ${name}`);
+  const { room, add } = studioRoom();
+  room.inspect = { count() {}, peak() {}, tick() {} }; room.scheduleFlush = () => {};
+  const me = add(1, { zone: "emberden", x: 0, y: 0, z: 0 });
+  const near = add(2, { zone: "emberden", x: 5, y: 0, z: 0 });
+  const far = add(3, { zone: "emberden", x: 30, y: 0, z: 0 });
+  const seated = add(4, { zone: "emberden", x: 0, y: 0.1, z: 40, pokerVoice: 3 });
+  const outside = add(5, { zone: "outside", x: 0, y: 0, z: 0 });
+  const ids = p => { const m = p.ws.sent.filter(m => m.t === "state").at(-1); p.ws.sent.length = 0; if (!m) return []; const out = []; for (let i = 0; i < m.ps.length; i += 5) out.push(m.ps[i]); return out; };
+  const tick = () => { room.dirty = true; room.snapshot(); };
+  tick();
+  assert.deepEqual(ids(me), [1, 2, 3, 4, 5], "the first snapshot holds everyone (another group's players as before)");
+  assert.deepEqual(ids(outside), [1, 2, 3, 4, 5], "outside a tiered group, everyone every time");
+  const step = () => { for (const p of [near, far, seated]) { p.x += 0.1; p.poseSeq = (p.poseSeq || 0) + 1; } };
+  const got = [];
+  for (let i = 0; i < POSE_EVERY * 2; i++) { step(); tick(); got.push(ids(me)); ids(outside); }
+  assert.ok(got.every(g => g.includes(2)), "a near player every snapshot");
+  assert.equal(got.filter(g => g.includes(3)).length, 2, "a far walker every POSE_EVERY-th");
+  assert.ok(got.every(g => g.includes(4)), "a seated player whose spot moves is still sent");
+  // Seated and still at another table: nothing more of them.
+  for (const p of [near, far]) p.poseSeq++;
+  tick(); assert.ok(!ids(me).includes(4));
+  // Standing by that table, its players come back at full.
+  me.pokerNear = [3, 5]; tick(); assert.ok(ids(me).includes(4));
+  // Everyone still: the far walker's last step still arrives, then nothing keeps the snapshots coming.
+  me.pokerNear = null;
+  far.x += 1; far.poseSeq++;
+  room.dirty = true;
+  for (let i = 0; i <= POSE_EVERY && room.dirty; i++) room.snapshot();
+  assert.equal(room.players.get(1).seen.get(3).x, far.x, "the far walker's last spot was sent");
+  room.snapshot();
+  assert.equal(room.dirty, false, "nothing owed once everyone was sent where they stand");
+  // A seated player reconnecting to the same chair (a new record) is sent again, though the chair matches what was sent.
+  tick(); ids(me);
+  const back = add(4, { zone: "emberden", x: seated.x, y: seated.y, z: seated.z, pokerVoice: 3 });
+  assert.notEqual(back, seated);
+  tick(); assert.ok(ids(me).includes(4), "a new record is sent fresh");
+  assert.ok(![...room.players.get(1).seen.values()].some(v => typeof v.key !== "number"), "an entry keeps a key, never a record");
 });
