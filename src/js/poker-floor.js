@@ -532,10 +532,14 @@
   const build = (lite = false) => {
     const p = parts(lite), root = S.createNode(), medallions = [];
     const put = (geo, x, y, z, yaw = 0) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); n.rotation.y = yaw; S.addChild(root, n); return n; };
+    // Cut the last marble course at the vault face. Full squares protrude through the glass into the ice.
+    const vaultZ = BL.pokerTreasuryLayout.bounds.z1;
+    const vaultTile = (x, end, seed) => put(tile(CELL - .02, end - vaultZ - .02, seed, NERO, VEINS.border, lite ? 1 : 2),
+      x, TILE_Y, (vaultZ + end) / 2, seed & 1 ? Math.PI : 0);
     for (let row = 0; row < 19; row++) for (let col = 0; col < 13; col++) {
       const x = (col - 6) * CELL, z = (row - 9) * CELL, kind = kindOf(col, row), turn = ((row * 5 + col * 3) & 3) * Math.PI / 2;
       if (kind === "field") put(p.field[(row * 7 + col * 3) % p.field.length], x, TILE_Y, z, turn);
-      else if (col===6 && row===0) put(tile(3.98, LOCK_WELL.far+38-.02, 22, NERO, VEINS.border, 2), 0, TILE_Y, (LOCK_WELL.far-38)/2);
+      else if (row === 0) vaultTile(x, col === 6 ? LOCK_WELL.far : z + CELL / 2, 21 + (col & 1));
       else if (kind === "border") put(p.border[(row + col) & 1], x, TILE_Y, z, turn);
       else if (kind === "band" && col !== 6 && runnerRow(row)) put(p.band[(row + col) % 3], Math.sign(x) * (RUNNER_HALF + (6 - RUNNER_HALF) / 2), TILE_Y, z, (row & 1) * Math.PI);
       else if (kind === "aisle") {
@@ -547,7 +551,8 @@
     for (let col = 1; col <= WEST_EXTENSION / CELL; col++) for (let row = 0; row < 19; row++) {
       const border = row === 0 || row === 18 || col === WEST_EXTENSION / CELL;
       const tiles = border ? p.border : p.field;
-      put(tiles[(col + row) % tiles.length], -24 - col * CELL, TILE_Y, (row - 9) * CELL, ((row + col) & 3) * Math.PI / 2);
+      if (row === 0) vaultTile(-24 - col * CELL, -8.5 * CELL, 21 + (col & 1));
+      else put(tiles[(col + row) % tiles.length], -24 - col * CELL, TILE_Y, (row - 9) * CELL, ((row + col) & 3) * Math.PI / 2);
     }
     put(p.runner, 0, 0, 0); put(p.runner, 0, 0, 0, Math.PI);
     if (p.rosette) for (const [a, b] of RUNS) for (const [x, z] of tilesAlong(a, b)) put(p.rosette, x, Math.abs(x)<CHANNEL_HALF ? TRACK_Y-.09 : 0, z);

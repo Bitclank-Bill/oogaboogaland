@@ -46572,15 +46572,18 @@ const pokerFloorChecks = (BL) => {
     try {
       const hall = room.root.children[0].children.includes(room.floor.root) && room.root.children.length === 2 + room.tables.length;
       const blackjack = room.blackjack, actor = { bodyRadius: .4 };
-      const aisleX = BL.pokerGlazing.WEST_X + 4.33;
-      const row = P.walkable(aisleX, -30, aisleX, 30, 0, 2, {bodyRadius:1.15}) && blackjack.length === 4 && room.tables.length === 8 && blackjack.every((t, i) => {
+      // Follow the waterfront past both pairs, then turn around the corner lounge's armchairs.
+      const aisleX = BL.pokerGlazing.WEST_X + 4.33, turnX = aisleX + 2, clearance = { bodyRadius: 1.15 };
+      const approach = P.walkable(aisleX, -30, aisleX, 26, 0, 2, clearance) &&
+        P.walkable(aisleX, 26, turnX, 26, 0, 2, clearance) && P.walkable(turnX, 26, turnX, 30, 0, 2, clearance);
+      const row = approach && blackjack.length === 4 && room.tables.length === 8 && blackjack.every((t, i) => {
         const p = t.root.position, edge = BL.blackjackFloor.hallSeats[3];
         return p.x === P.BLACKJACK[0].x && p.x < P.TABLES[0].x && p.x > BL.pokerGlazing.WEST_X &&
           p.z === [21.5,9.5,-9.5,-21.5][i] && t.root.rotation.y===Math.PI/2 && t.chairs.length === 7 && !!t.agent &&
           !P.walkable(p.x, p.z, p.x, p.z, 0, 2, actor) &&
           P.walkable(p.x + edge.x + 1.1, p.z, p.x + edge.x + 1, p.z, 0, 2, actor);
       });
-      record("blackjack: two inward-facing pairs flank the temple exit with seven chairs each and a clear waterfront approach", row);
+      record("blackjack: two inward-facing pairs flank the temple exit with seven chairs each and a clear waterfront approach", row, JSON.stringify({ approach, tables: blackjack.length }));
       const dealer = blackjack[0].dealer, seats = Array(7).fill(null);
       seats[0] = { hands: [{cards:[2,3]}] }; seats[4] = { hands: [{cards:[7,8]}] };
       const round = { round:1, phase:"players", dealer:[10,null], turn:0, seats, shoe:{n:1,left:305} };
@@ -46767,7 +46770,7 @@ const pokerVaultChecks = (BL) => {
 // slab's edge; the signs, the mirror's place, the columns, statues, cage and bar where they were; the lite set lighter;
 // and the room's three top-level parts.
 const pokerGlazingChecks = (BL) => {
-  const G = BL.pokerGlazing, V = BL.pokerVault, P = BL.pokerModels, S = BL.scene, K = BL.pokerMarble;
+  const G = BL.pokerGlazing, V = BL.pokerVault, lift = V.LIFT, P = BL.pokerModels, S = BL.scene, K = BL.pokerMarble;
   const faces = g => BL.compactGeometry?.storageOf(g)?.count ?? g.faces.length;
   const faceAt = (g, n) => BL.compactGeometry?.storageOf(g) ? BL.compactGeometry.copyFace(g, n) : g.faces[n];
   const nodesOf = root => { const out = [], stack = [root]; while (stack.length) { const n = stack.pop(); out.push(n); for (const c of n.children) stack.push(c); } return out; };
@@ -46906,7 +46909,7 @@ const pokerGlazingChecks = (BL) => {
         const top = d[1] > 1e-9 ? (17 - o[1]) / d[1] : Infinity, side = ts.indexOf(Math.min(...ts));
         return top < ts[side] ? high : near[side];
       };
-      const lift=BL.pokerVault.LIFT,escaped=[];
+      const escaped=[];
       let rays = 0;
       for (let x = -33; x <= 22; x += 5.5) for (let z = -34; z <= 34; z += 8.5) for (const e of [0, 15, 40, 65, 90]) for (let k = 0; k < (e === 90 ? 1 : 8); k++) {
         const el = e * Math.PI / 180, az = k * Math.PI / 4, d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)], o = [x, 1.7, z];
