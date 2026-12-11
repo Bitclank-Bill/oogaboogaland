@@ -2629,9 +2629,12 @@
     const index = t.join(HERO, "You", false, chair, panel.chipStyle, 0, seatPlan(), savedChips());
     topUp(t, null);
     seatTable = selected = i; pendingStand = false; quickWait = -1;
-    const R = BL.pokerRules, blinds = t.snapshot().blinds, last = i>=hallCount?session.lastRoofRules:session.lastRules;
+    const R = BL.pokerRules, setup = t.snapshot(), blinds = setup.blinds, last = i>=hallCount?session.lastRoofRules:session.lastRules;
+    // The bots may have finished while the dealer is still showing their hand. Take the felt at the end of
+    // that sequence so the old showdown cannot keep the new host's bot controls locked during setup.
+    gameTables[i].deal.sync(setup, null, true, 0);
     session.rules[i] = { blinds: last ? last.blinds : Math.max(0, (i>=hallCount?R.HIGH_BLINDS:R.BLINDS).findIndex(b => b[0] === blinds[0] && b[1] === blinds[1])), act: last ? last.act : R.ACT_TIME,
-      bots: BL.pokerCarry.botCounter(t.snapshot().seats, false).count, stack: last ? last.stack : i>=hallCount?R.HIGH_STACKS[0]:R.BUY_IN, pace: last ? last.pace || 0 : 0, awaiting: true, chips: Math.max(savedChips(), R.BUY_IN) };
+      bots: BL.pokerCarry.botCounter(setup.seats, false).count, stack: last ? last.stack : i>=hallCount?R.HIGH_STACKS[0]:R.BUY_IN, pace: last ? last.pace || 0 : 0, awaiting: true, chips: Math.max(savedChips(), R.BUY_IN) };
     session.autoDeal[i] = false; session.bustStop[i] = 0;
     sit(index); setView(true);
     panel.setPracticeRules(session.rules[i]); panel.openRules(session.rules[i], true, 1);

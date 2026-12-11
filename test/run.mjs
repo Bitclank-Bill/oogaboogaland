@@ -43062,7 +43062,9 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     t.snapshot().seats.forEach((p, j) => { if (p?.bot) { const name = LONG.shift(); t.leave(p.id); t.join(p.id, name, true, j); } });
     P.select(${T}); B.advance(1 / 30, 1 / 30);
     const s = t.snapshot(); return { playing: t.playing, seated: s.seats.filter(Boolean).length, hero: s.seats.some(p => p?.id === "local-player"), view: !document.querySelector('[data-poker="focus"]').hidden, long: s.seats.filter(p => p?.bot && p.name.length === 32).length }; })()`);
-  if (ready.playing || ready.seated !== 4 || !ready.hero || !ready.view || ready.long !== 3) throw new Error("poker: table four did not seat the visitor and three bots for the steady panel check " + JSON.stringify(ready));
+  const seated = !ready.playing && ready.seated === 4 && ready.hero && ready.view && ready.long === 3;
+  record(pokerSteadyPanel.name, seated, "Table four before the deal, with the visitor and three long-named bots " + JSON.stringify(ready));
+  if (!seated) return;
   const hand = `(() => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, N = BL.net, T = ${T}, t = P.session.tables[T], HERO = "local-player";
     const el = document.getElementById("poker"), panel = el.querySelector('[data-poker="focus"]'), q = sel => el.querySelector(sel);
