@@ -473,8 +473,7 @@
     };
     const attachPet = (cave) => {
       const node = cave.parts.dog, p = node.position;
-      // Published character files carry the reptile rig and hat-rider trait, but no wardrobe size class.
-      if (!node.petSize && node.reptile && cave.traits.petRidesHat) node.petSize = "small";
+      if (node.reptile) node.petSize = BL.reptileGait.sizeOf(node, cave.traits);
       removeChild(cave.root, node);
       addChild(root, node);
       node.visible = false;
@@ -676,6 +675,7 @@
       const dx = tx - pet.x, dz = tz - pet.z, d = Math.hypot(dx, dz);
       let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
+      const longBody = pet.reptile && node.petSize === "large";
       const canRun = large && !hold && !resting && !seat && !beside && !airborne;
       const reset = !pet.warm || relocated || rehold;
       pet.lag = 0;
@@ -699,9 +699,18 @@
       } else if (dt > 0) {
         // Easing into a speed that falls as it nears its spot, and turning toward it as it goes.
         const cap = canRun ? (pet.running ? RUN.sprint : RUN.walk) : F.run;
-        const want = d < 0.12 ? 0 : Math.min(cap, along + (d - 0.08) * F.ease);
-        pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
-        if (d > 0.12) pet.heading += wrapAngle(Math.atan2(dx, dz) - pet.heading) * Math.min(1, dt * F.turn);
+        if (longBody) {
+          // A long muzzle exaggerates every correction. Follow the gap smoothly even with sampled
+          // owner poses, braking into tight turns so the pet never circles its stopping point.
+          const turn = d > PET_ARRIVE ? wrapAngle(Math.atan2(dx, dz) - pet.heading) : 0;
+          pet.heading += clamp(turn * (1 - Math.exp(-12 * dt)), -4.5 * dt, 4.5 * dt);
+          const want = d <= PET_ARRIVE ? 0 : Math.min(cap, (d - 0.08) * 5.5) * Math.max(0, Math.cos(turn));
+          pet.speed += (want - pet.speed) * (1 - Math.exp(-17 * dt));
+        } else {
+          const want = d < 0.12 ? 0 : Math.min(cap, along + (d - 0.08) * F.ease);
+          pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
+          if (d > 0.12) pet.heading += wrapAngle(Math.atan2(dx, dz) - pet.heading) * Math.min(1, dt * F.turn);
+        }
         if (pet.speed > 0.01) {
           const step = Math.min(pet.speed * dt, d), nx = pet.x + Math.sin(pet.heading) * step, nz = pet.z + Math.cos(pet.heading) * step;
           const floor = groundAt(nx, nz, pet.feet + PET_STEP, pet.feet + PET_STEP, cave);
@@ -722,8 +731,13 @@
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
-        if (!planted && d < 0.25 && pet.speed < 0.2) pet.heading += wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
+        if (!planted && d < (longBody ? PET_ARRIVE : 0.25) && pet.speed < 0.2) {
+          const turn = wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
+          pet.heading += longBody ? clamp(turn, -4.5 * dt, 4.5 * dt) : turn;
+        }
       }
+      // A paused gait keeps its lateral offset, too.
+      if (longBody && !reset && !snap && !(dt > 0)) return;
       // Kept from its spot by the bed (up on the cloth, a step too high to come down), it turns up there.
       pet.wait = beside && !moving && d > PET_ARRIVE ? pet.wait + Math.max(0, dt) : 0;
       if (pet.wait > 0.6 && placePet(cave, tx, tz, level, face, spots)) pet.wait = 0;

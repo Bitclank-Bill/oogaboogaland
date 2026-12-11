@@ -22152,17 +22152,25 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
 const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
   const out = await b.evaluate(`(() => {
     const { createNode, addChild } = BL.scene, dt = 1 / 60, walk = BL.pilot.WALK.speed, sprint = walk * BL.pilot.WALK.run;
-    const make = (name, blocked = false) => {
+    const make = (name, blocked = false, species = null) => {
       const root = createNode(), cave = BL.models.caveman(BL.contributors.traitsFor(name));
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.root.visible = true;
       const pets = BL.crew.createPets({ groundAt: () => 0, walkable: (x, z, nx, nz) => !blocked || x === nx && z === nz }, root);
+      if (species) {
+        // A published rig has no wardrobe size tag and can still have its previous pet's hat flag.
+        BL.scene.removeChild(cave.root, cave.parts.dog);
+        const node = cave.parts.dog = BL.reptilePets.create(species, cave);
+        delete node.petSize;
+        cave.traits = { ...cave.traits, petRidesHat: true };
+        addChild(cave.root, node);
+      }
       pets.attach(cave);
       const step = (speed = 0) => { cave.root.position.z += speed * dt; pets.update(cave, dt); };
       step();
       const pet = cave.pet;
       const gap = () => cave.root.position.z - pet.back - pet.z;
-      return { cave, pet, step, gap };
+      return { cave, pet, step, gap, pets };
     };
     const runner = make("timechainb"), small = make("reardencode"), legless = make("Bitcoin-Bill");
     let foreSwing = 0, speed = 0, maxGap = 0;
@@ -22199,6 +22207,32 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const relocated = Math.abs(blocked.gap()) < 0.01 && !blocked.pet.running;
     for (const fixture of [small, legless]) { fixture.pet.z -= 6; fixture.step(walk); }
 
+    const croc = make("timechainb", false, "crocodile"), dragon = make("timechainb", false, "bearded-dragon");
+    const { pet, cave, pets } = croc, rig = pet.reptile, chest = rig.spine[1];
+    let turn = 0, bend = 0, lateral = 0, beat = 0, follows = true;
+    for (const pace of [walk, sprint, 0]) {
+      if (pace === sprint) cave.root.rotation.y = Math.PI / 2;
+      for (let i = 0; i < 180; i++) {
+        const yaw = pet.heading, angle = chest.rotation.y, phase = rig.phase, x = pet.node.position.x;
+        cave.root.position.x += Math.sin(cave.root.rotation.y) * pace * dt;
+        cave.root.position.z += Math.cos(cave.root.rotation.y) * pace * dt;
+        pets.update(cave, dt);
+        turn = Math.max(turn, Math.abs(pet.heading - yaw));
+        bend = Math.max(bend, Math.abs(chest.rotation.y - angle));
+        beat = Math.max(beat, (rig.phase - phase) / dt);
+        if (pace === walk) lateral = Math.max(lateral, Math.abs(pet.node.position.x - x));
+      }
+      follows &&= Math.abs(pet.speed - pace) < 0.1;
+    }
+    const gait = { turn, bend, lateral, beat, follows };
+    for (const f of [croc, dragon]) {
+      f.cave.jet = { power: 1, thrust: true }; f.cave.jetFuel = 1;
+      f.cave.root.position.y += 2; f.cave.hopV = 0;
+      for (let i = 0; i < 60; i++) f.step();
+    }
+    const flies = !pet.ride && pet.pack.parent === pet.node && pet.pack.visible && pet.flame.visible && pet.mode === 1 && pet.feet > 1;
+    const rides = !!dragon.pet.ride && dragon.pet.mode === 4 && !dragon.pet.pack.visible && !dragon.pet.flame.visible;
+
     // No keyboard controls on this copy: its ordinary remote player rig follows the room's sampled poses.
     const observer = BL.remotePlayers.create({ root: createNode(), visible: () => true });
     const id = 930005, rec = { id, login: "timechainb", body: "timechainb", display: "Lion", zone: "outside",
@@ -22220,9 +22254,13 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { gait, flies, rides, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
+  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides, JSON.stringify(out));
+  const g = out.gait;
+  record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
+    g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
   record("hub large pet run: actual sprint speed produces a distinct running gait and the dog eases to walking on foot",
     out.sprinting && out.speed > out.sprint - 0.1 && out.speed < 14.41 && out.foreSwing > 0.6 && out.maxGap < 3 && out.walking, JSON.stringify(out));
   record("hub large pet run: catch up before snapping, allow blocked-path recovery and preserve small pets and door relocations",
