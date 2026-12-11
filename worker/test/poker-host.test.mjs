@@ -2507,3 +2507,27 @@ test("forgetAccount erases suite grants and redeemed invitations and publishes t
   assert.equal(await h.host.forgetAccount(name,3),true);
   assert.equal(views.at(-1).available,true);
 });
+
+test("a high roller table's NPCs play from its own memory, which goes into its record and comes back after a restart; other tables keep none", () => {
+  const HIGH = "poker:hr-p1:v1";
+  const g = create(1.7e12, {}, HIGH, rich(1)), rules = g.debug.rules;
+  const p1 = { id: 1, login: "p1", display: "One" };
+  let now = 1.7e12;
+  g.join(p1, now);
+  const free = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((k) => !rules.snapshot(null).seats[k]);
+  g.message(p1, { t: "sit", seat: free }, now);
+  assert.equal(g.message(p1, { t: "setup", blinds: 0, act: 30, bots: 4, stack: RULES.HIGH_STACKS[0] }, now), true);
+  assert.equal(rules.playing, true);
+  for (let n = 0; n < 2000 && rules.snapshot(null).hand < 4; n++) { now += 1000; g.step(now); }
+  assert.ok(rules.snapshot(null).hand >= 4, "hands are played");
+  const kept = g.save().mind;
+  assert.ok(kept && kept.people.some(([id]) => id === "u1"), "the person is remembered by their account");
+  assert.equal(kept.people.length, 5, "and every NPC dealt in");
+  const again = create(now, {}, HIGH, rich(1));
+  again.restore(g.save(), now);
+  assert.deepEqual(again.save().mind, kept, "a restarted table remembers");
+  const plain = create(1.7e12, {}, TABLE, rich(2));
+  plain.join({ id: 2, login: "p2", display: "Two" }, 1.7e12);
+  plain.message({ id: 2, login: "p2", display: "Two" }, { t: "sit", seat: [0, 1, 2, 3, 4, 5, 6, 7, 8].find((k) => !plain.debug.rules.snapshot(null).seats[k]) }, 1.7e12);
+  assert.equal("mind" in (plain.save() || {}), false, "a table downstairs keeps no mind");
+});
