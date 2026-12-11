@@ -313,7 +313,7 @@
     const selected = { kind: "", id: "", x: 0, z: 0 };
     let tracked = "", yaw = 0, shown = false, fullOpen = false, owner = null;
     // "terrain" over a scene's map, "floor" over the survey of its graph, "" where neither can be drawn.
-    let mode = "", under = false, floorTitle = "", lastScene = null;
+    let mode = "", under = false, floorTitle = "", lastZone = "", lastScene = null;
     let fcx = 0, fcz = 0, frange = FULL_START, follow = true, northUp = true, cardAt = 0;
 
     const adopt = (scene, data) => {
@@ -369,7 +369,7 @@
       if (!(BL.voiceBlend?.sameFrame(rec.zone, collectMine) || Z.sharedFrame(rec.zone, collectMine))) return;
       const o = Z.offsetOf(rec.zone), p = players[playerCount++];
       p.id = rec.id; p.name = rec.display || rec.login || "Player"; p.body = rec.body;
-      p.x = rec.x + o.x; p.y = rec.y + o.y; p.z = rec.z + o.z;
+      p.x = rec.x + o.x; p.y = rec.y; p.z = rec.z + o.z;
     };
     const collectPlayers = () => {
       playerCount = 0;
@@ -772,6 +772,24 @@
       fullOrient.setAttribute("aria-pressed", String(northUp));
       fullOrient.textContent = northUp ? "North up" : "Heading up";
     };
+    // Keep a dialog key's repeats out of the scene even after a click or Escape closes the map.
+    const down = new Set(), swallowed = new Set();
+    const onKeyDown = e => {
+      if (e.pad) return;
+      const key = e.code || e.key;
+      if (!e.repeat) swallowed.delete(key);
+      if (down.size < 64) down.add(key);
+      if (fullOpen) {
+        if (swallowed.size < 64) swallowed.add(key);
+      } else if (swallowed.has(key)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    };
+    const onKeyUp = e => {
+      if (e.pad) return;
+      const key = e.code || e.key;
+      down.delete(key);
+      if (swallowed.delete(key) && !fullOpen) { e.preventDefault(); e.stopImmediatePropagation(); }
+    };
+    const onBlur = () => { down.clear(); swallowed.clear(); };
     const onFullKey = e => {
       const key = e.key, step = 60 * wide.dpr;
       if (key === "Escape" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -792,6 +810,7 @@
     const openFull = () => {
       if (fullOpen || !mode || document.querySelector("dialog:modal")) return false;
       owner = current();
+      for (const key of down) swallowed.add(key);
       BL.controls.resetAll(); owner?.controlsHelpHold?.(true);
       if (document.pointerLockElement) document.exitPointerLock();
       fullOpen = true; follow = true; frange = Math.max(FULL_START, RANGES[zoomIndex] * 1.2);
@@ -847,24 +866,36 @@
     };
     setZoom(zoomIndex, false);
 
+    const clearSurvey = () => {
+      survey = surveyScene = null; stack.length = 0;
+      planReady = planPending = false; planRows = BAKE;
+    };
+    const releaseScene = () => {
+      clearSurvey();
+      lastScene = mapScene = map = null; mapKey = mode = floorTitle = lastZone = "";
+      sampled = shaded = painted = recheckAt = hideAt = 0; under = false;
+      pin.on = false; tracked = selected.kind = ""; playerCount = 0;
+    };
     const update = now => {
-      if (fullOpen && (!ready() || current() !== owner)) closeFull();
-      if (!fullOpen && (!on || !ready())) { show(false); return; }
-      const scene = current();
+      const scene = on && ready() ? current() : null;
+      if (fullOpen && scene !== owner) closeFull();
+      if (scene !== lastScene) { releaseScene(); lastScene = scene; }
       if (!scene?.camera) { show(false); return; }
-      // A new place forgets what was marked or tracked in the last one.
-      if (scene !== lastScene) { lastScene = scene; pin.on = false; tracked = ""; selected.kind = ""; planReady = false; survey = null; surveyScene = null; }
-      refresh(now);
       const p = BL.destinationMap.position?.() || scene.camera.target;
       at.x = p.x; at.y = p.y; at.z = p.z;
-      if (now >= hideAt) {
+      const zone = BL.net?.state.zone || "";
+      if (now >= hideAt || zone !== lastZone) {
         hideAt = now + HIDE_CHECK_MS;
+        const place = placeName();
+        if (zone !== lastZone || place !== floorTitle) {
+          clearSurvey(); lastZone = zone; floorTitle = place; recheckAt = 0;
+        }
+        refresh(now);
         const body = document.body.classList;
         blocked = body.contains("game-mode") || body.contains("cloud-hopper-active") || body.contains("arcade-game") || GAMES.has(scene.id) || !fullOpen && !!document.querySelector("dialog:modal");
         // Under the ground (HQ, its basement, a chamber under a lake) the surface's map says nothing true: the floor plan.
         const top = map ? map.surfaceAt(at.x, at.z) : NaN;
         under = Number.isFinite(top) && at.y < top - UNDER;
-        floorTitle = placeName();
         // The floor plan is taken again once the visitor has walked or climbed far enough from where it was taken.
         if ((!map || under) && scene.root && !survey && (surveyScene !== scene || Math.hypot(at.x - sX, at.z - sZ) > RESURVEY_MOVE || Math.abs(at.y - sY) > RESURVEY_RISE)) startSurvey(scene, at);
       }
@@ -894,7 +925,7 @@
       on = !!next; save(); showToggle();
       const touch = window.matchMedia?.("(pointer: coarse)").matches;
       BL.hud?.toast?.(touch ? (on ? "Minimap on · tap it for the full map" : "Minimap off") : on ? "Minimap on · click it for the full map, I hides it" : "Minimap off · I shows it");
-      if (!on) { show(false); tracked = ""; pin.on = false; }
+      if (!on) { closeFull(); releaseScene(); show(false); }
     };
 
     const onWheel = e => { e.preventDefault(); setZoom(zoomIndex + (e.deltaY > 0 ? 1 : -1)); };
@@ -910,6 +941,7 @@
     const onCloseButton = () => closeFull();
     const onFullCancel = e => { e.preventDefault(); closeFull(); };
     const listeners = [
+      [window, "keydown", onKeyDown, true], [window, "keyup", onKeyUp, true], [window, "blur", onBlur],
       [radar.canvas, "wheel", onWheel, { passive: false }], [radar.canvas, "click", onRadarClick],
       [zoomIn, "click", onIn], [zoomOut, "click", onOut], [expand, "click", onExpand], [toggle, "click", onToggle],
       [wide.canvas, "pointerdown", onDown], [wide.canvas, "pointermove", onMove], [wide.canvas, "pointerup", onUp],
@@ -931,7 +963,7 @@
         closeFull();
         observer.disconnect();
         for (const [node, type, fn, opts] of listeners) node?.removeEventListener(type, fn, opts);
-        map = mapScene = null; faces.clear(); facesWanted.length = 0; show(false);
+        releaseScene(); faces.clear(); facesWanted.length = 0; show(false);
       }
     };
   };
