@@ -47238,8 +47238,28 @@ const pokerCrossingChecks = (BL) => {
     const c = Math.cos(k * Math.PI / 4), s = Math.sin(k * Math.PI / 4), I = C.ISLE, f = v => Math.sign(v) * Math.pow(Math.abs(v), 2 / I.n);
     return [I.cx + (I.a - C.PARAPET.t - 1.5) * f(s), I.cz + (I.b - C.PARAPET.t - 1.5) * f(c)];
   });
-  record("crossing: a lap of the island inside its parapet stays on the ground",
-    ring8.every((p, i, a) => C.clear(p[0], p[1], a[(i + 1) % 8][0], a[(i + 1) % 8][1], r)) &&
+  // The grove's trunks stand against the parapet and plug the rim lane where they stand, so the lap is walked round
+  // them rather than along the chords between the eight points: every point is reached over the island's ground, by
+  // moves the walk rule allows, from the first (the one at the landing), and none sits in a trunk or off the ground.
+  const lap = (() => {
+    const step = .5, seen = new Set(), reached = [], key = (i, j) => i + "," + j, start = ring8[0];
+    const at = (i, j) => [start[0] + i * step, start[1] + j * step], queue = [[0, 0]];
+    seen.add(key(0, 0));
+    while (queue.length) {
+      const [i, j] = queue.pop(), [x, z] = at(i, j);
+      reached.push([x, z]);
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const ni = i + di, nj = j + dj, k = key(ni, nj);
+        if (seen.has(k) || (!di && !dj)) continue;
+        const [nx, nz] = at(ni, nj);
+        if (!C.rim(nx, nz, C.PARAPET.t + r) || !C.clear(x, z, nx, nz, r)) continue;
+        seen.add(k);
+        queue.push([ni, nj]);
+      }
+    }
+    return ring8.every(([x, z]) => reached.some(([cx, cz]) => Math.hypot(cx - x, cz - z) <= step && C.clear(cx, cz, x, z, r)));
+  })();
+  record("crossing: a lap of the island inside its parapet stays on the ground, round the grove's trunks", lap &&
     !C.clear(C.ISLAND.x0 + 2, bayMid, C.ISLAND.x0 - 1, bayMid, r));
   record("crossing: the back wall has no door", !C.clear(C.X, C.BACK_Z - 1, C.X, C.BACK_Z + 1, r) && !C.clear(C.X, C.BACK_Z + 1, C.X, C.BACK_Z - 1, r));
   {
@@ -47430,7 +47450,10 @@ const pokerIsleChecks = (BL) => {
       const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
       if (up > 0 && Math.max(a[1], b[1], c[1]) > -.05) covered += up / 2;
     }
-    const share = (covered + C.CHAPEL.w * C.CHAPEL.d) / area;
+    // The garden's glass channel, with its own lining under the glass, takes the ground's place in the slot from the
+    // forecourt's rim to the chapel's sill (the slot is the channel's width, and its lining ends a sill past the front wall).
+    const CMD = BL.pokerCrossingModels, slot = 2 * (CMD.APPROACH + .012) * (C.LAND_Z - C.FRONT_Z - CMD.SILL + .012);
+    const share = (covered + C.CHAPEL.w * C.CHAPEL.d + slot) / area;
     record(`island (${tier}): the ground and the chapel cover the island's outline to within 2%`, Math.abs(share - 1) <= .02,
       JSON.stringify({ covered: +covered.toFixed(1), area: +area.toFixed(1), share: +share.toFixed(4) }));
     // Rule: the parapet stands all round the rim and is open only where the deck lands: a level ray from the island's
@@ -52431,6 +52454,13 @@ const petRideChecks = BL => {
   records.get(81).rest=[0,3,0,0,0,0];tick(1);const remoteExit=R.pet.ride.kind===0;
   records.get(81).rest=0;tick(180);
   const remoteRestDown=atHeel();
+  const rec=records.get(81), fixed={x:R.pet.x,z:R.pet.z,yaw:R.pet.heading,step:R.pet.step};
+  rec.weapon=4;
+  for(let i=0;i<90;i++){rec.yaw+=Math.PI/45;tick(1);}
+  const planted=R.pet.x===fixed.x&&R.pet.z===fixed.z&&R.pet.heading===fixed.yaw&&R.pet.step===fixed.step;
+  for(let i=0;i<30;i++){rec.x+=0.04;tick(1);}
+  record("pets: turning in combat holds a remote companion in place until its owner moves",
+    planted&&R.pet.step>fixed.step&&Math.hypot(R.pet.x-fixed.x,R.pet.z-fixed.z)>0.1);
   records.delete(81);tick(1);const removed=!rdog.parent;
   record("pets: a live player's dog trots after their shared movement, catches up, relocates and disposes cleanly, and rides the hat from the existing jet state",
     remoteHeel&&remoteUp&&remoteFlying&&remoteDown&&lag&&remoteTrots&&followed&&snapped&&remoteRest&&remoteExit&&remoteRestDown&&removed,JSON.stringify({remoteHeel,remoteUp,remoteFlying,remoteDown,lag,remoteTrots,followed,snapped,remoteRest,remoteExit,remoteRestDown,removed}));
@@ -55694,8 +55724,9 @@ const raceRigChecks = async () => {
     // The dealer basin shades displaced water and feathers the opacity at its viewing point.
     // Gallery code samples the static glyph atlas with per-column offsets and world-space cooling.
     // The amber outlet samples the fixed water-to-code wash from the same atlas.
-    // The carved-ice pass samples the bear casting for optical thickness and the exit normal.
-    "59a416af957dd7733622020c363218fae24ad2155e0a99857ed9f1b16c26ee45",
+    // The chapel filters compressed glyph rows (-3), the bear samples its ice volume (-4),
+    // and velvet rugs use a separate pile response (-5) without sampling the rain atlas.
+    "2a57065ebd85efe863e7fdb684d3a43d49346860f6459b940ccded5708a8f08d",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -63415,8 +63446,8 @@ const equipmentAppChecks = async () => {
       BL.characterWardrobe.apply(bill,{height:{item:'custom',version:null,height:118},pet:{item:'custom',version:null,size:150}});
       const petSized=Math.abs(dog.scale.x-petScale*1.5)<1e-9&&dog.geometry===petGeo;
       BL.characterWardrobe.apply(bill,null);
-      const petBack=dog.scale.x===petScale&&!BL.characterWardrobe.supports(cave,'pet')&&BL.characterWardrobe.supports(bill,'pet');
-      return {own,hidden,back,recent,evicted,petKept,petSized,petBack,noPetTile:!document.querySelector('.studio-tile[data-slot=pet]')};
+      const petBack=dog.scale.x===petScale&&BL.characterWardrobe.supports(cave,'pet')&&BL.characterWardrobe.supports(bill,'pet');
+      return {own,hidden,back,recent,evicted,petKept,petSized,petBack,sharedPetTile:!!document.querySelector('.studio-tile[data-slot=pet]')};
     })()`);
     record("equipment wardrobe: what a character hung on its own club stays off a borrowed weapon, outfit builds are kept to the most recent 32, and a pet keeps its size at any height and takes the Pet slot's alone",
       Object.values(borrowed).every(Boolean), JSON.stringify(borrowed));
@@ -63632,6 +63663,36 @@ const equipmentAppChecks = async () => {
     })()`));
     await b.screenshot(join(shots, "hat-variants-phone.png"));
     record("equipment catalog: duplicate and fork save/update checks keep a clean console", b.logs.length === 0, b.logs.join("\n"));
+    for (const [species, sizeClass] of [["crocodile","large"],["bearded-dragon","small"]]) {
+      await choose(species,"pet");
+      await wait(`__ooga.studio.cave.pet?.node.petSize===${JSON.stringify(sizeClass)}`, "Shared pet did not appear");
+      const replanted = await b.evaluate(`(() => {
+        const cave=__ooga.studio.cave, pet=cave.pet, rig=pet.reptile;
+        const range=document.getElementById('studio-slot-pet-range');
+        BL.reptileGait.pose(cave,0,1/60);
+        const leg=rig.legs.find(l=>l.stance), phase=rig.phase;
+        const lateral=()=>Math.abs((leg.x-pet.x)*Math.cos(pet.heading)-(leg.z-pet.z)*Math.sin(pet.heading));
+        const before=lateral(), percent=Number(range.value);
+        range.value='50'; range.dispatchEvent(new Event('change'));
+        BL.reptileGait.pose(cave,0,1/60);
+        const half=lateral();
+        range.value='110'; range.dispatchEvent(new Event('change'));
+        BL.reptileGait.pose(cave,0,1/60);
+        return rig===pet.reptile && phase===rig.phase && before>0
+          && Math.abs(half-before*50/percent)<1e-6 && Math.abs(lateral()-before*110/percent)<1e-6;
+      })()`);
+      record("shared pets: " + species + " replants standing feet when shrunk or grown", replanted);
+      const revision = saved.revision;
+      await b.evaluate("document.getElementById('studio-hat-save').click()");
+      await wait(`!BL.equipment.state.busy && BL.equipment.state.record.revision===${revision+1}`, "Pet choice did not save");
+      await b.open(address); await untilReady(b,30000);
+      await wait(`__ooga.studio.cave.pet?.node.petSize===${JSON.stringify(sizeClass)}`, "Saved pet did not return");
+      record("shared pets: " + species + " saves, reloads and keeps its individual scale",
+        saved.wardrobe?.pet.species === species && saved.wardrobe?.pet.size === 110
+        && await b.evaluate(`${chosen("pet")}.dataset.value===${JSON.stringify(species)} && document.getElementById('studio-slot-pet-range').value==='110'`));
+    }
+    await choose("original","pet");
+    await wait("!__ooga.studio.cave.pet","Original did not restore a previously petless avatar");
     writeFileSync(join(shots, "acceptance.json"), JSON.stringify({ fixture: true, network, versions: [item.current, second, third], screenshots: ["studio.png", "apple-hat.png", "apple-helmet-minimum.png", "hat-variants-phone.png"] }, null, 2) + "\n");
   } finally {
     releaseArchive?.();
