@@ -80,6 +80,12 @@ Both ways, with the repository the one place the look is kept:
   room's notice brings the new revision to every page round them. At most one save every 10 s an account.
 - **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask, pet species and size, and the weapon go on over it and stay with the account, as for everyone (`characterWardrobe.EQUIPPED`):
   a published Ooga's own look slots saved with the account are not worn.
+- **Publishing a pet while signed in.** When the owner's connected island page receives a live publication that
+  adds a pet or changes its meshes, it saves **Original look** over an older species selection. The room shares
+  that equipment change as usual. A size-only adjustment stays, as do all other slots. The save uses the equipment
+  revision at the time of the notice so a newer wardrobe choice wins. Opening a page never clears a saved choice.
+  If the owner missed the notice while offline, the two records have no shared revision to compare. In the studio,
+  choose **Pet → Original look → Save my look** to follow the published companion.
 - **Writing needs the island's GitHub App.** The Worker reads public repositories with its own token, which writes
   nothing. To save from the studio a player installs the App once on `ooga-characters` alone (GitHub asks which
   repositories; nothing else is touched). Each save asks GitHub for a token good for an hour, limited to that one

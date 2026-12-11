@@ -63509,6 +63509,47 @@ const equipmentAppChecks = async () => {
     }
     await choose("original","pet");
     await wait("!__ooga.studio.cave.pet","Original did not restore a previously petless avatar");
+    // An owner with a saved dragon publishes a different companion. Use the actual equipment endpoint fixture
+    // and a validated bake, including a mesh below the pet root and a newer save during a download.
+    const prior = writes.length, pinBefore = saved.selection, sizeBefore = saved.size;
+    saved = { ...saved, revision: saved.revision + 1, wardrobe: { ...saved.wardrobe, ...look } };
+    const publication = await b.evaluate(`(async () => {
+      const E = BL.equipment, live = BL.characterLive, who = BL.net.ownCharacter(), real = window.fetch;
+      await E.refresh();
+      const donor = BL.models.caveman(BL.contributors.traitsFor("reardencode"));
+      const data = BL.characterWardrobe.bake(donor, {});
+      data.character.handle = who.handle; delete data.character.github;
+      const tail = data.nodes[data.nodes[data.parts.dog].tail], mesh = data.geometries[tail.geometry];
+      const paint = () => { const bytes = atob(mesh.colors); mesh.colors = btoa(String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)); };
+      const publish = (key, room = true) => live.want(who.handle, key.repeat(64), room);
+      let release, held;
+      window.fetch = async (u, o) => {
+        if (!String(u).includes("/api/characters/published/json/")) return real(u, o);
+        if (held) await held;
+        return Response.json(data);
+      };
+      try {
+        await publish("a", false);
+        data.character.display = "New name"; await publish("b");
+        const retained = E.state.record.wardrobe?.pet?.species === "bearded-dragon";
+        const chosen = E.state.record, old = chosen.wardrobe;
+        paint(); await publish("c");
+        const fresh = BL.models.caveman(BL.contributors.traitsFor(who.handle));
+        E.applyLocal(fresh);
+        const original = !!fresh.parts.dog && fresh.parts.dog.geometry === fresh.template.parts.dog?.geometry && !E.state.record.wardrobe?.pet;
+        await E.save(chosen.selection, chosen.size, old);
+        held = new Promise((done) => { release = done; });
+        paint(); const pending = publish("d");
+        await E.save(chosen.selection, chosen.size, { ...old, pet: { ...old.pet, size: 105 } });
+        release(); await pending;
+        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest };
+      } finally { window.fetch = real; }
+    })()`);
+    record("shared pets: only a live change to the published pet clears an older species, keeping clothes, hat and a later studio save",
+      publication.retained && publication.original && publication.latest && publication.shown === "d".repeat(64)
+      && writes.length === prior + 3 && JSON.stringify(writes[prior].wardrobe) === JSON.stringify(look)
+      && !Object.hasOwn(writes[prior], "selection") && saved.selection?.version === pinBefore.version && saved.size === sizeBefore
+      && saved.wardrobe?.pet?.size === 105 && !b.logs.length, JSON.stringify({ publication, writes: writes.slice(prior), logs: b.logs }));
     writeFileSync(join(shots, "acceptance.json"), JSON.stringify({ fixture: true, network, versions: [item.current, second, third], screenshots: ["studio.png", "apple-hat.png", "apple-helmet-minimum.png", "hat-variants-phone.png"] }, null, 2) + "\n");
   } finally {
     releaseArchive?.();

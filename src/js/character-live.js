@@ -39,14 +39,42 @@
     for (const fn of listeners) fn(character.handle);
   };
 
-  const want = async (handle, digest) => {
+  // Compare just the authored companion, including its legs and tail. Node and mesh numbers can shift when
+  // the owner changes clothes. Compare the mesh strings directly, without decoding or serializing them again.
+  const petMeshes = (data) => {
+    const root = data.parts.dog, family = new Set(), meshes = [];
+    for (let i = root; i < data.nodes.length; i++) {
+      const node = data.nodes[i];
+      if (i !== root && !family.has(node.parent)) continue;
+      family.add(i);
+      if (node.geometry !== undefined) meshes.push(data.geometries[node.geometry]);
+    }
+    return meshes;
+  };
+  const changedPet = (before, after) => {
+    if (!Number.isInteger(after.parts.dog)) return false;
+    const b = petMeshes(after);
+    if (!b.length) return false;
+    if (!before.baked) return !BL.models.templateFor((BL.contributors || BL.characters).traitsFor(before.handle)).parts.dog;
+    if (!Number.isInteger(before.baked.parts.dog)) return true;
+    const a = petMeshes(before.baked);
+    return a.length !== b.length || a.some((mesh, i) => mesh.verts !== b[i].verts || mesh.colors !== b[i].colors
+      || mesh.index !== b[i].index || mesh.sizes !== b[i].sizes || mesh.emissive !== b[i].emissive || mesh.normals !== b[i].normals);
+  };
+
+  const want = async (handle, digest, live = false) => {
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
     wanted.set(key, digest);
     if (digest === null) { const own = original.get(key) || current; if (current.baked) show(current.handle, codeOf(own) || own); return; }
     if (current.digest === digest) return;
-    const own = original.get(key);
-    if (own && own.digest === digest) { show(current.handle, own); return; }
+    const own = original.get(key), follow = live && BL.equipment?.onPetPublication?.(current);
+    const publish = (next) => {
+      const reset = follow && changedPet(current, next.baked);
+      show(current.handle, next);
+      if (reset) return follow();
+    };
+    if (own && own.digest === digest) return publish(own);
     let data;
     try {
       const text = await fetchText(`${LIST}/json/${digest}`, LIMIT);
@@ -57,13 +85,16 @@
     const c = data.character, base = own || current;
     // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner.
     if (wanted.get(key) !== digest || c.handle !== base.handle || (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase()) return;
-    show(c.handle, revision(own || current, data, digest));
+    return publish(revision(own || current, data, digest));
   };
 
   const read = async () => {
     try {
       const list = JSON.parse(await fetchText(LIST, 64 * 1024));
-      if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) if (row && typeof row.handle === "string") want(row.handle, row.digest);
+      // A late, cached startup list must not supersede a room notice received while it was in flight.
+      if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) {
+        if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) want(row.handle, row.digest);
+      }
     } catch { /* The page keeps what it was built with. */ }
   };
 
@@ -113,7 +144,7 @@
     if (started) return;
     started = true;
     read();
-    BL.net.subscribeCharacters((list) => { for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") want(row.handle, row.digest); });
+    BL.net.subscribeCharacters((list) => { for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") want(row.handle, row.digest, true); });
   };
   BL.net?.subscribe((net) => { if (net.characterRepos) start(); });
   // `subscribe(fn)` hears each handle whose revision this page shows anew (the studio redraws its Ooga).
