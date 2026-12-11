@@ -329,7 +329,7 @@
       }
       return null;
     };
-    return {root,furnishings,iceAt,moving,storageDoor,started:new Float64Array(stations.length),promptAfter:0};
+    return {root,furnishings,iceAt,iceGrain:grain,moving,storageDoor,started:new Float64Array(stations.length),promptAfter:0};
   };
   BL.pokerTreasury=Object.freeze({bounds,stations,inside,walled,throat,clear,near,buildSteps});
 })();

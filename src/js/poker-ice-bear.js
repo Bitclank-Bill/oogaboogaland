@@ -1,24 +1,23 @@
-// The terrace's polar bear. Sculpt in metres with the paws planted, then lean its upper body
-// into the swipe. Both renderers draw the same continuous casting and swept crystal claws.
+// The terrace's Ursus Glacialis. Build the crouching cast once in its local frame.
+// Both renderers and the rotating walk surface share the same carved volume.
 (() => {
   "use strict";
-  const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb,radius=BL.pokerFloor.MEDALLIONS[0].r,scale=2.10;
-  const lean=y=>{const t=Math.max(0,y-1.2);return .34*t+.08*t*t;};
+  const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb,radius=BL.pokerFloor.MEDALLIONS[0].r,scale=2.54;
   const model=M.variants(lite=>{
-    const step=lite?.065:.034,ox=-1.18,oy=.22,oz=-.83;
-    const nx=Math.ceil(2.36/step),ny=Math.ceil(2.83/step),nz=Math.ceil(2.65/step);
+    const step=lite?.052:.026,ox=-.988,oy=.22,oz=-1.066;
+    const nx=Math.ceil(1.976/step)+1,ny=Math.ceil(2.20/step)+1,nz=Math.ceil(2.44/step)+1;
     const field=new Float32Array(nx*ny*nz).fill(1);
-    // Each cut or mass touches only the cells in its own bounding box. Work in the
-    // unbent coordinates so that the jaws, shoulders and wrists share the spine's lean.
+    // Limit each cut or mass to the cells in its own bounding box.
     const stamp=(lo,hi,blend,cut,distance)=>{
       const pad=blend+step*2;
       const start=(v,origin)=>Math.max(0,Math.floor((v-pad-origin)/step));
       const end=(v,origin,n)=>Math.min(n-1,Math.ceil((v+pad-origin)/step));
       const x0=start(lo[0],ox),x1=end(hi[0],ox,nx),y0=start(lo[1],oy),y1=end(hi[1],oy,ny);
+      const z0=start(lo[2],oz),z1=end(hi[2],oz,nz);
       for(let j=y0;j<=y1;j++){
-        const y=oy+j*step,shift=lean(y),z0=start(lo[2]+shift,oz),z1=end(hi[2]+shift,oz,nz);
+        const y=oy+j*step;
         for(let k=z0;k<=z1;k++){
-          const z=oz+k*step-shift,base=nx*(j+ny*k);
+          const z=oz+k*step,base=nx*(j+ny*k);
           for(let i=x0;i<=x1;i++){
             const old=cut?-field[base+i]:field[base+i],d=distance(ox+i*step,y,z);
             const h=Math.max(0,blend-Math.abs(old-d)),v=Math.min(old,d)-h*h/(4*blend);
@@ -27,12 +26,12 @@
         }
       }
     };
+    const ellipsoid=(x,y,z,a,b,c)=>{
+      const u=x/a,v=y/b,w=z/c,k=Math.sqrt(u*u+v*v+w*w);
+      return k>0?k*(k-1)/Math.sqrt(u*u/(a*a)+v*v/(b*b)+w*w/(c*c)):-Math.min(a,b,c);
+    };
     const oval=(x,y,z,a,b,c,blend=.06,cut=false)=>{
-      const r=Math.min(a,b,c);
-      stamp([x-a,y-b,z-c],[x+a,y+b,z+c],blend,cut,(px,py,pz)=>{
-        const u=(px-x)/a,v=(py-y)/b,w=(pz-z)/c;
-        return (Math.sqrt(u*u+v*v+w*w)-1)*r;
-      });
+      stamp([x-a,y-b,z-c],[x+a,y+b,z+c],blend,cut,(px,py,pz)=>ellipsoid(px-x,py-y,pz-z,a,b,c));
     };
     const limb=(a,b,r,s,blend)=>{
       const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=Math.hypot(dx,dy,dz);
@@ -46,78 +45,75 @@
         return perp*side+along*slope-r;
       });
     };
-    // Broad plantigrade feet, bent hocks, heavy hips and a high shoulder hump.
-    for(const side of [-1,1]){
-      const x=.30*side;
-      oval(x,.47,.13,.17,.10,.28);
-      limb([x,.53,.01],[side*.33,.93,.11],.135,.19,.09);
-      limb([side*.33,.93,.11],[side*.27,1.37,-.07],.19,.34,.14);
-      for(let i=-2;i<=2;i++)oval(x+i*.057,.457,.32-.013*Math.abs(i),.043,.058,.087,.024);
-    }
-    limb([0,1.27,-.09],[0,2.05,.08],.47,.50,.17);
-    oval(0,1.53,.04,.51,.55,.44,.15);
-    oval(0,2.22,-.13,.44,.32,.35,.14);
-    limb([0,2.10,.14],[0,2.4,.40],.38,.27,.12);
-    oval(0,2.52,.44,.29,.26,.30,.08);
-    limb([0,2.55,.60],[0,2.58,.92],.15,.095,.06);
-    limb([0,2.39,.55],[0,2.23,.80],.12,.072,.047);
-    oval(0,2.41,.76,.092,.077,.185,.025,true);
-    for(const side of [-1,1]){
-      oval(side*.19,2.74,.36,.085,.080,.045,.047);
-      oval(side*.19,2.75,.405,.048,.052,.026,.012,true);
-      oval(side*.135,2.655,.61,.102,.046,.095,.045);
-      oval(side*.144,2.615,.659,.039,.029,.039,.012,true);
-      oval(side*.21,2.46,.47,.112,.133,.14,.041);
-      // Overlapping cheek ruffs narrow toward the jaw, under the heavier brow.
-      limb([side*.223,2.54,.44],[side*.27,2.43,.405],.079,.041,.036);
-      limb([side*.23,2.49,.41],[side*.243,2.365,.355],.085,.036,.043);
-      limb([side*.27,2.26,.25],[side*.32,2.09,.31],.16,.13,.08);
-      oval(side*.19,1.94,.426,.235,.19,.155,.087);
-      oval(side*.24,1.37,.25,.19,.27,.17,.09);
-    }
+    // The hind paws and folded haunches support the forward weight of the shoulders.
     const claws=M.geometry(),features=M.geometry();
-    const sweep=(g,points,color,axis)=>BL.pokerBull.detail(g,points.map(([x,y,z,a,b])=>[x,y,z+lean(y),a,b]),rgb(color),axis,lite?2:4,lite?6:10);
-    const arms=[
-      [[.42,2.02,.10],[.80,2.12,.30],[.88,2.56,.50]],
-      [[-.42,2,.14],[-.70,1.94,.48],[-.72,2.30,.82]]
-    ];
-    for(const [shoulder,elbow,wrist] of arms){
-      limb(shoulder,elbow,.25,.168,.13);
-      limb(elbow,wrist,.168,.12,.09);
-      const dir=wrist.map((v,i)=>v-elbow[i]),length=Math.hypot(...dir);
-      const [ux,uy,uz]=dir.map(v=>v/length);
-      const [wx,wy,wz]=wrist;
-      oval(wx+.08*ux,wy+.10*uy,wz+.10*uz,.151,.145,.115,.075);
-      // The metacarpal pad and separate toe pads face the visitor as the paw opens.
-      oval(wx,wy+.085*uy,wz+.10*uz+.085,.113,.087,.052,.026);
-      for(let i=-2;i<=2;i++){
-        const x=wx+i*.057,y=wy+(.18-.014*Math.abs(i))*uy,z=wz+.16*uz;
-        oval(x,y,z,.044,.068,.055,.025);
-        oval(x,y+.008,z+.047,.028,.036,.024,.016);
-        sweep(claws,[[x,y,z,.027,.027],[x+.009*ux,y+.061*uy,z+.073,.021,.019],
-          [x+.012*ux,y+.064*uy,z+.118,.009,.011],[x+.014*ux,y+.047*uy,z+.146,.002,.002]],"#c7e5ed",[1,0,0]);
-      }
-    }
+    const sweep=(g,points,color,axis=[1,0,0])=>BL.pokerBull.detail(g,points,rgb(color),axis,lite?2:4,lite?6:10);
     for(const side of [-1,1]){
+      const x=.35*side;
+      oval(x,.48,-.17,.17,.09,.30);
+      limb([x,.55,-.38],[side*.38,.79,-.12],.13,.20,.10);
+      limb([side*.38,.79,-.12],[side*.31,1.06,-.50],.20,.34,.14);
       for(let i=-2;i<=2;i++){
-        const x=.30*side+i*.057,z=.37-.014*Math.abs(i);
-        sweep(claws,[[x,.46,z,.024,.024],[x,.467,z+.043,.018,.018],[x,.438,z+.10,.002,.002]],"#b6d6e1",[1,0,0]);
+        const u=x+i*.065,z=.09-Math.abs(i)*.026;
+        oval(u,.465,z-.013,.041,.052,.068,.022);
+        sweep(claws,[[u,.45,z,.029,.029],[u,.435,z+.082,.017,.017],[u,.407,z+.132,.002,.002]],"#c4e4ee");
       }
-      // Upper canines and smaller incisors stay sharp at either mesh resolution.
-      sweep(claws,[[side*.073,2.51,.855,.028,.032],[side*.071,2.45,.869,.020,.020],[side*.062,2.388,.891,.002,.002]],"#e3f4f7",[1,0,0]);
-      sweep(features,[[side*.091,2.45,.656,.014,.015],[side*.088,2.368,.695,.019,.013],[side*.066,2.29,.742,.012,.009]],"#99c5cd",[1,0,0]);
-      sweep(claws,[[side*.058,2.265,.78,.022,.023],[side*.055,2.338,.80,.014,.012],[side*.05,2.38,.807,.002,.002]],"#d5ecf2",[1,0,0]);
-      sweep(features,[[side*.142,2.606,.648,.011,.011],[side*.146,2.615,.663,.024,.018],[side*.147,2.624,.673,.012,.009]],"#78acbf",[1,0,0]);
     }
-    sweep(features,[[0,2.595,.956,.068,.047],[0,2.601,.997,.077,.045],[0,2.594,1.027,.055,.028]],"#6f9bb0",[1,0,0]);
-    // Tiny cutters leave the two nostrils and lip folds readable inside the glass snout.
+    limb([0,1.05,-.45],[0,1.55,.2],.47,.5,.2);
+    oval(0,1.15,-.12,.46,.4,.5,.15);
+    oval(0,1.92,-.05,.46,.28,.42,.18);
+    for(const side of [-1,1])oval(side*.24,1.65,.18,.30,.32,.34,.15);
+    limb([0,1.7,.25],[0,1.88,.55],.42,.33,.12);
+
+    // Short, wide skull, flared cheeks and dropped jaw. Cut the mouth and sockets
+    // before fitting the crystal teeth so the gaps stay open at either resolution.
+    oval(0,1.96,.68,.31,.27,.30,.08);
+    for(const side of [-1,1])oval(side*.2,1.88,.68,.15,.17,.17,.08);
+    limb([0,1.98,.85],[0,1.99,1.12],.155,.10,.07);
+    limb([0,1.82,.78],[0,1.60,.98],.12,.075,.06);
     for(const side of [-1,1]){
-      sweep(features,[[side*.041,2.607,1.011,.012,.011],[side*.048,2.61,1.024,.016,.010],[side*.054,2.612,1.028,.006,.006]],"#6893a4",[1,0,0]);
-      for(let i=0;i<3;i++){
-        const x=side*(.013+i*.017),y=2.509-.007*i;
-        sweep(claws,[[x,y,.935-i*.008,.010,.011],[x,y-.036,.941-i*.008,.003,.003]],"#d6edf2",[1,0,0]);
-      }
+      oval(side*.12,2.10,.86,.10,.045,.08,.05);
+      oval(side*.24,2.20,.58,.085,.08,.045,.05);
+      oval(side*.24,2.205,.618,.047,.049,.028,.013,true);
     }
+    oval(0,2.03,1.17,.072,.05,.045,.03);
+    oval(0,1.8,.93,.09,.10,.21,.03,true);
+    for(const side of [-1,1]){
+      oval(side*.135,2.06,.90,.032,.024,.030,.015,true);
+      sweep(features,[[side*.127,2.056,.876,.013,.012],[side*.135,2.060,.897,.023,.015],[side*.14,2.064,.912,.01,.008]],"#6393aa");
+      sweep(features,[[side*.033,2.043,1.196,.012,.009],[side*.041,2.045,1.208,.014,.01],[side*.048,2.047,1.211,.004,.004]],"#6999ac");
+      sweep(claws,[[side*.066,1.92,1.08,.024,.024],[side*.065,1.86,1.089,.017,.016],[side*.063,1.79,1.09,.003,.003]],"#e3f4f7");
+      sweep(claws,[[side*.055,1.62,.96,.021,.021],[side*.055,1.69,.98,.014,.014],[side*.055,1.76,.985,.003,.003]],"#d5ecf2");
+      sweep(claws,[[side*.026,1.90,1.11,.013,.013],[side*.026,1.85,1.115,.003,.003]],"#d6edf2");
+    }
+
+    // Align each palm to the forearm. The five digits fan across its own plane,
+    // with the claws hooking down from the reaching paw and back under the low one.
+    const unit=v=>{const len=Math.hypot(...v);return v.map(x=>x/len);};
+    const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    const arm=(shoulder,elbow,wrist,face)=>{
+      limb(shoulder,elbow,.27,.19,.13);
+      limb(elbow,wrist,.19,.135,.08);
+      const up=unit(wrist.map((v,i)=>v-elbow[i])),along=dot(face,up);
+      const forward=unit(face.map((v,i)=>v-up[i]*along));
+      const side=up.map((v,i)=>up[(i+1)%3]*forward[(i+2)%3]-up[(i+2)%3]*forward[(i+1)%3]);
+      const at=(x,y,z)=>wrist.map((v,i)=>v+x*side[i]+y*up[i]+z*forward[i]);
+      const center=at(0,.07,0);
+      stamp(center.map(v=>v-.16),center.map(v=>v+.16),.06,false,(x,y,z)=>{
+        x-=center[0];y-=center[1];z-=center[2];
+        return ellipsoid(x*side[0]+y*side[1]+z*side[2],x*up[0]+y*up[1]+z*up[2],
+          x*forward[0]+y*forward[1]+z*forward[2],.16,.13,.10);
+      });
+      for(let i=-2;i<=2;i++){
+        const x=i*.062,y=.16-Math.abs(x)*.5;
+        oval(...at(x,y,.02),.045,.045,.045,.03);
+        sweep(claws,[[...at(x,y+.015,.02),.037,.039],[...at(x,y+.086,.024),.031,.032],
+          [...at(x,y+.1425,.038),.024,.024],[...at(x,y+.184,.074),.014,.014],
+          [...at(x,y+.21,.128),.002,.002]],"#d0eaf4",side);
+      }
+    };
+    arm([-.44,1.62,.18],[-.58,1.22,.52],[-.48,1.42,.92],[0,-1,.2]);
+    arm([.46,1.58,.14],[.64,1.08,.36],[.62,.78,.72],[0,-1,0]);
     // Plane both soles at the same height before extracting the skin. Read the
     // occupied spans of each vertical column so a walker can pass under a paw.
     const soleY=.405,columns=new Uint32Array(nx*nz+1),edges=[];
@@ -136,8 +132,19 @@
     const spans=Float32Array.from(edges);
     const skin=BL.pokerBull.surface(field,nx,ny,nz,ox,oy,oz,step,rgb("#89c0d2"));
     skin.smooth=true;
-    // Preserve the sculpting field for the optical pass. Each tile holds one z slice.
-    // The front surface is already rasterized; the shader follows only the ray inside it.
+    // Keep the same signed distances for the camera and the optical atlas, one byte per cell.
+    const distances=new Int8Array(field.length);
+    for(let i=0;i<field.length;i++)distances[i]=Math.max(-127,Math.min(127,Math.round(field[i]*200)));
+    // Trilinear sampling keeps the fade continuous across the cell boundaries as the bear turns.
+    const depthAt=(x,y,z)=>{
+      x=(x-ox)/step;y=(y-oy)/step;z=(z-oz)/step;
+      if(x<0 || y<0 || z<0 || x>=nx-1 || y>=ny-1 || z>=nz-1)return 0;
+      const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),a=i+nx*(j+ny*k),b=a+nx*ny;
+      x-=i;y-=j;z-=k;
+      const d0=(1-y)*((1-x)*distances[a]+x*distances[a+1])+y*((1-x)*distances[a+nx]+x*distances[a+nx+1]);
+      const d1=(1-y)*((1-x)*distances[b]+x*distances[b+1])+y*((1-x)*distances[b+nx]+x*distances[b+nx+1]);
+      return -((1-z)*d0+z*d1)*.005;
+    };
     if(!lite && typeof CanvasRenderingContext2D!=="undefined"){
       const columns=Math.ceil(Math.sqrt(nz)),canvas=document.createElement("canvas");
       canvas.width=nx*columns;canvas.height=ny*Math.ceil(nz/columns);
@@ -145,7 +152,7 @@
       for(let k=0;k<nz;k++)for(let j=0;j<ny;j++){
         let pixel=4*((Math.floor(k/columns)*ny+j)*canvas.width+(k%columns)*nx);
         for(let i=0;i<nx;i++,pixel+=4){
-          image.data[pixel]=Math.round(128+Math.max(-.635,Math.min(.635,field[i+nx*(j+ny*k)]))*200);
+          image.data[pixel]=128+distances[i+nx*(j+ny*k)];
           image.data[pixel+3]=255;
         }
       }
@@ -155,9 +162,9 @@
     }
     claws.smooth=features.smooth=true;
     for(const g of [skin,claws,features]){
-      g.carvedIce=true;g.glassGrazing=.70;g.glassOpacity=g===skin?.66:.52;
+      g.carvedIce=true;g.glassGrazing=.70;g.glassOpacity=g===skin?.74:.69;
     }
-    return {meshes:[skin,claws,features].map(BL.pokerMarble.staticMesh),soleY,ox,oz,nx,nz,step,columns,spans};
+    return {meshes:[skin,claws,features].map(BL.pokerMarble.staticMesh),depthAt,soleY,ox,oz,nx,nz,step,columns,spans};
   });
   const build=(deck,add,lite,z)=>{
     const pedestal=add(deck,null,0,0,z),n=lite?24:56;
@@ -168,7 +175,7 @@
     };
     course([[0,.012],[radius-.10,.012],[radius,.08],[radius,.16],[radius-.13,.22]],"#4c829a");
     course([[radius-.13,.22],[radius-.16,.27],[radius-.08,.33],[radius-.08,.47],[radius-.19,.54],[0,.54]],"#a4ccda",lite?16:32);
-    const cast=model(lite),mount=add(pedestal,null,0,.54-cast.soleY*scale,-.39);
+    const cast=model(lite),mount=add(pedestal,null,0,.54-cast.soleY*scale,-.16);
     mount.scale.x=mount.scale.y=mount.scale.z=scale;
     for(const mesh of cast.meshes)add(mount,mesh);
     const quote=BL.pokerHall.floatingQuote(deck,0,6.36,z);
@@ -194,11 +201,38 @@
       }
       return top;
     };
+    // Find the nearest ice exit in each world direction for the vault's lens effect.
+    // Stop at the first gap, even when another limb lies on the same sightline.
+    const medium={min:[0,0,0],max:[0,0,0],strength:0,grain:null};
+    const reach=(x,y,z,dx,dy,dz,depth)=>{
+      let t=0;
+      for(let i=0;i<32 && depth>0;i++){
+        t+=Math.max(.004,depth*.85);
+        depth=cast.depthAt(x+t*dx,y+t*dy,z+t*dz);
+      }
+      return t*scale;
+    };
+    const iceAt=(p,grain)=>{
+      const dz=p.z-z,y=(p.y-deck.position.y-mount.position.y)/scale;
+      if(!deck.visible || !pedestal.visible || y<cast.soleY || Math.abs(p.x)>4 || Math.abs(dz)>4)return null;
+      const x=(cosine*p.x-sine*dz)/scale,lz=(sine*p.x+cosine*dz-mount.position.z)/scale;
+      const depth=cast.depthAt(x,y,lz);
+      if(depth<=0)return null;
+      const t=Math.min(1,depth*scale/.13);
+      medium.strength=t*t*(3-2*t);medium.grain=grain;
+      medium.min[0]=p.x-reach(x,y,lz,-cosine,0,-sine,depth);
+      medium.max[0]=p.x+reach(x,y,lz,cosine,0,sine,depth);
+      medium.min[1]=p.y-reach(x,y,lz,0,-1,0,depth);
+      medium.max[1]=p.y+reach(x,y,lz,0,1,0,depth);
+      medium.min[2]=p.z-reach(x,y,lz,sine,0,-cosine,depth);
+      medium.max[2]=p.z+reach(x,y,lz,-sine,0,cosine,depth);
+      return medium;
+    };
     const update=(yaw,snap,now,camera)=>{
       pedestal.rotation.y=yaw;cosine=Math.cos(yaw);sine=Math.sin(yaw);
       quote(snap,now,camera,yaw+Math.PI);
     };
-    return {pedestal,surfaceAt,update};
+    return {pedestal,surfaceAt,iceAt,update};
   };
   BL.pokerIceBear={radius,build};
 })();

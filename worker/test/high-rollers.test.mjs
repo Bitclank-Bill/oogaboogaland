@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../src/high-rollers.js";
 const M=globalThis.BL.rollerMotion;
-const {bounds,lift,deck:{lanes,centerZ,pokerX,rowGap,blackjackX}}=globalThis.BL.pokerTreasuryLayout;
+const {bounds,lift,deck:{lanes,crossAisles,centerZ,pokerX,rowGap,blackjackX}}=globalThis.BL.pokerTreasuryLayout;
 const player=(id,x=lift.x,y=0,z=lift.floorExitZ)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
 test("100k includes live stacks once, excludes pots and retries a racing cash-out",async()=>{
   const row={chips:99999,play:"{}",revision:1};
@@ -148,11 +148,12 @@ test("low intruders can evade, two guards reserve only one target, recovery surv
   p.z=bounds.z0-2;R.leave(s,p.id);R.advance(s,players,1200);
   assert.equal(s.catch,null);assert.equal(R.delay(s,1200),Infinity);
   s.guards[1].phase=0;
-  ({x:p.x,z:p.z}=M.patrol(s.guards[0],0,5000));
+  const deadline=2000+M.warningMs;
+  ({x:p.x,z:p.z}=M.patrol(s.guards[0],0,deadline));
   R.visit(s,p,false,2000);
-  R.advance(s,players,2000);R.advance(s,players,4900);
+  R.advance(s,players,2000);R.advance(s,players,deadline-1);
   assert.equal(s.catch,null);assert.equal(s.guards[0].target,0);
-  R.advance(s,players,5000);
+  R.advance(s,players,deadline);
   const held=s.catch;assert.equal(held.id,7);
   const pose={},late={};
   R.advance(s,players,held.release);assert.ok(s.guards.every(g=>g.patrol));
@@ -178,12 +179,15 @@ test("low intruders can evade, two guards reserve only one target, recovery surv
   assert.equal(R.delay(restored,held.end+30000),Infinity);
 });
 
-test("an intruder hovering over the deck is chased once three seconds in, beamed up to from under it, and dragged to the launch spot",()=>{
-  const s=R.fresh(),p=player(9,lanes[3]-3.8,15,-55),players=new Map([[9,p]]);
+test("an intruder hovering over the deck is chased after five seconds, beamed up to from under it, and dragged to the launch spot",()=>{
+  // Hover over open floor between the bear and the starboard aisle.
+  const s=R.fresh(),p=player(9,lanes[3]-1.8,15,-55),players=new Map([[9,p]]);
   R.visit(s,p,false,1000);assert.equal(s.chase.length,1);
-  R.advance(s,players,1000);R.advance(s,players,3900);assert.equal(s.catch,null);
-  R.advance(s,players,4100);assert.equal(s.catch,null);assert.equal(s.guards[0].target||s.guards[1].target,9);
-  for(let t=4350;t<20000 && !s.catch;t+=250)R.advance(s,players,t);
+  assert.equal(R.warningUntil(s,9),6000);
+  R.advance(s,players,1000);R.advance(s,players,5999);assert.equal(s.catch,null);
+  assert.ok(s.guards.every(g=>!g.target));
+  R.advance(s,players,6000);assert.equal(s.catch,null);assert.equal(s.guards[0].target||s.guards[1].target,9);
+  for(let t=6250;t<22000 && !s.catch;t+=250)R.advance(s,players,t);
   const a=s.catch;assert.equal(a.id,9);assert.ok(a.beam);assert.deepEqual([a.gx,a.gz],[lanes[3],-55]);
   const pose={};
   M.caught(a,a.start+M.BEAM*1.5,pose);assert.ok(pose.hug && pose.air);assert.equal(pose.gy,15);
@@ -191,6 +195,35 @@ test("an intruder hovering over the deck is chased once three seconds in, beamed
   M.caught(a,a.start+M.BEAM*3.5,pose);assert.ok(pose.drag && pose.carry && pose.beamIn);
   assert.deepEqual([pose.gx,pose.gz],[lanes[3],-55]);
   M.caught(a,a.release-1,pose);assert.deepEqual([pose.gx,pose.gz,pose.gh],[0,-42.6,0]);assert.ok(pose.throw>.99);
+});
+
+test("either perimeter guard beams directly to raised visitors after the warning, returning to a clear aisle",()=>{
+  const row=centerZ+rowGap/2;
+  for(const [x,h,z] of [[1.7,5.1,-55],[0,.54,centerZ+2],[pokerX,.78,row],[-pokerX,4.84,row],
+    [blackjackX,.79,row],[blackjackX,4.84,centerZ-rowGap/2]]){
+    for(const side of [0,1]){
+      const s=R.fresh(),p=player(9,x,M.height+h,z),players=new Map([[9,p]]);
+      const start=1000,now=start+M.warningMs;
+      const phase=now-M.loopTime(lanes[0],crossAisles[2]);
+      s.guards[side].phase=phase;
+      s.guards[1-side].phase=now-M.loopTime(lanes[4],crossAisles[0]);
+      R.visit(s,p,false,start);R.advance(s,players,now-1);assert.equal(s.catch,null);
+      const expected=s.guards.map((g,i)=>({...M.patrol(g,i,now)}));
+      const dist=at=>Math.hypot(at.x-x,at.z-z),index=dist(expected[0])<=dist(expected[1])?0:1;
+      R.advance(s,players,now);
+      const a=s.catch,pose={};
+      assert.ok(a?.beam);assert.equal(a.guard,index);assert.equal(a.id,p.id);
+      assert.deepEqual([a.gx,a.gz],[expected[index].x,expected[index].z]);
+      assert.ok(s.guards[1-index].patrol);
+      M.caught(a,now+M.BEAM*2.5,pose);
+      assert.ok(pose.hug && pose.carry);assert.deepEqual([pose.x,pose.y,pose.z],[x,p.y,z]);
+      M.caught(a,now+M.BEAM*3.5,pose);
+      assert.ok(pose.drag && pose.beamIn);assert.equal(pose.gy,M.height);
+      assert.ok(pose.gz>row+4);
+      M.caught(a,a.release,pose);assert.deepEqual([pose.x,pose.z],[0,-42.2]);
+      R.advance(s,players,a.impact);assert.ok(s.pane.broken);
+    }
+  }
 });
 
 test("a cancelled boarding frees only its own place and an abandoned hold releases control",()=>{
@@ -201,12 +234,13 @@ test("a cancelled boarding frees only its own place and an abandoned hold releas
   assert.equal(R.request(s,c,0,true,1300),"");
   assert.notEqual(R.passenger(s,b.id).slot,R.passenger(s,c.id).slot);
   R.advance(s,new Map([[2,b],[3,c]]),s.trip.end);
-  const intruder=player(4,0,9.9,0);({x:intruder.x,z:intruder.z}=M.patrol(s.guards[0],0,18000));
+  const deadline=15000+M.warningMs, intruder=player(4,0,9.9,0);
+  ({x:intruder.x,z:intruder.z}=M.patrol(s.guards[0],0,deadline));
   R.visit(s,intruder,false,15000);
-  R.advance(s,new Map([[4,intruder]]),15000);R.advance(s,new Map([[4,intruder]]),18000);
+  R.advance(s,new Map([[4,intruder]]),15000);R.advance(s,new Map([[4,intruder]]),deadline);
   assert.ok(s.catch);
-  R.disconnect(s,4,18500);
-  assert.equal(s.catch,null);assert.equal(R.delay(s,18500),Infinity);
+  R.disconnect(s,4,deadline+500);
+  assert.equal(s.catch,null);assert.equal(R.delay(s,deadline+500),Infinity);
   assert.equal(s.pane.broken,false);
 });
 

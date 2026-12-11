@@ -892,6 +892,25 @@ float iceDistance(vec3 p) {
   vec2 hi=vec2(mod(next,cols),floor(next/cols))*size.xy;
   return (mix(textureLod(uCanvasImage,(lo+uv)*texel,0.).r,textureLod(uCanvasImage,(hi+uv)*texel,0.).r,fract(cell.z))*255.-128.)*.005;
 }
+// Carving planes travel with the cast. The two closest cutters give a fine
+// polished ridge, while their offsets break up the reflected terrace lights.
+vec3 iceCut(vec3 p,out float ridge) {
+  vec3 cell=floor(p),f=fract(p),tilt=vec3(0.);
+  float first=8.,second=8.;
+  for(int k=0;k<8;k++){
+    vec3 corner=vec3(k&1,(k>>1)&1,k>>2),id=cell+corner;
+    vec3 seed=fract(id*vec3(.1031,.1030,.0973));
+    seed+=dot(seed,seed.yxz+33.33);
+    vec3 offset=fract((seed.xxy+seed.yzz)*seed.zyx)-.5;
+    vec3 d=corner+.66*offset-f;
+    float dist=dot(d,d);
+    if(dist<first){second=first;first=dist;tilt=offset;}
+    else second=min(second,dist);
+  }
+  float gap=sqrt(second)-sqrt(first);
+  ridge=1.-smoothstep(.002,.018+min(.04,fwidth(gap)),gap);
+  return tilt;
+}
 vec3 iceLight(vec3 ray) {
   // Night sky, the lit terrace below, and broad and narrow reflections across polished cuts.
   vec3 c=mix(vec3(.014,.045,.091),vec3(.19,.34,.45),smoothstep(.05,.94,ray.y));
@@ -1371,18 +1390,33 @@ void main() {
   float icePath=0.;
   if (uCarvedIce) {
     vec3 eye=normalize(viewTowardEye(vWorld));
+    bool iceVolume=uCanvasSurface>.5 && uCanvasCurve.x==-4.;
     vec2 q=vec2(vLocal.x+.49*vLocal.z,vLocal.y-.71*vLocal.z);
-    vec2 cell=floor(q*7.5+vec2(vnoise(q*3.8),vnoise(q.yx*4.1)));
-    vec3 facet=normalize(n+.12*vec3(hash21(cell)-.5,hash21(cell+18.2)-.5,hash21(cell-7.6)-.5));
+    float ridge;
+    vec3 cut=iceCut(vLocal*(iceVolume?3.1:1.65),ridge);
+    vec3 facet=normalize(n+1.18*cut);
+    float coat=.5,occlusion=1.;
     float facing=clamp(dot(facet,eye),0.,1.);
     vec3 inside=refract(-eye,facet,1./1.31);
     vec3 exitNormal=normalize(eye*1.05-facet*.67);
     vec2 core=q+.1*inside.xy;
-    if(uCanvasSurface>.5 && uCanvasCurve.x==-4.) {
+    if(iceVolume) {
       // Recover the rotation between world and sculpture from corresponding tangent frames.
       vec3 tx=normalize(dFdx(vWorld)),tz=normalize(cross(tx,dFdy(vWorld)));
       vec3 lx=normalize(dFdx(vLocal)),lz=normalize(cross(lx,dFdy(vLocal)));
       mat3 world=mat3(tx,cross(tz,tx),tz)*transpose(mat3(lx,cross(lz,lx),lz));
+      // A wavy, vertically striated frost follows the shoulders, with broader
+      // cuts underneath. Use the volume for contact shade in the jaw and paws.
+      vec3 localN=transpose(world)*n;
+      vec2 warp=q+.17*vec2(vnoise(q*4.),vnoise(q.yx*4.+7.1));
+      coat=.7*vnoise(warp*vec2(20.,5.))+.3*vnoise(warp*vec2(45.,11.));
+      vec3 ds=cross(dFdy(vWorld),n),dt=cross(n,dFdx(vWorld));
+      float det=dot(dFdx(vWorld),ds);
+      vec3 grain=(ds*dFdx(coat)+dt*dFdy(coat))*sign(det)/max(abs(det),.0000001);
+      facet=normalize(n+world*cut*.34*(1.-ridge)-.039*grain/(1.+length(grain)*.025));
+      facing=clamp(dot(facet,eye),0.,1.);
+      inside=refract(-eye,facet,1./1.31);
+      occlusion=clamp(iceDistance(vLocal+localN*.08)/.08,0.,1.);
       vec3 ray=transpose(world)*inside,p=vLocal;
       float stepSize=uCanvasCurve.y;
       icePath=stepSize*.66;
@@ -1402,17 +1436,27 @@ void main() {
     vec3 through=refract(inside,exitNormal,1.31);
     bool trapped=dot(through,through)<.001;
     if(trapped)through=reflect(inside,exitNormal);
-    vec3 absorb=exp(-vec3(1.28,.54,.30)*icePath);
+    vec3 absorb=exp(-vec3(.86,.32,.14)*icePath);
     float cloud=vnoise(core*5.3)*.68+vnoise(core*17.2)*.32;
     float seam=abs(vnoise(core*4.5+9.)-.47);
     float crack=1.-smoothstep(.002,.014+fwidth(seam),seam);
     float grain=vnoise(core*57.);
     float bubbles=smoothstep(.81,.91,grain)*(1.-smoothstep(.15,.65,length(fwidth(core))*57.));
-    float frost=smoothstep(.38,.71,cloud)*(.54+.28*grain)+crack*.52+bubbles*.85;
-    vec3 crystal=iceLight(through)*absorb*(trapped?.76:1.);
-    crystal+=vec3(.72,.84,.91)*frost*(1.-exp(-4.*icePath));
+    vec3 crystal=iceLight(through)*absorb*(trapped?vec3(.55,.8,.95):vec3(1.));
+    crystal+=vec3(.66,.83,.99)*(.5*smoothstep(.46,.79,cloud)+crack*.24+bubbles*.72)*(1.-exp(-4.*icePath));
+    // The upper softbox lights the brow, shoulders and clear claw tips as the base turns.
+    vec3 key=normalize(vec3(-.55,.85,.75)+.28*eye),rim=normalize(vec3(.75,.45,-.85));
+    float lit=max(dot(facet,key),0.),back=max(dot(facet,rim),0.);
+    float frost=clamp(.44+(.55-coat)*1.3+.22*smoothstep(.55,.86,cloud)+ridge*.12,.05,.78);
+    vec3 snow=vec3(.82,.90,1.)*(vec3(1.39,1.32,1.26)*pow(lit,2.5)+vec3(.32,.56,.86)*back*back+vec3(.035,.065,.11));
     float fresnel=.018+.982*pow(1.-facing,5.);
-    col=mix(crystal,iceLight(reflect(-eye,facet)),.16+.82*fresnel)+col*.19;
+    vec3 refl=iceLight(reflect(-eye,facet));
+    float glint=pow(max(dot(facet,normalize(key+eye)),0.),300.)+pow(max(dot(facet,normalize(rim+eye)),0.),220.);
+    col=mix(mix(crystal,snow,.85*frost),refl,.06+.9*fresnel)*(.52+.48*occlusion)+col*.12;
+    col+=vec3(.75,.9,1.)*(ridge*(.045+.2*lit)+glint*.88);
+    // Compress the bright facets and open the midtones inside the clear carving.
+    vec3 x=max(col,vec3(0.))*.84;
+    col=pow(clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.),vec3(.74));
   } else if (uChrome != 0.0) {
     vec3 eye = normalize(viewTowardEye(vWorld));
     vec3 reflected = reflect(-eye, n);

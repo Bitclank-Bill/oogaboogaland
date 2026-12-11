@@ -503,11 +503,11 @@
     const snap=M.lathe({segments:12,color:champagne,emissive:.42,profile:[[0,-.008],[.016,-.008],[.023,.010],
       [.019,.035],[.037,.058],[.039,.098],[.034,.107],[0,.107]]});
     const anchor=add(rope,snap,-.072),clip=add(rope,snap);
-    let lastClosed=-1,lastLift=-1;
-    const hangRope=(closed,lift)=>{
-      if(closed===lastClosed && lift===lastLift)return;
-      lastClosed=closed;lastLift=lift;
-      const slack=1-closed,endX=.072-(cordSpan)*closed,endZ=-.035*slack;
+    let lastClosed=-1,lastLift=-1,lastCarryZ=0;
+    const hangRope=(closed,lift,carryZ=0)=>{
+      if(closed===lastClosed && lift===lastLift && carryZ===lastCarryZ)return;
+      lastClosed=closed;lastLift=lift;lastCarryZ=carryZ;
+      const slack=1-closed,endX=.072-(cordSpan)*closed,endZ=-.035*slack+carryZ;
       clip.position.x=endX;clip.position.y=lift;clip.position.z=endZ;
       let ax=-.072,ay=0,az=0;
       for(let i=0;i<linksN;i++){
@@ -521,7 +521,7 @@
         }else{
           const u=(t-slack)/closed;
           bx=-.072+.144*slack+(endX+.072-.144*slack)*u;
-          by=lift*u-1.52*closed*u*(1-u);bz=endZ;
+          by=lift*u-1.52*closed*u*(1-u);bz=-.035*slack+carryZ*u;
         }
         const dx=bx-ax,dy=by-ay,dz=bz-az,n=chain[i];
         n.position.x=(ax+bx)/2;n.position.y=(ay+by)/2;n.position.z=(az+bz)/2;
@@ -546,13 +546,16 @@
       if(!stride && !wasWalking && grab===lastGrip && closed===lastClosed)return;
       lastWalk=walk;lastGrip=grab;wasWalking=stride>0;
       // Stay on the terrace side. Reach behind the left hip without turning away from the visitor.
-      upper.wear.bend("L",-.54*grab,0,1.22*grab);
+      // Lift the clip off each hook, then let the arm hang by the hip during the crossing.
+      const carry=Math.sin(Math.PI*closed);
+      upper.wear.bend("L",(-.48+.16*carry)*grab,0,(1.02-.83*carry)*grab);
       upper.poseManaged(dt,homeX-cordSpan*walk,height,homeZ,Math.PI,Math.min(.9,stride/Math.max(dt,.001)),false,true);
-      if(!upper.wear.fitted)upper.parts.armL.rotation.x=.85*grab;
+      if(!upper.wear.fitted)upper.parts.armL.rotation.x=(.70-.54*carry)*grab;
       if(!grab){hangRope(closed,0);return;}
       S.updateWorld(upper.root);
       const hand=ropeHand.world;
-      hangRope(closed,grab*(hand[13]-height-rail.hook));
+      const carryZ=grab*carry*(hand[14]-(z+rail.z-.035*(1-closed)));
+      hangRope(closed,grab*(hand[13]-height-rail.hook),carryZ);
       upper.root.position.x+=(x+rail.x+clip.position.x-hand[12])*grab;
       upper.root.position.z+=(z+rail.z+clip.position.z-hand[14])*grab;
     };
@@ -570,9 +573,25 @@
     lit.visible=false;
     lower.wear.bend("R",0);lower.poseManaged(1,x+2.65,0,z+3.25,-.48,0,false,true);
     const easePress=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
-    let intercept=0,lastGrab=0,lastPress=0;
+    let intercept=0,lastGrab=0,lastPress=0,returnAt=null;
     const look={headYaw:0};
-    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=0,callTime=-1)=>{
+    // Face the destination before stepping. If another visitor approaches, steer to the
+    // doorway from the guard's current position. Finish the turn in place at the post.
+    const walkBack=(dt,px,pz,yaw)=>{
+      const pos=lower.root.position,facing=lower.root.rotation.y;
+      const dx=px-pos.x,dz=pz-pos.z,distance=Math.hypot(dx,dz);
+      const target=distance>.001?Math.atan2(dx,dz):yaw;
+      const turn=Math.atan2(Math.sin(target-facing),Math.cos(target-facing));
+      const angle=facing+Math.sign(turn)*Math.min(Math.abs(turn),dt*5);
+      const pace=1.65*easePress(1-Math.abs(turn)/.5);
+      const step=Math.min(distance,dt*pace,dt*Math.sqrt(12*distance));
+      const k=distance>.001?step/distance:1;
+      lower.wear.bend("R",0);
+      const stride=Math.max(step/Math.max(dt,.001),.55*easePress(Math.abs(turn)/.5));
+      lower.poseManaged(dt,pos.x+dx*k,0,pos.z+dz*k,angle,stride,false,true);
+      return distance>.001 || Math.abs(turn)>.001;
+    };
+    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=0,callTime=-1,shaft,now)=>{
       if(index===1){terraceDoor(dt,grab,ropeClosed,ropeWalk);return;}
       const press=callTime<0?0:easePress(callTime/.70)*(1-easePress((callTime-.92)/.78));
       lit.visible=callTime>=.70;
@@ -581,6 +600,12 @@
       intercept=next;
       const stopX=Math.max(-.95,Math.min(.95,visitorX-x)),px=x+2.65+(stopX-2.65)*next,pz=z+3.25-.42*next;
       const dx=visitor.x-px,dz=visitor.z-pz,d2=dx*dx+dz*dz,yaw=-.48*(1-next);
+      if(shaft && now<shaft.release)returnAt=shaft.release;
+      if(grab || press || !shaft && returnAt!==null && now<returnAt)returnAt=null;
+      if(returnAt!==null && now>=returnAt){
+        if(walkBack(dt,px,pz,yaw))return;
+        returnAt=null;
+      }
       const ahead=dz>=0 && visitor.z-z>half && Math.abs(visitor.x-x)<4.0;
       const watch=ahead && Math.abs(feet)<1.45 && d2>.04 && d2<4.8**2;
       const angle=watch?Math.atan2(dx,dz)-yaw:0;
@@ -656,8 +681,8 @@
       if(drive===lastDrive)return;
       lastDrive=drive;crank.rotation.z=restAngle-drive*throwAngle;poseArm(drive);
     };
-    const liftPose=(y,open,drive=0,landingOpen=open)=>{
-      car.position.y=y;foldGate(y===0?landingOpen:0);setLever(drive);
+    const liftPose=(y,open,drive=0,landingOpen=open,rescueOpen=0)=>{
+      car.position.y=y;foldGate(Math.max(rescueOpen,y===0?landingOpen:0));setLever(drive);
     };
     liftPose(0,1);
     const disposeStaff=()=>{operator.dispose();for(const porter of porters)porter.dispose();for(const guard of guards)guard.dispose();};

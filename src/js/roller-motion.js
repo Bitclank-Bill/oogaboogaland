@@ -5,6 +5,14 @@
   // The deck's floor, level with the casino's cornice; a caught Ooga is tossed `toss` metres over the straight line
   // from the deck's ledge to the roof pane, up over the end of the hall's glass roof and down through it.
   const height=9.9,toss=11,board=3000,doors=1000,travel=5500,exit=1300;
+  const warningMs=5000;
+  const {bounds,lift}=BL.pokerTreasuryLayout;
+  // Network poses report the height of the feet, including while the camera is above the ice.
+  const overDeck=(x,y,z)=>y>=height-.001 && x>=bounds.x0 && x<=bounds.x1 && z>=bounds.z0 && z<=bounds.z1;
+  // A guest crossing the sill into the upper cabin is still on the same visit.
+  const atLanding=(x,y,z)=>Math.abs(y-height)<.45 && Math.abs(x-lift.x)<=lift.half && z>=bounds.z1 && z<=lift.z+lift.half;
+  // A seated pose can place the body origin below its standing height, still atop the 1.5 m slab.
+  const withinVisit=(x,y,z)=>overDeck(x,y+.35,z) || atLanding(x,y,z);
   const gateReach=210,gatePull=1250;
   const createTrip=(from,to,start,boarding)=>{
     // close starts the final door interval. On ascent it ends as the guard finishes the pull.
@@ -107,6 +115,32 @@
     return Math.abs(dx)<=1.94-r && Math.abs(dz)<=2.10-r && Math.hypot(dx-operator.x,dz-operator.z)>.49+r &&
       (Math.abs(dx-operator.controlX)>.17+r || Math.abs(dz-operator.controlZ)>.18+r);
   };
+  const inShaft=(x,z)=>Math.abs(x-lift.x)<lift.half-.12 && Math.abs(z-lift.z)<lift.half-.12;
+  // Arm on a descent inside the shaft, well above a jump at the lower entrance.
+  const shaftFall=(armed,previous,x,y,z)=>inShaft(x,z) && y<height-.2 &&
+    (armed || previous>2.7 && previous>y+.001);
+  const shaftCatch=(id,x,y,z,start)=>({id,x,y,z,start,release:start+3050,end:start+3600});
+  const shaftLanding=Object.freeze({x:lift.x,y:0,z:lift.floorExitZ+1});
+  const shaftPose=(a,now,out)=>{
+    // Enter through the middle of the gate. Turn with the visitor upright, then carry them out
+    // between the jambs and lower them before letting go.
+    const t=now-a.start,reach=ease((t-300)/500),turn=ease((t-800)/520);
+    const walk=ease((t-1200)/(a.release-a.start-1500)),lower=ease((now-a.release+300)/300);
+    const center=ease((t-800)/800),opening=lift.z+lift.half+.4;
+    out.hug=t>=800 && now<a.release;
+    out.guardWeight=ease(t/300);
+    out.gh=Math.PI*(1-turn);
+    // Leave room to turn even when the fall ends against the side of the shaft.
+    const settle=ease(t/400),space=lift.half-lift.thickness-.8;
+    const x=lift.x+Math.max(-space,Math.min(space,a.x-lift.x));
+    out.x=mix(mix(a.x,x,settle),lift.x,center);
+    out.z=mix(mix(a.z,Math.min(a.z,lift.z+space),settle),shaftLanding.z,walk);
+    out.y=Math.max(0,a.y)*(1-settle)+.37*ease((t-800)/250)*(1-lower);
+    out.gx=mix(lift.x,out.x-Math.sin(out.gh)*HUG,reach);
+    out.gz=mix(opening,out.z-Math.cos(out.gh)*HUG,reach);
+    out.gate=Math.min(clamp(t/180),clamp((a.end-now)/280));
+    return out;
+  };
   const rider=(trip,p,now,out)=>{
     const walk=ease((now-p.start)/900);
     const lift=BL.pokerTreasuryLayout.lift,x=lift.x+p.dx,z=lift.z+p.dz;
@@ -180,5 +214,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,toss,board,doors,travel,exit,createTrip,canBoard,upperDocked,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
+  BL.rollerMotion={height,shaftFall,shaftCatch,shaftPose,shaftLanding,inShaft,warningMs,overDeck,withinVisit,toss,board,doors,travel,exit,createTrip,canBoard,upperDocked,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
 })();

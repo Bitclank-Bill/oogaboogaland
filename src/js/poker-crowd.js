@@ -316,7 +316,7 @@
   // `hand`, `winner` and `allIn`, nothing else. The lounges' seats (`lounge` spots) hold residents, outside the cap:
   // one a seat (on the lite set the sofas' seats only), seated for good, sipping and watching the room. The smokers
   // among the members (`traits.outfit.cigar`) each carry a `smoke` batch.
-  const create = ({ root, fx, walkable, spots, publicState, others, day, cap, onStep = null, visitor = null, arrival = false, lite = false }) => {
+  const create = ({ root, fx, walkable, spots, publicState, others, day, cap, barService = null, onStep = null, visitor = null, arrival = false, lite = false }) => {
     const C = BL.pokerCrowdModels, M = BL.models, Cr = BL.crew, GAIT = Cr.GAIT, TYPES = C.TYPES, LINES = C.LINES, Mth = BL.math;
     const TABLE_N = BL.pokerModels.TABLES.length, doorZ = BL.pokerModels.EXIT_Z;
     const paths = router(walkable), cast = C.castFor(day, Infinity);
@@ -342,7 +342,7 @@
     });
     // The residents: one record a lounge seat the floor offers (filled by `setSpots`), each a lounge cast member in turn.
     const residents = [];
-    let strolls = null, capNow = -1, gone = 0, buildPending = true, cursor = 0, routes = 0, bubbles = 0, pollClock = 0, railsBy = null, loungeSeats = null, barWait = null;
+    let strolls = null, capNow = -1, gone = 0, buildPending = true, cursor = 0, routes = 0, bubbles = 0, pollClock = 0, railsBy = null, loungeSeats = null, barWait = null, serviceSpot = null;
     const approaches = new Map(), byKind = {};
     let listener=null;
     // Table talk carries to the next rail. A distant guest still reacts in the room.
@@ -417,6 +417,19 @@
       // service end, on floor a route ends at.
       const pickup = nearest(byKind.bar, BL.pokerTerrace.serviceX, -31.95);
       barWait = pickup ? Object.freeze({ kind: "wait", ...findApproach({ x: pickup.x, z: pickup.z + WAIT_OUT }), yaw: pickup.yaw, table: -1 }) : null;
+      if (pickup && barService) {
+        // Leave just enough room for the outstretched tray at the counter lip.
+        serviceSpot = Object.freeze({ ...pickup, z: pickup.z + .54 });
+        byKind.bar = byKind.bar.filter(s => s !== pickup);
+        let n = 0;
+        for (const m of members) if (m.type === "waiter") {
+          const offset = (++n % 2 ? -1 : 1) * Math.ceil(n / 2) * 1.65;
+          // Fan out the waiting places so the farther servers can approach
+          // without walking through the two nearest ones.
+          const depth = n <= 2 ? WAIT_OUT + .55 : .68;
+          m.barWait = Object.freeze({ ...barWait, ...findApproach({ x: pickup.x + offset, z: serviceSpot.z + depth }) });
+        }
+      }
       loungeSeats = lite ? byKind.lounge.filter(s => s.seat === "sofa") : byKind.lounge;
       while (residents.length < loungeSeats.length) {
         const c = C.LOUNGE[residents.length % C.LOUNGE.length], rand = Mth.mulberry32(Mth.fnv1a(c.id) + residents.length);
@@ -443,6 +456,15 @@
     const standAt = (m, s) => { place(m, s.x, s.z, s.yaw); m.spot = s; idle(m, 0.5 + m.rand() * 2.5); };
 
     // ---- building and the cap ----
+    const loadTray = (m, tray, places) => {
+      m.drinks = places.map((position, kind) => {
+        // The waiter faces the bartender, so counter left is tray right.
+        const glass = BL.pokerTerrace.makeCocktail(kind, { ...position, x: -position.x });
+        glass.visible = false;
+        S.addChild(tray, glass);
+        return glass;
+      });
+    };
     const dressStaff = m => {
       const d = C.staffDress(m.type), p = m.parts, W = m.agent.wear;
       // The new body (clanker-dress.js): the jacket and sleeves painted on, the head's piece from the old face to the new
@@ -450,19 +472,17 @@
       if (W.fitted) {
         W.outfit(m.type);
         if (d.head) W.piece("head", d.head, BL.clankerDress.FACE, "head");
-        if (d.arm) { const level = d.level || (d.level = { arm: M.turnedX(d.arm, C.TRAY_ARM), drinks: d.drinks.map((g) => M.turnedX(g, C.TRAY_ARM)),
-            at: { x: 0, y: -C.TRAY_HAND * Math.cos(C.TRAY_ARM), z: -C.TRAY_HAND * Math.sin(C.TRAY_ARM) } });
-          const tray = W.hold("R", level.arm, "level", null, level.at);
-          m.drinks = level.drinks.map((geometry) => { const glass = S.createNode({ geometry, position: { ...tray.position } }); glass.visible = false; S.addChild(tray.parent, glass); return glass; });
-        }
+        if (d.arm) loadTray(m, W.hold("R", d.arm, "level"), d.drinks);
         return;
       }
       if (d.head) S.addChild(p.head, S.createNode({ geometry: d.head }));
       S.addChild(p.torso, S.createNode({ geometry: d.torso }));
-      if(d.drinks) m.drinks=d.drinks.map(geometry=>{
-        const glass=S.createNode({geometry}); glass.visible=false; S.addChild(m.agent ? m.agent.socket("handR") : p.armR,glass); return glass;
-      });
-      if (d.arm) S.addChild(p.armR, S.createNode({ geometry: d.arm }));
+      if (d.arm) {
+        const tray = S.createNode({ geometry: d.arm, position: { x: 0, y: -C.TRAY_HAND, z: 0 } });
+        tray.rotation.x = -C.TRAY_ARM;
+        S.addChild(p.armR, tray);
+        loadTray(m, tray, d.drinks);
+      }
       for (const arm of [p.armR, p.armL]) S.addChild(arm, S.createNode({ geometry: d.sleeve }));
     };
     // A caveman's model with nothing of the island's kit showing: no rifle, snack or jetpack, the club only for an item.
@@ -494,6 +514,10 @@
       return best;
     };
     const enterFloor=(m,s) => {
+      if (m.barWait && (m.id === "waiter-1" || m.id === "waiter-2") && spotFree(m.barWait, m)) {
+        standAt(m, m.barWait);
+        return;
+      }
       if(m.type==="waiter" && m.id==="waiter-1"){
         const pickup=serveStop(m);
         if(pickup){
@@ -709,7 +733,7 @@
       if (!s && kind !== "stroll") s = freeIn(m, byKind[kind]);
       return s || freeStroll(m);
     };
-    // The waiter's round: the free bar place nearest the Whale Watch's service end to pick up its two drinks, then a free
+    // The waiter's round: collect the two drinks at the Whale Watch's service end, then a free
     // rail place at each of two different tables, a drink at each, `SERVE` s at every stop, and back to the bar. `stops[k]`
     // is where stop k was last sent, cleared as the stop before it is reached, so a stop asked for again with its place
     // still set was not got to (no route, a route that stopped short, held up): that place, and at a table that table,
@@ -717,7 +741,12 @@
     const serveStop = m => {
       const k = m.loop, failed = m.stops[k];
       let s = null;
-      if (k === 0) {
+      if (k === 0 && serviceSpot) {
+        // Only reserve the counter from nearby. A blocked waiter who is
+        // already at its waiting place must release the old reservation too.
+        if (m.spot === serviceSpot) m.spot = null;
+        if (barService.callWaiter && serviceSpot !== failed && near(m.x, m.z, serviceSpot.x, serviceSpot.z, 4.5) && spotFree(serviceSpot, m)) s = serviceSpot;
+      } else if (k === 0) {
         let best = Infinity;
         for (const b of byKind.bar) {
           const d = (b.x - BL.pokerTerrace.serviceX) ** 2 + (b.z + 31.95) ** 2;
@@ -739,7 +768,11 @@
       if (m.away) { m.job = "leave"; send(m, -DOOR_X, doorZ - DOOR_IN, null); return; }
       let s;
       // With no bar place free it waits a step from the bar, not where its last stop left it.
-      if (m.type === "waiter") { m.job = "serve"; s = serveStop(m) || (m.loop === 0 && barWait && !near(m.x, m.z, barWait.x, barWait.z, REACH) ? barWait : null); }
+      if (m.type === "waiter") {
+        const wait = m.barWait || barWait;
+        m.job = "serve";
+        s = serveStop(m) || (m.loop === 0 && wait && !near(m.x, m.z, wait.x, wait.z, REACH) ? wait : null);
+      }
       else if (m.type === "security" || m.type === "pitBoss") {
         if (m.job === "boss") s = freeIn(m, railsBy[m.table]) || railsBy[m.table][0];
         if (!s) { m.job = "patrol"; s = freeStroll(m); }
@@ -762,7 +795,14 @@
       if (m.job === "serve") {
         // Come to wait by the bar: no stop of the round, so it looks again shortly.
         if (s !== m.stops[m.loop]) idle(m, 1 + m.rand());
-        else { m.loop = (m.loop + 1) % 3; m.stops[m.loop] = null; settle(m, s.yaw, "serve", SERVE); }
+        else {
+          m.loop = (m.loop + 1) % 3; m.stops[m.loop] = null;
+          if (s === serviceSpot) {
+            // Finish the last fraction of a step square to the bar, within arm's reach.
+            m.clock = SERVE;
+            slideTo(m, s.x, s.z, s.yaw, .42, "serve");
+          } else settle(m, s.yaw, "serve", SERVE);
+        }
       }
       else if (m.job === "boss") { m.table = s.table; settle(m, s.yaw, "watch", Infinity); }
       else if (m.job === "escorted" || SEAT_Y[s.kind] !== undefined) sitDown(m, s, m.job === "escorted" ? ESCORT_SIT : 15 + 25 * m.rand());
@@ -1159,7 +1199,8 @@
       p.head.rotation.x = -0.18 * up;
     };
 
-    const update = (dt, elapsed = 0, eye = null, compact = false) => {
+    const update = (dt, elapsed = 0, eye = null, compact = false, calm = false) => {
+      let collecting = null;
       listener=eye?.position || eye;
       if (buildPending) { if (!building) startBuild(); else if (++starved > BUILD_STARVED) buildInFrame(); }
       bucket(dt);
@@ -1214,6 +1255,15 @@
           if (m.job === "boss" && (!live[m.table] || hands[m.table] !== m.hand || winners[m.table] >= 0)) { m.job = ""; next(m); }
           else if (m.clock <= 0 && !m.pending) next(m);
           standing(m, dt, poseDue);
+        } else if (st === "serve" && serviceSpot && m.spot === serviceSpot) {
+          // Hold the route until the bartender has actually placed both glasses.
+          standing(m, dt, true);
+          if (m.drinks[0].visible) {
+            if ((m.clock -= dt) <= 0 && !m.pending) next(m);
+          } else {
+            m.clock = Math.max(.58, m.clock - dt);
+            if (m.clock <= SERVE - .5) collecting = m;
+          }
         } else if (st === "serve" || st === "chat") {
           const handoff=st==="serve" && m.clock>SERVE-1;
           m.clock -= dt;
@@ -1230,9 +1280,19 @@
           if (m.agent) m.agent.update(dt); else stand(m);
         }
         // Whatever the agent's arms do, a waiter's right one holds the tray out level, however its chest leans.
-        if (m.type === "waiter") m.parts.armR.rotation.x = C.TRAY_ARM - m.parts.armR.parent.rotation.x;
+        if (m.type === "waiter") {
+          // Keep the idle knuckle-walk crouch from dipping the tray into the bar.
+          const chest = m.agent.chest;
+          if (chest.rotation.x > .40) {
+            chest.rotation.x = .40;
+            m.parts.armL.rotation.x = -.40;
+            m.parts.head.rotation.x = -.28;
+          }
+          m.parts.armR.rotation.x = C.TRAY_ARM - chest.rotation.x;
+        }
         if (m.smoke) { m.smoke.update(elapsed, m.parts.cigar, eye, m.root); smokers++; }
       }
+      if (barService) barService.update(dt, calm, collecting);
       let lounge = 0;
       for (let k = 0; k < residents.length; k++) {
         const r = residents[k];

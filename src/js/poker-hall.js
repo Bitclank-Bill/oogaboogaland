@@ -437,7 +437,7 @@
 
   // The price floats over the bull under its BTC / USD heading in glowing letters: green while it stands at or over
   // the UTC day's open, red under it, and pale gold while the open is not known yet.
-  const QUOTE_INKS = Object.freeze({ up:[34,214,84], down:[232,46,40], flat:[236,184,92] });
+  const QUOTE_INKS = Object.freeze({ up:[34,214,84], down:[232,46,40], flat:[236,184,92], block:[255,153,0] });
   // Each lit pixel of the 5x7 font is a block `QUOTE_DEPTH` deep (in letter heights): its face lit in the ink, and its
   // sides, where no lit neighbour covers them, in a darker shade of it, so the letters read as solid from any side.
   const QUOTE_DEPTH = .26;
@@ -687,7 +687,7 @@
     child(root,g.sill,0,PANE_Y,INTAKE_Z);
     const iceChain = BL.pokerIceChain.build(root,lite,INTAKE_Z);
     const halving = BL.pokerHalving.build(root,lite);
-    const clock = BL.pokerHourglass.build(lite);
+    const clock = BL.pokerHourglass.build(lite, quoteGlyph);
     S.addChild(root, clock.root);
     // Fixed lengths of amber inlay run from the hourglass, past the bull's west flank, to the vault.
     const ribbon=child(root,null), ribbonParts=[], amber=box(0,0,0,.27,.018,1,"#ffc364",1);
