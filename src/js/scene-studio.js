@@ -550,14 +550,17 @@
   };
   // The wardrobe: a row for each slot (equipment-wardrobe.js `SLOTS`), folded to its name and what is worn there, which
   // opens on a list of everything that slot can wear and, for the hat and the mask, a size. Choosing previews it on
-  // the Ooga on the pad; Save keeps the whole look for the visitor's own Ooga (equipment.js), hat and all.
+  // the Ooga on the pad; Save keeps the whole look for the visitor's own Ooga (equipment.js), hat and all. A player who
+  // publishes their Ooga from their own repository (docs/character-repos.md) keeps its look there: Save bakes it as worn
+  // and commits it through the island's GitHub App, and only the hat, mask, pet and weapon go with the account.
   const startWardrobe = (signal) => {
     const $ = (id) => document.getElementById(id), equipment = BL.equipment, hats = BL.equipmentHats, W = BL.equipmentWardrobe;
     const view = wardrobe = { slots: $("studio-slots"), save: $("studio-hat-save"), own: $("studio-hat-own"), status: $("studio-hat-status"), link: $("studio-hat-link"),
-      editors: $("studio-editors"), changes: $("studio-changes"), discard: $("studio-discard"), selection: null, size: 100, worn: null, dirty: false, ticket: 0, stop: null, open: "hat" };
+      editors: $("studio-editors"), changes: $("studio-changes"), discard: $("studio-discard"), install: $("studio-repo-link"), selection: null, size: 100, worn: null, dirty: false, ticket: 0, stop: null, open: "hat",
+      repo: null, committing: false, repoError: "" };
     const owns = () => BL.net.ownCharacter()?.handle.toLowerCase() === state.name.toLowerCase();
     const hatKey = (s) => s ? s.item === "none" ? "none" : `${s.item}@${s.version}` : "authored";
-    const pieceKey = (c) => c ? c.item === "none" ? "none" : c.item === "custom" ? "custom:" + (c.color || c.height || c.size) : c.version : "original";
+    const pieceKey = (c) => c ? c.item === "none" ? "none" : c.species ? c.species : c.item === "custom" ? "custom:" + (c.color || c.height || c.size) : c.version : "original";
     const nameOf = (handle) => BL.characters.get(handle)?.display || handle;
     const credits = (creators) => {
       if (!creators.length) return "";
@@ -607,7 +610,7 @@
       body.id = `studio-editor-${slot.id}`; body.dataset.slot = slot.id; body.hidden = !colour;
       select.id = slot.id === "hat" ? "studio-hat-choices" : `studio-slot-${slot.id}`;
       select.setAttribute("aria-label", slot.label);
-      select.hidden = valued;
+      select.hidden = colour;
       note.hidden = true;
       if (value) heading.append(value);
       body.append(heading, select, credit);
@@ -665,8 +668,8 @@
       row.options.push(entry);
       return entry;
     };
-    // The Pet section only for an Ooga with a pet.
-    const rows = W.SLOTS.filter((slot) => slot.id !== "pet" || cave.parts.dog).map(makeRow), hatRow = rows.find((row) => row.slot.id === "hat"), tiled = rows.filter((row) => row.tile);
+    // Shared companions also fit a character with no native pet.
+    const rows = W.SLOTS.map(makeRow), hatRow = rows.find((row) => row.slot.id === "hat"), tiled = rows.filter((row) => row.tile);
     for (const row of rows) if (COLOUR_IN[row.slot.id]) { const host = rows.find((r) => r.slot.id === COLOUR_IN[row.slot.id]); host.body.insertBefore(row.body, host.note); }
     for (const row of tiled) row.tile.addEventListener("click", () => choose(view.open === row.slot.id ? null : row), { signal });
     choose(tiled.find((row) => row.slot.id === view.open) || hatRow);
@@ -683,10 +686,16 @@
       add(row, "Original look", [], () => null);
       if (row.slot.none) add(row, row.slot.none, [], () => ({ item: "none", version: null }));
       for (const item of W.slotItems(row.slot.id)) add(row, item.label, item.creators, () => ({ item: item.id, version: item.version }), 0, { item });
+      if (row.slot.id === "pet") for (const [species,label] of Object.entries(W.PET_SPECIES)) {
+        add(row,label,[],() => ({ item: "custom", version: null, species,
+          size: view.worn?.pet?.species === species ? row.mixed || 100 : 100 }),0,{species});
+      }
       // A colour the player mixed: the picker's, or one typed as a hex.
       if (COLOUR_IN[row.slot.id] || row.slot.id === "pet") row.custom = add(row, "Custom", [], () => row.slot.id === "height" ? { item: "custom", version: null, height: row.mixed }
         : row.slot.id === "pet" ? { item: "custom", version: null, size: row.mixed } : { item: "custom", version: null, color: row.mixed });
     }
+    const petRow = rows.find(row => row.slot.id === "pet");
+    petRow.custom.option.hidden = true;
     // The Ooga's own colours choose from swatches over the list: its own colour first, then the palette. Their colours
     // are the pieces' own, so they are painted once the pieces' chunk is here (equipment.js `loadWardrobe`).
     const TONES = { skin: "skin", hairColor: "hair", eyeColor: "eyeColor" }, OWN_EYES = "#f4f0e6";
@@ -760,7 +769,7 @@
     const SLIDERS = {
       height: { field: "height", range: W.HEIGHT, label: "Height", own: () => Math.round(BL.contributors.traitsFor(state.name).height * 100),
         show: (v) => (crownOf(cave.template) * v / 100).toFixed(2) + " m" },
-      pet: { field: "size", range: W.PET, label: "Pet height", own: () => 100, show: (v) => (petTall() * v / 100).toFixed(2) + " m" }
+      pet: { field: "size", range: W.PET, label: "Pet height", own: () => 100, show: (v) => view.worn?.pet?.species ? v + "%" : petTall() ? (petTall() * v / 100).toFixed(2) + " m" : "No pet" }
     };
     for (const row of rows.filter((row) => SLIDERS[row.slot.id])) {
       const at = row.slider = SLIDERS[row.slot.id], id = row.slot.id, line = element("div", "studio-size-line studio-height-line"), range = element("input"), reset = element("button", "link", "Original");
@@ -778,14 +787,14 @@
         row.mixed = v;
         // Only the Ooga's own height is Original: one outside the slider's range is never a slider position, so every
         // position there is a custom height.
-        const entry = v === at.own() ? row.options[0] : row.custom;
-        if (entry === row.custom ? worn?.[at.field] === v : !worn) return;
+        const entry = worn?.species ? row.options.find(o => o.species === worn.species) : v === at.own() ? row.options[0] : row.custom;
+        if (entry === row.custom || entry.species ? worn?.[at.field] === v : !worn) return;
         row.select.value = entry.option.value; row.select.dispatchEvent(new Event("change"));
       };
       range.addEventListener("input", () => { row.value.textContent = at.show(Number(range.value)); range.setAttribute("aria-valuetext", row.value.textContent); timers(); rest = setTimeout(() => { rest = 0; wear(); }, MIX_REST); }, { signal });
       range.addEventListener("change", () => { timers(); wear(); }, { signal });
       // Original takes the slot off, whatever the slider can show (an Ooga's own height may lie outside its range).
-      reset.addEventListener("click", () => { timers(); if (view.worn?.[id]) { row.select.value = row.options[0].option.value; row.select.dispatchEvent(new Event("change")); } }, { signal });
+      reset.addEventListener("click", () => { timers(); if (view.worn?.[id]?.species) { range.value = String(at.own()); wear(); return; } if (view.worn?.[id]) { row.select.value = row.options[0].option.value; row.select.dispatchEvent(new Event("change")); } }, { signal });
     }
     // Painted now where the pieces are already here (the portable page, a second visit), else once they arrive.
     const paintSwatches = () => {
@@ -805,6 +814,7 @@
         return saved.get(row.slot.id + hatKey(worn)) || null;
       }
       if (!worn) return row.options[0];
+      if (worn.species) { row.mixed = worn.size; return row.options.find(o => o.species === worn.species); }
       if (worn.item === "custom") { row.mixed = worn.color || worn.height || worn.size; return row.custom; }
       return row.options.find((o) => worn.item === "none" ? !o.item && o.pick()?.item === "none" : o.item?.version === worn.version)
         || saved.get(row.slot.id + pieceKey(worn)) || null;
@@ -820,9 +830,25 @@
       return entry;
     };
     const wornIn = (row) => row === hatRow ? view.selection : view.worn?.[row.slot.id] || null;
+    // The look kept for this Ooga: its repository's where it publishes from one, the account's equipment over it.
+    const savedWorn = () => {
+      const s = equipment.state, newest = { traits: (BL.contributors || BL.characters).traitsFor(state.name) };
+      return BL.characterWardrobe.compose(newest, owns() && s.supported ? s.record.wardrobe : null);
+    };
     const savedIn = (row) => {
       const s = equipment.state, own = owns() && s.supported;
-      return !own ? null : row === hatRow ? s.record.selection : s.record.wardrobe?.[row.slot.id] || null;
+      return !own ? null : row === hatRow ? s.record.selection : savedWorn()?.[row.slot.id] || null;
+    };
+    // Whether Save commits this Ooga's look to its owner's repository: theirs, read by this Worker, built from code
+    // this page has, so it can be baked again here.
+    const toRepo = () => owns() && !!view.repo?.repository && !!BL.characters.get(state.name)?.source;
+    const readRepo = async () => {
+      if (!BL.net.state.characterRepos || !owns()) { view.repo = null; return; }
+      try {
+        const reply = await fetch("/api/characters/repo", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(6000) });
+        if (reply.ok && wardrobe === view) view.repo = await reply.json();
+      } catch { /* Saved to the account as before. */ }
+      if (wardrobe === view) changed();
     };
     const supported = (row) => row === hatRow ? BL.characterEquipment.supports(cave) : BL.characterWardrobe.supports(cave, row.slot.id);
     const display = () => {
@@ -833,11 +859,11 @@
         // A body or an Ooga's own colour is the game's, credited to nobody.
         row.credit.textContent = row.slot.id === "body" || row.swatches ? "" : credits(entry.creators);
         if (row.slider) {
-          const tall = entry === row.custom ? row.mixed : row.slider.own();
+          const tall = entry === row.custom || entry.species ? row.mixed : row.slider.own();
           if (document.activeElement !== row.tall) row.tall.value = String(tall);
           row.value.textContent = row.slider.show(tall);
           row.tall.setAttribute("aria-valuetext", row.value.textContent);
-          row.tallReset.disabled = entry !== row.custom;
+          row.tallReset.disabled = tall === row.slider.own();
         }
         if (row.swatches) {
           const tone = toneOf(row, entry), mixed = entry === row.custom;
@@ -858,9 +884,10 @@
         row.details.toggleAttribute("data-unsupported", !ok);
         row.select.disabled = !ok;
         if (row.swatches) for (const control of [...row.swatches, row.wheel, row.hex]) control.disabled = !ok;
-        if (row.slider) { row.tall.disabled = !ok; if (!ok) row.tallReset.disabled = true; }
+        if (row.slider) { row.tall.disabled = !ok || row.slot.id === "pet" && !worn?.species && !cave.template.parts.dog; if (!ok) row.tallReset.disabled = true; }
         row.note.hidden = ok;
         if (!ok) row.note.textContent = row === hatRow ? "This character needs a hat fitting before it can wear shared hats."
+          : cave.template.baked && !BL.characterBaked.reproducible(cave.traits) ? "This Ooga is published from its owner's repository as it was baked there; change this in that repository."
           : `This Ooga's own design keeps its ${row.slot.label.toLowerCase()}.`;
         if (row.range) {
           const size = row === hatRow ? view.size : worn?.size || 100, minimum = row === hatRow ? BL.characterEquipment.minimumSize(cave, view.selection) : 80;
@@ -887,6 +914,8 @@
         if (chosen && chosen.item !== "none" && !hats.loaded(chosen.item, chosen.version)) await hats.load(chosen.item, chosen.version);
         if (worn && !equipment.wardrobeReady(worn)) await equipment.loadWardrobe();
         if (stale()) return;
+        // A revision published since this Ooga was built goes on first (character-live.js).
+        BL.characterLive?.refresh(cave);
         const dressed = BL.characterWardrobe.apply(cave, worn);
         if (!BL.characterEquipment.apply(cave, chosen, size)) view.status.textContent = "This character needs a hat fitting before it can wear this selection.";
         else if (!dressed) view.status.textContent = "These pieces could not be put on this Ooga. Try again.";
@@ -900,18 +929,20 @@
       if (!view.dirty) {
         view.selection = own && s.supported ? s.record.selection : null;
         view.size = view.selection && view.selection.item !== "none" ? s.record.size : 100;
-        view.worn = own && s.supported ? s.record.wardrobe : null;
+        view.worn = own && s.supported ? savedWorn() : null;
       }
       view.size = Math.max(BL.characterEquipment.minimumSize(cave, view.selection), view.size);
       display();
       if (!view.dirty) draw();
-      view.save.disabled = !own || !s.supported || s.busy;
+      view.save.disabled = !own || !s.supported || s.busy || view.committing;
       view.own.hidden = !BL.net.state.me || own;
       $("studio-hat-signin").hidden = !BL.net.state.backend || !!BL.net.state.me;
       const minimum = BL.characterEquipment.minimumSize(cave, view.selection);
-      view.status.textContent = s.error || (s.busy ? "Saving…"
+      view.status.textContent = view.repoError || s.error || (view.committing ? `Saving to ${view.repo.repository}…` : s.busy ? "Saving…"
         : !s.supported ? "Preview only here. Use the hosted studio while signed in to save your look."
-        : !BL.net.state.me ? "Sign in to save a look for your Ooga." : !own ? "Preview any Ooga. Switch to your own to save a look." : view.dirty ? "Previewing. Save to wear this in the world." : "Your saved look follows you into the world.");
+        : !BL.net.state.me ? "Sign in to save a look for your Ooga." : !own ? "Preview any Ooga. Switch to your own to save a look."
+        : toRepo() ? view.dirty ? `Previewing. Save puts this look in ${view.repo.repository}; your hat, mask, pet and weapon stay with your account.` : `Your look is kept in ${view.repo.repository}.`
+        : view.dirty ? "Previewing. Save to wear this in the world." : "Your saved look follows you into the world.");
       if (supported(hatRow) && view.selection && view.selection.item !== "none" && minimum > 80) view.status.textContent += ` Minimum hat size for this Ooga: ${minimum}%.`;
       view.link.hidden = s.supported || document.documentElement.dataset.workerPage === "1";
       view.link.href = `https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev/?scene=studio&character=${encodeURIComponent(state.name)}`;
@@ -948,17 +979,51 @@
       row.range.addEventListener("input", () => resize(Number(row.range.value)), { signal });
       row.reset.addEventListener("click", () => resize(100), { signal });
     }
+    // The look to the repository: baked here as worn, committed by the Worker against the revision it was edited from.
+    // True once committed or when there was nothing to commit.
+    const commit = async (worn) => {
+      const wardrobeApi = BL.characterWardrobe, look = wardrobeApi.split(worn, false), kept = wardrobeApi.split(savedWorn(), false);
+      if (W.key(look) === W.key(kept) && BL.characters.get(state.name)?.baked) return true;
+      view.committing = true; view.repoError = ""; view.install.hidden = true; changed();
+      try {
+        if (look && !equipment.wardrobeReady(look)) await equipment.loadWardrobe();
+        const data = wardrobeApi.bake(cave, look);
+        if (!data) throw new Error("These pieces could not be put on this Ooga. Try again.");
+        const handle = BL.characters.get(state.name).handle, base = view.repo.characters?.find((c) => c.handle.toLowerCase() === handle.toLowerCase())?.digest || null;
+        const reply = await fetch("/api/characters/repo/save", { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ handle, base, character: data }), signal: AbortSignal.timeout(30000) });
+        const body = await reply.json().catch(() => ({}));
+        if (body.install) { view.install.href = body.install; view.install.hidden = false; }
+        // Someone pushed meanwhile: show the newest and let the player choose again.
+        if (reply.status === 409 && body.digest !== undefined) { BL.characterLive?.want(handle, body.digest); readRepo(); view.dirty = false; }
+        if (!reply.ok) throw new Error(body.error || "Your look could not be saved to your repository. Try again.");
+        view.repo = { ...body };
+        // Shown at once rather than when the room's word comes round.
+        if (body.saved) await BL.characterLive?.want(handle, body.saved);
+        return true;
+      } catch (e) {
+        view.repoError = e.message || "Your look could not be saved to your repository. Try again.";
+        return false;
+      } finally { view.committing = false; if (wardrobe === view) changed(); }
+    };
     view.save.addEventListener("click", async () => {
       if (!owns()) return;
-      const submitted = hatKey(view.selection) + W.key(view.worn), size = view.size;
-      if (await equipment.save(view.selection, view.selection && view.selection.item !== "none" ? size : undefined, view.worn)
+      const submitted = hatKey(view.selection) + W.key(view.worn), size = view.size, worn = view.worn, repo = toRepo();
+      view.repoError = "";
+      if (repo && !await commit(worn)) return;
+      // The account keeps the hat and, for a repository's Ooga, only what goes on over its look.
+      if (await equipment.save(view.selection, view.selection && view.selection.item !== "none" ? size : undefined, repo ? BL.characterWardrobe.split(worn, true) : worn)
         && !signal.aborted && wardrobe === view && hatKey(view.selection) + W.key(view.worn) === submitted && view.size === size) { view.dirty = false; changed(); }
     }, { signal });
+    // A revision of this Ooga published while the studio shows it (its own push, or this Save's): drawn again.
+    const unshown = BL.characterLive?.subscribe((handle) => { if (wardrobe === view && handle.toLowerCase() === state.name.toLowerCase() && !view.dirty) changed(); });
+    signal.addEventListener("abort", () => unshown?.());
     view.own.addEventListener("click", () => { const own = BL.net.ownCharacter(); if (own) show(own.handle); }, { signal });
     // Reset leaves the previews and puts the saved look back on.
     view.discard.addEventListener("click", () => { if (!view.dirty) return; view.dirty = false; changed(); }, { signal });
     view.stop = equipment.subscribe(changed);
     changed();
+    readRepo();
   };
   // A file-less Ooga's build is read as its model is first made, so the other build is a reload.
   const rebuild = () => {

@@ -197,6 +197,28 @@
     if (!lite) round.push(M.moved(crystal(.07 * scale, lite), x, y - .95 * scale, z), M.beam(x, y, z, x, y - .8 * scale, z, .008, gold, .3));
   };
 
+  // One of the canopy's pendants from (x, y, z), a single ornament on its thread, hanging down no more than 1.6 * scale:
+  // a great glass ball, a long finial, a star or a cut crystal. `kind` indexes PENDANTS.
+  const thread = (flat, x, y, z, to) => flat.push(M.beam(x, y, z, x, to, z, .012, gold, .35));
+  const PENDANTS = [
+    (round, flat, x, y, z, s, lite, color) => {
+      const r = .3 * s, cy = y - .55 * s - r;
+      thread(flat, x, y, z, cy + r * 1.1); round.push(M.moved(ball(r, color, lite, .16), x, cy, z));
+    },
+    (round, flat, x, y, z, s, lite, color) => {
+      const r = .26 * s, cy = y - .45 * s - r * 1.1;
+      thread(flat, x, y, z, cy + r * 1.1); round.push(M.moved(finial(r, color, lite), x, cy, z));
+    },
+    (round, flat, x, y, z, s) => {
+      const r = .34 * s, cy = y - .6 * s - r;
+      thread(flat, x, y, z, cy + r); flat.push(M.moved(star(r), x, cy, z));
+    },
+    (round, flat, x, y, z, s, lite) => {
+      const r = .2 * s, cy = y - .5 * s - r * .9;
+      thread(flat, x, y, z, cy + r * .9); round.push(M.moved(crystal(r, lite), x, cy, z));
+    }
+  ];
+
   const fir = (height, footprint, lite) => {
     const rand = seeded(1225), radius = footprint * .93, topper = .55, crown = height - 2 * topper, bottom = .78;
     const flat = [], round = [];
@@ -343,32 +365,43 @@
 
   // The ceiling's span over the approach: from each tie at the vault an evergreen garland, wound with velvet and thick
   // with lights, swags to the middle; ornament clusters hang from it, bows tie it at its ends, and a starburst hangs
-  // under the great bow in the middle. Pendants stay high over the public aisle.
-  const canopy = lite => {
-    const flat = [], round = [], halfSpan = 8.6, height = 8.15, sag = 1.45;
-    for (const x of [-halfSpan, 0, halfSpan]) {
-      const roof = V.surfaceAt(x, lite) - .34;
+  // under the great bow in the middle; two spans a side. Each rib's canopy (`seed`) hangs its own pendants, one
+  // ornament each: how many on each span, where, how far down, how large, which shape and which colour, so the rows
+  // down the hall never repeat. Pendants stay high over the public aisle.
+  const PENDANT_COLORS = [crimson, gold, ivory, ruby];
+  const canopy = (lite, seed) => {
+    const rand = seeded(seed);
+    const flat = [], round = [], halfSpan = 8.6, height = 8.15, sag = 1.45, SECTIONS = 2;
+    for (let k = -SECTIONS; k <= SECTIONS; k++) {
+      const x = k * halfSpan, roof = V.surfaceAt(x, lite) - .34;
       flat.push(M.beam(x, height, 0, x, roof, 0, .05, gold, .34),
         M.moved(lathe([[.07, -.13], [.21, -.04], [.23, 0]], gold, 8, .32), x, roof, 0));
     }
-    for (const side of [-1, 1]) {
-      const hem = t => height - 4 * sag * t * (1 - t);
-      const frames = garland(flat, t => [side * halfSpan * t, hem(t), 0],
-        { rings: lite ? 26 : 64, thick: .11, reach: .34, tufts: lite ? 5 : 8, lights: lite ? 50 : 150, back: [0, 1, 0], seed: 31 + side, lite });
+    const hem = t => height - 4 * sag * t * (1 - t);
+    for (const side of [-1, 1]) for (let k = 0; k < SECTIONS; k++) {
+      const x0 = side * k * halfSpan, along = t => x0 + side * halfSpan * t;
+      const frames = garland(flat, t => [along(t), hem(t), 0],
+        { rings: lite ? 26 : 64, thick: .11, reach: .34, tufts: lite ? 5 : 8, lights: lite ? 50 : 150, back: [0, 1, 0], seed: 31 + side + 4 * k, lite });
       flat.push(wind(frames, lite ? 5 : 9, .16, .1));
       // A velvet drape below the garland, its hem fringed in gold.
       const rows = [], steps = lite ? 12 : 24;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
-        rows.push([side * halfSpan * t, hem(t) - .28 - .2 * Math.sin(t * Math.PI), .02, 0, .2 + .08 * Math.sin(t * Math.PI), 0]);
+        rows.push([along(t), hem(t) - .28 - .2 * Math.sin(t * Math.PI), .02, 0, .2 + .08 * Math.sin(t * Math.PI), 0]);
       }
       flat.push(ribbon(rows, VELVET, .16));
-      for (const [t, drop, scale] of [[.32, .38, 1.05], [.56, .3, .8], [.8, .38, 1.2]]) {
-        const x = side * halfSpan * t, y = hem(t) - .5;
+      const count = 3 + Math.floor(rand() * 3);
+      let kind = -1;
+      for (let i = 0; i < count; i++) {
+        // A different pendant from the one before it.
+        kind = kind < 0 ? Math.floor(rand() * PENDANTS.length) : (kind + 1 + Math.floor(rand() * (PENDANTS.length - 1))) % PENDANTS.length;
+        // A pendant hangs no lower than 4.8 m: longer threads and larger glass where the garland rides high, less at its dip.
+        const t = (i + .3 + .4 * rand()) / count * .8 + .12, x = along(t), y = hem(t) - .5;
+        const scale = Math.min(.7 + .45 * rand(), (y - .1 - 4.8) / 1.6), drop = .1 + Math.max(0, Math.min(.6, y - 1.6 * scale - 4.8)) * rand();
         flat.push(M.beam(x, y + .2, 0, x, y - drop, 0, .015, gold, .35));
-        cluster(round, flat, x, y - drop, 0, scale, lite);
+        PENDANTS[kind](round, flat, x, y - drop, 0, scale, lite, PENDANT_COLORS[Math.floor(rand() * PENDANT_COLORS.length)]);
       }
-      flat.push(M.moved(bow(.7, lite, .9), side * halfSpan, height - .05, .2));
+      flat.push(M.moved(bow(.7, lite, .9), side * (k + 1) * halfSpan, height - .05, .2));
     }
     flat.push(M.moved(bow(1.0, lite, 1.1), 0, height - .05, .2),
       M.beam(0, height - .4, 0, 0, height - 1.55, 0, .03, gold, .44),
@@ -411,12 +444,30 @@
     return pack(M.shaded(round, flat));
   };
 
+  // How many of the eight lights burn on the hanukkiah at `date` (the shamash always does), on the player's own calendar
+  // and clock: the first at nightfall (NIGHTFALL, 17:00) on 24 Kislev, the eve of Hanukkah's first day, one more at each
+  // nightfall after, all eight through the eighth day, none from its nightfall. `kislev` is the days since 24 Kislev,
+  // or -1 away from Kislev and early Tevet, whose day is counted on from Kislev's last.
+  const NIGHTFALL = 17, hebrew = new Intl.DateTimeFormat("en-u-ca-hebrew", { day: "numeric", month: "long" });
+  const kislev = date => {
+    let day = 0, month = "";
+    for (const part of hebrew.formatToParts(date)) if (part.type === "day") day = +part.value; else if (part.type === "month") month = part.value;
+    if (month === "Kislev") return day - 24;
+    if (month !== "Tevet" || day > 3) return -1;
+    return kislev(new Date(date.getFullYear(), date.getMonth(), date.getDate() - day, 12)) + day;
+  };
+  const candlesLit = (date = new Date()) => {
+    const n = kislev(date) + (date.getHours() >= NIGHTFALL ? 1 : 0);
+    return n >= 1 && n <= 8 ? n : 0;
+  };
+
   // A nine-light hanukkiah in polished gold, a showpiece for the bar: a stepped foot set with sapphires inside a bead
   // ring, a knopped stem with a Star of David medallion front and back, four pairs of nested beaded arms ending in
-  // knops, flared tulip cups with drip pans, glowing cream and pale blue candles and two-tone flames; the shamash raised
-  // in the middle. Flame tips stand at the cups' height + 0.42.
+  // knops, flared tulip cups with drip pans, cream and pale blue candles, each with its wick; the shamash raised in the
+  // middle. The shamash and the night's `lit` candles burn with two-tone flames whose tips stand at the cups' height +
+  // 0.42: the candles at the right of a guest at the bar (+x, seen from the stools), as candles are set from the right.
   const MENORAH_LIFT = .06;
-  const menorah = lite => {
+  const menorah = (lite, lit) => {
     const brass = "#e0b862", deep = "#b8893a", round = [], flat = [];
     const knop = (x, y, z, r, color = brass, glow = .18) => round.push(M.moved(lathe([[0, -r], [.75 * r, -.6 * r], [r, 0], [.75 * r, .6 * r], [0, r]], color, lite ? 6 : 10, glow), x, y, z));
     round.push(lathe([[0, 0], [.34, 0], [.35, .025], [.33, .04], [.31, .05], [.31, .07], [.27, .085], [.24, .1], [.22, .13], [.15, .155],
@@ -464,9 +515,10 @@
       round.push(M.moved(lathe([[.02, 0], [.045, .012], [.072, .035], [.092, .062], [.104, .08], [.098, .088], [.06, .082]], brass, lite ? 8 : 16, .2), x, cupY, 0));
       if (!lite) for (let k = 0; k < 6; k++) { const a = k * tau / 6; knop(x + .1 * Math.cos(a), cupY + .08, .1 * Math.sin(a), .009, deep, .3); }
       round.push(M.moved(lathe([[0, 0], [.044, 0], [.046, .2], [.04, .218], [.02, .222], [0, .222]], i % 2 ? "#e9f2ff" : "#fff7e6", lite ? 8 : 12, .5), x, cupY + .08, 0));
-      // The wick, then the flame: a white body under an amber tip that closes at cupY + 0.42.
-      flat.push(M.beam(x, cupY + .298, 0, x, cupY + .318, 0, .006, "#3a2a1c"),
-        M.moved(lathe([[0, .0], [.024, .016], [.03, .034], [.025, .055], [.014, .072], [0, .08]], "#fffbe6", 7, 1), x, cupY + .3, 0),
+      // The wick, then on a burning candle the flame: a white body under an amber tip that closes at cupY + 0.42.
+      flat.push(M.beam(x, cupY + .298, 0, x, cupY + .318, 0, .006, "#3a2a1c"));
+      if (d && (i < 0 ? i + 4 : i + 3) < 8 - lit) continue;
+      flat.push(M.moved(lathe([[0, .0], [.024, .016], [.03, .034], [.025, .055], [.014, .072], [0, .08]], "#fffbe6", 7, 1), x, cupY + .3, 0),
         M.moved(lathe([[0, .05], [.02, .062], [.019, .08], [.011, .1], [0, .12]], "#ffb340", 7, 1), x, cupY + .3, 0));
     }
     return pack(M.shaded(round, flat));
@@ -486,7 +538,7 @@
     ]));
   };
 
-  const build = (trees, lite) => {
+  const build = (trees, lite, date = new Date()) => {
     const root = S.createNode();
     if (!trees.length) return root;
     const put = (geometry, x, y, z, yaw = 0) => {
@@ -494,28 +546,79 @@
     };
     const tree = trees[0], height = V.surfaceAt(tree.x, lite) - .45;
     put(fir(height, tree.hx, lite), tree.x, 0, tree.z);
-    const ceiling = canopy(lite);
-    for (const z of V.RIBS) if (Math.abs(z) <= 18) put(ceiling, 0, 0, z);
-    const greens = swag(lite), ring = wreath(lite);
+    for (const z of V.RIBS) if (Math.abs(z) <= 18) put(canopy(lite, 4100 + z), 0, 0, z);
+    const greens = swag(lite), ring = wreath(lite), pitch = G.COLUMN_Z[1] - G.COLUMN_Z[0];
+    // A swag in every bay between two columns along both long walls; leave both doorways bare.
     for (const side of [-1, 1]) {
       const wall = side < 0 ? G.WEST_X : G.SIDE_X, yaw = -side * Math.PI / 2;
-      for (const bay of [-3, -2, 1, 2]) {
-        const z = (bay + .5) * 8.5;
+      for (let bay = -4; bay < 4; bay++) {
+        const z = (bay + .5) * pitch;
+        if (Math.abs(z) < G.OPEN + pitch / 2) continue;
         put(greens, wall - side * .25, 5.6, z, yaw);
         if (bay === -2 || bay === 2) put(ring, wall - side * .28, 4.27, z, yaw);
       }
     }
-    // A single nine-light hanukkiah, between the trays on the green marble bar.
+    // A great wreath over the terrace door, its ring (not its bow's tails) centred on the pane between the transom
+    // over the door and the head rail; its boughs reach about 0.9 round its middle at its own size.
+    const GREAT = 1.9, great = S.createNode({ geometry: ring, position: { x: G.SIDE_X - .45, y: (G.TRANSOM_Y + .035 + G.HEAD - .03) / 2, z: 0 } });
+    great.rotation.y = -Math.PI / 2; great.scale.x = great.scale.y = great.scale.z = GREAT; S.addChild(root, great);
+    // Its twin over the west door, the way out over the bridge to the chapel, at the same height on the glass.
+    const west = S.createNode({ geometry: ring, position: { x: G.WEST_X + .45, y: great.position.y, z: 0 } });
+    west.rotation.y = Math.PI / 2; west.scale.x = west.scale.y = west.scale.z = GREAT; S.addChild(root, west);
+    // A single nine-light hanukkiah, between the trays on the green marble bar, lit for the night the room is built in.
     put(menorahPlinth(lite), 9.15, 1.02 - MENORAH_BASE, -33.52);
-    put(menorah(lite), 9.15, 1.02 + MENORAH_LIFT, -33.52);
+    put(menorah(lite, candlesLit(date)), 9.15, 1.02 + MENORAH_LIFT, -33.52);
     return root;
   };
 
+  // A Santa hat for the gorillas, in the frame `clanker-dress.js` seats a hat in (its rim at y 0, the face toward +z,
+  // about a gorilla's head across): a thick white fur band, a red cap rising out of it and flopping over to one side
+  // and back, and a white pompom at its tip. `santa(agent, date)` puts it on a gorilla while the display stands.
+  const SANTA_RED = "#c8162e", FUR = "#f5f0e8";
+  const santaHat = M.cached(() => {
+    const cap = M.geometry(), sides = 12, ring = [];
+    // The cap's spine (x, y, z, radius): straight up from the band, then over to +x and back, hanging down at the tip.
+    const spine = [[0, .1, 0, .37], [0, .26, -.02, .33], [.02, .42, -.05, .26], [.07, .55, -.09, .19], [.16, .62, -.13, .13],
+      [.26, .6, -.16, .09], [.34, .52, -.18, .065], [.39, .42, -.19, .045]];
+    for (let i = 0; i < spine.length; i++) {
+      const [x, y, z, r] = spine[i], a = spine[Math.max(0, i - 1)], b = spine[Math.min(spine.length - 1, i + 1)];
+      // The ring stands square to the spine: its plane holds z's axis and the spine's normal in x-y.
+      const tx = b[0] - a[0], ty = b[1] - a[1], tl = Math.hypot(tx, ty) || 1, nx = ty / tl, ny = -tx / tl;
+      ring.push(Array.from({ length: sides }, (_, k) => {
+        const t = k * tau / sides, c = Math.cos(t), sn = Math.sin(t);
+        return M.pushVert(cap, x + nx * r * c, y + ny * r * c, z + r * sn);
+      }));
+    }
+    for (let i = 0; i + 1 < ring.length; i++) for (let k = 0; k < sides; k++) {
+      const q = (k + 1) % sides;
+      M.face(cap, [ring[i][k], ring[i + 1][k], ring[i + 1][q], ring[i][q]], rgb(i % 2 ? SANTA_RED : "#b8122a"), { emissive: .08 });
+    }
+    const [tx, ty, tz] = spine[spine.length - 1];
+    return M.shaded([
+      cap,
+      // (the band runs in from the middle along its underside, so the hat is closed underneath: no looking up into it)
+      lathe([[0, -.03], [.34, -.03], [.43, -.02], [.47, .06], [.45, .14], [.36, .17], [.3, .16]], FUR, 14, .1),
+      M.moved(lathe(Array.from({ length: 7 }, (_, k) => { const t = Math.PI * k / 6; return [Math.sin(t) * .1, -Math.cos(t) * .1]; }), FUR, 10, .1), tx + .02, ty - .1, tz)
+    ], []);
+  });
+  // Seated a little under the brow, so the fur band comes down over the top of the forehead, and fitted there (a little
+  // wider, as need be) so the head's corners stay inside the band.
+  const SANTA_DROP = 0.05;
+  const santa = (agent, date) => { if (treesFor(date).length) agent.wear.hat(santaHat(), undefined, SANTA_DROP); };
+
   // Light snow outside the glass. Each flake keeps its own spot in a shell round the pavilion (most of them close to the
   // glass, where they are seen from inside, a fifth over the vault, falling onto it), drifts a little as it falls and
-  // starts again at the top; nothing falls inside. One instanced batch written in place each frame, as many flakes as
-  // the tier carries.
-  const FLAKES = { high: 1400, medium: 900, low: 450, canvas2d: 120 }, TOP = 24, FALL = .8, REACH = 14, DRIFT = .35;
+  // starts again at the top; nothing falls inside. One instanced batch written in place each frame, at most as many
+  // flakes as the tier carries. The fall comes and goes: every half minute to a minute and a half it eases toward a new
+  // strength (`strength`), and the flakes fall faster and swing wider as it thickens. A flake's index is its turn to
+  // join, so a thickening fall fades flakes in from the front of the batch and a thinning one fades them out from the
+  // back; each visit starts at a strength of its own.
+  const FLAKES = { high: 2200, medium: 1400, low: 700, canvas2d: 160 }, TOP = 24, FALL = .8, REACH = 14, DRIFT = .35;
+  // A near lull a fifth of the time, a heavy spell one time in six, otherwise a steady fall.
+  const strength = () => {
+    const r = Math.random();
+    return r < .2 ? .03 + .09 * Math.random() : r < .83 ? .35 + .35 * Math.random() : .8 + .2 * Math.random();
+  };
   const flake = M.cached(() => {
     const g = M.geometry();
     spark(g, 0, 0, 0, .045, rgb("#f4f8ff"), .75);
@@ -526,7 +629,8 @@
     const canvas = renderer.kind === "canvas2d", N = canvas ? FLAKES.canvas2d : FLAKES[renderer.quality] || FLAKES.medium, rand = seeded(1207);
     const west = G.WEST_X, east = G.SIDE_X, end = G.END_Z, gap = DRIFT + .25;
     const data = new Float32Array(N * 20), fx = new Float32Array(N), fz = new Float32Array(N), floor = new Float32Array(N);
-    const fy = new Float32Array(N), ph = new Float32Array(N), sp = new Float32Array(N);
+    const fy = new Float32Array(N), ph = new Float32Array(N), sp = new Float32Array(N), size = new Float32Array(N);
+    const fade = Math.max(4, N * .04);
     // The four sides by length, then a distance out from the glass weighted toward it.
     const sides = [end - west + 2 * REACH, end - west + 2 * REACH, 2 * end, 2 * end], total = sides[0] * 2 + sides[2] * 2;
     for (let i = 0; i < N; i++) {
@@ -544,21 +648,32 @@
         floor[i] = .05;
       }
       fy[i] = rand(); ph[i] = rand() * tau; sp[i] = .7 + .6 * rand();
-      const o = i * 20, s = .7 + .5 * rand();
-      data[o] = data[o + 5] = data[o + 10] = s; data[o + 15] = 1; data[o + 16] = 1;
+      const o = i * 20;
+      size[i] = .7 + .5 * rand();
+      data[o + 15] = 1; data[o + 16] = 1;
     }
-    const node = S.createNode({ geometry: flake(), instanceData: data, instanceCount: N, instanceVersion: 0, fixedInstanceCapacity: true, sightHidden: true });
+    const node = S.createNode({ geometry: flake(), instanceData: data, instanceCount: N, drawInstanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true, sightHidden: true });
+    // The strength eases from `from` to `to` over `span` seconds; `fallen` is the distance a flake of speed 1 has fallen.
+    let from = strength(), to = strength(), since = 0, span = 30 + 60 * Math.random(), last = -1, fallen = 0;
     const update = time => {
-      for (let i = 0; i < N; i++) {
-        const o = i * 20, tall = TOP - floor[i];
-        data[o + 12] = fx[i] + Math.sin(time * .6 + ph[i]) * DRIFT;
-        data[o + 13] = TOP - ((fy[i] * tall + time * FALL * sp[i]) % tall);
-        data[o + 14] = fz[i] + Math.cos(time * .45 + ph[i] * 1.7) * DRIFT;
+      const dt = last < 0 ? 0 : Math.min(Math.max(time - last, 0), .25);
+      last = time; since += dt;
+      if (since >= span) { since -= span; from = to; to = strength(); span = 30 + 60 * Math.random(); }
+      const u = since / span, level = from + (to - from) * u * u * (3 - 2 * u), shown = level * N;
+      const count = Math.min(N, Math.ceil(shown)), drift = DRIFT * (.6 + .8 * level);
+      fallen += dt * FALL * (.7 + .6 * level);
+      for (let i = 0; i < count; i++) {
+        const o = i * 20, tall = TOP - floor[i], s = size[i] * Math.min(1, (shown - i) / fade);
+        data[o] = data[o + 5] = data[o + 10] = s;
+        data[o + 12] = fx[i] + Math.sin(time * .6 + ph[i]) * drift;
+        data[o + 13] = TOP - ((fy[i] * tall + fallen * sp[i]) % tall);
+        data[o + 14] = fz[i] + Math.cos(time * .45 + ph[i] * 1.7) * drift;
       }
+      node.drawInstanceCount = count;
       node.instanceVersion++;
     };
     return { node, update, count: N };
   };
 
-  BL.pokerHoliday = Object.freeze({ treesFor, build, snow });
+  BL.pokerHoliday = Object.freeze({ treesFor, candlesLit, build, snow, santa, santaHat, SANTA_DROP });
 })();

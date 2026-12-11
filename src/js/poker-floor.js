@@ -40,6 +40,7 @@
   // Cross sections of the glazed channel. The same corners cut the stone, support
   // the brass frame and bound each pane. Both lanes share a pane until they fork.
   const FORK = 6, BANK = 2.84, CHANNEL_HALF = MEDALLIONS[1].ro*Math.sin(Math.PI/8), OUTLET = 28, TRACK_Y = -.68;
+  const CODE_BED = TRACK_Y-.074, PANE_Y = TOP+.032;
   const bankAt = z => BANK * Math.max(0, 1-z*z/(FORK*FORK))**3;
   const channelRows = [LOCK_WELL.near, -22, -18, -14, -10];
   for(let k=0;k<=48;k++) channelRows.push(FORK*(k/24-1));
@@ -56,9 +57,9 @@
   // The channel stays deep under the carriers; either shoulder eases up to the round brass rim.
   const outletBed = x => {
     const t=Math.max(0,Math.min(1,(Math.abs(x)/CHANNEL_HALF-.56)/.44));
-    return TRACK_Y-.074+(TOP-(TRACK_Y-.074))*t*t*(3-2*t);
+    return CODE_BED+(TOP-CODE_BED)*t*t*(3-2*t);
   };
-  const gallery = Object.freeze({outletBed,spans, bankAt, FORK, BANK, CHANNEL_HALF, OUTLET, TRACK_Y});
+  const gallery = Object.freeze({outletBed,spans, bankAt, FORK, BANK, CHANNEL_HALF, OUTLET, TRACK_Y, CODE_BED, PANE_Y, PANE_GLOSS});
   // Split a convex face at a vertical plane, preserving its winding and height.
   const split = (points, distance) => {
     const inside=[], outside=[];
@@ -204,6 +205,25 @@
     veins(lines, BL.math.mulberry32(seed * 7919 + count), 0, 0, w / 2 - bevel, d / 2 - bevel, TILE_H / 2 + LIFT, count, tones, null, look);
     return M.merge(K.slab({ w, h: TILE_H, d, seed, color, veins: 0 }), lines);
   });
+  // The chapel grounds use the same branching veins as the casino, in cool white stone.
+  const chapelFlag=(w,d,x,z,seed,lite)=>{
+    const source=tile(w,d,seed,"#f0f1f1",["#b9bec2","#cdd0d1","#acb1b7"],lite?2:6,FINE);
+    return M.moved(M.merge(source),x,-TILE_H/2,z);
+  };
+  // Leave the centre open down to the code bed. The hall's pane carries its own brass edges.
+  const bridgeSlab = (w,h,d,runner,seed,lite) => {
+    // Set the stone back a centimetre so its inner face cannot flicker through the animated lining.
+    const y=h/2, hd=d/2, edge=runner+.01, shoulder=w/2-edge, rand=BL.math.mulberry32(seed*7919);
+    const parts=[M.box({w:edge*2,h:.025,d,color:NERO,offset:{y:.0125-y}})];
+    for(const side of [-1,1]){
+      const x=side*(edge+shoulder/2);
+      const g=M.box({w:shoulder,h:h+TOP,d,color:K.WHITE,offset:{x,y:TOP/2}});
+      rect(g,side<0?-edge:runner,-hd,side<0?-runner:edge,hd,y+TOP,K.WHITE);
+      veins(g,rand,x,0,shoulder/2-.05,hd-.05,y+TOP+LIFT,lite?1:3,VEINS.field,null,lite?BOLD:FINE);
+      parts.push(g);
+    }
+    return M.merge(...parts);
+  };
   // Canvas 2D's field tile: the pattern cut into its top side by side (a white octagon, or a diamond, and the four dark
   // corner triangles), since its painter's sort cannot draw a flat laid over a larger one; plain sides, no veins.
   const liteTile = (w, d) => once(["lite-tile", w, d, REACH].join(":"), () => {
@@ -461,10 +481,13 @@
       const ids = ordered.map(p => { geo.verts.push(p[0], -p[1], 0); return geo.verts.length / 3 - 1; });
       geo.faces.push({ i: ids, color: [0, 0, 0], emissive: 0, glossScale });
     };
-    const xs = new Set([-24.25 - WEST_EXTENSION, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]), zs = new Set([-36.4, 36.4, -6, 6,26,34,LOCK_WELL.near,LOCK_WELL.far]);
+    const G=BL.pokerGlazing;
+    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]);
+    const zs = new Set([-36.4, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34,LOCK_WELL.near,LOCK_WELL.far]);
     const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
     const bare = (x, z) => (Math.abs(x) < 6 && (Math.abs(z) < 6 || (z>26 && z<34))) ||
-      (Math.abs(x)<LOCK_WELL.half && z>LOCK_WELL.far && z<LOCK_WELL.near);
+      (Math.abs(x)<LOCK_WELL.half && z>LOCK_WELL.far && z<LOCK_WELL.near) ||
+      (x<G.westDoor.sillInner && Math.abs(z)<G.OPEN);
     for (let k = 0; k + 1 < Z.length; k++) {
       const z0 = Z[k], z1 = Z[k + 1], mz = (z0 + z1) / 2;
       for (let i = 0; i + 1 < X.length;) {
@@ -493,21 +516,30 @@
   });
   // Every geometry for one set (lite: Canvas 2D's, with fewer veins in one colour, coarser medallions, no corner decals
   // or rosettes, and the field's pattern cut into one plain tile). `band` is the white tiles beside the runner.
-  const parts = lite => once(lite ? "lite" : "full", () => {
+  // As a construction step: a checkpoint before each tile and piece, built in the same order either way.
+  const partsSteps = function* (lite, slice = null) {
+    const key = lite ? "lite" : "full";
+    if (cache.has(key)) return cache.get(key);
     const wl = lite ? BOLD : FINE, nb = lite ? 1 : 4, tf = lite ? VEINS.field.slice(0, 1) : VEINS.field, tb = lite ? VEINS.border.slice(0, 1) : VEINS.border;
-    return {
-      field: lite ? [liteTile(3.98, 3.98)] : [0, 1, 2, 3, 4, 5].map(i => tile(3.98, 3.98, 11 + i, WHITE, tf, 8, FINE)),
-      border: [0, 1].map(i => tile(3.98, 3.98, 21 + i, NERO, tb, nb)),
-      band: [0, 1, 2].map(i => tile(6 - RUNNER_HALF - 0.02, 3.98, 51 + i, WHITE, tf, lite ? 1 : 4, wl)),
+    const at = function* (make) { if (slice) yield* BL.buildTasks.pause(slice); return make(); };
+    const each = function* (list, make) { const out = []; for (const v of list) out.push(yield* at(() => make(v))); return out; };
+    const p = {
+      field: lite ? [liteTile(3.98, 3.98)] : yield* each([0, 1, 2, 3, 4, 5], i => tile(3.98, 3.98, 11 + i, WHITE, tf, 8, FINE)),
+      border: yield* each([0, 1], i => tile(3.98, 3.98, 21 + i, NERO, tb, nb)),
+      band: yield* each([0, 1, 2], i => tile(6 - RUNNER_HALF - 0.02, 3.98, 51 + i, WHITE, tf, lite ? 1 : 4, wl)),
       narrow: tile(AISLE.x0 - 18 - 0.02, 3.98, 61, WHITE, tf, lite ? 1 : 2, wl),
-      wide: [0, 1].map(i => tile(22 - AISLE.x1 - 0.02, 3.98, 62 + i, WHITE, tf, lite ? 1 : 3, wl)),
-      lounge: lounge(lite), runner: inset(runner(RUNS[0][0], RUNS[0][1], lite), spans, lite), rosette: lite ? null : rosette(),
-      aisle: inlay(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME, lite, 903),
-      panel: inlay(RUG_AT.x1 - RUG_AT.x0, RUG_AT.z1 - RUG_AT.z0, PANEL_FRAME, lite, 905),
-      medallions: MEDALLIONS.map(m => inset(medallion(m, lite), spans, lite && !m.bedY)), lines: goldLines(), corners: lite ? null : corners()
+      wide: yield* each([0, 1], i => tile(22 - AISLE.x1 - 0.02, 3.98, 62 + i, WHITE, tf, lite ? 1 : 3, wl)),
+      lounge: yield* at(() => lounge(lite)), runner: yield* at(() => inset(runner(RUNS[0][0], RUNS[0][1], lite), spans, lite)), rosette: lite ? null : yield* at(rosette),
+      aisle: yield* at(() => inlay(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME, lite, 903)),
+      panel: yield* at(() => inlay(RUG_AT.x1 - RUG_AT.x0, RUG_AT.z1 - RUG_AT.z0, PANEL_FRAME, lite, 905)),
+      medallions: yield* each(MEDALLIONS, m => inset(medallion(m, lite), spans, lite && !m.bedY)), lines: yield* at(goldLines), corners: lite ? null : yield* at(corners)
     };
-  });
+    cache.set(key, p);
+    return p;
+  };
+  const parts = lite => { const it = partsSteps(lite); let n; do n = it.next(); while (!n.done); return n.value; };
   // The tile geometries placed on the open field and the border, for the room's record.
+  const tilesSteps = function* (lite = false, slice = null) { const p = yield* partsSteps(lite, slice); return { field: p.field, border: p.border }; };
   const tiles = (lite = false) => { const p = parts(lite); return { field: p.field, border: p.border }; };
   const build = (lite = false) => {
     const p = parts(lite), root = S.createNode(), medallions = [];
@@ -546,5 +578,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, tilesSteps, mark, rosette });
 })();

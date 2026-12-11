@@ -468,7 +468,7 @@
     };
     // Fog toward a colour; fogNear/fogFar start at 1e8/1e8+1 so it stays off until a frame sets one.
     const fogRgb = [0, 0, 0];
-    let fogNear = 1e8, fogFar = 1e8 + 1;
+    let fogNear = 1e8, fogFar = 1e8 + 1, fogCulling = false;
     // The fog veil (`fogVeil`, only with `fog`): the background gives up that share to the fog's colour, painted over
     // it in `veilStyle` (the fog's colour, kept as well for `pictureFog`), and so does every face's fogPierce but a `fogKeep` geometry's.
     let fogVeil = 0, veilStyle = "";
@@ -583,6 +583,18 @@
       return outside !== 0;
     };
     const outsideView = node => canCullBox(node) && boxOutsideView(node.world, BL.scene.boundsOf(node.geometry), node.geometry.lines?.length ? 8 : 3);
+    // As the WebGL renderer: with fog on and the frame asking (`fogCull: true`), a node whose bound lies wholly deeper
+    // than the fog's end is the fog's own colour, and is not drawn (one that shows through the fog, or a picture, still is).
+    const FOG_CENTER = [0, 0, 0];
+    const pastFog = (node) => {
+      const g = node.geometry;
+      if (!fogCulling || fogNear >= 1e8 || environmentCapture || g.fogPierce || g.imageSurface) return false;
+      const b = BL.scene.boundsOf(g), w = node.world;
+      mat4.transformPoint(FOG_CENTER, w, b.center[0], b.center[1], b.center[2]);
+      const scale = Math.sqrt(Math.max(w[0] * w[0] + w[1] * w[1] + w[2] * w[2], w[4] * w[4] + w[5] * w[5] + w[6] * w[6], w[8] * w[8] + w[9] * w[9] + w[10] * w[10]));
+      const depth = -(view[2] * FOG_CENTER[0] + view[6] * FOG_CENTER[1] + view[10] * FOG_CENTER[2] + view[14]);
+      return depth - b.radius * scale > fogFar;
+    };
     // The terrace and hall each merge hundreds of props into a single mesh.
     // Adjacent faces in these immutable meshes still belong to nearby pieces.
     // Their small bounds reject whole offscreen runs without reordering faces.
@@ -960,7 +972,7 @@
               rec.mirrorNode = mirrorFace ? node : null;
               rec.imageNode = node.geometry.imageSurface ? node : null;
               if (node.geometry.imageSurface?.canvas) {
-                rec.imageA = face.i[0]; rec.imageB = face.i[1]; rec.imageC = face.i[2]; rec.imageD = face.i[3];
+                rec.imageA = face.i[0]; rec.imageB = face.i[1]; rec.imageC = face.i[2]; rec.imageD = count === 3 ? rec.imageC : face.i[3];
               }
               rec.scrMinX = minX; rec.scrMinY = minY; rec.scrMaxX = maxX; rec.scrMaxY = maxY;
               if (mirrorFace) {
@@ -1025,25 +1037,27 @@
               let pointR = 0, pointG = 0, pointB = 0;
               if (characterProjection && (node.geometry.characterPart || node.geometry.receiveProjection)) {
                 const {origin,shape,direction,map,pixels,hearth,vault}=characterProjection;
+                // Trace in the chapel's frame, then dot the world normal with the rotated light.
+                const chapelX=-centerZ, chapelZ=centerX;
                 const wallPanes=map.width/map.height-2;
-                const dist=(origin[0]-centerX)*shape[3], along=centerZ+dist*direction[2]-origin[2];
+                const dist=(origin[0]-chapelX)*shape[3], along=chapelZ+dist*direction[2]-origin[2];
                 let bay=Math.round(along/origin[3]), u=.5+shape[2]*(along-bay*origin[3])/shape[0];
                 let v=1-(centerY+dist*direction[1]-origin[1])/shape[1];
-                const roofU=.5+(centerX-vault[0])/vault[2],roofV=.5+(centerZ-vault[1])/vault[3];
+                const roofU=.5+(chapelX-vault[0])/vault[2],roofV=.5+(chapelZ-vault[1])/vault[3];
                 if(ny>0 && roofU>=0 && roofU<1 && roofV>=0 && roofV<1){
                   const w=map.height,at=4*(Math.floor(roofV*w)*map.width+(wallPanes+1)*w+Math.floor(roofU*w));
                   const gain=.60*ny*(1-Math.min(1,emissive))/255;
                   pointR+=pixels[at]*gain;pointG+=pixels[at+1]*gain;pointB+=pixels[at+2]*gain;
                 }
-                const hearthDist=(hearth[1]-centerZ)/direction[2];
+                const hearthDist=(hearth[1]-chapelZ)/direction[2];
                 const onHearth=hearthDist>0 && hearthDist<dist;
                 if(onHearth){
-                  bay=wallPanes;u=.5+(centerX+hearthDist*direction[0]-hearth[0])/hearth[2];
+                  bay=wallPanes;u=.5+(chapelX+hearthDist*direction[0]-hearth[0])/hearth[2];
                   v=1-(centerY+hearthDist*direction[1]-.02)/hearth[3];
                 }
                 if(dist>0 && bay>=0 && (bay<wallPanes || onHearth) && u>=0 && u<1 && v>=0 && v<1){
                   const w=map.height,at=4*(Math.floor(v*w)*map.width+bay*w+Math.floor(u*w));
-                  const gain=1.36*Math.max(0,nx*direction[0]+ny*direction[1]+nz*direction[2])*(1-Math.min(1,emissive))/255;
+                  const gain=1.36*Math.max(0,nx*direction[2]+ny*direction[1]-nz*direction[0])*(1-Math.min(1,emissive))/255;
                   pointR+=pixels[at]*gain;pointG+=pixels[at+1]*gain;pointB+=pixels[at+2]*gain;
                 }
               }
@@ -1379,7 +1393,7 @@
       }
       if (!hiddenFromCutaway(node) && (environmentCapture || !hiddenFromCamera(node))) {
         if (node.instanceData) shadeBatch(node);
-        else if (node.geometry && !outsideView(node)) shadeNode(node);
+        else if (node.geometry && !outsideView(node) && !pastFog(node)) shadeNode(node);
       }
     };
     // Integrate each voxel face over the sample footprint: keeps small distant pixels, no screen-size cutoff.
@@ -2142,10 +2156,14 @@
         ctx.restore();
         return;
       }
+      // A face can cover just a sliver of the image (the chapel inlay's radial
+      // wedges). Reject tiles outside its clip, allowing a pixel for antialiasing.
+      const left = Math.max(0, rec.scrMinX - 1), top = Math.max(0, rec.scrMinY - 1);
+      const right = Math.min(width, rec.scrMaxX + 1), bottom = Math.min(height, rec.scrMaxY + 1);
       for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
         const a = (y * (columns + 1) + x) * 5, b = a + 5, c = a + (columns + 1) * 5, d = c + 5;
-        drawImageTriangle(image, imageVertices, a, b, d, 0, 0, width, height);
-        drawImageTriangle(image, imageVertices, a, d, c, 0, 0, width, height);
+        drawImageTriangle(image, imageVertices, a, b, d, left, top, right, bottom);
+        drawImageTriangle(image, imageVertices, a, d, c, left, top, right, bottom);
       }
       dimPicture(surface);
       fogPicture(node, rec, image, columns, rows);
@@ -2189,8 +2207,8 @@
         t.imageSmoothingEnabled = ctx.imageSmoothingEnabled;
         for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
           const a = (y * (columns + 1) + x) * 5, b = a + 5, c = a + (columns + 1) * 5, d = c + 5;
-          drawImageTriangle(image, imageVertices, a, b, d, 0, 0, width, height, false, t);
-          drawImageTriangle(image, imageVertices, a, d, c, 0, 0, width, height, false, t);
+          drawImageTriangle(image, imageVertices, a, b, d, left, top, left + w, top + h, false, t);
+          drawImageTriangle(image, imageVertices, a, d, c, left, top, left + w, top + h, false, t);
         }
         t.globalCompositeOperation = "source-in"; t.fillStyle = veilStyle; t.fillRect(left, top, w, h);
         t.globalCompositeOperation = "source-over";
@@ -2251,6 +2269,7 @@
       matrixLivingGlobal = matrix ? matrix.livingGlobal ?? 1 : 1;
       matrixSurfaces = matrixLivingSurfaces = matrixArea = matrixSamples = matrixCulled = 0;
       matrixFrame++;
+      fogCulling = opts.fogCull === true;
       if (fog) {
         fogRgb[0] = fog[0] * 255;
         fogRgb[1] = fog[1] * 255;

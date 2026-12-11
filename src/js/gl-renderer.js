@@ -523,14 +523,28 @@ vec4 canvasColor() {
   vec2 local = vLocal.xy;
   if (uCanvasCurve.x > 0.0) local = vec2(atan(vLocal.x, uCanvasCurve.x - vLocal.z) * uCanvasCurve.x - uCanvasCurve.y, vLocal.y - uCanvasCurve.z);
   vec2 uv = (local - uCanvasRect.xy) / uCanvasRect.zw;
-  if(uCanvasCurve.x == -2.0){
+  if(uCanvasCurve.x <= -2.0){
     ivec2 size=textureSize(uCanvasImage,0);
-    ivec2 p=clamp(ivec2(vec2(uv.x,1.0-uv.y)*vec2(float(size.x),uRainLayout.y)),
+    vec2 texel=vec2(uv.x,1.0-uv.y)*vec2(float(size.x),uRainLayout.y);
+    ivec2 p=clamp(ivec2(texel),
       ivec2(0),ivec2(size.x-1,int(uRainLayout.y)-1));
     vec2 pixel=vec2(p)+0.5;
     int column=p.x/6;
     p.y=(p.y+uRainShifts[column/4][column%4])%int(uRainLayout.x);
     vec3 ink=texelFetch(uCanvasImage,p,0).rgb;
+    // The long glass walk compresses multiple glyph rows into a pixel at grazing angles.
+    // Sample along the scroll direction only, wrapping within the same stream.
+    if(uCanvasCurve.x == -3.0){
+      float span=min(fwidth(texel.y),8.0);
+      if(span>1.0){
+        int period=int(uRainLayout.x);
+        vec2 taps=fract(texel.y)+vec2(-1.,1.)*span/3.;
+        ivec2 rows=(ivec2(floor(taps))+p.y+period)%period;
+        ink=(ink+texelFetch(uCanvasImage,ivec2(p.x,rows.x),0).rgb+
+                 texelFetch(uCanvasImage,ivec2(p.x,rows.y),0).rgb)/3.;
+      }
+      return vec4(ink,1.);
+    }
     if(uRainLayout.w>0.0){
       vec3 ice=texelFetch(uCanvasImage,p+ivec2(0,int(uRainLayout.x)),0).rgb;
       ink=mix(ink,ice,clamp((uRainLayout.z-vWorld.z)*uRainLayout.w,0.0,1.0));
@@ -2389,6 +2403,18 @@ void main() {
     let reducedCapture = false, cameraFeedCapture = false, cameraFeedRoom = false, cameraFeedSource = null, cameraFeedTurn = 0;
     const viewNodes = new WeakMap();
     let scopedView = false, collectingCapture = false, viewInstances = 0, captureOnlyInstances = 0;
+    // A frame with fog that asks for it (`fogCull: true`) draws nothing whose bound lies wholly past the fog's end
+    // (`fogFar`), where the fog has made it the fog's own colour: its sphere's nearest point beyond `fogCull` from the eye
+    // (`fogEye`), in no pass. A geometry that shows through the fog (`fogPierce`) or is a picture is drawn as before. It
+    // is the scene's to ask: only where nothing past the fog shows either (a fogged sky, `seaFog`, and no stars or
+    // pierce geometry beyond), or a fogged wall dropped would let what lay behind it show.
+    let fogCull = Infinity;
+    const fogEye = [0, 0, 0];
+    const pastFog = (geometry, s, o) => {
+      if (fogCull === Infinity || geometry.fogPierce || geometry.imageSurface) return false;
+      const dx = s[o] - fogEye[0], dy = s[o + 1] - fogEye[1], dz = s[o + 2] - fogEye[2], r = s[o + 3] + fogCull;
+      return dx * dx + dy * dy + dz * dz > r * r;
+    };
     let cameraFeedLast = -Infinity, cameraFeedFrameAt = 0, cameraFeedFrameMs = 16.7, cameraFeedLastPriority = false;
     let cameraFeedLevel = 1, cameraFeedGoodMs = 0, cameraFeedBadMs = 0, cameraFeedHoldUntil = 0, cameraFeedDetail = 0;
     const cameraFeedCandidates = [];
@@ -3576,6 +3602,7 @@ void main() {
       // Capture-only instances append after the room's prefix. They must never
       // enter its main, shadow or mirror draws, even when sharing a geometry.
       if (collectingCapture) return;
+      if (pastFog(node.geometry, rec.spheres, idx * 4)) { rec.count--; culled++; return; }
       if (node.smokeOpacity === 0 || hiddenFromCamera(node)) {
         rec.cameraHiddenCount++;
         suppressed++;
@@ -4162,23 +4189,25 @@ uniform float uDiffuseFloor;`)
       vec3 bent = cross(dFdx(vWorld),dFdy(vWorld));
       if (dot(bent,bent)>1e-12) n = normalize(bent);
     }
-    // Trace this animated surface point back to the actual glass in world space.
+    // The chapel faces east. Trace in the same local frame as its baked glass atlas.
+    vec3 chapelPoint = vec3(-vWorld.z,vWorld.y,vWorld.x);
+    vec3 glassLight = vec3(uProjectionDirection.z,uProjectionDirection.y,-uProjectionDirection.x);
     ivec2 atlasSize = textureSize(uCharacterProjection,0);
     float slots = float(atlasSize.x / atlasSize.y);
-    vec2 roofUV = 0.5 + (vWorld.xz-uProjectionVault.xy)/uProjectionVault.zw;
+    vec2 roofUV = 0.5 + (chapelPoint.xz-uProjectionVault.xy)/uProjectionVault.zw;
     if (min(roofUV.x,roofUV.y)>=0.0 && max(roofUV.x,roofUV.y)<=1.0) {
       vec3 skyGlass = texture(uCharacterProjection,vec2((slots-1.0+roofUV.x)/slots,roofUV.y)).rgb;
       lightFactor += skyGlass * (0.60 * max(n.y,0.0));
     }
-    float distanceToGlass = (uProjectionOrigin.x - vWorld.x) * uProjectionShape.w;
-    vec3 hit = vWorld + distanceToGlass * uProjectionDirection;
+    float distanceToGlass = (uProjectionOrigin.x - chapelPoint.x) * uProjectionShape.w;
+    vec3 hit = chapelPoint + distanceToGlass * uProjectionDirection;
     float bay = floor((hit.z - uProjectionOrigin.z) / uProjectionOrigin.w + 0.5);
     float u = 0.5 + uProjectionShape.z * (hit.z - uProjectionOrigin.z - bay * uProjectionOrigin.w) / uProjectionShape.x;
     float v = 1.0 - (hit.y - uProjectionOrigin.y) / uProjectionShape.y;
-    float hearthDistance = (uProjectionHearth.y - vWorld.z) / uProjectionDirection.z;
+    float hearthDistance = (uProjectionHearth.y - chapelPoint.z) / uProjectionDirection.z;
     bool onHearth = hearthDistance > 0.0 && hearthDistance < distanceToGlass;
     if (onHearth) {
-      hit = vWorld + hearthDistance * uProjectionDirection;
+      hit = chapelPoint + hearthDistance * uProjectionDirection;
       u = 0.5 + (hit.x - uProjectionHearth.x) / uProjectionHearth.z;
       v = 1.0 - (hit.y - 0.02) / uProjectionHearth.w;
       bay = slots-2.0;
@@ -4189,11 +4218,11 @@ uniform float uDiffuseFloor;`)
       vec2 margin = vec2(exp2(ceil(lod))*.5/float(atlasSize.y));
       vec2 sampleUV=clamp(vec2(u,v),margin,1.0-margin);
       vec3 transmission = textureLod(uCharacterProjection,vec2((bay+sampleUV.x)/slots,sampleUV.y),lod).rgb;
-      float incidence = dot(n,uProjectionDirection);
+      float incidence = dot(n,glassLight);
       if (uReceiveProjection == 2) {
         // Thin leaves transmit some light from the back. The waxy surface
         // returns a broader, lightly coloured highlight as it tips toward the eye.
-        vec3 halfVector = uProjectionDirection + normalize(viewTowardEye(vWorld));
+        vec3 halfVector = glassLight + normalize(viewTowardEye(vWorld));
         float facing = max(dot(n,halfVector)*inversesqrt(max(dot(halfVector,halfVector),1e-8)),0.0);
         leafSheen = transmission * (.21 * pow(facing,12.0) * max(incidence,0.0));
         incidence = max(incidence,-.38*incidence);
@@ -4287,7 +4316,9 @@ uniform float uDiffuseFloor;`)
       }
       let identity = canvas ? canvasSurfaces.get(surface) : 0;
       if (canvas && !identity) { identity = ++canvasSurfaceSerial; canvasSurfaces.set(surface, identity); }
-      if (program.canvasSurfaceId !== identity || canvas && program.canvasSurfaceVersion !== version) {
+      const filterRows=!!rec.geometry.filterRows;
+      if (program.canvasSurfaceId !== identity || program.filterRows!==filterRows || canvas && program.canvasSurfaceVersion !== version) {
+        program.filterRows=filterRows;
         gl.uniform1f(program.u.uCanvasSurface, canvas ? (surface.softVolume ? 3 : surface.blend ? 2 : 1) : 0);
         gl.uniform1f(program.u.uCanvasFeed, feedReady ? 1 : 0);
         // Keep only a number: an idle depth program must never retain a departed scene's canvas.
@@ -4300,7 +4331,7 @@ uniform float uDiffuseFloor;`)
           gl.uniform2f(program.u.uCanvasScale, (surface.width || canvas.width) / canvas.width, (surface.height || canvas.height) / canvas.height);
           const bg = surface.background;
           gl.uniform3f(program.u.uCanvasBackground, bg ? bg[0] / 255 : 0, bg ? bg[1] / 255 : 0, bg ? bg[2] / 255 : 0);
-          if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,-2,surface.rain.washStart||0,surface.rain.washScale||0);
+          if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,filterRows?-3:-2,surface.rain.washStart||0,surface.rain.washScale||0);
           else if (surface.lunar) gl.uniform3f(program.u.uCanvasCurve, -1, 0, 0);
           else if (surface.curve) gl.uniform3fv(program.u.uCanvasCurve, surface.curve);
           else gl.uniform3f(program.u.uCanvasCurve, 0, 0, 0);
@@ -5426,6 +5457,8 @@ uniform float uDiffuseFloor;`)
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
       stableCasters=opts.stableShadowCasters===true;
+      fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
+      fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       scopedView = !!opts.viewRoots;
       if (scopedView) {
         for (const node of opts.viewRoots) {

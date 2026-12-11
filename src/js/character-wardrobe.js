@@ -20,7 +20,10 @@
   const supports = (cave, id, slim = cave?.template?.traits.slim) => {
     const slot = W.SLOT.get(id), dress = own(cave);
     if (!slot || id === "hat" || !cave?.template || !cave.parts?.head) return false;
-    if (id === "pet") return !!cave.parts.dog;
+    if (id === "pet") return true;
+    // A baked character (character-baked.js) made from code this page does not have can be built no other way, so it
+    // can choose a companion, size it, and wear a mask on a head it did not shape itself.
+    if (cave.template.baked && !BL.characterBaked.reproducible(cave.traits)) return id === "mask" && !(dress.model || dress.skull);
     if (id === "body" || id === "height") return !dress.model || REVIEWED_BODIES.has(cave.traits.name.toLowerCase());
     // An Ooga's own colours, where its file does not paint its body itself; eyes only where it draws none of its own.
     if (id === "skin" || id === "hairColor") return !dress.model;
@@ -97,8 +100,9 @@
     if (paint.length) traits.paint = paint;
     if (weapon) traits.weapon = weapon;
     // The pet's size is its own, set on its node (`setPet`), so it builds nothing again.
-    const pet = value && value.pet && supports(cave, "pet") ? value.pet.size : 0;
-    return { key: keys.join(","), traits, body, axe, mask, maskKey: mask ? (mask.version || "none") + "@" + mask.size + "@" + h : "", pet };
+    const species = value?.pet?.species || "";
+    const pet = value?.pet && (species || cave.parts.dog) ? value.pet.size : 0;
+    return { key: keys.join(","), traits, body, axe, mask, maskKey: mask ? (mask.version || "none") + "@" + mask.size + "@" + h : "", pet, species };
   };
   // Each node of a build, by the node of the character's first build it was made beside: two builds of one character
   // have the same nodes in the same places. Null where they do not.
@@ -119,33 +123,61 @@
     return map;
   };
   const at = (map, node) => map === IDENTITY ? node : map.get(node);
-  const swap = (cave, state, target) => {
+  const swap = (cave, state, target, livePet = false) => {
     const from = state.current, base = state.base, mapFrom = mapping(base, from), mapTo = mapping(base, target);
     if (mapFrom === undefined || mapTo === undefined) return false;
+    const dog = cave.parts.dog, nextDog = target.parts.dog;
+    if (livePet) {
+      const mapsTo = (node, next) => node ? at(mapTo, BL.models.templateNode(node)) === next : !next;
+      if (!mapsTo(dog, nextDog) || (dog && (!!dog.reptile !== !!nextDog.reptile || !mapsTo(dog.tail, nextDog.tail)
+        || !!dog.spine !== !!nextDog.spine || dog.spine?.some((joint, i) => !mapsTo(joint, nextDog.spine[i]))
+        || (dog.legs?.length || 0) !== (nextDog.legs?.length || 0)
+        || dog.legs?.some((leg, i) => !mapsTo(leg, nextDog.legs[i]))))) return false;
+    }
     const closed = cave.parts.head.geometry === cave.headClosed;
     // A part where the old build left it (or turned it) goes where the new one puts it: a female build's arms and legs
     // stand closer in. One the crew has posed away keeps its pose, and the next pose reads the new build's measures.
     const resting = (v, w) => v.x === w.x && v.y === w.y && v.z === w.z;
     const follow = (v, w) => { v.x = w.x; v.y = w.y; v.z = w.z; };
-    const visit = (node) => {
-      // The pet keeps the size its file built it at, whatever height its Ooga is worn at (its own is the Pet slot's).
-      if (node === cave.parts.dog) return;
+    const visit = (node, petBranch = false) => {
+      const petRoot = node === dog;
+      // An outfit never changes the pet, whose size is its own slot. A new published revision visits it once,
+      // separately: a walking pet is parented to the scene, not to the Ooga.
+      if (petRoot && !petBranch) return;
       const source = BL.models.templateNode(node);
       if (source) {
         const a = at(mapFrom, source), b = at(mapTo, source);
         if (a && b && a !== b) {
-          if (node.geometry === a.geometry) node.geometry = b.geometry;
-          else if (from.tint && node.geometry && from.tint.get(a.geometry) === node.geometry) node.geometry = target.tint?.get(b.geometry) || b.geometry;
+          if (from.tint && node.geometry && node.geometry !== a.geometry && from.tint.get(a.geometry) === node.geometry)
+            node.geometry = target.tint?.get(b.geometry) || b.geometry;
+          // An attached NPC pet can still show a mesh from an older build. A published pet is authoritative for
+          // its own authored nodes; the live pack and other scene children have no template mapping and stay put.
+          else if (petBranch || node.geometry === a.geometry) node.geometry = b.geometry;
           if (node !== cave.root) {
-            if (resting(node.position, a.position)) follow(node.position, b.position);
+            if ((!petRoot || !cave.pet) && resting(node.position, a.position)) follow(node.position, b.position);
             if (resting(node.scale, a.scale)) follow(node.scale, b.scale);
-            if (resting(node.rotation, a.rotation)) follow(node.rotation, b.rotation);
+            if (petBranch && !petRoot) {
+              // The gait drives leg pitch and tail pitch/yaw. Keep those moving angles, but apply
+              // the authored axes even when the rest of the rotation vector is no longer at rest.
+              const walking = cave.pet && dog.legs, tail = walking && node === dog.tail;
+              const leg = walking && dog.legs.includes(node);
+              if (!tail && !leg) node.rotation.x = b.rotation.x;
+              if (!tail && !cave.pet?.reptile?.tail.includes(node) && !dog.spine?.includes(node)) node.rotation.y = b.rotation.y;
+              node.rotation.z = b.rotation.z;
+            } else if (petRoot && cave.pet) {
+              // The follower drives yaw/roll and a ride uses a quaternion. The model still owns its pitch.
+              node.rotation.x = b.rotation.x;
+            } else if (resting(node.rotation, a.rotation)) follow(node.rotation, b.rotation);
           }
         }
       }
-      for (const child of node.children) visit(child);
+      for (const child of node.children) visit(child, petBranch);
     };
     visit(cave.root);
+    if (livePet && dog) {
+      visit(dog, true);
+      dog.packAt = nextDog.packAt ? { ...nextDog.packAt } : undefined;
+    }
     const weaponChanged = from.skins.club.default !== target.skins.club.default;
     cave.headOpen = target.headOpen; cave.headClosed = target.headClosed;
     cave.parts.head.geometry = closed ? target.headClosed : target.headOpen;
@@ -161,6 +193,7 @@
       if (Number.isFinite(cave.baseY)) cave.baseY += lift;
       // The pet stands on the ground, which its Ooga's hip is now `lift` further over (crew.js `attachPet`).
       if (cave.pet) cave.pet.lift -= lift;
+      if (state.nativePet) state.nativePet.lift -= lift;
     }
     cave.tint = target.tint; cave.gunHeadBounds = target.gunHeadBounds;
     if (cave.skins.club.default === from.skins.club.default) cave.skins.club.default = target.skins.club.default;
@@ -182,6 +215,7 @@
       node.position.x = shown.position.x; node.position.y = shown.position.y; node.position.z = shown.position.z;
       node.rotation.x = shown.rotation.x; node.rotation.y = shown.rotation.y; node.rotation.z = shown.rotation.z;
     }
+    if (livePet && cave.pet && nextDog) BL.crew?.refreshPet?.(cave, nextDog);
     return true;
   };
   // The pet at `size` per cent of the size its file built it (0: that size), its lying-down drop with it.
@@ -190,8 +224,40 @@
     if (!node) return;
     if (!state.petScale) state.petScale = { x: node.scale.x, y: node.scale.y, z: node.scale.z };
     const k = size ? size / 100 : 1;
+    // Planted feet are stored in world space. Replant them at the new reach on the next pose.
+    if (cave.pet?.reptile && node.scale.x !== state.petScale.x * k) BL.reptileGait.release(cave.pet.reptile);
     node.scale.x = state.petScale.x * k; node.scale.y = state.petScale.y * k; node.scale.z = state.petScale.z * k;
     if (cave.pet && node.legs) cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
+  };
+  // A native companion can already be following its owner in the scene. Keep that rig for Original.
+  const setSpecies = (cave, state, species) => {
+    if (species === state.species) return;
+    if (!state.species) {
+      setPet(cave, state, 0);
+      state.nativeDog = cave.parts.dog;
+      state.nativePet = cave.pet;
+      state.nativeParent = cave.parts.dog?.parent;
+    }
+    const old = cave.parts.dog;
+    if (old?.parent) removeChild(old.parent, old);
+    state.petScale = null;
+    state.species = species;
+    if (species) {
+      cave.pet = null;
+      const node = cave.parts.dog = BL.reptilePets.create(species,cave);
+      addChild(cave.root,node);
+      cave.attachCompanion?.(cave);
+    } else {
+      cave.pet = state.nativePet;
+      if (state.nativeDog) {
+        cave.parts.dog = state.nativeDog;
+        if (cave.pet) {
+          cave.pet.warm = false;
+          addChild(state.nativeParent, state.nativeDog);
+        } else addChild(cave.root,state.nativeDog);
+      } else delete cave.parts.dog;
+      state.nativeParent = state.nativeDog = state.nativePet = null;
+    }
   };
   const MASK_AT = [0, 2.5, 3];
   const setMask = (cave, state, mask) => {
@@ -208,24 +274,49 @@
       addChild(head, state.mask = node);
     }
   };
+  // A baked revision made from this page's code of its character (character-baked.js `reproducible`) is that code wearing
+  // `made.worn`: the look its owner keeps in their repository, the base any other wardrobe is worn from. Anything
+  // else's base is its own look. `OWN` names the code's own look where the base wears something.
+  const OWN = "own";
+  const bakedWorn = (cave) => {
+    const made = cave?.traits && BL.characterBaked.reproducible(cave.traits) ? cave.traits.baked.made : null;
+    if (!made) return null;
+    const out = {};
+    for (const id of W.WORN) if (made.worn[id]) { try { out[id] = W.choice(id, made.worn[id]); } catch { /* not this page's piece */ } }
+    return out;
+  };
+  // The key of the look a body was built in, or null while a piece of it is not on this page yet.
+  const keyOfBase = (cave) => { const look = cave.template.baked ? bakedWorn(cave) : null; if (!look) return ""; const r = resolve(cave, look); return r ? r.key : null; };
+  // The slots that go on over a body, saved with the account whoever publishes the Ooga; the rest are its look, which a
+  // character published from its owner's repository keeps there (equipment.js `compose`, the studio's Save).
+  const EQUIPPED = Object.freeze(["pet", "mask", "weapon"]);
+  const split = (value, equipped) => {
+    if (!value) return null;
+    const out = {};
+    for (const id of W.WORN) if (value[id] && EQUIPPED.includes(id) === equipped) out[id] = value[id];
+    return Object.keys(out).length ? out : null;
+  };
+  // What a body of a published character wears: its repository's look under the account's equipment.
+  const compose = (cave, value) => { const look = bakedWorn(cave); return look ? { ...look, ...split(value, true) } : value; };
   // Dresses the body in a saved wardrobe (null: its own look). False while a piece is not on this page yet, or when the
   // body cannot be built again the same way (a likeness made otherwise), which leaves it as it was.
   const apply = (cave, value) => {
     if (!cave?.template) return value === null;
     let state = worn.get(cave);
-    const r = resolve(cave, value);
-    if (!r) return false;
-    if (!state && !r.key && !r.maskKey && !r.pet) return true;
-    if (state && state.key === r.key && state.maskKey === r.maskKey && state.pet === r.pet) return true;
-    if (!state) worn.set(cave, state = { base: cave.template, current: cave.template, key: "", maskKey: "", mask: null, nativeVisible: null, axe: cave.traits.stoneAxe, pet: 0, petScale: null });
+    const r = resolve(cave, value), baseKey = state ? state.baseKey : keyOfBase(cave);
+    if (!r || baseKey === null) return false;
+    if (!state && r.key === baseKey && !r.maskKey && !r.pet) return true;
+    if (state && state.key === r.key && state.maskKey === r.maskKey && state.pet === r.pet && state.species === r.species) return true;
+    if (!state) worn.set(cave, state = { base: cave.template, current: cave.template, key: baseKey, baseKey, maskKey: "", mask: null, nativeVisible: null, axe: cave.traits.stoneAxe, pet: 0, species: "", petScale: null });
     let target = null;
     if (state.key !== r.key) {
       target = state.base;
-      if (r.key) {
+      if (r.key !== state.baseKey) {
         // The roster's, or the cast's where a page has no roster (Ooga Chat's island view).
         const fresh = (BL.contributors || BL.characters).traitsFor(cave.traits.name);
-        if (fresh.height !== state.base.traits.height || !!fresh.slim !== !!state.base.traits.slim) return false;
-        target = BL.models.templateFor({ ...fresh, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) });
+        // (A baked base was drawn wearing its repository's look, and is made again from the same code.)
+        if (!state.base.baked && (fresh.height !== state.base.traits.height || !!fresh.slim !== !!state.base.traits.slim)) return false;
+        target = BL.models.templateFor({ ...fresh, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key || OWN, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) });
       }
     }
     // The hat is fitted to the head under it and to the headgear left showing, which a mask hides: it comes off while
@@ -241,10 +332,37 @@
     }
     if (state.maskKey !== r.maskKey) { setMask(cave, state, r.mask); state.maskKey = r.maskKey; }
     if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
-    if (state.pet !== r.pet) { setPet(cave, state, r.pet); state.pet = r.pet; }
+    if (state.pet !== r.pet || state.species !== r.species) { setSpecies(cave,state,r.species); setPet(cave, state, r.pet); state.pet = r.pet; }
     BL.crew?.refreshBody(cave);
     return true;
   };
-  const wearing = (cave) => { const state = worn.get(cave); return state && (state.key || state.maskKey || state.pet) ? state.key + "|" + state.maskKey + (state.pet ? "|pet@" + state.pet : "") : ""; };
-  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), supports, wearing };
+  const wearing = (cave) => { const state = worn.get(cave); return state && (state.key !== state.baseKey || state.maskKey || state.pet) ? state.key + "|" + state.maskKey + (state.pet ? "|pet@" + state.species + state.pet : "") : ""; };
+  // A body rebuilt from a new revision of its character (character-live.js): `base` the template its nodes were cloned
+  // from, false where the two builds differ in shape.
+  const rebuild = (cave, base, target) => swap(cave, { base, current: cave.template }, target, true);
+  // Back to the build the body was made in, all it wore taken off, and forgotten (a new revision is coming).
+  const reset = (cave) => {
+    const state = worn.get(cave);
+    if (!state) return true;
+    const hat = BL.characterEquipment?.detach(cave);
+    if (state.current !== state.base && !swap(cave, state, state.base)) { if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size); return false; }
+    cave.template = state.base; cave.traits.stoneAxe = state.axe;
+    setMask(cave, state, null); setSpecies(cave,state,""); setPet(cave, state, 0);
+    worn.delete(cave);
+    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
+    return true;
+  };
+  // The Ooga wearing `look` as a baked revision for its owner's repository (the studio's Save): built from this page's
+  // code of it, so only a character this page has the code of. Null while a piece is not on this page yet.
+  const bake = (cave, look) => {
+    const fresh = (BL.contributors || BL.characters).traitsFor(cave.traits.name), character = BL.characters.get(cave.traits.name);
+    if (!character?.source) throw new Error("This Ooga is not built from code this page has");
+    const r = resolve(cave, split(look, false));
+    if (!r) return null;
+    const traits = { ...fresh, baked: undefined, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key || undefined, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) };
+    const body = BL.models.caveman(traits);
+    return BL.characterBaked.bake(body.template, body.bareHead(), character, split(look, false) || {});
+  };
+  // `forget` drops what this module kept of a body whose nodes its holder has just replaced with a fresh build (crew.js `renewBody`).
+  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), forget: (cave) => worn.delete(cave), supports, wearing, rebuild, reset, bake, compose, split, bakedWorn, EQUIPPED };
 })();

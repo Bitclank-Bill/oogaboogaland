@@ -51,8 +51,9 @@
   const NAVIGATION_OFFSETS = [0, -0.75, 0.75, -1.5, 1.5];
   const NAVIGATION_SIDES = [0, -0.75, 0.75, -1.5, 1.5, -2.25, 2.25, -3, 3];
   const NAVIGATION_DEPTHS = [0, 1.5, -1.5, 3, -3, 4.5, -4.5], NAVIGATION_SAME_DEPTH = [0];
+  // The menu's Leave off a bridged land or out of HQ stands this far on past the bridge's end or the mouth.
+  const LEAVE_STEP = 8, LEAVE_NEAR = { x: 0, y: 0, z: 0 }, LEAVE_FAR = { x: 0, y: 0, z: 0 };
   const AREA_COLUMN = { caveIndex: 0, floor: 0, ceiling: 0 };
-  const ENTER_DIST = 10, ENTER_DUR = 0.45;
   const FLY_BOUND = RADIUS + JET_SPEED * JET_MOVE_SECONDS + 8;
   // ABYSS_FLOOR is an unseen support that keeps hop integration finite until the visible abyss fall ends.
   const ABYSS_FLOOR = -120, ABYSS_RESPAWN_Y = -60;
@@ -681,7 +682,7 @@
   const CLANKER_CAVITY = { floor: 0, ceiling: 0, caveIndex: 0 };
   const JETPACK_HUD_STATE = { owned: false, equipped: false, fuel: 1, blocked: false };
   let bifrostWalk = null;
-  let enteringTween = null, factoryDeparting = false, bifrostDeparting = false, factoryHeld = false;
+  let factoryDeparting = false, bifrostDeparting = false, factoryHeld = false;
   // The walk through the Lightning Factory's shield (factoryGlide): which way, the Ooga it walks, how long it has
   // walked, where the Ooga stood the frame before and whether it is through. `eyes` is the view through the walk, and
   // coming back out the Ooga walks on `stop` metres past the shield.
@@ -3855,7 +3856,7 @@
     const p = cave.root.position;
     fx.burst(p.x, p.y + 0.7, p.z, 14, [SPARK, DUST], 2.2);
     fx.say(cave, "OOGA FLY!", 2);
-    hud.toast("Jetpack!");
+    hud.toast("Jetpack on!");
     if (cave.jetRecovering) hud.hint("Fuel recovering · wait until the gauge is above 20%", 5000);
     return true;
   };
@@ -6448,7 +6449,7 @@
       case "clanker":
         return `🦍 ${o.entry.owner.traits.display}`;
       case "cave":
-        return o.slot.status === "open" ? o.slot.scene === "lab" ? `${o.slot.name} · island workshop` : o.slot.title ? `${o.slot.name} · ${o.slot.title}` : walkedInto(o.slot) ? `${o.slot.name} · walk in through the cave` : `${o.slot.name} · tap to enter` : o.slot.status === "headquarters" ? "Headquarters · walk down the ramp" : o.slot.status === "mirror" ? `${o.slot.name} · mirror` : o.slot.status === "sleeping" ? "A project sleeps here · zzz" : o.slot.soon ? `${o.slot.name} · coming soon` : "An empty cave";
+        return o.slot.status === "open" ? o.slot.scene === "lab" ? `${o.slot.name} · island workshop` : o.slot.title ? `${o.slot.name} · ${o.slot.title}` : `${o.slot.name} · walk in through the cave` : o.slot.status === "headquarters" ? "Headquarters · walk down the ramp" : o.slot.status === "mirror" ? `${o.slot.name} · mirror` : o.slot.status === "sleeping" ? "A project sleeps here · zzz" : o.slot.soon ? `${o.slot.name} · coming soon` : "An empty cave";
       case "arcade-cabinet":
         return arcadeMouth.entrance.tip(o);
       case "lab-door":
@@ -6587,7 +6588,7 @@
     const o = hit.owner;
     if (hit.node === mirrorCave.node || o.kind === "repo-totem" && onMergeRock() || o.kind === "cave-sign" || o.kind === "room-sign" || o.kind === "den-poster" || o.kind === "sphere-key" || o.kind === "sphere-directory"
       || o.kind === "lab-link" || o.kind === "piece" || o.kind === "book") return "object";
-    if (o.kind === "cave") return o.slot.status === "open" && !walkedInto(o.slot) ? "object" : "none";
+    if (o.kind === "cave") return "none";
     if (o.kind === "prop" && RETICLE_PROPS.has(o.prop)) return "object";
     return "none";
   };
@@ -6679,7 +6680,7 @@
         hud.toast("Vines and planks. The Mempool is across.");
         break;
       case "timechainentrance":
-        navigate("timechain");
+        hud.toast("Walk across the bridge to the keypad beside the doors.");
         break;
       case "timechainbridge":
         hud.toast("Timechain Island · walk across the wooden bridge to the Sphere's doors.");
@@ -6817,10 +6818,6 @@
     useNearbyAction(action);
     return true;
   };
-  const releaseForScene = () => {
-    pilot.release(true);
-    hud.tooltip.hide();
-  };
   // The Arcade cave's doors and cabinets, handed this visit's controls (arcade-entrance.js).
   const bindArcadeEntrance = (ctx) => {
     if (!arcadeMouth) return;
@@ -6832,31 +6829,6 @@
     if (!labDoor) return;
     labDoor.entrance.bind({ pilot, crew, input, hud, ctx, world, go, camera, followMin: FOLLOW.min,
       setEntering: (on) => { entering = on; }, grab: () => { factoryWalk.grab = true; labDoor.snap = true; } });
-  };
-  const enterScene = (view, id) => {
-    if (entering) return;
-    if (copyOn) return hud.toast(COPY_SEALED);
-    // A game still being built is unregistered unless the page opted in (director.js, `wip`).
-    if (!BL.scenes[id]) return hud.toast("Not open yet. Ooga still building it.");
-    entering = true;
-    releaseForScene();
-    if (id === "arcade" && arcadeMouth) arcadeMouth.snap = true;
-    const orbit = pilot.orbit;
-    const from = { x: orbit.tx, y: orbit.ty, z: orbit.tz, dist: orbit.dist, yaw: orbit.yaw };
-    const turn = Math.atan2(Math.sin(view.yaw - from.yaw), Math.cos(view.yaw - from.yaw));
-    orbit.target = view.target;
-    orbit.tYaw = from.yaw + turn;
-    orbit.tPitch = view.pitch;
-    orbit.tDist = ENTER_DIST;
-    enteringTween = addTween({
-      dur: ENTER_DUR, ease: ease.inOutQuad, update: (k) => {
-        orbit.tx = lerp(from.x, view.target.x, k);
-        orbit.ty = lerp(from.y, view.target.y, k);
-        orbit.tz = lerp(from.z, view.target.z, k);
-        orbit.dist = lerp(from.dist, ENTER_DIST, k);
-        orbit.yaw = from.yaw + turn * k;
-      }, done: () => { enteringTween = null; go(id); }
-    });
   };
   // The Lightning Factory's shield: the lab's phase plane set further down the tunnel. Nothing works at this
   // mouth to keep it rippling as the lab's crew does, so it hums on its own, a glyph wave every fraction of a
@@ -7242,17 +7214,6 @@
     image.src = out.toDataURL("image/jpeg", 0.9);
     return { width: w, height: h, load: () => image, eye: V.eye, from, across: V.across, up: V.up, down: V.down };
   };
-  // Whoever the visitor is playing goes in with them, as world.pilot; a scene that has a use for it
-  // takes it on the way in.
-  // The Factory shield is walked through; Arcade entry uses the nearby action key/button, never a cave tap.
-  const walkedInto = (slot) => slot.scene === "factory" || slot.scene === "arcade";
-  const enterCave = (slot) => {
-    if (slot.scene === "lab") return;
-    if (!slot.scene) { if (slot.place) navigate(slot.place); return; }
-    if (entering) return;
-    world.pilot = pilot.player ? pilot.player.traits.name : null;
-    enterScene(presets[slot.scene], slot.scene);
-  };
   const selectDebugGorilla = (entry) => {
     if (entry && !DEBUG_GORILLA_MOVE && !DEBUG_GORILLA_RAGE) return false;
     if (DEBUG_GORILLA_RAGE && entry && !clankers.debugRage(entry)) return false;
@@ -7376,8 +7337,7 @@
         hud.toast(tooltipFor(hit));
         break;
       case "cave":
-        if (o.slot.status === "open" && !walkedInto(o.slot)) enterCave(o.slot);
-        else hud.toast(tooltipFor(hit));
+        hud.toast(tooltipFor(hit));
         break;
       case "arcade-cabinet":
         arcadeMouth.entrance.tap(o);
@@ -7814,8 +7774,9 @@
     return true;
   };
   // `look`: the map's and the views' buttons. With an Ooga driven they only look at the place (pilot.js `look`): the Ooga
-  // stays where it stands, driven, and a movement brings the view back to it. Arrivals and respawns travel.
-  const navigate = (name, respawn = false, preserveActor = !respawn, look = false) => {
+  // stays where it stands, driven, and a movement brings the view back to it. Arrivals and respawns travel. `outward`:
+  // the menu's Leave, out of a cave or up a level, where the view may end in rock; it starts at the body.
+  const navigate = (name, respawn = false, preserveActor = !respawn, look = false, outward = false) => {
     // The Observatory (its route, /observatory): stand before the mirror, then the chamber takes the Ooga in through it
     // on its next frame, as a crossing would (architect-cave.js `admit`).
     if (name === "observatory") {
@@ -7902,6 +7863,16 @@
       setVec(target, a.x, a.y + (player ? 1.4 : 2.4), a.z + (player ? 4 : 10));
       pitch = player ? 0.2 : 0.24;
       dist = player ? 6 : 12;
+    } else if (name.startsWith("leave-") && player && (bridgeDoor(name.slice(6), false, LEAVE_NEAR) && bridgeDoor(name.slice(6), true, LEAVE_FAR)
+      || name === "leave-hq" && mouthOf("hq", player.root.position.x, player.root.position.z))) {
+      // The menu's Leave (`wayOut`): onto the island a few metres past a bridged land's bridge, looking back at it, or
+      // before HQ's nearer mouth, looking out from it.
+      const m = name === "leave-hq" ? mouthOf("hq", player.root.position.x, player.root.position.z) : null;
+      if (m) { LEAVE_NEAR.x = m.x; LEAVE_NEAR.z = m.z; }
+      yaw = m ? m.ry : Math.atan2(LEAVE_NEAR.x - LEAVE_FAR.x, LEAVE_NEAR.z - LEAVE_FAR.z);
+      x = LEAVE_NEAR.x + Math.sin(yaw) * LEAVE_STEP; z = LEAVE_NEAR.z + Math.cos(yaw) * LEAVE_STEP;
+      const look = m ? 3 : -LEAVE_STEP;
+      setVec(target, x + Math.sin(yaw) * look, island.surfaceAt(x, z) + 1.4, z + Math.cos(yaw) * look);
     } else if (underground) {
       z = 6;
       setVec(target, 0, (basement ? island.headquarters.basement.floor : island.headquarters.floor) + 0.8, 0);
@@ -7912,7 +7883,7 @@
     let found = false;
     // Mouth approaches and the Bifrost stair foot need room on both axes:
     // a wide body can overlap the whole arrival row but fit farther forward.
-    const depths = name === "lab" || name === "mirror" || name === "factory" || name === "bca" || name === "bifrost" ? NAVIGATION_DEPTHS : NAVIGATION_SAME_DEPTH;
+    const depths = name === "lab" || name === "mirror" || name === "factory" || name === "bca" || name === "bifrost" || name.startsWith("leave-") ? NAVIGATION_DEPTHS : NAVIGATION_SAME_DEPTH;
     if (randomPile) { PILE_ARRIVAL_SEARCH.next = 0; PILE_ARRIVAL_SEARCH.angle = Math.random() * Math.PI * 2; }
     const arrivals = randomPile ? 192 : depths.length * NAVIGATION_SIDES.length;
     for (let arrival = 0; arrival < arrivals; arrival++) {
@@ -7977,7 +7948,7 @@
         eyeZ = (player ? p.z : target.z) + Math.cos(destination.yaw) * Math.cos(viewPitch) * arrivalDist;
       }
       if (!navigationClearAt(eyeX, eyeY - CAMERA_RADIUS, eyeZ, CAMERA_RADIUS, CAMERA_RADIUS * 2)) {
-        if (!saved) continue;
+        if (!saved && !outward) continue;
         // A spot in a cave has rock behind it: the eye starts at the body, and the camera's own collision settles it.
         eyeX = p.x; eyeY = p.y + FOLLOW.y; eyeZ = p.z;
       }
@@ -7999,7 +7970,6 @@
     }
     if (travel && !controller.travel(p)) return "That character cannot travel right now.";
     if (!travel && clankerPlay.active) clankerPlay.release();
-    if (enteringTween) { enteringTween.alive = false; enteringTween = null; }
     entering = false;
     cameraPreviousValid = cameraTerrainValid = cameraTerrainRecovering = cameraManualContact = false;
     cameraUnrestricted = cameraReentering = false;
@@ -9123,7 +9093,7 @@
     if (arcadeMouth?.entrance.walk?.holding) { hud.toast("Finish walking through Ooga Arcade's doors first"); return false; }
     if (labDoor?.entrance.walk?.holding) { hud.toast("Finish walking through the lab's doors first"); return false; }
     const refusal = mayDriveOoga(cave);
-    if (refusal) { hud.toast(refusal); return false; }
+    if (refusal) { if (!BL.net.unsaid(refusal)) hud.toast(refusal); return false; }
     if (cave.remoteControlled || cave.ghostTrack) { hud.toast(`Someone is already driving ${cave.traits.display}`); return false; }
     if (!cave.avatar && (crew.stateOf(cave) === "away" || cave.state !== "working" && cave.state !== "chilling" && cave.state !== "sleeping")) {
       hud.toast(`${cave.traits.display} is in another place`);
@@ -9146,7 +9116,7 @@
     if (arcadeMouth?.entrance.walk?.holding) { hud.toast("Finish walking through Ooga Arcade's doors first"); return false; }
     if (labDoor?.entrance.walk?.holding) { hud.toast("Finish walking through the lab's doors first"); return false; }
     const refusal = BL.net.mayDriveGorilla(entry.owner.traits.name);
-    if (refusal) { hud.toast(refusal); return false; }
+    if (refusal) { if (!BL.net.unsaid(refusal)) hud.toast(refusal); return false; }
     if (entry.remoteControlled || entry.ghostTrack) { hud.toast("Someone is already driving that gorilla"); return false; }
     return clankerPlay.possess(entry);
   };
@@ -9175,7 +9145,7 @@
       let refusal = BL.net.mayDriveGorilla(gorilla.owner.traits.name);
       if (!refusal && released && released.name === gorilla.netBody) refusal = "That gorilla is no longer yours to drive";
       BL.net.state.released = null;
-      if (refusal) { clankerPlay.release(); hud.toast(refusal); ownOogaClaimed = false; }
+      if (refusal) { clankerPlay.release(); if (!BL.net.unsaid(refusal)) hud.toast(refusal); ownOogaClaimed = false; }
       claimOwnOoga();
       return;
     }
@@ -9186,7 +9156,7 @@
     BL.net.state.released = null;
     if (!refusal) { claimOwnOoga(); return; }
     pilot.release(true);
-    hud.toast(refusal);
+    if (!BL.net.unsaid(refusal)) hud.toast(refusal);
     ownOogaClaimed = false;
     // The Ooga taken up in its place stands where this one stood, in the same view.
     claimView = claimArrival = true;
@@ -9440,7 +9410,7 @@
   const DOOR_Y = 1.6;
   const HQ_MOUTHS = new Set(BL.caves.slots.filter((slot) => slot.status === "headquarters").map((slot) => slot.id));
   let doorZones = null, doorIsland = null;
-  const mouthDoor = (zone, out, nearX, nearZ) => {
+  const mouthOf = (zone, nearX, nearZ) => {
     if (doorIsland !== island) {
       doorIsland = island;
       doorZones = island.mouths.map((m) => CAVE_ZONES[m.id] || (HQ_MOUTHS.has(m.id) ? "hq" : `cave-${String(m.id).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 27)}`));
@@ -9451,8 +9421,11 @@
       const m = island.mouths[i], distance = Number.isFinite(nearX) ? (m.x - nearX) * (m.x - nearX) + (m.z - nearZ) * (m.z - nearZ) : 0;
       if (distance < bestDistance) { bestDistance = distance; best = i; }
     }
-    if (best < 0) return false;
-    const m = island.mouths[best];
+    return best < 0 ? null : island.mouths[best];
+  };
+  const mouthDoor = (zone, out, nearX, nearZ) => {
+    const m = mouthOf(zone, nearX, nearZ);
+    if (!m) return false;
     out.x = m.x; out.y = m.floorY + DOOR_Y; out.z = m.z;
     return true;
   };
@@ -11852,8 +11825,6 @@
     if (bifrostIsle) bifrostIsle.snap = false;
     // Heimdall's horn closes its sound as a full leave does; his next blast opens it again.
     if (bifrostIsle) bifrostIsle.heimdall.dispose();
-    if (enteringTween) enteringTween.alive = false;
-    enteringTween = null;
     // The director clears every tween after leave without running its `done`. The pile's fruit in the air goes back
     // to its queue; the island's other tweens (a prop's wobble, a crate opening, a build coming down) finish now, so
     // nothing is left tilted, busy or half-shrunk for the next visit.
@@ -13050,9 +13021,8 @@
       }
     });
     entering = false;
-    enteringTween = null;
     now = 0;
-    hud.onPreset(name => { if (!cloudHopper?.active && !factoryDeparting && !bifrostDeparting && !islandGuide.holding) navigate(name, false, true, true); });
+    hud.onPreset(name => { if (!clankerPlay.active && !cloudHopper?.active && !factoryDeparting && !bifrostDeparting && !islandGuide.holding) navigate(name, false, true, true); });
     hud.setDetachedView("pile");
     hud.setDestinations(["pile", "lab", "mirror", "underground", "basement", "mempool", "factory", "arcade", "bca", "gate", "bifrost", "timechain", "repos"]);
     hud.onAction((action, value) => {
@@ -13068,7 +13038,8 @@
       if (action === "reset") resetDemo();
       else if (action === "act") pilot.action();
       else if (action === "mode-preset") {
-        (clankerPlay.active ? clankerPlay : pilot).freeCursor();
+        if (clankerPlay.active) return "Follow the Map directions on foot.";
+        pilot.freeCursor();
         return navigate(value, false, true, true);
       }
       else if (action.startsWith("mode-")) pilot.modeAction(action);
@@ -13468,8 +13439,6 @@
     chalkboard = null;
     clearCutawayHidden();
     uiGuideObjects = null; uiGuidesReady = false;
-    if (enteringTween) enteringTween.alive = false;
-    enteringTween = null;
     window.clearInterval(stateTimer);
     if (unsubscribeActivity) unsubscribeActivity();
     unsubscribeActivity = null;
@@ -13800,7 +13769,7 @@
     if (!hubScene.navigationReady) return "Finish the current interaction first.";
     // A chat's copy keeps the main island alone, HQ and its basement open under it.
     if (copyOn && (name === "mempool" || name === "repos" || name === "timechain" || name === "bifrost")) return COPY_SEALED;
-    return clankerPlay?.active ? clankerPlay.travelRefusal() : "";
+    return clankerPlay?.active ? "Follow the Map directions on foot." : "";
   };
   const MAP_ZONES = { pile: "outside", gate: "outside", lab: "lab", mirror: "mirror", factory: "factory.hall", arcade: "arcade.hall", bca: "bca", underground: "hq", basement: "hq", mempool: "rainforest", bifrost: "bifrost.chamber", timechain: "sphere", repos: "repos" };
   // Bearings lead to authored doors and bridge ends. They are not a collision-free walking path or auto-walk.

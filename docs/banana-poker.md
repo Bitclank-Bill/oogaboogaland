@@ -23,7 +23,9 @@ The local poker browser playthrough covers practice hands, the ₿IFRÖST return
 
 ## Exploring Banana Club
 
-Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. To find the Cypherpunk Lounge, walk the marble walkway behind the bar to the gap in its rail and cross the 210 m bridge: on piers over the pool, past the water's far edge where it spills into space, and on over open space to the chapel's floating island. From the walkway the whole pool is clear to its edge; only a standing bank of fog stands beyond it, the bridge running into it and the chapel's warm light glowing inside. The fog thickens from the water's edge until the hall is gone, the chapel takes its place unseen, and 30 m short of the island the fog lifts at once on the whole of it: the chapel on its rounded top, the low parapet round the rim and the rock hanging under it in space, roots trailing glowing nodules far below; turning back brings the same fog in reverse. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. Then go in through its front doors; the island can be walked all the way round the chapel, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then take it to the layered ice door to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
+Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. Walk through the open door and use **Act** at the eight treasury exhibits. The ledger shows your available chips. Cold Storage opens from the far end of the treasury.
+
+To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the 150 m marble bridge to the chapel island. Amber blocks float above scrolling code under the same brass-edged glass as the casino floor. Lanterns stand above bronze rings and gold diamonds along both rails. Farther along the bridge, flecks of amber light resolve into a ₿. Stars, lanterns and the chapel light reflect in the bridge’s softly glowing white marble. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then return to the treasury to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
 
 Once Cold Storage is open there is a second way in, from the island. A ring glows under the back of the ₿IFRÖST islet. Fly up into it on the jetpack and your Ooga rises out of an ice tube in Cold Storage, facing the room. While the room is locked, the ring says so once and the Ooga falls on. The founder’s pass, a big win and the twenty-first visit all open it, and the game reads them in one place, `game.coldStorageOpen()`.
 
@@ -31,17 +33,17 @@ Two alcoves are cut into Cold Storage's side walls. In one sits an ice copy of S
 
 The hourglass on the west side of the promenade shows the observed block height. Gold sand drains according to the time since the tip and the recent average block interval. When a new tip arrives, the height lifts and a two-tone chime sounds. For 15 seconds, orange light travels across the three chandeliers from the hourglass toward the vault. The block hash selects which crystal facets and table bank catch the light first. With reduced motion, the chandeliers brighten together, hold steady, and fade gradually. On compact screens, one shaft lights up and reflections concentrate on the watched or nearest table. Opening the room on an existing tip is quiet. The sound follows the room audio controls.
 
-Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the deck. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques across the terrace from the booth rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
+Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques across the terrace from the booth rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
 
 Use **Act** by a booth cushion or select it to sit facing its circular firepit. Move or use **Act** again to stand.
 
-At either end of the terrace, follow the marble walkway around the casino. It passes behind the bars and Genesis Vault, with views over the whale basin, and returns to the opposite end of the terrace.
+At either corner stair, descend through the dry gallery to the public aquarium lounge. Two poker suites open off each level. Sign in and use **Act** at an available door to start a private session. At the door you can issue a single-use invitation, allow a guest by account or online login, or revoke access. A guest redeems the link at the matching door, walks in, then chooses a chair and buy-in at the table. The lounge and stairs are public.
 
-Fly above the eastern cornice and release Jump over the glass to land. You can walk along the curved roof and take the lit steps into the 21 Club on any visit.
+Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, sign in and use **Act** by the staffed lift west of the vault entrance. If the car is upstairs, call it and board when the doors open. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit.
 
-The glass elevator near the east bar also serves the club. Use **Act** at its panel to ride. The upward ride unlocks on the twenty-first visit or when you win a share of a non-refund pot worth at least 100 play chips. Both also open Cold Storage. Upstairs, there is a fireside bar, a second telescope and a copy of the Wall of Fame. A hooded figure walks the rail at 9:21 p.m. local time. The Gaming Floor control calls the car for the ride down.
+Upstairs are four poker and four blackjack tables, the telescope and two seating areas overlooking the water. Use **Act** near a table to join. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Guards chase unauthorized visitors and can send them back through the glass to the main floor.
 
-The vault-side jazz stage counts blocks until the next halving. The river, dome and Whale Watch aquarium also use recent transactions sampled by the existing mempool socket. A passing whale represents a transaction with at least 10 BTC in total outputs, including change. A new high in Kraken’s BTC/USD trading history brings up the hall lights and sounds a short fanfare. The first reading establishes a silent baseline.
+The river, dome and Whale Watch aquarium use recent transactions sampled by the existing mempool socket. A passing whale represents a transaction with at least 10 BTC in total outputs, including change. A new high in Kraken’s BTC/USD trading history brings up the hall lights and sounds a short fanfare. The first reading establishes a silent baseline.
 
 ## Play
 
@@ -66,9 +68,10 @@ it shows a picture of the room. The same Ooga appears directly in the room,
 without a title card or transition animation. Opening the room's address
 directly puts the player straight into the room too; the room has no title card,
 and its tips are in the Controls dialog. The return mirror brings them
-back to ₿IFRÖST, in front of that window, as does the HUD's Leave. Escape on foot,
-with nothing else to close, asks first: **Stay** (the default) keeps the player in
-the room, as do Escape and a press outside the question; **Leave** goes.
+back to ₿IFRÖST, in front of that window; it is the only way out. The HUD's Leave
+says so. Escape on foot, with nothing else to close, asks first: **Stay** (the
+default) keeps the player in the room, as do Escape and a press outside the
+question; **Got it** also keeps them there and points them to the mirror.
 
 On the gaming floor, walk up to a chair to see its table number and name. Facing an empty one, **Sit down** (Y on a keyboard) takes that seat. **Watch** (V, or on the Ember Den tab) keeps that table's players, board and pot in a panel at the left while you walk the room; press its name to fold it, or the cross to stop. Jump lets you move past tables.
 
@@ -703,7 +706,7 @@ leaving the room stops it.
 
 - No-limit Texas Hold'em; blinds 5/10, free starting stack 1,000.
 - Best five of seven cards, including ace-low straights; heads-up blind/action order.
-- Integer chip accounting, side pots, uncalled excess refunds, ties and odd chips
+- Integer chip accounting, side pots, uncalled excess refunds (an all in called by shorter stacks gets its uncalled part back as the betting closes, before the runout), ties and odd chips
   clockwise from the dealer button. Zero rake.
 - The Raise input is the **total contribution for this betting round**, not the
   additional amount. A short raise is allowed only when all in. A short all-in
@@ -845,11 +848,36 @@ unless you are in the hand being played there.
 
 The host also chooses the **Time between hands**: 10, 15 or 20 seconds from a hand's
 end to the next deal. **Deal now** (D) skips the rest of it once the result has been
-shown. With more than one player in the game, at least 51% of them have to press it.
+shown. With more than one player in the game, at least half of them have to press it.
 
 No NPC takes a chair a player has left. The host's count of computer opponents
 (Table rules as the game starts, then − and + in **Options** at any time) holds
 from the next hand: fewer leave, and more sit down only when the host adds them.
+
+A live table someone has opened stays as they made it after its last player gets
+up: its rules, its NPCs and the chips those NPCs hold. The NPCs play on against
+each other on the server, whether anyone watches or not, as long as anyone signed
+in is still in the Ember Den (at any table, blackjack included). The next person to
+sit there hosts it as it stands, with no rules to choose. Once nobody is left in the
+Ember Den, the table goes back to the practice tables' own rules and NPCs.
+
+**Stand up** at a live table offers **Sit out and walk around**: the seat and its
+chips are held for 10 minutes (a hand under way is checked or folded at once) while
+the Ooga walks the Ember Den, blackjack included, however long the page is away from
+the table. **Your seat** at the top right counts the time down, with **Give up seat**
+under it; Return, or Space at the chair, sits back down still sitting out. Stand up
+while already sitting out walks off with the seat held, nothing asked. Ten minutes
+on, the seat is let go and its chips go back to the player's total.
+
+Seated at a live table, a click on another chair (in 2D, or a tap on it in the
+seated 3D view) opens its menu with **Move to this seat**, or **Swap seats with**
+the NPC sitting there, who takes the player's old chair with its own chips. One
+change every 10 minutes; asked during a hand, it is made as the next starts.
+
+An NPC whose chair a player takes gets up with its chips and sits again at the
+next chance: in a free chair nobody has asked for, else in the chair of the NPC
+holding the fewest chips, who leaves (or, holding fewer than every other NPC, it
+leaves itself). A full table so ends one NPC fewer, and the host's count follows.
 
 Players at a table hear spectators standing within 8 m of them, unless **Hear
 spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's

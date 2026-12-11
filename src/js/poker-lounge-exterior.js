@@ -13,7 +13,7 @@
   // (`pokerCrossing.PIER`, whose walk blocks are the same tiers). The parapet's measures are `pokerCrossing.PARAPET`.
   const ROOF=Object.freeze({eaveDrop:.12,rise:7.8,hangX:.55,hangZ:.52});
   const PIER=BL.pokerCrossing.PIER;
-  const GLASS_BIAS=.5,stone="#eee5cf",shadow="#b7aa95",copper="#9a724e",masonryTone="#e4dbc9";
+  const GLASS_BIAS=.5,stone="#f5f5f2",shadow="#ccced0",copper="#9a724e",masonryTone="#e8e8e5";
   // The chapel's floating island (`BL.pokerCrossing.ISLE`), the chapel at its middle, so in the shell's frame the island's
   // middle is the origin. Bearings run from +z toward +x. Its flat top fills the outline at y 0 out to a rim of RIM
   // points (lite RIM_LITE) on `pokerRoots.reach`, the parapet stands on that rim, and under it the rock tapers by the
@@ -81,7 +81,9 @@
       // Never out past the rim: under it the rock falls away inward, at least a quarter of each metre down.
       d=Math.min(d*belly*chisel*(1+spur(th,y)),R.reach(th,.6-.25*y));
     }
-    return {y,d:d+g.off};
+    // Keep the moss lip behind the bridge recess, including the two rim segments beside the gap.
+    const landing=g.off && Math.cos(th)>0 && Math.abs(Math.sin(th)*d)<I.a*Math.sin(tau/RIM_LITE)+BL.pokerCrossing.GAP_HALF;
+    return {y,d:landing?d:d+g.off};
   };
   // The rock's distance out at bearing th and height y, between its rings (the point under the chapel at -DEPTH).
   const radiusAt=(th,y)=>{
@@ -106,7 +108,20 @@
       const row=[];
       for(let i=0;i<N;i++){const th=i/N*tau,p=ringAt(th,j);row.push(M.pushVert(g,Math.sin(th)*p.d,p.y,Math.cos(th)*p.d));}
       // Wound to face out and down (the bearings run clockwise seen from above).
-      if(j)for(let i=0;i<N;i++){const k=(i+1)%N;M.face(g,[rows[j-1][i],row[i],row[k],rows[j-1][k]],tone(RINGS[j].color,i,j));}
+      if(j)for(let i=0;i<N;i++){
+        const k=(i+1)%N,above=rows[j-1];
+        let a=above[i],b=row[i],c=row[k],d=above[k];
+        // Trim only the two rim faces crossing the channel, down past its bed.
+        if(j<=3 && (i===0 || k===0)){
+          const edge=(u,v)=>{
+            const p=3*u,q=3*v,t=BL.pokerCrossingModels.APPROACH/Math.abs(g.verts[q]);
+            return M.pushVert(g,...[0,1,2].map(h=>g.verts[p+h]+t*(g.verts[q+h]-g.verts[p+h])));
+          };
+          if(i===0){a=edge(a,d);b=edge(b,c);}
+          else{c=edge(c,b);d=edge(d,a);}
+        }
+        M.face(g,[a,b,c,d],tone(RINGS[j].color,i,j));
+      }
       rows.push(row);
     }
     const tip=M.pushVert(g,0,BOTTOM,0),last=rows[rows.length-1],dark=rgb("#3a2f29");
@@ -191,51 +206,290 @@
     g.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,atlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
     return g;
   };
-  // Where nothing grows: inside the parapet's last metre, round the chapel and its piers, and on the forecourt from the
-  // door to the parapet's gap, the chapel's path.
-  const bare=(r,x,z)=>{
+  const AISLE=2.75, BEND=6, TRAIL=14.5, TRAIL_HALF=1.35;
+  const trailDistance=(r,x,z)=>Math.hypot(Math.max(0,Math.abs(x)-r.w/2+BEND),Math.max(0,Math.abs(z)-r.d/2+BEND));
+  // Reserve the continuous border and candle beds for their own planting.
+  const bedSpace=(r,x,z,rad)=>{
     const a=r.w/2,b=r.d/2;
-    return !BL.pokerCrossing.rim(x+r.x,z+r.z,P.t+1) || Math.abs(x)<a+4.6 && z>-b-3 && z<b+1.2 || Math.abs(x)<a+1 && z>b-1;
+    return BL.pokerCrossing.rim(r.x+x,r.z+z,P.t+rad+.6) &&
+      (Math.abs(x)>a+3.6+rad || Math.abs(z)>b+.6+rad) &&
+      (z<b || Math.abs(x)>4.95+rad) && Math.abs(trailDistance(r,x,z)-TRAIL)>TRAIL_HALF+rad;
   };
-  const garden=(r,lite)=>{
-    const plants=[],tussocks=M.geometry(),grass=M.geometry(),stones=M.geometry(),random=BL.math.mulberry32(1627);
-    const blade=["#aba665","#83834f","#b9a866","#929c62"].map(rgb),minerals=["#5f544b","#7a6c5e","#958571","#b0a08a"].map(rgb);
-    // Dressing scattered over the lawn, its count fixed per tier: a spot is drawn at random until one is clear.
-    const spot=()=>{
-      for(let k=0;k<64;k++){const x=(random()*2-1)*I.a,z=(random()*2-1)*I.b;if(!bare(r,x,z))return [x,z];}
-      return null;
+  // Follow one half of the old perimeter walk from the candle beds to the rear
+  // centreline. The other half is its reflection, including the rounded corners.
+  const gardenLoop=function* (r,parent,pair,carpet,lite,slice){
+    const cx=r.w/2-BEND,cz=r.d/2-BEND,rows=[[5.14,cz,0,1]],g=M.geometry();
+    for(const side of [1,-1])for(let i=0;i<=9;i++){
+      const a=(side>0?9-i:-i)*tau/36;
+      rows.push([cx,side*cz,Math.cos(a),Math.sin(a)]);
+    }
+    rows.push([0,-cz,0,-1]);
+    const soil=rgb("#907965"),plant=BL.pokerDesertGarden.geometryOf;
+    let station=0;
+    for(let i=1;i<rows.length;i++){
+      const [x,z,u,v]=rows[i-1],[xx,zz,uu,vv]=rows[i];
+      const at=(t,d)=>[x+(xx-x)*t+(u+(uu-u)*t)*(TRAIL+d),z+(zz-z)*t+(v+(vv-v)*t)*(TRAIL+d)];
+      const a=at(0,0),b=at(1,0),steps=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/(lite?1.95:1.53));
+      for(let j=0;j<steps;j++,station++){
+        const t=j/steps,next=(j+1)/steps,w=TRAIL_HALF+.09;
+        const strip=[at(t,-w),at(t,w),at(next,w),at(next,-w)];
+        for(const side of [-1,1]){
+          const ids=strip.map(([px,pz])=>M.pushVert(g,side*px,.028,pz));
+          M.face(g,side>0?ids:ids.reverse(),soil);
+        }
+        const turn=station*2.4,d=.42*Math.cos(turn);
+        pair(carpet[station%4],...at((j+.5)/steps,d),1.05,turn);
+        const kind=["agave1","golden","aloe","agave0","pearPurple"][station%5];
+        pair(plant(kind,station%2,lite),...at((j+.32)/steps,d>0?-.78:.78),.9,turn+.6);
+        if(!lite)pair(carpet[(station+2)%4],...at((j+.75)/steps,d>0?-.65:.65),.67,turn+.9);
+      }
+      yield* BL.buildTasks.pause(slice);
+    }
+    g.castShadow=false;add(parent,g).sightHidden=true;
+  };
+  // A branching green trunk carries loose parasols of tiny yellow blossoms.
+  const paloVerde=(seed,lite)=>{
+    const g=M.geometry(),H=BL.hubModels,rand=BL.math.mulberry32(seed);
+    g.normals=[];
+    const bark=rgb("#83915d"),leaves=["#667f50","#9bad58","#c6cd68","#e9da6e"].map(rgb);
+    const flowers=["#e4b33c","#ffd659","#ffe77b","#fff4a2"].map(rgb);
+    for(let j=0;j<5;j++){
+      const a=(j+rand()*.5)*tau/5,dx=Math.cos(a),dz=Math.sin(a),h=1.7+rand()*.7;
+      H.limb(g,0,.01,0,dx*.7,h,dz*.7,.19,.13,7,bark);
+      for(let k=-1;k<=1;k++){
+        const reach=1.5+rand()*1.0,angle=a+k*.66,tx=Math.cos(angle)*reach,tz=Math.sin(angle)*reach,ty=h+1+rand()*.9;
+        H.limb(g,dx*.7,h,dz*.7,tx,ty,tz,.13,.048,6,bark);
+        H.leafy(H.padNormals(g),tx,ty+.15,tz,1.12,.47,1.04,leaves,rand,lite?6:14,.22);
+        for(let q=0;q<(lite?3:8);q++){
+          const turn=rand()*tau,radius=.8*Math.sqrt(rand());
+          H.puff(g,tx+Math.cos(turn)*radius,ty+.37+.2*rand(),tz+Math.sin(turn)*radius,.23,.12,.19,flowers,rand,2,5);
+        }
+      }
+    }
+    g.twoSided=true;g.sway=.026;return g;
+  };
+  // Flowering islands in the gravel. Each cup has an amber throat and a scalloped lip.
+  const wildflowers=(variant,lite)=>{
+    const g=M.geometry(),rand=BL.math.mulberry32(857+variant),H=BL.hubModels;
+    const sage=["#607954","#799361","#95a86b","#b0bf80"].map(rgb);
+    const petals=[["#ff922e","#ffcc56"],["#a772d6","#e0b9ff"],["#ee6371","#ffb099"],["#ffd856","#fff0a1"]][variant].map(rgb);
+    const stem=rgb("#7e935c"),heart=rgb("#f9bb4b");
+    for(let j=0;j<(lite?7:15);j++){
+      const phi=j*2.4,radius=1.25*Math.sqrt(rand()),x=Math.cos(phi)*radius,z=Math.sin(phi)*radius;
+      H.puff(g,x,.18,z,.53,.26,.46,sage,rand,3,7);
+      for(let k=0;k<(lite?2:4);k++){
+        const tx=x+(rand()-.5)*.67,tz=z+(rand()-.5)*.66,y=.32+.42*rand(),size=.07+.095*rand();
+        H.limb(g,x,.19,z,tx,y,tz,.013,.008,4,stem);
+        const base=M.pushVert(g,tx,y,tz),ring=[];
+        for(let n=0;n<10;n++){
+          const a=phi-n*tau/10,r=size*(n%2?.7:1);
+          ring.push(M.pushVert(g,tx+Math.cos(a)*r,y+r*(n%2?.4:.69),tz+Math.sin(a)*r));
+        }
+        for(let n=0;n<10;n++)M.face(g,[base,ring[n],ring[(n+1)%10]],petals[n%2],{emissive:.2});
+        H.puff(g,tx,y+.025,tz,.035,.035,.035,[heart,heart,heart,heart],rand,2,5);
+      }
+    }
+    g.twoSided=true;g.sway=.27;return g;
+  };
+  // Several stalks of penstemon share a woody crown. The tallest stalk's top corolla
+  // opens horizontally toward local +Z, giving visiting birds a real feeding point.
+  const trumpetPlant=(variant,lite)=>{
+    const g=M.geometry(),H=BL.hubModels,rand=BL.math.mulberry32(1177+variant);
+    const colors=[["#b72e59","#fb5775","#ffb38f"],["#7f4bab","#bb74e2","#efd5ff"],["#cb532d","#ff8452","#ffda83"]][variant].map(rgb);
+    const greens=["#405f52","#5d8462","#7ba06e","#a6bb80"].map(rgb);
+    const throat=rgb("#9b4551"),petals=lite?6:9;
+    for(let j=0;j<(lite?5:8);j++){
+      const a=j*2.4,reach=j?.3+rand()*.42:0,x=reach*Math.sin(a),z=reach*Math.cos(a),h=j?.65+.51*rand():1.34;
+      H.limb(g,0,.03,0,x*.8,h*.62,z*.8,.028,.018,5,greens[0]);
+      H.limb(g,x*.8,h*.62,z*.8,x,h,z,.018,.009,5,greens[1]);
+      for(let k=0;k<4;k++){
+        const u=.45+k*.18,b=k===3 && j===0?0:a+k*2.4,dx=Math.sin(b),dz=Math.cos(b);
+        const tx=x*u,ty=h*u,tz=z*u,rows=[];
+        for(const [length,rise,radius] of [[0,0,.018],[.077,.028,.038],[.16,.05,.058],[.21,.055,.088]]){
+          const ring=[];
+          for(let n=0;n<petals;n++){
+            const phi=n*tau/petals,lat=Math.cos(phi)*radius;
+            ring.push(M.pushVert(g,tx+dx*length+dz*lat,ty+rise+Math.sin(phi)*radius,tz+dz*length-dx*lat));
+          }
+          rows.push(ring);
+        }
+        for(let m=0;m<3;m++)for(let n=0;n<petals;n++){
+          const next=(n+1)%petals;
+          M.face(g,[rows[m][n],rows[m][next],rows[m+1][next],rows[m+1][n]],colors[m],{emissive:.12});
+        }
+        M.face(g,rows[2],throat);
+      }
+      H.puff(g,x*.55,.17,z*.55,.36,.21,.36,greens,rand,3,6);
+    }
+    g.twoSided=true;g.sway=.105;return g;
+  };
+  // Pair each plant with a reflected copy. Reverse the winding once per model so
+  // the renderer can instance both banks without a negative scale or inverted faces.
+  const candleBeds=function* (parent,r,lite,carpet,slice){
+    const {first,count,spacing}=BL.pokerChapelLights.border,{APPROACH,LITE_BIAS}=BL.pokerCrossingModels;
+    const mirrors=new Map(),plant=BL.pokerDesertGarden.geometryOf;
+    const sand=[],stones=M.geometry(),rand=BL.math.mulberry32(2741);
+    const tones=["#8e715b","#ae9273","#c9ae89","#d6bd98"].map(rgb);
+    const pair=(g,x,z,size,yaw)=>{
+      let other=mirrors.get(g);
+      if(!other){
+        other=M.merge(g);
+        for(let i=0;i<other.verts.length;i+=3)other.verts[i]*=-1;
+        for(const f of other.faces)f.i.reverse();
+        other.smooth=g.smooth;other.twoSided=g.twoSided;other.sway=g.sway;
+        mirrors.set(g,other);
+      }
+      for(const side of [-1,1]){
+        const n=add(parent,side<0?other:g,side*x,.035,z);
+        n.rotation.y=side*yaw;n.scale.x=n.scale.y=n.scale.z=size;n.sightHidden=true;
+        if(lite)n.depthBias=-LITE_BIAS;
+      }
     };
-    for(let i=0;i<(lite?110:360);i++){
-      const at=spot();if(!at)continue;
-      const [x,z]=at,tall=.4+random()*.7;
-      if(i%3===0)BL.hubModels.puff(tussocks,x,.13,z,.38+random()*.45,.32+random()*.27,.35+random()*.5,blade,random,3,7);
+    const back=["pearPurple","agave0","aloe","agave1","pear"],edge=["golden","agave2","pin","agave2","fishhook"];
+    for(let i=0;i<count;i++){
+      const z=first+i*spacing,k=i%5,turn=i*2.4;
+      // Short panels keep the gravel behind the plants in the Canvas painter.
+      for(const side of [-1,1])sand.push(box(side*(APPROACH+1.33),.012,z,2.66,.048,spacing,"#907965"));
+      for(let j=0;j<(lite?5:15);j++){
+        const x=APPROACH+.18+2.3*rand(),dz=(rand()-.5)*1.1,d=.035+.105*rand();
+        BL.hubModels.puff(stones,x,0,z+dz,d,.46*d,.79*d,tones,rand,2,5);
+      }
+      pair(plant(edge[k],i%2,lite),APPROACH+.45,z,.93,turn);
+      if(i+1<count){
+        pair(carpet[k%4],APPROACH+.54,z+spacing/2,.39,turn+.4);
+        pair(carpet[(k+1)%4],APPROACH+1.31,z+spacing/2,.55,turn+1.1);
+      }
+      pair(plant(back[k],i%2,lite),APPROACH+1.55+.18*Math.sin(turn),z,[.85,1.21,.86,1.2,.84][k],turn);
+      pair(carpet[(k+2)%4],APPROACH+2.15,z+.14,.65,turn+.8);
+      yield* BL.buildTasks.pause(slice);
+    }
+    pair(stones,0,0,1,0);
+    yield* gardenLoop(r,parent,pair,carpet,lite,slice);
+    const bed=add(parent,M.merge(...sand));
+    bed.sightHidden=true;bed.geometry.castShadow=false;
+    if(lite)bed.depthBias=-LITE_BIAS+.95;
+  };
+  const gardenSteps=function* (parent,r,lite,slice){
+    const rand=BL.math.mulberry32(17021),H=BL.hubModels,trees=[],flowers=[],stone=M.geometry();
+    const minerals=["#a57564","#bf927a","#d6aa87","#ead0a6"].map(rgb);
+    const soil=M.geometry(),gravel=["#bfaa91","#cbb59b","#d5c0a6"].map(rgb);
+    // Shallow gravel pockets under planting leave visible marble between the beds.
+    const pocket=(x,z,radius)=>{
+      const ring=[];
       for(let j=0;j<10;j++){
-        const a=random()*tau,c=Math.cos(a),s=Math.sin(a),span=.25+random()*.56;
-        const v=M.pushVert(grass,x-.11*s,.08,z+.11*c);
-        M.pushVert(grass,x+.11*s,.08,z-.11*c);M.pushVert(grass,x+c*span,tall*(.5+random()*.65),z+s*span);
-        M.face(grass,[v,v+1,v+2],blade[j%4]);
+        const a=-tau*j/10,d=radius*(.93+.07*Math.sin(j*3+x+z));
+        ring.push(M.pushVert(soil,x+Math.cos(a)*d,.016,z+Math.sin(a)*d*.88));
       }
-      if(i%8===0){
-        const h=tall+1;
-        plants.push(M.beam(x,.08,z,x+.12,h,z,.055,"#63805a"));
-        for(let k=0;k<5;k++)plants.push(M.moved(M.lathe({profile:[[0,0],[.21-k*.022,.12],[.1,.23],[0,.27]],segments:5,
-          color:k%2?"#967dc9":"#7361a6"}),x+.12+.08*Math.sin(k*2),h-.6+k*.17,z+.08*Math.cos(k*2)));
+      M.face(soil,ring,gravel[Math.abs(Math.floor(x+z))%3]);
+    };
+    const place=(geo,x,z,scale)=>{
+      const n=add(parent,geo,x,0,z);n.rotation.y=rand()*tau;n.scale.x=n.scale.y=n.scale.z=scale;n.sightHidden=true;return n;
+    };
+    for(let i=0;i<3;i++){trees.push(paloVerde(478+i,lite));yield* BL.buildTasks.pause(slice);}
+    for(let i=0;i<4;i++){flowers.push(wildflowers(i,lite));yield* BL.buildTasks.pause(slice);}
+    for(const [x,z,s] of [[-19.6,33,1.08],[19.5,21.7,.93],[22,31,1.2],[-21,21,1.15],[31,10,1.3],[-32,4,1.06],
+      [30,-18,1.08],[-31,-16,1.23],[-16,-30,1.04],[7,-33,1.26],[23,-23,1.07]])
+      if(bedSpace(r,x,z,.62))place(trees[Math.floor(rand()*3)],x,z,s);
+    // Each colony has its own dominant species and bloom colour. Broad sweeps change palette as the path turns.
+    const species=["saguaro","ocotillo","organ","yucca","agave0","agave1","pearPurple","pear","golden","aloe"];
+    for(let i=0;i<(lite?190:340);i++){
+      const x=(rand()*2-1)*I.a,z=(rand()*2-1)*I.b;
+      if(!bedSpace(r,x,z,1.25))continue;
+      const zone=.5+.24*Math.sin(x*.14+Math.sin(z*.13))+.22*Math.cos(z*.18+x*.07);
+      const bloom=Math.min(3,Math.floor(zone*4));
+      const show=rand(),scale=.76+rand()*.73;
+      pocket(x,z,Math.min(1.24,scale));
+      if(show<.17){
+        const h=.5+rand()*.8;
+        for(let k=0;k<3;k++)H.puff(stone,x+rand()*1.2,.13,z+rand()*.72,h*(1.5-k*.32),h*(.52-k*.1),h*(1.03-k*.2),minerals,rand,3,7);
+      }else if(show<.61){
+        const kind=species[Math.floor(rand()*species.length)];
+        place(BL.pokerDesertGarden.geometryOf(kind,i%2,lite),x,z,scale*(kind==="saguaro"?1.4:1.1));
+      }else place(flowers[bloom],x,z,scale);
+      // Low drifts double back toward the big specimens, leaving pockets of open sand.
+      for(let k=0;k<(lite?1:3);k++){
+        const xx=x+(rand()-.5)*5,zz=z+(rand()-.5)*3;
+        if(bedSpace(r,xx,zz,1))place(flowers[bloom],xx,zz,.67+rand()*.65);
       }
+      if(i%8===0)yield* BL.buildTasks.pause(slice);
     }
-    // Low weathered stones, two or three to a cluster, none tall enough to stand in a walker's way.
-    for(let i=0;i<(lite?8:20);i++){
-      const at=spot();if(!at)continue;
-      for(let k=0;k<2+i%2;k++){
-        const s=.3+random()*.5;
-        BL.hubModels.puff(stones,at[0]+(random()-.5)*1.4,.04,at[1]+(random()-.5)*1.4,s*(1+random()*.6),s*.45,s*(.8+random()*.5),minerals,random,3,6);
+    // Silhouettes for the walker's eye line: saguaro spires above prickly pear and blue agave.
+    for(const [x,z,yaw] of [[-13.4,35.5,.45],[14.1,30.3,2.2],[-19.8,20.8,3.5],[13.7,38,1.2],
+      [31,5,1.7],[-31,-10,2.7],[26,-26,.8],[-5,-32,3.7],[-22,29,1.1]]){
+      const group=[["saguaro",0,0,1.73],["pearPurple",1.35,.5,1.65],["agave0",-1.45,.4,2.1],
+        ["golden",.8,-1.35,1.63],["yucca",-1.1,-1.55,1.5],["agave1",1.9,-.9,1.5]];
+      for(const [kind,dx,dz,size] of group){
+        const xx=x+dx*Math.cos(yaw)-dz*Math.sin(yaw),zz=z+dx*Math.sin(yaw)+dz*Math.cos(yaw);
+        if(bedSpace(r,xx,zz,.85))place(BL.pokerDesertGarden.geometryOf(kind,0,lite),xx,zz,size);
       }
+      yield* BL.buildTasks.pause(slice);
     }
-    const x=r.w/2+3.4,z=-r.d*.32;
-    const stalk=(points,width)=>plants.push(M.tube({path:spline(points),radius:t=>width*Math.min(1,Math.sqrt((1-t)*26)+.012),rings:18,segments:10,colorFn:()=>"#548168"}));
-    stalk([[x,.05,z],[x,2.9,z],[x+.13,5.7,z]],.42);
-    stalk([[x,2.4,z],[x+.92,2.7,z],[x+1.04,4.45,z]],.26);
-    stalk([[x,1.7,z],[x-.75,2.05,z+.3],[x-.82,3.1,z+.3]],.22);
-    grass.twoSided=true;return [grass,M.merge(tussocks,stones,...plants)];
+    // A continuous flowering edge brings the landscape right up to the arrival walk.
+    for(const side of [-1,1])for(let i=0;i<21;i++){
+      const z=r.d/2+1+i*1.07,x=side*(AISLE+3.65+.6*Math.sin(i*.48+side));
+      if(!bedSpace(r,x,z,.76))continue;
+      place(flowers[(Math.floor(i/6)+(side>0?2:0))%4],x,z,.9+.25*rand());
+      if(i%4===1)place(BL.pokerDesertGarden.geometryOf("agave1",i%2,lite),x+side*1.2,z,1.5);
+    }
+    const trumpets=[0,1,2].map(i=>trumpetPlant(i,lite));
+    const carpet=lite?flowers:[0,1,2,3].map(i=>wildflowers(i,true));
+    yield* candleBeds(parent,r,lite,carpet,slice);
+    const stops=[[],[],[],[],[]],visitors=[],stems=[];
+    // Flowering borders on both shores of the loop, with larger drifts behind them.
+    // The lattice is jittered but repeatable, including on the far side of the building.
+    for(let z=-I.b+2;z<I.b-1;z+=lite?2.55:2.02){
+      for(let x=-I.a+2;x<I.a-1;x+=lite?2.75:2.19){
+        const xx=x+(rand()-.5)*1.3,zz=z+(rand()-.5)*1.3;
+        const edge=Math.abs(trailDistance(r,xx,zz)-TRAIL)-TRAIL_HALF;
+        const aisle=zz>r.d/2?Math.abs(xx)-AISLE:Infinity;
+        const near=Math.min(edge,aisle);
+        if(near>6 || !bedSpace(r,xx,zz,.85))continue;
+        const band=Math.sin(xx*.15+zz*.18+Math.sin(zz*.22));
+        const col=Math.min(3,Math.floor((band+1)*2));
+        const size=.75+.35*rand();
+        pocket(xx,zz,size);
+        place(carpet[col],xx,zz,size);
+        if(near>3.4 && rand()<.27)place(BL.pokerDesertGarden.geometryOf(col%2?"pearPurple":"agave0",col%2,lite),xx,zz,1.15+.4*rand());
+      }
+      yield* BL.buildTasks.pause(slice);
+    }
+    // Each bird works a short run of blooming penstemon in one bed, away from the masonry.
+    const runs=[
+      [[-7.35,38],[-6.6,34.5],[-7.4,30],[-7,32]],
+      [[6.1,20.2],[7.5,22.4],[8,22],[6.8,19.3]],
+      [[28,11],[28.8,7],[28.3,2],[30,5]],
+      [[-28.4,2],[-29,-3],[-28.5,-8],[-30,-5]],
+      [[1,-29],[4,-30],[8,-29.8],[5,-31.3]]
+    ];
+    for(let i=0;i<runs.length;i++){
+      for(const [x,z] of runs[i]){
+        const geo=trumpets[i%3],scale=1.05+.18*rand(),n=place(geo,x,z,scale);
+        const dx=Math.sin(n.rotation.y),dz=Math.cos(n.rotation.y);
+        const height=1.34*.99+.055,phase=(r.x+x)*.37+(r.z+z)*.29;
+        const bend=wind=>{
+          const t=1.9*wind+phase;
+          return (Math.sin(t)+.35*Math.sin(2.3*t+1.7))*geo.sway*height*height;
+        };
+        stops[i].push({x:x+.21*scale*dx,y:height*scale,z:z+.21*scale*dz,dx,dz,bend});
+        if(lite)stems.push({n,bend,height:height*scale});
+        pocket(x,z,.83);
+        place(carpet[(i+1)%4],x+.55,z-.32,.72);
+      }
+      visitors.push(BL.pokerLoungeHummingbird.amongFlowers(parent,stops[i],3767+i));
+      yield* BL.buildTasks.pause(slice);
+    }
+    soil.castShadow=false;add(parent,soil);add(parent,stone);
+    const lights=yield* BL.pokerChapelLights.build(parent,r,lite,slice);
+    return (dt,calm,wind,time,distance,opening,age)=>{
+      lights(time,calm,distance,opening,age);
+      for(const update of visitors)update(dt,calm,wind);
+      // Canvas has no wind shader. Lean its feeding stalks around their planted feet.
+      for(const s of stems){
+        const tilt=s.bend(wind)/s.height,yaw=s.n.rotation.y;
+        s.n.rotation.z=-tilt*(.8*Math.cos(yaw)-.6*Math.sin(yaw));
+        s.n.rotation.x=tilt*(.8*Math.sin(yaw)+.6*Math.cos(yaw));
+      }
+    };
   };
   // The rim's points (shell frame), clockwise in x, z seen from above: the ground's edge and the parapet's foot.
   const rimPoints=lite=>Array.from({length:rimCount(lite)},(_,i)=>{const th=i/rimCount(lite)*tau,d=R.reach(th,0);return [Math.sin(th)*d,Math.cos(th)*d];});
@@ -256,37 +510,33 @@
   };
   // A flat face at y 0, facing up, over a clockwise polygon.
   const flat=(g,poly,color)=>{const base=g.verts.length/3;for(const [x,z] of poly)M.pushVert(g,x,0,z);M.face(g,poly.map((_,i)=>base+i),color);};
-  // The island's flat top at y 0, outside the chapel's footprint: marble flags on the forecourt, the chapel's width from
-  // its front wall out to the rim, where the deck lands; lawn everywhere else to the rim. Cells of a few metres, so
-  // Canvas 2D sorts them.
+  // White, veined flags run from the bridge to the door and around the chapel. Trim the
+  // perimeter to the island's outline; the planting pockets sit just above the stone.
   const islandTop=(r,lite)=>{
-    const hull=rimPoints(lite),a=r.w/2,b=r.d/2,parts=[],lawn=M.geometry(),edge=M.geometry();
-    const x0=-I.a,x1=I.a,z0=-I.b,z1=I.b;
-    const cells=(u0,u1,size)=>{const n=Math.max(1,Math.round((u1-u0)/size));return Array.from({length:n},(_,i)=>[u0+(u1-u0)*i/n,u0+(u1-u0)*(i+1)/n]);};
-    // The rim polygon's north edge over x.
-    const north=x=>{
-      let z=-Infinity;
-      for(let i=0;i<hull.length;i++){
-        const [ax,az]=hull[i],[bx,bz]=hull[(i+1)%hull.length];
-        if(x>=Math.min(ax,bx) && x<=Math.max(ax,bx) && ax!==bx)z=Math.max(z,az+(bz-az)*(x-ax)/(bx-ax));
-      }
-      return z;
+    const hull=rimPoints(lite),a=r.w/2,b=r.d/2,parts=[],trim=M.geometry();
+    const cells=(u,v)=>{
+      const count=Math.max(1,Math.round((v-u)/5));
+      return Array.from({length:count},(_,i)=>[u+(v-u)*i/count,u+(v-u)*(i+1)/count]);
     };
-    cells(-a,a,5).forEach(([xa,xb],i)=>{
-      const top=Math.min(north(xa),north(xb));
-      cells(b,top,lite?24:12).forEach(([za,zb],k)=>parts.push(BL.pokerMarble.slab({w:xb-xa,h:.3,d:zb-za,seed:131+i+7*k,veins:3,on:"top",offset:{x:(xa+xb)/2,y:-.15,z:(za+zb)/2}})));
-      const rest=clipTo([[xa,z1+1],[xb,z1+1],[xb,top],[xa,top]],hull);
-      if(rest.length>2)flat(edge,rest,rgb(BL.pokerMarble.WHITE));
-    });
-    const tones=["#69734a","#636d46","#6f784e","#66704a"].map(rgb),size=lite?4:6;
-    const xs=[...cells(x0,-a,size),...cells(-a,a,size),...cells(a,x1,size)],zs=[...cells(z0,-b,size),...cells(-b,b,size),...cells(b,z1,size)];
-    let n=0;
+    const xs=[...cells(-I.a,-a),...cells(-a,-AISLE),[-AISLE,0],[0,AISLE],...cells(AISLE,a),...cells(a,I.a)];
+    const zs=[...cells(-I.b,-b),...cells(-b,b),...cells(b,I.b)];
+    // Recess the stone faces behind the forecourt lining to avoid depth flicker.
+    const {SILL,APPROACH}=BL.pokerCrossingModels,cut=APPROACH+.012;
+    parts.push(box(0,-.04,b+(SILL-.012)/2,2*cut,.08,SILL-.012,stone));
+    let seed=131;
     for(const [xa,xb] of xs)for(const [za,zb] of zs){
-      if(Math.abs((xa+xb)/2)<a && (za+zb)/2>-b)continue; // the chapel's footprint and the forecourt
-      const cell=clipTo([[xa,zb],[xb,zb],[xb,za],[xa,za]],hull);
-      if(cell.length>2)flat(lawn,cell,tones[n++%4]);
+      const x=(xa+xb)/2,z=(za+zb)/2;
+      if(Math.abs(x)<a && Math.abs(z)<b)continue;
+      // The bridge lining owns the channel walls. Stop the flagstones just outside the glass.
+      const aisle=za>=b && Math.abs(x)<AISLE;
+      const left=aisle && xa===0?cut:xa,right=aisle && xb===0?-cut:xb;
+      const cell=[[left,zb],[right,zb],[right,za],[left,za]],polygon=clipTo(cell,hull);
+      if(polygon.length<3)continue;
+      if(polygon.length===4 && cell.every(([u,v])=>polygon.some(([cx,cz])=>cx===u && cz===v))){
+        parts.push(BL.pokerFloor.chapelFlag(right-left,zb-za,(left+right)/2,z,++seed,lite));
+      }else flat(trim,polygon,rgb("#eceeec"));
     }
-    return M.merge(...parts,lawn,edge);
+    return M.merge(...parts,trim);
   };
   // The parapet round the island's rim, the chapel's stone: its outer face on the rim, its inner face P.t in, where the
   // walk stops, P.h high to the top of its coping, which overhangs both faces; pilasters along it, and a newel either side
@@ -294,7 +544,7 @@
   // into it.
   const parapet=lite=>{
     const g=M.geometry(),N=rimCount(lite),H=P.h,T=P.t,CAP=.08,OVER=.05,FOOT=-.1,NEWEL=.7,gx=BL.pokerCrossing.GAP_HALF+NEWEL/2;
-    const masonry=["#e4dbc9","#dfd6c5","#eae1cd","#d9d0c0"].map(rgb),capTone=rgb(stone),footTone=rgb(shadow);
+    const masonry=["#ededea","#e6e7e5","#f4f3ef","#e1e3e3"].map(rgb),capTone=rgb(stone),footTone=rgb(shadow);
     // A quad turned to face along `nx, ny, nz`.
     const quad=(pts,color,nx,ny,nz)=>{
       const base=g.verts.length/3;for(const p of pts)M.pushVert(g,...p);
@@ -340,7 +590,6 @@
     const root=S.createNode(),shell=add(root,null,r.x,r.y,r.z),a=r.w/2,b=r.d/2;
     const pack=g=>BL.pokerMarble.staticMesh(g);
     add(shell,pack(rock(lite)));add(shell,pack(rootWood(r,lite)));
-    for(const g of garden(r,lite)) add(shell,pack(g));
     const ground=add(shell,pack(islandTop(r,lite))),wall=add(shell,pack(parapet(lite)));
     // The roots hanging under the island, in the room's frame, drawn whenever the island is (`pokerRoots`, cached); its
     // cradle roots hang under the far deck instead (scene-poker.js).
@@ -356,7 +605,7 @@
     const widthInside=r.w-.24,depthInside=r.d-.24;
     const vaultSurface=()=>glasswork.vault.imageSurface;
     const beam=(p,q,w,color)=>parts.push(M.beam(...p,...q,w,color));
-    const masonry=["#e4dbc9","#dfd6c5","#eae1cd","#d9d0c0"];
+    const masonry=["#ededea","#e6e7e5","#f4f3ef","#e1e3e3"];
     // One instanced bay. Its local +Z faces out; jambs sit in front of the glazing plane.
     const bayParts=[],width=C.bayWidth(r);
     const arch=(cx,base,spring,top,rad,depth,girth,color)=>{
@@ -425,8 +674,9 @@
       pane.rotation.x=s>0?0:Math.PI;
       pane.scale.x=r.w/widthInside;
       const end=s>0?glasswork.entrance:glasswork.hearth;
-      const mural=add(shell,end.geometry,0,0,s*(b+.065));
+      const mural=add(shell,s>0?glasswork.exteriorEntrance:end.geometry,0,0,s*(b+BL.pokerTimelineGlass.portrait.faceZ));
       mural.rotation.y=end.rotation.y;
+      if(s>0){glasswork.outerPortrait=mural;mural.visible=end.visible;}
       if(lite)mural.depthBias=-GLASS_BIAS;
       if(s<0){
         // The rose belongs to the hearth end alone. Its marble chimney stands
@@ -439,7 +689,11 @@
       }else{
         const doorway=add(shell,null,0,0,2*b+.45);doorway.rotation.y=Math.PI;
         add(doorway,BL.pokerLoungeDoor.surround(),0,0,b);
-        for(const leaf of entry.leaves)add(doorway,leaf.geometry).position=leaf.position;
+        // The reversal swaps jambs. Both faces of each panel follow one hinge.
+        for(let i=0;i<2;i++){
+          const leaf=entry.leaves[i],outer=add(doorway,leaf.geometry);
+          outer.position=leaf.position;outer.rotation=entry.leaves[1-i].rotation;
+        }
       }
       for(const dir of [-1,1]){
         beam([dir*(a+ROOF.hangX),eave,s*(b+ROOF.hangZ)],[0,ridge+.14,s*(b+ROOF.hangZ)],.28,stone);
@@ -483,6 +737,10 @@
       }
       push(wx,r.y+18.9,z-.76,wx+s*1.23,r.y+22.22,z+.76);
     }
+    for(const s of [-1,1])for(const z of X.GROVE.rows){
+      const x=r.x+s*X.GROVE.x,d=X.GROVE.radius;
+      push(x-d,r.y,r.z+z-d,x+d,r.y+9,r.z+z+d);
+    }
     // The gap's newels (`parapet`), 0.7 m square to the top of their balls, standing on the rim either side of the gap.
     for(const s of [-1,1])push(X.X+s*X.GAP_HALF,r.y-.1,X.LAND_Z-.6,X.X+s*(X.GAP_HALF+.7),r.y+1.75,X.LAND_Z+.1);
     solidCache=Object.freeze({nave:Object.freeze({x0:r.x-a,x1:r.x+a,z0:r.z-b,z1:r.z+b,y0:r.y-30,
@@ -492,5 +750,5 @@
   };
   // The island's own geometries, unpacked, for the checks (test/run.mjs): the ground, the parapet and the rock.
   const isle=(r,lite)=>({ground:islandTop(r,lite),parapet:parapet(lite),rock:rock(lite)});
-  BL.pokerLoungeExterior=Object.freeze({build,solids,isle,ROOF,PIER});
+  BL.pokerLoungeExterior=Object.freeze({build,gardenSteps,solids,isle,ROOF,PIER});
 })();

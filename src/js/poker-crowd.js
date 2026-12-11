@@ -261,8 +261,11 @@
   const TURN = 4, LOOK = 1.1, WAIT = 1.5, REACH = 0.6, ARRIVE = 0.35, STRIDE = 6.5;
   const DRUNK_PERIOD = 2.3, DRUNK_SWAY = 0.35, TAU = Math.PI * 2;
   // The router serves pending routes in turn round the pool, at least one a frame and at most `ROUTES_MAX`, stopping
-  // once `ROUTE_BUDGET` ms have gone; members are built at least one a frame while `BUILD_BUDGET` ms allow.
-  const ROUTES_MAX = 6, ROUTE_BUDGET = 1.5, BUILD_BUDGET = 3;
+  // once `ROUTE_BUDGET` ms have gone. Members are built between frames, a slice of `BUILD_SLICE` ms a task
+  // (BL.buildTasks), each whole and dressed before it joins the room; a frame builds one itself (at least one, while
+  // `BUILD_BUDGET` ms allow) only once `BUILD_STARVED` frames have passed without a slice between them (a debug advance,
+  // a starved task queue).
+  const ROUTES_MAX = 6, ROUTE_BUDGET = 1.5, BUILD_BUDGET = 3, BUILD_SLICE = 8, BUILD_STARVED = 4;
   // Giving way looks at the members in the 3 by 3 cells of `GRID` m round each walker, bucketed once a frame.
   const GRID = 2, GX0 = -24 - BL.pokerFloor.WEST_EXTENSION, GZ0 = -36, GCOLS = 24 + BL.pokerFloor.WEST_EXTENSION / GRID, GROWS = 36;
   const STEP = { bodyRadius: 0.3 };
@@ -305,7 +308,7 @@
   // `create` keeps a fixed pool of everyone the day could put on the floor (`castFor(day, Infinity)`), built as the
   // cap needs them and shown up to it: `castFor(day, n)` is a subset of that pool, so a cap change only parks or
   // brings back members, and `makeRoom` sends a guest away for each other player here. A member walks a route from the router (a few `find`s a frame across the whole pool, inside
-  // a time budget), gives way to `others()` and to members ahead of it in `TYPES`, and arrives `reached` or short of
+  // a time budget), walks through players (`others()` only keeps it from choosing a spot one stands on), gives way to members ahead of it in `TYPES`, and arrives `reached` or short of
   // its target. Seats are reached by `approach(spot)` and a straight scripted move (`slideIn`, then `slideOut` the
   // same way). What a member does there is its state: `watch` a table, the cage, a rope or the view through the
   // glass, `chat` in a group or at the bar, `sit`, staff at a `post` or a `serve` stop, the drunk waiting for his
@@ -520,6 +523,8 @@
         m.agent = BL.agent.create({ groundAt: ground, walkable: gorillaWalkable, form: "ape", x: s.x, z: s.z, heading: s.yaw, scale: GORILLA_SCALE });
         m.root = m.agent.root; m.parts = m.agent.parts; m.bodyRadius = GORILLA.bodyRadius;
         dressStaff(m);
+        // (the floor's watchers, security and the pit boss, keep a bare head; the waiters wear December's hat)
+        if (m.type !== "security" && m.type !== "pitBoss") BL.pokerHoliday.santa(m.agent);
       } else {
         dressed(m, m.traits);
         const p = m.parts, r = m.rest;
@@ -616,11 +621,46 @@
     };
     // Its mind changed: it sets off again now, or as soon as it is up from its seat.
     const recall = m => { if (m.state === "walk" || m.state === "idle") next(m); else m.clock = 0; };
-    // Who is still to be built: the members on the floor first, then the residents.
-    const buildNext = () => {
-      for (let k = 0; k < members.length; k++) if (members[k].on && !members[k].root) { build(members[k]); return true; }
-      for (let k = 0; k < residents.length; k++) if (residents[k].spot && !residents[k].root) { buildResident(residents[k]); return true; }
-      return false;
+    // Who is still to be built, the members on the floor first, then the residents, a piece a step: a staff gorilla's
+    // outfit made ready a piece at a time first (clanker-dress.js `outfitSteps`), so the step that builds and dresses it
+    // only finds its cloth cached. A member is added to the room only once built and dressed, in one step.
+    const slice = { until: 0, budget: BUILD_SLICE, work: 0 }, pause = BL.buildTasks.pause;
+    let made = 0;
+    const buildSteps = function* () {
+      // (BL.buildTasks.run takes its first step at once, inside the frame asking)
+      yield;
+      slice.until = performance.now() + slice.budget;
+      for (;;) {
+        let m = null;
+        for (let k = 0; k < members.length && !m; k++) if (members[k].on && !members[k].root) m = members[k];
+        if (m) {
+          if (m.rig === "gorilla" && BL.clankerDress) { yield* BL.clankerDress.outfitSteps(m.type, slice); if (!m.on || m.root) continue; }
+          build(m); made++;
+        } else {
+          for (let k = 0; k < residents.length && !m; k++) if (residents[k].spot && !residents[k].root) m = residents[k];
+          if (!m) { buildPending = false; return; }
+          buildResident(m); made++;
+        }
+        yield* pause(slice);
+      }
+    };
+    // The build under way (`building`), stepped between frames by its runner, which marks each step it takes.
+    let building = null, starved = 0;
+    const buildStop = new AbortController();
+    const runner = function* (steps) { for (;;) { starved = 0; if (steps.next().done) return; yield; } };
+    const startBuild = () => {
+      const steps = building = buildSteps(); starved = 0;
+      BL.buildTasks.run(runner(steps), "poker", buildStop.signal).then(() => { if (building === steps) building = null; },
+        e => { if (building === steps) building = null; if (!buildStop.signal.aborted) throw e; });
+    };
+    // A frame's own step, after BUILD_STARVED frames without one between them: one member (or more, within BUILD_BUDGET).
+    const buildInFrame = () => {
+      const budget = slice.budget;
+      slice.budget = BUILD_BUDGET; slice.until = performance.now() + BUILD_BUDGET;
+      // at least one whole member a frame, as before the build moved between frames, however many outfit pieces it takes
+      const was = made;
+      try { while (building && (made === was || performance.now() < slice.until)) if (building.next().done) building = null; }
+      finally { slice.budget = budget; }
     };
 
     // ---- routes ----
@@ -743,7 +783,12 @@
     };
     const slideIn = (m, x, z, yaw, seconds, next) => { m.backX = m.x; m.backZ = m.z; slideTo(m, x, z, yaw, seconds, next); };
     const slideOut = (m, seconds, next) => slideTo(m, m.backX, m.backZ, Math.atan2(m.backX - m.x, m.backZ - m.z), seconds, next);
-    const walkAgent = m => { m.waypoint[0].x = m.route[m.i * 2]; m.waypoint[0].z = m.route[m.i * 2 + 1]; m.agent.walk(m.waypoint); m.agent.setGait("upright"); };
+    const walkAgent = m => {
+      m.waypoint[0].x = m.route[m.i * 2]; m.waypoint[0].z = m.route[m.i * 2 + 1];
+      m.agent.walk(m.waypoint);
+      // As in the Arcade, gallop keeps steer from re-rolling the gait mid-stride. Staff walk upright over it.
+      m.agent.setGait("gallop"); m.agent.setGait("upright");
+    };
     // Sitting down blends from where the route ended onto the seat in 0.4 s, and standing up back the same way.
     const sitDown = (m, s, seconds) => {
       // `seatY` is where the hip comes to rest: the seat's top and the sitter's lift over it.
@@ -797,11 +842,9 @@
       const rx = x - m.x, rz = z - m.z, t = rx * ux + rz * uz;
       return t > 0 && t <= LOOK + r && Math.abs(rx * uz - rz * ux) < r + m.bodyRadius;
     };
-    // The others' bodies, then the members bucketed in the 3 by 3 cells round m: `LOOK` plus two bodies' radii is
-    // under a cell, so nothing in its path stands further out.
+    // The members bucketed in the 3 by 3 cells round m: `LOOK` plus two bodies' radii is under a cell, so nothing in its
+    // path stands further out. Players' bodies never hold a member up: it walks on through them.
     const blocked = (m, ux, uz) => {
-      const bodies = others();
-      for (let k = 0; k < bodies.length; k++) if (inPath(m, ux, uz, bodies[k].x, bodies[k].z, bodies[k].radius)) return true;
       const ci = Math.min(GCOLS - 1, Math.max(0, Math.floor((m.x - GX0) / GRID))), cj = Math.min(GROWS - 1, Math.max(0, Math.floor((m.z - GZ0) / GRID)));
       for (let j = Math.max(0, cj - 1); j <= Math.min(GROWS - 1, cj + 1); j++) for (let i = Math.max(0, ci - 1); i <= Math.min(GCOLS - 1, ci + 1); i++) {
         for (let k = cellHead[j * GCOLS + i]; k >= 0; k = cellNext[k]) {
@@ -1031,8 +1074,6 @@
         if (blocked(m, wx / w, wz / w)) { if (a.walking) a.place(m.x, m.z, a.heading); hold(m, dt); }
         // Not walking short of its waypoint: walled in on the last step, or let go after giving way. It tries again.
         else if (!a.walking) { hold(m, dt); if (!m.pending && m.state === "walk") walkAgent(m); }
-        // The agent re-rolls its gait as it goes; staff keep upright.
-        if (a.walking) a.setGait("upright");
       }
       a.update(dt);
       const p = a.root.position;
@@ -1119,10 +1160,7 @@
 
     const update = (dt, elapsed = 0, eye = null, compact = false) => {
       listener=eye?.position || eye;
-      if (buildPending) {
-        const t0 = performance.now();
-        do { buildPending = buildNext(); } while (buildPending && performance.now() - t0 < BUILD_BUDGET);
-      }
+      if (buildPending) { if (!building) startBuild(); else if (++starved > BUILD_STARVED) buildInFrame(); }
       bucket(dt);
       pollClock += dt;
       if (pollClock >= POLL) { pollClock = 0; poll(); }
@@ -1211,6 +1249,9 @@
     };
     const liveGeometry = set => { for (let k = 0; k < members.length; k++) if (members[k].agent) members[k].agent.liveGeometry(set); };
     const dispose = () => {
+      // the build under way stops where it is: a member it has not added to the room yet never is
+      buildStop.abort();
+      if (building) { building.return(); building = null; }
       for (let k = 0; k < members.length; k++) {
         const m = members[k];
         park(m);

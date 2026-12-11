@@ -31,8 +31,9 @@
   // `under`: the lowest chips' feet, `y` metres up on the wall `r` out: from further back than the plinth's front they
   // stand lower over the eye than `high`, and the hologram's top stays `gap` metres under the line of sight to them.
   // `dim` how far the lights go down, `on`/`off` the seconds it takes to power on and off. `sway` how far it turns either way to show
-  // its depth (degrees), and the seconds of one sway.
-  const STAGE = { R: 18.6, low: 6, high: 33, under: { y: 7, r: 21, gap: 0.1 }, floor: 2.1, wide: 0.94, away: 6, dim: 0.72, on: 1.2, off: 0.7, sway: 9, swayPeriod: 26 };
+  // its depth (degrees), and the seconds of one sway. `near` the least distance a show stood over a point (`at`) is
+  // sized for: the visitor may stand closer to it than to a wall.
+  const STAGE = { near: 1.5, R: 18.6, low: 6, high: 33, under: { y: 7, r: 21, gap: 0.1 }, floor: 2.1, wide: 0.94, away: 6, dim: 0.72, on: 1.2, off: 0.7, sway: 9, swayPeriod: 26 };
   // A soft light on a quad, added to what is behind it (the renderer blends image pictures after the glass): the
   // glow round a hash and the scan sheet. WebGL alone: Canvas 2D draws the parts without them.
   const lightPicture = (cv, w, h, bright) => {
@@ -208,9 +209,25 @@
   // The kit's words: their height in pixels for each pixel a unit of the stage takes on the screen (13 px where the
   // hologram stands 71 px a unit, as behind a plinth on a desktop), and the least and most they go.
   const LABEL = { perUnit: 0.185, min: 9, max: 24 };
-  // The caption strip's place under the hologram: pixels between the hologram's foot and it, the lines of caption
-  // over two it keeps room for (a wide screen, a narrow one), and the least it stands off the screen's foot.
-  const STRIP = { gap: 8, spare: [1, 3], margin: 6 };
+  // The caption strip's place under the hologram: pixels between the hologram's foot and it, and the least it stands
+  // off the screen's foot. `top` the pixels the room's bar takes at the screen's top, which the hologram stays under.
+  // `least` the share of the window's height the room between the bar and the strip must have for the hologram to
+  // keep to it: on a screen shorter than that (a phone on its side under its browser's bars) it takes the whole window
+  // as it did before the strip was measured, the strip over its foot.
+  const STRIP = { gap: 8, margin: 6, top: 68, least: 1 / 3 };
+  // The strip's height holding a script's longest caption (and its name over it) beside every button it may show,
+  // measured in place and put back as it was, within one task, so nothing of it is ever drawn.
+  const stripHeight = (ui, script, kicker) => {
+    const was = ui.caption.textContent, hidden = [ui.box.hidden, ui.voice && ui.voice.hidden, ui.who && ui.who.hidden];
+    ui.kicker.textContent = kicker; ui.caption.textContent = script.captions.reduce((m, c) => (c[1].length > m.length ? c[1] : m), ""); ui.box.hidden = false;
+    if (ui.voice) ui.voice.hidden = false;
+    if (ui.who) ui.who.hidden = false;
+    const h = ui.box.offsetHeight;
+    ui.caption.textContent = was; ui.box.hidden = hidden[0];
+    if (ui.voice) ui.voice.hidden = hidden[1];
+    if (ui.who) ui.who.hidden = hidden[2];
+    return h;
+  };
   // Reading aloud: the strip's toggle has each caption spoken as it appears, off until asked for and remembered on
   // the device under `key`. Every caption is recorded in each of `voices` (Kokoro's, CREDITS.md: George the first
   // and the one a visitor starts with, the choice kept under `who` and changed by the button beside the toggle), one
@@ -225,13 +242,16 @@
   // its own row in the sound panel (`channel`, BL.sound's), held while a show plays. A clip that will not load or
   // play gives its line to the browser's own speech where the device has an English voice of its own
   // (speechSynthesis, `localService`: nothing fetched); where it has none the line is shown and not said. `found`
-  // is whether this page has the clips at all: unknown (null) until one has sounded or the first has failed; false
-  // (the single-file page carries none) takes the voice's button away and asks for no more. A line still being
-  // spoken when the next is due holds the show's clock `lead` seconds short of it until the line ends, so no line
-  // is cut off and the voice never falls behind the show; `hold` is the longest a line may hold it (a clip that
-  // never arrives, a browser that never says a line has ended). Silent while the game's sound is muted.
+  // is whether this page has the clips at all: unknown (null) until one has sounded or, only on a page opened from
+  // disk, the first has failed; false (the single file opened from disk carries none) takes the voice's button away
+  // and asks for no more. A served page never concludes it has none, even one served without the clips: it keeps the
+  // voice's button, and a clip that fails there loses its own line alone, the next line asking for its own clip. A
+  // fetch the network failed is asked for once more after `retry` seconds. A line still being spoken when the next
+  // is due holds the show's clock `lead` seconds short of it until the line ends, so no line is cut off and the
+  // voice never falls behind the show; `hold` is the longest a line may hold it (a clip that never arrives, a
+  // browser that never says a line has ended). Silent while the game's sound is muted.
   const VOICE = {
-    key: "oogaboogaland.genesis-read-aloud", who: "oogaboogaland.genesis-voice", voices: ["george", "heart"], channel: "genesis", lead: 0.05, hold: 12, found: null,
+    key: "oogaboogaland.genesis-read-aloud", who: "oogaboogaland.genesis-voice", voices: ["george", "heart"], channel: "genesis", lead: 0.05, hold: 12, retry: 0.4, found: null,
     // Beside the page: the sources' own folder opened as src/index.html, the repository's from the single file, the site's /media/.
     at: `${location.pathname.endsWith("/src/index.html") ? "" : location.protocol === "file:" ? "src/" : "/"}media/genesis-voice/`,
     // Whether a clip is fetched and played from memory (`play`'s `fetched`): everywhere but a page opened from disk.
@@ -375,8 +395,11 @@
 
   // ---------- the engine ----------
   // `play(key, o)`: o.root the room's root node, o.az the plinth's azimuth (degrees, the room's: from the front toward
-  // +x), o.eye where the visitor's eye stands, o.aspect the view's width over its height and o.fov its vertical field
-  // (degrees), o.window the wall's window where it is not the stage's own ({ low, high } in degrees over the eye, top the height in metres it stays under), o.from where the visitor stands, o.turn(x, y, z) turning their view to a point (the pilot's, once:
+  // +x), or o.at the point ({ x, z }) it stands over in place of the wall, turned to face where the visitor stands as
+  // it starts; o.eye where the visitor's eye stands, o.aspect the view's width over its height and o.fov its vertical field
+  // (degrees), o.window the window where it is not the stage's own ({ low, high } in degrees over the eye, top the
+  // height in metres it stays under, floor the height its foot never goes under: the window then rises to start
+  // there, as tall in degrees), o.from where the visitor stands, o.turn(x, y, z) turning their view to a point (the pilot's, once:
   // pressing WATCH asked for it), o.holo whether the hologram's glass and
   // light are drawn (WebGL), o.lights the scene's render options (dimmed in place, given back), o.ui the caption
   // strip's elements (`voice` its read-aloud toggle, `who` the button that changes the voice), o.sound the game's sound (`muted`, `subscribe`, `channel`), o.done
@@ -384,19 +407,32 @@
   const play = (key, o) => {
     const script = SHOWS[key], W = o.window || STAGE;
     if (!script) throw new Error(`No Genesis show "${key}"`);
-    const a = o.az * DEG, holo = !!o.holo, geos = [], labels = [];
+    const at = o.at || null, a = at ? Math.atan2(at.x - o.eye.x, o.eye.z - at.z) : o.az * DEG, holo = !!o.holo, geos = [], labels = [];
     const group = createNode({ rotation: { x: 0, y: -a, z: 0 } }), parts = createNode();
     addChild(group, parts);
     // The stage's size: from where the visitor stands, the window of the wall between STAGE.low and STAGE.high over
     // their eye, the hologram filling its height (or STAGE.wide of the view's width on a narrow screen).
-    const cx = STAGE.R * Math.sin(a), cz = -STAGE.R * Math.cos(a), dist = Math.max(4, Math.hypot(cx - o.eye.x, cz - o.eye.z));
+    const cx = at ? at.x : STAGE.R * Math.sin(a), cz = at ? at.z : -STAGE.R * Math.cos(a), dist = Math.max(at ? STAGE.near : 4, Math.hypot(cx - o.eye.x, cz - o.eye.z));
     const hHalf = Math.atan(Math.tan(o.fov / 2 * DEG) * o.aspect), Z = script.size || SIZE;
-    const y0 = Math.max(STAGE.floor, o.eye.y + dist * Math.tan(W.low * DEG)), y1 = Math.min(W.top || Infinity, W.under ? o.eye.y + (W.under.y - o.eye.y) * dist / (dist + W.under.r - STAGE.R) - W.under.gap : Infinity, o.eye.y + dist * Math.tan(W.high * DEG));
+    const low = W.floor ? Math.max(W.low * DEG, Math.atan2(W.floor - o.eye.y, dist)) : W.low * DEG, high = low + (W.high - W.low) * DEG;
+    // The screen's room for it, as angles from the view's middle: from under the bar at the top (`STRIP.top`) to over
+    // the caption strip at the foot, the strip measured once holding the script's longest caption.
+    const kicker = o.aspect < 1 ? `${script.title} · turn the screen sideways to see it larger` : script.title;
+    const strip = o.ui ? stripHeight(o.ui, script, kicker) + STRIP.gap + STRIP.margin : 0;
+    // With no screen (the unit tier plays it in Node, with no `ui`) there is no room to keep to.
+    const half = o.ui ? innerHeight / 2 : 0, k = half / Math.tan(o.fov / 2 * DEG), roomTop = o.ui ? Math.atan((half - STRIP.top) / k) : 0, roomFoot = o.ui ? Math.atan((strip - half) / k) : 0;
+    const y0 = Math.max(STAGE.floor, o.eye.y + dist * Math.tan(low)), a0 = Math.atan2(y0 - o.eye.y, dist);
+    // A screen too short for the window and the strip under it: the window as tall as the room it has; one with
+    // next to no room (or none: the strip taller than the screen leaves under the bar) the whole window.
+    const room = roomTop - roomFoot, roomy = !!o.ui && room >= (high - low) * STRIP.least;
+    const y1 = Math.min(W.top || Infinity, W.under ? o.eye.y + (W.under.y - o.eye.y) * dist / (dist + W.under.r - STAGE.R) - W.under.gap : Infinity, o.eye.y + dist * Math.tan(roomy ? Math.min(high, a0 + room) : high));
     const scale = Math.min((y1 - y0) / Z.h, 2 * dist * Math.tan(hHalf) * STAGE.wide / Z.w);
     const foot = y0 - Z.foot * scale;
     group.position.x = cx; group.position.y = foot; group.position.z = cz;
-    // The view turns to a little under the hologram's middle, so it stands clear of the caption at the screen's foot.
-    const aim = { x: cx, y: foot + (Z.foot + Z.h * 0.4) * scale, z: cz };
+    // The view turns to a little under the hologram's middle, so it stands clear of the caption at the screen's foot;
+    // or, where that would put its top under the bar or its foot behind the strip, as near to that as keeps it clear.
+    const a1 = Math.atan2(y0 + Z.h * scale - o.eye.y, dist), mid = Math.atan2(foot + (Z.foot + Z.h * 0.4) * scale - o.eye.y, dist), look = roomy ? Math.max(a1 - roomTop, Math.min(a0 - roomFoot, mid)) : mid;
+    const aim = { x: cx, y: o.eye.y + dist * Math.tan(look), z: cz };
     let turned = !o.turn;
     const sway = STAGE.sway * DEG;
     // The stage the script builds on.
@@ -473,12 +509,14 @@
     // button wider or narrower, placed again).
     const named = () => { ui.who.textContent = `VOICE: ${who.toUpperCase()}`; ui.who.hidden = !aloud || VOICE.found === false; place(); };
     const clips = () => recorded && VOICE.found !== false;
-    // A clip failed (its fetch, or the element playing it): before any has sounded on this page, the page has none
-    // (the voice's button goes, the browser's speech reads from here on); after, that line alone is the browser's.
+    // A clip failed (its fetch, or the element playing it): that line is the browser's. Only on a page opened from
+    // disk, before any clip has sounded, does the page have none (the voice's button goes, the browser's speech reads
+    // from here on); a served page never concludes that and keeps the button, and one clip that failed to come takes
+    // nothing from the next line.
     const failed = (url) => {
       if (!url) return;
       bad.add(url);
-      if (VOICE.found === null) { VOICE.found = false; if (ui.who) named(); }
+      if (VOICE.found === null && !VOICE.fetched) { VOICE.found = false; if (ui.who) named(); }
       if (speaking === voice && saying === url) { speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); }
     };
     // The silence's events are not a line's.
@@ -502,9 +540,10 @@
       if (played) played.catch((error) => { if (error && error.name === "AbortError" || speaking !== voice || saying !== url) return; speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); });
     };
     // A clip's object address, if it is in hand; else "" and its fetch begun (once), its line started when it comes.
-    // A fetch that fails, or answers anything but OK, is a failed clip. The blob is typed as the MP3 it is, whatever
-    // type the server named (Safari refuses a blob whose type it cannot play). The page opened from disk cannot fetch
-    // its own files, so there the element is given the clip's address.
+    // A fetch the network failed (the answer or its body) is asked for once more after `retry` seconds; one that fails again, or answers
+    // anything but OK, is a failed clip. The blob is typed as the MP3 it is, whatever type the server named (Safari
+    // refuses a blob whose type it cannot play). The page opened from disk cannot fetch its own files, so there the
+    // element is given the clip's address.
     const fetched = (url) => {
       let k = got.get(url);
       if (k) return k.src;
@@ -512,7 +551,10 @@
       got.set(url, k);
       if (k.src) return k.src;
       const signal = pull.signal;
-      fetch(url, { signal }).then((r) => { if (!r.ok) throw new Error(`clip ${r.status}`); return r.arrayBuffer(); }).then((bytes) => {
+      // The network failing the answer or its body (a 200 whose connection drops mid-read) is tried again; an answer
+      // other than OK, carrying its status, and a fetch given up are not.
+      const pulled = (again) => fetch(url, { signal }).then((r) => { if (!r.ok) throw Object.assign(new Error(`clip ${r.status}`), { status: r.status }); return r.arrayBuffer(); }).catch((error) => { if (again || signal.aborted || error.status) throw error; return new Promise((done) => setTimeout(done, VOICE.retry * 1000)).then(() => pulled(true)); });
+      pulled(false).then((bytes) => {
         if (signal.aborted) return;
         k.src = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
         start(url, k.src);
@@ -563,16 +605,14 @@
     // The voice's level moved in the sound panel: the line being said takes it at once.
     if (level) level.subscribe((gain) => { if (speaking) speaking.volume = gain; });
     // The strip stands just under the hologram's foot, as the view turned to the show sees it (`STRIP`): its top
-    // `gap` pixels under the foot when its caption runs to the lines it usually has (two, and `spare` more: one on
-    // a wide screen, three on a narrow one, whose lines are shorter), a longer caption growing upward from there;
+    // `gap` pixels under the foot when it holds the script's longest caption, a shorter one leaving its top lower;
     // never lower than the foot of the screen leaves it.
     const place = () => {
       const half = innerHeight / 2, footAt = half + half / Math.tan(o.fov / 2 * DEG) * Math.tan(Math.atan2(aim.y - o.eye.y, dist) - Math.atan2(y0 - o.eye.y, dist));
-      const line = parseFloat(getComputedStyle(ui.caption).lineHeight) || 24, tall = ui.box.offsetHeight + line * (innerWidth < innerHeight ? STRIP.spare[1] : STRIP.spare[0]);
-      ui.box.style.setProperty("--gs-bottom", `${Math.max(STRIP.margin, Math.round(innerHeight - footAt - STRIP.gap - tall))}px`);
+      ui.box.style.setProperty("--gs-bottom", `${Math.max(STRIP.margin, Math.round(innerHeight - footAt - STRIP.gap - stripHeight(ui, script, kicker)))}px`);
     };
     if (ui) {
-      ui.kicker.textContent = o.aspect < 1 ? `${script.title} · turn the screen sideways to see it larger` : script.title; ui.caption.textContent = ""; ui.box.hidden = false;
+      ui.kicker.textContent = kicker; ui.caption.textContent = ""; ui.box.hidden = false;
       ui.close.addEventListener("click", () => { ui.close.blur(); stop(); }, { signal: gone.signal });
       if (ui.voice) {
         ui.voice.hidden = !synth && !recorded;

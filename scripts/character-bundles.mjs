@@ -5,7 +5,7 @@ import { createGitHub } from "./character-github.mjs";
 import { BOT, OPERATORS, isOperator } from "./character-operators.mjs";
 import { CharacterRejection, touchesCharacters } from "./character-safety.mjs";
 import { inspectAccountRename } from "./character-account-rename.mjs";
-import { LANES, manifestPath, branchPrefix, dayOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer } from "./character-submissions.mjs";
+import { LANES, manifestPath, branchPrefix, dayOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer, trustedHead } from "./character-submissions.mjs";
 import { OVERRIDE_PREFIX, OVERRIDE_VERIFIED, isOverride, inspectOverride, overrideAudit, overridePaths, overrideRecord, readRecord, supersededBy, supersededLine } from "./character-override.mjs";
 
 const serializable = (entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "source"));
@@ -73,8 +73,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       if (files.some(touchesCharacters)) return true;
       const bundles = await openBundles();
       for (const bundle of bundles) {
-        const head = await gh.api(`commits/${bundle.head.sha}`);
-        if (head.author?.login !== bot || !head.commit.verification?.verified) throw new Error("Bundle head is not a verified commit by the trusted automation");
+        if (!await trustedHead(gh, bundle.head.sha, bot, rock)) throw new Error("Bundle head is not a verified commit by the trusted automation");
         const lane = LANES.find((value) => bundle.head.ref.startsWith(branchPrefix(value)));
         const manifest = await gh.file(bundle.head.sha, manifestPath(lane), 262144);
         if (!manifest) throw new Error("Bundle provenance is missing");
@@ -164,8 +163,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const pr = await ensure(lane), file = await gh.file(pr.head.sha, manifestPath(lane), 262144);
     if (!file) throw new Error("Bundle has no manifest");
     const state = readManifest(file.source, lane);
-    const commit = await gh.api(`commits/${pr.head.sha}`);
-    if (commit.author?.login !== bot || !commit.commit.verification?.verified) throw new Error("Bundle head was edited outside the trusted automation");
+    if (!await trustedHead(gh, pr.head.sha, bot, () => ref("rock"))) throw new Error("Bundle head was edited outside the trusted automation");
     return { pr, state };
   };
   const updateBase = async (pr, rock) => {
@@ -336,9 +334,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         const review = await reviewDecision(gh, pr);
         await status(pr.head.sha, STATUS, "success", "System bundle: source ownership revalidated");
         await status(pr.head.sha, IDENTITY_STATUS, checked.entries.length ? "success" : "pending", checked.entries.length ? "Bundled identities and immutable sources verified" : "Empty placeholder; waiting for submissions");
-        // Custom code is reviewed once its author has stopped changing it.
+        // Custom code is put to a maintainer once its author has stopped changing it; their
+        // approval of this exact head is the review, so it never waits on the settle.
         const settles = checked.lane === "manual" ? settledAt(checked.state) : 0, settling = settles > now().getTime();
-        const ready = checked.entries.length > 0 && !review.changesRequested && !settling && (checked.lane === "daily" || review.approved);
+        const ready = checked.entries.length > 0 && !review.changesRequested && (checked.lane === "daily" || review.approved);
         await status(pr.head.sha, BUNDLE_STATUS, ready ? "success" : "pending", ready ? "Scanned provenance and review policy satisfied"
           : !checked.entries.length ? "Empty bundle waiting for character submissions"
           : settling ? `Settling until ${new Date(settles).toISOString().slice(0, 16).replace("T", " ")} UTC: a version changed in the last ${SETTLE_HOURS} hours`
@@ -556,8 +555,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     // standalone branch heads as well; fork commits become visible through PRs.
     // One lookup a branch, three sweeps an hour: 500 branches stay well inside the app's rate limit.
     for (const branch of await gh.list("branches", 5)) {
-      // Override branches act only through their PRs, never as standalone submissions.
+      // Override branches act only through their PRs, never as standalone submissions; a pr-assets/ branch only
+      // holds a PR description's pictures, with no history in common with rock to compare.
       if (branch.name === "rock" || branch.name.startsWith("automation/characters-") || branch.name.startsWith("automation/site-artifact-")
+        || branch.name.startsWith("pr-assets/")
         || branch.name.startsWith(OVERRIDE_PREFIX)) continue;
       const prs = await gh.list(`commits/${branch.commit.sha}/pulls`);
       if (prs.some((pr) => pr.base.ref === "rock")) continue;

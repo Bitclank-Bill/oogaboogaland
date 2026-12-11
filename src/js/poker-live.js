@@ -21,7 +21,9 @@
     snap.board = Array.isArray(s.board) ? s.board.slice(0, 5) : [];
     if (Array.isArray(s.blinds) && s.blinds.length === 2 && s.blinds.every(b => b > 0)) snap.blinds = s.blinds.map(Number);
     snap.seats = s.seats.map((x, k) => x ? { id: x.bot ? BL.pokerCarry.botId(i, k) : `seat-${k}`, name: String(x.name), bot: !!x.bot, style: Number.isInteger(x.style) ? x.style : 0, stack: Number(x.stack) || 0,
-      inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
+      inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [],
+      // (a seat held while its player walks the Ember Den, in the signed-in summary: whose, and when it is let go)
+      ...(!x.bot && Number(x.heldUntil) > 0 ? { state: "sittingOut", heldUntil: Number(x.heldUntil), login: typeof x.login === "string" ? x.login : "" } : null) } : null);
     return { ...snap, fairPhase: fairOf(snap.phase) };
   };
   // One table followed at a time over its game-net.js socket (the one the visitor watches or sits at; `watch` moves it),
@@ -31,8 +33,8 @@
   // table (`local`, the rules object scene-poker.js steps as it steps practice), until someone sits there. `tables[i]` is
   // whichever of the two table i is now (`local(i)`); a change calls `swapped(i)` first, and a local hand under way is
   // called off as the server's table takes over, so it never comes back half played.
-  const createHosted = (changed, notice, local = null, swapped = () => {}) => {
-    const count = BL.pokerCarry.npcSeats.length;
+  const createHosted = (changed, notice, local = null, swapped = () => {}, venue = null) => {
+    const count = venue ? 1 : BL.pokerCarry.npcSeats.length;
     const snapshots = Array.from({ length: count }, () => ({ ...blank(), fairPhase: "idle" })), revisions = new Array(count).fill(0);
     const remote = snapshots.map((_, i) => ({ snapshot: () => snapshots[i], get version() { return revisions[i]; }, get playing() { return !["waiting", "showdown"].includes(snapshots[i].phase); } }));
     // Whether the server's table i has anyone seated (its host, or anyone in a chair): from the followed table's state,
@@ -55,9 +57,9 @@
     const follow = i => {
       if (link) link.close();
       selected = i; last = null; pending = -1;
-      link = BL.gameNet.open("poker", `table-${i + 1}`, { keep: playing, state: msg => {
+      link = BL.gameNet.open("poker", venue?.name || `table-${i + 1}`, { keep: playing, state: msg => {
         const s = msg.s;
-        if (!s || s.v !== 1 || s.table !== i) return;
+        if (!s || s.v !== 1 || s.table !== (venue?.index ?? i)) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
         // The server keeps the turn's clocks itself (`s.clock`, ms on its clock): they stand in for the rules' own practice
         // clock, which it never ticks, as the panel and seated view draw one, in seconds on the server's clock (`now`), with
@@ -70,13 +72,16 @@
       changed();
     };
     const readSummaries = async () => {
-      const r = await fetch("/api/games/poker").catch(() => null);
+      // (signed in, the named summary, which says whose seats are held; the public one if it is refused)
+      let r = await fetch("/api/games/poker?seating=1").catch(() => null);
+      if (!r || !r.ok) r = await fetch("/api/games/poker").catch(() => null);
       const body = r && r.ok ? await r.json().catch(() => null) : null;
       if (!body || !body.venues || !link) return;
       for (let i = 0; i < count; i++) if (i !== selected) {
         const v = body.venues[`table-${i + 1}`];
         snapshots[i] = fromSummary(v, i); revisions[i]++;
-        served[i] = v && v.people > 0 ? 1 : 0; place(i);
+        // (a kept table, its NPCs playing on after its players have gone, is the server's too)
+        served[i] = v && (v.people > 0 || v.kept) ? 1 : 0; place(i);
       }
       changed();
     };
@@ -95,6 +100,7 @@
       async connect(table) {
         account = BL.net.state.me ? String(BL.net.state.me.id) : null;
         follow(table);
+        if(venue)return;
         readSummaries();
         summaryTimer = setInterval(() => { if (!document.hidden) readSummaries(); }, SUMMARY_MS);
       },
@@ -115,6 +121,10 @@
         else if (name === "refill") send({ t: "refill" });
         // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
         else if (name === "sitout" || name === "back") send({ t: name });
+        // Sitting out to walk the Ember Den, the seat held for its player (worker/src/games/poker.js `walk`).
+        else if (name === "walk") send({ t: "walk" });
+        // Another chair at this table, once every ten minutes; asked during a hand, made as the next starts.
+        else if (name === "move") send({ t: "move", seat: value });
         // Showing the visitor's cards once a hand they won by folds is over.
         else if (name === "show") send({ t: "show" });
         else if (name === "fold") act("fold", expectedVersion);
@@ -128,6 +138,9 @@
       // clock, 0 for none), worker/src/games/poker.js.
       get sitWish() { return last && last.you ? last.you.out || 0 : 0; },
       get releaseAt() { return last && last.you && last.you.releaseAt ? last.you.releaseAt / 1000 : 0; },
+      // The chair asked for (-1 none) and when the next change of chairs may be made (s on the server's clock, 0 now).
+      get moveTo() { return last && last.you && Number.isInteger(last.you.moveTo) ? last.you.moveTo : -1; },
+      get moveAt() { return last && last.you && last.you.moveAt ? last.you.moveAt / 1000 : 0; },
       // When the next hand is dealt (s on the server's clock, 0 unknown), and who wants it now: `{ votes, need }`, null in a hand.
       get nextAt() { return last && last.nextHandAt ? last.nextHandAt / 1000 : 0; },
       get hurry() { return last && last.hurry && Number.isInteger(last.hurry.need) ? last.hurry : null; }, get hurried() { return !!(last && last.you && last.you.hurried); },

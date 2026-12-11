@@ -2,8 +2,8 @@
 // map. A visitor's choice, off until turned on (I, or the switch in Controls), kept in localStorage `ooga-minimap` with
 // its zoom in `ooga-minimap-zoom`. It reads only what Map already reads: the scene's `navigationMap()` (its bounds,
 // landmarks and `surfaceAt`/`isPath` samplers), the driven actor's place and Guide me's waypoint (`BL.destinationMap`),
-// and the room's other players (`net.remotes`), each drawn with their Ooga's face. Scenes with no map (interiors, games)
-// show none. The terrain is surveyed once a map, a few rows a frame inside `BAKE_MS`, with a scan line sweeping down the
+// and the room's other players (`net.remotes`), each drawn with their Ooga's face.
+// The terrain is surveyed once a map, a few rows a frame inside `BAKE_MS`, with a scan line sweeping down the
 // map as it fills in.
 //
 // Everywhere else (a hall, a room, a cave, a land with no outline, and under the island's ground in HQ, its basement or
@@ -17,7 +17,7 @@
 // A tap on the radar (or its ⤢) opens the full-screen map, a modal dialog over the world, which goes on running: drag
 // or the arrow keys pan, the wheel, a pinch, a double tap or + and − zoom, Recenter follows the visitor again and the
 // compass turns north up or the view's heading up. A tap on a player, a landmark or the ground opens a card: turn to a
-// player or track them (the radar then draws a line to them), Guide me to a landmark or look there (a gorilla warps), or
+// player or track them (the radar then draws a line to them), Guide me to a landmark or view it where available, or
 // drop a marker of one's own that the radar points to. Drawing allocates nothing but the card's words when they change.
 (() => {
   "use strict";
@@ -45,6 +45,7 @@
 
   const create = ({ current, ready }) => {
     const $ = id => document.getElementById(id);
+    const glass = document.body.dataset.ui === "next";
     const root = $("minimap"), title = $("minimap-title"), scaleLabel = $("minimap-scale");
     const zoomIn = $("minimap-zoom-in"), zoomOut = $("minimap-zoom-out"), expand = $("minimap-expand"), toggle = $("minimap-toggle");
     const fullBar = document.querySelector(".minimap-full-bar"), full = $("minimap-full"), fullTitle = $("minimap-full-title"), fullScale = $("minimap-full-scale");
@@ -85,8 +86,10 @@
       v.floorFill.addColorStop(0, INK.floorShallow); v.floorFill.addColorStop(1, INK.floorDeep);
       v.cone = g.createRadialGradient(0, 0, 0, 0, 0, v.round ? v.mx : 140 * dpr);
       v.cone.addColorStop(0, "rgba(255, 243, 196, 0.34)"); v.cone.addColorStop(1, "rgba(255, 243, 196, 0)");
-      v.rimGrad = g.createLinearGradient(0, 0, 0, h);
-      v.rimGrad.addColorStop(0, "#f2dca4"); v.rimGrad.addColorStop(0.5, INK.rim); v.rimGrad.addColorStop(1, "#8a6236");
+      if (v.round && !glass) {
+        v.rimGrad = g.createLinearGradient(0, 0, 0, h);
+        v.rimGrad.addColorStop(0, "#f2dca4"); v.rimGrad.addColorStop(0.5, INK.rim); v.rimGrad.addColorStop(1, "#8a6236");
+      }
       // The radar's sweep turns clockwise, so its trail lies at the angles just before it.
       v.sweep = v.round && g.createConicGradient ? g.createConicGradient(0, v.mx, v.my) : null;
       if (v.sweep) {
@@ -324,7 +327,7 @@
       heights.fill(NaN); paths.fill(0); px.fill(0);
       bg.clearRect(0, 0, BAKE, BAKE);
     };
-    // The scene's map, asked again once a second: an interior's null hides the minimap, and a scene's outline is kept.
+    // Ask again once a second and on place changes. Indoors a null map gives way to the floor plan.
     const refresh = now => {
       const scene = current();
       if (now < recheckAt && scene === mapScene) return;
@@ -590,11 +593,13 @@
       } else wayMetres = -1;
       drawSelf(v);
       g.restore();
-      // The rim: a brass band with ticks every 15 degrees and the compass, turned with the view.
-      g.beginPath(); g.arc(v.mx, v.my, inner + 1.5 * k, 0, TAU);
-      g.lineWidth = 5 * k; g.strokeStyle = v.rimGrad; g.stroke();
-      g.beginPath(); g.arc(v.mx, v.my, inner + 4.5 * k, 0, TAU);
-      g.lineWidth = 1.5 * k; g.strokeStyle = INK.rimDark; g.stroke();
+      // The glass rim comes from the HUD stylesheet. Classic draws its brass band here.
+      if (!glass) {
+        g.beginPath(); g.arc(v.mx, v.my, inner + 1.5 * k, 0, TAU);
+        g.lineWidth = 5 * k; g.strokeStyle = v.rimGrad; g.stroke();
+        g.beginPath(); g.arc(v.mx, v.my, inner + 4.5 * k, 0, TAU);
+        g.lineWidth = 1.5 * k; g.strokeStyle = INK.rimDark; g.stroke();
+      }
       drawCompass(v, inner - 13 * k, inner);
     };
     let scaleMetres = -1, scaleWidth = -1;
@@ -631,7 +636,7 @@
       const kind = selected.kind;
       card.hidden = !kind || !fullOpen;
       if (card.hidden) return;
-      cardB.hidden = false; cardA.disabled = cardB.disabled = false;
+      cardA.hidden = cardB.hidden = false; cardA.disabled = cardB.disabled = false;
       if (kind === "player") {
         const p = playerById(selected.id);
         if (!p) { selected.kind = ""; card.hidden = true; return; }
@@ -643,7 +648,9 @@
         if (!p) { selected.kind = ""; card.hidden = true; return; }
         cardTitle.textContent = name || selected.id;
         cardText.textContent = `${p.level ? p.level + " · " : ""}${metresTo(p.x, p.z)} m away`;
-        cardA.textContent = "Guide me"; cardB.textContent = BL.destinationMap.travels?.() ? "Warp" : "Look";
+        cardA.textContent = "Guide me"; cardB.textContent = "View";
+        cardA.hidden = !owner.navigationWaypoint;
+        cardB.hidden = BL.destinationMap.directionsOnly();
         cardA.disabled = cardB.disabled = !name;
       } else if (kind === "pin") {
         cardTitle.textContent = "Your marker";
