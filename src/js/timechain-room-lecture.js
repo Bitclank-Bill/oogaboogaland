@@ -610,7 +610,8 @@
       const entry = course.lectures[i];
       if (!entry || sharedNow()) return false;
       if (!ready(entry)) { if (hud) hud.toast(`Lecture ${entry.n} is still being written`); return false; }
-      player.open(entry).then((ok) => { if (ok) { player.play(); seen.slide = seen.caption = seen.outline = seen.board = ""; mark.epoch = -2; label(); } }, () => { if (hud) hud.toast("That lecture didn't load. Try again"); });
+      // A share that began while the lecture opened holds it until the share ends, as one that began while it played.
+      player.open(entry).then((ok) => { if (ok) { if (sharing()) pausedForShare = true; else player.play(); seen.slide = seen.caption = seen.outline = seen.board = ""; mark.epoch = -2; label(); } }, () => { if (hud) hud.toast("That lecture didn't load. Try again"); });
       return true;
     };
     const paintProgramme = () => { const c = programme.canvas; LS.programme(c.getContext("2d"), c.width, c.height, P, course, player.progress, chosen, rows, ready, programmeHovered); programmeVersion++; };
