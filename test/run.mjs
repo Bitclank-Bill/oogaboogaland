@@ -23728,9 +23728,10 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
         }
         const actor = D.actors[0], hip = actor.cave.root.position.y;
         const pack = actor.jet, cave = actor.cave, bounds = BL.scene.boundsOf(pack.geometry), front = new Float64Array(3), back = new Float64Array(3);
-        BL.math.mat4.transformPoint(front, pack.world, 0, 0, bounds.max[2]);
-        BL.math.mat4.transformPoint(back, cave.root.world, 0, .06 * cave.traits.height, -cave.back);
-        rows.push({ name, jet: true, gap: Math.hypot(...front.map((v, i) => v - back[i])), attached: pack.parent === cave.root, scale: pack.scale.x / cave.traits.height });
+        const arm = cave.parts.armL, shoulder = arm.position.y + BL.scene.boundsOf(arm.geometry).max[1] * arm.scale.y;
+        BL.math.mat4.transformPoint(front, pack.world, 0, bounds.max[1], bounds.max[2]);
+        BL.math.mat4.transformPoint(back, cave.root.world, 0, shoulder, -cave.back);
+        rows.push({ name, jet: true, gap: Math.hypot(...front.map((v, i) => v - back[i])), attached: pack.parent === cave.root, fuel: pack.jetFuel.visible && Math.abs(pack.jetFuel.scale.y - a.fuel / BL.blockSim.CONFIG.JET_FUEL) < .001, fit: [pack.scale.x, pack.scale.y, pack.scale.z].every(n => Math.abs(n - (cave.parts.shinR ? Math.min(1.08, cave.traits.height) : cave.traits.height)) < .001) });
         a.riding = true; a.crouch = true; update(0, 0); BL.scene.updateWorld(S.root);
         const ends = [-.3, .3].map(x => { const v = new Float64Array(3); BL.math.mat4.transformPoint(v, actor.trolley.world, x, -.15, 0); return v; });
         const dx = ends[1][0] - ends[0][0], dy = ends[1][1] - ends[0][1], dz = ends[1][2] - ends[0][2], len2 = dx * dx + dy * dy + dz * dz;
@@ -23752,7 +23753,7 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
   })()`);
   record("block modelled poses: regular, slim and wide Oogas grip every weapon and both Golden AKs, and their trophy rests on their raised fists", rows.filter(r => !r.zip && !r.jet).length === 27 && rows.filter(r => !r.zip && !r.jet).every(r => r.trophy ? r.gap < .03 : r.visible && r.modelled && r.own && r.gap < .001), JSON.stringify(rows));
   record("block modelled poses: both fists meet the zipline bar even while crouch is held, weapons are stowed, and letting go restores each Ooga's hip", rows.filter(r => r.zip).length === 3 && rows.filter(r => r.zip).every(r => r.gap < .001 && r.restored && r.hiddenGuns), JSON.stringify(rows.filter(r => r.zip)));
-  record("block modelled jetpacks: regular, slim and wide Oogas carry a body-sized pack seated on their actual back", rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && Math.abs(r.scale - 1) < .001), JSON.stringify(rows.filter(r => r.jet)));
+  record("block modelled jetpacks: regular, slim and wide Oogas carry a body-sized pack seated on their actual back", rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && r.fuel && r.fit), JSON.stringify(rows.filter(r => r.jet)));
 } };
 // The live tally in the page: a staged pickup and capture through the real sim, read back off the panel, the held
 // board and the middle of the screen.
@@ -26577,7 +26578,7 @@ const labWalking = { name: "lab walking", why: "regression: Shift+A left A held 
   await b.key("Escape");
   record("lab walking: W A S D walk an Ooga their way on screen, Right Shift+A summons a still Agent without leaving A held, and an Ooga taken after the Agent stands still", allWalk(ooga) && still.driven && still.drift < 0.2 && after < 0.2, JSON.stringify({ ooga, still, after }));
 } };
-const labKeys = { name: "lab keys", why: "rule: B streams the test bananas onto the pile, and each Escape closes UI, frees the cursor, then leaves the lab with the same Ooga", run: async (b) => {
+const labKeys = { name: "lab keys", why: "rule: B, L and P leave the pile alone, and each Escape closes UI, frees the cursor, then leaves the lab with the same Ooga", run: async (b) => {
   // "lab walking" ends with Escape, which leaves for the island behind a fade while the hub rebuilds: start in the lab.
   await untilPage(b, '!B.transitioning', 20000);
   if (await b.evaluate(`__ooga.scene`) !== "lab") {
@@ -26585,7 +26586,7 @@ const labKeys = { name: "lab keys", why: "rule: B streams the test bananas onto 
     await untilPage(b, 'B.scene === "lab" && !B.transitioning', 20000);
   }
   const before = await b.evaluate(`window.__ooga.stats().dropsLanded`);
-  await b.key("b");
+  for (const key of ["b", "l", "p"]) await b.key(key);
   const landed = await b.evaluate(`(() => { const B = window.__ooga; B.advance(4, 1 / 30); return B.stats().dropsLanded - ${before}; })()`);
   const focused = await b.evaluate(`(() => { const B = window.__ooga, P = B.pilot, a = B.cavemen.get("portlandhodl"); P.possess(a); if (B.crew.sleeping) B.crew.wakePlayer(); P.navigate({ position: { x: 5, y: 0, z: 5 }, yaw: 0, pitch: 0.3, dist: 4 }); a.weapon.aiming = true; B.advance(1, 1 / 60); if (document.getElementById("sheet").dataset.open !== "true") document.getElementById("sheet-toggle").click(); return P.focusAim(); })()`);
   await b.key("Escape");
@@ -26595,7 +26596,7 @@ const labKeys = { name: "lab keys", why: "rule: B streams the test bananas onto 
   await b.key("Escape");
   await untilPage(b, 'B.scene === "hub" && !B.transitioning', 15000);
   const second = await b.evaluate(`({ scene: __ooga.scene, driving: __ooga.pilot.player?.traits.name || null })`);
-  record("lab keys: B lands 100 test bananas; Escape closes the sheet, frees soft mouse-look, and then returns to the island driving the same Ooga, never letting go of it", landed === 100 && focused && ui.scene === "lab" && ui.driving && ui.focused && ui.open === "false" && cursor.scene === "lab" && cursor.driving && !cursor.focused && !cursor.locked && second.scene === "hub" && second.driving === "portlandhodl", JSON.stringify({ landed, focused, ui, cursor, second }));
+  record("lab keys: B, L and P leave the pile alone; Escape closes the sheet, frees soft mouse-look, and then returns to the island driving the same Ooga, never letting go of it", landed === 0 && focused && ui.scene === "lab" && ui.driving && ui.focused && ui.open === "false" && cursor.scene === "lab" && cursor.driving && !cursor.focused && !cursor.locked && second.scene === "hub" && second.driving === "portlandhodl", JSON.stringify({ landed, focused, ui, cursor, second }));
 } };
 // Passing over or inside the retired glyph room must never blank the camera.
 const hubMatrix = { name: "hub matrix", why: "regression: the OBL cave blanked free and following cameras with an opaque overlay", run: async b => {
@@ -53042,6 +53043,34 @@ const exteriorEnrichmentChecks = BL => {
 // Rule: a pet a character builds (`parts.dog`) walks at its Ooga's heel: lifted off the body into the crew's root,
 // it trots after its Ooga to its spot, a wall the scene's `walkable` refuses stops it, and out of reach it turns up at
 // its spot; it hides with its Ooga and goes with the crew. These run without `petRidesHat`, as every other pet does.
+// Exercise both opt-in builds without changing any contributor's published model.
+const frameV2Checks = BL => {
+  const { GAIT, poseGait } = BL.crew;
+  for (const slim of [false, true]) {
+    const traits = { ...BL.characters.traitsFor(slim ? "frame-check-slim" : "frame-check-normal"), frame: 2, slim };
+    const cave = BL.models.caveman(traits), other = BL.models.caveman(traits);
+    BL.crew.preparePresentation(cave);
+    const p = cave.parts, y = p.legL.position.y;
+    let connected = true;
+    for (const mix of [0, 0.5, 1]) for (let i = 0; i < 48; i++) {
+      poseGait(cave, GAIT.walk, i * Math.PI / 24, mix);
+      for (const side of ["L", "R"]) {
+        const shin = p["shin" + side], knee = p["knee" + side], foot = p["foot" + side], toes = p["toes" + side];
+        connected &&= shin.visible && foot.parent === shin && toes.parent === foot && shin.scale.y === 1 &&
+          Number.isFinite(foot.rotation.x + toes.rotation.x + p["leg" + side].position.y) &&
+          knee.every((band, j) => band.visible && Math.abs(band.rotation.x - (j + 0.5) * shin.rotation.x / knee.length) < 1e-6);
+      }
+    }
+    const independent = !other.parts.shinL.visible && !other.parts.loin.visible && p.loin.visible;
+    BL.crew.poseGroundSit(cave);
+    const seated = p.legL.geometry === p.legL.skins.ground && p.loin.geometry === p.loin.skins.ground && !p.shinL.visible;
+    poseGait(cave, GAIT.stand);
+    record("Body Frame V2: connected stride, independent clones, seat and reset (" + (slim ? "slim" : "normal") + ")",
+      connected && independent && seated && !p.loin.visible && p.kneeR.every(band => !band.visible) &&
+      p.legL.geometry === p.legL.skins.stand && Math.abs(p.legL.position.y - y) < 1e-7);
+  }
+};
+
 const petChecks = BL => {
   const noop=()=>{},S=BL.scene,root=S.createNode();let wall=false,missing=false,cliff=false,offsetWall=false,npcPaused=false;
   const look=BL.characters.get("Bitcoin-Bill").look,rides=look.petRidesHat;delete look.petRidesHat;
@@ -61412,6 +61441,7 @@ const unitChecks = async () => {
   maxisChecks(BL);
   hammockSidewaysChecks(BL);
   if(ARGS.includes("maxis-unit"))return;
+  frameV2Checks(BL);
   petChecks(BL);
   rulersChecks(BL);
   if(ARGS.includes("rulers-unit"))return;
