@@ -56436,7 +56436,8 @@ const raceRigChecks = async () => {
     // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
     // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
     // Only moonlitWater changes, for reflected stars, plankton and the new lamp positions.
-    "17f5fa0aec1b10637811d5750c8a8beb3389dbf99a39f797456cb96198d07272",
+    // The offshore-only moonlitWater path filters the casino window and lower lamp glints.
+    "b276590d54f46e3274e336b37dd8224a4f083d053ed7e92c958985388beca18e",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
