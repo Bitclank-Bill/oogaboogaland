@@ -1681,6 +1681,38 @@
     const drop = Math.min(fore, elbowY - ground), reach = Math.sqrt(fore * fore - drop * drop);
     reachArm(cave, arm, forearm, out, arm.position.x, elbowY - drop, arm.position.z + reach, 0, -1, 0);
   };
+  const drape = (parts, right, left, back, pose = "moving") => {
+    const loose = pose !== "stand";
+    parts.torso.geometry = loose ? parts.torso.skins.moving : parts.torso.skins.rest;
+    parts.fringeR.visible = parts.fringeL.visible = parts.fringeBack.visible = parts.loin.visible = loose;
+    if (!loose) return;
+    parts.loin.geometry = parts.loin.skins[pose];
+    parts.fringeR.geometry = parts.fringeR.skins[pose];
+    parts.fringeL.geometry = parts.fringeL.skins[pose];
+    parts.fringeR.rotation.x = -right;
+    parts.fringeL.rotation.x = -left;
+    parts.fringeBack.rotation.x = back;
+    parts.loin.rotation.x = -Math.max(right, left);
+  };
+  const setStrideLift = (leg, lift) => {
+    // Keep the pilot's independent lift over steps and ledges.
+    leg.position.y += lift - (leg.strideLift || 0);
+    leg.strideLift = lift;
+  };
+  const poseSeatedLegs = (parts, pose) => {
+    const r = parts.legR, l = parts.legL;
+    if (r.skins?.seated && l.skins?.seated) {
+      r.geometry = r.skins[pose];
+      l.geometry = l.skins[pose];
+    }
+    if (parts.shinR) {
+      setStrideLift(r, 0); setStrideLift(l, 0);
+      parts.shinR.visible = parts.shinL.visible = false;
+      for (let i = 0; i < parts.kneeR.length; i++) parts.kneeR[i].visible = parts.kneeL[i].visible = false;
+      drape(parts, 0, 0, 0, pose);
+    }
+    r.rotation.x = l.rotation.x = pose === "stand" ? 0 : -Math.PI / 2;
+  };
   // Sitting on the ground as an idle Ooga sits by a fire, for a body the crew does not run (remote-players.js's Ooga Chat
   // speakers on clouds): legs out before it, each arm hanging from the shoulder with its forearm reaching forward until
   // the fist rests on the ground, the ground where `poseEquipment` puts it for a seat that is the ground (the root stands
@@ -1688,7 +1720,7 @@
   const poseGroundSit = (cave) => {
     const parts = cave.parts, h = cave.traits.height;
     poseGait(cave, GAIT.stand);
-    parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+    poseSeatedLegs(parts, "ground");
     parts.armL.quaternion = parts.armR.quaternion = null;
     const ground = -h * 0.08 + SIT_FIST * h;
     sitArm(cave, parts.armL, parts.forearmL, cave.reachL, ground);
@@ -2646,18 +2678,76 @@
   // the body stands, and remembers the gait for the room (`visualState`). The arms start from the splay the model was
   // built with (`armRZ`, `armLZ`), whatever the last frame left them at.
   const GAIT = Object.freeze({ stand: 0, walk: 1, fly: 2, fall: 3, ladder: 4 });
-  const poseGait = (cave, gait, phase = 0, mix = 1) => {
+  // One cycle from heel strike to toe-off to recovery. Each row is thigh pitch, knee flexion
+  // and foot pitch in radians, first walking then sprinting. Positive pitch is forward.
+  const STRIDE = [
+    [0.42, 0.20, 0.23, 0.61, 0.28, 0.15], [0.34, 0.33, 0.04, 0.46, 0.42, 0.05],
+    [0.24, 0.36, 0, 0.31, 0.52, 0], [0.10, 0.24, 0, 0.09, 0.43, -0.056],
+    [-0.12, 0.17, -0.08, -0.19, 0.34, -0.22], [-0.25, 0.30, -0.32, -0.41, 0.44, -0.76],
+    [-0.31, 0.60, -0.77, -0.49, 0.88, -1.44], [-0.2, 1.16, -1.14, -0.24, 1.46, -1.65],
+    [0.14, 1.55, -1.12, 0.38, 1.75, -1.27], [0.41, 1.32, -0.53, 0.82, 1.68, -0.68],
+    [0.55, 0.82, -0.09, 0.99, 1.2, -0.13], [0.54, 0.38, 0.15, 0.88, 0.62, 0.13]
+  ];
+  const strideAngle = (i, t, j, run) => {
+    const n = STRIDE.length, a = STRIDE[(i + n - 1) % n], b = STRIDE[i], c = STRIDE[(i + 1) % n], d = STRIDE[(i + 2) % n];
+    const p = lerp(a[j], a[j + 3], run), q = lerp(b[j], b[j + 3], run);
+    const r = lerp(c[j], c[j + 3], run), s = lerp(d[j], d[j + 3], run);
+    return q + (r - q) * t * t * (3 - 2 * t) + 0.5 * t * (1 - t) * ((1 - t) * (r - p) - t * (s - q));
+  };
+  const strideLeg = (leg, knee, shin, foot, toes, step, run) => {
+    const i = Math.floor(step), t = step - i;
+    const hip = strideAngle(i, t, 0, run), bend = strideAngle(i, t, 1, run), pitch = strideAngle(i, t, 2, run);
+    leg.geometry = leg.skins.thigh;
+    shin.geometry = shin.skins.calf;
+    shin.visible = true;
+    leg.rotation.x = -hip;
+    // A chord centred halfway through its arc touches both neighbouring strips exactly.
+    const half = bend / (2 * knee.length), height = Math.sin(half), depthScale = Math.cos(half);
+    for (let j = 0; j < knee.length; j++) {
+      const strip = knee[j];
+      strip.visible = true;
+      strip.geometry = strip.skins.band;
+      strip.rotation.x = (2 * j + 1) * half;
+      strip.scale.y = height;
+      strip.scale.z = depthScale;
+    }
+    shin.rotation.x = bend;
+    foot.rotation.x = hip - bend - pitch;
+    // Roll from heel to the ball and then the long toe. The sprint has a shorter contact
+    // window and an airborne phase. Move at the hip without stretching the shin or foot.
+    const roll = easeInOut(step - 3) * easeInOut((lerp(8, 7, run) - step) / 2);
+    toes.rotation.x = clamp(pitch, -0.72, 0) * roll;
+    const toePitch = pitch - toes.rotation.x;
+    const walk = easeInOut(7 - step) + easeInOut(step - 11);
+    const sprint = easeInOut(step / 1.5) * easeInOut(5.5 - step);
+    const support = lerp(walk, sprint, run), s = Math.sin(pitch), c = Math.cos(pitch);
+    // Heights below the ankle, in model units. The longest toe reaches 0.9021 past the ball.
+    const tip = Math.max(0, -0.02 * Math.cos(toePitch) - 0.9021 * Math.sin(toePitch));
+    const sole = 1.02 * c + Math.max(1.4973 * s, tip - 2.1669 * s);
+    const depth = 3.4 * Math.cos(hip) + 2.58 * Math.cos(hip - bend) + sole;
+    const clearance = 0.24 * easeInOut(step - 6) * easeInOut(11 - step);
+    const lift = lerp(Math.max(0, depth + clearance - 7), depth - 7, support);
+    setStrideLift(leg, lift * (-shin.position.y / 3.4));
+  };
+  const poseGait = (cave, gait, phase = 0, mix = gait === GAIT.ladder ? 1 : 0) => {
     const parts = cave.parts, stepped = gait === GAIT.walk || gait === GAIT.ladder;
-    cave.gait = gait; cave.gaitPhase = stepped ? phase : 0; cave.gaitMix = gait === GAIT.ladder ? mix : 0;
+    cave.gait = gait; cave.gaitPhase = stepped ? phase : 0; cave.gaitMix = stepped ? mix : 0;
     cave.closeSide = 0; cave.closeBack = false;
+    if (parts.shinR && gait !== GAIT.walk) poseSeatedLegs(parts, "stand");
     parts.legR.rotation.z = parts.legL.rotation.z = 0;
     parts.torso.rotation.x = parts.torso.rotation.z = 0;
     parts.armR.rotation.y = parts.armL.rotation.y = 0;
     parts.armR.rotation.z = cave.armRZ; parts.armL.rotation.z = cave.armLZ;
     if (gait === GAIT.walk) {
       const swing = Math.sin(phase);
-      parts.legR.rotation.x = swing * 0.55;
-      parts.legL.rotation.x = -swing * 0.55;
+      if (parts.shinR) {
+        const n = STRIDE.length, step = ((phase / TAU - 0.25) % 1 + 1) % 1 * n;
+        strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix);
+        strideLeg(parts.legR, parts.kneeR, parts.shinR, parts.footR, parts.toesR, (step + n / 2) % n, mix);
+      } else {
+        parts.legR.rotation.x = swing * 0.55;
+        parts.legL.rotation.x = -swing * 0.55;
+      }
       parts.armR.rotation.x = -0.2 - swing * 0.3;
       parts.armL.rotation.x = -0.2 + swing * 0.3;
     } else if (gait === GAIT.stand) {
@@ -2674,6 +2764,10 @@
       parts.legR.rotation.x = -0.5;
       parts.legL.rotation.x = -0.3;
       parts.armR.rotation.x = parts.armL.rotation.x = gait === GAIT.fall ? -2.1 : -1.1;
+    }
+    if (parts.shinR && gait !== GAIT.stand) {
+      const r = parts.legR.rotation.x, l = parts.legL.rotation.x;
+      drape(parts, Math.max(0, -r * 0.98), Math.max(0, -l * 0.98), Math.max(0, r, l) * 0.82);
     }
   };
   // A walk seen close up keeps a step sideways (`side`, -1 to 1) or back readable in a mirror without turning the body.
@@ -3317,8 +3411,7 @@
       Object.assign(cave.parts.armR.rotation, { x: -0.2, y: 0, z: -0.12 });
       Object.assign(cave.parts.armL.rotation, { x: -0.2, y: 0, z: 0.12 });
       cave.parts.armL.quaternion = cave.parts.armR.quaternion = null;
-      cave.parts.legR.rotation.x = 0;
-      cave.parts.legL.rotation.x = 0;
+      poseSeatedLegs(cave.parts, "stand");
       cave.parts.legR.rotation.z = cave.parts.legL.rotation.z = 0;
       cave.parts.head.rotation.x = 0;
       cave.parts.head.rotation.y = 0;
@@ -4938,9 +5031,9 @@
         }
       }
     };
-    const walkPose = (cave, phase) => {
-      poseGait(cave, GAIT.walk, phase);
-      cave.root.position.y = groundY(cave) + Math.abs(Math.sin(phase)) * 0.04;
+    const walkPose = (cave, phase, run = 0) => {
+      poseGait(cave, GAIT.walk, phase, run);
+      cave.root.position.y = groundY(cave) + (cave.parts.shinR ? 0 : Math.abs(Math.sin(phase)) * 0.04);
     };
     const standPose = (cave) => {
       cave.root.position.y += cave.restLower; cave.restLower = 0;
@@ -5273,7 +5366,11 @@
         if (cave === player && !c.seat.lockMovement && Math.hypot(steer.x, steer.z) > 0.05 && standPlayer(cave, true) && !c.seat) return false;
         standPose(cave);
         if (c.seat.poseLegs) c.seat.poseLegs(parts, true);
-        else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+        else if (c.seat.ground) poseSeatedLegs(parts, "ground");
+        else if (c.seat.kind === "bench" || c.seat.kind === "chair") {
+          const low = c.seat.y - c.seat.floor < cave.traits.height * 0.3;
+          poseSeatedLegs(parts, low ? "ground" : "seated");
+        } else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
         parts.armR.rotation.x = parts.armL.rotation.x = -0.75;
         // A modelled body lying in its seat has its elbows nearly straight, so its arms rest at its sides.
         if (cave.modelled) parts.forearmR.rotation.x = parts.forearmL.rotation.x = c.seat.lying ? -LYING_ELBOW : -cave.elbow.rest;
@@ -5470,7 +5567,8 @@
       parts.armR.rotation.x = parts.armL.rotation.x = lerp(-0.2, 0, k);
       parts.armR.rotation.z = lerp(-0.12, travel.armRZ, k);
       parts.armL.rotation.z = lerp(0.12, travel.armLZ, k);
-      parts.legR.rotation.x = parts.legR.rotation.z = parts.legL.rotation.x = parts.legL.rotation.z = 0;
+      poseSeatedLegs(parts, "stand");
+      parts.legR.rotation.z = parts.legL.rotation.z = 0;
       parts.head.position.x = cave.sleepParts.headX + travel.headDropX * k;
       parts.head.position.y = cave.sleepParts.headY + travel.headDropY * k;
       parts.head.position.z = cave.sleepParts.headZ + travel.headDropZ * k;
@@ -7056,7 +7154,7 @@
       const parts = cave.parts, a = cave.act;
       cave.root.position.y = groundY(cave) + cave.hop;
       const sitting = cave.state === "chilling" && a.spot.sit && cave.hop === 0;
-      if (cave.animation.due) parts.legR.rotation.x = parts.legL.rotation.x = sitting ? -Math.PI / 2 : 0;
+      if (cave.animation.due) poseSeatedLegs(parts, sitting ? "ground" : "stand");
       if (sitting) {
         // Only the resting pose is lowered; support and hops still use standing feet.
         cave.restLower = Math.max(0, cave.baseY - cave.traits.height * 0.08);
@@ -7315,7 +7413,7 @@
         else if (!cave.weapon.aiming) cave.root.rotation.y += Math.atan2(Math.sin(heading - cave.root.rotation.y), Math.cos(heading - cave.root.rotation.y)) * Math.min(1, 12 * dt) * (1 - steer.view);
         cave.act.phase += dt * 10 * steer.speed * (steer.view > 0 && steer.forward < -0.05 ? -1 : 1);
         const positionY = p.y;
-        walkPose(cave, cave.act.phase);
+        walkPose(cave, cave.act.phase, cave.parts.shinR ? clamp((steer.speed - 1) / (WALK.run - 1), 0, 1) : 0);
         p.y = positionY;
         if (steer.view > 0) closeWalkPose(cave);
         cave.parts.snack.visible = false;

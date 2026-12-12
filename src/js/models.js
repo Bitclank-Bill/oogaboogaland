@@ -2050,7 +2050,7 @@
       // The modelled look: a body modelled from scratch (see hero-body.js) stands in for the refined one: a
       // character's own (`dress.model`), or the regular or slim build wearing what its authored blocks wore. Its head
       // stays its authored blocks unless it models its own.
-      if (STYLE === "R" && !dress.model) rewear = (colours) => BL.heroBody.wear(k, { ...authored, palette: colours, P, loin: k.loin, strap: !traits.slim });
+      if (STYLE === "R" && !dress.model) rewear = (colours) => traits.frame === 2 ? BL.bodyFrameV2.build(k) : BL.heroBody.wear(k, { ...authored, palette: colours, P, loin: k.loin, strap: !traits.slim });
       // The build a character's file draws for (its own), which a worn body (the wardrobe's Body slot) may have changed.
       const ownSlim = traits.wardrobeKey ? BL.characters?.get(traits.name)?.look?.build === "slim" : !!traits.slim, rebuilt = ownSlim !== !!traits.slim || !!traits.bodyShape;
       let wore = null;
@@ -2167,7 +2167,7 @@
         parts.club.scale.x = parts.club.scale.y = parts.club.scale.z = 1 / armScale;
         modelled = true;
         // A male build's shins are drawn longer (hero-body.js `SHIN`), and the Ooga stands that much taller on them.
-        if (!traits.slim) {
+        if (!traits.slim && !model.frameV2) {
           longer = BL.heroBody.SHIN * u;
           root.position.y += longer;
           if (parts.dog && parts.dog.parent === root) parts.dog.position.y -= longer;
@@ -2178,6 +2178,7 @@
           for (const child of parts[key].children) if (child.geometry) child.geometry = stretch(child.geometry, child.position.y);
         }
         if (model.legX) { parts.legR.position.x = -model.legX; parts.legL.position.x = model.legX; }
+        if (model.frameV2) BL.bodyFrameV2.stride(k, model);
         if (model.headOpen) {
           headOpen = model.headOpen; headClosed = model.headClosed || model.headOpen; portraitHead = model.portrait || model.headOpen; parts.head.geometry = headOpen;
           const face = portraitHead;
