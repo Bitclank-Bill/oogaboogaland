@@ -1,6 +1,6 @@
 // Ember Den's bridge to the chapel's island, laid out by `BL.pokerCrossing`. A white marble deck on the walkway's level
 // leaves the west terrace through its balustrade's gap and crosses the pool to the island's rim. The promenade's
-// bronze rings and gold diamonds follow it out on white marble kerbs in line with the gap's newels. Marble piers
+// marble rails and gold diamonds follow it out on white marble kerbs in line with the gap's newels. Marble piers
 // stand on the pool bed before WATER_EDGE_Z. From the last bent to the landing a shallow timber truss runs under
 // each kerb, with water outside both kerbs. Low lanterns line the kerbs below the post lamps. Their separate
 // flames glow without using point lights.
@@ -72,7 +72,7 @@
       }
     }
     const stone = G.moonlit(M.merge(...parts));
-    // Keep the bronze and gold outside the stone's moon tint.
+    // Keep the rails, gold and lamps outside the piers' moon tint.
     const walk = BL.pokerPromenade, lantern = walk.railLamp(), rails = [];
     const bay=C.LOOKOUT, front=bay.z+bay.half, back=bay.z-bay.half;
     for (const side of [-1,1]) {

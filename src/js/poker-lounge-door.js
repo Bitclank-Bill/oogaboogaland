@@ -25,6 +25,16 @@
     for(let i=0;i<4;i++){const j=(i+1)%4;M.face(g,[i,j,j+4,i+4],rgb);}
     return g;
   };
+  // A shallow, rimmed enamel seal. Local +Z faces the viewer. The same die
+  // fits the doors and the exterior window bays, with no extra material pass.
+  const seal=(radius,depth,lite=false)=>{
+    const segments=lite?16:32;
+    const rim=M.lathe({segments,profile:[[radius*.93,0],[radius,depth*.32],[radius,depth*.67],
+      [radius*.93,depth],[radius*.84,depth],[radius*.81,depth*.72]],color:"#c89043",emissive:.38});
+    const enamel=M.lathe({segments,profile:[[radius*.83,depth*.73],[0,depth*.73]],color:"#14243c",emissive:.22});
+    BL.pokerFloor.coinMark(enamel,0,0,depth*.87,radius*.69,"#ffdb84");
+    return M.turnedX(M.merge(rim,enamel),Math.PI/2);
+  };
   const surround=()=>{
     const frame=[];
     for(const side of [-1,1]){
@@ -87,13 +97,8 @@
         }
         leaf.push(block(side*cx,1.02,-.098,.085,.21,.049,polished));
       }
-      const rosetteY=4.76,rosetteX=side*.66;
-      const ring=(x,y,radius,tube,color)=>M.moved(M.turnedX(M.torus(radius,tube,color,0,20,6),Math.PI/2),x,y,-.085);
-      leaf.push(ring(rosetteX,rosetteY,.342,.027,copper));
-      for(let k=0;k<4;k++){
-        const angle=k*Math.PI/2;
-        leaf.push(ring(rosetteX+.132*Math.cos(angle),rosetteY+.132*Math.sin(angle),.132,.020,polished));
-      }
+      // Both finished faces look down local -Z. Turn the coin without reversing the lettering.
+      leaf.push(M.moved(M.turnedY(seal(.34,.11),Math.PI),side*.66,4.99,.004));
       for(const y of [.63,2.42]){
         leaf.push(block(side*1.60,y,-.066,1.11,.089,.056,copper));
         for(let k=0;k<4;k++)leaf.push(block(side*(1.21+k*.246),y,-.104,.04,.04,.034,polished));
@@ -157,5 +162,5 @@
       return t>=0 && Math.abs(x)<=half && y>=0 && y<=crown(x)?t:Infinity;
     }};
   };
-  BL.pokerLoungeDoor=Object.freeze({half,spring,crown,point,course,prism,surround,build});
+  BL.pokerLoungeDoor=Object.freeze({half,spring,crown,point,course,prism,seal,surround,build});
 })();

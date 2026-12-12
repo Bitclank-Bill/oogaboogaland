@@ -47635,6 +47635,15 @@ const pokerCrossingChecks = (BL) => {
     const CM = BL.pokerCrossingModels, T = BL.pokerGlazing.TERRACE, bed = BL.pokerAquarium.BED, rows = {};
     for (const lite of [false, true]) {
       const b = CM.bridge(lite), near = b.root.children[0].geometry.verts, far = b.far.children[0].geometry.verts;
+      // The last handrail ends inside each island newel. No bridge lamp should emerge through its cap.
+      const landing = [-1,1].every(side => {
+        let top = -Infinity;
+        for (let i = 0; i < far.length; i += 3) {
+          if (Math.abs(far[i]-C.X-side*CM.EDGE)<.2 && Math.abs(far[i+2]-C.LAND_Z)<.2) top = Math.max(top, far[i+1]-C.DECK_Y);
+        }
+        return top > 1 && top <= 1.05;
+      });
+      record("crossing: both rails meet the island below the lamp caps (" + (lite ? "lite" : "full") + ")", landing);
       // The truss's chord ends sit on span boundaries; a bent's gold collar shares the chord's lowest level, a span off one.
       const ends = new Set();
       let low = Infinity, wet = true, deepest = Infinity, deckLo = Infinity, deckHi = -Infinity, chordLo = Infinity;
@@ -47932,6 +47941,13 @@ const pokerIsleChecks = (BL) => {
     }
     record(`island (${tier}): the parapet runs all round the rim and opens only over the deck's landing`, !gap.length && !missing.length,
       JSON.stringify({ hitInGap: gap.slice(0, 6), missing: missing.slice(0, 6) }));
+    const lamps = parapet.faces.filter(f => f.emissive > .9);
+    const mounted = [-1,1].every(side => {
+      const glass = lamps.flatMap(f => f.i.map(i => vert(parapet,i))).filter(p => (p[0]-C.X)*side>0);
+      return glass.length > 0 && glass.every(([x,y,z]) => y>1.33 && Math.abs(x-C.X-side*(C.GAP_HALF+.35))<.17 &&
+        Math.abs(z-C.LAND_Z+P.t/2)<.17);
+    });
+    record(`island (${tier}): lantern glass sits above and centred on both landing caps`, mounted);
     // Rule: the island hangs in space with its rock tapering to a point about 35 m down, under the chapel, and the rock
     // keeps to the roots' taper, so every hanging root leaves it from inside the rock and none hangs off thin air.
     let low = [0, Infinity, 0];
@@ -48085,6 +48101,15 @@ const pokerEveningChecks = (BL) => {
         return [-Fl.COIN_X,Fl.COIN_X].every(cx => rings.every(ring => ring.every(([x,y]) => has(cx+x*scale,.29-y*scale))));
       });
       record("poker floor: both runner coins follow the tilted hearth outline and both counters", logos);
+      // Local +Z is the finished face. Both openings and the full silhouette must sit above the enamel.
+      const seals = [[.34,.11,false],[.98,.2,false],[.98,.2,true]].every(([radius,depth,simple]) => {
+        const v = BL.pokerLoungeDoor.seal(radius,depth,simple).verts, k = scale*radius*.69/.51;
+        return rings.every(ring => ring.every(([x,y]) => {
+          for (let i=0; i<v.length; i+=3) if (Math.abs(v[i]-x*k)<1e-5 && Math.abs(v[i+1]-y*k)<1e-5 && v[i+2]>depth*.73) return true;
+          return false;
+        }));
+      });
+      record("chapel: the door and window seals carry the same forward-facing Bitcoin relief", seals);
       const tiles = nodes.filter(n => n.geometry === rosette), placed = tiles.length;
       const others = nodes.filter(n => n.geometry && n.geometry !== rosette && faces(n.geometry) === faces(rosette)).length;
       const aisles = [-20,20].every(x => {
