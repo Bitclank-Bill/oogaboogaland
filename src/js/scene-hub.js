@@ -2885,6 +2885,8 @@
       placed.push(frame, top);
       mattresses.push({ ...lower, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
         weaponsY: cave.floor, weaponsX: bunk.weaponsX });
+      // Under the top bed no Ooga stands on the lower one, so it is taken and left from the spot beside it (`standAt`).
+      lower.standAt = lower.walkAt;
       if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
     }
     const denSite = createDenSite(DEN_ROOM.basement ? basement : island.headquarters);
@@ -6790,6 +6792,10 @@
         if (bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
         const dx = x - bed.x, dz = z - bed.z, lx = dx * bed.cr - dz * bed.sr, lz = dx * bed.sr + dz * bed.cr;
         if (Math.abs(lx) < bed.width / 2 && Math.abs(lz) < bed.depth / 2 && Math.abs(floor - bed.y - bed.sleep.surface) < bed.sleep.pillowTop) return bed;
+      }
+      for (const bed of headquarters.mattresses) {
+        if (!bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < 1) return bed;
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {

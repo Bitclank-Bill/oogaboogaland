@@ -281,6 +281,7 @@
     for (const dz of [-0.2, 0.2]) parts.push(box({ w: 0.06, h: ladderTop, d: 0.06, color: POST, offset: { x: ladderX, y: ladderTop / 2, z: ladderZ + dz } }));
     for (let i = 1; i <= 5; i++) parts.push(box({ w: 0.05, h: 0.05, d: 0.4, color: RUNG, offset: { x: ladderX, y: i * U / 5 - 0.05, z: ladderZ } }));
     const geo = merge(...parts);
+    geo.castShadow = false;
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
     return geo;
   });

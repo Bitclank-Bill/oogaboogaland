@@ -8032,6 +8032,8 @@
       cave.override = cave.state = (cave.controlOverride || contributors.stateFor(cave.contributor)) === "working" ? "working" : "chilling";
       cave.bedTravel.bed = null;
       cave.parts.head.geometry = cave.headOpen;
+      // A bed with no room to stand on it (a lower bunk) is left from the spot beside it.
+      if (bed.standAt) { cave.root.position.x = bed.standAt.x; cave.root.position.z = bed.standAt.z; }
       cave.root.position.y = groundY(cave);
       cave.root.rotation.y = bed.node ? bed.node.rotation.y : bed.ry || 0;
       cave.act.kind = "player";
