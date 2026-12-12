@@ -422,17 +422,9 @@
       swimPair(calf,a-.21,time+.86,calm,true);
     };
   };
-  const build=lite=>{
-    if(!cache.has(lite))cache.set(lite,scenery(lite));
-    const g=cache.get(lite),root=S.createNode();
-    for(const geom of [g.reef,...g.bedMeshes,g.surface,g.insets,g.bridgeWater,g.falls])add(root,geom);
-    const cover=add(root,g.cover),tails=lite?canvasTails(root):null;
-    const rays=add(root,g.shafts);
-    // Offsets from the bar feeding site, ordered as one outward and returning storm track.
-    // Each resident swims locally while the single school, wave and waterfall surge follow the cloud.
-    // The two stops flanking the island keep the lightning and the feeding site together over water.
-    const sites=[[0,0],[-127,3],[-170,70],[-350,71],[-430,69],[-595,65],
-      [-550,8],[-417,4],[-288,7],[-151,4],[0,0],[0,0]];
+  // Each cloud has its own clock, resident pod and effect pool. Both use the
+  // same cached meshes and the same feeding, roll and re-entry animation.
+  const stormTrack=(root,g,lite,sites,coastal)=>{
     const sizes=[1.43,1.32,1.01];
     const residents=sites.map(([x,z],i)=>{
       const w=BL.pokerBlueWhale.build(root,x < -200?g.offshoreWhale:g.whale,sizes[i%3]);
@@ -447,25 +439,9 @@
       w.contact=3.9+fall;w.hitX=47.5+2.8*fall;
       return w;
     });
-    const pod=lookoutPod(root,g,lite);
-    const galleryWhale=BL.pokerBlueWhale.build(root,g.offshoreWhale,1);
     const breach=BL.pokerWhaleBreach.build(root,lite,TOP,spillX);
-    const guest=BL.pokerBlueWhale.build(root,g.whale,.87);guest.body.visible=false;
-    let age=12,peak=0,clock=0,impactAge=Infinity;
-    const visit=value=>{
-      if(value<1e9 || age<12 && value<=peak)return;
-      age=0;peak=value;
-      const scale=Math.min(1.10,.82+.09*Math.log10(value/1e9));
-      guest.body.scale.x=guest.body.scale.y=guest.body.scale.z=scale;
-    };
-    const update=(dt,time,calm,camera)=>{
-      clock+=dt;age=Math.min(12,age+dt);
-      // Interior rooms hide the whole tank. Its poses are analytic on these clocks and resume on the first visible frame.
-      if(!root.visible)return;
-      const oceanTime=BL.net?.state?.room==="live"?BL.net.serverNow()/1000:clock;
-      pod(camera,oceanTime,calm);
-      gallerySwim(galleryWhale,oceanTime,calm);
-      if(tails && !calm)tails(dt);
+    let impactAge=Infinity;
+    const update=(clock,calm)=>{
       // Lightning brings the school to the surface on the minute. The swim course reaches the surface ten seconds later.
       const turn=Math.floor(clock/INTERVAL)-1,active=turn<0?-1:turn%residents.length;
       for(let i=0;i<residents.length;i++){
@@ -484,12 +460,48 @@
       }else{
         const wind=Math.sin(Math.PI*u)**2;
         x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*2*Math.sin(2*Math.PI*u);
-        const bow=from===residents[2]?46:-8;
+        // The long leg skirts the island. The coastal loop stays south of the lookout.
+        const bow=coastal?(from===residents[2]?-6:4):from===residents[2]?46:-8;
         z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend+wind*bow;
       }
       const w=residents[active];
       impactAge=w?since-10-w.contact:Infinity;
       breach.update(since-10,w,calm,x,z,w?w.spillZ-w.offsetZ:rear);
+    };
+    return {residents,breach,update,get impactAge(){return impactAge;}};
+  };
+  const build=lite=>{
+    if(!cache.has(lite))cache.set(lite,scenery(lite));
+    const g=cache.get(lite),root=S.createNode();
+    for(const geom of [g.reef,...g.bedMeshes,g.surface,g.insets,g.bridgeWater,g.falls])add(root,geom);
+    const cover=add(root,g.cover),tails=lite?canvasTails(root):null;
+    const rays=add(root,g.shafts);
+    // Offsets from the bar feeding site. The original long route runs out
+    // past the chapel, the second one turns back on the casino side.
+    const main=stormTrack(root,g,lite,[[0,0],[-127,3],[-170,70],[-350,71],[-430,69],[-595,65],
+      [-550,8],[-417,4],[-288,7],[-151,4],[0,0],[0,0]],false);
+    const coast=stormTrack(root,g,lite,[[-103,96],[-191,101],[-146,110]],true);
+    const pod=lookoutPod(root,g,lite);
+    const galleryWhale=BL.pokerBlueWhale.build(root,g.offshoreWhale,1);
+    const guest=BL.pokerBlueWhale.build(root,g.whale,.87);guest.body.visible=false;
+    let age=12,peak=0,clock=0;
+    const visit=value=>{
+      if(value<1e9 || age<12 && value<=peak)return;
+      age=0;peak=value;
+      const scale=Math.min(1.10,.82+.09*Math.log10(value/1e9));
+      guest.body.scale.x=guest.body.scale.y=guest.body.scale.z=scale;
+    };
+    const update=(dt,time,calm,camera)=>{
+      clock+=dt;age=Math.min(12,age+dt);
+      // Interior rooms hide the whole tank. Its poses are analytic on these clocks and resume on the first visible frame.
+      if(!root.visible)return;
+      const oceanTime=BL.net?.state?.room==="live"?BL.net.serverNow()/1000:clock;
+      pod(camera,oceanTime,calm);
+      gallerySwim(galleryWhale,oceanTime,calm);
+      if(tails && !calm)tails(dt);
+      // Alternate strikes every half minute, including across hidden frames.
+      main.update(clock,calm);
+      coast.update(clock+INTERVAL/2,calm);
       rays.position.x=calm?0:.38*Math.sin(time*.16);
       guest.body.visible=age<12;
       if(guest.body.visible){
@@ -498,7 +510,8 @@
         BL.pokerBlueWhale.pose(guest,time+.4,-Math.atan2(3*Math.PI*c,32),Math.atan2(4*Math.PI*c,32),.12*s,0,.8,calm);
       }
     };
-    update(0,0,false);return {root,cover,visit,update,residents,galleryWhale,breach,get impactAge(){return impactAge;}};
+    update(0,0,false);
+    return {root,cover,visit,update,residents:main.residents,galleryWhale,breach:main.breach,coast,get impactAge(){return main.impactAge;}};
   };
   BL.pokerAquarium=Object.freeze({build,BED});
 })();

@@ -60029,6 +60029,10 @@ const pokerAquariumChecks = BL => {
     const strikes=new Set();
     // The island's local z is world x, and its local x is negative world z.
     const stormBounds=[cloud,...arcs].map(n=>BL.scene.boundsOf(n.geometry));
+    const coast=tank.coast, second=coast.breach, sky=second.cloud.position;
+    const coastalStrikes=new Set();
+    let separated=Infinity, coastalClear=true, alternate=true, coastalMeals=0;
+    let lastX=sky.x,lastZ=sky.z;
     const lift=BL.pokerTreasuryLayout.lift;
     let cloudClear=true,terraceClear=true;
     const point = [0, 0, 0];
@@ -60036,8 +60040,29 @@ const pokerAquariumChecks = BL => {
       tank.update(time - previous, time, false); previous = time;
       sequence &&= Math.hypot(cloud.position.x-cloudX,cloud.position.z-cloudZ)<1.2;
       cloudX=cloud.position.x;cloudZ=cloud.position.z;
+      separated=Math.min(separated,Math.hypot(sky.x-cloudX,sky.z-cloudZ));
+      coastalClear &&= Math.hypot(sky.x-lastX,sky.z-lastZ)<1.2 && wet(sky.x,sky.z);
+      lastX=sky.x;lastZ=sky.z;
+      const coastAge=(time+30)%60, index=Math.floor((time-30)/60);
+      alternate &&= !(second.school.visible && school.visible) && !(second.spill.visible && spill.visible) &&
+        second.bolt.visible===(index>=0 && coastAge<.42);
+      if(coastAge===59.75)alternate &&= second.arcs.some(n=>n.visible);
+      if(index>=0){
+        const whale=coast.residents[index%coast.residents.length];
+        if(coastAge===0){
+          coastalStrikes.add(sky.x);
+          alternate &&= Math.hypot(sky.x-second.bolt.position.x-whale.offsetX,sky.z-second.bolt.position.z-whale.offsetZ)<.01;
+        }
+        if(coastAge===6)alternate &&= whale.jaw.rotation.z<-.25 && second.school.visible &&
+          second.school.children.length===school.children.length && second.school.children.every(n=>n.visible && n.position.y<=top);
+        if(coastAge===11.25 && second.school.visible && second.school.children.every(n=>!n.visible))coastalMeals++;
+        if(coastAge===13)alternate &&= whale.body.position.y>top+3.2 && !second.school.visible;
+        if(coastAge===16)alternate &&= second.crown.visible && second.crest.visible && second.spray.visible && second.ring.visible;
+        if(coastAge===22)alternate &&= second.spill.visible && Math.abs(second.spill.position.z+whale.offsetZ-whale.spillZ)<.11;
+      }
       // More clearance than the maximum movement between quarter-second samples.
       for(const {min,max} of stormBounds){
+        coastalClear &&= sky.x+min[0]>I.z1+2 && sky.x+max[0]<westWall-2 && sky.z+min[2]>C.HALF+2;
         cloudClear &&= cloudX+max[0]<I.z0-2 || cloudX+min[0]>I.z1+2 ||
           cloudZ+max[2]<-I.x1-2 || cloudZ+min[2]>-I.x0+2;
         terraceClear &&= cloudX+max[0]<west-2 || cloudX+min[0]>east+2 ||
@@ -60123,6 +60148,11 @@ const pokerAquariumChecks = BL => {
     record("Whale Watch: the cloud and its arcs clear the High Rollers roof and lift ("+(lite?"lite":"full")+")",terraceClear);
     record("Whale Watch: the cloud and its arcs clear the whole chapel island on every leg ("+(lite?"lite":"full")+")",cloudClear);
     record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
+    record("Whale Watch: the coastal storm stays clear of the original cloud, island and hall ("+(lite?"lite":"full")+")",
+      coastalClear && separated>48 && coastalStrikes.size===3,JSON.stringify({separated,coastalClear,sites:coastalStrikes.size}));
+    record("Whale Watch: a second strike, orange school, breach, spray and spill on every half minute ("+(lite?"lite":"full")+")",
+      alternate && coastalMeals===residents.length+1 && second.cloud.geometry===cloud.geometry &&
+      second.school.children[0].geometry===school.children[0].geometry,JSON.stringify({alternate,coastalMeals}));
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
