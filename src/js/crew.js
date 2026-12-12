@@ -3273,11 +3273,13 @@
       }
       setVec(node.position, x, -bottom, wall - rear);
     };
+    const BED_WEAPONS_X = [-0.48, 0.48];
     const putBedWeapons = (cave) => {
       const rest = cave.sleepWeapons, parts = cave.parts, bed = cave.bedroll;
       removeChild(parts.club.parent, parts.club); addChild(rest, parts.club);
       removeChild(parts.gun.parent, parts.gun); addChild(rest, parts.gun);
-      setVec(rest.position, bed.x, bed.y === undefined ? 0 : bed.y, bed.z);
+      // A top bunk's sleeper stands theirs on the floor too (`weaponsY`), just past the bunk's open side (`weaponsX`).
+      setVec(rest.position, bed.x, bed.weaponsY ?? (bed.y === undefined ? 0 : bed.y), bed.z);
       setVec(rest.rotation, 0, bed.node ? bed.node.rotation.y : (bed.ry || 0) - Math.PI / 2, 0);
       rest.visible = cave.root.visible && !bed.outdoor;
       rest.matrixLiving = !!cave.root.matrixLiving;
@@ -3298,9 +3300,10 @@
       const wall = bed.sleep ? -bed.sleep.depth / 2 - bed.sleep.wallInset + 0.015 : -1.15;
       setVec(parts.club.rotation, -0.18, 0, 0);
       math.quat.fromEuler(parts.gun.quaternion, -Math.PI / 2 - 0.18, 0, Math.PI / 2);
-      leanBedWeapon(parts.club, parts.club.geometry, -0.48, wall);
-      leanBedWeapon(parts.gun, parts.gunBody.geometry, 0.48, wall);
-      if (cave.jet && !builtInJetpack(cave)) leanBedWeapon(cave.jet.node, cave.jet.node.geometry, 0, wall);
+      const across = bed.weaponsX || BED_WEAPONS_X;
+      leanBedWeapon(parts.club, parts.club.geometry, across[0], wall);
+      leanBedWeapon(parts.gun, parts.gunBody.geometry, across[1], wall);
+      if (cave.jet && !builtInJetpack(cave)) leanBedWeapon(cave.jet.node, cave.jet.node.geometry, across[2] ?? 0, wall);
       if (ctx.refreshMirrorObject) ctx.refreshMirrorObject(cave.root);
     };
     const resetPose = (cave) => {
