@@ -41613,12 +41613,14 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
       D.pilot.navigate({ position: { x: z, y, z: -C.X }, yaw: Math.PI/2, pitch: .17, dist: 3 });
       for (let i = 0; i < 10; i++) __ooga.advance(1 / 30, 1 / 30);
       S.updateWorld(root);
-      const out = { t: +P.crossing.t.toFixed(4) };
+      const out = { t: +P.crossing.t.toFixed(4), cover: P.room.hall.aquarium.cover.visible, barGlass: P.salons.facade.visible };
       for (const k in nodes) out[k] = seen(nodes[k]);
       return out;
     };
     return { roots: roots.length, bar: look(C.DECK_Y, C.HEAD_Z + 2), lifted: look(C.DECK_Y, C.LAND_Z + 25) };
   })()`);
+  record("poker crossing: the water closes over the hidden island and the distant bar glass leaves with the hall",
+    result.bar.cover && result.bar.barGlass && !result.lifted.cover && !result.lifted.barGlass, JSON.stringify(result));
   const parts = ["rock", "chapel", "roots", "nodules"];
   record("poker crossing: from the west door no island, chapel or root is drawn, and with the fog lifted 25 m short of the landing the island, the chapel and its roots are all drawn in view",
     result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
@@ -56492,7 +56494,8 @@ const raceRigChecks = async () => {
     // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
     // Only moonlitWater changes, for reflected stars, plankton and the new lamp positions.
     // The offshore-only moonlitWater path filters the casino window and lower lamp glints.
-    "b276590d54f46e3274e336b37dd8224a4f083d053ed7e92c958985388beca18e",
+    // Attenuate distant underwater piers only for views above the moonlit surface.
+    "2882af773078ae92e1dbadfeec0f36145e9597745984ebb64b530bd21c341880",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -59903,6 +59906,11 @@ const pokerAquariumChecks = BL => {
     const area=points=>Math.abs(points.reduce((sum,[x,z],i)=>{
       const q=points[(i+1)%points.length];return sum+x*q[1]-q[0]*z;
     },0))*.5;
+    const cover=tank.cover.geometry;
+    const fill=cover.faces.map(f=>Array.from(f.i,i=>[-cover.verts[i*3+2]-C.ISLE.cx,cover.verts[i*3]-C.ISLE.cz]));
+    record("Whale Watch: hidden island water meets every rim edge ("+(lite?"lite":"full")+")",
+      cover.faces.every(f=>f.water==="moonlit") && Math.abs(fill.reduce((sum,q)=>sum+area(q),0)-area(rim))<.01 &&
+      rim.every((p,i)=>fill.some(q=>q.some(v=>close(v,p)) && q.some(v=>close(v,rim[(i+1)%rim.length])))));
     const covered=area(rim)+triangles.reduce((sum,t)=>sum+area(t),0);
     record("Whale Watch: water follows the complete rounded chapel shoreline ("+(lite?"lite":"full")+")",
       [-1,1].every(side=>wet(C.BANK.z0-40,-C.X+side*70)) &&
@@ -59928,7 +59936,7 @@ const pokerAquariumChecks = BL => {
       wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
       wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-6,81));
     let galleryHit=null,galleryClear=true,westPass=0,eastPass=0,frontPass=false;
-    let sequence = true, previous = 0, liveFish = 0, fed = 0;
+    let sequence = true, previous = 0, liveFish = 0, fed = 0, splash = true;
     let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
     // The island's local z is world x, and its local x is negative world z.
@@ -59969,6 +59977,14 @@ const pokerAquariumChecks = BL => {
         }
         liveFish = fish.length;
         if (since === 13) sequence &&= !school.visible && whale.body.position.y > top+3.2 && whale.jaw.rotation.z === 0 && others.every(w => w.body.position.y < top);
+        if (since === 14.5 || since === 15) {
+          const wet=whale.body.position.y-1.54*whale.body.scale.x<=top;
+          splash &&= wet===crown.visible && wet===tank.breach.spray.visible && wet===(tank.impactAge>=0);
+          if(wet)splash &&= Math.abs(crown.position.x+whale.offsetX-whale.body.position.x)<1;
+        }
+        if(since===16)splash &&= tank.breach.spray.children.some(n=>n.visible && n.position.y>0) && ring.visible;
+        if(since===18)splash &&= !crown.visible && !tank.breach.spray.visible && ring.visible;
+        if(spill.visible && !whale.offsetX)splash &&= spill.position.x-spill.scale.x>=48;
         if (since === 16) sequence &&= crown.visible && crown.scale.y > 7 && crest.visible && !spill.visible;
         if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible;
         if (since === 22) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
@@ -60018,6 +60034,7 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: the cloud and its arcs clear the High Rollers roof and lift ("+(lite?"lite":"full")+")",terraceClear);
     record("Whale Watch: the cloud and its arcs clear the whole chapel island on every leg ("+(lite?"lite":"full")+")",cloudClear);
+    record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }

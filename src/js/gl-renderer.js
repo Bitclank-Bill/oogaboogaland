@@ -1639,6 +1639,12 @@ void main() {
   vec3 normalColor = clamp(mix(col, uFog, fog), 0.0, 1.0);
   vec3 normalBright = clamp((col * (emissive * 0.9 + vParams.y * 0.5 + tip * 0.85) + surfaceBright) * (1.0 - fog), 0.0, 1.0);
   float glassAlpha = uGlass < 1.0 ? clamp(uGlass + pow(1.0 - abs(dot(n, normalize(uEye - vWorld))), 2.0) * 0.55, 0.0, 1.0) : 1.0;
+  // Through the offshore surface, long sightlines lose the bed and pier
+  // silhouettes. Keep the near water and the underwater gallery clear.
+  if (offshore && uEye.y > vWorld.y) {
+    vec2 reach = uEye.xz - vWorld.xz;
+    glassAlpha = mix(glassAlpha, 1.0, smoothstep(144.0, 1936.0, dot(reach, reach)));
+  }
   if (lake) glassAlpha = lakeAlpha;
   // Dust scatters faint light without a glass rim; its intensity fades toward the far end.
   if (uLightBeam.x > 0.0) {
@@ -1836,6 +1842,7 @@ uniform bool uReady;
 uniform bool uCutout;
 uniform bool uSoft;
 uniform bool uFeatherEdge;
+uniform float uMistHeight;
 uniform bool uBlend;
 uniform float uBright;
 uniform float uDim;
@@ -1946,6 +1953,9 @@ void main() {
     // silhouette transparent even where only part of a pixel covers the quad.
     vec2 edgePixels = min(vUv, 1.0 - vUv) / max(abs(dx) + abs(dy), vec2(1e-7));
     texel.a *= smoothstep(0.5, 1.5, min(edgePixels.x, edgePixels.y));
+    // Airborne mist should dissolve at the surface, even on a deep bank
+    // drawn over translucent water. Additive shafts retain their full profile.
+    if (uMistHeight > 0.0) texel.a *= smoothstep(0.0, uMistHeight, vWorld.y);
     if (texel.a * vOpacity <= 0.0) discard;
   }
 #endif
@@ -2859,7 +2869,7 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       res.programs = {
-        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
+        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN"), MESH_UNIFORMS),
@@ -4877,6 +4887,11 @@ uniform float uDiffuseFloor;`)
       gl.uniform1i(p.u.uReady, rec.imageTexture && (!dynamic || ready) ? 1 : 0);
       gl.uniform1i(p.u.uCutout, surface.cutout ? 1 : 0);
       gl.uniform1i(p.u.uSoft, surface.soft ? 1 : 0);
+      const mistHeight = surface.mistHeight || 0;
+      if (p.mistHeight !== mistHeight) {
+        gl.uniform1f(p.u.uMistHeight, mistHeight);
+        p.mistHeight = mistHeight;
+      }
       const featherEdge = !!surface.featherEdge;
       if (p.featherEdge !== featherEdge) {
         gl.uniform1i(p.u.uFeatherEdge, featherEdge ? 1 : 0);

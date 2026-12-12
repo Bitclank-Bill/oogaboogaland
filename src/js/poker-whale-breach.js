@@ -108,59 +108,86 @@
     }
     patch(fish,...vertexRow(fish,[[-.20,.03,0],[-.37,.14,0],[-.35,-.12,0],[-.20,-.03,0]]),copper,.85);
     const foam=[201,239,234], pale=[127,207,217], blue=[51,139,161], deep=[27,101,129];
-    // Thin fingers of water fly out of the impact ellipse; their tops break into independent droplets.
-    const random=BL.math.mulberry32(70739),segments=lite?26:52;
+    // Broken foam along the two broad flanks. Leave daylight between lobes,
+    // with a lower sheet of green water underneath each white lip.
+    const random=BL.math.mulberry32(70739),segments=lite?26:52,ripple=M.geometry();
     let last;
     for(let i=0;i<=segments;i++){
       const a=i*TAU/segments,c=Math.cos(a),s=Math.sin(a);
-      const high=.30+.55*Math.sin(a*7+.37)**2+.20*Math.cos(a*11),r=.87+.09*Math.cos(a*5);
-      const row=vertexRow(crown,[[.54*c,-.06,.54*s],[r*c,.18,r*s],[(r+.10)*c,high*.70,(r+.10)*s],[(r+.22)*c,high,(r+.22)*s],[(r+.31)*c,high+.055,(r+.31)*s]]);
+      const high=(.22+.27*s*s+.13*s)*(.74+.22*Math.cos(7*a)+.18*Math.sin(13*a));
+      const r=.81+.08*Math.cos(a*5)+.045*Math.sin(a*9);
+      const row=vertexRow(crown,[[.53*c,-.04,.53*s],[r*c,high*.32,r*s],
+        [(r+.15)*c,high*.78,(r+.15)*s],[(r+.24)*c,high,(r+.24)*s],[(r+.31)*c,high+.026,(r+.31)*s]]);
       if(last){
-        patch(crown,last[0],row[0],row[1],last[1],deep,.62);
-        patch(crown,last[1],row[1],row[2],last[2],i%4===0?blue:pale,.73);
-        patch(crown,last[2],row[2],row[3],last[3],pale,.72);
-        if(i%6!==0)patch(crown,last[3],row[3],row[4],last[4],foam,.80);
+        patch(crown,last[0],row[0],row[1],last[1],deep,.36);
+        if(i%7)patch(crown,last[1],row[1],row[2],last[2],blue,.42);
+        if(i%5 && i%7){
+          patch(crown,last[2],row[2],row[3],last[3],pale,.51);
+          if(i%3)patch(crown,last[3],row[3],row[4],last[4],foam,.60);
+        }
       }
       last=row;
+    }
+    // Trailing foam breaks up in two staggered bands. Their widths taper
+    // independently as the displacement wave spreads and flattens.
+    for(let j=0;j<2;j++){
+      last=null;
+      for(let i=0;i<=segments;i++){
+        const a=(i+.5*j)*TAU/segments,c=Math.cos(a),s=Math.sin(a);
+        const r=1-.16*j+.025*Math.sin(7*a+j)+.018*Math.sin(11*a),w=.019+.016*Math.sin(5*a+j);
+        const row=[M.pushVert(ripple,r*c,0,r*s),M.pushVert(ripple,(r-w)*c,.018,(r-w)*s)];
+        if(last && (i+3*j)%5)patch(ripple,last[0],last[1],row[1],row[0],j?blue:pale,.53);
+        last=row;
+      }
     }
     // An asymmetric crest with a hollow leading face, white lip and trailing swell, moving toward +z.
     last=null;
     for(let i=0;i<=segments;i++){
-      const x=2*i/segments-1, k=Math.max(.015,1-x*x), crest=k*(.92+.08*Math.cos(17*x)), z=-1.2*x*x+.13*Math.sin(12*x);
+      const x=2*i/segments-1, k=Math.max(.015,1-x*x), crest=k*(.84+.08*Math.cos(17*x)+.08*Math.cos(39*x)), z=-1.2*x*x+.13*Math.sin(12*x);
       const row=[[-4.4,.015],[-2.4,crest*.30],[-.62,crest*.84],[-.16,crest],[.36,crest*.91],[.04,crest*.46],[.81,.015]]
         .map(([d,y])=>M.pushVert(wave,x,y,z+d));
       if(last)for(let j=0;j<row.length-1;j++)patch(wave,last[j],row[j],row[j+1],last[j+1],
-        j===3?foam:j===2||j===4?pale:j===1?blue:deep,j===3?.89:.65);
+        j===3 && i%4?foam:j===2||j===4?blue:deep,j===3?.57:.36);
       last=row;
     }
     // In local metres the sheet starts on the lip, bends outward and breaks into streaks down the cliff.
     const ribbons=lite?14:32;
+    const run=x=>(1-.78*x*x)*(1.45+.14*Math.sin(15*x)+.11*Math.cos(23*x));
     for(let i=0;i<ribbons;i++){
-      const u=-1+2*i/ribbons,v=u+1.94/ribbons,reach=1.7+.8*random(),len=.83+.17*random();
+      const u=2*i/ribbons-1,v=2*(i+1)/ribbons-1,ru=run(u),rv=run(v),len=.83+.17*random();
       let last;
       // One end stays submerged while the other lifts the start of this same falling ribbon.
-      for(const [z,y] of [[-3.6,-.035],[-2.4,.16],[-1.35,.54],[-.64,.88],[-.18,1.02],[.16*reach,1]]){
-        const row=[M.pushVert(lip,u,y,z),M.pushVert(lip,v,y,z+.08)];
-        if(last)patch(lip,last[0],last[1],row[1],row[0],i%5===2 && y>.8?pale:blue,.62);
+      for(const [z,y] of [[-2.6,-.09],[-1.8,.12],[-1,.47],[-.46,.82],[-.12,1.02],[.16,1]]){
+        const row=[M.pushVert(lip,u,y,z*ru),M.pushVert(lip,v,y,z*rv)];
+        if(last)patch(lip,last[0],last[1],row[1],row[0],y>.8 && i%5===2?pale:y>.6?blue:deep,.42);
         last=row;
       }
       last=null;
       for(const [out,down] of [[.16,0],[.54,.015],[.86,.075],[1.18,.30],[1.45,.66],[1.70,1]]){
-        const z=out<0?out:out*reach, yy=-down*len;
-        const row=[M.pushVert(pour,u,yy,z),M.pushVert(pour,v,yy,z+.08)];
+        // Keep neighbouring ribbons joined over the lip, separating only
+        // below the edge as gravity draws them into individual streams.
+        const yy=-down*(1+(len-1)*smooth(.075,.66,down));
+        const row=[M.pushVert(pour,u,yy,out*ru),M.pushVert(pour,v,yy,out*rv)];
         if(last)patch(pour,last[0],last[1],row[1],row[0],i%5===2?foam:i%3===1?pale:blue,.73);
         last=row;
       }
     }
     const drop=M.lathe({profile:[[0,-.4],[.15,-.12],[.12,.19],[0,.4]],segments:5,color:"#daefeb",emissive:.83});
+    // A few flecks share each trajectory, without extra scene nodes.
+    if(!lite)for(let i=0;i<6;i++){
+      const a=i*2.4,r=.26+.43*random(),x=r*Math.cos(a),z=r*Math.sin(a),y=random()*1.15-.58;
+      const w=.023+.03*random();
+      patch(drop,...vertexRow(drop,[[x-w,y,z],[x,y+w*2,z+w],[x+w,y,z],[x,y-w,z-w]]),foam,.74);
+    }
     const pack=g=>{g.castShadow=false;g.fogPierce=.55;return BL.pokerMarble.staticMesh(g);};
-    crown.glassOpacity=.78;wave.glassOpacity=.83;lip.glassOpacity=.80;pour.glassOpacity=.77;
+    crown.glassGrazing=wave.glassGrazing=.12;
+    crown.glassOpacity=.36;wave.glassOpacity=.37;lip.glassGrazing=.12;lip.glassOpacity=.46;pour.glassOpacity=.62;
     if(!lite){for(const f of pour.faces)f.water="codefall";pour.glass=.91;delete pour.glassOpacity;}
     const storm=stormGeometry(lite),bolt=boltGeometry();
-    const kit={cloud:pack(storm.stone),arcs:storm.arcs.map(pack),bolt:pack(bolt.core),halo:pack(bolt.halo),ripple:pack(M.torus(1,.042,"#b3e5e6",.81,16,4)),fish:pack(fish),crown:pack(crown),wave:pack(wave),lip:pack(lip),pour:pack(pour),drop:pack(drop)};
+    const kit={cloud:pack(storm.stone),arcs:storm.arcs.map(pack),bolt:pack(bolt.core),halo:pack(bolt.halo),ripple:pack(ripple),fish:pack(fish),crown:pack(crown),wave:pack(wave),lip:pack(lip),pour:pack(pour),drop:pack(drop)};
     cache.set(lite,kit);return kit;
   };
-  const build=(parent,lite,top,weirX,width)=>{
+  const build=(parent,lite,top,weirX)=>{
     const g=geometry(lite),random=BL.math.mulberry32(4971);
     const add=(p,geo=null)=>{const n=S.createNode({geometry:geo});S.addChild(p,n);return n;};
     const event=add(parent),school=add(event),spray=add(event),crown=add(event,g.crown),crest=add(event,g.wave),lip=add(event,g.lip),spill=add(event,g.pour);
@@ -177,8 +204,8 @@
         sinHeading:Math.sin(heading),cosHeading:Math.cos(heading),sinWag:Math.sin(wag),cosWag:Math.cos(wag)});
     }
     for(let i=0;i<(lite?16:42);i++){
-      const a=random()*TAU,v=3+random()*3.6;
-      drops.push({n:add(spray,g.drop),vx:Math.cos(a)*v,vy:7+random()*6,vz:Math.sin(a)*v,delay:.21*random(),size:.6+random()});
+      const a=random()*TAU,v=2+random()*3.2;
+      drops.push({n:add(spray,g.drop),vx:Math.cos(a)*v,vy:4+random()*7.5,vz:Math.sin(a)*v,delay:.35*random(),size:.21+.55*random()});
     }
     const update=(t,w,calm,stormX,stormZ,lipZ)=>{
       const since=t+10,phase=since*TAU/60;
@@ -200,7 +227,7 @@
         bolt.children[1].smokeOpacity=fading;
       }
       // Reuse the strike ripple for the spreading wake after the breach.
-      const wake=t-5.3;
+      const hit=w?t-w.contact:-Infinity,wake=hit-.22,size=w?w.body.scale.x:1;
       ring.visible=!!w && ((since>=0 && since<1.5) || (!calm && wake>=0 && wake<4.6));
       if(ring.visible){
         if(wake<0){
@@ -208,8 +235,8 @@
           ring.scale.x=ring.scale.z=.22+3.5*since;ring.smokeOpacity=1-smooth(.52,1.5,since);
         }else{
           const radius=3+4.3*wake-.34*wake*wake;
-          ring.position.x=50.8;ring.position.z=-50;
-          ring.scale.x=radius*1.22;ring.scale.z=radius*.85;
+          ring.position.x=w.hitX;ring.position.z=-50;
+          ring.scale.x=radius+2.5*size;ring.scale.z=radius*.85;
           ring.smokeOpacity=.46*smooth(0,.35,wake)*(1-smooth(1.3,4.6,wake));
         }
       }
@@ -237,45 +264,55 @@
           n.rotation.z=.08*cosAngle;
         }
       }
-      const hit=t-5.0, intensity=calm?.72:1, direction=lipZ>-50?1:-1;
-      crown.visible=!!w && hit>=0 && hit<2.65;
-      spray.visible=crown.visible && !calm;
-      if(crown.visible){
-        const u=hit/2.65,r=2.8+6.1*u;
-        crown.position.x=50.8;crown.position.y=top+.09;crown.position.z=-50;
-        crown.scale.x=r*1.32;crown.scale.z=r*.80;crown.scale.y=.02+9.0*Math.sin(Math.PI*u)**.78*intensity;
-        crown.smokeOpacity=1-smooth(.56,1,u);
-        spray.position.x=50.8;spray.position.y=top+.14;spray.position.z=-50;
+      const intensity=calm?.72:1, direction=lipZ>-50?1:-1;
+      // Reuse the same pool for the smaller bow spray on ascent. All ages
+      // are absolute so a slow frame cannot detach the splash from the body.
+      const rising=hit<0,age=rising?t+.1:hit,force=rising?.46:.9+.14*(size-1);
+      crown.visible=!!w && age>=0 && age<(rising?2.1:2.65);
+      spray.visible=!!w && !calm && age>=0 && age<(rising?1.5:2.8);
+      if(crown.visible || spray.visible){
+        const u=age/(rising?2.1:2.65),r=1.6*size+4.7*u;
+        crown.position.x=spray.position.x=rising?feedX:w.hitX;
+        crown.position.z=spray.position.z=rising?feedZ:-50;
+        crown.position.y=spray.position.y=top+.045;
+        crown.scale.x=r+(rising?0:2.1*size);crown.scale.z=r*.86*w.side;
+        crown.scale.y=.02+9*force*4*u*Math.max(0,1-u)*intensity;
+        crown.smokeOpacity=smooth(0,.09,u)*(1-smooth(.45,1,u));
         if(spray.visible)for(const d of drops){
-          const a=hit-d.delay,n=d.n,y=d.vy*a-4.9*a*a;n.visible=a>0&&y>0;
-          if(n.visible){n.position.x=d.vx*(a+.4);n.position.y=y;n.position.z=d.vz*(a+.4);
-            n.scale.x=n.scale.z=d.size;n.scale.y=d.size*(1+.13*Math.abs(d.vy-9.8*a));}
+          const a=age-d.delay,n=d.n,vy=d.vy*force,y=a*(vy-4.9*a);
+          n.visible=a>0 && y>0;
+          if(!n.visible)continue;
+          const vx=d.vx*force,vz=d.vz*force*w.side,up=vy-9.8*a;
+          n.position.x=vx*(a+(rising?.7:1.35));n.position.y=y;n.position.z=vz*(a+.65);
+          n.rotation.z=-Math.atan2(vx,Math.hypot(vz,up));n.rotation.x=Math.atan2(vz,up);
+          n.scale.x=n.scale.z=d.size*force*(1-.24*a);n.scale.y=n.scale.x*(1+.11*Math.abs(up));
         }
       }
       // Shoal at the weir: the front slows and steepens, then feeds the falling sheet.
       crest.visible=!!w && hit>=.18 && hit<5.4;
       if(crest.visible){
         const u=Math.min(1,(hit-.18)/3.45), swell=smooth(.18,1.15,hit)*(1-smooth(3.65,5.4,hit));
-        crest.position.x=50.8+(weirX-50.8)*u;crest.position.y=top+.10;crest.position.z=-50+(lipZ+50)*u;
-        crest.scale.x=3+(width*.73-3)*u;crest.scale.z=direction*(.55+.64*u);
-        crest.scale.y=.02+(2.0+3.4*u*u)*swell*intensity;crest.smokeOpacity=1-smooth(4.4,5.4,hit);
+        crest.position.x=w.hitX+(weirX-w.hitX)*u;crest.position.y=top+.10;crest.position.z=-50+(lipZ+50)*u;
+        crest.scale.x=3+(w.spillSpan*.79-3)*u;crest.scale.z=direction*(.55+.64*u);
+        crest.scale.y=.02+(.86+4.15*u*u*u)*swell*intensity;crest.smokeOpacity=1-smooth(4.4,5.4,hit);
       }
       spill.visible=!!w && hit>=3.34 && hit<13.5;
       lip.visible=spill.visible;
       if(spill.visible){
         const strength=smooth(3.34,4.12,hit)*(1-smooth(6.0,13.5,hit));
         spill.position.x=weirX;spill.position.z=lipZ+.10*direction;
-        spill.position.y=top+.08+strength*3.7*intensity;
-        spill.scale.x=width*(.50+.36*strength);spill.scale.z=direction*(.95+strength*2.05*intensity);
+        const rise=strength*(1.18+1.35*(1-smooth(4.12,5.8,hit)))*intensity;
+        spill.position.y=top+.08+rise;
+        spill.scale.x=w.spillSpan*(.50+.48*strength);spill.scale.z=direction*(.63+strength*.68*intensity);
         lip.position.x=spill.position.x;lip.position.y=top+.08;lip.position.z=spill.position.z;
-        lip.scale.x=spill.scale.x;lip.scale.z=spill.scale.z;lip.scale.y=Math.max(.001,strength*3.7*intensity);
+        lip.scale.x=spill.scale.x;lip.scale.z=spill.scale.z;lip.scale.y=Math.max(.001,rise);
         lip.smokeOpacity=strength;
         const fall=hit-3.34;
         spill.scale.y=.03+Math.min(55,2.8*fall+4.9*fall*fall);
         spill.smokeOpacity=strength;
       }
     };
-    return {update,cloud,arcs,bolt,ring,school,crown,crest,spill};
+    return {update,cloud,arcs,bolt,ring,school,crown,spray,crest,spill};
   };
   BL.pokerWhaleBreach=Object.freeze({build,smooth});
 })();

@@ -51,7 +51,7 @@
     return g;
   };
   const scenery=lite=>{
-    const reef=M.geometry(), surface=M.geometry(), insets=M.geometry(), bridgeWater=M.geometry(), falls=M.geometry();
+    const reef=M.geometry(), surface=M.geometry(), insets=M.geometry(), cover=M.geometry(), bridgeWater=M.geometry(), falls=M.geometry();
     const random=BL.math.mulberry32(60138);
     // Clip the water sheet to the stair-core frames. Keep the existing Canvas tile grid and
     // the continuous bed below; only tiles crossed by an enclosure need shorter faces.
@@ -111,6 +111,9 @@
       const x=a[0]+b[0]>2*C.ISLE.cz?island.x1:island.x0;
       const z=a[2]+b[2]>-2*C.ISLE.cx?island.z1:island.z0;
       face(insets,[[x,TOP,z],b,a],[29,91,103],.50);
+      // The island leaves the scene behind the bank. Close its exact footprint
+      // with the same swell until the rock returns, two rim edges per quad.
+      if(!(i&1))face(cover,[[C.ISLE.cz,TOP,-C.ISLE.cx],a,b,isleRim[(i+2)%isleRim.length]],[29,91,103],.50);
     }
     // Fill the two crescents between the rectangular basin cut and the
     // ice. Follow each actual facet right up to the waterline.
@@ -184,7 +187,7 @@
     const lamps=new Float32Array([C.HEAD_Z-C.SPAN,C.LAND_Z,G.BRIDGE_HALF,C.SPAN]);
     // Centre and inverse radii in the basin frame for the fourth-power shoreline.
     const islandShore=new Float32Array([C.ISLE.cz,-C.ISLE.cx,1/C.ISLE.b,1/C.ISLE.a]);
-    for(const [g,alpha] of [[surface,.53],[insets,.53],[bridgeWater,.53],[falls,.72]]){
+    for(const [g,alpha] of [[surface,.53],[insets,.53],[cover,.53],[bridgeWater,.53],[falls,.72]]){
       if(g!==falls)for(const f of g.faces)f.water="moonlit";
       g.waterLamps=lamps;g.waterShore=islandShore;g.glass=alpha;g.twoSided=true;g.castShadow=false;
     }
@@ -245,7 +248,7 @@
       const mesh=M.merge(...bed.stones,bed.plants);mesh.castShadow=false;return pack(mesh);
     });
     const whale=BL.pokerBlueWhale.geometry(lite);
-    return {bedMeshes,shafts:pack(shafts),reef:pack(reef),surface:pack(surface),insets:pack(insets),bridgeWater:pack(bridgeWater),falls:pack(falls),whale,offshoreWhale:lite?whale:BL.pokerBlueWhale.geometry(true)};
+    return {bedMeshes,shafts:pack(shafts),reef:pack(reef),surface:pack(surface),insets:pack(insets),cover:pack(cover),bridgeWater:pack(bridgeWater),falls:pack(falls),whale,offshoreWhale:lite?whale:BL.pokerBlueWhale.geometry(true)};
   };
 
   // One circuit per resident per three minutes. Timestamps keep the lunge, flight and return
@@ -254,14 +257,17 @@
   // This circuit fits the rear basin. Offshore pods follow the same lunge at their own feeding sites.
   const offshore=[[0,29,-6,-52],[11,37,-5.8,-52],[24,55,-9.8,-55],[36,47,-13.8,-58],[47,29,-17.8,-53],
     [52,28,-17.8,-53],[56,32,-16,-52.5],[58.5,35.9,-13.25,-51.4],[60,38.2,-8.55,-50.9],
-    [61.7,41.6,1.1,-50.3],[63.1,45.2,5.8,-50],[64,47.8,4.2,-49.9],[65.1,50.9,.2,-50],
-    [66.2,53.1,-6.3,-50.3],[68.5,57,-11.8,-51.4],[76,66,-13.8,-53],[85,67,-14.8,-53.5],
+    [61.7,41.6,1.1,-50.3],[63.1,45.2,4.95,-50],[63.9,47.5,5.8,-50],[65.1,50.86,-1.256,-50],
+    [65.5,51.8,-4.45,-50.1],[66.2,53.1,-7.35,-50.3],[68.5,57,-11.8,-51.4],[76,66,-13.8,-53],[85,67,-14.8,-53.5],
     [95,58,-13,-56],[110,47,-11,-57],[127,36,-10,-55],[143,30,-7,-52],
     [153,32,-11,-51.5],[165,38,-9,-51],[174,31,-7,-53]];
   // Hermite velocities are in metres per second, including across the loop seam.
   const velocities=course=>course.map((p,i)=>{
     const a=course[(i+course.length-1)%course.length],b=course[(i+1)%course.length];
     const dt=(b[0]-a[0]+PERIOD)%PERIOD;
+    // Match the ballistic arc from the apex through impact at both ends
+    // of the Hermite segment. Drag takes over once the body is submerged.
+    if(p[0]===63.9 || p[0]===65.1)return [2.8,-9.8*(p[0]-63.9),0];
     return [(b[1]-a[1])/dt,(b[2]-a[2])/dt,(b[3]-a[3])/dt];
   });
   // Leave room for the largest whale's flukes on the shallow return beside the vault.
@@ -301,7 +307,10 @@
     const airborne=turn?smooth(59.7,62,phase)*(1-smooth(65.8,69,phase)):0;
     const gape=turn?smooth(52.2,57.1,phase)*(1-smooth(60.55,61.35,phase)):0;
     const bank=.072*Math.sin(time*.17)+cruise*.30*turnBank+w.side*1.40*flop;
-    BL.pokerBlueWhale.pose(w,time,Math.atan2(-vel[2],vel[0]),tilt*(1-.93*flop),bank,gape,effort*(1-.9*airborne),calm);
+    // In flight the long body keeps rotating as the velocity passes through
+    // horizontal. Carry the roll through contact before steering into the dive.
+    const pitch=tilt+airborne*(1.09-1.23*smooth(61,65.3,phase)-tilt);
+    BL.pokerBlueWhale.pose(w,time,Math.atan2(-vel[2],vel[0]),pitch,bank,gape,effort*(1-.96*airborne),calm);
   };
   // A submerged blue whale passes both private-floor windows and the public gallery.
   // Two semicircles join straight lanes at their tangents, keeping its entire body
@@ -417,7 +426,7 @@
     if(!cache.has(lite))cache.set(lite,scenery(lite));
     const g=cache.get(lite),root=S.createNode();
     for(const geom of [g.reef,...g.bedMeshes,g.surface,g.insets,g.bridgeWater,g.falls])add(root,geom);
-    const tails=lite?canvasTails(root):null;
+    const cover=add(root,g.cover),tails=lite?canvasTails(root):null;
     const rays=add(root,g.shafts);
     // Offsets from the bar feeding site, ordered as one outward and returning storm track.
     // Each resident swims locally while the single school, wave and waterfall surge follow the cloud.
@@ -430,14 +439,19 @@
       // Keep the offshore pods the same distance from the extended waterfront.
       w.offsetX=x ? x-BL.pokerFloor.WEST_EXTENSION : 0;w.offsetZ=x && z<40?z-60:z;
       w.spillZ=x===0?rear:z<40?outerRear:w.offsetX+spillX<shoulder?G.END_Z:south;
+      // The bar weir stops at the first corner of the basin.
+      w.spillSpan=x===0?Math.min(spillWidth,spillX-outline[0][0]):spillWidth;
       w.lane=i%3-1;w.side=i%2?-1:1;
+      // The rolled flank is about 1.54 body units below the centreline.
+      const fall=Math.sqrt((5.8-1.54*w.body.scale.x)/4.9);
+      w.contact=3.9+fall;w.hitX=47.5+2.8*fall;
       return w;
     });
     const pod=lookoutPod(root,g,lite);
     const galleryWhale=BL.pokerBlueWhale.build(root,g.offshoreWhale,1);
-    const breach=BL.pokerWhaleBreach.build(root,lite,TOP,spillX,spillWidth);
+    const breach=BL.pokerWhaleBreach.build(root,lite,TOP,spillX);
     const guest=BL.pokerBlueWhale.build(root,g.whale,.87);guest.body.visible=false;
-    let age=12,peak=0,clock=0;
+    let age=12,peak=0,clock=0,impactAge=Infinity;
     const visit=value=>{
       if(value<1e9 || age<12 && value<=peak)return;
       age=0;peak=value;
@@ -474,6 +488,7 @@
         z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend+wind*bow;
       }
       const w=residents[active];
+      impactAge=w?since-10-w.contact:Infinity;
       breach.update(since-10,w,calm,x,z,w?w.spillZ-w.offsetZ:rear);
       rays.position.x=calm?0:.38*Math.sin(time*.16);
       guest.body.visible=age<12;
@@ -483,7 +498,7 @@
         BL.pokerBlueWhale.pose(guest,time+.4,-Math.atan2(3*Math.PI*c,32),Math.atan2(4*Math.PI*c,32),.12*s,0,.8,calm);
       }
     };
-    update(0,0,false);return {root,visit,update,residents,galleryWhale,breach,get impactAge(){return clock<INTERVAL?Infinity:clock%INTERVAL-15;}};
+    update(0,0,false);return {root,cover,visit,update,residents,galleryWhale,breach,get impactAge(){return impactAge;}};
   };
   BL.pokerAquarium=Object.freeze({build,BED});
 })();

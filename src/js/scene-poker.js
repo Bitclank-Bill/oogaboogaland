@@ -4583,12 +4583,16 @@
     veilT = zone === C.ZONE.HALL ? 0 : C.progress(at.x);
     C.veil(veilT, salons.facadeReady, hallHaze, veil);
     chapelShown = chapelForced ?? veil.chapel;
+    room.hall.aquarium.cover.visible = !chapelShown;
     const away=salon<0 && zone===C.ZONE.BRIDGE && veil.hallShown &&
       BL.pokerCrossingModels.beyondHall(camera,innerWidth/Math.max(1,innerHeight));
     if (salon <= 0) room.root.visible = veil.hallShown && !away;
     const hide = (!veil.hallShown || away) && salon <= 0;
     // (`showSalon` keeps the rooftop hidden across a salon change while this holds.)
     if (hide !== hallHidden) { hallHidden = hide; hallSide.visible = !hide; salons.roofShown(!hide && salon !== 1); }
+    // The curved bar glass lives outside the hall subtree. Hide it with its
+    // frame or the end of the vault hangs alone in the mist on the way back.
+    salons.facade.visible = !hide && salon <= 0;
     salons.nave(chapelShown && (salon === 0 || doorOpen > 0));
     const enclosed=salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0);
     if (salons.exterior) salons.exterior.visible = chapelShown && !enclosed;
