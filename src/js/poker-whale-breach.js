@@ -199,9 +199,19 @@
         bolt.children[0].smokeOpacity=(calm?.65:1)*fading;
         bolt.children[1].smokeOpacity=fading;
       }
-      ring.visible=!!w && since>=0 && since<1.5;
+      // Reuse the strike ripple for the spreading wake after the breach.
+      const wake=t-5.3;
+      ring.visible=!!w && ((since>=0 && since<1.5) || (!calm && wake>=0 && wake<4.6));
       if(ring.visible){
-        ring.scale.x=ring.scale.z=.22+3.5*since;ring.smokeOpacity=1-smooth(.52,1.5,since);
+        if(wake<0){
+          ring.position.x=feedX;ring.position.z=feedZ;
+          ring.scale.x=ring.scale.z=.22+3.5*since;ring.smokeOpacity=1-smooth(.52,1.5,since);
+        }else{
+          const radius=3+4.3*wake-.34*wake*wake;
+          ring.position.x=50.8;ring.position.z=-50;
+          ring.scale.x=radius*1.22;ring.scale.z=radius*.85;
+          ring.smokeOpacity=.46*smooth(0,.35,wake)*(1-smooth(1.3,4.6,wake));
+        }
       }
       school.visible=!!w && since>=0 && t<1.35;
       if(school.visible){

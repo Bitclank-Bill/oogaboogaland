@@ -41163,6 +41163,58 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   })()`);
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
+  const entrance = await b.evaluate(`(() => {
+    const root = BL.scene.createNode(), tables = BL.scenes.poker.debug.poker.room.tables;
+    const lights = BL.pokerBlockLight.evening({ hall: { root }, tables }, false);
+    const fans = root.children.filter(n => n.sightHidden && n.visible);
+    const floor = BL.pokerFloor;
+    const paired = [false,true].every(lite => {
+      const v = floor.entrancePair(lite).verts, half = v.length/2;
+      // Compare corresponding vertices by translation. A reflected B would read backwards.
+      if (!half || half%3) return false;
+      for (let i = 0; i < half; i += 3) {
+        if (Math.abs(v[i+half]-v[i]-2*floor.COIN_X) > 1e-5 || v[i+2] !== v[i+half+2] ||
+            v[i] >= -floor.gallery.CHANNEL_HALF || v[i+half] >= floor.STRIP[0][2]) return false;
+      }
+      return true;
+    }) && fans.every((n,i) => n.geometry === floor.entrancePair() && n.position.x === 0 && n.position.z === 24-4*i);
+    const steady = fans[0].glow;
+    lights.update(1, true, false, true);
+    const first = fans[0].glow > fans.at(-1).glow;
+    lights.update(2, true, false, true);
+    const last = fans[0].glow < fans.at(-1).glow;
+    lights.update(1, true, false, true);
+    const still = () => fans.every(n => n.glow === steady) && root.children.filter(n => n.visible).length === fans.length;
+    const settled = still();
+    lights.celebrate(1);
+    lights.update(.4, false, false, true);
+    const win = lights.power[1] > .5 && !lights.power[0];
+    lights.update(3, false, false, true);
+    const cleared = still() && !lights.power[1];
+    lights.celebrate(0);
+    lights.update(.5, false, true, true);
+    const quiet = !lights.power[0] && root.children.filter(n => n.visible).length === fans.length+1;
+    lights.update(.1, false, true, false);
+    const clock = !lights.clock(86399950) && lights.clock(86400001) && !lights.clock(86399990) &&
+      !lights.clock(86400010) && !lights.clock(172800001);
+    const seat = { inHand: true, cards: [24,25] };
+    const hand = { result: { revealed: false }, seats: [seat], board: [21,22,23,0,1] };
+    const royal = () => BL.pokerBlockLight.royal(hand,0);
+    const hidden = !royal();
+    hand.result.revealed = true;
+    const shown = royal();
+    seat.cards[1] = 12;
+    const mixed = !royal();
+    hand.board = [8,9,10,11,12];
+    const board = royal();
+    seat.folded = true;
+    const valid = hidden && shown && mixed && board && !royal();
+    return { count: fans.length, paired, first, last, settled, win, cleared, quiet, left: still(), clock, valid };
+  })()`);
+  record("poker lighting: a public royal or shared board qualifies and UTC midnight fires once", entrance.clock && entrance.valid, JSON.stringify(entrance));
+  record("poker floor: five evenly spaced pairs of upright Bitcoin marks clear the glass and frame", entrance.count === 5 && entrance.paired, JSON.stringify(entrance));
+  record("poker lighting: arrival travels once, a win lights one rail, reduced motion holds it steady and leaving clears it",
+    entrance.count === 5 && entrance.first && entrance.last && entrance.settled && entrance.win && entrance.cleared && entrance.quiet && entrance.left, JSON.stringify(entrance));
   const crossing = await b.evaluate(`(() => {
     const C = BL.pokerCrossing;
     const run = (arrival, calm, skip) => {

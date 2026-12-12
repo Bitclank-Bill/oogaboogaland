@@ -17,11 +17,8 @@
   // it reaches the tiles' mid-edges and the field is half dark and half white, cut into triangles where it meets the
   // border, the aisles and the bands. Reflections read over the dark stone.
   const REACH = 2;
-  // The runner: inlaid Bitcoin-orange marble, flush with the hall's stone and polished like it, framed each side by a
-  // thin gold line and a band of nero, its veins pale cream-gold and burnt sienna, and down its length a "rosette" of
-  // Bitcoin marks: square tiles of TILE m, four across the strip, each with four marks turned round its middle (their
-  // feet toward it) and small light diamonds at its middle and corners. The marks sit tone-on-tone, darker than the
-  // stone, the diamonds lighter.
+  // Dark veined marble between gold lines. The entrance has paired Bitcoin medallions.
+  // Toward the vault, four square rosette tiles span the strip.
   const ORANGE = "#d7761c", DARK_VEINS = ["#463e31", "#514637", "#342e26", "#514637", "#463e31", "#645239"], STRIP_HALF = 3, TILE = 1.5, MARK_AT = 0.36;
   const MARK = Object.freeze({ mark: "#bc8644", gem: "#fada90" });
   // The layout, in room metres. The runner's two lengths run between the medallions; its dark stone is STRIP_HALF
@@ -273,6 +270,57 @@
     BL.bitcoinSmoke.markFaces(points => flat(geo,points,0,MARK.mark));
     geo.castShadow = false;
     return geo;
+  });
+  // A single pair for each four-metre bay. Translate the two dies without reflecting
+  // their lettering. Both centres bisect the stone between the glass and the gold frame.
+  const COIN_X = (CHANNEL_HALF + STRIP_HALF) / 2;
+  const entrancePair = (lite = false) => once(lite ? "coinsLite" : "coins", () => {
+    const g = M.geometry(), gold = "#e6a849", light = "#ffdf91", bronze = "#bb7736";
+    for (const cx of [-COIN_X, COIN_X]) {
+      const at = (u, v) => [cx+u, .29+v];
+      const quad = (a,b,c,d,color) => flat(g,[a,b,c,d],0,color);
+      const bar = (x0,z0,x1,z1,color) => rect(g,cx+x0,.29+z0,cx+x1,.29+z1,0,color);
+      // Keep the two counters open and the serifs square at a shallow viewing angle.
+      bar(-.207,-.36,-.067,.36,light);
+      for (const s of [-1,1]) {
+        bar(-.313,s*.36,-.207,s*.247,light);
+        bar(-.067,s*.36,.035,s*.247,light);
+        for (const x of [-.118,.041]) bar(x-.034,s*.36,x+.034,s*.49,gold);
+      }
+      bar(-.067,-.064,.035,.046,light);
+      const bowl = (top,bottom,innerTop,innerBottom,width) => {
+        const n = lite ? 6 : 12;
+        const arc = (i,inner) => {
+          const a = Math.PI*i/n;
+          const lo = inner ? innerTop : top, hi = inner ? innerBottom : bottom;
+          return at(.035+(inner ? width-.134 : width)*Math.sin(a), (lo+hi-(hi-lo)*Math.cos(a))/2);
+        };
+        for (let i = 0; i < n; i++) quad(arc(i,false),arc(i+1,false),arc(i+1,true),arc(i,true),light);
+      };
+      bowl(-.36,-.009,-.247,-.064,.249); bowl(-.009,.36,.046,.247,.278);
+      // Two burnished rings, with short engraved ticks between them.
+      const n = lite ? 20 : 48, edge = (i,r) => at(Math.sin(i*2*Math.PI/n)*r, Math.cos(i*2*Math.PI/n)*r);
+      for (let i = 0; i < n; i++) {
+        quad(edge(i,.69),edge(i+1,.69),edge(i+1,.742),edge(i,.742),Math.cos((i+.5)*4*Math.PI/n) > 0 ? gold : light);
+        if (lite) continue;
+        quad(edge(i,.574),edge(i+1,.574),edge(i+1,.598),edge(i,.598),gold);
+        quad(edge(i-.12,.619),edge(i+.12,.619),edge(i+.12,.67),edge(i-.12,.67),i%3 ? bronze : light);
+      }
+      for (let i = -2; i <= 2; i++) {
+        const x = i*.317, z = -1.92+Math.abs(i)*.28, u = i*.157, v = -Math.sqrt(.79*.79-u*u);
+        quad(at(u-.031,v),at(u+.031,v),at(x+.066,z+.13),at(x-.066,z+.13),i%2 ? gold : light);
+        if (!lite) flat(g,[at(x-.066,z+.1),at(x+.066,z+.1),at(x,z-.022)],0,gold);
+      }
+      for (const s of [-1,1]) diamond(g,cx+s*.875,.29,.074,0,gold);
+      for (const s of [-1,1]) {
+        quad(at(0,.79),at(s*.167,1.01),at(s*.12,1.01),at(0,.84),light);
+        quad(at(0,1.35),at(s*.167,1.01),at(s*.12,1.01),at(0,1.26),gold);
+      }
+      quad(at(0,.84),at(.12,1.01),at(0,1.26),at(-.12,1.01),"#46c3a1");
+    }
+    for (const f of g.faces) f.emissive = .78;
+    g.castShadow = false;
+    return g;
   });
   // One rosette tile, TILE square about its middle: four marks moved out MARK_AT and turned a quarter at a time, feet
   // in, so a quarter turn of the tile maps it onto itself; a light diamond at its middle and a quarter diamond at each
@@ -578,7 +626,8 @@
       else put(tiles[(col + row) % tiles.length], -24 - col * CELL, TILE_Y, (row - 9) * CELL, ((row + col) & 3) * Math.PI / 2);
     }
     put(p.runner, 0, 0, 0); put(p.runner, 0, 0, 0, Math.PI);
-    if (p.rosette) for (const [a, b] of RUNS) for (const [x, z] of tilesAlong(a, b)) put(p.rosette, x, Math.abs(x)<CHANNEL_HALF ? TRACK_Y-.09 : 0, z);
+    // The entrance has its own paired inlays. Keep the rosettes on the vault run and side aisles.
+    if (p.rosette) for (const [x, z] of tilesAlong(...RUNS[1])) put(p.rosette, x, Math.abs(x)<CHANNEL_HALF ? TRACK_Y-.09 : 0, z);
     const aisleZ = (AISLE.z0 + AISLE.z1) / 2;
     for (const s of [-1, 1]) {
       put(p.aisle, s * AISLE_X, 0, aisleZ, s < 0 ? Math.PI : 0);
@@ -592,5 +641,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, build, tiles, tilesSteps, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, COIN_X, entrancePair, build, tiles, tilesSteps, mark, rosette });
 })();
