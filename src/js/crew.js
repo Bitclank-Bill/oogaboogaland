@@ -84,6 +84,7 @@
   // Half the depth of a rifle lying flat on a back, and how far beside a pack it lies, in the body's heights; the
   // most a rifle leans across the back to pass the head (forty-five degrees), the most a primary leans out beside a
   // pack, and how far a rifle beside a pack leans out, the same for every body whatever its head or hair.
+  const RIFLE_SCALE = 0.8;
   const GUN_FLAT = 0.047, GUN_BESIDE = 0.07, GUN_LEAN_EASY = 0.8, GUN_LEAN_MOST = Math.PI / 4, GUN_LEAN_PACKED = 0.05;
   // How far a long primary (an axe, or a stick held as one) leans out beside a pack, the same for every body, and how
   // far it is turned about its length there, so its head, which points in toward the body, angles back off the back.
@@ -520,6 +521,10 @@
         hold: null, held: null,
         // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
         yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0 };
+      pet.restPitch = node.rotation.x;
+      const bounds = node.geometry && BL.scene.boundsOf(node.geometry);
+      pet.eye = bounds ? { x: bounds.center[0], y: bounds.max[1] * 0.84, z: bounds.max[2] * 0.82 } : { x: 0, y: 0.18, z: 0 };
+      if (node.skins?.neck) pet.python = BL.pythonPet.create(cave);
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
       measurePetRun(pet);
       resetPetRun(pet);
@@ -601,6 +606,14 @@
       return true;
     };
     const updatePet = (cave, dt, resting = undefined) => {
+      const pet = cave.pet;
+      if ((pet.drive || pet.remote) && cave.root.visible) {
+        pet.node.visible = true;
+        BL.petControl.update(cave, dt, groundAt, walkable);
+      } else followPet(cave, dt, resting);
+      if (pet.python) pet.python.update(dt);
+    };
+    const followPet = (cave, dt, resting) => {
       const seat = cave.camp?.seat;
       if (resting === undefined) resting = !!(seat?.kind === "hammock" && !seat.entry && !seat.exit && !seat.fall);
       const pet = cave.pet, r = cave.root, node = pet.node;
@@ -616,7 +629,10 @@
       const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
       if (relocated || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
-      else if (dt > 0) {
+      else if (pet.python) {
+        // Do not drag a stationary snake around its owner's heels during a turn.
+        pet.yaw = wrapAngle(pet.yaw + wrapAngle(r.rotation.y - pet.yaw) * Math.min(1, dt * PET_YAW, Math.hypot(mx, mz)));
+      } else if (dt > 0) {
         // On a stationary turn the crocodile's wide offset would keep moving after it brakes.
         // Let the target turn at the same rate as its resting pose, keeping the gait's turn cap.
         // Beside a still Ooga it only follows a real turn, so small turns do not keep it shuffling.
@@ -652,7 +668,7 @@
       const ownerFloor = groundAt(r.position.x, r.position.z, feet, feet, cave);
       const airborne = equipped && feet > ownerFloor + (powered ? 0.02 : 1.2);
       // A pet riding the hat never wears its own little jetpack.
-      pet.pack.visible = equipped && !pet.ride;
+      pet.pack.visible = equipped && !pet.ride && !pet.python;
       if (pet.ride) {
         if (rideHat(cave, dt, equipped, tx, tz, resting)) {
           const ride = pet.ride;
@@ -664,7 +680,7 @@
           resetPetRun(pet);
           return;
         }
-      } else if (airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
+      } else if (!pet.python && airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
       else if (pet.mode === 1) { pet.mode = 2; pet.fall = Math.min(0, cave.hopV); }
       if (pet.mode && !(dt > 0)) return;
       if (pet.mode && dt > 0) {
@@ -768,6 +784,8 @@
             // Arrived, it brakes along the way it was going rather than its heading, which may face away.
             if (d > PET_ARRIVE) pet.course = pet.heading;
           }
+        } else if (pet.python && d <= (pet.speed > 0 ? 0.12 : 0.25)) {
+          pet.speed = 0;
         } else {
           const want = d < 0.12 ? 0 : Math.min(cap, along + (d - 0.08) * F.ease);
           pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
@@ -794,7 +812,7 @@
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
-        if (!planted && d < (longBody ? PET_ARRIVE : 0.25) && pet.speed < 0.2) {
+        if (!pet.python && !planted && d < (longBody ? PET_ARRIVE : 0.25) && pet.speed < 0.2) {
           const turn = wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
           pet.heading += longBody ? clamp(turn, -4.5 * dt, 4.5 * dt) : turn;
         }
@@ -1112,7 +1130,13 @@
       }
     });
   };
-  // A jetpack on a caveman's back with its flame, hidden, as its only child: the crew's own, and another player's
+  const showJetFuel = (node, level) => {
+    const fill = node?.jetFuel;
+    if (!fill) return;
+    fill.visible = level > 0;
+    fill.scale.y = fill.visible ? Math.min(level, 1) : 1;
+  };
+  // A jetpack on a caveman's back with the flame as its first child: the crew's own, and another player's
   // (remote-players.js). `lift` raises it with the caveman's view.
   const jetpackNode = (root, height, lift, geometry, flameGeometry) => {
     const node = createNode({ position: { x: 0, y: 0.06 * height + lift, z: -0.18 * height }, scale: { x: height, y: height, z: height }, geometry });
@@ -1123,10 +1147,23 @@
   // On a modelled body the pack sits on the back itself; `side` and `depth` on its `jet` are how far it reaches to
   // either side and behind, for what is slung beside it and over it. Shared with other players' copies.
   const seatJetpack = (cave, node, geometry, jet) => {
+    if (!node.jetFuel) {
+      node.jetFuel = createNode({ geometry: BL.hubModels.jetFuel(), position: { x: 0, y: 0.132, z: 0 } });
+      addChild(node, node.jetFuel);
+    }
+    showJetFuel(node, cave.jetFuel ?? 1);
     if (!cave.modelled) return;
-    const bounds = BL.scene.boundsOf(geometry), h = cave.traits.height;
-    node.position.z = -cave.back - bounds.max[2] * h;
-    jet.side = bounds.max[0] * h; jet.depth = (bounds.max[2] - bounds.min[2]) * h;
+    // Align the cap with the unposed shoulder crown, independent of tank size.
+    const bounds = BL.scene.boundsOf(geometry), height = cave.traits.height;
+    const size = cave.parts.shinR ? Math.min(1.08, height) : height;
+    node.scale.x = node.scale.y = node.scale.z = size;
+    const arm = cave.parts.armL;
+    node.position.y = arm.position.y + BL.scene.boundsOf(arm.geometry).max[1] * arm.scale.y - bounds.max[1] * size;
+    node.position.z = -cave.back - bounds.max[2] * size;
+    if (jet) {
+      jet.side = bounds.max[0] * size;
+      jet.depth = (bounds.max[2] - bounds.min[2]) * size;
+    }
   };
   // What other pages need to draw a caveman's jetpack (`net.sendPose`'s `jet`): 1 while worn, plus its flame's power
   // (0 to 3) times 2.
@@ -1253,7 +1290,7 @@
       math.quat.fromEuler(magazineHandRotation, torso.rotation.x, torso.rotation.y, torso.rotation.z);
       math.quat.rotateVec(MUZZLE, magazineHandRotation, hip * torso.scale.x + 0.039 * h, 0.035 * h * torso.scale.y, beltZ);
       const hipX = torso.position.x + MUZZLE[0], hipY = torso.position.y + MUZZLE[1], hipZ = torso.position.z + MUZZLE[2];
-      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.1825 * h, 0.0675 * h);
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.1825 * h * gun.scale.y, 0.0675 * h * gun.scale.z);
       setVec(node.position, lerp(hipX, gun.position.x + MUZZLE[0] + 0.1 * h, blend), lerp(hipY, gun.position.y + MUZZLE[1], blend), lerp(hipZ, gun.position.z + MUZZLE[2], blend));
       math.quat.slerpTo(magazineHandRotation, gun.quaternion, blend);
       node.quaternion = magazineHandRotation;
@@ -1959,6 +1996,7 @@
   const slungLean = (cave, x, z, from, key) => {
     if (cave[key] !== undefined) return cave[key];
     const h = cave.traits.height, tris = headTriangles(cave), y = 0.24 * h, slack = SLING_SLACK * h;
+    const scale = cave.parts.gun.scale.x;
     const points = cave.gunPoints || (cave.gunPoints = edgePoints(cave.parts.gunBody.geometry, 0.03 * h));
     let clear = 0;
     for (let lean = from; lean <= GUN_LEAN_MOST + 1e-9 && !clear; lean += 0.05) {
@@ -1967,7 +2005,7 @@
       math.quat.multiply(GUN_SIGHT, GUN_ARM, GUN_GRIP);
       let inside = false;
       for (let i = 0; i < points.length && !inside; i += 3) {
-        math.quat.rotateVec(MUZZLE, GUN_SIGHT, points[i], points[i + 1], points[i + 2]);
+        math.quat.rotateVec(MUZZLE, GUN_SIGHT, points[i] * scale, points[i + 1] * scale, points[i + 2] * scale);
         inside = y + MUZZLE[1] > tris.low && inHead(tris, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], slack);
       }
       if (!inside) clear = lean;
@@ -2077,7 +2115,7 @@
   // elbows down and out, each fist's thumb toward the muzzle; the rifle then moves across the body until the two
   // fists are as far either side of its middle, and the hands take it again there.
   const gripRifle = (cave, both, straight) => {
-    const parts = cave.parts, gun = parts.gun, g = gun.quaternion, h = cave.traits.height, p = gun.position;
+    const parts = cave.parts, gun = parts.gun, g = gun.quaternion, h = cave.traits.height * gun.scale.x, p = gun.position;
     math.quat.rotateVec(MUZZLE, g, 0, -0.14 * h, -0.184 * h);
     let rx = p.x + MUZZLE[0], ry = p.y + MUZZLE[1], rz = p.z + MUZZLE[2];
     if (straight) {
@@ -2172,6 +2210,9 @@
     const drawn = ready && !spareLoading && !meleePresented(cave, controlled, elapsed) && (working || controlled && w.equipped || !w.reloading && (!!cave.build || w.recoil > 0));
     parts.gunFlash.visible = drawn && w.recoil > GUN_HOLD - GUN_FLASH_TIME;
     gun.visible = ready;
+    // Only resize the shared model. Custom props and the first-person view retain their own framing.
+    const size = cave.gunSkin || !parts.gunBody.visible ? 1 : lerp(RIFLE_SCALE, 1, drawn ? sightMix : 0);
+    setVec(gun.scale, size, size, size);
     const slungClub = (drawn || spareLoading) && (controlled || working);
     const primaryHeld = w.primaryOwned && controlled && w.primaryEquipped && !cave.camp.seat && !cave.bedTravel.mode;
     const primaryReady = primaryHeld && (w.aiming || w.meleeTime > 0 || w.meleeReadyTime > 0);
@@ -2497,7 +2538,7 @@
         math.quat.multiply(gun.quaternion, GUN_ARM, GUN_GRIP);
       }
       // Aim and recoil pivot the rifle around the grip held in the palm.
-      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
       setVec(gun.position, palmX - MUZZLE[0], palmY - MUZZLE[1], palmZ - MUZZLE[2]);
       if (lowCarry) {
         // Lower the character's right arm without stretching it.
@@ -2517,7 +2558,7 @@
         const rightX = rightArm.position.x + MUZZLE[0] * ARM, rightY = rightArm.position.y + MUZZLE[1] * ARM, rightZ = rightArm.position.z + MUZZLE[2] * ARM;
         // Carry stock-down from the right hand toward the raised left palm.
         math.quat.fromEuler(gun.quaternion, -0.53, Math.PI - 2.23, 0);
-        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
         setVec(gun.position, rightX - MUZZLE[0], rightY - MUZZLE[1], rightZ - MUZZLE[2]);
         // Turn the whole left arm around its long axis toward the wood.
         // Its palm stays in place and the nubs stay on the hand's edge.
@@ -2576,7 +2617,7 @@
         math.quat.slerpTo(gun.quaternion, GUN_SWAP_TARGET, blend);
         math.quat.rotateVec(MUZZLE, right.quaternion, 0, (w.reloading ? lerp(-0.58, -0.625, blend) : -0.625) * h, (w.reloading ? lerp(0.25, 0.15, blend) : 0.15) * h);
         const handX = right.position.x + MUZZLE[0] * ARM, handY = right.position.y + MUZZLE[1] * ARM, handZ = right.position.z + MUZZLE[2] * ARM;
-        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
         setVec(gun.position, handX - MUZZLE[0], handY - MUZZLE[1], handZ - MUZZLE[2]);
       }
     } else {
@@ -2592,7 +2633,7 @@
         // forty-five degrees; beside its pack against the back it stands nearly upright, alike on every body.
         const packed = sideCarry && cave.jet && cave.jet.side;
         if (packed) gunX = cave.jet.side + GUN_BESIDE * h;
-        gunZ = -cave.back - GUN_FLAT * h;
+        gunZ = -cave.back - GUN_FLAT * h * size;
         lean = packed ? GUN_LEAN_PACKED : slungLean(cave, gunX, gunZ, lean, sideCarry ? "gunLeanSide" : "gunLean");
       }
       setVec(gun.position, gunX, 0.24 * h + cave.viewLift, gunZ);
@@ -2643,7 +2684,7 @@
       // The gun moves to the eye in this pose; carry the gripping hand with
       // it instead of leaving the arm at its pre-sight position.
       const arm = parts.armR;
-      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
       const tx = gun.position.x + MUZZLE[0] - arm.position.x;
       const ty = gun.position.y + MUZZLE[1] - arm.position.y;
       const tz = gun.position.z + MUZZLE[2] - arm.position.z;
@@ -2856,6 +2897,7 @@
     v[22] = Math.round(clamp(cave.gaitMix || 0, 0, 1) * 100);
     // Not a visual number: the signature flags ride along as their own pose field (net.js `sg`).
     v.signature = signatureFlags(cave);
+    v.jetFuel = cave.jetFuel;
     return v;
   };
   // A remote owns only this small visual state, never the crew's inventory, health, AI or NPC stream.
@@ -4678,7 +4720,7 @@
       arm.quaternion = cave.gunHandRotation;
       math.quat.rotateVec(MUZZLE, arm.quaternion, 0, -0.625 * h, 0.15 * h);
       const px = arm.position.x + MUZZLE[0], py = arm.position.y + MUZZLE[1], pz = arm.position.z + MUZZLE[2];
-      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
+      math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h * gun.scale.y, -0.184 * h * gun.scale.z);
       setVec(gun.position, px - MUZZLE[0], py - MUZZLE[1], pz - MUZZLE[2]);
       cave.weapon.aimPitch = pitch;
       // That places the rifle for a one-piece arm; a modelled body (every Ooga's) then reaches its own arm, elbow and
@@ -8788,6 +8830,7 @@
         if (!cave.jet || !cave.jet.spending) cave.jetFuel = Math.min(1, cave.jetFuel + dt / (JET_REFILL_SECONDS * jetTank(cave)));
       }
       if (!refills || cave.jetFuel > JET_LAUNCH_FUEL) cave.jetRecovering = false;
+      if (cave.jet) showJetFuel(cave.jet.node, cave.jetFuel);
       // Check only this actor's own motion: a stack can add several legitimate walking velocities.
       // Keep the old fall speed when landing zeros hopV; respawns must never teleport passengers.
       riding.continuous = dt > 0 && Math.hypot(p.x - ownX, p.z - ownZ) <= (Math.max(PLAYER_SPEED * (cave === player ? steer.speed : 1), JET_SPEED) + WALK.ledgeSpeed) * dt + 1e-5
@@ -8969,5 +9012,5 @@
       }
     };
   };
-  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

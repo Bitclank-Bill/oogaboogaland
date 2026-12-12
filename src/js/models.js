@@ -847,7 +847,7 @@
   const CLUB_PALETTE = [hexToRgb("#5c4425"), hexToRgb("#3f2e18")];
   // Kept for a character file that still paints its own gold variant from it; nothing in the game draws gold now.
   const GOLD_CLUB_PALETTE = [hexToRgb("#e0b53a"), hexToRgb("#c99a2e")];
-  const GUN_PALETTE = { body: "#3a3a3a", stock: "#5c4425", barrel: "#2b2b2b", emissive: 0 };
+  const GUN_PALETTE = { body: "#393e44", stock: "#82502c", barrel: "#25282c", emissive: 0 };
   const appendMagazineShell = (pieces, h, pal) => {
     // Thin curved shell, with broad side cheeks framing a narrow window. The
     // large banana marks overlap inside it; the casing hides their cropped tips.
@@ -885,7 +885,7 @@
     return { node, bananas, setAmmo };
   };
   const gunGeometry = (h, pal) => {
-    const stock = box({ w: 0.085 * h, h: 0.13 * h, d: 0.28 * h, color: pal.stock, offset: { z: -0.37 * h } });
+    const stock = bevelBox({ bevel: 0.009 * h, w: 0.085 * h, h: 0.13 * h, d: 0.28 * h, color: pal.stock, offset: { z: -0.37 * h } });
     for (let i = 0; i < stock.verts.length; i += 3) {
       const front = (stock.verts[i + 2] / h + 0.51) / 0.28;
       stock.verts[i] *= 1 - front * 0.12;
@@ -893,7 +893,7 @@
     }
     // Keep the handguard just inside the receiver where they overlap, then
     // slope only its underside upward toward the barrel.
-    const handguard = box({ w: 0.09 * h, h: 0.122 * h, d: 0.22 * h, color: pal.stock, offset: { z: 0.24 * h } });
+    const handguard = bevelBox({ bevel: 0.008 * h, w: 0.09 * h, h: 0.122 * h, d: 0.22 * h, color: pal.stock, offset: { z: 0.24 * h } });
     for (let i = 0; i < handguard.verts.length; i += 3) {
       if (handguard.verts[i + 1] < 0) handguard.verts[i + 1] += (handguard.verts[i + 2] / h - 0.13) / 0.22 * 0.02 * h;
     }
@@ -918,7 +918,7 @@
     }
     const pieces = [
       // Long receiver, tapered wooden stock, barrel and raised gas tube.
-      box({ w: 0.11 * h, h: 0.13 * h, d: 0.4 * h, color: pal.body, emissive: pal.emissive, offset: { z: -0.035 * h } }),
+      bevelBox({ bevel: 0.012 * h, w: 0.11 * h, h: 0.13 * h, d: 0.4 * h, color: pal.body, emissive: pal.emissive, offset: { z: -0.035 * h } }),
       stock,
       box({ w: 0.09 * h, h: 0.14 * h, d: 0.02 * h, color: pal.barrel, offset: { z: -0.516 * h, y: -0.04 * h } }),
       handguard,
@@ -935,6 +935,13 @@
       box({ w: 0.045 * h, h: 0.077 * h, d: 0.012 * h, color: pal.body, offset: { y: -0.0975 * h, z: -0.151 * h } }),
       box({ w: 0.014 * h, h: 0.045 * h, d: 0.012 * h, color: pal.barrel, offset: { y: -0.083 * h, z: -0.112 * h } })
     ];
+    // Shallow side panels catch the light when the prop is carried against the body.
+    for (const side of [-1, 1]) {
+      pieces.push(box({ w: 0.005 * h, h: 0.012 * h, d: 0.328 * h, color: "#626870",
+        offset: { x: side * 0.056 * h, y: 0.041 * h, z: -0.032 * h } }));
+      for (const z of [-0.171, 0.092]) pieces.push(box({ w: 0.006 * h, h: 0.016 * h, d: 0.016 * h, color: "#888b88",
+        offset: { x: side * 0.056 * h, y: -0.014 * h, z: z * h } }));
+    }
     appendMagazineShell(pieces, h, pal);
     return merge(...pieces);
   };
