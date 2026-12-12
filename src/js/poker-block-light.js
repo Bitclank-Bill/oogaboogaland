@@ -62,13 +62,16 @@
   };
   const evening = (room, lite) => {
     const root = room.hall.root, fans = [], pools = [], power = new Float32Array(room.tables.length);
-    const pair = BL.pokerFloor.entrancePair(lite), x = BL.pokerFloor.COIN_X;
-    // Mirror the bay centres across the bull, keeping the lettering facing the entrance.
-    for (const side of [1,-1]) for (let i = 0; i < 5; i++) {
-      const n = S.createNode({ geometry: pair, position: { x: 0, y: BL.pokerFloor.Y+.008, z: side*(24-4*i) }, sightHidden: true });
-      n.glow = .69; S.addChild(root,n); fans.push(n);
+    if (!lite) {
+      const pair = BL.pokerFloor.entrancePair(), x = BL.pokerFloor.COIN_X;
+      // Canvas sorts whole stone faces by centroid, which cuts coplanar coin decals in half.
+      // WebGL keeps the mirrored bay centres, with the lettering facing the entrance.
+      for (const side of [1,-1]) for (let i = 0; i < 5; i++) {
+        const n = S.createNode({ geometry: pair, position: { x: 0, y: BL.pokerFloor.Y+.008, z: side*(24-4*i) }, sightHidden: true });
+        n.glow = .69; S.addChild(root,n); fans.push(n);
+      }
+      for (const side of [-1,1]) pools.push(patch(root,side*x,.037,0,2.2,5));
     }
-    if (!lite) for (const side of [-1,1]) pools.push(patch(root,side*x,.037,0,2.2,5));
     const ring = S.createNode({ geometry: links(), sightHidden: true });
     ring.visible = false; S.addChild(root,ring);
     const spill = lite ? null : patch(root,0,.035,0,3.6,5.2);
