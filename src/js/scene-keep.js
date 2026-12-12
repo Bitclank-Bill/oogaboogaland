@@ -5371,9 +5371,11 @@
   // sparks drifting up in the mouth's dark; the red-candle rocks in the fog before it; and doom headlines adrift in
   // that fog round whoever sails through it. All from fixed pools, and still while the view is `seen` or more from it.
   const FUD_LIFE = { seen: 820, eye: 27, amber: 25, smoke: 34, puff: [7, 26], rise: [3.2, 5.4], life: [7, 11], wind: 1.6, sparks: 22, heads: 5, head: { life: 16, near: 26, far: 95, tall: [3.2, 5], drift: 1.1 } };
-  // The fog on the way there: the land's haze drawn in to `near` and `far` in a tint of its own as the view goes
-  // through the band (keep-layout.js `FUD.fog`), thinning again close under the skull so it looms out of it.
-  const FUD_FOG = { tint: [0.05, 0.082, 0.066], near: 8, far: 125, wide: 280, edge: 90, lift: 0.45 };
+  // The fog round the island: the land's haze drawn in to `near` and `far` in a tint of its own as the view comes
+  // within `full` metres of the island's middle (`at`, behind the skull's face, the skull and its mountain about it),
+  // fading out over `edge` beyond, so it hangs round the island alone; thinning again close under the skull so it
+  // looms out of it.
+  const FUD_FOG = { tint: [0.05, 0.082, 0.066], near: 8, far: 125, at: -70, full: 140, edge: 80, lift: 0.45 };
   const BASE_FOG = { tint: [0, 0, 0], near: 0, far: 0 };
   const buildFud = (s) => {
     const F = L.FUD, K = F.skull, E = K.eye, face = F.face, sprite = (geometry, visible = false) => { const n = createNode({ geometry, visible, sightHidden: true }); addChild(root, n); return n; };
@@ -5404,10 +5406,10 @@
   };
   // How deep in the fog the view is, 0 to 1.
   const fudFogAt = (x, z) => {
-    const B = L.FUD.fog;
-    if (z > B.z1 || z < B.z0 - 30 || Math.abs(x - L.FUD.x) > FUD_FOG.wide + FUD_FOG.edge) return 0;
+    const B = L.FUD.fog, d = Math.hypot(x - L.FUD.x, z - (L.FUD.face + FUD_FOG.at));
+    if (d > FUD_FOG.full + FUD_FOG.edge) return 0;
     const south = FUD_FOG.lift + (1 - FUD_FOG.lift) * L.smooth((z - (B.z0 - 30)) / 70);
-    return L.smooth((B.z1 - z) / B.ease) * south * (1 - L.smooth((Math.abs(x - L.FUD.x) - FUD_FOG.wide) / FUD_FOG.edge));
+    return south * (1 - L.smooth((d - FUD_FOG.full) / FUD_FOG.edge));
   };
   // The skull's eyes on whoever sails at it: while the boat this page sails (its rowboat, or the ship at whose helm or
   // on whose deck it stands) comes among the candle rocks (keep-layout.js `FUD.reach`) and has not yet sailed in, a
