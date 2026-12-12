@@ -41177,12 +41177,13 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
             v[i] >= -floor.gallery.CHANNEL_HALF || v[i+half] >= floor.STRIP[0][2]) return false;
       }
       return true;
-    }) && fans.every((n,i) => n.geometry === floor.entrancePair() && n.position.x === 0 && n.position.z === 24-4*i);
+    }) && fans.every((n,i) => n.geometry === floor.entrancePair() && n.position.x === 0 && !n.rotation.y &&
+      n.position.z === [24,20,16,12,8,-24,-20,-16,-12,-8][i]);
     const steady = fans[0].glow;
     lights.update(1, true, false, true);
-    const first = fans[0].glow > fans.at(-1).glow;
+    const first = fans[0].glow > fans[4].glow && fans[5].glow === steady;
     lights.update(2, true, false, true);
-    const last = fans[0].glow < fans.at(-1).glow;
+    const last = fans[0].glow < fans[4].glow && fans[9].glow === steady;
     lights.update(1, true, false, true);
     const still = () => fans.every(n => n.glow === steady) && root.children.filter(n => n.visible).length === fans.length;
     const settled = still();
@@ -41212,9 +41213,9 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
     return { count: fans.length, paired, first, last, settled, win, cleared, quiet, left: still(), clock, valid };
   })()`);
   record("poker lighting: a public royal or shared board qualifies and UTC midnight fires once", entrance.clock && entrance.valid, JSON.stringify(entrance));
-  record("poker floor: five evenly spaced pairs of upright Bitcoin marks clear the glass and frame", entrance.count === 5 && entrance.paired, JSON.stringify(entrance));
+  record("poker floor: both runs have five evenly spaced pairs facing the same way, clear of the glass and frame", entrance.count === 10 && entrance.paired, JSON.stringify(entrance));
   record("poker lighting: arrival travels once, a win lights one rail, reduced motion holds it steady and leaving clears it",
-    entrance.count === 5 && entrance.first && entrance.last && entrance.settled && entrance.win && entrance.cleared && entrance.quiet && entrance.left, JSON.stringify(entrance));
+    entrance.count === 10 && entrance.first && entrance.last && entrance.settled && entrance.win && entrance.cleared && entrance.quiet && entrance.left, JSON.stringify(entrance));
   const crossing = await b.evaluate(`(() => {
     const C = BL.pokerCrossing;
     const run = (arrival, calm, skip) => {
@@ -48047,11 +48048,8 @@ const pokerEveningChecks = (BL) => {
       cells > 0 && fullShare >= 1 / 3 && fullShare <= 0.5 + 1e-6 && Math.abs(top.all - 3.98 * 3.98) < 1e-6 && liteShare >= 1 / 3 - 0.01 && liteShare <= 0.5 + 1e-9,
       JSON.stringify({ cells, fullShare: +fullShare.toFixed(3), liteShare: +liteShare.toFixed(3), liteTop: +top.all.toFixed(3) }));
   }
-  // Rule: the runner is Bitcoin-orange marble in Banana Club: its stone faces are the orange, none the old green, its
-  // medallions' star fields orange too (that it lies under the gloss sheet is pokerFloorChecks'); its
-  // rosette tile maps onto itself under a quarter turn (its marks' middles turned 90 degrees are the same set)
-  // and every rosette in the hall is one shared geometry built from the one cached mark; the lite set keeps the orange
-  // and drops the marks.
+  // The dark central runner leaves the old four-fold rosettes to the two side aisles.
+  // Each aisle still has a complete row of tiles built from one cached mark. Lite omits those tiles.
   {
     const Fl = BL.pokerFloor, hex = BL.math.hexToRgb, faces = g => BL.compactGeometry?.storageOf(g)?.count ?? g.faces.length;
     const faceAt = (g, n) => BL.compactGeometry?.storageOf(g) ? BL.compactGeometry.copyFace(g, n) : g.faces[n];
@@ -48076,11 +48074,27 @@ const pokerEveningChecks = (BL) => {
       const key = p => p.map(x => (Math.round(x * 1000) / 1000 + 0).toFixed(3)).join(), set = new Set(mids.map(key));
       const turned = new Set(mids.map(([x, z]) => key([z, -x])));
       const symmetric = set.size === 4 && [...turned].every(k => set.has(k)) && mids.every(([x, z]) => Math.abs(Math.hypot(x, z) - Math.hypot(mids[0][0], mids[0][1])) < 1e-6);
-      const placed = nodes.filter(n => n.geometry === rosette).length, others = nodes.filter(n => n.geometry && n.geometry !== rosette && faces(n.geometry) === faces(rosette)).length;
-      const shared = placed >= 4 * 2 * 12 && others === 0 && Fl.mark() === mark && Fl.rosette() === rosette && faces(rosette) === 4 * per + 5;
+      // Check the actual letter outline, including the two counters, with the same lean on both coins.
+      const rings = BL.factoryModels.bitcoinOutline(), scale = .51/Math.max(...rings[0].map(([x,y]) => Math.hypot(x,y)));
+      const logos = [false,true].every(simple => {
+        const v = Fl.entrancePair(simple).verts;
+        const has = (x,z) => {
+          for (let i=0; i<v.length; i+=3) if (Math.abs(v[i]-x)<1e-5 && Math.abs(v[i+2]-z)<1e-5) return true;
+          return false;
+        };
+        return [-Fl.COIN_X,Fl.COIN_X].every(cx => rings.every(ring => ring.every(([x,y]) => has(cx+x*scale,.29-y*scale))));
+      });
+      record("poker floor: both runner coins follow the tilted hearth outline and both counters", logos);
+      const tiles = nodes.filter(n => n.geometry === rosette), placed = tiles.length;
+      const others = nodes.filter(n => n.geometry && n.geometry !== rosette && faces(n.geometry) === faces(rosette)).length;
+      const aisles = [-20,20].every(x => {
+        const row = tiles.filter(n => n.position.x === x).map(n => n.position.z).sort((a,b) => a-b);
+        return row.length === 33 && row.every((z,i) => z === (i-16)*Fl.TILE);
+      });
+      const shared = placed === 66 && aisles && others === 0 && Fl.mark() === mark && Fl.rosette() === rosette && faces(rosette) === 4 * per + 5;
       const liteNodes = []; { const st = [lite.root]; while (st.length) { const n = st.pop(); liteNodes.push(n); for (const c of n.children) st.push(c); } }
       const liteOk = liteNodes.every(n => n.geometry !== rosette) && liteNodes.some(n => n.geometry && colours(n.geometry).has(orange));
-      record("poker floor: the runner is lacquer-dark with bronze veins and a rosette of Bitcoin marks, with copper medallions, four-fold symmetric, one shared mark and tile, marks off on the lite set",
+      record("poker floor: dark runner, copper medallions and two complete rows of shared four-fold Bitcoin rosettes only on full-detail side aisles",
         strip && symmetric && shared && liteOk, JSON.stringify({ strip, medals, symmetric, mids: mids.map(key), markFaces: per, rosetteFaces: faces(rosette), tiles: placed, liteOk }));
     } finally { full.dispose(); lite.dispose(); }
   }

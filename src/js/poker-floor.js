@@ -1,6 +1,6 @@
 // Banana Club's floor: a polished marble hall with a dark border, a field of white veined tiles patterned with dark
-// diamonds, gold lines, two inlaid medallions, the runner of dark veined marble with its rosette of Bitcoin marks,
-// the same dark marble and rosette in an aisle down each side (no red or maroon
+// diamonds, gold lines, two inlaid medallions, the central runner with paired Bitcoin marks,
+// dark marble and four-fold rosettes in the side aisles (no red or maroon
 // anywhere on the floor), all flat and laid side by side (no layer stacked on another where it can be cut instead, for
 // the Canvas 2D sort), and on WebGL a gloss sheet over the whole polished floor but the sculpture’s plinth.
 (() => {
@@ -17,8 +17,7 @@
   // it reaches the tiles' mid-edges and the field is half dark and half white, cut into triangles where it meets the
   // border, the aisles and the bands. Reflections read over the dark stone.
   const REACH = 2;
-  // Dark veined marble between gold lines. The entrance has paired Bitcoin medallions.
-  // Toward the vault, four square rosette tiles span the strip.
+  // Dark veined marble between gold lines. Both straight runs have paired Bitcoin medallions.
   const ORANGE = "#d7761c", DARK_VEINS = ["#463e31", "#514637", "#342e26", "#514637", "#463e31", "#645239"], STRIP_HALF = 3, TILE = 1.5, MARK_AT = 0.36;
   const MARK = Object.freeze({ mark: "#bc8644", gem: "#fada90" });
   // The layout, in room metres. The runner's two lengths run between the medallions; its dark stone is STRIP_HALF
@@ -271,6 +270,38 @@
     geo.castShadow = false;
     return geo;
   });
+  // Use the hearth's tilted Bitcoin silhouette. Split at each vertex height and
+  // fill alternate spans, keeping both counters open without a texture or stencil.
+  const coinFaces = () => once("coinFaces", () => {
+    const rings = BL.factoryModels.bitcoinOutline(), levels = new Set(), edges = [], faces = [];
+    const radius = Math.max(...rings[0].map(([x,y]) => Math.hypot(x,y)));
+    for (const ring of rings) ring.forEach(([x,y],i) => {
+      const [u,v] = ring[(i+1)%ring.length];
+      levels.add(y);
+      if (v !== y) edges.push({ x, y, v, slope: (u-x)/(v-y) });
+    });
+    const rows = [...levels].sort((a,b) => a-b);
+    for (let i = 1; i < rows.length; i++) {
+      const lo = rows[i-1], hi = rows[i], mid = (lo+hi)/2;
+      const cuts = edges.filter(e => (e.y > mid) !== (e.v > mid))
+        .map(e => [e.x+(lo-e.y)*e.slope,e.x+(hi-e.y)*e.slope])
+        .sort((a,b) => a[0]+a[1]-b[0]-b[1]);
+      for (let j = 0; j < cuts.length; j += 2) {
+        const a = cuts[j], b = cuts[j+1], points = [[a[0],lo]];
+        if (b[0]-a[0] > 1e-8) points.push([b[0],lo]);
+        points.push([b[1],hi]);
+        if (b[1]-a[1] > 1e-8) points.push([a[1],hi]);
+        if (points.length >= 3) faces.push(points.map(([x,y]) => [x/radius,-y/radius]));
+      }
+    }
+    return faces;
+  });
+  const coinMark = (g, x, z, y, radius, color) => {
+    for (const face of coinFaces()) {
+      flat(g,face.map(([u,v]) => [x+radius*u,z+radius*v]),y,color);
+      g.faces[g.faces.length-1].emissive = .42;
+    }
+  };
   // A single pair for each four-metre bay. Translate the two dies without reflecting
   // their lettering. Both centres bisect the stone between the glass and the gold frame.
   const COIN_X = (CHANNEL_HALF + STRIP_HALF) / 2;
@@ -279,25 +310,7 @@
     for (const cx of [-COIN_X, COIN_X]) {
       const at = (u, v) => [cx+u, .29+v];
       const quad = (a,b,c,d,color) => flat(g,[a,b,c,d],0,color);
-      const bar = (x0,z0,x1,z1,color) => rect(g,cx+x0,.29+z0,cx+x1,.29+z1,0,color);
-      // Keep the two counters open and the serifs square at a shallow viewing angle.
-      bar(-.207,-.36,-.067,.36,light);
-      for (const s of [-1,1]) {
-        bar(-.313,s*.36,-.207,s*.247,light);
-        bar(-.067,s*.36,.035,s*.247,light);
-        for (const x of [-.118,.041]) bar(x-.034,s*.36,x+.034,s*.49,gold);
-      }
-      bar(-.067,-.064,.035,.046,light);
-      const bowl = (top,bottom,innerTop,innerBottom,width) => {
-        const n = lite ? 6 : 12;
-        const arc = (i,inner) => {
-          const a = Math.PI*i/n;
-          const lo = inner ? innerTop : top, hi = inner ? innerBottom : bottom;
-          return at(.035+(inner ? width-.134 : width)*Math.sin(a), (lo+hi-(hi-lo)*Math.cos(a))/2);
-        };
-        for (let i = 0; i < n; i++) quad(arc(i,false),arc(i+1,false),arc(i+1,true),arc(i,true),light);
-      };
-      bowl(-.36,-.009,-.247,-.064,.249); bowl(-.009,.36,.046,.247,.278);
+      coinMark(g,cx,.29,0,.51,light);
       // Two burnished rings, with short engraved ticks between them.
       const n = lite ? 20 : 48, edge = (i,r) => at(Math.sin(i*2*Math.PI/n)*r, Math.cos(i*2*Math.PI/n)*r);
       for (let i = 0; i < n; i++) {
@@ -338,15 +351,7 @@
     const g = M.merge(...parts, gems); g.castShadow = false;
     return g;
   });
-  // Where the rosette tiles lie along one length of runner: whole tiles only, four across, centred on its middle.
-  const tilesAlong = (za, zb) => {
-    const n = Math.floor((zb - za - 2 * END) / TILE), z0 = (za + zb) / 2 - n * TILE / 2, out = [];
-    for (let j = 0; j < n; j++) for (let i = 0; i < 4; i++) out.push([-STRIP_HALF + TILE / 2 + i * TILE, z0 + TILE / 2 + j * TILE]);
-    return out;
-  };
-  // An orange marble inlay w by d about its middle, flush at the marble's top as the runner is: round its edge a gold
-  // line, a nero band and the gold trim, `frame` wide in all; the orange stone inside, veined in 4 m lengths; and a skirt
-  // closing it against the bevelled tiles. The rosette tiles laid on it are the runner's own geometry (`inlayTiles`).
+  // Framed marble for each side aisle, with its own four-fold rosette tiles.
   const inlay = (w, d, frame, lite, seed) => {
     const geo = M.merge(), hx = w / 2, hz = d / 2, rand = BL.math.mulberry32(seed);
     const band = (p, q, hex) => {
@@ -499,7 +504,7 @@
         flat(geo, [root, tip, corner], y, side < 0 ? "#f2cb80" : "#ae6a37");
       }
     }
-    BL.bitcoinSmoke.markFaces(points => flat(geo, points.map(([u,v]) => [x+1.65*u, z+1.65*v]), y, MARK.gem));
+    coinMark(geo,x,z,y,.46,MARK.gem);
   };
   // The field's dark corner diamonds, full set only: at every corner of a field tile, the quarter of a nero
   // diamond of half-diagonal `reach` that lies on that tile, so a corner shared by four field tiles holds a whole diamond
@@ -626,8 +631,7 @@
       else put(tiles[(col + row) % tiles.length], -24 - col * CELL, TILE_Y, (row - 9) * CELL, ((row + col) & 3) * Math.PI / 2);
     }
     put(p.runner, 0, 0, 0); put(p.runner, 0, 0, 0, Math.PI);
-    // The entrance has its own paired inlays. Keep the rosettes on the vault run and side aisles.
-    if (p.rosette) for (const [x, z] of tilesAlong(...RUNS[1])) put(p.rosette, x, Math.abs(x)<CHANNEL_HALF ? TRACK_Y-.09 : 0, z);
+    // The lit pairs on both central runs belong to pokerBlockLight.evening.
     const aisleZ = (AISLE.z0 + AISLE.z1) / 2;
     for (const s of [-1, 1]) {
       put(p.aisle, s * AISLE_X, 0, aisleZ, s < 0 ? Math.PI : 0);

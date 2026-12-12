@@ -63,8 +63,9 @@
   const evening = (room, lite) => {
     const root = room.hall.root, fans = [], pools = [], power = new Float32Array(room.tables.length);
     const pair = BL.pokerFloor.entrancePair(lite), x = BL.pokerFloor.COIN_X;
-    for (let i = 0; i < 5; i++) {
-      const n = S.createNode({ geometry: pair, position: { x: 0, y: BL.pokerFloor.Y+.008, z: 24-4*i }, sightHidden: true });
+    // Mirror the bay centres across the bull, keeping the lettering facing the entrance.
+    for (const side of [1,-1]) for (let i = 0; i < 5; i++) {
+      const n = S.createNode({ geometry: pair, position: { x: 0, y: BL.pokerFloor.Y+.008, z: side*(24-4*i) }, sightHidden: true });
       n.glow = .69; S.addChild(root,n); fans.push(n);
     }
     if (!lite) for (const side of [-1,1]) pools.push(patch(root,side*x,.037,0,2.2,5));
