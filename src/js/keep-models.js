@@ -1254,6 +1254,39 @@
     geo.fogPierce = 1;
     return geo;
   });
+  // Words painted by hand on FUD Island's walls and floor: `FUD_HEADLINES[i]`, or past them COMING SOON, in thick
+  // brush letters (the sayings with paint running down from them, as on a wall), on a picture a unit tall about its middle, facing +z. The sayings
+  // in blood red, COMING SOON in white.
+  const FUD_PAINT = [["#a3211a", "#6e130e"], ["#e9e4d8", "#b9b3a6"]];
+  const fudPaint = variants((i) => {
+    const text = i < FUD_HEADLINES.length ? FUD_HEADLINES[i] : "COMING SOON", ink = FUD_PAINT[i < FUD_HEADLINES.length ? 0 : 1], rand = mulberry32(4401 + i * 61);
+    const px = 96, pad = 28, run = 56, font = `900 ${px}px Impact, "Arial Black", "Helvetica Neue", sans-serif`, probe = document.createElement("canvas").getContext("2d");
+    probe.font = font;
+    const w = Math.ceil(probe.measureText(text).width) + pad * 2, h = px + pad * 2 + run, canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext("2d"), base = pad + px * 0.92;
+    g.font = font; g.textBaseline = "alphabetic"; g.textAlign = "center"; g.lineJoin = "round";
+    // The brush going over each letter a few times a little off, so the edges are rough.
+    for (let k = 0; k < 5; k++) { g.fillStyle = k ? ink[0] : ink[1]; g.fillText(text, w / 2 + (rand() - 0.5) * 5, base + (rand() - 0.5) * 4); }
+    // Paint running down: from columns the letters reach the foot of, a drip of its own length ending in a drop.
+    const data = g.getImageData(0, 0, w, h).data, foot = Math.min(h - 1, Math.round(base + 2));
+    g.fillStyle = ink[0];
+    for (let x = pad; x < w - pad; x += 3) {
+      if (i >= FUD_HEADLINES.length || rand() > 0.16) continue;
+      let y = foot;
+      while (y > pad && data[(y * w + x) * 4 + 3] < 128) y--;
+      if (y <= base - px * 0.3) continue;
+      const len = 8 + rand() * (run - 10), r = 1.6 + rand() * 2.2;
+      g.fillRect(x - r * 0.6, y, r * 1.2, len);
+      g.beginPath(); g.arc(x, y + len, r, 0, Math.PI * 2); g.fill();
+    }
+    const image = new Image();
+    image.src = canvas.toDataURL("image/png");
+    const W = w / h, x0 = -W / 2;
+    const geo = { verts: [x0, -0.5, 0, x0 + W, -0.5, 0, x0 + W, 0.5, 0, x0, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, width: W };
+    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, -0.5, W, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    return geo;
+  });
   // The amber socket's glow, and a soft round light in a colour of the skull's (0 green, 1 amber, 2 a spark's).
   const fudGlow = variants((tone) => {
     const c = [[60, 255, 130], [255, 150, 40], [255, 200, 110]][tone], geo = lightPicture(128, 128, 64, (g, w, h) => {
@@ -4687,6 +4720,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

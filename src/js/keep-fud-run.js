@@ -35,6 +35,10 @@
   // white ring with its fence of white light turning round its edge (scene-keep.js `BL.keepMarks`), larger, with more
   // beams, each about 1.6 m tall.
   const CIRCLE = { tone: 0, beam: 3, beams: 22, tall: 0.26, wide: 0.09 };
+  // Whether the stages are open to play. Until they are, the lobby's marker is gone (COMING SOON is painted where it
+  // stood, scene-keep-halls.js), nobody can ready up on it and no run starts.
+  // A debug page opens them with `fudopen=1`, for the playthrough.
+  const OPEN = (() => { const q = new URLSearchParams(location.search); return q.get("debug") === "1" && q.get("fudopen") === "1"; })();
   // A doorway's iron fence sinking into the floor as the way opens, and rising as it shuts, over `FENCE_S` s (the Ghost
   // Hunter arena's hallway's `FENCE_S`).
   const FENCE_S = 1.4;
@@ -271,12 +275,12 @@
       const run = F && F.run, lobby = inside && here.fud.lobby;
       // The lobby's door stands open only for a party whose run waits for it beyond.
       L.setFudDoor(LOBBY, !!run && run.n === 0 && run.state === STATE.enter);
-      S.onMarker = lobby && Math.hypot(p.x - LOBBY.x - LOBBY.marker.x, p.z - LOBBY.marker.z) < LOBBY.marker.r;
+      S.onMarker = OPEN && lobby && Math.hypot(p.x - LOBBY.x - LOBBY.marker.x, p.z - LOBBY.marker.z) < LOBBY.marker.r;
       if (!S.onMarker) S.readySent = false;
       // At the dock, in the white ring beside the vessel they came in: BOARD.
       const B = N.board;
       S.onBoard = lobby && !!B && !cave.camp.seat && feet < 1 && Math.hypot(p.x - B.x, p.z - B.z) < B.r + 0.3;
-      if (lobby) { BL.keepMarks.turn(N.marker, LOBBY.x + LOBBY.marker.x, LOBBY.marker.z, 0, elapsed, env.eye()); if (B) BL.keepMarks.turn(N.ring, B.x, B.z, 0, elapsed, env.eye()); }
+      if (lobby) { if (OPEN) BL.keepMarks.turn(N.marker, LOBBY.x + LOBBY.marker.x, LOBBY.marker.z, 0, elapsed, env.eye()); if (B) BL.keepMarks.turn(N.ring, B.x, B.z, 0, elapsed, env.eye()); }
       if (lobby && S.onBoard && elapsed - S.hint > 4) { S.hint = elapsed; hud.hint(COARSE ? "Tap BOARD to sail out" : "Space: board and sail out", 3200); }
       // The way out, after the last stage: through its door to the dock, before the vessel they came in.
       const end = inside && !!here.fud.end;
@@ -418,7 +422,7 @@
       ctx2d.save();
       ctx2d.font = `${Math.round(13 * dpr)}px 'Uncial Antiqua', Georgia, serif`; ctx2d.textAlign = "center"; ctx2d.textBaseline = "middle";
       const run = F.run, lobby = F.lobby;
-      if (N.lobby.visible && project(LOBBY.x + LOBBY.marker.x, 3.2, LOBBY.marker.z, P) && P.depth > 0) {
+      if (OPEN && N.lobby.visible && project(LOBBY.x + LOBBY.marker.x, 3.2, LOBBY.marker.z, P) && P.depth > 0) {
         let y = P.y;
         const line = (s, color) => { text(ctx2d, s, P.x, y, color); y += 18 * dpr; };
         line(lobby.count >= 0 ? `Starting in ${Math.ceil(lobby.count)}` : lobby.wait ? "Every room is taken: waiting for one" : lobby.on.length ? "Ready up on the marker" : "Stand here to form a party (1 to 4)", "#ffd24a");
@@ -455,5 +459,5 @@
     const sweep = () => { if (S.world) for (const k of S.world.foes) if (K().row(k.S.share) && k.dead < 0) send("fudhit", { f: k.S.share, n: 999, push: 0, dx: 0, dz: 1, hold: 0, ash: false, mine: true }); };
     return { update, draw, act, prompt, dispose, sweep, get state() { return K().fud; }, get cam() { return S.cam; }, get frozen() { return S.frozen; }, get world() { return S.world; }, get inStage() { return !!S.cam; }, debug: S };
   };
-  BL.keepFudRun = { create, COARSE, CIRCLE };
+  BL.keepFudRun = { create, COARSE, CIRCLE, OPEN };
 })();

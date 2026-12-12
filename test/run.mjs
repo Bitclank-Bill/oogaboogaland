@@ -38322,7 +38322,18 @@ const keepFud = { name: "keep fud island", why: "rule: FUD Island is entered onl
   record("keep fud island: a traveller rowed in through the mouth stands on the harbour's dock in the lobby's zone beside the rowboat they came in; the dock's end leads nowhere, and BOARD in the white ring beside her seats them in her off the skull's face looking out to sea, and rowing astern through the mouth goes back in",
     inside.zone === "byzantine-keep.hfudlobby" && inside.lobby && inside.vessel === "row" && inside.shown.join() === "row" && inside.endStays && inside.prompt === "BOARD" && out.scene === "keep" && out.seat === "boat" && out.ahead > 10 && out.ahead < 30 && Math.abs(out.across) < 3 && Math.abs(out.yaw) < 0.2 && back.scene === "keephalls" && back.lobby, JSON.stringify({ inside, out, back }));
 } };
-scene("keep", { query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepLink, keepPieces, trip("keep")] });
+const keepFudLobby = { name: "keep fud lobby", why: "rule: until FUD Island's stages open, its lobby has no marker to ready up on and COMING SOON is painted where it stood, with every FUD saying painted on its walls", run: async (b) => {
+  await keepGo(b, "keephalls", "fud");
+  const r = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, KM = BL.keepModels, p = H.crew.player.root.position, f = H.fud, N = H.halls.scene.fud;
+    p.x = L.FUD_LOBBY.x + FS.LOBBY.marker.x; p.z = FS.LOBBY.marker.z; B.advance(0.5, 1 / 30);
+    const prompt = f.prompt(), took = f.act(); B.advance(4, 1 / 30);
+    const paints = new Set(); for (const n of N.lobby.children) if (n.geometry && n.geometry === KM.fudPaint(KM.FUD_HEADLINES.length)) paints.add("soon"); else for (let i = 0; i < KM.FUD_HEADLINES.length; i++) if (n.geometry === KM.fudPaint(i)) paints.add(i);
+    return { open: BL.keepFudRun.OPEN, marker: N.marker.visible, prompt, took, run: !!(f.state && f.state.run), soon: paints.has("soon"), sayings: paints.size - (paints.has("soon") ? 1 : 0), all: KM.FUD_HEADLINES.length }; })()`);
+  await keepGo(b, "keep");
+  record("keep fud lobby: the stages closed, the lobby's marker is gone, standing where it was offers nothing and starts no run, COMING SOON is painted on the floor there and every FUD saying is painted on the walls",
+    r.open === false && r.marker === false && r.prompt === "" && r.took === false && !r.run && r.soon && r.sayings === r.all, JSON.stringify(r));
+} };
+scene("keep", { query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep")] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 // A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,
 // the server's own rules): its enemies are brought down through the run's own blows (`sweep`).
@@ -38378,7 +38389,7 @@ const keepFudRun = { name: "keephalls fud run", why: "playthrough: a party of on
     r.prompt === "READY" && r.ready === "UNREADY" && r.started && r.stage1.here && r.stage1.cam === "third" && r.stage1.view !== "birds-eye" && !r.stage1.jet && r.stage1.zone === "byzantine-keep.hfud0s0" && r.played1 && r.circle1 && r.shut1 && r.open1 && r.fenceDown && r.on
     && r.stage2.cam === "topdown" && r.stage2.view === "birds-eye" && !r.stage2.jet && r.stage2.zone === "byzantine-keep.hfud0s1" && r.played2 && r.obits[0] === 5 && r.open2 && r.ended && r.still && r.walked && r.done && r.after.lobby && r.after.dock && r.after.cam === null && r.after.view && r.after.jet && r.after.xp > 0 && r.after.xp <= r.after.pays, JSON.stringify(r));
 } };
-scene("keephalls", { query: `wip=keep&character=${KEEP_OOGA}`, steps: [keepFudRun, trip("keephalls", null, "keep")] });
+scene("keephalls", { query: `wip=keep&character=${KEEP_OOGA}&fudopen=1`, steps: [keepFudRun, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];

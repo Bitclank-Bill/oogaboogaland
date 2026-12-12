@@ -203,6 +203,20 @@
       const ring = BL.keepMarks.mark(lobby, C.x + L.VESSELS.row.ring.x, 0.06, L.VESSELS.row.ring.z, L.VESSELS.row.ring.r / BL.keepMarks.R);
       // The ready marker: the boarding ring's white ring and fence of light, larger.
       const marker = BL.keepMarks.mark(lobby, C.x + C.marker.x, 0.06, C.marker.z, C.marker.r / BL.keepMarks.R, BL.keepFudRun.CIRCLE);
+      // Until the stages open (keep-fud-run.js `OPEN`) the marker is gone, and COMING SOON is painted on the floor where
+      // it stands, read walking in from the dock.
+      marker.visible = BL.keepFudRun.OPEN;
+      if (!BL.keepFudRun.OPEN) addChild(lobby, createNode({ geometry: KM.fudPaint(KM.FUD_HEADLINES.length), position: { x: C.x + C.marker.x, y: 0.12, z: C.marker.z }, rotation: { x: -Math.PI / 2, y: 0, z: 0 }, scale: { x: 5.2, y: 5.2, z: 1 }, sightHidden: true }));
+      // Every FUD saying painted on the lobby's walls: four down each side, and two on each end either side of its opening.
+      {
+        const hw = C.room.w / 2 - 0.75, hd = C.room.d / 2 - 0.75, S = KM.FUD_HEADLINES.length, spots = [];
+        for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) spots.push([sx * hw, -22.5 + k * 15, sx * -Math.PI / 2]);
+        for (const sz of [-1, 1]) for (const sx of [-1, 1]) spots.push([sx * (C.room.w / 4 + 1.5), sz * hd, sz < 0 ? 0 : Math.PI]);
+        for (let i = 0; i < S; i++) {
+          const [x, z, yaw] = spots[i % spots.length], geo = KM.fudPaint(i), k = Math.min(1.9, 9 / geo.width), y = 2.6 + ((i * 7) % 5) * 0.55;
+          addChild(lobby, createNode({ geometry: geo, position: { x: C.x + x, y, z }, rotation: { x: 0, y: yaw, z: ((i * 5) % 7 - 3) * 0.02 }, scale: { x: k, y: k, z: 1 }, sightHidden: true }));
+        }
+      }
       const door = doorway(lobby, C, C.x + C.door.x, C.door.z, 0, C.door.half, false);
       door.wx = C.x + C.door.x;
       addChild(root, lobby);
