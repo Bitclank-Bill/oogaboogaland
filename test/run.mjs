@@ -48102,14 +48102,30 @@ const pokerEveningChecks = (BL) => {
       });
       record("poker floor: both runner coins follow the tilted hearth outline and both counters", logos);
       // Local +Z is the finished face. Both openings and the full silhouette must sit above the enamel.
-      const seals = [[.34,.11,false],[.98,.2,false],[.98,.2,true]].every(([radius,depth,simple]) => {
+      const seals = [[.98,.2,false],[.98,.2,true]].every(([radius,depth,simple]) => {
         const v = BL.pokerLoungeDoor.seal(radius,depth,simple).verts, k = scale*radius*.69/.51;
         return rings.every(ring => ring.every(([x,y]) => {
           for (let i=0; i<v.length; i+=3) if (Math.abs(v[i]-x*k)<1e-5 && Math.abs(v[i+1]-y*k)<1e-5 && v[i+2]>depth*.73) return true;
           return false;
         }));
       });
-      record("chapel: the door and window seals carry the same forward-facing Bitcoin relief", seals);
+      record("chapel: window seals carry the forward-facing Bitcoin relief", seals);
+      // Reassemble the actual leaves in their closed positions. The inside looks towards +Z.
+      const door = BL.pokerLoungeDoor.build(BL.scene.createNode(),BL.pokerSalons.ROOMS[0],0);
+      const halves = door.leaves.map(n => {
+        const g = n.geometry, gold = g.faces.filter(f => f.color.join() === hex("#ffdb84").join());
+        return gold.flatMap(f => f.i.map(i => [g.verts[3*i]+n.position.x,g.verts[3*i+1]]));
+      });
+      const k = scale*.60*.69/.51, points = halves.flat();
+      const joined = rings.every(ring => ring.every(([x,y]) =>
+        points.some(([u,v]) => Math.abs(u+x*k)<1e-5 && Math.abs(v-1.35-y*k)<1e-5)));
+      const split = halves.every((pts,i) => pts.some(([x]) => Math.abs(x)<1e-6) &&
+        pts.every(([x,y]) => (2*i-1)*x>=-1e-6 && Math.hypot(x,y-1.35)<.415));
+      door.swing(0,1.1);
+      const open = door.leaves.every((n,i) => Math.abs(n.rotation.y-(1-2*i)*Math.PI/2)<1e-6);
+      door.swing(Infinity,0);
+      record("chapel: one Bitcoin lock closes across the seam and turns with opposite hinges",
+        joined && split && open && door.leaves.every(n => n.rotation.y===0));
       const tiles = nodes.filter(n => n.geometry === rosette), placed = tiles.length;
       const others = nodes.filter(n => n.geometry && n.geometry !== rosette && faces(n.geometry) === faces(rosette)).length;
       const aisles = [-20,20].every(x => {
