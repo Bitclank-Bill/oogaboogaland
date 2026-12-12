@@ -60032,6 +60032,26 @@ const pokerAquariumChecks = BL => {
     const coast=tank.coast, second=coast.breach, sky=second.cloud.position;
     const coastalStrikes=new Set();
     let separated=Infinity, coastalClear=true, alternate=true, coastalMeals=0;
+    let rolling=true,fallSpeed=0,approach=0;
+    const landing=(track,whale,age)=>{
+      const {foam,spray}=track.breach;
+      if(age===9.5)approach=Math.hypot(...whale.velocity);
+      if(age===10)rolling &&= Math.hypot(...whale.velocity)<approach;
+      if(age>=9 && age<=11){
+        BL.scene.updateWorld(whale.body,null);
+        BL.math.mat4.transformPoint(point,whale.body.world,7.33,.12,0);
+        if(Math.abs(point[1]-top)>.02)rolling &&= spray.visible===(point[1]>top);
+      }
+      if(age===14){
+        BL.scene.updateWorld(whale.body,null);
+        rolling &&= whale.tail.world[13]<top && whale.body.position.y>top+3.2 && foam.visible;
+      }
+      if(age===14.25)fallSpeed=whale.velocity[1];
+      if(age===14.5)rolling &&= Math.abs(whale.velocity[1]-fallSpeed+9.8*.25)<.001;
+      if(age===16)rolling &&= foam.visible && spray.children.some(n=>n.visible && n.position.y>0);
+      if(age===18)rolling &&= foam.visible && !spray.visible;
+      if(age===22)rolling &&= !foam.visible;
+    };
     let lastX=sky.x,lastZ=sky.z;
     const lift=BL.pokerTreasuryLayout.lift;
     let cloudClear=true,terraceClear=true;
@@ -60049,6 +60069,7 @@ const pokerAquariumChecks = BL => {
       if(coastAge===59.75)alternate &&= second.arcs.some(n=>n.visible);
       if(index>=0){
         const whale=coast.residents[index%coast.residents.length];
+        landing(coast,whale,coastAge);
         if(coastAge===0){
           coastalStrikes.add(sky.x);
           alternate &&= Math.hypot(sky.x-second.bolt.position.x-whale.offsetX,sky.z-second.bolt.position.z-whale.offsetZ)<.01;
@@ -60074,6 +60095,7 @@ const pokerAquariumChecks = BL => {
       if (turn >= 0) {
         const whale = tank.residents[turn % residents.length], others = tank.residents.filter(w => w !== whale);
         const fish = school.visible ? school.children.filter(n => n.visible) : [];
+        landing(tank,whale,since);
         if(since===0)strikes.add(Math.round(cloudX));
         if (since === 0) sequence &&= Math.hypot(cloudX-bolt.position.x-whale.offsetX,cloudZ-bolt.position.z-whale.offsetZ)<.01 && cloud.scale.x === 1 && cloud.scale.y === 1 && cloud.scale.z === 1 &&
           bolt.visible && ring.visible && arcs.every(arc => !arc.visible) && fish.length === 1 &&
@@ -60147,6 +60169,7 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: the cloud and its arcs clear the High Rollers roof and lift ("+(lite?"lite":"full")+")",terraceClear);
     record("Whale Watch: the cloud and its arcs clear the whole chapel island on every leg ("+(lite?"lite":"full")+")",cloudClear);
+    record("Whale Watch: both pods trail submerged flukes, fall under gravity and leave foam after the spray ("+(lite?"lite":"full")+")",rolling);
     record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
     record("Whale Watch: the coastal storm stays clear of the original cloud, island and hall ("+(lite?"lite":"full")+")",
       coastalClear && separated>48 && coastalStrikes.size===3,JSON.stringify({separated,coastalClear,sites:coastalStrikes.size}));

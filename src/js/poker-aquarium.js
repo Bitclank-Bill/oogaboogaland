@@ -254,10 +254,13 @@
   // One circuit per resident per three minutes. Timestamps keep the lunge, flight and return
   // continuous with ordinary swimming. The opening leg passes the bar and the return clears the dry vault.
   const PERIOD=180, INTERVAL=60;
+  // The same arc drives the course, first flank contact and launch speed of the spray.
+  const apex=64.08,height=3.74,apexX=47.75,drift=2.38,gravity=9.8;
+  const fallPoint=dt=>[apex+dt,apexX+drift*dt,height-.5*gravity*dt*dt,-50];
   // This circuit fits the rear basin. Offshore pods follow the same lunge at their own feeding sites.
   const offshore=[[0,29,-6,-52],[11,37,-5.8,-52],[24,55,-9.8,-55],[36,47,-13.8,-58],[47,29,-17.8,-53],
-    [52,28,-17.8,-53],[56,32,-16,-52.5],[58.5,35.9,-13.25,-51.4],[60,38.2,-8.55,-50.9],
-    [61.7,41.6,1.1,-50.3],[63.1,45.2,4.95,-50],[63.9,47.5,5.8,-50],[65.1,50.86,-1.256,-50],
+    [52,28,-17.8,-53],[56,32,-16,-52.5],[58.5,35.9,-14,-51.4],[60,38.2,-8,-50.9],
+    [61.7,41.6,-.1,-50.3],[63.1,45.2,3.45,-50],fallPoint(0),fallPoint(1),
     [65.5,51.8,-4.45,-50.1],[66.2,53.1,-7.35,-50.3],[68.5,57,-11.8,-51.4],[76,66,-13.8,-53],[85,67,-14.8,-53.5],
     [95,58,-13,-56],[110,47,-11,-57],[127,36,-10,-55],[143,30,-7,-52],
     [153,32,-11,-51.5],[165,38,-9,-51],[174,31,-7,-53]];
@@ -265,9 +268,12 @@
   const velocities=course=>course.map((p,i)=>{
     const a=course[(i+course.length-1)%course.length],b=course[(i+1)%course.length];
     const dt=(b[0]-a[0]+PERIOD)%PERIOD;
+    // The last thrust gives way to drag as the open mouth takes in water.
+    if(p[0]===60)return [1.7,3.5,.33];
+    if(p[0]===63.1)return [2.6,.64,0];
     // Match the ballistic arc from the apex through impact at both ends
     // of the Hermite segment. Drag takes over once the body is submerged.
-    if(p[0]===63.9 || p[0]===65.1)return [2.8,-9.8*(p[0]-63.9),0];
+    if(p[0]===apex || p[0]===apex+1)return [drift,-gravity*(p[0]-apex),0];
     return [(b[1]-a[1])/dt,(b[2]-a[2])/dt,(b[3]-a[3])/dt];
   });
   // Leave room for the largest whale's flukes on the shallow return beside the vault.
@@ -302,15 +308,23 @@
     const horizontal=Math.hypot(vel[0],vel[2]);
     const tilt=Math.atan2(vel[1],horizontal);
     const turnBank=Math.atan2(vel[0]*az-vel[2]*ax,Math.max(.2,horizontal)*2.4);
-    const flop=turn?smooth(61.4,64.9,phase)*(1-smooth(65.6,70.1,phase)):0;
+    const roll=turn?smooth(60.8,64.95,phase)*(1-smooth(64.85,68.7,phase)):0;
     const effort=.80+.23*Math.sin(time*.22)+.54*smooth(51,57,phase)*(1-smooth(59,61,phase));
-    const airborne=turn?smooth(59.7,62,phase)*(1-smooth(65.8,69,phase)):0;
-    const gape=turn?smooth(52.2,57.1,phase)*(1-smooth(60.55,61.35,phase)):0;
-    const bank=.072*Math.sin(time*.17)+cruise*.30*turnBank+w.side*1.40*flop;
-    // In flight the long body keeps rotating as the velocity passes through
-    // horizontal. Carry the roll through contact before steering into the dive.
-    const pitch=tilt+airborne*(1.09-1.23*smooth(61,65.3,phase)-tilt);
-    BL.pokerBlueWhale.pose(w,time,Math.atan2(-vel[2],vel[0]),pitch,bank,gape,effort*(1-.96*airborne),calm);
+    const lunge=turn?smooth(58.6,60.5,phase)*(1-smooth(65.8,69,phase)):0;
+    const gape=turn?smooth(54.5,57.7,phase)*(1-smooth(60.55,61.35,phase)):0;
+    const bank=.072*Math.sin(time*.17)+cruise*.30*turnBank+w.side*.94*roll;
+    // The tail stays in the water as the head clears it. Rotate onto the
+    // flank, then let the nose lead the recovery while the flukes follow.
+    const angle=1.14-.45*smooth(60.5,64.05,phase)-.95*smooth(63.65,65.43,phase)-.37*smooth(65,66.6,phase);
+    const pitch=tilt+lunge*(angle-tilt);
+    BL.pokerBlueWhale.pose(w,time,Math.atan2(-vel[2],vel[0]),pitch,bank,gape,effort*(1-lunge),calm);
+    w.fins[0].rotation.y=.52*roll;
+    w.fins[1].rotation.y=-.52*roll;
+    if(lunge){
+      const arch=lunge*(1-smooth(65.35,66.65,phase));
+      w.stock.rotation.z+=.30*arch;
+      w.tail.rotation.z+=.17*arch-.12*roll;
+    }
   };
   // A submerged blue whale passes both private-floor windows and the public gallery.
   // Two semicircles join straight lanes at their tangents, keeping its entire body
@@ -435,10 +449,26 @@
       w.spillSpan=x===0?Math.min(spillWidth,spillX-outline[0][0]):spillWidth;
       w.lane=i%3-1;w.side=i%2?-1:1;
       // The rolled flank is about 1.54 body units below the centreline.
-      const fall=Math.sqrt((5.8-1.54*w.body.scale.x)/4.9);
-      w.contact=3.9+fall;w.hitX=47.5+2.8*fall;
+      const fall=Math.sqrt(2*(height-1.54*w.body.scale.x)/gravity);
+      w.contact=apex-INTERVAL+fall;w.hitX=apexX+drift*fall;w.hitSpeed=gravity*fall;
       return w;
     });
+    // Locate the first surface crossing of the snout once per size. The
+    // long and short routes share this part of the course. No frame history.
+    const nose=new Float64Array(3);
+    for(let i=0;i<residents.length;i++){
+      const w=residents[i];
+      if(i<sizes.length){
+        let lo=-1,hi=1;
+        for(let j=0;j<10;j++){
+          const t=(lo+hi)*.5;
+          swim(w,INTERVAL+t,0,true,false);
+          BL.math.quat.rotateVec(nose,w.body.quaternion,7.33*sizes[i],.12*sizes[i],0);
+          if(w.body.position.y+nose[1]<TOP)lo=t;else hi=t;
+        }
+        w.emerge=hi;
+      }else w.emerge=residents[i%sizes.length].emerge;
+    }
     const breach=BL.pokerWhaleBreach.build(root,lite,TOP,spillX);
     let impactAge=Infinity;
     const update=(clock,calm)=>{

@@ -114,9 +114,9 @@
     let last;
     for(let i=0;i<=segments;i++){
       const a=i*TAU/segments,c=Math.cos(a),s=Math.sin(a);
-      const high=(.22+.27*s*s+.13*s)*(.74+.22*Math.cos(7*a)+.18*Math.sin(13*a));
+      const high=(.045+.16*s*s+.075*s)*(.88+.22*Math.cos(7*a)+.18*Math.sin(13*a));
       const r=.81+.08*Math.cos(a*5)+.045*Math.sin(a*9);
-      const row=vertexRow(crown,[[.53*c,-.04,.53*s],[r*c,high*.32,r*s],
+      const row=vertexRow(crown,[[.53*c,-.02,.53*s],[r*c,high*.32,r*s],
         [(r+.15)*c,high*.78,(r+.15)*s],[(r+.24)*c,high,(r+.24)*s],[(r+.31)*c,high+.026,(r+.31)*s]]);
       if(last){
         patch(crown,last[0],row[0],row[1],last[1],deep,.36);
@@ -127,6 +127,18 @@
         }
       }
       last=row;
+    }
+    // A shallow, aerated patch stays behind when the sheet collapses.
+    // Cluster the froth along the breaking edges rather than filling a disc.
+    const froth=M.geometry(),bubbles=BL.math.mulberry32(7482);
+    for(let i=0;i<(lite?72:270);i++){
+      const a=i*2.4,r=.28+.7*Math.sqrt(bubbles()),x=r*Math.cos(a),z=r*Math.sin(a);
+      const w=.01+.046*bubbles(),d=w*(.3+.48*bubbles()),y=.015+.09*bubbles();
+      patch(froth,...vertexRow(froth,[[x-w,y,z],[x-w*.2,y+.04,z+d],[x+w,y,z+.3*d],[x+w*.1,0,z-d]]),
+        i%5===0?foam:i%3?pale:blue,.61);
+      // The collapsing sheet sheds a broken white fringe above the dark water.
+      const h=(.035+.21*z*z+.094*z)*(.52+.77*bubbles()),u=x*.93,v=z*1.12;
+      patch(crown,...vertexRow(crown,[[u-w,h,v],[u,h+d,v+d],[u+w,h,v],[u,h-d,v-d]]),i%4?foam:pale,.73);
     }
     // Trailing foam breaks up in two staggered bands. Their widths taper
     // independently as the displacement wave spreads and flattens.
@@ -172,26 +184,26 @@
         last=row;
       }
     }
-    const drop=M.lathe({profile:[[0,-.4],[.15,-.12],[.12,.19],[0,.4]],segments:5,color:"#daefeb",emissive:.83});
-    // A few flecks share each trajectory, without extra scene nodes.
-    if(!lite)for(let i=0;i<6;i++){
-      const a=i*2.4,r=.26+.43*random(),x=r*Math.cos(a),z=r*Math.sin(a),y=random()*1.15-.58;
-      const w=.023+.03*random();
-      patch(drop,...vertexRow(drop,[[x-w,y,z],[x,y+w*2,z+w],[x+w,y,z],[x,y-w,z-w]]),foam,.74);
+    // Each pooled trajectory carries a loose tuft of aerated water.
+    const drop=M.geometry();
+    for(let i=0;i<(lite?6:16);i++){
+      const a=i*2.4,r=.65*random(),x=r*Math.cos(a),z=r*Math.sin(a),y=random()-.5;
+      const w=.029+.095*(1-r)*random(),dx=w*Math.cos(a),dz=w*Math.sin(a);
+      patch(drop,...vertexRow(drop,[[x-dx,y,z-dz],[x,y+w*1.6,z],[x+dx,y,z+dz],[x,y-w,z]]),i%4?foam:pale,.88);
     }
     const pack=g=>{g.castShadow=false;g.fogPierce=.55;return BL.pokerMarble.staticMesh(g);};
     crown.glassGrazing=wave.glassGrazing=.12;
-    crown.glassOpacity=.36;wave.glassOpacity=.37;lip.glassGrazing=.12;lip.glassOpacity=.46;pour.glassOpacity=.62;
+    crown.glassOpacity=.58;wave.glassOpacity=.37;lip.glassGrazing=.12;lip.glassOpacity=.46;pour.glassOpacity=.62;
     if(!lite){for(const f of pour.faces)f.water="codefall";pour.glass=.91;delete pour.glassOpacity;}
     const storm=stormGeometry(lite),bolt=boltGeometry();
-    const kit={cloud:pack(storm.stone),arcs:storm.arcs.map(pack),bolt:pack(bolt.core),halo:pack(bolt.halo),ripple:pack(ripple),fish:pack(fish),crown:pack(crown),wave:pack(wave),lip:pack(lip),pour:pack(pour),drop:pack(drop)};
+    const kit={cloud:pack(storm.stone),arcs:storm.arcs.map(pack),bolt:pack(bolt.core),halo:pack(bolt.halo),ripple:pack(ripple),froth:pack(froth),fish:pack(fish),crown:pack(crown),wave:pack(wave),lip:pack(lip),pour:pack(pour),drop:pack(drop)};
     cache.set(lite,kit);return kit;
   };
   const build=(parent,lite,top,weirX)=>{
     const g=geometry(lite),random=BL.math.mulberry32(4971);
     const add=(p,geo=null)=>{const n=S.createNode({geometry:geo});S.addChild(p,n);return n;};
     const event=add(parent),school=add(event),spray=add(event),crown=add(event,g.crown),crest=add(event,g.wave),lip=add(event,g.lip),spill=add(event,g.pour);
-    const cloud=add(parent,g.cloud),arcs=g.arcs.map(geo=>add(cloud,geo)),bolt=add(event),ring=add(event,g.ripple);
+    const cloud=add(parent,g.cloud),arcs=g.arcs.map(geo=>add(cloud,geo)),bolt=add(event),ring=add(event,g.ripple),foam=add(event,g.froth);
     add(bolt,g.bolt);add(bolt,g.halo);
     bolt.position.x=ring.position.x=feedX;bolt.position.y=top;ring.position.y=top+.10;bolt.position.z=ring.position.z=feedZ;
     const fish=[],drops=[],mouth=new Float64Array(3);
@@ -204,8 +216,10 @@
         sinHeading:Math.sin(heading),cosHeading:Math.cos(heading),sinWag:Math.sin(wag),cosWag:Math.cos(wag)});
     }
     for(let i=0;i<(lite?16:42);i++){
-      const a=random()*TAU,v=2+random()*3.2;
-      drops.push({n:add(spray,g.drop),vx:Math.cos(a)*v,vy:4+random()*7.5,vz:Math.sin(a)*v,delay:.35*random(),size:.21+.55*random()});
+      const along=random()*2-1,side=i%3?1:-1;
+      drops.push({n:add(spray,g.drop),along,side,vx:.8+along*(1+random()*2),
+        vy:(.75+random()*.95)*(side>0?1:.71),vz:side*(1.7+random()*3.3),
+        delay:.13*(1-along)+.21*random(),size:.78+.87*random()});
     }
     const update=(t,w,calm,stormX,stormZ,lipZ)=>{
       const since=t+10,phase=since*TAU/60;
@@ -267,25 +281,41 @@
       const intensity=calm?.72:1, direction=lipZ>-50?1:-1;
       // Reuse the same pool for the smaller bow spray on ascent. All ages
       // are absolute so a slow frame cannot detach the splash from the body.
-      const rising=hit<0,age=rising?t+.1:hit,force=rising?.46:.9+.14*(size-1);
+      // Carry the churn from the feeding patch to the trailing flukes.
+      // On re-entry, entrained air drifts forward and dissipates more slowly than spray.
+      const rising=hit<0,age=rising && w?t-w.emerge:hit;
+      foam.visible=!!w && age>=0 && (rising || hit<7);
+      if(foam.visible){
+        const spread=rising?smooth(0,3.8,age):smooth(0,4,hit);
+        const surge=smooth(0,.85,hit);
+        foam.position.x=rising?feedX+spread:feedX+1+surge*(w.hitX-feedX-1)+1.4*spread;
+        foam.position.z=rising?feedZ+.5*spread:-50;
+        foam.position.y=top+.06;
+        foam.scale.x=rising?1.6+3*spread:4.6+4.6*(size-1)*surge+3.6*spread;
+        foam.scale.z=rising?1.3+spread:2.3+2.3*(size-1)*surge+4.8*spread;
+        foam.smokeOpacity=intensity*(rising?.62*smooth(0,.5,age):(.62+.3*surge)*(1-smooth(1,7,hit)));
+      }
       crown.visible=!!w && age>=0 && age<(rising?2.1:2.65);
       spray.visible=!!w && !calm && age>=0 && age<(rising?1.5:2.8);
       if(crown.visible || spray.visible){
         const u=age/(rising?2.1:2.65),r=1.6*size+4.7*u;
+        const speed=rising?3.1:w.hitSpeed;
         crown.position.x=spray.position.x=rising?feedX:w.hitX;
         crown.position.z=spray.position.z=rising?feedZ:-50;
         crown.position.y=spray.position.y=top+.045;
-        crown.scale.x=r+(rising?0:2.1*size);crown.scale.z=r*.86*w.side;
-        crown.scale.y=.02+9*force*4*u*Math.max(0,1-u)*intensity;
-        crown.smokeOpacity=smooth(0,.09,u)*(1-smooth(.45,1,u));
+        crown.scale.x=r+(rising?0:3.6*size);crown.scale.z=r*.86*w.side;
+        crown.scale.y=.02+1.42*speed*4*u*Math.max(0,1-u)*intensity;
+        crown.smokeOpacity=smooth(0,.055,u)*(1-smooth(.45,1,u));
         if(spray.visible)for(const d of drops){
-          const a=age-d.delay,n=d.n,vy=d.vy*force,y=a*(vy-4.9*a);
+          const a=age-d.delay*(rising?.5:1),n=d.n,vy=d.vy*speed,y=a*(vy-4.9*a);
           n.visible=a>0 && y>0;
           if(!n.visible)continue;
-          const vx=d.vx*force,vz=d.vz*force*w.side,up=vy-9.8*a;
-          n.position.x=vx*(a+(rising?.7:1.35));n.position.y=y;n.position.z=vz*(a+.65);
+          const vx=d.vx,vz=d.vz*w.side,up=vy-9.8*a;
+          n.position.x=d.along*(rising?1.6:4.4)*size+vx*a;
+          n.position.y=y;n.position.z=w.side*d.side*size+vz*a;
           n.rotation.z=-Math.atan2(vx,Math.hypot(vz,up));n.rotation.x=Math.atan2(vz,up);
-          n.scale.x=n.scale.z=d.size*force*(1-.24*a);n.scale.y=n.scale.x*(1+.11*Math.abs(up));
+          n.scale.x=n.scale.z=d.size*(rising?.56:1)*(.61+.55*a);n.scale.y=n.scale.x*(1+.095*Math.abs(up));
+          n.smokeOpacity=smooth(0,.18,y)*(1-.27*a);
         }
       }
       // Shoal at the weir: the front slows and steepens, then feeds the falling sheet.
@@ -312,7 +342,7 @@
         spill.smokeOpacity=strength;
       }
     };
-    return {update,cloud,arcs,bolt,ring,school,crown,spray,crest,spill};
+    return {update,cloud,arcs,bolt,ring,school,crown,spray,foam,crest,spill};
   };
   BL.pokerWhaleBreach=Object.freeze({build,smooth});
 })();
