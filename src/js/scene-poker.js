@@ -288,6 +288,7 @@
     if(document.hidden)return;
     blockLightStart = Date.now();
     blockLight.start(blockLightStart,height);
+    room.hall.mechanism.tip(height,calm,fx,audio);
     const socket=BL.mempool.state,chain=BL.chain.snapshot;
     const hash=(socket.height===height && socket.tipHash) || (chain.height===height && chain.tipHash) || "";
     procession.start(BL.net.serverNow(),height,hash);
@@ -531,7 +532,10 @@
   const nearCoin = () => salon === 1 && !!pilot.player && Math.hypot(avatar.root.position.x - COIN_AT.x, avatar.root.position.z - COIN_AT.z) <= COIN_REACH;
   const replayIce=()=>{
     const display=room.hall.iceChain;
-    if(display.replay())hud.toast("Replay · "+(display.historical?"historical mainnet block ":"block ")+display.headers[0].height);
+    if(display.replay()){
+      room.hall.mechanism.replay(calm,fx,audio);
+      hud.toast("Replay · "+(display.historical?"historical mainnet block ":"block ")+display.headers[0].height);
+    }
   };
   const inspectIce=signer=>{
     const display=room.hall.iceChain;
@@ -541,11 +545,18 @@
     if (!pilot.player || seated || !avatar) return "";
     const p=avatar.root.position, pad=room.hall.iceChain.socket.position;
     if(salon<0 && Math.abs(p.y-avatar.baseY)<.5 && Math.hypot(p.x-pad.x,p.z-pad.z)<1.45)return "replay";
+    if(salon<0 && !panel.focused && seatTable<0 && carry.phase===IDLE &&
+      Math.abs(p.y-avatar.baseY)<.36 && room.hall.mechanism.near(avatar.root))return "turn";
     const r=BL.pokerSalons.ROOMS[1];
     if(salon===1 && Math.hypot(p.x-r.x-1.75,p.z-r.z-1.30)<1.65)return p.x-r.x>1.75?"signer":"record";
     return "";
   };
-  const useIce=kind=>{if(kind==="replay")replayIce();else inspectIce(kind==="signer");};
+  const useIce=kind=>{
+    if(kind==="turn")room.hall.mechanism.turn(calm,fx,audio);
+    else if(kind==="lock")hud.openBoard(room.hall.mechanism.board());
+    else if(kind==="replay")replayIce();
+    else inspectIce(kind==="signer");
+  };
   const sealNote=()=>{if(salon<0 && !document.hidden)audio.cue("seal",1.25,-30);};
   const openHtlc = () => {
     if (bolt >= 0 || htlcHud.shown || leaving || roomLeave.open) return false;
@@ -985,7 +996,7 @@
   let actPrompt=false,actShown="",actTitle="";
   const ACT_WORDS={"GO UP":"go up","GO DOWN":"go down","JUMP":"jump","CALL LIFT":"call the lift","OPEN":"open","LIFT":"use the elevator","SIT":"sit","LIE DOWN":"lie down","STAND UP!":"stand up","TAKE PASS":"take the founder’s pass","LOOK":"look",
     "BUILD":"build","TAKE APART":"take apart","WET THE STONES":"wet the stones","CHOOSE ART":"choose the art","OPEN DOORS":"open the doors","TO THE BAR":"back to the bar",
-    "TOP UP":"top up your chips for free","CHIPS":"ask about your chips","REPLAY":"replay","INSPECT":"inspect","UNLOCK":"try the padlock","PAY":"pay the pretend sat","READ THIS MERRY MESSAGE":"read this merry message"};
+    "TOP UP":"top up your chips for free","CHIPS":"ask about your chips","TURN":"turn the vault wheel","REPLAY":"replay","INSPECT":"inspect","UNLOCK":"try the padlock","PAY":"pay the pretend sat","READ THIS MERRY MESSAGE":"read this merry message"};
   const showLoungeAct=act=>{
     const key=act?act+actTitle:"";
     if(key===actShown)return;
@@ -1084,6 +1095,7 @@
       const station=nearbyStation();
       if(station>=0){actTitle=BL.pokerTreasury.stations[station][0];return "INSPECT";}
       const ice=nearIce();
+      if(ice==="turn"){actTitle="Genesis Vault";return "TURN";}
       if(ice){actTitle=ice==="replay"?"Ice chain":ice==="signer"?"Offline signer":"Vault block record";return ice==="replay"?"REPLAY":"INSPECT";}
       const i=roofLevel()?5:2;
       if(!seated && !panel.focused && seatTable<0 && doorAvailable(i) && doorDistance(i,avatar.root.position)<=2.9){
@@ -4173,7 +4185,7 @@
         pilot.hooks.onOrbit(dx,dy);
       },
       onHover: (hit, p) => { if(blackjack?.active)return;
-        if(hit?.owner.kind==="vaultIce"){hud.tooltip.show(hit.owner.action==="replay"?"Replay block "+room.hall.iceChain.headers[0].height:hit.owner.action==="signer"?"Inspect offline signer":"Read block record",p.x,p.y);return;} if ((salon < 0 || roofLevel()) && hit?.owner.kind === "blackjack") { hud.tooltip.show((blackjackPlaces[hit.owner.index].label || "Blackjack " + (hit.owner.index + 1)) + (!pilot.player || besideBlackjack(hit.owner.index) ? " · select to see it up close" : " · walk up to see it up close"), p.x, p.y); return; } if(salon===0){hud.tooltip.hide();return;} if(hit?.owner.kind==="western-tree"){hud.tooltip.show("Read this merry message",p.x,p.y);return;} if(hit?.owner.kind==="spectatorSeat") { if(avatar.camp.seat?.place?.node===hit.node)hud.tooltip.show("Stand up",p.x,p.y); else if(nearbyVisitorSeat(hit.node))hud.tooltip.show("Sit · "+hit.owner.label,p.x,p.y); else hud.tooltip.hide(); } else if(hit?.owner.kind==="htlc" && bolt<0)hud.tooltip.show(world.htlc.solved?"Frozen coin · pay the pretend sat":"Frosted padlock · walk up and try it",p.x,p.y); else if(hit?.owner.kind==="booth" && salon<0)hud.tooltip.show(avatar.camp.seat?.kind==="booth"?"Stand up":"Sit in the booth",p.x,p.y); else if (hit?.owner.kind === "portrait") hud.tooltip.show("Take a moon portrait",p.x,p.y); else if (hit?.owner.kind === "telescope") hud.tooltip.show("Look through the telescope", p.x, p.y); else if (hit?.owner.kind === "salon" && doorAvailable(hit.owner.index)) hud.tooltip.show(doorHint(hit.owner.index), p.x, p.y); else if (salon >= 0 && !(hit?.owner.kind === "poker" && onGamingFloor(hit.owner.index))) hud.tooltip.hide(); else if (hit?.owner.kind === "poker" && seated) hud.tooltip.hide(); else if (hit?.owner.kind === "poker") hud.tooltip.show(`Table ${hit.owner.index + 1} · ${!pilot.player ? "select to watch" : pokerCloseUp(hit.owner.index) ? "select to see it up close" : "walk up to a chair"}`, p.x, p.y); else if (hit?.owner.kind === "placard") hud.tooltip.show(BL.pokerStatues.tip(hit.owner.index), p.x, p.y); else if (hit?.owner.kind === "music") hud.tooltip.show("Lounge music · select for credits", p.x, p.y); else if (hit?.owner.kind === "game") hud.tooltip.show(BL.pokerGames.TOOLTIP[BL.pokerModels.GAMES[hit.owner.index].kind], p.x, p.y); else hud.tooltip.hide(); },
+        if(hit?.owner.kind==="vaultIce"){hud.tooltip.show(hit.owner.action==="lock"?"Read the time lock":hit.owner.action==="replay"?"Replay block "+room.hall.iceChain.headers[0].height:hit.owner.action==="signer"?"Inspect offline signer":"Read block record",p.x,p.y);return;} if ((salon < 0 || roofLevel()) && hit?.owner.kind === "blackjack") { hud.tooltip.show((blackjackPlaces[hit.owner.index].label || "Blackjack " + (hit.owner.index + 1)) + (!pilot.player || besideBlackjack(hit.owner.index) ? " · select to see it up close" : " · walk up to see it up close"), p.x, p.y); return; } if(salon===0){hud.tooltip.hide();return;} if(hit?.owner.kind==="western-tree"){hud.tooltip.show("Read this merry message",p.x,p.y);return;} if(hit?.owner.kind==="spectatorSeat") { if(avatar.camp.seat?.place?.node===hit.node)hud.tooltip.show("Stand up",p.x,p.y); else if(nearbyVisitorSeat(hit.node))hud.tooltip.show("Sit · "+hit.owner.label,p.x,p.y); else hud.tooltip.hide(); } else if(hit?.owner.kind==="htlc" && bolt<0)hud.tooltip.show(world.htlc.solved?"Frozen coin · pay the pretend sat":"Frosted padlock · walk up and try it",p.x,p.y); else if(hit?.owner.kind==="booth" && salon<0)hud.tooltip.show(avatar.camp.seat?.kind==="booth"?"Stand up":"Sit in the booth",p.x,p.y); else if (hit?.owner.kind === "portrait") hud.tooltip.show("Take a moon portrait",p.x,p.y); else if (hit?.owner.kind === "telescope") hud.tooltip.show("Look through the telescope", p.x, p.y); else if (hit?.owner.kind === "salon" && doorAvailable(hit.owner.index)) hud.tooltip.show(doorHint(hit.owner.index), p.x, p.y); else if (salon >= 0 && !(hit?.owner.kind === "poker" && onGamingFloor(hit.owner.index))) hud.tooltip.hide(); else if (hit?.owner.kind === "poker" && seated) hud.tooltip.hide(); else if (hit?.owner.kind === "poker") hud.tooltip.show(`Table ${hit.owner.index + 1} · ${!pilot.player ? "select to watch" : pokerCloseUp(hit.owner.index) ? "select to see it up close" : "walk up to a chair"}`, p.x, p.y); else if (hit?.owner.kind === "placard") hud.tooltip.show(BL.pokerStatues.tip(hit.owner.index), p.x, p.y); else if (hit?.owner.kind === "music") hud.tooltip.show("Lounge music · select for credits", p.x, p.y); else if (hit?.owner.kind === "game") hud.tooltip.show(BL.pokerGames.TOOLTIP[BL.pokerModels.GAMES[hit.owner.index].kind], p.x, p.y); else hud.tooltip.hide(); },
       onTap: hit => { if (blackjack?.active) return; if (hit?.owner.kind === "blackjack") { if (!pilot.player || besideBlackjack(hit.owner.index)) blackjack.open(hit.owner.index, hit.owner.seat ?? -1); else hud.toast("Walk up to this table to see it up close."); return; } if(liftRide || bolt>=0)return; if(hit?.owner.kind==="loungePack"){if(BL.offlineLoungePack)chooseLoungePack();return;} if(hit?.owner.kind==="chapelDoor"){hud.toast("The cathedral doors · walk up to them to go back out to the bridge");return;} if(hit?.owner.kind==="vaultIce"){useIce(hit.owner.action);return;} if(hit?.owner.kind==="western-tree"){readGreeting();return;} if(hit?.owner.kind==="spectatorSeat")tapFurniture(hit.node); else if(hit?.owner.kind==="htlc")openHtlc(); else if(hit?.owner.kind==="booth" && salon<0)sitAtBooth(hit.owner.seat); else if(hit?.owner.kind==="landscape" && salon===0) salons.heirlooms.open(hit.owner.prop,pilot); else if(hit?.owner.kind==="heirloom") useHeirloom(hit.owner.prop); else if(hit?.owner.kind==="loungeChair") sitLounge(hit.owner.chair); else if(hit?.owner.kind === "portrait") usePhoto(); else if (hit?.owner.kind === "telescope") useScope(); else if (hit?.owner.kind === "salon") { const i=hit.owner.index; if(i===2 || i===5 || i===6)useDoor(i); else hud.toast("Walk up to the door and use Action."); } else if (hit?.owner.kind === "poker" && onGamingFloor(hit.owner.index)) pickFloorTable(hit.owner.index); else if (salon >= 0) return; else if (hit?.owner.kind === "placard") openPlacard(hit.owner.index); else if (hit?.owner.kind === "music") openCredits(); else if (hit?.owner.kind === "poker-exit") exitHint(); else if (hit?.owner.kind === "game") hud.toast(BL.pokerGames.WATCH_ONLY); else if (hit?.owner.kind === "cashier") { if (nearCashier() === hit.owner.cashier) useCashier(); else hud.toast("Cashier · walk up to the window."); } }
     });
     hud.setDestinations(Object.keys(VIEW_NAMES), VIEW_NAMES);
@@ -4262,6 +4274,9 @@
     evening = BL.pokerBlockLight.evening(room, renderer.kind === "canvas2d");
     floorEvents = floorLife();
     procession = BL.pokerBlockLight.procession(crossingBridge.lanterns, room.glazing.crowns, salons);
+    const mechanism=room.hall.mechanism;
+    input.add(mechanism.body,{kind:"vaultIce",action:"lock",pickRay:mechanism.pickRay});
+    targets.push(mechanism.body);
     for(const [n,action] of [[room.hall.iceChain.links[0].node,"replay"],[room.hall.iceChain.socket,"replay"],
       [salons.iceExhibit.specimen,"record"],[salons.iceExhibit.signer,"signer"]]){
       input.add(n,{kind:"vaultIce",action,priority:action==="signer"?1:0});targets.push(n);
@@ -4856,6 +4871,10 @@
     if (fl > 1e-4) { EAR.fx = lx / fl; EAR.fz = lz / fl; }
     engineBlockAge += dt;
     room.hall.clock.update(dt, elapsed, BL.chain.snapshot, now, camera.position, onDenBlock);
+    // The hourglass also accepts quiet first sightings and corrections. Offline the pad shows block 3.
+    const mechanism=room.hall.mechanism, tip=room.hall.clock.height || room.hall.iceChain.headers[0].height;
+    if(tip!==mechanism.height)mechanism.tip(tip,true);
+    mechanism.update(dt,calm,audio);
     const blockAge = Math.max(0, now - blockLightStart);
     room.hall.blockRibbon(blockAge < RIBBON_MS ? blockAge / RIBBON_MS : -1, calm);
     // The chapel's sound comes up along the bridge (0.6 of it by the landing) and whole across the doorway; the hall's

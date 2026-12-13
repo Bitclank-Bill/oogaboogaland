@@ -96,106 +96,148 @@
     sill.castShadow=false;
     return sill;
   };
+  const GENESIS = Object.freeze({
+    hash:"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+    fields:"NONCE 2083236893 · TIME 1231006505 · BITS 1D00FFFF",
+    merkle:"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
+  });
+  // Only the ink faces of the joined letters show on a die. Drop the buried backs and
+  // stroke walls before bending them, so even the two 64-digit lines fit the light set.
+  const engraving = (words, cell, color, glow) => {
+    const g = line(words, cell, color, true).geometry, v = g.verts;
+    g.faces = g.faces.filter(f => f.i.every(i => v[i*3+2] > .07));
+    for (const f of g.faces) f.emissive = glow;
+    for (let i=2; i<v.length; i+=3) v[i]=0;
+    return g;
+  };
   const door = lite => {
-    const parts = [],
-      n = lite ? 32 : 72,
-      random = BL.math.mulberry32(1983),
-      cy = 2.26;
-    const wheel = (profile, color, glow = 0.34) =>
-      M.moved(M.turnedX(M.lathe({ profile, color, segments: n, emissive: glow }), Math.PI / 2), 0, cy, 0);
-    parts.push(chip(5.65, 4.6, 0.5, 0, 2.3, -0.32, palette[0], 0.2));
-    const layers = [[2.32, 0.02, 4], [2.19, 0.13, 1], [2.07, 0.23, 5], [1.98, 0.29, 1], [1.84, 0.36, 3], [1.74, 0.39, 1], [1.64, 0.42, 3]];
-    for (const [r, z, c] of layers) parts.push(wheel([[0, z - 0.14], [r - 0.05, z - 0.14], [r, z - 0.05], [r - 0.045, z], [0, z]], palette[c]));
-    parts.push(wheel([[0.72, 0.49], [0.8, 0.49], [0.88, 0.56], [0.84, 0.66], [0.76, 0.69], [0.72, 0.63], [0.72, 0.49]], palette[5]));
-    for (let i = 0; i < n; i++) {
-      const a = (TAU * i) / n,
-        c = Math.cos(a),
-        s = Math.sin(a);
-      if (i % (n / 8) === 0) parts.push(chip(0.095, 0.095, 0.055, 2.13 * c, cy + 2.13 * s, 0.16, palette[6], 0.02));
-      if (i % 2 === 0) parts.push(M.beam(1.72 * c, cy + 1.72 * s, 0.385, 1.83 * c, cy + 1.83 * s, 0.385, 0.023, palette[5]));
+    const n = lite ? 32 : 64, count = lite ? 12 : 20, random = BL.math.mulberry32(1983);
+    const gold="#d1ab74", brass="#bd8844", steel="#c9d3d8", iron="#3a4750", ink="#19282f";
+    const parts=[], frost=[], wheel=[], cam=[];
+    const turn=(profile,color,emissive=.34,segments=n)=>M.turnedX(M.lathe({profile,color,segments,emissive}),Math.PI/2);
+    const rim=(r,z,w,color)=>turn([[r+w,z],[r,z+.015],[r-w,z]],color,.48);
+    const back=g=>M.turnedY(g,Math.PI);
+    // Metres from the spindle. The plug spans 55 cm, with a 2.5 mm cut at each shoulder.
+    frost.push(turn([[0,-.25],[2.07,-.25],[2.15,-.18],[2.15,.25],[2.09,.09],[0,.09]],palette[2]));
+    for(const [outer,inner,z] of [[2.14,1.96,.30],[1.96,1.75,.258],[1.75,1.65,.216],[1.65,1.59,.174]]){
+      parts.push(turn([[outer,z-.05],[outer,z-.0025],[outer-.0025,z],[inner+.0025,z],[inner,z-.0025],[inner,z-.05]],ink));
+      parts.push(rim(outer-.012,z,.012,gold));
     }
-    for (let i = 0; i < 6; i++) {
-      const a = (TAU * i) / 6;
-      const spoke = M.beam(0, cy, 0.58, 0.8 * Math.cos(a), cy + 0.8 * Math.sin(a), 0.6, 0.088, palette[5]);
-      for (const face of spoke.faces) face.emissive = 0.52;
-      parts.push(spoke);
-    }
-    parts.push(wheel([[0, 0.59], [0.22, 0.59], [0.23, 0.66], [0.19, 0.72], [0, 0.72]], palette[4]));
-    for (const side of [-1, 1]) {
-      parts.push(
-        chip(0.56, 4.51, 0.54, side * 2.27, 2.25, -0.01, palette[3], 0.21),
-        chip(0.4, 4.2, 0.41, side * 2.51, 2.1, -0.07, palette[2], 0.18)
-      );
-      for (let k = 0; k < 9; k++) {
-        const a = ((k + 0.45) * Math.PI) / 9,
-          x = side * (2.1 * Math.sin(a) + 0.47),
-          y = cy + 2.12 * Math.cos(a);
-        parts.push(shard(x, y - 0.3, 0.07, 0.24 + random() * 0.11, 0.61 + random() * 0.52, side * (0.22 + 0.21 * Math.cos(a)), random));
-      }
-      for (let i = 0; i < (lite ? 12 : 25); i++) {
-        const shoulder = i % 2,
-          t = random(),
-          x = side * (1.85 + t * 0.94);
-        const y = shoulder ? 3.46 + random() * 0.72 : -0.12;
-        parts.push(
-          shard(
-            x,
-            y,
-            0.02 + random() * 0.21,
-            0.12 + random() * 0.25,
-            0.42 + random() * (shoulder ? 1.08 : 1.68),
-            side * (0.12 + 0.55 * t),
-            random
-          )
-        );
-      }
-    }
-    // A minting die around the handwheel. The lower lines run left to right with
-    // their crowns toward the hub, just as on the reverse of a coin.
-    parts.push(wheel([[0.95, 0.422], [0.98, 0.448], [1.57, 0.448], [1.6, 0.422]], "#263d49"));
-    for (const radius of [0.97, 1.59]) parts.push(wheel([
-      [radius - 0.017, 0.446], [radius, 0.47], [radius + 0.017, 0.446]
-    ], "#d1ab74", 0.48));
-    const legend = (words, cell, radius, up, color) => {
-      const g = line(words, cell, color, true).geometry, v = g.verts;
-      for (let i = 0; i < v.length; i += 3) {
-        const angle = v[i] / radius, r = radius + up * v[i + 1];
-        v[i] = r * Math.sin(angle);
-        v[i + 1] = cy + up * r * Math.cos(angle);
-        v[i + 2] = 0.449 + 0.3 * v[i + 2];
+    parts.push(turn([[0,.132],[1.60,.132],[1.57,.15],[.95,.15],[.92,.132],[0,.132]],"#263d49"));
+    for(const r of [.96,1.59])parts.push(rim(r,.15,.02,gold));
+    const legend=(words,cell,radius,up,z,headline=false)=>{
+      const g=engraving(words,cell,headline?"#f6fcff":gold,headline?1:.48),v=g.verts;
+      for(let i=0;i<v.length;i+=3){
+        const a=v[i]/radius,r=radius+up*v[i+1];
+        v[i]=r*Math.sin(a);v[i+1]=up*r*Math.cos(a);v[i+2]=z+.012;
       }
       parts.push(g);
     };
-    legend("GENESIS BLOCK", 0.07, 1.31, 1, "#fff0c9");
-    legend("THE TIMES 03/JAN/2009 CHANCELLOR ON", 0.026, 1.13, -1, "#e7f4ef");
-    legend("BRINK OF SECOND BAILOUT FOR BANKS", 0.034, 1.43, -1, "#e7f4ef");
-    // The die's two lozenge stops separate the legends at three and nine o'clock.
-    for (const side of [-1, 1]) {
-      const mark = M.prism([[0, -0.065], [0.11, 0], [0, 0.065], [-0.11, 0]], 0.026, "#dab987", 0.52);
-      parts.push(M.moved(mark, side * 1.38, cy, 0.47));
+    legend(GENESIS.hash,.026,2.05,1,.30);
+    if(!lite){
+      legend(GENESIS.fields,.026,2.05,-1,.30);
+      legend(GENESIS.merkle,.026,1.855,-1,.258);
     }
-    parts.push(wheel([[0.12, 0.721], [0.145, 0.747], [0.178, 0.747], [0.195, 0.72]], "#caab7e", 0.43));
-    // Pinned bronze straps bridge the ice and the jamb. The alternating collars leave
-    // a dark joint between each knuckle and a polished lip at either end of the pin.
-    for (const y of [1.2, 3.3]) {
-      parts.push(chip(0.66, 0.19, 0.23, -1.99, y, 0.37, "#89684e", 0.055));
-      for (const dy of [-0.122, 0, 0.122]) {
-        const collar = M.lathe({ segments: lite ? 8 : 16, profile: [
-          [0.079, -0.054], [0.091, -0.042], [0.091, 0.04], [0.079, 0.053]
-        ], color: dy === 0 ? "#947352" : "#b59a74" });
-        parts.push(M.moved(collar, -2.19, y + dy, 0.49));
+    legend("GENESIS BLOCK",.07,1.29,1,.15,true);
+    legend("THE TIMES 03/JAN/2009 CHANCELLOR ON",.026,1.13,-1,.15,true);
+    legend("BRINK OF SECOND BAILOUT FOR BANKS",.034,1.43,-1,.15,true);
+    for(const side of [-1,1])parts.push(M.moved(M.prism([[0,-.065],[.11,0],[0,.065],[-.11,0]],.026,gold,.52),side*1.38,0,.17));
+    wheel.push(turn([[.72,.32],[.8,.32],[.88,.37],[.84,.43],[.76,.45],[.72,.42],[.72,.32]],steel),
+      turn([[0,.12],[.16,.12],[.23,.41],[.19,.49],[0,.49]],brass),rim(.15,.49,.023,gold));
+    for(let i=0;i<6;i++){
+      const a=TAU*i/6,x=.8*Math.cos(a),y=.8*Math.sin(a);
+      wheel.push(M.beam(0,0,.375,x,y,.39,.088,steel,.52),
+        M.moved(turn([[.055,.41],[.045,.50],[.072,.53],[.072,.565],[.05,.59],[0,.59]],i?brass:gold,.48,lite?6:12),x,y,0));
+    }
+
+    // One sliding assembly per spoke. Its iron link runs under the cam, its steel
+    // piston through the edge of the plug. Local +Y points radially outwards.
+    const bar=lite?M.box({w:.12,h:1.28,d:.055,offset:{y:-.78,z:-.29},color:iron,emissive:.4})
+      :chip(.135,1.28,.065,0,-.78,-.29,iron,.016,.4);
+    const bolt=M.merge(bar, M.lathe({segments:lite?8:16,color:steel,emissive:.47,
+      profile:[[.106,-.19],[.106,.105],[.09,.144],[.055,.167],[0,.175]]}),
+      M.moved(turn([[0,-.347],[.064,-.347],[.075,-.32]],gold,.47,lite?6:12),0,-.53,0));
+    parts.push(back(turn([[1.88,.27],[1.81,.253],[0,.253]],"#172529")));
+    for(let i=0;i<count;i++){
+      const a=TAU*i/count;
+      parts.push(M.turnedZ(chip(.22,.24,.13,0,1.86,-.31,brass,.024),a));
+      if(i%3===0)for(let j=0;j<(lite?1:3);j++)
+        frost.push(M.turnedZ(shard(.068*(j-1),2.115,.063,.045,.115+.05*random(),.04,random),a));
+    }
+    // Inspection frame and the six slotted tracks, cut dark against the brass.
+    parts.push(back(turn([[2.02,.25],[2.02,.44],[1.985,.49],[1.93,.49],[1.89,.455],[1.89,.25]],brass)),
+      back(rim(1.95,.49,.019,gold)));
+    cam.push(back(turn([[.9,.33],[.9,.36],[.85,.394],[0,.394]],brass,.44)),
+      back(rim(.82,.394,.016,gold)),back(turn([[.387,.394],[.355,.421],[0,.421]],ink)),
+      back(rim(.35,.421,.018,gold)),back(M.moved(BL.factoryModels.smoothBitcoin(.48,.016,gold,.68),0,0,.432)));
+    for(let i=0;i<6;i++){
+      const a=TAU*i/6;
+      cam.push(M.turnedZ(M.moved(M.prism([[-.18,-.058],[.14,-.058],[.19,0],[.14,.058],[-.18,.058],[-.23,0]],.009,ink),
+        0,.61,-.399),a),M.turnedZ(M.moved(turn([[0,-.426],[.044,-.426],[.053,-.4]],steel,.5,10),-.1,.61,0),a));
+    }
+    // The scales stay fixed as the links slide under their guides.
+    if(!lite)for(let i=0;i<100;i++){
+      const a=TAU*(i+.5)/100;
+      parts.push(M.turnedZ(M.box({w:.013,h:i%5===2?.092:.043,d:.012,color:gold,emissive:.55,
+        offset:{y:1.748,z:-.277}}),a));
+    }
+    const dials=lite?2:4, lockX=.48, lockY=1.16, width=dials*.32+.14;
+    const plaque=(words,cell,x,y,z)=>M.moved(back(engraving(words,cell,gold,.48)),x,y,z);
+    parts.push(chip(width,.59,.08,lockX,lockY+.082,-.375,steel,.032),
+      chip(width-.055,.53,.025,lockX,lockY+.082,-.421,ink,.01),
+      plaque("TIME LOCK · nLockTime",lite?.0085:.015,lockX,lockY+.253,-.438),
+      chip(1.97,.26,.075,0,-1.28,-.39,brass,.025),chip(1.89,.202,.018,0,-1.28,-.431,ink,.008),
+      plaque("GENESIS VAULT · EST. BLOCK 0",.016,0,-1.28,-.445));
+    for(let i=0;i<dials;i++)parts.push(M.moved(back(turn([[.151,.434],[.14,.464],[.113,.464],[.103,.434]],gold,.5,lite?12:24)),
+      lockX+((dials-1)/2-i)*.32,lockY,0));
+    for(const side of [-1,1]){
+      parts.push(M.moved(turn([[0,-.45],[.037,-.45],[.048,-.431]],steel,.5,8),side*.885,-1.28,0));
+      for(const end of [-1,1])parts.push(M.moved(turn([[0,-.45],[.017,-.45],[.022,-.431]],gold,.5,8),
+        lockX+side*(width/2-.065),lockY+.082+end*.23,0));
+    }
+    const glass=lite?null:back(turn([[1.91,.473],[0,.473]],"#93bac3",.24));
+    if(glass){glass.glassOpacity=.18;glass.glassGrazing=.6;}
+
+    // The treasury's pins are 34 cm west of the leaf and 1.95 m behind its axis.
+    for(const y of [1.06-2.26,3.54-2.26]){
+      parts.push(chip(.52,.23,.36,-1.86,y,.172,"#89684e",.045));
+      for(const dy of [-.144,0,.144])parts.push(M.moved(M.lathe({segments:lite?8:16,
+        profile:[[.19,-.068],[.218,-.051],[.218,.051],[.19,.068]],color:dy?brass:gold}),-1.95,y+dy,.34));
+    }
+    if(!lite){
+      const path=[];
+      for(let i=0;i<=16;i++){
+        const a=(i-8)*.093,x=-2.045*Math.cos(a),y=2.045*Math.sin(a);
+        path.push([x,y,-.41]);
+        spray(frost,x,y,-.395,1.2-a,.17+random()*.24,.085,random);
       }
-      for (const dy of [-0.19, 0.19]) parts.push(chip(0.17, 0.044, 0.17, -2.19, y + dy, 0.49, "#d6b781", 0.016));
+      rimeSeam(frost,path,.104,random);
     }
-    return frosted(ice(M.merge(...parts), lite));
+    // A painter cannot sort a long bar against the centre of an entire disc.
+    // Stack the faces at the spindle, in order of relief, as for the cards.
+    const pack=g=>{
+      if(lite)for(const f of g.faces){
+        const v=g.verts,a=f.i[0]*3,b=f.i[1]*3,c=f.i[f.i.length-1]*3;
+        const normal=(v[b]-v[a])*(v[c+1]-v[a+1])-(v[b+1]-v[a+1])*(v[c]-v[a]);
+        let z=0;
+        for(const i of f.i)z+=v[i*3+2];
+        f.layer=Math.round((normal*z<0?-1:1)*Math.abs(z)*1000/f.i.length);
+      }
+      return BL.pokerMarble.staticMesh(g);
+    };
+    const metal=g=>{g.castShadow=false;return pack(g);};
+    return {body:metal(M.merge(...parts)),ice:pack(frosted(ice(M.merge(...frost),lite))),bolt:metal(bolt),cam:metal(M.merge(...cam)),
+      wheel:metal(M.merge(...wheel)),glass,count,dials,lockX,lockY};
   };
   // Centre the visible carving, including the date's separator, using ink bounds rather than the font's trailing advance.
   const line = (text, cell, color, lite) => {
     let { geometry } = BL.poolModels.carve(text, { joined:true, cell, color, emissive: 0.69 });
     if (text.includes("·") && !BL.hubModels.SIGN_GLYPHS["·"]) {
       let advance = 0;
-      for (const ch of text.slice(0, text.indexOf("·"))) advance += ch === " " ? 2.4 : 4;
-      geometry = M.merge(geometry, chip(cell, cell, 0.08, (advance + 1) * cell, -2 * cell, 0.16, color, 0.015, 0.69));
+      for (const ch of text) {
+        if (ch === "·") geometry = M.merge(geometry, chip(cell, cell, 0.08, (advance + 1) * cell, -2 * cell, 0.16, color, 0.015, 0.69));
+        advance += ch === " " ? 2.4 : 4;
+      }
     }
     const { lo, hi } = bounds(geometry);
     M.moved(geometry, -(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]);
@@ -825,5 +867,5 @@
     for (const f of bolts.faces) f.emissive = 1;
     return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ material:ice, frosted, door, intakeRime, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
+  BL.pokerIce = Object.freeze({ material:ice, frosted, GENESIS, door, intakeRime, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

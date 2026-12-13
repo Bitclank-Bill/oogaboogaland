@@ -63,13 +63,14 @@
   // level, attack]`, all well under the chips' level, so they sit low under the music.
   const GAME_CUES = Object.freeze({ wood: [1050, 1, 0, 0.055, 0.34, 0.002], rattle: [3400, 3, 0.07, 0.025, 0.2, 0.002], drop: [2600, 2, 0.05, 0.03, 0.28, 0.002], dice: [1500, 2, 0.04, 0.04, 0.28, 0.002],
     roar: [750, 1, 0, 0.7, 0.12, 0.08], murmur: [480, 1, 0, 0.8, 0.07, 0.15],
+    ratchet: [470,6,.132,.046,.23,.002], breath: [1900,1,0,.43,.09,.064], dial: [4100,1,0,.032,.12,.002],
     laugh: [830, 3, .158, .148, .078, .036],
     // Cold Storage's tube: a low whoosh as an Ooga comes up through the floor.
     tube: [240, 1, 0, 0.35, 0.3, 0.06],
     // Its frozen coin: the ice block cracking apart, then the bolt's long rush as the coin carries the Ooga away.
     ice: [4300, 4, 0.04, 0.05, 0.34, 0.002], bolt: [900, 1, 0, 1.4, 0.26, 0.5] });
   // Which pool each cue plays on.
-  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", laugh: "noise", clink: "sine", tube: "noise", ice: "noise", bolt: "noise" });
+  const CUE_KINDS = Object.freeze({ ratchet:"noise", breath:"noise", dial:"noise", wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", laugh: "noise", clink: "sine", tube: "noise", ice: "noise", bolt: "noise" });
   // The room's own cues: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds, a glass at a random bar wing
   // every `GLASS_MIN` to `GLASS_MAX`.
   const CHIP_MIN = 1.5, CHIP_MAX = 4, GLASS_MIN = 6, GLASS_MAX = 14;
@@ -218,7 +219,7 @@
       });
       stream.start();
     };
-    const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], bed = {};
+    const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], clacks = [], bed = {};
     let roomLoaded = false, roomStarted = false, quietRoom = false;
     const motors = [];
     let exhaust = null, hearthWait = 0;
@@ -494,6 +495,10 @@
       for (let i = 0; i < NOISES; i++) {
         const pan = panner(room), g = gain(0, pan), f = filter("bandpass", 1000, 1, g);
         noises.push({ src: hissOf(f), filter: f, gain: g, pan, until: 0 });
+      }
+      for (let i=0;i<4;i++) {
+        const pan=panner(room), g=gain(0,pan), f=filter("bandpass",2100,12,g);
+        clacks.push({src:hissOf(f),filter:f,gain:g,pan,until:0});
       }
       for (let i = 0; i < BRUSHES; i++) {
         const pan = panner(synth), g = gain(0, pan), f = filter("bandpass", SWISH_HZ, 1, g);
@@ -871,6 +876,17 @@
       }
     };
 
+    // A narrow band of the room's noise rings at a repeatable pitch for each bolt.
+    const clack=(i,x,z)=>{
+      if(!ready || muted || place(x,z)>CUE_FAR)return;
+      const now=ctx.currentTime,v=free(clacks,i%4,now);
+      if(!v){stats.busy++;return;}
+      const hz=1900+(Math.imul(i+1,0x9e3779b1)>>>22);
+      v.filter.frequency.setValueAtTime(hz*AT.tone,now);
+      v.filter.frequency.exponentialRampToValueAtTime(hz*.52,now+.05);
+      taps(v,1,0,.32,.088,now,.001);
+    };
+
     // A bell strike takes the two existing room oscillators. Its fundamental carries across the hall
     // and the shorter, inharmonic overtone gives the attack a brass edge. Both follow the room mute.
     const blockChime = (x,z, cathedral = false, occasion = 0) => {
@@ -1187,12 +1203,12 @@
       if (ctx) ctx.close().catch(() => {});
       ctx = buffer = music = synth = fade = room = null;
       stats.open = ready = false;
-      triangles.length = sines.length = noises.length = brushes.length = roomSines.length = 0;
+      triangles.length = sines.length = noises.length = brushes.length = roomSines.length = clacks.length = 0;
       for (const key of Object.keys(bed)) bed[key] = null;
     };
 
     // `pools`, the voice pools by name, live, for tests and debugging to inspect.
-    const pools = Object.freeze({ triangles, sines, noises, brushes, roomSines });
+    const pools = Object.freeze({ triangles, sines, noises, brushes, roomSines, clacks });
     // Lobby Time opens each visit. Keep the other three in a fresh order, and shuffle whole rounds thereafter.
     if (!jazz) {
       shuffle(-1);
@@ -1203,7 +1219,7 @@
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
+    return { update, cue, clack, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
       loungeTracks,
       credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\nCC BY 4.0 · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : []), "Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
       get quartetScore() { return program && !minuetBuffer ? BL.pokerMusicSpace.parts : null; },
