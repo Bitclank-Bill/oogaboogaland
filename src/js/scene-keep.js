@@ -3585,7 +3585,8 @@
   };
   // `maul`: the maul's slam's, its white wave followed by `maulRings` orange ones and its disc orange, its sound
   // already heard as the slam set out (`swung`).
-  const pulseStart = (cave, maul = false) => {
+  // `red`: the top maul's loadup let go (the staff's pulse, its purple red and spreading half as far).
+  const pulseStart = (cave, maul = false, red = false) => {
     if (!pulse.disc || pulse.disc.parent !== env.root) {
       const flat = (geometry) => { const n = createNode({ geometry, visible: false, sightHidden: true, rotation: { x: -Math.PI / 2, y: 0, z: 0 } }); addChild(env.root, n); return n; };
       pulse.disc = flat(KM.pulseDisc(0)); pulse.rings = [];
@@ -3593,11 +3594,11 @@
       pulse.orb = createNode({ geometry: KM.whiteOrb(), visible: false, sightHidden: true }); addChild(env.root, pulse.orb);
     }
     const p = cave.root.position;
-    pulse.on = true; pulse.staff = !maul; pulse.t = 0; pulse.id++; pulse.x = p.x; pulse.z = p.z; pulse.y = p.y - cave.baseY - (lev.cave === cave ? lev.y : 0); pulse.r = maul ? PULSE.maulR : PULSE.r;
-    // The first wave thick and white, the rest purple (the maul's orange).
+    pulse.on = true; pulse.staff = !maul; pulse.t = 0; pulse.id++; pulse.x = p.x; pulse.z = p.z; pulse.y = p.y - cave.baseY - (lev.cave === cave ? lev.y : 0); pulse.r = maul ? PULSE.maulR : red ? PULSE.r / 2 : PULSE.r;
+    // The first wave thick and white, the rest purple (the maul's orange, its loadup's red).
     pulse.count = maul ? PULSE.maulRings + 1 : PULSE.rings;
-    pulse.disc.geometry = KM.pulseDisc(maul ? 1 : 0);
-    for (let i = 0; i < pulse.rings.length; i++) { pulse.rings[i].geometry = KM.pulseWave(i ? (maul ? 2 : 1) : 0); pulse.rings[i].visible = false; }
+    pulse.disc.geometry = KM.pulseDisc(maul ? 1 : red ? 2 : 0);
+    for (let i = 0; i < pulse.rings.length; i++) { pulse.rings[i].geometry = KM.pulseWave(i ? (maul ? 2 : red ? 3 : 1) : 0); pulse.rings[i].visible = false; }
     st.quake = SLAM.settle; st.quakeAmp = PULSE.quake;
     if (!maul) env.audio().staffPulse(p.x, p.y, p.z);
   };
@@ -3661,6 +3662,8 @@
   // round about: a fixed pool of `lines`, each one a streak that sets out `from` m off at its own height, flies in to
   // the chest over `life` s and shrinks to nothing as it arrives, a new one every `every` s.
   const DRAW_IN = { heard: 0.18, lines: 18, from: [1.6, 2.6], life: [0.28, 0.42], every: 0.03, chest: 0.62, rise: [-0.35, 0.75], length: 0.7, width: 0.035 };
+  // The top maul draws in balls of light instead, `size` m across, going `turn` round the Ooga on their way in.
+  const ORB_IN = { size: 0.26, turn: Math.PI * 1.5 };
   const DRAW_LINES = [["#ff8a1f", 1], ["#ffc24a", 1], ["#ffe6a8", 1]].map(([color]) => BL.models.box({ w: DRAW_IN.width, h: DRAW_IN.width, d: 1, color, emissive: 1 }));
   // The staff's draw-in, blue, white and purple.
   const STAFF_LINES = [["#6fb4ff", 1], ["#ffffff", 1], ["#b07cff", 1]].map(([color]) => BL.models.box({ w: DRAW_IN.width, h: DRAW_IN.width, d: 1, color, emissive: 1 }));
@@ -3680,7 +3683,8 @@
   // The ball drawn up on the wand's gem (or the staff's): crescents of light (keep-models.js `swooshTint`, the sword's
   // swooshes in the spell's colours) each going round the gem in a plane of its own.
   const BALL = { streaks: 14, size: 1, grow: 1.1, start: 0.12, speed: [7, 13] };
-  const WAND_SWOOSH = [3, 4, 5], STAFF_SWOOSH = [6, 0, 1];
+  // The top maul's: the staff's white with orange and red for its blue and purple.
+  const WAND_SWOOSH = [3, 4, 5], STAFF_SWOOSH = [6, 0, 1], MAUL_SWOOSH = [3, 0, 7];
   const BQ = BL.math.quat.create();
   const ballPool = () => {
     if (!st.ball) {
@@ -3725,7 +3729,7 @@
       BL.math.quat.fromAxisAngle(BQ, 0, 0, 1, s.a); BL.math.quat.multiply(n.quaternion, s.plane, BQ);
       n.position.x = t.x; n.position.y = t.y; n.position.z = t.z;
       n.scale.x = n.scale.y = n.scale.z = R * s.r / 0.9;
-      n.visible = true; n.geometry = s.back.geometry = KM.swooshTint((st.drawLook === STAFF_LINES ? STAFF_SWOOSH : WAND_SWOOSH)[i % 3]);
+      n.visible = true; n.geometry = s.back.geometry = KM.swooshTint((st.drawLook !== STAFF_LINES ? WAND_SWOOSH : st.holdMaul ? MAUL_SWOOSH : STAFF_SWOOSH)[i % 3]);
       n.smokeOpacity = s.back.smokeOpacity = Math.min(1, 0.4 + k);
     }
   };
@@ -3735,13 +3739,13 @@
     const people = env.crew(), me = people && people.player;
     // The wand's cast held drawn up, or the staff's strike: the same draw-in, the staff's in its own colours.
     const staff = staffLike(), holding = !!me && me.weapon.meleeHeld && (arms.active === "wand" && me.clubSwing === "cast" || staff && me.clubSwing === "cast");
-    if (holding) st.holdStaff = staff;
+    if (holding) { st.holdStaff = staff; st.holdMaul = arms.active === "axe"; }
     // Any weapon's strike held down past a tap is a loadup: the Ooga stands where it is until it is let go (the strike
     // fired) or cut short (`loading`, `cancelLoad`; each scene holds its walking and jumping meanwhile, `holdMove`,
     // but not its jetpack's flight).
     st.loadup = !!me && !!me.weapon.meleeHeld && me.weapon.meleeHeldTime >= LOADUP.after;
     // The staff's let go after drawing it up: its pulse bursts out.
-    if (!holding && st.heldFor >= PULSE.hold && st.holdStaff && me) pulseStart(me);
+    if (!holding && st.heldFor >= PULSE.hold && st.holdStaff && me) pulseStart(me, false, st.holdMaul);
     // The wand's held that long rains fire from the sky until it is let go (`RAIN`).
     if (holding && !staff && !rain.on && st.heldFor + dt >= RAIN.at && st.heldFor < RAIN.at) rainStart(me);
     if (!holding && rain.on) rainStop();
@@ -3781,12 +3785,22 @@
       if (l.t > 0) l.t -= dt;
       // Let go of the cast and every line still on its way is gone with it.
       if (l.t <= 0 || !p) { l.t = 0; n.visible = false; continue; }
-      const k = 1 - l.t / l.life, go = k * k, r = l.r * (1 - go), ox = Math.cos(l.a) * r, oz = Math.sin(l.a) * r, oy = l.y * h * (1 - go);
+      const k = 1 - l.t / l.life, go = k * k, r = l.r * (1 - go), oy = l.y * h * (1 - go);
+      if (st.holdMaul) {
+        // The top maul's: balls of white light, as the wand's loadup's circling ones, going round the Ooga as they come in.
+        const a = l.a + k * ORB_IN.turn, ox = Math.cos(a) * r, oz = Math.sin(a) * r;
+        n.visible = holding; n.geometry = KM.lightOrb();
+        n.position.x = p.x + ox; n.position.y = cy + oy; n.position.z = p.z + oz;
+        n.rotation.y = Math.atan2(st.eyeX - n.position.x, st.eyeZ - n.position.z); n.rotation.x = 0;
+        n.scale.x = n.scale.y = n.scale.z = ORB_IN.size * Math.min(1, k * 4) * (1 - 0.6 * go);
+        continue;
+      }
+      const ox = Math.cos(l.a) * r, oz = Math.sin(l.a) * r;
       n.visible = holding; n.geometry = st.drawLook[i % 3];
       n.position.x = p.x + ox; n.position.y = cy + oy; n.position.z = p.z + oz;
       // Along its way in, the tail streaming out behind it.
       n.rotation.y = Math.atan2(ox, oz); n.rotation.x = -Math.atan2(oy, Math.hypot(ox, oz));
-      n.scale.z = Math.max(0.01, DRAW_IN.length * Math.min(1, k * 4) * (1 - go));
+      n.scale.x = n.scale.y = 1; n.scale.z = Math.max(0.01, DRAW_IN.length * Math.min(1, k * 4) * (1 - go));
     }
   };
   // The wand raised for its fourth step: a white beam standing up off its gem into the sky, two crossed sheets turning

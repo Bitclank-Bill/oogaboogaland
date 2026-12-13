@@ -4371,17 +4371,17 @@
   // The staff's pulse: a disc clear at its middle, faintly violet inside and thick white at its edge, a unit across
   // about its middle; and its waves, `i` 0 a thick white ring with a soft glow, 1 a purple one.
   const PULSE_PURPLE = [176, 92, 255];
-  // Variant 0 the staff's purple, 1 the maul's orange.
-  const PULSE_ORANGE = [255, 128, 24];
+  // Variant 0 the staff's purple, 1 the maul's orange, 2 the top maul's loadup's red.
+  const PULSE_ORANGE = [255, 128, 24], PULSE_RED = [240, 42, 18];
   const pulseDisc = variants((i = 0) => lightPicture(256, 256, 128, (g, w, h) => {
-    const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2), C = i ? PULSE_ORANGE : PULSE_PURPLE;
+    const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2), C = i === 2 ? PULSE_RED : i ? PULSE_ORANGE : PULSE_PURPLE;
     grad.addColorStop(0, rgba(C, 0)); grad.addColorStop(0.68, rgba(C, 0)); grad.addColorStop(0.82, rgba(C, 0.1));
     grad.addColorStop(0.9, rgba(i ? [255, 220, 170] : [225, 210, 255], 0.55)); grad.addColorStop(0.95, rgba(SLAM_WHITE, 0.95)); grad.addColorStop(1, rgba(SLAM_WHITE, 0));
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
   }));
-  // Variant 0 white and thick, 1 purple, 2 orange.
+  // Variant 0 white and thick, 1 purple, 2 orange, 3 red.
   const pulseWave = variants((i) => lightPicture(256, 256, 128, (g, w) => {
-    const C = i === 2 ? PULSE_ORANGE : i ? PULSE_PURPLE : SLAM_WHITE;
+    const C = i === 3 ? PULSE_RED : i === 2 ? PULSE_ORANGE : i ? PULSE_PURPLE : SLAM_WHITE;
     g.shadowColor = rgba(C, 0.9); g.shadowBlur = w * 0.03;
     g.strokeStyle = rgba(C, i ? 0.9 : 1); g.lineWidth = w * (i ? 0.03 : 0.06);
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.44, 0, Math.PI * 2); g.stroke();
@@ -4717,9 +4717,9 @@
     geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, 0, W2, 1], cutout: true, soft: true, blend: "alpha", bright: 0.9 };
     return geo;
   });
-  // The same crescent in the spells' colours, by `SWOOSH_TINTS` (white, purple, green, orange, gold, pale gold, blue):
+  // The same crescent in the spells' colours, by `SWOOSH_TINTS` (white, purple, green, orange, gold, pale gold, blue, red):
   // the staff's whirl and the wand's and staff's balls drawn up.
-  const SWOOSH_TINTS = [[[255, 255, 255], [225, 240, 255]], [[176, 112, 255], [130, 60, 255]], [[96, 255, 150], [30, 220, 100]], [[255, 150, 40], [255, 100, 16]], [[255, 200, 80], [255, 140, 30]], [[255, 236, 190], [255, 190, 110]], [[120, 185, 255], [60, 130, 255]]];
+  const SWOOSH_TINTS = [[[255, 255, 255], [225, 240, 255]], [[176, 112, 255], [130, 60, 255]], [[96, 255, 150], [30, 220, 100]], [[255, 150, 40], [255, 100, 16]], [[255, 200, 80], [255, 140, 30]], [[255, 236, 190], [255, 190, 110]], [[120, 185, 255], [60, 130, 255]], [[255, 70, 36], [215, 28, 14]]];
   const swooshTint = variants((i) => swooshOf(`rgba(${SWOOSH_TINTS[i][0]},0.95)`, `rgba(${SWOOSH_TINTS[i][1]},0.9)`));
   // The frost blade's swoosh: the same crescent as a sheet of fire, white-hot along its leading edge, through yellow
   // and orange to deep red where it thins, tongues of flame licking back off its inner edge.
