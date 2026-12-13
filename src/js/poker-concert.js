@@ -254,13 +254,10 @@
      rot(box(0,0,0,.251,.251,.04,gold,.68),pi/4,x,2.17,-1.622));
  }
  put(band,M.merge(...v));
- // The wings of the music bay share a carpet, a brass rim and a low
- // silhouette. Leave the centre aisle open from the bear to the footlights.
- const {wings,lounges}=BL.pokerTreasuryLayout.outline,visitors=[];
+ const {wings,lounges,couches,coffee}=BL.pokerTreasuryLayout.outline,visitors=[];
  const floor=BL.pokerTreasuryLayout.bounds.deck;
- const [bar,booth,sofa]=wings;
- // Aim every sitter at the nearer table on their own row. The avatar,
- // camera and visible cushions use the same direction.
+ const [bar,booth]=wings;
+ // The bar and listening booth look toward the nearer gaming table.
  const rowZ=z-BL.pokerTreasuryLayout.deck.rowGap/2;
  const seatYaw=(wing,x,dz)=>Math.atan2(Math.sign(wing.x)*BL.pokerTreasuryLayout.deck.pokerX-wing.x-x,rowZ-wing.z-dz);
  const counter=put(deck,null,bar.x,0,bar.z),salon=put(deck,null,booth.x,0,booth.z);
@@ -334,23 +331,48 @@
    for(let j=0;j<4;j++)M.face(border,[ends[j],ends[(j+1)%4],center],weave[(i+j)%4],{emissive:.29});
  }
  put(salon,border);
- // Upholster each selectable cushion separately so its piped edges follow
- // the fitted arc. Use the same mesh for all four seats.
+ // The booth and both heights of couch use the same walnut frame, piped
+ // velvet and rolled arms. Each cushion stays a separate selection target.
  const padded=(x,y,z,w,h,d,tone,bevel)=>M.bevelBox({w,h,d,color:tone,bevel,emissive:.37,offset:{x,y,z}});
- const cushionParts=[box(0,.32,0,1.33,.49,1.1,wood),box(0,.21,0,1.32,.052,1.12,brass),
-   padded(0,.545,0,1.29,.10,1.1,"#a95f58",.04),padded(0,.68,0,1.28,.22,1.12,plush,.07),
-   padded(0,1.28,-.53,1.37,1.65,.28,wood,.045),box(0,1.95,-.526,1.33,.26,.29,green),
-   box(0,2.095,-.53,1.35,.042,.30,brass),box(0,1.803,-.515,1.31,.042,.32,brass)];
- for(const x of [-.44,0,.44]){
-   cushionParts.push(padded(x,1.28,-.34,.432,.99,.205,x===0?"#8c3148":"#812a42",.075));
-   for(const y of [1.06,1.48])cushionParts.push(box(x,y,-.232,.041,.04,.017,"#c88762",.4));
+ const velvet="#116063",welt="#52938b",walnut="#452124";
+ const cushionParts=[
+   padded(0,.31,0,1.335,.46,1.1,walnut,.045),box(0,.174,0,1.34,.034,1.116,brass,.5),
+   box(0,.452,0,1.34,.022,1.11,brass,.5),padded(0,.319,.55,1.2,.169,.034,wood,.015),
+   rot(box(0,0,0,.081,.081,.026,brass,.53),pi/4,0,.316,.577),
+   padded(0,.536,0,1.31,.12,1.1,"#092f35",.046),padded(0,.674,0,1.30,.232,1.12,velvet,.083),
+   padded(0,.678,0,1.307,.018,1.129,welt,.008),
+   padded(0,1.28,-.53,1.37,1.65,.28,walnut,.045),box(0,1.95,-.526,1.33,.26,.29,pine),
+   box(0,2.095,-.53,1.35,.042,.30,brass,.51),box(0,1.803,-.515,1.31,.032,.32,brass,.5),
+   padded(0,1.285,-.352,1.315,1.003,.145,"#0a4145",.055),
+   padded(0,1.125,-.67,1.205,1.12,.028,brass,.013),padded(0,1.125,-.686,1.167,1.082,.021,wood,.01)];
+ // Pull the fabric into the diagonal seams and set a button at each crossing.
+ const quilt=M.geometry(),steps=lite?4:6,cols=3*steps,rows=2*steps;
+ const cloth=["#0a4045","#115557","#176567","#1d7371"].map(BL.math.hexToRgb);
+ for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+   const loft=Math.abs(Math.sin(pi*(i+j)/steps)*Math.sin(pi*(i-j)/steps));
+   const x=1.26*(i/cols-.5),y=.81+.95*j/rows;
+   const n=M.pushVert(quilt,x,y,-.27+.077*Math.sqrt(loft));
+   if(i && j){
+     const shade=cloth[Math.min(3,Math.floor(4*Math.abs(Math.sin(pi*(i+j-1)/steps)*Math.sin(pi*(i-j)/steps))))];
+     M.face(quilt,[n-cols-2,n-cols-1,n,n-1],shade,{emissive:.37});
+   }
+   if(i && j && i<cols && j<rows && (i+j)%steps===0 && (i-j)%steps===0)
+     cushionParts.push(lens(x,y,-.24,.032,brass,.64));
  }
+ cushionParts.push(quilt);
  for(const side of [-1,1]){
-   cushionParts.push(box(side*.656,1.27,-.373,.025,1.04,.044,brass));
-   for(let k=1;k<=3;k++)cushionParts.push(beam([0,1.836,-.369],[side*(.135*k),2.041-.022*k,-.369],.016,"#c49960",.47));
+   cushionParts.push(box(side*.656,1.27,-.373,.025,1.04,.044,brass),
+     box(side*.36,.316,.572,.42,.014,.014,brass,.5));
+   for(let k=1;k<=3;k++)cushionParts.push(beam([0,1.836,-.369],[side*(.135*k),2.041-.022*k,-.369],.016,gold,.56));
+   cushionParts.push(beam([0,.66,-.703],[side*.47,1.12,-.703],.018,brass,.5),
+     beam([side*.47,1.12,-.703],[0,1.59,-.703],.018,brass,.5));
  }
+ const roll=(profile,tone,e)=>M.moved(M.turnedX(lat(0,0,0,profile,tone,e),pi/2),0,1.01,0);
  const cushion=M.merge(...cushionParts),armrest=M.merge(
-   padded(0,.82,.035,.16,.23,1.00,wood,.035),padded(0,.947,.035,.18,.095,1.02,plush,.042));
+   padded(0,.806,.02,.188,.37,1.04,walnut,.042),box(0,.89,.02,.206,.026,1.05,brass,.55),
+   roll([[0,-.48],[.125,-.43],[.145,-.32],[.145,.46],[.13,.545],[0,.545]],velvet,.39),
+   roll([[.143,.445],[.15,.45],[.15,.475],[.143,.48],[.134,.541],[.12,.56],[0,.56]],brass,.53),
+   roll([[0,.56],[.102,.56],[.096,.576],[0,.576]],pine,.4),lens(0,1.01,.577,.046,gold,.62));
  for(const x of [-1.98,-.66,.66,1.98]){
    const z=-1.13+.045*x*x,yaw=seatYaw(booth,x,z);
    const node=put(salon,cushion,x,0,z,yaw);
@@ -358,19 +380,48 @@
    visitors.push({node,label:"Listening booth",x:booth.x+x,z:booth.z+z,floor,top:.79,yaw});
  }
  const {tableZ,tableW,tableD,lampX,lampZ}=booth;
- const table=[lat(0,.077,0,[[0,0],[.49,0],[.50,.055],[.47,.079],[.27,.12],[.14,.21],
-   [.13,.46],[.18,.51],[.24,.54],[.32,.62],[.53,.69]],wood,.38),
-   oval(0,.78,0,2*tableW-.04,.14,2*tableD-.04,wood),oval(0,.854,0,2*tableW,.035,2*tableD,brass,.48),
-   oval(0,.884,0,2*tableW-.045,.049,2*tableD-.045,green),
-   oval(0,.91,0,2*tableW-.17,.012,2*tableD-.17,"#a27d4e",.42),
-   oval(0,.918,0,2*tableW-.202,.012,2*tableD-.202,"#204b42",.39)];
+ // Turn the walnut apron, two brass fillets and recessed teal field in
+ // one profile. The outer lip follows the collision ellipse exactly.
+ function salonTop(w,d,y){
+   const profile=[[0,-.183],[.90,-.183],[.95,-.16],[.95,-.14],[.936,-.132],
+     [.936,-.069],[.98,-.058],[1,-.044],[1,-.019],[.981,0],[.953,0],
+     [.92,0],[.906,0],[.891,0],[.88,0],[0,0]];
+   const tones=[walnut,wood,brass,walnut,walnut,wood,brass,bronze,brass,gold,pine,brass,pine,brass,"#103f43"];
+   const g=M.lathe({profile,segments:lite?24:48,color:t=>tones[Math.round(t*tones.length)],emissive:.41});
+   for(let i=0;i<g.verts.length;i+=3){g.verts[i]*=w;g.verts[i+2]*=d;}
+   // Split each ray down its spine so the inlay catches light like the
+   // compass engraved in the ice. Leave both ends free for glasses.
+   const shades=[brass,gold,"#287170","#1a5557"].map(BL.math.hexToRgb);
+   const point=(a,r)=>M.pushVert(g,.46*r*Math.sin(a),.003,.31*r*Math.cos(a));
+   for(let i=0;i<16;i++){
+     const a=TAU*i/16,k=i%2?2:0;
+     const base=point(a,.23),l=point(a-.18,.55),tip=point(a,i%2?.82:1),r=point(a+.18,.55);
+     M.face(g,[base,l,tip],shades[k],{emissive:.51});
+     M.face(g,[base,tip,r],shades[k+1],{emissive:.51});
+   }
+   return M.moved(g,0,y,0);
+ }
+ const coaster=M.merge(lat(0,0,0,[[0,0],[.158,0],[.167,.013],[.155,.025],[0,.025]],brass,.5,16),
+   lat(0,.025,0,[[0,0],[.139,0],[.134,.005],[0,.005]],lacquer,.35,16));
+ const setGlass=(parent,x,y,z,kind)=>{
+   put(parent,coaster,x,y,z);
+   if(kind===null)return;
+   const glass=BL.pokerTerrace.makeCocktail(kind,{x,y:y+.03,z});
+   glass.rotation.y=(kind-1)*.45;
+   sc.addChild(parent,glass);
+ };
+ const top=.924,bucketZ=-.21;
+ const table=[salonTop(tableW,tableD,top),
+   lat(0,.077,0,[[0,0],[.49,0],[.50,.055],[.47,.079],[.27,.12],[.14,.21],
+   [.13,.46],[.18,.51],[.24,.54],[.32,.62],[.53,.69]],walnut,.38),
+   lat(0,.077,0,[[.5,.049],[.5,.065],[.473,.08]],brass,.52),
+   lat(0,.077,0,[[.185,.51],[.252,.54],[.25,.55]],brass,.5)];
  for(let i=0;i<12;i++){
    const a=TAU*i/12,x=Math.cos(a),z=Math.sin(a);
    table.push(beam([.16*x,.265,.16*z],[.16*x,.55,.16*z],.031,brass,.43));
  }
  // A rolled silver rim and a dark inner wall leave the cubes visible
  // around the tilted neck of the bottle.
- const top=.924,bucketZ=-.21;
  const bucket=lat(0,top,bucketZ,[[0,0],[.147,0],[.153,.025],[.137,.044],[.154,.12],[.199,.31],
    [.206,.321],[.206,.34],[.191,.345],[.183,.33],[.173,.277],[0,.261]],"#9caeb0",.32,24);
  bucket.chrome=.32;
@@ -390,14 +441,7 @@
  }
  // The four recipes share their glass, garnish and liquid with the casino bar.
  const drinks=[[-.69,-.08,2],[-.40,.235,0],[.40,.21,1],[.71,-.085,3]];
- const coasterProfile=[[0,0],[.155,0],[.157,.013],[.15,.018],[0,.018]];
- for(const [x,z,kind] of drinks){
-   table.push(lat(x,top,z,coasterProfile,brass,.4,16),
-     lat(x,top+.018,z,[[0,0],[.138,0],[.138,.007],[0,.007]],lacquer,.33,16));
-   const glass=BL.pokerTerrace.makeCocktail(kind,{x,y:top+.025,z:tableZ+z});
-   glass.rotation.y=(kind-1)*.45;
-   sc.addChild(salon,glass);
- }
+ for(const [x,z,kind] of drinks)setGlass(salon,x,top,tableZ+z,kind);
  put(salon,M.merge(...table),0,0,tableZ);
  for(const side of [-1,1]){
    put(salon,lat(side*lampX,0,lampZ,[[0,.04],[.34,.04],[.27,.19],[.095,.29],[.09,1.61],[.29,1.68],[0,1.76]],brass,.5));
@@ -414,48 +458,82 @@
  };
  const patrons=[guestAt(visitors[1],"lady-1"),guestAt(visitors[2],"highroller-7"),
    guestAt(visitors[4],"suit-2"),guestAt(visitors[7],"lounge-6")];
- // Each new curve has an open front. Keep the couch and its low table
- // on the same rug as the listening booth, inside the perimeter lamps.
- const regulars=[];
- const bayTrim=[oval(0,1.011,-.425,4.76,.156,1.31,wood),
-   oval(0,1.075,-.425,4.82,.053,1.35,brass,.54),
-   oval(0,1.103,-.425,4.71,.014,1.28,jade,.4)];
- for(const x of [-.43,0,.43]){
-   const w=x===0?.19:.11;
-   bayTrim.push(M.moved(M.turnedX(M.prism([[w,0],[0,w],[-w,0],[0,-w]],.009,brass,.56),-pi/2),x,1.111,-.56));
+ // A matching pair of fluted pedestals sits inside the ends of each top.
+ const regulars=[],coffeeY=1.11,lowTable=[salonTop(coffee.w,coffee.d,coffeeY)];
+ for(const x of [-.81,.81]){
+   lowTable.push(lat(x,.076,0,[[0,0],[.251,0],[.26,.051],[.228,.084],[.153,.109],[.115,.18],
+     [.098,.24],[.098,.65],[.133,.7],[.149,.764],[.253,.818],[.26,.856],[0,.856]],walnut,.39),
+     lat(x,.076,0,[[.26,.042],[.265,.058],[.227,.089]],brass,.5),
+     lat(x,.076,0,[[.114,.18],[.126,.19],[.126,.218],[.098,.235]],brass,.49),
+     lat(x,.076,0,[[.098,.64],[.129,.663],[.129,.69],[.138,.704]],brass,.49),
+     lat(x,.076,0,[[.25,.815],[.267,.832],[.267,.85]],brass,.49));
+   for(let j=0;j<8;j++){
+     const a=j*pi/4,u=x+.1*Math.cos(a),v=.1*Math.sin(a);
+     lowTable.push(beam([u,.303,v],[u,.737,v],.016,brass,.46));
+   }
  }
- for(const x of [-1.48,1.48]){
-   bayTrim.push(lat(x,.076,-.49,[[0,0],[.35,0],[.36,.057],[.18,.136],[.092,.186],[.092,.77],[.27,.86],[.29,.905],[0,.905]],wood),
-     lat(x,.076,-.49,[[.11,.17],[.11,.215],[.093,.231]],brass,.47));
+ const coffeeMesh=BL.pokerMarble.staticMesh(M.merge(...lowTable));
+ // A low octagonal lantern keeps the view across the table clear.
+ const votive=[lat(0,0,0,[[0,0],[.137,0],[.144,.025],[.122,.045],[.089,.059],[.081,.092],[.118,.113]],brass,.52,16),
+   lat(0,0,0,[[.119,.114],[.142,.143],[.11,.313],[.078,.336],[0,.336]],"#ffce78",1.12,8),
+   lat(0,0,0,[[.111,.099],[.148,.139],[.144,.154]],bronze,.56,8),
+   lat(0,0,0,[[.113,.302],[.117,.318],[.075,.347],[0,.347]],brass,.52,8),
+   lens(0,.349,0,.031,opal,1)];
+ for(let i=0;i<8;i++){
+   const a=i*pi/4,x=Math.cos(a),z=Math.sin(a);
+   votive.push(beam([.144*x,.145,.144*z],[.11*x,.319,.11*z],.012,brass,.55));
  }
- // Close the wedges between the three angled backrests.
- for(const side of [-1,1]){
-   const x=side*.74;
-   bayTrim.push(box(x,1.27,-2.39,.29,1.62,.28,wood),
-     box(x,1.96,-2.39,.29,.24,.29,green),box(x,2.088,-2.39,.29,.046,.30,brass),
-     padded(x,1.26,-2.23,.25,1.04,.17,red,.04));
- }
- const trim=BL.pokerMarble.staticMesh(M.merge(...bayTrim));
+ const tableLamp=BL.pokerMarble.staticMesh(M.merge(...votive));
+ // Fill the joints where the curved backrests meet.
+ const joint=(x,z)=>M.merge(box(x,1.27,z,.24,1.62,.28,walnut),
+   box(x,1.96,z,.24,.24,.29,pine),box(x,2.088,z,.24,.046,.30,brass,.52),
+   padded(x,1.26,z+.16,.22,1.04,.17,velvet,.04));
+ // Keep listeners visible from the bear. Lower only the back above the
+ // seat seam and echo the music stands on the exposed centre panel.
+ const lowBack=g=>{
+   for(let i=1;i<g.verts.length;i+=3)if(g.verts[i]>.79)g.verts[i]=.79+.62*(g.verts[i]-.79);
+   return g;
+ };
+ const lowSeat=lowBack(M.merge(cushion));
+ const frontTrim=BL.pokerMarble.staticMesh(M.merge(lowBack(M.merge(joint(0,-2.45),joint(-1.42,-2.33),joint(1.42,-2.33))),
+   padded(0,1.01,-2.65,1.09,.72,.043,brass,.016),padded(0,1.01,-2.672,1.04,.67,.03,pine,.012),
+   lyre(.50,1.01,-2.703)));
+ const trim=BL.pokerMarble.staticMesh(M.merge(joint(-.74,-2.39),joint(.74,-2.39)));
  const parties=[["highroller-4","lady-7","suit-8"],["lady-2","highroller-6","lady-10"],["highroller-14","lady-3","highroller-10"]];
- const couches=[...lounges,{x:sofa.x,z:sofa.z+1.06,yaw:0}];
  for(let i=0;i<couches.length;i++){
    const place=couches[i],bay=put(deck,null,place.x,0,place.z,place.yaw);
-   put(bay,rug,0,0,-1.06);put(bay,border,0,0,-1.06);put(bay,trim);
+   const span=place.front?1.26:1;
+   put(bay,rug,0,0,-.79).scale.x=span;
+   put(bay,border,0,0,-.79).scale.x=span;
+   put(bay,place.front?frontTrim:trim);
+   // Only the furniture stretches on the four-seater. Keep the lamp,
+   // glasses and coasters round, with a free coaster on each service route.
+   const scale=place.front?coffee.frontScale:1;
+   put(bay,coffeeMesh,0,0,coffee.z).scale.x=scale;
+   put(bay,tableLamp,0,coffeeY+.004,coffee.z);
+   setGlass(bay,-.76*scale,coffeeY,coffee.z-.035,i%2);
+   setGlass(bay,.76*scale,coffeeY,coffee.z+.035,i<lounges.length?null:2);
    const c=Math.cos(place.yaw),s=Math.sin(place.yaw);
-   for(let j=-1;j<=1;j++){
-     const x=j*1.34,z=-1.91+j*j*.19,yaw=-j*.25;
-     const spot={x:place.x+x*c+z*s,z:place.z+z*c-x*s,top:.79,yaw:place.yaw+yaw};
-     const seat=put(bay,cushion,x,0,z,yaw);
-     if(j)put(seat,armrest,j*.61,0,0);
-     regulars.push(guestAt(spot,parties[i][j+1]));
+   const end=place.front?1.5:1;
+   for(let j=-end;j<=end;j++){
+     const x=j*1.34,z=-1.91+j*j*(place.front?.11:.19),yaw=-j*(place.front?.16:.25);
+     const node=put(bay,place.front?lowSeat:cushion,x,0,z,yaw);
+     if(Math.abs(j)===end)put(node,armrest,Math.sign(j)*.61,0,0);
+     // Sit toward the piped edge so the bent knees clear the deep cushion.
+     const facing=place.yaw+yaw;
+     const spot={node,couch:place,label:place.front?"Quartet couch":"Lounge couch",floor,
+       x:place.x+x*c+z*s+.37*Math.sin(facing),z:place.z+z*c-x*s+.37*Math.cos(facing),top:.79,yaw:facing};
+     visitors.push(spot);
+     if(!place.front)regulars.push(guestAt(spot,parties[i][j+1]));
    }
  }
  // Each trio takes turns talking. The other two follow the speaker
  // with their eyes and occasionally nod, hands resting at the knee.
- function converse(clock,calm){
+ function converse(clock,calm,local,taken){
    const now=calm?2:clock;
    for(let i=0;i<regulars.length;i++){
-     const p=regulars[i].parts,seat=i%3;
+     const r=regulars[i],p=r.parts,seat=i%3;
+     r.root.visible=r.spot!==local && !taken(r.spot);
      const t=(now+Math.floor(i/3)*6.8)%15,beat=t%5,speaker=Math.floor(t/5);
      const turn=Math.min(1,beat/.74),blend=turn*turn*(3-2*turn);
      const before=(speaker+2)%3;
@@ -493,7 +571,7 @@
    const {lanes,crossAisles}=BL.pokerTreasuryLayout.deck;
    const lane=lanes[index?4:1]-bar.x,back=crossAisles[0]-bar.z;
    const inward=Math.sin(bay.yaw),face=-bay.yaw;
-   const stop=bay.x-bar.x+inward*.59,mid=bay.z-bar.z;
+   const stop=bay.x-bar.x+inward*(coffee.z-coffee.d-.51),mid=bay.z-bar.z;
    // Face the couch squarely. Offset each stop by the distance from the
    // waiter's centre to that glass on the tray in his right hand.
    const right=mid-inward*.2,centre=mid+inward*.70;
@@ -506,15 +584,18 @@
      add(.43+Math.hypot(x-u,z-v)/3.35,x,z,heading);
    };
    const exit=pickup+Math.sign(lane-pickup)*3.3;
-   const path=[[exit,back],[lane,back],[lane,right],[stop,right]];
+   // Round the north end of the table, then turn down the cushion aisle.
+   const edge=mid-coffee.w-1.1;
+   const path=[[exit,back],[lane,back],[lane,edge],[stop,edge],[stop,right]];
    for(const [x,z] of path)walk(x,z);
+   add(.58,stop,right,face);
    const arrival=t;
    add(1.82,stop,right,face);
    add(.95,stop,centre,face);
    add(1.82,stop,centre,face);
    // Stand aside for the conversation, then collect in reverse order.
-   add(1.55,stop+inward*1.25,mid+inward*3.45,face+1.04);
-   add(2.5,stop+inward*1.25,mid+inward*3.45,face+1.04);
+   add(1.55,stop,mid+inward*3.45,face+1.04);
+   add(2.5,stop,mid+inward*3.45,face+1.04);
    add(1.55,stop,centre,face);
    const collect=t;
    add(1.82,stop,centre,face);
@@ -552,13 +633,13 @@
    const speed=Math.hypot(dx,dz)*Math.min(1,v/ramp)/(duration*(1-ramp));
    server.poseManaged(dt,lerp(a[1],b[1],k),-rise,lerp(a[2],b[2],k),yaw,
      calm?0:dx*Math.sin(yaw)+dz*Math.cos(yaw)<0?-speed:speed,false,true);
-   // Reach over the table for each handoff, then withdraw before moving
-   // sideways. Counterbalance the shoulder pitch so the tray stays level.
+   // With the table behind him the waiter only needs a small lean.
+   // Counterbalance the shoulder pitch so the tray stays level.
    let lean=0;
    if(trip!==trips[0]){
      for(let i=0;i<2;i++){
        const elapsed=t-(t<trip.give[0]-1?trip.take[i]:trip.give[i]);
-       lean+=(i?.50:.64)*(smooth(elapsed,-.26,.16)-smooth(elapsed,1.21,1.75));
+       lean+=(i?.06:.14)*(smooth(elapsed,-.26,.16)-smooth(elapsed,1.21,1.75));
      }
    }
    server.chest.rotation.x=Math.min(.23,server.chest.rotation.x)+lean;
@@ -632,7 +713,7 @@
      r.root.visible=r.spot!==local && !taken(r.spot);
      r.parts.head.rotation.y=(i%2?-1:1)*(.25+.36*Math.sin((calm?0:clock)*.73+i*.4));
    }
-   converse(clock,calm);
+   converse(clock,calm,local,taken);
    carry(dt,trip,Math.min(t,trip.ready),calm);
    const round=keeper.sample(t,roundId%2===1,trip.ready,calm);
    for(let i=0;i<2;i++)receive(trip.guests[i],round[i],waiter.drinks[i],t,trip.take[i],trip.give[i],trip.ready,roundId,calm);
@@ -1031,10 +1112,9 @@
  // once, then turn its length along the neck. The wrist stays underneath.
  const span=size*scale;
  const plane=height=>(x,y,z)=>[x*span,(y-.634)*span,(z-height)*span];
- const neck=plane(.18);
+ const pivotZ=violin?.09:.18,neck=plane(pivotZ);
  const origin=map(0,.634,.18);
- const wrist=cello ? map(.135*size,.634-.042*size,.18-.208*size) :
-   map(.09*size,.634-.094*size,.18-.37*size);
+ const wrist=cello ? neck(.135,.592,-.028) : neck(.09,.54,-.19);
  const fingerTurn=quat.create();
  hand.quaternion=quat.create();
  hand.quaternion.set([-Z[1],Z[0],0,1+Z[2]]);
@@ -1079,14 +1159,15 @@
    M.face(g,rings[rings.length-1],rgb,{emissive:.50});
    return g;
  };
+ const heelX=cello?.14:.129;
  if(cello){
-   palmMesh.push(bolster(neck,.14,.636,.028,.217,.326,.217,skin),
+   palmMesh.push(bolster(neck,heelX,.636,.028,.217,.326,.217,skin),
      bolster(neck,.047,.629,-.053,.182,.206,.131,skin),
      digit([[.075,.617,-.05,.053],[-.014,.641,-.068,.043],
        [-.077,.662,-.019,.034],[-.068,.673,.027,.023]],finger));
  }else{
    // The thumb opposes the knuckle ridge from underneath the neck.
-   palmMesh.push(bolster(neck,.129,.614,-.053,.244,.407,.291,skin),
+   palmMesh.push(bolster(neck,heelX,.614,-.053,.244,.407,.291,skin),
      bolster(neck,.034,.626,-.107,.238,.276,.155,skin),
      digit([[.098,.619,-.078,.067],[.013,.654,-.09,.057],[-.068,.652,-.054,.05],
        [-.087,.659,.024,.044],[-.082,.669,.094,.038],[-.067,.68,.137,.022]],finger));
@@ -1097,7 +1178,7 @@
  const depth=(rootZ-heelZ)*span,atRoot=plane(rootZ);
  const palm=put(hand,null,0,0,(heelZ-.18)*span);
  const back=put(palm,bolster(plane(heelZ),reachX,.634,(rootZ+heelZ)/2,
-   .184,cello?.255:.293,rootZ-heelZ+.067,"#1e1e20"));
+   violin?.214:.184,violin?.354:cello?.255:.293,rootZ-heelZ+.067,"#1e1e20"));
  const ridge=[bolster(atRoot,reachX+.008,.651,.098,.157,cello?.249:.301,.145,"#1e1e20")];
  const knuckles=put(palm,null,0,0,depth);
  // Keep the first ring inside the pad even at full cello extension.
@@ -1113,8 +1194,7 @@
    fingers.push(n);
  }
  knuckles.geometry=M.merge(...ridge);
- put(hand,M.merge(...palmMesh));
- leftArm(...wrist);
+ const heel=put(hand,M.merge(...palmMesh),0,0,(pivotZ-.18)*span);
  const bowArm=arm(-1);
  const axis=X.map(n=>cello?n:-n),contact=map(0,-.026,.181);
  const at=(d,lift=0,along=0)=>axis.map((n,k)=>d*n+Z[k]*lift+Y[k]*along);
@@ -1312,16 +1392,28 @@
    point(middleBone,mx,my,mz,lx,ly,lz);
    point(distal,lx,ly,lz,p.x+end[0],p.y+end[1],p.z+end[2]);
 
-   // Slide only as far as the neck joint. Keep the thumb opposed to
-   // the palm, even on the outer strings. Beyond the joint the knuckles
-   // rise over the edge and the fingers reach toward the bridge.
+   // Slide to the neck joint, then roll the violinist's heel up around
+   // the neck. At the top of the range the thumb clears the side first,
+   // then its pad slides in under the neck. Carry the cuff with the heel.
    const shift=scored ? pose.shift : 0;
    const slide=Math.min(shift,cello?.054:.033),extra=(shift-slide)*scale;
    const h=hand.position;
    h.x=origin[0]-Y[0]*slide*scale;
    h.y=origin[1]-Y[1]*slide*scale;
    h.z=origin[2]-Y[2]*slide*scale;
-   const wx=wrist[0]-Y[0]*slide*scale,wy=wrist[1]-Y[1]*slide*scale,wz=wrist[2]-Y[2]*slide*scale;
+   const turn=violin ? smooth(extra,0,.37*span) : 0;
+   // Lead with the heel mid-shift. Once the pad is underneath, stop
+   // lowering it so the hand pivots on the pad instead of just the tip.
+   const wrap=violin ? Math.min(1.33,3.64*extra/span+.32*turn*(1-turn)) : 0;
+   const drop=.06*smooth(wrap,0,.94)*span;
+   heel.rotation.y=-wrap;
+   heel.position.x=.014*smooth(wrap,.98,1.32)*span;
+   heel.position.y=-.059*turn*span;
+   heel.position.z=(pivotZ-.18)*span-drop;
+   const s=Math.sin(heel.rotation.y),c=Math.cos(heel.rotation.y);
+   quat.rotateVec(rotated,hand.quaternion,c*wrist[0]+s*wrist[2]+heel.position.x,wrist[1]+heel.position.y,
+     c*wrist[2]-s*wrist[0]+heel.position.z);
+   const wx=h.x+rotated[0],wy=h.y+rotated[1],wz=h.z+rotated[2];
    if(waistHold){
      const u=lower, q=held.quaternion, pos=held.position;
      // Both scrolls settle at the same angle from different playing angles.
@@ -1339,15 +1431,19 @@
      }
      leftArm(wx,wy,wz);
    }
-   // Lean from the heel, leaving the thumb wrapped around the neck.
-   // Extend the back of the hand to the ridge without scaling the fingers.
+   // Lean from the leading edge of the rolled heel. Subtract its travel
+   // from the reach so the ridge still lands at the same place.
    // On a long fourth-finger reach, carry the palm a little farther
    // and level the knuckles so the index does not hook back over them.
    const pinky=scored ? pose.press[3] : 0, stretch=pinky*extra;
    const rock=scored ? pose.vibrato*detail*span : 0;
    const advance=.58*extra+.1*stretch+.006*rock,rise=.4*extra-.08*stretch;
-   const length=Math.hypot(advance,depth+rise);
-   palm.rotation.x=Math.atan2(advance,depth+rise);
+   const heelRise=((pivotZ-heelZ)*(1-c)-heelX*s)*span-drop;
+   palm.position.y=heel.position.y-.048*turn*span;
+   palm.position.z=(heelZ-.18)*span+heelRise;
+   const forward=advance+palm.position.y,upward=depth+rise-heelRise;
+   const length=Math.hypot(forward,upward);
+   palm.rotation.x=Math.atan2(forward,upward);
    knuckles.rotation.x=-.65*pinky*palm.rotation.x;
    const knuckleTilt=palm.rotation.x+knuckles.rotation.x;
    const sin=Math.sin(knuckleTilt),cos=Math.cos(knuckleTilt);

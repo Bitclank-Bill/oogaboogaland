@@ -362,19 +362,16 @@
     const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite);
     block(0,concert.stageZ,6.12,2.67);
     solids[solids.length-1].oval=true;
-    const [bar,booth,sofa]=BL.pokerTreasuryLayout.outline.wings;
+    const [bar,booth]=BL.pokerTreasuryLayout.outline.wings;
     block(bar.x,bar.z-.35,bar.w,1.42);
     block(booth.x,booth.z+booth.tableZ,booth.tableW,booth.tableD);solids[solids.length-1].oval=true;
     for(const side of [-1,1])block(booth.x+side*booth.lampX,booth.z+booth.lampZ,.34,.34);
-    block(sofa.x,sofa.z-.99,2.24,.76);
-    block(sofa.x,sofa.z+.635,2.41,.675);solids[solids.length-1].oval=true;
-    // The couch backs sit against the new rail. Leave both sides of each
-    // table open to the cross aisle.
     for(const b of BL.pokerTreasuryLayout.outline.loungeSolids){
       block(b.x,b.z,b.w,b.d);
       if(b.oval)solids[solids.length-1].oval=true;
     }
     for(const seat of concert.visitors){
+      if(seat.couch)continue; // One solid covers the entire couch.
       const r=seat.x*bar.x>0?.45:.72;
       block(seat.x,seat.z,r,r);solids[solids.length-1].oval=true;
     }

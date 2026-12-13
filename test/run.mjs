@@ -42533,11 +42533,28 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       const [u,v]=path[(i+1)%path.length];
       return rail.onTop(x,z) && rail.onTop((x+u)/2,(z+v)/2);
     });
-    const music=D.poker.salons.roofSeats.length===8 && high.concert.players===4 &&
-      D.poker.salons.roofSeats.every(s=>{
+    const seats=D.poker.salons.roofSeats,booth=seats.filter(s=>!s.couch);
+    const music=booth.length===8 && high.concert.players===4 &&
+      booth.every(s=>{
         const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
         return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
       }) && R.onDeck(0,outline.back+.5);
+    // Enter the gap from either end, sit on every cushion, then stand back in the aisle.
+    const couches=seats.length===21 && outline.couches.every(c=>{
+      const row=seats.filter(s=>s.couch===c),dx=Math.cos(c.yaw),dz=-Math.sin(c.yaw);
+      const ax=c.x+.32*dz,az=c.z-.32*dx,r=c.front?3.1:2.4;
+      if(row.length!==(c.front?4:3) || !clear(ax-r*dx,az-r*dz,ax+r*dx,az+r*dz))return false;
+      return row.every(s=>{
+        const x=s.x+1.08*Math.sin(c.yaw),z=s.z+1.08*Math.cos(c.yaw);
+        if(!R.onDeck(s.x,s.z) || !clear(x,z,x,z))return false;
+        D.pilot.navigate({position:{x,y:upper.y,z},yaw:0,pitch:.15,dist:3});
+        __ooga.advance(.08,.04);D.pilot.action();__ooga.advance(.08,.04);
+        const sat=player.camp.seat?.place===s && Math.cos(player.root.rotation.y-c.yaw)>.95 &&
+          Math.hypot(p.x-s.x,p.z-s.z)<.02 && (!c.front || Math.cos(s.yaw)<-.95);
+        D.pilot.action();__ooga.advance(.08,.04);
+        return sat && !player.camp.seat && Math.hypot(p.x-x,p.z-z)<.03;
+      });
+    });
     // Walk the square return beside the lift, then drop off the straight rail west of the couch.
     D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
@@ -42552,9 +42569,9 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
-    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
+    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
-  record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 seats and three clear deck aisles",
+  record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
 } }] });
 scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker canvas2d", why: "rule: the floor and table controls work on the fallback renderer", run: async b => {
