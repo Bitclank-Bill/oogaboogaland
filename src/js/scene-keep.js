@@ -3200,13 +3200,19 @@
   // fast from the sky (`high` m, at `speed` m/s) on the points of a star `r` m round centred `ahead` m before the Ooga,
   // its points taken in the order a star is drawn, whether or not anything stands there; each bursts as a cannon's
   // ball does (`env.impact`), every enemy within `splash` m of it struck `hard` times the weapon's damage and thrown
-  // back. At the wand's top level each is a bolt of lightning instead (`strikeAt`).
-  const STAR = { count: 5, every: 0.12, ahead: 7, r: 3.5, high: 18, speed: 36, splash: 3.5, hard: 1, after: 1.4, order: [0, 2, 4, 1, 3] };
+  // back, its burst `burst` of a cannon's. At the wand's top level each is a bolt of lightning instead (`strikeAt`,
+  // its ground's burst `bolt` of a cannon's). The top sword's come down in two rows (`ROWS`) instead of a star: the
+  // first on the left row `from` m before the Ooga, the next on the right `step` m further, and so on, the rows
+  // `half` m either side of its heading.
+  const STAR = { count: 5, every: 0.12, ahead: 11, r: 3.5, high: 18, speed: 36, splash: 3.5, hard: 1, after: 1.4, burst: 0.5, bolt: 0.3, order: [0, 2, 4, 1, 3] };
+  const ROWS = { from: 7, step: 2.5, half: 2 };
   const starDrop = (cave, i) => {
     const w = arms.ware(arms.active);
     if (!w) return;
     const p = cave.root.position, yaw = cave.root.rotation.y, feet = p.y - cave.baseY, fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const a = yaw + STAR.order[i] * Math.PI * 2 / 5, tx = p.x + fx * STAR.ahead + Math.sin(a) * STAR.r, tz = p.z + fz * STAR.ahead + Math.cos(a) * STAR.r;
+    let tx, tz;
+    if (arms.active === "sword") { const d = ROWS.from + i * ROWS.step, side = (i % 2 ? 1 : -1) * ROWS.half; tx = p.x + fx * d - fz * side; tz = p.z + fz * d + fx * side; }
+    else { const a = yaw + STAR.order[i] * Math.PI * 2 / 5; tx = p.x + fx * STAR.ahead + Math.sin(a) * STAR.r; tz = p.z + fz * STAR.ahead + Math.cos(a) * STAR.r; }
     const ty = env.ground(tx, tz, feet + 3);
     if (arms.active === "wand" && purse.level("wand") >= LEVELS.max) { strikeAt(tx, ty > feet - 30 ? ty : feet, tz); return; }
     const sky = !!env.impact, x = tx - fx * 3, y = (ty > feet - 30 ? ty : feet) + (sky ? STAR.high : RAIN.low), z = tz - fz * 3;
@@ -3215,7 +3221,7 @@
     for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
     const gy = ty > feet - 30 ? ty : feet, l = Math.hypot(tx - x, gy - y, tz - z);
     b.live = true; b.x = x; b.y = y; b.z = z; b.sp = STAR.speed; b.vx = (tx - x) / l * b.sp; b.vy = (gy - y) / l * b.sp; b.vz = (tz - z) / l * b.sp; b.gone = 0; b.trail = 0; b.g = 0;
-    b.damage = damageOf(w) * STAR.hard; b.burst = 1; b.struck = null; b.star = true; b.echo = false; b.green = false; b.n.geometry = KM.fireball();
+    b.damage = damageOf(w) * STAR.hard; b.burst = STAR.burst; b.struck = null; b.star = true; b.echo = false; b.green = false; b.n.geometry = KM.fireball();
     b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
     env.audio().fireball(x, y, z, BOLT.level);
   };
@@ -3448,7 +3454,7 @@
         env.audio().lightningHit(e.x, e.y + 1, e.z);
         const y = env.ground(e.x, e.z, e.y + 1.5), at = y > e.y - 3 && y < e.y + 3 ? y : e.y;
         // The ground's burst is seen, not heard: the strike's own thunder is its sound.
-        if (env.impact) env.impact(e.x, at, e.z, LIGHTNING.burst, true);
+        if (env.impact) env.impact(e.x, at, e.z, e.point ? STAR.bolt : LIGHTNING.burst, true);
         for (let j = 0; j < LIGHTNING.sparks; j++) { const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 6; env.fx.spawnParticle(BOLT_BITS[j % BOLT_BITS.length], e.x, at + 0.3, e.z, Math.cos(a) * sp, 2 + Math.random() * 5, Math.sin(a) * sp, 0.35 + Math.random() * 0.35, 8, 6, at); }
         s.bx = e.x; s.by = at; s.bz = e.z;
       }
