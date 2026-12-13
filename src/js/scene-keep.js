@@ -2664,7 +2664,11 @@
   let wield = null;
   // Fire for the sword from level 2 (`sword2`, `sword4`) and the maul, white for every other weapon.
   const fiery = (skin, id) => skin === "sword4" || skin === "sword2" || id === "axe";
-  const fxOf = () => wield ? (fiery(wield.skin, wield.id) ? FIRE_FX : FX) : fiery(arms.skin(), arms.active) ? FIRE_FX : FX;
+  // The sword's cuts sweep a slash across their arc (keep-models.js `slash`), as a trail is in the maintainer's
+  // reference: pink at level 1, fire on the burning blades.
+  const SWORD_FX = { ...FX, slash: 0 }, SWORD_FIRE_FX = { ...FIRE_FX, slash: 1 };
+  const lookOf = (skin, id) => id === "sword" ? (fiery(skin, id) ? SWORD_FIRE_FX : SWORD_FX) : fiery(skin, id) ? FIRE_FX : FX;
+  const fxOf = () => wield ? lookOf(wield.skin, wield.id) : lookOf(arms.skin(), arms.active);
   const activeId = () => wield ? wield.id : arms.active;
   const buildSmoke = () => {
     st.smokeGrey = puffOf(["#9d9891", "#b8b3ab", "#d2cdc5", "#e8e4de"], 0.18);
@@ -2797,8 +2801,10 @@
     for (let i = 0; i < 5; i++) { const n = createNode({ geometry: KM.swoosh(), visible: false, sightHidden: true }); n.quaternion = BL.math.quat.create(); addChild(env.root, n);
       // Its other face, since a picture shows from one side only.
       const back = createNode({ geometry: KM.swoosh(), sightHidden: true, rotation: { x: 0, y: Math.PI, z: 0 } }); addChild(n, back);
-      st.swooshes.push({ n, back, t: 0, size: 1, yaw: 0, spin: 0, cave: null, life: SWOOSH.life, plane: BL.math.quat.create(), fire: false, from: 1, lit: 0 });
+      st.swooshes.push({ n, back, t: 0, size: 1, yaw: 0, spin: 0, cave: null, life: SWOOSH.life, plane: BL.math.quat.create(), fire: false, from: 1, lit: 0, slash: -1 });
     }
+    // Every frame of the sword's slashes made now, so none is painted mid-fight.
+    for (let style = 0; style < KM.SLASH.styles.length; style++) for (let f = 0; f < KM.SLASH.frames; f++) KM.slash(style * 16 + f);
   };
   // The maul at level 1 throws no swoosh: its strikes are the hammer's weight alone.
   const swooshless = (id, level) => id === "axe" && level === 1;
@@ -2808,7 +2814,8 @@
     for (let i = 0; i < st.swooshes.length; i++) { if (st.swooshes[i].t <= 0) { w = st.swooshes[i]; break; } }
     const p = cave.root.position, q = BL.math.quat;
     // The frost blade's swoosh is fire, every other weapon's white.
-    w.n.geometry = w.back.geometry = look.swoosh();
+    w.slash = look.slash === undefined ? -1 : look.slash;
+    w.n.geometry = w.back.geometry = w.slash < 0 ? look.swoosh() : KM.slash(w.slash * 16);
     w.fire = !!look.fire; w.from = cut === CUTS[1] || cut.from > 0 ? 1 : -1; w.lit = 0;
     q.fromAxisAngle(SW_TILT, 0, 0, 1, cut.tilt);
     q.multiply(w.plane, SW_TILT, SW_FLAT);
@@ -2917,6 +2924,14 @@
       const stroke = w.spin ? w.cave.comboStroke : 0;
       w.n.visible = w.t > 0 && (!w.spin || stroke > 0 && stroke < 1);
       if (w.fire && w.n.visible) sweepFire(w, w.spin ? stroke : k, size, dt);
+      if (w.slash >= 0) {
+        // The slash sweeps across its arc a frame at a time, the way the cut goes (mirrored for a cut from the right).
+        const along = w.spin ? stroke : k, frame = Math.min(KM.SLASH.frames - 1, Math.floor(along * KM.SLASH.frames));
+        w.n.geometry = w.back.geometry = KM.slash(w.slash * 16 + frame);
+        w.n.scale.x = w.from * w.size; w.n.scale.y = w.n.scale.z = w.size;
+        w.n.smokeOpacity = w.back.smokeOpacity = Math.min(1, (1 - along) * 4);
+        continue;
+      }
       w.n.scale.x = w.n.scale.y = w.n.scale.z = size; w.n.smokeOpacity = w.back.smokeOpacity = w.spin ? Math.min(1, stroke * 6, (1 - stroke) * 3) : (1 - k) * (1 - k);
     }
   };

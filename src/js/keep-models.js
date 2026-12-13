@@ -4645,6 +4645,67 @@
     g.closePath(); g.fill();
   });
   const swoosh = cached(() => swooshOf("rgba(255,255,255,0.95)", "rgba(225,240,255,0.9)"));
+  // The sword's slash, a frame of its sweep (`SLASH.frames` of them, `slash(style * 16 + frame)`): the trail runs
+  // across the same crescent from its left horn to its right, its head ahead and its tail catching up behind, thin and
+  // white-hot along its outer edge through its colour to nothing inward, thickest at its head and drawn out to a point
+  // at its tail, where dark smoke curls off it; a gold glint off the head and a few sparks while it sweeps. Laid over
+  // the view, not added, so the smoke darkens. Style 0 pink and violet, 1 fire.
+  const SLASH = { frames: 10, styles: [
+    { core: [255, 244, 252], mid: [255, 70, 205], glow: [190, 25, 170], smoke: [42, 8, 58], glint: [255, 226, 150] },
+    { core: [255, 250, 225], mid: [255, 150, 40], glow: [215, 50, 14], smoke: [40, 22, 16], glint: [255, 236, 170] }] };
+  const slash = variants((key) => {
+    const S = SLASH.styles[key >> 4], f = (key & 15) / (SLASH.frames - 1), w = 256, h = 128, R = h * 0.9, a = Math.PI / 3, cx = w / 2;
+    const ease = (v) => { const t = Math.max(0, Math.min(1, v)); return 1 - (1 - t) * (1 - t); };
+    const head = -a + 2 * a * ease(f / 0.42), tail = -a + 2 * a * ease((f - 0.22) / 0.78), span = head - tail;
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext("2d"), at = (th, r) => [cx + Math.sin(th) * r, h - Math.cos(th) * r];
+    if (span > 0.01) {
+      const steps = 72, W = R * 0.21;
+      // A band of the trail from `r0` to `r1` of the outer edge's radius, its alpha along the trail by `alpha(u)`.
+      const band = (r0, r1, c, alpha) => {
+        for (let i = 0; i < steps; i++) {
+          const u0 = i / steps, u1 = (i + 1) / steps, t0 = tail + span * u0, t1 = tail + span * u1, wide0 = W * Math.pow(u0, 0.8), wide1 = W * Math.pow(u1, 0.8);
+          const A = at(t0, R - r0 * wide0), B = at(t1, R - r0 * wide1), C = at(t1, R - r1 * wide1), D = at(t0, R - r1 * wide0);
+          g.fillStyle = rgba(c, alpha((u0 + u1) / 2));
+          g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.lineTo(C[0], C[1]); g.lineTo(D[0], D[1]); g.closePath(); g.fill();
+        }
+      };
+      // The smoke off its tail, each wisp fixed to its place on the arc so it holds still from frame to frame.
+      for (let k = 0; k < 64; k++) {
+        const r = mulberry32(911 + k), th = -a + 2 * a * r();
+        if (th < tail || th > head) continue;
+        const u = (th - tail) / span;
+        if (u > 0.8) continue;
+        const [x, y] = at(th, R - W * (0.3 + r() * 1.5)), size = 5 + r() * 11;
+        const grad = g.createRadialGradient(x, y, 0, x, y, size);
+        grad.addColorStop(0, rgba(S.smoke, 0.8 * (1 - u / 0.8))); grad.addColorStop(1, rgba(S.smoke, 0));
+        g.fillStyle = grad; g.fillRect(x - size, y - size, size * 2, size * 2);
+      }
+      g.shadowColor = rgba(S.mid, 0.9); g.shadowBlur = 10;
+      band(1, 0.42, S.glow, (u) => 0.55 * u);
+      band(0.5, 0.1, S.mid, (u) => Math.min(1, u * 1.8));
+      g.shadowBlur = 6; g.shadowColor = rgba(S.core, 0.9);
+      band(0.2, -0.05, S.core, (u) => Math.min(1, u * 2.4));
+      g.shadowBlur = 0;
+      if (f < 0.5) {
+        // The glint: a thin gold streak off the head along its way, and sparks thrown ahead of it.
+        const [hx, hy] = at(head, R - W * 0.1), tx = Math.cos(head), ty = Math.sin(head), len = R * 0.55 * (1 - f / 0.5), glint = g.createLinearGradient(hx, hy, hx + tx * len, hy + ty * len);
+        glint.addColorStop(0, rgba(S.glint, 0.95)); glint.addColorStop(1, rgba(S.glint, 0));
+        g.strokeStyle = glint; g.lineWidth = 2.2; g.beginPath(); g.moveTo(hx - tx * len * 0.3, hy - ty * len * 0.3); g.lineTo(hx + tx * len, hy + ty * len); g.stroke();
+        for (let k = 0; k < 7; k++) {
+          const r = mulberry32(53 + k * 17 + (key & 15) * 131), d = R * (0.05 + r() * 0.3), o = (r() - 0.5) * W * 2;
+          g.fillStyle = rgba(k & 1 ? S.glint : S.core, 0.9); g.beginPath(); g.arc(hx + tx * d + Math.sin(head) * o, hy + ty * d - Math.cos(head) * o, 1 + r() * 1.6, 0, Math.PI * 2); g.fill();
+        }
+      }
+    }
+    const image = new Image();
+    image.src = canvas.toDataURL("image/png");
+    const unit = 1 / h, W2 = w * unit, x0 = -W2 / 2;
+    const geo = { verts: [x0, 0, 0, x0 + W2, 0, 0, x0 + W2, 1, 0, x0, 1, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
+    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, 0, W2, 1], cutout: true, soft: true, blend: "alpha", bright: 0.9 };
+    return geo;
+  });
   // The same crescent in the spells' colours, by `SWOOSH_TINTS` (white, purple, green, orange, gold, pale gold, blue):
   // the staff's whirl and the wand's and staff's balls drawn up.
   const SWOOSH_TINTS = [[[255, 255, 255], [225, 240, 255]], [[176, 112, 255], [130, 60, 255]], [[96, 255, 150], [30, 220, 100]], [[255, 150, 40], [255, 100, 16]], [[255, 200, 80], [255, 140, 30]], [[255, 236, 190], [255, 190, 110]], [[120, 185, 255], [60, 130, 255]]];
@@ -4720,6 +4781,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();
