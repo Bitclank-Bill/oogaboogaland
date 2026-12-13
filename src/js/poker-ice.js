@@ -475,9 +475,11 @@
       sheet([[-11.1,5.1,.46],[x+6.72,6.85,.42],[x+5.58,7.17,.56],[x+4.99,6.18,.37],[x+4.75,4.53,.13]],true);
 
     }
-    // Cut the complete sheet, including every fork and spray, at the outside
-    // of its jamb. Interpolate crossing edges so the glass meets the frame.
-    const mesh=M.merge(...parts),v=mesh.verts,edge=4.15;
+    // Clip the sheet outside the jamb. Omit whole pendants within another
+    // 20 cm so a cut tip cannot silhouette against the hinge from the side.
+    const edge=4.15;
+    const clear=parts.filter(p=>p===g || p.verts.every((x,i)=>i%3!==0 || outward*x>edge+.2));
+    const mesh=M.merge(...clear),v=mesh.verts;
     const distance=i=>outward*v[i*3]-edge;
     mesh.faces=mesh.faces.filter(f=>{
       if(f.i.every(i=>distance(i)>=0))return true;
