@@ -620,7 +620,7 @@
     // towers in two waves, five and then three, each on the water only while its wave is under way (scene-keep.js
     // `SIEGE`).
     ...[[0.13, 0], [0.13, 0], [0.13, 0], [0.35, 0], [0.35, 0], [0.13, 1], [0.13, 1], [0.35, 1]].map(([scale, wave]) => ({ scale, role: "raider", quest: "outpost", bigBtc: true, wave, hull: scale < 0.2 ? 3 : 8, home: { x: -846, z: 300, yaw: 0 } })),
-    // BIG BTC's rovers (`rove`): eight at most on the water at once, three small longships, three great ones and two
+    // BIG BTC's rovers (`rove`): eight here (and their twins, below), three small longships, three great ones and two
     // galleons under BIG BTC's red, each put out somewhere at random on the water round BIG BTC's island (scene-keep.js
     // `roveSpot`) and patrolling only there (`wander`, `BIG_BTC_WATERS`), coming for whoever sails near; sunk, each comes back somewhere else. Allies
     // of the raiders, as every raider is: their balls never harm one another.
@@ -633,6 +633,12 @@
       [[-700, -340], [-300, -340], [-300, -520], [-700, -520]], [[300, -340], [700, -340], [700, -520], [300, -520]]]
       .map((roam) => ({ scale: GALLEON.scale, kind: "galleon", role: "raider", hull: 13, roam }))
   ];
+  // Twice as many on patrol: a twin of every raider that patrols (no quest's, and not BIG BTC's two at anchor), the
+  // same kind, sailing its round the other way from its far side (a wanderer the same box, a rover the same waters).
+  SHIPS.push(...SHIPS.filter((g) => g.role === "raider" && !g.quest && g.roam).map((g) => {
+    const r = g.roam.slice().reverse(), half = Math.floor(r.length / 2);
+    return { ...g, roam: [...r.slice(half), ...r.slice(0, half)] };
+  }));
   /** The water between the portal's islet and the castle island, which no wandering raider sails into. */
   const WANDER_OUT = { half: 110, z0: -20, z1: ISLET.z + 50 };
   const wanderOut = (x, z) => Math.abs(x) < WANDER_OUT.half && z > WANDER_OUT.z0 && z < WANDER_OUT.z1;
