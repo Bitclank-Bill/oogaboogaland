@@ -158,7 +158,7 @@
       let nearest = -1, range = FADE_GONE * FADE_GONE;
       for (let i = 0; i < hallCount; i++) {
         const p = pokerPlaces[i], d = (p.x-EAR.x)**2 + (p.z-EAR.z)**2;
-        if (hall && focus < 0 && d < range) { nearest = i; range = d; }
+        if (hall && focus < 0 && d < range && heardAt(p) > 0) { nearest = i; range = d; }
         if (pending[i] < 0) continue;
         const s = snapshots[i];
         if (!s?.result || s.hand !== pending[i]) { forget(i); continue; }
@@ -174,16 +174,19 @@
         audio.cue("roar",p.x,p.z);
         encore = 9;
       }
+      // The high rollers' tables are passed on their deck as the hall's are on its floor (`heardAt` hears one level only).
+      for (let i = hallCount; i < pokerPlaces.length; i++) {
+        const p = pokerPlaces[i], d = (p.x-EAR.x)**2 + (p.z-EAR.z)**2;
+        if (hall && focus < 0 && d < range && heardAt(p) > 0) { nearest = i; range = d; }
+      }
       if (nearest >= 0) {
         const deal = gameTables[nearest].deal, landed = chips.tables[nearest].landed;
         if (nearest === last && quiet <= 0) {
           const kind = deal.riffles > riffles ? "riffle" : landed > chipsIn ? "chip" : deal.cards > cards ? "card" : "";
           if (kind) {
-            const p = pokerPlaces[nearest], distance = Math.sqrt(range);
-            const pan = ((p.z-EAR.z)*EAR.fx - (p.x-EAR.x)*EAR.fz) / Math.max(3,distance);
-            const gain = Math.min(1,(FADE_GONE-distance)/(FADE_GONE-FADE_FULL));
-            panel.tableSound(kind,1,.42*gain*gain,.78*pan);
-            if (!calm) evening.power[nearest] = Math.max(evening.power[nearest], (kind === "card" ? .085 : .17)*gain);
+            const p = pokerPlaces[nearest], gain = heardAt(p);
+            if (gain > .02) panel.tableSound(kind,1,gain,panTo(p));
+            if (!calm && nearest < hallCount) evening.power[nearest] = Math.max(evening.power[nearest], (kind === "card" ? .085 : .17)*gain);
             quiet = .14;
           }
         }
@@ -2408,12 +2411,26 @@
     tableVoice(); audio.setSeated(focused);
   };
   // Whose voices the visitor hears, every frame (so a zone change or a dropped link never leaves it behind): seated, their
-  // table's; on their feet, the floor's and those of the players at the tables in reach (`HEAR_IN` of a table's middle,
-  // kept until `HEAR_OUT`, the nearest HEAR_MAX), each played at its share by distance (`tableShare`): full within
-  // FADE_FULL of its middle, its whole ring of chairs, silent by FADE_GONE, on an equal-power curve. A table connects
-  // before it is heard and a spectator hovering at a line does not churn connections. A table followed (watched, or the
-  // panel's) is heard at full wherever the visitor stands.
-  const HEAR_IN = 9, HEAR_OUT = 11, HEAR_MAX = 3, FADE_FULL = 4.5, FADE_GONE = 10.5;
+  // table's at full; on their feet, the floor's and those of the players at the tables in reach (`HEAR_IN` of a table's
+  // middle, kept until `HEAR_OUT`, the nearest HEAR_MAX), each played at its share by distance (`tableShare`, `fadeAt`).
+  // A table connects before it is heard and a spectator hovering at a line does not churn connections. A table followed
+  // (watched, railed or the panel's) stays connected from anywhere but is heard by the same distance as any other.
+  const HEAR_IN = 14, HEAR_OUT = 16, HEAR_MAX = 3, FADE_FULL = 4.5, FADE_HALF = 3, FADE_GONE = 16;
+  // One fade for a table's sounds and its players' voices (spatial, as a room's sound is): full within FADE_FULL of its
+  // middle (its whole ring of chairs), half FADE_HALF past that, faint across the room and gone by FADE_GONE; from
+  // another level (the hall under the high rollers' deck) nothing. `y` is the listener's feet over the hall's floor.
+  const fadeAt = (t, x, y, z) => {
+    if (!t || Math.abs(y - (t.y || 0)) > 1.5) return 0;
+    const d = Math.hypot(t.x - x, t.z - z) - FADE_FULL;
+    if (d <= 0) return 1;
+    const u = d / (FADE_GONE - FADE_FULL);
+    return u >= 1 ? 0 : Math.cos(u * Math.PI / 2) / (1 + (d / FADE_HALF) ** 2);
+  };
+  // Whether the visitor stands where the tables are heard: the hall's floor, or the high rollers' deck once admitted.
+  const tablesInEar = () => !!avatar && !leaving && !liftRide && (roofLevel() || salon < 0 && !outdoors());
+  // Table place `t` where the room is heard from (EAR), and its side of the view.
+  const heardAt = t => tablesInEar() ? fadeAt(t, EAR.x, EAR.y || 0, EAR.z) : 0;
+  const panTo = t => .78 * BL.math.clamp(((t.z-EAR.z)*EAR.fx - (t.x-EAR.x)*EAR.fz) / Math.max(3, Math.hypot(t.x-EAR.x, t.z-EAR.z)), -1, 1);
   const heardNear = [], nearDist = new Float64Array(22), nearPick = [];
   let followedTable = -1;
   // Hoisted, so the per-frame sorts allocate nothing: nearest first, then the list sent in ascending order.
@@ -2427,12 +2444,9 @@
   const blackjackVoiceId = i => i < BL.blackjackRules.TABLES ? hallCount+i : 20+i-BL.blackjackRules.TABLES;
   let voicePlaces, voiceTables;
   const tableShare = i => {
-    if (i === followedTable) return 1;
-    if (!avatar) return 0;
-    const p = avatar.root.position, t = voicePlaces[i];
-    if (!t) return 0;
-    const k = (Math.hypot(t.x - p.x, t.z - p.z) - FADE_FULL) / (FADE_GONE - FADE_FULL);
-    return k <= 0 ? 1 : k >= 1 ? 0 : Math.cos(k * Math.PI / 2);
+    if (!tablesInEar()) return 0;
+    const p = avatar.root.position;
+    return fadeAt(voicePlaces[i], p.x, p.y - avatar.baseY, p.z);
   };
   // Whether anyone's own Ooga plays live at table i, counted as voice counts them: the poker tables, then the blackjack ones.
   const peopleAt = id => (id < hallCount || id >= 16 && id < 20)
@@ -5365,7 +5379,13 @@
       if (dl.cards !== soundCards) { panel.tableSound("card", dl.cards - soundCards); soundCards = dl.cards; }
       if (landed !== soundChips) { panel.tableSound("chip", landed - soundChips); soundChips = landed; }
     } else soundTable = -1;
-    floorEvents.update(dt, soundAt, inCasino && !blackjack?.active && !leaving && !liftRide);
+    // How loud that table plays here: full seated at it, else by distance as its voices are (`fadeAt`), so its sounds
+    // and voices grow faint together across the room.
+    let tableLevel = 1, tablePan = 0;
+    if (blackjack?.active) { if (blackjack.seat < 0) { const t = blackjackPlaces[blackjack.table]; tableLevel = heardAt(t); tablePan = panTo(t); } }
+    else if (soundAt >= 0 && !seated) { const t = pokerPlaces[soundAt]; tableLevel = heardAt(t); tablePan = panTo(t); }
+    panel.setTableLevel(tableLevel, tablePan);
+    floorEvents.update(dt, soundAt, (inCasino || roofLevel() && !document.hidden) && !blackjack?.active && !leaving && !liftRide);
     // Auto top up, and Auto refill once out of chips: as the hand's result shows (or between hands), once a hand.
     if ((panel.autoRefill || panel.autoTopUp && panel.topTo) && !session.live?.looking && seatTable >= 0 && seatTable === selected && !pendingStand && !session.paused && !(session.live && (session.live.busy || session.live.connection !== "live"))) {
       const s = presented(seatTable), me = s && s.seats.find(p => p?.id === HERO);

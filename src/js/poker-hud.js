@@ -369,11 +369,16 @@
     // Seconds before the action clock runs out that the ticking starts.
     const TICK_AT = 3;
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
-    const cue = (kind, alert = false) => {
+    // How loud the table heard here plays where the visitor stands (`setTableLevel`, from the scene every frame: 1
+    // seated or beside it, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
+    let tableLevel = 1, tablePan = 0;
+    const cue = (kind, alert = false, ui = false) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
+      const level = alert || ui ? 1 : tableLevel, pan = alert || ui ? 0 : tablePan;
+      if (level < .02) return;
       // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
-      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, 0, raps[0] - BL.pokerFoley.KNOCK_AT); foley?.play(kind, false, 0, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8); return; }
-      if (foley?.play(kind, alert) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
+      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, pan, raps[0] - BL.pokerFoley.KNOCK_AT, level); foley?.play(kind, false, pan, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8 * level); return; }
+      if (foley?.play(kind, alert, pan, 0, level) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
     };
     // `level` (0 to 1) and `pan` are a seat's chip shuffle's (poker-chip-shuffle.js), heard softer and to the side with
     // its distance from the eye through the chip recording: "shuffle" a chip landing in the riffle, "square" a tap
@@ -381,11 +386,13 @@
     let shuffleFree = 0;
     const tableSound = (kind, n, level = 1, pan = 0) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running" || !(n > 0)) return;
+      const heard = tableLevel;
+      if (heard < .02) return;
       // One landing per rendered batch: a pot's many individual chips must not pile up dozens of identical hits.
       if (kind === "chip" && audio.currentTime < chipQuietUntil) return;
       // Passing a table never takes a voice reserved for play or delays the next seated riffle.
       if (level < 1 && kind !== "shuffle" && kind !== "square") {
-        if (level > .02) foley?.play(kind, false, pan, 0, level, SHUFFLE_SPARE);
+        if (level * heard > .02) foley?.play(kind, false, heard < 1 ? tablePan : pan, 0, level * heard, SHUFFLE_SPARE);
         return;
       }
       if (kind === "riffle") {
@@ -393,11 +400,11 @@
         riffleUntil = audio.currentTime + .75;
       }
       if (kind === "shuffle" || kind === "square") {
-        if (!(level > 0.02) || audio.currentTime < shuffleFree) return;
-        if (foley?.play("chip", false, pan, 0, (kind === "square" ? 1 : 0.7) * level, SHUFFLE_SPARE)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
+        if (!(level * heard > 0.02) || audio.currentTime < shuffleFree) return;
+        if (foley?.play("chip", false, heard < 1 ? tablePan : pan, 0, (kind === "square" ? 1 : 0.7) * level * heard, SHUFFLE_SPARE)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
         return;
       }
-      foley?.play(kind);
+      foley?.play(kind, false, tablePan, 0, heard);
     };
     // Raw public transitions arrive before the dealer's staged result. The final call/check must still sound
     // when settlement has already cleared contributions and the displayed board is catching up.
@@ -623,7 +630,7 @@
         }
         Promise.all([audio.resume(), foley.prepare()]).then(() => {
           // (a chip landing to say the table's sounds are on; the action reaching the visitor plays none)
-          if (confirm && !disposed && epoch === soundEpoch && sound.checked) cue("chip");
+          if (confirm && !disposed && epoch === soundEpoch && sound.checked) cue("chip", false, true);
         }).catch(() => {
           if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
         });
@@ -945,6 +952,7 @@
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
     return { setSeatedHud, openRules, tableSound,
       get tableSounds() { return sound.checked; },
+      setTableLevel(level, pan = 0) { tableLevel = level; tablePan = pan; },
       toggleTableSounds() { sound.click(); },
       dealerTurnSound() {
         if (sound.checked && !BL.sound.muted && audio?.state === "running") foley?.play("turn", true, 0, 0, .6);
