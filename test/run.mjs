@@ -56337,18 +56337,32 @@ const integrationChecks = async BL => {
   pool.drawNames(quietOverlay, () => null);
   record("remote nameplates: hidden and unprojectable peers leave the canvas font alone", fontWrites === 0 && !pool.nameplate(72));
   record("integration remotes: exterior shares one body and collision actor",pool.stats().remotePlayers===1&&pool.actors().length===1);
-  const jetNodes=()=>{const out=[],walk=n=>{if(n.geometry===BL.hubModels.jetpack())out.push(n);for(const c of n.children)walk(c);};walk(sceneRoot);return out;};
-  records.get(72).jet=5;pool.update(.1);
-  const pack=jetNodes()[0],flame=pack&&pack.children[0];
-  const burning=!!pack&&pack.visible&&flame.visible&&flame.scale.y>0;
-  records.get(72).jet=1;pool.update(.1);const worn=!!pack&&pack.visible&&!flame.visible;
-  records.get(72).jet=0;pool.update(.1);const off=!!pack&&!pack.visible&&!flame.visible&&jetNodes().length===1;
+  // A follower has its own jetpack under a separate scene root. Inspect only this player's rig.
+  const rigNodes = (root) => {
+    const nodes = [];
+    const walk = node => {
+      nodes.push(node);
+      for (const child of node.children) walk(child);
+    };
+    walk(root);
+    return nodes;
+  };
+  const playerPack = () => {
+    const packs = rigNodes(pool.body(72).root).filter(node => node.geometry === BL.hubModels.jetpack());
+    return packs.length === 1 ? packs[0] : null;
+  };
+  records.get(72).jet = 5; pool.update(.1);
+  const pack = playerPack(), flame = pack?.children[0];
+  const burning = !!pack?.visible && flame.visible && flame.scale.y > 0;
+  records.get(72).jet = 1; pool.update(.1);
+  const worn = !!pack?.visible && !flame.visible && playerPack() === pack;
+  records.get(72).jet = 0; pool.update(.1);
+  const off = !!pack && !pack.visible && !flame.visible && playerPack() === pack;
   record("integration remotes: another player's jetpack shows while they wear it, with its flame while it burns, and goes when they take it off, on one reused node",
     burning&&worn&&off,JSON.stringify({burning,worn,off}));
   // Their weapons: the one in hand, the gun's bananas by count and the arm raised to aim; their shots replay through
   // the crew with no hits and their strike swings the arm and settles.
-  const remoteRig=sceneRoot.children[0],nodes=[];
-  (function walk(n){nodes.push(n);for(const c of n.children)walk(c);})(remoteRig);
+  const remoteRig = pool.body(72).root, nodes = rigNodes(remoteRig);
   const isRound=c=>Object.hasOwn(c,"ammoPopAt"),gunNode=nodes.find(n=>n.children.some(isRound));
   const clubGeometry=BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin")).parts.club.geometry;
   const armR=nodes.find(n=>n.children.some(c=>c.geometry===clubGeometry)),clubNode=armR&&armR.children.find(c=>c.geometry===clubGeometry);
@@ -56437,7 +56451,11 @@ const integrationChecks = async BL => {
   peer.g[0]=0;peer.g[1]=peer.g[5]=0;companions.update(2);const awake=rig.debug.lounge==="";
   record("integration remote gorilla: one managed rig replaces only the companion; streamed climb, airborne run, swim, sleep and wake reach the rig and retain its geometry",one&&distinct&&climbing&&airborne&&swimming&&sleeping&&awake,JSON.stringify({one,distinct,climbing,airborne,swimming,sleeping,awake}));
   peer.body="w-s-bitcoin";peer.bodyKind="ooga";peer.g=null;companions.update(.1);
-  const switchedBack=disposed===1&&!rig.root.parent&&hides.length===2&&!hides[1][1]&&sceneRoot.children.length===1&&sceneRoot.children[0]!==rig.root&&owner.override==="away"&&owner.remoteControlled&&oogaPoses===1;
+  const returnedBody = companions.body(peer.id), expectedRoots = [returnedBody?.root];
+  if (returnedBody?.parts?.dog) expectedRoots.push(returnedBody.parts.dog);
+  const restoredRoots = sceneRoot.children.length === expectedRoots.length && expectedRoots.every(node => sceneRoot.children.includes(node));
+  const switchedBack = disposed === 1 && !rig.root.parent && hides.length === 2 && !hides[1][1] && restoredRoots
+    && returnedBody.root !== rig.root && owner.override === "away" && owner.remoteControlled && oogaPoses === 1;
   records.clear();companions.update(.1);companions.dispose();BL.net=oldNet;
   record("integration remote gorilla: switching back disposes the rig and restores the NPC companion; the new Ooga reserves and then restores its own local copy without nodes or actors left",switchedBack&&owner.override===null&&!owner.remoteControlled&&!sceneRoot.children.length&&!companions.actors().length,JSON.stringify({switchedBack,disposed,hides,nodes:sceneRoot.children.length,actors:companions.actors().length}));
   // Rule: with the hub's `ghost` hook a remote driver's NPC keeps its own track (never away, never remote-marked, its
