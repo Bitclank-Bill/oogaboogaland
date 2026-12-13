@@ -3214,7 +3214,7 @@
     if (arms.active === "sword") { const d = ROWS.from + i * ROWS.step, side = (i % 2 ? 1 : -1) * ROWS.half; tx = p.x + fx * d - fz * side; tz = p.z + fz * d + fx * side; }
     else { const a = yaw + STAR.order[i] * Math.PI * 2 / 5; tx = p.x + fx * STAR.ahead + Math.sin(a) * STAR.r; tz = p.z + fz * STAR.ahead + Math.cos(a) * STAR.r; }
     const ty = env.ground(tx, tz, feet + 3);
-    if (arms.active === "wand" && purse.level("wand") >= LEVELS.max) { strikeAt(tx, ty > feet - 30 ? ty : feet, tz); return; }
+    if (arms.active === "wand" && purse.level("wand") >= LEVELS.max) { strikeAt(tx, ty > feet - 30 ? ty : feet, tz, i === 0); return; }
     const sky = !!env.impact, x = tx - fx * 3, y = (ty > feet - 30 ? ty : feet) + (sky ? STAR.high : RAIN.low), z = tz - fz * 3;
     const list = bolts();
     let b = list[0];
@@ -3421,14 +3421,15 @@
   const strikePool = () => {
     if (!strikes.length || strikes[0].n.parent !== env.root) {
       strikes.length = 0;
-      for (let i = 0; i < LIGHTNING.count; i++) { const n = createNode({ geometry: KM.lightning(i % LIGHTNING.variants), visible: false, sightHidden: true }); addChild(env.root, n); strikes.push({ n, foe: null, pt: { x: 0, y: 0, z: 0, dead: 0, point: true }, wait: 0, t: 0, flick: 0 }); }
+      for (let i = 0; i < LIGHTNING.count; i++) { const n = createNode({ geometry: KM.lightning(i % LIGHTNING.variants), visible: false, sightHidden: true }); addChild(env.root, n); strikes.push({ n, foe: null, pt: { x: 0, y: 0, z: 0, dead: 0, point: true, heard: true }, wait: 0, t: 0, flick: 0 }); }
     }
   };
   // One bolt sent down on the ground at x, y, z (the top wand's loadup let go, a point of its star): every enemy within
-  // `STAR.splash` m of it struck, as an enemy a bolt lands on is; false with every bolt still standing.
-  const strikeAt = (x, y, z) => {
+  // `STAR.splash` m of it struck, as an enemy a bolt lands on is; false with every bolt still standing. Only the
+  // first of a star is heard (`heard`), so its five come down as one strike of thunder.
+  const strikeAt = (x, y, z, heard) => {
     strikePool();
-    for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; if (s.foe) continue; s.pt.x = x; s.pt.y = y; s.pt.z = z; s.foe = s.pt; s.wait = 0; s.t = 0; return true; }
+    for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; if (s.foe) continue; s.pt.x = x; s.pt.y = y; s.pt.z = z; s.pt.heard = heard; s.foe = s.pt; s.wait = 0; s.t = 0; return true; }
     return false;
   };
   const lightningUpdate = (dt) => {
@@ -3451,7 +3452,7 @@
           foeHurt(k, damageOf(w) * LIGHTNING.hard, k.x - e.x, k.z - e.z, 0, false, true);
           if (k.dead < 0) k.frozen = LIGHTNING.freeze;
         }
-        env.audio().lightningHit(e.x, e.y + 1, e.z);
+        if (!e.point || e.heard) env.audio().lightningHit(e.x, e.y + 1, e.z);
         const y = env.ground(e.x, e.z, e.y + 1.5), at = y > e.y - 3 && y < e.y + 3 ? y : e.y;
         // The ground's burst is seen, not heard: the strike's own thunder is its sound.
         if (env.impact) env.impact(e.x, at, e.z, e.point ? STAR.bolt : LIGHTNING.burst, true);
