@@ -649,6 +649,9 @@ float frostGrain(vec2 p) {
   vec2 uv=.002+.996*(1.0-abs(mod(p,2.0)-1.0));
   return dot(texture(uCanvasImage,vec2(uv.x/3.0,uv.y)).rgb,vec3(.24,.58,.18));
 }
+vec3 vaultFrost(float cloud,float vein) {
+  return mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.18,.78,cloud))+vec3(.26,.37,.40)*vein;
+}
 uniform vec2 uFrostZ;
 flat in vec4 vVoxel;
 uniform float uWindTime;
@@ -1548,7 +1551,7 @@ void main() {
     }
     float cloud=clamp(.72*g0+.28*deep+.08*(deep-.5),0.,1.);
     float vein=smoothstep(.58,.9,g0)*(.45+.55*deep);
-    vec3 frost=mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.18,.78,cloud))+vec3(.26,.37,.40)*vein;
+    vec3 frost=vaultFrost(cloud,vein);
     // Fine relief from the photograph's own gradient catches the light.
     float relief=clamp(.5+18.*(tilt.x-tilt.y),0.,1.);
     float glint=pow(max(dot(reflect(-uLightDir,n),eye),0.),24.)*uDirectStrength;
@@ -1614,6 +1617,13 @@ void main() {
     float bubbles=smoothstep(.81,.91,grain)*(1.-smoothstep(.15,.65,length(fwidth(core))*57.));
     vec3 crystal=iceLight(through)*absorb*(trapped?vec3(.55,.8,.95):vec3(1.));
     crystal+=vec3(.66,.83,.99)*(.5*smoothstep(.46,.79,cloud)+crack*.24+bubbles*.72)*(1.-exp(-4.*icePath));
+    // The turning bear's atlas holds distances, not a photograph. Tint the
+    // refracted interior with the vault dyes using the cuts in local space.
+    if(iceVolume) {
+      float vein=clamp(crack+.48*ridge+.26*bubbles,0.,1.);
+      vec3 dye=vaultFrost(clamp(.14+.88*cloud,0.,1.),vein);
+      crystal=mix(crystal,dye*(1.25+.25*vParams.x),.64*(1.-exp(-5.*icePath)));
+    }
     // The upper softbox lights the brow, shoulders and clear claw tips as the base turns.
     vec3 key=normalize(vec3(-.55,.85,.75)+.28*eye),rim=normalize(vec3(.75,.45,-.85));
     float lit=max(dot(facet,key),0.),back=max(dot(facet,rim),0.);

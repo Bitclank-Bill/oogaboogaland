@@ -5044,7 +5044,7 @@
         const z=bear.pedestal.position.z,dx=p.x,dz=p.z-z,c=Math.cos(turn),s=Math.sin(turn);
         p.x=dx*c+dz*s;p.z=z+dz*c-dx*s;avatar.root.rotation.y+=turn;
       }
-      bear.update(yaw,BL.chain.snapshot,now,camera);
+      bear.update(yaw,BL.chain.snapshot,now,camera,calm?Infinity:blockAge);
     }
     if(crossingBridge.root.visible)crossingBridge.scroll?.(elapsed,calm);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);

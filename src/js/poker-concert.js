@@ -2,7 +2,7 @@
 (() => {
  "use strict";
  const BL=window.BL;
- const build=(deck,z,posts,lite)=>{
+ const build=(deck,z,posts,lite,rug)=>{
  const M=BL.models,sc=BL.scene,pi=Math.PI,TAU=2*pi;
  const board=BL.pokerPerformance.board;
  const brass="#d49b48",ink="#20232b",gold="#ffda87",wood="#572823",green="#103d36",red="#79233b",opal="#ffdf9a";
@@ -87,7 +87,7 @@
  // The apron, footlights and carpet share one oval. Use short, faceted
  // lenses instead of a full lathed sphere for every bulb.
  const stageZ=BL.pokerTreasuryLayout.outline.stageZ,band=put(deck,null,0,0,stageZ),v=[];
- const bronze="#84512d",pine="#082927";
+ const bronze="#84512d",pine="#082927",bulbs=[];
  const lens=(x,y,z,r,c=opal,e=1.15)=>lat(x,y,z,[[0,-r],[r,0],[0,r]],c,e,8);
  const stageRing=(profile,c,e)=>{
    const g=lat(0,0,0,profile,c,e,64);
@@ -105,7 +105,8 @@
  const edge=(a,r,y)=>[r*Math.sin(a),y,r*2.71/6.15*Math.cos(a)];
  for(let k=0;k<48;k++){
    const a=TAU*k/48,x=6.026*Math.sin(a),z=2.66*Math.cos(a);
-   v.push(lens(x,.237,z,.083,bronze,.52),lens(x*1.009,.237,z*1.022,.061));
+   v.push(lens(x,.237,z,.083,bronze,.52));
+   bulbs.push(lens(x*1.009,.237,z*1.022,.061));
    const angle=a+pi/48;
    v.push(rot(box(0,0,0,.072,.072,.072,brass,.53),pi/4,...edge(angle,6.03,.236)));
  }
@@ -145,6 +146,17 @@
    const [x,h]=arc[j];
    v.push(beam([0,1.08,-1.407],[x,h-.19,-1.407],.024,brass,.54));
  }
+ // A scalloped fan crowns the sounding board. Flush amber cabochons
+ // follow the rise of the arch and share a single dimmer with the footlights.
+ for(let i=-8;i<=8;i++){
+   const x=i*.29,y=crown(x),h=.16+.73*(1-Math.abs(i)/9)**2;
+   const u=x*1.12,tip=y+h;
+   const blade=(w,base,peak,z,c,e)=>M.moved(M.prism([[x-w,y+base],[x+w,y+base],
+     [u+w,tip+peak-.114],[u,tip+peak],[u-w,tip+peak-.114]],.047,c,e),0,0,z);
+   v.push(blade(.15,-.14,0,-1.56,brass,.58),blade(.119,-.063,-.046,-1.524,pine,.51),
+     beam([x,y,-1.49],[u,tip-.085,-1.49],.022,gold,.66));
+   if(i%2===0)bulbs.push(lens(u,tip-.082,-1.463,i?.036:.06,"#ffe7af",.93));
+ }
  // The lyre is repeated in miniature on the audience side of each desk.
  function lyre(scale,y,z){
    const parts=[];
@@ -161,6 +173,15 @@
    const g=M.merge(...parts);
    for(let j=0;j<g.verts.length;j++)g.verts[j]*=scale;
    return M.moved(g,0,y,z);
+ }
+ // Paired sprays of gilded leaves pick up the lyre on the wing curtains.
+ for(const side of [-1,1]){
+   for(let j=0;j<5;j++){
+     const a=side*(.76+j*.139),r=1.16+.135*j;
+     const x=Math.sin(a),y=Math.cos(a)*.62;
+     v.push(M.moved(M.prism([[x*.81,3.39+y*.81],[x*r-.058,3.39+y*r-.068],
+       [x*(r+.21),3.39+y*(r+.21)],[x*r+.058,3.39+y*r+.068]],.028,j%2?brass:gold,.61),0,0,-1.36));
+   }
  }
  const crestY=3.39;
  const medal=(r,z,c,e)=>M.moved(M.turnedX(lat(0,0,0,[[r,-.049],[r,0],[r*.966,.017],[0,.017]],c,e,32),pi/2),0,crestY,z);
@@ -184,7 +205,7 @@
    v.push(box(side*4.09,2.145,-1.487,2.03,3.45,.136,"#481426",.41));
    const cloth=M.geometry(),folds=[];
    for(let k=0;k<=24;k++){
-     const t=k/24,z=-1.192+.081*Math.cos(k*pi/2);
+     const t=k/24,z=-1.192+.119*Math.cos(k*pi/2);
      const column=[[3.14+1.86*t,.411,z],[3.74+1.23*t,1.29,z-.025],
        [4.26+.59*t,1.94,z-.072],[3.65+1.32*t,2.59,z],[3.11+1.92*t,3.92,z]];
      folds.push(column.map(([x,y,d])=>M.pushVert(cloth,side*x,y,d)));
@@ -194,6 +215,11 @@
        M.face(cloth,ids,c,{emissive:.44});
        M.face(cloth,ids.slice().reverse(),c,{emissive:.41});
      }
+   }
+   // Swept gold piping along the drawn edge and a cord above the tassel.
+   for(const [x,y,u,h] of [[3.14,.411,3.74,1.29],[3.74,1.29,4.26,1.94],
+     [4.26,1.94,3.65,2.59],[3.65,2.59,3.11,3.92]]){
+     v.push(beam([side*x,y,-1.052],[side*u,h,-1.052],.033,brass,.56));
    }
    v.push(cloth,box(side*4.56,1.942,-1.189,.693,.15,.239,brass,.63),
      rot(box(0,0,0,.192,.192,.065,gold,.73),pi/4,side*4.32,1.942,-1.043),
@@ -253,6 +279,7 @@
    v.push(rot(box(0,0,0,.415,.415,.051,bronze,.58),pi/4,x,2.17,-1.585),
      rot(box(0,0,0,.251,.251,.04,gold,.68),pi/4,x,2.17,-1.622));
  }
+ const lamps=put(band,M.merge(...bulbs));
  put(band,M.merge(...v));
  const {wings,lounges,couches,coffee}=BL.pokerTreasuryLayout.outline,visitors=[];
  const floor=BL.pokerTreasuryLayout.bounds.deck;
@@ -262,9 +289,13 @@
  const seatYaw=(wing,x,dz)=>Math.atan2(Math.sign(wing.x)*BL.pokerTreasuryLayout.deck.pokerX-wing.x-x,rowZ-wing.z-dz);
  const counter=put(deck,null,bar.x,0,bar.z),salon=put(deck,null,booth.x,0,booth.z);
  const plush="#a03950",lacquer="#371f28",jade="#175447";
- const rug=M.merge(oval(0,.018,0,6.28,.028,4.96,brass),oval(0,.041,0,6.14,.025,4.82,red),
-   oval(0,.058,0,5.81,.015,4.5,"#bd7845"),oval(0,.069,0,5.73,.014,4.43,"#552037"));
- put(counter,rug);put(salon,rug);
+ // Give all six rugs one woven surface. Keep them outside the stage's
+ // Canvas depth layer so both renderers can use the pile texture.
+ const layRug=(x,z,yaw,span=1)=>{
+   const mat=put(deck,rug,x,.076,z,yaw);
+   mat.rotation.x=-pi/2;mat.scale.x=span;
+ };
+ layRug(bar.x,bar.z,0);layRug(booth.x,booth.z,0);
  const parts=[box(0,1.51,-1.56,4.77,2.94,.26,wood),box(0,1.67,-1.4,4.52,2.49,.12,green)];
  for(const h of [.89,1.64,2.39,2.98]){
    parts.push(box(0,h,-1.32,4.88,.112,.61,wood),box(0,h,-1,4.92,.043,.035,brass,.66),
@@ -321,16 +352,6 @@
    const z=front(x)+1.17,node=put(counter,stool,x,0,z);
    visitors.push({node,label:"Minuet bar",x:bar.x+x,z:bar.z+z,floor,top:.885,yaw:seatYaw(bar,x,z)});
  }
- // A woven lozenge border follows the oval rug. Each repeat has four
- // shaded leaves, drawn into one shallow mesh above the pile.
- const border=M.geometry(),weave=["#875056","#ad8362","#67424b","#8f6758"].map(BL.math.hexToRgb);
- const thread=(angle,radius)=>M.pushVert(border,2.86*radius*Math.cos(angle),.079,2.24*radius*Math.sin(angle));
- for(let i=0;i<48;i++){
-   const a=i*TAU/48,b=(i+1)*TAU/48,mid=(a+b)/2;
-   const ends=[thread(a,.97),thread(mid,.93),thread(b,.97),thread(mid,1)],center=thread(mid,.97);
-   for(let j=0;j<4;j++)M.face(border,[ends[j],ends[(j+1)%4],center],weave[(i+j)%4],{emissive:.29});
- }
- put(salon,border);
  // The booth and both heights of couch use the same walnut frame, piped
  // velvet and rolled arms. Each cushion stays a separate selection target.
  const padded=(x,y,z,w,h,d,tone,bevel)=>M.bevelBox({w,h,d,color:tone,bevel,emissive:.37,offset:{x,y,z}});
@@ -458,6 +479,24 @@
  };
  const patrons=[guestAt(visitors[1],"lady-1"),guestAt(visitors[2],"highroller-7"),
    guestAt(visitors[4],"suit-2"),guestAt(visitors[7],"lounge-6")];
+ // The booth listeners have free hands. Let them applaud after all four
+ // parts release, and leave the bar guests available for tray service.
+ const listeners=patrons.slice(2).map(r=>({r,left:BL.math.quat.create(),right:BL.math.quat.create(),
+   elbow:r.parts.forearmL.rotation.x}));
+ function applaud(t,amount){
+   for(let i=0;i<listeners.length;i++){
+     const {r,left,right,elbow}=listeners[i],p=r.parts,h=r.traits.height;
+     if(!amount){
+       p.armL.quaternion=p.armR.quaternion=null;
+       p.forearmL.rotation.x=p.forearmR.rotation.x=elbow;
+       continue;
+     }
+     const gap=.087+.088*(1-Math.cos(t*(i?17:19)+i*1.7));
+     const x=h*lerp(.32,gap,amount),y=h*lerp(.21,.48,amount),z=h*lerp(.32,.405,amount);
+     BL.crew.reachArm(r,p.armL,p.forearmL,left,x,y,z,.76,-1,-.2);
+     BL.crew.reachArm(r,p.armR,p.forearmR,right,-x,y,z,-.76,-1,-.2);
+   }
+ }
  // A matching pair of fluted pedestals sits inside the ends of each top.
  const regulars=[],coffeeY=1.11,lowTable=[salonTop(coffee.w,coffee.d,coffeeY)];
  for(const x of [-.81,.81]){
@@ -503,8 +542,7 @@
  for(let i=0;i<couches.length;i++){
    const place=couches[i],bay=put(deck,null,place.x,0,place.z,place.yaw);
    const span=place.front?1.26:1;
-   put(bay,rug,0,0,-.79).scale.x=span;
-   put(bay,border,0,0,-.79).scale.x=span;
+   layRug(place.x-.79*Math.sin(place.yaw),place.z-.79*Math.cos(place.yaw),place.yaw,span);
    put(bay,place.front?frontTrim:trim);
    // Only the furniture stretches on the four-seater. Keep the lamp,
    // glasses and coasters round, with a free coaster on each service route.
@@ -1475,6 +1513,7 @@
      quat.fromAxisAngle(n.quaternion,0,1,0,Math.atan2(dz,distance));
      quat.multiply(n.quaternion,fingerTurn,n.quaternion);
    }
+   return finish;
  }
  musicians.push(perform);
  if(cello)put(seat,M.merge(...chair));
@@ -1489,7 +1528,14 @@
    const lead=active ? music.cue(movement,time*100) : 0;
    const answer=active && detail ? detail*music.cue(movement,time*100-23) : 0;
    const accent=active ? music.phrase(movement,time*100) : 0;
-   for(let i=0;i<4;i++)musicians[i](time,parts && parts[i],detail,calm,movement,i ? answer : lead*detail,accent);
+   let release=active?1:0;
+   for(let i=0;i<4;i++){
+     const finish=musicians[i](time,parts && parts[i],detail,calm,movement,i ? answer : lead*detail,accent);
+     release=Math.min(release,finish);
+   }
+   lamps.glow=active?.93+.18*accent:.75;
+   const remaining=active?clock.movementDuration(movement)-clock.movementTime(t):0;
+   applaud(time,release*smooth(remaining,0,.46));
  };
  if(lite){
    // The stage, bar and listening booth share one depth buffer in Canvas.
