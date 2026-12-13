@@ -552,7 +552,10 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
   box-shadow:0 2px 6px #000,inset 0 0 0 2px #431c10;
   background:radial-gradient(circle at 34% 26%,#ffdeb7,#af3920 30%,#5f110f 69%,#220909)
 }
-#poker .rail-ticket[data-page=machine] .rail-dial {row-gap:0}
+#poker .rail-ticket[data-page=machine] .rail-dial {row-gap:0;grid-template-columns:repeat(3,minmax(0,1fr))}
+#poker .rail-ticket[data-page=machine] .rail-dial:not(:has(>button:nth-last-child(3))) {grid-template-columns:1fr 1fr}
+#poker .rail-ticket[data-page=machine] .rail-lever {width:94%;min-height:44px;margin:0}
+#poker .rail-ticket[data-page=machine] button:disabled {opacity:.58}
 #poker .rail-ticket[data-page=machine] output {min-height:2.8em;margin:.55rem 0;line-height:1.32}
 #poker .rail-ticket[data-page=machine] p {margin-bottom:.18rem}
 #poker .rail-ticket .rail-actions {margin-top:.46rem;padding-top:.55rem}

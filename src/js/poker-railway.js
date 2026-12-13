@@ -206,7 +206,7 @@
     const ctx=canvas.getContext("2d"),H=canvas.height*512/canvas.width;
     ctx.scale(canvas.width/512,canvas.width/512);
     const surface=g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:0};
-    add(root,g,x,y,z,yaw);
+    const face=add(root,g,x,y,z,yaw);
     const paint=(a,b="")=>{
       const wash=ctx.createLinearGradient(0,0,0,H);
       wash.addColorStop(0,"#080d10");wash.addColorStop(.21,"#243336");
@@ -223,7 +223,7 @@
       if(b){ctx.fillStyle=gold;ctx.font="bold "+Math.min(38,H*.199)+"px monospace";ctx.fillText(b,256,H*.73,456);}
       surface.version++;
     };
-    paint(title,line);return paint;
+    paint.face=face;paint(title,line);return paint;
   };
   const arch=(p,x,y,z,w,h,depth)=>{
     for(const s of [-1,1])p.push(box(x+s*w,y+h*.5,z,.28,h,depth,iron),box(x+s*w,y+h-.2,z,.46,.26,depth+.14,gold));
@@ -701,6 +701,17 @@
       }
       if(!lite && i<cars.length)board(n,-1.744,1.71,0,-pi/2,5.2,.95,cars[i].toUpperCase());
     }
+    // Shattered amber glints on the basin, clipped by its walkable piers.
+    const glints=[],reflections=[],vents=[],embers=[];
+    for(let j=0;j<24;j++){
+      const u=j/24;
+      glints.push(box(-u*4,0,3.9*Math.sin(j*17.71),.032+u*.042,.009,.19+.52*(1-u),j%4?"#d98d41":"#ffd785",.78));
+    }
+    const streak=mesh(...glints);
+    for(let j=1;j<train.length;j++)reflections.push(add(root,streak,0,BL.pokerFloor.TOP+.034,0));
+    for(let j=0;j<(lite?4:8);j++)vents.push(add(loco,plume));
+    const coal=mesh(box(0,0,0,.039,.062,.041,fire,1));
+    for(let j=0;j<(lite?4:11);j++)embers.push(add(loco,coal));
     const steam=[],sparks=[];
     const fleck=mesh(box(0,0,0,.05,.06,.32,fire,1));
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
@@ -714,9 +725,14 @@
         const gap=i>=cars.length && impact>=0?Math.max(0,1-impact)*6:0;
         const n=train[i],z=front+i*(10-.21*brake)+gap;
         n.visible=Math.abs(z)<54 && i<cars.length+extra;
+        if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11;
         if(!n.visible)continue;
         if(i){
           const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
+          const glint=reflections[i-1];
+          glint.position.z=z;glint.position.x=trackX(z)-2.2;
+          glint.scale.z=.93+.12*Math.sin(t*3+i);
+          glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
           windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;
           if(i>=cars.length)flares[i-cars.length].glow=impact<0?0:Math.max(0,1-Math.abs(impact-1)*3)*4;
         }
@@ -724,7 +740,19 @@
       }
       if(loco.visible){
         bell.rotation.x=calm?0:.46*Math.sin(t*4.8);
-        gear(spin);
+        gear(spin+(calm?0:brake*.047*Math.sin(t*36)));
+        for(let j=0;j<vents.length;j++){
+          const n=vents[j],side=j%2?1:-1,u=(t*1.63+j*.32)%1;
+          n.visible=!calm && (brake>.24 || Math.sin(spin+side*1.8)>.41);
+          n.position.x=side*(.68+u*.64);n.position.y=3.92+1.59*u;n.position.z=-.48+u*u;
+          n.rotation.y=-pi/2;n.rotation.z=u+side;
+          n.scale.x=.099+.51*u;n.scale.y=.33+.64*u;n.smokeOpacity=.67*(1-u);
+        }
+        for(let j=0;j<embers.length;j++){
+          const n=embers[j],u=(t*1.24+j*.39)%1;
+          n.visible=!calm;n.position.x=Math.sin(j*19+u*.43)*1.33;n.position.z=2.36;
+          n.position.y=2.56+u*.77;n.glow=2.1*(1-u);
+        }
         live.glow=calm?1:1.3+.3*Math.sin(t*11);
         for(let i=0;i<jets.length;i++){
           const n=jets[i],s=i%2?1:-1,u=(t*1.86+i*.39)%1;
@@ -1096,6 +1124,14 @@
       glyphs.push(row);
     }
     yield;
+    // A flush copper return from the engines to the foot of the viaduct.
+    const race=[],inlay=mesh(box(0,0,0,1.08,.019,.079,fire,1)),pipes=[];
+    for(let j=0;j<32;j++){
+      const z=j<18?28.6-j*1.4:4,x=j<18?34.6:34.6-(j-17)*1.24;
+      pipes.push(box(x,.022,z,j<18?.144:1.26,.032,j<18?1.42:.144,copper));
+      race.push(add(root,inlay,x,.045,z,j<18?pi/2:0));
+    }
+    add(root,mesh(...pipes));
     const parcels=lite?3:7;
     for(let i=0;i<5;i++){
       for(let k=0;k<parcels;k++)jets.push(add(root,vapour,40,6.4,5.14+i*6.3,-pi/2));
@@ -1169,6 +1205,11 @@
         n.rotation.z=calm?angle:BL.math.damp(n.rotation.z,angle,14,dt);
       }
       const party=age>=0 && age<30,beat=party && !calm;
+      for(let j=0;j<race.length;j++){
+        const u=Math.abs(age-9.5-j*.187);
+        race[j].visible=beat && u<1.21;
+        if(race[j].visible)race[j].glow=(1.21-u)*2.49;
+      }
       for(let i=0;i<5;i++){
         for(let k=0;k<parcels;k++){
           const u=(age-9-i*.69-k*.21)/4,n=jets[i*parcels+k];
@@ -1205,7 +1246,8 @@
       }
     };
     const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
-    const dispatch=(front,t,calm,speaker,block)=>{
+    const dispatch=(front,t,calm,speaker,block,age)=>{
+      departure.face.scale.y=calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5)));
       miner.pose(t,calm,speaker===-2);
       if(block){
         if(remaining!==-block)departure("BLOCK  "+block,"WITNESSED AT STATION 21");

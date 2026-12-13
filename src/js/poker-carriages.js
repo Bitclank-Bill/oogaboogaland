@@ -789,9 +789,9 @@
       vista(p,distance,chapter,elapsed,calm);
       cabDetail.visible=driver.root.visible=p.z<16;
       if(driver.root.visible)stoke(elapsed,braking,calm,supper);
-      if(driver.root.visible)driver.pose(elapsed,calm,speaker===0,braking,-.077);
+      if(driver.root.visible)driver.pose(elapsed,calm,speaker===0 || braking>.15,braking,-.077+.44*braking);
       if(keeper.visible && p.z>106)accountant.pose(elapsed,calm,speaker===12);
-      brake.rotation.x=braking*1.37;
+      brake.rotation.x=braking*(1.37+(calm?0:.052*Math.sin(elapsed*31)));
       for(let j=0;j<exhaust.length;j++){
         const n=exhaust[j],u=(elapsed*1.21+j*.37)%1;
         n.visible=braking>.26 && !calm;
