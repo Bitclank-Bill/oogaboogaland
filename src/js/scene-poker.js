@@ -2334,7 +2334,8 @@
   // Hoisted, so the per-frame sorts allocate nothing: nearest first, then the list sent in ascending order.
   const byDistance = (a, b) => nearDist[a] - nearDist[b], ascending = (a, b) => a - b;
   let hallCount,pokerPlaces,blackjackPlaces;
-  const onGamingFloor=i=>i>=hallCount ? roofLevel() && rollerState?.admitted : salon<0 && !upperView();
+  const onTrain=()=>journey?.aboard || journey?.moving;
+  const onGamingFloor=i=>!onTrain() && (i>=hallCount ? roofLevel() && rollerState?.admitted : salon<0 && !upperView());
   let gameTables;
   // Voice ids 0–14 belong to the original hall. Keep terrace tables in their own range.
   const pokerVoiceId = i => i < hallCount ? i : 16+i-hallCount;
@@ -3426,14 +3427,14 @@
     finally { if (visitId === visit) { pendingLive = null; connecting = false; if (panel) { panel.setConnecting(false); updatePanel(); } } }
   };
   const action = (name, value, expectedVersion) => {
-    // Table shortcuts must not teleport a visitor out of the railway's camera and controls.
-    if ((journey?.aboard || journey?.moving) && ["den-sit", "watch-sit", "sit-chair", "quick", "join", "seat", "return", "practice"].includes(name)) {
-      hud.toast("Return to Station 21 before taking a table seat.");
-      return;
-    }
     if (blackjack?.active) { if (name === "den-sit" || name === "watch") hud.toast("Leave the blackjack table first."); return; }
     if(liftRide)return;
     if (name === "watch-close") { watch(-1); return; }
+    if (onTrain() && (name === "den-sit" || name === "watch" || name === "watch-sit" || name === "sit-chair" ||
+        name === "seat" || name === "join" || name === "quick" || name === "return" || name === "practice")) {
+      hud.toast("Return to Station 21 before using a table.");
+      return;
+    }
     if (salon >= 0 && !(roofLevel() && rollerState?.admitted)) { hud.toast("Return to the gaming floor to use a table."); return; }
     if (name === "redraw") { updatePanel(); return; }
     if (name === "watch") { if (value < 0 || onGamingFloor(value)) watch(value); return; }

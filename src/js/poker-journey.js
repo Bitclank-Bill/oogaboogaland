@@ -53,7 +53,7 @@
     // Inspect poses at room cadence, not the (potentially much faster) frame rate.
     let speaker=null,nextPedal=0,preview=-1,tour=-1,rehearsal=false,still=false,axle=0;
     const dialog=document.createElement("dialog");
-    dialog.className="rail-ticket";document.getElementById("poker").append(dialog);
+    dialog.className="poker-leave rail-ticket";document.getElementById("poker").append(dialog);
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
     let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,printed=0,phase=-1,shiftRound=0;
     let brakeView=false,braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,whistleAt=-Infinity,hinted=false;
@@ -106,16 +106,19 @@
       speaker=null;
       dialog.classList.toggle("rail-closeup",name==="engine" || name==="machine" || name==="portrait" || name==="case" || name==="halving" || name==="desk");
       dialog.dataset.page=name;dialog.replaceChildren();dialog.setAttribute("aria-label",title);
-      const dismiss=button("Close",close);dismiss.className="rail-dismiss";dismiss.setAttribute("aria-label","Close");
-      write("small","THE SOVEREIGN    /    STATION 21");
-      const heading=write("h2",title);heading.tabIndex=-1;
+      const header=write("header","");header.className="poker-rules-head";
+      const titleBlock=write("div","",header);
+      write("small","THE SOVEREIGN    /    STATION 21",titleBlock);
+      const heading=write("h3",title,titleBlock);heading.tabIndex=-1;
+      const dismiss=button("×",close);dismiss.className="rail-dismiss";dismiss.setAttribute("aria-label","Close");
+      header.append(dismiss);
       if(!dialog.open){pilot.controls.reset();pilot.setActive(false);dialog.showModal();}
     };
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss)");
       if(first && !first.className && !["shift","case","machine","engine","ledger","edition"].includes(dialog.dataset.page))first.className="poker-primary";
       dialog.scrollTop=0;
-      dialog.querySelector("h2").focus({preventScroll:true});
+      dialog.querySelector("h3").focus({preventScroll:true});
     };
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
     dialog.addEventListener("keydown",e=>e.stopPropagation());
@@ -124,7 +127,7 @@
     };
     const land=(x,z)=>{
       close();if(avatar.camp.seat)people.standPlayer(avatar);
-      aboard=false;transfer=-1;position(edge+x,z);pilot.setActive(true);pilot.controls.reset();
+      aboard=false;car=0;transfer=-1;position(edge+x,z);pilot.setActive(true);pilot.controls.reset();
       pilot.resetCamera();pilot.turnToward(edge+4,1.2,4);
       if(coach)coach.root.visible=false;
       if(valley)valley.station.shuttle.visible=false;
@@ -135,7 +138,7 @@
         coach.keeper.visible=coach.genesis.visible=false;
         if(t.seals===E.sealMask)coach.reveal();else coach.echo("NEXT CAR","INTEREST DUE");
       }
-      audio.rail(0,p.x,p.z,0);
+      audio.rail(0,edge+10,-2,0);
     };
     const plural=(n,word)=>n+" "+word+(n===1?"":"s");
     const register=()=>{
@@ -219,7 +222,7 @@
         let helpers=0;for(let j=0;j<5;j++)if(mask&(1<<j))helpers++;
         const f=D.shift(shiftRound,v,helpers);
         if(!f.ok){hint.textContent=!v[4]?"Check the maximum reward again.":f.active<3?"Too few powered and cooled rigs.":"Power costs more than your production. Trim waste.";return;}
-        score+=Math.round(f.net*100);sound(3,shiftRound);
+        score+=Math.round(f.net*100);valve(3,shiftRound,shiftRound);
         if(++shiftRound===5){
           previous=score;t.best=Math.max(t.best,score);score=shiftRound=0;t.shifts++;
           award(2);if(t.best>=6500)award(13);
@@ -293,7 +296,7 @@
           result.classList.toggle("rail-success",!excess);
         }
         answer.textContent=message;why.textContent=detail;
-        valley.station.reading(i,reading||message.toUpperCase());sound(3,k);
+        valley.station.reading(i,reading||message.toUpperCase());valve(3,i,k);
         for(let j=0;j<labels.length;j++)strip.children[j+1].setAttribute("aria-pressed",String(k===j));
       };
       labels.forEach((label,k)=>{
@@ -377,7 +380,10 @@
       button("Foundry directions",()=>{close();hud.toast("Cross under the tracks, then follow the turquoise plates to the vault.");});
       collect(extras);done();
     };
-    const sound=(kind,pitch=0)=>audio.rail(kind,p.x,p.z,pitch);
+    // Place the sound at the machine, even when a remote player starts it.
+    const sound=(kind,pitch=0)=>audio.rail(kind,cab,car*10,pitch);
+    const valve=(kind,index,pitch=0)=>audio.rail(kind,edge+36.27,3.4+index*6.3,pitch);
+    const brakeSound=kind=>audio.rail(kind,cab,-1.92,0);
     const pull=()=>{
       close();
       if(sceneClock-braking<12){hud.toast("The brake is recharging.");return;}
@@ -730,21 +736,22 @@
       const tone=b<.8?0:b<4?1:b<8?2:3;
       if(tone!==brakeBeat){
         brakeBeat=tone;
-        if(tone===0)audio.rail(1,cab,-1.92,0);
+        if(tone===0)brakeSound(1);
         if(tone===2){
-          extra=brakeCars||Math.min(4,extra+1);audio.rail(2,cab,-1.92,0);
-          if(aboard || !roof && p.x>=edge && p.x<edge+14 && Math.abs(p.z)<12 && Math.abs(p.y-avatar.baseY)<.5)hud.toast(brakeCars?"Annual interest rises from $2 to $"+(2+brakeCars)+" · "+plural(brakeCars,"interest car"):"CLUNK · Another interest car. You’re not the first to try.");
+          extra=brakeCars||Math.min(4,extra+1);brakeSound(2);
+          const onDeck=!roof && Math.abs(p.y-avatar.baseY)<.3 && p.x>=edge && p.x<edge+14 && p.z>=-6.38 && p.z<=7.91;
+          if(aboard || onDeck)hud.toast(brakeCars?"Annual interest rises from $2 to $"+(2+brakeCars)+" · "+plural(brakeCars,"interest car"):"CLUNK · Another interest car. You’re not the first to try.");
         }
-        if(tone===3 && b<9)audio.rail(0,cab,-1.92,0);
+        if(tone===3 && b<9)brakeSound(0);
         if(coach && tone===2 && brakeCars)coach.gauge("INTEREST DUE","$2 TO $"+(2+brakeCars)+" PER YEAR");
         else if(coach)coach.gauge(tone===3?"EMERGENCY BRAKE":tone===2?"INTEREST DUE":"BRAKING",tone===3?"PULL TO STOP THE TRAIN":"PRESSURE RISING");
       }
       const beat=age<0 || age>=30?-1:age<3?0:age<9?1+Math.floor((age-3)/1.2):age<22?6:age<26?7:8;
       if(phase!==beat){
         phase=beat;
-        if(beat>=1 && beat<=5)audio.rail(3,edge+32,3.4+(beat-1)*6.3,beat+(seed&3));
-        if(beat===7)audio.rail(2,edge+32,20,0);
-        if(beat===8)audio.rail(0,edge+32,20,seed%5);
+        if(beat>=1 && beat<=5)valve(3,beat-1,beat+(seed&3));
+        if(beat===7)audio.rail(2,edge+32,39,0);
+        if(beat===8)audio.rail(0,edge+32,39,seed%5);
       }
       // Integrate the brake deficit, then regain timetable phase over the next 12 s.
       const lag=b<0 || b>=20?0:b<2?b*b/4:b<5?b-1:b<8?4+(b-5)-(b-5)**2/6:5.5*(20-b)/12;

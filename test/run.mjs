@@ -41166,10 +41166,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway;
       const act=()=>d.pilot.action(),advance=s=>__ooga.advance(s,.05);
       const press=name=>{
-        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>n.textContent===name);
+        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>(n.getAttribute("aria-label")||n.textContent)===name);
         if(!b)throw Error("No railway action "+name);
         b.click();
       };
+      // A saved visit can start at the arch before the first build slice.
+      p.x=R.edge;p.y=a.baseY;p.z=4;
+      const cold=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]);
+      const waits=!cold.near() && !cold.use();
+      cold.dispose();
       // Start inside the casino looking through the terrace doorway, then
       // cross the threshold and return without approaching the boarding gate.
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
@@ -41178,6 +41183,9 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=BL.pokerTerrace.inner+2;advance(.5);
       p.x=4;advance(.5);
       const backInside=j.profile.exterior && !j.profile.cabins;
+      p.x=R.edge;p.z=4;advance(.25);act();press("Try Bitcoin mining");
+      const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
+      press("Close");
       p.x=R.edge+11.8;p.z=-4.8;advance(.25);act();
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
       const rates=[25,50,100].every(amount=>{
@@ -41188,7 +41196,9 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       });
       press("Close");
       p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();advance(4);
-      const boarded=j.aboard && Math.abs(p.x-R.cab)<1;
+      for(const name of ["den-sit","quick","seat","join","practice","watch","watch-sit","sit-chair","return"])d.poker.action(name,0);
+      advance(.1);
+      const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
       act();press("Pull emergency brake");advance(.2);
       act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
       press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
@@ -41216,7 +41226,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Close");
       const before=j.ticket.run,now=BL.net.serverNow();
       j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
-      return {doorway,backInside,rates,boarded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
+      const once=before===0 && j.ticket.run===1;
+      // A live ceremony is audible from the valves, never centred on a distant listener.
+      p.x=0;p.z=0;
+      const audio=d.poker.audio,rail=audio.rail,cues=[];
+      audio.rail=(kind,x,z)=>{if(kind===3)cues.push(x);};
+      try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
+      finally { audio.rail=rail; }
+      const spatial=cues.length===1 && cues[0]>R.edge+32;
+      return {waits,doorway,backInside,mining,rates,boarded,spatial,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -61454,8 +61472,9 @@ const emberDenStyles = () => {
   for (const file of ["style.css", "poker-panel.css"]) {
     const css = readFileSync(join(root, "src", file), "utf8").replace(/\/\*[^]*?\*\//g, "");
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (!/poker|htlc/.test(selector) || selector.trim().startsWith("@")) continue;
+      if (!/poker|htlc|\.rail-/.test(selector) || selector.trim().startsWith("@")) continue;
       const at = `${file} ${selector.trim().replace(/\s+/g, " ").slice(0, 110)}`;
+      if (/\.rail-/.test(selector) && /aria-pressed/.test(selector)) off.push(`${at}: use the shared selection style`);
       for (const [, value] of body.matchAll(/border(?:-(?:top|bottom)-(?:left|right))?-radius:\s*([^;]+)/g)) if (!SHAPE.test(value.trim())) off.push(`${at}: border-radius ${value.trim()}`);
       if (/aria-pressed="true"/.test(selector) && /#4fd08f\b/i.test(body)) off.push(`${at}: a chosen look of its own`);
     }
