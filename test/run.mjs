@@ -52568,12 +52568,15 @@ const pokerFoleyChecks = async () => {
   const fresh = (room = false, hold = false, fetcher = null) => {
     const nodes = [], sources = [], pending = [], decoded = [];
     let loads = 0;
-    const node = () => { const n = { connect(to) { this.to = to; }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
+    const node = () => { const n = { outputs: [], connect(to) { this.outputs.push(to); }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
+    const param = () => ({ value: 1, setValueAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
     const ctx = { state: "running", currentTime: 0,
-      createGain() { return Object.assign(node(), { gain: { setValueAtTime() {} } }); },
-      createStereoPanner() { return Object.assign(node(), { pan: { setValueAtTime() {} } }); },
+      createGain() { return Object.assign(node(), { gain: param() }); },
+      createStereoPanner() { return Object.assign(node(), { pan: param() }); },
+      createBiquadFilter() { return Object.assign(node(), { frequency: param(), Q: param() }); },
+      createDelay() { return Object.assign(node(), { delayTime: param() }); },
       createBufferSource() {
-        const n = Object.assign(node(), { start() { this.started = true; }, stop() { this.stopped = true; } }); sources.push(n); return n;
+        const n = Object.assign(node(), { playbackRate: param(), start() { this.started = true; }, stop() { this.stopped = true; } }); sources.push(n); return n;
       },
       decodeAudioData(bytes) { decoded.push(bytes); return hold ? new Promise(resolve => pending.push(resolve)) : Promise.resolve({}); }
     };
@@ -52586,7 +52589,14 @@ const pokerFoleyChecks = async () => {
   const early = p.play("card"), a = p.prepare(), b = p.prepare();
   await a;
   const ready = a === b && run.loads === 1 && run.decoded.length === 16 && run.sources.length === 0;
-  for (let i = 0; i < 8; i++) p.play("chip");
+  const fixed = run.nodes.length;
+  for (let i = 0; i < 8; i++) p.play("chip", false, 0, 0, i === 1 ? .25 : 1);
+  const mix = source => {
+    const filter = source.outputs[0], gain = filter.outputs[0], pan = gain.outputs[0];
+    return { cutoff: filter.frequency.value, level: gain.gain.value, send: pan.outputs.find(n => n.gain).gain.value };
+  };
+  const near = mix(run.sources[0]), far = mix(run.sources[1]);
+  const coloured = far.cutoff < near.cutoff && far.level < near.level && far.send > near.send;
   // A chip's two takes alternate: no two landings in a row are the same recording.
   const alternates = run.sources[0].buffer !== run.sources[1].buffer && run.sources[0].buffer === run.sources[2].buffer;
   const full = !p.play("card"), original = run.sources.slice();
@@ -52602,6 +52612,9 @@ const pokerFoleyChecks = async () => {
   p.play("expired", true); run.sources.at(-1).onended();
   const nextTurn = p.play("turn", true);
   original[0].onended(); const reused = p.play("card");
+  record("poker foley: distant contacts are darker with more room, the clock stays dry and only one-shot sources are created during play",
+    coloured && turnSource.outputs[0].gain && turnSource.playbackRate.value === 1 && run.nodes.length === fixed + run.sources.length,
+    JSON.stringify({ near, far, fixed, nodes: run.nodes.length, sources: run.sources.length }));
   p.dispose();
   record("poker foley: loads once without replaying missed cues, alternates a sound's takes, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
     !early && ready && alternates && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),

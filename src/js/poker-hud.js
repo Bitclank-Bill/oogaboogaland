@@ -377,7 +377,12 @@
       const level = alert || ui ? 1 : tableLevel, pan = alert || ui ? 0 : tablePan;
       if (level < .02) return;
       // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
-      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, pan, raps[0] - BL.pokerFoley.KNOCK_AT, level); foley?.play(kind, false, pan, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8 * level); return; }
+      if (kind === "check") {
+        const raps = BL.pokerTells.RAPS;
+        foley?.play(kind, false, pan, raps[0] - BL.pokerFoley.KNOCK_AT, level);
+        foley?.play(kind, false, pan, raps[1] - BL.pokerFoley.KNOCK_AT, level, 0, .8);
+        return;
+      }
       if (foley?.play(kind, alert, pan, 0, level) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
     };
     // `level` (0 to 1) and `pan` are a seat's chip shuffle's (poker-chip-shuffle.js), heard softer and to the side with
@@ -401,7 +406,7 @@
       }
       if (kind === "shuffle" || kind === "square") {
         if (!(level * heard > 0.02) || audio.currentTime < shuffleFree) return;
-        if (foley?.play("chip", false, heard < 1 ? tablePan : pan, 0, (kind === "square" ? 1 : 0.7) * level * heard, SHUFFLE_SPARE)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
+        if (foley?.play("chip", false, heard < 1 ? tablePan : pan, 0, level * heard, SHUFFLE_SPARE, kind === "square" ? 1 : .7)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
         return;
       }
       foley?.play(kind, false, tablePan, 0, heard);
