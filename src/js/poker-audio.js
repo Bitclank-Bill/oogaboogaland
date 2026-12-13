@@ -830,6 +830,15 @@
     const rail=(kind,x,z,pitch)=>{
       if(!ready || document.hidden || place(x,z)>54)return;
       const now=ctx.currentTime;
+      if(kind===4){
+        // Two soft wheel knocks per joint. Let existing effects keep their voices.
+        const v=free(noises,noiseNext=(noiseNext+1)%NOISES,now);
+        if(v){
+          v.filter.frequency.setValueAtTime(316,now);
+          taps(v,2,.138,.085,.105,now,.005);
+        }
+        return;
+      }
       for(let j=0;j<(kind===0?2:1);j++){
         const v=free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
         if(!v)return;

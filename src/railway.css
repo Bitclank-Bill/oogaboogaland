@@ -69,3 +69,14 @@ dialog.rail-ticket {
   .rail-ticket[data-page="machine"] {padding:.65rem;font-size:.85rem}
   .rail-ticket[data-page="machine"] button {padding:.45rem;margin-right:.25rem;font-size:.83rem}
 }
+
+.rail-caption {
+  position:fixed;top:8%;left:50%;transform:translateX(-50%);pointer-events:none;
+  background:#101c24e8;color:#ffe1a2;border-block:1px solid #d9aa69;
+  padding:.55rem 1.1rem;font:bold .8rem monospace;letter-spacing:.11em;
+  white-space:nowrap
+}
+
+@media(orientation:portrait) {
+  .rail-caption {top:16%;font-size:.7rem}
+}

@@ -41173,16 +41173,26 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();advance(4);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1;
       act();press("Pull emergency brake");advance(.2);
+      act();press("Night ledger · 0/11");press("1  Treasury");press("Punch ticket");
+      const refused=j.ticket.seals===0;
+      const choices=["4 coins","6 coins","5 coins","3 nurses","5 plates","10 units","80 coins","4 coins","2 members","2 plates","Centre"];
+      for(let i=0;i<choices.length;i++){
+        press(choices[i]);press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
+      }
+      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && p.z>115;
       act();press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
+      act();press("Rehearse block ceremony");advance(.45);
+      const rehearsal=j.watching;act();advance(.1);
+      const cancelled=!j.watching && !j.ticket.run && !j.ticket.last;
       act();press("Work a shift");
       for(const answer of ["Accept","Reject","Accept","Reject","Accept"])press(answer);
       press("Close");
       const before=j.ticket.run,now=BL.net.serverNow();
       j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
-      return {boarded,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
+      return {boarded,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
     })()`);
-    record("Station 21: board and disembark, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+    record("Station 21: board, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
 }] });
 scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{

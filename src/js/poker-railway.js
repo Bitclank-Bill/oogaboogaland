@@ -317,7 +317,109 @@
     const u=BL.math.clamp((-z-7)/21,0,1);
     return .12+5.32*u*u*(3-2*u);
   };
+  // The bronze bays share their trusses, mineral floor and inspection lamps.
+  // Each engine owns one animated valve and one bank of indicator lamps.
+  const smithy=function* (root,lite){
+    const ribs=[],floor=[],stand=[],dial=[],signal=[],wheels=[],racks=[],lamps=[],shaft=[];
+    const K=BL.pokerMarble,stone=K.slab({w:1.94,h:.14,d:2.085,seed:6102,color:"#455460",veins:4});
+    for(const s of [-1,1]){
+      for(const r of [3.98,4.34]){
+        for(let j=0;j<10;j++){
+          const a=j*pi/20,b=a+pi/20;
+          ribs.push(beam(s*r*Math.cos(a),4.65+r*Math.sin(a),0,s*r*Math.cos(b),4.65+r*Math.sin(b),0,.075,gold));
+          if(r<4.2)ribs.push(beam(s*r*Math.cos(a),4.65+r*Math.sin(a),0,s*4.63*Math.cos(b),4.65+4.63*Math.sin(b),0,.067,copper));
+        }
+      }
+      ribs.push(beam(s*4.01,4.65,0,s*4.9,3.01,0,.15,copper),beam(s*4.33,4.65,0,s*4.9,3.6,0,.069,gold));
+      for(let j=0;j<6;j++)ribs.push(box(s*(3.96+j*.14),4.62,0,.071,.2,.26,gold));
+    }
+    const truss=mesh(...ribs);
+    yield;
+    for(let j=0;j<3;j++){
+      const x=j*1.95-1.95;
+      floor.push(box(x,.027,0,.036,.022,6.3,gold));
+      for(let k=-1;k<=1;k++){
+        floor.push(box(x+.97,.027,k*2.1,1.92,.027,.035,copper),
+          M.moved(M.turnedY(box(0,0,0,.18,.051,.18,gold),pi/4),x,.024,k*2.1));
+      }
+    }
+    for(const s of [-1,1]){
+      floor.push(box(-2.47+s*.8,.053,0,.063,.073,6.3,gold));
+      for(let j=0;j<6;j++)floor.push(box(-2.47+s*.78,.104,j-2.5,.083,.025,.23,glass,.88));
+      stand.push(box(s*1.44,.64,0,.12,1.37,.26,copper),box(s*1.44,1.43,0,.17,.096,.3,gold),
+        box(s*1.44,.61,.13,.057,.62,.08,glass,.94));
+      for(let j=0;j<3;j++)stand.push(box(s*(1.12-j*.11),.45,.15,.045,.47,.049,gold));
+      stand.push(beam(s*1.44,1.59,0,s*.35,1.93,0,.044,gold));
+    }
+    stand.push(box(0,1.25,0,2.99,.827,.214,iron),box(0,.84,.05,3.03,.06,.26,gold),
+      box(0,1.64,.05,3.03,.06,.26,copper),box(0,.46,.015,1.72,.69,.19,iron));
+    dial.push(ring(0,0,0,.275,.04,copper),ring(0,0,0,.207,.017,gold),box(0,0,0,.11,.11,.1,gold));
+    for(let j=0;j<4;j++)dial.push(M.turnedZ(box(0,0,0,.54,.028,.039,red),j*pi/4));
+    for(let j=-2;j<=2;j++)signal.push(box(j*.23,0,0,.125,.057,.041,glass,1));
+    const ground=mesh(...floor),valve=mesh(...dial),housing=mesh(...stand),bulbs=mesh(...signal);
+    yield;
+    const lamp=mesh(BL.pokerTerrace.terraceLamp(0,0,0)),pool=spill(2.9,2.9);
+    for(let j=0;j<5;j++){
+      const z=3.4+j*6.3;
+      add(root,truss,32,0,z-3);
+      for(let k=-1;k<=1;k++)for(let i=0;i<3;i++)add(root,stone,31.025+i*1.95,-.055,z+k*2.1);
+      add(root,ground,32,0,z);
+      const desk=add(root,housing,36.49,0,z,-pi/2);
+      wheels.push(add(desk,valve,0,.46,.219));
+      racks.push(add(desk,bulbs,0,1.74,.121));
+      for(const s of [-1,1]){
+        lamps.push(add(desk,lamp,1.44*s,1.49,0));
+        if(!lite)add(desk,pool,1.44*s,1.76,.11);
+      }
+      yield;
+    }
+    // A 21-ray sunburst is the stationary silhouette behind the rotating wheel.
+    const rays=[],rim=[];
+    for(let i=0;i<21;i++){
+      const a=2*pi*i/21;
+      rays.push(M.turnedZ(box(0,2.92,0,.104,1.15,.165,copper),a),
+        M.turnedZ(box(0,2.87,-.1,.044,1.08,.078,cream,.85),a));
+      rim.push(M.turnedZ(box(0,2.68,0,.16,.25,.106,glass,.86),a));
+    }
+    for(const r of [2.58,2.78,3.32])rays.push(ring(0,0,0,r,.047,gold));
+    const star=add(root,mesh(...rays),32,4.64,39.14),rimNode=add(root,mesh(...rim),32,4.64,39.01);
+    yield;
+    const aureole=panel(10.3,10.3,192,192,c=>{
+      const g=c.createRadialGradient(96,96,25,96,96,96);
+      g.addColorStop(0,"#ffb83100");g.addColorStop(.27,"#ff9e357d");g.addColorStop(.72,"#e2661121");g.addColorStop(1,"#e2661100");
+      c.fillStyle=g;c.fillRect(0,0,192,192);
+    },true);
+    const light=add(root,aureole,32,4.64,39.36,pi);
+    for(const s of [-1,1]){
+      const pipe=[];
+      for(let i=0;i<3;i++){
+        const h=4.1+i*.87;
+        pipe.push(drum(s*(3.19+i*.42),0,0,.148,h,copper),drum(s*(3.19+i*.42),h-.12,0,.206,.22,gold));
+      }
+      add(root,mesh(...pipe),32,0,38.41);
+    }
+    const mote=mesh(box(0,0,0,.041,.09,.05,fire,1));
+    for(let j=0;j<(lite?12:32);j++)shaft.push(add(root,mote));
+    return (t,age,round)=>{
+      const active=age>=0 && age<30,peak=active?Math.max(0,1-Math.abs(age-23)*.2):0;
+      for(let j=0;j<5;j++){
+        const lit=active && age>3+j*1.2 || j<round;
+        wheels[j].rotation.z=.28*Math.sin(t*.8+j)+.55*peak;
+        lamps[j*2].glow=lamps[j*2+1].glow=lit?1.92:1;
+        racks[j].glow=lit?2.5:.53;
+      }
+      rimNode.rotation.z=t*.09;rimNode.glow=1+peak*2;
+      star.glow=1+peak;light.glow=.82+peak*1.3;
+      for(let j=0;j<shaft.length;j++){
+        const n=shaft[j],u=(t*.14+j*.618)%1;
+        n.position.x=32+Math.sin(j*17+u*2)*(2.2+u*2);
+        n.position.z=36+Math.cos(j*13+u*1.4)*1.7;
+        n.position.y=.36+u*7.3;n.glow=(.65+peak*1.8)*Math.sin(u*pi);
+      }
+    };
+  };
   const pier=function* (root,lite,vapour){
+    const work=yield* smithy(root,lite);
     const p=[],deck=(x,z,w,d)=>{
       p.push(box(x,-.24,z,w,.46,d,iron));
       for(let i=0;i<w;i++)p.push(box(x-w/2+i+.5,-.052,z,.974,.104,d,i%2?wood:"#754535"));
@@ -363,8 +465,7 @@
     flush();yield;
     for(let j=0;j<5;j++){
       const z=3.4+j*6.3;
-      p.push(box(36.68,.52,z,.52,1,.58,blue),box(36.64,1.1,z,.56,.24,.66,copper),
-        box(35.45,.014,z,1.76,.027,1.97,blue),box(35.45,.031,z,1.57,.016,1.76,"#206267",.74));
+      p.push(box(35.45,.014,z,1.76,.027,1.97,blue),box(35.45,.031,z,1.57,.016,1.76,"#206267",.74));
       board(root,36.32,1.27,z,-pi/2,2.75,.68,(j+1)+"  "+engines[j].toUpperCase(),["POWER","COOLING","RIGS","POOL","NODE"][j]);
       arch(p,32,0,z-3,4.91,4.65,.42);
       p.push(box(32,8.67,z,.26,.34,6.4,copper),box(28.25,4.03,z,.18,.18,6.4,gold));
@@ -373,12 +474,23 @@
     // Walk over the covered hash channel. The ceiling carries a five-bay chain.
     p.push(box(29.53,.018,16,1.42,.032,31,iron));
     for(const x of [28.77,30.3])p.push(box(x,.031,16,.08,.062,31,copper));
-    for(let i=0;i<6;i++)p.push(box(32,6.26,4+i*4.55,1.17,1.17,1.17,blue),box(32,6.26,4+i*4.55,.18,.18,4.58,gold));
+    const links=[],link=[box(0,0,0,1.16,1.16,1.16,blue),box(0,0,0,.11,.11,4.55,gold),
+      box(0,1.39,0,.057,2.78,.057,copper),M.turnedY(box(0,-.601,0,.55,.061,.55,glass,1),pi/4)];
+    for(const a of [-1,1])for(const b of [-1,1])link.push(box(a*.57,b*.57,0,.05,.05,1.22,gold),
+      box(a*.57,0,b*.57,.05,1.22,.05,gold),box(0,a*.57,b*.57,1.22,.05,.05,gold));
+    const bronze=mesh(...link),jewel=medal(.92);
+    for(let i=0;i<6;i++){
+      const n=add(root,bronze,32,6.26,4+i*4.55);links.push(n);
+      for(const s of [-1,1]){
+        add(n,jewel,0,0,s*.597,s<0?pi:0);add(n,jewel,s*.597,0,0,s*pi/2);
+      }
+    }
+    yield;
     board(root,32,8.36,38.84,pi,6.6,.75,"HEART OF THE FOUNDRY");
     for(const s of [-1,1])p.push(beam(32+s*3,0,39,32+s*3,6.84,39,.21,copper),
       beam(32+s*3,6.84,39,32,7.88,39,.17,gold),box(32+s*3,1.72,39,.34,.21,.34,gold));
-    const dial=board(root,32,1.48,38.68,pi,5.7,1.07,"WAITING FOR TIP");
-    const mark=board(root,32,.58,38.68,pi,5.7,.71,"TIMECHAIN","WAITING FOR BLOCK");
+    const dial=board(root,32,1.48,38.68,pi,5.7,1.07,"21 MILLION","NOMINAL CAP");
+    const mark=board(root,32,.58,38.68,pi,5.7,.71,"TIMECHAIN","WAITING FOR NETWORK");
     add(root,mesh(...p));
     yield;
     const heart=add(root,null,32,4.61,38.34);
@@ -389,10 +501,10 @@
     const stained=medal(4.1);
     add(heart,stained,0,0,.052);add(heart,stained,0,0,-.052,pi);
     yield;
-    const glyphs=[],jets=[],chips=[],flash=[],stars=[];
+    const glyphs=[],jets=[],chips=[],flash=[],stars=[],readers=[];
     for(let i=0;i<8;i++){
       const row=add(root,null,29.53,.043,0);row.rotation.x=-pi/2;
-      board(row,0,0,0,0,1.3,3.11,["A7","DD","89","0E","C5","23","4B","00"][i],"SHA256",i===7?fire:glass);
+      readers.push(board(row,0,0,0,0,1.3,3.11,["A7","DD","89","0E","C5","23","4B","00"][i],"SHA256",i===7?fire:glass));
       glyphs.push(row);
     }
     yield;
@@ -401,10 +513,20 @@
       for(let k=0;k<parcels;k++)jets.push(add(root,vapour,40,6.4,5.14+i*6.3,-pi/2));
       flash.push(add(root,mesh(box(0,0,0,.1,.15,2.66,fire,1)),36.26,.8,3.4+i*6.3));
     }
-    const cube=add(root,mesh(box(0,0,0,1.82,1.82,1.82,fire,1),ring(0,0,-.93,.72,.066,cream)),32,6.26,29);
+    const frame=[box(0,0,0,1.82,1.82,1.82,copper,.84),ring(0,0,-.93,.72,.066,cream)];
+    for(const s of [-1,1])for(const a of [-1,1])frame.push(box(s*.9,a*.9,0,.09,.09,1.89,gold),
+      box(s*.9,0,a*.9,.09,1.89,.09,gold),box(0,s*.9,a*.9,1.89,.09,.09,gold));
+    const cube=add(root,mesh(...frame),32,6.26,29);
+    const iris=medal(1.38);
+    add(cube,iris,0,0,.94);
+    const under=add(cube,iris,0,-.94,0);under.rotation.x=pi/2;
+    const flare=[],ray=mesh(box(0,0,0,.044,.206,.044,cream,1));
+    for(let j=0;j<(lite?14:42);j++)flare.push(add(root,ray));
+    for(const s of [-1,1])add(cube,iris,s*.93,0,0,s*pi/2);
     const veins=[],wire=mesh(box(0,0,0,.044,.08,.06,cream,1));
     for(let i=0;i<16;i++)veins.push(add(cube,wire,(i-7.5)*.072,0,-.941));
     const engrave=hash=>{
+      if(hash.length===64)for(let j=0;j<8;j++)readers[j](hash.slice(48+j*2,50+j*2).toUpperCase(),"TIP");
       for(let i=0;i<16;i++){
         const n=veins[i],value=parseInt(hash[48+i],16)||0;
         n.scale.y=1+value*.69;n.visible=hash.length===64;
@@ -445,7 +567,8 @@
     const shuttle=add(root,mesh(...cage));
     board(shuttle,0,.426,1.61,0,2.25,.56,"STATION  21","NIGHT EXPRESS");
     shuttle.visible=false;
-    const update=(t,age,seed,calm)=>{
+    const update=(t,age,seed,calm,round)=>{
+      work(t,age,round);
       const party=age>=0 && age<30,beat=party && !calm;
       for(let i=0;i<5;i++){
         for(let k=0;k<parcels;k++){
@@ -460,10 +583,20 @@
       }
       heart.rotation.y=calm?0:.31*Math.sin(t*.24);
       for(let i=0;i<8;i++)glyphs[i].position.z=.5+(i*3.78+t*2.7)%30;
+      for(let j=0;j<links.length;j++)links[j].glow=party && age>8+j*1.61?1.84:1;
       const rise=beat?BL.math.clamp((age-18)/4,0,1):1;
       cube.visible=!party || age>=18;cube.position.y=6.26+7*(1-rise);cube.rotation.y=(1-rise)*pi*2;
       cube.glow=party?2.2:1;
       const rare=seed%64===0;
+      for(let j=0;j<flare.length;j++){
+        const n=flare[j],u=(age-21.86-j%3*.19)/3.44;
+        n.visible=beat && u>0 && u<1;
+        if(!n.visible)continue;
+        const a=j*2.4,r=.8+u*(3.9+j%5*.4);
+        n.position.x=32+r*Math.sin(a);n.position.z=29+r*Math.cos(a);
+        n.position.y=6.26+(3.1+j%4)*u*(1-u)-5*u*u;
+        n.scale.y=.68+Math.sin(pi*u)*1.65;n.rotation.z=.38*Math.sin(a);n.glow=(1-u)*2.83;
+      }
       heart.rotation.z=calm?0:.12*Math.sin(t*.23)+(beat && rare?2*pi*rise:0);
       for(let i=0;i<chips.length;i++){
         const n=chips[i],u=(age-14-i*.054)/8,a=i*2.4+u*4+seed*.01;
