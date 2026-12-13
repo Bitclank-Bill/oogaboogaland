@@ -42555,6 +42555,25 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
         return sat && !player.camp.seat && Math.hypot(p.x-x,p.z-z)<.03;
       });
     });
+    // Stop in the half-metre seam instead of striding across it. The
+    // casing must support a stationary visitor as well as a moving one.
+    const joint=(V.WALL_Z+Math.abs(BL.pokerTreasuryLayout.bounds.z1))/2;
+    const seam=[-17,0,17].every(x=>{
+      D.pilot.navigate({position:{x,y:rail.topY,z:-joint},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.8,1/30);
+      return y()>=V.FOOT-.02 && D.poker.salon===2 && walk("w",()=>p.z<-38,2) &&
+        until(()=>player.hop===0 && Math.abs(y()-V.FOOT)<.03,2);
+    });
+    const G=BL.pokerGlazing;
+    const sills=[[0,joint],[-G.SIDE_X-BL.pokerFloor.WEST_EXTENSION-.1,8],[G.SIDE_X+.1,29]].every(([x,z])=>{
+      D.pilot.navigate({position:{x,y:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.8,1/30);
+      return D.poker.salon===2 && Math.abs(y()-V.FOOT)<.03;
+    });
+    // A stale position just inside the ice balusters has no legal step.
+    // Recover onto the same deck without crossing the rail or the glass.
+    D.pilot.navigate({position:{x:6,y:upper.y,z:-37.25},yaw:0,pitch:.12,dist:3});
+    const unstuck=walk("w",()=>p.z<-38.45,1.6) && Math.abs(y()-upper.y)<.03 && D.poker.salon===2;
     // Walk the square return beside the lift, then drop off the straight rail west of the couch.
     D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
@@ -42569,7 +42588,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
-    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
+    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));

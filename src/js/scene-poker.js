@@ -685,9 +685,19 @@
   // the visitor's Ooga stands wholly inside the rails, or -Infinity; `nearGround` takes in its rails too, and what stands
   // over that is never the water. Over the rails themselves a flyer stays on the rooftop, and comes down into the water.
   const inWalls = (x,z) => Math.abs(z)<=BL.pokerVault.WALL_Z && x>=-BL.pokerVault.WALL_X-BL.pokerFloor.WEST_EXTENSION && x<=BL.pokerVault.WALL_X;
+  // Keep the cornice under the feet
+  // until the same sill the promenade sweeps against clears the whole body.
+  // This also spans the narrow seam from the north glass to the ice rail.
+  const overSill = (x,z,r) => {
+    const sill=BL.pokerGlazing.SILL;
+    return Math.abs(z)<sill.endOuter+r && x>-sill.outer-BL.pokerFloor.WEST_EXTENSION-r && x<sill.outer+r;
+  };
   const walkwayBand = (x,z,grow) => { const G=BL.pokerGlazing;
     return x<=G.RAIL.x+grow && !BL.pokerTerrace.contains(x,z) && !inWalls(x,z) && Math.abs(z)<=G.RAIL.z+grow && x>=-G.RAIL.x-BL.pokerFloor.WEST_EXTENSION-grow; };
-  const walkGround = (x,z) => walkwayBand(x,z,-.1-(avatar?avatar.bodyRadius:.4))?BL.pokerGlazing.TERRACE.top:-Infinity;
+  const walkGround = (x,z) => {
+    const r=avatar?avatar.bodyRadius:.4;
+    return walkwayBand(x,z,-.1-r) && !overSill(x,z,r)?BL.pokerGlazing.TERRACE.top:-Infinity;
+  };
   const nearGround = (x,z) => walkwayBand(x,z,.6);
   // Over that ground, the height a flyer must keep to pass over its rails.
   const railTop = (x,z) => { const h=walkGround(x,z); return (h>-Infinity?h:BL.pokerGlazing.TERRACE.top)+BL.pokerGlazing.RAIL.h+.25; };
@@ -920,6 +930,9 @@
           if(salons.high.bear.surfaceAt(bx,bz,y,y+h)===Infinity)return false;
           return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false,y-c.y);
         }
+        // The outside of the glass cannot be entered from below the cornice.
+        if(!inWalls(bx,bz) && !BL.pokerTerrace.contains(bx,bz) && overSill(bx,bz,r))
+          return y>=V.FOOT-.24;
         if(overWater(bx,bz))return true;
         // Over the walkways a flyer above the rails passes; lower, the hall's walkway rules judge it (see the update).
         if(nearGround(bx,bz))return y>railTop(bx,bz) || walkGround(ax,az)>-Infinity && walkGround(bx,bz)>-Infinity;
@@ -933,6 +946,7 @@
       // A jetpacker on a walkway who has risen over its rails flies out over them; out there the rooftop's rules take it
       // (see the update), over the water and up onto the vault.
       if(salon<0 && actor.jet && nearGround(ax,az) && y>railTop(ax,az) &&
+        (y>=BL.pokerVault.FOOT || !overSill(bx,bz,r)) &&
         (overWater(bx,bz) || nearGround(bx,bz) && walkGround(bx,bz)===-Infinity))return true;
       if(salon<0){
         const stairs=BL.pokerVaultStairs,r=actor.bodyRadius, treadFeet=stairFeet(y);
@@ -986,6 +1000,54 @@
       if(salon>0) return BL.pokerSalons.clear(salons.solids[salon],currentSalon(),ax,az,bx,bz,actor.bodyRadius);
     }
     return BL.pokerModels.walkable(ax,az,bx,bz,y,h,actor);
+  };
+  // Flight and scripted transitions can end below a barrier that was clear
+  // at takeoff. Only correct an embedded body, never an ordinary wall bump.
+  // Keep the search on the same floor, side of the glass and side of any
+  // locked doorway. Each candidate needs a legal step back into open space.
+  let blockedTime=0;
+  const freeLanding=(dt,landed,oldX,oldZ)=>{
+    const p=avatar.root.position,x=p.x,z=p.z,y=p.y-avatar.baseY,h=avatar.bodyHeight;
+    if(pilot.player!==avatar || avatar.hop || avatar.jet?.thrust || avatar.camp.seat || seated ||
+      liftRide || tubeRise || bridgeTime || loungeChair || blackjack?.active || carry.phase!==IDLE ||
+      leaving || fallingInShaft){
+      blockedTime=0;return;
+    }
+    if(!landed){
+      if(x!==oldX || z!==oldZ || !(pilot.controls.axes.x || pilot.controls.axes.y)){
+        blockedTime=0;return;
+      }
+      blockedTime+=dt;
+      if(blockedTime<.4)return;
+    }
+    blockedTime=0;
+    if(floorWalk(x,z,x,z,y,h,avatar))return;
+    const R=BL.pokerSalons,T=BL.pokerTreasury,C=BL.pokerCrossing;
+    if(R.inShaft(x,z) || roofLevel() && y>=BL.highRollerIce.topY-.02 && BL.highRollerIce.onTop(x,z))return;
+    const vault=T.inside(x,z) || T.throat(x,z),deck=R.onDeck(x,z),zone=C.worldZone(x,z);
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      if(floorWalk(x,z,x+.06*Math.sin(a),z+.06*Math.cos(a),y,h,avatar))return;
+    }
+    const others=remotes?remotes.actors():NO_ACTORS;
+    for(let ring=1;ring<=12;ring++)for(let i=0;i<16;i++){
+      const a=i*Math.PI/8,dx=Math.sin(a),dz=Math.cos(a),u=x+ring*.16*dx,v=z+ring*.16*dz;
+      if(R.inShaft(u,v) || C.worldZone(u,v)!==zone)continue;
+      if(roofLevel()){
+        if(deck!==R.onDeck(u,v) || overWater(u,v))continue;
+      }else if(salon<0 && (vault!==(T.inside(u,v) || T.throat(u,v)) || inWalls(x,z)!==inWalls(u,v)))continue;
+      const level=ground(u,v,y,y,avatar);
+      if(!Number.isFinite(level) || Math.abs(level-y)>.12 ||
+        !floorWalk(u,v,u,v,level,h,avatar) ||
+        !floorWalk(u,v,u+.08*dx,v+.08*dz,level,h,avatar))continue;
+      let occupied=false;
+      for(const other of others)if(Math.abs(other.y-level)<h && Math.hypot(u-other.x,v-other.z)<avatar.bodyRadius+.45){
+        occupied=true;break;
+      }
+      if(occupied)continue;
+      p.x=u;p.z=v;p.y=level+avatar.baseY;
+      return;
+    }
   };
   const sectionalReach=1.9,seatedReach=1.55;
   let loungeChair=null,bridgeTime=0,bridgeHeight=0,bullSeen=0,bullHold=null;
@@ -1231,6 +1293,14 @@
       if(r.onBridge(x,z))return r.ROOMS[2].y;
       if(r.inShaft(x,z))return salons.car.position.y;
       if(BL.pokerTerrace.contains(x,z))return 0;
+      if(!inWalls(x,z) && overSill(x,z,avatar.bodyRadius)){
+        // At the north joint the cap meets the ice rail. A walker can
+        // retrace the step from either side without dropping behind it.
+        const b=BL.pokerTreasuryLayout.bounds;
+        if(z>b.z1 && z<-BL.pokerVault.WALL_Z && x>=b.x0 && x<=b.x1 && feet>=rail.topY-.02)
+          return rail.topY;
+        return BL.pokerVault.FOOT;
+      }
       if(overWater(x,z))return BL.pokerFloor.TOP;
       if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
       return roofHeight(x,z);
@@ -4700,9 +4770,11 @@
         avatar.pet.hold=bullHold;
       } else if(!on && bullHold){if(avatar.pet.hold===bullHold)avatar.pet.hold=null;bullHold=null;}
     }
+    const oldX=feet.x,oldZ=feet.z;
     supportBeforeStep=feet.y-avatar.baseY-avatar.hop;
     startedInAir=avatar.hop>0;
     people.update(dt, elapsed);
+    const landed=startedInAir && !avatar.hop;
     startedInAir=false;
     if(tubeRise>0)tubeHold(0);
     const pos=avatar.root.position, C=BL.pokerCrossing;
@@ -4735,6 +4807,7 @@
         atClub=insideClub;hud.setAreaLabel(atClub?"High Rollers":"Casino rooftop");
       }
     }
+    freeLanding(dt,landed,oldX,oldZ);
     const area=inTreasury()?"Genesis Treasury":privateFloor?BL.pokerBasement.areaAt(pos.x,pos.z,pos.y-avatar.baseY):
       stair && pos.y-avatar.baseY<-.28?(pos.z<=-37?"Under-Vault Gallery":"Vault Stairs"):"";
     if(area!==basementArea){
@@ -5386,6 +5459,7 @@
     for (const r of seatSmokes) r.dispose(); seatSmokes = null; seatSmoked.fill(null);
     // After the crowd, so no footfall reaches a closed context.
     audio.dispose(); audio = null; cheers = false;
+    blockedTime=0;
     rollerWarning.hidden=true;rollerWarning=null;soloGuards=null;lastShaftFeet=0;fallingInShaft=atShaftLanding=false;
     unlistenRollers();unlistenRollers=null;rollerState=null;
     endBeam();if(rollerBeam){rollerBeam.dispose();rollerBeam=null;}shardNodes.length=0;guardHeading=NaN;shownImpact=launchFrom.event=-1;
