@@ -48,7 +48,7 @@
    *  (scene-keep.js's other players): its kind (a chain's step), how long its strike lasts and its whole time. */
   const strikeOf = (cave, step) => {
     const kind = cave.wandChain ? cave.chain[Math.max(0, Math.min(cave.chain.length - 1, step))] : cave.clubSwing;
-    const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? chargeOf(cave).time : MELEE_STRIKE;
+    const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? CHARGE.time : MELEE_STRIKE;
     return { kind, strike, total: strike + MELEE_RECOVER };
   };
   const strikeEase = (t) => t * (0.6 + 0.4 * t);
@@ -1532,9 +1532,6 @@
   const VOLLEY = Object.freeze(["cast", "cast", "cast", "charge"]);
   const WHIRL_SPIN = Math.PI * 6;
   const CHARGE = Object.freeze({ raise: 0.2, fire: 0.7, thrust: 0.12, hold: 2.32, time: 2.6, right: [2.95, 0.12, 0.12, -Math.PI / 2], left: [0.45, 0.15, 0.5], look: 0.75, tip: -0.12, shake: [0.05, 38] });
-  // The frost chain's charge holds its thrust while its lightning strikes, 5 s past the thrust.
-  const FROST_CHARGE = Object.freeze({ ...CHARGE, hold: CHARGE.fire + CHARGE.thrust + 5, time: CHARGE.fire + CHARGE.thrust + 5 + (CHARGE.time - CHARGE.hold) });
-  const chargeOf = (cave) => cave.chain === FROST_CHAIN ? FROST_CHARGE : CHARGE;
   // The fourth cut, the slam: a jump (`hop`, of JUMP_SPEED) with the sword raised over the head in both hands over the
   // first `lead` of its strike, brought down through the rest to the ground as the body lands.
   // A weapon set to swing as a `combo` (crew `setClub`'s `swing`: the Byzantine Keep's sword) has three cuts, taken in
@@ -1680,8 +1677,7 @@
       const charging = cave.clubSwing === "charge", secs = stroke;
       let tremble = 0;
       if (charging) {
-        // The frost chain's stays raised to the sky while its lightning strikes, never thrust.
-        stroke = cave.chain === FROST_CHAIN ? 0 : strikeEase(clamp((secs - CHARGE.fire) / CHARGE.thrust, 0, 1));
+        stroke = strikeEase(clamp((secs - CHARGE.fire) / CHARGE.thrust, 0, 1));
         if (secs < CHARGE.fire) tremble = CHARGE.shake[0] * clamp((secs - CHARGE.raise) / (CHARGE.fire - CHARGE.raise), 0, 1) * Math.sin(secs * CHARGE.shake[1]);
         // Squared to the front out of the last cut's turn as the wand goes up, and kept so after.
         const square = ease.inOutQuad(clamp(secs / CHARGE.raise, 0, 1));
@@ -2293,7 +2289,7 @@
       if (cave.clubSwing === "charge") {
         // Raised over its start, held through the charge and the blast, lowered at its end; `stroke` in seconds.
         if (w.meleeTime > MELEE_RECOVER) {
-          const C = chargeOf(cave);
+          const C = CHARGE;
           stroke = (release - w.meleeTime) / w.meleeStrikeTime * C.time;
           wind = ease.inOutQuad(clamp(stroke / C.raise, 0, 1)) * (1 - ease.inOutQuad(clamp((stroke - C.hold) / (C.time - C.hold), 0, 1)));
         }
@@ -3868,17 +3864,6 @@
       math.mat4.transformPoint(MUZZLE, node.world, 0, melee ? 0 : GUN_MUZZLE_Y * h, melee ? 0 : GUN_MUZZLE_Z * h);
       return setVec(out, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
     };
-    // The frost chain's charge (the Byzantine Keep's level 3 sword's fourth strike) cut short: its hold over the sky
-    // brought to an end now, the blade lowered back to its carry over the rest of its time, as it would be at `hold`.
-    // False when it is not held there.
-    const endCharge = (cave) => {
-      const w = cave && cave.weapon;
-      if (!w || cave.clubSwing !== "charge" || cave.chain !== FROST_CHAIN || w.meleeTime <= MELEE_RECOVER) return false;
-      const release = w.meleeStrikeTime + MELEE_RECOVER, stroke = (release - w.meleeTime) / w.meleeStrikeTime * FROST_CHARGE.time;
-      if (stroke >= FROST_CHARGE.hold) return false;
-      w.meleeTime = release - FROST_CHARGE.hold / FROST_CHARGE.time * w.meleeStrikeTime;
-      return true;
-    };
     const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + BL.scene.boundsOf(cave.parts.club.geometry).max[1];
     const findMeleeTarget = (cave) => {
       const hit = cave.weapon.meleeTarget;
@@ -4330,7 +4315,7 @@
         if (cave.clubSwing === "charge") {
           w.meleeTarget.node = null;
           w.meleeReadyTime = 0; w.meleeHeld = false; w.meleeHeldTime = w.meleeCharge = 0;
-          w.meleeStrikeTime = chargeOf(cave).time; w.meleeTime = chargeOf(cave).time + MELEE_RECOVER;
+          w.meleeStrikeTime = CHARGE.time; w.meleeTime = CHARGE.time + MELEE_RECOVER;
           w.chargeArmed = true; w.meleeHit = false; w.meleeStop = 1; w.meleePower = meleePower(cave);
           if (cave === player && BL.net) BL.net.sendSwing();
           if (cave === player && ctx.onSpell) ctx.onSpell(cave, "charge", CHARGE.fire + CHARGE.thrust);
@@ -8790,7 +8775,7 @@
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
       throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
-      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, endCharge, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
+      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
       get steering() { return steer; },

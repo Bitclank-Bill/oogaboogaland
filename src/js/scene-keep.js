@@ -1426,7 +1426,7 @@
   const WARES = [
     { id: "sword", name: "Sword", damage: 2, price: 50, quest: "crystal", levels: true, upgrades: [
       ["Honed edge", "Aras-Son reforges it a barbed blade of grey and black steel: every cut bites twice as deep and sweeps fire."],
-      ["Rune-forged", "Thorvald's runes burn orange down the blade and it becomes the frost blade: eight times a new blade's damage, its cuts sweeping fire, and a fourth strike raises it to the sky to call lightning down on the enemies round you."]], about: "A long orange blade, Aras-Son's gift for Eryk's crystal, swung in three cuts: a slash, a backhand and a spin that strikes all round." },
+      ["Rune-forged", "Thorvald's runes burn orange down the blade and it becomes the frost blade: eight times a new blade's damage, its cuts sweeping fire, and a fourth strike raises it to the sky and thrusts it forward to cast a path of fire along the ground."]], about: "A long orange blade, Aras-Son's gift for Eryk's crystal, swung in three cuts: a slash, a backhand and a spin that strikes all round." },
     { id: "axe", name: "Maul", damage: 4, price: 100, levels: true, upgrades: [
       ["Iron-banded head", "The drum is bound in heavy iron: every blow lands twice as hard, and embers lift off its head."],
       ["Giant's maul", "Weighted with lead at its heart: eight times a new maul's damage, and a fourth strike, a leap and a slam into the ground whose shockwave throws back all around."]], about: "A great spiked drum on a long haft, the heaviest blow in the Keep, swung in three: a slash, a backhand and a spin." },
@@ -2437,10 +2437,10 @@
   // crew's `onSwing`) and `drawFlights` (the overlay) run it. The yard keeps the islet's and the forest's, the halls
   // the ogre in the basement.
   const WAY = { x: 0, z: 0 }, LANE_TOP = L.ISLET_PATH.z1 + 1.5;
-  // The frost blade's lightning (`lightningStart` in each foe world, below).
+  // The level 3 wand's lightning (`strikeOn` in each foe world, below).
   // It goes on striking for `span` s, an enemy within `reach` picked at random every `every` s (the wand's rain's
   // pace), every enemy within reach held where it stands meanwhile (a foe's `held`, as the rain holds them).
-  const LIGHTNING = { span: 5, every: 0.22, freeze: 1, count: 5, reach: 10, life: 0.6, hard: 2, wide: [0.6, 0.9], flicker: 0.05, burst: 0.55, sparks: 26, quake: 0.8, variants: 4 };
+  const LIGHTNING = { freeze: 1, count: 5, life: 0.6, hard: 2, wide: [0.6, 0.9], flicker: 0.05, burst: 0.55, sparks: 26, quake: 0.8, variants: 4 };
   const foeWorld = (env) => {
   // Where its shared enemies' rows come from and its blows on them go: the land's own (`BL.keepLink`'s), or the
   // scene's (`env.link`: `live`, `row(f)`, `age`, `hit(fields)`; a FUD Island run's enemies).
@@ -3204,9 +3204,6 @@
   };
   const rainAura = auraOf({ r: 3, disc: [0, 1], beam: KM.whiteBeam, beamWide: 0.825, pulse: 2.5, sky: 40, beams: 8, curtain: (i) => KM.auroraBeam(1 + (i % 2)), tall: [3.5, 7], wide: [0.6, 1.1], dust: 60, bits: RAIN_DUST, lift: 1, grow: 0.35, fade: 0.6,
     orbs: 5, orb: KM.lightOrb, ring: { count: 18, curtain: () => KM.auroraBeam(3), tall: 1.4, wide: 0.45 } });
-  // The frost blade's: the same in white, half the size.
-  const STORM_DUST = [["#ffffff", 0.03], ["#f2f6ff", 0.026], ["#e6eeff", 0.03]].map(([color, w]) => BL.models.particleGeometry(color, w, 1));
-  const stormAura = auraOf({ r: 1.5, disc: [0, 1], beam: KM.whiteBeam, beamWide: 0.28, sky: 40, beams: 8, curtain: () => KM.auroraBeam(3), tall: [1.75, 3.5], wide: [0.3, 0.55], dust: 45, bits: STORM_DUST, lift: 0.6, grow: 0.35, fade: 0.6 });
   const rain = { on: false, t: 0, next: 0, cave: null };
   const rainStart = (cave) => {
     rain.on = true; rain.t = 0; rain.next = 0; rain.cave = cave;
@@ -3247,7 +3244,7 @@
     env.audio().fireball(x, y, z, BOLT.level);
   };
   const rainUpdate = (dt) => {
-    rainAura.update(dt); stormAura.update(dt);
+    rainAura.update(dt);
     if (!rain.on) return;
     const cave = rain.cave;
     rain.t += dt;
@@ -3436,13 +3433,10 @@
     }
     if (k >= 1) ripple.on = false;
   };
-  // The frost blade's fourth step (`lightningStart`, as the wand's charge is thrust): bolts of lightning out of the sky
-  // onto enemies within `reach` m (`stormUpdate`: one every `every` s for `span` s, up to `count` at once), each standing `life` s and
-  // flickering between its variants, the ground under it bursting in sparks and fire (the scene's `impact`, as a
-  // cannon ball's burst) and the enemy struck `hard` times the sword's damage, heard (keep-audio.js `lightningHit`), one
-  // it kills charred to ash and one that lives standing frozen in place, glowing white, for `freeze` s. With no enemy
-  // left within `reach` and no bolt still standing, it ends there and then: the aura goes and the blade comes down
-  // (the crew's `endCharge`), rather than holding the pose the whole of `span` over nothing.
+  // The level 3 wand's rain (`strikeOn`, one bolt a drop): bolts of lightning out of the sky, up to `count` at once,
+  // each standing `life` s and flickering between its variants, the ground under it bursting in sparks and fire (the
+  // scene's `impact`, as a cannon ball's burst) and the enemy struck `hard` times the wand's damage, heard (keep-audio.js
+  // `lightningHit`), one it kills charred to ash and one that lives standing frozen in place, glowing white, for `freeze` s.
   const strikes = [];
   // The bolts' fixed pool, made the first time one is wanted in this scene.
   const strikePool = () => {
@@ -3457,39 +3451,7 @@
     for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; if (s.foe) continue; s.foe = e; s.wait = 0; s.t = 0; return true; }
     return false;
   };
-  const lightningStart = (cave) => {
-    strikePool();
-    for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; s.foe = null; s.t = 0; s.n.visible = false; }
-    storm.t = 0; storm.next = 0; storm.cave = cave; stormAura.start(cave);
-    st.quake = SLAM.settle; st.quakeAmp = LIGHTNING.quake;
-  };
-  const storm = { t: -1, next: 0, cave: null };
-  const stormUpdate = (dt) => {
-    if (storm.t < 0) return;
-    storm.t += dt;
-    if (storm.t >= LIGHTNING.span || !storm.cave) { storm.t = -1; storm.cave = null; stormAura.stop(); return; }
-    const p = storm.cave.root.position, feet = p.y - storm.cave.baseY;
-    let count = 0, pick = null;
-    for (let i = 0; i < st.foes.length; i++) {
-      const e = st.foes[i];
-      if (e.dead >= 0 || Math.abs(e.y - feet) > 12 || Math.hypot(e.x - p.x, e.z - p.z) - e.S.r > LIGHTNING.reach) continue;
-      if (e.leapT < 0) e.held = 0.15;
-      if (Math.random() * ++count < 1) pick = e;
-    }
-    let standing = false;
-    for (let i = 0; i < strikes.length; i++) if (strikes[i].foe) { standing = true; break; }
-    if (!pick && !standing) {
-      const people = env.crew();
-      if (people && people.endCharge) people.endCharge(storm.cave);
-      storm.t = -1; storm.cave = null; stormAura.stop();
-      return;
-    }
-    if ((storm.next -= dt) > 0 || !pick) return;
-    storm.next += LIGHTNING.every;
-    for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; if (s.foe) continue; s.foe = pick; s.wait = 0; s.t = 0; return; }
-  };
   const lightningUpdate = (dt) => {
-    stormUpdate(dt);
     for (let i = 0; i < strikes.length; i++) {
       const s = strikes[i], e = s.foe;
       if (!e) continue;
@@ -3669,7 +3631,7 @@
       thrown(e, dx, dz, PULSE.throw, PULSE.fling);
     }
   };
-  // While the frost blade is raised, sparks drawn in to its tip as they are to the wand's gem.
+  // While the staff is raised for its rune, sparks drawn in to its tip as they are to the wand's gem.
   const frostMotes = (dt, cave, k) => {
     if ((st.spellMote -= dt) > 0) return;
     st.spellMote = SPELL.motes * (1.6 - k);
@@ -3687,13 +3649,13 @@
   const spell = (cave, phase, lead) => {
     const people = env.crew();
     if (!people || cave !== people.player) return;
-    // The frost blade pulls lightning out of the sky onto the nearest enemies; the level 3 staff pulls it down the same
-    // way and lays its rune on the ground before the Ooga (`runeStart`).
-    const rune = arms.active === "staff", frost = rune || arms.skin() === "sword4";
-    if (phase === "charge") { st.spellCave = cave; st.spellT = 0; st.spellLead = lead; st.spellMote = 0; st.spellFrost = frost; st.spellRune = rune; const p = cave.root.position; if (rune) env.audio().staffRune(p.x, p.y, p.z); else if (frost) env.audio().swordRaise(p.x, p.y, p.z); else env.audio().spellCharge(p.x, p.y, p.z); return; }
+    // The level 3 staff pulls lightning out of the sky and lays its rune on the ground before the Ooga (`runeStart`);
+    // every other charge (the wand's, the frost blade's) is thrust to cast fire along the ground (`rippleStart`).
+    const rune = arms.active === "staff";
+    if (phase === "charge") { st.spellCave = cave; st.spellT = 0; st.spellLead = lead; st.spellMote = 0; st.spellFrost = rune; st.spellRune = rune; const p = cave.root.position; if (rune) env.audio().staffRune(p.x, p.y, p.z); else env.audio().spellCharge(p.x, p.y, p.z); return; }
     const was = st.spellCave;
     st.spellCave = null; st.spellT = -1;
-    if (phase === "blast" && was === cave) { if (rune) runeStart(cave); else if (frost) lightningStart(cave); else rippleStart(cave); st.flash = SPELL.flashFor; }
+    if (phase === "blast" && was === cave) { if (rune) runeStart(cave); else rippleStart(cave); st.flash = SPELL.flashFor; }
   };
   // While the cast is held drawn up (crew.js `CAST`'s `wind`), lines of orange energy are drawn in to the Ooga from
   // round about: a fixed pool of `lines`, each one a streak that sets out `from` m off at its own height, flies in to
@@ -3868,14 +3830,14 @@
   // sprite (keep-models.js `fireSwirl`) turned to the view, each spun at its own rate, one way or the other, so its
   // flames swirl, the last a hot glow laid over them; it grows from a spark to `SWIRL.size` m across as the charge
   // builds, breathing as it does.
-  const SWIRL = { size: 1.25, frost: 1.5, spin: [2.2, -3.1, 1.4], scale: [1, 0.86, 0.6], opacity: [1, 0.65, 0.4] };
+  const SWIRL = { size: 1.25, spin: [2.2, -3.1, 1.4], scale: [1, 0.86, 0.6], opacity: [1, 0.65, 0.4] };
   const swirlUpdate = (cave, k) => {
     if (!st.swirl) st.swirl = [0, 1, 2].map((i) => { const n = createNode({ geometry: KM.fireSwirl(i), visible: false, sightHidden: true }); addChild(env.root, n); return n; });
-    // The staff's raise and the frost blade's pull the lightning down alone, with no fire gathering.
+    // The staff's raise pulls the lightning down alone, with no fire gathering.
     const on = !!st.spellCave && !!cave && !st.spellRune && !st.spellFrost;
     for (let i = 0; i < 3; i++) st.swirl[i].visible = on;
     if (!on) return;
-    const t = wandTip(cave), T = st.spellT, grow = BL.math.ease.outQuad(Math.min(1, k)), s = (st.spellFrost ? SWIRL.frost : SWIRL.size) * (0.12 + 0.88 * grow) * (1 + 0.06 * Math.sin(T * 9) + 0.03 * Math.sin(T * 23));
+    const t = wandTip(cave), T = st.spellT, grow = BL.math.ease.outQuad(Math.min(1, k)), s = SWIRL.size * (0.12 + 0.88 * grow) * (1 + 0.06 * Math.sin(T * 9) + 0.03 * Math.sin(T * 23));
     const dx = st.eyeX - t.x, dy = st.eyeY - t.y, dz = st.eyeZ - t.z, yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, Math.hypot(dx, dz));
     for (let i = 0; i < 3; i++) {
       const n = st.swirl[i], size = s * SWIRL.scale[i];
