@@ -584,7 +584,7 @@
     if (hex !== BL.pokerIce.HTLC.hash) { htlcHud.refuse(WRONG_PREIMAGE); return false; }
     world.htlc.solved = true; salons.frozen.coinIce.visible = false;
     fx.burst(COIN_AT.x, COIN_AT.y, COIN_AT.z, calm ? 8 : 26, iceShards(), 1.6);
-    audio.cue("ice", COIN_AT.x, COIN_AT.z);
+    audio.cue("ice", COIN_AT.x, COIN_AT.z, BL.pokerSalons.ROOMS[1].y);
     htlcHud.openPay();
     return true;
   };
@@ -593,7 +593,7 @@
     htlcHud.hold(); pilot.controls.reset(); pilot.setActive(false); hud.tooltip.hide();
     for (let i = 0; i < STREAKS; i++) { const a = Math.random() * Math.PI * 2; STREAK[i * 4] = Math.cos(a); STREAK[i * 4 + 1] = Math.sin(a); STREAK[i * 4 + 2] = 0.9 + Math.random() * 0.9; STREAK[i * 4 + 3] = Math.random(); }
     bolt = 0; factoryReady.commit();
-    audio.cue("bolt", COIN_AT.x, COIN_AT.z);
+    audio.cue("bolt", COIN_AT.x, COIN_AT.z, BL.pokerSalons.ROOMS[1].y);
     return true;
   };
   const boltFailed = () => {
@@ -5014,7 +5014,7 @@
       tubeFx=false;
       const r=BL.pokerSalons.ROOMS[1],t=BL.pokerSalons.TUBE,x=r.x+t.x,z=r.z+t.z;
       for(let i=0;i<10;i++){const a=i*Math.PI/5,c=Math.cos(a),s=Math.sin(a);fx.puff(x+.5*c,r.y+.08,z+.5*s,.9*c,.6,.9*s,.9);}
-      audio.cue("tube",x,z);
+      audio.cue("tube",x,z,r.y);
     }
     audio.wingbeats(salon===0?salons.heirlooms.hummingbird:null,currentSalon(),heard.y+1.1);
     // The dominant track follows the elevator mix, including when the listener mutes music.

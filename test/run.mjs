@@ -52491,6 +52491,33 @@ const pokerAudioChecks = (BL) => {
   // The old people's footfalls are gone with them: a cane's or a walking frame's cue is no cue at all.
   const gone = ["cane", "walker"].filter(name => { try { placed.I.cue(name, 0, 3); return false; } catch { return true; } });
   placed.I.dispose();
+  // A ringing bell stays in the room when the listener turns. A local card-room sound cannot
+  // play through the slab. Cold Storage can still play a sound on its own floor.
+  const ring = fresh();
+  ring.I.update(0, ear); ring.I.blockChime(6, 0);
+  const bellPan = ring.I.pools.roomSines[0].pan.pan, initialSide = bellPan.last;
+  ring.ctx.currentTime += .15; ring.I.update(.15, { ...ear, fz: -1 });
+  const turnedSide = bellPan.last;
+  ring.I.update(.15, { ...ear, y: -23 });
+  const blocked = heard("heel", 1, 0, ring);
+  const busyBefore = ring.I.stats.busy;
+  ring.I.cue("ice", 1, 0, -23);
+  record("poker room sound: turning moves a ringing bell, and floor cues stay on their own level",
+    initialSide < 0 && turnedSide > 0 && blocked.voices === 0 && ring.I.stats.dropped === 1 && ring.I.stats.busy === busyBefore,
+    JSON.stringify({ initialSide, turnedSide, blocked, dropped: ring.I.stats.dropped }));
+  ring.I.dispose();
+  const space = { pokerGlazing: BL.pokerGlazing, pokerTreasuryLayout: BL.pokerTreasuryLayout, pokerTerrace: BL.pokerTerrace };
+  runInNewContext(readFileSync(join(root, "src/js/poker-music-space.js"), "utf8"), { window: { BL: space } });
+  const { bounds, outline } = space.pokerTreasuryLayout;
+  const listen = (place, x, y, z, fz, car = null) => space.pokerMusicSpace.spatial({ place, x, y, z, fx: 0, fz, car }, {});
+  const bar = listen("hall", 0, 0, -34, 1), back = listen("hall", 0, 0, -34, -1), door = listen("hall", 0, 0, 32, 1);
+  const stage = listen("club", 8, bounds.deck, outline.stageZ, 1), turn = listen("club", 8, bounds.deck, outline.stageZ, -1);
+  const distant = listen("club", 8, bounds.deck, bounds.z1, 1), lift = listen("hall", 0, 0, 0, 1, bounds.deck / 2);
+  record("poker music: jazz and quartet follow their own stages, recede with distance and meet in the centre of the lift",
+    bar.pan < 0 && back.pan > 0 && bar.jazz > door.jazz && bar.damp < door.damp && bar.strings === 0 &&
+    stage.stringPan > 0 && turn.stringPan < 0 && stage.strings > distant.strings && stage.stringDamp < distant.stringDamp && stage.jazz === 0 &&
+    lift.pan === 0 && lift.stringPan === 0 && Math.abs(lift.jazz - Math.SQRT1_2) < 1e-6 && Math.abs(lift.strings - lift.jazz) < 1e-6,
+    JSON.stringify({ bar, back, door, stage, turn, distant, lift }));
   // The bed's level at the bar and the mirror end, then back at the bar for half a minute.
   const bedRun = fresh(), roomBus = bedRun.ctx.gains.find(g => g.to === channelNodes.room), bedStage = bedRun.ctx.gains.find(g => g.to === roomBus);
   const barEar = { x: 10, z: -33, fx: 0, fz: -1 };

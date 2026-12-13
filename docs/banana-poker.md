@@ -715,7 +715,12 @@ movements in order on the room clock.
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
 On the downloadable page, or if the recording stream fails, the quartet
-lowers its bows and takes a quiet break. Outside, the jazz fades
+lowers its bows and takes a quiet break. The jazz comes from the bar and
+the strings from the stage. Both grow quieter and lose some treble across
+the room. Turn while a bell rings and its sound stays with the bell.
+[Player voices](auth-and-presence.md) follow their speakers unless linked.
+
+Outside, the jazz fades
 with distance from the casino entrances and the strings fade with distance
 from the deck. The elevator crossfades between them as the car rises or descends.
 
