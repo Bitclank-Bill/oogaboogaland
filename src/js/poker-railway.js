@@ -996,14 +996,34 @@
     const port=mesh(box(0,0,0,.117,.129,.055,"#7dfbdd",1)),bar=mesh(
       box(0,0,0,1.03,.132,.061,"#a8321f",.85),box(0,.072,0,1.06,.025,.07,gold));
     const bays=[],departure=board(root,11.8,3.31,-6.53,0,3.23,.79,"NIGHT EXPRESS","BOARD NOW");
-    const edition=panel(1.92,1.26,640,420,c=>{
-      c.fillStyle="#f4deb2";c.fillRect(0,0,640,420);
-      c.strokeStyle="#613627";c.lineWidth=5;c.strokeRect(12,12,616,396);
-      c.fillStyle="#282126";c.textAlign="center";c.font="bold 69px Georgia,serif";c.fillText("The Night Edition",320,92,570);
-      c.fillRect(35,114,570,4);c.fillRect(35,122,570,2);
-      c.font="bold 39px Georgia,serif";c.fillText("Why Nothing Stops This Fiscal Train",320,179,562);
-      c.font="bold 34px monospace";c.fillText("LYN ALDEN  /  SEP 2024",320,237);
-      c.translate(44,276);c.scale(1.15,1.15);vignette(c,4);
+    // Keep the complete front page inside the central column, even when
+    // the platform fills a portrait view at the first OPEN prompt.
+    const edition=panel(1.92,1.26,960,630,c=>{
+      c.fillStyle="#14272b";c.fillRect(0,0,960,630);
+      c.strokeStyle="#bea36b";c.lineWidth=4;c.strokeRect(10,10,940,610);
+      for(const x of [133,827]){
+        c.save();c.translate(x,315);c.strokeRect(-101,-282,202,564);
+        for(const side of [-1,1]){
+          c.beginPath();c.moveTo(-82,side*82);c.lineTo(0,side*257);c.lineTo(82,side*82);c.stroke();
+          c.fillStyle="#d5a14f";c.fillRect(-3,side*153-45,6,90);
+        }
+        for(const r of [90,80,28]){
+          c.beginPath();c.arc(0,0,r,0,2*pi);c.stroke();
+        }
+        for(let i=0;i<12;i++){c.rotate(pi/6);c.fillRect(-3,34,6,39);}
+        c.restore();
+      }
+      c.fillStyle="#ebce97";c.fillRect(256,16,448,598);
+      c.fillStyle="#ffebc5";c.fillRect(265,24,430,582);
+      c.fillStyle="#282126";c.textAlign="center";c.font="bold 47px Georgia,serif";
+      c.fillText("The Night Edition",480,92,392);
+      c.fillRect(284,112,392,4);c.fillRect(284,120,392,2);
+      c.font="bold 28px monospace";c.fillText("8 SEPTEMBER 2024",480,161);
+      c.font="bold 49px Georgia,serif";c.fillText("Why Nothing",480,244);
+      c.fillText("Stops This",480,300);c.fillText("Fiscal Train",480,356);
+      c.font="bold 31px monospace";c.fillText("LYN ALDEN",480,419);
+      c.fillRect(284,452,392,3);c.fillRect(284,574,392,3);
+      c.translate(288,478);c.scale(.8,.8);vignette(c,4);
     });
     // The newspaper is also the platform gate. Lower the framed panel
     // between the guide posts before the funicular reaches the sill.
