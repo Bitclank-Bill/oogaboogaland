@@ -406,6 +406,12 @@
       back.imageSurface={canvas:massif,rect:[-105.5,-7,211,73],smooth:true,cutout:true,version:1};
       back.castShadow=false;back.fogPierce=.78;
       add(root,back,side>0?43:27,0,side*105,side>0?pi:0);
+      // The doorway looks between the passes. Reuse the same folded relief
+      // across the far end of the valley, behind the foundry and viaduct.
+      if(side<0){
+        const east=add(root,back,117,-2,0,-pi/2);
+        east.scale.x=1.18;east.scale.y=.82;
+      }
       yield;
       const ridge=M.geometry(),trees=M.geometry();
       for(let tier=0;tier<2;tier++){

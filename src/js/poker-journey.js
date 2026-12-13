@@ -600,8 +600,7 @@
       if(h%210000===0)t.halvings++;
       award(3);if(t.run>=6)award(4);
     };
-    // No construction on room entry. Start on the walk out, with the aisle
-    // following only as the visitor approaches the station.
+    // Spread the glass hall’s view over updates. The aisle waits for the station.
     let pending=null,slices=0,peak=0,total=0;
     const prepare=()=>{
       const start=performance.now(),budget=transfer>=0?3:2;
@@ -616,11 +615,11 @@
       const cost=performance.now()-start;
       slices++;peak=Math.max(peak,cost);total+=cost;
     };
-    const step=(dt,now,camera,calm,active,roof)=>{
+    const step=(dt,now,calm,hall,roof)=>{
       sceneClock=now*.001;
-      // The roof overlooks the whole viaduct from beyond the terrace gate.
-      // Build the exterior during the lift ride, leaving the cabins deferred.
-      if(!roof && (!active || !aboard && transfer<0 && p.x<edge-29 && camera.position.x<edge-29)){
+      // The entire east wall is glass. Distance to the pier gates the cabins
+      // and interactions, never the skyline seen from the gaming floor.
+      if(!roof && !hall){
         if(valley)valley.root.visible=false;
         return;
       }
@@ -839,7 +838,7 @@
     };
     return {step,view,light,block,near,title,use,dispose,get open(){return dialog.open;},get aboard(){return aboard;},
       get watching(){return bay>=0 || speaker===-1 || preview>=0 || tour>=0;},get moving(){return transfer>=0;},get area(){return aboard?cars[car]:p.x<edge?"":p.x<edge+25?"Station 21":"Mining foundry";},
-      get profile(){return {slices,peak,total};},get ticket(){return t;}};
+      get profile(){return {slices,peak,total,exterior:!!valley?.root.visible,cabins:!!coach};},get ticket(){return t;}};
   };
   BL.pokerJourney={create};
 })();

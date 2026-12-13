@@ -41170,6 +41170,14 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         if(!b)throw Error("No railway action "+name);
         b.click();
       };
+      // Start inside the casino looking through the terrace doorway, then
+      // cross the threshold and return without approaching the boarding gate.
+      p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
+      advance(6);
+      const doorway=j.profile.exterior && !j.profile.cabins;
+      p.x=BL.pokerTerrace.inner+2;advance(.5);
+      p.x=4;advance(.5);
+      const backInside=j.profile.exterior && !j.profile.cabins;
       p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();advance(4);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1;
       act();press("Pull emergency brake");advance(.2);
@@ -41199,7 +41207,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Close");
       const before=j.ticket.run,now=BL.net.serverNow();
       j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
-      return {boarded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
+      return {doorway,backInside,boarded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
     })()`);
     record("Station 21: board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
