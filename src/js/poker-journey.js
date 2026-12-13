@@ -63,7 +63,7 @@
     dialog.className="poker-leave rail-ticket";document.getElementById("poker").append(dialog);
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
     let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,printed=0,phase=-1,shiftRound=0;
-    let brakeView=false,braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,whistleAt=-Infinity,guiding=false;
+    let brakeView=false,braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,whistleAt=-Infinity,guiding=false,directionsUntil=-Infinity;
     let counter=-1,brakeBeat=-1,sceneClock=0,rideDistance=0,score=0,previous=0;
     const badges=[],gear=[
       ()=>R.mesh(R.drum(0,.38,0,.24,.095,R.blue),R.box(0,.38,.12,.45,.04,.37,R.gold)),
@@ -111,7 +111,7 @@
     };
     const start=(name,title)=>{
       if(brakeView || guiding)caption.hidden=true;
-      guiding=false;
+      guiding=false;directionsUntil=-Infinity;
       brakeView=false;audio.quietRail(false);leaveBay();restoreBody();
       if(avatar.root.visible && (name==="machine" || name==="engine" || name==="portrait" || name==="desk" || name==="halving" || name==="case")){
         avatar.root.visible=false;portraitHidden=true;
@@ -461,7 +461,11 @@
         close();hud.foldPanels();dialog.classList.add("rail-transit");preview=0;
       });
       tourButton();
-      button("Foundry directions",()=>{close();hud.toast("Cross under the tracks, then follow the turquoise plates to the vault.");});
+      button("Foundry directions",()=>{
+        close();guiding=true;directionsUntil=sceneClock+8;
+        caption.textContent="Cross under the tracks. Follow the turquoise plates to the vault.";
+        caption.hidden=false;
+      });
       collect(extras);done();
     };
     // Place the sound at the machine, even when a remote player starts it.
@@ -840,7 +844,7 @@
       // and interactions, never the skyline seen from the gaming floor.
       if(!roof && !hall){
         audio.quietRail(false);
-        if(guiding){guiding=false;caption.hidden=true;}
+        if(guiding){guiding=false;directionsUntil=-Infinity;caption.hidden=true;}
         if(valley)valley.root.visible=false;
         return;
       }
@@ -860,9 +864,12 @@
       if(!valley || !roof && !coach && (p.x>edge-9 || transfer>=0))prepare();
       if(!valley)return;
       const v=valley.station,h=height(),age=rehearsal?tour:sceneClock-showAt;
+      if(guiding && directionsUntil!==-Infinity && (sceneClock>=directionsUntil || p.x>=edge+27 || roof || aboard || transfer>=0)){
+        guiding=false;directionsUntil=-Infinity;caption.hidden=true;
+      }
       const approach=!roof && !dialog.open && transfer<0 && !aboard && preview<0 && tour<0 &&
         p.x>edge-14 && p.x<edge-1 && Math.abs(p.z-4)<7;
-      if(approach!==guiding){
+      if(directionsUntil===-Infinity && approach!==guiding){
         guiding=approach;caption.hidden=!guiding;
         if(guiding)caption.textContent="Station 21   ·   Cross the brass arch to board The Sovereign.";
       }
