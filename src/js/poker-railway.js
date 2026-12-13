@@ -317,30 +317,126 @@
     return {root:a.root,pose};
   };
   const trackX=z=>17+.003*z*z;
+  // Draw an orthographic height field from the valley floor back to the
+  // divide. Each column only exposes rock above the nearest visible slope.
+  // The two passes share the moonlit relief. The coaches get a sunlit one.
+  const alpine=function* (lite,night){
+    const W=lite?800:night?1280:1600,H=W/5,scale=W/1280;
+    const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
+    const c=canvas.getContext("2d"),map=c.createImageData(W,H),pixels=map.data;
+    const rand=BL.math.mulberry32(night?2309:6102),grid=new Float32Array(256*256);
+    for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
+    const noise=(x,z)=>{
+      const i=Math.floor(x),j=Math.floor(z),a=(j&255)*256,b=((j+1)&255)*256;
+      const l=i&255,r=(i+1)&255,u=x-i,v=z-j;
+      return (grid[a+l]*(1-u)+grid[a+r]*u)*(1-v)+(grid[b+l]*(1-u)+grid[b+r]*u)*v;
+    };
+    // Keep a saddle at the setting sun. Let the portal ridges fall away
+    // to the water on both ends instead of ending in vertical cliffs.
+    const divide=night?
+      [[0,278],[80,221],[193,161],[239,167],[350,96],[417,115],[494,153],[572,115],[621,136],[696,90],[735,78],[779,107],[867,145],[954,110],[1106,176],[1172,197],[1280,276]]:
+      [[0,162],[121,119],[226,178],[314,134],[363,143],[403,110],[421,117],[472,166],[536,198],[592,165],[641,144],[665,147],[710,107],[732,114],[761,130],[790,155],[872,114],[947,173],[1073,119],[1174,145],[1280,126]];
+    const profile=new Float32Array(W),top=new Int16Array(W).fill(H);
+    for(let i=0,j=1;i<W;i++){
+      const x=i/scale;
+      if(x>divide[j][0])j++;
+      const a=divide[j-1],b=divide[j];
+      profile[i]=a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
+    }
+    yield;
+    let row=new Float32Array(W),near=new Float32Array(W);
+    const depth=Math.floor(159*scale);
+    for(let k=depth;k>=0;k--){
+      const z=k/scale;
+      for(let i=0;i<W;i++){
+        const x=i/scale;
+        // Branching spurs: broad folds carry finer strata downhill.
+        const drift=noise(x/103,z/83);
+        const u=x+z*(.68*drift-.23)+noise(x/45,z/40)*12+noise(x/13,z/17)*3;
+        const j=Math.max(0,Math.min(W-1,Math.round(u*scale)));
+        const ribs=Math.abs(noise(u/33,z/41))*27+Math.abs(noise(u/11,z/16))*10+
+          Math.abs(noise(u/4,z/6))*4+Math.abs(noise(u/1.6,z/3))*1.65;
+        row[i]=profile[j]*(1-z*.004)+z*1.3+ribs-10+noise(x/73,z/35)*10+rand()*.55;
+      }
+      // The ridge between each sample and the light casts a long shadow.
+      const sun=night?0:Math.floor(536*scale);
+      for(let side=-1;side<=1;side+=2){
+        let horizon=H;
+        for(let i=sun+(side<0?-1:0);i>=0 && i<W;i+=side){
+          const y=row[i],t=Math.max(0,Math.floor(y*scale));
+          horizon=Math.min(y,horizon+.54/scale);
+          if(t>=top[i])continue;
+          const dx=(row[Math.min(W-1,i+1)]-row[Math.max(0,i-1)])*.5*scale;
+          const dz=(near[i]-y)*scale,up=1/Math.sqrt(1+dx*dx+dz*dz);
+          const sunlit=Math.max(0,Math.min(1,(.37-side*dx)*up*1.45))*
+            Math.max(0,1-(y-horizon)*.27);
+          const snow=Math.max(0,Math.min(1,(up-.39)*4.6+(148-y)*.052+noise(i/17,k/21)*.96));
+          const light=.22*up+.78*sunlit,ice=snow*(.48+.52*light);
+          const haze=Math.max(0,Math.min(1,(y-133)/76));
+          const shade=night?29+37*light+108*ice+12*haze:36+51*light+103*ice;
+          for(let m=top[i]-1;m>=t;m--){
+            const p=(m*W+i)*4;
+            pixels[p]=shade+(night?0:sunlit*43);
+            pixels[p+1]=shade+(night?9+ice*16:2+sunlit*14);
+            pixels[p+2]=shade+(night?24+ice*24:22-sunlit*20);
+            pixels[p+3]=night?255:Math.min(250,Math.max(118,315-y*.83)+snow*16);
+          }
+          top[i]=t;
+        }
+      }
+      const temp=near;near=row;row=temp;
+      if(!(k%6))yield;
+    }
+    c.putImageData(map,0,0);
+    return canvas;
+  };
   const landscape=function* (root,lite){
     const rand=BL.math.mulberry32(1789);
+    const massif=yield* alpine(lite,true);
     for(const side of [-1,1]){
-      // Stratified ridges cast a broken silhouette above the pass. Vary the
-      // snow line independently of the crest so the seams follow the gullies.
-      const ridge=M.geometry(),rock=BL.math.mulberry32(402+side);
-      for(let tier=0;tier<3;tier++){
-        const n=lite?46:94,start=ridge.verts.length/3;
-        const shade=BL.math.hexToRgb(["#172535","#26374b","#3c475a"][tier]);
-        const snow=BL.math.hexToRgb(tier===2?"#84919d":"#506473");
-        for(let k=0;k<=n;k++){
-          const u=k/n,x=side*(u-.5)*176+33,z=69+tier*19+rock()*6;
-          const h=15+tier*13+6*Math.sin(u*22+tier)+3*Math.cos(u*41)+rock()*4;
-          M.pushVert(ridge,x,-24,side*(z-11));
-          M.pushVert(ridge,x+rock()*1.6,h-(tier?rock()*7:0)-.1,side*(z-2));
-          M.pushVert(ridge,x,h,side*z);
-          if(k){
-            const a=start+3*k-3;
-            M.face(ridge,[a,a+1,a+4,a+3],shade,{emissive:.38});
-            M.face(ridge,[a+1,a+2,a+5,a+4],tier?snow:shade,{emissive:.41});
+      // Project the moonlit detail onto a folded rock face. The lower
+      // spurs stand forward of it so they separate as the viewer moves.
+      const back=M.geometry(),rock=BL.math.mulberry32(402+side),n=lite?64:144;
+      for(let k=0;k<=n;k++){
+        const u=k/n,x=(u-.5)*211,z=Math.sin(19*u)*6+Math.sin(53*u)*2+rock();
+        const a=M.pushVert(back,x,-7,z+13);
+        M.pushVert(back,x,24,z+4);M.pushVert(back,x,66,z);
+        if(k)for(let q=a;q<a+2;q++)M.face(back,[q-3,q,q+1,q-2],[255,255,255]);
+      }
+      back.imageSurface={canvas:massif,rect:[-105.5,-7,211,73],smooth:true,cutout:true,version:1};
+      back.castShadow=false;back.fogPierce=.78;
+      add(root,back,side>0?43:27,0,side*105,side>0?pi:0);
+      yield;
+      const ridge=M.geometry(),trees=M.geometry();
+      for(let tier=0;tier<2;tier++){
+        const count=lite?75:178,start=ridge.verts.length/3;
+        for(let k=0;k<=count;k++){
+          const u=k/count,x=side*(u-.5)*160+38,z=72+tier*11;
+          const a=u*20+side+tier*5,fold=Math.sin(a)+.56*Math.sin(a*2.76)+.22*Math.cos(a*7.6);
+          const h=(9+tier*7+fold*(2.1+tier*.44)+rock()*1.47)*Math.min(1,u*6,(1-u)*6);
+          // Fine, irregular stands of firs follow the nearer ridgeline.
+          if(!tier && h>3 && !lite){
+            for(let j=0;j<3;j++){
+              const px=x+side*(fold*.36+j*.3),height=.72+rock()**2*1.88;
+              const w=side*(.13+.1*height),base=h-.81,d=side*(z-.41-rock()*.52);
+              const t=M.pushVert(trees,px-w,base,d);
+              M.pushVert(trees,px+.12,base+height,d);M.pushVert(trees,px+w,base,d);
+              M.face(trees,[t,t+1,t+2],[14,25,34],{emissive:.67});
+            }
+          }
+          for(let j=0;j<4;j++){
+            const v=j/3,depth=z-(1-v)*(9+fold*2.4)+rock()*.8;
+            const y=j===0?-12:h*v-(1-v)*rock()*5;
+            M.pushVert(ridge,x+side*v*fold*.36,y,side*depth);
+            if(k && j){
+              const b=start+k*4+j;
+              const value=10+8*tier+Math.round(rock()*7+fold*1.6+j*1.3);
+              M.face(ridge,[b-5,b-4,b,b-1],[value,value+9,value+20],{emissive:.57});
+            }
           }
         }
       }
-      add(root,mesh(ridge));yield;
+      add(root,mesh(ridge,trees));yield;
       const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0)),stone=[];
       arch(stone,0,0,0,4.4,4,.9);
       stone.push(box(0,3,-.6,9,7,.22,"#10151b"),box(0,7,-.66,6,2,.22,iron));
@@ -362,7 +458,23 @@
       // A low row of lamp-lit cottages breaks up the cliff face. Keep the
       // portal opening clear, including the outer swing of the coaches.
       for(const sideBank of [-1,1]){
-        const village=[];
+        const village=[],bluff=M.geometry();
+        // A continuous broken bank under the cottages, tapering at the headland.
+        const samples=lite?19:49;
+        for(let i=0;i<=samples;i++){
+          const u=i/samples,x=sideBank*(6+u*(lite?17:33));
+          const lip=Math.min(1,(1-u)*7)*(3.4+rock()*1.33+.7*Math.sin(u*18))-5.4;
+          const inset=rock()*.79+Math.sin(u*15)*.35;
+          const a=M.pushVert(bluff,x,-16,2-inset);
+          M.pushVert(bluff,x,lip-2.6,.81-inset);
+          M.pushVert(bluff,x,lip,-1.43-inset);
+          M.pushVert(bluff,x,lip+.35,-8);
+          if(i)for(let j=0;j<3;j++){
+            const k=a+j,level=15+Math.round(j*4+rock()*9);
+            M.face(bluff,sideBank>0?[k-4,k,k+1,k-3]:[k,k-4,k-3,k+1],[level,level+8,level+16],{emissive:.56});
+          }
+        }
+        village.push(bluff);
         for(let j=0;j<(lite?4:9);j++){
           const x=sideBank*(8.9+j*3.14),y=1+rand()*3+Math.sin(j*.64)*1.36,z=-3-rand()*3;
           village.push(box(x,y-7,z,3.21,14,6,iron),box(x,y+.66,z,2.62,1.4,2.29,wood),
@@ -907,5 +1019,5 @@
     const station=yield* pier(root,lite,vapour);
     return {root,falls,train,station,hands,drive};
   };
-  BL.pokerRailway={build,liftX,liftY,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,alpine,liftX,liftY,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

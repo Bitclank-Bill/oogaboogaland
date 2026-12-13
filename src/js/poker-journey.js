@@ -616,9 +616,11 @@
       const cost=performance.now()-start;
       slices++;peak=Math.max(peak,cost);total+=cost;
     };
-    const step=(dt,now,camera,calm,active)=>{
+    const step=(dt,now,camera,calm,active,roof)=>{
       sceneClock=now*.001;
-      if(!active || !aboard && transfer<0 && p.x<edge-29 && camera.position.x<edge-29){
+      // The roof overlooks the whole viaduct from beyond the terrace gate.
+      // Build the exterior during the lift ride, leaving the cabins deferred.
+      if(!roof && (!active || !aboard && transfer<0 && p.x<edge-29 && camera.position.x<edge-29)){
         if(valley)valley.root.visible=false;
         return;
       }
@@ -635,10 +637,10 @@
         if(preview>=8 || pilot.controls.moving())preview=-1;
       }
       if(transfer>=0)transfer+=dt;
-      if(!valley || !coach && (p.x>edge-9 || transfer>=0))prepare();
+      if(!valley || !roof && !coach && (p.x>edge-9 || transfer>=0))prepare();
       if(!valley)return;
       const v=valley.station,h=height(),age=rehearsal?tour:sceneClock-showAt;
-      if(!hinted && p.x>edge-14 && p.x<edge){
+      if(!roof && !hinted && p.x>edge-14 && p.x<edge){
         hinted=true;hud.toast("Station 21 · Cross the brass arch to ride The Sovereign.");
       }
       if(h && !t.first && p.x>edge-18){t.first=h;save(t);}

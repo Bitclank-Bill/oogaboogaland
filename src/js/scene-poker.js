@@ -4719,7 +4719,7 @@
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
     const liftNow=BL.net.serverNow();
-    journey.step(dt,liftNow,camera,calm,salon<0);
+    journey.step(dt,liftNow,camera,calm,salon<0,roofLevel() || riding);
     if(riding)stepLift(liftNow);
     else if(pilot.player && (salon<0 || roofLevel())){
       const p=avatar.root.position, feet=p.y-avatar.baseY;

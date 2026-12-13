@@ -136,7 +136,7 @@
   // The far bank is a painted cyclorama. Its horizon is at seated eye height.
   // Real banks, islands and telegraph poles pass in front at independent speeds.
   const R=BL.pokerRailway,amberSky="#ffba6b";
-  const panelSky=(chapter,width)=>R.panel(108,43,width,width*.4,(c,W,H)=>{
+  const panelSky=(chapter,width,massif)=>R.panel(108,43,width,width*.4,(c,W,H)=>{
     c.scale(W/1280,H/512);
     const rand=BL.math.mulberry32(12101),colors=[
       ["#101924","#514052","#d4945c","#8c5136"],
@@ -174,36 +174,25 @@
         c.fillStyle=w;c.fillRect(x,h-67,2.8,83);
       }
     }
-    // Several scales of erosion share the same profile, so the crest and
-    // its exposed rock faces meet even on a half-resolution sky.
-    const profile=new Float32Array(1281);
-    for(let k=0;k<4;k++){
-      profile.fill(176+k*21);
-      for(let span=162;span>=2;span=Math.floor(span/2)){
-        let a=rand()-.5,b=rand()-.5;
-        for(let j=0;j<=1280;j++){
-          if(j%span===0){a=b;b=rand()-.5;}
-          const u=j%span/span;
-          profile[j]+=(a+(b-a)*u)*Math.pow(span,.76)*(1.66-k*.31);
-        }
-      }
-      const stone=c.createLinearGradient(0,132,0,264);
-      stone.addColorStop(0,["#403747","#29263a","#1e2030","#101821"][k]);
-      stone.addColorStop(1,["#886353","#4c3945","#353044","#19222a"][k]);
-      c.globalAlpha=.46+k*.175;c.fillStyle=stone;
+    // Haze gathers at the foot of the massif. The nearest wooded spurs
+    // cut through it, silhouetted against the valley light.
+    const mist=c.createLinearGradient(0,134,0,249);
+    mist.addColorStop(0,colors[2]+"00");mist.addColorStop(1,colors[2]+"68");
+    c.drawImage(massif,0,0,1280,256);
+    c.fillStyle=mist;c.fillRect(0,134,1280,115);
+    for(let k=0;k<3;k++){
+      const stone=c.createLinearGradient(0,164,0,257);
+      stone.addColorStop(0,["#39384f","#22283b","#111b26"][k]);
+      stone.addColorStop(1,chapter<3?["#b87b72","#705464","#29283a"][k]:["#617588","#39546a","#142534"][k]);
+      c.fillStyle=stone;c.globalAlpha=.54+k*.19;
       c.beginPath();c.moveTo(0,264);
-      for(let j=0;j<=1280;j++)c.lineTo(j,profile[j]);
-      c.lineTo(1280,264);c.fill();c.globalAlpha=1;
-      c.fillStyle=k<2?"#ffdfaf52":"#9d9aab25";c.beginPath();
-      for(let j=4;j<1276;j+=3){
-        const y=profile[j],sign=j<536?1:-1,slope=profile[j+3*sign]-y;
-        if(slope<1.2)continue;
-        c.moveTo(j,y);c.lineTo(j+sign*3,y+slope);c.lineTo(j-sign*2,y+5+rand()*14);c.closePath();
+      let slope=0;
+      for(let x=0;x<=1280;x++){
+        slope=slope*.91+rand()-.5;
+        const y=201+15*k+(12-3*k)*Math.sin(x*.024+k*4)+5*Math.sin(x*.067+k)+slope*1.6;
+        c.lineTo(x,y-(k===2?rand()**3*4:0));
       }
-      c.fill();
-      const haze=c.createLinearGradient(0,181,0,266);
-      haze.addColorStop(0,"#ffdaa000");haze.addColorStop(1,colors[2]+"52");
-      c.fillStyle=haze;c.fillRect(0,181,1280,85);
+      c.lineTo(1280,264);c.fill();c.globalAlpha=1;
     }
     // Girders, domed gasometers and furnace chimneys against the last light.
     c.fillStyle="#141c26";c.fillRect(0,248,1280,4);
@@ -258,8 +247,9 @@
   });
   const shoreline=function* (root,lite){
     const rand=BL.math.mulberry32(2109),banks=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
+    const massif=yield* R.alpine(lite,false);
     for(let i=0;i<5;i++){
-      skies.push(panelSky(i,lite?640:1280));yield;
+      skies.push(panelSky(i,massif.width,massif));yield;
       const p=[box(0,-.59,0,3.64,.46,6.78,iron),box(0,-.38,0,3.79,.11,6.89,wood)];
       // Common quay. Both faces are visible from the opposite rows of seats.
       for(const side of [-1,1]){
