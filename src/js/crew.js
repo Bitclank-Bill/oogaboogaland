@@ -1650,7 +1650,7 @@
       cave.comboStroke = spinning ? stroke : 0;
       cave.comboSpin = spinning ? COMBO_COIL * (w.comboCoiled ? 1 : wind) + ((w.whirl ? WHIRL_SPIN : COMBO_SPIN) - COMBO_COIL) * ease.inOutQuad(stroke) : w.meleeHeld && w.comboStep === 2 && w.comboCoiled ? COMBO_COIL : w.meleeHeld ? COMBO_COIL * wind * heavy : 0;
       // The little jump as the unwinding starts.
-      if (spinning && w.comboHop && stroke > 0) { w.comboHop = false; if (!cave.hop && !cave.hopV) { cave.hopV = JUMP_SPEED * COMBO_SPIN_HOP; cave.jumps = 1; } }
+      if (spinning && w.comboHop && stroke > 0) { w.comboHop = false; if (!cave.hop && !cave.hopV) { cave.hopV = JUMP_SPEED * COMBO_SPIN_HOP; cave.jumps = 1; cave.leap.vx = Math.sin(w.comboYaw || 0) * COMBO_LEAP; cave.leap.vz = Math.cos(w.comboYaw || 0) * COMBO_LEAP; } }
       if (stance < 1) {
         const carry = 1 - stance;
         math.quat.slerpTo(cave.reachR, MELEE_REST_ARM, carry);
@@ -4283,16 +4283,18 @@
       const was = cave.weapon;
       if (was.chargeArmed && ctx.onSpell && cave === player) ctx.onSpell(cave, "cancel");
       was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = was.whirl = false; was.spellTwist = 0;
-      cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false;
+      cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false; cave.weapon.comboYaw = 0;
       cave.clubSlingProfile = clubSlingProfile(use.geometry); cave.slingRoll = undefined; cave.clubLeanPacked = undefined;
       if (!club) cave.ownClub = null;
       poseWeapon(cave);
     };
-    // A combo's cut on its way: the chain's clock started again, the first cut's leap forward off the ground and the spin's little jump.
+    // A combo's cut on its way: the chain's clock started again, the first two cuts' leap forward off the ground and the
+    // spin's little jump, which carries it forward too.
     const comboStruck = (cave) => {
       const w = cave.weapon;
       w.comboAge = 0;
-      if (w.comboStep === 0 && cave === player && !cave.hop && !cave.hopV && !cave.camp.seat && !cave.ladder?.plane) {
+      w.comboYaw = cave.root.rotation.y;
+      if (w.comboStep < 2 && cave === player && !cave.hop && !cave.hopV && !cave.camp.seat && !cave.ladder?.plane) {
         const yaw = cave.root.rotation.y;
         cave.hopV = JUMP_SPEED * COMBO_HOP; cave.jumps = 1;
         cave.leap.vx = Math.sin(yaw) * COMBO_LEAP; cave.leap.vz = Math.cos(yaw) * COMBO_LEAP;

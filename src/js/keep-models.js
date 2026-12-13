@@ -4649,9 +4649,9 @@
   // across the same crescent from its left horn to its right, its head ahead and its tail catching up behind, thin and
   // white-hot along its outer edge through its colour to nothing inward, thickest at its head and drawn out to a point
   // at its tail, where dark smoke curls off it; a gold glint off the head and a few sparks while it sweeps. Laid over
-  // the view, not added, so the smoke darkens. Style 0 pink and violet, 1 fire.
+  // the view, not added, so the smoke darkens. Style 0 the sword's at every level: white, orange and black; 1 fire.
   const SLASH = { frames: 10, styles: [
-    { core: [255, 244, 252], mid: [255, 70, 205], glow: [190, 25, 170], smoke: [42, 8, 58], glint: [255, 226, 150] },
+    { core: [255, 255, 255], mid: [255, 132, 20], glow: [230, 80, 8], smoke: [6, 4, 4], glint: [255, 238, 200] },
     { core: [255, 250, 225], mid: [255, 150, 40], glow: [215, 50, 14], smoke: [40, 22, 16], glint: [255, 236, 170] }] };
   const slash = variants((key) => {
     const S = SLASH.styles[key >> 4], f = (key & 15) / (SLASH.frames - 1), w = 256, h = 128, R = h * 0.9, a = Math.PI / 3, cx = w / 2;
@@ -4661,7 +4661,7 @@
     canvas.width = w; canvas.height = h;
     const g = canvas.getContext("2d"), at = (th, r) => [cx + Math.sin(th) * r, h - Math.cos(th) * r];
     if (span > 0.01) {
-      const steps = 72, W = R * 0.21;
+      const steps = 72, W = R * 0.36;
       // A band of the trail from `r0` to `r1` of the outer edge's radius, its alpha along the trail by `alpha(u)`.
       const band = (r0, r1, c, alpha) => {
         for (let i = 0; i < steps; i++) {
@@ -4677,13 +4677,24 @@
         if (th < tail || th > head) continue;
         const u = (th - tail) / span;
         if (u > 0.8) continue;
-        const [x, y] = at(th, R - W * (0.3 + r() * 1.5)), size = 5 + r() * 11;
+        const [x, y] = at(th, R - W * (0.2 + r() * 1.1)), size = W * (0.15 + r() * 0.3);
         const grad = g.createRadialGradient(x, y, 0, x, y, size);
         grad.addColorStop(0, rgba(S.smoke, 0.8 * (1 - u / 0.8))); grad.addColorStop(1, rgba(S.smoke, 0));
         g.fillStyle = grad; g.fillRect(x - size, y - size, size * 2, size * 2);
       }
       g.shadowColor = rgba(S.mid, 0.9); g.shadowBlur = 10;
       band(1, 0.42, S.glow, (u) => 0.55 * u);
+      g.shadowBlur = 0;
+      // Black along its inner edge, deepest toward its tail, and streaks of it through the trail.
+      band(1, 0.78, S.smoke, (u) => 0.85 * (1 - 0.6 * u));
+      g.lineCap = "round";
+      for (let k = 0; k < 5; k++) {
+        const r = mulberry32(277 + k * 41), from = tail + span * r() * 0.5, to = Math.min(head, from + span * (0.25 + r() * 0.4)), rr = R - W * (0.45 + r() * 0.35);
+        if (to - from < 0.02) continue;
+        g.strokeStyle = rgba(S.smoke, 0.75); g.lineWidth = 1.5 + r() * 2.5;
+        g.beginPath(); g.arc(cx, h, rr, -Math.PI / 2 + from, -Math.PI / 2 + to); g.stroke();
+      }
+      g.shadowColor = rgba(S.mid, 0.9); g.shadowBlur = 10;
       band(0.5, 0.1, S.mid, (u) => Math.min(1, u * 1.8));
       g.shadowBlur = 6; g.shadowColor = rgba(S.core, 0.9);
       band(0.2, -0.05, S.core, (u) => Math.min(1, u * 2.4));

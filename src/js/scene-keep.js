@@ -2665,8 +2665,8 @@
   // Fire for the sword from level 2 (`sword2`, `sword4`) and the maul, white for every other weapon.
   const fiery = (skin, id) => skin === "sword4" || skin === "sword2" || id === "axe";
   // The sword's cuts sweep a slash across their arc (keep-models.js `slash`), as a trail is in the maintainer's
-  // reference: pink at level 1, fire on the burning blades.
-  const SWORD_FX = { ...FX, slash: 0 }, SWORD_FIRE_FX = { ...FIRE_FX, slash: 1 };
+  // reference, white, orange and black at every level, the burning blades still lighting flames along the arc.
+  const SWORD_FX = { ...FX, slash: 0 }, SWORD_FIRE_FX = { ...FIRE_FX, slash: 0 };
   const lookOf = (skin, id) => id === "sword" ? (fiery(skin, id) ? SWORD_FIRE_FX : SWORD_FX) : fiery(skin, id) ? FIRE_FX : FX;
   const fxOf = () => wield ? lookOf(wield.skin, wield.id) : lookOf(arms.skin(), arms.active);
   const activeId = () => wield ? wield.id : arms.active;
@@ -3858,8 +3858,8 @@
   const SWIRL = { size: 1.25, frost: 1.5, spin: [2.2, -3.1, 1.4], scale: [1, 0.86, 0.6], opacity: [1, 0.65, 0.4] };
   const swirlUpdate = (cave, k) => {
     if (!st.swirl) st.swirl = [0, 1, 2].map((i) => { const n = createNode({ geometry: KM.fireSwirl(i), visible: false, sightHidden: true }); addChild(env.root, n); return n; });
-    // The staff's raise pulls the lightning down alone, with no fire gathering.
-    const on = !!st.spellCave && !!cave && !st.spellRune;
+    // The staff's raise and the frost blade's pull the lightning down alone, with no fire gathering.
+    const on = !!st.spellCave && !!cave && !st.spellRune && !st.spellFrost;
     for (let i = 0; i < 3; i++) st.swirl[i].visible = on;
     if (!on) return;
     const t = wandTip(cave), T = st.spellT, grow = BL.math.ease.outQuad(Math.min(1, k)), s = (st.spellFrost ? SWIRL.frost : SWIRL.size) * (0.12 + 0.88 * grow) * (1 + 0.06 * Math.sin(T * 9) + 0.03 * Math.sin(T * 23));
