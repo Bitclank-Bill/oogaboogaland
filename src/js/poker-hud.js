@@ -397,13 +397,21 @@
     // its distance from the eye through the chip recording: "shuffle" a chip landing in the riffle, "square" a tap
     // squaring the pile, a little louder.
     let shuffleFree = 0;
-    const tableSound = (kind, n = 1, level = 1, pan = 0) => {
+    const tableSound = (kind, n = 1, level = 1, pan = tablePan) => {
       if (!(n > 0)) return;
       // Blackjack shares poker's wager and settlement mix. A wager counts physical chips, not face value.
       if (kind === "bet" || kind === "win" || kind === "pot") { cue(kind, false, false, n); return; }
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
       const heard = tableLevel;
       if (heard < .02) return;
+      // A slow frame can start several folds together. Keep the slides distinct without queuing a replay.
+      if (kind === "fold") {
+        if (level * heard <= .02) return;
+        for (let i = 0; i < n; i++) {
+          if (!foley?.play(kind, false, pan, i * .04, level * heard, i || level < 1 ? SHUFFLE_SPARE : 0)) break;
+        }
+        return;
+      }
       // A sweep can land chips on consecutive frames. Keep the clatter independent of the frame rate.
       if (kind === "chip") {
         if (audio.currentTime < chipQuietUntil) return;
@@ -433,7 +441,8 @@
         const p = s.seats[i], before = previous.seats[i];
         if (!p || !before || p.id !== before.id || !before.inHand) continue;
         const spent = before.stack - p.stack + (s.result?.awards[i] || 0), paid = spent > 0;
-        if (p.folded && !before.folded) cue("fold");
+        // The dealer sounds a fold as the pair slides away. Older hosts have no deal sequence.
+        if (p.folded && !before.folded) { if (!s.sequence) cue("fold"); }
         else if ((p.lastAction === "All in" && before.lastAction !== "All in") || paid && spent >= before.stack) cue("allin");
         else if (paid) cue("bet", false, false, BL.pokerChips.betCount(spent));
         else if (p.lastAction === "Check" && (before.lastAction !== "Check" || previous.turn === i && s.turn !== i)

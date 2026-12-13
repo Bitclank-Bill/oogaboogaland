@@ -10,7 +10,7 @@ Poker and blackjack share the approved CC0 recordings in [CREDITS.md](../CREDITS
 | A seat's chip shuffle (`poker-chip-shuffle.js`) | the chip landing's two takes, alternating, for each chip landing in the riffle and each squaring tap, at a level and pan from the seat's distance and side, never taking the last three ordinary voices |
 | Bet, raise, call or blind | `09-bet.wav`, `10-betb.wav` and `11-betc.wav` in turn |
 | Check | `06-check.wav` twice. Each tap meets the felt as the checking hand raps it (`pokerTells.RAPS`, 0.36 and 0.52 s into the tell), the second a little softer |
-| Fold | `fold-3.wav` (Fold A) |
+| Fold | `fold-3.wav` (Fold A) once as a pair leaves the seat, including in Watch mode and beside the nearest table |
 | Your turn | Silent at poker. Blackjack uses `your-turn.wav` at reduced volume |
 | Three seconds left | `low-time.wav`, clock ticks (at three seconds since 2026-12-02) |
 | Time bank begins | none (since 2026-12-02; `time-bank.wav`, knock and ticks, is still packaged) |

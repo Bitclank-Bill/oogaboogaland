@@ -97,9 +97,9 @@
   // The tables' chips (poker-chips.js), made in `enter` with the room and dropped in `leave`; `sortPosed[k]` marks a
   // chair whose figure this page has reaching for its winnings pile, so its arms go back when it stops.
   let chips = null, sortPosed = null;
-  // The table sounds' table (the one the visitor sits at or looks at, -1 none) and its dealer's riffles and cards and its
+  // The table sounds' table (the one the visitor sits at or looks at, -1 none) and its dealer's riffles, cards, folds and its
   // chips' landings as last heard; `refilledFor`, the hand Auto refill last refilled after.
-  let soundTable = -1, soundRiffles = 0, soundCards = 0, soundChips = 0, refilledFor = -1;
+  let soundTable = -1, soundRiffles = 0, soundCards = 0, soundFolds = 0, soundChips = 0, refilledFor = -1;
   const LOOK_YAW = new Float32Array(81), BROW = 0.844;
   // A figure that stops being posed at a chair keeps its own arms' x (sitting or standing): only what a tell turned goes back.
   const unbend = cave => { const p = cave.parts; BL.pokerTells.unreach(cave); if (p.armL) p.armL.rotation.y = 0; if (p.armR) p.armR.rotation.y = 0; if (p.head) { p.head.rotation.x = 0; p.head.rotation.y = 0; } };
@@ -137,7 +137,7 @@
   // so a walk past a finished hand never plays it back. The panel keeps its own mix.
   const floorLife = () => {
     const pending = new Float64Array(hallCount).fill(-1), special = new Uint8Array(hallCount), shower = new Uint8Array(hallCount);
-    let last = -1, cards = 0, riffles = 0, chipsIn = 0, quiet = 0, encore = 0;
+    let last = -1, cards = 0, riffles = 0, folds = 0, chipsIn = 0, quiet = 0, encore = 0;
     const forget = i => { if (i < hallCount) pending[i] = -1; if (last === i) last = -1; };
     const award = (i, s, won) => {
       let flash = false, royal = false, coins = false;
@@ -181,6 +181,11 @@
       }
       if (nearest >= 0) {
         const deal = gameTables[nearest].deal, landed = chips.tables[nearest].landed;
+        // The floor's chip and deal throttle is longer than the gap between two folds.
+        if (nearest === last && deal.folds > folds) {
+          const p = pokerPlaces[nearest];
+          panel.tableSound("fold", deal.folds - folds, heardAt(p), panTo(p));
+        }
         if (nearest === last && quiet <= 0) {
           const kind = deal.riffles > riffles ? "riffle" : landed > chipsIn ? "chip" : deal.cards > cards ? "card" : "";
           if (kind) {
@@ -190,7 +195,7 @@
             quiet = .14;
           }
         }
-        cards = deal.cards; riffles = deal.riffles; chipsIn = landed;
+        cards = deal.cards; riffles = deal.riffles; folds = deal.folds; chipsIn = landed;
       }
       last = nearest;
     };
@@ -3001,7 +3006,7 @@
     if (panel && i === selected && was) {
       // Sample the previous live deadline before replacing it with the next actor's clock.
       if (session.live?.connection === "live" && was.hand === s.hand && (panel.focused || seatTable === selected)) panel.clock(was.clock, clockNow(), seatTable === selected && !pendingStand, false);
-      if (panel.focused || seatTable === selected) panel.actions(i, s, was);
+      if (panel.focused || watching || seatTable === selected) panel.actions(i, s, was);
     }
     snapshots[i] = s; view.version = t.version;
     // What the presented hand keeps from before its result (`presented`): the log as it stood while the hand was open
@@ -5371,20 +5376,21 @@
     if (stageOf(selected) !== shownStage) updatePanel();
     // The table sounds (poker-hud.js, while Table sounds is checked): what the dealer and the chips of the table the
     // visitor sits at or looks at did since the last frame. A table first heard is taken as it stands.
-    const soundAt = panel.focused || seatedUi.shown ? selected : -1;
-    if (soundAt >= 0) {
-      const dl = gameTables[soundAt].deal, landed = chips.tables[soundAt].landed;
-      if (soundAt !== soundTable) { soundTable = soundAt; soundRiffles = dl.riffles; soundCards = dl.cards; soundChips = landed; }
-      if (dl.riffles !== soundRiffles) { panel.tableSound("riffle", dl.riffles - soundRiffles); soundRiffles = dl.riffles; }
-      if (dl.cards !== soundCards) { panel.tableSound("card", dl.cards - soundCards); soundCards = dl.cards; }
-      if (landed !== soundChips) { panel.tableSound("chip", landed - soundChips); soundChips = landed; }
-    } else soundTable = -1;
+    const soundAt = panel.focused || watching || seatedUi.shown ? selected : -1;
     // How loud that table plays here: full seated at it, else by distance as its voices are (`fadeAt`), so its sounds
     // and voices grow faint together across the room.
     let tableLevel = 1, tablePan = 0;
     if (blackjack?.active) { if (blackjack.seat < 0) { const t = blackjackPlaces[blackjack.table]; tableLevel = heardAt(t); tablePan = panTo(t); } }
     else if (soundAt >= 0 && !seated) { const t = pokerPlaces[soundAt]; tableLevel = heardAt(t); tablePan = panTo(t); }
     panel.setTableLevel(tableLevel, tablePan);
+    if (soundAt >= 0) {
+      const dl = gameTables[soundAt].deal, landed = chips.tables[soundAt].landed;
+      if (soundAt !== soundTable) { soundTable = soundAt; soundRiffles = dl.riffles; soundCards = dl.cards; soundFolds = dl.folds; soundChips = landed; }
+      if (dl.folds !== soundFolds) { panel.tableSound("fold", dl.folds - soundFolds); soundFolds = dl.folds; }
+      if (dl.riffles !== soundRiffles) { panel.tableSound("riffle", dl.riffles - soundRiffles); soundRiffles = dl.riffles; }
+      if (dl.cards !== soundCards) { panel.tableSound("card", dl.cards - soundCards); soundCards = dl.cards; }
+      if (landed !== soundChips) { panel.tableSound("chip", landed - soundChips); soundChips = landed; }
+    } else soundTable = -1;
     floorEvents.update(dt, soundAt, (inCasino || roofLevel() && !document.hidden) && !blackjack?.active && !leaving && !liftRide);
     // Auto top up, and Auto refill once out of chips: as the hand's result shows (or between hands), once a hand.
     if ((panel.autoRefill || panel.autoTopUp && panel.topTo) && !session.live?.looking && seatTable >= 0 && seatTable === selected && !pendingStand && !session.paused && !(session.live && (session.live.busy || session.live.connection !== "live"))) {
