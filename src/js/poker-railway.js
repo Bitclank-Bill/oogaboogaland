@@ -987,6 +987,11 @@
       drum(8.51,1.25,-4.88,.033,.072,cream),box(7.64,1.079,-4.9,.47,.052,.29,cream));
     board(root,8,.58,-4.61,0,2.25,.53,"STATION 21");
     flush();yield;
+    // Five inspection rails. Readings are local to the visitor. The
+    // signed-in room and the live block register never see a test result.
+    const indicators=[],leaves=[],values=[-1,-1,-1,-1,-1];
+    const port=mesh(box(0,0,0,.117,.129,.055,"#7dfbdd",1)),bar=mesh(
+      box(0,0,0,1.03,.132,.061,"#a8321f",.85),box(0,.072,0,1.06,.025,.07,gold));
     const bays=[],departure=board(root,11.8,3,-6.53,0,3.23,.79,"NIGHT EXPRESS","BOARD NOW");
     const edition=panel(1.92,1.26,640,420,c=>{
       c.fillStyle="#f4deb2";c.fillRect(0,0,640,420);
@@ -1011,6 +1016,14 @@
     for(let j=0;j<5;j++){
       const z=3.4+j*6.3;
       p.push(box(35.45,.014,z,1.76,.027,1.97,blue),box(35.45,.031,z,1.57,.016,1.76,"#206267",.74));
+      const rack=add(root,null,36.204,1.81,z,-pi/2);
+      add(rack,mesh(box(0,0,0,2.24,.257,.073,iron),box(0,.137,0,2.32,.025,.091,gold),
+        box(0,-.137,0,2.32,.025,.091,gold)));
+      for(let k=0;k<12;k++)indicators.push(add(rack,port,(k-5.5)*.174,0,.071));
+      if(j===4)for(const s of [-1,1]){
+        const hinge=add(rack,null,s*1.044,0,.139);
+        add(hinge,bar,-s*.517,0,0);leaves.push(hinge);
+      }
       bays.push(board(root,36.32,1.27,z,-pi/2,2.75,.68,(j+1)+"  "+engines[j].toUpperCase(),prompts[j]));
       arch(p,32,0,z-3,4.91,4.65,.42);
       p.push(box(32,8.67,z,.26,.34,6.4,copper),box(28.25,4.03,z,.18,.18,6.4,gold));
@@ -1117,6 +1130,17 @@
     shuttle.visible=false;
     const update=(t,age,seed,calm,round)=>{
       work(t,age,round);
+      for(let j=0;j<5;j++){
+        const value=values[j];
+        for(let k=0;k<12;k++){
+          const on=j===0?(value>>k)&1:k<value;
+          indicators[12*j+k].glow=value<0?.26:on?1.74:.085;
+        }
+      }
+      for(let j=0;j<2;j++){
+        const n=leaves[j],angle=(j?-1:1)*(values[4]===0?0:1.36);
+        n.rotation.z=calm?angle:angle+(n.rotation.z-angle)*.72;
+      }
       const party=age>=0 && age<30,beat=party && !calm;
       for(let i=0;i<5;i++){
         for(let k=0;k<parcels;k++){
@@ -1165,7 +1189,11 @@
       }
       cashier.pose(t,calm,speaking,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
     };
-    return {shuttle,reading:(j,line)=>bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]),update,dial,mark,stars,engrave,dispatch};
+    const reading=(j,line,value=-1)=>{
+      values[j]=value;
+      bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
+    };
+    return {shuttle,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;

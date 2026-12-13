@@ -21,9 +21,9 @@
     "Could a miner create extra bitcoin to pay the train’s debts? Wind the clock to see how the limit changes as blocks accumulate."
   ];
   const lessons=[
-    ["Change the fingerprint","A block header summarizes a block. Change one number in Bitcoin’s first header, the nonce, and watch its fingerprint (the hash) change."],
-    ["Find a valid proof","A valid hash must be at or below the target. Try three nonces and compare the first digits. Bitcoin checks all 64."],
-    ["Keep the pace","Bitcoin aims for ten minutes per block. The target adjusts every 2,016 blocks, about two weeks. Try a faster or slower round."],
+    ["Change the fingerprint","Turn one number (the nonce) in Bitcoin’s first block header. Watch the lamps show the last 12 bits of its fingerprint, the hash."],
+    ["Find a valid proof","Try three real hashes against the Genesis target. A hash must be at or below it. We show the first digits and check all 64."],
+    ["Keep the pace","Bitcoin aims for ten minutes per block on average. Change mining power for 2,016 blocks. How does the next target respond?"],
     ["Who creates new bitcoin?","The subsidy is the most new bitcoin a miner can claim in a block. Cross block 840,000 to see what happens every 210,000 blocks."],
     ["Check a miner’s claim","A node checks the rules. Both sample blocks have valid proof of work. Each allows 3.125 new BTC plus 0.1 BTC in fees. Which payout breaks the rule?"]
   ];
@@ -58,7 +58,7 @@
   const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors)=>{
     const t=ticket(),p=avatar.root.position;
     // Inspect poses at room cadence, not the (potentially much faster) frame rate.
-    let speaker=null,nextPedal=0,preview=-1,tour=-1,rehearsal=false,still=false,axle=0;
+    let scenic=false,speaker=null,nextPedal=0,preview=-1,tour=-1,rehearsal=false,still=false,axle=0;
     const dialog=document.createElement("dialog");
     dialog.className="poker-leave rail-ticket";document.getElementById("poker").append(dialog);
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
@@ -92,7 +92,7 @@
       const el=write("button",title);el.type="button";el.addEventListener("click",fn);return el;
     };
     // A player standing beside a prop must not eclipse its inspection shot.
-    let portraitHidden=false,deskWasOpen=false,bay=-1;
+    let portraitHidden=false,keeperWasHere=false,deskWasOpen=false,bay=-1;
     const leaveBay=()=>{
       if(bay>=0)valley?.station.reading(bay);
       bay=-1;
@@ -101,7 +101,8 @@
     const close=()=>{
       if(!dialog.open)return;
       if(dialog.dataset.page==="halving"){
-        coach.regulator.set(-1);coach.genesis.visible=deskWasOpen;
+        if(t.seals===E.sealMask)coach.reveal();else coach.echo("THE LAST CAR","210 000 BLOCKS PER ERA");
+        coach.regulator.set(-1);coach.genesis.visible=deskWasOpen;coach.keeper.visible=keeperWasHere;
       }
       leaveBay();restoreBody();speaker=null;dialog.close();pilot.controls.reset();pilot.setActive(true);
     };
@@ -124,7 +125,7 @@
     };
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss)");
-      if(first && !first.className && !["shift","case","machine","engine","ledger","edition","arrival"].includes(dialog.dataset.page))first.className="poker-primary";
+      if(first && !first.className && !["halving","shift","case","machine","engine","ledger","edition","arrival"].includes(dialog.dataset.page))first.className="poker-primary";
       dialog.scrollTop=0;
       dialog.querySelector("h3").focus({preventScroll:true});
     };
@@ -135,6 +136,7 @@
     };
     const land=(x,z)=>{
       close();if(avatar.camp.seat)people.standPlayer(avatar);
+      if(scenic){scenic=false;caption.hidden=true;}
       aboard=false;car=0;transfer=-1;position(edge+x,z);pilot.setActive(true);pilot.controls.reset();
       pilot.resetCamera();pilot.turnToward(edge+4,1.2,4);
       if(coach)coach.root.visible=false;
@@ -145,7 +147,7 @@
       close();hud.foldPanels();pilot.setActive(false);transfer=0;elapsed=0;chapter=-1;seen=0;loops=0;
       if(coach){
         coach.keeper.visible=coach.genesis.visible=false;
-        if(t.seals===E.sealMask)coach.reveal();else coach.echo("NEXT CAR","INTEREST DUE");
+        if(t.seals===E.sealMask)coach.reveal();else coach.echo("THE LAST CAR","210 000 BLOCKS PER ERA");
       }
       audio.rail(0,edge+10,-2,0);
     };
@@ -273,11 +275,11 @@
       write("p",lessons[i][1]);
       const nonces=[2083236891,2083236892,2083236893];
       const payouts=[322500000,322600000];
-      const labels=i<2?nonces.map(String):i===2?["7 days","14 days","28 days"]:
+      const labels=i<2?nonces.map(String):i===2?["Double","Same","Half"]:
         i===3?["839,999","840,000","1,050,000"]:payouts.map(n=>n/1e8+" BTC");
       const strip=write("div","");strip.className="rail-dial";
       strip.setAttribute("role","group");
-      const prompt=["Nonce","Nonce","Time for 2,016 blocks","Block height","Miner payout"][i];
+      const prompt=["Nonce","Nonce","Mining power · simplified model","Block height","Miner payout"][i];
       strip.setAttribute("aria-label",prompt);
       write("strong",prompt,strip);
       const result=write("output","");result.setAttribute("aria-live","polite");
@@ -289,9 +291,9 @@
         if(i<2){
           const hash=D.genesisHash(nonces[k]),prefix=hash.slice(0,12)+"…";
           if(i===0){
-            message="Hash   "+prefix;
+            message="Hash   "+prefix+"  "+hash.slice(-3);
             detail=previous && previous!==prefix?"Previous hash   "+previous+"   ·   One small change rewrites the fingerprint.":"Change the nonce again. Can you predict the next hash?";
-            previous=prefix;
+            previous=prefix+"  "+hash.slice(-3);
           }else{
             const pass=hash<=D.genesisTarget;
             message="Hash     "+prefix+"\nTarget   "+D.genesisTarget.slice(0,12)+"…";
@@ -301,7 +303,7 @@
           }
           answer.title=hash;
         }else if(i===2){
-          message=["Half the target","Same target","Twice the target"][k];
+          message=["7 days → half the target","14 days → same target","28 days → twice the target"][k];
           detail=["Fast blocks make the next round harder. Half as many hashes qualify.","On pace. The target stays put.","Slow blocks make the next round easier. Twice as many hashes qualify."][k];
         }else if(i===3){
           const height=[839999,840000,1050000][k];
@@ -314,12 +316,27 @@
           result.classList.toggle("rail-success",!excess);
         }
         answer.textContent=message;why.textContent=detail;
-        valley.station.reading(i,reading||message.toUpperCase());valve(3,i,k);
+        const lamps=i===0?parseInt(answer.title.slice(-3),16):i===1?answer.title<=D.genesisTarget?12:0:i===2?3<<k:i===3?12>>k:k?0:12;
+        valley.station.reading(i,reading||message.toUpperCase(),lamps);
+        valve(i===4 && k?2:3,i,k);
         for(let j=0;j<labels.length;j++)strip.children[j+1].setAttribute("aria-pressed",String(k===j));
       };
       labels.forEach((label,k)=>{
         const el=button(label,()=>choose(k));el.setAttribute("aria-pressed","false");strip.append(el);
       });
+      if(i===1){
+        const random=BL.math.mulberry32(210000);
+        button("Run 4,096 simulated tries",()=>{
+          // Independent toy draws, never a background miner or a chain event.
+          let hits=0;
+          for(let n=0;n<4096;n++)if(random()<1/1024)hits++;
+          answer.textContent=hits+" of 4,096 passed";
+          why.textContent="Toy odds of 1 in 1,024 per try. Run it again. More tries give more chances, never a guarantee.";
+          answer.removeAttribute("title");result.classList.remove("rail-success");
+          for(const b of strip.querySelectorAll("button"))b.setAttribute("aria-pressed","false");
+          valley.station.reading(1,hits+" SIMULATED HITS",Math.min(12,hits));valve(3,1,3);
+        });
+      }
       if(i<4)button("Next · "+engines[i+1],()=>{
         position(edge+32,3.4+(i+1)*6.3);pilot.resetCamera();pilot.turnToward(edge+36,1.34,p.z);
         experiment(i+1);
@@ -587,6 +604,7 @@
     // A hand-wound demonstration. Capture the observed height once when opening
     // the dial and return to following the room as soon as the visitor leaves.
     const wind=()=>{
+      keeperWasHere=coach.keeper.visible;coach.keeper.visible=false;
       deskWasOpen=coach.genesis.visible;coach.genesis.visible=false;
       start("halving","The halving clock");
       chapterTitle(5,"THE LAST SATOSHI");
@@ -599,10 +617,11 @@
         if(n===last)return;
         if(last>=0)sound(n===33?0:3,n%5);
         last=n;coach.regulator.set(n);
+        coach.echo(n===33?"FEES ONLY":"HALVING CLOCK",n===33?"NO NEW BITCOIN":"210 000 BLOCKS PER ERA");
         if(n===33 && !(t.badges&32768))award(15);
         const amount=sats>=1e8?sats/1e8+" BTC":sats.toLocaleString("en-US")+(sats===1?" sat":" sats");
-        reading.textContent="From block "+block.toLocaleString("en-US")+"  ·  "+amount+" per block"+
-          (sats?" plus fees":" · fees only")+(n===33?"\nNew issuance has stopped. Senders can still pay miners from existing bitcoin.":"");
+        reading.textContent="Block "+block.toLocaleString("en-US")+"  ·  "+amount+" in new bitcoin"+
+          (n===33?"\nThe left gears stop. The right gears carry fees paid by senders.":n===32?"\nOne satoshi per block. Advance to fees only.":" per block.");
       };
       const refresh=slide("Halvings",index,0,0,33,1,update);
       refresh();
@@ -612,7 +631,7 @@
       jump("Genesis",0);
       if(tip)jump("Tip era",index[0]);
       jump("Last sat",32);jump("Fees only",33);
-      button("Finish the journey",()=>{
+      const finishRide=button("Finish the journey",()=>{
         close();start("arrival","What kept moving?");
         chapterTitle(5,"ARRIVAL");
         write("p","Coal asks, “Could a miner claim extra bitcoin to pay our interest bill if they did enough work?”");
@@ -625,7 +644,8 @@
         });
         const finish=button("Return to Station 21",()=>land(10,2));finish.hidden=true;
         done();
-      });done();
+      });
+      finishRide.className="poker-primary";done();
     };
     const carriage=()=>{
       start("car",car?cars[car]:"The engine cab");
@@ -862,9 +882,14 @@
         car=BL.math.clamp(Math.round(p.z/10),0,12);
         elapsed+=dt;
         const next=Math.floor(elapsed/42)%5;
+        const seated=avatar.camp.seat?.kind==="rail";
+        if(seated && (!scenic || next!==chapter)){
+          scenic=true;caption.hidden=false;
+          caption.textContent=chapters[next]+"   ·   "+history[next];
+        }else if(scenic && !seated){scenic=false;caption.hidden=true;}
         if(next!==chapter){
           chapter=next;seen|=1<<next;coach.clock(chapters[next]);
-          if(!dialog.open && next && !brakeView)hud.toast(chapters[next]+" · "+history[next]);
+          if(!seated && !dialog.open && next && !brakeView)hud.toast(chapters[next]+" · "+history[next]);
         }
         if(elapsed>=210 && seen===31 && !(t.badges&64))award(6);
         const run=dt*(1-pressure*.91)*5.33;
@@ -885,7 +910,7 @@
         const w=window.innerWidth,h=window.innerHeight,side=w>=920 && w>=h*1.25;
         const distance=side?5.68:Math.min(7.4,Math.max(4.7,3.02*h/w));
         eye.x=edge+36.32-distance;eye.y=1.75;eye.z=3.4+bay*6.3;
-        camera.target.x=edge+36.32;camera.target.y=side?1.79:1.14-distance*.39;
+        camera.target.x=edge+36.32;camera.target.y=side?1.79:1.34-distance*.28;
         camera.target.z=eye.z+(side?distance*Math.min(.54,.235*w/h):0);
       }else if(brakeView){
         const b=sceneClock-braking;
@@ -906,8 +931,9 @@
         camera.target.x=cab;camera.target.y=portrait?1.61:1.76;camera.target.z=-4.01;
       }else if(aboard && dialog.open && dialog.dataset.page==="halving"){
         const portrait=window.innerWidth<window.innerHeight;
-        eye.x=cab;eye.y=1.67;eye.z=portrait?118.16:118.51;
-        camera.target.x=cab;camera.target.y=portrait?.85:.91;camera.target.z=124.6;
+        if(portrait)camera.fov=Math.max(camera.fov,1.56);
+        eye.x=cab;eye.y=1.67;eye.z=portrait?118.27:118.51;
+        camera.target.x=cab;camera.target.y=portrait?-.61:.68;camera.target.z=124.6;
       }else if(aboard && dialog.open && dialog.dataset.page==="case"){
         eye.x=cab+.09;eye.z=120.15;eye.y=2.7;
         camera.target.x=cab-2.24;camera.target.y=1.43;camera.target.z=120;
@@ -958,8 +984,8 @@
         eye.x=cab+(portrait?2.53:2.19);eye.y=2.84;eye.z=car*10+.18;
         camera.target.x=cab-2.32;camera.target.y=portrait?.49:1.15;camera.target.z=car*10;
         if(window.innerWidth>=920 && window.innerWidth>=window.innerHeight*1.25){
-          eye.x=cab+1.52;eye.y=2.03;camera.target.y=1.86;
-          camera.target.z-=Math.min(2.42,1.28*window.innerWidth/window.innerHeight);
+          eye.x=cab+2.54;eye.y=2.03;eye.z=car*10+.53;camera.target.y=1.73;
+          camera.target.z-=Math.min(2.34,.91*window.innerWidth/window.innerHeight);
         }
       }else if(aboard && avatar.camp.seat?.kind==="rail"){
         // Look through the nearest pane, clear of the passenger and seat back.

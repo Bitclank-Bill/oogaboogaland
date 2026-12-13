@@ -4,7 +4,7 @@
   "use strict";
   const BL=window.BL, M=BL.models, pi=Math.PI;
   const {cars,cab,add,panel,board,mesh,clerk,beam,box,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream}=BL.pokerRailway;
-  const chapters=["Gold Mountain","1971 · The gold window closes","The great expansion","3 January 2009 · Genesis","Around 2140 · A fee market"];
+  const chapters=["1870s · Gold Mountain","1971 · The gold window closes","The great expansion","3 January 2009 · Genesis","Around 2140 · A fee market"];
 
   // A strip of skylight and two carved door leaves repeat down each saloon.
   // The grain and mother-of-pearl inlay are painted once per train.
@@ -194,6 +194,28 @@
       }
       c.lineTo(1280,264);c.fill();c.globalAlpha=1;
     }
+    // Distinct silhouettes survive the short view between window mullions.
+    if(chapter===2){
+      for(let j=0;j<64;j++){
+        const x=rand()*1280,w=9+rand()*27,h=26+rand()**2*112;
+        for(let k=0;k<4;k++){
+          const y=249-h-k*5;
+          c.fillStyle=k%2?"#19202d":"#0d151e";c.fillRect(x+k*1.3,y,w-k*2.6,249-y);
+          c.fillStyle="#f4c57f";
+          for(let a=2;a<w-2*k-1;a+=4)for(let b=y+4;b<247;b+=6)if(rand()<.42)c.fillRect(x+k+a,b,1.4,2.8);
+        }
+      }
+    }else if(chapter===4){
+      c.lineWidth=1.28;
+      for(let i=0;i<24;i++){
+        const x=i*59,y=193+rand()*44;
+        c.strokeStyle="#ffc777c7";c.beginPath();c.moveTo(x,y);
+        c.quadraticCurveTo(x+78,54+rand()*120,x+164,213);c.stroke();
+        for(let k=0;k<5;k++){
+          c.fillStyle=k?"#ffd68299":"#ffae55";c.beginPath();c.arc(x,y,5-k,0,pi*2);c.fill();
+        }
+      }
+    }
     // Girders, domed gasometers and furnace chimneys against the last light.
     c.fillStyle="#141c26";c.fillRect(0,248,1280,4);
     c.strokeStyle="#141c26";c.lineWidth=3;
@@ -356,6 +378,30 @@
       M.lathe({profile:[[.174,.69],[.174,.74],[.07,.79],[.04,.9],[0,.95]],segments:10,color:blue,emissive:.42})];
     for(const s of [-1,1])for(const t of [-1,1])beacon.push(box(s*.09,.55,t*.09,.029,.33,.029,copper));
     const pole=mesh(...beacon);
+    // A geared door closes on the bullion. The far bank changes from a
+    // gasworks to electric towers, then goes dark around the Genesis workshop.
+    const doorParts=[drum(0,0,0,1.31,.17,"#444345",.42,28)];
+    for(let j=0;j<10;j++){
+      const a=j*pi/5;
+      doorParts.push(beam(0,.192,0,1.17*Math.cos(a),.192,1.17*Math.sin(a),.072,gold));
+    }
+    doorParts.push(drum(0,.18,0,.43,.12,copper),drum(0,.29,0,.21,.12,gold));
+    const door=mesh(M.turnedZ(M.merge(...doorParts),pi/2)),lenses=[],doors=[],reflections=[];
+    const lamp=R.spill(6,6);lamp.imageSurface.blend="add";
+    const gleam=[];
+    for(let j=0;j<48;j++){
+      const r=rand(),z=(rand()-.5)*(1.3+3*r);
+      gleam.push(box(-r*6,0,z,.046,.009,.08+rand()*.61,j%4?"#b28456":"#ffe4a4",.83));
+    }
+    const path=mesh(...gleam);yield;
+    const city=[];
+    for(let j=0;j<8;j++){
+      const z=j*1.81,h=3+rand()*7;
+      city.push(box(0,h*.5-1,z,1.41,h,1.58,blue),box(0,h-1,z,1.44,.15,1.62,copper),
+        beam(0,h-1,z,0,h+.54,z,.053,gold));
+      for(let y=.4;y<h-1.3;y+=.54)city.push(box(0,y,z,1.43,.14,1.26,rand()<.4?glass:cream,.94));
+    }
+    const towers=mesh(...city);yield;
     const wave=[],surface=waterlight(),waterRows=[];yield;
     for(let j=0;j<58;j++)wave.push(box(rand()*11,-1.41+rand()*.13,rand()*21,.032,.008,.071+rand()*.53,j%5?"#708796":"#ca8e61",.48));
     const glints=mesh(...wave);
@@ -367,7 +413,11 @@
       distant.push(add(root,skies[0],s*31,2,0,-s*pi/2));
       for(let j=0;j<4;j++){
         banks.push(add(root,town,s*22,0,0));ripples.push(add(root,glints,s*7,0,0,s<0?pi:0));
-        isles.push(add(root,landmarks[0],s*13,0,0));
+        const island=add(root,landmarks[0],s*13,0,0,s<0?pi:0);
+        isles.push(island);
+        doors.push(add(island,door,-1.14,1.83,0));
+        lenses.push(add(island,lamp,-1.26,2.16,-.28,-pi/2));
+        reflections.push(add(island,path,-2,-1.476,0));
       }
       for(let j=0;j<6;j++)posts.push(add(root,pole,s*6.23,0,0));
     }
@@ -393,9 +443,23 @@
       cutting.visible=!calm && elapsed>21 && Math.abs(offset)<4;
       if(cutting.visible)cutting.position.z=p.z+offset*6.2;
       for(let j=0;j<2;j++){waterRows[j].position.z=p.z+1.7*Math.sin(distance*.033);distant[j].geometry=skies[chapter];distant[j].position.z=p.z+2*Math.sin(distance*.012);}
-      for(let j=0;j<isles.length;j++)isles[j].geometry=landmarks[chapter];
+      for(let j=0;j<banks.length;j++){
+        banks[j].visible=chapter!==3;
+        banks[j].geometry=chapter===2 || chapter===4?towers:town;
+      }
       pass(banks,28,-4,p,distance*.38);
       pass(isles,46,0,p,distance*.74);
+      for(let j=0;j<isles.length;j++){
+        const island=isles[j],z=island.position.z-p.z;
+        island.geometry=landmarks[chapter];
+        const open=calm?0:BL.math.clamp((-z-2)/11,0,1);
+        doors[j].visible=chapter===1;
+        doors[j].position.z=2.79*open;doors[j].rotation.x=open*pi*1.5;
+        lenses[j].visible=chapter===3 || chapter===4;
+        lenses[j].glow=calm?1:1.13+.31*Math.sin(elapsed*2.6+j);
+        reflections[j].glow=.83+.29*Math.sin(distance*1.14+j);
+        reflections[j].scale.z=1+.18*Math.sin(distance*.72+j);
+      }
       pass(ripples,21,-8,p,distance*.65);
       pass(posts,16,0,p,distance);
       for(let j=0;j<ripples.length;j++)ripples[j].glow=.61+.26*Math.sin(distance*1.2+j*5);
@@ -581,7 +645,7 @@
     yield;
     const driver=yield* clerk(root,-1.96,0,-3.71,.49,0);yield;
     const clock=board(root,0,3.24,4.79,pi,4.68,.62,chapters[0]);
-    const echo=board(root,0,3.34,124.39,pi,4.2,.63,"NEXT CAR","INTEREST DUE");
+    const echo=board(root,0,3.34,124.39,pi,4.2,.63,"THE LAST CAR","210 000 BLOCKS PER ERA");
     yield;
     const archiveRoom=add(root,null);
     const accountant=yield* clerk(archiveRoom,1.99,0,123.49,pi+.24,12),keeper=accountant.root;yield;
