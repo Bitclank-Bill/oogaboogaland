@@ -3219,7 +3219,7 @@
     rain.on = false; rainAura.stop();
     env.audio().wandRainStop();
   };
-  // One fireball let go over an enemy within reach, picked at random.
+  // One fireball let go over an enemy within reach, picked at random (or at the wand's top level a bolt of lightning).
   const rainDrop = (cave) => {
     const w = arms.ware(arms.active);
     if (!w) return;
@@ -3232,6 +3232,9 @@
       if (Math.random() * ++count < 1) e = k;
     }
     if (!e) return;
+    // At the wand's top level the frost blade's lightning comes down on it instead (`strikeOn`, `lightningUpdate`: its
+    // bolt, burst, sparks, thunder, freeze and ash), the rest of the loadup as it was.
+    if (purse.level("wand") >= LEVELS.max) { strikeOn(e); return; }
     const list = bolts();
     let b = list[0];
     for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
@@ -3441,11 +3444,21 @@
   // left within `reach` and no bolt still standing, it ends there and then: the aura goes and the blade comes down
   // (the crew's `endCharge`), rather than holding the pose the whole of `span` over nothing.
   const strikes = [];
-  const lightningStart = (cave) => {
+  // The bolts' fixed pool, made the first time one is wanted in this scene.
+  const strikePool = () => {
     if (!strikes.length || strikes[0].n.parent !== env.root) {
       strikes.length = 0;
       for (let i = 0; i < LIGHTNING.count; i++) { const n = createNode({ geometry: KM.lightning(i % LIGHTNING.variants), visible: false, sightHidden: true }); addChild(env.root, n); strikes.push({ n, foe: null, wait: 0, t: 0, flick: 0 }); }
     }
+  };
+  // One bolt sent down onto `e` (the wand's rain at its top level): false with every bolt still standing.
+  const strikeOn = (e) => {
+    strikePool();
+    for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; if (s.foe) continue; s.foe = e; s.wait = 0; s.t = 0; return true; }
+    return false;
+  };
+  const lightningStart = (cave) => {
+    strikePool();
     for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; s.foe = null; s.t = 0; s.n.visible = false; }
     storm.t = 0; storm.next = 0; storm.cave = cave; stormAura.start(cave);
     st.quake = SLAM.settle; st.quakeAmp = LIGHTNING.quake;
