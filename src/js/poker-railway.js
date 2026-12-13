@@ -691,10 +691,12 @@
     const crimson=mesh(...cladding),spark=spill(2.19,1.52);
     spark.imageSurface.blend="add";yield;
     body.tintedMetal=.38;
-    const panes=[compartments(21),compartments(42)];yield;
+    const panes=[compartments(21),compartments(42)],wash=spill(13.6,3.76),pulse=[];
+    wash.imageSurface.blend="add";yield;
     for(let i=1;i<=cars.length+3;i++){
       const n=add(root,body);train.push(n);if(i%4===0)yield;
       for(const s of [-1,1])windows.push(add(n,panes[(i+(s>0?1:0))%2],s*1.614,3.09,0,s*pi/2));
+      pulse.push(add(n,wash,-1.84,3.02,0,-pi/2));
       if(i>=cars.length){
         add(n,crimson);flares.push(add(n,spark,-1.8,1.08,-4.91,-pi/2));
         board(n,-1.8,1.71,0,-pi/2,4.57,.91,"+ $1  /  YEAR","INTEREST","#ffb258");
@@ -733,6 +735,7 @@
           glint.position.z=z;glint.position.x=trackX(z)-2.2;
           glint.scale.z=.93+.12*Math.sin(t*3+i);
           glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
+          pulse[i-1].visible=wave>0;pulse[i-1].glow=wave*2.74;
           windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;
           if(i>=cars.length)flares[i-cars.length].glow=impact<0?0:Math.max(0,1-Math.abs(impact-1)*3)*4;
         }
@@ -1020,6 +1023,11 @@
     flush();yield;
     // Five inspection rails. Readings are local to the visitor. The
     // signed-in room and the live block register never see a test result.
+    const nonce=add(root,null,36.19,2.42,3.4,-pi/2);
+    add(nonce,mesh(ring(0,0,0,.38,.052,gold),ring(0,0,0,.297,.021,copper)));
+    const pointer=add(nonce,mesh(box(0,.171,0,.043,.327,.053,cream,1),ring(0,0,0,.068,.023,gold)),0,0,.086);
+    for(let k=-1;k<=1;k++)board(nonce,.48*Math.sin(k),.48*Math.cos(k),.07,0,.254,.169,String(2+k));
+    let digit=0;
     const indicators=[],leaves=[],values=[-1,-1,-1,-1,-1];
     const port=mesh(box(0,0,0,.117,.129,.055,"#7dfbdd",1)),bar=mesh(
       box(0,0,0,1.03,.132,.061,"#a8321f",.85),box(0,.072,0,1.06,.025,.07,gold));
@@ -1193,6 +1201,7 @@
     shuttle.visible=false;
     const update=(t,age,seed,calm,round,dt)=>{
       work(t,age,round);
+      pointer.rotation.z=calm?digit:BL.math.damp(pointer.rotation.z,digit,16,dt);
       for(let j=0;j<5;j++){
         const value=values[j];
         for(let k=0;k<12;k++){
@@ -1260,7 +1269,8 @@
       }
       cashier.pose(t,calm,speaker===-1,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
     };
-    const reading=(j,line,value=-1)=>{
+    const reading=(j,line,value=-1,k=1)=>{
+      if(!j)digit=1-k;
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };

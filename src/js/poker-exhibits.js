@@ -1,12 +1,12 @@
-// The night ledger. The dial, its display case and the ticket all use the same
-// discrete settings. Nothing here changes the live chain or a visitor's balance.
+// The night ledger. Visitor-operated models share the carriage display and
+// the local ticket. No model changes real money or the live chain.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,R=BL.pokerRailway,pi=Math.PI;
   const {mesh,box,beam,ring,drum,add,panel,board,gold,copper,iron,cream,glass,red,wood}=R;
   const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",jade="#18796b",amber="#ffae47";
   const cases=[null,
-    ["The balance","Send 6 coins to meals and 8 to rail repairs. Only 10 are in the vault. Gil lends the rest.","Four borrowed coins covered the gap. The Treasury owes them back."],
+    ["The Treasury chutes","Send 6 coins to meals and 8 to rail repairs. Only 10 are in the vault. Gil lends the rest.","Four borrowed coins covered the gap. The Treasury owes them back."],
     ["The escapement","Your 100-coin loan renews at 6%. Turn the rate wheel until one year’s interest fills the six slots.","Six coins a year, up from two. You still owe 100."],
     ["The pension office","Retire one worker. Each worker pays in 1 coin. Each retiree gets 4. Fill the gap.","Seven workers paid in seven. Five more coins came from the Treasury."],
     ["The night ward","Three nurses can each cover three beds in one ward. Light every bed.","Two nurses cover five in East. One covers three in West."],
@@ -16,7 +16,7 @@
     ["The till","A worker earns 30. Exempt the first 10 and tax the rest at 20%.","Four coins go to the Treasury. The worker keeps 26."],
     ["The division bell","Win five of nine votes. Spend at most two coins. Tap a promise again to withdraw it.","Five votes carry the bill. The two new promises go in next year’s budget."],
     ["The supper service","Six tokens bought three meals up front. Take your purse to the tail and feed as many guests as possible.","Each plate now costs three. The same purse buys one fewer meal."],
-    ["The observatory","Advance the model by a minute, then add a simulated block. Which hand waited for the block?","The middle hand counts blocks. Real blocks arrive at unpredictable intervals."]
+    ["The observatory","Which hand waits for a block? Advance one minute, then add a simulated block.","The middle hand counts blocks. Real blocks arrive at unpredictable intervals."]
   ];
   // The cabinet animates from the same balances the visitor can spend.
   const controls=(i,root,button,change)=>{
@@ -90,8 +90,13 @@
       };
     }else if(i===8){
       let exempt=0,rate=0;
-      slide("Exempt coins",0,20,5,0,n=>exempt=n);
-      slide("Tax rate",0,40,10,0,n=>rate=n);
+      const income=slide("Exempt coins",0,20,5,0,n=>exempt=n);
+      const taxRate=slide("Tax rate",0,40,10,0,n=>rate=n);
+      root.classList.add("rail-tax");
+      for(const input of [income,taxRate]){
+        const name=document.createElement("span");
+        name.textContent=input===income?"Exempt":"Tax rate";input.before(name);
+      }
       paint=()=>{
         const tax=(30-exempt)*rate/100;
         change(tax,tax+" TAX","Exempt "+exempt+" · Rate "+rate+"% · Tax "+tax+" · Home "+(30-tax),exempt===10 && rate===20,"Top rail sets the exemption. Bottom sets the rate.",exempt);
@@ -115,7 +120,7 @@
       let minutes=0,blocks=0;
       const time=key("+1 minute",()=>minutes++),tick=key("+1 block",()=>blocks++);
       paint=()=>{
-        tick.disabled=!minutes;time.disabled=!!blocks;tick.disabled||=!!blocks;
+        tick.disabled=!minutes || !!blocks;time.disabled=!!minutes;
         change(minutes,blocks+" BLOCK",minutes+" min · "+blocks+" simulated blocks · "+(blocks?"Middle moved":"Middle waiting"),!!blocks,"Move the time hand first.",blocks);
       };
     }
@@ -125,6 +130,7 @@
     "#1f4749","#692f2f","#332456","#70283b","#112e4a","#2d223b"];
   const sealMask=(1<<11)-1;
   const initial=[0,0,2,8,0,0,0,95,0,3,0,0],solved=[0,14,6,12,8,2,2,80,4,5,2,1];
+  const settled=[0,6,0,1,5,0,0,1,10,0,0,1];
   const turn=(g,x,y,z,a)=>M.moved(M.turnedZ(g,a),x,y,z);
   const plate=(x,y,z,r,d,c)=>M.moved(M.turnedX(drum(0,0,0,r,d,c,.57,20),pi/2),x,y,z);
   const cog=(r,count)=>{
@@ -288,7 +294,7 @@
         p.push(box(x,1.29,0,.64,.065,.24,brass));
       }
       animate=(v,t,h)=>{for(let j=0;j<3;j++){
-        parts[j].rotation.z=j===1?-(aux<0?h*pi/30:aux*1.3):-(t+v*2)*(j===0?1:.53);
+        parts[j].rotation.z=j===1?-(aux<0?h*pi/30:aux*1.3):-(aux<0?t:v*2)*(j===0?1:.53);
         parts[j].glow=j===1 && aux===1?2:1;
       }};
     }
@@ -304,7 +310,7 @@
     };
     const reset=punched=>{
       stamped=punched;seal.visible=stamped;
-      set(punched?solved[i]:initial[i],punched?"TICKET PUNCHED":"",i===11?-1:punched?([0,6,0,1,5,0,0,1,10][i]||0):0);
+      set(punched?solved[i]:initial[i],punched?"TICKET PUNCHED":"",i===11?-1:punched?settled[i]:0);
       value=index;
     };
     return {set,reset,update,get stamped(){return stamped;}};

@@ -515,6 +515,10 @@
     const runners=[],token=R.medal(.28),fee=casting([pin(0,0,0,.106,"#70edce")],[],.16);
     for(let j=0;j<3;j++)runners.push(add(end,fee,0,0,.37));
     const last=add(end,token,-1.79,0,.39);
+    // A logarithmic scale keeps the final satoshi legible. One graduation
+    // goes dark per halving, while the separate fee channel keeps circulating.
+    const graduations=[],pip=casting([pin(0,0,0,.032,"#ffb036")],[],.21);
+    for(let j=0;j<33;j++)graduations.push(add(end,pip,-2.38+(j%3)*.094,-1.22+Math.floor(j/3)*.21,.335));
     const pool=add(end,R.spill(1.14,1.14),-1.79,-1.12,.41);
     const labels=add(end,null);
     R.board(labels,-1.92,1.17,.32,0,1.04,.331,"NEW BTC");
@@ -548,7 +552,11 @@
       if(setting===33)fall=calm?1:Math.min(1,fall+dt*.82);
       const progress=setting===33?fall*fall:calm?.43:(t*.63)%1;
       last.position.y=.23-1.36*progress;
-      last.scale.x=last.scale.y=setting<0?1:1.36-.016*setting;
+      last.scale.x=last.scale.y=setting<0?1:.85+.61*(1-Math.min(32,setting)/32);
+      for(let j=0;j<33;j++){
+        graduations[j].visible=setting>=0;
+        graduations[j].glow=j<33-setting?2.4:.065;
+      }
       last.glow=setting===33?2:1.28;
       pool.visible=setting===33;pool.glow=fall*2;
       for(let j=0;j<3;j++){
