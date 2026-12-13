@@ -3,8 +3,7 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const bounds = [-3.5,-1.65,6.8,3.3], donor = [-3.08,0.78], donorRadius = 1/100;
-  // Leave the cached Canvas paths at their native scale. WebGL needs room for the far arc at oblique angles.
-  const field = [-4,-2.5,8,5], height = 102, depth = 216, tilt = Math.atan2(height,depth);
+  const height = 102, depth = 216, tilt = Math.atan2(height,depth);
   const slope = -.087, cs = Math.cos(slope), sn = Math.sin(slope);
   // Continental shields, in longitude and latitude, shared by both renderers.
   // The narrow southern ends, broken isthmus, islands and ice caps survive a close look.
@@ -16,11 +15,33 @@
   ];
   const continents=landforms.map(([x,y,w,h])=>
     `delta=(uv-vec2(${x.toFixed(3)},${y.toFixed(3)}))/vec2(${w.toFixed(3)},${h.toFixed(3)}); coast2=min(coast2,dot(delta,delta));`).join("\n");
+  // Rasterize the far surface of a closed shell. Project its vertices along the same rays to
+  // the sky depth so nearby scenery still occludes it, even in the scaled Bifrost preview.
+  const vertex = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=3) in vec4 aM0;
+layout(location=4) in vec4 aM1;
+layout(location=5) in vec4 aM2;
+layout(location=6) in vec4 aM3;
+uniform mat4 uViewProj;
+uniform vec3 uEye;
+uniform float uRadius;
+flat out vec3 vEye;
+out vec3 vRay;
+void main() {
+  mat3 basis=mat3(aM0.xyz,aM1.xyz,aM2.xyz);
+  vec3 eye=uEye-aM3.xyz;
+  mat3 inverseBasis=transpose(basis)/dot(aM0.xyz,aM0.xyz);
+  vEye=inverseBasis*eye/uRadius;
+  vec3 ray=normalize(eye-basis*aPos);
+  vRay=inverseBasis*ray;
+  gl_Position=uViewProj*vec4(uEye-ray*length(eye),1.);
+}`;
   const fragment = `#version 300 es
 precision highp float;
-in vec2 vUv;
-in vec3 vWorld;
-uniform vec3 uEye;
+flat in vec3 vEye;
+in vec3 vRay;
 uniform float uTime, uFlare;
 uniform bool uDetail;
 layout(location=0) out vec4 oColor;
@@ -61,24 +82,28 @@ void over(inout vec4 base,vec3 color,float a) {
   a=clamp(a,0.,1.);base=vec4(color*a+base.rgb*(1.-a),a+base.a*(1.-a));
 }
 void main() {
-  vec2 local=vec2(vUv.x,1.-vUv.y)-.5;
-  vec2 point=local*vec2(${field[2].toFixed(1)},${field[3].toFixed(1)});
   mat2 roll=mat2(${cs},${-sn},${sn},${cs});
-  vec2 p=roll*point,source=vec2(${donor[0]},${donor[1]});
-  float t=uTime,x=p.x,y=p.y;
-  // In the tilted sky frame, resolve this ray into the direction to the eye and the perpendicular
-  // from the centre. This also works for the eye reflected below the marble floor.
-  vec3 ray=normalize(uEye-vWorld);
-  vec2 pitch=vec2(${Math.cos(tilt)},${Math.sin(tilt)});
-  vec3 view=vec3(roll*vec2(-ray.x,dot(ray.yz,vec2(pitch.x,-pitch.y))),-dot(ray.yz,pitch.yx));
-  vec3 foot=vec3(p,0.)-view*dot(p,view.xy);
+  vec3 eye=vec3(roll*vEye.xy,vEye.z);
+  vec3 view=normalize(vec3(roll*vRay.xy,vRay.z));
+  // Closest approach of the viewing ray in shadow radii. Unlike coordinates on a flat
+  // picture this stays finite when the visitor looks across the sky from the chapel.
+  float alongRay=dot(eye,view);
+  vec3 foot=eye-view*alongRay;
   float b=max(.00001,length(foot)),aa=max(.00015,fwidth(b));
+  // Only Earth and its stream live in the original plane. Preserve the telescope bearing.
+  vec2 source=vec2(${donor[0]},${donor[1]});
+  vec2 p=eye.xy-view.xy*(eye.z/max(.00001,view.z));
+  vec2 d=(p-source)/${donorRadius.toFixed(3)};
+  float dr=length(d), edge=max(.001,fwidth(dr));
+  if(alongRay<=0. || b>=4.)discard;
+  float t=uTime,x=p.x,y=p.y;
   vec3 radial=foot/b;
   // Cross one inclined disk along a bent path. The far intersection rises over the shadow,
   // while the near intersection can obscure the rim. Distances are in shadow radii.
   // Nine degrees above the disk as seen from the centre of the hall.
   const vec3 axis=vec3(0.,.98768834,.15643447);
   vec2 sc=vec2(dot(view,axis),-dot(radial,axis));
+  if(dot(eye,axis)<0.)sc=-sc;
   sc/=max(.00001,length(sc));
   vec3 hit=sc.x*radial+sc.y*view;
   float r=b*b/max(.0001,b*sc.x+.205*(1.-sc.y)*(1.-sc.y));
@@ -106,21 +131,20 @@ void main() {
   if(back>1.16 && back<3.54)ring+=.42*plasma(back,3.14159265-angle,radial.x);
   vec3 glow=vec3(1.,.398,.11)*(.16*exp(-dist*6.)+.042*exp(-dist*1.82))*(1.-.68*radial.x);
   glow*=smoothstep(.89,1.02,b);
-  float haze=exp(-abs(p.y+.055*b*b)*3.9-abs(b-1.6)*1.33);
+  float haze=exp(-abs(foot.y+.055*b*b)*3.9-abs(b-1.6)*1.33);
   glow+=smoothstep(.95,1.12,b)*vec3(.52,.17,.046)*haze*(1.-.72*radial.x);
   vec3 light=gas+glow+ring*exp(-gas.r*4.);
   if(b>1. && b<2.65) {
-    vec2 sky=p-view.xy*1.95-radial.xy*(1.06/b+.22*exp(-3.*(b-1.)));
+    vec2 sky=foot.xy-view.xy*1.95-radial.xy*(1.06/b+.22*exp(-3.*(b-1.)));
     light+=vec3(.74,.85,1.)*stars(sky,aa)*outside*(1.-smoothstep(1.65,2.65,b))*exp(-gas.r);
   }
-  // Premultiplied sky light fades to the existing cosmos before the edge of the draw surface.
-  float edgeFade=1.-smoothstep(.88,1.,2.*max(abs(local.x),abs(local.y)));
-  vec3 emission=(1.-exp(-light))*edgeFade;
+  // Only residual haze reaches the outer fade. No rectangular mask across the disk wings.
+  vec3 emission=(1.-exp(-light))*(1.-smoothstep(3.8,4.,b));
   vec4 col=vec4(emission,max(1.-outside,max(emission.r,max(emission.g,emission.b))));
   // The donor loses a thin green atmosphere along a bent stream. A moving pattern
   // follows the tangent into the approaching flow, warming to gold at impact.
   float u=(x-source.x)/2.03;
-  if(u>=0. && u<=1.) {
+  if(view.z>0. && u>=0. && u<=1.) {
     float arc=sin(3.14159265*u);
     float center=mix(source.y,-.19,u)+.22*arc-.16*sin(6.2831853*u);
     float w=.0035+.060*arc+.014*u;
@@ -135,9 +159,7 @@ void main() {
     }
   }
   // An analytic rotating globe stays spherical and detailed in the eyepiece, even at 1:100.
-  vec2 d=(p-source)/${donorRadius.toFixed(3)};
-  float dr=length(d), edge=max(.001,fwidth(dr));
-  if(dr<1.+edge) {
+  if(view.z>0. && dr<1.+edge) {
     vec3 n=vec3(d,sqrt(max(0.,1.-dot(d,d))));
     float lon=atan(n.x,n.z)+t*.019,lat=asin(clamp(n.y,-1.,1.));
     lon=atan(sin(lon),cos(lon));
@@ -270,13 +292,25 @@ void main() {
     }};
     return geo;
   };
+  // Top to bottom winds the faces inward. Even the flat facets contain the full 4-radius
+  // effect in every direction (4.2 * cos(pi/16)^2 > 4). Canvas keeps its cached bitmap.
+  const shell = radius => {
+    const profile=[];
+    for(let i=0;i<=8;i++){
+      const a=i*Math.PI/8;
+      profile.push([i===8?0:4.2*radius*Math.sin(a),4.2*radius*Math.cos(a)]);
+    }
+    return M.lathe({profile,segments:16,color:"#ffffff",emissive:1});
+  };
   const create = (parent,moonRadius,canvas) => {
-    const radius=1.6*moonRadius,geo=M.geometry(),rect=(canvas?bounds:field).map(n=>n*radius);
-    const [x,y,w,h]=rect;
-    M.face(geo,[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(p=>M.pushVert(geo,...p,0)),"#ffffff",{emissive:1});
+    const radius=1.6*moonRadius,geo=canvas?M.geometry():shell(radius),rect=bounds.map(n=>n*radius);
+    if(canvas){
+      const [x,y,w,h]=rect;
+      M.face(geo,[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(p=>M.pushVert(geo,...p,0)),"#ffffff",{emissive:1});
+    }
     geo.castShadow=false;geo.fogPierce=1;
     let bitmap,lanes,stream,last=-Infinity;
-    const surface={rect,blend:"alpha",cutout:true,accretion:fragment,time:0,flare:0,
+    const surface={rect,blend:"alpha",cutout:true,vertex,radius,accretion:fragment,time:0,flare:0,
       fallback(){
         if(!bitmap){bitmap=document.createElement("canvas");bitmap.width=816;bitmap.height=396;lanes=[[],[],[]];stream=streamOrbit();}
         if(Math.abs(this.time-last)>=.25){paint(bitmap,this.time,lanes,stream);last=this.time;}
