@@ -19,6 +19,20 @@
     ["The supper service","Your purse holds 6 tokens. Supper rose from 2 to 3 tokens per plate. Serve as many guests as you can afford.","Serve",["1 plate","2 plates","3 plates"],["3 LEFT","PAID","3 SHORT"],1,"First class fed three. At the new price the same purse feeds two."],
     ["The observatory","The outer clocks count seconds. Find the clock that waits for a new Bitcoin block.","Select",["Left","Centre","Right"],["SOLAR","BLOCK","RAILWAY"],1,"The centre hand counts blocks. Bitcoin’s subsidy changes every 210,000 ticks."]
   ];
+  // Report what the mechanism did before asking for a ticket punch.
+  const effects=[null,
+    ["12 available. Two bills unpaid.","14 available. Every bill covered.","16 available. Two borrowed coins idle."],
+    ["Two of six slots filled.","Four of six slots filled.","All six slots filled. The 100 is still owed."],
+    ["12 available for three pensions.","14 available for three pensions.","16 available for three pensions."],
+    ["Two beds have no nurse.","One spare place.","Four spare places."],
+    ["Two plates missing. One boat waits.","One plate missing. One boat waits.","Both boats ready for the next budget year."],
+    ["The bond sold for 4. Your books show only 4.","Your books still show 6.","The bank exchanged a bond for 4 more reserves."],
+    ["Pay 80 to gain 20. Return of 25%.","Pay 90 to gain 10. Return of 11.1%.","Pay 95 to gain 5. Return of 5.3%."],
+    ["The worker keeps 28.","The worker keeps 26.","The worker keeps 24."],
+    ["Four in favour. Five against.","Five in favour. Four against.","Six in favour. Three against."],
+    ["Three tokens remain.","The purse is empty.","Three more tokens needed."],
+    ["The sun clock keeps ticking.","The block hand waits between blocks.","Railway time keeps ticking."]
+  ];
   const hints=[null,
     ["Spending still exceeds the vault plus your loan.","Borrow only the gap between 14 and 10."],
     ["Six percent means six for every hundred.","Set aside only one year’s interest."],
@@ -89,14 +103,19 @@
       p.push(drum(0,1,0,.43,.11,copper),drum(0,1.11,0,.29,.09,gold),drum(0,1.2,0,.074,1.19,brass),
         plate(0,2.36,.02,.145,.17,gold),plate(0,2.36,.2,.083,.04,jade));
       const arm=piece(mesh(box(0,0,0,2.29,.086,.096,gold),box(0,.13,0,.039,.33,.057,cream)),0,2.36,.055);
-      const pans=[];
+      const pans=[],borrowed=[];
       for(const s of [-1,1]){
         const q=[drum(0,-.77,0,.41,.061,gold)];
         for(const x of [-.36,.36])q.push(beam(0,0,0,x,-.72,0,.019,cream));
-        for(let j=0;j<(s>0?8:4);j++)q.push(mint((j%2-.5)*.28,-.705+Math.floor(j/2)*.051,0));
-        pans.push(piece(mesh(...q),s,2.36,.055));
+        for(let j=0;j<(s>0?14:10);j++)q.push(mint((j%2-.5)*.28,-.705+Math.floor(j/2)*.051,0));
+        const pan=piece(mesh(...q),s,2.36,.055);pans.push(pan);
+        if(s<0){
+          const loan=mesh(drum(0,0,0,.136,.051,glass,1));
+          for(let j=0;j<6;j++)borrowed.push(add(pan,loan,(j%2-.5)*.28,-.45+Math.floor(j/2)*.051,0));
+        }
       }
       animate=v=>{
+        for(let j=0;j<6;j++)borrowed[j].visible=j<2+2*Math.round(v);
         const a=(v-1)*.25;arm.rotation.z=a;
         for(let j=0;j<2;j++){pans[j].position.x=(j*2-1)*Math.cos(a);pans[j].position.y=2.36+(j*2-1)*Math.sin(a);}
       };
@@ -104,7 +123,15 @@
       const a=turntable(-.53,2.07,.08),b=turntable(.52,2.07,.08);
       const pendulum=piece(mesh(box(0,-.6,0,.035,1.2,.047,cream),plate(0,-1.17,0,.165,.093,gold)),0,2.6,.29);
       for(const s of [-1,1])p.push(drum(s*1.27,1,0,.12,1.32,copper),drum(s*1.27,2.29,0,.15,.16,gold));
-      animate=(v,t)=>{a.rotation.z=t*.44+v;b.rotation.z=-a.rotation.z+pi/16;pendulum.rotation.z=.34*Math.sin(t*3);};
+      const slots=[],coin=mesh(plate(0,0,0,.12,.05,gold));
+      for(let j=0;j<6;j++){
+        const x=(j-2.5)*.36;
+        p.push(ring(x,1.21,.34,.135,.021,copper));
+        slots.push(piece(coin,x,1.21,.32));
+      }
+      animate=(v,t)=>{
+        for(let j=0;j<6;j++)slots[j].visible=j<2+2*Math.round(v);
+        a.rotation.z=t*.44+v;b.rotation.z=-a.rotation.z+pi/16;pendulum.rotation.z=.34*Math.sin(t*3);};
     }else if(i===3){
       for(let j=0;j<3;j++){
         const x=j-1;
@@ -115,12 +142,12 @@
       }
       animate=(v,t)=>{for(let j=0;j<3;j++)parts[j].position.y=2.19+.12*v+.047*Math.sin(t*2+j);};
     }else if(i===4){
-      for(let j=0;j<3;j++){
-        const x=j-1,q=[box(0,0,0,.72,1.12,.24,jade),box(0,.13,.132,.57,.065,.06,cream),box(0,.13,.13,.068,.6,.06,cream)];
+      for(let j=0;j<4;j++){
+        const x=(j-1.5)*.76,q=[box(0,0,0,.72,1.12,.24,jade),box(0,.13,.132,.57,.065,.06,cream),box(0,.13,.13,.068,.6,.06,cream)];
         for(let k=0;k<3;k++)q.push(box((k-1)*.19,-.33,.151,.12,.12,.09,glass,1));
-        p.push(box(x,1.14,0,.8,.21,.5,brass));piece(mesh(...q),x,1.87,.05);
+        p.push(box(x,1.14,0,.74,.21,.5,brass));piece(mesh(...q),x,1.87,.05);
       }
-      animate=v=>{for(let j=0;j<3;j++){parts[j].glow=j<v+2?1.26:.14;parts[j].position.y=1.88+v*.092;}};
+      animate=v=>{for(let j=0;j<4;j++){parts[j].glow=j<Math.round(v)+2?1.26:.14;parts[j].position.y=1.88+v*.092;}};
     }else if(i===5){
       for(let j=0;j<2;j++){
         const q=[box(0,0,0,1.14,.16,.47,iron),box(0,.13,0,1.35,.13,.54,red),box(0,.228,0,1.32,.061,.57,gold),
@@ -130,7 +157,7 @@
         piece(mesh(...q),j*1.48-.74,1.55,.04);
       }
       for(let k=0;k<5;k++)p.push(box(0,1.09+k*.067,-.24+k*.14,3.21,.16,.13,k%2?jade:"#227895"));
-      animate=(v,t)=>{for(let j=0;j<2;j++){parts[j].position.y=1.47+v*.14+.051*Math.sin(t*1.4+j);parts[j].rotation.z=.05*Math.sin(t+j);}};
+      animate=(v,t)=>{for(let j=0;j<2;j++){parts[j].position.y=1.75-(j===1?.37*(1-BL.math.clamp(v-1,0,1)):0)+.051*Math.sin(t*1.4+j);parts[j].rotation.z=.05*Math.sin(t+j);}};
     }else if(i===6){
       for(const s of [-1,1])p.push(drum(s*.82,1,0,.125,1.62,brass),drum(s*.82,1,0,.2,.15,copper));
       p.push(box(0,2.55,0,2.27,.19,.68,copper),box(0,1.18,0,2.32,.33,.74,iron),box(0,1.38,0,2.26,.07,.78,gold));
@@ -144,7 +171,7 @@
         for(let k=0;k<9;k++)p.push(box(x-.16,1.21+k*.155,.131,.14,.017,.033,cream));
         piece(mesh(box(0,0,0,.62,.097,.23,gold),plate(.01,0,.117,.079,.037,glass)),x,2,.16);
       }
-      animate=v=>{for(let j=0;j<3;j++)parts[j].position.y=2.41-.44*j-.17*Math.abs(j-v);};
+      animate=v=>{for(let j=0;j<3;j++){parts[j].position.y=2.41-.44*j-.17*Math.abs(j-v);parts[j].glow=j===Math.round(v)?1.75:.41;}};
     }else if(i===8){
       p.push(box(0,1.22,0,2.47,.42,.73,wood),box(0,1.47,0,2.64,.12,.8,gold),
         box(0,1.92,-.18,2.26,.85,.37,iron),box(0,2.39,-.18,2.4,.14,.44,copper));
@@ -194,5 +221,5 @@
     };
     return {set,reset,update,get index(){return index;},get stamped(){return stamped;}};
   };
-  BL.pokerExhibits={cases,hints,palette,sealMask,start,fit,casework,cog};
+  BL.pokerExhibits={cases,effects,hints,palette,sealMask,start,fit,casework,cog};
 })();

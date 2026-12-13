@@ -659,7 +659,12 @@
     const driver=yield* clerk(loco,-1.19,2.13,3.17,-pi/2,0,.65);yield;
     board(loco,-1.714,1.93,3.1,-pi/2,2.29,.77,"THE SOVEREIGN","U.S. TREASURY · 1789");
     const gear=yield* BL.pokerRailwayModels.runningGear(loco,lite);
-    const coach=[box(0,1.63,0,3.47,1.6,9.3,red),box(0,3.98,0,3.68,.36,9.5,iron),box(0,2.36,0,3.56,.1,9.34,gold),
+    // Brass sill and louvred firebox. The firelight stays inside the cab.
+    const live=add(loco,mesh(box(0,2.77,2.22,2.9,.53,.09,fire,1)));
+    const grate=[];
+    for(let i=-8;i<=8;i++)grate.push(box(i*.17,2.77,2.3,.076,.59,.093,iron));
+    add(loco,mesh(...grate));
+    const coach=[box(0,1.63,0,3.47,1.6,9.3,"#14443e"),box(0,3.98,0,3.68,.36,9.5,iron),box(0,2.36,0,3.56,.1,9.34,gold),
       box(0,3.11,0,3.21,1.5,9.19,cream,.89),box(0,1,0,1,.34,10.5,iron)];
     for(const s of [-1,1]){
       for(let j=-3;j<=3;j++)coach.push(box(s*1.65,3.1,j*1.47,.17,1.54,.23,wood),
@@ -673,29 +678,58 @@
       coach.push(box(0,4.392,j*1.332,2.14,.047,.066,gold));
       if(j%2===0)coach.push(drum(0,4.39,j*1.332,.239,.121,iron,.51,8),drum(0,4.507,j*1.332,.271,.04,gold,.59,8));
     }
-    const body=mesh(...coach),train=[loco];yield;
+    const body=mesh(...coach),train=[loco],windows=[],flares=[];
+    const cladding=[];
+    for(const s of [-1,1]){
+      cladding.push(box(s*1.747,1.73,0,.02,1.17,7.14,"#b12027",.63));
+      for(const y of [1.18,2.27])cladding.push(box(s*1.767,y,0,.03,.044,7.15,gold));
+      for(let k=-3;k<=3;k++)cladding.push(box(s*1.772,1.74,k*1.17,.033,1.03,.031,copper));
+    }
+    const crimson=mesh(...cladding),spark=spill(2.19,1.52);
+    spark.imageSurface.blend="add";yield;
     body.tintedMetal=.38;
     const panes=[compartments(21),compartments(42)];yield;
     for(let i=1;i<=cars.length+3;i++){
       const n=add(root,body);train.push(n);if(i%4===0)yield;
-      for(const s of [-1,1])add(n,panes[(i+(s>0?1:0))%2],s*1.614,3.09,0,s*pi/2);
-      if(!lite)board(n,-1.744,1.71,0,-pi/2,5.2,.95,(cars[i]||"INTEREST DUE").toUpperCase());
+      for(const s of [-1,1])windows.push(add(n,panes[(i+(s>0?1:0))%2],s*1.614,3.09,0,s*pi/2));
+      if(i>=cars.length){
+        add(n,crimson);flares.push(add(n,spark,-1.8,1.08,-4.91,-pi/2));
+        board(n,-1.8,1.71,0,-pi/2,4.57,.91,"+ $1  /  YEAR","INTEREST","#ffb258");
+      }
+      if(!lite && i<cars.length)board(n,-1.744,1.71,0,-pi/2,5.2,.95,cars[i].toUpperCase());
     }
     const steam=[],sparks=[];
     const fleck=mesh(box(0,0,0,.05,.06,.32,fire,1));
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
-    return (distance,t,brake,extra,calm)=>{
+    const jets=[];
+    for(let i=0;i<(lite?4:10);i++)jets.push(add(loco,plume));
+    return (distance,t,brake,extra,calm,impact=-1,age=-1)=>{
       // Arc length of the shallow parabolic track, through the cubic term.
       const front=62-distance%280,spin=-front*(1+.000006*front*front)/.9;
       for(let i=0;i<train.length;i++){
-        const n=train[i],z=front+i*(10-.21*brake);
+        // During the cutaway the tail approaches as one coupled rake.
+        const gap=i>=cars.length && impact>=0?Math.max(0,1-impact)*6:0;
+        const n=train[i],z=front+i*(10-.21*brake)+gap;
         n.visible=Math.abs(z)<54 && i<cars.length+extra;
         if(!n.visible)continue;
+        if(i){
+          const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
+          windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;
+          if(i>=cars.length)flares[i-cars.length].glow=impact<0?0:Math.max(0,1-Math.abs(impact-1)*3)*4;
+        }
         n.position.x=trackX(z);n.position.y=4.1;n.position.z=z;n.rotation.y=Math.atan(.006*z);
       }
       if(loco.visible){
         bell.rotation.x=calm?0:.46*Math.sin(t*4.8);
         gear(spin);
+        live.glow=calm?1:1.3+.3*Math.sin(t*11);
+        for(let i=0;i<jets.length;i++){
+          const n=jets[i],s=i%2?1:-1,u=(t*1.86+i*.39)%1;
+          n.visible=!calm && (brake>.05 || Math.sin(spin*2+s)>.32 || u>.44);
+          n.position.x=s*(1.65+u*1.73);n.position.y=.73+u*u*.93;n.position.z=-3.62+u*1.69;
+          n.rotation.y=-pi*.27;n.rotation.z=i+u;
+          n.scale.x=n.scale.y=.16+u*(.78+brake);n.smokeOpacity=(1-u)*(.38+brake*.46);
+        }
         driver.pose(t,calm,false,brake,-.2);
       }
       for(let i=0;i<steam.length;i++){
@@ -1119,9 +1153,13 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
-    const dispatch=(front,t,calm,speaking)=>{
+    const dispatch=(front,t,calm,speaking,block)=>{
+      if(block){
+        if(remaining!==-block)departure("BLOCK  "+block,"WITNESSED AT STATION 21");
+        remaining=-block;
+      }
       const next=calm?0:Math.ceil(((front-4+280)%280)*52.5/280);
-      if(next!==remaining){
+      if(!block && next!==remaining){
         remaining=next;
         departure("NIGHT EXPRESS",next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
       }

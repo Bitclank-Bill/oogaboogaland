@@ -176,7 +176,7 @@
   // backhead and a recessed bull's-eye lamp. The smokebox looks toward -Z.
   const engine=function* (loco,lite){
     const segments=lite?20:40,round=[],ribs=[];
-    round.push(spindle(0,2.41,-4,[[0,0],[1.1,0],[1.179,.081],[1.179,5.98],[1.15,6.15]],"#253339",segments),
+    round.push(spindle(0,2.41,-4,[[0,0],[1.1,0],[1.179,.081],[1.179,5.98],[1.15,6.15]],"#11483f",segments),
       lathe(0,3.34,-2.9,[[.617,0],[.642,.067],[.598,.14],[.43,.23],[.364,.36],[.337,.93],[.427,1.04],[.623,1.19],[.66,1.418],[.585,1.444],[.565,1.31],[0,1.31]],ebony,segments),
       lathe(0,3.35,.41,[[.649,0],[.681,.081],[.598,.14],[.545,.216],[.543,.536],[.492,.632],[.374,.687],[.1,.746],[0,.757]],"#98542f",segments));
     for(const [y,r] of [[3.58,.445],[4.283,.351],[4.54,.635],[4.775,.672]])round.push(lathe(0,y,-2.9,[[r,0],[r+.034,.011],[r+.034,.068],[r,.089]],gold,segments));
@@ -207,6 +207,8 @@
       c.strokeStyle="#8a371846";
       for(let r=13;r<64;r+=5){c.beginPath();c.arc(64,64,r,0,tau);c.stroke();}
     },true),0,0,.444);
+    // The lantern shines through a pierced enamel roundel.
+    add(face,R.medal(.6),0,0,.473).glow=1.34;
     if(!lite){
       const beamLight=add(loco,shaft(14,.298,.127,"#ffcd82",.077),0,2.41,-4.486,pi/2);
       beamLight.rotation.z=-.121;
