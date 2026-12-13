@@ -8,7 +8,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeCharacters } from "./characters.mjs";
-import { writePortableAndante } from "./distribution-audio.mjs";
 import { hostedOnly } from "./distribution-modules.mjs";
 import { writeEquipmentHats } from "./equipment-hats.mjs";
 import { writeWardrobe } from "./equipment-wardrobe.mjs";
@@ -22,7 +21,6 @@ const sha256 = (text) => `'sha256-${createHash("sha256").update(text, "utf8").di
 runInNewContext(read("js/cave-directory.js"), { window: {}, URL });
 
 writeCharacters();
-writePortableAndante(root);
 writeEquipmentHats();
 writeWardrobe();
 let html = read("index.html");

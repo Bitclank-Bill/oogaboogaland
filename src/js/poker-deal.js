@@ -465,7 +465,8 @@
     const showBoard = k => { const b = table.board[k]; b.visible = boardOn[k] === 1; if (b.visible) b.geometry = boardCard[k] >= 0 ? P.card(boardCard[k]) : back; };
     const showDeck = () => {
       deck.visible = deckN > 0 && F[SHUFT] < 0;
-      const k = smooth(F[DOWN]), up = 0.05 * bump(F[DOWN]);
+      // Keep fractional values in the hot path, as in the HOLD pose below.
+      const d = F[DOWN], k = d * d * (3 - 2 * d), up = d > 0 && d < 1 ? 0.05 * Math.sin(Math.PI * d) : 0;
       deck.position.x = DECK.x + (F[DOWN_X] - DECK.x) * k; deck.position.y = DECK.y + (F[DOWN_Y] - DECK.y) * k + up; deck.position.z = DECK.z + (F[DOWN_Z] - DECK.z) * k;
       deck.rotation.y = DECK_YAW + (F[DOWN_W] - DECK_YAW) * k; deck.rotation.z = 0;
       tall(deck, Math.max(deckN, 1) * PER);
@@ -659,9 +660,9 @@
       return true;
     };
     const gx = new Float32Array(Q), gz = new Float32Array(Q);
-    // How many riffles the dealer has begun and cards it has sent off the deck, ever: the table sounds (poker-hud.js)
+    // Riffles, cards off the deck and pairs slid to the burn pile since creation: the table sounds (poker-hud.js)
     // play the difference since they last looked. `riffleKey` is the round whose riffle the shuffle is in (-1 outside one).
-    let riffles = 0, cards = 0, riffleKey = -1;
+    let riffles = 0, cards = 0, folds = 0, riffleKey = -1;
 
     // -- playing an event --
     const deckDraw = kind => kind === HOLE || kind === BURN || kind === BOARD;
@@ -877,20 +878,21 @@
       const L = 0, R = 3, t = F[EVT], top = FELT_Y + 0.035;
       const lx = MUCK_AT.x + MUCK_HX * 0.5, rx = MUCK_AT.x - MUCK_HX * 0.5;
       if (t < MUCK_SPREAD) {
-        const u = smooth(t / MUCK_SPREAD), k = bump(u);
+        const f = t / MUCK_SPREAD, u = f * f * (3 - 2 * f), k = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
         want[L] = REST_L.x + (lx + 0.2 - REST_L.x) * u; want[L + 1] = REST_L.y + (top - REST_L.y) * u + 0.06 * k; want[L + 2] = REST_L.z + (MUCK_AT.z + 0.1 - REST_L.z) * u;
         want[R] = REST_R.x + (rx - 0.2 - REST_R.x) * u; want[R + 1] = REST_R.y + (top - REST_R.y) * u + 0.06 * k; want[R + 2] = REST_R.z + (MUCK_AT.z + 0.1 - REST_R.z) * u;
       } else if (t < MUCK_SPREAD + MUCK_WASH) {
-        const w = (t - MUCK_SPREAD) / MUCK_WASH, a = w * TAU * WASH_TURNS, r = 0.09 + 0.03 * bump(w), into = w < 0.15 ? smooth(w / 0.15) : 1;
+        const w = (t - MUCK_SPREAD) / MUCK_WASH, a = w * TAU * WASH_TURNS, r = 0.09 + 0.03 * Math.sin(Math.PI * w);
+        const f = Math.min(1, w / 0.15), into = f * f * (3 - 2 * f);
         want[L] = lx + 0.2 * (1 - into) + r * Math.cos(a); want[L + 1] = top; want[L + 2] = MUCK_AT.z + 0.1 * (1 - into) + r * 0.6 * Math.sin(a);
         want[R] = rx - 0.2 * (1 - into) + r * Math.cos(-a + Math.PI); want[R + 1] = top; want[R + 2] = MUCK_AT.z + 0.1 * (1 - into) + r * 0.6 * Math.sin(-a + Math.PI);
       } else if (t < MUCK_SPREAD + MUCK_WASH + MUCK_SQUARE) {
         // In from the patch to either end of the stack forming at the deck's place.
-        const u = smooth((t - MUCK_SPREAD - MUCK_WASH) / MUCK_SQUARE), y = FELT_Y + 0.03;
+        const f = (t - MUCK_SPREAD - MUCK_WASH) / MUCK_SQUARE, u = f * f * (3 - 2 * f), y = FELT_Y + 0.03;
         want[L] = lx + (DECK.x + CARD_W / 2 + FIST - lx) * u; want[L + 1] = top + (y - top) * u; want[L + 2] = MUCK_AT.z + (DECK.z - MUCK_AT.z) * u;
         want[R] = rx + (DECK.x - CARD_W / 2 - FIST - rx) * u; want[R + 1] = top + (y - top) * u; want[R + 2] = MUCK_AT.z + (DECK.z - MUCK_AT.z) * u;
       } else {
-        const u = smooth((t - MUCK_SPREAD - MUCK_WASH - MUCK_SQUARE) / MUCK_LIFT), y = FELT_Y + 0.03;
+        const f = Math.min(1, (t - MUCK_SPREAD - MUCK_WASH - MUCK_SQUARE) / MUCK_LIFT), u = f * f * (3 - 2 * f), y = FELT_Y + 0.03;
         want[L] = DECK.x + CARD_W / 2 + FIST + (GRIP.x - DECK.x - CARD_W / 2 - FIST) * u; want[L + 1] = y + (GRIP.y - y) * u; want[L + 2] = DECK.z + (GRIP.z - DECK.z) * u;
         want[R] = DECK.x - CARD_W / 2 - FIST + (REST_R.x - DECK.x + CARD_W / 2 + FIST) * u; want[R + 1] = y + (REST_R.y - y) * u; want[R + 2] = DECK.z + (REST_R.z - DECK.z) * u;
       }
@@ -951,7 +953,12 @@
       // Events.
       let left = step;
       while (left > 0) {
-        if (!playing) { if (!count || F[IDLE] >= 0 || !canStart()) break; start(); }
+        if (!playing) {
+          if (!count || F[IDLE] >= 0 || !canStart()) break;
+          // One sound for the pair as it leaves the seat. Resuming a checkpoint in mid-slide is silent.
+          if (qKind[head] === FOLD && seatOn[qA[head]]) folds++;
+          start();
+        }
         const kind = qKind[head], use = Math.min(left, F[EVDUR] - F[EVT]);
         F[EVT] += use; left -= use;
         if (deckDraw(kind) && !launched && F[EVT] >= TAKE) launch();
@@ -1137,8 +1144,8 @@
       root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes, expect, look,
       /** Seat j's card k (0 or 1) as it lies face up on the felt now (turned over at a showdown), or -1, for the rail. */
       faceAt: (j, k) => seatFace[j] ? seatCard[j * 2 + k] : -1,
-      /** Riffles begun and cards sent off the deck since the table was built, for the table sounds. */
-      get riffles() { return riffles; }, get cards() { return cards; },
+      /** Riffles, cards sent off the deck and hands folded since the table was built, for the table sounds. */
+      get riffles() { return riffles; }, get cards() { return cards; }, get folds() { return folds; },
       /** Whether the dealer is shuffling through the wait before a deal. */
       get idling() { return F[IDLE] >= 0; },
       /** Whether the felt is clear, the deck whole and shuffled and nothing queued: the next hand may be dealt. */

@@ -110,6 +110,16 @@
     if (over) { if (b < BET) out[PLAQUE - 1] += 10 * over; else out[PLAQUE] += over; }
     return out;
   };
+  // How many pieces hit the felt. Blackjack keeps even its largest bets in chips. Poker uses plaques too.
+  const wager = new Int32Array(N);
+  const betCount = (amount, blackjack = false) => {
+    if (amount <= 0) return 0;
+    if (blackjack) greedy(amount, wager);
+    else compose(BET, amount, false, wager);
+    let n = 0;
+    for (let d = 0; d < N; d++) n += wager[d];
+    return n;
+  };
   // Composition `out` of a seat with one or two stacks broken into more chips: while they hold fewer than FULL each, a
   // chip of the colour it has most of against the next one down is broken into that one, so the colours even out, none
   // of them added under or at the bet step `step`. Then down to the table's smallest chip `least`, if that is what LEAST chips take.
@@ -1024,9 +1034,19 @@
         // ending on the newest numbers.
         targets(s, stageAmount);
         let changed = false, was = 0, now = 0;
-        for (let j = 0; j < SEATS; j++) if ((s.seats[j] ? s.seats[j].id : null) !== stageIds[j]) { changed = true; for (let k = 0; k < POTS; k++) stageAward[k * SEATS + j] = 0; }
+        amounts.set(amount);
+        for (let j = 0; j < SEATS; j++) {
+          const id = s.seats[j] ? s.seats[j].id : null;
+          if (id === stageIds[j]) continue;
+          // A player leaving during the dealer's runout takes their stack and any award already paid to them.
+          changed = true; stageIds[j] = id; amounts[j] = stageAmount[j]; amounts[BET + j] = 0;
+          for (let k = 0; k < stagePiles; k++) {
+            amounts[POT + k] -= stageAward[k * SEATS + j]; stageAward[k * SEATS + j] = 0;
+          }
+        }
         for (let b = 0; b < BUCKETS; b++) { was += amount[b]; now += stageAmount[b]; }
         if ((changed || was !== now) && (calm || !(deal && deal.beforeResult))) runStage(calm);
+        else if (changed) reconcile(amounts, stagePiles, calm);
         else if (restyled) { for (let j = 0; j < SEATS; j++) if (laid[j] !== style[j]) tidy[j] = 1; layout(); }
         return;
       }
@@ -1220,5 +1240,5 @@
   };
   BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, get CAP() { return limits().CAP; }, MAX_TOTAL, PLAQUE, TALL, FULL, LEAST, FILLED, HEAPS, fill, sort, arrange, GROUPS, shorten, LEND,
     get SPREAD_LOW() { return limits().SPREAD_LOW; }, get GREEDY_LOW() { return limits().GREEDY_LOW; }, get DENSE_MOST() { return limits().DENSE_MOST; }, FEW,
-    spread, greedy, stacked, compose, targets, settleInto, geometry, gloss, create, limitsSteps });
+    spread, greedy, stacked, compose, betCount, targets, settleInto, geometry, gloss, create, limitsSteps });
 })();
