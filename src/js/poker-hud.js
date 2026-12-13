@@ -372,7 +372,7 @@
     // How loud the table heard here plays where the visitor stands (`setTableLevel`, from the scene every frame: 1
     // seated or beside it, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
     let tableLevel = 1, tablePan = 0;
-    const cue = (kind, alert = false, ui = false) => {
+    const cue = (kind, alert = false, ui = false, count = 1) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
       const level = alert || ui ? 1 : tableLevel, pan = alert || ui ? 0 : tablePan;
       if (level < .02) return;
@@ -383,18 +383,32 @@
         foley?.play(kind, false, pan, raps[1] - BL.pokerFoley.KNOCK_AT, level, 0, .8);
         return;
       }
-      if (foley?.play(kind, alert, pan, 0, level) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
+      // Each bet take has one contact. Let a stack settle in one or two lighter clicks, only on spare voices.
+      if (kind === "bet") {
+        if (!foley?.play(kind, false, pan, 0, level, 0, count === 1 ? .8 : 1)) return;
+        if (count >= 2) foley.play("chip", false, pan, .04 + Math.random() * .025, level, SHUFFLE_SPARE, .52);
+        if (count >= 5) foley.play("chip", false, pan, .105 + Math.random() * .035, level, SHUFFLE_SPARE, .32);
+        chipQuietUntil = audio.currentTime + .65;
+        return;
+      }
+      if (foley?.play(kind, alert, pan, 0, level) && (kind === "allin" || kind === "pot" || kind === "win")) chipQuietUntil = audio.currentTime + 1.8;
     };
     // `level` (0 to 1) and `pan` are a seat's chip shuffle's (poker-chip-shuffle.js), heard softer and to the side with
     // its distance from the eye through the chip recording: "shuffle" a chip landing in the riffle, "square" a tap
     // squaring the pile, a little louder.
     let shuffleFree = 0;
-    const tableSound = (kind, n, level = 1, pan = 0) => {
-      if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running" || !(n > 0)) return;
+    const tableSound = (kind, n = 1, level = 1, pan = 0) => {
+      if (!(n > 0)) return;
+      // Blackjack shares poker's wager and settlement mix. A wager counts physical chips, not face value.
+      if (kind === "bet" || kind === "win" || kind === "pot") { cue(kind, false, false, n); return; }
+      if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
       const heard = tableLevel;
       if (heard < .02) return;
-      // One landing per rendered batch: a pot's many individual chips must not pile up dozens of identical hits.
-      if (kind === "chip" && audio.currentTime < chipQuietUntil) return;
+      // A sweep can land chips on consecutive frames. Keep the clatter independent of the frame rate.
+      if (kind === "chip") {
+        if (audio.currentTime < chipQuietUntil) return;
+        chipQuietUntil = audio.currentTime + .075;
+      }
       // Passing a table never takes a voice reserved for play or delays the next seated riffle.
       if (level < 1 && kind !== "shuffle" && kind !== "square") {
         if (level * heard > .02) foley?.play(kind, false, heard < 1 ? tablePan : pan, 0, level * heard, SHUFFLE_SPARE);
@@ -421,7 +435,7 @@
         const spent = before.stack - p.stack + (s.result?.awards[i] || 0), paid = spent > 0;
         if (p.folded && !before.folded) cue("fold");
         else if ((p.lastAction === "All in" && before.lastAction !== "All in") || paid && spent >= before.stack) cue("allin");
-        else if (paid) cue("bet");
+        else if (paid) cue("bet", false, false, BL.pokerChips.betCount(spent));
         else if (p.lastAction === "Check" && (before.lastAction !== "Check" || previous.turn === i && s.turn !== i)
           || previous.turn === i && s.phase !== previous.phase && !p.folded && p.stack > 0) cue("check");
       }

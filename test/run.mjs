@@ -60519,6 +60519,8 @@ const pokerChipChecks = (BL) => {
   const C = BL.pokerChips, P = BL.pokerModels, R = BL.pokerRules, S = BL.scene, D = C.DENOMS, SEATS = R.SEATS;
   const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
   const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[C.PLAQUE - 1];
+  record("table sounds: a five is one chip, a twenty is four and the 100K poker plaque is ten chips at blackjack",
+    C.betCount(5) === 1 && C.betCount(20) === 4 && C.betCount(100000) === 1 && C.betCount(100000, true) === 10);
   {
     const { full, lite } = C.geometry(), live = new Set();
     C.create([]).liveGeometry(live);
