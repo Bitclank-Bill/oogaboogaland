@@ -4,9 +4,9 @@
   const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, {edge,cab,cars,engines}=R;
   const chapters=BL.pokerCarriages.chapters,key="obl.den.sovereign.1";
   const labels=["All aboard","Nothing stops this train","Proof of work","Running hot","Six confirmations",
-    "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service"];
+    "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer"];
   const stories=[
-    "The crew burns IOUs in this satire. Borrowing finances a deficit. It does not automatically print currency.",
+    "Pull the brake and watch the pressure climb. This train burns IOUs. Borrowing finances a deficit, while creating money is a separate decision.",
     "Fiscal year 2024. US federal receipts were $4,919 billion and spending was $6,752 billion. Can you close the gap?",
     "As debt rolls over at new rates, interest costs can rise even if program spending stays flat.",
     "Benefits are promises to people. Cutting them changes real households’ plans. Who absorbs the adjustment?",
@@ -35,7 +35,7 @@
     "A possible future. Once the subsidy reaches zero, transaction fees remain available to miners."
   ];
   const ticket=()=>{
-    const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,seals:0,halvings:0,hash:"",wear:0};
+    const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,seals:0,best:0,halvings:0,hash:"",wear:0};
     try{
       const v=JSON.parse(localStorage.getItem(key));
       if(v)for(const k in t){
@@ -56,7 +56,7 @@
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
     let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,printed=0,phase=-1,shiftRound=0;
     let braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,whistleAt=-Infinity,hinted=false;
-    let brakeBeat=-1,sceneClock=0,rideDistance=0;
+    let brakeBeat=-1,sceneClock=0,rideDistance=0,score=0,previous=0;
     const badges=[],gear=[
       ()=>R.mesh(R.drum(0,.38,0,.24,.095,R.blue),R.box(0,.38,.12,.45,.04,.37,R.gold)),
       ()=>R.mesh(R.drum(0,.38,0,.24,.13,R.gold),R.box(0,.45,.24,.1,.1,.11,R.cream,1)),
@@ -74,7 +74,7 @@
     };
     if(t.wear)wear();
     const award=i=>{
-      if(!(t.badges&(1<<i))){t.badges|=1<<i;hud.toast("Ticket punched · "+labels[i]);}
+      if(!(t.badges&(1<<i))){t.badges|=1<<i;if(!dialog.open && i!==0)hud.toast("Ticket punched · "+labels[i]);}
       save(t);
     };
     const write=(tag,title,root=dialog)=>{
@@ -122,10 +122,25 @@
     };
     const register=()=>{
       start("ticket","Passenger "+(t.first?"№ "+t.first:"ticket"));
-      write("p","First visit block "+(t.first||"pending")+"   ·   "+t.rides+" journeys   ·   "+t.brakes+" brake pulls   ·   "+t.shifts+" shifts   ·   "+t.halvings+" halvings");
+      const pass=write("div","");pass.className="rail-pass";
+      write("small","EMBER DEN RAILWAY     /     ADMIT ONE",pass);
+      write("strong","Station 21   ·   The Sovereign",pass);
+      const count=(n,word)=>n+" "+word+(n===1?"":"s");
+      write("span",count(t.rides,"journey")+"   /   "+count(t.brakes,"brake pull")+"   /   "+count(t.shifts,"shift"),pass);
+      const holes=write("div","",pass);holes.className="rail-punches";
+      holes.setAttribute("aria-label",sealCount()+" of 11 coach punches");
+      for(let i=0;i<11;i++){
+        const punch=write("b",String(i+1),holes);
+        if(t.seals&(1<<i))punch.className="filled";
+      }
+      if(t.shifts)write("p",(previous?"Last shift "+(previous/100).toFixed(2)+" · ":"")+"Best "+(t.best/100).toFixed(2)+" points"+(t.best>=6500?" · Chief engineer earned":" · Earn Chief engineer at 65."));
+      if(t.halvings)write("p","Halvings witnessed "+t.halvings);
       if(t.last)write("p","Witnessed #"+t.last+"  ·  "+t.run+" consecutive\n"+(t.hash||"Hash pending"));
       const stamps=write("div","");stamps.className="rail-stamps";
-      labels.forEach((name,i)=>write("span",((1<<i)&t.badges?"◆ ":"◇ ")+name,stamps));
+      labels.forEach((name,i)=>{
+        const punched=t.badges&(1<<i);
+        write("span",(punched?"◆ ":"◇ ")+name,stamps).className=punched?"punched":"empty";
+      });
       if(aboard)button("Night ledger · "+sealCount()+"/11",ledger);
       if(t.badges&1)write("p","Wear on this visit to the Den");
       ["Conductor cap","Mining helmet","Goggles","Pocket watch","Dress blues"].forEach((name,i)=>{
@@ -164,23 +179,34 @@
     };
     const mine=()=>{
       start("shift","Shift "+(shiftRound+1)+" / 5 · "+D.weather[shiftRound]);
-      write("p","Training simulation · Run at least 3 rigs with positive margin. Each rig needs 1 power. Cooling uses power and supports 3 rigs per unit. Heat takes 2 slots.");
+      write("p","Training · Run 3 or more rigs at a profit. Each rig and cooling unit uses 1 power. Each cooler supports 3 rigs."+
+        (shiftRound===1?" Heat takes two slots.":shiftRound===4?" Power costs 55% more.":""));
+      const rack=write("div","");rack.className="rail-rigs";
+      const cells=Array.from({length:9},()=>write("b","",rack));
       const v=[7,2,5,1,0],out=write("output",""),update=()=>{
         const f=D.shift(shiftRound,v,0);
-        out.textContent=f.active+" productive rigs · Difficulty ×"+f.difficulty+"\nSubsidy "+f.subsidy+" BTC + 0.5 fees · Margin "+f.net.toFixed(2)+" points";
+        for(let k=0;k<cells.length;k++)cells[k].className=k<f.active?"running":k<v[2]?"idle":"";
+        const limit=f.active===v[2]?"all running":v[0]-v[1]<v[2]?"add power":"add cooling";
+        out.textContent=f.active+"/"+v[2]+" rigs · "+limit+" · Difficulty ×"+f.difficulty+
+          "\nSubsidy "+f.subsidy+" BTC   /   Margin "+f.net.toFixed(2)+" pts";
       };
       slide("Power",v,0,1,12,1,update)();slide("Cooling",v,1,0,5,1,update)();slide("Rigs",v,2,1,9,1,update)();
-      button("Pool · 2% fee",e=>{v[3]^=1;e.target.textContent=v[3]?"Pool · 2% fee":"Solo · higher variance";update();});
+      button("Pool · 2% fee",e=>{v[3]^=1;e.target.textContent=v[3]?"Pool · 2% fee":"Solo · expected value";update();});
       const valid=shiftRound%2===0;
       write("p","Node check · Candidate claims subsidy plus "+(valid?"0.5":"0.6")+" BTC. Fees total 0.5. Other checks passed.");
-      const hint=write("p","Friends can stand on different engine plates to help. Each adds 0.5 margin.");
+      const hint=write("p","Score "+(score/100).toFixed(2)+" / 65 · Each staffed plate adds 0.5 points.");
       const submit=accept=>{
         v[4]=accept===valid?1:0;
         const mask=D.staff(actors(),false);
         let helpers=0;for(let j=0;j<5;j++)if(mask&(1<<j))helpers++;
         const f=D.shift(shiftRound,v,helpers);
         if(!f.ok){hint.textContent=!v[4]?"Check the maximum reward again.":f.active<3?"Too few powered and cooled rigs.":"Power costs more than your production. Trim waste.";return;}
-        if(++shiftRound===5){shiftRound=0;t.shifts++;award(2);register();return;}
+        score+=Math.round(f.net*100);sound(3,shiftRound);
+        if(++shiftRound===5){
+          previous=score;t.best=Math.max(t.best,score);score=shiftRound=0;t.shifts++;
+          award(2);if(t.best>=6500)award(13);
+          register();return;
+        }
         mine();
       };
       button("Accept",()=>submit(true));button("Reject",()=>submit(false));done();
@@ -211,8 +237,11 @@
     const station=()=>{
       start("station","Nothing stops this train");
       write("p","One machine runs on promises. The other runs on proof.\nInspired by Lyn Alden’s fiscal dominance thesis.");
-      write("p","Fiscal Dominance    ·    Always on time\nBalanced Budget    ·    Delayed indefinitely\nSound Money    ·    Platform 21\n2140    ·    Scheduled");
-      write("p","Ride through five eras in 3½ minutes. Walk to the red lever in the cab or through the coaches. Use Action anywhere aboard to return.");
+      const timetable=write("div","");timetable.className="rail-schedule";
+      for(const [line,state] of [["Fiscal Dominance","On time"],["Balanced Budget","Delayed indefinitely"],["Sound Money","Platform 21"]]){
+        write("span",line,timetable);write("b",state,timetable);
+      }
+      write("p","Ride five eras in 3½ minutes. Try the cab brake or open the Night ledger to solve eleven machines. Use Action aboard to return.");
       button("Board The Sovereign",board);button("My ticket",register);
       button("Locomotive close-up",()=>{
         close();preview=0;hud.toast("Eight-second replay · Move or use Action to return.");
@@ -470,6 +499,7 @@
         const travel=transfer>=0?65.15-v.shuttle.position.z:preview>=0?36+preview*5.33:distance;
         const front=valley.train(calm?59:travel,tm,pressure,extra,calm);
         if(preview<0 && lastFront>30 && front<=30 && !calm)audio.rail(0,edge+16,12,0);
+        if(transfer<0 && preview<0)v.dispatch(front,tm,calm);
         lastFront=front;
       }else{
         coach.root.visible=true;
@@ -478,9 +508,9 @@
         const next=Math.floor(elapsed/42)%5;
         if(next!==chapter){
           chapter=next;seen|=1<<next;coach.clock(chapters[next]);
-          hud.toast(chapters[next]+" · "+history[next]);
+          if(!dialog.open)hud.toast(chapters[next]+" · "+(next===0?"Open the Night ledger from the cab.":history[next]));
         }
-        if(elapsed>=210 && seen===31){award(6);seen=0;}
+        if(elapsed>=210 && seen===31 && !(t.badges&64))award(6);
         const run=dt*(1-pressure*.91)*5.33;
         rideDistance=(rideDistance+run)%3360;
         axle+=run;
@@ -488,7 +518,7 @@
           axle%=4.8;
           if(!dialog.open)audio.rail(4,cab+1,p.z,0);
         }
-        coach.draw(p,calm?0:rideDistance,chapter,pressure,calm,h,dt);
+        coach.draw(p,calm?0:rideDistance,chapter,pressure,calm,h,dt,elapsed);
       }
     };
     const view=camera=>{

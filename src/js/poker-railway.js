@@ -209,7 +209,35 @@
       arch(stone,0,0,0,4.4,4,.9);
       stone.push(box(0,3,-.6,9,7,.22,"#10151b"),box(0,7,-.66,6,2,.22,iron));
       for(const s of [-1,1])stone.push(box(s*5.8,3.2,0,2.4,9,1.25,blue),box(s*4.12,4,.6,.28,.72,.25,fire,1));
+      // Hewn arch stones, fluted jambs and a lantern on each approach.
+      for(let k=0;k<19;k++){
+        const a=pi*(k+.5)/19,r=4.74;
+        stone.push(M.turnedZ(box(0,r,0,.722,k===9?1.06:.72,1.06,k===9?gold:k%2?"#5d5662":"#435268"),a-pi/2));
+        const last=stone[stone.length-1];M.moved(last,0,4,0);
+      }
+      for(const s of [-1,1]){
+        for(let k=0;k<9;k++)stone.push(box(s*5.72,.42+k*.89,.23,2.24,.82,1.18,k%2?"#425062":"#384357"));
+        for(const y of [1.12,6.28,8.24])stone.push(box(s*5.73,y,.31,2.63,.21,1.38,gold));
+        stone.push(box(s*5.74,4.45,1.04,.71,3.02,.44,iron),box(s*5.74,4.45,1.28,.41,2.67,.19,cream,.95),
+          box(s*5.74,8.51,.31,2.42,.44,1.53,copper),drum(s*5.74,8.74,.31,.47,1.15,cream,.88));
+      }
+      add(portal,medal(2.09),0,8.91,.72);
       add(portal,mesh(...stone));yield;
+      // A low row of lamp-lit cottages breaks up the cliff face. Keep the
+      // portal opening clear, including the outer swing of the coaches.
+      for(const sideBank of [-1,1]){
+        const village=[];
+        for(let j=0;j<(lite?4:9);j++){
+          const x=sideBank*(8.9+j*3.14),y=1+rand()*3+Math.sin(j*.64)*1.36,z=-3-rand()*3;
+          village.push(box(x,y-7,z,3.21,14,6,iron),box(x,y+.66,z,2.62,1.4,2.29,wood),
+            box(x,y+1.42,z,3,.19,2.65,copper),box(x,y+1.67,z,2.48,.33,2.44,red),
+            box(x,y+1.92,z,1.76,.19,2.13,iron),box(x+.7,y+2.08,z,.27,.87,.31,wood));
+          for(let k=-1;k<=1;k++)village.push(box(x+k*.73,y+.73,z+1.16,.4,.53,.047,k%2?cream:fire,1));
+          if(j%2===0)village.push(M.moved(M.lathe({profile:[[1.56,0],[.39,2.97],[1.03,2.52],[.018,5.72]],
+            color:"#164744",segments:7,emissive:.58}),x+1.04,y+1.03,z-2.25));
+        }
+        add(portal,mesh(...village));yield;
+      }
     }
     for(let z=-50;z<50;z+=10){
       const p=[],x=trackX(z),u=trackX(z+10);
@@ -455,7 +483,28 @@
     for(const x of [7.2,8,8.8])p.push(box(x,.26,8.42,.7,.52,.56,wood),box(x,.56,8.42,.31,.11,.14,gold));
     p.push(box(10.4,.46,8.48,2.4,.2,.71,wood),box(10.4,.94,8.82,2.4,.9,.08,copper));
     flush();yield;
-    clerk(root,8,0,-5.94,0,true);
+    // Brass ticket grille, luggage straps, counter bell and a mechanical
+    // departures dial. Repaint its enamel strip only as the second changes.
+    const cashier=clerk(root,8,0,-5.94,0,true);
+    p.push(box(8,.58,-4.71,2.62,.69,.058,copper),box(8,.58,-4.67,2.49,.61,.053,blue),
+      box(8,2.41,-5.22,3.2,.143,.39,copper),box(8,2.5,-5.22,3.26,.074,.44,gold));
+    for(const s of [-1,1]){
+      for(let j=0;j<4;j++)p.push(drum(8+s*(.72+j*.215),1.03,-5.17,.027,1.32,gold));
+      p.push(drum(8+s*1.45,1.04,-5.17,.088,1.38,copper),BL.pokerTerrace.terraceLamp(8+s*1.35,1.05,-4.84));
+    }
+    for(const x of [7.2,8,8.8])for(const s of [-1,1]){
+      p.push(box(x+s*.206,.26,8.42,.053,.539,.584,copper),box(x+s*.206,.29,8.11,.072,.11,.041,gold));
+    }
+    for(const x of [10.27,13.38]){
+      for(let j=0;j<7;j++)p.push(box(x,.03,-5.36+j*.79,.077,.026,.35,cream,1));
+      p.push(box(x,.027,-2.95,.034,.022,5.43,gold));
+    }
+    p.push(drum(8.51,1.068,-4.88,.13,.071,iron),drum(8.51,1.14,-4.88,.099,.11,gold),
+      drum(8.51,1.25,-4.88,.033,.072,cream),box(7.64,1.079,-4.9,.47,.052,.29,cream));
+    board(root,8,.58,-4.61,0,2.25,.53,"TICKETS");
+    flush();yield;
+    const departure=board(root,11.94,3.06,-6.67,0,3.63,.77,"NIGHT EXPRESS","BOARD NOW");
+    let remaining=-1;
     board(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN   /   FOUNDRY");
 
     board(root,9.95,4.07,-6.75,0,6.7,1.02,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE   •   INSPIRED BY LYN ALDEN");
@@ -605,7 +654,15 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
-    return {shuttle,update,dial,mark,stars,engrave};
+    const dispatch=(front,t,calm)=>{
+      const next=calm?0:Math.ceil(((front-4+280)%280)*52.5/280);
+      if(next!==remaining){
+        remaining=next;
+        departure("NIGHT EXPRESS",next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
+      }
+      cashier.rotation.z=calm?0:.063*Math.sin(t*2.6);
+    };
+    return {shuttle,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;

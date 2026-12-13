@@ -78,5 +78,31 @@ dialog.rail-ticket {
 }
 
 @media(orientation:portrait) {
-  .rail-caption {top:16%;font-size:.7rem}
+  .rail-caption {top:auto;bottom:25%;font-size:.7rem}
 }
+
+.rail-pass {
+  color:#3d2117;border:3px double #67432c;border-radius:5px;
+  background:repeating-linear-gradient(27deg,#ffedbf17 0 2px,#86603b10 2px 3px),linear-gradient(115deg,#e0b477,#fae3af,#dbad70);
+  padding:.9rem;box-shadow:0 .42rem 1.3rem #0005,inset 0 0 1rem #6a3e182b
+}
+.rail-pass small {color:#603d24;font-size:.66rem;letter-spacing:.15em}
+.rail-pass strong {display:block;margin:.18rem 0;font:700 1.32rem Georgia,serif}
+.rail-pass span {font-size:.86rem}
+.rail-punches,.rail-rigs {display:flex;align-items:center;gap:.24rem}
+.rail-punches {margin-top:.72rem;padding-top:.68rem;border-top:2px dashed #9b6b3b}
+.rail-punches b {flex:1;aspect-ratio:1;border:1px solid #885e39;border-radius:50%;display:grid;place-items:center;font:700 .72rem monospace}
+.rail-punches b.filled {background:#14262a;color:#7cddce;box-shadow:inset 1px 2px 4px #0009}
+.rail-stamps .empty {color:#baafa0}
+.rail-stamps .punched {color:#fdd390}
+.rail-rigs b {
+  flex:1;height:1.38rem;border:1px solid #8ba1a4;border-radius:2px;
+  background:repeating-linear-gradient(0deg,#172027 0 2px,#28323a 2px 4px)
+}
+.rail-rigs b.running {border-color:#a0ffda;background:repeating-linear-gradient(0deg,#17635d 0 2px,#4ac7ad 2px 4px);box-shadow:0 0 .54rem #34d5bc46}
+.rail-rigs b.idle {border-color:#ffae74;background:#9a452a}
+.rail-schedule {display:grid;grid-template-columns:auto 1fr;gap:.5rem;padding:.8rem;border-block:1px solid #e0bd8585;background:#0b1116;font:.82rem/1.2 monospace}
+.rail-schedule b {text-align:right;color:#ffcb80}
+.rail-schedule b:first-of-type {color:#92edca}
+.rail-ticket[data-page="shift"] output {color:#92edca;font:.88rem/1.45 monospace}
+

@@ -246,12 +246,27 @@
       }
       for(let j=0;j<6;j++)posts.push(add(root,pole,s*6.23,0,0));
     }
+    // Brass-lit rock cuttings hide the change of sky at each chapter boundary.
+    const tunnel=[];
+    for(const side of [-1,1]){
+      tunnel.push(box(side*4,1,0,.43,12,17,iron));
+      for(let j=-2;j<=2;j++){
+        tunnel.push(box(side*3.71,1,j*3.5,.27,8,.29,copper),
+          box(side*3.51,1.96,j*3.5,.18,1.17,.3,cream,.89));
+      }
+    }
+    const cutting=add(root,mesh(...tunnel));
+    cutting.visible=false;
+    yield;
     // Wrap each row outside both panes. Relative speeds convey distance.
     const pass=(nodes,spacing,offset,p,distance)=>{
       const span=nodes.length*spacing*.5;
       for(let j=0;j<nodes.length;j++)nodes[j].position.z=p.z-span*.5+((distance-p.z+span*4+j*spacing)%span)+offset;
     };
-    return (p,distance,chapter)=>{
+    return (p,distance,chapter,elapsed,calm)=>{
+      const offset=(elapsed+21)%42-21;
+      cutting.visible=!calm && elapsed>21 && Math.abs(offset)<4;
+      if(cutting.visible)cutting.position.z=p.z+offset*6.2;
       for(let j=0;j<2;j++){distant[j].geometry=skies[chapter];distant[j].position.z=p.z+2*Math.sin(distance*.012);}
       for(let j=0;j<isles.length;j++)isles[j].geometry=landmarks[chapter];
       pass(banks,28,-4,p,distance*.38);
@@ -402,7 +417,7 @@
       crown.visible=true;echo("NIGHT SERVICE","ELEVEN PUNCHES");
     };
     if(stamps===E.sealMask)reveal();
-    const draw=(p,distance,chapter,braking,calm,height,dt)=>{
+    const draw=(p,distance,chapter,braking,calm,height,dt,elapsed)=>{
       if(crown.visible)orbit.rotation.z=distance*.047;
       for(let j=0;j<3;j++)needles[j].rotation.z=1.12-j*.79-braking*1.45+.12*Math.sin(distance+j);
       for(let j=0;j<coaches.length;j++){
@@ -410,7 +425,7 @@
         coaches[j].visible=dz<31;
         if(dz<13 && exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
       }
-      vista(p,distance,chapter);
+      vista(p,distance,chapter,elapsed,calm);
       for(let j=0;j<guests.length;j++)guests[j].rotation.z=calm?0:Math.sin(distance+j)*.15;
       brake.rotation.x=braking*1.42;driver.rotation.z=braking*.48;
     };
