@@ -23,7 +23,11 @@ The local poker browser playthrough covers practice hands, the ₿IFRÖST return
 
 ## Exploring Banana Club
 
-Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. Walk through the open door and use **Act** at the eight treasury exhibits. The ledger shows your available chips. Cold Storage opens from the far end of the treasury.
+Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. The open door’s time lock shows the last four digits of the block height (thousands and units on Canvas 2D). Tap the time lock to see the full height, the block’s age, how Bitcoin time locks work and what’s engraved on the door. Offline, the assembly pad supplies a historical example.
+
+Each new block rolls the dials, cycles the bolts and advances the handwheel by one spoke. The current tip appears quietly when you arrive. **Replay** at the assembly pad repeats the cycle. Face the door within 1.6 metres and use **Turn** to spin the wheel and throw the bolts without changing the height. These actions stay on your page. Reduced motion sets the dials and wheel immediately and skips the boltwork and frost puff.
+
+Walk through the open door and use **Act** at the eight treasury exhibits. The ledger shows your available chips. Cold Storage opens from the far end of the treasury.
 
 To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the 150 m marble bridge to the chapel island. Amber blocks float above scrolling code under the same brass-edged glass as the casino floor. Lanterns stand above bronze rings and gold diamonds along both rails. Farther along the bridge, flecks of amber light resolve into a ₿. Stars, lanterns and the chapel light reflect in the bridge’s softly glowing white marble. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then return to the treasury to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
 
@@ -213,15 +217,17 @@ table. Taking a second seat requires leaving the first.
 
 **Walk the floor** and Escape ask seated players to confirm their departure.
 **Stay at table** keeps the hand open. Confirming stands your Ooga right behind
-the chair it sat in, facing the table (or on the open floor nearest that). Your
-chips go back to your total (see **Playing from the seat**).
-Practice folds at the next eligible turn and settles the hand immediately.
-Already all-in chips remain eligible. In a live hand, the connected worker
-finishes its card shares, folds at its next legal turn and releases the chair
-when the hand settles. Once the chair is free you can sit at another table.
+the chair it sat in, facing the table (or on the open floor nearest that).
+At the casino and at practice tables, leaving folds the hand immediately, including
+an all-in hand. The confirmation shows how many chips you will lose. Those chips
+stay in the pot, your unbet chips return to your balance, and your chair opens
+for the next player. You can walk away while the others finish the hand.
+On the standalone encrypted service, your browser finishes its card shares
+before the chair is released.
 Unseated visitors can return through the
 mirror to ₿IFRÖST. Leaving the scene pauses its local tables; returning resumes
-them. Reloading resets practice chips.
+them. Returning to OBL in the same browser also restores your last standing position
+and heading in High Rollers or the chapel.
 
 ## Earlier marble hall design
 
@@ -708,8 +714,13 @@ movements in order on the room clock.
 
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
-The downloadable page plays “Lantern Minuet,” the deck’s original score,
-which also serves as the hosted quartet’s fallback. Outside, the jazz fades
+On the downloadable page, or if the recording stream fails, the quartet
+lowers its bows and takes a quiet break. The jazz comes from the bar and
+the strings from the stage. Both grow quieter and lose some treble across
+the room. Turn while a bell rings and its sound stays with the bell.
+[Player voices](auth-and-presence.md) follow their speakers unless linked.
+
+Outside, the jazz fades
 with distance from the casino entrances and the strings fade with distance
 from the deck. The elevator crossfades between them as the car rises or descends.
 
@@ -717,12 +728,12 @@ The song title stays at the top center while music plays. Hover over it to
 adjust the volume or mute the music. On touchscreens the controls stay visible.
 Tap the title or the brass **Music** plate on the bar to open
 the credits on that track. The board has one page per jazz recording, one for
-each hosted quartet movement when available, and one for “Lantern Minuet.”
+each hosted quartet movement when available.
 
 The speaker panel’s **Music** row controls both programs. The mix dips while a
 table’s playing view is open and briefly dips further when a hand ends at the
 table you sit at or watch. **Room hum** controls positional sounds such as
-footsteps, and **Poker table** controls deal, turn and win sounds. The page mute
+footsteps, and **Table sounds** controls deal, turn and win sounds. The page mute
 silences all three. Leaving the scene stops playback.
 
 ## Chips and rules
@@ -903,10 +914,13 @@ holding the fewest chips, who leaves (or, holding fewer than every other NPC, it
 leaves itself). A full table so ends one NPC fewer, and the host's count follows.
 
 Players at a table hear spectators standing within 8 m of them, unless **Hear
-spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's
-middle hears its players, the nearest table's only, and **Watch** keeps that table's
-voices from anywhere in the room. Neither needs Join voice, and neither opens a
-microphone. The players see how many are listening beside how many are seated.
+spectators nearby** is off in **Options**. On foot, you can hear players at up
+to three tables. Your browser connects within 14 m of each table's centre
+and stays connected until 16 m. **Watch** gives one table priority and keeps
+it connected wherever you walk. Its sounds and voices still fade with
+distance, from full within 4.5 m to silence by 16 m or on another floor.
+Listening this way requires no microphone or **Join voice**.
+The players see how many are listening beside how many are seated.
 
 A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to
