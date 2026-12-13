@@ -41195,7 +41195,12 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           issue.querySelector("output").textContent.includes("from $2 to $"+(2+amount/25)+".");
       });
       press("Close");
-      p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();advance(4);
+      p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();
+      // The directory and pending invitations reach blackjack independently of poker actions.
+      const blackjack=d.poker.blackjack;
+      const transferSafe=j.moving && !blackjack.open(0,6) && !blackjack.active;
+      advance(4);
+      const cabSafe=j.aboard && !blackjack.open(0,6) && !blackjack.active;
       for(const name of ["den-sit","quick","seat","join","practice","watch","watch-sit","sit-chair","return"])d.poker.action(name,0);
       advance(.1);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
@@ -41234,7 +41239,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,rates,boarded,spatial,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {waits,doorway,backInside,mining,rates,transferSafe,cabSafe,boarded,spatial,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
