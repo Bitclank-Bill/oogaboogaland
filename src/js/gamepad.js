@@ -546,7 +546,11 @@
     // (the look a seated HUD leaves the right stick, whose buttons take the pad as a menu)
     state.lookX = state.rx; state.lookY = state.ry;
     // (the player at the pad, for net.js's idle check)
-    if (held || state.lx || state.ly || state.rx || state.ry) state.activeAt = Date.now();
+    if (held || state.lx || state.ly || state.rx || state.ry) {
+      state.activeAt = Date.now();
+      // (an idle page comes back on pad input as on a key or a click: the sticks fire no DOM event)
+      if (BL.net && BL.net.idle) BL.net.wake();
+    }
     if (context === "menus") { state.lx = state.ly = state.rx = state.ry = 0; menuStick(performance.now() / 1000); }
     const pressed = held & ~state.held, released = state.held & ~held;
     if (!pressed && !released && !state.pressed && !state.released) return;
