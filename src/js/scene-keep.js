@@ -5292,10 +5292,11 @@
   // fading out over `rockEdge`, so it hangs over the island and its candle field alone; thinning again close under
   // the skull so it looms out of it.
   const FUD_FOG = { tint: [0.05, 0.082, 0.066], near: 8, far: 125, at: -70, full: 140, edge: 80, rock: 40, rockEdge: 50, lift: 0.45 };
-  const BASE_FOG = { tint: [0, 0, 0], near: 0, far: 0 };
+  // The yard's own haze, taken once from the scene's constants, never from `RENDER_OPTS` as it stands (which
+  // `fudUpdate` writes over), so a trip to FUD Island and back leaves the rest of the land as it was.
+  const BASE_FOG = { tint: RENDER_OPTS.fog.slice(), near: RENDER_OPTS.fogNear, far: RENDER_OPTS.fogFar };
   const buildFud = (s) => {
     const F = L.FUD, K = F.skull, E = K.eye, face = F.face, sprite = (geometry, visible = false) => { const n = createNode({ geometry, visible, sightHidden: true }); addChild(root, n); return n; };
-    BASE_FOG.tint[0] = RENDER_OPTS.fog[0]; BASE_FOG.tint[1] = RENDER_OPTS.fog[1]; BASE_FOG.tint[2] = RENDER_OPTS.fog[2]; BASE_FOG.near = RENDER_OPTS.fogNear; BASE_FOG.far = RENDER_OPTS.fogFar;
     const U = s.fud = { on: true, eye: sprite(KM.fudEye(), true), amber: sprite(KM.fudGlow(1), true), maw: sprite(KM.fudGlow(2), true), smoke: [], sparks: [], heads: [], next: 0, spark: 0, head: 2, fog: 0, seat: null };
     Object.assign(U.eye.position, { x: F.x - E.u, y: L.SEA + E.v, z: face + 1.2 });
     Object.assign(U.amber.position, { x: F.x + E.u, y: L.SEA + E.v, z: face + 1.2 });
