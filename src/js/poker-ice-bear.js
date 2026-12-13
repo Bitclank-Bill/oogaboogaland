@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb,radius=BL.pokerFloor.MEDALLIONS[0].r,scale=2.54;
-  const topY=.54,mountZ=-.16,ice="#81b7d0";
+  const topY=.54,mountZ=-.16,ice="#86d8e7";
   const model=M.variants(lite=>{
     const step=lite?.052:.026,ox=-.988,oy=.22,oz=-1.066;
     const nx=Math.ceil(1.976/step)+1,ny=Math.ceil(2.20/step)+1,nz=Math.ceil(2.44/step)+1;
@@ -48,8 +48,8 @@
     };
     // Stagger the flat hind feet under the hips. Each heel rises into a narrow
     // hock, then a forward knee and the much heavier sweep of the thigh.
-    const teeth=M.geometry();
-    const tooth=(points,color)=>BL.pokerBull.detail(teeth,points,rgb(color),[1,0,0],lite?2:4,lite?6:10);
+    const claws=M.geometry();
+    const sweep=(g,points,color,axis=[1,0,0])=>BL.pokerBull.detail(g,points,rgb(color),axis,lite?2:4,lite?6:10);
     for(const side of [-1,1]){
       const x=.315*side,lead=.065*side;
       oval(x,.476,-.215+lead,.13,.095,.25);
@@ -60,9 +60,7 @@
       for(let i=-2;i<=2;i++){
         const u=x+i*.061,z=.106+lead-i*i*.01;
         oval(u,.464,z-.026,.036,.053,.071,.014);
-        const bend=[u,.466,z+.046];
-        limb([u,.475,z],bend,.024,.016,.012);
-        limb(bend,[u,.428,z+.088],.016,.004,.007);
+        sweep(claws,[[u,.475,z,.018,.021],[u,.462,z+.061,.013,.014],[u,.418,z+.098,.002,.002]],"#c4e4ee");
       }
     }
     // A tucked rump, waist and deep rib cage. The hump sits behind the
@@ -94,11 +92,11 @@
       oval(side*.146,2.115,.903,.052,.037,.051,.014,true);
       oval(side*.146,2.113,.875,.033,.024,.033,.012);
       oval(side*.044,2.084,1.216,.023,.016,.021,.008,true);
-      tooth([[side*.083,1.979,1.092,.023,.024],[side*.084,1.906,1.101,.016,.016],
+      sweep(claws,[[side*.083,1.979,1.092,.023,.024],[side*.084,1.906,1.101,.016,.016],
         [side*.079,1.849,1.083,.003,.003]],"#e3f4f7");
-      tooth([[side*.062,1.8,1.027,.019,.019],[side*.06,1.85,1.036,.013,.013],
+      sweep(claws,[[side*.062,1.8,1.027,.019,.019],[side*.06,1.85,1.036,.013,.013],
         [side*.057,1.89,1.03,.003,.003]],"#d5ecf2");
-      for(const x of [.016,.046])tooth([[side*x,1.98,1.128,.015,.014],[side*x,1.92,1.132,.009,.008]],"#d6edf2");
+      for(const x of [.016,.046])sweep(claws,[[side*x,1.98,1.128,.015,.014],[side*x,1.92,1.132,.009,.008]],"#d6edf2");
     }
 
     // Align each palm to the forearm. The digits fan out from the wrist,
@@ -124,10 +122,8 @@
       for(let i=-2;i<=2;i++){
         const x=i*.063,y=.18-i*i*.011;
         pad(at(x,y,.012),.037,.072,.049,.016);
-        // Carve the hooked tip into the toe so the ice has one continuous surface.
-        const bend=at(x*1.04,y+.094,.027);
-        limb(at(x,y+.03,.012),bend,.028,.017,.014);
-        limb(bend,at(x*1.07,y+.13,.071),.017,.004,.008);
+        sweep(claws,[[...at(x,y+.032,.008),.022,.025],[...at(x*1.04,y+.087,.018),.018,.018],
+          [...at(x*1.07,y+.131,.044),.011,.011],[...at(x*1.08,y+.152,.085),.002,.002]],"#d0eaf4",side);
       }
     };
     arm([-.408,1.711,.195],[-.596,1.293,.454],[-.48,1.42,.92],[.34,-1,.15]);
@@ -149,7 +145,8 @@
     columns[nx*nz]=edges.length;
     const spans=Float32Array.from(edges);
     const skin=BL.pokerBull.surface(field,nx,ny,nz,ox,oy,oz,step,rgb(ice));
-    // Turn the plinth in the bear’s local frame so the frost continues through the feet.
+    // Turn the whole plinth in the bear's own coordinates so the frost and
+    // carving planes continue through the feet. Flat rings keep the cap level.
     const bottomY=.012,wall=[[radius-.10,bottomY],[radius,.08],[radius,.16],[radius-.13,.22],
       [radius-.16,.27],[radius-.08,.33],[radius-.08,.47],[radius-.19,topY]];
     const segments=lite?32:64,profile=[[0,bottomY],[radius-.16,bottomY],...wall,
@@ -219,11 +216,11 @@
       skin.imageSurface=plinth.imageSurface={canvas,owner:skin,rect:[0,0,1,1],smooth:true,curve:[-4,step,columns],
         atlasMin:[x0,y0,oz],atlasMax:[w,h,nz],version:1};
     }
-    skin.smooth=teeth.smooth=true;
-    for(const g of [skin,plinth,teeth]){
-      g.carvedIce=true;g.glassGrazing=.70;g.glassOpacity=g===teeth?.41:.46;
+    skin.smooth=claws.smooth=true;
+    for(const g of [skin,plinth,claws]){
+      g.carvedIce=true;g.glassGrazing=.70;g.glassOpacity=g===claws?.69:.74;
     }
-    return {plinth:BL.pokerMarble.staticMesh(plinth),meshes:[skin,teeth].map(BL.pokerMarble.staticMesh),depthAt,soleY,ox,oz,nx,nz,step,columns,spans};
+    return {plinth:BL.pokerMarble.staticMesh(plinth),meshes:[skin,claws].map(BL.pokerMarble.staticMesh),depthAt,soleY,ox,oz,nx,nz,step,columns,spans};
   });
   const build=(deck,add,lite,z)=>{
     const pedestal=add(deck,null,0,0,z);

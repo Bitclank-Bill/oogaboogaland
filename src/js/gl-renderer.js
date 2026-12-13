@@ -920,6 +920,11 @@ float iceDistance(vec3 p) {
   vec2 hi=vec2(mod(next,cols),floor(next/cols))*size.xy;
   return (mix(textureLod(uCanvasImage,(lo+uv)*texel,0.).r,textureLod(uCanvasImage,(hi+uv)*texel,0.).r,fract(cell.z))*255.-128.)*.005;
 }
+// Broad variations in the polished surface blend across the entire carving.
+vec3 iceTilt(vec3 p) {
+  vec2 q=vec2(p.x+.49*p.z,p.y-.71*p.z);
+  return vec3(vnoise(q),vnoise(q+13.7),vnoise(q+27.3))-.5;
+}
 vec3 iceLight(vec3 ray) {
   // Night sky, the lit terrace below, and broad and narrow reflections across polished cuts.
   vec3 c=mix(vec3(.014,.045,.091),vec3(.19,.34,.45),smoothstep(.05,.94,ray.y));
@@ -1546,20 +1551,29 @@ void main() {
     vec3 eye=normalize(viewTowardEye(vWorld));
     bool iceVolume=uCanvasSurface>.5 && uCanvasCurve.x==-4.;
     vec2 q=vec2(vLocal.x+.49*vLocal.z,vLocal.y-.71*vLocal.z);
+    vec3 cut=iceTilt(vLocal*(iceVolume?3.1:1.65));
+    vec3 facet=normalize(n+1.18*cut);
     float coat=.5,occlusion=1.;
-    float facing=clamp(dot(n,eye),0.,1.);
-    vec3 inside=refract(-eye,n,1./1.31);
-    vec3 exitNormal=normalize(eye*1.05-n*.67);
+    float facing=clamp(dot(facet,eye),0.,1.);
+    vec3 inside=refract(-eye,facet,1./1.31);
+    vec3 exitNormal=normalize(eye*1.05-facet*.67);
     vec2 core=q+.1*inside.xy;
     if(iceVolume) {
       // Recover the rotation between world and sculpture from corresponding tangent frames.
       vec3 tx=normalize(dFdx(vWorld)),tz=normalize(cross(tx,dFdy(vWorld)));
       vec3 lx=normalize(dFdx(vLocal)),lz=normalize(cross(lx,dFdy(vLocal)));
       mat3 world=mat3(tx,cross(tz,tx),tz)*transpose(mat3(lx,cross(lz,lx),lz));
-      // Fine frost follows the surface. The volume adds contact shade in the jaw and paws.
+      // A wavy, vertically striated frost follows the shoulders, with broader
+      // cuts underneath. Use the volume for contact shade in the jaw and paws.
       vec3 localN=transpose(world)*n;
       vec2 warp=q+.17*vec2(vnoise(q*4.),vnoise(q.yx*4.+7.1));
       coat=.7*vnoise(warp*vec2(20.,5.))+.3*vnoise(warp*vec2(45.,11.));
+      vec3 ds=cross(dFdy(vWorld),n),dt=cross(n,dFdx(vWorld));
+      float det=dot(dFdx(vWorld),ds);
+      vec3 grain=(ds*dFdx(coat)+dt*dFdy(coat))*sign(det)/max(abs(det),.0000001);
+      facet=normalize(n+world*cut*.34-.039*grain/(1.+length(grain)*.025));
+      facing=clamp(dot(facet,eye),0.,1.);
+      inside=refract(-eye,facet,1./1.31);
       occlusion=clamp(iceDistance(vLocal+localN*.08)/.08,0.,1.);
       vec3 ray=transpose(world)*inside,p=vLocal;
       float stepSize=uCanvasCurve.y;
@@ -1588,19 +1602,26 @@ void main() {
     float bubbles=smoothstep(.81,.91,grain)*(1.-smoothstep(.15,.65,length(fwidth(core))*57.));
     vec3 crystal=iceLight(through)*absorb*(trapped?vec3(.55,.8,.95):vec3(1.));
     crystal+=vec3(.66,.83,.99)*(.5*smoothstep(.46,.79,cloud)+crack*.24+bubbles*.72)*(1.-exp(-4.*icePath));
-    // Use the walls' blue throughout the cast, including its thin edges and carved rim.
-    vec3 dye=vaultFrost(.34+.52*cloud,.14+.23*cloud+.10*bubbles);
-    crystal=mix(crystal,dye*(1.12+.25*vParams.x),iceVolume?.78:.44);
+    // The turning bear's atlas holds distances, not a photograph. Tint the
+    // refracted interior with the vault dyes using the cuts in local space.
+    if(iceVolume) {
+      float vein=clamp(crack+.26*bubbles,0.,1.);
+      vec3 dye=vaultFrost(clamp(.14+.88*cloud,0.,1.),vein);
+      crystal=mix(crystal,dye*(1.25+.25*vParams.x),.64*(1.-exp(-5.*icePath)));
+    }
     // The upper softbox lights the brow, shoulders and clear claw tips as the base turns.
     vec3 key=normalize(vec3(-.55,.85,.75)+.28*eye),rim=normalize(vec3(.75,.45,-.85));
-    float lit=max(dot(n,key),0.),back=max(dot(n,rim),0.);
+    float lit=max(dot(facet,key),0.),back=max(dot(facet,rim),0.);
     float frost=clamp(.44+(.55-coat)*1.3+.22*smoothstep(.55,.86,cloud),.05,.78);
     vec3 snow=vec3(.82,.90,1.)*(vec3(1.39,1.32,1.26)*pow(lit,2.5)+vec3(.32,.56,.86)*back*back+vec3(.035,.065,.11));
     float fresnel=.018+.982*pow(1.-facing,5.);
-    vec3 refl=iceLight(reflect(-eye,n));
-    float glint=pow(max(dot(n,normalize(key+eye)),0.),300.)+pow(max(dot(n,normalize(rim+eye)),0.),220.);
-    col=mix(mix(crystal,snow,.32*frost),refl,.06+.9*fresnel)*(.52+.48*occlusion)+col*.12;
-    col+=vec3(.75,.9,1.)*glint*(iceVolume?.72:.18);
+    vec3 refl=iceLight(reflect(-eye,facet));
+    float glint=pow(max(dot(facet,normalize(key+eye)),0.),300.)+pow(max(dot(facet,normalize(rim+eye)),0.),220.);
+    col=mix(mix(crystal,snow,.85*frost),refl,.06+.9*fresnel)*(.52+.48*occlusion)+col*.12;
+    col+=vec3(.75,.9,1.)*glint*.88;
+    // Compress the bright facets and open the midtones inside the clear carving.
+    vec3 x=max(col,vec3(0.))*.84;
+    col=pow(clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.),vec3(.74));
   } else if (uPolishedStone) {
     // Clouding within each slab, underneath the cut veins and gloss sheet.
     vec2 q=vLocal.xz*vec2(.78,1.65)+vWorld.xz*.13;
