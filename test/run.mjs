@@ -41418,6 +41418,45 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
+}, {
+  name:"controller walk", why:"regression: the first stick step follows the current view, including a reversal, and neutral stops the turn",
+  run:async b=>{
+    const result=await b.evaluate(`(() => {
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,edge=BL.pokerRailway.edge;
+      p.x=edge-5;p.y=a.baseY;p.z=4;d.pilot.resetCamera();d.pilot.turnToward(edge+9,1.4,4);
+      __ooga.advance(1.3,.05);
+      const previous=Object.getOwnPropertyDescriptor(navigator,"getGamepads");
+      const pad={index:0,id:"Stadia Controller",mapping:"standard",connected:true,axes:[0,0,0,0],
+        buttons:Array.from({length:18},()=>({pressed:false,value:0}))};
+      const event=type=>window.dispatchEvent(Object.assign(new Event(type),{gamepad:pad}));
+      const yaw=()=>d.pilot.viewState().relYaw+a.root.rotation.y;
+      const step=(walk,turn,dt)=>{
+        pad.axes[1]=-walk;pad.axes[2]=turn;
+        const x=p.x,z=p.z,start=yaw();
+        __ooga.advance(dt,dt);
+        const angle=yaw(),dx=p.x-x,dz=p.z-z;
+        return {turn:Math.atan2(Math.sin(angle-start),Math.cos(angle-start)),distance:Math.hypot(dx,dz),
+          lateral:dx*Math.cos(angle)-dz*Math.sin(angle)};
+      };
+      Object.defineProperty(navigator,"getGamepads",{value:()=>[pad],configurable:true});
+      try {
+        event("gamepadconnected");
+        __ooga.advance(.5,.05);
+        return [1/30,1/60,1/120].map(dt=>{
+          const rest=step(.17,0,dt),start=step(.22,1,dt),reverse=step(1,-1,dt),stop=step(0,0,dt);
+          const rate=dt*BL.pilot.YAW_RATE;
+          return {rest,start,reverse,stop,ok:rest.distance<1e-6 && start.distance>0 && reverse.distance>start.distance &&
+            Math.abs(start.turn+rate)<1e-6 && Math.abs(reverse.turn-rate)<1e-6 && Math.abs(stop.turn)<1e-6 &&
+            Math.abs(start.lateral)+Math.abs(reverse.lateral)<1e-6 && stop.distance<1e-6};
+        });
+      } finally {
+        pad.connected=false;event("gamepaddisconnected");
+        if(previous)Object.defineProperty(navigator,"getGamepads",previous);
+        else delete navigator.getGamepads;
+      }
+    })()`);
+    record("controller walk: dead zone, steering and release in one frame at 30, 60 and 120 Hz",result.every(r=>r.ok),result);
+  }
 }] });
 scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{
   name: "terrace occupied seats", why: "regression: a player can watch, take an NPC's exact chair, open setup and stand back on the deck at every terrace table",
