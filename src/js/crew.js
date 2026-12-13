@@ -1672,7 +1672,7 @@
       // The charge: the wand raised to the sky over its `raise`, the head tipped up, trembling harder as the charge
       // builds, then at `fire` thrust forward over `thrust` into the cast's own throw, pointed straight at the enemy,
       // its pulse let go as the thrust lands; its `stroke` comes in seconds.
-      const charging = cave.clubSwing === "charge", secs = stroke;
+      const charging = cave.clubSwing === "charge", secs = stroke, sky = !charging && w.loadCast && cave.loadSky, raised = charging || sky;
       let tremble = 0;
       if (charging) {
         stroke = strikeEase(clamp((secs - CHARGE.fire) / CHARGE.thrust, 0, 1));
@@ -1683,7 +1683,7 @@
         if (square >= 1) w.spellTwist = 0;
         if (w.chargeArmed && secs >= CHARGE.fire + CHARGE.thrust) { w.chargeArmed = false; cave.spellBlast = true; }
       }
-      const k = wind * stance, a = CAST_WIND, b = CAST_END, R = CAST.right, Lf = CAST.left, R0 = charging ? CHARGE.right : R[0], L0 = charging ? CHARGE.left : Lf[0];
+      const k = wind * stance, a = CAST_WIND, b = CAST_END, R = CAST.right, Lf = CAST.left, R0 = raised ? CHARGE.right : R[0], L0 = raised ? CHARGE.left : Lf[0];
       for (let i = 0; i < 4; i++) { a[i] = R0[i]; b[i] = R[1][i]; }
       a[0] += tremble;
       comboArm(COMBO_A, a); comboArm(COMBO_B, b);
@@ -1719,10 +1719,10 @@
       cave.castForeL = foreL.rotation.x;
       foreL.rotation.x = lerp(foreL.rotation.x, -lerp(L0[2], Lf[1][2], stroke), k);
       cave.castOn = true; cave.castK = k;
-      cave.castTwist = lerp(charging ? 0 : CAST.twist[0], CAST.twist[1], stroke) * k;
-      cave.castTip = lerp(charging ? CHARGE.tip : CAST.tip[0], CAST.tip[1], stroke) * k;
-      cave.castLegR = lerp(charging ? 0 : CAST.legR[0], CAST.legR[1], stroke); cave.castLegL = lerp(charging ? 0 : CAST.legL[0], CAST.legL[1], stroke);
-      cave.spellLook = charging ? k * (1 - stroke) : 0;
+      cave.castTwist = lerp(raised ? 0 : CAST.twist[0], CAST.twist[1], stroke) * k;
+      cave.castTip = lerp(raised ? CHARGE.tip : CAST.tip[0], CAST.tip[1], stroke) * k;
+      cave.castLegR = lerp(raised ? 0 : CAST.legR[0], CAST.legR[1], stroke); cave.castLegL = lerp(raised ? 0 : CAST.legL[0], CAST.legL[1], stroke);
+      cave.spellLook = raised ? k * (1 - stroke) : 0;
       // The fireball leaves the wand once, as the throw comes through.
       if (!charging && w.castArmed && !w.meleeHeld && stroke >= CAST.fire) { w.castArmed = false; cave.castFire = true; }
       return;
@@ -2292,7 +2292,7 @@
           wind = ease.inOutQuad(clamp(stroke / C.raise, 0, 1)) * (1 - ease.inOutQuad(clamp((stroke - C.hold) / (C.time - C.hold), 0, 1)));
         }
       } else if (w.meleeHeld) {
-        wind = ease.inOutQuad(clamp(w.meleeHeldTime / (cast ? CAST.wind : MELEE_WIND), 0, 1));
+        wind = cast && w.loadCast && cave.loadSky ? ease.inOutQuad(clamp(w.loadHeld / CHARGE.raise, 0, 1)) : ease.inOutQuad(clamp(w.meleeHeldTime / (cast ? CAST.wind : MELEE_WIND), 0, 1));
       } else if (cast && w.meleeTime > MELEE_RECOVER) {
         // A cast draws up over the start of its strike (at once if held), throws, and holds the throw a moment.
         const u = clamp((release - w.meleeTime) / w.meleeStrikeTime, 0, 1), drawn = w.meleeHeldTime > 0 ? ease.inOutQuad(clamp(w.meleeHeldTime / CAST.wind, 0, 1)) : 0;
@@ -4267,6 +4267,9 @@
       // once held that many seconds or more since it went over (`loadSlammed`, which the scene reads as the slam is
       // heard), else its first; with none, thrown as a cast and back to the combo once it is done.
       cave.loadCast = !!(club && club.loadCast); cave.loadSlam = club && club.loadSlam || 0;
+      // `loadSky`: its cast held drawn up with the weapon raised to the sky as the charge raises it (`CHARGE`), going
+      // up over `CHARGE.raise` s once it has gone over, and thrown forward from there.
+      cave.loadSky = !!(club && club.loadSky);
       cave.weapon.chainWait = 0; cave.weapon.loadCast = false;
       const was = cave.weapon;
       if (was.chargeArmed && ctx.onSpell && cave === player) ctx.onSpell(cave, "cancel");

@@ -1447,11 +1447,10 @@
       ["Star-fire", "Starlight caught in the gem: eight times the damage, and a fourth strike raised to the sky that lays a rune of light."]], about: "A slender black wand with a glowing orange gem: a ball of fire, then two cuts sweeping great arcs of fire. Held, it calls a rain of fire." },
   ];
   const HOLD = { rest: { x: 0.95, z: 0 }, carry: { x: 0.95, z: 0 }, swing: "back" };
-  // The top maul's loadup held this long or more since it went over to the cast is let go as its slam (crew.js
-  // `loadSlam`); every level 3 loadup (the wand's, the maul's, the sword's) lets itself go `LOAD_FIRE` s after the
-  // press (`drawInUpdate`).
-  const MAUL_SLAM_AT = 1.5, LOAD_FIRE = 2;
-  const LOADS = { wand: true, axe: true, sword: true };
+  // A loadup (the wand's, the top maul's and sword's) fires as it is let go, at full power once held `LOAD_FULL` s from
+  // the press (`drawInUpdate`); the top maul's is its slam then (crew.js `loadSlam`, counted from its going over to
+  // the cast, crew.js `LOAD_CAST` s after the press).
+  const LOAD_FULL = 1, MAUL_SLAM_AT = LOAD_FULL - 0.25;
   // How each is swung: the sword and the maul in their combo of cuts by turns (crew.js `COMBO`), the wand as a spell
   // (crew.js `SPELL`).
   const SWINGS = { sword: "combo", wand: "spell", axe: "combo" };
@@ -1479,7 +1478,7 @@
   const armSpec = (id, level, h) => {
     const skin = skinAt(id, level);
     return { geometry: KM.keepWeapon(skin, h), rest: HOLD.rest, carry: HOLD.carry, swing: skin === "sword4" ? "frost" : id === "wand" && level >= 2 ? "volley" : SWINGS[id] || HOLD.swing,
-      steps: stepsAt(id, level), pause: MOVES[id] && level === 1 ? LEVEL1_PAUSE : 0, loadCast: (id === "axe" || id === "sword") && level >= LEVELS.max, loadSlam: id === "axe" && level >= LEVELS.max ? MAUL_SLAM_AT : 0, skin };
+      steps: stepsAt(id, level), pause: MOVES[id] && level === 1 ? LEVEL1_PAUSE : 0, loadCast: (id === "axe" || id === "sword") && level >= LEVELS.max, loadSlam: id === "axe" && level >= LEVELS.max ? MAUL_SLAM_AT : 0, loadSky: id === "sword" && level >= LEVELS.max, skin };
   };
   /** The damage a blow of ware `w` does at the level it stands at. */
   const damageOf = (w) => w.damage * (w.levels ? LEVELS.power[purse.level(w.id) - 1] : 1);
@@ -2451,7 +2450,7 @@
   // crew's `onSwing`) and `drawFlights` (the overlay) run it. The yard keeps the islet's and the forest's, the halls
   // the ogre in the basement.
   const WAY = { x: 0, z: 0 }, LANE_TOP = L.ISLET_PATH.z1 + 1.5;
-  // The level 3 wand's lightning (`strikeOn` in each foe world, below).
+  // The level 3 wand's lightning (`strikeAt` in each foe world, below).
   // It goes on striking for `span` s, an enemy within `reach` picked at random every `every` s (the wand's rain's
   // pace), every enemy within reach held where it stands meanwhile (a foe's `held`, as the rain holds them).
   const LIGHTNING = { freeze: 1, count: 5, life: 0.6, hard: 2, wide: [0.6, 0.9], flicker: 0.05, burst: 0.55, sparks: 26, quake: 0.8, variants: 4 };
@@ -2459,7 +2458,7 @@
   // Where its shared enemies' rows come from and its blows on them go: the land's own (`BL.keepLink`'s), or the
   // scene's (`env.link`: `live`, `row(f)`, `age`, `hit(fields)`; a FUD Island run's enemies).
   const link = env.link || { get live() { return BL.keepLink.land; }, row: (f) => BL.keepLink.landRow(f), get age() { return BL.keepLink.landAge; }, hit: (fields) => BL.keepLink.fhit(fields) };
-  const st = { rumble: 0, foes: [], tame: [], stunLater: 0, stunCave: null, stunWait: 0, hurt: 0, hurtOn: null, smoke: null, smokeGrey: null, smokeT: -1, pulses: null, beam: null, beamCave: null, beamT: 0, beamBurst: -1, beamFeet: 0, eyeX: 0, eyeY: 0, eyeZ: 0, swooshes: null, rings: null, quake: 0, quakeAmp: 1, blows: [{ t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }], flights: null, bolts: null, shots: null, pickT: 0, spellCave: null, spellT: -1, spellLead: 2, spellMote: 0, dark: 0, flash: 0, orb: null, beamWide: 7, lines: null, lineAt: 0, heldFor: 0, pressFor: 0, holdHeard: false, heldLast: 0, sky: null, skyLevel: 0, ball: null };
+  const st = { rumble: 0, foes: [], tame: [], stunLater: 0, stunCave: null, stunWait: 0, hurt: 0, hurtOn: null, smoke: null, smokeGrey: null, smokeT: -1, pulses: null, beam: null, beamCave: null, beamT: 0, beamBurst: -1, beamFeet: 0, eyeX: 0, eyeY: 0, eyeZ: 0, swooshes: null, rings: null, quake: 0, quakeAmp: 1, blows: [{ t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }], flights: null, bolts: null, shots: null, pickT: 0, spellCave: null, spellT: -1, spellLead: 2, spellMote: 0, dark: 0, flash: 0, orb: null, beamWide: 7, lines: null, lineAt: 0, heldFor: 0, pressFor: 0, pressLast: 0, holdHeard: false, heldLast: 0, sky: null, skyLevel: 0, ball: null };
   const BONES_LIE = 2.2, BONES_SINK = 1.6;
   const FLASH = 0.45;
   // A rig on four legs (a spec's `quad`, the wolf): the body over the root, the neck, head and jaw off it, a tail in two
@@ -3076,14 +3075,13 @@
     k.shove = 0;
     for (let j = 0; j < k.bones.length; j++) { const bone = k.bones[j]; bone.vx += k.shoveX * fling; bone.vz += k.shoveZ * fling; bone.vy += 0.5; }
   };
-  // The wand's cast held `at` s: its rune laid round the Ooga's feet at once, heard as keep-audio.js `wandRain`, every
-  // enemy within `hold` m held where it stands until it is over, and `drop` s later fire raining from the sky for as
-  // long again as it is held, up to `time` s, a fireball every `every` s on an enemy within `far` m picked at random, each the wand's own (its look, sparks,
-  // whoosh, burst and damage) let go `high` m over it and `off` m to one side and falling at `speed` m/s so it is seen
-  // coming. Meanwhile a white beam comes down from the sky on the Ooga in pulses and the rune (its charge's, in white) is
-  // `r` m round, with its curtains of light and fairy dust (`RUNE`'s, scaled to it).
-  // Under a roof (the halls, where there is no `env.impact`) they come from just under it (`low`, `near`).
-  const RAIN = { at: 0.5, dark: 0.4, darkIn: 0.6, darkFor: 2, drop: 0.5, hold: 10, time: 5, every: 0.22, far: 20, high: 18, off: 7, speed: 28, low: 4, near: 0.8 };
+  // The wand's cast (and the top sword's loadup) held `at` s: its rune laid round the Ooga's feet at once, heard as
+  // keep-audio.js `wandRain`, every enemy within `hold` m held where it stands until it is over. Meanwhile a white beam
+  // comes down from the sky on the Ooga in pulses and the rune (its charge's, in white) is `r` m round, with its
+  // curtains of light and fairy dust (`RUNE`'s, scaled to it). Let go after `LOAD_FULL` s, its fire comes down in a
+  // star before the Ooga (`STAR`); sooner, it is over. Under a roof (the halls, where there is no `env.impact`) its
+  // fire comes from just under it (`low`).
+  const RAIN = { at: 0.5, dark: 0.4, darkIn: 0.6, darkFor: 2, hold: 10, low: 4 };
   // Its dust: small red orbs.
   const RAIN_DUST = [["#ff2a1a", 0.035], ["#ff4a2a", 0.03], ["#e01810", 0.035], ["#ff6a40", 0.028]].map(([color, w]) => BL.models.particleGeometry(color, w, 1));
   // An aura under the Ooga (the wand's rain's, and in white at half its size the frost blade's lightning's): the rune
@@ -3185,11 +3183,10 @@
   };
   const rainAura = auraOf({ r: 3, disc: [0, 1], beam: KM.whiteBeam, beamWide: 0.825, pulse: 2.5, sky: 40, beams: 8, curtain: (i) => KM.auroraBeam(1 + (i % 2)), tall: [3.5, 7], wide: [0.6, 1.1], dust: 60, bits: RAIN_DUST, lift: 1, grow: 0.35, fade: 0.6,
     orbs: 5, orb: KM.lightOrb, ring: { count: 18, curtain: () => KM.auroraBeam(3), tall: 1.4, wide: 0.45 } });
-  // `fired`: a level 3 loadup let go by itself (`LOAD_FIRE`), whose rain runs its course; `sword`: the top sword's,
-  // which drops no fire while held and, let go, brings down its star (`STAR`) and is over `STAR.after` s later.
-  const rain = { on: false, t: 0, next: 0, cave: null, fired: false, sword: false, star: -1, end: 0 };
+  // `fired`: let go after `LOAD_FULL` s, bringing down its star (`STAR`), over `STAR.after` s after the last.
+  const rain = { on: false, t: 0, next: 0, cave: null, fired: false, star: -1, end: 0 };
   const rainStart = (cave) => {
-    rain.on = true; rain.t = 0; rain.next = 0; rain.cave = cave; rain.fired = false; rain.sword = arms.active === "sword"; rain.star = -1;
+    rain.on = true; rain.t = 0; rain.next = 0; rain.cave = cave; rain.fired = false; rain.star = -1;
     rainAura.start(cave);
     const p = cave.root.position;
     env.audio().spellHoldStop(); env.audio().wandRain(p.x, p.y, p.z);
@@ -3199,44 +3196,20 @@
     rain.on = false; rainAura.stop();
     env.audio().wandRainStop();
   };
-  // One fireball let go over an enemy within reach, picked at random (or at the wand's top level a bolt of lightning).
-  const rainDrop = (cave) => {
-    const w = arms.ware(arms.active);
-    if (!w) return;
-    const p = cave.root.position, feet = p.y - cave.baseY;
-    let count = 0, e = null;
-    for (let i = 0; i < st.foes.length; i++) {
-      const k = st.foes[i];
-      if (k.dead >= 0 || Math.abs(k.y - feet) > 8 || Math.hypot(k.x - p.x, k.z - p.z) - k.S.r > RAIN.far) continue;
-      // Each in reach as likely as any other (reservoir sampling, no list made).
-      if (Math.random() * ++count < 1) e = k;
-    }
-    if (!e) return;
-    // At the wand's top level the frost blade's lightning comes down on it instead (`strikeOn`, `lightningUpdate`: its
-    // bolt, burst, sparks, thunder, freeze and ash), the rest of the loadup as it was.
-    if (purse.level("wand") >= LEVELS.max) { strikeOn(e); return; }
-    const list = bolts();
-    let b = list[0];
-    for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
-    const a = Math.random() * Math.PI * 2, tx = e.x, ty = e.y + e.D.hip, tz = e.z;
-    const sky = !!env.impact, off = sky ? RAIN.off : RAIN.near;
-    const x = tx + Math.cos(a) * off, y = ty + (sky ? RAIN.high : RAIN.low), z = tz + Math.sin(a) * off, l = Math.hypot(tx - x, ty - y, tz - z);
-    b.live = true; b.x = x; b.y = y; b.z = z; b.sp = RAIN.speed; b.vx = (tx - x) / l * b.sp; b.vy = (ty - y) / l * b.sp; b.vz = (tz - z) / l * b.sp; b.gone = 0; b.trail = 0; b.g = 0;
-    b.damage = damageOf(w); b.burst = BOLT.tap * BOLT.level; b.struck = null; b.star = false; b.n.geometry = KM.fireball();
-    b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
-    env.audio().fireball(x, y, z, BOLT.level);
-  };
-  // The top sword's loadup let go: `count` fireballs, `every` s apart, coming down fast from the sky (`high` m, at
-  // `speed` m/s) on the points of a star `r` m round centred `ahead` m before the Ooga, its points taken in the order
-  // a star is drawn, whether or not anything stands there; each bursts as a cannon's ball does (`env.impact`), every
-  // enemy within `splash` m of it struck `hard` times the sword's damage and thrown back.
+  // A loadup let go after `LOAD_FULL` s (the wand's, the top sword's): `count` fireballs, `every` s apart, coming down
+  // fast from the sky (`high` m, at `speed` m/s) on the points of a star `r` m round centred `ahead` m before the Ooga,
+  // its points taken in the order a star is drawn, whether or not anything stands there; each bursts as a cannon's
+  // ball does (`env.impact`), every enemy within `splash` m of it struck `hard` times the weapon's damage and thrown
+  // back. At the wand's top level each is a bolt of lightning instead (`strikeAt`).
   const STAR = { count: 5, every: 0.12, ahead: 7, r: 3.5, high: 18, speed: 36, splash: 3.5, hard: 1, after: 1.4, order: [0, 2, 4, 1, 3] };
   const starDrop = (cave, i) => {
     const w = arms.ware(arms.active);
     if (!w) return;
     const p = cave.root.position, yaw = cave.root.rotation.y, feet = p.y - cave.baseY, fx = Math.sin(yaw), fz = Math.cos(yaw);
     const a = yaw + STAR.order[i] * Math.PI * 2 / 5, tx = p.x + fx * STAR.ahead + Math.sin(a) * STAR.r, tz = p.z + fz * STAR.ahead + Math.cos(a) * STAR.r;
-    const ty = env.ground(tx, tz, feet + 3), sky = !!env.impact, x = tx - fx * 3, y = (ty > feet - 30 ? ty : feet) + (sky ? STAR.high : RAIN.low), z = tz - fz * 3;
+    const ty = env.ground(tx, tz, feet + 3);
+    if (arms.active === "wand" && purse.level("wand") >= LEVELS.max) { strikeAt(tx, ty > feet - 30 ? ty : feet, tz); return; }
+    const sky = !!env.impact, x = tx - fx * 3, y = (ty > feet - 30 ? ty : feet) + (sky ? STAR.high : RAIN.low), z = tz - fz * 3;
     const list = bolts();
     let b = list[0];
     for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
@@ -3251,13 +3224,8 @@
     if (!rain.on) return;
     const cave = rain.cave;
     rain.t += dt;
-    if (rain.sword) {
-      if (rain.star >= 0 && rain.star < STAR.count && (rain.next -= dt) <= 0) { rain.next += STAR.every; starDrop(cave, rain.star++); }
-      if (rain.star >= STAR.count && rain.t >= rain.end) { rainStop(); return; }
-    } else {
-      if (rain.t >= RAIN.drop + RAIN.time) { rainStop(); return; }
-      if (rain.t >= RAIN.drop && (rain.next -= dt) <= 0) { rain.next += RAIN.every; rainDrop(cave); }
-    }
+    if (rain.star >= 0 && rain.star < STAR.count && (rain.next -= dt) <= 0) { rain.next += STAR.every; starDrop(cave, rain.star++); }
+    if (rain.star >= STAR.count && rain.t >= rain.end) { rainStop(); return; }
     // Every enemy near held where it stands (not one in the air, which comes down first).
     const p = cave.root.position;
     for (let i = 0; i < st.foes.length; i++) {
@@ -3438,7 +3406,7 @@
     }
     if (k >= 1) ripple.on = false;
   };
-  // The level 3 wand's rain (`strikeOn`, one bolt a drop): bolts of lightning out of the sky, up to `count` at once,
+  // The level 3 wand's loadup (`strikeAt`, one bolt a point of its star): bolts of lightning out of the sky, up to `count` at once,
   // each standing `life` s and flickering between its variants, the ground under it bursting in sparks and fire (the
   // scene's `impact`, as a cannon ball's burst) and the enemy struck `hard` times the wand's damage, heard (keep-audio.js
   // `lightningHit`), one it kills charred to ash and one that lives standing frozen in place, glowing white, for `freeze` s.
@@ -3447,13 +3415,14 @@
   const strikePool = () => {
     if (!strikes.length || strikes[0].n.parent !== env.root) {
       strikes.length = 0;
-      for (let i = 0; i < LIGHTNING.count; i++) { const n = createNode({ geometry: KM.lightning(i % LIGHTNING.variants), visible: false, sightHidden: true }); addChild(env.root, n); strikes.push({ n, foe: null, wait: 0, t: 0, flick: 0 }); }
+      for (let i = 0; i < LIGHTNING.count; i++) { const n = createNode({ geometry: KM.lightning(i % LIGHTNING.variants), visible: false, sightHidden: true }); addChild(env.root, n); strikes.push({ n, foe: null, pt: { x: 0, y: 0, z: 0, dead: 0, point: true }, wait: 0, t: 0, flick: 0 }); }
     }
   };
-  // One bolt sent down onto `e` (the wand's rain at its top level): false with every bolt still standing.
-  const strikeOn = (e) => {
+  // One bolt sent down on the ground at x, y, z (the top wand's loadup let go, a point of its star): every enemy within
+  // `STAR.splash` m of it struck, as an enemy a bolt lands on is; false with every bolt still standing.
+  const strikeAt = (x, y, z) => {
     strikePool();
-    for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; if (s.foe) continue; s.foe = e; s.wait = 0; s.t = 0; return true; }
+    for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; if (s.foe) continue; s.pt.x = x; s.pt.y = y; s.pt.z = z; s.foe = s.pt; s.wait = 0; s.t = 0; return true; }
     return false;
   };
   const lightningUpdate = (dt) => {
@@ -3468,6 +3437,13 @@
           // Struck where it stands, not knocked back; one that lives through it stands frozen and white (`freeze`).
           foeHurt(e, damageOf(w) * LIGHTNING.hard, dx, dz, 0, false, true);
           if (e.dead < 0) e.frozen = LIGHTNING.freeze;
+        }
+        // A bolt on the ground strikes every enemy near it so.
+        if (w && e.point) for (let j = 0; j < st.foes.length; j++) {
+          const k = st.foes[j];
+          if (k.dead >= 0 || Math.abs(k.y - e.y) > 4 || Math.hypot(k.x - e.x, k.z - e.z) - k.S.r > STAR.splash) continue;
+          foeHurt(k, damageOf(w) * LIGHTNING.hard, k.x - e.x, k.z - e.z, 0, false, true);
+          if (k.dead < 0) k.frozen = LIGHTNING.freeze;
         }
         env.audio().lightningHit(e.x, e.y + 1, e.z);
         const y = env.ground(e.x, e.z, e.y + 1.5), at = y > e.y - 3 && y < e.y + 3 ? y : e.y;
@@ -3728,14 +3704,8 @@
   };
   const drawInUpdate = (dt) => {
     const people = env.crew(), me = people && people.player;
-    // A level 3 loadup lets itself go `LOAD_FIRE` s after the press: its rain runs its course, the sword's star comes
-    // down, the maul slams.
-    st.pressFor = me && me.weapon.meleeHeld ? st.pressFor + dt : 0;
-    if (me && st.pressFor >= LOAD_FIRE && LOADS[arms.active] && purse.level(arms.active) >= LEVELS.max) {
-      st.pressFor = 0;
-      if (rain.on) { rain.fired = true; if (rain.sword) { rain.star = 0; rain.next = 0; rain.end = rain.t + STAR.count * STAR.every + STAR.after; } }
-      people.releaseSwing(me);
-    }
+    // How long the strike was held when it was let go (`pressLast`): a loadup held `LOAD_FULL` s fires at full power.
+    if (me && me.weapon.meleeHeld) st.pressFor += dt; else if (st.pressFor > 0) { st.pressLast = st.pressFor; st.pressFor = 0; }
     // The wand's cast held drawn up, or the top sword's or maul's first strike gone over to the cast (crew.js
     // `loadCast`): the sword's as the wand's, the maul's its own.
     const cast = !!me && me.weapon.meleeHeld && me.clubSwing === "cast";
@@ -3746,7 +3716,11 @@
     st.loadup = !!me && !!me.weapon.meleeHeld && me.weapon.meleeHeldTime >= LOADUP.after;
     // The wand's held that long rains fire from the sky until it is let go (`RAIN`).
     if (wand && !rain.on && st.heldFor + dt >= RAIN.at && st.heldFor < RAIN.at) rainStart(me);
-    if (!holding && rain.on && !rain.fired) rainStop();
+    // Let go after `LOAD_FULL` s, its star comes down (`STAR`); sooner, it is over.
+    if (!holding && rain.on && !rain.fired) {
+      if (st.pressLast >= LOAD_FULL) { rain.fired = true; rain.star = 0; rain.next = 0; rain.end = rain.t + STAR.count * STAR.every + STAR.after; }
+      else rainStop();
+    }
     levitateUpdate(dt, me, holding && purse.level(arms.active) >= LEVELS.max);
     // The top maul's held lays the wand's loadup on the ground under the Ooga too (the rune, its fence of short beams,
     // the orbs rising round the Ooga, the dust; `rainAura`), without the wand's rain of fire or its sound, from the
