@@ -56656,7 +56656,8 @@ const raceRigChecks = async () => {
     // The offshore-only moonlitWater path filters the casino window and lower lamp glints.
     // Attenuate distant underwater piers only for views above the moonlit surface.
     // The Genesis Vault adds the opt-in uFrostSkin mineral pass to the shared fragment shader.
-    "e0171651b4008c889536d3fd914328adce0e72953e4c4cf0d16ca8a43c61c991",
+    // The bear and its carved stand use the same frost palette inside the rotating ice volume.
+    "fee30416504b50fcdcff84d5448c0fef008afe745cd645d880da46fecc430741",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
