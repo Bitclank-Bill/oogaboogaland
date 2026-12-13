@@ -22,7 +22,7 @@
   // The pitch radii set the tooth spacing and the angular speed of both
   // meshing wheels. The spokes are recessed behind their chamfered crowns.
   const wheel=(r,count,col,lite)=>{
-    const n=lite?20:40,t=r/count;
+    const n=lite?20:r<.4?24:40,t=r/count;
     const round=[spindle(0,0,0,[[r*.75,-.045],[r-t,-.045],[r-t,.043],[r-1.5*t,.059],[r*.75,.059],[r*.75,-.045]],col,n),
       flange(0,0,.06,.8*r,.012,edge,n),spindle(0,0,0,[[0,-.085],[r*.21,-.085],[r*.21,.083],[r*.17,.109],[0,.109]],brass,16),
       pin(0,0,.102,r*.111,steel)],flat=[];
@@ -34,7 +34,42 @@
     for(let j=0;j<6;j++)flat.push(M.turnedZ(box(0,.46*r,.001,r*.11,.64*r,.064,col,.29),j*pi/3));
     return casting(round,flat);
   };
+  // Radial glazing over the station clock and the ticket window. Every
+  // lancet gets its own pool of light behind the dark lead and brass bead.
+  const fanlight=()=>panel(4.48,2.24,768,384,(c,W,H)=>{
+    c.translate(W/2,H);
+    c.beginPath();c.arc(0,0,382,pi,2*pi);c.closePath();c.clip();
+    c.fillStyle="#0d1722";c.fillRect(-H,-H,W,H);
+    const rand=BL.math.mulberry32(2121);
+    for(let j=-10;j<=10;j++){
+      c.save();c.rotate(j*pi/21);
+      const pane=c.createLinearGradient(0,-364,0,-94);
+      pane.addColorStop(0,"#092939");pane.addColorStop(.28,j%3?"#218388":"#48a698");
+      pane.addColorStop(.55,"#15455d");pane.addColorStop(1,"#0c1824");
+      c.beginPath();c.moveTo(0,-363);c.bezierCurveTo(37,-311,10,-213,0,-87);
+      c.bezierCurveTo(-10,-213,-37,-311,0,-363);
+      c.fillStyle=pane;c.fill();c.strokeStyle="#c59856";c.lineWidth=2;c.stroke();
+      c.beginPath();c.moveTo(0,-338);c.lineTo(11,-300);c.lineTo(0,-228);c.lineTo(-11,-300);c.closePath();
+      c.fillStyle=j%3?"#89c6b6":"#f3ae50";c.fill();c.strokeStyle="#15202c";c.lineWidth=5;c.stroke();
+      c.fillStyle="#ffdf86";c.beginPath();c.arc(0,-300,4,0,tau);c.fill();
+      c.rotate(pi/42);c.fillStyle=brass;c.fillRect(-1.5,-369,3,257);
+      c.restore();
+    }
+    for(let j=0;j<3200;j++){
+      c.fillStyle=j%2?"#020b1240":"#f3d19c2e";c.fillRect(rand()*W-H,-rand()*H,rand()*4,1.4);
+    }
+    for(const r of [164,171,211,363,371,379]){
+      c.beginPath();c.arc(0,0,r,pi,tau);c.strokeStyle=r===371?brass:edge;c.lineWidth=r===371?8:2;c.stroke();
+    }
+  },true);
   const escapement=function* (base,clock,lite){
+    const glazing=fanlight();
+    // Hard silhouette writes depth before the clock face is composited.
+    delete glazing.imageSurface.blend;
+    add(base,glazing,0,5.216,-.052);
+    const transom=add(base.parent,glazing,10,5.62,-6.71);
+    transom.scale.x=1.31;transom.scale.y=.79;
+    yield;
     const crown=wheel(.934,48,brass,lite);yield;
     const pinion=wheel(.467,24,copper,lite),drive=add(clock,crown,0,0,-.106);
     const pair=[];
@@ -67,11 +102,74 @@
       for(const y of [3.061,4.094])for(let j=0;j<9;j++)round.push(pin(s*(.124+j*.258),y,.217,.024));
       flat.push(beam(s*2.085,2.14,0,s*1.29,2.995,0,.078,brass,.28));
     }
+    // The raised archivolt stands proud of the glass, clear of the gears.
+    for(let j=0;j<32;j++){
+      const a=j*pi/32,b=a+pi/32;
+      for(const r of [2.24,2.313])flat.push(beam(r*Math.cos(a),4.096+r*Math.sin(a),.007,
+        r*Math.cos(b),4.096+r*Math.sin(b),.007,r<2.3?.103:.036,r<2.3?brass:edge));
+      if(!(j%2))round.push(pin(2.244*Math.cos(a),4.096+2.244*Math.sin(a),.057,.032));
+    }
     add(base,casting(round,flat));yield;
     return t=>{
       drive.rotation.z=-t*.052;
       pair[0].rotation.z=pair[1].rotation.z=t*.104+pi/24;
     };
+  };
+
+  // Each side is a slider-crank. The crosshead can move only along the guide,
+  // so its stroke is set by the crankpin and the fixed length of the main rod.
+  const runningGear=function* (loco,lite){
+    const n=lite?16:28,throwR=.416,length=3.61,axle=1.02;
+    const tyre=spindle(0,0,0,[[.76,-.091],[.884,-.091],[.9,-.074],[.9,.071],[.871,.092],[.76,.092],[.76,-.091]],steel,n);
+    const rim=spindle(0,0,0,[[.697,.02],[.775,.02],[.775,.094],[.697,.094]],brass,n);
+    const hub=spindle(0,0,0,[[.18,-.05],[.18,.11],[.145,.144],[0,.144]],copper,12);
+    const spokes=[box(0,.233,.08,.195,.44,.075,copper),box(0,-.557,.054,.689,.203,.102,copper)];
+    for(let j=0;j<7;j++)spokes.push(M.turnedZ(box(0,0,.012,.063,1.46,.104,"#963934",.44),j*pi/7));
+    const driver=casting([tyre,rim,hub,pin(0,0,.143,.093),pin(0,throwR,.107,.115)],spokes,.68);
+    yield;
+    const links=[box(0,0,0,.093,.128,5.6,gold,.53),box(0,0,0,.107,.046,5.486,ebony)];
+    for(let j=0;j<4;j++){
+      const z=(j-1.5)*1.83;
+      links.push(box(0,0,z,.137,.212,.227,steel),box(0,0,z,.169,.127,.141,edge));
+    }
+    const sideRod=R.mesh(...links),main=R.mesh(box(0,0,length/2,.088,.143,length,"#b6c0c1",.58),
+      box(0,0,length/2,.094,.063,length-.244,ebony),box(0,0,length,.124,.216,.228,brass),
+      box(0,0,length,.153,.112,.111,edge));
+    const slide=casting([spindle(0,0,-1.12,[[.054,0],[.054,1.12]],steel,8)],
+      [box(0,0,0,.178,.245,.321,brass),box(0,0,0,.194,.136,.146,steel)]);
+    sideRod.tintedMetal=.76;main.tintedMetal=.84;
+    const wheels=[],rods=[],pistons=[],cranks=[],guides=[],pipes=[];
+    for(const s of [-1,1]){
+      for(let j=0;j<4;j++)wheels.push(add(loco,driver,s*1.327,.9,-2.64+j*1.83,s*pi/2));
+      rods.push(add(loco,sideRod,s*1.563,.9,.105));
+      pistons.push(add(loco,slide,s*1.726,.9));
+      cranks.push(add(loco,main,s*1.726,.9));
+      for(const dy of [-.16,.16])guides.push(box(s*1.726,.9+dy,-2.621,.106,.044,1.427,steel));
+      pipes.push(spindle(s*1.726,.9,-4.146,[[0,0],[.198,0],[.222,.042],[.222,.824],[.145,.901],[0,.901]],patina,14));
+      for(const z of [-4.105,-3.446,-3.335])pipes.push(spindle(s*1.726,.9,z,[[.226,0],[.226,.05]],brass,14));
+    }
+    add(loco,casting(pipes,guides));yield;
+    return spin=>{
+      for(let i=0;i<2;i++){
+        // Quartering keeps one piston under load at the other's dead centre.
+        const a=spin+i*pi/2,dy=throwR*Math.cos(a),dz=-throwR*Math.sin(a);
+        const slideZ=axle+dz-Math.sqrt(length*length-dy*dy);
+        for(let j=i*4;j<i*4+4;j++)wheels[j].rotation.z=i?-a:a;
+        rods[i].position.y=.9+dy;rods[i].position.z=.105+dz;
+        pistons[i].position.z=cranks[i].position.z=slideZ;
+        cranks[i].rotation.x=-Math.atan2(dy,axle+dz-slideZ);
+      }
+    };
+  };
+
+  // Local +X is the renderer's attenuation axis. A smooth frustum uses
+  // the same chord-length falloff as the casino chandelier shafts.
+  const shaft=(length,r,spread,color,opacity)=>{
+    const g=M.turnedZ(M.lathe({profile:[[r,0],[r+length*spread,length]],segments:16,
+      color,emissive:1}),-pi/2);
+    g.smooth=true;g.glass=opacity;g.roundBeam=true;g.lightBeam=length;
+    g.fogPierce=.78;g.castShadow=false;
+    return g;
   };
 
   // A blued boiler jacket with spun bands, rolled chimney lip, steam dome,
@@ -109,6 +207,13 @@
       c.strokeStyle="#8a371846";
       for(let r=13;r<64;r+=5){c.beginPath();c.arc(64,64,r,0,tau);c.stroke();}
     },true),0,0,.444);
+    if(!lite){
+      const beamLight=add(loco,shaft(14,.298,.127,"#ffcd82",.077),0,2.41,-4.486,pi/2);
+      beamLight.rotation.z=-.121;
+      const flare=R.spill(2.8,2.8);
+      flare.imageSurface.blend="add";
+      add(face,flare,0,0,.497);
+    }
     const pipes=[],steps=[];
     for(const s of [-1,1]){
       for(const [dy,r,col] of [[1.842,.052,copper],[2.762,.032,gold],[2.879,.024,steel]]){
@@ -119,9 +224,18 @@
           steps.push(box(s*1.141,dy,z+.044,.229,.035,.038,steel,.25));
         }
       }
-      pipes.push(spindle(s*1.409,1.01,-4.166,[[0,0],[.283,0],[.36,.096],[.36,.922],[.277,1.044],[0,1.044]],brass,16),
-        flange(s*1.409,1.01,-4.163,.252,.04,steel,16));
+      pipes.push(spindle(s*1.726,.9,-4.198,[[0,0],[.144,0],[.198,.055]],brass,14));
       for(let j=0;j<3;j++)steps.push(box(s*1.798,.596+j*.246,4.129,.336,.055,.67,brass,.36));
+    }
+    // Rolled running boards and curved cab eaves.
+    for(const s of [-1,1]){
+      for(const z of [2.196,4.005])pipes.push(lathe(s*1.605,2.42,z,[[.106,0],[.106,.14],[.061,.193],[.061,1.046],[.121,1.101],[.121,1.19]],brass,10));
+      for(let j=0;j<8;j++){
+        const a=pi*j/16,b=a+pi/16;
+        steps.push(beam(s*1.646,3.165+.434*Math.sin(a),2.18+.44*(1-Math.cos(a)),
+          s*1.646,3.165+.434*Math.sin(b),2.18+.44*(1-Math.cos(b)),.056,edge));
+      }
+      pipes.push(spindle(s*1.772,1.494,-3.932,[[.042,0],[.042,5.931]],brass,8));
     }
     add(loco,casting(pipes,steps));yield;
   };
@@ -129,8 +243,16 @@
   // terrace's grazing reflection, while the tracery is solid and throws
   // a second, narrower line of highlights inside the structural ribs.
   const canopy=function* (root,lite){
-    const glass=M.geometry(),bars=[],rope=[],r=4.83,h=4.65,d=6.3,n=lite?12:20;
-    const color=BL.math.hexToRgb("#84b2af");
+    const glass=M.geometry(),lead=M.geometry(),bars=[],rope=[],r=4.83,h=4.65,d=6.3,n=lite?12:20;
+    const color=BL.math.hexToRgb("#84b2af"),gilt=BL.math.hexToRgb("#ce9657");
+    // Two-sided ribbons follow the pane tangent. Only the structural
+    // spars need solid beams. Keep the thin leading off the glass plane.
+    const strip=(x,y,z,u,v,w)=>{
+      const a=M.pushVert(lead,x,y,z-.016);
+      M.pushVert(lead,x,y,z+.016);M.pushVert(lead,u,v,w+.016);M.pushVert(lead,u,v,w-.016);
+      M.face(lead,[a,a+1,a+2,a+3],gilt,{emissive:.45});
+      M.face(lead,[a+3,a+2,a+1,a],gilt,{emissive:.45});
+    };
     for(let j=0;j<=n;j++){
       const a=j*pi/n,b=(j+1)*pi/n,x=r*Math.cos(a),y=r*Math.sin(a);
       bars.push(box(x,h+y,d/2,.062,.071,d,j%2?brass:iron,.29));
@@ -143,13 +265,21 @@
         const z=k*d/4;
         bars.push(beam(x,h+y,z,u,h+v,z,.037,brass,.3));
         if(!lite){
-          const m=(x+u)*.5,l=h+(y+v)*.5;
-          bars.push(beam(x,h+y,z+d/8,m,l,z,.023,edge,.4),beam(m,l,z,u,h+v,z+d/8,.023,edge,.4),
-            beam(x,h+y,z+d/8,m,l,z+d/4,.023,edge,.4),beam(m,l,z+d/4,u,h+v,z+d/8,.023,edge,.4));
+          const m=(x+u)*.497,l=h+(y+v)*.497;
+          const left=x*.994,right=u*.994,low=h+y*.994,high=h+v*.994;
+          strip(left,low,z+d/8,m,l,z);strip(m,l,z,right,high,z+d/8);
+          strip(left,low,z+d/8,m,l,z+d/4);strip(m,l,z+d/4,right,high,z+d/8);
+          if(j===2 || j===n-3 || j===n/2-1 || j===n/2){
+            const q=M.pushVert(lead,left,low,z+d/8);
+            M.pushVert(lead,m,l,z);M.pushVert(lead,right,high,z+d/8);M.pushVert(lead,m,l,z+d/4);
+            const tint=k%2?[27,92,98]:[18,61,79];
+            M.face(lead,[q,q+1,q+2,q+3],tint,{emissive:.68});
+            M.face(lead,[q+3,q+2,q+1,q],tint,{emissive:.68});
+          }
         }
       }
     }
-    const panes=BL.pokerVault.glaze(glass,.57),frame=R.mesh(...bars);
+    const panes=BL.pokerVault.glaze(glass,.57),frame=R.mesh(lead,...bars);
     frame.tintedMetal=.69;yield;
     const trim=[];
     for(const s of [-1,1]){
@@ -168,10 +298,19 @@
       for(let k=0;k<4;k++){
         const x=s*(4.709-.134*k),y=4.68+.267*k;
         rope.push(spindle(x,y,0,[[.083,0],[.083,d]],k%2?patina:copper,10));
-        for(let j=0;j<3;j++)rope.push(spindle(x,y,.5+j*2.1,[[.084,0],[.111,.014],[.111,.09],[.084,.106]],brass,10));
+        for(let j=0;j<3;j++)rope.push(spindle(x,y,.5+j*2.1,[[.084,0],[.111,.014],[.111,.09],[.084,.106]],brass,8));
       }
     }
     const fill=casting(rope,trim);yield;
+    if(!lite){
+      const amber=shaft(6.46,.24,.163,"#ffb553",.022);
+      const light=R.spill(3.25,4.7);light.imageSurface.blend="add";
+      for(let j=0;j<6;j++){
+        const z=4+j*4.55;
+        add(root,amber,32,5.47,z).rotation.z=-pi/2;
+        R.floorPanel(root,light,32,.061,z);
+      }
+    }
     for(let j=0;j<6;j++){
       const z=.4+j*d;
       add(root,frame,32,0,z);add(root,fill,32,0,z);
@@ -397,5 +536,5 @@
       }
     }};
   };
-  BL.pokerRailwayModels={engine,escapement,canopy,cab,regulator};
+  BL.pokerRailwayModels={runningGear,engine,escapement,canopy,cab,regulator};
 })();

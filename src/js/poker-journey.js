@@ -113,7 +113,7 @@
     };
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss)");
-      if(first && !first.className && !["shift","case","machine","engine","ledger"].includes(dialog.dataset.page))first.className="rail-primary";
+      if(first && !first.className && !["shift","case","machine","engine","ledger","edition"].includes(dialog.dataset.page))first.className="rail-primary";
       dialog.scrollTop=0;
       dialog.querySelector("h2").focus({preventScroll:true});
     };
@@ -137,13 +137,13 @@
       }
       audio.rail(0,p.x,p.z,0);
     };
+    const plural=(n,word)=>n+" "+word+(n===1?"":"s");
     const register=()=>{
       start("ticket","Passenger "+(t.first?"№ "+t.first:"ticket"));
       const pass=write("div","");pass.className="rail-pass";
       write("small","EMBER DEN RAILWAY     /     ADMIT ONE",pass);
       write("strong","Station 21   ·   The Sovereign",pass);
-      const count=(n,word)=>n+" "+word+(n===1?"":"s");
-      write("span",count(t.rides,"journey")+"   /   "+count(t.brakes,"brake pull")+"   /   "+count(t.shifts,"shift"),pass);
+      write("span",plural(t.rides,"journey")+"   /   "+plural(t.brakes,"brake pull")+"   /   "+plural(t.shifts,"shift"),pass);
       const holes=write("div","",pass);holes.className="rail-punches";
       holes.setAttribute("aria-label",sealCount()+" of 11 coach punches");
       for(let i=0;i<11;i++){
@@ -322,12 +322,50 @@
     const collect=group=>{
       while(group.nextElementSibling)group.append(group.nextElementSibling);
     };
+    // The broadsheet is a local illustration. Freeze the submitted example
+    // through the brake sequence even if the reader changes the next one.
+    let renewal=0,brakeCars=0;
+    const edition=()=>{
+      start("edition","The Night Edition");
+      dialog.querySelector("small").textContent="STATION 21   /   READING ROOM";
+      const paper=write("div","");paper.className="rail-pass";
+      write("small","LYN ALDEN   ·   8 SEPTEMBER 2024",paper);
+      const link=write("a","Why Nothing Stops This Fiscal Train ↗",paper);
+      link.href="https://www.lynalden.com/september-2024-newsletter/";
+      link.target="_blank";link.rel="noopener noreferrer";
+      write("span","Alden argues that when governments renew debt at higher rates, rising interest costs can keep deficits high.",paper);
+      write("p","Railway simulation · You owe $100 at 2%. Choose how much to refinance at 6%.");
+      const dial=write("div","");dial.className="rail-dial";
+      dial.setAttribute("role","group");dial.setAttribute("aria-label","Amount to refinance");
+      const print=write("canvas","");print.width=960;print.height=176;
+      print.setAttribute("aria-hidden","true");
+      const c=print.getContext("2d");c.scale(2,2);
+      const bill=write("output","");bill.setAttribute("aria-live","polite");
+      let choice=renewal||50;
+      const set=value=>{
+        choice=value;
+        for(const el of dial.children)el.setAttribute("aria-pressed",String(el.value===String(value)));
+        c.clearRect(0,0,480,88);R.vignette(c,value/25);
+        bill.textContent="Annual interest rises from $2 to $"+(2+value/25)+". Each red car adds $1.";
+      };
+      for(const amount of [25,50,100]){
+        const el=button("$"+amount,()=>set(amount));el.value=amount;dial.append(el);
+      }
+      set(choice);
+      button(aboard?"Set the brake experiment":"Take this bill aboard",()=>{
+        renewal=choice;
+        if(aboard)carriage();else board();
+      }).className="rail-primary";
+      button("Back",()=>aboard?carriage():station());
+      done();
+    };
     const station=()=>{
       start("station","Nothing stops this train");
-      write("p","When a government borrows to pay its bills, interest can add to the next bill. Pull the train’s brake to see Lyn Alden’s idea in motion.");
+      write("p","Pull the brake in the cab to see why a train running on debt is hard to stop. Read The Night Edition to set your own interest bill.");
       write("p","Can Bitcoin miners issue more to cover a shortfall? Try the five experiments in the foundry.");
       button("Board The Sovereign",board);
       button("Try Bitcoin mining",()=>{land(32,3.4);experiment(0);});
+      button("The Night Edition · Lyn Alden",edition);
       const extras=fold("Station guide");
       button("My ticket",register);
       button("Meet Ada",()=>talk(-1));
@@ -344,7 +382,7 @@
       if(sceneClock-braking<12){hud.toast("The brake is recharging.");return;}
       position(cab,-1.92);brakeView=true;
       if(avatar.root.visible){avatar.root.visible=false;portraitHidden=true;}
-      braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
+      brakeCars=renewal/25;braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
     };
     // A low control strip leaves the actual mechanism in view. Choosing a
     // detent moves the model immediately. Punching checks the current setting.
@@ -524,11 +562,17 @@
     const carriage=()=>{
       start("car",car?cars[car]:"The engine cab");
       dialog.querySelector("small").textContent=car?"THE SOVEREIGN   /   CAR "+car+" OF 12":"THE SOVEREIGN   /   STATION 21";
-      write("p",stories[car]);
+      const result=!car && brakeCars && renewal===brakeCars*25 && sceneClock-braking>=4;
+      if(result){
+        write("p","Refinancing $"+renewal+" raised annual interest from $2 to $"+(2+brakeCars)+". Could a miner issue extra bitcoin to pay the difference?");
+        button("Visit foundry · test a miner’s payout",()=>{land(32,28.6);experiment(4);});
+      }else if(!car && renewal){
+        write("p","Your railway refinances $"+renewal+" at 6% instead of 2%. Pull the brake to see the new annual interest bill.");
+      }else write("p",stories[car]);
       if(E.cases[car])button("Try "+E.cases[car][0].toLowerCase(),operate);
       if(!car){
-        button("Pull emergency brake",pull).className="rail-danger";
-
+        if(!result)button("Pull emergency brake",pull).className="rail-danger";
+        button(renewal?"Change the interest bill":"The Night Edition · Lyn Alden",edition);
       }
       if(car===12)button("Wind the halving clock",wind);
       if(car!==12)button("Night ledger · "+sealCount()+"/11",ledger);
@@ -550,6 +594,7 @@
       }
       const more=fold(car===12?"Night ledger, seats and exits":"Seats, ticket and exits");
       if(car===12)button("Night ledger · "+sealCount()+"/11",ledger);
+      if(result)button("Pull emergency brake",pull);
       if(!car)button("Blow whistle",()=>{close();if(sceneClock-whistleAt>4){sound(0);whistleAt=sceneClock;}});
       if(Math.abs(p.z-car*10+1.18)<2.3)button("Take a window seat",()=>{
         close();
@@ -570,6 +615,7 @@
       const x=p.x-edge;
       if(x< -2 || avatar.camp.seat || Math.abs(p.y-avatar.baseY)>.22)return "";
       if(x<6)return Math.abs(p.z-4)<1.76?"TIMETABLE":"";
+      if(x>10.6 && x<13 && p.z< -4.52)return "OPEN";
       if(x<14)return x>=9.64 && p.z<.8?"BOARD":"TICKETS";
       if(x>=27){
         if(p.z>31)return "VAULT";
@@ -579,12 +625,13 @@
       return "";
     };
     const engine=()=>BL.math.clamp(Math.round((p.z-3.4)/6.3),0,4);
-    const title=()=>tour>=0?"Foundry":aboard?cars[car]:p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
+    const title=()=>tour>=0?"Foundry":aboard?cars[car]:near()==="OPEN"?"The Night Edition":p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
     const use=()=>{
       const act=near();
       if(!act)return false;
       if(act==="RETURN"){endView();return true;}
       if(aboard)carriage();
+      else if(act==="OPEN")edition();
       else if(act==="BOARD")board();
       else if(act==="VAULT")network();
       else if(p.x-edge>=27)experiment(engine());
@@ -672,7 +719,7 @@
         for(const a of BL.net.remotes.values()){
           if(a.zone===BL.net.state.zone && Math.abs(a.x-cab)<.15 && Math.abs(a.z+1.92)<.15){remote=true;break;}
         }
-        if(remote && !remoteHeld && sceneClock-braking>12){braking=sceneClock;brakeBeat=-1;}
+        if(remote && !remoteHeld && sceneClock-braking>12){brakeCars=0;braking=sceneClock;brakeBeat=-1;}
         remoteHeld=remote;
       }
       const b=sceneClock-braking,pressure=b>=0 && b<8?Math.min(1,b/2,(8-b)/3):0;
@@ -683,9 +730,13 @@
       if(tone!==brakeBeat){
         brakeBeat=tone;
         if(tone===0)sound(1);
-        if(tone===2){extra=Math.min(4,extra+1);sound(2);hud.toast("CLUNK · Another interest car. You’re not the first to try.");}
+        if(tone===2){
+          extra=brakeCars||Math.min(4,extra+1);sound(2);
+          hud.toast(brakeCars?"Annual interest rises from $2 to $"+(2+brakeCars)+" · "+plural(brakeCars,"interest car"):"CLUNK · Another interest car. You’re not the first to try.");
+        }
         if(tone===3 && b<9)sound(0);
-        if(coach)coach.gauge(tone===3?"EMERGENCY BRAKE":tone===2?"INTEREST DUE":"BRAKING",tone===3?"PULL TO STOP THE TRAIN":"PRESSURE RISING");
+        if(coach && tone===2 && brakeCars)coach.gauge("INTEREST DUE","$2 TO $"+(2+brakeCars)+" PER YEAR");
+        else if(coach)coach.gauge(tone===3?"EMERGENCY BRAKE":tone===2?"INTEREST DUE":"BRAKING",tone===3?"PULL TO STOP THE TRAIN":"PRESSURE RISING");
       }
       const beat=age<0 || age>=30?-1:age<3?0:age<9?1+Math.floor((age-3)/1.2):age<22?6:age<26?7:8;
       if(phase!==beat){
@@ -702,10 +753,11 @@
         const tm=calm?0:sceneClock%3600;
         valley.hands[0].rotation.z=-(sceneClock%43200)*Math.PI/21600;
         valley.hands[1].rotation.z=-(sceneClock%3600)*Math.PI/1800;
-        valley.drive(tm);valley.falls(tm);v.update(tm,age,rehearsal?21:seed,calm,shiftRound);
+        valley.hands[2].rotation.z=-Math.floor(sceneClock%60)*Math.PI/30;
+        valley.drive(tm);v.update(tm,age,rehearsal?21:seed,calm,shiftRound);
         // Match the express during the boarding shot, then restore the public timetable.
         const travel=transfer>=0?65.15-v.shuttle.position.z:preview>=0?36+preview*5.33:distance;
-        const front=valley.train(calm?59:travel,tm,pressure,extra,calm);
+        const front=valley.train(calm?(preview>=0?80:59):travel,tm,pressure,extra,calm);
         if(preview<0 && lastFront>30 && front<=30 && !calm)audio.rail(0,edge+16,12,0);
         if(transfer<0 && preview<0)v.dispatch(front,tm,calm,speaker===-1);
         lastFront=front;
@@ -783,8 +835,12 @@
         camera.target.y=2.74+turn*3.82-2.04*end;
       }else if(preview>=0 && valley){
         const z=lastFront,x=edge+17+.003*z*z;
-        eye.x=x-8.1;eye.y=10.28;eye.z=z-10.4;
-        camera.target.x=x;camera.target.y=6.51;camera.target.z=z+.65;
+        // Clear the ticket hall roof before descending to the crossheads.
+        const u=still?1:BL.math.clamp((preview-4.88)/2.53,0,1),s=u*u*(3-2*u);
+        const portrait=window.innerHeight>window.innerWidth;
+        if(portrait)camera.fov=Math.max(camera.fov,1.54);
+        eye.x=x-8.1-s*(portrait?4.6:1.9);eye.y=10.28-3.68*s;eye.z=z-10.4+6.9*s;
+        camera.target.x=x;camera.target.y=6.51+.13*s;camera.target.z=z+.65-1.13*s;
       }else if(transfer>=0){
         const u=BL.math.clamp((transfer-1.5)/1.5,0,1),s=u*u*(3-2*u);
         eye.x=p.x-.46-3.2*s;eye.z=p.z+3.81+2.7*s;eye.y=p.y+1.65+1.42*s;

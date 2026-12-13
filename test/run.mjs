@@ -41178,6 +41178,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=BL.pokerTerrace.inner+2;advance(.5);
       p.x=4;advance(.5);
       const backInside=j.profile.exterior && !j.profile.cabins;
+      p.x=R.edge+11.8;p.z=-4.8;advance(.25);act();
+      const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
+      const rates=[25,50,100].every(amount=>{
+        press("$"+amount);
+        const selected=issue.querySelectorAll('button[aria-pressed="true"]');
+        return selected.length===1 && selected[0].value===String(amount) &&
+          issue.querySelector("output").textContent.includes("from $2 to $"+(2+amount/25)+".");
+      });
+      press("Close");
       p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();advance(4);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1;
       act();press("Pull emergency brake");advance(.2);
@@ -41207,9 +41216,9 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Close");
       const before=j.ticket.run,now=BL.net.serverNow();
       j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
-      return {doorway,backInside,boarded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
+      return {doorway,backInside,rates,boarded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
     })()`);
-    record("Station 21: board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+    record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
 }] });
 scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{

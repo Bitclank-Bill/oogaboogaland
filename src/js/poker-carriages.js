@@ -529,7 +529,7 @@
   };
   const E=BL.pokerExhibits;
   const build=function* (parent,lite,stamps,vapour){
-    const root=add(parent,null,cab),coaches=[],exhibits=[],guests=[];
+    const root=add(parent,null,cab),coaches=[],distant=[],exhibits=[],guests=[];
     root.visible=false;
     const {carpet,spill,medal,floorPanel}=BL.pokerRailway;
     const runner=carpet(2.64,5),glow=spill(2.2,2.2),halo=spill(3.2,2.3);
@@ -587,14 +587,31 @@
     const accountant=yield* clerk(archiveRoom,1.99,0,123.49,pi+.24,12),keeper=accountant.root;yield;
     const vault=yield* archive(archiveRoom,glow),genesis=vault.desk;
     keeper.visible=false;
-    const benches=mesh(box(0,.47,0,.91,.21,1.83,red),box(0,.23,0,.74,.47,1.64,wood),
-      box(.4,.97,0,.19,1.08,1.83,red),box(.4,1.51,0,.23,.07,1.88,gold));
+    // Upholstered rolls with welted seams and recessed buttons. The seating
+    // point and clear window opening are unchanged.
+    const cushion=(x,y,z,w,h,d,color,bevel)=>M.bevelBox({w,h,d,color,bevel,emissive:.32,offset:{x,y,z}});
+    const benches=mesh(cushion(0,.47,0,.91,.21,1.83,red,.068),box(0,.23,0,.74,.47,1.64,wood),
+      cushion(.4,.97,0,.19,1.08,1.83,wood,.042),box(.4,1.51,0,.23,.044,1.88,gold),
+      box(-.375,.128,0,.041,.047,1.62,copper),box(-.455,.478,0,.014,.013,1.68,copper));
     const upholstery=[];
     for(let j=-3;j<=3;j++){
-      upholstery.push(box(.296,1,j*.244,.04,.89,.226,"#7f2632"),box(.266,1.08,j*.244,.041,.048,.048,gold));
+      const z=j*.244;
+      upholstery.push(cushion(.292,1.018,z,.123,.891,.243,j%2?"#711c2e":"#791f2d",.041),
+        M.moved(M.turnedZ(drum(0,0,0,.029,.024,gold,.53,8),pi/2),.235,1.082,z));
     }
-    for(const s of [-1,1])upholstery.push(box(0,.66,s*.91,.96,.127,.062,gold),box(0,.55,s*.91,.88,.18,.097,wood));
+    for(const s of [-1,1])upholstery.push(cushion(0,.66,s*.91,.96,.127,.116,wood,.045),
+      box(0,.604,s*.91,.881,.023,.112,gold),beam(-.38,.471,s*.91,-.38,.621,s*.91,.065,copper));
     const piping=mesh(...upholstery);
+    // At the far end of a sightline only the portals, ceiling and carpet
+    // are legible. Keep that silhouette all the way to the end walls.
+    const shell=[box(0,-.13,0,6,.26,10,wood),box(0,3.91,0,6,.2,10,blue),
+      box(0,.016,0,2.64,.032,10,red),box(0,3.35,-4.93,6,.93,.14,wood)];
+    for(const s of [-1,1])shell.push(box(2.17*s,1.44,-4.93,1.61,2.89,.16,wood),
+      box(1.383*s,1.44,-4.93,.086,2.89,.29,gold),box(1.35*s,.03,0,.054,.018,10,gold),
+      box(s*2.94,.47,0,.16,.94,10,blue),box(s*2.24,3.18,0,.197,.046,9.9,cream,.83));
+    shell.push(box(0,2.93,-4.93,2.78,.055,.22,gold),box(0,3.205,-4.93,1.67,.114,.198,cream,.78));
+    const shellMesh=mesh(...shell),bulkhead=mesh(box(0,1.89,0,6,3.8,.15,blue));
+    yield;
     const fixtures=[],curves=[];
     for(const s of [-1,1]){
       fixtures.push(box(s*2.36,3.47,0,.83,.44,9.9,wood),box(s*1.94,3.28,0,.088,.115,10,gold),
@@ -611,6 +628,16 @@
           box(s*2.67,2.95,z,.46,.19,.48,gold),box(s*2.67,1,z,.43,.15,.42,copper));
       }
     }
+    // Brass rails and inset panels under the glass. Break the reflections
+    // along each moulding instead of a single flat band of colour.
+    for(const s of [-1,1]){
+      for(const y of [.081,.847])fixtures.push(box(s*2.818,y,0,.085,.055,9.68,copper),box(s*2.761,y,0,.042,.018,9.68,gold));
+      for(let j=-3;j<=3;j++){
+        const z=j*1.35;
+        fixtures.push(box(s*2.851,.463,z,.036,.633,1.22,wood),box(s*2.826,.463,z,.018,.529,1.107,blue),
+          box(s*2.807,.209,z,.019,.016,1.12,gold),box(s*2.807,.714,z,.019,.016,1.12,gold));
+      }
+    }
     const finery=mesh(...fixtures),arches=mesh(...curves);
     finery.tintedMetal=.24;arches.tintedMetal=.7;
     const {dress,pendant}=yield* outfitting();
@@ -622,6 +649,10 @@
     yield;
     for(let i=0;i<cars.length;i++){
       const z=i*10,car=add(root,null,0,0,z),accent=E.palette[i],p=[];
+      const far=add(root,shellMesh,0,0,z);
+      for(const z of [-2.5,2.5])floorPanel(far,runner,0,.035,z);
+      if(!i || i===12)add(far,bulkhead,0,0,i?4.94:-4.94);
+      distant.push(far);
       coaches.push(car);dress(car,i);
       add(car,finery);if(i)add(car,arches);
       for(const z of [-2.5,2.5]){
@@ -683,6 +714,7 @@
       for(let j=0;j<coaches.length;j++){
         const dz=Math.abs(p.z-j*10);
         coaches[j].visible=dz<31;
+        distant[j].visible=!coaches[j].visible;
         if(dz<13 && guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*10-3.14)*.21)*.48);
         if(dz<13 && exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
       }

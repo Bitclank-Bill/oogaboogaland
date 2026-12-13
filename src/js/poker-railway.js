@@ -157,10 +157,11 @@
     add(base,mesh(...trim));
     yield;
     const clock=add(base,null,0,4.93,.26);
-    add(clock,medal(1.61,true));
+    add(clock,medal(1.61,true)).glow=.68;
     const drive=yield* BL.pokerRailwayModels.escapement(base,clock,lite);
-    const hands=[add(clock,mesh(box(0,.185,0,.054,.42,.04,wood)),0,0,.026),
-      add(clock,mesh(box(0,.261,0,.031,.6,.04,iron)),0,0,.053)];
+    const hands=[add(clock,mesh(box(0,.185,0,.055,.42,.04,wood),ring(0,.4,0,.047,.018,wood)),0,0,.026),
+      add(clock,mesh(box(0,.261,0,.031,.6,.04,iron),M.turnedZ(box(0,0,0,.079,.079,.021,iron),pi/4)),0,0,.053)];
+    hands.push(add(clock,mesh(box(0,.218,0,.017,.856,.011,red),ring(0,-.182,0,.057,.012,red)),0,0,.084));
     yield;
     const runner=carpet(1.69,4);
     for(let i=0;i<7;i++)floorPanel(root,runner,2+i*4,.031,4,pi/2);
@@ -321,20 +322,23 @@
   // divide. Each column only exposes rock above the nearest visible slope.
   // The two passes share the moonlit relief. The coaches get a sunlit one.
   const alpine=function* (lite,night){
-    const W=lite?800:night?1280:1600,H=W/5,scale=W/1280;
+    const W=night?(lite?1280:1920):lite?800:1600,H=night?W/4:W/5,scale=W/1280;
     const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
     const c=canvas.getContext("2d"),map=c.createImageData(W,H),pixels=map.data;
     const rand=BL.math.mulberry32(night?2309:6102),grid=new Float32Array(256*256);
     for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
     const noise=(x,z)=>{
       const i=Math.floor(x),j=Math.floor(z),a=(j&255)*256,b=((j+1)&255)*256;
-      const l=i&255,r=(i+1)&255,u=x-i,v=z-j;
+      const l=i&255,r=(i+1)&255,dx=x-i,dz=z-j;
+      const u=dx*dx*(3-2*dx),v=dz*dz*(3-2*dz);
       return (grid[a+l]*(1-u)+grid[a+r]*u)*(1-v)+(grid[b+l]*(1-u)+grid[b+r]*u)*v;
     };
     // Keep a saddle at the setting sun. Let the portal ridges fall away
     // to the water on both ends instead of ending in vertical cliffs.
     const divide=night?
-      [[0,278],[80,221],[193,161],[239,167],[350,96],[417,115],[494,153],[572,115],[621,136],[696,90],[735,78],[779,107],[867,145],[954,110],[1106,176],[1172,197],[1280,276]]:
+      [[0,340],[92,244],[174,191],[208,194],[279,137],[303,152],[357,93],[376,115],[395,113],[449,161],[497,186],
+        [535,159],[564,131],[584,148],[616,166],[640,158],[699,108],[734,82],[746,103],[789,124],[854,184],
+        [893,153],[918,164],[983,128],[1040,176],[1074,176],[1172,234],[1280,340]]:
       [[0,162],[121,119],[226,178],[314,134],[363,143],[403,110],[421,117],[472,166],[536,198],[592,165],[641,144],[665,147],[710,107],[732,114],[761,130],[790,155],[872,114],[947,173],[1073,119],[1174,145],[1280,126]];
     const profile=new Float32Array(W),top=new Int16Array(W).fill(H);
     for(let i=0,j=1;i<W;i++){
@@ -345,104 +349,123 @@
     }
     yield;
     let row=new Float32Array(W),near=new Float32Array(W);
-    const depth=Math.floor(159*scale);
-    for(let k=depth;k>=0;k--){
-      const z=k/scale;
+    // The lower slopes sit behind the forest. Sample them at half density.
+    const depth=night?216:159,interval=night?1.25:1/scale;
+    const sun=night?0:Math.floor(536*scale);
+    // Warp the divide in both axes. A fold splits into smaller ridges as it
+    // descends, with flatter snowfields between the exposed rock faces.
+    let step=interval;
+    for(let k=0,z=depth;z>=0;k++,z-=step){
       for(let i=0;i<W;i++){
         const x=i/scale;
-        // Branching spurs: broad folds carry finer strata downhill.
-        const drift=noise(x/103,z/83);
-        const u=x+z*(.68*drift-.23)+noise(x/45,z/40)*12+noise(x/13,z/17)*3;
-        const j=Math.max(0,Math.min(W-1,Math.round(u*scale)));
-        const ribs=Math.abs(noise(u/33,z/41))*27+Math.abs(noise(u/11,z/16))*10+
-          Math.abs(noise(u/4,z/6))*4+Math.abs(noise(u/1.6,z/3))*1.65;
-        row[i]=profile[j]*(1-z*.004)+z*1.3+ribs-10+noise(x/73,z/35)*10+rand()*.55;
+        const u=x+noise(x/71,z/67)*22+noise(x/23,z/31)*7+noise(x/7,z/10)*2.1;
+        const v=z+noise(x/63,7+z/73)*18+noise(x/17,19+z/23)*5;
+        const a=u+.37*v,b=v-.28*u;
+        const j=Math.max(0,Math.min(W-1,Math.round((u+.17*z)*scale)));
+        const folds=19*Math.abs(noise(a/39,b/32))+7*Math.abs(noise(b/14,a/16))+
+          3.1*Math.abs(noise(a/6,b/5))+1.21*Math.abs(noise(b/2.6,a/2))+.37*noise(a,b);
+        row[i]=profile[j]+v*(1.46-.004*profile[j])+folds-12;
       }
-      // The ridge between each sample and the light casts a long shadow.
-      const sun=night?0:Math.floor(536*scale);
+      // Sweep the light over each cross-section. Snow in cast shadow
+      // keeps the blue of the sky. The lit faces catch a pale silver rim.
       for(let side=-1;side<=1;side+=2){
         let horizon=H;
         for(let i=sun+(side<0?-1:0);i>=0 && i<W;i+=side){
           const y=row[i],t=Math.max(0,Math.floor(y*scale));
-          horizon=Math.min(y,horizon+.54/scale);
+          horizon=Math.min(y,horizon+.47/scale);
           if(t>=top[i])continue;
           const dx=(row[Math.min(W-1,i+1)]-row[Math.max(0,i-1)])*.5*scale;
-          const dz=(near[i]-y)*scale,up=1/Math.sqrt(1+dx*dx+dz*dz);
-          const sunlit=Math.max(0,Math.min(1,(.37-side*dx)*up*1.45))*
-            Math.max(0,1-(y-horizon)*.27);
-          const snow=Math.max(0,Math.min(1,(up-.39)*4.6+(148-y)*.052+noise(i/17,k/21)*.96));
-          const light=.22*up+.78*sunlit,ice=snow*(.48+.52*light);
-          const haze=Math.max(0,Math.min(1,(y-133)/76));
-          const shade=night?29+37*light+108*ice+12*haze:36+51*light+103*ice;
+          const dz=(near[i]-y)/step,up=1/Math.sqrt(1+dx*dx+dz*dz);
+          const light=Math.max(0,Math.min(1,(.46-side*dx)*up))*Math.max(0,1-(y-horizon)*.4);
+          const snow=Math.max(0,Math.min(1,(up-.44)*4.4+(151-y)*.028+noise(i/13,z/17)*.59));
+          const haze=Math.max(0,Math.min(1,(y-144+12*noise(i/W*17,y/11))/95));
+          const ice=snow*(.27+.73*light);
+          const shade=night?19+14*up+34*light+142*ice:36+51*light+103*ice;
+          const red=night?shade*(1-.69*haze)+28*haze:shade+light*43;
+          const green=night?red+11+7*haze+ice*10:shade+2+light*14;
+          const blue=night?red+28+6*haze+ice*9:shade+22-light*20;
           for(let m=top[i]-1;m>=t;m--){
             const p=(m*W+i)*4;
-            pixels[p]=shade+(night?0:sunlit*43);
-            pixels[p+1]=shade+(night?9+ice*16:2+sunlit*14);
-            pixels[p+2]=shade+(night?24+ice*24:22-sunlit*20);
+            pixels[p]=red;pixels[p+1]=green;pixels[p+2]=blue;
             pixels[p+3]=night?255:Math.min(250,Math.max(118,315-y*.83)+snow*16);
           }
           top[i]=t;
         }
       }
       const temp=near;near=row;row=temp;
-      if(!(k%6))yield;
+      step=night && z>85?2*interval:interval;
+      if(!(k%5))yield;
+    }
+    c.putImageData(map,0,0);
+    return canvas;
+  };
+  // A second relief at the timberline moves independently of the snow
+  // peaks. Build its wooded slopes once, including the low quality tier.
+  const timberline=function* (lite){
+    const W=lite?1280:1920,H=W/5,rand=BL.math.mulberry32(4105);
+    const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
+    const c=canvas.getContext("2d"),map=c.createImageData(W,H),pixels=map.data;
+    const line=new Float32Array(W),crest=new Int16Array(W);
+    // Fill only the visible interval between successive ridges. Narrow
+    // shadowed ravines and firs break through the banks of valley mist.
+    for(let layer=3;layer>=0;layer--){
+      const phase=layer*4.9,scale=W/1280;
+      let slope=0,rise=0;
+      for(let i=0;i<W;i++){
+        const x=i/scale;
+        slope=slope*.84+rand()-.5;rise=rise*.973+slope;
+        line[i]=scale*(96+layer*24+24*Math.sin(x*.014+phase)+8*Math.sin(x*.047-phase)+rise*.4+
+          Math.max(0,Math.abs(x-640)-498)*1.56);
+      }
+      for(let i=0;i<W;i++){
+        const x=i/scale,high=line[i],low=layer===3?H:crest[i];
+        const tree=(1+(3.6+layer*1.6)*rand()**3)*scale;
+        const top=Math.max(0,Math.floor(high-tree));
+        crest[i]=Math.min(top,low);
+        let pine=rand()*7;
+        const fold=Math.sin(x*.082)*3+Math.sin(x*.023)*7;
+        for(let j=top;j<low;j++){
+          const y=(j-high)/scale,k=(j*W+i)*4;
+          pine=pine*.73+(rand()-.5)*6;
+          const mist=Math.max(0,Math.min(1,(y+fold)/43));
+          const shade=29-layer*6.5+(22-layer*4)*mist+pine+1.8*Math.sin(x*.21+y*.05);
+          pixels[k]=shade;pixels[k+1]=shade+13-layer+mist*5;
+          pixels[k+2]=shade+29-layer*3+mist*8;pixels[k+3]=255;
+        }
+        if(i%256===255)yield;
+      }
     }
     c.putImageData(map,0,0);
     return canvas;
   };
   const landscape=function* (root,lite){
     const rand=BL.math.mulberry32(1789);
-    const massif=yield* alpine(lite,true);
-    for(const side of [-1,1]){
-      // Project the moonlit detail onto a folded rock face. The lower
-      // spurs stand forward of it so they separate as the viewer moves.
-      const back=M.geometry(),rock=BL.math.mulberry32(402+side),n=lite?64:144;
+    // Project both bakes onto folded terrain. They already include their
+    // own moonlight, so don't apply the indoor ambient light a second time.
+    const relief=(canvas,w,h,n,seed)=>{
+      const g=M.geometry(),rock=BL.math.mulberry32(seed);
       for(let k=0;k<=n;k++){
-        const u=k/n,x=(u-.5)*211,z=Math.sin(19*u)*6+Math.sin(53*u)*2+rock();
-        const a=M.pushVert(back,x,-7,z+13);
-        M.pushVert(back,x,24,z+4);M.pushVert(back,x,66,z);
-        if(k)for(let q=a;q<a+2;q++)M.face(back,[q-3,q,q+1,q-2],[255,255,255]);
+        const u=k/n,x=(u-.5)*w,z=Math.sin(19*u)*4+Math.sin(53*u)*1.8+rock()*.64;
+        const a=M.pushVert(g,x,-11,z+8);
+        M.pushVert(g,x,h*.47-11,z+3);M.pushVert(g,x,h-11,z);
+        if(k)for(let q=a;q<a+2;q++)M.face(g,[q-3,q,q+1,q-2],[255,255,255],{emissive:.91});
       }
-      back.imageSurface={canvas:massif,rect:[-105.5,-7,211,73],smooth:true,cutout:true,version:1};
-      back.castShadow=false;back.fogPierce=.78;
+      g.imageSurface={canvas,rect:[-w/2,-11,w,h],background:[24,34,49],smooth:true,cutout:true,version:1};
+      g.castShadow=false;g.fogPierce=.92;
+      return g;
+    };
+    const back=relief(yield* alpine(lite,true),211,61,lite?58:104,401);
+    const trees=relief(yield* timberline(lite),164,32,lite?64:128,404);
+    for(const side of [-1,1]){
+      const rock=BL.math.mulberry32(402+side);
       add(root,back,side>0?43:27,0,side*105,side>0?pi:0);
-      // The doorway looks between the passes. Reuse the same folded relief
-      // across the far end of the valley, behind the foundry and viaduct.
+      add(root,trees,side>0?37:40,0,side*78,side>0?pi:0);
       if(side<0){
         const east=add(root,back,117,-2,0,-pi/2);
         east.scale.x=1.18;east.scale.y=.82;
+        add(root,trees,90,-1,0,-pi/2).scale.x=1.19;
       }
       yield;
-      const ridge=M.geometry(),trees=M.geometry();
-      for(let tier=0;tier<2;tier++){
-        const count=lite?75:178,start=ridge.verts.length/3;
-        for(let k=0;k<=count;k++){
-          const u=k/count,x=side*(u-.5)*160+38,z=72+tier*11;
-          const a=u*20+side+tier*5,fold=Math.sin(a)+.56*Math.sin(a*2.76)+.22*Math.cos(a*7.6);
-          const h=(9+tier*7+fold*(2.1+tier*.44)+rock()*1.47)*Math.min(1,u*6,(1-u)*6);
-          // Fine, irregular stands of firs follow the nearer ridgeline.
-          if(!tier && h>3 && !lite){
-            for(let j=0;j<3;j++){
-              const px=x+side*(fold*.36+j*.3),height=.72+rock()**2*1.88;
-              const w=side*(.13+.1*height),base=h-.81,d=side*(z-.41-rock()*.52);
-              const t=M.pushVert(trees,px-w,base,d);
-              M.pushVert(trees,px+.12,base+height,d);M.pushVert(trees,px+w,base,d);
-              M.face(trees,[t,t+1,t+2],[14,25,34],{emissive:.67});
-            }
-          }
-          for(let j=0;j<4;j++){
-            const v=j/3,depth=z-(1-v)*(9+fold*2.4)+rock()*.8;
-            const y=j===0?-12:h*v-(1-v)*rock()*5;
-            M.pushVert(ridge,x+side*v*fold*.36,y,side*depth);
-            if(k && j){
-              const b=start+k*4+j;
-              const value=10+8*tier+Math.round(rock()*7+fold*1.6+j*1.3);
-              M.face(ridge,[b-5,b-4,b,b-1],[value,value+9,value+20],{emissive:.57});
-            }
-          }
-        }
-      }
-      add(root,mesh(ridge,trees));yield;
       const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0)),stone=[];
       arch(stone,0,0,0,4.4,4,.9);
       stone.push(box(0,3,-.6,9,7,.22,"#10151b"),box(0,7,-.66,6,2,.22,iron));
@@ -469,27 +492,42 @@
         const samples=lite?19:49;
         for(let i=0;i<=samples;i++){
           const u=i/samples,x=sideBank*(6+u*(lite?17:33));
-          const lip=Math.min(1,(1-u)*7)*(3.4+rock()*1.33+.7*Math.sin(u*18))-5.4;
+          const lip=Math.min(1,(1-u)*6)*(5.03+rock()*.78+1.36*Math.sin((Math.abs(x)-8.9)*.204))-3.62;
           const inset=rock()*.79+Math.sin(u*15)*.35;
-          const a=M.pushVert(bluff,x,-16,2-inset);
-          M.pushVert(bluff,x,lip-2.6,.81-inset);
-          M.pushVert(bluff,x,lip,-1.43-inset);
+          const a=M.pushVert(bluff,x,-16,6-inset);
+          M.pushVert(bluff,x,lip-2.6,2.83-inset);
+          M.pushVert(bluff,x,lip,-.22-inset);
           M.pushVert(bluff,x,lip+.35,-8);
           if(i)for(let j=0;j<3;j++){
-            const k=a+j,level=15+Math.round(j*4+rock()*9);
-            M.face(bluff,sideBank>0?[k-4,k,k+1,k-3]:[k,k-4,k-3,k+1],[level,level+8,level+16],{emissive:.56});
+            const k=a+j,level=18+Math.round(j*5+rock()*14);
+            M.face(bluff,sideBank>0?[k-4,k,k+1,k-3]:[k,k-4,k-3,k+1],[level,level+9,level+18],{emissive:.78});
           }
         }
         village.push(bluff);
+        const firs=M.geometry();
+        for(let i=0;i<(lite?40:92);i++){
+          const x=sideBank*(6.5+rock()*(lite?15:30)),z=-.17+rock()*1.4;
+          const y=.63+1.36*Math.sin((Math.abs(x)-8.9)*.204)-z*1.34;
+          const h=.84+rock()**2*2.51,tone=11+Math.floor(rock()*11);
+          for(let j=0;j<3;j++){
+            const w=h*(.22-j*.047),base=y+h*(j*.26-.2);
+            const a=M.pushVert(firs,x-w,base,z);
+            M.pushVert(firs,x,base+h*(.95-j*.14),z-.04);
+            M.pushVert(firs,x+w,base,z);
+            M.face(firs,[a+2,a+1,a],[tone,tone+14,tone+16],{emissive:.82});
+          }
+        }
+        village.push(firs);
         for(let j=0;j<(lite?4:9);j++){
-          const x=sideBank*(8.9+j*3.14),y=1+rand()*3+Math.sin(j*.64)*1.36,z=-3-rand()*3;
-          village.push(box(x,y-7,z,3.21,14,6,iron),box(x,y+.66,z,2.62,1.4,2.29,wood),
-            box(x,y+1.42,z,3,.19,2.65,copper),box(x,y+1.67,z,2.48,.33,2.44,red),
-            box(x,y+1.92,z,1.76,.19,2.13,iron),box(x+.7,y+2.08,z,.27,.87,.31,wood));
+          const x=sideBank*(8.9+j*3.14),y=2.96+rand()*.83+Math.sin(j*.64)*1.36,z=-3-rand()*3;
+          village.push(box(x,y-1.46,z,3.13,2.92,3.16,"#363437",.62),box(x,y+.66,z,2.62,1.4,2.29,wood),
+            box(x,y+1.42,z,3,.12,2.65,copper),box(x,y+1.62,z,1.82,.4,2.44,red),box(x+.7,y+2.08,z,.27,.87,.31,wood));
           for(let k=-1;k<=1;k++)village.push(box(x+k*.73,y+.73,z+1.16,.4,.53,.047,k%2?cream:fire,1));
           for(const s of [-1,1])village.push(box(x+s*1.17,y+.69,z+1.16,.11,1.36,.09,iron),
             beam(x+s*1.42,y+1.51,z+1.25,x,y+2.27,z+1.25,.093,copper));
-          village.push(box(x,y+.41,z+1.22,2.74,.084,.21,copper));
+          for(const s of [-1,1])village.push(M.moved(M.turnedZ(box(0,0,0,1.79,.14,2.73,iron),-s*.482),x+s*.76,y+1.84,z),
+            box(x+s*1.21,y-1.4,z+1.59,.18,2.86,.19,wood),box(x+s*.6,y-.71,z+1.59,.32,.68,.06,copper,.81));
+          village.push(box(x,y+.41,z+1.22,2.74,.084,.21,copper),box(x,y,z+1.58,3.14,.17,.34,wood));
           if(j%3===1){
             const h=4+rand()*3;
             village.push(drum(x+.74,y,z-1.7,.47,h,wood,.32),drum(x+.74,y+h,z-1.7,.56,.24,copper));
@@ -520,9 +558,20 @@
       }
       add(root,mesh(...p));yield;
     }
-    const water=mesh(box(0,0,0,.16,4,.17,glass,.73)),falls=[];
-    for(let i=0;i<(lite?12:36);i++)falls.push(add(root,water,47+rand()*2,0,37+rand()*6));
-    return t=>{for(let i=0;i<falls.length;i++)falls[i].position.y=12-(i*7.13+t*8)%27;};
+    // The head tank stands on a braced trestle behind the foundry.
+    const tank=[drum(0,7,0,2.32,3.7,wood,.54,18),drum(0,-12,0,.24,19,copper),
+      M.moved(M.lathe({profile:[[2.61,0],[2.61,.12],[.39,1.17],[.39,1.62],[0,1.82]],segments:18,color:blue,emissive:.65}),0,10.71,0)];
+    for(const y of [7,7.61,9.98,10.61])tank.push(drum(0,y,0,2.36,.12,copper,.58,18));
+    for(const s of [-1,1]){
+      for(const t of [-1,1])tank.push(beam(2*s,-12,2*t,1.38*s,7,1.38*t,.28,wood));
+      for(let j=0;j<3;j++){
+        const y=7-j*6.3,r=1.38+j*.207;
+        tank.push(beam(s*r,y,r,-s*(r+.207),y-6.3,r+.207,.16,copper),
+          beam(-r,y,s*r,-r-.207,y-6.3,-s*(r+.207),.16,copper));
+      }
+    }
+    add(root,mesh(...tank),47,0,40);
+    yield;
   };
   // Two shared window strips, seen behind the real mullions. Swap the
   // occupied compartments down the train without baking a texture per car.
@@ -533,6 +582,9 @@
     c.fillStyle=light;c.fillRect(0,0,W,H);
     for(let j=0;j<6;j++){
       c.save();c.translate(96+j*192,0);
+      const glow=c.createRadialGradient(0,44,4,0,52,107);
+      glow.addColorStop(0,"#fffce4");glow.addColorStop(.36,"#ffcf7777");glow.addColorStop(1,"#39141970");
+      c.fillStyle=glow;c.fillRect(-96,0,192,H);
       c.fillStyle="#57312a";c.fillRect(-1,0,2,32);c.fillRect(-15,29,30,17);
       c.fillStyle="#ffefb4";c.fillRect(-12,32,24,11);
       for(const s of [-1,1]){
@@ -547,26 +599,32 @@
         c.fillStyle="#e89855";c.fillRect(71,98,20,7);
         c.restore();
       }
+      c.fillStyle="#40202c";c.fillRect(-96,0,192,8);
+      c.strokeStyle="#713927";c.lineWidth=4;c.beginPath();c.arc(0,96,87,pi,2*pi);c.stroke();
+      for(let i=-3;i<=3;i++){
+        c.beginPath();c.moveTo(i*22,4);c.lineTo(i*24,96-Math.sqrt(87*87-i*i*576));c.stroke();
+      }
+      c.fillStyle="#fff7ce27";c.beginPath();c.moveTo(-53,0);c.lineTo(22,0);c.lineTo(-57,137);c.lineTo(-88,137);c.fill();
       c.fillStyle="#42323b";c.fillRect(-96,137,192,7);
       c.fillStyle="#f8bc6c";c.fillRect(-96,144,192,3);
       c.restore();
     }
   });
   const rollingStock=function* (root,lite,plume){
-    const loco=add(root,null),p=[box(0,1,0,3.45,.41,9,iron),box(0,1.25,0,3.6,.12,9,gold),
+    const loco=add(root,null),p=[box(0,1,0,2.39,.41,9,iron),box(0,1.25,0,2.39,.12,9,gold),
       box(0,1.34,-4.48,3.7,.55,.28,red),box(0,1.87,3.12,3.4,1.21,2.6,blue),box(0,4.19,3.1,3.8,.32,3,iron),
       box(0,4,3.1,3.72,.095,2.94,gold)];
     yield* BL.pokerRailwayModels.engine(loco,lite);
     for(const s of [-1,1]){
       for(const z of [2,4.25])p.push(box(s*1.57,3.1,z,.17,2,.17,gold));
-      p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.51,1.13,-3.1,.39,.62,1.7,red),
+      p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.31,1.24,-3.53,.29,.27,.84,red),
         beam(s*1.7,1.32,-4.5,s*1.7,.26,-5,.14,copper));
       for(let k=0;k<7;k++)p.push(beam(s*k*.24,1.2,-4.51,s*k*.24,.31,-5.19+k*.04,.093,gold));
     }
     for(const s of [-1,1]){
-      for(const y of [1.61,2.55])p.push(beam(s*1.24,y,-3.95,s*1.24,y,1.98,.093,gold),
+      for(const y of [1.61,2.59])p.push(beam(s*1.24,y,-3.95,s*1.24,y,1.98,.093,gold),
         beam(s*1.24,y,-3.95,s*.7,y,-4.23,.093,copper));
-      for(let j=0;j<15;j++)p.push(box(s*1.735,1,-4.1+j*.58,.068,.085,.087,gold));
+      for(let j=0;j<15;j++)p.push(box(s*1.734,1.385,-4.1+j*.58,.068,.085,.087,gold));
       p.push(box(s*1.67,3.78,3.14,.12,.32,2.4,red),box(s*1.67,3.61,3.14,.15,.054,2.4,gold),
         box(s*1.43,1.53,-4.64,.29,.28,.15,cream,1),box(s*1.02,3.69,1.62,.16,.81,.18,copper));
     }
@@ -589,20 +647,18 @@
     const bell=add(loco,mesh(M.lathe({segments:14,profile:[[.274,-.42],[.266,-.363],[.181,-.253],[.141,-.11],[.082,-.054],[.031,0]],color:gold,emissive:.82}),
       drum(0,-.469,0,.067,.294,copper)),0,4.119,-1.28);
     board(loco,0,1.335,-4.647,pi,1.054,.413,"Nº  21");
-    for(const s of [-1,1])board(loco,s*1.216,2.18,-1.079,s*pi/2,2.57,.516,"STATION   XXI");
+    // Winged enamel badge, fastened outside the boiler handrail.
+    const crest=medal(.566),wings=[ring(0,0,0,.29,.026,gold)];
+    for(const side of [-1,1])for(let k=0;k<3;k++){
+      const y=.064-.096*k,x=side*(1.09-.204*k);
+      wings.push(beam(side*.236,y,0,x,y+.119,0,.077,copper),
+        beam(side*.253,y+.016,.04,x,y+.135,.04,.031,gold,.72));
+    }
+    const wing=mesh(...wings);wing.tintedMetal=.48;
+    for(const s of [-1,1])add(add(loco,wing,s*1.398,2.206,-1.079,s*pi/2),crest,0,0,.034);
     const driver=yield* clerk(loco,-1.19,2.13,3.17,-pi/2,0,.65);yield;
     board(loco,-1.714,1.93,3.1,-pi/2,2.29,.77,"THE SOVEREIGN","U.S. TREASURY · 1789");
-    const spokes=[ring(0,0,0,.83,.088,iron),ring(0,0,0,.73,.064,copper),box(0,0,0,.31,.31,.24,gold)];
-    for(let j=0;j<6;j++)spokes.push(M.turnedZ(box(0,0,0,1.52,.09,.09,red),j*pi/6));
-    spokes.push(box(0,.48,0,.216,.196,.31,gold),box(0,-.464,0,.69,.243,.159,copper));
-    const wheel=mesh(...spokes),wheels=[],rods=[];
-    const linkage=[box(0,0,0,.13,.15,5.89,gold),box(0,0,0,.148,.068,5.57,copper)];
-    for(let j=0;j<4;j++)linkage.push(box(0,0,(j-1.5)*1.83,.2,.191,.191,iron),box(0,0,(j-1.5)*1.83,.221,.108,.108,gold));
-    const rod=mesh(...linkage);rod.tintedMetal=.79;wheel.tintedMetal=.55;
-    for(const s of [-1,1]){
-      for(let j=0;j<4;j++)wheels.push(add(loco,wheel,s*1.49,.92,-2.64+j*1.83,pi/2));
-      rods.push(add(loco,rod,s*1.7,.92,.1));
-    }
+    const gear=yield* BL.pokerRailwayModels.runningGear(loco,lite);
     const coach=[box(0,1.63,0,3.47,1.6,9.3,red),box(0,3.98,0,3.68,.36,9.5,iron),box(0,2.36,0,3.56,.1,9.34,gold),
       box(0,3.11,0,3.21,1.5,9.19,cream,.89),box(0,1,0,1,.34,10.5,iron)];
     for(const s of [-1,1]){
@@ -628,10 +684,9 @@
     const steam=[],sparks=[];
     const fleck=mesh(box(0,0,0,.05,.06,.32,fire,1));
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
-    const lamp=add(loco,plume,0,2.41,-4.59,pi);
-    lamp.scale.x=lamp.scale.y=1.12;lamp.smokeOpacity=.24;
     return (distance,t,brake,extra,calm)=>{
-      const front=62-distance%280,spin=distance/.92;
+      // Arc length of the shallow parabolic track, through the cubic term.
+      const front=62-distance%280,spin=-front*(1+.000006*front*front)/.9;
       for(let i=0;i<train.length;i++){
         const n=train[i],z=front+i*(10-.21*brake);
         n.visible=Math.abs(z)<54 && i<cars.length+extra;
@@ -640,20 +695,19 @@
       }
       if(loco.visible){
         bell.rotation.x=calm?0:.46*Math.sin(t*4.8);
-        for(let j=0;j<wheels.length;j++)wheels[j].rotation.z=-spin;
-        for(let j=0;j<2;j++){
-          rods[j].position.y=.92+.48*Math.cos(spin);
-          rods[j].position.z=.105-.48*Math.sin(spin);
-        }
-        driver.pose(t,calm,false,brake,-.2);lamp.glow=1.5+Math.sin(t)*.17;
+        gear(spin);
+        driver.pose(t,calm,false,brake,-.2);
       }
       for(let i=0;i<steam.length;i++){
-        const u=(t*.53+i/steam.length)%1,n=steam[i],z=front-2.9+u*11;
+        const u=(t*.52+i/steam.length)%1,n=steam[i],z=front-2.9+u*10.26;
+        // Four exhaust strokes per revolution. Drift away from the stack
+        // only after the jet expands, so the wind never detaches its base.
+        const pulse=Math.cos(4*spin-45.6*u),swirl=t*2.9+7*u+i*.43;
         n.visible=!calm && Math.abs(z)<49;
         if(n.visible){
-          n.position.x=trackX(z)+u*Math.sin(i*3);n.position.z=z;n.position.y=8.85+u*6;
-          n.scale.x=n.scale.y=1.1+u*2.1;n.rotation.y=-pi/2;n.rotation.z=u+i;
-          n.smokeOpacity=(1-u)*.97;
+          n.position.x=trackX(z)+u*(1.45+.72*Math.sin(swirl));n.position.z=z;n.position.y=8.87+u*(7.6-2.6*u+.41*pulse);
+          n.scale.x=.77+u*3.31;n.scale.y=.93+u*(2.38+.49*pulse);n.rotation.y=-pi/2;n.rotation.z=u+i;
+          n.smokeOpacity=(1-u)*(.86+.13*pulse);
         }
         const f=sparks[i];f.visible=brake>.1 && !calm;
         f.position.x=-1.73-u;f.position.y=.15+u*(1-u);f.position.z=(i%4)*1.8-2.64+u*3;
@@ -779,6 +833,33 @@
       }
     };
   };
+  // A two-ink engraving for the station broadsheet and the reader's copy.
+  // Each crimson coach represents one extra dollar of annual interest.
+  const vignette=(c,count)=>{
+    const ink="#282126",paper="#f7e5bf";
+    c.fillStyle=ink;c.fillRect(0,79,480,2);
+    for(let i=0;i<60;i++)c.fillRect(i*8,82,5,2);
+    const wheel=(x,r)=>{
+      c.fillStyle=ink;c.beginPath();c.arc(x,78-r,r,0,2*pi);c.fill();
+      c.strokeStyle=paper;c.lineWidth=1;c.beginPath();c.arc(x,78-r,r*.72,0,2*pi);c.stroke();
+      if(r>8)for(let j=0;j<5;j++){
+        c.save();c.translate(x,78-r);c.rotate(j*pi/5);c.fillStyle=paper;c.fillRect(-.5,-r*.7,1,r*1.4);c.restore();
+      }
+    };
+    c.fillRect(10,54,141,9);c.fillRect(22,29,87,26);c.fillRect(104,16,38,43);c.fillRect(99,12,48,4);
+    c.fillRect(31,11,11,19);c.fillRect(26,8,21,6);c.fillRect(74,22,14,8);c.fillRect(70,19,22,4);
+    c.fillStyle=paper;c.fillRect(111,21,23,15);c.fillRect(25,32,76,2);
+    for(let j=0;j<5;j++)c.fillRect(30+j*16,36,2,18);
+    for(let j=0;j<4;j++)wheel(43+27*j,13);
+    c.fillStyle="#b17a48";c.fillRect(41,63,85,3);
+    for(let j=0;j<count;j++){
+      const x=151+j*82;
+      c.fillStyle="#862f21";c.fillRect(x,30,76,33);c.fillRect(x-3,26,82,3);
+      c.fillStyle=ink;c.fillRect(x-5,61,86,4);
+      for(let k=0;k<2;k++)wheel(x+13+50*k,7);
+      c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("$1",x+38,54);
+    }
+  };
   const pier=function* (root,lite,vapour){
     const vault=yield* BL.pokerRailwayModels.canopy(root,lite);
     const work=yield* smithy(root,lite,vault);
@@ -801,9 +882,28 @@
     for(const x of [6,14,27]){rail(x,2,x,x===27?0:-7);rail(x,6,x,x===27?42:9);}
     rail(6,-7,10,-7);rail(6,9,14,9);rail(27,0,37,0);rail(37,0,37,42);rail(27,42,37,42);
     flush();yield;
-    for(const x of [6,14,27]){
-      for(const z of [2,6])p.push(box(x,1.73,z,.23,4.2,.23,iron),box(x,3.92,z,.36,.51,.36,cream,1));
+    // Decorative balustrade stays below elbow height, leaving the view
+    // across the valley clear. One cast panel repeats between deck posts.
+    const railwork=[box(0,.445,0,1,.036,.046,gold),box(0,.919,0,1,.028,.046,gold)];
+    for(const side of [-1,1]){
+      railwork.push(beam(0,.462,0,side*.237,.68,0,.023,gold),beam(side*.237,.68,0,0,.91,0,.023,gold),
+        beam(side*.237,.68,0,side*.5,.461,0,.029,copper),beam(side*.237,.68,0,side*.5,.91,0,.029,copper));
     }
+    railwork.push(M.moved(M.turnedZ(box(0,0,0,.078,.078,.071,glass,.66),pi/4),0,.68,0));
+    const panelRail=mesh(...railwork);panelRail.tintedMetal=.43;
+    for(const z of [2,6])for(const start of [0,14]){
+      const span=start?13/6:2;
+      for(let j=0;j<(start?6:3);j++)add(root,panelRail,start+(j+.5)*span,0,z).scale.x=span;
+    }
+    yield;
+    const post=[box(0,1.73,0,.23,4.2,.23,iron),box(0,.23,0,.32,.46,.32,blue),
+      drum(0,3.69,0,.193,.48,cream,1,8),
+      M.moved(M.lathe({profile:[[.266,0],[.266,.052],[.093,.164],[0,.281]],segments:8,color:copper,emissive:.55}),0,4.17,0)];
+    for(const y of [.07,.46,1.06,2.17,3.58])post.push(box(0,y,0,.36,.07,.36,copper),box(0,y+.057,0,.32,.038,.32,gold));
+    for(const s of [-1,1])for(const t of [-1,1])post.push(box(s*.113,2.36,t*.113,.035,2.512,.035,gold),
+      box(s*.136,3.92,t*.136,.03,.51,.03,iron));
+    const newel=mesh(...post);
+    for(const x of [6,14,27])for(const z of [2,6])add(root,newel,x,0,z);
     for(const z of [2,6]){
       for(let j=0;j<13;j++){
         const a=(j-6.5)/6.5,b=(j-5.5)/6.5,h=1.52+2*a*a;
@@ -854,12 +954,24 @@
     board(root,8,.58,-4.61,0,2.25,.53,"STATION 21");
     flush();yield;
     const bays=[],departure=board(root,11.8,3,-6.53,0,3.23,.79,"NIGHT EXPRESS","BOARD NOW");
+    const edition=panel(1.92,1.26,640,420,c=>{
+      c.fillStyle="#f4deb2";c.fillRect(0,0,640,420);
+      c.strokeStyle="#613627";c.lineWidth=5;c.strokeRect(12,12,616,396);
+      c.fillStyle="#282126";c.textAlign="center";c.font="bold 69px Georgia,serif";c.fillText("The Night Edition",320,92,570);
+      c.fillRect(35,114,570,4);c.fillRect(35,122,570,2);
+      c.font="bold 39px Georgia,serif";c.fillText("Why Nothing Stops This Fiscal Train",320,179,562);
+      c.font="bold 34px monospace";c.fillText("LYN ALDEN  /  SEP 2024",320,237);
+      c.translate(44,276);c.scale(1.15,1.15);vignette(c,4);
+    });
+    add(root,edition,11.8,1.68,-6.37);
+    p.push(box(11.8,1.68,-6.43,2.02,1.36,.09,copper),box(11.8,1.95,-6.68,2.23,2.25,.17,blue));
+    for(const x of [10.76,12.84])p.push(box(x,1.72,-6.62,.105,3.44,.11,copper),
+      box(x,.16,-6.62,.21,.32,.21,iron),box(x,.34,-6.62,.22,.06,.22,gold));
     let remaining=-1;
     board(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN   /   FOUNDRY");
 
     board(root,10,4.36,-6.55,0,6.82,1.04,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE   •   INSPIRED BY LYN ALDEN");
     board(root,8,2.99,-4.978,0,3.19,.79,"TICKET OFFICE","SOVEREIGN   /   PLATFORM 21");
-    board(root,11.82,3,1.03,0,3.12,.63,"BOARD AHEAD");
     board(root,13.87,1.68,-2,-pi/2,3.7,.81,"EXPRESS SHUTTLE","BOARD HERE");
     flush();yield;
     for(let j=0;j<5;j++){
@@ -1020,10 +1132,10 @@
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;
     const {hands,drive}=yield* gallery(root,lite);
-    const falls=yield* landscape(root,lite);
+    yield* landscape(root,lite);
     const train=yield* rollingStock(root,lite,vapour);
     const station=yield* pier(root,lite,vapour);
-    return {root,falls,train,station,hands,drive};
+    return {root,train,station,hands,drive};
   };
-  BL.pokerRailway={build,alpine,liftX,liftY,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,vignette,alpine,liftX,liftY,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

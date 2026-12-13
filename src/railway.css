@@ -169,3 +169,26 @@ dialog.rail-ticket {
 @media(max-height:580px) {
   .rail-ticket:is([data-page=machine],[data-page=engine]) {max-height:86dvh}
 }
+
+.rail-ticket[data-page=edition] {width:min(38rem,94vw);line-height:1.38}
+.rail-ticket[data-page=edition] .rail-pass {clear:both}
+.rail-ticket[data-page=edition] .rail-pass span {display:block;font-size:.97rem}
+.rail-ticket[data-page=edition] .rail-dial {grid-template-columns:repeat(3,minmax(0,1fr))}
+.rail-ticket[data-page=edition] a {
+  display:block;margin:.35rem 0 .55rem;padding-bottom:.5rem;border-bottom:3px double #81583a;
+  font:bold 1.23rem/1.22 Georgia,serif;color:#452614;text-decoration-thickness:1px;text-underline-offset:3px
+}
+.rail-ticket[data-page=edition] a:focus-visible {outline:2px solid #512e16;outline-offset:3px}
+.rail-ticket[data-page=edition] canvas {
+  display:block;width:100%;height:auto;box-sizing:border-box;margin-top:1rem;padding:.4rem .55rem;
+  background:#f7e5bf;border-radius:4px
+}
+.rail-ticket[data-page=edition] output {color:#ffe3ad;font-variant-numeric:tabular-nums}
+
+@media(min-width:660px) and (max-height:740px) {
+  .rail-ticket[data-page=edition] {padding:1rem 1.35rem;max-height:95dvh}
+  .rail-ticket[data-page=edition] .rail-pass {padding:.6rem .85rem}
+  .rail-ticket[data-page=edition] h2 {margin-bottom:.55rem}
+  .rail-ticket[data-page=edition] :is(p,output) {margin:.6rem 0}
+  .rail-ticket[data-page=edition] canvas {margin-top:.6rem;max-width:26rem;margin-inline:auto}
+}
