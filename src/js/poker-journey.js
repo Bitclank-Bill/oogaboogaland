@@ -1,10 +1,10 @@
 // Ember Den railway service. Only the punched ticket lives beyond the visit.
 (() => {
   "use strict";
-  const BL=window.BL, R=BL.pokerRailway, D=BL.pokerDispatch, {edge,cab,cars,engines}=R;
+  const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, {edge,cab,cars,engines}=R;
   const chapters=BL.pokerCarriages.chapters,key="obl.den.sovereign.1";
   const labels=["All aboard","Nothing stops this train","Proof of work","Running hot","Six confirmations",
-    "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock"];
+    "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service"];
   const stories=[
     "The crew burns IOUs in this satire. Borrowing finances a deficit. It does not automatically print currency.",
     "Fiscal year 2024. US federal receipts were $4,919 billion and spending was $6,752 billion. Can you close the gap?",
@@ -35,7 +35,7 @@
     "A possible future. Once the subsidy reaches zero, transaction fees remain available to miners."
   ];
   const ticket=()=>{
-    const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,halvings:0,hash:"",wear:0};
+    const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,seals:0,halvings:0,hash:"",wear:0};
     try{
       const v=JSON.parse(localStorage.getItem(key));
       if(v)for(const k in t){
@@ -43,6 +43,7 @@
         else if(Number.isSafeInteger(v[k]) && v[k]>=0 && v[k]<1e9)t[k]=v[k];
       }
     }catch{ /* A private visit still gets a ticket. */ }
+    t.seals&=E.sealMask;
     return t;
   };
   const save=t=>{try{localStorage.setItem(key,JSON.stringify(t));}catch{ /* Session only. */ }};
@@ -96,7 +97,7 @@
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss)");
       const exit=button("Close",close);
-      if(first && !first.className && dialog.dataset.page!=="shift" && dialog.dataset.page!=="case")first.className="rail-primary";
+      if(first && !first.className && !["shift","case","machine","ledger"].includes(dialog.dataset.page))first.className="rail-primary";
       dialog.scrollTop=0;(first||exit).focus({preventScroll:true});
     };
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
@@ -115,7 +116,7 @@
       close();pilot.setActive(false);transfer=0;elapsed=0;chapter=-1;seen=0;loops=0;
       if(coach){
         coach.keeper.visible=coach.genesis.visible=false;
-        coach.echo("NEXT CAR","INTEREST DUE");
+        if(t.seals===E.sealMask)coach.reveal();else coach.echo("NEXT CAR","INTEREST DUE");
       }
       audio.rail(0,p.x,p.z,0);
     };
@@ -125,7 +126,8 @@
       if(t.last)write("p","Witnessed #"+t.last+"  ·  "+t.run+" consecutive\n"+(t.hash||"Hash pending"));
       const stamps=write("div","");stamps.className="rail-stamps";
       labels.forEach((name,i)=>write("span",((1<<i)&t.badges?"◆ ":"◇ ")+name,stamps));
-      write("p","Wear on this visit to the Den");
+      if(aboard)button("Night ledger · "+sealCount()+"/11",ledger);
+      if(t.badges&1)write("p","Wear on this visit to the Den");
       ["Conductor cap","Mining helmet","Goggles","Pocket watch","Dress blues"].forEach((name,i)=>{
         if(t.badges&(1<<[0,2,5,6,8][i]))button(t.wear===i+1?"Remove "+name:name,()=>{t.wear=t.wear===i+1?0:i+1;wear();save(t);register();});
       });
@@ -210,9 +212,69 @@
       if(sceneClock-braking<12){hud.toast("The brake is recharging.");return;}
       position(cab,-1.92);braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
     };
+    // A low control strip leaves the actual mechanism in view. Choosing a
+    // detent moves the model immediately. Punching checks the current setting.
+    const sealCount=()=>{
+      let n=0;
+      for(let mask=t.seals&E.sealMask;mask;mask&=mask-1)n++;
+      return n;
+    };
+    const travel=i=>{
+      close();position(cab,i*10+(i?0:1));car=i;
+      pilot.resetCamera();pilot.turnToward(cab,1.67,i?i*10+4:-4);
+    };
+    const ledger=()=>{
+      start("ledger","The night ledger");
+      write("p",sealCount()+" of 11 punches · Solve the machines to illuminate the last car. Choose a coach to visit it.");
+      const list=write("div","");list.className="rail-index";
+      for(let j=1;j<=12;j++){
+        const punched=!!(t.seals&(1<<(j-1))),n=button((punched?"◆ ":j+"  ")+cars[j],()=>{travel(j);if(j<12)operate();});
+        if(punched)n.className="punched";
+        list.append(n);
+      }
+      done();
+    };
+    const operate=()=>{
+      const i=car,d=E.cases[i],device=coach.exhibits[i];
+      start("machine",d[0]);
+      dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase();
+      write("p",d[1]);
+      const strip=write("div","");strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",d[2]);
+      const choices=[],status=write("output","");status.setAttribute("aria-live","polite");
+      const select=(index,manual)=>{
+        if(manual){device.set(index,device.stamped);sound(3,index);}
+        for(let j=0;j<3;j++)choices[j].setAttribute("aria-pressed",String(j===index));
+        status.textContent=d[2]+" · "+d[3][index]+"   /   "+d[4][index];
+      };
+      for(let j=0;j<3;j++){
+        const b=button(d[3][j],()=>select(j,true));strip.append(b);choices.push(b);
+      }
+      select(device.index,false);
+      const punch=button("Punch ticket",()=>{
+        if(device.index!==d[5]){
+          status.textContent=d[4][device.index]+" · Try another setting.";
+          sound(2);return;
+        }
+        const fresh=!device.stamped;
+        if(fresh){
+          t.seals|=1<<(i-1);device.set(device.index,true);
+          if(t.seals===E.sealMask){award(12);coach.reveal();}
+          else save(t);
+          sound(3,5);
+        }
+        status.textContent=sealCount()+"/11 · "+d[6];
+        punch.hidden=true;
+        for(const b of choices)b.disabled=true;
+        next.focus({preventScroll:true});
+      });
+      punch.className="rail-primary";
+      const next=button(i===11?"Last car":"Next car",()=>{travel(i+1);if(i<11)operate();});
+      button("Ledger",ledger);done();
+    };
     const carriage=()=>{
       start("car",cars[car]);
       write("p",stories[car]);
+      if(E.cases[car])button("Operate "+E.cases[car][0].toLowerCase(),operate);
       if(!car){
         button("Pull emergency brake",pull).className="rail-danger";
         button("Blow whistle",()=>{close();if(sceneClock-whistleAt>4){sound(0);whistleAt=sceneClock;}});
@@ -245,7 +307,8 @@
         people.sitPlayer({kind:"rail",x:cab+2.16,y:.57,z,ry:-Math.PI/2,floor:0,walkAt:{x:p.x,z:p.z}});
         pilot.turnToward(cab+9,1.48,z-1.48);
       });
-      if(car)button("To the engine",()=>{close();position(cab,1);pilot.turnToward(cab,1,-4);});
+      button("Night ledger · "+sealCount()+"/11",ledger);
+      if(car)button("To the engine",()=>travel(0));
       write("p",chapters[chapter]+"\n"+history[chapter]);
       button("My ticket",register);button("Return to Station 21",()=>land(10,2));
       button("Exit at foundry",()=>land(30,4));done();
@@ -295,7 +358,7 @@
     let pending=null,slices=0,peak=0,total=0;
     const prepare=()=>{
       const start=performance.now(),budget=transfer>=0?5:2;
-      if(!pending)pending=valley?BL.pokerCarriages.build(parent,lite):R.build(parent,lite,vapour);
+      if(!pending)pending=valley?BL.pokerCarriages.build(parent,lite,t.seals):R.build(parent,lite,vapour);
       do{
         const part=pending.next();
         if(part.done){
@@ -395,7 +458,7 @@
         }
         if(elapsed>=210 && seen===31){award(6);seen=0;}
         rideDistance=(rideDistance+dt*(1-pressure*.91)*5.33)%3360;
-        coach.draw(p,calm?0:rideDistance,chapter,pressure,calm,h);
+        coach.draw(p,calm?0:rideDistance,chapter,pressure,calm,h,dt);
       }
     };
     const view=camera=>{
@@ -407,6 +470,10 @@
       }else if(transfer>=0){
         eye.x=p.x-5;eye.z=p.z+5;eye.y=p.y+2.3;
         camera.target.x=p.x+1;camera.target.z=p.z-2;camera.target.y=p.y+1;
+      }else if(aboard && dialog.open && dialog.dataset.page==="machine"){
+        const portrait=window.innerWidth<window.innerHeight;
+        eye.x=cab+(portrait?2.53:2.19);eye.y=2.84;eye.z=car*10+.18;
+        camera.target.x=cab-2.32;camera.target.y=portrait?1.21:1.15;camera.target.z=car*10;
       }else if(aboard && avatar.camp.seat?.kind==="rail"){
         // Look through the nearest pane, clear of the passenger and seat back.
         eye.x=cab+2.55;eye.y=1.86;eye.z=p.z;
@@ -427,7 +494,7 @@
         opts.lightCount=4;
         for(let i=0;i<3;i++)lamp(l,8*i,cab,2.94,car*10+i*5-7.5,5,1.54,1.05,.61);
         if(!car)lamp(l,24,cab,1,-2.52,3.4,2.4,.68,.19);
-        else lamp(l,24,cab+2,1.89,car*10-1,4,.52,.85,1.2);
+        else lamp(l,24,cab-1.24,2.15,car*10,3.48,.68,1.22,1.52);
       }else if(p.x>edge+24){
         const flash=phase>=1 && phase<=7?1.6:1;
         lamp(l,0,edge+29.5,.78,p.z,4,.21,.91,1.14);
