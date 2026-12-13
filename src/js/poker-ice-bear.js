@@ -221,7 +221,7 @@
     }
     skin.smooth=teeth.smooth=true;
     for(const g of [skin,plinth,teeth]){
-      g.carvedIce=true;g.glassGrazing=.70;g.glassOpacity=g===teeth?.69:.74;
+      g.carvedIce=true;g.glassGrazing=.70;g.glassOpacity=g===teeth?.41:.46;
     }
     return {plinth:BL.pokerMarble.staticMesh(plinth),meshes:[skin,teeth].map(BL.pokerMarble.staticMesh),depthAt,soleY,ox,oz,nx,nz,step,columns,spans};
   });
