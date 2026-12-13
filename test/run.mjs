@@ -50705,7 +50705,7 @@ const voiceHearingChecks = async () => {
   const source=readFileSync(join(root,"src/js/native-icons.js"),"utf8")+readFileSync(join(root,"src/js/duel-listening.js"),"utf8")+readFileSync(join(root,"src/js/contributor-identities.js"),"utf8")+readFileSync(join(root,"src/js/room-acoustics.js"),"utf8")+readFileSync(join(root,"src/js/voice.js"),"utf8"),settle=()=>new Promise(r=>setTimeout(r,0));
   const remote=(login,zone,x,z,placed=true)=>({login,zone,poseZone:placed?zone:null,x,y:0,z});
   const rig=(ios,webAudio=true,saved=null,store=new Map())=>{
-    const ops=[],bodies=[],netMuted=[],timers=new Map(),els=[],pulled=[],gains=[],limiters=[],ctxs=[],handlers=new Map(),subscribers=new Set();let timerId=0,onTrack=null,captures=0;
+    const ops=[],bodies=[],netMuted=[],timers=new Map(),els=[],pulled=[],gains=[],limiters=[],panners=[],linked=new Set(),ctxs=[],handlers=new Map(),subscribers=new Set();let timerId=0,onTrack=null,captures=0;
     const sound={muted:false,heard:new Set(),subscribe(fn){this.heard.add(fn);return()=>this.heard.delete(fn);},set(on){this.muted=on;for(const fn of this.heard)fn(on);}},activation={hasBeenActive:false};
     if(saved!==null)store.set("oogaboogaland.voice-radius",saved);
     const remotes=new Map([[2,remote("near","factory",3,0)],[3,remote("mid","factory",0,15)],[4,remote("hall","factory.hall",1,0)],[5,remote("new","factory",2,0,false)]]);
@@ -50723,10 +50723,11 @@ const voiceHearingChecks = async () => {
       createMediaStreamSource(st){return new Node("source",st.getTracks()[0].id);}
       createAnalyser(){const n=new Node("analyser");n.getFloatTimeDomainData=a=>a.fill(0.1);return n;}
       createGain(){const n=new Node("gain");n.gain={value:1,instant:false,cancelled:false,setTargetAtTime(v){this.value=v;this.instant=false;},cancelScheduledValues(){this.cancelled=true;},setValueAtTime(v){this.value=v;this.instant=this.cancelled;this.cancelled=false;}};gains.push(n);return n;}
+      createStereoPanner(){const n=new Node("panner");n.pan={value:0,setTargetAtTime(v){this.value=v;}};panners.push(n);return n;}
       createDynamicsCompressor(){const n=new Node("limiter");for(const key of ["threshold","knee","ratio","attack","release"])n[key]={value:0};limiters.push(n);return n;}}
     const fetch=async(url,o)=>{const op=url.split("/").pop(),body=JSON.parse(o.body);ops.push(op);bodies.push({op,...body});if(op==="pull")pulled.push(...body.ids);return {ok:true,json:async()=>op==="pull"?{tracks:body.ids.map(id=>({id,mid:String(id)}))}:{sessionDescription:{}}};};
     const probe={level:1};volume(probe);
-    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:()=>"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
+    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
     const context={window:win,document:{createElement:()=>probe},localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))},navigator:{userActivation:activation,mediaDevices:{getUserMedia:async()=>{captures++;return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream,fetch,AbortController,Promise,JSON,Error,Map,Set,Float32Array,Math,Number,String};
     if(webAudio)win.AudioContext=context.AudioContext=Ctx;
     runInNewContext(readFileSync(join(root,"src/js/zone-map.js"),"utf8"),context);
@@ -50735,7 +50736,7 @@ const voiceHearingChecks = async () => {
     const V=win.BL.voice,elOf=id=>els[pulled.lastIndexOf(id)],gainOf=id=>gains.filter(g=>g.id===id&&g.out.size).at(-1);
     // What a voice sounds at: the connected playback gain, or its element when Web Audio is unavailable.
     const audible=id=>webAudio?(gainOf(id)?gainOf(id).gain.value:0):(elOf(id).muted?0:elOf(id).volume);
-    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,ctxs,handlers,store,remotes,state,track,get captures(){return captures;},
+    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,panners,linked,ctxs,handlers,store,remotes,state,track,get captures(){return captures;},
       account:me=>{state.me=me;for(const fn of subscribers)fn(state);},
       land:ids=>{for(const id of ids)onTrack({transceiver:{mid:String(id)},track:{id,stop(){}}});},
       tick:(n=1)=>{for(let i=0;i<n;i++)for(const fn of timers.values())fn();},
@@ -50786,6 +50787,35 @@ const voiceHearingChecks = async () => {
   const bare=rig(true,false).V;io.noWebAudio=!bare.fades&&bare.inspect().playback==="element";
   record("voice hearing range on iOS and iPadOS: where an element's volume is ignored each voice plays through a gain that sounds as the desktop does at every step, its element stays muted, the gain goes straight to the output, a suspended context blocks the voices until a trusted tap wakes it, and a restart or stop lets go of every node",
     shared(io)&&io.playback==="gain"&&io.elementsMuted&&io.toOutput&&io.asleep&&io.untrusted&&io.woken&&io.restartReleased&&io.stopped&&io.noWebAudio,JSON.stringify(io));
+  // Enter with a live speaker, then receive a second track inside. Turning changes only pan.
+  const den = rig(false), voice = den.V, ear = { x: 0, y: 0, z: 0, fx: 0, fz: 1 }, casino = {};
+  await voice.enable(); await settle(); voice.setPeers([2, 3]); await settle(); den.land([2]);
+  den.state.zone = den.state.self.zone = "emberden";
+  den.remotes.set(2, remote("near", "emberden", 3, 0)); den.remotes.set(3, remote("mid", "emberden", -7.5, 0));
+  voice.overhearTable(false, false, null, -1, ear); den.land([3]);
+  const [left, right] = den.panners;
+  casino.arrived = den.levels([2, 3]) === "1,0.459" && left.pan.value < 0 && right.pan.value > 0;
+  ear.fz = -1; den.tick();
+  casino.turned = left.pan.value > 0 && right.pan.value < 0;
+  den.remotes.get(2).y = 9.9; den.remotes.get(3).x = -16; den.tick();
+  casino.cut = den.levels([2, 3]) === "0,0";
+  den.remotes.get(2).y = 0; den.remotes.get(3).x = -8;
+  den.state.tableVoices = new Set([3]); den.state.tableOf = new Map([[3, 0]]);
+  voice.overhearTable(false, true, () => .35, 0, ear);
+  casino.once = den.levels([2, 3]) === "1,0.35";
+  den.state.tableVoices.clear(); den.state.rail = new Set([2]); den.state.pokerVoice = 0;
+  voice.overhearTable(false, false, null, -1, ear); voice.setRail(false); den.tick();
+  casino.seated = den.levels([2, 3]) === "0,1";
+  den.linked.add(2); voice.setRadius(2); den.tick();
+  casino.link = den.levels([2, 3]) === "1,0" && left.pan.value === 0;
+  voice.muteLocal(2, true); casino.mute = den.levels([2]) === "0";
+  den.linked.clear(); voice.setRail(true); voice.setRadius(0); voice.muteLocal(2, false); den.tick();
+  casino.back = den.levels([2]) === "1" && left.pan.value > 0 && den.panners.length === 2;
+  voice.overhearTable(false);
+  casino.exit = den.panners.every(n => !n.out.size) && den.limiters.every(n => n.out.has(den.ctxs[0].destination));
+  voice.dispose();
+  record("Ember Den voices follow the listener and individual speakers, preserve table gain and cutoffs, centre links and release panners on exit",
+    Object.values(casino).every(Boolean), JSON.stringify(casino));
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,
   // follows the environment's mute, gives way to Join voice and comes back after Leave voice.
