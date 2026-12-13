@@ -431,7 +431,7 @@
         if (foley?.play("chip", false, heard < 1 ? tablePan : pan, 0, level * heard, SHUFFLE_SPARE, kind === "square" ? 1 : .7)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
         return;
       }
-      foley?.play(kind, false, tablePan, 0, heard);
+      foley?.play(kind, false, pan, 0, heard);
     };
     // Raw public transitions arrive before the dealer's staged result. The final call/check must still sound
     // when settlement has already cleared contributions and the displayed board is catching up.
