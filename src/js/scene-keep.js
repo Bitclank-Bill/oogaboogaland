@@ -1447,8 +1447,11 @@
       ["Star-fire", "Starlight caught in the gem: eight times the damage, and a fourth strike raised to the sky that lays a rune of light."]], about: "A slender black wand with a glowing orange gem: a ball of fire, then two cuts sweeping great arcs of fire. Held, it calls a rain of fire." },
   ];
   const HOLD = { rest: { x: 0.95, z: 0 }, carry: { x: 0.95, z: 0 }, swing: "back" };
-  // The top maul's loadup held this long or more is let go as its slam (crew.js `loadSlam`).
-  const MAUL_SLAM_AT = 3;
+  // The top maul's loadup held this long or more since it went over to the cast is let go as its slam (crew.js
+  // `loadSlam`); every level 3 loadup (the wand's, the maul's, the sword's) lets itself go `LOAD_FIRE` s after the
+  // press (`drawInUpdate`).
+  const MAUL_SLAM_AT = 1.5, LOAD_FIRE = 2;
+  const LOADS = { wand: true, axe: true, sword: true };
   // How each is swung: the sword and the maul in their combo of cuts by turns (crew.js `COMBO`), the wand as a spell
   // (crew.js `SPELL`).
   const SWINGS = { sword: "combo", wand: "spell", axe: "combo" };
@@ -1476,7 +1479,7 @@
   const armSpec = (id, level, h) => {
     const skin = skinAt(id, level);
     return { geometry: KM.keepWeapon(skin, h), rest: HOLD.rest, carry: HOLD.carry, swing: skin === "sword4" ? "frost" : id === "wand" && level >= 2 ? "volley" : SWINGS[id] || HOLD.swing,
-      steps: stepsAt(id, level), pause: MOVES[id] && level === 1 ? LEVEL1_PAUSE : 0, loadCast: id === "axe" && level >= LEVELS.max, loadSlam: id === "axe" && level >= LEVELS.max ? MAUL_SLAM_AT : 0, skin };
+      steps: stepsAt(id, level), pause: MOVES[id] && level === 1 ? LEVEL1_PAUSE : 0, loadCast: (id === "axe" || id === "sword") && level >= LEVELS.max, loadSlam: id === "axe" && level >= LEVELS.max ? MAUL_SLAM_AT : 0, skin };
   };
   /** The damage a blow of ware `w` does at the level it stands at. */
   const damageOf = (w) => w.damage * (w.levels ? LEVELS.power[purse.level(w.id) - 1] : 1);
@@ -2456,7 +2459,7 @@
   // Where its shared enemies' rows come from and its blows on them go: the land's own (`BL.keepLink`'s), or the
   // scene's (`env.link`: `live`, `row(f)`, `age`, `hit(fields)`; a FUD Island run's enemies).
   const link = env.link || { get live() { return BL.keepLink.land; }, row: (f) => BL.keepLink.landRow(f), get age() { return BL.keepLink.landAge; }, hit: (fields) => BL.keepLink.fhit(fields) };
-  const st = { rumble: 0, foes: [], tame: [], stunLater: 0, stunCave: null, stunWait: 0, hurt: 0, hurtOn: null, smoke: null, smokeGrey: null, smokeT: -1, pulses: null, beam: null, beamCave: null, beamT: 0, beamBurst: -1, beamFeet: 0, eyeX: 0, eyeY: 0, eyeZ: 0, swooshes: null, rings: null, quake: 0, quakeAmp: 1, blows: [{ t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }], flights: null, bolts: null, shots: null, pickT: 0, spellCave: null, spellT: -1, spellLead: 2, spellMote: 0, dark: 0, flash: 0, orb: null, beamWide: 7, lines: null, lineAt: 0, heldFor: 0, holdHeard: false, heldLast: 0, sky: null, skyLevel: 0, ball: null };
+  const st = { rumble: 0, foes: [], tame: [], stunLater: 0, stunCave: null, stunWait: 0, hurt: 0, hurtOn: null, smoke: null, smokeGrey: null, smokeT: -1, pulses: null, beam: null, beamCave: null, beamT: 0, beamBurst: -1, beamFeet: 0, eyeX: 0, eyeY: 0, eyeZ: 0, swooshes: null, rings: null, quake: 0, quakeAmp: 1, blows: [{ t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }], flights: null, bolts: null, shots: null, pickT: 0, spellCave: null, spellT: -1, spellLead: 2, spellMote: 0, dark: 0, flash: 0, orb: null, beamWide: 7, lines: null, lineAt: 0, heldFor: 0, pressFor: 0, holdHeard: false, heldLast: 0, sky: null, skyLevel: 0, ball: null };
   const BONES_LIE = 2.2, BONES_SINK = 1.6;
   const FLASH = 0.45;
   // A rig on four legs (a spec's `quad`, the wolf): the body over the root, the neck, head and jaw off it, a tail in two
@@ -2678,7 +2681,8 @@
   // The sword's cuts sweep a slash across their arc (keep-models.js `slash`), as a trail is in the maintainer's
   // reference, white, orange and black at every level, the burning blades still lighting flames along the arc.
   const SWORD_FX = { ...FX, slash: 0 }, SWORD_FIRE_FX = { ...FIRE_FX, slash: 0 };
-  const lookOf = (skin, id) => id === "sword" ? (fiery(skin, id) ? SWORD_FIRE_FX : SWORD_FX) : fiery(skin, id) ? FIRE_FX : FX;
+  // The frost blade's cuts sweep the maul's fire (`FIRE_FX`).
+  const lookOf = (skin, id) => skin === "sword4" ? FIRE_FX : id === "sword" ? (fiery(skin, id) ? SWORD_FIRE_FX : SWORD_FX) : fiery(skin, id) ? FIRE_FX : FX;
   const fxOf = () => wield ? lookOf(wield.skin, wield.id) : lookOf(arms.skin(), arms.active);
   const activeId = () => wield ? wield.id : arms.active;
   const buildSmoke = () => {
@@ -2965,7 +2969,7 @@
       for (let i = 0; i < BOLT.pool; i++) {
         const n = createNode({ geometry: KM.fireball(), visible: false, sightHidden: true, scale: { x: BOLT.size, y: BOLT.size, z: BOLT.size } });
         addChild(env.root, n);
-        st.bolts.push({ n, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, gone: 0, trail: 0, damage: 0, burst: 1, live: false });
+        st.bolts.push({ n, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, gone: 0, trail: 0, damage: 0, burst: 1, live: false, star: false });
       }
     }
     return st.bolts;
@@ -3009,7 +3013,7 @@
     let b = list[0];
     for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
     b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
-    b.damage = damageOf(w) * (1 + charge);
+    b.damage = damageOf(w) * (1 + charge); b.star = false;
     // One let go without being held drawn up bursts at `tap` of the size and loudness of one that was.
     b.burst = (st.heldLast >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; st.heldLast = 0;
     b.struck = null; b.echo = false; b.n.geometry = KM.fireball();
@@ -3027,7 +3031,7 @@
         for (let i = 0; i < list.length; i++) { if (!list[i].live) { o = list[i]; break; } if (list[i].gone > o.gone) o = list[i]; }
         const c = Math.cos(s * BOLT.v), n = Math.sin(s * BOLT.v), vx = dx * c + dz * n, vz = dz * c - dx * n;
         o.live = true; o.x = x; o.y = y; o.z = z; o.vx = vx * BOLT.speed; o.vy = dy * BOLT.speed; o.vz = vz * BOLT.speed; o.gone = 0; o.trail = 0; o.sp = 0; o.g = 0;
-        o.damage = b.damage; o.burst = b.burst; o.green = false; o.struck = null; o.echo = false; o.n.geometry = b.n.geometry;
+        o.damage = b.damage; o.burst = b.burst; o.star = false; o.green = false; o.struck = null; o.echo = false; o.n.geometry = b.n.geometry;
         o.n.visible = true; o.n.scale.x = o.n.scale.y = o.n.scale.z = BOLT.size; o.n.position.x = x; o.n.position.y = y; o.n.position.z = z;
       }
     }
@@ -3037,6 +3041,17 @@
   // the ground under it when that is near; otherwise in a shower of sparks.
   const boltBurst = (b) => {
     b.live = false; b.n.visible = false;
+    // The top sword's star: every enemy near the burst struck too (but the one it met).
+    if (b.star) {
+      b.star = false;
+      for (let i = 0; i < st.foes.length; i++) {
+        const e = st.foes[i];
+        if (e === b.struck || e.dead >= 0 || Math.abs(e.y - b.y) > 4) continue;
+        const dx = e.x - b.x, dz = e.z - b.z;
+        if (Math.hypot(dx, dz) - e.S.r > STAR.splash) continue;
+        foeHurt(e, b.damage, dx, dz, 0.5); thrown(e, dx, dz, BOLT.throw, BOLT.fling);
+      }
+    }
     // A clod of thrown dirt only scatters.
     if (b.dirt) { for (let i = 0; i < 12; i++) { const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 3; env.fx.spawnParticle(DIRT_BITS[i % DIRT_BITS.length], b.x, b.y, b.z, Math.cos(a) * sp, 1 + Math.random() * 2.5, Math.sin(a) * sp, 0.4 + Math.random() * 0.4, 9, 2, b.y - 2); } return; }
     // Green fire bursts green, in sparks of its own, wherever it is.
@@ -3170,9 +3185,11 @@
   };
   const rainAura = auraOf({ r: 3, disc: [0, 1], beam: KM.whiteBeam, beamWide: 0.825, pulse: 2.5, sky: 40, beams: 8, curtain: (i) => KM.auroraBeam(1 + (i % 2)), tall: [3.5, 7], wide: [0.6, 1.1], dust: 60, bits: RAIN_DUST, lift: 1, grow: 0.35, fade: 0.6,
     orbs: 5, orb: KM.lightOrb, ring: { count: 18, curtain: () => KM.auroraBeam(3), tall: 1.4, wide: 0.45 } });
-  const rain = { on: false, t: 0, next: 0, cave: null };
+  // `fired`: a level 3 loadup let go by itself (`LOAD_FIRE`), whose rain runs its course; `sword`: the top sword's,
+  // which drops no fire while held and, let go, brings down its star (`STAR`) and is over `STAR.after` s later.
+  const rain = { on: false, t: 0, next: 0, cave: null, fired: false, sword: false, star: -1, end: 0 };
   const rainStart = (cave) => {
-    rain.on = true; rain.t = 0; rain.next = 0; rain.cave = cave;
+    rain.on = true; rain.t = 0; rain.next = 0; rain.cave = cave; rain.fired = false; rain.sword = arms.active === "sword"; rain.star = -1;
     rainAura.start(cave);
     const p = cave.root.position;
     env.audio().spellHoldStop(); env.audio().wandRain(p.x, p.y, p.z);
@@ -3205,7 +3222,27 @@
     const sky = !!env.impact, off = sky ? RAIN.off : RAIN.near;
     const x = tx + Math.cos(a) * off, y = ty + (sky ? RAIN.high : RAIN.low), z = tz + Math.sin(a) * off, l = Math.hypot(tx - x, ty - y, tz - z);
     b.live = true; b.x = x; b.y = y; b.z = z; b.sp = RAIN.speed; b.vx = (tx - x) / l * b.sp; b.vy = (ty - y) / l * b.sp; b.vz = (tz - z) / l * b.sp; b.gone = 0; b.trail = 0; b.g = 0;
-    b.damage = damageOf(w); b.burst = BOLT.tap * BOLT.level; b.struck = null; b.n.geometry = KM.fireball();
+    b.damage = damageOf(w); b.burst = BOLT.tap * BOLT.level; b.struck = null; b.star = false; b.n.geometry = KM.fireball();
+    b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
+    env.audio().fireball(x, y, z, BOLT.level);
+  };
+  // The top sword's loadup let go: `count` fireballs, `every` s apart, coming down fast from the sky (`high` m, at
+  // `speed` m/s) on the points of a star `r` m round centred `ahead` m before the Ooga, its points taken in the order
+  // a star is drawn, whether or not anything stands there; each bursts as a cannon's ball does (`env.impact`), every
+  // enemy within `splash` m of it struck `hard` times the sword's damage and thrown back.
+  const STAR = { count: 5, every: 0.12, ahead: 7, r: 3.5, high: 18, speed: 36, splash: 3.5, hard: 1, after: 1.4, order: [0, 2, 4, 1, 3] };
+  const starDrop = (cave, i) => {
+    const w = arms.ware(arms.active);
+    if (!w) return;
+    const p = cave.root.position, yaw = cave.root.rotation.y, feet = p.y - cave.baseY, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const a = yaw + STAR.order[i] * Math.PI * 2 / 5, tx = p.x + fx * STAR.ahead + Math.sin(a) * STAR.r, tz = p.z + fz * STAR.ahead + Math.cos(a) * STAR.r;
+    const ty = env.ground(tx, tz, feet + 3), sky = !!env.impact, x = tx - fx * 3, y = (ty > feet - 30 ? ty : feet) + (sky ? STAR.high : RAIN.low), z = tz - fz * 3;
+    const list = bolts();
+    let b = list[0];
+    for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
+    const gy = ty > feet - 30 ? ty : feet, l = Math.hypot(tx - x, gy - y, tz - z);
+    b.live = true; b.x = x; b.y = y; b.z = z; b.sp = STAR.speed; b.vx = (tx - x) / l * b.sp; b.vy = (gy - y) / l * b.sp; b.vz = (tz - z) / l * b.sp; b.gone = 0; b.trail = 0; b.g = 0;
+    b.damage = damageOf(w) * STAR.hard; b.burst = 1; b.struck = null; b.star = true; b.echo = false; b.green = false; b.n.geometry = KM.fireball();
     b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
     env.audio().fireball(x, y, z, BOLT.level);
   };
@@ -3214,8 +3251,13 @@
     if (!rain.on) return;
     const cave = rain.cave;
     rain.t += dt;
-    if (rain.t >= RAIN.drop + RAIN.time) { rainStop(); return; }
-    if (rain.t >= RAIN.drop && (rain.next -= dt) <= 0) { rain.next += RAIN.every; rainDrop(cave); }
+    if (rain.sword) {
+      if (rain.star >= 0 && rain.star < STAR.count && (rain.next -= dt) <= 0) { rain.next += STAR.every; starDrop(cave, rain.star++); }
+      if (rain.star >= STAR.count && rain.t >= rain.end) { rainStop(); return; }
+    } else {
+      if (rain.t >= RAIN.drop + RAIN.time) { rainStop(); return; }
+      if (rain.t >= RAIN.drop && (rain.next -= dt) <= 0) { rain.next += RAIN.every; rainDrop(cave); }
+    }
     // Every enemy near held where it stands (not one in the air, which comes down first).
     const p = cave.root.position;
     for (let i = 0; i < st.foes.length; i++) {
@@ -3686,16 +3728,25 @@
   };
   const drawInUpdate = (dt) => {
     const people = env.crew(), me = people && people.player;
-    // The wand's cast held drawn up, or the top maul's first strike gone over to the cast (crew.js `loadCast`).
+    // A level 3 loadup lets itself go `LOAD_FIRE` s after the press: its rain runs its course, the sword's star comes
+    // down, the maul slams.
+    st.pressFor = me && me.weapon.meleeHeld ? st.pressFor + dt : 0;
+    if (me && st.pressFor >= LOAD_FIRE && LOADS[arms.active] && purse.level(arms.active) >= LEVELS.max) {
+      st.pressFor = 0;
+      if (rain.on) { rain.fired = true; if (rain.sword) { rain.star = 0; rain.next = 0; rain.end = rain.t + STAR.count * STAR.every + STAR.after; } }
+      people.releaseSwing(me);
+    }
+    // The wand's cast held drawn up, or the top sword's or maul's first strike gone over to the cast (crew.js
+    // `loadCast`): the sword's as the wand's, the maul's its own.
     const cast = !!me && me.weapon.meleeHeld && me.clubSwing === "cast";
-    const wand = cast && arms.active === "wand", maul = cast && arms.active === "axe", holding = wand || maul;
+    const wand = cast && (arms.active === "wand" || arms.active === "sword"), maul = cast && arms.active === "axe", holding = wand || maul;
     // Any weapon's strike held down past a tap is a loadup: the Ooga stands where it is until it is let go (the strike
     // fired) or cut short (`loading`, `cancelLoad`; each scene holds its walking and jumping meanwhile, `holdMove`,
     // but not its jetpack's flight).
     st.loadup = !!me && !!me.weapon.meleeHeld && me.weapon.meleeHeldTime >= LOADUP.after;
     // The wand's held that long rains fire from the sky until it is let go (`RAIN`).
     if (wand && !rain.on && st.heldFor + dt >= RAIN.at && st.heldFor < RAIN.at) rainStart(me);
-    if (!holding && rain.on) rainStop();
+    if (!holding && rain.on && !rain.fired) rainStop();
     levitateUpdate(dt, me, holding && purse.level(arms.active) >= LEVELS.max);
     // The top maul's held lays the wand's loadup on the ground under the Ooga too (the rune, its fence of short beams,
     // the orbs rising round the Ooga, the dust; `rainAura`), without the wand's rain of fire or its sound, from the
@@ -3904,7 +3955,7 @@
         let b = list[0];
         for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
         b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = m.dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
-        b.damage = 0; b.echo = true; b.burst = (m.held >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; b.struck = null; b.green = false;
+        b.damage = 0; b.star = false; b.echo = true; b.burst = (m.held >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; b.struck = null; b.green = false;
         b.n.geometry = KM.fireball();
         b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
         return b;
@@ -3925,7 +3976,8 @@
   const swung = (cave, charge, step) => {
     if (charge < 0 || !arms.active) return;
     // The wand's cast is its fireball, as the throw lets it go (`cast`); its two cuts strike as the sword's do.
-    if (SWINGS[arms.active] === "spell" && step === undefined) return;
+    // The wand's cast, or the top sword's loadup let go as one (crew.js `loadCast`), is its fireball alone.
+    if ((SWINGS[arms.active] === "spell" || cave.clubSwing === "cast") && step === undefined) return;
     // The sword heard as it goes, each strike the next of its recorded swings; the slam's as it meets the ground. The
     // maul's hammer whoosh at every strike as it goes, its slam's too.
     if (arms.active === "axe") { const p = cave.root.position; env.audio().maul(p.x, p.y + 1, p.z); }

@@ -4263,8 +4263,9 @@
       // `pause`: seconds after the chain's last move is done before it can start again (the Keep's level 1).
       cave.chainPause = club && club.pause || 0;
       // `loadCast`: a combo's first cut held past LOAD_CAST s goes over to the cast held drawn up (the Keep's level 3
-      // maul's loadup), and back to the combo as it is let go: its last cut, the slam, once held `loadSlam` s or more
-      // since it went over (`loadSlammed`, which the scene reads as the slam is heard), else its first.
+      // maul's and sword's loadups), and back to the combo as it is let go: with a `loadSlam`, its last cut, the slam,
+      // once held that many seconds or more since it went over (`loadSlammed`, which the scene reads as the slam is
+      // heard), else its first; with none, thrown as a cast and back to the combo once it is done.
       cave.loadCast = !!(club && club.loadCast); cave.loadSlam = club && club.loadSlam || 0;
       cave.weapon.chainWait = 0; cave.weapon.loadCast = false;
       const was = cave.weapon;
@@ -4381,7 +4382,8 @@
         if (cave === player && ctx.onSpell) ctx.onSpell(cave, "cancel");
       }
       if (!w.meleeHeld) return false;
-      if (w.loadCast && !cancel) {
+      // With no `loadSlam` the cast is let go as one (the Keep's level 3 sword's loadup).
+      if (w.loadCast && !cancel && cave.loadSlam) {
         w.loadCast = false; cave.clubSwing = "combo"; w.loadSlammed = !!cave.loadSlam && w.loadHeld >= cave.loadSlam;
         w.comboStep = w.loadSlammed ? (cave.comboSteps || COMBO.length) - 1 : 0; w.comboCoiled = w.comboChained = false; w.meleeCharge = 0;
       }
@@ -8480,7 +8482,7 @@
           w.meleeStrikeTime = CAST.strike; w.meleeTime = CAST.strike + MELEE_RECOVER;
         }
         if (w.loadCast) w.loadHeld += dt;
-      } else if (w.loadCast && w.meleeTime <= 0) { w.loadCast = false; cave.clubSwing = "combo"; w.comboAge = COMBO_WINDOW; }
+      } else if (w.loadCast && w.meleeTime <= 0) { w.loadCast = false; cave.clubSwing = "combo"; w.comboAge = w.spellAge = COMBO_WINDOW; }
       if (!runCamp(cave, dt)) updateCaveman(cave, dt);
       else if (!cave.camp.seat?.allowWeapons) stopReload(cave);
       watchWalker(cave, dt, x, z);
