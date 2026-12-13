@@ -53522,7 +53522,7 @@ const pokerPortableChecks = async () => {
     runInNewContext(readFileSync(join(root,"src/js/poker-jazz-score.js"),"utf8"), scope);
     const cues = scope.window.BL.pokerJazzScore;
     const jazzKeys = ["swing","fourway","midnight","shadows","rain","joy","fireside","docks"];
-    const cueDetail = {order:Object.keys(cues)};
+    const cueDetail = {order:Object.keys(cues)}, highBrass = [];
     record("casino jazz: the duet, trio and six quartet charts have ordered cues within their recordings",
       Object.keys(cues).join(",")===jazzKeys.join(",") && jazzKeys.every((name,track) => {
         cueDetail.track = name;
@@ -53550,13 +53550,21 @@ const pokerPortableChecks = async () => {
             if (stride>1 && !(pitch>0 && pitch<128)) return false;
             if (piano && (pitch<36 || pitch>84)) return false;
             const sax = name==="midnight" || name==="docks";
-            if (lane==="horn" && (pitch<(sax?44:52) || pitch>79)) return false;
+            if (lane==="horn") {
+              // Tenor tops out at written A6 (concert G5). The trumpet's upper
+              // valve table also covers the Ab5 and A5 in the Swing climb.
+              if (pitch<(sax?44:52) || pitch>(sax?79:81)) return false;
+              if (pitch>79) highBrass.push([name,t,events[i+1],pitch]);
+            }
           }
           // The closing duet has a single-note left hand. The rest of
           // the set uses two-note voicings in both hands.
           return !piano || (name==="docks" && lane==="left" ? chords===0 : chords>0);
         });
       }), JSON.stringify(cueDetail));
+    // Pin every upper-register attack and release across the entire set.
+    record("casino jazz: Swing climbs from G to Ab and A on trumpet with two six-tick attacks",
+      JSON.stringify(highBrass)===JSON.stringify([["swing",7353,7359,80],["swing",7359,7365,81]]), JSON.stringify(highBrass));
     record("casino jazz: hosted listeners stream the same complete eight-track program as the portable player",
       !siteJazz.parts && siteJazz.starts.length===jazzKeys.length && siteJazz.starts[0]===0 &&
       portableJazz.starts.length===jazzKeys.length && siteJazz.starts.every((t,i)=>t===portableJazz.starts[i]) &&
