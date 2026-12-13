@@ -584,7 +584,7 @@
     yield;
     const driver=yield* clerk(root,-1.96,0,-3.71,.49,0);yield;
     const clock=board(root,0,3.24,4.79,pi,4.68,.62,chapters[0]);
-    const echo=board(root,0,2.91,124.78,pi,4.2,.79,"NEXT CAR","INTEREST DUE");
+    const echo=board(root,0,3.34,124.39,pi,4.2,.63,"NEXT CAR","INTEREST DUE");
     yield;
     const archiveRoom=add(root,null);
     const accountant=yield* clerk(archiveRoom,1.99,0,123.49,pi+.24,12),keeper=accountant.root;yield;
@@ -673,24 +673,15 @@
       add(car,mesh(...p));yield;
     }
     const vista=yield* shoreline(root,lite);
-    // The final carriage opens its own rose when every machine has been signed.
-    const crown=add(root,null,0,1.45,124.48,pi);
-    crown.scale.x=crown.scale.y=crown.scale.z=.76;
-    add(crown,medal(2.24));
-    const orbit=add(crown,null);
-    for(let j=0;j<11;j++){
-      const a=2*pi*j/11;
-      add(orbit,kit.seal,1.29*Math.cos(a),1.29*Math.sin(a),.045);
-    }
-    crown.visible=false;
-    const reveal=()=>{
-      crown.visible=true;echo("NIGHT SERVICE","ELEVEN PUNCHES");
-    };
+    const regulator=yield* BL.pokerRailwayModels.regulator(archiveRoom,lite,stamps);
+    const reveal=()=>echo("NIGHT SERVICE","ELEVEN PUNCHES");
     if(stamps===E.sealMask)reveal();
     const draw=(p,distance,chapter,braking,calm,height,dt,elapsed,speaker,supper,opening)=>{
       archiveRoom.visible=p.z>89;
-      if(archiveRoom.visible)vault.update(dt,elapsed,opening || genesis.visible,calm);
-      if(crown.visible)orbit.rotation.z=distance*.047;
+      if(archiveRoom.visible){
+        vault.update(dt,elapsed,opening || genesis.visible,calm);
+        regulator.update(dt,elapsed,height,calm);
+      }
       for(let j=0;j<3;j++)needles[j].rotation.z=1.12-j*.79-braking*1.45+.12*Math.sin(distance+j);
       for(let j=0;j<coaches.length;j++){
         const dz=Math.abs(p.z-j*10);
@@ -713,7 +704,7 @@
         n.smokeOpacity=(braking-.26)*.64*(1-u);
       }
     };
-    return {root,draw,reveal,exhibits,gauge,clock,echo,keeper,genesis};
+    return {root,draw,reveal,regulator,exhibits,gauge,clock,echo,keeper,genesis};
   };
   BL.pokerCarriages={build,chapters};
 })();

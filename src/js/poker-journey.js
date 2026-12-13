@@ -4,7 +4,7 @@
   const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, {edge,cab,cars,engines}=R;
   const chapters=BL.pokerCarriages.chapters,key="obl.den.sovereign.1";
   const labels=["All aboard","Nothing stops this train","Proof of work","Running hot","Six confirmations",
-    "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer","Night supper"];
+    "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer","Night supper","The last sat"];
   const stories=[
     "Pull the brake and watch the pressure climb. This train burns IOUs. Borrowing finances a deficit, while creating money is a separate decision.",
     "Fiscal year 2024. US federal receipts were $4,919 billion and spending was $6,752 billion. Can you close the gap?",
@@ -17,7 +17,7 @@
     "Tax receipts rise and fall with wages, profits and capital gains. A boom can temporarily narrow the gap.",
     "Two parties disagree on almost everything. Each has spending it will defend. Try the Treasury controls in car 1.",
     "Cantillon Express · First class bought lunch for 2 tokens. By the time the new money reaches the tail, the same menu costs 3. Who bought before prices changed?",
-    "Five clocks disagree. The one above the block register only advances when a new block arrives.",
+    "Three clocks disagree. Only one advances when a new block arrives.",
     "An old suitcase bears the number 6102. An envelope inside reads ‘The first block was mined on the third day of January.’"
   ];
   const lessons=[
@@ -85,19 +85,22 @@
       const el=write("button",title);el.type="button";el.addEventListener("click",fn);return el;
     };
     // A player standing beside a prop must not eclipse its inspection shot.
-    let portraitHidden=false;
+    let portraitHidden=false,deskWasOpen=false;
     const restoreBody=()=>{if(portraitHidden){avatar.root.visible=true;portraitHidden=false;}};
     const close=()=>{
       if(!dialog.open)return;
+      if(dialog.dataset.page==="halving"){
+        coach.regulator.set(-1);coach.genesis.visible=deskWasOpen;
+      }
       restoreBody();speaker=null;dialog.close();pilot.controls.reset();pilot.setActive(true);
     };
     const start=(name,title)=>{
       brakeView=false;restoreBody();
-      if(avatar.root.visible && (name==="portrait" || name==="desk" || name==="case")){
+      if(avatar.root.visible && (name==="portrait" || name==="desk" || name==="halving" || name==="case")){
         avatar.root.visible=false;portraitHidden=true;
       }
       speaker=null;
-      dialog.classList.toggle("rail-closeup",name==="machine" || name==="portrait" || name==="case" || name==="desk");
+      dialog.classList.toggle("rail-closeup",name==="machine" || name==="portrait" || name==="case" || name==="halving" || name==="desk");
       dialog.dataset.page=name;dialog.replaceChildren();dialog.setAttribute("aria-label",title);
       const dismiss=button("×",close);dismiss.className="rail-dismiss";dismiss.setAttribute("aria-label","Close");
       write("small","THE SOVEREIGN    /    STATION 21");
@@ -282,14 +285,15 @@
     };
     const ledger=()=>{
       start("ledger","The night ledger");
-      write("p",sealCount()+" of 11 punches · Solve the machines to illuminate the last car. Choose a coach to visit it.");
+      write("p",sealCount()+" of 11 punches · Each machine lights one jewel on the halving clock in car 12.");
+      const openClock=()=>{travel(12);wind();};
       const list=write("div","");list.className="rail-index";
       for(let j=1;j<=12;j++){
         const punched=!!(t.seals&(1<<(j-1))),n=button((punched?"◆ ":j+"  ")+cars[j],()=>{travel(j);if(j<12)operate();});
         if(punched)n.className="punched";
         list.append(n);
       }
-      done();
+      button("Wind the halving clock",openClock);done();
     };
     const operate=()=>{
       const i=car,d=E.cases[i],device=coach.exhibits[i];
@@ -315,11 +319,13 @@
         const fresh=!device.stamped;
         if(fresh){
           t.seals|=1<<(i-1);device.set(device.index,true);
+          coach.regulator.punch(t.seals);
           if(t.seals===E.sealMask){award(12);coach.reveal();}
           else save(t);
           sound(3,5);
         }
         status.textContent=sealCount()+"/11 · "+d[6];
+        if(t.seals===E.sealMask)button("See the clock",()=>{travel(12);wind();});
         punch.hidden=true;
         for(const b of choices)b.disabled=true;
         next.focus({preventScroll:true});
@@ -409,6 +415,34 @@
       });
       done();
     };
+    // A hand-wound demonstration. Capture the observed height once when opening
+    // the dial and return to following the room as soon as the visitor leaves.
+    const wind=()=>{
+      deskWasOpen=coach.genesis.visible;coach.genesis.visible=false;
+      start("halving","The halving clock");
+      dialog.querySelector("small").textContent="CAR 12   /   "+sealCount()+" OF 11 JEWELS LIT";
+      const tip=height(),index=[Math.min(33,Math.floor(tip/210000))];
+      let last=-1;
+      const reading=write("output","");reading.setAttribute("aria-live","polite");
+      const update=()=>{
+        const n=index[0],block=n*210000,sats=D.subsidy(block);
+        if(n===last)return;
+        if(last>=0)sound(n===33?0:3,n%5);
+        last=n;coach.regulator.set(n);
+        if(n===33 && !(t.badges&32768))award(15);
+        const amount=sats>=1e8?sats/1e8+" BTC":sats.toLocaleString("en-US")+(sats===1?" sat":" sats");
+        reading.textContent="From block "+block.toLocaleString("en-US")+"  ·  "+amount+" per block"+
+          (sats?" plus fees":" · fees only")+(n===33?"\nTicket punched · The last sat. Fees can still pay miners.":"");
+      };
+      const refresh=slide("Halvings",index,0,0,33,1,update);
+      refresh();
+      const jump=(label,n)=>button(label,()=>{
+        dialog.querySelector("input").value=n;refresh();
+      });
+      jump("Genesis",0);
+      if(tip)jump("Tip era",index[0]);
+      jump("Last sat",32);jump("Fees only",33);done();
+    };
     const carriage=()=>{
       start("car",cars[car]);
       write("p",stories[car]);
@@ -424,6 +458,7 @@
         write("p","Block register · "+(height()||"waiting")+"\nFind the old suitcase in the next car.");award(11);
       }
       if(car===12){
+        button("Wind the halving clock",wind);
         button(coach.genesis.visible?"Inspect Genesis computer":"Open suitcase 6102",suitcase);
         button("Go through the last door",()=>{
           close();position(cab,115.8);loops++;
@@ -621,6 +656,10 @@
         const portrait=window.innerWidth<window.innerHeight;
         eye.x=cab+(portrait?.14:.83);eye.y=1.79;eye.z=portrait?.61:-1.02;
         camera.target.x=cab;camera.target.y=portrait?1.61:1.76;camera.target.z=-4.01;
+      }else if(aboard && dialog.open && dialog.dataset.page==="halving"){
+        const portrait=window.innerWidth<window.innerHeight;
+        eye.x=cab;eye.y=1.67;eye.z=portrait?118.16:118.98;
+        camera.target.x=cab;camera.target.y=portrait?.85:.63;camera.target.z=124.6;
       }else if(aboard && dialog.open && dialog.dataset.page==="case"){
         eye.x=cab+.09;eye.z=120.15;eye.y=2.7;
         camera.target.x=cab-2.24;camera.target.y=1.43;camera.target.z=120;
@@ -685,7 +724,7 @@
         opts.lightCount=4;
         for(let i=0;i<3;i++)lamp(l,8*i,cab,2.94,car*10+i*5-7.5,5,1.54,1.05,.61);
         if(!car)lamp(l,24,cab,1,-2.52,3.4,2.4+(still?0:.17*Math.sin(elapsed*8)),.68,.19);
-        else if(car===12)lamp(l,24,cab+1,1.62,122.8,3.8,1.57,1.12,.62);
+        else if(car===12)lamp(l,24,cab+1.71,1.09,123.31,2.47,1.12,.71,.39);
         else if(speaker!==null)lamp(l,24,cab+.83,1.91,car*10+2.56,3.5,1.24,.95,.81);
         else lamp(l,24,cab-1.24,2.15,car*10,3.48,.68,1.22,1.52);
       }else if(p.x>edge+24 || tour>=0){

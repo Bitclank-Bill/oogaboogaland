@@ -119,9 +119,9 @@
     c.beginPath();c.arc(128,128,127,0,2*pi);c.clip();
     c.drawImage(rose().canvas,123,123,266,266,0,0,256,256);
   },true).imageSurface);
-  const medal=(size,clock=false)=>{
+  const medal=(size,clock=false,compact=size<2.2)=>{
     const g=M.panel({w:size,h:size,tilesX:1,tilesY:1,color:"#ffffff",emissive:.85});
-    g.imageSurface={...(clock?dialFace():size<2.2?coin():rose()),rect:[-size/2,-size/2,size,size]};
+    g.imageSurface={...(clock?dialFace():compact?coin():rose()),rect:[-size/2,-size/2,size,size]};
     g.castShadow=false;g.fogPierce=.85;return g;
   };
   const spill=(w,h)=>panel(w,h,96,96,c=>{

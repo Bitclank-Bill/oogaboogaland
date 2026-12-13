@@ -265,5 +265,137 @@
     }
     add(root,casting(plinth));yield;
   };
-  BL.pokerRailwayModels={engine,escapement,canopy,cab};
+  // The last coach. The fixed annulus counts halvings. The separate lamp
+  // rail underneath records the visitor's ledger punches, in coach order.
+  const sweep=i=>(i/33-.5)*pi*1.62;
+  const regulator=function* (root,lite,stamps){
+    const end=add(root,null,0,1.62,124.74,pi);
+    const backing=panel(5.78,3.72,1024,656,(c,w,h)=>{
+      const rand=BL.math.mulberry32(210000);
+      c.translate(w/2,h/2);
+      const shade=c.createRadialGradient(0,8,72,0,30,580);
+      shade.addColorStop(0,"#274041");shade.addColorStop(.52,"#1b222a");shade.addColorStop(1,"#0a0d13");
+      c.fillStyle=shade;c.fillRect(-512,-328,w,h);
+      for(let i=0;i<620;i++){
+        const x=rand()*1024-512;
+        c.fillStyle=i%3?"#08101c42":"#84503f2e";c.fillRect(x,-328,rand()*3,656);
+      }
+      for(const s of [-1,1]){
+        c.save();c.scale(s,1);
+        for(const d of [0,6,13]){
+          c.strokeStyle=d===6?"#775437":"#dba967";c.lineWidth=d===6?4:1;
+          c.strokeRect(241+d,-286+d,240-2*d,574-2*d);
+        }
+        // Etched fanlights, with an individual piece of marbled glass in each leaf.
+        for(let j=0;j<3;j++){
+          const x=295+65*j;
+          const glass=c.createLinearGradient(x-36,0,x+32,0);
+          glass.addColorStop(0,"#091821");glass.addColorStop(.42,j===1?"#697569":"#276160");glass.addColorStop(1,"#102637");
+          c.fillStyle=glass;c.strokeStyle="#ac7e43";c.lineWidth=2;
+          c.beginPath();c.moveTo(x,-261);c.quadraticCurveTo(x+26,-237,x+26,-210);
+          c.lineTo(x+26,263);c.lineTo(x-26,263);c.lineTo(x-26,-210);c.quadraticCurveTo(x-26,-237,x,-261);c.fill();c.stroke();
+          for(let k=0;k<9;k++){
+            const y=k*52-204;
+            c.strokeStyle="#0a161d";c.lineWidth=3;c.beginPath();c.moveTo(x,y-26);
+            c.lineTo(x+25,y);c.lineTo(x,y+26);c.lineTo(x-25,y);c.closePath();c.stroke();
+            c.fillStyle=k%2?"#f3c57d":"#75ada2";c.fillRect(x-2,y-2,4,4);
+          }
+        }
+        c.restore();
+      }
+      for(let i=0;i<2500;i++){
+        c.fillStyle=i%2?"#00000036":"#ffdfad1f";c.fillRect(rand()*1024-512,rand()*656-328,rand()*4,rand()*3);
+      }
+    });
+    add(end,backing,0,.27,0);yield;
+    const face=panel(2.57,2.57,640,640,c=>{
+      c.translate(320,320);
+      const circle=(r,w,col)=>{c.beginPath();c.arc(0,0,r,0,tau);c.lineWidth=w;c.strokeStyle=col;c.stroke();};
+      const enamel=c.createRadialGradient(0,0,152,0,0,316);
+      enamel.addColorStop(0,"#050e18");enamel.addColorStop(.56,"#133a42");enamel.addColorStop(1,"#06121c");
+      c.fillStyle=enamel;c.beginPath();c.arc(0,0,318,0,tau);c.fill();
+      for(const r of [191,198,222,277,303,311])circle(r,r===303?4:1.8,"#c2955b");
+      c.textAlign="center";c.textBaseline="middle";c.font="bold 26px Georgia,serif";
+      for(let i=0;i<=165;i++){
+        c.save();c.rotate(sweep(i/5));
+        const major=i%5===0;
+        c.fillStyle=major?"#ffda98":"#a77c48";c.fillRect(major?-2:-1,-299,major?4:2,major?22:9);
+        if(major){
+          c.fillStyle=i===165?"#ffb84d":"#ffedbb";c.fillText(i/5,0,-250);
+          c.beginPath();c.arc(0,-211,4,0,tau);c.fill();
+        }
+        c.restore();
+      }
+      c.fillStyle="#f8d99a";c.font="bold 22px Georgia,serif";c.fillText("HALVINGS",0,239);
+      c.font="bold 16px monospace";c.fillText("210 000  BLOCKS",0,264);
+    },true);
+    add(end,face,0,0,.117);
+    const rose=add(end,R.medal(1.54,false,false),0,0,.196);
+    const bezel=[flange(0,0,.115,1.291,.052,brass,64),flange(0,0,.151,1.253,.013,edge,64),
+      flange(0,0,.184,.774,.026,brass,48)],rail=[];
+    for(let i=0;i<48;i++){
+      const a=tau*i/48;
+      bezel.push(pin(Math.cos(a)*1.297,Math.sin(a)*1.297,.155,.019));
+    }
+    add(end,casting(bezel));yield;
+    const pointer=add(end,casting([flange(0,.832,.235,.052,.012,edge,16),pin(0,.832,.232,.046,"#ca3017")],[
+      beam(-.052,1.204,.218,0,1.113,.218,.034,cream,1),beam(.052,1.204,.218,0,1.113,.218,.034,cream,1),
+      beam(-.046,.844,.24,0,.977,.24,.029,cream,.95),beam(.046,.844,.24,0,.977,.24,.029,cream,.95),
+      box(0,.884,.231,.037,.157,.026,"#ff7419",1)]));
+    const gears=[],driver=wheel(.435,24,brass,lite),follower=wheel(.29,16,copper,lite);yield;
+    const pipes=[];
+    for(const s of [-1,1]){
+      gears.push(add(end,driver,s*1.77,.22,.158),add(end,follower,s*2.164,-.389,.148));
+      for(const x of [1.403,2.524]){
+        pipes.push(lathe(s*x,-1.58,.104,[[.129,0],[.117,.25],[.073,.32],[.069,2.98],[.141,3.12],[.124,3.29]],brass,14));
+        for(const y of [-1.27,-1.12,.91,1.31])pipes.push(lathe(s*x,y,.104,[[.079,0],[.104,.012],[.104,.055],[.079,.07]],edge,12));
+      }
+      for(let k=0;k<4;k++){
+        const x=s*(1.618+k*.21),y=-.52-Math.sin(k*.69)*.46;
+        pipes.push(lathe(x,-1.48,.136,[[.077,0],[.077,y+1.44],[.089,y+1.46],[.089,y+1.53],[0,y+1.53]],k%2?copper:patina,10));
+        rail.push(box(x,y-.124,.215,.075,.139,.014,iron));
+      }
+      pipes.push(scroll(1.8*s,1.062,.14,.389,.31,s),scroll(2.19*s,.732,.148,.289,.262,-s),
+        flange(2.154*s,1.167,.125,.169,.027,brass,20),pin(2.154*s,1.167,.124,.11,patina));
+      rail.push(beam(1.4*s,.29,.03,2.54*s,.29,.03,.102,copper),beam(1.4*s,-.39,.03,2.54*s,-.39,.03,.084,copper));
+    }
+    add(end,casting(pipes,rail));yield;
+    const lamps=[],sockets=[],jewel=casting([spindle(0,0,0,[[.057,0],[.057,.021],[.036,.049],[0,.052]],"#87ffda",8)],[],.14);
+    for(let j=0;j<11;j++){
+      const x=(j-5)*.216,y=-1.436;
+      sockets.push(flange(x,y,.188,.076,.019,brass,12));
+      lamps.push(add(end,jewel,x,y,.193));
+    }
+    add(end,casting(sockets,[box(0,-1.436,.1,2.46,.217,.133,iron),box(0,-1.553,.094,2.61,.036,.203,brass)]));
+    const halo=R.spill(.36,.36),spills=[];
+    for(let i=0;i<11;i++)spills.push(add(end,halo,(i-5)*.216,-1.436,.26));
+    let angle=0,setting=-1,lit=false,maskOn=0;
+    const punch=mask=>{
+      lit=mask===BL.pokerExhibits.sealMask;
+      maskOn=mask;
+      rose.glow=lit?1:.74;
+      for(let j=0;j<11;j++){
+        const punched=!!(mask&(1<<j));
+        spills[j].visible=punched;
+        lamps[j].scale.x=lamps[j].scale.y=punched?1:.57;
+      }
+    };
+    punch(stamps);
+    return {punch,set(i){setting=i;},update(dt,t,h,calm){
+      const goal=-sweep(setting<0?Math.min(33,Math.floor(h/210000)):setting);
+      angle=calm?goal:BL.math.damp(angle,goal,9,dt);
+      pointer.rotation.z=angle;
+      for(let j=0;j<11;j++){
+        const flash=calm || !lit?0:Math.max(0,1-Math.abs((t*4)%15-j-2));
+        lamps[j].glow=maskOn&(1<<j)?3.2+flash*4:.09;
+        spills[j].glow=.47+flash*1.5;
+      }
+      const a=angle*1.25+(calm?0:t*(lit?.42:.12));
+      for(let j=0;j<4;j+=2){
+        gears[j].rotation.z=a;
+        gears[j+1].rotation.z=-a*1.5+pi/16;
+      }
+    }};
+  };
+  BL.pokerRailwayModels={engine,escapement,canopy,cab,regulator};
 })();
