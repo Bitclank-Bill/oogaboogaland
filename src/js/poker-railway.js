@@ -323,12 +323,12 @@
   const trackX=z=>17+.003*z*z;
   // Draw an orthographic height field from the valley floor back to the
   // divide. Each column only exposes rock above the nearest visible slope.
-  // The two passes share the moonlit relief. The coaches get a sunlit one.
-  const alpine=function* (lite,night){
-    const W=night?(lite?1280:2048):lite?800:1600,H=night?W/4:W/5,scale=W/1280;
+  // This sunlit panorama travels with the carriage windows.
+  const alpine=function* (lite){
+    const W=lite?800:1600,H=W/5,scale=W/1280;
     const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
     const c=canvas.getContext("2d"),map=c.createImageData(W,H),pixels=map.data;
-    const rand=BL.math.mulberry32(night?2309:6102),grid=new Float32Array(256*256);
+    const rand=BL.math.mulberry32(6102),grid=new Float32Array(256*256);
     for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
     const noise=(x,z)=>{
       const i=Math.floor(x),j=Math.floor(z),a=(j&255)*256,b=((j+1)&255)*256;
@@ -336,12 +336,8 @@
       const u=dx*dx*(3-2*dx),v=dz*dz*(3-2*dz);
       return (grid[a+l]*(1-u)+grid[a+r]*u)*(1-v)+(grid[b+l]*(1-u)+grid[b+r]*u)*v;
     };
-    // Keep a saddle at the setting sun. Let the portal ridges fall away
-    // to the water on both ends instead of ending in vertical cliffs.
-    const divide=night?
-      [[0,340],[92,244],[174,191],[208,194],[279,137],[303,152],[357,93],[376,115],[395,113],[449,161],[497,186],
-        [535,159],[564,131],[584,148],[616,166],[640,158],[699,108],[734,82],[746,103],[789,124],[854,184],
-        [893,153],[918,164],[983,128],[1040,176],[1074,176],[1172,234],[1280,340]]:
+    // Keep a saddle at the setting sun.
+    const divide=
       [[0,162],[121,119],[226,178],[314,134],[363,143],[403,110],[421,117],[472,166],[536,198],[592,165],[641,144],[665,147],[710,107],[732,114],[761,130],[790,155],[872,114],[947,173],[1073,119],[1174,145],[1280,126]];
     const profile=new Float32Array(W),top=new Int16Array(W).fill(H);
     for(let i=0,j=1;i<W;i++){
@@ -349,16 +345,12 @@
       if(x>divide[j][0])j++;
       const a=divide[j-1],b=divide[j];
       profile[i]=a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
-      if(night)profile[i]+=noise(x*.057,16)*6+noise(x*.2,29)*2+noise(x*.74,8)*.61;
     }
     yield;
     let row=new Float32Array(W),near=new Float32Array(W);
-    // The lower slopes sit behind the forest. Sample them at half density.
-    const depth=night?216:159,interval=night?(lite?1.25:.91):1/scale;
-    const sun=night?0:Math.floor(536*scale);
+    const depth=159,step=1/scale,sun=Math.floor(536*scale);
     // Warp the divide in both axes. A fold splits into smaller ridges as it
     // descends, with flatter snowfields between the exposed rock faces.
-    let step=interval;
     for(let k=0,z=depth;z>=0;k++,z-=step){
       for(let i=0;i<W;i++){
         const x=i/scale;
@@ -369,13 +361,6 @@
         const folds=19*Math.abs(noise(a/39,b/32))+7*Math.abs(noise(b/14,a/16))+
           3.1*Math.abs(noise(a/6,b/5))+1.21*Math.abs(noise(b/2.6,a/2))+.37*noise(a,b);
         row[i]=profile[j]+v*(1.46-.004*profile[j])+folds-12;
-        if(night){
-          // Snow gullies fan out below each arete. Offset the strata
-          // across the fall line so the rock breaks through in shelves.
-          const ridge=u+.23*v+noise(a/22,b/38)*4.6;
-          row[i]+=7*Math.abs(noise(ridge/13,v/41))+3.2*Math.abs(noise(ridge/5,v/22))+
-            1.68*Math.abs(noise(ridge/1.87,v/8))+.57*noise(u/2,(v-.35*u)/1.4)-5;
-        }
       }
       // Sweep the light over each cross-section. Snow in cast shadow
       // keeps the blue of the sky. The lit faces catch a pale silver rim.
@@ -388,64 +373,22 @@
           const dx=(row[Math.min(W-1,i+1)]-row[Math.max(0,i-1)])*.5*scale;
           const dz=(near[i]-y)/step,up=1/Math.sqrt(1+dx*dx+dz*dz);
           const light=Math.max(0,Math.min(1,(.46-side*dx)*up))*Math.max(0,1-(y-horizon)*.4);
-          const snow=night?Math.max(0,Math.min(1,(up-.48)*4.2+(151-y)*.025+noise(i/18,z/26)*.56)):
-            Math.max(0,Math.min(1,(up-.44)*4.4+(151-y)*.028+noise(i/13,z/17)*.59));
-          const haze=Math.max(0,Math.min(1,(y-144+12*noise(i/W*17,y/11))/95));
+          const snow=Math.max(0,Math.min(1,(up-.44)*4.4+(151-y)*.028+noise(i/13,z/17)*.59));
           const ice=snow*(.27+.73*light);
-          const shade=night?12+22*up+48*light+147*ice:36+51*light+103*ice;
-          const red=night?shade*(1-.69*haze)+28*haze:shade+light*43;
-          const green=night?red+11+7*haze+ice*10:shade+2+light*14;
-          const blue=night?red+28+6*haze+ice*9:shade+22-light*20;
+          const shade=36+51*light+103*ice;
+          const red=shade+light*43;
+          const green=shade+2+light*14;
+          const blue=shade+22-light*20;
           for(let m=top[i]-1;m>=t;m--){
             const p=(m*W+i)*4;
             pixels[p]=red;pixels[p+1]=green;pixels[p+2]=blue;
-            pixels[p+3]=night?255:Math.min(250,Math.max(118,315-y*.83)+snow*16);
+            pixels[p+3]=Math.min(250,Math.max(118,315-y*.83)+snow*16);
           }
           top[i]=t;
         }
       }
       const temp=near;near=row;row=temp;
-      step=night && z>85?2.5*interval:interval;
       if(!(k%5))yield;
-    }
-    c.putImageData(map,0,0);
-    return canvas;
-  };
-  // A second relief at the timberline moves independently of the snow
-  // peaks. Build its wooded slopes once, including the low quality tier.
-  const timberline=function* (lite){
-    const W=lite?1280:1920,H=W/5,rand=BL.math.mulberry32(4105);
-    const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
-    const c=canvas.getContext("2d"),map=c.createImageData(W,H),pixels=map.data;
-    const line=new Float32Array(W),crest=new Int16Array(W);
-    // Fill only the visible interval between successive ridges. Narrow
-    // shadowed ravines and firs break through the banks of valley mist.
-    for(let layer=3;layer>=0;layer--){
-      const phase=layer*4.9,scale=W/1280;
-      let slope=0,rise=0;
-      for(let i=0;i<W;i++){
-        const x=i/scale;
-        slope=slope*.84+rand()-.5;rise=rise*.973+slope;
-        line[i]=scale*(96+layer*24+24*Math.sin(x*.014+phase)+8*Math.sin(x*.047-phase)+rise*.4+
-          Math.max(0,Math.abs(x-640)-498)*1.56);
-      }
-      for(let i=0;i<W;i++){
-        const x=i/scale,high=line[i],low=layer===3?H:crest[i];
-        const tree=(1+(3.6+layer*1.6)*rand()**3)*scale;
-        const top=Math.max(0,Math.floor(high-tree));
-        crest[i]=Math.min(top,low);
-        let pine=rand()*7;
-        const fold=Math.sin(x*.082)*3+Math.sin(x*.023)*7;
-        for(let j=top;j<low;j++){
-          const y=(j-high)/scale,k=(j*W+i)*4;
-          pine=pine*.73+(rand()-.5)*6;
-          const mist=Math.max(0,Math.min(1,(y+fold)/43));
-          const shade=29-layer*6.5+(22-layer*4)*mist+pine+1.8*Math.sin(x*.21+y*.05);
-          pixels[k]=shade;pixels[k+1]=shade+13-layer+mist*5;
-          pixels[k+2]=shade+29-layer*3+mist*8;pixels[k+3]=255;
-        }
-        if(i%256===255)yield;
-      }
     }
     c.putImageData(map,0,0);
     return canvas;
@@ -528,7 +471,7 @@
   // A shoulder of fractured granite wraps the arch, rising behind the
   // coping and dropping away into the two wooded banks.
   const outcrop=(rock,lite)=>{
-    const g=M.geometry(),n=lite?48:92,rows=12;
+    const g=M.geometry(),trees=M.geometry(),n=lite?48:92,rows=12;
     let spine=0;
     for(let k=0;k<=n;k++){
       const a=k*pi/n,c=Math.cos(a),h=Math.sin(a);
@@ -546,10 +489,10 @@
           M.face(g,[v-1,b,v],[t+frost,t+12+frost,t+26+frost],{emissive:.77});
         }
         if(j>=4 && j<=10 && h>.24 && rock()<.46)
-          fir(g,x,y-.28,z,.76+rock()**2*2.95,rock);
+          fir(trees,x,y-.28,z,.76+rock()**2*2.95,rock);
       }
     }
-    return g;
+    return M.merge(g,trees);
   };
   // Set each chalet on its own stone plinth. Keep the overhanging
   // eaves, shutters and balcony rails in relief for oblique views.
@@ -624,35 +567,86 @@
       M.face(g,[a+2,a+1,a+3],[shade,shade+7,shade+11],{emissive:.71});
     }
   };
+  // One continuous divide around the basin, in degrees from due east.
+  // Each sector faces the station so the firs use the same upright
+  // branch geometry as the shoulders of the two tunnels.
+  const skyline=[[-144,-14],[-123,13],[-115,19],[-110,17],[-104,29],[-100,26],[-97,33],[-94,31],[-92,32],[-87,21],
+    [-82,29],[-79,30],[-75,37],[-71,28],[-67,25],[-60,21],[-53,26],[-50,24],[-44,19],[-36,15],[-27,22],
+    [-20,23],[-12,28],[-8,24],[1,19],[7,20],[14,15],[25,19],[32,28],[35,26],[39,30],[49,17],
+    [56,23],[60,22],[65,29],[68,30],[71,34],[77,24],[81,26],[84,24],[89,30],[91,31],[94,37],[96,33],[99,32],[105,21],[110,26],[114,31],[122,16],[144,-14]];
+  const mountains=function* (root,lite){
+    const rand=BL.math.mulberry32(2309),grid=new Float32Array(1024);
+    for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
+    const noise=x=>{
+      const k=Math.floor(x),t=x-k;
+      return grid[k&1023]*(1-t)+grid[(k+1)&1023]*t;
+    };
+    // A cold skylight fills the shadowed rock. Snow settles on shelves
+    // and retreats from the steep faces, even above the snow line.
+    let sunX,sunZ;
+    const facet=(g,a,b,c,woods)=>{
+      const v=g.verts,i=a*3,j=b*3,k=c*3;
+      const x=v[j]-v[i],y=v[j+1]-v[i+1],z=v[j+2]-v[i+2];
+      const dx=v[k]-v[i],dy=v[k+1]-v[i+1],dz=v[k+2]-v[i+2];
+      const nx=y*dz-z*dy,ny=z*dx-x*dz,nz=x*dy-y*dx;
+      const norm=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
+      const light=Math.max(0,(ny*.69+nx*sunX+nz*sunZ)*norm);
+      const h=(v[i+1]+v[j+1]+v[k+1])/3;
+      const ice=woods?0:BL.math.clamp((h-27.4)*.145+ny*norm*1.31+rand()*.22-.75,0,1);
+      const mist=BL.math.clamp(1-h/19,0,1);
+      const t=Math.round((woods?13+light*15:21+light*28+ice*(31+78*light))+mist*8+rand()*5);
+      M.face(g,[a,b,c],[t,t+12,t+(woods?23:32)],{emissive:.84});
+    };
+    const n=lite?36:72,rows=lite?10:16;
+    let crest=1;
+    for(let sector=0;sector<6;sector++){
+      const g=M.geometry(),trees=M.geometry(),mid=sector*48-120;
+      const azimuth=mid*pi/180;
+      sunX=.65*Math.sin(azimuth)+.32*Math.cos(azimuth);
+      sunZ=.65*Math.cos(azimuth)-.32*Math.sin(azimuth);
+      for(let i=0;i<=n;i++){
+        const angle=mid-24+i*48/n,r=(angle-mid)*pi/180;
+        while(angle>skyline[crest][0])crest++;
+        const a=skyline[crest-1],b=skyline[crest];
+        const peak=a[1]+(b[1]-a[1])*(angle-a[0])/(b[0]-a[0]);
+        const top=peak+1.56*noise(angle*.43)+.77*noise(angle*1.3);
+        const shoulder=Math.min(top-1,13.6+4.1*noise(214+angle*.124)+1.44*noise(angle*.59));
+        for(let j=0;j<=rows;j++){
+          const u=j/rows,low=j>rows-4;
+          const h=low?shoulder-(j-rows+4)**2*1.78:top+(shoulder-top)*j/(rows-4)-Math.sin(j*pi/(rows-4))*2.08;
+          // Long flutes break into narrow ribs on the descent. Match
+          // boundary vertices exactly, including across sector joins.
+          const sweep=angle+u*noise(angle*.073)*7;
+          const fold=5*noise(sweep*.26)+2.3*noise(sweep*.71+u*2)+1.07*noise(sweep*1.67-u);
+          const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61;
+          const y=h+(j?noise(angle*1.54+j*31)*.89:0);
+          const bearing=r+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
+          const v=M.pushVert(g,radius*Math.sin(bearing),y,-radius*Math.cos(bearing));
+          if(i && j){
+            const q=v-rows-1;
+            if(rand()<.5){
+              facet(g,q-1,q,v-1,low);facet(g,v-1,q,v,low);
+            }else{
+              facet(g,q-1,q,v,low);facet(g,q-1,v,v-1,low);
+            }
+          }
+          if(i && j>=rows-5 && j<rows && y>0 && rand()<(j===rows-5?.39:.84)){
+            const size=1.18+rand()**2*3.64;
+            fir(trees,(radius-.09)*Math.sin(bearing),y-.33,-(radius-.09)*Math.cos(bearing),size,rand);
+          }
+        }
+        if(i%16===15)yield;
+      }
+      add(root,mesh(g,trees),24,0,0,-azimuth-pi/2);
+      yield;
+    }
+  };
   const landscape=function* (root,lite){
     const rand=BL.math.mulberry32(1789);
-    // Project both bakes onto folded terrain. They already include their
-    // own moonlight, so don't apply the indoor ambient light a second time.
-    const relief=(canvas,w,h,n,seed)=>{
-      const g=M.geometry(),rock=BL.math.mulberry32(seed);
-      for(let k=0;k<=n;k++){
-        const u=k/n,x=(u-.5)*w,z=Math.sin(19*u)*4+Math.sin(53*u)*1.8+rock()*.64;
-        const a=M.pushVert(g,x,-11,z+8);
-        M.pushVert(g,x,h*.47-11,z+3);M.pushVert(g,x,h-11,z);
-        if(k)for(let q=a;q<a+2;q++)M.face(g,[q-3,q,q+1,q-2],[255,255,255],{emissive:.91});
-      }
-      g.imageSurface={canvas,rect:[-w/2,-11,w,h],background:[24,34,49],smooth:true,cutout:true,version:1};
-      g.castShadow=false;g.fogPierce=.92;
-      return g;
-    };
-    const back=relief(yield* alpine(lite,true),211,61,lite?58:104,401);
-    const trees=relief(yield* timberline(lite),164,32,lite?64:128,404);
+    yield* mountains(root,lite);
     const lining=yield* tunnel();yield;
     for(const side of [-1,1]){
       const rock=BL.math.mulberry32(402+side);
-      add(root,back,side>0?43:27,0,side*105,side>0?pi:0);
-      add(root,trees,side>0?37:40,0,side*78,side>0?pi:0);
-      if(side<0){
-        const east=add(root,back,117,-2,0,-pi/2);
-        east.scale.x=1.18;east.scale.y=.82;
-        add(root,trees,90,-1,0,-pi/2).scale.x=1.19;
-      }
-      yield;
       const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0));
       add(portal,lining);
       add(portal,mesh(outcrop(rock,lite)));

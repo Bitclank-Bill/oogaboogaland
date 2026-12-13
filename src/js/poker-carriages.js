@@ -346,7 +346,7 @@
   };
   const shoreline=function* (root,lite){
     const rand=BL.math.mulberry32(2109),banks=[],buildings=[],shadows=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
-    const massif=yield* R.alpine(lite,false);
+    const massif=yield* R.alpine(lite);
     for(let i=0;i<5;i++){
       skies.push(panelSky(i,massif.width,massif));yield;
       const p=[box(0,-.59,0,3.64,.46,6.78,iron),box(0,-.38,0,3.79,.11,6.89,wood)];
