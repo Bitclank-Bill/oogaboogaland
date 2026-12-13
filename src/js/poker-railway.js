@@ -325,7 +325,7 @@
   // divide. Each column only exposes rock above the nearest visible slope.
   // The two passes share the moonlit relief. The coaches get a sunlit one.
   const alpine=function* (lite,night){
-    const W=night?(lite?1280:1920):lite?800:1600,H=night?W/4:W/5,scale=W/1280;
+    const W=night?(lite?1280:2048):lite?800:1600,H=night?W/4:W/5,scale=W/1280;
     const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
     const c=canvas.getContext("2d"),map=c.createImageData(W,H),pixels=map.data;
     const rand=BL.math.mulberry32(night?2309:6102),grid=new Float32Array(256*256);
@@ -349,11 +349,12 @@
       if(x>divide[j][0])j++;
       const a=divide[j-1],b=divide[j];
       profile[i]=a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
+      if(night)profile[i]+=noise(x*.057,16)*6+noise(x*.2,29)*2+noise(x*.74,8)*.61;
     }
     yield;
     let row=new Float32Array(W),near=new Float32Array(W);
     // The lower slopes sit behind the forest. Sample them at half density.
-    const depth=night?216:159,interval=night?1.25:1/scale;
+    const depth=night?216:159,interval=night?(lite?1.25:.91):1/scale;
     const sun=night?0:Math.floor(536*scale);
     // Warp the divide in both axes. A fold splits into smaller ridges as it
     // descends, with flatter snowfields between the exposed rock faces.
@@ -368,6 +369,13 @@
         const folds=19*Math.abs(noise(a/39,b/32))+7*Math.abs(noise(b/14,a/16))+
           3.1*Math.abs(noise(a/6,b/5))+1.21*Math.abs(noise(b/2.6,a/2))+.37*noise(a,b);
         row[i]=profile[j]+v*(1.46-.004*profile[j])+folds-12;
+        if(night){
+          // Snow gullies fan out below each arete. Offset the strata
+          // across the fall line so the rock breaks through in shelves.
+          const ridge=u+.23*v+noise(a/22,b/38)*4.6;
+          row[i]+=7*Math.abs(noise(ridge/13,v/41))+3.2*Math.abs(noise(ridge/5,v/22))+
+            1.68*Math.abs(noise(ridge/1.87,v/8))+.57*noise(u/2,(v-.35*u)/1.4)-5;
+        }
       }
       // Sweep the light over each cross-section. Snow in cast shadow
       // keeps the blue of the sky. The lit faces catch a pale silver rim.
@@ -380,10 +388,11 @@
           const dx=(row[Math.min(W-1,i+1)]-row[Math.max(0,i-1)])*.5*scale;
           const dz=(near[i]-y)/step,up=1/Math.sqrt(1+dx*dx+dz*dz);
           const light=Math.max(0,Math.min(1,(.46-side*dx)*up))*Math.max(0,1-(y-horizon)*.4);
-          const snow=Math.max(0,Math.min(1,(up-.44)*4.4+(151-y)*.028+noise(i/13,z/17)*.59));
+          const snow=night?Math.max(0,Math.min(1,(up-.48)*4.2+(151-y)*.025+noise(i/18,z/26)*.56)):
+            Math.max(0,Math.min(1,(up-.44)*4.4+(151-y)*.028+noise(i/13,z/17)*.59));
           const haze=Math.max(0,Math.min(1,(y-144+12*noise(i/W*17,y/11))/95));
           const ice=snow*(.27+.73*light);
-          const shade=night?19+14*up+34*light+142*ice:36+51*light+103*ice;
+          const shade=night?12+22*up+48*light+147*ice:36+51*light+103*ice;
           const red=night?shade*(1-.69*haze)+28*haze:shade+light*43;
           const green=night?red+11+7*haze+ice*10:shade+2+light*14;
           const blue=night?red+28+6*haze+ice*9:shade+22-light*20;
@@ -396,7 +405,7 @@
         }
       }
       const temp=near;near=row;row=temp;
-      step=night && z>85?2*interval:interval;
+      step=night && z>85?2.5*interval:interval;
       if(!(k%5))yield;
     }
     c.putImageData(map,0,0);
@@ -441,6 +450,180 @@
     c.putImageData(map,0,0);
     return canvas;
   };
+  // The portal's local +Z faces the station. A continuous vault sits
+  // behind the jointed stonework so the sky never shows through a seam.
+  const bore=16;
+  const tunnel=function* (){
+    const p=[],n=19;
+    const course=(inner,outer,z,depth,color,e,gap=0)=>{
+      const point=(r,a)=>[r*Math.cos(a),4+r*Math.sin(a)];
+      for(let k=0;k<n;k++){
+        const a=k*pi/n+gap,b=(k+1)*pi/n-gap;
+        const block=M.prism([point(inner,a),point(outer,a),point(outer,b),point(inner,b)],
+          depth,Array.isArray(color)?color[k%color.length]:color,e);
+        p.push(M.moved(block,0,0,z));
+      }
+    };
+    // Abutment continues down past the lake. The track bed meets the
+    // last viaduct span and the rails follow the bend into the mountain.
+    p.push(box(0,-7,-7,14,13.44,17,"#293649",.56),box(0,-.48,.74,13.8,.36,1.91,"#657282",.49));
+    for(let k=0;k<7;k++){
+      const shift=k%2?.7:0;
+      for(let j=-2;j<=2;j++)p.push(box(j*2.61+shift,-1.12-k*.86,1.51,2.57,.82,.17,
+        (k+j)%2?"#354050":"#2f3b51",.54));
+    }
+    for(const s of [-1,1]){
+      p.push(box(s*5.91,-4,.65,1.93,7.2,2.62,"#2f3e4a",.5),
+        box(s*5.91,-.76,.72,2.09,.28,2.84,"#695646",.65));
+      p.push(box(s*5.59,3.94,-7.8,2.59,8.6,17,"#212633",.62));
+      for(let k=0;k<9;k++){
+        const x=s*5.67,y=.37+k*.91;
+        p.push(box(x,y,.45,2.59,.86,1.6,k%3===0?"#617082":"#526175",.59));
+        for(const d of [-1,1])p.push(box(x+d*.98,y,1.29,.32,.86,.18,"#758393",.6));
+      }
+      for(const y of [.21,3.97,7.86,8.38])p.push(box(s*5.67,y,.56,2.85,.22,1.8,"#867364",.68),
+        box(s*5.67,y+.1,.55,2.91,.063,1.89,gold,.81));
+      // Recessed fluted brass lanterns and copper cap roofs.
+      const x=s*5.67;
+      p.push(box(x,4.18,1.33,1.27,5.94,.18,iron),box(x,4.18,1.46,.63,4.85,.19,"#ffd795",.94),
+        box(x,4.18,1.57,.29,4.81,.05,"#fff0c4",1));
+      for(const d of [-1,1])p.push(box(x+d*.41,4.18,1.55,.079,5.23,.15,gold,.7));
+      for(const y of [1.65,2.1,4.18,6.26,6.71])p.push(box(x,y,1.59,.97,.11,.18,copper,.6));
+      p.push(M.moved(M.lathe({profile:[[1.29,0],[.76,.45],[.62,.52],[.54,.56],[.54,1.22],[.74,1.28],[.18,1.68],[0,1.89]],
+        segments:8,color:"#497069",emissive:.63}),x,8.49,.47),drum(x,9.07,.47,.57,.61,cream,.96));
+    }
+    course(4.28,5.44,-.22,1.84,"#262733",.6);
+    course(4.17,5.32,.72,.94,["#778798","#87939f","#687a8f","#8d8c91"],.69,.005);
+    course(4.08,4.21,1.15,.24,gold,.76);
+    course(5.32,5.48,.81,.33,"#ab764d",.74);
+    yield;
+    const brick=["#855d48","#594339","#493b36","#312d32","#272530","#1b1e28","#151a22","#10141e"];
+    for(let i=0;i<brick.length;i++){
+      const z=-i*2-1,e=.72-i*.04;
+      course(4.29,4.58,z,2.015,brick[i],e);
+      if(!(i%2))course(4.07,4.32,z,.37,i?"#524d4d":"#a07756",e,.003);
+      for(const s of [-1,1]){
+        p.push(box(4.25*s,1.89,z,.22,4.3,2.01,brick[i],e));
+        if(i%2)continue;
+        p.push(box(4.17*s,1.9,z,.28,4.2,.37,i?"#524d4d":"#a07756",e),
+          box(3.95*s,2.56,z,.32,1.03,.48,iron),box(3.86*s,2.56,z,.31,.69,.34,"#ffbd67",1-i*.076),
+          box(3.86*s,2.56,z,.32,.066,.36,copper),box(3.89*s,3.12,z,.56,.14,.64,gold,e));
+      }
+    }
+    p.push(box(0,4,-bore,10,9,.26,"#070d16",.8));
+    return mesh(...p);
+  };
+  const tunnelTrack=side=>{
+    const p=[],bend=z=>-side*.00265*z*z;
+    for(let z=0;z<bore;z++){
+      const e=.79-.039*z;
+      if(z)p.push(box(bend(z),-.19,-z,4.56,.18,.44,wood,e));
+      for(const s of [-1,1]){
+        const x=1.27*s;
+        p.push(beam(x+bend(z),0,-z,x+bend(z+1),0,-z-1,.15,"#c69867",e));
+      }
+    }
+    return mesh(...p);
+  };
+  // A shoulder of fractured granite wraps the arch, rising behind the
+  // coping and dropping away into the two wooded banks.
+  const outcrop=(rock,lite)=>{
+    const g=M.geometry(),n=lite?48:92,rows=12;
+    let spine=0;
+    for(let k=0;k<=n;k++){
+      const a=k*pi/n,c=Math.cos(a),h=Math.sin(a);
+      spine=spine*.68+rock()-.5;
+      const rise=spine+Math.sin(a*7)*.83+Math.sin(a*13)*.4;
+      for(let j=0;j<=rows;j++){
+        const u=j/rows,d=Math.min(1,u*5),r=4.89+u*10.76;
+        const x=r*c+d*(rock()-.5)*.52,z=-.19-18*u*u-(rock()*.97+spine*.52+.52)*d;
+        const y=4+4.89*h+d*(rise*h+rock()*.58)+u*(8*h-6)+h*Math.sin(pi*u)*2.23;
+        const v=M.pushVert(g,x,y,z);
+        if(j && k){
+          const b=v-rows-1,t=Math.floor(18+rock()*13+j*1.27+9*c+5*spine);
+          const frost=h>.61 && j>4 && rock()<.19?24:0;
+          M.face(g,[b-1,b,v-1],[t,t+10,t+21],{emissive:.73});
+          M.face(g,[v-1,b,v],[t+frost,t+12+frost,t+26+frost],{emissive:.77});
+        }
+        if(j>=4 && j<=10 && h>.24 && rock()<.46)
+          fir(g,x,y-.28,z,.76+rock()**2*2.95,rock);
+      }
+    }
+    return g;
+  };
+  // Set each chalet on its own stone plinth. Keep the overhanging
+  // eaves, shutters and balcony rails in relief for oblique views.
+  const chalet=(p,x,y,z,rand,lite)=>{
+    const w=1.14+rand()*.45,h=1.28+rand()*.39,rise=.66+rand()*.63;
+    const paint=["#944b36","#3d615b","#ae7954","#785145"][Math.floor(rand()*4)];
+    const snow="#acbfd0",oak="#482b26",wall=rand()<.5?"#836a59":"#635f60";
+    const part=(u,v,d,b,a,l,col,e=.62)=>p.push(box(x+u,y+v,z+d,b,a,l,col,e));
+    part(0,-.81,0,2*w,1.62,2.5,wall);
+    part(0,-2.94,0,2*w+.23,2.84,2.86,"#37394a");
+    part(0,-1.58,.15,2*w+.39,.17,3.08,"#696364");
+    part(0,-1.46,1.51,2*w+.34,.08,.46,snow);
+    part(0,-.92,1.31,.59,1.16,.17,oak);
+    part(0,-.92,1.41,.43,1.13,.07,paint);
+    part(0,-.67,1.46,.24,.31,.045,"#ffbb6c",.91);
+    part(0,-.68,1.49,.037,.34,.025,wood);
+    part(.16,-1,1.47,.055,.069,.05,gold);
+    if(!lite)for(let j=0;j<4;j++)part(0,-1.89-j*.32,1.42,w*2+.23,.034,.13,"#51505b");
+    part(0,h*.5,0,w*2,h,2.53,paint);
+    part(0,0,.18,w*2+.28,.16,2.94,oak);
+    part(0,h,0,w*2+.33,.17,2.78,oak);
+    p.push(M.moved(M.prism([[-w,0],[w,0],[0,rise]],2.5,paint,.63),x,y+h,z));
+    const slope=Math.atan2(rise,w),len=(w+.32)/Math.cos(slope);
+    for(const s of [-1,1]){
+      const cx=x+s*(w+.32)/2,cy=y+h+rise-len*Math.sin(slope)/2;
+      p.push(M.moved(M.turnedZ(box(0,0,0,len+.07,.17,3.17,iron,.62),-s*slope),cx,cy,z),
+        M.moved(M.turnedZ(box(0,0,0,len+.05,.087,3.2,snow,.71),-s*slope),cx,cy+.13,z),
+        beam(x,y+h+rise,z+1.61,x+s*(w+.27),y+h-.27*Math.tan(slope),z+1.61,.11,oak,.77));
+      part(s*(w-.09),(h-1.52)*.5,1.28,.12,h+1.52,.14,oak);
+      p.push(beam(x+s*w*.81,y-.61,z+1.31,x+s*w*.81,y-.04,z+1.69,.091,oak,.63));
+      part(s*w*.8,-.27,1.45,.106,.5,.35,oak);
+      if(!lite){
+        part(s*(w+.01),h*.49,.04,.05,.58,.61,fire,.83);
+        part(s*w*.46,h+rise*.2,1.26,.079,rise*.5,.09,oak);
+      }
+    }
+    const flue=(rand()<.5?-.58:.58)*w;
+    part(flue,h+rise-.17,-.36,.32,1.42,.44,"#734039");
+    part(flue,h+rise+.48,-.36,.43,.17,.53,iron);
+    part(flue,h+rise+.58,-.36,.45,.06,.56,snow);
+    part(0,h+rise*.33,1.27,.31,.28,.08,oak);
+    part(0,h+rise*.33,1.32,.19,.19,.045,rand()>.4?fire:iron,.89);
+    const panes=rand()>.48?3:2;
+    for(let i=0;i<panes+2;i++){
+      const low=i>=panes,u=low?(i===panes?-1:1)*w*.52:(i-(panes-1)*.5)*w*1.21/(panes-1);
+      const v=low?-.75:h*.51;
+      const lit=rand()>(low?.49:.13);
+      part(u,v,1.29,.55,.81,.1,oak);
+      part(u,v,1.36,.435,.69,.058,lit?(rand()<.45?"#ffac57":"#ffdf99"):"#263446",lit?1:.66);
+      part(u,v,1.4,.043,.72,.044,oak);
+      part(u,v+.084,1.401,.47,.043,.044,oak);
+      if(!lite){
+        for(const s of [-1,1])part(u+s*.333,v,1.32,.107,.75,.09,low?paint:oak);
+        part(u,v-.407,1.38,.71,.068,.21,snow,.75);
+      }
+    }
+    if(!lite)for(let i=0;i<5;i++)part(0,h*(i+.5)/5,1.267,2*w,.032,.021,oak);
+    part(0,.46,1.61,w*2+.17,.071,.09,oak);
+    part(0,.51,1.61,w*2+.18,.036,.1,snow,.78);
+    for(let j=-5;j<=5;j++)part(w*j/5,.25,1.61,.066,.45,.076,oak);
+  };
+  // Broken tiers of branches catch the moon on their upper edges.
+  const fir=(g,x,y,z,h,rand)=>{
+    const shade=8+Math.floor(rand()*12);
+    for(let j=0;j<6;j++){
+      const w=h*(.25-j*.032)*(.84+rand()*.28),base=y+h*(j*.134-.06);
+      const a=M.pushVert(g,x-w,base,z);
+      M.pushVert(g,x,base+h*(.32-j*.007),z-.04);
+      M.pushVert(g,x+w,base+.033*h,z);
+      M.pushVert(g,x+w*(rand()-.5),base-h*.066,z+w*.74);
+      M.face(g,[a+3,a+1,a],[shade,shade+15,shade+21],{emissive:.88});
+      M.face(g,[a+2,a+1,a+3],[shade,shade+7,shade+11],{emissive:.71});
+    }
+  };
   const landscape=function* (root,lite){
     const rand=BL.math.mulberry32(1789);
     // Project both bakes onto folded terrain. They already include their
@@ -459,6 +642,7 @@
     };
     const back=relief(yield* alpine(lite,true),211,61,lite?58:104,401);
     const trees=relief(yield* timberline(lite),164,32,lite?64:128,404);
+    const lining=yield* tunnel();yield;
     for(const side of [-1,1]){
       const rock=BL.math.mulberry32(402+side);
       add(root,back,side>0?43:27,0,side*105,side>0?pi:0);
@@ -469,74 +653,45 @@
         add(root,trees,90,-1,0,-pi/2).scale.x=1.19;
       }
       yield;
-      const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0)),stone=[];
-      arch(stone,0,0,0,4.4,4,.9);
-      stone.push(box(0,3,-.6,9,7,.22,"#10151b"),box(0,7,-.66,6,2,.22,iron));
-      for(const s of [-1,1])stone.push(box(s*5.8,3.2,0,2.4,9,1.25,blue),box(s*4.12,4,.6,.28,.72,.25,fire,1));
-      // Hewn arch stones, fluted jambs and a lantern on each approach.
-      for(let k=0;k<19;k++){
-        const a=pi*(k+.5)/19,r=4.74;
-        stone.push(M.turnedZ(box(0,r,0,.722,k===9?1.06:.72,1.06,k===9?gold:k%2?"#5d5662":"#435268"),a-pi/2));
-        const last=stone[stone.length-1];M.moved(last,0,4,0);
-      }
-      for(const s of [-1,1]){
-        for(let k=0;k<9;k++)stone.push(box(s*5.72,.42+k*.89,.23,2.24,.82,1.18,k%2?"#425062":"#384357"));
-        for(const y of [1.12,6.28,8.24])stone.push(box(s*5.73,y,.31,2.63,.21,1.38,gold));
-        stone.push(box(s*5.74,4.45,1.04,.71,3.02,.44,iron),box(s*5.74,4.45,1.28,.41,2.67,.19,cream,.95),
-          box(s*5.74,8.51,.31,2.42,.44,1.53,copper),drum(s*5.74,8.74,.31,.47,1.15,cream,.88));
-      }
-      add(portal,medal(2.09),0,8.91,.72);
-      add(portal,mesh(...stone));yield;
+      const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0));
+      add(portal,lining);
+      add(portal,mesh(outcrop(rock,lite)));
+      add(portal,tunnelTrack(side));
+      add(portal,medal(1.87),0,8.94,1.47);
+      yield;
       // A low row of lamp-lit cottages breaks up the cliff face. Keep the
       // portal opening clear, including the outer swing of the coaches.
       for(const sideBank of [-1,1]){
-        const village=[],bluff=M.geometry();
-        // A continuous broken bank under the cottages, tapering at the headland.
-        const samples=lite?19:49;
+        const village=[],bluff=M.geometry(),trees=M.geometry();
+        const span=lite?21:34,samples=lite?40:82;
+        const ground=u=>1.57+Math.sin((u-3)*.24)*1.45+.51*Math.sin(u*.61);
         for(let i=0;i<=samples;i++){
-          const u=i/samples,x=sideBank*(6+u*(lite?17:33));
-          const lip=Math.min(1,(1-u)*6)*(5.03+rock()*.78+1.36*Math.sin((Math.abs(x)-8.9)*.204))-3.62;
-          const inset=rock()*.79+Math.sin(u*15)*.35;
-          const a=M.pushVert(bluff,x,-16,6-inset);
-          M.pushVert(bluff,x,lip-2.6,2.83-inset);
-          M.pushVert(bluff,x,lip,-.22-inset);
-          M.pushVert(bluff,x,lip+.35,-8);
-          if(i)for(let j=0;j<3;j++){
-            const k=a+j,level=18+Math.round(j*5+rock()*14);
-            M.face(bluff,sideBank>0?[k-4,k,k+1,k-3]:[k,k-4,k-3,k+1],[level,level+9,level+18],{emissive:.78});
+          const u=span*i/samples,x=sideBank*(6+u),rise=ground(u)-Math.max(0,u-span+4)*1.1;
+          const inset=rock()*.7+Math.sin(u*1.33)*.3;
+          for(let j=0;j<=7;j++){
+            const y=j===7?rise+.2:rise-(6-j)*1.52-(j===0?7:rock()*.77);
+            const z=j===7?-9:(6-j)*1.21-.36-inset+rock()*.44;
+            const a=M.pushVert(bluff,x,y,z);
+            if(i && j){
+              const v=12+Math.floor(rock()*16+j*1.6);
+              M.face(bluff,sideBank>0?[a-9,a-1,a]:[a,a-1,a-9],[v,v+9,v+20],{emissive:.74});
+              M.face(bluff,sideBank>0?[a-9,a,a-8]:[a-8,a,a-9],[v+4,v+13,v+23],{emissive:.74});
+            }
           }
         }
         village.push(bluff);
-        const firs=M.geometry();
-        for(let i=0;i<(lite?40:92);i++){
-          const x=sideBank*(6.5+rock()*(lite?15:30)),z=-.17+rock()*1.4;
-          const y=.63+1.36*Math.sin((Math.abs(x)-8.9)*.204)-z*1.34;
-          const h=.84+rock()**2*2.51,tone=11+Math.floor(rock()*11);
-          for(let j=0;j<3;j++){
-            const w=h*(.22-j*.047),base=y+h*(j*.26-.2);
-            const a=M.pushVert(firs,x-w,base,z);
-            M.pushVert(firs,x,base+h*(.95-j*.14),z-.04);
-            M.pushVert(firs,x+w,base,z);
-            M.face(firs,[a+2,a+1,a],[tone,tone+14,tone+16],{emissive:.82});
-          }
+        for(let i=0;i<(lite?108:231);i++){
+          const u=1.14+rock()*(span-4),z=rock()*5.48;
+          fir(trees,sideBank*(6+u),ground(u)-1.36-z*1.26,z,.86+rock()**2*3.13,rock);
         }
-        village.push(firs);
-        for(let j=0;j<(lite?4:9);j++){
-          const x=sideBank*(8.9+j*3.14),y=2.96+rand()*.83+Math.sin(j*.64)*1.36,z=-3-rand()*3;
-          village.push(box(x,y-1.46,z,3.13,2.92,3.16,"#363437",.62),box(x,y+.66,z,2.62,1.4,2.29,wood),
-            box(x,y+1.42,z,3,.12,2.65,copper),box(x,y+1.62,z,1.82,.4,2.44,red),box(x+.7,y+2.08,z,.27,.87,.31,wood));
-          for(let k=-1;k<=1;k++)village.push(box(x+k*.73,y+.73,z+1.16,.4,.53,.047,k%2?cream:fire,1));
-          for(const s of [-1,1])village.push(box(x+s*1.17,y+.69,z+1.16,.11,1.36,.09,iron),
-            beam(x+s*1.42,y+1.51,z+1.25,x,y+2.27,z+1.25,.093,copper));
-          for(const s of [-1,1])village.push(M.moved(M.turnedZ(box(0,0,0,1.79,.14,2.73,iron),-s*.482),x+s*.76,y+1.84,z),
-            box(x+s*1.21,y-1.4,z+1.59,.18,2.86,.19,wood),box(x+s*.6,y-.71,z+1.59,.32,.68,.06,copper,.81));
-          village.push(box(x,y+.41,z+1.22,2.74,.084,.21,copper),box(x,y,z+1.58,3.14,.17,.34,wood));
-          if(j%3===1){
-            const h=4+rand()*3;
-            village.push(drum(x+.74,y,z-1.7,.47,h,wood,.32),drum(x+.74,y+h,z-1.7,.56,.24,copper));
-            for(let k=0;k<4;k++)village.push(drum(x+.74,y+h-.31-k*.73,z-1.7,.49,.086,iron));
-          }
+        let u=3.23;
+        while(u<span-3.1){
+          const x=sideBank*(6+u),y=ground(u)+1.23+rand()*.94,z=-3-rand()*2.61;
+          chalet(village,x,y,z,rand,lite);
+          for(let j=0;j<4;j++)fir(trees,x+rand()*3-1.5,y-1.57,z-2,2.3+rock()*4.27,rock);
+          u+=3.93+rand()*1.74;
         }
+        village.push(trees);
         add(portal,mesh(...village));yield;
       }
     }
@@ -775,9 +930,12 @@
       for(let i=0;i<train.length;i++){
         // During the cutaway the tail approaches as one coupled rake.
         const gap=i>=cars.length && impact>=0?Math.max(0,1-impact)*6:0;
-        const n=train[i],z=front+i*(10-.21*brake)+gap;
-        n.visible=Math.abs(z)<54 && i<cars.length+extra;
-        if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11;
+        // Wrap each car inside the mountain. With all four extra cars
+        // the tail is still in one bore as the engine enters the other.
+        const n=train[i],along=front+i*(10-.21*brake)+gap;
+        const z=along>140?along-280:along< -140?along+280:along;
+        n.visible=Math.abs(z)<49+bore+6 && i<cars.length+extra;
+        if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11 && Math.abs(z)<49;
         if(!n.visible)continue;
         if(i){
           const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
