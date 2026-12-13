@@ -44,7 +44,7 @@
   };
   // A square-cut baluster: broad diagonal planes catch warm table light,
   // and the deep neck under its capital leaves an open view between piers.
-  const shaft=(rings,lite)=>{
+  const shaft=(rings,lite,capital=false)=>{
     const g=M.geometry(),plan=[[1,.53],[.53,1],[-.53,1],[-1,.53],[-1,-.53],[-.53,-1],[.53,-1],[1,-.53]];
     let prev;
     for(const [y,w,d,tone] of rings){
@@ -57,7 +57,9 @@
       prev=row;
     }
     M.face(g,prev.slice().reverse(),clear,{emissive:.35});
-    return finish(g,lite,.96);
+    if(!capital)return finish(g,lite,.96);
+    const cluster=M.moved(M.merge(BL.pokerIce.crystalCluster(3,473,.52)),0,.855,.273);
+    return finish(M.merge(g,cluster),lite,.96);
   };
   const build=(deck,lite)=>{
     const {turns,dirs}=sections(path),g=M.geometry();
@@ -68,13 +70,13 @@
       [-topHalf,top,clear,.42],[-.226,1.071,blue,.36],[-.221,1.017,blue,.33],[-.182,.995,blue,.3],[-.182,.965,deep,.26]];
     loft(g,turns,foot);mount(deck,finish(g,lite,.985));
     // Render the solid crown into depth before the translucent column capitals.
-    const cap=M.geometry(),stations=[];
+    const cap=M.geometry(),stations=[],crestParts=[cap];
     for(let i=0;i<dirs.length;i++){
       const [dx,dz,len]=dirs[i],[x,z]=path[i];stations.push(turns[i]);
       // The Canvas painter sorts faces individually. Keep a face local to its baluster bay.
       if(lite)for(let j=1,n=Math.ceil(len/.66);j<n;j++)stations.push([x+dx*len*j/n,z+dz*len*j/n,-dz,dx]);
     }
-    stations.push(turns[0]);loft(cap,stations,crown);mount(deck,finish(cap,lite));
+    stations.push(turns[0]);loft(cap,stations,crown);
     const spindle=shaft([[.145,.132,.128,deep],[.194,.132,.128,clear],[.223,.10,.096,blue],
       [.277,.084,.081,blue],[.347,.133,.121,clear],[.43,.127,.111,blue],
       [.665,.068,.064,blue],[.773,.054,.055,deep],[.842,.075,.071,clear],
@@ -82,7 +84,7 @@
     // A structural lantern pier at every corner, including both sides of the lift.
     // Divide each complete run first. Only the spaces between piers take spindles.
     const pier=shaft([[.125,.261,.261,blue],[.228,.261,.261,clear],[.29,.206,.206,blue],
-      [.785,.206,.206,blue],[.867,.252,.252,clear],[.965,.252,.252,blue]],lite);
+      [.785,.206,.206,blue],[.867,.252,.252,clear],[.965,.252,.252,blue]],lite,true);
     // Measure whole runs, not the short facets that approximate each curve.
     // Anchor both lift returns, the casino corners and the centre of the bay.
     const posts=[],end=dirs.length,apex=path.findIndex((p,i)=>i>0 && p[1]<path[i-1][1] && p[1]<path[i+1][1]);
@@ -98,10 +100,16 @@
         const [dx,dz]=dirs[i],x=path[i][0]+dx*(d-base),z=path[i][1]+dz*(d-base);
         const lamp=j%divisions===0;
         if(lamp)posts.push([x,z]);
+        // Space the pendants in the clear gaps. The path turns within a bay, so follow each spindle.
+        if(!lite || j%4===0){
+          const step=length/(bays*divisions),u=x+dx*step*.5,v=z+dz*step*.5;
+          crestParts.push(M.moved(M.merge(BL.pokerIce.icicles([[-.018,0,0],[.018,0,0]],1,.237,711+j%9)),u,.963,v));
+        }
         mount(deck,lamp?pier:spindle,x,z,Math.atan2(-dz,dx));
       }
       start=stop;
     }
+    mount(deck,finish(M.merge(...crestParts),lite));
     return posts;
   };
   BL.highRollerIce=Object.freeze({build,finish,onTop,topY});

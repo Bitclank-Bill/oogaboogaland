@@ -748,7 +748,7 @@
     const quote=floatingQuote(root,0,4.6,0);
     // Swung a quarter turn out on the west jamb's barrel hinges (-3.34, -35.34): its own hinge collars on their pins,
     // the leaf out into the hall, its face to the west.
-    const vaultDoor = child(root,g.safe.ice,-3,2.26,-33.39);
+    const vaultDoor = child(root,g.safe.body,-3,2.26,-33.39);
     vaultDoor.rotation.y=-Math.PI/2;
     const mechanism=BL.pokerVaultDoor.create(vaultDoor,g.safe,lite,iceChain);
     const aquarium = BL.pokerAquarium.build(lite);

@@ -712,8 +712,8 @@ movements in order on the room clock.
 
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
-The downloadable page plays “Lantern Minuet,” the deck’s original score,
-which also serves as the hosted quartet’s fallback. Outside, the jazz fades
+On the downloadable page, or if the recording stream fails, the quartet
+lowers its bows and takes a quiet break. Outside, the jazz fades
 with distance from the casino entrances and the strings fade with distance
 from the deck. The elevator crossfades between them as the car rises or descends.
 
@@ -721,7 +721,7 @@ The song title stays at the top center while music plays. Hover over it to
 adjust the volume or mute the music. On touchscreens the controls stay visible.
 Tap the title or the brass **Music** plate on the bar to open
 the credits on that track. The board has one page per jazz recording, one for
-each hosted quartet movement when available, and one for “Lantern Minuet.”
+each hosted quartet movement when available.
 
 The speaker panel’s **Music** row controls both programs. The mix dips while a
 table’s playing view is open and briefly dips further when a hand ends at the

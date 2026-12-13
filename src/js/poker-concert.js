@@ -40,7 +40,7 @@
  const lamp=lantern();
  const railTop=BL.pokerTreasuryLayout.rail.top;
  // The pier's gilt cage: a moulded plinth and cornice, turned colonettes at the corners, and on all four faces a
- // framed panel with a diamond medallion, a domed boss and small drops above and below it.
+ // framed panel with a snowflake medallion, a domed boss and small drops above and below it.
  const pierTrim=[box(0,1.125,0,.581,.084,.581,"#704120",.55),box(0,1.174,0,.53,.025,.53,gold,.73),box(0,1.078,0,.556,.016,.556,gold,.72),
    box(0,.922,0,.54,.057,.54,brass,.5),box(0,.888,0,.512,.014,.512,gold,.72),box(0,.956,0,.512,.012,.512,gold,.7),
    box(0,.223,0,.535,.046,.535,brass,.49),box(0,.254,0,.508,.016,.508,gold,.72),box(0,.196,0,.55,.012,.55,gold,.66)];
@@ -50,7 +50,7 @@
  const panel=[box(0,.335,.218,.27,.022,.02,gold,.7),box(0,.835,.218,.27,.022,.02,gold,.7),
    box(-.125,.585,.218,.02,.5,.02,gold,.7),box(.125,.585,.218,.02,.5,.02,gold,.7),
    box(0,.585,.212,.23,.48,.008,"#8a5a26",.4),
-   rot(box(0,0,0,.15,.15,.02,brass,.6),pi/4,0,.585,.222),rot(box(0,0,0,.1,.1,.024,gold,.74),pi/4,0,.585,.226),
+   M.moved(M.merge(BL.pokerIce.snowflake(.111,6,lite,gold)),0,.585,.225),
    M.forward(M.lathe({profile:[[0,0],[.034,0],[.03,.016],[.018,.027],[0,.031]],color:"#fff0c0",emissive:.9,segments:10}),{y:.585,z:.226})];
  for(const s of [-1,1])panel.push(rot(box(0,0,0,.05,.05,.018,gold,.72),pi/4,0,.585+s*.175,.222),
    lat(0,.585+s*.21-.012,.226,[[0,0],[.012,0],[.016,.012],[.008,.024],[0,.024]],gold,.72,6));
@@ -1199,17 +1199,15 @@
  function perform(t,part,detail,calm,movement,look,accent){
    const scored=part && !calm;
    if(scored)BL.pokerPerformance.sample(part,i,t,pose,movement);
-   if(detail>0)read(scored ? part : null,pose.index,t);
+   if(detail>0 && scored)read(part,pose.index,t);
    else leaf.visible=false;
-   // Lantern Minuet retains its original 24-bar pattern on the portable page.
-   const quick=i===0 && Math.floor(t/1.5)%8!==7;
-   const stroke=scored ? pose.bow*.006 : calm ? 0 :
-     Math.sin(t*pi*(quick?4:2)+i*.087)*(i===0?.207:.256);
+   // Between performances use the same parked bow and relaxed grip as a long written rest.
+   const stroke=scored ? pose.bow*.006 : 0;
    const lift=scored ? pose.lift : 0, pizz=scored ? pose.pizz : 0;
    const crossing=scored ? pose.string-1.5 : 0;
    const pressure=scored ? pose.energy : 0;
-   const lower=scored ? pose.lower : 0;
-   const waistHold=lower && pose.waist;
+   const lower=scored ? pose.lower : 1;
+   const waistHold=lower && (scored ? pose.waist : violin);
    const settle=pizz*(1-lower);
    if(chin){
      // Lower the instrument slightly, without pitching the strings.
@@ -1217,7 +1215,7 @@
    }
    const swell=scored ? pose.swell : 0,phrase=scored ? pose.phrase : 0;
    const phase=t*1.58+i*.73;
-   const finish=scored ? pose.finish : 0;
+   const finish=scored ? pose.finish : 1;
    // A preparatory breath travels down the stands before the shared accent.
    // Keep bow contact on the existing score clock.
    const inhale=scored && detail ? detail*BL.pokerPerformance.phrase(movement,t*100+32-i*4)*(1-finish) : 0;
@@ -1357,7 +1355,7 @@
    knuckles.position.z=length;
    let extension=0;
    for(let f=0;f<4;f++){
-     const down=scored ? pose.press[f] : f===0 ? 1 : 0;
+     const down=scored ? pose.press[f] : 0;
      extension=Math.max(extension,down);
      const n=fingers[f],base=n.position;
      // Transform the stop back into palm space. Only the arch turns and

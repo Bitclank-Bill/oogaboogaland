@@ -384,23 +384,6 @@
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
   };
-  // Joined island sign glyphs, carved in relief: glowing white faces, dark cut edges and a dark drop shadow,
-  // so the words read against the bright frost of the shaft.
-  const liftInscription=()=>{
-    const rows=[["HIGH ROLLERS",.078,.285],["MINIMUM 100K CHIPS",.044,-.218]];
-    return M.merge(...rows.flatMap(([words,cell,y])=>{
-      const g=BL.pokerIce.line(words,cell,"#e4ffff",true).geometry,v=g.verts;
-      let front=0;
-      for(let i=2;i<v.length;i+=3)front=Math.max(front,v[i]);
-      for(const f of g.faces){
-        const face=f.i.every(i=>v[i*3+2]>=front-.0001);
-        f.color=face?[250,254,255]:[14,44,64];f.emissive=face?1:.12;
-      }
-      const shadow=BL.pokerIce.line(words,cell,"#061722",true).geometry;
-      for(const f of shadow.faces)f.emissive=.04;
-      return [M.moved(shadow,cell*.3,y-cell*.4,-.004),M.moved(g,0,y,0)];
-    }));
-  };
   // One closed slab. Its end cuts run from the outside corners to the inset inside corners.
   const shaftSlab=(half,height,thickness,color,door)=>{
     const g=M.geometry(),rgb=BL.math.hexToRgb(color),finish={emissive:.32};
@@ -412,9 +395,17 @@
       return outline.map(([x,y])=>M.pushVert(g,x,y,w));
     };
     const outer=ring(0),inner=ring(thickness);
-    // The doorway opens through the bottom edge. Three coplanar quads share its corners and one grain map.
+    // Replace the outer face above the opening with the two cut rows. Keep the
+    // inside wall continuous and share the grain across the entire shaft.
     for(const panel of door?[[0,1,2,7],[2,3,6,7],[3,4,5,6]]:[[0,1,2,3]]){
-      M.face(g,panel.map(i=>outer[i]),rgb,finish);
+      if(door && panel[0]===2){
+        const a=M.pushVert(g,-half,4.28,half),b=M.pushVert(g,half,4.28,half);
+        M.face(g,[a,b,outer[6],outer[7]],rgb,finish);
+      }else if(door){
+        const side=panel[0]===0?-1:1,h=BL.pokerVault.LIFT.doorTop;
+        const a=M.pushVert(g,side*half,h,half);
+        M.face(g,side<0?[outer[0],outer[1],outer[2],a]:[outer[4],outer[5],a,outer[3]],rgb,finish);
+      }else M.face(g,panel.map(i=>outer[i]),rgb,finish);
       M.face(g,panel.map(i=>inner[i]).reverse(),rgb,finish);
     }
     for(let i=0;i<outer.length;i++){
@@ -498,12 +489,19 @@
         for(const [a,b] of bars){a.rotation.z=angle;b.rotation.z=-angle;}
       }
     };
-    const wall=solidIce(shaftSlab(half,height,thickness,blue,false));
+    const kit=BL.pokerIce;
+    const fringe=kit.icicles([[-half,height,half+.026],[half,height,half+.026]],20,.54,148,lite);
+    const wall=solidIce(M.merge(shaftSlab(half,height,thickness,blue,false),fringe));
     for(const yaw of [-Math.PI/2,Math.PI/2,Math.PI])add(root,wall,x,0,z).rotation.y=yaw;
-    const portal=add(root,null,x,0,z),slab=solidIce(shaftSlab(half,height,thickness,blue,true));
-    const lettering=liftInscription();
+    const title=kit.inscription("HIGH ROLLERS",3.86,2*half,3.51,4.28,3.83,blue);
+    const minimum=kit.inscription("MINIMUM 100K CHIPS",3.14,2*half,BL.pokerVault.LIFT.doorTop,3.51,3.29,blue);
+    const portal=add(root,null,x,0,z),slab=solidIce(M.merge(shaftSlab(half,height,thickness,blue,true),fringe,
+      M.moved(M.merge(title.surface,minimum.surface),0,0,half),
+      kit.icicles([[-1.6,3.04,half+.016],[1.6,3.04,half+.016]],17,.32,323,lite)));
+    const lettering=M.moved(M.merge(title.geometry,minimum.geometry),0,0,half);
+    kit.shadeCuts(lettering,slab);
     const frontIce=add(portal,slab);
-    add(frontIce,lettering,0,3.52,half+.012);
+    add(frontIce,lettering);
     const reveal=[cut(3.30,.055,.16,"#f1dcb3",0,3.025,2.38,.012,.88)];
     for(const side of [-1,1])reveal.push(cut(.055,3.05,.22,metal,side*1.64,1.52,2.36,.014));
     add(portal,M.merge(...reveal));

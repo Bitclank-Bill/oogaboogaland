@@ -28,15 +28,15 @@
     return g;
   };
   // The vault's own ice (door, sign, sill and the frost spreading from it) takes the shell's bright frost
-  // (gl-renderer's \`frostSkin\`), which spares the metal and lettering merged with it by their colour.
+  // (gl-renderer's \`frostSkin\`), which spares the metal and gives the recessed lettering a lighter touch.
   const frosted = g => { if (g.imageSurface) g.frostSkin = true; return g; };
   // Fractured prism with an asymmetric broken tip. Winding also works for hanging icicles.
-  const shard = (x, y, z, radius, height, lean, random) => {
+  const shard = (x, y, z, radius, height, lean, random, short=false) => {
     const g = M.geometry(),
       sides = 5,
       rings = [],
       angle = random() * TAU;
-    for (const [level, width] of [[0, 0.78], [0.23, 1], [0.71, 0.49]]) {
+    for (const [level, width] of short ? [[0,1]] : [[0, 0.78], [0.23, 1], [0.71, 0.49]]) {
       const row = [];
       for (let i = 0; i < sides; i++) {
         const a = angle + (TAU * i) / sides;
@@ -55,13 +55,100 @@
     for (let i = 0; i < sides; i++) {
       const k = (i + 1) % sides,
         tone = 2 + Math.floor(random() * 5);
-      for (let j = 0; j < 3; j++) {
-        const f = j === 2 ? [rings[j][i], tip, rings[j][k]] : [rings[j][i], rings[j + 1][i], rings[j + 1][k], rings[j][k]];
-        M.face(g, height > 0 ? f : f.reverse(), rgb(palette[Math.min(6, tone + (j === 2 ? 1 : 0))]), { emissive: 0.33 });
+      for (let j = 0; j < rings.length; j++) {
+        const f = j === rings.length-1 ? [rings[j][i], tip, rings[j][k]] : [rings[j][i], rings[j + 1][i], rings[j + 1][k], rings[j][k]];
+        M.face(g, height > 0 ? f : f.reverse(), rgb(palette[Math.min(short?5:6, tone + (j === 2 ? 1 : 0))]), { emissive: 0.33 });
       }
     }
     return g;
   };
+  // Templates are local to the model cache. Move a copy when baking one into a larger piece.
+  const motif=build=>{
+    const cache=M.scopedMap();
+    return (...args)=>{
+      const key=JSON.stringify(args);
+      if(!cache.has(key))cache.set(key,build(...args));
+      return cache.get(key);
+    };
+  };
+  // A single outward-facing ribbon for each stroke on a flat inlay.
+  const stroke=(g,x,y,u,v,w,color,z=0)=>{
+    const k=w*.5/Math.hypot(u-x,v-y),a=(y-v)*k,b=(u-x)*k;
+    M.face(g,[M.pushVert(g,x-a,y-b,z),M.pushVert(g,u-a,v-b,z),M.pushVert(g,u+a,v+b,z),
+      M.pushVert(g,x+a,y+b,z)],rgb(color),{emissive:.61});
+  };
+  const snowflake=motif((r,arms=6,lite=false,color=palette[5])=>{
+    const g=M.geometry(),hub=[];
+    for(let i=0;i<arms;i++){
+      const a=i*TAU/arms,x=Math.cos(a)*r,y=Math.sin(a)*r;
+      hub.push(M.pushVert(g,x*.21,y*.21,.002));
+      if(lite){stroke(g,0,0,x,y,r*.105,color);continue;}
+      M.face(g,[M.pushVert(g,.052*y,-.052*x,0),M.pushVert(g,.79*x+.085*y,.79*y-.085*x,0),
+        M.pushVert(g,x,y,.035*r),M.pushVert(g,.79*x-.085*y,.79*y+.085*x,0),
+        M.pushVert(g,-.052*y,.052*x,0)],rgb(color),{emissive:.67});
+      for(const t of [.38,.64])for(const side of [-1,1])
+        stroke(g,t*x,t*y,(t+.13)*x-side*.225*y,(t+.13)*y+side*.225*x,.071*r,color);
+    }
+    M.face(g,hub,rgb(color),{emissive:.68});
+    return g;
+  });
+  // Two endpoints in the owner's local frame. Small pendants only need the five taper faces.
+  const icicles=motif((edge,count,maxLen,seed,lite=false)=>{
+    const [a,b]=edge,random=BL.math.mulberry32(seed),parts=[];
+    const n=lite?Math.ceil(count/4):count;
+    for(let i=0;i<n;i++){
+      const t=(i+.25+.5*random())/n,h=maxLen*(.48+.52*Math.sin(t*Math.PI))*(.65+.35*random());
+      parts.push(shard(a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2]),
+        h*.18,-h,(random()-.5)*h*.13,random,true));
+    }
+    return M.merge(...parts);
+  });
+  const frostFern=motif((path,width,seed)=>{
+    const random=BL.math.mulberry32(seed),parts=[];
+    for(let i=1;i<path.length;i++){
+      const [x,y,z]=path[i-1],[u,v,w]=path[i],dx=u-x,dy=v-y,k=width/(Math.hypot(dx,dy)||1);
+      parts.push(M.beam(x,y,z,u,v,w,width*.12,palette[4],.55));
+      for(const side of [-1,1]){
+        const reach=k*(.55+.45*random());
+        parts.push(M.beam(x,y,z,x+reach*(dx-side*dy),y+reach*(dy+side*dx),z,width*.095,palette[5],.6));
+      }
+    }
+    return M.merge(...parts);
+  });
+  const hexPrism=motif((r,h)=>M.lathe({segments:6,color:palette[5],emissive:.54,
+    profile:[[r,0],[r*.83,h*.73],[0,h]]}));
+  const crystalCluster=motif((n,seed,size=1)=>{
+    const parts=[],random=BL.math.mulberry32(seed);
+    n=Math.min(7,Math.max(3,n));
+    for(let i=0;i<n;i++){
+      const c=M.merge(hexPrism(size*(.065+.03*random()),size*(i?.23+.21*random():.52)));
+      parts.push(M.turnedY(M.turnedZ(c,i?.35+.59*random():0),TAU*i/(n-1)));
+    }
+    return M.merge(...parts);
+  });
+  const rimeCrust=motif(path=>{
+    const parts=[],random=BL.math.mulberry32(3971);
+    rimeSeam(parts,path,.078,random);
+    for(const [x,y,z] of path)spray(parts,x,y,z,Math.atan2(x,-y),.115+random()*.087,.044,random);
+    return M.merge(...parts);
+  });
+  const hexLattice=motif((w,h,cell)=>{
+    const g=M.geometry(),pitch=Math.sqrt(3)*cell;
+    // Every shared rib belongs to one cell. Include the exposed halves at the border.
+    const rows=Math.floor((h-2*cell)/(1.5*cell))+1;
+    for(let j=0;j<rows;j++){
+      const y=(j-(rows-1)/2)*cell*1.5,n=Math.floor(w/pitch)-(j%2);
+      for(let i=0;i<n;i++){
+        const x=(i-(n-1)/2)*pitch;
+        for(let k=0;k<6;k++){
+          if(k===1 && i<n-1 || j && (k===2 || k===3) && (j%2 || (k===2?i<n-1:i>0)))continue;
+          const a=k*TAU/6,b=(k+1)*TAU/6;
+          stroke(g,x+cell*Math.sin(a),y+cell*Math.cos(a),x+cell*Math.sin(b),y+cell*Math.cos(b),.062*cell,palette[4]);
+        }
+      }
+    }
+    return g;
+  });
   // A glacier sill connects the circular vault footing to the code intake below it.
   // Cross sections run from buried ice to an overhang. The tears deepen in clusters.
   const intakeRime = (lite, half) => {
@@ -88,10 +175,7 @@
       }
       previous=row;
     }
-    // The pendant tips grow from the underside and leave the packet lanes clear.
-    for(const [u,drop] of [[-.93,.32],[-.81,.27],[-.75,.19],[-.14,.19],[.43,.31],[.49,.23],[.86,.35]]){
-      parts.push(shard(half*u,-drop*.23,.052,.07+random()*.035,-drop,.07*(random()-.5),random));
-    }
+    parts.push(icicles([[-half,.015,.068],[half,.015,.068]],19,.45,4187,lite));
     const sill=frosted(ice(M.merge(...parts),lite));
     sill.castShadow=false;
     return sill;
@@ -111,14 +195,14 @@
     return g;
   };
   const door = lite => {
-    const n = lite ? 32 : 64, count = lite ? 12 : 20, random = BL.math.mulberry32(1983);
+    const n = lite ? 32 : 64, count = lite ? 12 : 20;
     const gold="#d1ab74", brass="#bd8844", steel="#c9d3d8", iron="#3a4750", ink="#19282f";
     const parts=[], frost=[], wheel=[], cam=[];
     const turn=(profile,color,emissive=.34,segments=n)=>M.turnedX(M.lathe({profile,color,segments,emissive}),Math.PI/2);
     const rim=(r,z,w,color)=>turn([[r+w,z],[r,z+.015],[r-w,z]],color,.48);
     const back=g=>M.turnedY(g,Math.PI);
     // Metres from the spindle. The plug spans 55 cm, with a 2.5 mm cut at each shoulder.
-    frost.push(turn([[0,-.25],[2.07,-.25],[2.15,-.18],[2.15,.25],[2.09,.09],[0,.09]],palette[2]));
+    frost.push(turn([[0,-.25],[2.22,-.25],[2.25,-.22],[2.25,.27],[2.22,.30],[2.13,.30],[2.09,.09],[0,.09]],palette[2]));
     for(const [outer,inner,z] of [[2.14,1.96,.30],[1.96,1.75,.258],[1.75,1.65,.216],[1.65,1.59,.174]]){
       parts.push(turn([[outer,z-.05],[outer,z-.0025],[outer-.0025,z],[inner+.0025,z],[inner,z-.0025],[inner,z-.05]],ink));
       parts.push(rim(outer-.012,z,.012,gold));
@@ -126,7 +210,7 @@
     parts.push(turn([[0,.132],[1.60,.132],[1.57,.15],[.95,.15],[.92,.132],[0,.132]],"#263d49"));
     for(const r of [.96,1.59])parts.push(rim(r,.15,.02,gold));
     const legend=(words,cell,radius,up,z,headline=false)=>{
-      const g=engraving(words,cell,headline?"#f6fcff":gold,headline?1:.48),v=g.verts;
+      const g=engraving(words,cell,headline?"#f6fcff":gold,headline?.68:.48),v=g.verts;
       for(let i=0;i<v.length;i+=3){
         const a=v[i]/radius,r=radius+up*v[i+1];
         v[i]=r*Math.sin(a);v[i+1]=up*r*Math.cos(a);v[i+2]=z+.012;
@@ -147,23 +231,31 @@
     for(let i=0;i<6;i++){
       const a=TAU*i/6,x=.8*Math.cos(a),y=.8*Math.sin(a);
       wheel.push(M.beam(0,0,.375,x,y,.39,.088,steel,.52),
-        M.moved(turn([[.055,.41],[.045,.50],[.072,.53],[.072,.565],[.05,.59],[0,.59]],i?brass:gold,.48,lite?6:12),x,y,0));
+        M.moved(M.turnedX(M.merge(hexPrism(.084,.18)),Math.PI/2),x,y,.413));
     }
 
+    wheel.push(M.moved(M.merge(snowflake(.14,6,lite)),0,0,.515));
+    cam.push(M.moved(back(M.merge(snowflake(.81,6,lite))),0,0,-.401));
+    if(!lite){
+      const fern=[];
+      for(let i=-16;i<=16;i++)fern.push([1.84*Math.sin(i*.094),1.84*Math.cos(i*.094),.27]);
+      frost.push(frostFern(fern,.073,376));
+    }
     // One sliding assembly per spoke. Its iron link runs under the cam, its steel
     // piston through the edge of the plug. Local +Y points radially outwards.
     const bar=lite?M.box({w:.12,h:1.28,d:.055,offset:{y:-.78,z:-.29},color:iron,emissive:.4})
       :chip(.135,1.28,.065,0,-.78,-.29,iron,.016,.4);
-    const bolt=M.merge(bar, M.lathe({segments:lite?8:16,color:steel,emissive:.47,
-      profile:[[.106,-.19],[.106,.105],[.09,.144],[.055,.167],[0,.175]]}),
+    const bolt=M.merge(bar, M.moved(M.lathe({segments:lite?8:16,color:steel,emissive:.47,
+      profile:[[.106,-.19],[.106,.105],[.09,.144],[.055,.167],[0,.175]]}),0,0,-.295),
       M.moved(turn([[0,-.347],[.064,-.347],[.075,-.32]],gold,.47,lite?6:12),0,-.53,0));
     parts.push(back(turn([[1.88,.27],[1.81,.253],[0,.253]],"#172529")));
     for(let i=0;i<count;i++){
       const a=TAU*i/count;
       parts.push(M.turnedZ(chip(.22,.24,.13,0,1.86,-.31,brass,.024),a));
-      if(i%3===0)for(let j=0;j<(lite?1:3);j++)
-        frost.push(M.turnedZ(shard(.068*(j-1),2.115,.063,.045,.115+.05*random(),.04,random),a));
     }
+    // A shared patch of frozen steel rides with its piston, even at full retraction.
+    const crust=icicles([[-.075,0,0],[.075,0,0]],4,.108,1983,lite);
+    frost.push(icicles([[-.54,-2.085,-.28],[.54,-2.085,-.28]],13,.106,984,lite));
     // Inspection frame and the six slotted tracks, cut dark against the brass.
     parts.push(back(turn([[2.02,.25],[2.02,.44],[1.985,.49],[1.93,.49],[1.89,.455],[1.89,.25]],brass)),
       back(rim(1.95,.49,.019,gold)));
@@ -181,37 +273,50 @@
       parts.push(M.turnedZ(M.box({w:.013,h:i%5===2?.092:.043,d:.012,color:gold,emissive:.55,
         offset:{y:1.748,z:-.277}}),a));
     }
-    const dials=lite?2:4, lockX=.48, lockY=1.16, width=dials*.32+.14;
+    const dials=lite?2:4, lockX=.4, lockY=1.12, half=dials*.16+.04;
     const plaque=(words,cell,x,y,z)=>M.moved(back(engraving(words,cell,gold,.48)),x,y,z);
-    parts.push(chip(width,.59,.08,lockX,lockY+.082,-.375,steel,.032),
-      chip(width-.055,.53,.025,lockX,lockY+.082,-.421,ink,.01),
-      plaque("TIME LOCK · nLockTime",lite?.0085:.015,lockX,lockY+.253,-.438),
+    const housing=(w,h,z,depth,color)=>M.moved(M.prism([[-w-.14,0],[-w,-h],[w,-h],[w+.14,0],
+      [w,h],[-w,h]],depth,color,.45),lockX,lockY+.08,z);
+    parts.push(housing(half,.31,-.375,.08,steel),housing(half-.025,.281,-.421,.025,ink),
+      plaque("TIME LOCK · nLockTime",lite?.0085:.015,lockX,lockY+.226,-.442),
       chip(1.97,.26,.075,0,-1.28,-.39,brass,.025),chip(1.89,.202,.018,0,-1.28,-.431,ink,.008),
       plaque("GENESIS VAULT · EST. BLOCK 0",.016,0,-1.28,-.445));
-    for(let i=0;i<dials;i++)parts.push(M.moved(back(turn([[.151,.434],[.14,.464],[.113,.464],[.103,.434]],gold,.5,lite?12:24)),
-      lockX+((dials-1)/2-i)*.32,lockY,0));
+    for(let i=0;i<dials;i++){
+      const x=lockX+((dials-1)/2-i)*.32;
+      parts.push(M.moved(back(turn([[.165,.434],[.155,.454],[.109,.454]],steel,.54,6)),x,lockY,0),
+        M.moved(back(turn([[.13,.454],[.12,.464],[.103,.464],[.096,.434]],gold,.5,lite?12:24)),x,lockY,0));
+    }
     for(const side of [-1,1]){
       parts.push(M.moved(turn([[0,-.45],[.037,-.45],[.048,-.431]],steel,.5,8),side*.885,-1.28,0));
-      for(const end of [-1,1])parts.push(M.moved(turn([[0,-.45],[.017,-.45],[.022,-.431]],gold,.5,8),
-        lockX+side*(width/2-.065),lockY+.082+end*.23,0));
+      frost.push(M.moved(M.merge(crystalCluster(3,587,.28)),lockX+side*(half-.04),lockY+.34,-.406));
     }
     const glass=lite?null:back(turn([[1.91,.473],[0,.473]],"#93bac3",.24));
     if(glass){glass.glassOpacity=.18;glass.glassGrazing=.6;}
 
     // The treasury's pins are 34 cm west of the leaf and 1.95 m behind its axis.
     for(const y of [1.06-2.26,3.54-2.26]){
-      parts.push(chip(.52,.23,.36,-1.86,y,.172,"#89684e",.045));
-      for(const dy of [-.144,0,.144])parts.push(M.moved(M.lathe({segments:lite?8:16,
-        profile:[[.19,-.068],[.218,-.051],[.218,.051],[.19,.068]],color:dy?brass:gold}),-1.95,y+dy,.34));
+      // The fork sits between the two cheeks of the fixed bearing. Its shoe stops
+      // on the top step, clear of the die. A steel key runs the length of the arm.
+      parts.push(chip(.59,.205,.42,-1.865,y,.145,iron,.038),
+        chip(.52,.154,.072,-1.79,y,.365,brass,.024),
+        chip(.39,.059,.021,-1.76,y,.407,steel,.01));
+      for(const dy of [-.16,0,.16])parts.push(M.moved(M.lathe({segments:lite?8:16,
+        profile:[[.19,-.077],[.231,-.057],[.231,.057],[.19,.077]],color:dy?brass:steel,emissive:.46}),-1.95,y+dy,.34));
+      parts.push(M.moved(turn([[.092,.405],[.082,.431],[0,.431]],gold,.5,6),-1.588,y,0));
     }
     if(!lite){
       const path=[];
-      for(let i=0;i<=16;i++){
-        const a=(i-8)*.093,x=-2.045*Math.cos(a),y=2.045*Math.sin(a);
-        path.push([x,y,-.41]);
-        spray(frost,x,y,-.395,1.2-a,.17+random()*.24,.085,random);
+      for(let i=-6;i<=6;i++){
+        const a=i*.107;
+        path.push([-2.073*Math.cos(a),2.073*Math.sin(a),-.419]);
       }
-      rimeSeam(frost,path,.104,random);
+      frost.push(rimeCrust(path),frostFern(path,.115,472));
+      const border=back(M.merge(hexLattice(TAU*1.96,.09,.043))),v=border.verts;
+      for(let i=0;i<v.length;i+=3){
+        const a=v[i]/1.96,r=1.96+v[i+1];
+        v[i]=r*Math.sin(a);v[i+1]=r*Math.cos(a);v[i+2]=-.51;
+      }
+      frost.push(border);
     }
     // A painter cannot sort a long bar against the centre of an entire disc.
     // Stack the faces at the spindle, in order of relief, as for the cards.
@@ -225,9 +330,10 @@
       }
       return BL.pokerMarble.staticMesh(g);
     };
-    const metal=g=>{g.castShadow=false;return pack(g);};
-    return {body:metal(M.merge(...parts)),ice:pack(frosted(ice(M.merge(...frost),lite))),bolt:metal(bolt),cam:metal(M.merge(...cam)),
-      wheel:metal(M.merge(...wheel)),glass,count,dials,lockX,lockY};
+    const finish=g=>{g.castShadow=false;return pack(frosted(ice(g,lite)));};
+    bolt.castShadow=false;
+    return {body:finish(M.merge(...parts,...frost)),bolt:pack(bolt),crust:finish(M.merge(crust)),cam:finish(M.merge(...cam)),
+      wheel:finish(M.merge(...wheel)),glass,count,dials,lockX,lockY};
   };
   // Centre the visible carving, including the date's separator, using ink bounds rather than the font's trailing advance.
   const line = (text, cell, color, lite) => {
@@ -288,9 +394,9 @@
     // it follows the second, inset facade; the branches stay behind the bar fittings.
     const front = (x,y) => {
       const facade = clamp(1-Math.max(glass.left-x,x-glass.right,0)/.85,0,1);
-      const surround = clamp(1-Math.max(Math.abs(x)-2.6,0)/1.1,0,1);
+      const surround = clamp(1-Math.max(Math.abs(x)-3.9,0)/1.1,0,1);
       const board = clamp(1-Math.max(Math.abs(x)-6.3,Math.abs(y-6.4)-1.55,0)/1.05,0,1);
-      return .045 + Math.max(facade*(G.END_Z+glass.z), surround*.83, board*.63);
+      return .045 + Math.max(facade*(G.END_Z+glass.z), surround*.46, board*.63);
     };
     const height = (x,y) => clamp(y,.10,G.HEAD-.08);
     // Frost collects under the cornice and fans down the cold panes. Deep pockets meet the main
@@ -369,7 +475,27 @@
       sheet([[-11.1,5.1,.46],[x+6.72,6.85,.42],[x+5.58,7.17,.56],[x+4.99,6.18,.37],[x+4.75,4.53,.13]],true);
 
     }
-    const frozen=frosted(ice(M.merge(...parts),lite));
+    // Cut the complete sheet, including every fork and spray, at the outside
+    // of its jamb. Interpolate crossing edges so the glass meets the frame.
+    const mesh=M.merge(...parts),v=mesh.verts,edge=4.15;
+    const distance=i=>outward*v[i*3]-edge;
+    mesh.faces=mesh.faces.filter(f=>{
+      if(f.i.every(i=>distance(i)>=0))return true;
+      const cut=[];
+      let prev=f.i.at(-1),a=distance(prev);
+      for(const i of f.i){
+        const b=distance(i);
+        if(a*b<0){
+          const t=a/(a-b),j=prev*3,k=i*3;
+          cut.push(M.pushVert(mesh,edge*outward,v[j+1]+(v[k+1]-v[j+1])*t,v[j+2]+(v[k+2]-v[j+2])*t));
+        }
+        if(b>=0)cut.push(i);
+        prev=i;a=b;
+      }
+      f.i=cut;
+      return cut.length>=3;
+    });
+    const frozen=frosted(ice(mesh,lite));
     // Frost scatters light while the basin remains visible through the thin sheets.
     frozen.glassOpacity=.79; frozen.glassGrazing=.12; frozen.castShadow=false;
     return frozen;
@@ -455,52 +581,83 @@
     }
     return ice(M.merge(...parts),lite);
   };
-  const sign = lite => {
-    const parts = [],
-      random = BL.math.mulberry32(10309);
-    for (const [w, h, z, c] of [[12.95, 3.27, -0.09, 3], [12.72, 3.1, 0.04, 5], [12.48, 2.9, 0.14, 1], [12.2, 2.69, 0.19, 0]])
-      parts.push(chip(w, h, 0.22, 0, 0, z, palette[c], 0.1));
-    for (const side of [-1, 1])
-      for (const up of [-1, 1]) {
-        // Fern frost grows toward the lettering from four symmetrical corners.
-        for (let i = 0; i < (lite ? 6 : 13); i++) {
-          const t = i / 13,
-            x = side * (6.02 - 0.7 * t),
-            y = up * (1.2 - 0.65 * t);
-          parts.push(
-            M.beam(x, y, 0.317, x - side * 0.23, y + up * 0.075, 0.318, 0.023, palette[5]),
-            M.beam(x, y, 0.319, x + side * 0.045, y - up * 0.23, 0.319, 0.018, palette[4])
-          );
-        }
-        parts.push(M.beam(side * 6.05, up * 1.23, 0.32, side * 5.31, up * 0.55, 0.32, 0.027, palette[5]));
-        for (let i = 0; i < 3; i++)
-          parts.push(shard(side * (6.18 + i * 0.08), up * (1.34 - 0.13 * i), 0.075, 0.09, up * (0.24 + 0.05 * i), side * 0.11, random));
-      }
-    // Overlapping fans follow the entire rim, with deeper growth at the
-    // corners and scattered upright, oblique and hanging tips between them.
-    for(const up of [-1,1]){
-      const path=[],groups=lite?16:31;
-      for(let j=0;j<=groups;j++){
-        const u=j/groups,x=(2*u-1)*6.36,corner=Math.abs(2*u-1)**3;
-        const y=up*(1.50+.04*Math.sin(j*1.7)),z=.22+.065*random();
-        path.push([x,y,z]);
-        for(let k=0;k<(lite?1:2)+(corner>.55?1:0);k++){
-          const length=.19+.49*random()+.41*corner,radius=.10+length*.14;
-          spray(parts,x+(random()-.5)*.22,y,z+.04*random(),(up>0?0:Math.PI)+(random()-.5)*1.65,length,radius,random);
-        }
-      }
-      rimeSeam(parts,path,.18,random);
+  // Cut the island's five-row alphabet into the wall. Keep a common square
+  // pitch even for the wider G, M and N. Each row fills only the uncut spans.
+  const inscription=(words,width,span,bottom,top,y,color=palette[2],gold=false)=>{
+    const surface=M.geometry(),geometry=M.geometry(),glyphs=BL.hubModels.SIGN_GLYPHS;
+    const rows=["","","","",""];
+    for(const ch of words)for(let r=0;r<5;r++){
+      if(rows[r])rows[r]+="0";
+      rows[r]+=ch===" "?"00":glyphs[ch][r];
     }
+    const cell=width/rows[0].length,depth=-.31*cell,bevel=.17*cell;
+    const wall=rgb(color);
+    const tones=(gold?["#f2d68f","#997445","#473516","#997445","#dfa960"]:
+      ["#536a74","#2e4652","#0f2330","#233944",palette[5]]).map(rgb);
+    const rect=(g,l,b,r,t,z)=>[M.pushVert(g,l,b,z),M.pushVert(g,r,b,z),M.pushVert(g,r,t,z),M.pushVert(g,l,t,z)];
+    const field=(l,b,r,t)=>{
+      if(r>l && t>b)M.face(surface,rect(surface,l,b,r,t,0),wall,{emissive:.34});
+    };
+    field(-span/2,bottom,span/2,y-2.5*cell);
+    field(-span/2,y+2.5*cell,span/2,top);
+    const filled=(x,r)=>rows[r]?.[x]==="1";
+    for(let r=0;r<5;r++){
+      const row=rows[r],b=y+(1.5-r)*cell,t=y+(2.5-r)*cell;
+      let start=-span/2;
+      for(let i=0;i<row.length;i++)if(row[i]==="1"){
+        const l=i*cell-width/2,h=(i+1)*cell-width/2;
+        if(i===0 || row[i-1]==="0")field(start,b,l,t);
+        // Join adjacent squares into one stroke. At a re-entrant corner
+        // all three squares share the same inset corner of the bed.
+        const lip=rect(geometry,l,b,h,t,0),bed=[];
+        const neighbours=[filled(i,r+1),filled(i+1,r),filled(i,r-1),filled(i-1,r)];
+        for(let j=0;j<4;j++){
+          const dx=j===0 || j===3?-1:1,dy=j<2?-1:1;
+          const across=filled(i+dx,r),along=filled(i,r-dy),diagonal=filled(i+dx,r-dy);
+          const u=across?Number(along)-Number(diagonal):1;
+          const v=along?Number(across)-Number(diagonal):1;
+          bed.push(M.pushVert(geometry,(dx<0?l:h)-dx*u*bevel,(dy<0?b:t)-dy*v*bevel,depth));
+        }
+        for(let j=0;j<4;j++)if(!neighbours[j]){
+          const k=(j+1)%4;
+          M.face(geometry,[lip[j],lip[k],bed[k],bed[j]],tones[j],{emissive:j===0?.55:.26});
+        }
+        M.face(geometry,bed,tones[4],{emissive:gold?.58:.34});
+        start=h;
+      }
+      field(start,b,span/2,t);
+    }
+    return {surface,geometry};
+  };
+  // In the wall's coordinates the mineral veins continue through the recess.
+  // The polished bed catches more light. The steep sides stay in shadow.
+  const shadeCuts=(letters,wall)=>{
+    if(wall.imageSurface){
+      letters.imageSurface=wall.imageSurface;
+      letters.frostSkin=1.32;
+    }
+  };
+  // The inscription is cut directly into the ice between arch and cornice.
+  // Taper the two shoulders back into the existing frost sheets over the end glass.
+  const sign=(lite,y)=>{
+    const G=BL.pokerGlazing,top=G.HEAD-y,base=5.45-y;
+    const title=inscription("GENESIS VAULT",10.72,11.9,base,top,0,lite?palette[3]:palette[2]);
+    const g=title.surface;
     for(const side of [-1,1]){
-      const path=[];
-      for(let j=0,n=lite?5:10;j<=n;j++){
-        const y=(2*j/n-1)*1.49,x=side*(6.33+.035*Math.sin(4*y));
-        path.push([x,y,.23]);
-        spray(parts,x,y,.24,-side*(.75+.95*random()),.27+.49*random(),.12+.10*random(),random);
+      let last;
+      for(const [x,fall,rise,depth] of [[5.95,0,0,0],[6.6,-.18,0,-.082],[7.83,.12,.16,-.35],
+        [8.56,-.49,.34,-.43],[10.22,.68,.91,-.54],[12.3,.98,1.33,-1.08]]){
+        const row=[M.pushVert(g,x*side,base+fall,depth),M.pushVert(g,x*side,top-rise,depth)];
+        if(last){
+          const ids=[last[0],row[0],row[1],last[1]];
+          M.face(g,side>0?ids:ids.reverse(),rgb(palette[lite && x<8?3:2]),{emissive:.34});
+        }
+        last=row;
       }
-      rimeSeam(parts,path,.17,random);
     }
-    return frosted(ice(M.merge(...parts), lite));
+    frosted(ice(g,lite));
+    shadeCuts(title.geometry,g);
+    return title;
   };
   // Behind each alcove (`alcoves`, room-local { x, z }, x at the alcove's mouth) the shell is pushed back to `DENT`
   // from the middle, fully within `reach` along the wall and below 2.4 m, easing out over the next half metre and up to
@@ -867,5 +1024,5 @@
     for (const f of bolts.faces) f.emissive = 1;
     return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ material:ice, frosted, GENESIS, door, intakeRime, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
+  BL.pokerIce = Object.freeze({ material:ice, frosted, snowflake, icicles, frostFern, hexPrism, crystalCluster, rimeCrust, hexLattice, GENESIS, door, intakeRime, sign, inscription, shadeCuts, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

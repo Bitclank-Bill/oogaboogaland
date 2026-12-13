@@ -40307,7 +40307,7 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
       const music = BL.pokerMusicSpace;
       const want = P.audio.loungeTracks.map(t => '"' + t.title + '" ' + t.by);
       if (music.recordings) want.push(...music.quartet.map(t => t.title + " · " + t.by));
-      want.push(music.track.title + " · " + music.track.by);
+      const resting = !!music.recordings || (P.audio.quartetTime === null && P.audio.quartetScore === null);
       const start = want.indexOf(seen[0]), open = modal.open;
       // Opening on the current track, page through the entire program and back to that track.
       for (let k = 0; k < want.length; k++) {
@@ -40315,7 +40315,7 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
         B.advance(1 / 30, 1 / 30); seen.push(caption());
       }
       D.hud.closeBoard();
-      return { open, seen, want, ok: open && P.audio.loungeTracks.length === 3 && start >= 0 &&
+      return { open, seen, want, ok: resting && open && P.audio.loungeTracks.length === 3 && start >= 0 &&
         P.audio.credits.length === want.length && seen.every((c, i) => c === want[(start + i) % want.length]) };
     })();
     // Regression: Escape during the lift fell through to leaving the room; it puts the guest down instead.
@@ -41213,14 +41213,19 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
       p.calm = false;
       const start = now;
       block(); sample(start);
+      const mechanism=room.hall.mechanism,door=room.hall.vaultDoor;
+      const unitScale=door.scale.x===1 && door.scale.y===1 && door.scale.z===1;
+      const live=unitScale && mechanism.height===height && mechanism.height===room.hall.clock.height;
       const stages = [350,1150,4300,14600,15020].map(ms => sample(start + ms));
       const dark = room.rays.every(n => !n.visible);
       p.calm = true;
       const next = now;
       block(); sample(next);
-      return {stages, dark, calm:sample(next+350), end:sample(next+15020)};
+      const snapped=mechanism.height===height && mechanism.board().count===4;
+      return {stages, dark, live, snapped, calm:sample(next+350), end:sample(next+15020)};
     } finally {Date.now = originalNow; p.calm = originalCalm;}
   })()`);
+  record("poker vault: a unit-scale plug follows the clock and the next quiet tip with one four-page time lock", show.live && show.snapped, JSON.stringify(show));
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
   const entrance = await b.evaluate(`(() => {
@@ -41537,8 +41542,12 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
     await until(`document.getElementById("htlc-lock").open`);
     record("cold storage: the signer names its inspection and the overlapping coin prompt opens the padlock",
       signerHint==="Offline signer · Space: inspect" && coinHint==="Frozen coin · Space: try the padlock",JSON.stringify({signerHint,coinHint}));
+    // Escape clears .open before the browser dispatches close. The close handler
+    // restores pilot input, which the next Space needs even on a slow frame.
+    await b.evaluate(`document.getElementById("htlc-lock").addEventListener("close", () => { window.__lockClosed = true; }, { once: true })`);
     await press("Escape", "Escape", 27);
-    await until('!document.getElementById("htlc-lock").open');
+    const released = await until('window.__lockClosed && !document.getElementById("htlc-lock").open');
+    record("cold storage: the padlock dispatches close before the next interaction", released);
     // The movement check below needs clear floor between the chair and the front of the room.
     await b.evaluate(coldStorageAt(3.6, 2.2, false));
     await press(" ", "Space", 32);
@@ -47384,7 +47393,11 @@ const pokerGlazingChecks = (BL) => {
       const facade=BL.pokerTimelineGlass.facade(S.createNode(),set);
       S.updateWorld(facade,null);
       trisUnder(facade, () => true, walls);
+      const firstFrost=walls.length;
       for(const n of env.children)if(g.vaultRime.includes(n.geometry))tris(n,walls);
+      const frost=walls.slice(firstFrost);
+      record(`poker vault: frost stays outside both door jambs (${tag})`,
+        frost.length>0 && frost.every(t=>t.every(q=>q[0]<=-3.9) || t.every(q=>q[0]>=3.9)));
       // Bucketed for speed: a ray from inside leaves the glass line's box through one wall or the top, so it is tested
       // against what stands within 1.5 m of that wall plus everything over 8.5 m (cornice, vault, lunettes, heads), which
       // holds every face it can meet first.
@@ -47502,7 +47515,7 @@ const pokerGlazingChecks = (BL) => {
     P.setLite(false);
     {
       const room = rooms[0], env = room.root.children[0], g = P.geometry();
-      // Measure the visible letter faces in the frame, independently of the font's advance.
+      // Measure the visible letter faces in the field, independently of the font's advance.
       const frame = env.children.find(n => n.geometry === g.vaultSign);
       const title = env.children.find(n => n.geometry === g.title.geometry);
       const span = (n,axis) => {
@@ -47513,6 +47526,8 @@ const pokerGlazingChecks = (BL) => {
       };
       const centred = n => Math.abs(span(n,0).reduce((a,b)=>a+b,0) / 2 - frame.position.x) < 1e-6;
       const field = !!frame && frame.position.x===0 && !!title && centred(title) &&
+        span(title,2)[0]<frame.position.z &&
+        Math.abs(span(title,2)[1]-frame.position.z)<1e-6 &&
         Math.abs((span(title,1)[1] + span(title,1)[0]) / 2 - frame.position.y) < 1e-6 &&
         span(title,0)[0] > span(frame,0)[0] + 0.4 && span(title,0)[1] < span(frame,0)[1] - 0.4;
       const BM = BL.bifrostModels, glazingTris = trisUnder(room.glazing.root), glz = glazingTris.flat();
@@ -47521,7 +47536,7 @@ const pokerGlazingChecks = (BL) => {
       const placed = field &&
         P.REAR_WALL_Z === 36.5 && Math.abs(P.PORTAL_Z - (36.5 - BM.MIRROR_Z - 0.05)) < 1e-12 && Math.abs(P.EXIT_Z - (P.PORTAL_Z + BM.MIRROR_Z)) < 1e-12 &&
         G.PORTAL_Z === P.PORTAL_Z && Math.abs(G.BOARD_Y - boardY) < 1e-12 && inMirror.length === 0 && inBoard.length === 0;
-      record("poker glazing: the frosted lettering is centred in its frame and the glazing clears the mirror and its board",
+      record("poker glazing: the recessed lettering is centred and the glazing clears the mirror and its board",
         placed, JSON.stringify({ field, inMirror: inMirror.length, inBoard: inBoard.length }));
       // Both central bays open to the terrace.
       const cols = env.children.filter(n => n.geometry === g.column && g.column === K.column({ h: 8.8 }));
@@ -56604,7 +56619,8 @@ const raceRigChecks = async () => {
     // Only moonlitWater changes, for reflected stars, plankton and the new lamp positions.
     // The offshore-only moonlitWater path filters the casino window and lower lamp glints.
     // Attenuate distant underwater piers only for views above the moonlit surface.
-    "2882af773078ae92e1dbadfeec0f36145e9597745984ebb64b530bd21c341880",
+    // The Genesis Vault adds the opt-in uFrostSkin mineral pass to the shared fragment shader.
+    "e0171651b4008c889536d3fd914328adce0e72953e4c4cf0d16ca8a43c61c991",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

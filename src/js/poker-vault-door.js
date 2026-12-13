@@ -91,32 +91,38 @@
   };
   const create=(root,g,lite,display)=>{
     const {count,dials,lockX,lockY}=g, bolts=[], rollers=[], stops=new Float32Array(count*4);
-    const body=add(root,g.body),cam=add(root,g.cam),wheel=add(root,g.wheel);
+    const body=root,cam=add(root,g.cam),wheel=add(root,g.wheel);
     if(lite)cam.layerAnchor=root;
     if(g.glass)add(root,g.glass);
     for(let i=0;i<count;i++){
       const a=TAU*i/count, x=-Math.sin(a),y=Math.cos(a),k=i*4;
-      stops[k]=x*2.14;stops[k+1]=y*2.14;stops[k+2]=x*2.08;stops[k+3]=y*2.08;
+      stops[k]=x*2.04;stops[k+1]=y*2.04;stops[k+2]=x*1.98;stops[k+3]=y*1.98;
       const b=add(root,g.bolt,stops[k],stops[k+1]);
       b.rotation.z=a;
       if(lite)b.layerAnchor=root;
+      if(i%3===0 || (i>=count/2-2 && i<count/2+2)){
+        const tip=add(b,g.crust,0,.066,-.39);
+        tip.rotation.z=Math.PI;
+        if(lite)tip.layerAnchor=root;
+      }
       bolts.push(b);
     }
     const strip=drum();
+    if(lite)for(const face of strip.faces)face.layer=450;
 
     for(let i=0;i<dials;i++){
       const mount=add(root,null,lockX+((dials-1)/2-i)*.32,lockY,-.209);
       mount.rotation.z=Math.PI/2;
       const roller=add(mount,null);
-      const face=add(roller,lite?{...strip,faces:strip.faces.map(f=>({...f}))}:strip,0,0,-radius);
+      const face=add(roller,lite?{...strip,faces:[strip.faces[0]]}:strip,0,0,-radius);
       if(lite)face.layerAnchor=root;
       rollers.push(roller);
     }
     const pickRay=ray=>{
       if(ray.dx>=0)return Infinity;
       const p=root.position,t=(p.x+.47-ray.ox)/ray.dx;
-      return Math.abs(ray.oz+t*ray.dz-p.z-lockX)<dials*.16+.07 &&
-        Math.abs(ray.oy+t*ray.dy-p.y-lockY-.082)<.295 ? t : Infinity;
+      return Math.abs(ray.oz+t*ray.dz-p.z-lockX)<dials*.16+.16 &&
+        Math.abs(ray.oy+t*ray.dy-p.y-lockY-.08)<.31 ? t : Infinity;
     };
     const near=actor=>{
       const p=actor.position,dx=root.position.x-p.x,dz=root.position.z-p.z,yaw=actor.rotation.y;
@@ -130,11 +136,8 @@
       const p=place(i),a=Math.floor(from/p)%10,b=Math.floor(height/p)%10;
       const value=t===1?b:a+t*((b-a+10)%10);
       rollers[i].rotation.y=(value-4.5)*digit;
-      // Canvas paints the nearest numeral above the case and the rest behind it.
-      if(lite){
-        const faces=rollers[i].children[0].geometry.faces;
-        for(let j=0;j<10;j++)faces[j].layer=j===Math.round(value)%10?450:-1;
-      }
+      // A painter has no depth buffer to hide the far side of a drum.
+      if(lite)rollers[i].children[0].geometry.faces[0]=strip.faces[Math.round(value)%10];
     };
     const rest=()=>{
       for(let i=0;i<count;i++){
@@ -153,7 +156,7 @@
       audio.cue("breath",p.x,p.z);
       for(let i=0;i<10;i++){
         const k=4*Math.floor(i*count/10),x=stops[k],y=stops[k+1];
-        fx.puff(p.x,p.y+1.07*y,p.z+1.07*x,.32,.43+y*.16,.18*x,.76);
+        fx.puff(p.x+.38,p.y+1.08*y,p.z+1.08*x,.32,.43+y*.16,.18*x,.76,true);
       }
     };
     const tip=(value,quiet,fx,audio)=>{
