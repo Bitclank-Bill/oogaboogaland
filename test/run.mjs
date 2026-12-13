@@ -41159,6 +41159,32 @@ scene("poker", { label: "join live", query: "character=portlandhodl", opts: { mo
 scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });
 scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
 scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(false)] });
+scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
+  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, ride to the foundry and earn a shift stamp",
+  run:async b=>{
+    const result=await b.evaluate(`(() => {
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway;
+      const act=()=>d.pilot.action(),advance=s=>__ooga.advance(s,.05);
+      const press=name=>{
+        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>n.textContent===name);
+        if(!b)throw Error("No railway action "+name);
+        b.click();
+      };
+      p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();advance(4);
+      const boarded=j.aboard && Math.abs(p.x-R.cab)<1;
+      act();press("Pull emergency brake");advance(.2);
+      act();press("Exit at foundry");advance(.3);
+      const landed=!j.aboard && p.x>R.edge+26;
+      act();press("Work a shift");
+      for(const answer of ["Accept","Reject","Accept","Reject","Accept"])press(answer);
+      press("Close");
+      const before=j.ticket.run,now=BL.net.serverNow();
+      j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
+      return {boarded,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
+    })()`);
+    record("Station 21: board and disembark, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+  }
+}] });
 scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{
   name: "terrace occupied seats", why: "regression: a player can watch, take an NPC's exact chair, open setup and stand back on the deck at every terrace table",
   run: async b => {
