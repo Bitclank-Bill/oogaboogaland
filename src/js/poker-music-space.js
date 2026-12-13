@@ -32,6 +32,15 @@
       const deck = Math.hypot(max(0,-BL.pokerTreasuryLayout.outline.clearance(x,z)), y-b.deck);
       out.strings = roll(deck, 26);
     }
+    // Full level at the front tables, half amplitude 24 m out. Apply
+    // before the door/lift mix reaches the speakers so crossing a threshold
+    // at the far end cannot suddenly bring the band back to full volume.
+    if(out.jazz>0){
+      const stage=BL.pokerJazz.stand,dx=stage.x-x,dz=stage.z-z;
+      const distance=Math.hypot(dx,dz),far=max(0,distance-8)/16;
+      out.jazz/=1+far*far;
+      if(place==="hall" && car==null)out.pan=.23*(dz*ear.fx-dx*ear.fz)/max(7,distance);
+    }
     return out;
   };
   const quartet = Object.freeze([
@@ -40,9 +49,25 @@
     { key:"mozart-minuetto", title:"Mozart · Minuetto, K. 421", by:"Musopen String Quartet" },
     { key:"dvorak-lento", title:"Dvořák · Lento, Op. 96", by:"Musopen String Quartet" }
   ]);
+  const macLeod = { by:"Kevin MacLeod (incompetech.com)", licence:"CC BY 4.0", url:"https://creativecommons.org/licenses/by/4.0/" };
+  const otomusu = { by:"Otomusu", licence:"Otomusu terms", url:"https://www.otomusu.com/en/license/" };
+  const nomads = { by:"William Ross Chernoff’s Nomads", licence:"CC BY 4.0", url:macLeod.url };
+  const peters = { by:"Geoff Peters (gpeters.com)", licence:"CC BY 3.0", url:"https://creativecommons.org/licenses/by/3.0/" };
   const jazz = [
-    ["guy", "I Knew a Guy"], ["backbay", "Backbay Lounge"], ["docks", "Night on the Docks - Sax"]
-  ].map(([key,title]) => Object.freeze({ key, title, by:"Kevin MacLeod (incompetech.com)",
-    licence:"CC BY 4.0", url:"https://creativecommons.org/licenses/by/4.0/" }));
-  BL.pokerMusicSpace = { spatial, quartet, jazz, track: Object.freeze({ key:"lantern", title:"Lantern Minuet", by:"Ember Den Quartet" }) };
+    ["swing", "Late Night Swing Lounge", "trumpet", otomusu, 120, "upright", "brushes"],
+    ["fourway", "Four-Way", "trumpet", nomads, 104, "electric", "sticks"],
+    ["midnight", "Saxophone at the Midnight Bar", "sax", otomusu, 80, "upright", "brushes"],
+    ["shadows", "In Shadows", "trumpet", nomads, 78, "electric", "sticks"],
+    ["rain", "Rain at the Detective Agency", "muted", otomusu, 72, "upright", "brushes"],
+    ["joy", "Joy", null, peters, 184, "upright", "sticks"],
+    ["fireside", "Fireside Jazz on a Snowy Night", "muted", otomusu, 81, "upright", "brushes"],
+    ["docks", "Night on the Docks - Sax", "sax", macLeod, 0, null, null]
+  ].map(([key,title,horn,credit,bpm,bass,kit]) => Object.freeze({ key, title, horn, ...credit, bpm, bass, kit }));
+  function jazzSlot(time) {
+    const starts = BL.pokerJazzProgram.starts;
+    let i = starts.length - 1;
+    while (i && time < starts[i]) i--;
+    return i;
+  }
+  BL.pokerMusicSpace = { spatial, quartet, jazz, jazzSlot };
 })();

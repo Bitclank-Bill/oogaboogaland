@@ -1112,6 +1112,7 @@
     return { kind: "cage", x: (side < 0 ? left : right) + side * hx, z: back - hz, hx, hz, solid: true };
   });
   const FURNITURE = Object.freeze([
+    BL.pokerJazz.stand,
     { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
     ...BL.pokerGlazing.entryPlanters.map(bed =>
       ({ kind: "chapelEntryPlanter", x: bed.x, z: bed.z, hx: bed.radius, hz: bed.radius, solid: true })),
@@ -1353,9 +1354,9 @@
     spotList = Object.freeze(list);
     return spotList;
   };
-  // The bar wings', the cages' and the fountain's soft warm lights, eight floats each (x, y, z, range, r, g, b, 0), after
+  // The bandstand's, the bar's, the cages' and the fountain's soft warm lights, eight floats each (x, y, z, range, r, g, b, 0), after
   // the room's HALL_SLOTS (eleven).
-  const CLUB_LIGHTS = Float32Array.from([-10, 3, -35.6, 9, 1, 0.7, 0.4, 0, 10, 3, -35.6, 9, 1, 0.7, 0.4, 0,
+  const CLUB_LIGHTS = Float32Array.from([BL.pokerJazz.stand.x, 3.4, -30.5, 9, 2.35, 1.76, 1.31, 0, 10, 3, -35.6, 9, 1, 0.7, 0.4, 0,
     ...CAGES.flatMap(f => [f.x, 2.4, f.z - f.hz - 0.8, 7, 1, 0.85, 0.55, 0]),
     BL.pokerFountain.X, 3.6, BL.pokerFountain.Z, 6, 0.8, 0.72, 0.56, 0]);
   // The colonnade: a warm light low before each statue's plinth, where its uplight cups stand, so the figures

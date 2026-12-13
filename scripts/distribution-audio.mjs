@@ -41,10 +41,11 @@ export function externalizeLoungeTrack(src, text, out) {
 }
 
 // Split an ADTS program without re-encoding it.
-export function splitMusic(audio) {
+export function splitMusic(audio, packetLimit = Infinity) {
   const packets = 282, preroll = 4, secondsPerPacket = 1024 / 48000;
   const offsets = [];
-  for (let i = 0; i < audio.length;) {
+  let i = 0;
+  while (i < audio.length && offsets.length < packetLimit) {
     const size = ((audio[i + 3] & 3) << 11) | (audio[i + 4] << 3) | (audio[i + 5] >> 5);
     // 48 kHz stereo AAC-LC, one 1024-sample block per ADTS packet.
     if (audio[i] !== 255 || audio[i+1] !== 241 || audio[i+2] !== 0x4c ||
@@ -55,7 +56,7 @@ export function splitMusic(audio) {
   }
   const total = offsets.length;
   if (total < packets) throw new Error("Incomplete music program");
-  offsets.push(audio.length);
+  offsets.push(i);
   const parts = [];
   for (let i = 0; i < total; i += packets) {
     // Give each decoder the previous four packets for AAC overlap, including at
@@ -79,13 +80,24 @@ function publishMusic(out, prefix, { parts, ...metadata }) {
   return JSON.stringify({ ...metadata, url: "/audio/" + name + "/" });
 }
 
+// Build the portable edition from the same master and score as the hosted
+// quartet. Only the opening movement travels in the downloadable page.
+export function writePortableAndante(root) {
+  const dir = join(root, "src/js/untracked");
+  const concert = join(root, "src/audio/quartet");
+  const recordings = splitMusic(readFileSync(join(concert, "concert.aac")), 14777);
+  recordings.parts = recordings.parts.map(bytes => bytes.toString("base64"));
+  const score = [JSON.parse(readFileSync(join(concert, "performance.json"), "utf8"))[0]];
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "poker-andante.js"), "window.BL.pokerAndante = " + JSON.stringify({ recordings, score }) + ";\n");
+}
+
 export function stageQuartet(root, out) {
   // The original two movements share a master. Join at packet boundaries
   // before splitting so the decoder preroll follows the complete program.
   const files = ["concert.aac", "minuetto.aac", "lento.aac"];
   const program = splitMusic(Buffer.concat(files.map(file => readFileSync(join(root, "src/audio/quartet", file)))));
-  // Offline score alignment belongs only to the hosted concert. Keep its
-  // timeline out of the portable Minuet and out of the AAC cache key.
+  // Score changes leave the AAC cache key intact.
   const parts = JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"));
   return "\nwindow.BL.pokerMusicSpace.recordings = " + publishMusic(out, "quartet", program) + ";" +
     "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";";
