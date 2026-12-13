@@ -135,8 +135,10 @@
           observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => preview && preview.resize()) : null;
           if (observer) observer.observe(ui.canvas);
         }
-        // The Ooga's own lines come with the cast, which may have arrived with the 3D code.
-        if (!Array.isArray(p.sayings)) { fill(p); if (fields && !dirty()) openEditor(); }
+        // The cast may have arrived with the 3D code, bringing the Ooga's own lines and its GitHub login: show them.
+        fill(p);
+        if (fields && !Array.isArray(p.sayings) && !dirty()) openEditor();
+        else if (fields) { const github = githubRow(p); fields.github.replaceWith(github); fields.github = github; }
         preview.resize();
         preview.show(p.handle, p.display, p.equipment || null);
         ui.stage.dataset.state = "ready";
@@ -238,10 +240,12 @@
     // The GitHub account in the editor: the account signed in with, as a link, with nothing to type into.
     const githubRow = (p) => {
       const login = githubOf(p);
-      if (!login) return null;
-      return make("div", "profile-field", make("div", "profile-field-top", make("span", "profile-field-label", "GitHub")),
+      const row = make("div", "profile-field");
+      if (login) row.append(make("div", "profile-field-top", make("span", "profile-field-label", "GitHub")),
         make("p", "profile-fixed", outLink(`https://github.com/${login}`, login)),
         make("p", "profile-help", "The account you sign in with. It can't be changed here."));
+      else row.hidden = true;
+      return row;
     };
     const openEditor = () => {
       const p = profile, defaults = host.lines(p.handle) || [];
@@ -266,13 +270,14 @@
       const saved = make("p", "profile-saved");
       saved.setAttribute("role", "status");
       const group = (head, ...kids) => make("fieldset", "profile-group slab", make("legend", "profile-section-head", head), ...kids);
+      const github = githubRow(p);
       ui.form.replaceChildren(
         group("Name", display.wrap, bio.wrap),
         group("Sayings", sayingsHelp, sayings, make("div", "profile-add-row", addSaying, reset), sayingsError),
-        group("Links", githubRow(p), x.wrap, npub.wrap, links, addLink),
+        group("Links", github, x.wrap, npub.wrap, links, addLink),
         group("Bitcoin tips", make("p", "profile-help", "Shown with a Copy button. Mainnet only."), ...tips.map((f) => f.wrap)),
         error, make("div", "profile-actions", saved, discard, save));
-      fields = { display, bio, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, discard, saved, defaults, own: Array.isArray(p.sayings) };
+      fields = { display, bio, github, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, discard, saved, defaults, own: Array.isArray(p.sayings) };
       addSaying.addEventListener("click", () => {
         if (sayings.children.length >= P.SAYINGS_MAX) return;
         const li = sayingRow(""); sayings.append(li); li.querySelector("input").focus(); check();
