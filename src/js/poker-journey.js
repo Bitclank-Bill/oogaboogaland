@@ -75,7 +75,7 @@
     };
     if(t.wear)wear();
     const award=i=>{
-      if(!(t.badges&(1<<i))){t.badges|=1<<i;if(!dialog.open && i!==0)hud.toast("Ticket punched · "+labels[i]);}
+      if(!(t.badges&(1<<i))){t.badges|=1<<i;if(!dialog.open && i>1)hud.toast("Ticket punched · "+labels[i]);}
       save(t);
     };
     const write=(tag,title,root=dialog)=>{
@@ -116,7 +116,7 @@
     };
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss)");
-      if(first && !first.className && !["shift","case","machine","engine","ledger","edition"].includes(dialog.dataset.page))first.className="poker-primary";
+      if(first && !first.className && !["shift","case","machine","engine","ledger","edition","arrival"].includes(dialog.dataset.page))first.className="poker-primary";
       dialog.scrollTop=0;
       dialog.querySelector("h3").focus({preventScroll:true});
     };
@@ -132,7 +132,8 @@
       if(coach)coach.root.visible=false;
       if(valley)valley.station.shuttle.visible=false;
     };
-    const board=()=>{
+    const board=(clock=false)=>{
+      returnToClock=clock===true;
       close();pilot.setActive(false);transfer=0;elapsed=0;chapter=-1;seen=0;loops=0;
       if(coach){
         coach.keeper.visible=coach.genesis.visible=false;
@@ -251,7 +252,7 @@
     const experiment=i=>{
       if(!valley)return;
       start("engine",lessons[i][0]);bay=i;
-      dialog.querySelector("small").textContent="BITCOIN FOUNDRY   /   "+(i+1)+" OF 5";
+      chapterTitle(4,"FOUNDRY "+(i+1)+"/5");
       write("p",lessons[i][1]);
       const nonces=[2083236891,2083236892,2083236893];
       const payouts=[322500000,322600000];
@@ -306,8 +307,9 @@
         position(edge+32,3.4+(i+1)*6.3);pilot.resetCamera();pilot.turnToward(edge+36,1.34,p.z);
         experiment(i+1);
       }).className="poker-primary";
+      else button("Ride to the last car",()=>board(true)).className="poker-primary";
+      const tools=fold("Shifts, network and tickets");
       button("Work a shift",mine);
-      const tools=fold("Network, ticket and ceremony");
       button("Network readings",network);button("My ticket",register);tourButton();collect(tools);
       done();
     };
@@ -328,7 +330,10 @@
     };
     // The broadsheet is a local illustration. Freeze the submitted example
     // through the brake sequence even if the reader changes the next one.
-    let renewal=0,brakeCars=0;
+    let renewal=100,brakeCars=0,returnToClock=false;
+    const chapterTitle=(number,title)=>{
+      dialog.querySelector("small").textContent="NIGHT EXPRESS   /   "+number+" OF 5   ·   "+title;
+    };
     const edition=()=>{
       start("edition","The Night Edition");
       dialog.querySelector("small").textContent="STATION 21   /   READING ROOM";
@@ -345,7 +350,7 @@
       print.setAttribute("aria-hidden","true");
       const c=print.getContext("2d");c.scale(2,2);
       const bill=write("output","");bill.setAttribute("aria-live","polite");
-      let choice=renewal||50;
+      let choice=renewal;
       const set=value=>{
         choice=value;
         for(const el of dial.children)el.setAttribute("aria-pressed",String(el.value===String(value)));
@@ -365,12 +370,16 @@
     };
     const station=()=>{
       start("station","Nothing stops this train");
-      write("p","Pull the brake in the cab to see why a train running on debt is hard to stop. Read The Night Edition to set your own interest bill.");
-      write("p","Can Bitcoin miners issue more to cover a shortfall? Try the five experiments in the foundry.");
+      chapterTitle(1,"THE BRAKE");
+      write("p","Ada hands you the keys. “You’re tonight’s engineer. Pull the red brake. If the train gets longer, find out who’s paying for it.”");
+      const pass=write("div","");pass.className="rail-pass";
+      write("small","STATION 21    /    NIGHT SERVICE",pass);
+      write("strong","The Sovereign",pass);
+      write("span","Cab  ›  Treasury  ›  Bank  ›  Foundry  ›  Last car",pass);
       button("Board The Sovereign",board);
+      const extras=fold("Explore the station");
       button("Try Bitcoin mining",()=>{land(32,3.4);experiment(0);});
       button("The Night Edition · Lyn Alden",edition);
-      const extras=fold("Station guide");
       button("My ticket",register);
       button("Meet Ada",()=>talk(-1));
       button("Locomotive close-up",()=>{
@@ -418,6 +427,8 @@
       const i=car,d=E.cases[i],device=coach.exhibits[i];
       start("machine",d[0]);device.reset(device.stamped);
       dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase();
+      if(i===1 || i===2)chapterTitle(2,"CAR "+i+" · "+cars[i].toUpperCase());
+      if(i===6)chapterTitle(3,"CAR 6 · BANK");
       write("p",d[1]);
       const strip=write("div","");strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",d[2]);
       const choices=[],status=write("output","");status.setAttribute("aria-live","polite");
@@ -448,7 +459,14 @@
         if(t.seals===E.sealMask)button("See the clock",()=>{travel(12);wind();});
         punch.hidden=true;
         for(const b of choices)b.disabled=true;
-        next.focus({preventScroll:true});
+        if(i===2 || i===6){
+          const follow=button(i===2?"Visit the bank":"Test Bitcoin’s rules",()=>{
+            if(i===2){travel(6);operate();}
+            else{land(32,3.4);experiment(0);}
+          });
+          next.className="";follow.className="poker-primary";
+          actions.before(follow);follow.focus({preventScroll:true});
+        }else next.focus({preventScroll:true});
       });
       punch.className="poker-primary";punch.disabled=true;
       const next=button(i===11?"Last car":"Next car",()=>{travel(i+1);if(i<11)operate();});
@@ -543,9 +561,10 @@
     const wind=()=>{
       deskWasOpen=coach.genesis.visible;coach.genesis.visible=false;
       start("halving","The halving clock");
-      dialog.querySelector("small").textContent="CAR 12   /   "+sealCount()+" OF 11 JEWELS LIT";
-      const tip=height(),index=[Math.min(33,Math.floor(tip/210000))];
+      chapterTitle(5,"THE LAST SATOSHI");
+      const tip=height(),index=[tip?Math.min(33,Math.floor(tip/210000)):4];
       let last=-1;
+      write("p","Wind forward. When the last new satoshi falls, what can still pay a miner?");
       const reading=write("output","");reading.setAttribute("aria-live","polite");
       const update=()=>{
         const n=index[0],block=n*210000,sats=D.subsidy(block);
@@ -555,7 +574,7 @@
         if(n===33 && !(t.badges&32768))award(15);
         const amount=sats>=1e8?sats/1e8+" BTC":sats.toLocaleString("en-US")+(sats===1?" sat":" sats");
         reading.textContent="From block "+block.toLocaleString("en-US")+"  ·  "+amount+" per block"+
-          (sats?" plus fees":" · fees only")+(n===33?"\nTicket punched · The last sat. Fees can still pay miners.":"");
+          (sats?" plus fees":" · fees only")+(n===33?"\nNew issuance has stopped. Senders can still pay miners from existing bitcoin.":"");
       };
       const refresh=slide("Halvings",index,0,0,33,1,update);
       refresh();
@@ -564,22 +583,42 @@
       });
       jump("Genesis",0);
       if(tip)jump("Tip era",index[0]);
-      jump("Last sat",32);jump("Fees only",33);done();
+      jump("Last sat",32);jump("Fees only",33);
+      button("Finish the journey",()=>{
+        close();start("arrival","What kept moving?");
+        chapterTitle(5,"ARRIVAL");
+        write("p","Coal asks, “Could a miner claim extra bitcoin to pay our interest bill if they did enough work?”");
+        const response=write("output","");response.setAttribute("aria-live","polite");
+        button("Yes, with more work",()=>{response.textContent="Work proves a hash met the target. The payout has to pass a separate check. Try again.";});
+        button("No, nodes would reject the block",()=>{
+          response.className="rail-success";
+          response.textContent="Exactly. Refinancing changed our bill. It could never change Bitcoin’s subsidy. Once the subsidy ends, fees can still pay miners.";
+          finish.hidden=false;
+        });
+        const finish=button("Return to Station 21",()=>land(10,2));finish.hidden=true;
+        done();
+      });done();
     };
     const carriage=()=>{
       start("car",car?cars[car]:"The engine cab");
       dialog.querySelector("small").textContent=car?"THE SOVEREIGN   /   CAR "+car+" OF 12":"THE SOVEREIGN   /   STATION 21";
       const result=!car && brakeCars && renewal===brakeCars*25 && sceneClock-braking>=4;
+      if(!car)chapterTitle(1,"THE BRAKE");
       if(result){
-        write("p","Refinancing $"+renewal+" raised annual interest from $2 to $"+(2+brakeCars)+". Could a miner issue extra bitcoin to pay the difference?");
-        button("Visit foundry · test a miner’s payout",()=>{land(32,28.6);experiment(4);});
-      }else if(!car && renewal){
-        write("p","Your railway refinances $"+renewal+" at 6% instead of 2%. Pull the brake to see the new annual interest bill.");
+        write("p","“We still owe $100,” Coal says. “Renewing $"+renewal+" at the higher rate raised our yearly interest from $2 to $"+(2+brakeCars)+". Where will the extra $"+brakeCars+" come from?”");
+        button("Trace the bill to Treasury",()=>{travel(1);operate();});
+      }else if(!car){
+        write("p","Coal points to the red handle. “Try to stop her. Watch what couples on behind us.”");
+        const bill=write("div","");bill.className="rail-pass";
+        write("small","RAILWAY SIMULATION   /   $100 OWED",bill);
+        write("strong","$2 a year in interest",bill);
+        write("span","$"+renewal+" comes due. We renew it at 6% instead of 2%. Each red car means $1 more per year.",bill);
       }else write("p",stories[car]);
       if(E.cases[car])button("Try "+E.cases[car][0].toLowerCase(),operate);
       if(!car){
         if(!result)button("Pull emergency brake",pull).className="rail-danger";
-        button(renewal?"Change the interest bill":"The Night Edition · Lyn Alden",edition);
+        button("Change the interest bill",edition);
+        if(result)button("Visit foundry · test a miner’s payout",()=>{land(32,28.6);experiment(4);});
       }
       if(car===12)button("Wind the halving clock",wind);
       if(car!==12)button("Night ledger · "+sealCount()+"/11",ledger);
@@ -716,6 +755,7 @@
         if(u>=1 && coach){
           v.shuttle.visible=false;transfer=-1;aboard=true;t.rides++;award(0);
           position(cab,1);pilot.setActive(true);pilot.resetCamera();pilot.turnToward(cab,1,-4);
+          if(returnToClock){returnToClock=false;travel(12);wind();}
         }
       }
       // A visitor standing on the cab pedal is visible to the terrace through the
@@ -740,7 +780,7 @@
         if(tone===2){
           extra=brakeCars||Math.min(4,extra+1);brakeSound(2);
           const onDeck=!roof && Math.abs(p.y-avatar.baseY)<.3 && p.x>=edge && p.x<edge+14 && p.z>=-6.38 && p.z<=7.91;
-          if(aboard || onDeck)hud.toast(brakeCars?"Annual interest rises from $2 to $"+(2+brakeCars)+" · "+plural(brakeCars,"interest car"):"CLUNK · Another interest car. You’re not the first to try.");
+          if((aboard && !brakeView && !dialog.open) || onDeck)hud.toast(brakeCars?"Annual interest rises from $2 to $"+(2+brakeCars)+" · "+plural(brakeCars,"interest car"):"CLUNK · Another interest car. You’re not the first to try.");
         }
         if(tone===3 && b<9)brakeSound(0);
         if(coach && tone===2 && brakeCars)coach.gauge("INTEREST DUE","$2 TO $"+(2+brakeCars)+" PER YEAR");
@@ -776,7 +816,7 @@
         const next=Math.floor(elapsed/42)%5;
         if(next!==chapter){
           chapter=next;seen|=1<<next;coach.clock(chapters[next]);
-          if(!dialog.open)hud.toast(chapters[next]+" · "+(next===0?"Open the Night ledger from the cab.":history[next]));
+          if(!dialog.open && next && !brakeView)hud.toast(chapters[next]+" · "+history[next]);
         }
         if(elapsed>=210 && seen===31 && !(t.badges&64))award(6);
         const run=dt*(1-pressure*.91)*5.33;
