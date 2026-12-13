@@ -825,5 +825,5 @@
     for (const f of bolts.faces) f.emissive = 1;
     return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ material:ice, door, intakeRime, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
+  BL.pokerIce = Object.freeze({ material:ice, frosted, door, intakeRime, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

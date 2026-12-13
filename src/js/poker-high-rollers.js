@@ -425,7 +425,7 @@
     const blue="#81aeba",metal="#ab9675";
     const cut=(w,h,d,color,x,y,z,bevel=.035,e=.32)=>M.bevelBox({w,h,d,color,bevel,emissive:e,offset:{x,y,z}});
     const solidIce=g=>{
-      const ice=BL.pokerMarble.staticMesh(BL.pokerIce.material(g,lite));
+      const ice=BL.pokerMarble.staticMesh(BL.pokerIce.frosted(BL.pokerIce.material(g,lite)));
       ice.reflectAtlas=true;return ice;
     };
     const width=2*(half-thickness);

@@ -5,7 +5,7 @@
   const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),frost=rgb("#d2e7e8");
   const {path,top,topHalf,topY,onTop,lanternSpacing}=BL.pokerTreasuryLayout.rail;
   const finish=(g,lite,opacity)=>{
-    BL.pokerIce.material(g,lite);
+    BL.pokerIce.frosted(BL.pokerIce.material(g,lite));
     if(opacity){g.glassOpacity=opacity;g.glassGrazing=.045;}
     g.castShadow=false;
     return BL.pokerMarble.staticMesh(g);
