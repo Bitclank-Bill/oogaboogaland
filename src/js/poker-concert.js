@@ -39,13 +39,23 @@
  }
  const lamp=lantern();
  const railTop=BL.pokerTreasuryLayout.rail.top;
- const pierTrim=[box(0,1.125,0,.581,.084,.581,"#704120",.55),box(0,1.174,0,.53,.025,.53,gold,.73),
-   box(0,.922,0,.54,.057,.54,brass,.5),box(0,.223,0,.535,.046,.535,brass,.49)];
- for(const s of [-1,1]){
-   pierTrim.push(rot(box(0,0,0,.19,.19,.026,brass,.57),pi/4,0,.555,s*.214),
-     box(s*.216,.555,0,.033,.328,.062,brass,.54));
-   for(const t of [-1,1])pierTrim.push(box(.182*s,.554,.182*t,.036,.672,.036,brass,.51));
- }
+ // The pier's gilt cage: a moulded plinth and cornice, turned colonettes at the corners, and on all four faces a
+ // framed panel with a diamond medallion, a domed boss and small drops above and below it.
+ const pierTrim=[box(0,1.125,0,.581,.084,.581,"#704120",.55),box(0,1.174,0,.53,.025,.53,gold,.73),box(0,1.078,0,.556,.016,.556,gold,.72),
+   box(0,.922,0,.54,.057,.54,brass,.5),box(0,.888,0,.512,.014,.512,gold,.72),box(0,.956,0,.512,.012,.512,gold,.7),
+   box(0,.223,0,.535,.046,.535,brass,.49),box(0,.254,0,.508,.016,.508,gold,.72),box(0,.196,0,.55,.012,.55,gold,.66)];
+ for(const sx of [-1,1])for(const sz of [-1,1])
+   pierTrim.push(lat(.192*sx,.262,.192*sz,[[0,0],[.03,0],[.034,.012],[.024,.03],[.019,.05],[.017,.56],[.024,.584],[.031,.6],[.028,.618],[0,.618]],gold,.66,8),
+     lat(.192*sx,.88,.192*sz,[[0,0],[.022,0],[.03,.018],[.02,.036],[0,.05]],gold,.72,8));
+ const panel=[box(0,.335,.218,.27,.022,.02,gold,.7),box(0,.835,.218,.27,.022,.02,gold,.7),
+   box(-.125,.585,.218,.02,.5,.02,gold,.7),box(.125,.585,.218,.02,.5,.02,gold,.7),
+   box(0,.585,.212,.23,.48,.008,"#8a5a26",.4),
+   rot(box(0,0,0,.15,.15,.02,brass,.6),pi/4,0,.585,.222),rot(box(0,0,0,.1,.1,.024,gold,.74),pi/4,0,.585,.226),
+   M.forward(M.lathe({profile:[[0,0],[.034,0],[.03,.016],[.018,.027],[0,.031]],color:"#fff0c0",emissive:.9,segments:10}),{y:.585,z:.226})];
+ for(const s of [-1,1])panel.push(rot(box(0,0,0,.05,.05,.018,gold,.72),pi/4,0,.585+s*.175,.222),
+   lat(0,.585+s*.21-.012,.226,[[0,0],[.012,0],[.016,.012],[.008,.024],[0,.024]],gold,.72,6));
+ const face=M.merge(...panel);
+ for(let k=0;k<4;k++)pierTrim.push(M.turnedY(M.merge(face),k*pi/2));
  const standard=M.merge(...pierTrim,M.moved(lantern(),0,railTop+.073,0));
  for(const [x,pz] of posts)put(deck,standard,x,0,pz);
  // Engraving sits in the slab. Thin glacial edges catch the moon along the incisions.

@@ -384,18 +384,21 @@
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
   };
-  // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
+  // Joined island sign glyphs, carved in relief: glowing white faces, dark cut edges and a dark drop shadow,
+  // so the words read against the bright frost of the shaft.
   const liftInscription=()=>{
     const rows=[["HIGH ROLLERS",.078,.285],["MINIMUM 100K CHIPS",.044,-.218]];
-    return M.merge(...rows.map(([words,cell,y])=>{
+    return M.merge(...rows.flatMap(([words,cell,y])=>{
       const g=BL.pokerIce.line(words,cell,"#e4ffff",true).geometry,v=g.verts;
       let front=0;
       for(let i=2;i<v.length;i+=3)front=Math.max(front,v[i]);
       for(const f of g.faces){
         const face=f.i.every(i=>v[i*3+2]>=front-.0001);
-        f.color=face?[166,235,255]:[76,170,212];f.emissive=face?1:.78;
+        f.color=face?[250,254,255]:[14,44,64];f.emissive=face?1:.12;
       }
-      return M.moved(g,0,y,0);
+      const shadow=BL.pokerIce.line(words,cell,"#061722",true).geometry;
+      for(const f of shadow.faces)f.emissive=.04;
+      return [M.moved(shadow,cell*.3,y-cell*.4,-.004),M.moved(g,0,y,0)];
     }));
   };
   // One closed slab. Its end cuts run from the outside corners to the inset inside corners.
