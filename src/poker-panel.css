@@ -573,3 +573,7 @@ body:has(#poker .rail-ticket[open],#poker .rail-caption:not([hidden])) :is(#mess
   #poker .rail-ticket[data-page=engine] output {min-height:0;margin:.6rem 0;padding:.45rem .6rem;line-height:1.32}
   #poker .rail-ticket[data-page=engine] details {margin-top:.3rem}
 }
+#poker .rail-ticket:is([data-page=arrival],[data-page=settle]) > button {width:100%;margin:.3rem 0;min-height:46px}
+#poker .rail-ticket[data-page=settle] button[aria-pressed=true] {color:#adffda;background:#20483e;border-color:#8bdfbf}
+.rail-ticket[data-page=settle] .rail-pass {min-height:6.6rem}
+.rail-ticket[data-page=ticket] .rail-pass {overflow-wrap:anywhere}

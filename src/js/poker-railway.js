@@ -243,7 +243,10 @@
     else BL.pokerCrowd.dressStaff({agent:a,parts:a.parts,type:"pitBoss"});
     yield;
     const p=[],hat=driver?blue:agentAtWindow?red:iron;
-    if(cook){
+    if(role===-2){
+      p.push(drum(0,0,0,.43,.055,copper),drum(0,.05,0,.36,.21,gold),drum(0,.26,0,.27,.06,copper),
+        box(0,.18,.34,.247,.237,.12,iron),box(0,.18,.41,.173,.155,.047,cream,1));
+    }else if(cook){
       p.push(drum(0,0,0,.338,.22,"#ffefd6"));
       for(let j=0;j<9;j++){
         const t=j*2*pi/9;
@@ -1177,7 +1180,9 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
-    const dispatch=(front,t,calm,speaking,block)=>{
+    const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
+    const dispatch=(front,t,calm,speaker,block)=>{
+      miner.pose(t,calm,speaker===-2);
       if(block){
         if(remaining!==-block)departure("BLOCK  "+block,"WITNESSED AT STATION 21");
         remaining=-block;
@@ -1187,7 +1192,7 @@
         remaining=next;
         departure("NIGHT EXPRESS",next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
       }
-      cashier.pose(t,calm,speaking,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
+      cashier.pose(t,calm,speaker===-1,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
     };
     const reading=(j,line,value=-1)=>{
       values[j]=value;
