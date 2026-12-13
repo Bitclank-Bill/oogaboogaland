@@ -11,9 +11,8 @@
     alert: .8, bank: .85, expired: .8, allin: .9, win: .9, pot: .8, room: 1 };
   // The felt takes the edge off a knock or a landing. Leave more air in the dealer's riffle.
   const CUTOFF = { check: 5400, card: 7800, fold: 7200, chip: 8800, bet: 8400, riffle: 12500 };
-  // The two chip peaks are 36 and 107 ms into their files. Skip the unequal lead-ins so the alternating
-  // takes can't reverse the order of a stack's clicks. Release each slot once its contact has died away.
-  const LEAD = { chip: .026, chipb: .097, bet: .036, betb: .036, betc: .041 };
+  // The chip peaks sit at 29.1 and 23.6 ms. Skip only the first take's extra lead-in.
+  const CHIP_LEAD = .0055;
   const LAST_TAP = .041;
   const create = (ctx, destination, ambience = false) => {
     const buffers = Object.create(null), pending = Object.create(null), controllers = new Set(), voices = [];
@@ -131,7 +130,7 @@
         voice.pan.pan.setValueAtTime(pan, now);
         source.connect(voice.filter || voice.gain); voice.source = source; voice.key = key;
         source.onended = voice.ended;
-        if (key === "chip" || key === "bet") source.start(now + delay, LEAD[clip], key === "chip" ? .15 : .18);
+        if (key === "chip") source.start(now + delay, clip === "chip" ? CHIP_LEAD : 0, .1);
         else source.start(now + delay);
         return true;
       }
@@ -148,6 +147,6 @@
     } };
   };
   // Where the check recording's knock lands (s from its start), so a rap can be played to meet the hand on the felt.
-  const KNOCK_AT = 0.05;
+  const KNOCK_AT = 0.051;
   BL.pokerFoley = { create, KNOCK_AT };
 })();
