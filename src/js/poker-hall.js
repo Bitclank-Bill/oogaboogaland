@@ -517,7 +517,7 @@
   };
 
   // Compass points in two tones, cut into the crown of the black marble.
-  // The dial stays fixed as the bull rotates, clear of the two glass lanes.
+  // The dial rides the plinth, clear of the two glass lanes.
   const dial = lite => {
     const g=M.geometry(), gold=BL.math.hexToRgb("#ffc260"), pale=BL.math.hexToRgb("#ffecb4");
     const point=(a,r)=>M.pushVert(g,Math.sin(a)*r,.566,Math.cos(a)*r);
@@ -698,7 +698,7 @@
   const build = lite => {
     const g = gallery(lite), root = S.createNode(), packets = [], backlog=[];
     const count=CAPACITY+(lite?16:40);
-    const pedestal=child(root,g.base), compass=child(root,g.compass);
+    const pedestal=child(root,g.base), compass=child(pedestal,g.compass);
     child(root,g.channel.frame); child(root,g.channel.pane);
     const channel={...lineChannel(root,g.channel.lining,lite),block:g.block,packets,travel:0};
     const waves={data:new Float32Array(BL.poolWater.WAVE_CAP*4),count:0,
@@ -739,10 +739,10 @@
         if(n.visible)n.glow=calm?.85:1.7*(1-trail/.42);
       }
     };
-    const bronze = child(root, g.bronze, 0, 0.56, 0);
+    const bronze = child(pedestal, g.bronze, 0, 0.56, 0);
     bronze.scale.x = bronze.scale.z = 1.04;
     bronze.scale.y = 1.10;
-    bronze.rotation.y = BULL_YAW;
+    pedestal.rotation.y = BULL_YAW;
     Object.assign(BL.pokerBull.pose, { yaw: BULL_YAW, y: 0.56, sx: 1.04, sy: 1.10 });
     let bullTurn = 0;
     const quote=floatingQuote(root,0,4.6,0);
@@ -814,11 +814,11 @@
       const step=dt*(fresh?1+chain.gale*2:.65), assembly=iceChain.assembly;
       if(!calm)channel.travel+=step;
       const settle=1-Math.exp(-dt*5);
-      // The bronze turns on its plinth like a carousel, a turn a minute on the room's clock, so every live player sees it
+      // The plinth, inlay and bronze turn together, a turn a minute on the room's clock, so every live player sees it
       // (and anyone riding it) at the same angle; reduced motion holds it where it stands.
       if(!calm)bullTurn=(BL.net.serverNow()%BULL_PERIOD)/BULL_PERIOD*2*Math.PI;
-      bronze.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;
-      if(floorVisible)quote(chain,now,camera,bronze.rotation.y);
+      pedestal.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;
+      if(floorVisible)quote(chain,now,camera,pedestal.rotation.y);
       waves.count=0;
       waves.surface[3]=time*.75;
       waves.basin[1]=calm?0:.075;

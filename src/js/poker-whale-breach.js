@@ -256,8 +256,8 @@
       }
       school.visible=!!w && since>=0 && t<1.35;
       if(school.visible){
-        const b=w.body,s=b.scale.x,gape=w.jaw.rotation.z*.52;
-        BL.math.quat.rotateVec(mouth,b.quaternion,(2.18+4.8*Math.cos(gape))*s,(-.10+4.8*Math.sin(gape))*s,0);
+        const b=w.body;
+        BL.pokerBlueWhale.mouthAt(mouth,w);
         const mx=b.position.x-w.offsetX+mouth[0],my=b.position.y+mouth[1],mz=b.position.z-w.offsetZ+mouth[2];
         // Every swimmer shares both frequencies. Rotate its baked phase by the school clock.
         const heading=since*.62,sh=Math.sin(heading),ch=Math.cos(heading),sw=Math.sin(since*8),cw=Math.cos(since*8);
@@ -296,7 +296,7 @@
         foam.smokeOpacity=intensity*(rising?.62*smooth(0,.5,age):(.62+.3*surge)*(1-smooth(1,7,hit)));
       }
       crown.visible=!!w && age>=0 && age<(rising?2.1:2.65);
-      spray.visible=!!w && !calm && age>=0 && age<(rising?1.5:2.8);
+      spray.visible=!!w && !calm && age>=0 && age<(rising?1.75:2.8);
       if(crown.visible || spray.visible){
         const u=age/(rising?2.1:2.65),r=1.6*size+4.7*u;
         const speed=rising?3.1:w.hitSpeed;

@@ -47002,6 +47002,27 @@ const pokerFloorChecks = (BL) => {
       }
       record("poker gallery: replay delivers the front cube to the assembly pad, advances the sealed block and brings the second cube forward ("+mode+")",
         replay && formed && advanced && entered,JSON.stringify({replay,formed,advanced,entered}));
+      const serverNow=BL.net.serverNow, base=hall.pedestal, bull=base.children.find(n=>n!==hall.compass);
+      let together=base.children.includes(hall.compass) && !!bull;
+      try{
+        let clock=0;
+        BL.net.serverNow=()=>clock;
+        hall.update(0,0);
+        const start=base.rotation.y;
+        for(let step=0;step<=8;step++){
+          clock=step*7500;
+          hall.update(0,clock/1000);
+          const yaw=start+step*Math.PI/4;
+          S.updateWorld(base,null);
+          together &&= base.rotation.y===BL.pokerBull.pose.yaw && [base,hall.compass,bull].every(n=>
+            Math.abs(n.world[0]/n.scale.x-Math.cos(yaw))<1e-5 && Math.abs(n.world[2]/n.scale.x+Math.sin(yaw))<1e-5);
+          clock+=3000;
+          const held=base.rotation.y;
+          hall.update(0,clock/1000,true);
+          together &&= base.rotation.y===held && BL.pokerBull.pose.yaw===held;
+        }
+      }finally{BL.net.serverNow=serverNow;}
+      record("poker gallery: the plinth, dial and bull turn as one and hold together in reduced motion ("+mode+")",together);
       hall.dispose();
     }
     const vaultTiles = (floor, lite) => {
@@ -60032,9 +60053,15 @@ const pokerAquariumChecks = BL => {
     const coast=tank.coast, second=coast.breach, sky=second.cloud.position;
     const coastalStrikes=new Set();
     let separated=Infinity, coastalClear=true, alternate=true, coastalMeals=0;
-    let rolling=true,fallSpeed=0,approach=0;
+    let rolling=true,feeding=true,fallSpeed=0,approach=0;
     const landing=(track,whale,age)=>{
       const {foam,spray}=track.breach;
+      if(age===10){
+        const angle=-whale.jaw.rotation.z*180/Math.PI;
+        feeding &&= angle>=77 && angle<=80 && whale.pouch.visible && whale.pouch.scale.y>3;
+      }
+      if(age===12)feeding &&= whale.jaw.rotation.z===0 && whale.pouch.scale.y>1.4;
+      if(age===15)feeding &&= whale.pouch.scale.y===1.14 && whale.jaw.rotation.z===0;
       if(age===9.5)approach=Math.hypot(...whale.velocity);
       if(age===10)rolling &&= Math.hypot(...whale.velocity)<approach;
       if(age>=9 && age<=11){
@@ -60169,6 +60196,7 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: the cloud and its arcs clear the High Rollers roof and lift ("+(lite?"lite":"full")+")",terraceClear);
     record("Whale Watch: the cloud and its arcs clear the whole chapel island on every leg ("+(lite?"lite":"full")+")",cloudClear);
+    record("Whale Watch: the mouth reaches full gape and the pouch drains after closure ("+(lite?"lite":"full")+")",feeding);
     record("Whale Watch: both pods trail submerged flukes, fall under gravity and leave foam after the spray ("+(lite?"lite":"full")+")",rolling);
     record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
     record("Whale Watch: the coastal storm stays clear of the original cloud, island and hall ("+(lite?"lite":"full")+")",

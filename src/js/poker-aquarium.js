@@ -311,13 +311,14 @@
     const roll=turn?smooth(60.8,64.95,phase)*(1-smooth(64.85,68.7,phase)):0;
     const effort=.80+.23*Math.sin(time*.22)+.54*smooth(51,57,phase)*(1-smooth(59,61,phase));
     const lunge=turn?smooth(58.6,60.5,phase)*(1-smooth(65.8,69,phase)):0;
-    const gape=turn?smooth(54.5,57.7,phase)*(1-smooth(60.55,61.35,phase)):0;
+    const gape=turn?smooth(54.45,59.8,phase)*(1-smooth(60.25,61.68,phase)):0;
+    const fill=turn?smooth(57.4,60.55,phase)*(1-smooth(60.95,64.2,phase)):0;
     const bank=.072*Math.sin(time*.17)+cruise*.30*turnBank+w.side*.94*roll;
     // The tail stays in the water as the head clears it. Rotate onto the
     // flank, then let the nose lead the recovery while the flukes follow.
     const angle=1.14-.45*smooth(60.5,64.05,phase)-.95*smooth(63.65,65.43,phase)-.37*smooth(65,66.6,phase);
-    const pitch=tilt+lunge*(angle-tilt);
-    BL.pokerBlueWhale.pose(w,time,Math.atan2(-vel[2],vel[0]),pitch,bank,gape,effort*(1-lunge),calm);
+    const pitch=tilt+lunge*(angle-tilt)+.15*gape;
+    BL.pokerBlueWhale.pose(w,time,Math.atan2(-vel[2],vel[0]),pitch,bank,gape,effort*(1-lunge),calm,fill);
     w.fins[0].rotation.y=.52*roll;
     w.fins[1].rotation.y=-.52*roll;
     if(lunge){
