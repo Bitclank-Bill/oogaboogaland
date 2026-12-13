@@ -46,27 +46,29 @@
     return t;
   };
   const save=t=>{try{localStorage.setItem(key,JSON.stringify(t));}catch{ /* Session only. */ }};
-  const create=(parent,lite,avatar,pilot,people,hud,audio,actors)=>{
+  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors)=>{
     const t=ticket(),p=avatar.root.position;
+    // Inspect poses at room cadence, not the (potentially much faster) frame rate.
+    let nextPedal=0,preview=-1;
     const dialog=document.createElement("dialog");
-    dialog.className="rail-ticket";document.body.append(dialog);
+    dialog.className="rail-ticket";document.getElementById("poker").append(dialog);
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
-    let showAt=-Infinity,seed=0,shown=0,tip=-1,printed=0,phase=-1,shiftRound=0;
+    let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,printed=0,phase=-1,shiftRound=0;
     let braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,whistleAt=-Infinity,hinted=false;
     let brakeBeat=-1,sceneClock=0,rideDistance=0;
     const badges=[],gear=[
-      R.mesh(R.drum(0,.38,0,.24,.095,R.blue),R.box(0,.38,.12,.45,.04,.37,R.gold)),
-      R.mesh(R.drum(0,.38,0,.24,.13,R.gold),R.box(0,.45,.24,.1,.1,.11,R.cream,1)),
-      R.mesh(R.ring(-.1,.18,.205,.075,.018,R.copper),R.ring(.1,.18,.205,.075,.018,R.copper)),
-      R.mesh(R.ring(.14,.14,.18,.067,.016,R.gold),R.box(.14,.23,.18,.019,.12,.025,R.gold)),
-      R.mesh(R.box(0,.19,0,.52,.37,.31,R.blue),R.box(0,.24,.17,.51,.037,.03,R.gold))];
+      ()=>R.mesh(R.drum(0,.38,0,.24,.095,R.blue),R.box(0,.38,.12,.45,.04,.37,R.gold)),
+      ()=>R.mesh(R.drum(0,.38,0,.24,.13,R.gold),R.box(0,.45,.24,.1,.1,.11,R.cream,1)),
+      ()=>R.mesh(R.ring(-.1,.18,.205,.075,.018,R.copper),R.ring(.1,.18,.205,.075,.018,R.copper)),
+      ()=>R.mesh(R.ring(.14,.14,.18,.067,.016,R.gold),R.box(.14,.23,.18,.019,.12,.025,R.gold)),
+      ()=>R.mesh(R.box(0,.19,0,.52,.37,.31,R.blue),R.box(0,.24,.17,.51,.037,.03,R.gold))];
     const wear=()=>{
       for(let i=0;i<gear.length;i++){
-        if(!badges[i]){
-          const n=R.add(i<3?avatar.parts.head:avatar.parts.torso,gear[i]);
-          n.scale.x=n.scale.y=n.scale.z=avatar.traits.height;badges.push(n);
+        if(!badges[i] && t.wear===i+1){
+          const n=R.add(i<3?avatar.parts.head:avatar.parts.torso,gear[i]());
+          n.scale.x=n.scale.y=n.scale.z=avatar.traits.height;badges[i]=n;
         }
-        badges[i].visible=t.wear===i+1;
+        if(badges[i])badges[i].visible=t.wear===i+1;
       }
     };
     if(t.wear)wear();
@@ -86,11 +88,17 @@
     };
     const start=(name,title)=>{
       dialog.dataset.page=name;dialog.replaceChildren();dialog.setAttribute("aria-label",title);
+      const dismiss=button("×",close);dismiss.className="rail-dismiss";dismiss.setAttribute("aria-label","Close");
       write("small","THE SOVEREIGN    /    STATION 21");
       write("h2",title);
       if(!dialog.open){pilot.controls.reset();pilot.setActive(false);dialog.showModal();}
     };
-    const done=()=>{button("Close",close);dialog.scrollTop=0;dialog.querySelector("button")?.focus({preventScroll:true});};
+    const done=()=>{
+      const first=dialog.querySelector("button:not(.rail-dismiss)");
+      const exit=button("Close",close);
+      if(first && !first.className && dialog.dataset.page!=="shift" && dialog.dataset.page!=="case")first.className="rail-primary";
+      dialog.scrollTop=0;(first||exit).focus({preventScroll:true});
+    };
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
     dialog.addEventListener("keydown",e=>e.stopPropagation());
     const position=(x,z,y=0)=>{
@@ -105,9 +113,11 @@
     };
     const board=()=>{
       close();pilot.setActive(false);transfer=0;elapsed=0;chapter=-1;seen=0;loops=0;
-      if(!coach)coach=BL.pokerCarriages.build(parent,lite);
-      coach.root.visible=false;coach.keeper.visible=coach.genesis.visible=false;
-      coach.echo("NEXT CAR  →","INTEREST DUE");audio.rail(0,p.x,p.z,0);
+      if(coach){
+        coach.keeper.visible=coach.genesis.visible=false;
+        coach.echo("NEXT CAR","INTEREST DUE");
+      }
+      audio.rail(0,p.x,p.z,0);
     };
     const register=()=>{
       start("ticket","Passenger "+(t.first?"№ "+t.first:"ticket"));
@@ -189,6 +199,9 @@
       write("p","Fiscal Dominance    ·    Always on time\nBalanced Budget    ·    Delayed indefinitely\nSound Money    ·    Platform 21\n2140    ·    Scheduled");
       write("p","Ride through five eras in 3½ minutes. Walk to the red lever in the cab or through the coaches. Use Action anywhere aboard to return.");
       button("Board The Sovereign",board);button("My ticket",register);
+      button("Locomotive close-up",()=>{
+        close();preview=0;hud.toast("Eight-second replay · Move or use Action to return.");
+      });
       button("Foundry directions",()=>{close();hud.toast("Cross under the tracks, then follow the turquoise plates to the vault.");});done();
     };
     const sound=(kind,pitch=0)=>audio.rail(kind,p.x,p.z,pitch);
@@ -230,7 +243,7 @@
         const z=car*10-1.18;
         if(actors().some(a=>Math.hypot(a.x-cab-2.16,a.z-z)<.52)){hud.toast("This seat is taken.");return;}
         people.sitPlayer({kind:"rail",x:cab+2.16,y:.57,z,ry:-Math.PI/2,floor:0,walkAt:{x:p.x,z:p.z}});
-        pilot.turnToward(cab-8,1.22,z);
+        pilot.turnToward(cab+9,1.48,z-1.48);
       });
       if(car)button("To the engine",()=>{close();position(cab,1);pilot.turnToward(cab,1,-4);});
       write("p",chapters[chapter]+"\n"+history[chapter]);
@@ -239,6 +252,7 @@
     };
     const height=()=>Math.max(BL.chain.snapshot.height||0,BL.mempool.state.height||0);
     const near=()=>{
+      if(preview>=0)return "RETURN";
       if(dialog.open || transfer>=0 || avatar.hop>.18)return "";
       if(aboard)return avatar.camp.seat?"STAND":car?"EXPLORE":"CAB";
       const x=p.x-edge;
@@ -257,7 +271,7 @@
     const use=()=>{
       const act=near();
       if(!act)return false;
-      if(!valley)valley=R.build(parent,lite);
+      if(act==="RETURN"){preview=-1;return true;}
       if(aboard)carriage();
       else if(act==="BOARD")board();
       else if(act==="VAULT")network();
@@ -269,12 +283,28 @@
     };
     const block=(now,h,hash)=>{
       if(h<=shown || !Number.isSafeInteger(h))return;
-      shown=h;showAt=Math.ceil(now/4000)*4;seed=parseInt(hash.slice(-6),16)||h;phase=-1;
-      if(p.x<edge-20 || !pilot.player)return;
+      blockHash=hash;shown=h;showAt=Math.ceil(now/4000)*4;seed=parseInt(hash.slice(-6),16)||h;phase=-1;
+      if(p.x<edge-20 || !pilot.player || h<=t.last || !aboard && Math.abs(p.z)>43)return;
       if(!t.first)t.first=h;
       t.run=h===t.last+1?t.run+1:1;t.last=h;t.hash=hash;
       if(h%210000===0)t.halvings++;
       award(3);if(t.run>=6)award(4);
+    };
+    // No construction on room entry. Start on the walk out, with the aisle
+    // following only as the visitor approaches the station.
+    let pending=null,slices=0,peak=0,total=0;
+    const prepare=()=>{
+      const start=performance.now(),budget=transfer>=0?5:2;
+      if(!pending)pending=valley?BL.pokerCarriages.build(parent,lite):R.build(parent,lite,vapour);
+      do{
+        const part=pending.next();
+        if(part.done){
+          if(valley)coach=part.value;else valley=part.value;
+          pending=null;break;
+        }
+      }while(performance.now()-start<budget);
+      const cost=performance.now()-start;
+      slices++;peak=Math.max(peak,cost);total+=cost;
     };
     const step=(dt,now,camera,calm,active)=>{
       sceneClock=now*.001;
@@ -282,7 +312,13 @@
         if(valley)valley.root.visible=false;
         return;
       }
-      if(!valley)valley=R.build(parent,lite);
+      if(preview>=0){
+        preview+=dt;
+        if(preview>=8 || pilot.controls.moving())preview=-1;
+      }
+      if(transfer>=0)transfer+=dt;
+      if(!valley || !coach && (p.x>edge-9 || transfer>=0))prepare();
+      if(!valley)return;
       const v=valley.station,h=height(),age=sceneClock-showAt;
       if(!hinted && p.x>edge-14 && p.x<edge){
         hinted=true;hud.toast("Station 21 · Cross the brass arch to ride The Sovereign.");
@@ -294,29 +330,32 @@
         for(let j=0;j<21;j++)v.stars[j].glow=j<count?1.45:.12;
       }
       if(shown && shown!==printed && age>=22){
-        const hash=BL.chain.snapshot.height===shown?BL.chain.snapshot.tipHash:BL.mempool.state.height===shown?BL.mempool.state.tipHash:"";
+        const hash=blockHash || (BL.chain.snapshot.height===shown?BL.chain.snapshot.tipHash:BL.mempool.state.height===shown?BL.mempool.state.tipHash:"");
+        v.engrave(hash);
         v.mark("#"+shown,hash?hash.slice(-18).toUpperCase():"PROOF OF WORK");printed=shown;
         if(t.last===shown && !t.hash && hash){t.hash=hash;save(t);}
       }
       if(transfer>=0){
-        transfer+=dt;
         const u=calm?1:Math.min(1,transfer/3.6),k=u*u*(3-2*u);
         const q=v.shuttle.position;v.shuttle.visible=true;
         q.x=12.1;q.z=-2-26*u*u;q.y=.1+5.4*k;
         position(edge+q.x,q.z,q.y);
-        if(u>=1){
+        if(u>=1 && coach){
           v.shuttle.visible=false;transfer=-1;aboard=true;t.rides++;award(0);
           position(cab,1);pilot.setActive(true);pilot.resetCamera();pilot.turnToward(cab,1,-4);
         }
       }
       // A visitor standing on the cab pedal is visible to the terrace through the
       // existing room poses, even when their coach is outside the draw shortlist.
-      let remote=false;
-      for(const a of BL.net.remotes.values()){
-        if(a.zone===BL.net.state.zone && Math.abs(a.x-cab)<.15 && Math.abs(a.z+1.92)<.15){remote=true;break;}
+      if(sceneClock>=nextPedal){
+        nextPedal=sceneClock+.15;
+        let remote=false;
+        for(const a of BL.net.remotes.values()){
+          if(a.zone===BL.net.state.zone && Math.abs(a.x-cab)<.15 && Math.abs(a.z+1.92)<.15){remote=true;break;}
+        }
+        if(remote && !remoteHeld && sceneClock-braking>12){braking=sceneClock;brakeBeat=-1;}
+        remoteHeld=remote;
       }
-      if(remote && !remoteHeld && sceneClock-braking>12){braking=sceneClock;brakeBeat=-1;}
-      remoteHeld=remote;
       const b=sceneClock-braking,pressure=b>=0 && b<8?Math.min(1,b/2,(8-b)/3):0;
       const tone=b<.8?0:b<4?1:b<8?2:3;
       if(tone!==brakeBeat){
@@ -339,9 +378,11 @@
       valley.root.visible=!aboard;
       if(!aboard){
         const tm=calm?0:sceneClock%3600;
+        valley.hands[0].rotation.z=-(sceneClock%43200)*Math.PI/21600;
+        valley.hands[1].rotation.z=-(sceneClock%3600)*Math.PI/1800;
         valley.falls(tm);v.update(tm,age,seed,calm);
-        const front=valley.train(calm?59:distance,tm,pressure,extra,calm);
-        if(lastFront>30 && front<=30 && !calm)audio.rail(0,edge+16,12,0);
+        const front=valley.train(calm?59:preview>=0?36+preview*5.33:distance,tm,pressure,extra,calm);
+        if(preview<0 && lastFront>30 && front<=30 && !calm)audio.rail(0,edge+16,12,0);
         lastFront=front;
       }else{
         coach.root.visible=true;
@@ -354,27 +395,58 @@
         }
         if(elapsed>=210 && seen===31){award(6);seen=0;}
         rideDistance=(rideDistance+dt*(1-pressure*.91)*5.33)%3360;
-        coach.draw(p,calm?0:rideDistance,chapter,pressure,calm);
+        coach.draw(p,calm?0:rideDistance,chapter,pressure,calm,h);
       }
     };
     const view=camera=>{
       const eye=camera.position;
-      if(transfer>=0){
+      if(preview>=0 && valley){
+        const z=lastFront,x=edge+17+.003*z*z;
+        eye.x=x-9;eye.y=10.44;eye.z=z-11;
+        camera.target.x=x;camera.target.y=6.51;camera.target.z=z+.65;
+      }else if(transfer>=0){
         eye.x=p.x-5;eye.z=p.z+5;eye.y=p.y+2.3;
         camera.target.x=p.x+1;camera.target.z=p.z-2;camera.target.y=p.y+1;
+      }else if(aboard && avatar.camp.seat?.kind==="rail"){
+        // Look through the nearest pane, clear of the passenger and seat back.
+        eye.x=cab+2.55;eye.y=1.86;eye.z=p.z;
+        camera.target.x=cab+9;camera.target.y=1.48;camera.target.z=p.z-1.48;
       }else if(aboard){
         eye.x=BL.math.clamp(eye.x,cab-2.53,cab+2.53);
         eye.y=BL.math.clamp(eye.y,.4,3.53);
         eye.z=BL.math.clamp(eye.z,-4.52,124.52);
       }
     };
+    // Reuse table slots while out of range of the hall.
+    const lamp=(l,i,x,y,z,r,a,b,c)=>{
+      l[i]=x;l[i+1]=y;l[i+2]=z;l[i+3]=r;l[i+4]=a;l[i+5]=b;l[i+6]=c;l[i+7]=0;
+    };
+    const light=(opts,l)=>{
+      if(!valley || p.x<edge-7 || !opts.lightCount)return;
+      if(aboard){
+        opts.lightCount=4;
+        for(let i=0;i<3;i++)lamp(l,8*i,cab,2.94,car*10+i*5-7.5,5,1.54,1.05,.61);
+        if(!car)lamp(l,24,cab,1,-2.52,3.4,2.4,.68,.19);
+        else lamp(l,24,cab+2,1.89,car*10-1,4,.52,.85,1.2);
+      }else if(p.x>edge+24){
+        const flash=phase>=1 && phase<=7?1.6:1;
+        lamp(l,0,edge+29.5,.78,p.z,4,.21,.91,1.14);
+        lamp(l,8,edge+35,1.77,3.4+engine()*6.3,6,2*flash,.78*flash,.32);
+        lamp(l,16,edge+32,4.2,34,8,1.9*flash,1.12*flash,.41);
+      }else{
+        lamp(l,0,edge+1,2.25,4,6,1.88,1.1,.6);
+        lamp(l,8,edge+9,3,-2,7,2.1,1.29,.67);
+        lamp(l,16,edge+12,2.7,5,7,1.55,.94,.47);
+        lamp(l,24,edge+17+.003*lastFront*lastFront,6.48,lastFront-5,8,2.8,1.91,.98);
+      }
+    };
     const dispose=()=>{
       dialog.remove();
-      for(const n of badges)if(n.parent)BL.scene.removeChild(n.parent,n);
+      for(const n of badges)if(n?.parent)BL.scene.removeChild(n.parent,n);
     };
-    return {step,view,block,near,title,use,dispose,get open(){return dialog.open;},get aboard(){return aboard;},
-      get moving(){return transfer>=0;},get area(){return aboard?cars[car]:p.x<edge?"":p.x<edge+25?"Station 21":"Mining foundry";},
-      get ticket(){return t;}};
+    return {step,view,light,block,near,title,use,dispose,get open(){return dialog.open;},get aboard(){return aboard;},
+      get watching(){return preview>=0;},get moving(){return transfer>=0;},get area(){return aboard?cars[car]:p.x<edge?"":p.x<edge+25?"Station 21":"Mining foundry";},
+      get profile(){return {slices,peak,total};},get ticket(){return t;}};
   };
   BL.pokerJourney={create};
 })();

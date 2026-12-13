@@ -2,12 +2,13 @@
 dialog.rail-ticket {
   --foil:#edc589;
   box-sizing:border-box;
+  pointer-events:auto;
   width:min(29rem,94vw);
   max-height:89dvh;
   padding:clamp(1rem,4vw,1.8rem);
   margin:auto;
   border:4px double var(--foil);
-  border-radius:9px;
+  border-radius:var(--ui-r,12px);
   box-shadow:0 1rem 4rem #000a,inset 0 0 3rem #0005;
   color:#fff0d6;
   background:linear-gradient(115deg,#243740,#101c24 75%);
@@ -15,6 +16,7 @@ dialog.rail-ticket {
   overflow:auto;
   overscroll-behavior:contain;
   touch-action:pan-y;
+  scrollbar-color:var(--foil) #101c24;
 }
 .rail-ticket::backdrop {background:#0609139c}
 .rail-ticket h2 {margin:.3rem 0 .9rem;font: bold clamp(1.45rem,6vw,2rem)/1.15 Georgia,serif;color:var(--foil)}
@@ -22,13 +24,26 @@ dialog.rail-ticket {
 .rail-ticket p,.rail-ticket output {display:block;white-space:pre-line;overflow-wrap:anywhere;margin:.9rem 0}
 .rail-ticket button {
   display:inline-block;min-height:44px;padding:.57rem .85rem;margin:.2rem .38rem .2rem 0;
-  background:#f6d298;color:#251607;border:1px solid #f8debb;border-radius:5px;font:600 .95rem system-ui;cursor:pointer
+  font:600 .95rem system-ui;cursor:pointer
 }
-.rail-ticket button:last-child {background:transparent;color:#ffe2b2}
-.rail-ticket button.rail-danger {color:white;background:#9d3029}
+#poker .rail-ticket button.rail-primary {background:#f6d298;color:#251607;border-color:#f8debb}
+#poker .rail-ticket button.rail-primary:hover {background:#ffe2b3}
+#poker .rail-ticket button:last-child {background:transparent;color:#ffe2b2}
+#poker .rail-ticket button.rail-danger {color:white;background:#9d3029}
+#poker .rail-ticket button.rail-danger:hover {background:#b53f34}
 .rail-ticket button:focus-visible,.rail-ticket input:focus-visible {outline:3px solid #8cf9f5;outline-offset:2px}
 .rail-ticket label {display:flex;align-items:center;justify-content:space-between;gap:.6rem}
 .rail-ticket input {width:43%;min-width:4rem;height:44px;margin:0;accent-color:var(--foil);touch-action:pan-y}
 .rail-stamps {display:grid;grid-template-columns:1fr 1fr;gap:.45rem;border-block:1px dashed var(--foil);padding:.8rem 0;color:#ffd99d;font-size:.87rem}
 .rail-wagons {font:1rem/1 monospace;letter-spacing:.12rem;overflow-wrap:anywhere;color:#85e1d2}
 .rail-wagons b {color:#ff9865}
+
+#poker .rail-ticket button.rail-dismiss {
+  float:right;position:sticky;top:0;z-index:1;width:44px;margin:0 0 .35rem .35rem;
+  color:var(--foil);background:#162731;font-size:1.45rem;line-height:1
+}
+@media(max-width:440px) {
+  .rail-ticket {max-height:94dvh;font-size:.94rem;line-height:1.36}
+  .rail-ticket p,.rail-ticket output {margin:.7rem 0}
+  .rail-ticket small {font-size:.68rem;letter-spacing:.07em}
+}
