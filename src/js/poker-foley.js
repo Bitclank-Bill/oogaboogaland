@@ -7,10 +7,10 @@
   // A sound with more than one take plays them in turn (`VARIANTS`), so a run of chips or bets never repeats one hit.
   const VARIANTS = { chip: ["chip", "chipb"], bet: ["bet", "betb", "betc"] };
   const TABLE = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot"];
-  const LEVEL = { riffle: .8, card: .8, chip: .65, bet: .8, check: .8, fold: .8, turn: .85,
+  const LEVEL = { riffle: .62, card: .58, chip: .65, bet: .8, check: .8, fold: .8, turn: .85,
     alert: .8, bank: .85, expired: .8, allin: .9, win: .9, pot: .8, room: 1 };
   // The felt takes the edge off a knock or a landing. Leave more air in the dealer's riffle.
-  const CUTOFF = { check: 5400, card: 7800, fold: 7200, chip: 8800, bet: 8400, riffle: 12500 };
+  const CUTOFF = { check: 5400, card: 6200, fold: 7200, chip: 8800, bet: 8400, riffle: 8600 };
   // The chip peaks sit at 29.1 and 23.6 ms. Skip only the first take's extra lead-in.
   const CHIP_LEAD = .0055;
   const LAST_TAP = .041;
