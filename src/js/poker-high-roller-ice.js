@@ -2,7 +2,8 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb;
-  const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),frost=rgb("#d2e7e8");
+  // The crest, the rail's walked-past top, is blue enough for the vault's frost (`frostSkin`), which skips near-white.
+  const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),crest=rgb("#a4d2e4");
   const {path,top,topHalf,topY,onTop,lanternSpacing}=BL.pokerTreasuryLayout.rail;
   const finish=(g,lite,opacity)=>{
     BL.pokerIce.frosted(BL.pokerIce.material(g,lite));
@@ -63,7 +64,7 @@
     const foot=[[-.21,.005,deep,.22],[.21,.005,deep,.22],[.222,.047,blue,.29],
       [.222,.12,blue,.32],[.183,.16,clear,.39],[-.183,.16,clear,.39],[-.222,.12,blue,.32],[-.222,.047,blue,.28]];
     const crown=[[-.153,.94,deep,.24],[.153,.94,deep,.24],[.182,.965,blue,.29],[.182,.995,blue,.32],
-      [.221,1.017,blue,.36],[.226,1.071,clear,.39],[topHalf,top,frost,.45],
+      [.221,1.017,blue,.36],[.226,1.071,clear,.39],[topHalf,top,crest,.45],
       [-topHalf,top,clear,.42],[-.226,1.071,blue,.36],[-.221,1.017,blue,.33],[-.182,.995,blue,.3],[-.182,.965,deep,.26]];
     loft(g,turns,foot);mount(deck,finish(g,lite,.985));
     // Render the solid crown into depth before the translucent column capitals.
