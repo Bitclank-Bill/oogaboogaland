@@ -5,7 +5,7 @@
 // it the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
 // tipping detail with a Copy button; nothing here pays. The owner sees the editor in its place from the start, beside the
 // viewer on a wide screen and under it on a narrow one: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
-// changed, reordered and removed, and fed to the Ooga's idle lines), X, Nostr and other links, and an LNURL or
+// changed and removed, and fed to the Ooga's idle lines), X, Nostr and other links, and an LNURL or
 // Lightning Address, an on-chain address and a Silent Payments address. Every field is optional and checked as it is
 // typed. Showing the editor changes nothing: an Ooga with no sayings of its own starts from its file's lines, which
 // stay its lines unless the owner changes them, and the name is saved only when it was changed.
@@ -213,12 +213,10 @@
       const input = make("input", "profile-input");
       input.type = "text"; input.value = text; input.maxLength = P.SAYING_MAX + 40;
       input.setAttribute("aria-label", "Saying");
-      const up = button("profile-icon", "↑"), down = button("profile-icon", "↓"), remove = button("profile-icon profile-remove", "×");
-      up.setAttribute("aria-label", "Move saying up"); down.setAttribute("aria-label", "Move saying down"); remove.setAttribute("aria-label", "Remove saying");
+      const remove = button("profile-icon profile-remove", "×");
+      remove.setAttribute("aria-label", "Remove saying");
       const error = make("p", "profile-error");
-      const li = make("li", "profile-saying-row", make("div", "profile-row-line", input, up, down, remove), error);
-      up.addEventListener("click", () => { const prev = li.previousElementSibling; if (prev) { li.parentNode.insertBefore(li, prev); up.focus(); check(); } });
-      down.addEventListener("click", () => { const next = li.nextElementSibling; if (next) { li.parentNode.insertBefore(next, li); down.focus(); check(); } });
+      const li = make("li", "profile-saying-row", make("div", "profile-row-line", input, remove), error);
       remove.addEventListener("click", () => { const next = li.nextElementSibling || li.previousElementSibling; li.remove(); (next && next.querySelector("input") || fields.addSaying).focus(); check(); });
       input.addEventListener("input", check);
       return li;
