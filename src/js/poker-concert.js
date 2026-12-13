@@ -916,8 +916,7 @@
      [[0,0],[.05,0],[.047,.018],[.03,.026],[0,.026*side]],"#c56729",.54,10),side*pi/2));
    return M.merge(...pieces);
  }
- // Four pools of amber on velvet. The fading rings and lamps are static
- // so the table lights keep their slots and Canvas can reuse the wash.
+ // The rings stay static so Canvas can reuse the amber wash on the velvet.
  const pool=M.merge(oval(0,-.001,0,2.15,.002,1.59,"#731d32",.48),
    oval(0,0,0,1.92,.002,1.38,"#822437",.49),oval(0,.001,0,1.71,.002,1.17,"#922937",.51));
  const footShade=M.merge(pool,oval(0,0,0,1.41,.003,.82,"#58142a",.4),oval(0,.002,0,1.12,.003,.60,"#46112a",.37));
@@ -1550,7 +1549,8 @@
      sc.removeChild(deck,part);
      sc.addChild(bay,part);
    }
-   moving.push(work,...patrons.map(guest=>guest.root));
+   // The bulbs pulse with each phrase. Keep their glow out of the cached stage.
+   moving.push(lamps,work,...patrons.map(guest=>guest.root));
    // The layer also carries the waiter and the two glasses on his tray.
    const carrier=put(deck,box(0,2.2,0,BL.pokerTreasuryLayout.deck.width+14,5,32,wood),BL.pokerTreasuryLayout.deck.centerX,0,stageZ+9);
    carrier.canvasLayer={root:bay,draw:BL.pokerConcertCanvas.layer(moving)};
