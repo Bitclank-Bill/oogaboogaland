@@ -14,9 +14,14 @@
  const beam=(a,b,w,c,e=.35)=>M.beam(...a,...b,w,c,e);
  const rot=(g,a,x,y,z)=>M.moved(M.turnedZ(g,a),x,y,z);
  function oval(x,y,z,w,h,d,c,e=.3){const g=lat(0,0,0,[[0,-h/2],[w*.42,-h/2],[w/2,-h*.32],[w/2,h*.32],[w*.42,h/2],[0,h/2]],c,e,32);for(let i=2;i<g.verts.length;i+=3)g.verts[i]*=d/w;return M.moved(g,x,y,z)}
- function lantern(){
+ function lantern(rail=false){
   const patina="#184241",bronze="#633921",honey="#eeaf4a",v=[];
-  const course=(profile,c,e=.49)=>v.push(lat(0,0,0,profile,c,e,8));
+  // Put a flat face of each octagon along the rail, with the cage
+  // uprights at its corners.
+  const course=(profile,c,e=.49)=>{
+    const g=lat(0,0,0,profile,c,e,8);
+    v.push(rail?M.turnedY(g,pi/8):g);
+  };
   course([[0,0],[.249,0],[.246,.046],[.194,.089],[.145,.11],[.104,.172],[.125,.213],[.229,.289],[.251,.33],[0,.33]],bronze);
   course([[.202,.36],[.217,.42],[.246,.808],[.237,.894]],"#ffce77",1.08);
   course([[.218,.426],[.228,.49],[.243,.757],[.247,.822]],"#ffe6af",1.26);
@@ -56,8 +61,8 @@
    lat(0,.585+s*.21-.012,.226,[[0,0],[.012,0],[.016,.012],[.008,.024],[0,.024]],gold,.72,6));
  const face=M.merge(...panel);
  for(let k=0;k<4;k++)pierTrim.push(M.turnedY(M.merge(face),k*pi/2));
- const standard=M.merge(...pierTrim,M.moved(lantern(),0,railTop+.073,0));
- for(const [x,pz] of posts)put(deck,standard,x,0,pz);
+ const standard=M.merge(...pierTrim,M.moved(lantern(true),0,railTop+.073,0));
+ for(const [x,pz,yaw] of posts)put(deck,standard,x,0,pz,yaw);
  // Engraving sits in the slab. Thin glacial edges catch the moon along the incisions.
  const rose=M.geometry(),pt=(a,r,h=.003)=>[Math.sin(a)*r,h,-Math.cos(a)*r];
  const cut=(pts,c,e)=>{

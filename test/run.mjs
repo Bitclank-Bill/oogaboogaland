@@ -42533,6 +42533,14 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       const [u,v]=path[(i+1)%path.length];
       return rail.onTop(x,z) && rail.onTop((x+u)/2,(z+v)/2);
     });
+    // Check both mounted pieces, including the turns where a default
+    // world-aligned lantern would leave the square pier below it exposed.
+    const posts=high.concert.posts;
+    const lanterns=posts.some(([x,z,yaw])=>Math.abs(Math.sin(2*yaw))>.5) &&
+      posts.every(([x,z,yaw])=>{
+        const pair=high.deck.children.filter(n=>n.position.x===x && n.position.z===z && n.position.y===0);
+        return pair.length===2 && pair.every(n=>Math.abs(n.rotation.y-yaw)<1e-6);
+      });
     const seats=D.poker.salons.roofSeats,booth=seats.filter(s=>!s.couch);
     const music=booth.length===8 && high.concert.players===4 &&
       booth.every(s=>{
@@ -42588,7 +42596,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
-    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
+    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));

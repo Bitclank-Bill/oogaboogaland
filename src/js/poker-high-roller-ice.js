@@ -99,13 +99,18 @@
         while(i+1<stop && d>=base+dirs[i][2])base+=dirs[i++][2];
         const [dx,dz]=dirs[i],x=path[i][0]+dx*(d-base),z=path[i][1]+dz*(d-base);
         const lamp=j%divisions===0;
-        if(lamp)posts.push([x,z]);
+        // The pier, gilt base and lantern share the rail's local axis. At
+        // a joint on a curve take the mitre normal, but keep square corners
+        // on the lift and casino runs aligned with the outgoing rail.
+        const joint=lamp && d===base && (j>0 || i===apex);
+        const yaw=joint?Math.atan2(turns[i][2],turns[i][3]):Math.atan2(-dz,dx);
+        if(lamp)posts.push([x,z,yaw]);
         // Space the pendants in the clear gaps. The path turns within a bay, so follow each spindle.
         if(!lite || j%4===0){
           const step=length/(bays*divisions),u=x+dx*step*.5,v=z+dz*step*.5;
           crestParts.push(M.moved(M.merge(BL.pokerIce.icicles([[-.018,0,0],[.018,0,0]],1,.237,711+j%9)),u,.963,v));
         }
-        mount(deck,lamp?pier:spindle,x,z,Math.atan2(-dz,dx));
+        mount(deck,lamp?pier:spindle,x,z,yaw);
       }
       start=stop;
     }
