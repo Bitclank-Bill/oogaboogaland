@@ -52661,12 +52661,15 @@ const pokerFoleyChecks = async () => {
   const fresh = (room = false, hold = false, fetcher = null) => {
     const nodes = [], sources = [], pending = [], decoded = [];
     let loads = 0;
-    const node = () => { const n = { connect(to) { this.to = to; }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
+    const node = () => { const n = { outputs: [], connect(to) { this.outputs.push(to); }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
+    const param = () => ({ value: 1, setValueAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
     const ctx = { state: "running", currentTime: 0,
-      createGain() { return Object.assign(node(), { gain: { setValueAtTime() {} } }); },
-      createStereoPanner() { return Object.assign(node(), { pan: { setValueAtTime() {} } }); },
+      createGain() { return Object.assign(node(), { gain: param() }); },
+      createStereoPanner() { return Object.assign(node(), { pan: param() }); },
+      createBiquadFilter() { return Object.assign(node(), { frequency: param(), Q: param() }); },
+      createDelay() { return Object.assign(node(), { delayTime: param() }); },
       createBufferSource() {
-        const n = Object.assign(node(), { start() { this.started = true; }, stop() { this.stopped = true; } }); sources.push(n); return n;
+        const n = Object.assign(node(), { playbackRate: param(), start(at, offset, duration) { this.started = true; this.offset = offset; this.duration = duration; }, stop() { this.stopped = true; } }); sources.push(n); return n;
       },
       decodeAudioData(bytes) { decoded.push(bytes); return hold ? new Promise(resolve => pending.push(resolve)) : Promise.resolve({}); }
     };
@@ -52679,7 +52682,19 @@ const pokerFoleyChecks = async () => {
   const early = p.play("card"), a = p.prepare(), b = p.prepare();
   await a;
   const ready = a === b && run.loads === 1 && run.decoded.length === 16 && run.sources.length === 0;
-  for (let i = 0; i < 8; i++) p.play("chip");
+  const fixed = run.nodes.length;
+  for (let i = 0; i < 8; i++) p.play("chip", false, 0, 0, i === 1 ? .25 : 1);
+  const mix = source => {
+    const filter = source.outputs[0], gain = filter.outputs[0], pan = gain.outputs[0];
+    return { cutoff: filter.frequency.value, level: gain.gain.value, send: pan.outputs.find(n => n.gain).gain.value };
+  };
+  const near = mix(run.sources[0]), far = mix(run.sources[1]);
+  const coloured = far.cutoff < near.cutoff && far.level < near.level && far.send > near.send;
+  const first = run.sources[0], second = run.sources[1];
+  record("poker foley: both chip attacks play intact, their peaks line up within two milliseconds and their voices release promptly",
+    first.offset < .0105 && second.offset < .0106 &&
+    Math.abs((.02912 - first.offset) / first.playbackRate.value - (.02362 - second.offset) / second.playbackRate.value) < .002 &&
+    first.duration >= .092 - first.offset && second.duration >= .097 - second.offset && first.duration < .2 && second.duration < .2);
   // A chip's two takes alternate: no two landings in a row are the same recording.
   const alternates = run.sources[0].buffer !== run.sources[1].buffer && run.sources[0].buffer === run.sources[2].buffer;
   const full = !p.play("card"), original = run.sources.slice();
@@ -52695,6 +52710,9 @@ const pokerFoleyChecks = async () => {
   p.play("expired", true); run.sources.at(-1).onended();
   const nextTurn = p.play("turn", true);
   original[0].onended(); const reused = p.play("card");
+  record("poker foley: distant contacts are darker with more room, the clock stays dry and only one-shot sources are created during play",
+    coloured && turnSource.outputs[0].gain && turnSource.playbackRate.value === 1 && run.nodes.length === fixed + run.sources.length,
+    JSON.stringify({ near, far, fixed, nodes: run.nodes.length, sources: run.sources.length }));
   p.dispose();
   record("poker foley: loads once without replaying missed cues, alternates a sound's takes, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
     !early && ready && alternates && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
@@ -60617,6 +60635,8 @@ const pokerChipChecks = (BL) => {
   const C = BL.pokerChips, P = BL.pokerModels, R = BL.pokerRules, S = BL.scene, D = C.DENOMS, SEATS = R.SEATS;
   const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
   const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[C.PLAQUE - 1];
+  record("table sounds: a five is one chip, a twenty is four and the 100K poker plaque is ten chips at blackjack",
+    C.betCount(5) === 1 && C.betCount(20) === 4 && C.betCount(100000) === 1 && C.betCount(100000, true) === 10);
   {
     const { full, lite } = C.geometry(), live = new Set();
     C.create([]).liveGeometry(live);
@@ -61349,7 +61369,7 @@ const pokerDealChecks = (BL) => {
     // Played out at 60 frames a second: the cards always make 52 (deck, felt, flight and pile, never one twice), the pile
     // stays in its zone with each card over the ones it lies on, and only once collected and shuffled is the table ready.
     let bad = 0, readyEarly = false, maxPile = 0, frames = 0, shownAt = -1, awardAt = -1;
-    const staged = tb.stagePending, heldAtFirst = deal.beforeResult;
+    const staged = tb.stagePending, heldAtFirst = deal.beforeResult, foldsQueued = deal.folds;
     const pileOk = [];
     const inBurn = n => { const b = P.ZONES.burn, c = Math.abs(Math.cos(n.rotation.y)), sn = Math.abs(Math.sin(n.rotation.y)); const hx = c * P.CARD_W / 2 + sn * P.CARD_L / 2, hz = sn * P.CARD_W / 2 + c * P.CARD_L / 2; return Math.abs(n.position.x - b.x) + hx <= b.hw + 1e-6 && Math.abs(n.position.z - b.z) + hz <= b.hd + 1e-6; };
     while (frames < 60 * 30 && (deal.events().length || !deal.ready)) {
@@ -61364,6 +61384,8 @@ const pokerDealChecks = (BL) => {
       if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + P.CARD_LIFT - 1e-6 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
     }
     const end = deal.tally();
+    record("poker deal: each pair sliding to the burn pile cues one fold, none while queued",
+      foldsQueued === 0 && deal.folds === folded.length && folded.length === 3, JSON.stringify({ foldsQueued, sounded: deal.folds, folded }));
     record("poker deal (#955): through the hand the cards on the felt, in flight, on the burn pile and in the deck always make 52, the pile's every card lies in its zone, and the table is ready only after the collect and the shuffle, with the whole deck back",
       bad === 0 && !readyEarly && deal.ready && end.deck === 52 && end.felt === 0 && end.pile === 0 && maxPile === 9 && pileOk.every(Boolean) && frames < 60 * 30,
       JSON.stringify({ bad, readyEarly, end, maxPile, pileOk, seconds: frames / 60 }));
