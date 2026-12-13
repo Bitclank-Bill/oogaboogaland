@@ -141,7 +141,7 @@
   // A scene with `ghost(cave, on)` (the hub, npc-ghosts.js) keeps the crew's copy on its own track instead: never
   // sent away nor marked `remoteControlled`, only drawn as a ghost while the remote body stands beside it.
   // `unarmed` is a place with no weapons: however a body's last pose reads, it shows neither club nor gun there.
-  const create = ({ root, crew = null, fx = null, player = null, posed = null, visible = sameZone, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
+  const create = ({ root, crew = null, fx = null, player = null, posed = null, visible = sameZone, shortlist = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
     const net = BL.net;
     // (Node's checks make pools with no document to measure in.)
     if (!nameFont && !plateQueued && typeof document !== "undefined" && typeof getComputedStyle === "function") {
@@ -347,7 +347,7 @@
       // Its hip over its feet is the body's own (`cave.baseY`), which a worn height moves (character-wardrobe.js).
       const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.bodyHeight; }, top: NaN, dTop: 0,
         // The walk's step from the last sample, when it came and how fast it turned since the one before.
-        gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: rec.y, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
+        gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, puffs: -1, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: rec.y, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
         react: "", reactT: 0, beamOut: 0, beamIn: 0, beamSlot: -1, screenX: NaN, plateLeft: NaN, plateTop: NaN, plateW: 0, plateH: 0, plateTextX: NaN, plateBaseline: NaN, plateBarLeft: NaN, plateBarTop: NaN, pickOwner: { kind: "player", id: rec.id, cave, weaponType: "none" } };
       bodies.set(rec.id, entry);
       hideLocal(entry);
@@ -388,6 +388,10 @@
           if (!ladder && (v[19] || v[20])) gaits.poseCloseWalk(cave, v[19] / 100, v[20] === 1);
         } else {
           gaits.poseGait(cave, gait === 1000 ? GAIT.fly : gait === 1001 ? GAIT.fall : GAIT.stand);
+          if (parts.shinR && (gait === 1002 || gait === 1003)) {
+            BL.bodyFrameV2.poseSeatedLegs(parts, gait === 1002 ? "seated" : "ground");
+            parts.armL.rotation.x = parts.armR.rotation.x = BL.bodyFrameV2.restArm;
+          }
           entry.gaitAt = NaN; entry.gaitPhase = entry.gaitRate = 0;
         }
         const turn = v[21] / 100;
@@ -425,6 +429,16 @@
       BL.crew.rideBoard(cave, dt, riding, Math.hypot(entry.dx, entry.dz), air);
     };
 
+    // A player's signature as their page plays it (crew.js `signatureFlags`): the colourway they wear, and a mask
+    // puff each time their count moves; the count first seen is only noted, so arriving never replays an old one.
+    const signature = (entry, rec) => {
+      const cave = entry.cave, flags = rec.signature | 0, count = flags >> 1 & 63;
+      if (cave.tint) BL.crew.wearTint(cave, flags & 1);
+      if (count === entry.puffs) return;
+      if (entry.puffs >= 0 && cave.traits.gasMask && cave.root.visible) cave.maskBreath?.cue();
+      entry.puffs = count;
+    };
+
     const poseGorilla = (entry, rec, dt) => {
       const g = rec.g, sleeping = !!(g && g[0] & 64), flags = sleeping ? 0 : g ? g[0] : 0, motion = entry.motion;
       motion.walkGait = flags & 8 ? "gallop" : "knuckle";
@@ -453,11 +467,12 @@
     // Their jetpack from the room's `jet` (net.js): the character's built-in one, or the hub's model, put on as the
     // crew puts one on (`crew.jetpackNode`) the first time it shows. The flame flickers and sparks as the crew's do.
     let jetClock = 0;
+    // A foot rocket's burn (the signature flags' 128) lights the character's own thrusters as its page does.
     const showJet = (entry, rec, dt) => {
       const jet = rec.jet, owned = rec.visual && (rec.visual[3] & 4);
-      const cave = entry.cave, parts = cave.parts;
+      const cave = entry.cave, parts = cave.parts, rocket = !jet && !!(rec.signature & 128) && !!cave.traits.footRockets;
       if (!entry.jetNode) {
-        if (!jet && !owned) return;
+        if (!jet && !owned && !rocket) return;
         entry.jetNode = parts.jetpack || BL.crew.jetpackNode(cave.root, cave.traits.height, 0, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
         entry.jetFlame = parts.jetpack ? parts.jetFlame : entry.jetNode.children[0];
         cave.presentationJet = { node: entry.jetNode, flame: entry.jetFlame, power: 0 };
@@ -466,10 +481,12 @@
       }
       const power = jet >> 1, flame = entry.jetFlame;
       cave.presentationJet.power = power;
+      cave.jetFuel = rec.jetFuel ?? 1;
+      BL.crew.showJetFuel(entry.jetNode, cave.jetFuel);
       cave.jet = jet & 1 ? cave.presentationJet : null;
-      entry.jetNode.visible = (jet & 1) === 1;
-      flame.visible = entry.jetNode.visible && power > 0;
-      if (flame.visible) flame.scale.y = (0.7 + Math.sin(jetClock * 40 + entry.id) * 0.3) * power / 2;
+      entry.jetNode.visible = (jet & 1) === 1 || rocket;
+      flame.visible = entry.jetNode.visible && (power > 0 || rocket);
+      if (flame.visible) flame.scale.y = (0.7 + Math.sin(jetClock * 40 + entry.id) * 0.3) * (rocket ? 1 : power / 2);
       // Its sparks, as its own page sparks them (`crew.jetSparks`), only while its body shows here.
       if (flame.visible && cave.root.visible && fx && (entry.puff -= dt) <= 0) {
         entry.puff = BL.crew.JET_PUFF;
@@ -693,6 +710,9 @@
       if (!unshot && net.subscribeShots) { unshot = net.subscribeShots(shotHeard); unswung = net.subscribeSwings(swingHeard); }
       if (cloudSeat && !unaudience && net.subscribeAudience) unaudience = net.subscribeAudience(cloudReacted);
       if (!unpresence && net.subscribePresence) unpresence = net.subscribePresence(presence);
+      // A packed casino chooses bodies before admitting anyone. Free old
+      // slots first so the nearest arrivals can be shown on this same frame.
+      const selected = shortlist && net.remotes.size > MAX ? shortlist(net.remotes, bodies, visible) : null;
       for (const entry of bodies.values()) {
         if (entry.cloud) {
           const c = cloudOf(entry.id);
@@ -708,13 +728,13 @@
           else drop(entry);
           continue;
         }
-        if (!rec || rec.body !== entry.body) drop(entry);
+        if (!rec || rec.body !== entry.body || selected && !selected.includes(rec)) drop(entry);
       }
       for (const id of arriving) if (!net.remotes.has(id)) arriving.delete(id);
       syncAway();
       const k = 1 - Math.exp(-EASE * dt);
       let n = 0;
-      for (const rec of net.remotes.values()) {
+      for (const rec of selected || net.remotes.values()) {
         if (!rec.body) continue;
         let entry = bodies.get(rec.id);
         if (!entry) {
@@ -755,6 +775,7 @@
           showJet(entry, rec, dt);
           showWeapon(entry, rec, dt);
           skate(entry, rec, dt);
+          signature(entry, rec);
           if (unarmed) {
             const { club, gun } = entry.cave.parts;
             if (club) club.visible = false;
@@ -770,6 +791,9 @@
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
+            const pet = entry.cave.pet;
+            if (pet.remote && !rec.pet) pet.node.rotation.x = pet.restPitch;
+            pet.remote = rec.pet;
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           }
         }

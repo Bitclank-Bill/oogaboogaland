@@ -322,6 +322,7 @@
       boardHead: $("board-head"), boardPause: $("board-pause"), boardResize: $("board-resize"),
       act: $("act"),
       mode: $("mode-hud"),
+      view: $("view-hud"),
       modeDestination: $("destination-hud"),
       modeDestinationLabel: $("destination-hud-label"),
       modeFree: $("freeroam-icon"),
@@ -767,6 +768,8 @@
       const stateChanged = combat !== modeCombat || view !== modeView || combatEnabled !== modeCombatEnabled;
       const showMode = visible;
       if (el.mode.hidden === showMode) el.mode.hidden = !showMode;
+      const showView = showMode && !!cave;
+      if (el.view && el.view.hidden === showView) el.view.hidden = !showView;
       const showDestinations = visible && destinationNames.length > 0;
       if (el.modeDestination.hidden === showDestinations) el.modeDestination.hidden = !showDestinations;
       const geometry = selected ? (gorilla ? (gorilla.visualHead || gorilla.parts.head).geometry : cave.parts.head.geometry) : null;
@@ -801,15 +804,25 @@
         el.mode.dataset.shooter = String(selected && combat && combatEnabled);
         el.mode.dataset.combat = String(selected && combat);
         el.mode.dataset.view = selected ? view : "detached";
-        el.mode.setAttribute("aria-pressed", String(selected && combat));
+        // With profiles the face opens one and switches nothing, so it is not a toggle (the rail lights a pressed button).
+        if (BL.profileOpen) el.mode.removeAttribute("aria-pressed");
+        else el.mode.setAttribute("aria-pressed", String(selected && combat));
         const look = combatEnabled || gorilla ? combat ? "combat" : "carry" : combat ? "cursor look" : "drag to look";
         const change = combatEnabled || gorilla ? "combat or carry mode" : "cursor look or click-and-drag look";
+        const press = BL.profileOpen ? "Press for the profile" : `Press to switch ${change}`;
         el.mode.setAttribute("aria-label", gorilla
-          ? `${shown}'s gorilla; ${view} view; ${look}. Press to switch ${change}`
+          ? `${shown}'s gorilla; ${view} view; ${look}. ${press}`
           : selected
-          ? `${shown}; ${view} view; ${look}. Press to switch ${change}`
+          ? `${shown}; ${view} view; ${look}. ${press}`
           : "Choose an Ooga. Open the Oogas panel");
-        el.mode.title = gorilla ? `${shown}'s gorilla · ${view} · ${look}` : selected ? `${shown} · ${view} · ${look}` : "Choose an Ooga";
+        if (el.view) {
+          const next = combatEnabled || gorilla ? combat ? "carry" : "combat" : combat ? "click-and-drag look" : "cursor look";
+          el.view.dataset.combat = String(selected && combat);
+          el.view.setAttribute("aria-pressed", String(selected && combat));
+          el.view.setAttribute("aria-label", `Switch to ${next}`);
+          el.view.title = `Switch to ${next}`;
+        }
+        el.mode.title = BL.profileOpen && selected ? `${shown} · Profile` : gorilla ? `${shown}'s gorilla · ${view} · ${look}` : selected ? `${shown} · ${view} · ${look}` : "Choose an Ooga";
       }
     };
     setDetachedView(detachedPreset);
@@ -1924,8 +1937,13 @@
     on(window, "blur", () => finishAttack(true));
     on(document, "visibilitychange", () => { if (document.hidden) finishAttack(true); });
     on(el.attack, "contextmenu", (e) => e.preventDefault());
+    // The face opens the driven Ooga's Character Profile (profile-island.js; a gorilla's, its Ooga's), where its owner
+    // edits it; carry or combat is X, or on a touch screen the target beside it (`view`). With no profiles on the page
+    // it switches them as it did.
     const pressMode = () => {
-      if (modeSelected) { if (actionHandler) actionHandler("mode-toggle"); }
+      // Programmatic taps can still reach the portrait behind a modal menu.
+      if (el.mode.closest("[inert]")) return;
+      if (modeSelected) { if (BL.profileOpen && modeName) BL.profileOpen(modeName); else if (actionHandler) actionHandler("mode-toggle"); }
       else {
         document.body.dataset.bannerOogas = "true";
         sheet.selectTab("roster");
@@ -2383,15 +2401,22 @@
   // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change.
   let micRow = null;
   const placeMic = () => {
-    const note = $("mic-note");
-    if (!micRow || note.hidden || document.body.dataset.ui !== "next") return;
-    // Both sizes read before any write, so the second read forces no layout of its own.
-    const w = note.offsetWidth, h = note.offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
+    const note = $("mic-note"), music = $("poker-now");
+    const playing = music && !music.hidden;
+    if (!micRow || (note.hidden && !playing) || document.body.dataset.ui !== "next") return;
+    // Size the two as one column. Only the first item sits in the rail.
+    const w = Math.max(note.hidden ? 0 : note.offsetWidth, playing ? music.offsetWidth : 0);
+    const h = (playing ? music : note).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
     const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
-    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`, top = `${fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below}px`;
-    if (note.dataset.row !== row) note.dataset.row = row;
-    if (note.style.getPropertyValue("--mic-x") !== x) note.style.setProperty("--mic-x", x);
-    if (note.style.getPropertyValue("--mic-top") !== top) note.style.setProperty("--mic-top", top);
+    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`;
+    const y = fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below;
+    const place = (line, top) => {
+      if (line.dataset.row !== row) line.dataset.row = row;
+      if (line.style.getPropertyValue("--mic-x") !== x) line.style.setProperty("--mic-x", x);
+      if (line.style.getPropertyValue("--mic-top") !== top) line.style.setProperty("--mic-top", top);
+    };
+    if (playing) place(music, y + "px");
+    if (!note.hidden) place(note, (playing ? y + h + 5 : y) + "px");
   };
   const showMic = (voice, keyed) => {
     // Listen-only visitors (never opted in to speak, unlike one back from an earlier session) see no microphone status at all.
@@ -2578,5 +2603,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

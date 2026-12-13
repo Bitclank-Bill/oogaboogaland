@@ -70,6 +70,9 @@ import "../../src/js/reaction-policy.js";
 //                                                flame's power (0-3) times 2; absent is none
 //                 pose.w                         optional weapons, for drawing only: the one in an Ooga's hand (1 its
 //                                                primary, 2 the gun), 4 while aiming, plus the gun's rounds (0-31) times 8
+//                 pose.sg                        optional signature, for drawing only (crew.js `signatureFlags`, 0-255):
+//                                                the colourway worn (1), a count of mask puffs (0-63) times 2, and a foot
+//                                                rocket burning (128); absent is 0
 //                 { t: "shot", a }               a banana the driven Ooga fired: [from x, y, z, to x, y, z]
 //                 { t: "swing" }                 the driven Ooga's melee strike
 //                 { t: "duel", op, to?, kind?, hit? }  a duel (duel-rules.js, duel.js): `challenge` (`hit` true when made by
@@ -442,6 +445,14 @@ export const parseClientMessage = (text) => {
     if (!finite(x) || !finite(y) || !finite(z) || !finite(yaw)) return null;
     if (Math.abs(x) > BOUND_XZ || Math.abs(z) > BOUND_XZ || y < BOUND_Y_MIN || y > BOUND_Y_MAX) return null;
     const pose = { t: "pose", x: round(x), y: round(y), z: round(z), yaw: round(Math.atan2(Math.sin(yaw), Math.cos(yaw))) };
+    // Presentation only. The player's feet still govern every interaction.
+    if (msg.pet !== undefined) {
+      const a = msg.pet;
+      if (!Array.isArray(a) || a.length !== 5 || !a.every(finite)
+        || Math.abs(a[0]) > BOUND_XZ || Math.abs(a[2]) > BOUND_XZ || a[1] < BOUND_Y_MIN || a[1] > BOUND_Y_MAX
+        || Math.abs(a[3]) > 3.142 || Math.abs(a[4]) > 1.571) return null;
+      pose.pet = a.map(round);
+    }
     if (msg.g !== undefined) {
       const g = msg.g;
       // Bits: airborne, biped, climbing, running, lab stance, office stance, sleeping. These
@@ -459,6 +470,10 @@ export const parseClientMessage = (text) => {
       if (!Number.isInteger(msg.j) || msg.j < 0 || msg.j > 7) return null;
       if (msg.j) pose.j = msg.j;
     }
+    if (msg.f !== undefined) {
+      if (!Number.isInteger(msg.f) || msg.f < 0 || msg.f > 100) return null;
+      if (pose.j && msg.f < 100) pose.f = msg.f;
+    }
     if (msg.w !== undefined) {
       if (!Number.isInteger(msg.w) || msg.w < 0 || msg.w > 255) return null;
       if (msg.w) pose.w = msg.w;
@@ -474,6 +489,10 @@ export const parseClientMessage = (text) => {
     if (msg.d !== undefined) {
       if (!Number.isInteger(msg.d) || msg.d < 0 || msg.d > DANCE_MAX) return null;
       pose.d = msg.d;
+    }
+    if (msg.sg !== undefined) {
+      if (!Number.isInteger(msg.sg) || msg.sg < 0 || msg.sg > 255) return null;
+      if (msg.sg) pose.sg = msg.sg;
     }
     return pose;
   }
