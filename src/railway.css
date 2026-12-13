@@ -48,15 +48,15 @@ dialog.rail-ticket {
   .rail-ticket small {font-size:.68rem;letter-spacing:.07em}
 }
 
-.rail-ticket[data-page="machine"] {
+.rail-ticket.rail-closeup {
   position:fixed;inset:auto 0 max(.8rem,env(safe-area-inset-bottom));
   width:min(39rem,96vw);padding:.8rem 1.2rem;max-height:47dvh;
   background:linear-gradient(115deg,#18353bfa,#111a22fa);font-size:.92rem
 }
-.rail-ticket[data-page="machine"]::backdrop {background:linear-gradient(transparent 58%,#080809a6)}
-.rail-ticket[data-page="machine"] h2 {font-size:1.35rem;margin:.08rem 0}
-.rail-ticket[data-page="machine"] p,.rail-ticket[data-page="machine"] output {margin:.24rem 0;line-height:1.28}
-.rail-ticket[data-page="machine"] output {color:#ffe2a7}
+.rail-ticket.rail-closeup::backdrop {background:linear-gradient(transparent 58%,#080809a6)}
+.rail-ticket.rail-closeup h2 {font-size:1.35rem;margin:.08rem 0}
+.rail-ticket.rail-closeup p,.rail-ticket.rail-closeup output {margin:.24rem 0;line-height:1.28}
+.rail-ticket.rail-closeup output {color:#ffe2a7}
 .rail-dial,.rail-index {display:grid;gap:.36rem;grid-template-columns:repeat(3,1fr)}
 .rail-index {grid-template-columns:repeat(2,1fr);margin-bottom:.64rem}
 #poker .rail-ticket :is(.rail-dial,.rail-index) button {margin:0;padding:.3rem;font-size:.92rem;border:1px solid #edc58964}
@@ -66,8 +66,8 @@ dialog.rail-ticket {
 #poker .rail-ticket .rail-dial button[aria-pressed=true]::before {display:none}
 #poker .rail-ticket button[hidden] {display:none}
 @media(max-width:520px) {
-  .rail-ticket[data-page="machine"] {padding:.65rem;font-size:.85rem}
-  .rail-ticket[data-page="machine"] button {padding:.45rem;margin-right:.25rem;font-size:.83rem}
+  .rail-ticket.rail-closeup {padding:.65rem;font-size:.85rem}
+  .rail-ticket.rail-closeup button {padding:.45rem;margin-right:.25rem;font-size:.83rem}
 }
 
 .rail-caption {
@@ -106,3 +106,5 @@ dialog.rail-ticket {
 .rail-schedule b:first-of-type {color:#92edca}
 .rail-ticket[data-page="shift"] output {color:#92edca;font:.88rem/1.45 monospace}
 
+
+.rail-ticket .rail-fare {color:#98e5d2;letter-spacing:.09em}

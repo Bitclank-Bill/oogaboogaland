@@ -41173,6 +41173,11 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();advance(4);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1;
       act();press("Pull emergency brake");advance(.2);
+      act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
+      press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
+      press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
+      press("Close");advance(.1);
+      const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
       act();press("Night ledger · 0/11");press("1  Treasury");press("Punch ticket");
       const refused=j.ticket.seals===0;
       const choices=["4 coins","6 coins","5 coins","3 nurses","5 plates","10 units","80 coins","4 coins","2 members","2 plates","Centre"];
@@ -41180,6 +41185,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         press(choices[i]);press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
       }
       const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && p.z>115;
+      act();press("Open suitcase 6102");press("1933");advance(.1);
+      const locked=j.open && !(j.ticket.badges&128);
+      press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
+      const unlocked=!!(j.ticket.badges&128) && a.root.visible;
       act();press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
@@ -41190,9 +41199,9 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Close");
       const before=j.ticket.run,now=BL.net.serverNow();
       j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
-      return {boarded,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
+      return {boarded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once:before===0 && j.ticket.run===1,closed:!j.open};
     })()`);
-    record("Station 21: board, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+    record("Station 21: board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
 }] });
 scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{

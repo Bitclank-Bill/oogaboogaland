@@ -276,6 +276,132 @@
       for(let j=0;j<ripples.length;j++)ripples[j].glow=.61+.26*Math.sin(distance*1.2+j*5);
     };
   };
+  // A brass-edged travelling desk. Its hinges are on the window side.
+  const archive=function* (root,glow){
+    const trunk=add(root,null,-2.24,1.37,120,pi/2);
+    const base=[box(0,-.73,0,1.31,1.26,.84,wood),box(0,-.071,0,1.47,.113,.95,gold),
+      box(0,.156,0,1.14,.316,.73,"#803521"),box(0,.315,0,1.16,.028,.749,gold),
+      box(0,.332,0,1.04,.018,.63,red),box(0,.11,.427,.38,.046,.068,wood)];
+    const top=[box(0,.101,.365,1.14,.198,.73,"#a7512d"),box(0,.204,.365,1.15,.031,.742,copper)];
+    for(const s of [-1,1]){
+      base.push(box(s*.19,.11,.389,.054,.063,.13,gold),box(s*.399,.156,0,.085,.33,.757,wood),
+        box(s*.399,.242,.393,.107,.146,.041,gold),box(s*.399,.242,.42,.05,.04,.016,iron));
+      top.push(box(s*.399,.106,.365,.085,.249,.764,wood),box(s*.399,.06,.763,.093,.115,.02,gold));
+      for(const k of [-1,1]){
+        base.push(box(s*.53,.049,k*.333,.1,.1,.096,gold));
+        top.push(box(s*.53,.174,.365+k*.333,.1,.1,.096,gold));
+      }
+    }
+    add(trunk,mesh(...base));
+    const lid=add(trunk,mesh(...top),0,.34,-.365);
+    board(trunk,0,.247,.387,0,.491,.151,"6102");
+    add(lid,panel(.644,.595,256,224,(c,W,H)=>{
+      c.fillStyle="#f6deb3";c.fillRect(0,0,W,H);c.fillStyle=wood;c.textAlign="center";
+      c.font="bold 24px Georgia,serif";c.fillText("The Night Mail",128,35);
+      c.fillRect(12,45,232,3);c.font="bold 18px monospace";c.fillText("SATURDAY   JAN 03",128,72);
+      c.fillStyle="#a93c21";c.font="bold 26px Georgia,serif";c.fillText("BLOCK ZERO",128,112);
+      for(let i=0;i<9;i++)for(let j=0;j<3;j++)c.fillRect(14+j*78,133+i*9,65-i%3*6,3);
+    }),0,-.012,.365).rotation.x=pi/2;
+    const ingot=mesh(box(0,0,0,.243,.064,.393,gold,.79));
+    for(let j=-1;j<=1;j++)add(trunk,ingot,.285*j,.366,0);
+    yield;
+    // Front is +Z in the desk frame. Amber phosphor, stacked in-tray,
+    // a green glass banker's shade, coiled cable and individually keyed rows.
+    const desk=add(root,null,0,0,123.26,pi),bakelite="#b5a487",bone="#e5cda4";
+    desk.visible=false;
+    const d=[box(0,.94,0,2.72,.106,1.25,wood),box(0,.881,0,2.72,.028,1.26,gold),
+      box(0,.995,0,2.61,.013,1.15,"#194039"),box(0,1.087,-.187,1.34,.16,.73,bakelite),
+      box(0,1.21,-.223,.74,.127,.54,iron),box(0,1.681,-.231,1.187,.876,.682,bakelite),
+      box(0,1.681,.127,1.22,.907,.127,bone),box(-.044,1.7,.195,1.035,.743,.038,iron),
+      box(.556,1.426,.21,.049,.033,.03,glass,1),box(.34,1.101,.189,.495,.035,.048,iron),
+      box(-.566,1.1,.186,.05,.025,.023,fire,1),box(-.033,1.036,.411,1.21,.049,.34,bakelite)];
+    for(const s of [-1,1]){
+      d.push(box(s*1.08,.426,0,.457,.852,1.12,wood));
+      for(let j=0;j<3;j++)d.push(box(s*1.08,.17+j*.254,.568,.387,.221,.053,copper),
+        box(s*1.08,.17+j*.254,.606,.144,.028,.043,gold));
+      for(let j=0;j<6;j++)d.push(box(s*.596,1.555+j*.066,-.24,.013,.025,.352,iron));
+    }
+    for(let j=0;j<4;j++)for(let k=0;k<14;k++){
+      if(j===3 && k>=4 && k<=9)continue;
+      d.push(box((k-7)*.08+.015*j,1.07,.298+j*.074,.068,.043,.057,k===13?copper:bone));
+    }
+    d.push(box(0,1.07,.52,.454,.043,.057,bone),drum(-.997,1,.175,.176,.052,gold),
+      drum(-.997,1.05,.175,.039,.519,copper),box(-.997,1.58,.175,.476,.045,.06,gold),
+      box(-.997,1.534,.175,.361,.078,.179,cream,1),
+      M.moved(M.turnedZ(drum(0,-.23,0,.131,.46,"#178c68",.85),pi/2),-.997,1.656,.175));
+    for(let j=0;j<5;j++)d.push(M.moved(M.turnedY(box(0,0,0,.414,.036,.572,j%2?bone:wood),j*.045),.949,1.025+.036*j,-.121));
+    for(let j=0;j<7;j++)d.push(ring(.672+j*.037,1.045,.346,.036,.008,iron));
+    for(const s of [-1,1]){
+      for(let j=0;j<7;j++){
+        const h=2.46-j*.163;
+        d.push(box(s*(.439+j*.219),h*.5,-1.453,.128,h,.103,copper),
+          box(s*(.439+j*.219),h,-1.453,.14,.084,.133,gold));
+      }
+      d.push(box(s*1.04,.77,-1.391,1.5,.066,.113,gold));
+    }
+    add(desk,mesh(...d));yield;
+    add(desk,glow,-.997,1.49,.313).scale.x=.48;
+    add(desk,panel(.998,.697,512,352,(c,W,H)=>{
+      const phosphor=c.createRadialGradient(243,168,18,243,168,285);
+      phosphor.addColorStop(0,"#362315");phosphor.addColorStop(1,"#100f0d");c.fillStyle=phosphor;c.fillRect(0,0,W,H);
+      c.fillStyle="#ffbd64";c.shadowBlur=6;c.shadowColor="#e17128";
+      c.font="bold 34px monospace";c.fillText("BLOCK 0   /   GENESIS",26,53);
+      c.font="22px monospace";
+      const rows=["03 JAN 2009     18:15:05 UTC","VERSION  1     NONCE  2083236893","HASH",
+        "000000000019d6689c085ae165831e93","4ff763ae46a2a6c172b3f1b60a8ce26f",">"];
+      for(let j=0;j<rows.length;j++)c.fillText(rows[j],26,97+j*43);
+      c.shadowBlur=0;c.fillStyle="#0003";
+      for(let j=0;j<H;j+=4)c.fillRect(0,j,W,1);
+    }),-.044,1.7,.218);
+    const cursor=add(desk,mesh(box(0,0,0,.028,.009,.007,fire,1)),-.44,1.42,.223);
+    return {desk,update(dt,t,open,calm){
+      lid.rotation.x=calm?(open?-1.58:0):BL.math.damp(lid.rotation.x,open?-1.58:0,7,dt);
+      cursor.visible=calm || t%1<.63;
+    }};
+  };
+  const firebox=(root,glow,lite)=>{
+    const grate=[],flames=[],ember=mesh(box(0,0,0,.015,.036,.012,cream,1)),sparks=[];
+    for(let j=-6;j<=6;j++){
+      const x=.14*j;
+      grate.push(box(x,.144,-2.78,.115,.078+.017*(j%3),.087,wood),
+        box(x,.128,-2.71,.041,.048,.03,gold),box(x,.795,-2.71,.041,.048,.03,gold));
+    }
+    for(const y of [.12,.8])grate.push(box(0,y,-2.753,1.85,.068,.042,copper));
+    add(root,mesh(...grate));
+    const tongue=mesh(M.lathe({segments:5,profile:[[.068,0],[.054,.26],[0,.49]],color:"#ffcf55",emissive:1}));
+    for(let j=0;j<12;j++)flames.push(add(root,tongue,(j-5.5)*.14,.172,-2.804));
+    if(!lite)for(let j=0;j<11;j++)sparks.push(add(root,ember));
+    const meal=add(root,null,-.892,.94,-3.185),bowl=[];
+    bowl.push(drum(0,0,0,.234,.024,gold),M.lathe({segments:16,profile:[[.104,.02],[.196,.144],[.19,.163],[.17,.163],[.155,.128]],color:cream,emissive:.6}),
+      drum(0,.13,0,.171,.023,"#b93b13"),beam(.07,.145,.019,.23,.347,.015,.025,gold));
+    for(let j=0;j<11;j++)bowl.push(box(Math.sin(j*4)*.103,.158,Math.cos(j*3)*.098,.034,.025,.029,j%2?"#699734":fire));
+    add(meal,mesh(...bowl));
+    const tea=add(meal,mesh(drum(0,0,0,.115,.017,cream),drum(0,.017,0,.08,.135,cream),
+      drum(0,.153,0,.068,.003,wood),ring(.081,.091,0,.044,.009,gold)),.36,0,0);
+    const bill=add(meal,null,.38,.144,0,.1);
+    board(bill,0,0,0,0,.263,.262,"IOU","2 AT DAWN");
+    const steam=[];
+    for(let j=0;j<3;j++)steam.push(add(meal,glow));
+    return (time,braking,calm,supper)=>{
+      const t=calm?0:time;
+      meal.visible=supper>=7;tea.visible=supper===8;bill.visible=supper===7;
+      if(meal.visible)for(let j=0;j<steam.length;j++){
+        const u=(t*.62+j/3)%1,n=steam[j];
+        n.position.x=.042*Math.sin(8*u+j);n.position.y=.205+.44*u;
+        n.scale.x=.067+u*.042;n.scale.y=.177;n.glow=1-u;
+      }
+      for(let j=0;j<flames.length;j++){
+        const f=flames[j];
+        f.scale.y=.64+.16*Math.sin(t*7+j*6.7)+.14*Math.cos(t*13+j*3.5)+.19*braking;
+        f.rotation.z=.069*Math.sin(t*4+j);
+      }
+      for(let j=0;j<sparks.length;j++){
+        const u=(t*.91+j*.618)%1,n=sparks[j];
+        n.visible=!calm;n.position.x=.797*Math.sin(j*4.27)+u*.12;n.position.y=.182+u*.56;
+        n.position.z=-2.733;n.glow=1-u*u;
+      }
+    };
+  };
   const E=BL.pokerExhibits;
   const build=function* (parent,lite,stamps){
     const root=add(parent,null,cab),coaches=[],exhibits=[],guests=[];
@@ -312,17 +438,18 @@
     for(let j=-6;j<=6;j++)brass.push(box(j*.14,.46,-2.79,.061,.72,.08,iron));
     add(root,mesh(...brass));add(root,halo,0,.49,-2.73);
     yield;
+    const cabDetail=add(root,null),stoke=firebox(cabDetail,glow,lite);yield;
     const brake=add(root,mesh(box(0,.53,0,.1,1.06,.1,gold),box(0,1.06,0,.67,.22,.24,red,1)),0,.66,-3.13);
     const gauge=board(root,0,2.55,-4.77,0,3.91,1,"EMERGENCY BRAKE","PULL TO STOP THE TRAIN");
-    const driver=clerk(root,-1.86,0,-3.81,.62,true);
+    yield;
+    const driver=yield* clerk(root,-1.96,0,-3.71,.49,0);yield;
     const clock=board(root,0,3.24,4.79,pi,4.68,.62,chapters[0]);
     const echo=board(root,0,2.91,124.78,pi,4.2,.79,"NEXT CAR","INTEREST DUE");
-    const keeper=clerk(root,1.73,0,123.46,pi);
-    const genesis=add(root,null,0,0,120);
-    add(genesis,mesh(box(0,.5,3.22,2.84,.97,.93,wood),box(0,1.46,3.24,1.34,1.03,.58,iron),
-      box(.85,1.12,3.01,.22,.32,.23,cream),box(-.73,1.01,2.91,.59,.044,.43,cream)));
-    board(genesis,0,1.49,2.94,pi,1.16,.85,"BLOCK 0","03 / JAN / 2009",fire);
-    genesis.visible=keeper.visible=false;
+    yield;
+    const archiveRoom=add(root,null);
+    const accountant=yield* clerk(archiveRoom,1.99,0,123.49,pi+.24,12),keeper=accountant.root;yield;
+    const vault=yield* archive(archiveRoom,glow),genesis=vault.desk;
+    keeper.visible=false;
     const benches=mesh(box(0,.47,0,.91,.21,1.83,red),box(0,.23,0,.74,.47,1.64,wood),
       box(.4,.97,0,.19,1.08,1.83,red),box(.4,1.51,0,.23,.07,1.88,gold));
     const upholstery=[];
@@ -391,13 +518,11 @@
         if(i<12){
           const exhibit=exhibits[i]=E.fit(car,i,kit),punched=!!(stamps&(1<<(i-1)));
           exhibit.set(punched?E.cases[i][5]:E.start(i),punched);
-          if(i===9 || i===7 || i===10)guests.push(clerk(car,2.04,0,3.14,-pi/2));
+          if(i===9 || i===7 || i===10){
+            yield;
+            guests[i]=yield* clerk(car,2.25,0,3.14,-pi/2,i);
+          }
           yield;
-        }else{
-          p.push(box(-2.22,.63,0,.84,1.26,1.32,wood),box(-2.22,1.31,0,.96,.11,1.47,gold),
-            box(-2.22,1.69,0,.74,.66,1.07,copper),box(-2.22,1.76,0,.76,.08,1.11,gold));
-          for(const z of [-.39,.39])p.push(box(-2.22,1.69,z,.767,.687,.093,wood),box(-1.82,1.74,z,.065,.16,.13,gold));
-          board(car,-1.82,1.76,0,pi/2,.63,.31,"6102");
         }
       }
       add(car,mesh(...p));yield;
@@ -417,17 +542,23 @@
       crown.visible=true;echo("NIGHT SERVICE","ELEVEN PUNCHES");
     };
     if(stamps===E.sealMask)reveal();
-    const draw=(p,distance,chapter,braking,calm,height,dt,elapsed)=>{
+    const draw=(p,distance,chapter,braking,calm,height,dt,elapsed,speaker,supper,opening)=>{
+      archiveRoom.visible=p.z>89;
+      if(archiveRoom.visible)vault.update(dt,elapsed,opening || genesis.visible,calm);
       if(crown.visible)orbit.rotation.z=distance*.047;
       for(let j=0;j<3;j++)needles[j].rotation.z=1.12-j*.79-braking*1.45+.12*Math.sin(distance+j);
       for(let j=0;j<coaches.length;j++){
         const dz=Math.abs(p.z-j*10);
         coaches[j].visible=dz<31;
+        if(dz<13 && guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*10-3.14)*.21)*.48);
         if(dz<13 && exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
       }
       vista(p,distance,chapter,elapsed,calm);
-      for(let j=0;j<guests.length;j++)guests[j].rotation.z=calm?0:Math.sin(distance+j)*.15;
-      brake.rotation.x=braking*1.42;driver.rotation.z=braking*.48;
+      cabDetail.visible=driver.root.visible=p.z<16;
+      if(driver.root.visible)stoke(elapsed,braking,calm,supper);
+      if(driver.root.visible)driver.pose(elapsed,calm,speaker===0,braking,-.077);
+      if(keeper.visible && p.z>106)accountant.pose(elapsed,calm,speaker===12);
+      brake.rotation.x=braking*1.42;
     };
     return {root,draw,reveal,exhibits,gauge,clock,echo,keeper,genesis};
   };

@@ -182,17 +182,90 @@
       p.push(beam(x+w*Math.cos(a),y+h+w*Math.sin(a),z,x+w*Math.cos(b),y+h+w*Math.sin(b),z,.33,copper));
     }
   };
-  const clerk=(parent,x,y,z,yaw,ape=false)=>{
-    const p=[],fur=ape?"#302629":"#ba774c",coat=ape?blue:red;
-    for(const s of [-1,1]){
-      p.push(box(s*.14,.26,0,.22,.52,.23,iron),box(s*.14,.09,.06,.24,.15,.36,wood),
-        box(s*.37,.84,0,.19,.58,.26,coat),box(s*.37,.53,.05,.18,.18,.24,fur),
-        box(s*.26,1.35,0,.11,.18,.12,fur),box(s*.11,1.43,.227,.06,.05,.04,iron));
+  // Use the same fitted jackets, articulated hands and blinking faces as the Den.
+  // The timetable is the only clock. These are fixed posts, outside the aisle.
+  const clerk=function* (parent,x,y,z,yaw,role,scale=.8){
+    const a=BL.agent.create({groundAt:()=>y,x,z,heading:yaw,scale}),w=a.wear;
+    const {head,armR,armL}=a.parts,driver=role===0,cook=role===10,agentAtWindow=role<0;
+    const coat=cook?"waiter":role===9 || role===12?"pitBoss":"poker";
+    S.addChild(parent,a.root);a.setGait("upright");yield;
+    if(w.fitted)w.outfit(coat);
+    else BL.pokerCrowd.dressStaff({agent:a,parts:a.parts,type:"pitBoss"});
+    yield;
+    const p=[],hat=driver?blue:agentAtWindow?red:iron;
+    if(cook){
+      p.push(drum(0,0,0,.338,.22,"#ffefd6"));
+      for(let j=0;j<9;j++){
+        const t=j*2*pi/9;
+        p.push(drum(.261*Math.cos(t),.135,.261*Math.sin(t),.139,.228+.025*Math.cos(t*3),"#fff3dc",.61,8));
+      }
+      p.push(drum(0,.22,0,.242,.163,cream));
+    }else if(role===9){
+      p.push(drum(0,0,0,.481,.043,"#642845",.56,20),drum(0,.038,0,.335,.177,"#642845",.64,20),
+        drum(0,.044,0,.344,.065,red,.7,20));
+      for(let j=0;j<6;j++){
+        const t=j*pi/3;
+        p.push(box(.197+.064*Math.cos(t),.121+.064*Math.sin(t),.318,.081,.075,.064,"#e95755"));
+      }
+      p.push(box(.197,.121,.36,.065,.068,.046,cream));
+    }else if(role===12){
+      p.push(drum(0,.023,0,.325,.13,"#263933"),drum(0,0,.235,.303,.022,"#338875",.93),
+        drum(0,.04,0,.353,.02,gold));
+    }else{
+      const tall=role===7;
+      p.push(drum(0,0,0,tall?.457:.349,.046,iron,.55,20),
+        drum(0,.041,0,.325,tall?.41:.206,hat,.55,20),
+        drum(0,.057,0,.332,.068,tall?red:gold,.71,20),
+        drum(0,tall?.41:.208,0,tall?.347:.377,.061,hat,.57,20));
+      if(!tall){
+        p.push(drum(0,.236,0,.38,.015,gold,.66,20),drum(0,0,.267,.239,.034,iron),
+          ring(0,.14,.344,.076,.013,gold),box(0,.14,.362,.056,.056,.02,cream,1));
+        for(const s of [-1,1])for(let j=0;j<3;j++)p.push(box(s*(.11+j*.024),.11+j*.031,.314,.105,.017,.043,gold));
+      }
     }
-    p.push(box(0,.84,0,.57,.74,.36,coat),box(0,1.38,0,.48,.46,.43,fur),box(0,1.27,.22,.33,.16,.14,"#d59969"),
-      box(0,1.61,.07,.61,.065,.57,iron),box(0,1.71,0,.56,.16,.49,coat),box(0,1.67,.25,.55,.055,.04,gold),
-      box(0,1.73,.27,.1,.1,.02,cream),box(0,.97,.196,.055,.39,.04,gold));
-    return add(parent,mesh(...p),x,y,z,yaw);
+    w.piece("head",mesh(...p),{position:{x:0,y:.475,z:.174}},"head",{position:{x:0,y:.611,z:0}});
+    if(role===12 || role===7 || driver){
+      const frames=[box(0,.39,.431,.094,.013,.01,gold)];
+      for(const s of [-1,1]){
+        frames.push(ring(s*.122,.39,.431,.092,driver?.023:.009,driver?copper:gold),
+          beam(s*.21,.39,.431,s*.278,.403,.122,.014,gold));
+        if(driver)frames.push(box(s*.138,.431,.453,.049,.015,.012,glass,1));
+      }
+      if(role===12){
+        for(const s of [-1,1])for(let j=0;j<3;j++)frames.push(box(s*(.041+.06*j),.153-j*.025,.53,.077,.045,.032,"#d3bfa1"));
+      }
+      w.piece("head",mesh(...frames),BL.clankerDress.FACE,"head");
+    }
+    if(cook){
+      w.piece("head",mesh(box(0,.108,.548,.057,.077,.026,red),
+        box(-.103,.1,.528,.151,.05,.026,"#29161a"),box(.103,.1,.528,.151,.05,.026,"#29161a")),
+        BL.clankerDress.FACE,"head");
+    }
+    // A level cradle keeps the tray horizontal through a handover.
+    const hand=cook?[drum(0,.14,0,.305,.026,gold),drum(0,.165,0,.28,.018,iron),
+      drum(0,.18,0,.204,.051,cream),drum(0,.23,0,.163,.042,copper),
+      drum(0,.27,0,.115,.048,gold),drum(0,.311,0,.038,.057,cream)]:
+      driver?[drum(0,.15,0,.148,.04,copper),drum(0,.19,0,.114,.29,cream,1),
+        drum(0,.48,0,.158,.048,copper),drum(0,.52,0,.079,.083,iron),ring(0,.618,0,.073,.013,gold)]:
+      [box(0,.19,0,.384,.08,.291,red),box(0,.192,.02,.367,.053,.278,cream),
+        box(0,.24,0,.389,.016,.293,red),box(0,.25,0,.029,.011,.294,gold)];
+    if(driver)for(const s of [-1,1])hand.push(box(s*.115,.334,0,.025,.297,.026,iron));
+    const item=w.hold("R",mesh(...hand),"level",{position:{x:0,y:-.963,z:0}});
+    w.bend("R",cook?-.73:-.57);
+    const pose=(time,calm,speaking=false,effort=0,look=0)=>{
+      const t=calm?0:time+role*.71,nod=calm?0:Math.sin(t*5.2)*Math.sin(t*2.6);
+      const gesture=speaking?.55+.32*nod:effort;
+      a.chest.rotation.x=.104+.014*Math.sin(t*2)+effort*.12;
+      head.rotation.y=speaking?0:look+.083*Math.sin(t*.92);
+      head.rotation.x=-.09+(speaking?.136*nod:.044*Math.sin(t*1.84))+effort*.17;
+      armR.rotation.x=-(cook?1.29:1.02)-.16*gesture+.031*Math.sin(t*1.5);
+      armL.rotation.x=-.27-gesture*1.43-.075*Math.sin(t*1.6);
+      armL.rotation.z=.05+gesture*.23;
+      w.bend("L",-gesture*.57);
+      if(!w.fitted)item.rotation.x=-armR.rotation.x-a.chest.rotation.x;
+    };
+    pose(0,true);
+    return {root:a.root,pose};
   };
   const trackX=z=>17+.003*z*z;
   const landscape=function* (root,lite){
@@ -255,6 +328,34 @@
     for(let i=0;i<(lite?12:36);i++)falls.push(add(root,water,47+rand()*2,0,37+rand()*6));
     return t=>{for(let i=0;i<falls.length;i++)falls[i].position.y=12-(i*7.13+t*8)%27;};
   };
+  // Two shared window strips, seen behind the real mullions. Swap the
+  // occupied compartments down the train without baking a texture per car.
+  const compartments=mask=>panel(8.82,1.29,1152,168,(c,W,H)=>{
+    const light=c.createLinearGradient(0,0,0,H);
+    light.addColorStop(0,"#b8682e");light.addColorStop(.28,"#ffe4a0");
+    light.addColorStop(.74,"#e89c52");light.addColorStop(1,"#89452f");
+    c.fillStyle=light;c.fillRect(0,0,W,H);
+    for(let j=0;j<6;j++){
+      c.save();c.translate(96+j*192,0);
+      c.fillStyle="#57312a";c.fillRect(-1,0,2,32);c.fillRect(-15,29,30,17);
+      c.fillStyle="#ffefb4";c.fillRect(-12,32,24,11);
+      for(const s of [-1,1]){
+        c.save();c.scale(s,1);
+        if(mask>>j&1 || s>0 && j%2){
+          c.fillStyle="#533137";c.fillRect(19,126,54,42);c.fillRect(29,92,32,41);
+          c.fillRect(19,109,13,13);c.fillRect(34,83,27,12);
+          if(j%3===0){c.fillRect(10,88,65,6);c.fillRect(26,65,39,24);}
+        }
+        c.fillStyle="#852334";c.beginPath();c.moveTo(42,0);c.lineTo(91,0);
+        c.lineTo(91,H);c.lineTo(67,H);c.lineTo(77,100);c.closePath();c.fill();
+        c.fillStyle="#e89855";c.fillRect(71,98,20,7);
+        c.restore();
+      }
+      c.fillStyle="#42323b";c.fillRect(-96,137,192,7);
+      c.fillStyle="#f8bc6c";c.fillRect(-96,144,192,3);
+      c.restore();
+    }
+  });
   const rollingStock=function* (root,lite,plume){
     const loco=add(root,null),p=[box(0,1,0,3.45,.41,9,iron),box(0,1.25,0,3.6,.12,9,gold),
       box(0,1.34,-4.48,3.7,.55,.28,red),box(0,1.87,3.12,3.4,1.21,2.6,blue),box(0,4.19,3.1,3.8,.32,3,iron),
@@ -278,15 +379,42 @@
         box(s*1.43,1.53,-4.64,.29,.28,.15,cream,1),box(s*1.02,3.69,1.62,.16,.81,.18,copper));
     }
     p.push(drum(0,4.4,-2.9,.59,.09,gold),drum(0,4.8,-2.9,.72,.09,gold),box(0,.29,-5.05,3.63,.17,.28,red));
+    // Riveted smokebox, running boards, side tanks and a suspended bell.
+    for(let j=0;j<20;j++){
+      const a=j*pi/10;
+      p.push(box(.956*Math.cos(a),2.41+.956*Math.sin(a),-4.162,.072,.072,.053,gold));
+    }
+    for(const s of [-1,1]){
+      p.push(box(s*1.48,1.42,-.97,.52,.071,5.93,iron),box(s*1.73,1.416,-.97,.04,.054,5.93,gold),
+        box(s*.377,3.79,-1.28,.073,.733,.105,copper),
+        box(s*1.61,3.07,2.07,.198,1.08,.29,red),box(s*1.61,3.07,4.128,.198,1.08,.29,red),
+        box(s*1.805,4.29,3.07,.061,.048,3.09,gold));
+      for(let j=0;j<5;j++)p.push(beam(s*1.14,2.53,-3.41+j*1.14,s*1.24,2.53,-3.41+j*1.14,.082,copper));
+      for(let j=0;j<3;j++){
+        const z=-.63+j*.154;
+        p.push(drum(s*.68,3.25,z,.058,.57+j*.13,gold,1,8),drum(s*.68,3.78+j*.13,z,.078,.082,copper,.7,8));
+      }
+      for(const z of [-3.29,1.54])p.push(drum(s*1.455,1.47,z,.182,.23,copper),drum(s*1.455,1.7,z,.2,.041,gold));
+    }
+    p.push(box(0,4.143,-1.28,.84,.08,.107,gold),box(0,4.379,3.09,2.61,.14,1.63,blue),
+      box(0,4.457,3.09,2.72,.06,1.7,copper),drum(0,3.88,.41,.39,.144,blue),drum(0,4,.41,.296,.08,gold));
     add(loco,mesh(...p));yield;
-    const driver=clerk(loco,-1.19,2.13,3.17,-pi/2,true);
+    const bell=add(loco,mesh(M.lathe({segments:14,profile:[[.274,-.42],[.266,-.363],[.181,-.253],[.141,-.11],[.082,-.054],[.031,0]],color:gold,emissive:.82}),
+      drum(0,-.469,0,.067,.294,copper)),0,4.119,-1.28);
+    board(loco,0,1.335,-4.647,pi,1.054,.413,"Nº  21");
+    for(const s of [-1,1])board(loco,s*1.216,2.18,-1.079,s*pi/2,2.57,.516,"STATION   XXI");
+    const driver=yield* clerk(loco,-1.19,2.13,3.17,-pi/2,0,.65);yield;
     board(loco,-1.714,1.93,3.1,-pi/2,2.29,.77,"THE SOVEREIGN","U.S. TREASURY · 1789");
     const spokes=[ring(0,0,0,.83,.088,iron),ring(0,0,0,.73,.064,copper),box(0,0,0,.31,.31,.24,gold)];
     for(let j=0;j<6;j++)spokes.push(M.turnedZ(box(0,0,0,1.52,.09,.09,red),j*pi/6));
+    spokes.push(box(0,.48,0,.216,.196,.31,gold),box(0,-.464,0,.69,.243,.159,copper));
     const wheel=mesh(...spokes),wheels=[],rods=[];
+    const linkage=[box(0,0,0,.13,.15,5.89,gold),box(0,0,0,.148,.068,5.57,copper)];
+    for(let j=0;j<4;j++)linkage.push(box(0,0,(j-1.5)*1.83,.2,.191,.191,iron),box(0,0,(j-1.5)*1.83,.221,.108,.108,gold));
+    const rod=mesh(...linkage);
     for(const s of [-1,1]){
       for(let j=0;j<4;j++)wheels.push(add(loco,wheel,s*1.49,.92,-2.64+j*1.83,pi/2));
-      rods.push(add(loco,mesh(box(0,0,0,.13,.15,5.89,gold)),s*1.7,.92,.1));
+      rods.push(add(loco,rod,s*1.7,.92,.1));
     }
     const coach=[box(0,1.63,0,3.47,1.6,9.3,red),box(0,3.98,0,3.68,.36,9.5,iron),box(0,2.36,0,3.56,.1,9.34,gold),
       box(0,3.11,0,3.21,1.5,9.19,cream,.89),box(0,1,0,1,.34,10.5,iron)];
@@ -297,9 +425,16 @@
       for(const z of [-3.85,3.85])coach.push(box(s*1.75,1.66,z,.06,1.36,.98,wood),box(s*1.79,1.66,z,.03,.9,.61,copper));
       for(const j of [-3.4,-2.24,2.24,3.4])coach.push(M.moved(M.turnedZ(drum(0,0,0,.56,.21,iron),pi/2),s*1.44,.56,j));
     }
+    coach.push(box(0,4.234,0,1.947,.181,8.52,blue),box(0,4.353,0,2.084,.073,8.57,copper));
+    for(let j=-3;j<=3;j++){
+      coach.push(box(0,4.392,j*1.332,2.14,.047,.066,gold));
+      if(j%2===0)coach.push(drum(0,4.39,j*1.332,.239,.121,iron,.51,8),drum(0,4.507,j*1.332,.271,.04,gold,.59,8));
+    }
     const body=mesh(...coach),train=[loco];yield;
+    const panes=[compartments(21),compartments(42)];yield;
     for(let i=1;i<=cars.length+3;i++){
       const n=add(root,body);train.push(n);if(i%4===0)yield;
+      for(const s of [-1,1])add(n,panes[(i+(s>0?1:0))%2],s*1.614,3.09,0,s*pi/2);
       if(!lite)board(n,-1.744,1.71,0,-pi/2,5.2,.95,(cars[i]||"INTEREST DUE").toUpperCase());
     }
     const steam=[],sparks=[];
@@ -316,12 +451,13 @@
         n.position.x=trackX(z);n.position.y=4.1;n.position.z=z;n.rotation.y=Math.atan(.006*z);
       }
       if(loco.visible){
+        bell.rotation.x=calm?0:.46*Math.sin(t*4.8);
         for(let j=0;j<wheels.length;j++)wheels[j].rotation.z=-spin;
         for(let j=0;j<2;j++){
           rods[j].position.y=.92+.48*Math.cos(spin);
-          rods[j].position.z=.1+.48*Math.sin(spin);
+          rods[j].position.z=.105-.48*Math.sin(spin);
         }
-        driver.rotation.z=.12+Math.sin(t*2)*.09+brake*.38;lamp.glow=1.5+Math.sin(t)*.17;
+        driver.pose(t,calm,false,brake,-.2);lamp.glow=1.5+Math.sin(t)*.17;
       }
       for(let i=0;i<steam.length;i++){
         const u=(t*.53+i/steam.length)%1,n=steam[i],z=front-2.9+u*11;
@@ -485,7 +621,23 @@
     flush();yield;
     // Brass ticket grille, luggage straps, counter bell and a mechanical
     // departures dial. Repaint its enamel strip only as the second changes.
-    const cashier=clerk(root,8,0,-5.94,0,true);
+    const cashier=yield* clerk(root,8,0,-5.94,0,-1);yield;
+    // Brass key tags and letters waiting in pigeonholes behind the grille.
+    for(const side of [-1,1]){
+      const x=8+side*.908;
+      p.push(box(x,1.63,-6.697,1.07,1.54,.072,wood));
+      for(let j=0;j<5;j++){
+        const y=1.01+j*.3;
+        p.push(box(x,y-.074,-6.564,1.07,.035,.24,copper));
+        for(let k=0;k<3;k++){
+          const a=x+(k-1)*.337;
+          p.push(box(a,y+.072,-6.629,.293,.237,.041,iron));
+          if((j+k)%3!==0)p.push(box(a,y,-6.528,.24,.091,.127,j%2?"#dfbd87":cream),box(a,y,-6.455,.038,.096,.026,red));
+          else p.push(ring(a,y+.11,-6.554,.051,.009,gold),box(a,y+.027,-6.554,.019,.093,.019,gold));
+        }
+      }
+    }
+    flush();yield;
     p.push(box(8,.58,-4.71,2.62,.69,.058,copper),box(8,.58,-4.67,2.49,.61,.053,blue),
       box(8,2.41,-5.22,3.2,.143,.39,copper),box(8,2.5,-5.22,3.26,.074,.44,gold));
     for(const s of [-1,1]){
@@ -654,13 +806,13 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
-    const dispatch=(front,t,calm)=>{
+    const dispatch=(front,t,calm,speaking)=>{
       const next=calm?0:Math.ceil(((front-4+280)%280)*52.5/280);
       if(next!==remaining){
         remaining=next;
         departure("NIGHT EXPRESS",next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
       }
-      cashier.rotation.z=calm?0:.063*Math.sin(t*2.6);
+      cashier.pose(t,calm,speaking,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
     };
     return {shuttle,update,dial,mark,stars,engrave,dispatch};
   };
