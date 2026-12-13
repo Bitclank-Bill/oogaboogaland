@@ -81,18 +81,20 @@
         c.rotate(pi/24);c.beginPath();c.arc(0,-211,8,0,2*pi);
         c.fillStyle=k%2?"#ac4d26":"#306872";c.fill();c.strokeStyle="#e2b173";c.lineWidth=2;c.stroke();c.rotate(-pi/24);
       }
-      disk(115,gilt);disk(110,"#24161b");disk(98,gilt);disk(93,"#41201b");
-      const hub=c.createRadialGradient(-25,-42,1,0,0,91);
-      hub.addColorStop(0,"#cc7d32");hub.addColorStop(.74,"#8b411b");hub.addColorStop(1,"#371619");
-      disk(90,hub);band(85,1.5,"#da914d");
+      disk(132,gilt);disk(127,"#24161b");disk(115,gilt);disk(110,"#41201b");
       for(let k=0;k<96;k++){
-        c.rotate(pi/48);c.fillStyle=k%4?"#c48643":"#fff1c3";c.fillRect(-1.6,-109,3.2,k%4?6:10);
+        c.rotate(pi/48);c.fillStyle=k%4?"#c48643":"#fff1c3";c.fillRect(-1.6,-126,3.2,k%4?6:10);
       }
-      c.rotate(.21);c.font="bold 139px Georgia,serif";c.textAlign="center";c.textBaseline="middle";
-      for(const offset of [4,0]){
-        c.fillStyle=offset?"#351514":gilt;c.fillText("B",0,7+offset);
-        for(const x of [-26,-3])c.fillRect(x,-67+offset,10,134);
+      // The casino floor and chapel share this outline. Its tilt is already
+      // baked in, and the two inner contours leave both bowls open.
+      disk(106,"#f7931a");
+      c.save();c.scale(56,-56);c.beginPath();
+      for(const ring of BL.factoryModels.bitcoinOutline()){
+        c.moveTo(ring[0][0],ring[0][1]);
+        for(let i=1;i<ring.length;i++)c.lineTo(ring[i][0],ring[i][1]);
+        c.closePath();
       }
+      c.fillStyle="#fff";c.fill("evenodd");c.restore();
     }else{
       const parchment=c.createRadialGradient(-20,-42,5,0,0,231);
       parchment.addColorStop(0,"#fff4d0");parchment.addColorStop(.8,"#f5ce91");parchment.addColorStop(1,"#8e532d");
@@ -108,13 +110,18 @@
     }
     for(let i=0;i<2600;i++){
       const x=rand()*502-251,y=rand()*502-251;
-      if(x*x+y*y<61600){c.fillStyle=i%2?"#140f1d31":"#fff3d627";c.fillRect(x,y,rand()*3,1.5);}
+      if((clock || x*x+y*y>11236) && x*x+y*y<61600){c.fillStyle=i%2?"#140f1d31":"#fff3d627";c.fillRect(x,y,rand()*3,1.5);}
     }
   },true).imageSurface);
   const rose=enamel(false),dialFace=enamel(true);
+  // At lantern scale the glass petals would leave only a few pixels for the mark.
+  const coin=M.cached(()=>panel(1,1,256,256,c=>{
+    c.beginPath();c.arc(128,128,127,0,2*pi);c.clip();
+    c.drawImage(rose().canvas,123,123,266,266,0,0,256,256);
+  },true).imageSurface);
   const medal=(size,clock=false)=>{
     const g=M.panel({w:size,h:size,tilesX:1,tilesY:1,color:"#ffffff",emissive:.85});
-    g.imageSurface={...(clock?dialFace():rose()),rect:[-size/2,-size/2,size,size]};
+    g.imageSurface={...(clock?dialFace():size<2.2?coin():rose()),rect:[-size/2,-size/2,size,size]};
     g.castShadow=false;g.fogPierce=.85;return g;
   };
   const spill=(w,h)=>panel(w,h,96,96,c=>{
@@ -749,7 +756,7 @@
     // Walk over the covered hash channel. The ceiling carries a five-bay chain.
     p.push(box(29.53,.018,16,1.42,.032,31,iron));
     for(const x of [28.77,30.3])p.push(box(x,.031,16,.08,.062,31,copper));
-    const links=[],link=[box(0,0,0,1.16,1.16,1.16,blue),box(0,0,0,.11,.11,4.55,gold),
+    const links=[],link=[box(0,0,0,1.16,1.16,1.16,blue),box(0,.68,0,.11,.11,4.55,gold),
       box(0,1.39,0,.057,2.78,.057,copper),M.turnedY(box(0,-.601,0,.55,.061,.55,glass,1),pi/4)];
     for(const a of [-1,1])for(const b of [-1,1])link.push(box(a*.57,b*.57,0,.05,.05,1.22,gold),
       box(a*.57,0,b*.57,.05,1.22,.05,gold),box(0,a*.57,b*.57,1.22,.05,.05,gold));
@@ -771,7 +778,8 @@
     const heart=add(root,null,32,4.61,38.34);
     const teeth=[];
     for(let i=0;i<48;i++)teeth.push(M.turnedZ(box(0,2.29,0,.17,.37,.29,i%2?gold:copper),pi*i/24));
-    const gear=mesh(...teeth);gear.tintedMetal=.74;add(heart,gear);
+    const gear=mesh(...teeth);gear.tintedMetal=.74;
+    const wheel=add(heart,gear);
     add(heart,mesh(ring(0,0,0,2.28,.12,gold),ring(0,0,0,2.06,.07,copper)));
     const stained=medal(4.1);
     add(heart,stained,0,0,.052);add(heart,stained,0,0,-.052,pi);
@@ -872,7 +880,7 @@
         n.position.y=6.26+(3.1+j%4)*u*(1-u)-5*u*u;
         n.scale.y=.68+Math.sin(pi*u)*1.65;n.rotation.z=.38*Math.sin(a);n.glow=(1-u)*2.83;
       }
-      heart.rotation.z=calm?0:.12*Math.sin(t*.23)+(beat && rare?2*pi*rise:0);
+      wheel.rotation.z=calm?0:.12*Math.sin(t*.23)+(beat && rare?2*pi*rise:0);
       for(let i=0;i<chips.length;i++){
         const n=chips[i],u=(age-14-i*.054)/8,a=i*2.4+u*4+seed*.01;
         n.visible=beat && u>=0 && u<=1;
