@@ -52576,7 +52576,7 @@ const pokerFoleyChecks = async () => {
       createBiquadFilter() { return Object.assign(node(), { frequency: param(), Q: param() }); },
       createDelay() { return Object.assign(node(), { delayTime: param() }); },
       createBufferSource() {
-        const n = Object.assign(node(), { playbackRate: param(), start() { this.started = true; }, stop() { this.stopped = true; } }); sources.push(n); return n;
+        const n = Object.assign(node(), { playbackRate: param(), start(at, offset, duration) { this.started = true; this.offset = offset; this.duration = duration; }, stop() { this.stopped = true; } }); sources.push(n); return n;
       },
       decodeAudioData(bytes) { decoded.push(bytes); return hold ? new Promise(resolve => pending.push(resolve)) : Promise.resolve({}); }
     };
@@ -52597,6 +52597,10 @@ const pokerFoleyChecks = async () => {
   };
   const near = mix(run.sources[0]), far = mix(run.sources[1]);
   const coloured = far.cutoff < near.cutoff && far.level < near.level && far.send > near.send;
+  const first = run.sources[0], second = run.sources[1];
+  record("poker foley: alternating chip peaks line up within two milliseconds and release their voices before the silent tails",
+    Math.abs((.036 - first.offset) / first.playbackRate.value - (.107 - second.offset) / second.playbackRate.value) < .002 &&
+    first.duration < .2 && second.duration < .2);
   // A chip's two takes alternate: no two landings in a row are the same recording.
   const alternates = run.sources[0].buffer !== run.sources[1].buffer && run.sources[0].buffer === run.sources[2].buffer;
   const full = !p.play("card"), original = run.sources.slice();

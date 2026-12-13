@@ -11,6 +11,9 @@
     alert: .8, bank: .85, expired: .8, allin: .9, win: .9, pot: .8, room: 1 };
   // The felt takes the edge off a knock or a landing. Leave more air in the dealer's riffle.
   const CUTOFF = { check: 5400, card: 7800, fold: 7200, chip: 8800, bet: 8400, riffle: 12500 };
+  // The two chip peaks are 36 and 107 ms into their files. Skip the unequal lead-ins so the alternating
+  // takes can't reverse the order of a stack's clicks. Release each slot once its contact has died away.
+  const LEAD = { chip: .026, chipb: .097, bet: .036, betb: .036, betc: .041 };
   const LAST_TAP = .041;
   const create = (ctx, destination, ambience = false) => {
     const buffers = Object.create(null), pending = Object.create(null), controllers = new Set(), voices = [];
@@ -128,7 +131,8 @@
         voice.pan.pan.setValueAtTime(pan, now);
         source.connect(voice.filter || voice.gain); voice.source = source; voice.key = key;
         source.onended = voice.ended;
-        source.start(now + delay);
+        if (key === "chip" || key === "bet") source.start(now + delay, LEAD[clip], key === "chip" ? .15 : .18);
+        else source.start(now + delay);
         return true;
       }
       return false;
