@@ -309,6 +309,14 @@
       return front;
     };
   };
+  const liftX=z=>{
+    const u=BL.math.clamp((-z-8)/20,0,1);
+    return 11.88+3.9*u*u;
+  };
+  const liftY=z=>{
+    const u=BL.math.clamp((-z-7)/21,0,1);
+    return .12+5.32*u*u*(3-2*u);
+  };
   const pier=function* (root,lite,vapour){
     const p=[],deck=(x,z,w,d)=>{
       p.push(box(x,-.24,z,w,.46,d,iron));
@@ -327,7 +335,7 @@
     };
     for(const x of [0,14])for(const z of [2,6])rail(x,z,x?27:6,z);
     for(const x of [6,14,27]){rail(x,2,x,x===27?0:-7);rail(x,6,x,x===27?42:9);}
-    rail(6,-7,14,-7);rail(6,9,14,9);rail(27,0,37,0);rail(37,0,37,42);rail(27,42,37,42);
+    rail(6,-7,10,-7);rail(6,9,14,9);rail(27,0,37,0);rail(37,0,37,42);rail(27,42,37,42);
     flush();yield;
     for(const x of [6,14,27]){
       for(const z of [2,6])p.push(box(x,1.73,z,.23,4.2,.23,iron),box(x,3.92,z,.36,.51,.36,cream,1));
@@ -339,7 +347,7 @@
       }
     }
     for(const z of [-6.8,.8,8.7])arch(p,10,0,z,3.8,3,.25);
-    p.push(box(10,2,-6.86,7.5,4,.16,blue),box(8,.48,-5.13,2.8,.96,.78,wood),
+    p.push(box(8.14,2,-6.86,3.9,4,.16,blue),box(8,.48,-5.13,2.8,.96,.78,wood),
       box(8,1,-5.13,2.96,.08,.92,gold),box(10,5.74,-3.1,7.8,.22,8.2,iron));
     for(const x of [6.3,13.7])p.push(box(x,3.7,1,.26,.28,16,copper));
     for(const x of [7.2,8,8.8])p.push(box(x,.26,8.42,.7,.52,.56,wood),box(x,.56,8.42,.31,.11,.14,gold));
@@ -348,8 +356,8 @@
     clerk(root,8,0,-5.94,0,true);
     board(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN   /   FOUNDRY");
 
-    board(root,10,3.22,-6.75,0,6.8,1.11,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE   •   INSPIRED BY LYN ALDEN");
-    board(root,11.52,1.65,-6.73,0,3.52,1.26,"BALANCED BUDGET","DELAYED INDEFINITELY");
+    board(root,9.95,4.07,-6.75,0,6.7,1.02,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE   •   INSPIRED BY LYN ALDEN");
+    board(root,8.14,2.91,-6.73,0,3.52,.94,"BALANCED BUDGET","DELAYED INDEFINITELY");
     board(root,9.9,3,1.03,0,5.75,.79,"BOARD AHEAD    /    FOUNDRY RIGHT");
     board(root,13.87,1.68,-2,-pi/2,3.7,.81,"EXPRESS SHUTTLE","BOARD HERE");
     flush();yield;
@@ -410,8 +418,32 @@
     for(let j=0;j<10;j++)dots.push(box(0,j*.27,0,.118,.119,.118,fire,1));
     const million=mesh(...dots);
     for(let i=0;i<21;i++)stars.push(add(root,million,27.8+i*.42,3.14,41.69));
-    const shuttle=add(root,mesh(box(0,-.16,0,3,.32,3,blue),box(0,-.09,0,3.1,.074,3.1,gold),
-      box(1.39,.54,0,.14,1.08,3,iron),box(-1.39,.54,0,.14,1.08,3,iron)));
+    // The funicular runs on its own pair of brass rails to meet the running
+    // board. Sample the same curve used by the trolley to keep wheels on rail.
+    for(const side of [-1,1]){
+      for(let j=0;j<24;j++){
+        const z=-2-j*26/24,b=z-26/24;
+        const x=liftX(z)+side*.82,a=liftX(b)+side*.82;
+        p.push(beam(x,liftY(z)-.45,z,a,liftY(b)-.45,b,.103,gold));
+        if(j%4===0 && j>=4)p.push(box(x,liftY(z)*.5-3,z,.22,liftY(z)+5,.23,iron),
+          box(x,liftY(z)-.61,z,2.2,.18,.23,copper));
+      }
+    }
+    flush();yield;
+    const cage=[box(0,-.18,0,2.74,.29,3.26,iron),box(0,-.091,0,2.81,.051,3.3,gold)];
+    for(let j=-5;j<=5;j++)cage.push(box(j*.24,-.022,0,.228,.054,3.13,j%2?wood:"#794036"));
+    for(const s of [-1,1]){
+      cage.push(box(s*1.31,.43,0,.121,.84,3.16,blue),box(s*1.31,.94,0,.122,.1,3.23,gold),
+        box(s*1.31,.27,0,.154,.061,3.25,copper),box(0,.38,s*1.52,2.66,.72,.129,wood),
+        box(0,.8,s*1.52,2.66,.081,.145,gold));
+      for(const z of [-1.51,1.51]){
+        cage.push(box(s*1.31,.66,z,.154,1.46,.153,copper),BL.pokerTerrace.terraceLamp(s*1.31,1.29,z),
+          M.moved(M.turnedZ(drum(0,0,0,.23,.18,iron),pi/2),s*.82,-.288,z*.61));
+      }
+      for(let j=-3;j<=3;j++)cage.push(box(s*1.31,.59,j*.37,.153,.694,.043,gold));
+    }
+    const shuttle=add(root,mesh(...cage));
+    board(shuttle,0,.426,1.61,0,2.25,.56,"STATION  21","NIGHT EXPRESS");
     shuttle.visible=false;
     const update=(t,age,seed,calm)=>{
       const party=age>=0 && age<30,beat=party && !calm;
@@ -450,5 +482,5 @@
     const station=yield* pier(root,lite,vapour);
     return {root,falls,train,station,hands};
   };
-  BL.pokerRailway={build,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,liftX,liftY,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

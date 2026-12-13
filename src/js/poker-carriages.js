@@ -3,14 +3,269 @@
 (() => {
   "use strict";
   const BL=window.BL, M=BL.models, pi=Math.PI;
-  const {cars,cab,add,board,mesh,clerk,beam,box,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream}=BL.pokerRailway;
+  const {cars,cab,add,panel,board,mesh,clerk,beam,box,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream}=BL.pokerRailway;
   const chapters=["Gold Mountain","1971 · The gold window closes","The great expansion","3 January 2009 · Genesis","Around 2140 · A fee market"];
 
+  // A strip of skylight and two carved door leaves repeat down each saloon.
+  // The grain and mother-of-pearl inlay are painted once per train.
+  const marquetry=()=>panel(1.52,2.89,192,384,(c,W,H)=>{
+    const rand=BL.math.mulberry32(1913);
+    const grain=c.createLinearGradient(0,0,W,0);
+    for(const [x,col] of [[0,"#341620"],[.17,"#834129"],[.51,"#401b1c"],[.78,"#743220"],[1,"#261019"]])grain.addColorStop(x,col);
+    c.fillStyle=grain;c.fillRect(0,0,W,H);
+    for(let j=0;j<144;j++){
+      const x=rand()*W;c.strokeStyle=j%3?"#10050933":"#ffbb7030";c.beginPath();c.moveTo(x,0);
+      c.bezierCurveTo(x+rand()*23,126,x-rand()*22,265,x,384);c.stroke();
+    }
+    c.translate(96,192);
+    for(const d of [5,9,21,27,31]){
+      c.lineWidth=d===21?7:1;c.strokeStyle=d===21?"#35191b":"#d79d56";
+      c.strokeRect(d-96,d-192,192-2*d,384-2*d);
+    }
+    for(let i=0;i<2;i++){
+      for(let j=-3;j<=3;j++){
+        c.fillStyle=j%2?"#aa6835":"#d6a351";
+        c.beginPath();c.moveTo(j*18,-136+Math.abs(j)*14);c.lineTo(j*18+6,-108+Math.abs(j)*11);
+        c.lineTo(j*4,-32);c.closePath();c.fill();
+      }
+      c.rotate(pi);
+    }
+    for(const r of [46,43,36]){
+      c.beginPath();c.arc(0,0,r,0,pi*2);c.fillStyle=r===43?"#dcac62":"#211726";c.fill();
+    }
+    for(let j=0;j<12;j++){
+      c.rotate(pi/6);c.fillStyle=j%2?"#6cb8ae":"#ffd28b";c.beginPath();c.moveTo(0,-34);c.lineTo(6,-13);c.lineTo(0,0);c.lineTo(-6,-13);c.closePath();c.fill();
+    }
+  });
+  const skylight=()=>panel(2.6,4.79,256,512,(c,W,H)=>{
+    c.fillStyle="#11192b";c.fillRect(0,0,W,H);
+    c.translate(128,256);
+    for(let j=0;j<32;j++){
+      c.rotate(pi/16);
+      for(let k=0;k<6;k++){
+        const r=k*20;
+        c.fillStyle=["#ffbd63","#973e35","#17445b","#18847f","#b8f4de","#cd7541"][(k+(j%4===0?0:j%2?2:3))%6];
+        c.beginPath();c.moveTo(0,-r);c.lineTo((r+10)*.09,-r-10);c.lineTo(0,-r-21);c.lineTo(-(r+10)*.09,-r-10);
+        c.closePath();c.fill();
+      }
+    }
+    c.strokeStyle="#e5b566";c.lineWidth=1.7;
+    for(let j=0;j<2;j++){
+      for(const r of [18,42,108,121]){
+        c.beginPath();c.arc(0,0,r,0,pi*2);c.stroke();
+      }
+      for(let k=-5;k<=5;k++){
+        const x=k*22;
+        c.beginPath();c.moveTo(x,-250);c.lineTo(x,-198);c.lineTo(x*.46,-118);c.stroke();
+        c.fillStyle=k%2?"#56bfb5":"#eaa958";c.fillRect(x-4,-226,8,17);
+      }
+      c.rotate(pi);
+    }
+  });
+  const outfitting=function* (){
+    const brass="#cd9446",amber="#ffba71";
+    const grain=marquetry(),fan=skylight(),trim=[],cloth=[],dome=[],stuff=[];
+    for(const s of [-1,1]){
+      const x=s*1.41;
+      trim.push(box(x,1.44,0,.088,2.9,.38,brass),box(x*1.05,1.43,0,.044,2.9,.36,cream));
+      for(const y of [.15,.34,2.41,2.78])trim.push(box(x,y,0,.21,.083,.43,gold));
+      for(const h of [2.86,3.76])trim.push(box(0,h,s*.12,5.83,.054,.18,gold));
+      for(let j=0;j<8;j++){
+        const h=.53+j*.05;
+        trim.push(beam(s*(2.9-h),3.76,.215,s*2.91,3.76-h,.215,.043,j%2?copper:gold));
+      }
+      // Smoked glass shade below a crown of scalloped brass.
+      dome.push(box(s*.175,.14,0,.02,.34,.02,copper));
+      for(let j=0;j<3;j++){
+        const t=.1+j*.071;
+        cloth.push(beam(s*t,0,0,s*(t*.5),1.23,.077,.12,j%2?"#ac3540":"#61192f"),
+          beam(s*(t*.5),1.23,.077,s*(t*1.4),1.89,0,.14,j%2?"#a54237":"#63172c"));
+      }
+      cloth.push(beam(s*.12,1.18,.156,s*.32,.78,.17,.03,gold),box(s*.32,.732,.17,.049,.139,.05,cream));
+    }
+    for(let j=0;j<10;j++){
+      const a=j*pi/5,x=.196*Math.sin(a),z=.196*Math.cos(a),y=j%2?-.19:-.13;
+      dome.push(beam(x,.33,z,x*.97,-.01,z*.97,.018,gold),beam(x,0,z,x*.64,y,z*.64,.029,cream,1),
+        box(x*.64,y,z*.64,.055,.085,.055,j%2?glass:cream,.95));
+    }
+    dome.push(drum(0,.024,0,.18,.26,cream,1),drum(0,.3,0,.24,.057,gold),drum(0,0,0,.22,.041,brass),
+      drum(0,.345,0,.053,.31,brass),drum(0,.592,0,.27,.083,copper),drum(0,-.17,0,.076,.174,amber,.97));
+    cloth.push(box(0,1.21,.04,.44,.095,.262,gold));
+    yield;
+    // Two straps, a pair of locks and a handle on each case in the rack.
+    for(let j=0;j<3;j++){
+      const z=(j-1)*.72,h=.4+(j%2)*.13;
+      stuff.push(box(0,h/2,z,.44,h,.68,[wood,"#185047","#903731"][j]),box(0,h+.039,z,.086,.083,.253,iron));
+      for(const s of [-1,1])stuff.push(box(0,h/2,z+s*.23,.46,h+.015,.06,brass),box(-.24,h*.67,z+s*.23,.043,.107,.084,gold));
+    }
+    stuff.push(box(0,-.056,0,.68,.103,2.31,wood),box(-.33,.057,0,.047,.057,2.31,gold));
+    for(const z of [-1.08,1.08])stuff.push(beam(-.32,-.08,z,.39,-.54,z,.073,copper));
+    const cases=mesh(...stuff),post=mesh(...trim),curtain=mesh(...cloth),pendant=mesh(...dome);
+    const ribs=[];
+    for(const z of [-4.76,0,4.76]){
+      ribs.push(box(0,3.68,z,3.54,.17,.105,wood),box(0,3.567,z,3.55,.05,.106,gold));
+      for(const s of [-1,1]){
+        ribs.push(beam(s*1.48,3.58,z,s*2.66,2.94,z,.109,copper),beam(s*1.7,3.66,z,s*2.57,3.19,z,.045,cream));
+      }
+    }
+    const truss=mesh(...ribs);
+    return {pendant,dress:(car,i)=>{
+      add(car,truss);
+      for(const s of [-1,1]){
+        const roof=add(car,fan,0,3.785,2.45*s);
+        roof.rotation.x=pi/2;
+        if(i){
+          add(car,grain,s*2.17,1.44,-4.835);
+          add(car,grain,s*2.17,1.44,-5.02,pi);
+        }
+        for(const z of [-2.39,2.39])add(car,curtain,s*2.455,.991,z,-s*pi/2);
+      }
+      if(i)add(car,post,0,0,-4.93);
+      if(i && i!==10 && i!==11)add(car,cases,2.46,2.18,3.58);
+    }};
+  };
+
+  // The far bank is a painted cyclorama. Its horizon is at seated eye height.
+  // Real banks, islands and telegraph poles pass in front at independent speeds.
+  const R=BL.pokerRailway,amberSky="#ffba6b";
+  const panelSky=(chapter,width)=>R.panel(108,43,width,width*.4,(c,W,H)=>{
+    c.scale(W/1280,H/512);
+    const rand=BL.math.mulberry32(12101),colors=[
+      ["#110e26","#69334d","#ffb454","#bf642d"],
+      ["#091129","#284877","#f28c64","#fa7261"],
+      ["#150c29","#5f2458","#f098ba","#ae438a"],
+      ["#070f24","#143d5c","#40d9df","#4f9de5"],
+      ["#07152c","#164458","#69ffd5","#75eabf"]][chapter];
+    const gradient=c.createLinearGradient(0,0,0,512);
+    for(const [pos,i] of [[0,0],[.28,1],[.51,2],[.54,1],[.87,0],[1,0]])gradient.addColorStop(pos,colors[i]);
+    c.fillStyle=gradient;c.fillRect(0,0,1280,512);
+    for(let j=0;j<560;j++){
+      const x=rand()*1280,y=rand()*211,r=.34+rand()**6*1.54;
+      c.fillStyle=j%6?"#fff2d2b9":"#aaeeffff";c.fillRect(x,y,r,r);
+      if(r>1.58){c.fillRect(x-2,y+.7,6,.55);c.fillRect(x+.6,y-2,.55,6);}
+    }
+    const sun=chapter===3?amberSky:colors[2];
+    const glow=c.createRadialGradient(536,162,21,536,162,126);
+    glow.addColorStop(0,sun+"c9");glow.addColorStop(1,sun+"00");c.fillStyle=glow;c.fillRect(402,31,269,270);
+    c.fillStyle="#fff4cc";c.beginPath();c.arc(536,162,31,0,pi*2);c.fill();
+    for(let j=0;j<58;j++){
+      const x=rand()*1280,y=136+rand()*108;
+      c.fillStyle=j%3?"#ffcfac36":"#c4f8ff38";c.fillRect(x,y,rand()*112,rand()*2.7);
+    }
+    if(chapter>=3){
+      for(let j=0;j<500;j++){
+        const x=j*2.6,h=108+Math.sin(j*.027)*30+Math.sin(j*.053)*17;
+        const w=c.createLinearGradient(x,h-67,x,h+16);w.addColorStop(0,"#47ffdc00");
+        w.addColorStop(.81,j%5?"#46fcd968":"#59ffd997");w.addColorStop(1,"#4fe1ee00");
+        c.fillStyle=w;c.fillRect(x,h-67,2.8,83);
+      }
+    }
+    for(let k=0;k<3;k++){
+      const y0=206+k*21;
+      for(let x=-100;x<1390;){
+        const w=54+rand()*118,y=y0-rand()*(62-18*k),m=x+w*.44;
+        c.fillStyle=["#625678","#373957","#1a263e"][k];
+        c.beginPath();c.moveTo(x,264);c.lineTo(m,y);c.lineTo(x+w,264);c.fill();
+        c.fillStyle=k?"#172337aa":"#403b61";c.beginPath();c.moveTo(m,y);c.lineTo(x+w,264);c.lineTo(m-16,264);c.fill();
+        if(y<183){c.fillStyle="#ffead5ad";c.beginPath();c.moveTo(m,y);c.lineTo(m-13,y+18);c.lineTo(m-2,y+11);c.lineTo(m+8,y+18);c.lineTo(m+14,y+13);c.fill();}
+        x+=w*.51;
+      }
+    }
+    for(let j=0;j<280;j++){
+      const x=rand()*1280,h=3+rand()**3*(chapter===2?63:17);
+      c.fillStyle="#142138";c.fillRect(x,264-h,12,h);
+      c.fillStyle=rand()<.7?"#ffe9a3":"#ef9557";
+      for(let k=0;k<h-3;k+=5)c.fillRect(x+rand()*8,264-h+k,3,2);
+      c.fillStyle="#ffac5f4d";c.fillRect(x,264,1.7,rand()*24);
+    }
+    for(let j=0;j<2700;j++){
+      const x=rand()*1280,y=264+rand()*248,w=(y-240)*rand()*.27;
+      c.fillStyle=Math.abs(x-536)<(y-220)*rand()*.45?"#ffebac9d":j%2?"#87d8ff29":"#0d1b3444";
+      c.fillRect(x,y,w,.6+rand()*1.6);
+    }
+  });
+  const shoreline=function* (root,lite){
+    const rand=BL.math.mulberry32(2109),banks=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
+    for(let i=0;i<5;i++){
+      skies.push(panelSky(i,lite?640:1280));yield;
+      const p=[drum(0,-2.68,0,3.12,2.25,"#192536",.4,10),drum(0,-.52,0,3.17,.16,copper,.65,10)];
+      const arch=(x,z,h,w)=>{
+        p.push(box(x,h/2,z,.24,h,w,wood),box(x,h,z,.31,.17,w+.1,gold));
+      };
+      if(i===0){
+        for(let j=0;j<3;j++){
+          const z=(j-1)*1.99;
+          for(let k=0;k<5-j;k++)p.push(box(0,-.21+k*.32,z,1.23,.3,1.86-.27*k,k%2?gold:"#ffbc43",.8));
+        }
+        for(const s of [-1,1])arch(0,s*2.43,4.52,.27);
+        p.push(box(0,4.47,0,.45,.28,5.73,wood),beam(0,2,-2.41,0,4.47,0,.15,gold),
+          box(0,3.6,.28,.085,1.68,.085,gold),box(0,2.69,.28,.61,.53,.72,copper));
+      }else if(i===1){
+        for(const s of [-1,1]){
+          arch(0,s*2.19,4.53,.61);
+          for(let j=0;j<7;j++)p.push(box(0,.28+.58*j,s*1.01,.4,.51,1.76,gold));
+        }
+        p.push(box(0,4.74,0,.83,.48,5.51,gold),beam(.36,0,-2.05,.36,4.4,2.05,.22,red),
+          beam(-.36,0,-2.05,-.36,4.4,2.05,.22,red));
+      }else if(i===2){
+        for(let j=0;j<5;j++){
+          const z=(j-2)*1.04,h=1.1+j*1.12;
+          p.push(box(0,h*.5,z,1.67,h,.94,j%2?iron:wood),box(0,h,z,1.82,.15,1,red));
+          for(let k=0;k<2+j*2;k++)p.push(box(0,.25+k*.5,z,1.69,.124,.63,cream,1));
+        }
+      }else if(i===3){
+        p.push(box(0,.46,0,1.55,1.69,3.09,wood),box(0,2.21,0,1.43,1.86,2.57,iron),
+          box(0,2.2,0,1.46,1.46,2.11,fire,1),box(0,2.18,0,1.5,.81,.81,cream,1));
+        for(const s of [-1,1])p.push(box(0,3.89,s*1.87,.15,8,.15,copper),box(0,7.94,s*1.87,.26,.31,.27,glass,1));
+      }else{
+        for(let j=-2;j<=2;j++)p.push(M.moved(M.lathe({profile:[[.58,-.4],[.46,3],[.01,6-Math.abs(j)]],
+          segments:6,color:j%2?glass:cream,emissive:.88}),0,0,j*1.18));
+      }
+      landmarks.push(mesh(...p));yield;
+    }
+    const hamlet=[];
+    for(let i=0;i<5;i++){
+      const z=1.51*i,h=.74+rand()*.92;
+      hamlet.push(box(0,h*.5-.31,z,.98,h,1.28,i%2?wood:iron),
+        box(0,h-.33,z,1.21,.21,1.48,copper),box(0,h-.16,z,.84,.23,1.21,wood),
+        box(0,h*.44-.11,z-.24,1.01,.24,.26,cream,1),box(0,h*.44-.11,z+.24,1.01,.24,.26,amberSky,1));
+    }
+    hamlet.push(box(0,-.89,3,2,1.21,8.3,iron));
+    const town=mesh(...hamlet),pole=mesh(box(0,.66,0,.116,4.71,.116,wood),
+      box(0,2.79,0,.15,.093,1.08,copper),box(0,3.06,0,.19,.33,.18,amberSky,1));
+    const wave=[];
+    for(let j=0;j<58;j++)wave.push(box(rand()*11,-1.41+rand()*.13,rand()*21,.094,.035,.14+rand()*1.18,j%5?glass:cream,.79));
+    const glints=mesh(...wave);
+    const water=mesh(box(0,-1.62,0,65,.15,232,"#0e253c",.77));add(root,water,0,0,60);
+    yield;
+    for(const s of [-1,1]){
+      distant.push(add(root,skies[0],s*31,2,0,-s*pi/2));
+      for(let j=0;j<4;j++){
+        banks.push(add(root,town,s*22,0,0));ripples.push(add(root,glints,s*7,0,0,s<0?pi:0));
+        isles.push(add(root,landmarks[0],s*13,0,0));
+      }
+      for(let j=0;j<6;j++)posts.push(add(root,pole,s*6.23,0,0));
+    }
+    // Wrap each row outside both panes. Relative speeds convey distance.
+    const pass=(nodes,spacing,offset,p,distance)=>{
+      const span=nodes.length*spacing*.5;
+      for(let j=0;j<nodes.length;j++)nodes[j].position.z=p.z-span*.5+((distance-p.z+span*4+j*spacing)%span)+offset;
+    };
+    return (p,distance,chapter)=>{
+      for(let j=0;j<2;j++){distant[j].geometry=skies[chapter];distant[j].position.z=p.z+2*Math.sin(distance*.012);}
+      for(let j=0;j<isles.length;j++)isles[j].geometry=landmarks[chapter];
+      pass(banks,28,-4,p,distance*.38);
+      pass(isles,46,0,p,distance*.74);
+      pass(ripples,21,-8,p,distance*.65);
+      pass(posts,16,0,p,distance);
+      for(let j=0;j<ripples.length;j++)ripples[j].glow=.61+.26*Math.sin(distance*1.2+j*5);
+    };
+  };
   const E=BL.pokerExhibits;
   const build=function* (parent,lite,stamps){
-    const root=add(parent,null,cab),coaches=[],exhibits=[],hills=[],views=[],guests=[];
+    const root=add(parent,null,cab),coaches=[],exhibits=[],guests=[];
     root.visible=false;
-    const {carpet,spill,medal,floorPanel,panel}=BL.pokerRailway;
+    const {carpet,spill,medal,floorPanel}=BL.pokerRailway;
     const runner=carpet(2.64,5),glow=spill(2.2,2.2),halo=spill(3.2,2.3);
     const needles=[],dial=panel(.73,.73,192,192,c=>{
       c.translate(96,96);
@@ -77,8 +332,9 @@
           box(s*2.67,2.95,z,.46,.19,.48,gold),box(s*2.67,1,z,.43,.15,.42,copper));
       }
     }
-    const finery=mesh(...fixtures),arches=mesh(...curves),pendant=mesh(drum(0,0,0,.26,.33,cream,1),drum(0,-.043,0,.3,.06,gold),
-      drum(0,.33,0,.33,.08,copper),drum(0,.41,0,.068,.39,gold),drum(0,-.12,0,.095,.081,copper));
+    const finery=mesh(...fixtures),arches=mesh(...curves);
+    const {dress,pendant}=yield* outfitting();
+    yield;
     const clockFace=medal(.88,true);
     yield;
     const kit={frame:E.casework(),face:clockFace,hand:needle,gear:E.cog(.464,16),seal:mesh(
@@ -86,19 +342,19 @@
     yield;
     for(let i=0;i<cars.length;i++){
       const z=i*10,car=add(root,null,0,0,z),accent=E.palette[i],p=[];
-      coaches.push(car);
+      coaches.push(car);dress(car,i);
       add(car,finery);if(i)add(car,arches);
       for(const z of [-2.5,2.5]){
         floorPanel(car,runner,0,.035,z);
-        const x=z<0?-1.28:1.28;
-        add(car,pendant,x,3.04,z);
+        const x=z<0?-1.62:1.62;
+        add(car,pendant,x,3.11,z);
         if(!lite){
           add(car,glow,x,3.19,z+.35);add(car,glow,x,3.19,z-.35,pi);
           floorPanel(car,halo,0,.044,z);
         }
       }
       p.push(box(0,-.13,0,6,.26,10,wood),box(0,3.91,0,6,.2,10,accent),
-        box(0,.012,0,2.84,.024,10,red),box(0,3.72,0,.21,.12,9.94,cream,.93));
+        box(0,.012,0,2.84,.024,10,red),box(0,3.72,0,.047,.044,9.94,gold,.81));
       for(const s of [-1,1]){
         p.push(box(1.35*s,.029,0,.05,.01,10,gold),box(s*2.94,.47,0,.16,.94,10,accent),
           box(s*2.94,3.43,0,.16,.84,10,accent),box(s*2.85,.95,0,.26,.09,10,gold),
@@ -131,47 +387,7 @@
       }
       add(car,mesh(...p));yield;
     }
-    // Two speeds of scenery, wrapped outside the view. Each chapter has its own
-    // skyline and its own small foreground machine, visible through both windows.
-    for(let i=0;i<5;i++){
-      const p=[box(0,-.84,0,7,.88,12,iron)];
-      if(i===0){
-        for(let j=0;j<8;j++)p.push(box(0,.31*j,0,2.72-j*.26,.3,1.91,gold,.8));
-        p.push(beam(0,0,-4,0,5,-4,.31,wood),beam(0,0,4,0,5,4,.31,wood),box(0,5,0,.43,.45,9,wood));
-      }else if(i===1){
-        for(const s of [-1,1])p.push(M.turnedY(ring(s*2.07,1.6,0,1.59,.25,gold),pi/2));
-        p.push(box(0,1.7,0,.45,4,.18,red));
-      }else if(i===2){
-        for(let j=0;j<6;j++)p.push(box(0,j*.46,j*1.53-4,1.81,1+j,.98,cream),box(0,j*.46,j*1.53-4,1.85,1+j,.2,red));
-      }else if(i===3){
-        p.push(box(0,.44,0,2,.92,3.14,wood),box(0,1.71,0,1.4,1.62,2.4,iron),box(0,1.77,0,1.47,1.1,1.99,fire,1));
-      }else{
-        for(let j=-2;j<=2;j++)p.push(M.moved(M.lathe({profile:[[.72,0],[.6,2],[.01,4-j%2]],segments:5,color:glass,emissive:.89}),0,0,j*1.41));
-      }
-      views.push(mesh(...p));yield;
-    }
-    const forest=[],trees=[],rand=BL.math.mulberry32(2140);
-    for(let j=0;j<5;j++){
-      const x=rand()*2,z=j*3.5,h=2.8+rand()*4;
-      trees.push(drum(x,-2,z,.13,2.4,wood,.3,6),
-        M.moved(M.lathe({profile:[[1.55,-.78],[.59,h*.43],[1.18,h*.36],[.38,h*.74],[.69,h*.67],[0,h]],
-          segments:7,color:j%2?"#22515b":"#1a3d4c",emissive:.36}),x,0,z));
-    }
-    const firs=mesh(...trees);
-    yield;
-    for(const s of [-1,1]){
-      for(let j=0;j<5;j++)forest.push(add(root,firs,s*15,0,0));
-      for(let i=0;i<(lite?5:8);i++)hills.push(add(root,views[0],s*9,0,0));
-      const ridge=[];
-      for(let i=0;i<22;i++){
-        const z=i*9-32,h=9+7*Math.sin(i*4);
-        const peak=7+h*.7;
-        ridge.push(box(s*31,0,z,3,44,9.05,"#233748"),box(s*16,-8,z,12,13,9.04,"#253441"),
-          M.moved(M.lathe({profile:[[9,-2],[4,peak*.68],[.35,peak]],segments:7,color:"#445a75",emissive:.52}),s*24,0,z),
-          M.moved(M.lathe({profile:[[4.04,peak*.68],[.35,peak+.05]],segments:7,color:"#c0d8de",emissive:.61}),s*24,0,z));
-      }
-      add(root,mesh(...ridge));yield;
-    }
+    const vista=yield* shoreline(root,lite);
     // The final carriage opens its own rose when every machine has been signed.
     const crown=add(root,null,0,1.45,124.48,pi);
     crown.scale.x=crown.scale.y=crown.scale.z=.76;
@@ -194,11 +410,7 @@
         coaches[j].visible=dz<31;
         if(dz<13 && exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
       }
-      for(let j=0;j<forest.length;j++)forest[j].position.z=p.z-49+((distance*.57-p.z+270+j*18)%90);
-      for(let j=0;j<hills.length;j++){
-        const h=hills[j];h.geometry=views[chapter];
-        h.position.z=p.z-6*hills.length+((distance-p.z+288+j*24)%(24*hills.length/2));
-      }
+      vista(p,distance,chapter);
       for(let j=0;j<guests.length;j++)guests[j].rotation.z=calm?0:Math.sin(distance+j)*.15;
       brake.rotation.x=braking*1.42;driver.rotation.z=braking*.48;
     };

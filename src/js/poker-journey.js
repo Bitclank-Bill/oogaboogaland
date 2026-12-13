@@ -399,9 +399,9 @@
         if(t.last===shown && !t.hash && hash){t.hash=hash;save(t);}
       }
       if(transfer>=0){
-        const u=calm?1:Math.min(1,transfer/3.6),k=u*u*(3-2*u);
+        const u=calm?1:Math.min(1,transfer/3.6);
         const q=v.shuttle.position;v.shuttle.visible=true;
-        q.x=12.1;q.z=-2-26*u*u;q.y=.1+5.4*k;
+        q.z=-2-26*u*u*(1.75-.75*u);q.x=R.liftX(q.z);q.y=R.liftY(q.z);
         position(edge+q.x,q.z,q.y);
         if(u>=1 && coach){
           v.shuttle.visible=false;transfer=-1;aboard=true;t.rides++;award(0);
@@ -444,7 +444,9 @@
         valley.hands[0].rotation.z=-(sceneClock%43200)*Math.PI/21600;
         valley.hands[1].rotation.z=-(sceneClock%3600)*Math.PI/1800;
         valley.falls(tm);v.update(tm,age,seed,calm);
-        const front=valley.train(calm?59:preview>=0?36+preview*5.33:distance,tm,pressure,extra,calm);
+        // Match the express during the boarding shot, then restore the public timetable.
+        const travel=transfer>=0?65.15-v.shuttle.position.z:preview>=0?36+preview*5.33:distance;
+        const front=valley.train(calm?59:travel,tm,pressure,extra,calm);
         if(preview<0 && lastFront>30 && front<=30 && !calm)audio.rail(0,edge+16,12,0);
         lastFront=front;
       }else{
@@ -468,8 +470,9 @@
         eye.x=x-9;eye.y=10.44;eye.z=z-11;
         camera.target.x=x;camera.target.y=6.51;camera.target.z=z+.65;
       }else if(transfer>=0){
-        eye.x=p.x-5;eye.z=p.z+5;eye.y=p.y+2.3;
-        camera.target.x=p.x+1;camera.target.z=p.z-2;camera.target.y=p.y+1;
+        const u=BL.math.clamp((transfer-1.5)/1.5,0,1),s=u*u*(3-2*u);
+        eye.x=p.x-.46-3.2*s;eye.z=p.z+3.81+2.7*s;eye.y=p.y+1.65+1.42*s;
+        camera.target.x=p.x+1.63*s;camera.target.z=p.z-1.14;camera.target.y=p.y+.53;
       }else if(aboard && dialog.open && dialog.dataset.page==="machine"){
         const portrait=window.innerWidth<window.innerHeight;
         eye.x=cab+(portrait?2.53:2.19);eye.y=2.84;eye.z=car*10+.18;
@@ -477,7 +480,7 @@
       }else if(aboard && avatar.camp.seat?.kind==="rail"){
         // Look through the nearest pane, clear of the passenger and seat back.
         eye.x=cab+2.55;eye.y=1.86;eye.z=p.z;
-        camera.target.x=cab+9;camera.target.y=1.48;camera.target.z=p.z-1.48;
+        camera.target.x=cab+9;camera.target.y=2.06;camera.target.z=p.z-1.48;
       }else if(aboard){
         eye.x=BL.math.clamp(eye.x,cab-2.53,cab+2.53);
         eye.y=BL.math.clamp(eye.y,.4,3.53);
