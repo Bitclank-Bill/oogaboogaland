@@ -619,8 +619,8 @@
         // Only the local pull takes the instrument view.
         // The pilot can walk off the pedal or reopen the controls at once.
         const portrait=window.innerWidth<window.innerHeight;
-        eye.x=cab+(portrait?.14:.83);eye.y=1.79;eye.z=portrait?.61:-1.44;
-        camera.target.x=cab;camera.target.y=1.61;camera.target.z=-4.01;
+        eye.x=cab+(portrait?.14:.83);eye.y=1.79;eye.z=portrait?.61:-1.02;
+        camera.target.x=cab;camera.target.y=portrait?1.61:1.76;camera.target.z=-4.01;
       }else if(aboard && dialog.open && dialog.dataset.page==="case"){
         eye.x=cab+.09;eye.z=120.15;eye.y=2.7;
         camera.target.x=cab-2.24;camera.target.y=1.43;camera.target.z=120;
