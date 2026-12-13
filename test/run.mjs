@@ -53522,13 +53522,16 @@ const pokerPortableChecks = async () => {
     runInNewContext(readFileSync(join(root,"src/js/poker-jazz-score.js"),"utf8"), scope);
     const cues = scope.window.BL.pokerJazzScore;
     const jazzKeys = ["swing","fourway","midnight","shadows","rain","joy","fireside","docks"];
+    const cueDetail = {order:Object.keys(cues)};
     record("casino jazz: the duet, trio and six quartet charts have ordered cues within their recordings",
       Object.keys(cues).join(",")===jazzKeys.join(",") && jazzKeys.every((name,track) => {
+        cueDetail.track = name;
         const length = (siteJazz.ends[track] - siteJazz.starts[track]) * 50;
         const gap = (siteJazz.starts[track+1] ?? siteJazz.duration) - siteJazz.ends[track];
         if (!(length>0 && Math.abs(gap-(name==="docks"?15:5))<.05)) return false;
         return Object.entries({left:2,right:2,bass:2,ride:1,snare:1,kick:1,hat:1,tom:1,crash:1,horn:3}).every(([lane,stride]) => {
           const events = cues[name][lane];
+          Object.assign(cueDetail, {lane, count:events.length, index:null});
           if (name==="docks" && ["bass","ride","snare","kick","hat","tom","crash"].includes(lane)) return events.length === 0;
           if (name==="joy" && lane==="horn") return events.length === 0;
           if ((lane==="tom" || lane==="crash") && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
@@ -53536,6 +53539,7 @@ const pokerPortableChecks = async () => {
           const piano=lane==="left" || lane==="right";
           let chords=0;
           for (let i=0;i<events.length;i+=stride) {
+            cueDetail.index = i;
             const t=events[i],pitch=events[i+stride-1];
             // Each piano attack has one or two ordered pitches. The next attack must be later.
             const chord = piano && i>=2 && t===events[i-2] && pitch>events[i-1] &&
@@ -53552,7 +53556,7 @@ const pokerPortableChecks = async () => {
           // the set uses two-note voicings in both hands.
           return !piano || (name==="docks" && lane==="left" ? chords===0 : chords>0);
         });
-      }));
+      }), JSON.stringify(cueDetail));
     record("casino jazz: hosted listeners stream the same complete eight-track program as the portable player",
       !siteJazz.parts && siteJazz.starts.length===jazzKeys.length && siteJazz.starts[0]===0 &&
       portableJazz.starts.length===jazzKeys.length && siteJazz.starts.every((t,i)=>t===portableJazz.starts[i]) &&

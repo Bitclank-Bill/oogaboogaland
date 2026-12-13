@@ -420,9 +420,10 @@
   }
   // Use the warm highlight already carried by each instance. Keep the
   // fixed hall lamps, parked instruments and shared suit meshes untouched.
-  function stageLight(body,arms,outside) {
-    // The centre pair already sit under the brightest part of the lamp.
-    const bright=outside?.105:.054,shade=outside?.06:.21;
+  function stageLight(body,arms,keys) {
+    // The pianist is nearest the bar lamp. Warm the other players
+    // through their own highlights without taking a lamp from the room.
+    const bright=keys?.054:.105,shade=keys?.21:.06;
     let last=0;
     function wash(node,level) {
       if(node.geometry){
@@ -679,7 +680,7 @@
       else {head.rotation.x=dip;head.rotation.y=turn;head.rotation.z=tilt;}
       rig.body?.setEyeClosure(BL.pokerPerformance.eyeClosure(feel.clock,chair,close,feel.calm));
     }
-    return {seat,rig,head,arms,look,sway,light:stageLight(rig.root,arms,bass || keys),left:arm(1),right:arm(-1)};
+    return {seat,rig,head,arms,look,sway,light:stageLight(rig.root,arms,keys),left:arm(1),right:arm(-1)};
   }
 
   // Work in the bass's frame. As on the cello, the heel cradles the
