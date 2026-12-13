@@ -1432,7 +1432,7 @@
       ["Giant's maul", "Weighted with lead at its heart: eight times a new maul's damage, and a fourth strike, a leap and a slam into the ground whose shockwave throws back all around."]], about: "A great spiked drum on a long haft, the heaviest blow in the Keep, swung in three: a slash, a backhand and a spin." },
     { id: "wand", name: "Wand", damage: 3, price: 1000, levels: true, upgrades: [
       ["Recut gem", "Ylva recuts the gem to a finer point: its fire burns twice as hot and the gem glows brighter. Its second strike throws three fireballs in a V, and its third lobs one in an arc ten metres to burst where it lands, each with a great sweep of fire."],
-      ["Star-fire", "Starlight caught in the gem: eight times the damage, and a fourth strike, the charged blast that darkens the land."]], about: "A slender black wand with a glowing orange gem: a ball of fire, then two cuts sweeping great arcs of fire. Held, it calls a rain of fire." },
+      ["Star-fire", "Starlight caught in the gem: eight times the damage, and a fourth strike, the staff's charge that lays its rune of light."]], about: "A slender black wand with a glowing orange gem: a ball of fire, then two cuts sweeping great arcs of fire. Held, it calls a rain of fire." },
     { id: "staff", name: "Staff", damage: 3, price: 5000, levels: true, upgrades: [
       ["Bound crystal", "The carved hand closes tight round its crystal: every blow strikes twice as hard, and the crystal glows brighter."],
       ["Elder staff", "Old magic seeps up the haft: eight times a new staff's damage, and a fourth strike, the charge that lays its rune of light."]], about: "A tall dark staff with a glowing crystal held in a carved hand: a ball of spirit fire, three more in a V, then a whirl. Held, it bursts in a pulse." }
@@ -3480,7 +3480,7 @@
       n.scale.x = n.scale.z = wide; n.scale.y = 1;
     }
   };
-  // The level 3 staff's fourth step (`runeStart`, as the charge is thrust): its rune laid flat on the ground, its middle
+  // The level 3 staff's and wand's fourth step (`runeStart`, as the charge is thrust): its rune laid flat on the ground, its middle
   // `ahead` m before the Ooga so its near edge is at their feet, the visitor warded from every blow while it lasts, `r` m round, glowing white, with curtains of northern light (`beams`) standing up off it round its
   // rim and here and there inside, rising, wavering and fading, and fairy dust shooting up from the ground all over it;
   // every enemy inside struck `hard` times the staff's damage as it lands and `pulse` times again at each of `pulses`
@@ -3649,9 +3649,9 @@
   const spell = (cave, phase, lead) => {
     const people = env.crew();
     if (!people || cave !== people.player) return;
-    // The level 3 staff pulls lightning out of the sky and lays its rune on the ground before the Ooga (`runeStart`);
-    // every other charge (the wand's, the frost blade's) is thrust to cast fire along the ground (`rippleStart`).
-    const rune = arms.active === "staff";
+    // The level 3 staff and wand pull lightning out of the sky and lay the staff's rune on the ground before the Ooga
+    // (`runeStart`); the frost blade's charge is thrust to cast fire along the ground (`rippleStart`).
+    const rune = arms.active === "staff" || arms.active === "wand";
     if (phase === "charge") { st.spellCave = cave; st.spellT = 0; st.spellLead = lead; st.spellMote = 0; st.spellFrost = rune; st.spellRune = rune; const p = cave.root.position; if (rune) env.audio().staffRune(p.x, p.y, p.z); else env.audio().spellCharge(p.x, p.y, p.z); return; }
     const was = st.spellCave;
     st.spellCave = null; st.spellT = -1;
