@@ -494,7 +494,7 @@
     const wall=solidIce(M.merge(shaftSlab(half,height,thickness,blue,false),fringe));
     for(const yaw of [-Math.PI/2,Math.PI/2,Math.PI])add(root,wall,x,0,z).rotation.y=yaw;
     const title=kit.inscription("HIGH ROLLERS",3.86,2*half,3.51,4.28,3.83,blue);
-    const minimum=kit.inscription("MINIMUM 100K CHIPS",3.14,2*half,BL.pokerVault.LIFT.doorTop,3.51,3.29,blue);
+    const minimum=kit.inscription("MINIMUM 100K CHIPS",3.56,2*half,BL.pokerVault.LIFT.doorTop,3.51,3.29,blue);
     const portal=add(root,null,x,0,z),slab=solidIce(M.merge(shaftSlab(half,height,thickness,blue,true),fringe,
       M.moved(M.merge(title.surface,minimum.surface),0,0,half),
       kit.icicles([[-1.6,3.04,half+.016],[1.6,3.04,half+.016]],17,.32,323,lite)));

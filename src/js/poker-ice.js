@@ -583,51 +583,98 @@
     }
     return ice(M.merge(...parts),lite);
   };
-  // Cut the island's five-row alphabet into the wall. Keep a common square
-  // pitch even for the wider G, M and N. Each row fills only the uncut spans.
-  const inscription=(words,width,span,bottom,top,y,color=palette[2],gold=false)=>{
-    const surface=M.geometry(),geometry=M.geometry(),glyphs=BL.hubModels.SIGN_GLYPHS;
-    const rows=["","","","",""];
-    for(const ch of words)for(let r=0;r<5;r++){
-      if(rows[r])rows[r]+="0";
-      rows[r]+=ch===" "?"00":glyphs[ch][r];
+  // Stonecut capitals. The outside and counter contours share a ten-unit cap height.
+  const oval=[0,1.6,1.6,0,5.4,0,7,1.6,7,8.4,5.4,10,1.6,10,0,8.4];
+  const eye=[1.75,2.27,2.37,1.65,4.63,1.65,5.25,2.27,5.25,7.73,4.63,8.35,2.37,8.35,1.75,7.73];
+  const bowl=[1.75,5.58,4.62,5.58,5.25,6.21,5.25,7.75,4.65,8.35,1.75,8.35];
+  const capitals={
+    A:[[0,0,1.83,0,2.36,2.27,4.64,2.27,5.17,0,7,0,4.38,10,2.62,10],[2.72,3.84,4.28,3.84,3.5,7.26]],
+    B:[[0,0,5.5,0,7,1.5,7,4.1,6.06,5,7,5.94,7,8.5,5.5,10,0,10],bowl,
+      [1.75,1.65,4.65,1.65,5.25,2.25,5.25,3.48,4.7,4.03,1.75,4.03]],
+    C:[[0,1.6,1.6,0,5.4,0,7,1.6,7,3.16,5.25,3.16,5.25,2.27,4.63,1.65,2.37,1.65,1.75,2.27,
+      1.75,7.73,2.37,8.35,4.63,8.35,5.25,7.73,5.25,6.84,7,6.84,7,8.4,5.4,10,1.6,10,0,8.4]],
+    D:[[0,0,5,0,7,2,7,8,5,10,0,10],[1.75,1.65,4.24,1.65,5.25,2.66,5.25,7.34,4.24,8.35,1.75,8.35]],
+    E:[[0,0,6.4,0,6.4,1.65,1.75,1.65,1.75,4.3,5.63,4.3,5.63,5.9,1.75,5.9,1.75,8.35,6.4,8.35,6.4,10,0,10]],
+    G:[[0,1.6,1.6,0,5.4,0,7,1.6,7,5.53,3.57,5.53,3.57,4,5.25,4,5.25,2.27,4.63,1.65,2.37,1.65,1.75,2.27,
+      1.75,7.73,2.37,8.35,4.63,8.35,5.25,7.73,5.25,6.84,7,6.84,7,8.4,5.4,10,1.6,10,0,8.4]],
+    H:[[0,0,1.75,0,1.75,4.28,5.25,4.28,5.25,0,7,0,7,10,5.25,10,5.25,5.93,1.75,5.93,1.75,10,0,10]],
+    I:[[0,0,1.75,0,1.75,10,0,10]],
+    K:[[0,0,1.75,0,1.75,3.03,2.91,4.52,5.28,0,7.35,0,4.08,6,7.16,10,5,10,1.75,5.68,1.75,10,0,10]],
+    L:[[0,0,6.22,0,6.22,1.65,1.75,1.65,1.75,10,0,10]],
+    M:[[0,0,1.66,0,1.66,6.15,3.48,2.22,4.62,2.22,6.44,6.15,6.44,0,8.1,0,8.1,10,6.37,10,4.05,4.88,1.73,10,0,10]],
+    N:[[0,0,1.7,0,1.7,6.45,5.37,0,7,0,7,10,5.3,10,5.3,3.55,1.63,10,0,10]],
+    O:[oval,eye],P:[[0,0,1.75,0,1.75,3.97,5.5,3.97,7,5.47,7,8.5,5.5,10,0,10],bowl],
+    R:[[0,0,1.75,0,1.75,3.97,3.25,3.97,5.34,0,7.36,0,5.21,4,5.58,4,7,5.42,7,8.5,5.5,10,0,10],bowl],
+    S:[[0,1.48,1.48,0,5.52,0,7,1.48,7,4.13,5.58,5.55,2.26,6.28,1.75,6.79,1.75,7.78,2.32,8.35,4.68,8.35,
+      5.25,7.78,5.25,7.22,7,7.22,7,8.52,5.52,10,1.48,10,0,8.52,0,6.1,1.42,4.68,4.72,3.95,5.25,3.42,
+      5.25,2.22,4.68,1.65,2.32,1.65,1.75,2.22,1.75,2.85,0,2.85]],
+    T:[[0,8.35,2.53,8.35,2.53,0,4.27,0,4.27,8.35,6.8,8.35,6.8,10,0,10]],
+    U:[[0,1.6,1.6,0,5.4,0,7,1.6,7,10,5.25,10,5.25,2.27,4.63,1.65,2.37,1.65,1.75,2.27,1.75,10,0,10]],
+    V:[[0,10,2.61,0,4.39,0,7,10,5.17,10,3.5,2.96,1.83,10]],
+    Y:[[0,10,2.82,4.24,2.82,0,4.58,0,4.58,4.24,7.4,10,5.47,10,3.7,6.1,1.93,10]],
+    0:[oval,eye],1:[[0,7,1.58,7.89,1.58,0,3.33,0,3.33,10,2.1,10,0,8.8]]
+  };
+  // Fill the strips between successive contour heights. Even/odd crossings
+  // leave real holes in the ice and solid counters inside letters like A.
+  const fillCut=(g,loops,z,color,glow)=>{
+    const edges=[],levels=new Set();
+    for(const loop of loops)for(let j=0;j<loop.length;j++){
+      const a=loop[j],b=loop[(j+1)%loop.length];
+      levels.add(a[1]);
+      if(a[1]!==b[1])edges.push([a,b]);
     }
-    const cell=width/rows[0].length,depth=-.31*cell,bevel=.17*cell;
-    const wall=rgb(color);
-    const tones=(gold?["#f2d68f","#997445","#473516","#997445","#dfa960"]:
-      ["#536a74","#2e4652","#0f2330","#233944",palette[5]]).map(rgb);
-    const rect=(g,l,b,r,t,z)=>[M.pushVert(g,l,b,z),M.pushVert(g,r,b,z),M.pushVert(g,r,t,z),M.pushVert(g,l,t,z)];
-    const field=(l,b,r,t)=>{
-      if(r>l && t>b)M.face(surface,rect(surface,l,b,r,t,0),wall,{emissive:.34});
-    };
-    field(-span/2,bottom,span/2,y-2.5*cell);
-    field(-span/2,y+2.5*cell,span/2,top);
-    const filled=(x,r)=>rows[r]?.[x]==="1";
-    for(let r=0;r<5;r++){
-      const row=rows[r],b=y+(1.5-r)*cell,t=y+(2.5-r)*cell;
-      let start=-span/2;
-      for(let i=0;i<row.length;i++)if(row[i]==="1"){
-        const l=i*cell-width/2,h=(i+1)*cell-width/2;
-        if(i===0 || row[i-1]==="0")field(start,b,l,t);
-        // Join adjacent squares into one stroke. At a re-entrant corner
-        // all three squares share the same inset corner of the bed.
-        const lip=rect(geometry,l,b,h,t,0),bed=[];
-        const neighbours=[filled(i,r+1),filled(i+1,r),filled(i,r-1),filled(i-1,r)];
-        for(let j=0;j<4;j++){
-          const dx=j===0 || j===3?-1:1,dy=j<2?-1:1;
-          const across=filled(i+dx,r),along=filled(i,r-dy),diagonal=filled(i+dx,r-dy);
-          const u=across?Number(along)-Number(diagonal):1;
-          const v=along?Number(across)-Number(diagonal):1;
-          bed.push(M.pushVert(geometry,(dx<0?l:h)-dx*u*bevel,(dy<0?b:t)-dy*v*bevel,depth));
-        }
-        for(let j=0;j<4;j++)if(!neighbours[j]){
-          const k=(j+1)%4;
-          M.face(geometry,[lip[j],lip[k],bed[k],bed[j]],tones[j],{emissive:j===0?.55:.26});
-        }
-        M.face(geometry,bed,tones[4],{emissive:gold?.58:.34});
-        start=h;
+    const ys=[...levels].sort((a,b)=>a-b);
+    for(let i=1;i<ys.length;i++){
+      const lo=ys[i-1],hi=ys[i],mid=(lo+hi)/2,xs=[];
+      if(hi-lo<1e-8)continue;
+      for(const [[x,y],[u,v]] of edges)if((y>mid)!==(v>mid)){
+        const slope=(u-x)/(v-y);
+        xs.push([x+(lo-y)*slope,x+(hi-y)*slope]);
       }
-      field(start,b,span/2,t);
+      xs.sort((a,b)=>a[0]+a[1]-b[0]-b[1]);
+      for(let j=0;j<xs.length;j+=2){
+        const [a,b]=xs[j],[c,d]=xs[j+1],ids=[M.pushVert(g,a,lo,z)];
+        if(c-a>1e-8)ids.push(M.pushVert(g,c,lo,z));
+        ids.push(M.pushVert(g,d,hi,z));
+        if(d-b>1e-8)ids.push(M.pushVert(g,b,hi,z));
+        if(ids.length>=3)M.face(g,ids,color,{emissive:glow});
+      }
+    }
+  };
+  const inscription=(words,width,span,bottom,top,y,color=palette[2],gold=false)=>{
+    const surface=M.geometry(),geometry=M.geometry(),tracking=1.64;
+    const widths=[...words].map(ch=>ch===" "?3.34:Math.max(...capitals[ch][0].filter((_,i)=>!(i%2))));
+    const unit=width/(widths.reduce((a,b)=>a+b,0)+tracking*(words.length-1)),depth=unit*.56;
+    // The pale bed sits in frostSkin's near-white transition. Keep enough
+    // pigment under the grain to read the letters across a dark vein.
+    const tones=(gold?["#473516","#997445","#f2d68f","#dfa960"]:["#0b2230","#183642","#344d59","#c0eff9"]).map(rgb);
+    let x=-width/2;
+    for(let i=0;i<words.length;i++){
+      const loops=[],beds=[],w=widths[i]*unit;
+      for(const path of capitals[words[i]]||[]){
+        const loop=[],bed=[];
+        for(let j=0;j<path.length;j+=2)loop.push([x+unit*path[j],y+unit*(path[j+1]-5)]);
+        if(loops.length)loop.reverse();
+        const n=loop.length;
+        for(let j=0;j<n;j++){
+          const [u,v]=loop[j],[a,b]=loop[(j+n-1)%n],[c,d]=loop[(j+1)%n];
+          const l=Math.hypot(u-a,v-b),r=Math.hypot(c-u,d-v);
+          const dx=(u-a)/l,dy=(v-b)/l,ex=(c-u)/r,ey=(d-v)/r;
+          const k=.31*unit/Math.max(.18,1+dx*ex+dy*ey);
+          bed.push([u-(dy+ey)*k,v+(dx+ex)*k]);
+        }
+        for(let j=0;j<n;j++){
+          const k=(j+1)%n,dx=loop[k][0]-loop[j][0],dy=loop[k][1]-loop[j][1];
+          const side=dx>Math.abs(dy)*.35?2:dx<0?0:1;
+          M.face(geometry,[M.pushVert(geometry,...loop[j],0),M.pushVert(geometry,...loop[k],0),
+            M.pushVert(geometry,...bed[k],-depth),M.pushVert(geometry,...bed[j],-depth)],tones[side],{emissive:side===2?.48:.26});
+        }
+        loops.push(loop);beds.push(bed);
+      }
+      const a=i?x-tracking*unit/2:-span/2,b=i===words.length-1?span/2:x+w+tracking*unit/2;
+      fillCut(surface,[[[a,bottom],[b,bottom],[b,top],[a,top]],...loops],0,rgb(color),.34);
+      fillCut(geometry,beds,-depth,tones[3],gold?.58:.6);
+      x+=w+tracking*unit;
     }
     return {surface,geometry};
   };
@@ -636,7 +683,7 @@
   const shadeCuts=(letters,wall)=>{
     if(wall.imageSurface){
       letters.imageSurface=wall.imageSurface;
-      letters.frostSkin=1.32;
+      letters.frostSkin=1.82;
     }
   };
   // The inscription is cut directly into the ice between arch and cornice.
