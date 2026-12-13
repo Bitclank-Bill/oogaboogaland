@@ -40046,7 +40046,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
             && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && looking(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
-        // the seat is released (the hand played out under the pending stand), another table is chosen and nothing turns.
+        // the seat is released, another table can be chosen immediately.
         out.stood = { ok: false };
         if (toMyTurn()) {
           // Let a preceding bot fold finish before isolating the visitor's shared card prop.
@@ -40055,9 +40055,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           const tossing = { kind: P.tells.kind[k], arms: look(cave) };
           P.action("stand"); B.advance(1 / 30, 1 / 30);
           const up = { arms: look(cave), leg: cave.parts.legL.rotation.x, kind: P.tells.kind[k], toss: !!view.toss && view.toss.visible, seated: document.body.hasAttribute("data-poker-seated") };
-          for (let g = 0; g < 120 && heroSeat() >= 0; g++) B.advance(0.5, 1 / 30);
+          const released = heroSeat() < 0;
           P.select(3); B.advance(1 / 30, 1 / 30);
-          const moved = { arms: look(cave), released: heroSeat() < 0, selected: P.selected };
+          const moved = { arms: look(cave), released, selected: P.selected };
           const level = o => o.ry === 0 && o.ly === 0 && o.hx === 0 && o.hy === 0;
           out.stood = { tossing, up, moved, ok: tossing.kind === TELL.TOSS && !sitting(tossing.arms) && level(up.arms) && up.leg === 0 && up.kind === TELL.NONE && !up.toss && !up.seated
             && level(moved.arms) && moved.released && moved.selected === 3 };
@@ -40382,12 +40382,22 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     } finally { P.botsHeld = false; }
     document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30);
     const sat = tables[at].playing && tables[at].snapshot().seats.some(p => p?.id === "local-player");
-    // (leaving at once, the new hand played out under its ordinary rules)
-    if (sat) { P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30); }
-    return { all, was, at, kept, sat, left: !tables[at].snapshot().seats.some(p => p?.id === "local-player") };
+    const seat = tables[at].snapshot().seats.find(p => p?.id === "local-player");
+    const dialog = document.querySelector(".poker-leave");
+    document.querySelector('[data-poker-action="stand"]').click();
+    const warning = document.querySelector("#poker-leave-detail").textContent;
+    const warned = dialog.open && (seat.totalBet ? warning.includes("lose the " + seat.totalBet.toLocaleString("en-US") + " chip") : warning.includes("haven’t bet"));
+    dialog.querySelector('[data-poker="confirm-leave"]').click();
+    const left = !tables[at].snapshot().seats.some(p => p?.id === "local-player");
+    const cave = B.pilot.player, position = { x: 3.8, y: 0, z: 31.9 };
+    B.pilot.navigate({ position, yaw: .36, pitch: .18, dist: 4 });
+    for (let n = 0; left && tables[at].playing && n < 200; n++) { const v = tables[at].snapshot(); BL.pokerRules.botAction(tables[at], v.seats[v.turn].id); }
+    B.advance(.3, 1 / 30);
+    const stayed = !tables[at].playing && Math.hypot(cave.root.position.x - position.x, cave.root.position.z - position.z) < .01;
+    return { all, was, at, kept, sat, left, warned, stayed };
   })()`);
   record("rule: Quick seat with every table mid-hand sits the visitor at the table shown at once, stops its hand, and deals a new one once they enter the table's rules",
-    waited.was && waited.kept.seated && waited.kept.stopped && waited.left && waited.kept.rules && waited.kept.selected && waited.sat, JSON.stringify(waited));
+    waited.was && waited.kept.seated && waited.kept.stopped && waited.warned && waited.left && waited.stayed && waited.kept.rules && waited.kept.selected && waited.sat, JSON.stringify(waited));
   // The play checks below seat, deal and leave by hand at tables one to six and the last (eight): their opponents finish
   // the hand they are in and stand, and those tables stop dealing themselves (table seven plays on).
   const calm = await b.evaluate(`(() => {
@@ -41786,6 +41796,32 @@ const pokerSavedSpot = (position = null) => `(() => { window.BL = window.BL || {
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
       const C = window.BL.pokerCrossing, at = ${JSON.stringify(position)} || { x: C.FRONT_Z + C.FORECOURT / 2, y: 0, z: -C.X, yaw: Math.PI/2 };
       return { scene, place: "", yaw: 0, ...at, view: null }; } }; } }); })()`;
+for (const place of ["chapel", "high-rollers"]) {
+  const initScript = `(() => { window.BL = window.BL || {}; let api;
+    Object.defineProperty(BL, "visitSpot", { configurable: true, get: () => api, set: v => {
+      api = { ...v, take(scene) {
+        if (scene !== "poker") return v.take(scene);
+        const club = BL.pokerSalons.ROOMS[2], chapel = BL.pokerSalons.ROOMS[0], place = ${JSON.stringify(place)};
+        return window.__pokerReturn = { scene, place, yaw: 1.17, ...(place === "chapel"
+          ? { x: chapel.z + 4.9, y: chapel.y, z: -chapel.x }
+          : { x: club.x - 1.2, y: club.y, z: BL.pokerTreasuryLayout.bounds.z0 + 2.5 }) };
+      }, note(scene, place, cave) {
+        v.note(scene, place, cave);
+        if (scene === "poker") { const p = cave.root.position; window.__pokerNoted = { place, x:p.x, y:p.y-cave.baseY, z:p.z, yaw:cave.root.rotation.y }; }
+      } };
+    } });
+  })()`;
+  scene("poker", { label: "return to " + place, opts: { initScript }, steps: [{
+    name: "Resume at the saved spot", why: "playthrough: restore the room, floor, exact position and heading, and save them again",
+    run: async b => {
+      const result = await b.evaluate(`(() => { __ooga.advance(.1, 1/30); const saved = window.__pokerReturn, noted = window.__pokerNoted;
+        return { saved, noted, salon: BL.scenes.poker.debug.poker.salon }; })()`);
+      const { saved, noted, salon } = result;
+      record("poker resumes and records the same spot in " + place, salon === (place === "chapel" ? 0 : 2) && noted?.place === place &&
+        ["x","y","z","yaw"].every(k => Math.abs(saved[k] - noted[k]) < .001), JSON.stringify(result));
+    }
+  }] });
+}
 scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: pokerSavedSpot() + `;(() => {
   let interact;
   Object.defineProperty(BL, "interact", { configurable: true, get: () => interact, set: value => {
@@ -53119,19 +53155,25 @@ const pokerPortableChecks = async () => {
       Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac"].map(file =>
         readFileSync(join(root, "src/audio/quartet", file))))) &&
       leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
-    roomMs = (program.duration * 9 + 451) * 1000;
-    const late = concert.phase(program.duration);
-    roomMs = (program.duration * 10 + .125) * 1000;
-    const loop = concert.phase(program.duration);
+    const stage = concert.stageDuration(), pause = concert.PAUSE;
+    roomMs = (stage * 9 + 451) * 1000;
+    const late = concert.phase(stage);
+    roomMs = (stage * 10 + .125) * 1000;
+    const loop = concert.phase(stage);
     record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
-      Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - 135.757) < .01
+      pause >= 8 && stage === program.duration + 4 * pause &&
+      Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - (135.757 - pause)) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
     runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
     const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
     const boundaries = [0, 14777, 40436, 52294, 74395].map(n => n * 1024 / 48000);
-    record("quartet: credit and score advance on the same AAC packet at every movement boundary",
-      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) =>
-        concert.slot(t - samplesPerPacket) === i && concert.slot(t) === i+1 && concert.movementTime(t) === 0));
+    record("quartet: credit and score advance on the same AAC packet at every movement boundary, after its pause",
+      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) => {
+        const at = t + (i+1) * pause;
+        return concert.slot(at - pause - samplesPerPacket) === i && concert.slot(at - samplesPerPacket) === i &&
+          concert.slot(at) === i+1 && concert.movementTime(at) === 0 &&
+          Math.abs(concert.movementDuration(i) - (t - boundaries[i] + pause)) < 1e-9;
+      }));
     const valid = music.length === 4 && music.every((movement, m) => movement.length === 4 &&
       movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
         start >= 0 && start < end && end <= 100 * (boundaries[m+1] - boundaries[m]) &&
@@ -53194,13 +53236,13 @@ const pokerPortableChecks = async () => {
       [56.8,243.85,93.65,181.3].every((t, track) =>
         at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
       at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
-    record("quartet: each last chord holds, releases together, then prepares for the next recording",
+    record("quartet: each last chord holds, each player releases on a beat of their own, then all are ready for the next recording",
       music.every((parts,m) => {
         const end=parts[0].at(-1)[1]/100, duration=concert.movementDuration(m);
-        const late=end+Math.min(.94,(duration-end)*.55);
-        const lower=at(m,0,late).lower;
-        return lower>.1 && parts.every((part,i) => at(m,i,end+.12).lower===0 &&
-          at(m,i,late).lower===lower && at(m,i,duration+performance.attackLead[m]).lower<.001);
+        const lowers=parts.map((part,i) => at(m,i,end+.9).lower);
+        return parts.every((part,i) => at(m,i,end+.12).lower===0 && at(m,i,end+2.4).lower>.5 &&
+          at(m,i,duration+performance.attackLead[m]).lower<.001) &&
+          Math.max(...lowers)-Math.min(...lowers)>.05;
       }));
     record("quartet: the leader cues the second violin before its Notturno entrance",
       performance.cue(1,48770)>0 && performance.cue(1,48857-23)>0 && performance.cue(1,48950)===0);
@@ -53226,19 +53268,19 @@ const pokerPortableChecks = async () => {
     const ctx = { state:"running", currentTime:10, decodeAudioData:async()=>({}),
       createBufferSource:()=>({ connect(value){this.bus=value;}, start(t,offset,duration){notes.push({t,offset,duration,node:this});},
         stop(){this.stopped=true;}, disconnect(){} }) };
-    const player = concert.create(ctx, bus, program, () => { throw Error("quartet load failed"); });
+    const player = concert.create(ctx, bus, program, () => { throw Error("quartet load failed"); }, undefined, true);
     roomMs = 452000; player.start(); ctx.currentTime += .8; roomMs += 800;
     for (let i=0;i<3 && pending[i];i++) { pending[i].finish(); await new Promise(setImmediate); }
-    const n = Math.floor(452 / program.segment);
+    const recorded = 452 - pause, n = Math.floor(recorded / program.segment);
     record("quartet: delayed join plays the current samples through the spatial bus with two contiguous successors",
       pending[0].url.endsWith("/"+n+".aac") && notes.length===3 && notes.every(p=>p.node.bus===bus) &&
-      Math.abs(notes[0].offset-(program.preroll+452.8-n*program.segment))<1e-6 &&
+      Math.abs(notes[0].offset-(program.preroll+recorded+.8-n*program.segment))<1e-6 &&
       notes.slice(1).every((p,i)=>Math.abs(p.t-notes[i].t-notes[i].duration)<1e-6));
     ctx.outputLatency = .065;
     roomMs += 40;
     record("quartet: the stage follows the scheduled audio through minor room drift and output delay",
       Math.abs(player.playhead() - 452.735) < 1e-6);
-    roomMs = (program.duration-.4)*1000; player.sync(true);
+    roomMs = (stage-pause-.4)*1000; player.sync(true);
     record("quartet: clock correction retires old voices and requests the end of the program",
       notes.every(p=>p.node.stopped) && pending.at(-1).url.endsWith("/"+(program.count-1)+".aac"));
     player.dispose(); pending.at(-1).finish(); await new Promise(setImmediate);
