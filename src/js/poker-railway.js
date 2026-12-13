@@ -667,20 +667,57 @@
     const grate=[];
     for(let i=-8;i<=8;i++)grate.push(box(i*.17,2.77,2.3,.076,.59,.093,iron));
     add(loco,mesh(...grate));
-    const coach=[box(0,1.63,0,3.47,1.6,9.3,"#14443e"),box(0,3.98,0,3.68,.36,9.5,iron),box(0,2.36,0,3.56,.1,9.34,gold),
-      box(0,3.11,0,3.21,1.5,9.19,cream,.89),box(0,1,0,1,.34,10.5,iron)];
+    // A shared barrel roof with a raised, ventilated clerestory. The
+    // compartment light ends inside the vestibule at each end of the car.
+    const coach=[box(0,1.63,0,3.47,1.6,9.3,"#14443e"),box(0,2.36,0,3.56,.1,9.34,gold),
+      box(0,3.11,0,3.21,1.5,9.19,cream,.89),box(0,.91,0,2.31,.26,9.34,iron),
+      box(0,1,0,.53,.26,10.2,iron),box(0,4.17,0,1.94,.41,8.49,blue),
+      box(0,4.384,0,2.09,.086,8.62,copper),box(0,4.449,0,1.96,.058,8.48,iron)];
     for(const s of [-1,1]){
-      for(let j=-3;j<=3;j++)coach.push(box(s*1.65,3.1,j*1.47,.17,1.54,.23,wood),
-        box(s*1.74,3.09,j*1.47,.04,1.5,.046,gold),box(s*1.68,3.66,j*1.47,.18,.24,.51,red));
+      for(let k=0;k<4;k++){
+        const a=(k+.5)*.12;
+        const panel=M.turnedZ(box(0,0,0,.486,.145,9.53,k%2?"#273536":"#202a2c"),-s*a);
+        coach.push(M.moved(panel,s*3.99*Math.sin(a),.27+3.99*Math.cos(a),0));
+      }
+      coach.push(box(s*1.81,3.766,0,.082,.096,9.54,gold),box(s*.98,4.25,0,.035,.098,8.32,"#ecad60",.79));
+      for(let j=-3;j<=3;j++){
+        const z=j*1.47;
+        coach.push(box(s*1.65,3.1,z,.17,1.54,.23,wood),box(s*1.74,3.09,z,.04,1.5,.046,gold),
+          box(s*1.68,3.66,z,.18,.24,.51,red),box(s*1.735,3.54,z,.058,.042,.48,copper));
+        if(j!==3)coach.push(box(s,4.253,z+.735,.068,.164,.103,copper));
+      }
       for(const y of [.94,1.08,3.41,3.78])coach.push(box(s*1.72,y,0,.067,.054,9.36,gold));
-      for(const z of [-3.85,3.85])coach.push(box(s*1.75,1.66,z,.06,1.36,.98,wood),box(s*1.79,1.66,z,.03,.9,.61,copper));
-      for(const j of [-3.4,-2.24,2.24,3.4])coach.push(M.moved(M.turnedZ(drum(0,0,0,.56,.21,iron),pi/2),s*1.44,.56,j));
+      for(const z of [-3.85,3.85]){
+        coach.push(box(s*1.75,1.66,z,.06,1.36,.98,wood),box(s*1.79,1.66,z,.03,.9,.61,copper),
+          box(s*1.812,1.66,z,.023,.79,.49,blue),box(s*1.81,1.91,z+.32,.063,.06,.19,gold));
+      }
+      const z=s*4.65;
+      coach.push(box(0,3.09,z,3.47,1.47,.12,blue),box(0,3.91,z,2.36,.37,.123,iron),box(0,4.12,z,1.64,.209,.123,iron),
+        box(0,2.32,s*4.77,1.51,2.89,.18,iron),box(0,2.35,s*4.872,1.23,2.6,.043,wood),
+        box(0,2.97,s*4.9,.82,1.02,.022,copper),box(0,2.97,s*4.92,.71,.91,.023,"#ffc279",.83));
+      for(const side of [-1,1]){
+        coach.push(box(side*1.57,2.35,s*4.723,.077,2.83,.085,gold),
+          box(side*1.24,2.28,s*4.74,.274,.37,.17,iron),box(side*1.24,2.28,s*4.84,.16,.23,.058,"#ff5932",1));
+      }
+      // Trussed bogie frames, steel tyres and brass axle boxes.
+      for(const end of [-1,1]){
+        coach.push(box(s*1.51,.64,end*2.82,.18,.167,1.86,"#556064"),
+          box(s*1.61,.731,end*2.82,.087,.045,1.82,copper));
+        for(const j of [2.24,3.4]){
+          const wheel=M.lathe({profile:[[0,0],[.49,0],[.58,.024],[.58,.18],[.49,.213],[.42,.213],[.42,.175],[0,.175]],
+            segments:lite?10:16,color:t=>t>.23 && t<.69?"#81868a":iron,emissive:.44});
+          coach.push(M.moved(M.turnedZ(wheel,-s*pi/2),s*1.23,.56,end*j),
+            box(s*1.61,.57,end*j,.19,.33,.32,iron),box(s*1.72,.57,end*j,.073,.19,.19,gold));
+        }
+      }
+      coach.push(beam(s*1.44,.87,-1.94,s*1.44,.34,0,.079,copper),
+        beam(s*1.44,.34,0,s*1.44,.87,1.94,.079,copper),box(s*1.44,.59,0,.082,.54,.082,gold));
     }
-    coach.push(box(0,4.234,0,1.947,.181,8.52,blue),box(0,4.353,0,2.084,.073,8.57,copper));
     for(let j=-3;j<=3;j++){
-      coach.push(box(0,4.392,j*1.332,2.14,.047,.066,gold));
-      if(j%2===0)coach.push(drum(0,4.39,j*1.332,.239,.121,iron,.51,8),drum(0,4.507,j*1.332,.271,.04,gold,.59,8));
+      coach.push(box(0,4.487,j*1.332,1.97,.036,.053,gold));
+      if(j%2===0)coach.push(drum(0,4.48,j*1.332,.239,.121,iron,.51,8),drum(0,4.598,j*1.332,.271,.04,gold,.59,8));
     }
+    yield;
     const body=mesh(...coach),train=[loco],windows=[],flares=[];
     const cladding=[];
     for(const s of [-1,1]){

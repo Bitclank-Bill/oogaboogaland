@@ -426,7 +426,7 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 }
 
 @media(orientation:portrait) {
-  .rail-caption {top:auto;bottom:25%;font-size:.7rem}
+  .rail-caption {top:calc(env(safe-area-inset-top,0px) + 4rem)}
 }
 
 .rail-pass {
