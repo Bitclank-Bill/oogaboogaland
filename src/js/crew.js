@@ -1531,6 +1531,8 @@
   // makes the second three balls in a V and the third a ball lobbed in an arc) and charges as the wand does.
   const VOLLEY = Object.freeze(["cast", "cast", "cast", "charge"]);
   const WHIRL_SPIN = Math.PI * 6;
+  // How long a combo's first cut is held before a `loadCast` weapon goes over to the staff's cast (setClub).
+  const LOAD_CAST = 0.25;
   const CHARGE = Object.freeze({ raise: 0.2, fire: 0.7, thrust: 0.12, hold: 2.32, time: 2.6, right: [2.95, 0.12, 0.12, -Math.PI / 2], left: [0.45, 0.15, 0.5], look: 0.75, tip: -0.12, shake: [0.05, 38] });
   // The fourth cut, the slam: a jump (`hop`, of JUMP_SPEED) with the sword raised over the head in both hands over the
   // first `lead` of its strike, brought down through the rest to the ground as the body lands.
@@ -4264,7 +4266,10 @@
       cave.comboSteps = club && club.steps || 0;
       // `pause`: seconds after the chain's last move is done before it can start again (the Keep's level 1).
       cave.chainPause = club && club.pause || 0;
-      cave.weapon.chainWait = 0;
+      // `loadCast`: a combo's first cut held past LOAD_CAST s goes over to the staff's cast, held drawn up (the Keep's
+      // level 3 maul, whose loadup is the staff's), and back to the combo once it is thrown or cut short.
+      cave.loadCast = !!(club && club.loadCast);
+      cave.weapon.chainWait = 0; cave.weapon.loadCast = false;
       const was = cave.weapon;
       if (was.chargeArmed && ctx.onSpell && cave === player) ctx.onSpell(cave, "cancel");
       was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = was.whirl = false; was.spellTwist = 0;
@@ -8471,7 +8476,11 @@
       if (w.meleeHeld) {
         w.meleeHeldTime = Math.min(MELEE_CHARGE_DELAY + MELEE_CHARGE_TIME, w.meleeHeldTime + dt);
         w.meleeCharge = ease.inOutQuad(clamp((w.meleeHeldTime - MELEE_CHARGE_DELAY) / MELEE_CHARGE_TIME, 0, 1));
-      }
+        if (cave.loadCast && !w.loadCast && cave.clubSwing === "combo" && w.comboStep === 0 && w.meleeHeldTime >= LOAD_CAST) {
+          w.loadCast = true; cave.clubSwing = "cast"; cave.comboSpin = cave.comboStroke = cave.comboTwist = 0;
+          w.meleeStrikeTime = CAST.strike; w.meleeTime = CAST.strike + MELEE_RECOVER;
+        }
+      } else if (w.loadCast && w.meleeTime <= 0) { w.loadCast = false; cave.clubSwing = "combo"; w.comboAge = COMBO_WINDOW; }
       if (!runCamp(cave, dt)) updateCaveman(cave, dt);
       else if (!cave.camp.seat?.allowWeapons) stopReload(cave);
       watchWalker(cave, dt, x, z);

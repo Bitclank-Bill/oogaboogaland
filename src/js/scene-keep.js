@@ -1465,7 +1465,7 @@
   const armSpec = (id, level, h) => {
     const skin = skinAt(id, level);
     return { geometry: KM.keepWeapon(skin, h), rest: HOLD.rest, carry: HOLD.carry, swing: skin === "sword4" ? "frost" : id === "wand" && level >= 2 ? "volley" : SWINGS[id] || HOLD.swing,
-      steps: stepsAt(id, level), pause: MOVES[id] && level === 1 ? LEVEL1_PAUSE : 0, skin };
+      steps: stepsAt(id, level), pause: MOVES[id] && level === 1 ? LEVEL1_PAUSE : 0, loadCast: id === "axe" && level >= LEVELS.max, skin };
   };
   /** The damage a blow of ware `w` does at the level it stands at. */
   const damageOf = (w) => w.damage * (w.levels ? LEVELS.power[purse.level(w.id) - 1] : 1);
@@ -2993,7 +2993,7 @@
     dx = tx; dy = ty; dz = tz;
     if (level) { const l = Math.hypot(dx, dz) || 1; dx /= l; dy = 0; dz /= l; }
     // The staff's cast held drawn up lets its pulse go instead (`pulseStart`); a tap throws its purple spell.
-    const spirit = arms.active === "staff";
+    const spirit = staffLike();
     if (st.heldLast >= (spirit ? PULSE.hold : RAIN.at)) { st.heldLast = 0; return; }
     const list = bolts();
     let b = list[0];
@@ -3729,10 +3729,12 @@
       n.smokeOpacity = s.back.smokeOpacity = Math.min(1, 0.4 + k);
     }
   };
+  // The staff, and the maul at its top level, whose held first strike is the staff's cast (crew.js `loadCast`).
+  const staffLike = () => arms.active === "staff" || arms.active === "axe" && purse.level("axe") >= LEVELS.max;
   const drawInUpdate = (dt) => {
     const people = env.crew(), me = people && people.player;
     // The wand's cast held drawn up, or the staff's strike: the same draw-in, the staff's in its own colours.
-    const staff = arms.active === "staff", holding = !!me && me.weapon.meleeHeld && (arms.active === "wand" && me.clubSwing === "cast" || staff && me.clubSwing === "cast");
+    const staff = staffLike(), holding = !!me && me.weapon.meleeHeld && (arms.active === "wand" && me.clubSwing === "cast" || staff && me.clubSwing === "cast");
     if (holding) st.holdStaff = staff;
     // Any weapon's strike held down past a tap is a loadup: the Ooga stands where it is until it is let go (the strike
     // fired) or cut short (`loading`, `cancelLoad`; each scene holds its walking and jumping meanwhile, `holdMove`,
@@ -3748,7 +3750,7 @@
     // The fourth-level staff's first strike held drawn up lays the wand's loadup on the ground under the Ooga too (the
     // rune, its fence of short beams, the orbs rising round the Ooga, the dust; `rainAura`), without the wand's rain of
     // fire or its sound, from the same moment the wand's comes (`RAIN.at`) until it is let go.
-    const staffLoad = holding && staff && purse.level("staff") >= LEVELS.max && st.heldFor + dt >= RAIN.at;
+    const staffLoad = holding && staff && purse.level(arms.active) >= LEVELS.max && st.heldFor + dt >= RAIN.at;
     if (staffLoad && !rain.on && !st.staffAura) { st.staffAura = true; rainAura.start(me); }
     else if (!staffLoad && st.staffAura) { st.staffAura = false; if (!rain.on) rainAura.stop(); }
     st.drawLook = holding && staff ? STAFF_LINES : DRAW_LINES;
@@ -4033,7 +4035,8 @@
   const swung = (cave, charge, step) => {
     if (charge < 0 || !arms.active) return;
     // The wand's cast is its fireball, as the throw lets it go (`cast`); its two cuts strike as the sword's do.
-    if ((SWINGS[arms.active] === "spell" || SWINGS[arms.active] === "staff") && step === undefined) return;
+    // The top maul's held first strike, gone over to the staff's cast, is its spirit ball or pulse alone too.
+    if ((SWINGS[arms.active] === "spell" || SWINGS[arms.active] === "staff" || cave.clubSwing === "cast") && step === undefined) return;
     // The staff's third step, its whirl: a tornado round the Ooga and its blows all round as it spins.
     if (step === 2 && cave.weapon.whirl) { whirlOut(cave); return; }
     // The sword heard as it goes, each strike the next of its recorded swings; the slam's as it meets the ground. The
