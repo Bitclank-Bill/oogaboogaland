@@ -911,7 +911,7 @@
   const valveOpens=5.5, valveSeconds=4.2;
   const ventLevel=age=>pressureRamp((age-valveOpens)/.45)*(1-pressureRamp((age-valveOpens-valveSeconds+.8)/.8));
   const miningShelf=(parent,add,lite)=>{
-    const iron="#34454c", steel="#728381", bronze="#b68147", gold="#ebba76", soot="#232e34";
+    const iron="#233239", steel="#758886", bronze="#966435", gold="#d7a75e", soot="#181d23";
     const pack=g=>{g.fogPierce=.83;g.castShadow=false;return K.staticMesh(g);};
     const mount=(g,x,y,z)=>add(bank,pack(g),x,y,z);
     const plate=(x,y,z,r,thick,color)=>M.moved(M.turnedX(turned(0,0,0,
@@ -952,6 +952,7 @@
       plate(-.635,0,.035,.10,.075,bronze),plate(.635,0,.035,.10,.075,bronze)));
     const slipper=pack(box(0,0,0,.30,.23,.18,steel,.64));
     const needle=pack(M.merge(box(0,.103,0,.024,.20,.015,soot,.65),plate(0,0,0,.033,.023,bronze)));
+    flywheel.tintedMetal=.71;fan.tintedMetal=.62;rod.tintedMetal=.71;slipper.tintedMetal=.6;
     // A single soft density map for the entire bank. Feathered lobes overlap as they
     // rise. Both renderers reuse the same bitmap, including in the single-file build.
     const steam=M.geometry();
@@ -1050,7 +1051,7 @@
         p.push(turned(stackX,mouthY-.36,stackZ,[[.56,0],[.64,.11],[.64,.16],[.53,.23]],bronze,16,.64));
       }
       if(j<4)p.push(beam(x+2.68,foot+.7,z,x+3.63,foot+.7,z+(j%2?-.78:.78),.32,copper));
-      mount(M.merge(...p),0,0,0);
+      const casing=M.merge(...p);casing.tintedMetal=.55;mount(casing,0,0,0);
       const driven=add(bank,flywheel,axisX,axisY,wall+.20);
       const fans=[add(bank,fan,x+1.04,axisY,wall+.18),add(bank,fan,x+2.12,axisY,wall+.18)];
       const link=add(bank,rod,0,0,wall+.53),slide=add(bank,slipper,0,axisY,wall+.47);

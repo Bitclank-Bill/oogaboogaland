@@ -3,14 +3,14 @@
 (() => {
   "use strict";
   const BL=window.BL, M=BL.models, S=BL.scene, pi=Math.PI, edge=BL.pokerTerrace.outer(0), cab=210;
-  const iron="#192432", blue="#274452", copper="#b35c37", gold="#dfae62", wood="#59332c",
-    red="#912d29", glass="#81e8e8", fire="#ff852e", cream="#ffe1a2";
+  const iron="#171c22", blue="#173436", copper="#905537", gold="#c89a58", wood="#412526",
+    red="#56212a", glass="#7dbdb4", fire="#f79b49", cream="#f4dcab";
   const engines=["Genesis","Proof","Difficulty","Halving","Consensus"];
   const cars=["The Sovereign","Treasury","Interest","Entitlements","Healthcare","Defense","Federal Reserve",
     "Bond market","Tax office","Parliament","Dining car","Observation","The last car"];
-  const box=(x,y,z,w,h,d,color,emissive=.42)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
-  const beam=(x,y,z,a,b,c,w,color=gold,e=.55)=>M.beam(x,y,z,a,b,c,w,color,e);
-  const ring=(x,y,z,r,w,color)=>M.moved(M.turnedX(M.torus(r,w,color,.72,16,5),pi/2),x,y,z);
+  const box=(x,y,z,w,h,d,color,emissive=.28)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
+  const beam=(x,y,z,a,b,c,w,color=gold,e=.31)=>M.beam(x,y,z,a,b,c,w,color,e);
+  const ring=(x,y,z,r,w,color)=>M.moved(M.turnedX(M.torus(r,w,color,.39,24,6),pi/2),x,y,z);
   const drum=(x,y,z,r,h,color,e=.5,n=12)=>M.moved(M.lathe({profile:[[0,0],[r,0],[r,h],[0,h]],segments:n,color,emissive:e}),x,y,z);
   const mesh=(...parts)=>{
     const g=M.merge(...parts);g.castShadow=false;g.fogPierce=.78;
@@ -53,37 +53,70 @@
       c.rotate(pi/8);c.beginPath();c.moveTo(0,76);c.lineTo(9,31);c.lineTo(0,17);c.lineTo(-9,31);c.closePath();c.stroke();
     }
   });
-  const medal=(size,clock=false)=>panel(size,size,512,512,c=>{
+  // The clock and rose each have one painted master, shared across all diameters.
+  const enamel=clock=>M.cached(()=>panel(1,1,512,512,c=>{
     c.translate(256,256);
     const disk=(r,color)=>{c.fillStyle=color;c.beginPath();c.arc(0,0,r,0,2*pi);c.fill();};
-    disk(254,"#573022");disk(249,gold);disk(243,"#1d151a");disk(238,"#e0b970");disk(231,clock?"#ffe7ba":"#0a1e31");
+    const band=(r,w,color)=>{c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.arc(0,0,r,0,2*pi);c.stroke();};
+    const gilt=c.createLinearGradient(-158,-178,158,178);
+    for(const [stop,color] of [[0,"#81441d"],[.19,"#f8ce80"],[.34,"#99612a"],[.48,"#fff0bc"],
+      [.72,"#b57632"],[.84,"#f2c680"],[1,"#512512"]])gilt.addColorStop(stop,color);
+    disk(254,"#301921");disk(251,gilt);disk(243,"#1d151a");disk(238,gilt);disk(231,"#091a23");
     const rand=BL.math.mulberry32(2100);
     if(!clock){
-      // A rose of cut sapphire, amber and peacock glass with a leading between panes.
-      const palette=["#2697ac","#226087","#1b405b","#4ac5b5","#f89933","#fed16d"];
+      // Pairs of pointed lancets interlace between the brass tracery and the milled hub.
+      const tones=["#20686c","#174655","#723137","#18505d","#207370","#113542"];
       for(let k=0;k<24;k++){
         c.rotate(pi/12);
-        for(let j=0;j<5;j++){
-          const r=44+36*j;
-          c.fillStyle=palette[(k+j)%4===0?4+(k%2):Math.floor(rand()*4)];
-          c.beginPath();c.moveTo(0,-r+2);c.lineTo((r+17)*.122,-r-19);c.lineTo(0,-r-40);c.lineTo(-(r+17)*.122,-r-19);c.closePath();
-          c.fill();c.strokeStyle="#091728";c.lineWidth=3;c.stroke();
-        }
-        c.fillStyle=gold;c.fillRect(-1,-227,2,142);
+        const pane=c.createRadialGradient(0,-173,3,0,-166,77);
+        pane.addColorStop(0,k%6===0?"#ffbb61":k%3?"#569b93":"#df8348");
+        pane.addColorStop(.53,tones[k%6]);pane.addColorStop(1,"#07101b");
+        c.fillStyle=pane;c.strokeStyle="#c38e52";c.lineWidth=2;
+        c.beginPath();c.moveTo(0,-228);c.bezierCurveTo(41,-191,17,-142,0,-97);
+        c.bezierCurveTo(-17,-142,-41,-191,0,-228);c.closePath();c.fill();c.stroke();
+        c.beginPath();c.moveTo(0,-201);c.lineTo(13,-165);c.lineTo(0,-124);c.lineTo(-13,-165);
+        c.closePath();c.strokeStyle="#171623";c.lineWidth=3;c.stroke();
+        c.fillStyle=k%3?"#d8bb7b":"#f8e6ab";c.fillRect(-2,-181,4,33);
+        c.beginPath();c.arc(0,-165,5,0,2*pi);c.fill();
+        c.rotate(pi/24);c.beginPath();c.arc(0,-211,8,0,2*pi);
+        c.fillStyle=k%2?"#ac4d26":"#306872";c.fill();c.strokeStyle="#e2b173";c.lineWidth=2;c.stroke();c.rotate(-pi/24);
       }
-      disk(105,"#ffdf92");disk(99,"#24192b");disk(93,"#b14c15");disk(87,"#ff9425");
-      c.rotate(.21);c.font="bold 139px Georgia,serif";c.fillStyle="#fff1c3";
-      c.textAlign="center";c.textBaseline="middle";c.fillText("B",0,7);
-      for(const x of [-26,-3])c.fillRect(x,-67,10,134);
+      disk(115,gilt);disk(110,"#24161b");disk(98,gilt);disk(93,"#41201b");
+      const hub=c.createRadialGradient(-25,-42,1,0,0,91);
+      hub.addColorStop(0,"#cc7d32");hub.addColorStop(.74,"#8b411b");hub.addColorStop(1,"#371619");
+      disk(90,hub);band(85,1.5,"#da914d");
+      for(let k=0;k<96;k++){
+        c.rotate(pi/48);c.fillStyle=k%4?"#c48643":"#fff1c3";c.fillRect(-1.6,-109,3.2,k%4?6:10);
+      }
+      c.rotate(.21);c.font="bold 139px Georgia,serif";c.textAlign="center";c.textBaseline="middle";
+      for(const offset of [4,0]){
+        c.fillStyle=offset?"#351514":gilt;c.fillText("B",0,7+offset);
+        for(const x of [-26,-3])c.fillRect(x,-67+offset,10,134);
+      }
     }else{
+      const parchment=c.createRadialGradient(-20,-42,5,0,0,231);
+      parchment.addColorStop(0,"#fff4d0");parchment.addColorStop(.8,"#f5ce91");parchment.addColorStop(1,"#8e532d");
+      disk(231,parchment);
+      for(const r of [124,128,139,143,203,228])band(r,1.6,"#784820");
       c.fillStyle="#2d1f24";c.textAlign="center";c.textBaseline="middle";c.font="bold 36px Georgia,serif";
       for(let j=0;j<60;j++){
         c.rotate(pi/30);c.fillRect(-2,-226,4,j%5?9:21);
+        c.beginPath();c.ellipse(0,-134,10,4,pi/4,0,2*pi);c.stroke();
         if(j%5===4)c.fillText(["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"][Math.floor(j/5)],0,-175);
       }
       c.font="bold 24px Georgia,serif";c.fillText("STATION",0,65);c.fillText("XXI",0,94);
     }
-  },true);
+    for(let i=0;i<2600;i++){
+      const x=rand()*502-251,y=rand()*502-251;
+      if(x*x+y*y<61600){c.fillStyle=i%2?"#140f1d31":"#fff3d627";c.fillRect(x,y,rand()*3,1.5);}
+    }
+  },true).imageSurface);
+  const rose=enamel(false),dialFace=enamel(true);
+  const medal=(size,clock=false)=>{
+    const g=M.panel({w:size,h:size,tilesX:1,tilesY:1,color:"#ffffff",emissive:.85});
+    g.imageSurface={...(clock?dialFace():rose()),rect:[-size/2,-size/2,size,size]};
+    g.castShadow=false;g.fogPierce=.85;return g;
+  };
   const spill=(w,h)=>panel(w,h,96,96,c=>{
     const g=c.createRadialGradient(48,48,0,48,48,48);
     g.addColorStop(0,"#ffc46e66");g.addColorStop(.36,"#ffb9552b");g.addColorStop(1,"#e7862800");
@@ -117,6 +150,7 @@
     yield;
     const clock=add(base,null,0,4.93,.26);
     add(clock,medal(1.61,true));
+    const drive=yield* BL.pokerRailwayModels.escapement(base,clock,lite);
     const hands=[add(clock,mesh(box(0,.185,0,.054,.42,.04,wood)),0,0,.026),
       add(clock,mesh(box(0,.261,0,.031,.6,.04,iron)),0,0,.053)];
     yield;
@@ -142,7 +176,7 @@
       if(!(j%2))archTrim.push(beam(4.64*Math.cos(a),4.65+4.64*Math.sin(a),0,4.94*Math.cos(a),4.65+4.94*Math.sin(a),0,.084,cream));
     }
     const ribs=mesh(...archTrim),drop=mesh(box(0,1.26,0,.047,2.51,.047,copper),BL.pokerTerrace.terraceLamp(0,0,0));
-    for(let j=0;j<5;j++){
+    for(let j=0;j<=6;j++){
       const z=.4+j*6.3;
       add(root,ribs,32,0,z);
       for(const s of [-1,1]){
@@ -153,7 +187,7 @@
       }
       yield;
     }
-    return hands;
+    return {hands,drive};
   };
   // Painted on enamel. Reuse the same canvas and texture for changing drum readings.
   const board=(root,x,y,z,yaw,w,h,title,line="",color=cream)=>{
@@ -165,12 +199,19 @@
     const surface=g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:0};
     add(root,g,x,y,z,yaw);
     const paint=(a,b="")=>{
-      ctx.fillStyle="#101e26";ctx.fillRect(0,0,512,H);ctx.lineWidth=3;
+      const wash=ctx.createLinearGradient(0,0,0,H);
+      wash.addColorStop(0,"#080d10");wash.addColorStop(.21,"#243336");
+      wash.addColorStop(.47,"#142327");wash.addColorStop(1,"#060b0e");
+      ctx.fillStyle=wash;ctx.fillRect(0,0,512,H);ctx.lineWidth=2;
       ctx.strokeStyle=gold;ctx.strokeRect(5,5,502,H-10);ctx.strokeRect(10,10,492,H-20);
+      for(const x of [17,495])for(const y of [17,H-17]){
+        ctx.fillStyle="#734626";ctx.beginPath();ctx.arc(x,y,4,0,2*pi);ctx.fill();
+        ctx.fillStyle="#efce8e";ctx.fillRect(x-2,y-2,4,2);
+      }
       ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=color;
-      ctx.font="bold "+Math.min(68,H*(b?.37:.57))+"px Georgia,serif";
+      ctx.font="bold "+Math.min(68,H*(b?.352:.51))+"px Georgia,serif";
       ctx.fillText(a,256,H*(b?.35:.53),460);
-      if(b){ctx.fillStyle=gold;ctx.font="bold "+Math.min(38,H*.22)+"px monospace";ctx.fillText(b,256,H*.73,456);}
+      if(b){ctx.fillStyle=gold;ctx.font="bold "+Math.min(38,H*.199)+"px monospace";ctx.fillText(b,256,H*.73,456);}
       surface.version++;
     };
     paint(title,line);return paint;
@@ -271,13 +312,27 @@
   const landscape=function* (root,lite){
     const rand=BL.math.mulberry32(1789);
     for(const side of [-1,1]){
-      const p=[];
-      for(let k=0;k<14;k++){
-        const x=12+rand()*80,z=side*(76+rand()*31),h=19+rand()*52;
-        p.push(M.moved(M.lathe({profile:[[32,-21],[19,h*.18],[7,h*.72],[1,h]],segments:7,color:k%2?"#253544":"#343f58",emissive:.32}),x,0,z),
-          M.moved(M.lathe({profile:[[7.15,h*.72],[1,h+.2]],segments:7,color:"#8197a9",emissive:.44}),x,0,z));
+      // Stratified ridges cast a broken silhouette above the pass. Vary the
+      // snow line independently of the crest so the seams follow the gullies.
+      const ridge=M.geometry(),rock=BL.math.mulberry32(402+side);
+      for(let tier=0;tier<3;tier++){
+        const n=lite?46:94,start=ridge.verts.length/3;
+        const shade=BL.math.hexToRgb(["#172535","#26374b","#3c475a"][tier]);
+        const snow=BL.math.hexToRgb(tier===2?"#84919d":"#506473");
+        for(let k=0;k<=n;k++){
+          const u=k/n,x=side*(u-.5)*176+33,z=69+tier*19+rock()*6;
+          const h=15+tier*13+6*Math.sin(u*22+tier)+3*Math.cos(u*41)+rock()*4;
+          M.pushVert(ridge,x,-24,side*(z-11));
+          M.pushVert(ridge,x+rock()*1.6,h-(tier?rock()*7:0)-.1,side*(z-2));
+          M.pushVert(ridge,x,h,side*z);
+          if(k){
+            const a=start+3*k-3;
+            M.face(ridge,[a,a+1,a+4,a+3],shade,{emissive:.38});
+            M.face(ridge,[a+1,a+2,a+5,a+4],tier?snow:shade,{emissive:.41});
+          }
+        }
       }
-      add(root,mesh(...p));yield;
+      add(root,mesh(ridge));yield;
       const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0)),stone=[];
       arch(stone,0,0,0,4.4,4,.9);
       stone.push(box(0,3,-.6,9,7,.22,"#10151b"),box(0,7,-.66,6,2,.22,iron));
@@ -306,8 +361,14 @@
             box(x,y+1.42,z,3,.19,2.65,copper),box(x,y+1.67,z,2.48,.33,2.44,red),
             box(x,y+1.92,z,1.76,.19,2.13,iron),box(x+.7,y+2.08,z,.27,.87,.31,wood));
           for(let k=-1;k<=1;k++)village.push(box(x+k*.73,y+.73,z+1.16,.4,.53,.047,k%2?cream:fire,1));
-          if(j%2===0)village.push(M.moved(M.lathe({profile:[[1.56,0],[.39,2.97],[1.03,2.52],[.018,5.72]],
-            color:"#164744",segments:7,emissive:.58}),x+1.04,y+1.03,z-2.25));
+          for(const s of [-1,1])village.push(box(x+s*1.17,y+.69,z+1.16,.11,1.36,.09,iron),
+            beam(x+s*1.42,y+1.51,z+1.25,x,y+2.27,z+1.25,.093,copper));
+          village.push(box(x,y+.41,z+1.22,2.74,.084,.21,copper));
+          if(j%3===1){
+            const h=4+rand()*3;
+            village.push(drum(x+.74,y,z-1.7,.47,h,wood,.32),drum(x+.74,y+h,z-1.7,.56,.24,copper));
+            for(let k=0;k<4;k++)village.push(drum(x+.74,y+h-.31-k*.73,z-1.7,.49,.086,iron));
+          }
         }
         add(portal,mesh(...village));yield;
       }
@@ -322,6 +383,15 @@
         for(let j=0;j<5;j++)p.push(beam(a+(b-a)*j/5,j%2?2.4:3.6,z+j*2,a+(b-a)*(j+1)/5,j%2?3.6:2.4,z+j*2+2,.13,gold));
       }
       for(let j=0;j<10;j++)p.push(box(trackX(z+j),3.81,z+j,4.6,.19,.48,wood));
+      for(const s of [-1,1]){
+        const a=x+s*2.28,b=u+s*2.28;
+        for(const y of [2.29,3.49])p.push(box(a,y,z,.83,.17,.81,copper),box(a,y+.11,z,.91,.071,.88,gold));
+        for(let j=0;j<5;j++){
+          const t=j/5;
+          p.push(box(a+(b-a)*t,2.95,z+j*2,.11,1.21,.14,iron),
+            box(a+(b-a)*t,3.53,z+j*2,.39,.39,.38,copper),box(a+(b-a)*t,3.53,z+j*2,.44,.16,.16,gold));
+        }
+      }
       add(root,mesh(...p));yield;
     }
     const water=mesh(box(0,0,0,.16,4,.17,glass,.73)),falls=[];
@@ -359,12 +429,8 @@
   const rollingStock=function* (root,lite,plume){
     const loco=add(root,null),p=[box(0,1,0,3.45,.41,9,iron),box(0,1.25,0,3.6,.12,9,gold),
       box(0,1.34,-4.48,3.7,.55,.28,red),box(0,1.87,3.12,3.4,1.21,2.6,blue),box(0,4.19,3.1,3.8,.32,3,iron),
-      box(0,4,3.1,3.72,.095,2.94,gold),drum(0,3,-2.9,.46,1.67,iron),drum(0,4.48,-2.9,.69,.34,copper),
-      drum(0,3,.41,.59,.79,copper),drum(0,3.76,.41,.54,.13,gold)];
-    const boiler=(y,z,r,d,c,e)=>M.moved(M.turnedX(drum(0,0,0,r,d,c,e,16),pi/2),0,y,z);
-    p.push(boiler(2.41,-4,1.18,6.15,iron),boiler(2.41,-4.16,1.03,.18,copper),
-      boiler(2.41,-4.26,.89,.17,blue),boiler(2.41,-4.46,.49,.28,gold),boiler(2.41,-4.5,.39,.12,cream,1));
-    for(let i=0;i<6;i++)p.push(ring(0,2.41,-3.92+i*1.14,1.19,.065,gold));
+      box(0,4,3.1,3.72,.095,2.94,gold)];
+    yield* BL.pokerRailwayModels.engine(loco,lite);
     for(const s of [-1,1]){
       for(const z of [2,4.25])p.push(box(s*1.57,3.1,z,.17,2,.17,gold));
       p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.51,1.13,-3.1,.39,.62,1.7,red),
@@ -378,12 +444,7 @@
       p.push(box(s*1.67,3.78,3.14,.12,.32,2.4,red),box(s*1.67,3.61,3.14,.15,.054,2.4,gold),
         box(s*1.43,1.53,-4.64,.29,.28,.15,cream,1),box(s*1.02,3.69,1.62,.16,.81,.18,copper));
     }
-    p.push(drum(0,4.4,-2.9,.59,.09,gold),drum(0,4.8,-2.9,.72,.09,gold),box(0,.29,-5.05,3.63,.17,.28,red));
-    // Riveted smokebox, running boards, side tanks and a suspended bell.
-    for(let j=0;j<20;j++){
-      const a=j*pi/10;
-      p.push(box(.956*Math.cos(a),2.41+.956*Math.sin(a),-4.162,.072,.072,.053,gold));
-    }
+    p.push(box(0,.29,-5.05,3.63,.17,.28,red));
     for(const s of [-1,1]){
       p.push(box(s*1.48,1.42,-.97,.52,.071,5.93,iron),box(s*1.73,1.416,-.97,.04,.054,5.93,gold),
         box(s*.377,3.79,-1.28,.073,.733,.105,copper),
@@ -397,8 +458,8 @@
       for(const z of [-3.29,1.54])p.push(drum(s*1.455,1.47,z,.182,.23,copper),drum(s*1.455,1.7,z,.2,.041,gold));
     }
     p.push(box(0,4.143,-1.28,.84,.08,.107,gold),box(0,4.379,3.09,2.61,.14,1.63,blue),
-      box(0,4.457,3.09,2.72,.06,1.7,copper),drum(0,3.88,.41,.39,.144,blue),drum(0,4,.41,.296,.08,gold));
-    add(loco,mesh(...p));yield;
+      box(0,4.457,3.09,2.72,.06,1.7,copper),drum(0,4.065,.41,.16,.042,gold));
+    const chassis=mesh(...p);chassis.tintedMetal=.47;add(loco,chassis);yield;
     const bell=add(loco,mesh(M.lathe({segments:14,profile:[[.274,-.42],[.266,-.363],[.181,-.253],[.141,-.11],[.082,-.054],[.031,0]],color:gold,emissive:.82}),
       drum(0,-.469,0,.067,.294,copper)),0,4.119,-1.28);
     board(loco,0,1.335,-4.647,pi,1.054,.413,"Nº  21");
@@ -411,7 +472,7 @@
     const wheel=mesh(...spokes),wheels=[],rods=[];
     const linkage=[box(0,0,0,.13,.15,5.89,gold),box(0,0,0,.148,.068,5.57,copper)];
     for(let j=0;j<4;j++)linkage.push(box(0,0,(j-1.5)*1.83,.2,.191,.191,iron),box(0,0,(j-1.5)*1.83,.221,.108,.108,gold));
-    const rod=mesh(...linkage);
+    const rod=mesh(...linkage);rod.tintedMetal=.79;wheel.tintedMetal=.55;
     for(const s of [-1,1]){
       for(let j=0;j<4;j++)wheels.push(add(loco,wheel,s*1.49,.92,-2.64+j*1.83,pi/2));
       rods.push(add(loco,rod,s*1.7,.92,.1));
@@ -431,6 +492,7 @@
       if(j%2===0)coach.push(drum(0,4.39,j*1.332,.239,.121,iron,.51,8),drum(0,4.507,j*1.332,.271,.04,gold,.59,8));
     }
     const body=mesh(...coach),train=[loco];yield;
+    body.tintedMetal=.38;
     const panes=[compartments(21),compartments(42)];yield;
     for(let i=1;i<=cars.length+3;i++){
       const n=add(root,body);train.push(n);if(i%4===0)yield;
@@ -441,7 +503,7 @@
     const fleck=mesh(box(0,0,0,.05,.06,.32,fire,1));
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
     const lamp=add(loco,plume,0,2.41,-4.59,pi);
-    lamp.scale.x=lamp.scale.y=1.55;lamp.smokeOpacity=.43;
+    lamp.scale.x=lamp.scale.y=1.12;lamp.smokeOpacity=.24;
     return (distance,t,brake,extra,calm)=>{
       const front=62-distance%280,spin=distance/.92;
       for(let i=0;i<train.length;i++){
@@ -483,7 +545,7 @@
   };
   // The bronze bays share their trusses, mineral floor and inspection lamps.
   // Each engine owns one animated valve and one bank of indicator lamps.
-  const smithy=function* (root,lite){
+  const smithy=function* (root,lite,vault){
     const ribs=[],floor=[],stand=[],dial=[],signal=[],wheels=[],racks=[],lamps=[],shaft=[];
     const K=BL.pokerMarble,stone=K.slab({w:1.94,h:.14,d:2.085,seed:6102,color:"#455460",veins:4});
     for(const s of [-1,1]){
@@ -522,6 +584,7 @@
     for(let j=-2;j<=2;j++)signal.push(box(j*.23,0,0,.125,.057,.041,glass,1));
     const ground=mesh(...floor),valve=mesh(...dial),housing=mesh(...stand),bulbs=mesh(...signal);
     yield;
+    housing.tintedMetal=.5;valve.tintedMetal=.64;truss.tintedMetal=.6;
     const lamp=mesh(BL.pokerTerrace.terraceLamp(0,0,0)),pool=spill(2.9,2.9);
     for(let j=0;j<5;j++){
       const z=3.4+j*6.3;
@@ -558,9 +621,16 @@
       const pipe=[];
       for(let i=0;i<3;i++){
         const h=4.1+i*.87;
-        pipe.push(drum(s*(3.19+i*.42),0,0,.148,h,copper),drum(s*(3.19+i*.42),h-.12,0,.206,.22,gold));
+        const x=s*(3.19+i*.42);
+        pipe.push(drum(x,0,0,.151,h,copper),drum(x,h-.32,0,.175,.21,iron),
+          drum(x,h-.11,0,.196,.075,gold),drum(x,h,0,.134,.48,cream,.92),
+          M.moved(M.lathe({profile:[[.21,.45],[.21,.52],[.14,.56],[.17,.64],[.083,.79],[.04,.93],[0,.95]],
+            segments:12,color:blue,emissive:.43}),x,h,0),drum(x,h+.82,0,.049,.29,gold));
+        for(const y of [.41,1.72,2.98,h-.41,h+.41])pipe.push(drum(x,y,0,.184,.073,gold));
+        for(const a of [-1,1])pipe.push(box(x+a*.101,h+.21,-.108,.029,.46,.029,iron),
+          box(x+a*.063,h*.5,-.14,.017,h-.89,.022,gold));
       }
-      add(root,mesh(...pipe),32,0,38.41);
+      const organ=mesh(...pipe);organ.tintedMetal=.68;add(root,organ,32,0,38.41);
     }
     const mote=mesh(box(0,0,0,.041,.09,.05,fire,1));
     for(let j=0;j<(lite?12:32);j++)shaft.push(add(root,mote));
@@ -572,6 +642,7 @@
         lamps[j*2].glow=lamps[j*2+1].glow=lit?1.92:1;
         racks[j].glow=lit?2.5:.53;
       }
+      vault.turn(t,peak);
       rimNode.rotation.z=t*.09;rimNode.glow=1+peak*2;
       star.glow=1+peak;light.glow=.82+peak*1.3;
       for(let j=0;j<shaft.length;j++){
@@ -583,7 +654,8 @@
     };
   };
   const pier=function* (root,lite,vapour){
-    const work=yield* smithy(root,lite);
+    const vault=yield* BL.pokerRailwayModels.canopy(root,lite);
+    const work=yield* smithy(root,lite,vault);
     const p=[],deck=(x,z,w,d)=>{
       p.push(box(x,-.24,z,w,.46,d,iron));
       for(let i=0;i<w;i++)p.push(box(x-w/2+i+.5,-.052,z,.974,.104,d,i%2?wood:"#754535"));
@@ -614,7 +686,7 @@
     }
     for(const z of [-6.8,.8,8.7])arch(p,10,0,z,3.8,3,.25);
     p.push(box(8.14,2,-6.86,3.9,4,.16,blue),box(8,.48,-5.13,2.8,.96,.78,wood),
-      box(8,1,-5.13,2.96,.08,.92,gold),box(10,5.74,-3.1,7.8,.22,8.2,iron));
+      box(8,1,-5.13,2.96,.08,.92,gold),box(10,6.69,-3,.074,.14,7.6,copper));
     for(const x of [6.3,13.7])p.push(box(x,3.7,1,.26,.28,16,copper));
     for(const x of [7.2,8,8.8])p.push(box(x,.26,8.42,.7,.52,.56,wood),box(x,.56,8.42,.31,.11,.14,gold));
     p.push(box(10.4,.46,8.48,2.4,.2,.71,wood),box(10.4,.94,8.82,2.4,.9,.08,copper));
@@ -672,6 +744,8 @@
       p.push(box(32,8.67,z,.26,.34,6.4,copper),box(28.25,4.03,z,.18,.18,6.4,gold));
       flush();yield;
     }
+    for(const z of [31.9,38.2])arch(p,32,0,z,4.91,4.65,.42);
+    flush();yield;
     // Walk over the covered hash channel. The ceiling carries a five-bay chain.
     p.push(box(29.53,.018,16,1.42,.032,31,iron));
     for(const x of [28.77,30.3])p.push(box(x,.031,16,.08,.062,31,copper));
@@ -681,7 +755,7 @@
       box(a*.57,0,b*.57,.05,1.22,.05,gold),box(0,a*.57,b*.57,1.22,.05,.05,gold));
     const bronze=mesh(...link),jewel=medal(.92);
     for(let i=0;i<6;i++){
-      const n=add(root,bronze,32,6.26,4+i*4.55);links.push(n);
+      const n=add(root,bronze,32,6.26,4+i*4.55);links.push(n);add(n,vault.crown);
       for(const s of [-1,1]){
         add(n,jewel,0,0,s*.597,s<0?pi:0);add(n,jewel,s*.597,0,0,s*pi/2);
       }
@@ -697,7 +771,7 @@
     const heart=add(root,null,32,4.61,38.34);
     const teeth=[];
     for(let i=0;i<48;i++)teeth.push(M.turnedZ(box(0,2.29,0,.17,.37,.29,i%2?gold:copper),pi*i/24));
-    add(heart,mesh(...teeth));
+    const gear=mesh(...teeth);gear.tintedMetal=.74;add(heart,gear);
     add(heart,mesh(ring(0,0,0,2.28,.12,gold),ring(0,0,0,2.06,.07,copper)));
     const stained=medal(4.1);
     add(heart,stained,0,0,.052);add(heart,stained,0,0,-.052,pi);
@@ -818,11 +892,11 @@
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;
-    const hands=yield* gallery(root,lite);
+    const {hands,drive}=yield* gallery(root,lite);
     const falls=yield* landscape(root,lite);
     const train=yield* rollingStock(root,lite,vapour);
     const station=yield* pier(root,lite,vapour);
-    return {root,falls,train,station,hands};
+    return {root,falls,train,station,hands,drive};
   };
   BL.pokerRailway={build,liftX,liftY,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

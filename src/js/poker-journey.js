@@ -56,7 +56,7 @@
     dialog.className="rail-ticket";document.getElementById("poker").append(dialog);
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
     let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,printed=0,phase=-1,shiftRound=0;
-    let braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,whistleAt=-Infinity,hinted=false;
+    let brakeView=false,braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,whistleAt=-Infinity,hinted=false;
     let brakeBeat=-1,sceneClock=0,rideDistance=0,score=0,previous=0;
     const badges=[],gear=[
       ()=>R.mesh(R.drum(0,.38,0,.24,.095,R.blue),R.box(0,.38,.12,.45,.04,.37,R.gold)),
@@ -92,7 +92,7 @@
       restoreBody();speaker=null;dialog.close();pilot.controls.reset();pilot.setActive(true);
     };
     const start=(name,title)=>{
-      restoreBody();
+      brakeView=false;restoreBody();
       if(avatar.root.visible && (name==="portrait" || name==="desk" || name==="case")){
         avatar.root.visible=false;portraitHidden=true;
       }
@@ -265,7 +265,9 @@
     const pull=()=>{
       close();
       if(sceneClock-braking<12){hud.toast("The brake is recharging.");return;}
-      position(cab,-1.92);braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
+      position(cab,-1.92);brakeView=true;
+      if(avatar.root.visible){avatar.root.visible=false;portraitHidden=true;}
+      braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
     };
     // A low control strip leaves the actual mechanism in view. Choosing a
     // detent moves the model immediately. Punching checks the current setting.
@@ -488,7 +490,7 @@
     let pending=null,slices=0,peak=0,total=0;
     const prepare=()=>{
       const start=performance.now(),budget=transfer>=0?3:2;
-      if(!pending)pending=valley?BL.pokerCarriages.build(parent,lite,t.seals):R.build(parent,lite,vapour);
+      if(!pending)pending=valley?BL.pokerCarriages.build(parent,lite,t.seals,vapour):R.build(parent,lite,vapour);
       do{
         const part=pending.next();
         if(part.done){
@@ -558,6 +560,9 @@
         remoteHeld=remote;
       }
       const b=sceneClock-braking,pressure=b>=0 && b<8?Math.min(1,b/2,(8-b)/3):0;
+      if(brakeView && (b>=8 || !aboard || pilot.controls.moving() || Math.abs(p.z+1.92)>.22)){
+        brakeView=false;restoreBody();
+      }
       const tone=b<.8?0:b<4?1:b<8?2:3;
       if(tone!==brakeBeat){
         brakeBeat=tone;
@@ -581,7 +586,7 @@
         const tm=calm?0:sceneClock%3600;
         valley.hands[0].rotation.z=-(sceneClock%43200)*Math.PI/21600;
         valley.hands[1].rotation.z=-(sceneClock%3600)*Math.PI/1800;
-        valley.falls(tm);v.update(tm,age,rehearsal?21:seed,calm,shiftRound);
+        valley.drive(tm);valley.falls(tm);v.update(tm,age,rehearsal?21:seed,calm,shiftRound);
         // Match the express during the boarding shot, then restore the public timetable.
         const travel=transfer>=0?65.15-v.shuttle.position.z:preview>=0?36+preview*5.33:distance;
         const front=valley.train(calm?59:travel,tm,pressure,extra,calm);
@@ -610,7 +615,13 @@
     };
     const view=camera=>{
       const eye=camera.position;
-      if(aboard && dialog.open && dialog.dataset.page==="case"){
+      if(brakeView){
+        // Only the local pull takes the instrument view.
+        // The pilot can walk off the pedal or reopen the controls at once.
+        const portrait=window.innerWidth<window.innerHeight;
+        eye.x=cab+(portrait?.14:.83);eye.y=1.79;eye.z=portrait?.61:-1.44;
+        camera.target.x=cab;camera.target.y=1.61;camera.target.z=-4.01;
+      }else if(aboard && dialog.open && dialog.dataset.page==="case"){
         eye.x=cab+.09;eye.z=120.15;eye.y=2.7;
         camera.target.x=cab-2.24;camera.target.y=1.43;camera.target.z=120;
       }else if(aboard && dialog.open && dialog.dataset.page==="desk"){
