@@ -120,7 +120,7 @@
     };
 
     // The Ooga in the preview, once the 3D code is here; a page that cannot draw it shows a note instead.
-    const showPreview = async (p) => {
+    const showPreview = async () => {
       const ask = asked;
       ui.stageNote.textContent = "Loading Ooga…";
       ui.stage.dataset.state = "loading";
@@ -136,11 +136,9 @@
           if (observer) observer.observe(ui.canvas);
         }
         // The cast may have arrived with the 3D code, bringing the Ooga's own lines and its GitHub login: show them.
-        fill(p);
-        if (fields && !Array.isArray(p.sayings) && !dirty()) openEditor();
-        else if (fields) { const github = githubRow(p); fields.github.replaceWith(github); fields.github = github; }
+        refill(!Array.isArray(profile.sayings));
         preview.resize();
-        preview.show(p.handle, p.display, p.equipment || null);
+        preview.show(profile.handle, profile.display, profile.equipment || null);
         ui.stage.dataset.state = "ready";
         ui.stageNote.textContent = "";
         showViews();
@@ -151,6 +149,16 @@
       }
     };
 
+    // Fill again from the profile as it is now (a save may have moved it on since it opened), the editor too where
+    // `editor` asks and nothing in it is changed, else only its GitHub row; the page's own title and note stay.
+    let pageTitle = null, pageNote = false;
+    const refill = (editor) => {
+      fill(profile);
+      if (fields && editor && !dirty()) { const said = fields.saved.textContent; openEditor(); fields.saved.textContent = said; }
+      else if (fields) { const github = githubRow(profile); fields.github.replaceWith(github); fields.github = github; }
+      if (pageTitle) ui.title.textContent = pageTitle;
+      if (pageNote) ui.status.textContent = "";
+    };
     const sayingsOf = (p) => Array.isArray(p.sayings) ? p.sayings : host.lines(p.handle) || [];
     const fill = (p) => {
       profile = p;
@@ -386,7 +394,7 @@
     const refresh = (who, equipment) => {
       if (!dialog || !dialog.open || !profile || String(who).toLowerCase() !== profile.handle.toLowerCase()) return;
       if (equipment !== undefined) profile = { ...profile, equipment };
-      if (!Array.isArray(profile.sayings)) { fill(profile); if (fields && !dirty()) openEditor(); }
+      if (!Array.isArray(profile.sayings)) refill(true);
       if (preview && ui.stage.dataset.state === "ready") { preview.show(profile.handle, profile.display, profile.equipment || null, equipment === undefined); showViews(); }
     };
 
@@ -420,7 +428,7 @@
       if (typeof who !== "string" || !/^[A-Za-z0-9-]{1,39}$/.test(who)) return false;
       if (!dialog) build();
       const ask = ++asked;
-      handle = who;
+      handle = who; pageTitle = title; pageNote = !!note;
       profile = null;
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren();
@@ -437,7 +445,7 @@
       if (fill(p)) openEditor();
       if (title) ui.title.textContent = title;
       if (note) ui.status.textContent = "";
-      showPreview(p);
+      showPreview();
       return true;
     };
     return { open, refresh, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
