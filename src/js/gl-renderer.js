@@ -4768,7 +4768,7 @@ uniform float uDiffuseFloor;`)
     const drawAccretion = (rec, count, cameraPass, resume) => {
       const surface = rec.geometry.imageSurface;
       if (!res.programs.accretion) {
-        const p = compile(IMAGE_VS, surface.accretion, ["uViewProj", "uRect", "uTime"]);
+        const p = compile(IMAGE_VS, surface.accretion, ["uViewProj", "uRect", "uTime", "uEye", "uDetail", "uFlare"]);
         finishProgram(p);
         res.programs.accretion = p;
       }
@@ -4777,6 +4777,10 @@ uniform float uDiffuseFloor;`)
       gl.uniformMatrix4fv(p.u.uViewProj, false, cameraPass ? viewProj : mirrorViewProj);
       gl.uniform4fv(p.u.uRect, surface.rect);
       gl.uniform1f(p.u.uTime, surface.time);
+      const eye = cameraPass ? pictureEye : mirrorEye;
+      gl.uniform3f(p.u.uEye, eye.x, eye.y, eye.z);
+      gl.uniform1i(p.u.uDetail, cameraPass && qualityName === "high" ? 1 : 0);
+      gl.uniform1f(p.u.uFlare, surface.flare);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.bindVertexArray(rec.mesh.vao);
       drawPart(rec.mesh, 0, rec.mesh.count, count);
