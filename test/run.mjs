@@ -15195,7 +15195,9 @@ const raidChecks = async () => {
       // happened in the window's own collection the sim's code would run unoptimized, boxing every number, until it was
       // optimized again, hundreds of kilobytes that depend on what ran before this check.
       fullGc();
-      drive[phase](phase === "PLAY" || phase === "CLIMB" ? 100000 : 20000);   // the warm-up: shorter, the code is not yet optimized
+      // CLEAR hands over only once every 721 steps. Warm up several hundred hand-overs so V8 can optimize
+      // the stand-in and its driver before we count bytes, even when this runs late in the full suite.
+      drive[phase](phase === "CLEAR" ? 200000 : phase === "OVER" ? 20000 : 100000);
       flush();
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, m0 = made, s0 = stubbed, t0 = camps[phase].sim.state.time, h0 = getHeapStatistics().used_heap_size, chunks = [];
