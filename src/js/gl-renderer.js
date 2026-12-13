@@ -640,6 +640,14 @@ uniform float uGlassGrazing;
 uniform float uChrome;
 uniform bool uPolishedStone;
 uniform bool uCarvedIce;
+// Solid ice seen from outside (a geometry's \`frostSkin\`) takes the look the composite gives it from inside
+// (\`throughIce\`): the same mineral grain, anchored in the same world cuts, as deep teal frost clearing to
+// pale blue with bright veins, so passing through the wall keeps the ice it showed.
+uniform bool uFrostSkin;
+float frostGrain(vec2 p) {
+  vec2 uv=.002+.996*(1.0-abs(mod(p,2.0)-1.0));
+  return dot(texture(uCanvasImage,vec2(uv.x/3.0,uv.y)).rgb,vec3(.24,.58,.18));
+}
 uniform vec2 uFrostZ;
 flat in vec4 vVoxel;
 uniform float uWindTime;
@@ -1523,6 +1531,29 @@ void main() {
   else if (nl > 12.0 && nl < 20.0) col = lavaShade(surfaceBright);
   else if (nl > 6.0 && nl < 12.0) col = waterShade(col, n, surfaceBright);
 #endif
+  if (uFrostSkin) {
+    // The vault-wide photograph (the atlas, stretched once over the whole shell) carries the large, irregular
+    // structure; a slow march into the ice adds depth under it without tiling the surface into a small repeat.
+    vec3 eye=normalize(viewTowardEye(vWorld));
+    vec3 ray=refract(-eye,n,1./1.31);
+    vec3 photo=canvasColor().rgb;
+    float g0=dot(photo,vec3(.24,.58,.18));
+    vec2 tilt=vec2(dFdx(g0),dFdy(g0));
+    float deep=0.;
+    for(int i=0;i<3;i++){
+      vec3 q=vWorld+ray*(float(i)+.5)*.9;
+      deep+=frostGrain(q.xz*.07+q.y*vec2(.11,-.07)+.05*vec2(q.z,q.x))/3.;
+    }
+    float cloud=clamp(.72*g0+.28*deep+.08*(deep-.5),0.,1.);
+    float vein=smoothstep(.58,.9,g0)*(.45+.55*deep);
+    vec3 frost=mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.18,.78,cloud))+vec3(.26,.37,.40)*vein;
+    // Fine relief from the photograph's own gradient catches the light.
+    float relief=clamp(.5+18.*(tilt.x-tilt.y),0.,1.);
+    float glint=pow(max(dot(reflect(-uLightDir,n),eye),0.),24.)*uDirectStrength;
+    // Only icy faces frost: blue over red, and short of the near-white letters; bronze, gold and iron keep theirs.
+    float icy=smoothstep(.15,.19,vColor.b-vColor.r)*(1.-smoothstep(.88,.92,dot(vColor.rgb,vec3(.2126,.7152,.0722))));
+    col=mix(col,frost*(1.05+.2*relief+.3*pow(1.-clamp(dot(n,eye),0.,1.),2.))+uSun*glint*.2,icy);
+  }
   float icePath=0.;
   if (uCarvedIce) {
     vec3 eye=normalize(viewTowardEye(vWorld));
@@ -1722,7 +1753,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -5130,6 +5161,11 @@ uniform float uDiffuseFloor;`)
           if (carvedIce !== mesh.carvedIce) {
             gl.uniform1i(mesh.u.uCarvedIce, carvedIce ? 1 : 0);
             mesh.carvedIce = carvedIce;
+          }
+          const frostSkin = !!g.frostSkin;
+          if (frostSkin !== mesh.frostSkin) {
+            gl.uniform1i(mesh.u.uFrostSkin, frostSkin ? 1 : 0);
+            mesh.frostSkin = frostSkin;
           }
           const polishedStone = !!g.polishedStone;
           if (polishedStone !== mesh.polishedStone) {

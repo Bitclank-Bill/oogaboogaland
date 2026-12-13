@@ -145,7 +145,7 @@
     const bevel=(x,y,z,w,h,d,color,cut=.09)=>M.bevelBox({w,h,d,color,bevel:cut,emissive:.34,offset:{x,y,z}});
     const parts=[],install=()=>{if(parts.length){node(BL.pokerMarble.staticMesh(M.merge(...parts)));parts.length=0;}};
     const label=(word,x,y,z,cell)=>node(BL.pokerIce.line(word,cell,gold,lite).geometry,x,y,z);
-    const ice=g=>{BL.pokerIce.material(g,lite);g.reflectAtlas=true;g.castShadow=false;return g;};
+    const ice=g=>{BL.pokerIce.material(g,lite);g.reflectAtlas=true;g.frostSkin=true;g.castShadow=false;return g;};
     const {z0,z1,ceiling,deck}=bounds;
     const {extents,outer,inner}=outline;
     const outerMin=[extents.x0,-thickness,extents.z0],outerMax=[extents.x1,deck,z1];

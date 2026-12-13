@@ -27,6 +27,9 @@
     }
     return g;
   };
+  // The vault's own ice (door, sign, sill and the frost spreading from it) takes the shell's bright frost
+  // (gl-renderer's \`frostSkin\`), which spares the metal and lettering merged with it by their colour.
+  const frosted = g => { if (g.imageSurface) g.frostSkin = true; return g; };
   // Fractured prism with an asymmetric broken tip. Winding also works for hanging icicles.
   const shard = (x, y, z, radius, height, lean, random) => {
     const g = M.geometry(),
@@ -89,7 +92,7 @@
     for(const [u,drop] of [[-.93,.32],[-.81,.27],[-.75,.19],[-.14,.19],[.43,.31],[.49,.23],[.86,.35]]){
       parts.push(shard(half*u,-drop*.23,.052,.07+random()*.035,-drop,.07*(random()-.5),random));
     }
-    const sill=ice(M.merge(...parts),lite);
+    const sill=frosted(ice(M.merge(...parts),lite));
     sill.castShadow=false;
     return sill;
   };
@@ -184,7 +187,7 @@
       }
       for (const dy of [-0.19, 0.19]) parts.push(chip(0.17, 0.044, 0.17, -2.19, y + dy, 0.49, "#d6b781", 0.016));
     }
-    return ice(M.merge(...parts), lite);
+    return frosted(ice(M.merge(...parts), lite));
   };
   // Centre the visible carving, including the date's separator, using ink bounds rather than the font's trailing advance.
   const line = (text, cell, color, lite) => {
@@ -324,7 +327,7 @@
       sheet([[-11.1,5.1,.46],[x+6.72,6.85,.42],[x+5.58,7.17,.56],[x+4.99,6.18,.37],[x+4.75,4.53,.13]],true);
 
     }
-    const frozen=ice(M.merge(...parts),lite);
+    const frozen=frosted(ice(M.merge(...parts),lite));
     // Frost scatters light while the basin remains visible through the thin sheets.
     frozen.glassOpacity=.79; frozen.glassGrazing=.12; frozen.castShadow=false;
     return frozen;
@@ -455,7 +458,7 @@
       }
       rimeSeam(parts,path,.17,random);
     }
-    return ice(M.merge(...parts), lite);
+    return frosted(ice(M.merge(...parts), lite));
   };
   // Behind each alcove (`alcoves`, room-local { x, z }, x at the alcove's mouth) the shell is pushed back to `DENT`
   // from the middle, fully within `reach` along the wall and below 2.4 m, easing out over the next half metre and up to
