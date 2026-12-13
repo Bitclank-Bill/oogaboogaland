@@ -64,8 +64,10 @@
 
   // The player level each weapon's tiers ask (tier 1 is buying it; the sword's is Eryk's Crystal's reward, given
   // whatever the level), and the mastery tiers 2 and 3 ask.
-  const WEAPON_GATES = { sword: [2, 4, 12], axe: [5, 7, 15], wand: [9, 11, 18], staff: [13, 15, 21] };
+  const WEAPON_GATES = { sword: [2, 4, 12], axe: [5, 7, 15], wand: [9, 11, 18] };
   const WEAPONS = Object.keys(WEAPON_GATES);
+  // Weapons the land no longer has (the staff): their mastery in a saved state is let go as it is read.
+  const RETIRED = ["staff"];
   const MASTERY = [0, 100, 1200], MASTERY_HIT = 1, MASTERY_KILL = 5, MAX_MASTERY = MASTERY[2];
   /** What stands between `state` and tier `tier` (1 to 3) of weapon `id`: `ok`, and the level and mastery it asks. */
   const gate = (state, id, tier) => {
@@ -123,7 +125,7 @@
     out.xp = raw.xp; out.shipXp = raw.shipXp;
     if (raw.mastery !== undefined) {
       if (!raw.mastery || typeof raw.mastery !== "object" || Array.isArray(raw.mastery)) return null;
-      for (const id of Object.keys(raw.mastery)) { if (!WEAPONS.includes(id) || !whole(raw.mastery[id], MAX_MASTERY)) return null; if (raw.mastery[id]) out.mastery[id] = raw.mastery[id]; }
+      for (const id of Object.keys(raw.mastery)) { if (RETIRED.includes(id)) continue; if (!WEAPONS.includes(id) || !whole(raw.mastery[id], MAX_MASTERY)) return null; if (raw.mastery[id]) out.mastery[id] = raw.mastery[id]; }
     }
     if (raw.ships !== undefined) {
       if (!Array.isArray(raw.ships) || raw.ships.length > SHIP_CLASSES.length) return null;

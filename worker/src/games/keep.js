@@ -86,7 +86,7 @@ const FUD = globalThis.BL.keepFud, FUD_AT = globalThis.BL.keepFudStages, FUD_X0 
 const STAND_MS = 3000;
 // What a relayed message may carry: the land's bounds (with room to spare), the kinds of ship, the most guns one
 // carries, the weapons and their levels, and the moves an attack is.
-const SPAN = 2000, KINDS = ["small", "large", "galleon", "row"], GUNS = 32, WEAPONS = ["sword", "axe", "wand", "staff"], LEVEL_MAX = 3;
+const SPAN = 2000, KINDS = ["small", "large", "galleon", "row"], GUNS = 32, WEAPONS = ["sword", "axe", "wand"], LEVEL_MAX = 3;
 const MOVES = ["cut", "release", "cast", "charge", "blast", "cancel", "hold", "unhold"];
 // A ship unused this long goes; at most this many in the land at once (one ship and one rowboat a player).
 const TTL = 60 * 60000, SHIPS_MAX = 80;

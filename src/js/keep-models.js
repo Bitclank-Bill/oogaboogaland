@@ -2073,8 +2073,7 @@
   // green fists, and leather wraps over his shins down to boots his green toes stand out of. A jointed rig as the
   // skeleton is, cut in voxels `GOBLIN.u` across in patches of a few greens as the art's blocks are; `GOBLIN` is his
   // joints in metres, `ear` where an ear hangs on the head, and `tip` how far up the staff from his grip its gem is,
-  // where his fire leaves. His staff is the top-level staff (`orangeArm`) in black, green and yellow, its star
-  // turned to face the way he does, a glowing gem at its heart.
+  // where his fire leaves. His staff is his own (`goblinStaff`).
   const GV = 0.06;
   const GOBLIN_STAFF_H = 1.35, GOBLIN_STAFF_U = GOBLIN_STAFF_H / 16 * 0.25;
   const GOBLIN = { u: GV, hip: 12 * GV, hipX: 3 * GV, knee: 5 * GV, shoulderX: 7.5 * GV, shoulderY: 14 * GV, elbow: 8 * GV, grip: 8.5 * GV, gripZ: 0.02, neck: 17 * GV, height: 48 * GV,
@@ -2187,7 +2186,7 @@
       K.shape(0, 7, 0, 2, 8, 11, (x, y, z) => z < 10 || (y === 0 && (x & 1) === 0), (x, y, z) => z >= 9 ? TOE : patch([3, 5, 1], x, y, z, 2, 1, 25));
       fill(1, 1, 3, 4, 7, 7, 10);
     });
-    // The staff: the top-level staff in black, green and yellow, a glowing gem at the heart of its star.
+    // His staff (`goblinStaff`).
     // An ibex's horns, from the crown of his head: thick at the root and ringed with knobbed ridges along their front,
     // sweeping up and back in a great arc and down behind his head, a little wider apart as they go, thinning to dark
     // points. In the head's cells (their z run on 10, so the arc behind the head stays in the grid).
@@ -2307,16 +2306,13 @@
   // again as long, a black grip and guard, its blade orange with a black fuller; `axe`, a long dark haft with a black
   // wrapped grip, an iron socket and spike, and a bearded black head stepping out to an orange edge.
   const KEEP_ARMS = new Map();
-  // The wand and the staff, from the maintainer's art, in black and orange voxels a quarter of a sixteenth
-  // of the Ooga's height across (`ARM_CELL`), the grip at the origin and the business end up +y, built from three
-  // pieces: a round shaft wound in an orange spiral (`shaft`), orange collars round it (`collar`), and flat plates
-  // broad along z (the staff's star).
+  // The wand, from the maintainer's art, in black and orange voxels a quarter of a sixteenth of the Ooga's height
+  // across (`ARM_CELL`), the grip at the origin and its point up +y, built from three pieces: a round shaft wound in
+  // an orange spiral (`shaft`), orange collars round it (`collar`), and a flat plate for its pommel (`plate`).
   const ARM_CELL = 0.25, ARM_HEX = ["#141316", "#1c1b1f", "#0e0d10", "#ff5a14", "#ff7a2a", "#c23c08", "#ffd08a"], ARM_GLOW = { 3: 0.55, 4: 0.6, 5: 0.3, 6: 1 };
-  const AK = 0, AO = 3, AOL = 4, AOD = 5, AW = 6;
-  // `o` recolours one (`hex`, `glow`), turns its flat pieces to lie broad along x (`turn`), and sets a gem (a ball of
-  // palette entry `gem`) at the heart of the staff's star.
-  const orangeArm = (id, h, o = {}) => {
-    const raw = models.makeVox(), vox = o.turn ? { set: (x, y, z, c) => raw.set(z, y, x, c) } : raw, hash = (p, q) => L.hash2(p * 7 + 3, q * 11 + 5);
+  const AK = 0, AO = 3, AOL = 4;
+  const orangeArm = (h) => {
+    const raw = models.makeVox(), vox = raw, hash = (p, q) => L.hash2(p * 7 + 3, q * 11 + 5);
     const black = (y, z) => AK + Math.floor(hash(y >> 1, z) * 3);
     // A round shaft from y0 to y1, its radius `r(y)` in cells, wound with an orange band turning `turns` a cell.
     const shaft = (y0, y1, r, turns = 0.11, plain = false) => {
@@ -2332,40 +2328,15 @@
     const collar = (y0, y1, R, c = AO) => { for (let y = y0; y <= y1; y++) for (let x = -Math.ceil(R); x <= Math.ceil(R); x++) for (let z = -Math.ceil(R); z <= Math.ceil(R); z++) if (Math.hypot(x, z) <= R + 0.2) vox.set(x, y, z, y === y1 ? AOL : c); };
     // A flat plate in the y, z plane, `thick` cells either side of x 0: `at(y, z)` says each cell's colour or null.
     const plate = (y0, y1, z0, z1, thick, at) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) { const c = at(y, z); if (c === null || c === undefined) continue; for (let x = -thick; x <= thick; x++) vox.set(x, y, z, Math.abs(x) === thick && c === AK ? black(y, z) : c); } };
-    // A ball, a pommel.
-    const ball = (cy, R) => { for (let y = Math.floor(cy - R); y <= Math.ceil(cy + R); y++) for (let x = -Math.ceil(R); x <= Math.ceil(R); x++) for (let z = -Math.ceil(R); z <= Math.ceil(R); z++) if (Math.hypot(x, y - cy, z) <= R) vox.set(x, y, z, hash(x + y, z) > 0.75 ? AOD : AO); };
-    let scale = 1;
-    if (id === "wand") {
-      // A slender spiral horn: a pointed pommel of orange over black, black rings flaring at its foot, then a shaft
-      // tapering to an orange point, wound in orange and ringed by orange collars up its length.
-      plate(-15, -7, -3, 3, 1, (y, z) => { const a = Math.abs(z), w = y < -11 ? (y + 15) * 0.75 : 3 - (y + 11) * 0.5; return a > w ? null : a > w - 1 ? AO : AK; });
-      for (const [y0, y1, R] of [[-7, -6, 3.2], [-5, -4, 2.8], [-3, -3, 3.3]]) collar(y0, y1, R, AK);
-      shaft(-2, 60, (y) => 2.5 - (y + 2) / 62 * 1.6, 0.09);
-      for (const [y, R] of [[-1, 3.4], [6, 3.1], [16, 2.9], [27, 2.6], [38, 2.3], [48, 2], [56, 1.7]]) collar(y, y + 1, R);
-      for (let y = 61; y <= 66; y++) { const R = 0.9 * (66 - y) / 5; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (Math.hypot(x, z) <= R + 0.3) vox.set(x, y, z, y > 63 ? AOL : AO); }
-    } else {
-      // The staff: a pointed foot, a long shaft wound in orange with collars, orange discs under its head, and the head
-      // a star: a black square turned on its point, edged orange, an orange diamond with a black heart in it, and eight
-      // spikes round it in orange and black.
-      plate(-54, -44, -3, 3, 1, (y, z) => { const a = Math.abs(z), w = y < -50 ? (y + 54) * 0.8 : 3.2 - (y + 50) * 0.3; return a > w ? null : a > w - 1 ? AO : AK; });
-      collar(-43, -42, 2.8, AK);
-      shaft(-41, 104, () => 2.1, 0.08);
-      for (const y of [-38, -12, 10, 34, 60, 84]) collar(y, y + 1, 3);
-      for (const [y, R] of [[96, 3.6], [100, 4.6], [104, 3.4]]) collar(y, y + 1, R);
-      const CY = 122;
-      plate(106, 138, -16, 16, 1, (y, z) => {
-        const dy = y - CY, a = Math.abs(z), d = a + Math.abs(dy);
-        if (d <= 10) return d <= 2 ? AK : d <= 5 ? AOL : d >= 9 ? AO : AK;
-        // Eight spikes: four on the axes, four on the diagonals, each narrowing to its point.
-        const ang = Math.atan2(dy, z), k = Math.round(ang / (Math.PI / 4)), off = Math.abs(ang - k * Math.PI / 4), rr = Math.hypot(dy, z), len = k % 2 ? 14 : 16;
-        if (rr > len || off > 0.42 * (1 - (rr - 8) / (len - 8))) return null;
-        return k % 2 ? AK : (rr > len - 5 ? AOL : AO);
-      });
-      if (o.gem) for (let x = -3; x <= 3; x++) for (let y = -4; y <= 4; y++) for (let z = -4; z <= 4; z++) if (Math.abs(x) * 1.3 + Math.abs(y) + Math.abs(z) <= 4.6) vox.set(x, CY + y, z, Math.abs(x) + Math.abs(y) + Math.abs(z) <= 1 ? AW : o.gem);
-      scale = 1;
-    }
-    const u = h / 16 * ARM_CELL * scale;
-    return Object.assign(models.voxelGeometry(raw, { unit: u, palette: o.hex || ARM_HEX, origin: { x: -u / 2, y: 0, z: -u / 2 }, emissive: o.glow || ARM_GLOW }), { slingTurn: Math.PI / 2 });
+    // A slender spiral horn: a pointed pommel of orange over black, black rings flaring at its foot, then a shaft
+    // tapering to an orange point, wound in orange and ringed by orange collars up its length.
+    plate(-15, -7, -3, 3, 1, (y, z) => { const a = Math.abs(z), w = y < -11 ? (y + 15) * 0.75 : 3 - (y + 11) * 0.5; return a > w ? null : a > w - 1 ? AO : AK; });
+    for (const [y0, y1, R] of [[-7, -6, 3.2], [-5, -4, 2.8], [-3, -3, 3.3]]) collar(y0, y1, R, AK);
+    shaft(-2, 60, (y) => 2.5 - (y + 2) / 62 * 1.6, 0.09);
+    for (const [y, R] of [[-1, 3.4], [6, 3.1], [16, 2.9], [27, 2.6], [38, 2.3], [48, 2], [56, 1.7]]) collar(y, y + 1, R);
+    for (let y = 61; y <= 66; y++) { const R = 0.9 * (66 - y) / 5; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (Math.hypot(x, z) <= R + 0.3) vox.set(x, y, z, y > 63 ? AOL : AO); }
+    const u = h / 16 * ARM_CELL;
+    return Object.assign(models.voxelGeometry(raw, { unit: u, palette: ARM_HEX, origin: { x: -u / 2, y: 0, z: -u / 2 }, emissive: ARM_GLOW }), { slingTurn: Math.PI / 2 });
   };
   // The top-level sword (`keepWeapon("sword4")`, level 3): its cell in sixteenths of the Ooga's height, and the rows of
   // cells its pommel-side grip, guard and blade take. `flames`, where along the blade (0 the guard, 1 the tip) and to
@@ -2482,9 +2453,7 @@
       const u = h / 16 * F.cell;
       g = Object.assign(models.voxelGeometry(vox, { unit: u, palette: id === "sword2" ? STEEL_HEX : FROST_HEX, origin: { x: -u / 2, y: 0, z: -u / 2 }, emissive: id === "sword2" ? {} : { 3: 1, 4: 1, 5: 0.55, 6: 0.5, 7: 0.3, 8: 0.5, 9: 0.3 } }), { slingTurn: Math.PI / 2, slingHiltUp: true });
     } else if (id === "wand") {
-      g = orangeArm("wand", h);
-    } else if (id === "staff") {
-      g = orangeArm("staff", h);
+      g = orangeArm(h);
     } else if (id === "axe") {
       // The maul, from the maintainer's art, in the axe's place: a great black drum of a head on the end of the haft,
       // its axis along it, banded in orange near each end and studded all round with orange spikes, its far face
@@ -4368,10 +4337,10 @@
     grad.addColorStop(0, rgba(SLAM_WHITE, 0.9)); grad.addColorStop(0.45, rgba(SLAM_WHITE, 0.45)); grad.addColorStop(1, rgba(SLAM_WHITE, 0));
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
   }));
-  // The staff's pulse: a disc clear at its middle, faintly violet inside and thick white at its edge, a unit across
-  // about its middle; and its waves, `i` 0 a thick white ring with a soft glow, 1 a purple one.
+  // The maul's slam's pulse: a disc clear at its middle, faintly coloured inside and thick white at its edge, a unit
+  // across about its middle; and its waves, `i` 0 a thick white ring with a soft glow, the rest coloured ones.
   const PULSE_PURPLE = [176, 92, 255];
-  // Variant 0 the staff's purple, 1 the maul's orange, 2 the top maul's loadup's red.
+  // Variant 0 purple, 1 the maul's orange, 2 the top maul's loadup's red.
   const PULSE_ORANGE = [255, 128, 24], PULSE_RED = [240, 42, 18];
   const pulseDisc = variants((i = 0) => lightPicture(256, 256, 128, (g, w, h) => {
     const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2), C = i === 2 ? PULSE_RED : i ? PULSE_ORANGE : PULSE_PURPLE;
@@ -4385,17 +4354,6 @@
     g.shadowColor = rgba(C, 0.9); g.shadowBlur = w * 0.03;
     g.strokeStyle = rgba(C, i ? 0.9 : 1); g.lineWidth = w * (i ? 0.03 : 0.06);
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.44, 0, Math.PI * 2); g.stroke();
-  }));
-  // The staff's spell: a ball of purple light with a pale heart.
-  const spiritBall = cached(() => {
-    const ball = (r, color, e) => lathe({ profile: [[0, -r], [r * 0.7, -r * 0.7], [r, 0], [r * 0.7, r * 0.7], [0, r]], segments: 10, color, emissive: e });
-    return noShadow(merge(ball(0.34, "#9b4dff", 1), ball(0.22, "#f0e2ff", 1)));
-  });
-  // The staff's spell's explosion: a ball of purple light, white at its heart, a unit across about its middle.
-  const purpleOrb = cached(() => lightPicture(128, 128, 64, (g, w, h) => {
-    const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    grad.addColorStop(0, "rgba(255,255,255,1)"); grad.addColorStop(0.25, rgba([214, 180, 255], 0.95)); grad.addColorStop(0.6, rgba(PULSE_PURPLE, 0.55)); grad.addColorStop(1, rgba(PULSE_PURPLE, 0));
-    g.fillStyle = grad; g.fillRect(0, 0, w, h);
   }));
   // The wand's charge's circling balls: a ball of white light, hottest at its heart, a unit across about its middle.
   const lightOrb = cached(() => {
@@ -4718,7 +4676,7 @@
     return geo;
   });
   // The same crescent in the spells' colours, by `SWOOSH_TINTS` (white, purple, green, orange, gold, pale gold, blue, red):
-  // the staff's whirl and the wand's and staff's balls drawn up.
+  // the top maul's ball drawn up.
   const SWOOSH_TINTS = [[[255, 255, 255], [225, 240, 255]], [[176, 112, 255], [130, 60, 255]], [[96, 255, 150], [30, 220, 100]], [[255, 150, 40], [255, 100, 16]], [[255, 200, 80], [255, 140, 30]], [[255, 236, 190], [255, 190, 110]], [[120, 185, 255], [60, 130, 255]], [[255, 70, 36], [215, 28, 14]]];
   const swooshTint = variants((i) => swooshOf(`rgba(${SWOOSH_TINTS[i][0]},0.95)`, `rgba(${SWOOSH_TINTS[i][1]},0.9)`));
   // The frost blade's swoosh: the same crescent as a sheet of fire, white-hot along its leading edge, through yellow
@@ -4733,7 +4691,7 @@
     geo.imageSurface = { asset: { width: 274, height: 320, load: () => image }, rect: [-W / 2, -0.5, W, 1], cutout: true, soft: true, blend: i === 2 ? "add" : "alpha", bright: i === 2 ? 0.9 : 1 };
     return geo;
   });
-  // The level 3 staff's rune circle, the maintainer's art (keep-icon-data.js `rune`) in white, a unit across about its
+  // The level 3 wand's rune circle, the maintainer's art (keep-icon-data.js `rune`) in white, a unit across about its
   // middle in the x, y plane for the scene to lay flat: variant 0 its lines, 1 the same added on a little wider as their
   // glow.
   // Variants 2 and 3 the same in orange (the wand's rain), the picture tinted once it has loaded.
@@ -4792,6 +4750,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();
