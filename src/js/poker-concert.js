@@ -930,7 +930,7 @@
  const seat=put(band,null,x,.448,dz,turn);
  // Ground the players on the velvet without a live shadow pass.
  put(seat,footShade,0,0,.09);
- const rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0);
+ const rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0,false,"quartet");
  if(cello)rig.poseManaged(1,0,.58,0,0,0,false,false,"sit",{stool:true});
  players.push(rig);
  // Use the house clanker's own stance and waist joint. Only the sleeves
@@ -949,28 +949,6 @@
    quat.copy(head.quaternion,quat.multiply(turnPose,headBase,nod));
  };
  moving.push(spine,pivot);
- // Faceted dinner jacket, ivory shirt, satin revers, folded silk and studs.
- const coat=[],silk="#393638",ivory="#fff0d1";
- const panelAt=(points,z,c,e=.47)=>M.moved(M.prism(points,.027,c,e),0,0,z);
- coat.push(M.moved(M.prism([[-.425,.836],[.425,.836],[.493,1.55],[.348,1.759],
-     [-.348,1.759],[-.493,1.55]],.45,"#101012",.41),0,0,.29),
-   panelAt([[0,1.14],[.254,1.75],[-.254,1.75]],.53,ivory,.68));
- for(const side of [-1,1]){
-   const fold=(points,z,c,e)=>{
-     if(side<0)points.reverse();
-     coat.push(panelAt(points.map(([a,b])=>[a*side,b]),z,c,e));
-   };
-   fold([[.023,1.08],[.411,1.63],[.294,1.61],[.352,1.77],[.215,1.77]],.55,silk);
-   fold([[0,1.66],[.174,1.556],[.247,1.76]],.57,ivory,.77);
-   fold([[.025,1.594],[.146,1.554],[.146,1.696],[.025,1.66]],.595,"#791935",.65);
-   fold([[.304,1.61],[.363,1.77],[.352,1.77],[.294,1.61]],.553,"#b28a53",.53);
-   coat.push(beam([.39*side,1.67,.2],[.42*side,1.51,.41],.292,"#141416"));
- }
- for(const y of [1.01,1.17,1.32,1.45])coat.push(box(0,y,.571,.038,.037,.024,brass,.74));
- coat.push(box(0,1.625,.61,.079,.087,.05,"#b42c40",.69),
-   panelAt([[.278,1.395],[.43,1.395],[.408,1.452],[.378,1.424],[.349,1.467]],.57,ivory,.78),
-   box(.354,1.389,.583,.192,.033,.02,silk));
- put(body,M.merge(...coat),0,cello?-.075:0,cello?-.037:0);
  const chair=[];
  if(cello){
    chair.push(oval(0,.525,0,1.04,.142,.82,red),oval(0,.443,0,1.066,.048,.84,brass),
@@ -1125,11 +1103,12 @@
  // The two sleeves share an elbow. Aim the long axis of each cuff along
  // its forearm and round the ends where the jacket bends.
  const sleeve=(profile,color,e=.32)=>M.turnedX(lat(0,0,0,profile,color,e,10),pi/2);
- const jacket=sleeve([[0,-.31],[.151,-.235],[.212,-.108],[.237,.105],[.221,.41],[.19,.874],[.17,1.04],[.114,1.18],[0,1.21]],"#161618");
+ const cloth=BL.clankerDress.jacketColor("quartet");
+ const jacket=sleeve([[0,-.31],[.151,-.235],[.212,-.108],[.237,.105],[.221,.41],[.19,.874],[.17,1.04],[.114,1.18],[0,1.21]],cloth,0);
  const cuff=M.merge(
-   sleeve([[0,-.24],[.147,-.15],[.184,.02],[.196,.196],[.179,.46],[.139,.804],[.129,.818],[0,.818]],"#19191b"),
-   sleeve([[.144,.758],[.15,.763],[.15,.787],[.138,.79]],brass,.49),
-   sleeve([[0,.798],[.135,.798],[.122,.913],[.107,.928],[0,.928]],"#e7d7b7",.51));
+   sleeve([[0,-.24],[.147,-.15],[.184,.02],[.196,.196],[.179,.46],[.139,.804],[.129,.818],[0,.818]],cloth,0),
+   sleeve([[.142,.772],[.144,.778],[.139,.802]],cloth,0),
+   sleeve([[0,.803],[.132,.803],[.122,.885],[.111,.906],[0,.906]],"#ece9de",.12));
  const point=(n,x,y,z,u,v,w)=>{
    const dx=u-x,dy=v-y,dz=w-z;
    n.position.x=x;n.position.y=y;n.position.z=z;
