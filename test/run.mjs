@@ -41215,7 +41215,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       advance(.1);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
       act();press("Pull emergency brake");advance(.2);
-      act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
+      // Skip the cinematic while the brake is still resetting. The bill must
+      // already be available, and replacing one decision must undo its cost.
+      const ticket=()=>document.querySelector("dialog.rail-ticket[open]");
+      const reading=()=>ticket().querySelector("output").textContent;
+      act();press("Trace the bill to Treasury");press("Borrow $4");
+      const loan=ticket().textContent.includes("Debt $104");
+      press("Use the meal budget");
+      const cut=ticket().textContent.includes("Debt $100") && !ticket().textContent.includes("Debt $104");
+      press("Close");act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
       press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
       press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
       press("Close");advance(.1);
@@ -41231,7 +41239,23 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
       const unlocked=!!(j.ticket.badges&128) && a.root.visible;
-      act();press("Exit at foundry");advance(.3);
+      act();press("Visit foundry · check a payout");press("3.226 BTC");
+      const reject=reading().includes("Reject block") && reading().includes("0.001 BTC");
+      press("3.225 BTC");
+      const allow=reading().includes("Reward allowed");
+      press("Ride to the last car");advance(4);press("Find the last satoshi");
+      const last=reading().includes("6,929,999") && reading().includes("1 sat");
+      press("Advance to fees only");
+      const fees=reading().includes("6,930,000") && reading().includes("0 sats");
+      press("Finish the journey");press("Yes, with more work");
+      const retry=ticket().lastElementChild.hidden;
+      press("No, nodes would reject the block");
+      const remembered=reading().includes("meal allowance") && !ticket().lastElementChild.hidden;
+      press("One last question");press("A fresh subsidy");
+      const noSubsidy=ticket().lastElementChild.hidden;
+      press("Senders’ existing bitcoin");
+      const paidFees=!ticket().lastElementChild.hidden;
+      press("Close");act();press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
       const rehearsal=j.watching;act();advance(.1);
@@ -41241,7 +41265,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Close");
       const before=j.ticket.run,now=BL.net.serverNow();
       j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
-      const once=before===0 && j.ticket.run===1;
+      const once=before===0 && j.ticket.run===1 && j.ticket.witnesses.length===1;
+      for(let i=1;i<=6;i++)j.block(now,901234+i,"b".repeat(64));
+      const stamps=j.ticket.witnesses;
+      const bounded=stamps.length===6 && stamps[0].height===901235 && stamps[5].height===901240;
       // A live ceremony is audible from the valves, never centred on a distant listener.
       p.x=0;p.z=0;
       const audio=d.poker.audio,rail=audio.rail,cues=[];
@@ -41249,7 +41276,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,rates,transferSafe,cabSafe,boarded,spatial,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {waits,doorway,backInside,mining,rates,transferSafe,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
