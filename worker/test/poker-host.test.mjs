@@ -2492,6 +2492,8 @@ test("a private hand uses the shared wallet, hides hole cards from admitted spec
   assert.ok(spectated.seats.filter(s=>s && !s.bot).every(s=>s.cards.length===2 && s.cards.every(v=>v===null)));
   assert.equal((await change(1,"revoke",2)).ok,true);
   assert.equal(b.closed.reason,"suite closed");
+  const revoked=last(a).game.seats[last(b).you.seat];
+  assert.ok(revoked?.inHand && !revoked.folded,"revocation alone does not forfeit the guest’s hand");
   await change(1,"leave");await change(3,"leave");
   await h.alarms(180000);
   await h.settle();

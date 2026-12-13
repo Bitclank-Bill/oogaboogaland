@@ -539,6 +539,8 @@ const create = (now, env, name = "") => {
   const topUps = () => { for (const q of people.values()) if (q.due && seatOf(q) >= 0) { const got = q.due; q.due = 0; rules.topUp(q.seatId, got, setup.stack); } };
   const handEnded = (now) => {
     live = false;
+    // An empty table may never deal again. Apply a reset deferred by its last hand now.
+    if (setup.reset) applySetup();
     topUps();
     // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
     nextHandAt = now + RULES.PACES[setup.pace] * 1000 + shown.paused;
@@ -770,7 +772,14 @@ const create = (now, env, name = "") => {
         rules.choose(q.seatId, m.plan);
         return true;
       }
-      if (m.t === "stand") {
+      if (m.t === "stand" || m.t === "suite-evict") {
+        // A suite host revoking access cannot force another player's hand to forfeit.
+        // Their socket closes now. The table checks or folds on turn and cashes out after the hand.
+        if (m.t === "suite-evict" && dealtIn(q)) {
+          q.standing = true;
+          if (turn.id === q.seatId) turn.dueAt = at;
+          return true;
+        }
         if (!seated) { const asked = q.pending !== NONE; q.pending = NONE; return asked; }
         const before = rules.snapshot(null);
         if (m.h !== undefined && m.h !== before.hand) return true;
