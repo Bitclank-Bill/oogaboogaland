@@ -704,7 +704,7 @@
     }
     const finery=mesh(...fixtures),arches=mesh(...curves);
     finery.tintedMetal=.24;arches.tintedMetal=.7;
-    const {dress,pendant}=yield* outfitting();
+    const lamps=[],{dress,pendant}=yield* outfitting();
     yield;
     const clockFace=medal(.88,true);
     yield;
@@ -722,7 +722,7 @@
       for(const z of [-2.5,2.5]){
         floorPanel(car,runner,0,.035,z);
         const x=z<0?-1.62:1.62;
-        add(car,pendant,x,3.11,z);
+        lamps.push(add(car,pendant,x,3.11,z));
         if(!lite){
           add(car,glow,x,3.19,z+.35);add(car,glow,x,3.19,z-.35,pi);
           floorPanel(car,halo,0,.044,z);
@@ -768,7 +768,7 @@
     const regulator=yield* BL.pokerRailwayModels.regulator(archiveRoom,lite,stamps);
     const reveal=()=>echo("NIGHT SERVICE","ELEVEN PUNCHES");
     if(stamps===E.sealMask)reveal();
-    const draw=(p,distance,chapter,braking,calm,height,dt,elapsed,speaker,supper,opening)=>{
+    const draw=(p,distance,chapter,braking,calm,height,dt,elapsed,speaker,supper,opening,age)=>{
       archiveRoom.visible=p.z>89;
       if(archiveRoom.visible){
         vault.update(dt,elapsed,opening || genesis.visible,calm);
@@ -778,6 +778,10 @@
       for(let j=0;j<coaches.length;j++){
         const dz=Math.abs(p.z-j*10);
         coaches[j].visible=dz<31;
+        if(dz<31){
+          const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
+          lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
+        }
         distant[j].visible=!coaches[j].visible;
         if(dz<13 && guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*10-3.14)*.21)*.48);
         if(dz<13 && exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);

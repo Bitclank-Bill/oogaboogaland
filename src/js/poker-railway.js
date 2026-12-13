@@ -995,7 +995,7 @@
     const indicators=[],leaves=[],values=[-1,-1,-1,-1,-1];
     const port=mesh(box(0,0,0,.117,.129,.055,"#7dfbdd",1)),bar=mesh(
       box(0,0,0,1.03,.132,.061,"#a8321f",.85),box(0,.072,0,1.06,.025,.07,gold));
-    const bays=[],departure=board(root,11.8,3,-6.53,0,3.23,.79,"NIGHT EXPRESS","BOARD NOW");
+    const bays=[],departure=board(root,11.8,3.31,-6.53,0,3.23,.79,"NIGHT EXPRESS","BOARD NOW");
     const edition=panel(1.92,1.26,640,420,c=>{
       c.fillStyle="#f4deb2";c.fillRect(0,0,640,420);
       c.strokeStyle="#613627";c.lineWidth=5;c.strokeRect(12,12,616,396);
@@ -1005,9 +1005,13 @@
       c.font="bold 34px monospace";c.fillText("LYN ALDEN  /  SEP 2024",320,237);
       c.translate(44,276);c.scale(1.15,1.15);vignette(c,4);
     });
-    add(root,edition,11.8,1.68,-6.37);
-    p.push(box(11.8,1.68,-6.43,2.02,1.36,.09,copper),box(11.8,1.95,-6.68,2.23,2.25,.17,blue));
-    for(const x of [10.76,12.84])p.push(box(x,1.72,-6.62,.105,3.44,.11,copper),
+    // The newspaper is also the platform gate. Lower the framed panel
+    // between the guide posts before the funicular reaches the sill.
+    const gate=add(root,null);
+    add(gate,edition,11.8,1.68,-6.37);
+    add(gate,mesh(box(11.8,1.68,-6.43,2.02,1.36,.09,copper),box(11.8,1.32,-6.68,3.02,2.46,.17,blue),
+      box(11.8,2.52,-6.57,3.04,.066,.25,gold)));
+    for(const x of [10.25,13.51])p.push(box(x,1.72,-6.62,.105,3.44,.11,copper),
       box(x,.16,-6.62,.21,.32,.21,iron),box(x,.34,-6.62,.22,.06,.22,gold));
     let remaining=-1;
     board(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN   /   FOUNDRY");
@@ -1131,18 +1135,18 @@
     const shuttle=add(root,mesh(...cage));
     board(shuttle,0,.426,1.61,0,2.25,.56,"STATION  21","NIGHT EXPRESS");
     shuttle.visible=false;
-    const update=(t,age,seed,calm,round)=>{
+    const update=(t,age,seed,calm,round,dt)=>{
       work(t,age,round);
       for(let j=0;j<5;j++){
         const value=values[j];
         for(let k=0;k<12;k++){
-          const on=j===0?(value>>k)&1:k<value;
+          const on=j===0?(value>>(11-k))&1:k<value;
           indicators[12*j+k].glow=value<0?.26:on?1.74:.085;
         }
       }
       for(let j=0;j<2;j++){
         const n=leaves[j],angle=(j?-1:1)*(values[4]===0?0:1.36);
-        n.rotation.z=calm?angle:angle+(n.rotation.z-angle)*.72;
+        n.rotation.z=calm?angle:BL.math.damp(n.rotation.z,angle,14,dt);
       }
       const party=age>=0 && age<30,beat=party && !calm;
       for(let i=0;i<5;i++){
@@ -1198,7 +1202,7 @@
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };
-    return {shuttle,reading,update,dial,mark,stars,engrave,dispatch};
+    return {shuttle,gate,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;
