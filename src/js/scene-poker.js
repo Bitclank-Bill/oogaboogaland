@@ -592,7 +592,7 @@
     if (hex !== BL.pokerIce.HTLC.hash) { htlcHud.refuse(WRONG_PREIMAGE); return false; }
     world.htlc.solved = true; salons.frozen.coinIce.visible = false;
     fx.burst(COIN_AT.x, COIN_AT.y, COIN_AT.z, calm ? 8 : 26, iceShards(), 1.6);
-    audio.cue("ice", COIN_AT.x, COIN_AT.z);
+    audio.cue("ice", COIN_AT.x, COIN_AT.z, BL.pokerSalons.ROOMS[1].y);
     htlcHud.openPay();
     return true;
   };
@@ -601,7 +601,7 @@
     htlcHud.hold(); pilot.controls.reset(); pilot.setActive(false); hud.tooltip.hide();
     for (let i = 0; i < STREAKS; i++) { const a = Math.random() * Math.PI * 2; STREAK[i * 4] = Math.cos(a); STREAK[i * 4 + 1] = Math.sin(a); STREAK[i * 4 + 2] = 0.9 + Math.random() * 0.9; STREAK[i * 4 + 3] = Math.random(); }
     bolt = 0; factoryReady.commit();
-    audio.cue("bolt", COIN_AT.x, COIN_AT.z);
+    audio.cue("bolt", COIN_AT.x, COIN_AT.z, BL.pokerSalons.ROOMS[1].y);
     return true;
   };
   const boltFailed = () => {
@@ -2463,7 +2463,7 @@
     const at = blackjack?.active ? blackjackVoiceId(blackjack.table) : pokerVoiceId(selected);
     if (seated || blackjack?.seat >= 0) {
       heardNear.length = 0; followedTable = -1; BL.net.setPokerVoice(at);
-      BL.voice.overhearTable(peopleAt(at)); if (seated) seatedUi.setListening(session.live ? BL.net.state.tableListeners : 0);
+      BL.voice.overhearTable(peopleAt(at), false, null, -1, EAR); if (seated) seatedUi.setListening(session.live ? BL.net.state.tableListeners : 0);
       return;
     }
     const followed = watching || !!blackjack?.active, on = followed || panel.focused;
@@ -2488,7 +2488,7 @@
     for (let k = 0; k < nearPick.length; k++) { const i = nearPick[k]; heardNear.push(i); if (peopleAt(i)) people = true; }
     heardNear.sort(ascending);
     BL.net.setPokerVoice(null, heardNear.length > 1 ? heardNear : heardNear[0] ?? null);
-    BL.voice.overhearTable(people, followed, tableShare, followedTable);
+    BL.voice.overhearTable(people, followed, tableShare, followedTable, EAR);
   };
   // The table played for real this frame (`playedTable`), or -1: the floor's tables cost little to play, but every
   // hand event a table syncs (its dealer, chips and figures) is a stall on a slow computer, so only one plays at a time.
@@ -5033,7 +5033,7 @@
       tubeFx=false;
       const r=BL.pokerSalons.ROOMS[1],t=BL.pokerSalons.TUBE,x=r.x+t.x,z=r.z+t.z;
       for(let i=0;i<10;i++){const a=i*Math.PI/5,c=Math.cos(a),s=Math.sin(a);fx.puff(x+.5*c,r.y+.08,z+.5*s,.9*c,.6,.9*s,.9);}
-      audio.cue("tube",x,z);
+      audio.cue("tube",x,z,r.y);
     }
     audio.wingbeats(salon===0?salons.heirlooms.hummingbird:null,currentSalon(),heard.y+1.1);
     // The dominant track follows the elevator mix, including when the listener mutes music.
