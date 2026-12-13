@@ -388,6 +388,10 @@
           if (!ladder && (v[19] || v[20])) gaits.poseCloseWalk(cave, v[19] / 100, v[20] === 1);
         } else {
           gaits.poseGait(cave, gait === 1000 ? GAIT.fly : gait === 1001 ? GAIT.fall : GAIT.stand);
+          if (parts.shinR && (gait === 1002 || gait === 1003)) {
+            BL.bodyFrameV2.poseSeatedLegs(parts, gait === 1002 ? "seated" : "ground");
+            parts.armL.rotation.x = parts.armR.rotation.x = BL.bodyFrameV2.restArm;
+          }
           entry.gaitAt = NaN; entry.gaitPhase = entry.gaitRate = 0;
         }
         const turn = v[21] / 100;
@@ -477,6 +481,8 @@
       }
       const power = jet >> 1, flame = entry.jetFlame;
       cave.presentationJet.power = power;
+      cave.jetFuel = rec.jetFuel ?? 1;
+      BL.crew.showJetFuel(entry.jetNode, cave.jetFuel);
       cave.jet = jet & 1 ? cave.presentationJet : null;
       entry.jetNode.visible = (jet & 1) === 1 || rocket;
       flame.visible = entry.jetNode.visible && (power > 0 || rocket);
@@ -785,6 +791,9 @@
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
+            const pet = entry.cave.pet;
+            if (pet.remote && !rec.pet) pet.node.rotation.x = pet.restPitch;
+            pet.remote = rec.pet;
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           }
         }

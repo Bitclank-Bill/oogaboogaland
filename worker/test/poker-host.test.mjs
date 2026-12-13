@@ -695,25 +695,25 @@ test("everyone gone mid-hand: the clocks keep their absolute deadlines, an alarm
   assert.ok(!s.clock || s.clock.startAt <= h.clock.now, "no clock pushed into the future");
 });
 
-test("a table someone opened stays as they left it, its NPCs playing on, while anyone is in the Ember Den, and resets once nobody is", async () => {
+test("a table someone opened stays as they left it, asleep while nobody watches, while anyone is in the Ember Den, and resets once nobody is", async () => {
   const den = { on: true }, h = harness({ den });
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await choose(h, [a]);
   const opened = last(a);
   assert.deepEqual([opened.setup.kept, opened.setup.hosted], [true, true], "opened, the table is kept");
-  // The player goes off to another table: nobody follows this one, and its NPCs play on, hand after hand, on alarms.
+  // The player goes off to another table: nobody follows this one. Their own hand plays out on its clocks, and then the
+  // table sleeps (every alarm it played NPC hands on was a billed wake), woken only to ask after the Ember Den.
   h.host.webSocketClose(a, 1000, "", true);
   await h.alarms(10 * 60000);
   const b = (await h.player(1)).ws, back = last(b);
-  assert.ok(back.game.hand >= opened.game.hand + 3, `hands dealt while they were away (${opened.game.hand} to ${back.game.hand})`);
+  assert.ok(back.game.hand <= opened.game.hand + 1, `no hands dealt while nobody watched (${opened.game.hand} to ${back.game.hand})`);
   assert.equal(back.you.seat, -1, "the player stood while away, their chips paid back");
   assert.deepEqual([back.setup.kept, back.setup.hosted, back.setup.blinds, back.setup.bots], [true, true, opened.setup.blinds, opened.setup.bots], "the table as they made it");
-  assert.ok(back.game.seats.some((x) => x && x.bot && x.stack + (x.totalBet || 0) !== RULES.BUY_IN), "the NPCs' chips moved as they played");
-  // Nobody left in the Ember Den: the next alarm resets it to the practice tables' own.
+  // Nobody left in the Ember Den: the next check resets it to the practice tables' own.
   h.host.webSocketClose(b, 1000, "", true);
   den.on = false;
-  await h.alarms(5 * 60000);
+  await h.alarms(10 * 60000);
   const c = (await h.player(1)).ws, reset = last(c);
   assert.deepEqual([reset.setup.kept, reset.setup.hosted, reset.setup.bots], [false, false, -1], "reset once nobody was in the Ember Den");
   assert.equal(h.alarm.at, null, "and nothing left to wake for");
@@ -1959,7 +1959,7 @@ test("whatever order three tables' changes are heard in, the unlock is exactly w
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
   const db = equipmentDatabase();
   db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));
-  for (let id = 1; id <= 12; id++) await equipmentAccount(db, id);
+  for (let id = 1; id <= 22; id++) await equipmentAccount(db, id);
   // Someone who played before the count began keeps their chips, at a table too, and starts level.
   db.sql.exec(`INSERT INTO poker_chips VALUES (3, 1500, '{"t":{"sid":"x","chips":300,"op":1,"got":300}}', 1, 1)`);
   db.sql.exec(readFileSync(new URL("../migrations/0017_poker_free_chips.sql", import.meta.url), "utf8"));
@@ -1972,14 +1972,14 @@ test("the chip leaderboard takes off every free chip, so breaking even is 0, and
   await op(2, 3, { t: "buy", want: 1000 });
   const row = (login, balance) => ({ login, name: login, balance });
   assert.deepEqual(await readLeaders(db), [row("owner1", 700), row("owner3", 0), row("owner2", -2000)], "chips at a table count, and chips lost stand below 0 however often they were topped up");
-  for (let id = 4; id <= 12; id++) await op(id, 1, { t: "top" });
+  for (let id = 4; id <= 22; id++) await op(id, 1, { t: "top" });
   const leaders = await readLeaders(db);
-  assert.deepEqual([leaders.length, leaders.some(p => p.balance < 0)], [10, false], "those below 0 only fill places left");
+  assert.deepEqual([leaders.length, leaders.some(p => p.balance < 0)], [20, false], "those below 0 only fill places left");
   db.sql.exec("UPDATE players SET banned_at = 1 WHERE id = 1");
   assert.equal((await readLeaders(db))[0].login, "owner3");
   // The public route: GET alone, one shared read.
   const handler = createPokerChipsHandler(() => null), ask = (method) => handler(new Request("https://ooga.test/api/poker-chips", { method }), { DB: db });
-  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 10]);
+  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 20]);
 });
 
 test("a seat's chips follow the table after every hand, told as its result has been seen, and its total is never changed by it", () => {
