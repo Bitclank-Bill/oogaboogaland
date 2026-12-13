@@ -314,7 +314,7 @@
       armR.rotation.x=-(cook?1.29:1.02)-.16*gesture+.031*Math.sin(t*1.5);
       armL.rotation.x=-.27-gesture*1.43-.075*Math.sin(t*1.6);
       armL.rotation.z=.05+gesture*.23;
-      w.bend("L",-gesture*.57);
+      w.bend("L",-gesture*(role===-3?1.44:.57));
       if(!w.fitted)item.rotation.x=-armR.rotation.x-a.chest.rotation.x;
     };
     pose(0,true);
@@ -615,11 +615,14 @@
   });
   const rollingStock=function* (root,lite,plume){
     const loco=add(root,null),p=[box(0,1,0,2.39,.41,9,iron),box(0,1.25,0,2.39,.12,9,gold),
-      box(0,1.34,-4.48,3.7,.55,.28,red),box(0,1.87,3.12,3.4,1.21,2.6,blue),box(0,4.19,3.1,3.8,.32,3,iron),
-      box(0,4,3.1,3.72,.095,2.94,gold)];
+      box(0,1.34,-4.48,3.7,.55,.28,red),box(0,1.56,3.12,2.25,.54,2.6,iron),
+      box(0,dock.floor-.06,3.12,3.4,.12,2.6,wood),
+      box(0,2.48,4.33,3.4,1.13,.16,blue),box(1.62,2.48,3.1,.16,1.13,2.46,blue),
+      box(-1.68,1.87,3.1,.14,.1,2.47,gold),box(0,3.02,4.33,3.4,.08,.18,gold),box(0,4.77,3.1,3.8,.32,3,iron),
+      box(0,4.58,3.1,3.72,.095,2.94,gold)];
     yield* BL.pokerRailwayModels.engine(loco,lite);
     for(const s of [-1,1]){
-      for(const z of [2,4.25])p.push(box(s*1.57,3.1,z,.17,2,.17,gold));
+      for(const z of [2,4.25])p.push(box(s*1.57,3.3,z,.17,2.76,.17,gold));
       p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.31,1.24,-3.53,.29,.27,.84,red),
         beam(s*1.7,1.32,-4.5,s*1.7,.26,-5,.14,copper));
       for(let k=0;k<7;k++)p.push(beam(s*k*.24,1.2,-4.51,s*k*.24,.31,-5.19+k*.04,.093,gold));
@@ -628,15 +631,15 @@
       for(const y of [1.61,2.59])p.push(beam(s*1.24,y,-3.95,s*1.24,y,1.98,.093,gold),
         beam(s*1.24,y,-3.95,s*.7,y,-4.23,.093,copper));
       for(let j=0;j<15;j++)p.push(box(s*1.734,1.385,-4.1+j*.58,.068,.085,.087,gold));
-      p.push(box(s*1.67,3.78,3.14,.12,.32,2.4,red),box(s*1.67,3.61,3.14,.15,.054,2.4,gold),
+      p.push(box(s*1.67,4.36,3.14,.12,.32,2.4,red),box(s*1.67,4.19,3.14,.15,.054,2.4,gold),
         box(s*1.43,1.53,-4.64,.29,.28,.15,cream,1),box(s*1.02,3.69,1.62,.16,.81,.18,copper));
     }
     p.push(box(0,.29,-5.05,3.63,.17,.28,red));
     for(const s of [-1,1]){
       p.push(box(s*1.48,1.42,-.97,.52,.071,5.93,iron),box(s*1.73,1.416,-.97,.04,.054,5.93,gold),
         box(s*.377,3.79,-1.28,.073,.733,.105,copper),
-        box(s*1.61,3.07,2.07,.198,1.08,.29,red),box(s*1.61,3.07,4.128,.198,1.08,.29,red),
-        box(s*1.805,4.29,3.07,.061,.048,3.09,gold));
+        box(s*1.61,3.65,2.07,.198,1.08,.29,red),box(s*1.61,3.65,4.128,.198,1.08,.29,red),
+        box(s*1.805,4.87,3.07,.061,.048,3.09,gold));
       for(let j=0;j<5;j++)p.push(beam(s*1.14,2.53,-3.41+j*1.14,s*1.24,2.53,-3.41+j*1.14,.082,copper));
       for(let j=0;j<3;j++){
         const z=-.63+j*.154;
@@ -644,8 +647,15 @@
       }
       for(const z of [-3.29,1.54])p.push(drum(s*1.455,1.47,z,.182,.23,copper),drum(s*1.455,1.7,z,.2,.041,gold));
     }
-    p.push(box(0,4.143,-1.28,.84,.08,.107,gold),box(0,4.379,3.09,2.61,.14,1.63,blue),
-      box(0,4.457,3.09,2.72,.06,1.7,copper),drum(0,4.065,.41,.16,.042,gold));
+    p.push(box(0,4.143,-1.28,.84,.08,.107,gold),box(0,4.959,3.09,2.61,.14,1.63,blue),
+      box(0,5.037,3.09,2.72,.06,1.7,copper),drum(0,4.065,.41,.16,.042,gold));
+    // The drivers rise to 1.8 m. Keep the planked floor and brass sill
+    // above the tyres, with room for the side rods below.
+    for(let i=0;i<10;i++)p.push(box(0,dock.floor-.01,1.96+i*.25,3.32,.026,.236,i%2?wood:"#6e3932"));
+    for(const z of [2.09,4.14])p.push(box(-1.61,2.47,z,.16,1.1,.19,blue),
+      box(-1.71,2.49,z,.047,.81,.052,gold));
+    p.push(box(0,2.97,2.13,3.14,2.1,.14,iron),box(0,3.23,2.21,2.96,.066,.042,copper),
+      box(0,4.12,2.18,2.9,.063,.067,gold),box(.06,4.47,3.13,.71,.079,.43,cream,1));
     const chassis=mesh(...p);chassis.tintedMetal=.47;add(loco,chassis);yield;
     const bell=add(loco,mesh(M.lathe({segments:14,profile:[[.274,-.42],[.266,-.363],[.181,-.253],[.141,-.11],[.082,-.054],[.031,0]],color:gold,emissive:.82}),
       drum(0,-.469,0,.067,.294,copper)),0,4.119,-1.28);
@@ -659,8 +669,10 @@
     }
     const wing=mesh(...wings);wing.tintedMetal=.48;
     for(const s of [-1,1])add(add(loco,wing,s*1.398,2.206,-1.079,s*pi/2),crest,0,0,.034);
-    const driver=yield* clerk(loco,-1.19,2.13,3.17,-pi/2,0,.65);yield;
-    board(loco,-1.714,1.93,3.1,-pi/2,2.29,.77,"THE SOVEREIGN","U.S. TREASURY · 1789");
+    const driver=yield* clerk(loco,.84,dock.floor,2.99,-pi/2,0,.78);yield;
+    const door=add(loco,mesh(box(0,0,0,.092,1.1,2.42,blue),box(0,.56,0,.124,.067,2.45,gold),
+      box(0,-.53,0,.124,.058,2.45,copper)),-1.86,2.51,3.1);
+    board(door,-.051,0,0,-pi/2,2.29,.77,"THE SOVEREIGN","U.S. TREASURY · 1789");
     const gear=yield* BL.pokerRailwayModels.runningGear(loco,lite);
     // Brass sill and louvred firebox. The firelight stays inside the cab.
     const live=add(loco,mesh(box(0,2.77,2.22,2.9,.53,.09,fire,1)));
@@ -756,7 +768,8 @@
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
     const jets=[];
     for(let i=0;i<(lite?4:10);i++)jets.push(add(loco,plume));
-    return (distance,t,brake,extra,calm,impact=-1,age=-1)=>{
+    return (distance,t,brake,extra,calm,impact=-1,age=-1,open=0)=>{
+      door.position.z=3.1-2.47*open;
       // Arc length of the shallow parabolic track, through the cubic term.
       const front=62-distance%280,spin=-front*(1+.000006*front*front)/.9;
       for(let i=0;i<train.length;i++){
@@ -801,7 +814,7 @@
           n.rotation.y=-pi*.27;n.rotation.z=i+u;
           n.scale.x=n.scale.y=.16+u*(.78+brake);n.smokeOpacity=(1-u)*(.38+brake*.46);
         }
-        driver.pose(t,calm,false,brake,-.2);
+        driver.pose(t,calm,false,brake+.63*open,-.2+.2*open);
       }
       for(let i=0;i<steam.length;i++){
         const u=(t*.52+i/steam.length)%1,n=steam[i],z=front-2.9+u*10.26;
@@ -820,14 +833,15 @@
       return front;
     };
   };
-  const liftX=z=>{
-    const u=BL.math.clamp((-z-8)/20,0,1);
-    return 11.88+3.9*u*u;
-  };
-  const liftY=z=>{
-    const u=BL.math.clamp((-z-7)/21,0,1);
-    return .12+5.32*u*u*(3-2*u);
-  };
+  // The two tracks share a tangent at the stop. Measure from the cab
+  // threshold in locomotive coordinates, including the bend of the viaduct.
+  const stop=-29.75,angle=Math.atan(.006*stop),across=4.55;
+  const dock={x:11.88,z:-8.64,floor:1.92,stop,angle,across,
+    endX:trackX(stop)+3.1*Math.sin(angle)-across*Math.cos(angle),
+    endZ:stop+3.1*Math.cos(angle)+across*Math.sin(angle)};
+  const span=dock.endZ-dock.z;
+  const liftX=u=>dock.x+(dock.endX-dock.x)*u*u*(3-2*u)+span*Math.tan(angle)*u*u*(u-1);
+  const liftY=u=>(4.1+dock.floor)*u*u*(3-2*u);
   // The bronze bays share their trusses, mineral floor and inspection lamps.
   // Each engine owns one animated valve and one bank of indicator lamps.
   const smithy=function* (root,lite,vault){
@@ -964,6 +978,51 @@
       for(let k=0;k<2;k++)wheel(x+13+50*k,7);
       c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("$1",x+38,54);
     }
+  };
+  // The porter reels the carpet onto a brass spindle. Keep the luggage
+  // trolley and its passenger on the same sprung deck throughout the gag.
+  const baggage=function* (root){
+    const stage=add(root,null,10.9);stage.visible=false;
+    const porter=yield* clerk(stage,-2.28,0,-1.87,.94,-3,.86);
+    const rug=floorPanel(stage,carpet(2.32,3.52),0,.044,-2.38);
+    const spool=add(stage,null,-1.16,.19,-2.38);
+    add(spool,mesh(drum(0,-1.76,0,.146,3.52,"#a52129"),drum(0,-1.81,0,.17,.092,gold),
+      drum(0,1.72,0,.17,.092,gold),box(0,0,.14,.052,3.46,.029,gold))).rotation.x=pi/2;
+    const fruit=[beam(0,.04,0,.058,.42,.044,.134,"#ffbe14",.8),
+      beam(.058,.42,.044,.124,.54,.081,.089,"#e6b52b",.8),box(.124,.53,.081,.091,.077,.085,wood)];
+    for(let i=0;i<4;i++){
+      const a=i*pi/2+.26;
+      const flap=(z,y,d,w,k,col)=>fruit.push(M.turnedY(M.moved(M.turnedX(box(0,0,0,w,.052,d,col,.79),k),0,y,z),a));
+      flap(.13,.102,.258,.154,.47,"#ffcf24");flap(.327,.056,.187,.138,-.19,"#ffe058");
+      flap(.445,.105,.094,.085,-.72,"#edac16");
+    }
+    const peel=add(stage,mesh(...fruit),0,.045,-2.1);
+    yield;
+    const frame=[box(0,.307,0,1.64,.12,1.81,wood),box(0,.37,0,1.71,.074,1.88,gold),
+      box(0,.433,0,1.59,.093,1.78,red),box(-.765,1.16,0,.083,.064,1.53,wood)];
+    for(const s of [-1,1]){
+      frame.push(drum(-.765,.39,s*.74,.047,.81,gold),drum(-.765,1.16,s*.74,.079,.09,copper),
+        box(s*.76,.49,0,.065,.118,1.75,copper),box(s*.69,.49,0,.03,.029,1.75,gold));
+      for(const z of [-.62,.62])frame.push(box(s*.617,.212,z,.17,.147,.229,copper));
+    }
+    const cart=add(stage,mesh(...frame)),wheels=[];
+    const wheel=mesh(drum(0,-.068,0,.154,.136,iron),drum(0,-.076,0,.092,.152,copper),
+      box(0,0,0,.027,.17,.166,gold));
+    for(const s of [-1,1])for(const z of [-.62,.62]){
+      const hub=add(cart,null,s*.743,.156,z);
+      add(hub,wheel).rotation.z=pi/2;wheels.push(hub);
+    }
+    const play=(time,pull,flight,travel,bounce)=>{
+      stage.visible=true;
+      porter.pose(time,false,false,pull*(.84+.21*Math.sin(time*9)),0);
+      rug.visible=pull<1;rug.scale.x=1-pull;rug.position.x=-1.16*pull;
+      spool.rotation.z=pull*14;spool.scale.x=spool.scale.y=1+.64*pull;
+      peel.position.x=-1.55*flight;peel.position.y=.045+10*flight*(1-flight);
+      peel.position.z=-2.1+1.75*flight;peel.rotation.z=flight*2*pi;
+      cart.position.z=travel;cart.position.y=bounce;
+      for(const wheel of wheels)wheel.rotation.x=travel/.154;
+    };
+    return {stage,play};
   };
   const pier=function* (root,lite,vapour){
     const vault=yield* BL.pokerRailwayModels.canopy(root,lite);
@@ -1209,33 +1268,55 @@
     for(let j=0;j<10;j++)dots.push(box(0,j*.27,0,.118,.119,.118,fire,1));
     const million=mesh(...dots);
     for(let i=0;i<21;i++)stars.push(add(root,million,27.8+i*.42,3.14,41.69));
-    // The funicular runs on its own pair of brass rails to meet the running
-    // board. Sample the same curve used by the trolley to keep wheels on rail.
-    for(const side of [-1,1]){
-      for(let j=0;j<24;j++){
-        const z=-2-j*26/24,b=z-26/24;
-        const x=liftX(z)+side*.82,a=liftX(b)+side*.82;
-        p.push(beam(x,liftY(z)-.45,z,a,liftY(b)-.45,b,.103,gold));
-        if(j%4===0 && j>=4)p.push(box(x,liftY(z)*.5-3,z,.22,liftY(z)+5,.23,iron),
-          box(x,liftY(z)-.61,z,2.2,.18,.23,copper));
+    // Stringers, sleepers and the running gear all follow the same incline.
+    // The wheel carriers telescope under the level passenger deck.
+    for(let j=-1;j<=20;j++){
+      const u=j/20,b=(j+1)/20,x=liftX(u),y=liftY(u)-1,z=dock.z+u*span;
+      for(const side of [-.82,.82]){
+        const a=liftX(b)+side,h=liftY(b)-1;
+        p.push(beam(x+side,y,z,a,h,z+span/20,.084,gold),
+          beam(x+side,y-.135,z,a,h-.135,z+span/20,.189,iron));
       }
+      p.push(box(x,y-.275,z,2.22,.119,.19,wood));
+      if(j%4===0)p.push(box(x,(y-5.34)/2,z,.39,y+4.66,.37,iron),
+        box(x,y-.43,z,2.11,.19,.24,copper));
     }
     flush();yield;
-    const cage=[box(0,-.18,0,2.74,.29,3.26,iron),box(0,-.091,0,2.81,.051,3.3,gold)];
-    for(let j=-5;j<=5;j++)cage.push(box(j*.24,-.022,0,.228,.054,3.13,j%2?wood:"#794036"));
-    for(const s of [-1,1]){
-      cage.push(box(s*1.31,.43,0,.121,.84,3.16,blue),box(s*1.31,.94,0,.122,.1,3.23,gold),
-        box(s*1.31,.27,0,.154,.061,3.25,copper),box(0,.38,s*1.52,2.66,.72,.129,wood),
-        box(0,.8,s*1.52,2.66,.081,.145,gold));
-      for(const z of [-1.51,1.51]){
-        cage.push(box(s*1.31,.66,z,.154,1.46,.153,copper),BL.pokerTerrace.terraceLamp(s*1.31,1.29,z),
-          M.moved(M.turnedZ(drum(0,0,0,.23,.18,iron),pi/2),s*.82,-.288,z*.61));
-      }
-      for(let j=-3;j<=3;j++)cage.push(box(s*1.31,.59,j*.37,.153,.694,.043,gold));
+    const cage=[box(0,-.18,0,2.74,.29,3.25,iron),box(0,-.056,0,2.81,.067,3.27,gold),
+      box(-1.31,.43,0,.121,.84,3.16,blue),box(-1.31,.94,0,.122,.1,3.23,gold),
+      box(0,.4,-1.52,2.66,.77,.129,wood),box(0,.82,-1.52,2.66,.081,.145,gold)];
+    for(let j=-5;j<=5;j++)cage.push(box(j*.24,-.027,0,.228,.054,3.17,j%2?wood:"#794036"));
+    for(const side of [-1,1])for(const z of [-1.51,1.51]){
+      cage.push(box(side*1.31,.58,z,.154,1.26,.153,copper),BL.pokerTerrace.terraceLamp(side*1.31,1.16,z),
+        box(side*1.31,.97,z,.2,.079,.2,gold));
     }
     const shuttle=add(root,mesh(...cage));
-    board(shuttle,0,.426,1.61,0,2.25,.56,"STATION  21","NIGHT EXPRESS");
-    shuttle.visible=false;
+    const barrier=mesh(box(0,.04,0,2.58,.08,.082,copper),box(0,.91,0,2.58,.085,.108,gold),
+      box(0,.34,0,2.54,.58,.077,blue),box(0,.64,0,2.57,.048,.087,copper));
+    const rear=add(shuttle,barrier,0,0,1.52),side=add(shuttle,barrier,1.31,0,0,pi/2);
+    const plate=[box(.5,-.058,0,1,.1,1.48,iron)];
+    for(const z of [-.7,.7])plate.push(box(.5,-.029,z,1,.057,.071,gold));
+    for(let j=0;j<8;j++)plate.push(box((j+.5)/8,-.008,0,.085,.016,1.31,copper));
+    const bridge=add(shuttle,mesh(...plate),1.37);
+    bridge.scale.x=across-1.7-1.37;
+    const axle=[box(0,0,0,1.73,.107,.115,copper)];
+    for(const x of [-.82,.82])axle.push(M.moved(M.turnedZ(drum(0,0,0,.24,.18,iron),pi/2),x,0,0));
+    const wheels=mesh(...axle),carriers=[add(root,wheels),add(root,wheels)];
+    const strut=mesh(box(0,.5,0,.39,1,.25,copper)),legs=[add(root,strut),add(root,strut)];
+    const move=(u=0,shut=0,open=0,reach=0)=>{
+      const q=shuttle.position;
+      q.x=liftX(u);q.y=liftY(u);q.z=dock.z+span*u;
+      shuttle.rotation.y=Math.atan((liftX(u+.001)-liftX(u-.001))/(.002*span));
+      rear.visible=shut>0;rear.position.y=shut-1;
+      side.visible=open<1;side.position.y=-open;
+      bridge.visible=reach>0;bridge.position.x=1.37-bridge.scale.x*(1-reach);
+      for(let i=0;i<2;i++){
+        const b=u+(i?.86:-.86)/span,w=carriers[i].position,l=legs[i];
+        w.x=l.position.x=liftX(b);w.z=l.position.z=dock.z+b*span;
+        w.y=l.position.y=liftY(b)-.76;l.scale.y=q.y-w.y;
+      }
+    };
+    move();
     const update=(t,age,seed,calm,round,dt)=>{
       work(t,age,round);
       pointer.rotation.z=calm?digit:BL.math.damp(pointer.rotation.z,digit,16,dt);
@@ -1291,7 +1372,11 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
+    const luggage=yield* baggage(root);yield;
     const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
+    const allAboard=()=>{
+      departure("NIGHT EXPRESS","ALL ABOARD");departure.face.scale.y=1;remaining=-1;
+    };
     const dispatch=(front,t,calm,speaker,block,age)=>{
       departure.face.scale.y=calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5)));
       miner.pose(t,calm,speaker===-2);
@@ -1311,7 +1396,7 @@
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };
-    return {shuttle,gate,reading,update,dial,mark,stars,engrave,dispatch};
+    return {shuttle,move,gate,luggage,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;
@@ -1321,5 +1406,5 @@
     const station=yield* pier(root,lite,vapour);
     return {root,train,station,hands,drive};
   };
-  BL.pokerRailway={build,vignette,alpine,liftX,liftY,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();
