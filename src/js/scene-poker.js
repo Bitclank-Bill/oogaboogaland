@@ -3426,6 +3426,11 @@
     finally { if (visitId === visit) { pendingLive = null; connecting = false; if (panel) { panel.setConnecting(false); updatePanel(); } } }
   };
   const action = (name, value, expectedVersion) => {
+    // Table shortcuts must not teleport a visitor out of the railway's camera and controls.
+    if ((journey?.aboard || journey?.moving) && ["den-sit", "watch-sit", "sit-chair", "quick", "join", "seat", "return", "practice"].includes(name)) {
+      hud.toast("Return to Station 21 before taking a table seat.");
+      return;
+    }
     if (blackjack?.active) { if (name === "den-sit" || name === "watch") hud.toast("Leave the blackjack table first."); return; }
     if(liftRide)return;
     if (name === "watch-close") { watch(-1); return; }

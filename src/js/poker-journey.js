@@ -87,7 +87,7 @@
     // A player standing beside a prop must not eclipse its inspection shot.
     let portraitHidden=false,deskWasOpen=false,bay=-1;
     const leaveBay=()=>{
-      if(bay>=0)valley.station.reading(bay);
+      if(bay>=0)valley?.station.reading(bay);
       bay=-1;
     };
     const restoreBody=()=>{if(portraitHidden){avatar.root.visible=true;portraitHidden=false;}};
@@ -113,7 +113,7 @@
     };
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss)");
-      if(first && !first.className && !["shift","case","machine","engine","ledger","edition"].includes(dialog.dataset.page))first.className="rail-primary";
+      if(first && !first.className && !["shift","case","machine","engine","ledger","edition"].includes(dialog.dataset.page))first.className="poker-primary";
       dialog.scrollTop=0;
       dialog.querySelector("h2").focus({preventScroll:true});
     };
@@ -127,7 +127,7 @@
       aboard=false;transfer=-1;position(edge+x,z);pilot.setActive(true);pilot.controls.reset();
       pilot.resetCamera();pilot.turnToward(edge+4,1.2,4);
       if(coach)coach.root.visible=false;
-      valley.station.shuttle.visible=false;
+      if(valley)valley.station.shuttle.visible=false;
     };
     const board=()=>{
       close();pilot.setActive(false);transfer=0;elapsed=0;chapter=-1;seen=0;loops=0;
@@ -246,6 +246,7 @@
     // Each bay can be operated independently, or visited in order. Only
     // the local demonstration panel changes. The chain register stays live.
     const experiment=i=>{
+      if(!valley)return;
       start("engine",lessons[i][0]);bay=i;
       dialog.querySelector("small").textContent="BITCOIN FOUNDRY   /   "+(i+1)+" OF 5";
       write("p",lessons[i][1]);
@@ -301,7 +302,7 @@
       if(i<4)button("Next · "+engines[i+1],()=>{
         position(edge+32,3.4+(i+1)*6.3);pilot.resetCamera();pilot.turnToward(edge+36,1.34,p.z);
         experiment(i+1);
-      }).className="rail-primary";
+      }).className="poker-primary";
       button("Work a shift",mine);
       const tools=fold("Network, ticket and ceremony");
       button("Network readings",network);button("My ticket",register);tourButton();collect(tools);
@@ -355,7 +356,7 @@
       button(aboard?"Set the brake experiment":"Take this bill aboard",()=>{
         renewal=choice;
         if(aboard)carriage();else board();
-      }).className="rail-primary";
+      }).className="poker-primary";
       button("Back",()=>aboard?carriage():station());
       done();
     };
@@ -437,13 +438,13 @@
           sound(3,5);
         }
         status.textContent=sealCount()+"/11 punched · "+d[6];
-        status.className="rail-success";next.className="rail-primary";
+        status.className="rail-success";next.className="poker-primary";
         if(t.seals===E.sealMask)button("See the clock",()=>{travel(12);wind();});
         punch.hidden=true;
         for(const b of choices)b.disabled=true;
         next.focus({preventScroll:true});
       });
-      punch.className="rail-primary";punch.disabled=true;
+      punch.className="poker-primary";punch.disabled=true;
       const next=button(i===11?"Last car":"Next car",()=>{travel(i+1);if(i<11)operate();});
       const back=button("Ledger",ledger);
       const actions=write("div","");actions.className="rail-actions";
@@ -610,7 +611,7 @@
     const height=()=>Math.max(BL.chain.snapshot.height||0,BL.mempool.state.height||0);
     const near=()=>{
       if(preview>=0 || tour>=0)return "RETURN";
-      if(dialog.open || transfer>=0 || avatar.hop>.18)return "";
+      if(!valley || dialog.open || transfer>=0 || avatar.hop>.18)return "";
       if(aboard)return avatar.camp.seat?"STAND":car?"EXPLORE":"CAB";
       const x=p.x-edge;
       if(x< -2 || avatar.camp.seat || Math.abs(p.y-avatar.baseY)>.22)return "";
@@ -729,21 +730,21 @@
       const tone=b<.8?0:b<4?1:b<8?2:3;
       if(tone!==brakeBeat){
         brakeBeat=tone;
-        if(tone===0)sound(1);
+        if(tone===0)audio.rail(1,cab,-1.92,0);
         if(tone===2){
-          extra=brakeCars||Math.min(4,extra+1);sound(2);
-          hud.toast(brakeCars?"Annual interest rises from $2 to $"+(2+brakeCars)+" · "+plural(brakeCars,"interest car"):"CLUNK · Another interest car. You’re not the first to try.");
+          extra=brakeCars||Math.min(4,extra+1);audio.rail(2,cab,-1.92,0);
+          if(aboard || !roof && p.x>=edge && p.x<edge+14 && Math.abs(p.z)<12 && Math.abs(p.y-avatar.baseY)<.5)hud.toast(brakeCars?"Annual interest rises from $2 to $"+(2+brakeCars)+" · "+plural(brakeCars,"interest car"):"CLUNK · Another interest car. You’re not the first to try.");
         }
-        if(tone===3 && b<9)sound(0);
+        if(tone===3 && b<9)audio.rail(0,cab,-1.92,0);
         if(coach && tone===2 && brakeCars)coach.gauge("INTEREST DUE","$2 TO $"+(2+brakeCars)+" PER YEAR");
         else if(coach)coach.gauge(tone===3?"EMERGENCY BRAKE":tone===2?"INTEREST DUE":"BRAKING",tone===3?"PULL TO STOP THE TRAIN":"PRESSURE RISING");
       }
       const beat=age<0 || age>=30?-1:age<3?0:age<9?1+Math.floor((age-3)/1.2):age<22?6:age<26?7:8;
       if(phase!==beat){
         phase=beat;
-        if(beat>=1 && beat<=5)sound(3,beat+(seed&3));
-        if(beat===7)sound(2);
-        if(beat===8)sound(0,seed%5);
+        if(beat>=1 && beat<=5)audio.rail(3,edge+32,3.4+(beat-1)*6.3,beat+(seed&3));
+        if(beat===7)audio.rail(2,edge+32,20,0);
+        if(beat===8)audio.rail(0,edge+32,20,seed%5);
       }
       // Integrate the brake deficit, then regain timetable phase over the next 12 s.
       const lag=b<0 || b>=20?0:b<2?b*b/4:b<5?b-1:b<8?4+(b-5)-(b-5)**2/6:5.5*(20-b)/12;
