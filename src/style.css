@@ -3672,6 +3672,19 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   grid-template-columns: 1fr auto 116px;
 }
 
+/* The boat menu at a dock's rowboat ring: a row a boat, those not yet the visitor's to take greyed out. */
+.keep-boats {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.keep-boats-list li {
+  grid-template-columns: 1fr 96px;
+}
+
+.keep-boats-list li.keep-boat-locked .keep-shop-info {
+  opacity: 0.5;
+}
+
 .keep-wright-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

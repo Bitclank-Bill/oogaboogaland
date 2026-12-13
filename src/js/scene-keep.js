@@ -448,7 +448,7 @@
       at.x = at.home.x; at.z = at.home.z; at.yaw = at.home.yaw;
       return shipRig(at, i);
     });
-    // The visitors' own ships (`spawnShip`), a few of each of the stands' kinds built once and put away far out of
+    // The visitors' own ships (`launch`), a few of each of the stands' kinds built once and put away far out of
     // the land until one is wanted (`POOL`): this visitor's own, and the nearest of the other players' (`shipsSync`).
     s.stands = s.ships.filter((w) => w.at.stand);
     s.pool = [];
@@ -6149,7 +6149,13 @@
     f.seat.walkAt.x = spot.x; f.seat.walkAt.z = spot.z; f.seat.floor = spot.g; f.seat.lockMovement = false;
     return false;
   };
+  // A rowboat stand's ring opens the boat menu (`boatMenu`); the visitor's own rowboat, moored, is sat in at once.
   const board = (f, anywhere = false) => {
+    if (!f) return false;
+    if (f.stand) { if (f.state !== "moored" || f.seat.sitter || !people) return false; return openBoats(f); }
+    return boardRow(f, anywhere);
+  };
+  const boardRow = (f, anywhere = false) => {
     if (!f) return false;
     // A stand: the visitor's own rowboat put out from beside it (their old one, wherever it lies, gone).
     if (f.stand) {
@@ -6503,6 +6509,65 @@
     if (!pilot || talk.open || yard.shown) return false;
     pilot.setMenuOpen(true);
     yard.open(tab, () => { if (pilot) pilot.setMenuOpen(false); });
+    return true;
+  };
+  // The boat menu (`#keep-boats`): opened from the white ring beside any dock's rowboat (`board`), a row for each boat
+  // the visitor might take, those they may not yet greyed out with what it takes (`mayTake`, the same rules a helm
+  // keeps). Choosing one puts them at its oars or its helm (`launch`), the Ooga held still while it is open.
+  const boatMenu = (() => {
+    let dialog = null, list = null, close = null, from = null, onClose = null;
+    const row = (name, about, needs, label, kind, enabled) => {
+      const li = document.createElement("li"), info = document.createElement("div"), n = document.createElement("span"), a = document.createElement("span"), r = document.createElement("span"), b = document.createElement("button");
+      info.className = "keep-shop-info"; n.className = "keep-shop-name"; n.textContent = name;
+      a.className = "keep-wright-about"; a.textContent = about;
+      r.className = "keep-shop-next"; r.textContent = needs;
+      b.type = "button"; b.textContent = label; b.disabled = !enabled; b.dataset.boat = kind;
+      if (!enabled) li.className = "keep-boat-locked";
+      info.append(n, a, r); li.append(info, b);
+      return li;
+    };
+    const draw = () => {
+      list.textContent = "";
+      list.append(row("Rowboat", "Paddled by hand · no guns. One waits at every dock.", "", "Row", "row", true));
+      const mine = scene && scene.mine ? shipClass(scene.mine) : null;
+      for (const cls of PROG.SHIP_CLASSES) {
+        const why = mayTake(cls);
+        const needs = why === "cannon" ? "Finish Leif's Cannon Basics to sail her." : why === "buy" ? (() => { const B = PROG.canBuyShip(progress.state, cls); return `Buy her from Old Gunnar: ship level ${B.ship}${B.level > 1 ? `, level ${B.level}` : ""}, ${BL.game.formatLarge(B.price)} bananas.`; })() : mine === cls ? "Yours, at sea: she is brought here." : "";
+        list.append(row(YARD_NAMES[cls], SHIP_ABOUT[cls], needs, why ? "Locked" : "Sail", cls, !why));
+      }
+    };
+    const click = (e) => {
+      const b = e.target.closest("button[data-boat]");
+      if (!b || b.disabled || !from) return;
+      const f = from, kind = b.dataset.boat;
+      if (audio) audio.click(false);
+      // Shut first, and the Ooga let go at once (the dialog's close event comes later), before it is seated.
+      shut(); if (pilot) pilot.setMenuOpen(false);
+      if (kind === "row") boardRow(f, true); else launch(kind, f);
+    };
+    const shut = () => { if (dialog && dialog.open) dialog.close(); };
+    const closed = () => { from = null; if (onClose) { const f = onClose; onClose = null; f(); } };
+    const outside = (e) => { if (e.target === dialog) shut(); };
+    return {
+      get shown() { return !!dialog && dialog.open; },
+      open(f, after) {
+        if (dialog && dialog.open) return;
+        dialog = document.getElementById("keep-boats"); list = document.getElementById("keep-boats-list"); close = document.getElementById("keep-boats-close");
+        from = f; onClose = after;
+        list.addEventListener("click", click); close.addEventListener("click", shut); dialog.addEventListener("close", closed); dialog.addEventListener("click", outside);
+        draw(); dialog.showModal();
+      },
+      dispose() {
+        if (!dialog) return;
+        list.removeEventListener("click", click); close.removeEventListener("click", shut); dialog.removeEventListener("close", closed); dialog.removeEventListener("click", outside);
+        onClose = null; shut(); dialog = list = close = from = null;
+      }
+    };
+  })();
+  const openBoats = (f) => {
+    if (!pilot || talk.open || yard.shown || boatMenu.shown) return false;
+    pilot.setMenuOpen(true);
+    boatMenu.open(f, () => { if (pilot) pilot.setMenuOpen(false); });
     return true;
   };
   // Talking to Old Gunnar: a greeting the first time a visit, then his quests' tab; a quest met is handed in.
@@ -7185,7 +7250,7 @@
     st.x = g.x + sn * a; st.z = g.z + cs * a; st.y = w.node.position.y + g.helm.y + KM.HELM.y * S.hs; st.ry = g.yaw;
     // Her green circle shows only while her helm is free and she is afloat.
     // Moored at her dock, she is boarded from its circle instead.
-    const home = !!S.dock && atHome(w), free = !st.sitter && !S.remote && !S.npc && S.sink < 0;
+    const home = !!S.dock && atHome(w), free = !st.sitter && !S.remote && !S.npc && !S.scenery && S.sink < 0;
     if (S.stand) S.stand.visible = free && !home;
     if (S.dock) S.dock.node.visible = free && home;
     if (st.sitter) { const p = st.sitter.root.position; p.x = st.x; p.z = st.z; p.y = st.y + st.sitter.traits.height * 0.08; st.sitter.root.rotation.y = st.ry; }
@@ -7198,17 +7263,16 @@
     // The seat of a ship's gun this visitor mans (`manShipGun`), one for the page, moved to the gun.
     s.gunner = null;
     s.gunSeat = { kind: "shipgun", x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, allowWeapons: true, act: () => { leaveShipGun(); return true; } };
-    // The Oogas' ships: the shipyard's three stands, whose helms put out a visitor's own ship (`spawnShip`), the
-    // visitors' own (`s.pool`), and the castle's guards and the rowboat's escorts, which keep to their duty and are
-    // nobody's to sail (`npc`).
+    // The Oogas' ships: the shipyard's three stands, moored there as scenery (a visitor's own ship is put out from a
+    // dock's boat menu, `launch`, and the stands' helms are nobody's), the visitors' own (`s.pool`), and the castle's
+    // guards and the rowboat's escorts, which keep to their duty and are nobody's to sail (`npc`).
     s.fleet = s.ships.filter((w) => w.at.role !== "raider");
     s.fleet.forEach((w, i) => {
-      const g = w.at, big = g.kind === "galleon", C = big ? SAIL.galleon : g.scale < 0.2 ? SAIL.small : SAIL.large, m = g.scale, hs = big ? 1.2 : clamp(g.scale * 2.4, 0.45, 0.9);
+      const g = w.at, big = g.kind === "galleon", C = big ? SAIL.galleon : g.scale < 0.2 ? SAIL.small : SAIL.large, m = g.scale, hs = big ? 1.2 : clamp(g.scale * 2.4, 0.45, 0.9), scenery = g.stand && !w.inst;
       const wheel = createNode({ geometry: KM.helm(), position: { x: 0, y: g.helm.y / m, z: g.helm.a / m }, scale: { x: hs / m, y: hs / m, z: hs / m } });
       addChild(w.node, wheel);
-      input.add(wheel, { kind: "keep-helm", index: i }, { radius: 1.3 });
-      targets.push(wheel);
-      w.sail = { C, hs, npc: g.role === "guard" || g.role === "escort", emblemDue: false, away: false, v: 0, w: 0, hp: g.hull, sink: -1, cast: 0, side: 0, train: 0, elev: 0.15, tx: 0, tz: 0, aimed: false, ashore: false, shoreAt: -1, acts: SHIP_ACTS.map(() => ({ on: 0, wait: 0 })), rip: -1, ripSide: 0, ripT: 0, carried: false, from: { ship: true },
+      if (!scenery) { input.add(wheel, { kind: "keep-helm", index: i }, { radius: 1.3 }); targets.push(wheel); }
+      w.sail = { C, hs, npc: g.role === "guard" || g.role === "escort", scenery, emblemDue: false, away: false, v: 0, w: 0, hp: g.hull, sink: -1, cast: 0, side: 0, train: 0, elev: 0.15, tx: 0, tz: 0, aimed: false, ashore: false, shoreAt: -1, acts: SHIP_ACTS.map(() => ({ on: 0, wait: 0 })), rip: -1, ripSide: 0, ripT: 0, carried: false, from: { ship: true },
         guns: g.guns.map(([a, c, y, size]) => ({ a, c, y, size, side: c > 0 ? 1 : -1, wait: 0 })),
         seat: { kind: "helm", x: 0, y: 0, z: 0, floor: 0, ry: 0, ground: false, sitter: null, walkAt: { x: 0, z: 0 }, lockMovement: false, keepEquipment: true, act: () => { leaveHelm(); return true; } } };
       // Where she is mended (keep-layout.js `ship.mend`): at each place a ring glowing on the deck, a soft light
@@ -7224,12 +7288,12 @@
       });
       // Where to stand to take her helm: the boarding place's white ring, the same size (`boardMark`), on her deck at the
       // helmsman's place (the reach it is taken from is `helmZone`'s).
-      w.sail.stand = boardMark(w.node, 0, (g.helm.y + 0.08) / m, (g.helm.a + KM.HELM.z * hs) / m, 1 / m);
+      if (!scenery) w.sail.stand = boardMark(w.node, 0, (g.helm.y + 0.08) / m, (g.helm.a + KM.HELM.z * hs) / m, 1 / m);
       // A ship moored at a dock is boarded from it: a white ring on the dock close beside her, nearest her helm, where
       // Space takes her helm (`dockSpot`, `nearHelm`).
       // It is half the reach across, a glowing green ring with a fence of short green beams turning round its edge
       // (`boardUpdate`), as the wand's loadup's ring is, without its rune.
-      if (g.role === "docked") {
+      if (g.role === "docked" && !scenery) {
         const d = dockSpot(g);
         if (d) w.sail.dock = { x: d.x, y: d.y, z: d.z, node: boardMark(root, d.x, d.y + 0.06, d.z) };
       }
@@ -7331,7 +7395,7 @@
     if (!scene || !scene.fleet || scene.sail) return null;
     for (let i = 0; i < scene.fleet.length; i++) {
       const w = scene.fleet[i], S = w.sail;
-      if (S.remote || S.npc || (w.inst && !w.inst.own)) continue;
+      if (S.remote || S.npc || S.scenery || (w.inst && !w.inst.own)) continue;
       if (S.dock && !S.seat.sitter && S.sink < 0 && atHome(w) && Math.hypot(x - S.dock.x, z - S.dock.z) < DOCK_BOARD.r && Math.abs(feet - S.dock.y) < 0.6) { helmFromDock = true; return w; }
       // The visitor's own, left alongside a dock or a shore: boarded from beside her.
       if (w.inst && !S.seat.sitter && S.sink < 0 && L.shipTop(x, z) === null && Math.abs(feet - L.SEA - w.at.helm.y) < BOARD_SHIP.rise) {
@@ -7345,9 +7409,58 @@
     return null;
   };
   const CAST_CLEAR = 2;
+  // What keeps the visitor from sailing a ship of class `cls`: "buy" (the great longship and the galleon are bought
+  // from Old Gunnar), "cannon" (none of Leif's longships until his Cannon Basics is done), or null; on a debug page
+  // nothing (`DEBUG_BUY`). The boat menu and every helm ask the same.
+  const mayTake = (cls) => {
+    if (DEBUG_BUY) return null;
+    if (cls !== "small" && !progress.owns(cls)) return "buy";
+    if (quests.stage("cannon") !== "done") return "cannon";
+    return null;
+  };
+  // Clear water a little off the dock the rowboat stand `f` lies by, for a ship of class `cls`: out from the dock's
+  // nearest point through the berth, `LAUNCH.from` to `to` m in `step`s, at each bow out to sea or lying along the
+  // dock either way, and `side` m to either side, the first where she fouls nothing (`sailFoul`); null if there is none.
+  const LAUNCH = { from: 8, to: 70, step: 3, side: [0, 10, -10] }, LAUNCH_AT = { x: 0, z: 0, yaw: 0 }, LAUNCH_DOCK = { x: 0, z: 0, y: 0, d: 0 };
+  const launchSpot = (cls, f) => {
+    const rig = scene.pool.find((w) => shipClass(w) === cls);
+    if (!rig) return null;
+    let ux = Math.sin(f.yaw), uz = Math.cos(f.yaw);
+    if (L.nearDock(f.x, f.z, 30, LAUNCH_DOCK)) { const dx = f.x - LAUNCH_DOCK.x, dz = f.z - LAUNCH_DOCK.z, l = Math.hypot(dx, dz); if (l > 0.3) { ux = dx / l; uz = dz / l; } }
+    const out = Math.atan2(ux, uz), yaws = [out, out + Math.PI / 2, out - Math.PI / 2], I = rig.inst, clear = I.clear;
+    // Tested clear of every ship, her own stand too.
+    I.clear = true;
+    try {
+      for (let d = LAUNCH.from + rig.at.beam; d <= LAUNCH.to; d += LAUNCH.step) {
+        for (const side of LAUNCH.side) {
+          const x = f.x + ux * d + uz * side, z = f.z + uz * d - ux * side;
+          for (const yaw of yaws) if (sailFoul(rig, x, z, yaw, scene) === 0) { LAUNCH_AT.x = x; LAUNCH_AT.z = z; LAUNCH_AT.yaw = yaw; return LAUNCH_AT; }
+        }
+      }
+    } finally { I.clear = clear; }
+    return null;
+  };
+  // A ship of class `cls` chosen from the boat menu at the stand `f`: put out a little off the dock (or the visitor's
+  // own of that class brought there as she is), and the visitor sat at her helm.
+  const launch = (cls, f) => {
+    const cave = people && people.player;
+    if (!cave || !scene || scene.sail || mayTake(cls)) return false;
+    const at = launchSpot(cls, f);
+    if (!at) { hud.toast("There's no clear water for her here. Try another dock."); return false; }
+    let w = scene.mine && shipClass(scene.mine) === cls ? scene.mine : null;
+    if (w) raiseShip(w, at.x, at.z, at.yaw, w.sail.hp);
+    else {
+      if (scene.mine) { retireShip(scene, scene.mine); hud.toast("Your other ship goes back to the shipyard."); }
+      w = ownShip(scene, cls, at.x, at.z, at.yaw);
+      if (!w) { hud.toast("Every ship of that kind is out. Try again in a moment."); return false; }
+    }
+    w.inst.clear = true;
+    keepMine(scene);
+    return takeHelm(w, true);
+  };
   const takeHelm = (w, anywhere = false) => {
     const cave = people && people.player;
-    if (!cave || scene.sail || w.sail.sink >= 0 || w.sail.npc) return false;
+    if (!cave || scene.sail || w.sail.sink >= 0 || w.sail.npc || w.sail.scenery) return false;
     // Another player's ship is theirs to steer.
     if (w.inst && !w.inst.own) { hud.toast(`That's ${w.inst.name || "another player"}'s ship. You can ride along or man one of her guns.`); return false; }
     // The great longships and the galleon are bought from Old Gunnar in the Shipwright's Hall once the ship level allows (keep-progress.js
@@ -7355,22 +7468,16 @@
     const cls = shipClass(w);
     // A ShipWars ship is her captain's for the match, whatever they own; on a debug page every helm is open (`DEBUG_BUY`),
     // bought or not and with or without Leif's quest, for testing.
-    if (!w.sw && !DEBUG_BUY && cls !== "small" && !progress.owns(cls)) {
+    const why = w.sw ? null : mayTake(cls);
+    if (why === "buy") {
       const B = PROG.canBuyShip(progress.state, cls), what = cls === "galleon" ? "The galleon" : "The great longships";
       hud.toast(`${what} must be bought from Old Gunnar in the Shipwright's Hall first: ship level ${B.ship}${B.level > 1 ? ` and level ${B.level}` : ""}, ${B.price} bananas.`);
       return false;
     }
     // Not even the small ones until Leif's first quest, Cannon Basics, is done.
-    if (!w.sw && !DEBUG_BUY && quests.stage("cannon") !== "done") {
+    if (why === "cannon") {
       hud.toast("Leif's longships aren't yours to sail yet. Finish Leif's Cannon Basics first.");
       return false;
-    }
-    // A stand's helm puts out the visitor's own ship of her kind from her berth, the stand staying for the next.
-    if (w.at.stand) {
-      const own = spawnShip(scene, w);
-      if (!own) { hud.toast("Every ship of that kind is out. Try again in a moment."); return false; }
-      w = own;
-      hud.toast("Your own ship, put out from the shipyard. Leave her anywhere to come back to her; she is gone if she sinks or is left an hour.");
     }
     const S = w.sail;
     // Stood up again where they are, until the helm is left somewhere else.
@@ -7602,8 +7709,8 @@
     for (let i = 0; i < S.guns.length; i++) S.guns[i].wait = 0;
   };
   // ---------- the visitors' own ships ----------
-  // Each player sails a ship of their own (`inst`), put out from one of the shipyard's stands (`spawnShip`), which
-  // stays at its berth for the next: one ship a player, of any kind, and one rowboat. Their own is `s.mine`, sailed and
+  // Each player sails a ship of their own (`inst`), put out from a dock's boat menu (`launch`), of one of the shipyard's
+  // stands' kinds, which stay at their berths as scenery: one ship a player, of any kind, and one rowboat. Their own is `s.mine`, sailed and
   // mended on this page, its hull this page's to say, and told to the land (`shareShip`); every other player's within
   // `SHOW` m is a copy put out from the page's pool (`POOL` of each kind) and eased to where its owner's page says it
   // lies (`shipsSync`), nobody's helm here but anyone's to walk aboard, ride and man a gun of. One sunk, brought back
@@ -7670,13 +7777,6 @@
     if (s.mine === w) s.mine = null;
     shipSent = null;
     keepMine(s);
-  };
-  // A stand's helm taken: the visitor's own ship of its kind put out from its berth, their old one (of any kind) gone.
-  const spawnShip = (s, stand) => {
-    if (s.mine) { const was = shipClass(s.mine); retireShip(s, s.mine); if (was !== shipClass(stand)) hud.toast("Your other ship goes back to the shipyard."); }
-    const H = stand.at.home, w = ownShip(s, shipClass(stand), H.x, H.z, H.yaw);
-    if (w) keepMine(s);
-    return w;
   };
   // The visitor's ship as this page last left it, put out again as the scene is built (`world.keepShips`), and
   // whether the land's object is still to be asked about it (`s.askShip`: nothing kept on this page yet).
@@ -9953,10 +10053,10 @@
         const w = scene && scene.fleet[o.index];
         if (w && w.sail.npc) return "A ship of the castle's fleet, at her duty";
         if (w && w.inst && !w.inst.own) return `${w.inst.name || "Another player"}'s ship · climb aboard to ride or man a gun`;
-        if (w && w.at.stand) return "A ship of the shipyard · take her helm to put out your own";
+        if (w && w.at.stand) return "A ship of the shipyard · put out your own from a dock's rowboat ring";
         return "Your ship's helm · take it to sail her and fire her guns";
       }
-      if (o.kind === "keep-ferry") { const f = scene && scene.ferries[o.index]; return f && f.stand ? "A rowboat · get in to put out your own and paddle wherever you like" : f && f.state === "moored" ? "Your rowboat · sit in it and paddle wherever you like" : "Your rowboat"; }
+      if (o.kind === "keep-ferry") { const f = scene && scene.ferries[o.index]; return f && f.stand ? "A rowboat · stand in its white ring and board to choose a boat" : f && f.state === "moored" ? "Your rowboat · sit in it and paddle wherever you like" : "Your rowboat"; }
       return o.kind === "keep-arch" ? "₿IFRÖST · the way back" : "";
     };
     Object.assign(hooks, {
@@ -10619,7 +10719,7 @@
       else if (seat) { hud.setAct("SIT"); actPrompt = true; }
       else if (boat) {
         hud.setAct("BOARD"); actPrompt = true;
-        if (elapsed - s.hinted > 2.5) { s.hinted = elapsed; hud.hint(COARSE ? "Tap BOARD to sit in the boat" : "Space: sit in the boat", 3200); }
+        if (elapsed - s.hinted > 2.5) { s.hinted = elapsed; hud.hint(COARSE ? "Tap BOARD to choose a boat" : "Space: choose a boat", 3200); }
       } else {
         if (actPrompt) { actPrompt = false; pilot.showAct(); }
         if (s.near) { hud.hideHint(); s.hinted = -Infinity; }
@@ -10781,7 +10881,7 @@
     weaponReveal.stop();
     for (const id of ["keep-quest-banner", "keep-area", "keep-keys"]) { const el = document.getElementById(id); el.hidden = true; el.removeAttribute("data-show"); }
     health.hide();
-    levelCard.hide(); yard.dispose(); BL.keepLink.onLevelUp = null; BL.keepMap.unbind();
+    levelCard.hide(); yard.dispose(); boatMenu.dispose(); BL.keepLink.onLevelUp = null; BL.keepMap.unbind();
     hullHide();
     hud.dispose();
     scene = hud = hooks = input = pilot = fx = people = avatar = playerWorld = canvas = null;
