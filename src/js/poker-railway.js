@@ -5,7 +5,8 @@
   const BL=window.BL, M=BL.models, S=BL.scene, pi=Math.PI, edge=BL.pokerTerrace.outer(0), cab=210;
   const iron="#171c22", blue="#173436", copper="#905537", gold="#c89a58", wood="#412526",
     red="#56212a", glass="#7dbdb4", fire="#f79b49", cream="#f4dcab";
-  const engines=["Genesis","Proof","Difficulty","Halving","Consensus"];
+  const engines=["Block header","Proof of work","Difficulty","Halving","Full node"];
+  const prompts=["CHANGE A NUMBER","BEAT THE TARGET","ADJUST THE ODDS","HALVE NEW BTC","CHECK THE REWARD"];
   const cars=["The Sovereign","Treasury","Interest","Entitlements","Healthcare","Defense","Federal Reserve",
     "Bond market","Tax office","Parliament","Dining car","Observation","The last car"];
   const box=(x,y,z,w,h,d,color,emissive=.28)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
@@ -717,7 +718,7 @@
       }
     }
     flush();yield;
-    p.push(box(8,.58,-4.71,2.62,.69,.058,copper),box(8,.58,-4.67,2.49,.61,.053,blue),
+    p.push(box(8,2.98,-5.09,3.26,.88,.18,wood),box(8,.58,-4.71,2.62,.69,.058,copper),box(8,.58,-4.67,2.49,.61,.053,blue),
       box(8,2.41,-5.22,3.2,.143,.39,copper),box(8,2.5,-5.22,3.26,.074,.44,gold));
     for(const s of [-1,1]){
       for(let j=0;j<4;j++)p.push(drum(8+s*(.72+j*.215),1.03,-5.17,.027,1.32,gold));
@@ -732,21 +733,21 @@
     }
     p.push(drum(8.51,1.068,-4.88,.13,.071,iron),drum(8.51,1.14,-4.88,.099,.11,gold),
       drum(8.51,1.25,-4.88,.033,.072,cream),box(7.64,1.079,-4.9,.47,.052,.29,cream));
-    board(root,8,.58,-4.61,0,2.25,.53,"TICKETS");
+    board(root,8,.58,-4.61,0,2.25,.53,"STATION 21");
     flush();yield;
-    const departure=board(root,11.94,3.06,-6.67,0,3.63,.77,"NIGHT EXPRESS","BOARD NOW");
+    const bays=[],departure=board(root,11.8,3,-6.53,0,3.23,.79,"NIGHT EXPRESS","BOARD NOW");
     let remaining=-1;
     board(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN   /   FOUNDRY");
 
-    board(root,9.95,4.07,-6.75,0,6.7,1.02,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE   •   INSPIRED BY LYN ALDEN");
-    board(root,8.14,2.91,-6.73,0,3.52,.94,"BALANCED BUDGET","DELAYED INDEFINITELY");
-    board(root,9.9,3,1.03,0,5.75,.79,"BOARD AHEAD    /    FOUNDRY RIGHT");
+    board(root,10,4.36,-6.55,0,6.82,1.04,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE   •   INSPIRED BY LYN ALDEN");
+    board(root,8,2.99,-4.978,0,3.19,.79,"TICKET OFFICE","SOVEREIGN   /   PLATFORM 21");
+    board(root,11.82,3,1.03,0,3.12,.63,"BOARD AHEAD");
     board(root,13.87,1.68,-2,-pi/2,3.7,.81,"EXPRESS SHUTTLE","BOARD HERE");
     flush();yield;
     for(let j=0;j<5;j++){
       const z=3.4+j*6.3;
       p.push(box(35.45,.014,z,1.76,.027,1.97,blue),box(35.45,.031,z,1.57,.016,1.76,"#206267",.74));
-      board(root,36.32,1.27,z,-pi/2,2.75,.68,(j+1)+"  "+engines[j].toUpperCase(),["POWER","COOLING","RIGS","POOL","NODE"][j]);
+      bays.push(board(root,36.32,1.27,z,-pi/2,2.75,.68,(j+1)+"  "+engines[j].toUpperCase(),prompts[j]));
       arch(p,32,0,z-3,4.91,4.65,.42);
       p.push(box(32,8.67,z,.26,.34,6.4,copper),box(28.25,4.03,z,.18,.18,6.4,gold));
       flush();yield;
@@ -896,7 +897,7 @@
       }
       cashier.pose(t,calm,speaking,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
     };
-    return {shuttle,update,dial,mark,stars,engrave,dispatch};
+    return {shuttle,reading:(j,line)=>bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]),update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;

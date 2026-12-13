@@ -3,6 +3,20 @@
   "use strict";
   const BL=window.BL, {edge,cab}=BL.pokerRailway;
   const subsidy=h=>Math.floor(5e9/2**Math.floor(h/210000));
+  // Rebuild Bitcoin's first 80-byte header from the Genesis room fields.
+  // One candidate per click. Display the digest in block explorer byte order.
+  const genesisHash=nonce=>{
+    const header=new Uint8Array(80),fields=new DataView(header.buffer);
+    const root="4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
+    fields.setUint32(0,1,true);
+    for(let i=0;i<32;i++)header[67-i]=parseInt(root.slice(i*2,i*2+2),16);
+    fields.setUint32(68,1231006505,true);
+    fields.setUint32(72,0x1d00ffff,true);
+    fields.setUint32(76,nonce,true);
+    const hash=BL.lifehash.sha256;
+    return Array.from(hash(hash(header)).reverse(),n=>n.toString(16).padStart(2,"0")).join("");
+  };
+  const genesisTarget="00000000ffff"+"0".repeat(52);
   const issued=h=>{
     let sats=0;
     for(let n=0;n<=h && subsidy(n);n+=210000)sats+=subsidy(n)*Math.min(210000,h-n+1);
@@ -66,5 +80,5 @@
     }
     return false;
   };
-  BL.pokerDispatch={clear,subsidy,issued,staff,budget,shift,weather};
+  BL.pokerDispatch={clear,genesisHash,genesisTarget,subsidy,issued,staff,budget,shift,weather};
 })();

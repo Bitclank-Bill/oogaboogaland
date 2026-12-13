@@ -76,13 +76,20 @@
       }
       // Smoked glass shade below a crown of scalloped brass.
       dome.push(box(s*.175,.14,0,.02,.34,.02,copper));
-      for(let j=0;j<3;j++){
-        const t=.1+j*.071;
-        cloth.push(beam(s*t,0,0,s*(t*.5),1.23,.077,.12,j%2?"#ac3540":"#61192f"),
-          beam(s*(t*.5),1.23,.077,s*(t*1.4),1.89,0,.14,j%2?"#a54237":"#63172c"));
-      }
-      cloth.push(beam(s*.12,1.18,.156,s*.32,.78,.17,.03,gold),box(s*.32,.732,.17,.049,.139,.05,cream));
+      cloth.push(beam(s*.09,1.19,.163,s*.227,.94,.171,.019,gold),
+        drum(s*.227,.84,.171,.034,.104,brass),drum(s*.227,.931,.171,.039,.027,gold));
     }
+    // A single pleated surface. Taper the folds at the tie so no strips
+    // intersect where the fabric gathers.
+    const velvet=M.geometry();
+    for(let j=0;j<=32;j++){
+      const u=j/16-1,fold=Math.cos(j*pi/2);
+      for(const [y,w,z] of [[0,.31,.07],[.42,.298,.064],[1.03,.184,.043],[1.21,.139,.024],[1.42,.186,.045],[1.88,.332,.068]]){
+        const k=M.pushVert(velvet,u*w,y,.077+z*fold);
+        if(j && k%6)M.face(velvet,[k-7,k-1,k,k-6],fold>0?[145,41,51]:[99,24,44],{emissive:.32});
+      }
+    }
+    cloth.push(velvet,box(0,1.88,.053,.724,.082,.21,brass),box(0,1.817,.053,.67,.041,.207,copper));
     for(let j=0;j<10;j++){
       const a=j*pi/5,x=.196*Math.sin(a),z=.196*Math.cos(a),y=j%2?-.19:-.13;
       dome.push(beam(x,.33,z,x*.97,-.01,z*.97,.018,gold),beam(x,0,z,x*.64,y,z*.64,.029,cream,1),
@@ -90,7 +97,7 @@
     }
     dome.push(drum(0,.024,0,.18,.26,cream,1),drum(0,.3,0,.24,.057,gold),drum(0,0,0,.22,.041,brass),
       drum(0,.345,0,.053,.31,brass),drum(0,.592,0,.27,.083,copper),drum(0,-.17,0,.076,.174,amber,.97));
-    cloth.push(box(0,1.21,.04,.44,.095,.262,gold));
+    cloth.push(box(0,1.21,.069,.321,.079,.161,gold));
     yield;
     // Two straps, a pair of locks and a handle on each case in the rack.
     for(let j=0;j<3;j++){
@@ -648,8 +655,8 @@
       p.push(box(0,3.35,-4.93,6,.93,.14,wood));
       if(!i || i===12)p.push(box(0,1.89,i?4.94:-4.94,6,3.8,.15,blue));
       if(i){
-        board(car,0,3.35,-4.84,0,4,.69,"BACK  /  "+cars[i-1].toUpperCase());
-        board(car,0,3.35,-5.02,pi,4,.69,i+"  /  "+cars[i].toUpperCase());
+        board(car,0,3.23,-4.665,0,2.73,.54,i===1?"ENGINE CAB":(i-1)+"  ·  "+cars[i-1].toUpperCase());
+        board(car,0,3.23,-5.205,pi,2.73,.54,i+"  ·  "+cars[i].toUpperCase());
       }
       add(car,benches,2.28,0,-1.18);add(car,piping,2.28,0,-1.18);
       if(!i){
@@ -662,7 +669,7 @@
       }else{
         if(i<12){
           const exhibit=exhibits[i]=E.fit(car,i,kit),punched=!!(stamps&(1<<(i-1)));
-          exhibit.set(punched?E.cases[i][5]:E.start(i),punched);
+          exhibit.reset(punched);
           if(i===9 || i===7 || i===10){
             yield;
             guests[i]=yield* clerk(car,2.25,0,3.14,-pi/2,i);

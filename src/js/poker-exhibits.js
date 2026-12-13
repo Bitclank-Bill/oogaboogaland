@@ -7,17 +7,30 @@
   const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",jade="#18796b",amber="#ffae47";
   // The centre detent is the starting position unless it solves the exhibit.
   const cases=[null,
-    ["The balance","Borrow exactly enough to fund 14 coins of spending with 10 in the vault.","Borrow",["2 coins","4 coins","6 coins"],["2 SHORT","FUNDED","2 LEFT"],1,"The scales balance. Four coins of debt remain."],
+    ["The balance","Borrow exactly enough to fund 14 coins of spending with 10 in the vault.","Borrow",["2 coins","4 coins","6 coins"],["2 SHORT","FUNDED","2 LEFT"],1,"Borrowing covers the gap, but the treasury now owes four coins."],
     ["The escapement","Refinance 100 coins at 6% for one year. Set aside only the interest.","Reserve",["2 coins","4 coins","6 coins"],["SHORT 4","SHORT 2","PAID"],2,"The next turn costs six coins. The principal still rolls over."],
     ["The pension office","Three pensions pay 4 coins each. Workers contribute 7. Cover only the shortfall.","Top up",["5 coins","7 coins","9 coins"],["12 PAID","2 LEFT","4 LEFT"],0,"The three envelopes are full. Five coins came from outside the fund."],
     ["The night ward","Each nurse can tend three beds. Staff all eight beds with the smallest team.","Staff",["2 nurses","3 nurses","4 nurses"],["6 BEDS","9 BEDS","12 BEDS"],1,"Nine places cover eight patients, with room for one emergency."],
-    ["The dry dock","Two rescue vessels each need four new plates. The yard already holds three. Order exactly the rest.","Order",["3 plates","4 plates","5 plates"],["6 TOTAL","7 TOTAL","8 TOTAL"],2,"Both ships can sail. The order was committed before the next budget vote."],
-    ["The press","A bank starts with 6 reserve units and receives 4 when the central bank buys a bond. Set its new balance.","Reserves",["4 units","6 units","10 units"],["4 UNITS","6 UNITS","10 UNITS"],2,"The bank exchanged a bond for reserves. Treasury issued no new bond in this exchange."],
+    ["The dry dock","Two rescue boats need four plates each. Three are in stock. How many should the yard order?","Order",["3 plates","4 plates","5 plates"],["6 TOTAL","7 TOTAL","8 TOTAL"],2,"Both ships can sail. The order was committed before the next budget vote."],
+    ["The press","A bank has 6 units in reserve. The central bank buys a bond from it for 4 more. What is the new balance?","Reserves",["4 units","6 units","10 units"],["4 UNITS","6 UNITS","10 UNITS"],2,"The bank now holds 10 units. Bitcoin miners cannot add to their subsidy this way."],
     ["The auction","The bond pays 100 at maturity. Find the bid yielding the greatest return if it pays in full.","Bid",["80 coins","90 coins","95 coins"],["25%","11.1%","5.3%"],0,"A gain of 20 on 80 is 25%. Lower prices imply higher yields."],
     ["The till","The first 10 coins are exempt. Collect 20% on the rest of a 30 coin wage.","Collect",["2 coins","4 coins","6 coins"],["2 TAKEN","4 TAKEN","6 TAKEN"],1,"The taxable wage is 20. The worker keeps 26."],
     ["The division bell","Nine members vote. Three support the bill. Win a majority with the fewest additional votes.","Persuade",["1 member","2 members","3 members"],["4 TO 5","5 TO 4","6 TO 3"],1,"Five votes carry the motion. The new promises go into the next ledger."],
     ["The supper service","Your purse holds 6 tokens. Supper rose from 2 to 3 tokens per plate. Serve as many guests as you can afford.","Serve",["1 plate","2 plates","3 plates"],["3 LEFT","PAID","3 SHORT"],1,"First class fed three. At the new price the same purse feeds two."],
-    ["The observatory","The outer clocks count seconds. Find the clock that waits for a new Bitcoin block.","Select",["Left","Centre","Right"],["SOLAR","BLOCK","RAILWAY"],1,"The centre hand advances with observed height. Its next tick has no fixed appointment."]
+    ["The observatory","The outer clocks count seconds. Find the clock that waits for a new Bitcoin block.","Select",["Left","Centre","Right"],["SOLAR","BLOCK","RAILWAY"],1,"The centre hand counts blocks. Bitcoin’s subsidy changes every 210,000 ticks."]
+  ];
+  const hints=[null,
+    ["Spending still exceeds the vault plus your loan.","Borrow only the gap between 14 and 10."],
+    ["Six percent means six for every hundred.","Set aside only one year’s interest."],
+    ["Add all three pensions first.","Subtract the seven coins workers already paid."],
+    ["Two nurses can cover only six beds.","Can a smaller team cover eight beds?"],
+    ["The ships need eight plates in total. Include the three on hand.","Deduct the plates in stock."],
+    ["Add the new reserves to the six already in the bank.","Only four units were added."],
+    ["Compare what you pay with the same 100 at maturity.","The smallest bid leaves the largest gain."],
+    ["Apply 20% to the 20 taxable coins.","Leave the first ten coins untaxed."],
+    ["Four votes fall short of a majority.","You only need five votes in all."],
+    ["You still have three tokens for another plate.","Three meals cost nine tokens."],
+    ["That hand follows the sun. Look for the block counter.","That hand keeps railway time. Look for the block counter."]
   ];
   const palette=["#153345","#185047","#512634","#293e65","#10525b","#173454","#513259",
     "#1f4749","#692f2f","#332456","#70283b","#112e4a","#2d223b"];
@@ -66,7 +79,7 @@
   const fit=(car,i,kit)=>{
     const data=cases[i],stage=add(car,null,-2.32,0,0,pi/2),p=[],parts=[];
     add(stage,kit.frame);add(stage,enamel(palette[i]),0,2,-.371);
-    const read=board(stage,0,.46,.482,0,1.72,.58,data[0].toUpperCase(),data[4][start(i)]);
+    const read=board(stage,0,.46,.482,0,1.72,.58,data[0].toUpperCase());
     const seal=add(stage,kit.seal,0,2.76,-.25);
     const piece=(g,x,y,z)=>{const n=add(stage,g,x,y,z);parts.push(n);return n;};
     const mint=(x,y,z)=>drum(x,y,z,.136,.051,gold,.82);
@@ -175,7 +188,11 @@
       index=k;stamped=punched;seal.visible=stamped;
       read(data[0].toUpperCase(),data[4][k]);
     };
-    return {set,update,get index(){return index;},get stamped(){return stamped;}};
+    const reset=punched=>{
+      index=punched?data[5]:start(i);stamped=punched;seal.visible=stamped;
+      read(data[0].toUpperCase(),punched?"TICKET PUNCHED":"");
+    };
+    return {set,reset,update,get index(){return index;},get stamped(){return stamped;}};
   };
-  BL.pokerExhibits={cases,palette,sealMask,start,fit,casework,cog};
+  BL.pokerExhibits={cases,hints,palette,sealMask,start,fit,casework,cog};
 })();
