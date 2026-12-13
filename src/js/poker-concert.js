@@ -1277,12 +1277,14 @@
  const support=grasp(.038,thumbY,thumbZ);
  const fromThumb=(x,y,z)=>grasp(x,y,z).map((v,k)=>v-support[k]);
  const archHeight=x=>(cello?.12:.14)+(cello?.14:-.14)*x;
- const bowPalm=M.lathe({profile:[[0,-.211],[.077,-.195],[.105,-.158],[.124,-.113],
-   [.151,-.071],[.15,-.045],[.13,-.022],[.086,-.009],[0,-.003]],color:"#222123",emissive:.49,segments:16});
+ // Shape the whole back as one surface. Broaden the crown at the
+ // knuckles so the outer finger sockets sit inside it through a bow change.
+ const bowPalm=M.lathe({profile:[[0,-.211],[.077,-.195],[.105,-.158],[.128,-.113],
+   [.153,-.077],[.156,-.049],[.146,-.024],[.114,-.007],[0,.004]],color:"#222123",emissive:.49,segments:20});
  for(let j=0;j<bowPalm.verts.length;j+=3){
    const v=bowPalm.verts,x=v[j],along=v[j+1];
-   const lift=archHeight(x)-.61*v[j+2];
-   const p=fromThumb(x-.015+.11*along,lift+.05*along,along-.78*x*x+.07*x);
+   const lift=archHeight(x)-(.61+12*x*x)*v[j+2];
+   const p=fromThumb(x-.015+.11*along,lift+.05*along,along-.42*x*x+.055*x);
    v[j]=p[0];v[j+1]=p[1];v[j+2]=p[2];
  }
  const thumb=curvedFinger([[-.057,.117,-.147,.032],[-.038,.083,-.134,.052],
@@ -1296,17 +1298,7 @@
    beam(at(.124,.053),at(.207,.053),.03,"#ba965e",.53)];
  const bow=put(frame,M.merge(...frog));
  bow.quaternion=quat.create();
- // Blend the rounded knuckles into the back of the hand before each
- // finger leaves the palm. Keep the outside knuckles slightly lower.
- const ridge=[];
- for(let f=0;f<4;f++){
-   const x=.085-f*.071,arch=f===0 || f===3 ? .012 : 0;
-   const h=archHeight(x)-arch;
-   ridge.push(curvedFinger([[x*.73-.026,h+.026,-.144,.021],
-     [x*.9-.008,h+.047,-.095,.031],[x,h+.053,-.06,.033],
-     [x,h+.044,-.033,.032],[x,h+.019,-.014,.021]],"#2b2727",fromThumb));
- }
- const bowHeel=put(bow,M.merge(bowPalm,thumb,...ridge),...support);
+ const bowHeel=put(bow,M.merge(bowPalm,thumb),...support);
  bowHeel.quaternion=quat.create();
  // The middle finger opposes the thumb. Drape the cello little finger
  // on the frog, but arch the violin and viola little finger over the stick.
@@ -1314,26 +1306,32 @@
  for(let f=0;f<3;f++){
    const d=.015-.071*f,top=f===2 && !cello;
    const shift=cello?.018-.011*f:.032-.012*f;
-   const root=[d,cello?.128-.005*f:.151,-.059-.004*f];
+   const root=[d*.9,archHeight(d*.9),-.072];
    const end=[d+shift,top?.069:cello?-.026+.021*f:.004+.016*f,top?.002:cello?.015:.038];
-   const contact=grasp(...end),basePoint=grasp(...root);
-   const place=(x,y,z)=>grasp(x,y,z).map((v,k)=>v-contact[k]);
+   const contact=grasp(...end),socket=fromThumb(...root);
+   // Bind the curved finger along local +Z, from the stationary tip to
+   // the socket. Invert point() once, preserving the transverse radii.
+   const digit=put(bow,null,...contact);
+   point(digit,...contact,...grasp(...root));
+   quat.fromEuler(fingerTurn,digit.rotation.x,digit.rotation.y,0);
+   for(let k=0;k<3;k++)fingerTurn[k]*=-1;
+   const place=(x,y,z)=>{
+     const p=grasp(x,y,z).map((v,k)=>v-contact[k]);
+     quat.rotateVecIn(p,fingerTurn,p);
+     p[2]/=digit.scale.z;
+     return p;
+   };
    // Compensate for the scale of the bow grip when forming the rings.
    const high=cello?.144-.012*f:.163-.006*f;
-   const rings=[[...root,.017],[d,high,-.028,.029],[d+.003,high+.003,.005,.031],
+   const rings=[[...root,.012],[d*.95,high-.012,-.035,.023],[d+.003,high+.003,.005,.031],
      [d+.006,high-.012,top?.026:.036,.029],
      [d+shift*.62,high-.036,top?.031:.054,.026],
      [d+shift*.82,top?.111:.063+.004*f,top?.026:.054,.027],
      [d+shift,end[1]+.026,top?.017:cello?.042:.053,.025],
      [d+shift,end[1]+.011,top?.01:end[2]+.015,.021],[...end,.012]];
    for(const ring of rings)ring[3]*=widths[f+1]/.91;
-   const mesh=curvedFinger(rings,"#392f2c",place);
-   const digit=put(bow,mesh,...contact);
-   digit.quaternion=quat.create();
-   // Roll the two middle joints around a line through the knuckle socket
-   // and the pad. Both stay seated as the finger yields to the bow.
-   const hinge=unit(basePoint.map((v,k)=>v-contact[k]));
-   bowDigits.push({digit,hinge});
+   digit.geometry=curvedFinger(rings,"#392f2c",place);
+   bowDigits.push({digit,socket,contact});
  }
  // Point the entire bow from its frog. During pizzicato the remaining
  // fingers keep the stick angled out, well clear of the stage and strings.
@@ -1363,7 +1361,7 @@
    quat.rotateVecIn(out,bow.quaternion,out);
  };
  const palmCenter=fromThumb(-.034,cello?.112:.141,-.125);
- const grip=fromThumb(.082,cello?.144:.152,-.054);
+ const grip=fromThumb(.075,archHeight(.075),-.069);
  // Lay the side of the index across the winding, clear of the middle finger.
  const curl=grasp(.109,cello?.117:.121,.026),pad=grasp(.132,.054,.044);
  const tip=grasp(.143,cello?.003:.023,cello?.018:.029);
@@ -1527,9 +1525,12 @@
    quat.fromAxisAngle(fingerTurn,axis[0],axis[1],axis[2],yieldAngle);
    quat.multiply(bowHeel.quaternion,bowHeel.quaternion,fingerTurn);
    for(let f=0;f<bowDigits.length;f++){
-     const {digit,hinge}=bowDigits[f];
-     const rock=(.14-.029*f)*bowFlex-.06*lower+settle*(.11+.024*f);
-     quat.fromAxisAngle(digit.quaternion,hinge[0],hinge[1],hinge[2],rock);
+     const {digit,socket,contact}=bowDigits[f];
+     quat.rotateVecIn(rotated,bowHeel.quaternion,socket);
+     point(digit,contact[0],contact[1],contact[2],
+       support[0]+rotated[0],support[1]+rotated[1],support[2]+rotated[2]);
+     // Roll only around the tip-to-socket line, keeping both ends seated.
+     digit.rotation.z=(.14-.029*f)*bowFlex-.06*lower+settle*(.11+.024*f);
    }
    // Align the cuff with the heel of the hand as the grip rotates.
    fromHeel(rotated,palmCenter);
