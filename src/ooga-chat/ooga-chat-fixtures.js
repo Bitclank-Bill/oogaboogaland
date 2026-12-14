@@ -783,7 +783,7 @@
     let named = null;
     const commonsName = (display) => new Promise((resolve) => setTimeout(() => {
       const clean = String(display).replace(/\s+/g, " ").trim();
-      if (clean.length < 3 || clean.length > 24 || /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>]/u.test(clean)) return resolve({ ok: false, error: "Use 3–24 letters, digits, spaces, punctuation or symbols like ₿." });
+      if (clean.length < 3 || clean.length > 24 || /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u034f\u115f\u1160\u2800\u3164\uffa0]|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})/u.test(clean)) return resolve({ ok: false, error: "Use 3–24 letters, digits, spaces, punctuation or symbols like ₿." });
       named = clean;
       resolve({ ok: true, display: clean });
     }, 300));

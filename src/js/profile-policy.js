@@ -13,11 +13,13 @@
   // most, 160 characters each), and a bubble shows them a bubble at a time (fx.say).
   const SAYINGS_MAX = 24, SAYING_MAX = 160, BIO_MAX = 280, LINKS_MAX = 4, LABEL_MAX = 24, URL_MAX = 200;
   // The island's display name rule, shared by every page and both Workers (worker/src/db.js `sanitizeDisplay`): any
-  // letters, accents, digits, punctuation, symbols (₿) and emoji (with their joiner), 3 to 24 UTF-16 units after NFC
-  // and collapsing spaces; never angle brackets, controls, invisible or direction characters. Ooga Chat's name field
-  // (ooga-chat-panels.js) repeats NAME_REFUSED, since this file reaches it only with its profile chunk.
+  // letters, accents, digits, punctuation, symbols (₿) and emoji, 3 to 24 UTF-16 units after NFC and collapsing
+  // spaces; never angle brackets, controls, invisible or direction characters, nor the blank letters and symbols
+  // (Hangul fillers, the blank braille cell, the grapheme joiner) that would show as an empty name. The emoji joiner
+  // (U+200D) only joins two emoji, an emoji's skin tone or U+FE0F before it, so it cannot hide inside a word. Ooga
+  // Chat's name field (ooga-chat-panels.js) repeats NAME_REFUSED, since this file reaches it only with its profile chunk.
   const DISPLAY_MIN = 3, DISPLAY_MAX = 24;
-  const NAME_REFUSED = /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>]/u, NAME_STRIP = new RegExp(NAME_REFUSED.source, "gu");
+  const NAME_REFUSED = /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u034f\u115f\u1160\u2800\u3164\uffa0]|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})/u, NAME_STRIP = new RegExp(NAME_REFUSED.source, "gu");
   const DISPLAY_RULE = `Use ${DISPLAY_MIN}–${DISPLAY_MAX} letters, digits, spaces, punctuation or symbols like ₿.`;
   const blocked = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
   const lone = (value) => {
