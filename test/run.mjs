@@ -4082,7 +4082,7 @@ const untilReady = async (b, ms = 20000) => {
     await b.sleep(40);
   }
   // Entering pops the seven cavemen in on tweens, so a drawn scene is not a settled one.
-  // Wait for tweenCount() === 0, not the shortened 0.9 s leaf-curtain transition.
+  // Wait for tweenCount() === 0, independently of the curtain fade.
   await b.evaluate(`new Promise((resolve) => { const t0 = performance.now(); const tick = () => { if (window.BL.scene.tweenCount() === 0 || performance.now() - t0 > 4000) resolve(); else requestAnimationFrame(tick); }; tick(); })`);
 };
 // Installed only by the shoreline browser tests, before boot. Production code is untouched.
@@ -33191,7 +33191,10 @@ const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot 
   const held = await b.evaluate(`(()=>{const S=__bootHold,a=S.pilot.controls.read();return {scene:__ooga.scene,actions:S.actions,inert:[...document.querySelectorAll('[data-scene="hub"],#sheet,#equipment-hud,.joysticks,#act')].every(el=>el.inert),quiet:a.x===0&&a.y===0&&a.up===0&&a.yaw===0&&a.pitch===0,unchanged:S.before===JSON.stringify({mode:S.pilot.mode,aiming:S.pilot.aiming,preset:document.getElementById("detached-destination-name").textContent})};})()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
-  await b.evaluate(`__bootHold.released=true`);
+  // A page with motion disabled gets no transitionend event.
+  await b.evaluate(`document.getElementById("curtain").style.transition="none";__bootHold.released=true`);
+  const uncovered = await bootWait(b, '!document.getElementById("curtain") && performance.getEntriesByName("ooga:first-playable").length === 1');
+  record("hub boot hold: the first picture is playable even without a curtain transition", uncovered);
   const resumed = await untilPage(b, 'B.scene==="hub"', 20000);
   const live = await b.evaluate(`(()=>{const map=document.getElementById("destination-hud");map.click();document.querySelector('#minimap-places [data-place="lab"]')?.click();const previewQuiet=__bootHold.actions===0&&document.getElementById("minimap-full").open;document.getElementById("minimap-card-b").click();return {previewQuiet,live:!document.getElementById("equipment-hud").inert,actions:__bootHold.actions};})()`);
   record("hub boot hold: cold construction refuses HUD, wheel, canvas and Space/W input, then restores a live island", paused && held.scene === null && held.actions === 0 && held.inert && held.quiet && held.unchanged && resumed && live.previewQuiet && live.live && live.actions === 1, JSON.stringify({ held, resumed, live, before }));
