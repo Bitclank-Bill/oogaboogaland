@@ -42902,6 +42902,43 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   })()`);
   record("Ember Den: turning into either gallery keeps the trailing eye inside the glass and clear of the rear posts",
     turns.every(v=>v.eye>=-39.6 && v.eye< -39),JSON.stringify(turns));
+  const rail=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
+    for(const side of [-1,1])for(const close of [true,false]){
+      const x=-6+side*(close?8.4:10.54);
+      d.pilot.navigate({position:{x,y:-14.4,z:-2},yaw:-side*1.95,pitch:.04,dist:3});
+      __ooga.advance(.5,.025);
+      const eye=d.camera.position;
+      rows.push({close,hidden:BL.scene.hiddenFromCamera(a.root),present:a.root.visible,
+        deck:BL.pokerBasement.floorAt(eye.x,eye.z,-14.4)});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: the rail keeps the eye on deck and clears the local body only while it blocks the suite",
+    rail.every(r=>r.present && r.hidden===r.close && r.deck===-14.4),JSON.stringify(rail));
+  const rays=await b.evaluate(`(()=>{
+    const root=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.ocean);
+    const {joints,update}=root.mobiles,bodies=joints.filter(j=>!j.j && j.side>0).map(j=>j.hinge.parent);
+    const sample=(t,calm)=>{update(t,calm);return joints.map(j=>j.hinge.rotation.z);};
+    const a=sample(1,true),b=sample(5,true),c=sample(5,false);
+    let clearance=Infinity;
+    for(let i=0;i<24;i++){
+      update(i*Math.PI/9,false);
+      for(const body of bodies){
+        const floor=BL.pokerBasement.floorAt(body.position.x,body.position.z,body.position.y);
+        BL.scene.updateWorld(body);
+        BL.scene.traverseVisible(body,n=>{
+          const m=n.world,v=n.geometry.verts;
+          for(let k=0;k<v.length;k+=3)
+            clearance=Math.min(clearance,m[1]*v[k]+m[5]*v[k+1]+m[9]*v[k+2]+m[13]-floor);
+        });
+      }
+    }
+    update(0,true);
+    return {count:bodies.length,clearance,calm:b.every((v,i)=>v===a[i]),moving:c.every((v,i)=>v!==a[i])};
+  })()`);
+  record("Ember Den: all four manta rays clear the gallery walk and hold still with reduced motion",
+    rays.count===4 && Number.isFinite(rays.clearance) && rays.clearance>3 && rays.calm && rays.moving,JSON.stringify(rays));
   const levels=await b.evaluate(`(()=>{
     const B=BL.pokerBasement;
     return B.suites.map(q=>{
