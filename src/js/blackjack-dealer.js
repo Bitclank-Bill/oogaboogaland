@@ -170,10 +170,13 @@
       n.visible = false; n.shown = undefined; n.face = null; return n;
     };
     const release = n => { n.visible = false; spare.push(n); };
+    // A card taken off the felt keeps its face once its node goes back to `spare`: the one it landed with, else (snapped
+    // away still in flight) the one it was dealt, and `kept` never reads a released node, which another card may reuse.
+    const letGo = card => { if (card.n) { card.value = card.n.shown !== undefined ? card.n.shown : card.n.face; card.n = null; } };
     const clear = snap => {
       const gatherAt = Math.max(time, end);
       if (snap) {
-        for (const e of events) if (e.kind === "collect" || e.kind === "burn") { if (e.card) e.card.value = e.n.shown; release(e.n); }
+        for (const e of events) if (e.kind === "collect" || e.kind === "burn") { if (e.card) letGo(e.card); release(e.n); }
         events.length = 0; next = end = time; shuffleAt = -Infinity;
       }
       let gathered = 0;
@@ -187,7 +190,7 @@
       for (const n of lane) {
         const card = { n, value: undefined };
         keep.cards.push(card);
-        if (snap) { card.value = n.shown; release(n); }
+        if (snap) { letGo(card); release(n); }
         else { schedule("collect", n, TRAY.x, TRAY.y + .01 + THIN * (discarded + gathered++), TRAY.z, 0, null, at + gathered * .012, .46); events[events.length - 1].card = card; }
       }
       lane.length = 0;
@@ -404,7 +407,7 @@
         n.rotation.z = angle >= Math.PI/2 ? angle-Math.PI : angle;
         if (u < 1) events[keep++] = e;
         else if (sweep) {
-          if (e.card) e.card.value = n.shown;
+          if (e.card) letGo(e.card);
           release(n); discarded++;
         }
         else { n.shown = e.face; changed++; if (pitch || flip) cards++; }
@@ -458,7 +461,7 @@
       },
       shown(id) { return lanes[id].filter(n => n.shown !== undefined).map(n => n.shown); },
       // The cards a lane had landed when they were taken off the felt in round `r` (null if none were taken that round).
-      kept(id, r) { const k = held[id]; return k.round !== r ? null : k.cards.map(c => c.value !== undefined ? c.value : c.n.shown).filter(v => v !== undefined); },
+      kept(id, r) { const k = held[id]; return k.round !== r ? null : k.cards.map(c => c.n ? c.n.shown : c.value).filter(v => v !== undefined && v !== null); },
       get changed() { return changed; }, get cards() { return cards; }, get riffles() { return riffles; }, get landed() { return landed; } };
   };
   // How far along the edge split hand `k` of `n` at seat `j` stands from the seat's middle (its chips line up under it, blackjack-floor.js).

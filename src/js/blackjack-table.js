@@ -445,7 +445,8 @@
     const calloutLine = callout.querySelector("[role=status] span"), calloutChips = callout.querySelector(".bj-callout-chips b");
     let calledRound = -2, calledMask = 0, calloutUntil = 0;
     const hideCallout = () => { callout.hidden = true; calloutUntil = 0; };
-    const SAID = { Blackjack: "Pays 3 to 2", Bust: "Over 21", Push: "Your bet comes back", Surrender: "Half your bet back", Forfeit: "You left the hand" };
+    const SAID = { Blackjack: "Pays 3 to 2", Bust: "Over 21", Push: "Your bet comes back", Surrender: "Half your bet back", Forfeit: "You left the hand",
+      "Even money": "Paid 1 to 1" };
     const callOut = (s, dealer) => {
       const p = s.seats[mine];
       let fresh = 0;
@@ -456,7 +457,8 @@
       if (!fresh) return;
       calledMask |= fresh;
       const hands = p.hands.filter((_, k) => fresh & 1 << k), net = hands.reduce((n, h) => n + h.paid - h.bet, 0);
-      const house = R.score(s.dealer), houseSays = house > 21 ? ", the dealer busts" : " against the dealer's " + house;
+      // (the dealer's total only once the round is over: before then the hole card is hidden)
+      const house = s.phase === "result" ? R.score(s.dealer) : 0, houseSays = !house ? "" : house > 21 ? ", the dealer busts" : " against the dealer's " + house;
       if (hands.length === 1) {
         const h = hands[0], n = R.score(h.cards);
         text(calloutHead, h.outcome === "Blackjack" ? "Blackjack!" : h.outcome === "Win" ? "You win" : h.outcome === "Lose" ? "You lose" : h.outcome);
