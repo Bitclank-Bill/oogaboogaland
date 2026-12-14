@@ -39029,6 +39029,12 @@ scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
 const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rule: ₿IFRÖST's Map lists the lands beyond it, loads no external code, holds movement, closes safely and leaves with the scene; an independent site's link sends no OBL payload or referrer", run: async (b) => {
+  const arrival = await b.evaluate(`(() => {
+    const B = __ooga, p = B.pilot.player.root.position, c = B.camera;
+    return { x: p.x, z: p.z, entrance: BL.bifrostModels.HALL.r - 1.6, back: c.position.z - p.z, rise: c.position.y - c.target.y };
+  })()`);
+  record("bifrost map lands: a fresh arrival looks into the hall from behind the visitor at its entrance",
+    Math.abs(arrival.x) < 0.01 && Math.abs(arrival.z - arrival.entrance) < 0.01 && arrival.back > 2 && Math.abs(arrival.rise) < arrival.back, JSON.stringify(arrival));
   const click = async selector => {
     await b.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "center", behavior: "instant" })`);
     await b.sleep(80);
