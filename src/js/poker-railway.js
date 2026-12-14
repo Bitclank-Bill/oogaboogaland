@@ -385,7 +385,7 @@
         BL.clankerDress.FACE,"head");
     }
     // A level cradle keeps the tray horizontal through a handover.
-    const hand=cook?[drum(0,.14,0,.305,.026,gold),drum(0,.165,0,.28,.018,iron),
+    const hand=role===-3?null:cook?[drum(0,.14,0,.305,.026,gold),drum(0,.165,0,.28,.018,iron),
       drum(0,.18,0,.204,.051,cream),drum(0,.23,0,.163,.042,copper),
       drum(0,.27,0,.115,.048,gold),drum(0,.311,0,.038,.057,cream)]:
       driver?[drum(0,.15,0,.148,.04,copper),drum(0,.19,0,.114,.29,cream,1),
@@ -393,7 +393,7 @@
       [box(0,.19,0,.384,.08,.291,red),box(0,.192,.02,.367,.053,.278,cream),
         box(0,.24,0,.389,.016,.293,red),box(0,.25,0,.029,.011,.294,gold)];
     if(driver)for(const s of [-1,1])hand.push(box(s*.115,.334,0,.025,.297,.026,iron));
-    const item=w.hold("R",mesh(...hand),"level",{position:{x:0,y:-.963,z:0}});
+    const item=hand && w.hold("R",mesh(...hand),"level",{position:{x:0,y:-.963,z:0}});
     w.bend("R",cook?-.73:-.57);
     const pose=(time,calm,speaking=false,effort=0,look=0)=>{
       const t=calm?0:time+role*.71,nod=calm?0:Math.sin(t*5.2)*Math.sin(t*2.6);
@@ -404,11 +404,17 @@
       armR.rotation.x=-(cook?1.29:1.02)-.16*gesture+.031*Math.sin(t*1.5);
       armL.rotation.x=-.27-gesture*1.43-.075*Math.sin(t*1.6);
       armL.rotation.z=.05+gesture*.23;
-      w.bend("L",-gesture*(role===-3?1.44:.57));
-      if(!w.fitted)item.rotation.x=-armR.rotation.x-a.chest.rotation.x;
+      w.bend("L",-gesture*.57);
+      if(role===-3){
+        a.chest.rotation.x=.36-.65*effort;
+        armR.rotation.x=-.52-.39*effort;
+        armL.rotation.x=-.33+effort*.85;
+        w.bend("R",-.15-effort*1.02);
+      }
+      if(item && !w.fitted)item.rotation.x=-armR.rotation.x-a.chest.rotation.x;
     };
     pose(0,true);
-    return {root:a.root,pose};
+    return {root:a.root,pose,grip:a.grip};
   };
   const trackX=z=>17+.003*z*z;
   // Draw an orthographic height field from the valley floor back to the
@@ -1251,48 +1257,42 @@
       c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("$1",x+38,54);
     }
   };
-  // The porter reels the carpet onto a brass spindle. Keep the luggage
-  // trolley and its passenger on the same sprung deck throughout the gag.
-  const baggage=function* (root){
+  // The conductor hauls a loose runner sideways. Draw the two gold
+  // pulls after his rig so they meet the fist on either body model.
+  const rugPull=function* (root){
     const stage=add(root,null,10.9);stage.visible=false;
-    const porter=yield* clerk(stage,-2.28,0,-1.87,.94,-3,.86);
-    const rug=floorPanel(stage,carpet(2.32,3.52),0,.044,-2.38);
-    const spool=add(stage,null,-1.16,.19,-2.38);
-    add(spool,mesh(drum(0,-1.76,0,.146,3.52,"#a52129"),drum(0,-1.81,0,.17,.092,gold),
-      drum(0,1.72,0,.17,.092,gold),box(0,0,.14,.052,3.46,.029,gold))).rotation.x=pi/2;
-    const fruit=[beam(0,.04,0,.058,.42,.044,.134,"#ffbe14",.8),
-      beam(.058,.42,.044,.124,.54,.081,.089,"#e6b52b",.8),box(.124,.53,.081,.091,.077,.085,wood)];
-    for(let i=0;i<4;i++){
-      const a=i*pi/2+.26;
-      const flap=(z,y,d,w,k,col)=>fruit.push(M.turnedY(M.moved(M.turnedX(box(0,0,0,w,.052,d,col,.79),k),0,y,z),a));
-      flap(.13,.102,.258,.154,.47,"#ffcf24");flap(.327,.056,.187,.138,-.19,"#ffe058");
-      flap(.445,.105,.094,.085,-.72,"#edac16");
+    const conductor=yield* clerk(stage,-2.48,0,-2.33,1.19,-3,.91);
+    const rug=add(stage,null,0,.047,-2.38);
+    floorPanel(rug,carpet(2.32,3.52),0,0,0);
+    const trim=[];
+    for(const side of [-1,1]){
+      trim.push(box(1.14*side,0,0,.052,.025,3.52,gold));
+      for(let i=-15;i<=15;i++)trim.push(box(side*1.207,0,i*.11,.112,.026,.052,cream));
     }
-    const peel=add(stage,mesh(...fruit),0,.045,-2.1);
-    yield;
-    const frame=[box(0,.307,0,1.64,.12,1.81,wood),box(0,.37,0,1.71,.074,1.88,gold),
-      box(0,.433,0,1.59,.093,1.78,red),box(-.765,1.16,0,.083,.064,1.53,wood)];
-    for(const s of [-1,1]){
-      frame.push(drum(-.765,.39,s*.74,.047,.81,gold),drum(-.765,1.16,s*.74,.079,.09,copper),
-        box(s*.76,.49,0,.065,.118,1.75,copper),box(s*.69,.49,0,.03,.029,1.75,gold));
-      for(const z of [-.62,.62])frame.push(box(s*.617,.212,z,.17,.147,.229,copper));
+    add(rug,mesh(...trim));
+    const cord=mesh(box(0,0,.5,.044,.044,1,"#e9ae58",.66));
+    const hand=new Float64Array(3),inverse=BL.math.mat4.create();
+    for(const side of [-1,1]){
+      const line=add(stage,cord);
+      line.beforeWorld=world=>{
+        conductor.grip("armR",hand);
+        BL.math.mat4.invert(inverse,world);
+        BL.math.mat4.transformPoint(hand,inverse,hand[0],hand[1],hand[2]);
+        const q=line.position;
+        q.x=rug.position.x-1.14*rug.scale.x;q.y=rug.position.y;q.z=rug.position.z+side*.86;
+        const x=hand[0]-q.x,y=hand[1]-q.y,z=hand[2]-q.z;
+        line.rotation.y=Math.atan2(x,z);line.rotation.x=-Math.atan2(y,Math.hypot(x,z));
+        line.scale.z=Math.hypot(x,y,z);
+      };
     }
-    const cart=add(stage,mesh(...frame)),wheels=[];
-    const wheel=mesh(drum(0,-.068,0,.154,.136,iron),drum(0,-.076,0,.092,.152,copper),
-      box(0,0,0,.027,.17,.166,gold));
-    for(const s of [-1,1])for(const z of [-.62,.62]){
-      const hub=add(cart,null,s*.743,.156,z);
-      add(hub,wheel).rotation.z=pi/2;wheels.push(hub);
-    }
-    const play=(time,pull,flight,travel,bounce)=>{
+    const play=(time,pull)=>{
       stage.visible=true;
-      porter.pose(time,false,false,pull*(.84+.21*Math.sin(time*9)),0);
-      rug.visible=pull<1;rug.scale.x=1-pull;rug.position.x=-1.16*pull;
-      spool.rotation.z=pull*14;spool.scale.x=spool.scale.y=1+.64*pull;
-      peel.position.x=-1.55*flight;peel.position.y=.045+10*flight*(1-flight);
-      peel.position.z=-2.1+1.75*flight;peel.rotation.z=flight*2*pi;
-      cart.position.z=travel;cart.position.y=bounce;
-      for(const wheel of wheels)wheel.rotation.x=travel/.154;
+      const effort=pull*(.76+.24*Math.cos(Math.min(pi,Math.max(0,time-1.48)*5)));
+      conductor.root.position.x=-2.48-.57*pull;
+      conductor.pose(time,false,false,effort,-.14);
+      // The far hem catches up with the near hem as the fabric bunches.
+      rug.position.x=-1.75*pull;rug.scale.x=1-.56*pull*pull;
+      rug.position.y=.047+.12*pull*(1-pull);
     };
     return {stage,play};
   };
@@ -1646,7 +1646,7 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
-    const luggage=yield* baggage(root);yield;
+    const runner=yield* rugPull(root);yield;
     const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
     const allAboard=()=>{
       departure("NIGHT EXPRESS","ALL ABOARD");departure.face.scale.y=1;remaining=-1;
@@ -1670,7 +1670,7 @@
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };
-    return {tick:vault.tick,shuttle,move,gate,luggage,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
+    return {tick:vault.tick,shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;

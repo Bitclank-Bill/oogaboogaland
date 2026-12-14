@@ -41444,7 +41444,21 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const paidFees=ticket().textContent.includes("collect fees") && ticket().textContent.includes("Return to Station 21");
       press("Close");
       const exit=document.querySelector("#poker .rail-exit"),visible=exit && !exit.hidden;
-      exit.click();press("Take the Banana Peel Express");advance(.3);
+      // The reduced-motion exit returns immediately. Also run the whole
+      // trip in motion, including the stunned pause and the stand-up.
+      exit.click();press("Take the Rug Pull Express");advance(.3);
+      const calmExit=!j.moving && !j.dazed && !j.aboard;
+      act();press("Board The Sovereign");advance(4);
+      j.step(.05,BL.net.serverNow(),false,true,false);
+      exit.click();press("Take the Rug Pull Express");
+      let tripped=false,dazed=false;
+      for(let i=1;i<=120 && j.moving;i++){
+        j.step(.05,start+i*50,false,true,false);
+        if(i===34)tripped=Math.abs(a.root.rotation.z)>.1 && !j.dazed && j.near()==="SKIP";
+        if(i===66)dazed=j.dazed && a.root.rotation.x>1.5 && p.y<.35;
+      }
+      const upright=!j.dazed && !a.root.rotation.x && !a.root.rotation.z && p.y===a.baseY;
+      advance(.3);
       const returned=!j.aboard && !j.moving && exit.hidden && p.x<R.edge+14 && j.ticket.seals===2047;
       const restored=terrace.root.visible && room.hall.aquarium.root.visible && !j.insideCoach;
       act();press("Board The Sovereign");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
@@ -41468,7 +41482,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,lounge,detail,isolated,restored,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {waits,doorway,backInside,mining,lounge,detail,isolated,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }

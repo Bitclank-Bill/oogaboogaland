@@ -150,7 +150,7 @@
       }
     };
     const {dock}=R,path=[];
-    let length=0,walkTime=0,wait=0,pace=0,door=0,skip=false,peel=-1;
+    let length=0,walkTime=0,wait=0,pace=0,door=0,skip=false,tumble=-1;
     const ease=u=>{
       u=BL.math.clamp(u,0,1);
       return u*u*(3-2*u);
@@ -249,54 +249,60 @@
       button("Exit at foundry",()=>land(30,4));
       const pass=write("div","");pass.className="rail-pass";
       write("small","STATION 21    /    COMPLIMENTARY",pass);
-      write("strong","Banana Peel Express",pass);
-      write("span","“Guaranteed returns!” says the porter, standing suspiciously close to the edge of the rug.",pass);
-      button("Take the Banana Peel Express",()=>{
+      write("strong","Rug Pull Express",pass);
+      write("span","“Guaranteed returns!” says the conductor, gripping the gold cords of the red carpet.",pass);
+      button("Take the Rug Pull Express",()=>{
         land(10,4);
         if(still){hud.toast("Rug pulled! The only guaranteed return was to Station 21.");return;}
-        peel=0;skip=false;pilot.setActive(false);dialog.classList.add("rail-transit");
+        tumble=0;skip=false;pilot.setActive(false);dialog.classList.add("rail-transit");
       });
       write("p","Your chips and ticket progress stay with you.");
       done();
     };
+    const impact=2.48,recover=impact+2.05;
     const arrival=(v,dt,calm)=>{
-      peel+=dt;
-      const root=avatar.root;
-      if(skip || calm || peel>=4.76){
-        peel=-1;v.luggage.stage.visible=false;root.rotation.x=0;root.rotation.y=-Math.PI/2;
+      tumble+=dt;
+      const root=avatar.root,parts=avatar.parts;
+      if(skip || calm || tumble>=recover+1.22){
+        tumble=-1;v.runner.stage.visible=false;
+        root.rotation.x=root.rotation.z=0;root.rotation.y=-Math.PI/2;
         BL.crew.poseGait(avatar,BL.crew.GAIT.stand);
         land(10.9,4);
         if(!skip)hud.toast("Rug pulled! The only guaranteed return was to Station 21.");
         return;
       }
-      const slip=peel-1.16,roll=slip-.72,u=BL.math.clamp(roll/1.94,0,1);
-      const travel=2.5*u*(2-u),bounce=roll<0?0:-.061*Math.sin(roll*23)*Math.exp(-7*roll);
-      const pull=ease((slip+.12)/.36),flight=BL.math.clamp(slip/1.38,0,1);
-      v.luggage.play(peel,pull,flight,travel,bounce);
-      const seat=.48+avatar.traits.height*.08-avatar.baseY;
+      const pull=ease((tumble-1.06)/.41),trip=tumble-1.26,down=tumble-impact;
+      v.runner.play(tumble,pull);
       root.rotation.y=0;
-      if(slip<0){
-        const z=-3.95+1.72*ease(peel/1.31),step=peel<=dt?0:Math.abs(p.z-z);
-        position(edge+10.9,z,.045);stride(step,0,dt);
-      }else if(roll<0){
-        const a=slip/.72;
-        position(edge+10.9,-2.29+2.29*a,.045*(1-a)+seat*a+2.62*a*(1-a));
-        BL.crew.poseGait(avatar,BL.crew.GAIT.fall);
-        root.rotation.x=-.66*Math.sin(Math.PI*a);
-        avatar.parts.legR.rotation.x=-.5-a;avatar.parts.legL.rotation.x=-.3-1.2*a;
-      }else if(roll<2.06){
-        position(edge+10.9,travel,seat+bounce);
-        root.rotation.x=bounce*2+.15*Math.sin(Math.PI*u);
-        BL.crew.poseGroundSit(avatar);
+      if(trip<0){
+        const z=-4.06+1.85*ease(tumble/1.53);
+        position(edge+10.9-.19*pull,z,.047);
+        BL.crew.poseGait(avatar,BL.crew.GAIT.walk,(z+4.06)*5,.85);
       }else{
-        const h=BL.math.clamp((roll-2.06)/.62,0,1);
-        position(edge+10.9,travel+1.5*h,seat*(1-h)+2.14*h*(1-h));
-        root.rotation.x=0;root.rotation.y=-Math.PI/2*ease((h-.35)/.65);
-        BL.crew.poseGait(avatar,h<1?BL.crew.GAIT.fall:BL.crew.GAIT.stand);
+        // Two off-balance steps before the toes catch.
+        // Tip around the planted foot, then lift a heel on the rebound.
+        const run=BL.math.clamp(trip/.78,0,1),beat=run*Math.PI*2;
+        const fall=BL.math.clamp((trip-.78)/.44,0,1),rise=ease((tumble-recover-.22)/.72);
+        const reach=ease(trip/.22)*(1-ease((tumble-recover)/.49));
+        const rebound=down<0?0:Math.sin(Math.min(Math.PI,down*13))*Math.exp(-5*down);
+        const tilt=(.39*run+.12*Math.sin(beat*1.5)+(Math.PI/2-.39)*fall*fall-.18*rebound)*(1-rise);
+        const flat=Math.sin(tilt),swing=Math.sin(beat)*(1-fall);
+        root.rotation.x=tilt;
+        root.rotation.z=.28*Math.sin(beat+.78)*ease(trip/.09)*(1-fall);
+        root.rotation.y=-Math.PI/2*ease((tumble-recover-.94)/.28);
+        position(edge+10.9-.1*(1-run)-.14*swing,-2.36+1.77*run+.64*fall+.33*rise,
+          .047*(1-run)+.08*Math.abs(swing)+.15*rebound-(avatar.baseY-.24)*flat*flat);
+        BL.crew.poseGait(avatar,BL.crew.GAIT.stand);
+        parts.armR.rotation.x=-.2-reach*(2.49+.88*swing)-flat*(1-reach)*1.27;
+        parts.armL.rotation.x=-.2-reach*(2.54-.97*swing)-flat*(1-reach)*1.27;
+        parts.armR.rotation.z+=reach*(.48+.31*swing);
+        parts.armL.rotation.z-=reach*(.46-.34*swing);
+        parts.legR.rotation.x=.72*swing+flat*(.32+.59*rebound);
+        parts.legL.rotation.x=-.72*swing+.08*flat;
       }
-      if(slip>=0 && slip<dt)audio.rail(1,p.x,p.z,0);
-      if(roll>=0 && roll<dt)audio.rail(2,p.x,p.z,0);
-      if(roll>=1.94 && roll-dt<1.94)audio.rail(6,p.x,p.z,0);
+      if(tumble>=1.06 && tumble-dt<1.06)audio.rail(1,p.x,p.z,0);
+      if(down>=0 && down<dt)audio.rail(2,p.x,p.z,0);
+      if(tumble>=recover && tumble-dt<recover)audio.rail(6,p.x,p.z,0);
     };
     const plural=(n,word)=>n+" "+word+(n===1?"":"s");
     const register=()=>{
@@ -937,7 +943,7 @@
     const height=()=>Math.max(BL.chain.snapshot.height||0,BL.mempool.state.height||0);
     const near=()=>{
       if(preview>=0 || tour>=0)return "RETURN";
-      if(transfer>=0 || peel>=0)return "SKIP";
+      if(transfer>=0 || tumble>=0)return "SKIP";
       if(!valley || dialog.open || avatar.hop>.18)return "";
       if(avatar.camp.seat?.kind==="rail")return "STAND";
       if(aboard)return car?"EXPLORE":"CAB";
@@ -955,7 +961,7 @@
       return "";
     };
     const engine=()=>BL.math.clamp(Math.round((p.z-3.4)/6.3),0,4);
-    const title=()=>peel>=0?"Banana Peel Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:near()==="OPEN"?"The Night Edition":p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
+    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:near()==="OPEN"?"The Night Edition":p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
     const use=()=>{
       const act=near();
       if(!act)return false;
@@ -1049,7 +1055,7 @@
           save(t);
         }
       }
-      if(peel>=0)arrival(v,dt,calm);
+      if(tumble>=0)arrival(v,dt,calm);
       if(transfer>=0){
         if(!calm && !skip)boarding(v,dt);
         if((calm || skip || transfer>=walkTime+8.45) && coach){
@@ -1281,12 +1287,14 @@
         eye.x=x-5.8-s*(portrait?6.9:3.74)+1.54*turn;
         eye.y=13.72-7.12*s+.94*turn;eye.z=z-11.29+6.48*s-3.53*turn;
         camera.target.x=x;camera.target.y=6.7+.13*s;camera.target.z=z-.36-.39*s;
-      }else if(peel>=0){
-        const follow=ease((peel-1.04)/2.78),portrait=w<h;
-        eye.x=edge+13.57;eye.z=(portrait?2.67:1.36)+follow*4.8;
-        eye.y=2.06+.52*follow;
-        camera.target.x=edge+10.31+.59*follow;camera.target.z=-2.2+follow*5.22;
-        camera.target.y=1.31-.32*follow;
+      }else if(tumble>=0){
+        const follow=ease((tumble-1.16)/1.68),up=ease((tumble-recover)/.92);
+        const portrait=w<h;
+        if(portrait)camera.fov=Math.max(camera.fov,1.45);
+        eye.x=edge+12.18+.82*follow;eye.z=(portrait?3.43:1.85)+follow*1.98;
+        eye.y=2.32-.22*follow;
+        camera.target.x=edge+9.78+1.12*follow;camera.target.z=-2.33+follow*2.98;
+        camera.target.y=1.06-.34*follow*(1-up);
       }else if(transfer>=0){
         const time=transfer-walkTime,y=p.y-avatar.baseY;
         // Cut to the platform camera once clear of the bridge. A continuous
@@ -1362,7 +1370,7 @@
           return;
         }
         lamp(l,0,edge+1,2.25,4,6,1.88,1.1,.6);
-        if(peel>=0)lamp(l,8,edge+10.3,2.9,-1.09,6,2.54,1.67,.81);
+        if(tumble>=0)lamp(l,8,edge+10.3,2.9,-1.09,6,2.54,1.67,.81);
         else if(transfer>=0)lamp(l,8,p.x-.62,p.y-avatar.baseY+2.4,p.z+.42,4,1.49,.89,.44);
         else if(speaker===-1)lamp(l,8,edge+7.84,1.92,-4.88,3.9,1.51,1.16,.91);
         else lamp(l,8,edge+9,3,-2,7,2.1,1.29,.67);
@@ -1376,7 +1384,7 @@
       for(const n of badges)if(n?.parent)BL.scene.removeChild(n.parent,n);
     };
     return {step,view,concourse,light,block,near,title,use,dispose,get open(){return dialog.open;},get aboard(){return aboard;},get insideCoach(){return aboard && coach.root.visible;},
-      get watching(){return avatar.camp.seat?.kind==="rail" || bay>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get moving(){return transfer>=0 || peel>=0;},get area(){return aboard?cars[car]:p.x<edge?"":p.x<edge+25?"Station 21":"Mining foundry";},
+      get watching(){return avatar.camp.seat?.kind==="rail" || bay>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get dazed(){return tumble>=impact && tumble<recover;},get moving(){return transfer>=0 || tumble>=0;},get area(){return aboard?cars[car]:p.x<edge?"":p.x<edge+25?"Station 21":"Mining foundry";},
       get profile(){return {slices,peak,total,exterior:!!valley?.root.visible,cabins:!!coach};},get ticket(){return t;}};
   };
   BL.pokerJourney={create};

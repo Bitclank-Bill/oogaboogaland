@@ -1992,13 +1992,15 @@
     if(!beaming && rollerBeam)rollerBeam.hide(2);
     if(a && now>=a.impact && shownImpact!==a.event){shownImpact=a.event;if(now-a.impact<700 && shardNodes.length)shatterRoof(a.paneY);}
   };
-  // The stun birds over a thrown Ooga's head while it lies stunned, from its landing until it gets up.
+  // Both the High Rollers throw and the rug pull use the duel birds.
+  // The close station shot needs the centre of the fallen head, not the neck.
   const drawCaught=(c,project)=>{
-    const a=rollerState?.held,now=a?BL.net.serverNow():0;
-    if(!a || now<a.land || now>=a.end-BL.rollerMotion.UP-BL.rollerMotion.LOWER)return;
-    const body=heldBody(a.id);
-    if(!body || !body.root.visible || body===avatar && pilot.view==="first-person")return;
-    const h=body.parts.head.world,at=project(h[12],h[13]+.45,h[14]);
+    const a=rollerState?.held,trip=journey?.dazed,now=a || trip?BL.net.serverNow():0;
+    if(!trip && (!a || now<a.land || now>=a.end-BL.rollerMotion.UP-BL.rollerMotion.LOWER))return;
+    const body=trip?avatar:heldBody(a.id);
+    if(!body || !body.root.visible || !trip && body===avatar && pilot.view==="first-person")return;
+    const h=body.parts.head.world;
+    const at=trip?project(h[12]+.28*h[4],h[13]+.28*h[5]+.63,h[14]+.28*h[6]):project(h[12],h[13]+.45,h[14]);
     if(!at)return;
     c.save();BL.duel.birds(c,at.x,at.y,40,10,5,now/1000);c.restore();
   };
