@@ -1895,8 +1895,6 @@
       const run=fillWeight(score.fills,t);
       // Turn out to the floor tom and back across for the crash.
       // Follow the centre of a fast run to keep the torso steady.
-      travel(paths.left,t+12,SNARE,left);
-      const bongoAhead=left[MACHO]+left[HEMBRA];
       travel(paths.left,t+3,SNARE,left);
       travel(paths.right,t+3,home,right);
       const nextRight=acrossKit(right),nextRack=left[RACK];
@@ -1991,8 +1989,13 @@
       // while the other hand continues. The left wrist can also turn out
       // to the near lip of the hats without crossing the ride arm.
       const press=stroke(a0,1,i,t,5,7),rackHit=1-ease(distance(score.tom,t)/6);
-      const bongo=left[MACHO]+left[HEMBRA],flip=wood?0:ease(1.5*Math.max(bongo,bongoAhead));
-      const tapLeft=press*left[SNARE]+tom*rackHit+reach*(1-ease(tap/6))+bongo*(1-ease(bongoTap/6));
+      // Roll only while travelling. A snare tap between two bongo hits
+      // must get the fan even when both changes fit inside one beat.
+      const bongo=left[MACHO]+left[HEMBRA],flip=wood?0:ease(bongo);
+      // Give the handle its own rebound even on repeated taps on one
+      // skin. Snare pressure should never pin it to the bongo.
+      const rebound=bongo*ease(bongoTap/5);
+      const tapLeft=press*left[SNARE]+tom*rackHit+reach*(1-ease(tap/6))+bongo-rebound;
       const strike=tapLeft+run*(1-left[LIFT]-tapLeft);
       // Stay across the drum between clicks. Lift the shaft just before
       // each backbeat, hit the hoop, rebound and settle close to the rim.
@@ -2015,7 +2018,8 @@
       snareLead=(.05*drive-.06*lead-.22*tom)*(1-crossStick);
       const here=acrossKit(right);
       rideLead=.26*(1-run)*(nextRight-here)+.42*run*(rightAim-here);
-      const bounce=wood?.045*drive+.012*run*left[LIFT]:.04*(1-contact)*(1-press)+.02*run*left[LIFT];
+      const freeBrush=(1-contact)*(1-press)*(1-bongo);
+      const bounce=wood?.045*drive+.012*run*left[LIFT]:.04*freeBrush+.02*run*left[LIFT];
       // Keep the left bead just left of centre. The right can answer
       // on its side without making the left cross the head mid-fill.
       // The brushes still need separate lanes for the fans.
@@ -2040,11 +2044,11 @@
       const bx=macho[0]*left[MACHO]+hembra[0]*left[HEMBRA],by=macho[1]*left[MACHO]+hembra[1]*left[HEMBRA];
       const bz=macho[2]*left[MACHO]+hembra[2]*left[HEMBRA];
       snareHand(sx+(rackX-.048+.072*rack+.038*duet-sx)*tom+(hx-sx)*reach+bx-sx*bongo,
-        sy+(rackY+.014-sy)*tom+(hy-sy)*reach+by-sy*bongo+.116*swing+bounce+.051*(1-playing),
+        sy+(rackY+.014-sy)*tom+(hy-sy)*reach+by-sy*bongo+.116*swing+bounce+.09*rebound+.051*(1-playing),
         sz+(rackZ-.069-sz)*tom+(hz-sz)*reach+bz-sz*bongo-.052*swing,
-        -.12*reach+rackYaw*tom+snareYaw*left[SNARE]+bongoAim*bongo+circle*arc-.038*drive+.12*lead*(1-tom),
-        dipLeft-.184*tom+(.085-dipLeft)*reach+(bongoDip-dipLeft)*bongo,
-        rollLeft*(1-reach)-.36*tom-.048*reach,take,carry,wood,wood?(1-strike)*(.91+.2*line)+.24*drive:.28*(1-contact)*(1-press),0,flip);
+        -.12*reach+rackYaw*tom+snareYaw*left[SNARE]+bongoAim*bongo+circle*arc*(1-bongo)-.038*drive+.12*lead*(1-tom),
+        dipLeft-.184*tom+(.085-dipLeft)*reach+(bongoDip-dipLeft)*bongo-.16*rebound,
+        rollLeft*(1-reach)-.36*tom-.048*reach,take,carry,wood,wood?(1-strike)*(.91+.2*line)+.24*drive:.28*freeBrush,0,flip);
       // Start the move to the bell on the preceding rebound, keeping
       // enough clearance to miss the clutch. Only a ride hit rocks it.
       // A prompt rebound off the bow, then the fingers collect the
