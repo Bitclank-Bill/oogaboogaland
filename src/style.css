@@ -13155,10 +13155,13 @@ body[data-raid-mirror] #overlay {
   @keyframes roller-warning-pulse { 50% { border-color: #ffdfd9; box-shadow: 0 5px 18px #18000499, 0 0 44px 6px #ff001d; } }
 }
 /* The visitor's own blackjack result, in the High Rollers warning's shape: red for a loss, green for a win, gold for a
-   blackjack, stone for a push or a surrender. It points nothing out and takes no input, so it pulses three times and goes. */
+   blackjack, stone for a push or a surrender. It points nothing out and takes no input, so it pulses three times and goes.
+   A manual popover, so the top layer draws it over every panel and dialog; the popover's own box (inset, margin, overflow,
+   height) is put back to the callout's. */
 #bj-callout {
   --tone: #d3091b; --deep: #88000d; --deeper: #5d0009; --edge: #ff7972; --glow: #ff001d; --shade: #460005;
-  position: fixed; z-index: 8; inset-inline: 0; margin-inline: auto; top: max(10vh, calc(env(safe-area-inset-top) + 64px));
+  position: fixed; inset-inline: 0; margin-inline: auto; top: max(10vh, calc(env(safe-area-inset-top) + 64px));
+  bottom: auto; height: auto; margin-block: 0; overflow: visible;
   width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; pointer-events: none;
   align-items: center; gap: 18px; padding: 14px 20px; border-radius: var(--ui-r); border: 2px solid var(--edge);
   background: linear-gradient(110deg, var(--tone), var(--deep) 65%, var(--deeper)); color: white;
@@ -13171,6 +13174,7 @@ body[data-raid-mirror] #overlay {
 #bj-callout:not([hidden]) { display: flex; }
 #bj-callout::before { content: ""; position: fixed; inset: 0; z-index: -1; box-shadow: inset 0 0 9vmin color-mix(in srgb, var(--glow) 50%, transparent); }
 #bj-callout svg { flex: none; width: 44px; }
+#bj-callout [role=status] small { display: block; margin-top: 2px; font-size: .86em; opacity: .9; }
 #bj-callout strong { display: block; text-transform: uppercase; font-size: 1.72em; line-height: 1.1; font-weight: 900; margin-bottom: 4px; }
 #bj-callout .bj-callout-chips {
   flex: none; min-width: 6em; padding-left: 16px; border-left: 1px solid #ffffff73; text-align: center;

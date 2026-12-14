@@ -44,7 +44,7 @@ test("natural blackjack pays 3:2, two naturals push, and a soft 17 stands", () =
 test("split aces get a single card and ordinary odds; doubles need funds and stop after one card", () => {
   const split = deal([ace, ten, ace, nine, ten, ten]);
   assert.ok(split.act(0, "split", 5100));
-  assert.equal(split.state.phase, "dealer");
+  assert.equal(split.state.phase, "result", "a dealer standing on 19 settles with the hole card");
   assert.deepEqual(finish(split).hands.map(h => [h.outcome, h.paid]), [["Win", 20], ["Win", 20]]);
   const game = deal([seven, ten, seven, seven, two, two, ten, ten]);
   assert.ok(game.act(0, "split", 5200));

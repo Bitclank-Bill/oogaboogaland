@@ -282,7 +282,7 @@
         o.el.toggleAttribute("data-turn", active);
         text(o.mark, active ? "▶" : split ? String(k + 1) : "");
         const sum = cards.length ? total(cards, !!h.done) : "";
-        text(o.total, sum); text(o.outcome, !dealer.busy && h.outcome || "");
+        text(o.total, sum); text(o.outcome, h.outcome && said(dealer, h, k, j) ? h.outcome : "");
         o.total.setAttribute("aria-label", sum ? "Total " + sum.replace(" / ", " or ") : "");
         o.el.setAttribute("aria-label", (split ? "Hand " + (k + 1) + " of " + hands : own ? "Your hand" : (p.name || "Ooga") + "'s hand") + (active ? own ? ", your move" : ", their move" : ""));
       });
@@ -442,21 +442,28 @@
     // How the visitor's own hands went, once each hand's last card is down (as its row says it): one panel for the hands
     // decided together, held CALLOUT_MS. A table opened mid-round calls nothing it already shows (`calledRound` -2).
     const CALLOUT_MS = 3000, callout = document.getElementById("bj-callout"), calloutHead = callout.querySelector("strong");
-    const calloutLine = callout.querySelector("[role=status] span"), calloutChips = callout.querySelector(".bj-callout-chips b");
-    let calledRound = -2, calledMask = 0, calloutUntil = 0;
-    const hideCallout = () => { callout.hidden = true; calloutUntil = 0; };
+    const calloutLine = callout.querySelector("[role=status] span"), calloutExtras = callout.querySelector("[role=status] small"), calloutChips = callout.querySelector(".bj-callout-chips b");
+    let calledRound = -2, calledMask = 0, calledExtras = 0, calloutUntil = 0;
+    // The side bets (settled as the cards come out) and insurance (as its window closes) are decided before any hand: the
+    // first hand called in a round carries them. `calledExtras` counts the ones already said, settled ones being first.
+    const settledExtras = p => { const xs = p.extras || []; let n = 0; while (n < xs.length && xs[n].settled) n++; return n; };
+    const extraSays = x => x.kind + (!x.paid ? " lost" : x.kind === "Insurance" ? " pays 2 to 1" : ": " + x.outcome);
+    // A hand is called once the table's cards have all landed, a bust as soon as its own last card is down.
+    const said = (dealer, h, k, j) => !dealer.busy || h.outcome === "Bust" && dealer.down(1 + j*R.HANDS + k);
+    const hideCallout = () => { callout.hidden = true; calloutUntil = 0; if (callout.matches(":popover-open")) callout.hidePopover(); };
     const SAID = { Blackjack: "Pays 3 to 2", Bust: "Over 21", Push: "Your bet comes back", Surrender: "Half your bet back", Forfeit: "You left the hand",
       "Even money": "Paid 1 to 1" };
     const callOut = (s, dealer) => {
       const p = s.seats[mine];
-      let fresh = 0;
-      p?.hands.forEach((h, k) => { if (h.outcome) fresh |= 1 << k; });
-      if (calledRound === -2 || calledRound !== s.round) { calledMask = calledRound === -2 ? fresh : 0; calledRound = s.round; }
-      if (!p?.hands.length || dealer.busy) return;
+      let decided = 0, fresh = 0;
+      p?.hands.forEach((h, k) => { if (h.outcome) { decided |= 1 << k; if (said(dealer, h, k, mine)) fresh |= 1 << k; } });
+      if (calledRound === -2 || calledRound !== s.round) { calledMask = calledRound === -2 ? decided : 0; calledExtras = calledRound === -2 && p ? settledExtras(p) : 0; calledRound = s.round; }
+      if (!p?.hands.length) return;
       fresh &= ~calledMask;
       if (!fresh) return;
       calledMask |= fresh;
-      const hands = p.hands.filter((_, k) => fresh & 1 << k), net = hands.reduce((n, h) => n + h.paid - h.bet, 0);
+      const extras = p.extras.slice(calledExtras, calledExtras = settledExtras(p));
+      const hands = p.hands.filter((_, k) => fresh & 1 << k), net = hands.reduce((n, h) => n + h.paid - h.bet, extras.reduce((n, x) => n + x.paid - x.bet, 0));
       // (the dealer's total only once the round is over: before then the hole card is hidden)
       const house = s.phase === "result" ? R.score(s.dealer) : 0, houseSays = !house ? "" : house > 21 ? ", the dealer busts" : " against the dealer's " + house;
       if (hands.length === 1) {
@@ -468,10 +475,12 @@
         text(calloutHead, net > 0 ? "You win" : net < 0 ? "You lose" : "Even");
         text(calloutLine, p.hands.map((h, k) => fresh & 1 << k ? "Hand " + (k + 1) + " " + h.outcome : "").filter(Boolean).join(" · "));
       }
+      text(calloutExtras, extras.map(extraSays).join(" · "));
       text(calloutChips, (net > 0 ? "+" : net < 0 ? "−" : "") + say(Math.abs(net)));
       callout.dataset.tone = hands.some(h => h.outcome === "Blackjack") && net > 0 ? "gold" : net > 0 ? "win" : net < 0 ? "lose" : "even";
       // (hidden first, so a second call straight after the first starts its pulse again)
       callout.hidden = true; void callout.offsetWidth; callout.hidden = false; calloutUntil = clock + CALLOUT_MS;
+      if (!callout.matches(":popover-open")) callout.showPopover();
     };
     const paint = () => {
       if (table < 0) return;
