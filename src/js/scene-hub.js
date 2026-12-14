@@ -8736,6 +8736,10 @@
   };
   const openJumbotron = () => hud.openBoard(jumbotronBoard);
   let prefetchAt = 0;
+  const prefetchNear = (p, mouth, scene) => {
+    const dx = p.x - mouth.x, dy = p.y - mouth.floorY, dz = p.z - mouth.z;
+    if (dx * dx + dy * dy + dz * dz <= 225) BL.deferred.prefetchScene(scene);
+  };
   let lazyBedJob = null;
   const stopLazyBedding = () => {
     const job = lazyBedJob;
@@ -8797,14 +8801,14 @@
     if (elapsed >= prefetchAt) {
       prefetchAt = elapsed + 0.25;
       const p = pilot.player ? pilot.player.root.position : camera.position;
+      if (bifrostIsle) prefetchNear(p, bifrostIsle.site.portal, "bifrost");
       for (let i = 0; i < caves.slots.length; i++) {
         const slot = caves.slots[i];
         if (!slot.scene || slot.status !== "open") continue;
         for (let j = 0; j < island.mouths.length; j++) {
           const mouth = island.mouths[j];
           if (mouth.id !== slot.id) continue;
-          const dx = p.x - mouth.x, dy = p.y - mouth.floorY, dz = p.z - mouth.z;
-          if (dx * dx + dy * dy + dz * dz <= 225) BL.deferred.prefetchScene(slot.scene);
+          prefetchNear(p, mouth, slot.scene);
           break;
         }
       }
