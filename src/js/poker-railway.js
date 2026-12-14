@@ -1061,7 +1061,10 @@
           const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
           const glint=reflections[i-1];
           glint.position.z=z;glint.position.x=trackX(z)-2.2;
-          glint.scale.z=.93+.12*Math.sin(t*3+i);
+          // Shorten each broken reflection as it crosses the weir.
+          const lip=z+BL.pokerGlazing.END_Z;
+          glint.position.y=(lip>0?BL.pokerAquarium.BAY:BL.pokerFloor.TOP)+.034;
+          glint.scale.z=Math.min(.93+.12*Math.sin(t*3+i),Math.abs(lip)/4.4);
           glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
           pulse[i-1].visible=wave>0;pulse[i-1].glow=wave*2.74;
           windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;

@@ -4748,7 +4748,7 @@
     footsteps = BL.footsteps.create(EAR);
     engineBlockAge = Infinity; blockLightStart = -Infinity;
     audio = BL.pokerAudio.create(terrace.engines); cheers = false;
-    journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors(),root);
+    journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors(),root,renderer.prepareGeometry);
     sunrise=0;
     market=BL.pokerMarket.create(()=>{
       sunrise=14;audio.fanfare();hud.toast("A new BTC/USD high on Kraken.");
@@ -4887,8 +4887,16 @@
     // view point east. A turn back towards the terrace restores it.
     const eye = camera.position, aim = camera.target, interior = journey?.insideCoach;
     const pier = salon < 0 && driven && at.x > BL.pokerRailway.edge && eye.x > BL.pokerRailway.edge && !interior;
-    const east = pier && !camera.orthoMix && aim.x - eye.x > Math.tan(camera.fov * .5) *
-      Math.hypot(1, innerWidth / Math.max(1, innerHeight)) * Math.hypot(aim.y - eye.y, aim.z - eye.z);
+    const slope=Math.tan(camera.fov*.5)*Math.hypot(1,innerWidth/Math.max(1,innerHeight));
+    const dx=aim.x-eye.x,dy=aim.y-eye.y,dz=aim.z-eye.z;
+    // On the approach require the cone to clear the moon shadow map as
+    // well. Its horizontal axis is perpendicular to the light in XZ.
+    const k=-theme.light.x/theme.light.z, span=Math.hypot(1,k);
+    const clear=salon<0 && driven && at.x>BL.pokerRailway.edge-9 && !interior &&
+      eye.x+k*eye.z>(renderOpts.shadowExtent+.5)*span &&
+      dx+k*dz>slope*Math.hypot(dz-k*dx,dy*span);
+    const east=(pier || clear && eye.x>39) && !camera.orthoMix && !camera.up &&
+      !photo.active && !telescope.active && dx>slope*Math.hypot(dy,dz);
     railwayView(pier && !photo.active && !telescope.active);
     if (salon <= 0) room.root.visible = veil.hallShown && !away && !interior && !east;
     const hide = (!veil.hallShown || away) && salon <= 0;
@@ -4905,7 +4913,8 @@
     // The sky's bodies stand while any sky does: once the veil has the whole sky they go with it (their pictures and
     // Canvas 2D's lighter rig would otherwise show through the fog), and come back as it opens over the island.
     cosmos.root.visible = salon !== 1 && veil.sky < 1 && !enclosed;
-    crossingBridge.root.visible = fogBank.root.visible = salon !== 1 && !enclosed;
+    crossingBridge.root.visible = fogBank.root.visible = salon !== 1 && !enclosed && !interior && !east;
+    if (crossingBridge.polish && !crossingBridge.root.visible) crossingBridge.polish.visible = false;
     if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky);
   };
   // The bank for the renderer's tier (fewer sheets on a lower one); the quality only steps down, so this rebuilds at most twice.
@@ -5231,8 +5240,9 @@
     const near = selected%hallCount, lights = hallLights;
     jazzBand.play(audio.jazzTime, calm, camera, compactFloor.matches || renderer.quality === "low",
       elapsed, roomCanvas.width / Math.max(1, roomCanvas.height));
-    if (room.root.visible) {
+    if (room.root.visible || salon<0 && !hallHidden && !journey.insideCoach)
       terraceScope.updateService(elapsed,calm,salon<0?pilot.player:null,fx,engineBlockAge);
+    if (room.root.visible) {
       room.updateInstruments(elapsed,calm,BL.chain.snapshot);
       room.statues.update(elapsed,calm);
     }
@@ -5313,6 +5323,11 @@
     // brake shots and disembarkation bring the terrace back this frame.
     const cabin = journey.insideCoach;
     terraceScope.root.visible = salon !== 1 && !cabin;
+    // The layers of painted glass, carpets and moving scenery make a
+    // depth pass cheaper than shading the covered pixels on desktop.
+    // Looking back towards the casino is instead geometry bound.
+    renderOpts.heavyOverdraw = !compactFloor.matches && salon<0 && pilot.player===avatar &&
+      (cabin || avatar.root.position.x>BL.pokerRailway.edge-9 && camera.target.x>=camera.position.x-.2*Math.abs(camera.target.z-camera.position.z));
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
     basement.visible=inLowerCore;
     if(inLowerCore)suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
@@ -5346,7 +5361,7 @@
     // Reuse its depth map there, and resample on the first frame back.
     const distantHall = farTables?.visible;
     const shadowHz = distantHall ? 4 : compactFloor.matches || renderer.quality === "low" ? 12 : 16;
-    renderOpts.shadowSample = cabin || distantHall && !room.root.visible ? -1 :
+    renderOpts.shadowSample = cabin || salon<0 && !hallHidden && !room.root.visible ? -1 :
       salon < 0 && room.root.visible ? Math.floor(elapsed * shadowHz) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
@@ -5364,7 +5379,7 @@
     }
     if(crossingBridge.root.visible)crossingBridge.scroll?.(elapsed,calm);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
-    if (snow) { snow.node.visible = cosmos.root.visible; if (snow.node.visible) snow.update(elapsed); }
+    if (snow) { snow.node.visible = cosmos.root.visible && !cabin; if (snow.node.visible) snow.update(elapsed); }
     hud.updateBoard(elapsed);
     renderOpts.lightCount = renderer.kind === "webgl2" && renderer.quality === "high" ? highLightCount : hallLightCount;
     if (salon >= 0) {
@@ -5734,7 +5749,7 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    renderOpts.lights=hallLights;
+    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;
     scene.input = scene.debug = null;
     hallSide = farTables = null; hallHidden = false;
     hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = snow = null;

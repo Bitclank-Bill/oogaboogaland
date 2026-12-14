@@ -375,7 +375,7 @@
       add(parent,wall);add(parent,ribs);add(parent,halo,0,0,.52);
     };
   };
-  const shoreline=function* (root,lite){
+  const shoreline=function* (root,lite,prepareGeometry){
     const rand=BL.math.mulberry32(2109),banks=[],buildings=[],shadows=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
     const massif=yield* R.alpine(lite);
     for(let i=0;i<5;i++){
@@ -598,6 +598,11 @@
     for(const side of [-1,1])for(let j=-2;j<=2;j++)bay(add(cutting,null,side*5.86,1.88,j*4,-side*pi/2));
     cutting.visible=false;
     yield;
+    // These alternatives replace the mounted scenery inside the cutting.
+    // Include the later chapters even for a first trip through the train.
+    if(prepareGeometry)for(const g of [...skies.slice(1),...landmarks.slice(1),mill,towers]){
+      prepareGeometry(g,true);yield;
+    }
     // Wrap each row outside both panes. Relative speeds convey distance.
     const pass=(nodes,spacing,offset,p,distance)=>{
       const span=nodes.length*spacing*.5;
@@ -631,7 +636,7 @@
       for(let j=0;j<isles.length;j++){
         const island=isles[j],z=island.position.z-p.z;
         island.geometry=landmarks[chapter];
-        wagons[j].visible=chapter===0 && Math.abs(z)<19;
+        wagons[j].visible=chapter===0;
         if(wagons[j].visible){
           const stride=calm?0:z*(j<4?.072:-.072);
           wagons[j].position.z=stride;
@@ -639,7 +644,7 @@
         }
         for(let k=0;k<3;k++){
           const fan=fans[j*3+k];
-          fan.visible=chapter===4 && Math.abs(z)<19;
+          fan.visible=chapter===4;
           if(fan.visible)fan.rotation.x=distance*1.31+k;
         }
         // The seat looks about two metres ahead. Close across that sightline
@@ -784,8 +789,8 @@
     };
   };
   const E=BL.pokerExhibits;
-  const build=function* (parent,lite,stamps,vapour){
-    const root=add(parent,null,cab),coaches=[],distant=[],exhibits=[],guests=[];
+  const build=function* (parent,lite,stamps,vapour,prepareGeometry){
+    const root=add(parent,null,cab),joinery=marquetry(lite),exhibits=[],guests=[];
     root.visible=false;
     const {carpet,spill,medal,floorPanel}=BL.pokerRailway;
     const glow=spill(2.2,2.2),halo=spill(3.2,2.3);
@@ -843,20 +848,11 @@
     const accountant=yield* clerk(archiveRoom,1.99,0,123.49,pi+.24,12),keeper=accountant.root;yield;
     const vault=yield* archive(archiveRoom,glow),genesis=vault.desk;
     keeper.visible=false;
-    const joinery=marquetry(lite),fabrics=[];
+    const fabrics=[];
     for(const [dye,velvet,welt,tint] of salons){
       fabrics.push({bench:R.bench(velvet,welt),runner:carpet(4.68,5,dye),fan:skylight(tint)});
       yield;
     }
-    // At the far end of a sightline only the portals, ceiling and carpet
-    // are legible. Keep that silhouette all the way to the end walls.
-    const shell=[box(0,-.13,0,9.6,.26,10,wood),box(0,4.95,0,9.6,.18,10,blue),
-      box(0,.016,0,4.68,.032,10,red),box(0,3.99,-4.93,9.6,1.8,.14,wood)];
-    for(const s of [-1,1])shell.push(box(3.77*s,1.54,-4.93,2.02,3.08,.16,wood),
-      box(2.75*s,1.54,-4.93,.086,3.08,.29,gold),box(2.38*s,.03,0,.054,.018,10,gold),
-      box(s*4.72,.47,0,.16,.94,10,blue),box(s*3.23,3.35,0,.197,.046,9.9,cream,.83));
-    const shellMesh=mesh(...shell),bulkhead=mesh(box(0,2.44,0,9.6,4.88,.15,blue));
-    yield;
     // Raised lantern roof. Opal coves run along the car and carved ribs
     // follow the vault. The lower edge clears both the windows and cabinets.
     const fixtures=[],curves=[],lining=[],ribs=[];
@@ -918,7 +914,7 @@
     const columns=mesh(...jambs),cornice=mesh(...moulding);
     columns.tintedMetal=.71;cornice.tintedMetal=.54;yield;
     const meshHanger=mesh(box(0,.34,0,.05,.77,.05,gold));
-    const lamps=[],{dress,pendant}=yield* outfitting();
+    const lamps=[],bays=[],{dress,pendant}=yield* outfitting();
     yield;
     const clockFace=medal(.88,true);
     yield;
@@ -940,21 +936,7 @@
     for(let i=0;i<cars.length;i++){
       const z=i*10,car=add(root,null,0,0,z),accent=E.palette[i],p=[];
       const [fabric,left,right]=decor[i],{bench,runner,fan}=fabrics[fabric],leaves=[joinery[left],joinery[right]];
-      const far=add(root,shellMesh,0,0,z);
-      for(const z of [-2.5,2.5])floorPanel(far,runner,0,.035,z);
-      if(!i || i===12)add(far,bulkhead,0,0,i?4.94:-4.94);
-      if(i){
-        add(far,enamel,0,3.858,-4.841);
-        add(far,enamel,0,3.858,-5.02,pi);
-      }
-      if(i===12)add(far,medal(2.59),0,1.68,4.79,pi);
-      if(!i)add(far,clockFace,0,1.98,-4.79);
-      for(const s of [-1,1]){
-        add(far,leaves[s>0?1:0],s*3.787,1.54,-4.835);
-        if(i)add(far,leaves[s>0?1:0],s*3.787,1.54,-5.02,pi);
-      }
-      distant.push(far);
-      coaches.push(car);dress(car,i,fan,leaves);
+      dress(car,i,fan,leaves);
       if(i!==12){
         add(car,finery);add(car,vaultRoof);
         for(const z of [-4.63,-2.39,0,2.39,4.63])add(car,rib,0,0,z);
@@ -1029,14 +1011,15 @@
         board(root,0,3.61,z-4.665,0,3.65,.69,i===1?"ENGINE CAB":(i-1)+"  ·  "+cars[i-1].toUpperCase());
         board(root,0,3.61,z-5.205,pi,3.65,.69,i+"  ·  "+cars[i].toUpperCase());
       }
+      const bay=bays[i]=add(car,null);
       for(const seat of R.seats[i]){
         const x=seat.x+seat.side*.12;
-        add(car,bench,x,0,seat.z,seat.side>0?0:pi);
-        if(!lite)floorPanel(car,shade,x,.019,seat.z);
+        add(bay,bench,x,0,seat.z,seat.side>0?0:pi);
+        if(!lite)floorPanel(bay,shade,x,.019,seat.z);
       }
-      add(car,tables,4,0,0);
-      if(i===10 || i===11)add(car,tables,4,0,-2.39);
-      if(i===11)add(car,tables,4,0,2.39);
+      add(bay,tables,4,0,0);
+      if(i===10 || i===11)add(bay,tables,4,0,-2.39);
+      if(i===11)add(bay,tables,4,0,2.39);
       if(!i){
         p.push(box(0,.47,-3.57,2.43,.94,1.39,iron),box(0,1.15,-4.24,2.3,.44,.2,copper));
         const whistle=add(car,null,-4.49,0,0,pi/2);
@@ -1046,7 +1029,7 @@
 
       }else{
         if(i<12){
-          const exhibit=exhibits[i]=E.fit(car,i,kit),punched=!!(stamps&(1<<(i-1)));
+          const exhibit=exhibits[i]=E.fit(bay,i,kit),punched=!!(stamps&(1<<(i-1)));
           exhibit.reset(punched);
           if(i===9 || i===7 || i===10){
             yield;
@@ -1057,35 +1040,35 @@
       }
       add(car,mesh(...p));yield;
     }
-    const vista=yield* shoreline(root,lite);
+    // Project the clear opening of the near bulkhead to the far wall
+    // of each bay. Only skip furniture entirely behind the painted panels.
+    // Keep the full aisle, portals, lamps and end walls at every distance.
+    const sight=eye=>{
+      const x=Math.abs(eye.x-cab);
+      for(let i=0;i<bays.length;i++){
+        const dz=Math.abs(eye.z-i*10);
+        // The opening ends at 2.76 m. The innermost shade starts at 3.14 m.
+        bays[i].visible=dz<=5.2 || (3.12-2.78)*(dz-5.2)<=(2.78+x)*10.4;
+      }
+    };
+    const vista=yield* shoreline(root,lite,prepareGeometry);
     const regulator=yield* BL.pokerRailwayModels.regulator(archiveRoom,lite,stamps);
     const reveal=()=>echo("NIGHT SERVICE","ELEVEN PUNCHES");
     if(stamps===E.sealMask)reveal();
     const draw=(p,distance,chapter,braking,calm,height,dt,elapsed,speaker,supper,opening,age)=>{
-      archiveRoom.visible=p.z>89;
-      if(archiveRoom.visible){
-        vault.update(dt,elapsed,opening || genesis.visible,calm);
-        regulator.update(dt,elapsed,height,calm);
-      }
+      vault.update(dt,elapsed,opening || genesis.visible,calm);
+      regulator.update(dt,elapsed,height,calm);
       for(let j=0;j<3;j++)needles[j].rotation.z=1.12-j*.79-braking*1.45+.12*Math.sin(distance+j);
-      for(let j=0;j<coaches.length;j++){
-        const dz=Math.abs(p.z-j*10);
-        // At two doorways the shell already carries the visible inlays,
-        // carpet and frieze. Keep a full car either side of the passenger.
-        coaches[j].visible=dz<21;
-        if(coaches[j].visible){
-          const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
-          lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
-        }
-        distant[j].visible=!coaches[j].visible;
-        if(dz<13 && guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*10-3.14)*.21)*.48);
-        if(dz<13 && exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
+      for(let j=0;j<cars.length;j++){
+        const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
+        lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
+        if(guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*10-3.14)*.21)*.48);
+        if(exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
       }
       vista(p,distance,chapter,elapsed,calm);
-      cabDetail.visible=driver.root.visible=p.z<16;
-      if(driver.root.visible)stoke(elapsed,braking,calm,supper);
-      if(driver.root.visible)driver.pose(elapsed,calm,speaker===0 || braking>.15,braking,-.077+.44*braking);
-      if(keeper.visible && p.z>106)accountant.pose(elapsed,calm,speaker===12);
+      stoke(elapsed,braking,calm,supper);
+      driver.pose(elapsed,calm,speaker===0 || braking>.15,braking,-.077+.44*braking);
+      if(keeper.visible)accountant.pose(elapsed,calm,speaker===12);
       brake.rotation.x=braking*(1.37+(calm?0:.052*Math.sin(elapsed*31)));
       for(let j=0;j<exhaust.length;j++){
         const n=exhaust[j],u=(elapsed*1.21+j*.37)%1;
@@ -1096,7 +1079,19 @@
         n.smokeOpacity=(braking-.26)*.64*(1-u);
       }
     };
-    return {root,draw,reveal,regulator,exhibits,gauge,clock,echo,keeper,genesis};
+    // Use the same time slices as construction. Upload each shared mesh
+    // and its artwork once before the first walk, including hidden rooms.
+    if(prepareGeometry){
+      const stack=[root],seen=new Set();
+      while(stack.length){
+        const node=stack.pop(),g=node.geometry;
+        for(const child of node.children)stack.push(child);
+        if(!g || seen.has(g))continue;
+        seen.add(g);prepareGeometry(g,true);
+        yield;
+      }
+    }
+    return {root,draw,sight,reveal,regulator,exhibits,gauge,clock,echo,keeper,genesis};
   };
   BL.pokerCarriages={build,chapters};
 })();

@@ -55,7 +55,7 @@
     return t;
   };
   const save=t=>{try{localStorage.setItem(key,JSON.stringify(t));}catch{ /* Session only. */ }};
-  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors,interior=parent)=>{
+  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors,interior=parent,prepareGeometry)=>{
     const t=ticket(),p=avatar.root.position;
     // Inspect poses at room cadence, not the (potentially much faster) frame rate.
     let scenic=false,speaker=null,nextPedal=0,preview=-1,tour=-1,rehearsal=false,still=false,axle=0;
@@ -150,7 +150,7 @@
       }
     };
     const {dock}=R,path=[];
-    let length=0,walkTime=0,wait=0,pace=0,door=0,skip=false,tumble=-1;
+    let length=0,walkTime=0,wait=0,pace=0,startYaw=0,pivot=0,followYaw=0,door=0,skip=false,tumble=-1;
     const ease=u=>{
       u=BL.math.clamp(u,0,1);
       return u*u*(3-2*u);
@@ -189,12 +189,17 @@
       }
       append(dock.x,dock.z);
       pace=Math.min(3.52,1.9+length*.085);
-      wait=.72*(1-ease((z+5.8)/2.2));
-      walkTime=wait+length/pace+.36;
+      // Turn on planted feet before taking the first step, including
+      // arrivals facing away from the arch or squeezed against the counter.
+      startYaw=avatar.root.rotation.y;
+      const first=path[1],delta=(first?Math.atan2(first.x-x,first.z-z):Math.PI)-startYaw;
+      pivot=Math.atan2(Math.sin(delta),Math.cos(delta));
+      followYaw=startYaw+pivot;
+      wait=Math.max(Math.abs(pivot)*.19,.72*(1-ease((z+5.8)/2.2)));
+      walkTime=wait+length/pace+Math.min(.36,length/pace);
     };
     const stride=(distance,yaw,dt)=>{
-      const root=avatar.root,delta=yaw-root.rotation.y;
-      root.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-13*dt));
+      avatar.root.rotation.y=yaw;
       if(distance>.0001){
         avatar.act.phase+=distance*5;
         BL.crew.poseGait(avatar,BL.crew.GAIT.walk,avatar.act.phase,BL.math.clamp(distance/dt*.4-.8,0,1));
@@ -209,20 +214,29 @@
       // Open before the closest possible start at the newspaper. Keep the
       // entrance clear until both the visitor and the camera have passed.
       v.gate.position.y=-2.81*ease((time+Math.min(walkTime,3.1))/.69);
-      if(time<0){
-        const ramp=.36,t=Math.max(0,transfer-wait),d=pace*(t<ramp?t*t/(2*ramp):
+      if(transfer<wait || !length && time<0){
+        stride(0,startYaw+pivot*(wait?ease(transfer/wait):1),dt);
+      }else if(time<0){
+        const ramp=Math.min(.36,length/pace),t=transfer-wait,d=pace*(t<ramp?t*t/(2*ramp):
           time> -ramp?length/pace-time*time/(2*ramp):t-ramp*.5);
         let i=1;
         while(i<path.length-1 && path[i].length<d)i++;
         const a=path[i-1],b=path[i],k=(d-a.length)/(b.length-a.length);
         const x=edge+a.x+(b.x-a.x)*k,z=a.z+(b.z-a.z)*k;
-        const step=Math.hypot(x-p.x,z-p.z);
+        // Face the actual displacement through each rounded bend. Filtering
+        // the yaw independently leaves the feet skating across tight turns.
+        const dx=x-p.x,dz=z-p.z,step=Math.hypot(dx,dz);
         position(x,z);
-        stride(step,Math.atan2(b.x-a.x,b.z-a.z),dt);
+        const yaw=step>.00001?Math.atan2(dx,dz):Math.atan2(b.x-a.x,b.z-a.z);
+        stride(step,yaw,dt);
+        const delta=yaw-followYaw;
+        followYaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-9*dt));
       }else{
         const walk=(dock.across-.86)*cross;
         position(edge+q.x+walk*Math.cos(dock.angle),q.z-walk*Math.sin(dock.angle),q.y);
-        const turn=ease((time-3.36)/1.98);
+        // Ride facing along the track until the shuttle has stopped.
+        // Pivot to the cab as the bridge extends, then walk straight across.
+        const turn=ease((time-5.48)/.84);
         stride((dock.across-.86)*(cross-ease((time-dt-6.45)/1.86)),
           Math.PI+v.shuttle.rotation.y-turn*Math.PI/2,dt);
       }
@@ -231,6 +245,10 @@
       if(Math.floor(u*6)>Math.floor(ease((time-dt-.68)/4.8)*6))audio.rail(4,p.x,p.z,0);
     };
     const board=(clock=false)=>{
+      // The scripted gait owns the whole pose. Release the pilot's lean,
+      // shoulder twist and head look before the crew pauses normal steering.
+      people.clearHeadLook(avatar);
+      people.relocatePlayer({x:p.x,y:0,z:p.z},avatar.root.rotation.y);
       returnToClock=clock;approachRoute();door=0;skip=false;
       valley.station.allAboard();
       if(!clock){billCars=0;funding="";}
@@ -992,7 +1010,7 @@
     let pending=null,slices=0,peak=0,total=0;
     const prepare=()=>{
       const start=performance.now(),budget=transfer>=0?3:2;
-      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour):R.build(parent,lite,vapour);
+      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour,prepareGeometry):R.build(parent,lite,vapour);
       do{
         const part=pending.next();
         if(part.done){
@@ -1297,18 +1315,16 @@
         camera.target.y=1.06-.34*follow*(1-up);
       }else if(transfer>=0){
         const time=transfer-walkTime,y=p.y-avatar.baseY;
-        // Cut to the platform camera once clear of the bridge. A continuous
-        // orbit from the foundry would go through the diagonal braces.
-        const west=ease((edge+11.4-p.x)/4.7);
-        const east=p.x>edge+13.72?1-ease((p.z-4.6)/4.6):0;
+        // The camera trails the route through bends without orbiting the
+        // player while they pivot on the spot.
         const pan=ease((time-2)/3.16),push=ease((time-5.45)/2.83);
-        const heading=time<0?(west-east)*Math.PI/2:pan*1.24+push*.51;
+        const heading=time<0?Math.PI-followYaw:pan*1.24+push*.51;
         const range=3.63+pan*1.62-push*2.07;
         eye.x=p.x-range*Math.sin(heading);eye.z=p.z+range*Math.cos(heading);
         eye.y=y+2.35+pan*1.42-push*1.66;
         camera.target.x=p.x+.95*pan;camera.target.z=p.z-.46+.63*pan;
         camera.target.y=y+1.04+.25*pan;
-        if(time<0 && p.z>7)concourse(camera);
+        if(time<0 && p.z> -5)concourse(camera);
       }else if(aboard && dialog.open && dialog.dataset.page==="machine"){
         const portrait=window.innerWidth<window.innerHeight;
         if(portrait)camera.fov=Math.max(camera.fov,1.49);
@@ -1332,6 +1348,7 @@
         // Keep the orbit inside the velvet and the backs of the display cases.
         confine(camera,cab-2.51,cab+2.51,-2.44,122.29,2.94);
       }
+      if(aboard)coach.sight(eye);
     };
     // Reuse table slots while out of range of the hall.
     const lamp=(l,i,x,y,z,r,a,b,c)=>{
@@ -1349,12 +1366,22 @@
         const z=lastFront< -100?lastFront+130:lastFront;
         lamp(l,0,edge+11+.003*z*z,8.1,z,13,2.7,1.65,.83);
       }else if(aboard){
-        opts.lightCount=4;
-        for(let i=0;i<3;i++)lamp(l,8*i,cab,2.94,car*10+i*5-7.5,5,1.54,1.05,.61);
-        if(!car)lamp(l,24,cab,1,-2.52,3.4,2.4+(still?0:.17*Math.sin(elapsed*8)),.68,.19);
-        else if(car===12)lamp(l,24,cab+1.71,1.09,123.31,2.47,1.12,.71,.39);
-        else if(speaker!==null)lamp(l,24,cab+.83,1.91,car*10+2.56,3.5,1.24,.95,.81);
-        else lamp(l,24,cab-1.24,2.15,car*10,3.48,.68,1.22,1.52);
+        // Fade the outer pair to black before recycling their slots.
+        // The case lights crossfade over four metres around each door.
+        opts.lightCount=7;
+        const middle=Math.floor(p.z/5),left=BL.math.clamp(Math.floor(p.z/10),0,11);
+        for(let i=0;i<5;i++){
+          const z=(middle+i-2)*5+2.5,k=1-ease((Math.abs(z-p.z)-7.5)/2.5);
+          lamp(l,8*i,cab,2.94,z,5,1.54*k,1.05*k,.61*k);
+        }
+        const blend=ease((p.z-left*10-3)/4);
+        for(let i=0;i<2;i++){
+          const j=left+i,n=40+8*i,k=i?blend:1-blend;
+          if(!j)lamp(l,n,cab,1,-2.52,3.4,(2.4+(still?0:.17*Math.sin(elapsed*8)))*k,.68*k,.19*k);
+          else if(j===12)lamp(l,n,cab+1.71,1.09,123.31,2.47,1.12*k,.71*k,.39*k);
+          else if(speaker===j)lamp(l,n,cab+.83,1.91,j*10+2.56,3.5,1.24*k,.95*k,.81*k);
+          else lamp(l,n,cab-1.24,2.15,j*10,3.48,.68*k,1.22*k,1.52*k);
+        }
       }else if(p.x>edge+24 || tour>=0){
         const flash=phase>=1 && phase<=7?1.6:1;
         const z=tour>=0?Math.min(30,7+(still?13:tour)*1.56):p.z;
