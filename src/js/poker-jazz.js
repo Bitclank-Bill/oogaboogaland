@@ -1504,6 +1504,12 @@
     // in its pocket .37 below the grip.
     const pocket=.115,bagTilt=.235,handle=.37*Math.tan(bagTilt);
     const correction=Q.create(),neutral=Q.create();
+    // Express the mirrored palm in the cradle's wrist frame. Both poses
+    // then turn about the same cuff, even when the fingers change grip.
+    const gripTurn=Math.atan2(.139,.108)-Math.atan2(-.15,-.034);
+    const co=Math.cos(gripTurn),si=Math.sin(gripTurn);
+    const palmX=.108*co+.139*si,palmY=.139*co-.108*si;
+    const knuckleX=-.02*co-.05*si,knuckleY=.02*si-.05*co;
     // Wrist to middle finger base in the overhand grip, scaled to the forearm.
     // The arm solver uses .012 for half the difference of squared lengths.
     const forearm=Math.sqrt(.57*.57-.024)/Math.hypot(.02,.05,.269);
@@ -1513,7 +1519,8 @@
       const stick=strokeArm.stick,p=stick.position,q=stick.quaternion;
       Q.rotateVec(offset,q,0,0,strokeArm.contact);
       const hx=p.x+offset[0],hy=p.y+offset[1],hz=p.z+forward+offset[2];
-      Q.rotateVec(offset,palm,-.02*strokeArm.side,-.05,.269);
+      if(strokeArm.side>0)Q.rotateVec(offset,palm,knuckleX,knuckleY,.269);
+      else Q.rotateVec(offset,palm,.02,-.05,.269);
       const bx=hx-x+forearm*offset[0],by=hy-y+forearm*offset[1],bz=hz-z+forearm*offset[2];
       const len2=bx*bx+by*by+bz*bz;
       // The elbow lies on a circle around the shoulder-to-contact line.
@@ -1559,7 +1566,8 @@
         const mirrored=M.merge(...parts),v=mirrored.verts;
         for(let i=0;i<v.length;i+=3)v[i]=-v[i];
         for(const f of mirrored.faces)f.i.reverse();
-        matchedPalm=putPart(hand.wrist,mirrored,-.108,-.139,.218);
+        matchedPalm=putPart(hand.wrist,mirrored);
+        matchedPalm.rotation.z=-gripTurn;
         matchedPalm.visible=false;
       }
       const brushNode=putPart(seat,brush),woodNode=putPart(seat,maple),q=Q.create(),rest=Q.create();
@@ -1583,7 +1591,7 @@
       // A flipped brush is held just behind the fan, its handle forward.
       // The left wrist rolls under the shaft from the traditional cradle to
       // the overhand grip as the brush turns, changing hands halfway round.
-      const gripAt=-.12,flipAt=.17,butt=-.239,flipTurn=Q.create(),wristRoll=2.135,thumbRoll=.94;
+      const gripAt=-.12,flipAt=.17,butt=-.239,flipTurn=Q.create(),thumbRoll=.94;
       return (x,y,z,yaw,dip,roll,take,carry,wood,bounce=0,guide=0,flip=0)=>{
         const stick=wood?woodNode:brushNode;
         if(held && held!==stick)park(held,held===woodNode?pocket:-pocket);
@@ -1596,8 +1604,8 @@
         if(side>0)take=ease((carry-.4)/.26);
         // Slide back toward the butt once the pair separates. Keep
         // the right thumb and index together at the rebound pivot.
-        const matched=side>0 && !wood && flip>=.5,mirror=matched?-1:side;
-        const slide=.055*guide,heelY=mirror>0?-.15:.139,heelZ=mirror>0?-.145:-.218,pivot=.085-slide;
+        const slide=.055*guide,pivot=.085-slide;
+        const heelY=side>0?-.15+(palmY+.15)*flip:.139,heelZ=side>0?-.145-.073*flip:-.218;
         Q.fromEuler(q,dip,yaw,roll);
         // Solve to the butt's final position before turning the brush.
         const contact=.548-(.548-gripAt-flipAt+butt)*flip;
@@ -1641,16 +1649,16 @@
         }else Q.copy(q,stick.quaternion);
         // Let the handle roll in the left hand without canting the fan.
         if(side>0 && !wood){
-          // Once the mirrored fingers close, turn the palm down by the
-          // same amount as the right grip. Keep the wire fan in its plane.
-          const rollOver=matched?-1-wristRoll*(1-flip)+thumbRoll*ease(2*flip-1):-.43*fly+wristRoll*flip;
+          // Roll continuously into the same palm-down finish as the right.
+          const rollOver=-.43*fly*(1-flip)+(gripTurn-1+thumbRoll)*flip;
           Q.fromAxisAngle(turn,0,0,1,rollOver);
           Q.multiply(q,q,turn);
         }
         if(click){
           // Exchange the grips at the crest of the turn, off the head.
           click.palm.visible=crossStick>=.5;
-          back.visible=!click.palm.visible;
+          matchedPalm.visible=flip>=.5;
+          back.visible=!click.palm.visible && !matchedPalm.visible;
           back.rotation.z=0;
           if(crossStick){
             // Roll the cradle around the shaft and slide to the butt
@@ -1673,16 +1681,11 @@
             click.pads.rotation.x=angle;
           }
         }
-        if(matchedPalm){
-          matchedPalm.visible=matched;
-          if(matched)back.visible=false;
-          else if(!click.palm.visible)back.visible=true;
-        }
         // Grip across both handles while they are in the pocket. Bring
         // the cuff behind the knuckles, then roll into the playing grip
         // with the forearm only after both tips have cleared the pocket.
         const pair=1-fly,carryGrip=side<0?1-ease((carry-.29)/.34):0;
-        const wristX=(matched?.108:heel)-.105*carryGrip,wristZ=heelZ+.111*carryGrip-slide;
+        const wristX=heel+(palmX-heel)*flip-.105*carryGrip,wristZ=heelZ+.111*carryGrip-slide;
         if(side<0){
           // Centre the palm between both shafts before rolling it.
           Q.rotateVec(offset,q,0,.025*pair,0);
@@ -1724,12 +1727,17 @@
           back.position.x=-wristX*take+.048*lap;
           back.position.y=side>0?-heelY:-heelY*take-.167*lap;
           back.position.z=side>0?-heelZ:-(wristZ+slide)*take;
+          if(flip>=.5){
+            matchedPalm.position.x=-wristX;
+            matchedPalm.position.y=-heelY;
+            matchedPalm.position.z=-heelZ;
+          }
         }
         Q.copy(hand.wrist.quaternion,q);
         if(lap>0)Q.slerpTo(hand.wrist.quaternion,rest,lap);
         // Mirror the right arm once the palm rolls over. Ease into the
         // straight wrist during the flip and keep it through the rebound.
-        const alignGrip=side<0?guide:ease((flip-.5)*2);
+        const alignGrip=side<0?guide:flip;
         if(alignGrip){
           strokeArm.stick=stick;strokeArm.side=side;
           strokeArm.contact=side<0?.548-.16*right[CRASH]:contact;
@@ -1754,17 +1762,17 @@
           Q.multiply(hand.wrist.quaternion,turn,hand.wrist.quaternion);
           Q.multiply(stick.quaternion,turn,stick.quaternion);
           const p=hand.wrist.position;
-          Q.rotateVec(offset,turn,u-p.x,v-p.y,w+forward-p.z);
+          Q.rotateVec(offset,turn,stick.position.x-p.x,stick.position.y-p.y,stick.position.z+forward-p.z);
           stick.position.x=p.x+offset[0];stick.position.y=p.y+offset[1];stick.position.z=p.z-forward+offset[2];
         }
         if(flip){
-          // Turn the brush end over end about the fist, fan up and back,
-          // sliding the grip toward the fan on the way round.
+          // Bring the butt up and over the wrist as the grip slides
+          // toward the fan. Unwind the same way back to the snare.
           const sp=stick.position,sq=stick.quaternion,held=gripAt+(flipAt-gripAt)*flip;
           Q.rotateVec(offset,sq,0,0,gripAt);
           const gx=sp.x+offset[0],gy=sp.y+offset[1],gz=sp.z+offset[2];
           Q.rotateVec(offset,sq,1,0,0);
-          Q.fromAxisAngle(flipTurn,offset[0],offset[1],offset[2],-Math.PI*flip);
+          Q.fromAxisAngle(flipTurn,offset[0],offset[1],offset[2],Math.PI*flip);
           Q.multiply(sq,flipTurn,sq);
           Q.rotateVec(offset,sq,0,0,held);
           sp.x=gx-offset[0];sp.y=gy-offset[1];sp.z=gz-offset[2];
@@ -1786,7 +1794,7 @@
     const RIDE=0,SNARE=1,HAT=2,CRASH=3,RACK=4,FLOOR=5,LIFT=6,ELBOW=7,MACHO=8,HEMBRA=9;
     function route(score,right,home=SNARE) {
       const hits=[],twoBrushes=right && home===SNARE;
-      const back=twoBrushes?17:23;
+      const fireside=!!score.hatHold,back=twoBrushes?17:23;
       function add(lane,target,start=0,stride=1) {
         if(lane)for(let k=start;k<lane.length;k+=stride){
           if(right && target===HAT && score.hatLeft && distance(score.hatLeft,lane[k])===0)continue;
@@ -1809,12 +1817,13 @@
       for(const [tick,target] of hits){
         const last=cues.length-2;
         if(last>=0 && cues[last]===tick)continue;
-        // Leave the brush on the snare through extended sweeps.
-        if(last>=0 && cues[last+1]!==home && tick-cues[last]>(twoBrushes?37:54) && !(right && target===HAT && cues[last+1]===HAT))cues.push(cues[last]+back,home);
+        // Return to the snare for extended sweeps. On Fireside stay
+        // poised between bongo phrases instead of adding a snare visit.
+        if(!fireside && last>=0 && cues[last+1]!==home && tick-cues[last]>(twoBrushes?37:54) && !(right && target===HAT && cues[last+1]===HAT))cues.push(cues[last]+back,home);
         cues.push(tick,target);
       }
-      if(cues.length && cues[cues.length-1]!==home)cues.push(cues[cues.length-2]+back,home);
-      return cues;
+      if(!fireside && cues.length && cues[cues.length-1]!==home)cues.push(cues[cues.length-2]+back,home);
+      return {cues,home,fireside};
     }
     const routes=new WeakMap(),left=new Float64Array(10),right=new Float64Array(10);
     // Prepare a whole phrase, including the pickup and the return
@@ -1826,22 +1835,41 @@
       const pickup=i+2<spans.length?ease((t+20-spans[i+2])/17):0;
       return tail+(1-tail)*pickup;
     }
-    function travel(cues,t,home,out,run=0,soft=null){
+    function travel({cues,home,fireside},t,out,run=0,soft=null){
       const i=prior(cues,2,t),prev=i<0?home:cues[i+1],next=i+2<cues.length?cues[i+3]:home;
       const age=i<0?Infinity:t-cues[i],until=i+2<cues.length?cues[i+2]-t:Infinity;
-      const span=Math.min(home===SNARE && (prev===RIDE || next===RIDE)?17:24,age+until);
-      // Settle the lateral motion before the bead touches down.
-      const u=ease((span-until)/((.96+.04*run)*span));
+      // Start the longer reaches on the preceding rebound. Give the
+      // wrist a full beat to turn, leaving the last part for the strike.
+      const gap=age+until;
+      let span,u;
+      if(fireside){
+        const flip=(prev===MACHO || prev===HEMBRA)!==(next===MACHO || next===HEMBRA);
+        span=Math.min(flip?40:32,gap);
+        // Clear the hats on the rebound so the other brush can return.
+        // Use the entire gap between tightly spaced strokes.
+        const leave=prev===HAT && home===SNARE || until===Infinity;
+        u=ease((leave?age:span-until)/(span-5*ease((span-12)/24)));
+      }else{
+        span=Math.min(home===SNARE && (prev===RIDE || next===RIDE)?17:24,gap);
+        u=ease((span-until)/((.96+.04*run)*span));
+      }
       out.fill(0);out[prev]=1-u;out[next]+=u;
       // A short wrist tap alternates with a forearm-led downstroke.
       // Only consecutive hand hits count here, including open hats.
-      if(prev===HAT && next===HAT && (i/2)%2 && age+until<45){
-        out[ELBOW]=ease(age/(.4*span))*ease(until/(.6*span));
+      if(prev===HAT && next===HAT && (i/2)%2 && gap<45){
+        out[ELBOW]=ease(age/(.4*span))*ease(until/(.6*span))*(fireside?ease((gap-7)/11):1);
+      }
+      if(fireside){
+        // A single arc per hand, including handoffs to the other brush.
+        // Compress the rebound on doubles. Wind up before the next
+        // downstroke after a rest, without adding a hit in the gap.
+        const up=ease(age/Math.min(9,.42*gap)),down=ease(until/Math.min(11,.58*gap));
+        const prep=ease((24-until)/14)*ease((gap-18)/15);
+        out[LIFT]=up*down*(.51+.49*ease((gap-6)/12)+.28*prep);
       }
       // On a solo, time the rebound to this stick's next stroke, even
       // across heads. Cushion the taps on either side of a ghost note.
       if(run){
-        const gap=age+until;
         const up=ease(age/Math.min(6,.42*gap)),down=ease(until/Math.min(7,.58*gap));
         out[LIFT]=up*down*(.44+.56*ease((gap-5)/10))*(soft?.5+.5*ease(distance(soft,t)/11):1);
       }
@@ -1852,6 +1880,9 @@
     // Follow that line with the shoulder and elbow before the tip leaves.
     function acrossKit(hand) {
       return .55*hand[HAT]-.19*hand[SNARE]+.38*hand[RACK]-.92*hand[FLOOR]+.55*hand[CRASH];
+    }
+    function shoulderTurn() {
+      return acrossKit(right)+.24*(left[HAT]+left[MACHO]+left[HEMBRA]);
     }
     function rideSkip(hits,i,feel) {
       if(!feel.swingRide || i<1)return false;
@@ -1903,30 +1934,43 @@
         paths={left:route(score,false),right:route(score,true,home),forces:rain?null:rideForces(score,feel)};
         routes.set(score,paths);
       }
-      player.light(feel.music,Math.max(inPhrase(paths.left,2,prior(paths.left,2,t),t),
-        inPhrase(paths.right,2,prior(paths.right,2,t),t),inPhrase(score.hat,1,pedal,t),
+      player.light(feel.music,Math.max(inPhrase(paths.left.cues,2,prior(paths.left.cues,2,t),t),
+        inPhrase(paths.right.cues,2,prior(paths.right.cues,2,t),t),inPhrase(score.hat,1,pedal,t),
         inPhrase(score.kick,1,kickIndex,t),contact));
       const run=fillWeight(score.fills,t);
       // Turn out to the floor tom and back across for the crash.
       // Follow the centre of a fast run to keep the torso steady.
-      travel(paths.left,t+3,SNARE,left);
-      travel(paths.right,t+3,home,right);
+      travel(paths.left,t+3,left);
+      travel(paths.right,t+3,right);
       const nextRight=acrossKit(right),nextRack=left[RACK];
-      let turn=.24*left[HAT]+nextRight,rightAim=nextRight,rackLead=nextRack;
+      let turn=shoulderTurn(),rightAim=nextRight,rackLead=nextRack;
+      // Let the shoulders anticipate the longer reaches. Carry the lean
+      // through a quick return instead of chasing every tap in a fill.
+      let floorLead=right[FLOOR];
+      if(score.hatHold){
+        travel(paths.left,t+10,left);
+        travel(paths.right,t+10,right);
+        turn=.5*turn+.3*shoulderTurn();
+        floorLead=.5*floorLead+.3*right[FLOOR];
+        travel(paths.left,t-4,left);
+        travel(paths.right,t-4,right);
+        turn+=.2*shoulderTurn();
+        floorLead+=.2*right[FLOOR];
+      }
       if(run){
         // Look one stroke ahead but carry some of the previous reach
         // through a fast reversal. Only the tip has to stop at the hit.
-        travel(paths.left,t+7,SNARE,left);
-        travel(paths.right,t+10,home,right);
+        travel(paths.left,t+7,left);
+        travel(paths.right,t+10,right);
         rightAim=.55*nextRight+.45*acrossKit(right);
         rackLead=.48*nextRack+.25*left[RACK];
-        travel(paths.left,t-4,SNARE,left);
+        travel(paths.left,t-4,left);
         rackLead+=.27*left[RACK];
-        travel(paths.right,t-4,home,right);
+        travel(paths.right,t-4,right);
         turn+=run*(.72*rightAim+.28*acrossKit(right)-turn-.12*rackLead);
       }
-      const swing=travel(paths.left,t,SNARE,left,run,score.soft);
-      const transit=travel(paths.right,t,home,right,run,score.soft);
+      const swing=travel(paths.left,t,left,run,score.soft);
+      const transit=travel(paths.right,t,right,run,score.soft);
       const tom=left[RACK],rack=right[RACK],floor=right[FLOOR],cym=right[CRASH],duet=right[SNARE];
       const ci=prior(score.crash,1,t);
       const responses=score.snareRight,response=responses?prior(responses,1,t):-1;
@@ -1955,7 +1999,7 @@
       feel.sweep=phase;
       // Use the turn already leading the fill. Sit back slightly on the floor tom.
       feel.crossing=clear+playing*turn;
-      feel.floorReach=playing*floor;
+      feel.floorReach=playing*(score.hatHold?floorLead:floor);
       feel.fill=1-(1-run*(wood?1:.42))*(rain?1:ease(fill/26))*ease(distance(score.crash,t+6)/33);
       const line=phrase(feel.peaks,t);
       player.look(feel,.064+.043*playing+.29*feel.stow,
@@ -1963,7 +2007,8 @@
 
       // A chick closes the pair. A splash releases it immediately. Keep
       // pressure through a closed hand strike, off for an open one.
-      const chick=stroke(score.hat,1,pedal,t,feel.pulse?.29*feel.period:4,feel.pulse?.44*feel.period:6);
+      const closeTime=feel.pulse?.29*feel.period:score.hatHold?9:4;
+      const chick=stroke(score.hat,1,pedal,t,closeTime,feel.pulse?.44*feel.period:6);
       const si=prior(score.splash,1,t),splash=stroke(score.splash,1,si,t,4,2);
       const oi=prior(score.hatOpen,1,t);
       // In Shadows keep the foot down except for the charted splashes.
@@ -1983,11 +2028,11 @@
       let pedalWeight=pressureAtHat;
       if(score.hatHold){
         const h=prior(score.hatHold,2,t);
-        const held=h<0?0:ease((score.hatHold[h+1]-t)/6);
+        const held=h<0?0:ease((score.hatHold[h+1]-t)/11);
         pedalWeight=.3+.7*Math.max(held,chick);
       }
       const foot=feel.shadows?1-air:1-feel.ready*(1-pedalWeight);
-      const kick=stroke(score.kick,1,kickIndex,t,4,7);
+      const kick=stroke(score.kick,1,kickIndex,t,score.hatHold?8:4,score.hatHold?9:7);
       const angle=beater.rotation.x=-.36+.525*kick;
       kickPedal(1-feel.ready*(1-kick),-.068,pivot+crank*Math.cos(angle),hinge+crank*Math.sin(angle));
       vibrate(score.kick,kickIndex,t,feel.calm);
@@ -2002,13 +2047,14 @@
       // The brush can keep circling under the accents or lift in a gap
       // while the other hand continues. The left wrist can also turn out
       // to the near lip of the hats without crossing the ride arm.
-      const press=stroke(a0,1,i,t,5,7),rackHit=1-ease(distance(score.tom,t)/6);
+      const press=score.hatHold?1-left[LIFT]:stroke(a0,1,i,t,5,7);
+      const rackHit=1-ease(distance(score.tom,t)/6);
       // Roll only while travelling. A snare tap between two bongo hits
       // must get the fan even when both changes fit inside one beat.
-      const bongo=left[MACHO]+left[HEMBRA],flip=wood?0:ease(bongo);
+      const bongo=left[MACHO]+left[HEMBRA],flip=wood?0:bongo;
       // Give the handle its own rebound even on repeated taps on one
       // skin. Snare pressure should never pin it to the bongo.
-      const rebound=bongo*ease(bongoTap/5),hatRebound=reach*ease(tap/6);
+      const rebound=bongo*left[LIFT],hatRebound=reach*(score.hatHold?left[LIFT]:ease(tap/6));
       const tapLeft=press*left[SNARE]+tom*rackHit+reach-hatRebound+bongo-rebound;
       const strike=tapLeft+run*(1-left[LIFT]-tapLeft);
       // Stay across the drum between clicks. Lift the shaft just before
@@ -2039,7 +2085,8 @@
       // The brushes still need separate lanes for the fans.
       // For a brush rim click, lay the metal sleeve on the near hoop
       // with the fan just above the skin. Keep the traditional grip.
-      const rimTap=score.snareRim?1-ease(distance(score.snareRim,t)/7):0;
+      const rims=score.snareRim;
+      const rimTap=rims?stroke(rims,1,prior(rims,1,t),t,16,9):0;
       const sy=snareY+.209;
       const snareSide=wood?.012+.023*duet:-.067+.125*duet+.097*rack+.059*rimTap;
       const sx=snareX+(rain?.114+.31*circle*arc:circle*arc+snareSide)+.023*drive;
@@ -2060,8 +2107,10 @@
       // The bongo taps come from the wrist, the brush flat across the skin.
       const bx=macho[0]*left[MACHO]+hembra[0]*left[HEMBRA],by=macho[1]*left[MACHO]+hembra[1]*left[HEMBRA];
       const bz=macho[2]*left[MACHO]+hembra[2]*left[HEMBRA];
+      // Give the downward fan clearance halfway through the turn.
+      const clearance=.116*swing+.46*flip*(1-flip);
       snareHand(sx+(rackX-.048+.072*rack+.038*duet-sx)*tom+(hx-sx)*reach+bx-sx*bongo,
-        sy+(rackY+.014-sy)*tom+(hy-sy)*reach+by-sy*bongo+.116*swing+bounce+.09*(rebound+hatRebound)+.051*(1-playing),
+        sy+(rackY+.014-sy)*tom+(hy-sy)*reach+by-sy*bongo+clearance+bounce+.09*(rebound+hatRebound)+.051*(1-playing),
         sz+(rackZ-.069-sz)*tom+(hz-sz)*reach+bz-sz*bongo-.052*swing,
         -.12*reach+rackYaw*tom+snareYaw*left[SNARE]+bongoAim*bongo+circle*arc*(1-bongo)-.038*drive+.12*lead*(1-tom),
         dipLeft-.184*tom+(.085-dipLeft)*reach+(bongoDip-dipLeft)*bongo-.16*rebound,
@@ -2103,7 +2152,7 @@
       // wrist near one height and let the elbow lead changes of surface.
       // Pivot the short tap at the wrist. On the other stroke raise
       // the stick and wrist together so the elbow can carry the accent.
-      const onRide=right[RIDE],flick=ease(rightTap/9);
+      const onRide=right[RIDE],flick=score.hatHold?right[LIFT]:ease(rightTap/9);
       // Draw the elbow in as the wrist travels across the snare.
       // Both ends of the ride-to-hat path keep their contact heights.
       const tuck=onRide*cross;
@@ -2116,7 +2165,8 @@
       const tapRight=rain?release*(1-contact*ease((sinceReply-4)/5)*ease((untilReply-4)/5)):release;
       const snareLift=tapRight+run*((rain?.43:1)*right[LIFT]-tapRight);
       const brushDip=.22-.062*wash+.086*(1-release);
-      const floorLift=score.floor?ease(distance(score.floor,t)/6)*(1-run)+run*right[LIFT]:1-rackHit;
+      const floorLift=score.hatHold?right[LIFT]
+        :score.floor?ease(distance(score.floor,t)/6)*(1-run)+run*right[LIFT]:1-rackHit;
       const bellDip=(rain?.128:wood?.114:.058)-.022*dome+.013*Math.sin(phase+.46);
       const rideDip=bellDip-(wood?1.79:1.17)*height;
       // Glance across the middle of the near edge with the shoulder
