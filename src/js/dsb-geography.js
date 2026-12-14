@@ -111,12 +111,15 @@
       for(let j=0;j<F;j++){ yield* pause(slice); for(let i=0;i<F;i++){ geo.verts.push(MIN+i*STEP/2,fine[j*F+i],MIN+j*STEP/2); } }
       const SAND=[232,208,160],WET=[196,172,126],BED=[160,152,122],STRAW=[188,174,120],MEADOW=[148,152,100],GREEN=[112,132,84],GARRIGUE=[160,150,110];
       const ROCK=[[176,158,134],[154,138,118],[192,176,150],[164,144,122]],OCHRE=[184,146,112],EARTH=[204,178,134],FLAG=[212,196,166],PROM=[220,204,172],MARBLE=[214,204,182];
+      // Keep one byte per painted square so footsteps follow the same paths without repeating the paint work.
+      const STONE=0,GRASS=1,DIRT=2,surfaces=["stone","grass","dirt"],floor=new Uint8Array((F-1)*(F-1));
+      const square=(x,z)=>Math.floor((z-MIN)*2/STEP)*(F-1)+Math.floor((x-MIN)*2/STEP);
       const paint=(p,q,r,o)=>{
         const x=(geo.verts[p*3]+geo.verts[o*3])/2,z=(geo.verts[p*3+2]+geo.verts[o*3+2])/2,h=(geo.verts[p*3+1]+geo.verts[o*3+1])/2;
         const ux=geo.verts[q*3]-geo.verts[p*3],uy=geo.verts[q*3+1]-geo.verts[p*3+1],uz=geo.verts[q*3+2]-geo.verts[p*3+2],vx=geo.verts[r*3]-geo.verts[p*3],vy=geo.verts[r*3+1]-geo.verts[p*3+1],vz=geo.verts[r*3+2]-geo.verts[p*3+2];
         const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,steep=1-Math.abs(ny)/(Math.hypot(nx,ny,nz)||1);
         const n1=fbm(x/11,z/11),n2=fbm(x/3.1+40,z/3.1+17),speck=hash(Math.floor(x/.75),Math.floor(z/.75))-.5,rear=x<0&&z<-28;
-        let c,soil=false;
+        let c,soil=false,surface=STONE;
         if(h<-.3)c=mix(WET,BED,(-.3-h)/2.5);
         else if(steep>.115+n2*.07&&h>1.2||h>23+n1*5){
           // Limestone in tilted strata, with ochre seams: reads as rock at a glance and breaks the big facets.
@@ -125,9 +128,9 @@
           c=mix(c,[150,138,116],Math.max(0,steep-.45)*1.4);
         }else{
           const beach=!rear&&h<1.5+n2*2.2+Math.max(0,3-closest(edge,x,z).d*.35);
-          if(beach)c=mix(WET,SAND,(h+.1)/.9);
+          if(beach){c=mix(WET,SAND,(h+.1)/.9);surface=DIRT;}
           else{
-            soil=true;
+            soil=true;surface=GRASS;
             c=mix(MEADOW,STRAW,n1*1.5-.25);
             if(n2>.6)c=mix(c,GREEN,(n2-.6)*3);
             c=mix(c,GARRIGUE,(h-7)/9);
@@ -137,22 +140,23 @@
           }
         }
         const summit=Math.hypot(x+45,z+48);
-        if(summit<11+n2*2)c=mix(c,MARBLE,.85);
+        if(summit<11+n2*2){c=mix(c,MARBLE,.85);surface=STONE;}
         if(h>.7&&steep<.34){
           // Stone-paved courts round every lot, in place of lawn.
           let near=Infinity;for(const q of PLOTS)near=Math.min(near,Math.hypot(x-q[0],z-q[1])-q[2]);
           // A greener belt where the town's water runs off, then the courts themselves.
           if(near<15&&soil)c=mix(c,GREEN,(1-near/15)*.55+.05);
-          if(near<4.6+(n2-.5)*3.2){const tile=hash(Math.floor(x/1.5)*7.1+3,Math.floor(z/1.5)*3.3+1);c=mix(c,tile>.55?[208,197,178]:tile>.2?[194,183,164]:[181,170,152],near<3.2?.92:.55);}
+          if(near<4.6+(n2-.5)*3.2){const tile=hash(Math.floor(x/1.5)*7.1+3,Math.floor(z/1.5)*3.3+1);c=mix(c,tile>.55?[208,197,178]:tile>.2?[194,183,164]:[181,170,152],near<3.2?.92:.55);surface=STONE;}
         }
         if(h>0){
           const t=closest(trail,x,z).d+(n2-.5)*1.3;
-          if(t<2.5)c=mix(c,EARTH,t<1.9?.92:.5);
+          if(t<2.5){c=mix(c,EARTH,t<1.9?.92:.5);surface=DIRT;}
           let lane=Infinity;for(const l of lanes)lane=Math.min(lane,closest(l,x,z).d);
-          if(lane+(n2-.5)*.7<1.75)c=mix(c,FLAG,lane<1.25?.95:.55);
+          if(lane+(n2-.5)*.7<1.75){c=mix(c,FLAG,lane<1.25?.95:.55);surface=STONE;}
           const front=closest(waterfront,x,z).d+(n2-.5)*.9;
-          if(front<3.3)c=mix(c,PROM,front<2.7?.95:.55);
+          if(front<3.3){c=mix(c,PROM,front<2.7?.95:.55);surface=STONE;}
         }
+        floor[square(x,z)]=surface;
         const k=1+speck*.055;
         geo.faces.push({i:[p,q,r],color:[Math.round(Math.min(255,c[0]*k)),Math.round(Math.min(255,c[1]*k)),Math.round(Math.min(255,c[2]*k))]});
       };
@@ -168,7 +172,11 @@
         const a=j*N+i,fx=u-i,fz=v-j;
         return fx+fz<=1?heights[a]+fx*(heights[a+1]-heights[a])+fz*(heights[a+N]-heights[a]):heights[a+N+1]+(1-fx)*(heights[a+N]-heights[a+N+1])+(1-fz)*(heights[a+1]-heights[a+N+1]);
       };
-      cached={geo,heightAt};
+      const footSurface=(x,feet,z)=>{
+        const h=heightAt(x,z);
+        return h===-5||Math.abs(feet-h)>.1?"stone":surfaces[floor[square(x,z)]];
+      };
+      cached={geo,heightAt,footSurface};
     }
     const {geo,heightAt}=cached, root=S.createNode(), buildings=[];
     S.addChild(root,S.createNode({geometry:geo}));
@@ -264,7 +272,7 @@
         if(Math.abs(h-last)>.55)return false;last=h;
       }return true;
     };
-    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harborDecks:HARBOR_DECKS,buildings,marks,trail,waterfront,lanes,coast};
+    return {root,sea,heightAt,footSurface:cached.footSurface,supportAt:groundAt,groundAt,clearAt,walkable,harborDecks:HARBOR_DECKS,buildings,marks,trail,waterfront,lanes,coast};
   };
   const build = () => {
     const steps = buildSteps();
