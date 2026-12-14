@@ -54128,6 +54128,7 @@ const pokerPortableChecks = async () => {
           const kit=cues[name];
           Object.assign(lanes,{hatClosed:1,hatOpen:1,hatLeft:1,hatHold:1,snareRim:1,snareAccent:1,floor:1,macho:1,hembra:1});
           if (kit.hatHold.length!==2*kit.hat.length || !kit.hat.every((t,i)=>kit.hatHold[2*i]===t && kit.hatOpen.includes(kit.hatHold[2*i+1]))) return false;
+          if (kit.crash.length!==1 || kit.crash[0]<=kit.hatOpen.at(-1)) return false;
           if (!kit.hatLeft.every(t=>kit.hatClosed.includes(t) || kit.hatOpen.includes(t))) return false;
           if (![...kit.snareRim,...kit.snareAccent].every(t=>kit.snare.includes(t))) return false;
         }
@@ -54137,7 +54138,7 @@ const pokerPortableChecks = async () => {
           if (name==="docks" && ["bass","ride","snare","kick","hat","tom","crash"].includes(lane)) return events.length === 0;
           if (name==="joy" && lane==="horn") return events.length === 0;
           if (name==="fireside" && lane==="ride") return events.length === 0;
-          if ((lane==="tom" || lane==="crash") && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
+          if ((lane==="tom" || (lane==="crash" && name!=="fireside")) && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
           if (!events.length || events.length % stride) return false;
           const piano=lane==="left" || lane==="right";
           let chords=0;

@@ -785,9 +785,10 @@ the hi-hat every beat on Joy, following the tempo of the recording.
 On Fireside the right brush plays mostly closed eighths on the hi-hat.
 The foot holds the pair shut between open accents. It eases off for the
 break around 1:47–2:11, where the hand plays mostly quarters with a few
-gaps and pickups. The closing washes are also on the hats. The kick
-follows the low thumps in the separated drum track. The left brush
-covers the hats when the right hand moves to the floor tom.
+gaps and pickups. The open hats give way to a light brush stroke on
+the crash at 2:39.74. The kick follows the low thumps in the separated
+drum track. The left brush covers the hats when the right hand moves
+to the floor tom.
 The left hand clicks the metal sleeve against the snare hoop and plays
 the stronger accents on the head. For the bongos it rolls from the
 traditional grip to the overhand grip, flips the brush end over end,
