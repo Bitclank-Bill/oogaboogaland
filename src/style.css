@@ -13672,7 +13672,10 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
    all of it to show both without scrolling. */
 @media (max-height: 520px) and (min-width: 561px) {
   #poker #blackjack-panel { inset: auto auto max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); width: clamp(230px, 40vw, 330px); max-height: calc(100dvh - 16px - env(safe-area-inset-bottom)); overflow: hidden auto; pointer-events: auto; border-radius: var(--ui-r); }
-  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker #blackjack-panel { bottom: calc(53px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 121px); }
+  /* (The HUD's top row is at the right, so the panel may reach the top: it needs all that height for Stand up to show) */
+  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker #blackjack-panel { bottom: calc(53px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 61px - env(safe-area-inset-bottom)); }
+  #blackjack-panel .poker-seated-own > *, #blackjack-panel .poker-players-row.yours { gap: 2px; }
+  #blackjack-panel .poker-seated-mine { padding-top: 6px; }
   #poker #blackjack-panel > * { position: static; width: auto; max-height: none; overflow: visible; border-radius: 0; }
   #blackjack-panel .poker-seated-own { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
   #blackjack-panel:has([data-bj="bet"][hidden]) .poker-seated-size { display: none; }
