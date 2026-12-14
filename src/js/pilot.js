@@ -298,6 +298,10 @@
     };
     const player = () => crew ? crew.player : null;
     const petView = BL.petControl?.create(camera);
+    // A third-person pet drive keeps this pilot's orbit: the same angle and zoom, centred on the pet, so the view
+    // the Ooga gets back is the one left. `petLast` carries the pet's own step into the centre without lag.
+    const petAnchor = { x: 0, y: 0, z: 0 }, petLast = { x: 0, y: 0, z: 0 };
+    let petFollowing = false;
     const stopPet = () => {
       if (!petView?.active) return;
       petView.stop();
@@ -1471,8 +1475,13 @@
     };
     const aimPointer = (e) => {
       if (petView?.active && !menuOpen && active) {
-        if (e.type === "pointermove" && (e.buttons || document.pointerLockElement === canvas))
-          petView.turn(-e.movementX * .004, -e.movementY * .004);
+        if (e.type === "pointermove" && (e.buttons || document.pointerLockElement === canvas)) {
+          if (!petView.third) petView.turn(-e.movementX * .004, -e.movementY * .004);
+          else {
+            orbit.tYaw -= e.movementX * 4e-3;
+            orbit.tPitch = clamp(orbit.tPitch + e.movementY * 3.5e-3, TRAILING_PITCH[0], TRAILING_PITCH[1]);
+          }
+        }
         e.preventDefault(); e.stopImmediatePropagation(); return;
       }
       if (!active || externalControl || e.pointerType !== "mouse") return;
@@ -1611,6 +1620,7 @@
         if (e.repeat) return;
         if (petView.active) stopPet();
         else if (!crew.sleeping && petView.start(player(), !closeWanted)) {
+          if (petView.third) petOrbitFromView();
           controls.reset(); releaseTriggerButton(); handoff.cancel(); restoreHead();
           crew.stopBurst(player()); crew.releaseSwing(player(), true);
           crew.steer(0, 0); crew.thrust(false); crew.holdRocketJump(false);
@@ -2639,6 +2649,13 @@
       },
       onZoom: (factor, gesture = null, px = null, py = null) => {
         if (menuOpen || factor === 1 || firstOnly) return;
+        // As with the Ooga: zooming in past the nearest orbit goes into the pet's eyes, zooming out comes back.
+        if (petView?.active) {
+          if (!petView.third) { if (factor > 1 && petView.setThird(true)) petOrbitFromView(); }
+          else if (factor < 1 && orbit.tDist <= DIST_MIN + 1e-3) petView.setThird(false);
+          else orbit.tDist = clamp(orbit.tDist * factor, DIST_MIN, DIST_MAX);
+          return;
+        }
         const now = performance.now(), direction = Math.sign(factor - 1);
         const fresh = gesture !== null ? gesture !== zoomGesture
           : zoomGesture !== null || direction !== zoomDirection || now - zoomAt > ZOOM_PAUSE;
@@ -2820,7 +2837,13 @@
         if (!active || externalControl || !player()) stopPet();
         else {
           crew.steer(0, 0); crew.thrust(false);
-          if (menuOpen || petView.input(player(), controls.read(), dt)) return;
+          if (menuOpen) return;
+          const a = controls.read();
+          if (petView.third) {
+            orbit.tYaw += a.yaw * 2.7 * dt;
+            orbit.tPitch = clamp(orbit.tPitch + a.pitch * 1.9 * dt, TRAILING_PITCH[0], TRAILING_PITCH[1]);
+          }
+          if (petView.input(player(), a, dt, orbit.yaw + Math.PI)) return;
         }
       }
       readPad();
@@ -3165,8 +3188,40 @@
       carryCursor.updateAim(aimMix);
       eyeMotionValid = false;
     };
+    // Taking the pet from any third-person view starts its orbit from the camera as shown, so nothing jumps.
+    const petOrbitFromView = () => {
+      const t = camera.target, dx = camera.position.x - t.x, dy = camera.position.y - t.y, dz = camera.position.z - t.z;
+      const horizontal = Math.hypot(dx, dz);
+      stopTurn();
+      orbit.tx = t.x; orbit.ty = t.y; orbit.tz = t.z;
+      orbit.dist = orbit.tDist = clamp(Math.hypot(dx, dy, dz), DIST_MIN, DIST_MAX);
+      if (horizontal > 1e-5) orbit.yaw = orbit.tYaw = Math.atan2(dx, dz);
+      orbit.pitch = orbit.tPitch = clamp(Math.atan2(dy, horizontal), TRAILING_PITCH[0], TRAILING_PITCH[1]);
+      distanceVelocity = 0;
+      petFollowing = false;
+    };
+    const updatePetOrbit = (dt) => {
+      const a = petAnchor;
+      if (petFollowing) { orbit.tx += a.x - petLast.x; orbit.ty += a.y - petLast.y; orbit.tz += a.z - petLast.z; }
+      petLast.x = a.x; petLast.y = a.y; petLast.z = a.z; petFollowing = true;
+      orbit.tx = damp(orbit.tx, a.x, 5, dt); orbit.ty = damp(orbit.ty, a.y, 5, dt); orbit.tz = damp(orbit.tz, a.z, 5, dt);
+      orbit.yaw = damp(orbit.yaw, orbit.tYaw, 14, dt);
+      orbit.pitch = damp(orbit.pitch, orbit.tPitch, 14, dt);
+      const delta = orbit.dist - orbit.tDist, decay = Math.exp(-CLOSE_RATE * dt), impulse = (distanceVelocity + CLOSE_RATE * delta) * dt;
+      orbit.dist = orbit.tDist + (delta + impulse) * decay;
+      distanceVelocity = (distanceVelocity - CLOSE_RATE * impulse) * decay;
+      const cp = Math.cos(orbit.pitch);
+      camera.target.x = orbit.tx; camera.target.y = orbit.ty; camera.target.z = orbit.tz;
+      camera.position.x = orbit.tx + Math.sin(orbit.yaw) * cp * orbit.dist;
+      camera.position.y = orbit.ty + Math.sin(orbit.pitch) * orbit.dist;
+      camera.position.z = orbit.tz + Math.cos(orbit.yaw) * cp * orbit.dist;
+      clampCamera(camera.position, 0, undefined, false, dt);
+    };
     const updateCamera = (dt) => {
-      if (petView?.view(player())) return;
+      if (petView?.view(player(), petAnchor)) {
+        if (petView.third) updatePetOrbit(dt);
+        return;
+      }
       if (externalControl && !externalCamera) return;
       if (closeWanted || shoulderView || armed()) frameLiftWanted = 0;
       frameLift = damp(frameLift, frameLiftWanted, 6, dt);
