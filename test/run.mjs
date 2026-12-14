@@ -42099,8 +42099,12 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       for(let i=0;i<100 && !until();i++)__ooga.advance(1/30,1/30);
       window.dispatchEvent(new KeyboardEvent("keyup",event)); __ooga.advance(.1,1/30);
     };
-    start(0);walk("w",()=>false);
-    const stopped=feet.z>z && feet.z<z+2 && P.salon===-1;
+    // The bandstand now covers the old centre approach. Walk inside the
+    // former arch along its west jamb, clear of the stage, up to the glass.
+    const stage=BL.pokerJazz.stand, lane=stage.x-stage.hx-.95;
+    start(lane-x);walk("w",()=>false);
+    const stopped=lane>x-G.barDoor.cut && feet.z>z && feet.z<z+2 && P.salon===-1 &&
+      !BL.pokerModels.walkable(x,stage.z+stage.hz+1,x,stage.z,0,2,D.pilot.player);
     start(-G.barDoor.cut-1);walk("w",()=>false);
     const beside=feet.z>z && feet.z<z+2;
     const panes=G.panes(__ooga.renderer.kind==="canvas2d").filter(p=>p.wall==="-z");
@@ -42924,7 +42928,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     // Recover onto the same deck without crossing the rail or the glass.
     D.pilot.navigate({position:{x:6,y:upper.y,z:-37.25},yaw:0,pitch:.12,dist:3});
     const unstuck=walk("w",()=>p.z<-38.45,1.6) && Math.abs(y()-upper.y)<.03 && D.poker.salon===2;
-    // Walk the square return beside the lift, then drop off the straight rail west of the couch.
+    // Walk the rounded return beside the lift, then drop off the straight rail west of the couch.
     D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
     hold("a","KeyA",true);__ooga.advance(.48,1/30);
@@ -42933,7 +42937,25 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     hold(" ","Space",false);hold("a","KeyA",false);
     const perched=reached && until(()=>player.hop===0 && Math.abs(y()-rail.topY)<.025,3);
     const corner=walk("s",()=>p.z>front-.08,3) && Math.abs(y()-rail.topY)<.025;
-    const along=walk("d",()=>p.x>west+3,2) && Math.abs(y()-rail.topY)<.025;
+    // Follow the quarter turn with eight-way controls. The old straight
+    // three-metre line across the bend now runs over empty space.
+    const follow=(x,z)=>{
+      for(let i=0;i<70;i++){
+        const dx=x-p.x,dz=z-p.z;
+        if(Math.abs(y()-rail.topY)>.025)return false;
+        if(Math.hypot(dx,dz)<.065)return true;
+        const h=dx<0?"a":"d",v=dz<0?"w":"s",side=Math.abs(dx)>.42*Math.abs(dz),long=Math.abs(dz)>.42*Math.abs(dx);
+        if(side)hold(h,"Key"+h.toUpperCase(),true);
+        if(long)hold(v,"Key"+v.toUpperCase(),true);
+        __ooga.advance(1/120,1/120);
+        if(side)hold(h,"Key"+h.toUpperCase(),false);
+        if(long)hold(v,"Key"+v.toUpperCase(),false);
+      }
+      return false;
+    };
+    const bend=path.slice(-V.LIFT.joint.length+1).reverse(),sideX=bend.at(-1)[0];
+    const along=follow(west,front) && follow(...path[0]) && bend.every(([x,z])=>follow(x,z)) &&
+      follow(sideX,front+2.5) && follow(...bend.at(-1)) && bend.reverse().every(([x,z])=>follow(x,z)) && follow(...path[0]);
     const dismounted=walk("w",()=>p.z<front-1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
     D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
