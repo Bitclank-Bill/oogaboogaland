@@ -2075,6 +2075,13 @@
           if(BL.pokerBasement.clear(a.x,a.z,a.x+dx*mid,a.z+dz*mid,feet,margin,occupied))near=mid;
           else far=mid;
         }
+        if(margin===.22 && pilot.player===avatar && !pilot.closeMix && !occupied){
+          // A restored position can start within the sweep margin of a table.
+          // Reserve six centimetres of the eye padding for the view direction,
+          // and shorten the vertical boom with the horizontal one.
+          near=Math.max(near,.06/Math.max(.06,Math.hypot(dx,dz)));
+          p.y=pilot.orbit.ty+(p.y-pilot.orbit.ty)*near;
+        }
         p.x=a.x+dx*near;p.z=a.z+dz*near;
       }
       const ceiling=Math.min(BL.pokerBasement.ceilingAt(a.x,a.z,feet),BL.pokerBasement.ceilingAt(p.x,p.z,feet));
@@ -5449,7 +5456,7 @@
     room.hall.aquarium.setDeep(inLowerCore);
     if(inLowerCore){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm);
-      basement.reef.update(elapsed,calm,basement.ocean.scatter);
+      basement.reef.update(elapsed,calm,basement.ocean.scatter,basement.ocean.life.sharks);
       basement.mobiles.update(elapsed,calm);
       basement.quantum.update(dt,calm,basement.ocean.scatter);
       suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);

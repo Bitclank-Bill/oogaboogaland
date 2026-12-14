@@ -43019,6 +43019,11 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
       const c=d.camera,eye=c.position,look=c.target;
       views.push({distance:Math.hypot(look.x-eye.x,look.y-eye.y,look.z-eye.z),
         facing:(east?1:-1)*(look.x-eye.x), label:document.getElementById("detached-destination-name").textContent});
+      // A save within the table's camera padding once aimed vertically,
+      // leaving the renderer without an invertible view matrix.
+      d.pilot.navigate({position:{x:east?19:-31,y:feet,z:-3},yaw,pitch:0,dist:5});
+      __ooga.advance(.3,.05);
+      views[views.length-1].axis=(east?1:-1)*(look.x-eye.x);
     }
     return views;
   })()`);
@@ -43059,6 +43064,8 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     hops.every(v=>Math.abs(v.lid-v.floor-12.6)<.001 && v.eye<=v.lid-.21),JSON.stringify(hops));
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
+  record("Ember Den: a close table restore leaves a horizontal viewing direction on each floor",
+    views.every(v=>v.axis>.01),JSON.stringify(views));
   const seats=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
     for(const [x,y,z] of [[-26.3,-14.4,36.6],[14.3,-27.6,36.6],[-26.85,-27.6,38.5],[14.86,-14.4,38.5]]){
@@ -43077,6 +43084,9 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
     const {life,models,schools}=o,whale=life.leviathan.body;
     const kinds=new Set(life.shoal.map(v=>v.kind)),sample=t=>o.update(.1,t,false);
+    sample(30);
+    const visitorPass=life.visitorBody.visible,patrol=models.survey.position.z;
+    const west=life.pod.map(w=>w.body.position.z);
     sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.turbines[0].rotation.z;
     const pool=o.pools[0],drift=pool.rotation.y;
     sample(958);
@@ -43085,6 +43095,8 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
       models.subs[0].position.x!==sub && models.turbines[0].rotation.z!==angle;
     sample(1042);const hidden=!whale.visible;
+    const channel=visitorPass && !life.visitorBody.visible && models.survey.position.z!==patrol &&
+      models.survey.position.x>24 && west.length===2 && life.pod.every((w,i)=>w.body.position.x< -36 && west[i]!==w.body.position.z);
     o.stats({inflow:3200,recent:[{txid:"sample",value:10100000000}]},1100);
     for(let i=0;i<60;i++)sample(1100+i/10);
     const busy=schools.filter(n=>n.visible).length,visitor=o.visitor;
@@ -43097,10 +43109,12 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     sample(1322);const burst=schools.every(n=>n.visible) && models.links[0].position.y===-32.5;
     sample(1331);const end=!models.wave.visible && o.dim===1 && !schools[24].visible;
     o.update(.1,1312,true);const calm=!models.wave.visible && o.scatter===0 && o.dim===1;
-    const fixed=pool.rotation.y;
+    const fixed=pool.rotation.y,rest=life.pod[0].body.position.z;
     o.update(.1,1321,true);
-    return {moving,still:pool.rotation.y===fixed,crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
+    return {channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
   })()`);
+  record("Ember Den: the whale pair stays west of the suites while the sub patrols the east and the squid passes",
+    sea.channel,JSON.stringify(sea));
   record("Ember Den: the tide carries the Leviathan past seven new species and the turbine city",
     sea.crossing && sea.hidden && sea.kinds===7 && sea.lights>0 && sea.drones===3,JSON.stringify(sea));
   record("Ember Den: refracted light shares one surface across both decks and holds still with reduced motion",
