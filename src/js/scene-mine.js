@@ -314,16 +314,28 @@
     t.x = clamp(t.x, c.x0 + 0.8, c.x1 - 0.8);
     t.y = clamp(t.y, 0.4, c.h - 0.8);
   };
-  // The camera stays in the chamber it is looking at, so a wall between two chambers never fills the
-  // view. Only the Den lets it back out into its own mouth.
+  // Across an open tunnel the eye can stay in the next chamber while the Ooga walks through.
+  // Check where the view crosses the wall, not just where the eye ends up.
+  const TUBE_X = L.TUNNEL.w / 2 - 0.4, TUBE_Y = L.TUNNEL.h - 0.3;
   const clampCamera = (p) => {
-    const i = Math.min(chamberAt(pilot ? pilot.orbit.target.z : p.z), s ? s.dug : 0), c = L.CHAMBERS[i];
-    // Behind the player at a chamber's entrance, the camera backs into the tunnel he came through,
-    // inside its width and under its roof, rather than folding down over his head.
-    if (i > 0 && p.z > c.z1 - 0.4 && Math.abs(p.x) < L.TUNNEL.w / 2 - 0.4) {
-      p.z = Math.min(p.z, c.z1 + 1.5);
-      p.y = clamp(p.y, 0.5, L.TUNNEL.h - 0.3);
-      return;
+    const t = pilot ? pilot.orbit.target : p, dug = s ? s.dug : 0;
+    const i = Math.min(chamberAt(t.z), dug), c = L.CHAMBERS[i];
+    const up = i > 0 && p.z > c.z1 - 0.4;
+    if (up || (i < dug && p.z < c.z0 + 0.4)) {
+      const wall = up ? c.z1 : c.z0, next = L.CHAMBERS[up ? i - 1 : i + 1];
+      const z = clamp(p.z, Math.min(c.z0, next.z0) + 0.4, Math.max(c.z1, next.z1) - 0.4);
+      const tube = Math.abs(z - wall) < 0.4;
+      const x = tube ? p.x : clamp(p.x, next.x0 + 0.4, next.x1 - 0.4);
+      // On the near lip, check the eye itself. Across the wall, k is the fraction of the way to it.
+      const k = (up ? z > wall : z < wall) ? (wall - t.z) / (z - t.z) : 1;
+      const top = tube ? TUBE_Y : next.h - 0.6;
+      const roof = k > 0 ? t.y + (TUBE_Y - t.y) / k : t.y <= TUBE_Y ? top : 0;
+      if (roof >= 0.5 && (!tube || Math.abs(x) <= TUBE_X) && Math.abs(t.x + (x - t.x) * k) <= TUBE_X) {
+        p.x = x;
+        p.y = clamp(p.y, 0.5, Math.min(top, roof));
+        p.z = z;
+        return;
+      }
     }
     p.z = clamp(p.z, c.z0 + 0.4, i === 0 ? c.z1 + 1.5 : c.z1 - 0.4);
     p.x = clamp(p.x, c.x0 + 0.4, c.x1 - 0.4);
