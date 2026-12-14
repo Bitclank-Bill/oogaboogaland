@@ -1984,6 +1984,13 @@
       report: "A red galleon is on the bottom. Go back to Old Gunnar in the Shipwright's Hall and hand it in.",
       done: "Old Gunnar has never seen a red galleon sunk before. He paid you well for it."
     }
+  }, {
+    id: "galleons", title: "Galleon Hunt", giver: "Old Gunnar", steps: ["hunt", "report", "done"],
+    text: {
+      hunt: "Sink three of BIG BTC's red galleons, which rove the waters round its island, and three of the raiders' black-sailed galleons, far out on the open sea, all with your own guns. Then go back to Old Gunnar in the Shipwright's Hall.",
+      report: "Six galleons are on the bottom. Go back to Old Gunnar in the Shipwright's Hall and hand it in.",
+      done: "Three red galleons and three black ones sunk. Old Gunnar paid you the best he has."
+    }
   }];
   const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));
   const quests = (() => {
@@ -2079,13 +2086,16 @@
   })();
   // Old Gunnar's quests in turn: each after the one before (the first after Leif's Cannon Basics, which gives the
   // small longship), each from its ship level (keep-progress.js `QUEST_GATE`), and how many of what it asks: raiders
-  // sunk, a BIG BTC galleon sunk, BIG BTC's turrets down (Siege of Outpost counts nothing: `siege`). `offer` is what he says
+  // sunk, a BIG BTC galleon sunk, BIG BTC's turrets down, red and black galleons sunk (`parts`, each counted apart; Siege of
+  // Outpost counts nothing: `siege`). `offer` is what he says
   // of it before it is taken.
   const GUNNAR = [
     { id: "lanes", after: "cannon", need: 5, offer: "Raiders are fouling the lanes round the shipyard. Sink five of them with your own guns and I'll make it worth your while." },
     { id: "outpost", after: "lanes", need: 0, siege: true, offer: "BIG BTC's longships are massing to strike Outpost Island. Get out there and sink every one before its towers fall." },
     { id: "redgalleon", after: "outpost", need: 1, offer: "BIG BTC sails two great red galleons round its island. Sink one, and you'll have done what no shipwright's seen." },
-    { id: "wall", after: "redgalleon", need: 3, offer: "BIG BTC's island in the far east is ringed with cannon turrets. Bring down three of them with your own shot." }
+    { id: "wall", after: "redgalleon", need: 3, offer: "BIG BTC's island in the far east is ringed with cannon turrets. Bring down three of them with your own shot." },
+    // Two counts kept apart (`parts`): BIG BTC's red galleons and the raiders' black ones, three of each.
+    { id: "galleons", after: "wall", need: 6, parts: { red: 3, black: 3 }, offer: "Galleons are the sea's great guns. Sink three of BIG BTC's red ones and three of the raiders' black ones, and you're the best hand I've had." }
   ];
   /** Whether Gunnar gives quest `id` now: "open", "after" (the one before it is not done), "level" (the ship level is
    *  short), or its step once taken. */
@@ -2106,28 +2116,46 @@
       save = {};
       try {
         const raw = JSON.parse(localStorage.getItem(HAUL_KEY) || "null");
-        for (const G of GUNNAR) if (raw && Number.isInteger(raw[G.id]) && raw[G.id] >= 0) save[G.id] = Math.min(G.need, raw[G.id]);
+        for (const G of GUNNAR) {
+          if (raw && Number.isInteger(raw[G.id]) && raw[G.id] >= 0) save[G.id] = Math.min(G.need, raw[G.id]);
+          for (const k in G.parts || {}) { const key = G.id + "." + k; if (raw && Number.isInteger(raw[key]) && raw[key] >= 0) save[key] = Math.min(G.parts[k], raw[key]); }
+        }
       } catch { /* A browser without storage keeps it for the page. */ }
       return save;
     };
     const store = () => { try { localStorage.setItem(HAUL_KEY, JSON.stringify(save)); } catch { /* as above */ } };
-    const add = (id, what) => {
+    // One more toward quest `id` (toward its part `part`, where it keeps them apart, a part already full counting nothing).
+    const add = (id, what, part) => {
       if (quests.stage(id) !== "hunt") return;
-      const G = GUNNAR.find((q) => q.id === id), T = state(), n = T[id] = Math.min(G.need, (T[id] || 0) + 1);
+      const G = GUNNAR.find((q) => q.id === id), T = state();
+      let n, of = G.need;
+      if (part) {
+        const key = id + "." + part, had = T[key] || 0;
+        of = G.parts[part];
+        if (had >= of) return;
+        n = T[key] = had + 1;
+        T[id] = Object.keys(G.parts).reduce((sum, k) => sum + (T[id + "." + k] || 0), 0);
+      } else n = T[id] = Math.min(G.need, (T[id] || 0) + 1);
       store();
-      if (n >= G.need && quests.advance(id, "report")) {
+      if (T[id] >= G.need && quests.advance(id, "report")) {
         banner("Quest updated", QUEST_BY_ID.get(id).title);
         if (audio) audio.quest();
         if (hud) hud.toast(`${QUEST_BY_ID.get(id).title}: done! Go back to Old Gunnar in the Shipwright's Hall.`);
-      } else if (hud) hud.toast(`${QUEST_BY_ID.get(id).title}: ${n} of ${G.need} ${what}`);
+      } else if (hud) hud.toast(`${QUEST_BY_ID.get(id).title}: ${n} of ${of} ${what}`);
     };
     return {
       count: (id) => state()[id] || 0,
+      /** How far along part `part` of quest `id` is. */
+      part: (id, part) => state()[id + "." + part] || 0,
       /** A raider sunk by the visitor's own guns, of class `cls`, BIG BTC's or not. */
-      sunk(cls, bigBtc) { add("lanes", "raiders sunk"); if (cls === "galleon" && bigBtc) add("redgalleon", "red galleon sunk"); },
+      sunk(cls, bigBtc) {
+        add("lanes", "raiders sunk");
+        if (cls === "galleon" && bigBtc) add("redgalleon", "red galleon sunk");
+        if (cls === "galleon") add("galleons", bigBtc ? "BIG BTC galleons sunk" : "raider galleons sunk", bigBtc ? "red" : "black");
+      },
       /** One of BIG BTC's turrets brought down by the visitor's own shot. */
       tower() { add("wall", "turrets down"); },
-      start(id) { state()[id] = 0; store(); },
+      start(id) { const T = state(), G = GUNNAR.find((q) => q.id === id); T[id] = 0; for (const k in (G && G.parts) || {}) T[id + "." + k] = 0; store(); },
       reset() { save = {}; store(); }
     };
   })();
@@ -5694,10 +5722,16 @@
     const v2 = speed * speed, root2 = v2 * v2 - g * (g * flat * flat + 2 * rise * v2);
     return root2 < 0 ? NaN : Math.atan2(v2 - Math.sqrt(root2), g * flat);
   };
-  // Whom the towers and the raiders fire on (`TOWER_AT`, `on` while there is anyone): a ship of the fleet someone
-  // sails, else a rowboat someone paddles.
+  // Whom the towers and the raiders fire on (`TOWER_AT`, `on` while there is anyone): the ship the visitor is out at sea
+  // on (at her helm, manning one of her guns or standing on her deck; a ship of the fleet, `s.pool`, never a stand moored
+  // at the shipyard), else a rowboat someone paddles.
+  const aboardShip = (s) => {
+    const near = (s.gunner && s.gunner.w) || (s.onShip && clock - s.onShipAt < 0.5 ? s.onShip : null);
+    const w = s.sail || (near && near.inst && near.inst.on ? near : null);
+    return w && w.sail.sink < 0 && !w.sw ? w : null;
+  };
   const prey = (s) => {
-    const f = TOWER_AT, ship = s.sail && s.sail.sail.sink < 0 && !s.sail.sw ? s.sail : null;
+    const f = TOWER_AT, ship = aboardShip(s);
     if (ship) { f.x = ship.at.x; f.z = ship.at.z; f.yaw = ship.at.yaw; f.v = ship.sail.v; f.y = L.SEA + ship.at.helm.y * 0.5; }
     else { f.x = s.ferry.x; f.z = s.ferry.z; f.yaw = s.ferry.yaw; f.v = s.ferry.v; f.y = s.ferry.y; }
     f.on = (!!ship || s.ferry.state === "paddling") && !leaving;
@@ -6488,7 +6522,7 @@
         const q = QUEST_BY_ID.get(G.id), at = quests.stage(G.id), offer = gunnarOffer(G.id), pay = `${BL.game.formatLarge(PROG.QUEST_XP[G.id])} XP · ${BL.game.formatLarge(PROG.QUEST_XP[G.id])} ship XP · ${BL.game.formatLarge(PROG.QUEST_BANANAS[G.id])} bananas`;
         if (at === "done") { list.append(row(q.title, q.text.done, "", "", "Done", {}, false)); continue; }
         if (at === "report") { list.append(row(q.title, q.text.report, `Pays ${pay}.`, "", "Hand in", { report: G.id }, true)); continue; }
-        if (at === "hunt") { list.append(row(q.title, q.text.hunt, `${haul.count(G.id)} of ${G.need} · pays ${pay}.`, "", "Under way", {}, false)); continue; }
+        if (at === "hunt") { list.append(row(q.title, q.text.hunt, `${G.parts ? `${haul.part(G.id, "red")} of ${G.parts.red} red · ${haul.part(G.id, "black")} of ${G.parts.black} black` : `${haul.count(G.id)} of ${G.need}`} · pays ${pay}.`, "", "Under way", {}, false)); continue; }
         if (G.siege && (at === "sail" || at === "battle")) { const Q = scene && scene.siege; list.append(row(q.title, q.text[at], `${Q ? `${Q.standing} of ${Q.towers.length} towers standing · ` : ""}Pays ${pay}.`, "", "Under way", {}, false)); continue; }
         const level = PROG.canTakeQuest(progress.state, G.id), why = `${offer === "after" ? `After ${QUEST_BY_ID.get(G.after).title}. ` : ""}${asks(level.ok, `ship level ${level.ship}`)} Pays ${pay}.`;
         list.append(row(q.title, G.offer, why, "", offer === "open" ? "Accept" : "Locked", { take: G.id }, offer === "open"));
@@ -7851,14 +7885,14 @@
     shipWait -= dt; useWait -= dt;
     const w = s.mine;
     if (!w) return;
-    const g = w.at, S = w.sail, cave = people && people.player, helm = s.sail === w, use = !helm && onDeck(w, cave);
+    const g = w.at, S = w.sail, cave = people && people.player, helm = s.sail === w, use = !helm && (onDeck(w, cave) || (!!s.gunner && s.gunner.w === w));
     if (helm || use) mineAt = Date.now();
     else if (Date.now() - mineAt > TTL) { retireShip(s, w); hud.toast("Your ship was left too long and has gone back to the shipyard."); return; }
-    const P = shipSent, moved = !P || Math.abs(g.x - P.x) > 0.05 || Math.abs(g.z - P.z) > 0.05 || Math.abs(g.yaw - P.yaw) > 0.01 || S.hp !== P.hp || (S.sink >= 0) !== (P.sink >= 0) || helm !== P.helm;
-    if (shipWait > 0 || !(helm || moved || useWait <= 0)) return;
+    const P = shipSent, moved = !P || Math.abs(g.x - P.x) > 0.05 || Math.abs(g.z - P.z) > 0.05 || Math.abs(g.yaw - P.yaw) > 0.01 || S.hp !== P.hp || (S.sink >= 0) !== (P.sink >= 0) || helm !== P.helm || use !== P.use;
+    if (shipWait > 0 || !(helm || use || moved || useWait <= 0)) return;
     if (BL.keepLink.send("ship", { k: shipClass(w), x: g.x, z: g.z, yaw: g.yaw, v: S.v, hp: Math.round(S.hp), max: g.hull, sink: S.sink, helm, use, sm: smokeLeft(s) })) {
       shipWait = REMOTE_SAIL.every; if (useWait <= 0) useWait = SHIP_USE;
-      shipSent = { x: g.x, z: g.z, yaw: g.yaw, hp: S.hp, sink: S.sink, helm };
+      shipSent = { x: g.x, z: g.z, yaw: g.yaw, hp: S.hp, sink: S.sink, helm, use };
     }
   };
   // Every other player's ship within `SHOW` m (`BL.keepLink`'s `eachShip`), each a copy from the pool eased to where
