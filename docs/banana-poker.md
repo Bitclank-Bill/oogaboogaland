@@ -714,7 +714,7 @@ when several players come in together.
 | In Shadows | Trumpet | Electric | Sticks |
 | Rain at the Detective Agency | Trumpet | Upright | Brushes |
 | Joy | Rest | Upright | Sticks |
-| Fireside Jazz on a Snowy Night | Muted trumpet | Upright | Brushes |
+| Fireside Jazz on a Snowy Night | Trumpet | Upright | Brushes |
 | Night on the Docks - Sax | Tenor sax | Rest | Rest |
 
 The keyboard covers piano and the electric piano part on the closing duet.
@@ -1103,8 +1103,9 @@ Players at a table hear spectators standing within 8 m of them, unless **Hear
 spectators nearby** is off in **Options**. On foot, you can hear players at up
 to three tables. Your browser connects within 14 m of each table's centre
 and stays connected until 16 m. **Watch** gives one table priority and keeps
-it connected wherever you walk. Its sounds and voices still fade with
-distance, from full within 4.5 m to silence by 16 m or on another floor.
+it connected wherever you walk. Its voices still fade with distance, from
+full within 4.5 m to silence by 16 m or on another floor; its chips, cards
+and dealer are heard only standing on its rug, and fall silent a step off it.
 Listening this way requires no microphone or **Join voice**.
 The players see how many are listening beside how many are seated.
 
