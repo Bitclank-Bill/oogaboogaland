@@ -42842,6 +42842,17 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   })()`);
   record("Ember Den: the camera trails through both gallery thresholds on each floor",
     thresholds.every(v=>v.behind>2.5),JSON.stringify(thresholds));
+  const turns=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,rows=[];
+    for(const x of [-32.4,20.4])for(const y of [-14.4,-27.6]){
+      d.pilot.navigate({position:{x,y,z:-37},yaw:Math.PI,pitch:.24,dist:3.72});
+      __ooga.advance(.4,.025);
+      rows.push({x,y,eye:d.camera.position.z});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: turning into either gallery keeps the trailing eye inside the glass and clear of the rear posts",
+    turns.every(v=>v.eye>=-39.6 && v.eye< -39),JSON.stringify(turns));
   const levels=await b.evaluate(`(()=>{
     const B=BL.pokerBasement;
     return B.suites.map(q=>{

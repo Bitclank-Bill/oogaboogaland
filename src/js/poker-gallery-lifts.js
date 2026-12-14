@@ -35,16 +35,34 @@
     const floor=y<upper-.48?lower:upper;
     return y>=floor-.48 && y<floor+3.2?floor+3.2:Infinity;
   };
+  // A four-metre orbit can put the eye behind the mullions at the
+  // elbow. Follow the inside of the glass and duck under the nameplate.
+  const passageView=(p,y,margin)=>{
+    const q=local(p.x),pad=.21+margin;
+    if(q>edge+pad || p.z> -33.2)return;
+    if(q<17.4+pad)p.x=p.x<0?-12-17.4-pad:17.4+pad;
+    p.z=Math.max(rear+pad,p.z);
+    const lintel=2.36+Math.max(0,Math.abs(q-27.08)-.35)*.42;
+    p.y=Math.min(p.y,y+Math.min(2.94,lintel)-margin);
+  };
   const doorwayView=(a,p,y,margin)=>{
     if(a.z<rear || Math.min(a.z,p.z)>-33.2 || Math.max(a.z,p.z)>-28 || stop(y)<1 ||
       Math.max(Math.abs(local(a.x)-20.4),Math.abs(local(p.x)-20.4))>3-margin)return false;
     p.z=Math.max(p.z,a.z-4);
+    passageView(p,y,margin);
     p.y=BL.math.clamp(p.y,y+margin,y+3.2-margin);
     return true;
   };
   const clampView=(a,p,y,margin)=>{
     const d=Math.hypot(p.x-a.x,p.z-a.z);
     if(d>4){p.x=a.x+(p.x-a.x)*4/d;p.z=a.z+(p.z-a.z)*4/d;}
+    if(local(a.x)<edge && a.z<=-34){
+      // Release the eye progressively as it swings past either jamb.
+      const q=local(p.x),pad=.21+margin;
+      const opening=Math.max(0,23.4-pad-q,q-edge-pad);
+      p.z=Math.min(p.z,-34-pad+opening*2);
+      passageView(p,y,margin);
+    }
     p.y=BL.math.clamp(p.y,y+margin,y+3.2-margin);
   };
 
@@ -63,7 +81,15 @@
   // Cut stone inlays, shared by both banks. Keep every pattern flush
   // with the paving so the entire landing stays open for a crowd.
   const jade="#177472",pearl="#f7e5b4",bronze="#905834",ink="#0a232f";
-  const pavement=M.cached(()=>{
+  const stone=["#bcab91","#c3b199","#bca991","#c8b79c"];
+  const finishes=[
+    {stone,jade,enamel,gilt,brass,aqua,panes:["#0b3846","#1b6365","#248786","#134d5b"]},
+    {stone:["#94b4aa","#a7c6bc","#9fbaaf","#a5bdb4"],jade:"#248783",enamel:"#103946",
+      gilt:"#f4d699",brass:"#c19857",aqua:"#89ffe0",panes:["#114556","#217e80","#79daca","#258e99"]},
+    {stone:["#596b87","#627697","#536886","#637691"],jade:"#275992",enamel:"#101f40",
+      gilt:"#ffaf74",brass:"#d8804d",aqua:"#7edfff",panes:["#193361","#2351a1","#51addb","#366eae"]}
+  ];
+  const pavements=finishes.map(({stone,jade,enamel,gilt,brass,aqua},floor)=>M.cached(()=>{
     const g=M.geometry(),tau=2*Math.PI;
     const tile=(h,color,e,...points)=>{
       const ix=points.map(([x,z])=>M.pushVert(g,x,h,z));
@@ -74,11 +100,11 @@
     const rect=(x,z,w,d,h,c,e)=>tile(h,c,e,[x-w,z-d],[x+w,z-d],[x+w,z+d],[x-w,z+d]);
     const point=(x,z,t,r)=>[x+Math.sin(t)*r,z-Math.cos(t)*r];
     const band=(x,z,a,b,r,s,h,c,e)=>tile(h,c,e,point(x,z,a,r),point(x,z,b,r),point(x,z,b,s),point(x,z,a,s));
-    // A green and blue border of lozenges around the limestone field.
+    // A border of lozenges around the stone field.
     const depth=front-rear;
     for(let i=0;i<10;i++)for(let j=0;j<12;j++)
       rect((i-4.5)*1.5,(j+.5)*depth/12,.744,depth/24-.006,.003,
-        ["#bcab91","#c3b199","#bca991","#c8b79c"][(i+3*j+i*j)%4],.44);
+        stone[(i+3*j+i*j)%4],.44);
     for(const k of [-1,1]){
       rect(k*7.09,depth/2,.41,depth/2,.006,enamel,.54);
       rect(k*6.68,depth/2,.035,depth/2,.009,gilt,.83);
@@ -105,30 +131,79 @@
       for(const s of [-1,1])for(const z of [1,1.7,2.4,3.1,3.8])
         rect(x+s*2.07,z,.037,.19,.02,lamp,.91);
     }
-    // A compass rose with split gold points, a minute track and a
-    // turquoise inner dial. Port and starboard read from either approach.
+    // The minute track surrounds a compass on the terrace and
+    // a different sea creature on each underwater floor.
     const z=11.48,P=(t,r)=>point(0,z,t,r);
     for(let i=0;i<64;i++){
       const a=i*tau/64,b=(i+1)*tau/64;
       tile(.007,ink,.55,[0,z],P(a,4.57),P(b,4.57));
       for(const [r,s,c,e] of [[4.43,4.56,brass,.72],[4.29,4.35,pearl,.84],[3.83,4.22,i%2?jade:enamel,.68],
-        [3.65,3.77,gilt,.8],[.53,.64,gilt,.83],[.25,.48,jade,.85]])band(0,z,a,b,r,s,.011,c,e);
+        [3.65,3.77,gilt,.8],[.53,.64,gilt,.83],[.25,.48,jade,.85]])if(!floor || r>1)band(0,z,a,b,r,s,.011,c,e);
       band(0,z,a+.035,b-.035,i%4?4:3.85,4.18,.015,i%4?pearl:aqua,.94);
-      if(i%4)continue;
+      if(floor || i%4)continue;
       const r=i%16===0?3.58:i%8===0?3.13:2.26;
       for(const k of [-1,1]){
         const tip=P(a,r),hip=P(a+k*.21,.98),base=P(a,.67);
         tile(.015,k<0?i%8?jade:gilt:i%8?"#62ccc0":pearl,.79,base,tip,hip);
       }
     }
+    // B1 scallop. Each rib has two facets and a rounded, gilt lip.
+    if(floor===1){
+      for(let j=-5;j<=5;j++){
+        const t=j*.244,r=4.75-Math.abs(j)*.29,hinge=[0,z+1.82];
+        const fan=(a,d)=>point(...hinge,t+a,d);
+        for(const k of [-1,1]){
+          const tip=fan(k*.111,r-.21);
+          tile(.016,k<0?"#59c7ba":"#278187",.82,hinge,tip,fan(0,r));
+          tile(.019,k<0?pearl:gilt,.92,tip,fan(0,r),fan(0,r+.13));
+          tile(.02,k<0?pearl:"#92e2d0",.86,hinge,fan(k*.048,r*.72),fan(0,r*.84));
+        }
+      }
+      for(let i=0;i<32;i++){
+        const a=tau*i/32,b=tau*(i+1)/32;
+        band(0,z+1.8,a,b,.86,.98,.021,gilt,.95);
+        tile(.022,ink,.7,[0,z+1.8],point(0,z+1.8,a,.86),point(0,z+1.8,b,.86));
+        tile(.024,i<14?"#92c8bf":pearl,1,[-.21,z+1.56],point(0,z+1.8,a,.7),point(0,z+1.8,b,.7));
+      }
+    }
+    // B2 manta. Split the swept wings into rays of lapis and opal.
+    if(floor===2){
+      for(const k of [-1,1]){
+        const wing=(x,d)=>[k*x,z+d],heart=wing(0,-.61);
+        const rim=[[0,-1.51],[.55,-1.46],[.82,-2.06],[.82,-1.24],[1.31,-.88],
+          [2.14,-.64],[3.42,-.47],[2.57,.02],[1.51,.82],[.69,1.02],[0,1.76]];
+        for(let j=1;j<rim.length;j++){
+          const a=wing(...rim[j-1]),b=wing(...rim[j]);
+          tile(.016,[pearl,"#6fc4f5","#3179bd","#1a5288","#4ca6d7"][j%5],.9,heart,a,b);
+          tile(.018,j<7?pearl:gilt,.95,a,b,[b[0]*.88,b[1]*.88+heart[1]*.12],[a[0]*.88,a[1]*.88+heart[1]*.12]);
+        }
+        tile(.019,aqua,.96,wing(0,.87),wing(.14,1.46),wing(0,3.43));
+        for(const [x,d,r] of [[1.28,-1.94,.09],[1.68,-1.58,.16],[.36,-2.48,.19],[.97,-2.72,.075]])
+          for(let i=0;i<12;i++)band(k*x,z+d,i*tau/12,(i+1)*tau/12,r*.61,r,.019,aqua,.96);
+      }
+    }
     return mesh([g]);
-  });
+  }));
+  // The matching inlay turns through a quarter circle at the gallery.
+  const passages=finishes.map(({brass,gilt,enamel,jade})=>[-1,1].map(side=>M.cached(()=>{
+    const g=M.geometry();
+    for(const [r,h,col] of [[2.22,.004,brass],[2.13,.008,gilt],[2.05,.012,enamel],[1.86,.016,jade],[1.76,.02,ink]]){
+      const v=(x,z)=>M.pushVert(g,x*side,h,z),c=BL.math.hexToRgb(col);
+      const face=ix=>M.face(g,side<0?ix.reverse():ix,c,{emissive:.68});
+      face([v(0,-r),v(0,0),v(r,r),v(10,r),v(10,-r)]);
+      face([v(-r,0),v(-r,3),v(r,3),v(r,r),v(0,0)]);
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI/24,b=(i+1)*Math.PI/24;
+        face([v(0,0),v(-r*Math.sin(a),-r*Math.cos(a)),v(-r*Math.sin(b),-r*Math.cos(b))]);
+      }
+    }
+    return mesh([g]);
+  })));
   // The lanterns and the stepped glass fan are above the two door
   // heads. The central nameplate hangs clear of both camera paths.
-  const crown=M.cached(()=>{
+  const crowns=finishes.map(({jade,enamel,gilt,brass,aqua,panes})=>M.cached(()=>{
     const p=[],g=M.geometry(),pi=Math.PI;
     const arch=(t,r)=>[7.32*r*Math.cos(t),2.92+2.84*r*Math.sin(t),.1];
-    const panes=["#0b3846","#1b6365","#248786","#134d5b"];
     p.push(box(0,2.8,0,15,.57,.78,ink),box(0,2.57,.41,15,.085,.16,gilt,.75),
       box(0,2.98,.4,15,.095,.16,brass),box(0,2.86,.41,14.7,.038,.063,aqua,.94));
     for(let j=0;j<48;j++){
@@ -166,7 +241,7 @@
       for(const dx of [-.22,.22])p.push(beam(x+dx,h+.16,.3,x+dx,h+.84,.3,.06,bronze,.68));
     }
     return mesh(p);
-  });
+  }));
   const cabin=M.cached(()=>{
     const frame=[],glass=[];
     for(const y of [-.11,3.06]){
@@ -248,35 +323,64 @@
         parts.push(box(x,lower/2,z,.11,-lower,.11,brass));
       }
       parts.push(box(mid,-.43,cz,15,.14,depth,iron));
-      for(const y of levels){
+      for(const [floor,y] of levels.entries()){
         parts.push(box(mid,y-.08,cz,15,.16,depth,iron));
-        if(y===levels[0])add(root,pavement(),mid,y,rear);
-        else for(const k of [-1,1])parts.push(box(mid+k*7.33,y+.008,cz,.075,.014,depth,brass));
-        if(y<=upper){
+        add(root,pavements[floor](),mid,y,rear);
+        add(root,crowns[floor](),mid,y,rear);
+        sign(mid,y+3.93,rear+.63,"AQUARIUM LIFT",1.73);
+        if(floor){
+          add(root,passages[floor][side<0?0:1](),at(20.4),y,-37);
           const midX=at(23.9);
           parts.push(box(midX,y-.09,-37,13,.18,6,iron),box(midX,y+3.28,-37,13,.16,6,iron));
           pane(midX,-40,13,.05,y,3.2);pane(at(17.4),-37,.05,6,y,3.2);pane(at(26.9),-34,7,.05,y,3.2);
-          for(const z of [-39.8,-34.2])parts.push(box(midX,y+3.15,z,13,.07,.07,lamp,.95));
-          sign(at(26),y+2.65,-37,y===upper?"UPPER GALLERY":"AQUARIUM",.86,side*Math.PI/2);
+          // Ribbed glass passage. All the relief is in the jambs and
+          // soffit, leaving the six-metre turning bay free of obstacles.
+          const {enamel,jade,brass,gilt,aqua}=finishes[floor];
+          for(const k of [-1,1]){
+            const z=-37+k*2.9;
+            parts.push(box(midX,y+.13,z,13,.25,.14,enamel),box(midX,y+.26,z,13,.045,.15,gilt,.81),
+              box(midX,y+3.04,z,13,.31,.18,brass),box(midX,y+2.9,z,13,.072,.2,lamp,.99),
+              box(midX,y+3.16,-37+k*1.66,13,.06,.093,aqua,.95));
+          }
+          for(const q of [17.54,20.4,23.54,26.9,30.28]){
+            const x=at(q);
+            parts.push(box(x,y+3.12,-37,.26,.16,6,brass),box(x,y+3.02,-37,.09,.055,4.72,gilt,.85),
+              box(x,y+2.98,-37,.32,.06,.74,lamp,1));
+            for(const k of [-1,1]){
+              if(k>0 && q<23.4)continue;
+              const z=-37+k*2.91;
+              parts.push(beam(x,y+2.37,z,x,y+3.08,-37+k*2.18,.18,brass,.76),
+                beam(x,y+2.32,z,x,y+3.01,-37+k*2.18,.064,aqua,.96));
+              parts.push(box(x,y+1.53,z,.24,3.06,.15,enamel),box(x,y+1.56,z-k*.09,.1,1.64,.034,lamp,1));
+              for(const h of [.57,.74,2.38,2.55])
+                parts.push(box(x,y+h,z,.32,.09,.2,gilt,.87));
+            }
+          }
+          // Trace the exit through the glass passage and around its turn.
+          for(const q of [22,24.3,26.6,28.9])for(const k of [-1,1]){
+            parts.push(beam(at(q+.23),y+.045,-37+k*.48,at(q-.12),y+.045,-37,.08,aqua,.98),
+              box(at(q),y+.033,-37+k*1.57,.47,.018,.075,lamp,.96));
+          }
+          for(const k of [-1,1])parts.push(beam(at(20.4+k*.48),y+.045,-36.2,at(20.4),y+.045,-35.85,.08,aqua,.98));
+          // Hang the floor name under the first crossbeam. Keep the
+          // facing lights high so the two directions never share a sign.
+          sign(at(27.08),y+2.72,-37,names[floor].toUpperCase(),.97,side*Math.PI/2);
+          for(const k of [-1,1]){
+            parts.push(box(at(edge),y+3.35,-37+k*1.46,.28,.22,2.91,bronze),
+              box(at(edge+.15),y+3.37,-37+k*1.46,.065,.074,2.8,gilt,.92));
+            for(const q of [18.97,21.97,25.22,28.59]){
+              const x=at(q);
+              parts.push(beam(x,y+3.145,-37+k*1.25,x+1.29,y+3.145,-37,.058,gilt,.87),
+                beam(x,y+3.145,-37+k*1.25,x-1.29,y+3.145,-37,.058,gilt,.87),
+                beam(x,y+3.13,-37+k*.64,x+.71,y+3.13,-37,.074,jade,.93),
+                beam(x,y+3.13,-37+k*.64,x-.71,y+3.13,-37,.074,jade,.93));
+            }
+          }
         }
       }
       // Glazed shaft and a lit path from the promenade to both portals.
       pane(mid,back,15,.06,lower,3.18-lower);
       for(const q of [edge,far])pane(at(q),carZ,.06,6.5,lower,3.18-lower);
-      for(const y of [upper,lower]){
-        for(const k of [-1,1]){
-          const z=-37+k*1.78;
-          parts.push(box(at(32.2),y+.02,z,24,.025,.075,gilt,.8));
-        }
-        for(const q of [23,28,32,37,42])for(const k of [-1,1]){
-          parts.push(beam(at(q+.3),y+.045,-37+k*.42,at(q-.15),y+.045,-37,.065,aqua,.96));
-        }
-      }
-      add(root,crown(),mid,0,rear);
-      for(const y of levels){
-        const surface=y===levels[0];
-        sign(mid,y+(surface?3.93:2.61),rear+(surface?.63:.31),"AQUARIUM LIFT",surface?1.73:.81);
-      }
       for(let i=0;i<2;i++){
         const x=at(centre(i)),body=add(root,cabin()[0],x,levels[0],carZ),doors=[];
         add(body,cabin()[1],0,0,0);
@@ -292,11 +396,8 @@
           for(const k of [-1,1]){
             const n=add(root,leaf(),x+k*1.68,y,rear);
             add(n,trim(),-k*1.67,0,0);pair.push(n);
-            if(y!==levels[0])parts.push(box(x+k*2.95,y+.014,-36.9,.06,.02,5.7,gilt,.83));
           }
           doors.push(pair);
-          if(y!==levels[0])for(const k of [-1,1])
-            parts.push(beam(x+k*.45,y+.035,-38.26,x,y+.035,-38.63,.069,aqua,.96));
         }
       }
     }
