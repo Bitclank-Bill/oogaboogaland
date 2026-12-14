@@ -439,6 +439,38 @@
         for (const [kind, on] of [["yours", own], ["turn", active], ["winner", over && net > 0], ["lost", over && net < 0]]) row.li.classList.toggle(kind, on);
       });
     };
+    // How the visitor's own hands went, once each hand's last card is down (as its row says it): one panel for the hands
+    // decided together, held CALLOUT_MS. A table opened mid-round calls nothing it already shows (`calledRound` -2).
+    const CALLOUT_MS = 3000, callout = document.getElementById("bj-callout"), calloutHead = callout.querySelector("strong");
+    const calloutLine = callout.querySelector("[role=status] span"), calloutChips = callout.querySelector(".bj-callout-chips b");
+    let calledRound = -2, calledMask = 0, calloutUntil = 0;
+    const hideCallout = () => { callout.hidden = true; calloutUntil = 0; };
+    const SAID = { Blackjack: "Pays 3 to 2", Bust: "Over 21", Push: "Your bet comes back", Surrender: "Half your bet back", Forfeit: "You left the hand" };
+    const callOut = (s, dealer) => {
+      const p = s.seats[mine];
+      if (!p?.hands.length || dealer.busy) return;
+      let fresh = 0;
+      p.hands.forEach((h, k) => { if (h.outcome) fresh |= 1 << k; });
+      if (calledRound === -2 || calledRound !== s.round) { calledMask = calledRound === -2 ? fresh : 0; calledRound = s.round; }
+      fresh &= ~calledMask;
+      if (!fresh) return;
+      calledMask |= fresh;
+      const hands = p.hands.filter((_, k) => fresh & 1 << k), net = hands.reduce((n, h) => n + h.paid - h.bet, 0);
+      const house = R.score(s.dealer), houseSays = house > 21 ? "the dealer busts" : "the dealer's " + house;
+      if (hands.length === 1) {
+        const h = hands[0], n = R.score(h.cards);
+        text(calloutHead, h.outcome === "Blackjack" ? "Blackjack!" : h.outcome === "Win" ? "You win" : h.outcome === "Lose" ? "You lose" : h.outcome);
+        text(calloutLine, (p.hands.length > 1 ? "Hand " + (p.hands.indexOf(h) + 1) + " · " : "") +
+          (SAID[h.outcome] ? (h.outcome === "Bust" ? n + ", " + SAID.Bust.toLowerCase() : SAID[h.outcome]) : n + " against " + houseSays));
+      } else {
+        text(calloutHead, net > 0 ? "You win" : net < 0 ? "You lose" : "Even");
+        text(calloutLine, p.hands.map((h, k) => fresh & 1 << k ? "Hand " + (k + 1) + " " + h.outcome : "").filter(Boolean).join(" · "));
+      }
+      text(calloutChips, (net > 0 ? "+" : net < 0 ? "−" : "") + say(Math.abs(net)));
+      callout.dataset.tone = hands.some(h => h.outcome === "Blackjack") && net > 0 ? "gold" : net > 0 ? "win" : net < 0 ? "lose" : "even";
+      // (hidden first, so a second call straight after the first starts its pulse again)
+      callout.hidden = true; void callout.offsetWidth; callout.hidden = false; calloutUntil = clock + CALLOUT_MS;
+    };
     const paint = () => {
       if (table < 0) return;
       balanceChanged();
@@ -484,7 +516,7 @@
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
       text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
       s.seats.forEach((_, j) => { seatButtons[j].disabled = !R.canTake(s,j,!link); });
-      paintRows(s, dealer); paintHands(s, dealer); marks.paint(); follow(s, dealer);
+      paintRows(s, dealer); paintHands(s, dealer); callOut(s, dealer); marks.paint(); follow(s, dealer);
       showBoard(boards.house, dealer.shown(0), "Dealer", false, s.phase === "result");
       const hands = p ? Math.max(1, p.hands.length) : 0, split = hands > 1;
       text(status, set?.awaiting ? "Setting up" : s.phase === "bets" ? !p ? "Taking bets" : p.wager ? "Bet placed" : "Place your bet" : dealer.busy ? "Dealing" :
@@ -695,6 +727,7 @@
     };
     const close = (lose = false) => {
       invitation = null; seatOffer.hidden = true; if (table >= 0) models[table].markChair(-1);
+      hideCallout(); calledRound = -2;
       if (table < 0 || closing) return;
       closing = true; const token = epoch++;
       for (const d of [rulesDialog, leaveDialog]) if (d.open) d.close();
@@ -838,6 +871,7 @@
         if (table === offer.table || open(offer.table)) { invitation = offer; paintChair(); }
       }
       clock += dt*1000;
+      if (calloutUntil && clock >= calloutUntil) hideCallout();
       if (table >= 0 && account !== presence()) close();
       followFloor();
       for (const [token, old] of departures) if (old.refused) { departures.delete(token); old.close(); cashReturned(); }
