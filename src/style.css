@@ -1948,6 +1948,7 @@ body[data-active-scene="block"] .view-hud {
 }
 
 .players-rows li > * { grid-row: 1; }
+.players-rows li > .players-volume { grid-row: 2; }
 .players-rows .roster-dots { grid-column: 1; }
 .players-rows .roster-marks { display: contents; }
 .players-rows .players-link { grid-column: 4; grid-row: 1; justify-self: center; }
@@ -1984,6 +1985,35 @@ body[data-active-scene="block"] .view-hud {
   z-index: 1;
   font: 16px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   pointer-events: none;
+}
+
+/* Ooga Chat's per-speaker Volume row (ooga-chat-views.js volumeControl), which takes these rules from here. */
+.players-volume {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr) 5ch;
+  align-items: center;
+  column-gap: 8px;
+  margin-top: 6px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.players-volume[hidden] { display: none; }
+
+.players-volume-range {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.players-volume-value {
+  justify-self: end;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* In Ooga Chat (players.js): a button a chat, its title wrapping and its counts under it. */
