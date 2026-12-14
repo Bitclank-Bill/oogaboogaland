@@ -53,14 +53,15 @@
       last=stamp;
       const phase=["Pressure rising","Lights low","Shockwave","Block joining","Schooling","Tide settling"];
       meter.textContent=stamp<6?(ocean.rehearsal?"Replay":"Block")+" #"+ocean.height+" · "+phase[step]:
-        "Nº 21   /   "+(-sites[Math.floor(index/3)][1][1])+" m   ·   "+count+" / 21 signals";
+        (-sites[Math.floor(index/3)][1][1])+" m   ·   "+count+" / 21";
     };
     const draw=()=>{
       const site=sites[Math.floor(index/3)],entry=site[2+index%3],seen=mask>>index&1;
-      title.textContent=site[0]+" · "+entry[0];
-      desc.textContent=seen?entry[1]:"Scan this signal to light the sanctuary. Find all 21 to open the doors.";
-      if(mask===all && index===20)desc.textContent="All 21 signals found. The Genesis Sanctuary is open. The 21 lights around the seal are yours.";
-      scan.textContent=seen?(index===20 && mask!==all?"Find missed":"Next signal"):"Scan "+(index+1);
+      title.textContent=seen?entry[0]:site[0];
+      desc.textContent=seen?entry[1]:!count?"Scan 21 signals to open the sanctuary.":"";
+      desc.hidden=!desc.textContent;
+      if(mask===all && index===20)desc.textContent="Sanctuary open. One light for each signal.";
+      scan.textContent=seen?(index===20 && mask!==all?"Find missed":"Next signal"):"Scan";
       const i=focus(),b=chain.headers[i];
       log.hidden=!b || !seen;log.open=false;
       if(b && seen){

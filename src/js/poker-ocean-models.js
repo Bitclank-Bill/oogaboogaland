@@ -34,7 +34,7 @@
     return pack(p,.36);
   };
   const dome=lite=>{
-    const p=[drum(0,-24,0,4.8,24,"#113656"),drum(0,-.3,0,5.4,.6,bronze),
+    const p=[drum(0,-37,0,4.8,37,"#113656"),drum(0,-.3,0,5.4,.6,bronze),
       M.lathe({segments:32,profile:[[5,0],[4.77,1.5],[3.94,3],[2.1,4.55],[0,5.1]],
         color:t=>t<.2?"#14728e":t<.5?"#29819a":"#55b7b2",emissive:.61}),ring(5,0,light),ring(4.04,3,gold),ring(2.14,4.55,gold),
       drum(0,4.95,0,.26,1.6,gold),dot(0,6.7,0,.32,light)];
@@ -48,6 +48,23 @@
       if(!lite)for(let k=0;k<6;k++)p.push(dot(...at(4.93,-1.2-1.42*k),.17,(k+j)%4?light:blue));
     }
     for(let k=0;k<6;k++)p.push(ring(4.89,-.57-k*2.85,gold,.14));
+    return pack(p,.28);
+  };
+  // The beacons narrow into an open lantern. The aperture lets the shoals
+  // show through and keeps the high skyline clear of the surface.
+  const beacon=()=>{
+    const p=[M.lathe({segments:16,profile:[[4.4,-38],[3.6,-9],[2.3,-3],[3.8,-.7],[3.8,0],[0,0]],
+      color:t=>t<.4?"#0c3450":"#146378",emissive:.68}),
+      M.lathe({segments:16,profile:[[3.9,5],[3.1,5.4],[1.6,6.6],[.72,8.2],[.22,10.2],[0,11]],
+        color:t=>t<.4?"#247681":"#62c5b0",emissive:.77}),
+      ring(3.8,0,gold,.21),ring(3.9,5,gold,.19),ring(2.4,-3,blue),ring(3.63,-9,bronze,.28),
+      drum(0,0,0,.76,5,"#f78032",.93),drum(0,1,0,.79,3,light,.99),dot(0,10.6,0,.35,light)];
+    for(let j=0;j<8;j++){
+      const a=j*pi/4,at=(r,y,u=0)=>[r*Math.cos(a+u),y,r*Math.sin(a+u)];
+      p.push(rail(at(3.65,-9),at(2.36,-3),.17,bronze),rail(at(3,0),at(3,3),.23,gold),
+        rail(at(3,3),at(3,4.88,pi/8),.17,light),rail(at(3,3),at(3,4.88,-pi/8),.17,light),
+        rail(at(3.9,5),at(1.68,6.64),.14,gold),rail(at(1.68,6.64),at(.25,10.2),.1,gold));
+    }
     return pack(p,.28);
   };
   const sub=()=>{
@@ -140,20 +157,43 @@
     }
     add(pack(chain,.41));
     yield* BL.buildTasks.pause(slice);
-    const city=dome(lite),turbines=[],rotor=[];
-    for(let i=0;i<7;i++)rotor.push(M.turnedZ(M.moved(M.bevelBox({w:.56,h:2.73,d:.22,bevel:.1,color:gold,emissive:.81}),0,1.56,0),i*tau/7));
-    const wheel=pack([...rotor,M.turnedX(ring(3,0,blue,.093),pi/2),dot(0,0,0,.63,gold)],.36);
-    for(let k=0;k<9;k++){
-      const x=cx+(k-4)*11.6,y=-22.5-6*Math.sin(k*1.7)-k%2*4,z=81+k%2*3;
-      add(city,x,y,z,k*.6);
-      if(k%2===0){
-        turbines.push(add(wheel,x,y-5,z-5.5));
-        machinery.push(rail([x-4,y,z],[x-4,y+9,z],.48,bronze),dot(x-4,y+9,z,.39,light));
-      }
-      if(k){
-        for(let i=0;i<3;i++)machinery.push(rail([x,y-i*.42,z],[x-11.6,-22.5-6*Math.sin((k-1)*1.7)-(k-1)%2*4-i*.42,81+(k-1)%2*3],.27,i===1?blue:gold));
-      }
+    const city=dome(lite),tower=beacon(),turbines=[],rotor=[];
+    // A rotating escapement around a stationary coin. Sweep the spokes back
+    // and leave the water visible between them, even from the lower promenade.
+    for(let i=0;i<21;i++){
+      const a=i*tau/21,at=(r,u)=>[r*Math.cos(a+u),r*Math.sin(a+u),0];
+      rotor.push(rail(at(2.2,0),at(4.8,.29),.12,i%3?gold:blue),
+        rail(at(4.8,.29),at(5.54,.32),.24,bronze),dot(...at(5.54,.32),.14,light));
     }
+    for(const r of [2.28,4.8,5.19])rotor.push(M.turnedX(ring(r,0,r===4.8?blue:gold,.12,64),pi/2));
+    const wheel=pack(rotor,.36);
+    const heights=[-23,-30,-16,-28,-29,-19,-26,-14,-24],depths=[86,80,84,88,82,86,80,83,87];
+    for(let k=0;k<heights.length;k++){
+      const x=cx+(k-4)*11.6,y=heights[k],z=depths[k];
+      if(k===4){
+        machinery.push(drum(x,-53,z,5.8,24,"#104057"),drum(x,y,z,6,.67,bronze),drum(x,y+.67,z,5.9,.18,light));
+        for(const s of [-1,1])machinery.push(rail([x+s*4,y,z],[x+s*6,y+6.5,z],.62,bronze),
+          rail([x+s*6,y+6.5,z],[x,y+6.5,z],.46,gold),dot(x+s*6,y+6.5,z,.49,blue));
+        turbines.push(add(wheel,x,y+6.5,z-.7));
+        const hub=add(dial(2.21,gold),x,y+6.5,z-1.1,pi);hub.rotation.x=pi/2;
+      }else if(k===2 || k===5 || k===7)add(tower,x,y,z);
+      else{
+        add(city,x,y,z,k*.6);
+        if(k===0 || k===6){
+          const n=add(wheel,x,y-5,z-5.5);
+          n.scale.x=n.scale.y=.52;turbines.push(n);
+        }
+      }
+      if(!k)continue;
+      const h=heights[k-1]-2,d=depths[k-1];
+      const cable=t=>[x-11.6*(1-t),h+(y-2-h)*t-4.6*Math.sin(t*pi),d+(z-d)*t];
+      for(let i=0;i<10;i++){
+        const a=cable(i*.1),b=cable((i+1)*.1);
+        machinery.push(rail(a,b,.19,gold),rail(a,[a[0],-35,a[2]],.089,bronze),dot(...a,.15,light));
+      }
+      machinery.push(rail([x-11.6,-35,d],[x,-35,z],.63,bronze));
+    }
+    yield* BL.buildTasks.pause(slice);
     for(let j=0;j<12;j++){
       const x=cx+(j<6?-1:1)*(13+rand()*14),z=57+rand()*13,y=-42+rand()*7;
       machinery.push(drum(x,-52,z,1.47,y+52,"#263952"),drum(x,y,z,1.2,.25,"#ff5935",.99),
@@ -196,12 +236,17 @@
     for(let i=0;i<4;i++)rays.push(add(beam,cx+(i-1.5)*17,-13,72));
     const ripple=pack([ring(1,0,light,.019,96),ring(.94,-.08,gold,.007,96)]);
     const wave=add(ripple,cx,-27.49,0);
-    for(const y of [-14.4,-27.6]){
-      const label=BL.pokerIce.line("DIVE",.129,light,true);
-      const plate=add(label.geometry,cx,y+.047,41,pi);plate.rotation.x=-pi/2;
-      plate.scale.z=.09;
-      add(pack([box(0,0,0,3,.024,1.37,gold),box(0,.017,0,2.88,.018,1.25,dark)]),cx,y+.012,41);
+    // A descending pair of echo arcs at each embarkation point.
+    const echoes=[];
+    for(const r of [.52,.92,1.32]){
+      const pt=a=>[r*Math.cos(a),0,r*Math.sin(a)];
+      for(let i=0;i<18;i++){
+        const a=.24*pi+i*.52*pi/18;
+        echoes.push(rail(pt(a),pt(a+.52*pi/18),.034,r<1?light:blue,.94));
+      }
     }
+    const sounder=pack(echoes);
+    for(const y of [-14.4,-27.6])add(sounder,cx,y+.038,40.56);
     const update=(t,age,unlock,calm,signals)=>{
       for(let j=0;j<halo.length;j++)halo[j].visible=!!(signals>>j&1);
       sanctuary.glow=1+unlock*.35;

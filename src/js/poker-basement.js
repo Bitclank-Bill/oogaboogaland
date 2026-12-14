@@ -159,7 +159,7 @@
       const floor=M.geometry(),u=w/cols,v=d/rows,t=.24;
       for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
         const x=i*u,z=j*v,X=x+u,Z=z+v;
-        const color=(i+j)%2?"#ad9982":"#ccbaa0";
+        const color=(i+j)%2?"#25404e":"#324e5a";
         if(lite){
           face(floor,[[x,0,z],[x,0,Z],[X,0,Z],[X,0,z]],color);
           continue;
@@ -169,7 +169,7 @@
           const left=a===x?t:-t,down=b===z?t:-t;
           const p=[[a,0,b],[a,0,b+down],[a+left,0,b]];
           if(left*down<0)p.reverse();
-          face(floor,p,marble);
+          face(floor,p,(i+j)%2?bronze:gold,.48);
         }
       }
       floor.polishedStone=true;
@@ -271,7 +271,13 @@
       parts.push(beam([cx+6.94*Math.cos(a),top-.15,6.94*Math.sin(a)],pt,.105,gold),
         beam(pt,[q.x,top-.19,q.z],.14,honey,.78));
     }
-    const stairs=BL.pokerIce.line("STAIRS",.084,honey,lite);
+    const steps=[];
+    for(let i=0;i<4;i++){
+      const x=(i-2)*.24,h=(i-1.5)*.17;
+      steps.push(beam([x,h,0],[x+.24,h,0],.064,honey,.9));
+      if(i<3)steps.push(beam([x+.24,h,0],[x+.24,h+.17,0],.064,honey,.9));
+    }
+    const stairs=mesh(M.merge(...steps));
     for(const y of [upper,lower]){
       yield* BL.buildTasks.pause(slice);
       const lid=y+clearance;
@@ -295,7 +301,7 @@
       }
       for(const x of [west+.4,east-3])box(x,x+2.6,y+3.2,lid,rear,rear+.18,walnut);
       for(const x of [west+1.7,east-1.7]){
-        add(stairs.geometry,x,y+3.76,rear+.23);
+        add(stairs,x,y+3.7,rear+.23);
         for(const side of [-1,1]){
           const u=x+side*1.39;
           box(u-.08,u+.08,y+4.18,lid,rear+.18,rear+.29,gold);
@@ -332,6 +338,53 @@
         }
       }
     }
+    // Opposed ribs grow from the suite walls into a ribbed canopy at
+    // each end of the atrium. Clear the head of the arch even in third person.
+    const vault=[],inlay=M.geometry(),stepsPerArch=lite?8:20;
+    for(const side of [-1,1]){
+      const at=(t,z,trim=0)=>{
+        const a=t*Math.PI/2;
+        return [side*(12.31-trim)*Math.cos(a),4.66+(7.57-trim)*Math.sin(a),z];
+      };
+      for(let j=0;j<stepsPerArch;j++){
+        const t=j/stepsPerArch,u=(j+1)/stepsPerArch;
+        for(const depth of [-1,1]){
+          const a=at(t,depth*.28),b=at(u,depth*.28);
+          vault.push(beam(a,b,.18,bronze),beam(at(t,depth*.28,.12),at(u,depth*.28,.12),.043,honey,.89));
+          const bow=v=>at(v,depth*(.28+2.7*Math.sin(Math.PI*v)),.04);
+          vault.push(beam(bow(t),bow(u),.07,gold,.64));
+          if(j%2===1)vault.push(beam(a,bow(t),.031,gold,.5));
+        }
+        face(inlay,[at(t,-.26,.033),at(t,.26,.033),at(u,.26,.033),at(u,-.26,.033)],j%2?"#18556a":"#15787d",.62);
+        if(j%2===0)vault.push(beam(at(t,-.32,.06),at(t,.32,.06),.068,gold,.75));
+      }
+      // A turned drop where each branch leaves its bracket.
+      vault.push(M.moved(M.lathe({segments:10,profile:[[0,3.65],[.145,3.93],[.104,4.4],[.27,4.51],[.28,4.84],[0,4.96]],
+        color:t=>t<.56?honey:bronze,emissive:.73}),side*12.21,0,0));
+    }
+    const arcade=mesh(M.merge(inlay,...vault));
+    for(const z of [-10.3,10.3])add(arcade,cx,upper,z);
+    // Fluted, fan-shaped vaults spread along the outer cheeks of the aperture.
+    const cheeks=[],shells=M.geometry();
+    for(const side of [-1,1])for(let j=0;j<rim.length/2;j++){
+      const a=(j-rim.length/4)*tau/rim.length,b=a+tau/rim.length;
+      const at=(t,h,inset)=>[side*(rx+inset)*Math.cos(t),h,rz*Math.sin(t)];
+      const mount=t=>[side*12.32,5.83,Math.sin(t)*10.7];
+      const fold=(a,t,d)=>{
+        const p=mount(a),q=at(a,12.63,d),u=1-Math.cos(t*Math.PI/2);
+        return [p[0]*(1-u)+q[0]*u,p[1]+(q[1]-p[1])*Math.sin(t*Math.PI/2),p[2]*(1-u)+q[2]*u];
+      };
+      const n=lite?4:10;
+      for(let k=0;k<n;k++){
+        const t=k/n,u=(k+1)/n;
+        const p=fold(a,t,.16),q=fold(a,u,.16);
+        if(j%2===0)cheeks.push(beam(p,q,.078,gold,.6));
+        if(j%4===0)cheeks.push(beam(fold(a,t,.3),fold(a,u,.3),.027,honey,.86));
+        if(k===n-1)face(shells,[p,q,fold(b,u,.16),fold(b,t,.16)],j%2?"#186676":"#113f53",.65);
+      }
+    }
+    add(mesh(M.merge(shells,...cheeks)),cx,lower);
+    yield* BL.buildTasks.pause(slice);
     // Scalloped arcades. The front bays have open spandrels to the water.
     // On the blind walls a fan of leaded glass catches the light behind each rib.
 
@@ -388,8 +441,16 @@
       }
       yield* BL.buildTasks.pause(slice);
     }
-    // Pick up the fan motif over the suite doors. The room numbers stay
-    // on the existing moving-state plaques beneath these shell canopies.
+    // The two lock silhouettes share the door controller's existing availability states.
+    const locks=[false,true].map(shut=>{
+      const c=shut?"#ff9765":"#83efe2",u=shut?0:.24;
+      const loop=[M.bevelBox({w:.43,h:.28,d:.09,bevel:.04,color:c,emissive:.84,offset:{y:-.105}}),
+        beam([0,-.16,.055],[0,-.055,.055],.05,marble)];
+      const tip=i=>[.133*Math.cos(i*Math.PI/12)+u,.15+.143*Math.sin(i*Math.PI/12),0];
+      for(let i=0;i<12;i++)loop.push(beam(tip(i),tip(i+1),.05,c,.84));
+      for(const i of [0,12])loop.push(beam(tip(i),[tip(i)[0],0,0],.05,c,.84));
+      return mesh(M.merge(...loop));
+    });
     const shell=M.geometry();
     for(let i=0;i<18;i++){
       const tip=a=>[2.26*Math.cos(a),1.28*Math.sin(a),0];
@@ -456,9 +517,8 @@
           M.box({w:.14,h:2.62,d:.82,color:green,offset:{x:0,y:1.57,z:-side*.59}}));
         leaves.push(add(leaf,face,y,side*1.2,-side*sign*Math.PI/2));
       }
-      for(const text of ["AVAILABLE","PRIVATE"]){
-        const plaque=BL.pokerIce.line("P"+(root.suiteDoors.length+1)+" "+text,.053,gold,renderer.kind==="canvas2d");
-        const n=add(plaque.geometry,face-sign*.16,y+3.68,0,-sign*Math.PI/2);n.visible=!signs.length;signs.push(n);
+      for(const lock of locks){
+        const n=add(lock,face-sign*.21,y+3.7,0,-sign*Math.PI/2);n.visible=!signs.length;signs.push(n);
       }
       root.suiteDoors.push({leaves,signs});
       for(const z of [-12,12])box(x0,x1,y,v,z-.15,z+.15,green);
@@ -466,11 +526,9 @@
         box(face-.10,face+.10,y,v,a,b,green);
         for(const h of [.26,1.2,5.65,6.1,12.18])box(face-.13,face+.13,y+h,y+h+.055,a,b,gold);
         for(let z=a+.9;z<b-.3;z+=1.6)box(face-.12,face+.12,y+1.22,y+12.18,z,z+.04,gold);
-        const mid=(a+b)/2;
-        for(const s of [-1,1])for(const t of [-1,1]){
-          const X=face-sign*.134;
-          parts.push(beam([X,y+9.14,mid+s*4.9],[X,y+9.14+t*2.89,mid],.08,honey,.72));
-        }
+        // The vault springs directly from a stepped walnut cornice.
+        for(const [h,d,w,c] of [[5.78,.27,.24,walnut],[5.99,.31,.083,gold],[6.08,.21,.15,bronze]])
+          box(face-d,face+d,y+h,y+h+w,a,b,c);
       }
       box(face-.12,face+.12,y+3.25,v,-1.2,1.2,green);
       for(const side of [-1,1]){

@@ -23,7 +23,44 @@
     }
     for(const h of [-1,-3.8,-6.6])for(const r of [3.21,6.65+h*.31])
       rig.push(M.moved(M.torus(r,.093,h===-3.8?cyan:gold,.77,segments,5),0,h,0));
+    rig.push(M.moved(M.torus(5.1,.14,gold,.74,segments,6),0,-.6,0));
+    for(let j=0;j<10;j++){
+      const a=tau*(j+.5)/10,x=5.1*Math.cos(a),z=5.1*Math.sin(a);
+      rig.push(M.beam(x,0,z,x,-.6,z,.18,brass,.56));
+    }
     add(pack(rig),cx,top);
+    // The suspension reads as a bell from afar. Each rib bifurcates, twists
+    // around the plate stack and folds back under it into a tip of blue enamel.
+    const spine=[],enamel=M.geometry(),count=lite?12:32;
+    const leaf=(t,edge)=>{
+      const belly=Math.sin(Math.PI*t),curl=Math.sin(2*Math.PI*t);
+      const r=3.14+1.96*Math.cos(Math.PI*t)+2.78*belly+.58*curl+.19*Math.abs(edge)*belly;
+      const a=.43*t+.067*curl+edge*.069*belly;
+      return [r*Math.cos(a),6.9-20.05*t,r*Math.sin(a)];
+    };
+    const facet=(g,points,c,e)=>M.face(g,points.map(p=>M.pushVert(g,...p)),BL.math.hexToRgb(c),{emissive:e});
+    for(let i=0;i<count;i++){
+      const t=i/count,u=(i+1)/count;
+      for(const side of [-1,1]){
+        const a=leaf(t,side),b=leaf(u,side);
+        spine.push(M.beam(...a,...b,.075,brass,.61));
+        const offset=side*(.62+.35*Math.cos(t*tau*3));
+        const next=side*(.62+.35*Math.cos(u*tau*3));
+        facet(enamel,[a,b,leaf(u,next),leaf(t,offset)],side<0?"#128898":"#235766",.72);
+        if(!lite)spine.push(M.beam(...leaf(t,offset),...leaf(u,next),.022,gold,.79));
+      }
+      if(i%2===0 || !lite)spine.push(M.beam(...leaf(t,0),...leaf(u,0),.035,cyan,.92));
+    }
+    // A copper socket under the chip gathers the tapered rib ends.
+    spine.push(enamel);
+    plates.push(M.moved(M.torus(.821,.056,brass,.76,segments,6),0,-8.32,0));
+    for(const t of [.22,.5,.78]){
+      const p=leaf(t,0);
+      spine.push(M.moved(M.lathe({segments:8,profile:[[0,-.33],[.115,0],[0,.33]],color:gold,emissive:.9}),...p));
+    }
+    const petal=pack(spine,.28),ribs=10;
+    for(let j=0;j<ribs;j++)add(petal,cx,crown,0,tau*(j+.5)/ribs);
+    yield* BL.buildTasks.pause(slice);
     const hang=(g,a=0)=>{
       const node=add(g,cx,crown,0,a,wide,wide);node.scale.y=stretch;return node;
     };
@@ -80,18 +117,38 @@
     globe.rotation.z=.54;
     const vector=add(pack([M.beam(0,0,0,0,.98,0,.044,gold,.92),
       M.moved(M.lathe({segments:12,profile:[[0,-.12],[.11,-.04],[.11,.04],[0,.12]],color:gold,emissive:1}),0,.94,0)],0),cx,lower+4.19);
+    // Broken scales on two independent bearings. Their inclined paths leave
+    // the underside of the processor visible from the centre of the compass.
+    const bearing=(r,n,accent)=>{
+      const wheel=[M.torus(r,.034,brass,.69,n,6),M.torus(r-.133,.012,accent,.94,n,4)];
+      const at=(i,d)=>[d*Math.cos(tau*i/n),0,d*Math.sin(tau*i/n)];
+      for(let i=0;i<n;i++){
+        const major=i%6===0,mark=at(i,r-.125);
+        wheel.push(M.beam(...mark,...at(i,r+(major?.13:-.064)),major?.032:.018,major?gold:brass,.78));
+        if(major)wheel.push(M.moved(M.lathe({segments:6,profile:[[0,-.105],[.062,0],[0,.105]],color:accent,emissive:1}),...at(i,r)));
+      }
+      return pack(wheel,.31);
+    };
+    const outer=add(bearing(2.83,96,cyan),cx,lower+5.22);
+    const inner=add(bearing(2.29,72,gold),cx,lower+4.81);
+    outer.rotation.z=.32;inner.rotation.z=-.39;
+    const seed=add(pack([M.lathe({segments:9,profile:[[0,-.31],[.14,-.13],[.18,.074],[0,.29]],
+      color:t=>t<.5?"#398fbd":cyan,emissive:.97})],0),cx,lower+4.19);
+    // A small mechanical orrery articulates the input and measured state.
+    const orbiters=[],tail=[];
+    for(let i=0;i<(lite?4:15);i++){
+      const r=.098*Math.exp(-i*.17),a=i*.034;
+      tail.push(M.moved(M.lathe({segments:6,profile:[[0,-r],[r,0],[0,r]],color:i?cyan:gold,emissive:1}),
+        2.18*Math.cos(a),.35*Math.sin(a*2),2.18*Math.sin(a)));
+    }
+    const spark=pack(tail,0);
+    for(let i=0;i<3;i++)orbiters.push(add(spark,cx,lower+4.13,0,i*tau/3));
     const shades=["#376478",cyan,"#ff9c3c"].map((c,i)=>pack([
       box(0,0,6.03,.312,.014,.16,c,i?1:.55),
       box(0,crown-lower-6.97*stretch,1.4*wide,.094,.16,.065,c,i?1:.55)
     ],0));
     const lamps=[];
     for(let i=0;i<100;i++)lamps.push(add(shades[0],cx,lower+.018,0,Math.PI+i*tau/100));
-    add(pack([box(0,0,0,2.3,.024,1,brass,.54),box(0,.012,0,2.2,.016,.9,"#113044",.43)]),cx,lower+.013,-7.5);
-    const plaque=BL.poolModels.carve("QUANTUM",{cell:.068,joined:true,color:cyan,emissive:.93}).geometry;
-    const {min,max}=BL.scene.boundsOf(plaque);
-    M.moved(plaque,-(min[0]+max[0])/2,-(min[1]+max[1])/2,-min[2]);
-    const label=add(pack([plaque],0),cx,lower+.035,-7.5,Math.PI);
-    label.rotation.x=-Math.PI/2;label.scale.z=.09;
     // Act is also available looking down through the rail or standing below the chip.
     const near=(x,y,z)=>Math.abs(y-lower)<.65 ? Math.hypot(x-cx,z)<=8.9 :
       Math.abs(y-upper)<.65 && Math.hypot((x-cx)/rx,z/rz)<1.24;
@@ -129,9 +186,9 @@
       if(button.dataset.gates)select(+button.dataset.gates);
       else if(button.hasAttribute("data-measure"))measure();
       else if(button.hasAttribute("data-topic"))find("[data-answer]").textContent=[
-        "Signatures use secret keys. A sufficiently powerful future quantum computer could threaten today’s signatures where public keys are known. This one-qubit simulation cannot.",
-        "Mining searches for a low header hash. Quantum search could speed up guesses, but every block must still satisfy the target and all other rules.",
-        "New signature schemes would need review, adoption and a plan to move funds. A second H gate only changes our experiment."
+        "Bitcoin signatures use secret keys. A future machine with enough reliable qubits could threaten some signatures. This one-qubit model cannot.",
+        "A faster search could help miners find a header hash below the target. Nodes still check every block against the same rules.",
+        "New signature schemes would need review, adoption and a plan to move funds. Adding a gate here cannot protect a wallet."
       ][+button.dataset.topic];
       else panel.close();
     };
@@ -152,10 +209,20 @@
       panel.addEventListener("keydown",key);panel.addEventListener("click",click);panel.addEventListener("close",release);
       select(1);panel.showModal();return true;
     };
-    const update=(dt,calm)=>{
+    const update=(dt,calm,scatter=0)=>{
       if(!calm)turn+=dt*.21;
       globe.rotation.y=turn;vector.rotation.y=turn;
       vector.rotation.z=n===1?tau/4:0;
+      const wave=pulse>=0 && !calm?Math.sin(Math.PI*pulse/1.4):0;
+      outer.rotation.y=turn*.52;inner.rotation.y=-turn*.79;
+      outer.rotation.z=.32+wave*.16;inner.rotation.z=-.39-wave*.14;
+      seed.rotation.y=turn*2;
+      seed.glow=1+wave+scatter;
+      for(let i=0;i<orbiters.length;i++){
+        const a=turn*2.1+i*tau/3;
+        orbiters[i].rotation.y=a;
+        orbiters[i].position.y=lower+4.13+.29*Math.sin(2*a);
+      }
       if(pulse<0)return;
       pulse=calm?2:pulse+dt;
       for(let i=0;i<pulses.length;i++)pulses[i].visible=pulse>=i*.16 && pulse<i*.16+.32;

@@ -1182,15 +1182,15 @@
     if(salon!==0){
       const feet=avatar.root.position,suite=suiteVisit?.near(feet.x,feet.y-avatar.baseY,feet.z)??-1;
       if(salon<0 && seatTable<0 && !seated && basement.ocean.near(feet.x,feet.y-avatar.baseY,feet.z)){
-        actTitle="Submarine expedition";return "DIVE";
+        return "DIVE";
       }
       if(salon<0 && seatTable<0 && !seated && basement.quantum.near(feet.x,feet.y-avatar.baseY,feet.z)){
-        actTitle="Quantum computer";return "INSPECT";
+        return "INSPECT";
       }
       if(suite>=0 && seatTable<0 && !seated){actTitle=BL.pokerBasement.suites[suite].label;return "OPEN";}
       if(avatar.camp.seat?.kind==="booth" || avatar.camp.seat?.kind==="spectator")return "STAND UP!";
       const seat = nearbyVisitorSeat();
-      if (seat) { actTitle = seat.label; return "SIT"; }
+      if (seat) { if(!seat.solid)actTitle=seat.label; return "SIT"; }
       // The chair faced is sat in from its prompt's Sit down (Y from a keyboard), never the act button.
       if(nearbyBoothSeat()){actTitle="Terrace booth";return "SIT";}
       if(bolt<0 && nearCoin()){actTitle="Frozen coin";return world.htlc.solved?"PAY":"UNLOCK";}
@@ -5384,7 +5384,7 @@
     if(inLowerCore){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm);
       basement.reef.update(elapsed,calm,basement.ocean.scatter);
-      basement.quantum.update(dt,calm);
+      basement.quantum.update(dt,calm,basement.ocean.scatter);
       suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
     }
     treasury.root.visible=salon!==1 && (!inLowerCore || camera.position.z< -30);

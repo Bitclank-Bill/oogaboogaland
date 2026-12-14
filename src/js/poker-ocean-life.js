@@ -30,21 +30,38 @@
         return [v(0),v(1)+(v(2)+.023)*Math.cos(a),side*(v(3)+.026)*Math.sin(a)];
       };
       for(let i=0;i<10;i++)for(let j=0;j<(lite?3:9);j++){
-        const u=rand(),a=.55+1.01*rand(),r=.011+rand()*.032;
+        const u=rand(),a=.55+1.01*rand(),r=.005+rand()**3*.019;
         p.push(oval(...at(i,u,a),r*1.5,r,r,j%4?"#73ecd7":"#fff0a2",.97));
-        if(i===6 && j<5)p.push(oval(...at(i,u,.53+rand()*.31),.09,.07,.08,"#bbad94"));
+        if(i===6 && j<4)p.push(oval(...at(i,u,.53+rand()*.31),.04,.033,.04,"#86abb1"));
       }
       for(let k=0;k<3;k++){
         let prev;
         for(let i=0;i<8;i++)for(let j=0;j<4;j++){
           const a=.73+k*.22+.16*Math.sin((i+j/4)*2.4+k*.6),pt=at(i,j/4,a);
-          if(prev)p.push(rod(prev,pt,.029,"#41dad8",1));prev=pt;
+          if(prev)p.push(rod(prev,pt,.009,k===1?"#49c9ca":"#368993",.86));
+          prev=pt;
         }
       }
       for(let i=0;i<3;i++)p.push(rod(at(4,.12+i*.14,.64),at(4,.45+i*.18,1.38),.046,"#cbbbaa"));
-      for(const [r,d,c] of [[.31,1.51,"#0a192b"],[.24,1.58,"#ffad39"],[.177,1.61,"#76fff7"],[.114,1.65,"#041225"]])
-        p.push(oval(3.46,.31,side*d,r,r,.074,c,.98));
-      p.push(oval(3.51,.36,side*1.73,.032,.032,.016,"#efffff",1));
+      // Set the eye inside a deep, elliptical brow. Small facets form
+      // broken amber striations around the much darker pupil.
+      const iris=M.geometry(),x=3.57,y=.15;
+      const atEye=(a,r,z)=>[x+r*Math.cos(a),y+.75*r*Math.sin(a),side*z];
+      const count=lite?24:56;
+      const annulus=(a,b,r,R,z,Z,color,e)=>{
+        const pts=[atEye(a,r,z),atEye(b,r,z),atEye(b,R,Z),atEye(a,R,Z)];
+        M.face(iris,pts.map(v=>M.pushVert(iris,...v)),BL.math.hexToRgb(color),{emissive:e});
+      };
+      for(let i=0;i<count;i++){
+        const a=tau*i/count,b=tau*(i+1)/count,d=.125+.025*rand();
+        annulus(a,b,.226,.334,1.588,1.495,Math.sin(a)>0?"#183552":"#27506a",.54);
+        annulus(a,b,.182,.226,1.601,1.588,"#06132b",.79);
+        annulus(a,b,d,.182,1.62,1.601,rand()>.5?"#a75e2d":"#dda048",.88);
+        annulus(a,b,.086,d,1.637,1.62,i%3?"#ffdf8d":"#e7a045",.97);
+      }
+      p.push(iris,oval(x,y,side*1.61,.094,.074,.039,"#021322",.88),
+        oval(x+.042,y+.037,side*1.646,.026,.017,.01,"#cdffff",1),
+        oval(x+.013,y+.055,side*1.644,.009,.008,.008,"#f5ffff",1));
     }
     return {...m,body:pack(p)};
   };
@@ -155,10 +172,11 @@
           if(!crab)body.glow=.74+.26*Math.sin(.45*t+j);
         }else{
           const dolphin=kind==="dolphin",shark=kind==="hammerhead",squid=kind==="squid";
-          const w=shark?.047:dolphin?.082:.032,u=t*w+j*.175+(shark?1.3:squid?.7:0);
+          const w=shark?.047:dolphin?.082:.032,u=t*w+j*.42+.09*Math.sin(a+j)+(shark?1.3:squid?.7:0);
           const reach=shark?30-12*visitor:30,x=reach*Math.sin(u),z=3.3*Math.cos(u);
-          p.x=-6+x;p.z=(shark?56:squid?58:dolphin?52:51)+z;
-          p.y=(dolphin?-6.7:shark?-18.3:squid?-29.5:-11.1)+1.46*Math.sin(2*a+j)+(pass?1.7:0);
+          p.x=-6+x;p.z=(shark?56:squid?58:dolphin?52:51)+z+.29*j;
+          p.y=(dolphin?-6.7:shark?-18.3:squid?-29.5:-11.1)+1.46*Math.sin(2*a+j)+
+            1.25*Math.sin(3*u+j*1.7)+(pass?1.7:0);
           r.y=Math.atan2(3.3*Math.sin(u),reach*Math.cos(u));
           r.z=.092*Math.cos(a*2+j);
           const stroke=Math.sin(t*(dolphin?3.62:shark?2.53:1.24)+j);
