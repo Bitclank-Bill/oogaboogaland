@@ -43658,20 +43658,28 @@ scene("poker", { label: "mobile split hands", query: "character=portlandhodl", o
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
         };
-        const box = panel.querySelector(".bj-decision"), actions = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => !b.hidden && !b.disabled);
-        const third = box.innerText, visible = [...box.children, ...actions].every(accessible), at = scrollY;
-        panel.querySelector('[data-bj="stand"]').click(); await frame();
-        const split = { third, fourth: box.innerText, played, visible, targets: actions.map(b => b.dataset.bj), scrolled: scrollY !== at };
+        // The hand to play is the row marked ▶ in the players' list, its cards and total beside the dealer's upcard.
+        const active = () => panel.querySelector(".poker-players-row.yours .bj-own-hand[data-turn]");
+        const read = () => { const h = active(); return h ? h.getAttribute("aria-label") + " | " + h.querySelector(".bj-own-total").textContent : ""; };
+        const faces = el => [...el.querySelectorAll("[data-rank]")].map(c => c.dataset.rank + c.dataset.suit).join(" ");
+        const upcard = () => faces(panel.querySelector('[data-bj-hand="house"]'));
+        // The dealer points to a hand before it is marked as the one to play.
+        const marked = async () => { for (let n = 0; n < 120 && !active(); n++) await frame(); return active(); };
+        const legal = () => [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => !b.hidden && !b.disabled);
+        await marked();
+        const actions = legal(), third = read(), at = scrollY;
+        const unreachable = [active(), ...active().querySelectorAll("[data-rank]"), ...actions].filter(el => !accessible(el)).map(el => el.dataset.bj || el.dataset.rank || el.className);
+        const visible = !unreachable.length;
+        panel.querySelector('[data-bj="stand"]').click(); await frame(); await marked();
+        const split = { third, unreachable, fourth: read(), dealer: upcard(), played, visible, targets: actions.map(b => b.dataset.bj), scrolled: scrollY !== at };
         table.close();
         s.round++; s.turn = 3; s.part = 0; s.seats[3].hands = [{ cards: [12,4], bet: 10, done: false, paid: 0 }];
-        table.open(1); sendState(); await frame();
+        table.open(1); sendState(); await frame(); await marked();
         const ordinary = () => {
-          const cards = [...box.querySelector("[data-bj-active-cards]").children];
-          const buttons = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => b.getClientRects().length);
-          return box.innerText.includes("Your hand") && box.innerText.includes("Dealer 5♦") && box.innerText.includes("7 / 17") &&
-            cards.map(c => c.textContent).join(" ") === "A♣ 6♣" && cards.every(accessible) &&
-            buttons.map(b => b.dataset.bj).join(",") === "hit,stand,double,surrender" &&
-            buttons.every(b => !b.disabled && accessible(b) && b.getBoundingClientRect().height >= 44);
+          const h = active(), buttons = legal();
+          return !!h && read().includes("7 / 17") && faces(h) === "A♣ 6♣" && upcard().startsWith("5♦") && [...h.querySelectorAll("[data-rank]")].every(accessible) &&
+            buttons.map(b => b.dataset.bj).join(",") === "double,surrender,hit,stand" &&
+            buttons.every(b => accessible(b) && b.getBoundingClientRect().height >= 44);
         };
         const closed = ordinary();
         BL.sheet.selectTab("poker");
@@ -43683,8 +43691,8 @@ scene("poker", { label: "mobile split hands", query: "character=portlandhodl", o
       } finally { table.close(); BL.gameNet.open = open; net.me = oldMe; BL.gameNet.offers = offers; }
     })()`);
     record("blackjack: the third split hand, soft total, upcard and every legal move are reachable and stand advances to hand four",
-      result.visible && !result.scrolled && result.played === "stand" && result.third.includes("Hand 3 of 4") && result.third.includes("7 / 17") &&
-      result.third.includes("Dealer 5♦") && result.targets.join(",") === "hit,stand,double" && result.fourth.includes("Hand 4 of 4"), JSON.stringify(result));
+      result.visible && !result.scrolled && result.played === "stand" && result.third.startsWith("Hand 3 of 4") && result.third.includes("7 / 17") &&
+      result.dealer.startsWith("5♦") && result.targets.join(",") === "double,hit,stand" && result.fourth.startsWith("Hand 4 of 4"), JSON.stringify(result));
     record("blackjack: ordinary cards and legal 44px moves stay reachable with the drawer closed and open, including surrender",
       result.closed && result.openDrawer && result.surrendered, JSON.stringify(result));
   }
@@ -55155,7 +55163,7 @@ const netFixture=(BL,response,step=200,cookie="")=>{
   class Socket {static OPEN=1;constructor(url){this.url=url;this.readyState=1;sockets.push(this);}send(v){sent.push(typeof v==="string"&&v!=="ping"?JSON.parse(v):v);}close(code){this.closeCode=code;this.readyState=3;}}
   const voice={setPeers:()=>{},restarts:0,resumes:0,restart(){this.restarts++;},resumed(){this.resumes++;},stop:()=>{},warnings:[],hangUps:0,playing:0,warnLeaving(stage){this.warnings.push(stage);},hangUp(){this.hangUps++;return this.playing;}};
   const location={protocol:"https:",host:"fixture.invalid",pathname:"/",search:"",assign:url=>navigations.push(url)},pilot={saveLoginView(){savedViews++;}};
-  const context={window:{BL:{characters:BL.characters,accountIdentities:BL.accountIdentities,contributors:BL.contributors,donations:BL.donations,chatPolicy:BL.chatPolicy,reactionPolicy:BL.reactionPolicy,arcadeCabinets:BL.arcadeCabinets,chalkBoard:BL.chalkBoard,voiceBlend:BL.voiceBlend,audience:BL.audience,voice,pilot},setTimeout:(fn,ms)=>{timers.push({fn,ms});return 1;},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return 1;},clearInterval(){},addEventListener(){},removeEventListener(){}},navigator:{},document:{hidden:false,cookie,addEventListener:(k,v)=>events.set(k,v),removeEventListener:k=>events.delete(k)},location,fetch:async(...args)=>{calls++;return response(...args);},AbortSignal,WebSocket:Socket,performance:{now:()=>tick+=step},Date,ArrayBuffer,URLSearchParams};
+  const context={window:{BL:{characters:BL.characters,accountIdentities:BL.accountIdentities,contributors:BL.contributors,donations:BL.donations,chatPolicy:BL.chatPolicy,profilePolicy:BL.profilePolicy,reactionPolicy:BL.reactionPolicy,arcadeCabinets:BL.arcadeCabinets,chalkBoard:BL.chalkBoard,voiceBlend:BL.voiceBlend,audience:BL.audience,voice,pilot},setTimeout:(fn,ms)=>{timers.push({fn,ms});return 1;},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return 1;},clearInterval(){},addEventListener(){},removeEventListener(){}},navigator:{},document:{hidden:false,cookie,addEventListener:(k,v)=>events.set(k,v),removeEventListener:k=>events.delete(k)},location,fetch:async(...args)=>{calls++;return response(...args);},AbortSignal,WebSocket:Socket,performance:{now:()=>tick+=step},Date,ArrayBuffer,URLSearchParams};
   runInNewContext(source,context);
   return {net:context.window.BL.net,document:context.document,voice,sockets,sent,events,location,navigations,timers,intervals,advance(ms){tick+=ms;},get calls(){return calls;},get savedViews(){return savedViews;}};
 };
@@ -56698,7 +56706,7 @@ const chatAccountChecks = async BL => {
     const url = new URL(value, "https://fixture.invalid");
     return url.pathname === "/auth/login" && url.searchParams.get("next") === "/";
   });
-  const before = f.calls, invalid = await f.net.setDisplay("bad 🍌"), blocked = !invalid.ok && f.calls === before;
+  const before = f.calls, invalid = await f.net.setDisplay("bad <b>name</b>"), blocked = !invalid.ok && f.calls === before;
   const changed = await f.net.setDisplay("New Name"), renamed = changed.ok && f.net.state.me.display === "New Name" && f.sockets.length === 2 && requests.at(-1).method === "PATCH" && f.net.state.logoutEpoch === 0;
   const delayed = f.net.setDisplay("Delayed"); await Promise.resolve();
   await f.net.logout(); release(); const stale = await delayed;
