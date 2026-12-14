@@ -1499,7 +1499,7 @@
       }
       return {palm,pads:putPart(palm,M.merge(...fingers))};
     }
-    const strokeArm={x:0,y:0,z:0,wx:0,wy:0,wz:0,angle:0,stick:null,align};
+    const strokeArm={x:0,y:0,z:0,wx:0,wy:0,wz:0,angle:0,stick:null,contact:0,side:0,align};
     // Lean the handles toward the reaching hand, centring each pair
     // in its pocket .37 below the grip.
     const pocket=.115,bagTilt=.235,handle=.37*Math.tan(bagTilt);
@@ -1507,21 +1507,20 @@
     // Wrist to middle finger base in the overhand grip, scaled to the forearm.
     // The arm solver uses .012 for half the difference of squared lengths.
     const forearm=Math.sqrt(.57*.57-.024)/Math.hypot(.02,.05,.269);
-    // The right forearm continues through the middle knuckle. Treat it,
-    // the closed grip and the stick as one link to the strike point.
+    // In either overhand grip the forearm continues through the middle
+    // knuckle. Solve the forearm, fist and tool as one link to contact.
     function align(ax,ay,az,x,y,z,palm,guide) {
       const stick=strokeArm.stick,p=stick.position,q=stick.quaternion;
-      // The crash meets the shoulder of the stick. Other hits use the bead.
-      Q.rotateVec(offset,q,0,0,.548-.16*right[CRASH]);
+      Q.rotateVec(offset,q,0,0,strokeArm.contact);
       const hx=p.x+offset[0],hy=p.y+offset[1],hz=p.z+forward+offset[2];
-      Q.rotateVec(offset,palm,.02,-.05,.269);
+      Q.rotateVec(offset,palm,-.02*strokeArm.side,-.05,.269);
       const bx=hx-x+forearm*offset[0],by=hy-y+forearm*offset[1],bz=hz-z+forearm*offset[2];
       const len2=bx*bx+by*by+bz*bz;
       // The elbow lies on a circle around the shoulder-to-contact line.
       // Swing around that line to clear the shell or cross to the hats.
       const dx=hx-ax,dy=hy-ay,dz=hz-az,flat=Math.hypot(dx,dz),d=Math.hypot(flat,dy);
       const along=(d*d+.57*.57-len2)/(2*d),radius=Math.sqrt(Math.max(0,.57*.57-along*along));
-      const side=radius*Math.cos(strokeArm.angle),drop=radius*Math.sin(strokeArm.angle);
+      const side=-strokeArm.side*radius*Math.cos(strokeArm.angle),drop=radius*Math.sin(strokeArm.angle);
       const reach=(along*flat+drop*dy)/d;
       const ex=ax+(reach*dx-side*dz)/flat,ey=ay+(along*dy-drop*flat)/d,ez=az+(reach*dz+side*dx)/flat;
       strokeArm.x=ex;strokeArm.y=ey;strokeArm.z=ez;
@@ -1600,8 +1599,9 @@
         const matched=side>0 && !wood && flip>=.5,mirror=matched?-1:side;
         const slide=.055*guide,heelY=mirror>0?-.15:.139,heelZ=mirror>0?-.145:-.218,pivot=.085-slide;
         Q.fromEuler(q,dip,yaw,roll);
-        // Reach farther with a flipped brush, so the butt meets the skin.
-        Q.rotateVec(offset,q,0,0,-.548+(.548-gripAt-flipAt+butt)*flip);
+        // Solve to the butt's final position before turning the brush.
+        const contact=.548-(.548-gripAt-flipAt+butt)*flip;
+        Q.rotateVec(offset,q,0,0,-contact);
         let u=x+offset[0],v=y+offset[1],w=z+offset[2];
         if(side>0 && crossStick){
           // Pivot at the butt on the head. At contact the shoulder
@@ -1724,10 +1724,17 @@
         }
         Q.copy(hand.wrist.quaternion,q);
         if(lap>0)Q.slerpTo(hand.wrist.quaternion,rest,lap);
-        if(side<0)strokeArm.stick=stick;
+        // Mirror the right arm once the palm rolls over. Ease into the
+        // straight wrist during the flip and keep it through the rebound.
+        const alignGrip=side<0?guide:ease((flip-.5)*2);
+        if(alignGrip){
+          strokeArm.stick=stick;strokeArm.side=side;
+          strokeArm.contact=side<0?.548-.16*right[CRASH]:contact;
+          if(side>0)strokeArm.angle=.48;
+        }
         hand((lapX+side*.42)*lap+(u+px+offset[0])*take,
           .937*lap+(v+py+offset[1])*take+.49*take*lap,
-          lapZ*lap+(w+pz+offset[2]+forward)*take,carryGrip*take,null,(side>0?snareLead:rideLead)*fly,guide*fly,side<0?strokeArm:null);
+          lapZ*lap+(w+pz+offset[2]+forward)*take,carryGrip*take,null,(side>0?snareLead:rideLead)*fly,alignGrip*fly,strokeArm);
         // Turn the traditional grip about the actual elbow-to-wrist
         // line. The hand and shaft rebound together around the cuff.
         if(side>0 && bounce && fly && crossStick<.5){
