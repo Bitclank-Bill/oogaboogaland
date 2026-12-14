@@ -477,7 +477,7 @@
   };
   let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, basement = null, preparedBasement = null, preparedTreasury = null, treasury = null, suiteVisit = null, stationActive = -1, unlistenExhibits = null, basementArea = "", updateWall = null, shownWins = null, nextMorningCheck = 0;
   let tablePrompt, tableQuestion, tableSit, tableWatch, roomLeave = null, chipsBoard = null, den = null, roomFocus = null, roomCanvas = null;
-  const lowerGuardDepth=BL.pokerVault.LIFT.half+.82;
+  const guardOffset=.82;
   const defaultPatrol=Object.freeze({patrol:true});
   let lastShaftFeet=0,fallingInShaft=false,atShaftLanding=false;
   let rollerState=null,unlistenRollers=null;
@@ -917,7 +917,7 @@
       const jamb=upper?lift.doorHalf:lift.doorHalf-.03;
       const fromSide=!upper && Math.abs(ax-lift.x)>=jamb;
       if((upper || salon===-1) && Math.abs(y-floor)<.45 && (toward>0 || fromSide) && Math.abs(bx-lift.x)<jamb &&
-        depth>lift.half-.1 && depth<(upper?-BL.rollerMotion.stanchion.z:lowerGuardDepth)+actor.bodyRadius &&
+        depth>lift.half-.1 && depth<(upper?-BL.rollerMotion.stanchion.z:lift.half+guardOffset)+actor.bodyRadius &&
         (!liftOpenAt(floor) || !upper && !entryAllowed()))return false;
       // A visitor who changes direction at the sill can step back onto the landing.
       const outward=upper?-1:1,edge=lift.half+actor.bodyRadius;
@@ -1594,7 +1594,7 @@
     const near=!liftRide && (salon===-1 || upper) && pilot.player===avatar && !seated && !panel.focused &&
       seatTable<0 && carry.phase===IDLE && !avatar.jet?.thrust && Math.abs(p.y-avatar.baseY-floor)<.2 && dx<3.2 && dz> -L.half+L.thickness && dz<L.half+2.95;
     // Only a returning passenger gets a clear path across the guard's post, until they pass it.
-    if(upper || dx>=L.doorHalf-.03 && dz>=L.half || dz>=lowerGuardDepth+avatar.bodyRadius)clearingLowerDoor=false;
+    if(upper || dx>=L.doorHalf-.03 && dz>=L.half || dz>=L.half+guardOffset+avatar.bodyRadius)clearingLowerDoor=false;
     // The set-down spot is within reach of the guard. Let him return until the visitor approaches again.
     if(atShaftLanding && (!near || upper || p.z<m.shaftLanding.z-.15))atShaftLanding=false;
     const blocked=near && !upper && !clearingLowerDoor && !atShaftLanding && dz>=L.half-.1 && (soloLift()?!entryAllowed():liftEligible===false);
@@ -1610,7 +1610,7 @@
       const parked=rollerState?.floor===m.height;
       salons.guardDoor(dt,i,away || !i && (blocked || trip?.from===0),!i && blocked && !away?p.x:L.x,p,p.y-avatar.baseY,
         trip?(i?carPose.ropeGrip:carPose.grab):0,carPose.gate,trip?carPose.ropeClosed:parked?0:1,
-        trip?carPose.ropeWalk:parked?-1:2,calling?(now-pressAt)/1000:-1,rollerState?.shaft,now,trip?carPose.ropeYaw:Math.PI);
+        trip?carPose.ropeWalk:parked?-1:2,calling?(now-pressAt)/1000:-1,rollerState?.shaft,now,trip?carPose:null);
     }
     if(!near){liftRequestAt=0;liftEligible=null;liftCheckAt=0;return;}
     if(!upper && BL.net.state.room==="live" && now>=liftCheckAt &&
@@ -1750,7 +1750,8 @@
     const m=BL.rollerMotion;
     let state=cabinPeers.get(body);
     if(!state || state.id!==r.id || state.start!==r.start || state.close!==trip.close){
-      state={id:r.id,start:r.start,close:trip.close,x:r.walkX??r.x,z:r.walkZ??r.z};
+      m.rider(trip,r,now,motionPose);
+      state={id:r.id,start:r.start,close:trip.close,x:motionPose.x,z:motionPose.z};
       cabinPeers.set(body,state);
     }
     if(m.walking(trip,r,now)){
@@ -1759,7 +1760,10 @@
         state.x+=(rec.x-state.x)*k;state.z+=(rec.z-state.z)*k;
       }
       motionPose.x=state.x;motionPose.z=state.z;motionPose.y=carPose.y;motionPose.tilt=0;
-    }else m.rider(trip,r,now,motionPose);
+    }else{
+      m.rider(trip,r,now,motionPose);
+      state.x=motionPose.x;state.z=motionPose.z;
+    }
     applyMotion(body,motionPose);
   };
   // Do not use a lagging network body as a moving floor for a fellow
@@ -1864,6 +1868,22 @@
     rig.poseManaged(dt,post.x+(p.gx-post.x)*k,0,post.z+(p.gz-post.z)*k,turnToward(rig.root.rotation.y,p.gh,k),
       2,false,true,"",shaftGrip);
   };
+  // Cross each cue once on the room clock. Roster revisions keep the
+  // same close time. Late arrivals and returning tabs skip stale sounds.
+  let heardClose=null,heardUntil=0;
+  const liftSounds=(trip,now)=>{
+    const m=BL.rollerMotion,L=BL.pokerVault.LIFT,rail=m.stanchion;
+    const from=heardClose===trip.close?heardUntil:now-100;
+    heardClose=trip.close;heardUntil=Math.max(now,from);
+    if(document.hidden || now-from>400 || now<=from)return;
+    const depart=trip.close+m.doors,dock=depart+m.travel;
+    const gate=trip.from===0?trip.start+210:dock;
+    if(from<gate && gate<=now)audio.cue("gate",L.x,L.z+L.half);
+    if(from<depart && depart<=now && liftRide?.passenger)audio.cue("motor",L.x,L.z,trip.from);
+    const latch=carPose.latchAt;
+    if(from<latch && latch<=now)audio.cue("snap",L.x+(trip.from===0?rail.west:rail.middle),L.z+rail.z,m.height);
+    if(from<dock && dock<=now)audio.cue("arrival",L.x,L.z,trip.to);
+  };
   const showRollers=(dt,now)=>{
     stepLiftDoor(dt,now);
     stepAdmission(now);
@@ -1873,6 +1893,7 @@
     const m=BL.rollerMotion;
     const rescue=s?.shaft?m.shaftPose(s.shaft,now,shaftPose).gate:0;
     if(s?.trip){
+      liftSounds(s.trip,now);
       salons.liftPose(carPose.y,carPose.open,(s.trip.to>s.trip.from?1:-1)*(1-carPose.open),carPose.gate,rescue);
       for(const r of s.trip.riders){
         const body=remotes.body(r.id);

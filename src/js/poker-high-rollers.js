@@ -437,6 +437,10 @@
     }
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
     const lampPosts=BL.highRollerIce.build(deck,lite);
+    // Light the ice and carpet from the actual piers beside the car.
+    const liftAt=BL.pokerVault.LIFT;
+    for(const [x,z] of lampPosts)if(Math.abs(x-liftAt.x)<=liftAt.flat+liftAt.bend+.01 && z>liftAt.z)
+      lights.push(x,deck.position.y+1.43,z,3.7,1.42,.81,.32,0);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
     const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite,carpet(3.14,2.48,false,lite,true));
     block(0,concert.stageZ,6.12,2.67);
@@ -746,7 +750,7 @@
     // hand moves. Once the belly reaches the ice, lay the excess along it.
     const floor=hook-cordRadius-.006,curve=new Float64Array((linksN+1)*3);
     const sine=Float64Array.from(chain,(_,i)=>Math.sin(Math.PI*(i+1)/linksN));
-    const drapeLength=(width,pull,sag)=>{
+    const drapeLength=(width,pull,sag,sway)=>{
       let ax=startX,ay=0,az=0,length=0;
       for(let i=0;i<linksN;i++){
         const t=(i+1)/linksN,h=4*t*(1-t),k=sine[i];
@@ -755,24 +759,26 @@
         // so the two legs of the loop stay apart on the way back up.
         const excess=down-floor;
         const lay=excess<-.16?0:excess>.16?excess:(excess+.16)**2/.64;
-        const bx=startX+width*t+lay*(t-.5)*1.6,by=lay-down,bz=pull*t+.96*lay;
+        // The middle follows the hand late. Keep both ends pinned and let
+        // friction damp the sway wherever the slack rests on the ice.
+        const bx=startX+width*t+lay*(t-.5)*1.6,by=lay-down,bz=pull*t+.96*lay+k*sway/(1+8*lay);
         length+=Math.sqrt((bx-ax)**2+(by-ay)**2+(bz-az)**2);
         curve[3*i]=ax=bx;curve[3*i+1]=ay=by;curve[3*i+2]=az=bz;
       }
       return length;
     };
-    const fullLength=drapeLength(span,0,.41);
-    let lastClosed=-1,lastCarryZ=0;
-    const hangRope=(closed,carryZ=0)=>{
-      if(closed===lastClosed && carryZ===lastCarryZ)return;
-      lastClosed=closed;lastCarryZ=carryZ;
+    const fullLength=drapeLength(span,0,.41,0);
+    let lastClosed=-1,lastCarryZ=0,lastSway=0;
+    const hangRope=(closed,carryZ=0,sway=0)=>{
+      if(closed===lastClosed && carryZ===lastCarryZ && sway===lastSway)return;
+      lastClosed=closed;lastCarryZ=carryZ;lastSway=sway;
       const endX=parkX+cordSpan*closed;
       clip.position.x=clasp.position.x=endX;
       clip.position.z=clasp.position.z=carryZ;
       let lo=0,hi=2.3;
       for(let k=0;k<12;k++){
         const sag=(lo+hi)/2;
-        if(drapeLength(endX-startX,carryZ,sag)<fullLength)lo=sag;else hi=sag;
+        if(drapeLength(endX-startX,carryZ,sag,sway)<fullLength)lo=sag;else hi=sag;
       }
       let ax=startX,ay=0,az=0;
       for(let i=0;i<linksN;i++){
@@ -797,25 +803,31 @@
     const ropeHands=["R","L"].map(side=>upper.wear.hold(side,null,"tool",{position:{x:0,y:-1.08,z:.10}}));
     let lastX=eastX,lastGrip=0,lastYaw=Math.PI,wasWalking=false;
     const easePress=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
-    const glance={headYaw:0,headPitch:0};
-    const terraceDoor=(dt,grab,closed,walk,yaw)=>{
+    const glance={headYaw:0,headPitch:0,walkPhase:0};
+    const terraceDoor=(dt,grab,closed,walk,yaw,pose)=>{
       const dir=yaw>0?1:-1,corner=Math.max(0,-walk),stand=Math.max(0,walk-1);
+      const roll=pose?.ropeRoll??0,sway=pose?.ropeSway??0;
       const reachX=x+parkX+cordSpan*closed-dir*.72;
       const px=reachX+(cornerX-reachX)*corner+(eastX-reachX)*stand;
-      if(px===lastX && yaw===lastYaw && !wasWalking && grab===lastGrip && closed===lastClosed)return;
+      if(px===lastX && yaw===lastYaw && !wasWalking && grab===lastGrip && closed===lastClosed && sway===lastSway)return;
       const stride=px-lastX,turn=Math.atan2(Math.sin(yaw-lastYaw),Math.cos(yaw-lastYaw));
       wasWalking=px!==lastX || yaw!==lastYaw;
       lastX=px;lastGrip=grab;lastYaw=yaw;
       // The hand nearest the rail carries the clasp, right going east and left going west.
       const carry=Math.sin(Math.PI*closed),step=Math.max(Math.abs(stride),.13*Math.abs(turn));
+      const free=easePress(carry*4);
+      // Count steps along the rail. Plant both feet during the reach and
+      // release, so a turn of the wrist never drags the body with it.
+      glance.walkPhase=(dir>0?px-cornerX:eastX-px)/1.15;
       const pace=Math.min(2.6,step/Math.max(dt,.001));
       glance.headYaw=-dir*.43*grab+Math.max(-.32,Math.min(.32,turn*.06/Math.max(dt,.001)));
       glance.headPitch=-.46*grab;
       upper.wear.bend(dir>0?"L":"R",0);
-      upper.wear.bend(dir>0?"R":"L",-.66*grab,dir*.28*grab*carry,-.21*grab);
-      upper.poseManaged(dt,px,height,homeZ-.30*(corner+stand),yaw,pace,false,true,"",glance);
+      upper.wear.bend(dir>0?"R":"L",-.66*grab,dir*(.18*grab*carry+roll),-.21*grab);
+      upper.poseManaged(dt,px,height,z+rail.z-.59-.39*(corner+stand)-.18*free,yaw,pace,false,true,"",glance);
       if(!upper.wear.fitted)upper.parts[dir>0?"armR":"armL"].rotation.x=-.94*grab;
-      hangRope(closed,-.18*easePress(carry*4));
+      clasp.rotation.x=dir*roll;
+      hangRope(closed,-.18*free,sway);
       if(!grab || !upper.root.visible)return;
       S.updateWorld(upper.root);
       const hand=ropeHands[dir>0?0:1].world;
@@ -841,8 +853,8 @@
         }else carryingArm.rotation.x+=angle;
         S.updateWorld(carryingArm,chest);
       }
-      upper.root.position.x+=(x+clasp.position.x-hand[12])*grip;
-      upper.root.position.z+=(z+rail.z+clasp.position.z-hand[14])*grab;
+      upper.root.position.x+=(x+clasp.position.x-hand[12])*grip*free;
+      upper.root.position.z+=(z+rail.z+clasp.position.z-hand[14])*grab*free;
     };
     // Set the lower landing plate at the guard's knuckle height in his pressing pose.
     const pressYaw=Math.PI,pressBend=-1.30;
@@ -875,8 +887,8 @@
       lower.poseManaged(dt,pos.x+dx*k,0,pos.z+dz*k,angle,stride,false,true);
       return distance>.001 || Math.abs(turn)>.001;
     };
-    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=2,callTime=-1,shaft,now,ropeYaw=Math.PI)=>{
-      if(index===1){terraceDoor(dt,grab,ropeClosed,ropeWalk,ropeYaw);return;}
+    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=2,callTime=-1,shaft,now,pose)=>{
+      if(index===1){terraceDoor(dt,grab,ropeClosed,ropeWalk,pose?.ropeYaw??Math.PI,pose);return;}
       const press=callTime<0?0:easePress(callTime/.70)*(1-easePress((callTime-.92)/.78));
       lit.visible=callTime>=.70;
       push.position.z=.048-.014*(press===1?1:0);

@@ -70,9 +70,15 @@
     }
     return loopAt(now-(guard.phase ?? -index*PERIOD/3),out);
   };
+  // One height for the car, riders and room. Ease the acceleration down
+  // at each landing without bouncing through the dock or delaying exit.
+  const travelY=(trip,moving)=>{
+    const t=clamp(moving/travel);
+    return mix(trip.from,trip.to,t*t*t*(10+t*(6*t-15)));
+  };
   const cabin=(trip,now,out)=>{
-    const moving=now-trip.close-doors,progress=ease(moving/travel);
-    out.y=mix(trip.from,trip.to,progress);
+    const moving=now-trip.close-doors;
+    out.y=travelY(trip,moving);
     out.open=1-ease((now-trip.close)/doors)+ease((moving-travel)/doors);
     // The casino guard starts on the departure command, including the boarding window for fellow riders.
     const start=trip.start ?? trip.riders?.[0]?.start ?? trip.close;
@@ -88,6 +94,11 @@
     const sweep=ease((ropeTime-reachMs)/ropePull),after=ropeTime-reachMs-ropePull;
     out.ropeClosed=departing?sweep:1-sweep;
     out.ropeGrip=ease(ropeTime/reachMs)*(1-ease(after/release));
+    // Roll the snap clear of each keeper, leaving the grip level in transit.
+    const off=ropeTime-reachMs,settle=clamp(after/1050);
+    out.ropeRoll=.48*(ease((off+120)/120)-ease(off/180)-ease((after+180)/180)+ease(after/120));
+    out.ropeSway=.085*Math.sin(Math.PI*sweep)+.095*Math.sin(settle*4*Math.PI)*(1-settle)**3;
+    out.latchAt=now-after;
     // -1 and 2 are the two watch positions. Face along the rail before
     // picking up the clasp and keep that heading until clear of the post.
     const arrive=1+ropeTime/approach,leave=(after-release)/(departing?1450:1250);
@@ -156,10 +167,13 @@
     return out;
   };
   const rider=(trip,p,now,out)=>{
-    // A slot assigns a companion spot only. The car supplies vertical motion.
-    out.x=p.walkX??p.x;
-    out.z=p.walkZ??p.z;
-    out.y=mix(trip.from,trip.to,ease((now-trip.close-doors)/travel));
+    // Keep everyone already aboard in place. A request recorded on the
+    // landing (before the last position packet) still needs to board.
+    const outside=p.dx!=null && !cabinClear(p.x,p.z,0);
+    const walk=outside?ease((now-p.start)/900):0;
+    out.x=p.walkX??(outside?mix(p.x,lift.x+p.dx,walk):p.x);
+    out.z=p.walkZ??(outside?mix(p.z,lift.z+p.dz,walk):p.z);
+    out.y=travelY(trip,now-trip.close-doors);
     out.tilt=0;
   };
   // A catch, as the room times it and every page shows it. A guard grabs an Ooga on the deck by the ankle where it

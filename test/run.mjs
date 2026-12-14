@@ -42830,7 +42830,8 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const poker=tables.filter(q=>q.kind==="poker"),bear=high.bear.pedestal.position;
     const rugs=high.deck.children.filter(n=>n.geometry?.imageSurface?.pile && n.position.y===.030);
     const centered=poker.every(t=>poker.some(q=>q.x+t.x===2*bear.x && q.z+t.z===2*bear.z));
-    const lamps=high.lights.length===tables.length*8 && tables.every((q,i)=>high.lights[i*8]===Math.fround(q.x) && high.lights[i*8+2]===Math.fround(q.z));
+    const lamps=high.lights.length===(tables.length+4)*8 && tables.every((q,i)=>high.lights[i*8]===Math.fround(q.x) && high.lights[i*8+2]===Math.fround(q.z)) &&
+      [0,1,2,3].every(i=>high.concert.posts.some(([x,z])=>Math.fround(x)===high.lights[(tables.length+i)*8] && Math.fround(z)===high.lights[(tables.length+i)*8+2]));
     const fitted=rugs.length===6 && tables.every(q=>{
       const rug=rugs.find(n=>q.x===n.position.x && q.z===n.position.z);
       const rect=rug?.geometry.imageSurface.rect,isPoker=q.kind==="poker";
@@ -47453,7 +47454,12 @@ const pokerFloorChecks = (BL) => {
       const blackjack = room.blackjack, actor = { bodyRadius: .4 };
       // Follow the waterfront past both pairs, then turn around the corner lounge's armchairs.
       const aisleX = BL.pokerGlazing.WEST_X + 4.33, turnX = aisleX + 2, clearance = { bodyRadius: 1.15 };
-      const approach = P.walkable(aisleX, -30, aisleX, 26, 0, 2, clearance) &&
+      // The new sill reaches into the old 1.15 m clearance circle at -30.
+      // Check the walk out from there, then the full aisle from the gate.
+      const front=BL.pokerVault.LIFT.z+BL.pokerVault.LIFT.half, aisleStart=front+clearance.bodyRadius+.01;
+      const approach = P.walkable(aisleX, -30, aisleX, aisleStart, 0, 2, actor) &&
+        !P.walkable(aisleX, front-.01, aisleX, aisleStart, 0, 2, clearance) &&
+        P.walkable(aisleX, aisleStart, aisleX, 26, 0, 2, clearance) &&
         P.walkable(aisleX, 26, turnX, 26, 0, 2, clearance) && P.walkable(turnX, 26, turnX, 30, 0, 2, clearance);
       const row = approach && blackjack.length === 4 && room.tables.length === 8 && blackjack.every((t, i) => {
         const p = t.root.position, edge = BL.blackjackFloor.hallSeats[3];
