@@ -1144,9 +1144,14 @@
   };
   const nearbyVisitorSeat = (node = null) => {
     if (pilot.player !== avatar || blackjack?.active || seated || avatar.camp.seat || panel.focused || leaving || seatTable >= 0 && !holding() || claim >= 0 ||
-        carry.phase !== IDLE || liftRide || promenade || photo.active || telescope.active || (salon !== -1 && salon !== 2)) return null;
+        carry.phase !== IDLE || liftRide || photo.active || telescope.active || (salon !== -1 && salon !== 2)) return null;
     const p = avatar.root.position, roof = roofLevel();
-    if (Math.abs(p.y - avatar.baseY - (roof ? currentSalon().y : 0)) > .10 || roof && !BL.pokerSalons.onDeck(p.x, p.z)) return null;
+    if(!roof && p.z>=32 && p.y-avatar.baseY< -5){
+      const feet=p.y-avatar.baseY;
+      if(Math.abs(feet-BL.pokerBasement.floorAt(p.x,p.z,feet))>.1)return null;
+      return visitorSeatAt(basement.seatsAt(feet),p.x,p.z,visitorSeatReach,node,true);
+    }
+    if (promenade || Math.abs(p.y - avatar.baseY - (roof ? currentSalon().y : 0)) > .10 || roof && !BL.pokerSalons.onDeck(p.x, p.z)) return null;
     if(!roof && crossing===BL.pokerCrossing.ZONE.BRIDGE)
       return visitorSeatAt(crossingBridge.seats,p.x,p.z,visitorSeatReach,node,true);
     return visitorSeatAt(roof ? salons.roofSeats : room.wallSeats, p.x, p.z, visitorSeatReach, node, true);
@@ -2035,14 +2040,16 @@
   const clampStairView=(p,margin)=>{
     const a=avatar.root.position,feet=a.y-avatar.baseY, s=BL.pokerVaultStairs;
     if(BL.pokerBasement.floorAt(a.x,a.z,feet)!==-Infinity){
-      if(!BL.pokerBasement.clear(a.x,a.z,p.x,p.z,feet,margin)){
+      // A seated camera starts inside the cushion. Only that cushion is transparent to this sweep.
+      const occupied=avatar.camp.seat?.place?.solid;
+      if(!BL.pokerBasement.clear(a.x,a.z,p.x,p.z,feet,margin,occupied)){
         // Stop the camera before the first obstruction. Snapping it onto the walker
         // can put the eye and look target at exactly the same point beside a table.
         const dx=p.x-a.x,dz=p.z-a.z;
         let near=0,far=1;
         for(let i=0;i<9;i++){
           const mid=(near+far)/2;
-          if(BL.pokerBasement.clear(a.x,a.z,a.x+dx*mid,a.z+dz*mid,feet,margin))near=mid;
+          if(BL.pokerBasement.clear(a.x,a.z,a.x+dx*mid,a.z+dz*mid,feet,margin,occupied))near=mid;
           else far=mid;
         }
         p.x=a.x+dx*near;p.z=a.z+dz*near;
@@ -4504,7 +4511,7 @@
       S.addChild(crossingBridge.far, packGate); S.addChild(crossingBridge.root, packControl); input.add(packControl, { kind: "loungePack" }); targets.push(packControl);
     }
     const seatNodes = new Set();
-    for (const seat of [...room.wallSeats, ...salons.roofSeats, ...crossingBridge.seats]) {
+    for (const seat of [...room.wallSeats, ...salons.roofSeats, ...crossingBridge.seats, ...preparedBasement.balconySeats, ...preparedBasement.loungeSeats]) {
       if (seatNodes.has(seat.node)) continue;
       seatNodes.add(seat.node);
       input.add(seat.node, { kind: "spectatorSeat", label: seat.label }); targets.push(seat.node);
@@ -4721,13 +4728,14 @@
         BL.pokerModels.sitPose(cave);return;
       }
       // Recognize the exact cushion in the existing room pose, even when the observer is on the other floor.
-      const visitorSeats = rec.y > BL.pokerVault.FOOT ? salons.roofSeats :
+      const seatY=BL.pokerBasement.worldY(rec.x,rec.y,rec.z);
+      const visitorSeats = seatY< -5 && rec.z>=32 ? basement.seatsAt(seatY) : rec.y > BL.pokerVault.FOOT ? salons.roofSeats :
         BL.pokerCrossing.worldZone(rec.x,rec.z)===BL.pokerCrossing.ZONE.BRIDGE ? crossingBridge.seats : room.wallSeats;
       const seat = visitorSeatAt(visitorSeats, rec.x, rec.z, .08);
       // Recognize the previous hip height as well when a visitor still has the older page open.
       const cushionY = seat && seat.floor + seat.top - cave.baseY;
-      if (seat && (Math.abs(rec.y - cushionY - BL.pokerModels.SIT_HIP * cave.traits.height) < .07 ||
-          Math.abs(rec.y - cushionY - .08 * cave.traits.height) < .07)) {
+      if (seat && (Math.abs(seatY - cushionY - BL.pokerModels.SIT_HIP * cave.traits.height) < .07 ||
+          Math.abs(seatY - cushionY - .08 * cave.traits.height) < .07)) {
         BL.pokerModels.sitPose(cave, true);
         // Two people can press Sit before either pose arrives. Both pages give the cushion to the same person.
         if (avatar.camp.seat?.place === seat && rec.id < BL.net.state.selfId) people.standPlayer(avatar);

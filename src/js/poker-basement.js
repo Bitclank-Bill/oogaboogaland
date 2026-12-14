@@ -58,8 +58,8 @@
   // Use the same placement for the furnishings and their walk blocks on either level.
   const furniture=[];
   const furnish=(kind,x,y,z,yaw,hx,hz)=>{
-    furniture.push({kind,x,y,z,yaw});
-    solids.push(rect(x-hx,x+hx,z-hz,z+hz,y));
+    const solid=rect(x-hx,x+hx,z-hz,z+hz,y);
+    furniture.push({kind,x,y,z,yaw,solid});solids.push(solid);
   };
   // Keep the whole compass walkable. Conversation groups face each other
   // across the window bays, clear of the central vista and the glass itself.
@@ -120,7 +120,7 @@
     return Math.abs(y-upper)<.4?"Upper Poker Gallery":"Lower Poker Gallery";
   };
   const doorway=(x,r)=>x>west+.4+r && x<west+3-r || x>east-3+r && x<east-.4-r;
-  const clear=(ax,az,bx,bz,y,r)=>{
+  const clear=(ax,az,bx,bz,y,r,occupied=null)=>{
     y=floorAt(ax,az,y)===lower?lower:levelAt(y);
     if(y===-Infinity)return false;
     const enters=(az<rear)!==(bz<rear);
@@ -129,7 +129,7 @@
     const wall=Math.abs(bz)>12 ? .33 : .18;
     if(bx<west+wall+r || bx>east-wall-r || bz>front-.34-r || bz<rear+r+.32 && !doorway(bx,r))return false;
     if(y>lower+1 && crossesRim(ax,az,bx,bz,r+.07))return false;
-    for(const f of solids)if(Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
+    for(const f of solids)if(f!==occupied && Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
   };
   const buildSteps=function* (renderer){
@@ -496,7 +496,19 @@
       add(g.felt,x,y,0,0,BL.pokerModels.FELT_A,BL.pokerModels.FELT_B);
       for(const s of BL.pokerModels.SEATS)add(g.chair,x+s.tuckX,y,s.tuckZ,s.yaw);
     }
-    for(const f of furniture)add(g[f.kind],f.x,f.y,f.z,f.yaw);
+    // Like the hall couches, three separate cushions share a single pick target.
+    // Keep the decks separate since their seats coincide in plan.
+    root.balconySeats=[];root.loungeSeats=[];
+    root.seatsAt=y=>y<(upper+lower)/2?root.loungeSeats:root.balconySeats;
+    for(const f of furniture){
+      const node=add(g[f.kind],f.x,f.y,f.z,f.yaw);
+      if(f.z<28 || f.kind==="lowTable")continue;
+      const sofa=f.kind==="sofa",yaw=f.yaw-Math.PI/2;
+      for(const dz of sofa?[-1.17,0,1.17]:[0]){
+        root.seatsAt(f.y).push({node,label:sofa?"Whale gallery sofa":"Ocean chair",floor:f.y,top:.4,
+          x:f.x+.065*Math.sin(yaw),z:f.z+dz+.065*Math.cos(yaw),yaw,solid:f.solid});
+      }
+    }
     add(BL.pokerMarble.staticMesh(M.merge(...parts)));
     const glass=M.merge(...windows);glass.glassOpacity=.038;glass.glassGrazing=.09;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
     // Upload each distinct mesh during the scene transition, including the hidden suites.
