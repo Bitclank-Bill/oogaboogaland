@@ -16,7 +16,7 @@
     const c=canvas.getContext("2d"),rand=BL.math.mulberry32(71203);
     const grad=c.createLinearGradient(0,0,0,h);
     for(const [p,col] of [[0,"#cafff5"],[.11,"#62efe6"],[.24,"#18c3cd"],[.42,"#068eb2"],
-      [.62,"#095a93"],[.88,"#0d315c"],[1,"#071b39"]])grad.addColorStop(p,col);
+      [.55,"#0b5894"],[.70,"#101c54"],[.88,"#090e35"],[1,"#040920"]])grad.addColorStop(p,col);
     c.fillStyle=grad;c.fillRect(0,0,w,h);
     // A broken wave ceiling focuses fans of sunlight down through the blue.
     for(let i=0;i<94;i++){
@@ -61,8 +61,8 @@
       c.fillStyle="rgba(155,255,246,"+rand()*.63+")";c.beginPath();
       c.arc(w*rand(),h*rand(),.2+rand()**4*1.35,0,tau);c.fill();
     }
-    const g=M.panel({w:168,h:44,tilesX:24,tilesY:6,color:"#ffffff",emissive:1});
-    g.imageSurface={canvas,rect:[-84,-22,168,44],version:1,smooth:true};
+    const g=M.panel({w:168,h:82,tilesX:24,tilesY:6,color:"#ffffff",emissive:1});
+    g.imageSurface={canvas,rect:[-84,-41,168,82],version:1,smooth:true};
     g.fogPierce=1;g.castShadow=false;
     return g;
   });
@@ -74,9 +74,9 @@
       const point=(u,v)=>M.pushVert(g,(u/12-1)*(84-v*7),v*7,0);
       M.face(g,[point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)],[255,255,255],{emissive:1});
     }
-    // The waterline is 16.05 m from the top of the 44 m field.
-    const scale=84/16.05;
-    g.imageSurface={canvas:water().imageSurface.canvas,rect:[-84,84-44*scale,168,44*scale],version:1,smooth:true};
+    // The waterline is 30 m from the top of the 82 m field.
+    const scale=84/30;
+    g.imageSurface={canvas:water().imageSurface.canvas,rect:[-84,84-82*scale,168,82*scale],version:1,smooth:true};
     g.fogPierce=1;g.castShadow=false;
     return g;
   });
@@ -102,7 +102,7 @@
   const marineSnow=M.cached(()=>{
     const g=M.geometry(),rand=BL.math.mulberry32(91389);
     for(let i=0;i<320;i++){
-      const x=rand()*38-19,y=-1.8-rand()*15,z=rand()*6,r=.009+.026*rand()**2;
+      const x=rand()*38-19,y=-1.8-rand()*29,z=rand()*6,r=.009+.026*rand()**2;
       polygon(g,[[x-r,y,z],[x,y+r,z],[x+r,y,z],[x,y-r,z]],i%3?"#5ee5ee":"#c4fff3",.88);
     }
     return pack(g);
@@ -237,7 +237,7 @@
     for(let j=0;j<4;j++){
       const angle=j*pi/2;
       const x=cx-84*Math.sin(angle),z=cz-84*Math.cos(angle);
-      add(blue,x,-6.6,z,angle);
+      add(blue,x,-11.65,z,angle);
       const lid=add(canopy(),x,-.65,z,angle);
       lid.rotation.x=pi/2;
       // Canvas sorts on the average depth of a tile. Keep the large water
@@ -246,7 +246,7 @@
     }
     const bed=M.panel({w:168,h:168,tilesX:18,tilesY:18,color:"#0a385a",emissive:.96});
     bed.fogPierce=1;bed.castShadow=false;
-    add(bed,cx,-25,cz).rotation.x=-pi/2;
+    add(bed,cx,-52,cz).rotation.x=-pi/2;
     yield* BL.buildTasks.pause(slice);
     const gardens=[],shoals=[],animals=[],rays=manta();
     for(let j=0;j<8;j++){
@@ -265,9 +265,9 @@
           const x=cx+(side%2?sign*offset:along),z=cz+(side%2?along:sign*offset);
           if(!row && z<rear && Math.abs(x-cx)>24)continue;
           if(!row && side%2 && z<-22)continue;
-          const height=row?-7.8-rand()*11:-12.9-rand()*3;
+          const height=row?-12-rand()*16:-20-rand()*8;
           if(!row && Math.abs(along)<4)continue;
-          const size=row?1.04+rand()*.68:.72+rand()*.36;
+          const size=row?1.4+rand()*.76:.93+rand()*.43;
           const node=add(gardens[4*row+(side+j+row)%4],x,height,z,rand()*tau,size,size);
           node.scale.y=size;
         }
@@ -291,16 +291,16 @@
       animals.push({node,wings,bell,school,offset,start,arc,lap,y,speed,phase:rand()*tau});
     };
     for(let j=0;j<(lite?9:24);j++){
-      const offset=1.9+j%3*.94,start=j*38+27,speed=(j%2?-1:1)*(.88+rand()*.96),y=-4.4-(j*4.63)%8.7;
+      const offset=1.9+j%3*.94,start=j*38+27,speed=(j%2?-1:1)*(.88+rand()*.96),y=-6.4-(j*4.63)%18.7;
       for(let i=0;i<(lite?5:14);i++){
         const u=rand()-.5;
         stock(shoals[j%4],offset+rand()*1.6,start+u*14,y+u*1.7+rand()*2.1-1,speed,.46+rand()*.98);
       }
     }
-    for(let i=0;i<5;i++)stock(rays.body,12,31+82*i,-6.9-i%3*1.99,1.75,i%2?.83:1.23,true);
-    if(!lite)for(let j=0;j<11;j++)stock(silversides(),18+j%3*2,24+j*37,-13.3+j%4*2,1.6,1);
+    for(let i=0;i<5;i++)stock(rays.body,12,31+82*i,-10.7-i%3*5.4,1.75,i%2?.83:1.23,true);
+    if(!lite)for(let j=0;j<11;j++)stock(silversides(),18+j%3*2,24+j*37,-24.3+j%5*3,1.6,1);
     if(!lite)for(let j=0;j<6;j++)for(let k=0;k<3;k++){
-      stock(jelly(),6.7+k*.86,14+j*56+k*2.2,-7.2-j%2*3.6+Math.sin(k*4)*1.7,.31,1.06-k*.2);
+      stock(jelly(),6.7+k*.86,14+j*56+k*2.2,-12.2-j%2*10.6+Math.sin(k*4)*1.7,.31,1.06-k*.2);
     }
     const update=(time,calm)=>{
       const t=calm?0:time;

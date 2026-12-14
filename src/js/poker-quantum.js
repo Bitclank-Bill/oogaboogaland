@@ -14,12 +14,25 @@
   const box=(x,y,z,w,h,d,color,emissive)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const buildSteps=function* (add,lite,slice,cx,top,lower,upper,rx,rz){
     const plates=[],loom=[],pulses=[],segments=lite?28:72;
+    const crown=top-7.5,stretch=1.58,wide=1.44,rig=[];
+    for(let j=0;j<12;j++){
+      const a=j*tau/12,point=(r,h)=>[r*Math.cos(a),h,r*Math.sin(a)];
+      rig.push(M.beam(...point(6.65,0),...point(4.32,-7.5),.18,brass,.51),
+        M.beam(...point(3.2,0),...point(3.2,-7.5),.13,copper,.51),
+        M.beam(...point(3.33,0),...point(3.33,-7.5),.05,cyan,.93));
+    }
+    for(const h of [-1,-3.8,-6.6])for(const r of [3.21,6.65+h*.31])
+      rig.push(M.moved(M.torus(r,.093,h===-3.8?cyan:gold,.77,segments,5),0,h,0));
+    add(pack(rig),cx,top);
+    const hang=(g,a=0)=>{
+      const node=add(g,cx,crown,0,a,wide,wide);node.scale.y=stretch;return node;
+    };
     for(let i=0;i<steps.length;i++){
       const [depth,r,h]=steps[i],y=-depth;
       plates.push(M.lathe({segments,profile:[[0,y-h],[r-.08,y-h],[r,y-h+.055],[r,y-h+.095],
         [r-.025,y-h+.12],[r-.025,y-.07],[r,y-.05],[r-.05,y],[0,y]],
         color:t=>t<.11?"#6b3323":t<.28?gold:t<.43?dark:t<.7?copper:brass,emissive:.36}));
-      const light=add(pack([M.moved(M.torus(r-.014,.024,cyan,1,segments,5),0,y-.092,0)],0),cx,top);
+      const light=hang(pack([M.moved(M.torus(r-.014,.024,cyan,1,segments,5),0,y-.092,0)],0));
       light.visible=false;pulses.push(light);
       if(i===0)continue;
       const [prev,r0,h0]=steps[i-1],a=-prev-h0,b=y,d=a-b;
@@ -55,13 +68,13 @@
       }
       for(let k=-3;k<=3;k++)plates.push(box(j*.115,-7.996,k*.115,.092,.008,.092,(k+j)%2?cyan:"#a4fff7",1));
     }
-    add(pack(plates),cx,top);
+    hang(pack(plates));
     const cable=pack(loom,.35),bundles=lite?9:14;
-    for(let i=0;i<bundles;i++)add(cable,cx,top,0,tau*i/bundles);
+    for(let i=0;i<bundles;i++)hang(cable,tau*i/bundles);
     yield* BL.buildTasks.pause(slice);
     const shades=["#376478",cyan,"#ff9c3c"].map((c,i)=>pack([
       box(0,0,6.03,.312,.014,.16,c,i?1:.55),
-      box(0,top-lower-6.97,1.4,.068,.113,.055,c,i?1:.55)
+      box(0,crown-lower-6.97*stretch,1.4*wide,.094,.16,.065,c,i?1:.55)
     ],0));
     const lamps=[];
     for(let i=0;i<100;i++)lamps.push(add(shades[0],cx,lower+.018,0,Math.PI+i*tau/100));

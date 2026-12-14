@@ -2,7 +2,15 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
-  const west=-35.8,east=23.8,rear=-34,front=46,upper=-7.8,lower=-14.4,top=-1.8;
+  const west=-35.8,east=23.8,rear=-34,front=46,top=-1.8;
+  const {upper,lower}=BL.pokerVaultStairs,clearance=top-upper;
+  // The room's suite admission contract uses the original two floor elevations.
+  // Convert only the Den footprint below the connector, before pose interpolation.
+  const inShaft=(x,z)=>x>=-45 && x<=33 && z>=-40 && z<=front;
+  const wireY=(x,y,z)=>y>=-3.2 || !inShaft(x,z)?y:
+    y>=upper?-3.2+(y+3.2)*4.6/11.2:-7.8+(y-upper)*.5;
+  const worldY=(x,y,z)=>y>=-3.2 || !inShaft(x,z)?y:
+    y>=-7.8?-3.2+(y+3.2)*11.2/4.6:upper+(y+7.8)*2;
   const suites=[],solids=[],rim=[],cx=-6,rx=7.5,rz=13.5,tau=2*Math.PI;
   const green="#112e39",walnut="#49262b",gold="#d6a458",red="#823444",marble="#122837";
   const pearl="#e8d7b8",bronze="#935c32",honey="#ffdc93";
@@ -76,7 +84,7 @@
   // The central fixture lights both storeys. Each private floor uses the two table lamps
   // on its own side of the slab, so lights from the other floor never shine through it.
   const floorLamps=[upper,lower].map(y=>new Float32Array([
-    cx,lower+7.5,0,18,2.9,2.06,1.32,0,
+    cx,y+6,0,21,2.9,2.06,1.32,0,
     (west-18)/2,y+3.3,0,12,2.4,1.72,1.1,0,
     (east+6)/2,y+3.3,0,12,2.4,1.72,1.1,0,
     cx,y+4.3,-22,16,2.4,1.64,.96,0,
@@ -177,7 +185,8 @@
     };
     slab(west,east,rear,-14,24,8);slab(west,east,14,front,24,13);
     slab(west,cx-10,-14,14,8,12);slab(cx+10,east,-14,14,8,12);
-    if(!lite)box(cx-10,cx+10,lower-.6,lower,-14,14,marble);
+    // A pressure window fills the entire lower atrium. Collision stays flat.
+    box(cx-10,cx+10,lower-.08,lower-.014,-14,14,"#207799",windows);
     if(lite)ceiling(west,east,rear,front,top);
     else box(west,east,top,top+.32,rear,front,marble);
     yield* BL.buildTasks.pause(slice);
@@ -221,39 +230,28 @@
     // A compass rose in book-matched stone. The mirrored rose overhead is
     // recessed between turned rings, like the dial of a marine chronometer.
     const rose=M.geometry(),polar=(a,r)=>[r*Math.cos(a),0,r*Math.sin(a)];
-    // On Canvas the dark field ends at the inlay instead of crossing under
-    // it. Shorten each radial strip at the surrounding rectangle.
-    const surround=M.geometry();
+    // Sixteen radial braces pick up the corners of the pressure frame.
     const edge=a=>{
       const c=Math.cos(a),s=Math.sin(a),k=Math.max(Math.abs(c),Math.abs(s));
       return [10*c/k,0,14*s/k];
     };
     for(let i=0;i<96;i++){
       const a=tau*i/96,b=tau*(i+1)/96;
-      if(lite)face(surround,[polar(a,5.67),polar(b,5.67),edge(b),edge(a)],marble);
+      if(i%6===0)parts.push(beam(polar(a,5.62).map((v,k)=>k===0?v+cx:k===1?lower-.09:v),
+        edge(a).map((v,k)=>k===0?v+cx:k===1?lower-.09:v),.18,bronze,.57));
       for(const [r,s,c] of [[0,3.97,"#0d2835"],[3.97,4.07,gold],[4.07,4.4,i%4?marble:pearl],
         [4.4,4.5,bronze],[4.5,5.18,i%2?"#23626c":"#33818a"],[5.18,5.3,honey],[5.3,5.6,marble],[5.6,5.67,gold]]){
-        if(lite && !r)continue;
+        if(!r)continue;
         const pts=[polar(b,r),polar(b,s),polar(a,s)];
         if(r)pts.push(polar(a,r));
         face(rose,pts,c,c===honey?.86:.4);
       }
     }
-    if(lite)add(mesh(surround),cx,lower+.012);
+
     for(let i=0;i<16;i++){
       const a=i*tau/16,r=i%2?2.61:i%4?3.36:3.92;
       for(const side of [-1,1]){
-        if(lite){
-          // One half of a star point and its three adjacent stone wedges.
-          const point=polar(a,r),valley=polar(a+side*Math.PI/16,1.29);
-          for(let j=0;j<3;j++){
-            const p=polar(a+side*j*tau/96,3.97),q=polar(a+side*(j+1)*tau/96,3.97);
-            face(rose,side>0?[valley,q,p]:[valley,p,q],marble);
-          }
-          const outer=polar(a,3.97);
-          face(rose,side>0?[point,valley,outer]:[point,outer,valley],marble);
-        }
-        const points=[polar(a,lite?0:.54),polar(a,r),polar(a+side*Math.PI/16,1.29)];
+        const points=[polar(a,.54),polar(a,r),polar(a+side*Math.PI/16,1.29)];
         if(side>0)points.reverse();
         if(!lite)for(const p of points)p[1]=.006;
         face(rose,points,side>0?bronze:honey,.56);
@@ -276,7 +274,7 @@
     const stairs=BL.pokerIce.line("STAIRS",.084,honey,lite);
     for(const y of [upper,lower]){
       yield* BL.buildTasks.pause(slice);
-      const lid=y+6;
+      const lid=y+clearance;
       // Continuous glazing on the four elevations. The stairs pass through
       // the two end bays at the back, between the existing solid jambs.
       for(const x of [west+.09,east-.09]){
@@ -298,6 +296,12 @@
       for(const x of [west+.4,east-3])box(x,x+2.6,y+3.2,lid,rear,rear+.18,walnut);
       for(const x of [west+1.7,east-1.7]){
         add(stairs.geometry,x,y+3.76,rear+.23);
+        for(const side of [-1,1]){
+          const u=x+side*1.39;
+          box(u-.08,u+.08,y+4.18,lid,rear+.18,rear+.29,gold);
+          parts.push(beam([u,y+8.25,rear+.22],[x,y+11.8,rear+.22],.08,honey,.76),
+            beam([u,y+8.25,rear+.22],[x,y+5.8,rear+.22],.08,honey,.76));
+        }
         for(const side of [-1,1]){
           const u=x+side*1.39;
           box(u-.08,u+.08,y,y+4.19,rear+.18,rear+.29,gold);
@@ -333,35 +337,35 @@
 
     const arch=(blind)=>{
       const frame=[],glass=M.geometry(),half=span/2;
-      const arc=(a,r=1,d=0)=>[half*r*Math.cos(a),3.43+2.19*r*Math.sin(a),d];
+      const arc=(a,r=1,d=0)=>[half*r*Math.cos(a),10.03+2.19*r*Math.sin(a),d];
       const count=lite?10:20;
       for(let i=0;i<count;i++){
         const a=i*Math.PI/count,b=(i+1)*Math.PI/count;
         frame.push(beam(arc(a),arc(b),.18,bronze),beam(arc(a,.944,.035),arc(b,.944,.035),.061,honey,.91));
         if(blind){
           const mid=(a+b)/2;
-          face(glass,[[0,3.43,0],arc(a),arc(mid,.76)],i%2?"#7ec7ba":"#267b89",.65);
-          face(glass,[[0,3.43,0],arc(mid,.76),arc(b)],i%2?"#317987":"#164361",.65);
+          face(glass,[[0,10.03,0],arc(a),arc(mid,.76)],i%2?"#7ec7ba":"#267b89",.65);
+          face(glass,[[0,10.03,0],arc(mid,.76),arc(b)],i%2?"#317987":"#164361",.65);
           face(glass,[arc(a),arc(b),arc(mid,.76)],i%2?"#ffc46b":"#e28e52",.86);
-          frame.push(beam([0,3.43,.02],arc(a,1,.02),.035,gold));
+          frame.push(beam([0,10.03,.02],arc(a,1,.02),.035,gold));
         }
       }
       if(blind){
         for(let i=0;i<10;i++){
           const x=(i/5-1)*half,X=x+span/10;
-          face(glass,[[x,.46,0],[X,.46,0],[X,3.43,0],[x,3.43,0]],i%2?"#184457":"#16364b",.44);
-          frame.push(beam([x,.46,.02],[x,3.43,.02],.038,bronze));
+          face(glass,[[x,.46,0],[X,.46,0],[X,10.03,0],[x,10.03,0]],i%2?"#184457":"#16364b",.44);
+          frame.push(beam([x,.46,.02],[x,10.03,.02],.038,bronze));
         }
-        for(const h of [.46,3.43])frame.push(beam([-half,h,.04],[half,h,.04],.09,gold));
+        for(const h of [.46,10.03])frame.push(beam([-half,h,.04],[half,h,.04],.09,gold));
         for(const side of [-1,1])for(const h of [.72,1.06]){
-          const tip=[side*half*.83,2.28,.05];
-          frame.push(beam([0,h,.05],tip,.046,gold),beam(tip,[0,3.43,.05],.046,gold));
+          const tip=[side*half*.83,6.92,.05];
+          frame.push(beam([0,h,.05],tip,.046,gold),beam(tip,[0,10.03,.05],.046,gold));
         }
       }
-      frame.push(M.moved(M.bevelBox({w:.34,d:.23,h:.61,bevel:.05,color:gold,emissive:.51}),0,5.64,0));
+      frame.push(M.moved(M.bevelBox({w:.34,d:.23,h:.61,bevel:.05,color:gold,emissive:.51}),0,12.24,0));
       return mesh(M.merge(glass,...frame));
     };
-    const fan=arch(true),open=arch(false),pier=BL.pokerMarble.column({h:6,r:.235});
+    const fan=arch(true),open=arch(false),pier=BL.pokerMarble.column({h:clearance,r:.235});
     for(const y of [upper,lower]){
       for(let j=0;j<10;j++){
         const x=west+(j+.5)*span;
@@ -433,16 +437,16 @@
     root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rx,rz);
     root.reef=yield* BL.pokerReef.buildSteps(add,lite,slice,{west,east,rear,front});
     for(const y of [upper,lower]){
-      for(const z of [-22,24])chandelier(cx,z,y+5.83,.42);
+      for(const z of [-22,24])chandelier(cx,z,y+clearance-.17,.78);
       for(const x of lounges){
         add(rug,x,y,seatZ,0,4.65,4.5);
-        chandelier(x,seatZ,y+5.83,.42);
+        chandelier(x,seatZ,y+clearance-.17,.78);
       }
     }
     root.suiteDoors=[];
     for(const q of suites){
       yield* BL.buildTasks.pause(slice);
-      const {x,y,x0,x1,door,sign}=q,v=y+6,face=door+sign*.4;
+      const {x,y,x0,x1,door,sign}=q,v=y+clearance,face=door+sign*.4;
       // The hinge sits on the room side. At ninety degrees both leaves clear the gallery.
       const leaves=[],signs=[];
       for(const side of [-1,1]){
@@ -459,8 +463,13 @@
       for(const z of [-12,12])box(x0,x1,y,v,z-.15,z+.15,green);
       for(const [a,b] of [[-12,-1.2],[1.2,12]]){
         box(face-.10,face+.10,y,v,a,b,green);
-        for(const h of [.26,1.2,5.65])box(face-.13,face+.13,y+h,y+h+.055,a,b,gold);
-        for(let z=a+.9;z<b-.3;z+=1.6)box(face-.12,face+.12,y+1.22,y+5.67,z,z+.04,gold);
+        for(const h of [.26,1.2,5.65,6.1,12.18])box(face-.13,face+.13,y+h,y+h+.055,a,b,gold);
+        for(let z=a+.9;z<b-.3;z+=1.6)box(face-.12,face+.12,y+1.22,y+12.18,z,z+.04,gold);
+        const mid=(a+b)/2;
+        for(const s of [-1,1])for(const t of [-1,1]){
+          const X=face-sign*.134;
+          parts.push(beam([X,y+9.14,mid+s*4.9],[X,y+9.14+t*2.89,mid],.08,honey,.72));
+        }
       }
       box(face-.12,face+.12,y+3.25,v,-1.2,1.2,green);
       for(const side of [-1,1]){
@@ -480,7 +489,7 @@
         }
       }
       add(rug,x,y,0,0,7.75,8.15);
-      chandelier(x,0,v,.48);
+      chandelier(x,0,v,.81);
       add(g.base,x,y);add(g.stone,x,y,0,0,BL.pokerModels.TOP_A,BL.pokerModels.TOP_B);
       add(g.rim,x,y,0,0,4.5*BL.pokerModels.TABLE_K,2.92*BL.pokerModels.TABLE_K);
       add(g.felt,x,y,0,0,BL.pokerModels.FELT_A,BL.pokerModels.FELT_B);
@@ -497,5 +506,5 @@
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({suites,floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
 })();

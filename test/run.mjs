@@ -42768,26 +42768,41 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     const lower=gallery && go("s",-39.6,-34.4,-3.2) && go("a",-43,-34.4,-3.2) &&
       go("s",-43,-28,-5.5) && go("d",-39.6,-28,-5.5) && go("w",-39.6,-34.4,-7.8) &&
       go("a",-43,-34.4,-7.8) && go("s",-43,-26,-11.1) && go("d",-39.6,-26,-11.1) && go("w",-39.6,-34.4,-14.4);
-    const lounge=lower && go("d",-34.1,-34.4,-14.4) && go("s",-34.1,-18,-14.4) &&
-      go("d",-8,-18,-14.4) && go("s",-8,2,-14.4) && go("w",-8,-18,-14.4) &&
-      go("a",-34.1,-18,-14.4) && go("w",-34.1,-34.4,-14.4) && go("a",-39.6,-34.4,-14.4);
-    const back=lounge && go("s",-39.6,-26,-11.1) && go("a",-43,-26,-11.1) && go("w",-43,-34.4,-7.8) &&
+    const descend=(x,u,y)=>go(x<u?"a":"d",x,-34.4,y) && go("s",x,-26,y-3.3) &&
+      go(x<u?"d":"a",u,-26,y-3.3) && go("w",u,-34.4,y-6.6);
+    const ascend=y=>go("s",-39.6,-26,y+3.3) && go("a",-43,-26,y+3.3) &&
+      go("w",-43,-34.4,y+6.6) && go("d",-39.6,-34.4,y+6.6);
+    const lounge=lower && descend(-43,-39.6,-14.4) && descend(-43,-39.6,-21) &&
+      go("d",-34.1,-34.4,-27.6) && go("s",-34.1,-18,-27.6) &&
+      go("d",-8,-18,-27.6) && go("s",-8,2,-27.6) && go("w",-8,-18,-27.6) &&
+      go("a",-34.1,-18,-27.6) && go("w",-34.1,-34.4,-27.6) && go("a",-39.6,-34.4,-27.6);
+    const back=lounge && ascend(-27.6) && ascend(-21) &&
+      go("s",-39.6,-26,-11.1) && go("a",-43,-26,-11.1) && go("w",-43,-34.4,-7.8) &&
       go("d",-39.6,-34.4,-7.8) && go("s",-39.6,-28,-5.5) && go("a",-43,-28,-5.5) &&
       go("w",-43,-34.4,-3.2) && go("d",-39.6,-34.4,-3.2) && go("s",-39.6,-25.5,.04);
     const eastUpper=back && go("w",-39.6,-38.5,-3.2) && go("d",27.6,-38.5,-3.2) &&
       go("s",27.6,-34.4,-3.2) && go("d",31,-34.4,-3.2) && go("s",31,-28,-5.5) &&
-      go("a",27.6,-28,-5.5) && go("w",27.6,-34.4,-7.8) && go("a",22,-34.4,-7.8) &&
-      go("s",22,-18,-7.8) && go("w",22,-34.4,-7.8);
-    const eastLower=eastUpper && go("d",31,-34.4,-7.8) && go("s",31,-26,-11.1) &&
-      go("a",27.6,-26,-11.1) && go("w",27.6,-34.4,-14.4) && go("a",22,-34.4,-14.4) &&
-      go("s",22,-18,-14.4);
+      go("a",27.6,-28,-5.5) && go("w",27.6,-34.4,-7.8) && descend(31,27.6,-7.8) &&
+      go("a",22,-34.4,-14.4) && go("s",22,-18,-14.4) && go("w",22,-34.4,-14.4);
+    const eastLower=eastUpper && descend(31,27.6,-14.4) && descend(31,27.6,-21) &&
+      go("a",22,-34.4,-27.6) && go("s",22,-18,-27.6);
     return {east,gallery,lower,lounge,back,eastUpper,eastLower,trace};
   })()`);
   record("Ember Den: a walker descends from the east terrace, crosses the underwater gallery, descends both west private levels, walks into the public aquarium lounge and climbs back",route.back,JSON.stringify(route));
   record("Ember Den: the east stair serves both dry poker floor entrances from the gallery",route.eastLower,JSON.stringify(route));
+  const levels=await b.evaluate(`(()=>{
+    const B=BL.pokerBasement;
+    return B.suites.map(q=>{
+      const y=B.wireY(q.door,q.y,0),head=B.ceilingAt(q.x,0,q.y);
+      return [q.y,head-q.y,y,B.worldY(q.door,y,0),B.floorAt(q.x,0,q.y)];
+    });
+  })()`);
+  record("Ember Den: both decks have double clearance and preserve the four original room door elevations",
+    levels.length===4 && levels.every(([y,h,wire,back,floor],i)=>h>=12 && Math.abs(wire-(i<2?-7.8:-14.4))<.001 &&
+      Math.abs(y-back)<.001 && y===floor),JSON.stringify(levels));
   const views=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,views=[];
-    for(const feet of [-7.8,-14.4])for(const east of [false,true]){
+    for(const feet of [-14.4,-27.6])for(const east of [false,true]){
       const x=east?21:-33,yaw=east?-Math.PI/2:Math.PI/2;
       d.pilot.navigate({position:{x,y:feet,z:0},yaw,pitch:.02,dist:2.3});
       __ooga.advance(.3,.05);
@@ -42813,8 +42828,8 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     stairHops.slice(0,2).every(v=>v.head<=-.5+.001 && v.eye<=-.5-.21),JSON.stringify(stairHops));
   const hops=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,d=scene.debug,a=d.pilot.player,rows=[];
-    for(const floor of [-7.8,-14.4]){
-      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:.95,dist:6});
+    for(const floor of [-14.4,-27.6]){
+      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:1.29,dist:16});
       __ooga.advance(.2,.04);
       a.hopV=BL.crew.JUMP_SPEED;
       let peak=floor,eye=-Infinity,lamps=true;
@@ -42824,14 +42839,14 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
         const active=scene.renderOpts.lights,expected=BL.pokerBasement.lighting(floor);
         for(let k=0;k<expected.length;k++)if(active[k]!==expected[k])lamps=false;
       }
-      rows.push({floor,peak,eye,land:a.root.position.y-a.baseY,lamps});
+      rows.push({floor,peak,eye,lid:BL.pokerBasement.ceilingAt(21,0,floor),land:a.root.position.y-a.baseY,lamps});
     }
     return rows;
   })()`);
   record("Ember Den: jumping in either east suite lands on its own floor and keeps its underground lamps",
     hops.every(v=>v.peak>v.floor+.4 && v.peak<v.floor+2 && Math.abs(v.land-v.floor)<.03 && v.lamps),JSON.stringify(hops));
   record("Ember Den: a high trailing camera stays below each fixed suite ceiling during a jump",
-    hops.every(v=>v.eye<=v.floor+6-.21),JSON.stringify(hops));
+    hops.every(v=>Math.abs(v.lid-v.floor-12.6)<.001 && v.eye<=v.lid-.21),JSON.stringify(hops));
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
 }}]});
