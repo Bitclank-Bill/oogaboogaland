@@ -13305,7 +13305,7 @@ body:not([data-ui="next"]):has(#poker-now:not([hidden])) .mic-note { margin-top:
 .poker-music-program h4::after { content: attr(data-count); font-weight: 400; letter-spacing: .04em; text-transform: none; color: var(--pk-muted); }
 .poker-music-program ol { margin: 0; padding: 0 10px; list-style: none; }
 .poker-music-program li { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 10px;
-  min-height: 52px; padding: 8px 12px; border-radius: var(--ui-r-in, 8px); border: 1px solid transparent; }
+  min-height: 52px; padding: 8px 12px; border-radius: var(--ui-r-in); border: 1px solid transparent; }
 .poker-music-program li[aria-current] { background: var(--pk-soft); border-color: var(--pk-line); box-shadow: inset 3px 0 var(--pk-accent); }
 .poker-music-program li > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; }
 .poker-music-program b { font-size: 14px; line-height: 1.3; font-weight: 600; color: var(--pk-text); overflow-wrap: anywhere; }
@@ -13318,7 +13318,7 @@ body:not([data-ui="next"]):has(#poker-now:not([hidden])) .mic-note { margin-top:
 li[aria-current] .poker-music-n .poker-music-eq { display: inline-flex; }
 .poker-music-program p { margin: 6px 22px 4px; font-size: 12px; line-height: 1.45; color: var(--pk-muted); }
 #poker .poker-music-licence { display: inline-block; padding: 3px 9px; font-size: 11px; font-weight: 600; white-space: nowrap;
-  color: var(--pk-bright); text-decoration: none; background: #0003; border: 1px solid var(--pk-line); border-radius: 999px; }
+  color: var(--pk-bright); text-decoration: none; background: #0003; border: 1px solid var(--pk-line); border-radius: var(--ui-r-pill); }
 #poker a.poker-music-licence:hover, #poker a.poker-music-licence:focus-visible { border-color: var(--pk-accent); background: var(--pk-soft); }
 #poker span.poker-music-licence { color: var(--pk-muted); }
 @media (max-width: 480px) {

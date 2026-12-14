@@ -40337,8 +40337,8 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
   // takes the guest past the window and off the graph, leaves the seat free in the panel, and the glass is whole again
   // within its heal time. A second guest lifted and put down leaves nothing posed, walks out through the mirror and a
   // guest comes back in through it a minute later. A third lifted and left on the way to the island (the director's
-  // debug leave contract) comes back to a room with nothing carried, flying or broken. The credits board opens with
-  // a page for every track in this edition.
+  // debug leave contract) comes back to a room with nothing carried, flying or broken. The music dialog opens on the
+  // loudest program, every track in order and the playing one marked.
   const npcs = await b.evaluate(`(async () => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCarry, M = BL.pokerModels, G = BL.pokerGlazing, out = {};
     const bots = t => P.session.tables[t].snapshot().seats.filter(p => p?.bot).length;
