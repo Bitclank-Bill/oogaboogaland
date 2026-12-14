@@ -33318,8 +33318,15 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
     put(1.1); w.update(1 / 60, fake); put(1.0); w.update(1 / 60, fake);
     const asks = w.state.wanted;
     Object.assign(w.state, { busy, ready, seen, wanted });
-    return { through, inSight, asks };
+    const outlines = E.entries.map(({ body, marquee }) => {
+      const g = body.geometry, shape = g.outline || g;
+      const { min, max } = BL.scene.boundsOf(shape);
+      return { faces: shape.faces.length, width: max[0] - min[0], height: max[1] - min[1], letters: !marquee.sightHidden };
+    });
+    return { through, inSight, asks, outlines };
   })()`);
+  record("hub cave cabinets: through rock each machine keeps a cabinet-sized outline without tracing its lettering or trim",
+    r.outlines.length === 4 && r.outlines.every(o => o.faces > 0 && o.faces < 50 && o.width > 1 && o.height > 2 && !o.letters), JSON.stringify(r.outlines));
   record("hub cave cabinets: a click through the rock does nothing, one in sight opens the cabinet, and walking into doors still loading asks to go through", r.through === 0 && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
