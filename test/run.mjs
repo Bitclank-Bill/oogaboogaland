@@ -43370,10 +43370,15 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
         return pair.length===2 && pair.every(n=>Math.abs(n.rotation.y-yaw)<1e-6);
       });
     const seats=D.poker.salons.roofSeats,booth=seats.filter(s=>!s.couch);
-    const music=booth.length===8 && high.concert.players===4 &&
+    const eastBooth=outline.wings[1],westCouch=outline.couches.find(c=>c.x===outline.sofa.x);
+    const music=booth.length===8 && high.concert.players===4 && eastBooth.yaw<0 && westCouch.yaw===-eastBooth.yaw &&
       booth.every(s=>{
         const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
-        return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
+        if(!R.onDeck(s.x,s.z) || !table)return false;
+        // The listening booth's sightline turns with the cushions. The bar still faces its table.
+        const turn=s.x>0?eastBooth.yaw:0,depth=table.z-eastBooth.z;
+        const x=table.x+depth*Math.sin(turn),z=eastBooth.z+depth*Math.cos(turn);
+        return s.node.parent.rotation.y===turn && Math.abs(s.yaw-Math.atan2(x-s.x,z-s.z))<1e-6;
       }) && R.onDeck(0,outline.back+.5);
     // Enter the gap from either end, sit on every cushion, then stand back in the aisle.
     const couches=seats.length===21 && outline.couches.every(c=>{
