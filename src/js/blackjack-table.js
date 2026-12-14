@@ -442,7 +442,9 @@
     const extraSays = x => x.kind + (!x.paid ? " lost" : x.kind === "Insurance" ? " pays 2 to 1" : ": " + x.outcome);
     // A hand is called once the table's cards have all landed, a bust as soon as its own last card is down.
     const said = (dealer, h, k, j) => !dealer.busy || h.outcome === "Bust" && dealer.down(1 + j*R.HANDS + k);
-    const hideCallout = () => { callout.hidden = true; calloutUntil = 0; if (callout.matches(":popover-open")) callout.hidePopover(); };
+    // (a browser without popovers, Safari before 17, draws it at its z-index under any dialog instead)
+    const popover = "showPopover" in callout;
+    const hideCallout = () => { callout.hidden = true; calloutUntil = 0; if (popover && callout.matches(":popover-open")) callout.hidePopover(); };
     const SAID = { Blackjack: "Pays 3 to 2", Bust: "Over 21", Push: "Your bet comes back", Surrender: "Half your bet back", Forfeit: "You left the hand",
       "Even money": "Paid 1 to 1" };
     const callOut = (s, dealer) => {
@@ -472,7 +474,7 @@
       callout.dataset.tone = hands.some(h => h.outcome === "Blackjack") && net > 0 ? "gold" : net > 0 ? "win" : net < 0 ? "lose" : "even";
       // (hidden first, so a second call straight after the first starts its pulse again)
       callout.hidden = true; void callout.offsetWidth; callout.hidden = false; calloutUntil = clock + CALLOUT_MS;
-      if (!callout.matches(":popover-open")) callout.showPopover();
+      if (popover && !callout.matches(":popover-open")) callout.showPopover();
     };
     const paint = () => {
       if (table < 0) return;

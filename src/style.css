@@ -13157,10 +13157,10 @@ body[data-raid-mirror] #overlay {
 /* The visitor's own blackjack result, in the High Rollers warning's shape: red for a loss, green for a win, gold for a
    blackjack, stone for a push or a surrender. It points nothing out and takes no input, so it pulses three times and goes.
    A manual popover, so the top layer draws it over every panel and dialog; the popover's own box (inset, margin, overflow,
-   height) is put back to the callout's. */
+   height) is put back to the callout's. (z-index orders it only where popovers are missing: Safari before 17.) */
 #bj-callout {
   --tone: #d3091b; --deep: #88000d; --deeper: #5d0009; --edge: #ff7972; --glow: #ff001d; --shade: #460005;
-  position: fixed; inset-inline: 0; margin-inline: auto; top: max(10vh, calc(env(safe-area-inset-top) + 64px));
+  position: fixed; z-index: 8; inset-inline: 0; margin-inline: auto; top: max(10vh, calc(env(safe-area-inset-top) + 64px));
   bottom: auto; height: auto; margin-block: 0; overflow: visible;
   width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; pointer-events: none;
   align-items: center; gap: 18px; padding: 14px 20px; border-radius: var(--ui-r); border: 2px solid var(--edge);
