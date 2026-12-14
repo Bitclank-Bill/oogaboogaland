@@ -5242,8 +5242,10 @@
     const overIce = BL.pokerSalons.onDeck(heard.x,heard.z);
     const atClubFloor = BL.rollerMotion.withinVisit(heard.x,EAR.y,heard.z) ||
       salon===2 && overIce && EAR.y>=BL.rollerMotion.height-1;
+    // Past the inner walls the hall ends at their tops: the cornice cap and the ice rail over it are outdoors.
     const inHall = heard.x>=BL.pokerGlazing.WEST_X && heard.x<=BL.pokerGlazing.SIDE_X &&
-      Math.abs(heard.z)<=BL.pokerGlazing.END_Z && EAR.y>-.4 && EAR.y<BL.pokerVault.surfaceAt(heard.x,renderer.kind==="canvas2d")-.05;
+      Math.abs(heard.z)<=BL.pokerGlazing.END_Z && EAR.y>-.4 &&
+      EAR.y<(inWalls(heard.x,heard.z) ? BL.pokerVault.surfaceAt(heard.x,renderer.kind==="canvas2d") : BL.pokerVault.SPRING)-.05;
     EAR.place = atClubFloor && EAR.y<=BL.rollerMotion.height+2 ? "club" :
       inHall ? "hall" : overIce && EAR.y>=-.1 && EAR.y<=BL.pokerTreasuryLayout.bounds.ceiling ? "vault" : "outside";
     if (fl > 1e-4) { EAR.fx = lx / fl; EAR.fz = lz / fl; }
