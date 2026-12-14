@@ -4502,7 +4502,7 @@ const DEFER_SCENES = [
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
-// The eager scripts that belong to some scenes, from AGENTS.md's Testing table; a file matching several takes them all.
+// The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
   [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
   [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
@@ -59319,7 +59319,7 @@ const terrainCacheChecks = async () => {
       && restored === true && hit.restored() === 1 && result.credit === 1100 && result.hitWorkers === 0 && result.hitFill === null
       && unavailable === false && result.noneSource === "unavailable" && result.noneFill === null, JSON.stringify(result));
 };
-// terrain-snapshot.js is a hand-kept copy of terrain.js's queries, for the Worker build. The directly built island
+// The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // The golden is the island as it was built before the snapshot existed, since given EntropyLab's white floor.
@@ -59377,12 +59377,9 @@ const terrainParityChecks = (BL, island) => {
   record("terrain parity: the island keeps its golden digest, its Worker snapshot survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
     direct === TERRAIN_GOLDEN && snapshotDigest === direct && slices > 0 && !mismatches.length && !missing.length && total > 100000,
     JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, slices, total, missing, mismatches }));
-  const voxelPaths = ["terrain.js", "terrain-snapshot.js"].map(name => {
-    const source = readFileSync(join(root, "src/js", name), "utf8"), match = source.match(/const voxelSegmentClearAt =[\s\S]*?const hullBox/);
-    return { name, typed: !!match && match[0].includes("segmentBoxQueryClear(") && !match[0].includes("segmentBoxClear(") };
-  });
+  const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
-    voxelPaths.every(path => path.typed), JSON.stringify(voxelPaths));
+    sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));
 };
 // Repo Island (repo-island-data.js, repo-island-models.js, repo-feed.js): the list the page and the Worker share, the
 // island laid out from it, and the feed's boundary. The meadow's four totems are carved by the same kit at its full
