@@ -574,9 +574,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     // One lookup a branch, a few sweeps an hour: 500 branches stay well inside the app's rate limit.
     for (const branch of await gh.list("branches", 5)) {
       // Override branches act only through their PRs, never as standalone submissions; a pr-assets/ branch only
-      // holds a PR description's pictures, with no history in common with rock to compare.
+      // holds a PR description's pictures, with no history in common with rock to compare; a merge queue branch is a
+      // queued PR, whose character statuses forwardMergeGroup carries.
       if (branch.name === "rock" || branch.name.startsWith("automation/characters-") || branch.name.startsWith("automation/site-artifact-")
-        || branch.name.startsWith("pr-assets/")
+        || branch.name.startsWith("pr-assets/") || branch.name.startsWith("gh-readonly-queue/")
         || branch.name.startsWith(OVERRIDE_PREFIX)) continue;
       const prs = await gh.list(`commits/${branch.commit.sha}/pulls`);
       if (prs.some((pr) => pr.base.ref === "rock")) continue;
