@@ -13703,6 +13703,8 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
   #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] { display: flex; flex-wrap: wrap; gap: 4px; }
   #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > button { flex: 1 1 0; min-width: 44px; }
   #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > :is([data-bj="hit"], [data-bj="stand"]) { flex-basis: calc(50% - 2px); }
+  /* (Double, Split and Surrender share the line over Hit and Stand: two of them are more than half of it, so Hit wraps) */
+  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > :is([data-bj="double"], [data-bj="split"], [data-bj="surrender"]) { flex-basis: calc(33% - 3px); }
   #blackjack-panel .bj-decision-cards, #blackjack-panel .bj-decision [data-bj-other-hands] { grid-column: 1 / -1; }
   #blackjack-panel .bj-decision-cards, #blackjack-panel [data-bj-active-cards] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   #blackjack-panel [data-bj-active-cards] > span { border-radius: 4px; padding: 4px 6px; color: #19231f; background: #fff9ea; font: 750 22px/1.1 system-ui, sans-serif; }

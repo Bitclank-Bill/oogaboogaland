@@ -27,14 +27,16 @@
     const say = n => n.toLocaleString("en-US");
     // The panel's height, for the rows over it to stand clear (style.css, as the poker seat's own). It keeps the tallest it
     // has been at this width this visit (`reserved`: the betting controls, as a rule), so the moves, the insurance question
-    // and the bet sizes take the same room and the rows over them stay put from phase to phase.
+    // and the bet sizes take the same room and the rows over them stay put from phase to phase. Not on a short screen
+    // (style.css, max-height 520px), whose panel shows only what the moment needs and has no room to spare.
+    const short = window.matchMedia("(max-height: 520px)");
     let reserved = 0, reservedWidth = 0;
     const unreserve = () => { reserved = reservedWidth = 0; actions.style.minHeight = ""; };
     const measure = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
       const h = actions.offsetHeight, w = actions.offsetWidth;
       if (!h) return;
-      if (w !== reservedWidth) { unreserve(); reservedWidth = w; }
-      if (h > reserved) { reserved = h; actions.style.minHeight = h + "px"; }
+      if (w !== reservedWidth || short.matches) { unreserve(); reservedWidth = w; }
+      if (h > reserved && !short.matches) { reserved = h; actions.style.minHeight = h + "px"; }
       document.documentElement.style.setProperty("--poker-actions-h", h + "px");
     }) : null;
     measure?.observe(actions);
