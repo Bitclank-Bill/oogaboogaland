@@ -202,7 +202,7 @@
       if (!model.state.you || nameSaving || nameComposing) return;
       const login = model.state.you.login, clean = nameInput.value.normalize("NFC").replace(/\s+/g, " ").trim();
       // The island's display name rule (profile-policy.js `display`).
-      if (clean.length < 3 || clean.length > 24 || /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u034f\u115f\u1160\u2800\u3164\uffa0]|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})/u.test(clean)) {
+      if (clean.length < 3 || clean.length > 24 || /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u2800]|(?![\u200d\ufe0f])\p{Default_Ignorable_Code_Point}|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Emoji})\ufe0f/u.test(clean)) {
         nameStatus.textContent = "Use 3–24 letters, digits, spaces, punctuation or symbols like ₿.";
         return;
       }
