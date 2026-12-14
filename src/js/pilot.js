@@ -523,7 +523,7 @@
       sleepCameraUp.z = rollingUp[2] * cp + fz * sp;
       viewRotation(headRotation, rollingForward[0], rollingForward[1], rollingForward[2], sleepCameraUp.x, sleepCameraUp.y, sleepCameraUp.z, orbit.yaw);
     };
-    const viewMode = () => petView?.active ? (petView.third ? "orbit" : "first-person") : !player() ? "detached" : closeWanted ? "first-person" : shoulderView ? "shoulder" : armed() ? "birds-eye" : "orbit";
+    const viewMode = () => petView?.active && !petView.third ? "first-person" : !player() ? "detached" : closeWanted ? "first-person" : shoulderView ? "shoulder" : armed() ? "birds-eye" : "orbit";
     // How far a seated Ooga's head follows the view: only as far as the view is its own eyes. Seen from outside it sits
     // looking straight out from the seat (a lying or armed seat looks where it likes).
     const seatedLook = (cave) => cave && cave.camp.seat && !cave.camp.seat.lying && !cave.camp.seat.allowWeapons ? closeMix : 1;
