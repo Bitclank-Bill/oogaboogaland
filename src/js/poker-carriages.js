@@ -150,16 +150,16 @@
     for(const z of [-1.08,1.08])stuff.push(beam(-.32,-.08,z,.39,-.54,z,.073,copper));
     const cases=mesh(...stuff),post=mesh(...trim),curtain=mesh(...cloth),pendant=mesh(...dome);
     post.tintedMetal=.5;pendant.tintedMetal=.32;
-    return {pendant,dress:(car,i,fan,leaves)=>{
+    return {pendant,dress:(car,i,fan,leaves,side,overhead)=>{
       for(const s of [-1,1]){
-        if(i!==12)add(car,fan,0,4.805,2.45*s).rotation.x=pi/2;
+        if(i!==12)overhead(add(car,fan,0,4.805,2.45*s),4.79,2.41).rotation.x=pi/2;
         add(car,leaves[s>0?1:0],s*3.787,1.54,-4.835);
         if(i)add(car,leaves[s>0?1:0],s*3.787,1.54,-5.02,pi);
         if(i===12)add(car,leaves[s>0?1:0],s*3.787,1.54,4.81,pi);
-        if(i!==12)for(const z of [-2.39,2.39])add(car,curtain,s*4.343,.991,z,-s*pi/2);
+        if(i!==12)for(const z of [-2.39,2.39])side(add(car,curtain,s*4.343,.991,z,-s*pi/2),s*4.08,.45);
       }
       if(i)add(car,post,0,0,-4.93);
-      if(i && i<10)add(car,cases,4.25,2.43,3.58);
+      if(i && i<10)side(add(car,cases,4.25,2.43,3.58),3.84,1.2);
     }};
   };
 
@@ -887,12 +887,13 @@
     finery.tintedMetal=.24;arches.tintedMetal=.7;rib.tintedMetal=.34;
     yield;
     const tables=R.readingTable(),shade=R.seatShade();
-    const enamel=frieze(),jambs=[],moulding=[];
+    const enamel=frieze(),jambs=[],outer=[],moulding=[];
     for(const side of [-1,1]){
       for(const x of [2.81,4.61]){
-        jambs.push(drum(side*x,.18,0,.091,2.72,copper),drum(side*x,.11,0,.139,.214,gold),
+        const parts=x>4?outer:jambs;
+        parts.push(drum(side*x,.18,0,.091,2.72,copper),drum(side*x,.11,0,.139,.214,gold),
           drum(side*x,2.79,0,.119,.23,gold),drum(side*x,2.71,0,.151,.041,cream));
-        for(const h of [.42,.51,2.54,2.63])jambs.push(drum(side*x,h,0,.112,.042,gold));
+        for(const h of [.42,.51,2.54,2.63])parts.push(drum(side*x,h,0,.112,.042,gold));
       }
       // Ribbed opal sleeves light the two sides of each passage.
       const post=side*2.81;
@@ -909,10 +910,10 @@
       }
     }
     for(const y of [3.062,3.133,4.351])moulding.push(box(0,y,0,9.41,.051,.394,gold));
-    const columns=mesh(...jambs),cornice=mesh(...moulding);
-    columns.tintedMetal=.71;cornice.tintedMetal=.54;yield;
+    const columns=mesh(...jambs),posts=mesh(...outer),cornice=mesh(...moulding);
+    columns.tintedMetal=posts.tintedMetal=.71;cornice.tintedMetal=.54;yield;
     const meshHanger=mesh(box(0,.34,0,.05,.77,.05,gold));
-    const lamps=[],bays=[],{dress,pendant}=yield* outfitting();
+    const lamps=[],fittings=[],{dress,pendant}=yield* outfitting();
     yield;
     const clockFace=medal(.88,true);
     yield;
@@ -934,10 +935,26 @@
     for(let i=0;i<cars.length;i++){
       const z=i*10,car=add(root,null,0,0,z),accent=E.palette[i],p=[];
       const [fabric,left,right]=decor[i],{bench,runner,fan}=fabrics[fabric],leaves=[joinery[left],joinery[right]];
-      dress(car,i,fan,leaves);
+      // Cache the last wall before each fitting in either direction.
+      // The opening is slightly oversized so grazing views stay intact.
+      const fit=(node,half,x,y=0,pair=false)=>{
+        const at=node.position.z+(node.parent===car?z:0);
+        const first=5.07,last=first+10*(cars.length-2);
+        const front=Math.min(last,first+10*Math.floor((at-half-first-.01)/10));
+        const back=Math.max(first,first+10*Math.ceil((at+half-first+.01)/10));
+        fittings.push({node,front,back,near:at-half,far:at+half,x,y,pair});
+        return node;
+      };
+      const side=(node,x,half)=>fit(node,half,x);
+      const overhead=(node,y,half)=>fit(node,half,0,y);
+      const pillars=at=>{
+        add(car,columns,0,0,at);
+        fit(add(car,posts,0,0,at),.16,4.44,0,true);
+      };
+      dress(car,i,fan,leaves,side,overhead);
       if(i!==12){
-        add(car,finery);add(car,vaultRoof);
-        for(const z of [-4.63,-2.39,0,2.39,4.63])add(car,rib,0,0,z);
+        add(car,finery);fit(add(car,vaultRoof),5.02,4,3.5,true);
+        for(const z of [-4.63,-2.39,0,2.39,4.63])fit(add(car,rib,0,0,z),.12,4,3.5,true);
       }else{
         // A glazed barrel vault above the aisle. Brass sectors share each
         // pane edge. The side openings keep the seated horizon clear.
@@ -972,23 +989,24 @@
         }
         add(car,mesh(...glasshouse));yield;
       }
-      add(car,columns,0,0,-4.788);
+      pillars(-4.788);
       add(car,cornice,0,0,-4.93);
-      add(car,enamel,0,3.858,-4.841);
+      overhead(add(car,enamel,0,3.858,-4.841),3.11,0);
       if(i){
-        add(car,enamel,0,3.858,-5.019,pi);
-        add(car,columns,0,0,-5.072);
+        overhead(add(car,enamel,0,3.858,-5.019,pi),3.11,0);
+        pillars(-5.072);
         add(car,arches);
       }
       if(i===12){
         add(car,enamel,0,3.858,4.827,pi);
-        add(car,columns,0,0,4.742);
+        pillars(4.742);
       }
       for(const z of [-2.5,2.5]){
         floorPanel(car,runner,0,.035,z);
         const x=z<0?-2.63:2.63;
         const mount=i===12?5.01:4.49;
-        add(car,meshHanger,x,mount-.57,z);
+        const hanger=add(car,meshHanger,x,mount-.57,z);
+        if(i!==12)overhead(hanger,mount-.63,.03);
         lamps.push(add(car,pendant,x,mount-1.23,z));
         if(!lite){
           add(car,glow,x,mount-1.09,z+.35);add(car,glow,x,mount-1.09,z-.35,pi);
@@ -1006,18 +1024,17 @@
       p.push(box(0,3.99,-4.93,9.6,1.8,.14,wood));
       if(!i || i===12)p.push(box(0,2.44,i?4.94:-4.94,9.6,4.88,.15,blue));
       if(i){
-        board(root,0,3.61,z-4.665,0,3.65,.69,i===1?"ENGINE CAB":(i-1)+"  ·  "+cars[i-1].toUpperCase());
-        board(root,0,3.61,z-5.205,pi,3.65,.69,i+"  ·  "+cars[i].toUpperCase());
+        overhead(board(root,0,3.61,z-4.665,0,3.65,.69,i===1?"ENGINE CAB":(i-1)+"  ·  "+cars[i-1].toUpperCase()).face,3.26,0);
+        overhead(board(root,0,3.61,z-5.205,pi,3.65,.69,i+"  ·  "+cars[i].toUpperCase()).face,3.26,0);
       }
-      const bay=bays[i]=add(car,null);
       for(const seat of R.seats[i]){
         const x=seat.x+seat.side*.12;
-        add(bay,bench,x,0,seat.z,seat.side>0?0:pi);
-        if(!lite)floorPanel(bay,shade,x,.019,seat.z);
+        side(add(car,bench,x,0,seat.z,seat.side>0?0:pi),seat.side*3.6,1);
+        if(!lite)floorPanel(car,shade,x,.019,seat.z);
       }
-      add(bay,tables,4,0,0);
-      if(i===10 || i===11)add(bay,tables,4,0,-2.39);
-      if(i===11)add(bay,tables,4,0,2.39);
+      side(add(car,tables,4,0,0),3.56,.2);
+      if(i===10 || i===11)side(add(car,tables,4,0,-2.39),3.56,.2);
+      if(i===11)side(add(car,tables,4,0,2.39),3.56,.2);
       if(!i){
         p.push(box(0,.47,-3.57,2.43,.94,1.39,iron),box(0,1.15,-4.24,2.3,.44,.2,copper));
         const whistle=add(car,null,-4.49,0,0,pi/2);
@@ -1027,6 +1044,8 @@
 
       }else{
         if(i<12){
+          const bay=add(car,null);
+          side(bay,-3.45,2.1);
           const exhibit=exhibits[i]=E.fit(bay,i,kit),punched=!!(stamps&(1<<(i-1)));
           exhibit.reset(punched);
           if(i===9 || i===7 || i===10){
@@ -1038,15 +1057,23 @@
       }
       add(car,mesh(...p));yield;
     }
-    // Project the clear opening of the near bulkhead to the far wall
-    // of each bay. Only skip furniture entirely behind the painted panels.
-    // Keep the full aisle, portals, lamps and end walls at every distance.
+    // A ray from the aisle to a fitting crosses a solid bulkhead if
+    // even its innermost, farthest corner misses the clear opening.
+    // Test the last intervening wall, on either side of the eye. Leave
+    // the aisle, portals and end walls intact, including the view back.
     const sight=eye=>{
-      const x=Math.abs(eye.x-cab);
-      for(let i=0;i<bays.length;i++){
-        const dz=Math.abs(eye.z-i*10);
-        // The opening ends at 2.76 m. The innermost shade starts at 3.14 m.
-        bays[i].visible=dz<=5.2 || (3.12-2.78)*(dz-5.2)<=(2.78+x)*10.4;
+      const x=eye.x-cab,inside=Math.abs(x)<2.7 && eye.y>0 && eye.y<3.08;
+      for(let i=0;i<fittings.length;i++){
+        const part=fittings[i],forward=eye.z<part.near;
+        const reach=forward?part.front-eye.z:eye.z-part.back;
+        // Leave the world transforms and the minimap floor plan intact.
+        if(!inside || reach<=0){part.node.cutawayWholeHidden=false;continue;}
+        const beyond=forward?part.far-part.front:part.back-part.near;
+        // Both halves of a paired mesh must be hidden. A curved rib
+        // can also show along the sides even when its crown is hidden.
+        const offset=part.pair?-Math.abs(x):part.x<0?-x:x;
+        part.node.cutawayWholeHidden=(!part.x || (Math.abs(part.x)-2.78)*reach>(2.78-offset)*beyond) &&
+          (!part.y || (part.y-3.1)*reach>(3.1-eye.y)*beyond);
       }
     };
     const vista=yield* shoreline(root,lite,scenery);

@@ -41391,6 +41391,17 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const retained=new Set();
       BL.scenes.poker.liveGeometry(retained);
       const ready=[...retained].filter(g=>g.imageSurface?.rect?.[2]===108 && g.imageSurface.rect[3]===43).length===5;
+      // A return walk must restore the nearby doorway signs, without
+      // submitting the entire train's hidden lettering in either direction.
+      const coach=BL.scenes.poker.root.children.find(n=>n.position.x===R.cab && n.visible);
+      const signs=coach.children.filter(n=>n.geometry?.imageSurface?.rect?.[2]===3.65 &&
+        n.geometry.imageSurface.rect[3]===.69);
+      const looking=(z,dir)=>{
+        j.view({position:{x:R.cab,y:1.8,z},target:{x:R.cab,y:1.8,z:z+dir}});
+        const near=signs.find(n=>Math.abs(n.position.z-z)<6 && Math.cos(n.rotation.y)*dir<0);
+        return near && !BL.scene.hiddenFromCutaway(near) && signs.some(BL.scene.hiddenFromCutaway);
+      };
+      const sight=looking(1,1) && looking(120,-1) && looking(1,1);
       // Compare light energy at the doorway from either side, independent
       // of which slots hold the retiring and arriving lamps.
       const lightAt=z=>{
@@ -41517,7 +41528,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,lounge,detail,isolated,ready,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {waits,doorway,backInside,mining,lounge,detail,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
