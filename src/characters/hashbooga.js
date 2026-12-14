@@ -162,7 +162,6 @@
       addChild(node, n);
       return n;
     });
-    node.hop = true;
     return node;
   };
   const pocketGeo = (cloth, seam, slit, u) => {
