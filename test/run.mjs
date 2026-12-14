@@ -33110,6 +33110,12 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
     const target = await b.send("Runtime.evaluate", { expression: "window", objectGroup: "entry-hold-listeners" });
     const listeners = await b.send("DOMDebugger.getEventListeners", { objectId: target.result.result.objectId });
     const touch = listeners.result.listeners.filter(listener => ["touchstart", "touchmove"].includes(listener.type) && listener.useCapture);
+    // The page also wakes an idle connection on touchstart. Identify that listener by its actual callback.
+    const wake = await b.send("Runtime.callFunctionOn", {
+      objectId: target.result.result.objectId, arguments: touch.map(listener => ({ objectId: listener.handler.objectId })),
+      functionDeclaration: "function (...handlers) { return handlers.map(fn => fn === this.BL.net.wake); }", returnByValue: true
+    });
+    const idle = touch.filter((_, i) => wake.result.result.value[i]);
     await b.send("Runtime.releaseObjectGroup", { objectGroup: "entry-hold-listeners" });
     held = await b.evaluate(`(() => {
       const S = __entryHold, map = document.getElementById("destination-hud"), mode = document.getElementById("mode-hud"), canvas = document.getElementById("scene");
@@ -33138,7 +33144,8 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
         inert: [...document.querySelectorAll('[data-scene="hub"], #sheet, #equipment-hud, .joysticks, #act')].every(el => el.inert) };
     })()`);
     // Each type has the director gate, the leak probe, and one tracker for each joystick.
-    held.passiveTouch = ["touchstart", "touchmove"].every(type => touch.filter(listener => listener.type === type).length === 4)
+    held.passiveTouch = idle.length === 1 && idle[0].type === "touchstart"
+      && ["touchstart", "touchmove"].every(type => touch.filter(listener => listener !== idle[0] && listener.type === type).length === 4)
       && touch.every(listener => listener.passive);
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
