@@ -32264,11 +32264,44 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       && animation.host.ooga >= 58 && animation.host.gorilla >= 58 && animation.network && animation.controlled >= 58, JSON.stringify(animation));
 } };
 scene("hub", { label: "distant effects", query: "pos=0", steps: [hubDistantEffects] });
+// A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,
+// GUEST_LIKENESS_INIT) lays the island out as the bake and the Worker do: from the bundled cast alone.
+scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { initScript: GUEST_LIKENESS_INIT }, steps: [{
+  name: "island layout guest cast", why: "regression: the meadow's spots, fire seats and work places were counted from the page's whole roster, so a local guest or a temporary contributor added spots (145 to 147) and changed the tables the server's island world shares", run: async (b) => {
+    const r = JSON.parse(await b.evaluate(`JSON.stringify({ added: BL.contributors.roster.filter(e => e.temporary).length,
+      same: JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout) })`));
+    record("island layout guest cast: with a guest likeness and a temporary contributor on the page, the hub's routine tables still match src/js/island-layout.js", r.added >= 2 && r.same, JSON.stringify(r));
+  }
+}] });
 // The server's island world runs on tables baked from the hub (scripts/island-layout.mjs): they must be the hub's own.
 scene("hub", { label: "island layout", query: "pos=0&net=0", steps: [{
   name: "island layout", why: "rule: the server's island world runs on the hub's own fire seats, spots, work places and paths, so its Oogas stand where a page's would", run: async (b) => {
     const same = await b.evaluate(`JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout)`);
     record("island layout: src/js/island-layout.js matches the hub it was baked from (run node scripts/island-layout.mjs when it does not)", same);
+  }
+}, {
+  name: "island layout ignores bodies", why: "regression: the layout's `ok` flags ran the live walking check, so the visitor's Ooga (or any body) standing on a seat or spot cleared its supposedly permanent flag in the shared tables until it walked away", run: async (b) => {
+    const r = JSON.parse(await b.evaluate(`(() => {
+      const B = __ooga, P = B.pilot, layout = () => JSON.stringify(BL.scenes.hub.debug.routineLayout()), before = layout();
+      const L = JSON.parse(before), at = [...L.seats, ...L.chillSpots, ...L.spots].filter(s => s[3] === 1);
+      const a = B.crew.list.find(c => !c.avatar && !c.contributor.temporary);
+      P.possess(a); if (B.crew.sleeping) B.crew.wakePlayer(); B.advance(0.1, 1 / 60);
+      const player = P.player, bodies = [player, ...B.crew.list.filter(c => c !== player && !c.avatar && !c.root.quaternion && !c.grabbedBy)];
+      const saved = bodies.map(c => ({ c, x: c.root.position.x, y: c.root.position.y, z: c.root.position.z, visible: c.root.visible }));
+      const put = (c, s) => { c.root.position.x = s[0]; c.root.position.y = c.baseY + B.island.surfaceAt(s[0], s[1]); c.root.position.z = s[1]; c.root.visible = true; };
+      const restore = () => { for (const k of saved) { k.c.root.position.x = k.x; k.c.root.position.y = k.y; k.c.root.position.z = k.z; k.c.root.visible = k.visible; } };
+      const changed = [];
+      try {
+        // Stand the visitor and crew on every usable spot in batches, one layout comparison per batch.
+        for (let i = 0; i < at.length; i += bodies.length) {
+          for (let k = 0; k < bodies.length && i + k < at.length; k++) put(bodies[k], at[i + k]);
+          if (layout() !== before) changed.push({ crowd: i });
+          restore();
+        }
+      } finally { restore(); P.release(true); B.advance(0.1, 1 / 60); }
+      return JSON.stringify({ ok: at.length, bodies: bodies.length, changed: changed.slice(0, 8), after: layout() === before });
+    })()`));
+    record("island layout ignores bodies: the visitor's Ooga and the crew standing on every seat and spot leave the routine tables unchanged", r.ok > 0 && r.bodies > 1 && !r.changed.length && r.after, JSON.stringify(r));
   }
 }, {
   name: "island world on", why: "rule: the island world runs on every visit, so every Ooga the crew shows working or chilling is the world's", run: async (b) => {
