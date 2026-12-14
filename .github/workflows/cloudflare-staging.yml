@@ -47,7 +47,8 @@ jobs:
       - name: Wait for the merge queue to empty
         id: wait
         run: |
-          for _ in $(seq 1 80); do
+          # About 35 minutes at most, well inside the job's timeout, so a long queue still ends in a deploy.
+          for _ in $(seq 1 70); do
             moved=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...rock" \
               --jq '[.commits[].commit.message | select(test("\\[skip ci\\]") | not)] | length') || moved=0
             if [ "$moved" != 0 ]; then
