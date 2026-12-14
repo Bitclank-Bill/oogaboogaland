@@ -1070,8 +1070,10 @@
       for(let j=0;j<3;j++)needles[j].rotation.z=1.12-j*.79-braking*1.45+.12*Math.sin(distance+j);
       for(let j=0;j<coaches.length;j++){
         const dz=Math.abs(p.z-j*10);
-        coaches[j].visible=dz<31;
-        if(dz<31){
+        // At two doorways the shell already carries the visible inlays,
+        // carpet and frieze. Keep a full car either side of the passenger.
+        coaches[j].visible=dz<21;
+        if(coaches[j].visible){
           const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
           lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
         }

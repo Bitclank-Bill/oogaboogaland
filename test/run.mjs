@@ -41331,6 +41331,14 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const rested=j.near()==="STAND" && R.seatedAt(p.x,p.z,false);
       act();advance(.1);
       const lounge=rested && !a.camp.seat && Math.abs(p.x-R.edge-4.5)<.1;
+      // Look back through the arches, then return to the gaming floor.
+      const {room,terrace,renderOpts}=d.poker;
+      p.x=R.edge+19;p.z=4;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,4);advance(.8);
+      const distant=room.root.visible && !room.games.root.visible && !room.tables[0].root.visible &&
+        !room.statues.mirror.visible && !room.blackjack[0].root.visible;
+      p.x=R.edge-7;advance(.3);
+      const detail=distant && room.root.visible && room.games.root.visible && room.tables[0].root.visible &&
+        room.statues.mirror.visible && room.blackjack[0].root.visible;
       p.x=R.edge+11.8;p.z=-4.8;advance(.25);act();
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
       const rates=[25,50,100].every(amount=>{
@@ -41363,6 +41371,8 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       for(const name of ["den-sit","quick","seat","join","practice","watch","watch-sit","sit-chair","return"])d.poker.action(name,0);
       advance(.1);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
+      const isolated=j.insideCoach && !room.root.visible && !terrace.root.visible &&
+        !room.hall.aquarium.root.visible && renderOpts.shadowSample===-1;
       // Leave room for two opposing lanes all the way through the vestibules.
       let windows=true,lanes=true;
       for(const side of [-1,1]){
@@ -41436,6 +41446,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const exit=document.querySelector("#poker .rail-exit"),visible=exit && !exit.hidden;
       exit.click();press("Take the Banana Peel Express");advance(.3);
       const returned=!j.aboard && !j.moving && exit.hidden && p.x<R.edge+14 && j.ticket.seals===2047;
+      const restored=terrace.root.visible && room.hall.aquarium.root.visible && !j.insideCoach;
       act();press("Board The Sovereign");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
@@ -41457,7 +41468,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,lounge,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {waits,doorway,backInside,mining,lounge,detail,isolated,restored,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }

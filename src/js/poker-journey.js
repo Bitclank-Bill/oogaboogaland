@@ -55,7 +55,7 @@
     return t;
   };
   const save=t=>{try{localStorage.setItem(key,JSON.stringify(t));}catch{ /* Session only. */ }};
-  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors)=>{
+  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors,interior=parent)=>{
     const t=ticket(),p=avatar.root.position;
     // Inspect poses at room cadence, not the (potentially much faster) frame rate.
     let scenic=false,speaker=null,nextPedal=0,preview=-1,tour=-1,rehearsal=false,still=false,axle=0;
@@ -986,7 +986,7 @@
     let pending=null,slices=0,peak=0,total=0;
     const prepare=()=>{
       const start=performance.now(),budget=transfer>=0?3:2;
-      if(!pending)pending=valley?BL.pokerCarriages.build(parent,lite,t.seals,vapour):R.build(parent,lite,vapour);
+      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour):R.build(parent,lite,vapour);
       do{
         const part=pending.next();
         if(part.done){
