@@ -833,16 +833,22 @@ page plays the same program from embedded fragments. A click or key enables
 audio. Synthesized swing plays while the first jazz fragment loads and serves
 as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
 
-On the hosted High Rollers deck, the Musopen String Quartet plays four
+On the hosted High Rollers deck, the Musopen String Quartet plays six
 movements in order on the room clock.
 
 1. Mozart — Andante from String Quartet No. 15, K. 421
 2. Borodin — Notturno from String Quartet No. 2
 3. Mozart — Minuetto from String Quartet No. 15, K. 421
 4. Dvořák — Lento from String Quartet No. 12, Op. 96
+5. Haydn — Allegro moderato from The Lark, Op. 64 No. 5
+6. Beethoven — Adagio ma non troppo from String Quartet No. 6, Op. 18 No. 6
 
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
+In The Lark, the second violin and viola start together. The cello joins
+before the first violin enters. All four players pluck the last two chords
+of Beethoven's Adagio before turning back to Mozart.
+
 During each ten-second break, the players turn to the next piece one by one.
 Most breaks are quiet. In some, one violinist tunes: they look toward the
 scroll, turn the A-string peg while bowing the open A, then check the D–A and
@@ -876,7 +882,7 @@ playing, its artist and its licence (a link to the licence), and the program
 lists every jazz recording in playing order. Where the High Rollers quartet
 outweighs the jazz, it is the classical dialog, in midnight blue and ivory. Its
 head names the movement, composer, work and players, with a link to the
-public-domain recording, and the program lists the four movements with their
+public-domain recording, and the program lists the six movements with their
 lengths. Both have a music level and mute. The playing row is marked with
 moving bars and follows the music, and an open dialog switches between jazz and
 classical as the Ooga walks between them. Between jazz records the head names
