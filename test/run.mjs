@@ -23133,16 +23133,20 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
 // inline, so only this page can show what a scene reads before its code arrives.
-const hostedSite = async () => {
-  const html = readFileSync(join(root, "oogaboogaland.html"), "utf8"), out = mkdtempSync(join(tmpdir(), "ooga-hosted-"));
+const buildHostedPage = (out) => {
+  const html = readFileSync(join(root, "oogaboogaland.html"), "utf8");
   const deferred = new Map();
   for (const [, src, group] of readFileSync(join(root, "src/index.html"), "utf8").matchAll(/<script src="([^"]+)" data-defer="([a-z-]+)"><\/script>/g)) deferred.set(group, [...(deferred.get(group) || []), src]);
   // A module's block in the built page runs from its marker to the next module's.
   // A hosted-only group (the lounge's recordings) is not in the page at all: its bundle comes from the source, as
   // scripts/site.mjs builds it.
   const block = (src) => { const start = html.indexOf(`// ---- ${src} ----\n`); return start < 0 ? `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}` : html.slice(start, html.indexOf("\n\n// ---- ", start + 1)); };
+  return externalizePage(externalizeModules(html, out, deferred, block), out, block, ["js/jumbotron-data.js"]);
+};
+// Share only the read-only build. Each test owns its origin, failures and request history.
+const hostedSite = async ({ page, out }) => {
   // `gone` answers 404, as a chunk a later deploy replaced does.
-  const page = externalizePage(externalizeModules(html, out, deferred, block), out, block, ["js/jumbotron-data.js"]), refused = [], gone = [], fetched = [], probed = [];
+  const refused = [], gone = [], fetched = [], probed = [];
   const server = createServer((req, res) => {
     const path = req.url.split("?")[0];
     if (path.startsWith("/css/")) { res.setHeader("content-type", "text/css"); return res.end(readFileSync(join(out, path))); }
@@ -23156,7 +23160,7 @@ const hostedSite = async () => {
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
   return { origin: `http://127.0.0.1:${server.address().port}`, refused, gone, fetched, probed,
-    close: async () => { await new Promise(resolve => server.close(resolve)); rmSync(out, { recursive: true, force: true }); } };
+    close: () => new Promise(resolve => server.close(resolve)) };
 };
 // A refused bundle is logged by the browser as a failed resource; that line is the fixture's, not the page's.
 const dropRefusals = (b) => { for (let i = b.logs.length - 1; i >= 0; i--) if (/status of (?:503|404)/.test(b.logs[i])) b.logs.splice(i, 1); };
@@ -23340,8 +23344,8 @@ const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/
 } };
 for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
-  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
-    const site = await hostedSite();
+  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, hosted: true, run: async (files) => {
+    const site = await hostedSite(files);
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
     try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&fps=0&hour=12&day=80&character=portlandhodl${step.query ? "&" + step.query : ""}`, [[step.name, (b) => step.run(b, site)]]); }
@@ -66212,11 +66216,16 @@ const runTasks = async () => {
   try { times = JSON.parse(readFileSync(TIMES, "utf8")); } catch { /* No timings yet. */ }
   for (const t of picked) { const n = (seen.get(t.name) || 0) + 1; seen.set(t.name, n); t.key = n > 1 ? `${t.name} #${n}` : t.name; }
   const queue = picked.filter((t) => !t.perf && !t.exclusive).sort((a, b) => (times[b.key] ?? 1e9) - (times[a.key] ?? 1e9));
-  const lane = async () => {
-    while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
-  };
   const laneStart = Date.now(), unit = unitBeside();
-  await Promise.all(Array.from({ length: LANES }, lane));
+  // Building in a lane blocks every local server, including /api/me with its six-second deadline.
+  const out = queue.some(t => t.hosted) ? mkdtempSync(join(tmpdir(), "ooga-hosted-")) : null;
+  try {
+    const files = out && { out, page: buildHostedPage(out) };
+    const lane = async () => {
+      while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(files); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
+    };
+    await Promise.all(Array.from({ length: LANES }, lane));
+  } finally { if (out) rmSync(out, { recursive: true, force: true }); }
   phases.lanes = Date.now() - laneStart;
   if (unit) await unit;
   mkdirSync(dirname(TIMES), { recursive: true });
