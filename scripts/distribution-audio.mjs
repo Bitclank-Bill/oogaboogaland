@@ -87,8 +87,18 @@ export function stageQuartet(root, out) {
   // Offline score alignment belongs only to the hosted concert. Keep its
   // timeline out of the portable Minuet and out of the AAC cache key.
   const parts = JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"));
+  // The recorded violin and cello tuning between pieces (CREDITS.md), fetched once the quartet starts.
+  mkdirSync(join(out, "audio"), { recursive: true });
+  const tuning = {};
+  for (const take of ["violin", "cello"]) {
+    const bytes = readFileSync(join(root, "src/audio/quartet", `tuning-${take}.mp3`));
+    const name = `quartet-tuning-${take}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
+    writeFileSync(join(out, "audio", name), bytes);
+    tuning[take] = "/audio/" + name;
+  }
   return "\nwindow.BL.pokerMusicSpace.recordings = " + publishMusic(out, "quartet", program) + ";" +
-    "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";";
+    "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";" +
+    "\nwindow.BL.pokerMusicSpace.tuning = " + JSON.stringify(tuning) + ";";
 }
 
 export function stageJazz(text, out) {
