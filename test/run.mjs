@@ -4497,7 +4497,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
   [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
-  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
+  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
