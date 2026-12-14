@@ -41327,6 +41327,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge;p.z=4;advance(.25);act();press("Try Bitcoin mining");
       const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
       press("Close");
+      p.x=R.edge+4.5;p.z=11;advance(.15);act();advance(.1);
+      const rested=j.near()==="STAND" && R.seatedAt(p.x,p.z,false);
+      act();advance(.1);
+      const lounge=rested && !a.camp.seat && Math.abs(p.x-R.edge-4.5)<.1;
       p.x=R.edge+11.8;p.z=-4.8;advance(.25);act();
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
       const rates=[25,50,100].every(amount=>{
@@ -41359,6 +41363,17 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       for(const name of ["den-sit","quick","seat","join","practice","watch","watch-sit","sit-chair","return"])d.poker.action(name,0);
       advance(.1);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
+      // Leave room for two opposing lanes all the way through the vestibules.
+      let windows=true,lanes=true;
+      for(const side of [-1,1]){
+        const x=R.cab+side*2.08;
+        lanes=lanes && BL.pokerDispatch.clear(x,1,x,121,a.bodyRadius);
+        p.x=x;p.z=3.56;advance(.1);act();press("Take a window seat");advance(.1);
+        windows=windows && j.near()==="STAND" && (p.x-R.cab)*side>3.5 && R.seatedAt(p.x,p.z,true);
+        act();advance(.1);
+        windows=windows && !a.camp.seat && Math.abs(p.x-x)<.1;
+      }
+      p.x=R.cab;p.z=1;advance(.1);
       act();press("Pull emergency brake");advance(.2);
       // Skip the cinematic while the brake is still resetting. The bill must
       // already be available, and replacing one decision must undo its cost.
@@ -41442,7 +41457,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,rates,transferSafe,gate,stopped,crossed,continuous,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {waits,doorway,backInside,mining,lounge,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }

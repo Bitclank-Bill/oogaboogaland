@@ -4674,7 +4674,7 @@
     remotes = BL.remotePlayers.create({ root, crew: people, fx,
       shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera),
       visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
-        (rec.x>BL.pokerRailway.cab-4 && rec.x<BL.pokerRailway.cab+4 && rec.z>=-5 && rec.z<=125)===!!journey?.aboard,
+        (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-5 && rec.z<=125)===!!journey?.aboard,
       posed: (cave, feetY, rec, dt) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
       const trip=rollerState?.trip;
@@ -4688,7 +4688,10 @@
         chaisePose(cave);return;
       }
       if(cave.root.quaternion===chaiseRotation)cave.root.quaternion=null;
-      if(journey?.aboard && Math.abs(rec.x-BL.pokerRailway.cab-2.16)<.08 && Math.abs(rec.z+1.18-Math.round(rec.z/10)*10)<.08){
+      if(journey && BL.pokerRailway.seatedAt(rec.x,rec.z,journey.aboard)){
+        const seat=avatar.camp.seat;
+        if(seat?.kind==="rail" && rec.id<BL.net.state.selfId &&
+          Math.abs(rec.x-seat.x)<.08 && Math.abs(rec.z-seat.z)<.08)people.standPlayer(avatar);
         BL.pokerModels.sitPose(cave);return;
       }
       // Recognize the exact cushion in the existing room pose, even when the observer is on the other floor.
@@ -4849,7 +4852,9 @@
     room.hall.aquarium.cover.visible = !chapelShown;
     const away=salon<0 && zone===C.ZONE.BRIDGE && veil.hallShown &&
       BL.pokerCrossingModels.beyondHall(camera,innerWidth/Math.max(1,innerHeight));
-    if (salon <= 0) room.root.visible = veil.hallShown && !away;
+    // The moving scenery encloses the coaches. The terrace subtree still
+    // owns the train, so only put away the casino itself during the ride.
+    if (salon <= 0) room.root.visible = veil.hallShown && !away && !journey?.insideCoach;
     const hide = (!veil.hallShown || away) && salon <= 0;
     // (`showSalon` keeps the rooftop hidden across a salon change while this holds.)
     if (hide !== hallHidden) { hallHidden = hide; hallSide.visible = !hide; salons.roofShown(!hide && salon !== 1); }
@@ -5049,7 +5054,14 @@
         if(angle<closest){best=j;closest=angle;}
       }
       panel.showChairPlayer(best);
-    } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else if(journey.aboard || journey.moving || journey.watching)journey.view(camera); else constrainOrbit();
+    } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else if(journey.aboard || journey.moving || journey.watching)journey.view(camera);
+    else {
+      constrainOrbit();
+      if(salon<0 && pilot.player===avatar && !roofLevel())journey.concourse(camera);
+    }
+    // Inside the moving panorama, keep the full train in range but cull
+    // the casino beyond the west windows. Exterior shots need the valley.
+    camera.far=journey.insideCoach?135:FAR;
     stepSeated(dt, elapsed);
     blackjack.step(dt, !onTrain() && (seatTable < 0 || holding()) && claim < 0 && !pendingStand && pilot.player === avatar && (salon < 0 || roofLevel() && rollerState?.admitted) && !promenade &&
       !panel.focused && !watching && !leaving && carry.phase === IDLE && !liftRide && !photo.active && !telescope.active && Math.abs(avatar.root.position.y - avatar.baseY - (roofLevel()?BL.rollerMotion.height:0)) < .18, elapsed, compactFloor.matches);
