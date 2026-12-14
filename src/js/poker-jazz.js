@@ -3,6 +3,10 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene, Q = BL.math.quat;
   const stand = Object.freeze({ kind:"bandstand", x:-16.06, z:-33.87, hx:6.76, hz:2.04, solid:true });
+  // A pair of bongos on its own stand beside the hats, for the drummer's left
+  // hand. Kit coordinates: x to his left, z forward, y the height of the heads.
+  // Both kits tip the heads toward his shoulder by `tilt` radians.
+  const bongos = Object.freeze({ x:1.45, y:.86, z:.5, tilt:.3, gap:.155 });
   const brass="#d49746", gold="#ffda83", ebony="#17141e", cream="#ffedc8", oxblood="#76203c";
   const blue="#123549", teal="#226569", steel="#adc1c4", pearl="#fff0bd";
   const halfPi=Math.PI/2, clamp=x=>Math.max(0,Math.min(1,x));
@@ -1289,6 +1293,27 @@
     standAt(-.92,rideY+.062,rideZ,.274);
     const ride=putPart(seat,cymbal(.49),-.92,rideY,rideZ);
     p.push(clutch(-.92,rideY+.06,rideZ));
+    // Rawhide heads on tapered wooden shells, joined by a centre block and
+    // clamped to a short stand. The smaller macho sits nearer the snare.
+    const bongoYaw=Math.atan2(bongos.x,bongos.z+forward);
+    const bongoShell=(r,h)=>M.merge(lathe([[.78*r,-h],[.9*r,-.45*h],[r,-.06*h],[r,0],[0,0]],"#8a5529",.42,18),
+      lathe([[r+.012,-.03],[r+.012,.012],[0,.012]],"#e8d3a4",.5,18),
+      lathe([[r+.014,-.042],[r+.022,-.036],[r+.022,.016],[r+.006,.022]],chrome,.47,18),
+      ...[0,1,2,3].map(j=>M.turnedY(box(0,-.09,r+.03,.022,.12,.02,chrome),j*halfPi+.4)));
+    const bongoPair=M.merge(M.moved(bongoShell(.15,.24),-bongos.gap,0,0),
+      M.moved(bongoShell(.185,.26),bongos.gap+.03,0,0),box(.013,-.1,0,.14,.08,.07,"#6e4220"),
+      box(.013,-.17,0,.05,.09,.05,chrome));
+    p.push(M.moved(M.turnedY(M.turnedX(bongoPair,-bongos.tilt),bongoYaw),bongos.x,bongos.y,bongos.z));
+    standAt(bongos.x,bongos.y-.21,bongos.z,.2);
+    // Each head's centre, a little above the skin, after the same tilt and turn.
+    const bongoHead=(x,out)=>{
+      const y=.025*Math.cos(bongos.tilt),z=-.025*Math.sin(bongos.tilt);
+      out[0]=bongos.x+x*Math.cos(bongoYaw)+z*Math.sin(bongoYaw);out[1]=bongos.y+y;
+      out[2]=bongos.z-x*Math.sin(bongoYaw)+z*Math.cos(bongoYaw);
+      return out;
+    };
+    const macho=bongoHead(-bongos.gap,[0,0,0]),hembra=bongoHead(bongos.gap+.03,[0,0,0]);
+    const bongoAim=-.3,bongoDip=.2+bongos.tilt;
     const rackX=.259,rackY=1.26,rackZ=1.234,crashX=-.382,crashY=1.62,crashZ=1.415,crashRadius=.352;
     p.push(M.moved(drum(.236,.236,false),rackX,rackY-.236,rackZ),
       line([0,.957,1.14],[rackX,1.127,rackZ],.048,chrome));
@@ -1522,6 +1547,18 @@
           bend[0]-base[0],bend[1]-base[1],bend[2]-base[2]);
         return {knuckle,end};
       });
+      // The left hand also keeps the right's overhand grip, mirrored, for a
+      // flipped brush. Its fingers hold the authored pose.
+      let matchedPalm=null;
+      if(side>0){
+        const shape=[],parts=overhand(shape);
+        for(const {base,bend,root,tip} of shape)parts.push(root,tip);
+        const mirrored=M.merge(...parts),v=mirrored.verts;
+        for(let i=0;i<v.length;i+=3)v[i]=-v[i];
+        for(const f of mirrored.faces)f.i.reverse();
+        matchedPalm=putPart(hand.wrist,mirrored,-.108,-.139,.218);
+        matchedPalm.visible=false;
+      }
       const brushNode=putPart(seat,brush),woodNode=putPart(seat,maple),q=Q.create(),rest=Q.create();
       hand.wrist.quaternion=Q.create();
       brushNode.quaternion=Q.create();woodNode.quaternion=Q.create();
@@ -1540,7 +1577,11 @@
       }
       park(brushNode,-pocket);park(woodNode,pocket);
       let held=null;
-      return (x,y,z,yaw,dip,roll,take,carry,wood,bounce=0,guide=0)=>{
+      // A flipped brush is held just behind the fan, its handle forward.
+      // The left wrist rolls under the shaft from the traditional cradle to
+      // the overhand grip as the brush turns, changing hands halfway round.
+      const gripAt=-.12,flipAt=.17,butt=-.239,flipTurn=Q.create(),wristRoll=2.135;
+      return (x,y,z,yaw,dip,roll,take,carry,wood,bounce=0,guide=0,flip=0)=>{
         const stick=wood?woodNode:brushNode;
         if(held && held!==stick)park(held,held===woodNode?pocket:-pocket);
         held=stick;
@@ -1552,9 +1593,11 @@
         if(side>0)take=ease((carry-.4)/.26);
         // Slide back toward the butt once the pair separates. Keep
         // the right thumb and index together at the rebound pivot.
-        const slide=.055*guide,heelY=side>0?-.15:.139,heelZ=side>0?-.145:-.218,pivot=.085-slide;
+        const matched=side>0 && !wood && flip>=.5,mirror=matched?-1:side;
+        const slide=.055*guide,heelY=mirror>0?-.15:.139,heelZ=mirror>0?-.145:-.218,pivot=.085-slide;
         Q.fromEuler(q,dip,yaw,roll);
-        Q.rotateVec(offset,q,0,0,-.548);
+        // Reach farther with a flipped brush, so the butt meets the skin.
+        Q.rotateVec(offset,q,0,0,-.548+(.548-gripAt-flipAt+butt)*flip);
         let u=x+offset[0],v=y+offset[1],w=z+offset[2];
         if(side>0 && crossStick){
           // Pivot at the butt on the head. At contact the shoulder
@@ -1594,7 +1637,7 @@
         }else Q.copy(q,stick.quaternion);
         // Let the handle roll in the left hand without canting the fan.
         if(side>0 && !wood){
-          Q.fromAxisAngle(turn,0,0,1,-.43*fly);
+          Q.fromAxisAngle(turn,0,0,1,matched?-1-wristRoll*(1-flip):-.43*fly+wristRoll*flip);
           Q.multiply(q,q,turn);
         }
         if(click){
@@ -1623,11 +1666,16 @@
             click.pads.rotation.x=angle;
           }
         }
+        if(matchedPalm){
+          matchedPalm.visible=matched;
+          if(matched)back.visible=false;
+          else if(!click.palm.visible)back.visible=true;
+        }
         // Grip across both handles while they are in the pocket. Bring
         // the cuff behind the knuckles, then roll into the playing grip
         // with the forearm only after both tips have cleared the pocket.
         const pair=1-fly,carryGrip=side<0?1-ease((carry-.29)/.34):0;
-        const wristX=heel-.105*carryGrip,wristZ=heelZ+.111*carryGrip-slide;
+        const wristX=(matched?.108:heel)-.105*carryGrip,wristZ=heelZ+.111*carryGrip-slide;
         if(side<0){
           // Centre the palm between both shafts before rolling it.
           Q.rotateVec(offset,q,0,.025*pair,0);
@@ -1695,6 +1743,18 @@
           Q.rotateVec(offset,turn,u-p.x,v-p.y,w+forward-p.z);
           stick.position.x=p.x+offset[0];stick.position.y=p.y+offset[1];stick.position.z=p.z-forward+offset[2];
         }
+        if(flip){
+          // Turn the brush end over end about the fist, fan up and back,
+          // sliding the grip toward the fan on the way round.
+          const sp=stick.position,sq=stick.quaternion,held=gripAt+(flipAt-gripAt)*flip;
+          Q.rotateVec(offset,sq,0,0,gripAt);
+          const gx=sp.x+offset[0],gy=sp.y+offset[1],gz=sp.z+offset[2];
+          Q.rotateVec(offset,sq,1,0,0);
+          Q.fromAxisAngle(flipTurn,offset[0],offset[1],offset[2],-Math.PI*flip);
+          Q.multiply(sq,flipTurn,sq);
+          Q.rotateVec(offset,sq,0,0,held);
+          sp.x=gx-offset[0];sp.y=gy-offset[1];sp.z=gz-offset[2];
+        }
       };
     }
     const snareHand=grip(player.left,1),rideHand=grip(player.right,-1);
@@ -1709,7 +1769,7 @@
     }
     // Plan each stick's travel in score order. A fill now goes directly
     // between its two surfaces without resetting to the ride in between.
-    const RIDE=0,SNARE=1,HAT=2,CRASH=3,RACK=4,FLOOR=5,LIFT=6,ELBOW=7;
+    const RIDE=0,SNARE=1,HAT=2,CRASH=3,RACK=4,FLOOR=5,LIFT=6,ELBOW=7,MACHO=8,HEMBRA=9;
     function route(score,right,home=SNARE) {
       const hits=[],twoBrushes=right && home===SNARE;
       const back=twoBrushes?17:23;
@@ -1725,6 +1785,7 @@
         else {add(score.hatClosed,HAT);add(score.hatOpen,HAT);}
       }else{
         add(score.snare,SNARE);add(score.tom,RACK,0,leftToms?1:2);add(score.hatLeft,HAT);
+        add(score.macho,MACHO);add(score.hembra,HEMBRA);
       }
       hits.sort((a,b)=>a[0]-b[0]);
       const cues=[];
@@ -1738,7 +1799,7 @@
       if(cues.length && cues[cues.length-1]!==home)cues.push(cues[cues.length-2]+back,home);
       return cues;
     }
-    const routes=new WeakMap(),left=new Float64Array(8),right=new Float64Array(8);
+    const routes=new WeakMap(),left=new Float64Array(10),right=new Float64Array(10);
     // Prepare a whole phrase, including the pickup and the return
     // to time. Adjacent pickups share the same shoulder turn.
     function fillWeight(spans,t) {
@@ -1834,6 +1895,8 @@
       const run=fillWeight(score.fills,t);
       // Turn out to the floor tom and back across for the crash.
       // Follow the centre of a fast run to keep the torso steady.
+      travel(paths.left,t+12,SNARE,left);
+      const bongoAhead=left[MACHO]+left[HEMBRA];
       travel(paths.left,t+3,SNARE,left);
       travel(paths.right,t+3,home,right);
       const nextRight=acrossKit(right),nextRack=left[RACK];
@@ -1860,7 +1923,8 @@
       const join=Math.min(sinceReply,untilReply);
       const fill=Math.min(join,score.tomRight?distance(score.tomRight,t):Infinity,
         score.floor?distance(score.floor,t):Infinity);
-      const active=Math.min(nearest,fill,distance(score.tom,t),distance(score.crash,t));
+      const bongoTap=score.macho?Math.min(distance(score.macho,t),distance(score.hembra,t)):Infinity;
+      const active=Math.min(nearest,fill,distance(score.tom,t),distance(score.crash,t),bongoTap);
       const playing=feel.ready*ease((carry-.65)/.35)*Math.max(contact*feel.music,1-ease((active-54)/48));
       // Keep the shoulders in time with the foot through tempo changes.
       let beat=t/feel.period;
@@ -1901,7 +1965,16 @@
       // stay in the hand lane without adding an extra pedal stroke.
       const pressureAtHat=feel.pulse?(distance(score.splash,t)<.5*feel.period?splash:chick)
         :Math.max(chick,splash,1-ease((closed-2)/5));
-      const foot=feel.shadows?1-air:1-feel.ready*(1-pressureAtHat);
+      // On Fireside the foot holds the hats shut under the hand's eighths,
+      // then rests lightly on the pedal so the open quarters slosh.
+      let pedalWeight=pressureAtHat;
+      if(score.hatHold){
+        const h=prior(score.hatHold,2,t);
+        const held=h<0?0:ease((t-score.hatHold[h])/9)*ease((score.hatHold[h+1]-t)/9);
+        const loose=1-ease((distance(score.hatOpen,t)-22)/18);
+        pedalWeight=Math.max(held,pedalWeight+(.3+.24*chick-pedalWeight)*loose);
+      }
+      const foot=feel.shadows?1-air:1-feel.ready*(1-pedalWeight);
       const kick=stroke(score.kick,1,kickIndex,t,4,7);
       const angle=beater.rotation.x=-.36+.525*kick;
       kickPedal(1-feel.ready*(1-kick),-.068,pivot+crank*Math.cos(angle),hinge+crank*Math.sin(angle));
@@ -1918,7 +1991,8 @@
       // while the other hand continues. The left wrist can also turn out
       // to the near lip of the hats without crossing the ride arm.
       const press=stroke(a0,1,i,t,5,7),rackHit=1-ease(distance(score.tom,t)/6);
-      const tapLeft=press*left[SNARE]+tom*rackHit+reach*(1-ease(tap/6));
+      const bongo=left[MACHO]+left[HEMBRA],flip=wood?0:ease(1.5*Math.max(bongo,bongoAhead));
+      const tapLeft=press*left[SNARE]+tom*rackHit+reach*(1-ease(tap/6))+bongo*(1-ease(bongoTap/6));
       const strike=tapLeft+run*(1-left[LIFT]-tapLeft);
       // Stay across the drum between clicks. Lift the shaft just before
       // each backbeat, hit the hoop, rebound and settle close to the rim.
@@ -1962,12 +2036,15 @@
       // as the right stick comes in, keeping the cuff clear of the hats.
       const rackYaw=-.72+.145*rack+.075*duet;
       const snareYaw=wood?-.76+.065*duet+.035*rack+.224*crossStick:-.74;
-      snareHand(sx+(rackX-.048+.072*rack+.038*duet-sx)*tom+(hx-sx)*reach,
-        sy+(rackY+.014-sy)*tom+(hy-sy)*reach+.116*swing+bounce+.051*(1-playing),
-        sz+(rackZ-.069-sz)*tom+(hz-sz)*reach-.052*swing,
-        -.12*reach+rackYaw*tom+snareYaw*left[SNARE]+circle*arc-.038*drive+.12*lead*(1-tom),
-        dipLeft-.184*tom+(.085-dipLeft)*reach,
-        rollLeft*(1-reach)-.36*tom-.048*reach,take,carry,wood,wood?(1-strike)*(.91+.2*line)+.24*drive:.28*(1-contact)*(1-press));
+      // The bongo taps come from the wrist, the brush flat across the skin.
+      const bx=macho[0]*left[MACHO]+hembra[0]*left[HEMBRA],by=macho[1]*left[MACHO]+hembra[1]*left[HEMBRA];
+      const bz=macho[2]*left[MACHO]+hembra[2]*left[HEMBRA];
+      snareHand(sx+(rackX-.048+.072*rack+.038*duet-sx)*tom+(hx-sx)*reach+bx-sx*bongo,
+        sy+(rackY+.014-sy)*tom+(hy-sy)*reach+by-sy*bongo+.116*swing+bounce+.051*(1-playing),
+        sz+(rackZ-.069-sz)*tom+(hz-sz)*reach+bz-sz*bongo-.052*swing,
+        -.12*reach+rackYaw*tom+snareYaw*left[SNARE]+bongoAim*bongo+circle*arc-.038*drive+.12*lead*(1-tom),
+        dipLeft-.184*tom+(.085-dipLeft)*reach+(bongoDip-dipLeft)*bongo,
+        rollLeft*(1-reach)-.36*tom-.048*reach,take,carry,wood,wood?(1-strike)*(.91+.2*line)+.24*drive:.28*(1-contact)*(1-press),0,flip);
       // Start the move to the bell on the preceding rebound, keeping
       // enough clearance to miss the clutch. Only a ride hit rocks it.
       // A prompt rebound off the bow, then the fingers collect the
@@ -2977,7 +3054,7 @@
     docks:   {bass: 0,kit:33,horn: 8,lift:82}
   };
   const percussion=["snare","snareRight","ride","kick","hat","hatClosed","hatOpen",
-    "splash","tom","tomRight","floor","bell","crash"];
+    "splash","tom","tomRight","floor","bell","crash","macho","hembra"];
   function chartEdges(f,score){
     f.score=score;
     f.bassIn=score.bass[0]??Infinity;
@@ -3154,6 +3231,13 @@
     for(const [x,y,z,r] of [[-.92,1.261,1.06,.49],[.946,1.328,.767,.312],[-.382,1.62,1.415,.352]]){
       kit.push(box(x,y/2,z,.035,y,.035,steel),M.moved(lathe([[0,0],[r,0],[.13,.058],[0,.08]],brass,.61,12),x,y,z));
     }
+    // The bongo pair, level, on a single post.
+    const bongoTurn=Math.atan2(bongos.x,bongos.z+.21);
+    for(const [d,r] of [[-bongos.gap,.15],[bongos.gap+.03,.185]]){
+      kit.push(M.moved(lathe([[.78*r,-.24],[r,0],[0,0]],"#8a5529",.42,10),
+        bongos.x+d*Math.cos(bongoTurn),bongos.y,bongos.z-d*Math.sin(bongoTurn)));
+    }
+    kit.push(box(bongos.x,(bongos.y-.2)/2,bongos.z,.035,bongos.y-.2,.035,steel));
     put(drummer.seat,M.merge(...kit),0,0,.21);
     S.traverseVisible(root,node=>{if(node.geometry && !node.geometry.characterPart)M.characterGeometry(node.geometry);});
 
