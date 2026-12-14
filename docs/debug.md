@@ -42,4 +42,3 @@ A ready melee swing deals 5 damage (10 with nunchaku), a full hold charge double
 
 
 New event geometry and pickup nodes must stay capped and take part in `liveGeometry` and scene disposal. Contributor activity is local snapshot data (`docs/activity-contract.md`), separate from human control presence.
-

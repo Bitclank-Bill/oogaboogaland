@@ -108,4 +108,3 @@ A zone with no route of its own (a passage such as the land between, `none`, a g
 | Ice wraith | 3 | `ICE_WRAITH` | `KM.wraith("ice")` | the ember wraith in light blue and white with our level 3 sword, 2 a cut |
 | Blue ogre | 4 | `OGRE` (`STORJ_OGRE` on Cold Storj) | `KM.ogre()` | axe swing, and a leap whose landing strikes and stuns 1 s |
 | Red troll | 4 | `TROLL` | `KM.troll()` | cannon fireball |
-
