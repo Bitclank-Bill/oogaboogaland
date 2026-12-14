@@ -10512,6 +10512,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
 .notification-island[data-kind="chat"] .notification-mark::before, .notification-island[data-kind="earlier"] .notification-mark::before { content: none; }
 .notification-island[data-kind="earlier"] .notification-text { color: rgba(243, 239, 228, 0.55); }
 .notification-text { min-width: 0; overflow-wrap: anywhere; }
+.notification-island .notification-text { flex: 1; }
 .notifications-empty { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.7); }
 /* Signed out: what the bell would hold, and Sign in where the page has a backend. */
 .notifications-signin[hidden], .notifications-signin-go[hidden], .notifications-foot[hidden] { display: none; }

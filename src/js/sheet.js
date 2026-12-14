@@ -49,13 +49,13 @@
   // What the counts are of, oldest first, for the banner's bell (notification-bell.js): a line for each sign-in and sign-out (`note`, its `kind`
   // "in" or "out" choosing the line's mark), and for The Commons a line a run of messages, "3 new messages": lines
   // heard one after another with no other notice between them share one. At most NOTICES_KEPT lines; older ones are
-  // only counted (`earlier`). A tab's lines go with its count.
+  // only counted (`earlier`). A tab's lines go with its count. Each line keeps `at`, the second its latest event was heard.
   const NOTICES_KEPT = 8;
   const notices = [], earlier = { players: 0, chat: 0, cloud: 0 };
   let paintBadges = null;
   const noticeSubscribers = new Set();
   // A line as the bell words it: a run of messages counted, any other line its own text.
-  const worded = (n) => ({ name: n.name, kind: n.kind, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
+  const worded = (n) => ({ name: n.name, kind: n.kind, at: n.at, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
   // Subscribers hear the line a change added or grew (the bell's pop-ups), or null for any other change.
   const changed = (added = null) => {
     if (paintBadges) paintBadges();
@@ -66,6 +66,7 @@
   const mend = () => {
     for (let i = notices.length - 1; i > 0; i--) if (notices[i].kind === "chat" && notices[i - 1].kind === "chat") {
       notices[i - 1].count += notices[i].count;
+      notices[i - 1].at = Math.max(notices[i - 1].at, notices[i].at);
       notices.splice(i, 1);
     }
   };
@@ -83,14 +84,15 @@
     if (!count) forget(name);
     else if (name === "chat" && more > 0) {
       added = notices[notices.length - 1];
-      if (added && added.name === "chat") added.count += more;
-      else { added = { name, key: null, kind: "chat", text: "", count: more }; notices.push(added); trim(); }
+      const at = Math.floor(Date.now() / 1000);
+      if (added && added.name === "chat") { added.count += more; added.at = at; }
+      else { added = { name, key: null, kind: "chat", text: "", count: more, at }; notices.push(added); trim(); }
     }
     changed(added);
   };
   // One event on a tab, counted and listed. `key` names a line that `unnote` may take back, count and all.
   const note = (name, text, key = null, kind = "") => {
-    const n = { name, key, kind, text, count: 1 };
+    const n = { name, key, kind, text, count: 1, at: Math.floor(Date.now() / 1000) };
     notices.push(n);
     badges[name]++;
     trim();
