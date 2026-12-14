@@ -1193,7 +1193,7 @@
       if(salon<0 && seatTable<0 && !seated && basement.quantum.near(feet.x,feet.y-avatar.baseY,feet.z)){
         return "INSPECT";
       }
-      if(suite>=0 && seatTable<0 && !seated){actTitle=BL.pokerBasement.suites[suite].label;return "OPEN";}
+      if(suite>=0 && seatTable<0 && !seated){actTitle=BL.pokerBasement.suites[suite].name;return "OPEN";}
       if(avatar.camp.seat?.kind==="booth" || avatar.camp.seat?.kind==="spectator")return "STAND UP!";
       const seat = nearbyVisitorSeat();
       if (seat) { if(!seat.solid)actTitle=seat.label; return "SIT"; }

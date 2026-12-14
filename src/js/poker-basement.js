@@ -49,7 +49,7 @@
   const rect=(x0,x1,z0,z1,y)=>({x:(x0+x1)/2,z:(z0+z1)/2,hx:(x1-x0)/2,hz:(z1-z0)/2,y});
   for(const y of [upper,lower])for(const left of [true,false]){
     const x0=left?west:6,x1=left?-18:east,door=left?x1:x0,sign=left?-1:1,x=(x0+x1)/2;
-    suites.push({x0,x1,door,sign,x,y,label:"Poker Suite P"+(suites.length+1)});
+    suites.push({x0,x1,door,sign,x,y,name:BL.pokerSuiteArt.rooms[suites.length].title,label:"Poker Suite P"+(suites.length+1)});
     const face=door+sign*.4;
     for(const z of [-12,12]) solids.push(rect(x0,x1,z-.15,z+.15,y));
     for(const [a,b] of [[-12,-1.2],[1.2,12]])solids.push(rect(face-.18,face+.18,a,b,y));
@@ -455,7 +455,7 @@
       }
       box(x-.21,x+.21,q.y+4.14,q.y+4.26,-2.4,2.4,gold);
     }
-    // One woven field for the suites and the public window seats.
+    // The woven field beneath the public window seats.
     // The flat motifs sit a few millimetres apart to keep both renderers free of z-fighting.
     const cloth=M.geometry();
     const weave=(points,y,color)=>{
@@ -540,12 +540,13 @@
           parts.push(M.bevelBox({w:.17,h:.34,d:.17,bevel:.04,color:"#f4c57c",emissive:.87,offset:{x:x-sign*.08,y:y+2.91,z:zz}}));
         }
       }
-      add(rug,x,y,0,0,7.75,8.15);
+      const id=suites.indexOf(q);
+      floorLamps[y===upper?0:1].set(BL.pokerSuiteArt.rooms[id].lamp,sign<0?12:20);
+      yield* BL.pokerSuiteArt.buildSteps(add,lite,slice,q,id);
       chandelier(x,0,v,.81);
       add(g.base,x,y);add(g.stone,x,y,0,0,BL.pokerModels.TOP_A,BL.pokerModels.TOP_B);
       add(g.rim,x,y,0,0,4.5*BL.pokerModels.TABLE_K,2.92*BL.pokerModels.TABLE_K);
       add(g.felt,x,y,0,0,BL.pokerModels.FELT_A,BL.pokerModels.FELT_B);
-      for(const s of BL.pokerModels.SEATS)add(g.chair,x+s.tuckX,y,s.tuckZ,s.yaw);
     }
     // Like the hall couches, three separate cushions share a single pick target.
     // Keep the decks separate since their seats coincide in plan.
