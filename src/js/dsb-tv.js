@@ -1,6 +1,7 @@
 // One bounded station snapshot and one replaceable screen mesh per DSB visit.
 // Now playing and history are asked for only while the scene says the screen is seen or the TV is open (#261),
-// at most every POLL_MS; an outstanding song request keeps its own payment checks either way.
+// at most every POLL_MS. An outstanding song request outlives the dialog: its payment checks run until the song is
+// queued or the 15 minutes run out, and the TV reopens on it; only the Close invoice button or leaving DSB cancels it.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -143,7 +144,7 @@
     const back = () => { route="main"; channel.setAttribute("aria-expanded", "false"); el("radio").hidden = true; el("welcome").hidden = false; el("menu").hidden = false; channel.focus(); };
     const select = () => { route="radio"; el("menu").hidden = true; channel.setAttribute("aria-expanded", "true"); el("radio").hidden = false; el("welcome").hidden = true; el("back").focus(); };
     const jukebox=()=>{select();route="jukebox";el("query").focus();el("query").scrollIntoView({block:"center"});};
-    const close = () => { cancelInvoice(); if (dialog.open) {dialog.close();onOpen(false);if(returnFocus?.isConnected)returnFocus.focus();} };
+    const close = () => { if (dialog.open) {dialog.close();onOpen(false);if(returnFocus?.isConnected)returnFocus.focus();} };
     const keydown = (event) => { event.stopPropagation();if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } };
     const cancel = (event) => { event.preventDefault(); close(); };
     el("play").addEventListener("click", play);el("request-route").addEventListener("click",jukebox);el("radio-route").addEventListener("click",select);el("main-route").addEventListener("click",back);
@@ -151,7 +152,7 @@
     BL.qr.drawTo(el("qr"), JUKEBOX);
     render();
     return {
-      open: (initial="main") => { if (disposed || dialog.open) return;route="main"; channel.setAttribute("aria-expanded", "false"); el("radio").hidden = true; el("welcome").hidden = false; el("menu").hidden = false; returnFocus=document.activeElement;dialog.showModal();onOpen(true);closeButton.focus();if(initial==="radio")select();if(initial==="jukebox")jukebox(); },
+      open: (initial="main") => { if (disposed || dialog.open) return;route="main"; channel.setAttribute("aria-expanded", "false"); el("radio").hidden = true; el("welcome").hidden = false; el("menu").hidden = false; returnFocus=document.activeElement;dialog.showModal();onOpen(true);closeButton.focus();if(initial==="radio")select();if(initial==="jukebox"||invoice){jukebox();if(invoice)el("invoice").scrollIntoView({block:"nearest"});} },
       close,
       // Each frame: whether the scene sees the screen. A poll is due POLL_MS after the last one began, and only while wanted.
       update:(inView=false)=>{const next=radioStatus();if(next!==streamStatus){streamStatus=next;render();}seen=inView;if(!disposed&&!timer&&!controller&&(seen||dialog.open)&&!document.hidden)timer=setTimeout(poll,Math.max(0,polledAt+POLL_MS-performance.now()));},
