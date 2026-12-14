@@ -5696,12 +5696,15 @@
     // visitor sits at or looks at did since the last frame. A table first heard is taken as it stands.
     const soundAt = panel.focused || watching || seatedUi.shown ? selected : -1;
     // How loud that table plays here: full seated at it, else by its rug (`onRugAt`). The panel follows the selected
-    // table after the visitor walks off and still cues its hand's end (the pot pushed to the winner), so that table is
-    // heard by its rug too.
-    let tableLevel = 1, tablePan = 0;
-    if (blackjack?.active) { if (blackjack.seat < 0) { const t = blackjackPlaces[blackjack.table]; tableLevel = onRugAt(t, "blackjack"); tablePan = panTo(t); } }
-    else if (!seated) { const t = pokerPlaces[selected]; tableLevel = onRugAt(t, "poker"); tablePan = panTo(t); }
-    panel.setTableLevel(tableLevel, tablePan);
+    // table after the visitor walks off and still cues its hand's end (the pot pushed to the winner), so its own cues
+    // are heard by that table's rug (`panelLevel`), while the floor's and shuffles' sounds keep their own levels.
+    let tableLevel = 1, tablePan = 0, panelLevel = 1, panelPan = 0;
+    if (blackjack?.active) { if (blackjack.seat < 0) { const t = blackjackPlaces[blackjack.table]; panelLevel = tableLevel = onRugAt(t, "blackjack"); panelPan = tablePan = panTo(t); } }
+    else if (!seated) {
+      const t = pokerPlaces[selected]; panelLevel = onRugAt(t, "poker"); panelPan = panTo(t);
+      if (soundAt >= 0) { tableLevel = panelLevel; tablePan = panelPan; }
+    }
+    panel.setTableLevel(tableLevel, tablePan, panelLevel, panelPan);
     if (soundAt >= 0) {
       const dl = gameTables[soundAt].deal, landed = chips.tables[soundAt].landed;
       if (soundAt !== soundTable) { soundTable = soundAt; soundRiffles = dl.riffles; soundCards = dl.cards; soundFolds = dl.folds; soundChips = landed; }
