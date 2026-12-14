@@ -25,8 +25,18 @@
     const confirmBet = moves.querySelector('[data-bj="bet"]'), refill = panel.querySelector('[data-bj="refill"]');
     const portraitTray = window.matchMedia("(max-width: 700px) and (orientation: portrait)");
     const say = n => n.toLocaleString("en-US");
-    // The panel's height, for the rows over it to stand clear (style.css, as the poker seat's own).
-    const measure = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (actions.offsetHeight) document.documentElement.style.setProperty("--poker-actions-h", actions.offsetHeight + "px"); }) : null;
+    // The panel's height, for the rows over it to stand clear (style.css, as the poker seat's own). It keeps the tallest it
+    // has been at this width this visit (`reserved`: the betting controls, as a rule), so the moves, the insurance question
+    // and the bet sizes take the same room and the rows over them stay put from phase to phase.
+    let reserved = 0, reservedWidth = 0;
+    const unreserve = () => { reserved = reservedWidth = 0; actions.style.minHeight = ""; };
+    const measure = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      const h = actions.offsetHeight, w = actions.offsetWidth;
+      if (!h) return;
+      if (w !== reservedWidth) { unreserve(); reservedWidth = w; }
+      if (h > reserved) { reserved = h; actions.style.minHeight = h + "px"; }
+      document.documentElement.style.setProperty("--poker-actions-h", h + "px");
+    }) : null;
     measure?.observe(actions);
     let table = -1, mine = -1, nearby = -1, link = null, live = null, request = -1, busy = false, mode = "first", yaw = 0, pitch = 0;
     let lastLink = "", account = "", closing = false, clock = 0, lastPoll = 0, polling = false, epoch = 0, dead = false;
@@ -261,16 +271,25 @@
     rowsResized.observe(rowList);
     const letGo = () => { followRow = -1; };
     for (const kind of ["wheel", "touchstart", "keydown"]) rowList.addEventListener(kind, letGo, { passive: true });
+    // A seated player's row keeps one hand's five empty places between hands, so it stands as tall then as in one.
+    const NO_CARDS = [];
     const paintHands = (s, dealer) => s.seats.forEach((p, j) => {
-      const { box, lines } = playerRows[j].hands, has = !!p?.hands.length;
-      if (box.hidden === has) box.hidden = !has;
-      if (!has) return;
-      const hands = p.hands.length, split = hands > 1, own = j === mine;
+      const { box, lines } = playerRows[j].hands;
+      if (box.hidden === !!p) box.hidden = !p;
+      if (!p) return;
+      const hands = Math.max(1, p.hands.length), split = hands > 1, own = j === mine;
       lines.forEach((o, k) => {
         const out = k >= hands;
         if (o.el.hidden !== out) o.el.hidden = out;
         if (out) return;
         const h = p.hands[k], id = 1 + j*R.HANDS + k;
+        if (!h) {
+          cardRow(o.five, NO_CARDS, 5);
+          if (o.slots !== 5) { o.slots = 5; o.five.style.setProperty("--slots", "5"); }
+          o.el.removeAttribute("data-turn"); text(o.mark, ""); text(o.total, ""); text(o.outcome, ""); o.total.setAttribute("aria-label", "");
+          o.el.setAttribute("aria-label", own ? "Your hand" : (p.name || "Ooga") + "'s hand");
+          return;
+        }
         let cards = dealer.shown(id);
         // A hand settled early (a bust, a blackjack, a surrender) has its cards taken off the felt, but they stay on its row,
         // each as it lands, until the round is over.
@@ -738,7 +757,7 @@
     };
     const close = (lose = false) => {
       invitation = null; seatOffer.hidden = true; if (table >= 0) models[table].markChair(-1);
-      hideCallout(); calledRound = -2;
+      hideCallout(); calledRound = -2; unreserve();
       if (table < 0 || closing) return;
       closing = true; const token = epoch++;
       for (const d of [rulesDialog, leaveDialog]) if (d.open) d.close();

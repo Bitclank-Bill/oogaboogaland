@@ -13641,6 +13641,8 @@ dialog.poker-rules > details.bj-rules { margin: 0 20px 14px; font-size: 13.5px; 
 #poker #blackjack-panel [data-bj="surrender"] { color: #ffd2c8; background: #b8393933; border-color: #e5533d80; }
 #poker #blackjack-panel [data-bj="surrender"]:not(:disabled):hover { background: #b839394d; border-color: #e5533d; }
 #blackjack-panel .poker-seated-buttons > [data-bj="bet"] { grid-column: 1 / -1; }
+/* The controls keep their tallest height of the visit (blackjack-table.js `reserved`), the room to spare above the buttons. */
+#blackjack-panel .poker-seated-actions { align-content: end; }
 #blackjack-panel .bj-sides { margin-top: 6px; grid-template-columns: 1fr 1fr; }
 /* Every player's hands under their row in the players' list (blackjack-table.js `paintHands`), each a row of card places
    (five to start, `--slots` once it has drawn more) with its total beside it; the hand being played lit as a turn is. */
