@@ -908,8 +908,9 @@
       if(liftRide){
         if(!liftRide.walking)return false;
         if(m.cabinClear(bx,bz,Math.max(.32,r)))return true;
-        if(Math.abs(bx-lift.x)>lift.doorHalf-r)return false;
+        // The casino door is the narrower; the deck side opens the cabin's whole flat back.
         const dz=bz-lift.z;
+        if(Math.abs(bx-lift.x)>(dz< -1?lift.flat:lift.doorHalf)-r)return false;
         if(dz>1)return y+h<=lift.doorTop && gate>0 && dz<=lift.half+r+1;
         return dz< -1 && atUpperLanding(liftRide,y,BL.net.serverNow()) && (y>=m.height+1.16 || m.ropeClear(bx-lift.x,dz,r,carPose.ropeClosed));
       }
@@ -920,7 +921,7 @@
         !BL.rollerMotion.ropeClear(bx-lift.x,bz-lift.z,actor.bodyRadius,rollerState?.trip?carPose.ropeClosed:rollerState?.floor===floor?0:1))return false;
       const toward=(upper?-1:1)*(az-bz),depth=(upper?-1:1)*(bz-lift.z);
       // Cover a sideways approach behind the guard as well as a walk straight at the door.
-      const jamb=upper?lift.doorHalf:lift.doorHalf-.03;
+      const jamb=upper?lift.flat:lift.doorHalf-.03;
       const fromSide=!upper && Math.abs(ax-lift.x)>=jamb;
       if((upper || salon===-1) && Math.abs(y-floor)<.45 && (toward>0 || fromSide) && Math.abs(bx-lift.x)<jamb &&
         depth>lift.half-.1 && depth<(upper?-BL.rollerMotion.stanchion.z:lift.half+guardOffset)+actor.bodyRadius &&
@@ -951,8 +952,8 @@
           if(y<c.y-.24)return false;
           // A flyer comes down onto the ice from anywhere round it; a walker on it keeps inside its rails.
           if(y<c.y+1.05 && (R.onDeck(ax,az) || R.onBridge(ax,az))){
-            if(bridge && Math.abs(bx-shaft.x)>2.15-r)return false;
-            const throat=bz>BL.pokerTreasuryLayout.bounds.z1-r-.18 && Math.abs(bx-shaft.x)<=2.15-r;
+            if(bridge && Math.abs(bx-shaft.x)>shaft.flat-r)return false;
+            const throat=bz>BL.pokerTreasuryLayout.bounds.z1-r-.18 && Math.abs(bx-shaft.x)<=shaft.flat-r;
             if(deck && !throat && !BL.pokerTreasuryLayout.outline.allows(bx,bz,r+.18))return false;
           }
           if(salons.high.bear.surfaceAt(bx,bz,y,y+h)===Infinity)return false;
@@ -1723,7 +1724,7 @@
     pilot.navigate({position:{x:F.X,y:0,z:F.Z+F.RADIUS+1.4},yaw:0,pitch:.18,dist:4});
     hud.setAreaLabel("Ember Den");hud.toast("Splash! Back beside the bull");
   };
-  // A companion boards at the sill, before Action. Keep one mark per
+  // A companion boards at the sill, before Action, and walks to its mark. Keep one mark per
   // pet through manifest updates, then let the normal follower take over.
   const cabinPet=(body,rider)=>{
     const pet=body.pet;
@@ -1762,7 +1763,17 @@
       }
       const dx=left?-Math.min(1.94,L.carHalf-reach-.15):Math.min(1.39,L.carHalf-reach-.15);
       const dz=row*Math.min(left?.91:1.19,L.half-L.thickness-tail-.13);
-      mark=pet.hold={cabin:true,slot,x:L.x+dx,z:L.z+dz,yaw:row>0?Math.PI:0,sit:true};
+      mark=pet.hold={cabin:true,walk:true,slot,seatX:L.x+dx,seatZ:L.z+dz,x:0,z:0,yaw:row>0?Math.PI:0,sit:true};
+    }
+    // Outside the car it walks round to this floor's opening, clear of the posts and the fixed rope, through it, and
+    // only then to its mark. The pet walks by its Ooga's rules, so the lane is its Ooga's.
+    const upper=floor>0,sign=upper?-1:1,r=body.bodyRadius,m=BL.rollerMotion;
+    if(!pet.warm || sign*(pet.z-L.z)<L.half-L.thickness-.3){mark.x=mark.seatX;mark.z=mark.seatZ;}
+    else{
+      const lo=(upper?-L.flat:-L.doorHalf)+r+.15,hi=upper?m.stanchion.middle-.21-r-.15:L.doorHalf-r-.15;
+      const lane=Math.max(lo,Math.min(hi,pet.x-L.x)),inLane=Math.abs(pet.x-L.x-lane)<.15;
+      mark.x=L.x+lane;
+      mark.z=L.z+sign*(inLane?L.half-L.thickness-.6:upper?.9-m.stanchion.z:L.half+1);
     }
     // The crew only re-samples ground on a step. Carry a stationary pet
     // with the rug too, using this frame's trip time on every client.
@@ -1897,6 +1908,8 @@
   // Cross each cue once on the room clock. Roster revisions keep the
   // same close time. Late arrivals and returning tabs skip stale sounds.
   let heardClose=null,heardUntil=0;
+  // How far the car's rug last lifted the Ooga for drawing, and the height it left it at.
+  let plantLift=0,plantedY=NaN;
   const liftSounds=(trip,now)=>{
     const m=BL.rollerMotion,L=BL.pokerVault.LIFT,rail=m.stanchion;
     const from=heardClose===trip.close?heardUntil:now-100;
@@ -1933,7 +1946,9 @@
     }else if(s)salons.liftPose(s.floor,1,0,1,rescue);
     const pos=avatar.root.position,L=BL.pokerVault.LIFT;
     if(liftRide?.passenger || (!liftRide && pilot.player===avatar && BL.pokerSalons.inShaft(pos.x,pos.z) &&
-      Math.abs(pos.y-avatar.baseY-salons.car.position.y)<.22))salons.plantFeet(avatar);
+      Math.abs(pos.y-avatar.baseY-salons.car.position.y)<.22)){
+      const y=pos.y;salons.plantFeet(avatar);plantLift=pos.y-y;plantedY=pos.y;
+    }
     if(s)for(const n of room.vault.impact)n.visible=!s.pane.broken;
     const a=s?.held,live=!!a && now<a.release,mp=motionPose,body=a?heldBody(a.id):null;
     if(a)m.caught(a,now,mp);
@@ -5041,6 +5056,10 @@
       if(bridgeTime<=dt || !pilot.player || pilot.controls.axes.x || pilot.controls.axes.y || loungeChair || onChaise())finishBridgePose();
       else bridgeTime-=dt;
     }
+    // The rug's lift is only for drawing. Take it off before the step, or the crew reads it as a hop and a worn
+    // jetpack's pet takes off after its Ooga every frame in the car.
+    if(plantLift && avatar.root.position.y===plantedY)avatar.root.position.y-=plantLift;
+    plantLift=0;
     const riding=!!liftRide, tookOffOutside=roofApproach();
     const feet=avatar.root.position, fromTerrace=onTerrace(feet.x,feet.z), fromBridge=crossing===BL.pokerCrossing.ZONE.BRIDGE;
     // The bull turns on its plinth like a carousel, and an Ooga standing anywhere on the plinth or the casting turns with
@@ -5246,8 +5265,10 @@
     const overIce = BL.pokerSalons.onDeck(heard.x,heard.z);
     const atClubFloor = BL.rollerMotion.withinVisit(heard.x,EAR.y,heard.z) ||
       salon===2 && overIce && EAR.y>=BL.rollerMotion.height-1;
+    // Past the inner walls the hall ends at their tops: the cornice cap and the ice rail over it are outdoors.
     const inHall = heard.x>=BL.pokerGlazing.WEST_X && heard.x<=BL.pokerGlazing.SIDE_X &&
-      Math.abs(heard.z)<=BL.pokerGlazing.END_Z && EAR.y>-.4 && EAR.y<BL.pokerVault.surfaceAt(heard.x,renderer.kind==="canvas2d")-.05;
+      Math.abs(heard.z)<=BL.pokerGlazing.END_Z && EAR.y>-.4 &&
+      EAR.y<(inWalls(heard.x,heard.z) ? BL.pokerVault.surfaceAt(heard.x,renderer.kind==="canvas2d") : BL.pokerVault.SPRING)-.05;
     EAR.place = atClubFloor && EAR.y<=BL.rollerMotion.height+2 ? "club" :
       inHall ? "hall" : overIce && EAR.y>=-.1 && EAR.y<=BL.pokerTreasuryLayout.bounds.ceiling ? "vault" : "outside";
     if (fl > 1e-4) { EAR.fx = lx / fl; EAR.fz = lz / fl; }
