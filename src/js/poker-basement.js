@@ -436,6 +436,7 @@
     };
     root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rx,rz);
     root.reef=yield* BL.pokerReef.buildSteps(add,lite,slice,{west,east,rear,front});
+    root.ocean=yield* BL.pokerOcean.buildSteps(add,root,lite,slice);
     for(const y of [upper,lower]){
       for(const z of [-22,24])chandelier(cx,z,y+clearance-.17,.78);
       for(const x of lounges){
@@ -499,7 +500,12 @@
     add(BL.pokerMarble.staticMesh(M.merge(...parts)));
     const glass=M.merge(...windows);glass.glassOpacity=.038;glass.glassGrazing=.09;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
     // Upload each distinct mesh during the scene transition, including the hidden suites.
-    const meshes=new Set(root.children.map(n=>n.geometry));
+    const meshes=new Set();
+    const collect=n=>{
+      if(n.geometry)meshes.add(n.geometry);
+      for(const child of n.children)collect(child);
+    };
+    collect(root);
     for(const geometry of meshes){
       renderer.prepareGeometry(geometry);
       yield* BL.buildTasks.pause(slice);

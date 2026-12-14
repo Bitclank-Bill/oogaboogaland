@@ -72,6 +72,14 @@
     const cable=pack(loom,.35),bundles=lite?9:14;
     for(let i=0;i<bundles;i++)hang(cable,tau*i/bundles);
     yield* BL.buildTasks.pause(slice);
+    // A three-axis qubit instrument floats just below the mixing chamber.
+    const shell=pack([M.torus(.94,.019,cyan,.98,48,4),
+      M.turnedX(M.torus(.94,.013,gold,.98,48,4),tau/4),
+      M.turnedZ(M.torus(.94,.013,cyan,.98,48,4),tau/4)],0);
+    const globe=add(shell,cx,lower+4.19);
+    globe.rotation.z=.54;
+    const vector=add(pack([M.beam(0,0,0,0,.98,0,.044,gold,.92),
+      M.moved(M.lathe({segments:12,profile:[[0,-.12],[.11,-.04],[.11,.04],[0,.12]],color:gold,emissive:1}),0,.94,0)],0),cx,lower+4.19);
     const shades=["#376478",cyan,"#ff9c3c"].map((c,i)=>pack([
       box(0,0,6.03,.312,.014,.16,c,i?1:.55),
       box(0,crown-lower-6.97*stretch,1.4*wide,.094,.16,.065,c,i?1:.55)
@@ -89,7 +97,7 @@
       Math.abs(y-upper)<.65 && Math.hypot((x-cx)/rx,z/rz)<1.24;
     const panel=document.getElementById("den-quantum"),find=s=>panel.querySelector(s);
     const gates=panel.querySelectorAll("[data-gates]"),zeros=find("[data-zeros]"),ones=find("[data-ones]"),note=find("[data-result]");
-    let pilot=null,n=1,pulse=-1;
+    let pilot=null,n=1,pulse=-1,turn=0;
     const select=count=>{
       n=count;
       for(const button of gates)button.setAttribute("aria-pressed",+button.dataset.gates===n);
@@ -120,6 +128,11 @@
       if(!button)return;
       if(button.dataset.gates)select(+button.dataset.gates);
       else if(button.hasAttribute("data-measure"))measure();
+      else if(button.hasAttribute("data-topic"))find("[data-answer]").textContent=[
+        "Signatures use secret keys. A sufficiently powerful future quantum computer could threaten today’s signatures where public keys are known. This one-qubit simulation cannot.",
+        "Mining searches for a low header hash. Quantum search could speed up guesses, but every block must still satisfy the target and all other rules.",
+        "New signature schemes would need review, adoption and a plan to move funds. A second H gate only changes our experiment."
+      ][+button.dataset.topic];
       else panel.close();
     };
     const key=e=>{
@@ -140,6 +153,9 @@
       select(1);panel.showModal();return true;
     };
     const update=(dt,calm)=>{
+      if(!calm)turn+=dt*.21;
+      globe.rotation.y=turn;vector.rotation.y=turn;
+      vector.rotation.z=n===1?tau/4:0;
       if(pulse<0)return;
       pulse=calm?2:pulse+dt;
       for(let i=0;i<pulses.length;i++)pulses[i].visible=pulse>=i*.16 && pulse<i*.16+.32;

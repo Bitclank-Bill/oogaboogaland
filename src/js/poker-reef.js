@@ -244,9 +244,6 @@
       // tiles behind the small ceiling panels and the suspended copper.
       if(lite)lid.depthBias=10;
     }
-    const bed=M.panel({w:168,h:168,tilesX:18,tilesY:18,color:"#0a385a",emissive:.96});
-    bed.fogPierce=1;bed.castShadow=false;
-    add(bed,cx,-52,cz).rotation.x=-pi/2;
     yield* BL.buildTasks.pause(slice);
     const gardens=[],shoals=[],animals=[],rays=manta();
     for(let j=0;j<8;j++){
@@ -266,7 +263,7 @@
           if(!row && z<rear && Math.abs(x-cx)>24)continue;
           if(!row && side%2 && z<-22)continue;
           const height=row?-12-rand()*16:-20-rand()*8;
-          if(!row && Math.abs(along)<4)continue;
+          if(!row && Math.abs(along)<4 || side===0 && (row || Math.abs(along)<14))continue;
           const size=row?1.4+rand()*.76:.93+rand()*.43;
           const node=add(gardens[4*row+(side+j+row)%4],x,height,z,rand()*tau,size,size);
           node.scale.y=size;
@@ -302,7 +299,7 @@
     if(!lite)for(let j=0;j<6;j++)for(let k=0;k<3;k++){
       stock(jelly(),6.7+k*.86,14+j*56+k*2.2,-12.2-j%2*10.6+Math.sin(k*4)*1.7,.31,1.06-k*.2);
     }
-    const update=(time,calm)=>{
+    const update=(time,calm,scatter=0)=>{
       const t=calm?0:time;
       for(let i=0;i<snow.length;i++)snow[i].position.y=.64*Math.sin(.34*t+i);
       for(let i=0;i<animals.length;i++){
@@ -317,7 +314,7 @@
         else if((u-=arc)<2*b){x=a+r;z=b-u;angle=pi/2;}
         else{angle=pi/2+(u-2*b)/r;x=a+r*Math.sin(angle);z=-b+r*Math.cos(angle);}
         const p=node.position,rot=node.rotation;
-        p.x=cx+sign*x;p.z=cz+sign*z;p.y=y+.54*Math.sin(.49*t+start*.21)+.24*Math.cos(phase+t);
+        p.x=cx+sign*x;p.z=cz+sign*z;p.y=y+scatter*2.6*Math.sin(phase)+.54*Math.sin(.49*t+start*.21)+.24*Math.cos(phase+t);
         rot.y=angle+(sign*speed<0?pi:0);
         // Bow the close lanes around the dry stair cores and the shallow
         // walkway behind the vault. Keep fins clear even on the inside turn.
