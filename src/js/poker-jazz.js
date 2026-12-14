@@ -2744,7 +2744,8 @@
           box(x+dx,.025,z+dz,.077,.051,.077,ebony));
       }
     }
-    const pegX=-1.114,pegZ=.934;
+    // Set forward toward the audience, clear of the hi-hat's legs and cymbals.
+    const pegX=-.968,pegZ=1.252;
     tripod(rack,pegX,pegZ,.338);
     rack.push(M.moved(lathe([[0,.193],[.139,.193],[.139,.208],[.074,.229],[.039,.273],[.023,.324],[0,.324]],ebony),pegX,0,pegZ),
       M.moved(lathe([[.14,.177],[.14,.197]],brass),pegX,0,pegZ));
