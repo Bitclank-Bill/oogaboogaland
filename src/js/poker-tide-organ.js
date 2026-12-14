@@ -104,7 +104,10 @@
     let context=null,channel=null;
     const voices=[];
     const ring=id=>{
-      if(BL.sound.muted || typeof AudioContext==="undefined")return;
+      // Follow the casino mixer. Visual cues still work before the browser
+      // has counted a gesture, including a demo started via the scene API.
+      if(BL.sound.muted || typeof AudioContext==="undefined" ||
+        navigator.userActivation && !navigator.userActivation.hasBeenActive)return;
       if(!context){
         context=new AudioContext();
         channel=BL.sound.channel("music");
