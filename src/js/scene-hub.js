@@ -686,7 +686,7 @@
   const CLANKER_CAVITY = { floor: 0, ceiling: 0, caveIndex: 0 };
   const JETPACK_HUD_STATE = { owned: false, equipped: false, fuel: 1, blocked: false };
   let bifrostWalk = null;
-  let factoryDeparting = false, bifrostDeparting = false, factoryHeld = false;
+  let factoryDeparting = false, bifrostDeparting = false, factoryHeld = false, bifrostHeld = false;
   // The walk through the Lightning Factory's shield (factoryGlide): which way, the Ooga it walks, how long it has
   // walked, where the Ooga stood the frame before and whether it is through. `eyes` is the view through the walk, and
   // coming back out the Ooga walks on `stop` metres past the shield.
@@ -7142,7 +7142,12 @@
     const sr = Math.sin(p.ry), cr = Math.cos(p.ry);
     const along = (at.x - p.x) * sr + (at.z - p.z) * cr, across = (at.x - p.x) * cr - (at.z - p.z) * sr;
     const feet = at.y - player.baseY - p.floorY;
-    if (along > p.fieldZ || along < p.fieldZ - 2 || Math.abs(across) > p.halfW || feet < o.floorY - 0.12 || feet >= o.ceilingY) return;
+    // After a failed download give control back inside the field. Only a new crossing retries it.
+    if (along > p.fieldZ || along < p.fieldZ - 2 || Math.abs(across) > p.halfW || feet < o.floorY - 0.12 || feet >= o.ceilingY) {
+      bifrostHeld = false;
+      return;
+    }
+    if (bifrostHeld) return;
     b.phase.ripples.pulse(across, feet + 1, 0);
     world.bifrostCrossing = { ...BL.factoryWindow.doorView(pilot, p.ry + Math.PI), across };
     entering = bifrostDeparting = true;
@@ -11952,7 +11957,7 @@
     glCanvas = ctx.canvas; overlayCanvas = ctx.overlay;
     heldHub = false;
     listenHammockShots();
-    factoryDeparting = bifrostDeparting = factoryHeld = entering = false;
+    factoryDeparting = bifrostDeparting = factoryHeld = bifrostHeld = entering = false;
     Object.assign(factoryWalk, { phase: 0, cave: null, seen: false, through: false, beat: 0, grab: false, still: 0, hold: 0, settle: false });
     world.islandKeep = null;
     if (factoryMouth) factoryMouth.snap = false;
@@ -12137,7 +12142,7 @@
     ({ renderer, game, world, go } = ctx);
     poolEffectsActive = poolCameraActive = false; poolEffectsTime = 0;
     glCanvas = ctx.canvas;
-    factoryDeparting = bifrostDeparting = factoryHeld = false;
+    factoryDeparting = bifrostDeparting = factoryHeld = bifrostHeld = false;
     Object.assign(factoryWalk, { phase: 0, cave: null, seen: false, through: false, beat: 0, grab: false, still: 0, hold: 0, settle: false });
     world.islandKeep = null;
     overlayCanvas = ctx.overlay;
@@ -13426,6 +13431,7 @@
     if (arcadeMouth) arcadeMouth.entrance.stay();
     if (labDoor) { labDoor.entrance.stay(); world.cleanroomCrossing = null; }
     factoryHeld = factoryDeparting;
+    bifrostHeld = !!world.bifrostCrossing;
     entering = factoryDeparting = bifrostDeparting = false;
     factoryWalk.phase = 0; factoryWalk.seen = factoryWalk.through = factoryWalk.grab = false; factoryWalk.still = factoryWalk.hold = 0;
     if (factoryWalk.eyes) factoryWalk.eyes.reset();
