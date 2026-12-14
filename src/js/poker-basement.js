@@ -64,6 +64,10 @@
   };
   // Keep the whole compass walkable. Conversation groups face each other
   // across the window bays, clear of the central vista and the glass itself.
+  // The console faces the approach. Leave the centre aisle and each
+  // cushion's stand-up space clear, including the visitor's body radius.
+  const organs=[{x:cx-11.2,y:upper,z:38.5},{x:cx+11.2,y:lower,z:38.5}];
+  for(const {x,y,z} of organs)solids.push(rect(x-1.65,x+1.65,z-.64,z+.64,y));
   const lounges=[cx-19,cx+19],seatZ=38.5,span=(east-west)/10,windowSpan=(east-west)/9;
   const rearPier=j=>west+j*span+(j===1?.86:j===9?-.86:0);
   for(const y of [upper,lower])for(let j=1;j<10;j++){
@@ -496,6 +500,7 @@
     }
     const art=yield* BL.pokerGalleryArt.buildSteps(add,lite,slice,cx,[upper,lower],clearance,lounges,seatZ);
     root.mobiles=art.rays;
+    root.organ=yield* BL.pokerTideOrgan.buildSteps(add,lite,slice,organs,furniture,root.ocean);
     root.suiteDoors=[];
     for(const q of suites){
       yield* BL.buildTasks.pause(slice);

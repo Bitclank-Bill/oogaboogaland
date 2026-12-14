@@ -43123,6 +43123,32 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     sea.busy>=18 && sea.visitor && sea.stale,JSON.stringify(sea));
   record("Ember Den: a new block takes over a rehearsal once, scatters the shoal and locks the link before the tide settles",
     sea.dim && sea.shock && sea.lock && sea.burst && sea.end && sea.calm,JSON.stringify(sea));
+  const tunes=[];
+  for(const [x,y] of [[-17.2,-14.4],[5.2,-27.6]]){
+    const result=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,p=document.getElementById("den-organ"),pos=d.pilot.player.root.position;
+      const o=d.poker.terrace.root.children.find(n=>n.ocean).ocean;
+      d.pilot.navigate({position:{x:${x},y:${y},z:36.5},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.4,.04);
+      d.pilot.action();
+      if(!p.open)return {opened:false};
+      const notes=Array.from(p.querySelectorAll("li"),m=>Number(m.textContent));
+      const press=i=>p.querySelectorAll("[data-pipe]")[i-1].click();
+      p.querySelector("[data-listen]").click();
+      const listen=p.querySelector(".sounding")?.dataset.pipe===String(notes[0]);
+      press(notes[0]);press(notes[1]===1?2:1);
+      const retry=p.querySelectorAll(".played").length===1;
+      for(const id of notes.slice(1))press(id);
+      __ooga.advance(.1,.05);
+      const success=p.querySelectorAll(".played").length===6 && o.life.leviathan.body.visible;
+      p.querySelector("[data-stop-organ]").click();
+      return {notes:notes.join(""),listen,retry,success,back:!p.open &&
+        Math.hypot(pos.x-(${x}),pos.y-d.pilot.player.baseY-(${y}),pos.z-36.5)<.08};
+    })()`);
+    tunes.push(result);
+    await b.sleep(100);
+  }
+  record("Ember Den: the two organs teach different songs, keep progress after a mistake and call the whale from either floor",
+    tunes[0].notes!==tunes[1].notes && tunes.every(t=>t.listen && t.retry && t.success && t.back),JSON.stringify(tunes));
   const experiment=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum),panel=document.getElementById("den-quantum");
     d.pilot.navigate({position:{x:-6,y:-27.6,z:-7.9},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.45,.05);
