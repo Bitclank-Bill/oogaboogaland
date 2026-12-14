@@ -4502,7 +4502,7 @@ const DEFER_SCENES = [
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
-// The eager scripts that belong to some scenes, from AGENTS.md's Testing table; a file matching several takes them all.
+// The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
   [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
   [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
@@ -5144,7 +5144,7 @@ const deferredLoadingChecks = async () => {
     const scripts = () => nodes.filter(n => n.tag === "script"), links = () => nodes.filter(n => n.tag === "link");
     const base = () => {
       if (id === "hangar") BL.deferred.scene("factory", { enter() {} });
-      else BL[{ poker: "pokerHud", drop: "dropAudio", race: "raceAudio", mine: "mineCrew", orbit: "rocketAudio" }[id]] = {};
+      else BL[{ block: "blockModels", poker: "pokerHud", drop: "dropAudio", race: "raceAudio", mine: "mineCrew", orbit: "rocketAudio" }[id]] = {};
       scripts().find(n => n.src.startsWith(baseFile)).onload();
     };
     const timeout = () => { const [id, fn] = timers.entries().next().value; timers.delete(id); fn(); };
@@ -5223,9 +5223,9 @@ const deferredLoadingChecks = async () => {
       rows.push({ path: `${outcome} recovery`, ok: address && f.BL.deferred.load("drop-scene") === null && !f.links().length && !f.timers.size });
     }
   }
-  // The three game helper groups and the hangar's Factory prerequisite must finish before their scenes execute.
+  // The game helper groups and the hangar's Factory prerequisite must finish before their scenes execute.
   // Loading a scene starts its prerequisite and scene preload together; the definition alone cannot settle it.
-  for (const id of ["race", "mine", "orbit", "hangar", "poker"]) {
+  for (const id of ["race", "mine", "orbit", "hangar", "poker", "block"]) {
     const f = fixture([], false, id), group = `${id}-scene`, pending = f.BL.deferred.load(group);
     let settled = false; pending.then(() => { settled = true; });
     const beside = f.scripts().length === 1 && f.scripts()[0].src === f.baseFile
@@ -5249,6 +5249,19 @@ const deferredLoadingChecks = async () => {
     script.onload(); await pending;
     rows.push({ path: `${id} helpers precede their scene`, ok: beside && held && ordered && waitsForLoad && settled
       && scene === f.shell && (id === "poker" ? typeof scene.enter === "function" && scene.voiceZone === "emberden" : f.shell.enter === enter) && f.BL.deferred.load(group) === null && !f.links().length && !f.timers.size });
+  }
+  // A direct visit to the hall also needs Block Frenzy's models. Both doors share the in-flight request.
+  {
+    const f = fixture([], false, "block");
+    f.BL.deferredScripts.arcade = "/arcade.js";
+    const hall = f.BL.deferred.load("arcade"), game = f.BL.deferred.load("block-scene");
+    const shared = f.scripts().length === 1 && f.scripts()[0].src === f.baseFile && f.links().length === 2;
+    f.base(); await Promise.resolve();
+    f.BL.carnivalAudio = {};
+    f.BL.deferred.scene("block", { enter() {} });
+    for (const script of f.scripts()) if (script.onload) script.onload();
+    await Promise.all([hall, game]);
+    rows.push({ path: "arcade and block share one download", ok: shared && !f.links().length && !f.timers.size });
   }
   // After a deploy the hashed file is gone: the error is probed, found 404, marked stale and reported once.
   {
@@ -11925,11 +11938,12 @@ const gameRulesChecks = async () => {
       const tags = [...page.matchAll(/<script src="js\/([\w.-]+\.js)"(?: data-defer="([\w-]+)")?><\/script>/g)], groupOf = new Map(tags.map(([, f, g]) => [f, g || ""])), owners = new Map();
       for (const [f, g] of groupOf) if (g) for (const [, name] of source(f).matchAll(/BL\.(\w+)\s*=(?!=)/g)) if (!owners.has(name)) owners.set(name, g);
       for (const [f, g] of groupOf) if (!g && !f.endsWith(".gen.js")) for (const [, name] of source(f).matchAll(/BL\.(\w+)\s*=(?!=)/g)) owners.delete(name);
-      // Each of these is read only on a path that has loaded its group: the viewing spot, and a line laid in DSB Land.
+      // These two optional groups load on demand. The arcade and Block Frenzy both load the block group first.
       const loaded = { "scene-block.js": ["blockViewer"], "zipline.js": ["dsbCoast"] };
+      const base = { arcade: "block", "block-scene": "block" };
       const stray = [...groupOf.keys()].filter(f => /^(block-|scene-block|zipline|arcade-scene-models)/.test(f)).flatMap(f => [...new Set([...source(f).matchAll(/BL\.(\w+)/g)].map(m => m[1]))]
-        .filter(n => owners.has(n) && owners.get(n) !== groupOf.get(f) && !(loaded[f] || []).includes(n)).map(n => f + ": " + n));
-      record("arcade block hall: the hall and Block Frenzy read no deferred group's code a hosted page hasn't fetched", stray.length === 0 && /BL\.blockModels = \{ hookHead, rope,/.test(source("block-models.js")), JSON.stringify(stray));
+        .filter(n => owners.has(n) && owners.get(n) !== groupOf.get(f) && owners.get(n) !== base[groupOf.get(f)] && !(loaded[f] || []).includes(n)).map(n => f + ": " + n));
+      record("arcade block hall: the hall and Block Frenzy read no deferred group's code a hosted page hasn't fetched", stray.length === 0 && ["blockSim", "blockLive", "blockModels"].every(n => owners.get(n) === "block") && /BL\.blockModels = \{ hookHead, rope,/.test(source("block-models.js")), JSON.stringify(stray));
     }
     record("arcade block hall: the zipline runs clear from the ledge into the clouds and hands off to Block Frenzy's start before its end",
       run.ok && H.fade > H.stop.z && H.fade < H.ledge && !A.BLOCK_HALL.island && plan.stand.z < H.z0 && plan.stand.z > H.ledge
@@ -33110,6 +33124,12 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
     const target = await b.send("Runtime.evaluate", { expression: "window", objectGroup: "entry-hold-listeners" });
     const listeners = await b.send("DOMDebugger.getEventListeners", { objectId: target.result.result.objectId });
     const touch = listeners.result.listeners.filter(listener => ["touchstart", "touchmove"].includes(listener.type) && listener.useCapture);
+    // The page also wakes an idle connection on touchstart. Identify that listener by its actual callback.
+    const wake = await b.send("Runtime.callFunctionOn", {
+      objectId: target.result.result.objectId, arguments: touch.map(listener => ({ objectId: listener.handler.objectId })),
+      functionDeclaration: "function (...handlers) { return handlers.map(fn => fn === this.BL.net.wake); }", returnByValue: true
+    });
+    const idle = touch.filter((_, i) => wake.result.result.value[i]);
     await b.send("Runtime.releaseObjectGroup", { objectGroup: "entry-hold-listeners" });
     held = await b.evaluate(`(() => {
       const S = __entryHold, map = document.getElementById("destination-hud"), mode = document.getElementById("mode-hud"), canvas = document.getElementById("scene");
@@ -33138,7 +33158,8 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
         inert: [...document.querySelectorAll('[data-scene="hub"], #sheet, #equipment-hud, .joysticks, #act')].every(el => el.inert) };
     })()`);
     // Each type has the director gate, the leak probe, and one tracker for each joystick.
-    held.passiveTouch = ["touchstart", "touchmove"].every(type => touch.filter(listener => listener.type === type).length === 4)
+    held.passiveTouch = idle.length === 1 && idle[0].type === "touchstart"
+      && ["touchstart", "touchmove"].every(type => touch.filter(listener => listener !== idle[0] && listener.type === type).length === 4)
       && touch.every(listener => listener.passive);
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
@@ -34541,10 +34562,11 @@ const sphereApproach = { name: "timechain approach", why: "playthrough: an Ooga 
     }
     path &&= samples > 20 && Math.hypot(route[0].x, route[0].z) < B.path.ringOuterRadius;
     const at = c.root.position;
-    return { name: c.traits.name, fromDoors: local(at) - SP.THRESHOLD, across: Math.abs((at.x - p.x) * T.cos - (at.z - p.z) * T.sin), feet: at.y - c.baseY, floor: p.y, failures, path,
+    return { name: c.traits.name, fromDoors: local(at) - SP.THRESHOLD, keypad: T.gate.nearKeypad(at.x, at.y - c.baseY + 1.1, at.z),
+      across: Math.abs((at.x - p.x) * T.cos - (at.z - p.z) * T.sin), feet: at.y - c.baseY, floor: p.y, failures, path,
       edge: S.supportAt(edgeX, edgeZ, p.y, p.y, c), area: document.getElementById("area-label") ? document.getElementById("area-label").textContent : "", x: at.x, z: at.z };
   })()`);
-  record("timechain approach: the Ooga arrives on the bridge square to the closed doors, both shores are walkable to them and the edge has no invisible floor", result.name === "portlandhodl" && result.fromDoors > 1.5 && result.fromDoors < 4.5 && result.across < 1.2 && Math.abs(result.feet - result.floor) < 0.12 && !result.failures.length && result.edge < -50, JSON.stringify(result));
+  record("timechain approach: the Ooga arrives on the bridge square to the closed doors, both shores are walkable to them and the edge has no invisible floor", result.name === "portlandhodl" && result.fromDoors > 1.5 && result.fromDoors < 4.5 && result.across < 1.2 && result.keypad && Math.abs(result.feet - result.floor) < 0.12 && !result.failures.length && result.edge < -50, JSON.stringify(result));
   record("timechain approach: the painted path connects the meadow ring to the bridge over the terraces", result.path);
   await holdKey(b, "d", 0.4);
   const moved = await b.evaluate(`(() => { const c = __ooga.pilot.player; return { x: c.root.position.x, z: c.root.position.z, feet: c.root.position.y - c.baseY }; })()`);
@@ -59310,7 +59332,7 @@ const terrainCacheChecks = async () => {
       && restored === true && hit.restored() === 1 && result.credit === 1100 && result.hitWorkers === 0 && result.hitFill === null
       && unavailable === false && result.noneSource === "unavailable" && result.noneFill === null, JSON.stringify(result));
 };
-// terrain-snapshot.js is a hand-kept copy of terrain.js's queries, for the Worker build. The directly built island
+// The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // The golden is the island as it was built before the snapshot existed, since given EntropyLab's white floor.
@@ -59368,12 +59390,9 @@ const terrainParityChecks = (BL, island) => {
   record("terrain parity: the island keeps its golden digest, its Worker snapshot survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
     direct === TERRAIN_GOLDEN && snapshotDigest === direct && slices > 0 && !mismatches.length && !missing.length && total > 100000,
     JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, slices, total, missing, mismatches }));
-  const voxelPaths = ["terrain.js", "terrain-snapshot.js"].map(name => {
-    const source = readFileSync(join(root, "src/js", name), "utf8"), match = source.match(/const voxelSegmentClearAt =[\s\S]*?const hullBox/);
-    return { name, typed: !!match && match[0].includes("segmentBoxQueryClear(") && !match[0].includes("segmentBoxClear(") };
-  });
+  const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
-    voxelPaths.every(path => path.typed), JSON.stringify(voxelPaths));
+    sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));
 };
 // Repo Island (repo-island-data.js, repo-island-models.js, repo-feed.js): the list the page and the Worker share, the
 // island laid out from it, and the feed's boundary. The meadow's four totems are carved by the same kit at its full
