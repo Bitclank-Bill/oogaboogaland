@@ -781,16 +781,19 @@ The trumpeter holds the horn low in both hands during the piano
 break from 1:06 to 1:49 and raises it before the first note back.
 On Joy the right hand keeps the ride pulse, moving between the bow,
 bell and edge. It joins the left for short snare fills. The left foot closes
-the hi-hat every beat on Joy and Fireside, following the tempo of each recording.
-On Fireside the right brush crosses to the closed hi-hat for steady eighths,
-the foot holding the hats shut, and plays open quarters through the break
-from 1:47 to 2:14 with the foot resting lightly on the pedal. The left brush
-keeps its recorded snare taps and plays a pair of bongos beside the hats on
-four and its "and" (on the "and" of three when a snare tap takes four). For
-the bongos the left hand rolls from the traditional grip to the overhand
-grip as it turns the brush end over end, strikes with the butt of the
-handle, and rolls back for the snare. The recording has no bongo; the
-bongos stand on the kit in every song.
+the hi-hat every beat on Joy, following the tempo of the recording.
+On Fireside the right brush plays mostly closed eighths on the hi-hat.
+The foot holds the pair shut between open accents. It eases off for the
+break around 1:47–2:11, where the hand plays mostly quarters with a few
+gaps and pickups. The closing washes are also on the hats. The kick
+follows the low thumps in the separated drum track. The left brush
+covers the hats when the right hand moves to the floor tom.
+The left hand clicks the metal sleeve against the snare hoop and plays
+the stronger accents on the head. For the bongos it rolls from the
+traditional grip to the overhand grip, flips the brush end over end,
+strikes with the butt and rolls back for the snare. The high and low
+taps and rolls follow the pitched drum phrases in the mix. The bongos
+stand beside the hats on both versions of the kit in every song.
 On Joy, Four-Way and In Shadows the left stick pivots at the wrist for
 ordinary snare taps. The forearm lifts for strong accents estimated from
 the recording and carries the stick over to the rack tom.

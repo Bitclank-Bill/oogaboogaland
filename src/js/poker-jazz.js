@@ -171,6 +171,10 @@
     const after=i<0?Infinity:t-notes[i],before=i+stride<notes.length?notes[i+stride]-t:Infinity;
     return 1-ease(after/fall)*ease(before/rise);
   }
+  function distance(events,t) {
+    const i=prior(events,1,t);
+    return Math.min(i<0?Infinity:t-events[i],i+1<events.length?events[i+1]-t:Infinity);
+  }
   function shiftAt(notes,i,t,span) {
     if(i+2>=notes.length)return 0;
     const ticks=i<0?span:Math.min(span,notes[i+2]-notes[i]);
@@ -1774,7 +1778,10 @@
       const hits=[],twoBrushes=right && home===SNARE;
       const back=twoBrushes?17:23;
       function add(lane,target,start=0,stride=1) {
-        if(lane)for(let k=start;k<lane.length;k+=stride)hits.push([lane[k],target]);
+        if(lane)for(let k=start;k<lane.length;k+=stride){
+          if(right && target===HAT && score.hatLeft && distance(score.hatLeft,lane[k])===0)continue;
+          hits.push([lane[k],target]);
+        }
       }
       const leftToms=!!score.tomRight || score===BL.pokerJazzScore.shadows || score===BL.pokerJazzScore.joy;
       if(right){
@@ -1836,10 +1843,6 @@
     function acrossKit(hand) {
       return .55*hand[HAT]-.19*hand[SNARE]+.38*hand[RACK]-.92*hand[FLOOR]+.55*hand[CRASH];
     }
-    function distance(events,t) {
-      const i=prior(events,1,t);
-      return Math.min(i<0?Infinity:t-events[i],i+1<events.length?events[i+1]-t:Infinity);
-    }
     function rideSkip(hits,i,feel) {
       if(!feel.swingRide || i<1)return false;
       const before=hits[i]-hits[i-1],after=hits[i+1]-hits[i];
@@ -1883,7 +1886,8 @@
       const seatedOut=!a0.length && !b0.length;
       const take=ease((feel.kitTime+33)/33),carry=clamp(feel.kitTime/81),wood=feel.sticks;
       // On Rain both brushes sweep the snare between bell accents.
-      const rain=score===BL.pokerJazzScore.rain,joy=score===BL.pokerJazzScore.joy,home=rain?SNARE:RIDE;
+      const rain=score===BL.pokerJazzScore.rain,joy=score===BL.pokerJazzScore.joy;
+      const home=rain?SNARE:score.hatHold?HAT:RIDE;
       let paths=routes.get(score);
       if(!paths){
         paths={left:route(score,false),right:route(score,true,home),forces:rain?null:rideForces(score,feel)};
@@ -1924,8 +1928,9 @@
       const bongoTap=score.macho?Math.min(distance(score.macho,t),distance(score.hembra,t)):Infinity;
       const active=Math.min(nearest,fill,distance(score.tom,t),distance(score.crash,t),bongoTap);
       const playing=feel.ready*ease((carry-.65)/.35)*Math.max(contact*feel.music,1-ease((active-54)/48));
-      // Keep the shoulders in time with the foot through tempo changes.
-      let beat=t/feel.period;
+      // Fireside holds the pedal down across many beats. Keep the shoulders
+      // on the eighth-note part's quarter pulse between closures.
+      let beat=score.hatHold?(t-score.hatClosed[0])/feel.period:t/feel.period;
       if(feel.pulse){
         const k=Math.max(0,Math.min(pedal,score.hat.length-2));
         beat=k+(t-score.hat[k])/(score.hat[k+1]-score.hat[k]);
@@ -1963,14 +1968,13 @@
       // stay in the hand lane without adding an extra pedal stroke.
       const pressureAtHat=feel.pulse?(distance(score.splash,t)<.5*feel.period?splash:chick)
         :Math.max(chick,splash,1-ease((closed-2)/5));
-      // On Fireside the foot holds the hats shut under the hand's eighths,
-      // then rests lightly on the pedal so the open quarters slosh.
+      // Fireside closes the pair on the pedal attack, holds through
+      // the dry taps and eases off just before the next open stroke.
       let pedalWeight=pressureAtHat;
       if(score.hatHold){
         const h=prior(score.hatHold,2,t);
-        const held=h<0?0:ease((t-score.hatHold[h])/9)*ease((score.hatHold[h+1]-t)/9);
-        const loose=1-ease((distance(score.hatOpen,t)-22)/18);
-        pedalWeight=Math.max(held,pedalWeight+(.3+.24*chick-pedalWeight)*loose);
+        const held=h<0?0:ease((score.hatHold[h+1]-t)/6);
+        pedalWeight=.3+.7*Math.max(held,chick);
       }
       const foot=feel.shadows?1-air:1-feel.ready*(1-pedalWeight);
       const kick=stroke(score.kick,1,kickIndex,t,4,7);
@@ -1994,8 +1998,8 @@
       const bongo=left[MACHO]+left[HEMBRA],flip=wood?0:ease(bongo);
       // Give the handle its own rebound even on repeated taps on one
       // skin. Snare pressure should never pin it to the bongo.
-      const rebound=bongo*ease(bongoTap/5);
-      const tapLeft=press*left[SNARE]+tom*rackHit+reach*(1-ease(tap/6))+bongo-rebound;
+      const rebound=bongo*ease(bongoTap/5),hatRebound=reach*ease(tap/6);
+      const tapLeft=press*left[SNARE]+tom*rackHit+reach-hatRebound+bongo-rebound;
       const strike=tapLeft+run*(1-left[LIFT]-tapLeft);
       // Stay across the drum between clicks. Lift the shaft just before
       // each backbeat, hit the hoop, rebound and settle close to the rim.
@@ -2018,18 +2022,21 @@
       snareLead=(.05*drive-.06*lead-.22*tom)*(1-crossStick);
       const here=acrossKit(right);
       rideLead=.26*(1-run)*(nextRight-here)+.42*run*(rightAim-here);
-      const freeBrush=(1-contact)*(1-press)*(1-bongo);
+      const freeBrush=(1-contact)*(1-press)*(1-bongo)*(1-reach);
       const bounce=wood?.045*drive+.012*run*left[LIFT]:.04*freeBrush+.02*run*left[LIFT];
       // Keep the left bead just left of centre. The right can answer
       // on its side without making the left cross the head mid-fill.
       // The brushes still need separate lanes for the fans.
+      // For a brush rim click, lay the metal sleeve on the near hoop
+      // with the fan just above the skin. Keep the traditional grip.
+      const rimTap=score.snareRim?1-ease(distance(score.snareRim,t)/7):0;
       const sy=snareY+.209;
-      const snareSide=wood?.012+.023*duet:-.067+.125*duet+.097*rack;
+      const snareSide=wood?.012+.023*duet:-.067+.125*duet+.097*rack+.059*rimTap;
       const sx=snareX+(rain?.114+.31*circle*arc:circle*arc+snareSide)+.023*drive;
-      const sz=snareZ+(rain?.032+.59*circle*across:.019+.77*circle*across-(wood?.036:0))-.023*drive;
+      const sz=snareZ+(rain?.032+.59*circle*across:.019+.77*circle*across-(wood?.036:0)-.013*rimTap)-.023*drive;
       const rightX=snareX-(rain?.114+.31*circle*arc:.133);
       const rightZ=snareZ-(rain?.039+.31*circle*across:.059);
-      const dipLeft=wood?.352:.255-.075*wash+.055*press;
+      const dipLeft=wood?.352:.255-.075*wash+.055*press-.217*rimTap;
       const rollLeft=wood?-.33+.025*across:-.05*(1-contact)+.027*across;
       // Aim for the open hat during the preceding rebound. The foot
       // still releases it on the last tick, even on successive splashes.
@@ -2044,7 +2051,7 @@
       const bx=macho[0]*left[MACHO]+hembra[0]*left[HEMBRA],by=macho[1]*left[MACHO]+hembra[1]*left[HEMBRA];
       const bz=macho[2]*left[MACHO]+hembra[2]*left[HEMBRA];
       snareHand(sx+(rackX-.048+.072*rack+.038*duet-sx)*tom+(hx-sx)*reach+bx-sx*bongo,
-        sy+(rackY+.014-sy)*tom+(hy-sy)*reach+by-sy*bongo+.116*swing+bounce+.09*rebound+.051*(1-playing),
+        sy+(rackY+.014-sy)*tom+(hy-sy)*reach+by-sy*bongo+.116*swing+bounce+.09*(rebound+hatRebound)+.051*(1-playing),
         sz+(rackZ-.069-sz)*tom+(hz-sz)*reach+bz-sz*bongo-.052*swing,
         -.12*reach+rackYaw*tom+snareYaw*left[SNARE]+bongoAim*bongo+circle*arc*(1-bongo)-.038*drive+.12*lead*(1-tom),
         dipLeft-.184*tom+(.085-dipLeft)*reach+(bongoDip-dipLeft)*bongo-.16*rebound,
@@ -3225,7 +3232,6 @@
     put(piano.seat,M.merge(...keyboard));
     const stick=box(0,0,.15,.033,.033,.608,"#dca676");
     const snare=put(drummer.left.hand,stick),ride=put(drummer.right.hand,stick);
-    ride.rotation.y=-.655;
     const kit=[disc(0,.524,.87,.485,.548,"#155457",.43,16),disc(0,.524,1.419,.467,.02,cream,.48,16),
       disc(0,.524,1.44,.39,.01,ebony,.44,16),disc(0,.524,1.451,.172,.01,gold,.76,12),
       disc(.055,.571,1.462,.139,.01,ebony,.48,12)];
@@ -3280,12 +3286,25 @@
 
       const ready=f.drumReady;
       drummer.pose(-ready*sway,.038+.07*ready+.13*f.kitSwap);
-      const hit=music*stroke(score.snare,1,prior(score.snare,1,t),t);
-      const tap=music*stroke(score.ride,1,prior(score.ride,1,t),t);
+      let hit=music*stroke(score.snare,1,prior(score.snare,1,t),t);
+      let tap=music*stroke(score.ride,1,prior(score.ride,1,t),t);
+      // Keep the silhouette playing when the close rig drops away.
+      let across=0,out=0,low=0,cover=0;
+      if(score.hatHold){
+        const floor=distance(score.floor,t),hat=Math.min(distance(score.hatClosed,t),distance(score.hatOpen,t));
+        const bongo=Math.min(distance(score.macho,t),distance(score.hembra,t)),assist=distance(score.hatLeft,t);
+        low=ready*(1-ease(floor/17));
+        across=ready-low;
+        out=ready*(1-ease(bongo/17));
+        cover=ready*(1-ease(assist/17));
+        hit=Math.max(hit,music*(1-ease(Math.min(bongo,assist)/6)));
+        tap=music*(1-ease(Math.min(hat,floor)/6));
+      }
       snare.visible=ride.visible=f.kitTime>0;
-      snare.rotation.x=.11+.28*hit;ride.rotation.x=-.26+.42*tap;
-      drummer.left.reach(.51,.91+ready*(.338-.055*hit),.394+.27*ready);
-      drummer.right.reach(-.49,.91+ready*(.491-.055*tap),.394+.49*ready);
+      snare.rotation.y=.89*out;ride.rotation.y=-.655+1.88*across;
+      snare.rotation.x=.11+.28*hit+.33*out-.28*cover;ride.rotation.x=-.26+.42*tap+.48*low;
+      drummer.left.reach(.51+.65*out+.24*cover,.91+ready*(.338-.055*hit)+.21*cover,.394+.27*ready-.12*out);
+      drummer.right.reach(-.49+.85*across,.91+ready*(.491-.055*tap)+.06*across-.22*low,.394+.49*ready-.32*low);
       piano.pose(-sway,.055*(f.lowReady+f.highReady));
       playKeys(piano.left,score.left,t,f.lowReady,1,music);
       playKeys(piano.right,score.right,t,f.highReady,-1,music);
@@ -3409,7 +3428,7 @@
       const {track,score,t}=feel;
       feel.bassist=bass.seat;
       feel.fourWay=track.key==="fourway";
-      feel.pulse=feel.fourWay || track.key==="joy" || track.key==="fireside";
+      feel.pulse=feel.fourWay || track.key==="joy";
       feel.shadows=track.key==="shadows";
       feel.swingRide=feel.fourWay || track.key==="swing";
       feel.horn=score.horn;feel.peaks=peaks[track.key];
