@@ -115,7 +115,8 @@ than duplicating it; the old scene and entrance audio implementation are not res
 - One uncached screen-text geometry updates only when displayed status or metadata
   changes and releases its predecessor. The approved frame, lettering depth bias,
   facade, pergola, road and props remain. No new light or render target is added.
-- Metadata refreshes every 15 seconds, skips hidden pages, times out at 10 seconds
+- Metadata refreshes every 15 seconds only while the screen is in view or the TV is
+  open (#261), skips hidden pages, times out at 10 seconds
   and preserves last-good values. Now Playing, station note, eight queued tracks
   and six history tracks are bounded. Search returns at most 12 items. Text uses
   textContent, strips controls/bidi overrides and caps lengths; unknown sources
