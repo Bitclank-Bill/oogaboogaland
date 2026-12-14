@@ -18,7 +18,7 @@
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
   const onDeck = outline.inside;
   const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=bounds.z1 && z<=shaft.sillZ;
-  const inShaft=(x,z)=>Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half;
+  const inShaft=(x,z)=>Math.abs(z-shaft.z)<=shaft.half && Math.abs(x-shaft.x)<=shaft.cabinHalfAt(z-shaft.z);
   const roofHeight = (x,z,lite,carY=0) => {
     if (onDeck(x,z) || onBridge(x,z)) return club.y;
     if(inShaft(x,z))return carY;
@@ -30,10 +30,10 @@
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
     [-1, 1, 0, outline.back+1.75, 0, 3.5, "Cold Storage"],
-    [-1, 2, shaft.x-2.04, shaft.z+2.52, shaft.x-club.x, -38.7-club.z, "High Rollers"],
+    [-1, 2, shaft.x-shaft.buttonX, shaft.z+shaft.half+.02, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
     [1, -1, 0, 5.1, 0, outline.back+3.5, "Back to the treasury"],
-    [2, -1, shaft.x-club.x-shaft.half, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
+    [2, -1, shaft.x-club.x-shaft.flat, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
   const mesh = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -212,6 +212,7 @@
     // The chapel is a whole second scene. Build it once on approach, or immediately for a room spawn.
     const lighting=new AbortController();
     const buildLounge=function* (slice){
+      BL.pokerTimelineGlass.prime();
       const r=ROOMS[0],entrance=rooms[0],g=interior(0,lite);
       entry=BL.pokerLoungeDoor.build(entrance,r,DOORS[0][3]-r.z-r.d/2);
       // The shut front leaves occlude the whole nave from the bridge and the forecourt. Keep the
@@ -238,6 +239,7 @@
         for(let i=0;i<windowLight.dust.length;i++){
           const n=windowLight.dust[i],t=calm?0:time*(.21+i*.064);
           n.visible=tier==="high" || (tier==="medium" && i===0);
+          if(!n.visible)continue;
           n.position.x=.19*Math.sin(t+i)+.047*Math.sin(t*3.2);
           n.position.y=.31*Math.sin(t*1.31+i*3);
           n.position.z=.12*Math.cos(t*.8+i);
@@ -293,7 +295,7 @@
       onLoungeReady?.(heirlooms,landscapes,chairs,entry);
     };
     const lounge=BL.doorReady.create({code:"poker",scope:"poker",steps:buildLounge});
-    const high=BL.highRollers.build(root,lite);
+    const high=BL.highRollers.build(root,lite,prepare);
     roofSeats.push(...high.concert.visitors);
     ROOMS.forEach((r, i) => {
       if(i===2){rooms.push(high.deck);solids.push(high.solids);return;}
@@ -305,7 +307,7 @@
       rooms.push(room); solids.push(i===1 ? g.solids.slice() : g.solids);
       if (g.cavern) {
         add(room, g.cavern);
-        iceExhibit=BL.pokerIceChain.exhibit(room,solids[i]);
+        iceExhibit=BL.pokerIceChain.exhibit(room,solids[i],lite);
         add(room, g.tube, TUBE.x, 0, TUBE.z);
         glyph = add(room, g.glyph, 0, 2.22, 0);
         add(room, g.alcoves);
@@ -317,7 +319,7 @@
         frozen.bolts.visible = false;
       }
     });
-    const {car,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
+    const {car,rugHeight,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back
     // to the bar does.
     const facade=BL.pokerTimelineGlass.facade(root,lite);
@@ -346,7 +348,7 @@
       if(id===0 && !BL.offlineLoungePack && !lounge.ready)lounge.step(Infinity);
       if(id!==0)windowLight.visible=false;
       facade.visible=id<=0;
-      rooms[2].visible = id !== 1;
+      if(id===1)rooms[2].visible=false;
       for (let i = 0; i < 2; i++) rooms[i].visible = i === id;
       for (let i = 0; i < targets.length; i++) targets[i].visible = i===2 || i===5 ? id===-1 || id===2 : i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
     };
@@ -354,28 +356,39 @@
     const approach=(position,id)=>{
       if(lounge.ready || id!==-1 || BL.offlineLoungePack)return;
       const C=BL.pokerCrossing,out=C.worldZone(position.x,position.z)!==C.ZONE.HALL;
-      if(out || Math.abs(position.y)<6 && Math.hypot(position.x-C.HEAD_Z,position.z+C.X)<8)lounge.step(4);
+      if(out){lounge.step(4);return;}
+      if(Math.abs(position.y)>=6)return;
+      const d2=(position.x-C.HEAD_Z)**2+(position.z+C.X)**2;
+      if(d2<64)lounge.step(4);
+      else if(d2<196 && Math.abs(position.z+C.X)<4)lounge.step(1);
     };
     // The chapel built at once, for a spawn inside it or out on the crossing.
     const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};
     // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
     const nave=on=>{rooms[0].visible=windowLight.visible=on;};
     // The rooftop, hidden with the rest of the hall's side behind the fog bank.
-    const roofShown=on=>{rooms[2].visible=on;};
     const chapelView=(eye,closed)=>{
       // The painted walls, roof and shut leaves enclose the nave. Keep the garden
       // ready for an exterior orbit or the first frame the doors start to swing.
       const r=ROOMS[0];
-      if(gardens)gardens.visible=!(closed && eye.y>r.y && eye.y<r.y+r.h-.5 &&
-        Math.abs(eye.x-r.x)<r.w/2-.5 && Math.abs(eye.z-r.z)<r.d/2-.5);
+      const inside=closed && eye.y>r.y && eye.y<r.y+r.h-.5 &&
+        Math.abs(eye.x-r.x)<r.w/2-.5 && Math.abs(eye.z-r.z)<r.d/2-.5;
+      if(gardens)gardens.visible=!inside;
       if(windowLight.visible)heirlooms?.view(eye);
+      // During loading the exterior is the fallback until the interior glass is complete.
+      return inside && !!windowLight.projector;
     };
     show(-1);
     const dispose=()=>{
-      lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();high.concert.dispose();
-      for(const table of high.blackjack)table.agent.dispose();
+      lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();high.dispose();
     };
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
+    const blockGlass = strength => {
+      if (glasswork.outerPortrait) glasswork.outerPortrait.glow = 1 + .44 * strength;
+      if (glasswork.entrance) glasswork.entrance.glow = 1 + .27 * strength;
+      if (glasswork.hearth) glasswork.hearth.glow = 1 + .32 * strength;
+      if (windowLight.spill) windowLight.spill.glow = 1 + .58 * strength;
+    };
+    return { blockGlass, facade, root, solids, targets, chairs, roofSeats, car, rugHeight, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, high, guards, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.

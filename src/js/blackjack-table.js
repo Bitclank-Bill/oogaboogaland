@@ -270,13 +270,17 @@
         const out = k >= hands;
         if (o.el.hidden !== out) o.el.hidden = out;
         if (out) return;
-        const h = p.hands[k], cards = dealer.shown(1 + j*R.HANDS + k), slots = Math.max(5, cards.length);
+        const h = p.hands[k], id = 1 + j*R.HANDS + k;
+        let cards = dealer.shown(id);
+        // A hand settled early (a bust, a blackjack, a surrender) has its cards taken off the felt, but they stay on its row,
+        // each as it lands, until the round is over.
+        if (!cards.length && h.settled) cards = dealer.kept(id, s.round) ?? h.cards;
+        const slots = Math.max(5, cards.length);
         cardRow(o.five, cards, 5);
         if (o.slots !== slots) { o.slots = slots; o.five.style.setProperty("--slots", String(slots)); }
         const active = s.phase === "players" && s.turn === j && s.part === k && dealer.invited(s);
         o.el.toggleAttribute("data-turn", active);
         text(o.mark, active ? "▶" : split ? String(k + 1) : "");
-        // (a hand settled early has had its cards taken: it says how it went)
         const sum = cards.length ? total(cards, !!h.done) : "";
         text(o.total, sum); text(o.outcome, !dealer.busy && h.outcome || "");
         o.total.setAttribute("aria-label", sum ? "Total " + sum.replace(" / ", " or ") : "");
@@ -435,6 +439,40 @@
         for (const [kind, on] of [["yours", own], ["turn", active], ["winner", over && net > 0], ["lost", over && net < 0]]) row.li.classList.toggle(kind, on);
       });
     };
+    // How the visitor's own hands went, once each hand's last card is down (as its row says it): one panel for the hands
+    // decided together, held CALLOUT_MS. A table opened mid-round calls nothing it already shows (`calledRound` -2).
+    const CALLOUT_MS = 3000, callout = document.getElementById("bj-callout"), calloutHead = callout.querySelector("strong");
+    const calloutLine = callout.querySelector("[role=status] span"), calloutChips = callout.querySelector(".bj-callout-chips b");
+    let calledRound = -2, calledMask = 0, calloutUntil = 0;
+    const hideCallout = () => { callout.hidden = true; calloutUntil = 0; };
+    const SAID = { Blackjack: "Pays 3 to 2", Bust: "Over 21", Push: "Your bet comes back", Surrender: "Half your bet back", Forfeit: "You left the hand",
+      "Even money": "Paid 1 to 1" };
+    const callOut = (s, dealer) => {
+      const p = s.seats[mine];
+      let fresh = 0;
+      p?.hands.forEach((h, k) => { if (h.outcome) fresh |= 1 << k; });
+      if (calledRound === -2 || calledRound !== s.round) { calledMask = calledRound === -2 ? fresh : 0; calledRound = s.round; }
+      if (!p?.hands.length || dealer.busy) return;
+      fresh &= ~calledMask;
+      if (!fresh) return;
+      calledMask |= fresh;
+      const hands = p.hands.filter((_, k) => fresh & 1 << k), net = hands.reduce((n, h) => n + h.paid - h.bet, 0);
+      // (the dealer's total only once the round is over: before then the hole card is hidden)
+      const house = s.phase === "result" ? R.score(s.dealer) : 0, houseSays = !house ? "" : house > 21 ? ", the dealer busts" : " against the dealer's " + house;
+      if (hands.length === 1) {
+        const h = hands[0], n = R.score(h.cards);
+        text(calloutHead, h.outcome === "Blackjack" ? "Blackjack!" : h.outcome === "Win" ? "You win" : h.outcome === "Lose" ? "You lose" : h.outcome);
+        text(calloutLine, (p.hands.length > 1 ? "Hand " + (p.hands.indexOf(h) + 1) + " · " : "") +
+          (SAID[h.outcome] ? (h.outcome === "Bust" ? n + ", " + SAID.Bust.toLowerCase() : SAID[h.outcome]) : n + houseSays));
+      } else {
+        text(calloutHead, net > 0 ? "You win" : net < 0 ? "You lose" : "Even");
+        text(calloutLine, p.hands.map((h, k) => fresh & 1 << k ? "Hand " + (k + 1) + " " + h.outcome : "").filter(Boolean).join(" · "));
+      }
+      text(calloutChips, (net > 0 ? "+" : net < 0 ? "−" : "") + say(Math.abs(net)));
+      callout.dataset.tone = hands.some(h => h.outcome === "Blackjack") && net > 0 ? "gold" : net > 0 ? "win" : net < 0 ? "lose" : "even";
+      // (hidden first, so a second call straight after the first starts its pulse again)
+      callout.hidden = true; void callout.offsetWidth; callout.hidden = false; calloutUntil = clock + CALLOUT_MS;
+    };
     const paint = () => {
       if (table < 0) return;
       balanceChanged();
@@ -480,7 +518,7 @@
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
       text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
       s.seats.forEach((_, j) => { seatButtons[j].disabled = !R.canTake(s,j,!link); });
-      paintRows(s, dealer); paintHands(s, dealer); marks.paint(); follow(s, dealer);
+      paintRows(s, dealer); paintHands(s, dealer); callOut(s, dealer); marks.paint(); follow(s, dealer);
       showBoard(boards.house, dealer.shown(0), "Dealer", false, s.phase === "result");
       const hands = p ? Math.max(1, p.hands.length) : 0, split = hands > 1;
       text(status, set?.awaiting ? "Setting up" : s.phase === "bets" ? !p ? "Taking bets" : p.wager ? "Bet placed" : "Place your bet" : dealer.busy ? "Dealing" :
@@ -532,7 +570,7 @@
         const portrait = portraitTray.matches, sideTray = !portrait && innerWidth <= 1050;
         const aspect = innerWidth / Math.max(1, innerHeight);
         camera.fov = Math.max(1.08, pilot.eyeFov(), portrait ? Math.min(1.5, 2 * Math.atan(.34 / aspect)) : 0);
-        const dx = t.x + (portrait || sideTray ? -.38 : models[table].agent.root.position.z) - c.x, dz = t.z - c.z;
+        const dx = t.x + (portrait || sideTray ? -.38 : F.DEALER_Z) - c.x, dz = t.z - c.z;
         const inset = sideTray ? Math.atan(.35 * aspect * Math.tan(camera.fov / 2)) : 0;
         const heading = Math.atan2(dx, dz) + inset + yaw;
         const focusY = (t.y || 0) + F.FELT_Y + (sideTray ? .48 : 0);
@@ -596,17 +634,44 @@
       practice = { awaiting: true, waiting: false, bots: rules[table].state.seats.filter(p => p?.bot).length }; practiceRest = saved();
       mine = j; pose(); sync(table);
     };
+    const movedChips = hand => hand.paid !== hand.bet;
     const award = (i, s) => {
-      sound("chip");
+      let collected = false, ownWin = false;
       for (let j = 0; j < s.seats.length; j++) {
         const player = s.seats[j];
-        if (!player || player.bot) continue;
+        if (!player) continue;
+        if (player.hands.some(movedChips) || player.extras?.some(movedChips)) collected = true;
+        if (player.bot) continue;
         const profit = R.paid(player) - R.staked(player);
-        if (profit > 0) won(i, player.name, profit, j === mine);
+        if (profit > 0) {
+          if (j === mine) ownWin = true;
+          won(i, player.name, profit, j === mine);
+        }
       }
+      sound(ownWin ? "win" : collected ? "pot" : "chip");
     };
-    const wins = (i, s, before) => {
-      if (!before || before.phase === "result" || s.phase !== "result" || table !== i) return;
+    // Count only fresh stakes, once per snapshot even when the practice bots bet together. Moving wagers
+    // into hands at the deal, topping up a stack and getting paid never put new chips on the felt.
+    const wagers = (s, before) => {
+      const count = BL.pokerChips.betCount;
+      let n = 0;
+      for (let j = 0; j < s.seats.length; j++) {
+        const p = s.seats[j], was = before.seats[j];
+        if (!p || !was || p.name !== was.name) continue;
+        if (s.phase === "bets") {
+          n += count(p.wager - was.wager, true);
+          for (let k = 0; k < R.SIDES.length; k++) n += count((p.sides?.[k] || 0) - (was.sides?.[k] || 0), true);
+        } else {
+          for (let k = 0; k < p.hands.length; k++) n += count(p.hands[k].bet - (was.hands[k]?.bet || 0), true);
+          for (let k = was.extras?.length || 0; k < (p.extras?.length || 0); k++) n += count(p.extras[k].bet, true);
+        }
+      }
+      if (n) sound("bet", n);
+    };
+    const changes = (i, s, before) => {
+      if (!before || before.phase === "result" || table !== i) return;
+      if (!document.hidden && s.round === before.round && s.version > before.version) wagers(s, before);
+      if (s.phase !== "result") return;
       if (models[i].dealer.busy) pendingWin = s;
       else award(i, s);
     };
@@ -615,7 +680,7 @@
       if (practice?.next && i === table && rules[i].setRules(practice.next)) { practice.bots = rules[i].setBots(practice.next.bots, botName(i)); practice.next = null; }
       views[i] = rules[i].snapshot(); revisions[i] = views[i].version;
       models[i].sync(views[i], checkpoint || (calm() ? "calm" : false)); directoryAt(i);
-      if (i === table && !link) wins(i, views[i], before);
+      if (i === table && !link && !checkpoint) changes(i, views[i], before);
       if (i === table) { if (mine >= 0 && !link) save(practiceRest + views[i].seats[mine].stack); paint(); }
     };
     const open = (i, chair=-1, check=null) => {
@@ -645,7 +710,7 @@
             checkingSeat = false;
             if (mine < 0 && !live.pending) movedSeat();
           }
-          wins(i, live.game, previous?.game);
+          changes(i, live.game, previous?.game);
           if (request >= 0) { const j = request; request = -1; if (live.leaving) send({ t: "sit", seat: j }); else if (mine < 0) { if (!R.canTake(live.game,j,false)) movedSeat(); else sit(j,seatCheck); } }
           paint();
         } });
@@ -664,6 +729,7 @@
     };
     const close = (lose = false) => {
       invitation = null; seatOffer.hidden = true; if (table >= 0) models[table].markChair(-1);
+      hideCallout(); calledRound = -2;
       if (table < 0 || closing) return;
       closing = true; const token = epoch++;
       for (const d of [rulesDialog, leaveDialog]) if (d.open) d.close();
@@ -807,6 +873,7 @@
         if (table === offer.table || open(offer.table)) { invitation = offer; paintChair(); }
       }
       clock += dt*1000;
+      if (calloutUntil && clock >= calloutUntil) hideCallout();
       if (table >= 0 && account !== presence()) close();
       followFloor();
       for (const [token, old] of departures) if (old.refused) { departures.delete(token); old.close(); cashReturned(); }
@@ -824,7 +891,7 @@
         if (sitPrompt.hidden !== taken) sitPrompt.hidden = taken;
       }
       for (let i = 0; i < places.length; i++) {
-        const dealer = models[i].dealer, changed = dealer.changed, cards = dealer.cards, riffles = dealer.riffles;
+        const dealer = models[i].dealer, changed = dealer.changed, cards = dealer.cards, riffles = dealer.riffles, landed = dealer.landed;
         const distance2 = (camera.position.x - places[i].x) ** 2 + (camera.position.z - places[i].z) ** 2;
         const focused = i === table || i === railAt;
         models[i].chipDetail(compact && !focused && distance2 > 14*14);
@@ -837,6 +904,8 @@
           if (pendingWin && !dealer.busy) {
             const result = pendingWin; pendingWin = null; award(i, result);
           }
+          // Early settlements (a bust, surrender or side bet) also have a hand sliding chips across the felt.
+          if (dealer.landed !== landed) sound("chip", dealer.landed - landed);
         }
         if (!secure || link && i === table || summaries[i] && i !== table) continue;
         const t = rules[i];
@@ -867,7 +936,7 @@
       }
       if (link && link.state !== lastLink) { lastLink = link.state; if (lastLink !== "live") busy = chosen = false; paint(); }
       if (!document.hidden && Date.now() >= lastPoll && offered() && !polling) {
-        lastPoll = Date.now() + 20000; poll();
+        lastPoll = Date.now() + 60000; poll();
       }
     };
     const poll = async () => {
