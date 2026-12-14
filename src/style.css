@@ -13283,7 +13283,7 @@ body:not([data-ui="next"]):has(#poker-now:not([hidden])) .mic-note { margin-top:
 }
 #poker .poker-music-close:hover, #poker .poker-music-close:focus-visible { background: #0006; border-color: var(--pk-accent); }
 .poker-music-eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 12px; }
-.poker-music-eq i { flex: 1; height: 35%; background: currentColor; border-radius: 1px; }
+.poker-music-eq i { flex: 1; height: 35%; background: currentColor; }
 .poker-music-eq i:nth-child(2) { --t: .7s; --d: -.45s; height: 70%; }
 .poker-music-eq i:nth-child(3) { --t: 1.1s; --d: -.2s; height: 50%; }
 .poker-music-eq i:nth-child(4) { --t: .8s; --d: -.65s; height: 85%; }
