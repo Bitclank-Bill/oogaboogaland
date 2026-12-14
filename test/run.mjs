@@ -44832,7 +44832,11 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       const tab = document.querySelector("#players-tab .tab-count");
       return { list, kinds, players: players === "0" ? "" : players, chat: chat === "0" ? "" : chat, tabBadge: tab.hidden ? "" : tab.textContent,
         total: total.hidden ? "" : total.textContent, breakdown: !panel.hidden, bell: bell.getAttribute("aria-label"),
-        rows: panel.hidden ? [] : [...document.querySelectorAll("#notifications-island li")].map((li) => li.textContent),
+        times: unread.lines.map(l => l.at),
+        rows: panel.hidden ? [] : [...document.querySelectorAll("#notifications-island li")].map(li => {
+          const time = li.querySelector("time");
+          return { text: li.querySelector(".notification-text")?.textContent, age: time?.textContent, at: Date.parse(time?.dateTime) / 1000 };
+        }),
         toast: toast.hidden ? "" : toast.textContent, toastTags: toast.children.length,
         shown: BL.sheet.visible(document.getElementById("players-panel")), said: W.said.slice() };
     };
@@ -44876,7 +44880,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   const { closed, opened, read, reopened } = notifications;
   record("join alerts: a closed tab shows its own count, and opening the bell lists every unread event, newest first, and reads them all: the counts and badges clear and nothing is left unread",
     closed.tabBadge === "2" && closed.total === "4" && !closed.breakdown
-      && opened.breakdown && opened.rows.join("|") === "2 new messages in The Commons|Cy signed in|<b>Bea</b> signed in" && opened.total === ""
+      && opened.breakdown && opened.rows.map(row => row.text).join("|") === "2 new messages in The Commons|Cy signed in|<b>Bea</b> signed in" && opened.total === ""
+      && opened.rows.every((row, i) => row.age && row.at === closed.times[i])
       && opened.players === "" && opened.chat === "" && opened.tabBadge === "" && opened.bell === "Notifications"
       && !read.breakdown && read.list.length === 0 && read.total === "" && reopened.players === "" && reopened.chat === "" && reopened.total === "",
     JSON.stringify(notifications));
