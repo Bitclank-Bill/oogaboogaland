@@ -302,9 +302,10 @@
     // the Ooga gets back is the one left. `petLast` carries the pet's own step into the centre without lag.
     const petAnchor = { x: 0, y: 0, z: 0 }, petLast = { x: 0, y: 0, z: 0 };
     let petFollowing = false;
-    // The pet branch takes every pointer before interact.js sees it, so it reads a two-finger pinch itself.
+    // The pet branch takes every pointer before interact.js sees it, so it reads a two-finger pinch itself;
+    // its gesture ids are negative, apart from interact.js's wheel ids.
     const petFingerA = { id: -1, x: 0, y: 0 }, petFingerB = { id: -1, x: 0, y: 0 };
-    let petPinchDist = 0;
+    let petPinchDist = 0, petPinchGesture = 0, petZoomSpent = null;
     const petPinch = (e) => {
       const a = petFingerA, b = petFingerB;
       const f = a.id === e.pointerId ? a : b.id === e.pointerId ? b : null;
@@ -316,7 +317,8 @@
       } else if (f) f.id = -1;
       if (a.id < 0 || b.id < 0) { petPinchDist = 0; return false; }
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (petPinchDist > 0 && d > 0) hooks.onZoom(petPinchDist / d);
+      if (!petPinchDist) petPinchGesture++;
+      else if (d > 0) hooks.onZoom(petPinchDist / d, -petPinchGesture);
       petPinchDist = d;
       return true;
     };
@@ -1492,8 +1494,9 @@
         || e.target !== canvas && e.button === 2 && (e.type === "pointerdown" || e.type === "pointermove" && (e.buttons & 2))) clearRightGesture();
     };
     const aimPointer = (e) => {
+      // Fingers are tracked with the menu open too, so one lifted under it frees its slot.
+      const pinching = petView?.active && active && e.pointerType !== "mouse" && petPinch(e);
       if (petView?.active && !menuOpen && active) {
-        const pinching = e.pointerType !== "mouse" && petPinch(e);
         if (!pinching && e.type === "pointermove" && (e.buttons || document.pointerLockElement === canvas)) {
           if (!petView.third) petView.turn(-e.movementX * .004, -e.movementY * .004);
           else {
@@ -2670,10 +2673,14 @@
       onZoom: (factor, gesture = null, px = null, py = null) => {
         if (menuOpen || factor === 1 || firstOnly) return;
         // As with the Ooga: zooming in past the nearest orbit goes into the pet's eyes, zooming out comes back.
+        // A gesture that crosses between the eyes and the orbit is spent, as the Ooga's is.
         if (petView?.active) {
-          if (!petView.third) { if (factor > 1 && petView.setThird(true)) petOrbitFromView(); }
+          if (gesture !== null && gesture === petZoomSpent) return;
+          const third = petView.third;
+          if (!third) { if (factor > 1 && petView.setThird(true)) petOrbitFromView(); }
           else if (factor < 1 && orbit.tDist <= DIST_MIN + 1e-3) petView.setThird(false);
           else orbit.tDist = clamp(orbit.tDist * factor, DIST_MIN, DIST_MAX);
+          if (petView.third !== third) petZoomSpent = gesture;
           return;
         }
         const now = performance.now(), direction = Math.sign(factor - 1);
