@@ -491,7 +491,10 @@
             for (let d = 0; d < composition.length; d++) for (let k = 0; k < composition[d]; k++) takeIn(d);
           }
         });
-        if (!settled) watching = s.round;
+        // (a round's first snapshot already settles its side bets, a natural paid at the deal or the whole round on a dealer
+        // blackjack, so a round is watched from the betting before it)
+        if (s.phase === "bets") watching = s.round + 1;
+        else if (!settled) watching = s.round;
         tidy();
         if (!dealer.sliding) showBank();
         occupied = s.seats;
