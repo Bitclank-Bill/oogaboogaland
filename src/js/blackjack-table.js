@@ -523,9 +523,10 @@
       moves.hidden = refill.hidden = !p; size.hidden = !p || !betting;
       for (const b of moves.children) {
         const a = b.dataset.bj;
-        // (insurance has its own two buttons while it is open, and the moves none)
+        // The bottom row is the one to act on in every phase: Bet, then Hit and Stand, with Double, Split and Surrender over
+        // them. Insurance, while it is open, takes the row above those, the moves showing under it not yet to be played.
         const insuring = s?.phase === "insurance";
-        b.hidden = (a === "bet") !== betting || (a === "insure" || a === "decline") !== insuring;
+        b.hidden = (a === "bet") !== betting || (a === "insure" || a === "decline") && !insuring;
         if (a === "bet") continue;
         if (a === "insure") text(b, p?.hands.length && R.score(p.hands[0].cards) === 21 ? "Even money (I)" : "Insurance " + say((p?.hands[0]?.bet || 0) / 2) + " (I)");
         const legal = may(a);
@@ -554,8 +555,8 @@
       text(note, live?.leaving ? "You leave when this round ends." : set?.awaiting ? set.host ? "" : "The host is choosing the table's rules." :
         short ? bring > 0 ? "Top up to bet: the minimum here is " + say(s.rules.min) + "." : live?.afar > 0 ? say(live.afar) + " of your chips are at another table. Stand up there, then top up." : "You have no chips left to bet." :
         !p ? "Choose a seat to play." : s.phase === "insurance" ? p.insure === null ? R.score(p.hands[0].cards) === 21 ?
-          "The dealer shows an ace: take even money, 1 to 1 now, or play on for 3 to 2." : "The dealer shows an ace. Insurance pays 2 to 1 if the dealer has blackjack." :
-          p.insure ? "Insured. The dealer checks once everyone has answered." : "The dealer checks once everyone has answered." : s.phase === "bets" ? (dealer.shuffling ? "Shuffling a new shoe · bets " : "Bets ") + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
+          "Even money pays 1 to 1 now, or play on for 3 to 2" : "Insurance pays 2 to 1 on a dealer blackjack" :
+          p.insure ? "Insured · the dealer checks once all have answered" : "The dealer checks once all have answered" : s.phase === "bets" ? (dealer.shuffling ? "Shuffling a new shoe · bets " : "Bets ") + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
         s.turn === mine && !dealer.busy ? (split ? "Playing hand " + (s.part+1) + " of " + hands : s.actions.includes("double") ? "Doubling adds " + say(p.hands[s.part].bet) : "") :
         s.shoe?.last ? "The cut card is out: the dealer shuffles after this hand." : "");
     };

@@ -43668,7 +43668,7 @@ scene("poker", { label: "mobile split hands", query: "character=portlandhodl", o
           const buttons = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => b.getClientRects().length);
           return box.innerText.includes("Your hand") && box.innerText.includes("Dealer 5♦") && box.innerText.includes("7 / 17") &&
             cards.map(c => c.textContent).join(" ") === "A♣ 6♣" && cards.every(accessible) &&
-            buttons.map(b => b.dataset.bj).join(",") === "hit,stand,double,surrender" &&
+            buttons.map(b => b.dataset.bj).join(",") === "double,surrender,hit,stand" &&
             buttons.every(b => !b.disabled && accessible(b) && b.getBoundingClientRect().height >= 44);
         };
         const closed = ordinary();
@@ -43682,7 +43682,7 @@ scene("poker", { label: "mobile split hands", query: "character=portlandhodl", o
     })()`);
     record("blackjack: the third split hand, soft total, upcard and every legal move are reachable and stand advances to hand four",
       result.visible && !result.scrolled && result.played === "stand" && result.third.includes("Hand 3 of 4") && result.third.includes("7 / 17") &&
-      result.third.includes("Dealer 5♦") && result.targets.join(",") === "hit,stand,double" && result.fourth.includes("Hand 4 of 4"), JSON.stringify(result));
+      result.third.includes("Dealer 5♦") && result.targets.join(",") === "double,hit,stand" && result.fourth.includes("Hand 4 of 4"), JSON.stringify(result));
     record("blackjack: ordinary cards and legal 44px moves stay reachable with the drawer closed and open, including surrender",
       result.closed && result.openDrawer && result.surrendered, JSON.stringify(result));
   }
