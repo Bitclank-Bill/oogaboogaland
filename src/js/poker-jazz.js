@@ -1583,7 +1583,7 @@
       // A flipped brush is held just behind the fan, its handle forward.
       // The left wrist rolls under the shaft from the traditional cradle to
       // the overhand grip as the brush turns, changing hands halfway round.
-      const gripAt=-.12,flipAt=.17,butt=-.239,flipTurn=Q.create(),wristRoll=2.135;
+      const gripAt=-.12,flipAt=.17,butt=-.239,flipTurn=Q.create(),wristRoll=2.135,thumbRoll=.94;
       return (x,y,z,yaw,dip,roll,take,carry,wood,bounce=0,guide=0,flip=0)=>{
         const stick=wood?woodNode:brushNode;
         if(held && held!==stick)park(held,held===woodNode?pocket:-pocket);
@@ -1641,7 +1641,10 @@
         }else Q.copy(q,stick.quaternion);
         // Let the handle roll in the left hand without canting the fan.
         if(side>0 && !wood){
-          Q.fromAxisAngle(turn,0,0,1,matched?-1-wristRoll*(1-flip):-.43*fly+wristRoll*flip);
+          // Once the mirrored fingers close, turn the palm down by the
+          // same amount as the right grip. Keep the wire fan in its plane.
+          const rollOver=matched?-1-wristRoll*(1-flip)+thumbRoll*ease(2*flip-1):-.43*fly+wristRoll*flip;
+          Q.fromAxisAngle(turn,0,0,1,rollOver);
           Q.multiply(q,q,turn);
         }
         if(click){
@@ -1694,8 +1697,8 @@
           }
           // Blend the thumb roll with the current stroke. Leading this turn
           // with the elbow would roll the palm twice on quick reversals.
-          const thumbUp=wood?.94+guide*(-.14*right[RIDE]-.23*right[HAT]+.2*right[RACK]+.55*right[SNARE])
-            :guide*(1.01*right[RIDE]+1.05*right[SNARE]+.94*right[HAT]);
+          const thumbUp=wood?thumbRoll+guide*(-.14*right[RIDE]-.23*right[HAT]+.2*right[RACK]+.55*right[SNARE])
+            :guide*(1.01*right[RIDE]+1.05*right[SNARE]+thumbRoll*right[HAT]);
           Q.fromAxisAngle(turn,0,0,1,.76*carryGrip+thumbUp*(1-carryGrip));
           Q.multiply(q,q,turn);
         }
