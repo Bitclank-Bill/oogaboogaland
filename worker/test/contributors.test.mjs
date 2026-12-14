@@ -1971,10 +1971,9 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   const forward = async () => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run); return f.posted; };
   const all = (state) => ["Character intake", "Character bundle safety", "Character identity ownership"].map((context) => `${context}:${state}`);
   assert.deepEqual(await forward(), all("success"), "a cleared PR's results carry onto its queued commit");
-  f.identity = [{ id: 2, app: { slug: "github-actions" }, conclusion: "success" }, ...f.identity.slice(1)];
-  f.identity.push({ id: 4, app: { slug: "github-actions" }, conclusion: "failure" });
-  assert.deepEqual(await forward(), all("failure"), "the newest identity run is the head's result");
-  f.identity.pop();
+  f.identity.push({ id: 2, app: { slug: "github-actions" }, conclusion: "failure" }, { id: 4, app: { slug: "github-actions" }, conclusion: "success" });
+  assert.deepEqual(await forward(), all("failure"), "a newer passing run of the same name never outvotes the checker's failure");
+  f.identity.splice(2);
   f.compare = "diverged";
   assert.deepEqual(await forward(), all("success"), "a PR changing no characters needs no update");
   f.files = [{ filename: "src/characters/owner.js" }];
