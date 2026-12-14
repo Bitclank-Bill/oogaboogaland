@@ -46322,6 +46322,9 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   await b.evaluate(`(() => {
     // The transient Controls coach expires independently of scene travel.
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    // Let the Factory coil light during warmup. The first departure then releases its five sparks
+    // before either snapshot, even when the first visit was too fast to see the lamp come on.
+    if (BL.scenes.hub.elapsed < 3) __ooga.advance(3 - BL.scenes.hub.elapsed, 1 / 60);
     const C = BL.contributors, at = Date.now(), stateFor = C.stateFor, hasRecentActivity = C.hasRecentActivity;
     C.stateFor = contributor => stateFor(contributor, at);
     C.hasRecentActivity = (contributor, repo) => hasRecentActivity(contributor, repo, at);
@@ -46436,9 +46439,15 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   };
   // A go() during a running transition is ignored: wait for swap, frames, animations and the fade first.
   const travel = (id) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
+  const visit = async (id) => {
+    const result = await travel(id);
+    if (id === "hub" && await b.evaluate('document.getElementById("message-log").textContent.includes("That arrival is blocked")'))
+      throw new Error("The return to the hub was blocked");
+    return result;
+  };
   const heapDetail = (a, z) => `objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
   const within = (a, z, share) => Math.abs(z.objects - a.objects) <= a.objects * share;
-  return { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches };
+  return { until, rendered, settled, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
 scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
@@ -46486,8 +46495,14 @@ scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [
       return () => { if (live) { live = false; __factoryLife.subscriptions--; } return off(); };
     };
   })()`);
-  // A legendary tip two seconds before each departure, so every visit leaves with cubes or bananas in the air.
-  const tip = (id) => b.evaluate(`(() => { const B = window.__ooga; window.BL.scenes.factory.onDonation({ id: "${id}", sats: 120000, handle: "soak", message: "", at: Date.now() }); B.advance(2, 1 / 30); const c = B.stats().cooker; return c.cubes + c.bananas + c.queued; })()`);
+  // Two matching tips give every visit the same message shape, including the repeat count's text node.
+  // Leave with the cooker's show in flight, two seconds after the tips.
+  const tip = (id) => b.evaluate(`(() => {
+    for (let i = 0; i < 2; i++) BL.scenes.factory.onDonation({ id: "${id}-" + i, sats: 120000, handle: "soak", message: "", at: Date.now() });
+    __ooga.advance(2, 1 / 30);
+    const c = __ooga.stats().cooker;
+    return c.cubes + c.bananas + c.queued;
+  })()`);
   // The new body's idle-time preparation (both forms' welds, the outfits' pieces) runs on real-time timers this soak's
   // simulated time does not wait for; made before the warming visit, whose departure records the workers' body pool the
   // later visits are held to, so neither the pool nor the heap counts it as retained by a visit.
