@@ -7,6 +7,7 @@ These are the only hosts outside the page's own origin that a visitor's browser 
 - The visitor's IP address, user agent and request time, as any browser request does. No host here gets cookies or credentials from us: no call sends credentials to another origin, and many set `credentials: "omit"` explicitly.
 - No page address. `src/index.html` sets `<meta name="referrer" content="no-referrer">`.
 - Nothing else unless the table says so. None of these requests names the visitor, their account, their Ooga or where they are on the island.
+- Voice is the one exception that carries a person's own content: their microphone audio and the voices they hear go through Cloudflare (the last row), only while they have voice on.
 
 The content policy in `src/index.html` lets fetches and sockets reach any `https:` or `wss:` host, an owner decision so the feeds can be polled. Audio is limited to the two radio streams below, and images to the page itself and `data:` URLs. Scripts, styles and fonts never come from another origin.
 
@@ -25,6 +26,7 @@ The content policy in `src/index.html` lets fetches and sockets reach any `https
 | `stream.noderunnersradio.com` | `dsb-radio.js`, `dsb-audio.js` | Noderunners Radio's audio stream, outdoors in DSB Land when music is on, respecting mute and the browser's play rules, with a Play button when the browser asks for one | While it plays | A cache-busting timestamp |
 | `noderunnersradio.com` | `dsb-tv.js` | DSB TV: now playing and history, polled at most every 15 s and only while the TV screen is in view or the TV is open; song search; a song request's Lightning invoice and its payment status | Polling while watched; the rest only on the visitor's action | The text typed into search; the chosen song (artist, title, source, track id) when requesting it; the invoice's payment hash while its status is checked, until queued or 15 minutes |
 | `s2.radio.co`, `public.radio.co` | `timechain-party-radio.js` | The Block Party's EDM Sessions stream and its now-playing status | While the Block Party radio plays | Nothing |
+| `stun.cloudflare.com`, `turn.cloudflare.com`, Cloudflare Realtime SFU | `voice.js`, `src/ooga-chat/ooga-chat-media.js` | Voice chat on the island and in Ooga Chat: STUN finds a route, a TURN relay over TLS on port 443 is offered when a direct path is blocked, and the SFU carries the media. Every SFU session and the relay's short-lived credentials are set up through the site's Worker (`/api/voice/*`, `worker/src/sfu.js`), so the page never holds Cloudflare credentials | Only while the visitor has voice on (a signed-in player who turned it on, or an Ooga Chat member in a chat) | The visitor's microphone audio while unmuted, and the session's media: the voices it receives come back the same way. Nothing in the page or the Worker records it (no `MediaRecorder` anywhere in voice) |
 
 Plain links (citations, shop and project pages) open only when a visitor follows them, so they aren't listed. Neither are images credited to another site, such as Stackchain Magazine's art or Without Rulers' products, which ship as `data:` images.
 
