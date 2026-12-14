@@ -24054,7 +24054,25 @@ const mineTunnelCamera = { name: "mine tunnel camera", why: "regression: walking
       window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" }));
       legs.push({ wall, from: z0, to: +p.z.toFixed(2), off: +off.toFixed(2), jump: +jump.toFixed(3), step: +step.toFixed(3), dist: +o.dist.toFixed(2), pitch: +o.pitch.toFixed(2) });
     }
-    return { dug: M.state.dug, legs }; })()`);
+    // The eye can end inside the wall, or clear the near face and look through the far jamb.
+    const blocked = [];
+    for (const wall of [0, -20]) for (const [from, x, z] of [[0.05, 6.1, -0.45], [0.2, 9, -2], [-0.7, -9, 1.5], [-0.25, 6, -1]]) {
+      p.x = o.tx = o.target.x = 0;
+      p.z = o.tz = o.target.z = wall + from;
+      o.yaw = o.tYaw = Math.atan2(x, z - from);
+      o.pitch = o.tPitch = 0.12;
+      o.dist = o.tDist = Math.hypot(x, z - from) / Math.cos(o.pitch);
+      B.advance(0.2, 1 / 60);
+      const t = B.camera.target;
+      const back = Math.max(wall - 0.5, Math.min(t.z, C.z)), front = Math.min(wall, Math.max(t.z, C.z));
+      if (back > front) continue;
+      for (const face of [back, front]) {
+        const k = C.z === t.z ? 1 : (face - t.z) / (C.z - t.z);
+        if (Math.abs(t.x + k * (C.x - t.x)) >= 1.8 || t.y + k * (C.y - t.y) >= 3.4) blocked.push({ wall, from, x, z, face });
+      }
+    }
+    return { dug: M.state.dug, legs, blocked }; })()`);
+  record("mine tunnel camera: angled views clear both faces of the rock at each opening", !r.blocked.length, JSON.stringify(r.blocked));
   const ok = r.dug === 2 && r.legs.every((l) => (l.from - l.wall) * (l.to - l.wall) < 0 && Math.abs(l.to - l.from) > 8 && l.off < 0.5 && l.jump < 0.25);
   record("mine tunnel camera: walking through each dug tunnel, deeper and back, the camera behind the Ooga never jumps on a frame", ok, JSON.stringify(r));
 } };
