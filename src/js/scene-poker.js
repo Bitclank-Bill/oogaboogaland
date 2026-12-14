@@ -5433,11 +5433,23 @@
     renderOpts.heavyOverdraw = !compactFloor.matches && salon<0 && pilot.player===avatar &&
       (cabin || avatar.root.position.x>BL.pokerRailway.edge-9 && camera.target.x>=camera.position.x-.2*Math.abs(camera.target.z-camera.position.z));
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
+    // The upper rail can pin the trailing eye against the walker's back.
+    // Keep the sweep intact and clear only the local view until the boom
+    // extends again. A small dead band avoids flicker along the curved rail.
+    const held=avatar.root.cameraOwners?.has(basement);
+    if(held || inLowerCore){
+      const eye=camera.position,a=avatar.root.position;
+      const crowded=inLowerCore && pilot.player===avatar && !avatar.camp.seat &&
+        !galleryLifts.moving && pilot.view!=="first-person" &&
+        Math.hypot(eye.x-a.x,eye.y-a.y-.58,eye.z-a.z)<(held?1.24:1.08);
+      S.hideFromCamera(avatar.root,basement,crowded);
+    }
     basement.visible=inLowerCore;
     room.hall.aquarium.setDeep(inLowerCore);
     if(inLowerCore){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm);
       basement.reef.update(elapsed,calm,basement.ocean.scatter);
+      basement.mobiles.update(elapsed,calm);
       basement.quantum.update(dt,calm,basement.ocean.scatter);
       suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
     }
