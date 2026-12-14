@@ -43047,11 +43047,13 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
       last=now;
     };
     const back=step("w","z",0,seam),steady=jump<.5,hall=step("a","x",22) && Math.abs(p.y-player.baseY)<.02;
-    const T=BL.pokerTerrace,r=player.bodyRadius,{booth}=BL.pokerClub;
+    const T=BL.pokerTerrace,r=player.bodyRadius,{booth,wall}=BL.pokerClub;
     const portrait=booth.x===32 && booth.z===19 && booth.cameraZ<booth.z &&
       T.clear(32,17,32,18,r) && !T.clear(32,18,32,19,r) && !T.clear(32,14,32,booth.cameraZ,r);
     const liftApproach=T.clear(33,-14,33,-21,r);
-    return {portrait,liftApproach,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
+    const wallApproach=T.clear(wall.x+3,wall.z,wall.x+1,wall.z,r) &&
+      !T.clear(wall.x+1,wall.z,wall.x,wall.z,r);
+    return {portrait,liftApproach,wallApproach,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
       rail:!T.promenadeClear(-26-BL.pokerFloor.WEST_EXTENSION,0,-29-BL.pokerFloor.WEST_EXTENSION,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),deck,
       widths:Math.abs(G.TERRACE.out-G.SILL.outer-3.5)<1e-6 && Math.abs(G.TERRACE.endOut-G.SILL.endOuter-3.4)<1e-6};
   })()`);

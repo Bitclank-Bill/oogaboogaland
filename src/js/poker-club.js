@@ -1,9 +1,11 @@
-// The public portrait court and terrace weather.
+// The public portrait court, winners wall and terrace weather.
 (() => {
   "use strict";
   const BL=window.BL, M=BL.models, S=BL.scene, tau=2*Math.PI;
-  const brass="#c3995f", edge="#f0c888", copper="#a66240", dark="#30272a", opal="#ffe7b4";
+  const brass="#c3995f", edge="#f0c888", copper="#a66240", dark="#30272a", enamel="#244b43", opal="#ffe7b4";
   const booth=Object.freeze({x:32,z:19,cameraZ:19-3.52});
+  // Face the terrace from its hall-side edge, clear of the lift approach.
+  const wall=Object.freeze({x:27,z:-18});
   const box=(x,y,z,w,h,d,color,emissive=.18)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const turn=(x,y,z,profile,color,n=12,emissive=.25)=>M.moved(M.lathe({profile,segments:n,color,emissive}),x,y,z);
   const node=(root,geometry,x=0,y=0,z=0)=>{
@@ -56,6 +58,53 @@
     stand.push(M.moved(lens,0,1.39,-.43));
     return node(court,M.merge(...stand),0,0,booth.z-booth.cameraZ);
   };
+  const displayFrame=M.cached(()=>{
+    const p=[box(0,1.72,0,5.28,3.42,.32,dark),box(0,3.26,.19,5.46,.17,.13,brass),
+      box(0,3.59,0,3.38,.42,.27,copper),word("WALL OF FAME",.052,0,3.59,.17),
+      word("TONIGHT'S WINS",.033,0,3.02,.21),box(0,.25,.04,5.48,.22,.51,copper)];
+    for(let i=0;i<3;i++){
+      const x=(i-1)*1.68;
+      p.push(box(x,1.59,.21,1.53,2.20,.16,brass),box(x,1.59,.30,1.44,2.11,.07,enamel),
+        box(x,1.61,.355,1.25,.021,.026,edge),box(x,.94,.355,1.25,.021,.026,brass),
+        M.moved(BL.factoryModels.smoothBitcoin(.32,.032,brass,.61),x,2.21,.38));
+      for(const side of [-1,1])for(let j=0;j<4;j++){
+        const dx=side*(.23+.033*j); p.push(beam(x+dx,2.02+j*.071,.36,x+dx+side*.079,2.08+j*.071,.36,.027,brass));
+      }
+    }
+    return M.merge(...p);
+  });
+  const chars=M.scopedMap();
+  const glyph=ch=>{
+    if(chars.has(ch))return chars.get(ch);
+    const rows=BL.jumbotronFont.FONT[ch] || BL.jumbotronFont.FONT["?"], g=M.geometry();
+    if(rows) for(let y=0;y<rows.length;y++) for(let x=0;x<5;x++) if(rows[y]&(16>>x)){
+      const a=x/6,b=1-y/6,step=.154;
+      M.face(g,[[a,b],[a,b-step],[a+step,b-step],[a+step,b]].map(([u,v])=>M.pushVert(g,u,v,0)),[252,214,151],{emissive:.85});
+    }
+    chars.set(ch,g);return g;
+  };
+  const line=(parent,x,y,width,max,faceZ=.374)=>{
+    const cells=Array.from({length:max},()=>node(parent,null));
+    return value=>{
+      const str=String(value).toUpperCase().slice(0,max),step=Math.min(.133,width/Math.max(1,str.length));
+      cells.forEach((n,j)=>{
+        n.visible=j<str.length && str[j]!==" ";
+        if(!n.visible)return;
+        n.geometry=glyph(str[j]); Object.assign(n.scale,{x:step,y:step,z:1});
+        Object.assign(n.position,{x:x+(j-str.length/2)*step,y,z:faceZ});
+      });
+    };
+  };
+  const fameWall=(root)=>{
+    const n=node(root,displayFrame(),wall.x,0,wall.z), rows=[]; n.rotation.y=Math.PI/2;
+    for(let i=0;i<3;i++){
+      const x=(i-1)*1.68;
+      rows.push([line(n,x,1.77,1.32,16),line(n,x,1.26,1.30,16),line(n,x,.71,1.30,12)]);
+    }
+    return wins=>rows.forEach(([name,amount,table],i)=>{
+      const row=wins[i]; name(row?row.name:"OPEN");amount(row?row.amount+" CHIPS":"");table(row?(row.game==="blackjack"?"BLACKJACK ":"TABLE ")+(row.table+1):"");
+    });
+  };
   const weather=(root,lite)=>{
     // A few banks of snow beyond the terrace rail, all flakes in each bank share a single mesh.
     const random=BL.math.mulberry32(7721), banks=[], flecks=[];
@@ -86,6 +135,7 @@
       breath.position.x=bx+dx*u*.67;breath.position.z=bz+dz*u*.67;breath.position.y=by+u*.21;
     };
   };
-  const fixtures=[{x:booth.x,z:booth.z,hx:2.06,hz:.32},{x:booth.x,z:booth.cameraZ,hx:.45,hz:.47}];
-  BL.pokerClub=Object.freeze({booth,fixtures,portraitCourt,weather});
+  const fixtures=[{x:booth.x,z:booth.z,hx:2.06,hz:.32},{x:booth.x,z:booth.cameraZ,hx:.45,hz:.47},
+    {x:wall.x,z:wall.z,hx:.29,hz:2.74}];
+  BL.pokerClub=Object.freeze({booth,wall,fixtures,portraitCourt,fameWall,weather});
 })();
