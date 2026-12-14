@@ -4497,7 +4497,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
   [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
-  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
+  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
@@ -23194,21 +23194,30 @@ const arcadeHostedDrop = { name: "arcade hosted drop cabinet", refuse: "/js/drop
   record("arcade hosted: a refused Ooga Drop download returns from the cabinet without a fade or held controls, and Space at the same cabinet asks again and opens the game", recovered && refused && opened && asked === 2, JSON.stringify({ recovered, refused, opened, asked, fetched: site.fetched }));
 } };
 // The factory's code refused while the Ooga walks into the 2 o'clock shield, as offline or after a redeploy.
-const factoryHostedShield = { name: "factory hosted shield", refuse: "/js/factory-scene-", why: "regression: a refused factory download sent the Ooga back still inside the shield, which entered again on the same step, looping fade, toast and fetch with no frame of control", run: async (b, site) => {
-  await b.evaluate(`(() => { const B = window.__ooga, a = B.cavemen.get("portlandhodl"), slot = window.BL.caves.slots.find((s) => s.scene === "factory"), m = B.mouths.find((m) => m.id === slot.id), along = window.BL.factoryModels.SHIELD_Z + 0.6; if (B.crew.player !== a) B.pilot.possess(a); B.pilot.navigate({ position: { x: m.x + Math.sin(m.ry) * along, y: m.floorY, z: m.z + Math.cos(m.ry) * along }, yaw: m.ry, pitch: 0.2, dist: 5 }); B.advance(0.5, 1 / 60); window.__mouth = { x: m.x, z: m.z, ry: m.ry }; })()`);
-  const inKey = await b.evaluate(`(() => { const m = window.__mouth; return [-Math.sin(m.ry), -Math.cos(m.ry)]; })()`);
-  const asked = () => site.fetched.filter(chunkOf("factory-scene")).length;
+const hostedShield = id => ({ name: id + " hosted shield", refuse: "/js/" + id + "-scene-", why: "regression: a failed download left the Ooga in the shield, looping fade, toast and fetch with no frame of control", run: async (b, site) => {
+  const inKey = await b.evaluate(`(() => {
+    const B = __ooga, a = B.cavemen.get("portlandhodl"), factory = ${id === "factory"};
+    const m = factory ? B.mouths.find(m => m.id === BL.caves.slots.find(s => s.scene === "factory").id) : B.bifrost.site.portal;
+    const along = factory ? BL.factoryModels.SHIELD_Z + 0.6 : 0.9, sx = Math.sin(m.ry), sz = Math.cos(m.ry);
+    if (B.crew.player !== a) B.pilot.possess(a);
+    B.pilot.navigate({ position: { x: m.x + sx * along, y: m.floorY, z: m.z + sz * along }, yaw: m.ry, pitch: 0.2, dist: 5 });
+    B.advance(0.5, 1 / 60);
+    return [-sx, -sz];
+  })()`);
+  const asked = () => site.fetched.filter(chunkOf(id + "-scene")).length;
   await walkToward(b, inKey[0], inKey[1], 0.8);
-  const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent.includes("could not be opened")', 15000);
+  const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && document.querySelector("#message-log li:last-child:not([data-gone])")?.children[1].textContent.includes("could not be opened")', 15000);
   await b.sleep(4000);
   const refused = { asked: asked(), ...await b.evaluate(`({ scene: __ooga.scene, transitioning: __ooga.transitioning, driving: !!__ooga.pilot.player })`) };
   site.refused.length = 0;
   dropRefusals(b);
   await walkToward(b, -inKey[0], -inKey[1], 0.8);
   await walkToward(b, inKey[0], inKey[1], 0.8);
-  const entered = await untilPage(b, 'B.scene === "factory" && !B.transitioning', 15000);
-  record("factory hosted: a refused factory download sends the Ooga back once, driving, until it steps out of the shield, and walking back in opens the hall", notified && refused.asked >= 1 && refused.asked <= 2 && refused.scene === "hub" && !refused.transitioning && refused.driving && entered && asked() > refused.asked, JSON.stringify({ notified, refused, entered, fetched: site.fetched }));
-} };
+  const entered = await untilPage(b, `B.scene === ${JSON.stringify(id)} && !B.transitioning`, 15000);
+  record(`${id} hosted: a refused ${id} download sends the Ooga back once, driving, until it steps out of the shield, and walking back in opens the hall`,
+    notified && refused.asked >= 1 && refused.asked <= 2 && refused.scene === "hub" && !refused.transitioning && refused.driving && entered && asked() > refused.asked,
+    JSON.stringify({ notified, refused, entered, fetched: site.fetched }));
+} });
 // The hub reaches first play without constructing an unrelated cabinet game.
 const hubHostedOptionalGame = { name: "hub hosted optional game", refuse: "/js/cloud-hopper-", why: "rule: an island visit leaves Cloud Hopper unloaded, and its real cabinet can recover from a refused download without losing its actor", run: async (b, site) => {
   const cold = await b.evaluate(`({ absent: !BL.cloudHopper && !document.querySelector(".cloud-hopper-panel"), scene: __ooga.scene, frames: __ooga.renderedFrames })`);
@@ -23338,7 +23347,7 @@ const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/
     again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === 1 && there.fromTube <= 0.5 && there.facing <= 0.3,
     JSON.stringify({ again, opened, there, asked: asked() }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
   tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
     const site = await hostedSite();
