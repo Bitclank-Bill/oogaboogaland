@@ -617,7 +617,9 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const passed = (context) => latest.get(context)?.state === "success" && latest.get(context).creator?.login === bot;
     const runs = (await gh.api(`commits/${pr.head.sha}/check-runs?check_name=${encodeURIComponent(IDENTITY_STATUS)}&filter=latest`)).check_runs
       .filter((check) => check.app?.slug === "github-actions");
-    const identity = passed(IDENTITY_STATUS) || runs.length > 0 && runs.every((check) => check.conclusion === "success");
+    // Each pull_request_target event runs the checker again on the same head, and a newer event cancels an older run:
+    // the newest run is the result.
+    const identity = passed(IDENTITY_STATUS) || runs.length > 0 && runs.reduce((a, b) => b.id > a.id ? b : a).conclusion === "success";
     if (!passed(STATUS) || !passed(BUNDLE_STATUS) || !identity) return refuse(`PR #${number}'s head has not passed the character checks`);
     if (!["ahead", "identical"].includes((await gh.api(`compare/${commit.parents[0].sha}...${pr.head.sha}?per_page=1`)).status)
       && (await gh.list(`pulls/${number}/files`, 30)).some(touchesCharacters)) return refuse("Character changes are checked against rock as it is: Update branch, then queue again");

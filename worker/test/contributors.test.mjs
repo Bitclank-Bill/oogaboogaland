@@ -1957,7 +1957,7 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   const run = { head_branch: `gh-readonly-queue/rock/pr-7-${base}`, head_sha: queued, head_repository: { full_name: repo } };
   const f = { entries: [{ headCommit: { oid: queued }, pullRequest: { number: 7, headRefOid: head } }], compare: "ahead", files: [{ filename: "src/js/hud.js" }],
     statuses: [{ context: "Character intake", state: "success", creator: { login: bot } }, { context: "Character bundle safety", state: "success", creator: { login: bot } }],
-    identity: [{ app: { slug: "github-actions" }, conclusion: "success" }], posted: [] };
+    identity: [{ id: 3, app: { slug: "github-actions" }, conclusion: "success" }, { id: 1, app: { slug: "github-actions" }, conclusion: "cancelled" }], posted: [] };
   const gh = { repo, queue: async () => f.entries,
     list: async (url) => url === `commits/${head}/statuses` ? f.statuses : url === "pulls/7/files" ? f.files : assert.fail(url),
     api: async (url, method, data) => {
@@ -1971,6 +1971,10 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   const forward = async () => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run); return f.posted; };
   const all = (state) => ["Character intake", "Character bundle safety", "Character identity ownership"].map((context) => `${context}:${state}`);
   assert.deepEqual(await forward(), all("success"), "a cleared PR's results carry onto its queued commit");
+  f.identity = [{ id: 2, app: { slug: "github-actions" }, conclusion: "success" }, ...f.identity.slice(1)];
+  f.identity.push({ id: 4, app: { slug: "github-actions" }, conclusion: "failure" });
+  assert.deepEqual(await forward(), all("failure"), "the newest identity run is the head's result");
+  f.identity.pop();
   f.compare = "diverged";
   assert.deepEqual(await forward(), all("success"), "a PR changing no characters needs no update");
   f.files = [{ filename: "src/characters/owner.js" }];
