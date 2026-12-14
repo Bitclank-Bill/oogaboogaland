@@ -17592,6 +17592,14 @@ dialog.poker-chips > p:empty { display:none; }
   color:var(--pk-text); background:linear-gradient(160deg,#24404f,var(--pk-surface) 55%,var(--pk-deep)); border:1px solid var(--pk-accent); border-radius:var(--ui-r); box-shadow:0 0 22px #9fdcff33; }
 .htlc-card::backdrop { background:#050c10bf; }
 .htlc-card:focus { outline:none; }
+#poker #den-quantum { --pk-accent:#efbf80; background:linear-gradient(145deg,#143947,#0a1823 74%); }
+#den-quantum small { display:block; margin-bottom:8px; font-size:11px; letter-spacing:.1em; color:#efbf80; }
+#poker #den-quantum button[aria-pressed="true"] { border-color:#79f1f0; background:#23505c; color:white; }
+#poker #den-quantum [data-measure] { background:#efbf80; color:#211509; font-weight:700; }
+#den-quantum strong { flex:1; border-top:3px solid; padding-top:6px; font:600 19px ui-monospace,monospace; }
+#den-quantum [data-zeros] { color:#76efff; }
+#den-quantum [data-ones] { color:#ffb568; }
+#den-quantum [data-result] { min-height:4.4em; }
 #poker #den-suite { --pk-surface:#193b30; --pk-deep:#142821; --pk-accent:#d7b46b; --pk-bright:#fff2d6; max-height:86dvh; overflow:auto; }
 #poker #den-suite input { text-transform:none; letter-spacing:normal; }
 #poker #den-suite [data-suite-body] span { flex:1 1 42%; overflow-wrap:anywhere; }
