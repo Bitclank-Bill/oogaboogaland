@@ -3935,7 +3935,7 @@
     blocked: "Aim at a window", none: "Aim at a window", far: "Too far: walk closer to the glass", speed: "Too far: walk closer to the glass",
     near: "Too close: step back from the glass", low: "Aim higher", high: "Aim lower" };
   let carry = null, flyer = null, walker = null, returns = null, cleared = null, blockers = null, reticle = null, musicPlaque = null;
-  let shownTrack = null;
+  let shownTrack = null, shownMusic = "jazz";
   const DIR = { x: 0, y: 0, z: 0 }, CROSS = { x: 0, y: 0, z: 0 }, SPOT = { x: 0, z: 0 };
   // The reticle's two looks (a pane a throw would go through, and one it would not) and the twinkle's, made once a page.
   let markGeo = null;
@@ -4239,10 +4239,10 @@
     if (walker.npc) { dropNode(walker.npc); walker.npc = null; }
     room.glazing.reset();
   };
-  // The lounge music's credits board, on the playing track's page.
+  // The music dialog for the program the Ooga hears loudest: the jazz floor's records, or the High Rollers quartet's movements.
   const openCredits = () => {
-    const board = BL.pokerHud.creditsBoard(audio.credits), np = audio.nowPlaying, k = np ? [...audio.loungeTracks, ...BL.pokerMusicSpace.quartet].findIndex(t => t.key === np.key) : 0;
-    board.go(Math.max(0, k)); hud.openBoard(board);
+    panel.openMusic({ jazz: { kind: BL.pokerJazzProgram ? "jazz" : "lounge", tracks: audio.loungeTracks }, classical: { kind: "quartet", tracks: BL.pokerMusicSpace.quartet } },
+      audio.nowPlaying, audio.loudest);
   };
   // Whether the visitor's Ooga stands within 1.2 m of a gaming table's edge (they are for watching; the act button there
   // only says so).
@@ -4415,7 +4415,7 @@
       ready: false, hint: "", keys: matchMedia("(pointer: coarse)").matches ? "Aim with the right stick. Throw, or Put down to let go." : "Aim with the camera · Space or Throw throws · Esc puts down" };
     flyer = { npc: null, flight: C.createFlight(), id: -1, seed: 0, shattered: false };
     walker = { npc: null, route: new Float32Array(48), n: 0, i: 0, phase: 0, rise: 0, back: false, fromX: 0, fromY: 0, fromZ: 0, toX: 0, toY: 0, toZ: 0 };
-    returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); shownTrack = null;
+    returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); shownTrack = null; shownMusic = "jazz";
     selected = session.selected; pendingStand = session.pendingStand;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (seatTable >= 0) selected = seatTable;
@@ -5278,10 +5278,10 @@
     }
     audio.wingbeats(salon===0?salons.heirlooms.hummingbird:null,currentSalon(),heard.y+1.1);
     // The dominant track follows the elevator mix, including when the listener mutes music.
-    const playing = audio.nowPlaying;
-    if (playing !== shownTrack) {
-      shownTrack = playing;
-      panel.nowPlaying(playing);
+    const playing = audio.nowPlaying, loudest = audio.loudest;
+    if (playing !== shownTrack || loudest !== shownMusic) {
+      shownTrack = playing; shownMusic = loudest;
+      panel.nowPlaying(playing, loudest);
     }
     crowdBodies.length = 0;
     if (avatar.root.visible) { ownBody.x = avatar.root.position.x; ownBody.z = avatar.root.position.z; ownBody.radius = avatar.bodyRadius; crowdBodies.push(ownBody); }
