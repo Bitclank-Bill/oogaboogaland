@@ -42116,6 +42116,8 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
       && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
 } };
 scene("poker", { label: "chapel book", query: "character=portlandhodl&room=lounge", steps: [{ name: "Book of Blocks", why: "playthrough: read the chapel book, light a memorial and look through the observatory", run: async b => {
+  // The book exists while the entrance portrait is still being fitted. The lamp bases refresh only in the visible chapel.
+  const shown = await untilPage(b, "BL.scenes.poker.debug.poker.chapelShown && !document.hidden");
   const result=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,P=D.poker,H=P.salons.heirlooms,s=BL.chain.snapshot,prior=s.headers;
     const book=H.items.find(i=>i.title==="Book of Blocks"),dialog=document.querySelector(".lounge-heirloom");
@@ -42147,7 +42149,7 @@ scene("poker", { label: "chapel book", query: "character=portlandhodl&room=loung
     }finally{s.headers=prior;H.away();}
   })()`);
   record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
-    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify(result));
+    shown && result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify({shown,...result}));
 } }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
