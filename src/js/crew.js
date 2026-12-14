@@ -513,7 +513,9 @@
         if ((hop.t += dt / hop.air) >= 1) { hop.t = 0; hop.air = 0; hop.wait = hop.rest; }
         return hop.v;
       }
-      if ((hop.wait -= dt) > 0 || !(want > 0.05)) return 0;
+      if ((hop.wait -= dt) > 0) return 0;
+      hop.blocked = false;
+      if (!(want > 0.05)) return 0;
       const set = hurry ? HOP.hurry : HOP, v = Math.max(want, HOP.min), full = clamp(v * set.reach, HOP.shortest, set.longest);
       const length = Math.min(full, d + lead * clamp(set.air * full / v, HOP.airMin, HOP.airMax));
       if (length < (exact ? 0.05 : HOP.least)) return 0;
@@ -522,7 +524,7 @@
       hop.v = length / hop.air; hop.t = 0; hop.high = Math.min(set.high, length * HOP.arc);
       return hop.v;
     };
-    const landHop = (hop) => { if (hop) hop.air = hop.t = hop.wait = 0; };
+    const landHop = (hop) => { if (hop) { hop.air = hop.t = hop.wait = 0; hop.blocked = false; } };
     const resetPetRun = (pet) => {
       pet.running = pet.ownerRunning = false;
       pet.ownerPace = pet.runMix = pet.runDelay = 0;
@@ -560,7 +562,7 @@
       pet.eye = bounds ? { x: bounds.center[0], y: bounds.max[1] * 0.84, z: bounds.max[2] * 0.82 } : { x: 0, y: 0.18, z: 0 };
       if (node.skins?.neck) pet.python = BL.pythonPet.create(cave);
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
-      pet.hop = node.hop && !node.reptile ? { t: 0, air: 0, wait: 0, rest: 0, v: 0, high: 0 } : null;
+      pet.hop = node.hop && !node.reptile ? { t: 0, air: 0, wait: 0, rest: 0, v: 0, high: 0, blocked: false } : null;
       measurePetRun(pet);
       resetPetRun(pet);
       pet.floorAt = (x, z, y) => groundAt(x, z, y, y, cave);
@@ -838,6 +840,9 @@
           }
         }
         const pace = pet.hop ? hopSpeed(pet.hop, dt, pet.speed, d, pet.ownerPace, pet.running, !!(hold || beside)) : pet.speed;
+        // A hop cut short by a wall stays blocked through the rest of its arc and its pause, all of it time stuck, until
+        // it may take off again (`hopSpeed`).
+        let blocked = !!pet.hop?.blocked;
         if (pace > 0.01) {
           const step = Math.min(pace * dt, d), nx = pet.x + Math.sin(pet.course) * step, nz = pet.z + Math.cos(pet.course) * step;
           const floor = groundAt(nx, nz, pet.feet + PET_STEP, pet.feet + PET_STEP, cave);
@@ -845,17 +850,18 @@
             && walkable(pet.x, pet.z, nx, nz, pet.feet, PET_HEIGHT, cave)
             && walkable(nx, nz, nx, nz, floor, PET_HEIGHT, cave) && !keptOff(pet, nx, nz, floor)) {
             pet.x = nx; pet.z = nz; distance = step; moving = true;
-            pet.feet = floor; pet.stuck = 0;
-          } else {
-            // A running companion gets longer to recover before using the checked placement by its owner.
-            pet.speed = 0;
-            if (pet.hop) pet.hop.v = 0;
-            if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
-              && (hold?.walk || Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind)
-              && placePet(cave, tx, tz, level, face, spots)) {
-              pet.stuck = 0;
-              resetPetRun(pet);
-            }
+            pet.feet = floor; pet.stuck = 0; blocked = false;
+            if (pet.hop) pet.hop.blocked = false;
+          } else { blocked = true; pet.speed = 0; }
+        }
+        if (blocked) {
+          // A running companion gets longer to recover before using the checked placement by its owner.
+          if (pet.hop) { pet.hop.v = 0; pet.hop.blocked = true; }
+          if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
+            && (hold?.walk || Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind)
+            && placePet(cave, tx, tz, level, face, spots)) {
+            pet.stuck = 0;
+            resetPetRun(pet);
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
