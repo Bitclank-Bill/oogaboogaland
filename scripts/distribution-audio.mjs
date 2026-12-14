@@ -87,16 +87,17 @@ export function stageQuartet(root, out) {
   // Offline score alignment belongs only to the hosted concert. Keep its
   // timeline out of the portable Minuet and out of the AAC cache key.
   const parts = JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"));
-  // The recorded violin and cello tuning between pieces (CREDITS.md), fetched once the quartet starts.
-  mkdirSync(join(out, "audio"), { recursive: true });
+  // The recorded violin and cello tuning between pieces (CREDITS.md), fetched once the quartet starts. They go in the
+  // program's own hashed folder, under its one immutable _headers rule (Cloudflare reads at most 100).
+  const recordings = publishMusic(out, "quartet", program), folder = JSON.parse(recordings).url;
   const tuning = {};
   for (const take of ["violin", "cello"]) {
     const bytes = readFileSync(join(root, "src/audio/quartet", `tuning-${take}.mp3`));
-    const name = `quartet-tuning-${take}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
-    writeFileSync(join(out, "audio", name), bytes);
-    tuning[take] = "/audio/" + name;
+    const name = `tuning-${take}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
+    writeFileSync(join(out, folder, name), bytes);
+    tuning[take] = folder + name;
   }
-  return "\nwindow.BL.pokerMusicSpace.recordings = " + publishMusic(out, "quartet", program) + ";" +
+  return "\nwindow.BL.pokerMusicSpace.recordings = " + recordings + ";" +
     "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";" +
     "\nwindow.BL.pokerMusicSpace.tuning = " + JSON.stringify(tuning) + ";";
 }
