@@ -448,20 +448,20 @@
     const SAID = { Blackjack: "Pays 3 to 2", Bust: "Over 21", Push: "Your bet comes back", Surrender: "Half your bet back", Forfeit: "You left the hand" };
     const callOut = (s, dealer) => {
       const p = s.seats[mine];
-      if (!p?.hands.length || dealer.busy) return;
       let fresh = 0;
-      p.hands.forEach((h, k) => { if (h.outcome) fresh |= 1 << k; });
+      p?.hands.forEach((h, k) => { if (h.outcome) fresh |= 1 << k; });
       if (calledRound === -2 || calledRound !== s.round) { calledMask = calledRound === -2 ? fresh : 0; calledRound = s.round; }
+      if (!p?.hands.length || dealer.busy) return;
       fresh &= ~calledMask;
       if (!fresh) return;
       calledMask |= fresh;
       const hands = p.hands.filter((_, k) => fresh & 1 << k), net = hands.reduce((n, h) => n + h.paid - h.bet, 0);
-      const house = R.score(s.dealer), houseSays = house > 21 ? "the dealer busts" : "the dealer's " + house;
+      const house = R.score(s.dealer), houseSays = house > 21 ? ", the dealer busts" : " against the dealer's " + house;
       if (hands.length === 1) {
         const h = hands[0], n = R.score(h.cards);
         text(calloutHead, h.outcome === "Blackjack" ? "Blackjack!" : h.outcome === "Win" ? "You win" : h.outcome === "Lose" ? "You lose" : h.outcome);
         text(calloutLine, (p.hands.length > 1 ? "Hand " + (p.hands.indexOf(h) + 1) + " · " : "") +
-          (SAID[h.outcome] ? (h.outcome === "Bust" ? n + ", " + SAID.Bust.toLowerCase() : SAID[h.outcome]) : n + " against " + houseSays));
+          (SAID[h.outcome] ? (h.outcome === "Bust" ? n + ", " + SAID.Bust.toLowerCase() : SAID[h.outcome]) : n + houseSays));
       } else {
         text(calloutHead, net > 0 ? "You win" : net < 0 ? "You lose" : "Even");
         text(calloutLine, p.hands.map((h, k) => fresh & 1 << k ? "Hand " + (k + 1) + " " + h.outcome : "").filter(Boolean).join(" · "));
