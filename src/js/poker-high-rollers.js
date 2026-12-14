@@ -377,7 +377,7 @@
     parts.push(turned([[0,3.12],[.083,3.14],[.15,3.18],[.13,3.20],[0,3.21]],edge),prisms);
     return BL.pokerMarble.staticMesh(M.merge(...parts));
   };
-  const build=(root,lite)=>{
+  const build=(root,lite,prepare)=>{
     const PM=BL.pokerModels,kit=PM.geometry(),solids=[],parts=[],seats=[],dealers=[];
     const add=(parent,geometry,x=0,y=0,z=0,yaw=0)=>{
       const n=S.createNode({geometry,position:{x,y,z},rotation:{x:0,y:yaw,z:0}});
@@ -386,6 +386,7 @@
     const box=(x,y,z,w,h,d,color,emissive=0)=>parts.push(M.box({w,h,d,color,emissive,offset:{x,y,z}}));
     const block=(x,z,w,d)=>solids.push({x:x-BL.pokerSalons.ROOMS[2].x,z:z-centerZ,w,d});
     const deck=add(root,null,0,BL.rollerMotion.height,0);
+    deck.visible=false;
     const lampHeight=deck.position.y+3.16*lampRise;
     const lights=places.flatMap(q=>[q.x,lampHeight,q.z,9,2.12,1.71,1.23,0]);
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
@@ -410,9 +411,9 @@
         add(table.root,blackjackBand);
         for(const b of BL.blackjackFloor.blocks([q]))block(b.x,b.z,b.hx,b.hz);
       }else{
-        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,kit,{rim:kit.rim,felt:kit.felt},pokerChair,base);
+        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,kit,{rim:kit.rim,felt:kit.felt},pokerChair,base,true);
         view.highRoller=true;view.stand.visible=false;
-        pokerTables.push(view);dealers.push(view.agent);
+        pokerTables.push(view);
         add(view.root,apron);
         block(x,z+PM.DEALER_Z,.45,.46);
         block(x,z,PM.WALK_A,PM.WALK_B);
@@ -462,7 +463,52 @@
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
-    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
+    // The tables stay live while the dealer models and concert staff are away.
+    const tables=pokerTables.concat(blackjack);
+    function* buildStaff(slice){
+      const surfaces=new Set();
+      const collect=node=>{
+        if(lite || !prepare)return;
+        if(node.geometry)surfaces.add(node.geometry);
+        for(const child of node.children)collect(child);
+      };
+      for(const table of tables){
+        const z=table.deal?PM.DEALER_Z:BL.blackjackFloor.DEALER_Z;
+        const agent=table.agent=PM.dealerAgent(table.root,kit,z);
+        (table.deal || table.dealer).setAgent(agent);
+        if(table.deal)dealers.push(agent);
+        collect(agent.root);
+        yield* BL.buildTasks.pause(slice);
+      }
+      yield* concert.setup(slice,collect);
+      for(const geometry of surfaces){
+        prepare(geometry);
+        yield* BL.buildTasks.pause(slice);
+      }
+    }
+    const staff=BL.doorReady.create({code:"poker",scope:"poker",steps:buildStaff});
+    const dispose=()=>{
+      staff.reset();
+      concert.dispose();
+      for(const table of tables){
+        if(!table.agent)continue;
+        (table.deal || table.dealer).setAgent(null);
+        table.agent.dispose();
+        table.agent=null;
+      }
+      dealers.length=0;
+    };
+    let keepUntil=0;
+    const showDeck=(visible,near,elapsed)=>{
+      // Finish before the first exposed frame, including a restored rooftop visit.
+      // Keep a short return trip or a camera dipping below the ice from rebuilding.
+      if(visible || near){
+        keepUntil=elapsed+30;
+        if(!staff.ready)staff.step(visible?Infinity:2);
+      }else if(staff.phase!=="idle" && elapsed>=keepUntil)dispose();
+      deck.visible=visible && staff.ready;
+    };
+    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights),showDeck,dispose};
   };
   // Front and rear faces run between the two rounded sides of the lift.
   const shaftSlab=(half,height,thickness,color,door)=>{
@@ -869,7 +915,10 @@
     const lit=add(push,chevron("#c5ffff",1),0,0,.029);
     lit.visible=false;
     lower.wear.bend("R",0);lower.poseManaged(1,x+postX,0,z+half+.75,-.48,0,false,true);
-    let intercept=0,lastGrab=0,lastPress=0,returnAt=null;
+    // `intercept` runs 0 (at his post) to 1 (across the door) at INTERCEPT_RATE a second, eased in and out, and `guardX`
+    // follows the visitor along the door at no more than SIDESTEP m/s, so he steps across rather than lunging.
+    const INTERCEPT_RATE=.8,SIDESTEP=1.6;
+    let intercept=0,guardX=NaN,lastGrab=0,lastPress=0,returnAt=null;
     const look={headYaw:0};
     // Face the destination before stepping. If another visitor approaches, steer to the
     // doorway from the guard's current position. Finish the turn in place at the post.
@@ -892,9 +941,12 @@
       const press=callTime<0?0:easePress(callTime/.70)*(1-easePress((callTime-.92)/.78));
       lit.visible=callTime>=.70;
       push.position.z=.048-.014*(press===1?1:0);
-      const prev=intercept,next=prev+Math.sign(Number(block)-prev)*Math.min(Math.abs(Number(block)-prev),dt*2.4);
-      intercept=next;
-      const stopX=Math.max(.7-doorHalf,Math.min(doorHalf-.7,visitorX-x)),px=x+postX+(stopX-postX)*next,pz=z+half+.75-.42*next;
+      const prevK=intercept,nextK=prevK+Math.sign(Number(block)-prevK)*Math.min(Math.abs(Number(block)-prevK),dt*INTERCEPT_RATE);
+      intercept=nextK;
+      const prev=prevK*prevK*(3-2*prevK),next=nextK*nextK*(3-2*nextK);
+      const wantX=Math.max(.7-doorHalf,Math.min(doorHalf-.7,visitorX-x));
+      guardX=Number.isFinite(guardX)?guardX+Math.sign(wantX-guardX)*Math.min(Math.abs(wantX-guardX),dt*SIDESTEP):wantX;
+      const stopX=guardX,px=x+postX+(stopX-postX)*next,pz=z+half+.75-.42*next;
       const dx=visitor.x-px,dz=visitor.z-pz,d2=dx*dx+dz*dz,yaw=-.48*(1-next);
       if(shaft && now<shaft.release)returnAt=shaft.release;
       if(grab || press || !shaft && returnAt!==null && now<returnAt)returnAt=null;
