@@ -714,10 +714,12 @@
   const WELCOME = params.get("welcome") === "1" || params.get("welcome") !== "0" && !params.has("nosim");
   let welcomeTimer = 0;
   const openCurtain = () => {
-    curtain.addEventListener("transitionend", (e) => {
-      if (e.target === curtain && e.propertyName === "opacity") curtain.remove();
-    });
     curtain.dataset.open = "true";
+    // A cancelled or disabled fade never fires transitionend. Only wait for the curtain itself, not its spinner.
+    const fade = curtain.getAnimations().find((animation) => animation.transitionProperty === "opacity");
+    const uncover = () => curtain.remove();
+    if (fade) fade.finished.then(uncover, uncover);
+    else uncover();
   };
   const frameInterval = () => {
     const interval = fpsCap > 0 ? 1000 / fpsCap : 0;
