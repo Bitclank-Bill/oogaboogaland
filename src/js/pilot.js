@@ -302,6 +302,24 @@
     // the Ooga gets back is the one left. `petLast` carries the pet's own step into the centre without lag.
     const petAnchor = { x: 0, y: 0, z: 0 }, petLast = { x: 0, y: 0, z: 0 };
     let petFollowing = false;
+    // The pet branch takes every pointer before interact.js sees it, so it reads a two-finger pinch itself.
+    const petFingerA = { id: -1, x: 0, y: 0 }, petFingerB = { id: -1, x: 0, y: 0 };
+    let petPinchDist = 0;
+    const petPinch = (e) => {
+      const a = petFingerA, b = petFingerB;
+      const f = a.id === e.pointerId ? a : b.id === e.pointerId ? b : null;
+      if (e.type === "pointerdown") {
+        const free = f || (a.id < 0 ? a : b.id < 0 ? b : null);
+        if (free) { free.id = e.pointerId; free.x = e.clientX; free.y = e.clientY; }
+      } else if (f && e.type === "pointermove") {
+        f.x = e.clientX; f.y = e.clientY;
+      } else if (f) f.id = -1;
+      if (a.id < 0 || b.id < 0) { petPinchDist = 0; return false; }
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (petPinchDist > 0 && d > 0) hooks.onZoom(petPinchDist / d);
+      petPinchDist = d;
+      return true;
+    };
     const stopPet = () => {
       if (!petView?.active) return;
       petView.stop();
@@ -1475,7 +1493,8 @@
     };
     const aimPointer = (e) => {
       if (petView?.active && !menuOpen && active) {
-        if (e.type === "pointermove" && (e.buttons || document.pointerLockElement === canvas)) {
+        const pinching = e.pointerType !== "mouse" && petPinch(e);
+        if (!pinching && e.type === "pointermove" && (e.buttons || document.pointerLockElement === canvas)) {
           if (!petView.third) petView.turn(-e.movementX * .004, -e.movementY * .004);
           else {
             orbit.tYaw -= e.movementX * 4e-3;
@@ -1621,6 +1640,7 @@
         if (petView.active) stopPet();
         else if (!crew.sleeping && petView.start(player(), !closeWanted)) {
           if (petView.third) petOrbitFromView();
+          petFingerA.id = petFingerB.id = -1; petPinchDist = 0;
           controls.reset(); releaseTriggerButton(); handoff.cancel(); restoreHead();
           crew.stopBurst(player()); crew.releaseSwing(player(), true);
           crew.steer(0, 0); crew.thrust(false); crew.holdRocketJump(false);
