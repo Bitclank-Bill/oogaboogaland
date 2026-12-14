@@ -5789,6 +5789,7 @@
     return { targets: count };
   };
   const liveGeometry = set => { if (rollerBeam) rollerBeam.liveGeometry(set); if (room) { for (const t of gameTables || room.tables) t.agent?.liveGeometry(set); for (const t of room.blackjack) t.agent.liveGeometry(set); room.games.liveGeometry(set); for (const cashier of room.cashiers) cashier.liveGeometry(set); } if (chips) chips.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set); if (crowd) crowd.liveGeometry(set);
+    if (journey) journey.liveGeometry(set);
     // The night's ship, its puffs and the shooting stars hidden between their runs.
     if (cosmos) cosmos.liveGeometry(set); };
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };

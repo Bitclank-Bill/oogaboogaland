@@ -375,7 +375,7 @@
       add(parent,wall);add(parent,ribs);add(parent,halo,0,0,.52);
     };
   };
-  const shoreline=function* (root,lite,prepareGeometry){
+  const shoreline=function* (root,lite,scenery){
     const rand=BL.math.mulberry32(2109),banks=[],buildings=[],shadows=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
     const massif=yield* R.alpine(lite);
     for(let i=0;i<5;i++){
@@ -598,11 +598,9 @@
     for(const side of [-1,1])for(let j=-2;j<=2;j++)bay(add(cutting,null,side*5.86,1.88,j*4,-side*pi/2));
     cutting.visible=false;
     yield;
-    // These alternatives replace the mounted scenery inside the cutting.
-    // Include the later chapters even for a first trip through the train.
-    if(prepareGeometry)for(const g of [...skies.slice(1),...landmarks.slice(1),mill,towers]){
-      prepareGeometry(g,true);yield;
-    }
+    // Include every chapter in preparation and the director's live set.
+    // Otherwise its minute sweep evicts the skies between tunnel changes.
+    scenery.push(...skies,...landmarks,town,mill,towers);
     // Wrap each row outside both panes. Relative speeds convey distance.
     const pass=(nodes,spacing,offset,p,distance)=>{
       const span=nodes.length*spacing*.5;
@@ -789,7 +787,7 @@
     };
   };
   const E=BL.pokerExhibits;
-  const build=function* (parent,lite,stamps,vapour,prepareGeometry){
+  const build=function* (parent,lite,stamps,vapour,prepareGeometry,scenery=[]){
     const root=add(parent,null,cab),joinery=marquetry(lite),exhibits=[],guests=[];
     root.visible=false;
     const {carpet,spill,medal,floorPanel}=BL.pokerRailway;
@@ -1051,7 +1049,7 @@
         bays[i].visible=dz<=5.2 || (3.12-2.78)*(dz-5.2)<=(2.78+x)*10.4;
       }
     };
-    const vista=yield* shoreline(root,lite,prepareGeometry);
+    const vista=yield* shoreline(root,lite,scenery);
     const regulator=yield* BL.pokerRailwayModels.regulator(archiveRoom,lite,stamps);
     const reveal=()=>echo("NIGHT SERVICE","ELEVEN PUNCHES");
     if(stamps===E.sealMask)reveal();
@@ -1082,7 +1080,8 @@
     // Use the same time slices as construction. Upload each shared mesh
     // and its artwork once before the first walk, including hidden rooms.
     if(prepareGeometry){
-      const stack=[root],seen=new Set();
+      const stack=[root],seen=new Set(scenery);
+      for(const g of scenery){prepareGeometry(g,true);yield;}
       while(stack.length){
         const node=stack.pop(),g=node.geometry;
         for(const child of node.children)stack.push(child);
