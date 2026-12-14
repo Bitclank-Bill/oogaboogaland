@@ -27,16 +27,14 @@
     const say = n => n.toLocaleString("en-US");
     // The panel's height, for the rows over it to stand clear (style.css, as the poker seat's own). It keeps the tallest it
     // has been at this width this visit (`reserved`: the betting controls, as a rule), so the moves, the insurance question
-    // and the bet sizes take the same room and the rows over them stay put from phase to phase. Not on a short screen
-    // (style.css, max-height 520px), whose panel shows only what the moment needs and has no room to spare.
-    const short = window.matchMedia("(max-height: 520px)");
+    // and the bet sizes take the same room and the rows over them stay put from phase to phase.
     let reserved = 0, reservedWidth = 0;
     const unreserve = () => { reserved = reservedWidth = 0; actions.style.minHeight = ""; };
     const measure = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
       const h = actions.offsetHeight, w = actions.offsetWidth;
       if (!h) return;
-      if (w !== reservedWidth || short.matches) { unreserve(); reservedWidth = w; }
-      if (h > reserved && !short.matches) { reserved = h; actions.style.minHeight = h + "px"; }
+      if (w !== reservedWidth) { unreserve(); reservedWidth = w; }
+      if (h > reserved) { reserved = h; actions.style.minHeight = h + "px"; }
       document.documentElement.style.setProperty("--poker-actions-h", h + "px");
     }) : null;
     measure?.observe(actions);
@@ -253,13 +251,15 @@
       });
       return { box, lines };
     };
-    // The list scrolls once the hands are more than it holds: it keeps the player whose turn it is in sight, else the visitor.
+    // The list scrolls once the hands are more than it holds: it keeps the player whose turn it is in sight, else the visitor,
+    // and of a row of split hands taller than the list the hand being played.
     // (until the visitor scrolls it themselves, as the panel round it settles too: `rowsResized`)
     const rowList = panel.querySelector("[data-bj-rows]");
     let followed = "", followRow = -1;
     const keepInSight = () => {
-      const li = followRow >= 0 && playerRows[followRow].li;
+      let li = followRow >= 0 && playerRows[followRow].li;
       if (!li || li.hidden || rowList.scrollHeight <= rowList.clientHeight) return;
+      if (li.offsetHeight > rowList.clientHeight) li = li.querySelector("[data-turn]") || li;
       const top = li.getBoundingClientRect().top - rowList.getBoundingClientRect().top + rowList.scrollTop, bottom = top + li.offsetHeight;
       if (top < rowList.scrollTop) rowList.scrollTop = top - 4;
       else if (bottom + 6 > rowList.scrollTop + rowList.clientHeight) rowList.scrollTop = bottom + 6 - rowList.clientHeight;
@@ -308,35 +308,6 @@
         o.el.setAttribute("aria-label", (split ? "Hand " + (k + 1) + " of " + hands : own ? "Your hand" : (p.name || "Ooga") + "'s hand") + (active ? own ? ", your move" : ", their move" : ""));
       });
     });
-    const decision = panel.querySelector(".bj-decision"), handTitle = decision.querySelector("[data-bj-active-hand]");
-    const handCards = decision.querySelector("[data-bj-active-cards]"), otherHands = decision.querySelector("[data-bj-other-hands]");
-    const upcard = decision.querySelector("[data-bj-dealer-card]"), activeTotal = decision.querySelector("[data-bj-active-total]");
-    const cardName = c => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
-    const showDecision = (s, p, dealer) => {
-      decision.hidden = !p || s.phase !== "players" || s.turn !== mine || !p.hands[s.part];
-      if (decision.hidden) return;
-      const k = s.part, h = p.hands[k], cards = dealer.shown(1 + mine * R.HANDS + k).filter(Number.isInteger);
-      const house = dealer.shown(0)[0];
-      text(upcard, "Dealer " + (Number.isInteger(house) ? cardName(house) : "…"));
-      const title = p.hands.length === 1 ? "Your hand" : "Hand " + (k + 1) + " of " + p.hands.length;
-      text(handTitle, title + " · " + say(h.bet) + " chips");
-      const key = cards.join(",");
-      if (handCards.dataset.cards !== key) {
-        handCards.dataset.cards = key;
-        handCards.replaceChildren(...cards.map(c => {
-          const face = document.createElement("span"); face.textContent = cardName(c);
-          face.dataset.red = String(c >= 13 && c < 39); face.setAttribute("aria-label", BL.pokerCards.label(c)); return face;
-        }));
-      }
-      text(activeTotal, cards.length ? total(cards, h.done) : "Dealing");
-      otherHands.hidden = p.hands.length === 1;
-      if (otherHands.hidden) return;
-      text(otherHands, p.hands.map((other, j) => {
-        if (j === k) return "";
-        const shown = dealer.shown(1 + mine * R.HANDS + j).filter(Number.isInteger);
-        return "H" + (j + 1) + " " + (shown.length ? total(shown, other.done) : "…") + (other.done ? " ✓" : "");
-      }).filter(Boolean).join("   "));
-    };
     const showBoard = (b, cards, name, active = false, done = false, outcome = "") => {
       cardRow(b.five, cards, 5); b.name.textContent = name; b.el.toggleAttribute("data-turn", active);
       const text = total(cards, done); b.total.textContent = outcome ? text + " · " + outcome : text;
@@ -545,7 +516,6 @@
       pick.hidden = !ready || !s || mine >= 0;
       text(panel.querySelector('[data-bj="leave"]'), p ? "Stand up" : "Walk away");
       paintChair(); showOptions();
-      showDecision(s, ready && p, dealer);
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
       text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
       s.seats.forEach((_, j) => { seatButtons[j].disabled = !R.canTake(s,j,!link); });
