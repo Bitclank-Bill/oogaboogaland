@@ -135,6 +135,20 @@ test("the fixed lift front admits a body only through the open cutout below the 
   assert.equal(M.frontClear(lift.x-4,face-.1,lift.x+4,face-.1,6,h,r,0),false);
   assert.equal(M.frontClear(lift.x-4,face-2,lift.x+4,face+2,6,h,r,0),false);
 });
+test("both vacant landings guard the full curved cabin but allow a step back out",()=>{
+  for(const floor of [0,M.height]){
+    const away={floor:M.height-floor},outside=player(1,lift.x,floor,floor?lift.deckExitZ:lift.floorExitZ);
+    const dz=floor?-2.6:2.6,edge=lift.cabinHalfAt(dz);
+    for(const [x,z] of [[0,dz],[3,0],[-3,0],[edge-.01,dz],[-edge+.01,dz]]){
+      const inside=player(1,lift.x+x,floor,lift.z+z);
+      assert.equal(R.vacantEntry(away,outside,inside,1000),true);
+      assert.equal(R.vacantEntry(away,inside,outside,1000),false);
+      assert.equal(R.vacantEntry({floor},outside,inside,1000),false);
+    }
+    for(const x of [edge+.01,-edge-.01])
+      assert.equal(R.vacantEntry(away,outside,player(1,lift.x+x,floor,lift.z+dz),1000),false);
+  }
+});
 test("the upper exit opens at docking and the rope closes before descent",()=>{
   const {z,west,middle,east}=M.stanchion,pose={},start=1000;
   for(const boarding of [0,M.board]){
