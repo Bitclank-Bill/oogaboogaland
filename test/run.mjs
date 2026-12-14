@@ -34541,10 +34541,11 @@ const sphereApproach = { name: "timechain approach", why: "playthrough: an Ooga 
     }
     path &&= samples > 20 && Math.hypot(route[0].x, route[0].z) < B.path.ringOuterRadius;
     const at = c.root.position;
-    return { name: c.traits.name, fromDoors: local(at) - SP.THRESHOLD, across: Math.abs((at.x - p.x) * T.cos - (at.z - p.z) * T.sin), feet: at.y - c.baseY, floor: p.y, failures, path,
+    return { name: c.traits.name, fromDoors: local(at) - SP.THRESHOLD, keypad: T.gate.nearKeypad(at.x, at.y - c.baseY + 1.1, at.z),
+      across: Math.abs((at.x - p.x) * T.cos - (at.z - p.z) * T.sin), feet: at.y - c.baseY, floor: p.y, failures, path,
       edge: S.supportAt(edgeX, edgeZ, p.y, p.y, c), area: document.getElementById("area-label") ? document.getElementById("area-label").textContent : "", x: at.x, z: at.z };
   })()`);
-  record("timechain approach: the Ooga arrives on the bridge square to the closed doors, both shores are walkable to them and the edge has no invisible floor", result.name === "portlandhodl" && result.fromDoors > 1.5 && result.fromDoors < 4.5 && result.across < 1.2 && Math.abs(result.feet - result.floor) < 0.12 && !result.failures.length && result.edge < -50, JSON.stringify(result));
+  record("timechain approach: the Ooga arrives on the bridge square to the closed doors, both shores are walkable to them and the edge has no invisible floor", result.name === "portlandhodl" && result.fromDoors > 1.5 && result.fromDoors < 4.5 && result.across < 1.2 && result.keypad && Math.abs(result.feet - result.floor) < 0.12 && !result.failures.length && result.edge < -50, JSON.stringify(result));
   record("timechain approach: the painted path connects the meadow ring to the bridge over the terraces", result.path);
   await holdKey(b, "d", 0.4);
   const moved = await b.evaluate(`(() => { const c = __ooga.pilot.player; return { x: c.root.position.x, z: c.root.position.z, feet: c.root.position.y - c.baseY }; })()`);
