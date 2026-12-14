@@ -121,6 +121,11 @@
     add(stone,cx,-89,11,pi);add(stone,1,-42,67,pi,.84,.84);
     add(ruin,-13,-41,67,.27).rotation.z=-.21;
     const sanctuary=add(dial(2.9,gold),cx,-85.5,10.1,pi);sanctuary.rotation.x=pi/2;
+    const halo=[],stud=pack([dot(0,0,0,.125,blue)]);
+    for(let j=0;j<21;j++){
+      const a=tau*j/21;
+      halo.push(add(stud,cx+3.19*Math.sin(a),-85.5+3.19*Math.cos(a),9.91));
+    }
     const door=pack([box(0,0,0,3.17,7,.36,bronze),...[-1,0,1].map(i=>box(i*1.23,0,-.22,.11,7,.16,gold))]);
     for(const s of [-1,1])gates.push(add(door,cx+s*1.6,-85.4,9.53));
     const link=block(),chain=[];
@@ -166,7 +171,7 @@
     // Rounded piles of basalt, coral fans and a tilted lantern mast anchor the wreck and ruins.
     const drift=[],floor=drum(0,-11,0,1,10,"#0f3050",.74,11);
     for(const [x,z] of [[-13,67],[1,67]]){
-      const foot=add(floor,x,-41,z,0,7.7,4.7);
+      const foot=add(floor,x,-40.95,z,0,7.7,4.7);
       foot.scale.y=.98;
       for(let k=0;k<24;k++){
         const a=tau*k/24,u=x+Math.cos(a)*6.87,v=z+Math.sin(a)*3.47,h=.62+rand()*.84;
@@ -197,7 +202,9 @@
       plate.scale.z=.09;
       add(pack([box(0,0,0,3,.024,1.37,gold),box(0,.017,0,2.88,.018,1.25,dark)]),cx,y+.012,41);
     }
-    const update=(t,age,unlock,calm)=>{
+    const update=(t,age,unlock,calm,signals)=>{
+      for(let j=0;j<halo.length;j++)halo[j].visible=!!(signals>>j&1);
+      sanctuary.glow=1+unlock*.35;
       for(let i=0;i<turbines.length;i++)turbines[i].rotation.z=t*(i%2?.29:-.33);
       for(let i=0;i<steam.length;i++){
         const {plume,y}=steam[i],u=(t*.42+i*.13)%1;
@@ -222,7 +229,7 @@
       head.rotation.y=1.5*pi-.66+k*tau;
       for(let i=0;i<links.length;i++)links[i].glow=age>=10 && age<20 && (calm || Math.abs(age-11-i*.64)<.66)?2.3:1;
     };
-    return {links,update,gates,subs,bots,turbines,wave,coin};
+    return {links,update,gates,subs,bots,turbines,wave,coin,halo};
   };
   BL.pokerOceanModels=Object.freeze({buildSteps});
 })();

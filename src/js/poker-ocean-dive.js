@@ -37,7 +37,7 @@
     const panel=document.getElementById("den-dive"),find=q=>panel.querySelector(q);
     const title=find("h3"),desc=find("p"),meter=find("small"),scan=find("[data-scan]"),log=find("details"),record=find("output");
     const rehearsal=find("[data-play]");
-    let mask=0,index=0,pilot=null,chain=null,elapsed=0,count=0,last=-1,unlocked=0;
+    let tour=false,mask=0,index=0,pilot=null,chain=null,elapsed=0,count=0,last=-1,unlocked=0;
     const persist=!new URLSearchParams(location.search).has('debug');
     if(persist)try{
       const v=Number(localStorage.getItem(key));
@@ -59,7 +59,7 @@
       const site=sites[Math.floor(index/3)],entry=site[2+index%3],seen=mask>>index&1;
       title.textContent=site[0]+" · "+entry[0];
       desc.textContent=seen?entry[1]:"Scan this signal to light the sanctuary. Find all 21 to open the doors.";
-      if(mask===all && index===20)desc.textContent="All 21 signals found. The Genesis Sanctuary is open. Look below the threshold for the seal.";
+      if(mask===all && index===20)desc.textContent="All 21 signals found. The Genesis Sanctuary is open. The 21 lights around the seal are yours.";
       scan.textContent=seen?(index===20 && mask!==all?"Find missed":"Next signal"):"Scan "+(index+1);
       const i=focus(),b=chain.headers[i];
       log.hidden=!b || !seen;log.open=false;
@@ -72,10 +72,11 @@
       if(index===1 && seen)desc.textContent+=" "+(ocean.fresh?Math.round(ocean.inflow)+" vB/s.":"Feed idle. Illustrative current.");
       last=-1;status();panel.scrollTop=0;
     };
-    const visit=i=>{index=(i+21)%21;elapsed=0;draw();};
+    const visit=i=>{tour=false;index=(i+21)%21;elapsed=0;draw();};
     const click=e=>{
       const button=e.target.closest("button");
       if(!button)return;
+      tour=false;
       if(button===scan){
         if(mask>>index&1){
           let next=(index+1)%21;
@@ -84,10 +85,10 @@
         }else{
           mask|=1<<index;count++;ocean.ping++;
           if(persist)try{localStorage.setItem(key,String(mask));}catch{}
-          draw();
+          if(mask===all)visit(20);else draw();
         }
       }else if(button===rehearsal){
-        ocean.replay(chain.headers[0].height,BL.net.serverNow()/1000);visit(0);
+        ocean.replay(chain.headers[0].height,BL.net.serverNow()/1000);visit(0);tour=true;
       }else if(button.hasAttribute("data-site"))visit((Math.floor(index/3)+Number(button.dataset.site))*3);
       else if(button.hasAttribute("data-whale")){ocean.summon(BL.net.serverNow()/1000);visit(0);}
       else panel.close();
@@ -116,11 +117,22 @@
       p.x=a[0]+(index%3-1)*(i>=0?.69:1.48);p.y=a[1]+travel*1.6;p.z=a[2]-travel*2;
       if(l)p.y=l.y+.15+travel*.6;
       q.x=l?l.x:a[3];q.y=(l?l.y:a[4])-1.16;q.z=l?l.z:a[5];
-      if(mask===all && index===20){
-        // Rise inside the shaft until the entire seal is in the upper viewport.
-        const lift=Math.max(0,(unlocked-.36)/.64);
-        p.y+=lift*20;p.z-=lift*7;p.x+=(a[0]-p.x)*lift;
-        q.y-=lift*5;q.z-=lift*16;
+      if(index>=18){
+        p.z=-4-travel;p.y=-84.8+travel;p.x=-6+(index%3-1)*.46;
+        q.y=-88.2;q.z=10;
+      }
+      // Replay uses cuts between safe berths. Do not move the camera on a live
+      // arrival, or take it back after the visitor selects another signal.
+      if(tour && !calm && ocean.rehearsal){
+        const age=ocean.age;
+        if(age>=3 && age<10){
+          p.x=-6;p.y=-23;p.z=-15;q.x=-6;q.y=-27;q.z=0;
+        }else if(age>=10 && age<15){
+          const head=models.links[0].position;
+          p.x=-6;p.y=-32;p.z=0;q.x=head.x;q.y=head.y-1.7;q.z=head.z;
+        }else if(age>=15 && age<20){
+          p.x=-6;p.y=-21;p.z=39;q.x=-6;q.y=-21;q.z=54;
+        }
       }
       status();
     };
@@ -129,7 +141,7 @@
       if(mask===all)unlocked=calm?1:Math.min(1,unlocked+dt*.53);
       return unlocked;
     };
-    return {near,use,view,close,update,get region(){return panel.open?Math.floor(index/3):-1;},get count(){return count;},get open(){return panel.open;},dispose(){close();release();}};
+    return {near,use,view,close,update,get mask(){return mask;},get region(){return panel.open?Math.floor(index/3):-1;},get count(){return count;},get open(){return panel.open;},dispose(){close();release();}};
   };
   BL.pokerOceanDive=Object.freeze({create});
 })();

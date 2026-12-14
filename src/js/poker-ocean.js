@@ -49,7 +49,7 @@
     };
     const replay=(height,now)=>{
       if(!current.rehearsal && now-when<25)return;
-      current.height=height;current.rehearsal=true;when=now;
+      current.height=height;current.age=0;current.rehearsal=true;when=now;
     };
     const summon=now=>{preview=now;};
     const update=(dt,now,calm)=>{
@@ -59,8 +59,8 @@
       const tide=now-preview<85?now-preview+58:now%900;
       approach+=((current.visitor?1:0)-approach)*Math.min(1,dt*.46);
       life.update(t,dive.region>0?200:calm?(tide<141?60:200):tide,calm,calm?0:approach);
-      models.update(t,age,dive.update(dt,calm),calm);
-      current.scatter=!calm && age>3 && age<12?Math.sin(pi*(age-3)/9):0;
+      models.update(t,age,dive.update(dt,calm),calm,dive.mask);
+      current.scatter=!calm && age>3 && age<12?Math.sin(pi*.5*Math.min(1,(age-3)/1.5,(12-age)/6)):0;
       current.dim=1-.53*current.scatter;
       const storm=calm?0:Math.max(0,Math.cos(t*.103))**36;
       for(let i=0;i<pools.length;i++){
@@ -77,7 +77,7 @@
         n.visible=burst || i<4+Math.round(rate*15);
         if(!n.visible)continue;
         const a=i*2.4+t*.21,arc=i*.48+age*.43;
-        p.x=-6+((calm?0:distance)+i*17)%69-34.5;
+        p.x=-6+((calm?0:distance)+i*27)%69-34.5;
         p.y=-6-(i*7%24)+Math.sin(a);p.z=54+4*Math.sin(2*a);
         if(fold){
           p.x+=(Math.cos(arc)*11-6-p.x)*fold;

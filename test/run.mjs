@@ -42849,6 +42849,84 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     hops.every(v=>Math.abs(v.lid-v.floor-12.6)<.001 && v.eye<=v.lid-.21),JSON.stringify(hops));
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
+  const sea=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
+    const {life,models,schools}=o,whale=life.leviathan.body;
+    const kinds=new Set(life.shoal.map(v=>v.kind)),sample=t=>o.update(.1,t,false);
+    sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.turbines[0].rotation.z;
+    sample(958);
+    const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
+      models.subs[0].position.x!==sub && models.turbines[0].rotation.z!==angle;
+    sample(1042);const hidden=!whale.visible;
+    o.stats({inflow:3200,recent:[{txid:"sample",value:10100000000}]},1100);
+    for(let i=0;i<60;i++)sample(1100+i/10);
+    const busy=schools.filter(n=>n.visible).length,visitor=o.visitor;
+    for(let i=0;i<60;i++)sample(1200+i/10);
+    const stale=!o.visitor && !o.fresh && schools.filter(n=>n.visible).length<busy;
+    o.replay(3,1300);sample(1304);const dim=o.rehearsal && o.dim<.7 && o.scatter>.55;
+    o.block(900100,1305);o.block(900100,1309);sample(1312);
+    const shock=!o.rehearsal && o.age===7 && models.wave.visible && models.wave.scale.x>2;
+    sample(1317);const lock=models.links[0].position.y<-34 && models.links[1].glow>1;
+    sample(1322);const burst=schools.every(n=>n.visible) && models.links[0].position.y===-32.5;
+    sample(1331);const end=!models.wave.visible && o.dim===1 && !schools[24].visible;
+    o.update(.1,1312,true);const calm=!models.wave.visible && o.scatter===0 && o.dim===1;
+    return {crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
+  })()`);
+  record("Ember Den: the tide carries the Leviathan past seven new species and the turbine city",
+    sea.crossing && sea.hidden && sea.kinds===7 && sea.lights>0 && sea.drones===3,JSON.stringify(sea));
+  record("Ember Den: mempool currents respond to arrivals, attract predators and expire",
+    sea.busy>=18 && sea.visitor && sea.stale,JSON.stringify(sea));
+  record("Ember Den: a new block takes over a rehearsal once, scatters the shoal and locks the link before the tide settles",
+    sea.dim && sea.shock && sea.lock && sea.burst && sea.end && sea.calm,JSON.stringify(sea));
+  const experiment=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum),panel=document.getElementById("den-quantum");
+    d.pilot.navigate({position:{x:-6,y:-27.6,z:-7.9},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.45,.05);
+    d.pilot.action();
+    const rows=[],lamps=root.children.filter(n=>Math.abs(n.position.y+27.582)<.0001 && n.position.x===-6 && n.position.z===0);
+    for(const button of panel.querySelectorAll("[data-gates]")){
+      button.click();panel.querySelector("[data-measure]").click();
+      const [a,b]=Array.from(panel.querySelectorAll("strong"),n=>Number(n.textContent.split(" ").pop()));
+      rows.push([panel.open,a,b,lamps.filter(n=>n.geometry===lamps[0].geometry).length]);
+    }
+    const lessons=new Set();
+    for(const b of panel.querySelectorAll("[data-topic]")){b.click();lessons.add(panel.querySelector("[data-answer]").textContent);}
+    panel.close();return {rows,lessons:lessons.size,lamps:lamps.length};
+  })()`);
+  record("Ember Den: both circuits light the corresponding 100 lamps and offer three Bitcoin lessons",
+    experiment.lamps===100 && experiment.lessons===3 && experiment.rows.length===2 &&
+    experiment.rows.every(([open,a,b,n],i)=>open && a===n && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
+  await b.sleep(100);
+  await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug;
+    d.pilot.navigate({position:{x:-6,y:-27.6,z:41},yaw:Math.PI,pitch:0,dist:3});
+    BL.sound.setMuted(false);__ooga.advance(.45,.05);
+  })()`);
+  await b.key(" ");
+  await b.sleep(250);
+  const survey=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean,p=document.getElementById("den-dive");
+    const press=q=>p.querySelector(q).click(),sites=new Set(),records=new Set();
+    if(!p.open)return {open:false};
+    press("[data-whale]");__ooga.advance(.2,.04);
+    const call=o.life.leviathan.body.visible;
+    press("[data-play]");__ooga.advance(.2,.04);
+    for(let i=0;i<21;i++){
+      if(i)press("[data-scan]");
+      press("[data-scan]");__ooga.advance(.12,.04);
+      sites.add(o.dive.region);
+      if(!p.querySelector("details").hidden)records.add(p.querySelector("output").textContent);
+    }
+    __ooga.advance(2.3,.05);
+    const x=o.models.gates[0].position.x,body=d.pilot.player,at=body.root.position,eye=d.camera.position.y;
+    const cues=o.cues;BL.sound.setMuted(true);__ooga.advance(.4,.05);
+    const quiet=o.cues===cues;
+    press("[data-surface]");
+    return {call,sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
+  })()`);
+  record("Ember Den: the survey reaches all seven sites, inspects the four headers and opens Genesis without moving the player",
+    survey.call && survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
+    survey.eye<-55 && Math.abs(survey.y+27.6)<.01 && survey.closed,JSON.stringify(survey));
+  record("Ember Den: the survey uses pooled audio and honors mute",survey.cues>0 && survey.quiet,JSON.stringify(survey));
 }}]});
 scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfront", why: "playthrough: the marble promenade runs from either end of the terrace to the vault's sealed walls", run: async b => {
   const lap=await b.evaluate(`(()=>{
