@@ -270,13 +270,17 @@
         const out = k >= hands;
         if (o.el.hidden !== out) o.el.hidden = out;
         if (out) return;
-        const h = p.hands[k], cards = dealer.shown(1 + j*R.HANDS + k), slots = Math.max(5, cards.length);
+        const h = p.hands[k], id = 1 + j*R.HANDS + k;
+        let cards = dealer.shown(id);
+        // A hand settled early (a bust, a blackjack, a surrender) has its cards taken off the felt, but they stay on its row,
+        // each as it lands, until the round is over.
+        if (!cards.length && h.settled) cards = dealer.kept(id, s.round) ?? h.cards;
+        const slots = Math.max(5, cards.length);
         cardRow(o.five, cards, 5);
         if (o.slots !== slots) { o.slots = slots; o.five.style.setProperty("--slots", String(slots)); }
         const active = s.phase === "players" && s.turn === j && s.part === k && dealer.invited(s);
         o.el.toggleAttribute("data-turn", active);
         text(o.mark, active ? "▶" : split ? String(k + 1) : "");
-        // (a hand settled early has had its cards taken: it says how it went)
         const sum = cards.length ? total(cards, !!h.done) : "";
         text(o.total, sum); text(o.outcome, !dealer.busy && h.outcome || "");
         o.total.setAttribute("aria-label", sum ? "Total " + sum.replace(" / ", " or ") : "");
