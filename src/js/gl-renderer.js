@@ -3352,6 +3352,18 @@ void main() {
       instanceStream.layout++;
       instanceStream.trimFrame = instanceStream.trimSince = -1;
     };
+    // Only immutable, ordinary costume parts share storage. Each VAO keeps its own
+    // instance stream and index range for shadows, single draws and other cameras.
+    const PAGE_VERTICES = 16384, PAGE_INDICES = PAGE_VERTICES * 3;
+    let crowdPage = null, crowdEnabled = false;
+    const crowdField = key => key === "characterPart" || key === "verts" || key === "faces" || key === "lines" || key === "pointing";
+    const crowdStorage = (vertices, indices) => {
+      if (vertices > PAGE_VERTICES || indices > PAGE_INDICES) return null;
+      if (!crowdPage || crowdPage.vertices + vertices > PAGE_VERTICES || crowdPage.indices + indices > PAGE_INDICES) {
+        crowdPage = { vbo: gl.createBuffer(), ebo: gl.createBuffer(), vertices: 0, indices: 0, live: 0 };
+      }
+      return crowdPage;
+    };
     const deleteRecord = (rec) => {
       if (rec.active) {
         const index = activeRecords.indexOf(rec);
@@ -3360,8 +3372,12 @@ void main() {
       }
       if (rec.mesh) {
         gl.deleteVertexArray(rec.mesh.vao);
-        gl.deleteBuffer(rec.mesh.vbo);
-        if (rec.mesh.ebo) gl.deleteBuffer(rec.mesh.ebo);
+        const page = rec.mesh.page;
+        if (!page || --page.live === 0) {
+          if (page === crowdPage) crowdPage = null;
+          gl.deleteBuffer(rec.mesh.vbo);
+          if (rec.mesh.ebo) gl.deleteBuffer(rec.mesh.ebo);
+        }
       }
       if (rec.line) {
         gl.deleteVertexArray(rec.line.vao);
@@ -3480,12 +3496,15 @@ void main() {
     };
     // `layout` holds [location, size, type, normalized, byte offset] for each attribute of a `stride`-byte vertex. With
     // `indices` the part is drawn through them, and its `count` and every range drawn from it count indices.
-    const makePart = (data, stride, layout, ibo, indices = null) => {
+    const makePart = (data, stride, layout, ibo, indices = null, page = null) => {
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
-      const vbo = gl.createBuffer();
+      const vbo = page ? page.vbo : gl.createBuffer(), firstIndex = page ? page.indices : 0;
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      if (page) {
+        if (!page.live) gl.bufferData(gl.ARRAY_BUFFER, PAGE_VERTICES * stride, gl.STATIC_DRAW);
+        gl.bufferSubData(gl.ARRAY_BUFFER, page.vertices * stride, data);
+      } else gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       for (const [loc, size, type, normalized, offset] of layout) {
         gl.enableVertexAttribArray(loc);
         gl.vertexAttribPointer(loc, size, type, normalized, stride, offset);
@@ -3493,18 +3512,25 @@ void main() {
       bindInstanceAttribs(ibo);
       let ebo = null;
       if (indices) {
-        ebo = gl.createBuffer();
+        ebo = page ? page.ebo : gl.createBuffer();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+        if (page) {
+          if (!page.live) gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, PAGE_INDICES * 2, gl.STATIC_DRAW);
+          for (let i = 0; i < indices.length; i++) indices[i] += page.vertices;
+          gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, firstIndex * 2, indices);
+          page.vertices += data.byteLength / stride;
+          page.indices += indices.length;
+          page.live++;
+        } else gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
       }
       gl.bindVertexArray(null);
-      return { vao, vbo, ebo, index: indices ? (indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT) : 0,
+      return { vao, vbo, ebo, page, firstIndex, endVertex: page ? page.vertices : 0, index: indices ? (indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT) : 0,
         indexSize: indices ? indices.BYTES_PER_ELEMENT : 0, count: indices ? indices.length : data.byteLength / stride };
     };
     // Triangles `first` to `first + count` (in corners) of a part, `instances` times.
     const drawPart = (part, first, count, instances) => {
       countDraw(count, instances);
-      if (part.index) gl.drawElementsInstanced(gl.TRIANGLES, count, part.index, first * part.indexSize, instances);
+      if (part.index) gl.drawElementsInstanced(gl.TRIANGLES, count, part.index, (first + (part.firstIndex || 0)) * part.indexSize, instances);
       else gl.drawArraysInstanced(gl.TRIANGLES, first, count, instances);
     };
     // Indices for `vertices` corners, reserving the type's maximum index for WebGL 2 primitive restart.
@@ -3664,7 +3690,9 @@ void main() {
       }
       if (dataOnly) return { data: words, indices, voxel: gridded ? voxel : null };
       const upload = (buffer) => {
-        const part = makePart(out, stride * 4, meshLayout(source ? [9, 3] : null), buffer, indices);
+        const page = geometry.characterPart && crowdEnabled && !dynamic && !voxel && !source && !road && n === plainCount &&
+          !geometry.lines.length && Object.keys(geometry).every(crowdField) ? crowdStorage(corners, indices.length) : null;
+        const part = makePart(out, stride * 4, meshLayout(source ? [9, 3] : null), buffer, indices, page);
         part.voxel = gridded ? voxel : null;
         part.plainCount = plainCount;
         part.road = road;
@@ -3807,6 +3835,25 @@ void main() {
           for (let col = left; col <= right; col++) lightTiles[row*8+col] |= 1 << i;
       }
     };
+    // The casino's lights overlap on screen but sit at different tables along
+    // the floor. Intersect two 32-bit lamp masks at the fragment's world X,Z.
+    // Two metres per bin spans the central hall. The outer bins extend to
+    // infinity so a light past the edge can still reach a wall or reflection.
+    const hallBin = x => Math.max(0, Math.min(31, Math.floor(x * .5 + 16)));
+    const hallLights = count => {
+      lightTiles.fill(0);
+      for (let i = 0; i < count; i++) {
+        const o = i * 8, r = viewLights[o + 3] + .05;
+        const x = viewLights[o], z = viewLights[o + 2], bit = 1 << i;
+        const right = hallBin(x + r), far = hallBin(z + r);
+        for (let k = hallBin(x - r); k <= right; k++) lightTiles[k] |= bit;
+        for (let k = hallBin(z - r); k <= far; k++) lightTiles[32 + k] |= bit;
+      }
+    };
+    const packLights = (vp, count) => {
+      if (projection) tileLights(vp, count);
+      else hallLights(count);
+    };
     const lightsInView = (source, count, planes) => {
       let next = 0;
       for (let i = 0; i < count * 8; i += 8) {
@@ -3940,7 +3987,7 @@ void main() {
       }
       return true;
     };
-    const markMirrorVisible = (trimInstances) => {
+    const markMirrorVisible = (trimInstances, floor) => {
       const captureRecords = cameraFeedSource?.captureRecords || activeRecords;
       for (let i = 0; i < captureRecords.length; i++) {
         const rec = captureRecords[i];
@@ -3949,17 +3996,23 @@ void main() {
         let visible = count > 0 && rec.batch ? !sphere || sphereInFrustum(sphere[0], sphere[1], sphere[2], sphere[3] + CULL_MARGIN, MIRROR_FRUSTUM) : false;
         const g = rec.geometry;
         let end = count;
-        rec.trimMirror = trimInstances && !rec.batch && !g.meshRig && !g.projective && rec.mesh?.count >= 96;
+        // A reduced floor capture already filters by radius. Do it here once,
+        // before setting uniforms, and keep the same detail cutoff for props.
+        rec.captureChecked = floor && !rec.batch && !g.meshRig && !g.projective;
+        rec.trimMirror = rec.captureChecked || trimInstances && !rec.batch && !g.meshRig && !g.projective && rec.mesh?.count >= 96;
         if (rec.trimMirror) {
           if (!rec.mirrorMask || rec.mirrorMask.length < count) rec.mirrorMask = new Uint8Array(Math.max(8,count*2));
           const rigid = !g.sway && !g.swing && !g.lakeWaves && !g.lakeBody && !g.lakeChargeRise && !g.lines.length;
           end = 0;
+          let kept = 0;
           for (let k = 0; k < count; k++) {
-            const keep = rigid && !rec.nodes[k].matrixCloud ? boxInView(rec,k,MIRROR_FRUSTUM)
-              : slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
+            const box = rigid && !rec.nodes[k].matrixCloud;
+            const keep = rec.captureChecked ? captureInstanceVisible(rec, k) && (!box || boxInView(rec,k,MIRROR_FRUSTUM))
+              : box ? boxInView(rec,k,MIRROR_FRUSTUM) : slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
             rec.mirrorMask[k] = keep;
-            if (keep) end = k+1;
+            if (keep) { end = k+1; kept++; }
           }
+          rec.trimMirror = kept !== end;
           visible = end > 0;
         } else for (let k = 0; !rec.batch && !visible && k < count; k++) visible = slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
         rec.mirrorCount = end;
@@ -4671,6 +4724,7 @@ void main() {
     };
     const onLost = (e) => {
       e.preventDefault();
+      crowdPage = null;
       res.projectionSets=projectionImage=res.projectionTexture=null;
       lost = true;
       lostFrames = 0;
@@ -4701,14 +4755,16 @@ void main() {
     if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
     let projection=null, projectionImage=null;
     // Keep tiled lighting out of the ordinary, depth and race shaders. The
-    // hall and the nave share the packing code but only the nave samples glass.
+    // hall and nave share the same mask storage and lamp ordering.
     const tiledFragment = source => source.replace("uniform int uLightCount;", `uniform int uLightCount;
 uniform highp uvec4 uLightTiles[16];
 uniform vec2 uLightGrid;`).replace(`  for (int i = 0; i < 32; i++) {
     if (i >= uLightCount) break;`, `  uint mask = 0u;
   if (uLightGrid.x > 0.0) {
-    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
-    mask = uLightTiles[tile.y * 2 + tile.x / 4][tile.x % 4];
+${projection ? `    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
+    mask = uLightTiles[tile.y * 2 + tile.x / 4][tile.x % 4];` :
+`    ivec2 cell = ivec2(clamp(vWorld.xz * .5 + 16.0, vec2(0.0), vec2(31.0)));
+    mask = uLightTiles[cell.x / 4][cell.x % 4] & uLightTiles[8 + cell.y / 4][cell.y % 4];`}
   }
   for (int j = 0; j < 32; j++) {
     if (j >= uLightCount) break;
@@ -4800,7 +4856,31 @@ uniform float uDiffuseFloor;`)
           ["uniform float uFrostSkin;", "const float uFrostSkin = 0.0;"],
           ["uniform vec2 uFrostZ;", "const vec2 uFrostZ = vec2(0.0);"],
           ["if (clipped()) discard;", "vWorld = vWorldH.xyz;"]);
-        const plain=compile(roomVS,roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN"),uniforms);
+        // A joined draw has at most four consecutive parts, one pose each.
+        // The shared index buffer addresses the whole page. Select the pose
+        // by its vertex range, without adding another attribute to each vertex.
+        const joined = !projection && !rig;
+        const plainVS = !joined ? roomVS : derive(roomVS,
+          ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
+          [/aParams.z > 5.5/g, "false"],
+          ["aParams.w != 0.0", "false"],
+          ["void main() {", `
+uniform ivec4 uEnds;
+uniform vec4 uCrowd[20];
+void main() {
+  vec4 m0 = aM0, m1 = aM1, m2 = aM2, m3 = aM3, pose = aParams;
+  if (uEnds.x > 0) {
+    int i = gl_VertexID < uEnds.x ? 0 : gl_VertexID < uEnds.y ? 5 : gl_VertexID < uEnds.z ? 10 : 15;
+    m0 = uCrowd[i]; m1 = uCrowd[i+1]; m2 = uCrowd[i+2]; m3 = uCrowd[i+3]; pose = uCrowd[i+4];
+  }
+#define aM0 m0
+#define aM1 m1
+#define aM2 m2
+#define aM3 m3
+#define aParams pose
+`]);
+        const plain=compile(plainVS,roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN"),
+          joined ? uniforms.concat(["uEnds","uCrowd"]) : uniforms);
         sets.set(key,{...parent,mesh,plain});
       }
       const set=sets.get(key);
@@ -5183,6 +5263,39 @@ uniform float uDiffuseFloor;`)
         if (shifted) bindInstanceAttribs(rec.instanceBuffer, rec.instanceFirst, false);
       }
     };
+    // Only join contiguous ranges in submission order. A single reflected
+    // pose may be behind culled instances. More than one stays instanced.
+    const crowdEnds = new Int32Array(4), crowdData = new Float32Array(4 * INSTANCE_FLOATS);
+    const crowdSlot = (rec, reflect) => {
+      if (!reflect) return !rec.offscreen && rec.drawCount === 1 ? 0 : -1;
+      if (!rec.mirrorVisible) return -1;
+      if (!rec.trimMirror) return rec.mirrorCount === 1 && (!reducedCapture || rec.captureChecked || captureInstanceVisible(rec, 0)) ? 0 : -1;
+      const slot = rec.mirrorCount - 1;
+      for (let k = 0; k < slot; k++) if (rec.mirrorMask[k]) return -1;
+      return slot;
+    };
+    const drawCrowd = (list, start, program, reflect) => {
+      const part = list[start].mesh;
+      let draws = 0, count = 0;
+      while (start + draws < list.length && draws < 4) {
+        const r = list[start + draws], p = r.mesh;
+        if (p?.page !== part.page || p.firstIndex !== part.firstIndex + count ||
+            r.living && !r.livingClear || !roomOpaque(r, r.geometry, p)) break;
+        const slot = crowdSlot(r, reflect);
+        if (slot < 0) break;
+        const dst = draws * INSTANCE_FLOATS, src = slot * INSTANCE_FLOATS;
+        for (let l = 0; l < INSTANCE_FLOATS; l++) crowdData[dst+l] = r.data[src+l];
+        crowdEnds[draws++] = p.endVertex;
+        count += p.count;
+      }
+      if (draws < 2) return 0;
+      gl.uniform4iv(program.u.uEnds, crowdEnds);
+      gl.uniform4fv(program.u.uCrowd, crowdData, 0, draws * INSTANCE_FLOATS);
+      gl.bindVertexArray(part.vao);
+      drawPart(part, 0, count, 1);
+      gl.uniform4i(program.u.uEnds, 0, 0, 0, 0);
+      return draws;
+    };
     // A batch supplies its own instance modes. Fades, road corners, portal
     // apertures and cutaways all need the fragment shader's coverage test.
     const roomOpaque = (rec, g, part) => !rec.batch && !rec.instanceClip && !part.road && rec !== mirror.record &&
@@ -5483,9 +5596,13 @@ uniform float uDiffuseFloor;`)
           gl.enable(gl.POLYGON_OFFSET_FILL);
           gl.polygonOffset(0, -4);
         }
+        if (room && part.page && program.u.uCrowd && !cameraFeedCapture) {
+          const consumed = drawCrowd(drawRecords, i, program, floorCapture);
+          if (consumed) { i += consumed - 1; continue; }
+        }
         const trim = excludeMirror && !cull && rec.trimMirror && n > 1;
         const trimLight = useProgram === "shadow" && rec.trimShadow;
-        if (reducedCapture || trim || trimLight) {
+        if ((reducedCapture && !rec.captureChecked) || trim || trimLight) {
           gl.bindVertexArray(part.vao);
           drawCaptureRuns(part, rec, first, count, n, trimLight ? rec.lightMask : trim ? rec.mirrorMask : null);
           if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -5525,7 +5642,8 @@ uniform float uDiffuseFloor;`)
       if (target !== mirror) ensureReflectorTarget(target);
       else if (!cube) ensureMirrorTarget();
       extractFrustum(mirrorViewProj, MIRROR_FRUSTUM);
-      markMirrorVisible(qualityName === "high" && (target.record?.geometry.trimReflectionInstances || trimPassInstances && target === mirror) && !cameraFeedCapture);
+      markMirrorVisible(qualityName === "high" && (target.record?.geometry.trimReflectionInstances || trimPassInstances && target === mirror) && !cameraFeedCapture,
+        qualityName !== "high" && target.record?.geometry.trimReflectionInstances && !cameraFeedCapture);
       // Every reflector shows in a reflection as its plain glass, but the one being captured.
       reflectorPass = target.record;
       const pg = programs;
@@ -5539,7 +5657,7 @@ uniform float uDiffuseFloor;`)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.SCISSOR_TEST);
       const captureLights = lightsInView(lights, lightCount, MIRROR_FRUSTUM);
-      if (tiledLighting && captureLights > 8) tileLights(mirrorViewProj, captureLights);
+      if (tiledLighting && captureLights > 8) packLights(mirrorViewProj, captureLights);
       const floorCapture = tiledLighting && target.record?.geometry.gloss && !matrix && !rigMode;
       for (let k = floorCapture ? 0 : 1; k < 2; k++) {
         const mp = k ? pg.mesh : pg.plain;
@@ -6150,6 +6268,7 @@ uniform float uDiffuseFloor;`)
       mirror.shards = mirrorDebug.shardsDrawn = 0;
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
+      crowdEnabled = opts.crowdBatches === true && !rigMode;
       stableCasters=opts.stableShadowCasters===true;
       tiledLighting = opts.tiledLighting === true && programs.projectionReady;
       tightStaticBounds=opts.tightStaticBounds===true;
@@ -6586,7 +6705,7 @@ uniform float uDiffuseFloor;`)
       // shader with all of that compiled out. Both take the frame's settings, the full one last.
       const mainLights = lightsInView(lights, nLights, FRUSTUM);
       const tiled = tiledLighting && mainLights > 8;
-      if (tiled) tileLights(viewProj, mainLights);
+      if (tiled) packLights(viewProj, mainLights);
       const plainFrame = !rigMode && !(matrix && matrix.active > 0);
       for (let k = plainFrame ? 0 : 1; k < 2; k++) {
         const mp = k ? pg.mesh : pg.plain;

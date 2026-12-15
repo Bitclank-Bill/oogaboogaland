@@ -57924,8 +57924,8 @@ const tileGpuChecks = async () => {
   // A lamp can illuminate both sides of a tile edge or surround the eye.
   // Reuse the same storage for a reflected view and then an empty pass.
   const start = source.indexOf("    const viewLights ="), end = source.indexOf("    const lightsInView =", start);
-  const { viewLights, tileLights, lightTiles } = new Function(`const POINT_LIGHT_CAPACITY = 32;
-    ${source.slice(start,end)} return { viewLights, tileLights, lightTiles };`)();
+  const { viewLights, tileLights, hallLights, lightTiles } = new Function(`const POINT_LIGHT_CAPACITY = 32;
+    ${source.slice(start,end)} return { viewLights, tileLights, hallLights, lightTiles };`)();
   const vp = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1,-1, 0,0,-1,0]);
   viewLights.set([0,0,0,1]);
   viewLights.set([0,0,-4,.2],8);
@@ -57940,6 +57940,18 @@ const tileGpuChecks = async () => {
   tileLights(vp,0);
   record("point lights: tiles retain lamps crossing an edge, the eye and the last slot, and reset for each view",
     eye && edge && last && mirror && !lightTiles.some(Boolean), JSON.stringify({ eye, edge, last, mirror }));
+  viewLights.fill(0);
+  viewLights.set([0,4,0,.5]);
+  viewLights.set([-48,0,52,1],8);
+  viewLights.set([6,2,-4,2],31*8);
+  hallLights(32);
+  const both = lightTiles[15] & lightTiles[16] & lightTiles[47] & lightTiles[48] & 1;
+  const outside = lightTiles[0] & lightTiles[63] & 2;
+  const rim = (lightTiles[20] & lightTiles[45]) >>> 31;
+  const separate = !(lightTiles[0] & lightTiles[48]) && !(lightTiles[20] & lightTiles[63]);
+  hallLights(0);
+  record("hall lights: world bins retain boundary lamps, off-grid lamps and slot 32, then clear for the next view",
+    both && outside && rim && separate && !lightTiles.some(Boolean), JSON.stringify({ both, outside, rim, separate }));
   const guard = source.slice(source.indexOf("    const roomOpaque ="), source.indexOf("    const drawParts ="));
   const makeGuard = new Function("mirror","cutawayCount","cutawayMaxY",`${guard} return roomOpaque;`);
   const surface = { record: {} };
@@ -57952,6 +57964,36 @@ const tileGpuChecks = async () => {
     !accepts({ batch: {} },{}, {}) && !accepts({},{},{ road: true }) && !accepts({}, { clipMinY: 0 }, {}) &&
     !accepts({}, { clipMaxY: 0 }, {}) && !makeGuard(surface,1,1e6)({},{},{}) && !makeGuard(surface,0,0)({},{},{}) &&
     !missed.length, JSON.stringify({ missed }));
+  const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
+  const slots = [], draws = [];
+  const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},
+    uniform4fv(_, data, first, n) { slots.push(Array.from(data.slice(first,first+n))); } };
+  const join = new Function("gl","roomOpaque","drawPart",`
+    const INSTANCE_FLOATS = 20, reducedCapture = false;
+    ${crowd} return drawCrowd;`)(gl, accepts, (_, start, count, n) => draws.push([start,count,n]));
+  const page = {}, program = { u: {} };
+  const parts = [0,1,2].map(i => ({
+    mesh: { page, firstIndex: i*6, count: 6, endVertex: i*4+4 }, geometry: { characterPart: true },
+    data: Float32Array.from({ length: 60 }, (_,j) => i*100+j), drawCount: 1,
+    mirrorVisible: true, trimMirror: true, mirrorCount: 3, mirrorMask: [0,0,1]
+  }));
+  const main = join(parts,0,program,false);
+  parts[2].mirrorMask[0] = 1;
+  const reflected = join(parts,0,program,true);
+  record("crowd batches: keep ordered poses, use the surviving reflected slot and leave multiple poses instanced",
+    main === 3 && reflected === 2 && slots[0].length === 60 && slots[1].length === 40 &&
+    slots[0].every((v,i) => v === Math.floor(i/20)*100+i%20) &&
+    slots[1].every((v,i) => v === Math.floor(i/20)*100+40+i%20) && JSON.stringify(draws) === "[[0,18,1],[0,12,1]]",
+    JSON.stringify({ main, reflected, draws }));
+  parts[1].instanceClip = true;
+  const clipped = join(parts,0,program,false);
+  parts[1].instanceClip = false;
+  parts[1].mesh.firstIndex = 12;
+  const gap = join(parts,0,program,false);
+  parts[1].mesh.firstIndex = 6;
+  parts[1].mesh.page = {};
+  record("crowd batches: never bridge a clipped part, index gap or buffer boundary",
+    !clipped && !gap && !join(parts,0,program,false) && draws.length === 2, JSON.stringify(draws));
 };
 const meshIndexChecks = () => {
   // Regression: WebGL 2 reserves 65535 for primitive restart, including when rig sources are joined.
