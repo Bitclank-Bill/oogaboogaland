@@ -94,11 +94,16 @@
   };
   const partition = (order, keys, axis, pivot, split, slice) => {
     let { left, right } = split;
+    // Check only after making progress. A resumed scan may already be out of idle time.
+    let nextCheck = right - left - 512;
     while (left <= right) {
-      if (!(left & 511) && slice.until !== Infinity && performance.now() >= slice.until) break;
       while (keys[order[left] * 3 + axis] < pivot) left++;
       while (keys[order[right] * 3 + axis] > pivot) right--;
       if (left <= right) { const id = order[left]; order[left++] = order[right]; order[right--] = id; }
+      if (slice.until !== Infinity && right - left <= nextCheck) {
+        if (performance.now() >= slice.until) break;
+        nextCheck = right - left - 512;
+      }
     }
     split.left = left; split.right = right;
     return left > right;
