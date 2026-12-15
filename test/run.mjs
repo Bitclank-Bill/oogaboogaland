@@ -4343,9 +4343,13 @@ const session = (url, steps, opts, final) => output.run({ lines: [], results: []
       };
     })()` });
     if (opts.initScript) await b.send("Page.addScriptToEvaluateOnNewDocument", { source: opts.initScript });
-    await b.open(url);
-    await b.focus(true);
-    await untilReady(b, opts.readyMs);
+    // Cold-boot fixtures install their hooks before the very first navigation.
+    if (opts.coldBoot) { b.bootURL = url; b.bootResult = null; }
+    else {
+      await b.open(url);
+      await b.focus(true);
+      await untilReady(b, opts.readyMs);
+    }
     ready = Date.now();
     for (const [i, [name, fn, open]] of steps.entries()) {
       const from = i ? b.logs.length : 0;
@@ -33239,12 +33243,16 @@ const hubEntryFailure = async (b, stage) => {
   }
   record(`hub entry failure: ${phase} Reload works through the retained input hold and opens a fresh playable island`, reloaded);
 };
-const bootFixture = async (b, body) => {
-  const url = await b.evaluate("location.href");
-  const script = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `document.addEventListener("DOMContentLoaded",()=>{${body}})` });
-  await b.open(url);
-  // Each boot gets only its own fixture; later reloads in this session must not inherit intentional failures or holds.
-  await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.result.identifier });
+const bootFixture = async (b, body, before = "") => {
+  const script = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `${before}
+    document.addEventListener("DOMContentLoaded",()=>{${body}})` });
+  try {
+    await b.open(b.bootURL);
+    await b.focus(true);
+  } finally {
+    // A reload must never inherit the previous page's hold or intentional failure.
+    await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.result.identifier });
+  }
 };
 const bootWait = (b, condition, ms = 15000) => b.evaluate(`new Promise(resolve=>{const start=performance.now(),tick=()=>{let value=false;try{value=!!(${condition});}catch{}if(value||performance.now()-start>${ms})resolve(value);else setTimeout(tick,25);};tick();})`);
 const hubRendererFailure = { name: "hub renderer failure", why: "regression: black loading curtains hid the renderer failure message and retry control", run: async b => {
@@ -33279,12 +33287,27 @@ const hubRendererFailure = { name: "hub renderer failure", why: "regression: bla
     }
   } finally { await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.result.identifier }).catch(() => {}); }
 } };
-const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot accepted canvas, HUD and keyboard input before the first visit was ready", run: async (b) => {
+// Input, upload accounting and queued donations all observe the same first visit.
+// Capture the tip before opening the map, which can replace the most recent message.
+const successfulBoot = async b => {
+  if (b.bootResult) return b.bootResult;
   await bootFixture(b, `
-    const H=BL.scenes.hub,steps=H.enterSteps,createPilot=BL.pilot.create,S=window.__bootHold={released:false,paused:false,actions:0};
+    const H=BL.scenes.hub,steps=H.enterSteps,createPilot=BL.pilot.create,S=window.__bootHold={released:false,paused:false,actions:0,seen:0};
+    const onDonation=H.onDonation;
+    H.onDonation=(...args)=>{S.seen++;return onDonation(...args);};
     BL.pilot.create=(...args)=>S.pilot=createPilot(...args);
     const createHud=BL.hud.create;BL.hud.create=(...args)=>{const hud=createHud(...args),onAction=hud.onAction;hud.onAction=fn=>onAction((...values)=>{S.actions++;return fn(...values);});return hud;};
     H.enterSteps=function*(ctx){S.signal=ctx.signal;const it=steps(ctx);it.next();S.paused=true;while(!S.released)yield;yield*it;};
+    const R=__ooga.renderer,prepare=R.prepareSteps,tier=window.__bootTier={initial:null},setQuality=R.setQuality;
+    R.setQuality=function(quality){tier.changes=(tier.changes||[]).concat({quality,at:performance.now(),ready:performance.getEntriesByName("ooga:ready").length>0});if(tier.initial===null)tier.initial=quality;return setQuality.call(this,quality);};
+    R.prepareSteps=function*(...args){tier.before=BL.buildTasks.cpu;yield*prepare.apply(R,args);BL.buildTasks.measure(()=>{const until=performance.now()+2000;while(performance.now()<until);});};
+  `, `
+    window.BL=window.BL||{};
+    Object.defineProperty(BL,"donations",{configurable:true,set(api){
+      Object.defineProperty(BL,"donations",{value:api,writable:true,configurable:true,enumerable:true});
+      const subscribe=api.subscribe;
+      api.subscribe=(fn,opts)=>{window.__bootTip=fn;return subscribe(fn,opts);};
+    }});
   `);
   const paused = await bootWait(b, "window.__bootHold?.paused");
   if (!paused) throw new Error("cold boot did not reach its first-slice pause");
@@ -33303,13 +33326,34 @@ const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot 
   const held = await b.evaluate(`(()=>{const S=__bootHold,a=S.pilot.controls.read();return {scene:__ooga.scene,actions:S.actions,inert:[...document.querySelectorAll('[data-scene="hub"],#sheet,#equipment-hud,.joysticks,#act')].every(el=>el.inert),quiet:a.x===0&&a.y===0&&a.up===0&&a.yaw===0&&a.pitch===0,unchanged:S.before===JSON.stringify({mode:S.pilot.mode,aiming:S.pilot.aiming,preset:document.getElementById("detached-destination-name").textContent})};})()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
+  const captured = await b.evaluate(`typeof window.__bootTip==="function"`);
+  if (captured) await b.evaluate(`__bootTip({id:"boot-tip",sats:1200,handle:"boot-test",message:"",at:Date.now()},null)`);
   // A page with motion disabled gets no transitionend event.
   await b.evaluate(`document.getElementById("curtain").style.transition="none";__bootHold.released=true`);
+  const ready = await bootWait(b, 'window.__ooga?.scene==="hub"', 25000);
+  const tip = await b.evaluate(`({seen:__bootHold.seen,donations:__ooga.game.state.donations,
+    toast:document.querySelector("#message-log li:last-child:not([data-gone])")?.children[1].textContent})`);
+  const tier = await b.evaluate(`({...__bootTier,quality:__ooga.renderer.quality,cpu:BL.buildTasks.cpu})`);
   const uncovered = await bootWait(b, '!document.getElementById("curtain") && performance.getEntriesByName("ooga:first-playable").length === 1');
   record("hub boot hold: the first picture is playable even without a curtain transition", uncovered);
-  const resumed = await untilPage(b, 'B.scene==="hub"', 20000);
+  // Interact as soon as the HUD is live. Waiting for all animations to idle
+  // here would wait on the donation celebration and miss early input bugs.
+  const resumed = await untilPage(b, 'B.scene==="hub" && B.renderedFrames>=2 && !document.getElementById("curtain")', 20000);
+  return b.bootResult = { paused, held, resumed, before, ready, captured, tip, tier };
+};
+const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot accepted canvas, HUD and keyboard input before the first visit was ready", run: async (b) => {
+  const { paused, held, resumed, before } = await successfulBoot(b);
   const live = await b.evaluate(`(()=>{const map=document.getElementById("destination-hud");map.click();document.querySelector('#minimap-places [data-place="lab"]')?.click();const previewQuiet=__bootHold.actions===0&&document.getElementById("minimap-full").open;document.getElementById("minimap-card-b").click();return {previewQuiet,live:!document.getElementById("equipment-hud").inert,actions:__bootHold.actions};})()`);
   record("hub boot hold: cold construction refuses HUD, wheel, canvas and Space/W input, then restores a live island", paused && held.scene === null && held.actions === 0 && held.inert && held.quiet && held.unchanged && resumed && live.previewQuiet && live.live && live.actions === 1, JSON.stringify({ held, resumed, live, before }));
+} };
+const hubBootTierUploads = { name: "hub boot tier uploads", why: "regression: initial GPU upload time moved a device from Medium to Low although construction had not changed", run: async (b) => {
+  const { ready, tier: state } = await successfulBoot(b);
+  // The outer builder charges the final slice only after prepareSteps returns.
+  record("hub boot tier uploads: an artificial 2 s upload does not force the opening quality tier to Low", ready && state.cpu - state.before >= 2000 && state.initial !== "low", JSON.stringify(state));
+} };
+const hubBootDonationReplay = { name: "hub boot donation replay", why: "regression: a donation delivered during sliced cold boot was counted but never shown by the arriving scene", run: async (b) => {
+  const { paused, captured, ready, tip: state } = await successfulBoot(b);
+  record("hub boot donation replay: the real subscription replays a boot tip to the arriving scene exactly once", paused && captured && ready && state.seen === 1 && state.donations === 1 && /1\.2K|1,200/.test(state.toast), JSON.stringify(state));
 } };
 const hubBootFailure = { name: "hub boot failure", why: "regression: a sliced cold-boot exception left a spinning curtain and live partial controls without recovery", run: async (b) => {
   await bootFixture(b, `
@@ -33334,34 +33378,6 @@ const hubBootPagehide = { name: "hub boot pagehide", why: "regression: non-persi
   const state = await b.evaluate(`(()=>{const S=__bootPagehide,marks=performance.getEntriesByType("mark").map(m=>m.name);return {closed:S.closed,aborted:!!S.signal?.aborted,frames:__ooga.renderedFrames,ready:marks.includes("ooga:ready"),drawn:marks.includes("ooga:drawn"),cpuStopped:S.cpu1===BL.buildTasks.cpu,logs:[]};})()`);
   state.logs = b.logs.filter(line => /AbortError|Build cancelled|Unhandled|exception/.test(line));
   record("hub boot pagehide: non-persisted pagehide closes the generator, stops CPU and marks, and leaves no rejection or first frame", paused && state.closed && state.aborted && state.frames === 0 && !state.ready && !state.drawn && state.cpuStopped && state.logs.length === 0, JSON.stringify(state));
-} };
-const hubBootTierUploads = { name: "hub boot tier uploads", why: "regression: initial GPU upload time moved a device from Medium to Low although construction had not changed", run: async (b) => {
-  await bootFixture(b, `
-    const R=__ooga.renderer,prepare=R.prepareSteps,S=window.__bootTier={initial:null},setQuality=R.setQuality;
-    R.setQuality=function(quality){S.changes=(S.changes||[]).concat({quality,at:performance.now(),ready:performance.getEntriesByName("ooga:ready").length>0});if(S.initial===null)S.initial=quality;return setQuality.call(this,quality);};
-    R.prepareSteps=function*(...args){S.before=BL.buildTasks.cpu;yield*prepare.apply(R,args);BL.buildTasks.measure(()=>{const until=performance.now()+2000;while(performance.now()<until);});S.after=BL.buildTasks.cpu;};
-  `);
-  const ready = await bootWait(b, 'window.__ooga?.scene==="hub"', 25000);
-  const state = await b.evaluate(`({initial:__bootTier.initial,changes:__bootTier.changes,before:__bootTier.before,after:__bootTier.after,quality:__ooga.renderer.quality,cpu:BL.buildTasks.cpu,logs:[]})`);
-  state.logs = b.logs.slice();
-  // `before` proves the fixture wrapped the boot's uploads; without it the tier check would pass on an ordinary boot.
-  record("hub boot tier uploads: an artificial 2 s upload does not force the opening quality tier to Low", ready && state.before !== undefined && state.initial !== "low", JSON.stringify(state));
-} };
-const hubBootDonationReplay = { name: "hub boot donation replay", why: "regression: a donation delivered during sliced cold boot was counted but never shown by the arriving scene", run: async (b) => {
-  await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{const timer=setInterval(()=>{if(!window.BL?.donations?.subscribe)return;clearInterval(timer);const subscribe=BL.donations.subscribe;BL.donations.subscribe=(fn,opts)=>{window.__bootDonation={fn};return subscribe(fn,opts);};},0);})()` });
-  await bootFixture(b, `
-    const H=BL.scenes.hub,steps=H.enterSteps,onDonation=H.onDonation,S=window.__bootDonationState={released:false,paused:false,seen:0};
-    H.onDonation=(...args)=>{S.seen++;return onDonation(...args);};
-    H.enterSteps=function*(ctx){const it=steps(ctx);it.next();S.paused=true;while(!S.released)yield;yield*it;};
-  `);
-  const paused = await bootWait(b, "window.__bootDonationState?.paused");
-  if (!paused) throw new Error("cold boot did not reach its donation pause");
-  const captured = await b.evaluate(`!!window.__bootDonation?.fn`);
-  if (captured) await b.evaluate(`__bootDonation.fn({id:"boot-tip",sats:1200,handle:"boot-test",message:"",at:Date.now()},null)`);
-  await b.evaluate(`__bootDonationState.released=true`);
-  const ready = await bootWait(b, 'window.__ooga?.scene==="hub"', 30000);
-  const state = await b.evaluate(`({ready:${ready},captured:!!window.__bootDonation?.fn,seen:__bootDonationState.seen,donations:__ooga.game.state.donations,toast:({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent})`);
-  record("hub boot donation replay: the real subscription replays a boot tip to the arriving scene exactly once", paused && captured && ready && state.seen === 1 && state.donations === 1 && /1\.2K|1,200/.test(state.toast), JSON.stringify(state));
 } };
 scene("hub", { label: "renderer failure", steps: [hubRendererFailure] });
 scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&arrival=1", opts: { motion: true }, steps: [{
@@ -33388,7 +33404,7 @@ scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&
     record("hub sky: silent baseline, one halving, then the ordinary sky", r.quiet && r.seen && r.done, JSON.stringify(r));
   }
 }] });
-scene("hub", { label: "boot lifecycle", query: "terrainworker=0", steps: [hubBootHold, hubBootFailure, hubBootPagehide, hubBootTierUploads, hubBootDonationReplay] });
+scene("hub", { label: "boot lifecycle", query: "terrainworker=0", opts: { coldBoot: true }, steps: [hubBootHold, hubBootTierUploads, hubBootDonationReplay, hubBootFailure, hubBootPagehide] });
 // A scene with no enterSteps is entered in one go: a throw there must end at the Reload notice, not throw again every frame.
 const ordinaryEntryFailure = { name: "ordinary entry failure", why: "regression: a throw from an ordinary scene's enter left every later frame throwing on a black screen with no way out", run: async (b) => {
   const r = await b.evaluate(`(async () => {
@@ -42944,6 +42960,12 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     const go=(key,axis,dest)=>{
       const sign=Math.sign(dest-p[axis]),code="Key"+key.toUpperCase();
       window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
+      // Run the long straightaways at the director's 100 ms frame cap.
+      // Walk the last metre at the original step to line up with each door.
+      const shift={key:"Shift",code:"ShiftLeft"};
+      window.dispatchEvent(new KeyboardEvent("keydown",shift));
+      for(let i=0;i<100 && sign*(dest-p[axis])>1.2;i++)__ooga.advance(.1,.1);
+      window.dispatchEvent(new KeyboardEvent("keyup",shift));
       for(let i=0;i<350 && sign*(dest-p[axis])>.02;i++)__ooga.advance(.04,.04);
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       __ooga.advance(.12,.04);
@@ -42989,6 +43011,10 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   const cancel=await trip('approach(1,34.15) && (BL.scenes.poker.debug.pilot.action(),document.querySelector(".gallery-lift button:last-child").click(),!document.querySelector(".gallery-lift").open)');
   const walkAway=await trip('go("s","z",-27)');
   record("Ember Den: cancelling the floor picker releases movement on the same deck",cancel.ok && walkAway.ok,JSON.stringify({cancel,walkAway}));
+}}]});
+// The gallery checks start from a fresh save. None may depend on a particular
+// car being parked, or on a previous passenger having opened a floor picker.
+scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the dive survey",run:async b=>{
   const thresholds=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,rows=[];
     for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
