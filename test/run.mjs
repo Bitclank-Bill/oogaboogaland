@@ -53539,12 +53539,12 @@ const pokerAudioChecks = (BL) => {
 // The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
 const pokerFoleyChecks = async () => {
   const source = readFileSync(join(root, "src/js/poker-foley.js"), "utf8");
-  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "room"];
+  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "wash", "room"];
   const fresh = (room = false, hold = false, fetcher = null) => {
     const nodes = [], sources = [], pending = [], decoded = [];
     let loads = 0;
     const node = () => { const n = { outputs: [], connect(to) { this.outputs.push(to); }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
-    const param = () => ({ value: 1, setValueAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
+    const param = () => ({ value: 1, setValueAtTime(v) { this.value = v; }, setTargetAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
     const ctx = { state: "running", currentTime: 0,
       createGain() { return Object.assign(node(), { gain: param() }); },
       createStereoPanner() { return Object.assign(node(), { pan: param() }); },
@@ -53563,7 +53563,7 @@ const pokerFoleyChecks = async () => {
   const run = fresh(), p = run.player;
   const early = p.play("card"), a = p.prepare(), b = p.prepare();
   await a;
-  const ready = a === b && run.loads === 1 && run.decoded.length === 16 && run.sources.length === 0;
+  const ready = a === b && run.loads === 1 && run.decoded.length === 17 && run.sources.length === 0;
   const fixed = run.nodes.length;
   for (let i = 0; i < 8; i++) p.play("chip", false, 0, 0, i === 1 ? .25 : 1);
   const mix = source => {
@@ -53614,7 +53614,7 @@ const pokerFoleyChecks = async () => {
     loop && room.nodes.every(n => n.disconnected) && late.pending.length === 1 && !result && !late.player.play("room") && late.sources.length === 0 && late.nodes.every(n => n.disconnected),
     JSON.stringify({ loop, pending: late.pending.length, result, sources: late.sources.length }));
   // Fail one download twice while another download and the other decoders remain pending. Retrying the batch
-  // must reuse both kinds of unfinished work, then become playable when every recording finishes.
+  // must reuse both kinds of unfinished work. Join the wash mid-stroke, change pace and lift before the next deal.
   const requests = new Map(), downloads = new Map();
   const retry = fresh(false, true, url => {
     const key = /poker-([a-z]+)\.mp3$/.exec(url)[1];
@@ -53629,15 +53629,20 @@ const pokerFoleyChecks = async () => {
   const finishing = retry.player.prepare();
   downloads.get("card")();
   for (let i = 0; i < 12; i++) await Promise.resolve();
-  const bounded = requests.size === 16 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
-    && retry.decoded.length === 16 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 16;
-  for (const resolve of retry.pending) resolve({});
+  const bounded = requests.size === 17 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
+    && retry.decoded.length === 17 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 17;
+  for (const resolve of retry.pending) resolve({ duration: 2.435 });
   const recovered = await finishing;
+  retry.player.wash(.4, 1, 1, 0);
+  const wash = retry.sources[0];
+  retry.player.wash(.4, 2, 1, 0);
+  const following = retry.sources.length === 1 && wash.offset === .4 && wash.playbackRate.value === 2;
+  retry.player.wash(-1, 1, 1, 0);
   const playable = retry.player.play("card");
   retry.player.dispose();
-  record("poker foley: retries after a failed clip share sibling downloads and decodes still pending, then recover",
-    failures === 2 && bounded && recovered && playable && retry.nodes.every(n => n.disconnected),
-    JSON.stringify({ failures, bounded, recovered, playable, requests: [...requests], decoded: retry.decoded.length }));
+  record("poker foley: retries after a failed clip share sibling downloads and decodes still pending, then resume the wash at the dealer's pace",
+    failures === 2 && bounded && recovered && following && wash.stopped && playable && retry.nodes.every(n => n.disconnected),
+    JSON.stringify({ failures, bounded, recovered, following, playable, requests: [...requests], decoded: retry.decoded.length }));
 };
 // The Ember Den's lounge playlist (poker-audio.js) on a fake context in Node, and its deferred groups (deferred.js).
 // A world is a fresh copy of poker-audio.js in its own context with a fake AudioContext whose params keep their
@@ -62530,7 +62535,7 @@ const pokerDealChecks = (BL) => {
   {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
-    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = { STACK: BL.pokerCards.STACK, LEVELS: BL.pokerCards.LEVELS };
+    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = BL.pokerCards;
     own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
