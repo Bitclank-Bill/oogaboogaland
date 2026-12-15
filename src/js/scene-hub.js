@@ -9865,10 +9865,13 @@
   const rockGuidesWork = (deadline) => {
     rockGuidesHandle = 0;
     if (!rockGuidesSteps) return;
-    rockGuidesIdled = true;
     for (;;) {
-      const left = deadline ? deadline.timeRemaining() - 1 : 0;
-      rockGuidesSlice.budget = left >= 1 ? Math.min(ROCK_GUIDES_SLICE_MS, left) : ROCK_GUIDES_SLICE_MS;
+      // An expired idle callback has no spare frame time. Leave the busy-frame
+      // slice to advanceRockGuides instead of starting a full slice here.
+      const left = deadline ? deadline.timeRemaining() - 1 : ROCK_GUIDES_SLICE_MS;
+      if (left < 1) break;
+      rockGuidesIdled = true;
+      rockGuidesSlice.budget = Math.min(ROCK_GUIDES_SLICE_MS, left);
       if (stepRockGuides()) return;
       if (!deadline || deadline.timeRemaining() <= 2) break;
     }

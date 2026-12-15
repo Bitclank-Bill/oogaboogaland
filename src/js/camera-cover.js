@@ -534,11 +534,20 @@
       rimCtx.globalCompositeOperation = "source-over";
       concealedRimCtx.clearRect(0, 0, width, height);
       concealedRimCtx.drawImage(concealed, 0, 0);
+      // Clip the destination, keeping the original source and subpixel sampling
+      // for all sixteen dilation copies. Cropping the source changes rounding.
+      const partial = cutLeft > 0 || cutTop > 0 || cutRight < width || cutBottom < height;
+      if (partial) {
+        rimCtx.save(); concealedRimCtx.save();
+        rimCtx.beginPath(); rimCtx.rect(cutLeft, cutTop, cutRight - cutLeft, cutBottom - cutTop); rimCtx.clip();
+        concealedRimCtx.beginPath(); concealedRimCtx.rect(cutLeft, cutTop, cutRight - cutLeft, cutBottom - cutTop); concealedRimCtx.clip();
+      }
       const spread = Math.max(1.5, 2.25 * scale);
       for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) {
         rimCtx.drawImage(mask, x * spread, y * spread);
         concealedRimCtx.drawImage(concealed, x * spread, y * spread);
       }
+      if (partial) { rimCtx.restore(); concealedRimCtx.restore(); }
       rimCtx.globalCompositeOperation = "destination-out";
       rimCtx.drawImage(mask, 0, 0);
       rimCtx.globalCompositeOperation = "destination-in";
@@ -826,7 +835,7 @@
       const drawCues = !rockOnly || state.insideRock || state.partialRock;
       // A near-plane rock cut re-enables cues only inside that cut; the clear part of the view stays clean.
       if (rockOnly && drawCues) { ctx.save(); ctx.clip(); }
-      const trim = rockOnly && state.partialRock && drawCues;
+      const trim = rockOnly && state.partialRock && w > 0 && h > 0;
       if (trim) {
         ensureBuffers(w, h);
         cutLeft = Math.floor(cap.left * width / w) - 10;
