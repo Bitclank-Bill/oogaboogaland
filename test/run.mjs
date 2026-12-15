@@ -33235,8 +33235,7 @@ const bootFixture = async (b, body) => {
 };
 const bootWait = (b, condition, ms = 15000) => b.evaluate(`new Promise(resolve=>{const start=performance.now(),tick=()=>{let value=false;try{value=!!(${condition});}catch{}if(value||performance.now()-start>${ms})resolve(value);else setTimeout(tick,25);};tick();})`);
 const hubRendererFailure = { name: "hub renderer failure", why: "regression: black loading curtains hid the renderer failure message and retry control", run: async b => {
-  const normal = await b.evaluate(`(() => { const c = document.getElementById("curtain");
-    return !c || !c.dataset.failed && getComputedStyle(c.querySelector(".curtain-label")).visibility === "hidden"; })()`);
+  const normal = await b.evaluate('!document.getElementById("curtain")');
   const url = await b.evaluate("location.href");
   const script = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     window.__rendererFailure = { attempts: [], warnings: 0 };
@@ -33257,7 +33256,7 @@ const hubRendererFailure = { name: "hub renderer failure", why: "regression: bla
         hit: !!button && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button,
         x: rect?.x + rect?.width / 2, y: rect?.y + rect?.height / 2 };
     })()`);
-    record("renderer failure: normal loading stays black, but both failed renderers show a focused and clickable retry", normal && failed && r.attempts.includes("webgl2") && r.attempts.includes("2d") && r.warnings === 1 && r.text.includes("The island could not open.") && r.visible && r.focused && r.usable && r.hit, JSON.stringify(r));
+    record("renderer failure: normal play uncovers the game and both failed renderers show a focused and clickable retry", normal && failed && r.attempts.includes("webgl2") && r.attempts.includes("2d") && r.warnings === 1 && r.text.includes("The island could not open.") && r.visible && r.focused && r.usable && r.hit, JSON.stringify(r));
     await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.result.identifier });
     if (r.hit) {
       await b.mouse("mousePressed", r.x, r.y, { button: "left", buttons: 1 });
@@ -33276,6 +33275,13 @@ const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot 
   `);
   const paused = await bootWait(b, "window.__bootHold?.paused");
   if (!paused) throw new Error("cold boot did not reach its first-slice pause");
+  const art = await b.evaluate(`(() => {
+    const c = document.getElementById("curtain");
+    return !!c && c.querySelectorAll(".curtain-half").length === 2 &&
+      [...c.querySelectorAll(".curtain-half,.curtain-label")].every(el => el.checkVisibility({visibilityProperty:true,opacityProperty:true})) &&
+      !!document.getElementById("curtain-saying").textContent;
+  })()`);
+  record("hub boot hold: the two jungle curtains and loading sign are visible during construction", art);
   const before = await b.evaluate(`(()=>{const S=__bootHold;S.before=JSON.stringify({mode:S.pilot.mode,aiming:S.pilot.aiming,preset:document.getElementById("detached-destination-name").textContent});return S.before;})()`);
   await b.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 450, deltaX: 0, deltaY: 120 });
   await b.evaluate(`(()=>{const map=document.getElementById("destination-hud"),canvas=document.getElementById("scene");map.click();canvas.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerId:81,pointerType:"mouse",button:0,buttons:1}));canvas.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,pointerId:81,pointerType:"mouse",button:0,buttons:0}));})()`);
@@ -33345,6 +33351,30 @@ const hubBootDonationReplay = { name: "hub boot donation replay", why: "regressi
   record("hub boot donation replay: the real subscription replays a boot tip to the arriving scene exactly once", paused && captured && ready && state.seen === 1 && state.donations === 1 && /1\.2K|1,200/.test(state.toast), JSON.stringify(state));
 } };
 scene("hub", { label: "renderer failure", steps: [hubRendererFailure] });
+scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&arrival=1", opts: { motion: true }, steps: [{
+  name: "first expedition", why: "playthrough: step out of the opening, set a walking bearing and see the first new block exactly once", run: async b => {
+    const r = await b.evaluate(`(() => {
+      const $ = id => document.getElementById(id), pulse = __ooga.pulse;
+      const opening = !$("island-arrival").hidden && document.body.hasAttribute("data-landfall");
+      $("arrival-skip").click();
+      const landed = $("island-arrival").hidden && !$("arrival-route").hidden;
+      $("arrival-guide").click();
+      const goal = BL.destinationMap.guiding({});
+      const play = $("arrival-route").hidden && !document.body.hasAttribute("data-landfall");
+      BL.mempool.parse(JSON.stringify({blocks:[{height:1049999}]}));
+      const quiet = !pulse.serial && $("block-occasion").hidden;
+      const news = JSON.stringify({block:{height:1050000}});
+      BL.mempool.parse(news);
+      BL.mempool.parse(news);
+      pulse.sample(pulse.epoch + 4000, true);
+      const seen = pulse.serial === 1 && pulse.power > 0 && !$("block-occasion").hidden && $("block-occasion").textContent.includes("Bitcoin halving");
+      pulse.sample(pulse.epoch + 31000, true);
+      return {opening, landed, goal, play, quiet, seen, done:pulse.power === 0 && $("block-occasion").hidden};
+    })()`);
+    record("hub arrival: skip hands control to the walker and the guide points to Mempool", r.opening && r.landed && r.play && r.goal === "Mempool", JSON.stringify(r));
+    record("hub sky: silent baseline, one halving, then the ordinary sky", r.quiet && r.seen && r.done, JSON.stringify(r));
+  }
+}] });
 scene("hub", { label: "boot lifecycle", query: "terrainworker=0", steps: [hubBootHold, hubBootFailure, hubBootPagehide, hubBootTierUploads, hubBootDonationReplay] });
 // A scene with no enterSteps is entered in one go: a throw there must end at the Reload notice, not throw again every frame.
 const ordinaryEntryFailure = { name: "ordinary entry failure", why: "regression: a throw from an ordinary scene's enter left every later frame throwing on a black screen with no way out", run: async (b) => {
@@ -33470,7 +33500,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
     const sample = label => {
       S.audit = { frames: 0, black: 0, clears: 0, arcs: 0, covered: true, bounded: true, blackIntact: true };
       B.advance(2.8, 1 / 60);
-      rows.push({ label, ...S.audit, clear: undefined, scene: B.scene, fade: B.fade });
+      rows.push({ label, ...S.audit, clear: undefined, scene: B.scene, fade: B.fade, art: !!document.querySelector("#curtain:not([data-open]) .curtain-label") });
       S.audit = null;
     };
     try {
@@ -33484,6 +33514,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
         sample(instant ? "instant enter" : "black enter");
         S.enterReady = true;
         await wait(() => B.scene === "lab" && !B.transitioning);
+        rows.at(-1).cleared = !document.getElementById("curtain");
         B.go("hub");
         await wait(() => B.scene === "hub" && !B.transitioning);
       }
@@ -33494,6 +33525,8 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
       ctx.clearRect = saved.clear; ctx.fillRect = saved.fill; ctx.arc = saved.arc;
     }
   })()`);
+  record("hub loading: long crossings reuse the original artwork and clear it on both landings",
+    rows.length === 4 && rows.every(row => row.art && (!row.label.endsWith("enter") || row.cleared)), JSON.stringify(rows));
   record("hub loading: repeated build and entry holds are opaque black with no spinner, for regular and instant crossings",
     rows.length === 4 && rows.every(row => row.frames > 100 && row.arcs === 0 && row.black === row.frames
       && row.fade === (row.label.startsWith("instant") ? 0 : 1)), JSON.stringify(rows));

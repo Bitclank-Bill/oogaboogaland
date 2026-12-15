@@ -6221,7 +6221,8 @@
       }
       // A cube takes nothing with it: the backlog says what is left. Camera viewers see the same live event.
       if (poolEffectsActive || poolCameraActive) mempoolIsland.water.block(event.height);
-      hud.toast(`Block ${event.height} mined${event.txCount ? ` · ${event.txCount} transactions` : ""}`);
+      // The shared occasion already announces the height in every scene.
+      if (!RENDER_OPTS.blockSky) hud.toast(`Block ${event.height} mined${event.txCount ? ` · ${event.txCount} transactions` : ""}`);
       // The den's lottery miner shows NEW BLOCK for every block the network finds (it found none itself), with a
       // shower of sparks when its room is in view.
       if (headquarters) {
@@ -9092,7 +9093,11 @@
     if (!cloudPlaying() && !copyOn) timechainIsland.gate.view(dt);
     if (factoryMouth && !cloudPlaying()) factoryWalk.eyes.view(dt);
     // Tess moves after the view is set, so a tour's glide has the last word on it.
-    if (!cloudHopper?.active && !architectCave?.active && !architectCave?.arriving && !copyOn) islandGuide.update(dt, elapsed);
+    if (arrival) {
+      arrival.view(camera, pilot, performance.now(), !document.getElementById("curtain"), clouds);
+      if (!arrival.active) arrival = null;
+    }
+    if (!arrival && !cloudHopper?.active && !architectCave?.active && !architectCave?.arriving && !copyOn) islandGuide.update(dt, elapsed);
     if (architectCave) {
       architectCave.update(dt); RENDER_OPTS.cameraFeeds = architectCave.active ? architectCave.renderFeeds : null;
       ARCHITECT_OPTS.viewRoots = architectCave.viewRoots;
@@ -9822,13 +9827,15 @@
   // rock shows no wall outlines. Any other arrival builds it in `enter`, its wall build having run behind the fade, and
   // so does Canvas 2D, whose few frames a second would stretch the slices out over a minute.
   // A read that cannot wait (`headquarters.rockGuides`: an inspector, the suite) finishes the build at once.
-  // The deferred wall build's CPU as a share of the boot that ran without it (`bootDeferred`), so the boot tier judges the
-  // build it replaced: measured 2026-11-19 on an M-series Mac, 0.26 to 0.32 of the sliced boot, cold and warm.
-  const ROCK_GUIDES_SLICE_MS = 4, ROCK_GUIDES_IDLE = { timeout: 100 }, ROCK_GUIDES_BOOT_SHARE = 0.3;
+  // Charge the actual synchronous wall slices to the opening tier. Idle
+  // waits and the duration of unrelated construction tell us nothing about them.
+  const ROCK_GUIDES_SLICE_MS = 4, ROCK_GUIDES_IDLE = { timeout: 100 };
+  let rockGuidesCPU = 0;
   const rockGuidesSlice = { until: 0, budget: ROCK_GUIDES_SLICE_MS, work: 0 };
   let rockGuidesSteps = null, rockGuidesHandle = 0, rockGuidesIdle = false, rockGuidesIdled = false;
   const stepRockGuides = () => {
-    const step = rockGuidesSteps.next();
+    const before = performance.now(), step = rockGuidesSteps.next();
+    rockGuidesCPU += performance.now() - before;
     if (!step.done) return false;
     rockGuidesSteps = null;
     rockGuides = step.value;
@@ -12062,9 +12069,7 @@
   // builds run here in slices behind the fade, not in the swap frame (seconds on a phone): the island, the Mempool
   // island's meshes, the rock guides' walls (BL.rockGuides.prepareSteps) and every Ooga's rig. What is left for enter
   // is placing the props, the crew and the outline registry. A kept hub skips it; boot takes the same sliced path.
-  const prepareHubSteps = function* (ctx) {
-    if (heldHub || ctx.from === "hub") return null;
-    preparedCharacters.clear();
+  const landscapeSteps = function* (ctx) {
     const factory = caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
     const options = { seed: SEED, roofHole: factory ? { id: factory.id, ...BL.factoryModels.ROOF_TUBE } : null, nook: LIBRARY };
     const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 };
@@ -12091,6 +12096,11 @@
       yield;
       BL.solidProps.prepare(geometry);
     }
+  };
+  const prepareHubSteps = function* (ctx) {
+    if (heldHub || ctx.from === "hub") return null;
+    preparedCharacters.clear();
+    if (!ctx.builtLandscape) yield* landscapeSteps(ctx);
     const roster = contributors.activeRoster, point = camera ? camera.position : PILE_VIEW.target;
     const requested = ctx.world.pilot || params.get("character")?.trim().toLowerCase();
     const distance = contributor => {
@@ -12125,7 +12135,10 @@
   // hub's return in slices, a kept hub's resume in its first slice, since that never pauses. `enter` drains it at
   // once for any other caller. `pause` gives the event loop back once a slice has run its budget; between slices
   // nothing of the visit runs, and input stays held.
+  let arrival = null;
   const enterSteps = function* (ctx) {
+    arrival = ctx.arrival || null;
+    RENDER_OPTS.blockSky = ctx.pulse;
     const slice = { until: performance.now() + ENTER_SLICE_MS };
     prefetchAt = 0;
     reuseHub = ctx.hubPolicy === "keep";
@@ -12599,6 +12612,7 @@
     yield* pause(slice);
     if (!ctx.from && renderer.kind === "webgl2" && !BL.rockGuides.built(island)) {
       Object.assign(rockGuidesSlice, { until: 0, budget: ROCK_GUIDES_SLICE_MS, work: 0 });
+      rockGuidesCPU = 0;
       rockGuidesSteps = BL.rockGuides.createSteps({ island, sealed: sealedCaves }, rockGuidesSlice);
       // The first frame, the one that lifts the curtain, takes no slice: the build starts in the idle time after it.
       rockGuidesIdled = true;
@@ -13482,6 +13496,7 @@
     ghostHoverText = "";
     POOL_BLOCK_HIT.node = POOL_BLOCK_HIT.owner = GHOST_HIT.node = GHOST_HIT.owner = LIVE_HIT.node = LIVE_HIT.owner = null;
     selectDebugGorilla(null);
+    arrival = null;
     islandGuide.dispose();
     islandGuide = null;
     // GAME MODE ends with the visit; the island comes back built afresh.
@@ -13739,8 +13754,7 @@
     routed(place) { spotPlace = spotPlaceOf(place); },
     // Readying the hall takes a slice of frames that are otherwise the island's; the tier does not judge them.
     get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSite.warming || !!labDoor?.entrance.warming; },
-    // The wall build a WebGL2 boot leaves for after its first paint, as a share of the boot CPU measured without it.
-    get bootDeferred() { return rockGuidesSteps ? ROCK_GUIDES_BOOT_SHARE : 0; },
+    get deferredBootCPU() { return rockGuidesSteps ? null : rockGuidesCPU; },
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
     keeps: ["factory", "arcade"],
     root: null, camera: null, input: null, debug: null,
@@ -13764,6 +13778,7 @@
   };
   BL.scenes = BL.scenes || {};
   hubScene.prepare = place => place === "cloud-hopper" ? BL.deferred.load("cloud-hopper") : null;
+  hubScene.landscapeSteps = landscapeSteps;
   hubScene.buildSteps = prepareHubSteps;
   hubScene.controlsHelp = touch => {
     const H = BL.controlsHelp;
@@ -13837,6 +13852,7 @@
     const actor = clankerPlay?.active ? clankerPlay.player : pilot?.player;
     if (!actor || !island || !Object.hasOwn(MAP_ZONES, name)) return false;
     const p = actor.root.position, from = zoneOf(actor, !!clankerPlay?.active), to = MAP_ZONES[name], step = BL.zoneMap.next(from, to);
+    out.inZone = from === to;
     out.note = "Entrance reached · use the on-screen action";
     if (step && doorToward(from, step, out, p.x, p.z)) return true;
     if (to === "hq") {
