@@ -44447,6 +44447,10 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     P.select(0); document.querySelector('[data-poker="tools"]').click(); document.querySelector('[data-sheet="options"]').click(); document.querySelector('[data-poker-action="quick"]').click();
     // (a sit opens in first person with the table's rules to enter; entering them deals, and the visitor turns to the Table view)
     document.querySelector('[data-poker="rules-done"]').click(); P.seated.setView("2d"); __ooga.advance(1 / 30, 1 / 30);
+    // The button draw shows one public card per seat. Wait for the private deal to land in Table view.
+    const deal = P.room.tables[0].deal;
+    for (let g = 0; g < 1200 && (deal.drawAhead || deal.dealing); g++) __ooga.advance(1 / 30, 1 / 30);
+    if (deal.drawAhead || deal.dealing) throw new Error("poker phone: opening deal did not finish");
     for (let g = 0; t.playing && !t.snapshot(HERO).legal && g < 30; g++) { const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal; t.act(p.id, l.check ? "check" : "call"); }
     P.action("auto", false);
     const s = t.snapshot(HERO), own = s.seats.find(p => p?.id === HERO), panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();

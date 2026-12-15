@@ -3201,8 +3201,6 @@
       n.rotation.y = btnSlide[k + 2] + dy * e;
     }
   };
-  // What a dealer takes to collect the cards and shuffle, once the result has been shown.
-  const GATHER_S = 6.6;
   const syncTable = i => {
     const t = session.tables[i], view = gameTables[i], s = t.snapshot(i === seatTable && !pendingStand ? HERO : null), was = snapshots[i];
     if (panel && i === selected && was) {
@@ -3256,7 +3254,11 @@
       // (and never before the dealer has collected the cards and shuffled: the countdown waits it out)
       const rest = view.deal.restTime(), R = BL.pokerRules, mine = !session.live && session.rules && session.rules[i];
       completed[i] = s.hand; nextHand[i] = Math.max(far ? NEXT_FAR : 5, rest);
-      if (mine) nextHand[i] = Math.max(nextHand[i], rest - GATHER_S - (s.result.revealed ? R.DEAL.SHOW : R.DEAL.FOLD_WIN) + R.PACES[mine.pace || 0]);
+      if (mine) {
+        // The selected pace includes the result hold, wash and shuffle.
+        const tail = (s.result.revealed ? R.DEAL.SHOW : R.DEAL.FOLD_WIN) + BL.pokerDeal.MUCK + BL.pokerDeal.SH_TIME;
+        nextHand[i] = Math.max(nextHand[i], rest - tail + R.PACES[mine.pace || 0]);
+      }
       // A hand ending at the table the visitor sits at or watches, won or lost, dips the music, only when this visit saw it played.
       if (cheers && was && (!was.result || was.hand !== s.hand) && (i === seatTable || panel.focused && i === selected)) audio.win();
     }
